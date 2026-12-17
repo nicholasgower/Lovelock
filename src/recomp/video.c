@@ -1,12 +1,29 @@
 /*
- * video.c - EGA/VGA planar framebuffer + hardware register model + BMP dump.
+ * video.c - EGA/VGA/Tandy/CGA/Hercules framebuffer + register model + BMP dump.
  *
  * The lifted game writes video memory through the pcrecomp RECOMP_MEM_HOOK
  * (recomp_mem_write8 / recomp_mem_read8) and programs the chip through x86
- * port I/O (routed here by port_out8/port_in8).  This models the parts an EGA
- * 16-colour game uses: four bitplanes, map mask, set/reset, read map select,
- * write mode 0/1/2, latches, bit mask, CRTC start/offset, attribute palette and
- * DAC.  A Mode 13h-style chained mode falls back to flat mem[0xA0000].
+ * port I/O (routed here by port_out8/port_in8).  This models the display
+ * modes SimEarth can select through SIMEARTH.CFG / INT 10h:
+ *
+ *   mode 10h  Hires EGA       640x350x16  four EGA bitplanes at A000:0000
+ *   mode 12h  VGA Color       640x480x16  four EGA/VGA bitplanes at A000:0000
+ *   mode 0Dh  Lores EGA       320x200x16  four EGA bitplanes at A000:0000
+ *   mode 0Eh  EGA             640x200x16  four EGA bitplanes at A000:0000
+ *   mode 0Fh  Mono EGA        640x350x1   four EGA bitplanes at A000:0000
+ *   mode 11h  MCGA/VGA mono   640x480x1   four EGA/VGA bitplanes at A000:0000
+ *   mode 13h  MCGA/VGA Color  320x200x256 linear A000:0000, 256-entry DAC
+ *   mode 09h  Tandy           320x200x16  packed 4bpp in four 8K banks B800:0000
+ *   mode 04h/05h CGA          320x200x4   2bpp, 2 interleaved banks B800:0000
+ *   mode 06h  CGA             640x200x2   1bpp, 2 interleaved banks B800:0000
+ *   Hercules                  720x348x1   4-bank interleaved B000:0000, ports
+ *                                         3B4/3B5/3B8/3BF (no INT 10h mode set)
+ *
+ * The EGA/VGA planar modes model map mask, set/reset, read map select, write
+ * modes 0/1/2, latches, bit mask, logical ops, data rotate, CRTC start/offset,
+ * attribute palette and DAC.  A Mode 13h-style chained mode falls back to flat
+ * mem[0xA0000].  Ports not used by a given display still accept writes so the
+ * lifted driver probes remain harmless.
  */
 #include "runtime16.h"
 #include <stdio.h>
@@ -15,6 +32,18 @@
 
 #define VGA_BASE 0xA0000u
 
+typedef enum {
+    VID_TEXT = 0,
+    VID_PLANAR,      /* EGA/VGA four-plane planar modes at A000:0000 */
+    VID_VGA13,       /* 320x200x256 linear A000:0000 */
+    VID_TANDY,       /* Tandy mode 09h: packed 4bpp, 4 banks at B800:0000 */
+    VID_HERCULES,    /* HGC 720x348 1bpp, 4 banks at B000:0000 */
+    VID_CGA4,        /* CGA 320x200 2bpp, 2 banks at B800:0000 */
+    VID_CGA6,        /* CGA 640x200 1bpp, 2 banks at B800:0000 */
+    VID_LINEAR       /* other linear framebuffer */
+} VideoKind;
+
+static VideoKind g_kind = VID_TEXT;
 static uint8_t g_mode = 0x03;
 static int g_planar = 0;
 static int g_width = 640, g_height = 350, g_stride = 80;
@@ -33,11 +62,33 @@ static uint8_t g_chain4 = 1;
 static uint8_t g_map_mask = 0x0F;
 static uint8_t g_read_plane = 0;
 static uint8_t g_retrace;
+static uint8_t g_hgc_retrace;
+/* Hercules Graphics Card control registers (ports 3BF/3B8), and the CGA
+ * mode/colour select registers (ports 3D8/3D9).  The Hercules driver does not
+ * call INT 10h AH=00; it enables graphics itself through 3BF and 3B8. */
+static uint8_t g_hgc_config;
+static uint8_t g_hgc_mode;
+static uint8_t g_cga_mode;
+static uint8_t g_cga_color;
 static unsigned long g_port_counts[16];
 /* diagnostic counters for what the game actually programs/uses */
 static unsigned long g_hist_gc5[4], g_hist_gc3[16], g_hist_gc8[256];
 static unsigned long g_hist_gc1[16], g_hist_gc0[16], g_hist_mask[16];
-static unsigned long g_hist_wr_logop[4];
+
+static const char *kind_name(void)
+{
+    switch (g_kind) {
+        case VID_PLANAR: return "planar";
+        case VID_VGA13: return "linear";
+        case VID_TANDY: return "tandy";
+        case VID_HERCULES: return "hercules";
+        case VID_CGA4: return "cga4";
+        case VID_CGA6: return "cga2";
+        case VID_LINEAR: return "linear";
+        case VID_TEXT:
+        default: return "text";
+    }
+}
 
 static void default_palette(void)
 {
@@ -48,14 +99,33 @@ static void default_palette(void)
         {21,21,21}, {21,21,63}, {21,63,21}, {21,63,63},
         {63,21,21}, {63,21,63}, {63,63,21}, {63,63,63},
     };
+    /* A reasonable VGA 256-colour default: 16 EGA colours, 16 grey shades,
+     * a 6x6x6 colour cube (entries 32..247) and black entries 248..255. */
+    static const uint8_t cube[6] = { 0, 12, 25, 38, 51, 63 };
     memset(g_dac, 0, sizeof g_dac);
     for (int i = 0; i < 16; i++) {
         g_dac[i][0] = ega[i][0];
         g_dac[i][1] = ega[i][1];
         g_dac[i][2] = ega[i][2];
     }
+    for (int i = 0; i < 16; i++) {
+        uint8_t v = (uint8_t)((i * 63 + 7) / 15);
+        g_dac[16 + i][0] = v;
+        g_dac[16 + i][1] = v;
+        g_dac[16 + i][2] = v;
+    }
+    int idx = 32;
+    for (int r = 0; r < 6; r++)
+        for (int gr = 0; gr < 6; gr++)
+            for (int b = 0; b < 6; b++, idx++) {
+                g_dac[idx][0] = cube[r];
+                g_dac[idx][1] = cube[gr];
+                g_dac[idx][2] = cube[b];
+            }
     for (int i = 0; i < 16; i++) g_attr[i] = (uint8_t)i;
     for (int i = 16; i < 0x20; i++) g_attr[i] = 0;
+    g_cga_color = 0x00;   /* palette 0, normal intensity, black background */
+    g_cga_mode = 0x28;
 }
 
 static void reset_planes(void)
@@ -80,10 +150,13 @@ int video_init(void)
 {
     default_palette();
     reset_planes();
+    g_kind = VID_TEXT;
     g_mode = 0x03;
     g_planar = 0;
     g_chain4 = 1;
     g_width = 640; g_height = 350; g_stride = 80;
+    g_hgc_config = g_hgc_mode = 0;
+    g_hgc_retrace = 0;
     return 0;
 }
 
@@ -93,41 +166,66 @@ void video_set_mode(uint8_t mode)
 {
     g_mode = mode;
     reset_planes();
+    g_hgc_config = 0;
+    g_hgc_mode = 0;
+    g_kind = VID_PLANAR;
     switch (mode) {
-        case 0x0D: /* 320x200 16-colour EGA */
-            g_planar = 1; g_chain4 = 0; g_width = 320; g_height = 200; g_stride = 40;
+        case 0x04: /* CGA 320x200 4-colour */
+        case 0x05:
+            g_kind = VID_CGA4; g_planar = 0; g_chain4 = 1;
+            g_width = 320; g_height = 200; g_stride = 80;
             break;
-        case 0x0E: /* 640x200 16-colour */
-            g_planar = 1; g_chain4 = 0; g_width = 640; g_height = 200; g_stride = 80;
+        case 0x06: /* CGA 640x200 2-colour */
+            g_kind = VID_CGA6; g_planar = 0; g_chain4 = 1;
+            g_width = 640; g_height = 200; g_stride = 80;
             break;
-        case 0x0F: /* 640x350 mono */
-            g_planar = 1; g_chain4 = 0; g_width = 640; g_height = 350; g_stride = 80;
+        case 0x09: /* Tandy 320x200 16-colour (4 banks at B800:0000) */
+            g_kind = VID_TANDY; g_planar = 0; g_chain4 = 1;
+            g_width = 320; g_height = 200; g_stride = 160;
             break;
-        case 0x10: /* 640x350 16-colour EGA */
-            g_planar = 1; g_chain4 = 0; g_width = 640; g_height = 350; g_stride = 80;
+        case 0x0D: /* 320x200 16-colour EGA (Lores EGA) */
+            g_kind = VID_PLANAR; g_planar = 1; g_chain4 = 0;
+            g_width = 320; g_height = 200; g_stride = 40;
             break;
-        case 0x11: /* 640x480 mono */
-            g_planar = 1; g_chain4 = 0; g_width = 640; g_height = 480; g_stride = 80;
+        case 0x0E: /* 640x200 16-colour EGA */
+            g_kind = VID_PLANAR; g_planar = 1; g_chain4 = 0;
+            g_width = 640; g_height = 200; g_stride = 80;
             break;
-        case 0x12: /* 640x480 16-colour VGA */
-            g_planar = 1; g_chain4 = 0; g_width = 640; g_height = 480; g_stride = 80;
+        case 0x0F: /* 640x350 mono EGA */
+            g_kind = VID_PLANAR; g_planar = 1; g_chain4 = 0;
+            g_width = 640; g_height = 350; g_stride = 80;
             break;
-        case 0x13: /* 320x200x256 chained VGA */
-            g_planar = 0; g_chain4 = 1; g_width = 320; g_height = 200; g_stride = 320;
+        case 0x10: /* 640x350 16-colour EGA (Hires EGA) */
+            g_kind = VID_PLANAR; g_planar = 1; g_chain4 = 0;
+            g_width = 640; g_height = 350; g_stride = 80;
+            break;
+        case 0x11: /* 640x480 mono VGA / MCGA mono */
+            g_kind = VID_PLANAR; g_planar = 1; g_chain4 = 0;
+            g_width = 640; g_height = 480; g_stride = 80;
+            break;
+        case 0x12: /* 640x480 16-colour VGA (VGA Colour) */
+            g_kind = VID_PLANAR; g_planar = 1; g_chain4 = 0;
+            g_width = 640; g_height = 480; g_stride = 80;
+            break;
+        case 0x13: /* 320x200x256 chained VGA/MCGA (MCGA/VGA Colour) */
+            g_kind = VID_VGA13; g_planar = 0; g_chain4 = 1;
+            g_width = 320; g_height = 200; g_stride = 320;
             break;
         case 0x03:
         case 0x02:
         case 0x07:
-            g_planar = 0; g_chain4 = 1; g_width = 720; g_height = 400; g_stride = 80;
+            g_kind = VID_TEXT; g_planar = 0; g_chain4 = 1;
+            g_width = 720; g_height = 400; g_stride = 80;
             break;
         default:
             /* Unknown mode: keep an EGA-compatible 640x350 plane setup so the
                game can still draw and we can see the picture in a snapshot. */
-            g_planar = 1; g_chain4 = 0; g_width = 640; g_height = 350; g_stride = 80;
+            g_kind = VID_PLANAR; g_planar = 1; g_chain4 = 0;
+            g_width = 640; g_height = 350; g_stride = 80;
             break;
     }
     trace_log("[VIDEO] mode %02X -> %dx%d %s\n", mode, g_width, g_height,
-              g_planar ? "planar" : "linear");
+              kind_name());
 }
 
 uint8_t video_get_mode(void) { return g_mode; }
@@ -197,7 +295,7 @@ int recomp_mem_read8(CPU *cpu, uint32_t addr, uint8_t *out)
     return 1;
 }
 
-/* ---------- EGA/VGA registers ------------------------------------------ */
+/* ---------- EGA/VGA/CGA/Hercules registers ----------------------------- */
 
 uint8_t video_port_in8(CPU *cpu, uint16_t port)
 {
@@ -207,18 +305,36 @@ uint8_t video_port_in8(CPU *cpu, uint16_t port)
         case 0x3DA: /* input status 1: retrace toggle */
             g_retrace ^= 0x09;
             return g_retrace;
+        case 0x3BA: /* Hercules/CGA mono input status 1 */
+            g_hgc_retrace ^= 0x81;
+            return g_hgc_retrace;
         case 0x3C2: /* input status 0 */
             return 0;
         case 0x3C5:
             return 0x0F;
         case 0x3CF:
             return g_gc[g_gc_idx & 0x0F];
-        case 0x3C9:
-            return g_dac[g_dac_rd & 0xFF][g_dac_comp & 3] & 0x3F;
+        case 0x3C9: {
+            uint8_t v = g_dac[g_dac_rd & 0xFF][g_dac_comp & 3] & 0x3F;
+            if (++g_dac_comp == 3) {
+                g_dac_comp = 0;
+                g_dac_rd = (uint8_t)(g_dac_rd + 1);
+            }
+            return v;
+        }
         case 0x3D5:
+        case 0x3B5:
             return g_crtc[g_crtc_idx & 0x1F];
         case 0x3C1:
             return g_attr[g_attr_idx & 0x1F];
+        case 0x3B8:
+            return g_hgc_mode;
+        case 0x3BF:
+            return g_hgc_config;
+        case 0x3D8:
+            return g_cga_mode;
+        case 0x3D9:
+            return g_cga_color;
         default:
             return 0xFF;
     }
@@ -247,8 +363,34 @@ void video_port_out8(CPU *cpu, uint16_t port, uint8_t val)
             if (g_gc_idx == 0) g_hist_gc0[val & 15]++;
             if (g_gc_idx == 4) g_read_plane = val & 3;
             break;
-        case 0x3D4: g_crtc_idx = val; break;
-        case 0x3D5: g_crtc[g_crtc_idx & 0x1F] = val; break;
+        case 0x3D4:
+        case 0x3B4:
+            g_crtc_idx = val;
+            break;
+        case 0x3D5:
+        case 0x3B5:
+            g_crtc[g_crtc_idx & 0x1F] = val;
+            break;
+        case 0x3B8: /* Hercules mode control */
+            g_hgc_mode = val;
+            break;
+        case 0x3BF: /* Hercules configuration: bit 0 = graphics mode */
+            g_hgc_config = val;
+            if (val & 0x01) {
+                g_kind = VID_HERCULES;
+                g_planar = 0;
+                g_chain4 = 1;
+                g_width = 720;
+                g_height = 348;
+                g_stride = 90;
+            }
+            break;
+        case 0x3D8: /* CGA mode control */
+            g_cga_mode = val;
+            break;
+        case 0x3D9: /* CGA colour select */
+            g_cga_color = val;
+            break;
         case 0x3C0:
             if (!g_attr_flip) {
                 g_attr_idx = val & 0x1F;
@@ -291,40 +433,104 @@ static uint8_t chan8(uint8_t v6)
 
 static void lookup_rgb(int index, uint8_t *r, uint8_t *g, uint8_t *b)
 {
-    int di = (g_mode == 0x13 || g_mode == 0x03) ? (index & 0xFF)
-                                                : (g_attr[index & 0x0F] & 0x3F);
-    if (g_mode == 0x13) {
-        *r = chan8(g_dac[index & 0xFF][0]);
-        *g = chan8(g_dac[index & 0xFF][1]);
-        *b = chan8(g_dac[index & 0xFF][2]);
-    } else {
-        uint8_t ar = g_dac[di & 0x3F][0];
-        uint8_t ag = g_dac[di & 0x3F][1];
-        uint8_t ab = g_dac[di & 0x3F][2];
-        *r = chan8(ar); *g = chan8(ag); *b = chan8(ab);
+    int di;
+    switch (g_kind) {
+        case VID_VGA13:
+            *r = chan8(g_dac[index & 0xFF][0]);
+            *g = chan8(g_dac[index & 0xFF][1]);
+            *b = chan8(g_dac[index & 0xFF][2]);
+            return;
+        case VID_CGA4: {
+            /* 3D9 bit 5 selects palette 0/1, bit 4 selects intensity. */
+            static const uint8_t map[4][4] = {
+                { 0, 2, 4, 6 },   /* palette 0 normal: black/green/red/brown */
+                { 0, 10, 12, 14 },/* palette 0 bright: black/lightgreen/lightred/yellow */
+                { 0, 3, 5, 7 },   /* palette 1 normal: black/cyan/magenta/lightgray */
+                { 0, 11, 13, 15 } /* palette 1 bright: black/lightcyan/lightmagenta/white */
+            };
+            int p = ((g_cga_color & 0x20) ? 2 : 0) | ((g_cga_color & 0x10) ? 1 : 0);
+            di = map[p][index & 3];
+            break;
+        }
+        case VID_CGA6:
+            di = (index & 1) ? 15 : 0;
+            break;
+        case VID_HERCULES:
+            di = (index & 1) ? 15 : 0;
+            break;
+        case VID_TANDY:
+            di = index & 0x0F;
+            break;
+        case VID_PLANAR:
+            di = g_attr[index & 0x0F] & 0x3F;
+            break;
+        case VID_LINEAR:
+            di = index & 0x3F;
+            break;
+        case VID_TEXT:
+        default:
+            di = 0;
+            break;
     }
+    uint8_t ar = g_dac[di & 0x3F][0];
+    uint8_t ag = g_dac[di & 0x3F][1];
+    uint8_t ab = g_dac[di & 0x3F][2];
+    *r = chan8(ar); *g = chan8(ag); *b = chan8(ab);
 }
 
 static uint8_t compose_pixel(CPU *cpu, int x, int y)
 {
-    if (!g_planar) {
-        if (g_mode == 0x13) return cpu->mem[VGA_BASE + y * 320 + x];
-        if (g_mode == 0x03 || g_mode == 0x02 || g_mode == 0x07) {
-            /* text mode: render 8x8 font not available here; show characters
-               as bright pixels would be misleading, so return 0 (black). */
+    switch (g_kind) {
+        case VID_TEXT:
             return 0;
+        case VID_VGA13:
+            return cpu->mem[VGA_BASE + (size_t)y * (size_t)g_stride + (size_t)x];
+        case VID_LINEAR:
+            return cpu->mem[VGA_BASE + (size_t)y * (size_t)g_stride + (size_t)x];
+        case VID_TANDY: {
+            /* Tandy mode 09h: four 8K banks at B800:0000; scanline y is in
+             * bank (y & 3) at offset (y >> 2) * 160 bytes, 160 bytes/row with
+             * two 4-bit pixels per byte (high nibble = even x). */
+            unsigned row = ((unsigned)(y & 3) << 13) + (unsigned)(y >> 2) * 0xA0u;
+            uint32_t off = 0xB8000u + row + (unsigned)(x >> 1);
+            uint8_t v = (off < MEM_SIZE) ? cpu->mem[off] : 0;
+            return (x & 1) ? (uint8_t)(v & 0x0F) : (uint8_t)(v >> 4);
         }
-        return cpu->mem[VGA_BASE + y * g_stride + x];
+        case VID_HERCULES: {
+            /* HGC 720x348: four 8K banks at B000:0000; scanline y is in bank
+             * (y & 3) at offset (y >> 2) * 90 bytes; bit 7 is leftmost. */
+            unsigned row = ((unsigned)(y & 3) << 13) + (unsigned)(y >> 2) * 90u;
+            uint32_t off = 0xB0000u + row + (unsigned)(x >> 3);
+            uint8_t v = (off < MEM_SIZE) ? cpu->mem[off] : 0;
+            return (v & (uint8_t)(0x80u >> (x & 7))) ? 1 : 0;
+        }
+        case VID_CGA4: {
+            /* CGA 320x200x4: 80 bytes/row, even rows in bank 0 (0x0000),
+             * odd rows in bank 1 (0x2000), 4 pixels per byte (2bpp). */
+            unsigned row = ((y & 1) ? 0x2000u : 0u) + (unsigned)(y >> 1) * 80u;
+            uint32_t off = 0xB8000u + row + (unsigned)(x >> 2);
+            uint8_t v = (off < MEM_SIZE) ? cpu->mem[off] : 0;
+            return (uint8_t)((v >> (6 - 2 * (x & 3))) & 3);
+        }
+        case VID_CGA6: {
+            unsigned row = ((y & 1) ? 0x2000u : 0u) + (unsigned)(y >> 1) * 80u;
+            uint32_t off = 0xB8000u + row + (unsigned)(x >> 3);
+            uint8_t v = (off < MEM_SIZE) ? cpu->mem[off] : 0;
+            return (v & (uint8_t)(0x80u >> (x & 7))) ? 1 : 0;
+        }
+        case VID_PLANAR:
+        default: {
+            unsigned row = g_crtc[0x13] ? (unsigned)g_crtc[0x13] * 2 : (unsigned)g_stride;
+            if (row == 0) row = g_stride;
+            unsigned start = ((unsigned)g_crtc[0x0C] << 8) | g_crtc[0x0D];
+            uint32_t off = (start + (uint32_t)y * row + (uint32_t)(x >> 3)) & 0xFFFF;
+            uint8_t bit = (uint8_t)(0x80 >> (x & 7));
+            uint8_t color = 0;
+            for (int p = 0; p < 4; p++)
+                if (g_plane[p][off] & bit) color |= (uint8_t)(1u << p);
+            return color;
+        }
     }
-    unsigned row = g_crtc[0x13] ? (unsigned)g_crtc[0x13] * 2 : (unsigned)g_stride;
-    if (row == 0) row = g_stride;
-    unsigned start = ((unsigned)g_crtc[0x0C] << 8) | g_crtc[0x0D];
-    uint32_t off = (start + (uint32_t)y * row + (x >> 3)) & 0xFFFF;
-    uint8_t bit = (uint8_t)(0x80 >> (x & 7));
-    uint8_t color = 0;
-    for (int p = 0; p < 4; p++)
-        if (g_plane[p][off] & bit) color |= (uint8_t)(1u << p);
-    return color;
 }
 
 int video_write_bmp(const char *path, const uint8_t *pixels_rgb, int w, int h)
@@ -343,7 +549,6 @@ int video_write_bmp(const char *path, const uint8_t *pixels_rgb, int w, int h)
     memcpy(&hdr[22], &hh, 4);
     hdr[26] = 1; hdr[28] = 24;
     fwrite(hdr, 1, sizeof hdr, f);
-    uint8_t zero[3] = {0, 0, 0};
     uint8_t *row = (uint8_t *)malloc((size_t)w * 3 + pad);
     if (!row) { fclose(f); return -1; }
     for (int y = h - 1; y >= 0; y--) {
@@ -408,7 +613,8 @@ void video_poll(CPU *cpu)
 
 void video_port_report(void)
 {
-    fprintf(stderr, "[VIDEO] mode=%02X planar=%d %dx%d ports: ", g_mode, g_planar, g_width, g_height);
+    fprintf(stderr, "[VIDEO] mode=%02X kind=%s planar=%d %dx%d ports: ",
+            g_mode, kind_name(), g_planar, g_width, g_height);
     for (int i = 0; i < 16; i++)
         if (g_port_counts[i]) fprintf(stderr, "%X=%lu ", i, g_port_counts[i]);
     if (!trace_enabled()) { fprintf(stderr, "\n"); return; }
