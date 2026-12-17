@@ -1,4 +1,4 @@
-/*
+﻿/*
  * video.c - EGA/VGA planar framebuffer + hardware register model + BMP dump.
  *
  * The lifted game writes video memory through the pcrecomp RECOMP_MEM_HOOK
@@ -156,7 +156,7 @@ static uint8_t apply_logop(uint8_t reg, uint8_t a, uint8_t b)
 
 int recomp_mem_write8(CPU *cpu, uint32_t addr, uint8_t val)
 {
-    (void)cpu;
+    if (lowmem_write8(cpu, addr, val)) return 1;
     if (addr < VGA_BASE || addr >= VGA_BASE + 0x10000u) return 0;
     if (!g_planar) return 0;                 /* chained: flat CPU memory */
     uint32_t off = addr - VGA_BASE;
@@ -188,7 +188,7 @@ int recomp_mem_write8(CPU *cpu, uint32_t addr, uint8_t val)
 
 int recomp_mem_read8(CPU *cpu, uint32_t addr, uint8_t *out)
 {
-    (void)cpu;
+    if (lowmem_read8(cpu, addr, out)) return 1;
     if (addr < VGA_BASE || addr >= VGA_BASE + 0x10000u) return 0;
     if (!g_planar) return 0;
     uint32_t off = addr - VGA_BASE;

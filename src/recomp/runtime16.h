@@ -1,4 +1,4 @@
-/*
+﻿/*
  * runtime16.h - host runtime surface for the lifted SimEarth DOS code.
  *
  * The lifted C calls these helpers for software interrupts, x86 port I/O,
@@ -18,6 +18,20 @@ void dos_int21(CPU *cpu);
 void bios_int10(CPU *cpu);
 void bios_int16(CPU *cpu);
 void mouse_int33(CPU *cpu);
+
+/* Virtual low memory (real-mode IVT 0x000..0x3FF and BDA 0x400..0x4FF).
+ * The MZ image is loaded at segment 0 in this host, so the real low-memory
+ * area overlaps image bytes; RECOMP_MEM_HOOK redirects guest data accesses
+ * there to this backing store. */
+int  lowmem_read8(CPU *cpu, uint32_t addr, uint8_t *out);
+int  lowmem_write8(CPU *cpu, uint32_t addr, uint8_t val);
+void runtime_set_bda_ticks(CPU *cpu, unsigned long ticks);
+
+/* Built-in BIOS/ROM vectors are stored in the virtual IVT as F000:E0xx.
+ * The generated dispatcher calls this before looking up lifted code so a
+ * guest far-call/jmp chain to an old saved vector (e.g. INT 08h/09h) reaches
+ * the built-in handler. */
+int  runtime_dispatch_builtin(CPU *cpu, unsigned seg, unsigned off);
 
 /* x86 port I/O: EGA/VGA, PIT/PIC, keyboard, audio */
 uint8_t  port_in8(CPU *cpu, uint16_t port);
@@ -59,8 +73,7 @@ void audio_report(void);
 void platform_ui_init(void);
 void platform_ui_poll(CPU *cpu);
 void video_poll(CPU *cpu);
-int  platform_key_pending(void);
-int  platform_pop_key(void);
+int  platform_next_key_event(uint16_t *ax);
 int  platform_wait_key(void);
 void platform_mouse(int *x, int *y, int *buttons);
 

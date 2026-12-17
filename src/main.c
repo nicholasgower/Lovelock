@@ -1,4 +1,4 @@
-/*
+﻿/*
  * main.c - SimEarthRecomp boot harness.
  *
  * Loads the original SIMEARTH.EXE image into the recomp16 1 MB guest space at
@@ -63,7 +63,6 @@ static int g_snap_no;
 #endif
 
 #ifdef SIMEARTH_HAS_REAL_INPUT
-static uint16_t g_real_key;
 static int g_real_mouse_x = 320, g_real_mouse_y = 175, g_real_mouse_b;
 static int g_real_mouse_seen;
 #endif
@@ -86,18 +85,48 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 
 /* ---- platform input ---------------------------------------------------- */
 
+/* Keyboard events are delivered to the guest as hardware INT 09h IRQs.  An
+ * event word has the BIOS AX form scan<<8|ascii; a break (release) event has
+ * bit 7 of the scancode byte set.  Scripted keys are expanded into a make
+ * event followed by a synthetic break after SIMEARTH_KEY_HOLD ms so the
+ * guest's key-table state machine sees both edges. */
 #define MAX_KEYS 128
+#define MAX_RAW_EV 64
+#define MAX_MOUSE_EV 64
 static uint16_t g_keys[MAX_KEYS];
 static int g_key_n;
 static int g_key_i;
 static int g_key_period = 400;
-static unsigned long g_key_last_ms;
+static int g_key_hold = 50;
+static int g_key_sched_init;
 static int g_key_init_done;
+static unsigned long g_key_next_ms;
+static int g_key_break_pending;
+static unsigned long g_key_break_ms;
+static uint16_t g_key_break_ax;
+static uint16_t g_raw_ev[MAX_RAW_EV];
+static int g_raw_head, g_raw_tail;
 static int g_mouse_x = 320, g_mouse_y = 175, g_mouse_b = 0;
 /* Scripted mouse timeline: SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..." */
 struct MouseEv { unsigned long ms; int x, y, buttons; };
-static struct MouseEv g_mouse_ev[64];
+static struct MouseEv g_mouse_ev[MAX_MOUSE_EV];
 static int g_mouse_ev_n;
+
+static void push_raw_event(uint16_t ax)
+{
+    int next = (g_raw_tail + 1) % MAX_RAW_EV;
+    if (next == g_raw_head) return;            /* queue full: drop */
+    g_raw_ev[g_raw_tail] = ax;
+    g_raw_tail = next;
+}
+
+static int pop_raw_event(uint16_t *ax)
+{
+    if (g_raw_head == g_raw_tail) return 0;
+    *ax = g_raw_ev[g_raw_head];
+    g_raw_head = (g_raw_head + 1) % MAX_RAW_EV;
+    return 1;
+}
 
 static void parse_keys(void)
 {
@@ -118,12 +147,17 @@ static void parse_keys(void)
     const char *p = getenv("SIMEARTH_KEY_PERIOD");
     if (p) g_key_period = atoi(p);
     if (g_key_period < 20) g_key_period = 20;
+    const char *h = getenv("SIMEARTH_KEY_HOLD");
+    if (h) g_key_hold = atoi(h);
+    if (g_key_hold < 5) g_key_hold = 5;
+    if (g_key_hold > g_key_period - 5 && g_key_period > 10)
+        g_key_hold = g_key_period / 2;
     const char *m = getenv("SIMEARTH_MOUSE");
     if (m) sscanf(m, "%d,%d,%d", &g_mouse_x, &g_mouse_y, &g_mouse_b);
     const char *ms = getenv("SIMEARTH_MOUSE_SCRIPT");
     if (ms && *ms) {
         const char *q = ms;
-        while (*q && g_mouse_ev_n < 64) {
+        while (*q && g_mouse_ev_n < MAX_MOUSE_EV) {
             unsigned long t = 0; int x = 0, y = 0, b = 0;
             int consumed = 0;
             if (sscanf(q, "%lu:%d:%d:%d%n", &t, &x, &y, &b, &consumed) == 4) {
@@ -140,39 +174,48 @@ static void parse_keys(void)
     }
 }
 
-int platform_key_pending(void)
+/* Next raw keyboard event for the guest's INT 09h path, or 0 if none is due.
+ * Real window input from the SDL/Win32 UI queue takes priority; scripted keys
+ * follow their make/break timeline. */
+int platform_next_key_event(uint16_t *ax)
 {
     parse_keys();
-#ifdef SIMEARTH_HAS_REAL_INPUT
-    if (g_real_key) return 1;
-#endif
-    if (g_key_i >= g_key_n) return 0;
+    if (!g_key_sched_init) {
+        g_key_sched_init = 1;
+        g_key_next_ms = host_elapsed_ms() + (unsigned long)g_key_period;
+    }
+    if (pop_raw_event(ax)) return 1;
     unsigned long now = host_elapsed_ms();
-    if (!g_key_last_ms) g_key_last_ms = now;
-    return (now - g_key_last_ms >= (unsigned long)g_key_period) ? 1 : 0;
-}
-
-int platform_pop_key(void)
-{
-    parse_keys();
-#ifdef SIMEARTH_HAS_REAL_INPUT
-    if (g_real_key) { int k = g_real_key; g_real_key = 0; return k; }
-#endif
-    if (g_key_i >= g_key_n) return -1;
-    unsigned long now = host_elapsed_ms();
-    if (!g_key_last_ms) g_key_last_ms = now;
-    if (now - g_key_last_ms < (unsigned long)g_key_period) return -1;
-    g_key_last_ms = now;
-    return (int)g_keys[g_key_i++];
+    if (g_key_break_pending && now >= g_key_break_ms) {
+        g_key_break_pending = 0;
+        if (ax) *ax = g_key_break_ax;
+        return 1;
+    }
+    if (!g_key_break_pending && g_key_i < g_key_n && now >= g_key_next_ms) {
+        uint16_t k = g_keys[g_key_i++];
+        uint8_t scan = (uint8_t)(k >> 8);
+        if (ax) *ax = k;
+        if (scan) {
+            g_key_break_pending = 1;
+            g_key_break_ax = (uint16_t)((((unsigned)(scan | 0x80)) << 8) | 0);
+            g_key_break_ms = now + (unsigned long)g_key_hold;
+        }
+        g_key_next_ms = now + (unsigned long)g_key_period;
+        return 1;
+    }
+    return 0;
 }
 
 int platform_wait_key(void)
 {
+    uint16_t ax;
     for (;;) {
-        int k = platform_pop_key();
-        if (k >= 0) return k;
-        video_poll(g_cpu);
-        platform_sleep_ms(10);
+        if (platform_next_key_event(&ax)) return (int)ax;
+        if (g_cpu) {
+            video_poll(g_cpu);
+            platform_ui_poll(g_cpu);
+        }
+        platform_sleep_ms(5);
     }
 }
 
@@ -312,9 +355,18 @@ void platform_ui_poll(CPU *cpu)
                 g_ui_active = 0;
                 sim_terminate(0);
                 return;
-            case SDL_KEYDOWN:
-                if (!ev.key.repeat) g_real_key = sdl_key_to_ax(ev.key.keysym.sym);
+            case SDL_KEYDOWN: {
+                if (!ev.key.repeat) {
+                    uint16_t ax = sdl_key_to_ax(ev.key.keysym.sym);
+                    if (ax) push_raw_event(ax);
+                }
                 break;
+            }
+            case SDL_KEYUP: {
+                uint16_t ax = sdl_key_to_ax(ev.key.keysym.sym);
+                if (ax) push_raw_event((uint16_t)((((unsigned)((ax >> 8) | 0x80)) << 8) | 0));
+                break;
+            }
             case SDL_MOUSEMOTION:
                 sdl_update_mouse(ev.motion.x, ev.motion.y, -1, 0);
                 break;
@@ -385,9 +437,17 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
         case WM_KEYDOWN:
-        case WM_SYSKEYDOWN:
-            g_real_key = ui_vk_to_ax(wp);
+        case WM_SYSKEYDOWN: {
+            uint16_t ax = ui_vk_to_ax(wp);
+            if (ax && !(lp & (1 << 30))) push_raw_event(ax);
             return 0;
+        }
+        case WM_KEYUP:
+        case WM_SYSKEYUP: {
+            uint16_t ax = ui_vk_to_ax(wp);
+            if (ax) push_raw_event((uint16_t)((((unsigned)((ax >> 8) | 0x80)) << 8) | 0));
+            return 0;
+        }
         case WM_MOUSEMOVE:
             ui_update_mouse(hwnd, lp, -1, 0);
             return 0;
@@ -505,9 +565,7 @@ static void *tick_thread(void *unused)
 #endif
         if (g_cpu && g_cpu->mem) {
             unsigned long t = vga_ticks();
-            uint8_t *p = &g_cpu->mem[0x46C];
-            p[0] = (uint8_t)t; p[1] = (uint8_t)(t >> 8);
-            p[2] = (uint8_t)(t >> 16); p[3] = (uint8_t)(t >> 24);
+            runtime_set_bda_ticks(g_cpu, t);
             if (g_snap_ms > 0) {
                 unsigned long el = host_elapsed_ms();
                 static unsigned long last;

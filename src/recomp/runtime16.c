@@ -1,4 +1,4 @@
-/*
+﻿/*
  * runtime16.c - DOS/BIOS/mouse/timer/overlay runtime for SimEarth recomp.
  *
  * First-boot implementation modelled on pcrecomp's recomp16/DinoPark hosts:
@@ -7,6 +7,7 @@
  * through SIMEARTH_TRACE and stubbed so the boot can be driven forward.
  */
 #include "runtime16.h"
+#include "bda_kbd.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -39,6 +40,11 @@ void sim_terminate(int code) {
 
 static void mouse_poll_callbacks(CPU *cpu);
 static void timer_irq_poll(CPU *cpu);
+static void keyboard_irq_poll(CPU *cpu);
+static void bios_builtin_vector(CPU *cpu, int vec);
+static void bios_builtin_service(CPU *cpu, int vec);
+static int  kbd_get_blocking(CPU *cpu);
+static void irq_invoke(CPU *cpu, int vec);
 
 #ifdef RECOMP_TRACE
 #define TRACE_RING 4096
@@ -47,6 +53,7 @@ static unsigned g_fn_pos;
 void recomp_enter(const char *fn) {
     if (g_cpu) timer_irq_poll(g_cpu);
     if (g_cpu) mouse_poll_callbacks(g_cpu);
+    if (g_cpu) keyboard_irq_poll(g_cpu);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
         fprintf(stderr, "[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
                 g_fn_pos, fn, g_cpu->sp, g_cpu->ax, g_cpu->bx, g_cpu->ds, g_cpu->es);
@@ -220,9 +227,82 @@ static void fh_close(int h)
     }
 }
 
+/* ---- virtual low memory: real-mode IVT + BIOS data area ---------------- */
+
+/* The MZ module is loaded at segment 0 in this host, so image bytes occupy
+ * linear 0.. and would collide with the real-mode IVT (0000:0000..03FF) and
+ * BDA (0040:0000..04FF).  Guest data accesses in that range are redirected by
+ * RECOMP_MEM_HOOK to this backing store, while lifted code executes from C
+ * against the untouched image.  The IVT is a real 256-entry table here: both
+ * INT 21h/25h/35h and guest code reading/writing 0000:vec*4 see the same
+ * bytes.  Built-in BIOS/DOS vectors use ROM segment 0xF000 with offset
+ * 0xE000+vector, which runtime_dispatch_builtin intercepts. */
+#define LOWMEM_SIZE       0x500
+#define IVT_SEG           0xF000
+#define IVT_OFF_BASE      0xE000
+static uint8_t g_low[LOWMEM_SIZE];
+
+int lowmem_read8(CPU *cpu, uint32_t addr, uint8_t *out)
+{
+    (void)cpu;
+    if (addr < LOWMEM_SIZE) { *out = g_low[addr]; return 1; }
+    return 0;
+}
+
+int lowmem_write8(CPU *cpu, uint32_t addr, uint8_t val)
+{
+    (void)cpu;
+    if (addr < LOWMEM_SIZE) { g_low[addr] = val; return 1; }
+    return 0;
+}
+
+void runtime_set_bda_ticks(CPU *cpu, unsigned long ticks)
+{
+    (void)cpu;
+    g_low[0x46C] = (uint8_t)ticks;
+    g_low[0x46D] = (uint8_t)(ticks >> 8);
+    g_low[0x46E] = (uint8_t)(ticks >> 16);
+    g_low[0x46F] = (uint8_t)(ticks >> 24);
+}
+
+static void ivt_set_raw(int vec, uint16_t seg, uint16_t off)
+{
+    uint32_t a = (uint32_t)(vec & 0xFF) * 4u;
+    g_low[a + 0] = (uint8_t)off;
+    g_low[a + 1] = (uint8_t)(off >> 8);
+    g_low[a + 2] = (uint8_t)seg;
+    g_low[a + 3] = (uint8_t)(seg >> 8);
+}
+
+static void ivt_get_raw(int vec, uint16_t *seg, uint16_t *off)
+{
+    uint32_t a = (uint32_t)(vec & 0xFF) * 4u;
+    if (off) *off = (uint16_t)(g_low[a] | (g_low[a + 1] << 8));
+    if (seg) *seg = (uint16_t)(g_low[a + 2] | (g_low[a + 3] << 8));
+}
+
+static int is_bios_builtin(uint16_t seg, uint16_t off)
+{
+    return seg == IVT_SEG && off >= IVT_OFF_BASE &&
+           off < IVT_OFF_BASE + 256;
+}
+
+static void lowmem_init(void)
+{
+    memset(g_low, 0, sizeof g_low);
+    bda_kbd_init(g_low);                 /* 0040:001A/001C/001E.. buffer */
+    g_low[0x449] = 0x03;                 /* video mode: text until INT 10h */
+    g_low[0x44A] = 80;                   /* columns */
+    g_low[0x44C] = 0x1000 & 0xFF; g_low[0x44D] = 0x1000 >> 8;
+    g_low[0x463] = 0xD4; g_low[0x464] = 0x03; /* CRTC base 3D4h */
+    for (int v = 0; v < 256; v++) ivt_set_raw(v, IVT_SEG, (uint16_t)(IVT_OFF_BASE + v));
+}
+
 /* ---- interrupts vectors ------------------------------------------------ */
 
-static uint16_t g_vec_seg[256], g_vec_off[256];
+static unsigned long g_kbd_events, g_kbd_makes, g_kbd_breaks;
+static unsigned long g_kbd_to_bios, g_kbd_consumed;
+static unsigned long g_timer_dispatches;
 
 static void note_vector_dump(void)
 {
@@ -443,9 +523,10 @@ static void dos_int21_impl(CPU *cpu)
         case 0x01:
         case 0x07:
         case 0x08: {
-            /* blocking char input */
-            int ch = platform_wait_key();
-            cpu->al = (uint8_t)ch;
+            /* blocking char input through the BIOS keyboard buffer */
+            int key = kbd_get_blocking(cpu);
+            uint8_t ch = (uint8_t)key;
+            cpu->al = ch;
             if (ah == 0x01) fputc(ch, stdout);
             break;
         }
@@ -462,17 +543,21 @@ static void dos_int21_impl(CPU *cpu)
             /* buffered input: DS:DX, [0]=max, [1]=len, [2..]=chars */
             uint32_t a = seg_off(cpu->ds, cpu->dx);
             uint8_t max = cpu->mem[a];
-            int ch = platform_wait_key();
-            cpu->mem[a + 1] = 1;
-            cpu->mem[a + 2] = (uint8_t)ch;
-            cpu->mem[a + 3] = 0x0D;
-            cpu->dx = a;
+            int key = kbd_get_blocking(cpu);
+            uint8_t ch = (uint8_t)key;
+            mem_write8(cpu, cpu->ds, cpu->dx + 1, 1);
+            mem_write8(cpu, cpu->ds, cpu->dx + 2, ch);
+            mem_write8(cpu, cpu->ds, cpu->dx + 3, 0x0D);
+            cpu->dx = (uint16_t)a;
             (void)max;
             break;
         }
-        case 0x0B:
-            cpu->al = platform_key_pending() ? 0xFF : 0x00;
+        case 0x0B: {
+            keyboard_irq_poll(cpu);
+            uint16_t key;
+            cpu->al = bda_kbd_peek(g_low, &key) ? 0xFF : 0x00;
             break;
+        }
         case 0x0E:
             cpu->al = 0;
             break;
@@ -485,8 +570,7 @@ static void dos_int21_impl(CPU *cpu)
             break;
         case 0x25: {
             uint8_t vec = cpu->al;
-            g_vec_off[vec] = cpu->dx;
-            g_vec_seg[vec] = cpu->ds;
+            ivt_set_raw(vec, cpu->ds, cpu->dx);
             trace_log("[DOS] set vector %02X -> %04X:%04X\n", vec, cpu->ds, cpu->dx);
             break;
         }
@@ -494,10 +578,13 @@ static void dos_int21_impl(CPU *cpu)
             cpu->bx = g_dta_off;
             cpu->es = g_dta_seg;
             break;
-        case 0x35:
-            cpu->bx = g_vec_off[cpu->al];
-            cpu->es = g_vec_seg[cpu->al];
+        case 0x35: {
+            uint16_t off, seg;
+            ivt_get_raw(cpu->al, &seg, &off);
+            cpu->bx = off;
+            cpu->es = seg;
             break;
+        }
         case 0x2A: {
             time_t t = time(NULL);
             struct tm *tm = localtime(&t);
@@ -565,8 +652,8 @@ static void dos_int21_impl(CPU *cpu)
             FILE *f = fh_get(h);
             long got = 0;
             if (h == 0) {
-                int ch = platform_wait_key();
-                if (a < MEM_SIZE) cpu->mem[a] = (uint8_t)ch;
+                int key = kbd_get_blocking(cpu);
+                if (a < MEM_SIZE) mem_write8(cpu, cpu->ds, (uint16_t)(cpu->dx), (uint8_t)key);
                 got = 1;
             } else if (f) {
                 got = (long)fread(cpu->mem + a, 1, cnt, f);
@@ -704,6 +791,8 @@ static void bios_int10_impl(CPU *cpu)
     switch (cpu->ah) {
         case 0x00:
             g_video_mode = cpu->al;
+            g_low[0x449] = cpu->al;
+            g_low[0x44A] = (cpu->al == 0x13 || cpu->al == 0x0D) ? 40 : 80;
             video_set_mode(cpu->al);
             trace_log("[INT10] set mode %02X\n", cpu->al);
             break;
@@ -759,29 +848,21 @@ static void bios_int10_impl(CPU *cpu)
     }
 }
 
-static uint16_t g_key_pending;
-static int g_wait_hook(void);
-
 static void bios_int16_impl(CPU *cpu)
 {
+    uint16_t key;
     if (cpu->ah == 0x01 || cpu->ah == 0x11) {
-        /* Peek: keep a pending key until the guest consumes it with AH=00/10. */
-        if (!g_key_pending) {
-            int k = platform_pop_key();
-            if (k >= 0) g_key_pending = (uint16_t)k;
-        }
-        if (g_key_pending) { cpu->ax = g_key_pending; cpu->flags &= ~FLAG_ZF; }
+        /* Peek the BIOS keyboard ring; a peeked key stays until AH=00/10. */
+        keyboard_irq_poll(cpu);
+        if (bda_kbd_peek(g_low, &key)) { cpu->ax = key; cpu->flags &= ~FLAG_ZF; }
         else { cpu->ax = 0; cpu->flags |= FLAG_ZF; }
     } else if (cpu->ah == 0x00 || cpu->ah == 0x10) {
-        int ch;
-        if (g_key_pending) { ch = g_key_pending; g_key_pending = 0; }
-        else ch = platform_wait_key();
-        cpu->ax = (uint16_t)ch;
+        cpu->ax = (uint16_t)kbd_get_blocking(cpu);
         cpu->flags &= ~FLAG_ZF;
     } else if (cpu->ah == 0x02) {
-        cpu->al = 0;
+        cpu->al = g_low[0x417];
     } else if (cpu->ah == 0x12) {
-        cpu->al = 0;
+        cpu->al = (uint8_t)(g_low[0x417] & 0x73);
     } else {
         trace_log("[INT16] unhandled AH=%02X\n", cpu->ah);
     }
@@ -834,8 +915,9 @@ static unsigned long g_timer_irq_last;
 static void timer_irq_poll(CPU *cpu)
 {
     if (g_timer_irq_busy || !cpu) return;
-    uint16_t off = g_vec_off[0x08], seg = g_vec_seg[0x08];
-    if (!off) return;
+    uint16_t off, seg;
+    ivt_get_raw(0x08, &seg, &off);
+    if (!off && !seg) return;
     unsigned long now = vga_ticks();
     if (g_timer_irq_last == 0) { g_timer_irq_last = now; return; }
     if (now == g_timer_irq_last) return;
@@ -843,13 +925,9 @@ static void timer_irq_poll(CPU *cpu)
     if (ticks > 4) { ticks = 4; g_timer_irq_last = now - ticks; }
     while (ticks--) {
         g_timer_irq_last++;
-        CPU saved = *cpu;
         g_timer_irq_busy = 1;
-        push16(cpu, (uint16_t)(cpu->flags | 0x0002));
-        push16(cpu, cpu->cs);
-        push16(cpu, 0xFFFF);
-        recomp_dispatch(cpu, seg, off);
-        *cpu = saved;
+        g_timer_dispatches++;
+        irq_invoke(cpu, 0x08);
         g_timer_irq_busy = 0;
         if (cpu->halted) return;
     }
@@ -950,12 +1028,67 @@ static void mouse_int33_impl(CPU *cpu)
     }
 }
 
-void int_handler(CPU *cpu, int vec)
+/* ---- hardware IRQs (INT 08h timer / INT 09h keyboard) and built-ins ---- */
+
+static uint8_t g_kbd_scancode, g_kbd_ascii;
+static int g_kbd_irq_busy;
+
+static void irq_frame_consume(CPU *cpu)
 {
-    g_int_calls[vec & 0xFF]++;
-    video_tick_registers(cpu);
-    platform_ui_poll(cpu);
-    switch (vec) {
+    /* iret semantics for a frame pushed as FLAGS, CS, IP. */
+    (void)pop16(cpu);                       /* IP */
+    (void)pop16(cpu);                       /* CS */
+    cpu->flags = pop16(cpu);                /* FLAGS */
+}
+
+static int kbd_is_modifier(uint8_t scan)
+{
+    switch (scan & 0x7F) {
+        case 0x1D: case 0x2A: case 0x36: case 0x38:
+        case 0x3A: case 0x45: case 0x46: case 0x52:
+            return 1;
+    }
+    return 0;
+}
+
+static void kbd_update_shift_flags(uint8_t scan, int make)
+{
+    uint8_t bit = 0;
+    switch (scan & 0x7F) {
+        case 0x36: bit = 0x01; break;       /* right shift */
+        case 0x2A: bit = 0x02; break;       /* left shift */
+        case 0x1D: bit = 0x04; break;       /* ctrl */
+        case 0x38: bit = 0x08; break;       /* alt */
+        case 0x46: bit = 0x10; break;       /* scroll lock */
+        case 0x45: bit = 0x20; break;       /* num lock */
+        case 0x3A: if (make) g_low[0x417] ^= 0x40; return; /* caps lock */
+        case 0x52: if (make) g_low[0x417] ^= 0x80; return; /* insert */
+    }
+    if (!bit) return;
+    if (make) g_low[0x417] |= bit;
+    else g_low[0x417] &= (uint8_t)~bit;
+}
+
+/* Built-in BIOS keyboard ISR (the "old" INT 09h vector): update shift flags
+ * and place make codes in the BDA ring at 0040:001E.  The guest hook calls
+ * this through its saved old vector; if it consumed a hotkey it flushes the
+ * ring itself (tail = head), exactly as on real hardware. */
+static void bios_kbd_builtin(CPU *cpu)
+{
+    (void)cpu;
+    uint8_t scan = g_kbd_scancode;
+    int make = !(scan & 0x80);
+    kbd_update_shift_flags(scan, make);
+    if (make && !kbd_is_modifier(scan)) {
+        if (!bda_kbd_push(g_low, scan, g_kbd_ascii)) {
+            /* ring full: hardware would beep; drop */
+        }
+    }
+}
+
+static void bios_builtin_service(CPU *cpu, int vec)
+{
+    switch (vec & 0xFF) {
         case 0x21: dos_int21_impl(cpu); break;
         case 0x10: bios_int10_impl(cpu); break;
         case 0x16: bios_int16_impl(cpu); break;
@@ -971,10 +1104,142 @@ void int_handler(CPU *cpu, int vec)
             trace_log("[INT] breakpoint\n");
             cpu->halted = 1;
             break;
+        case 0x24:
+            cpu->al = 3;                     /* default critical error: fail */
+            break;
         default:
-            trace_log("[INT %02X] AH=%02X (unhandled)\n", vec, cpu->ah);
+            trace_log("[INT %02X] AH=%02X (unhandled)\n", vec & 0xFF, cpu->ah);
             break;
     }
+}
+
+/* A guest far-call/jmp chain reached a saved built-in vector (F000:E0xx).
+ * Execute the ROM-equivalent action and return through the interrupt frame. */
+static void bios_builtin_vector(CPU *cpu, int vec)
+{
+    uint16_t seg, off;
+    ivt_get_raw(vec, &seg, &off);
+    switch (vec & 0xFF) {
+        case 0x08:
+            /* Timer tick: BDA 0040:006C is updated by the host tick source. */
+            break;
+        case 0x09:
+            bios_kbd_builtin(cpu);
+            break;
+        case 0x21:
+        case 0x10:
+        case 0x16:
+        case 0x33:
+        case 0x1A:
+        case 0x03:
+        case 0x24:
+            bios_builtin_service(cpu, vec);
+            break;
+        default:
+            trace_log("[IRQ] builtin old vector %02X chained\n", vec & 0xFF);
+            break;
+    }
+    irq_frame_consume(cpu);
+}
+
+int runtime_dispatch_builtin(CPU *cpu, unsigned seg, unsigned off)
+{
+    if (seg == IVT_SEG && off >= IVT_OFF_BASE && off < IVT_OFF_BASE + 256) {
+        bios_builtin_vector(cpu, (int)(off - IVT_OFF_BASE));
+        return 1;
+    }
+    return 0;
+}
+
+/* Deliver one hardware IRQ vector by pushing a real-mode interrupt frame
+ * (FLAGS, CS, IP-sentinel) and running the guest vector or built-in handler.
+ * The caller's complete CPU state is restored afterwards; handler memory and
+ * I/O side effects persist, like an interrupt that saved/restored all regs. */
+static void irq_invoke(CPU *cpu, int vec)
+{
+    uint16_t off, seg;
+    ivt_get_raw(vec, &seg, &off);
+    if (!off && !seg) return;
+    CPU saved = *cpu;
+    uint16_t pushed_flags = (uint16_t)(saved.flags | 0x0002);
+    push16(cpu, pushed_flags);
+    push16(cpu, saved.cs);
+    push16(cpu, 0xFFFF);
+    cpu->flags = (uint16_t)(pushed_flags & ~FLAG_IF);
+    if (is_bios_builtin(seg, off)) bios_builtin_vector(cpu, vec);
+    else recomp_dispatch(cpu, seg, off);
+    *cpu = saved;
+}
+
+static void keyboard_deliver_event(CPU *cpu, uint16_t ax)
+{
+    uint8_t scan = (uint8_t)(ax >> 8);
+    uint16_t seg, off, peek;
+    g_kbd_scancode = scan;
+    g_kbd_ascii = (uint8_t)(ax & 0xFF);
+    ivt_get_raw(0x09, &seg, &off);
+    g_kbd_events++;
+    if (scan & 0x80) g_kbd_breaks++; else g_kbd_makes++;
+    trace_log("[IRQ09] %s scan=%02X ascii=%02X vec=%04X:%04X\n",
+              (scan & 0x80) ? "break" : "make", scan & 0x7F, g_kbd_ascii, seg, off);
+    irq_invoke(cpu, 0x09);
+    if (!(scan & 0x80)) {
+        if (bda_kbd_peek(g_low, &peek)) g_kbd_to_bios++;
+        else g_kbd_consumed++;
+    }
+}
+
+static void keyboard_irq_poll(CPU *cpu)
+{
+    if (g_kbd_irq_busy || !cpu) return;
+    g_kbd_irq_busy = 1;
+    uint16_t ax;
+    while (!cpu->halted && platform_next_key_event(&ax))
+        keyboard_deliver_event(cpu, ax);
+    g_kbd_irq_busy = 0;
+}
+
+/* Blocking guest keyboard read: pump pending hardware key IRQs into the BDA
+ * ring, waiting for the host source if the ring is empty. */
+static int kbd_get_blocking(CPU *cpu)
+{
+    for (;;) {
+        keyboard_irq_poll(cpu);
+        uint16_t key;
+        if (bda_kbd_pop(g_low, &key)) return (int)key;
+        int ev = platform_wait_key();
+        if (g_kbd_irq_busy) continue;
+        g_kbd_irq_busy = 1;
+        keyboard_deliver_event(cpu, (uint16_t)ev);
+        g_kbd_irq_busy = 0;
+    }
+}
+
+void int_handler(CPU *cpu, int vec)
+{
+    vec &= 0xFF;
+    g_int_calls[vec]++;
+    video_tick_registers(cpu);
+    platform_ui_poll(cpu);
+    uint16_t off, seg;
+    ivt_get_raw(vec, &seg, &off);
+    if (!off && !seg) {
+        /* No vector installed: still support our built-in services. */
+        bios_builtin_service(cpu, vec);
+        return;
+    }
+    if (is_bios_builtin(seg, off)) {
+        bios_builtin_service(cpu, vec);
+        return;
+    }
+    /* Guest-installed software interrupt handler (e.g. INT 24h or INT 00h):
+       build the interrupt frame and dispatch the lifted code. */
+    trace_log("[INT %02X] guest vector %04X:%04X\n", vec, seg, off);
+    push16(cpu, (uint16_t)(cpu->flags | 0x0002));
+    push16(cpu, cpu->cs);
+    push16(cpu, 0xFFFF);
+    cpu->flags = (uint16_t)((cpu->flags | 0x0002) & ~FLAG_IF);
+    recomp_dispatch(cpu, seg, off);
 }
 
 void dos_int21(CPU *cpu)  { int_handler(cpu, 0x21); }
@@ -1034,8 +1299,8 @@ uint8_t port_in8(CPU *cpu, uint16_t port)
                 g_pit_hi = 0;
                 return (uint8_t)(g_pit_counter >> 8);
             }
-        case 0x60: { /* keyboard data port: our controller never sends raw */
-            return 0;
+        case 0x60: { /* keyboard data port: last injected make/break code */
+            return g_kbd_scancode;
         }
         case 0x61: return g_port61;
         case 0x64: return 0x14; /* keyboard controller status */
@@ -1161,10 +1426,9 @@ int sim_load_image(CPU *cpu, const char *path)
     cpu->mem[e++] = 1; cpu->mem[e++] = 0;
     memcpy(&cpu->mem[e], progpath, sizeof progpath);
 
-    /* default vectors: INT 33 present; others zero unless our runtime handles */
-    memset(g_vec_seg, 0, sizeof g_vec_seg);
-    memset(g_vec_off, 0, sizeof g_vec_off);
-    g_vec_seg[0x33] = 0xC000; g_vec_off[0x33] = 0x0100;
+    /* Virtual real-mode low memory: IVT defaults to built-in F000:E0xx
+       vectors and the BDA keyboard ring is initialized empty. */
+    lowmem_init();
 
     /* MZ initial registers for load_seg 0 */
     cpu->cs = 0x29D9;
@@ -1203,7 +1467,11 @@ void runtime_report(CPU *cpu)
     fprintf(stderr, "[MOUSE] INT33 funcs:");
     for (int i = 0; i < 0x40; i++) if (g_m_fn[i]) fprintf(stderr, " %02X=%d", i, g_m_fn[i]);
     fprintf(stderr, "\n");
+    fprintf(stderr, "[IRQ] timer_dispatches=%lu kbd_events=%lu make=%lu break=%lu "
+            "to_bios=%lu consumed=%lu\n",
+            g_timer_dispatches, g_kbd_events, g_kbd_makes, g_kbd_breaks,
+            g_kbd_to_bios, g_kbd_consumed);
     (void)cpu;
 }
 
-/* platform_wait_key / platform_pop_key / platform_mouse live in main.c */
+/* platform_next_key_event / platform_wait_key / platform_mouse live in main.c */
