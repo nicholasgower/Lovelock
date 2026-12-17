@@ -1,6 +1,5 @@
 # Generated recompiled code (tools/run_lift.py output)
 src/recomp/gen/*
-!src/recomp/gen/.gitkeep
 
 # Build artifacts
 build/
