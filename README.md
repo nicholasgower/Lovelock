@@ -8,10 +8,11 @@ to lifted native C running against a small DOS/BIOS/EGA runtime.
 **Status:** end-to-end boot works through the lifted Microsoft C startup,
 overlay manager/thunks, configuration/resource loading, EGA mode 10h video,
 keyboard and mouse callback handling, animated splash/title screen, and into
-the main SimEarth map/planet interface.  The project is still Windows-console
-focused (BMP snapshots + scripted input); SDL2 interactive presentation,
-audio, alternate display modes and broader playtest/conformance coverage are
-follow-up work.
+the main SimEarth map/planet interface.  The Windows host now opens a live
+Win32 window (scaled 640x350 framebuffer, real keyboard + mouse input) unless
+`SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain for
+automated tests.  SDL2/Linux portability, audio, alternate display modes and
+broader playtest/conformance coverage are follow-up work.
 
 ## Target and toolchain
 
@@ -45,17 +46,20 @@ cmake --build build/cmake --config Release -- /m
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 ```
 
-The executable boots the lifted program from the MZ entry, writes a BMP
-snapshot to `work/exit.bmp` on clean exit or `work/timeout.bmp` when the
-watchdog stops a still-running game (default 20 s; set `SIMEARTH_WATCHDOG` to
-change it).  `work/` and `src/recomp/gen/recomp_*` are local/gitignored.
+The executable boots the lifted program from the MZ entry into a Win32 window
+(an interactive 2x-scaled EGA framebuffer) unless `SIMEARTH_HEADLESS=1` is set.
+Closing the window exits cleanly.  Set `SIMEARTH_WATCHDOG=<seconds>` for a
+headless/scripted run (the watchdog writes `work/timeout.bmp`, dumps state and
+exits with code 3); `work/` and `src/recomp/gen/recomp_*` are local/gitignored.
+Headless runs also write `work/exit.bmp` on clean exit.
 
 ### Scripted input and diagnostics
 
 | Environment variable | Meaning |
 |----------------------|---------|
 | `SIMEARTH_DIR` | directory containing `SIMEARTH.EXE` and resource/overlay files |
-| `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 20) |
+| `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 0 = wait for window close) |
+| `SIMEARTH_HEADLESS` | set to 1 to disable the Win32 window and run console/BMP only |
 | `SIMEARTH_KEYS` | hex key events for INT 16h (`1c0d` = Enter, comma/space separated) |
 | `SIMEARTH_KEY_PERIOD` | milliseconds between scripted keys (default 400) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |

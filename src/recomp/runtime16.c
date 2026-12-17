@@ -915,6 +915,7 @@ void int_handler(CPU *cpu, int vec)
 {
     g_int_calls[vec & 0xFF]++;
     video_tick_registers(cpu);
+    platform_ui_poll(cpu);
     switch (vec) {
         case 0x21: dos_int21_impl(cpu); break;
         case 0x10: bios_int10_impl(cpu); break;

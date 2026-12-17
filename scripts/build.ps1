@@ -26,7 +26,7 @@ if (-not $gen) { Write-Output "no generated sources in src\recomp\gen; run py -3
 $srcs += $gen
 $opt = if ($Release) { "/O2" } else { "/Od" }
 $opts = "/nologo /std:c11 /DRECOMP_MEM_HOOK /DRECOMP_TRACE $opt /W0 /wd4244 /wd4267 /wd4101 /wd4102 /wd4018 /wd4013 /wd4146 /wd4996 /I src /I src\recomp /I src\recomp\gen"
-$cl = "cl $opts " + ($srcs -join " ") + " /Fe:build\simearth_recomp.exe /Fo:build\obj\ /MP"
+$cl = "cl $opts " + ($srcs -join " ") + " /Fe:build\simearth_recomp.exe /Fo:build\obj\ /MP /link user32.lib gdi32.lib"
 Remove-Item build\simearth_recomp.exe -Force -ErrorAction SilentlyContinue
 if (Test-Path build\simearth_recomp.exe) {
     Write-Output "BUILD FAILED: build\simearth_recomp.exe is locked"

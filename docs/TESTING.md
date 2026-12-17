@@ -13,8 +13,8 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 ```
 
-Latest smoke result (`tools/smoke_test.py`, writes `work/smoke.log`,
-`work/timeout.bmp`; `work/` is gitignored):
+Latest smoke result (`tools/smoke_test.py`, sets `SIMEARTH_HEADLESS=1`, writes
+`work/smoke.log`, `work/timeout.bmp`; `work/` is gitignored):
 
 ```
 exe=...\build\simearth_recomp.exe exit=3
@@ -139,13 +139,15 @@ checked-in snapshots are from the recomp only.
 | Audio (Sound Mode I / PC speaker / Covox) | silent stub | ports accepted, no mixer |
 | Guest-installed IRQ 08/09 handlers invoked asynchronously | not implemented | BIOS tick + INT16/INT33 shims cover observed paths; document for paths that rely on ISR side effects |
 | DOSBox pixel/state differential | not automated | DOSBox binary available; manual reference pending |
-| Linux/macOS SDL2 frontend | not implemented | current host is Win32 console + BMP; CMake project is platform-guarded for Windows |
+| Win32 interactive window (live 2x-scaled framebuffer + real keyboard/mouse) | implemented, smoke path headless | `platform_ui_init/poll/present` in `src/main.c`; verified 3s windowed run with scripted input (0 misses) |
+| SDL2 cross-platform frontend + Linux/macOS | not implemented | current window is Win32 GDI; CMake project is Windows-focused |
 
 ## Known intentional differences / limitations
 
-- Output presentation is BMP snapshots under `work/` on a watchdog exit and
-  `exit.bmp` on clean exit; there is no interactive window yet (a real-time
-  SDL2 platform layer remains Phase 4/6 follow-up work).
+- Output presentation is a live Win32 GDI window (2x-scaled 640x350) with
+  real keyboard/mouse input; `SIMEARTH_HEADLESS=1` disables the window and
+  writes BMP snapshots under `work/` for automated tests.  Cross-platform
+  SDL2 presentation remains follow-up work.
 - The guest's own timer/keyboard ISR vectors are stored when installed via
   INT 21h/AH=25h but not dispatched asynchronously; observed game input polls
   INT 16h/INT 33h and reads the BDA tick counter at `0000:046C`.

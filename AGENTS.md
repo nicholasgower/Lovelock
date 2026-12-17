@@ -63,7 +63,11 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 - Scripted input: `SIMEARTH_KEYS` (`1c0d` etc), `SIMEARTH_KEY_PERIOD`,
   `SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."`, `SIMEARTH_SNAP_MS`,
   `SIMEARTH_WATCHDOG`, `SIMEARTH_TRACE`, `SIMEARTH_MEMDUMP`.
-- Known unfinished roadmap items: SDL2 interactive window frontend + Linux
+- Win32 interactive window (2x-scaled live framebuffer + real keyboard/mouse)
+  added; `SIMEARTH_HEADLESS=1` keeps the console/BMP path used by smoke tests.
+  Default watchdog is 0 (wait for window close); set `SIMEARTH_WATCHDOG=<sec>`
+  for automated runs.
+- Known unfinished roadmap items: SDL2 cross-platform window frontend + Linux
   port; audio output (currently silent stub); alternate display modes;
   automated DOSBox pixel/state differential; broader manual playtest (save/load,
   every tab/tool/control); guest-installed IRQ 08/09 asynchronous dispatch

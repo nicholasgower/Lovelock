@@ -66,7 +66,7 @@ target_include_directories(simearth_recomp PRIVATE
 )
 
 if(WIN32)
-    target_link_libraries(simearth_recomp PRIVATE winmm)
+    target_link_libraries(simearth_recomp PRIVATE winmm user32 gdi32)
 endif()
 
 # =============================================================================

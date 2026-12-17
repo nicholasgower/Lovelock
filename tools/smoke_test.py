@@ -70,6 +70,7 @@ def main() -> int:
     env.update({
         "SIMEARTH_DIR": args.game_dir,
         "SIMEARTH_TRACE": "1",
+        "SIMEARTH_HEADLESS": "1",
         "SIMEARTH_WATCHDOG": str(args.seconds),
         "SIMEARTH_KEYS": "1c0d",
         "SIMEARTH_KEY_PERIOD": "400",

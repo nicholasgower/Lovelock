@@ -361,13 +361,17 @@ int video_write_bmp(const char *path, const uint8_t *pixels_rgb, int w, int h)
     return 0;
 }
 
-void video_snapshot(CPU *cpu, const char *path)
+void video_get_size(int *w, int *h)
 {
-    if (!cpu || !cpu->mem) return;
+    if (w) *w = g_width;
+    if (h) *h = g_height;
+}
+
+/* Fill a top-down RGB24 buffer with the current composed frame. */
+void video_render_rgb(CPU *cpu, uint8_t *rgb)
+{
+    if (!cpu || !cpu->mem || !rgb) return;
     int w = g_width, h = g_height;
-    if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return;
-    uint8_t *rgb = (uint8_t *)malloc((size_t)w * h * 3);
-    if (!rgb) return;
     for (int y = 0; y < h; y++) {
         for (int x = 0; x < w; x++) {
             uint8_t idx = compose_pixel(cpu, x, y);
@@ -377,6 +381,16 @@ void video_snapshot(CPU *cpu, const char *path)
             rgb[k + 0] = r; rgb[k + 1] = g; rgb[k + 2] = b;
         }
     }
+}
+
+void video_snapshot(CPU *cpu, const char *path)
+{
+    if (!cpu || !cpu->mem) return;
+    int w = g_width, h = g_height;
+    if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return;
+    uint8_t *rgb = (uint8_t *)malloc((size_t)w * h * 3);
+    if (!rgb) return;
+    video_render_rgb(cpu, rgb);
     video_write_bmp(path, rgb, w, h);
     free(rgb);
     trace_log("[VIDEO] snapshot %s (%dx%d mode %02X)\n", path, w, h, g_mode);
