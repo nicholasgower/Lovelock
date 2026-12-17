@@ -22,7 +22,7 @@ snapshot=timeout.bmp 640x350 colours=13 nonblack_samples=5296
 SMOKE OK
 ```
 
-The smoke test runs the native executable with a deterministic script (the tracked seed list `analysis/lift_misses.txt` means a fresh `tools/lift_simearth.py` run reproduces the full 1,280-function lift without a pre-existing `work/` miss log):
+The smoke test runs the native executable with a deterministic script (the tracked seed list `analysis/lift_misses.txt` means a fresh `tools/lift_simearth.py` run reproduces the full 1,281-function lift without a pre-existing `work/` miss log):
 Enter (`1c0d` via `SIMEARTH_KEYS`) to leave the splash, then a mouse click
 (`SIMEARTH_MOUSE_SCRIPT`) on a category tab, with `SIMEARTH_TRACE=1` and a
 4-second watchdog.  It checks:
@@ -154,7 +154,8 @@ checked-in snapshots are from the recomp only.
 | Save/load, all five tabs, tools, speed/energy controls, exit | not exhaustively tested | next manual/scripted pass |
 | Alternate display modes (CGA/Tandy/Hercules/VGA colour) | not tested | only mode E verified |
 | Audio (Sound Mode I / internal PC speaker) | implemented on Windows | `[PIT] port61=23`, `ctrl B6`, `ch2 divisor=4096` init path verified; windowed run opened winmm waveOut backend; silent on non-Windows/SDL builds |
-| Guest-installed IRQ 08/09 handlers invoked asynchronously | not implemented | BIOS tick + INT16/INT33 shims cover observed paths; document for paths that rely on ISR side effects |
+| Guest-installed IRQ 08h timer handler | implemented | `timer_irq_poll` dispatches `1692:05F0` at 18.2 Hz from `recomp_enter`; idle snapshots now evolve (5 distinct hashes over 5 s) |
+| Guest-installed IRQ 09h keyboard handler | not invoked asynchronously | INT 16h shim serves polled keyboard input on observed paths |
 | DOSBox pixel/state differential | not automated | DOSBox binary available; manual reference pending |
 | Win32 interactive window (live 2x-scaled framebuffer + real keyboard/mouse) | implemented, smoke path headless | `platform_ui_init/poll/present` in `src/main.c`; verified 3s windowed run with scripted input (0 misses) |
 | SDL2 frontend build (MSYS2 gcc + Ninja + SDL2 2.x) | pass on Windows host | `build/sdl/simearth_recomp.exe`; headless smoke passes; 2s windowed run exits via watchdog with 0 misses |
@@ -167,9 +168,11 @@ checked-in snapshots are from the recomp only.
   keyboard/mouse input; `SIMEARTH_HEADLESS=1` disables the window and writes
   BMP snapshots under `work/` for automated tests.  Linux/macOS still need a
   real-host test pass.
-- The guest's own timer/keyboard ISR vectors are stored when installed via
-  INT 21h/AH=25h but not dispatched asynchronously; observed game input polls
-  INT 16h/INT 33h and reads the BDA tick counter at `0000:046C`.
+- The guest's INT 08h timer hook is dispatched at 18.2 Hz (game timer and
+  animation/simulation state advance); its chain target is the saved old
+  vector, which is 0:0 in this host model and safely terminates the nested
+  dispatch after restoring CPU state.  The INT 09h keyboard hook is not
+  invoked asynchronously; input polls INT 16h/INT 33h directly.
 - Sound Mode I (`I` = internal speaker path in the traced driver) produces a
   quiet synthesized square wave via winmm `waveOut` on Windows; non-Windows
   builds currently keep the silent stub.  Other sound-card branches (the

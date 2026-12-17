@@ -38,12 +38,14 @@ void sim_terminate(int code) {
 }
 
 static void mouse_poll_callbacks(CPU *cpu);
+static void timer_irq_poll(CPU *cpu);
 
 #ifdef RECOMP_TRACE
 #define TRACE_RING 4096
 static const char *g_fn_ring[TRACE_RING];
 static unsigned g_fn_pos;
 void recomp_enter(const char *fn) {
+    if (g_cpu) timer_irq_poll(g_cpu);
     if (g_cpu) mouse_poll_callbacks(g_cpu);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
         fprintf(stderr, "[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
@@ -818,6 +820,39 @@ static void mouse_note_buttons(int hb)
         if (!(hb & mask) && (g_m_prev & mask)) g_m_rel[i]++;
     }
     g_m_prev = hb;
+}
+
+static int g_timer_irq_busy;
+static unsigned long g_timer_irq_last;
+
+/* Deliver the guest's INT 08h hook at the BIOS 18.2 Hz rate.  Observed game
+ * paths install 1692:05F0 at vector 08 via INT 21h/AH=25h; its handler keeps
+ * the game timer counter (CS:0127/0129) and per-tick animation/simulation
+ * state moving, and chains to the old vector at the end.  Run it on the main
+ * thread at lifted-function boundaries and restore registers/stack afterward,
+ * keeping the handler's memory side effects. */
+static void timer_irq_poll(CPU *cpu)
+{
+    if (g_timer_irq_busy || !cpu) return;
+    uint16_t off = g_vec_off[0x08], seg = g_vec_seg[0x08];
+    if (!off) return;
+    unsigned long now = vga_ticks();
+    if (g_timer_irq_last == 0) { g_timer_irq_last = now; return; }
+    if (now == g_timer_irq_last) return;
+    unsigned long ticks = now - g_timer_irq_last;
+    if (ticks > 4) { ticks = 4; g_timer_irq_last = now - ticks; }
+    while (ticks--) {
+        g_timer_irq_last++;
+        CPU saved = *cpu;
+        g_timer_irq_busy = 1;
+        push16(cpu, (uint16_t)(cpu->flags | 0x0002));
+        push16(cpu, cpu->cs);
+        push16(cpu, 0xFFFF);
+        recomp_dispatch(cpu, seg, off);
+        *cpu = saved;
+        g_timer_irq_busy = 0;
+        if (cpu->halted) return;
+    }
 }
 
 static void mouse_poll_callbacks(CPU *cpu)

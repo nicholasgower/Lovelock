@@ -25,7 +25,7 @@ phases/items land.
 | 0 | Project scaffold, initial recon, vendored 16-bit runtime | done |
 | 1 | Startup, memory model, interrupt/port surface and `.OVL` formats understood | done (docs/ANATOMY.md) |
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
-| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,280 functions, 0 lift errors) |
+| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,281 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | partial (mode E boot to title + planet map, keyboard + mouse callback; SDL2/audio/modes pending) |
 | 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | partial (CPU selftest 217/217, difftest16 145/146 with known CS-constant harness issue, scripted smoke passes; DOSBox differential and full playtest pending) |
 | 6 | Polish, optional enhancements, ports, audit, docs, release | partial (CMake/MSVC build + docs + repo hygiene; SDL2/Linux, audio, release packaging pending) |
@@ -44,8 +44,8 @@ Delivered and verified on this branch (details and commands in
   30 descriptor slots, 78 resident far-call thunks overridden to
   `overlay_load` + lifted targets; overlay base segments and relocations
   documented.
-- [x] Project lift driver `tools/lift_simearth.py`: 1,280 lifted functions
-  (1,017 resident + 263 overlay), 17 generated chunks, 0 lift errors, 13
+- [x] Project lift driver `tools/lift_simearth.py`: 1,281 lifted functions
+  (1,018 resident + 263 overlay), 17 generated chunks, 0 lift errors, 13
   dynamic far-dispatch stubs; computed-ret fix and extent/wrap fixes encoded.
 - [x] Win32/CMake build works: `scripts/build.ps1` (MSVC) and CMake 4.3.3
   Visual Studio generator (`build/cmake/Release/simearth_recomp.exe`).
@@ -79,9 +79,9 @@ Still open (honest remaining work toward the roadmap's full exit gates):
   streamed through winmm waveOut on Windows.
 - [ ] Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour); only mode
   E / mode 10h is exercised.
-- [ ] Guest-installed IRQ 08h/09h handlers dispatched asynchronously; current
-  paths rely on BDA tick polling and INT 16h/33h shims.  Needed for any game
-  path that depends on ISR side effects.
+- [ ] Guest-installed INT 09h keyboard ISR dispatch (INT 08h timer hook is
+  dispatched at 18.2 Hz and drives the game timer/animation state; observed
+  keyboard paths poll INT 16h).
 - [ ] Broad playtest/scripted coverage: new-game setup, every map tab/tool,
   speed/energy controls, save/load/exit, missing/invalid config edge cases.
 - [ ] Automated DOSBox golden screenshots/state differential (DOSBox 0.74-3

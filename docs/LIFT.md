@@ -25,16 +25,16 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   `recomp_all.h` so strict C11 compilers (gcc) accept the generated code.
 - Current stats (`analysis/lift_report.txt`):
   - overlays parsed: 29 (from 30 descriptor slots), thunks: 78
-  - resident entries: 1,095 (601 analyzer prologues, 383 forced/closure/miss
+  - resident entries: 1,096 (601 analyzer prologues, 383 forced/closure/miss
     entries, seeds)
-  - lifted functions: 1,017 resident + 263 overlay = 1,280
+  - lifted functions: 1,018 resident + 263 overlay = 1,281
   - 13 unresolved far-dispatch stubs (dynamic far targets routed through
     `dispatch_far`; not lift errors)
   - 0 lift errors; 17 generated chunks.
 
 Resident entries are the analyzer's prologue functions plus explicit seeds
-(`0x2A0EF` entry, `0x24456` CRT startup, `0x2A132` overlay-manager init, and
-`0x299AD`, a computed-ret continuation), then a closure over far call/jmp
+(`0x2A0EF` entry, `0x24456` CRT startup, `0x2A132` overlay-manager init,
+`0x299AD` computed-ret continuation, and `0x16F10` INT 08h timer hook), then a closure over far call/jmp
 targets, near tail-jumps and recorded dispatch misses.  Overlay entries come
 from thunk targets, an MSC prologue scan (`55 8B EC` / `55 89 E5`), the same
 closure inside the overlay's loaded block, and recorded overlay dispatch
@@ -94,9 +94,9 @@ misses.
 
 The generated dispatcher records any indirect/far target it cannot resolve
 into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
-The 45 promoted entries needed for the boot path are also stored in tracked
+The 46 promoted entries needed for the boot path are also stored in tracked
 `analysis/lift_misses.txt`; the driver merges that file with the local runtime
-miss log so a fresh clone reproduces the full 1,280-function lift without
+miss log so a fresh clone reproduces the full 1,281-function lift without
 needing `work/`.  To promote new entries:
 
 1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to

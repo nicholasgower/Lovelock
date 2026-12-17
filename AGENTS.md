@@ -58,7 +58,7 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 
 ## Current state
 
-- Lifts resident + overlay code: 1,280 functions across 17 chunks, 0 lift
+- Lifts resident + overlay code: 1,281 functions across 17 chunks, 0 lift
   errors, 13 unresolved dynamic far stubs (never hit on the boot path), all
   observed dispatch misses promoted.
 - Boots through lifted MSC CRT startup, overlay manager/thunks, config and
@@ -78,8 +78,8 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   (POSIX threads + `timespec_get` paths are in place, unverified); non-Windows
   audio backend; alternate display modes;
   automated DOSBox pixel/state differential; broader manual playtest (save/load,
-  every tab/tool/control); guest-installed IRQ 08/09 asynchronous dispatch
-  (observed paths poll INT 16/33 + BDA tick instead).
+  every tab/tool/control); INT 09 keyboard ISR asynchronous dispatch (INT 08
+  timer ISR is dispatched from `timer_irq_poll`; observed input polls INT 16/33).
 - Docs: `docs/ANATOMY.md`, `docs/LIFT.md`, `docs/TESTING.md` are current;
   `docs/RECON.md` is the initial first-look (some overlay questions there are
   superseded by ANATOMY.md); `docs/ROADMAP.md` has the plan and status notes.

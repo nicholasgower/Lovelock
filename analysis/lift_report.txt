@@ -32,7 +32,8 @@ promoted dispatch miss 16098..16111
 promoted dispatch miss 1791F..1792C
 promoted dispatch miss 279E4..27A0C
 promoted dispatch miss 28AC9..28B09
-resident entries: 1095 (detected 601, forced 383, seeds 0)
+promoted dispatch miss 16F10..1703A
+resident entries: 1096 (detected 601, forced 383, seeds 0)
   entry 00BDE..00E0B cs=00BD forced
   entry 00F08..00F8F cs=00F0 forced
   entry 01F77..02052 cs=00F0 forced
@@ -144,6 +145,7 @@ resident entries: 1095 (detected 601, forced 383, seeds 0)
   entry 16ECB..16ED5 cs=1692 forced
   entry 16ED5..16EE6 cs=1692 forced
   entry 16EF1..16F02 cs=1692 forced
+  entry 16F10..1703A cs=1692 miss
   entry 17089..1712E cs=1692 forced
   entry 1711E..1712E cs=1692 forced
   entry 17306..17310 cs=1692 forced
@@ -572,7 +574,7 @@ ovl26 MAP.OVL   seg=2E55 code=0x1050 entries=11 (prologue=5, forced=4, thunk=2)
 promoted ovl27 dispatch miss 30150..3015C
 ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=34 (prologue=12, forced=3, thunk=18)
 ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
-lifted resident=1017 overlay=263 total=1280
+lifted resident=1018 overlay=263 total=1281
 chunks=17 overrides(thunks)=78 unresolved_stubs=13 lift_errors=0
 stubs:
   far_023C_000E
