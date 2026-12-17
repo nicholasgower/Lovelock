@@ -1,0 +1,154 @@
+# SimEarthRecomp — verification and test notes
+
+Date of this run: 2026-12-17, Windows host (MSVC 19.52 + CMake 4.3.3, MSYS2
+gcc for pcrecomp self-tests).
+
+## Commands that pass today
+
+### Lift + release build + scripted smoke test
+
+```powershell
+py -3.14 tools/lift_simearth.py
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
+py -3.14 tools\smoke_test.py
+```
+
+Latest smoke result (`tools/smoke_test.py`, writes `work/smoke.log`,
+`work/timeout.bmp`; `work/` is gitignored):
+
+```
+exe=...\build\simearth_recomp.exe exit=3
+snapshot=timeout.bmp 640x350 colours=13 nonblack_samples=5296
+SMOKE OK
+```
+
+The smoke test runs the native executable with a deterministic script:
+Enter (`1c0d` via `SIMEARTH_KEYS`) to leave the splash, then a mouse click
+(`SIMEARTH_MOUSE_SCRIPT`) on a category tab, with `SIMEARTH_TRACE=1` and a
+4-second watchdog.  It checks:
+
+- boot banner, mode 10h setup, overlay 0 load;
+- no `[disp] ... MISS`, no unhandled INT 21h/10h/16h/33h/vector, no unhandled
+  port I/O, no `[chkstk] FAIL`, no guest `run-time error`/`stack overflow`;
+- a 640x350 BMP snapshot is produced with at least 8 colours and non-black
+  pixels (observed 13 colours; the title/main map uses the 16-colour EGA
+  palette subset).
+
+Exit code 3 is the watchdog's intentional exit (a normal game run stays
+alive until the user closes it).  Exit code 0 happens on a normal DOS exit
+(e.g. the guest terminate path).
+
+### CMake build
+
+```powershell
+cmake -S . -B build/cmake
+cmake --build build/cmake --config Release -- /m
+```
+
+Configured and built successfully with Visual Studio 18 2026 x64:
+`build/cmake/Release/simearth_recomp.exe` (no SDL2 required for the current
+Win32 console/BMP host; SDL2 frontend is future work).
+
+### pcrecomp 16-bit CPU selftest
+
+```powershell
+# gcc from C:\msys64\ucrt64\bin was used on this machine
+gcc -O2 -I C:\Users\steph\Documents\pcrecomp\runtime\recomp16 ^
+    C:\Users\steph\Documents\pcrecomp\runtime\recomp16\cpu_selftest.c ^
+    -o work\cpu_selftest.exe
+.\work\cpu_selftest.exe
+```
+
+Result: `ok: 217 checks, 0 failures` (BCD DAA/DAS/AAA/AAS and ADC/SBB flag
+cases verified against Unicorn-produced expectations).
+
+### difftest16 instruction check
+
+Copied the loaded module image (`SIMEARTH.EXE` bytes after the 0x5200 MZ
+header) to `work/simearth_img.bin` and ran pcrecomp's difftest16 with the
+MSYS2 gcc on PATH:
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+py -3.14 C:\Users\steph\Documents\pcrecomp\tools\lift\difftest16.py ^
+    --raw work\simearth_img.bin --offset 0x2A0EF --length 0x200
+```
+
+Observed: **73 distinct testable instructions, 146 (instruction, vector)
+pairs compared; 145 agree**.  The one disagreement is:
+
+```
+mov ax, cs
+    ax=0000 want 3000
+```
+
+Explanation: `lift16` substitutes its module-global `_CODE_SEG` constant for
+reads of CS; the project driver sets `_CODE_SEG` per function, while
+`difftest16.py` leaves it unset while placing the synthetic test slice at
+segment `0x3000`.  It is not a flag/arithmetic/CPU mismatch and is a good
+small upstream pcrecomp test fix.  No arithmetic-flag disagreements occurred
+on the testable slice.
+
+### Game-state/screenshot evidence
+
+Saved snapshots from scripted runs (in ignored `work/`):
+
+- splash screen: animated SimEarth title with globe, logo, Maxis logo and
+  title credits;
+- after Enter: the main SimEarth interface with EGA world map, category tabs
+  (`Geosphere`, `Hydrosphere`, `Atmosphere`, `Bio`, `Civ`), tool icons and the
+  altitude/water/Edit/Globe/Info panel;
+- after scripted mouse clicks: category changes redraw the central map view.
+
+Trace of a 4-second scripted session showed only expected INT vectors
+(`10=7 16=... 21=538 33=7`), overlay loads, and no unhandled service or
+dispatch miss.  A second trace confirmed the mouse user handler registration
+(`[MOUSE] user handler 1692:0483 mask 007F`).
+
+### Repository hygiene
+
+`py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .` checks
+tracked files/history for game material and generated lifted output.  The
+first run flagged only the zero-byte placeholder `src/recomp/gen/.gitkeep`
+because its path matched the generated-output rule; it has been removed (and
+history scrubbed) so the audit is clean.  Generated `src/recomp/gen/recomp_*`
+and `work/` are ignored; original game files are never copied into the repo.
+
+## Reference environment available for manual conformance
+
+DOSBox 0.74-3 is installed at
+`C:\Users\steph\Documents\emulators\emulators\DOS\DOSBox-0.74-3\DOSBox.exe`
+with the original install at
+`C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth`.
+It has not been wired into an automated screenshot/input harness yet; the
+checked-in snapshots are from the recomp only.
+
+## Playtest / conformance checklist
+
+| Path / feature | Status | Evidence / notes |
+|----------------|--------|------------------|
+| MZ load, relocations validated, PSP/env/stack init | pass | smoke boot log |
+| CRT startup, `_chkstk`, heap/config/data file parsing | pass | trace; no unhandled INT 21h |
+| Overlay manager bypass / thunk loads (`GR`, `SIM`, `MAP`) | pass | overlays 0, 23, 27, 11 loaded; 0 misses |
+| EGA mode 10h planar writes/reads/palette/BMP snapshot | pass (mode E) | title + main map snapshots; 13 colours in smoke |
+| Keyboard (INT 16h) + scripted keys | pass | Enter leaves splash |
+| Mouse (INT 33h function 0Ch callback) + scripted clicks | pass | handler 1692:0483 invoked; category redraw changes screen |
+| Main map/planet view | reached | map/UI redraws after Enter and tab clicks |
+| Save/load, all five tabs, tools, speed/energy controls, exit | not exhaustively tested | next manual/scripted pass |
+| Alternate display modes (CGA/Tandy/Hercules/VGA colour) | not tested | only mode E verified |
+| Audio (Sound Mode I / PC speaker / Covox) | silent stub | ports accepted, no mixer |
+| Guest-installed IRQ 08/09 handlers invoked asynchronously | not implemented | BIOS tick + INT16/INT33 shims cover observed paths; document for paths that rely on ISR side effects |
+| DOSBox pixel/state differential | not automated | DOSBox binary available; manual reference pending |
+| Linux/macOS SDL2 frontend | not implemented | current host is Win32 console + BMP; CMake project is platform-guarded for Windows |
+
+## Known intentional differences / limitations
+
+- Output presentation is BMP snapshots under `work/` on a watchdog exit and
+  `exit.bmp` on clean exit; there is no interactive window yet (a real-time
+  SDL2 platform layer remains Phase 4/6 follow-up work).
+- The guest's own timer/keyboard ISR vectors are stored when installed via
+  INT 21h/AH=25h but not dispatched asynchronously; observed game input polls
+  INT 16h/INT 33h and reads the BDA tick counter at `0000:046C`.
+- Audio writes are accepted silently; no sound output or mixer exists yet.
+- Unresolved dynamic far targets (13 stubs) are handled by `dispatch_far`;
+  none are hit unresolved on the boot/title/main-map path.

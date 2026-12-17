@@ -1,0 +1,127 @@
+# SimEarth lift driver
+
+`tools/lift_simearth.py` is the project lift driver around pcrecomp's
+`lift16.Lifter`.  It discovers resident and overlay functions, lifts them into
+`src/recomp/gen/` (gitignored), emits the dispatch/overlay table, and records
+stats and promoted misses in `analysis/lift_report.txt`.
+
+## Usage
+
+```powershell
+py -3.14 tools/lift_simearth.py
+# optional: --game-dir <dir> --out src\recomp\gen --report analysis\lift_report.txt
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
+```
+
+The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
+(default `C:\Users\steph\Documents\pcrecomp`, override with
+`PCRECOMP_HOME`).
+
+## What it emits
+
+- `src/recomp/gen/recomp_000.c` ... `recomp_016.c` plus
+  `recomp_dispatch.c`, `recomp_all.h` (17 chunk files + dispatch, about 20 MB
+  of C text).
+- Current stats (`analysis/lift_report.txt`):
+  - overlays parsed: 29 (from 30 descriptor slots), thunks: 78
+  - resident entries: 1,095 (601 analyzer prologues, 383 forced/closure/miss
+    entries, seeds)
+  - lifted functions: 1,017 resident + 263 overlay = 1,280
+  - 13 unresolved far-dispatch stubs (dynamic far targets routed through
+    `dispatch_far`; not lift errors)
+  - 0 lift errors; 17 generated chunks.
+
+Resident entries are the analyzer's prologue functions plus explicit seeds
+(`0x2A0EF` entry, `0x24456` CRT startup, `0x2A132` overlay-manager init, and
+`0x299AD`, a computed-ret continuation), then a closure over far call/jmp
+targets, near tail-jumps and recorded dispatch misses.  Overlay entries come
+from thunk targets, an MSC prologue scan (`55 8B EC` / `55 89 E5`), the same
+closure inside the overlay's loaded block, and recorded overlay dispatch
+misses.
+
+## Bugs found and fixes encoded in the driver
+
+1. **Flat slice branch targets need `WRAP_NEAR_TARGETS = False`.**
+   `decode16` defaults to wrapping near branch targets to a 16-bit *segment*
+   offset.  The driver decodes each function as a flat slice of the loaded
+   image, so the driver sets `decode16.WRAP_NEAR_TARGETS = False`; a branch's
+   `op1.disp` is then kept signed/slice-relative and `lift16`'s
+   `func_start + disp` lands on the linear target.  The old manual
+   segment-wrap adjustment was removed.  Without this, a function entry
+   promoted in the middle of a segment produced tail jumps 64 KB too high
+   (e.g. `fn_206F2` jumping `0x20741` behind its start to `0x30726`, which is
+   zero overlay memory).
+
+2. **Near `ret` is sometimes a computed jump.**
+   SimEarth's overlay-manager helper `fn_29976` does `push si; mov bx,0x9D;
+   push bx; ...; ret` and expects the `ret` at `0x299DD` to pop `0x9D` as an
+   IP in segment `2991` (`2991:009D` = linear `0x299AD`), restoring `si` from
+   the stack and finishing the function through the shared epilogue.
+   `lift16` (16-bit) only knows the return-to-C-caller form.  `lift_simearth.py`
+   therefore post-processes each lifted body with `fix_computed_rets`:
+   every near `ret` pops the guest stack and, unless the popped word is the
+   `0xFFFF` generated-call sentinel (or zero), calls
+   `recomp_dispatch(cpu, <function CS>, popped_ip)` and returns from the
+   outer C frame.  `0x299AD` is forced as a dispatch entry.  This is the
+   16-bit analogue of `lift32`'s `Lifter(computed_ret=True)` and is a good
+   upstream candidate for `lift16.py` + a `tools/lift/test_*.py` test.
+
+3. **Function extents must not be clipped at the next far-call segment base.**
+   The resident segment map is a set of real-mode far-call segment values, not
+   linear function boundaries; segments can overlap the linear image
+   arbitrarily.  Clipping analyzer/forced function ends to
+   `seg_end_of(start)` cut `fn_20692`/`fn_206F2` at `0x20740` and caused the
+   tail blocks at `0x20743/0x20740` to miss, plus a stack imbalance that ended
+   in the guest CRT "R6000 - stack overflow" abort.  Extents are now capped
+   only by `OVL_BASE_LINEAR` for resident code and `end_lin` for an overlay,
+   with `flow_end` finding the real terminator/reach.
+
+4. **Far return-address inspection and the `0xFFFF` sentinel.**
+   `fn_2474E` (PSP/command-line setup) pops its far return address into
+   `DS:B654:B656` and later executes `jmp far word ds:[B654]`.  Generated far
+   call sites push `CS + 0xFFFF` as the C-return sentinel, so this became a
+   dispatch to `seg:FFFF` and a spurious miss (`0x3443F`).  `recomp_dispatch`
+   now treats `off == 0xFFFF` as the sentinel return and ignores it.
+
+5. **Promoted entries and `flow_end` reach.**
+   `flow_end` follows relative branches with signed slice-relative targets and
+   stops only at a real terminator no branch jumps past.  Branches that land
+   exactly after a `retf` are included (needed for functions whose tail block
+   follows an epilogue).
+
+## Dispatch misses workflow
+
+The generated dispatcher records any indirect/far target it cannot resolve
+into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
+To promote new entries:
+
+1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to
+   exercise the new path.
+2. Inspect `work/dispatch_misses.txt`.  Real code entries can be promoted as
+   is.  Zero-filled areas, data pointers from a still-unlifted path, and
+   sentinel/CRT noise must be removed: the driver rejects zero bytes at a
+   candidate, but a non-zero data address can still be listed.  During
+   bring-up we removed bogus entries such as `0x3443F`/`0x0FF8A`/`0x000E0`
+   before re-lifting.
+3. Re-run `py -3.14 tools/lift_simearth.py` (it reads the miss file and logs
+   `promoted dispatch miss ...`/`promoted ovlNN dispatch miss ...`), rebuild,
+   and repeat until `recomp_dump_misses` reports `0 missed this run`.
+
+`scripts/build.ps1` now removes the old executable before linking and fails
+if `cl` returns nonzero (an earlier version could report success while
+`LNK1104` left a stale executable in place because the previous run was still
+holding it open).
+
+## Remaining caveats
+
+- Generated overlapping functions can include dead tails (e.g. an analyzer
+  entry spanning another function); harmless for execution, but the largest
+  contributor to generated size.
+- 13 dynamic far targets remain resolvable only through `dispatch_far`; the
+  boot path never hits them unresolved, and the game's own overlay thunks are
+  broadly covered by the 263 lifted overlay functions.
+- `difftest16` on a flat slice reports one expected disagreement for
+  `mov ax, cs`: `lift16` reads `_CODE_SEG`, which `difftest16` does not set
+  for its synthetic `0x3000` code segment (the project driver sets it per
+  function).  This is a pcrecomp test-harness detail rather than a flag/CPU
+  bug; see `docs/TESTING.md`.

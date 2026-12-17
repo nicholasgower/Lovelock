@@ -3,7 +3,8 @@
 ## Goal
 
 Statically recompile the DOS release of SimEarth (1990, Maxis) with the
-pcrecomp toolchain and run the lifted 16-bit code natively.
+pcrecomp toolchain and run the lifted 16-bit code natively.  The full plan is
+in `docs/ROADMAP.md`.
 
 ## Paths on this machine
 
@@ -12,7 +13,9 @@ pcrecomp toolchain and run the lifted 16-bit code natively.
 | This project | `C:\Users\steph\Documents\GitHub\SimEarthRecomp` |
 | Original game files | `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth` |
 | pcrecomp toolbox | `C:\Users\steph\Documents\pcrecomp` |
+| DOSBox 0.74-3 reference | `C:\Users\steph\Documents\emulators\emulators\DOS\DOSBox-0.74-3\DOSBox.exe` |
 | Python with tools deps | `py -3.14` (capstone 5.0.7, unicorn 2.1.4) |
+| MSYS2 gcc (optional tool builds) | `C:\msys64\ucrt64\bin\gcc.exe` |
 
 The default `python` (3.15) does **not** have capstone/unicorn. Always run
 pcrecomp tools with `py -3.14`.
@@ -20,39 +23,91 @@ pcrecomp tools with `py -3.14`.
 ## Rules
 
 - Never commit the original game files (`SIMEARTH.EXE`, `*.OVL`, `*.DAT`,
-  `*.NDX`, etc.) or anything copied from them. Derived analysis like
-  `analysis/symbols.toml` and `analysis/report.txt` is fine.
-- Generated lifted C goes in `src/recomp/gen/` and is gitignored; regenerate
-  with the project driver rather than committing it.
-- pcrecomp is a separate checkout at `C:\Users\steph\Documents\pcrecomp`; do not
-  modify it to work around a SimEarth issue unless the same change is worth
-  upstreaming there. Project-specific 16-bit runtime changes go in
-  `src/recomp/` (vendored from `runtime/recomp16`).
-- Commands from pcrecomp's tools are expected to run with `cwd` = the pcrecomp
-  root (`py -3.14 tools/...`); `tools/recon.py` already does this.
+  `*.NDX`, `*.WIN`, `*.CFG`, etc.) or anything copied from them. Derived
+  analysis like `analysis/lift_report.txt`, `analysis/symbols.toml` and
+  `analysis/report.txt` is fine.
+- Generated lifted C goes in `src/recomp/gen/` (`recomp_*` gitignored; do not
+  track even an empty placeholder under `gen/` — `audit_repo.py` flags it)
+  and is regenerated with `tools/lift_simearth.py`.
+- pcrecomp is a separate checkout at `C:\Users\steph\Documents\pcrecomp`; do
+  not modify it to work around a SimEarth issue unless the same change is worth
+  upstreaming there (with a test). Project-specific 16-bit runtime changes go
+  in `src/recomp/`.
+- `work/` is gitignored for run logs, snapshots, dumps and dispatch misses.
+- Commit early and often.
+
+## Build / run / test
+
+```powershell
+py -3.14 tools/lift_simearth.py
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
+py -3.14 tools\smoke_test.py
+.\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+```
+
+CMake also works: `cmake -S . -B build/cmake` then
+`cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator).
+
+`scripts/build.ps1` removes the old exe before linking and fails on nonzero
+`cl` exit (do not revert that: a locked exe produces `LNK1104` while an old
+executable still exists).  `Release` uses `/O2`, default `/Od`.
 
 ## Current state
 
-- Full recomp plan is in `docs/ROADMAP.md` (Phase 0 done, Phase 1 next).
-- Initial recon is in `docs/RECON.md` and `analysis/`; generated via
-  `py -3.14 tools/recon.py`.
-- No lift driver yet; `src/main.c` is a scaffold placeholder.
-- `src/recomp/` is the pcrecomp `runtime/recomp16` runtime (Civ-specific
-  `startup.c` excluded). Its platform layer still assumes Civilization — title,
-  320x200 Mode 13h — and must be adapted for SimEarth (config says Display
-  Mode E).
+- Lifts resident + overlay code: 1,280 functions across 17 chunks, 0 lift
+  errors, 13 unresolved dynamic far stubs (never hit on the boot path), all
+  observed dispatch misses promoted.
+- Boots through lifted MSC CRT startup, overlay manager/thunks, config and
+  resource loading, EGA mode 10h planar video, keyboard/mouse callbacks,
+  animated title/splash, and into the main map/planet interface.
+- Scripted input: `SIMEARTH_KEYS` (`1c0d` etc), `SIMEARTH_KEY_PERIOD`,
+  `SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."`, `SIMEARTH_SNAP_MS`,
+  `SIMEARTH_WATCHDOG`, `SIMEARTH_TRACE`, `SIMEARTH_MEMDUMP`.
+- Known unfinished roadmap items: SDL2 interactive window frontend + Linux
+  port; audio output (currently silent stub); alternate display modes;
+  automated DOSBox pixel/state differential; broader manual playtest (save/load,
+  every tab/tool/control); guest-installed IRQ 08/09 asynchronous dispatch
+  (observed paths poll INT 16/33 + BDA tick instead).
+- Docs: `docs/ANATOMY.md`, `docs/LIFT.md`, `docs/TESTING.md` are current;
+  `docs/RECON.md` is the initial first-look (some overlay questions there are
+  superseded by ANATOMY.md); `docs/ROADMAP.md` has the plan and status notes.
 
-## Key facts from recon
+## Lift driver gotchas (important)
 
-- `SIMEARTH.EXE`: 406,346 bytes, MZ, header 0x5200 bytes, 5,115 relocations,
-  entry `29D9:035F` (linear `0x2A0EF`), no appended MZ overlays.
-- Microsoft copyright 1990 string at file offset `0x568C2`.
-- `GLOBE.OVL`, `GR.OVL`, `MAP.OVL`, `SIM.OVL`: separate non-MZ files; no
-  `INT 3Fh`; format/loader unresolved.
-- `analyze.py` first pass: 602 resident function candidates in
-  `0x5200–0x6334A`, 173,165 linear-decoded instructions, 1,617 strings; report
-  banner says Civilization (hardcoded in the tool, cosmetic).
-- Linear-decode interrupt histogram: INT 21h ×96, INT 3h ×33, INT 33h ×10,
-  INT 10h ×4, INT 16h ×2, INT 1Ch ×1 (some likely data bytes).
-- `START.BAT`: `SIMEARTH.EXE` then `exit`. `SIMEARTH.CFG`: `Display Mode: E`,
-  `Sound Mode: I`.
+- `decode16.WRAP_NEAR_TARGETS = False` is required for flat function slices;
+  do not re-add manual 64K wrap correction for near branches.
+- Near `ret` can be `push continuation; ...; ret` (e.g. `fn_29976` pushes
+  `0x9D`, returning to `2991:009D` = linear `0x299AD`).  The driver rewrites
+  near rets to pop+dispatch unless the popped word is the `0xFFFF` C-call
+  sentinel; `0x299AD` is a forced entry.  Consider upstreaming this as
+  `computed_ret` for `lift16.py`.
+- Resident/overlay function extents must NOT be clipped to the next
+  far-call segment base (`seg_end_of`); far segments overlap linear image
+  ranges.  Cap resident at `OVL_BASE_LINEAR` (`0x2AD20`) and overlays at
+  `end_lin`; use `flow_end` for terminates/reach.
+- `recomp_dispatch` treats `off == 0xFFFF` as the generated-call sentinel:
+  `fn_2474E` pops its own far return address and `jmp far`s through it.
+- Overlay thunks are at `0x2AA14..0x2AD16` (78) and descriptor table at
+  `29D9:089E`/`08A2` (29 active overlay sections); host resolves descriptor
+  names by basename under `SIMEARTH_DIR` because the game may prefix `C:\`.
+- Dispatch miss loop: run under trace, inspect `work/dispatch_misses.txt`
+  (`<ovl_idx_or_-1> <linear>`), remove bogus zero/data/sentinel entries, run
+  `tools/lift_simearth.py` (promotes real misses, logged in
+  `analysis/lift_report.txt`), rebuild, repeat until `0 missed this run`.
+  Do not promote `0x3443F`/`0x0FF8A`/`0x000E0`-style bad targets.
+
+## Key facts
+
+- `SIMEARTH.EXE`: 406,346 bytes, MZ, header 0x5200, 5,115 relocations,
+  entry `29D9:035F` (linear `0x2A0EF`), initial `SS:SP=5E8D:1400`, DGROUP
+  `0x5169`, load segment 0 (relocations add 0).
+- Overlays are code: `GR.OVL`/`GLOBE.OVL`/`MAP.OVL`/`SIM.OVL`, descriptor
+  table in `29D9`, loaded at fixed base segments (`2AD2`, `2C6A`, `2D49`,
+  `2D9C`/`2E55`/`2F5D`).
+- `SIMEARTH.CFG`: `Display Mode: E` = EGA 640x350 16-colour planar mode 10h;
+  `Sound Mode: I` audio currently silent.
+- Video HAL features actually used on path: GC write modes 0/1/2, map mask,
+  set/reset (`GC0/GC1`), rotate/logic ops (`GC3`), read plane, bit mask
+  (`GC8`), latches on reads, CRTC start/offset, attribute palette, BMP dump.
+- Mouse: game installs INT 33h AX=0Ch handler `1692:0483` mask `0x7F`; runtime
+  polls scripted mouse from `recomp_enter` and dispatches the far handler.

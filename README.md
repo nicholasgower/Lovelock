@@ -2,49 +2,94 @@
 
 A static recompilation of the **DOS release of SimEarth: The Living Planet**
 (1990, Maxis) using [pcrecomp](https://github.com/sp00nznet/pcrecomp) — from
-16-bit real-mode MZ to native C linked against the recomp16 DOS runtime.
+the original 16-bit real-mode MZ executable plus its four `.OVL` code overlays
+to lifted native C running against a small DOS/BIOS/EGA runtime.
 
-**Status:** project start. Reconnaissance is complete; the repository is a
-scaffold plus the vendored 16-bit runtime. No code has been lifted yet.
+**Status:** end-to-end boot works through the lifted Microsoft C startup,
+overlay manager/thunks, configuration/resource loading, EGA mode 10h video,
+keyboard and mouse callback handling, animated splash/title screen, and into
+the main SimEarth map/planet interface.  The project is still Windows-console
+focused (BMP snapshots + scripted input); SDL2 interactive presentation,
+audio, alternate display modes and broader playtest/conformance coverage are
+follow-up work.
 
 ## Target and toolchain
 
 | What | Where |
 |------|-------|
 | Original game files | `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth` (user-supplied, not committed) |
-| Main binary | `SIMEARTH.EXE` — 406,346 bytes, 16-bit real-mode MZ, Microsoft C, 1990 |
-| Toolbox | `C:\Users\steph\Documents\pcrecomp` (pcrecomp, commit `f7aa4db` when this project started) |
-| Python for the tools | `py -3.14` — the machine's default `python` is 3.15 and lacks `capstone`/`unicorn` |
+| Main binary | `SIMEARTH.EXE` — 406,346 bytes, 16-bit real-mode MZ, Microsoft C 1990 |
+| Overlay modules | `GR.OVL`, `GLOBE.OVL`, `MAP.OVL`, `SIM.OVL` — code overlays with a custom descriptor/relocation format |
+| Toolbox | `C:\Users\steph\Documents\pcrecomp` |
+| Python for tools | `py -3.14` (capstone 5.0.7, unicorn 2.1.4; default `python` 3.15 lacks these) |
+| Compiler used here | MSVC 19.52 (`scripts\build.ps1` via vcvars64, or CMake VS generator) |
 
-## Roadmap
+## Build and run
 
-See [docs/ROADMAP.md](docs/ROADMAP.md) for the end-to-end recomp plan —
-phases, exit gates, lessons drawn from the Civilization, DinoPark, Wolf3D,
-Blake Stone, Epic Pinball, Wing Commander and other pcrecomp projects, and the
-risk register.
+Requirements: Windows (current host), Python 3.14 with capstone/unicorn, the
+pcrecomp checkout, a C compiler, and the original SimEarth DOS files pointed to
+by `SIMEARTH_DIR` (default is the path above).
 
-## What the first look found
+```powershell
+# 1. Lift the resident/overlay code into src/recomp/gen/ (gitignored)
+py -3.14 tools/lift_simearth.py
 
-Full details are in [docs/RECON.md](docs/RECON.md).
+# 2. Build (MSVC build script; add -Release for /O2)
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 
-- `SIMEARTH.EXE` is an MZ image with a 0x5200-byte header, 5,115 relocations,
-  entry `29D9:035F` (linear `0x2A0EF`), and no appended MZ overlays.
-- `tools/disasm/analyze.py` finds **602 function candidates**, 173,165 linearly
-  decoded instructions and 1,617 strings in the resident range
-  `0x5200–0x6334A`. That is a first pass, not a trustworthy catalog: one
-  "function" spans 213 KB to the end of the image, and data is clearly being
-  decoded as code.
-- Four separate files — `GLOBE.OVL`, `GR.OVL`, `MAP.OVL`, `SIM.OVL` — are
-  **not MZ** and contain no `INT 3Fh`; they look like tabular/custom-format
-  modules loaded by the game. Whether they hold code or data is an open
-  question.
-- Interrupts seen in the linear decode: `INT 21h` (DOS file/console, 96 sites),
-  `INT 3h` (33 — needs explaining), `INT 33h` (mouse, 10), `INT 10h` (video,
-  4), `INT 16h` (keyboard, 2), `INT 1Ch` (timer, 1). Port I/O instructions are
-  present.
-- `START.BAT` is just `SIMEARTH.EXE` / `exit`; `SIMEARTH.CFG` says
-  `Display Mode: E`, `Sound Mode: I`. `SIMEARTH.TXT` and `!MANUAL.TXT` are
-  included in the install folder.
+# or CMake / Visual Studio generator
+cmake -S . -B build/cmake
+cmake --build build/cmake --config Release -- /m
+
+# 3. Run
+.\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+```
+
+The executable boots the lifted program from the MZ entry, writes a BMP
+snapshot to `work/exit.bmp` on clean exit or `work/timeout.bmp` when the
+watchdog stops a still-running game (default 20 s; set `SIMEARTH_WATCHDOG` to
+change it).  `work/` and `src/recomp/gen/recomp_*` are local/gitignored.
+
+### Scripted input and diagnostics
+
+| Environment variable | Meaning |
+|----------------------|---------|
+| `SIMEARTH_DIR` | directory containing `SIMEARTH.EXE` and resource/overlay files |
+| `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 20) |
+| `SIMEARTH_KEYS` | hex key events for INT 16h (`1c0d` = Enter, comma/space separated) |
+| `SIMEARTH_KEY_PERIOD` | milliseconds between scripted keys (default 400) |
+| `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
+| `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
+| `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch trace output |
+| `SIMEARTH_MEMDUMP` | set to 1 to dump `work/mem.bin` on exit |
+| `SIMEARTH_DIR` / `--game-dir` | original game directory (also `--exe` for alternate EXE path) |
+
+Quick automated check:
+
+```powershell
+py -3.14 tools\smoke_test.py
+```
+
+It runs the executable with an Enter + mouse click script, asserts zero dispatch
+misses/unhandled services/unhandled ports/stack errors, and verifies a
+non-trivial 640x350 BMP snapshot.
+
+## What the recon/lift found
+
+- `SIMEARTH.EXE`: MZ header 0x5200 bytes, 5,115 relocations, entry `29D9:035F`
+  (linear `0x2A0EF`), initial `SS:SP = 5E8D:1400`, DGROUP `0x5169`.
+- Overlay descriptors live in segment `29D9` (`089E` count, `08A2` table,
+  16-byte entries); 29 active descriptors load code sections from the four
+  `.OVL` files at fixed base segments.  Resident thunks at `0x2AA14..0x2AD16`
+  are lifted to `overlay_load(cpu, idx); target(cpu);`.
+- The lifted startup runs the original Microsoft C CRT, parses
+  `SIMEARTH.CFG`, opens the resource `.DAT`/`.NDX` and `.WIN` files, programs
+  EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
+  and the mouse function `0Ch` event handler, loads overlays, and displays the
+  title and planet/map interface.
+- Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
+  [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
+  [docs/RECON.md](docs/RECON.md), and [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Layout
 
@@ -52,87 +97,35 @@ Full details are in [docs/RECON.md](docs/RECON.md).
 SimEarthRecomp/
   README.md
   AGENTS.md                notes for agent sessions (paths, commands, rules)
-  CMakeLists.txt           scaffold host build against src/recomp
+  CMakeLists.txt           host build (MSVC/CMake + generated lift sources)
   docs/
+    ANATOMY.md             loader/memory/startup/overlay/INT/port map
+    LIFT.md                lift driver, bugs fixed, dispatch-miss workflow
+    TESTING.md             smoke/CMake/CPU-selftest/difftest results + limits
     RECON.md               initial binary recon and open questions
     ROADMAP.md             full recomp plan, phase gates, precedents, risks
   analysis/
-    report.txt             generated by tools/recon.py (catalog + analyze)
-    symbols.toml           generated first-pass function symbol table
+    lift_report.txt        current lift stats/entries/promoted misses
+    report.txt             first-pass analyzer output
+    symbols.toml           first-pass analyzer symbols
   tools/
+    lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
+    smoke_test.py          scripted headless boot/snapshot smoke test
     recon.py               reruns pcrecomp recon into analysis/
-    run_lift.py            (to write) project lift driver -> src/recomp/gen
+  scripts/
+    build.ps1              MSVC command-line build (Release optional)
   src/
-    main.c                 host entry point (scaffold placeholder)
-    recomp/                vendored pcrecomp runtime/recomp16 (see below)
-      cpu.c/.h             CPU state, 1 MB guest memory
-      dos_compat.c/.h      INT 21h/10h/16h/33h shims
-      ems.h, codeblob.h, bda_kbd.h  optional runtime helpers
-      hal/                 video (mode 13h), input, timer
-      platform/            SDL2 window/input/audio platform layer
-      gen/                 generated lifted C goes here (gitignored)
+    main.c                 host harness, scripted input, watchdog/snapshots
+    recomp/cpu.c/.h        CPU state and 1 MB guest memory helpers
+    recomp/runtime16.c/.h  DOS INT 21h, BIOS, mouse callbacks, overlays, I/O
+    recomp/video.c         EGA planar framebuffer, registers, palette, BMP
+    recomp/gen/            generated lifted C (gitignored; run the driver)
 ```
 
-`src/recomp/` was copied from `pcrecomp/runtime/recomp16` minus the
-Civ-specific `startup.c`, the Win32-only `recomp_trace.c` and `cpu_selftest.c`.
-It is still the Civilization runtime: the platform layer says "Civilization"
-and assumes 320x200 Mode 13h. Adapting it to SimEarth's EGA/VGA modes and
-input/audio needs is part of the work.
+## Game data and license
 
-## Requirements
-
-- **Python 3.14** with `capstone` and `unicorn` (use `py -3.14`). `pefile`/`lief`
-  are not needed for the 16-bit path; a C compiler is needed for `difftest16`.
-- **pcrecomp** checkout at `C:\Users\steph\Documents\pcrecomp` (override with
-  `PCRECOMP` for `tools/recon.py`, or `-DPCRECOMP=...` for CMake).
-- **CMake 3.20+**, a C compiler (MSVC or gcc/clang) and **SDL2** for the host
-  build.
-- **The original SimEarth DOS files** — placed at the path above or pointed to
-  with `SIMEARTH_DIR`. They are not part of this repository.
-
-## Running recon
-
-```powershell
-py -3.14 tools/recon.py
-```
-
-This invokes `pcrecomp`'s `pe/catalog.py` and `disasm/analyze.py` on
-`SIMEARTH.EXE` and rewrites `analysis/report.txt` and `analysis/symbols.toml`.
-
-## Pipeline (pcrecomp 16-bit DOS)
-
-Per pcrecomp's README, the 16-bit DOS path is:
-
-| Stage | Tool |
-|-------|------|
-| Analyse / decode | `tools/disasm/decode16.py`, `tools/disasm/analyze.py` (16-bit function boundaries, MSC 5.x patterns, INT 3Fh overlays) |
-| Large model helper | `tools/disasm/largemodel16.py` (library: code-end detection, far-call graph) |
-| Lift | `tools/lift/lift16.py` (library; write `tools/run_lift.py`, modelled on dinopark's `tools/lift_full.py` reference driver) |
-| Runtime | `runtime/recomp16` (DOS HAL, INT handlers, SDL2) — vendored at `src/recomp/` |
-| Test the lift | `tools/lift/difftest16.py --raw ...` (lifted C vs. Unicorn) |
-
-`tools/lift/lift16.py` is a library, not a CLI, so this project will need its
-own `tools/run_lift.py` driver to emit `src/recomp/gen/`.
-
-## Next steps
-
-1. **Startup trace:** follow the MZ entry `29D9:035F` and CRT startup to locate
-   `main`, identify the Microsoft C version/memory model, and see how
-   `SIMEARTH.EXE` initializes its data and stack.
-2. **Overlay/module format:** find how `GLOBE.OVL`, `GR.OVL`, `MAP.OVL` and
-   `SIM.OVL` are opened and what their header tables mean; decide whether they
-   contain lifted code targets or only resources.
-3. **Fix the catalog:** split the over-long function span, find the real
-   code/data boundary, verify function entries, and score against an IDA
-   catalog if available.
-4. **Lift driver:** write `tools/run_lift.py` wrapping `lift16.Lifter`, emit
-   generated C into `src/recomp/gen/`, and get it compiling.
-5. **Runtime bring-up:** adapt `src/recomp/` (video/E GA mode, DOS file calls,
-   mouse/keyboard, audio) and add the SimEarth startup/MZ loader in `main.c`.
-6. **Verify:** `difftest16` on instructions and game functions, then iterate
-   until the title/menu and simulation run.
-
-## Game data
-
-The original game files are copyrighted and are not tracked here.
-`game_data/` and common DOS game file extensions are gitignored.
+The original SimEarth files are copyrighted and are not tracked here.
+`game_data/` and common DOS game extensions are gitignored.  Generated lifted
+C is also gitignored and must be regenerated from your own copy of the game.
+pcrecomp generic fixes discovered while lifting SimEarth should be upstreamed
+with tests where practical; project runtime changes live under `src/recomp/`.

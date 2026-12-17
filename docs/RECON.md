@@ -1,3 +1,9 @@
+> **Update:** this file is the initial reconnaissance snapshot.  The `.OVL`
+> files were subsequently decoded as code overlays loaded via the descriptor
+> table in segment `0x29D9` with 78 resident thunks; see `docs/ANATOMY.md`,
+> `docs/LIFT.md`, `docs/TESTING.md`, and `docs/ROADMAP.md` for the current
+> state and superseding details.
+
 # Initial reconnaissance — 2026-12-17
 
 First look at the DOS SimEarth install using pcrecomp tools (`pe/catalog.py`,

@@ -48,20 +48,26 @@ endif()
 set(RUNTIME_SOURCES
     src/main.c
     src/recomp/cpu.c
-    src/recomp/dos_compat.c
-    src/recomp/hal/input.c
-    src/recomp/hal/timer.c
-    src/recomp/hal/video.c
-    src/recomp/platform/sdl_platform.c
+    src/recomp/runtime16.c
+    src/recomp/video.c
 )
 
 add_executable(simearth_recomp ${RUNTIME_SOURCES})
+
+target_compile_definitions(simearth_recomp PRIVATE
+    RECOMP_MEM_HOOK
+    RECOMP_TRACE
+)
 
 target_include_directories(simearth_recomp PRIVATE
     src
     src/recomp
     src/recomp/gen
 )
+
+if(WIN32)
+    target_link_libraries(simearth_recomp PRIVATE winmm)
+endif()
 
 # =============================================================================
 # Generated recompiled code
@@ -70,24 +76,14 @@ target_include_directories(simearth_recomp PRIVATE
 # Generated code under src/recomp/gen (recomp_*.c etc.) is added unoptimised
 # by pcrecomp_gen_sources(). It is produced by the project's lift driver
 # (tools/run_lift.py, to be written) and is not committed.
-file(GLOB _gen_c CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/*.c")
+file(GLOB _gen_c CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/recomp_*.c")
 if(_gen_c)
-    include(${PCRECOMP}/cmake/pcrecomp_gen.cmake)
-    pcrecomp_gen_sources(simearth_recomp)
-else()
-    message(STATUS "SimEarthRecomp: no generated C in src/recomp/gen yet (scaffold build only)")
-endif()
-
-# =============================================================================
-# SDL2 (window, input, audio for the DOS HAL platform layer)
-# =============================================================================
-
-find_package(SDL2 CONFIG QUIET)
-if(TARGET SDL2::SDL2)
-    target_link_libraries(simearth_recomp PRIVATE SDL2::SDL2)
-    if(TARGET SDL2::SDL2main)
-        target_link_libraries(simearth_recomp PRIVATE SDL2::SDL2main)
+    target_sources(simearth_recomp PRIVATE ${_gen_c})
+    if(MSVC)
+        set_source_files_properties(${_gen_c} PROPERTIES COMPILE_OPTIONS "/w")
+    else()
+        set_source_files_properties(${_gen_c} PROPERTIES COMPILE_OPTIONS "-w")
     endif()
 else()
-    message(WARNING "SDL2 config package not found; set SDL2_DIR or link SDL2 manually")
+    message(FATAL_ERROR "SimEarthRecomp: no generated C in src/recomp/gen; run py -3.14 tools/lift_simearth.py first")
 endif()

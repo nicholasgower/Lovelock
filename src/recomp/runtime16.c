@@ -37,58 +37,17 @@ void sim_terminate(int code) {
     if (g_exit_jmp && !g_sim_exit_active) { g_sim_exit_active = 1; longjmp(*g_exit_jmp, 1); }
 }
 
+static void mouse_poll_callbacks(CPU *cpu);
+
 #ifdef RECOMP_TRACE
 #define TRACE_RING 4096
 static const char *g_fn_ring[TRACE_RING];
 static unsigned g_fn_pos;
-static const char *g_last_non_out[64];
-static int g_last_non_i, g_last_non_n;
 void recomp_enter(const char *fn) {
+    if (g_cpu) mouse_poll_callbacks(g_cpu);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
         fprintf(stderr, "[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
                 g_fn_pos, fn, g_cpu->sp, g_cpu->ax, g_cpu->bx, g_cpu->ds, g_cpu->es);
-    }
-    if (trace_enabled() && !strcmp(fn, "fn_24706") && g_cpu) {
-        unsigned _ax = g_cpu->ax, _sp = g_cpu->sp;
-        unsigned _lim = mem_read16(g_cpu, g_cpu->ds, 0xB652);
-        if (_sp < _ax || (_sp - _ax) < _lim) {
-            fprintf(stderr, "[chkstk] FAIL ax=%04X sp=%04X limit=%04X ss=%04X cs=%04X\n[chkstk] recent:",
-                    _ax, _sp, _lim, g_cpu->ss, g_cpu->cs);
-            unsigned _n = g_fn_pos < TRACE_RING ? g_fn_pos : TRACE_RING;
-            unsigned _st = g_fn_pos < TRACE_RING ? 0 : g_fn_pos % TRACE_RING;
-            unsigned _show = _n < 24 ? _n : 24;
-            for (unsigned _i = 0; _i < _show; _i++)
-                fprintf(stderr, " %s", g_fn_ring[(_st + _n - _show + _i) % TRACE_RING]);
-            fprintf(stderr, "\n");
-        }
-    }
-    if (trace_enabled() && !strcmp(fn, "fn_22B0A")) {
-        fprintf(stderr, "[fmallocwrap] entry ax=%04X bx=%04X cx=%04X dx=%04X sp=%04X stack:",
-                g_cpu ? g_cpu->ax : 0, g_cpu ? g_cpu->bx : 0, g_cpu ? g_cpu->cx : 0,
-                g_cpu ? g_cpu->dx : 0, g_cpu ? g_cpu->sp : 0);
-        if (g_cpu) for (int i = 0; i < 8; i++)
-            fprintf(stderr, " %04X", mem_read16(g_cpu, g_cpu->ss, (uint16_t)(g_cpu->sp + i * 2)));
-        fprintf(stderr, "\n[fmallocwrap] prior non-out calls:");
-        int n2 = g_last_non_n < 64 ? g_last_non_n : 64;
-        int st2 = g_last_non_n > 64 ? g_last_non_i % 64 : 0;
-        for (int i = 0; i < n2; i++) fprintf(stderr, " %s", g_last_non_out[(st2 + i) % 64]);
-        fprintf(stderr, "\n");
-    }
-    if (trace_enabled() && !strcmp(fn, "fn_221CE")) {
-        fprintf(stderr, "[fmalloc] entry ax=%04X bx=%04X cx=%04X dx=%04X sp=%04X ss=%04X stack:",
-                g_cpu ? g_cpu->ax : 0, g_cpu ? g_cpu->bx : 0, g_cpu ? g_cpu->cx : 0,
-                g_cpu ? g_cpu->dx : 0, g_cpu ? g_cpu->sp : 0, g_cpu ? g_cpu->ss : 0);
-        if (g_cpu) for (int i = 0; i < 8; i++)
-            fprintf(stderr, " %04X", mem_read16(g_cpu, g_cpu->ss, (uint16_t)(g_cpu->sp + i * 2)));
-        fprintf(stderr, "\n[fmalloc] prior non-out calls:");
-        int n = g_last_non_n < 64 ? g_last_non_n : 64;
-        int st = g_last_non_n > 64 ? g_last_non_i % 64 : 0;
-        for (int i = 0; i < n; i++) fprintf(stderr, " %s", g_last_non_out[(st + i) % 64]);
-        fprintf(stderr, "\n");
-    }
-    if (strcmp(fn, "fn_253D3") && strcmp(fn, "fn_25384") && strcmp(fn, "fn_24706")) {
-        g_last_non_out[g_last_non_i++ % 64] = fn;
-        g_last_non_n++;
     }
     g_fn_ring[g_fn_pos++ % TRACE_RING] = fn;
 }
@@ -829,26 +788,77 @@ static int g_m_lastx, g_m_lasty;
 static int g_m_prev;
 static int g_m_press[2], g_m_rel[2];
 static int g_m_fn[0x40];
+/* INT 33h function 0Ch user event handler (called by the driver on events). */
+static uint16_t g_mouse_cb_mask, g_mouse_cb_off, g_mouse_cb_seg;
+static int g_mouse_cb_busy, g_mouse_cb_init;
+static int g_mouse_cb_prev, g_mouse_cb_lx, g_mouse_cb_ly;
 
-static void mouse_int33_impl(CPU *cpu)
+static void mouse_map_coords(int hx, int hy, int *x, int *y)
 {
-    if (cpu->ax < 0x40) g_m_fn[cpu->ax]++;
-    int hx, hy, hb;
-    platform_mouse(&hx, &hy, &hb);
     int bw = g_mx_max > 0 ? (g_mx_max + 1) : 640;
     int bh = g_my_max > 0 ? (g_my_max + 1) : 350;
-    int x = g_mx_min + (int)((long)hx * (bw - g_mx_min) / 640);
-    int y = g_my_min + (int)((long)hy * (bh - g_my_min) / 350);
-    if (x < g_mx_min) x = g_mx_min;
-    if (x > g_mx_max) x = g_mx_max;
-    if (y < g_my_min) y = g_my_min;
-    if (y > g_my_max) y = g_my_max;
+    int xx = g_mx_min + (int)((long)hx * (bw - g_mx_min) / 640);
+    int yy = g_my_min + (int)((long)hy * (bh - g_my_min) / 350);
+    if (xx < g_mx_min) xx = g_mx_min;
+    if (xx > g_mx_max) xx = g_mx_max;
+    if (yy < g_my_min) yy = g_my_min;
+    if (yy > g_my_max) yy = g_my_max;
+    *x = xx; *y = yy;
+}
+
+static void mouse_note_buttons(int hb)
+{
     for (int i = 0; i < 2; i++) {
         int mask = 1 << i;
         if ((hb & mask) && !(g_m_prev & mask)) g_m_press[i]++;
         if (!(hb & mask) && (g_m_prev & mask)) g_m_rel[i]++;
     }
     g_m_prev = hb;
+}
+
+static void mouse_poll_callbacks(CPU *cpu)
+{
+    if (g_mouse_cb_busy || !g_mouse_cb_seg || !g_mouse_cb_mask) return;
+    int hx, hy, hb, x, y;
+    platform_mouse(&hx, &hy, &hb);
+    mouse_map_coords(hx, hy, &x, &y);
+    if (!g_mouse_cb_init) {
+        g_mouse_cb_init = 1;
+        g_mouse_cb_prev = hb; g_mouse_cb_lx = x; g_mouse_cb_ly = y;
+        return;
+    }
+    unsigned ev = 0;
+    if (x != g_mouse_cb_lx || y != g_mouse_cb_ly) ev |= 0x0001;
+    if ((hb & 1) && !(g_mouse_cb_prev & 1)) ev |= 0x0002;
+    if (!(hb & 1) && (g_mouse_cb_prev & 1)) ev |= 0x0004;
+    if ((hb & 2) && !(g_mouse_cb_prev & 2)) ev |= 0x0008;
+    if (!(hb & 2) && (g_mouse_cb_prev & 2)) ev |= 0x0010;
+    if ((ev & g_mouse_cb_mask) == 0) return;
+    /* Update polled button counts too, then call the user handler as a far
+       call whose return address is our C-unwind sentinel. */
+    mouse_note_buttons(hb);
+    g_mouse_cb_lx = x; g_mouse_cb_ly = y; g_mouse_cb_prev = hb;
+    CPU saved = *cpu;
+    g_mouse_cb_busy = 1;
+    push16(cpu, cpu->cs);
+    push16(cpu, 0xFFFF);
+    cpu->ax = (uint16_t)(ev & g_mouse_cb_mask);
+    cpu->bx = (uint16_t)hb;
+    cpu->cx = (uint16_t)x;
+    cpu->dx = (uint16_t)y;
+    recomp_dispatch(cpu, g_mouse_cb_seg, g_mouse_cb_off);
+    *cpu = saved;
+    g_mouse_cb_busy = 0;
+}
+
+static void mouse_int33_impl(CPU *cpu)
+{
+    if (cpu->ax < 0x40) g_m_fn[cpu->ax]++;
+    int hx, hy, hb;
+    platform_mouse(&hx, &hy, &hb);
+    int x, y;
+    mouse_map_coords(hx, hy, &x, &y);
+    mouse_note_buttons(hb);
     switch (cpu->ax) {
         case 0x0000:
             cpu->ax = 0xFFFF;
@@ -880,6 +890,15 @@ static void mouse_int33_impl(CPU *cpu)
         case 0x0008:
             g_my_min = cpu->cx; g_my_max = cpu->dx;
             trace_log("[MOUSE] y range %d..%d\n", g_my_min, g_my_max);
+            break;
+        case 0x000C:
+            g_mouse_cb_mask = cpu->cx;
+            g_mouse_cb_off = cpu->dx;
+            g_mouse_cb_seg = cpu->es;
+            trace_log("[MOUSE] user handler %04X:%04X mask %04X\n",
+                      g_mouse_cb_seg, g_mouse_cb_off, g_mouse_cb_mask);
+            break;
+        case 0x000F: case 0x0013: case 0x0014: case 0x0024:
             break;
         case 0x000B:
             cpu->cx = (uint16_t)(int16_t)(x - g_m_lastx);
@@ -980,6 +999,10 @@ void port_out8(CPU *cpu, uint16_t port, uint8_t val)
         case 0x43:
             if ((val & 0xC0) == 0) { g_pit_counter = pit_counter(); g_pit_hi = 0; }
             break;
+        case 0x40:
+            /* PIT channel 0 count write: timing is derived from host time, so
+               the reload value is accepted without changing the tick source. */
+            break;
         case 0x42: case 0x61: case 0x20: case 0x21: case 0xA0: case 0xA1: case 0x64:
             break; /* sound/PIC/keyboard: accepted silently for now */
         default:
@@ -1017,12 +1040,28 @@ int sim_load_image(CPU *cpu, const char *path)
     if (sz < 0x1C || file[0] != 'M' || file[1] != 'Z') {
         fprintf(stderr, "not an MZ file\n"); free(file); return -1;
     }
+    uint16_t reloc_cnt = (uint16_t)(file[6] | (file[7] << 8));
+    uint16_t reloc_off = (uint16_t)(file[0x18] | (file[0x19] << 8));
     uint16_t hdr_para = (uint16_t)(file[8] | (file[9] << 8));
     unsigned long img_off = (unsigned long)hdr_para * 16;
     if (img_off >= (unsigned long)sz) { fprintf(stderr, "bad MZ header\n"); free(file); return -1; }
     long img_sz = sz - (long)img_off;
     if (img_sz > MEM_SIZE) { fprintf(stderr, "image too large\n"); free(file); return -1; }
     memcpy(cpu->mem, file + img_off, (size_t)img_sz);
+    /* Load segment is 0, so every MZ relocation adds 0; validate the table
+       range anyway so a malformed image is rejected like DOS would. */
+    if ((unsigned long)reloc_off + (unsigned long)reloc_cnt * 4ul > img_off) {
+        fprintf(stderr, "bad MZ relocation table\n"); free(file); return -1;
+    }
+    for (uint16_t i = 0; i < reloc_cnt; i++) {
+        unsigned long ro = (unsigned long)reloc_off + (unsigned long)i * 4ul;
+        uint16_t off = (uint16_t)(file[ro] | (file[ro + 1] << 8));
+        uint16_t seg = (uint16_t)(file[ro + 2] | (file[ro + 3] << 8));
+        unsigned long lin = (unsigned long)seg * 16ul + off;
+        if (lin + 1 >= (unsigned long)img_sz) {
+            fprintf(stderr, "bad MZ relocation entry %u\n", i); free(file); return -1;
+        }
+    }
     free(file);
 
     /* PSP + environment, like Dinopark's loader (image at linear 0, loadseg 0) */

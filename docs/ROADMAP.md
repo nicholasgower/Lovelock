@@ -4,10 +4,13 @@
 (1990, Maxis) with the pcrecomp toolbox into native C that runs on a modern
 machine, with no emulator and no DOSBox — and prove the lift is faithful.
 
-**Current position:** Phase 0 (setup + initial recon) is done; Phase 1 is next.
-The target is small by recomp standards — 406 KB MZ, 602 first-pass function
-candidates — so the plan favours short, verified steps and early end-to-end
-runs over big-bang work.
+**Current position (2026-12-17):** Phase 0 is done; Phases 1 and 3 are
+substantially implemented, Phase 4 boot bring-up reaches the title/planet map,
+and Phases 2/5/6 are partially implemented.  The target is small by recomp
+standards ? 406 KB MZ, 602 first-pass function candidates ? so the plan
+favours short, verified steps and early end-to-end runs over big-bang work.
+See the implementation status section below and `docs/ANATOMY.md`,
+`docs/LIFT.md`, `docs/TESTING.md` for the evidence behind each item.
 
 This document is the whole project from first recon to release. Each phase
 has a concrete **exit gate**; don't move on until it's met. Check boxes as
@@ -19,14 +22,68 @@ phases/items land.
 
 | Phase | Outcome | Status |
 |-------|---------|--------|
-| 0 | Project scaffold, initial recon, vendored 16-bit runtime | ✅ done (first pass) |
-| 1 | Startup, memory model, interrupt/port surface and `.OVL` formats understood | ⏳ next |
-| 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | planned |
-| 3 | Project lift driver + first complete lift that compiles | planned |
-| 4 | DOS runtime, EGA video, input and (minimal) audio bring-up — boots to menu and planet | planned |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | planned |
-| 6 | Polish, optional enhancements, ports, audit, docs, release | planned |
+| 0 | Project scaffold, initial recon, vendored 16-bit runtime | done |
+| 1 | Startup, memory model, interrupt/port surface and `.OVL` formats understood | done (docs/ANATOMY.md) |
+| 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
+| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,280 functions, 0 lift errors) |
+| 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | partial (mode E boot to title + planet map, keyboard + mouse callback; SDL2/audio/modes pending) |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | partial (CPU selftest 217/217, difftest16 145/146 with known CS-constant harness issue, scripted smoke passes; DOSBox differential and full playtest pending) |
+| 6 | Polish, optional enhancements, ports, audit, docs, release | partial (CMake/MSVC build + docs + repo hygiene; SDL2/Linux, audio, release packaging pending) |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous |
+
+## Implementation status (2026-12-17)
+
+Delivered and verified on this branch (details and commands in
+`docs/ANATOMY.md`, `docs/LIFT.md`, `docs/TESTING.md`):
+
+- [x] MZ loader at load segment 0 (validates all 5,115 relocations), PSP/env
+  setup, initial CS:IP/SS:SP; flat 1 MB guest memory.
+- [x] Lifted CRT startup runs through `_chkstk`, heap init, config/resource
+  loading, EGA mode 10h, INT 08/09/24/33 setup, overlay loads.
+- [x] `.OVL` format decoded: 29 active sections described by the 29D9 table,
+  30 descriptor slots, 78 resident far-call thunks overridden to
+  `overlay_load` + lifted targets; overlay base segments and relocations
+  documented.
+- [x] Project lift driver `tools/lift_simearth.py`: 1,280 lifted functions
+  (1,017 resident + 263 overlay), 17 generated chunks, 0 lift errors, 13
+  dynamic far-dispatch stubs; computed-ret fix and extent/wrap fixes encoded.
+- [x] Win32/CMake build works: `scripts/build.ps1` (MSVC) and CMake 4.3.3
+  Visual Studio generator (`build/cmake/Release/simearth_recomp.exe`).
+- [x] Runtime shims on the observed path: DOS INT 21h file/memory/console/
+  vector/date/time/exit calls, INT 10h mode/chargen, INT 16h keyboard with
+  scripted keys, INT 1Ah/BDA tick, INT 33h mouse including AX=0Ch user event
+  callback invoked from `recomp_enter`, EGA planar video (GC modes 0/1/2,
+  set/reset, rotate/logical ops, bit masks, latches, attribute palette, CRTC,
+  BMP snapshots).
+- [x] Reached animated title/splash and, after Enter, the main SimEarth
+  map/planet interface; scripted mouse clicks on category tabs redraw the
+  map view.  Scripted smoke test `tools/smoke_test.py` passes with 0 misses,
+  0 unhandled INT/port calls, and a 13-colour 640x350 snapshot.
+- [x] pcrecomp `cpu_selftest.c`: 217 checks, 0 failures; difftest16 on entry
+  code slice: 145/146 pairs agree (remaining item is `mov ax, cs` reading
+  `lift16._CODE_SEG`, a test-harness constant).
+- [x] CMake project updated to actual sources/generated glob; docs added
+  (`ANATOMY.md`, `LIFT.md`, `TESTING.md`), README/AGENTS updated.
+
+Still open (honest remaining work toward the roadmap's full exit gates):
+
+- [ ] Interactive SDL2 window/input frontend (and Linux/macOS portability);
+  current presentation is Win32 console + periodic BMP snapshots.
+- [ ] Audio implementation for Sound Mode I / PC speaker / Covox; currently
+  silent stub that accepts PIT/speaker writes.
+- [ ] Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour); only mode
+  E / mode 10h is exercised.
+- [ ] Guest-installed IRQ 08h/09h handlers dispatched asynchronously; current
+  paths rely on BDA tick polling and INT 16h/33h shims.  Needed for any game
+  path that depends on ISR side effects.
+- [ ] Broad playtest/scripted coverage: new-game setup, every map tab/tool,
+  speed/energy controls, save/load/exit, missing/invalid config edge cases.
+- [ ] Automated DOSBox golden screenshots/state differential (DOSBox 0.74-3
+  is installed; harness not wired yet).
+- [ ] Upstream pcrecomp generic fixes: 16-bit `computed_ret`/push-ret in
+  `lift16.py` with test; difftest16 `_CODE_SEG` handling for CS reads.
+- [ ] Release polish: release packaging/tag, audit re-run in CI, final manual
+  QA matrix.
 
 ---
 

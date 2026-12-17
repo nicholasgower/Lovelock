@@ -40,6 +40,10 @@ static int g_key_period = 400;
 static unsigned long g_key_last_ms;
 static int g_key_init_done;
 static int g_mouse_x = 320, g_mouse_y = 175, g_mouse_b = 0;
+/* Scripted mouse timeline: SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..." */
+struct MouseEv { unsigned long ms; int x, y, buttons; };
+static struct MouseEv g_mouse_ev[64];
+static int g_mouse_ev_n;
 
 static void parse_keys(void)
 {
@@ -62,6 +66,24 @@ static void parse_keys(void)
     if (g_key_period < 20) g_key_period = 20;
     const char *m = getenv("SIMEARTH_MOUSE");
     if (m) sscanf(m, "%d,%d,%d", &g_mouse_x, &g_mouse_y, &g_mouse_b);
+    const char *ms = getenv("SIMEARTH_MOUSE_SCRIPT");
+    if (ms && *ms) {
+        const char *q = ms;
+        while (*q && g_mouse_ev_n < 64) {
+            unsigned long t = 0; int x = 0, y = 0, b = 0;
+            int consumed = 0;
+            if (sscanf(q, "%lu:%d:%d:%d%n", &t, &x, &y, &b, &consumed) == 4) {
+                g_mouse_ev[g_mouse_ev_n].ms = t;
+                g_mouse_ev[g_mouse_ev_n].x = x;
+                g_mouse_ev[g_mouse_ev_n].y = y;
+                g_mouse_ev[g_mouse_ev_n].buttons = b;
+                g_mouse_ev_n++;
+                q += consumed;
+            }
+            while (*q && *q != ';') q++;
+            if (*q == ';') q++;
+        }
+    }
 }
 
 int platform_key_pending(void)
@@ -99,9 +121,18 @@ int platform_wait_key(void)
 void platform_mouse(int *x, int *y, int *buttons)
 {
     parse_keys();
-    if (x) *x = g_mouse_x;
-    if (y) *y = g_mouse_y;
-    if (buttons) *buttons = g_mouse_b;
+    int mx = g_mouse_x, my = g_mouse_y, mb = g_mouse_b;
+    if (g_mouse_ev_n > 0) {
+        unsigned long now = host_elapsed_ms();
+        for (int i = 0; i < g_mouse_ev_n; i++) {
+            if (now >= g_mouse_ev[i].ms) {
+                mx = g_mouse_ev[i].x; my = g_mouse_ev[i].y; mb = g_mouse_ev[i].buttons;
+            }
+        }
+    }
+    if (x) *x = mx;
+    if (y) *y = my;
+    if (buttons) *buttons = mb;
 }
 
 /* ---- watchdog / tick thread -------------------------------------------- */

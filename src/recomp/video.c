@@ -397,6 +397,7 @@ void video_port_report(void)
     fprintf(stderr, "[VIDEO] mode=%02X planar=%d %dx%d ports: ", g_mode, g_planar, g_width, g_height);
     for (int i = 0; i < 16; i++)
         if (g_port_counts[i]) fprintf(stderr, "%X=%lu ", i, g_port_counts[i]);
+    if (!trace_enabled()) { fprintf(stderr, "\n"); return; }
     fprintf(stderr, "\n[VIDEO] hist gc5:"); for (int i=0;i<4;i++) if (g_hist_gc5[i]) fprintf(stderr," m%d=%lu",i,g_hist_gc5[i]);
     fprintf(stderr, " gc3:"); for (int i=0;i<16;i++) if (g_hist_gc3[i]) fprintf(stderr," %X=%lu",i,g_hist_gc3[i]);
     fprintf(stderr, " gc1:"); for (int i=0;i<16;i++) if (g_hist_gc1[i]) fprintf(stderr," %X=%lu",i,g_hist_gc1[i]);
