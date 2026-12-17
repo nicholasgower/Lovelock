@@ -22,7 +22,7 @@ snapshot=timeout.bmp 640x350 colours=13 nonblack_samples=5296
 SMOKE OK
 ```
 
-The smoke test runs the native executable with a deterministic script:
+The smoke test runs the native executable with a deterministic script (the tracked seed list `analysis/lift_misses.txt` means a fresh `tools/lift_simearth.py` run reproduces the full 1,280-function lift without a pre-existing `work/` miss log):
 Enter (`1c0d` via `SIMEARTH_KEYS`) to leave the splash, then a mouse click
 (`SIMEARTH_MOUSE_SCRIPT`) on a category tab, with `SIMEARTH_TRACE=1` and a
 4-second watchdog.  It checks:

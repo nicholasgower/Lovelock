@@ -93,7 +93,10 @@ misses.
 
 The generated dispatcher records any indirect/far target it cannot resolve
 into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
-To promote new entries:
+The 45 promoted entries needed for the boot path are also stored in tracked
+`analysis/lift_misses.txt`; the driver merges that file with the local runtime
+miss log so a fresh clone reproduces the full 1,280-function lift without
+needing `work/`.  To promote new entries:
 
 1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to
    exercise the new path.
@@ -103,9 +106,11 @@ To promote new entries:
    candidate, but a non-zero data address can still be listed.  During
    bring-up we removed bogus entries such as `0x3443F`/`0x0FF8A`/`0x000E0`
    before re-lifting.
-3. Re-run `py -3.14 tools/lift_simearth.py` (it reads the miss file and logs
-   `promoted dispatch miss ...`/`promoted ovlNN dispatch miss ...`), rebuild,
-   and repeat until `recomp_dump_misses` reports `0 missed this run`.
+3. Re-run `py -3.14 tools/lift_simearth.py` (it reads the tracked seeds plus
+   `work/dispatch_misses.txt` and logs `promoted dispatch miss ...`/
+   `promoted ovlNN dispatch miss ...`), rebuild, and repeat until
+   `recomp_dump_misses` reports `0 missed this run`.  For a permanent seed,
+   copy the curated line into `analysis/lift_misses.txt`.
 
 `scripts/build.ps1` now removes the old executable before linking and fails
 if `cl` returns nonzero (an earlier version could report success while

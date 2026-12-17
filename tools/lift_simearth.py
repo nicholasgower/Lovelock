@@ -287,6 +287,35 @@ def fix_computed_rets(body: str, cs: int) -> str:
     return body
 
 
+def load_dispatch_misses():
+    """Curated lift seeds plus any runtime-discovered misses.
+
+    analysis/lift_misses.txt is tracked so a fresh clone reproduces the full
+    lift (the boot path needs those promoted entries); work/dispatch_misses.txt
+    is the local runtime miss log and is merged when present.
+    """
+    out = []
+    seen = set()
+    for path in (ROOT / "analysis" / "lift_misses.txt",
+                 ROOT / "work" / "dispatch_misses.txt"):
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            parts = line.split()
+            if len(parts) != 2:
+                continue
+            try:
+                ov = int(parts[0], 10)
+                t = int(parts[1], 16)
+            except ValueError:
+                continue
+            if (ov, t) in seen:
+                continue
+            seen.add((ov, t))
+            out.append((ov, t))
+    return out
+
+
 def discover_resident(img, seg_bases, log, thunk_map):
     """Resident function entries: analyzer prologues + direct call/jmp closure."""
     buf = io.StringIO()
@@ -347,36 +376,26 @@ def discover_resident(img, seg_bases, log, thunk_map):
     # Dispatch misses recorded by a previous boot (work/dispatch_misses.txt):
     # entries the runtime actually jumped to that no static call named.  Promote
     # them to forced entries and let the closure scan their calls too.
-    miss_path = ROOT / "work" / "dispatch_misses.txt"
-    if miss_path.is_file():
-        for line in miss_path.read_text(encoding="utf-8", errors="replace").splitlines():
-            parts = line.split()
-            if len(parts) != 2:
-                continue
-            try:
-                oidx = int(parts[0], 10)
-                t = int(parts[1], 16)
-            except ValueError:
-                continue
-            if oidx != -1 or t in entries or t in thunk_starts:
-                continue
-            if not (0 <= t < OVL_BASE_LINEAR):
-                continue
-            if not any(img[t:min(len(img), t + 8)]):
-                continue  # zero-filled data or unused overlay area, not code
-            try:
-                probe = Decoder(img[t:min(len(img), t + 16)], base_offset=t).decode_one()
-            except Exception:
-                probe = None
-            if probe is None or probe.mnemonic == "db" or probe.length == 0:
-                continue
-            cap = min(OVL_BASE_LINEAR, len(img))
-            end = flow_end(img, 0, t, cap)
-            if end <= t:
-                end = min(cap, t + 0x40)
-            entries[t] = Entry(t, end, "miss", f"fn_{t:05X}", seg_base_of(t) // 16)
-            queue.append(t)
-            log.write(f"promoted dispatch miss {t:05X}..{end:05X}\n")
+    for oidx, t in load_dispatch_misses():
+        if oidx != -1 or t in entries or t in thunk_starts:
+            continue
+        if not (0 <= t < OVL_BASE_LINEAR):
+            continue
+        if not any(img[t:min(len(img), t + 8)]):
+            continue  # zero-filled data or unused overlay area, not code
+        try:
+            probe = Decoder(img[t:min(len(img), t + 16)], base_offset=t).decode_one()
+        except Exception:
+            probe = None
+        if probe is None or probe.mnemonic == "db" or probe.length == 0:
+            continue
+        cap = min(OVL_BASE_LINEAR, len(img))
+        end = flow_end(img, 0, t, cap)
+        if end <= t:
+            end = min(cap, t + 0x40)
+        entries[t] = Entry(t, end, "miss", f"fn_{t:05X}", seg_base_of(t) // 16)
+        queue.append(t)
+        log.write(f"promoted dispatch miss {t:05X}..{end:05X}\n")
 
     while queue:
         s = queue.pop()
@@ -519,38 +538,28 @@ def overlay_entries_for(ovl, thunks_for_arg, log):
 
     # Overlay dispatch misses from a previous boot: promote addresses that the
     # runtime actually jumped to inside this overlay's loaded block.
-    miss_path = ROOT / "work" / "dispatch_misses.txt"
-    if miss_path.is_file():
-        for line in miss_path.read_text(encoding="utf-8", errors="replace").splitlines():
-            parts = line.split()
-            if len(parts) != 2:
-                continue
-            try:
-                oidx = int(parts[0], 10)
-                t = int(parts[1], 16)
-            except ValueError:
-                continue
-            if oidx != ovl["idx"]:
-                continue
-            if not (base_lin <= t < end_lin) or t in entries:
-                continue
-            if not any(code[t - base_lin:min(len(code), t - base_lin + 8)]):
-                continue  # zero padding, not code
-            try:
-                probe = Decoder(code[t - base_lin:min(len(code), t - base_lin + 16)],
-                                base_offset=t).decode_one()
-            except Exception:
-                probe = None
-            if probe is None or probe.mnemonic == "db" or probe.length == 0:
-                continue
-            cap = end_lin
-            end = flow_end(code, base_lin, t, cap)
-            if end <= t:
-                end = min(cap, t + 0x40)
-            entries[t] = Entry(t, end, "miss",
-                               f"ovl{ovl['idx']:02d}_{t:05X}",
-                               seg_base_of(t) // 16)
-            log.write(f"promoted ovl{ovl['idx']:02d} dispatch miss {t:05X}..{end:05X}\n")
+    for oidx, t in load_dispatch_misses():
+        if oidx != ovl["idx"]:
+            continue
+        if not (base_lin <= t < end_lin) or t in entries:
+            continue
+        if not any(code[t - base_lin:min(len(code), t - base_lin + 8)]):
+            continue  # zero padding, not code
+        try:
+            probe = Decoder(code[t - base_lin:min(len(code), t - base_lin + 16)],
+                            base_offset=t).decode_one()
+        except Exception:
+            probe = None
+        if probe is None or probe.mnemonic == "db" or probe.length == 0:
+            continue
+        cap = end_lin
+        end = flow_end(code, base_lin, t, cap)
+        if end <= t:
+            end = min(cap, t + 0x40)
+        entries[t] = Entry(t, end, "miss",
+                           f"ovl{ovl['idx']:02d}_{t:05X}",
+                           seg_base_of(t) // 16)
+        log.write(f"promoted ovl{ovl['idx']:02d} dispatch miss {t:05X}..{end:05X}\n")
 
     queue = list(entries.keys())
     scanned = set()

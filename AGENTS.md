@@ -92,8 +92,10 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   names by basename under `SIMEARTH_DIR` because the game may prefix `C:\`.
 - Dispatch miss loop: run under trace, inspect `work/dispatch_misses.txt`
   (`<ovl_idx_or_-1> <linear>`), remove bogus zero/data/sentinel entries, run
-  `tools/lift_simearth.py` (promotes real misses, logged in
+  `tools/lift_simearth.py` (reads tracked `analysis/lift_misses.txt` plus
+  local `work/dispatch_misses.txt`; logs promotions in
   `analysis/lift_report.txt`), rebuild, repeat until `0 missed this run`.
+  Add permanent boot seeds to `analysis/lift_misses.txt`.
   Do not promote `0x3443F`/`0x0FF8A`/`0x000E0`-style bad targets.
 
 ## Key facts

@@ -105,6 +105,7 @@ SimEarthRecomp/
     RECON.md               initial binary recon and open questions
     ROADMAP.md             full recomp plan, phase gates, precedents, risks
   analysis/
+    lift_misses.txt        tracked promoted dispatch-miss seeds (reproducible lift)
     lift_report.txt        current lift stats/entries/promoted misses
     report.txt             first-pass analyzer output
     symbols.toml           first-pass analyzer symbols
