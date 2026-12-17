@@ -3,6 +3,20 @@ NOTE ovl9 GLOBE.OVL: padding short section 2679/2688 with zeros
 NOTE ovl27 SIM.OVL: padding short section 11238/11248 with zeros
 overlays: 29, thunks: 78
 resident segments: 63
+promoted dispatch miss 0A7A8..0A960
+promoted dispatch miss 1D2E5..1D564
+promoted dispatch miss 057BE..05809
+promoted dispatch miss 1D40B..1D564
+promoted dispatch miss 13009..135FD
+promoted dispatch miss 1D53D..1D564
+promoted dispatch miss 0C1B6..0C629
+promoted dispatch miss 08FAA..09043
+promoted dispatch miss 1D4C3..1D564
+promoted dispatch miss 064FB..065B0
+promoted dispatch miss 04AEC..04B24
+promoted dispatch miss 1CBF6..1D564
+promoted dispatch miss 1CCA5..1D564
+promoted dispatch miss 1CC6B..1D564
 promoted dispatch miss 26946..26974
 promoted dispatch miss 28B5E..28B64
 promoted dispatch miss 28436..2844A
@@ -16,7 +30,7 @@ promoted dispatch miss 16098..16111
 promoted dispatch miss 1791F..1792C
 promoted dispatch miss 279E4..27A0C
 promoted dispatch miss 28AC9..28B09
-resident entries: 1078 (detected 601, forced 382, seeds 0)
+resident entries: 1093 (detected 601, forced 383, seeds 0)
   entry 00BDE..00E0B cs=00BD forced
   entry 00F08..00F8F cs=00F0 forced
   entry 01F77..02052 cs=00F0 forced
@@ -32,21 +46,26 @@ resident entries: 1078 (detected 601, forced 382, seeds 0)
   entry 03793..0379F cs=0357 forced
   entry 0379F..037C3 cs=0357 forced
   entry 037C3..037E4 cs=0357 forced
+  entry 04AEC..04B24 cs=048D miss
   entry 04B24..04C51 cs=048D forced
   entry 05258..0526F cs=048D forced
   entry 055DD..05603 cs=054B forced
   entry 056D5..05716 cs=054B forced
   entry 05716..05794 cs=054B forced
   entry 05794..057BE cs=054B forced
+  entry 057BE..05809 cs=054B miss
   entry 0582E..05845 cs=054B forced
   entry 064E9..064F1 cs=054B forced
+  entry 064FB..065B0 cs=054B miss
   entry 07051..07059 cs=068B forced
   entry 07059..07061 cs=068B forced
   entry 074FA..07543 cs=068B forced
   entry 07702..07733 cs=068B forced
   entry 07768..077AE cs=068B forced
+  entry 08FAA..09043 cs=0862 miss
   entry 0901A..09043 cs=0862 forced
   entry 09B3F..09B95 cs=0862 forced
+  entry 0A7A8..0A960 cs=0862 miss
   entry 0A938..0A960 cs=0862 forced
   entry 0AF46..0B1A2 cs=0862 forced
   entry 0B020..0B1A2 cs=0862 forced
@@ -54,6 +73,7 @@ resident entries: 1078 (detected 601, forced 382, seeds 0)
   entry 0BA84..0BA8F cs=0862 forced
   entry 0BA90..0BBB5 cs=0BA9 forced
   entry 0BCA6..0BEF5 cs=0BA9 forced
+  entry 0C1B6..0C629 cs=0BA9 miss
   entry 0C738..0C770 cs=0BA9 forced
   entry 0C89E..0C8A9 cs=0BA9 forced
   entry 0C8D2..0C8ED cs=0BA9 forced
@@ -90,6 +110,7 @@ resident entries: 1078 (detected 601, forced 382, seeds 0)
   entry 12396..123A8 cs=1239 forced
   entry 124D7..12523 cs=1239 forced
   entry 12523..1253A cs=1239 forced
+  entry 13009..135FD cs=1239 miss
   entry 135FD..1364F cs=1239 forced
   entry 13D5C..13D81 cs=136F forced
   entry 158C9..158E6 cs=14BF forced
@@ -171,6 +192,14 @@ resident entries: 1078 (detected 601, forced 382, seeds 0)
   entry 1A606..1A67B cs=1A60 forced
   entry 1AF86..1B267 cs=1AF8 forced
   entry 1B268..1B2A3 cs=1B26 forced
+  entry 1CBF6..1D564 cs=1C63 miss
+  entry 1CC6B..1D564 cs=1C63 miss
+  entry 1CC87..1D564 cs=1C63 forced
+  entry 1CCA5..1D564 cs=1C63 miss
+  entry 1D2E5..1D564 cs=1C63 miss
+  entry 1D40B..1D564 cs=1C63 miss
+  entry 1D4C3..1D564 cs=1C63 miss
+  entry 1D53D..1D564 cs=1C63 miss
   entry 1E44E..1E460 cs=1D56 forced
   entry 1FADC..1FBB9 cs=1FAD forced
   entry 20495..204A9 cs=2023 forced
@@ -494,6 +523,9 @@ resident entries: 1078 (detected 601, forced 382, seeds 0)
   entry 2AD02..2AD0C cs=29D9 thunk
   entry 2AD0C..2AD16 cs=29D9 thunk
   entry 2AD16..2AD20 cs=29D9 thunk
+promoted ovl00 dispatch miss 2BFBA..2BFDC
+promoted ovl00 dispatch miss 2AE56..2AFC6
+promoted ovl00 dispatch miss 2B0DC..2B2A1
 promoted ovl00 dispatch miss 2BFDC..2BFF9
 promoted ovl00 dispatch miss 2B3B0..2B3B6
 promoted ovl00 dispatch miss 2B3AC..2B3B6
@@ -502,7 +534,7 @@ promoted ovl00 dispatch miss 2B3A8..2B3B6
 promoted ovl00 dispatch miss 2BFF9..2C1D7
 promoted ovl00 dispatch miss 2ADF9..2AE56
 promoted ovl00 dispatch miss 2C137..2C1D7
-ovl00 GR.OVL    seg=2AD2 code=0x1980 entries=42 (prologue=19, forced=12, thunk=3)
+ovl00 GR.OVL    seg=2AD2 code=0x1980 entries=45 (prologue=19, forced=12, thunk=3)
 ovl01 GR.OVL    seg=2AD2 code=0x13e0 entries=40 (prologue=18, forced=19, thunk=3)
 ovl02 GR.OVL    seg=2AD2 code=0x0a80 entries=22 (prologue=14, forced=7, thunk=1)
 ovl03 GR.OVL    seg=2AD2 code=0x0fe0 entries=28 (prologue=16, forced=11, thunk=1)
@@ -513,7 +545,9 @@ ovl07 GLOBE.OVL seg=2C6A code=0x0990 entries=3 (prologue=0, forced=0, thunk=3)
 ovl08 GLOBE.OVL seg=2C6A code=0x0d50 entries=5 (prologue=0, forced=1, thunk=4)
 ovl09 GLOBE.OVL seg=2C6A code=0x0a80 entries=4 (prologue=0, forced=1, thunk=3)
 ovl10 MAP.OVL   seg=2D49 code=0x0510 entries=1 (prologue=0, forced=0, thunk=1)
-ovl11 MAP.OVL   seg=2D49 code=0x0270 entries=1 (prologue=0, forced=0, thunk=1)
+promoted ovl11 dispatch miss 2D583..2D6FC
+promoted ovl11 dispatch miss 2D490..2D583
+ovl11 MAP.OVL   seg=2D49 code=0x0270 entries=3 (prologue=0, forced=0, thunk=1)
 ovl12 MAP.OVL   seg=2D49 code=0x02c0 entries=1 (prologue=0, forced=0, thunk=1)
 ovl13 MAP.OVL   seg=2D49 code=0x0530 entries=1 (prologue=0, forced=0, thunk=1)
 ovl14 MAP.OVL   seg=2D49 code=0x03e0 entries=1 (prologue=0, forced=0, thunk=1)
@@ -525,14 +559,16 @@ ovl19 SIM.OVL   seg=2D9C code=0x0280 entries=2 (prologue=1, forced=0, thunk=1)
 ovl20 SIM.OVL   seg=2D9C code=0x0610 entries=2 (prologue=0, forced=1, thunk=1)
 ovl21 SIM.OVL   seg=2D9C code=0x0610 entries=1 (prologue=0, forced=0, thunk=1)
 ovl22 SIM.OVL   seg=2D9C code=0x0b90 entries=4 (prologue=2, forced=0, thunk=2)
-ovl23 SIM.OVL   seg=2E55 code=0x0e70 entries=12 (prologue=1, forced=0, thunk=11)
+promoted ovl23 dispatch miss 2EC9F..2F1F0
+promoted ovl23 dispatch miss 2EC29..2F1F0
+ovl23 SIM.OVL   seg=2E55 code=0x0e70 entries=14 (prologue=1, forced=0, thunk=11)
 ovl24 MAP.OVL   seg=2E55 code=0x0d30 entries=4 (prologue=2, forced=0, thunk=2)
 ovl25 MAP.OVL   seg=2E55 code=0x1080 entries=12 (prologue=7, forced=4, thunk=1)
 ovl26 MAP.OVL   seg=2E55 code=0x1050 entries=11 (prologue=5, forced=4, thunk=2)
 promoted ovl27 dispatch miss 30150..3015C
 ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=34 (prologue=12, forced=3, thunk=18)
 ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
-lifted resident=1000 overlay=256 total=1256
+lifted resident=1015 overlay=263 total=1278
 chunks=17 overrides(thunks)=78 unresolved_stubs=13 lift_errors=0
 stubs:
   far_023C_000E

@@ -800,14 +800,18 @@ static int g_wait_hook(void);
 static void bios_int16_impl(CPU *cpu)
 {
     if (cpu->ah == 0x01 || cpu->ah == 0x11) {
-        int k = platform_pop_key();
-        if (k >= 0) g_key_pending = (uint16_t)k;
+        /* Peek: keep a pending key until the guest consumes it with AH=00/10. */
+        if (!g_key_pending) {
+            int k = platform_pop_key();
+            if (k >= 0) g_key_pending = (uint16_t)k;
+        }
         if (g_key_pending) { cpu->ax = g_key_pending; cpu->flags &= ~FLAG_ZF; }
         else { cpu->ax = 0; cpu->flags |= FLAG_ZF; }
     } else if (cpu->ah == 0x00 || cpu->ah == 0x10) {
-        int ch = platform_wait_key();
+        int ch;
+        if (g_key_pending) { ch = g_key_pending; g_key_pending = 0; }
+        else ch = platform_wait_key();
         cpu->ax = (uint16_t)ch;
-        g_key_pending = 0;
         cpu->flags &= ~FLAG_ZF;
     } else if (cpu->ah == 0x02) {
         cpu->al = 0;

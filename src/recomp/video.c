@@ -34,6 +34,10 @@ static uint8_t g_map_mask = 0x0F;
 static uint8_t g_read_plane = 0;
 static uint8_t g_retrace;
 static unsigned long g_port_counts[16];
+/* diagnostic counters for what the game actually programs/uses */
+static unsigned long g_hist_gc5[4], g_hist_gc3[16], g_hist_gc8[256];
+static unsigned long g_hist_gc1[16], g_hist_gc0[16], g_hist_mask[16];
+static unsigned long g_hist_wr_logop[4];
 
 static void default_palette(void)
 {
@@ -140,6 +144,16 @@ static void plane_write(int p, uint32_t off, uint8_t v)
     g_plane[p & 3][off & 0xFFFF] = v;
 }
 
+static uint8_t apply_logop(uint8_t reg, uint8_t a, uint8_t b)
+{
+    switch ((reg >> 3) & 3) {
+        case 0: return b;            /* replace */
+        case 1: return (uint8_t)(a & b);  /* AND */
+        case 2: return (uint8_t)(a | b);  /* OR */
+        default: return (uint8_t)(a ^ b); /* XOR */
+    }
+}
+
 int recomp_mem_write8(CPU *cpu, uint32_t addr, uint8_t val)
 {
     (void)cpu;
@@ -147,27 +161,26 @@ int recomp_mem_write8(CPU *cpu, uint32_t addr, uint8_t val)
     if (!g_planar) return 0;                 /* chained: flat CPU memory */
     uint32_t off = addr - VGA_BASE;
     uint8_t mask = g_map_mask & 0x0F;
-    uint8_t gc1 = g_gc[1], gc3 = g_gc[3], gc5 = g_gc[5] & 3, gc8 = g_gc[8];
-    uint8_t src = val;
-    if (gc5 == 1) {
-        for (int p = 0; p < 4; p++)
-            if (mask & (1u << p)) plane_write(p, off, g_latch[p]);
-        return 1;
-    }
-    if (gc5 == 2) {
-        uint8_t v = (uint8_t)((val >> 3) | (val << 5));
-        for (int p = 0; p < 4; p++)
-            if (mask & (1u << p)) plane_write(p, off, v);
-        return 1;
-    }
-    /* write mode 0 (and reasonable fallback for mode 3) */
+    uint8_t gc0 = g_gc[0], gc1 = g_gc[1], gc3 = g_gc[3], gc5 = g_gc[5] & 3, gc8 = g_gc[8];
     uint8_t rot = gc3 & 7;
-    if (rot) src = (uint8_t)((src >> rot) | (src << (8 - rot)));
-    uint8_t set = (uint8_t)((gc1 & (1u << 0)) ? 0xFF : 0x00);
+    uint8_t src = rot ? (uint8_t)((val >> rot) | (val << (8 - rot))) : val;
     for (int p = 0; p < 4; p++) {
         if (!(mask & (1u << p))) continue;
-        uint8_t v = ((gc1 >> (4 + p)) & 1) ? set : src;
-        if (gc8 != 0xFF) v = (uint8_t)((v & gc8) | (plane_read(p, off) & ~gc8));
+        uint8_t v;
+        if (gc5 == 1) {
+            v = g_latch[p];                  /* write mode 1: copy latches */
+        } else if (gc5 == 2) {
+            /* write mode 2: low 4 bits expand to solid 0x00/0xFF per plane */
+            v = (val & (1u << p)) ? 0xFF : 0x00;
+        } else {
+            /* write mode 0 (and fallback for 3) */
+            if (gc1 & (1u << p)) v = (gc0 & (1u << p)) ? 0xFF : 0x00;
+            else v = src;
+        }
+        if (gc5 != 1) {
+            v = apply_logop(gc3, g_latch[p], v);
+            if (gc8 != 0xFF) v = (uint8_t)((v & gc8) | (g_latch[p] & (uint8_t)~gc8));
+        }
         plane_write(p, off, v);
     }
     return 1;
@@ -218,7 +231,7 @@ void video_port_out8(CPU *cpu, uint16_t port, uint8_t val)
     switch (port) {
         case 0x3C4: g_seq_idx = val; break;
         case 0x3C5:
-            if (g_seq_idx == 2) g_map_mask = val;
+            if (g_seq_idx == 2) { g_map_mask = val; g_hist_mask[val & 15]++; }
             if (g_seq_idx == 4) {
                 g_chain4 = (val & 0x08) != 0;
                 if (g_planar) trace_log("[VIDEO] sequencer4=%02X chain4=%d\n", val, g_chain4);
@@ -227,6 +240,11 @@ void video_port_out8(CPU *cpu, uint16_t port, uint8_t val)
         case 0x3CE: g_gc_idx = val; break;
         case 0x3CF:
             g_gc[g_gc_idx & 0x0F] = val;
+            if (g_gc_idx == 5) g_hist_gc5[val & 3]++;
+            if (g_gc_idx == 3) g_hist_gc3[val & 15]++;
+            if (g_gc_idx == 8) g_hist_gc8[val]++;
+            if (g_gc_idx == 1) g_hist_gc1[val & 15]++;
+            if (g_gc_idx == 0) g_hist_gc0[val & 15]++;
             if (g_gc_idx == 4) g_read_plane = val & 3;
             break;
         case 0x3D4: g_crtc_idx = val; break;
@@ -379,5 +397,11 @@ void video_port_report(void)
     fprintf(stderr, "[VIDEO] mode=%02X planar=%d %dx%d ports: ", g_mode, g_planar, g_width, g_height);
     for (int i = 0; i < 16; i++)
         if (g_port_counts[i]) fprintf(stderr, "%X=%lu ", i, g_port_counts[i]);
+    fprintf(stderr, "\n[VIDEO] hist gc5:"); for (int i=0;i<4;i++) if (g_hist_gc5[i]) fprintf(stderr," m%d=%lu",i,g_hist_gc5[i]);
+    fprintf(stderr, " gc3:"); for (int i=0;i<16;i++) if (g_hist_gc3[i]) fprintf(stderr," %X=%lu",i,g_hist_gc3[i]);
+    fprintf(stderr, " gc1:"); for (int i=0;i<16;i++) if (g_hist_gc1[i]) fprintf(stderr," %X=%lu",i,g_hist_gc1[i]);
+    fprintf(stderr, " gc0:"); for (int i=0;i<16;i++) if (g_hist_gc0[i]) fprintf(stderr," %X=%lu",i,g_hist_gc0[i]);
+    fprintf(stderr, " mask:"); for (int i=1;i<16;i++) if (g_hist_mask[i]) fprintf(stderr," %X=%lu",i,g_hist_mask[i]);
+    fprintf(stderr, " gc8distinct:"); int _n=0; for (int i=0;i<256;i++) if (g_hist_gc8[i]) { if (i!=0xFF || g_hist_gc8[i]>1) { if(_n<12) { fprintf(stderr," %02X=%lu",i,g_hist_gc8[i]); _n++; } } }
     fprintf(stderr, "\n");
 }

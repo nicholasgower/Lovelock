@@ -27,9 +27,14 @@ $srcs += $gen
 $opt = if ($Release) { "/O2" } else { "/Od" }
 $opts = "/nologo /std:c11 /DRECOMP_MEM_HOOK /DRECOMP_TRACE $opt /W0 /wd4244 /wd4267 /wd4101 /wd4102 /wd4018 /wd4013 /wd4146 /wd4996 /I src /I src\recomp /I src\recomp\gen"
 $cl = "cl $opts " + ($srcs -join " ") + " /Fe:build\simearth_recomp.exe /Fo:build\obj\ /MP"
+Remove-Item build\simearth_recomp.exe -Force -ErrorAction SilentlyContinue
+if (Test-Path build\simearth_recomp.exe) {
+    Write-Output "BUILD FAILED: build\simearth_recomp.exe is locked"
+    exit 1
+}
 New-Item -ItemType File -Force build\build.log | Out-Null
 cmd /c "`"$vcvars`" >nul 2>&1 && $cl" *> build\build.log
-$ok = Test-Path build\simearth_recomp.exe
+$ok = ($LASTEXITCODE -eq 0) -and (Test-Path build\simearth_recomp.exe)
 if (-not $ok) {
     Write-Output "BUILD FAILED"
     (Get-Content build\build.log -Raw) -replace "`0","" -split "`r?`n" |
