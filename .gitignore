@@ -1,0 +1,50 @@
+# Generated recompiled code (tools/run_lift.py output)
+src/recomp/gen/*
+!src/recomp/gen/.gitkeep
+
+# Build artifacts
+build/
+out/
+cmake-build-*/
+*.obj
+*.o
+*.lib
+*.a
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.exp
+
+# IDE
+.vs/
+.vscode/
+*.user
+*.suo
+CMakeSettings.json
+CMakeUserPresets.json
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Original game data (user-supplied; never commit)
+game_data/
+*.ovl
+*.dat
+*.ndx
+*.win
+*.cfg
+
+# Large / regeneratable analysis output
+analysis/dumps/
+analysis/*.json
+analysis/*.bin
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store

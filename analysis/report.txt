@@ -1,0 +1,87 @@
+SimEarth DOS recon
+pcrecomp: C:\Users\steph\Documents\pcrecomp
+target:   C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth\SIMEARTH.EXE
+python:   C:\Users\steph\AppData\Local\Python\pythoncore-3.14-64\python.exe
+
+================ catalog.py (exit 0) ================
+================================================================================
+PE CATALOG: C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth  (1 binaries)
+================================================================================
+
+================================================================================
+  DOS/OTHER
+================================================================================
+
+  [SIMEARTH.EXE]  406,346 bytes
+  SHA1: 58fb8d4bd38b6dbd8c1fe5b6e14d0c5cb6eed48b
+  MZ -- real-mode DOS executable
+  read with: tools/disasm/decode16.py
+
+================ analyze.py (exit 0) ================
+Analyzing resident code (0x5200 - 0x6334A)...
+  Found 602 functions in resident code
+
+======================================================================
+  Sid Meier's Civilization (1991) - Function Analysis
+======================================================================
+
+  Total functions detected:  602
+  Resident functions:        602
+  Overlay functions:         0
+  Total instructions:        173165
+  Strings extracted:         1617
+
+  === Overlay Module Functions ===
+
+  === Function Categories ===
+    unknown     :  601 functions
+    map         :    1 functions
+
+  === Largest Functions (top 20) ===
+  Name                      Start     Size  Insts  Stack  Far      Cat
+  ---------------------- -------- -------- ------ ------ ---- --------
+  res_02F2CA             0002F2CA  213120B 105876     0B    Y      map
+  res_02BA70             0002BA70    8590B  3986     0B    Y        -
+  res_00C9AE             0000C9AE    3581B  1322     0B    Y        -
+  res_017AC1             00017AC1    3470B  1170     0B    Y        -
+  res_027E80             00027E80    2816B  1197     0B    Y        -
+  res_021DBF             00021DBF    2469B   972     0B    Y        -
+  res_019E9D             00019E9D    2072B   889     0B    Y        -
+  res_005200             00005200    2024B   645     0B    Y        -
+  res_013BDB             00013BDB    1960B   802     0B    Y        -
+  res_022DB2             00022DB2    1847B   634     0B    Y        -
+  res_0110F5             000110F5    1844B   677     0B    Y        -
+  res_006B4F             00006B4F    1795B   607     0B    Y        -
+  res_0106BC             000106BC    1785B   641     0B    Y        -
+  res_0122F3             000122F3    1747B   651   598B    Y        -
+  res_00618F             0000618F    1643B   544     0B    Y        -
+  res_00DB13             0000DB13    1622B   542     0B    Y        -
+  res_015FFC             00015FFC    1596B   585     0B    Y        -
+  res_01BEE6             0001BEE6    1584B   642     0B    Y        -
+  res_02ECC0             0002ECC0    1546B   695     0B    Y        -
+  res_009EA4             00009EA4    1483B   512     0B    Y        -
+
+  === Most-Called Functions (top 20) ===
+  Name                    Callers     Size      Cat
+  ---------------------- -------- -------- --------
+  res_00618F                  22     1643B        -
+  res_00EA69                  16       63B        -
+  res_0103A2                  13      794B        -
+  res_00C9AE                  12     3581B        -
+  res_0106BC                  11     1785B        -
+  res_007511                  10      786B        -
+  res_0093A2                  10      851B        -
+  res_00A803                  10      518B        -
+  res_00D939                  10      335B        -
+  res_008F96                   9     1036B        -
+  res_005200                   8     2024B        -
+  res_00E7DF                   8      195B        -
+  res_009EA4                   7     1483B        -
+  res_00C154                   7       63B        -
+  res_00C4A2                   7      563B        -
+  res_013BDB                   7     1960B        -
+  res_014383                   7      959B        -
+  res_007252                   6      639B        -
+  res_009881                   6      166B        -
+  res_00AA9F                   6      410B        -
+
