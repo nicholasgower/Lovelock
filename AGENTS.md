@@ -33,6 +33,7 @@ pcrecomp tools with `py -3.14`.
 
 ## Current state
 
+- Full recomp plan is in `docs/ROADMAP.md` (Phase 0 done, Phase 1 next).
 - Initial recon is in `docs/RECON.md` and `analysis/`; generated via
   `py -3.14 tools/recon.py`.
 - No lift driver yet; `src/main.c` is a scaffold placeholder.

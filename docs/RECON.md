@@ -134,6 +134,20 @@ INT 16h ×2. Port I/O instructions are also present in the linear decode
 (`in` 134, `out` 144 across the whole range) and will need classifying
 (VGA/EGA, PIT/PIC, sound).
 
+## Additional string clues
+
+- Video modes named in the EXE near `0x5FF58`: `Hires EGA`, `Lores EGA`,
+  `Mono EGA`, `MCGA/VGA Color`, `MCGA/VGA mono`, `VGA Color`, `Tandy`,
+  `Hercules`, `CGA`. `Display Mode: E` in `SIMEARTH.CFG` therefore selects an
+  EGA mode (exact mode to be traced).
+- Sound/UI fragments: `Sound Mode` / `Bad sound mode in configuration file`,
+  `SimEarth configuration file missing`, `Bad 'Display Mode' in configuration
+  file`; `Covox Sound Libraries, Copyright 1989 Covox Inc.` at `0x2E554`;
+  `MSMOUSE` at `0x5773B`.
+- Maxis code reuse: the string `Illegal graphics mode for this version of
+  SimCity` is present at `0x60010` (the DOS SimEarth engine shares SimCity
+  code/strings).
+
 ## Runtime notes
 
 - `src/recomp/` is a copy of pcrecomp's `runtime/recomp16` (Civ-era 16-bit DOS
