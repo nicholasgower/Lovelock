@@ -21,7 +21,8 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
 
 - `src/recomp/gen/recomp_000.c` ... `recomp_016.c` plus
   `recomp_dispatch.c`, `recomp_all.h` (17 chunk files + dispatch, about 20 MB
-  of C text).
+  of C text).  Unresolved far/near stub prototypes are also emitted in
+  `recomp_all.h` so strict C11 compilers (gcc) accept the generated code.
 - Current stats (`analysis/lift_report.txt`):
   - overlays parsed: 29 (from 30 descriptor slots), thunks: 78
   - resident entries: 1,095 (601 analyzer prologues, 383 forced/closure/miss

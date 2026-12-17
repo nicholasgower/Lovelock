@@ -787,6 +787,10 @@ def main():
         f.write("\n")
         for n in sorted(names):
             f.write(f"void {n}(CPU *cpu);\n")
+        # Unresolved far/near dispatch stubs live in recomp_dispatch.c; C11
+        # compilers (gcc) require prototypes here, not implicit declarations.
+        for st in stubs:
+            f.write(f"void {st}(CPU *cpu);\n")
         f.write("\n#endif\n")
 
     # Dispatch table + overlay lookup tables.

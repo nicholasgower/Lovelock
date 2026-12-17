@@ -8,11 +8,12 @@ to lifted native C running against a small DOS/BIOS/EGA runtime.
 **Status:** end-to-end boot works through the lifted Microsoft C startup,
 overlay manager/thunks, configuration/resource loading, EGA mode 10h video,
 keyboard and mouse callback handling, animated splash/title screen, and into
-the main SimEarth map/planet interface.  The Windows host now opens a live
-Win32 window (scaled 640x350 framebuffer, real keyboard + mouse input) unless
-`SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain for
-automated tests.  SDL2/Linux portability, audio, alternate display modes and
-broader playtest/conformance coverage are follow-up work.
+the main SimEarth map/planet interface.  The host opens a live interactive window (scaled 640x350 framebuffer, real
+keyboard + mouse input) using SDL2 when available or a Win32 GDI window on
+MSVC builds, unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted
+input remain for automated tests.  An SDL2 build is verified with MSYS2/MinGW
+gcc on this Windows machine; Linux/macOS runtime testing, audio, alternate
+display modes and broader playtest/conformance coverage are follow-up work.
 
 ## Target and toolchain
 
@@ -38,9 +39,16 @@ py -3.14 tools/lift_simearth.py
 # 2. Build (MSVC build script; add -Release for /O2)
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 
-# or CMake / Visual Studio generator
+# or CMake / Visual Studio generator (Win32 GDI window if SDL2 not found)
 cmake -S . -B build/cmake
 cmake --build build/cmake --config Release -- /m
+
+# SDL2 + MinGW/MSYS2 build on Windows (also the intended Linux/macOS path)
+$env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
+cmake -S . -B build/sdl -G Ninja ^
+  -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe ^
+  -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release
+cmake --build build/sdl
 
 # 3. Run
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"

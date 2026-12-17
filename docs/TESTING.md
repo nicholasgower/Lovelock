@@ -49,6 +49,23 @@ Configured and built successfully with Visual Studio 18 2026 x64:
 `build/cmake/Release/simearth_recomp.exe` (no SDL2 required for the current
 Win32 console/BMP host; SDL2 frontend is future work).
 
+### SDL2 / Gcc (MSYS2) build
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;" +
+  "C:\Users\steph\AppData\Local\Microsoft\WinGet\Packages\Ninja-build.Ninja_Microsoft.Winget.Source_8wekyb3d8bbwe;$env:PATH"
+cmake -S . -B build/sdl -G Ninja `
+  -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe `
+  -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release
+cmake --build build/sdl
+py -3.14 tools\smoke_test.py --exe build\sdl\simearth_recomp.exe
+```
+
+Built `build/sdl/simearth_recomp.exe` (GNU 16.2.0, SDL2 from `C:\msys64\ucrt64`);
+headless smoke passed with the same 13-colour snapshot and 0 misses, and a 2s
+windowed SDL run completed via watchdog with 0 misses.  This build also proved
+the generated header needed explicit stub prototypes for C11 gcc.
+
 ### pcrecomp 16-bit CPU selftest
 
 ```powershell
@@ -140,14 +157,16 @@ checked-in snapshots are from the recomp only.
 | Guest-installed IRQ 08/09 handlers invoked asynchronously | not implemented | BIOS tick + INT16/INT33 shims cover observed paths; document for paths that rely on ISR side effects |
 | DOSBox pixel/state differential | not automated | DOSBox binary available; manual reference pending |
 | Win32 interactive window (live 2x-scaled framebuffer + real keyboard/mouse) | implemented, smoke path headless | `platform_ui_init/poll/present` in `src/main.c`; verified 3s windowed run with scripted input (0 misses) |
-| SDL2 cross-platform frontend + Linux/macOS | not implemented | current window is Win32 GDI; CMake project is Windows-focused |
+| SDL2 frontend build (MSYS2 gcc + Ninja + SDL2 2.x) | pass on Windows host | `build/sdl/simearth_recomp.exe`; headless smoke passes; 2s windowed run exits via watchdog with 0 misses |
+| Linux/macOS runtime validation | not tested | POSIX `pthread`/`usleep`/`timespec_get` branches added in main.c/runtime16.c; no Linux host in this session |
 
 ## Known intentional differences / limitations
 
-- Output presentation is a live Win32 GDI window (2x-scaled 640x350) with
-  real keyboard/mouse input; `SIMEARTH_HEADLESS=1` disables the window and
-  writes BMP snapshots under `work/` for automated tests.  Cross-platform
-  SDL2 presentation remains follow-up work.
+- Output presentation is a live SDL2 window when compiled with SDL2 (or a
+  Win32 GDI window for MSVC builds without SDL2), 2x-scaled with real
+  keyboard/mouse input; `SIMEARTH_HEADLESS=1` disables the window and writes
+  BMP snapshots under `work/` for automated tests.  Linux/macOS still need a
+  real-host test pass.
 - The guest's own timer/keyboard ISR vectors are stored when installed via
   INT 21h/AH=25h but not dispatched asynchronously; observed game input polls
   INT 16h/INT 33h and reads the BDA tick counter at `0000:046C`.

@@ -67,9 +67,10 @@ Delivered and verified on this branch (details and commands in
 
 Still open (honest remaining work toward the roadmap's full exit gates):
 
-- [ ] Cross-platform SDL2 window/input frontend and Linux/macOS portability;
-  a Win32 GDI interactive window with real keyboard/mouse input is implemented
-  for the current Windows host (headless BMP mode remains for tests).
+- [ ] Linux/macOS runtime validation; SDL2 frontend and POSIX thread/time
+  branches are implemented and the SDL2 build is verified with MSYS2 gcc on
+  Windows, alongside the Win32 GDI fallback (headless BMP mode remains for
+  tests).
 - [ ] Audio implementation for Sound Mode I / PC speaker / Covox; currently
   silent stub that accepts PIT/speaker writes.
 - [ ] Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour); only mode

@@ -15,9 +15,37 @@
 #include <stdlib.h>
 #include <string.h>
 #include <setjmp.h>
+#include <stdint.h>
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <pthread.h>
+#include <unistd.h>
 #endif
+#ifdef SIMEARTH_USE_SDL2
+#ifndef SDL_MAIN_HANDLED
+#define SDL_MAIN_HANDLED
+#endif
+#include <SDL.h>
+#endif
+
+static void platform_sleep_ms(unsigned ms)
+{
+#ifdef _WIN32
+    Sleep((DWORD)ms);
+#else
+    usleep(ms * 1000u);
+#endif
+}
+
+static void platform_exit_process(int code)
+{
+#ifdef _WIN32
+    ExitProcess((UINT)code);
+#else
+    _exit(code);
+#endif
+}
 
 extern void runtime_report(CPU *cpu);
 extern void fn_2A0EF(CPU *cpu);
@@ -30,15 +58,29 @@ static unsigned long g_wall_start;
 static int g_snap_ms;
 static int g_snap_no;
 
-#ifdef _WIN32
-static HWND g_ui_hwnd;
-static int g_ui_active, g_ui_closed;
-static uint8_t g_ui_rgb[1024 * 1024 * 3];
-static uint8_t g_ui_bgr[1024 * 1024 * 3];
-static int g_ui_w = 640, g_ui_h = 350;
+#if defined(_WIN32) || defined(SIMEARTH_USE_SDL2)
+#define SIMEARTH_HAS_REAL_INPUT 1
+#endif
+
+#ifdef SIMEARTH_HAS_REAL_INPUT
 static uint16_t g_real_key;
 static int g_real_mouse_x = 320, g_real_mouse_y = 175, g_real_mouse_b;
 static int g_real_mouse_seen;
+#endif
+
+static int g_ui_active;
+static uint8_t g_ui_rgb[1024 * 1024 * 3];
+static int g_ui_w = 640, g_ui_h = 350;
+
+#ifdef SIMEARTH_USE_SDL2
+static SDL_Window *g_sdl_win;
+static SDL_Renderer *g_sdl_ren;
+static SDL_Texture *g_sdl_tex;
+static uint32_t g_sdl_argb[1024 * 1024];
+#elif defined(_WIN32)
+static HWND g_ui_hwnd;
+static int g_ui_closed;
+static uint8_t g_ui_bgr[1024 * 1024 * 3];
 static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 #endif
 
@@ -101,7 +143,7 @@ static void parse_keys(void)
 int platform_key_pending(void)
 {
     parse_keys();
-#ifdef _WIN32
+#ifdef SIMEARTH_HAS_REAL_INPUT
     if (g_real_key) return 1;
 #endif
     if (g_key_i >= g_key_n) return 0;
@@ -113,7 +155,7 @@ int platform_key_pending(void)
 int platform_pop_key(void)
 {
     parse_keys();
-#ifdef _WIN32
+#ifdef SIMEARTH_HAS_REAL_INPUT
     if (g_real_key) { int k = g_real_key; g_real_key = 0; return k; }
 #endif
     if (g_key_i >= g_key_n) return -1;
@@ -130,9 +172,7 @@ int platform_wait_key(void)
         int k = platform_pop_key();
         if (k >= 0) return k;
         video_poll(g_cpu);
-#ifdef _WIN32
-        Sleep(10);
-#endif
+        platform_sleep_ms(10);
     }
 }
 
@@ -140,7 +180,7 @@ void platform_mouse(int *x, int *y, int *buttons)
 {
     parse_keys();
     int mx = g_mouse_x, my = g_mouse_y, mb = g_mouse_b;
-#ifdef _WIN32
+#ifdef SIMEARTH_HAS_REAL_INPUT
     if (g_real_mouse_seen) {
         mx = g_real_mouse_x; my = g_real_mouse_y; mb = g_real_mouse_b;
     }
@@ -158,8 +198,148 @@ void platform_mouse(int *x, int *y, int *buttons)
     if (buttons) *buttons = mb;
 }
 
-/* ---- optional Win32 interactive window (headless if SIMEARTH_HEADLESS) -- */
-#ifdef _WIN32
+/* ---- optional interactive window ------------------------------------- */
+#ifdef SIMEARTH_USE_SDL2
+static uint16_t sdl_key_to_ax(SDL_Keycode sym)
+{
+    unsigned char ch = 0;
+    unsigned scan = 0;
+    if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) { scan = 0x1C; ch = 0x0D; }
+    else if (sym == SDLK_ESCAPE) { scan = 0x01; ch = 0x1B; }
+    else if (sym == SDLK_SPACE) { scan = 0x39; ch = 0x20; }
+    else if (sym == SDLK_BACKSPACE) { scan = 0x0E; ch = 0x08; }
+    else if (sym == SDLK_TAB) { scan = 0x0F; ch = 0x09; }
+    else if (sym >= SDLK_a && sym <= SDLK_z) {
+        int o = (int)(sym - SDLK_a);
+        ch = (unsigned char)('a' + o);
+        static const unsigned char scan_az[26] = {
+            0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,
+            0x32,0x31,0x18,0x19,0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,
+            0x15,0x2C
+        };
+        scan = scan_az[o];
+    } else if (sym >= SDLK_0 && sym <= SDLK_9) {
+        ch = (unsigned char)sym;
+        scan = 0x0B - (unsigned)(sym - SDLK_0);
+        if (sym == SDLK_0) scan = 0x0B;
+        else scan = 0x02 + (unsigned)(sym - SDLK_1);
+    } else if (sym >= SDLK_F1 && sym <= SDLK_F10) {
+        scan = 0x3B + (unsigned)(sym - SDLK_F1);
+    } else if (sym == SDLK_UP) scan = 0x48;
+    else if (sym == SDLK_DOWN) scan = 0x50;
+    else if (sym == SDLK_LEFT) scan = 0x4B;
+    else if (sym == SDLK_RIGHT) scan = 0x4D;
+    else return 0;
+    return (uint16_t)((scan << 8) | ch);
+}
+
+static void sdl_update_mouse(int mx, int my, int button, int down)
+{
+    int ww = 1280, wh = 700;
+    if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
+    if (ww <= 0) ww = 1280;
+    if (wh <= 0) wh = 700;
+    g_real_mouse_x = mx * 640 / ww;
+    g_real_mouse_y = my * 350 / wh;
+    if (g_real_mouse_x < 0) g_real_mouse_x = 0;
+    if (g_real_mouse_x > 639) g_real_mouse_x = 639;
+    if (g_real_mouse_y < 0) g_real_mouse_y = 0;
+    if (g_real_mouse_y > 349) g_real_mouse_y = 349;
+    if (button >= 0) {
+        if (down) g_real_mouse_b |= (1 << button);
+        else g_real_mouse_b &= ~(1 << button);
+    }
+    g_real_mouse_seen = 1;
+}
+
+void platform_ui_init(void)
+{
+    if (getenv("SIMEARTH_HEADLESS")) return;
+    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
+        fprintf(stderr, "[SDL] init failed: %s\n", SDL_GetError());
+        return;
+    }
+    g_sdl_win = SDL_CreateWindow("SimEarthRecomp",
+                                 SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
+                                 1280, 700, SDL_WINDOW_RESIZABLE);
+    if (!g_sdl_win) {
+        fprintf(stderr, "[SDL] window failed: %s\n", SDL_GetError());
+        SDL_Quit();
+        return;
+    }
+    g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
+    if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
+    if (!g_sdl_ren) {
+        fprintf(stderr, "[SDL] renderer failed: %s\n", SDL_GetError());
+        SDL_DestroyWindow(g_sdl_win); g_sdl_win = NULL;
+        SDL_Quit();
+        return;
+    }
+    g_ui_active = 1;
+}
+
+static void sdl_present(CPU *cpu)
+{
+    if (!g_ui_active || !cpu || !cpu->mem) return;
+    video_get_size(&g_ui_w, &g_ui_h);
+    if (g_ui_w <= 0 || g_ui_h <= 0 || g_ui_w > 1024 || g_ui_h > 1024) return;
+    if (!g_sdl_tex) {
+        g_sdl_tex = SDL_CreateTexture(g_sdl_ren, SDL_PIXELFORMAT_ARGB8888,
+                                      SDL_TEXTUREACCESS_STREAMING, g_ui_w, g_ui_h);
+        if (!g_sdl_tex) return;
+    }
+    video_render_rgb(cpu, g_ui_rgb);
+    size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
+    for (size_t i = 0; i < n; i++) {
+        uint32_t r = g_ui_rgb[i * 3 + 0];
+        uint32_t g = g_ui_rgb[i * 3 + 1];
+        uint32_t b = g_ui_rgb[i * 3 + 2];
+        g_sdl_argb[i] = 0xFF000000u | (r << 16) | (g << 8) | b;
+    }
+    SDL_UpdateTexture(g_sdl_tex, NULL, g_sdl_argb, g_ui_w * 4);
+    SDL_RenderClear(g_sdl_ren);
+    SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, NULL);
+    SDL_RenderPresent(g_sdl_ren);
+}
+
+void platform_ui_poll(CPU *cpu)
+{
+    if (!g_ui_active) return;
+    SDL_Event ev;
+    while (SDL_PollEvent(&ev)) {
+        switch (ev.type) {
+            case SDL_QUIT:
+                g_ui_active = 0;
+                sim_terminate(0);
+                return;
+            case SDL_KEYDOWN:
+                if (!ev.key.repeat) g_real_key = sdl_key_to_ax(ev.key.keysym.sym);
+                break;
+            case SDL_MOUSEMOTION:
+                sdl_update_mouse(ev.motion.x, ev.motion.y, -1, 0);
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+            case SDL_MOUSEBUTTONUP: {
+                int b = -1;
+                if (ev.button.button == SDL_BUTTON_LEFT) b = 0;
+                else if (ev.button.button == SDL_BUTTON_RIGHT) b = 1;
+                if (b >= 0) {
+                    sdl_update_mouse(ev.button.x, ev.button.y, b,
+                                     ev.button.state == SDL_PRESSED);
+                }
+                break;
+            }
+            default: break;
+        }
+    }
+    static unsigned long last_present;
+    unsigned long now = host_ms();
+    if (now - last_present >= 33) {
+        last_present = now;
+        sdl_present(cpu);
+    }
+}
+#elif defined(_WIN32)
 static uint16_t ui_vk_to_ax(WPARAM wp)
 {
     unsigned vk = (unsigned)wp;
@@ -312,10 +492,17 @@ void platform_ui_poll(CPU *cpu) { (void)cpu; }
 
 #ifdef _WIN32
 static DWORD WINAPI tick_thread(LPVOID unused)
+#else
+static void *tick_thread(void *unused)
+#endif
 {
     (void)unused;
     for (;;) {
+#ifdef _WIN32
         if (g_done) return 0;
+#else
+        if (g_done) return NULL;
+#endif
         if (g_cpu && g_cpu->mem) {
             unsigned long t = vga_ticks();
             uint8_t *p = &g_cpu->mem[0x46C];
@@ -332,20 +519,35 @@ static DWORD WINAPI tick_thread(LPVOID unused)
                 }
             }
         }
-        Sleep(25);
+        platform_sleep_ms(25);
     }
 }
 
+#ifdef _WIN32
 static DWORD WINAPI watchdog_thread(LPVOID arg)
+#else
+static void *watchdog_thread(void *arg)
+#endif
 {
     (void)arg;
     int secs = g_watchdog_secs;
+#ifdef _WIN32
     if (secs <= 0) {
-        while (!g_done) Sleep(50);
+        while (!g_done) platform_sleep_ms(50);
         return 0;
     }
-    Sleep((DWORD)secs * 1000u);
+#else
+    if (secs <= 0) {
+        while (!g_done) platform_sleep_ms(50);
+        return NULL;
+    }
+#endif
+    platform_sleep_ms((unsigned)secs * 1000u);
+#ifdef _WIN32
     if (g_done) return 0;
+#else
+    if (g_done) return NULL;
+#endif
     fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting\n", secs);
     if (g_cpu) {
         video_snapshot(g_cpu, "work/timeout.bmp");
@@ -360,16 +562,23 @@ static DWORD WINAPI watchdog_thread(LPVOID arg)
     }
     fflush(stderr);
     fflush(stdout);
-    ExitProcess(3);
+    platform_exit_process(3);
+#ifdef _WIN32
     return 0;
-}
+#else
+    return NULL;
 #endif
+}
 
 int main(int argc, char **argv)
 {
     const char *game_dir = getenv("SIMEARTH_DIR");
     if (!game_dir || !*game_dir)
+#ifdef _WIN32
         game_dir = "C:\\Users\\steph\\Documents\\emulators\\emulators\\DOS\\roms\\SimEarth";
+#else
+        game_dir = ".";
+#endif
     const char *exe_arg = NULL;
     for (int i = 1; i < argc; i++) {
         if (!strcmp(argv[i], "--game-dir") && i + 1 < argc) game_dir = argv[++i];
@@ -379,7 +588,12 @@ int main(int argc, char **argv)
     if (exe_arg) snprintf(exe_path, sizeof exe_path, "%s", exe_arg);
     else snprintf(exe_path, sizeof exe_path, "%s%sSIMEARTH.EXE", game_dir,
                   (game_dir[strlen(game_dir) - 1] == '\\' ||
-                   game_dir[strlen(game_dir) - 1] == '/') ? "" : "\\");
+                   game_dir[strlen(game_dir) - 1] == '/') ? "" :
+#ifdef _WIN32
+                  "\\");
+#else
+                  "/");
+#endif
     const char *wd = getenv("SIMEARTH_WATCHDOG");
     if (wd) g_watchdog_secs = atoi(wd);
     const char *sm = getenv("SIMEARTH_SNAP_MS");
@@ -399,6 +613,10 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
     CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
+#else
+    pthread_t th_tick, th_watch;
+    pthread_create(&th_tick, NULL, tick_thread, NULL);
+    pthread_create(&th_watch, NULL, watchdog_thread, NULL);
 #endif
     g_wall_start = host_ms();
     static jmp_buf exit_buf;

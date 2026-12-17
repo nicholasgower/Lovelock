@@ -120,6 +120,10 @@ unsigned long host_ms(void)
 #ifdef _WIN32
     return (unsigned long)GetTickCount64();
 #else
+    struct timespec ts;
+    if (timespec_get(&ts, TIME_UTC) == TIME_UTC)
+        return (unsigned long)((unsigned long long)ts.tv_sec * 1000ULL +
+                               (unsigned long long)ts.tv_nsec / 1000000ULL);
     return (unsigned long)(clock() * 1000ULL / CLOCKS_PER_SEC);
 #endif
 }

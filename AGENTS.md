@@ -46,7 +46,11 @@ py -3.14 tools\smoke_test.py
 ```
 
 CMake also works: `cmake -S . -B build/cmake` then
-`cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator).
+`cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator,
+Win32 GDI window).  SDL2 build with MSYS2 gcc + Ninja:
+`cmake -S . -B build/sdl -G Ninja -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release && cmake --build build/sdl`
+with `C:\msys64\ucrt64\bin` on PATH at run time; smoke with
+`py -3.14 tools\smoke_test.py --exe build\sdl\simearth_recomp.exe`.
 
 `scripts/build.ps1` removes the old exe before linking and fails on nonzero
 `cl` exit (do not revert that: a locked exe produces `LNK1104` while an old
@@ -63,12 +67,13 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 - Scripted input: `SIMEARTH_KEYS` (`1c0d` etc), `SIMEARTH_KEY_PERIOD`,
   `SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."`, `SIMEARTH_SNAP_MS`,
   `SIMEARTH_WATCHDOG`, `SIMEARTH_TRACE`, `SIMEARTH_MEMDUMP`.
-- Win32 interactive window (2x-scaled live framebuffer + real keyboard/mouse)
-  added; `SIMEARTH_HEADLESS=1` keeps the console/BMP path used by smoke tests.
-  Default watchdog is 0 (wait for window close); set `SIMEARTH_WATCHDOG=<sec>`
-  for automated runs.
-- Known unfinished roadmap items: SDL2 cross-platform window frontend + Linux
-  port; audio output (currently silent stub); alternate display modes;
+- Interactive window: SDL2 backend (`SIMEARTH_USE_SDL2`, verified with MSYS2
+  gcc + Ninja) and Win32 GDI fallback for MSVC; `SIMEARTH_HEADLESS=1` keeps
+  the console/BMP path used by smoke tests.  Default watchdog is 0 (wait for
+  window close); set `SIMEARTH_WATCHDOG=<sec>` for automated runs.
+- Known unfinished roadmap items: actual Linux/macOS runtime validation
+  (POSIX threads + `timespec_get` paths are in place, unverified); audio output
+  (currently silent stub); alternate display modes;
   automated DOSBox pixel/state differential; broader manual playtest (save/load,
   every tab/tool/control); guest-installed IRQ 08/09 asynchronous dispatch
   (observed paths poll INT 16/33 + BDA tick instead).
