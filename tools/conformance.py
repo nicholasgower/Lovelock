@@ -673,7 +673,7 @@ SCENARIOS = {
             ("key", "enter"),
             ("wait", 0.8),
             ("click", 320, 318),
-            ("wait", 0.8),
+            ("wait", 1.2),
             ("move", 320, 175),
             ("wait", 0.4),
             ("click", 320, 318),
@@ -835,12 +835,16 @@ class DosBoxSession:
         user32.keybd_event(vk, scan, flags, 0)
 
     def tap(self, name: str) -> None:
-        self.ensure_foreground()
         vk, scan = VK_SCAN[name]
-        self._key(vk, scan, True)
-        time.sleep(0.06)
-        self._key(vk, scan, False)
-        time.sleep(0.08)
+        for _ in range(3):
+            self.ensure_foreground()
+            if user32.GetForegroundWindow() == self.hwnd:
+                self._key(vk, scan, True)
+                time.sleep(0.06)
+                self._key(vk, scan, False)
+                time.sleep(0.08)
+                return
+        raise RuntimeError("could not keep DOSBox foreground for key press")
 
     def guest_to_screen(self, gx: float, gy: float) -> tuple[int, int]:
         if self.hwnd is None:
@@ -851,7 +855,6 @@ class DosBoxSession:
         return client_to_screen(self.hwnd, cx, cy)
 
     def move(self, gx: float, gy: float) -> None:
-        self.ensure_foreground()
         sx, sy = self.guest_to_screen(gx, gy)
         # Move in small steps so SDL/DOSBox see mouse-motion events.
         cur = wt.POINT()
@@ -862,17 +865,28 @@ class DosBoxSession:
             ny = cur.y + (sy - cur.y) * i // steps
             user32.SetCursorPos(nx, ny)
             time.sleep(0.025)
-        time.sleep(0.15)
+        time.sleep(0.12)
 
     def click(self, gx: float, gy: float, button: str = "left") -> None:
-        self.ensure_foreground()
-        self.move(gx, gy)
         down, up = ((MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP) if button == "left"
                     else (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP))
-        user32.mouse_event(down, 0, 0, 0, 0)
-        time.sleep(0.12)
-        user32.mouse_event(up, 0, 0, 0, 0)
-        time.sleep(0.05)
+        for _ in range(4):
+            self.ensure_foreground()
+            self.move(gx, gy)
+            # Refocus/retry if another window stole activation while moving.
+            if user32.GetForegroundWindow() != self.hwnd:
+                continue
+            sx, sy = self.guest_to_screen(gx, gy)
+            cur = wt.POINT()
+            user32.GetCursorPos(ctypes.byref(cur))
+            if abs(cur.x - sx) > 2 or abs(cur.y - sy) > 2:
+                continue
+            user32.mouse_event(down, 0, 0, 0, 0)
+            time.sleep(0.14)
+            user32.mouse_event(up, 0, 0, 0, 0)
+            time.sleep(0.08)
+            return
+        raise RuntimeError("could not keep DOSBox foreground for mouse click")
 
     def screenshot(self, dest: Path, timeout: float = 4.0) -> None:
         """Trigger DOSBox's Ctrl+F5 screenshot and copy the new PNG to dest."""
@@ -937,6 +951,7 @@ def run_dosbox_scenario(dosbox_exe: str, game_src: Path, scenario_name: str,
                     elif action == "click":
                         ses.click(float(step[1]), float(step[2]))
                     elif action == "move":
+                        ses.ensure_foreground()
                         ses.move(float(step[1]), float(step[2]))
                     elif action == "capture":
                         dest = out_dir / step[1]
@@ -1181,7 +1196,7 @@ def run_scenarios(args) -> int:
     (out_root / "summary.json").write_text(json.dumps(summary, indent=2) + "\n", encoding="utf-8")
     print(f"summary: {out_root / 'summary.json'}")
     if not summary["ok"]:
-        print("RESULT: recomp issues detected (see summary/report.json)")
+        print("RESULT: conformance issues detected (see summary/report.json)")
         return 1
     return 0
 

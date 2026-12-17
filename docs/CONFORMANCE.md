@@ -110,7 +110,10 @@ or the standard install path), `--dosbox-exe`, `--recomp-exe`, `--out`,
 all four DOSBox frames and all four recomp snapshots captured.  Recomp log
 check: boot banner, mode 10h, overlay 0 loaded, `issues=none` in every
 scenario; exit code 3 (watchdog) in every scenario.  Whole-frame metrics
-(terrain map content is randomized per process, see notes below):
+from a run where all four resulting states were visually confirmed (terrain
+map content is randomized per process and splash/timer animation phase can
+shift, so whole-frame and `center_map` percentages vary between runs; repeated
+runs observed e.g. `main_map` whole-frame 58-70% and `tab_click` 50.5%):
 
 | Scenario | Exact match | Near<=16 | MAE | Palette (DOSBox/recomp/common) | top_chrome | left_chrome | center_map | bottom_chrome |
 |---|---:|---:|---:|---|---:|---:|---:|---:|
