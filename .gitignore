@@ -48,3 +48,6 @@ analysis/*.bin
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+# Local run logs and snapshots
+work/

@@ -1,0 +1,550 @@
+NOTE ovl3 GR.OVL: padding short section 4062/4064 with zeros
+NOTE ovl9 GLOBE.OVL: padding short section 2679/2688 with zeros
+NOTE ovl27 SIM.OVL: padding short section 11238/11248 with zeros
+overlays: 29, thunks: 78
+resident segments: 63
+promoted dispatch miss 26946..26974
+promoted dispatch miss 28B5E..28B64
+promoted dispatch miss 28436..2844A
+promoted dispatch miss 17968..179B8
+promoted dispatch miss 179B8..179E4
+promoted dispatch miss 179E4..179F4
+promoted dispatch miss 179F4..17A37
+promoted dispatch miss 16A25..16A37
+promoted dispatch miss 16928..16929
+promoted dispatch miss 16098..16111
+promoted dispatch miss 1791F..1792C
+promoted dispatch miss 279E4..27A0C
+promoted dispatch miss 28AC9..28B09
+resident entries: 1078 (detected 601, forced 382, seeds 0)
+  entry 00BDE..00E0B cs=00BD forced
+  entry 00F08..00F8F cs=00F0 forced
+  entry 01F77..02052 cs=00F0 forced
+  entry 01F99..02052 cs=00F0 forced
+  entry 02AA4..02AD4 cs=02AA forced
+  entry 02FD3..02FF4 cs=02AA forced
+  entry 0323A..03262 cs=02AA forced
+  entry 0357E..0359E cs=0357 forced
+  entry 0359E..035A6 cs=0357 forced
+  entry 035A6..035D6 cs=0357 forced
+  entry 035D6..035ED cs=0357 forced
+  entry 03644..0370A cs=0357 forced
+  entry 03793..0379F cs=0357 forced
+  entry 0379F..037C3 cs=0357 forced
+  entry 037C3..037E4 cs=0357 forced
+  entry 04B24..04C51 cs=048D forced
+  entry 05258..0526F cs=048D forced
+  entry 055DD..05603 cs=054B forced
+  entry 056D5..05716 cs=054B forced
+  entry 05716..05794 cs=054B forced
+  entry 05794..057BE cs=054B forced
+  entry 0582E..05845 cs=054B forced
+  entry 064E9..064F1 cs=054B forced
+  entry 07051..07059 cs=068B forced
+  entry 07059..07061 cs=068B forced
+  entry 074FA..07543 cs=068B forced
+  entry 07702..07733 cs=068B forced
+  entry 07768..077AE cs=068B forced
+  entry 0901A..09043 cs=0862 forced
+  entry 09B3F..09B95 cs=0862 forced
+  entry 0A938..0A960 cs=0862 forced
+  entry 0AF46..0B1A2 cs=0862 forced
+  entry 0B020..0B1A2 cs=0862 forced
+  entry 0BA81..0BA8F cs=0862 forced
+  entry 0BA84..0BA8F cs=0862 forced
+  entry 0BA90..0BBB5 cs=0BA9 forced
+  entry 0BCA6..0BEF5 cs=0BA9 forced
+  entry 0C738..0C770 cs=0BA9 forced
+  entry 0C89E..0C8A9 cs=0BA9 forced
+  entry 0C8D2..0C8ED cs=0BA9 forced
+  entry 0C8ED..0C902 cs=0BA9 forced
+  entry 0CB3A..0CB77 cs=0BA9 forced
+  entry 0CB77..0CB90 cs=0BA9 forced
+  entry 0CB90..0CBE7 cs=0BA9 forced
+  entry 0CDAC..0CDC8 cs=0BA9 forced
+  entry 0D937..0D93F cs=0D85 forced
+  entry 0D93F..0D983 cs=0D85 forced
+  entry 0D9A2..0DAAD cs=0D9A forced
+  entry 0DBD4..0DBE5 cs=0D9A forced
+  entry 0DBE5..0DC13 cs=0D9A forced
+  entry 0E69C..0E904 cs=0E08 forced
+  entry 0E83A..0E904 cs=0E08 forced
+  entry 0E898..0E904 cs=0E08 forced
+  entry 0E904..0E9C0 cs=0E08 forced
+  entry 0F4A8..0F515 cs=0E08 forced
+  entry 0F526..0F534 cs=0F51 forced
+  entry 0F534..0F542 cs=0F51 forced
+  entry 0F6F5..0F707 cs=0F51 forced
+  entry 0F707..0F8EA cs=0F51 forced
+  entry 0F831..0F8EA cs=0F51 forced
+  entry 0F909..0FC59 cs=0F51 forced
+  entry 0FC59..0FD58 cs=0F51 forced
+  entry 10A90..10D3C cs=10A9 forced
+  entry 10D3C..10D6C cs=10D3 forced
+  entry 10D6C..10D9C cs=10D3 forced
+  entry 10D9C..10DCC cs=10D3 forced
+  entry 10DCC..10DFC cs=10D3 forced
+  entry 10E52..11438 cs=10D3 forced
+  entry 112C4..11438 cs=10D3 forced
+  entry 1191D..11992 cs=10D3 forced
+  entry 12396..123A8 cs=1239 forced
+  entry 124D7..12523 cs=1239 forced
+  entry 12523..1253A cs=1239 forced
+  entry 135FD..1364F cs=1239 forced
+  entry 13D5C..13D81 cs=136F forced
+  entry 158C9..158E6 cs=14BF forced
+  entry 158E6..15905 cs=14BF forced
+  entry 15D64..15D98 cs=15D6 forced
+  entry 15D98..15DE0 cs=15D6 forced
+  entry 16098..16111 cs=15D6 miss
+  entry 16111..1619B cs=15D6 forced
+  entry 1619B..161C3 cs=15D6 forced
+  entry 1672D..1673B cs=15D6 forced
+  entry 1673B..1676C cs=15D6 forced
+  entry 16917..1691F cs=168D forced
+  entry 1691F..16927 cs=168D forced
+  entry 16928..16929 cs=1692 miss
+  entry 16929..1693F cs=1692 forced
+  entry 16A25..16A37 cs=1692 miss
+  entry 16A59..16A7A cs=1692 forced
+  entry 16A7A..16B06 cs=1692 forced
+  entry 16B08..16B51 cs=1692 forced
+  entry 16B51..16BC5 cs=1692 forced
+  entry 16BC5..16BF7 cs=1692 forced
+  entry 16C4B..16C8E cs=1692 forced
+  entry 16C8E..16CC7 cs=1692 forced
+  entry 16CE2..16CE6 cs=1692 forced
+  entry 16D23..16DA1 cs=1692 forced
+  entry 16DFA..16E82 cs=1692 forced
+  entry 16E82..16ECB cs=1692 forced
+  entry 16ECB..16ED5 cs=1692 forced
+  entry 16ED5..16EE6 cs=1692 forced
+  entry 16EF1..16F02 cs=1692 forced
+  entry 17089..1712E cs=1692 forced
+  entry 1711E..1712E cs=1692 forced
+  entry 17306..17310 cs=1692 forced
+  entry 17324..17348 cs=1692 forced
+  entry 1732C..17348 cs=1692 forced
+  entry 17348..1735D cs=1692 forced
+  entry 1734E..1735D cs=1692 forced
+  entry 1736D..17399 cs=1692 forced
+  entry 17399..173B6 cs=1692 forced
+  entry 173B6..173D0 cs=1692 forced
+  entry 173D0..173F0 cs=1692 forced
+  entry 175DE..17639 cs=1692 forced
+  entry 1763B..177DD cs=1692 forced
+  entry 17693..177DD cs=1692 forced
+  entry 177DD..177EB cs=1692 forced
+  entry 177EC..1792C cs=1692 forced
+  entry 1791F..1792C cs=1692 miss
+  entry 1792C..17968 cs=1792 forced
+  entry 17968..179B8 cs=1792 miss
+  entry 179B8..179E4 cs=1792 miss
+  entry 179E4..179F4 cs=1792 miss
+  entry 179F4..17A37 cs=1792 miss
+  entry 17A37..17A51 cs=1792 forced
+  entry 17A51..17A82 cs=1792 forced
+  entry 17A82..17A8F cs=1792 forced
+  entry 17A99..17AC8 cs=1792 forced
+  entry 17CD2..17CDE cs=17AC forced
+  entry 17CDE..17CE5 cs=17AC forced
+  entry 17CE5..17D47 cs=17AC forced
+  entry 19602..19650 cs=194B forced
+  entry 1985D..1986E cs=194B forced
+  entry 1986E..1987B cs=194B forced
+  entry 1A11D..1A126 cs=194B forced
+  entry 1A126..1A1AC cs=194B forced
+  entry 1A28C..1A2CE cs=1A25 forced
+  entry 1A2CE..1A2F3 cs=1A25 forced
+  entry 1A304..1A315 cs=1A25 forced
+  entry 1A35C..1A35D cs=1A35 forced
+  entry 1A35D..1A35E cs=1A35 forced
+  entry 1A35E..1A35F cs=1A35 forced
+  entry 1A35F..1A360 cs=1A35 forced
+  entry 1A360..1A361 cs=1A35 forced
+  entry 1A361..1A362 cs=1A35 forced
+  entry 1A362..1A363 cs=1A35 forced
+  entry 1A364..1A3C5 cs=1A35 forced
+  entry 1A45B..1A4BC cs=1A35 forced
+  entry 1A4BC..1A51D cs=1A35 forced
+  entry 1A56D..1A56E cs=1A35 forced
+  entry 1A606..1A67B cs=1A60 forced
+  entry 1AF86..1B267 cs=1AF8 forced
+  entry 1B268..1B2A3 cs=1B26 forced
+  entry 1E44E..1E460 cs=1D56 forced
+  entry 1FADC..1FBB9 cs=1FAD forced
+  entry 20495..204A9 cs=2023 forced
+  entry 204A9..204BD cs=2023 forced
+  entry 204D2..2061A cs=204D forced
+  entry 206F2..2074C cs=204D forced
+  entry 20ABF..20B00 cs=2074 forced
+  entry 21438..2146F cs=2143 forced
+  entry 22AC0..22AE6 cs=2143 forced
+  entry 23015..23103 cs=22C9 forced
+  entry 23650..23780 cs=22C9 forced
+  entry 237D0..23807 cs=237D forced
+  entry 23808..23837 cs=237D forced
+  entry 24068..24081 cs=2391 forced
+  entry 24440..24441 cs=2444 forced
+  entry 24441..24442 cs=2444 forced
+  entry 24442..24443 cs=2444 forced
+  entry 24443..24444 cs=2444 forced
+  entry 24456..24521 cs=2444 seed
+  entry 24531..2472A cs=2444 forced
+  entry 24556..2472A cs=2444 forced
+  entry 2463C..2469E cs=2444 forced
+  entry 24684..2469E cs=2444 forced
+  entry 2469E..246CB cs=2444 forced
+  entry 246CB..246DE cs=2444 forced
+  entry 24700..2472A cs=2444 forced
+  entry 24706..2472A cs=2444 forced
+  entry 2472A..2474E cs=2444 forced
+  entry 2474E..248FB cs=2444 forced
+  entry 248FC..2499C cs=2444 forced
+  entry 249FE..24A2C cs=2444 forced
+  entry 24A24..24A46 cs=2444 forced
+  entry 24A2C..24A39 cs=2444 forced
+  entry 24A39..24A46 cs=2444 forced
+  entry 24A46..24A4C cs=2444 forced
+  entry 24A4C..24B1B cs=2444 forced
+  entry 24A7A..24B1B cs=2444 forced
+  entry 24C12..24C55 cs=2444 forced
+  entry 24D42..24D8D cs=2444 forced
+  entry 24D8E..24E0F cs=2444 forced
+  entry 24E58..24ED7 cs=2444 forced
+  entry 24F3C..25426 cs=2444 forced
+  entry 25350..25359 cs=2444 forced
+  entry 25359..25367 cs=2444 forced
+  entry 25367..25384 cs=2444 forced
+  entry 25384..253D3 cs=2444 forced
+  entry 253B5..253D3 cs=2444 forced
+  entry 253D3..253EF cs=2444 forced
+  entry 253EF..25420 cs=2444 forced
+  entry 254E2..2568C cs=2444 forced
+  entry 2567B..2568C cs=2444 forced
+  entry 2584A..25932 cs=2444 forced
+  entry 258EA..25932 cs=2444 forced
+  entry 258FE..25932 cs=2444 forced
+  entry 25932..25968 cs=2444 forced
+  entry 25A73..25AC4 cs=2444 forced
+  entry 25AC4..25AE4 cs=2444 forced
+  entry 25BCE..25BE5 cs=2444 forced
+  entry 25BE6..25C10 cs=2444 forced
+  entry 25C4C..25CFE cs=2444 forced
+  entry 25E80..25F09 cs=2444 forced
+  entry 26110..26171 cs=2444 forced
+  entry 26172..2617F cs=2444 forced
+  entry 261CC..26211 cs=2444 forced
+  entry 26366..263C4 cs=2444 forced
+  entry 26425..2644D cs=2444 forced
+  entry 2642F..2644D cs=2444 forced
+  entry 2644E..2645B cs=2444 forced
+  entry 26469..2648E cs=2444 forced
+  entry 264A0..264C8 cs=2444 forced
+  entry 264C8..264E3 cs=2444 forced
+  entry 264F0..2652C cs=2444 forced
+  entry 264F6..2652C cs=2444 forced
+  entry 26524..2652C cs=2444 forced
+  entry 26548..26560 cs=2444 forced
+  entry 2668A..266B6 cs=2444 forced
+  entry 266F7..26707 cs=2444 forced
+  entry 266FB..26707 cs=2444 forced
+  entry 26710..26762 cs=2444 forced
+  entry 267A4..2683E cs=2444 forced
+  entry 26910..2691B cs=2444 forced
+  entry 2691C..26927 cs=2444 forced
+  entry 26928..26945 cs=2444 forced
+  entry 26946..26974 cs=2444 miss
+  entry 2697F..26995 cs=2444 forced
+  entry 26995..269AD cs=2444 forced
+  entry 269AD..269FB cs=2444 forced
+  entry 269BC..269FB cs=2444 forced
+  entry 26A3C..28A82 cs=2444 forced
+  entry 26AF0..28A82 cs=2444 forced
+  entry 26AF8..28A82 cs=2444 forced
+  entry 26B32..28A82 cs=2444 forced
+  entry 26B49..28A82 cs=2444 forced
+  entry 26B56..28A82 cs=2444 forced
+  entry 26B5B..28A82 cs=2444 forced
+  entry 26B60..28A82 cs=2444 forced
+  entry 26B65..28A82 cs=2444 forced
+  entry 26B85..28A82 cs=2444 forced
+  entry 26B8A..28A82 cs=2444 forced
+  entry 26BA9..26C57 cs=2444 forced
+  entry 26BDE..26C57 cs=2444 forced
+  entry 26C5A..26C7D cs=2444 forced
+  entry 26CA4..26CB4 cs=2444 forced
+  entry 26CC5..26D93 cs=2444 forced
+  entry 26D0A..26D93 cs=2444 forced
+  entry 26D93..26DCE cs=2444 forced
+  entry 26E34..26E86 cs=2444 forced
+  entry 26F62..28A82 cs=2444 forced
+  entry 26F90..28A82 cs=2444 forced
+  entry 270E9..27116 cs=2444 forced
+  entry 270ED..2710A cs=2444 forced
+  entry 27182..28A82 cs=2444 forced
+  entry 271A5..28A82 cs=2444 forced
+  entry 272D8..28A82 cs=2444 forced
+  entry 2732D..28A82 cs=2444 forced
+  entry 27391..28A82 cs=2444 forced
+  entry 273AB..28A82 cs=2444 forced
+  entry 273E5..28A82 cs=2444 forced
+  entry 2740E..276BD cs=2444 forced
+  entry 274DD..276BD cs=2444 forced
+  entry 27561..276BD cs=2444 forced
+  entry 2778C..27881 cs=2444 forced
+  entry 27884..278A6 cs=2444 forced
+  entry 278A6..27960 cs=2444 forced
+  entry 278DB..27960 cs=2444 forced
+  entry 27960..2797F cs=2444 forced
+  entry 27976..2797F cs=2444 forced
+  entry 2797F..2798F cs=2444 forced
+  entry 2798F..279E0 cs=2444 forced
+  entry 279A6..279E0 cs=2444 forced
+  entry 279E0..27A0C cs=2444 forced
+  entry 279E4..27A0C cs=2444 miss
+  entry 27A0C..27A82 cs=2444 forced
+  entry 27A82..27AAB cs=2444 forced
+  entry 27AAB..27AE1 cs=2444 forced
+  entry 27B07..27C07 cs=2444 forced
+  entry 27C07..27CB9 cs=2444 forced
+  entry 27D6D..27D91 cs=2444 forced
+  entry 27E87..27EB1 cs=2444 forced
+  entry 27E91..27EB1 cs=2444 forced
+  entry 27EA1..27EB1 cs=2444 forced
+  entry 27EB1..27ECA cs=2444 forced
+  entry 27ECE..27ED9 cs=2444 forced
+  entry 27ED9..27EE4 cs=2444 forced
+  entry 27EE4..27F57 cs=2444 forced
+  entry 27EE9..27F57 cs=2444 forced
+  entry 27EED..27F57 cs=2444 forced
+  entry 27EFB..27F57 cs=2444 forced
+  entry 27F00..27F57 cs=2444 forced
+  entry 27F12..27F57 cs=2444 forced
+  entry 27F57..27F8D cs=2444 forced
+  entry 27F8D..27FC3 cs=2444 forced
+  entry 27FC3..2800F cs=2444 forced
+  entry 27FD4..2800F cs=2444 forced
+  entry 27FDD..2800F cs=2444 forced
+  entry 2800F..280C6 cs=2444 forced
+  entry 280DA..280EC cs=2444 forced
+  entry 28110..28115 cs=2444 forced
+  entry 28191..282A9 cs=2444 forced
+  entry 281A4..282A9 cs=2444 forced
+  entry 282A9..282EA cs=2444 forced
+  entry 282BA..282EA cs=2444 forced
+  entry 282EA..282FF cs=2444 forced
+  entry 282F0..282FF cs=2444 forced
+  entry 282FF..28309 cs=2444 forced
+  entry 2832D..28383 cs=2444 forced
+  entry 28357..28383 cs=2444 forced
+  entry 2839D..28436 cs=2444 forced
+  entry 283B6..28436 cs=2444 forced
+  entry 28436..2844A cs=2444 miss
+  entry 2846C..28A82 cs=2444 forced
+  entry 2849A..28A82 cs=2444 forced
+  entry 284BA..28A82 cs=2444 forced
+  entry 284E6..28A82 cs=2444 forced
+  entry 28527..28598 cs=2444 forced
+  entry 2853A..28598 cs=2444 forced
+  entry 28541..28598 cs=2444 forced
+  entry 28609..286C2 cs=2444 forced
+  entry 2860D..286C2 cs=2444 forced
+  entry 2863F..286C2 cs=2444 forced
+  entry 28653..286C2 cs=2444 forced
+  entry 28657..286C2 cs=2444 forced
+  entry 28707..28740 cs=2444 forced
+  entry 28740..2876D cs=2444 forced
+  entry 287F3..289CA cs=2444 forced
+  entry 2880B..289CA cs=2444 forced
+  entry 28852..28862 cs=2444 forced
+  entry 2887B..289CA cs=2444 forced
+  entry 28882..289CA cs=2444 forced
+  entry 288B2..289CA cs=2444 forced
+  entry 288FA..289CA cs=2444 forced
+  entry 28919..289CA cs=2444 forced
+  entry 28923..289CA cs=2444 forced
+  entry 28928..289CA cs=2444 forced
+  entry 28932..289CA cs=2444 forced
+  entry 28937..289CA cs=2444 forced
+  entry 28A16..28A82 cs=2444 forced
+  entry 28A20..28A82 cs=2444 forced
+  entry 28A2A..28A82 cs=2444 forced
+  entry 28A34..28A82 cs=2444 forced
+  entry 28ABC..28B09 cs=2444 forced
+  entry 28AC9..28B09 cs=2444 miss
+  entry 28B0A..28B55 cs=2444 forced
+  entry 28B5E..28B64 cs=2444 miss
+  entry 28B84..28C8E cs=2444 forced
+  entry 28CBE..28DBE cs=2444 forced
+  entry 28CD0..28DBE cs=2444 forced
+  entry 28D2A..28DBE cs=2444 forced
+  entry 29392..293A1 cs=2939 forced
+  entry 293A1..293AA cs=2939 forced
+  entry 294E4..29538 cs=294E forced
+  entry 29793..297D0 cs=294E forced
+  entry 297D0..297FD cs=294E forced
+  entry 297FE..29807 cs=294E forced
+  entry 29807..29818 cs=294E forced
+  entry 29818..29876 cs=294E forced
+  entry 29876..29880 cs=294E forced
+  entry 29880..2988D cs=294E forced
+  entry 2988D..298A5 cs=294E forced
+  entry 298A5..298D0 cs=294E forced
+  entry 298DD..298E6 cs=294E forced
+  entry 298E6..29916 cs=294E forced
+  entry 29916..29918 cs=2991 forced
+  entry 29918..29976 cs=2991 forced
+  entry 29976..29A7C cs=2991 forced
+  entry 299AD..299D0 cs=2991 seed
+  entry 29A7C..29ABA cs=2991 forced
+  entry 29ABA..29B33 cs=2991 forced
+  entry 29B1F..29B33 cs=2991 forced
+  entry 29B33..29B4B cs=2991 forced
+  entry 29B4B..29C22 cs=2991 forced
+  entry 29D1F..29D3C cs=2991 forced
+  entry 29D5C..29D60 cs=2991 forced
+  entry 29D60..29D72 cs=2991 forced
+  entry 29D72..29D90 cs=2991 forced
+  entry 29D79..29D90 cs=2991 forced
+  entry 29D86..29D90 cs=2991 forced
+  entry 29D90..29D92 cs=29D9 forced
+  entry 29D92..29DC5 cs=29D9 forced
+  entry 29DC5..2A3C8 cs=29D9 forced
+  entry 29FC8..2A3A4 cs=29D9 forced
+  entry 2A0EF..2A276 cs=29D9 seed
+  entry 2A132..2A276 cs=29D9 seed
+  entry 2A386..2A3A4 cs=29D9 forced
+  entry 2A3B2..2A3C8 cs=29D9 forced
+  entry 2AA14..2AA1E cs=29D9 thunk
+  entry 2AA1E..2AA28 cs=29D9 thunk
+  entry 2AA28..2AA32 cs=29D9 thunk
+  entry 2AA32..2AA3C cs=29D9 thunk
+  entry 2AA3C..2AA46 cs=29D9 thunk
+  entry 2AA46..2AA50 cs=29D9 thunk
+  entry 2AA50..2AA5A cs=29D9 thunk
+  entry 2AA5A..2AA64 cs=29D9 thunk
+  entry 2AA64..2AA6E cs=29D9 thunk
+  entry 2AA6E..2AA78 cs=29D9 thunk
+  entry 2AA78..2AA82 cs=29D9 thunk
+  entry 2AA82..2AA8C cs=29D9 thunk
+  entry 2AA8C..2AA96 cs=29D9 thunk
+  entry 2AA96..2AAA0 cs=29D9 thunk
+  entry 2AAA0..2AAAA cs=29D9 thunk
+  entry 2AAAA..2AAB4 cs=29D9 thunk
+  entry 2AAB4..2AABE cs=29D9 thunk
+  entry 2AABE..2AAC8 cs=29D9 thunk
+  entry 2AAC8..2AAD2 cs=29D9 thunk
+  entry 2AAD2..2AADC cs=29D9 thunk
+  entry 2AADC..2AAE6 cs=29D9 thunk
+  entry 2AAE6..2AAF0 cs=29D9 thunk
+  entry 2AAF0..2AAFA cs=29D9 thunk
+  entry 2AAFA..2AB04 cs=29D9 thunk
+  entry 2AB04..2AB0E cs=29D9 thunk
+  entry 2AB0E..2AB18 cs=29D9 thunk
+  entry 2AB18..2AB22 cs=29D9 thunk
+  entry 2AB22..2AB2C cs=29D9 thunk
+  entry 2AB2C..2AB36 cs=29D9 thunk
+  entry 2AB36..2AB40 cs=29D9 thunk
+  entry 2AB40..2AB4A cs=29D9 thunk
+  entry 2AB4A..2AB54 cs=29D9 thunk
+  entry 2AB54..2AB5E cs=29D9 thunk
+  entry 2AB5E..2AB68 cs=29D9 thunk
+  entry 2AB68..2AB72 cs=29D9 thunk
+  entry 2AB72..2AB7C cs=29D9 thunk
+  entry 2AB7C..2AB86 cs=29D9 thunk
+  entry 2AB86..2AB90 cs=29D9 thunk
+  entry 2AB90..2AB9A cs=29D9 thunk
+  entry 2AB9A..2ABA4 cs=29D9 thunk
+  entry 2ABA4..2ABAE cs=29D9 thunk
+  entry 2ABAE..2ABB8 cs=29D9 thunk
+  entry 2ABB8..2ABC2 cs=29D9 thunk
+  entry 2ABC2..2ABCC cs=29D9 thunk
+  entry 2ABCC..2ABD6 cs=29D9 thunk
+  entry 2ABD6..2ABE0 cs=29D9 thunk
+  entry 2ABE0..2ABEA cs=29D9 thunk
+  entry 2ABEA..2ABF4 cs=29D9 thunk
+  entry 2ABF4..2ABFE cs=29D9 thunk
+  entry 2ABFE..2AC08 cs=29D9 thunk
+  entry 2AC08..2AC12 cs=29D9 thunk
+  entry 2AC12..2AC1C cs=29D9 thunk
+  entry 2AC1C..2AC26 cs=29D9 thunk
+  entry 2AC26..2AC30 cs=29D9 thunk
+  entry 2AC30..2AC3A cs=29D9 thunk
+  entry 2AC3A..2AC44 cs=29D9 thunk
+  entry 2AC44..2AC4E cs=29D9 thunk
+  entry 2AC4E..2AC58 cs=29D9 thunk
+  entry 2AC58..2AC62 cs=29D9 thunk
+  entry 2AC62..2AC6C cs=29D9 thunk
+  entry 2AC6C..2AC76 cs=29D9 thunk
+  entry 2AC76..2AC80 cs=29D9 thunk
+  entry 2AC80..2AC8A cs=29D9 thunk
+  entry 2AC8A..2AC94 cs=29D9 thunk
+  entry 2AC94..2AC9E cs=29D9 thunk
+  entry 2AC9E..2ACA8 cs=29D9 thunk
+  entry 2ACA8..2ACB2 cs=29D9 thunk
+  entry 2ACB2..2ACBC cs=29D9 thunk
+  entry 2ACBC..2ACC6 cs=29D9 thunk
+  entry 2ACC6..2ACD0 cs=29D9 thunk
+  entry 2ACD0..2ACDA cs=29D9 thunk
+  entry 2ACDA..2ACE4 cs=29D9 thunk
+  entry 2ACE4..2ACEE cs=29D9 thunk
+  entry 2ACEE..2ACF8 cs=29D9 thunk
+  entry 2ACF8..2AD02 cs=29D9 thunk
+  entry 2AD02..2AD0C cs=29D9 thunk
+  entry 2AD0C..2AD16 cs=29D9 thunk
+  entry 2AD16..2AD20 cs=29D9 thunk
+promoted ovl00 dispatch miss 2BFDC..2BFF9
+promoted ovl00 dispatch miss 2B3B0..2B3B6
+promoted ovl00 dispatch miss 2B3AC..2B3B6
+promoted ovl00 dispatch miss 2BA89..2BCDA
+promoted ovl00 dispatch miss 2B3A8..2B3B6
+promoted ovl00 dispatch miss 2BFF9..2C1D7
+promoted ovl00 dispatch miss 2ADF9..2AE56
+promoted ovl00 dispatch miss 2C137..2C1D7
+ovl00 GR.OVL    seg=2AD2 code=0x1980 entries=42 (prologue=19, forced=12, thunk=3)
+ovl01 GR.OVL    seg=2AD2 code=0x13e0 entries=40 (prologue=18, forced=19, thunk=3)
+ovl02 GR.OVL    seg=2AD2 code=0x0a80 entries=22 (prologue=14, forced=7, thunk=1)
+ovl03 GR.OVL    seg=2AD2 code=0x0fe0 entries=28 (prologue=16, forced=11, thunk=1)
+ovl04 GLOBE.OVL seg=2C6A code=0x0df0 entries=5 (prologue=0, forced=1, thunk=4)
+ovl05 GLOBE.OVL seg=2C6A code=0x0df0 entries=5 (prologue=0, forced=1, thunk=4)
+ovl06 GLOBE.OVL seg=2C6A code=0x0cc0 entries=4 (prologue=0, forced=1, thunk=3)
+ovl07 GLOBE.OVL seg=2C6A code=0x0990 entries=3 (prologue=0, forced=0, thunk=3)
+ovl08 GLOBE.OVL seg=2C6A code=0x0d50 entries=5 (prologue=0, forced=1, thunk=4)
+ovl09 GLOBE.OVL seg=2C6A code=0x0a80 entries=4 (prologue=0, forced=1, thunk=3)
+ovl10 MAP.OVL   seg=2D49 code=0x0510 entries=1 (prologue=0, forced=0, thunk=1)
+ovl11 MAP.OVL   seg=2D49 code=0x0270 entries=1 (prologue=0, forced=0, thunk=1)
+ovl12 MAP.OVL   seg=2D49 code=0x02c0 entries=1 (prologue=0, forced=0, thunk=1)
+ovl13 MAP.OVL   seg=2D49 code=0x0530 entries=1 (prologue=0, forced=0, thunk=1)
+ovl14 MAP.OVL   seg=2D49 code=0x03e0 entries=1 (prologue=0, forced=0, thunk=1)
+ovl15 MAP.OVL   seg=2D49 code=0x03e0 entries=1 (prologue=0, forced=0, thunk=1)
+ovl16 MAP.OVL   seg=2D49 code=0x0300 entries=1 (prologue=0, forced=0, thunk=1)
+ovl17 MAP.OVL   seg=2D49 code=0x02c0 entries=1 (prologue=0, forced=0, thunk=1)
+ovl18 SIM.OVL   seg=2D9C code=0x04b0 entries=5 (prologue=2, forced=2, thunk=1)
+ovl19 SIM.OVL   seg=2D9C code=0x0280 entries=2 (prologue=1, forced=0, thunk=1)
+ovl20 SIM.OVL   seg=2D9C code=0x0610 entries=2 (prologue=0, forced=1, thunk=1)
+ovl21 SIM.OVL   seg=2D9C code=0x0610 entries=1 (prologue=0, forced=0, thunk=1)
+ovl22 SIM.OVL   seg=2D9C code=0x0b90 entries=4 (prologue=2, forced=0, thunk=2)
+ovl23 SIM.OVL   seg=2E55 code=0x0e70 entries=12 (prologue=1, forced=0, thunk=11)
+ovl24 MAP.OVL   seg=2E55 code=0x0d30 entries=4 (prologue=2, forced=0, thunk=2)
+ovl25 MAP.OVL   seg=2E55 code=0x1080 entries=12 (prologue=7, forced=4, thunk=1)
+ovl26 MAP.OVL   seg=2E55 code=0x1050 entries=11 (prologue=5, forced=4, thunk=2)
+promoted ovl27 dispatch miss 30150..3015C
+ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=34 (prologue=12, forced=3, thunk=18)
+ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
+lifted resident=1000 overlay=256 total=1256
+chunks=17 overrides(thunks)=78 unresolved_stubs=13 lift_errors=0
+stubs:
+  far_023C_000E
+  far_048D_097C
+  far_0E08_0006
+  far_1229_002B
+  far_237D_0124
+  far_2444_1D40
+  far_2444_1DD2
+  far_2444_2236
+  far_2444_2274
+  far_2444_2276
+  far_2444_2316
+  far_2AD2_0000
+  resn_0027E9
