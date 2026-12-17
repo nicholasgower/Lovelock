@@ -71,9 +71,12 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   gcc + Ninja) and Win32 GDI fallback for MSVC; `SIMEARTH_HEADLESS=1` keeps
   the console/BMP path used by smoke tests.  Default watchdog is 0 (wait for
   window close); set `SIMEARTH_WATCHDOG=<sec>` for automated runs.
+- Audio: Sound Mode I/internal speaker PC-speaker path implemented
+  (`audio.c`, winmm waveOut on Windows, silent on non-Windows for now);
+  PIT ch2/speaker port writes are traced as `[PIT]`.
 - Known unfinished roadmap items: actual Linux/macOS runtime validation
-  (POSIX threads + `timespec_get` paths are in place, unverified); audio output
-  (currently silent stub); alternate display modes;
+  (POSIX threads + `timespec_get` paths are in place, unverified); non-Windows
+  audio backend; alternate display modes;
   automated DOSBox pixel/state differential; broader manual playtest (save/load,
   every tab/tool/control); guest-installed IRQ 08/09 asynchronous dispatch
   (observed paths poll INT 16/33 + BDA tick instead).

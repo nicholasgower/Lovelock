@@ -153,7 +153,7 @@ checked-in snapshots are from the recomp only.
 | Main map/planet view | reached | map/UI redraws after Enter and tab clicks |
 | Save/load, all five tabs, tools, speed/energy controls, exit | not exhaustively tested | next manual/scripted pass |
 | Alternate display modes (CGA/Tandy/Hercules/VGA colour) | not tested | only mode E verified |
-| Audio (Sound Mode I / PC speaker / Covox) | silent stub | ports accepted, no mixer |
+| Audio (Sound Mode I / internal PC speaker) | implemented on Windows | `[PIT] port61=23`, `ctrl B6`, `ch2 divisor=4096` init path verified; windowed run opened winmm waveOut backend; silent on non-Windows/SDL builds |
 | Guest-installed IRQ 08/09 handlers invoked asynchronously | not implemented | BIOS tick + INT16/INT33 shims cover observed paths; document for paths that rely on ISR side effects |
 | DOSBox pixel/state differential | not automated | DOSBox binary available; manual reference pending |
 | Win32 interactive window (live 2x-scaled framebuffer + real keyboard/mouse) | implemented, smoke path headless | `platform_ui_init/poll/present` in `src/main.c`; verified 3s windowed run with scripted input (0 misses) |
@@ -170,6 +170,9 @@ checked-in snapshots are from the recomp only.
 - The guest's own timer/keyboard ISR vectors are stored when installed via
   INT 21h/AH=25h but not dispatched asynchronously; observed game input polls
   INT 16h/INT 33h and reads the BDA tick counter at `0000:046C`.
-- Audio writes are accepted silently; no sound output or mixer exists yet.
+- Sound Mode I (`I` = internal speaker path in the traced driver) produces a
+  quiet synthesized square wave via winmm `waveOut` on Windows; non-Windows
+  builds currently keep the silent stub.  Other sound-card branches (the
+  driver's mode 1/2/3 paths for AdLib/Sound Blaster/Covox) are not implemented.
 - Unresolved dynamic far targets (13 stubs) are handled by `dispatch_far`;
   none are hit unresolved on the boot/title/main-map path.

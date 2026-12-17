@@ -12,8 +12,11 @@ the main SimEarth map/planet interface.  The host opens a live interactive windo
 keyboard + mouse input) using SDL2 when available or a Win32 GDI window on
 MSVC builds, unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted
 input remain for automated tests.  An SDL2 build is verified with MSYS2/MinGW
-gcc on this Windows machine; Linux/macOS runtime testing, audio, alternate
-display modes and broader playtest/conformance coverage are follow-up work.
+gcc on this Windows machine; Linux/macOS runtime testing, alternate display
+modes and broader playtest/conformance coverage are follow-up work.  Sound
+Mode I (internal PC speaker) is modeled from the game's PIT channel-2/speaker
+port writes and streamed as a square wave through winmm waveOut on Windows
+(silent on non-Windows/SDL builds for now).
 
 ## Target and toolchain
 
@@ -132,6 +135,7 @@ SimEarthRecomp/
     recomp/cpu.c/.h        CPU state and 1 MB guest memory helpers
     recomp/runtime16.c/.h  DOS INT 21h, BIOS, mouse callbacks, overlays, I/O
     recomp/video.c         EGA planar framebuffer, registers, palette, BMP
+    recomp/audio.c         PC-speaker square-wave synth (winmm waveOut)
     recomp/gen/            generated lifted C (gitignored; run the driver)
 ```
 

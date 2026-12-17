@@ -97,6 +97,9 @@ def main() -> int:
     need("booting recompiled SimEarth" in text, "missing boot banner")
     need("[VIDEO] mode 10" in text, "did not set EGA mode 10h")
     need("[OVL] load 0" in text, "overlay 0 was never loaded")
+    # The internal-speaker (Sound Mode I) driver programs PIT channel 2.
+    need("[PIT] port61=23" in text and "ch2 divisor=4096" in text,
+         "PC speaker driver did not initialize")
     need("run-time error" not in text and "stack overflow" not in text,
          "guest CRT reported an error/stack overflow")
     for pat, label in [

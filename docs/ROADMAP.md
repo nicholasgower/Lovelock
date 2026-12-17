@@ -49,6 +49,9 @@ Delivered and verified on this branch (details and commands in
   dynamic far-dispatch stubs; computed-ret fix and extent/wrap fixes encoded.
 - [x] Win32/CMake build works: `scripts/build.ps1` (MSVC) and CMake 4.3.3
   Visual Studio generator (`build/cmake/Release/simearth_recomp.exe`).
+- [x] Sound Mode I (internal PC speaker): PIT ch2/speaker port model and
+  winmm waveOut square-wave synth (`src/recomp/audio.c`); init writes observed
+  in trace and smoke test.
 - [x] Runtime shims on the observed path: DOS INT 21h file/memory/console/
   vector/date/time/exit calls, INT 10h mode/chargen, INT 16h keyboard with
   scripted keys, INT 1Ah/BDA tick, INT 33h mouse including AX=0Ch user event
@@ -71,8 +74,9 @@ Still open (honest remaining work toward the roadmap's full exit gates):
   branches are implemented and the SDL2 build is verified with MSYS2 gcc on
   Windows, alongside the Win32 GDI fallback (headless BMP mode remains for
   tests).
-- [ ] Audio implementation for Sound Mode I / PC speaker / Covox; currently
-  silent stub that accepts PIT/speaker writes.
+- [ ] Audio for other sound modes (Covox/Sound Blaster/AdLib paths) and a
+  non-Windows backend; Sound Mode I internal PC speaker is implemented and
+  streamed through winmm waveOut on Windows.
 - [ ] Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour); only mode
   E / mode 10h is exercised.
 - [ ] Guest-installed IRQ 08h/09h handlers dispatched asynchronously; current

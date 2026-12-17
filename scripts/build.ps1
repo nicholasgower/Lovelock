@@ -20,13 +20,13 @@ if (-not $vcvars) {
 if (-not $vcvars) { Write-Output "no vcvars64.bat found; set VCVARS"; exit 1 }
 
 New-Item -ItemType Directory -Force build\obj, work | Out-Null
-$srcs = @("src\main.c", "src\recomp\cpu.c", "src\recomp\runtime16.c", "src\recomp\video.c")
+$srcs = @("src\main.c", "src\recomp\cpu.c", "src\recomp\runtime16.c", "src\recomp\video.c", "src\recomp\audio.c")
 $gen = Get-ChildItem "src\recomp\gen\recomp_*.c" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
 if (-not $gen) { Write-Output "no generated sources in src\recomp\gen; run py -3.14 tools\lift_simearth.py"; exit 1 }
 $srcs += $gen
 $opt = if ($Release) { "/O2" } else { "/Od" }
 $opts = "/nologo /std:c11 /DRECOMP_MEM_HOOK /DRECOMP_TRACE $opt /W0 /wd4244 /wd4267 /wd4101 /wd4102 /wd4018 /wd4013 /wd4146 /wd4996 /I src /I src\recomp /I src\recomp\gen"
-$cl = "cl $opts " + ($srcs -join " ") + " /Fe:build\simearth_recomp.exe /Fo:build\obj\ /MP /link user32.lib gdi32.lib"
+$cl = "cl $opts " + ($srcs -join " ") + " /Fe:build\simearth_recomp.exe /Fo:build\obj\ /MP /link user32.lib gdi32.lib winmm.lib"
 Remove-Item build\simearth_recomp.exe -Force -ErrorAction SilentlyContinue
 if (Test-Path build\simearth_recomp.exe) {
     Write-Output "BUILD FAILED: build\simearth_recomp.exe is locked"

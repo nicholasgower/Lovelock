@@ -607,6 +607,7 @@ int main(int argc, char **argv)
     video_init();
     if (sim_load_image(&cpu, exe_path) != 0) return 1;
     platform_ui_init();
+    audio_init();
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);
     fflush(stdout);
@@ -627,6 +628,7 @@ int main(int argc, char **argv)
         printf("lifted program terminated via DOS exit code %d\n", g_sim_exit_code);
     }
     g_done = 1;
+    audio_shutdown();
 
     printf("lifted entry returned (halted=%d AX=%04X SP=%04X)\n", cpu.halted, cpu.ax, cpu.sp);
     video_snapshot(&cpu, "work/exit.bmp");

@@ -953,6 +953,21 @@ static uint8_t g_seq_idx, g_gc_idx, g_crtc_idx;
 static uint8_t g_pit_latch_lo, g_pit_latch_hi;
 static int g_pit_hi;
 static uint16_t g_pit_counter;
+/* PC speaker / PIT channel 2 state (ports 0x42, 0x43, 0x61). */
+static uint8_t g_port61 = 0x20;
+static int g_pit2_wait_hi;
+static uint8_t g_pit2_lo;
+static unsigned g_pit2_div = 0x1000;
+static uint8_t g_pit2_ctl;
+static int g_speaker_trace_count;
+
+static void speaker_refresh(void)
+{
+    /* bit0 gates PIT channel 2, bit1 enables the speaker path; sound needs both */
+    int on = ((g_port61 & 0x03) == 0x03);
+    unsigned freq = g_pit2_div ? (1193182u / g_pit2_div) : 291u;
+    audio_set_speaker(on, freq);
+}
 
 static uint16_t pit_counter(void)
 {
@@ -987,7 +1002,7 @@ uint8_t port_in8(CPU *cpu, uint16_t port)
         case 0x60: { /* keyboard data port: our controller never sends raw */
             return 0;
         }
-        case 0x61: return 0x20;
+        case 0x61: return g_port61;
         case 0x64: return 0x14; /* keyboard controller status */
         case 0x20: case 0x21: case 0xA0: case 0xA1:
             return 0;
@@ -1003,13 +1018,34 @@ void port_out8(CPU *cpu, uint16_t port, uint8_t val)
     switch (port) {
         case 0x43:
             if ((val & 0xC0) == 0) { g_pit_counter = pit_counter(); g_pit_hi = 0; }
+            else if ((val & 0xC0) == 0x80) { g_pit2_ctl = val; g_pit2_wait_hi = 0; }
+            if (trace_enabled()) trace_log("[PIT] ctrl %02X\n", val);
             break;
         case 0x40:
             /* PIT channel 0 count write: timing is derived from host time, so
                the reload value is accepted without changing the tick source. */
             break;
-        case 0x42: case 0x61: case 0x20: case 0x21: case 0xA0: case 0xA1: case 0x64:
-            break; /* sound/PIC/keyboard: accepted silently for now */
+        case 0x42:
+            if (!g_pit2_wait_hi) {
+                g_pit2_lo = val;
+                g_pit2_wait_hi = 1;
+            } else {
+                g_pit2_div = ((unsigned)val << 8) | g_pit2_lo;
+                if (g_pit2_div == 0) g_pit2_div = 65536u;
+                g_pit2_wait_hi = 0;
+                speaker_refresh();
+                if (trace_enabled() && g_speaker_trace_count++ < 40)
+                    trace_log("[PIT] ch2 divisor=%u\n", g_pit2_div);
+            }
+            break;
+        case 0x61:
+            g_port61 = val;
+            speaker_refresh();
+            if (trace_enabled() && g_speaker_trace_count++ < 40)
+                trace_log("[PIT] port61=%02X\n", val);
+            break;
+        case 0x20: case 0x21: case 0xA0: case 0xA1: case 0x64:
+            break; /* PIC/keyboard: accepted silently */
         default:
             trace_log("[PORT] out %04X <- %02X\n", port, val);
             break;
@@ -1128,6 +1164,7 @@ void runtime_report(CPU *cpu)
 {
     note_vector_dump();
     video_port_report();
+    audio_report();
     fprintf(stderr, "[MOUSE] INT33 funcs:");
     for (int i = 0; i < 0x40; i++) if (g_m_fn[i]) fprintf(stderr, " %02X=%d", i, g_m_fn[i]);
     fprintf(stderr, "\n");
