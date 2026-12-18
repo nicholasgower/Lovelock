@@ -14,6 +14,7 @@ py -3.14 tools/test_lift_tables.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_mouse_smoke.py   # Windows interactive desktop, Win32/SDL2
+py -3.14 tools\real_window_smoke.py  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
@@ -30,6 +31,7 @@ Latest results:
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
+| Real-window smoke (`tools/real_window_smoke.py`) | 4/4 scenarios pass on Win32 GDI (MSVC Release) and MSYS2 SDL2 builds, 63 responsiveness probes per build, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0 (details below) |
 | Playtest (`tools/playtest.py`) | 12 scenarios, 0 failures (see `docs/PLAYTEST.md`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
@@ -203,6 +205,95 @@ truncated required files instead of booting into zero code or a hang:
   hardware and macOS remain untested.
 - **Windows interactive window:** Win32 GDI fallback and SDL2 frontend; headless
   BMP/scripted-input mode remains for tests.
+
+## Real interactive Windows window validation (2026-12-18)
+
+`tools/real_window_smoke.py` drives a visible interactive window with real OS
+input (no `SIMEARTH_KEY_SCRIPT` / `SIMEARTH_MOUSE_SCRIPT`): `keybd_event` /
+`SendInput` keyboard events after `conformance.focus_window`, real mouse clicks
+and press-drag-release gestures, real OS close-button clicks and posted
+`WM_CLOSE`, window resizes with clicks remapped to each new client size, and
+desktop `BitBlt` screen captures of the window client to verify that the
+presented frame actually changes.  Every dialog/menu state is also probed with
+`SendMessageTimeout` (`WM_NULL`) so a wedged modal loop fails immediately.
+
+```powershell
+# Win32 GDI (MSVC Release) build
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
+py -3.14 tools\real_window_smoke.py
+
+# MSYS2 SDL2 build (script prepends C:\msys64\ucrt64\bin to the child PATH)
+cmake -S . -B build/sdl -G Ninja -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe `
+  -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release
+cmake --build build/sdl
+py -3.14 tools\real_window_smoke.py --exe build\sdl\simearth_recomp.exe
+
+# Optional subset / verbose capture statistics
+py -3.14 tools\real_window_smoke.py --only save,resize --verbose
+```
+
+The script exits 2 with a clear `SKIP:` message when the executable is missing,
+when not running on Windows, or when the process window station/desktop is not
+interactive (e.g. a service session).  It fails (exit 1) if an interactive
+desktop exists but the window cannot be shown/focused or the app misbehaves.
+The harness makes itself DPI-aware so physical desktop `BitBlt` pixels match
+`GetClientRect`/`ClientToScreen`/`SetCursorPos` coordinates on scaled displays;
+both app windows themselves remain DPI-unaware and are bitmap-scaled by Windows
+on this host (3840x2160 physical desktop at 150% scaling).
+
+Host: Windows, primary display 3840x2160 at 150% scaling (2560x1440 logical,
+96-DPI-virtualized for the DPI-unaware app).  Results are identical on Win32
+GDI and MSYS2 gcc SDL2 windows:
+
+| Scenario | Result (both Win32 GDI and SDL2) |
+|---|---|
+| `save` | 30 responsiveness probes; real Enter x2 dismissed splash -> Help -> main (screen-capture diffs 33k / 40k sampled pixels); real File-header drag -> New Planet; Continue auto-answer; Easy/Random/Geologic/Begin/intro clicks each changed the presented frame (diffs 265 / 52k / 125 / 55k / 68k); simulation advanced (diff 54k); File -> Save dialog, real typed `test` (diff 196, lowercase `[IRQ09]` make events for `t/e/s/t`), complete 40,987-byte `test.pla`; "Saved correctly" modal -> Continue (diff 43k / 31k); File -> Quit opened the unsaved-changes `Save Changes` modal -> Discard (diff 31k) -> clean guest exit code 0; ~18 s |
+| `load` | 11 probes; real keyboard/File -> Load drag -> Continue -> saved row -> Load opened `TEST.pla`, screen changed from file list to loaded planet and advanced (diffs 71k / 25k); posted `WM_CLOSE` exited cleanly code 0; ~8.5 s |
+| `resize` | 19 probes; initial client 1920x1050; resized to ~480x263, 960x525 and 520x285 while capturing the resized client; real File -> New Planet drag mapped correctly at 480 width; a zero-delay (`hold=0`) Continue click mapped at 960x525 width hit copy-protection (diff 17.5k, regression for the edge-queue fix); setup clicks mapped at 520 width through running simulation (diffs 28 / 4.3k / 12 / 4.1k / 5.0k); real OS title-bar close button click exited cleanly code 0; ~11 s |
+| `modal_close` | 3 probes; opened the copy-protection modal loop and posted `WM_CLOSE`; exited cleanly code 0 without clicking Continue; ~5 s |
+
+All four scenarios total ~42.5 s per build and pass the common log checks:
+no `[INPUT]` scripted timeline markers, real `[IRQ09]` make/break events
+delivered, dispatch-miss report `0 missed this run`, no unhandled
+INT/DOS/port/CRT errors, no watchdog firing, and `lifted program terminated via
+DOS exit code 0`.
+
+Fixes found by this validation:
+
+- **Fast real click edge loss (both Win32 and SDL):** a press+release whose OS
+  events both arrived between two guest mouse polls was collapsed to a final
+  "up" state, dropping the click (a zero-delay synthetic OS click reproduced it
+  on both builds).  `src/main.c` now queues raw mouse button transitions as
+  state snapshots and `platform_mouse()` hands them to the guest oldest-first,
+  preserving press/release edges and their click coordinates.  The `resize`
+  scenario's zero-delay Continue click is the regression check.
+- **SDL presentation texture across video-size changes:** `sdl_present()` now
+  recreates its streaming texture when `video_get_size()` reports a different
+  size rather than reusing texture dimensions from the first mode.  The main
+  640x350 mode is exercised by both builds here; alternate display-mode
+  resolutions were not separately playtested interactively.
+- **Test harness DPI capture:** on a 150%-scaled display a DPI-unaware screen
+  capture process gets virtualized `ClientToScreen` coordinates while desktop
+  `BitBlt` still uses physical pixels, cropping the capture.  The script opts
+  into per-monitor DPI awareness so real window captures and resize checks
+  match the window's actual client rectangle.
+
+Behavioral notes for manual/real-input QA: after File -> Save completes, the
+game shows a `Saved correctly` modal with a **Continue** button (guest 313,188);
+during a running simulation File -> Quit opens `Save Changes to <planet>` with
+**Cancel / Discard / Save Change** (Discard at guest 408,226 exits without
+saving).  The real-window script drives both.  Existing headless
+`smoke_test.py` and all 12 `playtest.py` scenarios still pass unchanged (0
+dispatch misses) after the input queue change.
+
+Remaining real-window limitations: this harness requires an unlocked visible
+Windows desktop, uses the foreground focus helper, and captures from the
+desktop DC (the window is moved by the focus helper to an uncovered area);
+non-Windows/Linux/macOS real-input testing is not included here (WSLg X11/
+Wayland/audio runs above remain the Linux validation).  Save-dialog typing
+covers unshifted lowercase letters only; shifted/punctuation keys, non-US
+keyboard layouts and native per-monitor-DPI-aware window sizing are untested.
+No new dispatch misses were observed; `analysis/lift_misses.txt` is unchanged.
 
 ## Linux/WSL2 WSLg windowed and audio validation (2026-12-18)
 

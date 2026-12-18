@@ -63,8 +63,64 @@ static int g_snap_no;
 #endif
 
 #ifdef SIMEARTH_HAS_REAL_INPUT
-static int g_real_mouse_x = 320, g_real_mouse_y = 175, g_real_mouse_b;
+/* Real window mouse state.  Raw OS events update the current pointer
+ * position/buttons, but button transitions are queued as state snapshots so a
+ * fast press+release that arrives between two guest polls is still delivered
+ * as a distinct press and release edge instead of being collapsed to "up". */
+#define MAX_UI_MOUSE_EV 64
+struct UiMouseState { int x, y, buttons; };
+static int g_real_mouse_x = 320, g_real_mouse_y = 175;
+static int g_real_mouse_px = 320, g_real_mouse_py = 175, g_real_mouse_b;
+static int g_real_mouse_hw_b;
 static int g_real_mouse_seen;
+static struct UiMouseState g_ui_mouse_ev[MAX_UI_MOUSE_EV];
+static int g_ui_mouse_head, g_ui_mouse_tail;
+
+static void ui_mouse_raw(int mx, int my, int button, int down)
+{
+    if (mx < 0) mx = 0;
+    if (mx > 639) mx = 639;
+    if (my < 0) my = 0;
+    if (my > 349) my = 349;
+    g_real_mouse_x = mx;
+    g_real_mouse_y = my;
+    g_real_mouse_seen = 1;
+    if (button >= 0) {
+        int mask = 1 << button;
+        int was = (g_real_mouse_hw_b & mask) != 0;
+        if (down) g_real_mouse_hw_b |= mask;
+        else g_real_mouse_hw_b &= ~mask;
+        if (was != (down != 0)) {
+            int next = (g_ui_mouse_tail + 1) % MAX_UI_MOUSE_EV;
+            if (next != g_ui_mouse_head) {
+                g_ui_mouse_ev[g_ui_mouse_tail].x = mx;
+                g_ui_mouse_ev[g_ui_mouse_tail].y = my;
+                g_ui_mouse_ev[g_ui_mouse_tail].buttons = g_real_mouse_hw_b;
+                g_ui_mouse_tail = next;
+            }
+        }
+    }
+}
+
+/* Return the next real-input mouse state for the guest: queued button edges
+ * first (oldest first), then the live pointer position with current buttons. */
+static void ui_mouse_next_state(int *x, int *y, int *buttons)
+{
+    if (g_ui_mouse_head != g_ui_mouse_tail) {
+        struct UiMouseState st = g_ui_mouse_ev[g_ui_mouse_head];
+        g_ui_mouse_head = (g_ui_mouse_head + 1) % MAX_UI_MOUSE_EV;
+        g_real_mouse_px = st.x;
+        g_real_mouse_py = st.y;
+        g_real_mouse_b = st.buttons;
+    } else {
+        g_real_mouse_px = g_real_mouse_x;
+        g_real_mouse_py = g_real_mouse_y;
+        g_real_mouse_b = g_real_mouse_hw_b;
+    }
+    *x = g_real_mouse_px;
+    *y = g_real_mouse_py;
+    *buttons = g_real_mouse_b;
+}
 #endif
 
 static int g_ui_active;
@@ -75,6 +131,7 @@ static int g_ui_w = 640, g_ui_h = 350;
 static SDL_Window *g_sdl_win;
 static SDL_Renderer *g_sdl_ren;
 static SDL_Texture *g_sdl_tex;
+static int g_sdl_tex_w, g_sdl_tex_h;
 static uint32_t g_sdl_argb[1024 * 1024];
 #elif defined(_WIN32)
 static HWND g_ui_hwnd;
@@ -323,7 +380,7 @@ void platform_mouse(int *x, int *y, int *buttons)
     int mx = g_mouse_x, my = g_mouse_y, mb = g_mouse_b;
 #ifdef SIMEARTH_HAS_REAL_INPUT
     if (g_real_mouse_seen) {
-        mx = g_real_mouse_x; my = g_real_mouse_y; mb = g_real_mouse_b;
+        ui_mouse_next_state(&mx, &my, &mb);
     }
 #endif
     int scripted_mouse = 1;
@@ -392,17 +449,7 @@ static void sdl_update_mouse(int mx, int my, int button, int down)
     if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
     if (ww <= 0) ww = 1280;
     if (wh <= 0) wh = 700;
-    g_real_mouse_x = mx * 640 / ww;
-    g_real_mouse_y = my * 350 / wh;
-    if (g_real_mouse_x < 0) g_real_mouse_x = 0;
-    if (g_real_mouse_x > 639) g_real_mouse_x = 639;
-    if (g_real_mouse_y < 0) g_real_mouse_y = 0;
-    if (g_real_mouse_y > 349) g_real_mouse_y = 349;
-    if (button >= 0) {
-        if (down) g_real_mouse_b |= (1 << button);
-        else g_real_mouse_b &= ~(1 << button);
-    }
-    g_real_mouse_seen = 1;
+    ui_mouse_raw(mx * 640 / ww, my * 350 / wh, button, down);
 }
 
 void platform_ui_init(void)
@@ -436,9 +483,12 @@ static void sdl_present(CPU *cpu)
     if (!g_ui_active || !cpu || !cpu->mem) return;
     video_get_size(&g_ui_w, &g_ui_h);
     if (g_ui_w <= 0 || g_ui_h <= 0 || g_ui_w > 1024 || g_ui_h > 1024) return;
-    if (!g_sdl_tex) {
+    if (!g_sdl_tex || g_sdl_tex_w != g_ui_w || g_sdl_tex_h != g_ui_h) {
+        if (g_sdl_tex) SDL_DestroyTexture(g_sdl_tex);
         g_sdl_tex = SDL_CreateTexture(g_sdl_ren, SDL_PIXELFORMAT_ARGB8888,
                                       SDL_TEXTUREACCESS_STREAMING, g_ui_w, g_ui_h);
+        g_sdl_tex_w = g_ui_w;
+        g_sdl_tex_h = g_ui_h;
         if (!g_sdl_tex) return;
     }
     video_render_rgb(cpu, g_ui_rgb);
@@ -530,17 +580,7 @@ static void ui_update_mouse(HWND hwnd, LPARAM lp, int set_button, int down)
     int cw = rc.right - rc.left, chh = rc.bottom - rc.top;
     if (cw <= 0 || chh <= 0) return;
     int hx = (int)(short)LOWORD(lp), hy = (int)(short)HIWORD(lp);
-    g_real_mouse_x = hx * 640 / cw;
-    g_real_mouse_y = hy * 350 / chh;
-    if (g_real_mouse_x < 0) g_real_mouse_x = 0;
-    if (g_real_mouse_x > 639) g_real_mouse_x = 639;
-    if (g_real_mouse_y < 0) g_real_mouse_y = 0;
-    if (g_real_mouse_y > 349) g_real_mouse_y = 349;
-    if (set_button >= 0) {
-        if (down) g_real_mouse_b |= (1 << set_button);
-        else g_real_mouse_b &= ~(1 << set_button);
-    }
-    g_real_mouse_seen = 1;
+    ui_mouse_raw(hx * 640 / cw, hy * 350 / chh, set_button, down);
 }
 
 static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)

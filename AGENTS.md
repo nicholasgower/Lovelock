@@ -42,6 +42,7 @@ pcrecomp tools with `py -3.14`.
 py -3.14 tools/lift_simearth.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
+py -3.14 tools\real_window_smoke.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
@@ -51,8 +52,12 @@ py -3.14 tools\conformance.py run --scenario all
 ```
 
 `conformance.py` needs DOSBox 0.74-3 and an interactive Windows desktop (it
-drives the DOSBox SDL window).  `playtest.py` is headless and takes ~2.5 min
-for all 12 scenarios; `--only name1,name2 --verbose` runs a subset.
+drives the DOSBox SDL window).  `real_window_smoke.py` also needs an
+interactive Windows desktop (skips with exit 2 otherwise); it drives real OS
+keyboard/mouse input on both Win32 GDI and SDL2 builds through New Planet,
+Save/Load/Quit, resizing and window close, ~42 s per build.  `playtest.py` is
+headless and takes ~2.5 min for all 12 scenarios; `--only name1,name2
+--verbose` runs a subset.
 
 CMake also works: `cmake -S . -B build/cmake` then
 `cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator,
@@ -113,6 +118,13 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   `recomp_enter` now calls `platform_ui_poll` so the Win32/SDL message pump
   runs while guest modal loops spin; `tools/real_mouse_smoke.py` exercises
   real OS mouse drag/click on both Win32 and SDL2 builds.
+  `tools/real_window_smoke.py` covers the full real-input flow (real keyboard,
+  File/New Planet/Save-with-typing/Save-confirm/Quit-Discard, Load, window
+  resizing coordinate mapping, WM_CLOSE and close-button clean exit); raw
+  mouse button edges are queued in `src/main.c` so zero-delay clicks are not
+  lost.  Real-input notes: File -> Save shows a `Saved correctly` modal
+  (Continue guest 313,188); File -> Quit from a running simulation asks
+  Cancel/Discard/Save Change (Discard 408,226).
 - Audio: Sound Mode I/internal speaker PC-speaker path implemented
   (`audio.c`: winmm waveOut on Windows, SDL2 audio callback on non-Windows
   when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise); PIT
