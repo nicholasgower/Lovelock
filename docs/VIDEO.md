@@ -189,10 +189,10 @@ snapshot dimensions and colour content.
   registers/overscan effects are not modelled.
 - Text-mode BIOS font rendering (mode 03h/02h/07h) remains black, as before.
 - `bios_int10` still ignores cursor/teletype/palette-set calls in the runtime;
-  BDA 0x449/0x463 are not populated by the host.  As a result, this host's
-  Mono EGA (`M`) path selects mode `0Fh` instead of `10h` when the driver
-  checks BDA `0x463`; both are planar 640x350 and rendered correctly by the
-  HAL.
+  with the virtual BDA from the IRQ/IVT work (0040:0463=0xD4 for the EGA
+  colour CRTC), the Mono EGA (`M`) config path selects mode `10h` instead of
+  `0Fh` when the driver checks BDA `0x463`; both are planar 640x350 and
+  rendered correctly by the HAL, and `mode_test.py` accepts either.
 - The interactive Win32/SDL2 window and BMP snapshot paths both use
   `video_get_size()`/`video_render_rgb()`, so alternate modes automatically
   present at their native sizes; only headless BMP snapshots were checked in

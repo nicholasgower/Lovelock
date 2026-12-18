@@ -18,6 +18,19 @@ static int g_checks;
 
 int trace_enabled(void) { return 0; }
 void trace_log(const char *fmt, ...) { (void)fmt; }
+static uint8_t g_selftest_low[0x500];
+int lowmem_read8(CPU *cpu, uint32_t addr, uint8_t *out)
+{
+    (void)cpu;
+    if (addr < sizeof g_selftest_low) { *out = g_selftest_low[addr]; return 1; }
+    return 0;
+}
+int lowmem_write8(CPU *cpu, uint32_t addr, uint8_t val)
+{
+    (void)cpu;
+    if (addr < sizeof g_selftest_low) { g_selftest_low[addr] = val; return 1; }
+    return 0;
+}
 
 static CPU g_cpu;
 static uint8_t g_mem[MEM_SIZE];

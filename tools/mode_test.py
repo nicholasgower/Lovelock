@@ -156,7 +156,17 @@ def run_case(exe: Path, game: Path, letter: str, key: str, substitute: bool,
         need(rc in (0, 3), f"unexpected exit code {rc}")
     else:
         need(rc in (0, 3), f"unexpected exit code {rc}")
-    if int10 is not None:
+    if key == "mode0f":
+        # With the virtual BDA populated (0040:0463=0xD4 for the EGA colour
+        # CRTC) the driver picks 10h; an unpopulated BDA previously yielded
+        # 0Fh.  Both are planar 640x350 and acceptable for Mono EGA.
+        ok_0f = ("[INT10] set mode 0F" in text and
+                 "[VIDEO] mode 0F -> 640x350 planar" in text)
+        ok_10 = ("[INT10] set mode 10" in text and
+                 "[VIDEO] mode 10 -> 640x350 planar" in text)
+        need(ok_0f or ok_10,
+             "missing INT10/VIDEO mode 0F or 10 planar 640x350")
+    elif int10 is not None:
         need(f"[INT10] set mode {int10}" in text,
              f"missing INT10 set mode {int10}")
         need(f"[VIDEO] mode {int10} -> {ew}x{eh} {kind}" in text,

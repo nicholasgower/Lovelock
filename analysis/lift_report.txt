@@ -54,7 +54,26 @@ promoted dispatch miss 172DC..1735D
 promoted dispatch miss 172EF..1735D
 promoted dispatch miss 1719C..1735D
 promoted dispatch miss 17204..1735D
-resident entries: 1118 (detected 601, forced 384, seeds 0)
+promoted dispatch miss 1763A..177DD
+promoted dispatch miss 0BCE7..0BEF5
+promoted dispatch miss 0BE70..0BEF5
+promoted dispatch miss 0B897..0BBB5
+promoted dispatch miss 0E411..0E4BB
+promoted dispatch miss 1741E..17488
+promoted dispatch miss 1B2A1..1B2A3
+promoted dispatch miss 0B4EE..0BBB5
+promoted dispatch miss 0B595..0BBB5
+promoted dispatch miss 0B5AC..0BBB5
+promoted dispatch miss 0B5C3..0BBB5
+promoted dispatch miss 0B70A..0BBB5
+promoted dispatch miss 0B721..0BBB5
+promoted dispatch miss 0B738..0BBB5
+promoted dispatch miss 0B767..0BBB5
+promoted dispatch miss 0B796..0BBB5
+promoted dispatch miss 0B7C5..0BBB5
+promoted dispatch miss 0B7F4..0BBB5
+promoted dispatch miss 0B823..0BBB5
+resident entries: 1141 (detected 601, forced 388, seeds 0)
   entry 00BDE..00E0B cs=00BD forced
   entry 00F08..00F8F cs=00F0 forced
   entry 01F77..02052 cs=00F0 forced
@@ -93,10 +112,29 @@ resident entries: 1118 (detected 601, forced 384, seeds 0)
   entry 0A938..0A960 cs=0862 forced
   entry 0AF46..0B1A2 cs=0862 forced
   entry 0B020..0B1A2 cs=0862 forced
+  entry 0B4EE..0BBB5 cs=0862 miss
+  entry 0B595..0BBB5 cs=0862 miss
+  entry 0B5AC..0BBB5 cs=0862 miss
+  entry 0B5C3..0BBB5 cs=0862 miss
+  entry 0B70A..0BBB5 cs=0862 miss
+  entry 0B721..0BBB5 cs=0862 miss
+  entry 0B738..0BBB5 cs=0862 miss
+  entry 0B767..0BBB5 cs=0862 miss
+  entry 0B796..0BBB5 cs=0862 miss
+  entry 0B7C5..0BBB5 cs=0862 miss
+  entry 0B7F4..0BBB5 cs=0862 miss
+  entry 0B823..0BBB5 cs=0862 miss
+  entry 0B852..0BBB5 cs=0862 forced
+  entry 0B887..0BBB5 cs=0862 forced
+  entry 0B897..0BBB5 cs=0862 miss
   entry 0BA81..0BA8F cs=0862 forced
   entry 0BA84..0BA8F cs=0862 forced
   entry 0BA90..0BBB5 cs=0BA9 forced
   entry 0BCA6..0BEF5 cs=0BA9 forced
+  entry 0BCBD..0BEF5 cs=0BA9 forced
+  entry 0BCE7..0BEF5 cs=0BA9 miss
+  entry 0BE5F..0BEF5 cs=0BA9 forced
+  entry 0BE70..0BEF5 cs=0BA9 miss
   entry 0C1B6..0C629 cs=0BA9 miss
   entry 0C738..0C770 cs=0BA9 forced
   entry 0C89E..0C8A9 cs=0BA9 forced
@@ -111,6 +149,7 @@ resident entries: 1118 (detected 601, forced 384, seeds 0)
   entry 0D9A2..0DAAD cs=0D9A forced
   entry 0DBD4..0DBE5 cs=0D9A forced
   entry 0DBE5..0DC13 cs=0D9A forced
+  entry 0E411..0E4BB cs=0E08 miss
   entry 0E69C..0E904 cs=0E08 forced
   entry 0E83A..0E904 cs=0E08 forced
   entry 0E898..0E904 cs=0E08 forced
@@ -199,8 +238,10 @@ resident entries: 1118 (detected 601, forced 384, seeds 0)
   entry 17399..173B6 cs=1692 forced
   entry 173B6..173D0 cs=1692 forced
   entry 173D0..173F0 cs=1692 forced
+  entry 1741E..17488 cs=1692 miss
   entry 175A2..175DE cs=1692 miss
   entry 175DE..17639 cs=1692 forced
+  entry 1763A..177DD cs=1692 miss
   entry 1763B..177DD cs=1692 forced
   entry 17693..177DD cs=1692 forced
   entry 177DD..177EB cs=1692 forced
@@ -240,6 +281,7 @@ resident entries: 1118 (detected 601, forced 384, seeds 0)
   entry 1A606..1A67B cs=1A60 forced
   entry 1AF86..1B267 cs=1AF8 forced
   entry 1B268..1B2A3 cs=1B26 forced
+  entry 1B2A1..1B2A3 cs=1B26 miss
   entry 1CBF6..1D564 cs=1C63 miss
   entry 1CC6B..1D564 cs=1C63 miss
   entry 1CC87..1D564 cs=1C63 forced
@@ -617,7 +659,7 @@ ovl26 MAP.OVL   seg=2E55 code=0x1050 entries=11 (prologue=5, forced=4, thunk=2)
 promoted ovl27 dispatch miss 30150..3015C
 ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=34 (prologue=12, forced=3, thunk=18)
 ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
-lifted resident=1040 overlay=263 total=1303
+lifted resident=1063 overlay=263 total=1326
 chunks=18 overrides(thunks)=78 unresolved_stubs=13 lift_errors=0
 stubs:
   far_023C_000E
