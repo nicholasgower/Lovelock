@@ -7,6 +7,7 @@
  * through SIMEARTH_TRACE and stubbed so the boot can be driven forward.
  */
 #include "runtime16.h"
+#include "pit_timer.h"
 #include "bda_kbd.h"
 #include "bios_font.h"
 #include <stdio.h>
@@ -200,6 +201,28 @@ unsigned long host_elapsed_ms(void)
     return now - g_start_ms;
 }
 
+/* Monotonic host microseconds for PIT channel 0 tick scheduling. */
+static unsigned long long host_us(void)
+{
+#ifdef _WIN32
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER now;
+    if (freq.QuadPart == 0) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&now);
+    unsigned long long f = (unsigned long long)freq.QuadPart;
+    unsigned long long q = (unsigned long long)now.QuadPart / f;
+    unsigned long long r = (unsigned long long)now.QuadPart % f;
+    return q * 1000000ULL + (r * 1000000ULL) / f;
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {
+        return (unsigned long long)ts.tv_sec * 1000000ULL +
+               (unsigned long long)ts.tv_nsec / 1000ULL;
+    }
+    return (unsigned long long)host_ms() * 1000ULL;
+#endif
+}
+
 static unsigned long g_last_ticks;
 static int g_time_scale = 0;
 
@@ -225,6 +248,32 @@ unsigned long vga_ticks(void)
     unsigned long now = host_ms();
     if (!t0) t0 = now;
     return (unsigned long)(((now - t0) * 1193ULL * (unsigned)time_scale()) / 65536ULL);
+}
+
+/* PIT channel 0 state: BIOS default divisor 0 -> 65536 -> 18.2065 Hz.  The
+ * sound driver reprograms channel 0 to 0x4800 (64.74 Hz) and chains to the
+ * old INT 08h hook on its accumulator carry (~18.2 Hz); timer_irq_poll must
+ * dispatch at the programmed channel-0 rate for correct music tempo. */
+static PitTimer g_pit0;
+static int g_pit0_ready;
+
+static void pit0_ensure(void)
+{
+    if (!g_pit0_ready) {
+        g_pit0_ready = 1;
+        pit_timer_reset(&g_pit0, 65536u);
+    }
+}
+
+static void pit0_set_divisor(unsigned divisor)
+{
+    pit0_ensure();
+    unsigned old = g_pit0.divisor;
+    pit_timer_set_divisor(&g_pit0, divisor, host_us(), (unsigned)time_scale());
+    if (g_pit0.divisor != old && trace_enabled()) {
+        trace_log("[PIT] ch0 divisor=%u rate=%.2f Hz\n", g_pit0.divisor,
+                  PIT0_BASE_HZ / (double)g_pit0.divisor);
+    }
 }
 
 unsigned long sim_int_calls(int vec) { return g_int_calls[vec & 0xFF]; }
@@ -1238,12 +1287,12 @@ static void mouse_note_buttons(int hb)
 }
 
 static int g_timer_irq_busy;
-static unsigned long g_timer_irq_last;
 
-/* Deliver the guest's INT 08h hook at the BIOS 18.2 Hz rate.  Observed game
- * paths install 1692:05F0 at vector 08 via INT 21h/AH=25h; its handler keeps
- * the game timer counter (CS:0127/0129) and per-tick animation/simulation
- * state moving, and chains to the old vector at the end.  Run it on the main
+/* Deliver the guest's INT 08h hook at the PIT channel 0 output rate.  Observed
+ * game paths install 1692:05F0 at vector 08 via INT 21h/AH=25h; the sound
+ * driver reprograms PIT channel 0 to divisor 0x4800 (64.74 Hz), installs its
+ * own handler which chains to 1692:05F0 on a 0x4800 carry (~18.2 Hz), and
+ * restores divisor 0/65536 when stopping sound.  Run the handler on the main
  * thread at lifted-function boundaries and restore registers/stack afterward,
  * keeping the handler's memory side effects. */
 static void timer_irq_poll(CPU *cpu)
@@ -1252,14 +1301,14 @@ static void timer_irq_poll(CPU *cpu)
     uint16_t off, seg;
     ivt_get_raw(0x08, &seg, &off);
     if (!off && !seg) return;
-    unsigned long now = vga_ticks();
-    if (g_timer_irq_last == 0) { g_timer_irq_last = now; return; }
-    if (now == g_timer_irq_last) return;
-    unsigned long ticks = now - g_timer_irq_last;
-    unsigned long max_ticks = 4UL * (unsigned long)time_scale();
-    if (ticks > max_ticks) { ticks = max_ticks; g_timer_irq_last = now - ticks; }
+    pit0_ensure();
+    unsigned scale = (unsigned)time_scale();
+    /* Cap catch-up at the equivalent of four BIOS 18.2 Hz ticks (about 220 ms
+     * at normal speed), scaled with the guest PIT clock. */
+    unsigned long max_ticks = (unsigned long)(4.0 * (double)scale * 65536.0 /
+                                              (double)g_pit0.divisor) + 1UL;
+    unsigned long ticks = pit_timer_take(&g_pit0, host_us(), scale, max_ticks);
     while (ticks--) {
-        g_timer_irq_last++;
         g_timer_irq_busy = 1;
         g_timer_dispatches++;
         irq_invoke(cpu, 0x08);
@@ -1588,6 +1637,10 @@ static uint8_t g_seq_idx, g_gc_idx, g_crtc_idx;
 static uint8_t g_pit_latch_lo, g_pit_latch_hi;
 static int g_pit_hi;
 static uint16_t g_pit_counter;
+/* PIT channel 0 divisor programming (0x43 control, 0x40 data writes). */
+static uint8_t g_pit0_access = 3;  /* 1=lobyte, 2=hibyte, 3=lobyte/hibyte */
+static uint8_t g_pit0_low;
+static int g_pit0_wait_hi;
 /* PC speaker / PIT channel 2 state (ports 0x42, 0x43, 0x61). */
 static uint8_t g_port61 = 0x20;
 static int g_pit2_wait_hi;
@@ -1669,14 +1722,40 @@ void port_out8(CPU *cpu, uint16_t port, uint8_t val)
     if (is_video_port(port)) { video_port_out8(cpu, port, val); return; }
     if (audio_sound_port_out8(port, val)) return;
     switch (port) {
-        case 0x43:
-            if ((val & 0xC0) == 0) { g_pit_counter = pit_counter(); g_pit_hi = 0; }
-            else if ((val & 0xC0) == 0x80) { g_pit2_ctl = val; g_pit2_wait_hi = 0; }
+        case 0x43: {
+            unsigned ch = (unsigned)((val >> 6) & 3);
+            unsigned access = (unsigned)((val >> 4) & 3);
+            if (ch == 0) {
+                if (access == 0) {
+                    /* Counter latch command. */
+                    g_pit_counter = pit_counter();
+                    g_pit_hi = 0;
+                } else {
+                    /* Mode/access control word: 0x36 = ch0, lobyte/hibyte. */
+                    g_pit0_access = (uint8_t)access;
+                    g_pit0_wait_hi = 0;
+                    g_pit0_low = 0;
+                }
+            } else if (ch == 2) {
+                g_pit2_ctl = val;
+                g_pit2_wait_hi = 0;
+            }
             if (trace_enabled()) trace_log("[PIT] ctrl %02X\n", val);
             break;
+        }
         case 0x40:
-            /* PIT channel 0 count write: timing is derived from host time, so
-               the reload value is accepted without changing the tick source. */
+            /* PIT channel 0 count writes set the IRQ0/INT 08h rate. */
+            if (g_pit0_access == 1) {
+                pit0_set_divisor(val ? (unsigned)val : 65536u);
+            } else if (g_pit0_access == 2) {
+                pit0_set_divisor(val ? ((unsigned)val << 8) : 65536u);
+            } else if (!g_pit0_wait_hi) {
+                g_pit0_low = val;
+                g_pit0_wait_hi = 1;
+            } else {
+                g_pit0_wait_hi = 0;
+                pit0_set_divisor(((unsigned)val << 8) | g_pit0_low);
+            }
             break;
         case 0x42:
             if (!g_pit2_wait_hi) {

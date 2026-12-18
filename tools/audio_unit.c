@@ -9,6 +9,7 @@
  * files for inspection.
  */
 #include "runtime16.h"
+#include "pit_timer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -151,6 +152,21 @@ static void tandy_tone(int ch, unsigned period, unsigned vol)
     uint8_t hi = (uint8_t)((period >> 4) & 0x3F);
     port_out(0xC0, lo);
     port_out(0xC1, hi);
+}
+
+/* ---- PIT channel 0 scheduler helpers ----------------------------------- */
+static unsigned long pit_run_ticks(unsigned divisor, unsigned time_scale,
+                                   unsigned seconds)
+{
+    PitTimer t;
+    pit_timer_reset(&t, divisor);
+    unsigned long total = 0;
+    const unsigned long step_us = 10000UL;
+    unsigned long long end = (unsigned long long)seconds * 1000000ULL;
+    total += pit_timer_take(&t, 0, time_scale, 1000000UL);
+    for (unsigned long long now = step_us; now <= end; now += step_us)
+        total += pit_timer_take(&t, now, time_scale, 1000000UL);
+    return total;
 }
 
 int main(int argc, char **argv)
@@ -296,6 +312,47 @@ int main(int argc, char **argv)
           spk.hash != opl_play.hash,
           "speaker/OPL2/AY/Tandy buffers are mode-distinct",
           "two modes produced identical sample buffers");
+
+    /* 8. PIT channel 0 scheduler: BIOS 18.2 Hz default, sound driver 0x4800
+     * (64.73 Hz), 0x4800 carry chains (~18.2 Hz), divisor-change continuity,
+     * and TIME_SCALE=4 fast-forward.  Deterministic, wall-clock-independent. */
+    unsigned long pit_def = pit_run_ticks(65536u, 1, 60);
+    check(pit_def >= 1090UL && pit_def <= 1094UL,
+          "PIT0 default divisor 65536 runs ~18.2 Hz",
+          "60s tick count outside 1090..1094");
+    unsigned long pit_snd = pit_run_ticks(0x4800u, 1, 60);
+    check(pit_snd >= 3880UL && pit_snd <= 3888UL,
+          "PIT0 sound divisor 0x4800 runs ~64.7 Hz",
+          "60s tick count outside 3880..3888");
+    unsigned acc = 0, chained = 0;
+    for (unsigned long i = 0; i < pit_snd; i++) {
+        unsigned next = acc + 0x4800u;
+        if (next > 0xFFFFu) { next -= 0x10000u; chained++; }
+        acc = next;
+    }
+    check(chained >= 1090u && chained <= 1094u,
+          "PIT0 0x4800 ticks chain game timer at ~18.2 Hz",
+          "60s chained tick count outside 1090..1094");
+    PitTimer pt;
+    pit_timer_reset(&pt, 65536u);
+    unsigned long phase_a = 0, phase_b = 0;
+    pit_timer_take(&pt, 0, 1, 1000000UL);
+    for (unsigned long long now = 10000ULL; now <= 1000000ULL; now += 10000ULL)
+        phase_a += pit_timer_take(&pt, now, 1, 1000000UL);
+    pit_timer_set_divisor(&pt, 0x4800u, 1000000ULL, 1);
+    for (unsigned long long now = 1010000ULL; now <= 2000000ULL; now += 10000ULL)
+        phase_b += pit_timer_take(&pt, now, 1, 1000000UL);
+    check(phase_a >= 17UL && phase_a <= 19UL &&
+          phase_b >= 63UL && phase_b <= 65UL,
+          "PIT0 divisor change preserves normal-speed timing",
+          "1s phases expected ~18 then ~64 ticks");
+    unsigned long pit_snd_1x = pit_run_ticks(0x4800u, 1, 10);
+    unsigned long pit_snd_4x = pit_run_ticks(0x4800u, 4, 10);
+    check(pit_snd_4x >= 2575UL && pit_snd_4x <= 2600UL &&
+          pit_snd_4x >= pit_snd_1x * 4UL - 2UL &&
+          pit_snd_4x <= pit_snd_1x * 4UL + 2UL,
+          "PIT0 TIME_SCALE=4 is a consistent 4x fast-forward",
+          "10s tick count not 4x scale-1 count");
 
     printf("audio_unit: %d checks, %d failures\n", g_checks, g_failures);
     return g_failures ? 1 : 0;
