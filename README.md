@@ -12,11 +12,12 @@ the main SimEarth map/planet interface.  The host opens a live interactive windo
 keyboard + mouse input) using SDL2 when available or a Win32 GDI window on
 MSVC builds, unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted
 input remain for automated tests.  An SDL2 build is verified with MSYS2/MinGW
-gcc on this Windows machine; Linux/macOS runtime testing, alternate display
+gcc on Windows and on Linux (WSL2 Ubuntu 24.04 headless smoke plus SDL2 dummy
+video/audio driver runs); real Linux desktop output, macOS, alternate display
 modes and broader playtest/conformance coverage are follow-up work.  Sound
 Mode I (internal PC speaker) is modeled from the game's PIT channel-2/speaker
-port writes and streamed as a square wave through winmm waveOut on Windows
-(silent on non-Windows/SDL builds for now).
+port writes and streamed as a square wave through winmm waveOut on Windows or
+an SDL2 audio callback on non-Windows SDL2 builds (silent stub without SDL2).
 
 ## Target and toolchain
 
@@ -31,9 +32,13 @@ port writes and streamed as a square wave through winmm waveOut on Windows
 
 ## Build and run
 
-Requirements: Windows (current host), Python 3.14 with capstone/unicorn, the
-pcrecomp checkout, a C compiler, and the original SimEarth DOS files pointed to
-by `SIMEARTH_DIR` (default is the path above).
+Requirements: Windows or Linux (macOS expected via CMake + SDL2, untested),
+Python 3.14 with capstone/unicorn for lifting (or a pre-generated
+`src/recomp/gen/`), the pcrecomp checkout, a C compiler, and the original
+SimEarth DOS files pointed to by `SIMEARTH_DIR` (default is the path above).
+On Linux install a C compiler, CMake/Ninja, `pkg-config` and `libsdl2-dev` for
+the interactive SDL2 build (or configure with `-DSIMEARTH_USE_SDL2=OFF` for a
+headless build with the silent audio stub).
 
 ```powershell
 # 1. Lift the resident/overlay code into src/recomp/gen/ (gitignored)
@@ -53,6 +58,13 @@ cmake -S . -B build/sdl -G Ninja ^
   -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release
 cmake --build build/sdl
 
+# Linux/WSL2 build with CMake + SDL2 dev package (Ubuntu 24.04 verified)
+cmake -S . -B build/wsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
+cmake --build build/wsl
+# headless smoke test (game dir uses Linux path under WSL)
+python3 tools/smoke_test.py --exe build/wsl/simearth_recomp \
+  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
+
 # 3. Run
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 ```
@@ -70,7 +82,8 @@ Headless runs also write `work/exit.bmp` on clean exit.
 |----------------------|---------|
 | `SIMEARTH_DIR` | directory containing `SIMEARTH.EXE` and resource/overlay files |
 | `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 0 = wait for window close) |
-| `SIMEARTH_HEADLESS` | set to 1 to disable the Win32 window and run console/BMP only |
+| `SIMEARTH_HEADLESS` | set to 1 to disable the interactive window and run console/BMP only (also skips audio unless `SIMEARTH_AUDIO` is set) |
+| `SIMEARTH_AUDIO` | with `SIMEARTH_HEADLESS=1`, still initialize the audio backend (useful with `SDL_AUDIODRIVER=dummy` in tests) |
 | `SIMEARTH_KEYS` | hex key events for INT 16h (`1c0d` = Enter, comma/space separated) |
 | `SIMEARTH_KEY_PERIOD` | milliseconds between scripted keys (default 400) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
@@ -135,7 +148,7 @@ SimEarthRecomp/
     recomp/cpu.c/.h        CPU state and 1 MB guest memory helpers
     recomp/runtime16.c/.h  DOS INT 21h, BIOS, mouse callbacks, overlays, I/O
     recomp/video.c         EGA planar framebuffer, registers, palette, BMP
-    recomp/audio.c         PC-speaker square-wave synth (winmm waveOut)
+    recomp/audio.c         PC-speaker square-wave synth (winmm on Windows; SDL2 non-Windows; silent stub without SDL2)
     recomp/gen/            generated lifted C (gitignored; run the driver)
 ```
 

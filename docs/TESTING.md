@@ -1,7 +1,8 @@
 # SimEarthRecomp — verification and test notes
 
-Date of this run: 2026-12-17, Windows host (MSVC 19.52 + CMake 4.3.3, MSYS2
-gcc for pcrecomp self-tests).
+Date of this run: 2026-12-18, Windows host (MSVC 19.52 + CMake 4.3.3,
+MSYS2 gcc for pcrecomp self-tests) and WSL2 Ubuntu 24.04.5 (gcc 13.3.0,
+CMake 3.28.3, SDL2 2.30.0 for the Linux runtime pass).
 
 ## Commands that pass today
 
@@ -65,6 +66,74 @@ Built `build/sdl/simearth_recomp.exe` (GNU 16.2.0, SDL2 from `C:\msys64\ucrt64`)
 headless smoke passed with the same 13-colour snapshot and 0 misses, and a 2s
 windowed SDL run completed via watchdog with 0 misses.  This build also proved
 the generated header needed explicit stub prototypes for C11 gcc.
+Re-verified 2026-12-18 after the SDL2 audio backend/cross-platform fixes
+(`smoke_test.py --exe build\sdl\simearth_recomp.exe`: SMOKE OK, exit 3,
+640x350, 13 colours, 0 misses).
+
+### Linux / WSL2 build and runtime validation
+
+Ubuntu 24.04.5 LTS under WSL2 with gcc 13.3.0, CMake 3.28.3, Ninja 1.11.1 and
+`libsdl2-dev` 2.30.0 (the generated `src/recomp/gen/` came from
+`py -3.14 tools/lift_simearth.py` on the Windows side).
+
+```bash
+cd /mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-linux
+GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
+
+# SDL2 build
+cmake -S . -B build/wsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
+cmake --build build/wsl
+python3 tools/smoke_test.py --exe build/wsl/simearth_recomp --game-dir "$GAME"
+
+# no-SDL2/headless build (silent audio stub)
+cmake -S . -B build/wsl-nosdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=OFF
+cmake --build build/wsl-nosdl
+python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
+```
+
+Both builds compiled cleanly (apart from an existing glibc
+`snprintf` truncation warning in `runtime16.c`) and passed the smoke test:
+
+```
+exe=build/wsl/simearth_recomp exit=3
+snapshot=timeout.bmp 640x350 colours=13 nonblack_samples=5245
+SMOKE OK
+exe=build/wsl-nosdl/simearth_recomp exit=3
+snapshot=timeout.bmp 640x350 colours=13 nonblack_samples=5252
+SMOKE OK
+```
+
+No dispatch misses, unhandled INT/port calls, stack errors or guest
+run-time errors were logged.  An uncovered non-Windows/no-SDL2 compile error
+(`g_real_mouse_seen` referenced outside the `SIMEARTH_HAS_REAL_INPUT` guard in
+`src/main.c`) was fixed so this configuration now builds.
+
+SDL2 audio/video initialization was exercised with SDL's dummy drivers:
+
+```bash
+# headless + audio only
+env SIMEARTH_DIR="$GAME" SIMEARTH_TRACE=1 SIMEARTH_HEADLESS=1 SIMEARTH_AUDIO=1 \
+    SDL_AUDIODRIVER=dummy SIMEARTH_WATCHDOG=2 SIMEARTH_KEYS=1c0d \
+    SIMEARTH_KEY_PERIOD=400 ./build/wsl/simearth_recomp --game-dir "$GAME"
+
+# windowed (dummy) video + audio
+env SIMEARTH_DIR="$GAME" SIMEARTH_TRACE=1 SDL_VIDEODRIVER=dummy \
+    SDL_AUDIODRIVER=dummy SIMEARTH_WATCHDOG=2 SIMEARTH_KEYS=1c0d \
+    SIMEARTH_KEY_PERIOD=400 ./build/wsl/simearth_recomp --game-dir "$GAME"
+
+# headless no-SDL2 silent stub
+env SIMEARTH_DIR="$GAME" SIMEARTH_TRACE=1 SIMEARTH_HEADLESS=1 \
+    SIMEARTH_WATCHDOG=2 SIMEARTH_KEYS=1c0d SIMEARTH_KEY_PERIOD=400 \
+    ./build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
+```
+
+All runs exited through the watchdog (code 3) with 0 dispatch misses and no
+unhandled services; audio reports were `[AUDIO] backend=sdl2 speaker=off
+freq=291` for the SDL2 build and `[AUDIO] backend=silent` for the no-SDL2
+build (or when headless skips audio).  This verifies SDL2 window/renderer and
+audio device initialization, not audible output on a real Linux desktop or
+macOS (untested).  Windows MSVC Release (`scripts\build.ps1 -Release`) and its
+`py -3.14 tools/smoke_test.py` run still pass after the shared changes.
 
 ### pcrecomp 16-bit CPU selftest
 
@@ -153,29 +222,35 @@ checked-in snapshots are from the recomp only.
 | Main map/planet view | reached | map/UI redraws after Enter and tab clicks |
 | Save/load, all five tabs, tools, speed/energy controls, exit | not exhaustively tested | next manual/scripted pass |
 | Alternate display modes (CGA/Tandy/Hercules/VGA colour) | not tested | only mode E verified |
-| Audio (Sound Mode I / internal PC speaker) | implemented on Windows | `[PIT] port61=23`, `ctrl B6`, `ch2 divisor=4096` init path verified; windowed run opened winmm waveOut backend; silent on non-Windows/SDL builds |
+| Audio (Sound Mode I / internal PC speaker) | Windows pass; Linux dummy-driver init pass | `[PIT] port61=23`, `ctrl B6`, `ch2 divisor=4096` init path verified; winmm waveOut on Windows, SDL2 audio callback on non-Windows when `SIMEARTH_USE_SDL2` is compiled in (silent stub otherwise); WSL2 dummy audio reports `backend=sdl2`; audible Linux output not verified |
 | Guest-installed IRQ 08h timer handler | implemented | `timer_irq_poll` dispatches `1692:05F0` at 18.2 Hz from `recomp_enter`; idle snapshots now evolve (5 distinct hashes over 5 s) |
 | Guest-installed IRQ 09h keyboard handler | not invoked asynchronously | INT 16h shim serves polled keyboard input on observed paths |
 | DOSBox pixel/state differential | not automated | DOSBox binary available; manual reference pending |
 | Win32 interactive window (live 2x-scaled framebuffer + real keyboard/mouse) | implemented, smoke path headless | `platform_ui_init/poll/present` in `src/main.c`; verified 3s windowed run with scripted input (0 misses) |
 | SDL2 frontend build (MSYS2 gcc + Ninja + SDL2 2.x) | pass on Windows host | `build/sdl/simearth_recomp.exe`; headless smoke passes; 2s windowed run exits via watchdog with 0 misses |
-| Linux/macOS runtime validation | not tested | POSIX `pthread`/`usleep`/`timespec_get` branches added in main.c/runtime16.c; no Linux host in this session |
+| Linux runtime validation (WSL2 Ubuntu 24.04.5, gcc 13.3, CMake 3.28, SDL2 2.30) | pass (headless smoke + dummy SDL2 video/audio) | SDL2 and no-SDL2 builds pass `smoke_test.py` (0 misses, 13-colour 640x350 snapshot); dummy `SDL_VIDEODRIVER`/`SDL_AUDIODRIVER` runs initialize `backend=sdl2`; real Linux desktop display/audio untested |
+| macOS runtime validation | not tested | POSIX `pthread`/`usleep`/`timespec_get` and SDL2 paths are shared with Linux, but no macOS host in this session |
 
 ## Known intentional differences / limitations
 
 - Output presentation is a live SDL2 window when compiled with SDL2 (or a
   Win32 GDI window for MSVC builds without SDL2), 2x-scaled with real
   keyboard/mouse input; `SIMEARTH_HEADLESS=1` disables the window and writes
-  BMP snapshots under `work/` for automated tests.  Linux/macOS still need a
-  real-host test pass.
+  BMP snapshots under `work/` for automated tests.  Linux was validated under
+  WSL2 with headless tests and SDL2 dummy video/audio drivers; a real Linux
+  desktop window/audio device and macOS still need a host test pass.
 - The guest's INT 08h timer hook is dispatched at 18.2 Hz (game timer and
   animation/simulation state advance); its chain target is the saved old
   vector, which is 0:0 in this host model and safely terminates the nested
   dispatch after restoring CPU state.  The INT 09h keyboard hook is not
   invoked asynchronously; input polls INT 16h/INT 33h directly.
 - Sound Mode I (`I` = internal speaker path in the traced driver) produces a
-  quiet synthesized square wave via winmm `waveOut` on Windows; non-Windows
-  builds currently keep the silent stub.  Other sound-card branches (the
-  driver's mode 1/2/3 paths for AdLib/Sound Blaster/Covox) are not implemented.
+  quiet synthesized square wave via winmm `waveOut` on Windows and an SDL2
+  audio callback on non-Windows SDL2 builds (silent stub if SDL2 is not
+  compiled in; headless runs skip audio unless `SIMEARTH_AUDIO` is set).
+  Linux audio device initialization was checked only with
+  `SDL_AUDIODRIVER=dummy`, not by listening to output.  Other sound-card
+  branches (the driver's mode 1/2/3 paths for AdLib/Sound Blaster/Covox) are
+  not implemented.
 - Unresolved dynamic far targets (13 stubs) are handled by `dispatch_far`;
   none are hit unresolved on the boot/title/main-map path.

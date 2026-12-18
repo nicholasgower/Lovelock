@@ -51,6 +51,10 @@ Win32 GDI window).  SDL2 build with MSYS2 gcc + Ninja:
 `cmake -S . -B build/sdl -G Ninja -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release && cmake --build build/sdl`
 with `C:\msys64\ucrt64\bin` on PATH at run time; smoke with
 `py -3.14 tools\smoke_test.py --exe build\sdl\simearth_recomp.exe`.
+Linux/WSL2 (Ubuntu 24.04, gcc 13 + Ninja + SDL2 dev):
+`cmake -S . -B build/wsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON && cmake --build build/wsl`,
+then `python3 tools/smoke_test.py --exe build/wsl/simearth_recomp --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth`.
+Use `-DSIMEARTH_USE_SDL2=OFF` for the headless build with the silent audio stub.
 
 `scripts/build.ps1` removes the old exe before linking and fails on nonzero
 `cl` exit (do not revert that: a locked exe produces `LNK1104` while an old
@@ -72,11 +76,15 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   the console/BMP path used by smoke tests.  Default watchdog is 0 (wait for
   window close); set `SIMEARTH_WATCHDOG=<sec>` for automated runs.
 - Audio: Sound Mode I/internal speaker PC-speaker path implemented
-  (`audio.c`, winmm waveOut on Windows, silent on non-Windows for now);
-  PIT ch2/speaker port writes are traced as `[PIT]`.
-- Known unfinished roadmap items: actual Linux/macOS runtime validation
-  (POSIX threads + `timespec_get` paths are in place, unverified); non-Windows
-  audio backend; alternate display modes;
+  (`audio.c`: winmm waveOut on Windows, SDL2 audio callback on non-Windows
+  when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise); PIT
+  ch2/speaker port writes are traced as `[PIT]`.
+- Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
+  SDL2 2.30): SDL2 and no-SDL headless smoke tests pass with 0 misses and a
+  13-colour snapshot; SDL2 dummy video/audio runs initialize `backend=sdl2`.
+  Real Linux desktop display/audio and macOS are still unverified.
+- Known unfinished roadmap items: real Linux desktop/macOS runtime validation;
+  alternate display modes;
   automated DOSBox pixel/state differential; broader manual playtest (save/load,
   every tab/tool/control); INT 09 keyboard ISR asynchronous dispatch (INT 08
   timer ISR is dispatched from `timer_irq_poll`; observed input polls INT 16/33).
@@ -119,7 +127,8 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   table in `29D9`, loaded at fixed base segments (`2AD2`, `2C6A`, `2D49`,
   `2D9C`/`2E55`/`2F5D`).
 - `SIMEARTH.CFG`: `Display Mode: E` = EGA 640x350 16-colour planar mode 10h;
-  `Sound Mode: I` audio currently silent.
+  `Sound Mode: I` internal PC speaker is synthesized by `audio.c` (winmm on
+  Windows, SDL2 on other platforms when compiled in).
 - Video HAL features actually used on path: GC write modes 0/1/2, map mask,
   set/reset (`GC0/GC1`), rotate/logic ops (`GC3`), read plane, bit mask
   (`GC8`), latches on reads, CRTC start/offset, attribute palette, BMP dump.

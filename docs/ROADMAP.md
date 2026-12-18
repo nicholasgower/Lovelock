@@ -50,8 +50,9 @@ Delivered and verified on this branch (details and commands in
 - [x] Win32/CMake build works: `scripts/build.ps1` (MSVC) and CMake 4.3.3
   Visual Studio generator (`build/cmake/Release/simearth_recomp.exe`).
 - [x] Sound Mode I (internal PC speaker): PIT ch2/speaker port model and
-  winmm waveOut square-wave synth (`src/recomp/audio.c`); init writes observed
-  in trace and smoke test.
+  square-wave synth (`src/recomp/audio.c`; winmm waveOut on Windows, SDL2
+  audio callback on non-Windows SDL2 builds, silent stub without SDL2); init
+  writes observed in trace and smoke test.
 - [x] Runtime shims on the observed path: DOS INT 21h file/memory/console/
   vector/date/time/exit calls, INT 10h mode/chargen, INT 16h keyboard with
   scripted keys, INT 1Ah/BDA tick, INT 33h mouse including AX=0Ch user event
@@ -70,13 +71,15 @@ Delivered and verified on this branch (details and commands in
 
 Still open (honest remaining work toward the roadmap's full exit gates):
 
-- [ ] Linux/macOS runtime validation; SDL2 frontend and POSIX thread/time
-  branches are implemented and the SDL2 build is verified with MSYS2 gcc on
-  Windows, alongside the Win32 GDI fallback (headless BMP mode remains for
-  tests).
-- [ ] Audio for other sound modes (Covox/Sound Blaster/AdLib paths) and a
-  non-Windows backend; Sound Mode I internal PC speaker is implemented and
-  streamed through winmm waveOut on Windows.
+- [x] Linux runtime validation (WSL2 Ubuntu 24.04.5, gcc 13.3, CMake 3.28,
+  SDL2 2.30): SDL2 and no-SDL2 builds pass headless smoke (0 misses,
+  13-colour snapshot); dummy SDL video/audio runs initialize the SDL2 window
+  and `backend=sdl2` audio.  Windows SDL2 (MSYS2) and MSVC Release still pass.
+- [ ] Real Linux desktop display/audio validation and macOS runtime
+  validation; SDL2/POSIX paths are shared but no real Linux desktop or macOS
+  host was used in this session.
+- [x] Non-Windows SDL2 audio backend for Sound Mode I (`src/recomp/audio.c`);
+  other sound modes (Covox/Sound Blaster/AdLib paths) remain unimplemented.
 - [ ] Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour); only mode
   E / mode 10h is exercised.
 - [ ] Guest-installed INT 09h keyboard ISR dispatch (INT 08h timer hook is
