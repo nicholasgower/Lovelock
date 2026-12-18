@@ -580,6 +580,6 @@ audit is clean, docs let someone else reproduce the build and lift.
 - [ ] **M6 ? Conformant:** difftest16 clean, DOSBox conformance issues=none
   and scripted playtest pass; whole-frame threshold blocked by randomized map
   and broader manual playtest remains.
-- [ ] **M7 ? Release:** audio mode I + Linux/WSL validation, portability,
+- [ ] **M7 — Release:** audio mode I + Linux/WSL validation, portability,
   audit clean, docs, v0.2.0 polish complete; full alternate display/audio
   modes, real Linux desktop/macOS and v1.0 gate remain.
