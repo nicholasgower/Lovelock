@@ -130,6 +130,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_HEADLESS` | set to 1 to disable the interactive window and run console/BMP only |
 | `SIMEARTH_AUDIO` | with `SIMEARTH_HEADLESS=1`, still initialize audio (`SDL_AUDIODRIVER=dummy` in tests) |
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
+| `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
+| `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms |
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |

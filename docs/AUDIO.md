@@ -212,6 +212,26 @@ engine below full scale (the existing speaker square stays at amplitude 4500).
   (level 15 treated as off).  The game does not use the PC-speaker path in
   mode T.
 
+### Host master volume and mute
+
+`src/recomp/audio.c` exposes `audio_set_master_volume(float)` (0..1, clamped)
+and `audio_set_master_mute(int)` (declared in `runtime16.h`).  The gain/mute
+is applied once per sample at the very end of `audio_fill()`, after the
+speaker + OPL2 + AY + Tandy mix and before int16 clamping/rounding, so it
+affects every backend (winmm waveOut, SDL2 callback, silent stub) and every
+sound mode uniformly.  Guest PIT/port/event timing and internal synth
+amplitudes are unchanged.  The default (gain 1.0, unmuted) is a bit-exact
+pass-through that skips the multiply; muting emits zeros.
+
+At `audio_init()` the host parses two environment variables:
+- `SIMEARTH_VOLUME`: integer 0..100, clamped to that range; unset/invalid
+  text defaults to 100.
+- `SIMEARTH_MUTE`: integer `0`/`1` (non-zero mutes); unset/invalid text
+  defaults to off.  Mute overrides any volume.
+The resolved settings are logged as `[AUDIO] master volume=<v>% mute=<m>`
+when tracing is enabled.  The `audio_offline_reset()` helper restores the
+default gain/mute so deterministic offline tests start from baseline.
+
 `audio_report()` keeps the existing
 `[AUDIO] backend=... speaker=... freq=...` line and adds the port summary and
 a synth-queue line when sound-card ports were touched:
@@ -283,9 +303,16 @@ carrier ~440 Hz pitch and deterministic replay; AY register readback, tone
 ~440 Hz, noise, amplitude mute; Tandy tone ~440 Hz, noise, volume-15 mute;
 pairwise mode-distinct buffer hashes; and five deterministic PIT0 scheduler
 checks (default 18.2 Hz, 0x4800 64.73 Hz, 0x4800 carry chaining ~18.2 Hz,
-divisor-change continuity, and scale-4 = 4x scale-1 ticks).  Use
-`--no-unit` to skip the offline harness or `--verbose` to show every
-offline PASS line.
+divisor-change continuity, and scale-4 = 4x scale-1 ticks).  It currently
+verifies **44 checks**: the original 25 plus 19 host master volume/mute
+checks covering byte-identical default output, roughly half peak/RMS at 50%
+for speaker/OPL2/AY/Tandy, silent volume 0 and mute, mute overriding volume,
+and env parsing (`SIMEARTH_VOLUME=50/250/-10/abc/100`,
+`SIMEARTH_MUTE=0/1`) via `audio_init()`.  The live suite also adds three
+1-second Sound Mode I env cases validating the clamped
+`[AUDIO] master volume=...% mute=...` log line (250 -> 100, -5 -> 0,
+50+mute=1).  Use `--no-unit` to skip the offline harness or `--verbose` to
+show every offline PASS line.
 
 Scale 1 vs 4 trace evidence (1 s headless Sound Mode I runs, `[disp]`
 counts): scale 1 sound ISR `22C9:0473` ~62 ticks and chained game hook
@@ -310,14 +337,15 @@ Results:
 - `tools/lift_simearth.py`: 1,386 functions (1,088 resident + 298 overlay),
   19 chunks, 0 lift errors, 78 thunks, 7 unresolved stubs.
 - `scripts\build.ps1 -Release`: succeeds (`built build\simearth_recomp.exe`).
-- `tools/audio_test.py`: **15 live cases, 0 failures** — `I/i`, `N/n`, `A/a`,
+- `tools/audio_test.py`: **18 live cases, 0 failures** - `I/i`, `N/n`, `A/a`,
   `B/b`, `C/c`, `T/t` accepted and initialized, `D`/`x` rejected with
   `Bad sound mode in configuration file`, plus the `TIME_SCALE=4`
   fast-forward PIT0/INT08 rate case; no dispatch misses, unhandled
   INT/port logs, guest runtime errors or stack overflows in any case; sound
   modes log `[PIT] ch0 divisor=18432`, mode N keeps BIOS 18.2 Hz, and
   `[IRQ] timer_dispatches` matches the expected 64.73 Hz (or 18.21 Hz silent)
-  rate (scale 1: ~127 dispatches/2 s, scale 4: ~4x).  Also **25 offline
+  rate (scale 1: ~127 dispatches/2 s, scale 4: ~4x), plus three
+  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` env clamp/mute cases.  Also **44 offline
   synthesis/scheduler checks, 0 failures** (compiled `tools/audio_unit.c`
   against `audio.c` + `pit_timer.h` with `AUDIO_OFFLINE_TEST`); see section 3.
 - `tools/smoke_test.py` (default Sound Mode `I`): `SMOKE OK`, exit 3
@@ -351,9 +379,10 @@ Results:
   live winmm/SDL2 output (no interactive audio device is required by the
   tests).  A live Windows/Linux interactive listening pass with modes A/B/C/T
   is still recommended.
-- **Silent alternatives**: `Sound Mode: N` remains silent; no extra
-  fallback/mixing UI or volume control exists.  Sound Mode I behavior (PIT
-  ch2/port 61 -> speaker square through winmm/SDL2/silent stub) is preserved.
+- **Silent alternatives**: `Sound Mode: N` remains silent.  Host master
+  volume/mute is env/API-only (`SIMEARTH_VOLUME`/`SIMEARTH_MUTE`); no
+  guest/menu UI volume control yet.  Sound Mode I behavior (PIT ch2/port 61
+  -> speaker square through winmm/SDL2/silent stub) is preserved.
 - The host does not currently forward guest command-line `/s` switches; only
   `SIMEARTH.CFG` mode selection is tested.  Real-hardware/DOSBox audio
   conformance for modes A/B/C/T is still follow-up work.

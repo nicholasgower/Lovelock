@@ -99,6 +99,8 @@ def check_run(sound: str, kind: str, isr: str | None,
         fails.append("did not reach EGA mode 10h")
     if "Bad sound mode" in text or "Bad 'Display Mode'" in text:
         fails.append("config parser rejected the mode")
+    if "[AUDIO] master volume=100% mute=0" not in text:
+        fails.append("missing/default master volume log line")
     for pat, label in [
         (r"\[disp\]\s+(?:ovl\d+\s+)?MISS", "dispatch miss"),
         (r"\[DOS\] unhandled INT 21h", "unhandled INT 21h"),
@@ -185,6 +187,7 @@ def run_case(exe: Path, game: Path, sound: str, kind: str, isr: str | None,
     env.update({
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
         "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
+        "SIMEARTH_VOLUME": "100", "SIMEARTH_MUTE": "0",
     })
     with open(log, "wb") as lf:
         rc = subprocess.call([str(exe), "--game-dir", str(d)],
@@ -214,6 +217,7 @@ def run_scale_case(exe: Path, game: Path, sound: str, kind: str,
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
         "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
         "SIMEARTH_TIME_SCALE": str(time_scale),
+        "SIMEARTH_VOLUME": "100", "SIMEARTH_MUTE": "0",
     })
     with open(log, "wb") as lf:
         rc = subprocess.call([str(exe), "--game-dir", str(d)],
@@ -226,6 +230,36 @@ def run_scale_case(exe: Path, game: Path, sound: str, kind: str,
         for line in text.splitlines():
             if any(k in line for k in ("[AUDIO]", "[PIT] ch0", "[IRQ]",
                                        "Bad sound", "unhandled")):
+                print(f"    {line}")
+    return fails
+
+
+def run_volume_case(exe: Path, game: Path, tag: str, volume: str, mute: str,
+                    expect_vol: int, expect_mute: int,
+                    seconds: int, verbose: bool):
+    """Live standalone SIMEARTH_VOLUME/SIMEARTH_MUTE env path with clamp."""
+    d = ROOT / "work" / "audio_tests" / f"case_{tag}"
+    log = ROOT / "work" / "audio_tests" / f"log_{tag}.txt"
+    make_game_dir(d, game, "I")
+    env = os.environ.copy()
+    env.update({
+        "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
+        "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
+        "SIMEARTH_VOLUME": volume, "SIMEARTH_MUTE": mute,
+    })
+    with open(log, "wb") as lf:
+        rc = subprocess.call([str(exe), "--game-dir", str(d)],
+                             cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
+                             env=env)
+    text = read_log(log)
+    expected = f"[AUDIO] master volume={expect_vol}% mute={expect_mute}"
+    fails = check_run("I", "pit", "22C9:0473", None, text, rc, seconds)
+    fails = [f for f in fails if f != "missing/default master volume log line"]
+    if expected not in text:
+        fails.append(f"missing expected log line '{expected}'")
+    if verbose or fails:
+        for line in text.splitlines():
+            if any(k in line for k in ("[AUDIO]", "[PIT] ch0", "unhandled")):
                 print(f"    {line}")
     return fails
 
@@ -397,6 +431,22 @@ def main() -> int:
         for f in fails:
             print("    FAIL:", f)
         failures += len(fails)
+
+    if only is None or "I" in only:
+        for tag, vol, mute, ev, em in [
+            ("vol_clamp_hi", "250", "0", 100, 0),
+            ("vol_clamp_lo", "-5", "0", 0, 0),
+            ("vol_mute", "50", "1", 50, 1),
+        ]:
+            fails = run_volume_case(exe, game, tag, vol, mute, ev, em, 1,
+                                    args.verbose)
+            ran += 1
+            print(f"{'PASS' if not fails else 'FAIL'} Sound Mode I "
+                  f"(env SIMEARTH_VOLUME={vol} SIMEARTH_MUTE={mute} "
+                  f"-> {ev}% mute={em})")
+            for f in fails:
+                print("    FAIL:", f)
+            failures += len(fails)
 
     unit_checks = unit_fails = 0
     if not args.no_unit:
