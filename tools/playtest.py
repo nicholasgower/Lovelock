@@ -127,7 +127,8 @@ PLANET_CHOICES = [
 FILE_NEW_PLANET = (50, 29)
 FILE_LOAD = (50, 42)
 FILE_SAVE = (50, 54)
-FILE_SAVE_AS = (50, 68)
+FILE_SAVE_AS = (50, 69)
+FILE_SNAPSHOT = (50, 97)
 FILE_QUIT = (50, 122)
 # DOSBox reference: copy-protection question "Continue" button and New Planet
 # window choices.
@@ -140,8 +141,19 @@ NEW_PLANET_INTRO_DISMISS = (320, 260)
 # Save/Load file dialog controls (logical coordinates).
 SAVE_DIALOG_NAME = (300, 58)
 SAVE_DIALOG_SAVE = (388, 168)
+SAVE_AS_DIALOG_NAME = (300, 62)
+SAVE_AS_DIALOG_SAVE = (385, 174)
 LOAD_DIALOG_ROW = (170, 160)
 LOAD_DIALOG_LOAD = (397, 157)
+# Speed menu item row centres (title at (375,8)): Fast 28, Moderate 42,
+# Slow 56, Pause 70, Relative Date 98, Absolute Date 112.  Selecting Pause
+# freezes the simulation so in-game control redraws can be measured cleanly.
+SPEED_PAUSE = (375, 70)
+# Planet Snapshot dialog (File -> Snapshot): one 1024x512 PCX or four
+# 512x256 quadrant PCX files, plus Cancel.
+SNAPSHOT_ONE = (280, 166)
+SNAPSHOT_FOUR = (280, 192)
+SNAPSHOT_CANCEL = (320, 228)
 # Left-panel controls that have no visible effect on the "No Game in
 # Progress" screen (verified against DOSBox 0.74-3; they only move the cursor).
 NO_GAME_NOOP_CONTROLS = {
@@ -247,6 +259,60 @@ def load_bmp(path: Path):
         rgb[2::3] = line[0::3]
         rows.append(bytes(rgb))
     return Frame(w, h, rows)
+
+
+def decode_pcx(path: Path, full_pixels: bool = True):
+    """Decode a SimEarth saved PCX snapshot (PCX 5, 1bpp, planar EGA).
+
+    Returns a dict with dimensions/origin/planes/bytes-per-line, whether the
+    RLE stream decoded to exactly the expected size and consumed the file, and
+    (when ``full_pixels``) the set of colour indices used.
+    """
+    raw = path.read_bytes()
+    if len(raw) < 128 or raw[0] != 0x0A or raw[2] != 1:
+        return None
+    xmin, ymin, xmax, ymax = struct.unpack_from("<HHHH", raw, 4)
+    planes = raw[65]
+    bpl = struct.unpack_from("<H", raw, 66)[0]
+    palette_info = struct.unpack_from("<H", raw, 68)[0]
+    w = xmax - xmin + 1
+    h = ymax - ymin + 1
+    expected = planes * bpl * h
+    out = bytearray()
+    pos = 128
+    while pos < len(raw) and len(out) < expected:
+        b = raw[pos]
+        pos += 1
+        if b >= 0xC0:
+            run = b & 0x3F
+            if pos >= len(raw):
+                break
+            out.extend(bytes((raw[pos],)) * run)
+            pos += 1
+        else:
+            out.append(b)
+    complete = len(out) == expected and pos == len(raw)
+    colors = set()
+    if full_pixels and complete:
+        for y in range(h):
+            base = y * planes * bpl
+            for x in range(w):
+                idx = 0
+                bit = 1 << (7 - (x & 7))
+                byte = x >> 3
+                for pl in range(planes):
+                    if out[base + pl * bpl + byte] & bit:
+                        idx |= 1 << pl
+                colors.add(idx)
+    return {
+        "w": w, "h": h, "xmin": xmin, "ymin": ymin,
+        "xmax": xmax, "ymax": ymax,
+        "planes": planes, "bpl": bpl, "palette_info": palette_info,
+        "size": len(raw), "data_len": len(out), "expected": expected,
+        "complete": complete, "nonzero": sum(1 for b in out if b),
+        "colors": sorted(colors),
+        "header_palette_nonzero": any(raw[16:64]),
+    }
 
 
 def diff_pixels(a: Frame, b: Frame, box=(0, 60, 640, 350)):
@@ -941,6 +1007,341 @@ def scenario_titlebar_zoom(args, verbose):
     return c, run
 
 
+def scenario_save_as(args, verbose):
+    """Start a random world, use File -> Save As, type `alt`, and verify the
+    alternative file is written with the complete planet image."""
+    name = "save_as"
+    keys = keys_script([
+        (1200, KEY_ENTER), (2400, KEY_ENTER),
+        (15400, "1e61"), (15700, "266c"), (16000, "1474"),  # a l t
+    ])
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    mouse.extend(click_events(5500, *DLG_CONTINUE))
+    mouse.extend(click_events(6300, *NEW_PLANET_EASY))
+    mouse.extend(click_events(7100, *NEW_PLANET_RANDOM))
+    mouse.extend(click_events(8400, *NEW_PLANET_GEOLOGIC))
+    mouse.extend(click_events(9300, *NEW_PLANET_BEGIN))
+    mouse.extend(click_events(10900, *NEW_PLANET_INTRO_DISMISS))
+    mouse.extend(drag_events(12800, 10, 8, *FILE_SAVE_AS))
+    mouse.extend(click_events(15000, *SAVE_AS_DIALOG_NAME))
+    mouse.extend(click_events(16200, *SAVE_AS_DIALOG_SAVE))
+    snaps = snaps_script([
+        (3200, "base"),
+        (14800, "dialog"),
+        (16100, "typed"),
+        (17800, "saved"),
+    ])
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 20,
+                       args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    for frag in (
+        f"mouse {FILE_SAVE_AS[0]},{FILE_SAVE_AS[1]} buttons=1",
+        f"mouse {SAVE_AS_DIALOG_NAME[0]},{SAVE_AS_DIALOG_NAME[1]} buttons=1",
+        f"mouse {SAVE_AS_DIALOG_SAVE[0]},{SAVE_AS_DIALOG_SAVE[1]} buttons=1",
+        "key 1E61", "key 266C", "key 1474",
+    ):
+        c.need(run.has_input(frag), f"Save As input not delivered: {frag}")
+    frames = {n: run.snap(n) for n in ("base", "dialog", "typed", "saved")}
+    c.need(all(f is not None for f in frames.values()),
+           "missing snapshot in Save As flow: " +
+           ", ".join(n for n, f in frames.items() if f is None))
+    if all(f is not None for f in frames.values()):
+        base, dialog, typed, saved = (
+            frames["base"], frames["dialog"], frames["typed"], frames["saved"])
+        d_dlg = diff_pixels(base, dialog, (0, 60, 640, 350))
+        d_type = diff_pixels(dialog, typed, (0, 60, 640, 350))
+        d_done = diff_pixels(typed, saved, (0, 60, 640, 350))
+        c.note(f"Save As dialog diff {d_dlg}; typed diff {d_type}; close diff {d_done}")
+        c.need(d_dlg > 5000, f"Save As dialog did not appear (diff {d_dlg})")
+        c.need(d_type > 20, f"typing the alternate name had no visible effect (diff {d_type})")
+        c.need(d_done > 5000, f"Save As dialog did not close after Save (diff {d_done})")
+    alt_path = run.run_dir / "alt.pla"
+    alt_size = alt_path.stat().st_size if alt_path.is_file() else -1
+    c.note(f"saved file {alt_path.name}: {alt_size} bytes")
+    c.need(alt_size > 40960,
+           f"Save As did not create complete alt.pla (size {alt_size})")
+    c.need(bool(re.search(r"\[DOS\] create '[^']*alt\.pla' -> ok",
+                          run.text, re.I)),
+           "Save As did not log creation of alt.pla")
+    other_pla = sorted(p.name for p in run.run_dir.glob("*.pla")
+                       if p.name.lower() != "alt.pla")
+    c.need(not other_pla,
+           f"Save As unexpectedly created other planet files: {other_pla}")
+    c.note(f"save-as run: {run.run_dir / 'run.log'}")
+    return c, run
+
+
+def scenario_snapshot(args, verbose):
+    """File -> Snapshot opens a Planet Snapshot dialog: write one 1024x512
+    PCX (in-game check, plus Cancel) and four 512x256 quadrant PCXs (no-game)."""
+    merged = Checker("snapshot", verbose)
+
+    # Phase 1: in-game, one 1024x512 PCX; then reopen and Cancel.
+    name1 = "snapshot_one"
+    keys1 = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse1 = ["0:600:340:0"]
+    mouse1.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    mouse1.extend(click_events(5500, *DLG_CONTINUE))
+    mouse1.extend(click_events(6300, *NEW_PLANET_EASY))
+    mouse1.extend(click_events(7100, *NEW_PLANET_RANDOM))
+    mouse1.extend(click_events(8400, *NEW_PLANET_GEOLOGIC))
+    mouse1.extend(click_events(9300, *NEW_PLANET_BEGIN))
+    mouse1.extend(click_events(10900, *NEW_PLANET_INTRO_DISMISS))
+    mouse1.extend(drag_events(12800, 10, 8, *FILE_SNAPSHOT))
+    mouse1.extend(click_events(14800, *SNAPSHOT_ONE))
+    mouse1.extend(drag_events(22000, 10, 8, *FILE_SNAPSHOT))
+    mouse1.extend(click_events(24000, *SNAPSHOT_CANCEL))
+    snaps1 = snaps_script([
+        (12400, "sim"),
+        (14500, "dialog"),
+        (17000, "after1"),
+        (19500, "after2"),
+        (21600, "sim2"),
+        (23700, "dialog2"),
+        (25500, "cancelled"),
+    ])
+    run1 = run_scenario(name1, keys1, mouse_script(mouse1), snaps1, 28,
+                        args.exe, args.game_dir)
+    c1 = Checker("snapshot/one", verbose)
+    common_boot_checks(c1, run1)
+    c1.need(run1.text.count("[INPUT] mouse 50,97 buttons=1") >= 2,
+            "File -> Snapshot drag was not delivered twice")
+    c1.need(run1.has_input(f"mouse {SNAPSHOT_ONE[0]},{SNAPSHOT_ONE[1]} buttons=1"),
+            "One 1024x512 PCX choice was not delivered")
+    c1.need(run1.has_input(f"mouse {SNAPSHOT_CANCEL[0]},{SNAPSHOT_CANCEL[1]} buttons=1"),
+            "Snapshot Cancel click was not delivered")
+    names1 = ("sim", "dialog", "after1", "after2", "sim2", "dialog2", "cancelled")
+    f1 = {n: run1.snap(n) for n in names1}
+    c1.need(all(f is not None for f in f1.values()),
+            "missing snapshot in in-game Snapshot flow: " +
+            ", ".join(n for n, f in f1.items() if f is None))
+    if all(f is not None for f in f1.values()):
+        pairs = [
+            ("sim", "dialog", 5000, "Planet Snapshot dialog"),
+            ("dialog", "after1", 5000, "snapshot dialog close"),
+            ("after1", "after2", 100, "simulation after snapshot"),
+            ("after2", "sim2", 100, "simulation before second dialog"),
+            ("sim2", "dialog2", 5000, "second Planet Snapshot dialog"),
+            ("dialog2", "cancelled", 5000, "Snapshot Cancel close"),
+        ]
+        for a, b, minimum, label in pairs:
+            d = diff_pixels(f1[a], f1[b], (0, 60, 640, 350))
+            c1.note(f"{label}: diff {d}")
+            c1.need(d > minimum, f"{label} had no expected visible effect (diff {d})")
+    pcx_path = run1.run_dir / "snap1.pcx"
+    c1.need(pcx_path.is_file(), "One 1024x512 PCX snapshot did not create snap1.pcx")
+    if pcx_path.is_file():
+        info = decode_pcx(pcx_path, full_pixels=True)
+        c1.need(info is not None, "snap1.pcx is not a valid PCX stream")
+        if info:
+            c1.note(
+                f"snap1.pcx: {info['size']} bytes, {info['w']}x{info['h']}, "
+                f"planes={info['planes']} bpl={info['bpl']} "
+                f"complete={info['complete']} colours={len(info['colors'])}"
+            )
+            c1.need((info["w"], info["h"]) == (1024, 512),
+                    f"snap1.pcx has wrong dimensions {info['w']}x{info['h']}")
+            c1.need((info["xmin"], info["ymin"], info["xmax"], info["ymax"]) ==
+                    (0, 0, 1023, 511), "snap1.pcx has wrong PCX window/origin")
+            c1.need(info["planes"] == 4 and info["bpl"] == 128,
+                    f"snap1.pcx not 4-plane 1024px EGA (planes {info['planes']}, bpl {info['bpl']})")
+            c1.need(info["palette_info"] == 0 and info["header_palette_nonzero"],
+                    "snap1.pcx missing 16-colour PCX header palette")
+            c1.need(info["complete"] and info["size"] > 100000,
+                    f"snap1.pcx incomplete/too small (size {info['size']}, data {info['data_len']}/{info['expected']})")
+            c1.need(info["nonzero"] > 10000,
+                    f"snap1.pcx decoded image is mostly blank ({info['nonzero']} nonzero bytes)")
+            c1.need(len(info["colors"]) >= 4,
+                    f"snap1.pcx uses too few colours ({info['colors']})")
+        c1.need(bool(re.search(r"\[DOS\] create '[^']*snap1\.pcx' -> ok",
+                               run1.text, re.I)),
+                "snap1.pcx creation was not logged")
+    c1.need(sorted(p.name for p in run1.run_dir.glob("*.pcx")) == ["snap1.pcx"],
+            "snapshot one-file flow produced unexpected PCX files: " +
+            str(sorted(p.name for p in run1.run_dir.glob("*.pcx"))))
+    c1.note(f"snapshot one run: {run1.run_dir / 'run.log'}")
+    merged.failures.extend(c1.failures)
+    merged.notes.extend(c1.notes)
+
+    # Phase 2: no-game, four 512x256 quadrant PCXs.
+    name2 = "snapshot_four"
+    keys2 = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse2 = ["0:600:340:0"]
+    mouse2.extend(drag_events(3600, 10, 8, *FILE_SNAPSHOT))
+    mouse2.extend(click_events(5200, *SNAPSHOT_FOUR))
+    snaps2 = snaps_script([
+        (3200, "base"),
+        (4600, "dialog"),
+        (7000, "after"),
+        (8600, "after2"),
+    ])
+    run2 = run_scenario(name2, keys2, mouse_script(mouse2), snaps2, 11,
+                        args.exe, args.game_dir)
+    c2 = Checker("snapshot/four", verbose)
+    common_boot_checks(c2, run2)
+    c2.need(run2.has_input("mouse 50,97 buttons=1"),
+            "no-game File -> Snapshot drag was not delivered")
+    c2.need(run2.has_input(f"mouse {SNAPSHOT_FOUR[0]},{SNAPSHOT_FOUR[1]} buttons=1"),
+            "Four 512x256 PCX choice was not delivered")
+    f2 = {n: run2.snap(n) for n in ("base", "dialog", "after", "after2")}
+    c2.need(all(f is not None for f in f2.values()),
+            "missing snapshot in no-game Snapshot flow")
+    if all(f is not None for f in f2.values()):
+        d_dlg = diff_pixels(f2["base"], f2["dialog"], (0, 60, 640, 350))
+        d_ret = diff_pixels(f2["dialog"], f2["after"], (0, 60, 640, 350))
+        c2.need(d_dlg > 5000, f"no-game Snapshot dialog did not appear (diff {d_dlg})")
+        c2.need(d_ret > 5000, f"no-game Snapshot dialog did not close (diff {d_ret})")
+        c2.note(f"no-game snapshot dialog diff {d_dlg}; close diff {d_ret}")
+    expected_quadrants = {
+        "snap1a.pcx": (0, 0, 511, 255),
+        "snap1b.pcx": (512, 0, 1023, 255),
+        "snap1c.pcx": (0, 256, 511, 511),
+        "snap1d.pcx": (512, 256, 1023, 511),
+    }
+    total_size = 0
+    for fname, origin in expected_quadrants.items():
+        p = run2.run_dir / fname
+        c2.need(p.is_file(), f"four-file Snapshot did not create {fname}")
+        if not p.is_file():
+            continue
+        total_size += p.stat().st_size
+        info = decode_pcx(p, full_pixels=True)
+        c2.need(info is not None, f"{fname} is not a valid PCX stream")
+        if not info:
+            continue
+        c2.note(
+            f"{fname}: {info['size']} bytes origin=({info['xmin']},{info['ymin']}) "
+            f"planes={info['planes']} bpl={info['bpl']} complete={info['complete']} "
+            f"colours={len(info['colors'])}"
+        )
+        c2.need((info["w"], info["h"]) == (512, 256),
+                f"{fname} wrong dimensions {info['w']}x{info['h']}")
+        c2.need((info["xmin"], info["ymin"], info["xmax"], info["ymax"]) == origin,
+                f"{fname} wrong quadrant origin/window {(info['xmin'], info['ymin'], info['xmax'], info['ymax'])}")
+        c2.need(info["planes"] == 4 and info["bpl"] == 64,
+                f"{fname} not 4-plane 512px EGA (planes {info['planes']}, bpl {info['bpl']})")
+        c2.need(info["palette_info"] == 0 and info["header_palette_nonzero"],
+                f"{fname} missing 16-colour PCX header palette")
+        c2.need(info["complete"] and info["size"] > 5000,
+                f"{fname} incomplete/too small (size {info['size']}, data {info['data_len']}/{info['expected']})")
+        c2.need(info["nonzero"] > 100 and len(info["colors"]) >= 2,
+                f"{fname} decoded image is blank/too sparse (nonzero {info['nonzero']}, colours {info['colors']})")
+        c2.need(bool(re.search(rf"\[DOS\] create '[^']*{re.escape(fname)}' -> ok",
+                               run2.text, re.I)),
+                f"{fname} creation was not logged")
+    c2.note(f"four snapshot files total {total_size} bytes")
+    c2.need(total_size > 50000,
+            f"four snapshot files total too small ({total_size} bytes)")
+    c2.need(sorted(p.name for p in run2.run_dir.glob("*.pcx")) ==
+            sorted(expected_quadrants),
+            "four-file Snapshot produced unexpected PCX set: " +
+            str(sorted(p.name for p in run2.run_dir.glob("*.pcx"))))
+    c2.note(f"snapshot four run: {run2.run_dir / 'run.log'}")
+    merged.failures.extend(c2.failures)
+    merged.notes.extend(c2.notes)
+    return merged, run1
+
+
+def scenario_in_game_controls(args, verbose):
+    """Click every left-panel data/climate button and tool icon in a running
+    random world; the cursor is parked away from the panel before each
+    snapshot so persistent active-state/palette changes are measurable even
+    while the simulation animates."""
+    name = "in_game_controls"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    mouse.extend(click_events(5500, *DLG_CONTINUE))
+    mouse.extend(click_events(6300, *NEW_PLANET_EASY))
+    mouse.extend(click_events(7100, *NEW_PLANET_RANDOM))
+    mouse.extend(click_events(8400, *NEW_PLANET_GEOLOGIC))
+    mouse.extend(click_events(9300, *NEW_PLANET_BEGIN))
+    mouse.extend(click_events(10900, *NEW_PLANET_INTRO_DISMISS))
+    # Pause the simulation after the world starts (Speed -> Pause); without
+    # this the random world advances hundreds of millions of years during the
+    # control sweep and can pop up evolution notices mid-sequence.
+    mouse.extend(drag_events(12300, 375, 8, *SPEED_PAUSE))
+    actions = (
+        [("data_" + n, x, y) for (n, x, y) in DATA_LAYER_BUTTONS]
+        + [("clim_" + n, x, y) for (n, x, y) in CLIMATE_BUTTONS]
+        + [("tool_" + n, x, y) for (n, x, y) in TOOL_ICONS]
+    )
+    snaps = [(14000, "base"), (15000, "base2")]
+    t = 15700
+    spacing = 850
+    for idx, (label, x, y) in enumerate(actions, 1):
+        mouse.extend(click_events(t, x, y))
+        mouse.append(f"{t + 300}:600:340:0")  # park cursor away from panel
+        snaps.append((t + 680, f"a{idx:02d}"))
+        t += spacing
+    run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                       int(t / 1000) + 2, args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    c.need(run.has_input(f"mouse {SPEED_PAUSE[0]},{SPEED_PAUSE[1]} buttons=1"),
+           "Speed -> Pause selection was not delivered")
+    base = run.snap("base")
+    base2 = run.snap("base2")
+    c.need(base is not None and base2 is not None,
+           "missing in-game controls base snapshots")
+    if base is not None and base2 is not None:
+        d_pause = diff_pixels(base, base2, (0, 60, 640, 350))
+        c.note(f"paused simulation idle diff {d_pause}")
+        c.need(d_pause == 0,
+               f"simulation did not stay paused while idle (diff {d_pause})")
+    prev = base
+    # Calibrated in-game semantics on a random world: every control changes
+    # its left-panel active/palette state; Oceans and Heat/Rainfall/Winds
+    # redraw the map/window content, and tool clicks open/close tool palettes
+    # or select a brush icon.  Biomes/Cities/Life/Events/SeaFlow/SeaHeat/Magma
+    # only toggle their button state in this state (no immediate map redraw),
+    # so require the left-panel change for all controls and a large redraw for
+    # the controls with calibrated map/palette effects, rather than trusting
+    # simulation animation deltas.
+    map_redraw_min = {
+        "data_oceans": 5000,
+        "clim_heat": 1500,
+        "clim_rainfall": 1500,
+        "clim_winds": 1500,
+        "tool_tool1": 1500,
+        "tool_tool2": 1500,
+        "tool_tool3": 1500,
+        "tool_tool4": 1500,
+        "tool_tool5": 1500,
+        "tool_tool6": 1500,
+    }
+    left_hashes = []
+    if base is not None:
+        left_hashes.append(base.region_hash((0, 43, 90, 290)))
+    for idx, (label, x, y) in enumerate(actions, 1):
+        cur = run.snap(f"a{idx:02d}")
+        if prev is None or cur is None:
+            c.need(False, f"missing snapshot for in-game control {label}")
+            prev = cur
+            continue
+        d = diff_pixels(prev, cur, (0, 60, 640, 350))
+        left = diff_pixels(prev, cur, (0, 43, 90, 290))
+        mapd = diff_pixels(prev, cur, (90, 60, 640, 350))
+        left_hashes.append(cur.region_hash((0, 43, 90, 290)))
+        tag = ""
+        if label not in map_redraw_min:
+            tag = " (active-state toggle)"
+        c.note(f"{label:16s} ({x:2d},{y:3d}) body={d:6d} left={left:5d} map={mapd:6d}{tag}")
+        c.need(run.has_input(f"mouse {x},{y} buttons=1"),
+               f"mouse click on in-game control {label} not delivered")
+        c.need(left > 300,
+               f"in-game control {label} did not change left-panel state (left diff {left})")
+        if label in map_redraw_min:
+            c.need(d > map_redraw_min[label],
+                   f"in-game control {label} did not redraw map/UI (diff {d}, expected > {map_redraw_min[label]})")
+        prev = cur
+    c.need(len(set(left_hashes)) >= 12,
+           f"in-game controls did not produce enough distinct left-panel states ({len(set(left_hashes))}/18)")
+    return c, run
+
+
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
     "view_icons": scenario_view_icons,
@@ -953,6 +1354,9 @@ SCENARIOS = {
     "game_modes": scenario_game_modes,
     "titlebar_zoom": scenario_titlebar_zoom,
     "save_load_attempts": scenario_save_load_attempts,
+    "save_as": scenario_save_as,
+    "snapshot": scenario_snapshot,
+    "in_game_controls": scenario_in_game_controls,
     "dos_exit_attempt": scenario_dos_exit_attempt,
 }
 

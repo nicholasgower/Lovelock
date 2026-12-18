@@ -39,8 +39,8 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,366 lifted functions** (1,082 resident + 284 overlay), 19 chunks, 78
-overridden overlay thunks, 0 lift errors and 10 unresolved dynamic far stubs.
+**1,370 lifted functions** (1,085 resident + 285 overlay), 19 chunks, 78
+overridden overlay thunks, 0 lift errors and 7 unresolved dynamic far stubs.
 Important UI/save/load seeds include `1763A` (cursor draw), `0BCE7`/`0BE70`
 (keyboard Enter/digit handlers), `0B8E6` (Atmosphere tab switch), `0BCC4`,
 `2BDBC`/`2BD45` (right-panel buttons), `24ED8` (Quit), `26676`, `24A26`
@@ -50,6 +50,15 @@ initialization/switch arms (`2EC56`, `2EC6F`, `2EC87`, `2DBE0`..`2DBFA`), the
 0D85 thunk wrappers (`0D989`/`0D98F`/`0D995`/`0D99B`) and `023CE`.  The
 driver's overlay switch-table discovery was also fixed so embedded jump
 tables lift to internal `switch` arms rather than unresolved dispatches.
+
+Snapshot coverage promoted four more seeds: `266B4` (`2444:2274`, `cli; retf`),
+`266B6` (`2444:2276`, `sti; retf`), `26756` (`2444:2316`, port-write helper)
+and `2E9F3` (fallthrough/tail-jcc target after an embedded jump table in
+MAP.OVL function `2E977`).  Before those promotions File -> Snapshot logged
+resident misses at `2444:2274`/`2444:2316`, wrote only the 128-byte PCX header
+for the one-file choice, and the four-file choice hit `2E9F3` misses,
+corrupt `snap72\x01.pcx` filenames and guest `R6000` runtime errors.  With the
+seeds lifted both choices write complete PCX files and log 0 misses.
 
 ## Copy protection / New Planet flow
 
@@ -66,7 +75,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **12 scenarios, 0 failures**.  Every scenario checks the boot
+Full suite: **15 scenarios, 0 failures**.  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -84,6 +93,9 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `planets` | Each of the 8 built-in scenario choices (Random Planet, Aquarium, Stag Nation, Earth Cambrian, Earth Modern, Mars, Venus, Daisyworld), then Enter to close scenario Help | All 8 start cleanly with 0 misses/errors; Help -> simulation diffs 57k-93k px (13-16 colours); catches the SIM.OVL switch/thunk paths (`122BB`, `023CE`, `0D989`..`0D99B`, `2EC56`..`2EC87`, `2DBE0`..`2DBFA`). | PASS |
 | `game_modes` | Toggle Experimental Mode checkbox; click Average, Hard and Easy difficulty radios; then Random/Geologic/Begin/intro | Checkbox/radio diffs 140/316/135/401; setup -> name/time dialog 81030; intro 92836; running simulation 104705; simulation advance 87905; no misses/errors. | PASS |
 | `save_load_attempts` | **Save run:** New Planet -> simulation -> File -> Save Planet -> type `test` -> Save.  **Load run:** fresh process with `test.pla` in cwd -> File -> Load Planet -> Continue -> select `TEST.PLA` -> Load. | Save dialog appears (diff 118343) and writes `test.pla` = **40987 bytes** (complete tail after unbuffered file writes/close-on-exit fix).  Load dialog lists `TEST.PLA`, opens `C:\TEST.pla`, replaces dialog with loaded planet (diff 109676) and the loaded simulation continues advancing (diff 40568). | PASS |
+| `save_as` | New Planet -> simulation -> File -> Save As (50,69) -> click File Name field (300,62) -> type `alt` -> Save (385,174) | Save As dialog diff 118401; typed-name diff 238; dialog close diff 63244; creates complete **alt.pla = 40987 bytes** in cwd (logged `[DOS] create ...alt.pla -> ok`), no other `.pla` file, no misses/errors.  No Save As bug found. | PASS |
+| `snapshot` | **In-game run:** New Planet -> simulation -> File -> Snapshot (50,97) -> One 1024x512 PCX (280,166) -> File -> Snapshot -> Cancel (320,228).  **No-game run:** File -> Snapshot -> Four 512x256 PCX Files (280,192). | In-game dialog diff ~68k-84k; closes back to running simulation (diff ~67k, sim keeps advancing); Cancel closes and creates no extra file.  Writes `snap1.pcx` = **151,560 bytes**, PCX 5/1bpp planar 4 planes, bpl 128, EGA 16-colour header palette, 1024x512 full RLE decode (7 colours, >77k nonzero bytes).  Four-file run writes `snap1a..d.pcx` (~25k-37k each, total 130,338) with quadrant origins (0,0)/(512,0)/(0,256)/(512,256), 4 planes bpl 64, complete RLE decode (5-8 colours each), 0 misses/errors. | PASS |
+| `in_game_controls` | New Planet -> simulation -> dismiss intro -> Speed -> Pause (375,70) -> click all 5 data buttons, 6 climate buttons and 6 tool icons with cursor parked away before each snapshot | Paused idle diff 0; all 17 clicks delivered and change left-panel active/palette state (left diffs 492-10542).  `Oceans` redraws 60,093 px; `Heat`/`Rainfall`/`Winds` redraw 21,013/21,464/6,104 px; `Biomes`/`Cities`/`Life`/`Events` and `SeaFlow`/`SeaHeat`/`Magma` toggle button state (492-1,025 px, no immediate map redraw in this state); tool icons open/close palettes or select brushes (6,712-37,208 px); >=12 distinct left-panel states; 0 misses/errors. | PASS |
 | `dos_exit_attempt` | File -> Quit press-drag | Guest exits cleanly with code 0 and logs `terminated via DOS exit code 0`; no watchdog. | PASS |
 
 ## DOSBox 0.74-3 reference UI (calibration)
@@ -97,16 +109,41 @@ or files are committed.
   while held, drag to an item and release to select; releasing on the title
   closes the dropdown.  File item row y-coordinates: New Planet 29, Load 42,
   Save 55, Save As 69, Snapshot 97, Quit 122 (title x=10,y=8).
+- **Speed menu:** title at (375,8); item row centres Fast y=28, Moderate 42,
+  Slow 56, Pause 70, Relative Date 98, Absolute Date 112.  Selecting Pause
+  (70) freezes the simulation completely (idle diffs stay 0 across seconds);
+  y=63 lands on Slow, which still advances time.  `in_game_controls` uses
+  Pause so the random world does not evolve into event notice dialogs while
+  the control sweep runs.
 - **New Planet:** copy-protection question -> Continue -> setup (Easy y=91,
   Random Planet x=137,y=160) -> name/time dialog (Geologic x=220,y=138, Begin
   x=218,y=308) -> "THE DAWN OF GAIA" intro -> dismiss click (320,260) ->
   running random-world simulation.
 - **Save/Load dialogs:** Save name field (300,58), Save button (388,168);
-  Load list first row (170,160), Load button (397,157).  Save files are
-  written in the process cwd (never the original game dir).
+  Save As file-name field (300,62), planet-name field y~86, Save button
+  (385,174); Load list first row (170,160), Load button (397,157).  Save
+  files are written in the process cwd (never the original game dir).
+- **Snapshot dialog:** File -> Snapshot opens a "Planet Snapshot" modal with
+  "One 1024 x 512 PCX File" (~280,166), "Four 512 x 256 PCX Files" (~280,192)
+  and Cancel (~320,228).  The one-file choice writes `snap1.pcx` (1024x512,
+  4-plane 1bpp PCX with 16-colour header palette); the four-file choice
+  writes `snap1a.pcx`..`snap1d.pcx` for the upper-left/upper-right/
+  lower-left/lower-right 512x256 quadrants.  Works with no game loaded too;
+  Cancel writes nothing.  Output goes to the process cwd.
 - **No-game left controls:** clicking Biomes/Cities/Life/Events or SeaFlow
   with no planet loaded changes only the cursor in both DOSBox and recomp;
   Oceans, Heat/Rainfall/Winds/SeaHeat/Magma and the tool icons redraw.
+- **In-game left controls:** with a random world running (and paused), every
+  data/climate button changes its persistent left-panel active state;
+  Oceans raises/redraws the global data map (~60k px), Heat/Rainfall/Winds
+  redraw overlays (~21k/21k/6k px), while Biomes/Cities/Life/Events/SeaFlow/
+  SeaHeat/Magma only toggle button state in this state (no immediate map
+  redraw).  The six left tool icons either select a brush-pressed icon or
+  open/close tool palettes (Life/Civ, disasters such as Hurricane/Tidal Wave/
+  Meteor/Volcano/Fire/Earthquake/Plague, and terrain types Rock/Arctic/Boreal/
+  Desert/Grass/Forest/Jungle/Swamp).  The no-game disabled-control set is
+  therefore not a no-op set in-game; `in_game_controls` checks left-panel
+  state for all 17 and calibrated map/palette redraws for the active ones.
 - **Right-side Edit/Globe/Info** open the zoomed Edit terrain window, full
   Globe map and Info panel.
 - **Copy protection** asks public Appendix C planetary values; clicking
@@ -115,9 +152,17 @@ or files are committed.
 
 ## Remaining untested / known gaps
 
-- Full gameplay actions across every tab/tool (editing/terrain tools, speed
-  and energy controls, detailed climate/biology/civilization controls), Save
-  As and Snapshot, cancel/error dialogs and edge cases.
+- Full gameplay actions across every tab/tool (palette item selection and
+  actual terrain/civilization edits, brush/stroke effects, speed and energy
+  controls, detailed climate/biology/civilization controls), Save As
+  overwrite/cancel/error dialogs and non-default planet names.
+- Snapshot PCX files are validated structurally (header, quadrant origins,
+  full RLE decode, colour counts/blank check) rather than pixel-compared back
+  against the screen; snapshot numbering beyond `snap1*` and existing-file
+  overwrite behavior are not scripted.
+- The in-game control sweep checks button/palette state and calibrated redraws
+  on one paused Easy/Random/Geologic world; the deeper simulation effects of
+  each data/climate toggle and every palette entry are not asserted.
 - Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour): HAL smoke
   tests pass (`tools/mode_test.py`) but some modes still log known dispatch
   misses and are not fully playtested.
