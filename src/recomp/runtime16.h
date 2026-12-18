@@ -69,6 +69,10 @@ void video_get_size(int *w, int *h);
 void audio_init(void);
 void audio_shutdown(void);
 void audio_set_speaker(int on, unsigned freq);
+/* Host-side master output gain (0..1) and mute; takes effect at the final
+ * mixed PCM boundary without touching guest/PIT/synth state. */
+void audio_set_master_volume(float gain);
+void audio_set_master_mute(int mute);
 void audio_report(void);
 /* Known sound-card port models (AdLib/OPL2, Covox Sound Master AY, Tandy
  * SN76489); return 1 when the port was handled. */

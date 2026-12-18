@@ -107,6 +107,32 @@ static void port_out(uint16_t p, uint8_t v)
     audio_sound_port_out8(p, v);
 }
 
+#ifdef _MSC_VER
+static void set_env(const char *name, const char *value)
+{
+    _putenv_s(name, value ? value : "");
+}
+#else
+static void set_env(const char *name, const char *value)
+{
+    if (value) setenv(name, value, 1);
+    else unsetenv(name);
+}
+#endif
+
+static double abs_approx(double x)
+{
+    return x < 0.0 ? -x : x;
+}
+
+/* Relative comparison without <math.h>. */
+static int near_ratio(double got, double base, double want)
+{
+    if (base <= 0.0) return 0;
+    double r = got / base;
+    return abs_approx(r - want) < 0.02;
+}
+
 /* ---- OPL2 helpers ------------------------------------------------------ */
 static void opl_wr(uint8_t reg, uint8_t val)
 {
@@ -312,6 +338,185 @@ int main(int argc, char **argv)
           spk.hash != opl_play.hash,
           "speaker/OPL2/AY/Tandy buffers are mode-distinct",
           "two modes produced identical sample buffers");
+
+    /* 7b. Host master volume/mute at the final mixed PCM boundary. */
+    /* Default (gain 1.0, unmuted) is byte-identical for every engine. */
+    audio_offline_reset();
+    audio_set_master_volume(1.0f);
+    audio_set_master_mute(0);
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 2);
+    Feat spk_def = analyze(g_buf, SR / 2);
+    check(spk_def.hash == spk.hash,
+          "master default gain 1.0 keeps speaker output byte-identical",
+          "default config changed baseline samples");
+    audio_offline_reset();
+    audio_set_master_volume(0.5f);
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 2);
+    Feat spk_half = analyze(g_buf, SR / 2);
+    check(near_ratio(spk_half.peak, spk.peak, 0.5) &&
+          near_ratio(spk_half.rms, spk.rms, 0.5) &&
+          spk_half.hash != spk.hash,
+          "master 50% halves speaker peak/RMS",
+          "peak/RMS not ~0.5 of baseline");
+    check(spk_half.peak > 2000.0 && spk_half.peak < 2500.0,
+          "master 50% speaker peak is ~2250", "peak outside 2000..2500");
+    audio_offline_reset();
+    audio_set_master_volume(0.0f);
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 4);
+    Feat spk_vol0 = analyze(g_buf, SR / 4);
+    check(spk_vol0.peak == 0.0, "master volume 0 is silent", "buffer not silent");
+    audio_offline_reset();
+    audio_set_master_volume(1.0f);
+    audio_set_master_mute(1);
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 4);
+    Feat spk_muted = analyze(g_buf, SR / 4);
+    check(spk_muted.peak == 0.0, "master mute is silent", "buffer not silent");
+    audio_offline_reset();
+    audio_set_master_volume(0.5f);
+    audio_set_master_mute(1);
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 4);
+    Feat spk_mute_over = analyze(g_buf, SR / 4);
+    check(spk_mute_over.peak == 0.0,
+          "master mute overrides non-zero volume", "buffer not silent");
+
+    /* 50% scaling and mute across OPL2, AY and Tandy engines. */
+    audio_offline_reset();
+    opl_setup_ch0(0x4F, 0x00, 0x06);
+    opl_note(0x241, 4, 1);
+    audio_set_master_volume(0.5f);
+    audio_offline_render(g_buf, SR / 2);
+    Feat opl_half = analyze(g_buf, SR / 2);
+    check(near_ratio(opl_half.peak, opl_play.peak, 0.5) &&
+          near_ratio(opl_half.rms, opl_play.rms, 0.5),
+          "master 50% halves OPL2 A/B peak/RMS",
+          "peak/RMS not ~0.5 of baseline");
+    audio_offline_reset();
+    opl_setup_ch0(0x4F, 0x00, 0x06);
+    opl_note(0x241, 4, 1);
+    audio_set_master_mute(1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat opl_muted = analyze(g_buf, SR / 4);
+    check(opl_muted.peak == 0.0, "master mute silences OPL2 A/B",
+          "buffer not silent");
+
+    audio_offline_reset();
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFE);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_set_master_volume(0.5f);
+    audio_offline_render(g_buf, SR / 2);
+    Feat ay_half = analyze(g_buf, SR / 2);
+    check(near_ratio(ay_half.peak, ay_tone.peak, 0.5) &&
+          near_ratio(ay_half.rms, ay_tone.rms, 0.5),
+          "master 50% halves AY Covox C peak/RMS",
+          "peak/RMS not ~0.5 of baseline");
+    audio_offline_reset();
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0x0FE);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_set_master_volume(1.0f);
+    audio_set_master_mute(1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat ay_muted = analyze(g_buf, SR / 4);
+    check(ay_muted.peak == 0.0, "master mute silences AY Covox C",
+          "buffer not silent");
+
+    audio_offline_reset();
+    tandy_tone(0, 254, 0);
+    audio_set_master_volume(0.5f);
+    audio_offline_render(g_buf, SR / 2);
+    Feat tandy_half = analyze(g_buf, SR / 2);
+    check(near_ratio(tandy_half.peak, tandy_tone_f.peak, 0.5) &&
+          near_ratio(tandy_half.rms, tandy_tone_f.rms, 0.5),
+          "master 50% halves Tandy T peak/RMS",
+          "peak/RMS not ~0.5 of baseline");
+    audio_offline_reset();
+    tandy_tone(0, 254, 0);
+    audio_set_master_mute(1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat tandy_muted = analyze(g_buf, SR / 4);
+    check(tandy_muted.peak == 0.0, "master mute silences Tandy T",
+          "buffer not silent");
+
+    /* 7c. Env parsing (SIMEARTH_VOLUME / SIMEARTH_MUTE) via audio_init():
+     * defaults, 50%, clamping of out-of-range values, invalid text fallback,
+     * volume 0, mute, and mute overriding volume. */
+    set_env("SIMEARTH_VOLUME", NULL);
+    set_env("SIMEARTH_MUTE", NULL);
+    audio_init();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 2);
+    Feat env_default = analyze(g_buf, SR / 2);
+    check(env_default.hash == spk.hash,
+          "env: unset SIMEARTH_VOLUME/MUTE defaults to 100%/unmuted",
+          "default env did not match baseline");
+
+    set_env("SIMEARTH_VOLUME", "50");
+    set_env("SIMEARTH_MUTE", "0");
+    audio_init();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 2);
+    Feat env_50 = analyze(g_buf, SR / 2);
+    check(env_50.hash == spk_half.hash,
+          "env: SIMEARTH_VOLUME=50 matches 50% API render",
+          "env 50% output mismatch");
+
+    set_env("SIMEARTH_VOLUME", "250");
+    set_env("SIMEARTH_MUTE", "0");
+    audio_init();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 2);
+    Feat env_hi = analyze(g_buf, SR / 2);
+    check(env_hi.hash == spk.hash,
+          "env: SIMEARTH_VOLUME=250 clamps to 100%",
+          "out-of-range high volume was not clamped");
+
+    set_env("SIMEARTH_VOLUME", "-10");
+    audio_init();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 4);
+    Feat env_lo = analyze(g_buf, SR / 4);
+    check(env_lo.peak == 0.0,
+          "env: SIMEARTH_VOLUME=-10 clamps to 0% silent",
+          "out-of-range low volume not clamped to silence");
+
+    set_env("SIMEARTH_VOLUME", "abc");
+    audio_init();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 2);
+    Feat env_bad = analyze(g_buf, SR / 2);
+    check(env_bad.hash == spk.hash,
+          "env: invalid SIMEARTH_VOLUME falls back to 100%",
+          "invalid volume text changed default output");
+
+    set_env("SIMEARTH_VOLUME", "50");
+    set_env("SIMEARTH_MUTE", "1");
+    audio_init();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 4);
+    Feat env_mute = analyze(g_buf, SR / 4);
+    check(env_mute.peak == 0.0,
+          "env: SIMEARTH_MUTE=1 overrides SIMEARTH_VOLUME=50",
+          "mute env not silent");
+
+    set_env("SIMEARTH_VOLUME", "100");
+    set_env("SIMEARTH_MUTE", "0");
+    audio_init();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 2);
+    Feat env_100 = analyze(g_buf, SR / 2);
+    check(env_100.hash == spk.hash,
+          "env: volume=100 mute=0 matches baseline",
+          "explicit default env changed output");
+
+    set_env("SIMEARTH_VOLUME", NULL);
+    set_env("SIMEARTH_MUTE", NULL);
+    audio_offline_reset();
 
     /* 8. PIT channel 0 scheduler: BIOS 18.2 Hz default, sound driver 0x4800
      * (64.73 Hz), 0x4800 carry chains (~18.2 Hz), divisor-change continuity,

@@ -49,6 +49,57 @@ static volatile unsigned g_speaker_freq = 291;
 static int g_audio_ready;
 static int g_audio_backend_ok;   /* backend opened; kept after shutdown for reporting */
 
+/* Host-side master output gain/mute.  Applied only at the final mixed PCM
+ * sample boundary (audio_fill); guest timing and synth amplitudes are
+ * untouched.  Defaults (1.0, unmuted) are a bit-exact pass-through. */
+static volatile float g_master_gain = 1.0f;
+static volatile int g_master_mute;
+
+void audio_set_master_volume(float gain)
+{
+    if (!(gain >= 0.0f)) gain = 0.0f;   /* also catches NaN */
+    else if (gain > 1.0f) gain = 1.0f;
+    g_master_gain = gain;
+}
+
+void audio_set_master_mute(int mute)
+{
+    g_master_mute = mute ? 1 : 0;
+}
+
+/* Parse SIMEARTH_VOLUME (0..100, clamped; default 100) and SIMEARTH_MUTE
+ * (integer 0/1; default 0) once at audio init. */
+static void audio_load_master_env(void)
+{
+    int volume = 100;
+    int mute = 0;
+    const char *s = getenv("SIMEARTH_VOLUME");
+    if (s) {
+        char *end = NULL;
+        long v = strtol(s, &end, 10);
+        if (end != s) {
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end == '\0') {
+                if (v < 0) v = 0;
+                else if (v > 100) v = 100;
+                volume = (int)v;
+            }
+        }
+    }
+    s = getenv("SIMEARTH_MUTE");
+    if (s) {
+        char *end = NULL;
+        long v = strtol(s, &end, 10);
+        if (end != s) {
+            while (*end == ' ' || *end == '\t') end++;
+            if (*end == '\0') mute = v ? 1 : 0;
+        }
+    }
+    audio_set_master_volume((float)volume / 100.0f);
+    audio_set_master_mute(mute);
+    trace_log("[AUDIO] master volume=%d%% mute=%d\n", volume, mute);
+}
+
 /* ---- sound-card port models ------------------------------------------- */
 
 /* AdLib/OPL2 at 0x388/0x389.  The lifted detector fn_24272 resets the IRQ
@@ -567,6 +618,8 @@ void audio_offline_reset(void)
     g_phase = 0.0;
     g_speaker_on = 0;
     g_speaker_freq = 291;
+    g_master_gain = 1.0f;
+    g_master_mute = 0;
 }
 
 void audio_offline_render(int16_t *buf, unsigned nsamp)
@@ -673,6 +726,9 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
     int on = g_speaker_on;
     unsigned freq = g_speaker_freq;
     double step = (double)freq / (double)AUDIO_SR;
+    int mute = g_master_mute;
+    double gain = (double)g_master_gain;
+    int scale = !mute && gain != 1.0;
     for (unsigned i = 0; i < nsamp; i++) {
         double sample = 0.0;
         if (on) {
@@ -685,6 +741,8 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
         sample += opl_next_sample();
         sample += ay_next_sample();
         sample += tandy_next_sample();
+        if (mute) sample = 0.0;
+        else if (scale) sample *= gain;
         if (sample > 32767.0) sample = 32767.0;
         else if (sample < -32768.0) sample = -32768.0;
         buf[i] = (int16_t)(sample >= 0.0 ? sample + 0.5 : sample - 0.5);
@@ -697,6 +755,7 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
 void audio_init(void)
 {
     audio_offline_reset();
+    audio_load_master_env();
 }
 void audio_shutdown(void) { }
 #elif defined(_WIN32)
@@ -742,6 +801,7 @@ void audio_init(void)
 {
     if (g_audio_ready) return;
     audio_offline_reset();
+    audio_load_master_env();
     if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
     WAVEFORMATEX wf;
     memset(&wf, 0, sizeof wf);
@@ -805,6 +865,7 @@ void audio_init(void)
 {
     if (g_audio_ready) return;
     audio_offline_reset();
+    audio_load_master_env();
     if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
         trace_log("[AUDIO] SDL_InitSubSystem(audio) failed: %s\n", SDL_GetError());
@@ -847,7 +908,11 @@ void audio_shutdown(void)
     g_audio_ready = 0;
 }
 #else
-void audio_init(void) { audio_offline_reset(); }
+void audio_init(void)
+{
+    audio_offline_reset();
+    audio_load_master_env();
+}
 void audio_shutdown(void) { }
 #endif
 
