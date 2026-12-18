@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.1 ? 2026-12-18
+
+### Fixed / added
+
+- **Overlay switch tables:** fixed `tools/lift_simearth.py:jump_tables` to
+  index overlay tables relative to the overlay code slice, accept partial
+  range-guarded tables, and validate embedded-table arm targets by decoding
+  at the target.  This lifts `ovl19`/`ovl21`/`ovl23` switch arms to internal
+  `switch` cases and fixes stack-overflow crashes when selecting Aquarium,
+  Stag Nation, Earth Cambrian/Modern, Mars, Venus or Daisyworld.
+- **New lift seeds:** promoted the scenario initialization/switch/thunk
+  targets (`2EC56`, `2EC6F`, `2EC87`, `2DBE0`..`2DBFA`, `023CE`, `0D989`/
+  `0D98F`/`0D995`/`0D99B`); lift is now 1,366 functions (1,082 resident +
+  284 overlay), 19 chunks, 0 errors, 10 unresolved dynamic stubs.
+- **Playtest coverage:** added `planets` (all 8 built-in scenario planets
+  start and close Help into a running simulation with 0 misses) and
+  `game_modes` (Experimental checkbox and Average/Hard/Easy radios), bringing
+  `tools/playtest.py` to 12 scenarios, all passing.
+
 ## 0.2.0 — 2026-12-18
 
 ### New / fixed
@@ -48,5 +67,5 @@
   asynchronously; INT 08h timer IRQ is dispatched.
 - Broader manual QA across all built-in scenario planets, Experimental mode,
   every tool and save-as/snapshot/edge cases remains.
-- 11 unresolved dynamic far stubs remain in the dispatch table (not hit on
+- 10 unresolved dynamic far stubs remain in the dispatch table (not hit on
   tested paths).

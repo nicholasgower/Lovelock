@@ -8,7 +8,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(SimEarthRecomp VERSION 0.2.0 LANGUAGES C)
+project(SimEarthRecomp VERSION 0.2.1 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 

@@ -6,12 +6,15 @@ showed the "no-op" left controls are expected on the no-game screen).
 
 ## Delivered and verified
 
-- **Lift:** 1,354 lifted functions (1,077 resident + 277 overlay), 18 chunks,
-  78 overlay thunks overridden, 0 lift errors, 11 unresolved dynamic far stubs
+- **Lift:** 1,366 lifted functions (1,082 resident + 284 overlay), 19 chunks,
+  78 overlay thunks overridden, 0 lift errors, 10 unresolved dynamic far stubs
   (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`.
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
   loading, EGA mode 10h planar video, keyboard/mouse callbacks, timer IRQ,
   animated splash, help dialog, main map, menu dropdowns, tabs and panels.
+  Overlay switch jump tables are lifted to internal `switch` arms (fixed
+  `jump_tables` data-base/partial-bound/embedded-table handling), removing the
+  Aquarium/Stag/Cambrian/Earth/Mars/Venus/Daisyworld initialization crashes.
 - **Rendering/text:** implemented BIOS `INT 10h AH=11h AL=30h` ROM font info
   with embedded IBM VGA 8x8/8x14/8x16 glyph tables (`src/recomp/bios_font.h`);
   menu/title/status/help/diagram text renders correctly and matches DOSBox.
@@ -27,8 +30,9 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **DOS file services:** INT 21h create/open/read/write/seek/close/delete/
   chdir/find-first/find-next with DTA records; writes and deletes never touch
   the original game directory.
-- **Playtest suite:** `tools/playtest.py` 10 scenarios pass, including the
-  unblocked New Planet, Save/Load round-trip and clean Quit flows.
+- **Playtest suite:** `tools/playtest.py` 12 scenarios pass, including New
+  Planet, all 8 built-in scenario planets, Experimental/Average/Hard/Easy
+  controls, Save/Load round-trip and clean Quit flows.
 - **Conformance harness:** `tools/conformance.py` runs four DOSBox-reference
   scenarios; all recomp logs report no issues after promoting `27180`.
   Whole-frame exact match is 64–79% because the no-game terrain map is
@@ -55,8 +59,8 @@ showed the "no-op" left controls are expected on the no-game screen).
   unsupported-mode code paths still log dispatch misses.
 - Guest INT 09h keyboard ISR asynchronous dispatch (INT 08h timer is
   dispatched; observed keyboard paths poll INT 16h/33h).
-- Broader manual QA across all scenario planets, Experimental mode, all tools,
-  Save As/Snapshot, edge cases and interactive window input.
+- Broader manual QA across all gameplay tools/layers, Save As/Snapshot, error
+  and edge-case dialogs, and interactive window input.
 - Reproducible CI with user-supplied game files cannot run on public hosted
   runners without those files; see `CHANGELOG.md` / README for fresh-clone
   local verification.

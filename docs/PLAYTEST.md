@@ -39,13 +39,17 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,354 lifted functions** (1,077 resident + 277 overlay), 18 chunks, 78
-overridden overlay thunks, 0 lift errors and 11 unresolved dynamic far stubs.
+**1,366 lifted functions** (1,082 resident + 284 overlay), 19 chunks, 78
+overridden overlay thunks, 0 lift errors and 10 unresolved dynamic far stubs.
 Important UI/save/load seeds include `1763A` (cursor draw), `0BCE7`/`0BE70`
 (keyboard Enter/digit handlers), `0B8E6` (Atmosphere tab switch), `0BCC4`,
 `2BDBC`/`2BD45` (right-panel buttons), `24ED8` (Quit), `26676`, `24A26`
-(dialog cleanup arm), `122BB` (wildcard filename match) and `27180`
-(Atmosphere Model diagram animation target).
+(dialog cleanup arm), `122BB` (wildcard filename match), `27180`
+(Atmosphere Model diagram animation target), the SIM.OVL scenario
+initialization/switch arms (`2EC56`, `2EC6F`, `2EC87`, `2DBE0`..`2DBFA`), the
+0D85 thunk wrappers (`0D989`/`0D98F`/`0D995`/`0D99B`) and `023CE`.  The
+driver's overlay switch-table discovery was also fixed so embedded jump
+tables lift to internal `switch` arms rather than unresolved dispatches.
 
 ## Copy protection / New Planet flow
 
@@ -62,7 +66,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **10 scenarios, 0 failures**.  Every scenario checks the boot
+Full suite: **12 scenarios, 0 failures**.  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -77,6 +81,8 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `keyboard_events` | Enter x2, `1`, Down, Esc, Space, `e`, `q`, F1, Tab | All 10 keys delivered; no misses; map unchanged by non-command keys. | PASS |
 | `titlebar_zoom` | Click Earth/Map title bar (50,29) | Switches to zoomed terrain view (~62k px diff), stable after settle. | PASS |
 | `file_actions` | File -> New Planet press-drag -> copy-protection Continue -> Easy/Random -> Geologic -> Begin -> intro dismiss | `[COPYPROT]` auto-answer logged; question dialog diff 27285, New Planet setup 118015, name/time dialog 81031, time-scale click 187, intro 92888, simulation 101016, simulation clock/map advance 86199; simulation uses 14 colours. | PASS |
+| `planets` | Each of the 8 built-in scenario choices (Random Planet, Aquarium, Stag Nation, Earth Cambrian, Earth Modern, Mars, Venus, Daisyworld), then Enter to close scenario Help | All 8 start cleanly with 0 misses/errors; Help -> simulation diffs 57k-93k px (13-16 colours); catches the SIM.OVL switch/thunk paths (`122BB`, `023CE`, `0D989`..`0D99B`, `2EC56`..`2EC87`, `2DBE0`..`2DBFA`). | PASS |
+| `game_modes` | Toggle Experimental Mode checkbox; click Average, Hard and Easy difficulty radios; then Random/Geologic/Begin/intro | Checkbox/radio diffs 140/316/135/401; setup -> name/time dialog 81030; intro 92836; running simulation 104705; simulation advance 87905; no misses/errors. | PASS |
 | `save_load_attempts` | **Save run:** New Planet -> simulation -> File -> Save Planet -> type `test` -> Save.  **Load run:** fresh process with `test.pla` in cwd -> File -> Load Planet -> Continue -> select `TEST.PLA` -> Load. | Save dialog appears (diff 118343) and writes `test.pla` = **40987 bytes** (complete tail after unbuffered file writes/close-on-exit fix).  Load dialog lists `TEST.PLA`, opens `C:\TEST.pla`, replaces dialog with loaded planet (diff 109676) and the loaded simulation continues advancing (diff 40568). | PASS |
 | `dos_exit_attempt` | File -> Quit press-drag | Guest exits cleanly with code 0 and logs `terminated via DOS exit code 0`; no watchdog. | PASS |
 
@@ -109,9 +115,9 @@ or files are committed.
 
 ## Remaining untested / known gaps
 
-- Every built-in scenario planet (Aquarium, Mars, Stag Nation, Venus, Earth
-  Cambrian, Daisyworld), Experimental/Average/Hard modes, and full gameplay
-  across all tabs/tools, speed/energy controls, Save As and Snapshot.
+- Full gameplay actions across every tab/tool (editing/terrain tools, speed
+  and energy controls, detailed climate/biology/civilization controls), Save
+  As and Snapshot, cancel/error dialogs and edge cases.
 - Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour): HAL smoke
   tests pass (`tools/mode_test.py`) but some modes still log known dispatch
   misses and are not fully playtested.

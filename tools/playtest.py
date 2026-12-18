@@ -109,6 +109,20 @@ MENU_TITLES = [
     ("options", 305, 8),
     ("speed", 375, 8),
 ]
+# New Planet setup controls and the eight built-in scenario choices.
+NEW_PLANET_EXPERIMENTAL = (198, 74)
+NEW_PLANET_AVERAGE = (198, 104)
+NEW_PLANET_HARD = (198, 118)
+PLANET_CHOICES = [
+    ("random_planet", 137, 160),
+    ("aquarium", 137, 204),
+    ("stag_nation", 137, 246),
+    ("earth_cambrian", 137, 290),
+    ("earth_modern", 373, 158),
+    ("mars", 373, 200),
+    ("venus", 373, 243),
+    ("daisyworld", 373, 286),
+]
 # DOSBox 0.74-3 reference coordinates for File menu items (dropdown open).
 FILE_NEW_PLANET = (50, 29)
 FILE_LOAD = (50, 42)
@@ -676,6 +690,104 @@ def scenario_file_actions(args, verbose):
     return c, run
 
 
+def scenario_planets(args, verbose):
+    """Start each built-in scenario planet and verify its Help/simulation."""
+    merged = Checker("planets", verbose)
+    last_run = None
+    for label, x, y in PLANET_CHOICES:
+        name = f"planets_{label}"
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (8200, KEY_ENTER)])
+        mouse = ["0:600:340:0"]
+        mouse.extend(drag_events(3200, 10, 8, *FILE_NEW_PLANET))
+        mouse.extend(click_events(5000, *DLG_CONTINUE))
+        mouse.extend(click_events(6100, x, y))
+        snaps = snaps_script([(7600, "help"), (9200, "sim")])
+        run = run_scenario(name, keys, mouse_script(mouse), snaps, 10,
+                           args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input(f"mouse {x},{y} buttons=1"),
+               f"click on scenario {label} not delivered")
+        c.need(run.text.count("[INPUT] key 1C0D") >= 3,
+               "Enter to close the scenario Help window was not delivered")
+        help_f = run.snap("help")
+        sim_f = run.snap("sim")
+        c.need(help_f is not None and sim_f is not None,
+               "missing scenario Help/simulation snapshot")
+        if help_f is not None and sim_f is not None:
+            d = diff_pixels(help_f, sim_f, (0, 60, 640, 350))
+            colors, nonblack = sim_f.stats()
+            c.note(f"{label:14s} help->sim diff={d:6d} colours={colors} nonblack={nonblack}")
+            c.need(d > 1000, f"{label}: scenario Help did not close into simulation (diff {d})")
+            c.need(colors >= 8, f"{label}: simulation frame has too few colours ({colors})")
+        merged.failures.extend(f"{label}: {f}" for f in c.failures)
+        merged.notes.extend(f"{label}: {n}" for n in c.notes)
+        last_run = run
+    return merged, last_run
+
+
+def scenario_game_modes(args, verbose):
+    """Exercise Experimental toggle plus Average/Hard/Easy difficulty radios."""
+    name = "game_modes"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3200, 10, 8, *FILE_NEW_PLANET))
+    mouse.extend(click_events(4600, *DLG_CONTINUE))
+    mouse.extend(click_events(5800, *NEW_PLANET_EXPERIMENTAL))
+    mouse.extend(click_events(6700, *NEW_PLANET_AVERAGE))
+    mouse.extend(click_events(7600, *NEW_PLANET_HARD))
+    mouse.extend(click_events(8500, *NEW_PLANET_EASY))
+    mouse.extend(click_events(9400, *NEW_PLANET_RANDOM))
+    mouse.extend(click_events(10800, *NEW_PLANET_GEOLOGIC))
+    mouse.extend(click_events(11600, *NEW_PLANET_BEGIN))
+    mouse.extend(click_events(14000, *NEW_PLANET_INTRO_DISMISS))
+    snaps = snaps_script([
+        (5600, "setup"),
+        (6500, "experimental"),
+        (7400, "average"),
+        (8300, "hard"),
+        (9200, "easy"),
+        (10600, "dialog"),
+        (13500, "intro"),
+        (15800, "sim1"),
+        (17800, "sim2"),
+    ])
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 19,
+                       args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    for label, x, y in [
+        ("experimental", *NEW_PLANET_EXPERIMENTAL),
+        ("average", *NEW_PLANET_AVERAGE),
+        ("hard", *NEW_PLANET_HARD),
+        ("easy", *NEW_PLANET_EASY),
+    ]:
+        c.need(run.has_input(f"mouse {x},{y} buttons=1"),
+               f"{label} mode click was not delivered")
+    names = ["setup", "experimental", "average", "hard", "easy",
+             "dialog", "intro", "sim1", "sim2"]
+    frames = {n: run.snap(n) for n in names}
+    c.need(all(f is not None for f in frames.values()),
+           "missing snapshot in game-modes flow: " +
+           ", ".join(n for n, f in frames.items() if f is None))
+    if all(f is not None for f in frames.values()):
+        pairs = [
+            ("setup", "experimental", "Experimental checkbox", 50),
+            ("experimental", "average", "Average difficulty", 50),
+            ("average", "hard", "Hard difficulty", 50),
+            ("hard", "easy", "Easy difficulty", 50),
+            ("easy", "dialog", "name/time dialog", 5000),
+            ("dialog", "intro", "Dawn of Gaia intro", 5000),
+            ("intro", "sim1", "running simulation", 5000),
+            ("sim1", "sim2", "simulation advance", 100),
+        ]
+        for a, b, label, minimum in pairs:
+            d = diff_pixels(frames[a], frames[b], (0, 60, 640, 350))
+            c.note(f"{label}: diff {d}")
+            c.need(d > minimum, f"{label} had no expected visible effect (diff {d})")
+    return c, run
+
+
 def scenario_dos_exit_attempt(args, verbose):
     """File -> Quit exits through the guest DOS INT 21h/AH=4Ch path (code 0)."""
     name = "dos_exit_attempt"
@@ -837,6 +949,8 @@ SCENARIOS = {
     "menu_titles": scenario_menu_titles,
     "keyboard_events": scenario_keyboard_events,
     "file_actions": scenario_file_actions,
+    "planets": scenario_planets,
+    "game_modes": scenario_game_modes,
     "titlebar_zoom": scenario_titlebar_zoom,
     "save_load_attempts": scenario_save_load_attempts,
     "dos_exit_attempt": scenario_dos_exit_attempt,

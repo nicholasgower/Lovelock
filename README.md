@@ -10,7 +10,8 @@ manager/thunks, configuration/resource loading, EGA mode 10h video, keyboard
 and mouse callbacks, animated splash/title, and into the main SimEarth
 map/planet interface.  Implemented and tested: menu dropdowns, map tabs and
 controls, Help/Info windows, New Planet setup (including copy-protection
-auto-answer from public planetary facts), simulation startup, Save Planet,
+auto-answer from public planetary facts), all eight built-in scenario planets,
+Experimental/Average/Hard/Easy toggles, simulation startup, Save Planet,
 Load Planet and clean DOS exit.  The host opens a live 2x-scaled window using
 SDL2 when available or a Win32 GDI window on MSVC builds, unless
 `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain for
@@ -18,8 +19,9 @@ automated tests.  Verified builds: MSVC Release, CMake VS generator, MSYS2
 gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2 headless smoke.  Sound Mode I
 (internal PC speaker) is synthesized through winmm waveOut on Windows or an
 SDL2 audio callback on non-Windows SDL2 builds (silent stub without SDL2).
-Real Linux desktop/macOS runs, other sound modes and full playthrough of every
-scenario/display mode remain follow-up work; see `docs/STATUS.md`.
+Real Linux desktop/macOS runs, other sound modes, alternate display-mode
+playtests and full tool/layer playthrough remain follow-up work; see
+`docs/STATUS.md`.
 
 ## Target and toolchain
 
@@ -133,8 +135,8 @@ results.
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,354 functions (1,077 resident + 277 overlay), 18 chunks,
-  0 lift errors, 11 unresolved dynamic far stubs never hit on tested paths.
+- Latest lift: 1,366 functions (1,082 resident + 284 overlay), 19 chunks,
+  0 lift errors, 10 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
   [docs/PLAYTEST.md](docs/PLAYTEST.md),
@@ -165,7 +167,7 @@ SimEarthRecomp/
   tools/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
     smoke_test.py          scripted headless boot/snapshot smoke test
-    playtest.py            10-scenario scripted UI/new/save/load/quit suite
+    playtest.py            12-scenario scripted UI/planets/modes/save/load/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
   scripts/

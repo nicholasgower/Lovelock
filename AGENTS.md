@@ -51,7 +51,7 @@ py -3.14 tools\conformance.py run --scenario all
 
 `conformance.py` needs DOSBox 0.74-3 and an interactive Windows desktop (it
 drives the DOSBox SDL window).  `playtest.py` is headless and takes ~2.5 min
-for all 10 scenarios; `--only name1,name2 --verbose` runs a subset.
+for all 12 scenarios; `--only name1,name2 --verbose` runs a subset.
 
 CMake also works: `cmake -S . -B build/cmake` then
 `cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator,
@@ -70,8 +70,8 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 
 ## Current state
 
-- Lifts resident + overlay code: 1,354 functions (1,077 resident + 277
-  overlay) across 18 chunks, 0 lift errors, 78 overlay thunks overridden, 11
+- Lifts resident + overlay code: 1,366 functions (1,082 resident + 284
+  overlay) across 19 chunks, 0 lift errors, 78 overlay thunks overridden, 10
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`.
 - Boots through lifted MSC CRT startup, overlay manager/thunks, config and
@@ -105,7 +105,7 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   (`audio.c`: winmm waveOut on Windows, SDL2 audio callback on non-Windows
   when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise); PIT
   ch2/speaker port writes are traced as `[PIT]`.
-- Verification today: smoke passes 0 misses; playtest 10/10 scenarios pass
+- Verification today: smoke passes 0 misses; playtest 12/12 scenarios pass
   (new-game, save/load, clean quit); conformance all 4 scenarios have
   `issues=none` (whole-frame exact 64-79% because no-game map is randomized;
   static chrome 80-99%); video_selftest 176 checks; mode_test all cases;
@@ -117,7 +117,9 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 - Known unfinished roadmap items: real Linux desktop/macOS runtime validation;
   alternate display modes (HAL smoke-tested via `mode_test.py`, not fully
   playtested; some log known misses); other audio modes (AdLib/SB/Covox);
-  broader manual QA of every scenario planet/tool/Experimental mode; INT 09
+  broader manual QA of gameplay tools/layers, Save As/Snapshot and edge cases
+  (all 8 scenario planets and Experimental/Average/Hard toggles are scripted);
+  INT 09
   keyboard ISR asynchronous dispatch (INT 08 timer ISR is dispatched from
   `timer_irq_poll`; observed input polls INT 16/33).
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
@@ -136,6 +138,10 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   non-sentinel returned IPs in the function's code segment; `0x299AD` is a
   forced entry.  (This is upstream in pcrecomp now; do not re-add a local
   post-pass.)
+- Overlay switch jump tables: `jump_tables` receives `data_base=ovl["base_linear"]`
+  and validates arms by decoding at the target, because embedded table bytes
+  break the single linear decode for targets after the table; do not regress
+  this to raw `data[cs*16+disp]` indexing or strict compare-bound checks.
 - Resident/overlay function extents must NOT be clipped to the next
   far-call segment base (`seg_end_of`); far segments overlap linear image
   ranges.  Cap resident at `OVL_BASE_LINEAR` (`0x2AD20`) and overlays at

@@ -21,10 +21,10 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Lift (`tools/lift_simearth.py`) | 1,354 functions (1,077 resident + 277 overlay), 18 chunks, 0 lift errors, 78 overlay thunks, 11 unresolved dynamic far stubs |
+| Lift (`tools/lift_simearth.py`) | 1,366 functions (1,082 resident + 284 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 10 unresolved dynamic far stubs |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
-| Playtest (`tools/playtest.py`) | 10 scenarios, 0 failures (see `docs/PLAYTEST.md`) |
+| Playtest (`tools/playtest.py`) | 12 scenarios, 0 failures (see `docs/PLAYTEST.md`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; alternate modes may log known dispatch misses |
 | Conformance (`tools/conformance.py`) | all 4 scenarios captured, recomp logs `issues=none`; whole-frame exact 64–79% (randomized map), static chrome 80–99% |
@@ -59,7 +59,9 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   bottom view icons, no-game left controls (active controls redraw; the
   no-game no-op set matches DOSBox).
 - New Planet flow through copy-protection auto-answer, difficulty/planet
-  selection, time-scale dialog, intro, and running simulation.
+  selection, time-scale dialog, intro, and running simulation; all 8 built-in
+  scenario planets plus Experimental/Average/Hard/Easy toggles load into
+  simulation with no dispatch misses or errors.
 - Save Planet writes complete `test.pla` (40,987 bytes); Load Planet lists,
   opens and resumes the saved simulation; File -> Quit exits cleanly with
   DOS code 0.
