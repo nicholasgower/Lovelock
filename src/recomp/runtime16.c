@@ -8,6 +8,7 @@
  */
 #include "runtime16.h"
 #include "bda_kbd.h"
+#include "bios_font.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -818,7 +819,47 @@ static void bios_int10_impl(CPU *cpu)
             trace_log("[INT10] palette AH=10 AL=%02X BX=%04X CX=%04X\n", cpu->al, cpu->bx, cpu->cx);
             break;
         case 0x11:
-            trace_log("[INT10] chargen AH=11 AL=%02X\n", cpu->al);
+            if (cpu->al == 0x30) {
+                /* Get font information (INT 10h AH=11h AL=30h): return a far
+                 * pointer to a BIOS ROM font in ES:BP, bytes/char in CX and
+                 * screen rows - 1 in DL.  The lifted game asks for BH=3 (ROM
+                 * 8x8) and BH=2 (ROM 8x14) and reads glyphs directly from the
+                 * returned pointer; without this it rendered garbage glyphs. */
+                uint16_t fseg = 0xC100; /* 8x14 font copy in C100:0000 */
+                unsigned fheight = 14;
+                unsigned rows;
+                switch (cpu->bh & 0x07) {
+                    case 0: /* INT 1Fh pointer (8x8 lower half) */
+                    case 3: fseg = 0xC200; fheight = 8; break;
+                    case 4: fseg = 0xC200; fheight = 8; /* 8x8 upper half */ break;
+                    case 5: /* ROM alternate 8x14 */
+                    case 7: /* ROM alternate 8x14 */
+                    case 2: fseg = 0xC100; fheight = 14; break;
+                    case 6: fseg = 0xC000; fheight = 16; break;
+                    case 1: /* current font */
+                    default:
+                        if (g_video_mode == 0x03 || g_video_mode == 0x02 ||
+                            g_video_mode == 0x07) { fseg = 0xC000; fheight = 16; }
+                        else if (g_video_mode == 0x10 || g_video_mode == 0x12 ||
+                                 g_video_mode == 0x0F || g_video_mode == 0x11) { fseg = 0xC100; fheight = 14; }
+                        else { fseg = 0xC200; fheight = 8; }
+                        break;
+                }
+                rows = (g_video_mode == 0x03 || g_video_mode == 0x02 || g_video_mode == 0x07) ? 25
+                     : (g_video_mode == 0x10 || g_video_mode == 0x0F) ? (350 / fheight)
+                     : (g_video_mode == 0x11 || g_video_mode == 0x12) ? (480 / fheight)
+                     : (g_video_mode == 0x13 || g_video_mode == 0x0D) ? (200 / fheight)
+                     : (g_video_mode == 0x0E) ? (200 / fheight) : (350 / fheight);
+                if (rows < 1) rows = 1;
+                cpu->es = fseg;
+                cpu->bp = (cpu->bh & 7) == 4 ? 0x0400 : 0x0000;
+                cpu->cx = (uint16_t)fheight;
+                cpu->dl = (uint8_t)(rows - 1);
+                trace_log("[INT10] font info BH=%02X -> %04X:%04X cx=%u dl=%u\n",
+                          cpu->bh, cpu->es, cpu->bp, cpu->cx, cpu->dl);
+            } else {
+                trace_log("[INT10] chargen AH=11 AL=%02X\n", cpu->al);
+            }
             break;
         case 0x12:
             if (cpu->bl == 0x10) { /* get EGA info */
@@ -1433,6 +1474,12 @@ int sim_load_image(CPU *cpu, const char *path)
     /* Virtual real-mode low memory: IVT defaults to built-in F000:E0xx
        vectors and the BDA keyboard ring is initialized empty. */
     lowmem_init();
+    /* BIOS ROM font tables exposed through INT 10h AH=11h/AL=30h at
+       C000:0000 (8x16), C100:0000 (8x14) and C200:0000 (8x8); the C0000
+       ROM area is above DOS allocation limits and unused by the game. */
+    memcpy(cpu->mem + 0xC0000, bios_font_8x16, sizeof bios_font_8x16);
+    memcpy(cpu->mem + 0xC1000, bios_font_8x14, sizeof bios_font_8x14);
+    memcpy(cpu->mem + 0xC2000, bios_font_8x8,  sizeof bios_font_8x8);
 
     /* MZ initial registers for load_seg 0 */
     cpu->cs = 0x29D9;
