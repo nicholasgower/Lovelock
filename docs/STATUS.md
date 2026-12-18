@@ -64,8 +64,10 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Verification tools:** `smoke_test.py`, `playtest.py` (17 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
-  `test_lift_tables.py`, `conformance.py` (4 DOSBox scenarios, issues none),
-  `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217 and difftest16 146/146.
+  `run_runtime_selftest.py` (502 game-free DOS/BIOS/mouse/video/timer runtime
+  checks, MSVC + MSYS2 gcc), `test_lift_tables.py`, `conformance.py` (4 DOSBox
+  scenarios, issues none), `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217
+  and difftest16 146/146.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
   are in local pcrecomp main and consumed by `tools/lift_simearth.py`.
 

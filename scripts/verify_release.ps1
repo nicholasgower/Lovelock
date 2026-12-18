@@ -26,7 +26,7 @@ Options (PowerShell -Name and GNU --name forms are both accepted):
   --python PATH         Python executable (default: PYTHON env, py -3.14, python)
   --pcrecomp DIR        pcrecomp checkout (default: PCRECOMP_HOME/PCRECOMP env)
   --full-tests          also run headless test suites (playtest, audio, mode,
-                        error/config, video selftest, lift-table test)
+                        error/config, video/runtime selftests, lift-table test)
   --desktop-tests       also run interactive real-window smoke and DOSBox
                         conformance tests (requires an interactive Windows desktop
                         and DOSBox 0.74-3)
@@ -335,7 +335,7 @@ if ($opt.DryRun) {
     Write-Host "  - audit: $auditScript ."
     Write-Host "  - smoke: tools/smoke_test.py"
     if ($opt.FullTests) {
-        Write-Host "  - full tests: test_lift_tables, video_selftest, audio, mode, error_config, playtest"
+        Write-Host "  - full tests: test_lift_tables, video_selftest, runtime_selftest, audio, mode, error_config, playtest"
     }
     if ($opt.DesktopTests) {
         Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke, conformance"
@@ -496,6 +496,7 @@ if ($opt.FullTests) {
     $fullSteps = @(
         @{ Name = 'test_lift_tables'; ArgList = @('tools/test_lift_tables.py') },
         @{ Name = 'video_selftest';   ArgList = @('tools/run_video_selftest.py') },
+        @{ Name = 'runtime_selftest'; ArgList = @('tools/run_runtime_selftest.py') },
         @{ Name = 'audio_test';       ArgList = @('tools/audio_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'mode_test';        ArgList = @('tools/mode_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'error_config_test'; ArgList = @('tools/error_config_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },

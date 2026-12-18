@@ -10,6 +10,7 @@
  */
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
+#include "recomp/ui_geometry.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -150,19 +151,15 @@ static int g_ui_video_w, g_ui_video_h;
 
 static void ui_target_client_size(int vw, int vh, int *cw, int *ch)
 {
-    if (vw <= 0) vw = 640;
-    if (vh <= 0) vh = 350;
-    int scale = 2;
+    int aw = 0, ah = 0;
 #ifdef _WIN32
     RECT wa;
     if (SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0)) {
-        int aw = wa.right - wa.left, ah = wa.bottom - wa.top;
-        if (aw > 0 && ah > 0 && (vw * scale > aw || vh * scale > ah))
-            scale = 1;
+        aw = wa.right - wa.left;
+        ah = wa.bottom - wa.top;
     }
 #endif
-    *cw = vw * scale;
-    *ch = vh * scale;
+    ui_target_client_size_for(vw, vh, aw, ah, cw, ch);
 }
 
 #ifdef SIMEARTH_USE_SDL2
@@ -487,7 +484,9 @@ static void sdl_update_mouse(int mx, int my, int button, int down)
     if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
     if (ww <= 0) ww = 1280;
     if (wh <= 0) wh = 700;
-    ui_mouse_raw(mx * 640 / ww, my * 350 / wh, button, down);
+    int gx = 0, gy = 0;
+    if (ui_map_client_point(mx, my, ww, wh, 640, 350, &gx, &gy))
+        ui_mouse_raw(gx, gy, button, down);
 }
 
 void platform_ui_init(void)
@@ -631,7 +630,9 @@ static void ui_update_mouse(HWND hwnd, LPARAM lp, int set_button, int down)
     int cw = rc.right - rc.left, chh = rc.bottom - rc.top;
     if (cw <= 0 || chh <= 0) return;
     int hx = (int)(short)LOWORD(lp), hy = (int)(short)HIWORD(lp);
-    ui_mouse_raw(hx * 640 / cw, hy * 350 / chh, set_button, down);
+    int gx = 0, gy = 0;
+    if (ui_map_client_point(hx, hy, cw, chh, 640, 350, &gx, &gy))
+        ui_mouse_raw(gx, gy, set_button, down);
 }
 
 static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)

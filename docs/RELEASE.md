@@ -100,8 +100,9 @@ checkout and user-supplied game directory:
 5. **Smoke** — `tools/smoke_test.py` (headless 640x350 EGA snapshot, zero
    misses/unhandled services, `SMOKE OK`).
 6. Optional **full headless tests** (`--full-tests`):
-   `test_lift_tables.py`, `run_video_selftest.py`, `audio_test.py`,
-   `mode_test.py`, `error_config_test.py`, `playtest.py` (15 scenarios).
+   `test_lift_tables.py`, `run_video_selftest.py`, `run_runtime_selftest.py`,
+   `audio_test.py`, `mode_test.py`, `error_config_test.py`, `playtest.py`
+   (15 scenarios).
 7. Optional **desktop tests** (`--desktop-tests`): `real_mouse_smoke.py`,
    `real_window_smoke.py`, `conformance.py run --scenario all` (interactive
    Windows desktop and DOSBox 0.74-3 required).

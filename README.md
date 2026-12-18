@@ -145,6 +145,7 @@ py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H mo
 py -3.14 tools\playtest.py            # 15 scenarios, parallel by default (~56 s at --jobs 8)
 py -3.14 tools\playtest.py --jobs 1   # sequential
 py -3.14 tools\run_video_selftest.py
+py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\audio_test.py
@@ -236,6 +237,8 @@ SimEarthRecomp/
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
     audio_unit.c           deterministic offline synth buffer/WAV harness
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
+    run_runtime_selftest.py, runtime_selftest.c  DOS/BIOS/mouse/video/timer
+                           runtime unit selftests (game-free, MSVC + gcc)
     real_mouse_smoke.py    interactive-window real-mouse regression test
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite
     mode_window_smoke.py   interactive display-mode window size/resize/input test
@@ -250,6 +253,7 @@ SimEarthRecomp/
     main.c                 host harness, scripted input, watchdog/snapshots
     recomp/cpu.c/.h        CPU state and 1 MB guest memory helpers
     recomp/runtime16.c/.h  DOS INT 21h, BIOS, mouse callbacks, overlays, I/O
+    recomp/ui_geometry.h   pure window-client / guest-pixel mapping helpers
     recomp/video.c         EGA planar framebuffer, registers, palette, BMP
     recomp/bios_font.h     embedded IBM VGA 8x8/8x14/8x16 ROM glyphs
     recomp/audio.c         speaker + OPL2/AY/SN76489 synth (winmm/SDL2/stub)
