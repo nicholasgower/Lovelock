@@ -45,6 +45,7 @@ Latest results:
 | difftest16 entry slice | 146/146 (instruction, vector) pairs agree |
 | Linux/WSL2 SDL2 + no-SDL2 smoke | both `SMOKE OK`, 0 misses (details below) |
 | Linux/WSL2 WSLg windowed/audio | X11 + Wayland windows, real PulseAudio driver, 0 misses (details below) |
+| Linux/WSL2 WSLg interactive smoke (`tools/linux_window_smoke.py`) | 3/3 scenarios pass (`flow` 12 checks, `modal_close` 4 checks, `audio`): full splash/Help/File->New Planet/copy-protection/setup/simulation/Quit-Discard and WM_DELETE_WINDOW paths with XSendEvent+XTEST, screenshots, 0 misses; PulseAudio monitor capture non-silent peak 4500/RMS 4500 active, 9 tone runs in flow capture (details below) |
 
 Smoke check details: the deterministic script sends Enter leave the splash and
 clicks a bottom category tab; it asserts boot banner, mode 10h, overlay 0,
@@ -413,11 +414,133 @@ winmm builds report `backend=winmm` after a successful open.
 
 Still unverified / limits on this host: the display and PulseAudio device are
 WSLg's virtual RDP transport on a Windows desktop, not a physical Linux
-desktop/GPU/audio card; audio was verified as opened and the PC-speaker state
-changed, but audible output was not listened to or recorded.  WSLg XTEST
-keyboard injection could not be delivered due to the missing X input focus; a
-physical keyboard/Windows-hosted focus click into the WSLg window was not
-automated.  macOS is untested.
+desktop/GPU/audio card.  The follow-up section below adds a fuller scripted
+interactive path and PCM monitor capture; WSLg XTEST keyboard injection still
+cannot be delivered because rootless Xwayland has no X input focus, so the
+keyboard path uses XSendEvent.  macOS is untested.
+
+## Linux/WSL2 WSLg fuller interactive path and captured PC-speaker audio (2026-12-18)
+
+Follow-up on the same WSL2 Ubuntu 24.04.5 WSLg host (gcc 13.3.0, CMake 3.28.3,
+Ninja, libsdl2-dev 2.30.0, WSLg 1.0.79, PulseAudio 17.0-25 `RDPSink` /
+`RDPSink.monitor`).  Worktree used for this run:
+`/mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslginput` (branch
+`agent/wslg-input-audio-capture`, baseline `76b2bf7`).  Sources were lifted on
+the Windows side (`py -3.14 tools/lift_simearth.py`, 1,386 functions, 0
+errors, 7 unresolved stubs) and built in WSL:
+
+```bash
+# One-time on this WSLg image: none of pactl/parec/paplay/ffmpeg/sox/xdotool
+# were preinstalled.  pulseaudio-utils supplies pactl/parec/paplay (libpulse
+# and libXtst were already present as runtime libraries).
+sudo apt-get update && sudo apt-get install -y pulseaudio-utils
+pactl info
+# Default Sink: RDPSink; Default Source: RDPSource
+# pactl list short sources -> 1 RDPSink.monitor module-rdp-sink.c s16le 2ch 44100Hz
+
+cd /mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslginput
+cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
+cmake --build build/wsl-sdl -j 24
+cmake -S . -B build/wsl-nosdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=OFF
+cmake --build build/wsl-nosdl -j 24
+
+GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
+python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir "$GAME" --only flow --capture-audio --verbose
+```
+
+`tools/linux_window_smoke.py` is the Linux counterpart to
+`tools/real_window_smoke.py`.  It uses ctypes bindings to libX11/libXtst (no
+python-xlib/xdotool needed) and drives the SDL2 `SDL_VIDEODRIVER=x11` window
+under WSLg:
+
+- window discovery/title `SimEarthRecomp`, 1280x700 depth-24 window at root
+  origin `(3206,757)` (queried after map via XTranslateCoordinates), sampled
+  `XGetImage` screenshots saved as PNG under
+  `work/linux_smoke/<scenario>/screenshots/`, plus full `run.log` and
+  `work/exit.bmp`/`work/dispatch_misses.txt` from the runtime;
+- keyboard through `XSendEvent` `KeyPress`/`KeyRelease` on the SDL window
+  (rootless WSLg Xwayland has no X input focus so XTEST keys are not
+  delivered); pointer motion/left button through XTEST;
+- scenarios: `flow`, `modal_close`, `audio` (default all three); exit 0/1/2
+  for pass/fail/skip; `--capture-audio` also records `parec` PCM during
+  `flow`/`modal_close`.
+
+Results on 2026-12-18:
+
+| Check | Result |
+|---|---|
+| SDL2 smoke | `SMOKE OK`, exit 3 (watchdog), 640x350, 13 colours, nonblack 5322, 0 misses |
+| no-SDL2 smoke | `SMOKE OK`, exit 3, 640x350, 13 colours, nonblack 5322, 0 misses |
+| full script (`--only flow,modal_close,audio`) | `PASS flow (12 checks)`, `PASS modal_close (4 checks)`, `PASS audio`, `summary: 3/3 scenarios passed`; 0 misses, no unhandled INT/DOS/port/CRT/watchdog errors |
+| `flow` | real XSendEvent Enter x2 logged `[IRQ09] make scan=1C ascii=0D` x2 + breaks; splash -> Help sampled diff ~2260; Help -> main ~2808; File header drag -> New Planet copy-protection dialog diff ~1203; `[COPYPROT] ... -> auto-answer`; Continue -> setup diff ~4867; Easy/Random/Geologic selection diffs ~15/3397/7; Begin -> name/time dialog ~3768; intro dismiss -> simulation ~4664; simulation advance diff ~3883; File header drag -> Quit confirmation ~1180; Discard -> guest exit code 0, `[disp] 0 missed this run, 0 on the list -> work/dispatch_misses.txt`, `lifted program terminated via DOS exit code 0`; 14-colour frames, 12 checks |
+| `modal_close` | Enter splash/Help then File -> New Planet copy-protection dialog diff ~1211; `WM_DELETE_WINDOW` ClientMessage closed during the modal loop with exit code 0, no `[COPYPROT]`, 0 misses, audio backend report `sdl2 driver=pulseaudio`; 4 checks |
+| `audio` (windowed boot, `parec` monitor) | `[AUDIO] SDL audio opened driver=pulseaudio freq=44100 channels=1`; log showed `[PIT] port61=23`, `[PIT] ch2 divisor=4096`, `[PIT] ch2 divisor=5752`; captured `frames=280458 duration=6.360s peak=4500 rms=2419.03 active_rms=4500.0 nonzero=81045 active=1.838s stereo_equal=True`; tone clusters measured from square-wave transitions included ~207 Hz, ~269/277 Hz, ~174 Hz and 16000 Hz (PIT divisor 4 clamped in `audio.c`); non-silent assertion peak>=4000, active>=0.08s passed; WAV `work/linux_smoke/audio/audio_capture.wav` |
+| `flow --capture-audio` | captured the whole 19.5 s interaction including boot/title and UI/simulation sounds: `frames=858744 duration=19.473s peak=4500 rms=3005.15 active_rms=4500.0 nonzero=382976 active=8.684s stereo_equal=True`; 9 active tone runs (2.566s boot/title + 2.116s + 1.000s + shorter menu/click tones ~277, 310, 174, 207, 138, 291, 298 Hz etc; 16000 Hz clamped percussion); WAV `work/linux_smoke/flow/audio_capture.wav` |
+
+Audio evidence details:
+
+- Tool availability checked first: `pactl`, `parec`, `paplay`, `ffmpeg`,
+  `sox`, `xdotool`, `xwininfo`, `scrot` were absent; `libpulse-simple.so.0`,
+  `libX11.so.6` and `libXtst.so.6` runtime libraries plus gcc/pkg-config were
+  present.  `pulseaudio-utils` installed cleanly with apt (candidate
+  `1:16.1+dfsg1-2ubuntu10.1`) and provided `pactl`/`parec`/`paplay`; the
+  script uses `parec` for capture and requires it only for `audio` /
+  `--capture-audio` (clear failure message otherwise).
+- `pactl info` reported `Default Sink: RDPSink`, `Default Source: RDPSource`;
+  `pactl list short sources` lists `RDPSink.monitor` (`Monitor of RDP Sink`,
+  s16le 2ch 44100 Hz).  WSLg's `pulseaudio.log` shows `module-rdp-sink`
+  retrying `RDP Sink - Trying to connect to /mnt/wslg/PulseAudioRDPSink` /
+  `Connected failed` (the RDP audio transport connection fails on this host),
+  yet `RDPSink.monitor` still receives the PCM mixed into the sink: a
+  reference 440 Hz `paplay` tone was captured exactly (`peak=11999`, 44080 of
+  44100 frames non-zero in its 1 s duration), and the game capture is a
+  full-scale ±4500 square wave matching `AUDIO_AMPLITUDE=4500` in `audio.c`
+  (stereo channels identical because the SDL device is mono 44100 Hz and
+  PulseAudio upmixes to the 2ch monitor).  This proves the SDL2 PC-speaker
+  callback actually emits non-silent PCM into PulseAudio, quantified by
+  peak/RMS/active duration/transition-estimated frequencies; it was not
+  listened to on physical speakers (and the RDP sink transport itself still
+  logs connection failures, so Windows-host playback is not claimed).
+- `parec` is stopped after a 2.5 s drain; WAVs are written beside the raw
+  capture (`audio_capture.wav`).  The script's transition estimator ignores
+  1-3 transition note-change fragments when listing stable tones.
+
+Runtime bug found and fixed during this validation: when the executable ran
+from a fresh directory without an existing `work/`, exit-time outputs
+(`work/exit.bmp`, `work/dispatch_misses.txt` and the
+`[disp] 0 missed this run` report) were silently skipped because
+`recomp_dump_misses()` / `video_snapshot()` could not create files under a
+missing `work/` directory.  `src/main.c` now has `ensure_work_dir()` (called
+before runtime init) which creates `work/` on both Windows (`_mkdir`) and
+POSIX (`mkdir`).  Verified from a fresh `/tmp/simearth_fresh` cwd: the
+headless no-SDL run created `work/timeout.bmp`, `work/dgroup.bin`,
+`work/dispatch_misses.txt` and logged `[disp] 0 missed this run`; the
+interactive flow scenario in a freshly wiped run directory also produced
+`work/exit.bmp` and `[disp] 0 missed this run, 0 on the list`.
+
+Limits of this Linux/WSLg validation:
+
+- Display/audio are WSLg's virtual Xwayland/OpenGL and PulseAudio RDP
+  transport on a Windows desktop, not a physical Linux desktop, GPU or audio
+  card; no physical Linux audio listening/hardware test, and macOS remains
+  completely untested.
+- `tools/linux_window_smoke.py` targets the SDL2 X11 driver under WSLg
+  (`SDL_VIDEODRIVER=x11`); the native Wayland SDL video driver (`SDL_VIDEODRIVER=wayland`)
+  was smoke-tested separately but has no X window, so XSendEvent/XTEST cannot
+  drive it.  WSLg rootless Xwayland still has no X input focus, so XTEST
+  keyboard injection does not reach clients; keyboard events use XSendEvent
+  as before.  Physical keyboard focus / Windows-hosted click into WSLg was
+  not automated.
+- The Linux interactive scenario covers splash/Help dismissal, File -> New
+  Planet copy-protection Continue, setup choices (Easy/Random/Geologic),
+  Begin/intro, running simulation advancement, File -> Quit -> Discard exit
+  0 and WM_DELETE_WINDOW close during copy-protection.  Save-with-typing,
+  Load Planet, window resizing and title-bar close-button click remain
+  covered by the Windows `tools/real_window_smoke.py`, not yet ported to X11.
 
 ## pcrecomp upstream findings
 

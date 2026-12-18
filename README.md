@@ -22,9 +22,11 @@ for automated tests.  Alternate display modes V (VGA 640x480), Lores EGA
 `mode_window_smoke.py` on both Windows backends; the reference install lacks
 `lcegaIA`/`monoIA`/`tdygaIA` resources, so those modes use temp `--substitute`
 HCEGAIA copies and are not full gameplay playthroughs.  Verified builds: MSVC
-Release, CMake VS generator, MSYS2
-gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2 builds (headless smoke plus
-WSLg X11/Wayland windows and PulseAudio/dummy/headless audio runs).  Audio
+Release, CMake VS generator, MSYS2 gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2
+builds (headless smoke; WSLg X11/Wayland windows and PulseAudio/dummy/headless
+audio runs; `tools/linux_window_smoke.py` full X11 splash/Help/New Planet/
+setup/simulation/Quit-Discard and WM_DELETE_WINDOW flow with screenshots and
+PulseAudio `RDPSink.monitor` capture of non-silent PC-speaker PCM).  Audio
 output is synthesized through winmm waveOut on Windows or an SDL2 audio
 callback on non-Windows SDL2 builds (silent stub without SDL2): Sound Mode I
 uses the internal PC-speaker square wave, and Sound Modes A/B (AdLib/OPL2 FM),
@@ -54,7 +56,8 @@ SimEarth DOS files pointed to by `SIMEARTH_DIR` / `--game-dir` (default on
 Windows: `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth`).
 On Linux install a compiler, CMake/Ninja, `pkg-config` and `libsdl2-dev` for
 the interactive SDL2 build (or `-DSIMEARTH_USE_SDL2=OFF` for a headless build
-with the silent audio stub).
+with the silent audio stub); install `pulseaudio-utils` (`parec`/`pactl`) for
+the WSLg PulseAudio monitor-capture audio scenario.
 
 ```powershell
 # 1. Lift the resident/overlay code into src/recomp/gen/ (gitignored)
@@ -75,12 +78,21 @@ cmake -S . -B build/sdl -G Ninja ^
 cmake --build build/sdl
 
 # Linux/WSL2 build with CMake + SDL2 dev package (Ubuntu 24.04 WSLg verified,
-# including windowed X11/Wayland and PulseAudio/dummy/headless audio; see
-# docs/TESTING.md)
-cmake -S . -B build/wsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
-cmake --build build/wsl
-python3 tools/smoke_test.py --exe build/wsl/simearth_recomp \
-  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
+# including windowed X11/Wayland, PulseAudio/dummy/headless audio, and the
+# interactive X11 + PCM-capture smoke; see docs/TESTING.md)
+sudo apt-get update && sudo apt-get install -y pulseaudio-utils   # parec/pactl
+cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
+cmake --build build/wsl-sdl -j 24
+cmake -S . -B build/wsl-nosdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=OFF
+cmake --build build/wsl-nosdl -j 24
+GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
+python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
+# WSLg X11 interactive flow + WM_DELETE close + PulseAudio monitor capture
+# (screenshots/log/audio under work/linux_smoke/<scenario>/)
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir "$GAME" --only flow --capture-audio --verbose
 
 # 3. Run
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
@@ -227,6 +239,8 @@ SimEarthRecomp/
     real_mouse_smoke.py    interactive-window real-mouse regression test
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite
     mode_window_smoke.py   interactive display-mode window size/resize/input test
+    linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
+                           PulseAudio monitor PC-speaker capture/measurement
     test_lift_tables.py    unit check for overlay jump-table discovery
   scripts/
     build.ps1              MSVC command-line build (Release optional)

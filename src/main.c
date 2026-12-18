@@ -18,9 +18,11 @@
 #include <stdint.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <direct.h>
 #else
 #include <pthread.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #endif
 #ifdef SIMEARTH_USE_SDL2
 #ifndef SDL_MAIN_HANDLED
@@ -44,6 +46,18 @@ static void platform_exit_process(int code)
     ExitProcess((UINT)code);
 #else
     _exit(code);
+#endif
+}
+
+/* Snapshots, watchdog dumps and dispatch-miss reports all go under work/.
+ * Create it on startup so they still work when the process runs from a fresh
+ * directory without a pre-existing work/ folder (existing directory is fine). */
+static void ensure_work_dir(void)
+{
+#ifdef _WIN32
+    (void)_mkdir("work");
+#else
+    (void)mkdir("work", 0777);
 #endif
 }
 
@@ -905,6 +919,7 @@ int main(int argc, char **argv)
     cpu_init(&cpu);
     g_cpu = &cpu;
     if (cpu_alloc_mem(&cpu) != 0) return 1;
+    ensure_work_dir();
     sim_runtime_set_game_dir(game_dir);
     video_init();
     if (sim_load_image(&cpu, exe_path) != 0) return 1;
