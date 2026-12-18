@@ -326,7 +326,11 @@ void platform_mouse(int *x, int *y, int *buttons)
         mx = g_real_mouse_x; my = g_real_mouse_y; mb = g_real_mouse_b;
     }
 #endif
-    if (g_mouse_ev_n > 0 && !(g_real_mouse_seen)) {
+    int scripted_mouse = 1;
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    if (g_real_mouse_seen) scripted_mouse = 0;
+#endif
+    if (g_mouse_ev_n > 0 && scripted_mouse) {
         unsigned long now = host_elapsed_ms();
         int idx = -1;
         for (int i = 0; i < g_mouse_ev_n; i++) {
