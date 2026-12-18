@@ -1545,7 +1545,9 @@ static int is_video_port(uint16_t port)
 
 uint8_t port_in8(CPU *cpu, uint16_t port)
 {
+    uint8_t snd;
     if (is_video_port(port)) return video_port_in8(cpu, port);
+    if (audio_sound_port_in8(port, &snd)) return snd;
     switch (port) {
         case 0x40:
             if (!g_pit_hi) {
@@ -1572,6 +1574,7 @@ uint8_t port_in8(CPU *cpu, uint16_t port)
 void port_out8(CPU *cpu, uint16_t port, uint8_t val)
 {
     if (is_video_port(port)) { video_port_out8(cpu, port, val); return; }
+    if (audio_sound_port_out8(port, val)) return;
     switch (port) {
         case 0x43:
             if ((val & 0xC0) == 0) { g_pit_counter = pit_counter(); g_pit_hi = 0; }
