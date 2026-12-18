@@ -48,11 +48,13 @@ void sim_terminate(int code) {
 
 static void mouse_poll_callbacks(CPU *cpu);
 static void timer_irq_poll(CPU *cpu);
-static void keyboard_irq_poll(CPU *cpu);
+static void keyboard_irq_poll(CPU *cpu, const char *source);
+static void keyboard_deliver_event(CPU *cpu, uint16_t ax, const char *source);
 static void bios_builtin_vector(CPU *cpu, int vec);
 static void bios_builtin_service(CPU *cpu, int vec);
 static int  kbd_get_blocking(CPU *cpu);
 static void irq_invoke(CPU *cpu, int vec);
+static void runtime_service_polls(CPU *cpu, const char *source);
 
 /* ---- copy-protection answer key ----------------------------------------
  *
@@ -100,15 +102,58 @@ static void copyprotect_autofill(CPU *cpu)
     trace_log("[COPYPROT] q=%u p=%u -> auto-answer '%s'\n", q, p, ans);
 }
 
+/* Loop back-edge interrupt poll.  lift16 emits RECOMP_TICK(cpu) on every
+ * backward branch; when the build defines RECOMP_IRQ it calls recomp_tick()
+ * after this many loop iterations.  Re-arming here (rather than in the header)
+ * keeps the generated-code cost a single decrement/test while letting a guest
+ * spin-wait inside one lifted function still receive timer/keyboard IRQs and
+ * pump the interactive window message queue. */
+#define RECOMP_TICK_BUDGET 8192
+int g_recomp_tick_budget = RECOMP_TICK_BUDGET;
+static unsigned long g_tick_polls;
+static int g_poll_in_progress;
+static int g_in_irq_dispatch;
+
+static int tick_budget(void)
+{
+    static int cached;
+    if (!cached) {
+        const char *s = getenv("SIMEARTH_TICK_BUDGET");
+        int v = s ? atoi(s) : RECOMP_TICK_BUDGET;
+        if (v < 1) v = 1;
+        if (v > 100000000) v = 100000000;
+        cached = v;
+    }
+    return cached;
+}
+
+void recomp_tick(CPU *cpu)
+{
+    g_recomp_tick_budget = tick_budget();
+    if (!cpu) cpu = g_cpu;
+    if (!cpu || cpu->halted) return;
+    if (g_poll_in_progress || g_in_irq_dispatch) return;
+    g_tick_polls++;
+    runtime_service_polls(cpu, "tick");
+}
+
+static void runtime_service_polls(CPU *cpu, const char *source)
+{
+    if (!cpu || cpu->halted || g_poll_in_progress || g_in_irq_dispatch) return;
+    g_poll_in_progress = 1;
+    platform_ui_poll(cpu);
+    if (!cpu->halted) timer_irq_poll(cpu);
+    if (!cpu->halted) mouse_poll_callbacks(cpu);
+    if (!cpu->halted) keyboard_irq_poll(cpu, source);
+    g_poll_in_progress = 0;
+}
+
 #ifdef RECOMP_TRACE
 #define TRACE_RING 4096
 static const char *g_fn_ring[TRACE_RING];
 static unsigned g_fn_pos;
 void recomp_enter(const char *fn) {
-    if (g_cpu) platform_ui_poll(g_cpu);
-    if (g_cpu) timer_irq_poll(g_cpu);
-    if (g_cpu) mouse_poll_callbacks(g_cpu);
-    if (g_cpu) keyboard_irq_poll(g_cpu);
+    if (g_cpu) runtime_service_polls(g_cpu, "enter");
     if (g_cpu && !strcmp(fn, "fn_261CC")) copyprotect_autofill(g_cpu);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
         fprintf(stderr, "[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
@@ -462,6 +507,10 @@ static void lowmem_init(void)
 static unsigned long g_kbd_events, g_kbd_makes, g_kbd_breaks;
 static unsigned long g_kbd_to_bios, g_kbd_consumed;
 static unsigned long g_timer_dispatches;
+static unsigned long g_kbd_from_tick;
+static unsigned long g_irq_unbalanced;
+static unsigned long g_pic_eoi_count, g_pic_eoi_auto;
+static int g_irq_eoi_done;
 
 static void note_vector_dump(void)
 {
@@ -885,7 +934,7 @@ static void dos_int21_impl(CPU *cpu)
             break;
         }
         case 0x0B: {
-            keyboard_irq_poll(cpu);
+            keyboard_irq_poll(cpu, "dos");
             uint16_t key;
             cpu->al = bda_kbd_peek(g_low, &key) ? 0xFF : 0x00;
             break;
@@ -1254,7 +1303,7 @@ static void bios_int16_impl(CPU *cpu)
     uint16_t key;
     if (cpu->ah == 0x01 || cpu->ah == 0x11) {
         /* Peek the BIOS keyboard ring; a peeked key stays until AH=00/10. */
-        keyboard_irq_poll(cpu);
+        keyboard_irq_poll(cpu, "int16");
         if (bda_kbd_peek(g_low, &key)) { cpu->ax = key; cpu->flags &= ~FLAG_ZF; }
         else { cpu->ax = 0; cpu->flags |= FLAG_ZF; }
     } else if (cpu->ah == 0x00 || cpu->ah == 0x10) {
@@ -1515,6 +1564,19 @@ static void bios_builtin_service(CPU *cpu, int vec)
     }
 }
 
+/* Mark the current hardware IRQ acknowledged on the master PIC.  The guest's
+ * chained handlers (and the sound driver's timer ISR) write the ocw2 EOI byte
+ * 0x20 to port 0x20; the built-in old BIOS vectors do the same before iret.
+ * Only the first acknowledgement per dispatched IRQ counts; a handler that
+ * forgets it is auto-acknowledged after return so later IRQs cannot wedge. */
+static void pic_eoi_current(void)
+{
+    if (g_in_irq_dispatch > 0 && !g_irq_eoi_done) {
+        g_irq_eoi_done = 1;
+        g_pic_eoi_count++;
+    }
+}
+
 /* A guest far-call/jmp chain reached a saved built-in vector (F000:E0xx).
  * Execute the ROM-equivalent action and return through the interrupt frame. */
 static void bios_builtin_vector(CPU *cpu, int vec)
@@ -1524,9 +1586,11 @@ static void bios_builtin_vector(CPU *cpu, int vec)
     switch (vec & 0xFF) {
         case 0x08:
             /* Timer tick: BDA 0040:006C is updated by the host tick source. */
+            pic_eoi_current();
             break;
         case 0x09:
             bios_kbd_builtin(cpu);
+            pic_eoi_current();
             break;
         case 0x21:
         case 0x10:
@@ -1556,7 +1620,9 @@ int runtime_dispatch_builtin(CPU *cpu, unsigned seg, unsigned off)
 /* Deliver one hardware IRQ vector by pushing a real-mode interrupt frame
  * (FLAGS, CS, IP-sentinel) and running the guest vector or built-in handler.
  * The caller's complete CPU state is restored afterwards; handler memory and
- * I/O side effects persist, like an interrupt that saved/restored all regs. */
+ * I/O side effects persist, like an interrupt that saved/restored all regs.
+ * Nested polling is suppressed while the handler runs (IRQ entry clears IF,
+ * and the guest handlers keep interrupts disabled in this model). */
 static void irq_invoke(CPU *cpu, int vec)
 {
     uint16_t off, seg;
@@ -1568,12 +1634,28 @@ static void irq_invoke(CPU *cpu, int vec)
     push16(cpu, saved.cs);
     push16(cpu, 0xFFFF);
     cpu->flags = (uint16_t)(pushed_flags & ~FLAG_IF);
+    int prev_eoi = g_irq_eoi_done;
+    g_irq_eoi_done = 0;
+    g_in_irq_dispatch++;
     if (is_bios_builtin(seg, off)) bios_builtin_vector(cpu, vec);
     else recomp_dispatch(cpu, seg, off);
+    g_in_irq_dispatch--;
+    if (!g_irq_eoi_done) {
+        g_pic_eoi_auto++;
+        if (g_pic_eoi_auto <= 8)
+            trace_log("[PIC] missing EOI for IRQ%02X (auto-ack)\n", vec & 0xFF);
+    }
+    g_irq_eoi_done = prev_eoi;
+    /* The handler must consume the interrupt frame (iret or built-in chain). */
+    if (cpu->sp != saved.sp) {
+        g_irq_unbalanced++;
+        trace_log("[IRQ%02X] stack imbalance sp=%04X expected=%04X\n",
+                  vec & 0xFF, cpu->sp, saved.sp);
+    }
     *cpu = saved;
 }
 
-static void keyboard_deliver_event(CPU *cpu, uint16_t ax)
+static void keyboard_deliver_event(CPU *cpu, uint16_t ax, const char *source)
 {
     uint8_t scan = (uint8_t)(ax >> 8);
     uint16_t seg, off, peek;
@@ -1582,8 +1664,10 @@ static void keyboard_deliver_event(CPU *cpu, uint16_t ax)
     ivt_get_raw(0x09, &seg, &off);
     g_kbd_events++;
     if (scan & 0x80) g_kbd_breaks++; else g_kbd_makes++;
-    trace_log("[IRQ09] %s scan=%02X ascii=%02X vec=%04X:%04X\n",
-              (scan & 0x80) ? "break" : "make", scan & 0x7F, g_kbd_ascii, seg, off);
+    if (source && !strcmp(source, "tick")) g_kbd_from_tick++;
+    trace_log("[IRQ09] %s scan=%02X ascii=%02X vec=%04X:%04X src=%s\n",
+              (scan & 0x80) ? "break" : "make", scan & 0x7F, g_kbd_ascii,
+              seg, off, source ? source : "?");
     irq_invoke(cpu, 0x09);
     if (!(scan & 0x80)) {
         if (bda_kbd_peek(g_low, &peek)) g_kbd_to_bios++;
@@ -1591,13 +1675,13 @@ static void keyboard_deliver_event(CPU *cpu, uint16_t ax)
     }
 }
 
-static void keyboard_irq_poll(CPU *cpu)
+static void keyboard_irq_poll(CPU *cpu, const char *source)
 {
     if (g_kbd_irq_busy || !cpu) return;
     g_kbd_irq_busy = 1;
     uint16_t ax;
     while (!cpu->halted && platform_next_key_event(&ax))
-        keyboard_deliver_event(cpu, ax);
+        keyboard_deliver_event(cpu, ax, source);
     g_kbd_irq_busy = 0;
 }
 
@@ -1606,13 +1690,13 @@ static void keyboard_irq_poll(CPU *cpu)
 static int kbd_get_blocking(CPU *cpu)
 {
     for (;;) {
-        keyboard_irq_poll(cpu);
+        keyboard_irq_poll(cpu, "block");
         uint16_t key;
         if (bda_kbd_pop(g_low, &key)) return (int)key;
         int ev = platform_wait_key();
         if (g_kbd_irq_busy) continue;
         g_kbd_irq_busy = 1;
-        keyboard_deliver_event(cpu, (uint16_t)ev);
+        keyboard_deliver_event(cpu, (uint16_t)ev, "wait");
         g_kbd_irq_busy = 0;
     }
 }
@@ -1794,8 +1878,12 @@ void port_out8(CPU *cpu, uint16_t port, uint8_t val)
             if (trace_enabled() && g_speaker_trace_count++ < 40)
                 trace_log("[PIT] port61=%02X\n", val);
             break;
-        case 0x20: case 0x21: case 0xA0: case 0xA1: case 0x64:
-            break; /* PIC/keyboard: accepted silently */
+        case 0x20:
+            /* Master PIC OCW2: 0x20 (bit5) is the EOI command. */
+            if (val & 0x20) pic_eoi_current();
+            break;
+        case 0x21: case 0xA0: case 0xA1: case 0x64:
+            break; /* PIC mask/slave/keyboard: accepted silently */
         /* AdLib / Sound Blaster-Covox / Tandy-PSG ports: harmless stubs. */
         case 0x388: case 0x389:
         case 0x220: case 0x221: case 0x222: case 0x223:
@@ -2146,9 +2234,11 @@ void runtime_report(CPU *cpu)
     for (int i = 0; i < 0x40; i++) if (g_m_fn[i]) fprintf(stderr, " %02X=%d", i, g_m_fn[i]);
     fprintf(stderr, "\n");
     fprintf(stderr, "[IRQ] timer_dispatches=%lu kbd_events=%lu make=%lu break=%lu "
-            "to_bios=%lu consumed=%lu\n",
+            "to_bios=%lu consumed=%lu kbd_from_tick=%lu tick_polls=%lu "
+            "pic_eoi=%lu eoi_auto=%lu unbalanced=%lu\n",
             g_timer_dispatches, g_kbd_events, g_kbd_makes, g_kbd_breaks,
-            g_kbd_to_bios, g_kbd_consumed);
+            g_kbd_to_bios, g_kbd_consumed, g_kbd_from_tick, g_tick_polls,
+            g_pic_eoi_count, g_pic_eoi_auto, g_irq_unbalanced);
     (void)cpu;
 }
 

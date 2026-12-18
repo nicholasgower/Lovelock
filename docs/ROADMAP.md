@@ -9,8 +9,8 @@ machine, with no emulator and no DOSBox — and prove the lift is faithful.
 core game.  The lifted game boots, plays through New Planet setup and a running
 simulation, saves/loads planets and exits cleanly through DOS.  Remaining open
 items are real Linux desktop/macOS validation, other audio/display modes,
-broader manual playtest of every scenario/tool, and asynchronous INT 09h
-dispatch.  See the implementation status section below and `docs/STATUS.md`,
+and broader manual playtest of every scenario/tool.  See the implementation
+status section below and `docs/STATUS.md`,
 `docs/ANATOMY.md`, `docs/LIFT.md`, `docs/TESTING.md`, `docs/PLAYTEST.md`,
 `docs/CONFORMANCE.md` for the evidence behind each item.
 
@@ -31,7 +31,7 @@ summary and docs/STATUS.md are current.)
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
 | 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,386 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 15/15 scripted playtests, 4 DOSBox conformance scenarios with issues=none; broader manual QA remains |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 18/18 scripted playtests, 4 DOSBox conformance scenarios with issues=none; broader manual QA remains |
 | 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS, broader QoL and long-term enhancement framework (6.1) remain |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
@@ -79,12 +79,13 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
 - [x] Save Planet writes complete `test.pla` (40,987 bytes) in process cwd;
   Load Planet enumerates `.PLA` files, opens and resumes simulation; File ->
   Quit exits cleanly through DOS with code 0.
-- [x] Playtest suite `tools/playtest.py`: 15 scenarios, 0 failures, including
+- [x] Playtest suite `tools/playtest.py`: 18 scenarios, 0 failures, including
   New Planet, all 8 built-in scenario planets, Experimental/Average/Hard/Easy
   controls, Save/Save As/Load round-trips, PCX Snapshot (one/four files),
-  in-game control/tool sweep, and clean Quit.  Real OS input on Win32/SDL2
-  windows is covered by `real_window_smoke.py`/`real_mouse_smoke.py`, config/
-  resource errors by `error_config_test.py`, and sound modes by `audio_test.py`.
+  in-game control/tool sweep, keyboard/INT 09h async dispatch, and clean Quit.
+  Real OS input on Win32/SDL2 windows is covered by
+  `real_window_smoke.py`/`real_mouse_smoke.py`, config/resource errors by
+  `error_config_test.py`, and sound modes by `audio_test.py`.
 - [x] DOSBox conformance harness `tools/conformance.py`: 4 scenarios captured
   and compared; all recomp logs report `issues=none` after promoting `27180`.
   Whole-frame exact 64-79% due randomized no-game terrain; static chrome
@@ -115,9 +116,14 @@ Still open (honest remaining work toward full exit gates):
   Scenario planets, difficulty/Experimental toggles, Save As/Snapshot, in-game
   control sweep, config/resource errors and real Win32/SDL2 window input are
   now scripted.
-- [ ] Guest-installed INT 09h keyboard ISR asynchronous dispatch (INT 08h
-  timer hook is dispatched from `timer_irq_poll`; observed input polls INT
-  16h/33h).
+- [x] Guest-installed INT 09h keyboard ISR asynchronous dispatch: virtual
+  IVT/BDA model, guest hook `1692:071A` invoked as a hardware IRQ with a real
+  IRET stack frame, PIC EOI accounting and chaining to built-in `F000:E009`;
+  delivered from `recomp_enter`, blocking waits and `recomp_tick` loop
+  back-edges (`RECOMP_IRQ`/`RECOMP_TICK`) so spin-waits still poll key/timer
+  IRQs and pump `platform_ui_poll`.  Covered by `keyboard_events` and
+  `int09_async` in `tools/playtest.py` plus `tools/smoke_test.py` (see
+  `docs/IRQ.md`).
 - [ ] Deterministic state/save differential and tighter conformance threshold
   (e.g. fixed map seed or static-chrome-only metric).
 - [ ] Public CI cannot lift/build/smoke without user-supplied game files; local

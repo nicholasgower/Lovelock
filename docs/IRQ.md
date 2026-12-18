@@ -97,10 +97,30 @@ space, F1, letters etc. via the table at `DS:9643` and jump table at
 INT 16h.  This is exactly the PC behavior: hotkeys are consumed by the game
 hook, normal characters/Enter pass through to INT 16h.
 
-The runtime delivers keyboard events as hardware INT 09h IRQs in
-`keyboard_irq_poll()` from `recomp_enter` (and when a blocking keyboard read
-needs a key):
+The runtime delivers keyboard events as hardware INT 09h IRQs through the
+shared `runtime_service_polls()` path.  It is called from `recomp_enter` at
+lifted-function entry, from `recomp_tick()` on lifted loop back-edges
+(`RECOMP_TICK(cpu)` emitted by lift16; enabled by defining `RECOMP_IRQ` in both
+Win32 and CMake builds, budget 8192 iterations, re-armed in `recomp_tick`;
+`SIMEARTH_TICK_BUDGET=<n>` is a test override), and directly when a blocking
+keyboard read, INT 16h peek or DOS AH=0Bh needs a key.  The poll order is
+`platform_ui_poll` (window message pump), timer IRQ, mouse callback, keyboard
+IRQ.  A reentrancy guard suppresses nested polling while an IRQ handler runs,
+so guest handlers cannot recursively inject events into themselves.  The same
+loop-back hook keeps the interactive window message pump alive during guest
+spin-wait loops that stay inside one lifted function.
 
+- `irq_invoke()` pushes a real-mode interrupt frame (`FLAGS`, `CS`, sentinel
+  `IP=0xFFFF`), clears IF, dispatches the guest IVT vector or built-in
+  handler, and restores the caller's CPU state.  It checks the guest SP after
+  the handler consumes the frame (`unbalanced=0` in the report; a warning is
+  traced if not).  The guest hook's `iret` or its far-call/jump chain to the
+  saved built-in `F000:E009` consumes the frame exactly once.
+- Master-PIC EOI is modeled for the IRQ0/IRQ1 handlers: a guest `out 0x20`
+  OCW2 EOI (the sound timer handler writes `0x20`) or the built-in old BIOS
+  vector acknowledges the current dispatch once (`pic_eoi`); if a handler
+  omits EOI the runtime auto-acknowledges after return (`eoi_auto`) so later
+  IRQs cannot wedge.  Both are reported in the final `[IRQ]` line.
 - Host input is normalized to BIOS AX form `scan<<8 | ascii`; releases are
   encoded as `(scan | 0x80) << 8`.  Scripted `SIMEARTH_KEYS` events become a
   make followed by a synthetic break after `SIMEARTH_KEY_HOLD` ms (default 50,
@@ -111,6 +131,12 @@ needs a key):
 - Built-in BDA insertion gives INT 16h and DOS console reads one consistent
   keyboard ring; INT 16h AH=00/01/10/11 pop/peek the ring, AH=02/12 return BDA
   shift state.  `SIMEARTH_KEY_PERIOD` still controls scripted key cadence.
+- Trace lines include the poll origin, e.g.
+  `[IRQ09] make scan=1C ascii=0D vec=1692:071A src=tick` (sources: `enter`,
+  `tick`, `block`, `wait`, `int16`, `dos`), and the final summary is
+  `[IRQ] timer_dispatches=... kbd_events=... make=... break=... to_bios=...
+  consumed=... kbd_from_tick=... tick_polls=... pic_eoi=... eoi_auto=...
+  unbalanced=...`.
 
 ## 4. Lift changes and counts
 
@@ -155,12 +181,40 @@ Results:
 - `py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .` remains
   clean.
 
+### Loop back-edge asynchronous dispatch verification (2026-12-18)
+
+`RECOMP_IRQ` is now defined by `CMakeLists.txt` and `scripts/build.ps1` so
+lifted loop back-edges reach `recomp_tick()`; `runtime_service_polls()` also
+runs `platform_ui_poll()` from there.  Current results (Windows MSVC Release):
+
+- `tools/smoke_test.py`: `SMOKE OK`; scripted Enter logs
+  `[IRQ09] make scan=1C ascii=0D vec=1692:071A src=enter` plus its break;
+  summary `timer_dispatches=72 kbd_events=2 make=1 break=1 to_bios=1
+  consumed=0 kbd_from_tick=0 tick_polls=1542 pic_eoi=74 eoi_auto=0
+  unbalanced=0`, 0 dispatch misses/unhandled services/ports.
+- `tools/playtest.py --jobs 8`: 18/18 scenarios pass in ~56 s.
+  `keyboard_events` (10 keys, 20 IRQ09 events) reports `make=10` with
+  `to_bios=8 consumed=2`, `pic_eoi=201`, `unbalanced=0`, all events
+  dispatched to guest hook `1692:071A`.
+- New `int09_async` scenario runs with `SIMEARTH_TICK_BUDGET=1` and keys timed
+  during idle guest loops (Enter x2 + 20 non-command keys): 44 IRQ09 events,
+  12-14 delivered through `src=tick` (`kbd_from_tick` matches, `tick_polls`
+  ~43-44M), `to_bios=16 consumed=6`, `pic_eoi=188` (= 44 keyboard + 144 timer
+  IRQs), `eoi_auto=0`, `unbalanced=0`, 0 misses/unhandled; map unchanged by
+  non-command keys (diff ~183 px).
+- EOI accounting matches every IRQ dispatch (sound timer handler writes
+  `out 0x20,0x20`; keyboard handler chains to built-in `F000:E009` which
+  acknowledges), with no auto-EOI needed on normal paths.
+
 ## 6. Remaining limits / intentional differences
 
-- Hardware interrupts are dispatched synchronously on the main thread at
-  lifted-function boundaries (`recomp_enter` / blocking input), not from a
-  separate asynchronous CPU context.  This matches the existing timer/mouse
-  model; instruction-level latency differs from DOSBox.
+- Hardware interrupts are dispatched cooperatively on the main thread at
+  lifted-function boundaries (`recomp_enter`), every 8192 loop back-edges
+  (`recomp_tick`, overridable with `SIMEARTH_TICK_BUDGET` for tests), and
+  blocking input waits; this is not a separate preemptive CPU thread, so
+  instruction-level latency still differs from DOSBox.  Nested IRQ polling is
+  suppressed while a handler runs.  This matches the existing timer/mouse
+  model.
 - Keys enter through host normalization to `scan<<8|ascii`; raw set-1
   translation, typematic repeat, and `E0` extended prefixes are not synthesized
   for scripted keys (SDL/Win32 arrow/function keys use their single-byte scan

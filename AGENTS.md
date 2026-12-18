@@ -67,9 +67,9 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 15 scenarios
-passed in ~56 s with 8 workers on this 16-core/24-thread host (337 s
-sequential); `--only name1,name2 --verbose` runs a subset.
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 19 scenarios
+pass in ~56 s with 8 workers on this 16-core/24-thread host (337 s sequential
+for the original 15); `--only name1,name2 --verbose` runs a subset.
 
 CMake also works: `cmake -S . -B build/cmake` then
 `cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator,
@@ -119,11 +119,12 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
 
 ## Current state
 
-- Lifts resident + overlay code: 1,386 functions (1,088 resident + 298
-  overlay) across 19 chunks, 0 lift errors, 78 overlay thunks overridden, 10
+- Lifts resident + overlay code: 1,551 functions (1,252 resident + 299
+  overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 5
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`
-  (including Sound Mode C/T ISRs `23388`/`234D0`).
+  (including Sound Mode C/T ISRs `23388`/`234D0`, Save As helper `26212`,
+  and Globe closure/tail seeds `2812B`, `27DA7`, `0E086`).
 - Error/config hardening: pre-boot validation rejects missing/truncated
   `*.OVL` and `SHARED`/`HCEGAIA` `.DAT`/`.NDX` with clear errors and exit 1;
   guest DOS exit codes propagate to host status; writes/deletes stay
@@ -149,9 +150,25 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
 - DOS file I/O: safe cwd-only writes/deletes (never touch original game dir),
   unbuffered file writes and close-all-on-termination so DOS-style saves keep
   their tail bytes, INT 21h 3Bh/4Eh/4Fh chdir/find-first/find-next.
+- Guest interrupts / keyboard: virtual IVT/BDA (`0000..04FF`) with built-in
+  old BIOS vectors `F000:E0xx`; hardware IRQs invoked with real FLAGS/CS/IP
+  frames and caller CPU-state save/restore.  Guest INT 09h hook `1692:071A`
+  (hotkey table + chain to built-in `F000:E009` BDA insertion) runs on key
+  events from `recomp_enter`, blocking waits and `recomp_tick` loop back-edge
+  polling (`RECOMP_IRQ` defined; default budget 8192; `SIMEARTH_TICK_BUDGET`
+  test override).  `runtime_service_polls` pumps `platform_ui_poll` too, and
+  guards against nested polling inside IRQ handlers.  Master PIC EOI is
+  counted (`out 0x20`/OCW2 or built-in old vector, auto-EOI fallback reported
+  as `eoi_auto`), and `irq_invoke` checks stack balance (`unbalanced`).  Trace
+  `[IRQ09] ... src=enter|tick|block|wait|int16|dos`; summary `[IRQ]` reports
+  `kbd_from_tick`/`tick_polls`/`pic_eoi`/`eoi_auto`/`unbalanced`.  Playtests
+  `keyboard_events` + `int09_async` cover 20/44 guest-hook events, loop-tick
+  delivery, BDA accounting and 0 misses; `tools/smoke_test.py` checks the
+  guest hook line and EOI/stack consistency.
 - Scripted input: `SIMEARTH_KEYS` (`1c0d` etc), `SIMEARTH_KEY_PERIOD`,
   `SIMEARTH_KEY_SCRIPT="ms:key;..."`, `SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."`,
   `SIMEARTH_SNAP_SCRIPT="ms:name;..."`, `SIMEARTH_SNAP_MS`,
+  `SIMEARTH_TICK_BUDGET` (loop-poll budget override, default 8192),
   `SIMEARTH_WATCHDOG`, `SIMEARTH_TRACE`, `SIMEARTH_MEMDUMP`.
 - Interactive window: SDL2 backend (`SIMEARTH_USE_SDL2`, verified with MSYS2
   gcc + Ninja and Linux/WSL2 builds) and Win32 GDI fallback for MSVC;
@@ -178,8 +195,8 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   live port/ISR cases plus 20 deterministic offline synth checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
 - Verification today: smoke passes 0 misses; audio_test 14 live + 20 offline
-  checks pass; playtest 15/15 scenarios pass
-  (new-game, save/load, clean quit); conformance all 4 scenarios have
+  checks pass; playtest 19/19 scenarios pass (new-game, save/load,
+  keyboard/INT09 async, clean quit); conformance all 4 scenarios have
   `issues=none` (whole-frame exact 64-79% because no-game map is randomized;
   static chrome 80-99%); video_selftest 176 checks; mode_test all cases;
   audit_repo clean; pcrecomp cpu_selftest 217/217; difftest16 146/146.
@@ -225,9 +242,9 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   (all 8 scenario planets, Experimental/Average/Hard toggles, Save As,
   PCX Snapshot, in-game controls, config/resource errors and real
   Win32/SDL2 window input are scripted; deeper gameplay/palette/overwrite
-  paths remain); INT 09
-  keyboard ISR asynchronous dispatch (INT 08 timer ISR is dispatched from
-  `timer_irq_poll`; observed input polls INT 16/33).
+  paths remain); hardware IRQs remain cooperative on the main thread at
+  function entries/loop back-edges rather than a separate preemptive CPU
+  thread (instruction-level latency differs from DOSBox).
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/ANATOMY.md`, `docs/LIFT.md`, `docs/VIDEO.md`,
   `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`

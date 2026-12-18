@@ -103,6 +103,10 @@ def main() -> int:
     need("[PIT] port61=23" in text and "ch2 divisor=4096" in text,
          "PC speaker driver did not initialize")
     need("[INPUT] key 1C0D" in text, "scripted Enter key was not delivered")
+    need("[IRQ09] make scan=1C ascii=0D vec=1692:071A" in text,
+         "scripted Enter did not invoke guest INT 09h hook")
+    need("[IRQ] " in text and "unbalanced=0" in text and "eoi_auto=0" in text,
+         "IRQ summary missing guest-handler stack/EOI consistency")
     need("[INPUT] mouse 190,300 buttons=1" in text,
          "scripted mouse click on view icon was not delivered")
     need("run-time error" not in text and "stack overflow" not in text,

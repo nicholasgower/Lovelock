@@ -16,9 +16,10 @@ Scenarios run in isolated per-scenario directories and are executed in
 parallel by default (`--jobs`, default `min(8, cpu_count//2)`; `--jobs 1`
 sequential).  The multi-run `save_as_edges` and `snapshot_edges` scenarios also
 run their subruns in parallel when `--jobs > 1`.  On the 16-core/24-thread
-host all 18 scenarios pass in **~57 s** with `--jobs 8` (the original
+host all 19 scenarios pass in **~56 s** with `--jobs 8` (the original
 15-scenario suite took 337 s at `--jobs 1`; `window_globe` adds the real
-Globe open/animate/close path).  Run a subset or show detailed metrics with:
+Globe open/animate/close path and `int09_async` covers loop-back-edge
+keyboard IRQ delivery).  Run a subset or show detailed metrics with:
 
 ```powershell
 py -3.14 tools/playtest.py --jobs 8
@@ -36,6 +37,7 @@ nonblack samples ~5265, 0 dispatch misses, `SMOKE OK`).
 | `SIMEARTH_SNAP_SCRIPT="ms:name;..."` | Writes a named snapshot `work/snap_<name>.bmp` in the process cwd. |
 | `SIMEARTH_MOUSE_SCRIPT` | Up to 256 timed events `ms:x:y:buttons` (left click = press `1`, release `0`).  Menus use press-drag-release (see below). |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | Periodic key list for simpler scenarios. |
+| `SIMEARTH_TICK_BUDGET` | Optional loop-back-edge poll budget override (default 8192; `int09_async` uses 1 to exercise `src=tick` delivery deterministically). |
 | `SIMEARTH_TRACE=1` | Logs delivered inputs, DOS file operations, copy-protection auto-answers and dispatch misses. |
 
 Each playtest scenario runs in its own directory under `work/playtest/` so
@@ -94,7 +96,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **18 scenarios, 0 failures** (~57 s with `--jobs 8`).  Every scenario checks the boot
+Full suite: **19 scenarios, 0 failures** (~56 s with `--jobs 8`).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -107,7 +109,8 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `right_buttons` | Click Edit (583,294), Globe (583,306), Info (583,320) | Three distinct screen states, each transition >1500 px; Info shows a compact panel (~5k px). | PASS |
 | `menu_titles` | Press-hold each of File/Windows/Models/Graphs/Options/Speed, snapshot while held, release on title | Dropdowns appear while held and close on release.  Held diffs (logical): File 7850, Windows 6000, Models 2149, Graphs 1145, Options 12552, Speed 4933; six distinct hashes; closed diff 183 px (cursor).  Matches DOSBox hold/release behavior. | PASS |
 | `window_globe` | Windows -> Globe press-drag-release (80,55), wait for animation frame, click Globe title-bar close gadget (209,103) | Globe window opens (diff ~59.8k px), stays responsive and animates (frame diff ~20.8k px), closes (close diff ~56.7k px) back to the main Terrain Map (return diff ~8.9k px, stable diff 0); no misses/unhandled services/errors and `0 missed this run`.  This path previously froze on unpromoted MBF callbacks (`2812B`/`27DA7`), GLOBE far helper `0E086` and jump-table arm `0E1B5`. | PASS |
-| `keyboard_events` | Enter x2, `1`, Down, Esc, Space, `e`, `q`, F1, Tab | All 10 keys delivered; no misses; map unchanged by non-command keys. | PASS |
+| `keyboard_events` | Enter x2, `1`, Down, Esc, Space, `e`, `q`, F1, Tab | All 10 keys delivered; each make/break invokes guest hook `1692:071A` (20 `[IRQ09]` events, `to_bios=8 consumed=2`, `pic_eoi=201`, `unbalanced=0`); no misses; map unchanged by non-command keys. | PASS |
+| `int09_async` | Enter x2 then 20 non-command keys timed during idle guest loops, with `SIMEARTH_TICK_BUDGET=1` | Guest INT 09h hook sees 44 events (22 make/22 break), 12-14 delivered via loop back-edge poll `src=tick` (`kbd_from_tick` matches, `tick_polls` ~43-44M); `to_bios=16 consumed=6`; `pic_eoi=188` (44 kbd + 144 timer), `eoi_auto=0`, `unbalanced=0`; 0 misses/unhandled; map diff ~183 px. | PASS |
 | `titlebar_zoom` | Click Earth/Map title bar (50,29) | Switches to zoomed terrain view (~62k px diff), stable after settle. | PASS |
 | `file_actions` | File -> New Planet press-drag -> copy-protection Continue -> Easy/Random -> Geologic -> Begin -> intro dismiss | `[COPYPROT]` auto-answer logged; question dialog diff 27285, New Planet setup 118015, name/time dialog 81031, time-scale click 187, intro 92888, simulation 101016, simulation clock/map advance 86199; simulation uses 14 colours. | PASS |
 | `planets` | Each of the 8 built-in scenario choices (Random Planet, Aquarium, Stag Nation, Earth Cambrian, Earth Modern, Mars, Venus, Daisyworld), then Enter to close scenario Help | All 8 start cleanly with 0 misses/errors; Help -> simulation diffs 57k-93k px (13-16 colours); catches the SIM.OVL switch/thunk paths (`122BB`, `023CE`, `0D989`..`0D99B`, `2EC56`..`2EC87`, `2DBE0`..`2DBFA`). | PASS |
@@ -205,6 +208,23 @@ or files are committed.
 - **Copy protection** asks public Appendix C planetary values; clicking
   Continue empty only works on the pre-patched EXE in the reference install.
   The recomp's auto-answer table handles both patched and unmodified copies.
+
+## INT 09h async dispatch regression coverage (2026-12-18)
+
+`tools/playtest.py` now verifies both the normal key flow and the loop
+back-edge path:
+
+- `keyboard_events` asserts every key's make/break trace goes to the
+  guest-installed INT 09h hook (`vec=1692:071A`), checks the final `[IRQ]`
+  summary (`to_bios + consumed == make`, `unbalanced=0`, `eoi_auto=0`,
+  `pic_eoi` covers IRQ dispatches), and still checks map stability.
+- `int09_async` sets `SIMEARTH_TICK_BUDGET=1` so `recomp_tick` runs on
+  lifted loop back-edges, asserts at least one `[IRQ09] ... src=tick` event
+  (observed 12-14 of 44), `kbd_from_tick >= 1`, `tick_polls > 0`, exact BDA
+  accounting, both hotkey-consumed and BIOS-ring keys, PIC EOI coverage with
+  `eoi_auto=0`, `unbalanced=0`, and 0 dispatch misses/unhandled INT/ports.
+- `tools/smoke_test.py` additionally asserts the guest INT 09h hook line and
+  `unbalanced=0`/`eoi_auto=0` in the IRQ summary.
 
 ## Remaining untested / known gaps
 
