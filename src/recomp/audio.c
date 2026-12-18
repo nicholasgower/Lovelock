@@ -17,6 +17,7 @@
 static volatile int g_speaker_on;
 static volatile unsigned g_speaker_freq = 291;
 static int g_audio_ready;
+static int g_audio_backend_ok;   /* backend opened; kept after shutdown for reporting */
 
 #define AUDIO_SR        44100u
 #define AUDIO_NSAMP     512u
@@ -107,6 +108,7 @@ void audio_init(void)
         return;
     }
     g_audio_ready = 1;
+    g_audio_backend_ok = 1;
     g_quit = 0;
     memset(g_wh, 0, sizeof g_wh);
     memset(g_busy, 0, sizeof g_busy);
@@ -140,6 +142,7 @@ void audio_shutdown(void)
 #include <SDL.h>
 
 static SDL_AudioDeviceID g_dev;
+static char g_sdl_audio_driver[32];
 
 static void SDLCALL audio_sdl_callback(void *userdata, Uint8 *stream, int len)
 {
@@ -171,8 +174,14 @@ void audio_init(void)
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return;
     }
+    const char *drv = SDL_GetCurrentAudioDriver();
+    snprintf(g_sdl_audio_driver, sizeof g_sdl_audio_driver, "%s",
+             drv && *drv ? drv : "unknown");
+    trace_log("[AUDIO] SDL audio opened driver=%s freq=%d channels=%u\n",
+              g_sdl_audio_driver, have.freq, (unsigned)have.channels);
     g_phase = 0.0;
     g_audio_ready = 1;
+    g_audio_backend_ok = 1;
     SDL_PauseAudioDevice(g_dev, 0);
 }
 
@@ -195,13 +204,19 @@ void audio_shutdown(void) { }
 void audio_report(void)
 {
     if (!trace_enabled()) return;
-    fprintf(stderr, "[AUDIO] backend=%s speaker=%s freq=%u\n",
+    fprintf(stderr, "[AUDIO] backend=%s",
 #ifdef _WIN32
-            g_audio_ready ? "winmm" : "silent",
+            g_audio_backend_ok ? "winmm" : "silent"
 #elif defined(SIMEARTH_USE_SDL2)
-            g_audio_ready ? "sdl2" : "silent",
+            g_audio_backend_ok ? "sdl2" : "silent"
 #else
-            "silent",
+            "silent"
 #endif
+    );
+#if defined(SIMEARTH_USE_SDL2) && !defined(_WIN32)
+    if (g_audio_backend_ok && g_sdl_audio_driver[0])
+        fprintf(stderr, " driver=%s", g_sdl_audio_driver);
+#endif
+    fprintf(stderr, " speaker=%s freq=%u\n",
             g_speaker_on ? "on" : "off", g_speaker_freq);
 }

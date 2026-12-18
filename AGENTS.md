@@ -111,12 +111,20 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   static chrome 80-99%); video_selftest 176 checks; mode_test all cases;
   audit_repo clean; pcrecomp cpu_selftest 217/217; difftest16 146/146.
 - Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
-  SDL2 2.30): SDL2 and no-SDL headless smoke tests pass with 0 misses and a
-  13-colour snapshot; SDL2 dummy video/audio runs initialize `backend=sdl2`.
-  Real Linux desktop display/audio and macOS are still unverified.
-- Known unfinished roadmap items: real Linux desktop/macOS runtime validation;
-  alternate display modes (HAL smoke-tested via `mode_test.py`, not fully
-  playtested; some log known misses); other audio modes (AdLib/SB/Covox);
+  SDL2 2.30 with live WSLg X11/Wayland/PulseAudio): SDL2 and no-SDL headless
+  smoke tests pass with 0 misses and a 13-colour snapshot; SDL2 windowed
+  X11/Wayland runs create the 1280x700 window and pass scripted input and
+  SDL-queued Enter + XTEST click with 0 misses; real PulseAudio `RDP Sink`,
+  SDL dummy video/audio, headless `SIMEARTH_AUDIO=1` (`backend=sdl2
+  driver=...`), and ALSA-failure silent fallback verified; clean window close
+  reports the real audio backend.  Physical Linux desktop/audio hardware and
+  macOS are still unverified; WSLg has no X input focus so XTEST keyboard
+  injection was not possible (Enter verified via XSendEvent through SDL).
+  Details in `docs/TESTING.md`.
+- Known unfinished roadmap items: physical Linux desktop/audio hardware and
+  macOS runtime validation; alternate display modes (HAL smoke-tested via
+  `mode_test.py`, not fully playtested; some log known misses); other audio
+  modes (AdLib/SB/Covox);
   broader manual QA of gameplay tools/layers, Save As/Snapshot and edge cases
   (all 8 scenario planets and Experimental/Average/Hard toggles are scripted);
   INT 09
