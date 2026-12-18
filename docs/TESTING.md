@@ -252,7 +252,12 @@ GDI and MSYS2 gcc SDL2 windows:
 | `resize` | 19 probes; initial client 1920x1050; resized to ~480x263, 960x525 and 520x285 while capturing the resized client; real File -> New Planet drag mapped correctly at 480 width; a zero-delay (`hold=0`) Continue click mapped at 960x525 width hit copy-protection (diff 17.5k, regression for the edge-queue fix); setup clicks mapped at 520 width through running simulation (diffs 28 / 4.3k / 12 / 4.1k / 5.0k); real OS title-bar close button click exited cleanly code 0; ~11 s |
 | `modal_close` | 3 probes; opened the copy-protection modal loop and posted `WM_CLOSE`; exited cleanly code 0 without clicking Continue; ~5 s |
 
-All four scenarios total ~42.5 s per build and pass the common log checks:
+`real_window_smoke.py` defaults to `--time-scale 4` (`SIMEARTH_TIME_SCALE=4`
+for the guest BIOS/INT 08 clock) with settle sleeps shortened 2x; all four
+scenarios total **~23 s per build** in that mode (~42.5 s at `--time-scale 1`).
+The table above records the original real-time pass; the accelerated runs
+produce the same state/capture checks.  All four scenarios pass these common
+log checks:
 no `[INPUT]` scripted timeline markers, real `[IRQ09]` make/break events
 delivered, dispatch-miss report `0 missed this run`, no unhandled
 INT/DOS/port/CRT errors, no watchdog firing, and `lifted program terminated via

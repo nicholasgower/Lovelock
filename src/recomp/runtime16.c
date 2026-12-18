@@ -201,13 +201,30 @@ unsigned long host_elapsed_ms(void)
 }
 
 static unsigned long g_last_ticks;
+static int g_time_scale = 0;
+
+/* Optional automated-test acceleration: SIMEARTH_TIME_SCALE=N advances the
+ * guest BIOS/INT 08 timer clock N times faster than wall time (1 = normal).
+ * Host scripted-input timing and real-window sleeps stay on wall time. */
+static int time_scale(void)
+{
+    if (g_time_scale <= 0) {
+        const char *s = getenv("SIMEARTH_TIME_SCALE");
+        int v = s ? atoi(s) : 1;
+        if (v < 1) v = 1;
+        if (v > 32) v = 32;
+        g_time_scale = v;
+    }
+    return g_time_scale;
+}
+
 unsigned long vga_ticks(void)
 {
-    /* 18.2 Hz BIOS ticks since boot, derived from wall time */
+    /* 18.2 Hz BIOS ticks since boot, derived from wall time (scaled in tests) */
     static unsigned long t0;
     unsigned long now = host_ms();
     if (!t0) t0 = now;
-    return (unsigned long)(((now - t0) * 1193ULL) / 65536ULL);
+    return (unsigned long)(((now - t0) * 1193ULL * (unsigned)time_scale()) / 65536ULL);
 }
 
 unsigned long sim_int_calls(int vec) { return g_int_calls[vec & 0xFF]; }
@@ -1239,7 +1256,8 @@ static void timer_irq_poll(CPU *cpu)
     if (g_timer_irq_last == 0) { g_timer_irq_last = now; return; }
     if (now == g_timer_irq_last) return;
     unsigned long ticks = now - g_timer_irq_last;
-    if (ticks > 4) { ticks = 4; g_timer_irq_last = now - ticks; }
+    unsigned long max_ticks = 4UL * (unsigned long)time_scale();
+    if (ticks > max_ticks) { ticks = max_ticks; g_timer_irq_last = now - ticks; }
     while (ticks--) {
         g_timer_irq_last++;
         g_timer_irq_busy = 1;

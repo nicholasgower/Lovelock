@@ -34,6 +34,11 @@
 - **Linux/WSLg validation:** proper X11/Wayland windowed runs and
   PulseAudio/dummy/ALSA-fallback audio checks; persistent audio backend
   reporting after clean window close (`audio.c`).
+- **Accelerated interactive test clock:** added `SIMEARTH_TIME_SCALE` to
+  advance the guest BIOS/INT 08 timer clock (wall-time scripted input stays
+  unchanged) and updated `tools/real_window_smoke.py` to use 4x by default
+  with 2x shorter settle sleeps; full real-window QA drops from ~42 s to
+  ~23 s per Win32/SDL2 build and remains repeatable.
 - **Parallel playtest runner:** `tools/playtest.py` now runs scenarios concurrently
   (and the 8 planet sub-runs inside `planets`) with `--jobs` (default
   `min(8, cpu_count//2)`, `--jobs 1` sequential); all 15 scenarios pass in

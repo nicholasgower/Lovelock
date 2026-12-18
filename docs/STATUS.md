@@ -41,7 +41,8 @@ showed the "no-op" left controls are expected on the no-game screen).
     (`src/main.c`), SDL streaming texture is recreated on size changes;
   - `tools/real_window_smoke.py` drives real OS keyboard/mouse through save
     typing, Quit/Discard, Load, resize/remap, modal WM_CLOSE and close button
-    on both builds (4/4 scenarios, 0 misses, clean exit 0).
+    on both builds (4/4 scenarios, 0 misses, clean exit 0; default 4x guest
+    timer clock cuts each build from ~42 s to ~23 s).
 - **Display modes:** default `E` validates; promoted misses make `V` (mode 12)
   and Lores `e` clean; with temporary `--substitute` resources, mono/Hercules
   `M`/`m`/`H` run with 0 misses.  The original install lacks `lcegaIA`,

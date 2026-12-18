@@ -55,7 +55,9 @@ py -3.14 tools\conformance.py run --scenario all
 drives the DOSBox SDL window).  `real_window_smoke.py` also needs an
 interactive Windows desktop (skips with exit 2 otherwise); it drives real OS
 keyboard/mouse input on both Win32 GDI and SDL2 builds through New Planet,
-Save/Load/Quit, resizing and window close, ~42 s per build.  `playtest.py` is
+Save/Load/Quit, resizing and window close, ~23 s per build with default
+`--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
+`--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
 `min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 15 scenarios
 passed in ~56 s with 8 workers on this 16-core/24-thread host (337 s

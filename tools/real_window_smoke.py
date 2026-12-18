@@ -26,6 +26,10 @@ Scenarios:
             the real OS close button
   modal_close  Open the copy-protection modal loop and close via WM_CLOSE
 
+By default the guest BIOS/game timer runs at 4x wall speed
+(SIMEARTH_TIME_SCALE=4) and fixed settle sleeps are shortened; use
+--time-scale 1 for normal real-time pacing.
+
 Windows interactive desktop only.  Run:
     py -3.14 tools/real_window_smoke.py [--exe PATH] [--only save,load,...]
     py -3.14 tools/real_window_smoke.py --exe build\\sdl\\simearth_recomp.exe
@@ -57,6 +61,19 @@ SAVED_OK_CONTINUE = (313, 188)
 # dialog; its Discard button (guest 640x350 coordinates, calibrated from the
 # real window capture) exits without saving.
 QUIT_DISCARD = (408, 226)
+
+# Automated interactive tests may run the guest game clock faster than wall
+# time (SIMEARTH_TIME_SCALE) and proportionally shorten fixed settle sleeps.
+# --time-scale 1 restores real-time behavior.
+TIME_SCALE = 4.0
+SLEEP_SCALE = 2.0
+
+
+def wait(seconds: float) -> None:
+    # Keep UI settle/focus margins generous enough for SDL/Win32 presentation
+    # and modal transitions; the guest timer itself runs at TIME_SCALE.
+    time.sleep(max(0.01, seconds / SLEEP_SCALE))
+
 
 user32 = None
 gdi32 = None
@@ -327,12 +344,12 @@ class RealWindow:
     def click(self, gx: float, gy: float, hold: float = 0.07,
               label: str | None = None) -> None:
         self.move(gx, gy)
-        time.sleep(0.06)
+        wait(0.06)
         user32.mouse_event(2, 0, 0, 0, 0)  # left down
         if hold > 0:
-            time.sleep(hold)
+            wait(hold)
         user32.mouse_event(4, 0, 0, 0, 0)  # left up
-        time.sleep(0.08)
+        wait(0.08)
         if label:
             self.check(label)
 
@@ -340,35 +357,35 @@ class RealWindow:
              probe_label: str = "header/menu drag", post_check: bool = True,
              post_label: str | None = None, steps: int = 14) -> None:
         self.move(x0, y0)
-        time.sleep(0.10)
+        wait(0.10)
         user32.mouse_event(2, 0, 0, 0, 0)
-        time.sleep(0.12)
+        wait(0.12)
         for i in range(1, steps + 1):
             self.move(x0 + (x1 - x0) * i / steps,
                       y0 + (y1 - y0) * i / steps)
-            time.sleep(0.025)
+            wait(0.025)
             if i == steps // 2:
                 self.result.checks += 1
                 if not self.responsive():
                     self.result.failures.append(
                         f"window froze while dragging ({probe_label})")
-        time.sleep(0.08)
+        wait(0.08)
         user32.mouse_event(4, 0, 0, 0, 0)
-        time.sleep(0.08)
+        wait(0.08)
         if post_check:
             self.check(post_label or f"after {probe_label}")
 
     def key_tap(self, vk: int, hold: float = 0.06) -> None:
         scan = user32.MapVirtualKeyW(vk, 0) & 0xFF
         user32.keybd_event(vk, scan, 0, 0)
-        time.sleep(hold)
+        wait(hold)
         user32.keybd_event(vk, scan, 2, 0)
 
     def type_text(self, text: str) -> None:
         for ch in text:
             vk = ord(ch.upper())
             self.key_tap(vk, hold=0.05)
-            time.sleep(0.12)
+            wait(0.12)
 
     def capture(self, name: str) -> Capture | None:
         cap = capture_client(self.hwnd)
@@ -393,8 +410,8 @@ class RealWindow:
             new_h = (wrc.bottom - wrc.top) + (ch - cur_h)
             user32.SetWindowPos(self.hwnd, None, 0, 0, new_w, new_h,
                                 0x0002 | 0x0004 | 0x0010)  # NOMOVE|NOZORDER|NOACTIVATE
-            time.sleep(0.25)
-        time.sleep(0.15)
+            wait(0.25)
+        wait(0.15)
         return self.client_size()
 
     def click_close_button(self) -> None:
@@ -407,9 +424,9 @@ class RealWindow:
         cx = wrc.right - int(20 * scale)
         cy = wrc.top + int(13 * scale)
         user32.SetCursorPos(cx, cy)
-        time.sleep(0.12)
+        wait(0.12)
         user32.mouse_event(2, 0, 0, 0, 0)
-        time.sleep(0.06)
+        wait(0.06)
         user32.mouse_event(4, 0, 0, 0, 0)
 
     def post_wm_close(self) -> None:
@@ -440,6 +457,7 @@ class Session:
             "SIMEARTH_DIR": self.game_dir,
             "SIMEARTH_WATCHDOG": str(self.watchdog),
             "SIMEARTH_TRACE": "1",
+            "SIMEARTH_TIME_SCALE": str(max(1, int(round(TIME_SCALE)))),
         })
         ucrt = Path(r"C:\msys64\ucrt64\bin")
         if ucrt.is_dir():
@@ -456,7 +474,7 @@ class Session:
             hwnd = find_window(self.proc.pid)
             if hwnd:
                 return hwnd
-            time.sleep(0.1)
+            wait(0.1)
         return None
 
     def focus(self, win: RealWindow, result: Result) -> bool:
@@ -469,12 +487,12 @@ class Session:
                 result.note(f"focus helper exception: {exc}")
             if ok:
                 break
-            time.sleep(0.25)
+            wait(0.25)
         if not ok:
             try:
                 user32.ShowWindow(win.hwnd, 5)
                 user32.SetForegroundWindow(win.hwnd)
-                time.sleep(0.25)
+                wait(0.25)
             except Exception:
                 pass
             ok = user32.GetForegroundWindow() == win.hwnd
@@ -516,18 +534,18 @@ class Session:
         while time.monotonic() < deadline:
             if needle in self.log_text():
                 return True
-            time.sleep(0.1)
+            wait(0.1)
         return needle in self.log_text()
 
 
 def boot_to_main(win: RealWindow, result: Result,
                  settle: float = 2.2) -> dict[str, Capture | None]:
     """Wait for boot, then dismiss splash and Help with real OS Enter keys."""
-    time.sleep(settle)
+    wait(settle)
     result.need(win.responsive(), "window unresponsive during boot/splash")
     caps = {"splash": win.capture("splash")}
     win.key_tap(0x0D)  # Enter: dismiss splash
-    time.sleep(0.5)
+    wait(0.5)
     result.need(win.responsive(), "window unresponsive after splash Enter")
     caps["help"] = win.capture("help")
     d_splash = capture_diff(caps["splash"], caps["help"])
@@ -535,7 +553,7 @@ def boot_to_main(win: RealWindow, result: Result,
     result.need(d_splash > 200,
                 f"real keyboard Enter did not dismiss splash (diff {d_splash})")
     win.key_tap(0x0D)  # Enter: dismiss Help
-    time.sleep(0.5)
+    wait(0.5)
     result.need(win.responsive(), "window unresponsive after Help Enter")
     caps["main"] = win.capture("main")
     d_help = capture_diff(caps["help"], caps["main"])
@@ -559,14 +577,14 @@ def new_planet_to_sim(win: RealWindow, result: Result, sess: Session,
     win.drag(10, 8, *pt.FILE_NEW_PLANET,
              probe_label="File header -> New Planet",
              post_label="after File->New Planet drag")
-    time.sleep(0.55)
+    wait(0.55)
     win.check("copy-protection dialog")
     caps["dialog"] = win.capture("dialog")
     dq = capture_diff(caps.get("main"), caps["dialog"])
     result.note(f"main -> copy-protection dialog capture diff {dq}")
     result.need(dq > 200, f"copy-protection dialog did not appear (diff {dq})")
     win.click(*pt.DLG_CONTINUE, hold=click_hold, label="Continue click")
-    time.sleep(0.45)
+    wait(0.45)
     sess.wait_for_log("[COPYPROT]", timeout=2.0)
     win.check("after copy-protection Continue")
     caps["setup"] = win.capture("setup")
@@ -582,7 +600,7 @@ def new_planet_to_sim(win: RealWindow, result: Result, sess: Session,
         ("Geologic", pt.NEW_PLANET_GEOLOGIC, 0.30),
     ]:
         win.click(*point, label=f"{label} click")
-        time.sleep(delay)
+        wait(delay)
         win.check(f"after {label} selection")
         cap = win.capture(f"choice_{label.lower()}")
         d = capture_diff(previous, cap)
@@ -592,7 +610,7 @@ def new_planet_to_sim(win: RealWindow, result: Result, sess: Session,
     caps["choices"] = previous
 
     win.click(*pt.NEW_PLANET_BEGIN, label="Begin click")
-    time.sleep(0.55)
+    wait(0.55)
     win.check("name/time dialog")
     caps["name_dialog"] = win.capture("name_dialog")
     d_begin = capture_diff(previous, caps["name_dialog"])
@@ -601,14 +619,14 @@ def new_planet_to_sim(win: RealWindow, result: Result, sess: Session,
                 f"name/time dialog did not appear (diff {d_begin})")
 
     win.click(*pt.NEW_PLANET_INTRO_DISMISS, label="intro dismiss click")
-    time.sleep(0.85)
+    wait(0.85)
     win.check("running simulation")
     caps["sim1"] = win.capture("sim1")
     d_intro = capture_diff(caps["name_dialog"], caps["sim1"])
     result.note(f"name/time dialog -> simulation capture diff {d_intro}")
     result.need(d_intro > 500,
                 f"simulation did not start after intro (diff {d_intro})")
-    time.sleep(1.0)
+    wait(1.0)
     win.check("simulation advancing")
     caps["sim2"] = win.capture("sim2")
     d_adv = capture_diff(caps["sim1"], caps["sim2"])
@@ -677,7 +695,7 @@ def scenario_save(args, verbose: bool = False) -> Result:
                 # File -> Save Planet, type "test" with real OS keys, Save.
                 win.drag(10, 8, 50, 55, probe_label="File header -> Save Planet",
                          post_label="after File->Save Planet drag")
-                time.sleep(0.65)
+                wait(0.65)
                 win.check("Save Planet dialog")
                 caps["save_dialog"] = win.capture("save_dialog")
                 d_save = capture_diff(caps.get("sim2"), caps["save_dialog"])
@@ -685,10 +703,10 @@ def scenario_save(args, verbose: bool = False) -> Result:
                 result.need(d_save > 200,
                             f"Save Planet dialog did not appear (diff {d_save})")
                 win.click(*pt.SAVE_DIALOG_NAME, label="Save name field click")
-                time.sleep(0.3)
+                wait(0.3)
                 win.check("Save name field focused")
                 win.type_text("test")
-                time.sleep(0.4)
+                wait(0.4)
                 win.check("after typing save filename")
                 caps["typed"] = win.capture("typed")
                 d_type = capture_diff(caps["save_dialog"], caps["typed"])
@@ -701,7 +719,7 @@ def scenario_save(args, verbose: bool = False) -> Result:
                     if save_path.is_file() and save_path.stat().st_size > 40960:
                         save_waited = True
                         break
-                    time.sleep(0.1)
+                    wait(0.1)
                 win.check("after Save button")
                 if save_path.is_file():
                     size = save_path.stat().st_size
@@ -710,7 +728,7 @@ def scenario_save(args, verbose: bool = False) -> Result:
                             f"Save Planet did not create complete test.pla (size {size})")
                 # The game confirms with a "Saved correctly" modal containing a
                 # Continue button; wait for it, capture it, then dismiss it.
-                time.sleep(0.7)
+                wait(0.7)
                 win.check("Saved correctly confirmation dialog")
                 caps["saved_confirm"] = win.capture("saved_confirm")
                 d_closed = capture_diff(caps["save_dialog"], caps["saved_confirm"])
@@ -718,7 +736,7 @@ def scenario_save(args, verbose: bool = False) -> Result:
                 result.need(d_closed > 500,
                             f"Save confirmation did not replace dialog (diff {d_closed})")
                 win.click(*SAVED_OK_CONTINUE, label="Saved correctly Continue click")
-                time.sleep(0.45)
+                wait(0.45)
                 win.check("after dismissing Saved correctly")
                 caps["after_save"] = win.capture("after_save")
                 d_saved = capture_diff(caps["saved_confirm"], caps["after_save"])
@@ -731,7 +749,7 @@ def scenario_save(args, verbose: bool = False) -> Result:
                 win.drag(10, 8, *pt.FILE_QUIT,
                          probe_label="File header -> Quit", post_check=True,
                          post_label="unsaved-changes quit dialog")
-                time.sleep(0.6)
+                wait(0.6)
                 win.check("quit confirmation dialog")
                 caps["quit_confirm"] = win.capture("quit_confirm")
                 d_confirm = capture_diff(caps["after_save"], caps["quit_confirm"])
@@ -777,7 +795,7 @@ def scenario_load(args, verbose: bool = False) -> Result:
                 caps = boot_to_main(win, result)
                 win.drag(10, 8, *pt.FILE_LOAD, probe_label="File header -> Load Planet",
                          post_label="after File->Load Planet drag")
-                time.sleep(0.55)
+                wait(0.55)
                 win.check("Load Planet copy-protection dialog")
                 caps["dialog"] = win.capture("load_dialog0")
                 d_dlg = capture_diff(caps.get("main"), caps["dialog"])
@@ -785,7 +803,7 @@ def scenario_load(args, verbose: bool = False) -> Result:
                 result.need(d_dlg > 200,
                             f"Load Planet dialog did not appear (diff {d_dlg})")
                 win.click(*pt.DLG_CONTINUE, label="Load Continue click")
-                time.sleep(0.4)
+                wait(0.4)
                 sess.wait_for_log("[COPYPROT]", timeout=2.0)
                 win.check("Load file list dialog")
                 caps["list"] = win.capture("load_list")
@@ -794,19 +812,19 @@ def scenario_load(args, verbose: bool = False) -> Result:
                 result.need(d_list > 200,
                             f"Load file list did not appear (diff {d_list})")
                 win.click(*pt.LOAD_DIALOG_ROW, label="Load file row click")
-                time.sleep(0.35)
+                wait(0.35)
                 win.check("after selecting saved file row")
                 win.click(*pt.LOAD_DIALOG_LOAD, label="Load button click")
                 opened = sess.wait_for_log("TEST.pla' mode=0 -> ok", timeout=4.0)
                 result.need(opened, "Load Planet did not open TEST.pla (timeout)")
-                time.sleep(0.8)
+                wait(0.8)
                 win.check("loaded planet")
                 caps["loaded"] = win.capture("loaded")
                 d_load = capture_diff(caps["list"], caps["loaded"])
                 result.note(f"Load dialog -> loaded planet capture diff {d_load}")
                 result.need(d_load > 500,
                             f"loaded planet screen did not replace dialog (diff {d_load})")
-                time.sleep(1.0)
+                wait(1.0)
                 win.check("loaded simulation advancing")
                 caps["advanced"] = win.capture("advanced")
                 d_adv = capture_diff(caps["loaded"], caps["advanced"])
@@ -861,7 +879,7 @@ def scenario_resize(args, verbose: bool = False) -> Result:
                 win.drag(10, 8, *pt.FILE_NEW_PLANET,
                          probe_label="resized File header -> New Planet",
                          post_label="after resized File->New Planet drag")
-                time.sleep(0.55)
+                wait(0.55)
                 win.check("resized copy-protection dialog")
                 caps["dialog_small"] = win.capture("dialog_small")
                 d_small = capture_diff(caps["small"], caps["dialog_small"])
@@ -883,7 +901,7 @@ def scenario_resize(args, verbose: bool = False) -> Result:
                 # still produce a click event; regression for the UI edge queue.
                 win.click(*pt.DLG_CONTINUE, hold=0.0,
                           label="fast zero-delay Continue click")
-                time.sleep(0.5)
+                wait(0.5)
                 sess.wait_for_log("[COPYPROT]", timeout=2.0)
                 win.check("after fast Continue at resized coords")
                 caps["setup_large"] = win.capture("setup_large")
@@ -908,7 +926,7 @@ def scenario_resize(args, verbose: bool = False) -> Result:
                     ("Geologic", pt.NEW_PLANET_GEOLOGIC),
                 ]:
                     win.click(*point, label=f"resized {label} click")
-                    time.sleep(0.30)
+                    wait(0.30)
                     win.check(f"after resized {label}")
                     cap = win.capture(f"resized_{label.lower()}")
                     d = capture_diff(previous, cap)
@@ -917,7 +935,7 @@ def scenario_resize(args, verbose: bool = False) -> Result:
                                 f"resized {label} click had no visible effect (diff {d})")
                     previous = cap
                 win.click(*pt.NEW_PLANET_BEGIN, label="resized Begin click")
-                time.sleep(0.5)
+                wait(0.5)
                 win.check("resized name/time dialog")
                 cap_begin = win.capture("resized_begin")
                 d_begin = capture_diff(previous, cap_begin)
@@ -925,7 +943,7 @@ def scenario_resize(args, verbose: bool = False) -> Result:
                 result.need(d_begin > 300,
                             f"resized Begin click did not open dialog (diff {d_begin})")
                 win.click(*pt.NEW_PLANET_INTRO_DISMISS, label="resized intro dismiss click")
-                time.sleep(0.85)
+                wait(0.85)
                 win.check("resized running simulation")
                 caps["sim"] = win.capture("resized_sim")
                 d_sim = capture_diff(cap_begin, caps["sim"])
@@ -961,7 +979,7 @@ def scenario_modal_close(args, verbose: bool = False) -> Result:
                 win.drag(10, 8, *pt.FILE_NEW_PLANET,
                          probe_label="modal-close File header -> New Planet",
                          post_label="after modal-close File->New Planet drag")
-                time.sleep(0.55)
+                wait(0.55)
                 win.check("copy-protection modal loop before WM_CLOSE")
                 caps["dialog"] = win.capture("modal_dialog")
                 d = capture_diff(caps.get("main"), caps["dialog"])
@@ -996,8 +1014,13 @@ def main() -> int:
     ap.add_argument("--game-dir", default=DEFAULT_GAME_DIR)
     ap.add_argument("--only", default="",
                     help="comma-separated scenarios: " + ", ".join(SCENARIO_ORDER))
+    ap.add_argument("--time-scale", type=int, default=4,
+                    help="guest timer accelerator (1 = normal, default 4)")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
+    global TIME_SCALE, SLEEP_SCALE
+    TIME_SCALE = float(max(1, args.time_scale))
+    SLEEP_SCALE = max(1.0, TIME_SCALE / 2.0)
     args.exe = Path(args.exe)
     if not args.exe.is_file():
         print(f"SKIP: executable not found: {args.exe}")
