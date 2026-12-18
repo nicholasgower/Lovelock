@@ -1,0 +1,467 @@
+# SimEarthRecomp — module and feature map
+
+Phase 6.1 documentation prep.  This maps the game's feature areas to the
+curated function/data metadata in
+[`analysis/semantic_symbols.toml`](../analysis/semantic_symbols.toml) and to
+existing host hook points.  It is a navigation and planning aid for future
+named hooks and enhancements; it does **not** change runtime behavior or
+generated code.
+
+Related docs: [ANATOMY.md](ANATOMY.md) (memory layout, startup, overlay format,
+interrupt/port surface), [LIFT.md](LIFT.md) (lift driver, dispatch misses,
+computed-ret), [IRQ.md](IRQ.md) (virtual IVT/BDA, INT 08h/09h, mouse, IRQ
+frames), [AUDIO.md](AUDIO.md) (sound modes, probes, ISRs, synthesis),
+[VIDEO.md](VIDEO.md) (display modes and video HAL), [TESTING.md](TESTING.md)
+and [PLAYTEST.md](PLAYTEST.md) (verified flows and promoted seeds),
+[CONFORMANCE.md](CONFORMANCE.md), [STATUS.md](STATUS.md),
+[ROADMAP.md](ROADMAP.md) Phase 6.1.
+
+Validate the catalog against a fresh lift with:
+
+```powershell
+py -3.14 tools/lift_simearth.py
+py -3.14 tools/check_symbols.py
+```
+
+`analysis/semantic_symbols.toml` is hand-curated.  The older auto-generated
+`analysis/symbols.toml` (analyzer address ranges only) is left untouched.
+
+## 1. Legend
+
+### Catalog entry fields
+
+| Field | Meaning |
+|-------|---------|
+| `id` / `name` | Stable catalog id and human semantic name |
+| `linear` | Guest linear address (`segment*16 + offset`), the key used by lifted dispatch (`fn_XXXXX`, `ovlNN_XXXXX`) |
+| `segment`, `offset` | Guest `CS:IP` for code; `segment:offset` for data/IVT/BDA |
+| `overlay` | `-1` resident; `0..28` `.OVL` descriptor index (`GR` 0–3, `GLOBE` 4–9, `MAP` 10–17/24–26/28, `SIM` 18–23/27) |
+| `lifted_name` | Generated C symbol (prototype in `src/recomp/gen/recomp_all.h`) |
+| `size` | Lifted entry extent (`end - start` from `analysis/lift_report.txt`) where recorded; shared tail blocks can overlap, so this is not exact instruction length. Overlay sizes are omitted because the lift driver does not emit per-overlay extents. |
+| `calling_convention` | Original guest ABI (described below); every lifted C body has host signature `void fn(CPU *cpu)` |
+| `hook_safety` | `safe_hook` / `observe_only` / `internal_helper` (see below) |
+| `confidence` | `high` (documented and verified in generated code/image bytes), `medium` (documented role or generated-code inference, partial contract), `low` (entry/grouping only; purpose still open) |
+| `evidence` | Docs, generated files, lift report and image-byte checks supporting the entry |
+
+### Hook safety
+
+- **`safe_hook`** — documented entry or stable boundary with a clear guest
+  contract.  Safe to observe/wrap from the host (preserve guest registers,
+  stack and flags); *mutating* state still requires the future Guest ABI
+  contract and opt-in gating.  Examples: MZ/CRT entry, config parser,
+  copy-protection compare, timer/keyboard/mouse handlers, sound init/ISRs,
+  display driver mode entries (marked `observe_only` where contract is thin),
+  host DOS/BIOS/video/audio boundaries.
+- **`observe_only`** — reachable function entry with a known role but a weak or
+  undocumented argument/return contract (often promoted dispatch misses or
+  display driver companions).  Observe/log only; do not change behavior.
+- **`internal_helper`** — internal CRT/DOS/library helper, overlay-manager
+  continuation, switch/tail arm or tiny hardware wrapper.  Do not hook
+  independently; observe at its public caller/boundary instead.
+
+### Calling conventions (guest ABI summary)
+
+- **Far MS C functions (`retf`)** — the dominant convention.  Arguments are on
+  the guest stack, caller-cleaned (`add sp, N` after call), and normally
+  addressed via `[bp+6]`, `[bp+8]`, ... after `push bp; mov bp, sp`.  Return
+  values are in `AX`/`DX:AX`/`AL`; `DX:AX` far pointers are returned by
+  `fn_26212` and similar.  The host C wrapper is always
+  `void fn(CPU *cpu)`.
+- **Near helpers (`ret` or pushed `0xFFFF` sentinel)** — same-segment CRT or
+  library helpers; arguments still on stack.  Some special cases:
+  `fn_2474E` pops its own far return into `DS:B654/B656` and far-jumps back;
+  `fn_29976` uses `push continuation; ...; ret` into `fn_299AD`.
+- **Interrupt handlers (`iret` / chain)** — installed in the virtual IVT
+  (`0000:0000..03FF`).  Hardware IRQs are dispatched with a real guest frame
+  (`FLAGS`, `CS`, `0xFFFF` sentinel IP) by `irq_invoke`; handlers either `iret`
+  or far-jump/call the saved previous vector.  Software `INT nn` goes through
+  `int_handler`; guest-installed vectors are dispatched to lifted code.
+- **Overlay entries / thunks** — resident 10-byte thunks
+  (`0x2AA14..0x2AD16`, 78 entries) call `overlay_load(cpu, idx)` then the
+  overlay target.  Overlay dispatch is keyed by `(overlay_index, linear)`
+  because several `.OVL` sections share base segments; the same linear address
+  can appear in multiple overlays (e.g. MAP.OVL per-mode drivers).
+- **Host boundaries** — DOS/BIOS/mouse/video/audio/port handlers in
+  `src/recomp/runtime16.c`, `video.c`, `audio.c` use normal C calls with
+  `CPU *cpu` and are the primary safe places for Phase 6.1 typed hooks.
+
+### Memory ownership snapshot
+
+- Flat 1 MB guest memory; image loaded at linear 0 (MZ header 0x5200,
+  resident ceiling 0x2AD20).  DGROUP `DS = 0x5169` (linear base `0x51690`);
+  the low 0x500 bytes are the virtual IVT/BDA backing store (`g_low` in
+  `runtime16.c`), and video windows live at `0xA0000`/`0xB0000`/`0xB8000`
+  (host HAL).  Overlay code is loaded into fixed base segments (`2AD2`,
+  `2C6A`, `2D49`, `2D9C`, `2E55`, `2F5D`).  See [ANATOMY.md](ANATOMY.md)
+  sections 1–2.
+
+## 2. Feature module map
+
+### 2.1 Bootstrap / MZ entry / CRT startup (`startup`)
+
+| Catalog id | Lifted symbol | Linear / location | Role | Safety |
+|---|---|---|---|---|
+| `mz_entry` | `fn_2A0EF` | `29D9:035F` / `0x2A0EF` | MZ entry (`main.c` calls it): callback register, overlay-manager init, far-jump to CRT | `safe_hook` |
+| `crt_startup` | `fn_24456` | `2444:0016` / `0x24456` | Microsoft C startup: heap, PSP/env, config/resources, video/vectors, game entry | `safe_hook` |
+| `crt_chkstk` | `fn_24706` | `2444:02C6` / `0x24706` | `_chkstk` stack probe (`AX`=frame bytes, limit `DS:B652`) | `internal_helper` |
+| `crt_psp_argv_setup` | `fn_2474E` | `2444:030E` / `0x2474E` | PSP/env/argv setup; popped far return at `DS:B654/B656` | `internal_helper` |
+| `crt_env_args_parser` | `fn_248FC` | `2444:04BC` / `0x248FC` | Paired environment/argument parsing helper | `internal_helper` |
+| `heap_init_22b0a` | `fn_22B0A` | `2143:16DA` / `0x22B0A` | CRT heap init helper | `internal_helper` |
+| `heap_init_22b50` | `fn_22B50` | `2143:1720` / `0x22B50` | CRT heap init helper | `internal_helper` |
+| `heap_init_214ae` | `fn_214AE` | `2143:007E` / `0x214AE` | CRT heap init helper | `internal_helper` |
+| `heap_init_260be` | `fn_260BE` | `2444:1C7E` / `0x260BE` | CRT heap init helper | `internal_helper` |
+
+Startup calls (in order): `fn_2A0EF` → `fn_29D1F` → `fn_2A132` → far jump
+`fn_24456` → CRT helpers (`fn_24706`, `fn_2474E`, `fn_248FC`, heap helpers,
+config parser) → title/splash.  See [ANATOMY.md](ANATOMY.md) section 3.
+
+### 2.2 Overlay manager, descriptors and thunks (`overlay`)
+
+| Catalog id | Lifted symbol / data | Location | Role | Safety |
+|---|---|---|---|---|
+| `overlay_manager_init` | `fn_2A132` | `29D9:03A2` / `0x2A132` | Probes DOS, parses descriptor count/table, builds overlay path/state | `safe_hook` |
+| `overlay_callback_register` | `fn_29D1F` | `2991:040F` / `0x29D1F` | Appends far pointer to callback/cleanup slot table `2991:042C` | `internal_helper` |
+| `overlay_manager_helper_29976` | `fn_29976` | `2991:0066` / `0x29976` | Overlay-manager helper with computed-ret into `fn_299AD` | `internal_helper` |
+| `overlay_manager_continuation` | `fn_299AD` | `2991:009D` / `0x299AD` | Forced dispatch continuation for computed ret | `internal_helper` |
+| `overlay_thunk_table` | data | `29D9:0C84` / `0x2AA14` size `0x30C` | 78 × 10-byte resident thunks; `overlay_load(idx)` + target | data |
+| `overlay_descriptor_count` | data | `29D9:089E` / `0x2A62E` word | Value 30 (29 active descriptors) | data |
+| `overlay_descriptor_table` | data | `29D9:08A2` / `0x2A632` 30×16 bytes | Descriptor fields: base seg, name off, file para, flags, code paras, reloc count, `0xFFFF`, priority | data |
+| `overlay_alternate_stack_word` | data | `29D9:0894` / `0x2A624` word | Nonzero = switch stack during MZ entry (0 in reference config) | data |
+
+**Host hook:** `overlay_load` (`src/recomp/runtime16.c`, `safe_hook`) is the
+safe overlay boundary; it validates/loads `.OVL` sections, applies relocations
+and marks the active overlay for its base range.  Note: ANATOMY.md's
+`29D9:0043` for `fn_2A132` is the near-call displacement; the lifted entry is
+`CS:IP 29D9:03A2` (linear `0x2A132`), confirmed by generated code and image
+bytes.
+
+### 2.3 Config and command-line parsing (`config`)
+
+| Catalog id | Lifted symbol / data | Location | Role | Safety |
+|---|---|---|---|---|
+| `config_file_parser` | `fn_03BD3` | `0357:0663` / `0x03BD3` | Parses `SIMEARTH.CFG` Display/Sound Mode lines, writes globals/error exit | `safe_hook` |
+| `config_token_helper_03ba9` | `fn_03BA9` | `0357:0639` / `0x03BA9` | Reads/skips N tokens from config stream into 30-byte buffer | `internal_helper` |
+| `config_read_token` | `fn_03B33` | `0357:05C3` / `0x03B33` | Reads one NUL-terminated whitespace token | `internal_helper` |
+| `cmdline_parser` | `fn_037E4` | `0357:0274` / `0x037E4` | Parses `/d`/`/s` switches using same letter mapping; USAGE at linear `0x5250C` | `safe_hook` |
+| `display_mode_code` | data | `DS:9C65` (`0x5169:9C65` → `0x5B2F5`) byte | Display selector (0 E, 2 T, 3 H, 4 e, 5 M, 6 2, 7 m, 8 V) | data |
+| `sound_library_segment_ptr` | data | `DS:C416` (`0x5DAA6`) word | Holds segment `0x22C9`; parsers write sound mode at `ES:0008` | data |
+
+Display/sound mode tables and error strings are in [VIDEO.md](VIDEO.md)
+section 1 and [AUDIO.md](AUDIO.md) section 1.  Host pre-validation
+`sim_validate_resources` (`runtime16.c`, host hook `safe_hook`) rejects
+overlong/oversized configs before guest boot; the guest parser remains
+authoritative for normal config errors.  Command-line `/s`/`/d` parsing is not
+exercised by normal runs because host PSP command tail is empty.
+
+### 2.4 DOS / CRT helpers and low-memory handlers (`system_dos`)
+
+| Catalog id | Lifted symbol / data | Location | Role | Safety |
+|---|---|---|---|---|
+| `dos_delete_wrapper` | `fn_26666` | `2444:2226` / `0x26666` | Far wrapper for INT 21h `AH=41h` delete; tail to `fn_24A24` | `observe_only` |
+| `dos_find_dta_wrapper` | `fn_26676` | `2444:2236` / `0x26676` | Far wrapper for find-first/next (`4E/4F`) + DTA (`1A/2F`); returns flags via LAHF/SAHF | `observe_only` |
+| `cli_retf_helper` | `fn_266B4` | `2444:2274` / `0x266B4` | `cli; retf` critical-section helper | `internal_helper` |
+| `sti_retf_helper` | `fn_266B6` | `2444:2276` / `0x266B6` | `sti; retf` critical-section helper | `internal_helper` |
+| `port_out16_helper` | `fn_26756` | `2444:2316` / `0x26756` | `out dx, ax` far helper (`[bp+6]`=port, `[bp+8]`=value) | `internal_helper` |
+| `far_strrchr` | `fn_26212` | `2444:1DD2` / `0x26212` | Far `strrchr`-like reverse search (returns `DX:AX` pointer or NULL); reached on Save As OVERWRITE-No path | `internal_helper` |
+| `ivt_int08_vector` | data | `0000:0020` / `0x20` dword | Virtual IVT vector 8 (timer IRQ) | data |
+| `ivt_int09_vector` | data | `0000:0024` / `0x24` dword | Virtual IVT vector 9 (keyboard IRQ) | data |
+| `bda_tick_count` | data | `0040:046C` / `0x86C` dword | BIOS tick count updated by host tick source | data |
+
+**Host DOS/INT/port boundaries** (`runtime16.c`, all `safe_hook`):
+`recomp_enter`, `runtime_dispatch_builtin`, `int_handler`, `dos_int21_impl`,
+`port_in8`, `port_out8`.  Low-memory IVT/BDA is virtualized through
+`lowmem_read8`/`lowmem_write8` (not listed as separate host hooks; see
+[IRQ.md](IRQ.md) section 1).  `bios_int10_impl` is listed under video,
+`bios_int16_impl` under input.  Existing DOS behavior (cwd-only writes,
+unbuffered file writes, close-all-on-termination, delete isolation) is
+covered in [TESTING.md](TESTING.md).
+
+### 2.5 Video / EGA and alternate display drivers (`video`)
+
+| Catalog id | Lifted symbol | Overlay / location | Role | Safety |
+|---|---|---|---|---|
+| `video_gr_lores_ega_helper` | `ovl00_2C60D` | GR.OVL 0, `2AD2:18ED` / `0x2C60D` | Lores-EGA (`e`) helper, `lcegaIA` resources | `observe_only` |
+| `video_gr_mono_hercules_mode_setters` | `ovl01_2AED4` | GR.OVL 1, `0x2AED4` | Mono/Hercules driver seed | `observe_only` |
+| `video_gr_mono_2aebc` | `ovl01_2AEBC` | GR.OVL 1, `0x2AEBC` | Mono/Hercules driver seed | `observe_only` |
+| `video_gr_mono_2b24a` | `ovl01_2B24A` | GR.OVL 1, `0x2B24A` | Mono/Hercules draw wrapper | `observe_only` |
+| `video_gr_mono_2b4b2` | `ovl01_2B4B2` | GR.OVL 1, `0x2B4B2` | Mono/Hercules draw wrapper | `observe_only` |
+| `video_gr_tandy_driver` | `ovl03_2AD20` | GR.OVL 3, `2AD2:0000` / `0x2AD20` | Tandy mode 09h driver/row table (`tdygaIA`) | `observe_only` |
+| `video_map_default_2d490` | `ovl11_2D490` | MAP.OVL 11, `2D49:0000` / `0x2D490` | Default EGA mode-10 MAP driver entry | `observe_only` |
+| `video_map_default_2d583` | `ovl11_2D583` | MAP.OVL 11, `0x2D583` | Default EGA driver helper/tail target | `observe_only` |
+| `video_map_default_2d6fc` | `ovl11_2D6FC` | MAP.OVL 11, `0x2D6FC` | Default EGA driver companion target | `observe_only` |
+| `video_map_mcga_mono_entry` | `ovl12_2D490` | MAP.OVL 12, `0x2D490` | MCGA/VGA mono MAP driver | `observe_only` |
+| `video_map_mcga_mono_2d549` | `ovl12_2D549` | MAP.OVL 12, `0x2D549` | MCGA/VGA mono companion | `observe_only` |
+| `video_map_hercules_entry` | `ovl13_2D490` | MAP.OVL 13, `0x2D490` | Hercules MAP driver | `observe_only` |
+| `video_map_hercules_2d56d` | `ovl13_2D56D` | MAP.OVL 13, `0x2D56D` | Hercules companion | `observe_only` |
+| `video_map_mono_ega_entry` | `ovl14_2D490` | MAP.OVL 14, `0x2D490` | Mono EGA MAP driver | `observe_only` |
+| `video_map_mono_ega_2d566` | `ovl14_2D566` | MAP.OVL 14, `0x2D566` | Mono EGA companion | `observe_only` |
+| `video_map_vga_color_entry` | `ovl17_2D490` | MAP.OVL 17, `0x2D490` | VGA colour mode-12 MAP driver | `observe_only` |
+| `video_map_vga_color_2d588` | `ovl17_2D588` | MAP.OVL 17, `0x2D588` | VGA colour mode-12 companion | `observe_only` |
+| `ega_planar_window` | data | `A000:0000` / `0xA0000` 64 KB | Host planar framebuffer window (4 bitplanes in `video.c`) | data |
+
+**Host video hooks** (`video.c`/`runtime16.c`, all `safe_hook`):
+`bios_int10_impl`, `recomp_mem_read8`, `recomp_mem_write8`,
+`video_port_in8`, `video_port_out8`, `video_snapshot`.  Display mode/resource
+matrix and HAL details are in [VIDEO.md](VIDEO.md); note MAP.OVL overlays
+12–17 reuse segment `0x2D49` and must be dispatched by overlay index.
+Reference install lacks `lcegaIA`/`monoIA`/`tdygaIA` resources; alternate
+modes are smoke-tested (with `--substitute` where needed), not full
+playthroughs.
+
+### 2.6 Keyboard, mouse and cursor input (`input`)
+
+| Catalog id | Lifted symbol / data | Location | Role | Safety |
+|---|---|---|---|---|
+| `int09_keyboard_hook` | `fn_1703A` | `1692:071A` / `0x1703A` | Guest INT 09h ISR: port `0x60` scancode → `fn_17089` → chain old vector; flush BDA ring on consumed hotkey | `safe_hook` |
+| `int09_scancode_handler` | `fn_17089` | `1692:0769` / `0x17089` | Scancode/hotkey table lookup, shift update `CS:0137`, CF consumed status | `internal_helper` |
+| `keyboard_hook_disable` | `fn_1736D` | `1692:0A4D` / `0x1736D` | Clears hook enabled flag and resets cursor/mouse deltas | `internal_helper` |
+| `keyboard_table_reset` | `fn_17399` | `1692:0A79` / `0x17399` | Fills `DS:95C3` table with `0x80` (128 bytes) and enables hook | `internal_helper` |
+| `mouse_event_callback` | `fn_16DA3` | `1692:0483` / `0x16DA3` | INT 33h function `0Ch` user handler (AX mask, BX buttons, CX/DX coords) | `safe_hook` |
+| `cursor_draw_1763a` | `fn_1763A` | `1692:0D1A` / `0x1763A` | Cursor draw helper called on UI/input paths | `observe_only` |
+| `game_old_int09_vector` | data | `1692:0119` / `0x16A39` dword | Saved old INT 09h vector chained by hook | data |
+| `keyboard_hook_enable_flag` | data | `1692:0123` / `0x16A43` byte | Enables hook when nonzero | data |
+| `keyboard_hook_reentrancy` | data | `1692:012B` / `0x16A4B` byte | Reentrancy guard | data |
+| `scancode_hotkey_table` | data | `DS:95C3` / `0x5AC53` 0x80 bytes | Per-scancode hotkey table (0x80 unbound) | data |
+| `hotkey_lookup_table` | data | `DS:9643` / `0x5ACD3` | Hotkey lookup table (extent not measured) | data |
+| `hotkey_jump_table` | data | `DS:9654` / `0x5ACE4` | Hotkey jump table for lifted arms `0x1712E..0x172EF` | data |
+| `bda_kbd_ring_head` / `_tail` | data | `0040:001A` / `001C` | BDA ring head/tail | data |
+| `bda_keyboard_ring_buffer` | data | `0040:001E` / `0x41E` 0x20 | 16-word BDA key ring | data |
+| `bda_kbd_ring_bounds` | data | `0040:0080` / `0x480` 4 | Ring start/end offsets (0x1E/0x3E) | data |
+| `bda_shift_flags` | data | `0040:0417` / `0x817` byte | Shift/modifier flags updated by built-in old INT 09h | data |
+
+**Host input hooks** (`runtime16.c`, all `safe_hook`): `bios_int16_impl`,
+`mouse_int33_impl`, `mouse_poll_callbacks`, `keyboard_irq_poll`.  Host
+normalizes keys to `scan<<8|ascii` + break events and feeds port `0x60`;
+games can be driven by `SIMEARTH_KEYS`/`SIMEARTH_MOUSE_SCRIPT` or real
+Win32/SDL input.  See [IRQ.md](IRQ.md) sections 3–5.
+
+### 2.7 Audio driver and synthesis (`audio`)
+
+| Catalog id | Lifted symbol / data | Location | Role | Safety |
+|---|---|---|---|---|
+| `audio_play_start` | `fn_23780` | `22C9:0AF0` / `0x23780` | High-level play/start wrapper; early-out mode `0xFFFF`; store event stream; lazy init | `safe_hook` |
+| `audio_mode_reset` | `fn_23015` | `22C9:0385` / `0x23015` | Mode reset/stop; restore IVT vector 8, silence PIT/speaker, reset channels | `safe_hook` |
+| `audio_mode_init` | `fn_23650` | `22C9:09C0` / `0x23650` | Lazy mode init; install mode INT 08h handler in IVT `0000:0020/0022`; save old vector | `safe_hook` |
+| `audio_isr_mode_i` | `fn_23103` | `22C9:0473` / `0x23103` | Sound Mode I PC-speaker timer ISR (PIT ch2/speaker gate) | `safe_hook` |
+| `audio_isr_mode_ab` | `fn_23226` | `22C9:0596` / `0x23226` | Modes A/B OPL2 timer ISR | `safe_hook` |
+| `audio_isr_mode_c` | `fn_23388` | `22C9:06F8` / `0x23388` | Mode C Covox AY timer ISR | `safe_hook` |
+| `audio_isr_mode_t` | `fn_234D0` | `22C9:0840` / `0x234D0` | Mode T Tandy SN76489 timer ISR | `safe_hook` |
+| `adlib_detect_init` | `fn_2391A` | `2391:000A` / `0x2391A` | AdLib detect/init entry (stores `DS:D038`, calls probe/init) | `safe_hook` |
+| `opl_register_init` | `fn_2393C` | `2391:002C` / `0x2393C` | OPL2 register initialization (`1..0xF5`, global/rhythm, channels) | `observe_only` |
+| `opl_detect_probe` | `fn_24272` | `2391:0962` / `0x24272` | OPL2 timer/status detection probe → AX 0/1 | `observe_only` |
+| `opl_note_mapper` | `fn_24334` | `2433:0004` / `0x24334` | Channel/pitch/volume → OPL2 register value | `internal_helper` |
+| `adlib_register_write` | `fn_24404` | `2440:0004` / `0x24404` | OPL2 register write primitive (index/data with status-read delays) | `internal_helper` |
+| `status_port_read_helper` | `fn_26172` | `2444:1D32` / `0x26172` | `in al,dx` port-read helper used by probe | `internal_helper` |
+| `covox_voice_init_a` | `fn_2941C` | `293B:006C` / `0x2941C` | Covox AY voice init (DS=0x3B2A workspace) | `observe_only` |
+| `covox_voice_control_b` | `fn_2944D` | `293B:009D` / `0x2944D` | Covox AY mixer/noise bit control | `observe_only` |
+| `covox_voice_tone_c` | `fn_2947C` | `293B:00CC` / `0x2947C` | Covox AY tone-period register write | `observe_only` |
+| `covox_voice_volume_d` | `fn_294E4` | `294E:0004` / `0x294E4` | Covox AY8930 amplitude/envelope helper | `observe_only` |
+| `covox_probe_base_ports` | `fn_298E6` | `294E:0406` / `0x298E6` | Probe candidate bases `0x220/240/280/2C0` | `internal_helper` |
+| `covox_ay_write_reg` | `fn_298A5` | `294E:03C5` / `0x298A5` | AY register write/readback check (10 retries, CF status) | `internal_helper` |
+| `covox_ay_init_sequence` | `fn_29818` | `294E:0338` / `0x29818` | AY register init sequence | `internal_helper` |
+| `covox_ay_reset` | `fn_297FE` | `294E:031E` / `0x297FE` | AY reset helper (`DS:0020=0xF0` + init) | `internal_helper` |
+| `sound_mode_word` | data | `22C9:0008` / `0x22C98` word | 0=I, 1=A/B, 2=C, 3=T, `0xFFFF`=N | data |
+| `sound_old_int08_vector` | data | `22C9:000A` / `0x22C9A` dword | Saved old INT 08h vector (restored by reset) | data |
+| `sound_event_stream_ptr` | data | `22C9:001A` / `0x22CAA` dword | Current sound event/note stream far pointer | data |
+| `adlib_base_port` | data | `DS:D038` / `0x5E6C8` word | OPL2 base port (`0x388`) | data |
+| `covox_candidate_base_ports` | data | `3B2A:0021` / `0x3B2C1` 8 bytes | Four candidate base ports (`0x220`..`0x2C0`) | data |
+
+**Host audio hooks** (`audio.c`/`runtime16.c`, all `safe_hook`):
+`audio_sound_port_in8`, `audio_sound_port_out8`, `audio_set_speaker` (plus
+`port_in8`/`port_out8` routers).  Modes A/B/C/T have approximate synthesis;
+see [AUDIO.md](AUDIO.md) section 5 for fidelity limitations and
+`tools/audio_test.py` / `tools/audio_unit.c` for deterministic tests.
+The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
+
+### 2.8 Copy protection, New Planet/setup and UI (`newplanet_ui`)
+
+| Catalog id | Lifted symbol | Overlay / location | Role | Safety |
+|---|---|---|---|---|
+| `copyprotect_question_builder` | `fn_1676C` | `1676:000C` / `0x1676C` | Builds one of ten Appendix C questions for New/Load Planet | `observe_only` |
+| `copyprotect_answer_compare` | `fn_261CC` | `2444:1D8C` / `0x261CC` | Case-insensitive answer comparison; existing `recomp_enter` auto-answer hook | `safe_hook` |
+| `ui_enter_key_handler` | `fn_0BCE7` | `0BA9:0257` / `0x0BCE7` | Keyboard Enter handler on menu/dialog paths | `observe_only` |
+| `ui_digit_key_handler` | `fn_0BE70` | `0BA9:03E0` / `0x0BE70` | Digit keyboard handler on text-entry paths | `observe_only` |
+| `ui_atmosphere_tab_switch` | `fn_0B8E6` | `0862:32C6` / `0x0B8E6` | Atmosphere category tab switch handler | `observe_only` |
+| `ui_atmosphere_diagram_animation` | `fn_27180` | `2444:2D40` / `0x27180` | Atmosphere Model diagram animation target | `observe_only` |
+| `ui_right_panel_button_2bdbc` | `ovl00_2BDBC` | GR.OVL 0, `0x2BDBC` | Right-panel button handler | `observe_only` |
+| `ui_right_panel_button_2bd45` | `ovl00_2BD45` | GR.OVL 0, `0x2BD45` | Right-panel button handler | `observe_only` |
+| `ui_quit_command` | `fn_24ED8` | `2444:0A98` / `0x24ED8` | File → Quit wrapper (`AX=1` → `fn_24EE0` cleanup/exit) | `safe_hook` |
+| `ui_dialog_cleanup_arm` | `fn_24A26` | `2444:05E6` / `0x24A26` | Dialog cleanup arm reached in UI scripts | `internal_helper` |
+
+Copy-protection runtime hook lives in `runtime16.c`:
+`copyprotect_autofill` is called from `recomp_enter` when entering
+`fn_261CC`, filling the guest answer buffer from the public Venus/Earth/Mars
+fact table (`g_copyprot_answers`).  It is keyed to the `fn_1676C -> fn_261CC`
+comparison and works with the patched and unmodified EXE; see
+[PLAYTEST.md](PLAYTEST.md) and [STATUS.md](STATUS.md).  New Planet choices,
+8 built-in scenario planets, difficulty/Experimental toggles, Dawn of Gaia
+intro and menus are verified in [PLAYTEST.md](PLAYTEST.md) and
+[TESTING.md](TESTING.md).
+
+### 2.9 Save / Load / Snapshot (`save_load_snapshot` + helpers)
+
+| Catalog id | Lifted symbol / data | Location | Role | Safety |
+|---|---|---|---|---|
+| `filename_wildcard_match` | `fn_122BB` | `1199:092B` / `0x122BB` | Wildcard filename matching for Load/file enumeration dialogs | `observe_only` |
+| `snapshot_map_function_2e977` | `ovl25_2E977` | MAP.OVL 25, `2E55:0427` / `0x2E977` | MAP.OVL snapshot/PCX-path function with embedded switch jump table | `observe_only` |
+| `snapshot_map_tail_2e9f3` | `ovl25_2E9F3` | MAP.OVL 25, `0x2E9F3` | Tail/switch arm after jump table; fixes snapshot misses/R6000 failures | `internal_helper` |
+| `far_strrchr` | `fn_26212` | `2444:1DD2` / `0x26212` | Far `strrchr` helper reached on Save As OVERWRITE-No path | `internal_helper` |
+| `dos_delete_wrapper` | `fn_26666` | `2444:2226` / `0x26666` | INT 21h `AH=41h` delete wrapper used by snapshot collision handling | `observe_only` |
+| `dos_find_dta_wrapper` | `fn_26676` | `2444:2236` / `0x26676` | Find-first/next + DTA wrapper for `.PLA` listing | `observe_only` |
+| `cli_retf_helper` / `sti_retf_helper` | `fn_266B4` / `fn_266B6` | `2444:2274/2276` | Critical-section helpers promoted on snapshot path | `internal_helper` |
+| `port_out16_helper` | `fn_26756` | `2444:2316` / `0x26756` | Port-output helper promoted on snapshot path | `internal_helper` |
+
+**Verified save/snapshot contract** (`[save_format]` in catalog):
+
+- Save Planet / Save As write a complete 40,987-byte `.pla` file consisting of
+  99 chunks through guest INT 21h create/open/write.  Runtime file handles are
+  unbuffered and all closed on guest termination so tail bytes survive
+  ([TESTING.md](TESTING.md), [PLAYTEST.md](PLAYTEST.md)).  Files resolve in
+  process cwd only; writes/deletes never touch the game dir.
+- Save As Cancel leaves no file; OVERWRITE No preserves sentinel; OVERWRITE
+  Yes replaces with complete 40,987-byte save and `Saved correctly` modal;
+  Load enumerates `*.PLA`, opens and resumes simulation.
+- Snapshot one-file writes 1024×512 PCX (`snap1.pcx`, 151,560 bytes typical,
+  PCX 5/1bpp planar 4 planes); four-file writes 512×256 quadrants
+  `snap1a..d.pcx`; cancellation/auto-number/collision-delete (INT 21h `41h`)
+  are scripted in `snapshot_edges`.
+
+**Open question (high priority):** the main save/load serializer functions
+that iterate 99 chunks / 40,987 bytes are not yet isolated by name.  This is
+required for the future Guest ABI / save-state contract (`docs/ROADMAP.md`
+Phase 6.1).  The entries above are the documented path/helper anchors; see
+`[[open_questions]]` `save_load_serializer` in the catalog.
+
+### 2.10 Simulation timer ticks and scenarios (`simulation`)
+
+| Catalog id | Lifted symbol / data | Overlay / location | Role | Safety |
+|---|---|---|---|---|
+| `int08_timer_hook` | `fn_16F10` | `1692:05F0` / `0x16F10` | Game INT 08h timer tick: timer words, animation/simulation updates, chain old vector | `safe_hook` |
+| `scenario_arm_ovl21_2dbe0` | `ovl21_2DBE0` | SIM.OVL 21, `0x2DBE0` | Scenario init/switch arm | `internal_helper` |
+| `scenario_arm_ovl21_2dbec` | `ovl21_2DBEC` | SIM.OVL 21, `0x2DBEC` | Scenario init/switch arm | `internal_helper` |
+| `scenario_arm_ovl21_2dbf3` | `ovl21_2DBF3` | SIM.OVL 21, `0x2DBF3` | Scenario init/switch arm | `internal_helper` |
+| `scenario_arm_ovl21_2dbfa` | `ovl21_2DBFA` | SIM.OVL 21, `0x2DBFA` | Scenario init/switch arm | `internal_helper` |
+| `scenario_arm_ovl23_2ec56` | `ovl23_2EC56` | SIM.OVL 23, `0x2EC56` | Scenario init/switch arm | `internal_helper` |
+| `scenario_arm_ovl23_2ec6f` | `ovl23_2EC6F` | SIM.OVL 23, `0x2EC6F` | Scenario init/switch arm | `internal_helper` |
+| `scenario_arm_ovl23_2ec87` | `ovl23_2EC87` | SIM.OVL 23, `0x2EC87` | Scenario init/switch arm | `internal_helper` |
+| `game_old_int08_vector` | data | `1692:011D` / `0x16A3D` dword | Old timer vector chained by `fn_16F10` | data |
+| `game_timer_ticks` | data | `1692:0121` / `0x16A41` word | Unconditional tick counter | data |
+| `game_timer_enable_flag` | data | `1692:0126` / `0x16A46` byte | Bit0 gates `0127/0129` increment | data |
+| `game_timer_tick_lo` / `_hi` | data | `1692:0127` / `0129` words | Gated tick counter pair | data |
+| `game_timer_reentrancy` | data | `1692:0136` / `0x16A56` byte | Alternate-stack/reentrancy guard | data |
+
+**Host simulation/timer hook:** `timer_irq_poll` (`runtime16.c`, `safe_hook`)
+dispatches guest INT 08h at 18.2 Hz from `recomp_enter`, guarded by
+`g_timer_irq_busy` and scaled by `SIMEARTH_TIME_SCALE`.  The chain is
+sound mode ISR (`fn_23103` etc.) → old vector saved in `CS:000A` (`fn_16F10`)
+→ old built-in `F000:E008`.  `int08_timer_hook` runs on its own alternate
+stack `DS:95B2` while updating game state, saving/restoring `SS:SP` at
+`CS:0131/0133`.
+
+**Open questions:** core simulation rules (planet tick, climate/biology/
+civilization update functions), exact scenario-arm-to-scenario mapping, and
+in-memory planet/UI/save state layouts are not yet mapped.  SIM.OVL/MAP.OVL/
+GLOBE.OVL contain 298 lifted overlay functions; only verified entry points
+above are curated.  Candidate follow-up after a deterministic seeded
+New-Planet scenario is available: trace one simulation tick and document the
+call tree and state globals in a future `docs/GUEST_ABI.md`.
+
+## 3. Host hook points (safe extension boundaries)
+
+These are **existing host runtime boundaries**, not lifted functions.  The
+catalog lists them under `[[host_hooks]]`; `tools/check_symbols.py` verifies
+that each named symbol still appears in the given source file.  All are
+`safe_hook` seams for the future `src/recomp/enhancements.c/.h` layer with
+default-off/opt-in gating; changing default behavior or save output is out of
+scope for Phase 6.1 prep.
+
+| Host symbol | File | Module | Purpose |
+|---|---|---|---|
+| `recomp_enter` | `src/recomp/runtime16.c` | system_dos | Per-lifted-function entry boundary; existing `fn_261CC` copy-protect hook, UI/keyboard/timer polls |
+| `overlay_load` | `src/recomp/runtime16.c` | overlay | Generated thunk target; loads/relocates `.OVL` section |
+| `runtime_dispatch_builtin` | `src/recomp/runtime16.c` | system_dos | Intercepts built-in old ROM vectors (`F000:E0xx`) during dispatch |
+| `int_handler` | `src/recomp/runtime16.c` | system_dos | Software `INT nn` dispatch (virtual IVT / built-ins) |
+| `dos_int21_impl` | `src/recomp/runtime16.c` | system_dos | INT 21h DOS services and file/delete isolation |
+| `bios_int10_impl` | `src/recomp/runtime16.c` | video | INT 10h mode/chargen/cursor/palette services |
+| `bios_int16_impl` | `src/recomp/runtime16.c` | input | INT 16h read/peek/shift from BDA ring |
+| `mouse_int33_impl` | `src/recomp/runtime16.c` | input | INT 33h mouse services and event handler registration |
+| `mouse_poll_callbacks` | `src/recomp/runtime16.c` | input | Delivers mouse events to registered INT 33h user handler |
+| `keyboard_irq_poll` | `src/recomp/runtime16.c` | input | Injects queued keys as INT 09h make/break IRQs |
+| `timer_irq_poll` | `src/recomp/runtime16.c` | simulation | Dispatches INT 08h timer ticks (18.2 Hz) |
+| `port_in8` / `port_out8` | `src/recomp/runtime16.c` | system_dos | x86 port I/O routers (video/audio/keyboard/PIT/PIC) |
+| `audio_sound_port_in8` / `audio_sound_port_out8` | `src/recomp/audio.c` | audio | OPL2/AY/SN76489 port models + ordered synth event queue |
+| `audio_set_speaker` | `src/recomp/audio.c` | audio | Mode I PC-speaker square-wave update |
+| `recomp_mem_read8` / `recomp_mem_write8` | `src/recomp/video.c` | video | Planar/linear video memory hooks (latches/planes/modes) |
+| `video_port_in8` / `video_port_out8` | `src/recomp/video.c` | video | EGA/VGA/Tandy/Hercules/CGA register model |
+| `video_snapshot` | `src/recomp/video.c` | video | Host BMP snapshot rendering |
+| `sim_validate_resources` | `src/recomp/runtime16.c` | config | Pre-boot config/overlay/resource validation |
+
+Host hook notes:
+
+- `recomp_enter` is called extremely often; any named-symbol observation hook
+  there must be cheap and must not clobber guest state.  Existing copy-protect
+  behavior is the template for exact-entry hooks.
+- Prefer host boundaries (DOS/BIOS/video/port/audio) over guest internal
+  helpers for new behavior; guest entry hooks should observe names from the
+  catalog and stay default-inert.
+- Lifted function wrappers for named hooks should be generated (Phase 6.1
+  "Lift metadata emission" item), never hand-edited under `src/recomp/gen/`.
+
+## 4. Safe hook points vs internal helpers (cheat sheet)
+
+- **Safe observe/wrap guest entries:** `fn_2A0EF` (`mz_entry`), `fn_24456`
+  (`crt_startup`), `fn_2A132` (`overlay_manager_init`), `fn_03BD3`
+  (`config_file_parser`), `fn_037E4` (`cmdline_parser`), `fn_261CC`
+  (`copyprotect_answer_compare`), `fn_24ED8` (`ui_quit_command`), `fn_16F10`
+  (`int08_timer_hook`), `fn_1703A` (`int09_keyboard_hook`), `fn_16DA3`
+  (`mouse_event_callback`), `fn_23780` (`audio_play_start`), `fn_23015`
+  (`audio_mode_reset`), `fn_23650` (`audio_mode_init`), all four sound timer
+  ISRs (`fn_23103`, `fn_23226`, `fn_23388`, `fn_234D0`), `fn_2391A`
+  (`adlib_detect_init`).
+- **Observe only (contract thin):** copy-protect question builder, UI
+  handlers/tab/diagram/cursor, right-panel buttons, display driver entries
+  (`ovl00`, `ovl01`, `ovl03`, `ovl11`–`ovl17`), snapshot/PCX helpers,
+  `fn_122BB` wildcard match, DOS delete/find wrappers, sound probe/channel
+  helpers.
+- **Internal helpers (do not hook independently):** `_chkstk`, heap/PSP CRT
+  helpers, overlay-manager continuation/helper, scancode table/disable/reset
+  helpers, OPL register write/note mapper/status-read helper, Covox/AY
+  register/probe/reset helpers, `cli/sti/out16` helpers, `far_strrchr`,
+  `fn_24A26` cleanup arm, scenario switch arms, snapshot tail arm.
+- **Host boundaries:** section 3 above are the safest extension seams.
+
+## 5. Open questions and next Phase 6.1 work
+
+Catalog `[[open_questions]]` entries mirror these:
+
+1. **Save/load serializer**: identify functions that read/write the 99 chunks
+   (40,987 bytes) and document chunk/field meanings; needed for
+   `docs/GUEST_ABI.md` and safe save-state enhancements.
+2. **Planet/UI/save in-memory layout**: map SIM.OVL/MAP.OVL/DGROUP state
+   structures (planet climate/biology/civ fields, map tiles, UI state) to
+   addresses and offsets.
+3. **UI/scenario seed mapping**: exact semantics and arm-to-scenario mapping
+   for remaining address-only seeds (`0BCC4`, `023CE`, `0D989..0D99B`,
+   `2EC56/2EC6F/2EC87`, etc.) before naming them.
+4. **Overlay manager internals**: full command branches/table field meanings
+   of `fn_29976`/`fn_299AD` helpers; host `overlay_load` already owns loading,
+   so this is only needed for deeper overlay-manager instrumentation.
+5. **Lift metadata emission** (unchecked ROADMAP 6.1 item): have
+   `tools/lift_simearth.py` emit/validate curated names into generated
+   headers/dispatch tables so runtime code can use semantic names rather than
+   hard-coded `fn_XXXXX` addresses.  This prep step only provides the tracked
+   catalog + map + checker; it does not modify generated C or runtime behavior.
+6. **Guest ABI / hook layer / pilot enhancements / drift checks**: still
+   planned; this step is the semantic catalog/module-map foundation only.
+
+## 6. Catalog coverage snapshot
+
+Run `py -3.14 tools/check_symbols.py` for live counts (validated against the
+current lift).  Current curated set covers bootstrap/CRT, overlay
+manager/thunks/descriptors, config/CLI, DOS/CRT helpers, virtual IVT/BDA and
+game timer/keyboard globals, display drivers and video HAL, keyboard/mouse/cursor,
+all four audio timer ISRs plus init/probe helpers and sound globals, copy
+protection/New Planet/UI helpers, documented save/load/snapshot anchors, and
+simulation timer/scenario arms.  It deliberately leaves speculative blanket
+naming of the remaining ~1,300 lifted functions (especially GLOBE.OVL and
+most SIM.OVL/MAP.OVL internals) to evidence-driven follow-up.
