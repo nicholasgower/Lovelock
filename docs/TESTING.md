@@ -9,6 +9,7 @@ CMake 3.28, SDL2 2.30).  Details of the DOSBox reference harness are in
 
 ```powershell
 py -3.14 tools/lift_simearth.py
+py -3.14 tools/test_lift_tables.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\playtest.py
@@ -22,6 +23,7 @@ Latest results:
 | Check | Result |
 |---|---|
 | Lift (`tools/lift_simearth.py`) | 1,366 functions (1,082 resident + 284 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 10 unresolved dynamic far stubs |
+| Driver jump-table test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base` |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Playtest (`tools/playtest.py`) | 12 scenarios, 0 failures (see `docs/PLAYTEST.md`) |
