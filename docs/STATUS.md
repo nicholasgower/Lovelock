@@ -6,9 +6,10 @@ showed the "no-op" left controls are expected on the no-game screen).
 
 ## Delivered and verified
 
-- **Lift:** 1,386 lifted functions (1,088 resident + 298 overlay), 19 chunks,
-  78 overlay thunks overridden, 0 lift errors, 7 unresolved dynamic far stubs
-  (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`.
+- **Lift:** 1,387 lifted functions (1,089 resident + 298 overlay), 19 chunks,
+  78 overlay thunks overridden, 0 lift errors, 6 unresolved dynamic far stubs
+  (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`
+  (includes `26212`/`2444:1DD2` from Save As OVERWRITE No).
   Overlay switch jump tables lift to internal `switch` arms
   (`tools/test_lift_tables.py` covers the driver fix).
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
@@ -17,12 +18,13 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (15-scenario parallel playtest suite, all passing in
+- **UI / gameplay flows (17-scenario parallel playtest suite, all passing in
   ~56 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
-  Planet, Save As (`alt.pla`), Load Planet, PCX Snapshot (one 1024x512 file or
-  four 512x256 quadrants), in-game left-panel/tool control sweep, and clean
+  Planet, Save As (`alt.pla`), Save As Cancel/OVERWRITE No/Yes (`save_as_edges`),
+  Load Planet, PCX Snapshot one/four plus Cancel/auto-number/collision-delete
+  (`snapshot_edges`), in-game left-panel/tool control sweep, and clean
   File -> Quit exit 0.
 - **Copy protection:** public Appendix C Venus/Earth/Mars fact table embedded
   in `runtime16.c`; auto-fills the guest answer at the `fn_261CC` comparison,
@@ -30,10 +32,13 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **DOS file I/O + error handling:** create/open/read/write/seek/close/delete/
   chdir/find-first/find-next; unbuffered writes and close-all-on-exit so saves
   keep their tail bytes; writes/deletes stay in cwd and never touch the
-  original game directory; pre-boot validation rejects missing/truncated
-  EXE/OVL/DAT/NDX with clear errors; guest DOS exit codes propagate to host
-  status.  `tools/error_config_test.py` covers 64 config/resource/read-only
-  edge cases.
+  original game directory; write-intent `AH=3Dh` opens never fall back into
+  the game dir (read-only fallback only for plain `O_RDWR` resource opens);
+  pre-boot validation rejects missing/truncated EXE/OVL/DAT/NDX with clear
+  errors and overlong/oversized `SIMEARTH.CFG` tokens/files with `[CFG] ERROR`
+  instead of a guest spin; guest DOS exit codes propagate to host status.
+  `tools/error_config_test.py` covers 72 config/resource/read-only-save/
+  guest-delete-isolation edge cases.
 - **Real interactive windows (Win32 GDI + MSYS2 SDL2):**
   - message pump runs from `recomp_enter` so guest modal menu/header loops no
     longer freeze real mouse input (`tools/real_mouse_smoke.py`);
@@ -56,7 +61,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (15 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py` (17 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
   `test_lift_tables.py`, `conformance.py` (4 DOSBox scenarios, issues none),
@@ -75,8 +80,12 @@ showed the "no-op" left controls are expected on the no-game screen).
   (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths are smoke-tested, not full
   playthroughs or interactive resolution tests.
 - Deeper gameplay effects of every tool/toggle/palette choice, detailed
-  climate/biology/civilization controls, Save As/Snapshot overwrite/error
-  dialogs, non-US/shifted keyboard layouts, and DPI-aware window sizing.
+  climate/biology/civilization controls, Save As write-error dialogs,
+  snapshot numbering beyond `snap2` write-error dialogs, non-US/shifted
+  keyboard layouts, and DPI-aware window sizing.  (Save As Cancel/OVERWRITE
+  No/Yes and Snapshot Cancel/auto-number/collision-delete are now scripted in
+  `playtest.py`; guest-initiated delete isolation is scripted in
+  `error_config_test.py`.)
 - Guest INT 09h keyboard ISR asynchronous dispatch (INT 08h timer ISR is
   dispatched from `timer_irq_poll`; observed input polls INT 16h/33h).
 - Deterministic save/state differential and whole-frame conformance threshold

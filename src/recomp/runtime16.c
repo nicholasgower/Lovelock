@@ -907,9 +907,23 @@ static void dos_int21_impl(CPU *cpu)
         case 0x3D: {
             char name[512];
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
-            const char *mode = (cpu->al & 3) == 0 ? "rb" : "r+b";
+            int access = cpu->al & 3;
+            const char *mode = access == 0 ? "rb" : "r+b";
             FILE *f = open_game_file(name, mode);
-            if (!f && (cpu->al & 3)) f = open_game_file(name, "rb");
+            if (!f && access == 2) {
+                /* The guest opens its read-only resource files with DOS
+                   read/write access (mode 2), so allow a read-only fallback to
+                   the game directory for plain relative names.  Do not do that
+                   for O_WRONLY opens (mode 1): the CRT's O_CREAT|O_EXCL probe
+                   opens snapN.pcx write-only and must not see a same-named file
+                   in the original game directory, and a write-intent open must
+                   never resolve there.  Drive/path-qualified names are writes
+                   to cwd save/snapshot outputs and likewise stay cwd-only. */
+                int plain = name[0] != 0 && name[1] != ':' &&
+                            !strchr(name, '\\') && !strchr(name, '/') &&
+                            !strstr(name, "..");
+                if (plain) f = open_game_file(name, "rb");
+            }
             trace_recent(ah==0x3C?"create":"open");
             trace_log("[DOS] open '%s' mode=%d -> %s\n", name, cpu->al, f ? "ok" : "fail");
 #ifdef RECOMP_TRACE
@@ -979,7 +993,11 @@ static void dos_int21_impl(CPU *cpu)
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
             const char *base = strip_dos_path(name);
             /* only touch the cwd copy; never delete from the game dir */
-            if (!*base || remove(base) != 0) dos_fail(cpu, 2);
+            int removed = (*base != 0 && remove(base) == 0);
+            trace_recent("delete");
+            trace_log("[DOS] delete '%s' (cwd '%s') -> %s\n", name, base,
+                      removed ? "ok" : "fail");
+            if (!removed) dos_fail(cpu, 2);
             else dos_ok(cpu);
             break;
         }
@@ -1957,10 +1975,66 @@ static int validate_ndx_dat(const char *dat_name, const char *ndx_name,
     return 0;
 }
 
+#define CFG_MAX_FILE_BYTES 65536
+#define CFG_MAX_TOKEN_BYTES 29
+
+/* The lifted guest config reader (fn_03BD3 -> fn_03BA9/fn_03B33) parses
+   exactly six whitespace-delimited tokens plus three single characters and
+   copies tokens into a fixed 30-byte stack buffer.  A token longer than 29
+   bytes overruns its caller's locals/saved registers and can leave the guest
+   spinning in a text-mode loop until the watchdog fires.  Reject those inputs
+   (and pathologically large files) up front with a clear host error; leave
+   missing/empty/otherwise-malformed configs to the guest parser so its own
+   DOS error messages and exit code 1 are preserved. */
+static int config_file_valid(void)
+{
+    static const char *const names[] = { "SIMEARTH.CFG", "simearth.cfg" };
+    char path[1024];
+    FILE *f = NULL;
+    for (size_t i = 0; i < sizeof names / sizeof *names && !f; i++) {
+        snprintf(path, sizeof path, "%s", names[i]);
+        f = fopen(path, "rb");
+        if (!f && g_game_dir[0]) {
+            snprintf(path, sizeof path, "%s/%s", g_game_dir, names[i]);
+            f = fopen(path, "rb");
+        }
+    }
+    if (!f) return 0;
+    long size = 0, line = 1;
+    long token_start = 0;
+    int token = 0, ch;
+    while ((ch = fgetc(f)) != EOF) {
+        size++;
+        if (size > CFG_MAX_FILE_BYTES) {
+            fclose(f);
+            fprintf(stderr,
+                    "[CFG] ERROR: configuration file '%s' is too large (more than %d bytes)\n",
+                    path, CFG_MAX_FILE_BYTES);
+            return -1;
+        }
+        if (ch == ' ' || (ch >= 0x09 && ch <= 0x0D)) {
+            token = 0;
+            if (ch == '\n') line++;
+            continue;
+        }
+        if (token == 0) token_start = size;
+        if (++token > CFG_MAX_TOKEN_BYTES) {
+            fclose(f);
+            fprintf(stderr,
+                    "[CFG] ERROR: configuration file '%s' has an overlong token at byte %ld (line %ld, max %d bytes)\n",
+                    path, token_start, line, CFG_MAX_TOKEN_BYTES);
+            return -1;
+        }
+    }
+    fclose(f);
+    return 0;
+}
+
 int sim_validate_resources(void)
 {
     overlays_parse();
     int failed = g_ovl_error;
+    if (config_file_valid() != 0) failed = 1;
     if (validate_ndx_dat("SHARED.DAT", "SHARED.NDX", 1) != 0) failed = 1;
     if (config_uses_hcega() &&
         validate_ndx_dat("HCEGAIA.DAT", "HCEGAIA.NDX", 0) != 0) failed = 1;

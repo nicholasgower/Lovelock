@@ -7,8 +7,10 @@ originals) and runs the headless executable against:
 
   * SIMEARTH.CFG variations: missing, zero-byte, truncated, bad/unknown
     Display/Sound Mode letters, missing keys, CRLF/LF/CR-only, tabs/trailing
-    spaces/leading spaces/blank lines, lowercase keys, and the valid
-    sound-mode letters (A/B/C/I/N/T) that this build accepts.
+    spaces/leading spaces/blank lines, lowercase keys, short trailing extra
+    token, and the valid sound-mode letters (A/B/C/I/N/T) that this build
+    accepts; overlong tokens (>29 bytes) and oversized configs (>65,536
+    bytes) rejected by host pre-validation with ``[CFG] ERROR`` and exit 1.
   * Bad command lines / game dirs: missing SIMEARTH.EXE, nonexistent directory,
     empty --game-dir, missing option arguments, trailing slash.
   * Missing or short/truncated SIMEARTH.EXE, GR/GLOBE/MAP/SIM.OVL,
@@ -17,6 +19,10 @@ originals) and runs the headless executable against:
   * Read-only game directory + scripted New Planet -> Save Planet: the save
     file appears only in the process cwd, every game-dir file hash is
     unchanged, and the original source game directory stays byte-identical.
+  * Guest-initiated DOS delete (INT 21h AH=41h) during scripted no-game
+    File -> Snapshot one-file collision retry: deletes cwd ``snap1.pcx``,
+    writes ``snap2.pcx``, and leaves a read-only ``snap1.pcx`` sentinel in the
+    game directory and all game-dir hashes unchanged.
 
 Expected config error text/exit status follows the lifted guest parser
 (``SimEarth configuration file missing``, ``Bad 'Display Mode' in
@@ -305,6 +311,34 @@ class Suite:
             fails.append("game directory was modified")
         self.report("cfg/" + name, fails, f"rc={r['rc']} msg={expected!r}")
 
+    def config_host_error(self, name: str, cfg_bytes: bytes, expected: str):
+        """Host-side pre-validation rejects buffer-overflowing config tokens."""
+        if not self.want("config", name):
+            return
+        case = self.new_case("cfg_" + name)
+        game = self.prepare_game(case, cfg="bytes", cfg_bytes=cfg_bytes)
+        before = dir_snapshot(game)
+        r = self.execute(case, ["--game-dir", str(game)])
+        text = r["text"]
+        issues, misses = analyze(text)
+        fails = list(issues)
+        if misses and not any("dispatch miss" in x for x in issues):
+            fails.append(f"dispatch miss x{misses}")
+        if r["rc"] != 1:
+            fails.append(f"expected exit 1, got {r['rc']}")
+        if "[CFG] ERROR:" not in text:
+            fails.append("missing host [CFG] ERROR message")
+        if expected not in text:
+            fails.append(f"missing expected message: {expected}")
+        if "booting recompiled SimEarth" in text:
+            fails.append("guest boot was attempted despite config validation")
+        if "[watchdog]" in text:
+            fails.append("unexpected watchdog timeout")
+        if dir_snapshot(game) != before:
+            fails.append("game directory was modified")
+        self.report("cfg/" + name, fails,
+                    f"rc={r['rc']} host msg={expected!r}")
+
     def run_config_cases(self):
         good = [
             ("normal_crlf", STD_CFG, True),
@@ -321,6 +355,7 @@ class Suite:
             ("sound_B", b"Display Mode: E\r\nSound Mode: B\r\n", False),
             ("sound_C", b"Display Mode: E\r\nSound Mode: C\r\n", False),
             ("sound_T", b"Display Mode: E\r\nSound Mode: T\r\n", False),
+            ("trailing_short_extra", STD_CFG + b"Extra: junk\r\n", True),
         ]
         for name, cfg, pit in good:
             self.config_good(name, cfg, pit)
@@ -367,6 +402,33 @@ class Suite:
         ]
         for name, cfg, data, expected in errors:
             self.config_error(name, cfg, data, expected)
+
+        # The lifted guest config reader copies each whitespace-delimited
+        # token into a 30-byte buffer; tokens >29 bytes overrun its stack and
+        # can spin in text mode until watchdog.  Host pre-validation rejects
+        # these (and oversized files) before guest boot with [CFG] ERROR.
+        host_errors = [
+            ("overlong_extra_token_30",
+             STD_CFG + b"A" * 30 + b"\r\n",
+             "has an overlong token"),
+            ("overlong_extra_token_100",
+             STD_CFG + b"A" * 100 + b"\r\n",
+             "has an overlong token"),
+            ("overlong_extra_token_no_newline",
+             STD_CFG + b"B" * 64,
+             "has an overlong token"),
+            ("overlong_first_token",
+             b"X" * 40 + b" Mode: E\r\nSound Mode: I\r\n",
+             "has an overlong token"),
+            ("overlong_display_letter_run",
+             b"Display Mode: EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE\r\nSound Mode: I\r\n",
+             "has an overlong token"),
+            ("oversized_config_80k",
+             STD_CFG + b"\r\n" * 40000,
+             "is too large"),
+        ]
+        for name, data, expected in host_errors:
+            self.config_host_error(name, data, expected)
 
     # -- resource / CLI cases --------------------------------------------
 
@@ -676,10 +738,137 @@ class Suite:
         finally:
             restore_writable(game)
 
+    def run_delete_isolation_case(self):
+        """Game-initiated DOS delete (INT 21h AH=41h) during Snapshot
+        auto-numbering: a cwd collision file must be removed, a same-named
+        read-only file in the original game directory must stay byte-identical.
+        The one-file snapshot path selects the first free snapN.pcx by creating
+        it exclusively, then opening snapNa.pcx; if snapNa.pcx exists it
+        removes the cwd snapN.pcx and retries with N+1."""
+        name = "delete_isolation"
+        if not self.want("delete", name):
+            return
+        case = self.new_case(name)
+        game = self.prepare_game(case, cfg="bytes", cfg_bytes=STD_CFG)
+        game_sentinel = b"RECOMP-GAME-DIR-DELETE-SENTINEL\n"
+        cwd_sentinel = b"RECOMP-CWD-SNAP1A-COLLISION-SENTINEL\n"
+        (game / "snap1.pcx").write_bytes(game_sentinel)
+        before = dir_snapshot(game)
+        (case / "run" / "snap1a.pcx").write_bytes(cwd_sentinel)
+
+        def set_readonly(path: Path):
+            for root, dirs, files in os.walk(path, topdown=False):
+                for f in files:
+                    try:
+                        os.chmod(os.path.join(root, f), stat.S_IREAD)
+                    except OSError:
+                        pass
+                if os.name != "nt":
+                    for d in dirs:
+                        try:
+                            os.chmod(os.path.join(root, d),
+                                     stat.S_IREAD | stat.S_IEXEC)
+                        except OSError:
+                            pass
+            if os.name != "nt":
+                try:
+                    os.chmod(path, stat.S_IREAD | stat.S_IEXEC)
+                except OSError:
+                    pass
+
+        def restore_writable(path: Path):
+            for root, dirs, files in os.walk(path):
+                for d in dirs:
+                    try:
+                        os.chmod(os.path.join(root, d), 0o777)
+                    except OSError:
+                        pass
+                for f in files:
+                    try:
+                        os.chmod(os.path.join(root, f), 0o666)
+                    except OSError:
+                        pass
+            try:
+                os.chmod(path, 0o777)
+            except OSError:
+                pass
+
+        def click(t, x, y, button=1, hold=100):
+            return [f"{t}:{x}:{y}:0", f"{t+hold}:{x}:{y}:{button}",
+                    f"{t+2*hold}:{x}:{y}:0"]
+
+        def drag(t, x0, y0, x1, y1):
+            return [f"{t}:{x0}:{y0}:0", f"{t+100}:{x0}:{y0}:1",
+                    f"{t+300}:{x1}:{y1}:1", f"{t+500}:{x1}:{y1}:0"]
+
+        keys = ";".join(f"{ms}:{k}" for ms, k in
+                        [(1200, "1c0d"), (2400, "1c0d")])
+        mouse = ["0:600:340:0"]
+        mouse += drag(3600, 10, 8, 50, 97)  # File -> Snapshot
+        mouse += click(5200, 280, 166)      # One 1024x512 PCX
+        try:
+            set_readonly(game)
+            r = self.execute(
+                case, ["--game-dir", str(game)],
+                env_extra={
+                    "SIMEARTH_KEY_SCRIPT": keys,
+                    "SIMEARTH_MOUSE_SCRIPT": ";".join(mouse),
+                },
+                seconds=11, timeout_margin=15)
+            text = r["text"]
+            issues, misses = analyze(text)
+            fails = list(issues)
+            if misses and not any("dispatch miss" in x for x in issues):
+                fails.append(f"dispatch miss x{misses}")
+            if r["rc"] != 3:
+                fails.append(f"expected watchdog exit 3, got {r['rc']}")
+            if "[watchdog]" not in text:
+                fails.append("missing watchdog marker")
+            if "mouse 50,97 buttons=1" not in text:
+                fails.append("File -> Snapshot drag was not delivered")
+            if "mouse 280,166 buttons=1" not in text:
+                fails.append("Snapshot one-file click was not delivered")
+            if not re.search(
+                    r"\[DOS\] delete 'snap1\.pcx' \(cwd 'snap1\.pcx'\) -> ok",
+                    text):
+                fails.append("guest-initiated delete of cwd snap1.pcx not logged")
+            run_dir = r["run"]
+            if (run_dir / "snap1.pcx").exists():
+                fails.append("cwd snap1.pcx still exists after guest delete")
+            snap1a = run_dir / "snap1a.pcx"
+            if not snap1a.is_file() or snap1a.read_bytes() != cwd_sentinel:
+                fails.append("cwd snap1a.pcx collision sentinel was modified")
+            snap2 = run_dir / "snap2.pcx"
+            size = -1
+            if not snap2.is_file():
+                fails.append("retry did not create snap2.pcx in cwd")
+            else:
+                size = snap2.stat().st_size
+                head = snap2.read_bytes()[:4]
+                if size < 40000 or head[:3] != b"\x0a\x05\x01":
+                    fails.append(f"snap2.pcx invalid/truncated ({size} bytes, head {head!r})")
+            if not re.search(r"\[DOS\] create '[^']*snap2\.pcx' -> ok",
+                             text, re.I):
+                fails.append("snap2.pcx creation was not logged")
+            game_snap = game / "snap1.pcx"
+            if not game_snap.is_file() or game_snap.read_bytes() != game_sentinel:
+                fails.append("game-dir snap1.pcx sentinel was deleted or modified")
+            if (game / "snap2.pcx").exists():
+                fails.append("snap2.pcx was written into the game directory")
+            if dir_snapshot(game) != before:
+                fails.append("read-only game directory changed during guest delete")
+            self.report(
+                "delete/" + name, fails,
+                f"rc={r['rc']} cwd snap2.pcx={size} bytes, cwd delete=ok, "
+                f"game-dir sentinel=unchanged")
+        finally:
+            restore_writable(game)
+
     def run(self):
         self.run_config_cases()
         self.run_resource_cases()
         self.run_readonly_save_case()
+        self.run_delete_isolation_case()
         if dir_snapshot(self.src) != self.src_snapshot:
             self.failures += 1
             self.cases += 1

@@ -156,6 +156,13 @@ SPEED_PAUSE = (375, 70)
 SNAPSHOT_ONE = (280, 166)
 SNAPSHOT_FOUR = (280, 192)
 SNAPSHOT_CANCEL = (320, 228)
+# Save As dialog Cancel button and the OVERWRITE prompt Yes/No buttons
+# (logical 640x350 coordinates, calibrated from scripted captures).
+SAVE_AS_DIALOG_CANCEL = (383, 305)
+SAVE_OVERWRITE_YES = (300, 188)
+SAVE_OVERWRITE_NO = (331, 188)
+# "Saved correctly" confirmation modal Continue button.
+SAVED_OK_CONTINUE = (313, 188)
 # Left-panel controls that have no visible effect on the "No Game in
 # Progress" screen (verified against DOSBox 0.74-3; they only move the cursor).
 NO_GAME_NOOP_CONTROLS = {
@@ -1086,6 +1093,367 @@ def scenario_save_as(args, verbose):
     return c, run
 
 
+def scenario_save_as_edges(args, verbose):
+    """Save As edge paths: Cancel after typing must not create or modify any
+    file; saving over an existing alt.pla shows the OVERWRITE prompt, where
+    No keeps the sentinel and returns to the Save As dialog, and Yes replaces
+    it with a complete 40,987-byte planet save (then Saved correctly ->
+    Continue returns to the running simulation)."""
+    merged = Checker("save_as_edges", verbose)
+    sentinel = b"RECOMP-OLD-ALT-PLA-SENTINEL\n"
+    sim_tail = [
+        (15400, "1e61"), (15700, "266c"), (16000, "1474"),  # a l t
+    ]
+
+    def build_flow(include_save=True):
+        keys = keys_script(
+            [(1200, KEY_ENTER), (2400, KEY_ENTER)] + sim_tail)
+        mouse = ["0:600:340:0"]
+        mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+        mouse.extend(click_events(5500, *DLG_CONTINUE))
+        mouse.extend(click_events(6300, *NEW_PLANET_EASY))
+        mouse.extend(click_events(7100, *NEW_PLANET_RANDOM))
+        mouse.extend(click_events(8400, *NEW_PLANET_GEOLOGIC))
+        mouse.extend(click_events(9300, *NEW_PLANET_BEGIN))
+        mouse.extend(click_events(10900, *NEW_PLANET_INTRO_DISMISS))
+        mouse.extend(drag_events(12800, 10, 8, *FILE_SAVE_AS))
+        mouse.extend(click_events(15000, *SAVE_AS_DIALOG_NAME))
+        if include_save:
+            mouse.extend(click_events(16200, *SAVE_AS_DIALOG_SAVE))
+        return keys, mouse
+
+    def delivered(c, run, expect_save=True):
+        frags = [
+            f"mouse {FILE_SAVE_AS[0]},{FILE_SAVE_AS[1]} buttons=1",
+            f"mouse {SAVE_AS_DIALOG_NAME[0]},{SAVE_AS_DIALOG_NAME[1]} buttons=1",
+            "key 1E61", "key 266C", "key 1474",
+        ]
+        if expect_save:
+            frags.append(
+                f"mouse {SAVE_AS_DIALOG_SAVE[0]},{SAVE_AS_DIALOG_SAVE[1]} buttons=1")
+        for frag in frags:
+            c.need(run.has_input(frag), f"Save As input not delivered: {frag}")
+
+    def run_cancel():
+        name = "save_as_cancel"
+        keys, mouse = build_flow(include_save=False)
+        mouse.extend(click_events(18000, *SAVE_AS_DIALOG_CANCEL))
+        snaps = snaps_script([
+            (3200, "base"),
+            (14800, "dialog"),
+            (16100, "typed"),
+            (20000, "cancelled"),
+        ])
+        run = run_scenario(name, keys, mouse_script(mouse), snaps, 22,
+                           args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        delivered(c, run, expect_save=False)
+        c.need(run.has_input(
+            f"mouse {SAVE_AS_DIALOG_CANCEL[0]},{SAVE_AS_DIALOG_CANCEL[1]} buttons=1"),
+            "Save As Cancel click was not delivered")
+        f = {n: run.snap(n) for n in ("base", "dialog", "typed", "cancelled")}
+        c.need(all(v is not None for v in f.values()),
+               "missing snapshot in Save As Cancel flow: " +
+               ", ".join(n for n, v in f.items() if v is None))
+        if all(v is not None for v in f.values()):
+            d_dlg = diff_pixels(f["base"], f["dialog"], (0, 60, 640, 350))
+            d_type = diff_pixels(f["dialog"], f["typed"], (0, 60, 640, 350))
+            d_cancel = diff_pixels(f["typed"], f["cancelled"], (0, 60, 640, 350))
+            c.note(f"Save As Cancel: dialog diff {d_dlg}; typed diff {d_type}; "
+                   f"cancel close diff {d_cancel}")
+            c.need(d_dlg > 5000, f"Save As dialog did not appear (diff {d_dlg})")
+            c.need(d_type > 20, f"typing name had no visible effect (diff {d_type})")
+            c.need(d_cancel > 5000, f"Save As Cancel did not close dialog (diff {d_cancel})")
+        plas = sorted(p.name for p in run.run_dir.glob("*.pla"))
+        c.need(not plas, f"Save As Cancel created .pla files: {plas}")
+        c.need(not re.search(r"\[DOS\] (?:create|delete|open) '[^']*\.pla'",
+                             run.text, re.I),
+               "Save As Cancel touched a .pla file")
+        c.note(f"cancel run: {run.run_dir / 'run.log'}")
+        return c, run
+
+    def run_overwrite(choice):
+        name = "save_as_overwrite_" + choice
+        keys, mouse = build_flow()
+        btn = SAVE_OVERWRITE_NO if choice == "no" else SAVE_OVERWRITE_YES
+        mouse.extend(click_events(18000, *btn))
+        if choice == "no":
+            snaps = snaps_script([
+                (3200, "base"),
+                (14800, "dialog"),
+                (16100, "typed"),
+                (17500, "prompt"),
+                (19800, "after_no"),
+            ])
+            seconds = 22
+        else:
+            mouse.extend(click_events(22200, *SAVED_OK_CONTINUE))
+            snaps = snaps_script([
+                (3200, "base"),
+                (14800, "dialog"),
+                (16100, "typed"),
+                (17500, "prompt"),
+                (20500, "saved"),
+                (24500, "continued"),
+            ])
+            seconds = 27
+
+        def prepare(run_dir):
+            (run_dir / "alt.pla").write_bytes(sentinel)
+
+        run = run_scenario(name, keys, mouse_script(mouse), snaps, seconds,
+                           args.exe, args.game_dir, prepare=prepare)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        delivered(c, run)
+        c.need(run.has_input(f"mouse {btn[0]},{btn[1]} buttons=1"),
+               f"OVERWRITE {choice} click was not delivered")
+        names = (("base", "dialog", "typed", "prompt", "after_no")
+                 if choice == "no" else
+                 ("base", "dialog", "typed", "prompt", "saved", "continued"))
+        f = {n: run.snap(n) for n in names}
+        c.need(all(v is not None for v in f.values()),
+               f"missing snapshot in Save As overwrite ({choice}) flow: " +
+               ", ".join(n for n, v in f.items() if v is None))
+        if all(v is not None for v in f.values()):
+            d_prompt = diff_pixels(f["typed"], f["prompt"], (0, 60, 640, 350))
+            c.need(d_prompt > 5000,
+                   f"OVERWRITE prompt did not appear (diff {d_prompt})")
+            if choice == "no":
+                d_back = diff_pixels(f["prompt"], f["after_no"], (0, 60, 640, 350))
+                c.need(d_back > 5000,
+                       f"No did not return to Save As dialog (diff {d_back})")
+                c.note(f"overwrite No: prompt diff {d_prompt}; return diff {d_back}")
+            else:
+                d_saved = diff_pixels(f["prompt"], f["saved"], (0, 60, 640, 350))
+                d_cont = diff_pixels(f["saved"], f["continued"], (0, 60, 640, 350))
+                c.need(d_saved > 5000,
+                       f"Saved correctly modal did not appear (diff {d_saved})")
+                c.need(d_cont > 5000,
+                       f"Continue did not close Saved correctly modal (diff {d_cont})")
+                c.note(f"overwrite Yes: prompt diff {d_prompt}; "
+                       f"saved modal diff {d_saved}; continue diff {d_cont}")
+
+        alt = run.run_dir / "alt.pla"
+        size = alt.stat().st_size if alt.is_file() else -1
+        if choice == "no":
+            data = alt.read_bytes() if alt.is_file() else b""
+            c.need(data == sentinel,
+                   "OVERWRITE No modified the existing alt.pla")
+            c.note(f"overwrite No kept sentinel alt.pla ({len(data)} bytes)")
+        else:
+            data = alt.read_bytes() if alt.is_file() else b""
+            c.need(size > 40960,
+                   f"OVERWRITE Yes did not write complete alt.pla (size {size})")
+            c.need(data != sentinel and not data.startswith(sentinel),
+                   "OVERWRITE Yes left the old sentinel content")
+            c.note(f"overwrite Yes replaced alt.pla: {size} bytes")
+        plas_now = sorted(p.name for p in run.run_dir.glob("*.pla"))
+        c.need(plas_now == ["alt.pla"],
+               f"Save As overwrite produced unexpected planet files: {plas_now}")
+        c.need(not re.search(r"\[DOS\] (?:create|delete) '[^']*alt\.pla'",
+                             run.text, re.I),
+               "Save As overwrite unexpectedly created/deleted alt.pla "
+               "(expected in-place open/write)")
+        c.need(bool(re.search(r"\[DOS\] open '[^']*alt\.pla' mode=2 -> ok",
+                              run.text, re.I)),
+               "Save As overwrite did not log opening existing alt.pla")
+        c.note(f"overwrite {choice} run: {run.run_dir / 'run.log'}")
+        return c, run
+
+    subs = [run_cancel, lambda: run_overwrite("no"),
+            lambda: run_overwrite("yes")]
+    jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
+    if jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda fn: fn(), subs))
+    else:
+        results = [fn() for fn in subs]
+    for c, _run in results:
+        merged.failures.extend(c.failures)
+        merged.notes.extend(c.notes)
+    return merged, results[0][1]
+
+
+def scenario_snapshot_edges(args, verbose):
+    """Snapshot edge paths: Cancel leaves an existing snap1.pcx byte-identical
+    and creates nothing; one-file snapshots auto-number past an existing
+    snap1.pcx (writing snap2.pcx, leaving the sentinel intact); and when only
+    snap1a.pcx exists the guest creates and deletes cwd snap1.pcx via INT 21h
+    AH=41h before writing snap2.pcx (guest-initiated delete path)."""
+    merged = Checker("snapshot_edges", verbose)
+    sentinel_snap1 = b"RECOMP-SNAP1-AUTO-NUMBER-SENTINEL\n"
+    sentinel_snap1a = b"RECOMP-SNAP1A-COLLISION-SENTINEL\n"
+
+    def check_snap1_pcx(info, c, label, require_delete=False, run=None):
+        c.need(info is not None, f"{label} is not a valid PCX stream")
+        if not info:
+            return
+        c.note(
+            f"{label}: {info['size']} bytes, {info['w']}x{info['h']}, "
+            f"planes={info['planes']} bpl={info['bpl']} "
+            f"complete={info['complete']} colours={len(info['colors'])}"
+        )
+        c.need((info["w"], info["h"]) == (1024, 512),
+               f"{label} wrong dimensions {info['w']}x{info['h']}")
+        c.need((info["xmin"], info["ymin"], info["xmax"], info["ymax"]) ==
+               (0, 0, 1023, 511),
+               f"{label} wrong PCX window/origin")
+        c.need(info["planes"] == 4 and info["bpl"] == 128,
+               f"{label} not 4-plane 1024px EGA")
+        c.need(info["palette_info"] == 0 and info["header_palette_nonzero"],
+               f"{label} missing 16-colour PCX header palette")
+        c.need(info["complete"] and info["size"] > 100000,
+               f"{label} incomplete/too small ({info['size']} bytes)")
+        c.need(info["nonzero"] > 10000,
+               f"{label} decoded image mostly blank ({info['nonzero']})")
+        c.need(len(info["colors"]) >= 4,
+               f"{label} uses too few colours ({info['colors']})")
+
+    def base_run(name, prepare, mouse_tail, snaps, seconds):
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = ["0:600:340:0"]
+        mouse.extend(drag_events(3600, 10, 8, *FILE_SNAPSHOT))
+        mouse.extend(mouse_tail)
+        return run_scenario(name, keys, mouse_script(mouse),
+                            snaps_script(snaps), seconds,
+                            args.exe, args.game_dir, prepare=prepare)
+
+    def run_cancel():
+        name = "snapshot_edges_cancel"
+        def prepare(run_dir):
+            (run_dir / "snap1.pcx").write_bytes(sentinel_snap1)
+        run = base_run(
+            name, prepare,
+            click_events(5200, *SNAPSHOT_CANCEL),
+            [(3200, "base"), (4700, "dialog"), (7000, "cancelled"),
+             (9000, "cancelled2")],
+            11)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input("mouse 50,97 buttons=1"),
+               "File -> Snapshot drag was not delivered")
+        c.need(run.has_input(
+            f"mouse {SNAPSHOT_CANCEL[0]},{SNAPSHOT_CANCEL[1]} buttons=1"),
+            "Snapshot Cancel click was not delivered")
+        f = {n: run.snap(n) for n in ("base", "dialog", "cancelled", "cancelled2")}
+        c.need(all(v is not None for v in f.values()),
+               "missing snapshot in Snapshot Cancel flow")
+        if all(v is not None for v in f.values()):
+            d_dlg = diff_pixels(f["base"], f["dialog"], (0, 60, 640, 350))
+            d_close = diff_pixels(f["dialog"], f["cancelled"], (0, 60, 640, 350))
+            c.note(f"Snapshot Cancel: dialog diff {d_dlg}; close diff {d_close}")
+            c.need(d_dlg > 5000, f"Snapshot dialog did not appear (diff {d_dlg})")
+            c.need(d_close > 5000, f"Snapshot Cancel did not close dialog (diff {d_close})")
+        snap1 = run.run_dir / "snap1.pcx"
+        data = snap1.read_bytes() if snap1.is_file() else b""
+        c.need(data == sentinel_snap1,
+               "Snapshot Cancel modified existing snap1.pcx")
+        pcx_now = sorted(p.name for p in run.run_dir.glob("*.pcx"))
+        c.need(pcx_now == ["snap1.pcx"],
+               f"Snapshot Cancel created/changed PCX files: {pcx_now}")
+        c.need(not re.search(r"\[DOS\] (?:create|delete) '[^']*\.pcx'",
+                             run.text, re.I),
+               "Snapshot Cancel performed PCX create/delete")
+        c.note(f"cancel run: {run.run_dir / 'run.log'}")
+        return c, run
+
+    def run_number():
+        name = "snapshot_edges_number"
+        def prepare(run_dir):
+            (run_dir / "snap1.pcx").write_bytes(sentinel_snap1)
+        run = base_run(
+            name, prepare,
+            click_events(5200, *SNAPSHOT_ONE),
+            [(3200, "base"), (4700, "dialog"), (10500, "after")],
+            13)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input("mouse 50,97 buttons=1"),
+               "File -> Snapshot drag was not delivered")
+        c.need(run.has_input(
+            f"mouse {SNAPSHOT_ONE[0]},{SNAPSHOT_ONE[1]} buttons=1"),
+            "Snapshot one-file click was not delivered")
+        f = {n: run.snap(n) for n in ("base", "dialog", "after")}
+        c.need(all(v is not None for v in f.values()),
+               "missing snapshot in Snapshot auto-number flow")
+        if all(v is not None for v in f.values()):
+            d_dlg = diff_pixels(f["base"], f["dialog"], (0, 60, 640, 350))
+            d_ret = diff_pixels(f["dialog"], f["after"], (0, 60, 640, 350))
+            c.need(d_dlg > 5000, f"Snapshot dialog did not appear (diff {d_dlg})")
+            c.need(d_ret > 5000, f"Snapshot dialog did not close (diff {d_ret})")
+            c.note(f"snapshot auto-number: dialog diff {d_dlg}; close diff {d_ret}")
+        snap1 = run.run_dir / "snap1.pcx"
+        data = snap1.read_bytes() if snap1.is_file() else b""
+        c.need(data == sentinel_snap1,
+               "Snapshot auto-number modified existing snap1.pcx")
+        snap2 = run.run_dir / "snap2.pcx"
+        c.need(snap2.is_file(), "Snapshot auto-number did not write snap2.pcx")
+        if snap2.is_file():
+            check_snap1_pcx(decode_pcx(snap2, full_pixels=True), c, "snap2.pcx (auto-number)")
+        pcx_now = sorted(p.name for p in run.run_dir.glob("*.pcx"))
+        c.need(pcx_now == ["snap1.pcx", "snap2.pcx"],
+               f"Snapshot auto-number produced unexpected PCX set: {pcx_now}")
+        c.need(not re.search(r"\[DOS\] delete ", run.text),
+               "Snapshot auto-number unexpectedly deleted a file")
+        c.need(bool(re.search(r"\[DOS\] create '[^']*snap2\.pcx' -> ok",
+                              run.text, re.I)),
+               "snap2.pcx creation was not logged")
+        c.note(f"numbering run: {run.run_dir / 'run.log'}")
+        return c, run
+
+    def run_delete():
+        name = "snapshot_edges_delete"
+        def prepare(run_dir):
+            (run_dir / "snap1a.pcx").write_bytes(sentinel_snap1a)
+        run = base_run(
+            name, prepare,
+            click_events(5200, *SNAPSHOT_ONE),
+            [(3200, "base"), (4700, "dialog"), (10500, "after")],
+            13)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input(
+            f"mouse {SNAPSHOT_ONE[0]},{SNAPSHOT_ONE[1]} buttons=1"),
+            "Snapshot one-file click was not delivered")
+        snap1a = run.run_dir / "snap1a.pcx"
+        data = snap1a.read_bytes() if snap1a.is_file() else b""
+        c.need(data == sentinel_snap1a,
+               "Snapshot collision sentinel snap1a.pcx was modified")
+        c.need(not (run.run_dir / "snap1.pcx").exists(),
+               "snapshot collision did not delete cwd snap1.pcx")
+        c.need(bool(re.search(
+            r"\[DOS\] delete 'snap1\.pcx' \(cwd 'snap1\.pcx'\) -> ok",
+            run.text)),
+            "guest-initiated snap1.pcx delete was not logged")
+        snap2 = run.run_dir / "snap2.pcx"
+        c.need(snap2.is_file(), "snapshot collision did not write snap2.pcx")
+        if snap2.is_file():
+            check_snap1_pcx(decode_pcx(snap2, full_pixels=True), c,
+                            "snap2.pcx (collision retry)")
+        pcx_now = sorted(p.name for p in run.run_dir.glob("*.pcx"))
+        c.need(pcx_now == ["snap1a.pcx", "snap2.pcx"],
+               f"snapshot collision produced unexpected PCX set: {pcx_now}")
+        c.need(bool(re.search(r"\[DOS\] create '[^']*snap2\.pcx' -> ok",
+                              run.text, re.I)),
+               "snap2.pcx creation was not logged")
+        c.note(f"collision/delete run: {run.run_dir / 'run.log'}")
+        return c, run
+
+    subs = [run_cancel, run_number, run_delete]
+    jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
+    if jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda fn: fn(), subs))
+    else:
+        results = [fn() for fn in subs]
+    for c, _run in results:
+        merged.failures.extend(c.failures)
+        merged.notes.extend(c.notes)
+    return merged, results[0][1]
+
+
 def scenario_snapshot(args, verbose):
     """File -> Snapshot opens a Planet Snapshot dialog: write one 1024x512
     PCX (in-game check, plus Cancel) and four 512x256 quadrant PCXs (no-game)."""
@@ -1368,7 +1736,9 @@ SCENARIOS = {
     "titlebar_zoom": scenario_titlebar_zoom,
     "save_load_attempts": scenario_save_load_attempts,
     "save_as": scenario_save_as,
+    "save_as_edges": scenario_save_as_edges,
     "snapshot": scenario_snapshot,
+    "snapshot_edges": scenario_snapshot_edges,
     "in_game_controls": scenario_in_game_controls,
     "dos_exit_attempt": scenario_dos_exit_attempt,
 }

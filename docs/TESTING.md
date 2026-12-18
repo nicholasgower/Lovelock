@@ -26,17 +26,17 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Lift (`tools/lift_simearth.py`) | 1,386 functions (1,088 resident + 298 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 7 unresolved dynamic far stubs; includes Sound Mode C/T ISRs and Snapshot seeds |
+| Lift (`tools/lift_simearth.py`) | 1,387 functions (1,089 resident + 298 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 6 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds and `26212` (resident helper reached by Save As OVERWRITE No) |
 | Driver jump-table test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base` |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 4/4 scenarios pass on Win32 GDI (MSVC Release) and MSYS2 SDL2 builds, 63 responsiveness probes per build, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0 (details below) |
-| Playtest (`tools/playtest.py`) | 15 scenarios, 0 failures (see `docs/PLAYTEST.md`)
+| Playtest (`tools/playtest.py`) | 17 scenarios, 0 failures in ~56 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 14 cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1 |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
-| Error/config tests (`tools/error_config_test.py`) | 64 cases pass: config variants, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation; original game dir hash unchanged |
+| Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Conformance (`tools/conformance.py`) | all 4 scenarios captured, recomp logs `issues=none`; whole-frame exact 64–79% (randomized map), static chrome 80–99% |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
 | pcrecomp CPU selftest | 217 checks, 0 failures |
@@ -100,13 +100,25 @@ guest error text, zero dispatch misses / unhandled INTs or ports / stack
 errors, and hashes every file in the temp game dir before/after.  It also
 hashes the original source game directory before/after the whole suite and
 fails if anything changed.  `--only` filters by section or case substring
-(`config`, `resource`, `readonly`).
+(`config`, `resource`, `readonly`, `delete`).
 
 ### SIMEARTH.CFG behaviour
 
-The guest parser itself produces these messages/exit codes (the lifted code
-was not rewritten); the host now propagates the DOS exit code to the process
-status (`main.c` returns `g_sim_exit_code & 0xFF`), so config errors exit 1.
+The guest parser itself produces these messages/exit codes for missing or
+malformed keys (the lifted code was not rewritten); the host now propagates
+the DOS exit code to the process status (`main.c` returns
+`g_sim_exit_code & 0xFF`), so config errors exit 1.
+
+The lifted guest config reader (`fn_03BD3` -> `fn_03BA9`/`fn_03B33`) parses
+six whitespace-delimited tokens plus three single characters and copies each
+token into a fixed 30-byte stack buffer.  A token longer than 29 bytes
+overflows its caller's locals and can spin in a text-mode loop until
+watchdog.  Host pre-validation (`config_file_valid()` in `runtime16.c`, run
+inside `sim_validate_resources()` before platform/boot setup) now rejects any
+config with a whitespace-delimited token over 29 bytes or a file over 65,536
+bytes with a clear `[CFG] ERROR:` message and exit 1, without booting the
+guest or logging dispatch misses.  Missing/empty/other malformed configs are
+still handed to the guest parser so its own messages are preserved.
 
 | CFG input | Observed result |
 |---|---|
@@ -116,6 +128,8 @@ status (`main.c` returns `g_sim_exit_code & 0xFF`), so config errors exit 1.
 | Missing/truncated sound line or key; empty/bad sound literal `X`/`Z`/digit | `Bad sound mode in configuration file`, DOS exit 1 |
 | Two spaces after `Display Mode:`; no space after colon; unknown leading key line | guest rejects with `Bad 'Display Mode'` (matches the 1990 parser's strict field format) |
 | Valid sound letters this build accepts: `I`/`i` (internal speaker), `N` (none), `A`/`B` (AdLib probe), `C` (SB/Covox probe), `T` (Tandy/PSG) | all boot cleanly, 0 misses/ports; only Sound Mode `I` drives PIT ch2/port 61 PC-speaker state |
+| Short trailing extra key line (`Extra: junk`) | ignored by the guest's sixth-token parse and boots normally (host validation allows tokens <=29 bytes) |
+| Trailing token 30+ bytes (line 3, no newline, first token, long letter run) or a >65,536-byte config | host `[CFG] ERROR: ... has an overlong token ...` / `... is too large`, exit 1 before guest boot, 0 misses/ports/watchdog, game dir unchanged |
 
 ### Resource and command-line edge cases
 
@@ -148,13 +162,27 @@ truncated required files instead of booting into zero code or a hang:
 - File write/delete isolation was hardened: writable `open_game_file()`
   rejects path traversal/absolute/drive-qualified paths by reducing to the
   cwd basename, and DOS delete (`INT 21h AH=41h`) only removes that cwd
-  basename, never the game directory.
+  basename, never the game directory.  DOS `open` (`AH=3Dh`) write-intent
+  requests no longer fall back to the game directory: the read-only fallback
+  for the guest's `O_RDWR` resource opens applies only to plain relative
+  resource names, while `O_WRONLY` opens (e.g. the CRT `O_CREAT|O_EXCL`
+  snapshot-name probe) stay strictly cwd-relative.  `[DOS] delete` is now
+  traced with the guest name, cwd basename and result.
 - Read-only game directory save test (chmod read-only files/dir on non-Windows,
   read-only file attributes on Windows; separate writable cwd): scripted
   New Planet -> Save Planet completes with 0 misses/errors and writes complete
   `test.pla` = 40,987 bytes in cwd only; every game-dir file hash is unchanged,
   no `test.pla` appears in the game dir, and the original source install hash
   is unchanged.
+- Guest-initiated delete isolation test (`delete/delete_isolation`): temp
+  game copy with a read-only `snap1.pcx` sentinel plus cwd `snap1a.pcx`
+  sentinel, no-game scripted File -> Snapshot one-file.  The guest's
+  `O_CREAT|O_EXCL` probe creates cwd `snap1.pcx`, sees `snap1a.pcx`, deletes
+  cwd `snap1.pcx` via `INT 21h AH=41h` (logged `[DOS] delete 'snap1.pcx' (cwd
+  'snap1.pcx') -> ok`) and retries, writing complete `snap2.pcx` (127,904
+  bytes); cwd `snap1a.pcx` and the read-only game-dir `snap1.pcx` sentinel stay
+  byte-identical, no `snap2.pcx` appears in the game dir, and all game-dir
+  hashes are unchanged.
 
 ### Fixes and lift updates from this pass
 
@@ -165,29 +193,41 @@ truncated required files instead of booting into zero code or a hang:
   of 0.
 - `runtime16.c`: overlay file cache/validation with single error per unique
   file and abort-on-load-error; SHARED/HCEGAIA data/index structural checks;
-  cwd-only writable path and delete handling; stubbed hardware probe ports for
-  accepted Sound Modes A/B/C/T (AdLib 388/389, SB/Covox 220-22F, Tandy PSG
-  C0/C1) so those configs boot without `[PORT]` noise.
-- `analysis/lift_misses.txt`: promoted valid resident ISR entries `23388` and
-  `234D0`, hit only with Sound Mode C/T (0 misses after re-lift/build; lift
-  total at that pass 1,381 functions = 1,084 resident + 297 overlay; current merged 1,386 = 1,088 resident + 298 overlay, 0 lift errors).
+  host config token/size pre-validation (`[CFG] ERROR`); cwd-only writable
+  path, write-intent open and delete handling; traced `[DOS] delete`;
+  stubbed hardware probe ports for accepted Sound Modes A/B/C/T (AdLib
+  388/389, SB/Covox 220-22F, Tandy PSG C0/C1) so those configs boot without
+  `[PORT]` noise.
+- `tools/error_config_test.py`: added 6 host `[CFG]` rejection cases, the
+  short trailing-key boot case, and the guest-initiated delete isolation case
+  (72 cases total).
+- `tools/playtest.py`: added `save_as_edges` (Cancel after typing; existing
+  `alt.pla` OVERWRITE No keeps sentinel; Yes replaces with complete 40,987-byte
+  save then Saved correctly/Continue returns to simulation) and
+  `snapshot_edges` (Cancel leaves existing sentinel byte-identical and creates
+  nothing; existing `snap1.pcx` auto-numbers to `snap2.pcx`; cwd `snap1a.pcx`
+  collision triggers guest delete of cwd `snap1.pcx` and writes `snap2.pcx`);
+  17 scenarios total.
+- `analysis/lift_misses.txt`: promoted valid resident entries `23388` and
+  `234D0` (Sound Mode C/T) and `26212` (resident `2444:1DD2` helper reached by
+  Save As OVERWRITE No; previously an unresolved far stub).  Lift total is now
+  1,387 functions = 1,089 resident + 298 overlay, 0 lift errors, 6 unresolved
+  dynamic far stubs.
 
 ### Known limitations (error/config area)
 
 - Sound Modes A/B/C/T now boot cleanly because their probe ports are stubbed,
-  but only Mode I internal PC speaker is synthesized; those modes remain
-  silent (and N selects no sound).  AdLib/SB/Covox/Tandy audio hardware
-  emulation is still unimplemented.
+  but only Mode I internal PC speaker is synthesized on this branch; those
+  modes remain silent.
 - The guest config parser is strict about the two-line field format; only
   single whitespace separators/tabs and documented accepted letters are
-  honored.  Overlong/extra trailing config data beyond the expected lines was
-  observed to leave the guest parser spinning until watchdog (blank text-mode
-  screen, 0 misses); host validation does not rewrite the config file.
-- Guest DOS delete (`AH=41h`) was hardened in the runtime but no scripted
-  playtest currently triggers a game-initiated delete; the executable save
-  flow exercises create/write/close isolation and the directory-hash checks
-  cover the original game dir.
-- The error/config pass itself ran on Windows MSVC Release; the final merged tree was rebuilt on WSL2 as well (see Linux/WSL2 section).
+  honored.  Host validation only rejects overlong tokens (>29 bytes) and
+  oversized files (>65,536 bytes); other malformed short configs are still
+  diagnosed by the guest with its DOS messages and exit 1.
+- `save_as_edges`/`snapshot_edges` cover Cancel, OVERWRITE No/Yes and
+  auto-number/collision delete paths, but Save As write-error dialogs (e.g.
+  disk full/permission failure), snapshot numbering past `snap2`, shifted/
+  non-US save-name typing and torn-mid-write files are not scripted.
 
 ## Builds / portability
 
@@ -305,7 +345,7 @@ No new dispatch misses were observed; `analysis/lift_misses.txt` is unchanged.
 Host: WSL2 Ubuntu 24.04.5 (gcc 13.3.0, CMake 3.28.3, Ninja, libsdl2-dev
 2.30.0), WSLg active (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`, X0 socket,
 PulseAudio `RDP Sink`).  Sources were lifted on the Windows side into
-`src/recomp/gen` (1,386 functions, 0 errors).
+`src/recomp/gen` (1,387 functions, 0 errors in this branch).
 
 ```bash
 cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
@@ -386,7 +426,7 @@ automated.  macOS is untested.
 
 ## Known limitations / intentional differences
 
-- Unresolved dynamic far stubs: 7 remain in `recomp_dispatch.c`; none are hit
+- Unresolved dynamic far stubs: 6 remain in `recomp_dispatch.c`; none are hit
   on boot/UI/new-game/save/load/quit/snapshot paths.  Default missing-resource
   mono/Hercules placeholder runs still log bogus non-code misses (warnings).
 - Display Mode E (EGA mode 10h) is the fully validated interactive path.  The
