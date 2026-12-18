@@ -193,6 +193,91 @@ def run_invalid(exe: Path, game: Path, sound: str, seconds: int, verbose: bool):
     return fails
 
 
+def find_vcvars() -> Path | None:
+    cands = [
+        Path(os.environ.get("ProgramFiles", "")) /
+        r"Microsoft Visual Studio\18\Community\VC\Auxiliary\Build\vcvars64.bat",
+        Path(os.environ.get("ProgramFiles(x86)", "")) /
+        r"Microsoft Visual Studio\18\BuildTools\VC\Auxiliary\Build\vcvars64.bat",
+        Path(os.environ.get("ProgramFiles", "")) /
+        r"Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat",
+        Path(os.environ.get("ProgramFiles", "")) /
+        r"Microsoft Visual Studio\2022\Professional\VC\Auxiliary\Build\vcvars64.bat",
+        Path(os.environ.get("ProgramFiles", "")) /
+        r"Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat",
+        Path(os.environ.get("ProgramFiles(x86)", "")) /
+        r"Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat",
+    ]
+    vc = os.environ.get("VCVARS")
+    if vc and Path(vc).exists():
+        return Path(vc)
+    for c in cands:
+        if c.is_file():
+            return c
+    return None
+
+
+def run_unit_checks(verbose: bool) -> tuple[int, int]:
+    """Compile tools/audio_unit.c against src/recomp/audio.c offline and run it."""
+    work = ROOT / "work" / "audio_tests"
+    obj = work / "obj"
+    obj.mkdir(parents=True, exist_ok=True)
+    exe = work / "audio_unit.exe"
+    vcvars = find_vcvars()
+    if vcvars is not None:
+        bat = work / "build_audio_unit.bat"
+        bat.write_text(
+            "@echo off\r\n"
+            f'call "{vcvars}" >nul 2>&1\r\n'
+            "if errorlevel 1 exit /b 1\r\n"
+            "cl /nologo /std:c11 /DAUDIO_OFFLINE_TEST "
+            "/I src /I src\\recomp "
+            "/Fe:work\\audio_tests\\audio_unit.exe "
+            "/Fo:work\\audio_tests\\obj\\ "
+            "tools\\audio_unit.c src\\recomp\\audio.c\r\n",
+            encoding="ascii")
+        cp = subprocess.run(["cmd", "/c", str(bat)], cwd=str(ROOT),
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if cp.returncode != 0 or not exe.exists():
+            print("FAIL audio_unit build")
+            print(cp.stdout.decode("latin-1", "replace"))
+            return 0, 1
+    else:
+        # Fallback for MSYS2 gcc environments without the MSVC toolchain.
+        gcc = shutil.which("gcc") or (
+            r"C:\msys64\ucrt64\bin\gcc.exe"
+            if Path(r"C:\msys64\ucrt64\bin\gcc.exe").is_file() else None)
+        if not gcc:
+            print("FAIL audio_unit build: no MSVC vcvars64.bat or gcc found")
+            return 0, 1
+        cp = subprocess.run(
+            [gcc, "-std=c11", "-O2", "-DAUDIO_OFFLINE_TEST",
+             "-I", "src", "-I", "src/recomp",
+             "-o", str(exe), "tools/audio_unit.c", "src/recomp/audio.c"],
+            cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if cp.returncode != 0:
+            print("FAIL audio_unit build")
+            print(cp.stdout.decode("latin-1", "replace"))
+            return 0, 1
+    cp = subprocess.run([str(exe), "work/audio_tests"], cwd=str(ROOT),
+                        stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    text = cp.stdout.decode("latin-1", "replace")
+    for line in text.splitlines():
+        if verbose or not line.startswith("PASS "):
+            print("    " + line)
+    checks = fails = 0
+    m = re.search(r"audio_unit: (\d+) checks, (\d+) failures", text)
+    if m:
+        checks, fails = int(m.group(1)), int(m.group(2))
+    else:
+        fails = 1
+    if cp.returncode != 0 and fails == 0:
+        fails = 1
+    if not verbose and fails == 0:
+        print(f"PASS audio_unit offline synthesis ({checks} checks)")
+    return checks, fails
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
@@ -200,6 +285,8 @@ def main() -> int:
         "SIMEARTH_DIR", DEFAULT_GAME))
     ap.add_argument("--seconds", type=int, default=2)
     ap.add_argument("--only", help="comma-separated sound-mode letters")
+    ap.add_argument("--no-unit", action="store_true",
+                    help="skip the offline synthesis unit checks")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
 
@@ -235,8 +322,14 @@ def main() -> int:
             print("    FAIL:", f)
         failures += len(fails)
 
+    unit_checks = unit_fails = 0
+    if not args.no_unit:
+        unit_checks, unit_fails = run_unit_checks(args.verbose)
+
     print(f"audio_test: {ran} cases, {failures} failures")
-    return 1 if failures else 0
+    if not args.no_unit:
+        print(f"audio_unit: {unit_checks} checks, {unit_fails} failures")
+    return 1 if (failures or unit_fails) else 0
 
 
 if __name__ == "__main__":

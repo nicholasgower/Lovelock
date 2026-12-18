@@ -17,13 +17,15 @@ SDL2 when available or a Win32 GDI window on MSVC builds, unless
 `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain for
 automated tests.  Verified builds: MSVC Release, CMake VS generator, MSYS2
 gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2 builds (headless smoke plus
-WSLg X11/Wayland windows and PulseAudio/dummy/headless audio runs).  Sound
-Mode I (internal PC speaker) is synthesized through winmm waveOut on Windows
-or an SDL2 audio callback on non-Windows SDL2 builds (silent stub without
-SDL2); Sound Modes A/B/C/T (AdLib/SB/Covox/Tandy) boot cleanly with port/ISR
-models but no synthesis yet.  Physical Linux desktop/audio hardware and macOS
-runs, alternate display-mode playthrough and deeper gameplay tool actions
-remain follow-up work; see `docs/STATUS.md`.
+WSLg X11/Wayland windows and PulseAudio/dummy/headless audio runs).  Audio
+output is synthesized through winmm waveOut on Windows or an SDL2 audio
+callback on non-Windows SDL2 builds (silent stub without SDL2): Sound Mode I
+uses the internal PC-speaker square wave, and Sound Modes A/B (AdLib/OPL2 FM),
+C (Covox Sound Master AY PSG) and T (Tandy SN76489) now have lightweight
+synthesis engines (see `docs/AUDIO.md` for fidelity limits; mode N is silent).
+Physical Linux desktop/audio hardware and macOS runs, alternate display-mode
+playthrough and deeper gameplay tool actions remain follow-up work; see
+`docs/STATUS.md`.
 
 ## Target and toolchain
 
@@ -181,7 +183,8 @@ SimEarthRecomp/
     playtest.py            15-scenario parallel scripted UI/planets/modes/save/snapshot/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
-    audio_test.py          sound-mode config/port/ISR test suite
+    audio_test.py          sound-mode config/port/ISR + offline synth test suite
+    audio_unit.c           deterministic offline synth buffer/WAV harness
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     real_mouse_smoke.py    interactive-window real-mouse regression test
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite
@@ -194,7 +197,7 @@ SimEarthRecomp/
     recomp/runtime16.c/.h  DOS INT 21h, BIOS, mouse callbacks, overlays, I/O
     recomp/video.c         EGA planar framebuffer, registers, palette, BMP
     recomp/bios_font.h     embedded IBM VGA 8x8/8x14/8x16 ROM glyphs
-    recomp/audio.c         PC-speaker synth (winmm / SDL2 / silent stub)
+    recomp/audio.c         speaker + OPL2/AY/SN76489 synth (winmm/SDL2/stub)
     recomp/gen/            generated lifted C (gitignored; run the driver)
 ```
 
