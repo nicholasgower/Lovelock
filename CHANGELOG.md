@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.2 - 2026-12-18
+
+### Fixed
+
+- **Interactive window froze on real mouse header clicks:** top menu/header
+  buttons enter a guest modal loop that runs lifted code without software
+  interrupts.  Headless scripted mouse input fed `platform_mouse()` directly
+  and never exercised the Win32/SDL message queue, so real mouse events stopped
+  being pumped and the window wedged.  `recomp_enter` now calls
+  `platform_ui_poll(g_cpu)` before the mouse/keyboard polls so messages are
+  drained during modal loops.  Added `tools/real_mouse_smoke.py`, which drives
+  a real OS File-header drag and Continue click; passes on both Win32 GDI and
+  MSYS2 SDL2 builds with the window responsive throughout.
+
 ## 0.2.1 ? 2026-12-18
 
 ### Fixed / added
