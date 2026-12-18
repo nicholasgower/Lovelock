@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """Lift the DOS release of SimEarth (SIMEARTH.EXE + *.OVL) to C with pcrecomp.
 
 Run from anywhere with the Python that has capstone (py -3.14):
@@ -712,6 +712,7 @@ def main():
         try:
             lifter = Lifter(hdr_size=0, known_funcs=known_resident)
             lifter.dispatch = True
+            lifter.iret_frame = True
             lifter.far_base = 0
             lift16._CODE_SEG = f"{cs:04X}"
             lifter.jump_tables = jump_tables(img, insns, cs, {x.offset for x in insns})
@@ -746,6 +747,7 @@ def main():
             try:
                 lifter = Lifter(hdr_size=0, known_funcs=known)
                 lifter.dispatch = True
+                lifter.iret_frame = True
                 lifter.far_base = 0
                 lift16._CODE_SEG = f"{cs:04X}"
                 lifter.jump_tables = jump_tables(ovl["code"], insns, cs,
@@ -861,6 +863,7 @@ int recomp_dispatch(CPU *cpu, unsigned seg, unsigned off) {
        that inspects its own far return address and jumps to it must not be
        treated as a real dispatch target. */
     if (off == 0xFFFF) return 0;
+    if (runtime_dispatch_builtin(cpu, seg, off)) return 1;
     if (g_disp_trace && seg == 0xFFFF) { static int _c; if (_c++ < 3) recomp_debug_recent("disp FFFF"); }
     if (g_disp_depth > 400) { if (g_disp_trace) fprintf(stderr, "[disp] depth cap\\n"); return 0; }
     int oidx = recomp_overlay_active(addr);
