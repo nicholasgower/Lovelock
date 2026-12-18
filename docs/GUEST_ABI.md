@@ -1,0 +1,445 @@
+# Guest ABI and memory contract
+
+This document records the lifted 16-bit guest ABI as implemented by the host
+runtime at the Phase 6.1 documentation-contract baseline.  It is derived from
+`src/recomp/cpu.h`, `src/recomp/runtime16.c`, `src/recomp/video.c`,
+`src/recomp/audio.c`, `src/main.c`, the generated lift in
+`src/recomp/gen/` (`tools/lift_simearth.py`), and the observed startup/runtime
+behaviour documented in `docs/ANATOMY.md`, `docs/LIFT.md`, `docs/IRQ.md` and
+`docs/VIDEO.md`.  The save/load file contract is in
+[`docs/SAVE_FORMAT.md`](SAVE_FORMAT.md).
+
+Addresses are linear guest addresses unless written `SSSS:OOOO`.  The guest
+image is the 1990 DOS release of SimEarth; checksum/version differences between
+EXE revisions can move addresses and shrink/extend the symbolic lift.
+
+## 1. CPU state model
+
+`CPU` (`src/recomp/cpu.h`) is a single struct passed by pointer to every lifted
+function (`void fn_XXXXX(CPU *cpu)`; overlay bodies are named
+`ovlNN_XXXXX(CPU *cpu)`):
+
+| Field | Meaning |
+|-------|---------|
+| `ax..dx`, `al/ah` etc. | 16-bit general registers with low/high byte aliases (and 32-bit union aliases `eax..edx`). |
+| `si/di/bp/sp` (`esi/edi/ebp/esp`) | 16-bit index/pointer registers with 32-bit operand-size aliases; `sp` is a 16-bit offset into `ss` and wraps as such for 16-bit stack ops. |
+| `cs`, `ds`, `es`, `ss`, `fs`, `gs` | Real-mode segment registers.  `fs/gs` exist for the 386 prefix decoder; the DOS game does not rely on protected-mode selectors. |
+| `ip` | Decoder/entry offset used for diagnostics.  Generated C does **not** update `ip` on every instruction; it is set on divide-error faults and is stale during normal execution. |
+| `flags` | x86 flags using `FLAG_CF/PF/AF/ZF/SF/TF/IF/DF/OF` masks (`cpu.h`).  Bit 1 is kept set in `pushf`/initial state; arithmetic helpers update flags exactly. |
+| `mem` | Pointer to the host flat guest-memory allocation (`MEM_SIZE = 1 MB + 64 KB`). |
+| `dir` | Unused legacy field; string operations consume `FLAG_DF` through `df(cpu)`. |
+| `halted` | Set by HLT / DOS terminate paths; checked by polling loops to stop dispatch. |
+| `ret_ip` | Offset popped by a lifted `iret` (see IRQ section). |
+
+`cpu_init()` zeroes the struct and sets `flags = 0x0002`.  `cpu_alloc_mem()`
+`calloc`s `MEM_SIZE` bytes.  Segment:offset translation is
+`SEG_OFF(seg, off) = (uint16_t(seg) << 4) + uint16_t(off)`; there is no A20
+mask, and the extra 64 KB of backing store absorbs offsets that cross the
+nominal 1 MB boundary.  Byte/word/dword helpers (`mem_read8/16/32`,
+`mem_write8/16/32`, `ds_read*`) wrap the 16-bit offset per byte, so a word or
+dword access at `0xFFFF` wraps within the 64 KB segment rather than crossing
+into the next segment.  `ADDR32`/`mem_*_32` truncate 32-bit `[edi]`-style
+addresses to 16 bits as a 16-bit real-mode segment would.
+
+### Memory hooks
+
+All official builds define `RECOMP_MEM_HOOK` and `RECOMP_TRACE`
+(`CMakeLists.txt`; `scripts/build.ps1`).  With `RECOMP_MEM_HOOK`, every
+`mem_read8`/`mem_write8` goes through:
+
+```c
+int recomp_mem_read8(CPU *cpu, uint32_t addr, uint8_t *out);  /* 1 = handled */
+int recomp_mem_write8(CPU *cpu, uint32_t addr, uint8_t val);   /* 1 = handled */
+```
+
+implemented in `src/recomp/video.c`:
+
+1. `lowmem_read8` / `lowmem_write8` handle `addr < 0x500` through the separate
+   0x500-byte `g_low[]` backing store (virtual IVT `0x000..0x3FF` and BDA
+   `0x400..0x4FF`).
+2. Addresses in the VGA window (`0xA0000 <= addr < 0xB0000`) are handled by
+   the video model when the active display mode is planar; chained/linear modes
+   fall back to flat `cpu->mem`.
+3. Everything else reads/writes `cpu->mem[addr]` directly.
+
+Important consequence: for low memory and planar VGA, **raw host access to
+`cpu->mem[addr]` bypasses the guest-visible device**.  Use
+`lowmem_read8`/`lowmem_write8` or the `mem_*` helpers for guest-visible state.
+`mem_read16`/`write16` under the hook decompose into two byte hook calls.
+Direct host reads of `cpu->mem` are still useful for inspecting normal RAM.
+
+## 2. Guest memory map and ownership
+
+| Linear range | Owner / contents |
+|--------------|------------------|
+| `0x00000..0x004FF` | **Virtualized by host** (`g_low`): 256-entry IVT + BDA; `cpu->mem` bytes there are the original MZ image and are not guest-visible through `mem_*`. |
+| `0x00000..0x5E149` | Original MZ image loaded flat at linear 0 from file offset `0x5200` (385,354 bytes): resident code, data/strings, overlay-manager descriptors, CRT data/BSS, resident thunks.  File `e_cparhdr = 0x520`, 5,115 relocations validated but zero-adjusted because load segment is 0. |
+| `0x29D90..0x2A811` | Overlay descriptor block in segment `0x29D9` (`OVL_DESC_SEG`): count at `0x29D9:089E` (linear `0x2A62E`), 16-byte descriptors from `0x29D9:08A2` (linear `0x2A632`), 30 slots / 29 active (through `0x2A811`). |
+| `0x2AA14..0x2AD20` | 78 ten-byte resident overlay thunks; lifted as `overlay_load(cpu, idx); ovlNN_XXXXX(cpu);`. |
+| `0x2AD20..0x321C0` | Overlay load window (zero in the EXE image).  `overlay_load()` copies a section's code here at `seg*16`, zero-pads short tails, and records the active overlay for the segment range.  Overlays sharing a base segment overwrite each other. |
+| `0x321C0..0x5168F` | Resident initialized data/structures and large BSS/zero gaps (see `docs/ANATOMY.md`). |
+| `0x51690..0x6168F` | `DGROUP = 0x5169` (64 KB): initialized globals, strings, save header template at `DGROUP:6B5C` (linear `0x581EC`), save chunk table at `DGROUP:6BDC` (linear `0x5826C`, terminator `DGROUP:6EFC`). |
+| `0x3B98D..0x4D1FB` | Far data segment `0x3B2D` (base `0x3B2D0`) holding long-lived simulation/planet state: the bulk of save chunks (`3B2D:0500..FF97`), plus one word in segment `0x4B2D` (`4B2D:1F2B`, linear `0x4D1FB`). |
+| Stack | Initial `SS:SP = 0x5E8D:0x1400`, top linear `0x5FCD0`; grows downward.  Startup may switch stacks only if `29D9:0894` is nonzero (it is zero in the reference image). |
+| `0x5FD00..0x9FFFF` | DOS far-heap allocation region handed out by INT 21h `48h` from `g_alloc_next = 0x5FD0` up to `TOP_SEG = 0xA000`; CRT allocates from it during startup. |
+| `0xA0000..0xAFFFF` | VGA/EGA aperture at `A000:0000`; planar modes are modelled in four host planes (`video.c`), other modes use flat `cpu->mem` or banked host models. |
+| `0xC0000..0xC2FFF` | Embedded IBM VGA ROM font tables (8x16 at `C000:0000`, 8x14 at `C100:0000`, 8x8 at `C200:0000`) exposed via `INT 10h AH=11h AL=30h`. |
+| `0xF0000..0xF03FF` | Crafted DOS environment block (`ENV_SEG=0xF000`: `COMSPEC`, `PATH`, `PROMPT`, program path). |
+| `0xFFF00..0xFFFFF` | PSP at `PSP_SEG=0xFFF0` (`INT 21h/20h` stub, top segment `A000` at `+0x02`, env segment at `+0x2C`, empty command tail at `+0x80`). |
+
+Overlay descriptor sections and fixed base segments in the reference image
+(`overlay_load()` loads each index into its base segment; sections sharing a
+base overwrite each other and only the last loaded is active):
+
+| Descriptor indices | File | Base segment | Base linear |
+|--------------------|------|--------------|-------------|
+| 0..3 | `GR.OVL` | `0x2AD2` | `0x2AD20` |
+| 4..9 | `GLOBE.OVL` | `0x2C6A` | `0x2C6A0` |
+| 10..17 | `MAP.OVL` | `0x2D49` | `0x2D490` |
+| 18..22 | `SIM.OVL` | `0x2D9C` | `0x2D9C0` |
+| 23, 24..26 | `SIM.OVL`, `MAP.OVL` | `0x2E55` | `0x2E550` |
+| 27, 28 | `SIM.OVL`, `MAP.OVL` | `0x2F5D` | `0x2F5D0` |
+
+Resident lifted C lives in the host binary (`src/recomp/gen/`), not in guest
+memory; guest writes to resident image addresses can therefore change data seen
+by lifted code, but never change executed instructions.  Likewise the raw
+overlay code bytes copied into the overlay window are guest-owned data for
+relocation/self-inspection; execution dispatches to compiled overlay functions
+keyed by `(overlay index, linear address)`, not by fetching those bytes.  The
+host generates one dispatch table for resident functions plus one lookup for
+the currently active overlay range (`recomp_overlay_active`).
+
+### Ownership summary
+
+- **Host-owned / runtime state:** `CPU` struct, `g_low` IVT/BDA, VGA
+  planes/registers/palette, audio synthesis state/ring, DOS file-handle table
+  (`MAXFH 40`, handles 5..39), find-first state, platform key/mouse queues,
+  overlay descriptor cache/file buffers, and the generated dispatch tables.
+  Guest-visible I/O and DOS services are mediated by `runtime16.c`, `video.c`
+  and `audio.c`.
+- **Guest-owned state:** everything else in `cpu->mem` — PSP/env, stack,
+  DGROUP globals, resident data/BSS, DOS heap, overlay window bytes, and the
+  `0x3B2D`/`0x4B2D` simulation structures.  Treat this as live game state:
+  mutate it only deliberately, at safe boundaries, while preserving fields you
+  do not understand.
+- **Files/resources:** `SIMEARTH_DIR` game files are read-only inputs resolved
+  by `open_game_file()`; writes/deletes are restricted to the process cwd
+  (drive/absolute/traversal names are reduced to a cwd basename).  Saves and
+  PCX snapshots therefore never overwrite original game files.
+
+### Memory safe for host/enhancement changes
+
+- **Safe to read at any lifted-function entry/exit:** all `cpu->mem`, CPU
+  registers/flags, `g_low` via `lowmem_read8`/IVT helpers, video state through
+  the video API, DOS/log state.
+- **Safe to write (with care):** plain RAM named by the save chunk table and
+  documented game globals, new cloned buffers in unused DOS heap space, and
+  virtual low memory through `lowmem_write8`/`runtime_set_bda_ticks` (never
+  raw `cpu->mem[0..0x4FF]`).  Prefer using `mem_write8/16/32` so hooks stay
+  consistent.
+- **Do not write casually:** resident/overlay code bytes (no execution effect,
+  but may be data tables read by the game), the overlay descriptor table after
+  `overlays_parse()` has cached it (edits do not reload descriptors), live
+  guest stack frames or PSP/env while the guest is running, VGA memory bytes
+  directly in planar modes (write via port/memory API or `video_*`), or the
+  host-owned input/audio queues.
+- **Persistence:** the authoritative way to save an enhancement's state is to
+  update the documented live guest memory/fields and let the guest's own
+  Save Planet path write the fixed chunk table, or to write a file with the
+  exact `docs/SAVE_FORMAT.md` layout.  Do not change save size/chunk layout or
+  header signature for the reference EXE.
+
+## 3. Entry, dispatch and calling conventions
+
+### Entry from the host
+
+`main()` initializes a stack `CPU`, calls `cpu_alloc_mem`, `sim_load_image`
+(MZ+relocations, PSP/env, lowmem, fonts, initial CS:IP=`29D9:035F`,
+SS:SP=`5E8D:1400`, DS=ES=`0xFFF0`), `sim_validate_resources`, platform/audio
+init, then calls the lifted MZ entry directly inside `setjmp(exit_buf)`:
+
+```c
+fn_2A0EF(&cpu);
+```
+
+`fn_2A0EF` runs the lifted overlay-manager initialization, switches CS through
+far jump to the lifted Microsoft C CRT (`fn_24456`), and eventually enters the
+game loop.  `sim_terminate(code)` records the exit code, closes all DOS file
+handles, and `longjmp`s to `exit_buf` (or sets `halted` when no jump buffer is
+installed).  `main()` then writes `work/exit.bmp`, reports statistics/misses,
+and returns the guest DOS exit code as process status.
+
+### Lifted function body conventions
+
+- Every generated entry starts with `cpu->cs = SEG_XXXX;` followed by
+  `RECOMP_ENTER("fn_...");` (under `RECOMP_TRACE`, which all official builds
+  enable).  Because each body sets `cpu->cs` to its own segment and return
+  paths do not restore a caller's `cs`, code that cares about CS uses literal
+  segment constants or saved values; a host hook that calls a lifted function
+  should save/restore the full `CPU` when it needs to preserve context.
+- Control flow within a function is native C `goto`/`switch`; near/far direct
+  calls are native C calls to other lifted functions.  Global guest state is
+  always the `CPU *cpu` parameter and guest memory.
+- The compiler is large-model Microsoft C (cdecl-style arguments on the guest
+  stack, caller pops arguments).  Arguments are pushed left-to-right in the
+  source expression reversed order as 16-bit words; 32-bit values as
+  `lo, hi`/`dx:ax`; far pointers as offset word then segment word (the order
+  visible on the stack depends on the push order in the original code).  For
+  example `fn_25BE6(dst_far, src_far, count)` is called by pushing count, src
+  offset/segment, dst offset/segment; the callee reads `[bp+6..]` past the
+  return frame.  After a call the caller explicitly adjusts `cpu->sp` with
+  `flags_add16(cpu, cpu->sp, N)`.
+- A near call site pushes a one-word sentinel `0xFFFF`, then calls the generated
+  function directly.  A far call site pushes `CS` then `0xFFFF`, then calls the
+  target directly.  Generated returns pop the saved IP/CS and treat `0xFFFF`
+  (and `0`) as the C-return sentinel: no guest dispatch is performed and C
+  returns to the caller.  Any other popped IP is treated as a real continuation
+  and dispatched with `recomp_dispatch(cpu, cs, ip)` before the C frame
+  returns; this supports computed returns (for example `fn_29976` pushes
+  continuation `0x009D` and executes `ret`, landing at `2991:009D` =
+  `fn_299AD`).  `fn_2474E` pops its own far return address to
+  `DS:B654:B656` and later `jmp far`s through it; `recomp_dispatch` ignores
+  `off == 0xFFFF` so the sentinel is not treated as a miss.
+- Return values follow the original x86 conventions: byte/word in `AL`/`AX`,
+  32-bit in `DX:AX`, far pointers in `DX:AX` or `ES:BX` as in the source
+  function; status can also be `CF` in `cpu->flags` (DOS wrappers) or a
+  returned word.  All general-purpose/segment/flags state left behind is part
+  of the call's observable effect; callers rely on callee preservation where
+  the original code did.  In observed lifted bodies the compiler saves and
+  restores `bp`, `si`, `di`, `ds` (and stack frame) when used; `ax`, `bx`,
+  `cx`, `dx`, `es` and flags are caller-clobbered unless a specific function
+  saves them.  A host hook simulating a guest call should preserve callee-saved
+  registers/stack (or save/restore the full `CPU`) consistent with the
+  original function.
+- Stack probes: the Microsoft C `_chkstk` helper is `fn_24706` at
+  `2444:02C6`.  Callers load the frame size in `AX`, push `CS` and the
+  `0xFFFF` far-return sentinel, and call `fn_24706`.  It pops the two return
+  words, compares `SP - AX` with the stack limit word at `DS:B652`, and either
+  moves `SP` down and re-pushes the return frame before `retf`, or enters the
+  CRT stack-overflow path (`fn_24531`, "R6000 - stack overflow").  If host code
+  manually pushes a large frame for a lifted call, honor the same check or
+  leave stack headroom.
+- `RECOMP_TICK(cpu)` is emitted on loop back-edges by the lifter, but this host
+  does not define `RECOMP_IRQ`; in the current build `RECOMP_TICK` expands to
+  a no-op.  Polling therefore happens at lifted-function entries (`recomp_enter`),
+  software interrupts and blocking keyboard waits, not on every loop iteration.
+
+### Direct/interrupt dispatch
+
+`recomp_dispatch(cpu, seg, off)` computes `((seg << 4) + off) & 0xFFFFF`:
+
+1. returns 0 for linear address 0 or `off == 0xFFFF` (C sentinel);
+2. calls `runtime_dispatch_builtin()` for built-in ROM vectors
+   (`F000:E000..F000:E0FF`);
+3. if the linear address lies in an active overlay's loaded range, calls the
+   generated overlay function for that `(overlay index, address)` or records a
+   dispatch miss;
+4. otherwise looks up the resident generated function table, or records a
+   dispatch miss.
+
+`dispatch_near()`/`dispatch_far()` wrap `recomp_dispatch()` and, if the target
+is unresolved, simulate an immediate return by adding 2/4 to `cpu->sp`.  The
+current lift has six unresolved dynamic stubs (five far: `far_048D_097C`,
+`far_0E08_0006`, `far_237D_0124`, `far_2444_1D40`, `far_2AD2_0000`; one near:
+`resn_0027E9`) that are never hit on tested paths; any newly reached
+target is logged to `work/dispatch_misses.txt` and promoted through
+`analysis/lift_misses.txt` (see `docs/LIFT.md`).  A dispatch depth cap of 400
+protects against runaway recursion; `recomp_enter` also maintains a trace ring
+in `RECOMP_TRACE` builds.
+
+Overlay thunks (`src/recomp/gen/` generated for resident `0x2AA14..0x2AD16`)
+call `overlay_load(cpu, idx)` and then the corresponding `ovlNN_XXXXX(cpu)`.
+`overlay_load` resolves the overlay file under `SIMEARTH_DIR` by basename,
+copies code bytes into the fixed base segment, validates/relocates only for
+trace logging (load segment 0 means relocation adds are zero), updates the
+descriptor loaded bit at descriptor offset `+7 |= 0x02`, and switches the
+active overlay for that base segment.  The active map is what
+`recomp_overlay_active` searches before the resident table.
+
+## 4. Interrupt, port, video and audio runtime boundaries
+
+### Interrupts / IVT / BDA
+
+The full vector model is in [`docs/IRQ.md`](IRQ.md); the ABI-relevant points:
+
+- A virtual IVT (`g_low[0..0x3FF]`) is the real 256-entry table.  INT 21h
+  `25h`/`35h` and direct guest writes to `0000:vec*4` share it.  Default
+  vectors are built-in ROM markers `F000:E000+vec`.
+- `int_handler(cpu, vec)` (and thin wrappers `dos_int21`, `bios_int10`,
+  `bios_int16`, `mouse_int33`) increments call counters, ticks video registers,
+  pumps the platform UI, then either runs a built-in service directly, or for
+  a guest-installed vector pushes a software interrupt frame
+  (`flags|0x0002`, `cs`, `0xFFFF` sentinel IP), clears IF, dispatches the
+  handler through `recomp_dispatch`, and relies on the handler's `iret`/return
+  path.  The saved return offset is represented by the `0xFFFF` sentinel rather
+  than rewritten to the caller's next instruction.
+- Hardware IRQs use `irq_invoke(cpu, vec)`: it saves the complete `CPU` struct,
+  pushes a real-mode frame (`FLAGS`, `CS`, `0xFFFF`), clears IF, invokes the
+  guest handler or built-in vector, and then restores the saved `CPU`.  Guest
+  registers/flags/SP are thus unchanged across an IRQ, while guest memory and
+  I/O side effects persist.
+  - INT 08h: `timer_irq_poll()` runs from `recomp_enter` at the host-derived
+    18.2 Hz tick rate (scaled by `SIMEARTH_TIME_SCALE`), invoking the installed
+    hook chain (`22C9:0473` -> `1692:05F0` -> built-in timer).  Timer-related
+    guest state includes `CS:0127/0129` and BDA tick dword at `0040:046C`.
+  - INT 09h: `keyboard_irq_poll()` (from `recomp_enter`/blocking key reads)
+    injects normalized BIOS AX words (`scan<<8|ascii`, bit 7 of scan = break),
+    updates port `0x60`/BDA shift flags through the guest hook and built-in old
+    vector, and lets the busy flag/BDA ring keep make codes for INT 16h.
+  - INT 33h: `mouse_poll_callbacks()` runs from `recomp_enter`; when a mouse
+    event matches the registered function `0Ch` handler, it saves `CPU`, pushes
+    `CS:0xFFFF` and sets `AX=event mask`, `BX=buttons`, `CX/DX=guest coords`,
+    calls `recomp_dispatch(cpu, handler_seg, handler_off)`, then restores
+    `CPU`.  Polled INT 33h functions return state directly in registers (not via
+    the callback).
+- A lifted `iret` pops IP into `cpu->ret_ip`, skips the stacked CS word
+  (`cpu->sp += 2`), pops flags, and returns from the generated C body.  A guest
+  handler that chains to a saved built-in vector reaches
+  `runtime_dispatch_builtin()`/`F000:E0xx`, which performs the ROM action and
+  consumes the frame.  IRQ invocation is therefore synchronous at host polling
+  points, not asynchronous preemption, and software INT frames do not rewrite
+  the caller's saved IP/CS beyond the sentinel convention.
+
+### Ports
+
+`port_in8`/`port_out8`/`port_in16`/`port_out16` (`runtime16.c`) are the only
+guest hardware boundary:
+
+- Display ports (`0x3C0..0x3CF`, `0x3D4..0x3DA`, CGA/Hercules `0x3B4..0x3BF`)
+  route to `video_port_in8/out8`; planar VGA state is host-owned in `video.c`
+  (latches, map mask, set/reset, rotate/logic ops, bit mask, read plane, CRTC,
+  attribute palette, DAC), while planar memory accesses go through
+  `recomp_mem_read8/write8`.
+- PIT/speaker: `0x43`/`0x40` accept timing control, `0x42`/`0x61` drive
+  `audio_set_speaker(on, freq)`; PIT channel-0 count writes are accepted but
+  timing comes from host time (`vga_ticks()`); speaker output is synthesized
+  in `audio.c` (winmm/SDL2/silent stub).
+- Keyboard controller: `0x60` returns the last injected scancode, `0x64`
+  returns `0x14`; PIC ports `0x20/0x21/0xA0/0xA1` are accepted silently.
+- Sound-card port models (`0x388/0x389` OPL2, `0x220..0x22F` Covox/SB probe
+  range, `0xC0/0xC1` Tandy) route to `audio_sound_port_in8/out8`; see
+  `docs/AUDIO.md` for which modes are synthesized versus stubbed.
+- Unknown ports log `[PORT] ...` under `SIMEARTH_TRACE` and read `0xFF`/ignore
+  writes.  Host I/O hooks should preserve the register/flag effects guest
+  drivers expect and not bypass the cwd file-isolation rules.
+
+### Video
+
+`video.c` owns planar EGA/VGA planes at `A000:0000` (and banked Tandy/CGA/
+Hercules models); INT 10h `00h` calls `video_set_mode(al)` and updates BDA
+mode/columns (`0040:0449/044A`), `0Fh` reports mode/columns, `11h AL=30h`
+returns embedded-font `ES:BP`/`CX`/`DL`, `12h BL=10h` reports EGA colour info.
+`video_tick_registers` is called at interrupt entry, `video_flush`/`video_poll`
+are presentation hooks, `video_snapshot` writes a 24-bit BMP, and
+`video_render_rgb` exposes the current frame.  Host presentation/audio backends
+belong to the platform layer; guest-visible presentation state is not stored
+in the EGA planes alone (palette/CRTC/registers are host-owned).
+
+### Audio
+
+`audio.c` exposes `audio_init/shutdown`, `audio_set_speaker`, sound-port
+probes/writes, `audio_report`, and offline render/reset hooks
+(`audio_offline_reset/render` used by `tools/audio_unit.c`).  The audio thread
+consumes an ordered register-event ring; guest port writes enqueue events.  See
+`docs/AUDIO.md` for synthesis fidelity and the mode table.
+
+### DOS / BIOS services
+
+`runtime16.c` implements the observed INT 21h subset (console I/O, vectors,
+date/time, DTA, files create/open/close/read/write/delete/attrs/seek/ioctl/chdir,
+memory alloc/free/resize, find-first/next, exit).  File handles live in a host
+table (`5..39`); reads/writes copy through `cpu->mem` using `ds:dx`/`es:bx`
+(and route through `mem_write8` for DTA/keyboard buffers).  Read-only game
+resources resolve against cwd then `SIMEARTH_DIR` basename; writable opens and
+deletes resolve only to the cwd basename.  Unbuffered `FILE*` handles and
+close-all on termination preserve DOS-style saves without a guest close call.
+Unknown INT 21h functions log once under trace and return success/no-op.
+
+## 5. Host observation and modification hooks
+
+### Existing entry points and where they live
+
+`src/recomp/runtime16.h` is the public runtime surface.  Current useful hooks:
+
+| Area | API / mechanism | Notes |
+|------|-----------------|-------|
+| Function entry/checkpoint | `recomp_enter(const char *fn)` in `runtime16.c` (compiled under `RECOMP_TRACE`) | Called at the top of every lifted function.  Currently pumps `platform_ui_poll`, `timer_irq_poll`, `mouse_poll_callbacks`, `keyboard_irq_poll`, performs `copyprotect_autofill` for `fn_261CC`, and records the trace ring.  This is the de-facto function-boundary hook today. |
+| Image/resource load | `sim_load_image`, `sim_validate_resources`, `sim_runtime_set_game_dir` | Host setup before guest entry; validates MZ/OVL/DAT/NDX and config bounds. |
+| DOS/BIOS/mouse | `int_handler`, `dos_int21`, `bios_int10`, `bios_int16`, `mouse_int33` | Interrupt service boundary; return values live in `CPU` registers/flags. |
+| Built-ins/indirect code | `runtime_dispatch_builtin`, `recomp_dispatch`, `dispatch_near`, `dispatch_far` | Vector/function dispatch and miss accounting. |
+| Overlays | `overlay_load`, `recomp_overlay_active` | Overlay loading/active lookup; descriptor cache. |
+| Low memory | `lowmem_read8`, `lowmem_write8`, `runtime_set_bda_ticks` | Guest-visible IVT/BDA backing store and timer tick update. |
+| Ports | `port_in8/16`, `port_out8/16` | Hardware I/O boundary; video/audio sub-handlers. |
+| Video/audio | `video_*`, `audio_*` declarations in `runtime16.h` | Presentation, synthesis, offline render test hooks. |
+| Platform input | `platform_ui_init/poll`, `platform_next_key_event`, `platform_wait_key`, `platform_mouse` | Implemented in `main.c`/platform backend; feed scripted or OS events. |
+| Termination/trace | `sim_terminate`, `g_sim_exit_active/code`, `trace_log`, `trace_enabled`, `host_ms`, `host_elapsed_ms`, `sim_int_calls`, `runtime_report`, `sim_set_exit_jmp` | `runtime_report`/`sim_set_exit_jmp` are `extern` in `main.c` rather than declared in `runtime16.h`. |
+
+`main.c` owns the live `CPU cpu` and global `g_cpu` pointer; `runtime16.c` also
+keeps its own file-static `g_cpu` set by `sim_load_image`.  External enhancement
+code should be wired into the host runtime/main (the planned `enhancements.c/.h`
+layer in Phase 6.1) rather than editing generated C.  Named function hooks can
+either be emitted as thin wrappers by the future lift metadata step or
+implemented in `recomp_enter`/runtime service wrappers; keep default-off
+behaviour identical.
+
+### Safe observation/alteration patterns
+
+- **Observe**: at a function boundary (inside a wrapper around `recomp_enter`
+  or a runtime service), read `CPU` fields and guest memory with `mem_read*`.
+  For low memory use `lowmem_read8`/IVT helpers rather than `cpu->mem`.
+- **Alter state in place**: write guest memory with `mem_write*` at a safe
+  boundary, schedule one-shot changes so nested lifted calls do not repeat them
+  unexpectedly, and avoid re-entering guest code from inside a function while
+  the original C call stack is mid-operation.
+- **Invoke a guest function**: construct a proper argument frame on the guest
+  stack, push the sentinel far/near return address, save the full `CPU` if
+  control must return to the hook caller, call the lifted function (or
+  `recomp_dispatch`), then restore `CPU`/clean stack.  Existing examples:
+  `irq_invoke`, `mouse_poll_callbacks`, and `int_handler` for guest vectors.
+  Do not assume `cpu->cs`/`ip` are restored by a called body; save/restore them
+  explicitly when needed.
+- **Files**: observe through the INT 21h boundary or `open_game_file()`;
+  never write into `SIMEARTH_DIR`, and preserve cwd-only write/delete semantics.
+  For save persistence, prefer guest Save/Save As or an exact-layout `.pla`
+  writer (see `docs/SAVE_FORMAT.md`), and do not alter the fixed chunk table or
+  header signature.
+- **Ports/video/audio**: hook before the default handler in `port_*`/`video_*`/
+  `audio_*`, preserve side effects/register contracts, and keep guest-visible
+  state consistent (e.g., write VGA through the video API/memory hook, not raw
+  plane bytes).
+
+### Known limitations (current host)
+
+- There is **no stable named enhancement API or named guest-function wrapper
+  layer yet**; Phase 6.1's opt-in hook layer (`src/recomp/enhancements.c/.h`)
+  and semantic symbol catalog are still unimplemented.  Function names remain
+  address-derived (`fn_XXXXX`, `ovlNN_XXXXX`); addresses are tied to this EXE
+  revision.
+- `recomp_enter` is the only per-function hook and is compile-time gated by
+  `RECOMP_TRACE`; it also has side effects (UI/timer/IRQ/mouse polling and
+  copy-protection autofill), so adding work there must preserve ordering and
+  default behavior.
+- `RECOMP_IRQ`/`recomp_tick` are not wired into this build; timers/IRQs only
+  run at lifted-function/API boundaries, so timing/latency differs from a
+  cycle-accurate DOS machine, and long tight loops do not poll.
+- Hardware IRQ delivery is synchronous on the main thread; INT 09h is not a
+  preemptive asynchronous CPU interrupt.  Software INT frames use the
+  `0xFFFF` sentinel return IP and do not rewrite the caller's next IP.
+- `cpu->ip` is not maintained per instruction; there is no instruction-level
+  single-step/debugger or breakpoint surface in the public runtime.
+- Dispatch can still miss on untested paths (six unresolved dynamic stubs at
+  this baseline: five far and one near); new targets require the lift-promotion
+  workflow.  `recomp_dispatch` caps nesting at depth 400.
+- The CPU and runtime are single-threaded (audio has a separate callback/thread
+  consuming events); hooks must not race `g_cpu`/`cpu->mem` from another thread.
+- Low memory is virtualized outside `cpu->mem`; a raw `cpu->mem` write to
+  `0x000..0x4FF` is invisible to the guest, and planar VGA writes are decoded
+  by the memory hook, not stored as ordinary bytes.
+- DOS file access is a fixed observed-service subset with cwd-only writes;
+  read-only resource names may fall back to `SIMEARTH_DIR`, but write-intent
+  opens never do.  Unhandled DOS/BIOS functions are logged/stubbed, not fully
+  emulated.
+- No deterministic state-diff/pause/resume API exists; guest state can be
+  copied by copying the `CPU` struct plus the 1 MB memory (and host runtime
+  tables are not included), so a "snapshot" is only complete within the guest
+  memory model.

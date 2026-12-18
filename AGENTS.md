@@ -252,14 +252,17 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   calling conventions/safe hook points/open questions, and
   `tools/check_symbols.py` which validates every catalog function/address
   against `src/recomp/gen/` dispatch/prototypes and `analysis/lift_report.txt`
-  (run after `tools/lift_simearth.py`).  Remaining 6.1 items (lift metadata
-  emission, opt-in hook layer, pilot enhancements, drift checks) are open.
+  (run after `tools/lift_simearth.py`).  Guest ABI and `.pla`/`.pcx` save
+  contract are documented in `docs/GUEST_ABI.md`/`docs/SAVE_FORMAT.md` with
+  read-only `tools/save_format.py` (`--selftest`, `--pcx`, `--exe`).
+  Remaining 6.1 items (lift metadata emission, opt-in hook layer, pilot
+  enhancements, drift checks) are open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
-  `docs/VIDEO.md`, `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current;
-  `docs/RECON.md` is the initial first-look (some overlay questions there are
-  superseded by ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status
-  summary.
+  `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/VIDEO.md`,
+  `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
+  is the initial first-look (some overlay questions there are superseded by
+  ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
 
 ## Lift driver gotchas (important)
 
@@ -310,10 +313,14 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   supplied `SIMEARTH.EXE` already has the branch at linear `0xBF08` patched
   from `75 0e` (jnz) to `eb 0e` (jmp); the auto-answer was verified against a
   temporary copy with `75 0e` restored.
-- Save files: Save Planet writes 99 chunks totaling 40,987 bytes through
+- Save files: Save Planet writes a 128-byte header (chunk 0) plus 99 body
+  table chunks (one zero-length, record 32) totaling 40,987 bytes through
   `INT 21h` create/write but does not call close before returning, so DOS-style
   unbuffered writes and close-all on termination are required (`fopen_unbuffered`,
   `fh_close_all`).  Saved files resolve in the process cwd, never the game dir.
+  Layout and PCX snapshot rules are in `docs/SAVE_FORMAT.md`; validate/inspect
+  with `py -3.14 tools/save_format.py <file.pla> [--exe SIMEARTH.EXE]` or
+  `--pcx`/`--selftest` (read-only).
 - Video HAL features actually used on path: GC write modes 0/1/2, map mask,
   set/reset (`GC0/GC1`), rotate/logic ops (`GC3`), read plane, bit mask
   (`GC8`), latches on reads, CRTC start/offset, attribute palette, BMP dump.

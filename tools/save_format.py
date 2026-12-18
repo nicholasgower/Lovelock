@@ -1,0 +1,475 @@
+#!/usr/bin/env python3
+"""Read-only validation/inspection for SimEarth ``.pla`` saves and ``.pcx`` snapshots.
+
+The layout documented in ``docs/SAVE_FORMAT.md`` comes from the lifted save/load
+code plus the fixed chunk table at ``DGROUP:6BDC`` (segment ``0x5169``) in the
+1990 DOS SimEarth image.  A ``.pla`` save is a flat concatenation of the memory
+slices listed in that table: a 128-byte header (chunk 0) followed by 99 body
+chunks (chunk 32 is zero-length).  There are no per-chunk headers, IDs or
+checksums in the file; chunk boundaries are implied by the table below.
+
+This helper only reads files.  If ``--exe`` is supplied it also reads the
+user-supplied ``SIMEARTH.EXE`` image to cross-check the embedded chunk table
+and header template; it never writes to the game directory.
+
+Examples (from the repository root, with ``py -3.14`` on Windows)::
+
+    py -3.14 tools/save_format.py work/playtest/save_load_attempts_save/test.pla
+    py -3.14 tools/save_format.py test.pla --exe "C:/.../SIMEARTH.EXE" --json
+    py -3.14 tools/save_format.py test.pla --dump-chunk 0 --dump-chunk 1
+    py -3.14 tools/save_format.py --pcx work/playtest/snapshot_one/snap1.pcx
+    py -3.14 tools/save_format.py --selftest
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+HEADER_SIZE = 128
+EXPECTED_SIZE = 40987
+DGROUP_SEG = 0x5169
+DGROUP_LIN = DGROUP_SEG << 4
+HEADER_DGROUP_OFF = 0x6B5C
+TABLE_DGROUP_OFF = 0x6BDC
+HEADER_SIGNATURE_OFF = 0x41
+HEADER_SIGNATURE = b"CITYMCRP"
+HEADER_NAME_OFF = 0x02
+HEADER_NAME_LEN = 0x16  # 22 bytes copied to/from 3B2D:FF3D by ovl24_2E747/2E550
+MZ_HEADER_SIZE = 0x5200
+
+# (segment, offset, count, element_size) parsed from DGROUP:6BDC, terminated by
+# a count==0 record at DGROUP:6EFC.  Entry 0 is the 128-byte save header; entry
+# 32 has count=2, size=0 (zero bytes); the remaining 98 body chunks plus the
+# header total 40,987 bytes.
+CHUNKS: tuple[tuple[int, int, int, int], ...] = (
+    (0x5169, 0x6B5C, 128, 1), (0x3B2D, 0x06BD, 8192, 2), (0x3B2D, 0xBF08, 8192, 1), (0x3B2D, 0x4EC2, 2048, 1),
+    (0x3B2D, 0xDF08, 2048, 1), (0x3B2D, 0x6EE1, 2048, 1), (0x3B2D, 0xB706, 2048, 1), (0x3B2D, 0x56C2, 2048, 1),
+    (0x3B2D, 0x46C2, 2048, 1), (0x3B2D, 0xF4EB, 2048, 1), (0x3B2D, 0xFF97, 40, 2), (0x5169, 0x0AB4, 5, 2),
+    (0x3B2D, 0x5EC6, 1, 1), (0x3B2D, 0x06B4, 1, 1), (0x3B2D, 0xFD03, 1, 1), (0x3B2D, 0x0684, 1, 16),
+    (0x3B2D, 0xFD00, 1, 1), (0x3B2D, 0xFCFD, 1, 1), (0x3B2D, 0x46BD, 1, 1), (0x3B2D, 0xB6E3, 1, 1),
+    (0x3B2D, 0xEC6C, 1, 1), (0x3B2D, 0xEC6B, 1, 1), (0x3B2D, 0xE730, 1, 1), (0x5169, 0x0ABE, 1, 2),
+    (0x5169, 0x0AC0, 1, 2), (0x3B2D, 0xFD22, 1, 2), (0x5169, 0x0AC2, 1, 2), (0x3B2D, 0xB6E4, 1, 2),
+    (0x5169, 0x0AC4, 1, 2), (0x5169, 0x0AC6, 1, 2), (0x3B2D, 0x46C0, 1, 2), (0x3B2D, 0x46BE, 1, 2),
+    (0x3B2D, 0x06B5, 2, 0), (0x5169, 0x0AC8, 1, 2), (0x3B2D, 0x06B7, 1, 2), (0x5169, 0x0ACA, 1, 2),
+    (0x3B2D, 0x0694, 16, 2), (0x3B2D, 0x0460, 80, 2), (0x5169, 0x0ACC, 1, 2), (0x5169, 0x0ACE, 1, 2),
+    (0x5169, 0x0AD0, 1, 2), (0x3B2D, 0xEC5F, 1, 2), (0x3B2D, 0xFCF7, 1, 2), (0x3B2D, 0xFCF5, 1, 2),
+    (0x3B2D, 0xEC5D, 1, 2), (0x3B2D, 0xFCFB, 1, 2), (0x3B2D, 0xFCF9, 1, 2), (0x3B2D, 0xFD20, 1, 2),
+    (0x3B2D, 0xEC4D, 8, 2), (0x3B2D, 0x05C8, 6, 4), (0x3B2D, 0x06B9, 1, 4), (0x3B2D, 0x05EC, 1, 4),
+    (0x3B2D, 0x05E8, 1, 4), (0x3B2D, 0x05E0, 1, 4), (0x3B2D, 0x05E4, 1, 4), (0x3B2D, 0x05A2, 1, 4),
+    (0x3B2D, 0x05FC, 1, 4), (0x3B2D, 0x0620, 1, 4), (0x3B2D, 0xEC77, 8, 4), (0x3B2D, 0x05A8, 8, 4),
+    (0x3B2D, 0x0600, 8, 4), (0x3B2D, 0x0500, 40, 4), (0x3B2D, 0xE718, 5, 4), (0x3B2D, 0x5EC2, 1, 2),
+    (0x3B2D, 0x05A0, 1, 2), (0x3B2D, 0x5EC7, 1, 2), (0x3B2D, 0x5EC4, 1, 2), (0x3B2D, 0xB6E1, 1, 2),
+    (0x3B2D, 0xBF06, 1, 2), (0x3B2D, 0xF4E9, 1, 2), (0x3B2D, 0xECE3, 1, 2), (0x3B2D, 0xECE5, 1, 2),
+    (0x3B2D, 0xECE7, 1, 2), (0x3B2D, 0xFD01, 1, 2), (0x3B2D, 0xFCEB, 1, 2), (0x3B2D, 0xFD1E, 1, 2),
+    (0x3B2D, 0xECE1, 1, 2), (0x3B2D, 0xFCF3, 1, 2), (0x3B2D, 0x05A6, 1, 2), (0x3B2D, 0xFCF1, 1, 2),
+    (0x3B2D, 0xFCEF, 1, 2), (0x3B2D, 0xFCED, 1, 2), (0x3B2D, 0xEC6D, 5, 2), (0x3B2D, 0xEC61, 5, 2),
+    (0x3B2D, 0xE72E, 1, 2), (0x3B2D, 0xE714, 1, 2), (0x3B2D, 0xEC4B, 1, 2), (0x3B2D, 0xE72C, 1, 2),
+    (0x3B2D, 0xE716, 1, 2), (0x3B2D, 0xEC49, 1, 2), (0x5169, 0x0CF4, 1, 2), (0x5169, 0x0CF6, 1, 2),
+    (0x3B2D, 0xFF26, 1, 2), (0x5169, 0x0CF8, 1, 4), (0x5169, 0x0CFC, 1, 4), (0x5169, 0x0D00, 1, 4),
+    (0x5169, 0x0D04, 1, 4), (0x5169, 0x0D08, 1, 1), (0x4B2D, 0x1F2B, 1, 2), (0x3B2D, 0xE731, 576, 2),
+)
+
+
+def _u16le(buf: bytes | bytearray, off: int) -> int:
+    return int.from_bytes(buf[off:off + 2], "little")
+
+
+def parse_exe_table(exe_path: Path) -> tuple[list[tuple[int, int, int, int]], bytes]:
+    """Read the chunk table and 128-byte header template from SIMEARTH.EXE."""
+    raw = exe_path.read_bytes()
+    if len(raw) < 0x1C or raw[:2] != b"MZ":
+        raise ValueError("not an MZ executable")
+    hdr_para = _u16le(raw, 8)
+    img_off = hdr_para * 16
+    if img_off >= len(raw):
+        raise ValueError("bad MZ header_paragraphs")
+    img = raw[img_off:]
+    header_lin = DGROUP_LIN + HEADER_DGROUP_OFF
+    if header_lin + HEADER_SIZE > len(img):
+        raise ValueError("image too short for save header template")
+    header = img[header_lin:header_lin + HEADER_SIZE]
+    table: list[tuple[int, int, int, int]] = []
+    for idx in range(200):
+        lin = DGROUP_LIN + TABLE_DGROUP_OFF + idx * 8
+        if lin + 8 > len(img):
+            raise ValueError("image too short for chunk table")
+        seg = _u16le(img, lin + 2)
+        off = _u16le(img, lin)
+        count = _u16le(img, lin + 4)
+        elem = _u16le(img, lin + 6)
+        if count == 0:
+            break
+        table.append((seg, off, count, elem))
+    else:
+        raise ValueError("chunk table has no terminator")
+    return table, header
+
+
+def _layout(chunks: list[tuple[int, int, int, int]]) -> list[dict]:
+    out = []
+    pos = 0
+    for idx, (seg, off, count, elem) in enumerate(chunks):
+        size = count * elem
+        out.append({
+            "id": idx,
+            "seg": seg,
+            "off": off,
+            "source": f"{seg:04X}:{off:04X}",
+            "linear": seg * 16 + off,
+            "count": count,
+            "elem_size": elem,
+            "size": size,
+            "file_offset": pos,
+        })
+        pos += size
+    return out
+
+
+def validate_save(data: bytes, *, exe_path: Path | None = None,
+                  exe_table: list[tuple[int, int, int, int]] | None = None,
+                  exe_header: bytes | None = None) -> dict:
+    errors: list[str] = []
+    warnings: list[str] = []
+    table = list(CHUNKS)
+    if exe_path is not None and exe_table is None:
+        exe_table, exe_header = parse_exe_table(exe_path)
+    if exe_table is not None:
+        if list(exe_table) != table:
+            errors.append("embedded chunk table differs from SIMEARTH.EXE DGROUP:6BDC table")
+        else:
+            warnings.append("chunk table cross-checked against SIMEARTH.EXE: identical (100 records)")
+    layout = _layout(table)
+    total = sum(c["size"] for c in layout)
+    if total != EXPECTED_SIZE:
+        errors.append(f"internal table total {total} != expected {EXPECTED_SIZE}")
+    if len(data) != total:
+        errors.append(f"file size {len(data)} != expected {total}")
+        if len(data) < total:
+            errors.append(f"save is truncated by {total - len(data)} bytes")
+        else:
+            warnings.append(f"save has {len(data) - total} trailing byte(s); loader reads only the first {total}")
+    header = data[:min(len(data), HEADER_SIZE)]
+    header_info: dict = {}
+    if len(header) < HEADER_SIZE:
+        errors.append("file shorter than 128-byte header")
+    else:
+        if header[0] != 0x00:
+            warnings.append(f"header byte 0 is 0x{header[0]:02X} (template has 0x00)")
+        if header[1] != 0x0D:
+            warnings.append(f"header byte 1 is 0x{header[1]:02X} (template has 0x0D)")
+        name_raw = bytes(header[HEADER_NAME_OFF:HEADER_NAME_OFF + HEADER_NAME_LEN])
+        nul = name_raw.find(b"\0")
+        if nul < 0:
+            errors.append("planet name field (0x02..0x17) is not NUL-terminated")
+            name = name_raw.decode("ascii", "replace")
+        else:
+            name = name_raw[:nul].decode("ascii", "replace")
+        if header[HEADER_SIGNATURE_OFF:HEADER_SIGNATURE_OFF + len(HEADER_SIGNATURE)] != HEADER_SIGNATURE:
+            errors.append("missing fixed 0x41..0x48 signature 'CITYMCRP'")
+        if header[0x49] != 1:
+            warnings.append(f"header byte 0x49 is 0x{header[0x49]:02X} (template has 0x01)")
+        reserved = bytes(header[0x18:0x40])
+        if any(reserved):
+            warnings.append("header bytes 0x18..0x3F are normally zero in the template/observed saves")
+        tail_static = bytes(header[0x4A:0x80])
+        if exe_header is not None and len(exe_header) >= HEADER_SIZE:
+            template_diff = [i for i in range(HEADER_SIZE)
+                             if not (HEADER_NAME_OFF <= i < HEADER_NAME_OFF + HEADER_NAME_LEN)
+                             and header[i] != exe_header[i]]
+            if template_diff:
+                warnings.append("header bytes differ from SIMEARTH.EXE template outside name field at: " +
+                                ", ".join(f"0x{i:02X}" for i in template_diff[:16]))
+            else:
+                warnings.append("header bytes outside planet-name field match SIMEARTH.EXE template")
+        else:
+            # Without the EXE, check known static bytes from the template.
+            expected_tail = bytes.fromhex(
+                "000000000000008800000069f0000000009fe5e4009ff269"
+                "000000000000000000000000000000000000000000000000000000000000"
+            )
+            if tail_static != expected_tail:
+                warnings.append("header bytes 0x4A..0x7F differ from the known template bytes")
+        header_info = {
+            "bytes0_1": [header[0], header[1]],
+            "planet_name": name,
+            "planet_name_raw_hex": name_raw.hex(),
+            "signature": header[HEADER_SIGNATURE_OFF:HEADER_SIGNATURE_OFF + 8].decode("latin-1"),
+            "byte_0x49": header[0x49],
+            "reserved_0x18_0x40_all_zero": not any(reserved),
+            "hex": bytes(header).hex(),
+        }
+    chunks_info = []
+    for c in layout:
+        start = c["file_offset"]
+        end = start + c["size"]
+        blob = data[start:end] if end <= len(data) else b""
+        chunks_info.append({
+            **c,
+            "nonzero_bytes": sum(1 for b in blob if b),
+            "first_hex": blob[:min(16, len(blob))].hex(),
+        })
+    return {
+        "ok": not errors,
+        "errors": errors,
+        "warnings": warnings,
+        "size": len(data),
+        "expected_size": total,
+        "header": header_info,
+        "chunks": chunks_info,
+    }
+
+
+def _pcx_colors(decoded: bytes, planes: int, bpl: int, h: int, w: int) -> list[int]:
+    colors: set[int] = set()
+    for y in range(h):
+        base = y * planes * bpl
+        for x in range(w):
+            bit = 1 << (7 - (x & 7))
+            byte = x >> 3
+            idx = 0
+            for p in range(planes):
+                if decoded[base + p * bpl + byte] & bit:
+                    idx |= 1 << p
+            colors.add(idx)
+    return sorted(colors)
+
+
+def validate_pcx(data: bytes, name: str = "") -> dict:
+    errors: list[str] = []
+    warnings: list[str] = []
+    info: dict = {"name": name, "ok": False, "errors": errors, "warnings": warnings}
+    if len(data) < 128:
+        errors.append("file shorter than 128-byte PCX header")
+        return info
+    if data[0] != 0x0A:
+        errors.append(f"PCX manufacturer byte is 0x{data[0]:02X}, expected 0x0A")
+    if data[1] != 5:
+        warnings.append(f"PCX version byte is {data[1]} (observed SimEarth files use 5)")
+    if data[2] != 1:
+        errors.append(f"PCX encoding byte is {data[2]}, expected 1 (RLE)")
+    if data[3] != 1:
+        errors.append(f"PCX bits-per-pixel is {data[3]}, expected 1")
+    xmin, ymin, xmax, ymax = (_u16le(data, 4), _u16le(data, 6), _u16le(data, 8), _u16le(data, 10))
+    hres, vres = _u16le(data, 12), _u16le(data, 14)
+    planes = data[65]
+    bpl = _u16le(data, 66)
+    palinfo = _u16le(data, 68)
+    w = xmax - xmin + 1
+    h = ymax - ymin + 1
+    if planes != 4:
+        errors.append(f"PCX planes={planes}, expected 4")
+    if bpl < (w + 7) // 8:
+        errors.append(f"PCX bytes-per-line {bpl} too small for width {w}")
+    expected = planes * bpl * h
+    out = bytearray()
+    pos = 128
+    truncated_run = False
+    while pos < len(data) and len(out) < expected:
+        b = data[pos]
+        pos += 1
+        if b >= 0xC0:
+            run = b & 0x3F
+            if pos >= len(data):
+                truncated_run = True
+                break
+            out.extend(bytes((data[pos],)) * run)
+            pos += 1
+        else:
+            out.append(b)
+    complete = (not truncated_run) and len(out) == expected and pos == len(data)
+    if len(out) != expected:
+        errors.append(f"PCX RLE decoded {len(out)} bytes, expected {expected}")
+    if pos != len(data):
+        warnings.append(f"PCX RLE ended at byte {pos} of {len(data)}")
+    colors: list[int] = []
+    if complete:
+        colors = _pcx_colors(bytes(out), planes, bpl, h, w)
+    palette = [list(data[16 + i * 3:19 + i * 3]) for i in range(16)]
+    rel = Path(name).name if name else ""
+    m = re.fullmatch(r"snap([1-9][0-9]?)([a-d])?\.pcx", rel, re.IGNORECASE)
+    name_ok = bool(m)
+    if rel and not name_ok:
+        warnings.append(f"filename {rel!r} does not match snapN.pcx / snapNa..d.pcx naming")
+    if m and m.group(2):
+        expected_origin = {"a": (0, 0), "b": (512, 0), "c": (0, 256), "d": (512, 256)}[m.group(2).lower()]
+        if w == 512 and h == 256 and (xmin, ymin) != expected_origin:
+            warnings.append(f"quadrant {m.group(2)} origin is ({xmin},{ymin}), expected {expected_origin} for 512x256 split")
+    if palinfo != 0:
+        warnings.append(f"PCX palette_info field is {palinfo} (observed SimEarth files use 0)")
+    info.update({
+        "version": data[1], "encoding": data[2], "bpp": data[3],
+        "xmin": xmin, "ymin": ymin, "xmax": xmax, "ymax": ymax,
+        "width": w, "height": h, "hres": hres, "vres": vres,
+        "planes": planes, "bpl": bpl, "palette_info": palinfo,
+        "palette_header_16": palette,
+        "rle_complete": complete, "decoded_bytes": len(out), "expected_bytes": expected,
+        "colors": colors, "used_color_count": len(colors),
+        "size": len(data), "name_pattern_ok": name_ok,
+    })
+    info["ok"] = not errors
+    return info
+
+
+def _print_save_report(path: Path, result: dict, dump_chunks: list[int]) -> None:
+    print(f"{path}: {result['size']} bytes (expected {result['expected_size']}) -> "
+          f"{'OK' if result['ok'] else 'FAIL'}")
+    for msg in result["errors"]:
+        print(f"  ERROR: {msg}")
+    for msg in result["warnings"]:
+        print(f"  note: {msg}")
+    hdr = result.get("header", {})
+    if hdr:
+        print(f"  header: name={hdr['planet_name']!r} signature={hdr['signature']!r} "
+              f"bytes0_1={hdr['bytes0_1']} byte0x49=0x{hdr['byte_0x49']:02X}")
+    chunks = result["chunks"]
+    print(f"  chunks: {len(chunks)} table records "
+          f"({sum(1 for c in chunks if c['size'] > 0)} non-empty, "
+          f"{sum(1 for c in chunks if c['size'] == 0)} zero-length)")
+    if dump_chunks:
+        for idx in dump_chunks:
+            if not (0 <= idx < len(chunks)):
+                print(f"  chunk {idx}: out of range (0..{len(chunks) - 1})")
+                continue
+            c = chunks[idx]
+            print(f"  chunk {idx}: file=0x{c['file_offset']:05X}..+{c['size']} "
+                  f"source={c['source']} linear=0x{c['linear']:05X} "
+                  f"{c['count']}x{c['elem_size']} nonzero={c['nonzero_bytes']} "
+                  f"first={c['first_hex'] or '-'}")
+
+
+def _print_pcx_report(result: dict) -> None:
+    name = result.get("name") or "<memory>"
+    if "width" not in result:
+        print(f"{name}: FAIL")
+    else:
+        print(f"{name}: {result['size']} bytes -> {'OK' if result['ok'] else 'FAIL'}; "
+              f"PCX v{result['version']} enc={result['encoding']} bpp={result['bpp']} "
+              f"planes={result['planes']} bpl={result['bpl']} "
+              f"{result['width']}x{result['height']} origin=({result['xmin']},{result['ymin']}) "
+              f"complete={result['rle_complete']} colors={result['used_color_count']} "
+              f"name_pattern_ok={result['name_pattern_ok']}")
+    for msg in result.get("errors", []):
+        print(f"  ERROR: {msg}")
+    for msg in result.get("warnings", []):
+        print(f"  note: {msg}")
+
+
+def _strip_json_payload(result: dict) -> dict:
+    out = dict(result)
+    if "header" in out and isinstance(out["header"], dict):
+        out["header"] = {k: v for k, v in out["header"].items() if k != "hex"}
+    if "chunks" in out:
+        out["chunks"] = [{k: v for k, v in c.items() if k != "first_hex"} for c in out["chunks"]]
+    return out
+
+
+def _selftest() -> int:
+    layout = _layout(list(CHUNKS))
+    total = sum(c["size"] for c in layout)
+    assert total == EXPECTED_SIZE, (total, EXPECTED_SIZE)
+    hdr = bytearray(HEADER_SIZE)
+    hdr[0] = 0x00
+    hdr[1] = 0x0D
+    hdr[2:2 + len(b"Test World")] = b"Test World"
+    hdr[HEADER_SIGNATURE_OFF:HEADER_SIGNATURE_OFF + len(HEADER_SIGNATURE)] = HEADER_SIGNATURE
+    hdr[0x49] = 1
+    hdr[0x51] = 0x88
+    hdr[0x55] = 0x69
+    hdr[0x56] = 0xF0
+    hdr[0x5B] = 0x9F
+    hdr[0x5C] = 0xE5
+    hdr[0x5D] = 0xE4
+    hdr[0x5F] = 0x9F
+    hdr[0x60] = 0xF2
+    hdr[0x61] = 0x69
+    save = bytes(hdr) + bytes(total - HEADER_SIZE)
+    ok = validate_save(save)
+    assert ok["ok"] and ok["header"]["planet_name"] == "Test World", ok
+    assert not validate_save(save[:-1])["ok"], "truncated save should fail"
+    assert not validate_save(save + b"X")["ok"], "oversized save should fail"
+    bad = bytearray(save)
+    bad[HEADER_SIGNATURE_OFF] = ord("X")
+    assert not validate_save(bytes(bad))["ok"], "bad signature should fail"
+    bad = bytearray(save)
+    bad[2:2 + HEADER_NAME_LEN] = b"A" * HEADER_NAME_LEN
+    assert not validate_save(bytes(bad))["ok"], "unterminated name should fail"
+
+    # Synthetic 512x256 1bpp 4-plane PCX, bpl=64, all zeros (2 x RLE run of 32).
+    pcx_hdr = bytearray(128)
+    pcx_hdr[0] = 0x0A
+    pcx_hdr[1] = 5
+    pcx_hdr[2] = 1
+    pcx_hdr[3] = 1
+    for off, val in ((4, 0), (6, 0), (8, 511), (10, 255), (12, 512), (14, 256)):
+        pcx_hdr[off:off + 2] = val.to_bytes(2, "little")
+    pcx_hdr[65] = 4
+    pcx_hdr[66:68] = (64).to_bytes(2, "little")
+    pcx_hdr[68:70] = (0).to_bytes(2, "little")
+    run32 = bytes((0xC0 | 32, 0))
+    rle = (run32 * 2 * 4) * 256
+    pcx = bytes(pcx_hdr) + rle
+    pres = validate_pcx(pcx, "snap1a.pcx")
+    assert pres["ok"] and pres["rle_complete"] and pres["width"] == 512 and pres["height"] == 256, pres
+    assert pres["colors"] == [0], pres["colors"]
+    assert not validate_pcx(pcx[:-1], "snap1a.pcx")["ok"], "truncated PCX should fail"
+    print(f"selftest ok: {len(CHUNKS)} table records, {total} bytes, save + PCX checks passed")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("save", nargs="?", help="SimEarth .pla save file to validate")
+    ap.add_argument("--exe", type=Path, help="optional SIMEARTH.EXE to cross-check table/header template")
+    ap.add_argument("--dump-chunk", type=int, action="append", default=[], metavar="ID",
+                    help="dump metadata for chunk ID (repeatable)")
+    ap.add_argument("--json", action="store_true", help="emit machine-readable JSON")
+    ap.add_argument("--pcx", action="append", type=Path, default=[], metavar="FILE",
+                    help="validate a SimEarth snapshot PCX file (repeatable)")
+    ap.add_argument("--selftest", action="store_true", help="run game-free self-tests")
+    args = ap.parse_args(argv)
+
+    if args.selftest:
+        return _selftest()
+
+    if not args.save and not args.pcx:
+        ap.error("provide a .pla save path, --pcx FILE, or --selftest")
+
+    rc = 0
+    if args.save:
+        try:
+            data = Path(args.save).read_bytes()
+            exe_table = exe_header = None
+            if args.exe is not None:
+                exe_table, exe_header = parse_exe_table(args.exe)
+            result = validate_save(data, exe_path=args.exe, exe_table=exe_table, exe_header=exe_header)
+        except (OSError, ValueError) as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        if not result["ok"]:
+            rc = 1
+        if args.json:
+            print(json.dumps(_strip_json_payload(result), indent=2))
+        else:
+            _print_save_report(Path(args.save), result, args.dump_chunk)
+
+    for pcx in args.pcx:
+        try:
+            data = pcx.read_bytes()
+        except OSError as exc:
+            print(f"error: {exc}", file=sys.stderr)
+            return 2
+        result = validate_pcx(data, str(pcx))
+        if not result["ok"]:
+            rc = 1
+        if args.json:
+            print(json.dumps(result, indent=2))
+        else:
+            _print_pcx_report(result)
+    return rc
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

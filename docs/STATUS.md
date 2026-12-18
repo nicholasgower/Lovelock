@@ -88,11 +88,19 @@ showed the "no-op" left controls are expected on the no-game screen).
   Documentation/validation only; no runtime or generated-code change.  Lift
   metadata emission, opt-in hook layer, pilot enhancements and full drift
   checks remain open.
+- **Guest ABI and save contract:** `docs/GUEST_ABI.md` documents the lifted
+  CPU/memory model, calling/return conventions, interrupt/port/video/audio
+  boundaries, ownership and safe host hook points/limitations;
+  `docs/SAVE_FORMAT.md` documents the `.pla` 128-byte header + table-directed
+  body chunks (100 records, 40,987 bytes), `.pcx` snapshot numbering/format,
+  and compatibility caveats.  `tools/save_format.py` is a read-only
+  validator/inspector (`--exe`, `--pcx`, `--selftest`) verified against a
+  scripted 40,987-byte `test.pla` and one/four-file snapshot PCX outputs.
 - **Verification tools:** `smoke_test.py`, `playtest.py` (19 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
-  `test_lift_tables.py`, `check_symbols.py` (after lift), `conformance.py`
-  (4 DOSBox scenarios, issues none), `audit_repo.py`.  pcrecomp
+  `test_lift_tables.py`, `check_symbols.py` (after lift), `save_format.py`,
+  `conformance.py` (5 DOSBox scenarios, issues none), `audit_repo.py`.  pcrecomp
   `cpu_selftest` 217/217 and difftest16 146/146.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
   are in local pcrecomp main and consumed by `tools/lift_simearth.py`.

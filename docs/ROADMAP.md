@@ -11,7 +11,8 @@ simulation, saves/loads planets and exits cleanly through DOS.  Remaining open
 items are real Linux desktop/macOS validation, other audio/display modes,
 and broader manual playtest of every scenario/tool.  See the implementation
 status section below and `docs/STATUS.md`,
-`docs/ANATOMY.md`, `docs/LIFT.md`, `docs/TESTING.md`, `docs/PLAYTEST.md`,
+`docs/ANATOMY.md`, `docs/LIFT.md`, `docs/MODULES.md`, `docs/GUEST_ABI.md`,
+`docs/SAVE_FORMAT.md`, `docs/TESTING.md`, `docs/PLAYTEST.md`,
 `docs/CONFORMANCE.md` for the evidence behind each item.
 
 This document is the whole project from first recon to release. Each phase
@@ -533,7 +534,7 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
 - [ ] **Release build:** reproducible CMake build instructions, tagged v1.0
   binaries (or build scripts), fresh-clone smoke test.
 
-### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress)
+### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress; semantic catalog, module map and guest ABI/save contract documented)
 
 The core game stays lift-first; optional enhancements must layer on top without
 forking generated C or changing default behavior.  Today most functions are
@@ -568,10 +569,13 @@ unchecked below.
   with a legend, calling conventions, safe hook points vs internal helpers and
   open questions.  (Deeper save/planet/simulation layouts remain in the other
   unchecked items.)
-- [ ] **Guest ABI and save/state contract:** document register/stack calling
-  conventions at lifted boundaries, segment/linear memory ownership, safe
-  update points, and save-file chunk/field meanings (`docs/GUEST_ABI.md` plus
-  save-format notes) so enhancements can persist or modify state safely.
+- [x] **Guest ABI and save/state contract:** documented register/stack calling
+  conventions at lifted boundaries, segment/linear memory ownership, runtime
+  boundaries, safe update points, and the `.pla`/`.pcx` save/snapshot contract
+  in `docs/GUEST_ABI.md` and `docs/SAVE_FORMAT.md`; read-only validator
+  `tools/save_format.py` (with `--selftest`) checks concrete saves/snapshots.
+  Per-chunk body-field semantics beyond the header remain to be catalogued in
+  the semantic data catalog step.
 - [ ] **Opt-in hook layer:** add a host-owned `src/recomp/enhancements.c/.h`
   extension API with named typed hooks for DOS/file operations, BIOS/video/
   input/audio events, timer/state checkpoints and named guest functions
