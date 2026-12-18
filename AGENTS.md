@@ -42,8 +42,16 @@ pcrecomp tools with `py -3.14`.
 py -3.14 tools/lift_simearth.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
+py -3.14 tools\playtest.py
+py -3.14 tools\run_video_selftest.py
+py -3.14 tools\mode_test.py
+py -3.14 tools\conformance.py run --scenario all
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 ```
+
+`conformance.py` needs DOSBox 0.74-3 and an interactive Windows desktop (it
+drives the DOSBox SDL window).  `playtest.py` is headless and takes ~2.5 min
+for all 10 scenarios; `--only name1,name2 --verbose` runs a subset.
 
 CMake also works: `cmake -S . -B build/cmake` then
 `cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator,
@@ -62,35 +70,61 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 
 ## Current state
 
-- Lifts resident + overlay code: 1,281 functions across 17 chunks, 0 lift
-  errors, 13 unresolved dynamic far stubs (never hit on the boot path), all
-  observed dispatch misses promoted.
+- Lifts resident + overlay code: 1,354 functions (1,077 resident + 277
+  overlay) across 18 chunks, 0 lift errors, 78 overlay thunks overridden, 11
+  unresolved dynamic far stubs (never hit on tested paths), all observed
+  dispatch misses promoted via the tracked `analysis/lift_misses.txt`.
 - Boots through lifted MSC CRT startup, overlay manager/thunks, config and
   resource loading, EGA mode 10h planar video, keyboard/mouse callbacks,
-  animated title/splash, and into the main map/planet interface.
+  animated title/splash, Help, menus, and into the main map/planet interface.
+- Text rendering uses BIOS `INT 10h AH=11h AL=30h` font info with embedded
+  IBM VGA 8x8/8x14/8x16 glyphs (`src/recomp/bios_font.h`); UI text matches
+  DOSBox layout.
+- Implemented end-to-end UI flows: press-drag-release menus, New Planet setup
+  (copy protection auto-answer, difficulty/planet, time-scale, Dawn of Gaia
+  intro, running simulation), Save Planet (complete 40,987-byte `test.pla` in
+  cwd), Load Planet (enumerates/opens and resumes), clean File -> Quit exit 0.
+- Copy protection: `runtime16.c` has the public Appendix C planetary fact
+  table for Venus/Earth/Mars and fills the guest answer buffer when the lifted
+  `fn_1676C -> fn_261CC` comparison runs; empty Continue works on both patched
+  and unmodified EXE copies.  Hook currently lives in `recomp_enter`
+  (built with `RECOMP_TRACE`, which all official builds define).
+- DOS file I/O: safe cwd-only writes/deletes (never touch original game dir),
+  unbuffered file writes and close-all-on-termination so DOS-style saves keep
+  their tail bytes, INT 21h 3Bh/4Eh/4Fh chdir/find-first/find-next.
 - Scripted input: `SIMEARTH_KEYS` (`1c0d` etc), `SIMEARTH_KEY_PERIOD`,
-  `SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."`, `SIMEARTH_SNAP_MS`,
+  `SIMEARTH_KEY_SCRIPT="ms:key;..."`, `SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."`,
+  `SIMEARTH_SNAP_SCRIPT="ms:name;..."`, `SIMEARTH_SNAP_MS`,
   `SIMEARTH_WATCHDOG`, `SIMEARTH_TRACE`, `SIMEARTH_MEMDUMP`.
 - Interactive window: SDL2 backend (`SIMEARTH_USE_SDL2`, verified with MSYS2
-  gcc + Ninja) and Win32 GDI fallback for MSVC; `SIMEARTH_HEADLESS=1` keeps
-  the console/BMP path used by smoke tests.  Default watchdog is 0 (wait for
-  window close); set `SIMEARTH_WATCHDOG=<sec>` for automated runs.
+  gcc + Ninja and Linux/WSL2 builds) and Win32 GDI fallback for MSVC;
+  `SIMEARTH_HEADLESS=1` keeps the console/BMP path used by smoke tests.
+  Default watchdog is 0 (wait for window close); set `SIMEARTH_WATCHDOG=<sec>`
+  for automated runs.
 - Audio: Sound Mode I/internal speaker PC-speaker path implemented
   (`audio.c`: winmm waveOut on Windows, SDL2 audio callback on non-Windows
   when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise); PIT
   ch2/speaker port writes are traced as `[PIT]`.
+- Verification today: smoke passes 0 misses; playtest 10/10 scenarios pass
+  (new-game, save/load, clean quit); conformance all 4 scenarios have
+  `issues=none` (whole-frame exact 64-79% because no-game map is randomized;
+  static chrome 80-99%); video_selftest 176 checks; mode_test all cases;
+  audit_repo clean; pcrecomp cpu_selftest 217/217; difftest16 146/146.
 - Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
   SDL2 2.30): SDL2 and no-SDL headless smoke tests pass with 0 misses and a
   13-colour snapshot; SDL2 dummy video/audio runs initialize `backend=sdl2`.
   Real Linux desktop display/audio and macOS are still unverified.
 - Known unfinished roadmap items: real Linux desktop/macOS runtime validation;
-  alternate display modes;
-  automated DOSBox pixel/state differential; broader manual playtest (save/load,
-  every tab/tool/control); INT 09 keyboard ISR asynchronous dispatch (INT 08
-  timer ISR is dispatched from `timer_irq_poll`; observed input polls INT 16/33).
-- Docs: `docs/ANATOMY.md`, `docs/LIFT.md`, `docs/TESTING.md` are current;
-  `docs/RECON.md` is the initial first-look (some overlay questions there are
-  superseded by ANATOMY.md); `docs/ROADMAP.md` has the plan and status notes.
+  alternate display modes (HAL smoke-tested via `mode_test.py`, not fully
+  playtested; some log known misses); other audio modes (AdLib/SB/Covox);
+  broader manual QA of every scenario planet/tool/Experimental mode; INT 09
+  keyboard ISR asynchronous dispatch (INT 08 timer ISR is dispatched from
+  `timer_irq_poll`; observed input polls INT 16/33).
+- Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
+  `docs/TESTING.md`, `docs/ANATOMY.md`, `docs/LIFT.md`, `docs/VIDEO.md`,
+  `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
+  is the initial first-look (some overlay questions there are superseded by
+  ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
 
 ## Lift driver gotchas (important)
 
@@ -130,6 +164,16 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 - `SIMEARTH.CFG`: `Display Mode: E` = EGA 640x350 16-colour planar mode 10h;
   `Sound Mode: I` internal PC speaker is synthesized by `audio.c` (winmm on
   Windows, SDL2 on other platforms when compiled in).
+- Copy protection: `fn_1676C` builds a random Appendix C question and compares
+  at `2444:1D8C` (`fn_261CC`); `copyprotect_autofill` intercepts that call from
+  `recomp_enter` and fills the answer from the public value table.  The
+  supplied `SIMEARTH.EXE` already has the branch at linear `0xBF08` patched
+  from `75 0e` (jnz) to `eb 0e` (jmp); the auto-answer was verified against a
+  temporary copy with `75 0e` restored.
+- Save files: Save Planet writes 99 chunks totaling 40,987 bytes through
+  `INT 21h` create/write but does not call close before returning, so DOS-style
+  unbuffered writes and close-all on termination are required (`fopen_unbuffered`,
+  `fh_close_all`).  Saved files resolve in the process cwd, never the game dir.
 - Video HAL features actually used on path: GC write modes 0/1/2, map mask,
   set/reset (`GC0/GC1`), rotate/logic ops (`GC3`), read plane, bit mask
   (`GC8`), latches on reads, CRTC start/offset, attribute palette, BMP dump.

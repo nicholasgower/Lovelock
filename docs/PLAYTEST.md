@@ -1,6 +1,6 @@
 # SimEarthRecomp — scripted playtest coverage
 
-Date of this run: 2026-12-17, Windows host MSVC Release build, headless mode
+Date of this run: 2026-12-18, Windows host MSVC Release build, headless mode
 (`SIMEARTH_HEADLESS=1`).  `work/` is gitignored for logs/snapshots.
 
 ## Commands
@@ -12,170 +12,113 @@ py -3.14 tools/smoke_test.py
 py -3.14 tools/playtest.py
 ```
 
-Run a subset or keep detailed per-action metrics visible with:
+Run a subset or show detailed metrics with:
 
 ```powershell
-py -3.14 tools/playtest.py --only view_icons,menu_titles --verbose
+py -3.14 tools/playtest.py --only view_icons,file_actions --verbose
 ```
 
-`tools/smoke_test.py` still passes (exit 3 watchdog, 640x350, 13 colours,
-nonblack samples 5396, 0 dispatch misses, `SMOKE OK`).  Its scripted mouse
-click now targets a real bottom view icon (`190,300`, Hydrosphere group)
-instead of the non-interactive category caption text, and it asserts that
-both the scripted Enter key and mouse click were delivered (`[INPUT]` trace
-lines).
+`tools/smoke_test.py` passes (exit 3 watchdog, 640x350, 13 colours,
+nonblack samples ~5265, 0 dispatch misses, `SMOKE OK`).
 
-## Scripted input instrumentation added in `src/main.c`
-
-All existing environment variables (`SIMEARTH_KEYS`, `SIMEARTH_KEY_PERIOD`,
-`SIMEARTH_MOUSE`, `SIMEARTH_MOUSE_SCRIPT`, `SIMEARTH_SNAP_MS`,
-`SIMEARTH_WATCHDOG`, ...) keep their previous behaviour.  New/expanded
-options for deterministic multi-step scenarios:
+## Scripted input instrumentation (`src/main.c`)
 
 | Variable | Meaning |
 |----------|---------|
-| `SIMEARTH_KEY_SCRIPT="ms:key;..."` | Absolute-time key events.  Key token is a hex AX word (`1c0d` = Enter) or bare scancode.  Takes precedence over `SIMEARTH_KEYS` when set. |
-| `SIMEARTH_SNAP_SCRIPT="ms:name;..."` | Writes a named snapshot `work/snap_<name>.bmp` (relative to the process cwd) once `ms` has elapsed.  `name` is restricted to `[A-Za-z0-9_-]`. |
-| `SIMEARTH_MOUSE_SCRIPT` | Now accepts up to 256 events (was 64).  Existing `ms:x:y:buttons` format unchanged. |
-| `SIMEARTH_TRACE=1` + input scripts | Logs delivered input as `[INPUT] key XXXX at N ms (...)` and `[INPUT] mouse x,y buttons=B at N ms (...)`.  Mouse script parsing now also works with `SIMEARTH_KEYS` unset. |
+| `SIMEARTH_KEY_SCRIPT="ms:key;..."` | Absolute-time key events.  Key token is a hex AX word (`1c0d` = Enter, `1474` = `t`, `1265` = `e`, `1f73` = `s`) or a bare scancode. |
+| `SIMEARTH_SNAP_SCRIPT="ms:name;..."` | Writes a named snapshot `work/snap_<name>.bmp` in the process cwd. |
+| `SIMEARTH_MOUSE_SCRIPT` | Up to 256 timed events `ms:x:y:buttons` (left click = press `1`, release `0`).  Menus use press-drag-release (see below). |
+| `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | Periodic key list for simpler scenarios. |
+| `SIMEARTH_TRACE=1` | Logs delivered inputs, DOS file operations, copy-protection auto-answers and dispatch misses. |
 
-Playtest runs each scenario in its own directory under `work/playtest/` so
-the relative `work/` snapshot/exit files do not collide or depend on wall
-clock ordering between scenarios.  Snapshots are compared on the region
-below the animated top status line (y >= 60) to avoid false diffs from that
-display updating every second.
+Each playtest scenario runs in its own directory under `work/playtest/` so
+relative snapshots and save files do not collide.  Snapshot diffs exclude the
+top status line (y >= 60) to avoid false animation diffs.
 
 ## Lift seeds promoted for UI/input paths
 
-While exercising menus and keys, three dispatch misses were reached that the
-boot seed list did not cover.  They were promoted via the documented
-`analysis/lift_misses.txt` workflow (still 0 lift errors, no unresolved
-stubs hit):
+All observed dispatch misses from these flows are in the tracked seed list
+`analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
+**1,354 lifted functions** (1,077 resident + 277 overlay), 18 chunks, 78
+overridden overlay thunks, 0 lift errors and 11 unresolved dynamic far stubs.
+Important UI/save/load seeds include `1763A` (cursor draw), `0BCE7`/`0BE70`
+(keyboard Enter/digit handlers), `0B8E6` (Atmosphere tab switch), `0BCC4`,
+`2BDBC`/`2BD45` (right-panel buttons), `24ED8` (Quit), `26676`, `24A26`
+(dialog cleanup arm), `122BB` (wildcard filename match) and `27180`
+(Atmosphere Model diagram animation target).
 
-| Linear | Meaning / reached by | Behaviour after promotion |
-|--------|------------------------|---------------------------|
-| `0x1763A` | Cursor save/draw/restore routine `1692:0D1A` (entered one `nop` before existing `fn_1763B`), called on mouse clicks/menu title bar | No longer misses; cursor shape updates work. |
-| `0x0BCE7` | Keyboard-handler switch case for Enter/CR (`0BA9:0257`), reached by pressing Enter in main/Help/menu state | Enter delivery/dismissal works without miss. |
-| `0x0BE70` | Keyboard-handler switch case reached by digit key events | Digit key events run without miss. |
+## Copy protection / New Planet flow
 
-The lift report is regenerated (`lifted resident=1023 overlay=263 total=1286`,
-`chunks=18`, `lift_errors=0`; the overlap of case handlers inside the
-keyboard switch function is how the seeded driver handles switch-table
-targets).
+The red copy-protection prompt is part of File -> New Planet and File -> Load
+Planet.  The game asks one of ten public planetary facts (year length,
+diameter, temperature, density, gravity, mass, axial tilt, volume, distance,
+orbital velocity) about Venus, Earth or Mars.  `src/recomp/runtime16.c` embeds
+those public values and, when the game's `fn_1676C -> fn_261CC` answer
+comparison runs, fills the answer buffer with the matching value
+(`[COPYPROT] q=<fact> p=<planet> -> auto-answer '<value>'`).  This makes an
+empty `Continue` work on unmodified as well as pre-patched `SIMEARTH.EXE`
+copies; verified separately with a copy whose check branch was restored to the
+original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite run (`py -3.14 tools/playtest.py`, `10 scenario(s)` in ~115 s,
-0 failures).  Every scenario also checks: boot banner, EGA mode 10h, overlay
-0 load, PC speaker init, no `run-time error`/`stack overflow`, no
-`[disp] ... MISS`, no unhandled INT 10h/16h/21h/33h or port I/O, no
-`[chkstk] FAIL`; watchdog exit code 3 is expected for a live game.
+Full suite: **10 scenarios, 0 failures**.  Every scenario checks the boot
+banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
+`run-time error`/`stack overflow`, no dispatch miss, no unhandled
+INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 
 | Scenario | Inputs driven | Pass criteria / observed evidence | Result |
 |----------|---------------|-----------------------------------|--------|
-| `title_main_help` | Enter at 1500 ms; Enter at 3800 ms | Splash -> main screen diff 61534 px; second Enter dismisses Help window diff 70776 px; main map 640x350, 13 colours, nonblack samples 5392; idle map diff 0; guest `1692:05F0` timer handler 126 dispatches. | PASS |
-| `view_icons` | Click all 12 bottom view icons: Geosphere (3), Hydrosphere (3), Atmosphere (3), Bio (2), Civ (1) at y=300 | Each click changes map/UI >1500 px (observed ~67.7k px diffs), all 12 settled screen hashes distinct, all clicks delivered. | PASS |
-| `left_controls` | Click 5 data-layer buttons (Oceans, Biomes, Cities, Life, Events), 6 climate overlay buttons (Heat, Rainfall, Winds, SeaFlow, SeaHeat, Magma), 6 left tool icons | Every button produces a map/UI redraw >1500 px (observed ~53k-70k px); clicks delivered. | PASS |
-| `right_buttons` | Click Edit (583,294), Globe (583,306), Info (583,320) | Three distinct screen states, each transition >1500 px (~67.4k px observed). | PASS |
-| `menu_titles` | Click six top menu titles (File, Windows, Models, Graphs, Options, Speed) at y=8; Enter closes each panel | Each title opens a distinct full-width panel (open diff ~67k px, six unique hashes); Enter restores base map (closed diff <300 px). | PASS |
-| `keyboard_events` | Enter x2, then digit `1`, Down, Esc, Space, `e`, `q`, F1, Tab | All 10 keys delivered; no dispatch misses after keyboard switch seeds; map unchanged (diff 0) and process stays alive. | PASS |
-| `titlebar_zoom` | Click Earth/Map window title bar at (50,29) | Switches to zoomed terrain/Edit-style map view (diff 62486 px), stable after settle. | PASS |
-| `file_actions` | Open File menu (10,8), click DOSBox reference New Planet item (50,29) | No dispatch miss/crash; File title opens text panel; item reference click does not open the copy-protection/New Planet dialog. Reported as **BLOCKED** (see below). | PASS (blocked) |
-| `save_load_attempts` | Open File menu, click reference Load (50,42) and Save (50,54) | No dispatch miss/crash; no dialog or DOS file operation after menu open (`dos_file_op=False`), screen only changes to zoomed view. Reported **BLOCKED**. | PASS (blocked) |
-| `dos_exit_attempt` | Open File menu, click reference Quit (50,122) | No dispatch miss/crash; guest does not terminate (watchdog exit 3, no `lifted program terminated via DOS exit code`). Clean DOS exit path reported **BLOCKED**. | PASS (blocked) |
+| `title_main_help` | Enter x2 (1500, 3800 ms) | Splash -> main screen diff ~61k px; second Enter closes Help diff ~70k px; 640x350, 13+ colours, stable idle map, guest timer handler active. | PASS |
+| `view_icons` | Switch to Terrain, then click all 12 bottom view icons | Each click changes the view (diffs ~2.4k–79.8k px from the prior state); all 12 settled states have distinct hashes; all clicks delivered. | PASS |
+| `left_controls` | 5 data-layer buttons, 6 climate buttons, 6 tool icons | Active controls redraw the map/UI (diffs ~6k–62k px).  `Biomes`, `Cities`, `Life`, `Events` and `SeaFlow` are no-ops on the no-game screen (verified against DOSBox 0.74-3: only cursor movement, ~500–970 px) and remain harmless no-ops here. | PASS |
+| `right_buttons` | Click Edit (583,294), Globe (583,306), Info (583,320) | Three distinct screen states, each transition >1500 px; Info shows a compact panel (~5k px). | PASS |
+| `menu_titles` | Press-hold each of File/Windows/Models/Graphs/Options/Speed, snapshot while held, release on title | Dropdowns appear while held and close on release.  Held diffs (logical): File 7850, Windows 6000, Models 2149, Graphs 1145, Options 12552, Speed 4933; six distinct hashes; closed diff 183 px (cursor).  Matches DOSBox hold/release behavior. | PASS |
+| `keyboard_events` | Enter x2, `1`, Down, Esc, Space, `e`, `q`, F1, Tab | All 10 keys delivered; no misses; map unchanged by non-command keys. | PASS |
+| `titlebar_zoom` | Click Earth/Map title bar (50,29) | Switches to zoomed terrain view (~62k px diff), stable after settle. | PASS |
+| `file_actions` | File -> New Planet press-drag -> copy-protection Continue -> Easy/Random -> Geologic -> Begin -> intro dismiss | `[COPYPROT]` auto-answer logged; question dialog diff 27285, New Planet setup 118015, name/time dialog 81031, time-scale click 187, intro 92888, simulation 101016, simulation clock/map advance 86199; simulation uses 14 colours. | PASS |
+| `save_load_attempts` | **Save run:** New Planet -> simulation -> File -> Save Planet -> type `test` -> Save.  **Load run:** fresh process with `test.pla` in cwd -> File -> Load Planet -> Continue -> select `TEST.PLA` -> Load. | Save dialog appears (diff 118343) and writes `test.pla` = **40987 bytes** (complete tail after unbuffered file writes/close-on-exit fix).  Load dialog lists `TEST.PLA`, opens `C:\TEST.pla`, replaces dialog with loaded planet (diff 109643) and the loaded simulation continues advancing (diff 40586). | PASS |
+| `dos_exit_attempt` | File -> Quit press-drag | Guest exits cleanly with code 0 and logs `terminated via DOS exit code 0`; no watchdog. | PASS |
 
-Note: clicking the left-panel white `CO2/Exp` box at `(37,284)` produced
-only cursor movement (no redraw) in the current build; it is treated as an
-indicator/not a normal climate toggle and is not required by the suite.
-
-## DOSBox 0.74-3 reference UI (used to calibrate coordinates)
+## DOSBox 0.74-3 reference UI (calibration)
 
 Reference binary: `C:\Users\steph\Documents\emulators\emulators\DOS\DOSBox-0.74-3\DOSBox.exe`
-with a config mounting the read-only original game directory at `C:` and
-running `simearth.exe`.  Captures were taken into ignored `work/` only; no
-game pixels or files are committed.  Reference observations:
+with a config mounting a copy of the original game directory at `C:` and
+running `simearth.exe`.  Captures are in ignored `work/` only; no game pixels
+or files are committed.
 
-- After startup the screen has the menu bar (`File Windows Models Graphs
-  Options Speed Data Sound`, logical y 0..17), the Earth/Map and Terrain Map
-  windows, and the green-title Help window (`WELCOME TO SIMEARTH ...`) at
-  logical x~105..500, y~116..290.  Enter dismisses the Help window; clicking
-  the Earth title bar switches to the zoomed tile-map/Edit view.
-- Menu title logical x-ranges: File 0..30, Windows 40..120, Models 136..190,
-  Graphs 208..254, Options 272..345, Speed 350..410, Data/Sound ~424..500.
-- File dropdown items (logical row centres, x~5..100): New Planet (y 29),
-  Load Planet (42), Save Planet (54), Save As... (68), Snapshot (97),
-  Quit (122).
-- File -> New Planet opens a red copy-protection question dialog (`Density
-  of Earth/Venus (water=1)? (Refer to Appendix C in the manual)` with a
-  `Continue` button at logical ~(374,153)); the manual value for Venus is
-  5.24 (`!MANUAL.TXT`).  Continue opens the New Planet window with
-  Experimental/Easy/Average/Hard modes and planet choices (Random Planet,
-  Earth modern, Aquarium, Mars, Stag Nation, Venus, Earth Cambrian,
-  Daisyworld).  Easy + Random Planet opens the name/time-scale dialog
-  (Geologic, Evolution, Civilized, Technology, Begin, Cancel); Begin shows
-  the "THE DAWN OF GAIA" intro and starts the planet.  These coordinates are
-  recorded in `tools/playtest.py` for when menu activation works.
-- Right-side Edit/Globe/Info buttons in DOSBox open the zoomed Edit terrain
-  window, full Globe map, and Info panel at the bottom-right respectively.
+- **Menus are press-drag-release:** press a top title to open its dropdown
+  while held, drag to an item and release to select; releasing on the title
+  closes the dropdown.  File item row y-coordinates: New Planet 29, Load 42,
+  Save 55, Save As 69, Snapshot 97, Quit 122 (title x=10,y=8).
+- **New Planet:** copy-protection question -> Continue -> setup (Easy y=91,
+  Random Planet x=137,y=160) -> name/time dialog (Geologic x=220,y=138, Begin
+  x=218,y=308) -> "THE DAWN OF GAIA" intro -> dismiss click (320,260) ->
+  running random-world simulation.
+- **Save/Load dialogs:** Save name field (300,58), Save button (388,168);
+  Load list first row (170,160), Load button (397,157).  Save files are
+  written in the process cwd (never the original game dir).
+- **No-game left controls:** clicking Biomes/Cities/Life/Events or SeaFlow
+  with no planet loaded changes only the cursor in both DOSBox and recomp;
+  Oceans, Heat/Rainfall/Winds/SeaHeat/Magma and the tool icons redraw.
+- **Right-side Edit/Globe/Info** open the zoomed Edit terrain window, full
+  Globe map and Info panel.
+- **Copy protection** asks public Appendix C planetary values; clicking
+  Continue empty only works on the pre-patched EXE in the reference install.
+  The recomp's auto-answer table handles both patched and unmodified copies.
 
-## Discovered blocker: top-menu dropdown activation / window rendering
+## Remaining untested / known gaps
 
-**Symptom:** In the Recomp build, clicking a top menu title opens a large
-white multi-line text panel in the central Help-window rectangle
-(x~104..495, y~131..287) whose content changes per menu title; the DOSBox
-reference draws the compact cyan dropdown under the clicked title instead.
-Pressing Enter closes the panel.  Clicking the reference dropdown item
-coordinates falls through to the underlying Earth/Map window title bar
-(`(50,29)` toggles the zoomed terrain view), so no menu item action occurs:
-New Planet never shows the copy-protection dialog, Load/Save produce no DOS
-file activity, and Quit does not terminate the guest.  Right-side Edit/Info
-clicks likewise show text panels rather than the DOSBox Edit terrain / Info
-panel (Globe returns the clean map).  Text inside these panels also renders
-as broken horizontal glyph fragments, and several overlapping windows show
-stale/clipped content.
-
-**Reproduction:**
-
-```powershell
-$env:SIMEARTH_HEADLESS='1'
-$env:SIMEARTH_TRACE='1'
-$env:SIMEARTH_DIR='C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth'
-$env:SIMEARTH_WATCHDOG='7'
-$env:SIMEARTH_KEY_SCRIPT='1200:1c0d;2400:1c0d'
-$env:SIMEARTH_MOUSE_SCRIPT='0:600:340:0;3600:10:8:0;3700:10:8:1;3800:10:8:0;4400:50:29:0;4500:50:29:1;4600:50:29:0'
-$env:SIMEARTH_SNAP_SCRIPT='3200:base;4200:file_open;5400:new_planet'
-.\build\simearth_recomp.exe --game-dir $env:SIMEARTH_DIR
-```
-
-Observed: exit code 3 (watchdog); `work/snap_file_open.bmp` differs from
-`base` by ~67k pixels in the central panel; `work/snap_new_planet.bmp`
-becomes the zoomed terrain view (diff ~80k px from menu view) with no
-dialog, no `[DOS] create`, no termination; trace ends
-`0 missed this run, 0 on the list`.  The same behavior occurs when running
-from the suite (`file_actions`, `save_load_attempts`, `dos_exit_attempt`).
-
-**Scope/next owner:** This looks like window/menu popup drawing and z-order/
-hit-testing in the shared runtime/video path (`src/recomp/runtime16.c`,
-`src/recomp/video.c` were not modified here).  When that is fixed, the
-scenario coordinates in `tools/playtest.py` (`FILE_*`, `DLG_CONTINUE`,
-`NEW_PLANET_*`) are ready to drive the full New Planet / save / load / Quit
-flows.
-
-## Remaining untested paths
-
-- New-game setup end-to-end (copy-protection question answer/text entry,
-  difficulty/scenario choices, name/time-scale dialog, "THE DAWN OF GAIA"
-  intro, actual new-planet simulation) — blocked by menu activation.
-- Save Planet / Save As / Snapshot / Load Planet file I/O and dialogs —
-  blocked by menu activation.
-- Clean DOS exit path (exit code 0 via File -> Quit) — blocked by menu
-  activation; only watchdog exit code 3 is currently verified.
-- Actual menu commands under Models, Graphs, Options, Speed, Data, Sound —
-  menu panels open/close and are distinct, but item actions are blocked by
-  the same dropdown activation issue.
-- Semantic correctness of map layers/climate overlays and tool actions
-  (current suite checks visible redraw/change + trace health; many redraws
-  have rendering artifacts/clipped text from the shared video path).
-- Interactive Win32/SDL window input, audio output beyond speaker/PIT init,
-  alternate display modes, Linux/macOS runtime, and automated DOSBox
-  pixel/state differential (DOSBox was used manually for reference).
+- Every built-in scenario planet (Aquarium, Mars, Stag Nation, Venus, Earth
+  Cambrian, Daisyworld), Experimental/Average/Hard modes, and full gameplay
+  across all tabs/tools, speed/energy controls, Save As and Snapshot.
+- Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour): HAL smoke
+  tests pass (`tools/mode_test.py`) but some modes still log known dispatch
+  misses and are not fully playtested.
+- Other sound-card modes (AdLib/Sound Blaster/Covox); only Sound Mode I
+  internal PC speaker is implemented.
+- Real interactive playtest on Linux desktop and macOS; Linux validation is
+  WSL2 headless + dummy SDL2 video/audio.  Interactive Win32/SDL2 window input
+  is exercised only by headless scripted runs and short windowed smoke runs.
+- Automated state differential beyond screenshots (e.g. byte-for-byte save
+  files under identical seeds).

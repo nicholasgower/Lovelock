@@ -5,40 +5,43 @@ A static recompilation of the **DOS release of SimEarth: The Living Planet**
 the original 16-bit real-mode MZ executable plus its four `.OVL` code overlays
 to lifted native C running against a small DOS/BIOS/EGA runtime.
 
-**Status:** end-to-end boot works through the lifted Microsoft C startup,
-overlay manager/thunks, configuration/resource loading, EGA mode 10h video,
-keyboard and mouse callback handling, animated splash/title screen, and into
-the main SimEarth map/planet interface.  The host opens a live interactive window (scaled 640x350 framebuffer, real
-keyboard + mouse input) using SDL2 when available or a Win32 GDI window on
-MSVC builds, unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted
-input remain for automated tests.  An SDL2 build is verified with MSYS2/MinGW
-gcc on Windows and on Linux (WSL2 Ubuntu 24.04 headless smoke plus SDL2 dummy
-video/audio driver runs); real Linux desktop output, macOS, alternate display
-modes and broader playtest/conformance coverage are follow-up work.  Sound
-Mode I (internal PC speaker) is modeled from the game's PIT channel-2/speaker
-port writes and streamed as a square wave through winmm waveOut on Windows or
-an SDL2 audio callback on non-Windows SDL2 builds (silent stub without SDL2).
+**Status:** boots through lifted Microsoft C startup, overlay
+manager/thunks, configuration/resource loading, EGA mode 10h video, keyboard
+and mouse callbacks, animated splash/title, and into the main SimEarth
+map/planet interface.  Implemented and tested: menu dropdowns, map tabs and
+controls, Help/Info windows, New Planet setup (including copy-protection
+auto-answer from public planetary facts), simulation startup, Save Planet,
+Load Planet and clean DOS exit.  The host opens a live 2x-scaled window using
+SDL2 when available or a Win32 GDI window on MSVC builds, unless
+`SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain for
+automated tests.  Verified builds: MSVC Release, CMake VS generator, MSYS2
+gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2 headless smoke.  Sound Mode I
+(internal PC speaker) is synthesized through winmm waveOut on Windows or an
+SDL2 audio callback on non-Windows SDL2 builds (silent stub without SDL2).
+Real Linux desktop/macOS runs, other sound modes and full playthrough of every
+scenario/display mode remain follow-up work; see `docs/STATUS.md`.
 
 ## Target and toolchain
 
 | What | Where |
 |------|-------|
-| Original game files | `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth` (user-supplied, not committed) |
+| Original game files | `SIMEARTH_DIR` (default documented path below; user-supplied, never committed) |
 | Main binary | `SIMEARTH.EXE` — 406,346 bytes, 16-bit real-mode MZ, Microsoft C 1990 |
 | Overlay modules | `GR.OVL`, `GLOBE.OVL`, `MAP.OVL`, `SIM.OVL` — code overlays with a custom descriptor/relocation format |
-| Toolbox | `C:\Users\steph\Documents\pcrecomp` |
-| Python for tools | `py -3.14` (capstone 5.0.7, unicorn 2.1.4; default `python` 3.15 lacks these) |
-| Compiler used here | MSVC 19.52 (`scripts\build.ps1` via vcvars64, or CMake VS generator) |
+| Toolbox | pcrecomp checkout (`PCRECOMP_HOME` or `C:\Users\steph\Documents\pcrecomp`; clone https://github.com/sp00nznet/pcrecomp) |
+| Python for tools | `py -3.14` on Windows (capstone 5.0.7, unicorn 2.1.4; Python 3.10+ on Linux) |
+| Compiler | MSVC (`scripts\build.ps1` or CMake), gcc/clang + SDL2 for Unix-like hosts |
 
 ## Build and run
 
-Requirements: Windows or Linux (macOS expected via CMake + SDL2, untested),
-Python 3.14 with capstone/unicorn for lifting (or a pre-generated
+Requirements: Windows or Linux (macOS should work through CMake + SDL2 but is
+untested), Python with capstone/unicorn for lifting (or pre-generated
 `src/recomp/gen/`), the pcrecomp checkout, a C compiler, and the original
-SimEarth DOS files pointed to by `SIMEARTH_DIR` (default is the path above).
-On Linux install a C compiler, CMake/Ninja, `pkg-config` and `libsdl2-dev` for
-the interactive SDL2 build (or configure with `-DSIMEARTH_USE_SDL2=OFF` for a
-headless build with the silent audio stub).
+SimEarth DOS files pointed to by `SIMEARTH_DIR` / `--game-dir` (default on
+Windows: `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth`).
+On Linux install a compiler, CMake/Ninja, `pkg-config` and `libsdl2-dev` for
+the interactive SDL2 build (or `-DSIMEARTH_USE_SDL2=OFF` for a headless build
+with the silent audio stub).
 
 ```powershell
 # 1. Lift the resident/overlay code into src/recomp/gen/ (gitignored)
@@ -61,7 +64,6 @@ cmake --build build/sdl
 # Linux/WSL2 build with CMake + SDL2 dev package (Ubuntu 24.04 verified)
 cmake -S . -B build/wsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
 cmake --build build/wsl
-# headless smoke test (game dir uses Linux path under WSL)
 python3 tools/smoke_test.py --exe build/wsl/simearth_recomp \
   --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
 
@@ -69,38 +71,54 @@ python3 tools/smoke_test.py --exe build/wsl/simearth_recomp \
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 ```
 
-The executable boots the lifted program from the MZ entry into a Win32 window
-(an interactive 2x-scaled EGA framebuffer) unless `SIMEARTH_HEADLESS=1` is set.
+`PCRECOMP_HOME` (or `PCRECOMP`) overrides the pcrecomp location for the lift
+driver.  The executable boots the lifted program from the MZ entry into an
+interactive 2x-scaled EGA framebuffer unless `SIMEARTH_HEADLESS=1` is set.
 Closing the window exits cleanly.  Set `SIMEARTH_WATCHDOG=<seconds>` for a
 headless/scripted run (the watchdog writes `work/timeout.bmp`, dumps state and
 exits with code 3); `work/` and `src/recomp/gen/recomp_*` are local/gitignored.
-Headless runs also write `work/exit.bmp` on clean exit.
+Headless clean exits write `work/exit.bmp`.
+
+### Controls
+
+- **Mouse (primary):** left click buttons/tabs/fields; top menus are
+  press-drag-release: press the title to open the dropdown, drag to an item,
+  release to select; releasing on the title closes it.  Right-side Edit /
+  Globe / Info buttons and title-bar zoom work as in DOSBox.
+- **Keyboard:** typing in file dialogs and Enter/Escape navigation work;
+  scripted keys use scancode/ASCII AX words (`1c0d` = Enter).
+- Copy-protection prompts from New Planet/Load Planet are auto-answered from
+  the public planetary fact table; pressing Continue with nothing entered
+  proceeds.
 
 ### Scripted input and diagnostics
 
 | Environment variable | Meaning |
 |----------------------|---------|
-| `SIMEARTH_DIR` | directory containing `SIMEARTH.EXE` and resource/overlay files |
+| `SIMEARTH_DIR` / `--game-dir` | directory containing `SIMEARTH.EXE` and resource/overlay files (`--exe` overrides EXE path) |
 | `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 0 = wait for window close) |
-| `SIMEARTH_HEADLESS` | set to 1 to disable the interactive window and run console/BMP only (also skips audio unless `SIMEARTH_AUDIO` is set) |
-| `SIMEARTH_AUDIO` | with `SIMEARTH_HEADLESS=1`, still initialize the audio backend (useful with `SDL_AUDIODRIVER=dummy` in tests) |
-| `SIMEARTH_KEYS` | hex key events for INT 16h (`1c0d` = Enter, comma/space separated) |
-| `SIMEARTH_KEY_PERIOD` | milliseconds between scripted keys (default 400) |
+| `SIMEARTH_HEADLESS` | set to 1 to disable the interactive window and run console/BMP only |
+| `SIMEARTH_AUDIO` | with `SIMEARTH_HEADLESS=1`, still initialize audio (`SDL_AUDIODRIVER=dummy` in tests) |
+| `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list for INT 16h (`1c0d` = Enter) and period ms |
+| `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
+| `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
-| `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch trace output |
+| `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
 | `SIMEARTH_MEMDUMP` | set to 1 to dump `work/mem.bin` on exit |
-| `SIMEARTH_DIR` / `--game-dir` | original game directory (also `--exe` for alternate EXE path) |
 
-Quick automated check:
+Quick automated checks:
 
 ```powershell
 py -3.14 tools\smoke_test.py
+py -3.14 tools\playtest.py
+py -3.14 tools\run_video_selftest.py
+py -3.14 tools\mode_test.py
+py -3.14 tools\conformance.py run --scenario all   # Windows + DOSBox 0.74-3
 ```
 
-It runs the executable with an Enter + mouse click script, asserts zero dispatch
-misses/unhandled services/unhandled ports/stack errors, and verifies a
-non-trivial 640x350 BMP snapshot.
+See `docs/PLAYTEST.md` and `docs/CONFORMANCE.md` for scenario details and
+results.
 
 ## What the recon/lift found
 
@@ -115,32 +133,41 @@ non-trivial 640x350 BMP snapshot.
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
+- Latest lift: 1,354 functions (1,077 resident + 277 overlay), 18 chunks,
+  0 lift errors, 11 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
-  [docs/RECON.md](docs/RECON.md), and [docs/ROADMAP.md](docs/ROADMAP.md).
+  [docs/PLAYTEST.md](docs/PLAYTEST.md),
+  [docs/CONFORMANCE.md](docs/CONFORMANCE.md),
+  [docs/RECON.md](docs/RECON.md), [docs/ROADMAP.md](docs/ROADMAP.md) and
+  [docs/STATUS.md](docs/STATUS.md).
 
 ## Layout
 
 ```
 SimEarthRecomp/
-  README.md
-  AGENTS.md                notes for agent sessions (paths, commands, rules)
+  README.md, AGENTS.md, LICENSE, NOTICE, CHANGELOG.md
   CMakeLists.txt           host build (MSVC/CMake + generated lift sources)
   docs/
     ANATOMY.md             loader/memory/startup/overlay/INT/port map
     LIFT.md                lift driver, bugs fixed, dispatch-miss workflow
-    TESTING.md             smoke/CMake/CPU-selftest/difftest results + limits
+    TESTING.md             verification results and limits
+    PLAYTEST.md            scripted playtest suite
+    CONFORMANCE.md         DOSBox 0.74-3 reference comparisons
+    VIDEO.md, IRQ.md       video HAL and IRQ/timer notes
+    STATUS.md              current completion snapshot / open items
     RECON.md               initial binary recon and open questions
     ROADMAP.md             full recomp plan, phase gates, precedents, risks
   analysis/
     lift_misses.txt        tracked promoted dispatch-miss seeds (reproducible lift)
     lift_report.txt        current lift stats/entries/promoted misses
-    report.txt             first-pass analyzer output
-    symbols.toml           first-pass analyzer symbols
+    report.txt, symbols.toml, CATALOG.md  analyzer outputs
   tools/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
     smoke_test.py          scripted headless boot/snapshot smoke test
-    recon.py               reruns pcrecomp recon into analysis/
+    playtest.py            10-scenario scripted UI/new/save/load/quit suite
+    conformance.py         DOSBox 0.74-3 reference capture/compare harness
+    mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
   scripts/
     build.ps1              MSVC command-line build (Release optional)
   src/
@@ -148,14 +175,20 @@ SimEarthRecomp/
     recomp/cpu.c/.h        CPU state and 1 MB guest memory helpers
     recomp/runtime16.c/.h  DOS INT 21h, BIOS, mouse callbacks, overlays, I/O
     recomp/video.c         EGA planar framebuffer, registers, palette, BMP
-    recomp/audio.c         PC-speaker square-wave synth (winmm on Windows; SDL2 non-Windows; silent stub without SDL2)
+    recomp/bios_font.h     embedded IBM VGA 8x8/8x14/8x16 ROM glyphs
+    recomp/audio.c         PC-speaker synth (winmm / SDL2 / silent stub)
     recomp/gen/            generated lifted C (gitignored; run the driver)
 ```
 
 ## Game data and license
 
-The original SimEarth files are copyrighted and are not tracked here.
-`game_data/` and common DOS game extensions are gitignored.  Generated lifted
-C is also gitignored and must be regenerated from your own copy of the game.
+The original SimEarth files are copyrighted by their rights holders and are
+not tracked here.  `game_data/` and common DOS game extensions are gitignored.
+Generated lifted C is also gitignored and must be regenerated from your own
+copy of the game.  Project code is MIT-licensed (see `LICENSE`); pcrecomp
+runtime/tooling is MIT by sp00nz (see `NOTICE`).  `src/recomp/bios_font.h`
+contains standard IBM VGA ROM font glyph tables for text-mode compatibility;
+the copy-protection auto-answer table contains public astronomical values from
+the SimEarth manual's Appendix C (Venus/Earth/Mars facts), not manual prose.
 pcrecomp generic fixes discovered while lifting SimEarth should be upstreamed
 with tests where practical; project runtime changes live under `src/recomp/`.

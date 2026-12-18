@@ -4,17 +4,21 @@
 (1990, Maxis) with the pcrecomp toolbox into native C that runs on a modern
 machine, with no emulator and no DOSBox — and prove the lift is faithful.
 
-**Current position (2026-12-17):** Phase 0 is done; Phases 1 and 3 are
-substantially implemented, Phase 4 boot bring-up reaches the title/planet map,
-and Phases 2/5/6 are partially implemented.  The target is small by recomp
-standards ? 406 KB MZ, 602 first-pass function candidates ? so the plan
-favours short, verified steps and early end-to-end runs over big-bang work.
-See the implementation status section below and `docs/ANATOMY.md`,
-`docs/LIFT.md`, `docs/TESTING.md` for the evidence behind each item.
+**Current position (2026-12-18):** Phase 0, 1 and 3 are complete; Phases 4, 5,
+6, 7 are substantially implemented for the default EGA mode 10h / Sound Mode I
+core game.  The lifted game boots, plays through New Planet setup and a running
+simulation, saves/loads planets and exits cleanly through DOS.  Remaining open
+items are real Linux desktop/macOS validation, other audio/display modes,
+broader manual playtest of every scenario/tool, and asynchronous INT 09h
+dispatch.  See the implementation status section below and `docs/STATUS.md`,
+`docs/ANATOMY.md`, `docs/LIFT.md`, `docs/TESTING.md`, `docs/PLAYTEST.md`,
+`docs/CONFORMANCE.md` for the evidence behind each item.
 
 This document is the whole project from first recon to release. Each phase
 has a concrete **exit gate**; don't move on until it's met. Check boxes as
-phases/items land.
+phases/items land.  (The detailed per-phase checklists below are the original
+planning record; where they differ from the dated status summary here, the
+summary and docs/STATUS.md are current.)
 
 ---
 
@@ -25,16 +29,16 @@ phases/items land.
 | 0 | Project scaffold, initial recon, vendored 16-bit runtime | done |
 | 1 | Startup, memory model, interrupt/port surface and `.OVL` formats understood | done (docs/ANATOMY.md) |
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
-| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,281 functions, 0 lift errors) |
-| 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | partial (mode E boot to title + planet map, keyboard + mouse callback; SDL2/audio/modes pending) |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | partial (CPU selftest 217/217, difftest16 145/146 with known CS-constant harness issue, scripted smoke passes; DOSBox differential and full playtest pending) |
-| 6 | Polish, optional enhancements, ports, audit, docs, release | partial (CMake/MSVC build + docs + repo hygiene; SDL2/Linux, audio, release packaging pending) |
-| 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous |
+| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,354 functions, 0 lift errors) |
+| 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 10/10 scripted playtests, 4 DOSBox conformance scenarios with issues=none; broader manual QA remains |
+| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS and broader QoL remain |
+| 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
-## Implementation status (2026-12-17)
+## Implementation status (2026-12-18)
 
-Delivered and verified on this branch (details and commands in
-`docs/ANATOMY.md`, `docs/LIFT.md`, `docs/TESTING.md`):
+Delivered and verified (details/commands in `docs/STATUS.md`,
+`docs/TESTING.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`):
 
 - [x] MZ loader at load segment 0 (validates all 5,115 relocations), PSP/env
   setup, initial CS:IP/SS:SP; flat 1 MB guest memory.
@@ -44,55 +48,72 @@ Delivered and verified on this branch (details and commands in
   30 descriptor slots, 78 resident far-call thunks overridden to
   `overlay_load` + lifted targets; overlay base segments and relocations
   documented.
-- [x] Project lift driver `tools/lift_simearth.py`: 1,281 lifted functions
-  (1,018 resident + 263 overlay), 17 generated chunks, 0 lift errors, 13
-  dynamic far-dispatch stubs; computed-ret fix and extent/wrap fixes encoded.
-- [x] Win32/CMake build works: `scripts/build.ps1` (MSVC) and CMake 4.3.3
-  Visual Studio generator (`build/cmake/Release/simearth_recomp.exe`).
-- [x] Sound Mode I (internal PC speaker): PIT ch2/speaker port model and
-  square-wave synth (`src/recomp/audio.c`; winmm waveOut on Windows, SDL2
-  audio callback on non-Windows SDL2 builds, silent stub without SDL2); init
-  writes observed in trace and smoke test.
-- [x] Runtime shims on the observed path: DOS INT 21h file/memory/console/
-  vector/date/time/exit calls, INT 10h mode/chargen, INT 16h keyboard with
-  scripted keys, INT 1Ah/BDA tick, INT 33h mouse including AX=0Ch user event
-  callback invoked from `recomp_enter`, EGA planar video (GC modes 0/1/2,
-  set/reset, rotate/logical ops, bit masks, latches, attribute palette, CRTC,
-  BMP snapshots).
-- [x] Reached animated title/splash and, after Enter, the main SimEarth
-  map/planet interface; scripted mouse clicks on category tabs redraw the
-  map view.  Scripted smoke test `tools/smoke_test.py` passes with 0 misses,
-  0 unhandled INT/port calls, and a 13-colour 640x350 snapshot.
-- [x] pcrecomp `cpu_selftest.c`: 217 checks, 0 failures; difftest16 on entry
-  code slice: 145/146 pairs agree (remaining item is `mov ax, cs` reading
-  `lift16._CODE_SEG`, a test-harness constant).
-- [x] CMake project updated to actual sources/generated glob; docs added
-  (`ANATOMY.md`, `LIFT.md`, `TESTING.md`), README/AGENTS updated.
+- [x] Project lift driver `tools/lift_simearth.py`: **1,354 lifted functions**
+  (1,077 resident + 277 overlay), 18 generated chunks, 0 lift errors, 11
+  unresolved dynamic far stubs (never hit on tested paths); `computed_ret=True`
+  from upstream pcrecomp and seed list in `analysis/lift_misses.txt`.
+- [x] Win32/CMake builds: `scripts/build.ps1` (MSVC Release), CMake Visual
+  Studio generator, MSYS2 gcc + Ninja + SDL2, and WSL2 Ubuntu 24.04 SDL2 and
+  no-SDL2 builds all compile; smoke passes on each (0 misses, 13 colours).
+- [x] Sound Mode I (internal PC speaker): PIT ch2/speaker model and square-wave
+  synth (`audio.c`: winmm waveOut on Windows, SDL2 audio callback on
+  non-Windows SDL2 builds, silent stub without SDL2); init traced and checked.
+- [x] Runtime shims: DOS INT 21h file create/open/read/write/seek/close/
+  delete/chdir/find-first/find-next + memory/console/vector/date/time/exit,
+  safe cwd-only writes/deletes, unbuffered writes/close-on-exit; INT 10h
+  mode/chargen/font-info with IBM VGA ROM glyphs; INT 16h keyboard with
+  scripted keys; INT 1Ah/BDA tick; INT 33h mouse AX=0Ch user handler; EGA mode
+  10h planar video (GC modes 0/1/2, set/reset, rotate/logical ops, bit masks,
+  latches, palette, CRTC, BMP snapshots).
+- [x] Rendering/text: BIOS `INT 10h AH=11h AL=30h` implemented with embedded
+  fonts; top menus, window titles, status lines, Help, dialogs and Atmosphere
+  Model diagram render legibly and match DOSBox layout.
+- [x] UI/input: animated splash, Help dialog (closes with Enter), press-drag-
+  release menus, left/right/bottom controls, titlebar zoom, view icons;
+  no-game disabled left controls calibrated against DOSBox.
+- [x] New Planet end-to-end: copy-protection prompt (auto-answered from the
+  public Appendix C Venus/Earth/Mars fact table so empty Continue works even
+  on unmodified EXE copies), difficulty/planet choices, name/time dialog,
+  Dawn of Gaia intro, running simulation; verified on supplied pre-patched EXE
+  and a temporary copy with the original reject branch restored.
+- [x] Save Planet writes complete `test.pla` (40,987 bytes) in process cwd;
+  Load Planet enumerates `.PLA` files, opens and resumes simulation; File ->
+  Quit exits cleanly through DOS with code 0.
+- [x] Playtest suite `tools/playtest.py`: 10 scenarios, 0 failures, including
+  New Planet, Save/Load round-trip and clean Quit.
+- [x] DOSBox conformance harness `tools/conformance.py`: 4 scenarios captured
+  and compared; all recomp logs report `issues=none` after promoting `27180`.
+  Whole-frame exact 64-79% due randomized no-game terrain; static chrome
+  80-99% (palette 100% match).
+- [x] Selftests/audit: pcrecomp CPU selftest 217/217; difftest16 entry slice
+  146/146 agree; `video_selftest` 176 checks; `mode_test.py` all E/V/e/M/m/H/T/
+  2/C/L cases; `audit_repo.py .` clean.
+- [x] Upstream pcrecomp generic fixes: `lift16` `computed_ret` opt-in + test,
+  `difftest16` `_CODE_SEG` fix (local main at `cecbac4`, 2 commits ahead of
+  public origin; push upstream when publishing).
+- [x] Docs/release polish: README/AGENTS/STATUS/TESTING/PLAYTEST/CONFORMANCE
+  refreshed, LICENSE (MIT), NOTICE and CHANGELOG added; reproducible lift/build
+  instructions and fresh-clone verification documented.
 
-Still open (honest remaining work toward the roadmap's full exit gates):
+Still open (honest remaining work toward full exit gates):
 
-- [x] Linux runtime validation (WSL2 Ubuntu 24.04.5, gcc 13.3, CMake 3.28,
-  SDL2 2.30): SDL2 and no-SDL2 builds pass headless smoke (0 misses,
-  13-colour snapshot); dummy SDL video/audio runs initialize the SDL2 window
-  and `backend=sdl2` audio.  Windows SDL2 (MSYS2) and MSVC Release still pass.
-- [ ] Real Linux desktop display/audio validation and macOS runtime
-  validation; SDL2/POSIX paths are shared but no real Linux desktop or macOS
-  host was used in this session.
-- [x] Non-Windows SDL2 audio backend for Sound Mode I (`src/recomp/audio.c`);
-  other sound modes (Covox/Sound Blaster/AdLib paths) remain unimplemented.
-- [ ] Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour); only mode
-  E / mode 10h is exercised.
-- [ ] Guest-installed INT 09h keyboard ISR dispatch (INT 08h timer hook is
-  dispatched at 18.2 Hz and drives the game timer/animation state; observed
-  keyboard paths poll INT 16h).
-- [ ] Broad playtest/scripted coverage: new-game setup, every map tab/tool,
-  speed/energy controls, save/load/exit, missing/invalid config edge cases.
-- [ ] Automated DOSBox golden screenshots/state differential (DOSBox 0.74-3
-  is installed; harness not wired yet).
-- [ ] Upstream pcrecomp generic fixes: 16-bit `computed_ret`/push-ret in
-  `lift16.py` with test; difftest16 `_CODE_SEG` handling for CS reads.
-- [ ] Release polish: release packaging/tag, audit re-run in CI, final manual
-  QA matrix.
+- [ ] Real Linux desktop window/audio validation and macOS runtime validation
+  (WSL2 headless + dummy SDL2 drivers only).
+- [ ] Alternate display modes: HAL smoke-tested for E/V/e/M/m/H/T/2/C/L, but
+  non-default modes are not full playtests and some paths log known dispatch
+  misses; only EGA mode 10h is fully validated.
+- [ ] Other sound modes (Covox/Sound Blaster/AdLib) and audio volume/mixer
+  controls; Sound Mode I PC speaker only.
+- [ ] Broader manual/scripted playtest: every built-in scenario planet,
+  Experimental/Average/Hard modes, all tools/layers, Save As/Snapshot, edge
+  cases, interactive Win32/SDL2 input.
+- [ ] Guest-installed INT 09h keyboard ISR asynchronous dispatch (INT 08h
+  timer hook is dispatched from `timer_irq_poll`; observed input polls INT
+  16h/33h).
+- [ ] Deterministic state/save differential and tighter conformance threshold
+  (e.g. fixed map seed or static-chrome-only metric).
+- [ ] Public CI cannot lift/build/smoke without user-supplied game files; local
+  fresh-clone verification is documented instead.
 
 ---
 
@@ -545,11 +566,20 @@ audit is clean, docs let someone else reproduce the build and lift.
 
 ## Milestone summary (quick checklist)
 
-- [x] **M0 — Recon:** repo scaffold, recon report, symbols, runtime vendored.
-- [ ] **M1 — Anatomy:** startup traced, IRQ/port/catalog map, `.OVL` verdict, config scope.
-- [ ] **M2 — Catalog:** trusted function/segment map with documented boundary.
-- [ ] **M3 — First lift:** `tools/run_lift.py` reproduces compiling `src/recomp/gen/`.
-- [ ] **M4 — Boot:** title screen + menu shown correctly on Display Mode E; input works.
-- [ ] **M5 — Playable:** new game into planet, core tools, save/load, exit.
-- [ ] **M6 — Conformant:** difftest16 + scripted DOSBox conformance + playtest matrix pass.
-- [ ] **M7 — Release:** audio, quality-of-life options, portability, audit clean, docs, v1.0.
+- [x] **M0 ? Recon:** repo scaffold, recon report, symbols, runtime vendored.
+- [x] **M1 ? Anatomy:** startup traced, IRQ/port/catalog map, `.OVL` verdict,
+  config scope documented.
+- [ ] **M2 ? Catalog:** trusted function/segment map with documented boundary
+  (live closure + seeds works; analyzer catalog still partial).
+- [x] **M3 ? First lift:** `tools/run_lift.py` / `lift_simearth.py` reproduces
+  compiling `src/recomp/gen/` (1,354 functions, 0 errors).
+- [x] **M4 ? Boot:** title screen + menu shown correctly on Display Mode E;
+  input works.
+- [x] **M5 ? Playable:** new game into planet, core tools, save/load, exit
+  (core flow verified; broader scenario/tool manual QA remains).
+- [ ] **M6 ? Conformant:** difftest16 clean, DOSBox conformance issues=none
+  and scripted playtest pass; whole-frame threshold blocked by randomized map
+  and broader manual playtest remains.
+- [ ] **M7 ? Release:** audio mode I + Linux/WSL validation, portability,
+  audit clean, docs, v0.2.0 polish complete; full alternate display/audio
+  modes, real Linux desktop/macOS and v1.0 gate remain.

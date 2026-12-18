@@ -1,0 +1,27 @@
+name: repo-hygiene
+
+# Full lift/build/smoke/playtest CI requires the user-supplied SimEarth DOS
+# files, which cannot be redistributed.  This workflow runs what is possible
+# without them: Python syntax checks and pcrecomp's tracked-game-data audit.
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  hygiene:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Python syntax check
+        run: python -m py_compile tools/*.py
+      - name: Check out pcrecomp audit tool
+        uses: actions/checkout@v4
+        with:
+          repository: sp00nznet/pcrecomp
+          path: pcrecomp
+      - name: Audit tracked files
+        run: python pcrecomp/tools/audit_repo.py .
