@@ -15,6 +15,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_mouse_smoke.py   # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\real_window_smoke.py  # Windows interactive desktop, Win32/SDL2
+py -3.14 tools\mode_window_smoke.py  # interactive display modes, Win32/SDL2
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
@@ -32,6 +33,7 @@ Latest results:
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 4/4 scenarios pass on Win32 GDI (MSVC Release) and MSYS2 SDL2 builds, 63 responsiveness probes per build, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0 (details below) |
+| Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~32 s each): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
 | Playtest (`tools/playtest.py`) | 15 scenarios, 0 failures (see `docs/PLAYTEST.md`)
 | Audio tests (`tools/audio_test.py`) | 14 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; plus 20 offline synthesis checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
@@ -237,13 +239,18 @@ when not running on Windows, or when the process window station/desktop is not
 interactive (e.g. a service session).  It fails (exit 1) if an interactive
 desktop exists but the window cannot be shown/focused or the app misbehaves.
 The harness makes itself DPI-aware so physical desktop `BitBlt` pixels match
-`GetClientRect`/`ClientToScreen`/`SetCursorPos` coordinates on scaled displays;
-both app windows themselves remain DPI-unaware and are bitmap-scaled by Windows
-on this host (3840x2160 physical desktop at 150% scaling).
+`GetClientRect`/`ClientToScreen`/`SetCursorPos` coordinates on scaled displays.
+The app windows are now DPI-aware too (`SetProcessDPIAware()` in both Win32 and
+SDL UI init paths, added with the interactive alternate-mode work), so their
+client sizes are exact physical pixels and the frame is no longer bilinear-
+stretched by Windows on this 150% host.  Re-running both builds after that
+change still passed 4/4 scenarios in ~22 s each, with initial client 1280x700
+and 11/19/3 probes (the earlier table below records the pre-DPI-aware run's
+client 1920x1050 and timing; the capture/content checks are otherwise the
+same).
 
-Host: Windows, primary display 3840x2160 at 150% scaling (2560x1440 logical,
-96-DPI-virtualized for the DPI-unaware app).  Results are identical on Win32
-GDI and MSYS2 gcc SDL2 windows:
+Host: Windows, primary display 3840x2160 at 150% scaling (2560x1440 logical).
+Results are identical on Win32 GDI and MSYS2 gcc SDL2 windows:
 
 | Scenario | Result (both Win32 GDI and SDL2) |
 |---|---|
@@ -274,9 +281,9 @@ Fixes found by this validation:
   scenario's zero-delay Continue click is the regression check.
 - **SDL presentation texture across video-size changes:** `sdl_present()` now
   recreates its streaming texture when `video_get_size()` reports a different
-  size rather than reusing texture dimensions from the first mode.  The main
-  640x350 mode is exercised by both builds here; alternate display-mode
-  resolutions were not separately playtested interactively.
+  size rather than reusing texture dimensions from the first mode.  Alternate
+  display-mode resolutions are now covered interactively by
+  `tools/mode_window_smoke.py` (section below).
 - **Test harness DPI capture:** on a 150%-scaled display a DPI-unaware screen
   capture process gets virtualized `ClientToScreen` coordinates while desktop
   `BitBlt` still uses physical pixels, cropping the capture.  The script opts
@@ -299,6 +306,43 @@ Wayland/audio runs above remain the Linux validation).  Save-dialog typing
 covers unshifted lowercase letters only; shifted/punctuation keys, non-US
 keyboard layouts and native per-monitor-DPI-aware window sizing are untested.
 No new dispatch misses were observed; `analysis/lift_misses.txt` is unchanged.
+
+### Interactive alternate display modes (2026-12-18)
+
+`tools/mode_window_smoke.py` complements headless `tools/mode_test.py` by
+launching visible Win32 GDI / SDL2 windows in temporary mode directories under
+`work/mode_window/mode_<letter>/` (full copies of the game files; original
+install manifest checked unchanged) and checking real keyboard/mouse input,
+resizing and clean close for `E`, `V`, `e`, `M`, `m` and `H`:
+
+```powershell
+py -3.14 tools\mode_window_smoke.py
+py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
+py -3.14 tools\mode_window_smoke.py --only V,e,M,m,H --verbose
+```
+
+- Client size tracks the active mode's native resolution at 2x integer scale
+  when it fits the work area: `E`/`M` 1280x700, `V`/`m` 1280x960, `e` 640x400,
+  `H` 1440x696.  Both Win32 and SDL builds pass all 6 modes (~32 s each, 11
+  responsiveness probes per case): real Enter splash/Help/main transitions,
+  resize to 480x300 with real File -> New Planet drag, resize during the
+  copy-protection modal to 960x600, real Continue click reaching `[COPYPROT]`
+  and setup, `WM_CLOSE` exit code 0, `0 missed this run`, no unhandled
+  ports/INT/CRT errors/watchdog.  `V`/`E` render 16-colour frames; `e` with
+  `--substitute` renders 16-18 captured colours (13-colour lores content);
+  `M`/`m`/`H` with `--substitute` are black/white only (>=0.9998 black/white
+  sample fraction, 2 stray compositor-edge grey pixels).
+- Fixes found: both Windows backends were DPI-unaware (client 1920x1050 for a
+  1280x700 window on the 150% host, with DWM bilinear colour contamination)
+  and the window was permanently 1280x700 regardless of display mode.
+  `src/main.c` now sets DPI awareness and auto-resizes the client to 2x/1x of
+  `video_get_size()` on mode changes.
+- Limits: the test uses substituted `HCEGAIA.*` copies for `e`/`M`/`m`/`H`
+  because the reference install has no real `lcegaIA`/`monoIA`/`tdygaIA`
+  resources; this checks driver/UI/input/rendering paths, not authentic
+  lores/mono artwork or full gameplay.  Tandy (`T`) and mode 13h (`2`) still
+  abort at the font loader with missing `tdygaIA` fonts and remain headless
+  cases only.  Windows interactive desktop only; Linux/macOS windows not run.
 
 ## Linux/WSL2 WSLg windowed and audio validation (2026-12-18)
 
@@ -390,10 +434,11 @@ automated.  macOS is untested.
   on boot/UI/new-game/save/load/quit/snapshot paths.  Default missing-resource
   mono/Hercules placeholder runs still log bogus non-code misses (warnings).
 - Display Mode E (EGA mode 10h) is the fully validated interactive path.  The
-  alternate-mode HAL and lifted drivers now run cleanly for V/e and, with
-  `--substitute` placeholder resources, M/m/H too; the reference install lacks
-  `lcegaIA`/`monoIA`/`tdygaIA`, so alternate modes are smoke-tested rather than
-  full-playtested.
+  alternate-mode HAL, lifted drivers, window sizing and real resized-input
+  behavior are now interactively smoke-tested for E/V/e and, with
+  `--substitute` placeholder resources, M/m/H via `tools/mode_window_smoke.py`;
+  the reference install lacks `lcegaIA`/`monoIA`/`tdygaIA`, so alternate modes
+  still are not full-playtested with authentic artwork.
 - Audio: Sound Mode I internal PC speaker plus lightweight synthesis for
   AdLib/SB OPL2 (A/B), Covox AY PSG (C) and Tandy SN76489 (T) through the same
   winmm/SDL2/silent-stub output stream; offline buffer/WAV checks pass, but
