@@ -89,10 +89,11 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 - `decode16.WRAP_NEAR_TARGETS = False` is required for flat function slices;
   do not re-add manual 64K wrap correction for near branches.
 - Near `ret` can be `push continuation; ...; ret` (e.g. `fn_29976` pushes
-  `0x9D`, returning to `2991:009D` = linear `0x299AD`).  The driver rewrites
-  near rets to pop+dispatch unless the popped word is the `0xFFFF` C-call
-  sentinel; `0x299AD` is a forced entry.  Consider upstreaming this as
-  `computed_ret` for `lift16.py`.
+  `0x9D`, returning to `2991:009D` = linear `0x299AD`).  The driver passes
+  `computed_ret=True` to pcrecomp's `Lifter`, which pops and dispatches
+  non-sentinel returned IPs in the function's code segment; `0x299AD` is a
+  forced entry.  (This is upstream in pcrecomp now; do not re-add a local
+  post-pass.)
 - Resident/overlay function extents must NOT be clipped to the next
   far-call segment base (`seg_end_of`); far segments overlap linear image
   ranges.  Cap resident at `OVL_BASE_LINEAR` (`0x2AD20`) and overlays at

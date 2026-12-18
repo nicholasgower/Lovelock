@@ -91,20 +91,13 @@ py -3.14 C:\Users\steph\Documents\pcrecomp\tools\lift\difftest16.py ^
     --raw work\simearth_img.bin --offset 0x2A0EF --length 0x200
 ```
 
-Observed: **73 distinct testable instructions, 146 (instruction, vector)
-pairs compared; 145 agree**.  The one disagreement is:
-
-```
-mov ax, cs
-    ax=0000 want 3000
-```
-
-Explanation: `lift16` substitutes its module-global `_CODE_SEG` constant for
-reads of CS; the project driver sets `_CODE_SEG` per function, while
-`difftest16.py` leaves it unset while placing the synthetic test slice at
-segment `0x3000`.  It is not a flag/arithmetic/CPU mismatch and is a good
-small upstream pcrecomp test fix.  No arithmetic-flag disagreements occurred
-on the testable slice.
+Observed after the pcrecomp `_CODE_SEG` fix: **73 distinct testable
+instructions, 146 (instruction, vector) pairs compared; all agree**.  Earlier
+this reported 145/146 because `mov ax, cs` disagreed: `lift16` substitutes its
+module-global `_CODE_SEG` constant for reads of CS, and `difftest16.py` left
+it unset while placing the synthetic test slice at segment `0x3000`.  That is
+fixed upstream in pcrecomp (`difftest16: give the lifter the test segment's CS
+constant`).
 
 ### Game-state/screenshot evidence
 
