@@ -32,7 +32,7 @@ summary and docs/STATUS.md are current.)
 | 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,386 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
 | 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 15/15 scripted playtests, 4 DOSBox conformance scenarios with issues=none; broader manual QA remains |
-| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS and broader QoL remain |
+| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS, broader QoL and long-term enhancement framework (6.1) remain |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
 ## Implementation status (2026-12-18)
@@ -122,6 +122,9 @@ Still open (honest remaining work toward full exit gates):
   (e.g. fixed map seed or static-chrome-only metric).
 - [ ] Public CI cannot lift/build/smoke without user-supplied game files; local
   fresh-clone verification is documented instead.
+- [ ] Long-term enhancement readiness (Phase 6.1): semantic symbol/data catalog,
+  module map, guest ABI/save contract, opt-in enhancement hook layer, pilot
+  off-by-default features and drift checks.
 
 ---
 
@@ -520,6 +523,59 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
 - [ ] **Release build:** reproducible CMake build instructions, tagged v1.0
   binaries (or build scripts), fresh-clone smoke test.
 
+### 6.1 Long-term: semantic documentation and optional enhancement framework (planned)
+
+The core game stays lift-first; optional enhancements must layer on top without
+forking generated C or changing default behavior.  Today most functions are
+named only by linear address (`fn_XXXXX`), `analysis/symbols.toml` holds address
+ranges without semantics, and runtime hooks exist at DOS/BIOS/port/audio
+boundaries but there is no stable named extension API.  Complete these steps
+after Phase 5 conformance is locked and before building larger QoL features:
+
+- [ ] **Semantic symbol/data catalog:** turn the analyzer address ranges into a
+  curated, tracked symbol metadata file (names, purpose, calling convention,
+  module, entry/exit assumptions) plus global data/struct layouts (config,
+  planet/UI/save state); include functions already referenced by address in
+  `docs/ANATOMY.md`, `docs/IRQ.md`, `docs/AUDIO.md` and `docs/VIDEO.md`.
+- [ ] **Lift metadata emission:** have `tools/lift_simearth.py` emit/validate
+  the curated metadata in generated headers/dispatch tables so runtime and
+  enhancement code refer to symbols rather than hard-coded linear addresses;
+  keep generated C gitignored and unmodified.
+- [ ] **Module/feature map:** add `docs/MODULES.md` mapping startup/overlay
+  manager, video/UI/menus, New Planet/scenarios, simulation rules/timers,
+  save/load/snapshot, audio drivers and input/DOS to function sets and globals,
+  with calling conventions and safe hook points marked.
+- [ ] **Guest ABI and save/state contract:** document register/stack calling
+  conventions at lifted boundaries, segment/linear memory ownership, safe
+  update points, and save-file chunk/field meanings (`docs/GUEST_ABI.md` plus
+  save-format notes) so enhancements can persist or modify state safely.
+- [ ] **Opt-in hook layer:** add a host-owned `src/recomp/enhancements.c/.h`
+  extension API with named typed hooks for DOS/file operations, BIOS/video/
+  input/audio events, timer/state checkpoints and named guest functions
+  (generated hook wrappers only); default off with no behavior change, selected
+  via CLI/config/env (e.g. `--enhance`/`SIMEARTH_ENHANCE_*`), with hook-fire
+  logging for tests.
+- [ ] **Pilot enhancements:** implement and verify a small set of optional,
+  off-by-default features through the new API (candidate list: audio
+  volume/mixer or output selection, window scaling/fullscreen/VSync options,
+  small QoL shortcut/status overlay, configurable pause/speed behavior, save
+  backup/naming options) and add tests proving default output/saves are
+  unchanged when enhancements are disabled.
+- [ ] **Drift checks:** add lightweight checks that every curated symbol still
+  resolves to a lifted function, generated metadata matches the tracked
+  catalog, documented/runtime-referenced symbols exist, and test counts/status
+  figures are generated or checked rather than hand-maintained where practical.
+
+**Enhancement exit gate:** a contributor can add an optional feature by name
+through the documented hook API and metadata without editing generated C or
+changing default behavior/save files; off/on regression tests and drift checks
+pass on Windows and Linux builds.
+
+**Inspiration:** pcrecomp's named-symbol/catalog discipline and hook-friendly
+runtime layers in sibling recomp projects; Civilization/DinoPark style
+hand-written enhancements layered over lifted code while keeping the original
+binary as the spec.
+
 **Exit gate:** a fresh clone + user-supplied SimEarth files builds and runs to
 the complete core game on at least Windows and Linux, conformance suite passes,
 audit is clean, docs let someone else reproduce the build and lift.
@@ -566,7 +622,8 @@ audit is clean, docs let someone else reproduce the build and lift.
 | `Sound Mode: I`/Covox driver unknown; audio blocks progress | low–medium | Keep a silent stub at first; identify parser and device select in Phase 1; add audio after boot; reuse pcrecomp OPL3/SB code ideas | DinoPark music bring-up; Epic Pinball MASI discovery |
 | Self-modifying or runtime-generated 16-bit code | low–medium | Scan for writes to code during Phase 2; lift with `smc_imm`, capture blobs with `codeblob.h`/`codeblob16.py`, or interpret generated routines like Wolf3D | Blake Stone `smc_imm`; Wolf3D compiled scalers |
 | Unsupported interrupt/port/CPU edge found late | medium | Diff-test16 driven lifter fixes; log every unhandled interrupt/port/dispatch miss; additive handler table; add selftests | Blake Stone `INT 3Eh`, 32-bit addressing from Epic Pinball; MSSpaceSim `push_calls` |
-| Scope creep (all display modes/scenarios/enhancements) | medium | Phase gates; default config first; enhancements only after Phase 5 conformance | pcrecomp project practice |
+| Scope creep (all display modes/scenarios/enhancements) | medium | Phase gates; default config first; enhancements only after Phase 5 conformance and through the opt-in hook layer (Phase 6.1) | pcrecomp project practice |
+| Enhancement silently changes original behavior or save files | medium | Opt-in enhancement config default-off; named hooks and symbol metadata (Phase 6.1); off/on goldens and drift checks | Phase 5 conformance discipline |
 | Windows-only runtime code (vendored Civ pieces) | medium | Keep `src/recomp/` portable; replace Civ-specific window/title/input; don't vendor Win32-only `recomp_trace.c` unmodified | pcrecomp cross-platform SDL2 hosts |
 | Legal/publishing issue (game files or generated output tracked) | low | `.gitignore` rules; `audit_repo.py` before release; never copy binaries into repo | pcrecomp `docs/PUBLISHING.md` |
 
