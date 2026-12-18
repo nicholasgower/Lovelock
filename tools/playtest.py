@@ -449,6 +449,18 @@ def timer_tick_count(run: Run) -> int:
     return len(re.findall(r"\[disp\] 1692:05F0", run.text))
 
 
+def parse_irq_summary(run: Run):
+    """Parse the runtime's final [IRQ] report line into a dict of counters."""
+    keys = ("timer_dispatches", "kbd_events", "make", "break", "to_bios",
+            "consumed", "kbd_from_tick", "tick_polls", "pic_eoi", "eoi_auto",
+            "unbalanced")
+    pat = r"\[IRQ\]\s+" + r"\s+".join(f"{k}=(\\d+)" for k in keys)
+    m = re.search(pat, run.text)
+    if not m:
+        return None
+    return {k: int(v) for k, v in zip(keys, m.groups())}
+
+
 # ---------------------------------------------------------------------------
 # scenarios
 
@@ -692,6 +704,86 @@ def scenario_keyboard_events(args, verbose):
         token = key.upper()
         c.need(f"[INPUT] key {token}" in run.text,
                f"scripted key {token} at {ms}ms was not delivered")
+    # Every key edge must enter the guest-installed INT 09h hook at 1692:071A
+    # (make + synthetic break per key), not just be seen by INT 16h polling.
+    irq09 = [ln for ln in run.text.splitlines() if "[IRQ09]" in ln]
+    c.need(len(irq09) >= 2 * len(key_list),
+           f"guest INT 09h hook saw {len(irq09)} events, expected >= {2 * len(key_list)}")
+    c.need(all("vec=1692:071A" in ln for ln in irq09),
+           "INT 09h event did not dispatch to guest hook 1692:071A")
+    s = parse_irq_summary(run)
+    c.need(s is not None, "missing [IRQ] summary")
+    if s:
+        c.note(f"irq: events={s['kbd_events']} make={s['make']} "
+               f"to_bios={s['to_bios']} consumed={s['consumed']} "
+               f"pic_eoi={s['pic_eoi']} unbalanced={s['unbalanced']}")
+        c.need(s["kbd_events"] >= 2 * len(key_list),
+               f"IRQ summary kbd_events={s['kbd_events']}")
+        c.need(s["to_bios"] + s["consumed"] == s["make"],
+               "BDA key accounting mismatch (to_bios + consumed != make)")
+        c.need(s["unbalanced"] == 0, "guest IRQ handler left stack unbalanced")
+        c.need(s["eoi_auto"] == 0, "an IRQ handler failed to send PIC EOI")
+    if base and after:
+        d = diff_pixels(base, after, (0, 60, 640, 350))
+        c.note(f"map diff after non-command keys {d}")
+        c.need(d < 1500, f"non-command keys unexpectedly changed map (diff {d})")
+    return c, run
+
+
+def scenario_int09_async(args, verbose):
+    """Key events delivered through the loop back-edge poll (recomp_tick)
+    inside guest spin-waits, invoking the guest INT 09h hook asynchronously."""
+    name = "int09_async"
+    key_list = [
+        (1200, KEY_ENTER),
+        (3200, KEY_ENTER),
+    ]
+    harmless = [KEY_ONE, KEY_DOWN, KEY_ESC, KEY_SPACE,
+                KEY_E, KEY_Q, KEY_F1, KEY_TAB]
+    for i in range(20):
+        key_list.append((4200 + i * 100, harmless[i % len(harmless)]))
+    snaps = snaps_script([(3700, "base"), (7000, "after")])
+    # Small loop-tick budget makes the back-edge poll frequent enough that
+    # scripted key edges are deterministically caught inside lifted loops.
+    run = run_scenario(name, keys_script(key_list), "0:600:340:0", snaps, 8,
+                       args.exe, args.game_dir,
+                       extra={"SIMEARTH_TICK_BUDGET": "1"})
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    for ms, key in key_list:
+        token = key.upper()
+        c.need(f"[INPUT] key {token}" in run.text,
+               f"scripted key {token} at {ms}ms was not delivered")
+    irq09 = [ln for ln in run.text.splitlines() if "[IRQ09]" in ln]
+    c.need(len(irq09) >= 2 * len(key_list),
+           f"INT 09h hook saw {len(irq09)} events, expected >= {2 * len(key_list)}")
+    c.need(all("vec=1692:071A" in ln for ln in irq09),
+           "INT 09h event did not dispatch to guest hook 1692:071A")
+    tick_hits = [ln for ln in irq09 if "src=tick" in ln]
+    c.note(f"INT 09h events={len(irq09)} from loop tick={len(tick_hits)}")
+    c.need(len(tick_hits) >= 1,
+           "no key event was delivered from the loop back-edge poll")
+    s = parse_irq_summary(run)
+    c.need(s is not None, "missing [IRQ] summary")
+    if s:
+        c.note(f"irq: events={s['kbd_events']} make={s['make']} "
+               f"from_tick={s['kbd_from_tick']} tick_polls={s['tick_polls']} "
+               f"to_bios={s['to_bios']} consumed={s['consumed']} "
+               f"pic_eoi={s['pic_eoi']} eoi_auto={s['eoi_auto']} "
+               f"unbalanced={s['unbalanced']}")
+        c.need(s["kbd_from_tick"] >= 1,
+               f"kbd_from_tick={s['kbd_from_tick']} (no loop-tick delivery)")
+        c.need(s["tick_polls"] > 0, "recomp_tick loop poll never ran")
+        c.need(s["to_bios"] + s["consumed"] == s["make"],
+               "BDA key accounting mismatch (to_bios + consumed != make)")
+        c.need(s["to_bios"] >= 1 and s["consumed"] >= 1,
+               "expected both hotkey-consumed and BIOS-ring keys")
+        c.need(s["pic_eoi"] >= s["kbd_events"] + s["timer_dispatches"],
+               f"PIC EOI count {s['pic_eoi']} < IRQ dispatches")
+        c.need(s["eoi_auto"] == 0, "an IRQ handler failed to send PIC EOI")
+        c.need(s["unbalanced"] == 0, "guest IRQ handler left stack unbalanced")
+    base = run.snap("base")
+    after = run.snap("after")
     if base and after:
         d = diff_pixels(base, after, (0, 60, 640, 350))
         c.note(f"map diff after non-command keys {d}")
@@ -1730,6 +1822,7 @@ SCENARIOS = {
     "right_buttons": scenario_right_buttons,
     "menu_titles": scenario_menu_titles,
     "keyboard_events": scenario_keyboard_events,
+    "int09_async": scenario_int09_async,
     "file_actions": scenario_file_actions,
     "planets": scenario_planets,
     "game_modes": scenario_game_modes,

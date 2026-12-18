@@ -114,7 +114,9 @@ Headless clean exits write `work/exit.bmp`.
   release to select; releasing on the title closes it.  Right-side Edit /
   Globe / Info buttons and title-bar zoom work as in DOSBox.
 - **Keyboard:** typing in file dialogs and Enter/Escape navigation work;
-  scripted keys use scancode/ASCII AX words (`1c0d` = Enter).
+  key events are delivered as hardware INT 09h IRQs to the guest hook
+  (`1692:071A`) including loop back-edge polling during spin-waits; scripted
+  keys use scancode/ASCII AX words (`1c0d` = Enter).
 - Copy-protection prompts from New Planet/Load Planet are auto-answered from
   the public planetary fact table; pressing Continue with nothing entered
   proceeds.
@@ -128,7 +130,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_HEADLESS` | set to 1 to disable the interactive window and run console/BMP only |
 | `SIMEARTH_AUDIO` | with `SIMEARTH_HEADLESS=1`, still initialize audio (`SDL_AUDIODRIVER=dummy` in tests) |
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
-| `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list for INT 16h (`1c0d` = Enter) and period ms |
+| `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms |
+| `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
@@ -142,7 +145,7 @@ Quick automated checks:
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
-py -3.14 tools\playtest.py            # 15 scenarios, parallel by default (~56 s at --jobs 8)
+py -3.14 tools\playtest.py            # 18 scenarios, parallel by default (~56 s at --jobs 8)
 py -3.14 tools\playtest.py --jobs 1   # sequential
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
@@ -196,8 +199,8 @@ artifact contents, the release checklist and hosted-CI limitations are in
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,386 functions (1,088 resident + 298 overlay), 19 chunks,
-  0 lift errors, 7 unresolved dynamic far stubs never hit on tested paths.
+- Latest lift: 1,387 functions (1,089 resident + 298 overlay), 19 chunks,
+  0 lift errors, 6 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
   [docs/PLAYTEST.md](docs/PLAYTEST.md),
@@ -230,7 +233,7 @@ SimEarthRecomp/
   tools/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
     smoke_test.py          scripted headless boot/snapshot smoke test
-    playtest.py            15-scenario parallel scripted UI/planets/modes/save/snapshot/quit suite
+    playtest.py            18-scenario parallel scripted UI/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR + offline synth test suite

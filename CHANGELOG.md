@@ -4,6 +4,18 @@
 
 ### Added
 
+- **Asynchronous guest INT 09h keyboard dispatch / loop-back polling:**
+  enabled `RECOMP_IRQ` so lift16's `RECOMP_TICK(cpu)` loop back-edges call
+  `recomp_tick()`, which shares `runtime_service_polls()` with `recomp_enter`
+  to pump `platform_ui_poll`, timer IRQs, mouse callbacks and keyboard IRQs
+  during guest spin-waits.  Key events invoke the guest hook `1692:071A` with
+  a real IRET frame, PIC EOI accounting (`out 0x20` / built-in `F000:E009`
+  chain, auto-EOI fallback), BDA key/flag updates, and stack-balance checking.
+  Added `[IRQ09]` `src=` origin tracing, `[IRQ]` counters
+  (`kbd_from_tick`/`tick_polls`/`pic_eoi`/`eoi_auto`/`unbalanced`),
+  `SIMEARTH_TICK_BUDGET`, new `int09_async` playtest (44 guest-hook events,
+  12-14 delivered via `src=tick`, 0 misses/unbalanced), strengthened
+  `keyboard_events`/`smoke_test` assertions; all 18 playtest scenarios pass.
 - **Real interactive input QA and fixes:** `tools/real_window_smoke.py` drives
   real OS keyboard/mouse input on Win32 GDI and MSYS2 SDL2 windows through
   Save-with-typing, Quit-Discard, Load, resizing, zero-delay clicks and window
@@ -12,7 +24,7 @@
   streaming texture when video dimensions change.  The earlier header-menu
   freeze is fixed by pumping window messages from `recomp_enter` via
   `platform_ui_poll` (`tools/real_mouse_smoke.py`).
-- **Save As, Snapshot and in-game controls playtests:** 15 scenarios total.
+- **Save As, Snapshot and in-game controls playtests:** initially 15 scenarios (now 18 with keyboard/INT 09h async coverage).
   Save As writes complete 40,987-byte `alt.pla`; Snapshot writes real 4-plane
   EGA PCX output (one 1024x512 file or four 512x256 quadrants) for in-game and
   no-game flows; in-game controls cover all 17 left-panel/tool clicks while
@@ -41,8 +53,9 @@
   ~23 s per Win32/SDL2 build and remains repeatable.
 - **Parallel playtest runner:** `tools/playtest.py` now runs scenarios concurrently
   (and the 8 planet sub-runs inside `planets`) with `--jobs` (default
-  `min(8, cpu_count//2)`, `--jobs 1` sequential); all 15 scenarios pass in
-  ~56 s at `--jobs 8` on this host versus ~337 s sequential.
+  `min(8, cpu_count//2)`, `--jobs 1` sequential); all 18 scenarios pass in
+  ~56 s at `--jobs 8` on this host versus ~337 s sequential for the original
+  15-scenario suite.
 - **Release/CI verification and packaging:** added `scripts/verify_release.ps1`
   (user-supplied `--game-dir`/`SIMEARTH_DIR`, preflight, fresh lift to
   `work/release/lift_report.txt`, Release build, repo audit, headless smoke,
@@ -139,8 +152,9 @@
   mode 10h is the fully validated path.
 - Audio covers Sound Mode I internal PC speaker only; AdLib/Sound Blaster/
   Covox modes are not implemented.
-- Guest INT 09h keyboard ISR is polled via INT 16h/33h rather than dispatched
-  asynchronously; INT 08h timer IRQ is dispatched.
+- Guest INT 09h keyboard ISR was polled via INT 16h/33h rather than dispatched
+  asynchronously; INT 08h timer IRQ was dispatched (resolved in 0.3.0: both
+  are dispatched as hardware IRQs at function entries and loop back-edges).
 - Broader manual QA across all built-in scenario planets, Experimental mode,
   every tool and save-as/snapshot/edge cases remains.
 - 10 unresolved dynamic far stubs remain in the dispatch table (not hit on

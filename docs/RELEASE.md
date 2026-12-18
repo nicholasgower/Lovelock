@@ -101,7 +101,7 @@ checkout and user-supplied game directory:
    misses/unhandled services, `SMOKE OK`).
 6. Optional **full headless tests** (`--full-tests`):
    `test_lift_tables.py`, `run_video_selftest.py`, `audio_test.py`,
-   `mode_test.py`, `error_config_test.py`, `playtest.py` (15 scenarios).
+   `mode_test.py`, `error_config_test.py`, `playtest.py` (18 scenarios).
 7. Optional **desktop tests** (`--desktop-tests`): `real_mouse_smoke.py`,
    `real_window_smoke.py`, `conformance.py run --scenario all` (interactive
    Windows desktop and DOSBox 0.74-3 required).
@@ -234,8 +234,9 @@ runner that owns a legal copy of the game.
   some alternate resource files.
 - Audio synthesis covers Sound Mode I (internal PC speaker) only; AdLib/Sound
   Blaster/Covox/Tandy modes boot cleanly on port/ISR stubs but are silent.
-- Guest INT 09h keyboard input is polled via INT 16h/33h rather than dispatched
-  asynchronously; INT 08h timer IRQ is dispatched.
+- Guest INT 09h keyboard input is dispatched cooperatively on the main thread
+  at function entry and loop back-edges (not a separate preemptive CPU
+  thread); INT 08h timer IRQ is dispatched the same way.
 - Deeper gameplay tool effects, Save As/Snapshot overwrite/error dialogs,
   shifted keyboard layouts, DPI-aware sizing and unresolved dynamic stubs are
   still follow-up work (see `docs/STATUS.md`).

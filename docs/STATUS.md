@@ -18,7 +18,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (17-scenario parallel playtest suite, all passing in
+- **UI / gameplay flows (18-scenario parallel playtest suite, all passing in
   ~56 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
@@ -61,7 +61,19 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (17 scenarios),
+- **INT 09h keyboard IRQs / loop-back polling:** virtual IVT/BDA own the real
+  low-memory vectors and keyboard ring; key events invoke the guest-installed
+  hook `1692:071A` with a real FLAGS/CS/IP frame, PIC EOI accounting and the
+  handler's chain to built-in `F000:E009` (shift flags + BDA key insertion,
+  hotkey flush).  `RECOMP_IRQ` enables `recomp_tick()` on lifted loop
+  back-edges (default 8192 iterations, test override
+  `SIMEARTH_TICK_BUDGET`) so timer/keyboard IRQs and `platform_ui_poll` keep
+  running inside guest spin-waits, in addition to function-entry/blocking-wait
+  polling.  `keyboard_events` and `int09_async` verify guest-hook IRQ09
+  events (20 and 44), loop-tick delivery (`src=tick`/`kbd_from_tick`), consistent BDA
+  accounting, exact EOI coverage (`pic_eoi`, `eoi_auto=0`), `unbalanced=0`,
+  and 0 misses.
+- **Verification tools:** `smoke_test.py`, `playtest.py` (18 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
   `test_lift_tables.py`, `conformance.py` (4 DOSBox scenarios, issues none),
@@ -86,8 +98,9 @@ showed the "no-op" left controls are expected on the no-game screen).
   No/Yes and Snapshot Cancel/auto-number/collision-delete are now scripted in
   `playtest.py`; guest-initiated delete isolation is scripted in
   `error_config_test.py`.)
-- Guest INT 09h keyboard ISR asynchronous dispatch (INT 08h timer ISR is
-  dispatched from `timer_irq_poll`; observed input polls INT 16h/33h).
+- Interrupts are cooperative on the main thread (function entries and
+  loop back-edges, not a separate preemptive CPU thread); instruction-level
+  latency still differs from DOSBox.
 - Deterministic save/state differential and whole-frame conformance threshold
   (no-game terrain is randomized; static chrome matches strongly).
 - Public CI cannot lift/build/smoke without user-supplied game files.  Hosted

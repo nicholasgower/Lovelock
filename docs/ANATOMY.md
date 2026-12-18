@@ -169,12 +169,16 @@ return address.  `SIMEARTH_MOUSE_SCRIPT` supplies timed
 `INT 1Ah` reads the host-derived BIOS tick count; the watchdog/tick thread
 also updates the BDA tick counter at `0000:046C`.  The game's INT 08h hook
 (installed at `1692:05F0` = `fn_16F10` via `INT 21h/AH=25h`) is dispatched at
-the BIOS 18.2 Hz tick rate by `timer_irq_poll` from `recomp_enter`: it keeps
-`CS:0127/0129` and the per-tick animation/simulation state moving, and chains
-to the saved old vector.  With this in place successive idle snapshots differ
+the BIOS 18.2 Hz tick rate by `timer_irq_poll` from `runtime_service_polls`
+(lifted-function entry via `recomp_enter`, loop back-edges via `recomp_tick`
+with `RECOMP_IRQ`, and blocking input waits): it keeps `CS:0127/0129` and the
+per-tick animation/simulation state moving, and chains to the saved old
+vector.  With this in place successive idle snapshots differ
 (animation/simulation advances).  The guest's INT 09h keyboard hook
-(`1692:071A`) is recorded but not invoked asynchronously; keyboard input is
-served by the INT 16h shim, which the observed game paths poll directly.
+(`1692:071A`) is likewise invoked as a hardware IRQ on key events with a real
+IRET frame, PIC EOI accounting and a chain to built-in `F000:E009` (BDA shift
+flags/ring, hotkey flush; see `docs/IRQ.md`).  With `RECOMP_IRQ` enabled,
+`recomp_tick` also pumps `platform_ui_poll` during guest spin-wait loops.
 
 ### Port I/O
 

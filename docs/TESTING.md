@@ -34,7 +34,7 @@ Latest results:
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 4/4 scenarios pass on Win32 GDI (MSVC Release) and MSYS2 SDL2 builds, 63 responsiveness probes per build, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0 (details below) |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~32 s each): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
-| Playtest (`tools/playtest.py`) | 17 scenarios, 0 failures in ~56 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
+| Playtest (`tools/playtest.py`) | 18 scenarios, 0 failures in ~56 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 14 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; plus 20 offline synthesis checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
@@ -68,7 +68,11 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   find-next (DTA records), memory allocation/resize, console, vectors,
   date/time, version, exit; writes/deletes stay in the process cwd and never
   touch the original game directory.
-- Keyboard scripted input, mouse callback `INT 33h AX=0Ch`, guest timer IRQ
+- Keyboard scripted/real input delivered as hardware INT 09h IRQs to the
+  guest hook `1692:071A` (real IRET frame, PIC EOI/chain to built-in
+  `F000:E009`, BDA ring/shift flags), including loop back-edge `RECOMP_TICK`
+  polling via `recomp_tick` (`RECOMP_IRQ`) that also pumps `platform_ui_poll`
+  during guest spin-waits; mouse callback `INT 33h AX=0Ch`, guest timer IRQ
   `1692:05F0` at 18.2 Hz, PC speaker PIT ch2/port 61 init.
 - Menu press-drag-release dropdowns, titlebar zoom, right-side Edit/Globe/Info,
   bottom view icons, no-game left controls (active controls redraw; the
@@ -210,7 +214,8 @@ truncated required files instead of booting into zero code or a hang:
   `snapshot_edges` (Cancel leaves existing sentinel byte-identical and creates
   nothing; existing `snap1.pcx` auto-numbers to `snap2.pcx`; cwd `snap1a.pcx`
   collision triggers guest delete of cwd `snap1.pcx` and writes `snap2.pcx`);
-  17 scenarios total.
+  plus `int09_async` (guest INT 09h hook delivery from loop back-edges with
+  `SIMEARTH_TICK_BUDGET=1`); 18 scenarios total.
 - `analysis/lift_misses.txt`: promoted valid resident entries `23388` and
   `234D0` (Sound Mode C/T) and `26212` (resident `2444:1DD2` helper reached by
   Save As OVERWRITE No; previously an unresolved far stub).  Lift total is now
@@ -592,6 +597,28 @@ Limits of this Linux/WSLg validation:
   (`cecbac4`); entry slice now reports 146/146 agreement.
 - Local pcrecomp main has these two commits; push upstream when publishing.
 
+## Asynchronous INT 09h / loop-back polling verification (2026-12-18)
+
+- `RECOMP_IRQ` is enabled in `CMakeLists.txt` and `scripts/build.ps1`, and
+  `runtime16.c` implements `g_recomp_tick_budget`/`recomp_tick` plus the
+  shared `runtime_service_polls` (UI pump, timer IRQ, mouse callback, keyboard
+  IRQ) with a reentrancy guard while an IRQ handler runs.
+- `tools/smoke_test.py` now also asserts the guest INT 09h hook line
+  `[IRQ09] make scan=1C ascii=0D vec=1692:071A` and the IRQ summary
+  consistency fields (`unbalanced=0`, `eoi_auto=0`).  Observed summary:
+  `timer_dispatches=72 kbd_events=2 make=1 break=1 to_bios=1 consumed=0
+  kbd_from_tick=0 tick_polls=1542 pic_eoi=74 eoi_auto=0 unbalanced=0`,
+  `SMOKE OK`, 0 misses/unhandled services/ports.
+- Full `py -3.14 tools/playtest.py --jobs 8`: all 18 scenarios pass in
+  ~55.9 s.  `keyboard_events` logs 20 `[IRQ09] ... vec=1692:071A` events
+  (10 make/10 break; `to_bios=8 consumed=2`; `pic_eoi=201`; `unbalanced=0`).
+  New `int09_async` (`SIMEARTH_TICK_BUDGET=1`, Enter x2 + 20 non-command
+  keys) logs 44 events with 12-14 delivered via `src=tick`
+  (`kbd_from_tick=12-14`, `tick_polls` ~43-44M), `to_bios=16 consumed=6`,
+  `pic_eoi=188` (44 keyboard + 144 timer), `eoi_auto=0`, `unbalanced=0`,
+  0 misses/unhandled, map diff ~183 px.
+- `audit_repo.py .` is clean; no lift seeds changed.
+
 ## Known limitations / intentional differences
 
 - Unresolved dynamic far stubs: 6 remain in `recomp_dispatch.c`; none are hit
@@ -608,8 +635,12 @@ Limits of this Linux/WSLg validation:
   winmm/SDL2/silent-stub output stream; offline buffer/WAV checks pass, but
   synthesis fidelity is approximate and live hardware/conformance listening is
   not yet done.  No volume/mixer UI.
-- Guest INT 08h timer ISR is dispatched at 18.2 Hz; INT 09h keyboard hook is
-  not invoked asynchronously on observed paths (input is polled via INT 16h/33h).
+- Guest INT 08h timer ISR is dispatched at 18.2 Hz and INT 09h keyboard hook
+  `1692:071A` is invoked as a hardware IRQ on key events from function
+  entries, blocking waits and loop back-edges (`recomp_tick`, default every
+  8192 loop iterations; `SIMEARTH_TICK_BUDGET` is a test override).  Dispatch
+  remains cooperative on the main thread rather than a separate preemptive
+  CPU thread, so instruction-level interrupt latency differs from DOSBox.
 - Conformance whole-frame exact match is below 85% because the no-game terrain
   map is randomized per process; static UI chrome matches strongly.  A future
   deterministic seed/new-planet scenario can tighten this.
