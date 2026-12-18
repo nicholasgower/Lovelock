@@ -27,9 +27,9 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   - overlays parsed: 29 (from 30 descriptor slots), thunks: 78
   - resident entries: 1,162 (601 analyzer prologues, 388 forced/closure/miss
     entries, plus thunk/seed entries)
-  - lifted functions: 1,084 resident + 297 overlay = 1,381 (includes promoted
+  - lifted functions: 1,088 resident + 298 overlay = 1,386 (includes promoted
     Sound Mode C/T ISRs `0x23388`/`0x234D0` in `analysis/lift_misses.txt`)
-  - 10 unresolved far-dispatch stubs (dynamic far targets routed through
+  - 7 unresolved far-dispatch stubs (dynamic far targets routed through
     `dispatch_far`; not lift errors)
   - 0 lift errors; 19 generated chunks.
 
@@ -112,7 +112,7 @@ The generated dispatcher records any indirect/far target it cannot resolve
 into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
 The promoted entries needed for the boot/UI/scenario paths are stored in
 tracked `analysis/lift_misses.txt`; the driver merges that file with the local
-runtime miss log so a fresh clone reproduces the full 1,366-function lift
+runtime miss log so a fresh clone reproduces the full 1,386-function lift
 without needing `work/`.  To promote new entries:
 
 1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to

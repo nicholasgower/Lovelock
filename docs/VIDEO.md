@@ -118,7 +118,7 @@ py -3.14 tools\mode_test.py --substitute
 
 ### Results (2026-12-18, this worktree)
 
-- Lift/build: 1,379 functions lifted (1,082 resident + 297 overlay), 0 lift
+- Lift/build: 1,386 functions lifted (1,088 resident + 298 overlay), 0 lift
   errors.  New seeds in `analysis/lift_misses.txt` cover the missing
   non-default driver entries:
   - `0 2C60D` (GR.OVL Lores-EGA helper);

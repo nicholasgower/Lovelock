@@ -1,5 +1,44 @@
 # Changelog
 
+## 0.3.0 ? 2026-12-18
+
+### Added
+
+- **Real interactive input QA and fixes:** `tools/real_window_smoke.py` drives
+  real OS keyboard/mouse input on Win32 GDI and MSYS2 SDL2 windows through
+  Save-with-typing, Quit-Discard, Load, resizing, zero-delay clicks and window
+  close; `src/main.c` queues raw mouse button edge snapshots so fast
+  press+release pairs are not collapsed, and SDL presentation recreates its
+  streaming texture when video dimensions change.  The earlier header-menu
+  freeze is fixed by pumping window messages from `recomp_enter` via
+  `platform_ui_poll` (`tools/real_mouse_smoke.py`).
+- **Save As, Snapshot and in-game controls playtests:** 15 scenarios total.
+  Save As writes complete 40,987-byte `alt.pla`; Snapshot writes real 4-plane
+  EGA PCX output (one 1024x512 file or four 512x256 quadrants) for in-game and
+  no-game flows; in-game controls cover all 17 left-panel/tool clicks while
+  paused.  Promoted snapshot dispatch seeds (`266B4`, `266B6`, `26756`,
+  `2E9F3`).
+- **Error/config hardening and tests:** `tools/error_config_test.py` (64 cases)
+  covers config syntax/letters, CLI errors, missing/truncated EXE/OVL/DAT/NDX/
+  WIN, read-only game-dir save isolation and original-dir integrity.  Host now
+  propagates guest DOS exit codes (invalid config/display returns 1), validates
+  resources pre-boot, restricts writes/deletes to cwd basenames, and validates
+  overlay section extents.
+- **Display modes:** promoted genuine misses for Lores EGA, mono/Hercules and
+  VGA mode 12 (`mode_test.py` now fails on unexpected misses; V/e and
+  substituted M/m/H run with 0 misses; docs/VIDEO.md updated).
+- **Audio audit:** documented Sound Mode letters (`I/N/A/B/C/T`), added port/
+  register stubs and lifted timer ISRs (`23226`, `23388`, `234D0`); new
+  `docs/AUDIO.md` and `tools/audio_test.py` (14 cases).  Only Mode I is
+  synthesized; other modes boot cleanly but are silent.
+- **Linux/WSLg validation:** proper X11/Wayland windowed runs and
+  PulseAudio/dummy/ALSA-fallback audio checks; persistent audio backend
+  reporting after clean window close (`audio.c`).
+- **Docs/tests:** refreshed README/AGENTS/STATUS/TESTING/PLAYTEST/CONFORMANCE/
+  ROADMAP, added `docs/AUDIO.md` and `tools/audio_test.py`/`error_config_test.py`/
+  `real_window_smoke.py`; final lift 1,386 functions (1,088 resident + 298
+  overlay), 19 chunks, 0 errors, 7 unresolved dynamic stubs.
+
 ## 0.2.2 - 2026-12-18
 
 ### Fixed

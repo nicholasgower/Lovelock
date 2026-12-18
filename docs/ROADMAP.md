@@ -29,9 +29,9 @@ summary and docs/STATUS.md are current.)
 | 0 | Project scaffold, initial recon, vendored 16-bit runtime | done |
 | 1 | Startup, memory model, interrupt/port surface and `.OVL` formats understood | done (docs/ANATOMY.md) |
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
-| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,366 functions, 0 lift errors) |
+| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,386 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 12/12 scripted playtests, 4 DOSBox conformance scenarios with issues=none; broader manual QA remains |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 15/15 scripted playtests, 4 DOSBox conformance scenarios with issues=none; broader manual QA remains |
 | 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS and broader QoL remain |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
@@ -48,8 +48,8 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   30 descriptor slots, 78 resident far-call thunks overridden to
   `overlay_load` + lifted targets; overlay base segments and relocations
   documented.
-- [x] Project lift driver `tools/lift_simearth.py`: **1,366 lifted functions**
-  (1,082 resident + 284 overlay), 19 generated chunks, 0 lift errors, 10
+- [x] Project lift driver `tools/lift_simearth.py`: **1,386 lifted functions**
+  (1,088 resident + 298 overlay), 19 generated chunks, 0 lift errors, 7
   unresolved dynamic far stubs (never hit on tested paths); `computed_ret=True`
   from upstream pcrecomp and seed list in `analysis/lift_misses.txt`.
 - [x] Win32/CMake builds: `scripts/build.ps1` (MSVC Release), CMake Visual
@@ -79,9 +79,12 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
 - [x] Save Planet writes complete `test.pla` (40,987 bytes) in process cwd;
   Load Planet enumerates `.PLA` files, opens and resumes simulation; File ->
   Quit exits cleanly through DOS with code 0.
-- [x] Playtest suite `tools/playtest.py`: 12 scenarios, 0 failures, including
+- [x] Playtest suite `tools/playtest.py`: 15 scenarios, 0 failures, including
   New Planet, all 8 built-in scenario planets, Experimental/Average/Hard/Easy
-  controls, Save/Load round-trip and clean Quit.
+  controls, Save/Save As/Load round-trips, PCX Snapshot (one/four files),
+  in-game control/tool sweep, and clean Quit.  Real OS input on Win32/SDL2
+  windows is covered by `real_window_smoke.py`/`real_mouse_smoke.py`, config/
+  resource errors by `error_config_test.py`, and sound modes by `audio_test.py`.
 - [x] DOSBox conformance harness `tools/conformance.py`: 4 scenarios captured
   and compared; all recomp logs report `issues=none` after promoting `27180`.
   Whole-frame exact 64-79% due randomized no-game terrain; static chrome
@@ -103,12 +106,15 @@ Still open (honest remaining work toward full exit gates):
 - [ ] Alternate display modes: HAL smoke-tested for E/V/e/M/m/H/T/2/C/L, but
   non-default modes are not full playtests and some paths log known dispatch
   misses; only EGA mode 10h is fully validated.
-- [ ] Other sound modes (Covox/Sound Blaster/AdLib) and audio volume/mixer
-  controls; Sound Mode I PC speaker only.
-- [ ] Broader manual/scripted playtest: full gameplay actions across all
-  tools/layers, Save As/Snapshot, error/edge-case dialogs, interactive
-  Win32/SDL2 input (all 8 scenario planets and difficulty/Experimental toggles
-  are now covered by `tools/playtest.py`).
+- [ ] Audio synthesis for other sound modes (Covox/Sound Blaster/AdLib/Tandy)
+  and volume/mixer controls; those modes are accepted, boot cleanly and run
+  their timer ISRs/port stubs, but output is silent.
+- [ ] Broader manual/scripted playtest: deeper gameplay effects of every
+  toggle/palette/tool and detailed climate/biology/civilization controls;
+  Save As/Snapshot overwrite/error dialogs; non-US/shifted keyboard input.
+  Scenario planets, difficulty/Experimental toggles, Save As/Snapshot, in-game
+  control sweep, config/resource errors and real Win32/SDL2 window input are
+  now scripted.
 - [ ] Guest-installed INT 09h keyboard ISR asynchronous dispatch (INT 08h
   timer hook is dispatched from `timer_irq_poll`; observed input polls INT
   16h/33h).
@@ -574,7 +580,7 @@ audit is clean, docs let someone else reproduce the build and lift.
 - [ ] **M2 ? Catalog:** trusted function/segment map with documented boundary
   (live closure + seeds works; analyzer catalog still partial).
 - [x] **M3 ? First lift:** `tools/run_lift.py` / `lift_simearth.py` reproduces
-  compiling `src/recomp/gen/` (1,366 functions, 0 errors).
+  compiling `src/recomp/gen/` (1,386 functions, 0 errors).
 - [x] **M4 ? Boot:** title screen + menu shown correctly on Display Mode E;
   input works.
 - [x] **M5 ? Playable:** new game into planet, core tools, save/load, exit

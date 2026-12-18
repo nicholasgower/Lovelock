@@ -20,8 +20,9 @@ gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2 builds (headless smoke plus
 WSLg X11/Wayland windows and PulseAudio/dummy/headless audio runs).  Sound
 Mode I (internal PC speaker) is synthesized through winmm waveOut on Windows
 or an SDL2 audio callback on non-Windows SDL2 builds (silent stub without
-SDL2).  Physical Linux desktop/audio hardware and macOS runs, other sound
-modes, alternate display-mode playtests and full tool/layer playthrough
+SDL2); Sound Modes A/B/C/T (AdLib/SB/Covox/Tandy) boot cleanly with port/ISR
+models but no synthesis yet.  Physical Linux desktop/audio hardware and macOS
+runs, alternate display-mode playthrough and deeper gameplay tool actions
 remain follow-up work; see `docs/STATUS.md`.
 
 ## Target and toolchain
@@ -121,6 +122,7 @@ py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
+py -3.14 tools\audio_test.py
 py -3.14 tools\conformance.py run --scenario all   # Windows + DOSBox 0.74-3
 ```
 
@@ -141,8 +143,8 @@ limits.
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,381 functions (1,084 resident + 297 overlay), 19 chunks,
-  0 lift errors, 10 unresolved dynamic far stubs never hit on tested paths.
+- Latest lift: 1,386 functions (1,088 resident + 298 overlay), 19 chunks,
+  0 lift errors, 7 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
   [docs/PLAYTEST.md](docs/PLAYTEST.md),
@@ -162,7 +164,8 @@ SimEarthRecomp/
     TESTING.md             verification results and limits
     PLAYTEST.md            scripted playtest suite
     CONFORMANCE.md         DOSBox 0.74-3 reference comparisons
-    VIDEO.md, IRQ.md       video HAL and IRQ/timer notes
+    VIDEO.md, IRQ.md       video HAL, alternate modes, IRQ/timer notes
+    AUDIO.md               sound-mode letters, ports, driver ISR audit
     STATUS.md              current completion snapshot / open items
     RECON.md               initial binary recon and open questions
     ROADMAP.md             full recomp plan, phase gates, precedents, risks
@@ -173,9 +176,10 @@ SimEarthRecomp/
   tools/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
     smoke_test.py          scripted headless boot/snapshot smoke test
-    playtest.py            12-scenario scripted UI/planets/modes/save/load/quit suite
+    playtest.py            15-scenario scripted UI/planets/modes/save/snapshot/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
+    audio_test.py          sound-mode config/port/ISR test suite
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     real_mouse_smoke.py    interactive-window real-mouse regression test
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite

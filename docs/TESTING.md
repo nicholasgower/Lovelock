@@ -26,13 +26,14 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Lift (`tools/lift_simearth.py`) | 1,381 functions (1,084 resident + 297 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 10 unresolved dynamic far stubs; includes promoted Sound Mode C/T ISRs `23388`/`234D0` |
+| Lift (`tools/lift_simearth.py`) | 1,386 functions (1,088 resident + 298 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 7 unresolved dynamic far stubs; includes Sound Mode C/T ISRs and Snapshot seeds |
 | Driver jump-table test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base` |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 4/4 scenarios pass on Win32 GDI (MSVC Release) and MSYS2 SDL2 builds, 63 responsiveness probes per build, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0 (details below) |
-| Playtest (`tools/playtest.py`) | 12 scenarios, 0 failures (see `docs/PLAYTEST.md`) |
+| Playtest (`tools/playtest.py`) | 15 scenarios, 0 failures (see `docs/PLAYTEST.md`)
+| Audio tests (`tools/audio_test.py`) | 14 cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1 |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 64 cases pass: config variants, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation; original game dir hash unchanged |
@@ -169,7 +170,7 @@ truncated required files instead of booting into zero code or a hang:
   C0/C1) so those configs boot without `[PORT]` noise.
 - `analysis/lift_misses.txt`: promoted valid resident ISR entries `23388` and
   `234D0`, hit only with Sound Mode C/T (0 misses after re-lift/build; lift
-  total now 1,381 functions = 1,084 resident + 297 overlay, 0 lift errors).
+  total at that pass 1,381 functions = 1,084 resident + 297 overlay; current merged 1,386 = 1,088 resident + 298 overlay, 0 lift errors).
 
 ### Known limitations (error/config area)
 
@@ -186,8 +187,7 @@ truncated required files instead of booting into zero code or a hang:
   playtest currently triggers a game-initiated delete; the executable save
   flow exercises create/write/close isolation and the directory-hash checks
   cover the original game dir.
-- This pass ran on Windows MSVC Release only; Linux/WSL2 builds were not
-  re-run for these changes.
+- The error/config pass itself ran on Windows MSVC Release; the final merged tree was rebuilt on WSL2 as well (see Linux/WSL2 section).
 
 ## Builds / portability
 
@@ -283,7 +283,7 @@ game shows a `Saved correctly` modal with a **Continue** button (guest 313,188);
 during a running simulation File -> Quit opens `Save Changes to <planet>` with
 **Cancel / Discard / Save Change** (Discard at guest 408,226 exits without
 saving).  The real-window script drives both.  Existing headless
-`smoke_test.py` and all 12 `playtest.py` scenarios still pass unchanged (0
+`smoke_test.py` and all 15 `playtest.py` scenarios still pass unchanged (0
 dispatch misses) after the input queue change.
 
 Remaining real-window limitations: this harness requires an unlocked visible
@@ -300,7 +300,7 @@ No new dispatch misses were observed; `analysis/lift_misses.txt` is unchanged.
 Host: WSL2 Ubuntu 24.04.5 (gcc 13.3.0, CMake 3.28.3, Ninja, libsdl2-dev
 2.30.0), WSLg active (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`, X0 socket,
 PulseAudio `RDP Sink`).  Sources were lifted on the Windows side into
-`src/recomp/gen` (1,366 functions, 0 errors).
+`src/recomp/gen` (1,386 functions, 0 errors).
 
 ```bash
 cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
@@ -381,16 +381,18 @@ automated.  macOS is untested.
 
 ## Known limitations / intentional differences
 
-- Unresolved dynamic far stubs: 11 remain in `recomp_dispatch.c`; none are hit
-  on boot/UI/new-game/save/load/quit paths.  Alternate-display-mode test paths
-  that hit other unresolved targets log known misses.
-- Display Mode E (EGA mode 10h) is the fully validated path.  The alternate
-  mode HAL exists and `mode_test.py` passes smoke checks for
-  E/V/e/M/m/H/T/2/C/L, but non-default modes are not full playtests and some
-  still log dispatch misses.
-- Audio: Sound Mode I internal PC speaker only (winmm on Windows, SDL2 callback
-  on non-Windows SDL2 builds, silent stub without SDL2).  Other sound-card
-  modes (AdLib/Sound Blaster/Covox) are unimplemented; no volume/mixer UI.
+- Unresolved dynamic far stubs: 7 remain in `recomp_dispatch.c`; none are hit
+  on boot/UI/new-game/save/load/quit/snapshot paths.  Default missing-resource
+  mono/Hercules placeholder runs still log bogus non-code misses (warnings).
+- Display Mode E (EGA mode 10h) is the fully validated interactive path.  The
+  alternate-mode HAL and lifted drivers now run cleanly for V/e and, with
+  `--substitute` placeholder resources, M/m/H too; the reference install lacks
+  `lcegaIA`/`monoIA`/`tdygaIA`, so alternate modes are smoke-tested rather than
+  full-playtested.
+- Audio: Sound Mode I internal PC speaker (winmm on Windows, SDL2 callback on
+  non-Windows SDL2 builds, silent stub without SDL2).  AdLib/SB (A/B), Covox
+  (C) and Tandy (T) configs are accepted and their timer ISRs + probe ports
+  run cleanly, but output synthesis is not implemented (silent); no volume/mixer UI.
 - Guest INT 08h timer ISR is dispatched at 18.2 Hz; INT 09h keyboard hook is
   not invoked asynchronously on observed paths (input is polled via INT 16h/33h).
 - Conformance whole-frame exact match is below 85% because the no-game terrain

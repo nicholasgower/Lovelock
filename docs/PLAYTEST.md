@@ -39,7 +39,7 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,370 lifted functions** (1,085 resident + 285 overlay), 19 chunks, 78
+**1,386 lifted functions** (1,088 resident + 298 overlay), 19 chunks, 78
 overridden overlay thunks, 0 lift errors and 7 unresolved dynamic far stubs.
 Important UI/save/load seeds include `1763A` (cursor draw), `0BCE7`/`0BE70`
 (keyboard Enter/digit handlers), `0B8E6` (Atmosphere tab switch), `0BCC4`,

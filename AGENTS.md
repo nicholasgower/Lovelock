@@ -56,7 +56,7 @@ drives the DOSBox SDL window).  `real_window_smoke.py` also needs an
 interactive Windows desktop (skips with exit 2 otherwise); it drives real OS
 keyboard/mouse input on both Win32 GDI and SDL2 builds through New Planet,
 Save/Load/Quit, resizing and window close, ~42 s per build.  `playtest.py` is
-headless and takes ~2.5 min for all 12 scenarios; `--only name1,name2
+headless and takes ~4.5 min for all 15 scenarios; `--only name1,name2
 --verbose` runs a subset.
 
 CMake also works: `cmake -S . -B build/cmake` then
@@ -76,7 +76,7 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 
 ## Current state
 
-- Lifts resident + overlay code: 1,381 functions (1,084 resident + 297
+- Lifts resident + overlay code: 1,386 functions (1,088 resident + 298
   overlay) across 19 chunks, 0 lift errors, 78 overlay thunks overridden, 10
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`
@@ -129,7 +129,7 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   (`audio.c`: winmm waveOut on Windows, SDL2 audio callback on non-Windows
   when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise); PIT
   ch2/speaker port writes are traced as `[PIT]`.
-- Verification today: smoke passes 0 misses; playtest 12/12 scenarios pass
+- Verification today: smoke passes 0 misses; playtest 15/15 scenarios pass
   (new-game, save/load, clean quit); conformance all 4 scenarios have
   `issues=none` (whole-frame exact 64-79% because no-game map is randomized;
   static chrome 80-99%); video_selftest 176 checks; mode_test all cases;
@@ -148,10 +148,13 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 - Known unfinished roadmap items: physical Linux desktop/audio hardware and
   macOS runtime validation; alternate display modes (HAL smoke-tested via
   `mode_test.py`, not fully playtested; some log known misses); other audio
-  modes (AdLib/SB/Covox);
+  modes (AdLib/SB/Covox/Tandy: accepted, boot cleanly with port/ISR stubs,
+  but silent);
   broader manual QA of gameplay tools/layers, Save As/Snapshot and edge cases
-  (all 8 scenario planets and Experimental/Average/Hard toggles are scripted);
-  INT 09
+  (all 8 scenario planets, Experimental/Average/Hard toggles, Save As,
+  PCX Snapshot, in-game controls, config/resource errors and real
+  Win32/SDL2 window input are scripted; deeper gameplay/palette/overwrite
+  paths remain); INT 09
   keyboard ISR asynchronous dispatch (INT 08 timer ISR is dispatched from
   `timer_irq_poll`; observed input polls INT 16/33).
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,

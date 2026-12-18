@@ -1,68 +1,83 @@
 # SimEarthRecomp — status snapshot
 
-Date: 2026-12-18.  This supersedes the earlier post-merge investigation notes;
-the old BDA shift-flag / click investigation is historical (DOSBox comparison
+Date: 2026-12-18.  Supersedes the earlier post-merge investigation notes; the
+old BDA shift-flag / click investigation is historical (DOSBox comparison
 showed the "no-op" left controls are expected on the no-game screen).
 
 ## Delivered and verified
 
-- **Lift:** 1,366 lifted functions (1,082 resident + 284 overlay), 19 chunks,
-  78 overlay thunks overridden, 0 lift errors, 10 unresolved dynamic far stubs
+- **Lift:** 1,386 lifted functions (1,088 resident + 298 overlay), 19 chunks,
+  78 overlay thunks overridden, 0 lift errors, 7 unresolved dynamic far stubs
   (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`.
+  Overlay switch jump tables lift to internal `switch` arms
+  (`tools/test_lift_tables.py` covers the driver fix).
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
-  loading, EGA mode 10h planar video, keyboard/mouse callbacks, timer IRQ,
-  animated splash, help dialog, main map, menu dropdowns, tabs and panels.
-  Overlay switch jump tables are lifted to internal `switch` arms (fixed
-  `jump_tables` data-base/partial-bound/embedded-table handling), removing the
-  Aquarium/Stag/Cambrian/Earth/Mars/Venus/Daisyworld initialization crashes.
-- **Rendering/text:** implemented BIOS `INT 10h AH=11h AL=30h` ROM font info
-  with embedded IBM VGA 8x8/8x14/8x16 glyph tables (`src/recomp/bios_font.h`);
-  menu/title/status/help/diagram text renders correctly and matches DOSBox.
-- **New game flow:** File -> New Planet -> copy-protection prompt ->
-  Easy/Random -> Geologic -> Begin -> intro -> running simulation.
-- **Copy protection:** `runtime16.c` embeds the public Appendix C planetary
-  fact table and auto-fills the answer at the `fn_261CC` comparison, so empty
-  Continue works on unmodified as well as pre-patched EXE copies.
-- **Save/load/exit:** File -> Save Planet writes a complete 40,987-byte
-  `test.pla` in the process cwd (unbuffered writes and DOS-handle close on
-  termination); File -> Load Planet lists/opens it and resumes the simulation;
-  File -> Quit exits through DOS with code 0.
-- **DOS file services:** INT 21h create/open/read/write/seek/close/delete/
-  chdir/find-first/find-next with DTA records; writes and deletes never touch
-  the original game directory.
-- **Playtest suite:** `tools/playtest.py` 12 scenarios pass, including New
-  Planet, all 8 built-in scenario planets, Experimental/Average/Hard/Easy
-  controls, Save/Load round-trip and clean Quit flows.
-- **Conformance harness:** `tools/conformance.py` runs four DOSBox-reference
-  scenarios; all recomp logs report no issues after promoting `27180`.
-  Whole-frame exact match is 64–79% because the no-game terrain map is
-  randomized per process; static UI chrome matches 80–99% (bottom 99%,
-  left 92.7%).  Details in `docs/CONFORMANCE.md`.
-- **Portability/audio:** Windows MSVC Release + Win32 window; MSYS2 gcc SDL2
-  window; WSL2 Ubuntu 24.04 SDL2/no-SDL2 headless smoke plus live WSLg
-  windowed X11/Wayland runs and SDL2 PC-speaker audio over PulseAudio
-  (`[AUDIO] backend=sdl2 driver=pulseaudio`), dummy/headless audio, and
-  silent stub; PIT/speaker model.  Details in `docs/TESTING.md`.
-- **Selftests:** `video_selftest` 176 checks, `mode_test.py` all E/V/e/M/m/H/
-  T/2/C/L cases pass (alternate modes may log known dispatch misses), smoke
-  test passes with 0 misses, `audit_repo.py` clean, pcrecomp `cpu_selftest`
-  217/217, difftest16 entry slice 146/146 agree after upstream fixes.
+  validation/loading, EGA mode 10h planar video, keyboard/mouse callbacks,
+  timer IRQ, animated splash, Help, menus, tabs and panels.
+- **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
+  VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
+  help/dialog/diagram text renders correctly and matches DOSBox layout.
+- **UI / gameplay flows (15-scenario playtest suite, all passing):**
+  New Planet setup + copy-protection auto-answer, all 8 built-in scenario
+  planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
+  Planet, Save As (`alt.pla`), Load Planet, PCX Snapshot (one 1024x512 file or
+  four 512x256 quadrants), in-game left-panel/tool control sweep, and clean
+  File -> Quit exit 0.
+- **Copy protection:** public Appendix C Venus/Earth/Mars fact table embedded
+  in `runtime16.c`; auto-fills the guest answer at the `fn_261CC` comparison,
+  so empty Continue works on pre-patched and unmodified EXE copies.
+- **DOS file I/O + error handling:** create/open/read/write/seek/close/delete/
+  chdir/find-first/find-next; unbuffered writes and close-all-on-exit so saves
+  keep their tail bytes; writes/deletes stay in cwd and never touch the
+  original game directory; pre-boot validation rejects missing/truncated
+  EXE/OVL/DAT/NDX with clear errors; guest DOS exit codes propagate to host
+  status.  `tools/error_config_test.py` covers 64 config/resource/read-only
+  edge cases.
+- **Real interactive windows (Win32 GDI + MSYS2 SDL2):**
+  - message pump runs from `recomp_enter` so guest modal menu/header loops no
+    longer freeze real mouse input (`tools/real_mouse_smoke.py`);
+  - raw mouse edge snapshots preserve zero-delay press/release clicks
+    (`src/main.c`), SDL streaming texture is recreated on size changes;
+  - `tools/real_window_smoke.py` drives real OS keyboard/mouse through save
+    typing, Quit/Discard, Load, resize/remap, modal WM_CLOSE and close button
+    on both builds (4/4 scenarios, 0 misses, clean exit 0).
+- **Display modes:** default `E` validates; promoted misses make `V` (mode 12)
+  and Lores `e` clean; with temporary `--substitute` resources, mono/Hercules
+  `M`/`m`/`H` run with 0 misses.  The original install lacks `lcegaIA`,
+  `monoIA` and `tdygaIA`; missing-resource mono paths log expected warnings.
+  Details in `docs/VIDEO.md`.
+- **Audio:** Sound Mode I internal PC speaker is synthesized (winmm on Windows,
+  SDL2 callback on non-Windows SDL2 builds, silent stub otherwise).  Sound
+  modes `I/N/A/B/C/T` are accepted; AdLib/SB, Covox and Tandy timer ISRs and
+  probe/register port stubs run cleanly (`tools/audio_test.py`, 14/14 pass),
+  but only Mode I is synthesized.  Details in `docs/AUDIO.md`.
+- **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
+  live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
+  paths verified; audio backend reporting persists through clean shutdown.
+- **Verification tools:** `smoke_test.py`, `playtest.py` (15 scenarios),
+  `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
+  `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
+  `test_lift_tables.py`, `conformance.py` (4 DOSBox scenarios, issues none),
+  `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217 and difftest16 146/146.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
-  merged into local pcrecomp main and consumed by `tools/lift_simearth.py`
-  (`computed_ret=True`, no local computed-ret post-pass).
+  are in local pcrecomp main and consumed by `tools/lift_simearth.py`.
 
 ## Still open / limitations
 
-- Physical Linux desktop/GPU/audio hardware validation and macOS validation
-  (WSLg virtual X11/Wayland display and PulseAudio RDP Sink verified; audible
-  output and physical devices not validated).
-- Sound modes other than internal PC speaker (AdLib/Sound Blaster/Covox).
-- Alternate display modes are HAL-tested but not full playtests and some
-  unsupported-mode code paths still log dispatch misses.
-- Guest INT 09h keyboard ISR asynchronous dispatch (INT 08h timer is
-  dispatched; observed keyboard paths poll INT 16h/33h).
-- Broader manual QA across all gameplay tools/layers, Save As/Snapshot, error
-  and edge-case dialogs, and interactive window input.
-- Reproducible CI with user-supplied game files cannot run on public hosted
-  runners without those files; see `CHANGELOG.md` / README for fresh-clone
-  local verification.
+- Physical Linux desktop/GPU/audio hardware validation and macOS runtime
+  validation (WSLg virtual X11/Wayland/PulseAudio and dummy drivers only;
+  audible output not listened to).
+- Audio synthesis for AdLib/Sound Blaster/Covox/Tandy (drivers boot and run
+  their ISRs on port stubs, but output is silent); no volume/mixer controls.
+- Alternate display modes lack their resource files in the reference install
+  (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths are smoke-tested, not full
+  playthroughs or interactive resolution tests.
+- Deeper gameplay effects of every tool/toggle/palette choice, detailed
+  climate/biology/civilization controls, Save As/Snapshot overwrite/error
+  dialogs, non-US/shifted keyboard layouts, and DPI-aware window sizing.
+- Guest INT 09h keyboard ISR asynchronous dispatch (INT 08h timer ISR is
+  dispatched from `timer_irq_poll`; observed input polls INT 16h/33h).
+- Deterministic save/state differential and whole-frame conformance threshold
+  (no-game terrain is randomized; static chrome matches strongly).
+- Public CI cannot lift/build/smoke without user-supplied game files; local
+  fresh-clone verification is documented instead.
