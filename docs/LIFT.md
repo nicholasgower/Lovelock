@@ -19,18 +19,18 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
 
 ## What it emits
 
-- `src/recomp/gen/recomp_000.c` ... `recomp_016.c` plus
-  `recomp_dispatch.c`, `recomp_all.h` (17 chunk files + dispatch, about 20 MB
+- `src/recomp/gen/recomp_000.c` ... `recomp_018.c` plus
+  `recomp_dispatch.c`, `recomp_all.h` (19 chunk files + dispatch, about 20 MB
   of C text).  Unresolved far/near stub prototypes are also emitted in
   `recomp_all.h` so strict C11 compilers (gcc) accept the generated code.
 - Current stats (`analysis/lift_report.txt`):
   - overlays parsed: 29 (from 30 descriptor slots), thunks: 78
-  - resident entries: 1,142 (601 analyzer prologues, 388 forced/closure/miss
-    entries, seeds/thunks)
-  - lifted functions: 1,064 resident + 263 overlay = 1,327
-  - 13 unresolved far-dispatch stubs (dynamic far targets routed through
+  - resident entries: 1,160 (601 analyzer prologues, 388 forced/closure/miss
+    entries, plus thunk/seed entries)
+  - lifted functions: 1,082 resident + 284 overlay = 1,366
+  - 10 unresolved far-dispatch stubs (dynamic far targets routed through
     `dispatch_far`; not lift errors)
-  - 0 lift errors; 18 generated chunks.
+  - 0 lift errors; 19 generated chunks.
 
 Resident entries are the analyzer's prologue functions plus explicit seeds
 (`0x2A0EF` entry, `0x24456` CRT startup, `0x2A132` overlay-manager init,
@@ -38,7 +38,8 @@ Resident entries are the analyzer's prologue functions plus explicit seeds
 targets, near tail-jumps and recorded dispatch misses.  Overlay entries come
 from thunk targets, an MSC prologue scan (`55 8B EC` / `55 89 E5`), the same
 closure inside the overlay's loaded block, and recorded overlay dispatch
-misses.
+misses.  Jump-table switch arms are handled by `jump_tables` inside lifted
+functions.
 
 ## Bugs found and fixes encoded in the driver
 
@@ -85,6 +86,19 @@ misses.
    dispatch to `seg:FFFF` and a spurious miss (`0x3443F`).  `recomp_dispatch`
    now treats `off == 0xFFFF` as the sentinel return and ignores it.
 
+6. **Overlay switch jump tables: data base, partial bounds, decoded arms.**
+   `jump_tables` originally indexed table bytes as `data[cs*16 + disp + ...]`
+   even when `data` was an overlay code slice whose byte 0 is at
+   `ovl["base_linear"]`, so overlay switch tables were never discovered.  It
+   also rejected tables when a preceding range guard (`and ax,0xf; cmp ax,0xe`)
+   gave a compare bound larger than the actual table, and required arm targets
+   to appear in the single linear decode (embedded table data breaks decode
+   alignment for targets after the table).  The driver now takes
+   `data_base`, accepts a shorter valid arm prefix, and validates later arms
+   by decoding at the target offset.  This turns `ovl19`/`ovl21`/`ovl23`
+   switch dispatches into internal `switch (_t)` cases and fixed the stack
+   overflows when starting Aquarium/Stag Nation/Daisyworld/etc.
+
 5. **Promoted entries and `flow_end` reach.**
    `flow_end` follows relative branches with signed slice-relative targets and
    stops only at a real terminator no branch jumps past.  Branches that land
@@ -95,10 +109,10 @@ misses.
 
 The generated dispatcher records any indirect/far target it cannot resolve
 into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
-The 46 promoted entries needed for the boot path are also stored in tracked
-`analysis/lift_misses.txt`; the driver merges that file with the local runtime
-miss log so a fresh clone reproduces the full 1,281-function lift without
-needing `work/`.  To promote new entries:
+The promoted entries needed for the boot/UI/scenario paths are stored in
+tracked `analysis/lift_misses.txt`; the driver merges that file with the local
+runtime miss log so a fresh clone reproduces the full 1,366-function lift
+without needing `work/`.  To promote new entries:
 
 1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to
    exercise the new path.
@@ -124,11 +138,8 @@ holding it open).
 - Generated overlapping functions can include dead tails (e.g. an analyzer
   entry spanning another function); harmless for execution, but the largest
   contributor to generated size.
-- 13 dynamic far targets remain resolvable only through `dispatch_far`; the
-  boot path never hits them unresolved, and the game's own overlay thunks are
-  broadly covered by the 263 lifted overlay functions.
-- `difftest16` on a flat slice reports one expected disagreement for
-  `mov ax, cs`: `lift16` reads `_CODE_SEG`, which `difftest16` does not set
-  for its synthetic `0x3000` code segment (the project driver sets it per
-  function).  This is a pcrecomp test-harness detail rather than a flag/CPU
-  bug; see `docs/TESTING.md`.
+- 10 dynamic far targets remain resolvable only through `dispatch_far`; the
+  tested boot/UI/scenario paths never hit them unresolved, and the game's own
+  overlay thunks are broadly covered by the 284 lifted overlay functions.
+- `difftest16` `_CODE_SEG` for `mov ax, cs` is fixed upstream in pcrecomp;
+  the entry slice now reports 146/146 agreeing (instruction, vector) pairs.

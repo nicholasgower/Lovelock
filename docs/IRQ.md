@@ -114,10 +114,11 @@ needs a key):
 
 ## 4. Lift changes and counts
 
-`analysis/lift_misses.txt` now includes the INT 09h hook `0x1703A`, the sound
-timer handler `0x23103`, the INT 09h hotkey jump-table arms `0x1712E` ..
-`0x172EF` (and shared branch blocks `0x1719C`, `0x17204`).  Result after a
-clean lift (`py -3.14 tools/lift_simearth.py`):
+Historical counts from this IRQ workstream (current totals are in
+`analysis/lift_report.txt` / `AGENTS.md`): `analysis/lift_misses.txt` includes
+the INT 09h hook `0x1703A`, the sound timer handler `0x23103`, the INT 09h
+hotkey jump-table arms `0x1712E` .. `0x172EF` (and shared branch blocks
+`0x1719C`, `0x17204`).  Result after a clean lift at that time:
 
 - 1,118 resident entries, 263 overlay entries; lifted resident 1,040 +
   overlay 263 = **1,303 functions** (was 1,281), 18 chunks (was 17), 0 lift

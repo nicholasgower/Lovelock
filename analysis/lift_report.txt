@@ -87,11 +87,17 @@ promoted dispatch miss 26676..266B6
 promoted dispatch miss 24A26..24A2C
 promoted dispatch miss 122BB..1233D
 promoted dispatch miss 27180..28A82
-resident entries: 1155 (detected 601, forced 388, seeds 0)
+promoted dispatch miss 0D995..0D99B
+promoted dispatch miss 023CE..02623
+promoted dispatch miss 0D989..0D98F
+promoted dispatch miss 0D98F..0D995
+promoted dispatch miss 0D99B..0D9A1
+resident entries: 1160 (detected 601, forced 388, seeds 0)
   entry 00BDE..00E0B cs=00BD forced
   entry 00F08..00F8F cs=00F0 forced
   entry 01F77..02052 cs=00F0 forced
   entry 01F99..02052 cs=00F0 forced
+  entry 023CE..02623 cs=023C miss
   entry 02AA4..02AD4 cs=02AA forced
   entry 02FD3..02FF4 cs=02AA forced
   entry 0323A..03262 cs=02AA forced
@@ -164,6 +170,10 @@ resident entries: 1155 (detected 601, forced 388, seeds 0)
   entry 0D937..0D93F cs=0D85 forced
   entry 0D93F..0D983 cs=0D85 forced
   entry 0D983..0D989 cs=0D85 miss
+  entry 0D989..0D98F cs=0D85 miss
+  entry 0D98F..0D995 cs=0D85 miss
+  entry 0D995..0D99B cs=0D85 miss
+  entry 0D99B..0D9A1 cs=0D85 miss
   entry 0D9A2..0DAAD cs=0D9A forced
   entry 0DBD4..0DBE5 cs=0D9A forced
   entry 0DBE5..0DC13 cs=0D9A forced
@@ -684,12 +694,19 @@ promoted ovl18 dispatch miss 2DA4B..2DA75
 ovl18 SIM.OVL   seg=2D9C code=0x04b0 entries=13 (prologue=2, forced=4, thunk=1)
 ovl19 SIM.OVL   seg=2D9C code=0x0280 entries=2 (prologue=1, forced=0, thunk=1)
 ovl20 SIM.OVL   seg=2D9C code=0x0610 entries=2 (prologue=0, forced=1, thunk=1)
-ovl21 SIM.OVL   seg=2D9C code=0x0610 entries=1 (prologue=0, forced=0, thunk=1)
+promoted ovl21 dispatch miss 2DBF3..2DFC3
+promoted ovl21 dispatch miss 2DBE0..2DFC3
+promoted ovl21 dispatch miss 2DBEC..2DFC3
+promoted ovl21 dispatch miss 2DBFA..2DFC3
+ovl21 SIM.OVL   seg=2D9C code=0x0610 entries=5 (prologue=0, forced=0, thunk=1)
 ovl22 SIM.OVL   seg=2D9C code=0x0b90 entries=4 (prologue=2, forced=0, thunk=2)
 promoted ovl23 dispatch miss 2EC9F..2F1F0
 promoted ovl23 dispatch miss 2EC29..2F1F0
 promoted ovl23 dispatch miss 2EC49..2F1F0
-ovl23 SIM.OVL   seg=2E55 code=0x0e70 entries=17 (prologue=1, forced=2, thunk=11)
+promoted ovl23 dispatch miss 2EC56..2F1F0
+promoted ovl23 dispatch miss 2EC6F..2F1F0
+promoted ovl23 dispatch miss 2EC87..2F1F0
+ovl23 SIM.OVL   seg=2E55 code=0x0e70 entries=20 (prologue=1, forced=2, thunk=11)
 ovl24 MAP.OVL   seg=2E55 code=0x0d30 entries=4 (prologue=2, forced=0, thunk=2)
 ovl25 MAP.OVL   seg=2E55 code=0x1080 entries=12 (prologue=7, forced=4, thunk=1)
 ovl26 MAP.OVL   seg=2E55 code=0x1050 entries=11 (prologue=5, forced=4, thunk=2)
@@ -697,10 +714,9 @@ promoted ovl27 dispatch miss 30150..3015C
 promoted ovl27 dispatch miss 30156..3015C
 ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=35 (prologue=12, forced=3, thunk=18)
 ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
-lifted resident=1077 overlay=277 total=1354
-chunks=18 overrides(thunks)=78 unresolved_stubs=11 lift_errors=0
+lifted resident=1082 overlay=284 total=1366
+chunks=19 overrides(thunks)=78 unresolved_stubs=10 lift_errors=0
 stubs:
-  far_023C_000E
   far_048D_097C
   far_0E08_0006
   far_237D_0124

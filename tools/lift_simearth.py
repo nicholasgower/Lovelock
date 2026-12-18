@@ -81,7 +81,8 @@ COMPUTED_RET_SEEDS = (0x299AD,)
 CHUNK = 80
 
 
-def jump_tables(data: bytes, insns, cs: int, offs: set) -> dict:
+def jump_tables(data: bytes, insns, cs: int, offs: set,
+                data_base: int = 0) -> dict:
     """Arms of each `jmp word cs:[bx+table]` (MSC/Borland switch).
 
     Copied from DinoPark's lift_full.py, with HDR folded to 0 since ``data`` is
@@ -109,19 +110,38 @@ def jump_tables(data: bytes, insns, cs: int, offs: set) -> dict:
             elif j.mnemonic == "mov" and reg == "cx":
                 cx_imm = j.op2.disp
         if bx_imm is not None and cx_imm and o.disp == cx_imm * 2:
-            bound, start = cx_imm, base + bx_imm + o.disp
+            bound, start_lin = cx_imm, base + bx_imm + o.disp
         else:
-            start = base + o.disp
+            start_lin = base + o.disp
+        # Table bytes are indexed relative to `data` (0 for the resident image,
+        # overlay base_linear for overlay code slices), while table entries and
+        # decoded instruction offsets are linear addresses.
+        start = start_lin - data_base
         arms, tbl = [], start
         for k in range(bound if bound else 256):
             a = tbl + k * 2
-            if a + 2 > len(data):
+            if a < 0 or a + 2 > len(data):
                 break
             t = base + int.from_bytes(data[a:a + 2], "little")
             if t not in offs:
-                break
+                # A jump table embedded in the instruction stream breaks the
+                # single linear decode, so targets after the table may not be
+                # in `offs`; accept a target that decodes as a real instruction
+                # at its own offset (and stop at the first invalid word).
+                rel = t - data_base
+                if rel < 0 or rel >= len(data):
+                    break
+                try:
+                    probe = Decoder(data[rel:rel + 16], base_offset=t).decode_one()
+                except Exception:
+                    break
+                if probe is None or probe.mnemonic == "db" or probe.length == 0:
+                    break
             arms.append(t)
-        if arms and (bound is None or len(arms) == bound):
+        # A preceding compare can be a range guard for a subset of the table
+        # (e.g. `and ax, 0xf; cmp ax, 0xe` before an 8-entry table), so a
+        # shorter run of valid decoded targets is still this switch's table.
+        if arms:
             out[ins.address] = arms
     return out
 
@@ -726,7 +746,8 @@ def main():
                 lifter.far_base = 0
                 lift16._CODE_SEG = f"{cs:04X}"
                 lifter.jump_tables = jump_tables(ovl["code"], insns, cs,
-                                                  {x.offset for x in insns})
+                                                  {x.offset for x in insns},
+                                                  data_base=ovl["base_linear"])
                 body = lifter.lift_function(ent.name, insns, ent.start, is_far=True)
                 body = body.replace("(CPU *cpu)\n{",
                                     f"(CPU *cpu)\n{{\n    cpu->cs = SEG_{cs:04X};", 1)
