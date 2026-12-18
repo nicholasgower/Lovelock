@@ -633,7 +633,7 @@ SCENARIOS = {
     "boot_help": {
         "description": "Dismiss splash with Enter: main map + automatic Help dialog",
         "dosbox": [
-            ("wait", 2.0),
+            ("wait", 4.0),
             ("key", "enter"),
             ("wait", 1.5),
             ("move", 320, 175),
@@ -642,50 +642,47 @@ SCENARIOS = {
         ],
         "recomp": {
             "keys": "1c0d",
-            "key_period": 400,
+            "key_period": 1200,
             "mouse_script": "",
-            "watchdog": 3,
+            "watchdog": 4,
         },
     },
     "main_map": {
-        "description": "Close the Help dialog: clean main map/terrain view",
+        "description": "Close splash and Help with Enter: clean main map/terrain view",
         "dosbox": [
-            ("wait", 2.0),
+            ("wait", 4.0),
             ("key", "enter"),
-            ("wait", 0.8),
-            ("click", 320, 318),
-            ("wait", 0.8),
+            ("wait", 1.0),
+            ("key", "enter"),
+            ("wait", 1.0),
             ("move", 320, 175),
             ("wait", 0.4),
             ("capture", "dosbox.png"),
         ],
         "recomp": {
-            "keys": "1c0d",
-            "key_period": 400,
-            "mouse_script": "0:320:175:0;2000:320:318:1;2100:320:318:0;2600:320:175:0",
+            "keys": "1c0d,1c0d",
+            "key_period": 1200,
+            "mouse_script": "0:320:175:0",
             "watchdog": 4,
         },
     },
     "tab_click": {
         "description": "From clean main map, click Atmosphere tab (guest 320,318)",
         "dosbox": [
-            ("wait", 2.0),
+            ("wait", 4.0),
             ("key", "enter"),
-            ("wait", 0.8),
-            ("click", 320, 318),
-            ("wait", 1.2),
-            ("move", 320, 175),
-            ("wait", 0.4),
+            ("wait", 1.0),
+            ("key", "enter"),
+            ("wait", 1.0),
             ("click", 320, 318),
             ("wait", 1.5),
             ("capture", "dosbox.png"),
         ],
         "recomp": {
-            "keys": "1c0d",
-            "key_period": 400,
+            "keys": "1c0d,1c0d",
+            "key_period": 1200,
             "mouse_script": (
-                "0:320:175:0;2000:320:318:1;2100:320:318:0;"
-                "2600:320:175:0;3200:320:318:1;3300:320:318:0"
+                "0:320:175:0;3200:320:318:1;3300:320:318:0"
             ),
             "watchdog": 5,
         },
