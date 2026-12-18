@@ -46,6 +46,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\real_window_smoke.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
+py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\conformance.py run --scenario all
@@ -199,7 +200,9 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   checks pass; playtest 19/19 scenarios pass (new-game, save/load,
   keyboard/INT09 async, clean quit); conformance all 4 scenarios have
   `issues=none` (whole-frame exact 64-79% because no-game map is randomized;
-  static chrome 80-99%); video_selftest 176 checks; mode_test all cases;
+  static chrome 80-99%); video_selftest 176 checks; runtime_selftest 502
+  checks (DOS files/vectors/INT handlers/mouse/video routing/timer/PIT,
+  MSVC cl + MSYS2 gcc, game-free); mode_test all cases;
   audit_repo clean; pcrecomp cpu_selftest 217/217; difftest16 146/146.
 - Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
   SDL2 2.30 with live WSLg X11/Wayland/PulseAudio): SDL2 and no-SDL headless

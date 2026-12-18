@@ -92,8 +92,10 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   Whole-frame exact 64-79% due randomized no-game terrain; static chrome
   80-99% (palette 100% match).
 - [x] Selftests/audit: pcrecomp CPU selftest 217/217; difftest16 entry slice
-  146/146 agree; `video_selftest` 176 checks; `mode_test.py` all E/V/e/M/m/H/T/
-  2/C/L cases; `audit_repo.py .` clean.
+  146/146 agree; `video_selftest` 176 checks; `runtime_selftest` 502 checks
+  (DOS file table/isolation, INT/vector handlers, mouse mapping, INT 10h/video
+  routing, timer/time-scale/PIT) on MSVC + MSYS2 gcc; `mode_test.py` all
+  E/V/e/M/m/H/T/2/C/L cases; `audit_repo.py .` clean.
 - [x] Upstream pcrecomp generic fixes: `lift16` `computed_ret` opt-in + test,
   `difftest16` `_CODE_SEG` fix (local main at `cecbac4`, 2 commits ahead of
   public origin; push upstream when publishing).
@@ -490,9 +492,13 @@ The goal is not "it shows a picture once"; it is "it behaves like the original."
 - [ ] Adopt deterministic scripted input (the design idea behind
   `runtime/replay`: frame-keyed events, checkpoint screenshots/hashes) so
   tests don't depend on wall-clock timing.
-- [ ] Add unit selftests for new runtime pieces (DOS file table, INT handlers,
+- [x] Add unit selftests for new runtime pieces (DOS file table, INT handlers,
   mouse mapping, video planar ops, timer) in the style of pcrecomp's
-  `*_selftest.c` files.
+  `*_selftest.c` files: `tools/run_runtime_selftest.py` builds/runs
+  `tools/runtime_selftest.c` (502 checks across DOS handles/cwd isolation,
+  IVT/BDA/BIOS/INT 09/16/21/33/1A, mouse mapping + callback, INT 10h/video
+  routing/BMP, `vga_ticks`/`SIMEARTH_TIME_SCALE`/catch-up/PIT); planar
+  register ops remain in `tools/run_video_selftest.py` (176 checks).
 
 ### 5.3 Playtest matrix & manual QA
 

@@ -1,0 +1,1835 @@
+/*
+ * runtime_selftest.c - game-free unit tests for the DOS/BIOS runtime in
+ * src/recomp/runtime16.c (plus src/recomp/video.c integration and the pure
+ * ui_geometry.h helpers).
+ *
+ * Built and run by tools/run_runtime_selftest.py from a fresh sandbox under
+ * work/runtime_selftest/run with a synthetic read-only game directory at
+ * work/runtime_selftest/game (path in RUNTIME_SELFTEST_GAME_DIR).  No lifted
+ * game code or original SimEarth files are used.
+ *
+ * Coverage:
+ *   - MZ loader init, virtual low-memory IVT/BDA, BDA tick dword updates;
+ *   - INT 21h misc services, vector 25h/35h, memory allocation, date/time;
+ *   - built-in F000:E0xx vector dispatch, software INT frames, guest handler
+ *     dispatch, INT 03/24/10/16/1A, INT 09 keyboard IRQ + BDA ring/shift flags;
+ *   - DOS file handles (create/open/read/write/seek/close, limit, reuse,
+ *     unbuffered visibility, close-on-terminate), cwd/game-dir fallback and
+ *     write/delete traversal isolation, wildcard find-first/next DTA records;
+ *   - INT 33 mouse range mapping/clamping, motion counters, press/release
+ *     counters, AX=0Ch callback event masks/dispatch, and window-client to
+ *     guest-pixel geometry helpers (including native-size fitting);
+ *   - INT 10h mode/BDA/font-info/EGA-info services, runtime port routing to
+ *     the planar EGA/HGC registers and memory hook, and BMP snapshot output;
+ *   - vga_ticks 18.2 Hz conversion with SIMEARTH_TIME_SCALE clamping, INT 1Ah
+ *     tick readback and INT 08h timer catch-up capping;
+ *   - PIT channel 2/port 61 PC-speaker divisor/frequency updates.
+ */
+#include "recomp/cpu.h"
+#include "recomp/runtime16.h"
+#include "recomp/ui_geometry.h"
+#include "recomp/bios_font.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+#include <setjmp.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <unistd.h>
+#endif
+
+void sim_set_exit_jmp(jmp_buf *jb);
+
+static int g_checks;
+static int g_failures;
+
+static void check_impl(const char *what, int cond, const char *file, int line)
+{
+    g_checks++;
+    if (!cond) {
+        g_failures++;
+        printf("FAIL %s:%d: %s\n", file, line, what);
+    }
+}
+#define CHECK(cond) check_impl(#cond, (cond) != 0, __FILE__, __LINE__)
+
+/* ---- host file helpers -------------------------------------------------- */
+static int host_read_file(const char *path, void *buf, size_t cap, size_t *out_n)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    size_t n = fread(buf, 1, cap, f);
+    fclose(f);
+    if (out_n) *out_n = n;
+    return 1;
+}
+
+static int host_file_exists(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
+
+static int host_write_file(const char *path, const void *data, size_t n)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    size_t w = fwrite(data, 1, n, f);
+    fclose(f);
+    return w == n;
+}
+
+static int host_file_size(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return -1; }
+    long n = ftell(f);
+    fclose(f);
+    return (int)n;
+}
+
+static uint16_t rd16le(const uint8_t *p)
+{
+    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
+}
+static uint32_t rd32le(const uint8_t *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+/* ---- environment helpers ------------------------------------------------ */
+static void set_env(const char *name, const char *val)
+{
+#ifdef _WIN32
+    (void)_putenv_s(name, val ? val : "");
+#else
+    if (val && *val) setenv(name, val, 1);
+    else unsetenv(name);
+#endif
+}
+
+/* ---- runtime/platform stubs -------------------------------------------- */
+static uint8_t g_mem[MEM_SIZE];
+static CPU g_cpu;
+
+/* Keyboard event queue fed to platform_next_key_event(). */
+static uint16_t g_keyq[64];
+static int g_keyq_head, g_keyq_tail;
+static int g_unexpected_wait_key;
+
+static void queue_key(uint16_t ax)
+{
+    if (g_keyq_tail < (int)(sizeof g_keyq / sizeof g_keyq[0]))
+        g_keyq[g_keyq_tail++] = ax;
+}
+
+static void clear_keys(void)
+{
+    g_keyq_head = g_keyq_tail = 0;
+    g_unexpected_wait_key = 0;
+}
+
+int platform_next_key_event(uint16_t *ax)
+{
+    if (g_keyq_head >= g_keyq_tail) return 0;
+    if (ax) *ax = g_keyq[g_keyq_head++];
+    return 1;
+}
+
+int platform_wait_key(void)
+{
+    /* Tests pre-queue keys; an empty wait is recorded then returns 0 (which
+       still terminates because keyboard_deliver_event inserts a 0 key). */
+    g_unexpected_wait_key++;
+    return 0;
+}
+
+static void platform_ui_poll_stub(CPU *cpu) { (void)cpu; }
+void platform_ui_poll(CPU *cpu) { platform_ui_poll_stub(cpu); }
+
+/* Host mouse state returned by platform_mouse(). */
+static int g_host_mx = 320, g_host_my = 175, g_host_mb = 0;
+void platform_mouse(int *x, int *y, int *buttons)
+{
+    if (x) *x = g_host_mx;
+    if (y) *y = g_host_my;
+    if (buttons) *buttons = g_host_mb;
+}
+
+/* Dispatch recorder / simulated guest handlers. */
+static int g_disp_count;
+static unsigned g_disp_seg, g_disp_off;
+static uint16_t g_disp_ax, g_disp_bx, g_disp_cx, g_disp_dx;
+static uint16_t g_disp_flags, g_disp_sp, g_disp_cs;
+static uint16_t g_disp_frame_ip, g_disp_frame_cs, g_disp_frame_flags;
+static int g_disp_if_violations;
+static int g_disp_chain_kbd_builtin;
+static int g_disp_timer_mode;
+static unsigned long g_timer_disp_count;
+
+static void reset_dispatch(void)
+{
+    g_disp_count = 0;
+    g_disp_seg = g_disp_off = 0;
+    g_disp_ax = g_disp_bx = g_disp_cx = g_disp_dx = 0;
+    g_disp_flags = g_disp_sp = g_disp_cs = 0;
+    g_disp_frame_ip = g_disp_frame_cs = g_disp_frame_flags = 0;
+    g_disp_if_violations = 0;
+    g_disp_chain_kbd_builtin = 0;
+    g_disp_timer_mode = 0;
+    g_timer_disp_count = 0;
+}
+
+int recomp_dispatch(CPU *cpu, unsigned seg, unsigned off)
+{
+    g_disp_count++;
+    g_disp_seg = seg;
+    g_disp_off = off;
+    g_disp_ax = cpu->ax;
+    g_disp_bx = cpu->bx;
+    g_disp_cx = cpu->cx;
+    g_disp_dx = cpu->dx;
+    g_disp_flags = cpu->flags;
+    g_disp_sp = cpu->sp;
+    g_disp_cs = cpu->cs;
+    if (cpu->flags & FLAG_IF) g_disp_if_violations++;
+    g_disp_frame_ip = mem_read16(cpu, cpu->ss, cpu->sp);
+    g_disp_frame_cs = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2));
+    g_disp_frame_flags = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+    if (g_disp_timer_mode) {
+        g_timer_disp_count++;
+        if (cpu->mem) cpu->mem[0x18000] = (uint8_t)(cpu->mem[0x18000] + 1);
+    }
+    if (g_disp_chain_kbd_builtin) {
+        /* Simulate the guest INT 09h hook chaining to the saved old BIOS
+           vector (F000:E009), which pushes the key and consumes the frame. */
+        (void)runtime_dispatch_builtin(cpu, 0xF000u, 0xE009u);
+    }
+    return 0;
+}
+
+/* Audio stub: records PC-speaker updates. */
+static int g_spk_calls;
+static int g_spk_on;
+static unsigned g_spk_freq;
+void audio_set_speaker(int on, unsigned freq)
+{
+    g_spk_calls++;
+    g_spk_on = on;
+    g_spk_freq = freq;
+}
+void audio_report(void) { }
+int audio_sound_port_in8(uint16_t port, uint8_t *val)
+{
+    (void)port; (void)val;
+    return 0;
+}
+int audio_sound_port_out8(uint16_t port, uint8_t val)
+{
+    (void)port; (void)val;
+    return 0;
+}
+void audio_init(void) { }
+void audio_shutdown(void) { }
+
+/* ---- CPU / guest memory helpers ---------------------------------------- */
+static void put_bytes(uint16_t seg, uint16_t off, const void *data, size_t n)
+{
+    memcpy(g_mem + seg_off(seg, off), data, n);
+}
+
+static void put_cstr(uint16_t seg, uint16_t off, const char *s)
+{
+    size_t n = strlen(s) + 1;
+    put_bytes(seg, off, s, n);
+}
+
+static uint8_t get_u8(uint16_t seg, uint16_t off)
+{
+    return mem_read8(&g_cpu, seg, off);
+}
+
+static void set_str_2000(const char *s)
+{
+    put_cstr(0x2000, 0x0100, s);
+    g_cpu.ds = 0x2000;
+    g_cpu.dx = 0x0100;
+}
+
+static void clear_cpu_regs(void)
+{
+    g_cpu.ax = g_cpu.bx = g_cpu.cx = g_cpu.dx = 0;
+    g_cpu.si = g_cpu.di = g_cpu.bp = 0;
+    g_cpu.cs = 0x1000;
+    g_cpu.ds = g_cpu.es = 0x2000;
+    g_cpu.ss = 0x8000;
+    g_cpu.sp = 0x1000;
+    g_cpu.flags = 0x0002;
+    g_cpu.halted = 0;
+    g_cpu.ret_ip = 0;
+}
+
+static int write_fixture_mz(const char *path)
+{
+    uint8_t img[64];
+    memset(img, 0, sizeof img);
+    img[0] = 'M'; img[1] = 'Z';
+    img[6] = 0; img[7] = 0;          /* relocation count 0 */
+    img[8] = 2; img[9] = 0;          /* header paragraphs = 32 bytes */
+    img[0x18] = 0x1C; img[0x19] = 0; /* relocation table offset */
+    img[32] = 0x90;                  /* one harmless image byte */
+    if (!host_write_file(path, img, sizeof img)) return 0;
+    return 1;
+}
+
+static int init_image(const char *mz_path)
+{
+    memset(&g_cpu, 0, sizeof g_cpu);
+    memset(g_mem, 0, sizeof g_mem);
+    g_cpu.mem = g_mem;
+    if (sim_load_image(&g_cpu, mz_path) != 0) return -1;
+    return 0;
+}
+
+static void ivt_write_direct(int vec, uint16_t seg, uint16_t off)
+{
+    uint32_t a = (uint32_t)(vec & 0xFF) * 4u;
+    lowmem_write8(&g_cpu, a + 0, (uint8_t)off);
+    lowmem_write8(&g_cpu, a + 1, (uint8_t)(off >> 8));
+    lowmem_write8(&g_cpu, a + 2, (uint8_t)seg);
+    lowmem_write8(&g_cpu, a + 3, (uint8_t)(seg >> 8));
+}
+
+static void push_iret_frame(CPU *cpu, uint16_t flags, uint16_t cs, uint16_t ip)
+{
+    push16(cpu, flags);
+    push16(cpu, cs);
+    push16(cpu, ip);
+}
+
+/* ---- DOS call helpers --------------------------------------------------- */
+static void call_int(int vec)
+{
+    int_handler(&g_cpu, vec);
+}
+
+static int dos_cf(void)
+{
+    return (g_cpu.flags & FLAG_CF) != 0;
+}
+
+static int dos_open_file(const char *name, uint8_t access, uint16_t *handle)
+{
+    set_str_2000(name);
+    g_cpu.ax = (uint16_t)(0x3D00 | access);
+    call_int(0x21);
+    if (dos_cf()) return -1;
+    if (handle) *handle = g_cpu.ax;
+    return 0;
+}
+
+static int dos_create_file(const char *name, uint16_t *handle)
+{
+    set_str_2000(name);
+    g_cpu.ax = 0x3C00;
+    call_int(0x21);
+    if (dos_cf()) return -1;
+    if (handle) *handle = g_cpu.ax;
+    return 0;
+}
+
+static long dos_read_file(uint16_t handle, uint16_t buf_off, unsigned count)
+{
+    g_cpu.ax = 0x3F00;
+    g_cpu.bx = handle;
+    g_cpu.ds = 0x2000;
+    g_cpu.dx = buf_off;
+    g_cpu.cx = (uint16_t)count;
+    call_int(0x21);
+    if (dos_cf()) return -1;
+    return (long)g_cpu.ax;
+}
+
+static long dos_write_file(uint16_t handle, const void *data, unsigned count)
+{
+    put_bytes(0x2000, 0x0400, data, count);
+    g_cpu.ax = 0x4000;
+    g_cpu.bx = handle;
+    g_cpu.ds = 0x2000;
+    g_cpu.dx = 0x0400;
+    g_cpu.cx = (uint16_t)count;
+    call_int(0x21);
+    if (dos_cf()) return -1;
+    return (long)g_cpu.ax;
+}
+
+static long dos_seek_file(uint16_t handle, uint8_t whence, int32_t offset)
+{
+    uint32_t u = (uint32_t)offset;
+    g_cpu.ax = (uint16_t)(0x4200 | whence);
+    g_cpu.bx = handle;
+    g_cpu.cx = (uint16_t)(u >> 16);
+    g_cpu.dx = (uint16_t)(u & 0xFFFF);
+    call_int(0x21);
+    if (dos_cf()) return -1;
+    return (long)(((uint32_t)g_cpu.dx << 16) | g_cpu.ax);
+}
+
+static int dos_close_file(uint16_t handle)
+{
+    g_cpu.ax = 0x3E00;
+    g_cpu.bx = handle;
+    call_int(0x21);
+    return dos_cf() ? -1 : 0;
+}
+
+static int dos_delete_file(const char *name)
+{
+    set_str_2000(name);
+    g_cpu.ax = 0x4100;
+    call_int(0x21);
+    return dos_cf() ? -1 : 0;
+}
+
+static int dos_create_write_close(const char *name, const void *data, size_t n)
+{
+    uint16_t h = 0;
+    if (dos_create_file(name, &h) != 0) return -1;
+    long w = dos_write_file(h, data, (unsigned)n);
+    int c = dos_close_file(h);
+    if (w != (long)n || c != 0) return -1;
+    return 0;
+}
+
+static void dos_set_dta(uint16_t seg, uint16_t off)
+{
+    g_cpu.ax = 0x1A00;
+    g_cpu.ds = seg;
+    g_cpu.dx = off;
+    call_int(0x21);
+}
+
+static int dos_find_first(const char *pattern)
+{
+    set_str_2000(pattern);
+    g_cpu.ax = 0x4E00;
+    call_int(0x21);
+    return dos_cf() ? -1 : 0;
+}
+
+static int dos_find_next(void)
+{
+    g_cpu.ax = 0x4F00;
+    call_int(0x21);
+    return dos_cf() ? -1 : 0;
+}
+
+static void read_guest_cstr(uint16_t seg, uint16_t off, char *out, int cap)
+{
+    int i = 0;
+    for (; i < cap - 1; i++) {
+        uint8_t c = get_u8(seg, (uint16_t)(off + i));
+        if (!c) break;
+        out[i] = (char)c;
+    }
+    out[i] = 0;
+}
+
+/* ---- tests -------------------------------------------------------------- */
+
+static void test_lowmem_and_bda(void)
+{
+    uint8_t v = 0;
+
+    CHECK(g_cpu.cs == 0x29D9 && g_cpu.ip == 0x035F);
+    CHECK(g_cpu.ss == 0x5E8D && g_cpu.sp == 0x1400);
+    CHECK(g_cpu.ds == 0xFFF0 && g_cpu.es == 0xFFF0);
+    CHECK(g_mem[0xFFF00] == 0xCD && g_mem[0xFFF01] == 0x20);
+    CHECK(rd16le(&g_mem[0xFFF02]) == 0xA000);
+    CHECK(rd16le(&g_mem[0xFFF2C]) == 0xF000);
+    CHECK(strcmp((char *)(g_mem + 0xF0000), "COMSPEC=C:\\COMMAND.COM") == 0);
+
+    /* Virtual low memory range and BDA defaults. */
+    CHECK(lowmem_read8(&g_cpu, 0x000, &v) == 1);
+    CHECK(lowmem_write8(&g_cpu, 0x4FF, 0x5A) == 1);
+    CHECK(lowmem_read8(&g_cpu, 0x4FF, &v) == 1 && v == 0x5A);
+    CHECK(lowmem_read8(&g_cpu, 0x500, &v) == 0);
+    CHECK(lowmem_write8(&g_cpu, 0x500, 0x11) == 0);
+
+    CHECK(lowmem_read8(&g_cpu, 0x449, &v) == 1 && v == 0x03); /* video mode text */
+    CHECK(lowmem_read8(&g_cpu, 0x44A, &v) == 1 && v == 80);
+    CHECK(lowmem_read8(&g_cpu, 0x44C, &v) == 1 && v == 0x00);
+    CHECK(lowmem_read8(&g_cpu, 0x44D, &v) == 1 && v == 0x10);
+    CHECK(lowmem_read8(&g_cpu, 0x463, &v) == 1 && v == 0xD4);
+    CHECK(lowmem_read8(&g_cpu, 0x464, &v) == 1 && v == 0x03);
+
+    /* BDA keyboard ring init: head/tail 0x1E, start/end 0x1E/0x3E. */
+    {
+        uint8_t b[8];
+        int ok = 1;
+        for (int i = 0; i < 8; i++)
+            if (lowmem_read8(&g_cpu, 0x41A + (uint32_t)i, &b[i]) != 1) ok = 0;
+        CHECK(ok);
+        CHECK(rd16le(&b[0]) == 0x1E); /* head */
+        CHECK(rd16le(&b[2]) == 0x1E); /* tail */
+        uint8_t sb[4];
+        int sok = 1;
+        for (int i = 0; i < 4; i++)
+            if (lowmem_read8(&g_cpu, 0x480 + (uint32_t)i, &sb[i]) != 1) sok = 0;
+        CHECK(sok);
+        CHECK(rd16le(&sb[0]) == 0x1E); /* start */
+        CHECK(rd16le(&sb[2]) == 0x3E); /* end */
+    }
+
+    /* Default IVT entries point at built-in F000:E000+vec ROM vectors. */
+    {
+        uint8_t e[4];
+        CHECK(lowmem_read8(&g_cpu, 8 * 4 + 0, &e[0]) == 1);
+        CHECK(lowmem_read8(&g_cpu, 8 * 4 + 1, &e[1]) == 1);
+        CHECK(lowmem_read8(&g_cpu, 8 * 4 + 2, &e[2]) == 1);
+        CHECK(lowmem_read8(&g_cpu, 8 * 4 + 3, &e[3]) == 1);
+        CHECK(rd16le(&e[0]) == 0xE008);
+        CHECK(rd16le(&e[2]) == 0xF000);
+        {
+            uint8_t f[4];
+            CHECK(lowmem_read8(&g_cpu, 0x21 * 4, &f[0]) == 1);
+            CHECK(lowmem_read8(&g_cpu, 0x21 * 4 + 1, &f[1]) == 1);
+            CHECK(lowmem_read8(&g_cpu, 0x21 * 4 + 2, &f[2]) == 1);
+            CHECK(lowmem_read8(&g_cpu, 0x21 * 4 + 3, &f[3]) == 1);
+            CHECK(rd16le(&f[0]) == 0xE021 && rd16le(&f[2]) == 0xF000);
+        }
+        {
+            uint8_t z[4];
+            CHECK(lowmem_read8(&g_cpu, 0xFF * 4, &z[0]) == 1);
+            CHECK(lowmem_read8(&g_cpu, 0xFF * 4 + 1, &z[1]) == 1);
+            CHECK(lowmem_read8(&g_cpu, 0xFF * 4 + 2, &z[2]) == 1);
+            CHECK(lowmem_read8(&g_cpu, 0xFF * 4 + 3, &z[3]) == 1);
+            CHECK(rd16le(&z[0]) == 0xE0FF && rd16le(&z[2]) == 0xF000);
+        }
+    }
+
+    /* ROM font areas populated at C000/C100/C200 with the embedded glyphs. */
+    CHECK(memcmp(g_mem + 0xC0000, bios_font_8x16, sizeof bios_font_8x16) == 0);
+    CHECK(memcmp(g_mem + 0xC1000, bios_font_8x14, sizeof bios_font_8x14) == 0);
+    CHECK(memcmp(g_mem + 0xC2000, bios_font_8x8, sizeof bios_font_8x8) == 0);
+
+    /* runtime_set_bda_ticks writes a little-endian dword at 0040:006C and the
+       guest memory hook sees the same bytes. */
+    runtime_set_bda_ticks(&g_cpu, 0x11223344UL);
+    {
+        uint8_t t[4];
+        for (int i = 0; i < 4; i++)
+            CHECK(lowmem_read8(&g_cpu, 0x46C + (uint32_t)i, &t[i]) == 1);
+        CHECK(t[0] == 0x44 && t[1] == 0x33 && t[2] == 0x22 && t[3] == 0x11);
+        CHECK(mem_read8(&g_cpu, 0x40, 0x6C) == 0x44);
+        CHECK(mem_read8(&g_cpu, 0x40, 0x6D) == 0x33);
+        CHECK(mem_read8(&g_cpu, 0x40, 0x6E) == 0x22);
+        CHECK(mem_read8(&g_cpu, 0x40, 0x6F) == 0x11);
+        CHECK(lowmem_read8(&g_cpu, 0x470, &v) == 1 && v == 0);
+        mem_write8(&g_cpu, 0x40, 0x6C, 0xAA);
+        CHECK(lowmem_read8(&g_cpu, 0x46C, &v) == 1 && v == 0xAA);
+    }
+    runtime_set_bda_ticks(&g_cpu, 0xFFFFFFFFUL);
+    CHECK(mem_read8(&g_cpu, 0x40, 0x6C) == 0xFF);
+    CHECK(mem_read8(&g_cpu, 0x40, 0x6F) == 0xFF);
+    runtime_set_bda_ticks(&g_cpu, 0);
+    CHECK(mem_read8(&g_cpu, 0x40, 0x6C) == 0);
+}
+
+static void test_dos_misc_and_vectors(void)
+{
+    uint8_t v = 0;
+
+    /* Version, default drive, break flag, PSP, DTA. */
+    g_cpu.ax = 0x3000;
+    call_int(0x21);
+    CHECK(g_cpu.ax == 0x0005 && g_cpu.bx == 0 && g_cpu.cx == 0);
+    g_cpu.ax = 0x1900;
+    call_int(0x21);
+    CHECK(g_cpu.al == 2);
+    g_cpu.ax = 0x3300;
+    g_cpu.dx = 0x1234;
+    call_int(0x21);
+    CHECK(g_cpu.dl == 0);
+    g_cpu.ax = 0x6200;
+    call_int(0x21);
+    CHECK(g_cpu.bx == 0xFFF0);
+    g_cpu.ax = 0x2F00;
+    call_int(0x21);
+    CHECK(g_cpu.bx == 0x0080 && g_cpu.es == 0xFFF0);
+    dos_set_dta(0x2500, 0x0100);
+    g_cpu.ax = 0x2F00;
+    call_int(0x21);
+    CHECK(g_cpu.bx == 0x0100 && g_cpu.es == 0x2500);
+
+    /* get current directory at DS:SI, chdir stub, file attrs/device info. */
+    put_cstr(0x2500, 0x0200, "XXXXXXXX");
+    g_cpu.ax = 0x4700;
+    g_cpu.ds = 0x2500;
+    g_cpu.si = 0x0200;
+    call_int(0x21);
+    CHECK(!dos_cf() && g_cpu.ax == 0x0100);
+    CHECK(get_u8(0x2500, 0x0200) == '\\' && get_u8(0x2500, 0x0201) == 0);
+    set_str_2000("some\\dir");
+    g_cpu.ax = 0x3B00;
+    call_int(0x21);
+    CHECK(!dos_cf());
+    g_cpu.ax = 0x4300;
+    g_cpu.al = 0;
+    g_cpu.cx = 0x1234;
+    set_str_2000("whatever");
+    call_int(0x21);
+    CHECK(!dos_cf() && g_cpu.cx == 0);
+    g_cpu.ax = 0x4301;
+    g_cpu.cx = 0x20;
+    set_str_2000("whatever");
+    call_int(0x21);
+    CHECK(!dos_cf());
+    g_cpu.ax = 0x4400;
+    g_cpu.al = 0;
+    g_cpu.bx = 0;
+    call_int(0x21);
+    CHECK(!dos_cf() && g_cpu.dx == 0x80D3);
+    g_cpu.ax = 0x4400;
+    g_cpu.al = 0;
+    g_cpu.bx = 5;
+    call_int(0x21);
+    CHECK(!dos_cf() && g_cpu.dx == 0);
+    g_cpu.ax = 0x4401;
+    g_cpu.al = 1;
+    g_cpu.bx = 5;
+    call_int(0x21);
+    CHECK(!dos_cf());
+
+    /* Date/time ranges (host clock). */
+    g_cpu.ax = 0x2A00;
+    call_int(0x21);
+    CHECK(g_cpu.cx >= 1990 && g_cpu.cx <= 2200);
+    CHECK((g_cpu.dh >= 1 && g_cpu.dh <= 12));
+    CHECK((g_cpu.dl >= 1 && g_cpu.dl <= 31));
+    CHECK(g_cpu.al <= 6);
+    g_cpu.ax = 0x2C00;
+    call_int(0x21);
+    CHECK(g_cpu.ch < 24 && g_cpu.cl < 60 && g_cpu.dh < 60);
+
+    /* Memory allocation from the initial 5FD0 segment. */
+    g_cpu.ax = 0x4800;
+    g_cpu.bx = 0;
+    call_int(0x21);
+    CHECK(!dos_cf() && g_cpu.bx == 0x4030); /* A000 - 5FD0 */
+    g_cpu.ax = 0x4800;
+    g_cpu.bx = 0x0010;
+    call_int(0x21);
+    CHECK(!dos_cf() && g_cpu.ax == 0x5FD0);
+    g_cpu.ax = 0x4800;
+    g_cpu.bx = 0x0001;
+    call_int(0x21);
+    CHECK(!dos_cf() && g_cpu.ax == 0x5FE0);
+    g_cpu.ax = 0x4800;
+    g_cpu.bx = 0;
+    call_int(0x21);
+    CHECK(!dos_cf() && g_cpu.bx == 0x401F);
+    g_cpu.ax = 0x4800;
+    g_cpu.bx = 0x5000;
+    call_int(0x21);
+    CHECK(dos_cf() && g_cpu.ax == 8 && g_cpu.bx == 0x401F);
+    g_cpu.ax = 0x4900;
+    g_cpu.es = 0x5FD0;
+    call_int(0x21);
+    CHECK(!dos_cf());
+    g_cpu.ax = 0x4A00;
+    g_cpu.es = 0x5FD0;
+    g_cpu.bx = 0x10;
+    call_int(0x21);
+    CHECK(!dos_cf());
+    g_cpu.ax = 0x7F00;
+    call_int(0x21);
+    CHECK(!dos_cf());
+
+    /* INT 21h AH=25/35 and direct guest IVT writes share the same bytes. */
+    g_cpu.ax = 0x2560;
+    g_cpu.al = 0x60;
+    g_cpu.ds = 0x1234;
+    g_cpu.dx = 0x5678;
+    call_int(0x21);
+    CHECK(lowmem_read8(&g_cpu, 0x60 * 4 + 0, &v) == 1 && v == 0x78);
+    CHECK(lowmem_read8(&g_cpu, 0x60 * 4 + 1, &v) == 1 && v == 0x56);
+    CHECK(lowmem_read8(&g_cpu, 0x60 * 4 + 2, &v) == 1 && v == 0x34);
+    CHECK(lowmem_read8(&g_cpu, 0x60 * 4 + 3, &v) == 1 && v == 0x12);
+    g_cpu.ax = 0x3560;
+    g_cpu.al = 0x60;
+    call_int(0x21);
+    CHECK(g_cpu.bx == 0x5678 && g_cpu.es == 0x1234);
+    lowmem_write8(&g_cpu, 0x60 * 4 + 0, 0x11);
+    lowmem_write8(&g_cpu, 0x60 * 4 + 1, 0x11);
+    lowmem_write8(&g_cpu, 0x60 * 4 + 2, 0xCD);
+    lowmem_write8(&g_cpu, 0x60 * 4 + 3, 0xAB);
+    g_cpu.ax = 0x3560;
+    g_cpu.al = 0x60;
+    call_int(0x21);
+    CHECK(g_cpu.bx == 0x1111 && g_cpu.es == 0xABCD);
+    ivt_write_direct(0x60, 0xF000, 0xE060);
+}
+
+static void test_interrupt_vectors_and_builtins(void)
+{
+    uint16_t sp0;
+    unsigned long before;
+
+    /* Some built-in/unknown vectors and return 0 outside F000:E0xx. */
+    g_cpu.ss = 0x8000; g_cpu.sp = 0x1000;
+    sp0 = g_cpu.sp;
+    push_iret_frame(&g_cpu, 0x0202, 0x1111, 0x2222);
+    CHECK(runtime_dispatch_builtin(&g_cpu, 0xF000, 0xE008) == 1);
+    CHECK(g_cpu.sp == sp0);
+    CHECK(g_cpu.flags == 0x0202);
+    g_cpu.sp = sp0;
+    push_iret_frame(&g_cpu, 0x0046, 0x3333, 0x4444);
+    CHECK(runtime_dispatch_builtin(&g_cpu, 0xF000, 0xE024) == 1);
+    CHECK(g_cpu.al == 3); /* default critical error = fail */
+    CHECK(g_cpu.sp == sp0 && g_cpu.flags == 0x0046);
+    g_cpu.sp = sp0;
+    push_iret_frame(&g_cpu, 0x0002, 0x5555, 0x6666);
+    g_cpu.ax = 0x3000;
+    CHECK(runtime_dispatch_builtin(&g_cpu, 0xF000, 0xE021) == 1);
+    CHECK(g_cpu.ax == 0x0005);
+    CHECK(g_cpu.sp == sp0 && g_cpu.flags == 0x0002);
+    g_cpu.sp = sp0;
+    push_iret_frame(&g_cpu, 0x0002, 0x7777, 0x8888);
+    g_cpu.halted = 0;
+    CHECK(runtime_dispatch_builtin(&g_cpu, 0xF000, 0xE003) == 1);
+    CHECK(g_cpu.halted == 1);
+    CHECK(g_cpu.sp == sp0);
+    g_cpu.halted = 0;
+    g_cpu.sp = sp0;
+    push_iret_frame(&g_cpu, 0x0002, 0x1111, 0x2222);
+    CHECK(runtime_dispatch_builtin(&g_cpu, 0xF000, 0xE063) == 1);
+    CHECK(g_cpu.sp == sp0);
+    g_cpu.sp = sp0;
+    CHECK(runtime_dispatch_builtin(&g_cpu, 0xF000, 0xE100) == 0);
+    CHECK(runtime_dispatch_builtin(&g_cpu, 0x1234, 0xE008) == 0);
+    CHECK(runtime_dispatch_builtin(&g_cpu, 0xF000, 0xDFFF) == 0);
+    CHECK(g_cpu.sp == sp0);
+
+    /* Built-in software INTs invoked through int_handler. */
+    clear_cpu_regs();
+    g_cpu.ax = 0x2400;
+    call_int(0x24);
+    CHECK(g_cpu.al == 3);
+    g_cpu.halted = 0;
+    call_int(0x03);
+    CHECK(g_cpu.halted == 1);
+    g_cpu.halted = 0;
+
+    /* Counters and guest-installed software INT dispatch frame. */
+    before = sim_int_calls(0x61);
+    ivt_write_direct(0x61, 0x1234, 0x5678);
+    reset_dispatch();
+    clear_cpu_regs();
+    g_cpu.ax = 0x1111; g_cpu.bx = 0x2222; g_cpu.cx = 0x3333; g_cpu.dx = 0x4444;
+    g_cpu.cs = 0x3333; g_cpu.ds = 0x4444; g_cpu.flags = 0x0202;
+    g_cpu.ss = 0x8000; g_cpu.sp = 0x2000;
+    call_int(0x61);
+    CHECK(sim_int_calls(0x61) == before + 1);
+    CHECK(g_disp_count == 1 && g_disp_seg == 0x1234 && g_disp_off == 0x5678);
+    CHECK(g_disp_ax == 0x1111 && g_disp_bx == 0x2222 &&
+          g_disp_cx == 0x3333 && g_disp_dx == 0x4444);
+    CHECK(g_disp_flags == 0x0002); /* IF cleared on handler entry */
+    CHECK(g_disp_if_violations == 0);
+    CHECK(g_disp_sp == 0x1FFA);
+    CHECK(g_disp_frame_ip == 0xFFFF);
+    CHECK(g_disp_frame_cs == 0x3333);
+    CHECK(g_disp_frame_flags == 0x0202);
+    CHECK(g_cpu.sp == 0x1FFA); /* handler frame stays for lifted iret */
+
+    /* Void IVT entry falls back to built-in service handling. */
+    for (int i = 0; i < 4; i++) lowmem_write8(&g_cpu, 0x62 * 4 + (uint32_t)i, 0);
+    clear_cpu_regs();
+    g_cpu.ax = 0x9900;
+    call_int(0x62);
+    CHECK(!g_cpu.halted);
+}
+
+static void test_keyboard_irq_and_int16(void)
+{
+    uint8_t v = 0;
+
+    /* Start from a fresh low-memory image for clean BDA ring/IVT/shift flags. */
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    reset_dispatch();
+
+    /* Default vector 09 = built-in F000:E009: make pushes into BDA ring, break
+       only updates flags. CPU state is restored around the IRQ. */
+    queue_key(0x1E61); /* 'a' make */
+    queue_key(0x9E00); /* 'a' break */
+    g_cpu.ax = 0x1234; g_cpu.bx = 0x5678; g_cpu.cx = 0x9ABC; g_cpu.dx = 0xDEF0;
+    g_cpu.cs = 0x1000; g_cpu.ds = 0x2000; g_cpu.es = 0x2000;
+    g_cpu.ss = 0x8000; g_cpu.sp = 0x1000; g_cpu.flags = 0x0202;
+    recomp_enter("fn_kbd_test");
+    CHECK(g_keyq_head == g_keyq_tail);
+    CHECK(port_in8(&g_cpu, 0x60) == 0x9E); /* last injected scancode */
+    CHECK(g_cpu.ax == 0x1234 && g_cpu.bx == 0x5678 && g_cpu.cx == 0x9ABC &&
+          g_cpu.dx == 0xDEF0 && g_cpu.cs == 0x1000 && g_cpu.sp == 0x1000 &&
+          g_cpu.flags == 0x0202);
+    CHECK(lowmem_read8(&g_cpu, 0x41A, &v) == 1 && v == 0x1E); /* head */
+    CHECK(lowmem_read8(&g_cpu, 0x41C, &v) == 1 && v == 0x20); /* tail */
+    CHECK(lowmem_read8(&g_cpu, 0x41E, &v) == 1 && v == 0x61); /* ascii */
+    CHECK(lowmem_read8(&g_cpu, 0x41F, &v) == 1 && v == 0x1E); /* scan */
+
+    /* INT 16h peek/pop/status. */
+    clear_cpu_regs();
+    g_cpu.ax = 0x0100;
+    call_int(0x16);
+    CHECK(!(g_cpu.flags & FLAG_ZF));
+    CHECK(g_cpu.ax == 0x1E61);
+    g_cpu.ax = 0x0100; /* peek does not consume */
+    call_int(0x16);
+    CHECK(g_cpu.ax == 0x1E61);
+    g_cpu.ax = 0x0000;
+    call_int(0x16);
+    CHECK(!(g_cpu.flags & FLAG_ZF) && g_cpu.ax == 0x1E61);
+    g_cpu.ax = 0x0100;
+    call_int(0x16);
+    CHECK((g_cpu.flags & FLAG_ZF) != 0 && g_cpu.ax == 0);
+    /* AH=11h peek and AH=10h pop behave like 01h/00h. */
+    queue_key(0x3062);
+    g_cpu.ax = 0x1100;
+    call_int(0x16);
+    CHECK(!(g_cpu.flags & FLAG_ZF) && g_cpu.ax == 0x3062);
+    g_cpu.ax = 0x1000;
+    call_int(0x16);
+    CHECK(g_cpu.ax == 0x3062);
+    /* AH=00h with only a host-queued key goes through INT 09h first. */
+    queue_key(0x1C0D);
+    g_cpu.ax = 0x0000;
+    call_int(0x16);
+    CHECK(g_cpu.ax == 0x1C0D);
+    CHECK(g_unexpected_wait_key == 0);
+
+    /* Modifier/shift flags at 0040:0417 and lock toggles. */
+    queue_key(0x2A00); /* left shift make */
+    recomp_enter("fn_mod1");
+    lowmem_read8(&g_cpu, 0x417, &v);
+    CHECK(v == 0x02);
+    g_cpu.ax = 0x0100; /* modifier is not in key ring */
+    call_int(0x16);
+    CHECK((g_cpu.flags & FLAG_ZF) != 0);
+    queue_key(0x3600); /* right shift make */
+    recomp_enter("fn_mod2");
+    lowmem_read8(&g_cpu, 0x417, &v);
+    CHECK(v == 0x03);
+    queue_key(0xAA00); /* left shift break */
+    recomp_enter("fn_mod3");
+    lowmem_read8(&g_cpu, 0x417, &v);
+    CHECK(v == 0x01);
+    queue_key(0xB600); /* right shift break */
+    recomp_enter("fn_mod4");
+    lowmem_read8(&g_cpu, 0x417, &v);
+    CHECK(v == 0x00);
+    queue_key(0x1D00); queue_key(0x3800); queue_key(0x4600); queue_key(0x4500);
+    recomp_enter("fn_mod5");
+    lowmem_read8(&g_cpu, 0x417, &v);
+    CHECK(v == 0x3C); /* ctrl+alt+scroll+num */
+    queue_key(0x3A00); /* caps make toggles */
+    recomp_enter("fn_mod6");
+    lowmem_read8(&g_cpu, 0x417, &v);
+    CHECK(v == 0x7C);
+    queue_key(0xBA00); /* caps break does not toggle */
+    recomp_enter("fn_mod7");
+    lowmem_read8(&g_cpu, 0x417, &v);
+    CHECK(v == 0x7C);
+    queue_key(0x3A00); /* toggle off */
+    recomp_enter("fn_mod8");
+    lowmem_read8(&g_cpu, 0x417, &v);
+    CHECK(v == 0x3C);
+    queue_key(0x5200); /* insert toggles bit 0x80 */
+    recomp_enter("fn_mod9");
+    queue_key(0xD200); /* break leaves unlock state unchanged */
+    recomp_enter("fn_mod10");
+    lowmem_read8(&g_cpu, 0x417, &v);
+    CHECK(v == 0xBC);
+    g_cpu.ax = 0x0200;
+    call_int(0x16);
+    CHECK(g_cpu.al == 0xBC);
+    g_cpu.ax = 0x1200;
+    call_int(0x16);
+    CHECK(g_cpu.al == (0xBC & 0x73));
+    /* Clear modifier flags for clarity. */
+    for (int i = 0; i < 4; i++) {
+        queue_key(0x1D80); queue_key(0xB880); queue_key(0xC680); queue_key(0xC580);
+    }
+    recomp_enter("fn_mod11");
+
+    /* Guest INT 09h hook dispatch: IF cleared, real frame, chaining through
+       runtime_dispatch_builtin(F000:E009) inserts the key. */
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    reset_dispatch();
+    ivt_write_direct(0x09, 0x1234, 0x5678);
+    g_disp_chain_kbd_builtin = 1;
+    queue_key(0x3062); /* 'b' make */
+    queue_key(0xB000); /* 'b' break */
+    clear_cpu_regs();
+    g_cpu.cs = 0x2222; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000; g_cpu.flags = 0x0202;
+    recomp_enter("fn_kbd_guest");
+    CHECK(g_disp_count == 2);
+    CHECK(g_disp_seg == 0x1234 && g_disp_off == 0x5678);
+    CHECK(g_disp_if_violations == 0);
+    CHECK(g_disp_flags == 0x0002);
+    CHECK(g_disp_frame_ip == 0xFFFF);
+    CHECK(g_disp_frame_cs == 0x2222);
+    CHECK(g_disp_frame_flags == 0x0202);
+    CHECK(g_cpu.sp == 0x1000 && g_cpu.cs == 0x2222 && g_cpu.flags == 0x0202);
+    g_cpu.ax = 0x0100;
+    call_int(0x16);
+    CHECK(!(g_cpu.flags & FLAG_ZF) && g_cpu.ax == 0x3062);
+
+    /* INT 21h console status (0Bh), no-echo char input (08h), buffered input
+       (0Ah), and multiple queued keys in order. */
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    reset_dispatch();
+    queue_key(0x1E61);
+    g_cpu.ax = 0x0B00;
+    call_int(0x21);
+    CHECK(g_cpu.al == 0xFF);
+    g_cpu.ax = 0x0B00;
+    call_int(0x21);
+    CHECK(g_cpu.al == 0xFF); /* still buffered */
+    g_cpu.ax = 0x0800;
+    call_int(0x21);
+    CHECK(g_cpu.al == 0x61);
+    g_cpu.ax = 0x0B00;
+    call_int(0x21);
+    CHECK(g_cpu.al == 0x00);
+    queue_key(0x3062);
+    g_cpu.ax = 0x0A00;
+    g_cpu.ds = 0x2000;
+    g_cpu.dx = 0x0500;
+    mem_write8(&g_cpu, 0x2000, 0x0500, 16);
+    call_int(0x21);
+    CHECK(get_u8(0x2000, 0x0501) == 0x01);
+    CHECK(get_u8(0x2000, 0x0502) == 0x62);
+    CHECK(get_u8(0x2000, 0x0503) == 0x0D);
+    clear_keys();
+    queue_key(0x2D78); /* 'x' */
+    queue_key(0x1579); /* 'y' */
+    recomp_enter("fn_keys2");
+    g_cpu.ax = 0x0100;
+    call_int(0x16);
+    CHECK(g_cpu.ax == 0x2D78);
+    g_cpu.ax = 0x0000;
+    call_int(0x16);
+    CHECK(g_cpu.ax == 0x2D78);
+    g_cpu.ax = 0x0000;
+    call_int(0x16);
+    CHECK(g_cpu.ax == 0x1579);
+    CHECK(g_unexpected_wait_key == 0);
+}
+
+/* ---- DOS file/find tests ------------------------------------------------ */
+static void test_dos_files(void)
+{
+    const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");
+    char path[512];
+    uint16_t h = 0, h2 = 0;
+    uint8_t buf[128];
+    size_t n = 0;
+
+    CHECK(game_dir != NULL && *game_dir);
+    if (!game_dir) game_dir = "game";
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+
+    /* Read-only game fixture sanity (runner creates these). */
+    snprintf(path, sizeof path, "%s/GAMEDATA.DAT", game_dir);
+    CHECK(host_read_file(path, buf, sizeof buf, &n) && n == 16 &&
+          memcmp(buf, "FROMGAME-CONTENT", 16) == 0);
+    snprintf(path, sizeof path, "%s/GAMEONLY.TXT", game_dir);
+    CHECK(host_read_file(path, buf, sizeof buf, &n) && n == 18 &&
+          memcmp(buf, "GAME-ONLY-SENTINEL", 18) == 0);
+    snprintf(path, sizeof path, "%s/DELME.TXT", game_dir);
+    CHECK(host_read_file(path, buf, sizeof buf, &n) && n == 20 &&
+          memcmp(buf, "GAME-DELETE-SENTINEL", 20) == 0);
+    snprintf(path, sizeof path, "%s/snap1.pcx", game_dir);
+    CHECK(host_read_file(path, buf, sizeof buf, &n) && n == 19 &&
+          memcmp(buf, "SNAP1-GAME-SENTINEL", 19) == 0);
+
+    /* Handle create/write/seek/read/close lifecycle. */
+    CHECK(dos_create_file("rwtest.dat", &h) == 0 && h == 5);
+    CHECK(dos_write_file(h, "0123456789ABCDEF", 16) == 16);
+    CHECK(dos_seek_file(h, 0, 4) == 4);
+    CHECK(dos_read_file(h, 0x0210, 4) == 4);
+    CHECK(memcmp(g_mem + seg_off(0x2000, 0x0210), "4567", 4) == 0);
+    CHECK(dos_seek_file(h, 1, 2) == 10);
+    CHECK(dos_read_file(h, 0x0210, 2) == 2);
+    CHECK(memcmp(g_mem + seg_off(0x2000, 0x0210), "AB", 2) == 0);
+    CHECK(dos_seek_file(h, 2, -4) == 12);
+    CHECK(dos_read_file(h, 0x0210, 4) == 4);
+    CHECK(memcmp(g_mem + seg_off(0x2000, 0x0210), "CDEF", 4) == 0);
+    CHECK(dos_read_file(h, 0x0210, 4) == 0); /* EOF success with 0 bytes */
+    CHECK(dos_seek_file(h, 0, 0x00010000L) == 0x00010000L);
+    CHECK(dos_seek_file(h, 0, 0) == 0);
+    CHECK(dos_close_file(h) == 0);
+    CHECK(host_read_file("rwtest.dat", buf, sizeof buf, &n) && n == 16 &&
+          memcmp(buf, "0123456789ABCDEF", 16) == 0);
+    CHECK(dos_open_file("rwtest.dat", 0, &h) == 0 && h == 5);
+    CHECK(dos_close_file(h) == 0);
+    /* invalid handle seek fails with AX=6 */
+    g_cpu.ax = 0x4200;
+    g_cpu.al = 0;
+    g_cpu.bx = 0x0100;
+    g_cpu.cx = 0;
+    g_cpu.dx = 0;
+    call_int(0x21);
+    CHECK(dos_cf() && g_cpu.ax == 6);
+
+    /* Unbuffered writes are visible to another reader before DOS close. */
+    CHECK(dos_create_file("tail.dat", &h) == 0);
+    CHECK(dos_write_file(h, "TAIL-BYTES", 10) == 10);
+    CHECK(host_read_file("tail.dat", buf, sizeof buf, &n) && n == 10 &&
+          memcmp(buf, "TAIL-BYTES", 10) == 0);
+    CHECK(dos_close_file(h) == 0);
+    CHECK(host_file_size("tail.dat") == 10);
+
+    /* File handle table: 35 slots from 5..39, then AX=4 failure; reuse. */
+    CHECK(dos_create_write_close("many.tmp", "x", 1) == 0);
+    {
+        uint16_t handles[35];
+        int ok = 1;
+        for (int i = 0; i < 35; i++) {
+            if (dos_open_file("many.tmp", 0, &handles[i]) != 0 ||
+                handles[i] != (uint16_t)(5 + i)) {
+                ok = 0;
+                break;
+            }
+        }
+        CHECK(ok);
+        CHECK(dos_open_file("many.tmp", 0, &h2) != 0);
+        CHECK(dos_cf() && g_cpu.ax == 4);
+        if (ok) {
+            int close_ok = 1;
+            for (int i = 0; i < 35; i++)
+                if (dos_close_file(handles[i]) != 0) close_ok = 0;
+            CHECK(close_ok);
+        }
+        CHECK(dos_open_file("many.tmp", 0, &h) == 0 && h == 5);
+        CHECK(dos_close_file(h) == 0);
+    }
+
+    /* Safe write isolation: drive/absolute/traversal paths reduce to cwd
+       basename, never escape the process cwd. */
+    CHECK(dos_create_write_close("..\\escape.dat", "ESC", 3) == 0);
+    CHECK(host_read_file("escape.dat", buf, sizeof buf, &n) && n == 3 &&
+          memcmp(buf, "ESC", 3) == 0);
+    CHECK(!host_file_exists("../escape.dat"));
+    CHECK(dos_create_write_close("C:\\FAKE\\DIR\\save.pla", "SAVE", 4) == 0);
+    CHECK(host_read_file("save.pla", buf, sizeof buf, &n) && n == 4 &&
+          memcmp(buf, "SAVE", 4) == 0);
+    CHECK(dos_create_write_close("C:drive.dat", "DRV", 3) == 0);
+    CHECK(host_read_file("drive.dat", buf, sizeof buf, &n) && n == 3 &&
+          memcmp(buf, "DRV", 3) == 0);
+    CHECK(dos_create_write_close("/abs.dat", "ABS", 3) == 0);
+    CHECK(host_read_file("abs.dat", buf, sizeof buf, &n) && n == 3 &&
+          memcmp(buf, "ABS", 3) == 0);
+    CHECK(dos_create_write_close("sub/../nested.dat", "NEST", 4) == 0);
+    CHECK(host_read_file("nested.dat", buf, sizeof buf, &n) && n == 4 &&
+          memcmp(buf, "NEST", 4) == 0);
+
+    /* Read-only open fallback order: cwd first, then game dir; drive-qualified
+       read names resolve in the game dir; write-intent opens stay cwd-only. */
+    CHECK(dos_open_file("GAMEDATA.DAT", 0, &h) == 0);
+    memset(buf, 0, sizeof buf);
+    CHECK(dos_read_file(h, 0x0210, 16) == 16);
+    CHECK(memcmp(g_mem + seg_off(0x2000, 0x0210), "FROMGAME-CONTENT", 16) == 0);
+    CHECK(dos_close_file(h) == 0);
+
+    CHECK(dos_create_write_close("GAMEDATA.DAT", "FROMCWD-CONTENT", 15) == 0);
+    CHECK(dos_open_file("GAMEDATA.DAT", 0, &h) == 0);
+    CHECK(dos_read_file(h, 0x0210, 15) == 15);
+    CHECK(memcmp(g_mem + seg_off(0x2000, 0x0210), "FROMCWD-CONTENT", 15) == 0);
+    CHECK(dos_close_file(h) == 0);
+    CHECK(dos_delete_file("GAMEDATA.DAT") == 0);
+    CHECK(!host_file_exists("GAMEDATA.DAT"));
+    CHECK(dos_open_file("C:\\SOMEWHERE\\GAMEDATA.DAT", 0, &h) == 0);
+    CHECK(dos_read_file(h, 0x0210, 16) == 16);
+    CHECK(memcmp(g_mem + seg_off(0x2000, 0x0210), "FROMGAME-CONTENT", 16) == 0);
+    CHECK(dos_close_file(h) == 0);
+
+    CHECK(dos_open_file("GAMEONLY.TXT", 1, &h) != 0);
+    CHECK(dos_cf() && g_cpu.ax == 2);
+    CHECK(dos_open_file("C:\\X\\GAMEONLY.TXT", 1, &h) != 0);
+    CHECK(dos_cf() && g_cpu.ax == 2);
+    CHECK(dos_open_file("GAMEONLY.TXT", 2, &h) == 0);
+    CHECK(dos_read_file(h, 0x0210, 18) == 18);
+    CHECK(memcmp(g_mem + seg_off(0x2000, 0x0210), "GAME-ONLY-SENTINEL", 18) == 0);
+    CHECK(dos_close_file(h) == 0);
+    CHECK(dos_open_file("doesnotexist.dat", 2, &h) != 0);
+    CHECK(dos_cf() && g_cpu.ax == 2);
+    snprintf(path, sizeof path, "%s/GAMEONLY.TXT", game_dir);
+    CHECK(host_read_file(path, buf, sizeof buf, &n) && n == 18 &&
+          memcmp(buf, "GAME-ONLY-SENTINEL", 18) == 0);
+
+    /* Delete isolation: removes only cwd basename; missing game file fails. */
+    CHECK(dos_create_write_close("DELME.TXT", "CWD", 3) == 0);
+    CHECK(dos_delete_file("DELME.TXT") == 0);
+    CHECK(!host_file_exists("DELME.TXT"));
+    snprintf(path, sizeof path, "%s/DELME.TXT", game_dir);
+    CHECK(host_read_file(path, buf, sizeof buf, &n) && n == 20 &&
+          memcmp(buf, "GAME-DELETE-SENTINEL", 20) == 0);
+    CHECK(dos_create_write_close("DELME.TXT", "CWD", 3) == 0);
+    CHECK(dos_delete_file("..\\game\\DELME.TXT") == 0);
+    CHECK(!host_file_exists("DELME.TXT"));
+    CHECK(host_read_file(path, buf, sizeof buf, &n) && n == 20 &&
+          memcmp(buf, "GAME-DELETE-SENTINEL", 20) == 0);
+    CHECK(dos_delete_file("C:\\NO\\GAMEONLY.TXT") != 0);
+    CHECK(dos_cf() && g_cpu.ax == 2);
+    CHECK(!host_file_exists("GAMEONLY.TXT"));
+    snprintf(path, sizeof path, "%s/GAMEONLY.TXT", game_dir);
+    CHECK(host_read_file(path, buf, sizeof buf, &n) && n == 18 &&
+          memcmp(buf, "GAME-ONLY-SENTINEL", 18) == 0);
+    CHECK(dos_delete_file("missing.tmp") != 0 && dos_cf() && g_cpu.ax == 2);
+    CHECK(dos_create_write_close("snap1.pcx", "CWD-SNAP", 8) == 0);
+    CHECK(dos_delete_file("..\\game\\snap1.pcx") == 0);
+    CHECK(!host_file_exists("snap1.pcx"));
+    snprintf(path, sizeof path, "%s/snap1.pcx", game_dir);
+    CHECK(host_read_file(path, buf, sizeof buf, &n) && n == 19 &&
+          memcmp(buf, "SNAP1-GAME-SENTINEL", 19) == 0);
+
+    /* Find first/next: cwd-only, case-insensitive wildcards, sorted DTA. */
+    CHECK(host_write_file("ft_alpha.txt", "AAA", 3));
+    CHECK(host_write_file("ft_beta.txt", "BBBBB", 5));
+    CHECK(host_write_file("ft_gamma.dat", "GGGGGGG", 7));
+    CHECK(host_write_file("foo.bin", "ZZ", 2));
+    dos_set_dta(0x2500, 0x0100);
+    g_cpu.ax = 0x2F00;
+    call_int(0x21);
+    CHECK(g_cpu.bx == 0x0100 && g_cpu.es == 0x2500);
+    CHECK(dos_find_first("ft_*.txt") == 0);
+    {
+        char name[32];
+        uint8_t attr;
+        uint16_t sz;
+        read_guest_cstr(0x2500, 0x011E, name, sizeof name);
+        CHECK(strcmp(name, "FT_ALPHA.TXT") == 0);
+        CHECK(rd16le(&g_mem[seg_off(0x2500, 0x011A)]) == 3);
+        attr = get_u8(0x2500, 0x0115);
+        CHECK(attr == 0);
+        sz = 0;
+        for (int i = 0; i < 4; i++)
+            if (get_u8(0x2500, (uint16_t)(0x0116 + i)) != 0) sz = 1;
+        CHECK(sz == 0);
+        CHECK(dos_find_next() == 0);
+        read_guest_cstr(0x2500, 0x011E, name, sizeof name);
+        CHECK(strcmp(name, "FT_BETA.TXT") == 0);
+        CHECK(rd16le(&g_mem[seg_off(0x2500, 0x011A)]) == 5);
+        CHECK(dos_find_next() != 0 && dos_cf() && g_cpu.ax == 18);
+    }
+    CHECK(dos_find_first("FT_A*.*") == 0);
+    {
+        char name[32];
+        read_guest_cstr(0x2500, 0x011E, name, sizeof name);
+        CHECK(strcmp(name, "FT_ALPHA.TXT") == 0);
+        CHECK(dos_find_next() != 0);
+    }
+    CHECK(dos_find_first("ft_*") == 0);
+    {
+        char name[32];
+        int count = 0;
+        const char *expect[3] = { "FT_ALPHA.TXT", "FT_BETA.TXT", "FT_GAMMA.DAT" };
+        do {
+            read_guest_cstr(0x2500, 0x011E, name, sizeof name);
+            CHECK(count < 3 && strcmp(name, expect[count]) == 0);
+            if (count == 2)
+                CHECK(rd16le(&g_mem[seg_off(0x2500, 0x011A)]) == 7);
+            count++;
+        } while (dos_find_next() == 0);
+        CHECK(count == 3 && dos_cf() && g_cpu.ax == 18);
+    }
+    CHECK(dos_find_first("nomatch_zzz.*") != 0 && dos_cf() && g_cpu.ax == 18);
+    CHECK(dos_find_next() != 0);
+    /* game-dir-only file is not visible through cwd find */
+    CHECK(dos_find_first("GAMEONLY.TXT") != 0 && dos_cf() && g_cpu.ax == 18);
+
+    /* DOS terminate closes all handles and keeps unbuffered tail bytes. */
+    {
+        jmp_buf jb;
+        static const char tail_data[] = "TERM-TAIL";
+        uint16_t th = 0;
+        int reached = 0;
+        sim_set_exit_jmp(&jb);
+        if (setjmp(jb) == 0) {
+            CHECK(dos_create_file("term.dat", &th) == 0);
+            CHECK(dos_write_file(th, tail_data, sizeof tail_data - 1) ==
+                  (long)(sizeof tail_data - 1));
+            g_cpu.ax = (uint16_t)(0x4C00 | 7);
+            call_int(0x21);
+        } else {
+            reached = 1;
+        }
+        CHECK(reached == 1);
+        CHECK(g_sim_exit_active == 1);
+        CHECK(g_sim_exit_code == 7);
+        CHECK(g_cpu.halted == 1);
+        CHECK(host_read_file("term.dat", buf, sizeof buf, &n) &&
+              n == sizeof tail_data - 1 &&
+              memcmp(buf, tail_data, sizeof tail_data - 1) == 0);
+        sim_set_exit_jmp(NULL);
+        g_sim_exit_active = 0;
+        g_cpu.halted = 0;
+        CHECK(dos_open_file("term.dat", 0, &h) == 0 && h == 5);
+        CHECK(dos_close_file(h) == 0);
+    }
+}
+
+/* ---- mouse / geometry tests -------------------------------------------- */
+static uint16_t mouse_call(uint16_t ax, uint16_t bx, uint16_t cx, uint16_t dx)
+{
+    g_cpu.ax = ax;
+    g_cpu.bx = bx;
+    g_cpu.cx = cx;
+    g_cpu.dx = dx;
+    call_int(0x33);
+    return g_cpu.ax;
+}
+
+static void test_ui_geometry(void)
+{
+    int cw = 0, ch = 0, gx = 0, gy = 0;
+
+    ui_target_client_size_for(640, 350, 1920, 1080, &cw, &ch);
+    CHECK(cw == 1280 && ch == 700);
+    ui_target_client_size_for(720, 348, 1920, 1080, &cw, &ch);
+    CHECK(cw == 1440 && ch == 696);
+    ui_target_client_size_for(720, 348, 1440, 696, &cw, &ch);
+    CHECK(cw == 1440 && ch == 696);
+    ui_target_client_size_for(720, 348, 1439, 696, &cw, &ch);
+    CHECK(cw == 720 && ch == 348);
+    ui_target_client_size_for(720, 348, 1440, 695, &cw, &ch);
+    CHECK(cw == 720 && ch == 348);
+    ui_target_client_size_for(640, 480, 1280, 960, &cw, &ch);
+    CHECK(cw == 1280 && ch == 960);
+    ui_target_client_size_for(640, 480, 1280, 959, &cw, &ch);
+    CHECK(cw == 640 && ch == 480);
+    ui_target_client_size_for(320, 200, 640, 400, &cw, &ch);
+    CHECK(cw == 640 && ch == 400);
+    ui_target_client_size_for(320, 200, 639, 400, &cw, &ch);
+    CHECK(cw == 320 && ch == 200);
+    ui_target_client_size_for(0, 0, 0, 0, &cw, &ch);
+    CHECK(cw == 1280 && ch == 700);
+    ui_target_client_size_for(-1, -5, 0, 0, &cw, &ch);
+    CHECK(cw == 1280 && ch == 700);
+    ui_target_client_size_for(640, 350, 100, 100, &cw, &ch);
+    CHECK(cw == 640 && ch == 350);
+    ui_target_client_size_for(640, 350, 0, 0, NULL, NULL);
+
+    gx = gy = -1;
+    CHECK(ui_map_client_point(0, 0, 1280, 700, 640, 350, &gx, &gy) == 1);
+    CHECK(gx == 0 && gy == 0);
+    CHECK(ui_map_client_point(1279, 699, 1280, 700, 640, 350, &gx, &gy) == 1);
+    CHECK(gx == 639 && gy == 349);
+    CHECK(ui_map_client_point(640, 350, 1280, 700, 640, 350, &gx, &gy) == 1);
+    CHECK(gx == 320 && gy == 175);
+    /* resized windows: integer floor mapping stays inside 0..639/0..349 */
+    CHECK(ui_map_client_point(240, 131, 480, 263, 640, 350, &gx, &gy) == 1);
+    CHECK(gx == 320 && gy == 174);
+    CHECK(ui_map_client_point(479, 262, 480, 263, 640, 350, &gx, &gy) == 1);
+    CHECK(gx == 638 && gy == 348);
+    CHECK(ui_map_client_point(480, 262, 960, 525, 640, 350, &gx, &gy) == 1);
+    CHECK(gx == 320 && gy == 174);
+    CHECK(ui_map_client_point(959, 524, 960, 525, 640, 350, &gx, &gy) == 1);
+    CHECK(gx == 639 && gy == 349);
+    gx = 77; gy = 88;
+    CHECK(ui_map_client_point(10, 10, 0, 700, 640, 350, &gx, &gy) == 0);
+    CHECK(gx == 77 && gy == 88);
+    CHECK(ui_map_client_point(10, 10, 1280, 0, 640, 350, &gx, &gy) == 0);
+    CHECK(ui_map_client_point(10, 10, 1280, 700, 0, 350, &gx, &gy) == 0);
+    CHECK(gx == 77 && gy == 88);
+}
+
+static void test_mouse_int33(void)
+{
+    test_ui_geometry();
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    reset_dispatch();
+
+    /* Reset defaults to 2 buttons and 640x200 device range. Host coordinates
+       are 640x350 UI pixels mapped into the active device range. */
+    g_host_mx = 320; g_host_my = 175; g_host_mb = 0;
+    CHECK(mouse_call(0x0000, 0, 0, 0) == 0xFFFF);
+    CHECK(g_cpu.bx == 2);
+    mouse_call(0x0003, 0, 0, 0);
+    CHECK(g_cpu.bx == 0 && g_cpu.cx == 320 && g_cpu.dx == 100);
+
+    /* Set ranges 100..500 x 50..250; mapping scales and clamps. */
+    mouse_call(0x0007, 0, 100, 500);
+    mouse_call(0x0008, 0, 50, 250);
+    g_host_mx = 320; g_host_my = 175; g_host_mb = 0;
+    mouse_call(0x0003, 0, 0, 0);
+    CHECK(g_cpu.cx == 300 && g_cpu.dx == 150);
+    g_host_mx = -100; g_host_my = -100;
+    mouse_call(0x0003, 0, 0, 0);
+    CHECK(g_cpu.cx == 100 && g_cpu.dx == 50);
+    g_host_mx = 1000; g_host_my = 1000;
+    mouse_call(0x0003, 0, 0, 0);
+    CHECK(g_cpu.cx == 500 && g_cpu.dx == 250);
+
+    /* Reset ranges again; motion counters (AX=0Bh) report deltas. */
+    g_host_mx = 320; g_host_my = 175; g_host_mb = 0;
+    mouse_call(0x0000, 0, 0, 0);
+    g_host_mx = 100; g_host_my = 100;
+    mouse_call(0x000B, 0, 0, 0); /* establishes baseline */
+    g_host_mx = 150; g_host_my = 120;
+    mouse_call(0x000B, 0, 0, 0);
+    CHECK((int16_t)g_cpu.cx == 50 && (int16_t)g_cpu.dx == 11);
+    mouse_call(0x000B, 0, 0, 0);
+    CHECK((int16_t)g_cpu.cx == 0 && (int16_t)g_cpu.dx == 0);
+    g_host_mx = 50; g_host_my = 60;
+    mouse_call(0x000B, 0, 0, 0);
+    CHECK((int16_t)g_cpu.cx == -100 && (int16_t)g_cpu.dx == -34);
+
+    /* Press/release counters for left and right buttons. */
+    g_host_mx = 100; g_host_my = 50; g_host_mb = 0;
+    mouse_call(0x0003, 0, 0, 0);
+    g_host_mb = 1;
+    CHECK(mouse_call(0x0005, 0, 0, 0) == 1);
+    CHECK(g_cpu.bx == 1 && g_cpu.cx == 100 && g_cpu.dx == 28);
+    CHECK(mouse_call(0x0005, 0, 0, 0) == 1);
+    CHECK(g_cpu.bx == 0);
+    g_host_mb = 0;
+    CHECK(mouse_call(0x0006, 0, 0, 0) == 0);
+    CHECK(g_cpu.bx == 1 && g_cpu.cx == 100 && g_cpu.dx == 28);
+    CHECK(mouse_call(0x0006, 0, 0, 0) == 0);
+    CHECK(g_cpu.bx == 0);
+    g_host_mb = 2;
+    CHECK(mouse_call(0x0005, 1, 0, 0) == 2);
+    CHECK(g_cpu.bx == 1);
+    CHECK(mouse_call(0x0005, 1, 0, 0) == 2);
+    CHECK(g_cpu.bx == 0);
+    g_host_mb = 0;
+    CHECK(mouse_call(0x0006, 1, 0, 0) == 0);
+    CHECK(g_cpu.bx == 1);
+    CHECK(mouse_call(0x0006, 1, 0, 0) == 0);
+    CHECK(g_cpu.bx == 0);
+
+    /* AX=0Ch user callback via recomp_enter/mouse_poll_callbacks: event mask
+       filtering, button/move events and AX/BX/CX/DX payload. */
+    g_host_mx = 100; g_host_my = 50; g_host_mb = 0;
+    mouse_call(0x0000, 0, 0, 0);
+    mouse_call(0x0003, 0, 0, 0);
+    g_cpu.es = 0x1692;
+    mouse_call(0x000C, 0, 0x0007, 0x0483);
+    reset_dispatch();
+    g_cpu.ax = 0xAAAA; g_cpu.bx = 0xBBBB; g_cpu.cx = 0xCCCC; g_cpu.dx = 0xDDDD;
+    g_cpu.cs = 0x1000; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000; g_cpu.flags = 0x0202;
+    recomp_enter("fn_cb_init"); /* initializes callback baseline, no event */
+    CHECK(g_disp_count == 0);
+    g_host_mx = 120; g_host_my = 60; g_host_mb = 1;
+    recomp_enter("fn_cb1");
+    CHECK(g_disp_count == 1);
+    CHECK(g_disp_seg == 0x1692 && g_disp_off == 0x0483);
+    CHECK(g_disp_ax == 0x0003); /* move|left press */
+    CHECK(g_disp_bx == 1);
+    CHECK(g_disp_cx == 120 && g_disp_dx == 34);
+    CHECK(g_cpu.ax == 0xAAAA && g_cpu.bx == 0xBBBB && g_cpu.cx == 0xCCCC &&
+          g_cpu.dx == 0xDDDD && g_cpu.cs == 0x1000 && g_cpu.sp == 0x1000 &&
+          g_cpu.flags == 0x0202);
+    recomp_enter("fn_cb2"); /* same state: no event */
+    CHECK(g_disp_count == 1);
+    g_host_mb = 0;
+    recomp_enter("fn_cb3");
+    CHECK(g_disp_count == 2 && g_disp_ax == 0x0004); /* left release */
+    CHECK(g_disp_bx == 0 && g_disp_cx == 120 && g_disp_dx == 34);
+    g_host_mx = 130;
+    recomp_enter("fn_cb4");
+    CHECK(g_disp_count == 3 && g_disp_ax == 0x0001); /* move only */
+    CHECK(g_disp_cx == 130 && g_disp_dx == 34);
+    /* Press accepted with full mask, then motion filtered out while mask=4. */
+    g_host_mb = 1;
+    recomp_enter("fn_cb5");
+    CHECK(g_disp_count == 4 && g_disp_ax == 0x0002);
+    g_cpu.es = 0x1692;
+    mouse_call(0x000C, 0, 0x0004, 0x0483);
+    g_host_mx = 140;
+    recomp_enter("fn_cb6");
+    CHECK(g_disp_count == 4); /* move filtered by mask 4 */
+    g_host_mb = 0;
+    recomp_enter("fn_cb7");
+    CHECK(g_disp_count == 5 && g_disp_ax == 0x0004);
+    CHECK(g_disp_bx == 0 && g_disp_cx == 140 && g_disp_dx == 34);
+    /* Disable callback and confirm no further dispatch. */
+    g_cpu.es = 0;
+    mouse_call(0x000C, 0, 0, 0);
+    g_host_mx = 150; g_host_mb = 1;
+    recomp_enter("fn_cb8");
+    CHECK(g_disp_count == 5);
+}
+
+/* ---- timer / tick tests ------------------------------------------------ */
+static unsigned long expected_ticks(unsigned long elapsed_ms, int scale)
+{
+    return (unsigned long)(((unsigned long long)elapsed_ms * 1193ULL *
+                            (unsigned)scale) / 65536ULL);
+}
+
+static void test_timer_ticks_and_int1a(void)
+{
+    static const struct {
+        const char *env;
+        int scale;
+        unsigned long expected_1000ms;
+    } scales[] = {
+        { "0", 1, 18 },
+        { "-5", 1, 18 },
+        { "abc", 1, 18 },
+        { "1", 1, 18 },
+        { "4", 4, 72 },
+        { "32", 32, 582 },
+        { "999", 32, 582 },
+    };
+
+    for (size_t i = 0; i < sizeof scales / sizeof scales[0]; i++) {
+        runtime_test_reset_timing();
+        set_env("SIMEARTH_TIME_SCALE", scales[i].env);
+        runtime_test_set_ms(500000UL);
+        CHECK(vga_ticks() == 0); /* establishes t0 */
+        runtime_test_set_ms(501000UL);
+        unsigned long t = vga_ticks();
+        CHECK(t == expected_ticks(1000, scales[i].scale));
+        CHECK(t == scales[i].expected_1000ms);
+    }
+    set_env("SIMEARTH_TIME_SCALE", NULL);
+
+    /* Boundary around one 18.2 Hz tick (54 ms -> 0, 55 ms -> 1 at scale 1). */
+    runtime_test_reset_timing();
+    set_env("SIMEARTH_TIME_SCALE", "1");
+    runtime_test_set_ms(500000UL);
+    CHECK(vga_ticks() == 0);
+    runtime_test_set_ms(500054UL);
+    CHECK(vga_ticks() == expected_ticks(54, 1));
+    CHECK(vga_ticks() == 0);
+    runtime_test_set_ms(500055UL);
+    CHECK(vga_ticks() == expected_ticks(55, 1));
+    CHECK(vga_ticks() == 1);
+    runtime_test_set_ms(500000UL);
+    CHECK(vga_ticks() == 0);
+
+    /* INT 1Ah returns 18.2 Hz ticks split CX:DX, AL=0; exercise high word. */
+    runtime_test_reset_timing();
+    set_env("SIMEARTH_TIME_SCALE", "1");
+    runtime_test_set_ms(500000UL);
+    clear_cpu_regs();
+    g_cpu.ax = 0x1A00;
+    call_int(0x1A);
+    CHECK(g_cpu.al == 0 && g_cpu.cx == 0 && g_cpu.dx == 0);
+    runtime_test_set_ms(4500000UL); /* +4,000,000 ms */
+    {
+        unsigned long t = expected_ticks(4000000UL, 1);
+        CHECK((t >> 16) != 0);
+        g_cpu.ax = 0x1A00;
+        call_int(0x1A);
+        CHECK(g_cpu.al == 0);
+        CHECK(g_cpu.cx == (uint16_t)(t >> 16));
+        CHECK(g_cpu.dx == (uint16_t)(t & 0xFFFF));
+    }
+    set_env("SIMEARTH_TIME_SCALE", NULL);
+}
+
+static void test_timer_irq_catchup(void)
+{
+    /* Guest INT 08h vector 2000:0300; scale 4 caps catch-up at 4*4=16 ticks. */
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    set_env("SIMEARTH_TIME_SCALE", "4");
+    runtime_test_set_ms(500000UL);
+    CHECK(vga_ticks() == 0); /* establishes g_vga_t0 */
+    ivt_write_direct(0x08, 0x2000, 0x0300);
+    reset_dispatch();
+    g_disp_timer_mode = 1;
+    g_mem[0x18000] = 0;
+    clear_cpu_regs();
+    g_cpu.ax = 0x1357; g_cpu.bx = 0x2468; g_cpu.cs = 0x1000;
+    g_cpu.ss = 0x8000; g_cpu.sp = 0x1000; g_cpu.flags = 0x0202;
+    runtime_test_set_ms(501000UL); /* +1000 ms -> 72 ticks */
+    CHECK(expected_ticks(1000, 4) == 72);
+    recomp_enter("fn_t0"); /* first poll only initializes g_timer_irq_last */
+    CHECK(g_disp_count == 0 && g_timer_disp_count == 0 && g_mem[0x18000] == 0);
+
+    runtime_test_set_ms(502000UL); /* +1000 ms -> 73 more ticks, capped to 16 */
+    CHECK(expected_ticks(2000, 4) == 145);
+    recomp_enter("fn_t1");
+    CHECK(g_disp_count == 16 && g_timer_disp_count == 16);
+    CHECK(g_disp_seg == 0x2000 && g_disp_off == 0x0300);
+    CHECK(g_disp_if_violations == 0);
+    CHECK(g_disp_flags == 0x0002);
+    CHECK(g_disp_frame_ip == 0xFFFF);
+    CHECK(g_disp_frame_cs == 0x1000);
+    CHECK(g_disp_frame_flags == 0x0202);
+    CHECK(g_mem[0x18000] == 16);
+    CHECK(g_cpu.ax == 0x1357 && g_cpu.bx == 0x2468 && g_cpu.cs == 0x1000 &&
+          g_cpu.ss == 0x8000 && g_cpu.sp == 0x1000 && g_cpu.flags == 0x0202);
+
+    recomp_enter("fn_t2"); /* same wall time -> no catch-up remainder */
+    CHECK(g_disp_count == 16 && g_timer_disp_count == 16);
+
+    runtime_test_set_ms(502055UL); /* +55 ms -> 4 more ticks at scale 4 */
+    recomp_enter("fn_t3");
+    CHECK(g_disp_count == 20 && g_timer_disp_count == 20);
+    CHECK(g_mem[0x18000] == 20);
+
+    /* scale 1 caps at 4*1=4 ticks per poll. */
+    runtime_test_reset_timing();
+    set_env("SIMEARTH_TIME_SCALE", "1");
+    runtime_test_set_ms(600000UL);
+    CHECK(vga_ticks() == 0);
+    reset_dispatch();
+    g_disp_timer_mode = 1;
+    g_mem[0x18000] = 0;
+    clear_cpu_regs();
+    g_cpu.cs = 0x1000; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000; g_cpu.flags = 0x0202;
+    runtime_test_set_ms(601000UL); /* +1000 ms -> 18 ticks */
+    CHECK(expected_ticks(1000, 1) == 18);
+    recomp_enter("fn_s0"); /* initializes g_timer_irq_last at 18 */
+    CHECK(g_disp_count == 0);
+    runtime_test_set_ms(602000UL); /* +1000 ms -> 18 more ticks, capped to 4 */
+    recomp_enter("fn_s1");
+    CHECK(g_disp_count == 4 && g_timer_disp_count == 4 && g_mem[0x18000] == 4);
+
+    /* Built-in vector 08 (F000:E008) is accepted as a no-op and does not call
+       recomp_dispatch. */
+    set_env("SIMEARTH_TIME_SCALE", "1");
+    runtime_test_reset_timing();
+    runtime_test_set_ms(700000UL);
+    CHECK(vga_ticks() == 0);
+    ivt_write_direct(0x08, 0xF000, 0xE008);
+    reset_dispatch();
+    runtime_test_set_ms(702000UL);
+    recomp_enter("fn_b0"); /* initializes last at 36, built-in no-op */
+    runtime_test_set_ms(706000UL); /* >4 ticks -> built-in no-op dispatch */
+    recomp_enter("fn_b1");
+    CHECK(g_disp_count == 0);
+    set_env("SIMEARTH_TIME_SCALE", NULL);
+    runtime_test_reset_timing();
+}
+
+/* ---- PIT / port tests -------------------------------------------------- */
+static void test_pit_and_ports(void)
+{
+    uint8_t lo, hi;
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    CHECK(port_in8(&g_cpu, 0x61) == 0x20);
+    g_spk_calls = 0; g_spk_on = -1; g_spk_freq = 0;
+
+    port_out8(&g_cpu, 0x43, 0xB6); /* PIT ch2, lobyte/hibyte, mode 3 */
+    port_out8(&g_cpu, 0x42, 0x00);
+    port_out8(&g_cpu, 0x42, 0x10); /* divisor 4096 */
+    CHECK(g_spk_calls == 1 && g_spk_on == 0 && g_spk_freq == 291);
+    port_out8(&g_cpu, 0x61, 0x23); /* gate + speaker enable */
+    CHECK(port_in8(&g_cpu, 0x61) == 0x23);
+    CHECK(g_spk_calls == 2 && g_spk_on == 1 && g_spk_freq == 291);
+    port_out8(&g_cpu, 0x42, 0x00);
+    port_out8(&g_cpu, 0x42, 0x08); /* divisor 2048 -> 582 Hz */
+    CHECK(g_spk_calls == 3 && g_spk_on == 1 && g_spk_freq == 582);
+    port_out8(&g_cpu, 0x42, 0x00);
+    port_out8(&g_cpu, 0x42, 0x00); /* divisor 0 -> 65536 -> 18 Hz */
+    CHECK(g_spk_calls == 4 && g_spk_on == 1 && g_spk_freq == 18);
+    port_out8(&g_cpu, 0x61, 0x02); /* gate on but speaker path off */
+    CHECK(g_spk_on == 0 && g_spk_freq == 18);
+    port_out8(&g_cpu, 0x61, 0x01); /* speaker path on but gate off */
+    CHECK(g_spk_on == 0);
+    port_out8(&g_cpu, 0x61, 0x03);
+    CHECK(g_spk_on == 1 && g_spk_freq == 18);
+    port_out8(&g_cpu, 0x61, 0x20);
+    CHECK(g_spk_on == 0);
+
+    /* Deterministic PIT channel 0 readback under the test clock. */
+    {
+        unsigned long long t = (unsigned long long)1000000UL * 1193182ULL / 1000ULL;
+        uint16_t expected = (uint16_t)(0xFFFFu - (uint16_t)(t & 0xFFFFu));
+        port_out8(&g_cpu, 0x43, 0x30); /* latch channel 0 */
+        lo = port_in8(&g_cpu, 0x40);
+        hi = port_in8(&g_cpu, 0x40);
+        CHECK(lo == (uint8_t)(expected & 0xFF));
+        CHECK(hi == (uint8_t)(expected >> 8));
+    }
+    CHECK(port_in8(&g_cpu, 0x64) == 0x14);
+    CHECK(port_in8(&g_cpu, 0x20) == 0 && port_in8(&g_cpu, 0x21) == 0);
+    CHECK(port_in8(&g_cpu, 0xA0) == 0 && port_in8(&g_cpu, 0xA1) == 0);
+    CHECK(port_in8(&g_cpu, 0x388) == 0 && port_in8(&g_cpu, 0x220) == 0);
+    CHECK(port_in8(&g_cpu, 0xC0) == 0);
+    port_out8(&g_cpu, 0x20, 0x20);
+    port_out8(&g_cpu, 0x21, 0xFF);
+    port_out8(&g_cpu, 0x64, 0xAA);
+    port_out8(&g_cpu, 0x388, 0x01);
+    port_out8(&g_cpu, 0x220, 0x02);
+    port_out8(&g_cpu, 0xC0, 0x03);
+    port_out8(&g_cpu, 0x42, 0x34); /* complete a half-written divisor safely */
+    port_out8(&g_cpu, 0x42, 0x12);
+    port_out8(&g_cpu, 0x999, 0x55); /* unhandled port is harmless */
+    (void)port_in8(&g_cpu, 0x999);
+}
+
+/* ---- INT 10h / video integration tests --------------------------------- */
+static void int10_set_mode(uint8_t mode)
+{
+    clear_cpu_regs();
+    g_cpu.ax = (uint16_t)mode; /* AH=00, AL=mode */
+    call_int(0x10);
+}
+
+static void test_int10_video_and_ports(void)
+{
+    uint8_t v = 0;
+
+    CHECK(init_image("selftest.rom") == 0);
+    CHECK(video_init() == 0);
+    int10_set_mode(0x10);
+    CHECK(video_get_mode() == 0x10);
+    {
+        int w = 0, h = 0;
+        video_get_size(&w, &h);
+        CHECK(w == 640 && h == 350);
+    }
+    CHECK(lowmem_read8(&g_cpu, 0x449, &v) == 1 && v == 0x10);
+    CHECK(lowmem_read8(&g_cpu, 0x44A, &v) == 1 && v == 80);
+    CHECK(lowmem_read8(&g_cpu, 0x44B, &v) == 1 && v == 0);
+
+    /* INT 10h AH=0Fh mode query, AH=12h EGA info, AH=1Ah display combo. */
+    clear_cpu_regs();
+    g_cpu.ax = 0x0F00;
+    call_int(0x10);
+    CHECK(g_cpu.al == 0x10 && g_cpu.ah == 80 && g_cpu.bh == 0);
+    clear_cpu_regs();
+    g_cpu.ax = 0x1200; g_cpu.bx = 0x0010; g_cpu.cx = 0x1234;
+    call_int(0x10);
+    CHECK(g_cpu.bh == 0 && g_cpu.bl == 3 && g_cpu.cx == 0);
+    clear_cpu_regs();
+    g_cpu.ax = 0x1A00;
+    call_int(0x10);
+    CHECK(g_cpu.al == 0x1A && g_cpu.bl == 0x08 && g_cpu.bh == 0);
+
+    /* Font info AH=11h AL=30h in mode 10h. */
+    {
+        struct { uint8_t bh; uint16_t es; uint16_t bp; uint16_t cx; uint8_t dl; } f[] = {
+            { 3, 0xC200, 0x0000, 8, 42 },
+            { 2, 0xC100, 0x0000, 14, 24 },
+            { 6, 0xC000, 0x0000, 16, 20 },
+            { 4, 0xC200, 0x0400, 8, 42 },
+            { 1, 0xC100, 0x0000, 14, 24 },
+        };
+        for (size_t i = 0; i < sizeof f / sizeof f[0]; i++) {
+            clear_cpu_regs();
+            g_cpu.ax = 0x1130;
+            g_cpu.bh = f[i].bh;
+            call_int(0x10);
+            CHECK(g_cpu.es == f[i].es && g_cpu.bp == f[i].bp &&
+                  g_cpu.cx == f[i].cx && g_cpu.dl == f[i].dl);
+        }
+    }
+
+    /* Other modes: BDA columns, sizes, and font row counts. */
+    int10_set_mode(0x12);
+    CHECK(video_get_mode() == 0x12);
+    {
+        int w = 0, h = 0;
+        video_get_size(&w, &h);
+        CHECK(w == 640 && h == 480);
+    }
+    CHECK(lowmem_read8(&g_cpu, 0x449, &v) == 1 && v == 0x12);
+    clear_cpu_regs();
+    g_cpu.ax = 0x1130; g_cpu.bh = 2;
+    call_int(0x10);
+    CHECK(g_cpu.es == 0xC100 && g_cpu.cx == 14 && g_cpu.dl == 33);
+    clear_cpu_regs();
+    g_cpu.ax = 0x0F00;
+    call_int(0x10);
+    CHECK(g_cpu.al == 0x12 && g_cpu.ah == 80);
+
+    int10_set_mode(0x0D);
+    CHECK(video_get_mode() == 0x0D);
+    {
+        int w = 0, h = 0;
+        video_get_size(&w, &h);
+        CHECK(w == 320 && h == 200);
+    }
+    CHECK(lowmem_read8(&g_cpu, 0x449, &v) == 1 && v == 0x0D);
+    CHECK(lowmem_read8(&g_cpu, 0x44A, &v) == 1 && v == 40);
+    clear_cpu_regs();
+    g_cpu.ax = 0x1130; g_cpu.bh = 3;
+    call_int(0x10);
+    CHECK(g_cpu.es == 0xC200 && g_cpu.cx == 8 && g_cpu.dl == 24);
+    clear_cpu_regs();
+    g_cpu.ax = 0x0F00;
+    call_int(0x10);
+    CHECK(g_cpu.al == 0x0D && g_cpu.ah == 40);
+
+    int10_set_mode(0x03);
+    CHECK(video_get_mode() == 0x03);
+    {
+        int w = 0, h = 0;
+        video_get_size(&w, &h);
+        CHECK(w == 720 && h == 400);
+    }
+    CHECK(lowmem_read8(&g_cpu, 0x449, &v) == 1 && v == 0x03);
+    clear_cpu_regs();
+    g_cpu.ax = 0x1130; g_cpu.bh = 1;
+    call_int(0x10);
+    CHECK(g_cpu.es == 0xC000 && g_cpu.cx == 16 && g_cpu.dl == 24);
+    /* no-op primitives / palette / write-string calls just log safely */
+    clear_cpu_regs();
+    g_cpu.ax = 0x0607; call_int(0x10);
+    g_cpu.ax = 0x1000; call_int(0x10);
+    g_cpu.ax = 0x1300; call_int(0x10);
+    g_cpu.ax = 0x1B00; call_int(0x10);
+    g_cpu.ax = 0x0C00; call_int(0x10);
+
+    /* Runtime port routing -> planar video engine via map mask/GC/mem hook. */
+    int10_set_mode(0x10);
+    port_out8(&g_cpu, 0x3C4, 0x02); port_out8(&g_cpu, 0x3C5, 0x0F);
+    port_out8(&g_cpu, 0x3CE, 0x05); port_out8(&g_cpu, 0x3CF, 0x00);
+    port_out8(&g_cpu, 0x3CE, 0x04); port_out8(&g_cpu, 0x3CF, 0x00);
+    mem_write8(&g_cpu, 0xA000, 0x0000, 0xFF); /* offset 0, all planes */
+    CHECK(mem_read8(&g_cpu, 0xA000, 0x0000) == 0xFF);
+    port_out8(&g_cpu, 0x3CE, 0x08); port_out8(&g_cpu, 0x3CF, 0xAA);
+    CHECK(port_in8(&g_cpu, 0x3CF) == 0xAA);
+    port_out8(&g_cpu, 0x3CE, 0x08); port_out8(&g_cpu, 0x3CF, 0xFF);
+    port_out8(&g_cpu, 0x3C4, 0x02); port_out8(&g_cpu, 0x3C5, 0x01);
+    mem_write8(&g_cpu, 0xA000, 0x0001, 0x80); /* plane 0, x=8 */
+    {
+        static uint8_t rgb[640 * 350 * 3];
+        video_render_rgb(&g_cpu, rgb);
+        CHECK(rgb[0] == 255 && rgb[1] == 255 && rgb[2] == 255);
+        CHECK(rgb[(7 * 3) + 0] == 255);
+        CHECK(rgb[(8 * 3) + 0] == 0 && rgb[(8 * 3) + 2] == 170);
+        CHECK(rgb[(9 * 3) + 0] == 0 && rgb[(9 * 3) + 2] == 0);
+        /* BMP snapshot path writes a valid bottom-up 24-bit 640x350 file. */
+        video_snapshot(&g_cpu, "selftest_snapshot.bmp");
+        CHECK(host_file_size("selftest_snapshot.bmp") ==
+              54 + 640 * 350 * 3);
+        uint8_t hdr[54];
+        size_t hn = 0;
+        CHECK(host_read_file("selftest_snapshot.bmp", hdr, sizeof hdr, &hn) &&
+              hn == 54);
+        CHECK(hdr[0] == 'B' && hdr[1] == 'M');
+        CHECK(rd32le(&hdr[2]) == (uint32_t)(54 + 640 * 350 * 3));
+        CHECK(rd32le(&hdr[10]) == 54 && rd32le(&hdr[14]) == 40);
+        CHECK((int32_t)rd32le(&hdr[18]) == 640);
+        CHECK((int32_t)rd32le(&hdr[22]) == 350);
+        CHECK(rd16le(&hdr[26]) == 1 && rd16le(&hdr[28]) == 24);
+        {
+            FILE *f = fopen("selftest_snapshot.bmp", "rb");
+            uint8_t px[27];
+            CHECK(f != NULL);
+            if (f) {
+                long off = 54L + (350L - 1) * 640L * 3L;
+                CHECK(fseek(f, off, SEEK_SET) == 0);
+                CHECK(fread(px, 1, sizeof px, f) == sizeof px);
+                /* top row y=0: x0..7 white, x8 blue */
+                CHECK(px[0] == 255 && px[1] == 255 && px[2] == 255);
+                CHECK(px[7 * 3 + 0] == 255 && px[7 * 3 + 1] == 255);
+                CHECK(px[8 * 3 + 0] == 170 && px[8 * 3 + 1] == 0 &&
+                      px[8 * 3 + 2] == 0);
+                fclose(f);
+            }
+            remove("selftest_snapshot.bmp");
+        }
+    }
+    {
+        uint8_t a = port_in8(&g_cpu, 0x3DA);
+        uint8_t b = port_in8(&g_cpu, 0x3DA);
+        CHECK(a != b);
+        CHECK(port_in8(&g_cpu, 0x3C5) == 0x0F);
+    }
+
+    /* Runtime routing of Hercules 3Bx ports (no INT 10h mode set). */
+    CHECK(video_init() == 0);
+    port_out8(&g_cpu, 0x3BF, 0x01);
+    CHECK(port_in8(&g_cpu, 0x3BF) == 0x01);
+    port_out8(&g_cpu, 0x3B8, 0x0A);
+    CHECK(port_in8(&g_cpu, 0x3B8) == 0x0A);
+    port_out8(&g_cpu, 0x3B4, 0x05); port_out8(&g_cpu, 0x3B5, 0x02);
+    port_out8(&g_cpu, 0x3B4, 0x05);
+    CHECK(port_in8(&g_cpu, 0x3B5) == 0x02);
+    {
+        int w = 0, h = 0;
+        video_get_size(&w, &h);
+        CHECK(w == 720 && h == 348);
+    }
+    int10_set_mode(0x10);
+}
+
+int main(void)
+{
+    const char *mz_path = "selftest.rom";
+
+    if (!write_fixture_mz(mz_path)) {
+        printf("FAIL cannot write %s\n", mz_path);
+        return 1;
+    }
+    if (init_image(mz_path) != 0) {
+        printf("FAIL sim_load_image(%s)\n", mz_path);
+        return 1;
+    }
+    {
+        const char *gd = getenv("RUNTIME_SELFTEST_GAME_DIR");
+        sim_runtime_set_game_dir((gd && *gd) ? gd : "game");
+    }
+    video_init();
+
+    test_lowmem_and_bda();
+    test_dos_misc_and_vectors();
+    test_interrupt_vectors_and_builtins();
+    test_keyboard_irq_and_int16();
+    test_dos_files();
+    test_mouse_int33();
+    test_timer_ticks_and_int1a();
+    test_timer_irq_catchup();
+    test_pit_and_ports();
+    test_int10_video_and_ports();
+
+    {
+        const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");
+        char p[512];
+        uint8_t buf[64];
+        size_t n = 0;
+        int unchanged = 1;
+        if (!game_dir) game_dir = "game";
+        snprintf(p, sizeof p, "%s/GAMEDATA.DAT", game_dir);
+        if (!host_read_file(p, buf, sizeof buf, &n) || n != 16 ||
+            memcmp(buf, "FROMGAME-CONTENT", 16) != 0) unchanged = 0;
+        snprintf(p, sizeof p, "%s/GAMEONLY.TXT", game_dir);
+        if (!host_read_file(p, buf, sizeof buf, &n) || n != 18 ||
+            memcmp(buf, "GAME-ONLY-SENTINEL", 18) != 0) unchanged = 0;
+        snprintf(p, sizeof p, "%s/DELME.TXT", game_dir);
+        if (!host_read_file(p, buf, sizeof buf, &n) || n != 20 ||
+            memcmp(buf, "GAME-DELETE-SENTINEL", 20) != 0) unchanged = 0;
+        snprintf(p, sizeof p, "%s/snap1.pcx", game_dir);
+        if (!host_read_file(p, buf, sizeof buf, &n) || n != 19 ||
+            memcmp(buf, "SNAP1-GAME-SENTINEL", 19) != 0) unchanged = 0;
+        CHECK(unchanged == 1);
+    }
+
+    if (g_failures) {
+        printf("runtime_selftest: %d failures / %d checks\n", g_failures, g_checks);
+        return 1;
+    }
+    printf("runtime_selftest: ok, %d checks\n", g_checks);
+    return 0;
+}

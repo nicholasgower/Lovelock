@@ -225,8 +225,18 @@ void trace_log(const char *fmt, ...)
     va_end(ap);
 }
 
+#ifdef SIMEARTH_SELFTEST
+/* tools/runtime_selftest.c drives deterministic timing through these hooks;
+ * production builds use the OS clock and never compile this block. */
+static unsigned long g_selftest_ms;
+static int g_selftest_clock;
+#endif
+
 unsigned long host_ms(void)
 {
+#ifdef SIMEARTH_SELFTEST
+    if (g_selftest_clock) return g_selftest_ms;
+#endif
 #ifdef _WIN32
     return (unsigned long)GetTickCount64();
 #else
@@ -270,6 +280,9 @@ static unsigned long long host_us(void)
 
 static unsigned long g_last_ticks;
 static int g_time_scale = 0;
+static unsigned long g_vga_t0;
+static int g_timer_irq_busy;
+static unsigned long g_timer_irq_last;
 
 /* Optional automated-test acceleration: SIMEARTH_TIME_SCALE=N advances the
  * guest BIOS/INT 08 timer clock N times faster than wall time (1 = normal).
@@ -289,10 +302,9 @@ static int time_scale(void)
 unsigned long vga_ticks(void)
 {
     /* 18.2 Hz BIOS ticks since boot, derived from wall time (scaled in tests) */
-    static unsigned long t0;
     unsigned long now = host_ms();
-    if (!t0) t0 = now;
-    return (unsigned long)(((now - t0) * 1193ULL * (unsigned)time_scale()) / 65536ULL);
+    if (!g_vga_t0) g_vga_t0 = now;
+    return (unsigned long)(((now - g_vga_t0) * 1193ULL * (unsigned)time_scale()) / 65536ULL);
 }
 
 /* PIT channel 0 state: BIOS default divisor 0 -> 65536 -> 18.2065 Hz.  The
@@ -320,6 +332,27 @@ static void pit0_set_divisor(unsigned divisor)
                   PIT0_BASE_HZ / (double)g_pit0.divisor);
     }
 }
+
+#ifdef SIMEARTH_SELFTEST
+void runtime_test_set_ms(unsigned long ms)
+{
+    g_selftest_ms = ms;
+    g_selftest_clock = 1;
+}
+
+void runtime_test_reset_timing(void)
+{
+    g_selftest_clock = 0;
+    g_selftest_ms = 0;
+    g_start_ms = 0;
+    g_last_ticks = 0;
+    g_vga_t0 = 0;
+    g_time_scale = 0;
+    g_pit0_ready = 0;
+    g_timer_irq_busy = 0;
+    g_timer_irq_last = 0;
+}
+#endif
 
 unsigned long sim_int_calls(int vec) { return g_int_calls[vec & 0xFF]; }
 
@@ -1103,7 +1136,7 @@ static void dos_int21_impl(CPU *cpu)
             int h = cpu->bx;
             FILE *f = fh_get(h);
             if (!f) { dos_fail(cpu, 6); break; }
-            long off = (long)(((uint32_t)cpu->cx << 16) | cpu->dx);
+            long off = (long)(int32_t)(((uint32_t)cpu->cx << 16) | cpu->dx);
             int whence = (cpu->al == 0) ? SEEK_SET : (cpu->al == 1) ? SEEK_CUR : SEEK_END;
             if (fseek(f, off, whence) != 0) { dos_fail(cpu, 2); break; }
             long pos = ftell(f);
@@ -1353,10 +1386,10 @@ static void mouse_note_buttons(int hb)
     g_m_prev = hb;
 }
 
-static int g_timer_irq_busy;
-
 /* Deliver the guest's INT 08h hook at the PIT channel 0 output rate.  Observed
- * game paths install 1692:05F0 at vector 08 via INT 21h/AH=25h; the sound
+ * game paths install 1692:05F0 at vector 08 via INT 21h/AH=25h; its handler
+ * keeps the game timer counter (CS:0127/0129) and per-tick animation/
+ * simulation state moving and chains to the old vector at the end.  The sound
  * driver reprograms PIT channel 0 to divisor 0x4800 (64.74 Hz), installs its
  * own handler which chains to 1692:05F0 on a 0x4800 carry (~18.2 Hz), and
  * restores divisor 0/65536 when stopping sound.  Run the handler on the main

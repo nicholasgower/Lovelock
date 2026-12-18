@@ -64,6 +64,9 @@ jobs:
       - name: Video HAL selftest
         run: python tools/run_video_selftest.py
 
+      - name: Runtime unit selftest
+        run: python tools/run_runtime_selftest.py
+
       - name: Audit tracked files
         run: python pcrecomp/tools/audit_repo.py .
 

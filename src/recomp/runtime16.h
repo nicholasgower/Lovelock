@@ -104,5 +104,10 @@ unsigned long vga_ticks(void);
 unsigned long host_elapsed_ms(void);
 int  trace_enabled(void);
 void trace_log(const char *fmt, ...);
+#ifdef SIMEARTH_SELFTEST
+/* Deterministic clock hooks compiled into runtime16.c only for selftests. */
+void runtime_test_set_ms(unsigned long ms);
+void runtime_test_reset_timing(void);
+#endif
 
 #endif

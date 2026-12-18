@@ -18,6 +18,7 @@ py -3.14 tools\real_window_smoke.py  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py  # interactive display modes, Win32/SDL2
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
+py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .
@@ -37,6 +38,7 @@ Latest results:
 | Playtest (`tools/playtest.py`) | 19 scenarios, 0 failures in ~56 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 15 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, and a scale-4 case confirms 4x fast-forward; plus 25 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
+| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 502 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/`, synthetic game-dir fixtures unchanged |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Conformance (`tools/conformance.py`) | all 4 scenarios captured, recomp logs `issues=none`; whole-frame exact 64–79% (randomized map), static chrome 80–99% |
@@ -242,6 +244,83 @@ truncated required files instead of booting into zero code or a hang:
   auto-number/collision delete paths, but Save As write-error dialogs (e.g.
   disk full/permission failure), snapshot numbering past `snap2`, shifted/
   non-US save-name typing and torn-mid-write files are not scripted.
+
+## Runtime unit selftests (2026-12-18)
+
+Command (Windows MSVC and MSYS2 gcc both supported; auto picks gcc if found,
+else MSVC; `--compiler msvc` / `--compiler gcc` select explicitly):
+
+```powershell
+py -3.14 tools\run_runtime_selftest.py
+py -3.14 tools\run_runtime_selftest.py --compiler msvc --verbose
+py -3.14 tools\run_runtime_selftest.py --compiler gcc
+```
+
+`tools/run_runtime_selftest.py` compiles `tools/runtime_selftest.c` with
+`src/recomp/runtime16.c` and `src/recomp/video.c` (defines
+`RECOMP_MEM_HOOK`, `RECOMP_TRACE`, `SIMEARTH_SELFTEST`) into
+`work/runtime_selftest/build/` and runs it from a fresh
+`work/runtime_selftest/run/` cwd against a synthetic game directory at
+`work/runtime_selftest/game/`.  No lifted game code or original SimEarth files
+are needed; the runner verifies the synthetic game fixtures are byte-identical
+afterward.  Small test-only timing hooks (`runtime_test_set_ms`,
+`runtime_test_reset_timing`) exist in `runtime16.c`/`runtime16.h` only under
+`SIMEARTH_SELFTEST`; production builds use the OS clock.  The pure window
+geometry helpers moved to `src/recomp/ui_geometry.h` are shared with `main.c`
+and tested directly without SDL2/Win32 headers.
+
+The 502 checks cover:
+
+- **Low memory / loader:** synthetic minimal MZ load, PSP/env layout, ROM font
+  copies at `C0000`/`C1000`/`C2000`, virtual `0x000..0x4FF` bounds, default
+  `F000:E0xx` IVT, BDA keyboard ring init, and `runtime_set_bda_ticks()`
+  little-endian dword updates through both `lowmem_read8` and the guest
+  memory hook.
+- **DOS INT 21h:** version/default drive/break/PSP/DTA/current-directory,
+  attrs/device-info, date/time ranges, `48h`/`49h`/`4Ah` allocation math and
+  failure, `25h`/`35h` vector get/set sharing bytes with direct IVT accesses,
+  and unknown-AH fallback.
+- **Interrupts / vectors:** built-in `runtime_dispatch_builtin` handling and
+  frame consumption (`INT 08/21/24/03/unknown`, non-built-in returns 0),
+  software guest-vector frames with IF cleared and `sim_int_calls` accounting,
+  `INT 09` hardware IRQ make/break delivery with shift/lock flags and BDA ring
+  insertion, guest `INT 09` hook dispatch + chain to `F000:E009`, INT 16h
+  peek/pop/status, INT 21h console status/input, and INT 24h/03 behavior.
+- **DOS file table / cwd isolation:** create/open/read/write/seek/close,
+  relative/absolute/negative seek positions (including `AL=1`/`AL=2` negative
+  offsets; fix sign-extends the DOS 32-bit offset for hosts with 64-bit
+  `long`), EOF reads, unbuffered writes visible before close, 35-handle
+  limit (`AX=4`) and reuse, invalid-handle seek (`AX=6`), cwd-first read
+  fallback to the game directory, drive-qualified read resolution,
+  write-intent opens staying cwd-only (modes 1/2), traversal/drive/absolute
+  writes reduced to cwd basename, cwd-only delete isolation, wildcard
+  find-first/next DTA name/size/sort/exhaustion, and `INT 21h AH=4Ch`
+  terminating through `sim_terminate` with code + close-all + complete tail.
+- **Mouse / geometry:** `INT 33h` reset/range mapping/clamping, `AX=0Bh`
+  motion deltas, left/right press/release counters (`AX=05/06`), `AX=0Ch`
+  user callback dispatch payload/masks via `recomp_enter`, and
+  `ui_geometry.h` native 2x/1x client-size fitting plus window-resize pixel
+  mapping (edges, centre, degenerate sizes).
+- **Video / INT 10h runtime integration:** mode set BDA mode/columns, mode
+  query, EGA info, display combo, `AH=11h AL=30h` font pointers/heights/rows
+  for modes 03/0D/10/12, runtime port routing into planar GC/map-mask memory
+  hook pixels, XYZ retrace toggle, Hercules `3Bx` ports, and a 24-bit 640x350
+  BMP snapshot header/pixel check.  Planar register modes/ops remain covered
+  by `tools/run_video_selftest.py` (176 checks).
+- **Timer / PIT:** `vga_ticks` 18.2 Hz conversion with `SIMEARTH_TIME_SCALE`
+  values `0/-5/abc/1/4/32/999` (clamped 1..32), 54/55 ms tick boundary,
+  `INT 1Ah` CX:DX split including high word, guest INT 08h catch-up capped at
+  `4*scale` ticks (16 at scale 4, 4 at scale 1) with CPU state/frame restore,
+  built-in `F000:E008` no-op, and PIT ch2/port 61 gate/divisor/frequency
+  updates plus PIT ch0 latched readback.
+
+Limits: this suite exercises runtime helpers against platform stubs and a
+fake clock, not the lifted game, real DOSBox, SDL2/Win32 event loops or
+physical audio/input hardware; real window input/resizing and display modes
+remain covered by `real_window_smoke.py`, `mode_window_smoke.py`,
+`linux_window_smoke.py` and `mode_test.py`.  The 4x/32x tick test fails if
+`SIMEARTH_TIME_SCALE` parsing regresses; it does not measure wall-clock drift
+on real hardware.
 
 ## Builds / portability
 
