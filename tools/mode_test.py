@@ -247,7 +247,9 @@ def run_invalid(exe: Path, game: Path, letter: str, seconds: int):
                              cwd=str(d), stdout=lf, stderr=subprocess.STDOUT,
                              env=env)
     text = read_log(log)
-    ok = ("Bad 'Display Mode' in configuration file" in text and rc == 0)
+    # The guest prints the bad-display message and exits via DOS with code 1;
+    # main.c now propagates the DOS exit code to the host process.
+    ok = ("Bad 'Display Mode' in configuration file" in text and rc == 1)
     return ok, rc
 
 

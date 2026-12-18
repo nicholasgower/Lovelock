@@ -17,6 +17,7 @@ py -3.14 tools\real_mouse_smoke.py   # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
+py -3.14 tools\error_config_test.py
 py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .
 ```
 
@@ -24,14 +25,15 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Lift (`tools/lift_simearth.py`) | 1,366 functions (1,082 resident + 284 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 10 unresolved dynamic far stubs |
+| Lift (`tools/lift_simearth.py`) | 1,381 functions (1,084 resident + 297 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 10 unresolved dynamic far stubs; includes promoted Sound Mode C/T ISRs `23388`/`234D0` |
 | Driver jump-table test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base` |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Playtest (`tools/playtest.py`) | 12 scenarios, 0 failures (see `docs/PLAYTEST.md`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
-| Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; alternate modes may log known dispatch misses |
+| Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
+| Error/config tests (`tools/error_config_test.py`) | 64 cases pass: config variants, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation; original game dir hash unchanged |
 | Conformance (`tools/conformance.py`) | all 4 scenarios captured, recomp logs `issues=none`; whole-frame exact 64–79% (randomized map), static chrome 80–99% |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
 | pcrecomp CPU selftest | 217 checks, 0 failures |
@@ -76,6 +78,114 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   and on a temporary copy with the original reject-wrong-answer branch
   restored, showing an empty Continue still proceeds via the embedded public
   Appendix C fact table.
+
+## Error / configuration edge-case tests (2026-12-18)
+
+Command:
+
+```powershell
+py -3.14 tools\error_config_test.py
+py -3.14 tools\error_config_test.py --only readonly --verbose
+py -3.14 tools\error_config_test.py --only config/bad_sound_X
+```
+
+`tools/error_config_test.py` creates its own copies under
+`work/error_config_tests/<case>/game/` and runs headlessly with cwd in a
+separate writable `run/` directory (snapshots/logs stay under `run/work/`).
+Each case has a watchdog/timeout; it asserts the expected exit status and
+guest error text, zero dispatch misses / unhandled INTs or ports / stack
+errors, and hashes every file in the temp game dir before/after.  It also
+hashes the original source game directory before/after the whole suite and
+fails if anything changed.  `--only` filters by section or case substring
+(`config`, `resource`, `readonly`).
+
+### SIMEARTH.CFG behaviour
+
+The guest parser itself produces these messages/exit codes (the lifted code
+was not rewritten); the host now propagates the DOS exit code to the process
+status (`main.c` returns `g_sim_exit_code & 0xFF`), so config errors exit 1.
+
+| CFG input | Observed result |
+|---|---|
+| Missing `SIMEARTH.CFG` | `SimEarth configuration file missing`, DOS exit 1, no misses/hang |
+| Valid E/I with CRLF, LF, CR-only, tabs, trailing/leading spaces, blank lines, lowercase keys, lowercase sound letter | boots EGA mode 10h, watchdog exit 3, 0 misses/ports, 13-colour 640x350 snapshot |
+| Zero-byte file; truncated `Display Mode:`; missing display line; empty letter; bad display literal `C`/`L`/`Z`/digit | `Bad 'Display Mode' in configuration file`, DOS exit 1 |
+| Missing/truncated sound line or key; empty/bad sound literal `X`/`Z`/digit | `Bad sound mode in configuration file`, DOS exit 1 |
+| Two spaces after `Display Mode:`; no space after colon; unknown leading key line | guest rejects with `Bad 'Display Mode'` (matches the 1990 parser's strict field format) |
+| Valid sound letters this build accepts: `I`/`i` (internal speaker), `N` (none), `A`/`B` (AdLib probe), `C` (SB/Covox probe), `T` (Tandy/PSG) | all boot cleanly, 0 misses/ports; only Sound Mode `I` drives PIT ch2/port 61 PC-speaker state |
+
+### Resource and command-line edge cases
+
+Pre-boot validation in `sim_validate_resources()` (`runtime16.c`, called by
+`main.c` after MZ load, before the window/guest entry) now fails fast with a
+clear `[OVL] ERROR:` / `[RES] ERROR:` message and exit 1 for missing or
+truncated required files instead of booting into zero code or a hang:
+
+- Overlay files are checked against the descriptor table's declared section
+  extents (final sections may be up to 15 bytes short of the declared
+  paragraph and are zero-padded; originals are short by 2, 9 and 10 bytes).
+  Missing/zero-byte/truncated `GR.OVL`, `GLOBE.OVL`, `MAP.OVL` or `SIM.OVL`
+  all exit cleanly with no dispatch misses; `overlay_load()` also aborts via
+  `sim_terminate(1)` if an overlay becomes unavailable later.
+- `SHARED.DAT`/`SHARED.NDX` must exist, be non-empty, have an NDX of
+  28 + 8*N bytes, and `SHARED.NDX` record offsets must fit in the DAT.
+  `HCEGAIA.DAT`/`HCEGAIA.NDX` are validated the same way when the config
+  selects the default E/V resource set (fundamental flag<=7 record offsets are
+  bounds-checked because HCEGAIA.NDX also has high-type offsets past the DAT
+  in a valid install).  Missing/zero-byte/truncated copies exit 1 with no
+  misses/hang.  Alternate-display-mode resource handling is unchanged
+  (`mode_test.py` still exercises the documented placeholder/abort paths).
+- Missing/truncated `SIMEARTH.WIN` is optional: the guest logs an open fail
+  for `simearth.win` and boots normally inside mode 10h with 0 misses/ports.
+- Missing `SIMEARTH.EXE` (or nonexistent `--game-dir`) logs `cannot open ...`
+  and exits 1; non-MZ/truncated/zero-byte EXE exits 1 (`not an MZ file` /
+  `bad MZ header`).  Empty `--game-dir ""`, missing option values
+  (`--game-dir`, `--exe`) and overlong paths exit 2 with a CLI message instead
+  of reading past the path buffer; a trailing slash in `--game-dir` works.
+- File write/delete isolation was hardened: writable `open_game_file()`
+  rejects path traversal/absolute/drive-qualified paths by reducing to the
+  cwd basename, and DOS delete (`INT 21h AH=41h`) only removes that cwd
+  basename, never the game directory.
+- Read-only game directory save test (chmod read-only files/dir on non-Windows,
+  read-only file attributes on Windows; separate writable cwd): scripted
+  New Planet -> Save Planet completes with 0 misses/errors and writes complete
+  `test.pla` = 40,987 bytes in cwd only; every game-dir file hash is unchanged,
+  no `test.pla` appears in the game dir, and the original source install hash
+  is unchanged.
+
+### Fixes and lift updates from this pass
+
+- `main.c`: empty/truncated path guards, missing `--game-dir`/`--exe` argument
+  errors, pre-boot resource validation call, and host process exit code
+  propagates the guest DOS exit code.  `tools/mode_test.py` and
+  `docs/VIDEO.md` updated for invalid display letters now returning 1 instead
+  of 0.
+- `runtime16.c`: overlay file cache/validation with single error per unique
+  file and abort-on-load-error; SHARED/HCEGAIA data/index structural checks;
+  cwd-only writable path and delete handling; stubbed hardware probe ports for
+  accepted Sound Modes A/B/C/T (AdLib 388/389, SB/Covox 220-22F, Tandy PSG
+  C0/C1) so those configs boot without `[PORT]` noise.
+- `analysis/lift_misses.txt`: promoted valid resident ISR entries `23388` and
+  `234D0`, hit only with Sound Mode C/T (0 misses after re-lift/build; lift
+  total now 1,381 functions = 1,084 resident + 297 overlay, 0 lift errors).
+
+### Known limitations (error/config area)
+
+- Sound Modes A/B/C/T now boot cleanly because their probe ports are stubbed,
+  but only Mode I internal PC speaker is synthesized; those modes remain
+  silent (and N selects no sound).  AdLib/SB/Covox/Tandy audio hardware
+  emulation is still unimplemented.
+- The guest config parser is strict about the two-line field format; only
+  single whitespace separators/tabs and documented accepted letters are
+  honored.  Overlong/extra trailing config data beyond the expected lines was
+  observed to leave the guest parser spinning until watchdog (blank text-mode
+  screen, 0 misses); host validation does not rewrite the config file.
+- Guest DOS delete (`AH=41h`) was hardened in the runtime but no scripted
+  playtest currently triggers a game-initiated delete; the executable save
+  flow exercises create/write/close isolation and the directory-hash checks
+  cover the original game dir.
+- This pass ran on Windows MSVC Release only; Linux/WSL2 builds were not
+  re-run for these changes.
 
 ## Builds / portability
 

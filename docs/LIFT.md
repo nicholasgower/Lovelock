@@ -25,9 +25,10 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   `recomp_all.h` so strict C11 compilers (gcc) accept the generated code.
 - Current stats (`analysis/lift_report.txt`):
   - overlays parsed: 29 (from 30 descriptor slots), thunks: 78
-  - resident entries: 1,160 (601 analyzer prologues, 388 forced/closure/miss
+  - resident entries: 1,162 (601 analyzer prologues, 388 forced/closure/miss
     entries, plus thunk/seed entries)
-  - lifted functions: 1,082 resident + 284 overlay = 1,366
+  - lifted functions: 1,084 resident + 297 overlay = 1,381 (includes promoted
+    Sound Mode C/T ISRs `0x23388`/`0x234D0` in `analysis/lift_misses.txt`)
   - 10 unresolved far-dispatch stubs (dynamic far targets routed through
     `dispatch_far`; not lift errors)
   - 0 lift errors; 19 generated chunks.

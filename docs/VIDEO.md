@@ -29,7 +29,8 @@ code 1), and the IA-file prefix table is
 `hcega, mono, tdyga, mono, lcega, mono, tdyga, mono, hcega`.
 However, the config and command-line parser chains in this executable have no
 case for code 1: `Display Mode: C` and `Display Mode: L` both print
-`Bad 'Display Mode' in configuration file` and exit 0.  CGA (INT 10h modes
+`Bad 'Display Mode' in configuration file` and exit via DOS code 1 (the host
+now returns that code as its process exit status).  CGA (INT 10h modes
 04h/05h/06h) is therefore implemented and unit-tested in the HAL but has no
 reachable game config letter in this binary.
 
