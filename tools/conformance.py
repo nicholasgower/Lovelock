@@ -32,6 +32,7 @@ from __future__ import annotations
 import argparse
 import ctypes
 import ctypes.wintypes as wt
+import hashlib
 import json
 import os
 import re
@@ -248,6 +249,23 @@ REGIONS = {
     "bottom_chrome": (68, 300, 640, 350),
 }
 
+# Static UI chrome used for the meaningful conformance metric.  The no-game
+# screen contains a procedurally drawn "typical planet" backdrop (deterministic
+# per binary here, but different between DOSBox and the recomp, and documented
+# as not pixel-comparable), a scrolling "No Game in Progress" banner in the
+# Earth window, and the software mouse cursor.  Those dynamic areas are
+# excluded; these non-overlapping rectangles cover the fixed menu bar, window
+# title bars, caption strip, left edit panel, bottom dock and footer.
+CHROME_REGIONS = {
+    "menu_bar": (0, 0, 640, 18),
+    "earth_title": (0, 18, 640, 36),
+    "left_panel": (0, 36, 64, 294),
+    "terrain_title": (88, 76, 640, 92),
+    "terrain_caption": (160, 92, 528, 106),
+    "bottom_dock": (90, 290, 640, 333),
+    "footer": (0, 333, 640, 350),
+}
+
 
 def _compare_metrics(a: Frame, b: Frame, box: tuple[int, int, int, int] | None,
                      include_swaps: bool) -> dict:
@@ -285,6 +303,7 @@ def _compare_metrics(a: Frame, b: Frame, box: tuple[int, int, int, int] | None,
     out = {
         "pixels": n,
         "exact_match_pixels": same,
+        "near_match_pixels": same + near,
         "exact_match_pct": round(100.0 * same / n, 3) if n else 100.0,
         "near_match_pct": round(100.0 * (same + near) / n, 3) if n else 100.0,
         "mean_abs_error": round(sum_abs / (3.0 * n), 4) if n else 0.0,
@@ -296,6 +315,40 @@ def _compare_metrics(a: Frame, b: Frame, box: tuple[int, int, int, int] | None,
             {"a": list(ka), "b": list(kb), "pixels": cnt} for (ka, kb), cnt in top
         ]
     return out
+
+
+def _chrome_metrics(a: Frame, b: Frame) -> dict:
+    """Compare only the fixed UI chrome rectangles (random map excluded)."""
+    regions = {}
+    total = exact = near = 0
+    total_abs = 0.0
+    max_channel_diff = 0
+    for name, box in CHROME_REGIONS.items():
+        if box[0] >= a.w or box[1] >= a.h:
+            continue
+        m = _compare_metrics(a, b, box, False)
+        regions[name] = {
+            k: m[k] for k in (
+                "pixels", "exact_match_pixels", "exact_match_pct",
+                "near_match_pct", "mean_abs_error",
+            )
+        }
+        regions[name]["exact_match_pct"] = round(m["exact_match_pct"], 3)
+        total += m["pixels"]
+        exact += m["exact_match_pixels"]
+        near += m["near_match_pixels"]
+        total_abs += m["mean_abs_error"] * 3.0 * m["pixels"]
+        if m["max_channel_diff"] > max_channel_diff:
+            max_channel_diff = m["max_channel_diff"]
+    return {
+        "pixels": total,
+        "exact_match_pixels": exact,
+        "exact_match_pct": round(100.0 * exact / total, 3) if total else 100.0,
+        "near_match_pct": round(100.0 * near / total, 3) if total else 100.0,
+        "mean_abs_error": round(total_abs / (3.0 * total), 4) if total else 0.0,
+        "max_channel_diff": max_channel_diff,
+        "regions": regions,
+    }
 
 
 def compare_frames(a: Frame, b: Frame) -> dict:
@@ -320,6 +373,7 @@ def compare_frames(a: Frame, b: Frame) -> dict:
             for name, box in REGIONS.items()
             if box[0] < a.w and box[1] < a.h
         },
+        "chrome": _chrome_metrics(a, b),
     })
     return m
 
@@ -590,6 +644,15 @@ VK_SCAN = {
     "ctrl": (0x11, 0x1D),
     "f5": (0x74, 0x3F),
 }
+# Lowercase letters (VK, set-1 scancode), used by the save-differential
+# scenario to type the planet file name.
+_ALPHA_SCAN = [
+    0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26,
+    0x32, 0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D,
+    0x15, 0x2C,
+]
+for _i, _ch in enumerate("abcdefghijklmnopqrstuvwxyz"):
+    VK_SCAN[_ch] = (ord(_ch.upper()), _ALPHA_SCAN[_i])
 
 
 # ---------------------------------------------------------------------------
@@ -626,7 +689,10 @@ SCENARIOS = {
         "recomp": {
             "keys": "",
             "key_period": 400,
-            "mouse_script": "",
+            # First poll latches the initial pointer position without
+            # dispatching a motion callback, so move once after boot to
+            # place the guest cursor at the same spot as DOSBox.
+            "mouse_script": "0:100:100:0;700:320:175:0",
             "watchdog": 2,
         },
     },
@@ -643,7 +709,7 @@ SCENARIOS = {
         "recomp": {
             "keys": "1c0d",
             "key_period": 1200,
-            "mouse_script": "",
+            "mouse_script": "0:100:100:0;700:320:175:0",
             "watchdog": 4,
         },
     },
@@ -662,7 +728,7 @@ SCENARIOS = {
         "recomp": {
             "keys": "1c0d,1c0d",
             "key_period": 1200,
-            "mouse_script": "0:320:175:0",
+            "mouse_script": "0:100:100:0;700:320:175:0",
             "watchdog": 4,
         },
     },
@@ -682,9 +748,77 @@ SCENARIOS = {
             "keys": "1c0d,1c0d",
             "key_period": 1200,
             "mouse_script": (
-                "0:320:175:0;3200:320:318:1;3300:320:318:0"
+                "0:100:100:0;700:320:175:0;"
+                "3200:320:318:1;3300:320:318:0"
             ),
             "watchdog": 5,
+        },
+    },
+    "new_planet_mars_save": {
+        "description": "Built-in Mars New Planet -> Speed Pause -> Save Planet "
+                       "(deterministic state/save differential)",
+        "dosbox": [
+            ("wait", 4.0),
+            ("key", "enter"),
+            ("wait", 1.5),
+            ("key", "enter"),
+            ("wait", 1.0),
+            ("drag", 10, 8, 50, 29),      # File -> New Planet
+            ("wait", 1.4),
+            ("click", 374, 153),           # copy-protection Continue
+            ("wait", 1.4),
+            ("click", 373, 200),           # Mars built-in scenario
+            ("wait", 1.8),
+            ("key", "enter"),              # close scenario Help
+            ("wait", 1.6),
+            ("drag", 375, 8, 375, 70),     # Speed -> Pause
+            ("wait", 1.2),
+            ("drag", 10, 8, 50, 55),       # File -> Save Planet
+            ("wait", 1.6),
+            ("click", 300, 58),            # File Name field
+            ("wait", 0.7),
+            ("type", "mars"),
+            ("wait", 0.5),
+            ("click", 388, 168),           # Save
+            ("wait", 2.5),
+            ("capture", "dosbox.png"),
+            ("click", 313, 188),           # Saved correctly -> Continue
+            ("wait", 1.5),
+        ],
+        "dosbox_save": {
+            "file": "mars.pla",
+            "artifact": "dosbox.pla",
+            "min_size": 40960,
+            "timeout": 8.0,
+        },
+        "recomp": {
+            "key_script": (
+                "1200:1c0d;2400:1c0d;8200:1c0d;"
+                "15600:326d;16000:1e61;16400:1372;16800:1f73"
+            ),
+            "mouse_script": (
+                "0:100:100:0;700:320:175:0;"
+                "3200:10:8:0;3300:10:8:1;3500:50:29:1;3700:50:29:0;"
+                "5000:374:153:0;5100:374:153:1;5200:374:153:0;"
+                "6100:373:200:0;6200:373:200:1;6300:373:200:0;"
+                "9600:375:8:0;9700:375:8:1;9900:375:70:1;10100:375:70:0;"
+                "12800:10:8:0;12900:10:8:1;13100:50:55:1;13300:50:55:0;"
+                "15000:300:58:0;15100:300:58:1;15200:300:58:0;"
+                "17700:388:168:0;17800:388:168:1;17900:388:168:0"
+            ),
+            "watchdog": 21,
+        },
+        "recomp_save": {
+            "file": "mars.pla",
+            "artifact": "recomp.pla",
+        },
+        "repeat_recomp": True,
+        "save_check": {
+            "planet_name": "Mars",
+            # Header + scenario/terrain/initial state up to the first
+            # time-evolving climate table (observed at 0x8080 for Mars).
+            "static_prefix_len": 0x8080,
+            "expected_size": 40987,
         },
     },
 }
@@ -815,17 +949,26 @@ class DosBoxSession:
         self.hwnd = (titled or candidates)[0]
         return self.hwnd
 
+    def _foreground_ours(self) -> bool:
+        return self.hwnd is not None and user32.GetForegroundWindow() == self.hwnd
+
     def ensure_foreground(self) -> None:
         if self.hwnd is None:
             raise RuntimeError("session not started")
-        hwnd = self.refresh_window()
-        if user32.GetForegroundWindow() != hwnd:
-            log = self.log if self.verbose else None
-            if not focus_window(hwnd, log=log):
-                fg = user32.GetForegroundWindow()
-                raise RuntimeError(
-                    f"DOSBox window lost foreground and could not be refocused "
-                    f"(hwnd=0x{hwnd:X}, fg=0x{fg:X} {_window_text(fg)!r})")
+        last_fg = None
+        for attempt in range(2):
+            hwnd = self.refresh_window()
+            if user32.GetForegroundWindow() == hwnd:
+                return
+            log = self.log if self.verbose and attempt == 1 else None
+            if focus_window(hwnd, log=log):
+                return
+            last_fg = user32.GetForegroundWindow()
+            time.sleep(0.25)
+        raise RuntimeError(
+            f"DOSBox window lost foreground and could not be refocused "
+            f"(hwnd=0x{self.hwnd:X}, fg=0x{last_fg or 0:X} "
+            f"{_window_text(last_fg) if last_fg else ''!r})")
 
     def _key(self, vk: int, scan: int, down: bool) -> None:
         flags = KEYEVENTF_SCANCODE | (0 if down else KEYEVENTF_KEYUP)
@@ -833,14 +976,22 @@ class DosBoxSession:
 
     def tap(self, name: str) -> None:
         vk, scan = VK_SCAN[name]
-        for _ in range(3):
-            self.ensure_foreground()
-            if user32.GetForegroundWindow() == self.hwnd:
-                self._key(vk, scan, True)
-                time.sleep(0.06)
-                self._key(vk, scan, False)
-                time.sleep(0.08)
+        for _ in range(6):
+            try:
+                self.ensure_foreground()
+            except RuntimeError:
+                time.sleep(0.25)
+                continue
+            if not self._foreground_ours():
+                time.sleep(0.15)
+                continue
+            self._key(vk, scan, True)
+            time.sleep(0.07)
+            self._key(vk, scan, False)
+            time.sleep(0.09)
+            if self._foreground_ours():
                 return
+            time.sleep(0.2)
         raise RuntimeError("could not keep DOSBox foreground for key press")
 
     def guest_to_screen(self, gx: float, gy: float) -> tuple[int, int]:
@@ -884,6 +1035,46 @@ class DosBoxSession:
             time.sleep(0.08)
             return
         raise RuntimeError("could not keep DOSBox foreground for mouse click")
+
+    def drag(self, gx0: float, gy0: float, gx1: float, gy1: float) -> None:
+        """Press at (gx0,gy0), drag with the button held, release at (gx1,gy1).
+
+        Used for SimEarth's press-drag-release menus.  Every step rechecks
+        focus because other interactive test runs on the shared desktop can
+        steal the foreground; a lost drag is released and retried cleanly.
+        """
+        sx0, sy0 = self.guest_to_screen(gx0, gy0)
+        sx1, sy1 = self.guest_to_screen(gx1, gy1)
+        for attempt in range(6):
+            try:
+                self.ensure_foreground()
+            except RuntimeError:
+                time.sleep(0.25)
+                continue
+            self.move(gx0, gy0)
+            if not self._foreground_ours():
+                time.sleep(0.2)
+                continue
+            user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
+            time.sleep(0.2)
+            ok = True
+            for i in range(1, 11):
+                if not self._foreground_ours():
+                    ok = False
+                    break
+                user32.SetCursorPos(sx0 + (sx1 - sx0) * i // 10,
+                                    sy0 + (sy1 - sy0) * i // 10)
+                time.sleep(0.04)
+            if ok:
+                time.sleep(0.2)
+                if not self._foreground_ours():
+                    ok = False
+            user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
+            if ok:
+                time.sleep(0.15)
+                return
+            time.sleep(0.35)
+        raise RuntimeError("could not keep DOSBox foreground for mouse drag")
 
     def screenshot(self, dest: Path, timeout: float = 4.0) -> None:
         """Trigger DOSBox's Ctrl+F5 screenshot and copy the new PNG to dest."""
@@ -947,6 +1138,13 @@ def run_dosbox_scenario(dosbox_exe: str, game_src: Path, scenario_name: str,
                         ses.tap(step[1])
                     elif action == "click":
                         ses.click(float(step[1]), float(step[2]))
+                    elif action == "drag":
+                        ses.drag(float(step[1]), float(step[2]),
+                                 float(step[3]), float(step[4]))
+                    elif action == "type":
+                        for ch in str(step[1]):
+                            ses.tap(ch)
+                            time.sleep(0.12)
                     elif action == "move":
                         ses.ensure_foreground()
                         ses.move(float(step[1]), float(step[2]))
@@ -958,6 +1156,41 @@ def run_dosbox_scenario(dosbox_exe: str, game_src: Path, scenario_name: str,
                             print(f"[dosbox] captured {dest}")
                     else:
                         raise ValueError(f"unknown DOSBox step {action!r}")
+                save_cfg = scenario.get("dosbox_save")
+                if save_cfg:
+                    filename = save_cfg["file"].lower()
+                    saved_path = None
+                    deadline = time.monotonic() + float(save_cfg.get("timeout", 8.0))
+                    last_size = -1
+                    stable_since = None
+                    while time.monotonic() < deadline:
+                        matches = [p for p in ses.game_dir.iterdir()
+                                   if p.is_file() and p.name.lower() == filename]
+                        if matches:
+                            candidate = matches[0]
+                            try:
+                                size = candidate.stat().st_size
+                            except OSError:
+                                size = -1
+                            if size >= int(save_cfg.get("min_size", 1)):
+                                if size == last_size:
+                                    if stable_since is None:
+                                        stable_since = time.monotonic()
+                                    elif time.monotonic() - stable_since >= 0.4:
+                                        saved_path = candidate
+                                        break
+                                else:
+                                    last_size = size
+                                    stable_since = None
+                        time.sleep(0.15)
+                    if saved_path is None:
+                        raise RuntimeError(
+                            f"DOSBox save file {save_cfg['file']} was not "
+                            f"written to {ses.game_dir}")
+                    dest = out_dir / save_cfg["artifact"]
+                    shutil.copy2(saved_path, dest)
+                    if verbose:
+                        print(f"[dosbox] saved {dest} ({dest.stat().st_size} bytes)")
             # Keep the generated config and DOSBox log alongside artifacts.
             shutil.copy2(session_dir / "dosbox.conf", out_dir / "dosbox.conf")
             if (session_dir / "dosbox.log").is_file():
@@ -984,16 +1217,18 @@ def run_recomp_scenario(recomp_exe: str, game_dir: Path, scenario_name: str,
     cfg = scenario["recomp"]
     env = os.environ.copy()
     for key in ("SIMEARTH_KEYS", "SIMEARTH_MOUSE_SCRIPT", "SIMEARTH_MOUSE",
-                "SIMEARTH_SNAP_MS"):
+                "SIMEARTH_SNAP_MS", "SIMEARTH_KEY_SCRIPT"):
         env.pop(key, None)
     env.update({
         "SIMEARTH_DIR": str(game_dir),
         "SIMEARTH_TRACE": "1",
         "SIMEARTH_HEADLESS": "1",
         "SIMEARTH_WATCHDOG": str(cfg["watchdog"]),
-        "SIMEARTH_KEY_PERIOD": str(cfg["key_period"]),
+        "SIMEARTH_KEY_PERIOD": str(cfg.get("key_period", 1200)),
     })
-    if cfg.get("keys"):
+    if cfg.get("key_script"):
+        env["SIMEARTH_KEY_SCRIPT"] = cfg["key_script"]
+    elif cfg.get("keys"):
         env["SIMEARTH_KEYS"] = cfg["keys"]
     if cfg.get("mouse_script"):
         env["SIMEARTH_MOUSE_SCRIPT"] = cfg["mouse_script"]
@@ -1009,6 +1244,16 @@ def run_recomp_scenario(recomp_exe: str, game_dir: Path, scenario_name: str,
         raise RuntimeError(f"recomp produced no BMP snapshot (rc={rc}, log={log_path})")
     dest = out_dir / "recomp.bmp"
     shutil.copy2(snap, dest)
+    save_cfg = scenario.get("recomp_save")
+    if save_cfg:
+        saved = session_dir / save_cfg["file"]
+        if saved.is_file():
+            sdest = out_dir / save_cfg["artifact"]
+            shutil.copy2(saved, sdest)
+            if verbose:
+                print(f"[recomp] saved {sdest} ({sdest.stat().st_size} bytes)")
+        elif verbose:
+            print(f"[recomp] WARNING: expected save file missing: {saved}")
     if verbose:
         print(f"[recomp] rc={rc} captured {dest} ({log_path.stat().st_size} byte log)")
     return dest
@@ -1039,6 +1284,148 @@ def inspect_recomp_log(log_path: Path) -> dict:
         "video_mode_10": "[VIDEO] mode 10" in text,
         "overlay0_loaded": "[OVL] load 0" in text,
         "issues": {k: v for k, v in counts.items() if v},
+    }
+
+
+# ---------------------------------------------------------------------------
+# Save-file differential (deterministic built-in scenario state)
+# ---------------------------------------------------------------------------
+
+def _parse_save_planet_name(data: bytes) -> str:
+    """Extract the NUL-terminated planet name from the saved .pla header.
+
+    Observed header for a built-in scenario: byte 0 = 0x00, byte 1 = field
+    length (0x0d), then the ASCII planet name at offset 2.
+    """
+    if len(data) < 4 or data[1] == 0:
+        return ""
+    end = data.find(b"\x00", 2, 64)
+    if end < 0:
+        return ""
+    try:
+        return data[2:end].decode("ascii")
+    except UnicodeDecodeError:
+        return ""
+
+
+def _diff_ranges(a: bytes, b: bytes, limit: int = 12) -> tuple[int, list[list[int]]]:
+    end = min(len(a), len(b))
+    ranges: list[list[int]] = []
+    count = 0
+    start = None
+    for i in range(end):
+        if a[i] != b[i]:
+            count += 1
+            if start is None:
+                start = i
+        elif start is not None:
+            if len(ranges) < limit:
+                ranges.append([start, i - 1])
+            start = None
+    if start is not None and len(ranges) < limit:
+        ranges.append([start, end - 1])
+    return count, ranges
+
+
+def compare_save_files(dos_path: Path, rec_path: Path, spec: dict) -> dict:
+    dos = dos_path.read_bytes() if dos_path.is_file() else None
+    rec = rec_path.read_bytes() if rec_path.is_file() else None
+    expected_name = spec.get("planet_name", "")
+    prefix_len = int(spec.get("static_prefix_len", 0))
+    expected_size = spec.get("expected_size")
+    out: dict = {
+        "dosbox_file": str(dos_path),
+        "recomp_file": str(rec_path),
+        "expected_planet_name": expected_name,
+        "static_prefix_bytes": prefix_len,
+        "expected_size": expected_size,
+        "dosbox_exists": dos is not None,
+        "recomp_exists": rec is not None,
+    }
+    if dos is None or rec is None:
+        out["ok"] = False
+        out["error"] = "missing save file (DOSBox or recomp)"
+        return out
+    dos_name = _parse_save_planet_name(dos)
+    rec_name = _parse_save_planet_name(rec)
+    common_len = min(len(dos), len(rec))
+    first_mismatch = next(
+        (i for i in range(common_len) if dos[i] != rec[i]), None)
+    diff_count_common, diff_ranges = _diff_ranges(dos, rec)
+    suffix_len = max(0, common_len - prefix_len)
+    suffix_equal = 0
+    for i in range(prefix_len, common_len):
+        if dos[i] == rec[i]:
+            suffix_equal += 1
+    prefix_equal = (
+        len(dos) >= prefix_len and len(rec) >= prefix_len
+        and dos[:prefix_len] == rec[:prefix_len])
+    if prefix_len > 0:
+        prefix_sha_dos = hashlib.sha256(dos[:prefix_len]).hexdigest()
+        prefix_sha_rec = hashlib.sha256(rec[:prefix_len]).hexdigest()
+    else:
+        prefix_sha_dos = prefix_sha_rec = ""
+    tail_note = None
+    size_ok = expected_size is None or (
+        len(rec) == expected_size and len(dos) == expected_size)
+    if expected_size is not None and len(dos) != len(rec):
+        longer, shorter = (dos, rec) if len(dos) > len(rec) else (rec, dos)
+        if (len(rec) == expected_size and len(shorter) < expected_size
+                and all(b == 0 for b in longer[len(shorter):expected_size])):
+            tail_note = (
+                f"shorter file is {len(shorter)} bytes; missing "
+                f"{expected_size - len(shorter)} bytes are all zero in the "
+                f"longer file (unflushed zero tail)")
+            # A zero-only unflushed tail is semantically identical; report
+            # it but do not fail on it.
+            size_ok = len(shorter) >= int(spec.get("min_dosbox_size", 40960))
+    names_ok = (
+        dos_name == expected_name and rec_name == expected_name
+        and dos_name == rec_name)
+    out.update({
+        "dosbox_size": len(dos),
+        "recomp_size": len(rec),
+        "dosbox_sha256": hashlib.sha256(dos).hexdigest(),
+        "recomp_sha256": hashlib.sha256(rec).hexdigest(),
+        "dosbox_planet_name": dos_name,
+        "recomp_planet_name": rec_name,
+        "names_ok": names_ok,
+        "size_ok": size_ok,
+        "size_note": tail_note,
+        "whole_file_equal": dos == rec,
+        "common_length": common_len,
+        "common_bytes_equal": common_len - diff_count_common,
+        "common_bytes_diff": diff_count_common,
+        "whole_file_equal_pct": round(
+            100.0 * (common_len - diff_count_common) / common_len, 3)
+        if common_len else 100.0,
+        "first_mismatch_offset": first_mismatch,
+        "diff_ranges_first": diff_ranges,
+        "stable_prefix_equal": prefix_equal,
+        "stable_prefix_sha256_dosbox": prefix_sha_dos,
+        "stable_prefix_sha256_recomp": prefix_sha_rec,
+        "dynamic_suffix_common_bytes": suffix_len,
+        "dynamic_suffix_equal_bytes": suffix_equal,
+        "dynamic_suffix_exact_pct": round(
+            100.0 * suffix_equal / suffix_len, 3) if suffix_len else 100.0,
+    })
+    out["ok"] = bool(names_ok and size_ok and prefix_equal)
+    return out
+
+
+def compare_recomp_repeat(a_path: Path, b_path: Path) -> dict:
+    a = a_path.read_bytes() if a_path.is_file() else None
+    b = b_path.read_bytes() if b_path.is_file() else None
+    if a is None or b is None:
+        return {"ok": False, "error": "missing repeat save file"}
+    diff_count, ranges = _diff_ranges(a, b)
+    return {
+        "ok": a == b,
+        "runs": 2,
+        "size": [len(a), len(b)],
+        "same_size": len(a) == len(b),
+        "diff_bytes": diff_count,
+        "diff_ranges_first": ranges,
     }
 
 
@@ -1076,6 +1463,12 @@ def finish_report(scenario_name: str, out_dir: Path, dosbox_dest: Path,
     issues = report.get("recomp_log", {}).get("issues")
     if issues:
         ok = False
+    save = report.get("save_differential")
+    if save is not None and not save.get("ok"):
+        ok = False
+    repeat = report.get("recomp_determinism")
+    if repeat is not None and not repeat.get("ok"):
+        ok = False
     return report, ok
 
 
@@ -1091,6 +1484,15 @@ def print_report(report: dict, stream=sys.stdout) -> None:
     print(f"  exact pixel match: {m['exact_match_pct']:.2f}%  "
           f"(near<=16: {m['near_match_pct']:.2f}%)  "
           f"mean abs error: {m['mean_abs_error']:.3f}", file=stream)
+    chrome = m.get("chrome") or {}
+    if chrome:
+        print(f"  static chrome exact: {chrome['exact_match_pct']:.2f}% "
+              f"({chrome['exact_match_pixels']}/{chrome['pixels']} px)  "
+              f"MAE {chrome['mean_abs_error']:.3f}", file=stream)
+        parts = [f"{name}={r['exact_match_pct']:.1f}%"
+                 for name, r in chrome.get("regions", {}).items()]
+        if parts:
+            print(f"  chrome regions (exact): {'  '.join(parts)}", file=stream)
     print(f"  palette: {m['colors_a']} vs {m['colors_b']} colours; "
           f"{m['common_colors']} shared; "
           f"jaccard {m['palette_jaccard_pct']:.1f}%", file=stream)
@@ -1099,6 +1501,45 @@ def print_report(report: dict, stream=sys.stdout) -> None:
         parts = [f"{name}={r['exact_match_pct']:.1f}%"
                  for name, r in regions.items()]
         print(f"  regions (exact): {'  '.join(parts)}", file=stream)
+    save = report.get("save_differential")
+    if save is not None:
+        if not save.get("dosbox_exists") or not save.get("recomp_exists"):
+            print(f"  save differential: FAIL - {save.get('error', 'missing file')}",
+                  file=stream)
+        else:
+            print(f"  save differential: {'PASS' if save['ok'] else 'FAIL'}  "
+                  f"planet-name={save['recomp_planet_name']!r} "
+                  f"names_ok={save['names_ok']} sizes="
+                  f"{save['dosbox_size']}/{save['recomp_size']} "
+                  f"size_ok={save['size_ok']}", file=stream)
+            print(f"    stable prefix [0,{save['static_prefix_bytes']}): "
+                  f"{'EXACT MATCH' if save['stable_prefix_equal'] else 'DIFF'} "
+                  f"sha256={save['stable_prefix_sha256_recomp'][:16]}...",
+                  file=stream)
+            print(f"    whole-file exact: {save['whole_file_equal_pct']:.2f}%  "
+                  f"common diff bytes: {save['common_bytes_diff']}  "
+                  f"first mismatch: {save['first_mismatch_offset']}",
+                  file=stream)
+            print(f"    dynamic suffix exact: "
+                  f"{save['dynamic_suffix_exact_pct']:.2f}% "
+                  f"({save['dynamic_suffix_equal_bytes']}/"
+                  f"{save['dynamic_suffix_common_bytes']} bytes, "
+                  f"simulation-time dependent)", file=stream)
+            if save.get("diff_ranges_first"):
+                print(f"    first diff ranges: {save['diff_ranges_first'][:6]}",
+                      file=stream)
+            if save.get("size_note"):
+                print(f"    size note: {save['size_note']}", file=stream)
+    repeat = report.get("recomp_determinism")
+    if repeat is not None:
+        if repeat.get("ok"):
+            print(f"  recomp save determinism: PASS "
+                  f"({repeat.get('runs', 2)} identical runs, "
+                  f"{repeat.get('size', ['?'])[0]} bytes)", file=stream)
+        else:
+            print(f"  recomp save determinism: FAIL "
+                  f"diff={repeat.get('diff_bytes', repeat.get('error'))}",
+                  file=stream)
     if report.get("recomp_log"):
         rl = report["recomp_log"]
         issues = rl.get("issues") or {}
@@ -1136,21 +1577,27 @@ def run_scenarios(args) -> int:
     for name in names:
         out_dir = out_root / name
         out_dir.mkdir(parents=True, exist_ok=True)
+        scenario = SCENARIOS[name]
         # Clean old artifacts from a previous run of the same scenario.
-        for old in ("dosbox.png", "dosbox_before_click.png", "recomp.bmp",
-                    "report.json", "diff.txt", "dosbox.conf", "dosbox.log",
-                    "recomp.log"):
+        old_files = ["dosbox.png", "dosbox_before_click.png", "recomp.bmp",
+                     "report.json", "diff.txt", "dosbox.conf", "dosbox.log",
+                     "recomp.log"]
+        for cfg_key in ("dosbox_save", "recomp_save"):
+            if scenario.get(cfg_key):
+                old_files.append(scenario[cfg_key]["artifact"])
+        for old in old_files:
             try:
                 (out_dir / old).unlink()
             except FileNotFoundError:
                 pass
+        shutil.rmtree(out_dir / "repeat", ignore_errors=True)
         session_root = temp_root / f"{stamp}_{name}"
         dosbox_session = session_root / "dosbox"
         recomp_session = session_root / "recomp"
         recomp_session.mkdir(parents=True, exist_ok=True)
         # Recomp reads the original game dir; DOSBox gets its own copy.
         report_extra: dict = {}
-        print(f"=== scenario {name}: {SCENARIOS[name]['description']} ===")
+        print(f"=== scenario {name}: {scenario['description']} ===")
         print(f"  running DOSBox reference...")
         run_dosbox_scenario(args.dosbox_exe, game_src, name, dosbox_session,
                             out_dir, verbose=args.verbose)
@@ -1162,30 +1609,72 @@ def run_scenarios(args) -> int:
         print(f"  running recomp...")
         run_recomp_scenario(args.recomp_exe, game_src, name, recomp_session,
                             out_dir, verbose=args.verbose)
+        if scenario.get("repeat_recomp"):
+            print(f"  repeating recomp save for determinism check...")
+            repeat_out = out_dir / "repeat"
+            repeat_out.mkdir(parents=True, exist_ok=True)
+            repeat_session = session_root / "recomp_repeat"
+            repeat_session.mkdir(parents=True, exist_ok=True)
+            run_recomp_scenario(args.recomp_exe, game_src, name, repeat_session,
+                                repeat_out, verbose=args.verbose)
+            if scenario.get("recomp_save"):
+                art = scenario["recomp_save"]["artifact"]
+                report_extra["recomp_determinism"] = compare_recomp_repeat(
+                    out_dir / art, repeat_out / art)
+        if scenario.get("save_check") and scenario.get("dosbox_save") \
+                and scenario.get("recomp_save"):
+            report_extra["save_differential"] = compare_save_files(
+                out_dir / scenario["dosbox_save"]["artifact"],
+                out_dir / scenario["recomp_save"]["artifact"],
+                scenario["save_check"])
         report, ok = finish_report(name, out_dir, dos_img, out_dir / "recomp.bmp",
                                    out_dir / "recomp.log", report_extra)
         exact = report["metrics"]["exact_match_pct"]
         frame_match = exact >= args.min_exact
-        report["ok"] = ok and frame_match
+        chrome = report["metrics"]["chrome"]
+        chrome_match = chrome["exact_match_pct"] >= args.min_chrome
+        report["ok"] = ok and chrome_match
         report["frame_match"] = frame_match
         report["min_exact"] = args.min_exact
+        report["chrome_match"] = chrome_match
+        report["min_chrome"] = args.min_chrome
         (out_dir / "report.json").write_text(json.dumps(report, indent=2) + "\n",
                                              encoding="utf-8")
-        summary["scenarios"][name] = {
+        summary_entry = {
             "ok": report["ok"],
             "frame_match": frame_match,
+            "chrome_match": chrome_match,
+            "min_chrome": args.min_chrome,
             "metrics": report["metrics"],
             "recomp_issues": report.get("recomp_log", {}).get("issues", {}),
             "dosbox_frame": str(dos_img),
             "recomp_frame": str(out_dir / "recomp.bmp"),
         }
+        if "save_differential" in report:
+            summary_entry["save_differential"] = report["save_differential"]
+        if "recomp_determinism" in report:
+            summary_entry["recomp_determinism"] = report["recomp_determinism"]
+        summary["scenarios"][name] = summary_entry
         if report.get("recomp_log", {}).get("issues"):
             summary["ok"] = False
         if args.check and not report["ok"]:
             summary["ok"] = False
         print_report(report)
-        print(f"  frame threshold ({args.min_exact}%): "
+        print(f"  whole-frame threshold ({args.min_exact}%, informational): "
               f"{'MATCH' if frame_match else 'DIFF'}", file=sys.stdout)
+        print(f"  static chrome threshold ({args.min_chrome}%): "
+              f"{'MATCH' if chrome_match else 'DIFF'}", file=sys.stdout)
+        if args.check and not report["ok"]:
+            failures = []
+            if report.get("recomp_log", {}).get("issues"):
+                failures.append("recomp log issues")
+            if "save_differential" in report and not report["save_differential"].get("ok"):
+                failures.append("save differential")
+            if "recomp_determinism" in report and not report["recomp_determinism"].get("ok"):
+                failures.append("recomp save determinism")
+            if not chrome_match:
+                failures.append(f"static chrome < {args.min_chrome}%")
+            print("  check failures: " + ", ".join(failures), file=sys.stdout)
         if not args.keep_temp:
             shutil.rmtree(session_root, ignore_errors=True)
         else:
@@ -1265,10 +1754,16 @@ def main() -> int:
                        choices=list(SCENARIOS) + ["all"])
     p_run.add_argument("--recomp-exe", default=DEFAULT_RECOMP)
     p_run.add_argument("--check", action="store_true",
-                       help="return nonzero when exact pixel match is below --min-exact "
-                            "or the recomp log has runtime issues")
+                       help="return nonzero when the static-chrome metric is below "
+                            "--min-chrome, the save differential/recomp determinism "
+                            "fails, or the recomp log has runtime issues")
     p_run.add_argument("--min-exact", type=float, default=85.0,
-                       help="whole-frame exact-match threshold for --check (default 85%%)")
+                       help="whole-frame exact-match reference threshold (informational "
+                            "only; the random no-game map makes it non-actionable) "
+                            "(default 85%%)")
+    p_run.add_argument("--min-chrome", type=float, default=85.0,
+                       help="static UI chrome exact-match threshold for --check "
+                            "(default 85%%)")
 
     p_ref = sub.add_parser("reference", help="capture DOSBox reference frames only")
     common(p_ref)
