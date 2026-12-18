@@ -229,7 +229,8 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   keyboard ISR asynchronous dispatch (INT 08 timer ISR is dispatched from
   `timer_irq_poll`; observed input polls INT 16/33).
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
-  `docs/TESTING.md`, `docs/ANATOMY.md`, `docs/LIFT.md`, `docs/VIDEO.md`,
+  `docs/TESTING.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
+  `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/VIDEO.md`,
   `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
   is the initial first-look (some overlay questions there are superseded by
   ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
@@ -283,10 +284,14 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   supplied `SIMEARTH.EXE` already has the branch at linear `0xBF08` patched
   from `75 0e` (jnz) to `eb 0e` (jmp); the auto-answer was verified against a
   temporary copy with `75 0e` restored.
-- Save files: Save Planet writes 99 chunks totaling 40,987 bytes through
+- Save files: Save Planet writes a 128-byte header (chunk 0) plus 99 body
+  table chunks (one zero-length, record 32) totaling 40,987 bytes through
   `INT 21h` create/write but does not call close before returning, so DOS-style
   unbuffered writes and close-all on termination are required (`fopen_unbuffered`,
   `fh_close_all`).  Saved files resolve in the process cwd, never the game dir.
+  Layout and PCX snapshot rules are in `docs/SAVE_FORMAT.md`; validate/inspect
+  with `py -3.14 tools/save_format.py <file.pla> [--exe SIMEARTH.EXE]` or
+  `--pcx`/`--selftest` (read-only).
 - Video HAL features actually used on path: GC write modes 0/1/2, map mask,
   set/reset (`GC0/GC1`), rotate/logic ops (`GC3`), read plane, bit mask
   (`GC8`), latches on reads, CRTC start/offset, attribute palette, BMP dump.

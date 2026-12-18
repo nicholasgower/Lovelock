@@ -61,11 +61,20 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
+- **Guest ABI and save contract:** `docs/GUEST_ABI.md` documents the lifted
+  CPU/memory model, calling/return conventions, interrupt/port/video/audio
+  boundaries, ownership and safe host hook points/limitations;
+  `docs/SAVE_FORMAT.md` documents the `.pla` 128-byte header + table-directed
+  body chunks (100 records, 40,987 bytes), `.pcx` snapshot numbering/format,
+  and compatibility caveats.  `tools/save_format.py` is a read-only
+  validator/inspector (`--exe`, `--pcx`, `--selftest`) verified against a
+  scripted 40,987-byte `test.pla` and one/four-file snapshot PCX outputs.
 - **Verification tools:** `smoke_test.py`, `playtest.py` (17 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
-  `test_lift_tables.py`, `conformance.py` (4 DOSBox scenarios, issues none),
-  `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217 and difftest16 146/146.
+  `test_lift_tables.py`, `save_format.py`, `conformance.py` (4 DOSBox
+  scenarios, issues none), `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217
+  and difftest16 146/146.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
   are in local pcrecomp main and consumed by `tools/lift_simearth.py`.
 

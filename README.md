@@ -148,12 +148,14 @@ py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\audio_test.py
+py -3.14 tools\save_format.py --selftest
 py -3.14 tools\conformance.py run --scenario all   # Windows + DOSBox 0.74-3
 ```
 
-See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md` and `docs/TESTING.md` for
-scenario details, real-window input/save/load/resize/close results, and
-limits.
+See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`, `docs/TESTING.md`,
+`docs/GUEST_ABI.md` and `docs/SAVE_FORMAT.md` for scenario details, runtime
+ABI/save-format contracts, real-window input/save/load/resize/close results,
+and limits.
 
 ### Release verification and packaging
 
@@ -196,12 +198,14 @@ artifact contents, the release checklist and hosted-CI limitations are in
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,386 functions (1,088 resident + 298 overlay), 19 chunks,
-  0 lift errors, 7 unresolved dynamic far stubs never hit on tested paths.
+- Latest lift: 1,387 functions (1,089 resident + 298 overlay), 19 chunks,
+  0 lift errors, 6 unresolved dynamic stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
   [docs/PLAYTEST.md](docs/PLAYTEST.md),
   [docs/CONFORMANCE.md](docs/CONFORMANCE.md),
+  [docs/GUEST_ABI.md](docs/GUEST_ABI.md),
+  [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md),
   [docs/RECON.md](docs/RECON.md), [docs/ROADMAP.md](docs/ROADMAP.md) and
   [docs/STATUS.md](docs/STATUS.md).
 
@@ -214,6 +218,8 @@ SimEarthRecomp/
   docs/
     ANATOMY.md             loader/memory/startup/overlay/INT/port map
     LIFT.md                lift driver, bugs fixed, dispatch-miss workflow
+    GUEST_ABI.md           lifted CPU/memory/calling conventions, runtime hooks
+    SAVE_FORMAT.md         .pla header/chunks and .pcx snapshot format rules
     TESTING.md             verification results and limits
     PLAYTEST.md            scripted playtest suite
     CONFORMANCE.md         DOSBox 0.74-3 reference comparisons
@@ -242,6 +248,7 @@ SimEarthRecomp/
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
                            PulseAudio monitor PC-speaker capture/measurement
     test_lift_tables.py    unit check for overlay jump-table discovery
+    save_format.py         read-only .pla/.pcx validator/inspector (+ selftest)
   scripts/
     build.ps1              MSVC command-line build (Release optional)
     verify_release.ps1     lift/build/audit/smoke (+full/desktop tests/package) gate
