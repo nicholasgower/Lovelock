@@ -16,12 +16,13 @@ Load Planet and clean DOS exit.  The host opens a live 2x-scaled window using
 SDL2 when available or a Win32 GDI window on MSVC builds, unless
 `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain for
 automated tests.  Verified builds: MSVC Release, CMake VS generator, MSYS2
-gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2 headless smoke.  Sound Mode I
-(internal PC speaker) is synthesized through winmm waveOut on Windows or an
-SDL2 audio callback on non-Windows SDL2 builds (silent stub without SDL2).
-Real Linux desktop/macOS runs, other sound modes, alternate display-mode
-playtests and full tool/layer playthrough remain follow-up work; see
-`docs/STATUS.md`.
+gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2 builds (headless smoke plus
+WSLg X11/Wayland windows and PulseAudio/dummy/headless audio runs).  Sound
+Mode I (internal PC speaker) is synthesized through winmm waveOut on Windows
+or an SDL2 audio callback on non-Windows SDL2 builds (silent stub without
+SDL2).  Physical Linux desktop/audio hardware and macOS runs, other sound
+modes, alternate display-mode playtests and full tool/layer playthrough
+remain follow-up work; see `docs/STATUS.md`.
 
 ## Target and toolchain
 
@@ -63,7 +64,9 @@ cmake -S . -B build/sdl -G Ninja ^
   -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release
 cmake --build build/sdl
 
-# Linux/WSL2 build with CMake + SDL2 dev package (Ubuntu 24.04 verified)
+# Linux/WSL2 build with CMake + SDL2 dev package (Ubuntu 24.04 WSLg verified,
+# including windowed X11/Wayland and PulseAudio/dummy/headless audio; see
+# docs/TESTING.md)
 cmake -S . -B build/wsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
 cmake --build build/wsl
 python3 tools/smoke_test.py --exe build/wsl/simearth_recomp \

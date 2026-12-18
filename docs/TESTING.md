@@ -2,8 +2,9 @@
 
 Date of last full verification: 2026-12-18, Windows host (MSVC 19.52,
 CMake 4.3.3), MSYS2 gcc SDL2 build, and WSL2 Ubuntu 24.04.5 (gcc 13.3,
-CMake 3.28, SDL2 2.30).  Details of the DOSBox reference harness are in
-`docs/CONFORMANCE.md`; scripted scenarios are in `docs/PLAYTEST.md`.
+CMake 3.28, SDL2 2.30 with WSLg X11/Wayland/PulseAudio).  Details of the
+DOSBox reference harness are in `docs/CONFORMANCE.md`; scripted scenarios are
+in `docs/PLAYTEST.md`.
 
 ## Commands that pass today
 
@@ -35,6 +36,8 @@ Latest results:
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
 | pcrecomp CPU selftest | 217 checks, 0 failures |
 | difftest16 entry slice | 146/146 (instruction, vector) pairs agree |
+| Linux/WSL2 SDL2 + no-SDL2 smoke | both `SMOKE OK`, 0 misses (details below) |
+| Linux/WSL2 WSLg windowed/audio | X11 + Wayland windows, real PulseAudio driver, 0 misses (details below) |
 
 Smoke check details: the deterministic script sends Enter leave the splash and
 clicks a bottom category tab; it asserts boot banner, mode 10h, overlay 0,
@@ -83,11 +86,88 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   watchdog has 0 misses.
 - **Linux/WSL2 Ubuntu 24.04.5** using generated sources from the Windows side:
   both SDL2 and `-DSIMEARTH_USE_SDL2=OFF` builds compile and pass
-  `tools/smoke_test.py` (0 misses, 13 colours).  SDL2 dummy video/audio runs
-  report `[AUDIO] backend=sdl2`; no-SDL2 reports `backend=silent`.  A real
-  Linux desktop window/audio device was not available; macOS is untested.
+  `tools/smoke_test.py` (0 misses, 13 colours).  Windowed SDL2 runs were also
+  exercised on the live WSLg desktop (X11 and Wayland drivers) with real
+  PulseAudio (`RDP Sink`) and with SDL dummy drivers; see "Linux/WSL2 WSLg
+  windowed and audio validation" below.  Physical Linux desktop/audio
+  hardware and macOS remain untested.
 - **Windows interactive window:** Win32 GDI fallback and SDL2 frontend; headless
   BMP/scripted-input mode remains for tests.
+
+## Linux/WSL2 WSLg windowed and audio validation (2026-12-18)
+
+Host: WSL2 Ubuntu 24.04.5 (gcc 13.3.0, CMake 3.28.3, Ninja, libsdl2-dev
+2.30.0), WSLg active (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`, X0 socket,
+PulseAudio `RDP Sink`).  Sources were lifted on the Windows side into
+`src/recomp/gen` (1,366 functions, 0 errors).
+
+```bash
+cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
+cmake --build build/wsl-sdl -j 24
+cmake -S . -B build/wsl-nosdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=OFF
+cmake --build build/wsl-nosdl -j 24
+GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
+python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
+```
+
+Results:
+
+| Check | Result |
+|---|---|
+| SDL2 smoke | `SMOKE OK`, exit 3 (watchdog), `work/timeout.bmp` 640x350, 13 colours, nonblack 5322, 0 misses |
+| no-SDL2 smoke | `SMOKE OK`, exit 3 (watchdog), `work/timeout.bmp` 640x350, 13 colours, nonblack 5240, 0 misses; `ldd` has no SDL2 dependency |
+| SDL2 probe on WSLg | video `x11`, 2 displays (3840x2160 + 1920x1080), OpenGL renderer; audio `pulseaudio` (RDP Sink), 44100 Hz mono S16 opened |
+| SDL2 windowed on WSLg X11 | window `SimEarthRecomp` 1280x700 found via XQueryTree; XGetImage sample 14 colours, 55353/56000 nonblack; `[AUDIO] backend=sdl2 driver=pulseaudio`; 0 misses; exit 3 |
+| SDL2 windowed on WSLg Wayland (`SDL_VIDEODRIVER=wayland`) | runs windowed, 14-colour snapshot, `backend=sdl2 driver=pulseaudio`, 0 misses, exit 3; benign WSLg Mesa/libEGL/ZINK warnings on stderr |
+| SDL2 dummy video + dummy audio | window + software renderer initialize, 14-colour snapshot, `[AUDIO] backend=sdl2 driver=dummy`, 0 misses, exit 3 |
+| SDL2 headless + `SIMEARTH_AUDIO=1` + `SDL_AUDIODRIVER=dummy` | `backend=sdl2 driver=dummy`, 0 misses, exit 3 |
+| SDL2 headless + `SIMEARTH_AUDIO=1` (WSLg PulseAudio) | `backend=sdl2 driver=pulseaudio`, 0 misses, exit 3 |
+| SDL2 headless without `SIMEARTH_AUDIO` | `backend=silent`, 0 misses, exit 3 |
+| no-SDL2 with `SIMEARTH_AUDIO=1` | `backend=silent` (stub), 0 misses, exit 3 |
+| ALSA with no sound card | `[AUDIO] SDL_OpenAudioDevice failed: ALSA: Couldn't open audio device...`, falls back to `backend=silent`, keeps running, 0 misses, exit 3 |
+
+Windowed commands used for the X11/scripted and audio checks (with
+`SIMEARTH_TRACE=1`, `SIMEARTH_WATCHDOG`, `SIMEARTH_KEYS=1c0d`,
+`SIMEARTH_KEY_PERIOD=400`, `SIMEARTH_MOUSE_SCRIPT` and `SIMEARTH_SNAP_MS` as
+in `tools/smoke_test.py`, but with `SIMEARTH_HEADLESS` unset and the X display
+available).  SDL2 opened `driver=pulseaudio freq=44100 channels=1` and the
+watchdog report showed `[AUDIO] backend=sdl2 driver=pulseaudio speaker=off
+freq=4660`, 14-colour `work/timeout.bmp`, 0 misses.
+
+Interactive windowed path on WSLg X11: a rootless Xwayland session has no X
+input focus (`XGetInputFocus` -> `0x0`), and XTEST key injection does not
+reach clients (verified with a standalone SDL key probe; XTEST mouse
+motion/button works).  Therefore the keyboard path was driven through SDL's
+event queue with `XSendEvent` `KeyPress`/`KeyRelease` for Return, and the
+mouse path with XTEST pointer motion + left click at window pixel (380,600)
+= game pixel (190,300); the window was closed with a `WM_DELETE_WINDOW`
+ClientMessage.  Results: standalone probe logged `KEYDOWN sym=13 Return` /
+`KEYUP`; app logged `[IRQ09] make scan=1C ascii=0D vec=1692:071A` and break,
+`[IRQ] ... kbd_events=2 make=1 break=1 to_bios=1`, `[MOUSE] INT33 funcs:
+00=1 04=1 07=1 08=1 0C=1 0F=1 24=1`; before/after snapshots differ
+(13 -> 14 colours, 288161 differing bytes), X11 window screenshots changed
+(55327 -> 52823 nonblack samples of 56000); `WM_DELETE_WINDOW` exited with
+code 0 and `lifted program terminated via DOS exit code 0`; `[AUDIO]
+backend=sdl2 driver=pulseaudio speaker=off freq=4660`; 0 misses/unhandled
+services/errors.  In one interactive run the PC speaker state moved to
+`speaker=on freq=277`, confirming PIT/speaker writes reach the audio state.
+
+Audio fix found during validation: `src/recomp/audio.c` previously reported
+`backend=silent` in `runtime_report()` after a clean window close because
+`audio_shutdown()` cleared the ready flag before reporting; it now keeps a
+persistent "backend opened" flag and logs `[AUDIO] SDL audio opened
+driver=<SDL driver> freq=<hz> channels=<n>`.  `audio_report()` prints
+`backend=sdl2 driver=pulseaudio` (or `dummy`) even after shutdown; Windows
+winmm builds report `backend=winmm` after a successful open.
+
+Still unverified / limits on this host: the display and PulseAudio device are
+WSLg's virtual RDP transport on a Windows desktop, not a physical Linux
+desktop/GPU/audio card; audio was verified as opened and the PC-speaker state
+changed, but audible output was not listened to or recorded.  WSLg XTEST
+keyboard injection could not be delivered due to the missing X input focus; a
+physical keyboard/Windows-hosted focus click into the WSLg window was not
+automated.  macOS is untested.
 
 ## pcrecomp upstream findings
 

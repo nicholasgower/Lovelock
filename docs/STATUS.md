@@ -39,9 +39,10 @@ showed the "no-op" left controls are expected on the no-game screen).
   randomized per process; static UI chrome matches 80–99% (bottom 99%,
   left 92.7%).  Details in `docs/CONFORMANCE.md`.
 - **Portability/audio:** Windows MSVC Release + Win32 window; MSYS2 gcc SDL2
-  window; WSL2 Ubuntu 24.04 headless smoke for SDL2 and no-SDL2 builds; SDL2
-  non-Windows PC-speaker audio callback (`[AUDIO] backend=sdl2`) and silent
-  stub; PIT/speaker model.
+  window; WSL2 Ubuntu 24.04 SDL2/no-SDL2 headless smoke plus live WSLg
+  windowed X11/Wayland runs and SDL2 PC-speaker audio over PulseAudio
+  (`[AUDIO] backend=sdl2 driver=pulseaudio`), dummy/headless audio, and
+  silent stub; PIT/speaker model.  Details in `docs/TESTING.md`.
 - **Selftests:** `video_selftest` 176 checks, `mode_test.py` all E/V/e/M/m/H/
   T/2/C/L cases pass (alternate modes may log known dispatch misses), smoke
   test passes with 0 misses, `audit_repo.py` clean, pcrecomp `cpu_selftest`
@@ -52,8 +53,9 @@ showed the "no-op" left controls are expected on the no-game screen).
 
 ## Still open / limitations
 
-- Real Linux desktop window/audio device validation and macOS validation (no
-  real host used; WSL2 headless/dummy drivers only).
+- Physical Linux desktop/GPU/audio hardware validation and macOS validation
+  (WSLg virtual X11/Wayland display and PulseAudio RDP Sink verified; audible
+  output and physical devices not validated).
 - Sound modes other than internal PC speaker (AdLib/Sound Blaster/Covox).
 - Alternate display modes are HAL-tested but not full playtests and some
   unsupported-mode code paths still log dispatch misses.
