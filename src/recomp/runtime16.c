@@ -47,6 +47,52 @@ static void bios_builtin_service(CPU *cpu, int vec);
 static int  kbd_get_blocking(CPU *cpu);
 static void irq_invoke(CPU *cpu, int vec);
 
+/* ---- copy-protection answer key ----------------------------------------
+ *
+ * SimEarth's New/Load Planet path shows a random question from Appendix C of
+ * the manual (planetary facts for Venus, Earth or Mars) and compares the
+ * typed answer at 2444:1D8C (fn_261CC).  These are public astronomical
+ * values; when the copy-protection routine reaches that comparison, fill its
+ * input buffer with the correct answer so Continue works without manual
+ * lookups (including on unmodified SIMEARTH.EXE copies).  The original
+ * routine's own table leaves Earth gravity and volume blank because those
+ * reference values (1) are never asked; we preserve the blank slots so the
+ * question index/planet mapping stays identical. */
+static const char *const g_copyprot_answers[10][3] = {
+    /* Venus, Earth, Mars */
+    { "224.7", "365.26", "687" },   /* one year (Earth days) */
+    { "12100", "12754", "6796" },   /* diameter (km) */
+    { "477", "13", "-53" },         /* average temperature (Celsius) */
+    { "5.24", "5.52", "3.94" },     /* density (water=1) */
+    { ".9", "", ".38" },            /* gravity */
+    { "4.89", "6.04", ".642" },     /* mass (x10-21 metric tons) */
+    { "177.3", "23.45", "25.19" },  /* axial tilt */
+    { ".88", "", ".15" },           /* volume (Earth=1) */
+    { "108.2", "149.6", "227.9" },  /* distance from Sun (Mkm) */
+    { "35", "29.8", "24.1" },       /* orbital velocity (km/sec) */
+};
+
+static void copyprotect_autofill(CPU *cpu)
+{
+    if (!cpu || !cpu->mem) return;
+    /* Only the fn_1676C -> fn_261CC call is the copy-protection comparison. */
+    if (mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2)) != 0x1676) return;
+    if (mem_read16(cpu, cpu->ss, cpu->sp) != 0xFFFF) return;
+    uint16_t bp = cpu->bp;
+    unsigned q = mem_read16(cpu, cpu->ss, (uint16_t)(bp - 6));
+    unsigned p = mem_read16(cpu, cpu->ss, (uint16_t)(bp - 4));
+    if (q >= 10 || p >= 3) return;
+    const char *ans = g_copyprot_answers[q][p];
+    if (!ans || !*ans) return;
+    uint16_t buf_off = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+    uint16_t buf_seg = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 6));
+    size_t len = strlen(ans);
+    for (size_t i = 0; i < len; i++)
+        mem_write8(cpu, buf_seg, (uint16_t)(buf_off + i), (uint8_t)ans[i]);
+    mem_write8(cpu, buf_seg, (uint16_t)(buf_off + len), 0);
+    trace_log("[COPYPROT] q=%u p=%u -> auto-answer '%s'\n", q, p, ans);
+}
+
 #ifdef RECOMP_TRACE
 #define TRACE_RING 4096
 static const char *g_fn_ring[TRACE_RING];
@@ -55,6 +101,7 @@ void recomp_enter(const char *fn) {
     if (g_cpu) timer_irq_poll(g_cpu);
     if (g_cpu) mouse_poll_callbacks(g_cpu);
     if (g_cpu) keyboard_irq_poll(g_cpu);
+    if (g_cpu && !strcmp(fn, "fn_261CC")) copyprotect_autofill(g_cpu);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
         fprintf(stderr, "[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
                 g_fn_pos, fn, g_cpu->sp, g_cpu->ax, g_cpu->bx, g_cpu->ds, g_cpu->es);
