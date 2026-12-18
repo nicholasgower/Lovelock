@@ -95,7 +95,10 @@ promoted dispatch miss 0D99B..0D9A1
 promoted dispatch miss 23226..23625
 promoted dispatch miss 23388..23625
 promoted dispatch miss 234D0..23625
-resident entries: 1163 (detected 601, forced 388, seeds 0)
+promoted dispatch miss 266B4..266B6
+promoted dispatch miss 266B6..266B8
+promoted dispatch miss 26756..26762
+resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 00BDE..00E0B cs=00BD forced
   entry 00F08..00F8F cs=00F0 forced
   entry 01F77..02052 cs=00F0 forced
@@ -406,9 +409,12 @@ resident entries: 1163 (detected 601, forced 388, seeds 0)
   entry 26548..26560 cs=2444 forced
   entry 26676..266B6 cs=2444 miss
   entry 2668A..266B6 cs=2444 forced
+  entry 266B4..266B6 cs=2444 miss
+  entry 266B6..266B8 cs=2444 miss
   entry 266F7..26707 cs=2444 forced
   entry 266FB..26707 cs=2444 forced
   entry 26710..26762 cs=2444 forced
+  entry 26756..26762 cs=2444 miss
   entry 267A4..2683E cs=2444 forced
   entry 26910..2691B cs=2444 forced
   entry 2691C..26927 cs=2444 forced
@@ -727,22 +733,20 @@ promoted ovl23 dispatch miss 2EC6F..2F1F0
 promoted ovl23 dispatch miss 2EC87..2F1F0
 ovl23 SIM.OVL   seg=2E55 code=0x0e70 entries=20 (prologue=1, forced=2, thunk=11)
 ovl24 MAP.OVL   seg=2E55 code=0x0d30 entries=4 (prologue=2, forced=0, thunk=2)
-ovl25 MAP.OVL   seg=2E55 code=0x1080 entries=12 (prologue=7, forced=4, thunk=1)
+promoted ovl25 dispatch miss 2E9F3..2EC68
+ovl25 MAP.OVL   seg=2E55 code=0x1080 entries=13 (prologue=7, forced=4, thunk=1)
 ovl26 MAP.OVL   seg=2E55 code=0x1050 entries=11 (prologue=5, forced=4, thunk=2)
 promoted ovl27 dispatch miss 30150..3015C
 promoted ovl27 dispatch miss 30156..3015C
 ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=35 (prologue=12, forced=3, thunk=18)
 ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
-lifted resident=1085 overlay=297 total=1382
-chunks=19 overrides(thunks)=78 unresolved_stubs=10 lift_errors=0
+lifted resident=1088 overlay=298 total=1386
+chunks=19 overrides(thunks)=78 unresolved_stubs=7 lift_errors=0
 stubs:
   far_048D_097C
   far_0E08_0006
   far_237D_0124
   far_2444_1D40
   far_2444_1DD2
-  far_2444_2274
-  far_2444_2276
-  far_2444_2316
   far_2AD2_0000
   resn_0027E9
