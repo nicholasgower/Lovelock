@@ -83,6 +83,7 @@ void platform_mouse(int *x, int *y, int *buttons);
 
 /* image loading: load SIMEARTH.EXE image at linear 0 with relocations */
 int  sim_load_image(CPU *cpu, const char *path);
+int  sim_validate_resources(void);
 void sim_runtime_set_game_dir(const char *dir);
 void video_port_report(void);
 unsigned long sim_int_calls(int vec);

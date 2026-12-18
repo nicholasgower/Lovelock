@@ -765,19 +765,43 @@ int main(int argc, char **argv)
 #endif
     const char *exe_arg = NULL;
     for (int i = 1; i < argc; i++) {
-        if (!strcmp(argv[i], "--game-dir") && i + 1 < argc) game_dir = argv[++i];
-        else if (!strcmp(argv[i], "--exe") && i + 1 < argc) exe_arg = argv[++i];
+        if (!strcmp(argv[i], "--game-dir")) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "--game-dir requires a directory argument\n");
+                return 2;
+            }
+            game_dir = argv[++i];
+        } else if (!strcmp(argv[i], "--exe")) {
+            if (i + 1 >= argc) {
+                fprintf(stderr, "--exe requires a file argument\n");
+                return 2;
+            }
+            exe_arg = argv[++i];
+        }
+    }
+    if (!game_dir || !*game_dir) {
+        fprintf(stderr, "game directory is empty; pass --game-dir <dir> or set SIMEARTH_DIR\n");
+        return 2;
     }
     char exe_path[1024];
-    if (exe_arg) snprintf(exe_path, sizeof exe_path, "%s", exe_arg);
-    else snprintf(exe_path, sizeof exe_path, "%s%sSIMEARTH.EXE", game_dir,
-                  (game_dir[strlen(game_dir) - 1] == '\\' ||
-                   game_dir[strlen(game_dir) - 1] == '/') ? "" :
+    int path_n;
+    if (exe_arg) {
+        path_n = snprintf(exe_path, sizeof exe_path, "%s", exe_arg);
+    } else {
+        char last = game_dir[strlen(game_dir) - 1];
+        path_n = snprintf(exe_path, sizeof exe_path, "%s%sSIMEARTH.EXE", game_dir,
+                          (last == '\\' || last == '/') ? "" :
 #ifdef _WIN32
-                  "\\");
+                          "\\");
 #else
-                  "/");
+                          "/");
 #endif
+    }
+    if (path_n < 0 || (size_t)path_n >= sizeof exe_path) {
+        fprintf(stderr, "game directory or executable path is too long (max %u chars)\n",
+                (unsigned)(sizeof exe_path - 1));
+        return 2;
+    }
     const char *wd = getenv("SIMEARTH_WATCHDOG");
     if (wd) g_watchdog_secs = atoi(wd);
     const char *sm = getenv("SIMEARTH_SNAP_MS");
@@ -790,6 +814,7 @@ int main(int argc, char **argv)
     sim_runtime_set_game_dir(game_dir);
     video_init();
     if (sim_load_image(&cpu, exe_path) != 0) return 1;
+    if (sim_validate_resources() != 0) return 1;
     platform_ui_init();
     audio_init();
 
@@ -823,5 +848,5 @@ int main(int argc, char **argv)
         if (mf) { fwrite(cpu.mem, 1, 0xA0000, mf); fclose(mf); }
     }
     fflush(stdout);
-    return 0;
+    return g_sim_exit_code & 0xFF;
 }

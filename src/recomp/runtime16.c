@@ -271,7 +271,18 @@ static FILE *open_game_file(const char *name, const char *mode)
         }
         return fopen_unbuffered(base, mode);
     }
-    if (!has_drive) {
+    /* Writes and deletes are strictly cwd-relative: accept a plain relative
+       path only when it cannot escape the process cwd; otherwise reduce any
+       DOS drive/absolute/traversal path to its basename in the cwd. */
+    int safe_rel = norm[0] != 0 && norm[0] != '/' && !has_drive;
+    for (const char *q = norm; safe_rel && *q; ) {
+        const char *seg = q;
+        while (*q && *q != '/') q++;
+        size_t slen = (size_t)(q - seg);
+        if (slen == 2 && seg[0] == '.' && seg[1] == '.') safe_rel = 0;
+        if (*q == '/') q++;
+    }
+    if (safe_rel) {
         FILE *f = fopen_unbuffered(norm, mode);
         if (f) return f;
     }
@@ -411,6 +422,7 @@ typedef struct {
 static OvDesc g_ovl[32];
 static int g_ovl_n;
 static int g_ovl_parsed;
+static int g_ovl_error;
 static unsigned char *g_ovl_file[32];
 static long g_ovl_file_len[32];
 
@@ -424,10 +436,25 @@ static int same_base(int j, unsigned base_linear)
     return g_ovl[j].used && g_ovl[j].base_linear == base_linear;
 }
 
+static const char *ovl_basename(const char *name)
+{
+    const char *base = name;
+    for (const char *q = name; *q; q++)
+        if (*q == '\\' || *q == '/' || *q == ':') base = q + 1;
+    return base;
+}
+
+static int same_ovl_name(int a, int b)
+{
+    return g_ovl[a].used && g_ovl[b].used &&
+           !strcmp(ovl_basename(g_ovl[a].name), ovl_basename(g_ovl[b].name));
+}
+
 static void overlays_parse(void)
 {
     if (g_ovl_parsed || !g_cpu || !g_cpu->mem) return;
     g_ovl_parsed = 1;
+    g_ovl_error = 0;
     uint8_t *m = g_cpu->mem;
     unsigned count = lin16(g_cpu, OVL_DESC_LIN + OVL_COUNT_OFF);
     if (count > 30) count = 30;
@@ -458,28 +485,35 @@ static void overlays_parse(void)
             i++;
         }
         d->name[i] = 0;
-        /* cache the file */
-        for (int prev = 0; prev < k; prev++)
-            if (g_ovl[prev].used && !strcmp(g_ovl[prev].name, d->name)) {
+    }
+    g_ovl_n = (int)count;
+
+    /* Read each overlay file once (all descriptors for a basename share it).
+       The game's overlay manager can rewrite descriptor names with a drive or
+       root prefix ("C:\\GR.OVL"/"C:\\"); files live next to SIMEARTH.EXE, so
+       resolve the basename under g_game_dir and keep the in-memory copy for
+       the runtime's overlay_load relocation/byte loader. */
+    for (int k = 0; k < (int)count; k++) {
+        if (!g_ovl[k].used) continue;
+        int seen = 0;
+        for (int prev = 0; prev < k; prev++) {
+            if (same_ovl_name(prev, k)) {
                 g_ovl_file[k] = g_ovl_file[prev];
                 g_ovl_file_len[k] = g_ovl_file_len[prev];
+                seen = 1;
                 break;
             }
-        if (!g_ovl_file[k]) {
-            char path[1024];
-            /* The game's overlay manager can rewrite descriptor names with a
-               drive/root prefix ("C:\\GR.OVL" / "C:\\"); the host files sit
-               next to SIMEARTH.EXE, so try the basename in g_game_dir too. */
-            const char *base = d->name;
-            for (const char *q = d->name; *q; q++)
-                if (*q == '\\' || *q == '/' || *q == ':') base = q + 1;
-            snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
-            FILE *f = fopen(path, "rb");
-            if (!f) f = fopen(d->name, "rb");
-            if (f) {
-                fseek(f, 0, SEEK_END);
-                long len = ftell(f);
-                fseek(f, 0, SEEK_SET);
+        }
+        if (seen) continue;
+        const char *base = ovl_basename(g_ovl[k].name);
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
+        FILE *f = fopen(path, "rb");
+        if (!f) f = fopen(g_ovl[k].name, "rb");
+        if (f) {
+            long len = -1;
+            if (fseek(f, 0, SEEK_END) == 0) len = ftell(f);
+            if (len >= 0 && fseek(f, 0, SEEK_SET) == 0) {
                 unsigned char *buf = (unsigned char *)malloc((size_t)(len > 0 ? len : 1));
                 if (buf && fread(buf, 1, (size_t)(len > 0 ? len : 0), f) == (size_t)(len > 0 ? len : 0)) {
                     g_ovl_file[k] = buf;
@@ -487,13 +521,42 @@ static void overlays_parse(void)
                 } else {
                     free(buf);
                 }
-                fclose(f);
             }
-            if (!g_ovl_file[k])
-                fprintf(stderr, "[OVL] cannot load overlay file '%s' (dir '%s')\n", d->name, g_game_dir);
+            fclose(f);
+        }
+        if (!g_ovl_file[k]) {
+            fprintf(stderr, "[OVL] ERROR: missing overlay file '%s' in '%s'\n", base, g_game_dir);
+            g_ovl_error = 1;
         }
     }
-    g_ovl_n = (int)count;
+
+    /* Validate every unique overlay file against all its section descriptors.
+       A final section in a file can end up to 16 bytes short of its declared
+       paragraph-aligned length and is zero-padded by the loader (known
+       originals are short by 2..10 bytes); anything shorter than
+       declared_end - 15 is a truncated/invalid copy. */
+    for (int k = 0; k < (int)count; k++) {
+        if (!g_ovl[k].used) continue;
+        int seen = 0;
+        for (int prev = 0; prev < k; prev++)
+            if (same_ovl_name(prev, k)) { seen = 1; break; }
+        if (seen) continue;
+        unsigned long max_end = 0;
+        for (int j = 0; j < (int)count; j++) {
+            if (!same_ovl_name(k, j)) continue;
+            unsigned long end = (unsigned long)g_ovl[j].code_off + g_ovl[j].code_len;
+            if (end > max_end) max_end = end;
+        }
+        if (!g_ovl_file[k]) continue;
+        long need = (long)max_end - 15;
+        if (need < 0) need = 0;
+        if (g_ovl_file_len[k] < need) {
+            fprintf(stderr, "[OVL] ERROR: overlay file '%s' is truncated (%ld bytes, need at least %ld)\n",
+                    ovl_basename(g_ovl[k].name), g_ovl_file_len[k], need);
+            g_ovl_error = 1;
+        }
+    }
+
     if (trace_enabled()) {
         trace_log("[OVL] %d overlay descriptors parsed:", g_ovl_n);
         for (int k = 0; k < g_ovl_n; k++)
@@ -508,13 +571,21 @@ void overlay_load(CPU *cpu, int idx)
 {
     if (idx < 0 || idx >= 32) return;
     overlays_parse();
+    if (g_ovl_error) {
+        fprintf(stderr, "[OVL] ERROR: cannot load overlay %d (%s): overlay files are missing or invalid; aborting\n",
+                idx, (idx >= 0 && idx < g_ovl_n) ? g_ovl[idx].name : "?");
+        sim_terminate(1);
+        return;
+    }
     if (idx >= g_ovl_n || !g_ovl[idx].used) {
-        fprintf(stderr, "[OVL] bad overlay index %d\n", idx);
+        fprintf(stderr, "[OVL] ERROR: bad overlay index %d\n", idx);
+        sim_terminate(1);
         return;
     }
     OvDesc *d = &g_ovl[idx];
     if (!g_ovl_file[idx]) {
-        fprintf(stderr, "[OVL] overlay %d file %s not available\n", idx, d->name);
+        fprintf(stderr, "[OVL] ERROR: overlay %d file %s not available\n", idx, d->name);
+        sim_terminate(1);
         return;
     }
     /* Load code bytes at segment:0 (linear = seg*16), contiguous, padding
@@ -891,15 +962,8 @@ static void dos_int21_impl(CPU *cpu)
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
             const char *base = strip_dos_path(name);
             /* only touch the cwd copy; never delete from the game dir */
-            if (remove(base) != 0) {
-                char norm[512];
-                size_t j = 0;
-                for (size_t i = 0; name[i] && i < sizeof norm - 1; i++)
-                    norm[j++] = (name[i] == '\\') ? '/' : name[i];
-                norm[j] = 0;
-                if (norm[1] == ':' || remove(norm) != 0) dos_fail(cpu, 2);
-                else dos_ok(cpu);
-            } else dos_ok(cpu);
+            if (!*base || remove(base) != 0) dos_fail(cpu, 2);
+            else dos_ok(cpu);
             break;
         }
         case 0x42: {
@@ -1565,6 +1629,17 @@ uint8_t port_in8(CPU *cpu, uint16_t port)
         case 0x64: return 0x14; /* keyboard controller status */
         case 0x20: case 0x21: case 0xA0: case 0xA1:
             return 0;
+        /* Sound-card probes for configs using AdLib (388h/389h) or Sound
+           Blaster/Covox (220h..22Fh) modes: accepted as idle/ready stubs so
+           those Sound Mode letters boot cleanly without unhandled-port logs.
+           Only Sound Mode I/N are synthesized today. */
+        case 0x388: case 0x389:
+        case 0x220: case 0x221: case 0x222: case 0x223:
+        case 0x224: case 0x225: case 0x226: case 0x227:
+        case 0x228: case 0x229: case 0x22A: case 0x22B:
+        case 0x22C: case 0x22D: case 0x22E: case 0x22F:
+        case 0xC0: case 0xC1:
+            return 0;
         default:
             trace_log("[PORT] in  %04X\n", port);
             return 0xFF;
@@ -1606,6 +1681,14 @@ void port_out8(CPU *cpu, uint16_t port, uint8_t val)
             break;
         case 0x20: case 0x21: case 0xA0: case 0xA1: case 0x64:
             break; /* PIC/keyboard: accepted silently */
+        /* AdLib / Sound Blaster-Covox / Tandy-PSG ports: harmless stubs. */
+        case 0x388: case 0x389:
+        case 0x220: case 0x221: case 0x222: case 0x223:
+        case 0x224: case 0x225: case 0x226: case 0x227:
+        case 0x228: case 0x229: case 0x22A: case 0x22B:
+        case 0x22C: case 0x22D: case 0x22E: case 0x22F:
+        case 0xC0: case 0xC1:
+            break;
         default:
             trace_log("[PORT] out %04X <- %02X\n", port, val);
             break;
@@ -1706,6 +1789,164 @@ int sim_load_image(CPU *cpu, const char *path)
     printf("loaded %ld image bytes at linear 0; entry %04X:%04X SS:SP %04X:%04X DS=%04X\n",
            img_sz, cpu->cs, cpu->ip, cpu->ss, cpu->sp, cpu->ds);
     return 0;
+}
+
+/* ---- pre-boot resource validation ------------------------------------- */
+
+/* Resolve a read-only game data file the same way open_game_file() does for a
+   relative DOS name: cwd first, then the game directory.  Returns 1 on
+   success and fills path/size. */
+static int find_game_data_file(const char *name, char *path, size_t pathsz,
+                               long *size)
+{
+    FILE *f = fopen(name, "rb");
+    if (f) {
+        snprintf(path, pathsz, "%s", name);
+    } else {
+        snprintf(path, pathsz, "%s/%s", g_game_dir, name);
+        f = fopen(path, "rb");
+    }
+    if (!f) return 0;
+    long len = -1;
+    if (fseek(f, 0, SEEK_END) == 0) len = ftell(f);
+    fclose(f);
+    if (len < 0) return 0;
+    *size = len;
+    return 1;
+}
+
+static int ci_prefix(const char *line, const char *prefix)
+{
+    while (*prefix) {
+        if (!*line) return 0;
+        if (tolower((unsigned char)*line) != tolower((unsigned char)*prefix))
+            return 0;
+        line++; prefix++;
+    }
+    return 1;
+}
+
+/* True when SIMEARTH.CFG selects the default colour resource set (E or V).
+   Invalid/missing configs return 0 and are left for the lifted parser to
+   diagnose with its own DOS message.  A config with a valid E/V display
+   letter expects HCEGAIA.DAT/NDX to be present (the reference install and
+   default V/EGA paths use those files). */
+static int config_uses_hcega(void)
+{
+    char cfg_path[1024];
+    FILE *f = fopen("SIMEARTH.CFG", "rb");
+    if (f) snprintf(cfg_path, sizeof cfg_path, "%s", "SIMEARTH.CFG");
+    else {
+        snprintf(cfg_path, sizeof cfg_path, "%s/%s", g_game_dir, "SIMEARTH.CFG");
+        f = fopen(cfg_path, "rb");
+    }
+    if (!f) return 0;
+    char buf[2048];
+    size_t n = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[n] = 0;
+    for (size_t i = 0; i < n; i++)
+        if (buf[i] == 0) buf[i] = ' ';
+    int found = 0;
+    char *p = buf;
+    while (p && *p) {
+        char *eol = strchr(p, '\n');
+        if (eol) *eol = 0;
+        char *line = p;
+        while (*line == ' ' || *line == '\t') line++;
+        if (ci_prefix(line, "display mode:")) {
+            char *v = line + strlen("display mode:");
+            while (*v == ' ' || *v == '\t') v++;
+            if ((*v == 'E' || *v == 'V') &&
+                (v[1] == 0 || v[1] == '\r' || v[1] == ' ' || v[1] == '\t'))
+                found = 1;
+            break;
+        }
+        p = eol ? eol + 1 : NULL;
+    }
+    return found;
+}
+
+/* Validate an NDX/DAT pair structurally so missing/empty/truncated copies
+   fail with a clear host error instead of handing garbage to the lifted game:
+   - DAT must exist and be non-empty;
+   - NDX must be at least one 8-byte index record plus header (24) and
+     trailer (4), and its size must be 28 + 8*N;
+   - index offsets must fit in the DAT.  SHARED.NDX offsets all resolve there
+     (all_offsets=1).  HCEGAIA.NDX contains records whose offsets point past
+     the DAT (higher resource types/alternate index entries), so only the
+     fundamental resource records (flag <= 7) are bounds-checked there; this
+     still rejects zero/empty/truncated copies before bootstrap. */
+static int validate_ndx_dat(const char *dat_name, const char *ndx_name,
+                            int all_offsets)
+{
+    char dat_path[1024], ndx_path[1024];
+    long dat_size = 0, ndx_size = 0;
+    if (!find_game_data_file(dat_name, dat_path, sizeof dat_path, &dat_size)) {
+        fprintf(stderr, "[RES] ERROR: missing resource file '%s' in '%s'\n",
+                dat_name, g_game_dir);
+        return -1;
+    }
+    if (dat_size <= 0) {
+        fprintf(stderr, "[RES] ERROR: resource data file '%s' is empty\n", dat_path);
+        return -1;
+    }
+    if (!find_game_data_file(ndx_name, ndx_path, sizeof ndx_path, &ndx_size)) {
+        fprintf(stderr, "[RES] ERROR: missing resource file '%s' in '%s'\n",
+                ndx_name, g_game_dir);
+        return -1;
+    }
+    if (ndx_size < 36 || ((ndx_size - 28) % 8) != 0) {
+        fprintf(stderr, "[RES] ERROR: index file '%s' is truncated or malformed (%ld bytes)\n",
+                ndx_path, ndx_size);
+        return -1;
+    }
+    FILE *f = fopen(ndx_path, "rb");
+    if (!f) {
+        fprintf(stderr, "[RES] ERROR: cannot open index file '%s'\n", ndx_path);
+        return -1;
+    }
+    unsigned char *buf = (unsigned char *)malloc((size_t)ndx_size);
+    if (!buf) {
+        fclose(f);
+        fprintf(stderr, "[RES] ERROR: out of memory reading index file '%s'\n", ndx_path);
+        return -1;
+    }
+    if (fread(buf, 1, (size_t)ndx_size, f) != (size_t)ndx_size) {
+        fclose(f);
+        free(buf);
+        fprintf(stderr, "[RES] ERROR: cannot read index file '%s'\n", ndx_path);
+        return -1;
+    }
+    fclose(f);
+    size_t nrec = (size_t)((ndx_size - 28) / 8);
+    unsigned long max_off = 0;
+    for (size_t i = 0; i < nrec; i++) {
+        const unsigned char *r = buf + 24 + i * 8;
+        unsigned flag = (unsigned)r[2] | ((unsigned)r[3] << 8);
+        unsigned long off = (unsigned long)r[4] |
+                            ((unsigned long)r[5] << 8) |
+                            ((unsigned long)r[6] << 16) |
+                            ((unsigned long)r[7] << 24);
+        if ((all_offsets || flag <= 7) && off > max_off) max_off = off;
+    }
+    free(buf);
+    if ((unsigned long)dat_size <= max_off) {
+        fprintf(stderr, "[RES] ERROR: resource data file '%s' is truncated (%ld bytes, index requires at least %lu)\n",
+                dat_path, dat_size, max_off + 1UL);
+        return -1;
+    }
+    return 0;
+}
+
+int sim_validate_resources(void)
+{
+    overlays_parse();
+    int failed = g_ovl_error;
+    if (validate_ndx_dat("SHARED.DAT", "SHARED.NDX", 1) != 0) failed = 1;
+    if (config_uses_hcega() &&
+        validate_ndx_dat("HCEGAIA.DAT", "HCEGAIA.NDX", 0) != 0) failed = 1;
+    return failed ? -1 : 0;
 }
 
 void recomp_div0(const char *kind)

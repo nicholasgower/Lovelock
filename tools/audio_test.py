@@ -14,7 +14,7 @@ Accepted Sound Mode letters (parser fn_03BD3 / fn_037E4, upper or lower case):
   B  Sound Blaster (same OPL2 path as A in this build)
   C  Covox Sound Master (AY-3-8910/8930 at 0x220/0x240/0x280/0x2C0)
   T  Tandy (SN76489 at 0xC0)
-Other letters print "Bad sound mode in configuration file" and exit 0.
+Other letters print "Bad sound mode in configuration file" and exit 1.
 """
 from __future__ import annotations
 
@@ -182,8 +182,8 @@ def run_invalid(exe: Path, game: Path, sound: str, seconds: int, verbose: bool):
                              env=env)
     text = read_log(log)
     fails = []
-    if rc != 0:
-        fails.append(f"exit code {rc}, expected 0")
+    if rc != 1:
+        fails.append(f"exit code {rc}, expected 1")
     if "Bad sound mode in configuration file" not in text:
         fails.append("missing Bad sound mode message")
     if verbose or fails:

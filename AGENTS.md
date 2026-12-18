@@ -45,6 +45,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
+py -3.14 tools\error_config_test.py
 py -3.14 tools\conformance.py run --scenario all
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 ```
@@ -70,10 +71,18 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
 
 ## Current state
 
-- Lifts resident + overlay code: 1,366 functions (1,082 resident + 284
+- Lifts resident + overlay code: 1,381 functions (1,084 resident + 297
   overlay) across 19 chunks, 0 lift errors, 78 overlay thunks overridden, 10
   unresolved dynamic far stubs (never hit on tested paths), all observed
-  dispatch misses promoted via the tracked `analysis/lift_misses.txt`.
+  dispatch misses promoted via the tracked `analysis/lift_misses.txt`
+  (including Sound Mode C/T ISRs `23388`/`234D0`).
+- Error/config hardening: pre-boot validation rejects missing/truncated
+  `*.OVL` and `SHARED`/`HCEGAIA` `.DAT`/`.NDX` with clear errors and exit 1;
+  guest DOS exit codes propagate to host status; writes/deletes stay
+  cwd-only; `tools/error_config_test.py` covers config/resource/read-only-save
+  edge cases (details in `docs/TESTING.md`).  Sound Mode probe ports
+  A/B/C/T are stubbed (boot cleanly, no synthesis); Mode I/N remain the
+  working audio configs.
 - Boots through lifted MSC CRT startup, overlay manager/thunks, config and
   resource loading, EGA mode 10h planar video, keyboard/mouse callbacks,
   animated title/splash, Help, menus, and into the main map/planet interface.

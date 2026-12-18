@@ -119,6 +119,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
+py -3.14 tools\error_config_test.py
 py -3.14 tools\conformance.py run --scenario all   # Windows + DOSBox 0.74-3
 ```
 
@@ -138,7 +139,7 @@ results.
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,366 functions (1,082 resident + 284 overlay), 19 chunks,
+- Latest lift: 1,381 functions (1,084 resident + 297 overlay), 19 chunks,
   0 lift errors, 10 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
@@ -172,6 +173,7 @@ SimEarthRecomp/
     smoke_test.py          scripted headless boot/snapshot smoke test
     playtest.py            12-scenario scripted UI/planets/modes/save/load/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
+    error_config_test.py   config/resource/read-only error edge-case suite
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     real_mouse_smoke.py    interactive-window real-mouse regression test
     test_lift_tables.py    unit check for overlay jump-table discovery
