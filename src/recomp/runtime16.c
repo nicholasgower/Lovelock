@@ -104,6 +104,7 @@ static void copyprotect_autofill(CPU *cpu)
 static const char *g_fn_ring[TRACE_RING];
 static unsigned g_fn_pos;
 void recomp_enter(const char *fn) {
+    if (g_cpu) platform_ui_poll(g_cpu);
     if (g_cpu) timer_irq_poll(g_cpu);
     if (g_cpu) mouse_poll_callbacks(g_cpu);
     if (g_cpu) keyboard_irq_poll(g_cpu);

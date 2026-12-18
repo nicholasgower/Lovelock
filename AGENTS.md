@@ -100,7 +100,10 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   gcc + Ninja and Linux/WSL2 builds) and Win32 GDI fallback for MSVC;
   `SIMEARTH_HEADLESS=1` keeps the console/BMP path used by smoke tests.
   Default watchdog is 0 (wait for window close); set `SIMEARTH_WATCHDOG=<sec>`
-  for automated runs.
+  for automated runs.  Real-mouse regression (header menus freeze) fixed:
+  `recomp_enter` now calls `platform_ui_poll` so the Win32/SDL message pump
+  runs while guest modal loops spin; `tools/real_mouse_smoke.py` exercises
+  real OS mouse drag/click on both Win32 and SDL2 builds.
 - Audio: Sound Mode I/internal speaker PC-speaker path implemented
   (`audio.c`: winmm waveOut on Windows, SDL2 audio callback on non-Windows
   when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise); PIT
@@ -185,3 +188,10 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   (`GC8`), latches on reads, CRTC start/offset, attribute palette, BMP dump.
 - Mouse: game installs INT 33h AX=0Ch handler `1692:0483` mask `0x7F`; runtime
   polls scripted mouse from `recomp_enter` and dispatches the far handler.
+- Interactive input message pump (important): headless `SIMEARTH_MOUSE_SCRIPT`
+  feeds `platform_mouse()` directly and never exercises the Win32/SDL message
+  queue.  Top menu/header buttons enter a guest modal tracking loop that runs
+  lifted code without INT 16h/33h; `platform_ui_poll` must be called from
+  `recomp_enter` (before `mouse_poll_callbacks`) or real mouse clicks wedge the
+  window.  `tools/real_mouse_smoke.py` catches this on both Win32 and SDL2
+  builds (interactive desktop required).

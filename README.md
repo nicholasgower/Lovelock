@@ -170,6 +170,7 @@ SimEarthRecomp/
     playtest.py            12-scenario scripted UI/planets/modes/save/load/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
+    real_mouse_smoke.py    interactive-window real-mouse regression test
     test_lift_tables.py    unit check for overlay jump-table discovery
   scripts/
     build.ps1              MSVC command-line build (Release optional)
