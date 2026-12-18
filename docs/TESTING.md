@@ -26,13 +26,13 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Lift (`tools/lift_simearth.py`) | 1,386 functions (1,088 resident + 298 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 7 unresolved dynamic far stubs; includes Sound Mode C/T ISRs and Snapshot seeds |
+| Lift (`tools/lift_simearth.py`) | 1,550 functions (1,251 resident + 299 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 6 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, and Windows -> Globe callback/table seeds |
 | Driver jump-table test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base` |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
-| Real-window smoke (`tools/real_window_smoke.py`) | 4/4 scenarios pass on Win32 GDI (MSVC Release) and MSYS2 SDL2 builds, 63 responsiveness probes per build, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0 (details below) |
-| Playtest (`tools/playtest.py`) | 15 scenarios, 0 failures (see `docs/PLAYTEST.md`)
+| Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios pass on Win32 GDI (MSVC Release), 69 responsiveness checks, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close (details below) |
+| Playtest (`tools/playtest.py`) | 16 scenarios, 0 failures (see `docs/PLAYTEST.md`)
 | Audio tests (`tools/audio_test.py`) | 14 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; plus 20 offline synthesis checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
@@ -69,7 +69,8 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   `1692:05F0` at 18.2 Hz, PC speaker PIT ch2/port 61 init.
 - Menu press-drag-release dropdowns, titlebar zoom, right-side Edit/Globe/Info,
   bottom view icons, no-game left controls (active controls redraw; the
-  no-game no-op set matches DOSBox).
+  no-game no-op set matches DOSBox), and Windows -> Globe (animated Globe
+  window opens cleanly, stays responsive, and closes back to the Terrain Map).
 - New Planet flow through copy-protection auto-answer, difficulty/planet
   selection, time-scale dialog, intro, and running simulation; all 8 built-in
   scenario planets plus Experimental/Average/Hard/Easy toggles load into
@@ -206,6 +207,22 @@ truncated required files instead of booting into zero code or a hang:
 - **Windows interactive window:** Win32 GDI fallback and SDL2 frontend; headless
   BMP/scripted-input mode remains for tests.
 
+## Windows -> Globe freeze fix (2026-12-18)
+
+Opening Windows -> Globe froze because the lifted path dispatched to code
+blocks missing from the lift/dispatch tables: GLOBE.OVL loaded and called the
+MBF conversion helper `0E086` (far call `0E08:0006`) and callbacks `2812B` /
+`27DA7` (near `call dx` with offsets `3CEB` / `3967`), and `0E086`'s embedded
+jump table reached arm `0E1B5`.  The repeated misses (and guest `pow: `
+stderr writes) left the Globe loop spinning without drawing or processing
+input.  `tools/lift_simearth.py` now promotes relative conditional/loop/jump
+tail targets outside a function's linear slice and jump-table switch arms
+outside `valid_addrs` to forced entries; `2812B`, `27DA7` and `0E086` are
+tracked in `analysis/lift_misses.txt`.  Re-lift gives 1,550 functions (21
+chunks, 0 errors) and the Globe path logs 0 misses.  Regression:
+`tools/playtest.py --only window_globe` (uses the new `window_globe` scenario)
+and `tools/real_window_smoke.py --only globe` (real mouse/OS window).
+
 ## Real interactive Windows window validation (2026-12-18)
 
 `tools/real_window_smoke.py` drives a visible interactive window with real OS
@@ -242,8 +259,9 @@ both app windows themselves remain DPI-unaware and are bitmap-scaled by Windows
 on this host (3840x2160 physical desktop at 150% scaling).
 
 Host: Windows, primary display 3840x2160 at 150% scaling (2560x1440 logical,
-96-DPI-virtualized for the DPI-unaware app).  Results are identical on Win32
-GDI and MSYS2 gcc SDL2 windows:
+96-DPI-virtualized for the DPI-unaware app).  The original pass verified
+identical behavior on Win32 GDI and MSYS2 gcc SDL2 windows; the added `globe`
+scenario was verified on the Win32 GDI (MSVC Release) build.
 
 | Scenario | Result (both Win32 GDI and SDL2) |
 |---|---|
@@ -251,12 +269,13 @@ GDI and MSYS2 gcc SDL2 windows:
 | `load` | 11 probes; real keyboard/File -> Load drag -> Continue -> saved row -> Load opened `TEST.pla`, screen changed from file list to loaded planet and advanced (diffs 71k / 25k); posted `WM_CLOSE` exited cleanly code 0; ~8.5 s |
 | `resize` | 19 probes; initial client 1920x1050; resized to ~480x263, 960x525 and 520x285 while capturing the resized client; real File -> New Planet drag mapped correctly at 480 width; a zero-delay (`hold=0`) Continue click mapped at 960x525 width hit copy-protection (diff 17.5k, regression for the edge-queue fix); setup clicks mapped at 520 width through running simulation (diffs 28 / 4.3k / 12 / 4.1k / 5.0k); real OS title-bar close button click exited cleanly code 0; ~11 s |
 | `modal_close` | 3 probes; opened the copy-protection modal loop and posted `WM_CLOSE`; exited cleanly code 0 without clicking Continue; ~5 s |
+| `globe` | 6 probes; real Windows -> Globe drag opened the animated Globe window (capture diff 37k, frame advance 20k), real click on its title-bar close gadget returned to the main map (diffs 35k / 10k), then posted `WM_CLOSE` exited cleanly code 0; ~4.4 s |
 
 `real_window_smoke.py` defaults to `--time-scale 4` (`SIMEARTH_TIME_SCALE=4`
-for the guest BIOS/INT 08 clock) with settle sleeps shortened 2x; all four
-scenarios total **~23 s per build** in that mode (~42.5 s at `--time-scale 1`).
+for the guest BIOS/INT 08 clock) with settle sleeps shortened 2x; all five
+scenarios total **~27 s per build** in that mode (~50 s at `--time-scale 1`).
 The table above records the original real-time pass; the accelerated runs
-produce the same state/capture checks.  All four scenarios pass these common
+produce the same state/capture checks.  All five scenarios pass these common
 log checks:
 no `[INPUT]` scripted timeline markers, real `[IRQ09]` make/break events
 delivered, dispatch-miss report `0 missed this run`, no unhandled
@@ -386,7 +405,7 @@ automated.  macOS is untested.
 
 ## Known limitations / intentional differences
 
-- Unresolved dynamic far stubs: 7 remain in `recomp_dispatch.c`; none are hit
+- Unresolved dynamic far stubs: 6 remain in `recomp_dispatch.c`; none are hit
   on boot/UI/new-game/save/load/quit/snapshot paths.  Default missing-resource
   mono/Hercules placeholder runs still log bogus non-code misses (warnings).
 - Display Mode E (EGA mode 10h) is the fully validated interactive path.  The

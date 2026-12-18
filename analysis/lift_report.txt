@@ -98,9 +98,27 @@ promoted dispatch miss 234D0..23625
 promoted dispatch miss 266B4..266B6
 promoted dispatch miss 266B6..266B8
 promoted dispatch miss 26756..26762
-resident entries: 1166 (detected 601, forced 388, seeds 0)
+promoted dispatch miss 2812B..282A9
+promoted dispatch miss 27DA7..27E65
+promoted dispatch miss 0E086..0E20F
+resident entries: 1329 (detected 601, forced 548, seeds 0)
   entry 00BDE..00E0B cs=00BD forced
   entry 00F08..00F8F cs=00F0 forced
+  entry 01978..02052 cs=00F0 forced
+  entry 01ABF..02052 cs=00F0 forced
+  entry 01ACD..02052 cs=00F0 forced
+  entry 01AEB..02052 cs=00F0 forced
+  entry 01B10..02052 cs=00F0 forced
+  entry 01B29..02052 cs=00F0 forced
+  entry 01BB1..02052 cs=00F0 forced
+  entry 01C08..02052 cs=00F0 forced
+  entry 01C11..02052 cs=00F0 forced
+  entry 01CBD..02052 cs=00F0 forced
+  entry 01D07..02052 cs=00F0 forced
+  entry 01D1C..02052 cs=00F0 forced
+  entry 01E0B..02052 cs=00F0 forced
+  entry 01E51..02052 cs=00F0 forced
+  entry 01F64..02052 cs=00F0 forced
   entry 01F77..02052 cs=00F0 forced
   entry 01F99..02052 cs=00F0 forced
   entry 023CE..02623 cs=023C miss
@@ -115,6 +133,8 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 03793..0379F cs=0357 forced
   entry 0379F..037C3 cs=0357 forced
   entry 037C3..037E4 cs=0357 forced
+  entry 03F10..041A2 cs=03D4 forced
+  entry 04A2B..04AEC cs=048D forced
   entry 04AEC..04B24 cs=048D miss
   entry 04B24..04C51 cs=048D forced
   entry 05258..0526F cs=048D forced
@@ -153,10 +173,22 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 0B852..0BBB5 cs=0862 forced
   entry 0B887..0BBB5 cs=0862 forced
   entry 0B897..0BBB5 cs=0862 miss
+  entry 0B8CC..0BBB5 cs=0862 forced
+  entry 0B8D9..0BBB5 cs=0862 forced
   entry 0B8E6..0BBB5 cs=0862 miss
+  entry 0B8F3..0BBB5 cs=0862 forced
+  entry 0B900..0BBB5 cs=0862 forced
+  entry 0B910..0BBB5 cs=0862 forced
+  entry 0B92D..0BBB5 cs=0862 forced
+  entry 0B95B..0BBB5 cs=0862 forced
+  entry 0B969..0BBB5 cs=0862 forced
+  entry 0BA0D..0BBB5 cs=0862 forced
+  entry 0BA10..0BBB5 cs=0862 forced
   entry 0BA81..0BA8F cs=0862 forced
   entry 0BA84..0BA8F cs=0862 forced
   entry 0BA90..0BBB5 cs=0BA9 forced
+  entry 0BA9B..0BBB5 cs=0BA9 forced
+  entry 0BAA0..0BBB5 cs=0BA9 forced
   entry 0BCA6..0BEF5 cs=0BA9 forced
   entry 0BCBD..0BEF5 cs=0BA9 forced
   entry 0BCC4..0BEF5 cs=0BA9 miss
@@ -180,22 +212,37 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 0D98F..0D995 cs=0D85 miss
   entry 0D995..0D99B cs=0D85 miss
   entry 0D99B..0D9A1 cs=0D85 miss
+  entry 0D9A0..0D9A1 cs=0D9A forced
   entry 0D9A2..0DAAD cs=0D9A forced
+  entry 0DA85..0DAAD cs=0D9A forced
   entry 0DBD4..0DBE5 cs=0D9A forced
   entry 0DBE5..0DC13 cs=0D9A forced
+  entry 0DC66..0DED0 cs=0D9A forced
+  entry 0DD86..0DED0 cs=0D9A forced
+  entry 0E086..0E20F cs=0E08 miss
+  entry 0E163..0E20F cs=0E08 forced
+  entry 0E1B5..0E20F cs=0E08 forced
+  entry 0E356..0E35C cs=0E08 forced
   entry 0E411..0E4BB cs=0E08 miss
+  entry 0E420..0E4BB cs=0E08 forced
   entry 0E69C..0E904 cs=0E08 forced
   entry 0E83A..0E904 cs=0E08 forced
   entry 0E898..0E904 cs=0E08 forced
   entry 0E904..0E9C0 cs=0E08 forced
+  entry 0F2B0..0F4A8 cs=0E08 forced
   entry 0F4A8..0F515 cs=0E08 forced
   entry 0F526..0F534 cs=0F51 forced
   entry 0F534..0F542 cs=0F51 forced
+  entry 0F558..0F55D cs=0F51 forced
   entry 0F6F5..0F707 cs=0F51 forced
   entry 0F707..0F8EA cs=0F51 forced
   entry 0F831..0F8EA cs=0F51 forced
   entry 0F909..0FC59 cs=0F51 forced
   entry 0FC59..0FD58 cs=0F51 forced
+  entry 10086..100CC cs=0F51 forced
+  entry 10311..10340 cs=100C forced
+  entry 10317..10340 cs=100C forced
+  entry 104A4..106DB cs=100C forced
   entry 10A90..10D3C cs=10A9 forced
   entry 10D3C..10D6C cs=10D3 forced
   entry 10D6C..10D9C cs=10D3 forced
@@ -203,21 +250,43 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 10DCC..10DFC cs=10D3 forced
   entry 10E52..11438 cs=10D3 forced
   entry 112C4..11438 cs=10D3 forced
+  entry 11606..117E0 cs=10D3 forced
+  entry 1160E..117E0 cs=10D3 forced
+  entry 11827..1191D cs=10D3 forced
   entry 1191D..11992 cs=10D3 forced
   entry 122BB..1233D cs=1199 miss
+  entry 122CD..1233D cs=1199 forced
+  entry 122D0..1233D cs=1199 forced
+  entry 122E6..1233D cs=1199 forced
+  entry 12305..1233D cs=1199 forced
+  entry 12313..1233D cs=1199 forced
   entry 12396..123A8 cs=1239 forced
   entry 124D7..12523 cs=1239 forced
   entry 12523..1253A cs=1239 forced
+  entry 126CE..128C1 cs=1239 forced
+  entry 12903..135FD cs=1239 forced
+  entry 12A7B..135FD cs=1239 forced
+  entry 12F18..135FD cs=1239 forced
   entry 13009..135FD cs=1239 miss
+  entry 135E2..135FD cs=1239 forced
   entry 135FD..1364F cs=1239 forced
   entry 13D5C..13D81 cs=136F forced
+  entry 14D10..154B5 cs=14BF forced
+  entry 14DBE..154B5 cs=14BF forced
+  entry 14E5D..154B5 cs=14BF forced
+  entry 14F4B..154B5 cs=14BF forced
+  entry 15049..154B5 cs=14BF forced
   entry 158C9..158E6 cs=14BF forced
   entry 158E6..15905 cs=14BF forced
   entry 15D64..15D98 cs=15D6 forced
   entry 15D98..15DE0 cs=15D6 forced
+  entry 15E67..16111 cs=15D6 forced
   entry 16098..16111 cs=15D6 miss
   entry 16111..1619B cs=15D6 forced
   entry 1619B..161C3 cs=15D6 forced
+  entry 16462..164FF cs=15D6 forced
+  entry 16473..164FF cs=15D6 forced
+  entry 164A5..164FF cs=15D6 forced
   entry 1672D..1673B cs=15D6 forced
   entry 1673B..1676C cs=15D6 forced
   entry 16917..1691F cs=168D forced
@@ -234,6 +303,7 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 16C8E..16CC7 cs=1692 forced
   entry 16CE2..16CE6 cs=1692 forced
   entry 16D23..16DA1 cs=1692 forced
+  entry 16DA1..16DA3 cs=1692 forced
   entry 16DA3..16E82 cs=1692 miss
   entry 16DFA..16E82 cs=1692 forced
   entry 16E82..16ECB cs=1692 forced
@@ -260,6 +330,7 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 1725C..1735D cs=1692 miss
   entry 17273..1735D cs=1692 miss
   entry 1728B..1735D cs=1692 miss
+  entry 172A0..1735D cs=1692 forced
   entry 172A6..1735D cs=1692 miss
   entry 172BD..1735D cs=1692 miss
   entry 172DC..1735D cs=1692 miss
@@ -291,12 +362,20 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 17A51..17A82 cs=1792 forced
   entry 17A82..17A8F cs=1792 forced
   entry 17A99..17AC8 cs=1792 forced
+  entry 17C10..17CD2 cs=17AC forced
   entry 17CD2..17CDE cs=17AC forced
   entry 17CDE..17CE5 cs=17AC forced
   entry 17CE5..17D47 cs=17AC forced
+  entry 18B2A..18B87 cs=1874 forced
+  entry 18B4A..18B87 cs=1874 forced
+  entry 18B65..18B87 cs=1874 forced
+  entry 18C08..18E6B cs=1874 forced
+  entry 18C5C..18E6B cs=1874 forced
+  entry 18DC4..18E6B cs=1874 forced
   entry 19602..19650 cs=194B forced
   entry 1985D..1986E cs=194B forced
   entry 1986E..1987B cs=194B forced
+  entry 19CD3..19CD5 cs=194B forced
   entry 1A11D..1A126 cs=194B forced
   entry 1A126..1A1AC cs=194B forced
   entry 1A28C..1A2CE cs=1A25 forced
@@ -314,9 +393,16 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 1A4BC..1A51D cs=1A35 forced
   entry 1A56D..1A56E cs=1A35 forced
   entry 1A606..1A67B cs=1A60 forced
+  entry 1AB93..1ADFB cs=1A60 forced
+  entry 1AD3A..1ADFB cs=1A60 forced
+  entry 1AD97..1ADFB cs=1A60 forced
   entry 1AF86..1B267 cs=1AF8 forced
   entry 1B268..1B2A3 cs=1B26 forced
   entry 1B2A1..1B2A3 cs=1B26 miss
+  entry 1C0D1..1C0D3 cs=1B26 forced
+  entry 1C1C7..1C26D cs=1B26 forced
+  entry 1C1E6..1C26D cs=1B26 forced
+  entry 1C22B..1C26D cs=1B26 forced
   entry 1CBF6..1D564 cs=1C63 miss
   entry 1CC6B..1D564 cs=1C63 miss
   entry 1CC87..1D564 cs=1C63 forced
@@ -327,6 +413,7 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 1D4C3..1D564 cs=1C63 miss
   entry 1D53D..1D564 cs=1C63 miss
   entry 1E44E..1E460 cs=1D56 forced
+  entry 1F91E..1F9C6 cs=1F42 forced
   entry 1FADC..1FBB9 cs=1FAD forced
   entry 20495..204A9 cs=2023 forced
   entry 204A9..204BD cs=2023 forced
@@ -335,6 +422,8 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 20ABF..20B00 cs=2074 forced
   entry 21438..2146F cs=2143 forced
   entry 22AC0..22AE6 cs=2143 forced
+  entry 22CE0..23103 cs=22C9 forced
+  entry 22CF7..23103 cs=22C9 forced
   entry 23015..23103 cs=22C9 forced
   entry 23103..23226 cs=22C9 miss
   entry 23226..23625 cs=22C9 miss
@@ -351,15 +440,21 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 24456..24521 cs=2444 seed
   entry 24531..2472A cs=2444 forced
   entry 24556..2472A cs=2444 forced
+  entry 245B1..2461B cs=2444 forced
+  entry 245B2..2461B cs=2444 forced
   entry 2463C..2469E cs=2444 forced
   entry 24684..2469E cs=2444 forced
   entry 2469E..246CB cs=2444 forced
   entry 246CB..246DE cs=2444 forced
   entry 24700..2472A cs=2444 forced
   entry 24706..2472A cs=2444 forced
+  entry 24720..2472A cs=2444 forced
   entry 2472A..2474E cs=2444 forced
   entry 2474E..248FB cs=2444 forced
   entry 248FC..2499C cs=2444 forced
+  entry 2493C..2499C cs=2444 forced
+  entry 249A9..249C7 cs=2444 forced
+  entry 249B7..249C7 cs=2444 forced
   entry 249FE..24A2C cs=2444 forced
   entry 24A24..24A46 cs=2444 forced
   entry 24A26..24A2C cs=2444 miss
@@ -368,12 +463,20 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 24A46..24A4C cs=2444 forced
   entry 24A4C..24B1B cs=2444 forced
   entry 24A7A..24B1B cs=2444 forced
+  entry 24A9A..24B1B cs=2444 forced
+  entry 24AB5..24B1B cs=2444 forced
+  entry 24B44..24C11 cs=2444 forced
+  entry 24B7E..24C11 cs=2444 forced
+  entry 24BB5..24C11 cs=2444 forced
   entry 24C12..24C55 cs=2444 forced
   entry 24D42..24D8D cs=2444 forced
   entry 24D8E..24E0F cs=2444 forced
   entry 24E58..24ED7 cs=2444 forced
+  entry 24EB6..24ED7 cs=2444 forced
   entry 24ED8..24EE0 cs=2444 miss
+  entry 24F2C..25426 cs=2444 forced
   entry 24F3C..25426 cs=2444 forced
+  entry 24F3E..25426 cs=2444 forced
   entry 25350..25359 cs=2444 forced
   entry 25359..25367 cs=2444 forced
   entry 25367..25384 cs=2444 forced
@@ -401,11 +504,14 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 2642F..2644D cs=2444 forced
   entry 2644E..2645B cs=2444 forced
   entry 26469..2648E cs=2444 forced
+  entry 2646C..2648E cs=2444 forced
+  entry 2647C..2648E cs=2444 forced
   entry 264A0..264C8 cs=2444 forced
   entry 264C8..264E3 cs=2444 forced
   entry 264F0..2652C cs=2444 forced
   entry 264F6..2652C cs=2444 forced
   entry 26524..2652C cs=2444 forced
+  entry 2653C..26547 cs=2444 forced
   entry 26548..26560 cs=2444 forced
   entry 26676..266B6 cs=2444 miss
   entry 2668A..266B6 cs=2444 forced
@@ -417,6 +523,7 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 26756..26762 cs=2444 miss
   entry 267A4..2683E cs=2444 forced
   entry 26910..2691B cs=2444 forced
+  entry 26917..2691B cs=2444 forced
   entry 2691C..26927 cs=2444 forced
   entry 26928..26945 cs=2444 forced
   entry 26946..26974 cs=2444 miss
@@ -425,6 +532,7 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 269AD..269FB cs=2444 forced
   entry 269BC..269FB cs=2444 forced
   entry 26A3C..28A82 cs=2444 forced
+  entry 26A4A..28A82 cs=2444 forced
   entry 26AF0..28A82 cs=2444 forced
   entry 26AF8..28A82 cs=2444 forced
   entry 26B32..28A82 cs=2444 forced
@@ -445,23 +553,43 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 26CC5..26D93 cs=2444 forced
   entry 26D0A..26D93 cs=2444 forced
   entry 26D93..26DCE cs=2444 forced
+  entry 26E21..28A82 cs=2444 forced
+  entry 26E2B..28A82 cs=2444 forced
+  entry 26E2E..26E34 cs=2444 forced
   entry 26E34..26E86 cs=2444 forced
   entry 26F62..28A82 cs=2444 forced
+  entry 26F7C..28A82 cs=2444 forced
   entry 26F90..28A82 cs=2444 forced
   entry 270E9..27116 cs=2444 forced
   entry 270ED..2710A cs=2444 forced
+  entry 2717C..28A82 cs=2444 forced
   entry 27180..28A82 cs=2444 miss
   entry 27182..28A82 cs=2444 forced
+  entry 2718B..271A5 cs=2444 forced
   entry 271A5..28A82 cs=2444 forced
   entry 272D8..28A82 cs=2444 forced
+  entry 27316..28A82 cs=2444 forced
+  entry 27323..28A82 cs=2444 forced
   entry 2732D..28A82 cs=2444 forced
+  entry 2738C..28A82 cs=2444 forced
+  entry 2738E..28A82 cs=2444 forced
   entry 27391..28A82 cs=2444 forced
   entry 273AB..28A82 cs=2444 forced
+  entry 273BF..28A82 cs=2444 forced
+  entry 273CE..28A82 cs=2444 forced
+  entry 273D6..28A82 cs=2444 forced
   entry 273E5..28A82 cs=2444 forced
+  entry 27409..28A82 cs=2444 forced
   entry 2740E..276BD cs=2444 forced
   entry 274DD..276BD cs=2444 forced
   entry 27561..276BD cs=2444 forced
+  entry 27740..27881 cs=2444 forced
+  entry 27741..27881 cs=2444 forced
+  entry 27747..27881 cs=2444 forced
+  entry 27755..27881 cs=2444 forced
   entry 2778C..27881 cs=2444 forced
+  entry 277F1..27881 cs=2444 forced
+  entry 27881..278A6 cs=2444 forced
   entry 27884..278A6 cs=2444 forced
   entry 278A6..27960 cs=2444 forced
   entry 278DB..27960 cs=2444 forced
@@ -475,9 +603,17 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 27A0C..27A82 cs=2444 forced
   entry 27A82..27AAB cs=2444 forced
   entry 27AAB..27AE1 cs=2444 forced
+  entry 27AF5..27B07 cs=2444 forced
   entry 27B07..27C07 cs=2444 forced
+  entry 27B28..27C07 cs=2444 forced
   entry 27C07..27CB9 cs=2444 forced
+  entry 27C8D..27CB9 cs=2444 forced
   entry 27D6D..27D91 cs=2444 forced
+  entry 27D7C..27D91 cs=2444 forced
+  entry 27D8B..27D91 cs=2444 forced
+  entry 27D91..27D96 cs=2444 forced
+  entry 27D96..27DA7 cs=2444 forced
+  entry 27DA7..27E65 cs=2444 miss
   entry 27E87..27EB1 cs=2444 forced
   entry 27E91..27EB1 cs=2444 forced
   entry 27EA1..27EB1 cs=2444 forced
@@ -495,10 +631,16 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 27FC3..2800F cs=2444 forced
   entry 27FD4..2800F cs=2444 forced
   entry 27FDD..2800F cs=2444 forced
+  entry 28005..2800F cs=2444 forced
+  entry 2800A..2800F cs=2444 forced
   entry 2800F..280C6 cs=2444 forced
   entry 280DA..280EC cs=2444 forced
+  entry 280EC..2831A cs=2444 forced
+  entry 280EF..2831A cs=2444 forced
   entry 28110..28115 cs=2444 forced
+  entry 2812B..282A9 cs=2444 miss
   entry 28191..282A9 cs=2444 forced
+  entry 2819F..281A4 cs=2444 forced
   entry 281A4..282A9 cs=2444 forced
   entry 282A9..282EA cs=2444 forced
   entry 282BA..282EA cs=2444 forced
@@ -507,7 +649,9 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 282FF..28309 cs=2444 forced
   entry 2832D..28383 cs=2444 forced
   entry 28357..28383 cs=2444 forced
+  entry 2837E..28383 cs=2444 forced
   entry 2839D..28436 cs=2444 forced
+  entry 283AB..283B2 cs=2444 forced
   entry 283B6..28436 cs=2444 forced
   entry 28436..2844A cs=2444 miss
   entry 2846C..28A82 cs=2444 forced
@@ -542,15 +686,25 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 28A2A..28A82 cs=2444 forced
   entry 28A34..28A82 cs=2444 forced
   entry 28ABC..28B09 cs=2444 forced
+  entry 28AC8..28B09 cs=2444 forced
   entry 28AC9..28B09 cs=2444 miss
+  entry 28B07..28B55 cs=2444 forced
   entry 28B0A..28B55 cs=2444 forced
   entry 28B5E..28B64 cs=2444 miss
   entry 28B84..28C8E cs=2444 forced
+  entry 28BAE..28BB9 cs=2444 forced
+  entry 28C40..28C8E cs=2444 forced
   entry 28CBE..28DBE cs=2444 forced
   entry 28CD0..28DBE cs=2444 forced
   entry 28D2A..28DBE cs=2444 forced
+  entry 292C0..29320 cs=2444 forced
+  entry 2937A..2941C cs=2444 forced
   entry 29392..293A1 cs=2939 forced
+  entry 29396..293A1 cs=2939 forced
   entry 293A1..293AA cs=2939 forced
+  entry 293C7..293ED cs=293B forced
+  entry 293CC..293ED cs=293B forced
+  entry 293DA..293ED cs=293B forced
   entry 294E4..29538 cs=294E forced
   entry 29793..297D0 cs=294E forced
   entry 297D0..297FD cs=294E forced
@@ -566,12 +720,24 @@ resident entries: 1166 (detected 601, forced 388, seeds 0)
   entry 29916..29918 cs=2991 forced
   entry 29918..29976 cs=2991 forced
   entry 29976..29A7C cs=2991 forced
+  entry 29981..29A7C cs=2991 forced
   entry 299AD..299D0 cs=2991 seed
+  entry 29A48..29A49 cs=2991 forced
+  entry 29A4E..29A70 cs=2991 forced
   entry 29A7C..29ABA cs=2991 forced
   entry 29ABA..29B33 cs=2991 forced
+  entry 29ACA..29B33 cs=2991 forced
   entry 29B1F..29B33 cs=2991 forced
   entry 29B33..29B4B cs=2991 forced
   entry 29B4B..29C22 cs=2991 forced
+  entry 29B96..29C22 cs=2991 forced
+  entry 29C48..29C5F cs=2991 forced
+  entry 29C7C..29D3C cs=2991 forced
+  entry 29CA2..29D07 cs=2991 forced
+  entry 29CAA..29D07 cs=2991 forced
+  entry 29CAB..29D07 cs=2991 forced
+  entry 29CB0..29D07 cs=2991 forced
+  entry 29CFE..29D02 cs=2991 forced
   entry 29D1F..29D3C cs=2991 forced
   entry 29D5C..29D60 cs=2991 forced
   entry 29D60..29D72 cs=2991 forced
@@ -717,7 +883,7 @@ promoted ovl18 dispatch miss 2DA3F..2DA75
 promoted ovl18 dispatch miss 2DA45..2DA75
 promoted ovl18 dispatch miss 2DA4B..2DA75
 ovl18 SIM.OVL   seg=2D9C code=0x04b0 entries=13 (prologue=2, forced=4, thunk=1)
-ovl19 SIM.OVL   seg=2D9C code=0x0280 entries=2 (prologue=1, forced=0, thunk=1)
+ovl19 SIM.OVL   seg=2D9C code=0x0280 entries=3 (prologue=1, forced=1, thunk=1)
 ovl20 SIM.OVL   seg=2D9C code=0x0610 entries=2 (prologue=0, forced=1, thunk=1)
 promoted ovl21 dispatch miss 2DBF3..2DFC3
 promoted ovl21 dispatch miss 2DBE0..2DFC3
@@ -740,11 +906,10 @@ promoted ovl27 dispatch miss 30150..3015C
 promoted ovl27 dispatch miss 30156..3015C
 ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=35 (prologue=12, forced=3, thunk=18)
 ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
-lifted resident=1088 overlay=298 total=1386
-chunks=19 overrides(thunks)=78 unresolved_stubs=7 lift_errors=0
+lifted resident=1251 overlay=299 total=1550
+chunks=21 overrides(thunks)=78 unresolved_stubs=6 lift_errors=0
 stubs:
   far_048D_097C
-  far_0E08_0006
   far_237D_0124
   far_2444_1D40
   far_2444_1DD2

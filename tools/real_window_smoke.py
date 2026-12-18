@@ -25,6 +25,9 @@ Scenarios:
             use a zero-delay click edge regression, run the setup, close with
             the real OS close button
   modal_close  Open the copy-protection modal loop and close via WM_CLOSE
+  globe     Windows -> Globe with real mouse opens the animated Globe window
+            (stays responsive), closes via its title-bar close gadget back to
+            the main map, and posts WM_CLOSE for a clean exit 0
 
 By default the guest BIOS/game timer runs at 4x wall speed
 (SIMEARTH_TIME_SCALE=4) and fixed settle sleeps are shortened; use
@@ -998,13 +1001,65 @@ def scenario_modal_close(args, verbose: bool = False) -> Result:
     return result
 
 
+def scenario_globe(args, verbose: bool = False) -> Result:
+    result = Result("globe", verbose)
+    sess = Session(args.exe, args.game_dir, "globe")
+    hwnd = sess.launch()
+    result.need(bool(hwnd), "interactive window did not appear")
+    exit_rc = None
+    try:
+        if hwnd:
+            win = RealWindow(hwnd, result)
+            if sess.focus(win, result):
+                caps = boot_to_main(win, result)
+                win.drag(70, 8, *pt.WINDOWS_MENU_GLOBE,
+                         probe_label="Windows header -> Globe",
+                         post_label="after Windows->Globe drag")
+                wait(0.65)
+                win.check("Globe window open")
+                caps["globe1"] = win.capture("globe1")
+                d_open = capture_diff(caps.get("main"), caps["globe1"])
+                result.note(f"main -> Globe capture diff {d_open}")
+                result.need(d_open > 8000,
+                            f"Windows -> Globe did not open the Globe window (diff {d_open})")
+                wait(0.55)
+                win.check("Globe window animating")
+                caps["globe2"] = win.capture("globe2")
+                d_anim = capture_diff(caps["globe1"], caps["globe2"])
+                result.note(f"Globe animation frame diff {d_anim}")
+                result.need(d_anim > 500,
+                            f"Globe window did not animate/stay responsive (diff {d_anim})")
+                win.click(*pt.GLOBE_CLOSE, label="Globe close button click")
+                wait(0.55)
+                win.check("after Globe close click")
+                caps["closed"] = win.capture("closed")
+                d_close = capture_diff(caps["globe2"], caps["closed"])
+                result.note(f"Globe -> closed capture diff {d_close}")
+                result.need(d_close > 8000,
+                            f"Globe close gadget did not close the window (diff {d_close})")
+                d_return = capture_diff(caps.get("main"), caps["closed"])
+                result.note(f"main -> returned capture diff {d_return}")
+                result.need(d_return < d_open and d_return < 25000,
+                            f"closing Globe did not return to the main map (diff {d_return})")
+                win.post_wm_close()
+                exit_rc = sess.wait_exit(timeout=10.0)
+                result.need(exit_rc == 0,
+                            f"WM_CLOSE after closing Globe did not exit cleanly (rc {exit_rc})")
+    finally:
+        sess.terminate()
+    text = sess.log_text()
+    common_log_checks(result, sess, text)
+    return result
+
+
 SCENARIOS = {
     "save": scenario_save,
     "load": scenario_load,
     "resize": scenario_resize,
     "modal_close": scenario_modal_close,
+    "globe": scenario_globe,
 }
-SCENARIO_ORDER = ["save", "load", "resize", "modal_close"]
+SCENARIO_ORDER = ["save", "load", "resize", "modal_close", "globe"]
 
 
 def main() -> int:
