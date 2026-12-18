@@ -49,6 +49,14 @@ py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\conformance.py run --scenario all
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+
+# Inside WSL2/Linux (SDL2 build + WSLg X11/PulseAudio):
+#   sudo apt-get update && sudo apt-get install -y pulseaudio-utils   # parec/pactl
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth \
+  --only flow --capture-audio --verbose
 ```
 
 `conformance.py` needs DOSBox 0.74-3 and an interactive Windows desktop (it
@@ -70,9 +78,18 @@ Win32 GDI window).  SDL2 build with MSYS2 gcc + Ninja:
 with `C:\msys64\ucrt64\bin` on PATH at run time; smoke with
 `py -3.14 tools\smoke_test.py --exe build\sdl\simearth_recomp.exe`.
 Linux/WSL2 (Ubuntu 24.04, gcc 13 + Ninja + SDL2 dev):
-`cmake -S . -B build/wsl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON && cmake --build build/wsl`,
-then `python3 tools/smoke_test.py --exe build/wsl/simearth_recomp --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth`.
-Use `-DSIMEARTH_USE_SDL2=OFF` for the headless build with the silent audio stub.
+`cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON && cmake --build build/wsl-sdl -j 24`,
+then `python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth`.
+Use `-DSIMEARTH_USE_SDL2=OFF` (`build/wsl-nosdl`) for the headless build with
+the silent audio stub.  `tools/linux_window_smoke.py` (Linux/WSLg only; needs
+an SDL2 build, WSLg X11 via `SDL_VIDEODRIVER=x11`, and `pulseaudio-utils`
+(`parec`) for the `audio` scenario / `--capture-audio`)
+drives the full XSendEvent keyboard + XTEST mouse flow (splash/Help ->
+File -> New Planet -> copy-protection Continue -> setup -> simulation ->
+File -> Quit/Discard exit 0) and `WM_DELETE_WINDOW` close during the
+copy-protection modal, saves PNG captures/logs/audio under
+`work/linux_smoke/<scenario>/`, and measures captured PC-speaker PCM
+(peak/RMS/active duration/estimated tone clusters).
 
 `scripts/build.ps1` removes the old exe before linking and fails on nonzero
 `cl` exit (do not revert that: a locked exe produces `LNK1104` while an old
@@ -144,16 +161,37 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   X11/Wayland runs create the 1280x700 window and pass scripted input and
   SDL-queued Enter + XTEST click with 0 misses; real PulseAudio `RDP Sink`,
   SDL dummy video/audio, headless `SIMEARTH_AUDIO=1` (`backend=sdl2
-  driver=...`), and ALSA-failure silent fallback verified; clean window close
-  reports the real audio backend.  Physical Linux desktop/audio hardware and
-  macOS are still unverified; WSLg has no X input focus so XTEST keyboard
-  injection was not possible (Enter verified via XSendEvent through SDL).
-  Details in `docs/TESTING.md`.
+  driver=...`), and ALSA-failure silent fallback verified.
+  `tools/linux_window_smoke.py` passes 3/3 scenarios (flow 12 checks,
+  modal_close 4 checks, audio) with 0 misses: full XSendEvent/X11 flow from
+  splash/Help through File -> New Planet copy-protection, setup
+  Easy/Random/Geologic, simulation advancing, File -> Quit/Discard clean exit
+  0, and WM_DELETE_WINDOW close during the copy-protection modal, with PNG
+  captures (`work/linux_smoke/<scenario>/screenshots/`) and logs.
+  PC-speaker audio was actually captured from PulseAudio `RDPSink.monitor`
+  with `parec` (installed via `pulseaudio-utils`; absent by default):
+  windowed boot/audio scenario captured a full-scale ±4500 square wave
+  (`peak=4500`, `active_rms=4500`, nonzero active samples ~1.3-2.6 s,
+  frequency clusters ~207/269/277/174 Hz plus 16000 Hz clamp from divisor 4)
+  and `--only flow --capture-audio` captured ~8.7 s active across 9 tone
+  runs over the 19.5 s flow; WAV/raw captures are saved under
+  `work/linux_smoke/`.  WSLg RDP sink transport logs connection retries, but
+  monitor PCM capture is non-silent and quantified; no physical speakers were
+  listened to.  Fixed `src/main.c` `ensure_work_dir()` so exit
+  snapshot/dispatch-miss report work from a fresh cwd without `work/`.
+  Physical Linux desktop/audio hardware and macOS are still unverified; WSLg
+  has no X input focus so XTEST keyboard injection was not possible
+  (keyboard verified via XSendEvent through SDL); native Wayland SDL windows
+  are not drivable by XSendEvent/XTEST and Linux Save/Load/resize paths remain
+  covered only by the Windows real-window suite.  Details in
+  `docs/TESTING.md`.
 - Known unfinished roadmap items: physical Linux desktop/audio hardware and
-  macOS runtime validation; alternate display modes (HAL smoke-tested via
-  `mode_test.py`, not fully playtested; some log known misses); other audio
-  modes (AdLib/SB/Covox/Tandy: accepted, boot cleanly with port/ISR stubs,
-  but silent);
+  macOS runtime validation (WSLg X11 interactive flow and PulseAudio monitor
+  capture now scripted; native Wayland input, Linux Save/Load/resize and
+  physical playback listening remain); alternate display modes (HAL
+  smoke-tested via `mode_test.py`, not fully playtested; some log known
+  misses); other audio modes (AdLib/SB/Covox/Tandy: accepted, boot cleanly
+  with port/ISR stubs, but silent);
   broader manual QA of gameplay tools/layers, Save As/Snapshot and edge cases
   (all 8 scenario planets, Experimental/Average/Hard toggles, Save As,
   PCX Snapshot, in-game controls, config/resource errors and real
