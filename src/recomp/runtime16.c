@@ -16,8 +16,12 @@
 #include <stdint.h>
 #include <time.h>
 #include <setjmp.h>
+#include <ctype.h>
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <dirent.h>
+#include <sys/stat.h>
 #endif
 
 #define PSP_SEG   0xFFF0   /* DOS load segment = PSP+0x10 wraps to 0 */
@@ -30,12 +34,14 @@
 #define OVL_COUNT_OFF 0x89E
 
 static CPU *g_cpu;
+static void fh_close_all(void);
 int g_sim_exit_active;
 int g_sim_exit_code;
 static jmp_buf *g_exit_jmp;
 void sim_set_exit_jmp(jmp_buf *jb) { g_exit_jmp = jb; }
 void sim_terminate(int code) {
     g_sim_exit_code = code;
+    fh_close_all();
     if (g_exit_jmp && !g_sim_exit_active) { g_sim_exit_active = 1; longjmp(*g_exit_jmp, 1); }
 }
 
@@ -230,6 +236,13 @@ static const char *strip_dos_path(const char *name)
     return base;
 }
 
+static FILE *fopen_unbuffered(const char *path, const char *mode)
+{
+    FILE *f = fopen(path, mode);
+    if (f) setvbuf(f, NULL, _IONBF, 0);
+    return f;
+}
+
 static FILE *open_game_file(const char *name, const char *mode)
 {
     char norm[512];
@@ -237,16 +250,31 @@ static FILE *open_game_file(const char *name, const char *mode)
     for (size_t i = 0; name[i] && i < sizeof norm - 1; i++)
         norm[j++] = (name[i] == '\\') ? '/' : name[i];
     norm[j] = 0;
-    FILE *f = fopen(norm, mode);
-    if (f) return f;
     const char *base = strip_dos_path(name);
-    char path[1024];
-    if (g_game_dir[0]) {
-        snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
-        f = fopen(path, mode);
+    int writable = (strchr(mode, 'w') != NULL || strchr(mode, 'a') != NULL ||
+                    strchr(mode, '+') != NULL);
+    /* Never write into the user's original game directory: resolve
+       non-absolute names against the process cwd and rewrite DOS drive
+       paths ("C:\FOO.SAV") to their basename in the cwd. */
+    int has_drive = norm[0] && norm[1] == ':';
+    if (!writable) {
+        if (!has_drive) {
+            FILE *f = fopen_unbuffered(norm, mode);
+            if (f) return f;
+        }
+        if (g_game_dir[0]) {
+            char path[1024];
+            snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
+            FILE *f = fopen_unbuffered(path, mode);
+            if (f) return f;
+        }
+        return fopen_unbuffered(base, mode);
+    }
+    if (!has_drive) {
+        FILE *f = fopen_unbuffered(norm, mode);
         if (f) return f;
     }
-    return fopen(base, mode);
+    return fopen_unbuffered(base, mode);
 }
 
 /* ---- DOS file handles -------------------------------------------------- */
@@ -273,6 +301,11 @@ static void fh_close(int h)
         fclose(g_fh[h]);
         g_fh[h] = NULL;
     }
+}
+
+static void fh_close_all(void)
+{
+    for (int i = 5; i < MAXFH; i++) fh_close(i);
 }
 
 /* ---- virtual low memory: real-mode IVT + BIOS data area ---------------- */
@@ -537,11 +570,124 @@ int recomp_overlay_active(unsigned addr)
     return -1;
 }
 
-/* ---- DOS INT 21h ------------------------------------------------------- */
-
 static uint16_t g_dta_seg = PSP_SEG, g_dta_off = 0x80;
 static uint16_t g_alloc_next = 0x5FD0;   /* just above initial stack top 0x5FCD0 */
 static int g_argc = 0;
+
+/* ---- DOS find first/next (INT 21h 4E/4F) ------------------------------- */
+
+#define MAX_FIND 256
+static char g_find_names[MAX_FIND][64];
+static unsigned long g_find_sizes[MAX_FIND];
+static int g_find_count, g_find_idx;
+
+static int dos_ci_eq(int a, int b)
+{
+    return tolower((unsigned char)a) == tolower((unsigned char)b);
+}
+
+static int dos_wild_match(const char *pat, const char *name)
+{
+    const char *p = pat, *n = name;
+    while (*p) {
+        if (*p == '*') {
+            while (*p == '*') p++;
+            if (!*p) return 1;
+            for (; *n; n++)
+                if (dos_wild_match(p, n)) return 1;
+            return 0;
+        }
+        if (!*n) return 0;
+        if (*p != '?' && !dos_ci_eq(*p, *n)) return 0;
+        p++; n++;
+    }
+    return *n == 0;
+}
+
+static void dos_find_add_name(const char *name, unsigned long size)
+{
+    if (g_find_count >= MAX_FIND) return;
+    char up[64];
+    int i = 0;
+    for (; name[i] && i < (int)sizeof up - 1; i++)
+        up[i] = (char)toupper((unsigned char)name[i]);
+    up[i] = 0;
+    strncpy(g_find_names[g_find_count], up, sizeof g_find_names[0] - 1);
+    g_find_names[g_find_count][sizeof g_find_names[0] - 1] = 0;
+    g_find_sizes[g_find_count] = size;
+    g_find_count++;
+}
+
+static void dos_find_begin(const char *pattern)
+{
+    const char *base = strip_dos_path(pattern);
+    if (!*base) base = "*.*";
+    g_find_count = 0;
+    g_find_idx = 0;
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(base, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+            dos_find_add_name(fd.cFileName, (unsigned long)fd.nFileSizeLow);
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+#else
+    DIR *d = opendir(".");
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d)) != NULL) {
+            if (de->d_name[0] == '.') continue;
+            if (!dos_wild_match(base, de->d_name)) continue;
+            struct stat st;
+            if (stat(de->d_name, &st) != 0 || S_ISDIR(st.st_mode)) continue;
+            dos_find_add_name(de->d_name, (unsigned long)st.st_size);
+        }
+        closedir(d);
+    }
+#endif
+    /* simple insertion sort by name for deterministic ordering */
+    for (int i = 1; i < g_find_count; i++) {
+        char nk[64]; unsigned long sk;
+        strcpy(nk, g_find_names[i]); sk = g_find_sizes[i];
+        int j = i - 1;
+        while (j >= 0 && strcmp(g_find_names[j], nk) > 0) {
+            strcpy(g_find_names[j + 1], g_find_names[j]);
+            g_find_sizes[j + 1] = g_find_sizes[j];
+            j--;
+        }
+        strcpy(g_find_names[j + 1], nk);
+        g_find_sizes[j + 1] = sk;
+    }
+    trace_log("[DOS] find first '%s' -> %d matches\n", pattern, g_find_count);
+}
+
+static int dos_find_next(CPU *cpu)
+{
+    if (g_find_idx >= g_find_count) return 0;
+    const char *name = g_find_names[g_find_idx];
+    unsigned long size = g_find_sizes[g_find_idx];
+    g_find_idx++;
+    /* MS-DOS 2.x/3.x search DTA layout (offsets from DTA start) */
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x15), 0x00); /* normal attr */
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x16), 0);
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x17), 0);
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x18), 0);
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x19), 0);
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x1A), (uint8_t)(size & 0xFF));
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x1B), (uint8_t)((size >> 8) & 0xFF));
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x1C), (uint8_t)((size >> 16) & 0xFF));
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x1D), (uint8_t)((size >> 24) & 0xFF));
+    int i = 0;
+    for (; name[i] && i < 12; i++)
+        mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x1E + i), (uint8_t)name[i]);
+    mem_write8(cpu, g_dta_seg, (uint16_t)(g_dta_off + 0x1E + i), 0);
+    return 1;
+}
+
+/* ---- DOS INT 21h ------------------------------------------------------- */
 
 static void dos_fail(CPU *cpu, uint16_t err)
 {
@@ -733,6 +879,8 @@ static void dos_int21_impl(CPU *cpu)
             } else if (f) {
                 put = (long)fwrite(cpu->mem + a, 1, cnt, f);
             }
+            if (trace_enabled() && h >= 5 && put != (long)cnt)
+                trace_log("[DOS] write h=%d req=%u -> %ld\n", h, cnt, put);
             cpu->ax = (uint16_t)put;
             dos_ok(cpu);
             break;
@@ -741,10 +889,16 @@ static void dos_int21_impl(CPU *cpu)
             char name[512];
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
             const char *base = strip_dos_path(name);
-            char path[1024];
-            snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
-            if (remove(path) != 0 && remove(name) != 0) dos_fail(cpu, 2);
-            else dos_ok(cpu);
+            /* only touch the cwd copy; never delete from the game dir */
+            if (remove(base) != 0) {
+                char norm[512];
+                size_t j = 0;
+                for (size_t i = 0; name[i] && i < sizeof norm - 1; i++)
+                    norm[j++] = (name[i] == '\\') ? '/' : name[i];
+                norm[j] = 0;
+                if (norm[1] == ':' || remove(norm) != 0) dos_fail(cpu, 2);
+                else dos_ok(cpu);
+            } else dos_ok(cpu);
             break;
         }
         case 0x42: {
@@ -814,10 +968,22 @@ static void dos_int21_impl(CPU *cpu)
         case 0x62:
             cpu->bx = PSP_SEG;
             break;
+        case 0x3B: {
+            char name[512];
+            read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
+            trace_log("[DOS] chdir '%s' -> ok\n", name);
+            dos_ok(cpu);
+            break;
+        }
         case 0x4E:
         case 0x4F: {
-            trace_log("[DOS] find %s '%s' -> none\n", ah == 0x4E ? "first" : "next", "");
-            dos_fail(cpu, 18);
+            if (ah == 0x4E) {
+                char pat[512];
+                read_dos_string(cpu, cpu->ds, cpu->dx, pat, sizeof pat);
+                dos_find_begin(pat);
+            }
+            if (dos_find_next(cpu)) dos_ok(cpu);
+            else dos_fail(cpu, 18);
             break;
         }
         default:
@@ -902,8 +1068,6 @@ static void bios_int10_impl(CPU *cpu)
                 cpu->bp = (cpu->bh & 7) == 4 ? 0x0400 : 0x0000;
                 cpu->cx = (uint16_t)fheight;
                 cpu->dl = (uint8_t)(rows - 1);
-                trace_log("[INT10] font info BH=%02X -> %04X:%04X cx=%u dl=%u\n",
-                          cpu->bh, cpu->es, cpu->bp, cpu->cx, cpu->dl);
             } else {
                 trace_log("[INT10] chargen AH=11 AL=%02X\n", cpu->al);
             }
