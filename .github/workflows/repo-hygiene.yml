@@ -1,27 +1,72 @@
 name: repo-hygiene
 
-# Full lift/build/smoke/playtest CI requires the user-supplied SimEarth DOS
-# files, which cannot be redistributed.  This workflow runs what is possible
-# without them: Python syntax checks and pcrecomp's tracked-game-data audit.
+# Hosted CI does not have the original SimEarth DOS files, which are
+# user-supplied and cannot be committed.  This workflow runs every game-free
+# check: Python/PowerShell syntax, pcrecomp lift-table unit test, video HAL
+# selftest, tracked-file audit and a source-package dry run.
+#
+# Full lift/build/smoke verification needs those game files on a machine that
+# owns them; see docs/RELEASE.md and the manual self-hosted workflow
+# .github/workflows/release-verify-selfhosted.yml.
 on:
   push:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   hygiene:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
       - name: Python syntax check
         run: python -m py_compile tools/*.py
-      - name: Check out pcrecomp audit tool
+
+      - name: PowerShell syntax check
+        shell: pwsh
+        run: |
+          $failed = $false
+          foreach ($f in Get-ChildItem scripts -Filter *.ps1) {
+            $tokens = $null
+            $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $f.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors.Count -gt 0) {
+              $failed = $true
+              foreach ($e in $errors) { Write-Host "ERROR $($f.Name): $e" }
+            } else {
+              Write-Host "OK $($f.Name)"
+            }
+          }
+          if ($failed) { exit 1 }
+
+      - name: Check out pcrecomp tooling
         uses: actions/checkout@v4
         with:
           repository: sp00nznet/pcrecomp
           path: pcrecomp
+          persist-credentials: false
+
+      - name: Lift driver jump-table unit test
+        env:
+          PCRECOMP_HOME: ${{ github.workspace }}/pcrecomp
+        run: python tools/test_lift_tables.py
+
+      - name: Video HAL selftest
+        run: python tools/run_video_selftest.py
+
       - name: Audit tracked files
         run: python pcrecomp/tools/audit_repo.py .
+
+      - name: Source package dry run
+        shell: pwsh
+        run: pwsh -NoProfile -File scripts/package_release.ps1 --dry-run

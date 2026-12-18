@@ -78,6 +78,28 @@ Use `-DSIMEARTH_USE_SDL2=OFF` for the headless build with the silent audio stub.
 `cl` exit (do not revert that: a locked exe produces `LNK1104` while an old
 executable still exists).  `Release` uses `/O2`, default `/Od`.
 
+Release verification/packaging (details and checklist in `docs/RELEASE.md`):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\verify_release.ps1 --game-dir "<SimEarth dir>"
+powershell -ExecutionPolicy Bypass -File scripts\verify_release.ps1 --game-dir "<SimEarth dir>" --full-tests
+powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1 --dry-run
+powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
+```
+
+`verify_release.ps1` accepts `--game-dir`/`SIMEARTH_DIR`, lifts to
+`work/release/lift_report.txt` (leaves tracked `analysis/lift_report.txt`
+untouched), builds Release, audits, smoke-tests, and optionally runs full/
+desktop tests/package; logs go to `work/release/logs/`.  `package_release.ps1`
+creates a source-only zip + `.sha256` + manifest in `out/release` from a
+committed ref (validates CMake/CHANGELOG version alignment, refuses dirty
+tracked tree and forbidden entries, never overwrites without `--force`).
+Hosted CI (`repo-hygiene.yml`) runs game-free syntax/selftests/audit/package
+dry run; full verification with game files is local or manual self-hosted
+workflow `release-verify-selfhosted.yml`.  Never create a public tag/release
+without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
+`v0.3.0` tag exists yet).
+
 ## Current state
 
 - Lifts resident + overlay code: 1,386 functions (1,088 resident + 298

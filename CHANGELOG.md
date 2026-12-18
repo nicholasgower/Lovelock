@@ -43,6 +43,20 @@
   (and the 8 planet sub-runs inside `planets`) with `--jobs` (default
   `min(8, cpu_count//2)`, `--jobs 1` sequential); all 15 scenarios pass in
   ~56 s at `--jobs 8` on this host versus ~337 s sequential.
+- **Release/CI verification and packaging:** added `scripts/verify_release.ps1`
+  (user-supplied `--game-dir`/`SIMEARTH_DIR`, preflight, fresh lift to
+  `work/release/lift_report.txt`, Release build, repo audit, headless smoke,
+  optional `--full-tests`/`--desktop-tests`/`--package`/`--dry-run`) and
+  `scripts/package_release.ps1` (source-only `git archive` zip with version
+  alignment, clean-tree/forbidden-entry checks, `.sha256` and manifest; never
+  overwrites unless `--force`; excludes game data, `src/recomp/gen/`, `work/`,
+  build outputs and binaries).  Hardened `.github/workflows/repo-hygiene.yml`
+  with Python/PowerShell syntax, game-free lift-table/video selftests, audit
+  and packaging dry run; added manual self-hosted
+  `.github/workflows/release-verify-selfhosted.yml` for full verification with
+  runner-local game files; added `docs/RELEASE.md` (fresh clone, release
+  checklist, versioning/tagging, artifact contents, hosted-CI limitation and
+  limitations) and refreshed README/AGENTS/STATUS.
 - **Docs/tests:** refreshed README/AGENTS/STATUS/TESTING/PLAYTEST/CONFORMANCE/
   ROADMAP, added `docs/AUDIO.md` and `tools/audio_test.py`/`error_config_test.py`/
   `real_window_smoke.py`; final lift 1,386 functions (1,088 resident + 298
