@@ -12,9 +12,13 @@ py -3.14 tools/smoke_test.py
 py -3.14 tools/playtest.py
 ```
 
-Run a subset or show detailed metrics with:
+Scenarios run in isolated per-scenario directories and are executed in
+parallel by default (`--jobs`, default `min(8, cpu_count//2)`; `--jobs 1`
+sequential).  On the 16-core/24-thread host all 15 scenarios pass in **~56 s**
+with `--jobs 8` (337 s sequential).  Run a subset or show detailed metrics with:
 
 ```powershell
+py -3.14 tools/playtest.py --jobs 8
 py -3.14 tools/playtest.py --only view_icons,file_actions --verbose
 ```
 

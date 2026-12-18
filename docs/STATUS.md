@@ -17,7 +17,8 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (15-scenario playtest suite, all passing):**
+- **UI / gameplay flows (15-scenario parallel playtest suite, all passing in
+  ~56 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
   Planet, Save As (`alt.pla`), Load Planet, PCX Snapshot (one 1024x512 file or

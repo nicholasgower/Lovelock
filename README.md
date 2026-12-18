@@ -118,7 +118,8 @@ Quick automated checks:
 ```powershell
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2
-py -3.14 tools\playtest.py
+py -3.14 tools\playtest.py            # 15 scenarios, parallel by default (~56 s at --jobs 8)
+py -3.14 tools\playtest.py --jobs 1   # sequential
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
@@ -176,7 +177,7 @@ SimEarthRecomp/
   tools/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
     smoke_test.py          scripted headless boot/snapshot smoke test
-    playtest.py            15-scenario scripted UI/planets/modes/save/snapshot/quit suite
+    playtest.py            15-scenario parallel scripted UI/planets/modes/save/snapshot/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR test suite

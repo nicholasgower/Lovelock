@@ -18,11 +18,13 @@ runs); exit code 0 would mean the guest performed a clean DOS termination.
 
 Run:
   py -3.14 tools/playtest.py
+  py -3.14 tools/playtest.py --jobs 8
   py -3.14 tools/playtest.py --only view_icons,menu_titles --verbose
 """
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
 import os
 import re
@@ -758,9 +760,8 @@ def scenario_file_actions(args, verbose):
 
 def scenario_planets(args, verbose):
     """Start each built-in scenario planet and verify its Help/simulation."""
-    merged = Checker("planets", verbose)
-    last_run = None
-    for label, x, y in PLANET_CHOICES:
+    def run_one(item):
+        label, x, y = item
         name = f"planets_{label}"
         keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (8200, KEY_ENTER)])
         mouse = ["0:600:340:0"]
@@ -786,6 +787,18 @@ def scenario_planets(args, verbose):
             c.note(f"{label:14s} help->sim diff={d:6d} colours={colors} nonblack={nonblack}")
             c.need(d > 1000, f"{label}: scenario Help did not close into simulation (diff {d})")
             c.need(colors >= 8, f"{label}: simulation frame has too few colours ({colors})")
+        return label, c, run
+
+    jobs = max(1, getattr(args, "jobs", 1))
+    workers = min(len(PLANET_CHOICES), jobs)
+    if workers > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(run_one, PLANET_CHOICES))
+    else:
+        results = [run_one(item) for item in PLANET_CHOICES]
+    merged = Checker("planets", verbose)
+    last_run = None
+    for label, c, run in results:
         merged.failures.extend(f"{label}: {f}" for f in c.failures)
         merged.notes.extend(f"{label}: {n}" for n in c.notes)
         last_run = run
@@ -1361,6 +1374,21 @@ SCENARIOS = {
 }
 
 
+def default_jobs() -> int:
+    cpu = os.cpu_count() or 1
+    return max(1, min(8, cpu // 2))
+
+
+def run_one_scenario(name, args):
+    res = SCENARIOS[name](args, args.verbose)
+    if len(res) == 3:
+        c, run, blocked = res
+    else:
+        c, run = res
+        blocked = []
+    return name, c, run, blocked
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1369,8 +1397,11 @@ def main() -> int:
         "SIMEARTH_DIR",
         r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"))
     ap.add_argument("--only", default="", help="comma-separated scenario names")
+    ap.add_argument("--jobs", type=int, default=default_jobs(),
+                    help="parallel scenario workers (default: min(8, cpu_count//2); 1 = sequential)")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
+    args.jobs = max(1, args.jobs)
     args.exe = Path(args.exe)
     if not args.exe.is_file():
         print(f"FAIL: executable not found: {args.exe}")
@@ -1384,14 +1415,15 @@ def main() -> int:
     failures_total = 0
     blockers_total = []
     t0 = time.time()
-    for s in selected:
-        print(f"== {s} ==")
-        res = SCENARIOS[s](args, args.verbose)
-        if len(res) == 3:
-            c, run, blocked = res
-            blockers_total.extend(blocked)
-        else:
-            c, run = res
+    jobs = min(args.jobs, max(1, len(selected)))
+    if jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda s: run_one_scenario(s, args), selected))
+    else:
+        results = [run_one_scenario(s, args) for s in selected]
+    for name, c, run, blocked in results:
+        print(f"== {name} ==")
+        blockers_total.extend(blocked)
         print(f"   run: rc={run.rc} elapsed={run.seconds:.1f}s log={run.run_dir / 'run.log'}")
         for note in c.notes:
             print(f"   {note}")

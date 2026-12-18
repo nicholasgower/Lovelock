@@ -34,6 +34,10 @@
 - **Linux/WSLg validation:** proper X11/Wayland windowed runs and
   PulseAudio/dummy/ALSA-fallback audio checks; persistent audio backend
   reporting after clean window close (`audio.c`).
+- **Parallel playtest runner:** `tools/playtest.py` now runs scenarios concurrently
+  (and the 8 planet sub-runs inside `planets`) with `--jobs` (default
+  `min(8, cpu_count//2)`, `--jobs 1` sequential); all 15 scenarios pass in
+  ~56 s at `--jobs 8` on this host versus ~337 s sequential.
 - **Docs/tests:** refreshed README/AGENTS/STATUS/TESTING/PLAYTEST/CONFORMANCE/
   ROADMAP, added `docs/AUDIO.md` and `tools/audio_test.py`/`error_config_test.py`/
   `real_window_smoke.py`; final lift 1,386 functions (1,088 resident + 298
