@@ -33,7 +33,7 @@ Latest results:
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 4/4 scenarios pass on Win32 GDI (MSVC Release) and MSYS2 SDL2 builds, 63 responsiveness probes per build, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0 (details below) |
 | Playtest (`tools/playtest.py`) | 15 scenarios, 0 failures (see `docs/PLAYTEST.md`)
-| Audio tests (`tools/audio_test.py`) | 14 cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1 |
+| Audio tests (`tools/audio_test.py`) | 14 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; plus 20 offline synthesis checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 64 cases pass: config variants, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation; original game dir hash unchanged |
@@ -115,7 +115,7 @@ status (`main.c` returns `g_sim_exit_code & 0xFF`), so config errors exit 1.
 | Zero-byte file; truncated `Display Mode:`; missing display line; empty letter; bad display literal `C`/`L`/`Z`/digit | `Bad 'Display Mode' in configuration file`, DOS exit 1 |
 | Missing/truncated sound line or key; empty/bad sound literal `X`/`Z`/digit | `Bad sound mode in configuration file`, DOS exit 1 |
 | Two spaces after `Display Mode:`; no space after colon; unknown leading key line | guest rejects with `Bad 'Display Mode'` (matches the 1990 parser's strict field format) |
-| Valid sound letters this build accepts: `I`/`i` (internal speaker), `N` (none), `A`/`B` (AdLib probe), `C` (SB/Covox probe), `T` (Tandy/PSG) | all boot cleanly, 0 misses/ports; only Sound Mode `I` drives PIT ch2/port 61 PC-speaker state |
+| Valid sound letters this build accepts: `I`/`i` (internal speaker), `N` (none), `A`/`B` (AdLib/OPL2), `C` (SB/Covox AY PSG), `T` (Tandy/SN76489) | all boot cleanly, 0 misses/unhandled ports; `I` drives PIT ch2/port 61, `A/B` 388/389 OPL2, `C` 220 AY, `T` C0/C1 SN76489; all synth engines produce non-silent output in offline checks (`audio_test.py`) |
 
 ### Resource and command-line edge cases
 
@@ -174,10 +174,10 @@ truncated required files instead of booting into zero code or a hang:
 
 ### Known limitations (error/config area)
 
-- Sound Modes A/B/C/T now boot cleanly because their probe ports are stubbed,
-  but only Mode I internal PC speaker is synthesized; those modes remain
-  silent (and N selects no sound).  AdLib/SB/Covox/Tandy audio hardware
-  emulation is still unimplemented.
+- Sound Modes A/B/C/T now have lightweight OPL2/AY/SN76489 synthesis in
+  `audio.c` (fidelity is approximate, not cycle-exact; see `docs/AUDIO.md`);
+  Mode I PC speaker and Mode N silent behavior are preserved.  Real-hardware/
+  DOSBox audio comparison and interactive listening are still follow-up work.
 - The guest config parser is strict about the two-line field format; only
   single whitespace separators/tabs and documented accepted letters are
   honored.  Overlong/extra trailing config data beyond the expected lines was
@@ -394,10 +394,11 @@ automated.  macOS is untested.
   `--substitute` placeholder resources, M/m/H too; the reference install lacks
   `lcegaIA`/`monoIA`/`tdygaIA`, so alternate modes are smoke-tested rather than
   full-playtested.
-- Audio: Sound Mode I internal PC speaker (winmm on Windows, SDL2 callback on
-  non-Windows SDL2 builds, silent stub without SDL2).  AdLib/SB (A/B), Covox
-  (C) and Tandy (T) configs are accepted and their timer ISRs + probe ports
-  run cleanly, but output synthesis is not implemented (silent); no volume/mixer UI.
+- Audio: Sound Mode I internal PC speaker plus lightweight synthesis for
+  AdLib/SB OPL2 (A/B), Covox AY PSG (C) and Tandy SN76489 (T) through the same
+  winmm/SDL2/silent-stub output stream; offline buffer/WAV checks pass, but
+  synthesis fidelity is approximate and live hardware/conformance listening is
+  not yet done.  No volume/mixer UI.
 - Guest INT 08h timer ISR is dispatched at 18.2 Hz; INT 09h keyboard hook is
   not invoked asynchronously on observed paths (input is polled via INT 16h/33h).
 - Conformance whole-frame exact match is below 85% because the no-game terrain

@@ -1,0 +1,302 @@
+/*
+ * audio_unit.c - deterministic offline synthesis checks for src/recomp/audio.c.
+ *
+ * Compiled by tools/audio_test.py with AUDIO_OFFLINE_TEST so no OS audio
+ * backend is needed.  Feeds register/port traffic (matching the lifted drivers'
+ * observed patterns) into audio_sound_port_out8()/audio_set_speaker(), renders
+ * sample buffers with audio_offline_render(), checks non-silence / pitch /
+ * mute / key-off / determinism / mode distinctness, and optionally writes WAV
+ * files for inspection.
+ */
+#include "runtime16.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+/* Minimal runtime trace stubs so audio.c links without the full runtime. */
+int trace_enabled(void) { return 0; }
+void trace_log(const char *fmt, ...) { (void)fmt; }
+
+#define SR 44100u
+#define MAX_FRAMES (SR * 2u)
+
+static int16_t g_buf[MAX_FRAMES];
+static int g_checks, g_failures;
+
+static double sqrt_approx(double x);
+
+typedef struct {
+    double peak, rms, mean;
+    int zc;
+    unsigned long long hash;
+} Feat;
+
+static Feat analyze(const int16_t *buf, unsigned n)
+{
+    Feat f;
+    memset(&f, 0, sizeof f);
+    unsigned long long h = 1469598103934665603ULL;
+    double sum = 0.0, sq = 0.0;
+    int prev = 0, have_prev = 0;
+    for (unsigned i = 0; i < n; i++) {
+        double v = (double)buf[i];
+        double av = v < 0 ? -v : v;
+        if (av > f.peak) f.peak = av;
+        sum += v;
+        sq += v * v;
+        int s = (buf[i] > 0) - (buf[i] < 0);
+        if (have_prev && s != 0 && prev != 0 && s != prev) f.zc++;
+        if (s != 0) { prev = s; have_prev = 1; }
+        h ^= (unsigned char)((uint16_t)buf[i] & 0xFF);
+        h *= 1099511628211ULL;
+        h ^= (unsigned char)(((uint16_t)buf[i] >> 8) & 0xFF);
+        h *= 1099511628211ULL;
+    }
+    f.mean = n ? sum / (double)n : 0.0;
+    f.rms = n ? sqrt_approx(sq / (double)n) : 0.0;
+    f.hash = h;
+    return f;
+}
+
+/* sqrt without <math.h> (avoids linking libm in the offline harness). */
+static double sqrt_approx(double x)
+{
+    if (x <= 0.0) return 0.0;
+    double g = x > 1.0 ? x : 1.0;
+    for (int i = 0; i < 40; i++) g = 0.5 * (g + x / g);
+    return g;
+}
+
+static void check(int ok, const char *name, const char *detail)
+{
+    g_checks++;
+    if (ok) {
+        printf("PASS %s\n", name);
+    } else {
+        g_failures++;
+        printf("FAIL %s%s%s\n", name, detail && *detail ? ": " : "", detail ? detail : "");
+    }
+}
+
+static void write_wav(const char *dir, const char *name, const int16_t *buf, unsigned n)
+{
+    if (!dir || !*dir) return;
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    uint32_t data = n * 2u;
+    uint32_t riff = 36u + data;
+    uint32_t fmt = 16u, sr = SR, brate = SR * 2u, one = 1u;
+    uint16_t pcm = 1u, ch = 1u, bits = 16u, align = 2u;
+    const char *riff_tag = "RIFF", *wave_tag = "WAVE", *fmt_tag = "fmt ", *data_tag = "data";
+    fwrite(riff_tag, 1, 4, f); fwrite(&riff, 4, 1, f);
+    fwrite(wave_tag, 1, 4, f); fwrite(fmt_tag, 1, 4, f);
+    fwrite(&fmt, 4, 1, f); fwrite(&pcm, 2, 1, f); fwrite(&ch, 2, 1, f);
+    fwrite(&sr, 4, 1, f); fwrite(&brate, 4, 1, f);
+    fwrite(&align, 2, 1, f); fwrite(&bits, 2, 1, f);
+    fwrite(data_tag, 1, 4, f); fwrite(&data, 4, 1, f);
+    fwrite(buf, 1, data, f);
+    fclose(f);
+}
+
+static void port_out(uint16_t p, uint8_t v)
+{
+    audio_sound_port_out8(p, v);
+}
+
+/* ---- OPL2 helpers ------------------------------------------------------ */
+static void opl_wr(uint8_t reg, uint8_t val)
+{
+    port_out(0x388, reg);
+    port_out(0x389, val);
+}
+
+static void opl_setup_ch0(uint8_t mod_tl, uint8_t car_tl, uint8_t fb_con)
+{
+    opl_wr(0x20, 0x01);        /* op0 mult 1 */
+    opl_wr(0x23, 0x01);        /* op1 (carrier) mult 1 */
+    opl_wr(0x40, mod_tl);
+    opl_wr(0x43, car_tl);
+    opl_wr(0x60, 0xF0);        /* mod AR 15 DR 0 */
+    opl_wr(0x63, 0xF0);        /* car AR 15 DR 0 */
+    opl_wr(0x80, 0x37);        /* SL 3 RR 7 */
+    opl_wr(0x83, 0x37);
+    opl_wr(0xC0, fb_con);
+    opl_wr(0xE0, 0x00);
+    opl_wr(0xE3, 0x00);
+    opl_wr(0x01, 0x20);        /* waveform select enable (as SimEarth does) */
+}
+
+static void opl_note(uint16_t fnum, int block, int on)
+{
+    opl_wr(0xA0, (uint8_t)(fnum & 0xFF));
+    opl_wr(0xB0, (uint8_t)((on ? 0x20 : 0) | ((block & 7) << 2) | ((fnum >> 8) & 3)));
+}
+
+/* ---- AY helpers -------------------------------------------------------- */
+static void ay_wr_base(uint16_t base, uint8_t reg, uint8_t val)
+{
+    port_out(base, reg);
+    port_out((uint16_t)(base + 1), val);
+}
+
+/* ---- Tandy helpers ----------------------------------------------------- */
+static void tandy_tone(int ch, unsigned period, unsigned vol)
+{
+    uint8_t vol_latch = (uint8_t)(0x90 | ((ch & 3) << 5) | (vol & 0x0F));
+    port_out(0xC0, vol_latch);
+    uint8_t lo = (uint8_t)(0x80 | ((ch & 3) << 5) | (period & 0x0F));
+    uint8_t hi = (uint8_t)((period >> 4) & 0x3F);
+    port_out(0xC0, lo);
+    port_out(0xC1, hi);
+}
+
+int main(int argc, char **argv)
+{
+    const char *wavdir = argc > 1 ? argv[1] : NULL;
+
+    /* 1. Speaker mode I: square wave, then off -> silence. */
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 2);
+    Feat spk = analyze(g_buf, SR / 2);
+    write_wav(wavdir, "synth_speaker_i.wav", g_buf, SR / 2);
+    double spk_hz = spk.zc / 2.0 / 0.5;
+    check(spk.rms > 2000.0 && spk.peak > 4000.0,
+          "speaker I produces non-silent tone", "expected RMS > 2000");
+    check(spk_hz > 400.0 && spk_hz < 480.0,
+          "speaker I tone frequency ~440 Hz", "zero-crossing estimate out of range");
+    audio_set_speaker(0, 440);
+    audio_offline_render(g_buf, SR / 4);
+    Feat spk_off = analyze(g_buf, SR / 4);
+    check(spk_off.peak == 0.0, "speaker I off is silent", "buffer not all zero");
+
+    /* 2. Silent mode N equivalent: no ports and speaker off -> silence. */
+    audio_offline_reset();
+    audio_offline_render(g_buf, SR / 4);
+    Feat sil = analyze(g_buf, SR / 4);
+    check(sil.peak == 0.0 && sil.rms == 0.0, "silent mode N renders all zeros", "buffer not silent");
+
+    /* 3. OPL2 mode A/B: game-like instrument, 440 Hz note on/off. */
+    audio_offline_reset();
+    opl_setup_ch0(0x4F, 0x00, 0x06);
+    opl_note(0x241, 4, 1);             /* 577 block 4 ~ 440 Hz */
+    audio_offline_render(g_buf, SR / 2);
+    Feat opl_play = analyze(g_buf, SR / 2);
+    write_wav(wavdir, "synth_opl2_ab.wav", g_buf, SR / 2);
+    check(opl_play.rms > 200.0 && opl_play.peak > 500.0,
+          "OPL2 A/B produces non-silent FM tone", "expected RMS > 200");
+    check(opl_play.peak < 32767.0, "OPL2 A/B does not clip", "peak reached int16 limit");
+    /* Release path: clear key-on with a fast release rate and render a tail. */
+    opl_wr(0x83, 0x3F);                /* carrier RR 15 */
+    opl_wr(0x80, 0x3F);
+    opl_note(0x241, 4, 0);
+    audio_offline_render(g_buf, SR / 10);
+    Feat opl_tail = analyze(g_buf, SR / 10);
+    audio_offline_render(g_buf, SR / 10);
+    Feat opl_after = analyze(g_buf, SR / 10);
+    check(opl_after.peak == 0.0 && opl_tail.rms < opl_play.rms,
+          "OPL2 key-off releases to silence", "sustain did not decay after key-off");
+
+    /* 4. OPL2 deterministic + pitch sanity with a pure-carrier patch. */
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);   /* very low modulator level */
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 2);
+    Feat opl_pure1 = analyze(g_buf, SR / 2);
+    write_wav(wavdir, "synth_opl2_pure.wav", g_buf, SR / 2);
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 2);
+    Feat opl_pure2 = analyze(g_buf, SR / 2);
+    check(opl_pure1.hash == opl_pure2.hash && opl_pure1.rms > 200.0,
+          "OPL2 render is deterministic", "repeated run hash mismatch");
+    double opl_hz = opl_pure1.zc / 2.0 / 0.5;
+    check(opl_hz > 400.0 && opl_hz < 480.0,
+          "OPL2 carrier frequency ~440 Hz", "zero-crossing estimate out of range");
+    check(opl_pure1.hash != opl_play.hash,
+          "OPL2 FM patch differs from pure carrier", "unexpected identical buffers");
+
+    /* 5. AY Covox mode C: tone, register readback, noise, and mute. */
+    audio_offline_reset();
+    ay_wr_base(0x220, 0x07, 0x38);     /* all three tones enabled, noise off */
+    ay_wr_base(0x220, 0x00, 0xFE);     /* period 0x0FE = 254 -> ~440 Hz */
+    ay_wr_base(0x220, 0x01, 0x00);
+    ay_wr_base(0x220, 0x08, 0x1F);     /* AY8930 5-bit max volume */
+    uint8_t rd = 0;
+    port_out(0x220, 0x00);
+    audio_sound_port_in8(0x221, &rd);
+    check(rd == 0xFE, "AY register readback matches written value", "readback mismatch");
+    audio_offline_render(g_buf, SR / 2);
+    Feat ay_tone = analyze(g_buf, SR / 2);
+    write_wav(wavdir, "synth_ay_covox.wav", g_buf, SR / 2);
+    check(ay_tone.rms > 500.0 && ay_tone.peak > 1000.0,
+          "AY Covox C produces non-silent tone", "expected RMS > 500");
+    double ay_hz = ay_tone.zc / 2.0 / 0.5;
+    check(ay_hz > 420.0 && ay_hz < 460.0,
+          "AY Covox C tone frequency ~440 Hz", "zero-crossing estimate out of range");
+    /* Noise-only channel A. */
+    audio_offline_reset();
+    ay_wr_base(0x220, 0x07, 0x37);     /* tones off, noise A enabled */
+    ay_wr_base(0x220, 0x06, 0x0C);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_offline_render(g_buf, SR / 2);
+    Feat ay_noise = analyze(g_buf, SR / 2);
+    write_wav(wavdir, "synth_ay_noise.wav", g_buf, SR / 2);
+    check(ay_noise.rms > 200.0 && ay_noise.hash != ay_tone.hash,
+          "AY Covox C noise channel produces distinct non-silent output",
+          "noise silent or identical to tone");
+    /* Mute channel A via amplitude 0. */
+    audio_offline_reset();
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFE);
+    ay_wr_base(0x220, 0x08, 0x00);
+    audio_offline_render(g_buf, SR / 4);
+    Feat ay_mute = analyze(g_buf, SR / 4);
+    check(ay_mute.peak == 0.0, "AY Covox C amplitude 0 is silent", "buffer not silent");
+
+    /* 6. Tandy mode T: 3-channel tone, noise, and mute. */
+    audio_offline_reset();
+    tandy_tone(0, 254, 0);             /* 0x0FE -> ~440 Hz, full volume */
+    audio_offline_render(g_buf, SR / 2);
+    Feat tandy_tone_f = analyze(g_buf, SR / 2);
+    write_wav(wavdir, "synth_tandy_t.wav", g_buf, SR / 2);
+    check(tandy_tone_f.rms > 500.0 && tandy_tone_f.peak > 1000.0,
+          "Tandy T produces non-silent tone", "expected RMS > 500");
+    double tandy_hz = tandy_tone_f.zc / 2.0 / 0.5;
+    check(tandy_hz > 420.0 && tandy_hz < 460.0,
+          "Tandy T tone frequency ~440 Hz", "zero-crossing estimate out of range");
+    /* Noise channel: latch 0xE4 (white noise, fastest rate), volume 0. */
+    audio_offline_reset();
+    port_out(0xC0, 0xF0);              /* noise volume 0 (full) */
+    port_out(0xC0, 0xE4);              /* noise control white/rate 0 */
+    audio_offline_render(g_buf, SR / 2);
+    Feat tandy_noise = analyze(g_buf, SR / 2);
+    write_wav(wavdir, "synth_tandy_noise.wav", g_buf, SR / 2);
+    check(tandy_noise.rms > 200.0 && tandy_noise.hash != tandy_tone_f.hash,
+          "Tandy T noise produces distinct non-silent output",
+          "noise silent or identical to tone");
+    /* Mute tone channel 0 (volume nibble 15). */
+    audio_offline_reset();
+    port_out(0xC0, 0x90);
+    port_out(0xC0, 0x80);
+    port_out(0xC1, 0x00);
+    port_out(0xC0, 0x9F);
+    audio_offline_render(g_buf, SR / 4);
+    Feat tandy_mute = analyze(g_buf, SR / 4);
+    check(tandy_mute.peak == 0.0, "Tandy T volume 15 is silent", "buffer not silent");
+
+    /* 7. All synthesized modes are distinct from each other. */
+    check(opl_play.hash != ay_tone.hash &&
+          opl_play.hash != tandy_tone_f.hash &&
+          ay_tone.hash != tandy_tone_f.hash &&
+          spk.hash != opl_play.hash,
+          "speaker/OPL2/AY/Tandy buffers are mode-distinct",
+          "two modes produced identical sample buffers");
+
+    printf("audio_unit: %d checks, %d failures\n", g_checks, g_failures);
+    return g_failures ? 1 : 0;
+}

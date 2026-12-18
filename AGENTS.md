@@ -89,9 +89,9 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   `*.OVL` and `SHARED`/`HCEGAIA` `.DAT`/`.NDX` with clear errors and exit 1;
   guest DOS exit codes propagate to host status; writes/deletes stay
   cwd-only; `tools/error_config_test.py` covers config/resource/read-only-save
-  edge cases (details in `docs/TESTING.md`).  Sound Mode probe ports
-  A/B/C/T are stubbed (boot cleanly, no synthesis); Mode I/N remain the
-  working audio configs.
+  edge cases (details in `docs/TESTING.md`).  Sound Modes A/B/C/T have
+  lightweight OPL2/AY/SN76489 synthesis (approximate fidelity, see
+  `docs/AUDIO.md`); Mode I PC speaker and Mode N silent work as before.
 - Boots through lifted MSC CRT startup, overlay manager/thunks, config and
   resource loading, EGA mode 10h planar video, keyboard/mouse callbacks,
   animated title/splash, Help, menus, and into the main map/planet interface.
@@ -129,11 +129,17 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   lost.  Real-input notes: File -> Save shows a `Saved correctly` modal
   (Continue guest 313,188); File -> Quit from a running simulation asks
   Cancel/Discard/Save Change (Discard 408,226).
-- Audio: Sound Mode I/internal speaker PC-speaker path implemented
+- Audio: Sound Mode I/internal speaker PC-speaker path plus lightweight
+  AdLib/OPL2 (A/B), Covox AY PSG (C) and Tandy SN76489 (T) synthesis
   (`audio.c`: winmm waveOut on Windows, SDL2 audio callback on non-Windows
-  when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise); PIT
-  ch2/speaker port writes are traced as `[PIT]`.
-- Verification today: smoke passes 0 misses; playtest 15/15 scenarios pass
+  when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise; ordered
+  register event ring feeds the audio thread/offline renderer); PIT
+  ch2/speaker port writes are traced as `[PIT]`.  Approximate fidelity (no
+  exact OPL2/AY8930 timing, no rhythm mode); `tools/audio_test.py` runs 14
+  live port/ISR cases plus 20 deterministic offline synth checks
+  (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
+- Verification today: smoke passes 0 misses; audio_test 14 live + 20 offline
+  checks pass; playtest 15/15 scenarios pass
   (new-game, save/load, clean quit); conformance all 4 scenarios have
   `issues=none` (whole-frame exact 64-79% because no-game map is randomized;
   static chrome 80-99%); video_selftest 176 checks; mode_test all cases;
@@ -151,9 +157,10 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   Details in `docs/TESTING.md`.
 - Known unfinished roadmap items: physical Linux desktop/audio hardware and
   macOS runtime validation; alternate display modes (HAL smoke-tested via
-  `mode_test.py`, not fully playtested; some log known misses); other audio
-  modes (AdLib/SB/Covox/Tandy: accepted, boot cleanly with port/ISR stubs,
-  but silent);
+  `mode_test.py`, not fully playtested; some log known misses); live
+  interactive listening / real-hardware conformance for synthesized
+  AdLib/OPL2, Covox AY and Tandy SN76489 modes (approximate synthesis
+  implemented and offline-tested);
   broader manual QA of gameplay tools/layers, Save As/Snapshot and edge cases
   (all 8 scenario planets, Experimental/Average/Hard toggles, Save As,
   PCX Snapshot, in-game controls, config/resource errors and real
@@ -207,8 +214,9 @@ executable still exists).  `Release` uses `/O2`, default `/Od`.
   table in `29D9`, loaded at fixed base segments (`2AD2`, `2C6A`, `2D49`,
   `2D9C`/`2E55`/`2F5D`).
 - `SIMEARTH.CFG`: `Display Mode: E` = EGA 640x350 16-colour planar mode 10h;
-  `Sound Mode: I` internal PC speaker is synthesized by `audio.c` (winmm on
-  Windows, SDL2 on other platforms when compiled in).
+  `Sound Mode: I` internal PC speaker, `A/B` AdLib/SB OPL2, `C` Covox AY PSG
+  and `T` Tandy SN76489 are synthesized by `audio.c` (winmm on Windows, SDL2
+  on other platforms when compiled in; silent stub otherwise); `N` silent.
 - Copy protection: `fn_1676C` builds a random Appendix C question and compares
   at `2444:1D8C` (`fn_261CC`); `copyprotect_autofill` intercepts that call from
   `recomp_enter` and fills the answer from the public value table.  The
