@@ -70,6 +70,10 @@ void audio_init(void);
 void audio_shutdown(void);
 void audio_set_speaker(int on, unsigned freq);
 void audio_report(void);
+/* Known sound-card port models (AdLib/OPL2, Covox Sound Master AY, Tandy
+ * SN76489); return 1 when the port was handled. */
+int  audio_sound_port_in8(uint16_t port, uint8_t *val);
+int  audio_sound_port_out8(uint16_t port, uint8_t val);
 void platform_ui_init(void);
 void platform_ui_poll(CPU *cpu);
 void video_poll(CPU *cpu);

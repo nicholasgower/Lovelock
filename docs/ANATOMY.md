@@ -184,7 +184,14 @@ served by the INT 16h shim, which the observed game paths poll directly.
   `GC8`), CRTC `0x3D4/3D5` (start address, offset), status `0x3DA`, DAC
   `0x3C7/3C8/3C9`.
 - PIT/keyboard/speaker: `0x40`/`0x43` timer counter/control, `0x60/0x61/0x64`
-  keyboard/speaker ports.  Audio output is a silent stub for now.
+  keyboard/speaker ports.  Sound Mode I programs PIT channel 2 (`0x42`/`0x43`)
+  and the speaker gate (`0x61`); `audio.c` synthesizes that square wave.
+- Sound-card ports: AdLib/Sound Blaster OPL2 `0x388`/`0x389` (modes A/B),
+  Covox Sound Master AY `0x220`/`0x240`/`0x280`/`0x2C0` (`+0`/`+1`, mode C)
+  and Tandy SN76489 `0xC0`/`0xC1` (mode T).  Port-level stubs accept these
+  writes/readbacks so the lifted drivers initialize without unhandled-port
+  logs; only mode I has an audio output backend.  Details and mode table are
+  in `docs/AUDIO.md`.
 - The trace showed PIT `0x40` writes and `[PORT]` passthrough on the shutdown
   path; after accepting channel-0 writes, no unhandled ports remain on the
   scripted boot path.
@@ -197,8 +204,10 @@ served by the INT 16h shim, which the observed game paths poll directly.
   set/reset, logical ops, bit mask, map mask, CRTC start/offset, attribute
   palette and BMP snapshot).
 - Other display modes (CGA/Tandy/Hercules/MCGA/VGA colour) are not verified.
-- `Sound Mode: I` (Covox/Maxis sound library strings are present in the EXE)
-  currently runs silently; PIT/speaker writes are accepted and logged only.
+- `Sound Mode` accepts `I`, `N`, `A`, `B`, `C` and `T` (upper or lower case);
+  mode I is the implemented PC-speaker path, while A/B/C/T have port-level
+  silent stubs and lifted timer ISRs (see `docs/AUDIO.md`).  Covox/Maxis sound
+  library strings are present in the EXE.
 - The host frontend currently uses the Win32 console plus BMP snapshots and
   scripted input; SDL2/real-time interactive windowing and Linux/macOS port
   are not implemented yet.

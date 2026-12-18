@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Scripted sound-mode probe for SimEarthRecomp.
+
+Creates temporary game directories under work/audio_tests/ (hard-linked copies
+of the installed game files, never editing the original install), writes a
+SIMEARTH.CFG with each SimEarth sound-mode letter, runs the recompiled
+executable headlessly with tracing, and checks the lifted config/driver
+behaviour documented in docs/AUDIO.md.
+
+Accepted Sound Mode letters (parser fn_03BD3 / fn_037E4, upper or lower case):
+  I  internal PC speaker (PIT ch2 + port 61)
+  N  no sound
+  A  AdLib (OPL2 at 0x388/0x389)
+  B  Sound Blaster (same OPL2 path as A in this build)
+  C  Covox Sound Master (AY-3-8910/8930 at 0x220/0x240/0x280/0x2C0)
+  T  Tandy (SN76489 at 0xC0)
+Other letters print "Bad sound mode in configuration file" and exit 0.
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DEFAULT_GAME = r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+
+# expected timer-ISR entry, port-model signature, description
+CASES = [
+    ("I", "internal PC speaker", "22C9:0473", "pit", None),
+    ("N", "no sound",          None,         "none", None),
+    ("A", "AdLib OPL2",        "22C9:0596", "adlib", None),
+    ("B", "Sound Blaster",     "22C9:0596", "adlib", None),
+    ("C", "Covox Sound Master", "22C9:06F8", "covox", "0220"),
+    ("T", "Tandy SN76489",     "22C9:0840", "tandy", None),
+]
+LOWER = {"i": "I", "n": "N", "a": "A", "b": "B", "c": "C", "t": "T"}
+INVALID = ["D", "x"]
+
+
+def make_game_dir(base: Path, src: Path, sound: str) -> None:
+    if base.exists():
+        shutil.rmtree(base)
+    base.mkdir(parents=True)
+    for f in src.iterdir():
+        if not f.is_file() or f.name.upper() == "SIMEARTH.CFG":
+            continue
+        dst = base / f.name
+        try:
+            os.link(f, dst)
+        except OSError:
+            shutil.copyfile(f, dst)
+    (base / "SIMEARTH.CFG").write_bytes(
+        f"Display Mode: E\r\nSound Mode: {sound}\r\n".encode("ascii"))
+
+
+def read_log(path: Path) -> str:
+    raw = path.read_bytes()
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("latin-1", "replace")
+
+
+def parse_ports(text: str):
+    m = re.search(
+        r"\[AUDIO\] ports: adlib=(\d+)/(\d+)\(c([0-9A-F]{2})\) "
+        r"covox=(\d+)/(\d+)@([0-9A-F]{4}) tandy=(\d+)\(last=([0-9A-F]{2})\)",
+        text)
+    if not m:
+        return None
+    return {
+        "adlib_w": int(m.group(1)), "adlib_r": int(m.group(2)),
+        "adlib_status": m.group(3),
+        "covox_w": int(m.group(4)), "covox_r": int(m.group(5)),
+        "covox_base": m.group(6),
+        "tandy_w": int(m.group(7)), "tandy_last": m.group(8),
+    }
+
+
+def check_run(sound: str, kind: str, isr: str | None,
+              covox_base: str | None, text: str, rc: int):
+    fails = []
+    if rc != 3:
+        fails.append(f"exit code {rc}, expected watchdog 3")
+    if "booting recompiled SimEarth" not in text:
+        fails.append("missing boot banner")
+    if "[VIDEO] mode 10" not in text:
+        fails.append("did not reach EGA mode 10h")
+    if "Bad sound mode" in text or "Bad 'Display Mode'" in text:
+        fails.append("config parser rejected the mode")
+    for pat, label in [
+        (r"\[disp\]\s+(?:ovl\d+\s+)?MISS", "dispatch miss"),
+        (r"\[DOS\] unhandled INT 21h", "unhandled INT 21h"),
+        (r"\[INT10\] unhandled", "unhandled INT 10h"),
+        (r"\[INT16\] unhandled", "unhandled INT 16h"),
+        (r"\[MOUSE\] unhandled", "unhandled INT 33h"),
+        (r"\[INT [0-9A-F]{2}\].*unhandled", "unhandled INT vector"),
+        (r"\[PORT\] (?:in|out)", "unhandled port I/O"),
+        (r"\[chkstk\] FAIL", "stack probe failure"),
+        (r"run-time error", "guest runtime error"),
+        (r"stack overflow", "guest stack overflow"),
+    ]:
+        if re.search(pat, text):
+            fails.append(label)
+    if isr and f"[disp] {isr} -> (resident)" not in text:
+        fails.append(f"sound timer ISR {isr} not dispatched")
+    if not isr and "[disp] 22C9:" in text:
+        fails.append("silent mode dispatched a sound timer ISR")
+    if kind == "pit":
+        if "[PIT] port61=23" not in text or "[PIT] ch2 divisor=4096" not in text:
+            fails.append("PC speaker init sequence missing")
+        if parse_ports(text) is not None:
+            fails.append("unexpected sound-card port activity")
+    elif kind == "none":
+        if "[PIT] ch2 divisor=" in text:
+            fails.append("silent mode programmed PIT channel 2")
+        if parse_ports(text) is not None:
+            fails.append("unexpected sound-card port activity")
+    else:
+        ports = parse_ports(text)
+        if ports is None:
+            fails.append("missing sound-card port summary")
+        else:
+            if kind == "adlib":
+                ok = (ports["adlib_w"] > 0 and ports["adlib_r"] > 0 and
+                      ports["covox_w"] == 0 and ports["tandy_w"] == 0)
+            elif kind == "covox":
+                ok = (ports["covox_w"] > 0 and ports["covox_r"] > 0 and
+                      ports["adlib_w"] == 0 and ports["tandy_w"] == 0 and
+                      ports["covox_base"] == covox_base)
+            else:  # tandy
+                ok = (ports["tandy_w"] > 0 and
+                      ports["adlib_w"] == 0 and ports["covox_w"] == 0)
+            if not ok:
+                fails.append(f"port model mismatch: {ports}")
+    return fails
+
+
+def run_case(exe: Path, game: Path, sound: str, kind: str, isr: str | None,
+             covox_base: str | None, seconds: int, verbose: bool):
+    tag = f"{ord(sound):02X}"
+    d = ROOT / "work" / "audio_tests" / f"case_{tag}"
+    log = ROOT / "work" / "audio_tests" / f"log_{tag}.txt"
+    make_game_dir(d, game, sound)
+    env = os.environ.copy()
+    env.update({
+        "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
+        "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
+    })
+    with open(log, "wb") as lf:
+        rc = subprocess.call([str(exe), "--game-dir", str(d)],
+                             cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
+                             env=env)
+    text = read_log(log)
+    fails = check_run(sound, kind, isr, covox_base, text, rc)
+    if verbose or fails:
+        for line in text.splitlines():
+            if any(k in line for k in ("[AUDIO]", "[PIT]", "[disp] 22C9",
+                                       "Bad sound", "unhandled")):
+                print(f"    {line}")
+    return fails
+
+
+def run_invalid(exe: Path, game: Path, sound: str, seconds: int, verbose: bool):
+    tag = f"inv_{ord(sound):02X}"
+    d = ROOT / "work" / "audio_tests" / f"case_{tag}"
+    log = ROOT / "work" / "audio_tests" / f"log_{tag}.txt"
+    make_game_dir(d, game, sound)
+    env = os.environ.copy()
+    env.update({
+        "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
+        "SIMEARTH_WATCHDOG": str(seconds),
+    })
+    with open(log, "wb") as lf:
+        rc = subprocess.call([str(exe), "--game-dir", str(d)],
+                             cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
+                             env=env)
+    text = read_log(log)
+    fails = []
+    if rc != 0:
+        fails.append(f"exit code {rc}, expected 0")
+    if "Bad sound mode in configuration file" not in text:
+        fails.append("missing Bad sound mode message")
+    if verbose or fails:
+        for line in text.splitlines():
+            if "Bad sound" in line or "configuration" in line:
+                print(f"    {line}")
+    return fails
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--game-dir", default=os.environ.get(
+        "SIMEARTH_DIR", DEFAULT_GAME))
+    ap.add_argument("--seconds", type=int, default=2)
+    ap.add_argument("--only", help="comma-separated sound-mode letters")
+    ap.add_argument("--verbose", action="store_true")
+    args = ap.parse_args()
+
+    exe = Path(args.exe)
+    game = Path(args.game_dir)
+    (ROOT / "work" / "audio_tests").mkdir(parents=True, exist_ok=True)
+    only = set(args.only) if args.only else None
+
+    failures = 0
+    ran = 0
+    for letter, desc, isr, kind, covox_base in CASES:
+        variants = [letter]
+        if letter in LOWER.values():
+            variants.append(letter.lower())
+        for sound in variants:
+            if only is not None and sound not in only:
+                continue
+            fails = run_case(exe, game, sound, kind, isr, covox_base,
+                             args.seconds, args.verbose)
+            ran += 1
+            print(f"{'PASS' if not fails else 'FAIL'} Sound Mode {sound} "
+                  f"({desc})")
+            for f in fails:
+                print("    FAIL:", f)
+            failures += len(fails)
+    for sound in INVALID:
+        if only is not None and sound not in only:
+            continue
+        fails = run_invalid(exe, game, sound, args.seconds, args.verbose)
+        ran += 1
+        print(f"{'PASS' if not fails else 'FAIL'} Sound Mode {sound} (invalid, rejected)")
+        for f in fails:
+            print("    FAIL:", f)
+        failures += len(fails)
+
+    print(f"audio_test: {ran} cases, {failures} failures")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
