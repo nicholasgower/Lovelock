@@ -114,6 +114,13 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\mode_test.py --substitute
+
+# interactive window coverage (Windows interactive desktop only; Win32 GDI)
+py -3.14 tools\mode_window_smoke.py
+py -3.14 tools\mode_window_smoke.py --only V,e,M,m,H --verbose
+
+# same test against the MSYS2 SDL2 build
+py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
 ```
 
 ### Results (2026-12-18, this worktree)
@@ -188,7 +195,79 @@ snapshot dimensions and colour content.  `mode_test.py` now fails on any
 dispatch miss except the documented empty-resource noise in unsubstituted
 mono/Hercules runs.
 
-## 4. Known limitations / untested paths
+## 4. Interactive window coverage (`tools/mode_window_smoke.py`)
+
+Headless BMP snapshots do not exercise the OS window, input mapping or
+resizing.  `tools/mode_window_smoke.py` launches the visible Win32 GDI or SDL2
+window in a temporary game directory under `work/mode_window/mode_<letter>/`
+(a full copy of the game files, never a hard link to or edit of the original
+install; `--substitute` copies `HCEGAIA.*` to the expected `lcegaIA`/`monoIA`
+name inside that temp directory only), and drives it with real OS keys and
+mouse input:
+
+- Verifies the interactive client size follows the active mode's native
+  resolution.  `src/main.c` (`ui_target_client_size`) now resizes the window
+  when `video_get_size()` changes, using 2x integer scale when it fits the
+  desktop work area and 1x otherwise: `E`/`M` 640x350 -> 1280x700, `V`/`m`
+  640x480 -> 1280x960, `e` 320x200 -> 640x400, `H` 720x348 -> 1440x696.
+  This keeps the previous 1280x700 default mode-E window while giving mode 12,
+  Lores EGA and Hercules matching aspect and integer pixel scaling instead of
+  always stretching to 1280x700.
+- Real OS Enter keys dismiss the splash and Help and show the main screen
+  (confirmed by `[IRQ09]` make events in the trace and client captures).
+- The window is resized to 480x300, a real press-drag-release File -> New
+  Planet click opens the copy-protection dialog at the new coordinates, the
+  window is resized again to 960x600 while that modal loop is active, and a
+  real Continue click at the resized coordinates reaches `[COPYPROT]` and
+  opens the New Planet setup screen.  Every capture is checked for expected
+  dimensions, nonblank content and palette: 16-18 colours for E/V/e, and
+  black/white-only output for M/m/H (black/white sample fraction
+  0.9998-1.0000; a couple of stray grayscale edge pixels are compositor
+  antialiasing).
+- Posts `WM_CLOSE`, expects the guest DOS exit code 0, zero dispatch misses,
+  no unhandled ports/INT calls/CRT errors/watchdog, and verifies the original
+  game directory manifest is unchanged.
+
+Why the mouse mapping still uses the 640x350 virtual UI grid: after each mode
+sets its video mode the guest programs INT 33h device bounds to the native
+display extents (`E`/`M` 0..636 x 0..346, `V`/`m` 0..636 x 0..476, `e`
+0..316 x 0..196, `H` 0..716 x 0..344).  `src/recomp/runtime16.c`
+`mouse_map_coords()` scales the host 640x350 coordinate from `platform_mouse()`
+into those bounds, so the same logical click works in every mode.  Resizing
+the OS window only changes the physical-to-640x350 mapping in `main.c`.
+
+Fixes found by this validation:
+
+- **DPI-unaware window blur/size mismatch (Win32 and SDL):** on the 150%-scaled
+  test desktop both backends previously created DPI-unaware windows whose
+  physical client was 1920x1050 for a requested 1280x700, and Windows
+  bitmap-stretched the rendered EGA frame (desktop capture showed 700-1900
+  interpolated colours instead of the 16-colour palette).  `main.c` now calls
+  `SetProcessDPIAware()` before creating the window in both Windows UI init
+  paths, and auto-sizes the client to the mode dimensions above.  Captures are
+  now crisp palette-limited frames with exact physical client dimensions.
+- The test retries focus/capture if another interactive desktop test overlaps
+  or steals the foreground window, since the shared desktop capture sees
+  overlapping windows.
+
+Results (Windows 11 host, 3840x2160 physical desktop at 150% scaling, MSVC
+Release Win32 GDI and MSYS2 gcc SDL2 builds):
+
+| Mode | Native / window client | Guest mode log | Captured content | Win32 / SDL2 |
+|------|------------------------|----------------|------------------|--------------|
+| `E` | 640x350 / 1280x700 | INT 10h 10h planar | 16 colours, splash/Help/main/dialog/setup | PASS / PASS |
+| `V` | 640x480 / 1280x960 | INT 10h 12h planar | 16 colours, full title/UI frame | PASS / PASS |
+| `e` | 320x200 / 640x400 | INT 10h 0Dh planar | 16-18 colours (substituted lcegaIA) | PASS / PASS |
+| `M` | 640x350 / 1280x700 | INT 10h 0Fh or 10h planar | 2-colour black/white (substituted monoIA) | PASS / PASS |
+| `m` | 640x480 / 1280x960 | INT 10h 11h planar | 2-colour black/white (substituted monoIA) | PASS / PASS |
+| `H` | 720x348 / 1440x696 | no INT 10h; Hercules ports, 720x348 | 2-colour black/white (substituted monoIA) | PASS / PASS |
+
+Both builds pass all 6 cases in ~32 s each (11 responsiveness probes per case),
+with `0 missed this run`, clean `WM_CLOSE` exit code 0, and no unhandled
+INT/port/CRT errors.  The existing `real_window_smoke.py` four-scenario suite
+also still passes on both builds (~22 s each) with initial client 1280x700.
+
+## 5. Known limitations / untested paths
 
 - The reference install lacks `lcegaIA.*`, `monoIA.*` and `tdygaIA.*`, so
   those modes cannot render a real game screen with the original files alone.
@@ -224,7 +303,15 @@ mono/Hercules runs.
   colour CRTC), the Mono EGA (`M`) config path selects mode `10h` instead of
   `0Fh` when the driver checks BDA `0x463`; both are planar 640x350 and
   rendered correctly by the HAL, and `mode_test.py` accepts either.
-- The interactive Win32/SDL2 window and BMP snapshot paths both use
-  `video_get_size()`/`video_render_rgb()`, so alternate modes automatically
-  present at their native sizes; only headless BMP snapshots were checked in
-  this workstream.
+- Interactive window coverage is Windows-only (`mode_window_smoke.py` requires
+  an interactive Windows desktop and drives the Win32/SDL2 window with real
+  OS input); Linux/macOS interactive alternate-mode windows were not
+  separately run.  On non-Windows builds `ui_target_client_size()` always uses
+  2x (no work-area fit check), so a very small desktop may crop the window.
+- The `mode_window_smoke.py` runs use the same `--substitute` copies of
+  `HCEGAIA.*` for `e`/`M`/`m`/`H`; they verify the lifted driver paths, window
+  sizing, input mapping and 2-colour/13-colour rendering, but are not full
+  gameplay with real `lcegaIA`/`monoIA`/`tdygaIA` assets.  Mono/Hercules glyph
+  shapes are not authentic and Tandy (`T`) / MCGA mode 13h (`2`) still abort
+  at the font loader for lack of `tdygaIA` font resources, so those two are
+  covered only by headless `mode_test.py`.

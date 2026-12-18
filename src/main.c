@@ -127,6 +127,30 @@ static int g_ui_active;
 static uint8_t g_ui_rgb[1024 * 1024 * 3];
 static int g_ui_w = 640, g_ui_h = 350;
 
+/* The interactive window follows the active video mode's native resolution:
+ * 2x integer scale when it fits the desktop work area, otherwise 1x.  This
+ * keeps the existing 1280x700 default mode-E window while giving mode 12
+ * (640x480), Lores EGA (320x200) and Hercules (720x348) matching aspect and
+ * integer pixel scaling instead of always stretching to 1280x700. */
+static int g_ui_video_w, g_ui_video_h;
+
+static void ui_target_client_size(int vw, int vh, int *cw, int *ch)
+{
+    if (vw <= 0) vw = 640;
+    if (vh <= 0) vh = 350;
+    int scale = 2;
+#ifdef _WIN32
+    RECT wa;
+    if (SystemParametersInfoA(SPI_GETWORKAREA, 0, &wa, 0)) {
+        int aw = wa.right - wa.left, ah = wa.bottom - wa.top;
+        if (aw > 0 && ah > 0 && (vw * scale > aw || vh * scale > ah))
+            scale = 1;
+    }
+#endif
+    *cw = vw * scale;
+    *ch = vh * scale;
+}
+
 #ifdef SIMEARTH_USE_SDL2
 static SDL_Window *g_sdl_win;
 static SDL_Renderer *g_sdl_ren;
@@ -455,6 +479,12 @@ static void sdl_update_mouse(int mx, int my, int button, int down)
 void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
+#ifdef _WIN32
+    /* Match the Win32 backend: be DPI-aware before SDL creates the window so
+     * SDL_SetWindowSize() and the captured client size are physical pixels
+     * and scaled displays do not bilinearly blur/expand EGA output. */
+    SetProcessDPIAware();
+#endif
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "[SDL] init failed: %s\n", SDL_GetError());
         return;
@@ -483,6 +513,13 @@ static void sdl_present(CPU *cpu)
     if (!g_ui_active || !cpu || !cpu->mem) return;
     video_get_size(&g_ui_w, &g_ui_h);
     if (g_ui_w <= 0 || g_ui_h <= 0 || g_ui_w > 1024 || g_ui_h > 1024) return;
+    if (g_ui_w != g_ui_video_w || g_ui_h != g_ui_video_h) {
+        g_ui_video_w = g_ui_w;
+        g_ui_video_h = g_ui_h;
+        int cw, ch;
+        ui_target_client_size(g_ui_w, g_ui_h, &cw, &ch);
+        if (g_sdl_win) SDL_SetWindowSize(g_sdl_win, cw, ch);
+    }
     if (!g_sdl_tex || g_sdl_tex_w != g_ui_w || g_sdl_tex_h != g_ui_h) {
         if (g_sdl_tex) SDL_DestroyTexture(g_sdl_tex);
         g_sdl_tex = SDL_CreateTexture(g_sdl_ren, SDL_PIXELFORMAT_ARGB8888,
@@ -622,6 +659,19 @@ static void ui_present(CPU *cpu)
     if (!g_ui_active || !g_ui_hwnd || !cpu || !cpu->mem) return;
     video_get_size(&g_ui_w, &g_ui_h);
     if (g_ui_w <= 0 || g_ui_h <= 0 || g_ui_w > 1024 || g_ui_h > 1024) return;
+    if (g_ui_w != g_ui_video_w || g_ui_h != g_ui_video_h) {
+        g_ui_video_w = g_ui_w;
+        g_ui_video_h = g_ui_h;
+        int cw, ch;
+        ui_target_client_size(g_ui_w, g_ui_h, &cw, &ch);
+        RECT wr = { 0, 0, cw, ch };
+        DWORD style = (DWORD)GetWindowLongA(g_ui_hwnd, GWL_STYLE);
+        DWORD exstyle = (DWORD)GetWindowLongA(g_ui_hwnd, GWL_EXSTYLE);
+        AdjustWindowRectEx(&wr, style, FALSE, exstyle);
+        SetWindowPos(g_ui_hwnd, NULL, 0, 0, wr.right - wr.left,
+                     wr.bottom - wr.top,
+                     SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
     video_render_rgb(cpu, g_ui_rgb);
     size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
     for (size_t i = 0; i < n; i++) {
@@ -650,6 +700,10 @@ static void ui_present(CPU *cpu)
 void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
+    /* Declare physical-pixel DPI awareness before creating the GDI window so
+     * client sizes match video_get_size() at 2x on scaled displays and the
+     * window is not bitmap-stretched by DWM (keeps EGA colours crisp). */
+    SetProcessDPIAware();
     WNDCLASSA wc;
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = ui_wndproc;

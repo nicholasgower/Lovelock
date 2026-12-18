@@ -12,18 +12,26 @@ map/planet interface.  Implemented and tested: menu dropdowns, map tabs and
 controls, Help/Info windows, New Planet setup (including copy-protection
 auto-answer from public planetary facts), all eight built-in scenario planets,
 Experimental/Average/Hard/Easy toggles, simulation startup, Save Planet,
-Load Planet and clean DOS exit.  The host opens a live 2x-scaled window using
-SDL2 when available or a Win32 GDI window on MSVC builds, unless
-`SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain for
-automated tests.  Verified builds: MSVC Release, CMake VS generator, MSYS2
+Load Planet and clean DOS exit.  The host opens a live window sized to the
+active display mode's native resolution (2x integer scale, e.g. 1280x700 for
+EGA mode 10h) using SDL2 when available or a Win32 GDI window on MSVC builds,
+unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain
+for automated tests.  Alternate display modes V (VGA 640x480), Lores EGA
+(320x200), Mono EGA/MCGA-mono and Hercules (720x348) are covered headlessly by
+`mode_test.py` and interactively (window sizing, resizing, real input) by
+`mode_window_smoke.py` on both Windows backends; the reference install lacks
+`lcegaIA`/`monoIA`/`tdygaIA` resources, so those modes use temp `--substitute`
+HCEGAIA copies and are not full gameplay playthroughs.  Verified builds: MSVC
+Release, CMake VS generator, MSYS2
 gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2 builds (headless smoke plus
 WSLg X11/Wayland windows and PulseAudio/dummy/headless audio runs).  Sound
 Mode I (internal PC speaker) is synthesized through winmm waveOut on Windows
 or an SDL2 audio callback on non-Windows SDL2 builds (silent stub without
 SDL2); Sound Modes A/B/C/T (AdLib/SB/Covox/Tandy) boot cleanly with port/ISR
 models but no synthesis yet.  Physical Linux desktop/audio hardware and macOS
-runs, alternate display-mode playthrough and deeper gameplay tool actions
-remain follow-up work; see `docs/STATUS.md`.
+runs, full alternate-display-mode playthrough with authentic lores/mono assets
+and deeper gameplay tool actions remain follow-up work; see `docs/STATUS.md`
+and `docs/VIDEO.md`.
 
 ## Target and toolchain
 
@@ -79,7 +87,8 @@ python3 tools/smoke_test.py --exe build/wsl/simearth_recomp \
 
 `PCRECOMP_HOME` (or `PCRECOMP`) overrides the pcrecomp location for the lift
 driver.  The executable boots the lifted program from the MZ entry into an
-interactive 2x-scaled EGA framebuffer unless `SIMEARTH_HEADLESS=1` is set.
+interactive framebuffer window scaled to the active video mode unless
+`SIMEARTH_HEADLESS=1` is set.
 Closing the window exits cleanly.  Set `SIMEARTH_WATCHDOG=<seconds>` for a
 headless/scripted run (the watchdog writes `work/timeout.bmp`, dumps state and
 exits with code 3); `work/` and `src/recomp/gen/recomp_*` are local/gitignored.
@@ -119,6 +128,7 @@ Quick automated checks:
 ```powershell
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2
+py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
 py -3.14 tools\playtest.py            # 15 scenarios, parallel by default (~56 s at --jobs 8)
 py -3.14 tools\playtest.py --jobs 1   # sequential
 py -3.14 tools\run_video_selftest.py
@@ -185,6 +195,7 @@ SimEarthRecomp/
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     real_mouse_smoke.py    interactive-window real-mouse regression test
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite
+    mode_window_smoke.py   interactive display-mode window size/resize/input test
     test_lift_tables.py    unit check for overlay jump-table discovery
   scripts/
     build.ps1              MSVC command-line build (Release optional)
