@@ -25,12 +25,12 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   `recomp_all.h` so strict C11 compilers (gcc) accept the generated code.
 - Current stats (`analysis/lift_report.txt`):
   - overlays parsed: 29 (from 30 descriptor slots), thunks: 78
-  - resident entries: 1,096 (601 analyzer prologues, 383 forced/closure/miss
-    entries, seeds)
-  - lifted functions: 1,018 resident + 263 overlay = 1,281
+  - resident entries: 1,142 (601 analyzer prologues, 388 forced/closure/miss
+    entries, seeds/thunks)
+  - lifted functions: 1,064 resident + 263 overlay = 1,327
   - 13 unresolved far-dispatch stubs (dynamic far targets routed through
     `dispatch_far`; not lift errors)
-  - 0 lift errors; 17 generated chunks.
+  - 0 lift errors; 18 generated chunks.
 
 Resident entries are the analyzer's prologue functions plus explicit seeds
 (`0x2A0EF` entry, `0x24456` CRT startup, `0x2A132` overlay-manager init,
@@ -58,14 +58,15 @@ misses.
    push bx; ...; ret` and expects the `ret` at `0x299DD` to pop `0x9D` as an
    IP in segment `2991` (`2991:009D` = linear `0x299AD`), restoring `si` from
    the stack and finishing the function through the shared epilogue.
-   `lift16` (16-bit) only knows the return-to-C-caller form.  `lift_simearth.py`
-   therefore post-processes each lifted body with `fix_computed_rets`:
-   every near `ret` pops the guest stack and, unless the popped word is the
-   `0xFFFF` generated-call sentinel (or zero), calls
+   `lift16` supports this with `Lifter(computed_ret=True)`: every near `ret`
+   pops the guest stack and, unless the popped word is the `0xFFFF`
+   generated-call sentinel (or zero), calls
    `recomp_dispatch(cpu, <function CS>, popped_ip)` and returns from the
-   outer C frame.  `0x299AD` is forced as a dispatch entry.  This is the
-   16-bit analogue of `lift32`'s `Lifter(computed_ret=True)` and is a good
-   upstream candidate for `lift16.py` + a `tools/lift/test_*.py` test.
+   outer C frame.  `lift_simearth.py` enables the option on both resident and
+   overlay lifters (the earlier local `fix_computed_rets` post-pass was
+   removed once the exact behaviour was upstreamed into `lift16.py` with
+   `tools/lift/test_lift16_computed_ret.py`).  `0x299AD` is forced as a
+   dispatch entry.
 
 3. **Function extents must not be clipped at the next far-call segment base.**
    The resident segment map is a set of real-mode far-call segment values, not

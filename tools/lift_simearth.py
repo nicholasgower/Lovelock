@@ -261,32 +261,6 @@ class Entry:
         self.cs = cs
 
 
-
-def fix_computed_rets(body: str, cs: int) -> str:
-    """Make lifted near `ret` fall through to dispatch when it pops a real IP.
-
-    lift16 treats every near ret as returning to the C caller (the pushed
-    0xFFFF sentinel).  Hand-written asm also uses `push continuation; ...; ret`
-    as an intra-function jump; when the popped word is not the sentinel, call
-    recomp_dispatch with this segment and the popped offset instead of leaving
-    the frame early.
-    """
-    import re
-    def plain(m):
-        return ("{ uint16_t _rt = pop16(cpu); "
-                f"if (_rt != 0xFFFF && _rt != 0) {{ recomp_dispatch(cpu, SEG_{cs:04X}, _rt); return; }} "
-                "return; } /* ret (computed) */")
-    body = re.sub(r"cpu->sp \+= 2; return;(\s*)/\* ret \*/", plain, body)
-    def imm(m):
-        total = int(m.group(1), 16)
-        extra = total - 2
-        return ("{ uint16_t _rt = pop16(cpu); "
-                f"if (_rt != 0xFFFF && _rt != 0) {{ cpu->sp += 0x{extra:X}; recomp_dispatch(cpu, SEG_{cs:04X}, _rt); return; }} "
-                f"cpu->sp += 0x{extra:X}; return; }} /* ret 0x{extra:X} (computed) */")
-    body = re.sub(r"cpu->sp \+= 0x([0-9A-F]+); return;(\s*)/\* ret 0x[0-9A-F]+ \*/", imm, body)
-    return body
-
-
 def load_dispatch_misses():
     """Curated lift seeds plus any runtime-discovered misses.
 
@@ -710,7 +684,8 @@ def main():
         cs = ent.cs
         csbase = cs * 16
         try:
-            lifter = Lifter(hdr_size=0, known_funcs=known_resident)
+            lifter = Lifter(hdr_size=0, known_funcs=known_resident,
+                            computed_ret=True)
             lifter.dispatch = True
             lifter.iret_frame = True
             lifter.far_base = 0
@@ -719,7 +694,6 @@ def main():
             body = lifter.lift_function(ent.name, insns, ent.start, is_far=True)
             body = body.replace("(CPU *cpu)\n{",
                                 f"(CPU *cpu)\n{{\n    cpu->cs = SEG_{cs:04X};", 1)
-            body = fix_computed_rets(body, cs)
             all_calls |= lifter.func_calls
             bodies.append(body)
             n_res_lifted += 1
@@ -745,7 +719,8 @@ def main():
                     if t != ent.start + o.disp:
                         o.disp = t - ent.start
             try:
-                lifter = Lifter(hdr_size=0, known_funcs=known)
+                lifter = Lifter(hdr_size=0, known_funcs=known,
+                                computed_ret=True)
                 lifter.dispatch = True
                 lifter.iret_frame = True
                 lifter.far_base = 0
@@ -755,7 +730,6 @@ def main():
                 body = lifter.lift_function(ent.name, insns, ent.start, is_far=True)
                 body = body.replace("(CPU *cpu)\n{",
                                     f"(CPU *cpu)\n{{\n    cpu->cs = SEG_{cs:04X};", 1)
-                body = fix_computed_rets(body, cs)
                 all_calls |= lifter.func_calls
                 bodies.append(body)
                 n_ovl_lifted += 1
