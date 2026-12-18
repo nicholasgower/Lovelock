@@ -665,8 +665,13 @@ promoted ovl00 dispatch miss 2ADF9..2AE56
 promoted ovl00 dispatch miss 2C137..2C1D7
 promoted ovl00 dispatch miss 2BDBC..2BF28
 promoted ovl00 dispatch miss 2BD45..2BD50
-ovl00 GR.OVL    seg=2AD2 code=0x1980 entries=47 (prologue=19, forced=12, thunk=3)
-ovl01 GR.OVL    seg=2AD2 code=0x13e0 entries=40 (prologue=18, forced=19, thunk=3)
+promoted ovl00 dispatch miss 2C60D..2C630
+ovl00 GR.OVL    seg=2AD2 code=0x1980 entries=48 (prologue=19, forced=12, thunk=3)
+promoted ovl01 dispatch miss 2AED4..2AEEC
+promoted ovl01 dispatch miss 2B24A..2B3F2
+promoted ovl01 dispatch miss 2B4B2..2B63B
+promoted ovl01 dispatch miss 2AEBC..2AED4
+ovl01 GR.OVL    seg=2AD2 code=0x13e0 entries=44 (prologue=18, forced=19, thunk=3)
 ovl02 GR.OVL    seg=2AD2 code=0x0a80 entries=22 (prologue=14, forced=7, thunk=1)
 ovl03 GR.OVL    seg=2AD2 code=0x0fe0 entries=28 (prologue=16, forced=11, thunk=1)
 ovl04 GLOBE.OVL seg=2C6A code=0x0df0 entries=5 (prologue=0, forced=1, thunk=4)
@@ -679,12 +684,20 @@ ovl10 MAP.OVL   seg=2D49 code=0x0510 entries=1 (prologue=0, forced=0, thunk=1)
 promoted ovl11 dispatch miss 2D583..2D6FC
 promoted ovl11 dispatch miss 2D490..2D583
 ovl11 MAP.OVL   seg=2D49 code=0x0270 entries=3 (prologue=0, forced=0, thunk=1)
-ovl12 MAP.OVL   seg=2D49 code=0x02c0 entries=1 (prologue=0, forced=0, thunk=1)
-ovl13 MAP.OVL   seg=2D49 code=0x0530 entries=1 (prologue=0, forced=0, thunk=1)
-ovl14 MAP.OVL   seg=2D49 code=0x03e0 entries=1 (prologue=0, forced=0, thunk=1)
+promoted ovl12 dispatch miss 2D490..2D549
+promoted ovl12 dispatch miss 2D549..2D745
+ovl12 MAP.OVL   seg=2D49 code=0x02c0 entries=3 (prologue=0, forced=0, thunk=1)
+promoted ovl13 dispatch miss 2D490..2D56D
+promoted ovl13 dispatch miss 2D56D..2D9B6
+ovl13 MAP.OVL   seg=2D49 code=0x0530 entries=3 (prologue=0, forced=0, thunk=1)
+promoted ovl14 dispatch miss 2D490..2D566
+promoted ovl14 dispatch miss 2D566..2D863
+ovl14 MAP.OVL   seg=2D49 code=0x03e0 entries=3 (prologue=0, forced=0, thunk=1)
 ovl15 MAP.OVL   seg=2D49 code=0x03e0 entries=1 (prologue=0, forced=0, thunk=1)
 ovl16 MAP.OVL   seg=2D49 code=0x0300 entries=1 (prologue=0, forced=0, thunk=1)
-ovl17 MAP.OVL   seg=2D49 code=0x02c0 entries=1 (prologue=0, forced=0, thunk=1)
+promoted ovl17 dispatch miss 2D490..2D588
+promoted ovl17 dispatch miss 2D588..2D745
+ovl17 MAP.OVL   seg=2D49 code=0x02c0 entries=3 (prologue=0, forced=0, thunk=1)
 promoted ovl18 dispatch miss 2DA1B..2DA75
 promoted ovl18 dispatch miss 2DA31..2DA75
 promoted ovl18 dispatch miss 2DA3A..2DA75
@@ -714,7 +727,7 @@ promoted ovl27 dispatch miss 30150..3015C
 promoted ovl27 dispatch miss 30156..3015C
 ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=35 (prologue=12, forced=3, thunk=18)
 ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
-lifted resident=1082 overlay=284 total=1366
+lifted resident=1082 overlay=297 total=1379
 chunks=19 overrides(thunks)=78 unresolved_stubs=10 lift_errors=0
 stubs:
   far_048D_097C
