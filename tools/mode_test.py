@@ -23,8 +23,12 @@ shared.*; other modes request lcega/mono/tdyga IA files that the game creates as
 empty placeholders and later stops on ("Could not find fonts!" for Tandy/mode
 13) or leaves blank.  --substitute copies the available hcegaIA.* bytes to the
 expected prefixed name inside each temp directory so the lifted drivers can be
-exercised; note that those deeper non-boot paths still hit pre-existing
-missing lift entry points in the resident/overlay code (reported as warnings).
+exercised.  With current lift seeds all substituted E/V/e/M/m/H paths run with
+zero dispatch misses; Tandy and mode 13 still abort at the font loader even
+with the hcegaIA bytes because those are not valid tdygaIA font resources.
+Default mono/Hercules runs with empty monoIA placeholders stay blank and log a
+few non-code addresses from the empty resource data; those are tolerated as
+warnings, while unexpected misses on any other path fail the test.
 """
 from __future__ import annotations
 
@@ -57,7 +61,7 @@ CASES = [
 EXPECT = {
     "mode10":   ("10", "planar",   640, 350, 8),
     "mode12":   ("12", "planar",   640, 480, 8),
-    "mode0d":   ("0D", "planar",   320, 200, 1),   # >=8 with --substitute
+    "mode0d":   ("0D", "planar",   320, 200, 1),   # >=8 colours with --substitute
     "mode0f":   ("0F", "planar",   640, 350, 1),
     "mode11":   ("11", "planar",   640, 480, 1),
     "hercules": (None, "hercules", 720, 348, 1),
@@ -152,10 +156,15 @@ def run_case(exe: Path, game: Path, letter: str, key: str, substitute: bool,
         if not cond:
             fails.append(msg)
 
-    if letter in ("T", "2") and not substitute:
-        need(rc in (0, 3), f"unexpected exit code {rc}")
-    else:
-        need(rc in (0, 3), f"unexpected exit code {rc}")
+    need(rc in (0, 3), f"unexpected exit code {rc}")
+    has_tdyga = any(
+        f.is_file() and f.name.upper().startswith("TDYGAIA.")
+        and f.stat().st_size > 0
+        for f in game.iterdir())
+    if letter in ("T", "2") and (substitute or not has_tdyga):
+        # Reference install and --substitute both lack valid tdygaIA fonts.
+        need("Could not find fonts!" in text,
+             "expected font-loader abort with missing tdygaIA resources")
     if key == "mode0f":
         # With the virtual BDA populated (0040:0463=0xD4 for the EGA colour
         # CRTC) the driver picks 10h; an unpopulated BDA previously yielded
@@ -190,10 +199,13 @@ def run_case(exe: Path, game: Path, letter: str, key: str, substitute: bool,
         if re.search(pat, text):
             fails.append(label)
     misses = len(re.findall(r"\[disp\]\s+(?:ovl\d+\s+)?MISS", text))
-    if misses and not substitute and letter == "E":
+    # Default (unsubstituted) M/m/H run with empty monoIA placeholders and
+    # still log a handful of bogus non-code addresses from the missing data;
+    # every other mode/path is expected to be dispatch-miss free now.
+    if misses and not substitute and letter in ("M", "m", "H"):
+        warnings.append(f"missing-resource dispatch misses x{misses}")
+    elif misses:
         fails.append(f"dispatch miss x{misses}")
-    if misses:
-        warnings.append(f"known dispatch misses x{misses}")
 
     snap = d / "work" / "timeout.bmp"
     if not snap.is_file():

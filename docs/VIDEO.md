@@ -115,10 +115,23 @@ py -3.14 tools\mode_test.py
 py -3.14 tools\mode_test.py --substitute
 ```
 
-### Results (2026-12-17, this worktree)
+### Results (2026-12-18, this worktree)
 
+- Lift/build: 1,379 functions lifted (1,082 resident + 297 overlay), 0 lift
+  errors.  New seeds in `analysis/lift_misses.txt` cover the missing
+  non-default driver entries:
+  - `0 2C60D` (GR.OVL Lores-EGA helper);
+  - `1 2AED4`, `1 2AEBC`, `1 2B24A`, `1 2B4B2` (GR.OVL mono/Hercules driver
+    mode setters and draw wrappers);
+  - `12 2D490`, `12 2D549` (MAP.OVL MCGA/VGA mono driver);
+  - `13 2D490`, `13 2D56D` (MAP.OVL Hercules driver);
+  - `14 2D490`, `14 2D566` (MAP.OVL Mono EGA driver);
+  - `17 2D490`, `17 2D588` (MAP.OVL VGA colour mode-12 driver; the same
+    linear addresses are already lifted for `ovl11` mode 10 because all
+    MAP.OVL sections load at segment `2D49`, so dispatch needs per-overlay
+    entries).
 - `py -3.14 tools\smoke_test.py`: `exit=3`, `timeout.bmp 640x350 colours=13
-  nonblack_samples=5396`, `SMOKE OK` — existing mode E path unchanged.
+  nonblack_samples=5265`, `SMOKE OK` — existing mode E path unchanged.
 - `py -3.14 tools\run_video_selftest.py`: `video_selftest: ok, 176 checks` —
   covers planar mode 10h register operations (map mask, set/reset, write modes
   0/1/2, latches, rotate, bit mask, logic op, CRTC offset, attribute palette,
@@ -128,14 +141,14 @@ py -3.14 tools\mode_test.py --substitute
 - `py -3.14 tools\mode_test.py` (default, original resources):
 
   ```
-  PASS E (mode10): rc=3 640x350 colors=13 nonblack=4268
-  PASS V (mode12): rc=3 640x480 colors=14 nonblack=4067 [known dispatch misses x2]
+  PASS E (mode10): rc=3 640x350 colors=13 nonblack=4307
+  PASS V (mode12): rc=3 640x480 colors=14 nonblack=3915
   PASS e (mode0d): rc=3 320x200 colors=1 nonblack=0
-  PASS M (mode0f): rc=3 640x350 colors=1 nonblack=0 [known dispatch misses x8]
-  PASS m (mode11): rc=3 640x480 colors=1 nonblack=0 [known dispatch misses x8]
-  PASS H (hercules): rc=3 720x348 colors=1 nonblack=0 [known dispatch misses x8]
-  PASS T (mode09): rc=0 320x200 colors=1 nonblack=0 [known dispatch misses x1]
-  PASS 2 (mode13): rc=0 320x200 colors=1 nonblack=0 [known dispatch misses x1]
+  PASS M (mode0f): rc=3 640x350 colors=1 nonblack=0 [missing-resource dispatch misses x7]
+  PASS m (mode11): rc=3 640x480 colors=1 nonblack=0 [missing-resource dispatch misses x7]
+  PASS H (hercules): rc=3 720x348 colors=1 nonblack=0 [missing-resource dispatch misses x7]
+  PASS T (mode09): rc=0 320x200 colors=1 nonblack=0
+  PASS 2 (mode13): rc=0 320x200 colors=1 nonblack=0
   PASS C (invalid): rc=0 expected Bad Display Mode
   PASS L (invalid): rc=0 expected Bad Display Mode
   mode_test: OK
@@ -145,38 +158,55 @@ py -3.14 tools\mode_test.py --substitute
   `HCEGAIA.*` named for the requested mode):
 
   ```
-  PASS E (mode10): rc=3 640x350 colors=13 nonblack=4268
-  PASS V (mode12): rc=3 640x480 colors=14 nonblack=4067 [known dispatch misses x2]
-  PASS e (mode0d): rc=3 320x200 colors=13 nonblack=3355 [known dispatch misses x6]
-  PASS M (mode0f): rc=3 640x350 colors=2 nonblack=80 [known dispatch misses x58696]
-  PASS m (mode11): rc=3 640x480 colors=2 nonblack=80 [known dispatch misses x55667]
-  PASS H (hercules): rc=3 720x348 colors=2 nonblack=80 [known dispatch misses x58428]
-  PASS T (mode09): rc=0 320x200 colors=1 nonblack=0 [known dispatch misses x1]
-  PASS 2 (mode13): rc=0 320x200 colors=1 nonblack=0 [known dispatch misses x1]
+  PASS E (mode10): rc=3 640x350 colors=13 nonblack=4307
+  PASS V (mode12): rc=3 640x480 colors=14 nonblack=3915
+  PASS e (mode0d): rc=3 320x200 colors=13 nonblack=2856
+  PASS M (mode0f): rc=3 640x350 colors=2 nonblack=2229
+  PASS m (mode11): rc=3 640x480 colors=2 nonblack=1227
+  PASS H (hercules): rc=3 720x348 colors=2 nonblack=1939
+  PASS T (mode09): rc=0 320x200 colors=1 nonblack=0
+  PASS 2 (mode13): rc=0 320x200 colors=1 nonblack=0
   PASS C (invalid): rc=0 expected Bad Display Mode
   PASS L (invalid): rc=0 expected Bad Display Mode
   mode_test: OK
   ```
 
+  All substituted E/V/e/M/m/H runs now have **zero dispatch misses**.  The
+  V mode-12 frame renders a complete 13-colour 640x480 title/UI (no longer
+  the 2560 repeated misses of the two missing mode-12 callbacks); Lores EGA
+  (`e`) renders a 13-colour 320x200 UI/planet frame; `M`/`m`/`H` stay alive
+  for the full watchdog window with 2-colour 640x350 / 640x480 / 720x348
+  white-on-black output (the glyph shapes are wrong because the substituted
+  `HCEGAIA` raster data is not real mono-driver data).
+
 The mode helper creates each temporary game directory under
 `work/mode_tests/` (hard links to the read-only install, edited `SIMEARTH.CFG`
 only in the temp copy), sets the temp directory as cwd so snapshots and miss
 logs stay under `work/`, and checks the expected INT 10h/port requests,
-snapshot dimensions and colour content.
+snapshot dimensions and colour content.  `mode_test.py` now fails on any
+dispatch miss except the documented empty-resource noise in unsubstituted
+mono/Hercules runs.
 
 ## 4. Known limitations / untested paths
 
 - The reference install lacks `lcegaIA.*`, `monoIA.*` and `tdygaIA.*`, so
-  those modes cannot render a full game screen with the original files alone.
+  those modes cannot render a real game screen with the original files alone.
   `T` and `2` abort at the font loader with `Could not find fonts!`; `e`,
   `M`, `m`, `H` stay alive with a blank screen.  With `--substitute`, Lores
-  EGA renders a full 13-colour 320x200 title frame and the mono modes render
-  white-on-black pixels, but the lifted overlay/resident code still has
-  **pre-existing missing dispatch entries** on those non-boot driver paths
-  (`0862:09A4`, `0862:09BE`, `2AD2:01B4`/`2AED4`, `C0F6:0001`, etc.; the
-  mono-data path also degrades into repeated misses).  Those lift-coverage
-  gaps are outside the video HAL change; the mode helper reports them as
-  warnings rather than failures.
+  EGA renders a full 13-colour 320x200 frame and the mono/Hercules modes render
+  monotone 1-bit frames with no dispatch misses, but the substituted
+  `HCEGAIA` data is not valid `monoIA`/`lcegaIA`/`tdygaIA` art, so the mono
+  glyphs/bitmaps are not the real mono artwork and `T`/`2` still stop at the
+  font-resource lookup (the `HCEGAIA` NDX/DAT has no Tandy font resources).
+- Unsubstituted `M`/`m`/`H` runs create empty `monoIA.*` placeholder files and
+  stay blank; they log six unique bogus targets per run (values such as
+  `501B8`, `CB690`, `5BA95`, `15798`, `07CD0`, `0FB53`).  These are
+  non-code/data or out-of-image values coming from the missing resource data
+  (not reachable function entries) and are deliberately **not** promoted; the
+  helper keeps them as warnings on those three reference-resource cases only.
+  Genuine non-default driver entries promoted in this pass are listed in the
+  results section above (`2C60D`, `2AED4`/`2AEBC`, `2B24A`/`2B4B2`, and the
+  `2D490`/callback entries in MAP.OVL overlays 12, 13, 14 and 17).
 - CGA config code 1 is unreachable from this executable's config/command-line
   parser (`C`/`L` are rejected); CGA modes 04h/05h/06h are implemented in the
   HAL and covered by `video_selftest.c` only.
