@@ -1,0 +1,2510 @@
+# SimEarthRecomp - curated semantic symbol / data catalog (Phase 6.1 prep)
+#
+# Hand-curated metadata layered on top of the analyzer output
+# (analysis/symbols.toml, auto-generated address ranges only).  This file is
+# tracked; generated lifted C under src/recomp/gen/ is gitignored and must be
+# regenerated with `py -3.14 tools/lift_simearth.py`.
+#
+# Validate with:  py -3.14 tools/check_symbols.py
+#
+# Conventions:
+#   linear      = guest linear address (segment*16 + offset), same key the
+#                 lifted dispatch tables use (fn_XXXXX / ovlNN_XXXXX names)
+#   segment     = guest CS (or DS/ES/IVT/BDA segment for data entries)
+#   offset      = offset within that segment
+#   overlay     = -1 for resident code; 0..28 for the lifted overlay index
+#   lifted_name = generated C symbol in src/recomp/gen/
+#   size        = byte size when known.  For functions this is the lifted
+#                 entry extent (end - start) from analysis/lift_report.txt;
+#                 shared tail blocks/flow_end can make extents overlap and are
+#                 not exact instruction lengths.  Omitted when not recorded.
+#   hook_safety = safe_hook (stable documented entry/boundary; wrap/observe,
+#                 preserving guest registers/stack; mutate only with ABI care)
+#                 observe_only (known entry but weak contract; log/observe only)
+#                 internal_helper (internal continuation/helper/arm; do not hook)
+#   confidence  = high (documented + traced/verified in generated code),
+#                 medium (documented role or generated-code inference, partial
+#                 contract), low (address/entry only; purpose still open)
+#
+# Evidence tags refer to docs/ANATOMY.md, docs/IRQ.md, docs/AUDIO.md,
+# docs/VIDEO.md, docs/LIFT.md, docs/TESTING.md, docs/PLAYTEST.md, generated
+# files under src/recomp/gen/, analysis/lift_report.txt and image bytes /
+# lifted code observed while building this catalog (catalog date 2026-12-18).
+
+schema = 1
+title = "SimEarth DOS recompiled code - curated semantic symbol and data catalog"
+baseline = "c508869"
+lift_report = "analysis/lift_report.txt"
+checker = "tools/check_symbols.py"
+
+[meta]
+description = "Curated function, global/data and host-hook metadata for the lifted SimEarth DOS executable.  Covers high-value documented entry points and helpers; it is not a blanket rename of all 1,387 lifted functions."
+address_unit = "linear guest address"
+size_note = "Function sizes are lifted entry extents from analysis/lift_report.txt where recorded; shared tail blocks can overlap.  Overlay function sizes are not emitted by the lift driver and are omitted."
+calling_convention_note = "All lifted C bodies have the host signature void fn(CPU *cpu); calling_convention describes the original guest ABI (far MS C cdecl-like functions using retf, near helpers using ret, interrupt handlers ending in iret or chaining to saved vectors)."
+generated_note = "Run tools/check_symbols.py after tools/lift_simearth.py; it validates every function against generated dispatch tables/prototypes and every size against lift_report.txt."
+catalog_date = "2026-12-18"
+
+# ---------------------------------------------------------------------------
+# Modules (feature ownership used by docs/MODULES.md)
+# ---------------------------------------------------------------------------
+
+[[modules]]
+id = "startup"
+title = "Bootstrap, MZ entry and Microsoft C CRT startup"
+summary = "Loader entry, CRT frame/heap/PSP setup, transition into config/resource init and the title screen."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "overlay"
+title = "Overlay manager, descriptors and resident thunks"
+summary = "29D9 descriptor table, 78 resident 10-byte thunks, overlay_load host loader and overlay-manager helpers."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "config"
+title = "SIMEARTH.CFG and command-line parsing"
+summary = "Display Mode / Sound Mode letters, /d and /s command-line switches and strict config error paths."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "system_dos"
+title = "DOS / CRT runtime helpers and low-memory state"
+summary = "Delete/find/DTA wrappers, far strrchr, cli/sti and out16 helpers, virtual IVT/BDA state and host INT boundary."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "video"
+title = "EGA/VGA and alternate display drivers"
+summary = "GR.OVL and MAP.OVL display drivers per mode plus host planar/Hercules/Tandy/CGA/VGA HAL hooks."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "input"
+title = "Keyboard, mouse and cursor input"
+summary = "INT 09h hook/scancode table, INT 33h user callback, cursor draw helper and BDA input state."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "audio"
+title = "Maxis/Covox sound library and audio synthesis"
+summary = "Sound mode init/reset, AdLib/Covox/Tandy probes and the four INT 08h timer ISRs."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "newplanet_ui"
+title = "Copy protection, New Planet/setup, menus and UI helpers"
+summary = "Copy-protection question/answer pair, New Planet/UI keyboard handlers, Atmosphere tab/diagram, right-panel buttons, Quit and dialog cleanup."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "save_load_snapshot"
+title = "Save / Load / Snapshot paths"
+summary = "Wildcard filename matching, snapshot PCX switch target, save-file contract notes and related CRT/DOS helpers."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "simulation"
+title = "Simulation timer ticks and scenario initialization/switch arms"
+summary = "INT 08h game timer hook and SIM.OVL scenario initialization/switch targets; core simulation rules still largely unnamed."
+doc = "docs/MODULES.md"
+
+# ---------------------------------------------------------------------------
+# Functions (guest lifted entries)
+# ---------------------------------------------------------------------------
+
+[[functions]]
+id = "mz_entry"
+name = "mz_entry"
+module = "startup"
+linear = 0x2A0EF
+segment = 0x29D9
+offset = 0x035F
+overlay = -1
+lifted_name = "fn_2A0EF"
+size = 0x187
+kind = "entry"
+calling_convention = "MZ entry point CS:IP=29D9:035F; no stack arguments; does not return (far-jumps to CRT entry 2444:0016 after overlay init; may switch stacks if word 29D9:0894 is nonzero)."
+purpose = "Register callback 29D9:05C1 through fn_29D1F, call overlay-manager init fn_2A132, scan/build overlay layout and descriptor state, then chain into CRT startup."
+entry_exit = "Entry from MZ loader (main.c calls fn_2A0EF directly); exit is a far jump to fn_24456 or a DOS error path."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 3 startup trace", "docs/LIFT.md (seed 0x2A0EF)", "analysis/lift_report.txt entry 2A0EF..2A276 seed", "src/recomp/gen/recomp_013.c fn_2A0EF", "src/main.c extern fn_2A0EF"]
+notes = "First guest function executed; stack-switch word at 29D9:0894 is zero in the reference config."
+
+[[functions]]
+id = "overlay_manager_init"
+name = "overlay_manager_init"
+module = "overlay"
+linear = 0x2A132
+segment = 0x29D9
+offset = 0x03A2
+overlay = -1
+lifted_name = "fn_2A132"
+size = 0x144
+kind = "init"
+calling_convention = "Near call from mz_entry; no stack arguments; preserves caller registers around init; returns via ret to the MZ entry. CS:IP is 29D9:03A2."
+purpose = "Overlay-manager initialization: probes DOS version via INT 21h/AH=30h, parses descriptor count/table at 29D9:089E/08A2, builds state/format strings for overlay files and paths (e.g. GR.OVL), sets up DS:070D/070E/0710/0718 helper state."
+entry_exit = "Called after fn_29D1F from mz_entry; returns to mz_entry then CRT."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 3 step 2", "analysis/lift_report.txt entry 2A132..2A276 seed", "src/recomp/gen/recomp_013.c fn_2A132", "image bytes at linear 0x2A132 (pushf/cld/INT 21h AH=30h)"]
+notes = "ANATOMY.md mentions 29D9:0043; the generated code comment shows the near call displacement 0x0043 while the lifted entry linear address is 0x2A132 (CS:IP 29D9:03A2). Host overlay_load bypasses the live file-manager path while this setup code still runs."
+
+[[functions]]
+id = "overlay_callback_register"
+name = "overlay_callback_register"
+module = "overlay"
+linear = 0x29D1F
+segment = 0x2991
+offset = 0x040F
+overlay = -1
+lifted_name = "fn_29D1F"
+size = 0x1D
+kind = "helper"
+calling_convention = "Far function (retf); input DS:DX = far pointer to store; preserves AX/BX; appends the far pointer to the zero-terminated slot table at 2991:042C."
+purpose = "Register a far-pointer callback/cleanup slot in the 2991:042C table (mz_entry passes DS:DX = 29D9:05C1)."
+entry_exit = "Called from mz_entry at startup; returns retf; table is walked later by cleanup/overlay manager paths."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 3 step 1", "analysis/lift_report.txt entry 29D1F..29D3C forced", "src/recomp/gen/recomp_013.c fn_29D1F"]
+notes = "Generated code scans 2991:042C for the first empty (offset/segment both zero) slot and writes DX then DS."
+
+[[functions]]
+id = "overlay_manager_helper_29976"
+name = "overlay_manager_helper_29976"
+module = "overlay"
+linear = 0x29976
+segment = 0x2991
+offset = 0x0066
+overlay = -1
+lifted_name = "fn_29976"
+size = 0x106
+kind = "helper"
+calling_convention = "Far function (retf) with preserved registers; reads a command/format string via DS:SI; contains a computed-ret trampoline (push 0x9D; ...; ret) whose continuation is 2991:009D = 0x299AD."
+purpose = "Overlay-manager helper containing the computed-ret continuation used by the manager (parses C/E/P/A command characters and updates overlay state)."
+entry_exit = "Called from overlay-manager code; retf to caller; internal computed ret enters seed 0x299AD within segment 2991."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/ANATOMY.md section 3 step 2", "docs/LIFT.md gotcha 2 computed-ret", "analysis/lift_report.txt entry 29976..29A7C forced", "src/recomp/gen/recomp_013.c fn_29976"]
+notes = "Generated code branches on ASCII 'C','E','P','A'; exact command strings are not documented. Do not hook this internal helper; use overlay_load/boundaries instead."
+
+[[functions]]
+id = "overlay_manager_continuation"
+name = "overlay_manager_continuation"
+module = "overlay"
+linear = 0x299AD
+segment = 0x2991
+offset = 0x009D
+overlay = -1
+lifted_name = "fn_299AD"
+size = 0x23
+kind = "continuation"
+calling_convention = "Computed-ret continuation (2991:009D); pushed as IP by fn_29976; returns to fn_29976 preserved registers/stack."
+purpose = "Forced dispatch entry for the computed-ret continuation of the overlay-manager helper; lifted separately due to push continuation/ret pattern."
+entry_exit = "Entered via computed ret or dispatch; continuation returns to overlay-manager control flow."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 3 step 2", "docs/LIFT.md computed_ret section", "analysis/lift_report.txt entry 299AD..299D0 seed", "src/recomp/gen/recomp_013.c fn_299AD"]
+notes = "Required lift seed; not an independent public entry point."
+
+[[functions]]
+id = "crt_startup"
+name = "crt_startup"
+module = "startup"
+linear = 0x24456
+segment = 0x2444
+offset = 0x0016
+overlay = -1
+lifted_name = "fn_24456"
+size = 0xCB
+kind = "entry"
+calling_convention = "Far CRT entry (2444:0016); no arguments; never returns normally (terminates through DOS exit path)."
+purpose = "Microsoft C 1990 startup: stack/heap setup, PSP/environment/argv parsing, config and resource loading, EGA/BIOS/mouse vector setup, then game title/main UI."
+entry_exit = "Entered by mz_entry far jump; exits only via DOS terminate/exit."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 3 steps 3-4", "docs/LIFT.md (seed 0x24456)", "analysis/lift_report.txt entry 24456..24521 seed", "src/recomp/gen/recomp_009.c fn_24456"]
+notes = "Generated code starts with INT 21h AH=30h DOS version check then walks PSP environment/stack."
+
+[[functions]]
+id = "crt_chkstk"
+name = "crt_chkstk"
+module = "startup"
+linear = 0x24706
+segment = 0x2444
+offset = 0x02C6
+overlay = -1
+lifted_name = "fn_24706"
+size = 0x24
+kind = "helper"
+calling_convention = "Far helper (retf); input AX = frame bytes to probe; preserves CX/DX; if new SP falls below DGROUP limit (DS:B652) chains to stack-overflow handler via fn_24531 with AX=2."
+purpose = "Microsoft C _chkstk stack-probe helper used by nearly every lifted C function with locals."
+entry_exit = "Called from generated function prologues; returns retf or tail-jumps fn_24531 on insufficient stack."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 1 compiler/_chkstk", "analysis/lift_report.txt entry 24706..2472A forced", "src/recomp/gen/recomp_009.c fn_24706"]
+notes = "High-frequency internal helper; do not hook. Stack limit at DS:B652."
+
+[[functions]]
+id = "crt_psp_argv_setup"
+name = "crt_psp_argv_setup"
+module = "startup"
+linear = 0x2474E
+segment = 0x2444
+offset = 0x030E
+overlay = -1
+lifted_name = "fn_2474E"
+size = 0x1AD
+kind = "helper"
+calling_convention = "Far function that pops its own far return address into DS:B654/B656 and later far-jumps back through DS:B654:B656; parses PSP command tail at PSP:0081 and environment block."
+purpose = "CRT PSP/environment/argv setup: captures DOS version/PSP, locates environment, copies command-line tokens and builds argc/argv/environment tables; stores PSP/env pointers in DGROUP globals (e.g. DS:B616, DS:B63F)."
+entry_exit = "Called by CRT startup; resumes at saved return via far jmp DS:B654; special dispatch handling in lift driver for popped return."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 3", "docs/LIFT.md gotcha fn_2474E popped return", "analysis/lift_report.txt entry 2474E..248FB forced", "src/recomp/gen/recomp_009.c fn_2474E"]
+notes = "Host initializes an empty command tail; the /s and /d command-line parser is therefore normally not exercised."
+
+[[functions]]
+id = "crt_env_args_parser"
+name = "crt_env_args_parser"
+module = "startup"
+linear = 0x248FC
+segment = 0x2444
+offset = 0x04BC
+overlay = -1
+lifted_name = "fn_248FC"
+size = 0xA0
+kind = "helper"
+calling_convention = "Far helper (retf); called during CRT startup; stack/register arguments not fully documented."
+purpose = "CRT PSP/environment parsing helper paired with fn_2474E during startup."
+entry_exit = "Called from CRT startup path; returns retf."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/ANATOMY.md section 3 step 4", "analysis/lift_report.txt entry 248FC..2499C forced", "src/recomp/gen/recomp_009.c fn_248FC"]
+notes = "Role summarized from ANATOMY; exact argument/return contract not decompiled."
+
+[[functions]]
+id = "heap_init_22b0a"
+name = "heap_init_22b0a"
+module = "startup"
+linear = 0x22B0A
+segment = 0x2143
+offset = 0x16DA
+overlay = -1
+lifted_name = "fn_22B0A"
+kind = "helper"
+calling_convention = "Far helper called from CRT startup; exact argument contract not decompiled."
+purpose = "CRT far/near heap initialization routine (one of fn_22B0A/fn_22B50/fn_214AE/fn_260BE)."
+entry_exit = "Called during CRT startup before config/resource load."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/ANATOMY.md section 3 step 4 heap init list", "src/recomp/gen/recomp_008.c fn_22B0A", "src/recomp/gen/recomp_dispatch.c 0x22B0A"]
+notes = "ANATOMY documents the four helpers as a set; individual heap subroles are not fully separated."
+
+[[functions]]
+id = "heap_init_22b50"
+name = "heap_init_22b50"
+module = "startup"
+linear = 0x22B50
+segment = 0x2143
+offset = 0x1720
+overlay = -1
+lifted_name = "fn_22B50"
+kind = "helper"
+calling_convention = "Far helper called from CRT startup; exact argument contract not decompiled."
+purpose = "CRT far/near heap initialization routine paired with fn_22B0A."
+entry_exit = "Called during CRT startup."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/ANATOMY.md section 3 step 4 heap init list", "src/recomp/gen/recomp_008.c fn_22B50", "src/recomp/gen/recomp_dispatch.c 0x22B50"]
+notes = "See heap_init_22b0a."
+
+[[functions]]
+id = "heap_init_214ae"
+name = "heap_init_214ae"
+module = "startup"
+linear = 0x214AE
+segment = 0x2143
+offset = 0x007E
+overlay = -1
+lifted_name = "fn_214AE"
+kind = "helper"
+calling_convention = "Far helper called from CRT startup; exact argument contract not decompiled."
+purpose = "CRT heap initialization helper (ANATOMY list)."
+entry_exit = "Called during CRT startup."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/ANATOMY.md section 3 step 4 heap init list", "src/recomp/gen/recomp_008.c fn_214AE", "src/recomp/gen/recomp_dispatch.c 0x214AE"]
+notes = "ANATOMY notes DGROUP 4B2D:63A2 holds heap start after startup."
+
+[[functions]]
+id = "heap_init_260be"
+name = "heap_init_260be"
+module = "startup"
+linear = 0x260BE
+segment = 0x2444
+offset = 0x1C7E
+overlay = -1
+lifted_name = "fn_260BE"
+kind = "helper"
+calling_convention = "Far helper called from CRT startup; exact argument contract not decompiled."
+purpose = "CRT heap initialization helper (ANATOMY list)."
+entry_exit = "Called during CRT startup."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/ANATOMY.md section 3 step 4 heap init list", "src/recomp/gen/recomp_010.c fn_260BE", "src/recomp/gen/recomp_dispatch.c 0x260BE"]
+notes = "See heap_init_22b0a."
+
+[[functions]]
+id = "config_file_parser"
+name = "config_file_parser"
+module = "config"
+linear = 0x03BD3
+segment = 0x0357
+offset = 0x0663
+overlay = -1
+lifted_name = "fn_03BD3"
+kind = "parser"
+calling_convention = "Far function (retf); no arguments; reads SIMEARTH.CFG from the current game/cwd context; returns void unless a bad letter triggers a message + DOS exit(1) path."
+purpose = "Parse SIMEARTH.CFG Display Mode and Sound Mode lines: maps display letter to byte DS:9C65 (0 E, 2 T, 3 H, 4 e, 5 M, 8 V, 6 2, 7 m) and sound letter to word ES:0008 where ES = word DS:C416 (segment 22C9); rejects bad letters with the documented messages."
+entry_exit = "Called during startup before display/resource init; success returns retf with config globals populated; failure prints config error via CRT and terminates DOS exit 1."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md section 1 config parsing and mode map", "docs/AUDIO.md section 1 config parsing and accepted letters", "docs/TESTING.md SIMEARTH.CFG behaviour", "src/recomp/gen/recomp_000.c fn_03BD3 (DS:9C65 and DS:C416->ES:8 writes)", "image bytes DS:C416=0x22C9"]
+notes = "Host pre-validation in runtime16.c rejects >29-byte tokens and >65536-byte files before the guest parser runs; guest parser remains authoritative for normal config errors."
+
+[[functions]]
+id = "config_token_helper_03ba9"
+name = "config_token_helper_03ba9"
+module = "config"
+linear = 0x03BA9
+segment = 0x0357
+offset = 0x0639
+overlay = -1
+lifted_name = "fn_03BA9"
+kind = "helper"
+calling_convention = "Far function (retf); stack args [bp+6] = file/stream handle, [bp+8] = token count; loops calling fn_03B33 into the caller's 30-byte stack buffer; caller cleans stack."
+purpose = "Read/skip N whitespace-delimited tokens from the config stream into a fixed 30-byte buffer (called by fn_03BD3 for key/value fields)."
+entry_exit = "Called from config_file_parser; returns retf."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/TESTING.md config parser chain fn_03BD3 -> fn_03BA9/fn_03B33", "src/recomp/gen/recomp_000.c fn_03BA9 (calls fn_03B33 with ss:bp-0x1e buffer)"]
+notes = "Exact token/skip semantics derived from generated code; buffer is 30 bytes (max 29-char token)."
+
+[[functions]]
+id = "config_read_token"
+name = "config_read_token"
+module = "config"
+linear = 0x03B33
+segment = 0x0357
+offset = 0x05C3
+overlay = -1
+lifted_name = "fn_03B33"
+kind = "helper"
+calling_convention = "Far function (retf); stack args [bp+6] = stream handle, [bp+8:0xA] = far destination buffer; writes NUL-terminated token; returns retf."
+purpose = "Read characters via CRT stream helpers (fn_2568C/fn_26425) into the caller buffer until whitespace/EOF, NUL-terminating the token."
+entry_exit = "Called by fn_03BA9; returns retf with token in destination buffer."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/TESTING.md config parser chain", "src/recomp/gen/recomp_000.c fn_03B33 (fn_2568C read char, fn_26425 whitespace test, stosb/loop)"]
+notes = "The undocumented token-length limit is why host pre-validation rejects tokens longer than 29 bytes."
+
+[[functions]]
+id = "cmdline_parser"
+name = "cmdline_parser"
+module = "config"
+linear = 0x037E4
+segment = 0x0357
+offset = 0x0274
+overlay = -1
+lifted_name = "fn_037E4"
+kind = "parser"
+calling_convention = "Far function (retf); stack args [bp+6] = argc, [bp+8:0xA] = argv far pointer; no documented return value; caller cleans stack."
+purpose = "Parse SimEarth command-line switches /d{display letter} and /s{sound letter} into DS:9C65 and sound segment ES:0008 using the same mapping as SIMEARTH.CFG; unsupported switches print USAGE string (image linear 0x5250C) via CRT."
+entry_exit = "Called during startup if command-line arguments exist; returns retf; errors print USAGE and exit."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md section 1 command-line parser fn_037E4", "docs/AUDIO.md section 1 command-line parser /s mapping and USAGE string at linear 0x5250C", "src/recomp/gen/recomp_000.c fn_037E4"]
+notes = "Host initializes PSP command tail empty, so this parser is not normally exercised; config file path is tested."
+
+[[functions]]
+id = "copyprotect_question_builder"
+name = "copyprotect_question_builder"
+module = "newplanet_ui"
+linear = 0x1676C
+segment = 0x1676
+offset = 0x000C
+overlay = -1
+lifted_name = "fn_1676C"
+kind = "ui_flow"
+calling_convention = "Far function (retf); no documented stack arguments; uses BDA/timer-derived randomness and CRT random helper fn_264A0; returns after building the prompt/question state for the comparison call to fn_261CC."
+purpose = "Copy-protection question builder for File -> New Planet and File -> Load Planet: selects one of ten public Appendix C planetary-fact questions and prepares the answer/typed-input comparison path handled by fn_261CC."
+entry_exit = "Entered from New/Load Planet dialogs; returns retf to UI flow; runtime copyprotect_autofill intercepts the subsequent fn_261CC call."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/PLAYTEST.md Copy protection / New Planet flow", "docs/ANATOMY.md / runtime16.c copyprotect_autofill comment fn_1676C -> fn_261CC", "src/recomp/gen/recomp_004.c fn_1676C"]
+notes = "Runtime auto-answer is keyed to lifted fn_261CC and fills the guest answer buffer; public fact table lives in runtime16.c, not the original EXE."
+
+[[functions]]
+id = "copyprotect_answer_compare"
+name = "copyprotect_answer_compare"
+module = "newplanet_ui"
+linear = 0x261CC
+segment = 0x2444
+offset = 0x1D8C
+overlay = -1
+lifted_name = "fn_261CC"
+size = 0x45
+kind = "ui_flow"
+calling_convention = "Far function (retf); stack args [bp+6:0x8] = far typed-input string, [bp+A:0xC] = far expected answer; compares case-insensitively; returns AX=0 on match or -1/nonzero on mismatch (generated code returns signed AL widened to AX)."
+purpose = "Copy-protection answer comparison at 2444:1D8C; runtime16.c copyprotect_autofill fills the guest input buffer when this function is entered from fn_1676C."
+entry_exit = "Called from dialog logic; returns retf with match status in AX; existing host hook runs in recomp_enter before the lifted body."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/ANATOMY.md key facts copy protection", "docs/STATUS.md copy protection", "runtime16.c copyprotect_autofill comment and g_copyprot_answers", "analysis/lift_report.txt entry 261CC..26211 forced", "src/recomp/gen/recomp_010.c fn_261CC"]
+notes = "Lifted body compares bytes at ES:BX vs DS:SI after uppercasing ASCII; existing host hook is the model for named guest-function observation."
+
+[[functions]]
+id = "ui_enter_key_handler"
+name = "ui_enter_key_handler"
+module = "newplanet_ui"
+linear = 0x0BCE7
+segment = 0x0BA9
+offset = 0x0257
+overlay = -1
+lifted_name = "fn_0BCE7"
+size = 0x20E
+kind = "ui_helper"
+calling_convention = "Entry promoted from UI dispatch-miss traces; generated extent shares tail flow_end 0x0BEF5; exact guest register argument contract not documented."
+purpose = "Keyboard Enter handler on menu/dialog paths (documented as a key handler promoted during scripted UI playtests)."
+entry_exit = "Entered from UI switch/dispatch path; returns via retf/tail; shared lifted extent includes tail blocks."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (0BCE7/keyboard Enter handler)", "analysis/lift_report.txt entry 0BCE7..0BEF5 miss", "src/recomp/gen/recomp_002.c fn_0BCE7"]
+notes = "Size 0x20E is the shared lifted extent to 0x0BEF5, not exact function length. Semantic role is from PLAYTEST; ABI not decompiled."
+
+[[functions]]
+id = "ui_digit_key_handler"
+name = "ui_digit_key_handler"
+module = "newplanet_ui"
+linear = 0x0BE70
+segment = 0x0BA9
+offset = 0x03E0
+overlay = -1
+lifted_name = "fn_0BE70"
+size = 0x85
+kind = "ui_helper"
+calling_convention = "UI path helper; exact argument/return contract not documented."
+purpose = "Digit keyboard handler for menu/dialog text entry paths (documented in PLAYTEST UI seeds)."
+entry_exit = "Entered from UI dispatch/key path; generated extent shares tail flow_end 0x0BEF5."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (0BE70/digit handler)", "analysis/lift_report.txt entry 0BE70..0BEF5 miss", "src/recomp/gen/recomp_002.c fn_0BE70"]
+notes = "Size 0x85 is lifted extent to shared 0x0BEF5; role from PLAYTEST."
+
+[[functions]]
+id = "ui_atmosphere_tab_switch"
+name = "ui_atmosphere_tab_switch"
+module = "newplanet_ui"
+linear = 0x0B8E6
+segment = 0x0862
+offset = 0x32C6
+overlay = -1
+lifted_name = "fn_0B8E6"
+size = 0x2CF
+kind = "ui_helper"
+calling_convention = "UI tab handler; exact guest ABI not decompiled."
+purpose = "Atmosphere category tab switch handler reached by map category clicks (documented in PLAYTEST UI seeds)."
+entry_exit = "Entered from UI event/switch path; returns via retf/tail with shared extent 0x0BBB5."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (0B8E6/Atmosphere tab switch)", "analysis/lift_report.txt entry 0B8E6..0BBB5 miss", "src/recomp/gen/recomp_002.c fn_0B8E6"]
+notes = "Size 0x2CF is shared lifted extent to 0x0BBB5; role from PLAYTEST."
+
+[[functions]]
+id = "ui_atmosphere_diagram_animation"
+name = "ui_atmosphere_diagram_animation"
+module = "newplanet_ui"
+linear = 0x27180
+segment = 0x2444
+offset = 0x2D40
+overlay = -1
+lifted_name = "fn_27180"
+size = 0x1902
+kind = "ui_helper"
+calling_convention = "Animation target reached from UI/diagram dispatch; exact ABI not decompiled; promoted entry with large shared extent to 0x28A82."
+purpose = "Atmosphere Model diagram animation target (documented in PLAYTEST UI seeds)."
+entry_exit = "Entered from diagram switch/dispatch path; returns via retf/branch inside large shared block."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (27180/Atmosphere Model diagram animation target)", "analysis/lift_report.txt entry 27180..28A82 miss", "src/recomp/gen/recomp_011.c fn_27180"]
+notes = "Size 0x1902 is shared lifted extent; do not interpret as exact instruction length. Role from PLAYTEST."
+
+[[functions]]
+id = "ui_quit_command"
+name = "ui_quit_command"
+module = "newplanet_ui"
+linear = 0x24ED8
+segment = 0x2444
+offset = 0x0A98
+overlay = -1
+lifted_name = "fn_24ED8"
+size = 0x08
+kind = "ui_command"
+calling_convention = "Far wrapper (retf); pushes AX=1 and calls near fn_24EE0 (shutdown/exit path); no stack arguments."
+purpose = "File -> Quit command / shutdown entry (documented in PLAYTEST UI seeds as Quit)."
+entry_exit = "Entered from File menu; calls fn_24EE0 cleanup/exit and does not return to normal simulation loop on Discard."
+hook_safety = "safe_hook"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (24ED8/Quit)", "analysis/lift_report.txt entry 24ED8..24EE0 miss", "src/recomp/gen/recomp_009.c fn_24ED8 calls fn_24EE0"]
+notes = "Contract inferred from generated wrapper; fn_24EE0 walks CRT file/handle cleanup tables before exit."
+
+[[functions]]
+id = "ui_dialog_cleanup_arm"
+name = "ui_dialog_cleanup_arm"
+module = "newplanet_ui"
+linear = 0x24A26
+segment = 0x2444
+offset = 0x05E6
+overlay = -1
+lifted_name = "fn_24A26"
+size = 0x06
+kind = "ui_helper"
+calling_convention = "Tiny resident tail/cleanup arm; exact ABI not decompiled."
+purpose = "Dialog cleanup arm reached by scripted UI flows (documented in PLAYTEST seeds)."
+entry_exit = "Entered via dialog cleanup dispatch; returns via existing tail path."
+hook_safety = "internal_helper"
+confidence = "low"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (24A26/dialog cleanup arm)", "analysis/lift_report.txt entry 24A26..24A2C miss", "src/recomp/gen/recomp_009.c fn_24A26"]
+notes = "Only entry/purpose tag is documented; ABI/role details remain open."
+
+[[functions]]
+id = "ui_right_panel_button_2bdbc"
+name = "ui_right_panel_button_2bdbc"
+module = "newplanet_ui"
+linear = 0x2BDBC
+segment = 0x2AD2
+offset = 0x109C
+overlay = 0
+lifted_name = "ovl00_2BDBC"
+overlay_name = "GR.OVL"
+kind = "ui_helper"
+calling_convention = "Overlay 0 GR.OVL far function target; exact ABI not decompiled."
+purpose = "Right-panel button handler on map/planet UI (documented in PLAYTEST UI seeds; overlay 0 loaded at boot)."
+entry_exit = "Called from GR.OVL/UI dispatch; returns via overlay retf path."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (2BDBC/2BD45 right-panel buttons; overlay 0)", "docs/ANATOMY.md overlay 0 GR.OVL loaded on boot", "src/recomp/gen/recomp_013.c overlay thunk-target dispatch", "src/recomp/gen/recomp_dispatch.c g_ovl ovl00 0x2BDBC"]
+notes = "Overlay functions are keyed by (overlay index, linear address); the same linear address can exist in another loaded overlay."
+
+[[functions]]
+id = "ui_right_panel_button_2bd45"
+name = "ui_right_panel_button_2bd45"
+module = "newplanet_ui"
+linear = 0x2BD45
+segment = 0x2AD2
+offset = 0x1025
+overlay = 0
+lifted_name = "ovl00_2BD45"
+overlay_name = "GR.OVL"
+kind = "ui_helper"
+calling_convention = "Overlay 0 GR.OVL far function target; exact ABI not decompiled."
+purpose = "Right-panel button handler on map/planet UI (paired with 0x2BDBC in PLAYTEST seeds)."
+entry_exit = "Called from GR.OVL/UI dispatch; returns via overlay retf path."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (2BDBC/2BD45 right-panel buttons)", "src/recomp/gen/recomp_dispatch.c g_ovl ovl00 0x2BD45"]
+notes = "See ui_right_panel_button_2bdbc."
+
+[[functions]]
+id = "cursor_draw_1763a"
+name = "cursor_draw_1763a"
+module = "input"
+linear = 0x1763A
+segment = 0x1692
+offset = 0x0D1A
+overlay = -1
+lifted_name = "fn_1763A"
+size = 0x1A3
+kind = "input"
+calling_convention = "Entry promoted from UI dispatch traces; stack arg at [bp+6] read by generated code; preserves BP and returns retf; exact register/arg contract not fully documented."
+purpose = "Mouse-pointer/cursor draw helper called on UI/input paths (documented in PLAYTEST seeds)."
+entry_exit = "Called from input/UI code; reads DS globals and calls fn_1693F / fn_24441 far helpers on cursor mode change."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (1763A/cursor draw)", "analysis/lift_report.txt entry 1763A..177DD miss", "src/recomp/gen/recomp_005.c fn_1763A"]
+notes = "Generated code switches on low 2 bits of [bp+6] and calls fn_17693/fn_1693F/fn_24441; exact mouse-shape mapping not documented."
+
+[[functions]]
+id = "int08_timer_hook"
+name = "int08_timer_hook"
+module = "simulation"
+linear = 0x16F10
+segment = 0x1692
+offset = 0x05F0
+overlay = -1
+lifted_name = "fn_16F10"
+size = 0x12A
+kind = "interrupt_handler"
+calling_convention = "Guest INT 08h timer handler (installed at vector 8 via INT 21h/AH=25h); hardware IRQ frame (IP,CS,FLAGS) on stack; ends with iret semantics or chains via far jmp CS:[0x11D] to saved old vector; called at 18.2 Hz by runtime timer_irq_poll."
+purpose = "Game timer tick: conditionally increments game timer words CS:0127/0129 (when CS:0126 bit0 set) and always CS:0121, runs animation/simulation per-tick state updates and calls far helpers (e.g. fn_16E82, fn_16B08, fn_17324), then chains to saved old INT 08h vector."
+entry_exit = "Dispatched from timer_irq_poll/irq_invoke via guest IVT; registers/memory side effects persist, CPU state restored by irq_invoke; chains to old 1692:011D vector."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 08h timer hook", "docs/ANATOMY.md section 4 INT 1Ah/timer", "analysis/lift_report.txt entry 16F10..1703A miss", "src/recomp/gen/recomp_005.c fn_16F10"]
+notes = "Handler uses its own alternate stack DS:95B2 while updating game state, saving SS:SP at CS:0131/0133 and reentrancy count CS:0136."
+
+[[functions]]
+id = "int09_keyboard_hook"
+name = "int09_keyboard_hook"
+module = "input"
+linear = 0x1703A
+segment = 0x1692
+offset = 0x071A
+overlay = -1
+lifted_name = "fn_1703A"
+size = 0x4E
+kind = "interrupt_handler"
+calling_convention = "Guest INT 09h keyboard ISR (IVT vector 9, 1692:071A); hardware IRQ frame; ends in iret or chains via far jmp CS:[0x119] to saved old BIOS vector; enabled by CS:0123, reentrancy guard CS:012B."
+purpose = "Read raw scancode from port 0x60, call fn_17089 hotkey handler, then lcall old vector; if handler returns CF=0 (recognized hotkey) flushes BDA ring head/tail (0040:001C=0040:001A), otherwise leaves BIOS key for INT 16h."
+entry_exit = "Dispatched by keyboard_irq_poll/irq_invoke; side effects persist, CPU state saved/restored by IRQ wrapper; chains to saved CS:0119 old vector."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 09h keyboard hook", "analysis/lift_report.txt entry 1703A..17088 miss", "src/recomp/gen/recomp_005.c fn_1703A"]
+notes = "Host currently dispatches keyboard as hardware INT 09h IRQs from keyboard_irq_poll; software INT 09h would also hit guest vector if installed."
+
+[[functions]]
+id = "int09_scancode_handler"
+name = "int09_scancode_handler"
+module = "input"
+linear = 0x17089
+segment = 0x1692
+offset = 0x0769
+overlay = -1
+lifted_name = "fn_17089"
+size = 0xA5
+kind = "helper"
+calling_convention = "Near/same-segment handler called by fn_1703A with AL=raw scancode; preserves ES/DI/BX/CX/SI/AX; returns CF=0 if hotkey consumed, CF=1 if unhandled."
+purpose = "Translate scancode/make-break through scancode/hotkey tables (DS:95C3, DS:9643, jump table DS:9654), update shift state CS:0137, and report whether key was consumed by the game hook."
+entry_exit = "Called from fn_1703A; returns to keyboard hook with CF status."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 09h keyboard hook (fn_17089, table DS:9643, jump table DS:9654, shift CS:0137)", "analysis/lift_report.txt entry 17089..1712E forced", "src/recomp/gen/recomp_005.c fn_17089"]
+notes = "Hotkey jump-table arms 0x1712E..0x172EF are lifted as dispatch entries; this helper is internal."
+
+[[functions]]
+id = "keyboard_hook_disable"
+name = "keyboard_hook_disable"
+module = "input"
+linear = 0x1736D
+segment = 0x1692
+offset = 0x0A4D
+overlay = -1
+lifted_name = "fn_1736D"
+size = 0x2C
+kind = "helper"
+calling_convention = "Far function (retf); no stack args; calls fn_17399, clears CS:0123 and DS:95B3, reads mouse button state via INT 33h AX=3 and clears shift/mouse delta globals."
+purpose = "Disable the game keyboard hook and reset cursor/mouse state (documented alongside fn_17399 in IRQ.md)."
+entry_exit = "Called from input mode/screen transitions; returns retf."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/IRQ.md section 3 INT 09h keyboard hook mentions fn_1736D disables hook", "analysis/lift_report.txt entry 1736D..17399 forced", "src/recomp/gen/recomp_005.c fn_1736D"]
+notes = "Generated code also touches DS:95B3/CF60/856E/856F/8572/8573; exact input-mode callers not documented."
+
+[[functions]]
+id = "keyboard_table_reset"
+name = "keyboard_table_reset"
+module = "input"
+linear = 0x17399
+segment = 0x1692
+offset = 0x0A79
+overlay = -1
+lifted_name = "fn_17399"
+size = 0x1D
+kind = "helper"
+calling_convention = "Far function (retf); no stack args; uses ES=DS and rep stosw to fill DS:95C3 with 64 words of 0x8080; sets CS:0123=1 and DS:95B3=1."
+purpose = "Reset per-scancode hotkey table at DS:95C3..0x9642 to 0x80 (unbound) and enable the keyboard hook flag."
+entry_exit = "Called by fn_1736D and by input-screen enable paths; returns retf."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 09h keyboard hook (fn_17399 clears per-scancode table DS:95C3..)", "analysis/lift_report.txt entry 17399..173B6 forced", "src/recomp/gen/recomp_005.c fn_17399"]
+notes = "Table is 128 bytes (0x40 words); adjacent hotkey lookup/jump tables start at DS:9643."
+
+[[functions]]
+id = "mouse_event_callback"
+name = "mouse_event_callback"
+module = "input"
+linear = 0x16DA3
+segment = 0x1692
+offset = 0x0483
+overlay = -1
+lifted_name = "fn_16DA3"
+size = 0xDF
+kind = "interrupt_handler"
+calling_convention = "INT 33h function 0Ch user event handler installed at 1692:0483 with event mask 0x7F; called far with AX=event mask, BX=buttons, CX/DX=guest coordinates; returns via retf."
+purpose = "Game mouse event callback: updates cursor coordinates/button state and UI hit-testing state (invoked by runtime mouse_poll_callbacks when scripted/platform mouse events occur)."
+entry_exit = "Dispatched by host to registered INT 33h callback vector; returned via retf to C-unwind sentinel; side effects persist in guest memory."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 4 INT 33h mouse", "docs/IRQ.md section 5 verification trace mouse callback 1692:0483", "analysis/lift_report.txt entry 16DA3..16E82 miss", "src/recomp/runtime16.c mouse_poll_callbacks", "src/recomp/gen/recomp_005.c fn_16DA3"]
+notes = "Hardware/scripted mouse events are normalized to guest coordinates by runtime16.c; shared extent ends at 0x16E82."
+
+[[functions]]
+id = "dos_delete_wrapper"
+name = "dos_delete_wrapper"
+module = "system_dos"
+linear = 0x26666
+segment = 0x2444
+offset = 0x2226
+overlay = -1
+lifted_name = "fn_26666"
+kind = "dos_helper"
+calling_convention = "Far function (retf); stack arg [bp+6:0x8] = far pointer to NUL-terminated filename; preserves DS; sets AH=41h and calls DOS INT 21h delete; tail-jumps fn_24A24 cleanup/return helper."
+purpose = "Delete-file wrapper (INT 21h AH=41h) used by snapshot filename collision handling and other UI delete paths."
+entry_exit = "Called from snapshot/file code; DOS result flags/AX propagate; host runtime only deletes cwd basename (error_config_test delete_isolation)."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/PLAYTEST.md Snapshot collision delete via INT 21h AH=41h fn_26666", "docs/TESTING.md guest-initiated delete isolation", "src/recomp/gen/recomp_010.c fn_26666"]
+notes = "Generated code loads DS:DX from [bp+6], sets AH=41h, calls INT 21h; host delete isolation is tested."
+
+[[functions]]
+id = "dos_find_dta_wrapper"
+name = "dos_find_dta_wrapper"
+module = "system_dos"
+linear = 0x26676
+segment = 0x2444
+offset = 0x2236
+overlay = -1
+lifted_name = "fn_26676"
+size = 0x40
+kind = "dos_helper"
+calling_convention = "Far function (retf); stack args select find-first (AH=4Eh) or find-next (AH=4Fh) and NUL-terminated pattern far pointer; sets DTA via INT 21h AH=1Ah while swapping DS to returned ES; returns flags in AH via LAHF/SAHF."
+purpose = "DOS find-first/find-next wrapper with DTA save/restore; used by Load Planet and other file enumeration paths."
+entry_exit = "Called from file dialogs/resource enumeration; returns retf with carry/flag result in guest flags."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 4 INT 21h 4E/4F directory search", "analysis/lift_report.txt entry 26676..266B6 miss", "src/recomp/gen/recomp_010.c fn_26676"]
+notes = "Entry 26676 begins with internals for both 4E/4F; tail-jumps fn_24A2C and has cli;retf arm at 266B4."
+
+[[functions]]
+id = "cli_retf_helper"
+name = "cli_retf_helper"
+module = "system_dos"
+linear = 0x266B4
+segment = 0x2444
+offset = 0x2274
+overlay = -1
+lifted_name = "fn_266B4"
+size = 0x02
+kind = "helper"
+calling_convention = "Far helper (cli; retf); no args/return."
+purpose = "Tiny interrupt-disable far helper at 2444:2274 (mirror of fn_266B6; promoted during snapshot path)."
+entry_exit = "Called from critical-section code; returns retf."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/PLAYTEST.md Snapshot coverage promoted 266B4 (2444:2274 cli;retf)", "analysis/lift_report.txt entry 266B4..266B6 miss", "src/recomp/gen/recomp_010.c fn_266B4"]
+notes = "Do not hook; use host IRQ masking semantics if needed."
+
+[[functions]]
+id = "sti_retf_helper"
+name = "sti_retf_helper"
+module = "system_dos"
+linear = 0x266B6
+segment = 0x2444
+offset = 0x2276
+overlay = -1
+lifted_name = "fn_266B6"
+size = 0x02
+kind = "helper"
+calling_convention = "Far helper (sti; retf); no args/return."
+purpose = "Tiny interrupt-enable far helper at 2444:2276 (promoted during snapshot path)."
+entry_exit = "Called from critical-section code; returns retf."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/PLAYTEST.md Snapshot coverage promoted 266B6 (2444:2276 sti;retf)", "analysis/lift_report.txt entry 266B6..266B8 miss", "src/recomp/gen/recomp_010.c fn_266B6"]
+notes = "See cli_retf_helper."
+
+[[functions]]
+id = "port_out16_helper"
+name = "port_out16_helper"
+module = "system_dos"
+linear = 0x26756
+segment = 0x2444
+offset = 0x2316
+overlay = -1
+lifted_name = "fn_26756"
+size = 0x0C
+kind = "helper"
+calling_convention = "Far function (retf); stack args [bp+6] = port DX, [bp+8] = 16-bit value AX; performs out dx, ax."
+purpose = "Small resident port-output helper at 2444:2316 (promoted during snapshot coverage; used by port/video or snapshot path)."
+entry_exit = "Called from lifted code; returns retf."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/PLAYTEST.md Snapshot coverage promoted 26756 (2444:2316 port-write helper)", "analysis/lift_report.txt entry 26756..26762 miss", "src/recomp/gen/recomp_010.c fn_26756"]
+notes = "Host port_out16 routing handles the actual hardware model; helper itself is just out dx,ax."
+
+[[functions]]
+id = "far_strrchr"
+name = "far_strrchr"
+module = "system_dos"
+linear = 0x26212
+segment = 0x2444
+offset = 0x1DD2
+overlay = -1
+lifted_name = "fn_26212"
+size = 0x2E
+kind = "crt_helper"
+calling_convention = "Far function (retf); stack args [bp+6:0x8] = far NUL-terminated string, [bp+0xA] = search byte; returns DX:AX = pointer to last matching byte or 0000:0000 if absent; preserves DI."
+purpose = "Far strrchr-style reverse character search helper (2444:1DD2); called on Save As OVERWRITE-No/dialog filename path (promoted dispatch miss) and other CRT string code."
+entry_exit = "Called from UI/CRT code; returns far pointer in DX:AX or NULL."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/PLAYTEST.md Save As OVERWRITE-No promoted 26212 (2444:1DD2) after clicking No", "analysis/lift_report.txt entry 26212..26240 miss", "src/recomp/gen/recomp_010.c fn_26212 (scans string end then backwards for [bp+0xA])"]
+notes = "Generated code cleanly identifies strrchr semantics; the earlier doc only knew the Save As path."
+
+[[functions]]
+id = "audio_play_start"
+name = "audio_play_start"
+module = "audio"
+linear = 0x23780
+segment = 0x22C9
+offset = 0x0AF0
+overlay = -1
+lifted_name = "fn_23780"
+kind = "api"
+calling_convention = "Far function (retf); stack args [bp+6:0x8] = far event/note stream pointer, [bp+0xA] = count/argument; caller cleans stack; returns early if sound mode word CS:0008 == 0xFFFF (silent)."
+purpose = "High-level Maxis/Covox sound-library play/start wrapper: calls reset helper fn_23015, stores far event stream pointer in CS:001A and count in CS:0024, sets CS:0022 from stream word, and on first use calls initializer fn_23650."
+entry_exit = "Called from game sound calls (e.g. fn_1673B); returns retf; playback driven later by mode timer ISR."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/AUDIO.md section 2 sound library dispatch and hardware behavior", "src/recomp/gen/recomp_009.c fn_23780 (writes CS:001A/001C/001E/0020/0022/0024)", "src/recomp/gen/recomp_dispatch.c 0x23780"]
+notes = "Silent mode N returns before touching hardware; helper initializes only after first non-silent stream."
+
+[[functions]]
+id = "audio_mode_reset"
+name = "audio_mode_reset"
+module = "audio"
+linear = 0x23015
+segment = 0x22C9
+offset = 0x0385
+overlay = -1
+lifted_name = "fn_23015"
+size = 0xEE
+kind = "init"
+calling_convention = "Far function (retf); no stack args; saves/restores IF as needed; returns retf."
+purpose = "Sound driver mode reset/stop helper: restores saved old INT 08h vector from CS:000A/000C if initialized, silences speaker gate/PIT ch2 in mode I, resets mode-specific channels (AdLib fn_23CC6 calls, etc.) and increments reset counter CS:0384."
+entry_exit = "Called by fn_23780 before each start and on stop/reset paths; returns retf."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/AUDIO.md section 2 fn_23015 mode reset/PIT setup", "analysis/lift_report.txt entry 23015..23103 forced", "src/recomp/gen/recomp_009.c fn_23015"]
+notes = "Mode I writes port 0x61 and PIT 0x43/0x42; mode A/B calls fn_23CC6; restores IVT vector 8 through saved far pointer."
+
+[[functions]]
+id = "audio_mode_init"
+name = "audio_mode_init"
+module = "audio"
+linear = 0x23650
+segment = 0x22C9
+offset = 0x09C0
+overlay = -1
+lifted_name = "fn_23650"
+size = 0x130
+kind = "init"
+calling_convention = "Far function (retf); no stack args; CLI during setup then STI; returns retf."
+purpose = "Lazy sound initializer: reads mode word CS:0008 (0 internal, 1 AdLib/SB, 2 Covox AY, 3 Tandy, 0xFFFF silent), runs mode-specific setup/probe (fn_2391A for AdLib, Covox init helpers for AY), installs mode INT 08h handler directly in IVT 0000:0020/0022, saves old vector in CS:000A/000C and saves speaker/PIT state; sets CS:0025 init flag."
+entry_exit = "Called once from fn_23780; returns retf; subsequent timer IRQs enter the selected ISR."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/AUDIO.md section 2 table of mode init paths and ISRs", "analysis/lift_report.txt entry 23650..23780 forced", "src/recomp/gen/recomp_009.c fn_23650"]
+notes = "Installs CS:0473/0596/06F8/0840 depending on mode; host virtual IVT honors direct writes to 0000:0020/0022."
+
+[[functions]]
+id = "audio_isr_mode_i"
+name = "audio_isr_mode_i"
+module = "audio"
+linear = 0x23103
+segment = 0x22C9
+offset = 0x0473
+overlay = -1
+lifted_name = "fn_23103"
+size = 0x123
+kind = "interrupt_handler"
+calling_convention = "INT 08h timer ISR for Sound Mode I (22C9:0473); hardware IRQ frame; ends iret; chains to old vector CS:000A when done."
+purpose = "Internal PC-speaker timer ISR: walks event stream at CS:001A, programs PIT ch2 (0x43=0xB6, 0x42 divisor) and speaker gate (port 0x61), advances stream index in CS:0020/0022 and chains old INT 08h vector."
+entry_exit = "Entered via irq_invoke/timer_irq_poll through virtual IVT vector 8; iret returns or chains old vector."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode I section and timer ISR table", "docs/IRQ.md sound timer handler", "analysis/lift_report.txt entry 23103..23226 miss", "src/recomp/gen/recomp_008.c fn_23103"]
+notes = "Host audio.c turns PIT/port-61 writes into speaker square wave through winmm/SDL2/silent stub."
+
+[[functions]]
+id = "audio_isr_mode_ab"
+name = "audio_isr_mode_ab"
+module = "audio"
+linear = 0x23226
+segment = 0x22C9
+offset = 0x0596
+overlay = -1
+lifted_name = "fn_23226"
+size = 0x3FF
+kind = "interrupt_handler"
+calling_convention = "INT 08h timer ISR for Sound Modes A/B (22C9:0596); hardware IRQ frame; iret/chains old vector; generated extent overlaps other mode ISRs due shared block to 0x23625."
+purpose = "AdLib/Sound Blaster OPL2 timer ISR: drives OPL2 register writes/results from the event stream through fn_24404/fn_24334 and advances sound state."
+entry_exit = "Entered via virtual IVT vector 8; iret or chain to saved old vector; dispatch is exact-entry at 0x23226."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/AUDIO.md Modes A/B timer ISR table and lift seeds", "analysis/lift_misses.txt -1 23226", "analysis/lift_report.txt entry 23226..23625 miss", "src/recomp/gen/recomp_009.c fn_23226"]
+notes = "Size 0x3FF is lifted flow extent shared with later ISRs 0x23388/0x234D0, not exact length. Host OPL2 synth is approximate."
+
+[[functions]]
+id = "audio_isr_mode_c"
+name = "audio_isr_mode_c"
+module = "audio"
+linear = 0x23388
+segment = 0x22C9
+offset = 0x06F8
+overlay = -1
+lifted_name = "fn_23388"
+size = 0x29D
+kind = "interrupt_handler"
+calling_convention = "INT 08h timer ISR for Sound Mode C (22C9:06F8); hardware IRQ frame; iret/chains old vector; shared lifted extent to 0x23625."
+purpose = "Covox Sound Master AY PSG timer ISR: walks event stream via CS:001A, calls AY helpers fn_29765/fn_29538 to update three voices, advances stream pointer/count and chains old INT 08h vector."
+entry_exit = "Entered via virtual IVT vector 8; iret or chain; dispatch exact-entry 0x23388."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode C timer ISR table and lift seeds", "analysis/lift_misses.txt -1 23388", "analysis/lift_report.txt entry 23388..23625 miss", "src/recomp/gen/recomp_009.c fn_23388 calls fn_29538/fn_29765"]
+notes = "Size 0x29D is shared lifted extent; host AY synth is approximate."
+
+[[functions]]
+id = "audio_isr_mode_t"
+name = "audio_isr_mode_t"
+module = "audio"
+linear = 0x234D0
+segment = 0x22C9
+offset = 0x0840
+overlay = -1
+lifted_name = "fn_234D0"
+size = 0x155
+kind = "interrupt_handler"
+calling_convention = "INT 08h timer ISR for Sound Mode T (22C9:0840); hardware IRQ frame; iret/chains old vector; shared lifted extent to 0x23625."
+purpose = "Tandy SN76489 timer ISR: drives PSG port 0xC0/0xC1 byte stream (single-byte and 16-bit out 0xC0,ax writes) from event data and chains old timer vector."
+entry_exit = "Entered via virtual IVT vector 8; iret or chain; dispatch exact-entry 0x234D0."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode T timer ISR table and lift seeds", "analysis/lift_misses.txt -1 234D0", "analysis/lift_report.txt entry 234D0..23625 miss", "src/recomp/gen/recomp_009.c fn_234D0"]
+notes = "Size 0x155 is shared lifted extent; host SN76489 synth is approximate."
+
+[[functions]]
+id = "adlib_detect_init"
+name = "adlib_detect_init"
+module = "audio"
+linear = 0x2391A
+segment = 0x2391
+offset = 0x000A
+overlay = -1
+lifted_name = "fn_2391A"
+kind = "init"
+calling_convention = "Far function (retf); stack arg [bp+6] = base port (0x388); returns AX status (nonzero if probe succeeds) after calling fn_24272 and fn_2393C."
+purpose = "AdLib/Sound Blaster OPL2 detect/initialize entry: stores base port in DS:D038, runs fn_24272 detection probe and OPL register init fn_2393C, returns probe result."
+entry_exit = "Called from fn_23650 with AX=0x388; returns retf; caller checks AX nonzero before installing timer hook."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/AUDIO.md Modes A/B fn_2391A/fn_2393C/fn_24272", "src/recomp/gen/recomp_009.c fn_2391A", "src/recomp/gen/recomp_dispatch.c 0x2391A"]
+notes = "Generated code writes DS:D038 then calls fn_24272 and fn_2393C, returning saved probe AX."
+
+[[functions]]
+id = "opl_register_init"
+name = "opl_register_init"
+module = "audio"
+linear = 0x2393C
+segment = 0x2391
+offset = 0x002C
+overlay = -1
+lifted_name = "fn_2393C"
+kind = "init"
+calling_convention = "Far function (retf); no stack args? Generated code calls fn_24404(reg, value) many times; returns retf."
+purpose = "OPL2 register initialization: zeroes registers 1..0xF5, writes global/rhythm registers (e.g. 0xBD/0x08) and per-channel operator state via fn_24404/fn_239EA/fn_23AB4/fn_23A92/fn_23A44."
+entry_exit = "Called from fn_2391A after successful detection; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/AUDIO.md Modes A/B fn_2393C register initialization", "src/recomp/gen/recomp_009.c fn_2393C", "src/recomp/gen/recomp_dispatch.c 0x2393C"]
+notes = "Generated code confirms zeroing registers 1..0xF5 then initializing 9 channels/tables."
+
+[[functions]]
+id = "opl_detect_probe"
+name = "opl_detect_probe"
+module = "audio"
+linear = 0x24272
+segment = 0x2391
+offset = 0x0962
+overlay = -1
+lifted_name = "fn_24272"
+kind = "probe"
+calling_convention = "Far function (retf); no stack args (reads DS:D038 base port); returns AX=1 if timer/status probe passes, else 0."
+purpose = "Classic OPL2 timer/status detection probe: writes register 4 values 0x60/0x80, reads status DS:D038, writes reg 2=0xFF and reg 4=0x21, polls status 200 times via fn_26172 expecting top bits 0xC0, then resets registers 0x60/0x80 and returns 1 if both checks match."
+entry_exit = "Called from fn_2391A; returns AX result; leaves DS:D038 base port unchanged."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/AUDIO.md Modes A/B detailed fn_24272 probe description", "src/recomp/gen/recomp_009.c fn_24272", "audio.c OPL status probe model comment"]
+notes = "Host audio.c models status bits so this probe succeeds for modes A/B without real hardware."
+
+[[functions]]
+id = "opl_note_mapper"
+name = "opl_note_mapper"
+module = "audio"
+linear = 0x24334
+segment = 0x2433
+offset = 0x0004
+overlay = -1
+lifted_name = "fn_24334"
+kind = "helper"
+calling_convention = "Far function (retf); stack args [bp+6] = channel/index, [bp+8] = pitch/volume value; returns computed register byte in AL; called from OPL ISR path."
+purpose = "Map channel/pitch/volume data into OPL2 operator/F-number register values (documented in AUDIO.md; generated code computes then calls fn_24404)."
+entry_exit = "Called from fn_23226 and related OPL helpers; returns AL register value."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/AUDIO.md Modes A/B fn_24334 mapping channel/pitch/volume to OPL2 registers", "src/recomp/gen/recomp_009.c fn_24334", "src/recomp/gen/recomp_dispatch.c 0x24334"]
+notes = "Internal helper; exact register formula not needed for hooking."
+
+[[functions]]
+id = "adlib_register_write"
+name = "adlib_register_write"
+module = "audio"
+linear = 0x24404
+segment = 0x2440
+offset = 0x0004
+overlay = -1
+lifted_name = "fn_24404"
+kind = "io_helper"
+calling_convention = "Far function (retf); stack args [bp+6] = OPL register index, [bp+8] = data byte; outputs index then data to DS:D038/DS:D038+1 with read delays."
+purpose = "AdLib/OPL2 register-write primitive: output register number to DS:D038 (0x388), delay by reading status port several times, increment DX and output data to 0x389, then read status port again."
+entry_exit = "Called throughout OPL init/ISR; returns retf; port writes observed by audio.c."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/AUDIO.md Modes A/B fn_24404 register writes description", "src/recomp/gen/recomp_009.c fn_24404", "audio.c AdLib port model"]
+notes = "Generated code confirms delays are repeated in al,dx reads before/after data out."
+
+[[functions]]
+id = "status_port_read_helper"
+name = "status_port_read_helper"
+module = "audio"
+linear = 0x26172
+segment = 0x2444
+offset = 0x1D32
+overlay = -1
+lifted_name = "fn_26172"
+size = 0x0D
+kind = "helper"
+calling_convention = "Far function (retf); stack arg [bp+6] = port; performs in al,dx; returns byte in AL."
+purpose = "Resident I/O port-read helper used by OPL2 probe (and other driver code) to poll status ports."
+entry_exit = "Called from fn_24272 and other helpers; returns AL=port byte."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/AUDIO.md fn_24272 probe uses helper fn_26172 top status bits", "analysis/lift_report.txt entry 26172..2617F forced", "src/recomp/gen/recomp_010.c fn_26172"]
+notes = "Tiny wrapper around in al,dx; host port_in8 handles hardware/status model."
+
+[[functions]]
+id = "covox_voice_init_a"
+name = "covox_voice_init_a"
+module = "audio"
+linear = 0x2941C
+segment = 0x293B
+offset = 0x006C
+overlay = -1
+lifted_name = "fn_2941C"
+kind = "init"
+calling_convention = "Far function (retf); stack arg [bp+6] = voice index 0..2; uses DS=0x3B2A workspace; returns AX=0 success, 1 error; restores DS/BP."
+purpose = "Covox Sound Master AY voice initialization (one of fn_2941C/fn_2944D/fn_2947C/fn_294E4): probes/initializes AY channel via fn_297FE/fn_29880/fn_29807 and resets register state."
+entry_exit = "Called from fn_23650 mode C init and AY ISR code; returns status AX."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode C init helpers fn_2941C/fn_2944D/fn_2947C/fn_294E4", "src/recomp/gen/recomp_012.c fn_2941C", "src/recomp/gen/recomp_dispatch.c 0x2941C"]
+notes = "Uses DS=0x3B2A workspace (linear 0x3B2A0) and candidate base ports at DS:0021."
+
+[[functions]]
+id = "covox_voice_control_b"
+name = "covox_voice_control_b"
+module = "audio"
+linear = 0x2944D
+segment = 0x293B
+offset = 0x009D
+overlay = -1
+lifted_name = "fn_2944D"
+kind = "helper"
+calling_convention = "Far function (retf); stack arg [bp+6] = voice index; DS=0x3B2A workspace; returns AX=0 success/1 error."
+purpose = "Covox AY channel mixer/noise control helper (paired with fn_2941C/fn_2947C/fn_294E4), toggles mixer bit via fn_298DD."
+entry_exit = "Called from mode C init/playback helpers; returns retf with status."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode C init helpers list", "src/recomp/gen/recomp_012.c fn_2944D", "src/recomp/gen/recomp_dispatch.c 0x2944D"]
+notes = "Generated code OR/ANDs bit 0x10 in DS:0020 and calls fn_298DD; role from AUDIO.md plus generated code."
+
+[[functions]]
+id = "covox_voice_tone_c"
+name = "covox_voice_tone_c"
+module = "audio"
+linear = 0x2947C
+segment = 0x293B
+offset = 0x00CC
+overlay = -1
+lifted_name = "fn_2947C"
+kind = "helper"
+calling_convention = "Far function (retf); stack args [bp+6],[bp+8] = tone period/frequency and voice index; DS=0x3B2A workspace; returns AX=0 success/1 error."
+purpose = "Covox AY tone-period register write helper: computes 12-bit tone period and writes registers 0.. via fn_298A5."
+entry_exit = "Called from AY playback ISR/init; returns status AX."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode C init helpers list and AY register writes", "src/recomp/gen/recomp_012.c fn_2947C", "src/recomp/gen/recomp_dispatch.c 0x2947C"]
+notes = "Generated code validates args <= DS:0010, builds register value and calls fn_298A5."
+
+[[functions]]
+id = "covox_voice_volume_d"
+name = "covox_voice_volume_d"
+module = "audio"
+linear = 0x294E4
+segment = 0x294E
+offset = 0x0004
+overlay = -1
+lifted_name = "fn_294E4"
+size = 0x54
+kind = "helper"
+calling_convention = "Far function (retf); stack args [bp+6] = voice index 0..2, [bp+8] = volume/envelope value; DS=0x3B2A workspace; returns AX=0 success/1 error."
+purpose = "Covox AY8930 amplitude/envelope helper: updates per-voice volume register via fn_298A5 (supports 5-bit amplitude/envelope-enable bit)."
+entry_exit = "Called from fn_23650/AY paths; returns retf with status."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode C init helpers and AY8930 5-bit volumes", "analysis/lift_report.txt entry 294E4..29538 forced", "src/recomp/gen/recomp_013.c fn_294E4"]
+notes = "Generated code handles register index 8+voice and masks bit 0x1F/0x10."
+
+[[functions]]
+id = "covox_probe_base_ports"
+name = "covox_probe_base_ports"
+module = "audio"
+linear = 0x298E6
+segment = 0x294E
+offset = 0x0406
+overlay = -1
+lifted_name = "fn_298E6"
+size = 0x30
+kind = "probe"
+calling_convention = "Near/same-segment helper called from AY init; no stack args; DS=0x3B2A workspace; returns AX = detected base port or 0; preserves SI."
+purpose = "Covox AY base-port probe: walks candidate word table at DS:0021 (0x220/0x240/0x280/0x2C0), copies candidate and five following byte ports into DS:0004..0x000E and calls fn_297FE probe."
+entry_exit = "Called from mode C init; returns AX detected base or 0."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode C candidate base-port table and fn_298E6", "analysis/lift_report.txt entry 298E6..29916 forced", "src/recomp/gen/recomp_013.c fn_298E6"]
+notes = "Image bytes at linear 0x3B2C1 hold 20 02 40 02 80 02 c0 02; DS=0x3B2A workspace confirmed."
+
+[[functions]]
+id = "covox_ay_write_reg"
+name = "covox_ay_write_reg"
+module = "audio"
+linear = 0x298A5
+segment = 0x294E
+offset = 0x03C5
+overlay = -1
+lifted_name = "fn_298A5"
+size = 0x2B
+kind = "io_helper"
+calling_convention = "Near/same-segment helper; input AH = register index, AL = byte value; DS=0x3B2A workspace; writes base+0 index and base+1 data, reads base+1 up to 10 retries; returns CF=0 on readback match, CF=1 failure."
+purpose = "Covox Sound Master AY register-write/readback primitive (index/data pair at DS:0004/0006)."
+entry_exit = "Called from AY helpers; returns via ret with carry status."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/AUDIO.md fn_298A5 register write/readback description", "analysis/lift_report.txt entry 298A5..298D0 forced", "src/recomp/gen/recomp_013.c fn_298A5"]
+notes = "Generated code confirms 10 retry loop and port_in8/out8 base+0/base+1."
+
+[[functions]]
+id = "covox_ay_init_sequence"
+name = "covox_ay_init_sequence"
+module = "audio"
+linear = 0x29818
+segment = 0x294E
+offset = 0x0338
+overlay = -1
+lifted_name = "fn_29818"
+size = 0x5E
+kind = "init"
+calling_convention = "Near/same-segment helper; no stack args; DS=0x3B2A workspace; returns via ret."
+purpose = "Covox AY register initialization sequence: clears mixer/envelope bytes DS:0014..0x19, writes AY registers including 0x07<-0xC0, 0x0E<-0x00, 0x0D<-0xA0/0xB0 and mixer 0xF8, then restores volume byte DS:0020."
+entry_exit = "Called from fn_297FE / AY probe/init paths; returns via ret."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode C fn_29818/fn_297FE probe/init", "analysis/lift_report.txt entry 29818..29876 forced", "src/recomp/gen/recomp_013.c fn_29818"]
+notes = "Register write sequence matches AUDIO.md description."
+
+[[functions]]
+id = "covox_ay_reset"
+name = "covox_ay_reset"
+module = "audio"
+linear = 0x297FE
+segment = 0x294E
+offset = 0x031E
+overlay = -1
+lifted_name = "fn_297FE"
+size = 0x09
+kind = "reset"
+calling_convention = "Near/same-segment helper; no args; DS=0x3B2A workspace; writes DS:0020=0xF0 then calls fn_29818; returns via ret."
+purpose = "Covox AY reset helper: sets envelope/reset byte DS:0020 to 0xF0 and runs fn_29818 initialization sequence (used during base-port probe/reset)."
+entry_exit = "Called from fn_298E6/fn_2941C; returns via ret."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/AUDIO.md fn_297FE/fn_29818 probe/init", "analysis/lift_report.txt entry 297FE..29807 forced", "src/recomp/gen/recomp_013.c fn_297FE"]
+notes = "Generated code is DS:0020=0xF0 then tail-call fn_29818."
+
+[[functions]]
+id = "video_gr_lores_ega_helper"
+name = "video_gr_lores_ega_helper"
+module = "video"
+linear = 0x2C60D
+segment = 0x2AD2
+offset = 0x18ED
+overlay = 0
+lifted_name = "ovl00_2C60D"
+overlay_name = "GR.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 0 GR.OVL target; exact ABI not decompiled."
+purpose = "GR.OVL Lores-EGA helper (display mode e, code 4, resource prefix lcegaIA); promoted lift seed in VIDEO.md."
+entry_exit = "Entered from GR.OVL display mode setup/dispatch; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 results lift seeds 0 2C60D (GR.OVL Lores-EGA helper)", "src/recomp/gen/recomp_dispatch.c g_ovl ovl00 0x2C60D", "docs/VIDEO.md mode table e/overlay 0/lcegaIA"]
+notes = "Reference install lacks lcegaIA resources; mode e evaluated with --substitute resources only."
+
+[[functions]]
+id = "video_gr_mono_hercules_mode_setters"
+name = "video_gr_mono_hercules_mode_setters"
+module = "video"
+linear = 0x2AED4
+segment = 0x2AD2
+offset = 0x01B4
+overlay = 1
+lifted_name = "ovl01_2AED4"
+overlay_name = "GR.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 1 GR.OVL target; exact ABI not decompiled."
+purpose = "GR.OVL mono/Hercules driver mode setter (overlay 1, resource prefix monoIA) promoted for alternate display modes."
+entry_exit = "Entered from display driver init/switch path; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 1 2AED4/1 2AEBC/1 2B24A/1 2B4B2 (mono/Hercules driver mode setters and draw wrappers)", "src/recomp/gen/recomp_dispatch.c g_ovl ovl01 0x2AED4"]
+notes = "Grouped purpose from VIDEO.md seed list; exact partition among the four entries not documented."
+
+[[functions]]
+id = "video_gr_mono_2aebc"
+name = "video_gr_mono_2aebc"
+module = "video"
+linear = 0x2AEBC
+segment = 0x2AD2
+offset = 0x019C
+overlay = 1
+lifted_name = "ovl01_2AEBC"
+overlay_name = "GR.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 1 GR.OVL target; exact ABI not decompiled."
+purpose = "GR.OVL mono/Hercules driver mode setter/draw wrapper (one of the four VIDEO.md seeds)."
+entry_exit = "Entered from GR.OVL mode setup/dispatch; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 1 2AED4/1 2AEBC/1 2B24A/1 2B4B2", "src/recomp/gen/recomp_dispatch.c g_ovl ovl01 0x2AEBC"]
+notes = "See video_gr_mono_hercules_mode_setters."
+
+[[functions]]
+id = "video_gr_mono_2b24a"
+name = "video_gr_mono_2b24a"
+module = "video"
+linear = 0x2B24A
+segment = 0x2AD2
+offset = 0x052A
+overlay = 1
+lifted_name = "ovl01_2B24A"
+overlay_name = "GR.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 1 GR.OVL target; exact ABI not decompiled."
+purpose = "GR.OVL mono/Hercules driver draw wrapper (one of the four VIDEO.md seeds)."
+entry_exit = "Entered from GR.OVL driver path; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 1 2AED4/1 2AEBC/1 2B24A/1 2B4B2", "src/recomp/gen/recomp_dispatch.c g_ovl ovl01 0x2B24A"]
+notes = "See video_gr_mono_hercules_mode_setters."
+
+[[functions]]
+id = "video_gr_mono_2b4b2"
+name = "video_gr_mono_2b4b2"
+module = "video"
+linear = 0x2B4B2
+segment = 0x2AD2
+offset = 0x0792
+overlay = 1
+lifted_name = "ovl01_2B4B2"
+overlay_name = "GR.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 1 GR.OVL target; exact ABI not decompiled."
+purpose = "GR.OVL mono/Hercules driver draw wrapper (one of the four VIDEO.md seeds)."
+entry_exit = "Entered from GR.OVL driver path; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 1 2AED4/1 2AEBC/1 2B24A/1 2B4B2", "src/recomp/gen/recomp_dispatch.c g_ovl ovl01 0x2B4B2"]
+notes = "See video_gr_mono_hercules_mode_setters."
+
+[[functions]]
+id = "video_gr_tandy_driver"
+name = "video_gr_tandy_driver"
+module = "video"
+linear = 0x2AD20
+segment = 0x2AD2
+offset = 0x0000
+overlay = 3
+lifted_name = "ovl03_2AD20"
+overlay_name = "GR.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 3 GR.OVL code entry; exact ABI not decompiled."
+purpose = "GR.OVL Tandy display driver (code 2/T mode, tdygaIA resources); its row table increments by 0x2000 and wraps +0x80A0 for Tandy mode 09h packed 4bpp layout."
+entry_exit = "Loaded/called for Display Mode T; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/VIDEO.md section 2 Tandy mode 09h mentions GR.OVL overlay 3 ovl03_2AD20 row table", "docs/VIDEO.md mode map T -> overlay 3", "src/recomp/gen/recomp_dispatch.c g_ovl ovl03 0x2AD20"]
+notes = "Reference install lacks tdygaIA font/data resources; mode T aborts on missing fonts with reference resources."
+
+[[functions]]
+id = "video_map_default_2d490"
+name = "video_map_default_2d490"
+module = "video"
+linear = 0x2D490
+segment = 0x2D49
+offset = 0x0000
+overlay = 11
+lifted_name = "ovl11_2D490"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 11 MAP.OVL entry (loads at segment 2D49); exact ABI not decompiled."
+purpose = "MAP.OVL default EGA mode-10 display driver entry (overlay 11 is loaded on the boot path; alternate per-mode MAP overlays reuse the same linear base addresses with different overlay indices)."
+entry_exit = "Entered from MAP.OVL/overlay thunk dispatch; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/ANATOMY.md section 2 boot-path overlays 0/27/23/11 (MAP.OVL at 2D49)", "analysis/lift_report.txt ovl11 MAP.OVL seg=2D49 entries=3", "src/recomp/gen/recomp_dispatch.c g_ovl ovl11 0x2D490"]
+notes = "Interpretation as mode-10 entry follows the MAP.OVL per-display-overlay pattern documented in VIDEO.md; exact helper roles for 2D583/2D6FC not separately decompiled."
+
+[[functions]]
+id = "video_map_default_2d583"
+name = "video_map_default_2d583"
+module = "video"
+linear = 0x2D583
+segment = 0x2D49
+offset = 0x00F3
+overlay = 11
+lifted_name = "ovl11_2D583"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 11 MAP.OVL target; exact ABI not decompiled."
+purpose = "MAP.OVL default EGA mode-10 driver helper/tail target (promoted dispatch miss; companion to ovl11_2D490)."
+entry_exit = "Entered from MAP.OVL driver path; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "low"
+evidence = ["analysis/lift_misses.txt 11 2D583", "analysis/lift_report.txt promoted ovl11 dispatch miss 2D583..2D6FC", "src/recomp/gen/recomp_dispatch.c g_ovl ovl11 0x2D583"]
+notes = "Exact semantic role unknown; mode grouping inferred from overlay index 11."
+
+[[functions]]
+id = "video_map_default_2d6fc"
+name = "video_map_default_2d6fc"
+module = "video"
+linear = 0x2D6FC
+segment = 0x2D49
+offset = 0x026C
+overlay = 11
+lifted_name = "ovl11_2D6FC"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 11 MAP.OVL target; exact ABI not decompiled."
+purpose = "MAP.OVL default EGA mode-10 driver helper target (companion to ovl11_2D490)."
+entry_exit = "Entered from MAP.OVL driver path; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "low"
+evidence = ["analysis/lift_report.txt ovl11 entries=3 code=0x0270", "src/recomp/gen/recomp_dispatch.c g_ovl ovl11 0x2D6FC"]
+notes = "Exact semantic role unknown; mode grouping inferred from overlay index 11."
+
+[[functions]]
+id = "video_map_mcga_mono_entry"
+name = "video_map_mcga_mono_entry"
+module = "video"
+linear = 0x2D490
+segment = 0x2D49
+offset = 0x0000
+overlay = 12
+lifted_name = "ovl12_2D490"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 12 MAP.OVL entry (seg 2D49); exact ABI not decompiled."
+purpose = "MAP.OVL MCGA/VGA mono display driver entry (display mode m, overlay 12; promoted seed 12 2D490)."
+entry_exit = "Entered from display driver dispatch; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 12 2D490/12 2D549 (MAP.OVL MCGA/VGA mono driver)", "docs/VIDEO.md mode map mode m -> overlay 1? (resource monoIA; MAP overlay 12 seed list)", "src/recomp/gen/recomp_dispatch.c g_ovl ovl12 0x2D490"]
+notes = "VIDEO.md explicitly labels seed 12 2D490/2D549 as MAP.OVL MCGA/VGA mono driver."
+
+[[functions]]
+id = "video_map_mcga_mono_2d549"
+name = "video_map_mcga_mono_2d549"
+module = "video"
+linear = 0x2D549
+segment = 0x2D49
+offset = 0x00B9
+overlay = 12
+lifted_name = "ovl12_2D549"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 12 MAP.OVL target; exact ABI not decompiled."
+purpose = "MAP.OVL MCGA/VGA mono driver companion target to ovl12_2D490."
+entry_exit = "Entered from overlay 12 driver path; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 12 2D490/12 2D549", "src/recomp/gen/recomp_dispatch.c g_ovl ovl12 0x2D549"]
+notes = "See video_map_mcga_mono_entry."
+
+[[functions]]
+id = "video_map_hercules_entry"
+name = "video_map_hercules_entry"
+module = "video"
+linear = 0x2D490
+segment = 0x2D49
+offset = 0x0000
+overlay = 13
+lifted_name = "ovl13_2D490"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 13 MAP.OVL entry (seg 2D49); exact ABI not decompiled."
+purpose = "MAP.OVL Hercules display driver entry (promoted seed 13 2D490/13 2D56D)."
+entry_exit = "Entered from display driver dispatch; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 13 2D490/13 2D56D (MAP.OVL Hercules driver)", "src/recomp/gen/recomp_dispatch.c g_ovl ovl13 0x2D490"]
+notes = "See VIDEO.md for Hercules port/HAL behavior (3BF/3B8/3B4/3B5, 720x348)."
+
+[[functions]]
+id = "video_map_hercules_2d56d"
+name = "video_map_hercules_2d56d"
+module = "video"
+linear = 0x2D56D
+segment = 0x2D49
+offset = 0x00DD
+overlay = 13
+lifted_name = "ovl13_2D56D"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 13 MAP.OVL target; exact ABI not decompiled."
+purpose = "MAP.OVL Hercules driver companion target to ovl13_2D490."
+entry_exit = "Entered from overlay 13 driver path; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 13 2D490/13 2D56D", "src/recomp/gen/recomp_dispatch.c g_ovl ovl13 0x2D56D"]
+notes = "See video_map_hercules_entry."
+
+[[functions]]
+id = "video_map_mono_ega_entry"
+name = "video_map_mono_ega_entry"
+module = "video"
+linear = 0x2D490
+segment = 0x2D49
+offset = 0x0000
+overlay = 14
+lifted_name = "ovl14_2D490"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 14 MAP.OVL entry (seg 2D49); exact ABI not decompiled."
+purpose = "MAP.OVL Mono EGA display driver entry (promoted seed 14 2D490/14 2D566)."
+entry_exit = "Entered from display driver dispatch; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 14 2D490/14 2D566 (MAP.OVL Mono EGA driver)", "src/recomp/gen/recomp_dispatch.c g_ovl ovl14 0x2D490"]
+notes = "See VIDEO.md mode M Table (INT 10h mode 0Fh/10h, BDA 0x463 check)."
+
+[[functions]]
+id = "video_map_mono_ega_2d566"
+name = "video_map_mono_ega_2d566"
+module = "video"
+linear = 0x2D566
+segment = 0x2D49
+offset = 0x00D6
+overlay = 14
+lifted_name = "ovl14_2D566"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 14 MAP.OVL target; exact ABI not decompiled."
+purpose = "MAP.OVL Mono EGA driver companion target to ovl14_2D490."
+entry_exit = "Entered from overlay 14 driver path; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 14 2D490/14 2D566", "src/recomp/gen/recomp_dispatch.c g_ovl ovl14 0x2D566"]
+notes = "See video_map_mono_ega_entry."
+
+[[functions]]
+id = "video_map_vga_color_entry"
+name = "video_map_vga_color_entry"
+module = "video"
+linear = 0x2D490
+segment = 0x2D49
+offset = 0x0000
+overlay = 17
+lifted_name = "ovl17_2D490"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 17 MAP.OVL entry (seg 2D49); exact ABI not decompiled."
+purpose = "MAP.OVL VGA colour mode-12 display driver entry (promoted seed 17 2D490/17 2D588)."
+entry_exit = "Entered from display driver dispatch; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 17 2D490/17 2D588 (MAP.OVL VGA colour mode-12 driver)", "src/recomp/gen/recomp_dispatch.c g_ovl ovl17 0x2D490"]
+notes = "Same linear addresses as other MAP.OVL modes because all MAP sections load at segment 2D49; dispatch keys on overlay index 17."
+
+[[functions]]
+id = "video_map_vga_color_2d588"
+name = "video_map_vga_color_2d588"
+module = "video"
+linear = 0x2D588
+segment = 0x2D49
+offset = 0x00F8
+overlay = 17
+lifted_name = "ovl17_2D588"
+overlay_name = "MAP.OVL"
+kind = "display_driver"
+calling_convention = "Overlay 17 MAP.OVL target; exact ABI not decompiled."
+purpose = "MAP.OVL VGA colour mode-12 driver companion target to ovl17_2D490."
+entry_exit = "Entered from overlay 17 driver path; returns via overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md section 3 seeds 17 2D490/17 2D588", "src/recomp/gen/recomp_dispatch.c g_ovl ovl17 0x2D588"]
+notes = "See video_map_vga_color_entry."
+
+[[functions]]
+id = "filename_wildcard_match"
+name = "filename_wildcard_match"
+module = "save_load_snapshot"
+linear = 0x122BB
+segment = 0x1199
+offset = 0x092B
+overlay = -1
+lifted_name = "fn_122BB"
+size = 0x82
+kind = "file_helper"
+calling_convention = "Resident far helper promoted from Load/New Planet wildcard dialog path; exact argument contract not documented."
+purpose = "Wildcard filename match helper for Load Planet/file enumeration dialogs (documented in PLAYTEST lift seeds)."
+entry_exit = "Called from dialog filename scanning; returns via retf/tail."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (122BB/wildcard filename match)", "analysis/lift_report.txt entry 122BB..1233D miss", "src/recomp/gen/recomp_003.c fn_122BB"]
+notes = "Used together with DOS find-first/find-next wrapper fn_26676 for .PLA listing."
+
+[[functions]]
+id = "snapshot_map_function_2e977"
+name = "snapshot_map_function_2e977"
+module = "save_load_snapshot"
+linear = 0x2E977
+segment = 0x2E55
+offset = 0x0427
+overlay = 25
+lifted_name = "ovl25_2E977"
+overlay_name = "MAP.OVL"
+kind = "snapshot_helper"
+calling_convention = "Overlay 25 MAP.OVL function entry; contains embedded switch jump table; exact guest ABI not decompiled."
+purpose = "MAP.OVL snapshot/PCX-path function containing a switch jump table whose tail target 0x2E9F3 was promoted for File -> Snapshot one/four-file paths."
+entry_exit = "Entered from snapshot UI dispatch; returns via overlay far return; internal switch arms lifted into generated switch."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Snapshot coverage promoted 2E9F3 after embedded jump table in MAP.OVL function 2E977", "analysis/lift_report.txt ovl25 MAP.OVL seg=2E55", "src/recomp/gen/recomp_dispatch.c g_ovl ovl25 0x2E977"]
+notes = "Semantic grouping as snapshot helper follows PLAYTEST promotion context; exact PCX writer role not fully decompiled. In-game snapshots produce 1024x512 PCX (151,560 bytes) and four 512x256 files."
+
+[[functions]]
+id = "snapshot_map_tail_2e9f3"
+name = "snapshot_map_tail_2e9f3"
+module = "save_load_snapshot"
+linear = 0x2E9F3
+segment = 0x2E55
+offset = 0x04A3
+overlay = 25
+lifted_name = "ovl25_2E9F3"
+overlay_name = "MAP.OVL"
+kind = "continuation"
+calling_convention = "Overlay 25 MAP.OVL tail/switch arm target; reached from ovl25_2E977 embedded jump table."
+purpose = "Fallthrough/tail-jcc target after embedded jump table in MAP.OVL function 0x2E977; promoted to fix snapshot misses/corrupt filenames and guest R6000 errors."
+entry_exit = "Entered via internal branch/dispatch inside 0x2E977 flow; returns via overlay far return."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["docs/PLAYTEST.md Snapshot coverage promoted 2E9F3 (fallthrough/tail-jcc target after embedded jump table in MAP.OVL function 2E977)", "analysis/lift_misses.txt 25 2E9F3", "src/recomp/gen/recomp_dispatch.c g_ovl ovl25 0x2E9F3"]
+notes = "Do not hook as independent entry; internal switch/tail arm."
+
+[[functions]]
+id = "scenario_arm_ovl21_2dbe0"
+name = "scenario_arm_ovl21_2dbe0"
+module = "simulation"
+linear = 0x2DBE0
+segment = 0x2D9C
+offset = 0x0220
+overlay = 21
+lifted_name = "ovl21_2DBE0"
+overlay_name = "SIM.OVL"
+kind = "scenario_arm"
+calling_convention = "SIM.OVL overlay 21 scenario switch/init arm; internal switch/tail target; exact ABI not decompiled."
+purpose = "SIM.OVL scenario initialization/switch arm reached by built-in scenario selection paths (PLAYTEST planets scenario seed list 2DBE0..2DBFA)."
+entry_exit = "Entered via SIM.OVL switch jump-table/arm dispatch; returns via overlay far return."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (SIM.OVL scenario initialization/switch arms 2DBE0..2DBFA)", "analysis/lift_misses.txt 21 2DBE0", "src/recomp/gen/recomp_dispatch.c g_ovl ovl21 0x2DBE0"]
+notes = "Grouped scenario/setup role from PLAYTEST; exact scenario mapping per arm not documented."
+
+[[functions]]
+id = "scenario_arm_ovl21_2dbec"
+name = "scenario_arm_ovl21_2dbec"
+module = "simulation"
+linear = 0x2DBEC
+segment = 0x2D9C
+offset = 0x022C
+overlay = 21
+lifted_name = "ovl21_2DBEC"
+overlay_name = "SIM.OVL"
+kind = "scenario_arm"
+calling_convention = "SIM.OVL overlay 21 scenario arm; exact ABI not decompiled."
+purpose = "SIM.OVL scenario initialization/switch arm (2DBE0..2DBFA group)."
+entry_exit = "Entered via SIM.OVL switch/arm dispatch; returns via overlay far return."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md SIM.OVL scenario arms 2DBE0..2DBFA", "analysis/lift_misses.txt 21 2DBEC", "src/recomp/gen/recomp_dispatch.c g_ovl ovl21 0x2DBEC"]
+notes = "See scenario_arm_ovl21_2dbe0."
+
+[[functions]]
+id = "scenario_arm_ovl21_2dbf3"
+name = "scenario_arm_ovl21_2dbf3"
+module = "simulation"
+linear = 0x2DBF3
+segment = 0x2D9C
+offset = 0x0233
+overlay = 21
+lifted_name = "ovl21_2DBF3"
+overlay_name = "SIM.OVL"
+kind = "scenario_arm"
+calling_convention = "SIM.OVL overlay 21 scenario arm; exact ABI not decompiled."
+purpose = "SIM.OVL scenario initialization/switch arm (2DBE0..2DBFA group)."
+entry_exit = "Entered via SIM.OVL switch/arm dispatch; returns via overlay far return."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md SIM.OVL scenario arms 2DBE0..2DBFA", "analysis/lift_misses.txt 21 2DBF3", "src/recomp/gen/recomp_dispatch.c g_ovl ovl21 0x2DBF3"]
+notes = "See scenario_arm_ovl21_2dbe0."
+
+[[functions]]
+id = "scenario_arm_ovl21_2dbfa"
+name = "scenario_arm_ovl21_2dbfa"
+module = "simulation"
+linear = 0x2DBFA
+segment = 0x2D9C
+offset = 0x023A
+overlay = 21
+lifted_name = "ovl21_2DBFA"
+overlay_name = "SIM.OVL"
+kind = "scenario_arm"
+calling_convention = "SIM.OVL overlay 21 scenario arm; exact ABI not decompiled."
+purpose = "SIM.OVL scenario initialization/switch arm (2DBE0..2DBFA group)."
+entry_exit = "Entered via SIM.OVL switch/arm dispatch; returns via overlay far return."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md SIM.OVL scenario arms 2DBE0..2DBFA", "analysis/lift_misses.txt 21 2DBFA", "src/recomp/gen/recomp_dispatch.c g_ovl ovl21 0x2DBFA"]
+notes = "See scenario_arm_ovl21_2dbe0."
+
+[[functions]]
+id = "scenario_arm_ovl23_2ec56"
+name = "scenario_arm_ovl23_2ec56"
+module = "simulation"
+linear = 0x2EC56
+segment = 0x2E55
+offset = 0x0706
+overlay = 23
+lifted_name = "ovl23_2EC56"
+overlay_name = "SIM.OVL"
+kind = "scenario_arm"
+calling_convention = "SIM.OVL overlay 23 scenario initialization/switch arm; exact ABI not decompiled."
+purpose = "SIM.OVL scenario initialization/switch arm reached by New Planet/scenario paths (PLAYTEST planets seed list 2EC56/2EC6F/2EC87)."
+entry_exit = "Entered via SIM.OVL switch/arm dispatch; returns via overlay far return."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths (SIM.OVL scenario initialization/switch arms 2EC56/2EC6F/2EC87)", "analysis/lift_misses.txt 23 2EC56", "src/recomp/gen/recomp_dispatch.c g_ovl ovl23 0x2EC56"]
+notes = "Exact arm-to-scenario mapping not documented; see 8 built-in scenarios in PLAYTEST."
+
+[[functions]]
+id = "scenario_arm_ovl23_2ec6f"
+name = "scenario_arm_ovl23_2ec6f"
+module = "simulation"
+linear = 0x2EC6F
+segment = 0x2E55
+offset = 0x071F
+overlay = 23
+lifted_name = "ovl23_2EC6F"
+overlay_name = "SIM.OVL"
+kind = "scenario_arm"
+calling_convention = "SIM.OVL overlay 23 scenario arm; exact ABI not decompiled."
+purpose = "SIM.OVL scenario initialization/switch arm (2EC56/2EC6F/2EC87 group)."
+entry_exit = "Entered via SIM.OVL switch/arm dispatch; returns via overlay far return."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md SIM.OVL scenario arms 2EC56/2EC6F/2EC87", "analysis/lift_misses.txt 23 2EC6F", "src/recomp/gen/recomp_dispatch.c g_ovl ovl23 0x2EC6F"]
+notes = "See scenario_arm_ovl23_2ec56."
+
+[[functions]]
+id = "scenario_arm_ovl23_2ec87"
+name = "scenario_arm_ovl23_2ec87"
+module = "simulation"
+linear = 0x2EC87
+segment = 0x2E55
+offset = 0x0737
+overlay = 23
+lifted_name = "ovl23_2EC87"
+overlay_name = "SIM.OVL"
+kind = "scenario_arm"
+calling_convention = "SIM.OVL overlay 23 scenario arm; exact ABI not decompiled."
+purpose = "SIM.OVL scenario initialization/switch arm (2EC56/2EC6F/2EC87 group)."
+entry_exit = "Entered via SIM.OVL switch/arm dispatch; returns via overlay far return."
+hook_safety = "internal_helper"
+confidence = "medium"
+evidence = ["docs/PLAYTEST.md SIM.OVL scenario arms 2EC56/2EC6F/2EC87", "analysis/lift_misses.txt 23 2EC87", "src/recomp/gen/recomp_dispatch.c g_ovl ovl23 0x2EC87"]
+notes = "See scenario_arm_ovl23_2ec56."
+
+# ---------------------------------------------------------------------------
+# Data / global structures (guest memory)
+# ---------------------------------------------------------------------------
+
+[[data]]
+id = "overlay_thunk_table"
+name = "overlay_thunk_table"
+module = "overlay"
+kind = "thunk_table"
+linear = 0x2AA14
+segment = 0x29D9
+offset = 0x0C84
+size = 0x30C
+count = 78
+stride = 10
+purpose = "78 resident 10-byte far-call thunks (0x2AA14..0x2AD16) encoding overlay index and target offset; lifted as overlay_load(cpu, idx); target(cpu)."
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 2 resident far-call thunks", "docs/LIFT.md thunk overrides", "analysis/lift_report.txt overlays=29 thunks=78", "src/recomp/gen/recomp_013.c fn_2AA14..fn_2AD16"]
+notes = "End 0x2AD20 is the resident ceiling; checker verifies all 78 addresses exist in resident dispatch at 10-byte stride."
+
+[[data]]
+id = "overlay_descriptor_count"
+name = "overlay_descriptor_count"
+module = "overlay"
+kind = "word"
+linear = 0x2A62E
+segment = 0x29D9
+offset = 0x089E
+size = 2
+purpose = "Overlay descriptor table entry count (word = 30 slots; 29 active/populated in the reference image)."
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 2 descriptor count 29D9:089E", "image bytes at linear 0x2A62E = 1E 00 (30)", "src/recomp/gen/recomp_013.c fn_2A132 reads 0x89E"]
+notes = "Value 30 verified from SIMEARTH.EXE bytes; 29 populated descriptors."
+
+[[data]]
+id = "overlay_descriptor_table"
+name = "overlay_descriptor_table"
+module = "overlay"
+kind = "overlay_descriptor_table"
+linear = 0x2A632
+segment = 0x29D9
+offset = 0x08A2
+size = 0x1E0
+count = 30
+stride = 16
+active_count = 29
+purpose = "Array of 16-byte overlay descriptors at 29D9:08A2: +0 base load segment, +2 filename string offset in 29D9, +4 file paragraph offset, +6 flag word, +8 loaded code paragraphs, +10 relocation count, +12 0xFFFF, +14 menu/priority-like value."
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 2 descriptor table 29D9:08A2 stride 16", "image bytes first descriptor d2 2a 84 0a 00 00 00 04 98 01 37 00 ff ff 02 00", "src/recomp/gen/recomp_013.c fn_2A132 reads count/0x8A2"]
+notes = "First descriptor base 0x2AD2 (GR.OVL); 30*16 = 0x1E0 bytes. Host overlays_parse reads this table to locate/load .OVL sections."
+
+[[data]]
+id = "overlay_alternate_stack_word"
+name = "overlay_alternate_stack_word"
+module = "overlay"
+kind = "word"
+linear = 0x2A624
+segment = 0x29D9
+offset = 0x0894
+size = 2
+purpose = "Startup alternate-stack segment word at 29D9:0894; nonzero makes mz_entry switch SS:SP to SS=word, SP=0x200 during overlay init."
+confidence = "high"
+evidence = ["docs/ANATOMY.md section 1 initial stack note", "src/recomp/gen/recomp_013.c fn_2A0EF reads 0x894", "image bytes at linear 0x2A624 = 00 00"]
+notes = "Zero in reference config so MZ stack 5E8D:1400 is kept."
+
+[[data]]
+id = "display_mode_code"
+name = "display_mode_code"
+module = "config"
+kind = "byte"
+linear = 0x5B2F5
+segment = 0x5169
+offset = 0x9C65
+size = 1
+purpose = "DS:9C65 display-mode selector set by config_file_parser/cmdline_parser: 0=E Hires EGA, 2=T Tandy, 3=H Hercules, 4=e Lores EGA, 5=M Mono EGA, 6=2 MCGA/VGA Color, 7=m MCGA/VGA mono, 8=V VGA Color."
+confidence = "high"
+evidence = ["docs/VIDEO.md section 1 config parsing mode map", "src/recomp/gen/recomp_000.c fn_03BD3/fn_037E4 writes DS:0x9C65", "image initial byte at DS:9C65 = 0xFF"]
+notes = "Segment 0x5169 is MS C DGROUP (DS); host pre-validation checks config letters before guest parser."
+
+[[data]]
+id = "sound_library_segment_ptr"
+name = "sound_library_segment_ptr"
+module = "config"
+kind = "word"
+linear = 0x5DAA6
+segment = 0x5169
+offset = 0xC416
+size = 2
+purpose = "DGROUP word holding the sound library segment (0x22C9); config/cmdline parsers load ES from DS:C416 and store the sound-mode word at ES:0008."
+confidence = "high"
+evidence = ["docs/AUDIO.md section 1 global at DS:C416 holds segment 0x22C9", "src/recomp/gen/recomp_000.c fn_03BD3 reads DS:0xC416 and writes ES:8", "image bytes at linear 0x5DAA6 = c9 22"]
+notes = "Value 0x22C9 verified in SIMEARTH.EXE image."
+
+[[data]]
+id = "adlib_base_port"
+name = "adlib_base_port"
+module = "audio"
+kind = "word"
+linear = 0x5E6C8
+segment = 0x5169
+offset = 0xD038
+size = 2
+purpose = "DS:D038 OPL2/AdLib base I/O port (0x388) stored by fn_2391A and read by fn_24272/fn_24404."
+confidence = "high"
+evidence = ["docs/AUDIO.md Modes A/B fn_2391A stores base port in DS:D038 (0x388)", "src/recomp/gen/recomp_009.c fn_2391A writes DS:0xD038; fn_24404 loads DX=DS:0xD038"]
+notes = "Image offset is in BSS/uninitialized region; value set at runtime."
+
+[[data]]
+id = "sound_mode_word"
+name = "sound_mode_word"
+module = "audio"
+kind = "word"
+linear = 0x22C98
+segment = 0x22C9
+offset = 0x0008
+size = 2
+purpose = "Sound library mode word at 22C9:0008: 0=internal PC speaker, 1=AdLib/Sound Blaster OPL2, 2=Covox AY, 3=Tandy SN76489, 0xFFFF=silent (N)."
+confidence = "high"
+evidence = ["docs/AUDIO.md section 1 mode word table", "src/recomp/gen/recomp_009.c fn_23650 reads CS:0x8 for dispatch", "image bytes initial at 22C9:0008 = 00 00"]
+notes = "Written by config_file_parser/cmdline_parser via ES=word DS:C416."
+
+[[data]]
+id = "sound_old_int08_vector"
+name = "sound_old_int08_vector"
+module = "audio"
+kind = "dword_far_ptr"
+linear = 0x22C9A
+segment = 0x22C9
+offset = 0x000A
+size = 4
+purpose = "Saved old INT 08h handler far pointer stored by fn_23650 before installing the mode timer ISR; chained by sound ISRs and restored by fn_23015."
+confidence = "high"
+evidence = ["docs/AUDIO.md section 2 fn_23650 saves old vector in CS:000A/000C", "docs/IRQ.md sound driver timer handler", "src/recomp/gen/recomp_009.c fn_23650 writes words CS:0xA/0xC; fn_23015 loads far pointer from CS:0xA"]
+notes = "Offset:segment words at 22C9:000A (offset) and 22C9:000C (segment); initial zero in image."
+
+[[data]]
+id = "sound_event_stream_ptr"
+name = "sound_event_stream_ptr"
+module = "audio"
+kind = "dword_far_ptr"
+linear = 0x22CAA
+segment = 0x22C9
+offset = 0x001A
+size = 4
+purpose = "Far pointer to current sound event/note stream stored by fn_23780 (CS:001A offset, CS:001C segment); walked by the four timer ISRs."
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode I/Modes C/T ISR descriptions walking event stream at CS:001A", "src/recomp/gen/recomp_009.c fn_23780 writes CS:0x1A/0x1C; fn_23388 loads far pointer from CS:0x1A"]
+notes = "Related stream count/index/current-word globals at 22C9:0020/0022/0024; not individually cataloged."
+
+[[data]]
+id = "covox_candidate_base_ports"
+name = "covox_candidate_base_ports"
+module = "audio"
+kind = "word_array"
+linear = 0x3B2C1
+segment = 0x3B2A
+offset = 0x0021
+size = 8
+purpose = "Four-word candidate Covox Sound Master base-port table (0x0220, 0x0240, 0x0280, 0x02C0) at DS:0021 with DS=0x3B2A workspace; probed by fn_298E6."
+confidence = "high"
+evidence = ["docs/AUDIO.md Mode C candidate base-port table at DS:3B2A+0x21 is four words 0x0220/0x0240/0x0280/0x02C0", "src/recomp/gen/recomp_013.c fn_298E6 reads word ds:[si+0x21] for si=0..6", "image bytes at linear 0x3B2C1 = 20 02 40 02 80 02 c0 02"]
+notes = "DS=0x3B2A (linear 0x3B2A0) verified by fn_2941C/fn_2944D/fn_2947C/fn_294E4 setting DS=0x3B2A."
+
+[[data]]
+id = "game_old_int08_vector"
+name = "game_old_int08_vector"
+module = "simulation"
+kind = "dword_far_ptr"
+linear = 0x16A3D
+segment = 0x1692
+offset = 0x011D
+size = 4
+purpose = "Saved previous INT 08h far vector chained by the game timer hook fn_16F10 via far jmp CS:[0x11D]."
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 08h timer hook chains cs:[0x11D]", "src/recomp/gen/recomp_005.c fn_16F10 far jmp cs:[0x11D]"]
+notes = "Installed by startup INT 21h/AH=25h hook setup."
+
+[[data]]
+id = "game_timer_ticks"
+name = "game_timer_ticks"
+module = "simulation"
+kind = "word"
+linear = 0x16A41
+segment = 0x1692
+offset = 0x0121
+size = 2
+purpose = "Game timer word CS:0121 unconditionally incremented on every INT 08h tick; used by timer/animation logic (e.g. compares 4/10 in fn_16F10)."
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 08h hook increments CS:0121", "src/recomp/gen/recomp_005.c fn_16F10 inc word cs:[0x121]"]
+notes = "Related 32-bit-ish counter words at CS:0127/0129 gated by CS:0126 bit0."
+
+[[data]]
+id = "game_timer_enable_flag"
+name = "game_timer_enable_flag"
+module = "simulation"
+kind = "byte"
+linear = 0x16A46
+segment = 0x1692
+offset = 0x0126
+size = 1
+purpose = "Bit0 gates increment of CS:0127/0129 timer words in fn_16F10."
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_005.c fn_16F10 test byte cs:[0x126],1", "docs/ANATOMY.md section 4 timer state words"]
+notes = "Role derived directly from generated code."
+
+[[data]]
+id = "game_timer_tick_lo"
+name = "game_timer_tick_lo"
+module = "simulation"
+kind = "word"
+linear = 0x16A47
+segment = 0x1692
+offset = 0x0127
+size = 2
+purpose = "Low word of gated game tick counter; incremented by fn_16F10 when CS:0126 bit0 set; carry increments CS:0129."
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 08h hook increments CS:0121/0127/0129", "src/recomp/gen/recomp_005.c fn_16F10 inc cs:[0x127], if zero inc cs:[0x129]"]
+notes = "Treated as one 32-bit tick counter with game_timer_tick_hi."
+
+[[data]]
+id = "game_timer_tick_hi"
+name = "game_timer_tick_hi"
+module = "simulation"
+kind = "word"
+linear = 0x16A49
+segment = 0x1692
+offset = 0x0129
+size = 2
+purpose = "High word of gated game tick counter; incremented on carry from CS:0127 in fn_16F10."
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 08h hook increments CS:0121/0127/0129", "src/recomp/gen/recomp_005.c fn_16F10"]
+notes = "Snapshot/copy into DS:8568/856A observed in heartbeat helper fn_16F02."
+
+[[data]]
+id = "game_timer_reentrancy"
+name = "game_timer_reentrancy"
+module = "simulation"
+kind = "byte"
+linear = 0x16A56
+segment = 0x1692
+offset = 0x0136
+size = 1
+purpose = "INT 08h handler reentrancy/alternate-stack guard byte incremented/decremented by fn_16F10."
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_005.c fn_16F10 inc/dec byte cs:[0x136]"]
+notes = "Also saves SS:SP at CS:0131/0133 when switching to DS:95B2 stack."
+
+[[data]]
+id = "game_old_int09_vector"
+name = "game_old_int09_vector"
+module = "input"
+kind = "dword_far_ptr"
+linear = 0x16A39
+segment = 0x1692
+offset = 0x0119
+size = 4
+purpose = "Saved old INT 09h far vector chained by keyboard hook fn_1703A via far jmp/call CS:[0x119]."
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 09h hook saves old vector in CS:0119/011B", "src/recomp/gen/recomp_005.c fn_1703A"]
+notes = "Installed at startup alongside IVT vector 9 = 1692:071A."
+
+[[data]]
+id = "keyboard_hook_enable_flag"
+name = "keyboard_hook_enable_flag"
+module = "input"
+kind = "byte"
+linear = 0x16A43
+segment = 0x1692
+offset = 0x0123
+size = 1
+purpose = "Keyboard INT 09h hook enable flag (CS:0123); tested by fn_1703A and set/cleared by fn_17399/fn_1736D."
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 09h hook enabled/disabled via CS:0123; fn_17399 sets 1, fn_1736D clears", "src/recomp/gen/recomp_005.c fn_1703A/fn_1736D/fn_17399"]
+notes = "DS:95B3 mirrors this flag on the game data side."
+
+[[data]]
+id = "keyboard_hook_reentrancy"
+name = "keyboard_hook_reentrancy"
+module = "input"
+kind = "byte"
+linear = 0x16A4B
+segment = 0x1692
+offset = 0x012B
+size = 1
+purpose = "INT 09h handler reentrancy flag incremented before scancode handling and decremented before iret."
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 INT 09h hook reentrancy flag CS:012B", "src/recomp/gen/recomp_005.c fn_1703A"]
+notes = "When nonzero handler chains old vector without processing scancode."
+
+[[data]]
+id = "scancode_hotkey_table"
+name = "scancode_hotkey_table"
+module = "input"
+kind = "byte_array"
+linear = 0x5AC53
+segment = 0x5169
+offset = 0x95C3
+size = 0x80
+purpose = "Per-scancode hotkey table DS:95C3..0x9642; fn_17399 clears 64 words to 0x8080 (128 bytes of 0x80 = unbound)."
+confidence = "high"
+evidence = ["docs/IRQ.md section 3 fn_17399 clears per-scancode table at DS:95C3.. to 0x80", "src/recomp/gen/recomp_005.c fn_17399 rep stosw 0x8080 at DS:0x95C3", "image bytes DS:95C3.. = 80 80 ..."]
+notes = "Segment 0x5169 is DGROUP; table bound by scancode handler fn_17089."
+
+[[data]]
+id = "hotkey_lookup_table"
+name = "hotkey_lookup_table"
+module = "input"
+kind = "table"
+linear = 0x5ACD3
+segment = 0x5169
+offset = 0x9643
+purpose = "Hotkey mapping table starting at DS:9643; consulted by fn_17089 for recognized scancodes/letters."
+confidence = "medium"
+evidence = ["docs/IRQ.md section 3 INT 09h hook mentions table at DS:9643 and jump table at DS:9654", "image bytes at linear 0x5ACD3 start 48 50 4b 4d 47 4f 49 51 4c 52 53 39 3b 19 4e 4a 1e"]
+notes = "Extent not measured; jump table begins immediately after at DS:9654, so entry count is left unset rather than guessed."
+
+[[data]]
+id = "hotkey_jump_table"
+name = "hotkey_jump_table"
+module = "input"
+kind = "table"
+linear = 0x5ACE4
+segment = 0x5169
+offset = 0x9654
+purpose = "Jump table for INT 09h hotkey arms (arrows, Home/End/PgUp/PgDn, Insert/Delete, Space, F1, letters etc.) consulted by fn_17089; arms 0x1712E..0x172EF are lifted entries."
+confidence = "medium"
+evidence = ["docs/IRQ.md section 3 INT 09h hook jump table at DS:9654", "docs/IRQ.md section 4 hotkey jump-table arms 0x1712E..0x172EF", "image bytes at linear 0x5ACE4"]
+notes = "Exact number of word entries not measured; do not treat as fixed-length without further analysis."
+
+[[data]]
+id = "ivt_int08_vector"
+name = "ivt_int08_vector"
+module = "system_dos"
+kind = "dword_far_ptr"
+linear = 0x20
+segment = 0x0000
+offset = 0x0020
+size = 4
+purpose = "Real-mode IVT vector 8 (timer IRQ) far pointer at 0000:0020/0022; virtualized in host low-memory store and rewritten directly by fn_23650."
+confidence = "high"
+evidence = ["docs/IRQ.md section 1 virtual real-mode IVT and BDA", "docs/AUDIO.md fn_23650 installs its own INT 08h handler directly into IVT 0000:0020/0022", "src/recomp/gen/recomp_009.c fn_23650"]
+notes = "Default built-in ROM stub F000:E008; guest writes are honored by host lowmem hooks."
+
+[[data]]
+id = "ivt_int09_vector"
+name = "ivt_int09_vector"
+module = "system_dos"
+kind = "dword_far_ptr"
+linear = 0x24
+segment = 0x0000
+offset = 0x0024
+size = 4
+purpose = "Real-mode IVT vector 9 (keyboard IRQ) far pointer at 0000:0024/0026; startup installs 1692:071A via INT 21h/AH=25h."
+confidence = "high"
+evidence = ["docs/IRQ.md section 1 virtual real-mode IVT and BDA", "docs/ANATOMY.md installs INT 09h vector 1692:071A", "docs/IRQ.md section 3 INT 09h keyboard hook"]
+notes = "Default built-in ROM stub F000:E009."
+
+[[data]]
+id = "bda_kbd_ring_head"
+name = "bda_kbd_ring_head"
+module = "input"
+kind = "word"
+linear = 0x41A
+segment = 0x0040
+offset = 0x001A
+size = 2
+purpose = "BDA keyboard ring buffer head pointer at 0040:001A (flushed by INT 09h hook when a hotkey is consumed)."
+confidence = "high"
+evidence = ["docs/IRQ.md section 1 BDA keyboard state ring head/tail 001A/001C", "src/recomp/gen/recomp_005.c fn_1703A copies 40:1A to 40:1C to flush"]
+notes = "Host low-memory backing store implements BDA 0040:0000..0040:04FF."
+
+[[data]]
+id = "bda_kbd_ring_tail"
+name = "bda_kbd_ring_tail"
+module = "input"
+kind = "word"
+linear = 0x41C
+segment = 0x0040
+offset = 0x001C
+size = 2
+purpose = "BDA keyboard ring buffer tail pointer at 0040:001C; INT 16h and DOS console reads pop from here."
+confidence = "high"
+evidence = ["docs/IRQ.md section 1 BDA keyboard ring head/tail 001A/001C", "docs/IRQ.md keyboard delivery section"]
+notes = "See bda_kbd_ring_head."
+
+[[data]]
+id = "bda_keyboard_ring_buffer"
+name = "bda_keyboard_ring_buffer"
+module = "input"
+kind = "buffer"
+linear = 0x41E
+segment = 0x0040
+offset = 0x001E
+size = 0x20
+purpose = "16-word BDA keyboard ring buffer at 0040:001E..003D (AX scan/ascii words inserted by built-in old INT 09h vector)."
+confidence = "high"
+evidence = ["docs/IRQ.md section 1 BDA keyboard ring at 0040:001E 16-word ring", "src/recomp/bda_kbd.h"]
+notes = "Buffer bounds words at 0040:0080/0082."
+
+[[data]]
+id = "bda_kbd_ring_bounds"
+name = "bda_kbd_ring_bounds"
+module = "input"
+kind = "word_pair"
+linear = 0x480
+segment = 0x0040
+offset = 0x0080
+size = 4
+purpose = "BDA keyboard ring buffer start/end offset words at 0040:0080/0082 (start 0x001E, end 0x003E)."
+confidence = "high"
+evidence = ["docs/IRQ.md section 1 BDA ring bounds 0080/0082", "src/recomp/bda_kbd.h"]
+notes = "Initialized by host bda_kbd.h."
+
+[[data]]
+id = "bda_shift_flags"
+name = "bda_shift_flags"
+module = "input"
+kind = "byte"
+linear = 0x817
+segment = 0x0040
+offset = 0x0417
+size = 1
+purpose = "BDA shift-key flags at 0040:0417 updated by built-in old INT 09h handler and returned by INT 16h AH=02/12."
+confidence = "high"
+evidence = ["docs/IRQ.md section 1 BDA 0040:0417 shift flags", "docs/IRQ.md section 3 old BIOS handler updates modifier flags"]
+notes = "Read by game through INT 16h or lowmem hook."
+
+[[data]]
+id = "bda_tick_count"
+name = "bda_tick_count"
+module = "system_dos"
+kind = "dword"
+linear = 0x86C
+segment = 0x0040
+offset = 0x046C
+size = 4
+purpose = "BIOS tick counter dword at 0040:046C updated by host tick source runtime_set_bda_ticks() and read by INT 1Ah/game."
+confidence = "high"
+evidence = ["docs/IRQ.md section 1 BDA 0040:046C tick dword", "docs/ANATOMY.md section 4 INT 1Ah/timer", "src/recomp/runtime16.c runtime_set_bda_ticks"]
+notes = "Host timer_irq_poll uses vga_ticks() and updates BDA through runtime_set_bda_ticks."
+
+[[data]]
+id = "ega_planar_window"
+name = "ega_planar_window"
+module = "video"
+kind = "memory_window"
+linear = 0xA0000
+segment = 0xA000
+offset = 0x0000
+size = 0x10000
+purpose = "EGA/VGA planar framebuffer window A000:0000 (four 64 KB bitplanes in host video.c); default mode 10h target for the lifted EGA driver."
+confidence = "high"
+evidence = ["docs/VIDEO.md section 2 planar EGA/VGA HAL", "src/recomp/video.c VGA_BASE 0xA0000 and g_plane[4][0x10000]"]
+notes = "This is a host-mapped memory window, not a guest image structure; video.c intercepts reads/writes via recomp_mem_read8/write8."
+
+# ---------------------------------------------------------------------------
+# Host hook points (existing runtime/HAL boundaries; not lifted functions)
+# ---------------------------------------------------------------------------
+
+[[host_hooks]]
+id = "host_recomp_enter"
+name = "recomp_enter"
+module = "system_dos"
+file = "src/recomp/runtime16.c"
+symbol = "recomp_enter"
+safety = "safe_hook"
+purpose = "Called at every lifted function entry (RECOMP_ENTER macro and main.c fn_2A0EF call); existing named-function observation hook used by copyprotect_autofill for fn_261CC; runs ui/keyboard/timer polls before guest dispatch."
+evidence = ["src/recomp/runtime16.c recomp_enter", "src/main.c fn_2A0EF call", "docs/STATUS.md copy protection"]
+notes = "Premier place for Phase 6.1 named guest-function observe hooks; must preserve CPU/guest memory semantics and stay fast. Do not add behavior-changing hooks here without opt-in gating."
+
+[[host_hooks]]
+id = "host_overlay_load"
+name = "overlay_load"
+module = "overlay"
+file = "src/recomp/runtime16.c"
+symbol = "overlay_load"
+safety = "safe_hook"
+purpose = "Generated thunk target / host overlay loader: parses descriptor table, validates and loads .OVL section into base segment, applies relocations, marks loaded state and active overlay for its base range."
+evidence = ["docs/ANATOMY.md section 2 overlay loader", "docs/TESTING.md resource validation", "src/recomp/runtime16.c overlay_load"]
+notes = "Safe to observe/validate; overlay state changes affect dispatch and must stay deterministic."
+
+[[host_hooks]]
+id = "host_runtime_dispatch_builtin"
+name = "runtime_dispatch_builtin"
+module = "system_dos"
+file = "src/recomp/runtime16.c"
+symbol = "runtime_dispatch_builtin"
+safety = "safe_hook"
+purpose = "Generated dispatch calls this before lifted lookup; intercepts built-in ROM vectors F000:E0xx and chains old INT 08h/09h-style vectors to host built-ins."
+evidence = ["docs/IRQ.md section 1-2", "src/recomp/runtime16.c runtime_dispatch_builtin"]
+notes = "Keep vector semantics exact; useful for tracing vector chains."
+
+[[host_hooks]]
+id = "host_int_handler"
+name = "int_handler"
+module = "system_dos"
+file = "src/recomp/runtime16.c"
+symbol = "int_handler"
+safety = "safe_hook"
+purpose = "Software INT entry point used by lifted INT nn lowering; dispatches built-in DOS/BIOS/mouse services or guest-installed virtual IVT vectors with interrupt frames."
+evidence = ["docs/IRQ.md section 2", "src/recomp/runtime16.c int_handler"]
+notes = "Central DOS/BIOS boundary; intended home for typed DOS/BIOS hook layer (Phase 6.1)."
+
+[[host_hooks]]
+id = "host_dos_int21_impl"
+name = "dos_int21_impl"
+module = "system_dos"
+file = "src/recomp/runtime16.c"
+symbol = "dos_int21_impl"
+safety = "safe_hook"
+purpose = "INT 21h DOS service implementation: console I/O, vectors, date/time, file create/open/close/read/write/delete/attrs/seek/ioctl, cwd/find/memory/PSP/terminate, cwd-only writes/deletes."
+evidence = ["docs/ANATOMY.md section 4 INT 21h", "docs/TESTING.md file/delete isolation", "src/recomp/runtime16.c dos_int21_impl"]
+notes = "Best boundary for DOS/file enhancement hooks; keep default semantics and host error codes unchanged."
+
+[[host_hooks]]
+id = "host_bios_int10_impl"
+name = "bios_int10_impl"
+module = "video"
+file = "src/recomp/runtime16.c"
+symbol = "bios_int10_impl"
+safety = "safe_hook"
+purpose = "INT 10h video BIOS service implementation: mode set, chargen pointer AH=11h AL=30h, cursor/teletype/mode/palette hooks used by EGA/VGA drivers."
+evidence = ["docs/ANATOMY.md section 4 INT 10h", "docs/VIDEO.md section 2", "src/recomp/runtime16.c bios_int10_impl"]
+notes = "Hook before mode changes if adding display/overlay features; default EGA mode path must remain identical."
+
+[[host_hooks]]
+id = "host_bios_int16_impl"
+name = "bios_int16_impl"
+module = "input"
+file = "src/recomp/runtime16.c"
+symbol = "bios_int16_impl"
+safety = "safe_hook"
+purpose = "INT 16h keyboard service: blocking/peek read from BDA ring and shift-state queries; serves scripted/platform keys to observed game input polls."
+evidence = ["docs/ANATOMY.md section 4 INT 16h", "docs/IRQ.md keyboard delivery", "src/recomp/runtime16.c bios_int16_impl"]
+notes = "Keyboard enhancement/remap hooks belong here or at platform key normalization, not inside lifted UI."
+
+[[host_hooks]]
+id = "host_mouse_int33_impl"
+name = "mouse_int33_impl"
+module = "input"
+file = "src/recomp/runtime16.c"
+symbol = "mouse_int33_impl"
+safety = "safe_hook"
+purpose = "INT 33h mouse service: reset/show/hide/position/range/function-0Ch user handler registration/state queries."
+evidence = ["docs/ANATOMY.md section 4 INT 33h", "src/recomp/runtime16.c mouse_int33_impl"]
+notes = "Coordinates normalized via mouse_map_coords; guest handler called by mouse_poll_callbacks."
+
+[[host_hooks]]
+id = "host_mouse_poll_callbacks"
+name = "mouse_poll_callbacks"
+module = "input"
+file = "src/recomp/runtime16.c"
+symbol = "mouse_poll_callbacks"
+safety = "safe_hook"
+purpose = "Called from recomp_enter; polls scripted/platform mouse events, updates guest coordinates/buttons and dispatches the registered INT 33h user handler (1692:0483)."
+evidence = ["docs/ANATOMY.md section 4 mouse", "docs/IRQ.md section 5 verification", "src/recomp/runtime16.c mouse_poll_callbacks"]
+notes = "Safe observation point for mouse event hooks; reentrancy guarded."
+
+[[host_hooks]]
+id = "host_keyboard_irq_poll"
+name = "keyboard_irq_poll"
+module = "input"
+file = "src/recomp/runtime16.c"
+symbol = "keyboard_irq_poll"
+safety = "safe_hook"
+purpose = "Called from recomp_enter and blocking keyboard reads; injects queued host keys as hardware INT 09h IRQs with normalized scan/ascii + break events."
+evidence = ["docs/IRQ.md section 3 keyboard event delivery", "src/recomp/runtime16.c keyboard_irq_poll"]
+notes = "Guest INT 09h hook consumes hotkeys; old built-in handler pushes remaining keys into BDA ring."
+
+[[host_hooks]]
+id = "host_timer_irq_poll"
+name = "timer_irq_poll"
+module = "simulation"
+file = "src/recomp/runtime16.c"
+symbol = "timer_irq_poll"
+safety = "safe_hook"
+purpose = "Called from recomp_enter; dispatches guest INT 08h IRQ at BIOS 18.2 Hz (time_scale aware) into sound timer handler/game timer hook/old builtin chain; guarded by g_timer_irq_busy."
+evidence = ["docs/IRQ.md section 3 timer dispatch", "docs/ANATOMY.md section 4", "src/recomp/runtime16.c timer_irq_poll"]
+notes = "Natural simulation/timer checkpoint hook; must not run recursively."
+
+[[host_hooks]]
+id = "host_port_in8"
+name = "port_in8"
+module = "system_dos"
+file = "src/recomp/runtime16.c"
+symbol = "port_in8"
+safety = "safe_hook"
+purpose = "x86 8-bit port input router: keyboard/PIT/video/audio status/keyboard controller ports; feeds injected scancode and audio/video register models."
+evidence = ["docs/ANATOMY.md section 4 port I/O", "src/recomp/runtime16.c port_in8"]
+notes = "Low-level hardware boundary; keep side-effect reads (e.g. keyboard ACK/status) deterministic."
+
+[[host_hooks]]
+id = "host_port_out8"
+name = "port_out8"
+module = "system_dos"
+file = "src/recomp/runtime16.c"
+symbol = "port_out8"
+safety = "safe_hook"
+purpose = "x86 8-bit port output router: PIT/PIC/keyboard/speaker, EGA/VGA video ports, AdLib/Covox/Tandy audio ports; updates audio.c speaker synthesis and video.c registers."
+evidence = ["docs/ANATOMY.md section 4 port I/O", "docs/AUDIO.md port models", "docs/VIDEO.md HAL", "src/recomp/runtime16.c port_out8"]
+notes = "Safe logging/observation boundary; hardware synthesis hooks in audio.c should remain ordered."
+
+[[host_hooks]]
+id = "host_audio_port_in8"
+name = "audio_sound_port_in8"
+module = "audio"
+file = "src/recomp/audio.c"
+symbol = "audio_sound_port_in8"
+safety = "safe_hook"
+purpose = "Sound-card port read model (OPL2 status at 0x388, Covox/AY readback at candidate bases) called from port_in8 before generic port logging."
+evidence = ["docs/AUDIO.md section 3 port models and synthesis", "src/recomp/audio.c audio_sound_port_in8"]
+notes = "Used by lifted fn_24272 probe; readback semantics must stay compatible with detection."
+
+[[host_hooks]]
+id = "host_audio_port_out8"
+name = "audio_sound_port_out8"
+module = "audio"
+file = "src/recomp/audio.c"
+symbol = "audio_sound_port_out8"
+safety = "safe_hook"
+purpose = "Sound-card port write model (AdLib 0x388/0x389, Covox AY base pairs, Tandy 0xC0/0xC1) called from port_out8; queues ordered synth events and updates register state."
+evidence = ["docs/AUDIO.md section 3 port models and synthesis", "src/recomp/audio.c audio_sound_port_out8"]
+notes = "Home for future volume/mixer enhancement hooks; default register behavior must stay unchanged."
+
+[[host_hooks]]
+id = "host_audio_set_speaker"
+name = "audio_set_speaker"
+module = "audio"
+file = "src/recomp/audio.c"
+symbol = "audio_set_speaker"
+safety = "safe_hook"
+purpose = "PC-speaker gate/tone update called by runtime16.c from PIT ch2/port 0x61 writes; feeds speaker square-wave synth in Mode I."
+evidence = ["docs/AUDIO.md Mode I path", "src/recomp/audio.c audio_set_speaker"]
+notes = "Existing Mode I audio boundary; no behavior change for default config."
+
+[[host_hooks]]
+id = "host_recomp_mem_read8"
+name = "recomp_mem_read8"
+module = "video"
+file = "src/recomp/video.c"
+symbol = "recomp_mem_read8"
+safety = "safe_hook"
+purpose = "RECOMP_MEM_HOOK read handler for planar EGA/VGA/Tandy/Hercules/CGA video memory windows (latches/planes/etc)."
+evidence = ["docs/VIDEO.md section 2 HAL implementation", "src/recomp/video.c recomp_mem_read8"]
+notes = "Memory-map-level hook; keep read latch side effects exact."
+
+[[host_hooks]]
+id = "host_recomp_mem_write8"
+name = "recomp_mem_write8"
+module = "video"
+file = "src/recomp/video.c"
+symbol = "recomp_mem_write8"
+safety = "safe_hook"
+purpose = "RECOMP_MEM_HOOK write handler for planar/linear video windows: map mask, set/reset, rotate/logic ops, write modes 0/1/2, bit mask, latches, Tandy/Hercules/CGA layout."
+evidence = ["docs/VIDEO.md section 2 HAL implementation", "src/recomp/video.c recomp_mem_write8"]
+notes = "Video memory model boundary; extension features should not fork lifted writes."
+
+[[host_hooks]]
+id = "host_video_port_in8"
+name = "video_port_in8"
+module = "video"
+file = "src/recomp/video.c"
+symbol = "video_port_in8"
+safety = "safe_hook"
+purpose = "Video chip port read handler routed from port_in8: status/retrace, attribute/DAC index, controller data reads."
+evidence = ["docs/VIDEO.md section 2 HAL implementation", "src/recomp/video.c video_port_in8"]
+notes = "Used by EGA driver timing/probe loops; keep status bit behavior."
+
+[[host_hooks]]
+id = "host_video_port_out8"
+name = "video_port_out8"
+module = "video"
+file = "src/recomp/video.c"
+symbol = "video_port_out8"
+safety = "safe_hook"
+purpose = "Video chip port write handler routed from port_out8: sequencer/GC/CRTC/attribute/DAC plus Hercules/CGA/Tandy control ports."
+evidence = ["docs/VIDEO.md section 2 HAL implementation", "src/recomp/video.c video_port_out8"]
+notes = "Mode/register programming boundary; alternate display modes verified by mode_test/video_selftest."
+
+[[host_hooks]]
+id = "host_video_snapshot"
+name = "video_snapshot"
+module = "video"
+file = "src/recomp/video.c"
+symbol = "video_snapshot"
+safety = "safe_hook"
+purpose = "Host BMP framebuffer snapshot helper used by scripted/test snapshots and watchdog; renders current video.c state to BMP."
+evidence = ["docs/VIDEO.md section 2 HAL", "src/recomp/video.c video_snapshot"]
+notes = "Observation-only, does not affect guest state; useful for deterministic enhancement regression checks."
+
+[[host_hooks]]
+id = "host_sim_validate_resources"
+name = "sim_validate_resources"
+module = "config"
+file = "src/recomp/runtime16.c"
+symbol = "sim_validate_resources"
+safety = "safe_hook"
+purpose = "Pre-boot host validation of SIMEARTH.CFG token/size limits, overlay descriptor extents, SHARED/HCEGAIA DAT/NDX structure and game dir files before guest boot."
+evidence = ["docs/TESTING.md pre-boot validation", "src/recomp/runtime16.c sim_validate_resources"]
+notes = "Runs before window/platform/guest boot; clear [CFG]/[OVL]/[RES] errors and exit 1."
+
+# ---------------------------------------------------------------------------
+# Save-file contract notes (not a memory symbol; see docs/MODULES.md)
+# ---------------------------------------------------------------------------
+
+[save_format]
+extension = ".pla"
+complete_size_bytes = 40987
+chunk_count = 99
+write_path = "guest INT 21h create/open/write via lifted save code; runtime fh table uses unbuffered writes and closes all handles at guest termination so the tail bytes survive."
+snapshot_format = "PCX 5/1bpp planar 4 planes, EGA 16-colour header palette; in-game one-file path writes 1024x512 (151,560 bytes); four-file path writes 512x256 snap1a..d.pcx quadrants."
+confidence = "high for size/chunk count/PCX shape; chunk/field semantics still open"
+evidence = ["AGENTS.md save files key facts", "docs/STATUS.md Save Planet/Save As/Snapshot", "docs/PLAYTEST.md save_load_attempts/save_as/snapshot scenarios", "docs/TESTING.md read-only game directory/delete isolation"]
+notes = "The main save/load serializer functions have not yet been isolated by name; this step records the verified file contract and the helper entry points cataloged above, and leaves chunk/field mapping to the future Guest ABI/save-state contract task."
+
+# ---------------------------------------------------------------------------
+# Open questions / intentionally uncurated high-value items
+# ---------------------------------------------------------------------------
+
+[[open_questions]]
+id = "save_load_serializer"
+question = "Which lifted functions serialize the 99 chunks / 40,987-byte .pla save and parse Load Planet? Required for Phase 6.1 Guest ABI/save-state contract."
+evidence = ["AGENTS.md save files", "docs/PLAYTEST.md save_load_attempts"]
+next_step = "Trace Save Planet/Load Planet from recomp_enter and file trace around fn_26666/fn_26676/fn_122BB; add function entries with chunk boundaries and field meanings."
+
+[[open_questions]]
+id = "ui_unmapped_seeds"
+question = "Several promoted UI/playtest seeds still have only address-level documentation (e.g. 0BCC4, 023CE, 0D989..0D99B, 2EC56/2EC6F/2EC87 arm-to-scenario mapping)."
+evidence = ["docs/PLAYTEST.md Lift seeds promoted for UI/input paths"]
+next_step = "Inspect generated bodies/traces per scenario before assigning semantic names; avoid speculative naming."
+
+[[open_questions]]
+id = "planet_state_layout"
+question = "Planet/UI/save in-memory state layout (planet struct, map, climate/biology/civ fields) is not yet mapped to DGROUP/overlay globals."
+evidence = ["docs/ROADMAP.md Phase 6.1 Guest ABI and save/state contract", "docs/ANATOMY.md DGROUP notes"]
+next_step = "Derive from save chunk layout and calls into SIM.OVL/MAP.OVL after serializer isolation; document in docs/GUEST_ABI.md."
+
+[[open_questions]]
+id = "overlay_manager_internals"
+question = "Exact command/string semantics and helper roles inside the live overlay manager (fn_29976/fn_299AD and related 2991 segment functions) are only partially documented."
+evidence = ["docs/ANATOMY.md section 2-3", "docs/LIFT.md computed-ret"]
+next_step = "Decompile fn_29976 command branches and overlay table fields if runtime overlay-manager hooks are needed; host overlay_load already owns loading."

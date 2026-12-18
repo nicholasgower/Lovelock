@@ -40,6 +40,7 @@ pcrecomp tools with `py -3.14`.
 
 ```powershell
 py -3.14 tools/lift_simearth.py
+py -3.14 tools\check_symbols.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_window_smoke.py
@@ -245,11 +246,20 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   paths remain); hardware IRQs remain cooperative on the main thread at
   function entries/loop back-edges rather than a separate preemptive CPU
   thread (instruction-level latency differs from DOSBox).
+- Semantic docs prep (Phase 6.1 partial): tracked curated catalog
+  `analysis/semantic_symbols.toml` (88 functions + 32 data/global entries +
+  22 host hook points across 10 modules), `docs/MODULES.md` feature map with
+  calling conventions/safe hook points/open questions, and
+  `tools/check_symbols.py` which validates every catalog function/address
+  against `src/recomp/gen/` dispatch/prototypes and `analysis/lift_report.txt`
+  (run after `tools/lift_simearth.py`).  Remaining 6.1 items (lift metadata
+  emission, opt-in hook layer, pilot enhancements, drift checks) are open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
-  `docs/TESTING.md`, `docs/ANATOMY.md`, `docs/LIFT.md`, `docs/VIDEO.md`,
-  `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
-  is the initial first-look (some overlay questions there are superseded by
-  ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
+  `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
+  `docs/VIDEO.md`, `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current;
+  `docs/RECON.md` is the initial first-look (some overlay questions there are
+  superseded by ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status
+  summary.
 
 ## Lift driver gotchas (important)
 

@@ -74,11 +74,26 @@ showed the "no-op" left controls are expected on the no-game screen).
   events (20 and 44), loop-tick delivery (`src=tick`/`kbd_from_tick`), consistent BDA
   accounting, exact EOI coverage (`pic_eoi`, `eoi_auto=0`), `unbalanced=0`,
   and 0 misses.
+- **Semantic docs prep (Phase 6.1 partial):** `analysis/semantic_symbols.toml`
+  curated catalog (88 functions = 60 resident + 28 overlay, 32 data/global
+  entries, 22 host hook points, 10 modules) covering startup/CRT, overlay
+  manager/thunks/descriptors, config/CLI, DOS/CRT helpers, virtual IVT/BDA/timer
+  state, display drivers and video HAL, keyboard/mouse/cursor, all four sound
+  timer ISRs plus init/probe helpers, copy protection/New Planet/UI, documented
+  save/load/snapshot anchors, and simulation timer/scenario arms;
+  `docs/MODULES.md` feature map with calling conventions, safe hook points vs
+  internal helpers and open questions; `tools/check_symbols.py` validates all
+  catalog entries against generated dispatch/prototypes and lift report
+  (88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols).
+  Documentation/validation only; no runtime or generated-code change.  Lift
+  metadata emission, opt-in hook layer, pilot enhancements and full drift
+  checks remain open.
 - **Verification tools:** `smoke_test.py`, `playtest.py` (19 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
-  `test_lift_tables.py`, `conformance.py` (4 DOSBox scenarios, issues none),
-  `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217 and difftest16 146/146.
+  `test_lift_tables.py`, `check_symbols.py` (after lift), `conformance.py`
+  (4 DOSBox scenarios, issues none), `audit_repo.py`.  pcrecomp
+  `cpu_selftest` 217/217 and difftest16 146/146.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
   are in local pcrecomp main and consumed by `tools/lift_simearth.py`.
 
@@ -104,6 +119,12 @@ showed the "no-op" left controls are expected on the no-game screen).
   latency still differs from DOSBox.
 - Deterministic save/state differential and whole-frame conformance threshold
   (no-game terrain is randomized; static chrome matches strongly).
+- Phase 6.1 remaining work: semantic catalog is a curated high-value subset
+  (~88 of 1,387 lifted functions) and still lacks planet/UI/save in-memory state
+  layouts and the 99-chunk `.pla` serializer/field mapping; lift metadata
+  emission, `docs/GUEST_ABI.md`/save-state contract, opt-in
+  `enhancements.c/.h` hook layer, pilot off-by-default enhancements and
+  generated drift checks are unimplemented.
 - Public CI cannot lift/build/smoke without user-supplied game files.  Hosted
   `repo-hygiene.yml` runs game-free syntax, lift-table/video selftests, audit
   and packaging dry run; `scripts/verify_release.ps1`,

@@ -31,8 +31,8 @@ summary and docs/STATUS.md are current.)
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
 | 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,386 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 18/18 scripted playtests, 4 DOSBox conformance scenarios with issues=none; broader manual QA remains |
-| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS, broader QoL and long-term enhancement framework (6.1) remain |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 19/19 scripted playtests, 5 DOSBox conformance scenarios with issues=none and static-chrome gate; broader manual QA remains |
+| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS, broader QoL and long-term enhancement framework (6.1: semantic catalog/module map/checker started; lift metadata, ABI/save contract, hook layer, pilots, drift checks remain) |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
 ## Implementation status (2026-12-18)
@@ -128,9 +128,13 @@ Still open (honest remaining work toward full exit gates):
   (e.g. fixed map seed or static-chrome-only metric).
 - [ ] Public CI cannot lift/build/smoke without user-supplied game files; local
   fresh-clone verification is documented instead.
-- [ ] Long-term enhancement readiness (Phase 6.1): semantic symbol/data catalog,
-  module map, guest ABI/save contract, opt-in enhancement hook layer, pilot
-  off-by-default features and drift checks.
+- [ ] Long-term enhancement readiness (Phase 6.1, partial): semantic
+  symbol/data catalog (`analysis/semantic_symbols.toml`, 88 curated functions +
+  32 data/global entries + 22 host hooks), module map (`docs/MODULES.md`) and
+  symbol checker (`tools/check_symbols.py`) landed; guest ABI/save contract
+  (including 99-chunk save serializer/planet layouts), lift metadata emission,
+  opt-in enhancement hook layer, pilot off-by-default features and drift checks
+  remain open.
 
 ---
 
@@ -529,28 +533,41 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
 - [ ] **Release build:** reproducible CMake build instructions, tagged v1.0
   binaries (or build scripts), fresh-clone smoke test.
 
-### 6.1 Long-term: semantic documentation and optional enhancement framework (planned)
+### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress)
 
 The core game stays lift-first; optional enhancements must layer on top without
 forking generated C or changing default behavior.  Today most functions are
 named only by linear address (`fn_XXXXX`), `analysis/symbols.toml` holds address
 ranges without semantics, and runtime hooks exist at DOS/BIOS/port/audio
 boundaries but there is no stable named extension API.  Complete these steps
-after Phase 5 conformance is locked and before building larger QoL features:
+after Phase 5 conformance is locked and before building larger QoL features.
 
-- [ ] **Semantic symbol/data catalog:** turn the analyzer address ranges into a
-  curated, tracked symbol metadata file (names, purpose, calling convention,
-  module, entry/exit assumptions) plus global data/struct layouts (config,
-  planet/UI/save state); include functions already referenced by address in
-  `docs/ANATOMY.md`, `docs/IRQ.md`, `docs/AUDIO.md` and `docs/VIDEO.md`.
+**Prep status (2026-12-18):** the curated tracked catalog
+`analysis/semantic_symbols.toml` (88 functions, 32 data/global entries, 22 host
+hook points, 10 modules; validated by `tools/check_symbols.py` against generated
+dispatch/prototypes and `analysis/lift_report.txt`), the feature map
+`docs/MODULES.md`, and the lightweight checker are landed.  The catalog
+intentionally curates documented, high-value symbols and config/sound/input/
+overlay globals; planet/UI/save state layouts and the `.pla` serializer are
+still open, so the catalog item, lift metadata emission, Guest ABI/save
+contract, opt-in hook layer, pilot enhancements and drift checks remain
+unchecked below.
+
+- [ ] **Semantic symbol/data catalog (partial):** tracked curated metadata
+  `analysis/semantic_symbols.toml` + `tools/check_symbols.py` landed (names,
+  purpose, calling convention, module, entry/exit assumptions, confidence/notes,
+  evidence; config/sound/input/overlay globals and key offsets); still needed:
+  planet/UI/save in-memory struct layouts and save-state fields.
 - [ ] **Lift metadata emission:** have `tools/lift_simearth.py` emit/validate
   the curated metadata in generated headers/dispatch tables so runtime and
   enhancement code refer to symbols rather than hard-coded linear addresses;
   keep generated C gitignored and unmodified.
-- [ ] **Module/feature map:** add `docs/MODULES.md` mapping startup/overlay
-  manager, video/UI/menus, New Planet/scenarios, simulation rules/timers,
-  save/load/snapshot, audio drivers and input/DOS to function sets and globals,
-  with calling conventions and safe hook points marked.
+- [x] **Module/feature map:** `docs/MODULES.md` maps startup/overlay manager,
+  video/UI/menus, New Planet/scenarios, simulation rules/timers,
+  save/load/snapshot, audio drivers and input/DOS to catalog functions/globals,
+  with a legend, calling conventions, safe hook points vs internal helpers and
+  open questions.  (Deeper save/planet/simulation layouts remain in the other
+  unchecked items.)
 - [ ] **Guest ABI and save/state contract:** document register/stack calling
   conventions at lifted boundaries, segment/linear memory ownership, safe
   update points, and save-file chunk/field meanings (`docs/GUEST_ABI.md` plus

@@ -142,6 +142,7 @@ Headless clean exits write `work/exit.bmp`.
 Quick automated checks:
 
 ```powershell
+py -3.14 tools\check_symbols.py       # validate curated catalog against src/recomp/gen (after lift)
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
@@ -157,6 +158,23 @@ py -3.14 tools\conformance.py run --scenario all   # Windows + DOSBox 0.74-3
 See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md` and `docs/TESTING.md` for
 scenario details, real-window input/save/load/resize/close results, and
 limits.
+
+### Semantic symbol catalog and module map (Phase 6.1 prep)
+
+`analysis/semantic_symbols.toml` is a tracked, hand-curated catalog layer on
+top of the analyzer's address-only `analysis/symbols.toml`: semantic names,
+modules, `CS:IP`/linear addresses, lifted-entry extents where known, guest
+calling conventions, confidence/evidence, and key config/sound/video/input/
+overlay globals.  `docs/MODULES.md` maps feature areas (startup/CRT, overlay
+manager, config, DOS/INT/BDA, video, input, audio, New Planet/UI,
+save/load/snapshot, simulation/timers) to catalog entries and marks safe hook
+points versus internal helpers.  `tools/check_symbols.py` validates every
+curated function against the generated dispatch tables/headers and lift report
+(after running `tools/lift_simearth.py`); it currently covers 88 functions
+(60 resident + 28 overlay), 32 data entries, 22 host hook symbols and 10
+modules.  This is documentation/validation only; lift metadata emission,
+Guest ABI/save contract, opt-in enhancement hook layer, pilot enhancements and
+drift checks remain planned Phase 6.1 work.
 
 ### Release verification and packaging
 
@@ -205,6 +223,7 @@ artifact contents, the release checklist and hosted-CI limitations are in
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
   [docs/PLAYTEST.md](docs/PLAYTEST.md),
   [docs/CONFORMANCE.md](docs/CONFORMANCE.md),
+  [docs/MODULES.md](docs/MODULES.md),
   [docs/RECON.md](docs/RECON.md), [docs/ROADMAP.md](docs/ROADMAP.md) and
   [docs/STATUS.md](docs/STATUS.md).
 
@@ -222,6 +241,7 @@ SimEarthRecomp/
     CONFORMANCE.md         DOSBox 0.74-3 reference comparisons
     VIDEO.md, IRQ.md       video HAL, alternate modes, IRQ/timer notes
     AUDIO.md               sound-mode letters, ports, driver ISR audit
+    MODULES.md             curated module/feature map, hook safety, open questions
     STATUS.md              current completion snapshot / open items
     RECON.md               initial binary recon and open questions
     RELEASE.md             release verification, packaging, checklist, CI limits
@@ -229,9 +249,11 @@ SimEarthRecomp/
   analysis/
     lift_misses.txt        tracked promoted dispatch-miss seeds (reproducible lift)
     lift_report.txt        current lift stats/entries/promoted misses
-    report.txt, symbols.toml, CATALOG.md  analyzer outputs
+    semantic_symbols.toml  curated semantic functions/data/host hooks (Phase 6.1 prep)
+    report.txt, symbols.toml, CATALOG.md  analyzer outputs (symbols.toml range-only)
   tools/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
+    check_symbols.py       validate curated catalog against generated lift output
     smoke_test.py          scripted headless boot/snapshot smoke test
     playtest.py            18-scenario parallel scripted UI/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
