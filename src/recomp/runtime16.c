@@ -1280,7 +1280,11 @@ static int is_video_port(uint16_t port)
     switch (port) {
         case 0x3C0: case 0x3C1: case 0x3C2: case 0x3C4: case 0x3C5:
         case 0x3C7: case 0x3C8: case 0x3C9: case 0x3CE: case 0x3CF:
-        case 0x3D4: case 0x3D5: case 0x3DA:
+        case 0x3D4: case 0x3D5: case 0x3D8: case 0x3D9: case 0x3DA:
+        /* Hercules/alternate-display adapters: CRTC 3B4/3B5, mode/status
+           3B8/3BA and configuration 3BF (Hercules Graphics Card); 3D8/3D9
+           are the CGA mode/colour-select registers. */
+        case 0x3B4: case 0x3B5: case 0x3B8: case 0x3BA: case 0x3BF:
             return 1;
     }
     return 0;
