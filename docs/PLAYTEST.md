@@ -14,8 +14,11 @@ py -3.14 tools/playtest.py
 
 Scenarios run in isolated per-scenario directories and are executed in
 parallel by default (`--jobs`, default `min(8, cpu_count//2)`; `--jobs 1`
-sequential).  On the 16-core/24-thread host all 15 scenarios pass in **~56 s**
-with `--jobs 8` (337 s sequential).  Run a subset or show detailed metrics with:
+sequential).  The multi-run `save_as_edges` and `snapshot_edges` scenarios also
+run their subruns in parallel when `--jobs > 1`.  On the 16-core/24-thread
+host all 17 scenarios pass in **~56 s** with `--jobs 8` (the original
+15-scenario suite took 337 s at `--jobs 1`).  Run a subset or show detailed
+metrics with:
 
 ```powershell
 py -3.14 tools/playtest.py --jobs 8
@@ -43,8 +46,8 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,386 lifted functions** (1,088 resident + 298 overlay), 19 chunks, 78
-overridden overlay thunks, 0 lift errors and 7 unresolved dynamic far stubs.
+**1,387 lifted functions** (1,089 resident + 298 overlay), 19 chunks, 78
+overridden overlay thunks, 0 lift errors and 6 unresolved dynamic far stubs.
 Important UI/save/load seeds include `1763A` (cursor draw), `0BCE7`/`0BE70`
 (keyboard Enter/digit handlers), `0B8E6` (Atmosphere tab switch), `0BCC4`,
 `2BDBC`/`2BD45` (right-panel buttons), `24ED8` (Quit), `26676`, `24A26`
@@ -64,6 +67,13 @@ for the one-file choice, and the four-file choice hit `2E9F3` misses,
 corrupt `snap72\x01.pcx` filenames and guest `R6000` runtime errors.  With the
 seeds lifted both choices write complete PCX files and log 0 misses.
 
+Save As OVERWRITE-No coverage promoted `26212` (resident `2444:1DD2`, a valid
+function entry between `fn_261CC` and the next function) after clicking No
+returned to the Save As dialog: it previously dispatched through the
+unresolved `far_2444_1DD2` stub (`[disp] MISS 2444:1DD2 lin=26212`).  Re-lift
+removed that stub (6 unresolved stubs remain) and the scenario now logs 0
+misses.
+
 ## Copy protection / New Planet flow
 
 The red copy-protection prompt is part of File -> New Planet and File -> Load
@@ -79,7 +89,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **15 scenarios, 0 failures**.  Every scenario checks the boot
+Full suite: **17 scenarios, 0 failures** (~56 s with `--jobs 8`).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -98,9 +108,45 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `game_modes` | Toggle Experimental Mode checkbox; click Average, Hard and Easy difficulty radios; then Random/Geologic/Begin/intro | Checkbox/radio diffs 140/316/135/401; setup -> name/time dialog 81030; intro 92836; running simulation 104705; simulation advance 87905; no misses/errors. | PASS |
 | `save_load_attempts` | **Save run:** New Planet -> simulation -> File -> Save Planet -> type `test` -> Save.  **Load run:** fresh process with `test.pla` in cwd -> File -> Load Planet -> Continue -> select `TEST.PLA` -> Load. | Save dialog appears (diff 118343) and writes `test.pla` = **40987 bytes** (complete tail after unbuffered file writes/close-on-exit fix).  Load dialog lists `TEST.PLA`, opens `C:\TEST.pla`, replaces dialog with loaded planet (diff 109676) and the loaded simulation continues advancing (diff 40568). | PASS |
 | `save_as` | New Planet -> simulation -> File -> Save As (50,69) -> click File Name field (300,62) -> type `alt` -> Save (385,174) | Save As dialog diff 118401; typed-name diff 238; dialog close diff 63244; creates complete **alt.pla = 40987 bytes** in cwd (logged `[DOS] create ...alt.pla -> ok`), no other `.pla` file, no misses/errors.  No Save As bug found. | PASS |
+| `save_as_edges` | Three parallel subruns after New Planet -> simulation -> File -> Save As -> click File Name field -> type `alt`: (a) **Cancel** (383,305), (b) pre-existing `alt.pla` sentinel -> Save -> OVERWRITE **No** (331,188), (c) pre-existing sentinel -> Save -> OVERWRITE **Yes** (300,188) -> Saved correctly **Continue** (313,188). | Cancel: dialog diff 118401, typed diff 238, cancel close diff 89736; **no `.pla` file created**, no `[DOS] create/delete/open *.pla` logged. No: OVERWRITE prompt diff 62575, return-to-dialog diff 62596, sentinel `alt.pla` byte-identical (28 bytes), no create/delete. Yes: prompt diff 62575, Saved correctly modal diff 6412, Continue returns to simulation diff 67740; `alt.pla` replaced with complete **40987-byte** save via `[DOS] open 'C:\alt.pla' mode=2 -> ok` (in-place overwrite, no create/delete), only `alt.pla` present; 0 misses/errors. | PASS |
 | `snapshot` | **In-game run:** New Planet -> simulation -> File -> Snapshot (50,97) -> One 1024x512 PCX (280,166) -> File -> Snapshot -> Cancel (320,228).  **No-game run:** File -> Snapshot -> Four 512x256 PCX Files (280,192). | In-game dialog diff ~68k-84k; closes back to running simulation (diff ~67k, sim keeps advancing); Cancel closes and creates no extra file.  Writes `snap1.pcx` = **151,560 bytes**, PCX 5/1bpp planar 4 planes, bpl 128, EGA 16-colour header palette, 1024x512 full RLE decode (7 colours, >77k nonzero bytes).  Four-file run writes `snap1a..d.pcx` (~25k-37k each, total 130,338) with quadrant origins (0,0)/(512,0)/(0,256)/(512,256), 4 planes bpl 64, complete RLE decode (5-8 colours each), 0 misses/errors. | PASS |
+| `snapshot_edges` | Three parallel no-game subruns: (a) pre-existing `snap1.pcx` sentinel + File -> Snapshot -> **Cancel**; (b) pre-existing `snap1.pcx` sentinel -> File -> Snapshot -> One; (c) pre-existing `snap1a.pcx` sentinel (no `snap1.pcx`) -> File -> Snapshot -> One. | Cancel: dialog diff 42483, close diff 42389; only `snap1.pcx` exists and is the byte-identical sentinel, no PCX create/delete. Auto-number: existing `snap1.pcx` stays byte-identical, writes complete **snap2.pcx** (127,898 bytes, 1024x512, 4-plane bpl 128, 7 colours), no delete. Collision: guest `O_CREAT|O_EXCL` creates cwd `snap1.pcx`, sees `snap1a.pcx`, deletes cwd `snap1.pcx` (`[DOS] delete 'snap1.pcx' (cwd 'snap1.pcx') -> ok`) and retries, writing complete **snap2.pcx** (127,894 bytes, 6 colours); `snap1a.pcx` sentinel unchanged, no `snap1.pcx` left; 0 misses/errors. | PASS |
 | `in_game_controls` | New Planet -> simulation -> dismiss intro -> Speed -> Pause (375,70) -> click all 5 data buttons, 6 climate buttons and 6 tool icons with cursor parked away before each snapshot | Paused idle diff 0; all 17 clicks delivered and change left-panel active/palette state (left diffs 492-10542).  `Oceans` redraws 60,093 px; `Heat`/`Rainfall`/`Winds` redraw 21,013/21,464/6,104 px; `Biomes`/`Cities`/`Life`/`Events` and `SeaFlow`/`SeaHeat`/`Magma` toggle button state (492-1,025 px, no immediate map redraw in this state); tool icons open/close palettes or select brushes (6,712-37,208 px); >=12 distinct left-panel states; 0 misses/errors. | PASS |
 | `dos_exit_attempt` | File -> Quit press-drag | Guest exits cleanly with code 0 and logs `terminated via DOS exit code 0`; no watchdog. | PASS |
+
+## Save As / Snapshot edge paths (2026-12-18)
+
+New scripted coverage in `tools/playtest.py` (parallel-safe; each subrun uses
+its own `work/playtest/<name>/` cwd):
+
+- **Save As Cancel:** after typing `alt` in the Save As dialog, clicking
+  Cancel (`383,305`) closes the dialog and returns to the running simulation
+  with no `.pla` file created or touched (no DOS create/delete/open `.pla`).
+- **Save As OVERWRITE No/Yes:** a pre-existing `alt.pla` sentinel causes the
+  red `OVERWRITE C:\alt.pla` prompt with Yes/No buttons.  No (`331,188`) keeps
+  the sentinel byte-identical and returns to the Save As dialog; Yes
+  (`300,188`) opens the existing file in place (`mode=2`, no create/delete)
+  and writes a complete 40,987-byte save, then shows the `Saved correctly`
+  modal whose Continue button (`313,188`) returns to the simulation.  The
+  No path initially exposed the last unresolved far stub `far_2444_1DD2`
+  (`26212`), now promoted and lifted.
+- **Snapshot Cancel:** a pre-existing `snap1.pcx` sentinel is left
+  byte-identical, the dialog closes, and only `snap1.pcx` exists (no new PCX,
+  no DOS create/delete).
+- **Snapshot auto-numbering:** with `snap1.pcx` already present, the one-file
+  Snapshot creates `snap2.pcx` (complete 1024x512 PCX) and leaves the
+  sentinel untouched.
+- **Snapshot collision delete:** the lifted snapshot filename picker probes
+  `snapN.pcx` with `O_CREAT|O_EXCL` and checks for `snapNa.pcx`; when only
+  `snap1a.pcx` exists it creates then deletes cwd `snap1.pcx` via guest
+  `INT 21h AH=41h` (`fn_26666`), retries with N=2 and writes `snap2.pcx`.
+  `tools/error_config_test.py`'s `delete/delete_isolation` repeats this with
+  a read-only same-named `snap1.pcx` sentinel in a temp game copy and verifies
+  the cwd delete succeeds while the game-dir sentinel and all game-dir hashes
+  stay unchanged.  This test also caught and fixed DOS `AH=3Dh` write-intent
+  opens falling back read-only into the game directory (the CRT's
+  `O_CREAT|O_EXCL` probe had been "succeeding" on the game-dir sentinel and
+  skipping the cwd delete).
 
 ## DOSBox 0.74-3 reference UI (calibration)
 
@@ -159,11 +205,13 @@ or files are committed.
 - Full gameplay actions across every tab/tool (palette item selection and
   actual terrain/civilization edits, brush/stroke effects, speed and energy
   controls, detailed climate/biology/civilization controls), Save As
-  overwrite/cancel/error dialogs and non-default planet names.
+  write-error dialogs (disk full/permission failure), non-default planet names
+  and shifted/non-US typed keys.
 - Snapshot PCX files are validated structurally (header, quadrant origins,
   full RLE decode, colour counts/blank check) rather than pixel-compared back
-  against the screen; snapshot numbering beyond `snap1*` and existing-file
-  overwrite behavior are not scripted.
+  against the screen; `snapshot_edges` covers cancel/auto-number/collision up
+  to `snap2` but higher-number suffix wrap/100+ numbering and write-error
+  dialogs are not scripted.
 - The in-game control sweep checks button/palette state and calibrated redraws
   on one paused Easy/Random/Geologic world; the deeper simulation effects of
   each data/climate toggle and every palette entry are not asserted.
