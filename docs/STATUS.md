@@ -6,10 +6,11 @@ showed the "no-op" left controls are expected on the no-game screen).
 
 ## Delivered and verified
 
-- **Lift:** 1,387 lifted functions (1,089 resident + 298 overlay), 19 chunks,
-  78 overlay thunks overridden, 0 lift errors, 6 unresolved dynamic far stubs
+- **Lift:** 1,551 lifted functions (1,252 resident + 299 overlay), 21 chunks,
+  78 overlay thunks overridden, 0 lift errors, 5 unresolved dynamic far stubs
   (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`
-  (includes `26212`/`2444:1DD2` from Save As OVERWRITE No).
+  (includes `26212`/`2444:1DD2` from Save As OVERWRITE No and
+  `2812B`/`27DA7`/`0E086` from Windows -> Globe).
   Overlay switch jump tables lift to internal `switch` arms
   (`tools/test_lift_tables.py` covers the driver fix).
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
@@ -61,7 +62,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (17 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py` (18 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
   `test_lift_tables.py`, `conformance.py` (4 DOSBox scenarios, issues none),

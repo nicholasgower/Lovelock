@@ -111,6 +111,10 @@ MENU_TITLES = [
     ("options", 305, 8),
     ("speed", 375, 8),
 ]
+# Windows menu title -> Globe item (press-drag-release) and the red close
+# gadget on the left of the Globe window title bar.
+WINDOWS_MENU_GLOBE = (80, 55)
+GLOBE_CLOSE = (209, 103)
 # New Planet setup controls and the eight built-in scenario choices.
 NEW_PLANET_EXPERIMENTAL = (198, 74)
 NEW_PLANET_AVERAGE = (198, 104)
@@ -662,6 +666,64 @@ def scenario_menu_titles(args, verbose):
                f"mouse press on menu {label} not delivered")
     c.need(len(set(hashes)) == len(MENU_TITLES),
            f"menu dropdowns not all distinct ({len(set(hashes))}/{len(MENU_TITLES)})")
+    return c, run
+
+
+def scenario_window_globe(args, verbose):
+    """Windows -> Globe opens the animated Globe window with no dispatch
+    misses, stays responsive, and closes back to the Terrain Map."""
+    name = "window_globe"
+    keys = keys_script([(1200, KEY_ENTER), (2600, KEY_ENTER)])
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(4200, 70, 8, *WINDOWS_MENU_GLOBE))
+    mouse.append("4800:600:340:0")
+    mouse.extend(click_events(12000, *GLOBE_CLOSE))
+    mouse.append("12300:600:340:0")
+    snaps = snaps_script([
+        (3900, "base"),
+        (9000, "opened"),
+        (10500, "opened2"),
+        (14500, "closed"),
+        (16000, "late"),
+    ])
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 18,
+                       args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    base = run.snap("base")
+    opened = run.snap("opened")
+    opened2 = run.snap("opened2")
+    closed = run.snap("closed")
+    late = run.snap("late")
+    c.need(all(x is not None for x in (base, opened, opened2, closed, late)),
+           "missing window_globe snapshots")
+    if base and opened and opened2 and closed and late:
+        d_open = diff_pixels(base, opened, (0, 60, 640, 350))
+        d_anim = diff_pixels(opened, opened2, (0, 60, 640, 350))
+        d_close = diff_pixels(opened, closed, (0, 60, 640, 350))
+        d_return = diff_pixels(base, closed, (0, 60, 640, 350))
+        d_stable = diff_pixels(closed, late, (0, 60, 640, 350))
+        c.note(f"Globe open diff={d_open} frame_diff={d_anim} "
+               f"close_diff={d_close} return_diff={d_return} "
+               f"stable_diff={d_stable}")
+        c.need(d_open > 15000,
+               f"Windows -> Globe did not open the Globe window (diff {d_open})")
+        c.need(d_anim > 1000,
+               f"Globe window did not keep animating/responding (diff {d_anim})")
+        c.need(d_close > 15000,
+               f"Globe close click did not close the window (diff {d_close})")
+        c.need(d_return < 20000,
+               f"closing Globe did not return to the main map (diff {d_return})")
+        c.need(d_stable < 500,
+               f"screen unstable after closing Globe (diff {d_stable})")
+    c.need(run.has_input("mouse 70,8 buttons=1"),
+           "Windows menu title press not delivered")
+    c.need(run.has_input(f"mouse {WINDOWS_MENU_GLOBE[0]},{WINDOWS_MENU_GLOBE[1]} buttons=1"),
+           "Windows -> Globe drag not delivered")
+    c.need(run.has_input(f"mouse {GLOBE_CLOSE[0]},{GLOBE_CLOSE[1]} buttons=1"),
+           "Globe close button click not delivered")
+    c.need("0 missed this run" in run.text,
+           "dispatch miss report was not zero")
     return c, run
 
 
@@ -1729,6 +1791,7 @@ SCENARIOS = {
     "left_controls": scenario_left_controls,
     "right_buttons": scenario_right_buttons,
     "menu_titles": scenario_menu_titles,
+    "window_globe": scenario_window_globe,
     "keyboard_events": scenario_keyboard_events,
     "file_actions": scenario_file_actions,
     "planets": scenario_planets,

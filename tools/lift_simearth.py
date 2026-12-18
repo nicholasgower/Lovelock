@@ -402,11 +402,19 @@ def discover_resident(img, seg_bases, log, thunk_map):
         insns = decode_func(img, 0, ent.start, ent.end)
         offsets = {ins.address for ins in insns}
         csbase = ent.cs * 16
+        targets = []
+        # Switch arms hidden after embedded jump-table data in the linear
+        # decode are not in valid_addrs; Lifter falls back to dispatch for
+        # them, so make sure each is a lifted entry.
+        for arms in jump_tables(img, insns, ent.cs,
+                                {i.offset for i in insns}).values():
+            for t in arms:
+                if t - ent.start not in offsets:
+                    targets.append((t, "switch-arm"))
         for ins in insns:
             o = ins.op1
             if not o:
                 continue
-            targets = []
             if ins.mnemonic in ("call", "call far") and o.type == OpType.FAR:
                 targets.append(((o.far_seg * 16 + o.disp) & 0xFFFFF, "callfar"))
             elif ins.mnemonic == "call" and o.type == OpType.REL16:
@@ -414,38 +422,40 @@ def discover_resident(img, seg_bases, log, thunk_map):
                 targets.append((t, "callnear"))
             elif ins.mnemonic == "jmp" and o.type == OpType.FAR:
                 targets.append(((o.far_seg * 16 + o.disp) & 0xFFFFF, "jmpfar"))
-            elif ins.mnemonic in ("jmp",) and o.type in (OpType.REL8, OpType.REL16):
+            elif ((ins.mnemonic == "jmp" or ins.mnemonic.startswith("j")
+                   or ins.mnemonic.startswith("loop"))
+                  and o.type in (OpType.REL8, OpType.REL16)):
                 if o.disp not in offsets:
                     t = ent.start + o.disp
-                    targets.append((t, "jmpnear-tail"))
-            for t, why in targets:
-                if t in entries or t in thunk_starts:
-                    continue
-                if not (0 <= t < OVL_BASE_LINEAR):
-                    continue
-                # The overlay manager proper (0x29D90..0x2AA14) is bypassed by
-                # generated thunk overrides; don't pull it in from stale scans.
-                if ENTRY_LINEAR <= t < HELPER_WRAP_LINEAR:
-                    continue
-                if OVL_BASE_LINEAR - 0x1000 <= t < OVL_BASE_LINEAR and t >= THUNK_START:
-                    if t in thunk_starts:
-                        continue
+                    targets.append((t, "relbranch-tail"))
+        for t, why in targets:
+            if t in entries or t in thunk_starts:
+                continue
+            if not (0 <= t < OVL_BASE_LINEAR):
+                continue
+            # The overlay manager proper (0x29D90..0x2AA14) is bypassed by
+            # generated thunk overrides; don't pull it in from stale scans.
+            if ENTRY_LINEAR <= t < HELPER_WRAP_LINEAR:
+                continue
+            if OVL_BASE_LINEAR - 0x1000 <= t < OVL_BASE_LINEAR and t >= THUNK_START:
                 if t in thunk_starts:
                     continue
-                # Must decode as at least one instruction.
-                try:
-                    probe = Decoder(img[t:min(len(img), t + 16)], base_offset=t).decode_one()
-                except Exception:
-                    probe = None
-                if probe is None or probe.mnemonic == "db" or probe.length == 0:
-                    continue
-                cap = min(OVL_BASE_LINEAR, len(img))
-                end = flow_end(img, 0, t, cap)
-                if end <= t:
-                    end = min(cap, t + 0x40)
-                entries[t] = Entry(t, end, "forced", f"fn_{t:05X}", seg_base_of(t) // 16)
-                added_forced += 1
-                queue.append(t)
+            if t in thunk_starts:
+                continue
+            # Must decode as at least one instruction.
+            try:
+                probe = Decoder(img[t:min(len(img), t + 16)], base_offset=t).decode_one()
+            except Exception:
+                probe = None
+            if probe is None or probe.mnemonic == "db" or probe.length == 0:
+                continue
+            cap = min(OVL_BASE_LINEAR, len(img))
+            end = flow_end(img, 0, t, cap)
+            if end <= t:
+                end = min(cap, t + 0x40)
+            entries[t] = Entry(t, end, "forced", f"fn_{t:05X}", seg_base_of(t) // 16)
+            added_forced += 1
+            queue.append(t)
 
     # Any uncovered thunk should already be in thunk_map; make sure a thunk function
     # exists in the symbol table (the generated body is an overlay call).
@@ -566,11 +576,17 @@ def overlay_entries_for(ovl, thunks_for_arg, log):
         insns = decode_func(code, base_lin, ent.start, ent.end)
         offsets = {ins.address for ins in insns}
         csbase = ent.cs * 16
+        targets = []
+        for arms in jump_tables(code, insns, ent.cs,
+                                {i.offset for i in insns},
+                                data_base=base_lin).values():
+            for t in arms:
+                if t - ent.start not in offsets:
+                    targets.append((t, "switch-arm"))
         for ins in insns:
             o = ins.op1
             if not o:
                 continue
-            targets = []
             if ins.mnemonic in ("call", "call far") and o.type == OpType.FAR:
                 targets.append(((o.far_seg * 16 + o.disp) & 0xFFFFF, "callfar"))
             elif ins.mnemonic == "call" and o.type == OpType.REL16:
@@ -578,16 +594,18 @@ def overlay_entries_for(ovl, thunks_for_arg, log):
                 targets.append((t, "callnear"))
             elif ins.mnemonic == "jmp" and o.type == OpType.FAR:
                 targets.append(((o.far_seg * 16 + o.disp) & 0xFFFFF, "jmpfar"))
-            elif ins.mnemonic == "jmp" and o.type in (OpType.REL8, OpType.REL16):
+            elif ((ins.mnemonic == "jmp" or ins.mnemonic.startswith("j")
+                   or ins.mnemonic.startswith("loop"))
+                  and o.type in (OpType.REL8, OpType.REL16)):
                 if o.disp not in offsets:
                     t = ent.start + o.disp
-                    targets.append((t, "jmpnear-tail"))
-            for t, why in targets:
-                if not (base_lin <= t < end_lin):
-                    continue
-                if t not in entries:
-                    if add(t, "forced"):
-                        queue.append(t)
+                    targets.append((t, "relbranch-tail"))
+        for t, why in targets:
+            if not (base_lin <= t < end_lin):
+                continue
+            if t not in entries:
+                if add(t, "forced"):
+                    queue.append(t)
     return entries, seg_base_of, seg_end_of
 
 

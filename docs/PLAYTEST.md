@@ -16,9 +16,9 @@ Scenarios run in isolated per-scenario directories and are executed in
 parallel by default (`--jobs`, default `min(8, cpu_count//2)`; `--jobs 1`
 sequential).  The multi-run `save_as_edges` and `snapshot_edges` scenarios also
 run their subruns in parallel when `--jobs > 1`.  On the 16-core/24-thread
-host all 17 scenarios pass in **~56 s** with `--jobs 8` (the original
-15-scenario suite took 337 s at `--jobs 1`).  Run a subset or show detailed
-metrics with:
+host all 18 scenarios pass in **~57 s** with `--jobs 8` (the original
+15-scenario suite took 337 s at `--jobs 1`; `window_globe` adds the real
+Globe open/animate/close path).  Run a subset or show detailed metrics with:
 
 ```powershell
 py -3.14 tools/playtest.py --jobs 8
@@ -46,9 +46,14 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,387 lifted functions** (1,089 resident + 298 overlay), 19 chunks, 78
-overridden overlay thunks, 0 lift errors and 6 unresolved dynamic far stubs.
-Important UI/save/load seeds include `1763A` (cursor draw), `0BCE7`/`0BE70`
+**1,551 lifted functions** (1,252 resident + 299 overlay), 21 chunks, 78
+overridden overlay thunks, 0 lift errors and 5 unresolved dynamic far stubs.
+The driver now also promotes near conditional-branch/loop tail targets and
+embedded jump-table switch arms that fall outside a function's linear slice
+to forced entries, and `2812B`/`27DA7` (MBF conversion callbacks invoked via
+`call dx`) plus `0E086` (far-called GLOBE.OVL conversion helper) were added
+after opening Windows -> Globe.  Important UI/save/load seeds include `1763A`
+(cursor draw), `0BCE7`/`0BE70`
 (keyboard Enter/digit handlers), `0B8E6` (Atmosphere tab switch), `0BCC4`,
 `2BDBC`/`2BD45` (right-panel buttons), `24ED8` (Quit), `26676`, `24A26`
 (dialog cleanup arm), `122BB` (wildcard filename match), `27180`
@@ -71,7 +76,7 @@ Save As OVERWRITE-No coverage promoted `26212` (resident `2444:1DD2`, a valid
 function entry between `fn_261CC` and the next function) after clicking No
 returned to the Save As dialog: it previously dispatched through the
 unresolved `far_2444_1DD2` stub (`[disp] MISS 2444:1DD2 lin=26212`).  Re-lift
-removed that stub (6 unresolved stubs remain) and the scenario now logs 0
+removed that stub (5 unresolved stubs remain) and the scenario now logs 0
 misses.
 
 ## Copy protection / New Planet flow
@@ -89,7 +94,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **17 scenarios, 0 failures** (~56 s with `--jobs 8`).  Every scenario checks the boot
+Full suite: **18 scenarios, 0 failures** (~57 s with `--jobs 8`).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -101,6 +106,7 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `left_controls` | 5 data-layer buttons, 6 climate buttons, 6 tool icons | Active controls redraw the map/UI (diffs ~6k–62k px).  `Biomes`, `Cities`, `Life`, `Events` and `SeaFlow` are no-ops on the no-game screen (verified against DOSBox 0.74-3: only cursor movement, ~500–970 px) and remain harmless no-ops here. | PASS |
 | `right_buttons` | Click Edit (583,294), Globe (583,306), Info (583,320) | Three distinct screen states, each transition >1500 px; Info shows a compact panel (~5k px). | PASS |
 | `menu_titles` | Press-hold each of File/Windows/Models/Graphs/Options/Speed, snapshot while held, release on title | Dropdowns appear while held and close on release.  Held diffs (logical): File 7850, Windows 6000, Models 2149, Graphs 1145, Options 12552, Speed 4933; six distinct hashes; closed diff 183 px (cursor).  Matches DOSBox hold/release behavior. | PASS |
+| `window_globe` | Windows -> Globe press-drag-release (80,55), wait for animation frame, click Globe title-bar close gadget (209,103) | Globe window opens (diff ~59.8k px), stays responsive and animates (frame diff ~20.8k px), closes (close diff ~56.7k px) back to the main Terrain Map (return diff ~8.9k px, stable diff 0); no misses/unhandled services/errors and `0 missed this run`.  This path previously froze on unpromoted MBF callbacks (`2812B`/`27DA7`), GLOBE far helper `0E086` and jump-table arm `0E1B5`. | PASS |
 | `keyboard_events` | Enter x2, `1`, Down, Esc, Space, `e`, `q`, F1, Tab | All 10 keys delivered; no misses; map unchanged by non-command keys. | PASS |
 | `titlebar_zoom` | Click Earth/Map title bar (50,29) | Switches to zoomed terrain view (~62k px diff), stable after settle. | PASS |
 | `file_actions` | File -> New Planet press-drag -> copy-protection Continue -> Easy/Random -> Geologic -> Begin -> intro dismiss | `[COPYPROT]` auto-answer logged; question dialog diff 27285, New Planet setup 118015, name/time dialog 81031, time-scale click 187, intro 92888, simulation 101016, simulation clock/map advance 86199; simulation uses 14 colours. | PASS |

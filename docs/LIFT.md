@@ -20,18 +20,14 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
 ## What it emits
 
 - `src/recomp/gen/recomp_000.c` ... `recomp_018.c` plus
-  `recomp_dispatch.c`, `recomp_all.h` (19 chunk files + dispatch, about 20 MB
+  `recomp_dispatch.c`, `recomp_all.h` (21 chunk files + dispatch, about 20 MB
   of C text).  Unresolved far/near stub prototypes are also emitted in
   `recomp_all.h` so strict C11 compilers (gcc) accept the generated code.
-- Current stats (`analysis/lift_report.txt`):
-  - overlays parsed: 29 (from 30 descriptor slots), thunks: 78
-  - resident entries: 1,162 (601 analyzer prologues, 388 forced/closure/miss
-    entries, plus thunk/seed entries)
-  - lifted functions: 1,088 resident + 298 overlay = 1,386 (includes promoted
-    Sound Mode C/T ISRs `0x23388`/`0x234D0` in `analysis/lift_misses.txt`)
-  - 7 unresolved far-dispatch stubs (dynamic far targets routed through
-    `dispatch_far`; not lift errors)
-  - 0 lift errors; 19 generated chunks.
+- Current stats (`analysis/lift_report.txt`): overlays parsed: 29 (from 30
+  descriptor slots), thunks: 78; lifted functions: 1,252 resident + 299
+  overlay = 1,551 (21 chunks); 5 unresolved dynamic far stubs; 0 lift errors.
+  This includes the Sound Mode C/T ISRs and the Windows -> Globe callback /
+  jump-table seeds (`2812B`, `27DA7`, `0E086`, plus `0E1B5` via closure).
 
 Resident entries are the analyzer's prologue functions plus explicit seeds
 (`0x2A0EF` entry, `0x24456` CRT startup, `0x2A132` overlay-manager init,
@@ -106,13 +102,21 @@ functions.
    exactly after a `retf` are included (needed for functions whose tail block
    follows an epilogue).
 
+6. **Tail relative branches and jump-table arms outside `valid_addrs`.**
+   Conditional branches/loops (and near jumps) whose target is outside a
+   function's linear slice, and switch jump-table arms after embedded table
+   bytes, are emitted as `recomp_dispatch`.  The closure now promotes those
+   targets as forced entries (plus observed indirect callback misses
+   `2812B`/`27DA7` in `analysis/lift_misses.txt`), so the Windows -> Globe
+   MBF/GLOBE path resolves instead of spinning on dispatch misses.
+
 ## Dispatch misses workflow
 
 The generated dispatcher records any indirect/far target it cannot resolve
 into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
 The promoted entries needed for the boot/UI/scenario paths are stored in
 tracked `analysis/lift_misses.txt`; the driver merges that file with the local
-runtime miss log so a fresh clone reproduces the full 1,386-function lift
+runtime miss log so a fresh clone reproduces the full 1,551-function lift
 without needing `work/`.  To promote new entries:
 
 1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to
