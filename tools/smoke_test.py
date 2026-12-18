@@ -74,7 +74,9 @@ def main() -> int:
         "SIMEARTH_WATCHDOG": str(args.seconds),
         "SIMEARTH_KEYS": "1c0d",
         "SIMEARTH_KEY_PERIOD": "400",
-        "SIMEARTH_MOUSE_SCRIPT": "0:320:175:0;2500:320:318:1;2650:320:318:0",
+        # Click a real view-mode icon (bottom toolbar, Hydrosphere group)
+        # rather than the non-interactive category caption text.
+        "SIMEARTH_MOUSE_SCRIPT": "0:320:175:0;2350:190:300:0;2500:190:300:1;2650:190:300:0",
         "SIMEARTH_SNAP_MS": "1000",
     })
     with open(log_path, "wb") as lf:
@@ -100,6 +102,9 @@ def main() -> int:
     # The internal-speaker (Sound Mode I) driver programs PIT channel 2.
     need("[PIT] port61=23" in text and "ch2 divisor=4096" in text,
          "PC speaker driver did not initialize")
+    need("[INPUT] key 1C0D" in text, "scripted Enter key was not delivered")
+    need("[INPUT] mouse 190,300 buttons=1" in text,
+         "scripted mouse click on view icon was not delivered")
     need("run-time error" not in text and "stack overflow" not in text,
          "guest CRT reported an error/stack overflow")
     for pat, label in [

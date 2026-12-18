@@ -1,4 +1,4 @@
-﻿/*
+/*
  * main.c - SimEarthRecomp boot harness.
  *
  * Loads the original SIMEARTH.EXE image into the recomp16 1 MB guest space at
@@ -92,7 +92,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
  * guest's key-table state machine sees both edges. */
 #define MAX_KEYS 128
 #define MAX_RAW_EV 64
-#define MAX_MOUSE_EV 64
+#define MAX_MOUSE_EV 256
 static uint16_t g_keys[MAX_KEYS];
 static int g_key_n;
 static int g_key_i;
@@ -111,6 +111,19 @@ static int g_mouse_x = 320, g_mouse_y = 175, g_mouse_b = 0;
 struct MouseEv { unsigned long ms; int x, y, buttons; };
 static struct MouseEv g_mouse_ev[MAX_MOUSE_EV];
 static int g_mouse_ev_n;
+static int g_mouse_log_idx = -1;
+
+/* Absolute-time key timeline: SIMEARTH_KEY_SCRIPT="ms:key;ms:key;..." */
+struct KeyEv { unsigned long ms; uint16_t key; };
+static struct KeyEv g_key_ev[256];
+static int g_key_ev_n;
+static int g_key_ev_i;
+
+/* Named snapshots at absolute times: SIMEARTH_SNAP_SCRIPT="ms:name;..." */
+struct SnapEv { unsigned long ms; char name[40]; int done; };
+static struct SnapEv g_snap_ev[64];
+static int g_snap_ev_n;
+static int g_snap_ev_parsed;
 
 static void push_raw_event(uint16_t ax)
 {
@@ -128,21 +141,85 @@ static int pop_raw_event(uint16_t *ax)
     return 1;
 }
 
+static uint16_t parse_key_token(const char *s, const char **endp)
+{
+    char *end = NULL;
+    unsigned long v = strtoul(s, &end, 16);
+    if (end == s) { *endp = s; return 0; }
+    /* Allow both "1c0d" (AX word) and bare "39" (scancode, ascii 0). */
+    if (v <= 0x7F) v <<= 8;
+    *endp = end;
+    return (uint16_t)v;
+}
+
+static void parse_key_script(void)
+{
+    const char *ks = getenv("SIMEARTH_KEY_SCRIPT");
+    if (!ks || !*ks) return;
+    const char *q = ks;
+    while (*q && g_key_ev_n < 256) {
+        unsigned long t = 0; int consumed = 0;
+        if (sscanf(q, "%lu:%n", &t, &consumed) == 0 || consumed <= 0) break;
+        q += consumed;
+        const char *end = NULL;
+        uint16_t k = parse_key_token(q, &end);
+        if (end == q) break;
+        g_key_ev[g_key_ev_n].ms = t;
+        g_key_ev[g_key_ev_n].key = k;
+        g_key_ev_n++;
+        q = end;
+        while (*q && *q != ';') q++;
+        if (*q == ';') q++;
+    }
+}
+
+static void parse_snap_script(void)
+{
+    if (g_snap_ev_parsed) return;
+    g_snap_ev_parsed = 1;
+    const char *ss = getenv("SIMEARTH_SNAP_SCRIPT");
+    if (!ss || !*ss) return;
+    const char *q = ss;
+    while (*q && g_snap_ev_n < 64) {
+        unsigned long t = 0; int consumed = 0;
+        if (sscanf(q, "%lu:%n", &t, &consumed) == 0 || consumed <= 0) break;
+        q += consumed;
+        char name[40];
+        int n = 0;
+        while (*q && *q != ';' && n < (int)sizeof(name) - 1) {
+            char c = *q++;
+            if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                (c >= '0' && c <= '9') || c == '_' || c == '-')
+                name[n++] = c;
+        }
+        name[n] = '\0';
+        while (*q && *q != ';') q++;
+        if (*q == ';') q++;
+        if (n == 0) continue;
+        g_snap_ev[g_snap_ev_n].ms = t;
+        snprintf(g_snap_ev[g_snap_ev_n].name, sizeof g_snap_ev[g_snap_ev_n].name, "%s", name);
+        g_snap_ev[g_snap_ev_n].done = 0;
+        g_snap_ev_n++;
+    }
+}
+
 static void parse_keys(void)
 {
     if (g_key_init_done) return;
     g_key_init_done = 1;
+    parse_key_script();
     const char *s = getenv("SIMEARTH_KEYS");
-    if (!s || !*s) return;
-    while (*s && g_key_n < MAX_KEYS) {
-        char *end = NULL;
-        unsigned long v = strtoul(s, &end, 16);
-        if (end == s) break;
-        /* Allow both "1c0d" (AX word) and bare "39" (scancode, ascii 0). */
-        if (v <= 0x7F) v <<= 8;
-        g_keys[g_key_n++] = (uint16_t)v;
-        s = end;
-        while (*s == ',' || *s == ' ' || *s == ';') s++;
+    if (s && *s) {
+        while (*s && g_key_n < MAX_KEYS) {
+            char *end = NULL;
+            unsigned long v = strtoul(s, &end, 16);
+            if (end == s) break;
+            /* Allow both "1c0d" (AX word) and bare "39" (scancode, ascii 0). */
+            if (v <= 0x7F) v <<= 8;
+            g_keys[g_key_n++] = (uint16_t)v;
+            s = end;
+            while (*s == ',' || *s == ' ' || *s == ';') s++;
+        }
     }
     const char *p = getenv("SIMEARTH_KEY_PERIOD");
     if (p) g_key_period = atoi(p);
@@ -174,9 +251,23 @@ static void parse_keys(void)
     }
 }
 
+/* Emit a make event and schedule its synthetic break after g_key_hold ms. */
+static int emit_key_make(uint16_t k, unsigned long now, uint16_t *ax)
+{
+    uint8_t scan = (uint8_t)(k >> 8);
+    if (ax) *ax = k;
+    if (scan) {
+        g_key_break_pending = 1;
+        g_key_break_ax = (uint16_t)((((unsigned)(scan | 0x80)) << 8) | 0);
+        g_key_break_ms = now + (unsigned long)g_key_hold;
+    }
+    return 1;
+}
+
 /* Next raw keyboard event for the guest's INT 09h path, or 0 if none is due.
  * Real window input from the SDL/Win32 UI queue takes priority; scripted keys
- * follow their make/break timeline. */
+ * follow either the absolute SIMEARTH_KEY_SCRIPT timeline (when set) or the
+ * periodic SIMEARTH_KEYS list, with a make/break pair around each key. */
 int platform_next_key_event(uint16_t *ax)
 {
     parse_keys();
@@ -186,22 +277,29 @@ int platform_next_key_event(uint16_t *ax)
     }
     if (pop_raw_event(ax)) return 1;
     unsigned long now = host_elapsed_ms();
-    if (g_key_break_pending && now >= g_key_break_ms) {
+    if (g_key_break_pending) {
+        if (now < g_key_break_ms) return 0;
         g_key_break_pending = 0;
         if (ax) *ax = g_key_break_ax;
         return 1;
     }
-    if (!g_key_break_pending && g_key_i < g_key_n && now >= g_key_next_ms) {
+    if (g_key_ev_n > 0) {
+        if (g_key_ev_i >= g_key_ev_n) return 0;
+        if (now < g_key_ev[g_key_ev_i].ms) return 0;
+        uint16_t k = g_key_ev[g_key_ev_i].key;
+        if (trace_enabled())
+            trace_log("[INPUT] key %04X at %lu ms (script #%d)\n",
+                      k, now, g_key_ev_i);
+        g_key_ev_i++;
+        return emit_key_make(k, now, ax);
+    }
+    if (g_key_i < g_key_n && now >= g_key_next_ms) {
         uint16_t k = g_keys[g_key_i++];
-        uint8_t scan = (uint8_t)(k >> 8);
-        if (ax) *ax = k;
-        if (scan) {
-            g_key_break_pending = 1;
-            g_key_break_ax = (uint16_t)((((unsigned)(scan | 0x80)) << 8) | 0);
-            g_key_break_ms = now + (unsigned long)g_key_hold;
-        }
+        if (trace_enabled())
+            trace_log("[INPUT] key %04X at %lu ms (list #%d)\n",
+                      k, now, g_key_i - 1);
         g_key_next_ms = now + (unsigned long)g_key_period;
-        return 1;
+        return emit_key_make(k, now, ax);
     }
     return 0;
 }
@@ -230,10 +328,18 @@ void platform_mouse(int *x, int *y, int *buttons)
 #endif
     if (g_mouse_ev_n > 0 && !(g_real_mouse_seen)) {
         unsigned long now = host_elapsed_ms();
+        int idx = -1;
         for (int i = 0; i < g_mouse_ev_n; i++) {
             if (now >= g_mouse_ev[i].ms) {
                 mx = g_mouse_ev[i].x; my = g_mouse_ev[i].y; mb = g_mouse_ev[i].buttons;
+                idx = i;
             }
+        }
+        if (idx != g_mouse_log_idx) {
+            g_mouse_log_idx = idx;
+            if (idx >= 0 && trace_enabled())
+                trace_log("[INPUT] mouse %d,%d buttons=%d at %lu ms (script #%d)\n",
+                          mx, my, mb, now, idx);
         }
     }
     if (x) *x = mx;
@@ -550,6 +656,21 @@ void platform_ui_poll(CPU *cpu) { (void)cpu; }
 
 /* ---- watchdog / tick thread -------------------------------------------- */
 
+static void snap_script_poll(CPU *cpu)
+{
+    parse_snap_script();
+    if (g_snap_ev_n <= 0 || !cpu || !cpu->mem) return;
+    unsigned long now = host_elapsed_ms();
+    for (int i = 0; i < g_snap_ev_n; i++) {
+        if (!g_snap_ev[i].done && now >= g_snap_ev[i].ms) {
+            g_snap_ev[i].done = 1;
+            char path[256];
+            snprintf(path, sizeof path, "work/snap_%s.bmp", g_snap_ev[i].name);
+            video_snapshot(cpu, path);
+        }
+    }
+}
+
 #ifdef _WIN32
 static DWORD WINAPI tick_thread(LPVOID unused)
 #else
@@ -576,6 +697,7 @@ static void *tick_thread(void *unused)
                     video_snapshot(g_cpu, path);
                 }
             }
+            snap_script_poll(g_cpu);
         }
         platform_sleep_ms(25);
     }
