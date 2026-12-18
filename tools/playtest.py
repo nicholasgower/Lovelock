@@ -122,6 +122,17 @@ NEW_PLANET_EASY = (199, 91)
 NEW_PLANET_RANDOM = (137, 160)
 NEW_PLANET_GEOLOGIC = (220, 138)
 NEW_PLANET_BEGIN = (218, 308)
+NEW_PLANET_INTRO_DISMISS = (320, 260)
+# Save/Load file dialog controls (logical coordinates).
+SAVE_DIALOG_NAME = (300, 58)
+SAVE_DIALOG_SAVE = (388, 168)
+LOAD_DIALOG_ROW = (170, 160)
+LOAD_DIALOG_LOAD = (397, 157)
+# Left-panel controls that have no visible effect on the "No Game in
+# Progress" screen (verified against DOSBox 0.74-3; they only move the cursor).
+NO_GAME_NOOP_CONTROLS = {
+    "data_biomes", "data_cities", "data_life", "data_events", "clim_seaflow",
+}
 
 
 # ---------------------------------------------------------------------------
@@ -133,6 +144,18 @@ def click_events(t_ms: int, x: int, y: int, button: int = 1, hold: int = 100):
         f"{t_ms}:{x}:{y}:0",
         f"{t_ms + hold}:{x}:{y}:{button}",
         f"{t_ms + 2 * hold}:{x}:{y}:0",
+    ]
+
+
+def drag_events(t_ms: int, x0: int, y0: int, x1: int, y1: int,
+                press_hold: int = 100, drag_hold: int = 200,
+                release_hold: int = 200):
+    """Return mouse script pieces for a press-drag-release menu gesture."""
+    return [
+        f"{t_ms}:{x0}:{y0}:0",
+        f"{t_ms + press_hold}:{x0}:{y0}:1",
+        f"{t_ms + press_hold + drag_hold}:{x1}:{y1}:1",
+        f"{t_ms + press_hold + drag_hold + release_hold}:{x1}:{y1}:0",
     ]
 
 
@@ -251,11 +274,14 @@ class Run:
         return fragment in self.text
 
 
-def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None):
+def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
+                 prepare=None):
     run_dir = ROOT / "work" / "playtest" / name
     if run_dir.exists():
         shutil.rmtree(run_dir)
     (run_dir / "work").mkdir(parents=True)
+    if prepare is not None:
+        prepare(run_dir)
     env = os.environ.copy()
     env.update({
         "SIMEARTH_DIR": game_dir,
@@ -383,8 +409,12 @@ def scenario_view_icons(args, verbose):
     name = "view_icons"
     keys = keys_script([(1200, KEY_ENTER), (3000, KEY_ENTER)])
     mouse = ["0:600:340:0"]
-    snaps = [(3800, "base")]
-    t = 4200
+    # The default no-game view is already Geosphere/Globe, so first switch to
+    # Terrain and snapshot that as the baseline; every icon click then changes
+    # the visible view (including clicking Globe to return to the default).
+    mouse.extend(click_events(3600, 132, 300))
+    snaps = [(4700, "base")]
+    t = 5100
     spacing = 1150
     for idx, (label, x, y) in enumerate(BOTTOM_ICONS, 1):
         mouse.extend(click_events(t, x, y))
@@ -442,10 +472,16 @@ def scenario_left_controls(args, verbose):
             continue
         d = diff_pixels(prev, cur, (0, 60, 640, 350))
         left = diff_pixels(prev, cur, (0, 60, 90, 350))
-        c.note(f"{label:16s} ({x:2d},{y:3d}) diff={d:6d} left={left:5d}")
-        # Cursor movement alone changes only ~180 pixels in the left panel;
-        # require a real redraw/toggle response in the map/UI region.
-        c.need(d > 1500, f"control {label} had no visible effect (diff {d}, left {left})")
+        if label in NO_GAME_NOOP_CONTROLS:
+            # DOSBox also shows only the cursor change for these controls when
+            # no planet is loaded; verify they stay harmless no-ops.
+            c.note(f"{label:16s} ({x:2d},{y:3d}) diff={d:6d} left={left:5d} (no-game no-op)")
+            c.need(d < 1500, f"disabled control {label} unexpectedly redrew the map (diff {d})")
+        else:
+            c.note(f"{label:16s} ({x:2d},{y:3d}) diff={d:6d} left={left:5d}")
+            # Cursor movement alone changes only ~180 pixels in the left panel;
+            # require a real redraw/toggle response in the map/UI region.
+            c.need(d > 1500, f"control {label} had no visible effect (diff {d}, left {left})")
         c.need(run.has_input(f"mouse {x},{y} buttons=1"),
                f"mouse click on control {label} not delivered")
         prev = cur
@@ -494,12 +530,20 @@ def scenario_menu_titles(args, verbose):
     mouse = ["0:600:340:0"]
     snaps = [(3400, "base")]
     t = 3800
-    spacing = 1550
+    spacing = 2000
+    # Menus are press-hold dropdowns: press the title, snapshot while held,
+    # release on the title to close (matches DOSBox 0.74-3 reference).
     for label, x, y in MENU_TITLES:
-        mouse.extend(click_events(t, x, y))
-        snaps.append((t + 900, label))
-        keys.append((t + 1100, KEY_ENTER))
-        snaps.append((t + 1400, label + "_closed"))
+        mouse += [
+            f"{t}:{x}:{y}:0",
+            f"{t + 100}:{x}:{y}:1",
+        ]
+        snaps.append((t + 850, label))
+        mouse += [
+            f"{t + 1000}:{x}:{y}:0",
+            f"{t + 1150}:600:340:0",
+        ]
+        snaps.append((t + 1600, label + "_closed"))
         t += spacing
     run = run_scenario(name, keys_script(keys), mouse_script(mouse),
                        snaps_script(snaps), int(t / 1000) + 1,
@@ -520,12 +564,15 @@ def scenario_menu_titles(args, verbose):
         hs = opened.region_hash((0, 60, 640, 350))
         hashes.append(hs)
         c.note(f"{label:8s} open_diff={d_open:6d} closed_diff={d_closed:4d} hash={hs[:10]}")
-        c.need(d_open > 5000, f"menu title {label} did not open a visible panel (diff {d_open})")
-        c.need(d_closed < 300, f"Enter did not dismiss menu panel {label} (diff {d_closed})")
+        # Models/Graphs have compact dropdowns in no-game state (~2k/~1.1k
+        # pixels in DOSBox); the other four are larger.  All must be visible
+        # and distinct, and releasing the title must dismiss them.
+        c.need(d_open > 800, f"menu title {label} did not open a dropdown (diff {d_open})")
+        c.need(d_closed < 300, f"releasing menu title {label} did not close it (diff {d_closed})")
         c.need(run.has_input(f"mouse {x},8 buttons=1"),
-               f"mouse click on menu {label} not delivered")
+               f"mouse press on menu {label} not delivered")
     c.need(len(set(hashes)) == len(MENU_TITLES),
-           f"menu panels not all distinct ({len(set(hashes))}/{len(MENU_TITLES)})")
+           f"menu dropdowns not all distinct ({len(set(hashes))}/{len(MENU_TITLES)})")
     return c, run
 
 
@@ -564,117 +611,197 @@ def scenario_keyboard_events(args, verbose):
 
 
 def scenario_file_actions(args, verbose):
-    """Attempt File-menu driven new-game/save/load/quit flows.
-
-    Reference coordinates are the DOSBox 0.74-3 dropdown item positions
-    documented in docs/PLAYTEST.md.  With the current window/menu rendering
-    state these items do not activate in the recomp (clicking an item falls
-    through to the window underneath), so this scenario verifies no dispatch
-    miss/exception occurs and reports the observed status as BLOCKED rather
-    than failing the suite while the rendering/menu issue is open.
-    """
+    """Drive File -> New Planet through the copy-protection prompt to the
+    random-planet setup, intro and running simulation."""
     name = "file_actions"
     keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
     mouse = ["0:600:340:0"]
-    # File menu open then click New Planet at DOSBox reference position.
-    mouse.extend(click_events(3600, 10, 8))
-    mouse.extend(click_events(4400, *FILE_NEW_PLANET))
-    # Then try representative Save/Load/Quit item positions after reopening.
+    mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    mouse.extend(click_events(5500, *DLG_CONTINUE))
+    mouse.extend(click_events(6300, *NEW_PLANET_EASY))
+    mouse.extend(click_events(7100, *NEW_PLANET_RANDOM))
+    mouse.extend(click_events(8400, *NEW_PLANET_GEOLOGIC))
+    mouse.extend(click_events(9300, *NEW_PLANET_BEGIN))
+    mouse.extend(click_events(10900, *NEW_PLANET_INTRO_DISMISS))
     snaps = snaps_script([
         (3200, "base"),
-        (4200, "file_open"),
-        (5400, "new_planet"),
+        (5000, "question"),
+        (6100, "setup"),
+        (7700, "dialog"),
+        (9050, "geologic"),
+        (10450, "intro"),
+        (12500, "sim1"),
+        (14500, "sim2"),
     ])
-    run = run_scenario(name, keys, mouse_script(mouse), snaps, 7, args.exe, args.game_dir)
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 16,
+                       args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
-    base = run.snap("base")
-    opened = run.snap("file_open")
-    newp = run.snap("new_planet")
-    if base and opened:
-        c.need(diff_pixels(base, opened, (0, 60, 640, 350)) > 5000,
-               "File title click did not display a menu/help panel")
-    blocked = []
-    # Did the New Planet action happen?  On a working menu the copy-protection
-    # question dialog / New Planet setup window would appear; currently the
-    # screen instead flips the map window into zoomed terrain (title-bar click
-    # fall-through) and no dialog/game starts.
-    log_has_crash = bool(re.findall(r"\[disp\]\s+(?:ovl\d+\s+)?MISS", run.text))
-    if log_has_crash:
-        c.need(False, "dispatch miss during File menu attempt")
-    if newp and base:
-        c.note("File->New Planet reference click produced screen diff "
-               f"{diff_pixels(opened, newp, (0, 60, 640, 350))} (no dialog/log signal)")
-    blocked.append("File->New Planet: menu item reference click does not activate dialog")
-    blocked.append("Save/Load/Save As/Quit: same File dropdown activation blocker")
-    c.note("BLOCKED: " + "; ".join(blocked))
-    return c, run, blocked
+    c.need(run.has_input("mouse 50,29 buttons=1"),
+           "File -> New Planet drag was not delivered")
+    c.need(run.has_input("mouse 374,153 buttons=1"),
+           "copy-protection Continue click was not delivered")
+    c.need("[COPYPROT]" in run.text and "auto-answer" in run.text,
+           "copy-protection prompt was not auto-answered")
+    names = ["base", "question", "setup", "dialog", "geologic", "intro", "sim1", "sim2"]
+    frames = {n: run.snap(n) for n in names}
+    c.need(all(f is not None for f in frames.values()),
+           "missing snapshot in New Planet flow: " +
+           ", ".join(n for n, f in frames.items() if f is None))
+    if all(f is not None for f in frames.values()):
+        base, question = frames["base"], frames["question"]
+        setup, dialog = frames["setup"], frames["dialog"]
+        geologic, intro = frames["geologic"], frames["intro"]
+        sim1, sim2 = frames["sim1"], frames["sim2"]
+        d_q = diff_pixels(base, question, (0, 60, 640, 350))
+        d_setup = diff_pixels(question, setup, (0, 60, 640, 350))
+        d_dialog = diff_pixels(setup, dialog, (0, 60, 640, 350))
+        d_geo = diff_pixels(dialog, geologic, (0, 60, 640, 350))
+        d_intro = diff_pixels(geologic, intro, (0, 60, 640, 350))
+        d_sim = diff_pixels(intro, sim1, (0, 60, 640, 350))
+        d_adv = diff_pixels(sim1, sim2, (0, 60, 640, 350))
+        c.note(f"copy-protection dialog diff {d_q}")
+        c.note(f"New Planet setup diff {d_setup}; name/time dialog diff {d_dialog}")
+        c.note(f"time-scale choice diff {d_geo}; intro diff {d_intro}")
+        c.note(f"intro->simulation diff {d_sim}; sim advance diff {d_adv}")
+        c.need(d_q > 1000, f"copy-protection dialog did not appear (diff {d_q})")
+        c.need(d_setup > 5000, f"New Planet setup window did not appear (diff {d_setup})")
+        c.need(d_dialog > 5000, f"random-planet name/time dialog did not appear (diff {d_dialog})")
+        c.need(d_geo > 100, f"Geologic time-scale click did nothing (diff {d_geo})")
+        c.need(d_sim > 5000, f"simulation did not start after Begin/intro (diff {d_sim})")
+        c.need(d_adv > 100, f"simulation clock/map did not advance after start (diff {d_adv})")
+        colors, nonblack = sim1.stats()
+        c.note(f"simulation frame: colours={colors} nonblack={nonblack}")
+        c.need(colors >= 8, f"too few colours in simulation frame ({colors})")
+    return c, run
 
 
 def scenario_dos_exit_attempt(args, verbose):
-    """Attempt File->Quit (clean DOS exit) via reference coordinates."""
+    """File -> Quit exits through the guest DOS INT 21h/AH=4Ch path (code 0)."""
     name = "dos_exit_attempt"
     keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
     mouse = ["0:600:340:0"]
-    mouse.extend(click_events(3600, 10, 8))
-    mouse.extend(click_events(4400, *FILE_QUIT))
-    snaps = snaps_script([(3200, "base"), (5400, "after_quit")])
-    run = run_scenario(name, keys, mouse_script(mouse), snaps, 5, args.exe, args.game_dir)
+    mouse.extend(drag_events(3600, 10, 8, *FILE_QUIT))
+    snaps = snaps_script([(3200, "base")])
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 7,
+                       args.exe, args.game_dir)
     c = Checker(name, verbose)
-    common_boot_checks(c, run, expect_rc=(0, 3))
-    c.need(run.rc != 0 or "terminated via DOS exit code" in run.text,
-           "exit code 0 without DOS terminate message")
-    if run.rc == 0 and "terminated via DOS exit code" in run.text:
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(run.rc == 0, f"File -> Quit did not exit cleanly (rc {run.rc})")
+    c.need("terminated via DOS exit code 0" in run.text,
+           "missing clean DOS exit message after File -> Quit")
+    c.need(run.has_input("mouse 50,122 buttons=1"),
+           "File -> Quit drag was not delivered")
+    if run.rc == 0 and "terminated via DOS exit code 0" in run.text:
         c.note("File->Quit worked; clean DOS exit path verified")
-        blocked = []
-    else:
-        c.note("BLOCKED: File->Quit reference click did not terminate the guest "
-               "(still alive -> watchdog exit 3); clean DOS exit path unreachable")
-        blocked = ["File->Quit: menu item reference click does not activate"]
-    return c, run, blocked
-
+    return c, run
 
 
 def scenario_save_load_attempts(args, verbose):
-    """Attempt File->Load and File->Save through reference menu coordinates."""
-    keys = keys_script([(1200, KEY_ENTER), (2300, KEY_ENTER)])
-    results = []
-    blocked = []
-    for label, evs, item_xy in [
-        ("load_attempt", [FILE_LOAD], FILE_LOAD),
-        ("save_attempt", [FILE_SAVE], FILE_SAVE),
-    ]:
-        name = "file_" + label
-        mouse = ["0:600:340:0"]
-        mouse.extend(click_events(3400, 10, 8))
-        mouse.extend(click_events(4100, *item_xy))
-        snaps = snaps_script([(3200, "base"), (4800, "after")])
-        run = run_scenario(name, keys, mouse_script(mouse), snaps, 6,
-                           args.exe, args.game_dir)
-        c = Checker(name, verbose)
-        common_boot_checks(c, run)
-        before = run.snap("base")
-        after = run.snap("after")
-        d = diff_pixels(before, after, (0, 60, 640, 350)) if before and after else -1
-        cut = run.text.find("[INPUT] mouse 10,8")
-        post = run.text[cut:] if cut >= 0 else ""
-        has_file_op = bool(re.search(r"\[DOS\] (?:create|open) '", post))
-        c.note(f"{label}: screen diff={d} dos_file_op={has_file_op}")
-        if not has_file_op:
-            blocked.append(f"File->{label.split('_')[0].title()}: menu item reference click "
-                           "produced no dialog / DOS file operation")
-        results.append((c, run))
-    # merge checks/notes from both sub-runs
+    """Save a newly started random world via File -> Save Planet, then load
+    that file in a second process through File -> Load Planet."""
+    # Phase 1: New Planet -> Easy/Random/Geologic -> run -> save as "test".
+    save_name = "save_load_attempts_save"
+    save_keys = keys_script([
+        (1200, KEY_ENTER), (2400, KEY_ENTER),
+        (15600, "1474"), (16000, "1265"), (16400, "1f73"), (16800, "1474"),
+    ])
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    mouse.extend(click_events(5500, *DLG_CONTINUE))
+    mouse.extend(click_events(6300, *NEW_PLANET_EASY))
+    mouse.extend(click_events(7100, *NEW_PLANET_RANDOM))
+    mouse.extend(click_events(8400, *NEW_PLANET_GEOLOGIC))
+    mouse.extend(click_events(9300, *NEW_PLANET_BEGIN))
+    mouse.extend(click_events(10900, *NEW_PLANET_INTRO_DISMISS))
+    mouse.extend(drag_events(12800, 10, 8, 50, 55))  # File -> Save Planet
+    mouse.extend(click_events(15000, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(17700, *SAVE_DIALOG_SAVE))
+    save_snaps = snaps_script([
+        (3200, "base"),
+        (5000, "question"),
+        (6100, "setup"),
+        (14800, "save_dialog"),
+        (17400, "typed"),
+        (19800, "saved"),
+    ])
+    run_save = run_scenario(save_name, save_keys, mouse_script(mouse),
+                            save_snaps, 22, args.exe, args.game_dir)
+    c_save = Checker("save_load_attempts/save", verbose)
+    common_boot_checks(c_save, run_save)
+    for frag in ("mouse 50,55 buttons=1", "mouse 300,58 buttons=1",
+                 "key 1474", "mouse 388,168 buttons=1"):
+        c_save.need(run_save.has_input(frag), f"save input not delivered: {frag}")
+    save_dialog = run_save.snap("save_dialog")
+    base_save = run_save.snap("base")
+    if save_dialog and base_save:
+        d = diff_pixels(base_save, save_dialog, (0, 60, 640, 350))
+        c_save.note(f"save dialog diff {d}")
+        c_save.need(d > 5000, f"Save Planet dialog did not appear (diff {d})")
+    else:
+        c_save.need(False, "missing save dialog snapshots")
+    save_path = run_save.run_dir / "test.pla"
+    size = save_path.stat().st_size if save_path.is_file() else -1
+    c_save.note(f"saved file {save_path.name}: {size} bytes")
+    c_save.need(size > 40960,
+                f"Save Planet did not create complete test.pla (size {size})")
+    c_save.note(f"save run: {run_save.run_dir / 'run.log'}")
+
     merged = Checker("save_load_attempts", verbose)
-    for c, run in results:
-        merged.failures.extend(c.failures)
-        merged.notes.extend(c.notes)
-    if blocked:
-        merged.note("BLOCKED: " + "; ".join(blocked))
-    return merged, results[0][1], blocked
+    merged.failures.extend(c_save.failures)
+    merged.notes.extend(c_save.notes)
+    if not save_path.is_file():
+        return merged, run_save
 
-
-
+    # Phase 2: copy test.pla into a fresh run dir and Load Planet it.
+    load_name = "save_load_attempts_load"
+    load_keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse_load = ["0:600:340:0"]
+    mouse_load.extend(drag_events(3600, 10, 8, *FILE_LOAD))
+    mouse_load.extend(click_events(5600, *DLG_CONTINUE))
+    mouse_load.extend(click_events(6600, *LOAD_DIALOG_ROW))
+    mouse_load.extend(click_events(7400, *LOAD_DIALOG_LOAD))
+    load_snaps = snaps_script([
+        (3200, "base"),
+        (5000, "question"),
+        (6300, "load_dialog"),
+        (8100, "loaded"),
+        (9900, "advanced"),
+    ])
+    run_load = run_scenario(
+        load_name, load_keys, mouse_script(mouse_load), load_snaps, 11,
+        args.exe, args.game_dir,
+        prepare=lambda d: shutil.copy2(save_path, d / "test.pla"))
+    c_load = Checker("save_load_attempts/load", verbose)
+    common_boot_checks(c_load, run_load)
+    for frag in ("mouse 50,42 buttons=1", "mouse 374,153 buttons=1",
+                 "mouse 170,160 buttons=1", "mouse 397,157 buttons=1"):
+        c_load.need(run_load.has_input(frag), f"load input not delivered: {frag}")
+    c_load.need("[COPYPROT]" in run_load.text and "auto-answer" in run_load.text,
+                "load copy-protection prompt was not auto-answered")
+    c_load.need(bool(re.search(r"\[DOS\] open '[^']*TEST\.pla' mode=0 -> ok",
+                               run_load.text, re.I)),
+                "Load Planet did not open TEST.pla")
+    frames = {n: run_load.snap(n) for n in ("base", "load_dialog", "loaded", "advanced")}
+    c_load.need(all(f is not None for f in frames.values()),
+                "missing snapshot in Load Planet flow: " +
+                ", ".join(n for n, f in frames.items() if f is None))
+    if all(f is not None for f in frames.values()):
+        base = frames["base"]
+        dlg = frames["load_dialog"]
+        loaded = frames["loaded"]
+        adv = frames["advanced"]
+        d_dlg = diff_pixels(base, dlg, (0, 60, 640, 350))
+        d_load = diff_pixels(dlg, loaded, (0, 60, 640, 350))
+        d_adv = diff_pixels(loaded, adv, (0, 60, 640, 350))
+        c_load.note(f"load dialog diff {d_dlg}; loaded diff {d_load}; advance diff {d_adv}")
+        c_load.need(d_dlg > 1000, f"Load Planet dialog did not appear (diff {d_dlg})")
+        c_load.need(d_load > 5000, f"loaded planet screen did not replace dialog (diff {d_load})")
+        c_load.need(d_adv > 100, f"loaded simulation did not continue advancing (diff {d_adv})")
+    c_load.note(f"load run: {run_load.run_dir / 'run.log'}")
+    merged.failures.extend(c_load.failures)
+    merged.notes.extend(c_load.notes)
+    return merged, run_load
 def scenario_titlebar_zoom(args, verbose):
     """Clicking the Earth/Map window title bar switches to the zoomed view."""
     name = "titlebar_zoom"
