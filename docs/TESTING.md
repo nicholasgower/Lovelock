@@ -35,7 +35,7 @@ Latest results:
 | Real-window smoke (`tools/real_window_smoke.py`) | 4/4 scenarios pass on Win32 GDI (MSVC Release) and MSYS2 SDL2 builds, 63 responsiveness probes per build, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0 (details below) |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~32 s each): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
 | Playtest (`tools/playtest.py`) | 17 scenarios, 0 failures in ~56 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
-| Audio tests (`tools/audio_test.py`) | 14 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; plus 20 offline synthesis checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; WAVs in `work/audio_tests/synth_*.wav`) |
+| Audio tests (`tools/audio_test.py`) | 15 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, and a scale-4 case confirms 4x fast-forward; plus 25 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
@@ -68,8 +68,12 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   find-next (DTA records), memory allocation/resize, console, vectors,
   date/time, version, exit; writes/deletes stay in the process cwd and never
   touch the original game directory.
-- Keyboard scripted input, mouse callback `INT 33h AX=0Ch`, guest timer IRQ
-  `1692:05F0` at 18.2 Hz, PC speaker PIT ch2/port 61 init.
+- Keyboard scripted input, mouse callback `INT 33h AX=0Ch`, guest timer IRQ:
+  PIT channel 0 divisor programming is tracked (BIOS default 18.2 Hz; sound
+  drivers reprogram to divisor `0x4800` = 64.73 Hz and the in-guest `0x4800`
+  carry chains to `1692:05F0` at ~18.2 Hz, restoring normal music tempo at
+  `SIMEARTH_TIME_SCALE=1` and consistent 4x fast-forward at scale 4);
+  PC speaker PIT ch2/port 61 init.
 - Menu press-drag-release dropdowns, titlebar zoom, right-side Edit/Globe/Info,
   bottom view icons, no-game left controls (active controls redraw; the
   no-game no-op set matches DOSBox).

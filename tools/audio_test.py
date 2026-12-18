@@ -82,8 +82,14 @@ def parse_ports(text: str):
     }
 
 
+def parse_timer_dispatches(text: str):
+    m = re.search(r"\[IRQ\] timer_dispatches=(\d+)", text)
+    return int(m.group(1)) if m else None
+
+
 def check_run(sound: str, kind: str, isr: str | None,
-              covox_base: str | None, text: str, rc: int):
+              covox_base: str | None, text: str, rc: int,
+              seconds: int = 2, time_scale: int = 1):
     fails = []
     if rc != 3:
         fails.append(f"exit code {rc}, expected watchdog 3")
@@ -138,6 +144,34 @@ def check_run(sound: str, kind: str, isr: str | None,
                       ports["adlib_w"] == 0 and ports["covox_w"] == 0)
             if not ok:
                 fails.append(f"port model mismatch: {ports}")
+    # PIT channel 0 / INT 08h scheduling: sound drivers reprogram channel 0 to
+    # divisor 0x4800 (~64.7 Hz) and chain to the old 18.2 Hz timer hook on a
+    # 0x4800 carry; mode N leaves the BIOS default 18.2 Hz rate alone.
+    has_sound_driver = kind in ("pit", "adlib", "covox", "tandy")
+    if has_sound_driver:
+        if "[PIT] ch0 divisor=18432" not in text:
+            fails.append("sound driver did not program PIT0 divisor 0x4800")
+        expected = 64.73 * seconds * time_scale
+    else:
+        if "[PIT] ch0 divisor=18432" in text:
+            fails.append("silent mode N changed PIT0 from the BIOS rate")
+        expected = 18.2065 * seconds * time_scale
+    dispatches = parse_timer_dispatches(text)
+    if dispatches is None:
+        fails.append("missing timer_dispatches report")
+    else:
+        # Lower bound catches the old bug of dispatching at the fixed BIOS
+        # 18.2 Hz rate when a sound driver programmed PIT0 to 64.7 Hz.  The
+        # upper bound is loose because headless trace/watchdog teardown runs
+        # while the main thread is still dispatching timer ticks.
+        low = (0.45 if has_sound_driver else 0.65) * expected
+        high = (2.0 if has_sound_driver else 1.5) * expected
+        if not (low <= dispatches <= high):
+            fails.append(
+                f"timer_dispatches={dispatches} outside expected ~{expected:.0f} "
+                f"({low:.0f}..{high:.0f}, PIT0 rate "
+                f"{64.73 if has_sound_driver else 18.2065:.2f} Hz "
+                f"x {seconds}s x {time_scale})")
     return fails
 
 
@@ -157,10 +191,40 @@ def run_case(exe: Path, game: Path, sound: str, kind: str, isr: str | None,
                              cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
                              env=env)
     text = read_log(log)
-    fails = check_run(sound, kind, isr, covox_base, text, rc)
+    fails = check_run(sound, kind, isr, covox_base, text, rc, seconds)
     if verbose or fails:
         for line in text.splitlines():
             if any(k in line for k in ("[AUDIO]", "[PIT]", "[disp] 22C9",
+                                       "Bad sound", "unhandled")):
+                print(f"    {line}")
+    return fails
+
+
+def run_scale_case(exe: Path, game: Path, sound: str, kind: str,
+                   isr: str | None, covox_base: str | None, seconds: int,
+                   time_scale: int, verbose: bool):
+    """Run a live sound-mode case with SIMEARTH_TIME_SCALE set and validate
+    that the PIT0/INT08 rate scales consistently with the guest clock."""
+    tag = f"scale{time_scale}_{ord(sound):02X}"
+    d = ROOT / "work" / "audio_tests" / f"case_{tag}"
+    log = ROOT / "work" / "audio_tests" / f"log_{tag}.txt"
+    make_game_dir(d, game, sound)
+    env = os.environ.copy()
+    env.update({
+        "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
+        "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
+        "SIMEARTH_TIME_SCALE": str(time_scale),
+    })
+    with open(log, "wb") as lf:
+        rc = subprocess.call([str(exe), "--game-dir", str(d)],
+                             cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
+                             env=env)
+    text = read_log(log)
+    fails = check_run(sound, kind, isr, covox_base, text, rc,
+                      seconds, time_scale)
+    if verbose or fails:
+        for line in text.splitlines():
+            if any(k in line for k in ("[AUDIO]", "[PIT] ch0", "[IRQ]",
                                        "Bad sound", "unhandled")):
                 print(f"    {line}")
     return fails
@@ -318,6 +382,18 @@ def main() -> int:
         fails = run_invalid(exe, game, sound, args.seconds, args.verbose)
         ran += 1
         print(f"{'PASS' if not fails else 'FAIL'} Sound Mode {sound} (invalid, rejected)")
+        for f in fails:
+            print("    FAIL:", f)
+        failures += len(fails)
+
+    if only is None or "I" in only:
+        # Focused normal-speed scheduling regression: scale 4 must be a clean
+        # ~4x fast-forward of the sound timer (1 s keeps the driver active).
+        fails = run_scale_case(exe, game, "I", "pit", "22C9:0473", None,
+                               1, 4, args.verbose)
+        ran += 1
+        print(f"{'PASS' if not fails else 'FAIL'} Sound Mode I "
+              f"(TIME_SCALE=4 fast-forward PIT0/INT08 rate)")
         for f in fails:
             print("    FAIL:", f)
         failures += len(fails)

@@ -217,17 +217,45 @@ engine below full scale (the existing speaker square stays at amplitude 4500).
 a synth-queue line when sound-card ports were touched:
 
 ```
-[AUDIO] ports: adlib=496/20538(cA0) covox=0/0@0000 tandy=0(last=00)
-[AUDIO] synth: events=496 dropped=0
+[AUDIO] ports: adlib=576/23818(cA0) covox=0/0@0000 tandy=0(last=00)
+[AUDIO] synth: events=576 dropped=0
 ```
 
-Representative 2-second runs (see `tools/audio_test.py`) show:
-mode `I`: PIT `port61=23`, `ch2 divisor=4096`, timer dispatches to
-`22C9:0473`; mode `N`: no sound ports and no sound ISR; `A`/`B`: AdLib
-writes/reads > 0, timer dispatches to `22C9:0596` (496 writes, 20,538 reads);
-`C`: Covox writes/reads 108/108 at base `0220`, timer dispatches to
-`22C9:06F8`; `T`: Tandy writes 45, timer dispatches to `22C9:0840`; no queue
-events dropped.
+Representative 2-second runs at normal speed (see `tools/audio_test.py`)
+show: mode `I`: PIT `port61=23`, `ch2 divisor=4096`, PIT0 `divisor=18432`
+(64.73 Hz), timer dispatches to `22C9:0473` (~127 dispatches; 14 ch2
+note/divisor writes); mode `N`: no sound ports/ISR and BIOS PIT0 rate
+(36 dispatches); `A`/`B`: AdLib writes/reads > 0, timer dispatches to
+`22C9:0596` (576 writes, 23,818 reads); `C`: Covox writes/reads 236/236 at
+base `0220`, timer dispatches to `22C9:06F8`; `T`: Tandy writes 141, timer
+dispatches to `22C9:0840`; no queue events dropped.
+
+### PIT channel 0 / music timer scheduling fix (normal speed vs `TIME_SCALE`)
+
+Root cause of the normal-speed music tempo bug: all four sound drivers
+reprogram PIT channel 0 to divisor `0x4800` (`1193182 / 18432 = 64.73 Hz`)
+and only chain to the previous 18.2 Hz game timer hook (`1692:05F0`) when
+their `cs:[0x26]` accumulator (incremented by `0x4800` each ISR tick)
+carries (about every 3.555 ticks = 18.2 Hz).  `runtime16.c` previously
+ignored the channel 0 divisor and always dispatched INT 08h from the fixed
+18.2 Hz `vga_ticks()` clock, so at normal speed the sound/music ISR ran
+3.55x too slowly (notes stretched/missing, and the game timer hook slowed
+the same way).  Setting the test accelerator `SIMEARTH_TIME_SCALE=4`
+multiplied 18.2 Hz by 4 (~72.8 Hz, close to 64.73 Hz), which accidentally
+made music sound nearly right while speeding everything up.
+
+Fix (`src/recomp/pit_timer.h`, `src/recomp/runtime16.c`): model PIT channel
+0 divisor programming (`0x43` control words and `0x40` lobyte/hibyte count
+writes) with a monotonic-microsecond fractional phase accumulator
+(`PitTimer`).  Default divisor 0/65536 gives the BIOS 18.2065 Hz; after the
+sound driver writes `0x36`, `0x40=0x00`, `0x40=0x48` INT 08h is dispatched
+at 64.73 Hz, so the in-guest `0x4800` carry restores the 18.2 Hz game hook.
+The debug trace logs `[PIT] ch0 divisor=... rate=... Hz`.  Restoring divisor
+0/65536 (sound reset) returns to 18.2065 Hz.  `SIMEARTH_TIME_SCALE=N` now
+scales the whole PIT0 clock consistently (`N=1` normal tempo, `N=4` clean
+4x fast-forward for tests).  Timer catch-up remains bounded (~4 BIOS ticks
+/ 220 ms at normal speed) and queue event draining/audio synthesis are
+unchanged.
 
 ### Test helper and deterministic offline checks
 
@@ -235,20 +263,37 @@ events dropped.
 install under `work/audio_tests/`, writes `SIMEARTH.CFG` `Display Mode: E` +
 `Sound Mode: <letter>` (never modifying the original files), and runs the
 recompiled executable headlessly.  It covers upper- and lower-case accepted
-letters and invalid letters, and additionally compiles `tools/audio_unit.c`
-against `src/recomp/audio.c` with `AUDIO_OFFLINE_TEST` (MSVC via the same
-`vcvars64.bat` discovery as `scripts/build.ps1`, or gcc fallback) and runs it.
-The offline harness calls `audio_sound_port_out8()`/`audio_set_speaker()` and
-`audio_offline_render()` directly, checks sample buffers, and writes WAVs under
+letters and invalid letters, asserts that Sound Modes I/A/B/C/T program PIT
+channel 0 to divisor `18432` while mode N keeps the 18.2 Hz BIOS rate, and
+checks the live `[IRQ] timer_dispatches` count against the expected
+64.73 Hz (sound) / 18.21 Hz (silent) rate.  A focused `TIME_SCALE=4`
+case checks that scale 4 remains a consistent fast-forward of the sound
+timer.  The suite additionally compiles `tools/audio_unit.c` against
+`src/recomp/audio.c` and `src/recomp/pit_timer.h` with `AUDIO_OFFLINE_TEST`
+(MSVC via the same `vcvars64.bat` discovery as `scripts/build.ps1`, or gcc
+fallback) and runs it.  The offline harness calls
+`audio_sound_port_out8()`/`audio_set_speaker()` and `audio_offline_render()`
+directly, checks sample buffers, and writes WAVs under
 `work/audio_tests/synth_*.wav` (`synth_speaker_i.wav`, `synth_opl2_ab.wav`,
 `synth_opl2_pure.wav`, `synth_ay_covox.wav`, `synth_ay_noise.wav`,
-`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It currently verifies 20 checks:
-speaker I tone pitch/non-silence and off silence; silent mode N all-zero output;
-OPL2 non-silent FM tone/no clipping/key-off release/pure-carrier ~440 Hz pitch
-and deterministic replay; AY register readback, tone ~440 Hz, noise, amplitude
-mute; Tandy tone ~440 Hz, noise, volume-15 mute; and pairwise mode-distinct
-buffer hashes across speaker/OPL2/AY/Tandy.  Use `--no-unit` to skip the
-offline harness or `--verbose` to show every offline PASS line.
+`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It currently verifies 25
+checks: speaker I tone pitch/non-silence and off silence; silent mode N
+all-zero output; OPL2 non-silent FM tone/no clipping/key-off release/pure-
+carrier ~440 Hz pitch and deterministic replay; AY register readback, tone
+~440 Hz, noise, amplitude mute; Tandy tone ~440 Hz, noise, volume-15 mute;
+pairwise mode-distinct buffer hashes; and five deterministic PIT0 scheduler
+checks (default 18.2 Hz, 0x4800 64.73 Hz, 0x4800 carry chaining ~18.2 Hz,
+divisor-change continuity, and scale-4 = 4x scale-1 ticks).  Use
+`--no-unit` to skip the offline harness or `--verbose` to show every
+offline PASS line.
+
+Scale 1 vs 4 trace evidence (1 s headless Sound Mode I runs, `[disp]`
+counts): scale 1 sound ISR `22C9:0473` ~62 ticks and chained game hook
+`1692:05F0` ~17 ticks (`[PIT] ch0 divisor=18432, rate=64.73 Hz`);
+scale 4 sound ISR ~251 ticks and chained game hook ~73 ticks (~4x).
+Before the fix, Sound Mode I dispatched only ~18 ticks/s at scale 1 and
+the game hook only ~5 ticks/s (sound ISR ~3.55x slow); scale 4 accidentally
+ran ~73 ticks/s.  Mode N stays at BIOS 18.2 Hz (36 ticks in 2 s) at scale 1.
 
 ## 4. Test commands and results (2026-12-18, this worktree)
 
@@ -265,12 +310,16 @@ Results:
 - `tools/lift_simearth.py`: 1,386 functions (1,088 resident + 298 overlay),
   19 chunks, 0 lift errors, 78 thunks, 7 unresolved stubs.
 - `scripts\build.ps1 -Release`: succeeds (`built build\simearth_recomp.exe`).
-- `tools/audio_test.py`: **14 live cases, 0 failures** — `I/i`, `N/n`, `A/a`,
+- `tools/audio_test.py`: **15 live cases, 0 failures** — `I/i`, `N/n`, `A/a`,
   `B/b`, `C/c`, `T/t` accepted and initialized, `D`/`x` rejected with
-  `Bad sound mode in configuration file`; no dispatch misses, unhandled
-  INT/port logs, guest runtime errors or stack overflows in any case.  Also
-  **20 offline synthesis checks, 0 failures** (compiled `tools/audio_unit.c`
-  against `audio.c` with `AUDIO_OFFLINE_TEST`); see section 3.
+  `Bad sound mode in configuration file`, plus the `TIME_SCALE=4`
+  fast-forward PIT0/INT08 rate case; no dispatch misses, unhandled
+  INT/port logs, guest runtime errors or stack overflows in any case; sound
+  modes log `[PIT] ch0 divisor=18432`, mode N keeps BIOS 18.2 Hz, and
+  `[IRQ] timer_dispatches` matches the expected 64.73 Hz (or 18.21 Hz silent)
+  rate (scale 1: ~127 dispatches/2 s, scale 4: ~4x).  Also **25 offline
+  synthesis/scheduler checks, 0 failures** (compiled `tools/audio_unit.c`
+  against `audio.c` + `pit_timer.h` with `AUDIO_OFFLINE_TEST`); see section 3.
 - `tools/smoke_test.py` (default Sound Mode `I`): `SMOKE OK`, exit 3
   watchdog, 640x350 BMP, 13 colours, 5,265 nonblack samples, 0 misses.
 - `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with
