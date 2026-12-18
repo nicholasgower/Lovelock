@@ -81,5 +81,9 @@ showed the "no-op" left controls are expected on the no-game screen).
   dispatched from `timer_irq_poll`; observed input polls INT 16h/33h).
 - Deterministic save/state differential and whole-frame conformance threshold
   (no-game terrain is randomized; static chrome matches strongly).
-- Public CI cannot lift/build/smoke without user-supplied game files; local
-  fresh-clone verification is documented instead.
+- Public CI cannot lift/build/smoke without user-supplied game files.  Hosted
+  `repo-hygiene.yml` runs game-free syntax, lift-table/video selftests, audit
+  and packaging dry run; `scripts/verify_release.ps1`,
+  `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
+  `release-verify-selfhosted.yml` document/implement local or self-hosted full
+  verification with user-supplied game files (version 0.3.0, no public tag).

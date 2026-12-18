@@ -134,6 +134,34 @@ See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md` and `docs/TESTING.md` for
 scenario details, real-window input/save/load/resize/close results, and
 limits.
 
+### Release verification and packaging
+
+Version `0.3.0` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
+verification script for local checkouts with user-supplied game files:
+
+```powershell
+# lift -> Release build -> repo audit -> headless smoke (+ optional full tests)
+powershell -ExecutionPolicy Bypass -File scripts\verify_release.ps1 `
+  --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+# same via environment variable
+$env:SIMEARTH_DIR = "C:\path\to\SimEarth"
+powershell -ExecutionPolicy Bypass -File scripts\verify_release.ps1 --full-tests
+
+# inspect / build a clean source-only release zip under out/release/
+powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1 --dry-run
+powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
+```
+
+Release artifacts contain only tracked project source/docs/tooling (no game
+data, generated `src/recomp/gen`, `work/`, build outputs or compiled binaries),
+because game files and lifted output are derivative/user-supplied.  GitHub
+hosted CI (`repo-hygiene.yml`) runs game-free syntax/audit/unit/selftest and a
+packaging dry run; full lift/build/smoke verification runs locally or through
+the manual self-hosted workflow `.github/workflows/release-verify-selfhosted.yml`
+with a game dir on the runner.  Fresh-clone steps, versioning/tagging,
+artifact contents, the release checklist and hosted-CI limitations are in
+[docs/RELEASE.md](docs/RELEASE.md).
+
 ## What the recon/lift found
 
 - `SIMEARTH.EXE`: MZ header 0x5200 bytes, 5,115 relocations, entry `29D9:035F`
@@ -172,6 +200,7 @@ SimEarthRecomp/
     AUDIO.md               sound-mode letters, ports, driver ISR audit
     STATUS.md              current completion snapshot / open items
     RECON.md               initial binary recon and open questions
+    RELEASE.md             release verification, packaging, checklist, CI limits
     ROADMAP.md             full recomp plan, phase gates, precedents, risks
   analysis/
     lift_misses.txt        tracked promoted dispatch-miss seeds (reproducible lift)
@@ -191,6 +220,8 @@ SimEarthRecomp/
     test_lift_tables.py    unit check for overlay jump-table discovery
   scripts/
     build.ps1              MSVC command-line build (Release optional)
+    verify_release.ps1     lift/build/audit/smoke (+full/desktop tests/package) gate
+    package_release.ps1    clean source-only release zip + sha256 + manifest
   src/
     main.c                 host harness, scripted input, watchdog/snapshots
     recomp/cpu.c/.h        CPU state and 1 MB guest memory helpers

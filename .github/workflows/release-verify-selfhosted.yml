@@ -1,0 +1,119 @@
+name: release-verify-selfhosted
+
+# Manual full release verification on a self-hosted Windows runner that owns
+# the user-supplied SimEarth DOS files.  GitHub-hosted runners cannot run this:
+# the game files are copyrighted and cannot be committed, uploaded as workflow
+# artifacts, or bundled into the repository.  The workflow never asks for
+# secrets and never copies game files out of the runner's game directory.
+#
+# Runner prerequisites (configured outside the repository):
+#   - Windows runner with label "windows" and MSVC build tools
+#   - py -3.14 with capstone/unicorn (or PYTHON env)
+#   - pcrecomp checkout (PCRECOMP_HOME env or pcrecomp_dir input)
+#   - original SimEarth DOS files in a directory outside the checkout
+#     (SIMEARTH_DIR env or game_dir input)
+#   - optional: MSYS2 gcc for the video selftest, interactive desktop + DOSBox
+#     0.74-3 for desktop_tests
+#
+# See docs/RELEASE.md for the local equivalent and release checklist.
+on:
+  workflow_dispatch:
+    inputs:
+      game_dir:
+        description: "Path to user-supplied SimEarth DOS files on the runner (blank uses SIMEARTH_DIR)"
+        required: false
+        default: ""
+        type: string
+      pcrecomp_dir:
+        description: "Path to pcrecomp checkout on the runner (blank uses PCRECOMP_HOME)"
+        required: false
+        default: ""
+        type: string
+      full_tests:
+        description: "Run full headless suites (playtest, audio, mode, error/config, video, lift tables)"
+        required: false
+        default: false
+        type: boolean
+      desktop_tests:
+        description: "Run interactive real-window/DOSBox tests (needs desktop + DOSBox)"
+        required: false
+        default: false
+        type: boolean
+      package:
+        description: "Create and upload the source-only release zip (no game data or binaries)"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-verify-selfhosted-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    runs-on: [self-hosted, windows]
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve runner inputs
+        shell: powershell
+        env:
+          INPUT_GAME_DIR: ${{ inputs.game_dir }}
+          INPUT_PCRECOMP_DIR: ${{ inputs.pcrecomp_dir }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $game = $env:INPUT_GAME_DIR
+          if ([string]::IsNullOrWhiteSpace($game)) { $game = $env:SIMEARTH_DIR }
+          if ([string]::IsNullOrWhiteSpace($game)) {
+            Write-Host "ERROR: no SimEarth game directory. Pass the workflow input game_dir or set SIMEARTH_DIR on the self-hosted runner. Game files are user-supplied and must never be committed or uploaded."
+            exit 1
+          }
+          if (-not (Test-Path -LiteralPath $game -PathType Container)) {
+            Write-Host "ERROR: game directory not found on runner: $game"
+            exit 1
+          }
+          $utf8 = New-Object System.Text.UTF8Encoding($false)
+          [IO.File]::AppendAllText($env:GITHUB_ENV, "GAME_DIR=$game`n", $utf8)
+          $pc = $env:INPUT_PCRECOMP_DIR
+          if (-not [string]::IsNullOrWhiteSpace($pc)) {
+            [IO.File]::AppendAllText($env:GITHUB_ENV, "PCRECOMP_HOME=$pc`n", $utf8)
+          }
+          Write-Host "Using user-supplied game directory: $game"
+
+      - name: Run release verification
+        shell: powershell
+        env:
+          INPUT_FULL_TESTS: ${{ inputs.full_tests }}
+          INPUT_DESKTOP_TESTS: ${{ inputs.desktop_tests }}
+          INPUT_PACKAGE: ${{ inputs.package }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $cliArgs = @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass",
+            "-File", "scripts\verify_release.ps1",
+            "--game-dir", $env:GAME_DIR
+          )
+          if ("$env:INPUT_FULL_TESTS" -eq "true") { $cliArgs += "--full-tests" }
+          if ("$env:INPUT_DESKTOP_TESTS" -eq "true") { $cliArgs += "--desktop-tests" }
+          if ("$env:INPUT_PACKAGE" -eq "true") { $cliArgs += "--package" }
+          & powershell.exe @cliArgs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload source-only package
+        if: ${{ inputs.package }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: SimEarthRecomp-source-${{ github.run_number }}
+          path: |
+            out/release/SimEarthRecomp-*-source.zip
+            out/release/SimEarthRecomp-*-source.zip.sha256
+            out/release/SimEarthRecomp-*-manifest.txt
+          if-no-files-found: error
+          retention-days: 14
