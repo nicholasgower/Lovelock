@@ -216,14 +216,17 @@ not been pushed/publicized).
   `SIMEARTH_SNAP_SCRIPT="ms:name;..."`, `SIMEARTH_SNAP_MS`,
   `SIMEARTH_TICK_BUDGET` (loop-poll budget override, default 8192),
   `SIMEARTH_WATCHDOG`, `SIMEARTH_TRACE`, `SIMEARTH_MEMDUMP`.
-- **Ultra Fast speed option:** the host runtime adds `Ultra Fast` to the
-  loaded guest Speed submenu after `Pause` (original Fast..Pause rows/commands
-  unchanged; separator/date commands shifted by one and translated back),
-  keeps its check mark in sync, and sets speed code 4 with main-loop delay
-  pacing at 1.5 game-timer ticks per step (alternating 1/2-tick gaps) vs Fast's
-  3 ticks (twice Fast), without changing guest audio/input timing.
-  Detailed reverse-engineering notes are in `docs/MENU_SPEED.md` (summary in
-  `docs/MODULES.md`); `speed_dates` verifies ~2x title-clock delta.
+- **Ultra Fast speed option:** the host runtime adds `Ultra Fast` at the top
+  of the loaded guest Speed submenu so speed options always display
+  fastest-first (Ultra Fast, Fast, Moderate, Slow, Pause; original
+  Fast..Absolute commands shifted by one and translated back, Ultra runs the
+  original separator no-op arm), keeps its check mark in sync, and sets speed
+  code 4 with main-loop delay pacing at 1.5 game-timer ticks per step
+  (alternating 1/2-tick gaps) vs Fast's 3 ticks (twice Fast), without changing
+  guest audio/input timing.  Detailed reverse-engineering notes are in
+  `docs/MENU_SPEED.md` (summary in `docs/MODULES.md`); `menu_titles` asserts
+  the rendered top-to-bottom Speed row order and `speed_dates` verifies ~2x
+  title-clock delta.
 - Host-only QOL (`docs/QOL.md`, `tools/host_options_test.py`): separate
   generated-on-first-run host prefs file (`SIMEARTH_PREFS`/`--prefs`, never
   `SIMEARTH.CFG` or game dir; missing resolved file gets a default commented

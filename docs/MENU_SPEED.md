@@ -9,6 +9,9 @@ game files.
 Addresses below are linear where given (segment * 16 + offset); `DGROUP` is
 segment `0x5169` (`linear 0x51690`).  Some heap/resource addresses are
 examples from one run; always follow the guest far pointers at runtime.
+The host-added `Ultra Fast` option is placed above the original speed items so
+the Speed menu always displays speed options fastest-first (Ultra Fast, Fast,
+Moderate, Slow, Pause).
 
 ## Speed/date state and timer pacing
 
@@ -68,9 +71,9 @@ calls by the far return `CS` placed on the guest stack (`SEG_0D85`).
   command = ((menu_index - 1) << 4) | item_index
   ```
 
-  With Speed at menu index 6, original commands are:
+  With Speed at menu index 6, the original (unpatched) commands are:
 
-  | Command | Speed item | Row y (640x350) |
+  | Command | Speed item | Original row y (640x350) |
   |---|---|---|
   | `0x50` | Fast | 28 |
   | `0x51` | Moderate | 42 |
@@ -79,6 +82,13 @@ calls by the far return `CS` placed on the guest stack (`SEG_0D85`).
   | `0x54` | `--` separator | 84 |
   | `0x55` | Relative Date | 98 |
   | `0x56` | Absolute Date | 112 |
+
+  The host-relocated Speed table inserts `Ultra Fast` at item index 0, so
+  displayed row y values become Ultra Fast 28, Fast 42, Moderate 56, Slow 70,
+  Pause 84, separator 98, Relative Date 112, Absolute Date 126.  In the
+  patched menu the new `0x50` command is Ultra Fast, `0x51..0x57` are the
+  shifted Fast..Absolute rows, and the dispatcher hook maps those shifted
+  commands back to the original handler ids (see host extension below).
 
 - `fn_0BBB5` (`0BA9:0125`, linear `0xBBB5`) is the mouse/menu command
   dispatcher called by `fn_04CA4`.  Its event pointer is a far pointer stack
@@ -125,29 +135,36 @@ the original `SIMEARTH.EXE`/resource files are untouched.
    loaded menu root.  It reads root[6] (the Speed table), writes a new
    pointer table at `E000:0000` (`linear 0xE0000`) and a `" Ultra Fast"` string
    at `E000:0024`, then points root[6] at the relocated table.  The table
-   keeps original items 0..3 (Fast..Pause), inserts Ultra Fast at index 4,
-   then original separator/Relative/Absolute, and a null terminator.  If the
-   root is reloaded/moved, the check compares root[6] with the scratch table
-   and re-patches when needed.
+   starts with Ultra Fast at index 0, followed by the original Fast..Pause
+   items 0..3, original separator/Relative/Absolute items 4..6, and a null
+   terminator.  If the root is reloaded/moved, the check compares root[6]
+   with the scratch table and re-patches when needed.
 2. **Command translation/selection (`fn_0BBB5` hook)**: reads the event far
    pointer from guest stack `SP+4` (offset) / `SP+6` (segment), then event
    byte `+0x0C`.
-   - Original commands `0x50..0x53` remain Fast..Pause and are untouched.
-   - New command `0x54` is Ultra Fast: writes `DGROUP:0D23=0`,
-     `DGROUP:0D32=4`, resets the pacing phase and refreshes all five Speed
-     marks.  `fn_0BBB5`'s default handler for `0x54` is a no-op.
-   - The separator/date rows shifted by one: commands `0x55`, `0x56`, `0x57`
-     are rewritten to `0x54`, `0x55`, `0x56` so the original no-op,
-     Relative and Absolute handlers run unchanged.
-   - The new item is placed after Pause specifically so original rows
-     (especially Pause at y=70 used by existing playtests/conformance) keep
-     their coordinates and command ids.
-3. **Check-mark sync (`fn_0CDC8` hook)**: when called for commands
-   `0x50..0x53`, refresh the five Speed item prefixes: item index equals
-   speed code (0..4), prefix `0x10` for the selected mode and `0x20` otherwise.
-   The original loop still writes its own item for modes 0..3; updating all
-   five keeps the new index-4 item correct for mode 4 and leaves existing
-   items consistent.
+   - New command `0x50` is Ultra Fast: writes `DGROUP:0D23=0`,
+     `DGROUP:0D32=4`, resets the pacing phase, refreshes all five Speed
+     marks, and rewrites the event command to `0x54` so the dispatcher runs
+     the original separator no-op arm instead of the original `0x50` Fast
+     handler.
+   - Shifted commands `0x51..0x57` (Fast, Moderate, Slow, Pause, separator,
+     Relative, Absolute) are rewritten to original handler commands
+     `0x50..0x56`, so the original action blocks run unchanged.
+   - The new item is placed first so the fastest speed is above every slower
+     option; original Fast..Pause and separator/date rows move down one menu
+     row (14 px at 640x350).  All scripted/conformance coordinates must use
+     the patched rows.
+3. **Check-mark sync (`fn_0CDC8` hook)**: speed items are ordered item 0 =
+   Ultra Fast (speed code 4), items 1..4 = original Fast(0)/Moderate(1)/
+   Slow(2)/Pause(3).  The hook refreshes all five Speed prefixes from that
+   mapping (`0x10` for the selected mode, `0x20` otherwise).  Original
+   code loops commands `0x50..0x53` (Fast..Pause) into `fn_0CDC8`; the hook
+   translates that command argument to `0x51..0x54` so the original write
+   lands on the shifted row while the Ultra Fast row is kept in sync.  The
+   Relative/Absolute mark calls through `fn_0C867` use original commands
+   `0x55`/`0x56`; the `fn_0C867` hook translates them to `0x56`/`0x57` so
+   those checks land on the shifted Relative/Absolute rows instead of the
+   separator/Relative rows.
 4. **Pacing (`fn_1AF13` hook)**: only when `DGROUP:0D32 == 4`, the guest far
    return address at `[SS:SP]` is sentinel `0xFFFF`, and the return `CS` at
    `[SS:SP+2]` is `SEG_0D85` (main loop caller):
@@ -169,22 +186,29 @@ the original `SIMEARTH.EXE`/resource files are untouched.
 
 Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] speed menu: Ultra Fast added`
 once when the root is rebuilt, and `[HOST] speed=ultra-fast` when command
-`0x54` is selected.
+`0x50` is selected.
 
 ## Verification and pitfalls
 
-- `tools/playtest.py` `speed_dates` selects Ultra Fast (row y=84) and asserts
-  its 1.3 s title-clock OCR delta is about twice Fast's delta (tolerance
-  1.7x-2.4x; observed 105-120M vs 60M years).  Enter keys during the Ultra
-  window dismiss random event-notice modals that would otherwise freeze the
-  clock measurement.
+- `tools/playtest.py` `speed_dates` selects Ultra Fast (top row y=28) and
+  asserts its 1.3 s title-clock OCR delta is about twice Fast's delta
+  (tolerance 1.7x-2.4x; observed 105-120M vs 60M years).  Enter keys during
+  the Ultra window dismiss random event-notice modals that would otherwise
+  freeze the clock measurement.
+- `tools/playtest.py` `menu_titles` holds the Speed menu open and asserts the
+  rendered top-to-bottom option order is Ultra Fast, Fast, Moderate, Slow,
+  Pause by matching the five row glyph bitmaps (excluding the check-mark
+  prefix), so a regression that places a slower option above a faster one
+  fails the playtest.
 - Selecting Ultra from Pause immediately triggers one step (elapsed delta is
   large), then alternates 2/1-tick gaps; switching away to Pause/Fast/Moderate
   uses normal original handlers.  Re-selecting Ultra resets the host phase.
-- Rank/row coordinates: Fast 28, Moderate 42, Slow 56, Pause 70, Ultra Fast
-  84, separator 98, Relative 112, Absolute 126 (640x350 logical).  `conformance.py`
-  uses Speed->Pause y=70 and is unaffected; do not move Fast..Pause without
-  updating the scripted/conformance coordinates and docs.
+- Rank/row coordinates (640x350 logical): Ultra Fast 28, Fast 42, Moderate
+  56, Slow 70, Pause 84, separator 98, Relative Date 112, Absolute Date 126.
+  `conformance.py` uses the original DOSBox menu for its reference run
+  (Pause y=70) and the patched recomp menu for its recomp run (Pause y=84);
+  do not move the speed rows without updating scripted/conformance
+  coordinates and the playtest row-order signatures.
 - The event-notice modal (`CREATION OF THE OCEANS`, etc.) can appear during
   faster runs and freeze simulation until dismissed with Enter; speed tests
   must account for it (Enter key script or Messages off) or OCR deltas become

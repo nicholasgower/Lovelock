@@ -119,7 +119,8 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   dark-blue arrow pixels -> 0 after the static-chrome fill fix) + Compress
   Edit Screen + cwd `simearth.win` save, Speed Relative/Absolute Date and
   Slow/Moderate/Fast/Ultra-Fast/Pause progression (with OCR'd title-clock year
-  rate checks including Ultra Fast ~2x Fast),
+  rate checks including Ultra Fast ~2x Fast), and rendered Speed menu row
+  order assertion (Ultra Fast, Fast, Moderate, Slow, Pause fastest-first),
   all terrain and direct disaster palette entries plus Earthquake direction
   submenu, Save As directory-collision and read-only target error modals,
   Snapshot directory-collision skip to `snap2.pcx`, deep auto-numbering

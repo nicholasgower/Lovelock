@@ -5,12 +5,14 @@
 ### Added
 
 - **Ultra Fast speed option:** the in-game Speed menu now includes `Ultra Fast`
-  after `Pause` (original rows/commands unchanged), advancing the simulation at
-  twice Fast's rate (1.5 vs 3 game timer ticks per step) while leaving the
-  guest timer, audio and input timing normal.  Implemented in the host runtime
-  by extending the loaded guest Speed submenu table and pacing the main-loop
-  `fn_1AF13` delay; `speed_dates` playtest covers the clock rate (~2x Fast).
-  Reverse-engineering notes are in `docs/MENU_SPEED.md`.
+  at the top so speed options are always displayed fastest-first (Ultra Fast,
+  Fast, Moderate, Slow, Pause), advancing the simulation at twice Fast's rate
+  (1.5 vs 3 game timer ticks per step) while leaving the guest timer, audio
+  and input timing normal.  Implemented in the host runtime by extending the
+  loaded guest Speed submenu table and pacing the main-loop `fn_1AF13` delay;
+  `menu_titles` asserts the rendered row order and `speed_dates` covers the
+  clock rate (~2x Fast).  Reverse-engineering notes are in
+  `docs/MENU_SPEED.md`.
 - **Default host prefs on first run:** when the resolved host prefs file
   (`--prefs`, `SIMEARTH_PREFS`, or the per-user `host.ini`) does not exist, the
   host creates missing parent folders and writes a default commented template

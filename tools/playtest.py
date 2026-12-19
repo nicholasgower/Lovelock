@@ -152,11 +152,11 @@ SAVE_AS_DIALOG_NAME = (300, 62)
 SAVE_AS_DIALOG_SAVE = (385, 174)
 LOAD_DIALOG_ROW = (170, 160)
 LOAD_DIALOG_LOAD = (397, 157)
-# Speed menu item row centres (title at (375,8)): Fast 28, Moderate 42,
-# Slow 56, Pause 70, Ultra Fast 84, Relative Date 112, Absolute Date 126.
-# Selecting Pause freezes the simulation so in-game control redraws can be
-# measured cleanly.
-SPEED_PAUSE = (375, 70)
+# Speed menu item row centres (title at (375,8)), fastest first: Ultra Fast 28,
+# Fast 42, Moderate 56, Slow 70, Pause 84, separator 98, Relative Date 112,
+# Absolute Date 126.  Selecting Pause freezes the simulation so in-game
+# control redraws can be measured cleanly.
+SPEED_PAUSE = (375, 84)
 # Planet Snapshot dialog (File -> Snapshot): one 1024x512 PCX or four
 # 512x256 quadrant PCX files, plus Cancel.
 SNAPSHOT_ONE = (280, 166)
@@ -227,9 +227,27 @@ OPTIONS_COMPRESS = (280, 57)
 OPTIONS_SAVE = (280, 141)
 SPEED_TITLE = (375, 8)
 SPEED_ITEMS = {
-    "fast": (400, 28), "moderate": (400, 42), "slow": (400, 56),
-    "pause": (400, 70), "ultra": (400, 84),
+    "ultra": (400, 28), "fast": (400, 42), "moderate": (400, 56),
+    "slow": (400, 70), "pause": (400, 84),
     "relative": (400, 112), "absolute": (400, 126),
+}
+# Expected top-to-bottom order of the five speed rows in the Speed menu.
+SPEED_MENU_ORDER = ["Ultra Fast", "Fast", "Moderate", "Slow", "Pause"]
+# 9-row dark-blue glyph-mask SHA-256 signatures for the text area of each
+# speed menu row (x=336..438) at row tops y=24+14*slot, calibrated from a
+# rendered Speed menu snapshot.  Used to assert the menu displays the speed
+# options fastest-first; the check-mark prefix at x=329..334 is excluded.
+SPEED_LABEL_SIGNATURES = {
+    "99c136c5c01edebb6381829c18b7dfa3aa1cf1683caa7747087a4d8db35b9fcc":
+        "Fast",
+    "f7ed13f392a22a548ad905ebe99ec010359cf6aea9d1d918fb6f4704d0098d47":
+        "Moderate",
+    "c05d4a9481dbf2df637a64dcb5a26cc9146b232fcc175d3f0e534836a6a2aca3":
+        "Slow",
+    "5f672972e9b4f1224fa2b7bfbd2dca1a0830053e1c3eae7e3ea89bd814159484":
+        "Pause",
+    "cc6b6e05fbacf67c748f07d93a76f32adf64ee1a6dadc1d15fcfacefd8cda1a5":
+        "Ultra Fast",
 }
 TOOL_TERRAIN_ICON = (29, 104)
 TOOL_DISASTER_ICON = (29, 79)
@@ -459,6 +477,27 @@ def cyan_pixel_count(frame: Frame, box) -> int:
             if r < 150 and g > 200 and b > 200:
                 count += 1
     return count
+
+
+def read_speed_menu_order(frame: Frame):
+    """Match the five speed-option rows of an open Speed menu snapshot.
+
+    Returns the recognised labels top-to-bottom (or None for an unmatched row).
+    The menu draws rows at y=24+14*slot using dark-blue (0,0,170) 9-row text;
+    the leading 0x10/0x20 check-mark prefix at x=329..334 is excluded."""
+    if frame is None:
+        return None
+    labels = []
+    for slot in range(len(SPEED_MENU_ORDER)):
+        y0 = 24 + 14 * slot
+        h = hashlib.sha256()
+        for y in range(y0, y0 + 9):
+            row = frame.rows[y]
+            h.update(bytes(
+                1 if tuple(row[x * 3:x * 3 + 3]) == (0, 0, 170) else 0
+                for x in range(336, 439)))
+        labels.append(SPEED_LABEL_SIGNATURES.get(h.hexdigest()))
+    return labels
 
 
 # Digit glyphs rendered by the game's 7-row font for the available OMEGA energy
@@ -1111,6 +1150,11 @@ def scenario_menu_titles(args, verbose):
                f"mouse press on menu {label} not delivered")
     c.need(len(set(hashes)) == len(MENU_TITLES),
            f"menu dropdowns not all distinct ({len(set(hashes))}/{len(MENU_TITLES)})")
+    speed_order = read_speed_menu_order(run.snap("speed"))
+    c.note(f"Speed menu top-to-bottom order: {speed_order}")
+    c.need(speed_order == SPEED_MENU_ORDER,
+           f"Speed menu must list fastest option first "
+           f"({speed_order} != {SPEED_MENU_ORDER})")
     return c, run
 
 
@@ -2895,7 +2939,7 @@ def scenario_speed_dates(args, verbose):
         ix, iy = SPEED_ITEMS[item]
         c.need(run.has_input(f"mouse {ix},{iy} buttons=1"),
                f"Speed -> {item} selection not delivered")
-    c.need(run.text.count("mouse 400,70 buttons=1") >= 2,
+    c.need(run.text.count("mouse 400,84 buttons=1") >= 2,
            "second Speed -> Pause selection not delivered")
     c.need("[HOST] speed menu: Ultra Fast added" in run.text,
            "Ultra Fast menu item was not installed")
@@ -4050,7 +4094,7 @@ def scenario_energy_controls(args, verbose):
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     for frag in ("mouse 150,70 buttons=1", "mouse 292,61 buttons=1",
-                 "mouse 400,42 buttons=1", "mouse 495,107 buttons=1",
+                 "mouse 400,56 buttons=1", "mouse 495,107 buttons=1",
                  "mouse 395,90 buttons=1", "mouse 370,90 buttons=1",
                  "mouse 450,90 buttons=1", "mouse 573,135 buttons=1"):
         c.need(run.has_input(frag),
@@ -4338,7 +4382,7 @@ def scenario_climate_layers(args, verbose):
                "Earth Modern scenario Help Enter was not delivered")
         c.need(run.has_input("mouse 373,158 buttons=1"),
                "Earth Modern scenario click was not delivered")
-        c.need(run.has_input("mouse 400,70 buttons=1"),
+        c.need(run.has_input("mouse 400,84 buttons=1"),
                "Speed -> Pause selection was not delivered")
         click_list_check(c, run, clicks)
         names = ["base", "base2"] + [label for label, _, _ in clicks]
