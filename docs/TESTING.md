@@ -109,20 +109,30 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
 - Deeper UI/gameplay paths (2026-12-18 scenarios): Models diagrams
   (Geosphere/Atmosphere/Biosphere/Civilization plus energy investment/
   allocation row selection, NEXT cycling all four diagrams, and the model
-  vertical slider spending 30 OMEGA per click with OCR-verified readout
-  5000 -> 4880 and regeneration after unpausing), Windows-menu Gaia/Report/
-  Tutorial/Glossary/History including all 15 History graph categories, Graphs
-  Biomes/Life-Forms/Technology, Options toggle arrows (29 dark-blue arrow
-  pixels -> 0 after the static-chrome fill fix) + Compress Edit Screen + cwd
-  `simearth.win` save, Speed Relative/Absolute Date and Slow/Moderate/Fast/
-  Pause progression, all terrain and direct disaster palette entries plus
-  Earthquake direction submenu, Save As directory-collision and read-only
-  target error modals, Snapshot directory-collision skip to `snap2.pcx` and
-  deep auto-numbering through `snap6.pcx` with `snap1`..`snap5` sentinels
-  intact, climate/data-layer combination and exact round-trip toggles
-  (including Earth Modern Life/Cities/Events/Biomes/Oceans/Heat data maps),
-  and a 42 s unpaused simulation run that dismisses evolution notice modals
-  with Enter and verifies post-dismissal progression with 0 misses/errors.
+  vertical slider spending 30 OMEGA per click or step per drag with
+  OCR-verified readout 5000 -> 4970 -> 4940 -> 4910 -> 4880 -> 4730 after a
+  5-step thumb drag, row/bar clicks changing only highlight with no energy
+  change, insufficient-energy budget modal on a Technology-timescale world,
+  and regeneration after unpausing with OCR'd title clock years), Windows-menu
+  Gaia/Report/Tutorial/Glossary/History including all 15 History graph
+  categories, Graphs Biomes/Life-Forms/Technology, Options toggle arrows (29
+  dark-blue arrow pixels -> 0 after the static-chrome fill fix) + Compress
+  Edit Screen + cwd `simearth.win` save, Speed Relative/Absolute Date and
+  Slow/Moderate/Fast/Pause progression (with OCR'd title-clock year checks),
+  all terrain and direct disaster palette entries plus Earthquake direction
+  submenu, Save As directory-collision and read-only target error modals,
+  Snapshot directory-collision skip to `snap2.pcx`, deep auto-numbering
+  through `snap6.pcx`, wide numbering to unpadded `snap10.pcx` with nine
+  sentinels intact, bound numbering to `snap98.pcx` with 97 sentinels intact
+  and read-only-target retry to `snap2.pcx`, climate/data-layer combination and
+  exact round-trip toggles (including Earth Modern Life/Cities/Events/Biomes/
+  Oceans/Heat data maps and Technology Report Population OCR `385 million`
+  stable while paused), all 8 terrain palette brushes and repeat multi-strokes
+  on the Edit canvas with per-stroke OMEGA cost OCR and paused stability,
+  Civilized-timescale Stone/Bronze/Iron Age city plus Biome Factory and Mammal
+  placement rows, Geologic-timescale rejection banner, and a 42 s unpaused
+  simulation run that dismisses evolution notice modals with Enter and
+  verifies post-dismissal progression with 0 misses/errors.
 - Save Planet writes complete `test.pla` (40,987 bytes); Load Planet lists,
   opens and resumes the saved simulation; File -> Quit exits cleanly with
   DOS code 0.
@@ -256,19 +266,33 @@ truncated required files instead of booting into zero code or a hang:
   `snapshot_edges` (Cancel leaves existing sentinel byte-identical and creates
   nothing; existing `snap1.pcx` auto-numbers to `snap2.pcx`; cwd `snap1a.pcx`
   collision triggers guest delete of cwd `snap1.pcx` and writes `snap2.pcx`;
-  deep numbering with `snap1`..`snap5` present writes complete `snap6.pcx`);
-  plus `int09_async` (guest INT 09h hook delivery from loop back-edges with
-  `SIMEARTH_TICK_BUDGET=1`), then `model_views`, `window_views`,
-  `history_graph`, `graph_views`, `options_toggles`, `speed_dates`,
-  `tool_palettes`, `write_error_paths` (directory collision, read-only target
-  error modal, snapshot collision skip) and `long_simulation` (post-evolution
-  modal dismissal with periodic Enter and 42 s post-dismissal checkpoints),
-  plus `energy_controls` (OMEGA spend/regenerate OCR, model slider/NEXT/close,
-  unpaused progression), `climate_layers` (random climate/data toggles and
-  Earth Modern Life/Cities/Events/Biomes/Oceans/Heat data maps), `map_paint`
-  (Rock brush drag stroke through the tail-jump trampoline) and `air_sample`
-  (Graphs -> Air Sample paused/no-game open/stable/close); 32 scenarios total.
-  `playtest.py` also got read-only-safe `remove_tree` cleanup (Windows) and
+  deep numbering with `snap1`..`snap5` present writes complete `snap6.pcx`;
+  later widened to 7 parallel subruns covering `snap1`..`snap9` -> unpadded
+  complete `snap10.pcx`, `snap1`..`snap97` -> complete `snap98.pcx`, and a
+  read-only `snap1.pcx` sentinel skipped with `create snap1.pcx -> fail` to
+  complete `snap2.pcx` while preserving bytes/read-only attribute; manual
+  probing of the reference numeric limit found 98 existing sentinels create a
+  0-byte `snap99.pcx` without writer output and 99 existing sentinels create
+  nothing, documented in PLAYTEST); plus `int09_async` (guest INT 09h hook
+  delivery from loop back-edges with `SIMEARTH_TICK_BUDGET=1`), then
+  `model_views`, `window_views`, `history_graph`, `graph_views`,
+  `options_toggles`, `speed_dates` (with calibrated 9-row title-clock OCR year
+  progression/pause assertions), `tool_palettes`, `write_error_paths`
+  (directory collision, read-only target error modal, snapshot collision skip)
+  and `long_simulation` (post-evolution modal dismissal with periodic Enter,
+  42 s post-dismissal checkpoints and title-clock OCR progression), plus
+  `energy_controls` (row/bar highlight-only probes, slider click/drag waste
+  and NEXT/close OCR, insufficient-energy rejection in `map_paint` budget
+  subrun, running title-year regeneration), `climate_layers` (random
+  climate/data toggles, Earth Modern data maps and Technology Report
+  Population OCR `385 million` stable paused), `map_paint` (5 parallel
+  subruns: all 8 terrain brushes + repeat Swamp multi-strokes + Edit-layout
+  readout no-op, Civilized-timescale Stone/Bronze/Iron Age + Biome Factory +
+  Mammal placements, Geologic rejection banner, Technology insufficient-energy
+  modal, through the tail-jump trampoline) and `air_sample` (Graphs -> Air
+  Sample paused/no-game open/stable/close); 32 scenarios total.  `playtest.py`
+  also got OCR helpers (`read_title_year`, `read_status_population`,
+  `NINE_ROW_DIGIT_GLYPHS`), read-only-safe `remove_tree` cleanup (Windows) and
   dark-blue arrow pixel counting for the checks after the static-chrome menu
   fill fix.
 - `analysis/lift_misses.txt`: promoted valid resident entries `23388`/`234D0`
@@ -309,10 +333,12 @@ truncated required files instead of booting into zero code or a hang:
   `tools/runtime_selftest.c` adds direct mutual-tail and dynamic-dispatch
   trampoline checks (suite total is now 755 checks after the later
   `audio.pcm` checks); `tools/playtest.py --only
-  map_paint, air_sample --jobs 8` passes (painted canvas diff ~28k-39k, stable
-  0; Air Sample open ~35k-38k, stable 0, closed-vs-base ~182 px; 0
-  misses/errors); full `py -3.14 tools/playtest.py --jobs 8` passed this
-  intermediate 30/30 run in 90.7 s (current suite is 32/32 in ~100 s);
+  map_paint, air_sample --jobs 8` passes (map_paint has since grown to five
+  parallel subruns covering all terrain/civ palette rows, multi-strokes,
+  timescale/energy rejections and per-stroke energy OCR; Air Sample open
+  ~35k-38k, stable 0, closed-vs-base ~182 px; 0 misses/errors); full
+  `py -3.14 tools/playtest.py --jobs 8` passed this intermediate 30/30 run in
+  90.7 s (current suite is 32/32 in ~100 s);
   `smoke_test.py SMOKE OK`, `check_symbols.py OK`, and `test_lift_tables.py`
   pass.  Also corrected `options_toggles` arrow counting to count the
   dark-blue arrow glyph on the bright-cyan Options fill (matches static-chrome
@@ -335,14 +361,29 @@ truncated required files instead of booting into zero code or a hang:
   diagnosed by the guest with its DOS messages and exit 1.
 - `save_as_edges`/`snapshot_edges`/`write_error_paths` cover Cancel,
   OVERWRITE No/Yes, directory-collision and read-only-target error dialogs,
-  auto-number/collision delete and deep numbering through `snap6`, but Save As
-  disk-full/arbitrary permission failures, snapshot numbering past `snap6`/100+
-  wrap and torn-mid-write files are not scripted.  Shifted/layout text and
-  host-remap helpers plus real-window US Shift+1/Shift+A/remap checks are
-  covered elsewhere, while shifted/non-US typing inside the save dialog and
-  physical non-US hardware remain unscripted.  Quantitative
-  climate/biology/civilization simulation outcomes remain unasserted beyond
-  data-layer map rendering/state toggles and model slider energy readouts.
+  auto-number/collision delete, deep numbering through `snap6`, wide numbering
+  through `snap10`, upper usable bound `snap98`, and read-only snapshot target
+  skip to `snap2`, but Save As disk-full/arbitrary permission failures and
+  torn-mid-write files are not scripted (no clean host failure hook was added).
+  Manual probes of the reference pickup loop show 98 existing snapshots create
+  a 0-byte `snap99.pcx` without writer output and 99 existing snapshots create
+  nothing, so no 100+ snapshot filename is attempted; 100+ wrap is therefore
+  documented rather than scenario-asserted.  Shifted/layout text and host-remap
+  helpers plus real-window US Shift+1/Shift+A/remap checks are covered
+  elsewhere, while shifted/non-US typing inside the save dialog and physical
+  non-US hardware remain unscripted.
+- Quantitative simulation outcomes remain partly unasserted: title-clock year
+  progression (Relative/Absolute, Slow/Moderate/Fast/Pause, long-run modal
+  freeze), energy readout OCR (terrain/city/device/life costs, slider click/
+  drag steps, regeneration), and Technology Report paused Population OCR are
+  now checked, but detailed climate/biology/civilization value evolution
+  (temperature/rainfall, species counts, growing city/population/technology
+  trajectories) is not asserted.  Map/edit brush coverage exercises all 8
+  terrain palette rows, repeat multi-strokes, Civilized Stone/Bronze/Iron Age
+  plus Biome Factory/Mammal placements, and timescale/energy rejections with
+  paused canvas stability; long-term simulation effects of painted edits and
+  the direct non-palette tool icons are not deeply asserted, and no undo/erase
+  toolbar exists in the Edit UI.
 
 ## Runtime unit selftests (2026-12-18)
 

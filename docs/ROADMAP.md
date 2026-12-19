@@ -89,21 +89,26 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   (`--jobs 8`), including New Planet, all 8 built-in scenario planets,
   Experimental/Average/Hard/Easy controls, Save/Save As/Load round-trips, PCX
   Snapshot (one/four files plus Cancel/auto-number/collision-delete/deep
-  `snap6` numbering), in-game control/tool sweep, Models diagrams + Civilization
-  energy-row selection + NEXT four-diagram cycling + model slider OMEGA
-  spend/regeneration OCR readout, Windows Gaia/Report/Tutorial/Glossary/
-  History windows (all 15 History graph categories), Graphs ratio windows plus
-  Air Sample open/close, Options toggle arrows/Compress Edit Screen/
-  `simearth.win` save, Speed Relative/Absolute Date and Slow/Moderate/Fast/
-  Pause, terrain/disaster palette selection plus Earthquake direction submenu,
-  a terrain Rock brush stroke on the Edit canvas (`map_paint`, exercising the
-  host tail-jump trampoline), Save As directory/read-only write-error modals
-  and Snapshot collision skip, climate/data-layer combinations and Earth
-  Modern data maps, 42 s simulation progression with evolution-notice
-  dismissal/post-notice checkpoints, keyboard/INT 09h async dispatch, Globe
-  window and clean Quit.  Real OS input on Win32/SDL2 windows is covered by
-  `real_window_smoke.py`/`real_mouse_smoke.py`, config/resource errors by
-  `error_config_test.py`, and sound modes by `audio_test.py`.
+  `snap6`, wide `snap10`, bound `snap98` numbering and read-only target skip),
+  in-game control/tool sweep, Models diagrams + Civilization energy-row
+  selection + NEXT four-diagram cycling + model slider OMEGA click/drag spend
+  and regeneration OCR readout + row/bar highlight-only probes, Windows
+  Gaia/Report/Tutorial/Glossary/History windows (all 15 History graph
+  categories), Graphs ratio windows plus Air Sample open/close, Options toggle
+  arrows/Compress Edit Screen/`simearth.win` save, Speed Relative/Absolute Date
+  and Slow/Moderate/Fast/Pause with title-clock OCR, terrain/disaster palette
+  selection plus Earthquake direction submenu, all 8 terrain brush rows plus
+  repeat multi-strokes, Civilized timescale Stone/Bronze/Iron Age + Biome
+  Factory + Mammal placements, Geologic timescale rejection and Technology
+  energy-budget modal on the Edit canvas (`map_paint`, exercising the host
+  tail-jump trampoline), Save As directory/read-only write-error modals and
+  Snapshot collision skip, climate/data-layer combinations, Earth Modern data
+  maps and Technology Report Population OCR, 42 s simulation progression with
+  evolution-notice dismissal/post-notice checkpoints and OCR year checks,
+  keyboard/INT 09h async dispatch, Globe window and clean Quit.  Real OS input
+  on Win32/SDL2 windows is covered by `real_window_smoke.py`/
+  `real_mouse_smoke.py`, config/resource errors by `error_config_test.py`, and
+  sound modes by `audio_test.py`.
 - [x] DOSBox conformance harness `tools/conformance.py`: all 5 scenarios
   captured and compared; all recomp logs report `issues=none`; static chrome
   99.89-100.00% (3 scenarios 100%, cursor/year-digit overlays only remaining)
@@ -152,22 +157,34 @@ Still open (honest remaining work toward full exit gates):
   noise masks/IO, exact DAC/analog timing), DOSBox/real-hardware comparison
   and interactive listening remain unverified, and host volume/mute is
   env/API-only (no in-game mixer UI).
-- [ ] Broader manual/scripted playtest: additional terrain/civilization brush
-  types, multi-stroke edits and their simulation effects beyond the one Rock
-  brush stroke (`map_paint`); energy bar value editing beyond the model slider
-  OMEGA spend/regeneration; detailed quantitative climate/biology/civilization
-  simulation effects; disk-full/arbitrary permission write errors; snapshot
-  numbering past `snap6`/100+ wrap; and physical non-US keyboard layout hardware
-  validation (layout/shift/remap helpers and US Shift/remap real-window checks
-  are covered).  Scenario planets, difficulty/Experimental toggles, Save
-  As/Snapshot plus directory-collision, read-only-target and deep
-  snapshot-numbering paths, Models/Windows/History/Graphs windows (including
-  Air Sample), Options toggles, Speed/Date controls, terrain/disaster palette
-  selection, map painting (`map_paint`), climate/data-layer combinations and
-  Earth Modern data maps, evolution-notice dismissal/post-event long runs,
-  in-game control sweep, config/resource errors and real Win32/SDL2 window
-  input (including keymap, mute-focus and guest-trace checks) are scripted in
-  the 32-scenario playtest suite and supporting tests.
+- [ ] Broader manual/scripted playtest: long-term simulation effects of
+  painted terrain/civilization edits and direct non-palette Edit tool icons
+  remain lightly covered (all 8 terrain palette rows, repeat Swamp
+  multi-strokes, Civilized Stone/Bronze/Iron Age + Biome Factory + Mammal
+  placements, Geologic timescale rejection and Technology insufficient-energy
+  modal are scripted in `map_paint`; no undo/erase toolbar exists and there is
+  no Water terrain-palette row); direct numeric energy value/allocation editing
+  was not found to exist (readout clicks do not change the value; row/bar
+  clicks only highlight; model slider clicks/drags at 30 per step and
+  regeneration are asserted, and insufficient-energy rejection is scripted);
+  detailed quantitative climate/biology/civilization evolution outcomes beyond
+  title-clock OCR, energy readout OCR and paused Technology Report Population
+  OCR remain open; Save As disk-full/arbitrary permission write errors and
+  torn-mid-write saves remain unscripted; snapshot 9..10/97..98 numbering and
+  read-only target skip are scripted while the manual-probed 98-existing empty
+  `snap99.pcx`/99-existing no-op limit and 100+ wrap are documented; and
+  physical non-US keyboard layout hardware validation remains open
+  (layout/shift/remap helpers and US Shift/remap real-window checks are
+  covered).  Scenario planets, difficulty/Experimental toggles, Save As/Snapshot
+  plus directory-collision, read-only-target and deep/wide/bound snapshot
+  numbering paths, Models/Windows/History/Graphs windows (including Air
+  Sample), Options toggles, Speed/Date controls with OCR clock years,
+  terrain/disaster palette selection, map painting (`map_paint`),
+  climate/data-layer combinations and Earth Modern data maps plus Technology
+  Report OCR, evolution-notice dismissal/post-event long runs, in-game control
+  sweep, config/resource errors and real Win32/SDL2 window input (including
+  keymap, mute-focus and guest-trace checks) are scripted in the 32-scenario
+  playtest suite and supporting tests.
 - [x] Guest-installed INT 09h keyboard ISR asynchronous dispatch: virtual
   IVT/BDA model, guest hook `1692:071A` invoked as a hardware IRQ with a real
   IRET stack frame, PIC EOI accounting and chaining to built-in `F000:E009`;
@@ -569,16 +586,21 @@ The goal is not "it shows a picture once"; it is "it behaves like the original."
 - [ ] Scenario checklist: each built-in scenario planet, Game and Experimental
   modes, all main tools/editing actions, speed/energy controls, save/load, exit.
   (32-scenario playtest covers planets, difficulty/Experimental toggles,
-  models/windows/graphs, options, speed/date, palettes, Save/Save As/Load/PCX
-  snapshot edges, one Rock brush stroke, climate/data layers and long-run
-  notices; additional brush types/multi-stroke editing and quantitative
-  simulation effects remain.)
+  models/windows/graphs, options, speed/date with clock OCR, palettes,
+  Save/Save As/Load/PCX snapshot edges including wide/bound/read-only
+  numbering, all 8 terrain palette brushes and repeat multi-strokes,
+  Civilized Stone/Bronze/Iron Age + Biome Factory + Mammal placements,
+  timescale/energy rejection, climate/data layers, Technology Report
+  Population OCR and long-run notices; long-term painted-edit simulation
+  effects, direct non-palette Edit icons and deeper quantitative simulation
+  effects remain.)
 - [ ] Edge cases: missing/invalid `.CFG` messages (strings show "SimEarth
   configuration file missing", "Bad 'Display Mode'", "Bad sound mode"),
   disk-full/read errors, window resize/fullscreen, long runs, mouse capture.
   (Config/resource/read-only/delete isolation, directory-collision/read-only
-  write errors, resize/fullscreen and long runs are scripted; disk-full and
-  arbitrary permission failures remain.)
+  write errors, snapshot numbering limits/read-only targets, resize/fullscreen
+  and long runs are scripted; disk-full and arbitrary permission failures
+  remain.)
 - [x] Record results in `docs/TESTING.md` (or `analysis/conformance.md`) with
   pass/fail evidence and known differences.
 

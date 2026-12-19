@@ -588,6 +588,164 @@ def read_omega_energy(frame: Frame):
     return int("".join(digits))
 
 
+# 9-row UI font digit glyphs (trimmed ink boxes) shared by the title-bar
+# world clock and the Technology Report status panel (fn_128C1).  Calibrated
+# from paused snapshots with known dates ("4,500,001,993.0 Years") and report
+# labels ("Population: 385 million"); the '1' glyph is narrower in the report
+# panel than in the title bar, so both trimmed patterns map to "1".
+_NINE_ROW_DIGIT_GLYPHS = {
+    "0": (".#####.", "##...##", "##..###", "##.####", "####.##",
+          "###..##", "##...##", "##...##", ".#####."),
+    "1_report": ("..##", ".###", "####", "..##", "..##", "..##",
+                 "..##", "..##", "####"),
+    "1_title": ("..##..", ".###..", "####..", "..##..", "..##..",
+                "..##..", "..##..", "..##..", "######"),
+    "2": (".#####.", "##...##", ".....##", "....##.", "...##..",
+          "..##...", ".##....", "##...##", "#######"),
+    "3": (".#####.", "##...##", ".....##", ".....##", "..####.",
+          ".....##", ".....##", "##...##", ".#####."),
+    "4": ("....##.", "...###.", "..####.", ".##.##.", "##..##.",
+          "#######", "....##.", "....##.", "...####"),
+    "5": ("#######", "##.....", "##.....", "##.....", "######.",
+          ".....##", ".....##", "##...##", ".#####."),
+    "6": ("..###..", ".##....", "##.....", "##.....", "######.",
+          "##...##", "##...##", "##...##", ".#####."),
+    "7": ("#######", "##...##", ".....##", "....##.", "...##..",
+          "..##...", "..##...", "..##...", "..##..."),
+    "8": (".#####.", "##...##", "##...##", "##...##", ".#####.",
+          "##...##", "##...##", "##...##", ".#####."),
+    "9": (".#####.", "##...##", "##...##", "##...##", ".######",
+          ".....##", ".....##", "....##.", ".####.."),
+}
+_GLYPH_LOOKUP = {}
+for _key, _pat in _NINE_ROW_DIGIT_GLYPHS.items():
+    _GLYPH_LOOKUP[_pat] = _key[0]
+# Title-bar punctuation (trimmed ink boxes from the calibrated clock).
+_TITLE_PUNCT = {
+    (".##", ".##", ".##", "##."): ",",
+    ("##", "##"): ".",
+    ("##", "##", "..", "..", "..", "##", "##"): ":",
+}
+_GLYPH_LOOKUP.update(_TITLE_PUNCT)
+
+
+def _glyph_pattern(frame: Frame, x0: int, x1: int, y0: int, y1: int, match):
+    """Return a trimmed tuple of '#'/'.' rows for one x-column glyph group."""
+    rows = []
+    for y in range(y0, y1 + 1):
+        line = []
+        for x in range(x0, x1 + 1):
+            i = x * 3
+            line.append("#" if match(frame.rows[y][i], frame.rows[y][i + 1],
+                                     frame.rows[y][i + 2]) else ".")
+        rows.append("".join(line))
+    while rows and set(rows[0]) == {"."}:
+        rows.pop(0)
+    while rows and set(rows[-1]) == {"."}:
+        rows.pop()
+    while rows and all(r[0] == "." for r in rows):
+        rows = [r[1:] for r in rows]
+    while rows and all(r[-1] == "." for r in rows):
+        rows = [r[:-1] for r in rows]
+    return tuple(rows)
+
+
+def read_title_year(frame: Frame):
+    """OCR the floating-point year value from the title bar clock text.
+
+    Works on the 9-row UI font used for the world title line (e.g.
+    ``Random World : 75,000,000.0 Years`` or ``Earth : 4,500,001,993.0
+    Years``).  Returns a float (or None when the title is not legible)."""
+    if frame is None:
+        return None
+
+    def white(r, g, b):
+        return r >= 240 and g >= 240 and b >= 240
+
+    x_limit = min(450, frame.w)
+    y_limit = min(39, frame.h)
+    cols = [x for x in range(0, x_limit)
+            if any(white(frame.rows[y][x * 3], frame.rows[y][x * 3 + 1],
+                         frame.rows[y][x * 3 + 2]) for y in range(28, y_limit))]
+    groups = []
+    for x in cols:
+        if groups and x == groups[-1][1] + 1:
+            groups[-1][1] = x
+        else:
+            groups.append([x, x])
+    tokens = []
+    prev_end = None
+    for a, b in groups:
+        p = _glyph_pattern(frame, a, b, 28, 38, white)
+        ch = _GLYPH_LOOKUP.get(p)
+        if ch is None:
+            ch = "W" if b - a + 1 > 2 else "?"
+        if prev_end is not None and a - prev_end >= 8:
+            tokens.append(" ")
+        tokens.append(ch)
+        prev_end = b
+    text = "".join(tokens)
+    m = re.search(r":\s*([0-9][0-9,]*(?:\.[0-9]+)?)", text)
+    if not m:
+        return None
+    try:
+        return float(m.group(1).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def read_status_population(frame: Frame):
+    """OCR the Technology Report status-panel Population line (millions).
+
+    fn_128C1 draws the report in blue (85,85,255) 9-row text; the Population
+    value digits sit after the ``Population:`` label on rows y=91..99 of the
+    report window.  Returns the integer million count or None."""
+    if frame is None:
+        return None
+
+    def blue(r, g, b):
+        return r == 85 and g == 85 and b == 255
+
+    x1 = min(560, frame.w)
+    y1 = min(100, frame.h)
+    if frame.h <= 99:
+        return None
+    cols = [x for x in range(300, x1)
+            if any(blue(frame.rows[y][x * 3], frame.rows[y][x * 3 + 1],
+                         frame.rows[y][x * 3 + 2]) for y in range(91, y1))]
+    groups = []
+    for x in cols:
+        if groups and x == groups[-1][1] + 1:
+            groups[-1][1] = x
+        else:
+            groups.append([x, x])
+    runs = []
+    cur = []
+    prev_digit_end = None
+    for a, b in groups:
+        p = _glyph_pattern(frame, a, b, 91, 99, blue)
+        ch = _GLYPH_LOOKUP.get(p)
+        if ch is not None and ch.isdigit():
+            if cur and prev_digit_end is not None and a - prev_digit_end <= 2:
+                cur.append(ch)
+            else:
+                if cur:
+                    runs.append(cur)
+                cur = [ch] if a > 312 else []
+            prev_digit_end = b
+        else:
+            if cur:
+                runs.append(cur)
+                cur = []
+            prev_digit_end = b
+    if cur:
+        runs.append(cur)
+    for run in runs:
+        if run:
+            return int("".join(run))
+    return None
+
+
 def slow_click_events(t_ms: int, x: int, y: int, button: int = 1, hold: int = 180):
     """Click with a longer press window so parallel-load frame stalls do not
     skip the button-down state in the scripted mouse timeline."""
@@ -1922,7 +2080,141 @@ def scenario_snapshot_edges(args, verbose):
         c.note(f"deep numbering run: {run.run_dir / 'run.log'}")
         return c, run
 
-    subs = [run_cancel, run_number, run_delete, run_number_deep]
+    def run_number_wide():
+        name = "snapshot_edges_number_wide"
+        sentinels = {
+            f"snap{i}.pcx": f"RECOMP-SNAP-WIDE-{i}-SENTINEL\n".encode()
+            for i in range(1, 10)
+        }
+
+        def prepare(run_dir):
+            for fname, payload in sentinels.items():
+                (run_dir / fname).write_bytes(payload)
+
+        run = base_run(
+            name, prepare,
+            click_events(5200, *SNAPSHOT_ONE),
+            [(3200, "base"), (4700, "dialog"), (10500, "after")],
+            14)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input(
+            f"mouse {SNAPSHOT_ONE[0]},{SNAPSHOT_ONE[1]} buttons=1"),
+            "Snapshot one-file click was not delivered")
+        for fname, payload in sentinels.items():
+            data = (run.run_dir / fname).read_bytes() \
+                if (run.run_dir / fname).is_file() else b""
+            c.need(data == payload,
+                   f"wide numbering modified/deleted sentinel {fname}")
+        snap10 = run.run_dir / "snap10.pcx"
+        c.need(snap10.is_file(), "wide numbering did not write snap10.pcx")
+        if snap10.is_file():
+            info = decode_pcx(snap10, full_pixels=True)
+            check_snap1_pcx(info, c, "snap10.pcx (wide numbering)")
+            if info:
+                c.need(info["size"] > 100000 and info["complete"],
+                       f"snap10.pcx incomplete/too small ({info['size']} bytes)")
+        pcx_now = sorted(p.name for p in run.run_dir.glob("*.pcx"))
+        expected = sorted([f"snap{i}.pcx" for i in range(1, 11)])
+        c.need(pcx_now == expected,
+               f"wide numbering produced unexpected PCX set: {pcx_now}")
+        c.need(not re.search(r"\[DOS\] delete ", run.text),
+               "wide numbering unexpectedly deleted a file")
+        c.need(bool(re.search(r"\[DOS\] create '[^']*snap10\.pcx' -> ok",
+                              run.text, re.I)),
+               "snap10.pcx creation was not logged")
+        c.note(f"wide numbering run: {run.run_dir / 'run.log'}")
+        return c, run
+
+    def run_number_bound():
+        name = "snapshot_edges_number_bound"
+        sentinels = {
+            f"snap{i}.pcx": f"RECOMP-SNAP-BOUND-{i}-SENTINEL\n".encode()
+            for i in range(1, 98)
+        }
+
+        def prepare(run_dir):
+            for fname, payload in sentinels.items():
+                (run_dir / fname).write_bytes(payload)
+
+        run = base_run(
+            name, prepare,
+            click_events(5200, *SNAPSHOT_ONE),
+            [(3200, "base"), (4700, "dialog"), (13000, "after")],
+            16)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        for fname, payload in sentinels.items():
+            data = (run.run_dir / fname).read_bytes() \
+                if (run.run_dir / fname).is_file() else b""
+            c.need(data == payload,
+                   f"bound numbering modified/deleted sentinel {fname}")
+        snap98 = run.run_dir / "snap98.pcx"
+        c.need(snap98.is_file(),
+               "bound numbering did not write snap98.pcx")
+        if snap98.is_file():
+            info = decode_pcx(snap98, full_pixels=True)
+            check_snap1_pcx(info, c, "snap98.pcx (bound numbering)")
+        pcx_now = sorted(p.name for p in run.run_dir.glob("*.pcx"))
+        expected = sorted([f"snap{i}.pcx" for i in range(1, 99)])
+        c.need(pcx_now == expected,
+               "bound numbering produced unexpected PCX set "
+               f"({len(pcx_now)} files, last {pcx_now[-3:] if pcx_now else []})")
+        c.need(not re.search(r"\[DOS\] delete ", run.text),
+               "bound numbering unexpectedly deleted a file")
+        c.need(bool(re.search(r"\[DOS\] create '[^']*snap98\.pcx' -> ok",
+                              run.text, re.I)),
+               "snap98.pcx creation was not logged")
+        c.note(f"bound numbering run: {run.run_dir / 'run.log'}")
+        return c, run
+
+    def run_readonly_target():
+        name = "snapshot_edges_readonly_target"
+        sentinel = b"RECOMP-READONLY-SNAP1-SENTINEL\n"
+
+        def prepare(run_dir):
+            path = run_dir / "snap1.pcx"
+            path.write_bytes(sentinel)
+            os.chmod(path, 0o444)
+
+        run = base_run(
+            name, prepare,
+            click_events(5200, *SNAPSHOT_ONE),
+            [(3200, "base"), (4700, "dialog"), (10500, "after")],
+            14)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input(
+            f"mouse {SNAPSHOT_ONE[0]},{SNAPSHOT_ONE[1]} buttons=1"),
+            "Snapshot one-file click was not delivered")
+        snap1 = run.run_dir / "snap1.pcx"
+        data = snap1.read_bytes() if snap1.is_file() else b""
+        c.need(data == sentinel,
+               "Snapshot read-only target modified/deleted snap1.pcx")
+        c.need(snap1.is_file() and not (snap1.stat().st_mode & stat.S_IWRITE),
+               "Snapshot read-only target lost its read-only attribute")
+        c.need(bool(re.search(r"\[DOS\] create '[^']*snap1\.pcx' -> fail",
+                              run.text, re.I)),
+               "Snapshot read-only snap1.pcx create failure was not logged")
+        c.need(bool(re.search(r"\[DOS\] create '[^']*snap2\.pcx' -> ok",
+                              run.text, re.I)),
+               "Snapshot read-only target retry did not create snap2.pcx")
+        snap2 = run.run_dir / "snap2.pcx"
+        c.need(snap2.is_file(),
+               "Snapshot read-only target did not write snap2.pcx")
+        if snap2.is_file():
+            info = decode_pcx(snap2, full_pixels=True)
+            check_snap1_pcx(info, c, "snap2.pcx (read-only target retry)")
+        pcx_now = sorted(p.name for p in run.run_dir.glob("*.pcx"))
+        c.need(pcx_now == ["snap1.pcx", "snap2.pcx"],
+               f"Snapshot read-only target produced unexpected PCX set: {pcx_now}")
+        c.need(not re.search(r"\[DOS\] delete ", run.text),
+               "Snapshot read-only target unexpectedly deleted a file")
+        c.note(f"read-only target run: {run.run_dir / 'run.log'}")
+        return c, run
+
+    subs = [run_cancel, run_number, run_delete, run_number_deep,
+            run_number_wide, run_number_bound, run_readonly_target]
     jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
     if jobs > 1:
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -2630,6 +2922,28 @@ def scenario_speed_dates(args, verbose):
         c.need(d_paused_b == 0,
                f"simulation did not pause after Moderate (diff {d_paused_b})")
         c.need(d_fast > 2000, f"Fast simulation did not advance (diff {d_fast})")
+        years = {n: read_title_year(frames[n]) for n in names}
+        c.note("title clock year OCR: " +
+               ", ".join(f"{n}={years[n]}" for n in names))
+        c.need(all(v is not None for v in years.values()),
+               f"could not OCR title clock years: {years}")
+        if all(v is not None for v in years.values()):
+            c.need(years["base"] != years["slow1"],
+                   "Relative Date did not change the displayed year")
+            c.need(years["paused1"] == years["paused2"],
+                   f"paused title year drifted {years['paused1']} -> "
+                   f"{years['paused2']}")
+            c.need(years["moderate2"] > years["moderate1"],
+                   f"Moderate did not advance absolute year "
+                   f"({years['moderate1']} -> {years['moderate2']})")
+            c.need(years["paused_b1"] == years["paused_b2"],
+                   f"second pause title year drifted {years['paused_b1']} -> "
+                   f"{years['paused_b2']}")
+            c.need(years["fast2"] > years["fast1"],
+                   f"Fast did not advance absolute year "
+                   f"({years['fast1']} -> {years['fast2']})")
+            c.need(years["fast1"] > years["paused_b1"],
+                   "absolute year did not advance after resuming Fast")
     return c, run
 
 
@@ -2774,77 +3088,478 @@ def scenario_tool_palettes(args, verbose):
 
 
 def scenario_map_paint(args, verbose):
-    """Open the right-panel Edit canvas, select the terrain Rock brush and
-    drag-paint a stroke across the map.  This exercises the mutually
-    tail-jumping map/edit UI loop (formerly a host stack overflow) and checks
-    that the painted pixels change and then stay stable while paused."""
-    name = "map_paint"
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
-    mouse = new_world_flow_mouse(pause_ms=12300)
-    snaps = [(13200, "base")]
-    mouse.extend(slow_click_events(14000, *EDIT_SOURCE_BUTTON))
-    mouse.append("14500:600:340:0")
-    snaps.append((14900, "edit"))
-    mouse.extend(slow_click_events(15400, *TERRAIN_TOOL_ICON))
-    mouse.append("15900:600:340:0")
-    snaps.append((16300, "palette"))
-    mouse.extend(slow_click_events(16800, *TERRAIN_ROCK_ROW))
-    mouse.append("17300:600:340:0")
-    snaps.append((17700, "brush"))
-    # Press in the edit map canvas, drag the terrain brush (moving the held
-    # button out past the canvas edge commits/redraws the edit), then park the
-    # cursor away before snapshots so only painted pixels are compared.
-    mouse += [
-        "18400:180:190:0",
-        "18600:180:190:1",
-        "18950:210:205:1",
-        "19450:600:340:1",
-        "19800:600:340:0",
-        "20400:600:340:0",
-    ]
-    snaps += [(21000, "painted"), (22300, "painted2")]
-    run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
-                       25, args.exe, args.game_dir)
-    c = Checker(name, verbose)
-    common_boot_checks(c, run)
-    for label, x, y, btn in (
-        ("Edit", *EDIT_SOURCE_BUTTON, 1),
-        ("terrain tool", *TERRAIN_TOOL_ICON, 1),
-        ("Rock row", *TERRAIN_ROCK_ROW, 1),
-        ("canvas press", 180, 190, 1),
-        ("canvas drag", 210, 205, 1),
-        ("canvas release", 600, 340, 0),
-    ):
-        c.need(run.has_input(f"mouse {x},{y} buttons={btn}"),
-               f"{label} input not delivered")
-    frames = {n: run.snap(n) for n in
-              ("base", "edit", "palette", "brush", "painted", "painted2")}
-    c.need(all(f is not None for f in frames.values()),
-           "missing map_paint snapshots")
-    if all(f is not None for f in frames.values()):
+    """Edit-canvas painting breadth, in parallel paused-world subruns:
+    (a) all 8 terrain brush rows across two runs with per-stroke OMEGA cost
+    OCR and repeated-stroke/multi-stroke coverage; (b) civilization/life/
+    terraforming palette rows (Stone/Bronze/Iron Age cities, Biome Factory,
+    Mammal) on a Civilized-timescale world; (c) a Geologic-timescale
+    civilization-tool rejection status message.  Also checks the Edit-layout
+    energy readout click is inert and that the paused canvas stays stable."""
+    merged = Checker("map_paint", verbose)
+
+    def edit_entry_mouse(mouse, snaps, t, label, rx, ry):
+        mouse.extend(slow_click_events(t, *TERRAIN_TOOL_ICON))
+        mouse.append(f"{t + 450}:600:340:0")
+        snaps.append((t + 800, f"pal_{label}"))
+        mouse.extend(slow_click_events(t + 900, rx, ry))
+        mouse.append(f"{t + 1350}:600:340:0")
+        snaps.append((t + 1700, f"sel_{label}"))
+
+    def add_stroke(mouse, snaps, s, x0, y0, x1, y1):
+        # Press in the edit map canvas, drag the selected brush, move the held
+        # button out past the canvas edge (the commit/apply/redraw gesture),
+        # then park the cursor away so only painted pixels are compared.
+        mouse += [
+            f"{s}:{x0}:{y0}:0",
+            f"{s + 150}:{x0}:{y0}:1",
+            f"{s + 450}:{x1}:{y1}:1",
+            f"{s + 750}:600:340:1",
+            f"{s + 950}:600:340:0",
+            f"{s + 1100}:600:340:0",
+        ]
+
+    def run_terrain(tag, rows, multi_count=0):
+        name = f"map_paint_{tag}"
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = new_world_flow_mouse(pause_ms=12300)
+        snaps = [(13200, "base")]
+        mouse.extend(slow_click_events(14000, *EDIT_SOURCE_BUTTON))
+        mouse.append("14500:600:340:0")
+        snaps.append((14900, "edit"))
+        if tag == "terrain_a":
+            # Clicking the omega readout inside the Edit layout must not edit
+            # the value or change the screen.
+            mouse.extend(slow_click_events(15200, 40, 284))
+            mouse.append("15700:600:340:0")
+            snaps.append((16200, "readout_click"))
+            t = 16800
+        else:
+            t = 15800
+        entries = []
+        for idx, (label, rx, ry) in enumerate(rows):
+            edit_entry_mouse(mouse, snaps, t, label, rx, ry)
+            s = t + 2100
+            y = 80 + idx * 30
+            add_stroke(mouse, snaps, s, 110, y, 330, y + 6)
+            snaps.append((s + 1450, f"paint_{label}"))
+            snaps.append((s + 2400, f"stable_{label}"))
+            entries.append({
+                "label": label, "pal": f"pal_{label}", "sel": f"sel_{label}",
+                "paint": f"paint_{label}", "stable": f"stable_{label}",
+                "cost": 50, "row_click": (rx, ry),
+                "box": (100, y - 10, 340, y + 18),
+            })
+            t = s + 2700
+        for k in range(multi_count):
+            label = f"{rows[-1][0]}_again{k + 1}"
+            s = t
+            y = 80 + (len(rows) + k) * 30
+            add_stroke(mouse, snaps, s, 130, y, 340, y + 6)
+            snaps.append((s + 1450, f"paint_{label}"))
+            snaps.append((s + 2400, f"stable_{label}"))
+            entries.append({
+                "label": label, "pal": None, "sel": None,
+                "paint": f"paint_{label}", "stable": f"stable_{label}",
+                "cost": 50, "row_click": None,
+                "box": (120, y - 10, 350, y + 18),
+            })
+            t = s + 2700
+        run = run_scenario(name, keys, mouse_script(mouse),
+                           snaps_script(snaps), int(t / 1000) + 3,
+                           args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input(f"mouse {EDIT_SOURCE_BUTTON[0]},"
+                             f"{EDIT_SOURCE_BUTTON[1]} buttons=1"),
+               "Edit button click not delivered")
+        tool_clicks = sum(1 for _ in rows)
+        c.need(run.text.count(f"mouse {TERRAIN_TOOL_ICON[0]},"
+                              f"{TERRAIN_TOOL_ICON[1]} buttons=1") >= tool_clicks,
+               f"terrain tool clicks delivered "
+               f"{run.text.count(f'mouse {TERRAIN_TOOL_ICON[0]},{TERRAIN_TOOL_ICON[1]} buttons=1')}"
+               f"/{tool_clicks}")
+        for label, rx, ry in rows:
+            c.need(run.has_input(f"mouse {rx},{ry} buttons=1"),
+                   f"terrain palette {label} click not delivered")
+        names = ["base", "edit"]
+        if tag == "terrain_a":
+            names.append("readout_click")
+        for e in entries:
+            names += [e["paint"], e["stable"]]
+            if e["pal"]:
+                names += [e["pal"], e["sel"]]
+        frames = {n: run.snap(n) for n in names}
+        c.need(all(f is not None for f in frames.values()),
+               "missing map_paint terrain snapshots: " +
+               ", ".join(n for n, f in frames.items() if f is None))
+        if not all(f is not None for f in frames.values()):
+            return c, run
         d_edit = diff_pixels(frames["base"], frames["edit"], (0, 60, 640, 350))
-        d_pal = diff_pixels(frames["edit"], frames["palette"], (0, 60, 640, 350))
-        d_brush = diff_pixels(frames["palette"], frames["brush"],
-                              (0, 60, 640, 350))
-        d_paint = diff_pixels(frames["brush"], frames["painted"],
-                              (90, 30, 410, 290))
-        d_paint_all = diff_pixels(frames["brush"], frames["painted"],
-                                  (0, 60, 640, 350))
-        d_stable = diff_pixels(frames["painted"], frames["painted2"],
-                               (0, 60, 640, 350))
-        c.note(f"edit canvas diff {d_edit}; palette open diff {d_pal}; "
-               f"brush select diff {d_brush}")
-        c.note(f"painted canvas diff {d_paint} (full {d_paint_all}); "
-               f"stable diff {d_stable}")
+        c.note(f"{tag}: Edit canvas diff {d_edit}")
         c.need(d_edit > 5000, f"Edit canvas did not open (diff {d_edit})")
-        c.need(d_pal > 500, f"terrain palette did not open (diff {d_pal})")
-        c.need(d_brush > 2000,
-               f"terrain brush selection did not close palette (diff {d_brush})")
-        c.need(d_paint > 5000,
-               f"terrain brush stroke did not change map canvas (diff {d_paint})")
+        base_energy = read_omega_energy(frames["base"])
+        c.note(f"{tag}: base OMEGA energy {base_energy}")
+        c.need(base_energy == 5000,
+               f"unexpected starting OMEGA energy {base_energy}")
+        if tag == "terrain_a":
+            c.need(run.has_input("mouse 40,284 buttons=1"),
+                   "energy readout click not delivered")
+            c.need(diff_pixels(frames["edit"], frames["readout_click"],
+                               (0, 60, 640, 350)) < 100,
+                   "clicking the Edit-layout energy readout changed the screen")
+            c.need(read_omega_energy(frames["readout_click"]) == 5000,
+                   "clicking the energy readout changed its value")
+        expected = 5000
+        prev_state = frames["edit"]
+        prev_sel = frames["edit"]
+        preview_hashes = []
+        canvas_hashes = []
+        for e in entries:
+            label = e["label"]
+            if e["pal"]:
+                pal = frames[e["pal"]]
+                sel = frames[e["sel"]]
+                d_pal = diff_pixels(prev_state, pal, (0, 60, 640, 350))
+                d_close = diff_pixels(pal, sel, (0, 60, 640, 350))
+                d_preview = diff_pixels(prev_sel, sel, (0, 35, 90, 145))
+                c.note(f"{tag} {label}: palette open diff {d_pal}; select "
+                       f"close diff {d_close}; preview diff {d_preview}")
+                c.need(d_pal > 1500,
+                       f"{tag} {label}: terrain palette did not open (diff {d_pal})")
+                c.need(d_close > 2000,
+                       f"{tag} {label}: brush selection did not close palette (diff {d_close})")
+                c.need(d_preview > 40,
+                       f"{tag} {label}: selected brush preview did not change (diff {d_preview})")
+                preview_hashes.append(sel.region_hash((0, 35, 90, 145)))
+                prev_sel = sel
+            paint = frames[e["paint"]]
+            stable = frames[e["stable"]]
+            expected -= e["cost"]
+            got = read_omega_energy(paint)
+            got_stable = read_omega_energy(stable)
+            d_canvas = diff_pixels(prev_state, paint, (90, 58, 410, 290))
+            d_local = diff_pixels(prev_state, paint, e["box"])
+            d_full = diff_pixels(prev_state, paint, (0, 60, 640, 350))
+            d_stable = diff_pixels(paint, stable, (0, 60, 640, 350))
+            c.note(f"{tag} {label}: canvas diff {d_canvas} (local "
+                   f"{d_local}, full {d_full}); stable diff {d_stable}; "
+                   f"energy {got} (expected {expected})")
+            c.need(d_canvas > 100,
+                   f"{tag} {label}: brush stroke did not change map canvas (diff {d_canvas})")
+            c.need(d_local > 40,
+                   f"{tag} {label}: brush stroke did not change local stroke area (diff {d_local})")
+            c.need(d_stable < 300,
+                   f"{tag} {label}: painted map not stable while paused (diff {d_stable})")
+            c.need(got == expected,
+                   f"{tag} {label}: energy expected {expected}, got {got}")
+            c.need(got_stable == expected,
+                   f"{tag} {label}: stable energy expected {expected}, got {got_stable}")
+            canvas_hashes.append(paint.region_hash((0, 60, 640, 350)))
+            prev_state = stable
+        if preview_hashes:
+            c.need(len(set(preview_hashes)) == len(preview_hashes),
+                   f"{tag}: selected brush previews not all distinct "
+                   f"({len(set(preview_hashes))}/{len(preview_hashes)})")
+        c.need(len(set(canvas_hashes)) == len(canvas_hashes),
+               f"{tag}: painted canvas states not all distinct "
+               f"({len(set(canvas_hashes))}/{len(canvas_hashes)})")
+        c.need(read_title_year(frames["base"]) is not None and
+               read_title_year(frames["base"]) ==
+               read_title_year(prev_state),
+               f"{tag}: paused title year changed during painting")
+        return c, run
+
+    def run_civilized():
+        name = "map_paint_civilized"
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = ["0:600:340:0"]
+        mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+        mouse.extend(click_events(5500, *DLG_CONTINUE))
+        mouse.extend(click_events(6300, *NEW_PLANET_EASY))
+        mouse.extend(click_events(7100, *NEW_PLANET_RANDOM))
+        mouse.extend(click_events(8300, 260, 219))  # Civilized TimeScale
+        mouse.append("8900:600:340:0")
+        mouse.extend(click_events(9300, *NEW_PLANET_BEGIN))
+        mouse.extend(click_events(10900, *NEW_PLANET_INTRO_DISMISS))
+        mouse.extend(drag_events(12300, 375, 8, *SPEED_PAUSE))
+        snaps = [(13200, "base")]
+        mouse.extend(slow_click_events(14000, *EDIT_SOURCE_BUTTON))
+        mouse.append("14500:600:340:0")
+        snaps.append((14900, "edit"))
+        # (row label, palette column x, row y, OMEGA cost)
+        rows = [
+            ("stone_age", 155, 54, 500),
+            ("bronze_age", 155, 70, 1000),
+            ("iron_age", 155, 86, 1500),
+            ("biome_factory", 155, 166, 500),
+            ("mammal", 75, 262, 490),
+        ]
+        t = 15800
+        entries = []
+        for idx, (label, rx, ry, cost) in enumerate(rows):
+            mouse.extend(slow_click_events(t, 29, 54))
+            mouse.append(f"{t + 450}:600:340:0")
+            snaps.append((t + 800, f"pal_{label}"))
+            mouse.extend(slow_click_events(t + 900, rx, ry))
+            mouse.append(f"{t + 1350}:600:340:0")
+            snaps.append((t + 1700, f"sel_{label}"))
+            s = t + 2100
+            y = 90 + idx * 30
+            add_stroke(mouse, snaps, s, 140, y, 260, y + 6)
+            snaps.append((s + 1450, f"paint_{label}"))
+            snaps.append((s + 2400, f"stable_{label}"))
+            entries.append({"label": label, "cost": cost, "row": (rx, ry),
+                            "box": (130, y - 8, 270, y + 18)})
+            t = s + 2700
+        run = run_scenario(name, keys, mouse_script(mouse),
+                           snaps_script(snaps), int(t / 1000) + 3,
+                           args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.text.count("mouse 29,54 buttons=1") >= len(rows),
+               "life/civilization palette icon clicks were not all delivered")
+        for label, rx, ry, _cost in rows:
+            c.need(run.has_input(f"mouse {rx},{ry} buttons=1"),
+                   f"civilization/life palette {label} click not delivered")
+        names = ["base", "edit"]
+        for e in entries:
+            names += [f"pal_{e['label']}", f"sel_{e['label']}",
+                      f"paint_{e['label']}", f"stable_{e['label']}"]
+        frames = {n: run.snap(n) for n in names}
+        c.need(all(f is not None for f in frames.values()),
+               "missing map_paint civilized snapshots: " +
+               ", ".join(n for n, f in frames.items() if f is None))
+        if not all(f is not None for f in frames.values()):
+            return c, run
+        d_edit = diff_pixels(frames["base"], frames["edit"], (0, 60, 640, 350))
+        c.need(d_edit > 5000, f"Civilized Edit canvas did not open (diff {d_edit})")
+        base_energy = read_omega_energy(frames["base"])
+        c.note(f"civilized: base OMEGA energy {base_energy}")
+        c.need(base_energy == 5000,
+               f"unexpected starting OMEGA energy {base_energy}")
+        expected = 5000
+        prev_state = frames["edit"]
+        prev_sel = frames["edit"]
+        preview_hashes = []
+        canvas_hashes = []
+        for e in entries:
+            label = e["label"]
+            pal = frames[f"pal_{label}"]
+            sel = frames[f"sel_{label}"]
+            paint = frames[f"paint_{label}"]
+            stable = frames[f"stable_{label}"]
+            d_pal = diff_pixels(prev_state, pal, (0, 60, 640, 350))
+            d_close = diff_pixels(pal, sel, (0, 60, 640, 350))
+            d_preview = diff_pixels(prev_sel, sel, (0, 35, 90, 145))
+            expected -= e["cost"]
+            got = read_omega_energy(paint)
+            got_stable = read_omega_energy(stable)
+            d_canvas = diff_pixels(sel, paint, (90, 58, 410, 290))
+            d_local = diff_pixels(sel, paint, e["box"])
+            d_full = diff_pixels(sel, paint, (0, 60, 640, 350))
+            d_stable = diff_pixels(paint, stable, (0, 60, 640, 350))
+            c.note(f"civilized {label}: palette open diff {d_pal}; preview "
+                   f"diff {d_preview}; canvas diff {d_canvas} (local "
+                   f"{d_local}, full {d_full}); stable diff {d_stable}; "
+                   f"energy {got} (expected {expected})")
+            c.need(d_pal > 1500,
+                   f"civilized {label}: palette did not open (diff {d_pal})")
+            c.need(d_close > 2000,
+                   f"civilized {label}: selecting row did not close palette (diff {d_close})")
+            c.need(d_preview > 40,
+                   f"civilized {label}: selected tool preview did not change (diff {d_preview})")
+            c.need(d_canvas > 80,
+                   f"civilized {label}: placement did not change map canvas (diff {d_canvas})")
+            c.need(d_local > 40,
+                   f"civilized {label}: placement did not change local sprite area (diff {d_local})")
+            c.need(d_stable < 300,
+                   f"civilized {label}: placed state not stable while paused (diff {d_stable})")
+            c.need(got == expected,
+                   f"civilized {label}: energy expected {expected}, got {got}")
+            c.need(got_stable == expected,
+                   f"civilized {label}: stable energy expected {expected}, got {got_stable}")
+            preview_hashes.append(sel.region_hash((0, 35, 90, 145)))
+            canvas_hashes.append(paint.region_hash((0, 60, 640, 350)))
+            prev_state = stable
+            prev_sel = sel
+        c.need(len(set(preview_hashes)) == len(preview_hashes),
+               f"civilized: selected brush previews not all distinct "
+               f"({len(set(preview_hashes))}/{len(preview_hashes)})")
+        c.need(len(set(canvas_hashes)) == len(canvas_hashes),
+               f"civilized: placed canvas states not all distinct "
+               f"({len(set(canvas_hashes))}/{len(canvas_hashes)})")
+        c.need(read_title_year(frames["base"]) is not None and
+               read_title_year(frames["base"]) ==
+               read_title_year(prev_state),
+               "civilized: paused title year changed during placement")
+        return c, run
+
+    def run_reject():
+        name = "map_paint_reject"
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = new_world_flow_mouse(pause_ms=12300)
+        snaps = [(13200, "base")]
+        mouse.extend(slow_click_events(14000, *EDIT_SOURCE_BUTTON))
+        mouse.append("14500:600:340:0")
+        snaps.append((14900, "edit"))
+        t = 15800
+        mouse.extend(slow_click_events(t, 29, 54))
+        mouse.append(f"{t + 450}:600:340:0")
+        snaps.append((t + 800, "pal"))
+        mouse.extend(slow_click_events(t + 900, 155, 54))
+        mouse.append(f"{t + 1350}:600:340:0")
+        snaps.append((t + 1700, "sel"))
+        s = t + 2100
+        add_stroke(mouse, snaps, s, 140, 100, 260, 106)
+        snaps.append((s + 1450, "rejected"))
+        run = run_scenario(name, keys, mouse_script(mouse),
+                           snaps_script(snaps), int((s + 2200) / 1000) + 2,
+                           args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input("mouse 155,54 buttons=1"),
+               "Stone Age palette row click not delivered")
+        frames = {n: run.snap(n) for n in ("base", "edit", "pal", "sel", "rejected")}
+        c.need(all(f is not None for f in frames.values()),
+               "missing map_paint rejection snapshots: " +
+               ", ".join(n for n, f in frames.items() if f is None))
+        if not all(f is not None for f in frames.values()):
+            return c, run
+        d_edit = diff_pixels(frames["base"], frames["edit"], (0, 60, 640, 350))
+        d_pal = diff_pixels(frames["edit"], frames["pal"], (0, 60, 640, 350))
+        d_close = diff_pixels(frames["pal"], frames["sel"], (0, 60, 640, 350))
+        d_msg = diff_pixels(frames["sel"], frames["rejected"], (70, 34, 415, 58))
+        d_map = diff_pixels(frames["sel"], frames["rejected"], (90, 58, 410, 290))
+        energy = read_omega_energy(frames["rejected"])
+        c.note(f"reject: edit diff {d_edit}; palette open {d_pal}; select "
+               f"close {d_close}; status message diff {d_msg}; map diff "
+               f"{d_map}; energy {energy}")
+        c.need(d_edit > 5000, f"reject: Edit canvas did not open (diff {d_edit})")
+        c.need(d_pal > 1500, f"reject: palette did not open (diff {d_pal})")
+        c.need(d_close > 2000,
+               f"reject: palette selection did not close palette (diff {d_close})")
+        c.need(d_msg > 300,
+               f"reject: timescale rejection status message not shown (diff {d_msg})")
+        c.need(d_map == 0,
+               f"reject: rejected civilization tool changed map pixels (diff {d_map})")
+        c.need(energy == 5000,
+               f"reject: rejected civilization tool changed OMEGA energy ({energy})")
+        return c, run
+
+    def run_budget_reject():
+        name = "map_paint_budget_reject"
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = ["0:600:340:0"]
+        mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+        mouse.extend(click_events(5500, *DLG_CONTINUE))
+        mouse.extend(click_events(6300, *NEW_PLANET_EASY))
+        mouse.extend(click_events(7100, *NEW_PLANET_RANDOM))
+        mouse.extend(click_events(8300, 260, 261))  # Technology TimeScale
+        mouse.append("8900:600:340:0")
+        mouse.extend(click_events(9300, *NEW_PLANET_BEGIN))
+        mouse.extend(click_events(10900, *NEW_PLANET_INTRO_DISMISS))
+        mouse.extend(drag_events(12300, 375, 8, *SPEED_PAUSE))
+        snaps = [(13200, "base")]
+        mouse.extend(slow_click_events(14000, *EDIT_SOURCE_BUTTON))
+        mouse.append("14500:600:340:0")
+        snaps.append((14900, "edit"))
+        t = 15800
+        # Industrial Age city costs 2000 OMEGA (5000 -> 3000).
+        mouse.extend(slow_click_events(t, 29, 54))
+        mouse.append(f"{t + 450}:600:340:0")
+        snaps.append((t + 800, "pal_industrial"))
+        mouse.extend(slow_click_events(t + 900, 155, 102))
+        mouse.append(f"{t + 1350}:600:340:0")
+        snaps.append((t + 1700, "sel_industrial"))
+        s = t + 2100
+        add_stroke(mouse, snaps, s, 140, 120, 260, 126)
+        snaps += [(s + 1450, "paint_industrial"),
+                  (s + 2400, "stable_industrial")]
+        t = s + 2700
+        # Nanotech Age costs 3500 > remaining 3000: rejected with the dark
+        # "This action exceeds your energy budget" modal, no energy spent.
+        mouse.extend(slow_click_events(t, 29, 54))
+        mouse.append(f"{t + 450}:600:340:0")
+        snaps.append((t + 800, "pal_nano"))
+        mouse.extend(slow_click_events(t + 900, 155, 150))
+        mouse.append(f"{t + 1350}:600:340:0")
+        snaps.append((t + 1700, "sel_nano"))
+        s2 = t + 2100
+        add_stroke(mouse, snaps, s2, 180, 180, 300, 186)
+        snaps += [(s2 + 1450, "budget_reject"),
+                  (s2 + 2400, "budget_stable")]
+        run = run_scenario(name, keys, mouse_script(mouse),
+                           snaps_script(snaps), int((s2 + 2800) / 1000) + 2,
+                           args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        for frag in ("mouse 155,102 buttons=1", "mouse 155,150 buttons=1"):
+            c.need(run.has_input(frag),
+                   f"budget-reject palette click not delivered: {frag}")
+        frames = {n: run.snap(n) for n in
+                  ("base", "edit", "pal_industrial", "sel_industrial",
+                   "paint_industrial", "stable_industrial", "pal_nano",
+                   "sel_nano", "budget_reject", "budget_stable")}
+        c.need(all(f is not None for f in frames.values()),
+               "missing map_paint budget-reject snapshots: " +
+               ", ".join(n for n, f in frames.items() if f is None))
+        if not all(f is not None for f in frames.values()):
+            return c, run
+        d_edit = diff_pixels(frames["base"], frames["edit"], (0, 60, 640, 350))
+        d_pal = diff_pixels(frames["edit"], frames["pal_industrial"],
+                            (0, 60, 640, 350))
+        d_close = diff_pixels(frames["pal_industrial"], frames["sel_industrial"],
+                              (0, 60, 640, 350))
+        d_city = diff_pixels(frames["sel_industrial"], frames["paint_industrial"],
+                             (90, 58, 410, 290))
+        e_city = read_omega_energy(frames["paint_industrial"])
+        d_nano_sel = diff_pixels(frames["stable_industrial"], frames["pal_nano"],
+                                 (0, 60, 640, 350))
+        d_msg = diff_pixels(frames["sel_nano"], frames["budget_reject"],
+                            (0, 35, 640, 350))
+        d_stable = diff_pixels(frames["budget_reject"],
+                               frames["budget_stable"], (0, 60, 640, 350))
+        e_reject = read_omega_energy(frames["budget_reject"])
+        c.note(f"budget: edit diff {d_edit}; palette open {d_pal}; close "
+               f"{d_close}; Industrial city canvas diff {d_city}, energy "
+               f"{e_city}; Nanotech palette diff {d_nano_sel}; budget rejection "
+               f"modal diff {d_msg}, stable diff {d_stable}, energy {e_reject}")
+        c.need(d_edit > 5000, f"budget: Edit canvas did not open (diff {d_edit})")
+        c.need(d_pal > 1500, f"budget: palette did not open (diff {d_pal})")
+        c.need(d_close > 2000,
+               f"budget: palette did not close after Industrial row (diff {d_close})")
+        c.need(d_city > 80,
+               f"budget: Industrial Age placement did not change canvas (diff {d_city})")
+        c.need(e_city == 3000,
+               f"budget: Industrial Age energy expected 3000, got {e_city}")
+        c.need(d_nano_sel > 1500,
+               f"budget: Nanotech palette did not open (diff {d_nano_sel})")
+        c.need(d_msg > 5000,
+               f"budget: insufficient-energy modal did not appear (diff {d_msg})")
         c.need(d_stable < 300,
-               f"painted map not stable while paused (diff {d_stable})")
-    return c, run
+               f"budget: insufficient-energy modal not stable (diff {d_stable})")
+        c.need(e_reject == 3000,
+               f"budget: rejected Nanotech placement changed energy ({e_reject})")
+        return c, run
+
+    subs = [
+        lambda: run_terrain("terrain_a", TERRAIN_PALETTE_ROWS[:4]),
+        lambda: run_terrain("terrain_b", TERRAIN_PALETTE_ROWS[4:],
+                            multi_count=2),
+        run_civilized,
+        run_reject,
+        run_budget_reject,
+    ]
+    jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
+    if jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda fn: fn(), subs))
+    else:
+        results = [fn() for fn in subs]
+    for c, _run in results:
+        merged.failures.extend(c.failures)
+        merged.notes.extend(c.notes)
+    return merged, results[0][1]
 
 
 def scenario_air_sample(args, verbose):
@@ -3218,6 +3933,16 @@ def scenario_long_simulation(args, verbose):
                f"distinct={len(set(post_hashes))}/{len(post_hashes)}")
         c.need(total_d > 10000,
                f"post-notice simulation state barely changed (diff {total_d})")
+        pre_years = [read_title_year(f) for f in pre]
+        post_years = [read_title_year(f) for f in post]
+        c.note(f"title year OCR pre={pre_years}; post={post_years}")
+        c.need(all(v is not None for v in pre_years + post_years),
+               f"could not OCR long-run title years: "
+               f"pre={pre_years} post={post_years}")
+        if all(v is not None for v in pre_years + post_years):
+            c.need(post_years[-1] > post_years[0],
+                   f"post-notice title year did not advance "
+                   f"({post_years[0]} -> {post_years[-1]})")
     ticks = timer_tick_count(run)
     c.note(f"guest timer IRQ handler dispatches: {ticks}")
     c.need(ticks >= 250,
@@ -3228,10 +3953,12 @@ def scenario_long_simulation(args, verbose):
 def scenario_energy_controls(args, verbose):
     """Exercise the Civilization Model vertical slider as an OMEGA-spending
     control: each click moves the slider thumb and deducts 30 energy from the
-    readout (verified by OCR: 5000 -> 4970 -> 4940 -> 4910 -> 4880); cycle all
-    four model diagrams with NEXT and return to Civilization; close the model;
+    readout (verified by OCR: 5000 -> 4970 -> 4940 -> 4910 -> 4880), and a
+    continuous thumb drag spends in multiples of 30; row/bar clicks only
+    change model selection highlight (no energy/bar value edit); cycle all four
+    model diagrams with NEXT and return to Civilization; close the model;
     unpause with Speed -> Moderate and verify simulation progression plus
-    energy regeneration."""
+    energy regeneration and OCR'd title-clock year progression."""
     name = "energy_controls"
     keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
     mouse = new_world_flow_mouse()
@@ -3239,7 +3966,22 @@ def scenario_energy_controls(args, verbose):
     mouse.extend(slow_drag_events(13500, *MODELS_TITLE, 150, 70))
     mouse.append("14400:600:340:0")
     snaps.append((15000, "civ"))
-    t = 16000
+    t = 15600
+    # Energy allocation/investment rows only select/highlight; clicking a row
+    # or dragging a bar must not change energy or the bar values.
+    mouse.extend(slow_click_events(t, 495, 107))
+    mouse.append(f"{t + 500}:600:340:0")
+    snaps.append((t + 1000, "row_science"))
+    t += 1600
+    mouse.extend(slow_click_events(t, 395, 90))
+    mouse.append(f"{t + 500}:600:340:0")
+    snaps.append((t + 1000, "row_bio"))
+    t += 1600
+    mouse += [f"{t}:370:90:0", f"{t + 150}:370:90:1",
+              f"{t + 450}:450:90:1", f"{t + 750}:450:90:0",
+              f"{t + 900}:600:340:0"]
+    snaps.append((t + 1400, "bar_drag"))
+    t += 1900
     slider_ys = [115, 115 + 30, 115 + 60, 195]
     slider_labels = []
     for idx, y in enumerate(slider_ys, 1):
@@ -3249,6 +3991,13 @@ def scenario_energy_controls(args, verbose):
         mouse.append(f"{t + 450}:600:340:0")
         snaps.append((t + 900, label))
         t += 1300
+    # Continuous slider drag: spend per thumb step (multiple of 30).
+    slider_drag_label = "sl_drag"
+    mouse += [f"{t}:573:195:0", f"{t + 150}:573:195:1",
+              f"{t + 450}:573:135:1", f"{t + 750}:573:135:0",
+              f"{t + 900}:600:340:0"]
+    snaps.append((t + 1500, slider_drag_label))
+    t += 1900
     next_labels = []
     for idx in range(1, 5):
         label = f"next{idx}"
@@ -3274,7 +4023,9 @@ def scenario_energy_controls(args, verbose):
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     for frag in ("mouse 150,70 buttons=1", "mouse 292,61 buttons=1",
-                 "mouse 400,42 buttons=1"):
+                 "mouse 400,42 buttons=1", "mouse 495,107 buttons=1",
+                 "mouse 395,90 buttons=1", "mouse 370,90 buttons=1",
+                 "mouse 450,90 buttons=1", "mouse 573,135 buttons=1"):
         c.need(run.has_input(frag),
                f"energy scenario input not delivered: {frag}")
     for y in slider_ys:
@@ -3282,7 +4033,8 @@ def scenario_energy_controls(args, verbose):
                f"slider click at y={y} not delivered")
     c.need(run.text.count("mouse 573,72 buttons=1") >= 4,
            "four model NEXT clicks were not delivered")
-    names = (["base", "civ"] + slider_labels + next_labels +
+    names = (["base", "civ", "row_science", "row_bio", "bar_drag"] +
+             slider_labels + [slider_drag_label] + next_labels +
              ["closed"] + run_labels)
     frames = {n: run.snap(n) for n in names}
     c.need(all(f is not None for f in frames.values()),
@@ -3297,7 +4049,26 @@ def scenario_energy_controls(args, verbose):
     d_civ = diff_pixels(frames["base"], frames["civ"], (0, 60, 640, 350))
     c.note(f"Civilization Model open diff {d_civ}")
     c.need(d_civ > 5000, f"Civilization Model did not open (diff {d_civ})")
-    prev = frames["civ"]
+    # Row selection highlight and bar drag do not edit values.
+    d_sel = diff_pixels(frames["civ"], frames["row_science"],
+                        (280, 55, 610, 220))
+    d_sel_back = diff_pixels(frames["row_science"], frames["row_bio"],
+                             (280, 55, 610, 220))
+    d_bar = diff_pixels(frames["row_bio"], frames["bar_drag"],
+                        (0, 60, 640, 350))
+    for label in ("row_science", "row_bio", "bar_drag"):
+        c.need(read_omega_energy(frames[label]) == 5000,
+               f"{label} changed OMEGA energy "
+               f"({read_omega_energy(frames[label])})")
+    c.note(f"model row/bar probe: select highlight diff {d_sel}; "
+           f"reselect highlight diff {d_sel_back}; bar drag diff {d_bar}")
+    c.need(d_sel > 100,
+           f"selecting Science row did not change highlight (diff {d_sel})")
+    c.need(d_sel_back > 100,
+           f"clicking BioEnergy bar did not change highlight (diff {d_sel_back})")
+    c.need(d_bar < 100,
+           f"dragging allocation bar changed screen/values (diff {d_bar})")
+    prev = frames["bar_drag"]
     expected_energy = 5000
     window_hashes = [prev.region_hash((285, 60, 600, 215))]
     for idx, (label, y) in enumerate(zip(slider_labels, slider_ys), 1):
@@ -3316,10 +4087,30 @@ def scenario_energy_controls(args, verbose):
                f"slider click {idx} energy expected {expected_energy}, got {got}")
         window_hashes.append(cur.region_hash((285, 60, 600, 215)))
         prev = cur
+    drag_frame = frames[slider_drag_label]
+    d_drag_win = diff_pixels(prev, drag_frame, (285, 60, 600, 215))
+    d_drag_readout = diff_pixels(prev, drag_frame, (15, 278, 63, 293))
+    drag_energy = read_omega_energy(drag_frame)
+    drag_delta = (expected_energy - drag_energy
+                  if drag_energy is not None else None)
+    c.note(f"slider drag: window_diff={d_drag_win} readout_diff="
+           f"{d_drag_readout} energy={drag_energy} delta={drag_delta} "
+           f"(from {expected_energy})")
+    c.need(d_drag_win > 100,
+           f"slider drag did not move thumb (diff {d_drag_win})")
+    c.need(d_drag_readout > 10,
+           f"slider drag did not update OMEGA readout (diff {d_drag_readout})")
+    c.need(drag_delta is not None and drag_delta >= 30 and
+           drag_delta % 30 == 0,
+           f"slider drag spend not a positive multiple of 30 "
+           f"(delta {drag_delta}, energy {drag_energy})")
+    if drag_energy is not None:
+        expected_energy = drag_energy
+    window_hashes.append(drag_frame.region_hash((285, 60, 600, 215)))
     c.need(len(set(window_hashes)) == len(window_hashes),
            f"model slider positions not all distinct "
            f"({len(set(window_hashes))}/{len(window_hashes)})")
-    prev = frames[slider_labels[-1]]
+    prev = drag_frame
     next_hashes = []
     for label in next_labels:
         cur = frames[label]
@@ -3332,7 +4123,7 @@ def scenario_energy_controls(args, verbose):
         prev = cur
     c.need(len(set(window_hashes[-1:] + next_hashes[:3])) == 4,
            "NEXT did not cycle through four distinct model diagrams")
-    c.need(diff_pixels(frames[slider_labels[-1]], frames["next4"],
+    c.need(diff_pixels(drag_frame, frames["next4"],
                        (0, 60, 640, 350)) <= 20,
            "NEXT x4 did not return to the Civilization Model state")
     d_close = diff_pixels(frames["next4"], frames["closed"],
@@ -3346,11 +4137,18 @@ def scenario_energy_controls(args, verbose):
     # simulation clock/map keep advancing across the three checkpoints.
     energies = []
     run_hashes = []
+    years = []
     for label in run_labels:
         energy = read_omega_energy(frames[label])
         energies.append(energy)
+        years.append(read_title_year(frames[label]))
         run_hashes.append(frames[label].region_hash((0, 60, 640, 350)))
-    c.note(f"running energy readouts: {energies}")
+    c.note(f"running energy readouts: {energies}; OCR title years: {years}")
+    c.need(all(y is not None for y in years),
+           f"could not OCR running title years: {years}")
+    if all(y is not None for y in years):
+        c.need(years[2] > years[0],
+               f"title clock year did not advance while running ({years})")
     c.need(all(e is not None for e in energies),
            f"could not OCR running OMEGA readouts: {energies}")
     if all(e is not None for e in energies):
@@ -3497,8 +4295,15 @@ def scenario_climate_layers(args, verbose):
             mouse.append(f"{t + 450}:600:340:0")
             snaps.append((t + 900, label))
             t += 1300
+        # Open Windows -> Report on the paused Earth Modern world; the
+        # Technology Report status panel (fn_128C1) shows real cumulative
+        # Population/tech/life values and must stay stable while paused.
+        mouse.extend(slow_drag_events(t, *WINDOWS_TITLE, 95, 99))
+        mouse.append(f"{t + 900}:600:340:0")
+        snaps += [(t + 1500, "report"), (t + 2800, "report2")]
+        t += 3300
         run = run_scenario(name, keys, mouse_script(mouse),
-                           snaps_script(snaps), int(t / 1000) + 2,
+                           snaps_script(snaps), int(t / 1000) + 3,
                            args.exe, args.game_dir)
         c = Checker(name, verbose)
         common_boot_checks(c, run)
@@ -3569,6 +4374,30 @@ def scenario_climate_layers(args, verbose):
         c.need(len(set(map_hashes)) >= 7,
                f"Earth data-map states not distinct enough "
                f"({len(set(map_hashes))}/{len(map_hashes)})")
+        c.need(run.has_input("mouse 95,99 buttons=1"),
+               "Windows -> Report drag was not delivered")
+        rep = run.snap("report")
+        rep2 = run.snap("report2")
+        c.need(rep is not None and rep2 is not None,
+               "missing Technology Report snapshots on Earth Modern")
+        if rep is not None and rep2 is not None:
+            d_open = diff_pixels(f["life_off"], rep, (0, 60, 640, 350))
+            d_stable = diff_pixels(rep, rep2, (0, 60, 640, 350))
+            pop1 = read_status_population(rep)
+            pop2 = read_status_population(rep2)
+            c.note(f"Earth Technology Report open diff {d_open}; paused "
+                   f"stable diff {d_stable}; OCR population {pop1}/"
+                   f"{pop2} million")
+            c.need(d_open > 5000,
+                   f"Technology Report did not open (diff {d_open})")
+            c.need(d_stable < 300,
+                   f"Technology Report not stable while paused (diff {d_stable})")
+            c.need(pop1 is not None and pop1 > 0,
+                   f"could not OCR a positive Technology Report population "
+                   f"({pop1})")
+            c.need(pop1 == pop2,
+                   f"paused Technology Report population changed "
+                   f"({pop1} -> {pop2})")
         return c, run
 
     subs = [run_random, run_earth]

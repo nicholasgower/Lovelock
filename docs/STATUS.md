@@ -26,28 +26,40 @@ showed the "no-op" left controls are expected on the no-game screen).
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
   Planet, Save As (`alt.pla`), Save As Cancel/OVERWRITE No/Yes (`save_as_edges`),
-  Load Planet, PCX Snapshot one/four plus Cancel/auto-number/collision-delete
-  and deep numbering through `snap6` (`snapshot_edges`), in-game left-panel/
-  tool control sweep, clean File -> Quit exit 0, plus deeper coverage: Models
-  diagrams, Civilization energy-row selection, NEXT four-diagram cycling,
-  model close and vertical-slider OMEGA spending/regeneration with OCR readout
-  (`model_views`, `energy_controls`), Gaia/Report/Tutorial/Glossary open/close
-  (`window_views`), History graph with all 15 categories (`history_graph`),
-  Biomes/Life-Forms/Technology ratio graphs (`graph_views`), five Options
-  toggle arrows + Compress Edit Screen + cwd `simearth.win` save
+  Load Planet, PCX Snapshot one/four plus Cancel/auto-number/collision-delete,
+  deep numbering through `snap6`, wide numbering `snap1`..`snap9` ->
+  complete `snap10.pcx`, bound numbering `snap1`..`snap97` -> complete
+  `snap98.pcx`, and read-only-target skip to `snap2.pcx` (`snapshot_edges`;
+  manual probes of 98/99 existing snapshots document the 99-probe limit/empty
+  `snap99.pcx` quirk), in-game left-panel/tool control sweep, clean
+  File -> Quit exit 0, plus deeper coverage: Models diagrams, Civilization
+  energy-row selection, NEXT four-diagram cycling, model close, vertical-slider
+  OMEGA spending (click + multi-step thumb drag)/regeneration with OCR readout,
+  row/bar highlight-only probes and insufficient-energy budget modal
+  (`model_views`, `energy_controls`, `map_paint`), Gaia/Report/Tutorial/
+  Glossary open/close (`window_views`), History graph with all 15 categories
+  (`history_graph`), Biomes/Life-Forms/Technology ratio graphs (`graph_views`),
+  five Options toggle arrows + Compress Edit Screen + cwd `simearth.win` save
   (`options_toggles`), Relative/Absolute Date and Slow/Moderate/Fast/Pause
-  progression (`speed_dates`), all terrain/disaster palette rows plus
-  Earthquake direction submenu (`tool_palettes`), Save As directory-collision
-  and read-only-target error modals plus Snapshot directory-collision skip
-  (`write_error_paths`), climate/data-layer combinations with exact round-trip
-  toggles and Earth Modern Life/Cities/Events/Biomes/Oceans/Heat data maps
-  (`climate_layers`), a terrain Rock brush drag stroke on the Edit canvas
-  (`map_paint`), Graphs -> Air Sample open/stable/close in paused and no-game
-  states (`air_sample`), and a 42 s simulation run that dismisses evolution
-  notice modals with Enter and verifies post-dismissal progression
-  (`long_simulation`).  Map/edit painting previously hit a host stack overflow
-  (`0xC00000FD`); fixed by a host tail-jump trampoline in the lift driver and
-  runtime (no new lift seeds needed).
+  progression with OCR'd title-clock year advances/freezes (`speed_dates`),
+  all terrain/disaster palette rows plus Earthquake direction submenu
+  (`tool_palettes`), Save As directory-collision and read-only-target error
+  modals plus Snapshot directory-collision skip (`write_error_paths`),
+  climate/data-layer combinations with exact round-trip toggles, Earth Modern
+  Life/Cities/Events/Biomes/Oceans/Heat data maps and Technology Report
+  Population OCR `385 million` stable paused (`climate_layers`), all 8 terrain
+  palette brush rows plus repeat Swamp multi-strokes with exact per-stroke
+  OMEGA OCR, Civilized-timescale Stone/Bronze/Iron Age city + Biome Factory +
+  Mammal placement rows, Geologic timescale rejection banner and Technology
+  insufficient-energy modal on the Edit canvas (`map_paint`), Graphs -> Air
+  Sample open/stable/close in paused and no-game states (`air_sample`), and a
+  42 s simulation run that dismisses evolution notice modals with Enter and
+  verifies post-dismissal progression with OCR'd title years
+  (`long_simulation`).  Readout clicks do not edit energy (Edit-layout no-op;
+  map-view left-panel click switches layout only); no undo/erase toolbar is
+  exposed in the Edit UI.  Map/edit painting previously hit a host stack
+  overflow (`0xC00000FD`); fixed by a host tail-jump trampoline in the lift
+  driver and runtime (no new lift seeds needed).
 - **Copy protection:** public Appendix C Venus/Earth/Mars fact table embedded
   in `runtime16.c`; auto-fills the guest answer at the `fn_261CC` comparison,
   so empty Continue works on pre-patched and unmodified EXE copies.
@@ -164,22 +176,29 @@ showed the "no-op" left controls are expected on the no-game screen).
   (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths and substituted interactive
   window/input/resize checks for E/V/e/M/m/H pass, but authentic-art full
   playthroughs and `T`/`2` font-resource paths remain unavailable.
-- Deeper gameplay effects beyond the scripted controls: additional terrain/
-  civilization brush types, multi-stroke edits and their simulation effects
-  beyond the one Rock brush drag stroke (`map_paint`); detailed quantitative
-  climate/biology/civilization simulation effects beyond data-layer rendering/
-  state toggles and model-slider energy spend/regeneration readouts; Save As
-  disk-full/arbitrary permission write errors; snapshot numbering past
-  `snap6`/100+ wrap; and physical non-US keyboard layout hardware validation
-  (shift/layout text+scan composition and remap parsing are covered by
-  helper/headless tests and US Shift/remap real-window checks).  (Save As
-  Cancel/OVERWRITE No/Yes, directory-collision and read-only target error
-  modals, Snapshot Cancel/auto-number/collision-delete/directory-collision
-  skip/deep `snap6` numbering, climate/data-layer combinations, OMEGA
-  spending/regeneration, map painting, Graphs -> Air Sample and
-  evolution-notice dismissal/post-event long runs are now scripted in
-  `playtest.py`; guest-initiated delete isolation is scripted in
-  `error_config_test.py`.)
+- Deeper gameplay effects beyond the scripted controls: all 8 terrain brush
+  rows, repeat Swamp multi-strokes, Civilized Stone/Bronze/Iron Age city rows,
+  Biome Factory, Mammal, Geologic timescale rejection and Technology
+  insufficient-energy modal are now covered with paused canvas/energy
+  assertions, but long-term simulation effects of painted edits and direct
+  non-palette tool icons are still not deeply asserted (no undo/erase toolbar
+  exists in the Edit UI and there is no Water terrain-palette row); detailed
+  quantitative climate/biology/civilization outcomes beyond title-clock OCR
+  progression, energy readout OCR, model-slider spend/drag/regeneration and
+  paused Earth Modern Technology Report Population OCR remain open; Save As
+  disk-full/arbitrary permission write errors and torn-mid-write saves remain
+  unscripted (Snapshot 9..10/97..98 numbering and read-only target skip are
+  scripted; 98-existing empty `snap99.pcx`/99-existing no-op limit and 100+ are
+  documented from manual probes); physical non-US keyboard layout hardware
+  validation remains open (shift/layout text+scan composition and remap parsing
+  are covered by helper/headless tests and US Shift/remap real-window checks).
+  (Save As Cancel/OVERWRITE No/Yes, directory-collision and read-only target
+  error modals, Snapshot Cancel/auto-number/collision-delete/directory-
+  collision skip/deep/wide/bound/read-only numbering, climate/data-layer
+  combinations, OMEGA spending/drag/regeneration, energy-budget rejection,
+  broad map painting, Graphs -> Air Sample and evolution-notice dismissal/
+  post-event long runs are now scripted in `playtest.py`; guest-initiated
+  delete isolation is scripted in `error_config_test.py`.)
 - Interrupts are cooperative on the main thread (function entries and loop
   back-edges, not a separate preemptive CPU thread); instruction-level latency
   still differs from DOSBox.
