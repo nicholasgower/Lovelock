@@ -11,6 +11,13 @@
   generation is best-effort.  `host_options_test.py` adds first-run template
   and no-overwrite checks (50 headless cases).
 
+### Fixed
+
+- **Win32 fullscreen flicker:** the GDI presenter now composes the black
+  letterbox bars and scaled guest frame into an offscreen backbuffer and
+  blits the result in one operation, instead of clearing the visible window
+  black before each fullscreen frame.
+
 - **Semantic save-chunk classification (Phase 6.1):** expanded
   `analysis/semantic_symbols.toml` to 114 functions (70 resident + 44 overlay)
   and 79 data/global entries (193 emitted symbols, 22 host hook points, 11

@@ -651,6 +651,13 @@ static int g_win_shortcut_enter;
 static int g_win_alt_pending, g_win_alt_forwarded;
 static uint16_t g_win_alt_ax;
 static uint32_t g_win_alt_id;
+/* Offscreen backbuffer so the black letterbox fill and stretched image are
+ * composed before a single BitBlt to the window (no visible clear flicker). */
+static HDC g_win_memdc;
+static HBITMAP g_win_membmp;
+static HBITMAP g_win_memold;
+static int g_win_buf_w, g_win_buf_h;
+static void win32_free_backbuffer(void);
 #endif
 
 static int ui_get_work_area(int *aw, int *ah)
@@ -1971,12 +1978,55 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             g_ui_closed = 1;
             return 0;
         case WM_DESTROY:
+            win32_free_backbuffer();
             PostQuitMessage(0);
             return 0;
         default:
             return DefWindowProcA(hwnd, msg, wp, lp);
     }
     return DefWindowProcA(hwnd, msg, wp, lp);
+}
+
+static void win32_free_backbuffer(void)
+{
+    if (g_win_memdc) {
+        if (g_win_memold)
+            SelectObject(g_win_memdc, g_win_memold);
+        if (g_win_membmp)
+            DeleteObject(g_win_membmp);
+        DeleteDC(g_win_memdc);
+    }
+    g_win_memdc = NULL;
+    g_win_membmp = NULL;
+    g_win_memold = NULL;
+    g_win_buf_w = 0;
+    g_win_buf_h = 0;
+}
+
+static int win32_ensure_backbuffer(HDC dc, int cw, int chh)
+{
+    if (!g_win_memdc) {
+        g_win_memdc = CreateCompatibleDC(dc);
+        if (!g_win_memdc) return 0;
+    }
+    if (g_win_membmp && g_win_buf_w == cw && g_win_buf_h == chh)
+        return 1;
+    if (g_win_membmp) {
+        if (g_win_memold)
+            SelectObject(g_win_memdc, g_win_memold);
+        DeleteObject(g_win_membmp);
+        g_win_membmp = NULL;
+        g_win_memold = NULL;
+    }
+    g_win_membmp = CreateCompatibleBitmap(dc, cw, chh);
+    if (!g_win_membmp) {
+        g_win_buf_w = g_win_buf_h = 0;
+        return 0;
+    }
+    g_win_memold = (HBITMAP)SelectObject(g_win_memdc, g_win_membmp);
+    g_win_buf_w = cw;
+    g_win_buf_h = chh;
+    return 1;
 }
 
 static void ui_present(CPU *cpu)
@@ -2003,6 +2053,10 @@ static void ui_present(CPU *cpu)
     if (cw <= 0 || chh <= 0) return;
     HDC dc = GetDC(g_ui_hwnd);
     if (!dc) return;
+    if (!win32_ensure_backbuffer(dc, cw, chh)) {
+        ReleaseDC(g_ui_hwnd, dc);
+        return;
+    }
     BITMAPINFO bmi;
     memset(&bmi, 0, sizeof bmi);
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -2011,23 +2065,25 @@ static void ui_present(CPU *cpu)
     bmi.bmiHeader.biPlanes = 1;
     bmi.bmiHeader.biBitCount = 24;
     bmi.bmiHeader.biCompression = BI_RGB;
-    SetStretchBltMode(dc, COLORONCOLOR);
+    HDC mdc = g_win_memdc;
+    SetStretchBltMode(mdc, COLORONCOLOR);
     if (g_win_fullscreen) {
         int dx, dy, dw, dh, s;
         RECT full;
         full.left = 0; full.top = 0; full.right = cw; full.bottom = chh;
-        FillRect(dc, &full, (HBRUSH)GetStockObject(BLACK_BRUSH));
+        FillRect(mdc, &full, (HBRUSH)GetStockObject(BLACK_BRUSH));
         if (win32_fullscreen_rect(cw, chh, g_ui_w, g_ui_h,
                                   &dx, &dy, &dw, &dh, &s)) {
-            StretchDIBits(dc, dx, dy, dw, dh,
+            StretchDIBits(mdc, dx, dy, dw, dh,
                           0, 0, g_ui_w, g_ui_h, g_ui_bgr, &bmi,
                           DIB_RGB_COLORS, SRCCOPY);
         }
     } else {
-        StretchDIBits(dc, 0, 0, cw, chh,
+        StretchDIBits(mdc, 0, 0, cw, chh,
                       0, 0, g_ui_w, g_ui_h, g_ui_bgr, &bmi,
                       DIB_RGB_COLORS, SRCCOPY);
     }
+    BitBlt(dc, 0, 0, cw, chh, mdc, 0, 0, SRCCOPY);
     ReleaseDC(g_ui_hwnd, dc);
     enhancements_dispatch_video_present(cpu, g_ui_w, g_ui_h);
 }
