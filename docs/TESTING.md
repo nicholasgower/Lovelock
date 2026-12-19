@@ -46,7 +46,7 @@ Latest results:
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios (save, load, resize, modal_close, globe) pass on both Win32 GDI (MSVC Release) and MSYS2 gcc/Ninja SDL2 builds at default `--time-scale 4` (25.9 s GDI / 26.3 s SDL2) with 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close |
-| Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~32 s each): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
+| Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
 | Playtest (`tools/playtest.py`) | 32 scenarios, 0 failures in ~100 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
@@ -630,7 +630,7 @@ py -3.14 tools\mode_window_smoke.py --only V,e,M,m,H --verbose
 
 - Client size tracks the active mode's native resolution at 2x integer scale
   when it fits the work area: `E`/`M` 1280x700, `V`/`m` 1280x960, `e` 640x400,
-  `H` 1440x696.  Both Win32 and SDL builds pass all 6 modes (~32 s each, 11
+  `H` 1440x696.  Both Win32 and SDL builds pass all 6 modes (~52-53 s each, 11
   responsiveness probes per case): real Enter splash/Help/main transitions,
   resize to 480x300 with real File -> New Planet drag, resize during the
   copy-protection modal to 960x600, real Continue click reaching `[COPYPROT]`

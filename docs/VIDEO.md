@@ -264,7 +264,7 @@ Release Win32 GDI and MSYS2 gcc SDL2 builds):
 | `m` | 640x480 / 1280x960 | INT 10h 11h planar | 2-colour black/white (substituted monoIA) | PASS / PASS |
 | `H` | 720x348 / 1440x696 | no INT 10h; Hercules ports, 720x348 | 2-colour black/white (substituted monoIA) | PASS / PASS |
 
-Both builds pass all 6 cases in ~32 s each (11 responsiveness probes per case),
+Both builds pass all 6 cases in ~52-53 s each with full real-time drag cadence (11 responsiveness probes per case),
 with `0 missed this run`, clean `WM_CLOSE` exit code 0, and no unhandled
 INT/port/CRT errors.  The existing 5-scenario `real_window_smoke.py` suite also
 still passes on both builds (~26 s each at `--time-scale 4`) with initial
