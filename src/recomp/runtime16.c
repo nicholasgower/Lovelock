@@ -259,6 +259,9 @@ unsigned long host_elapsed_ms(void)
 /* Monotonic host microseconds for PIT channel 0 tick scheduling. */
 static unsigned long long host_us(void)
 {
+#ifdef SIMEARTH_SELFTEST
+    if (g_selftest_clock) return (unsigned long long)g_selftest_ms * 1000ULL;
+#endif
 #ifdef _WIN32
     static LARGE_INTEGER freq;
     LARGE_INTEGER now;
@@ -1406,7 +1409,7 @@ static void timer_irq_poll(CPU *cpu)
     /* Cap catch-up at the equivalent of four BIOS 18.2 Hz ticks (about 220 ms
      * at normal speed), scaled with the guest PIT clock. */
     unsigned long max_ticks = (unsigned long)(4.0 * (double)scale * 65536.0 /
-                                              (double)g_pit0.divisor) + 1UL;
+                                              (double)g_pit0.divisor);
     unsigned long ticks = pit_timer_take(&g_pit0, host_us(), scale, max_ticks);
     while (ticks--) {
         g_timer_irq_busy = 1;
