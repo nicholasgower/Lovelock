@@ -10,6 +10,7 @@ in `docs/PLAYTEST.md`.
 
 ```powershell
 py -3.14 tools/lift_simearth.py
+py -3.14 tools/check_symbols.py
 py -3.14 tools/test_lift_tables.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
@@ -19,9 +20,12 @@ py -3.14 tools\mode_window_smoke.py  # interactive display modes, Win32/SDL2
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
+py -3.14 tools\save_format.py --selftest
+py -3.14 tools\audio_test.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
+py -3.14 tools\conformance.py run --scenario all --check
 py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .
 ```
 
@@ -37,13 +41,15 @@ Latest results:
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios pass on Win32 GDI (MSVC Release), 69 responsiveness checks, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close (MSYS2 SDL2 previously passed 4/4 at ~23 s; Globe not re-run there yet) |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~32 s each): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
 | Playtest (`tools/playtest.py`) | 19 scenarios, 0 failures in ~56 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
-| Audio tests (`tools/audio_test.py`) | 15 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, and a scale-4 case confirms 4x fast-forward; plus 25 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
+| Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 502 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/`, synthetic game-dir fixtures unchanged |
+| Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only) |
+| Semantic symbol check (`tools/check_symbols.py`) | after lift: 88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols validated against `src/recomp/gen` and the lift report |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
-| Conformance (`tools/conformance.py`) | all 4 scenarios captured, recomp logs `issues=none`; whole-frame exact 64–79% (randomized map), static chrome 80–99% |
+| Conformance (`tools/conformance.py`) | all 5 scenarios captured, recomp logs `issues=none`; `run --scenario all --check` passes the 85% static-chrome gate (88.26?92.42%) and Mars save differential/repeat-determinism checks; whole-frame exact 64?94% (randomized map) |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
 | pcrecomp CPU selftest | 217 checks, 0 failures |
 | difftest16 entry slice | 146/146 (instruction, vector) pairs agree |
@@ -771,7 +777,8 @@ Limits of this Linux/WSLg validation:
   8192 loop iterations; `SIMEARTH_TICK_BUDGET` is a test override).  Dispatch
   remains cooperative on the main thread rather than a separate preemptive
   CPU thread, so instruction-level interrupt latency differs from DOSBox.
-- Conformance whole-frame exact match is below 85% because the no-game terrain
-  map is randomized per process; static UI chrome matches strongly.  A future
-  deterministic seed/new-planet scenario can tighten this.
+- Conformance whole-frame exact match is below 85% on no-game scenarios
+  because the no-game terrain map is randomized per process; static UI chrome
+  matches 88.26–92.42% and passes the `--check` 85% static-chrome gate, with
+  known color/caption divergences documented in `docs/CONFORMANCE.md`.
 - Game data is user-supplied and never tracked; `audit_repo.py` is clean.

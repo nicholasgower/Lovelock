@@ -49,7 +49,7 @@ py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
-py -3.14 tools\conformance.py run --scenario all
+py -3.14 tools\conformance.py run --scenario all --check
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
 # Inside WSL2/Linux (SDL2 build + WSLg X11/PulseAudio):
@@ -108,13 +108,19 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 
 `verify_release.ps1` accepts `--game-dir`/`SIMEARTH_DIR`, lifts to
 `work/release/lift_report.txt` (leaves tracked `analysis/lift_report.txt`
-untouched), builds Release, audits, smoke-tests, and optionally runs full/
-desktop tests/package; logs go to `work/release/logs/`.  `package_release.ps1`
+untouched), runs `tools/check_symbols.py` against the generated lift (skipped
+with a clear message when `--exe`/`--skip-lift` has no generated metadata),
+builds Release, audits, smoke-tests, and optionally runs full headless tests
+(save-format selftest, lift tables, video/runtime selftests, audio, mode,
+error/config, 19-scenario playtest), desktop tests (real-window smokes and
+5-scenario conformance `--check` static-chrome gate) and packaging; logs go to
+`work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
 committed ref (validates CMake/CHANGELOG version alignment, refuses dirty
 tracked tree and forbidden entries, never overwrites without `--force`).
-Hosted CI (`repo-hygiene.yml`) runs game-free syntax/selftests/audit/package
-dry run; full verification with game files is local or manual self-hosted
+Hosted CI (`repo-hygiene.yml`) runs game-free syntax/lift-table/video/runtime
+selftests, `save_format.py --selftest`, audit and package dry run; full
+verification with game files is local or manual self-hosted
 workflow `release-verify-selfhosted.yml`.  Never create a public tag/release
 without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
 `v0.3.0` tag exists yet).
@@ -193,17 +199,21 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise; ordered
   register event ring feeds the audio thread/offline renderer); PIT
   ch2/speaker port writes are traced as `[PIT]`.  Approximate fidelity (no
-  exact OPL2/AY8930 timing, no rhythm mode); `tools/audio_test.py` runs 14
-  live port/ISR cases plus 20 deterministic offline synth checks
+  exact OPL2/AY8930 timing, no rhythm mode); `tools/audio_test.py` runs 18
+  live port/ISR/volume cases plus 44 deterministic offline synth checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
-- Verification today: smoke passes 0 misses; audio_test 14 live + 20 offline
+- Verification today: smoke passes 0 misses; audio_test 18 live + 44 offline
   checks pass; playtest 19/19 scenarios pass (new-game, save/load,
-  keyboard/INT09 async, clean quit); conformance all 4 scenarios have
-  `issues=none` (whole-frame exact 64-79% because no-game map is randomized;
-  static chrome 80-99%); video_selftest 176 checks; runtime_selftest 502
-  checks (DOS files/vectors/INT handlers/mouse/video routing/timer/PIT,
-  MSVC cl + MSYS2 gcc, game-free); mode_test all cases;
-  audit_repo clean; pcrecomp cpu_selftest 217/217; difftest16 146/146.
+  keyboard/INT09 async, clean quit); conformance all 5 scenarios have
+  `issues=none`, pass the 85% `--check` static-chrome gate (88.26-92.42%) and
+  the Mars save differential/determinism checks (whole-frame exact 64-94%
+  because no-game map is randomized); video_selftest 176 checks;
+  runtime_selftest 502 checks (DOS files/vectors/INT handlers/mouse/video
+  routing/timer/PIT, MSVC cl + MSYS2 gcc, game-free);
+  `save_format.py --selftest` 100 table records/40,987 bytes OK;
+  `check_symbols.py` 88/88 functions + 78/78 thunks + 22/22 host symbols OK
+  after lift; mode_test all cases; audit_repo clean; pcrecomp cpu_selftest
+  217/217; difftest16 146/146.
 - Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
   SDL2 2.30 with live WSLg X11/Wayland/PulseAudio): SDL2 and no-SDL headless
   smoke tests pass with 0 misses and a 13-colour snapshot; SDL2 windowed

@@ -7,8 +7,9 @@ Verify a SimEarthRecomp release from a local checkout using user-supplied game f
 Runs the release verification pipeline without putting game files or generated
 lifted C in git:
 
-  preflight -> lift -> Release build -> repo audit -> headless smoke test
-  -> optional full headless tests / desktop tests -> optional source package
+  preflight -> lift -> symbol catalog check -> Release build -> repo audit
+  -> headless smoke test -> optional full headless tests / desktop tests
+  -> optional source package
 
 The original SimEarth DOS files are supplied by the user via --game-dir /
 -GameDir or the SIMEARTH_DIR environment variable.  They are read from that
@@ -21,12 +22,14 @@ Usage:
 Options (PowerShell -Name and GNU --name forms are both accepted):
   --game-dir PATH       SimEarth directory (default: SIMEARTH_DIR env var)
   --exe PATH            verify an existing executable; skips lift and build
+                        (symbol check runs only if generated lift metadata exists)
   --skip-lift           reuse src/recomp/gen from an earlier lift
   --skip-build          reuse build\simearth_recomp.exe
   --python PATH         Python executable (default: PYTHON env, py -3.14, python)
   --pcrecomp DIR        pcrecomp checkout (default: PCRECOMP_HOME/PCRECOMP env)
-  --full-tests          also run headless test suites (playtest, audio, mode,
-                        error/config, video/runtime selftests, lift-table test)
+  --full-tests          also run headless test suites (save-format selftest,
+                        lift-table test, video/runtime selftests, audio, mode,
+                        error/config, 19-scenario playtest)
   --desktop-tests       also run interactive real-window smoke and DOSBox
                         conformance tests (requires an interactive Windows desktop
                         and DOSBox 0.74-3)
@@ -50,11 +53,14 @@ Usage:
 Options:
   --game-dir PATH       SimEarth directory (default: SIMEARTH_DIR env var)
   --exe PATH            verify an existing executable; skips lift and build
+                        (symbol check runs only if generated lift metadata exists)
   --skip-lift           reuse src/recomp/gen from an earlier lift
   --skip-build          reuse build\simearth_recomp.exe
   --python PATH         Python executable (default: PYTHON env, py -3.14, python)
   --pcrecomp DIR        pcrecomp checkout (default: PCRECOMP_HOME/PCRECOMP env)
-  --full-tests          also run headless test suites
+  --full-tests          also run headless test suites (save-format selftest,
+                        lift-table, video/runtime selftests, audio, mode,
+                        error/config, playtest)
   --desktop-tests       also run interactive real-window/DOSBox tests
   --package             create the source-only release zip after verification
   --dry-run             validate arguments and print the plan without running
@@ -288,7 +294,17 @@ if ($needLift -and -not (Test-Path -LiteralPath (Join-Path $Pcrecomp 'tools\disa
 # --- Validate repository inputs ----------------------------------------------
 $requiredRepoFiles = @(
     'tools\lift_simearth.py',
+    'tools\check_symbols.py',
     'tools\smoke_test.py',
+    'tools\test_lift_tables.py',
+    'tools\run_video_selftest.py',
+    'tools\run_runtime_selftest.py',
+    'tools\save_format.py',
+    'tools\audio_test.py',
+    'tools\mode_test.py',
+    'tools\error_config_test.py',
+    'tools\playtest.py',
+    'analysis\semantic_symbols.toml',
     'scripts\build.ps1',
     'scripts\package_release.ps1'
 )
@@ -313,6 +329,29 @@ if (-not $skipBuild) {
 $WorkDir = Join-Path $Root 'work\release'
 $LogDir = Join-Path $WorkDir 'logs'
 
+# Plan the curated-catalog check.  A fresh lift produces
+# work/release/lift_report.txt; when lift is reused (--skip-lift) we point at
+# the tracked analysis/lift_report.txt.  With --exe (or a tree without
+# generated metadata) src/recomp/gen may be absent, so the check is skipped
+# with an explicit message rather than treated as a failure.
+$genDir = Join-Path $Root 'src\recomp\gen'
+$genDispatch = Join-Path $genDir 'recomp_dispatch.c'
+$genHeader = Join-Path $genDir 'recomp_all.h'
+$symbolCheckReport = $null
+$symbolCheckSkip = $null
+if ($needLift) {
+    $symbolCheckReport = Join-Path $WorkDir 'lift_report.txt'
+} elseif (-not (Test-Path -LiteralPath $genDispatch -PathType Leaf) -or
+          -not (Test-Path -LiteralPath $genHeader -PathType Leaf)) {
+    $symbolCheckSkip = 'generated lift output not found under src\recomp\gen (run the lift first)'
+} elseif (Test-Path -LiteralPath (Join-Path $Root 'analysis\lift_report.txt') -PathType Leaf) {
+    $symbolCheckReport = Join-Path $Root 'analysis\lift_report.txt'
+} elseif (Test-Path -LiteralPath (Join-Path $WorkDir 'lift_report.txt') -PathType Leaf) {
+    $symbolCheckReport = Join-Path $WorkDir 'lift_report.txt'
+} else {
+    $symbolCheckSkip = 'lift report metadata not found (analysis/lift_report.txt or work/release/lift_report.txt)'
+}
+
 if ($opt.DryRun) {
     Write-Host "SimEarthRecomp release verification (dry run)"
     Write-Host "  repo:      $Root"
@@ -327,6 +366,11 @@ if ($opt.DryRun) {
     } else {
         Write-Host "  - lift: skipped"
     }
+    if ($null -ne $symbolCheckSkip) {
+        Write-Host "  - check_symbols: skipped ($symbolCheckSkip)"
+    } else {
+        Write-Host "  - check_symbols: tools/check_symbols.py --report $symbolCheckReport"
+    }
     if ($skipBuild) {
         Write-Host "  - build: skipped"
     } else {
@@ -335,10 +379,10 @@ if ($opt.DryRun) {
     Write-Host "  - audit: $auditScript ."
     Write-Host "  - smoke: tools/smoke_test.py"
     if ($opt.FullTests) {
-        Write-Host "  - full tests: test_lift_tables, video_selftest, runtime_selftest, audio, mode, error_config, playtest"
+        Write-Host "  - full tests: save_format_selftest, test_lift_tables, video_selftest, runtime_selftest, audio, mode, error_config, playtest"
     }
     if ($opt.DesktopTests) {
-        Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke, conformance"
+        Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke, conformance (5 scenarios, --check static-chrome gate)"
     }
     if ($opt.Package) {
         Write-Host "  - package: scripts/package_release.ps1 (source-only zip in out/release)"
@@ -354,9 +398,13 @@ $env:PCRECOMP = $Pcrecomp
 
 $script:Failures = @()
 $script:Passed = @()
+$script:Skipped = @()
 
 function Add-Pass([string]$Name) {
     $script:Passed += $Name
+}
+function Add-Skip([string]$Name) {
+    $script:Skipped += $Name
 }
 function Add-Failure([string]$Name, [string]$Reason) {
     $script:Failures += "$Name`: $Reason"
@@ -442,6 +490,31 @@ if ($needLift) {
     Write-Host "==> lift: skipped"
 }
 
+# --- Symbol catalog check ----------------------------------------------------
+if ($null -eq $symbolCheckSkip -and
+    -not (Test-Path -LiteralPath $symbolCheckReport -PathType Leaf)) {
+    if ($needLift) {
+        Stop-WithError "fresh lift report missing for symbol check: $symbolCheckReport"
+    }
+    $symbolCheckSkip = "lift report metadata not found: $symbolCheckReport"
+}
+if ($null -ne $symbolCheckSkip) {
+    Write-Host ""
+    Write-Host "==> check_symbols: skipped"
+    Write-Host "    $symbolCheckSkip"
+    Write-Host "    explanation: tools/check_symbols.py validates analysis/semantic_symbols.toml against generated dispatch tables/prototypes and a lift report; it is skipped only when those generated inputs are absent (for example --exe on a prebuilt binary). Run the lift and re-run without --exe/--skip-lift to include this gate."
+    Add-Skip 'check_symbols'
+} else {
+    $code = Invoke-Step -Name 'check_symbols' -Command $PythonCmd -ArgList @(
+        'tools/check_symbols.py', '--report', $symbolCheckReport
+    )
+    if ($code -ne 0) {
+        Add-Failure 'check_symbols' "exit $code (log: $(Join-Path $LogDir 'check_symbols.log'))"
+        Stop-WithError "symbol catalog check failed (exit $code); see $(Join-Path $LogDir 'check_symbols.log'). Exit 2 means generated lift metadata is missing/malformed; exit 1 means analysis/semantic_symbols.toml drifted from the lifted output."
+    }
+    Add-Pass 'check_symbols'
+}
+
 # --- Build -------------------------------------------------------------------
 if ($skipBuild) {
     Write-Host ""
@@ -494,13 +567,14 @@ Add-Pass 'smoke'
 # --- Optional full headless tests --------------------------------------------
 if ($opt.FullTests) {
     $fullSteps = @(
-        @{ Name = 'test_lift_tables'; ArgList = @('tools/test_lift_tables.py') },
-        @{ Name = 'video_selftest';   ArgList = @('tools/run_video_selftest.py') },
-        @{ Name = 'runtime_selftest'; ArgList = @('tools/run_runtime_selftest.py') },
-        @{ Name = 'audio_test';       ArgList = @('tools/audio_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
-        @{ Name = 'mode_test';        ArgList = @('tools/mode_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
-        @{ Name = 'error_config_test'; ArgList = @('tools/error_config_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
-        @{ Name = 'playtest';         ArgList = @('tools/playtest.py', '--exe', $ExePath, '--game-dir', $GameDir) }
+        @{ Name = 'save_format_selftest'; ArgList = @('tools/save_format.py', '--selftest') },
+        @{ Name = 'test_lift_tables';     ArgList = @('tools/test_lift_tables.py') },
+        @{ Name = 'video_selftest';       ArgList = @('tools/run_video_selftest.py') },
+        @{ Name = 'runtime_selftest';     ArgList = @('tools/run_runtime_selftest.py') },
+        @{ Name = 'audio_test';           ArgList = @('tools/audio_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'mode_test';            ArgList = @('tools/mode_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'error_config_test';    ArgList = @('tools/error_config_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'playtest';             ArgList = @('tools/playtest.py', '--exe', $ExePath, '--game-dir', $GameDir) }
     )
     foreach ($step in $fullSteps) {
         $c = Invoke-Step -Name $step.Name -Command $PythonCmd -ArgList $step.ArgList
@@ -517,7 +591,7 @@ if ($opt.DesktopTests) {
     $desktopSteps = @(
         @{ Name = 'real_mouse_smoke';  ArgList = @('tools/real_mouse_smoke.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'real_window_smoke'; ArgList = @('tools/real_window_smoke.py', '--exe', $ExePath, '--game-dir', $GameDir) },
-        @{ Name = 'conformance';       ArgList = @('tools/conformance.py', 'run', '--scenario', 'all', '--recomp-exe', $ExePath, '--game-dir', $GameDir) }
+        @{ Name = 'conformance';       ArgList = @('tools/conformance.py', 'run', '--scenario', 'all', '--check', '--recomp-exe', $ExePath, '--game-dir', $GameDir) }
     )
     foreach ($step in $desktopSteps) {
         $c = Invoke-Step -Name $step.Name -Command $PythonCmd -ArgList $step.ArgList
@@ -548,6 +622,7 @@ Write-Host ""
 Write-Host "Release verification summary:"
 foreach ($p in $script:Passed) { Write-Host "  PASS  $p" }
 foreach ($f in $script:Failures) { Write-Host "  FAIL  $f" }
+foreach ($s in $script:Skipped) { Write-Host "  SKIP  $s (optional; needs generated lift metadata)" }
 if ($script:Failures.Count -gt 0) {
     Write-Host "VERIFY FAILED ($($script:Failures.Count) failure(s))"
     exit 1

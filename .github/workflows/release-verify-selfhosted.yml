@@ -12,7 +12,8 @@ name: release-verify-selfhosted
 #   - pcrecomp checkout (PCRECOMP_HOME env or pcrecomp_dir input)
 #   - original SimEarth DOS files in a directory outside the checkout
 #     (SIMEARTH_DIR env or game_dir input)
-#   - optional: MSYS2 gcc for the video selftest, interactive desktop + DOSBox
+#   - optional: MSYS2 gcc for the video selftest (and runtime-selftest gcc
+#     fallback; MSVC is auto-detected too), interactive desktop + DOSBox
 #     0.74-3 for desktop_tests
 #
 # See docs/RELEASE.md for the local equivalent and release checklist.
@@ -30,7 +31,7 @@ on:
         default: ""
         type: string
       full_tests:
-        description: "Run full headless suites (playtest, audio, mode, error/config, video, lift tables)"
+        description: "Run full headless suites (save_format, lift tables, video/runtime selftests, audio, mode, error/config, 19-scenario playtest; check_symbols runs after every lift)"
         required: false
         default: false
         type: boolean
