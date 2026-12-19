@@ -189,8 +189,10 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   `--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen, F12
   `work/screenshot_NNN.bmp`, focus-loss key/mouse release, and forwarding of
   `--volume`/`--mute`/`--save-backups` to `SIMEARTH_VOLUME`/`SIMEARTH_MUTE`/
-  `SIMEARTH_SAVE_BACKUPS` before runtime/audio init.  Default behavior remains
-  the authentic 2x/1x windowed path.
+  `SIMEARTH_SAVE_BACKUPS` before runtime/audio init.  Real Win32/SDL2 window
+  input is layout-aware (physical scan + Unicode->CP437 text, deferred Alt)
+  with optional `--keymap`/`SIMEARTH_KEYMAP`/prefs host key remapping.  Default
+  behavior remains the authentic 2x/1x windowed path.
 - Opt-in enhancement/hook layer (`docs/ENHANCEMENTS.md`): host-owned
   `src/recomp/enhancements.c/.h` with named typed hooks at DOS/file, BIOS/
   video/mode/present, input/keyboard/mouse/INT33/16/focus, audio init/port/
@@ -204,8 +206,11 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   summary.  Pilots: `guest-trace` (named curated lifecycle/UI/audio entries,
   optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
   (host master mute on focus loss, restores prior user mute on gain).
-  Covered by `tools/runtime_selftest.c` additions (660 total checks) and
-  `tools/enhancements_test.py` (17 cases); default and enabled smoke pass.
+  Covered by `tools/runtime_selftest.c` additions (660 total checks),
+  `tools/enhancements_test.py` (17 cases), and real-window checks in
+  `tools/host_options_test.py --window` (mute-focus real focus-switch
+  saved=0/1 restore, guest-trace boot/Enter/summary); default and enabled
+  smoke pass on both builds.
 - Interactive window: SDL2 backend (`SIMEARTH_USE_SDL2`, verified with MSYS2
   gcc + Ninja and Linux/WSL2 builds) and Win32 GDI fallback for MSVC;
   `SIMEARTH_HEADLESS=1` keeps the console/BMP path used by smoke tests.
@@ -216,9 +221,10 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   real OS mouse drag/click on both Win32 and SDL2 builds.
   `tools/real_window_smoke.py` covers the full real-input flow (real keyboard,
   File/New Planet/Save-with-typing/Save-confirm/Quit-Discard, Load, window
-  resizing coordinate mapping, WM_CLOSE and close-button clean exit); raw
-  mouse button edges are queued in `src/main.c` so zero-delay clicks are not
-  lost.  Real-input notes: File -> Save shows a `Saved correctly` modal
+  resizing coordinate mapping, WM_CLOSE and close-button clean exit, and
+  Windows -> Globe open/animate/close) passing 5/5 on both Win32 GDI and
+  SDL2 builds at default `--time-scale 4` (~26 s each); raw mouse button edges
+  are queued in `src/main.c` so zero-delay clicks are not lost.  Real-input notes: File -> Save shows a `Saved correctly` modal
   (Continue guest 313,188); File -> Quit from a running simulation asks
   Cancel/Discard/Save Change (Discard 408,226).
 - Audio: Sound Mode I/internal speaker PC-speaker path plus lightweight
@@ -240,7 +246,11 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   runtime_selftest 739 checks (DOS files/vectors/INT handlers/mouse/video
   routing/timer/PIT + generated symbol metadata/copy-protection + keymap +
   opt-in enhancement layer hooks/overrides, MSVC cl + MSYS2 gcc, game-free);
-  enhancements_test 17 cases; save_format.py --selftest 100 table records/40,987
+  enhancements_test 17 cases; host_options_test 48 headless + 58 with
+  `--window` on Win32 GDI and SDL2 builds (including real-window keymap,
+  mute-focus and guest-trace cases; default window inert); real_mouse_smoke
+  and real_window_smoke 5/5 on both builds; save_format.py --selftest 100
+  table records/40,987
   bytes OK (plus verified chunk roles/derived mirror relations); check_symbols.py
   100/100 functions + 78/78 thunks + 22/22 host symbols + 140 emitted metadata
   symbols after lift, save-format contract and docs reference drift checks,

@@ -89,9 +89,10 @@ restores the prior host mute state on focus gain:
   `[ENH] mute-focus focus=gained muted=<0|1>`.
 - Only the host master gain boundary in `audio.c` is touched: guest PIT/PIT
   ISRs, synth state and PCM samples are unchanged apart from the intended mute.
-  Headless runs have no real window focus events, so the behavior is verified
-  deterministically in `tools/runtime_selftest.c` with audio stubs; existing
-  focus-loss input-release behavior in `src/main.c` is unchanged either way.
+  Headless behavior is verified deterministically in
+  `tools/runtime_selftest.c` with audio stubs, and real Win32/SDL2 window
+  focus switches are covered by `tools/host_options_test.py --window`; existing focus-loss
+  input-release behavior in `src/main.c` is unchanged either way.
 
 Both features go through the same API below; no feature edits generated C.
 
@@ -237,6 +238,7 @@ py -3.14 tools\run_runtime_selftest.py                 # game-free, gcc/msvc
 py -3.14 tools\run_runtime_selftest.py --compiler msvc
 py -3.14 tools\enhancements_test.py                    # CLI/prefs/env + scripted off/on boot
 py -3.14 tools\host_options_test.py                    # existing QOL CLI/prefs unchanged
+py -3.14 tools\host_options_test.py --window           # + real-window keymap/mute-focus/guest-trace checks
 py -3.14 tools\smoke_test.py                           # default off smoke (no [ENH])
 $env:SIMEARTH_ENHANCE='guest-trace'; $env:SIMEARTH_ENHANCE_TRACE='1'
 py -3.14 tools\smoke_test.py                           # enabled smoke + [ENH] lines
@@ -253,11 +255,22 @@ before boot, default-off boot with no `[ENH]` plus valid 640x350 snapshot,
 `guest-trace` enabled via env with named entries and `[ENH] fire` lines,
 `mute-focus` clean headless enable, CLI > env > prefs precedence,
 `--no-enhance`, custom `SIMEARTH_ENHANCE_GUEST` selection and invalid custom
-symbol rejection.  All tests are game-free where possible; only the scripted
-boot cases require the user-supplied game files.  MSYS2 gcc + CMake/Ninja
-SDL2 build also compiles `enhancements.c` and passes default smoke and the
-17-case `enhancements_test.py`; Linux WSLg interactive runs were not repeated
-for this layer (the same SDL2 source path is shared).
+symbol rejection.  Real-window checks in `tools/host_options_test.py
+--window` (both MSVC Win32 GDI and MSYS2 gcc/Ninja SDL2 builds) cover:
+`--enhance mute-focus` with a real OS focus switch to a temporary Tk window and
+back, tracing exactly one `focus=lost muted=1 saved=0` and
+`focus=gained muted=0` per switch when unmuted, and `saved=1` /
+`focus=gained muted=1` with `--mute` (prior user mute preserved); duplicate
+Win32 `WM_KILLFOCUS`/`WM_ACTIVATE` events are deduplicated to one trace line.
+They also cover `--enhance guest-trace` with `SIMEARTH_ENHANCE_TRACE=1` in a
+real window (named boot entries, `[ENH] fire` telemetry, real OS Enter
+make/break `[IRQ09]`, summary and event counters on clean `WM_CLOSE` exit 0),
+while the default window run emits no `[ENH]` lines.  All tests are game-free
+where possible; only the scripted boot/window cases require the user-supplied
+game files.  The MSYS2 gcc + CMake/Ninja SDL2 build also compiles
+`enhancements.c` and passes default smoke, enhanced smoke and the 17-case
+`enhancements_test.py`; Linux WSLg interactive runs were not repeated for this
+layer (the same SDL2 source path is shared).
 
 Intentional limits:
 

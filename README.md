@@ -213,10 +213,11 @@ Quick automated checks:
 py -3.14 tools\check_symbols.py       # validate curated catalog + emitted metadata against src/recomp/gen (after lift)
 py -3.14 tools\check_symbols.py --selftest   # game-free positive/negative metadata drift checks
 py -3.14 tools\smoke_test.py
-py -3.14 tools\host_options_test.py                 # CLI/prefs/env forwarding (headless)
-py -3.14 tools\host_options_test.py --window        # + Win32/SDL2 scale/fullscreen/F12/focus
+py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
+py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
 py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/prefs/env + off/on boot smoke
-py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2
+py -3.14 tools\real_mouse_smoke.py                  # Windows interactive desktop, Win32/SDL2
+py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2 (5 scenarios)
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
 py -3.14 tools\playtest.py            # 28 scenarios, parallel by default (~87-91 s at --jobs 8)
 py -3.14 tools\playtest.py --jobs 1   # sequential
@@ -352,7 +353,7 @@ SimEarthRecomp/
     symbol_metadata.py     emit/validate curated catalog metadata -> recomp_symbols.h/.c
     check_symbols.py       validate catalog + emitted metadata against generated lift output (+ --selftest drift cases)
     smoke_test.py          scripted headless boot/snapshot smoke test
-    host_options_test.py   host CLI/prefs/env/keymap checks (+ --window scale/fullscreen/F12/focus)
+    host_options_test.py   host CLI/prefs/env/keymap checks (+ --window real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace)
     playtest.py            28-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite

@@ -17,7 +17,12 @@ Optional --window checks (Windows interactive desktop, Win32 GDI or SDL2):
   * --fullscreen startup and Alt+Enter / F11 toggle restore style/client size,
     with host shortcuts absent from the guest IRQ09 trace;
   * F12 host-only BMP screenshot under work/;
-  * focus loss synthesizes a guest key-break and releases held mouse buttons.
+  * focus loss synthesizes a guest key-break and releases held mouse buttons;
+  * real OS keyboard remap via --keymap and host prefs keymap (mapped make +
+    matching break, focus-loss break for a held remapped key, late key-up
+    ignored, host shortcuts still swallowed);
+  * --enhance mute-focus real focus-loss/gain trace with prior mute preserved;
+  * --enhance guest-trace real window boot/Enter input and clean close summary.
 
 Run:
     py -3.14 tools/host_options_test.py
@@ -637,7 +642,8 @@ class Suite:
             s = max(1, min(16, aw // vw, ah // vh))
             return vw * s, vh * s
 
-        def launch(name: str, args: list[str], watchdog: int = 30):
+        def launch(name: str, args: list[str], watchdog: int = 30,
+                   env_extra: dict | None = None):
             d = self.new_dir("window_" + name)
             env = os.environ.copy()
             for k in list(env):
@@ -651,6 +657,8 @@ class Suite:
                 "SIMEARTH_WATCHDOG": str(watchdog),
                 "SIMEARTH_TIME_SCALE": "4",
             })
+            if env_extra:
+                env.update(env_extra)
             ucrt = Path(r"C:\msys64\ucrt64\bin")
             if ucrt.is_dir():
                 env["PATH"] = str(ucrt) + os.pathsep + env.get("PATH", "")
@@ -725,6 +733,38 @@ class Suite:
             except Exception:
                 pass
             return rc, log_text(sess)
+
+        def make_focus_dummy():
+            import tkinter as tk
+            root = tk.Tk(className="SimEarthQolFocusDummy")
+            root.title("SimEarth QoL focus target")
+            root.geometry("260x140+40+40")
+            root.update()
+            root.update_idletasks()
+            dummy = user32.GetAncestor(root.winfo_id(), 2) or root.winfo_id()
+            return root, dummy
+
+        def steal_focus(root, dummy):
+            # Activate the dummy window through the OS activation API first;
+            # clicking its title bar is only a fallback (the dummy can sit
+            # behind another desktop window on this automation host).
+            user32.SwitchToThisWindow(dummy, True)
+            try:
+                user32.SetForegroundWindow(dummy)
+            except Exception:
+                pass
+            root.update()
+            time.sleep(0.08)
+            if user32.GetForegroundWindow() != dummy:
+                dr = wt.RECT()
+                user32.GetWindowRect(dummy, ctypes.byref(dr))
+                user32.SetCursorPos(dr.left + 60, dr.top + 12)
+                time.sleep(0.08)
+                user32.mouse_event(2, 0, 0, 0, 0)
+                time.sleep(0.04)
+                user32.mouse_event(4, 0, 0, 0, 0)
+                root.update()
+                time.sleep(0.08)
 
         def common_log_fails(text: str, clean_exit: bool = True) -> list[str]:
             fails = []
@@ -986,6 +1026,8 @@ class Suite:
                     fails.append("host trace missing fullscreen=1")
                 if "scale=auto fullscreen=0" not in text:
                     fails.append("default host trace should be scale=auto fullscreen=0")
+                if "[ENH]" in text:
+                    fails.append("default-off window run emitted [ENH] output")
         finally:
             if sess["proc"].poll() is None:
                 sess["proc"].kill()
@@ -994,6 +1036,332 @@ class Suite:
             except Exception:
                 pass
         self.check("window_interactive", fails)
+
+        # Real OS keyboard remap through --keymap: physical host key -> guest
+        # AX make + matching break, focus-loss guest break without a stuck key
+        # or duplicate break on the later OS key-up, and host shortcuts
+        # (Alt+Enter/F11/F12) still swallowed despite remap entries.
+        kdir = self.new_dir("keymap_cli_defs")
+        kfile = kdir / "real.map"
+        kfile.write_text(
+            "# real-window remap\n"
+            "Z = 1E61\n"
+            "ENTER = 2E63\n",
+            encoding="ascii")
+        sess = launch("keymap_cli", ["--keymap", str(kfile)])
+        fails = []
+        root = None
+        try:
+            hwnd = sess["hwnd"]
+            if not hwnd:
+                fails.append("window did not appear")
+            elif not wait_log(sess, "[VIDEO] mode 10", 8.0):
+                fails.append("did not reach video mode 10")
+            else:
+                time.sleep(0.8)
+                if not focus(sess):
+                    fails.append("could not focus window")
+                if f"[HOST] keymap={kfile} entries=2" not in log_text(sess):
+                    fails.append("--keymap not loaded")
+                # Physical Z (scan 2C) remapped to guest A (1E61).
+                user32.keybd_event(0x5A, 0x2C, 0, 0)
+                time.sleep(0.08)
+                user32.keybd_event(0x5A, 0x2C, 2, 0)
+                if not wait_log(sess, "[IRQ09] make scan=1E ascii=61", 3.0):
+                    fails.append("remapped guest make not delivered")
+                if not wait_log(sess, "[HOST] keymap host=2C ax=1E61", 1.0):
+                    fails.append("keymap host/guest trace missing")
+                # Give the matching key-up time to arrive and emit its break.
+                got_break = False
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline:
+                    if "[IRQ09] break scan=1E ascii=00" in log_text(sess):
+                        got_break = True
+                        break
+                    time.sleep(0.06)
+                txt = log_text(sess)
+                if not got_break:
+                    fails.append("remapped matching break not delivered")
+                if txt.count("[IRQ09] break scan=1E ascii=00") != 1:
+                    fails.append(f"expected 1 mapped break, saw "
+                                 f"{txt.count('[IRQ09] break scan=1E ascii=00')}")
+                if "[IRQ09] make scan=2C" in txt or \
+                        "[IRQ09] break scan=2C" in txt:
+                    fails.append("physical host scan leaked instead of remap")
+
+                # Hold the remapped key and steal real OS focus: the guest
+                # must receive exactly one break and ignore a later key-up.
+                root, dummy = make_focus_dummy()
+                if not focus(sess):
+                    fails.append("could not refocus before held-key check")
+                user32.keybd_event(0x5A, 0x2C, 0, 0)
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and \
+                        log_text(sess).count("[IRQ09] make scan=1E ascii=61") < 2:
+                    time.sleep(0.06)
+                if log_text(sess).count("[IRQ09] make scan=1E ascii=61") != 2:
+                    fails.append("second remapped make not delivered before focus loss")
+                steal_focus(root, dummy)
+                deadline = time.monotonic() + 2.5
+                while time.monotonic() < deadline and \
+                        log_text(sess).count("[IRQ09] break scan=1E ascii=00") < 2:
+                    time.sleep(0.06)
+                if log_text(sess).count("[IRQ09] break scan=1E ascii=00") != 2:
+                    fails.append("focus loss did not break held remapped key")
+                # Refocus, then deliver the late OS key-up: it must be ignored.
+                if not focus(sess):
+                    fails.append("could not refocus after focus-loss check")
+                time.sleep(0.15)
+                user32.keybd_event(0x5A, 0x2C, 2, 0)
+                time.sleep(0.3)
+                if log_text(sess).count("[IRQ09] break scan=1E ascii=00") != 2:
+                    fails.append("late key-up duplicated the focus-loss break")
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+                root = None
+
+                # Alt+Enter / F11 / F12 remain host-only with a keymap loaded.
+                if not focus(sess):
+                    fails.append("could not focus before shortcut check")
+                user32.keybd_event(0x12, 0x38, 0, 0)
+                time.sleep(0.05)
+                user32.keybd_event(0x0D, 0x1C, 0, 0)
+                time.sleep(0.06)
+                user32.keybd_event(0x0D, 0x1C, 2, 0)
+                user32.keybd_event(0x12, 0x38, 2, 0)
+                deadline = time.monotonic() + 4.0
+                style = 0
+                while time.monotonic() < deadline:
+                    style = user32.GetWindowLongPtrW(hwnd, -16)
+                    if style & 0x80000000:
+                        break
+                    time.sleep(0.08)
+                if not (style & 0x80000000):
+                    fails.append("Alt+Enter did not enter fullscreen with keymap")
+                txt = log_text(sess)
+                if "[HOST] keymap host=1C" in txt:
+                    fails.append("Alt+Enter Enter remap leaked to keymap path")
+                if "[IRQ09] make scan=2E" in txt or \
+                        "[IRQ09] make scan=1C" in txt:
+                    fails.append("Alt+Enter leaked to guest with keymap")
+                user32.keybd_event(0x7A, 0x57, 0, 0)
+                time.sleep(0.06)
+                user32.keybd_event(0x7A, 0x57, 2, 0)
+                want = expected_auto(640, 350)
+                got = wait_size(sess, want, 5.0)
+                if got != want:
+                    fails.append(f"F11 restore with keymap gave {got} != {want}")
+                if "[IRQ09] make scan=57" in log_text(sess):
+                    fails.append("F11 leaked to guest with keymap")
+                user32.keybd_event(0x7B, 0x58, 0, 0)
+                time.sleep(0.06)
+                user32.keybd_event(0x7B, 0x58, 2, 0)
+                shot = sess["dir"] / "work" / "screenshot_001.bmp"
+                deadline = time.monotonic() + 4.0
+                while time.monotonic() < deadline and not shot.is_file():
+                    time.sleep(0.08)
+                st = bmp_stats(shot)
+                if st is None or st[0] != 640 or st[1] != 350 or st[2] < 8:
+                    fails.append(f"F12 screenshot with keymap unexpected: {st}")
+                txt = log_text(sess)
+                if "[IRQ09] make scan=58" in txt:
+                    fails.append("F12 leaked to guest with keymap")
+                if "[HOST] keymap host=1C" in txt:
+                    fails.append("shortcut Enter logged via keymap path")
+                rc, text = close_clean(sess)
+                if rc != 0:
+                    fails.append(f"exit {rc} != 0")
+                fails += common_log_fails(text)
+                if "[ENH]" in text:
+                    fails.append("default-off keymap run emitted [ENH] output")
+        finally:
+            if root is not None:
+                try:
+                    root.destroy()
+                except Exception:
+                    pass
+            if sess["proc"].poll() is None:
+                sess["proc"].kill()
+            try:
+                sess["lf"].close()
+            except Exception:
+                pass
+        self.check("window_keymap_cli", fails)
+
+        # Real OS keyboard remap configured through host prefs.
+        pdir = self.new_dir("keymap_prefs_defs")
+        pfile = pdir / "prefs.ini"
+        pkey = pdir / "prefs.map"
+        pkey.write_text("X = 1F53\n", encoding="ascii")
+        pfile.write_text(f"keymap = {pkey}\n", encoding="ascii")
+        sess = launch("keymap_prefs", ["--prefs", str(pfile)])
+        fails = []
+        try:
+            hwnd = sess["hwnd"]
+            if not hwnd:
+                fails.append("window did not appear")
+            elif not wait_log(sess, "[VIDEO] mode 10", 8.0):
+                fails.append("did not reach video mode 10")
+            else:
+                time.sleep(0.8)
+                if not focus(sess):
+                    fails.append("could not focus window")
+                if f"[HOST] keymap={pkey} entries=1" not in log_text(sess):
+                    fails.append("prefs keymap not loaded")
+                user32.keybd_event(0x58, 0x2D, 0, 0)
+                time.sleep(0.08)
+                user32.keybd_event(0x58, 0x2D, 2, 0)
+                if not wait_log(sess, "[HOST] keymap host=2D ax=1F53", 2.0):
+                    fails.append("prefs keymap remap trace missing")
+                if not wait_log(sess, "[IRQ09] make scan=1F ascii=53", 2.0):
+                    fails.append("prefs remapped make not delivered")
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline and \
+                        "[IRQ09] break scan=1F ascii=00" not in log_text(sess):
+                    time.sleep(0.06)
+                txt = log_text(sess)
+                if txt.count("[IRQ09] break scan=1F ascii=00") != 1:
+                    fails.append("prefs remapped matching break missing/duplicated")
+                if "[IRQ09] make scan=2D" in txt:
+                    fails.append("prefs physical host scan leaked")
+                rc, text = close_clean(sess)
+                if rc != 0:
+                    fails.append(f"exit {rc} != 0")
+                fails += common_log_fails(text)
+        finally:
+            if sess["proc"].poll() is None:
+                sess["proc"].kill()
+            try:
+                sess["lf"].close()
+            except Exception:
+                pass
+        self.check("window_keymap_prefs", fails)
+
+        # Real focus loss/gain with --enhance mute-focus, both with the
+        # default unmuted state and with a prior --mute that must be restored.
+        for name, args, saved in [
+            ("window_mute_focus_unmuted", ["--enhance", "mute-focus"], "0"),
+            ("window_mute_focus_prior_muted",
+             ["--enhance", "mute-focus", "--mute"], "1"),
+        ]:
+            sess = launch(name.replace("window_", ""), args)
+            fails = []
+            root = None
+            try:
+                if not sess["hwnd"]:
+                    fails.append("window did not appear")
+                elif not wait_log(sess, "[VIDEO] mode 10", 8.0):
+                    fails.append("did not reach video mode 10")
+                else:
+                    time.sleep(0.8)
+                    root, dummy = make_focus_dummy()
+                    # Dummy creation may itself steal focus; settle on the
+                    # game window and take a baseline before the real switch.
+                    if not focus(sess):
+                        fails.append("could not focus window")
+                    time.sleep(0.2)
+                    base_txt = log_text(sess)
+                    base_lost = base_txt.count("[ENH] mute-focus focus=lost")
+                    base_gained = base_txt.count("[ENH] mute-focus focus=gained")
+                    lost = f"[ENH] mute-focus focus=lost muted=1 saved={saved}"
+                    gained = f"[ENH] mute-focus focus=gained muted={saved}"
+                    for _ in range(5):
+                        steal_focus(root, dummy)
+                        if wait_log(sess, lost, 1.2):
+                            break
+                    if base_lost + 1 != log_text(sess).count(
+                            "[ENH] mute-focus focus=lost"):
+                        fails.append(f"focus loss did not trace {lost!r} once")
+                    if not focus(sess):
+                        fails.append("could not refocus after focus loss")
+                    if not wait_log(sess, gained, 2.0):
+                        fails.append(f"focus gain did not restore/trace {gained!r}")
+                    txt = log_text(sess)
+                    if txt.count("[ENH] mute-focus focus=lost") != base_lost + 1:
+                        fails.append("focus-loss mute trace not exactly once: "
+                                     f"{txt.count('[ENH] mute-focus focus=lost')}")
+                    if txt.count("[ENH] mute-focus focus=gained") != base_gained + 1:
+                        fails.append("focus-gain restore trace not exactly once: "
+                                     f"{txt.count('[ENH] mute-focus focus=gained')}")
+                    if saved == "1" and \
+                            "[ENH] mute-focus focus=gained muted=0" in txt:
+                        fails.append("prior --mute state not preserved on focus gain")
+                    try:
+                        root.destroy()
+                    except Exception:
+                        pass
+                    root = None
+                    rc, text = close_clean(sess)
+                    if rc != 0:
+                        fails.append(f"exit {rc} != 0")
+                    fails += common_log_fails(text)
+                    if "[ENH] summary features=mute-focus" not in text:
+                        fails.append("missing mute-focus summary")
+                    if "[ENH] guest" in text:
+                        fails.append("mute-focus enabled unrelated guest hooks")
+            finally:
+                if root is not None:
+                    try:
+                        root.destroy()
+                    except Exception:
+                        pass
+                if sess["proc"].poll() is None:
+                    sess["proc"].kill()
+                try:
+                    sess["lf"].close()
+                except Exception:
+                    pass
+            self.check(name, fails)
+
+        # --enhance guest-trace in a real window: boot hook entries, real OS
+        # Enter delivered to the guest, and clean summary on window close.
+        sess = launch("guest_trace", ["--enhance", "guest-trace"],
+                      env_extra={"SIMEARTH_ENHANCE_TRACE": "1"})
+        fails = []
+        try:
+            hwnd = sess["hwnd"]
+            if not hwnd:
+                fails.append("window did not appear")
+            elif not wait_log(sess, "[VIDEO] mode 10", 8.0):
+                fails.append("did not reach video mode 10")
+            else:
+                time.sleep(0.8)
+                if not focus(sess):
+                    fails.append("could not focus window")
+                user32.keybd_event(0x0D, 0x1C, 0, 0)
+                time.sleep(0.08)
+                user32.keybd_event(0x0D, 0x1C, 2, 0)
+                if not wait_log(sess, "[IRQ09] make scan=1C ascii=0D", 3.0):
+                    fails.append("real Enter make not delivered to guest")
+                if not wait_log(sess, "[IRQ09] break scan=1C ascii=00", 2.0):
+                    fails.append("real Enter break not delivered to guest")
+                txt = log_text(sess)
+                for needle in (
+                    "[ENH] enabled features=guest-trace",
+                    "[ENH] guest id=mz_entry",
+                    "[ENH] guest id=overlay_manager_init",
+                    "[ENH] fire hook=guest-trace:mz_entry event=guest.function",
+                ):
+                    if needle not in txt:
+                        fails.append(f"missing {needle!r}")
+                rc, text = close_clean(sess)
+                if rc != 0:
+                    fails.append(f"exit {rc} != 0")
+                fails += common_log_fails(text)
+                if "[ENH] summary features=guest-trace" not in text:
+                    fails.append("missing guest-trace summary on close")
+                if "[ENH] events " not in text:
+                    fails.append("missing guest-trace event counters on close")
+        finally:
+            if sess["proc"].poll() is None:
+                sess["proc"].kill()
+            try:
+                sess["lf"].close()
+            except Exception:
+                pass
+        self.check("window_guest_trace", fails)
         return 0
 
     def finish(self) -> int:
