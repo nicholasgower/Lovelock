@@ -53,6 +53,10 @@ int  recomp_overlay_active(unsigned addr);
 /* divide-by-zero from lifted code (current lift16 emits recomp_div0) */
 void recomp_div0(const char *kind);
 void catz_div0(const char *kind);
+/* Run a self-modified 2-byte 8-bit ALU instruction at guest seg:off.  The
+ * graphics drivers patch `and r,r` into `not r` (and AND/OR/XOR variants) at
+ * run time; the lifter calls this instead of baking the original bytes. */
+void recomp_smc_exec8(CPU *cpu, uint16_t seg, uint16_t off);
 
 /* video / platform */
 int  video_init(void);

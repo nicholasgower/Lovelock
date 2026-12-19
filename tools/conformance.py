@@ -1761,9 +1761,9 @@ def main() -> int:
                        help="whole-frame exact-match reference threshold (informational "
                             "only; the random no-game map makes it non-actionable) "
                             "(default 85%%)")
-    p_run.add_argument("--min-chrome", type=float, default=85.0,
+    p_run.add_argument("--min-chrome", type=float, default=98.0,
                        help="static UI chrome exact-match threshold for --check "
-                            "(default 85%%)")
+                            "(default 98%%)")
 
     p_ref = sub.add_parser("reference", help="capture DOSBox reference frames only")
     common(p_ref)

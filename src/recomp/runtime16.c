@@ -741,6 +741,81 @@ int lowmem_write8(CPU *cpu, uint32_t addr, uint8_t val)
     return 0;
 }
 
+/* Runtime execution of self-modified two-byte 8-bit ALU instructions.
+ * SimEarth's graphics drivers overwrite instructions in their own code
+ * segment (e.g. GR.OVL 2B939/2B956 patch `and al,al` <-> `not al` at
+ * CS:0BD1/0BF4/0C10/CB4/CD8/CF7) to choose whether a bitmap mask is
+ * composited directly or inverted.  The lifted C is compiled ahead of time,
+ * so the instruction at an SMC site is dispatched through here and reads the
+ * current opcode/modrm bytes from the guest-loaded overlay image. */
+static uint8_t smc_get_r8(CPU *cpu, int r)
+{
+    switch (r & 7) {
+        case 0: return cpu->al;
+        case 1: return cpu->cl;
+        case 2: return cpu->dl;
+        case 3: return cpu->bl;
+        case 4: return cpu->ah;
+        case 5: return cpu->ch;
+        case 6: return cpu->dh;
+        default: return cpu->bh;
+    }
+}
+
+static void smc_set_r8(CPU *cpu, int r, uint8_t v)
+{
+    switch (r & 7) {
+        case 0: cpu->al = v; break;
+        case 1: cpu->cl = v; break;
+        case 2: cpu->dl = v; break;
+        case 3: cpu->bl = v; break;
+        case 4: cpu->ah = v; break;
+        case 5: cpu->ch = v; break;
+        case 6: cpu->dh = v; break;
+        default: cpu->bh = v; break;
+    }
+}
+
+void recomp_smc_exec8(CPU *cpu, uint16_t seg, uint16_t off)
+{
+    uint8_t op = cpu->mem[seg_off(seg, off)];
+    uint8_t modrm = cpu->mem[seg_off(seg, (uint16_t)(off + 1))];
+    int mod = (modrm >> 6) & 3;
+    int reg = (modrm >> 3) & 7;
+    int rm = modrm & 7;
+    if (mod != 3) {
+        trace_log("[SMC] unsupported memory operand %02X %02X at %04X:%04X\n",
+                  op, modrm, seg, off);
+        return;
+    }
+    if (op == 0x08 || op == 0x0A || op == 0x20 || op == 0x22 ||
+        op == 0x30 || op == 0x32) {
+        int dst = (op & 0x02) ? reg : rm;
+        int src = (op & 0x02) ? rm : reg;
+        uint8_t a = smc_get_r8(cpu, dst);
+        uint8_t b = smc_get_r8(cpu, src);
+        uint8_t r;
+        if ((op & 0xFC) == 0x20) r = (uint8_t)(a & b);
+        else if ((op & 0xFC) == 0x08) r = (uint8_t)(a | b);
+        else r = (uint8_t)(a ^ b);
+        flags_logic8(cpu, r);
+        smc_set_r8(cpu, dst, r);
+        return;
+    }
+    if (op == 0xF6 && reg == 2) {           /* not r/m8 (flags unchanged) */
+        smc_set_r8(cpu, rm, (uint8_t)~smc_get_r8(cpu, rm));
+        return;
+    }
+    if (op == 0xF6 && reg == 3) {           /* neg r/m8 */
+        uint8_t r = smc_get_r8(cpu, rm);
+        r = flags_sub8(cpu, 0, r);
+        smc_set_r8(cpu, rm, r);
+        return;
+    }
+    trace_log("[SMC] unsupported instruction %02X %02X at %04X:%04X\n",
+              op, modrm, seg, off);
+}
+
 void runtime_set_bda_ticks(CPU *cpu, unsigned long ticks)
 {
     (void)cpu;

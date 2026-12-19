@@ -77,10 +77,11 @@ showed the "no-op" left controls are expected on the no-game screen).
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
   `test_lift_tables.py`, `check_symbols.py` (after lift; `--selftest`
-  game-free), `save_format.py`, `run_runtime_selftest.py` (531 game-free
-  DOS/BIOS/mouse/video/timer/symbol-metadata runtime checks, MSVC + MSYS2
-  gcc), `conformance.py` (5 DOSBox scenarios, issues none), `audit_repo.py`.
-  pcrecomp `cpu_selftest` 217/217 and difftest16 146/146.
+  game-free), `save_format.py`, `run_runtime_selftest.py` (543 game-free
+  DOS/BIOS/mouse/video/timer/SMC/symbol-metadata runtime checks, MSVC + MSYS2
+  gcc), `conformance.py` (5 DOSBox scenarios, issues none, static chrome
+  99.89?100.00% vs 98% gate), `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217
+  and difftest16 146/146.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
   are in local pcrecomp main and consumed by `tools/lift_simearth.py`.
 
@@ -110,7 +111,8 @@ showed the "no-op" left controls are expected on the no-game screen).
   back-edges, not a separate preemptive CPU thread); instruction-level latency
   still differs from DOSBox.
 - Deterministic save/state differential and whole-frame conformance threshold
-  (no-game terrain is randomized; static chrome matches strongly).
+  (no-game terrain is randomized; static chrome is exact apart from cursor and
+  real-time year-digit overlays, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
   (~88 of 1,387 lifted functions) and still lacks planet/UI/save in-memory state
   layouts and the 99-chunk `.pla` serializer/field mapping; emitted symbol

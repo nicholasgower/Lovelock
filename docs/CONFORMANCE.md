@@ -90,16 +90,19 @@ py -3.14 tools\conformance.py run --scenario all --check --verbose
 
 `--check` exits 1 if any scenario has:
 - any recomp trace issue (`issues` non-empty);
-- static chrome exact match below `--min-chrome` (default **85%**); or
+- static chrome exact match below `--min-chrome` (default **98%**); or
 - for `new_planet_mars_save`: a failed save differential (missing file, wrong
   planet name, wrong size, or mismatch in the stable prefix `[0, 0x8080)`) or
   a failed repeated-recomp determinism check.
 
-`--min-exact` (default 85%) remains as an **informational** whole-frame
-threshold; it is printed as MATCH/DIFF but does not gate `--check` because
-the excluded terrain dominates the whole frame.  Raise `--min-chrome` (for
-example to 95% or 100%) after the known static UI divergences listed below
-are fixed.
+`--min-chrome` was raised from 85% to 98% after the self-modifying-code
+graphics fixes below made every static chrome region match DOSBox (only the
+software cursor in `tab_click` and the real-time simulation year digits in
+`new_planet_mars_save` leave the scenarios at 99.90%/99.89%; plain
+`splash`/`boot_help`/`main_map` are 100.00%).  `--min-exact` (default 85%)
+remains as an **informational** whole-frame threshold; it is printed as
+MATCH/DIFF but does not gate `--check` because the excluded terrain dominates
+the whole frame.
 
 Other subcommands still work:
 
@@ -110,7 +113,7 @@ py -3.14 tools\conformance.py compare work\conformance\main_map\dosbox.png `
 py -3.14 tools\conformance.py conf --out work\conformance\manual_dosbox.conf
 ```
 
-## Observed results (2026-12-18, final run)
+## Observed results (2026-12-18, final run with SMC fix)
 
 `py -3.14 tools\conformance.py run --scenario all --check --verbose` exited
 **0**; all five DOSBox captures/recomp snapshots and both save files were
@@ -120,22 +123,22 @@ colours (Jaccard 100%); near<=16 match equals exact match in every frame.
 
 | Scenario | Whole exact | **Static chrome exact** | Chrome MAE | menu_bar | earth_title | left_panel | terrain_title | terrain_caption | bottom_dock | footer |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `splash` | 80.40% | **90.06%** | 18.770 | 57.2% | 100.0% | 98.5% | 100.0% | 30.6% | 100.0% | 100.0% |
-| `boot_help` | 64.20% | **88.26%** | 23.340 | 57.2% | 100.0% | 98.5% | 100.0% | 0.0% | 100.0% | 100.0% |
-| `main_map` | 66.62% | **88.26%** | 23.340 | 57.2% | 100.0% | 98.5% | 100.0% | 0.0% | 100.0% | 100.0% |
-| `tab_click` | 78.69% | **92.01%** | 13.641 | 57.2% | 100.0% | 98.5% | 100.0% | 65.8% | 99.6% | 100.0% |
-| `new_planet_mars_save` | 93.96% | **92.42%** | 12.668 | 57.2% | 99.9% | 98.5% | 99.8% | 71.7% | 100.0% | 100.0% |
+| `splash` | 92.11% | **100.00%** | 0.000 | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
+| `boot_help` | 91.54% | **100.00%** | 0.000 | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
+| `main_map` | 72.56% | **100.00%** | 0.000 | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
+| `tab_click` | 83.21% | **99.90%** | 0.112 | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 99.6% | 100.0% |
+| `new_planet_mars_save` | 99.75% | **99.89%** | 0.092 | 100.0% | 99.6% | 100.0% | 99.4% | 100.0% | 100.0% | 100.0% |
 
-Chrome pixel totals: `splash` 79,308/88,066; `boot_help`/`main_map`
-77,730/88,066; `tab_click` 81,029/88,066; `new_planet_mars_save`
-81,394/88,066.  `terrain_caption` varies with what overlaps it: fully visible
-in `boot_help`/`main_map` (0.0%), partly covered by the splash artwork
-(`splash` 30.6%) or Atmosphere window (`tab_click` 65.8%) or save modal
-(`new_planet_mars_save` 71.7%).  In `tab_click`, `bottom_dock` is 99.6%
-because the cursor rests on the Atmosphere tab inside that rectangle.  In
-`new_planet_mars_save`, `earth_title`/`terrain_title` are 99.9%/99.8%
-because their displayed simulation year digits differ between the real-time
-DOSBox and recomp runs.
+Chrome pixel totals: `splash`/`boot_help`/`main_map` 88,066/88,066;
+`tab_click` 87,977/88,066; `new_planet_mars_save` 87,971/88,066.  In
+`tab_click`, `bottom_dock` is 99.6% (89 px) because the software cursor rests
+on the Atmosphere tab inside that rectangle.  In `new_planet_mars_save`,
+`earth_title`/`terrain_title` are 99.6%/99.4% because their displayed
+simulation year digits differ between the real-time DOSBox and recomp runs;
+all other regions are exact.  Whole-frame exact match improved sharply from
+the baseline (see next section) because static fills/text patterns and dialog
+backgrounds also benefit from the SMC fix, but the excluded random no-game
+terrain still keeps `main_map`/`tab_click` whole-frame numbers lower.
 
 ### Deterministic save differential (`new_planet_mars_save`)
 
@@ -148,50 +151,89 @@ name parsed from offset 2 is `Mars` on both sides.  Collected artifacts:
 |---|---|
 | Planet name / size | `Mars` / 40,987 bytes vs `Mars` / 40,987 bytes — PASS |
 | Stable prefix `[0, 0x8080)` = first 32,896 bytes (header + scenario terrain/initial state) | **exact byte-for-byte match**; both SHA-256 `ee2ad00c99460e5cc88209c4980b429f4c98a6291b8c68d260e597869f3fc660` |
-| Whole file | 92.14% bytes equal (37,766/40,987); 3,221 differing bytes; first mismatch at offset **32,896 = 0x8080** |
-| Dynamic suffix `[0x8080, end)` (8,091 common bytes) | 60.19% bytes equal (4,870/8,091); 0x8080 begins a time-evolving simulation/climate table (observed 20-byte blocks at 32-byte strides, plus a few later state fields) |
+| Whole file | 95.40% bytes equal (39,101/40,987); 1,886 differing bytes; first mismatch at offset **32,896 = 0x8080** |
+| Dynamic suffix `[0x8080, end)` (8,091 common bytes) | 76.69% bytes equal (6,205/8,091); 0x8080 begins a time-evolving simulation/climate table (observed 20-byte blocks at 32-byte strides, plus a few later state fields) |
 | DOSBox `.pla` SHA-256 | `06fd15feaa6adebfcec760fd082f2aa74f3370ef51ff1d01e5ebf506a603418b` |
-| Recomp `.pla` SHA-256 | `10480e6b41b98dbae98aeae43bacad89d59c45d05b6e744ea5a465b727b5930d` |
+| Recomp `.pla` SHA-256 | `4a5647bb230f1f20b21742360f0331772c9ada224f578ebb98edf2a1cf3e4bbd` (time-dependent suffix) |
 | Recomp repeated run (`repeat/recomp.pla`) | **byte-identical** to first recomp save (0 diff bytes, same SHA-256, 40,987 bytes) — PASS |
 
 The suffix difference is simulation-time dependent: both runs save the same
 built-in Mars scenario paused and written by the same game code, but DOSBox
 and the recomp pause after slightly different numbers of 18.2 Hz simulation
 ticks (observed displayed dates e.g. 1.0 vs 1.3 years; a deliberately later
-recomp pause changed the same 0x8080 table values and some later fields).
+recomp pause changed the same 0x8080 table values and some later fields, so
+both the whole-file/recomp hash and suffix percentage vary between runs).
 The save differential therefore intentionally treats bytes `[0, 0x8080)` as
 the stable header/initial-state differential and reports the suffix as
 time-varying rather than pretending it is bit-identical under unsynchronized
 real-time runs.
 
-### Known static UI divergences exposed by the chrome metric
+### Fixed static UI divergences: GR.OVL self-modifying graphics code
 
-The 85% `--min-chrome` threshold passes on these runs (all scenarios
-88.26–92.42%), but the per-region breakdown honestly shows three unresolved
-visual differences that were previously hidden inside the coarse "chrome
-80–99%" numbers:
+Baseline `19eb863` static chrome was 88.26–92.42%, with three real
+color-inversion regions exposed by the per-region breakdown:
 
 1. **Menu bar titles inverted (`menu_bar` 57.22%):** the seven top menu title
    cells (rows 1–14; `File`, `Windows`, `Models`, `Graphs`, `Options`,
-   `Speed`, `DataSound`) are cyan background + blue text in DOSBox
+   `Speed`, `DataSound`) were cyan background + blue text in DOSBox
    (`(85,255,255)` / `(0,0,170)`), but blue background + cyan text in the
-   recomp.  This is 4,928 pixels: 3,709 cyan→blue and 1,219 blue→cyan; all
-   other menu-bar pixels match.  Reproduces in every scenario.
+   recomp (4,928 pixels: 3,709 cyan→blue, 1,219 blue→cyan).
 2. **Terrain caption strip inverted (`terrain_caption` 0.0% when fully
-   visible):** rectangle (160,92)-(528,106), 5,152 pixels, is pure
-   black/white inversion: DOSBox white background + black text, recomp black
-   background + white text (4,124 white→black and 1,028 black→white pixels).
-   This is the static caption strip, not the scrolling Earth banner.
-3. **Left info-box strip inverted (`left_panel` 98.45%):** rectangle
-   (28,125)-(60,133), 256 pixels, is white/dark-grey inverted inside the
-   otherwise matching left panel (231 white→grey and 25 grey→white pixels).
+   visible):** (160,92)-(528,106), 5,152 pixels, pure black/white inversion
+   (4,124 white→black, 1,028 black→white).
+3. **Left info-box strip inverted (`left_panel` 98.45%):** (28,125)-(60,133),
+   256 pixels, white/dark-grey inverted (231 white→grey, 25 grey→white).
 
-Debug inspection of EGA writes (temporary trace of `0x3CE/0x3CF` register and
-VRAM writes, reverted) showed the game programming GC set/reset/logical
-ops/modes around these text/box draws; the root cause was not fixed in this
-task.  These are real rendering divergences, not random-map noise.  The
-remaining chrome regions are exact: `earth_title`, `terrain_title`,
-`bottom_dock`, `footer` all 100% when nothing is overlaid/cursor-drawn there.
+**Root cause.** The GR.OVL graphics blitters are self-modifying.  Helper
+functions `2B939` and `2B956` copy two-byte instruction templates into their
+own CS code before drawing: `2B939` writes `22 C0`/`22 FF` (`and al,al` /
+`and bh,bh`, identity) and `2B956` writes `F6 D0`/`F6 D7` (`not al` /
+`not bh`) to six `CS:[BD1/0BF4/0C10/CB4/CD8/CF7]` instruction sites in
+`2B8CA` and `2B977` (and `2AE56` similarly switches `2AFC6`'s three
+`and bh,bh` sites between `22 FF` and `F6 D7` to draw the complementary
+foreground/background masks of its two-pass rectangle/dither fill).  The
+lifter had compiled the original bytes as a fixed `and al,al` identity, so the
+inverted second color phase never inverted the 1bpp mask; only regions whose
+foreground/background color planes differed this way (menu cells cyan/blue,
+caption white/black, left strip white/grey) came out complemented.
+
+**Fix.** `tools/lift_simearth.py` now statically discovers direct CS-absolute
+writes in each overlay/resident image (`find_smc_sites`: instruction starts
+targeted by a CS store in the same function's code range) and lifts supported
+two-byte register-only 8-bit ALU instructions (`AND/OR/XOR/NOT/NEG`) through
+a new `SmcLifter` dispatch, emitting `recomp_smc_exec8(cpu, seg, off)`.  The
+runtime helper in `src/recomp/runtime16.c` re-reads the current opcode/modrm
+bytes from the guest-loaded overlay memory and executes the actual operation
+(including write-through to CS bytes made by `mem_write16`), restoring the
+intended foreground/background mask polarity and flags semantics.  The lift
+finds 9 SMC sites in GR.OVL overlay 0 (the mode-E driver), 27/7/15 in GR.OVL
+overlays 1/2/3, and 0 in resident code.  Regression coverage:
+`tools/test_lift_tables.py` (game-free SMC discovery/emission check) and
+`tools/runtime_selftest.c:test_smc_exec8` (AND/OR/XOR/NOT/NEG register forms
+and flag behavior).
+
+Before/after per-region (the `main_map` scenario, same deterministic chrome
+rectangles; `splash`/`boot_help`/`tab_click`/`new_planet_mars_save` show the
+same per-region values as the table above):
+
+| Region | Before (19eb863) | After (SMC fix) |
+|---|---:|---:|
+| `menu_bar` | 57.2% | 100.0% |
+| `earth_title` | 100.0% | 100.0% |
+| `left_panel` | 98.5% | 100.0% |
+| `terrain_title` | 100.0% | 100.0% |
+| `terrain_caption` | 0.0% | 100.0% |
+| `bottom_dock` | 100.0% | 100.0% |
+| `footer` | 100.0% | 100.0% |
+| **Static chrome overall** | **88.26%** | **100.00%** |
+
+Other scenarios before → after (static chrome / whole-frame exact):
+`splash` 90.06→100.00% / 80.40→92.11%; `boot_help` 88.26→100.00% /
+64.20→91.54%; `main_map` 88.26→100.00% / 66.62→72.56%; `tab_click`
+92.01→99.90% / 78.69→83.21%; `new_planet_mars_save` 92.42→99.89% /
+93.96→99.75%.  (Whole-frame values vary slightly with the randomized no-game
+terrain and simulation timing; static chrome is deterministic except the
+cursor/year-digit pixels noted above.)
 
 ### What is confirmed
 
@@ -199,8 +241,9 @@ remaining chrome regions are exact: `earth_title`, `terrain_title`,
   (14/14 shared, 100% Jaccard).
 - **Text/UI layout:** menu bar geometry, Earth/Terrain title bars, left
   tools/edit buttons, bottom view icons/tabs/legend/Edit-Globe-Info buttons
-  and footer line up pixel-for-pixel except the three color-inversion regions
-  above.
+  and footer line up pixel-for-pixel; with the SMC fix all static chrome
+  regions are exact (100% in `splash`/`boot_help`/`main_map`; only cursor and
+  simulated-year pixels differ in `tab_click`/`new_planet_mars_save`).
 - **Input behavior:** Enter dismisses splash and closes Help in both;
   press-drag-release File/Speed menus work; Atmosphere click opens the
   diagram in both; pause/save flow writes `mars.pla` on both; recomp trace
@@ -239,9 +282,16 @@ to write a DOSBox config for a copied game directory and capture frames with
   Adding more built-in scenarios (Venus/Aquarium/etc.) would need their own
   measured stable-prefix lengths; aligning simulation ticks across DOSBox and
   recomp could make more of the suffix comparable.
-- Fixing the three known static color-inversion regions (menu bar cells,
-  Terrain caption strip, left info-box strip) and raising `--min-chrome`
-  toward 95–100% is the main follow-up for full static UI conformance.
+- The three static color-inversion regions are fixed and `--min-chrome`
+  default is now 98%; `splash`/`boot_help`/`main_map` are 100% static chrome,
+  with only the cursor overlay (`tab_click` 99.90%) and real-time year digits
+  (`new_planet_mars_save` 99.89%) below 100%.  A 100% per-pixel static gate
+  would need those dynamic overlays excluded or frozen.
+- DOSBox 0.74 `core=auto`'s dynamic core can occasionally reuse a cached
+  translated block across a self-modifying write; if a DOSBox capture shows a
+  stale caption-border difference, rerun the scenario or use `core=normal`
+  (both cores matched the fixed recomp on the final runs here).  Recomp
+  log issues are still zero under all runs.
 - The save scenario runs recomp twice for determinism and takes roughly
   20 s per recomp run plus the real-time DOSBox flow; the full five-scenario
   `--scenario all --check` run takes about 1.5–2 minutes on this host.

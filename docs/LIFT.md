@@ -118,6 +118,25 @@ functions.
    `2812B`/`27DA7` in `analysis/lift_misses.txt`), so the Windows -> Globe
    MBF/GLOBE path resolves instead of spinning on dispatch misses.
 
+7. **Self-modifying ALU instruction sites (GR.OVL graphics drivers).**
+   The GR.OVL blitters patch their own code bytes at run time: `2B939`/`2B956`
+   copy `22 C0`/`22 FF` (`and r,r`) or `F6 D0`/`F6 D7` (`not r`) templates
+   into six instruction starts in `2B8CA`/`2B977`, and `2AE56` switches
+   `2AFC6`'s three `and bh,bh` sites between `22 FF` and `F6 D7`, to choose
+   whether a 1bpp mask is drawn directly or inverted for the complementary
+   foreground/background pass.  `find_smc_sites` collects direct CS-absolute
+   stores whose target is a supported two-byte register-only 8-bit ALU
+   instruction start (AND/OR/XOR/NOT/NEG) in the same overlay/resident image;
+   `SmcLifter` emits `recomp_smc_exec8(cpu, seg, off)` for those instructions
+   instead of baking the original bytes.  The runtime helper (`runtime16.c`)
+   re-reads the current opcode/modrm bytes from guest-loaded overlay memory
+   and executes the selected operation, restoring the mask polarity and flags
+   behavior.  The lift report lists the sites
+   (`ovl00 GR.OVL SMC sites: 9 ...`, `ovl01 27`, `ovl02 7`, `ovl03 15`).
+   Game-free coverage lives in `tools/test_lift_tables.py` (discovery/
+   emission) and `tools/runtime_selftest.c:test_smc_exec8` (instruction/flag
+   semantics).
+
 ## Dispatch misses workflow
 
 The generated dispatcher records any indirect/far target it cannot resolve

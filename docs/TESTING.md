@@ -35,8 +35,8 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Lift (`tools/lift_simearth.py`) | 1,552 functions (1,253 resident + 299 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 4 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague, resolves `far_237D_0124`) |
-| Driver jump-table test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base` |
+| Lift (`tools/lift_simearth.py`) | 1,552 functions (1,253 resident + 299 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 4 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague), plus self-modifying 8-bit blitter instruction sites; SMC emitted via `recomp_smc_exec8` |
+| Driver jump-table/SMC test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base`; `ok: 2 SMC sites discovered/emitted (unsupported ignored)` |
 | Symbol metadata (`tools/check_symbols.py`) | `OK`: 88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 120 emitted symbols in 10 modules; 7 runtime `SIMEARTH_SYM_*` refs / 7 required refs resolved; `--selftest` 10 positive/negative drift cases pass |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
@@ -46,13 +46,13 @@ Latest results:
 | Playtest (`tools/playtest.py`) | 28 scenarios, 0 failures in ~87-91 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
-| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 531 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged |
+| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 543 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes SMC 8-bit AND/OR/XOR/NOT/NEG dispatch and flag checks |
 | Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only) |
 | Semantic symbol check (`tools/check_symbols.py`) | after lift: 88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 120 emitted metadata symbols validated against `src/recomp/gen` and the lift report; `--selftest` 10/10 drift cases pass |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
-| Conformance (`tools/conformance.py`) | all 5 scenarios captured, recomp logs `issues=none`; `run --scenario all --check` passes the 85% static-chrome gate (88.26?92.42%) and Mars save differential/repeat-determinism checks; whole-frame exact 64?94% (randomized map) |
+| Conformance (`tools/conformance.py`) | all 5 scenarios captured, recomp logs `issues=none`; static chrome 99.89?100.00% (3 scenarios 100%, tab_click cursor 99.90%, new_planet year digits 99.89%), gated at `--min-chrome` 98%; whole-frame exact ~72.6?99.8% (randomized map excluded) |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
 | pcrecomp CPU selftest | 217 checks, 0 failures |
 | difftest16 entry slice | 146/146 (instruction, vector) pairs agree |
@@ -845,8 +845,10 @@ in this worktree.
   8192 loop iterations; `SIMEARTH_TICK_BUDGET` is a test override).  Dispatch
   remains cooperative on the main thread rather than a separate preemptive
   CPU thread, so instruction-level interrupt latency differs from DOSBox.
-- Conformance whole-frame exact match is below 85% on no-game scenarios
-  because the no-game terrain map is randomized per process; static UI chrome
-  matches 88.26–92.42% and passes the `--check` 85% static-chrome gate, with
-  known color/caption divergences documented in `docs/CONFORMANCE.md`.
+- Conformance whole-frame exact match is below 85% on the clean no-game map
+  scenarios (`main_map`, `tab_click`) because the no-game terrain map is
+  randomized per process; static UI chrome is now exact (100% on three
+  scenarios, 99.89?99.90% with cursor/year-digit overlays) after the GR.OVL
+  self-modifying-code graphics fix.  A future deterministic seed/new-planet
+  scenario can tighten whole-frame comparison.
 - Game data is user-supplied and never tracked; `audit_repo.py` is clean.
