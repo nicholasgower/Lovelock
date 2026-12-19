@@ -111,8 +111,18 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
+  Follow-up WSLg X11 validation (`tools/linux_window_smoke.py`) passes 8/8
+  scenarios: original flow/modal_close/audio plus headless Linux host
+  CLI/prefs/keymap/enhancement precedence (`host` 23 checks), Save-with-typing
+  complete 40,987-byte `.pla` in cwd + Load resume (`save`/`load`), resized
+  X11 coordinate mapping/zero-delay clicks (`resize`), and real-window
+  `--prefs` scale/F12, `--keymap` remap + focus-loss input release,
+  `mute-focus` (`saved=0/1`) and `guest-trace` (`qol`).  WSLg Xwayland has no
+  WM/X input focus (synthetic FocusIn/FocusOut) and F11/`--fullscreen` drops
+  the X connection, which is a WSLg/SDL no-WM limitation covered on Windows.
 - **Verification tools:** `smoke_test.py`, `playtest.py` (32 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`,
+  `linux_window_smoke.py` (8 WSLg X11 scenarios),
   `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),
   `audio_test.py` (18 live + 44 offline), `mode_test.py`,
   `run_video_selftest.py` (176 checks), `test_lift_tables.py`,
@@ -188,9 +198,12 @@ showed the "no-op" left controls are expected on the no-game screen).
   tested.  `tools/check_docs.py` adds lightweight current-state docs/test-count
   drift checks with `--selftest` negative cases; deeper save/planet layouts
   remain.  Enhancement guest hooks observe entry only (no generated exit
-  wrappers); `audio.pcm` is an API helper not wired into the audio thread;
-  Linux WSLg interactive run of the new CLI options was not re-run (Win32 MSVC
-  and gcc game-free/selftest paths verified).
+  wrappers); `audio.pcm` is an API helper not wired into the audio thread.
+  Linux WSLg follow-up re-ran interactive checks for the new CLI/prefs/keymap/
+  enhancement windows (headless `host` 23 checks + real-X11 `qol` scenario,
+  8/8 `linux_window_smoke.py` scenarios) alongside Win32 MSVC and gcc
+  game-free/selftest paths; physical Linux/macOS and WSLg fullscreen/F11
+  remain unvalidated.
 - Public CI cannot lift/build/smoke without user-supplied game files.  Hosted
   `repo-hygiene.yml` runs game-free syntax, lift-table/video/runtime
   selftests, `check_symbols.py --selftest`, `save_format.py --selftest`,

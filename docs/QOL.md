@@ -233,7 +233,9 @@ On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
   off path is unchanged.  See [ENHANCEMENTS.md](ENHANCEMENTS.md).
 
 Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] focus-lost release
-keys=N`, `[HOST] focus-lost release mouse buttons=0xM`, `[HOST] mouse button
+keys=N` (SDL2 may synthesize a key-up before `FOCUS_LOST`, so this host trace
+can be absent on Linux while the guest break is still delivered once),
+`[HOST] focus-lost release mouse buttons=0xM`, `[HOST] mouse button
 ...`, `[HOST] fullscreen=...`, `[HOST] prefs=... scale=... fullscreen=...
 volume=... mute=... save_backups=...`, `[HOST] keymap=... entries=...`,
 `[HOST] keymap host=... ax=...`, `[HOST] key pending scan=... ascii=...`;
@@ -274,18 +276,46 @@ and Alt+Enter/F11/F12 still swallowed with a keymap loaded), plus `--enhance`
 real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
-Verified in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
-builds): `host_options_test.py` 48/48 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 745 checks (including keymap, SMC,
-tail-trampoline and optional enhancement hook/override checks);
+Verified in the Windows worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja
+SDL2 builds): `host_options_test.py` 48/48 headless cases + 58/58 with
+`--window` on both builds; `runtime_selftest.py` 745 checks (including keymap,
+SMC, tail-trampoline and optional enhancement hook/override checks);
 `enhancements_test.py` 17/17 cases;
 `smoke_test.py` passes both builds with 0 misses and 13-colour 640x350
 snapshots (default no `[ENH]`, and `SIMEARTH_ENHANCE=guest-trace` +
 `SIMEARTH_ENHANCE_TRACE=1` with 19 `[ENH]` lines); `real_mouse_smoke.py` passes
 both builds; `real_window_smoke.py` 5/5 scenarios including Globe pass on both
 builds (25.9 s GDI / 26.3 s SDL2 at default `--time-scale 4`, 0 misses/errors).
+
+Linux/WSLg follow-up (`tools/linux_window_smoke.py`, branch
+`agent/wslg-qol-validation` baseline `53850a7`): SDL2/no-SDL2 Linux builds and
+smoke passed, all 8 interactive scenarios passed (`flow` 12, `modal_close` 4,
+`audio`, `host` 23, `save` 18, `load` 9, `resize` 14, `qol` 7 checks).
+`host` runs the Linux executable headless through `--help`/`--version`,
+invalid CLI/prefs/keymap exit-2-before-boot checks, prefs/env/CLI precedence
+for `scale`/`volume`/`mute`/`save_backups`, keymap loading precedence,
+`--enhance guest-trace`/`mute-focus`, `--no-enhance` and prefs `game_dir`
+fallback.  `qol` drives real X11 windows for `--prefs` `scale=1` geometry
+(640x350) + F12 `work/screenshot_001.bmp`, `--keymap` remap (physical Z ->
+guest A, matching make/break, no guest scan 2C leak, unmapped typed key,
+held remapped key + mouse button released on synthetic `FocusOut` with one
+guest break), `--enhance mute-focus` (`saved=0` and prior `--mute` `saved=1`,
+exactly one lost/gained trace each, summary, no unrelated guest hooks) and
+`--enhance guest-trace` (enabled/guest/fire lines, real X11 Enter IRQ09,
+summary/event counters on clean close).  `save`/`load`/`resize` cover real
+X11 Save-with-typing creating a complete 40,987-byte `test.pla` in cwd (not
+game dir), Load resume with event-popup dismissal, and XResizeWindow coordinate
+mapping at 480x263/960x525/520x285 including zero-delay click edges.  Focus
+loss in WSLg uses synthetic X `FocusIn`/`FocusOut` (rootless Xwayland has no
+WM/X input focus) and SDL2 may synthesize a held key's key-up before
+`FOCUS_LOST` (guest still receives exactly one break; host `release keys=1`
+trace may be absent while the mouse release trace is present).
+
 Mute on focus loss is opt-in via `--enhance mute-focus` (default focus behavior
-unchanged).  Linux WSLg/SDL2 interactive window/focus behavior was not re-run
-in this worktree (shared SDL2 code is validated on Windows SDL2); physical
-non-US layouts were not available on this host (non-US/shifted paths are
-covered by helper tests).
+unchanged).  Remaining Linux limits: F11/Alt+Enter/`--fullscreen` are not
+validated on WSLg X11 because SDL desktop fullscreen drops the rootless
+Xwayland connection (WSLg/SDL no-WM limitation; use `wsl --shutdown` to reset
+the virtual display); fullscreen remains covered on Windows Win32/SDL2.
+Physical Linux desktop/GPU/audio hardware, native Wayland input and macOS
+remain unvalidated.  Physical non-US layouts were not available on this host
+(non-US/shifted paths are covered by helper tests).

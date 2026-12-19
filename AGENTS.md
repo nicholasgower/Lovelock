@@ -65,6 +65,12 @@ python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
 python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
   --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth \
   --only flow --capture-audio --verbose
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth \
+  --only host,qol --verbose
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth \
+  --only save,load,resize --verbose
 ```
 
 `conformance.py` needs DOSBox 0.74-3 and an interactive Windows desktop (it
@@ -97,7 +103,16 @@ File -> New Planet -> copy-protection Continue -> setup -> simulation ->
 File -> Quit/Discard exit 0) and `WM_DELETE_WINDOW` close during the
 copy-protection modal, saves PNG captures/logs/audio under
 `work/linux_smoke/<scenario>/`, and measures captured PC-speaker PCM
-(peak/RMS/active duration/estimated tone clusters).
+(peak/RMS/active duration/estimated tone clusters).  It now has 8 scenarios
+(`flow,modal_close,audio,host,save,load,resize,qol`): `host` exercises Linux
+CLI/prefs/env/keymap/enhancement precedence headlessly; `save`/`load`/`resize`
+cover typed Save to a complete 40,987-byte `test.pla` in cwd, Load resume, and
+XResizeWindow coordinate mapping/zero-delay clicks; `qol` covers real X11
+`--prefs` scale=1 + F12, `--keymap` remap + synthetic FocusOut key/mouse
+release, `--enhance mute-focus` (`saved=0/1`) and `guest-trace`.  F11/Alt+Enter
+and `--fullscreen` are not validated on WSLg X11: SDL desktop fullscreen drops
+the rootless Xwayland connection (reset the display with `wsl --shutdown`);
+fullscreen stays covered by Windows `host_options_test.py --window`.
 
 `scripts/build.ps1` removes the old exe before linking and fails on nonzero
 `cl` exit (do not revert that: a locked exe produces `LNK1104` while an old
@@ -271,12 +286,28 @@ not been pushed/publicized).
   SDL-queued Enter + XTEST click with 0 misses; real PulseAudio `RDP Sink`,
   SDL dummy video/audio, headless `SIMEARTH_AUDIO=1` (`backend=sdl2
   driver=...`), and ALSA-failure silent fallback verified.
-  `tools/linux_window_smoke.py` passes 3/3 scenarios (flow 12 checks,
-  modal_close 4 checks, audio) with 0 misses: full XSendEvent/X11 flow from
+  `tools/linux_window_smoke.py` passes 8/8 scenarios (flow 12 checks,
+  modal_close 4 checks, audio, host 23 checks, save 18 checks, load 9 checks,
+  resize 14 checks, qol 7 checks) with 0 misses: full XSendEvent/X11 flow from
   splash/Help through File -> New Planet copy-protection, setup
   Easy/Random/Geologic, simulation advancing, File -> Quit/Discard clean exit
   0, and WM_DELETE_WINDOW close during the copy-protection modal, with PNG
-  captures (`work/linux_smoke/<scenario>/screenshots/`) and logs.
+  captures (`work/linux_smoke/<scenario>/screenshots/`) and logs.  Follow-up
+  WSLg validation (branch `agent/wslg-qol-validation` baseline `53850a7`) also
+  passed SDL2/no-SDL smoke and the host CLI/prefs/env/keymap/enhancement
+  precedence checks; real X11 `--prefs` scale=1 640x350 + F12 BMP screenshot;
+  typed Save creating complete 40,987-byte `test.pla` in cwd (not game dir) ->
+  Load resume with restored event-popup dismissal; XResizeWindow coordinate
+  mapping at 480x263/960x525/520x285 with zero-delay Continue click; `--keymap`
+  remap physical Z -> guest A with synthetic FocusOut releasing a held key +
+  mouse button and exactly one guest break (SDL2 may synthesize key-up before
+  FOCUS_LOST so host `release keys=1` trace may be absent); `mute-focus`
+  unmuted `saved=0` and prior `--mute` `saved=1` traces; and `guest-trace`
+  enabled/fire/Enter/summary on clean `WM_DELETE_WINDOW` exit 0.  Rootless
+  WSLg Xwayland has no WM/X input focus, so focus-loss uses synthetic X
+  `FocusIn`/`FocusOut`; F11/Alt+Enter/`--fullscreen` kills the X connection
+  and restarts the display at 640x480 (reset with `wsl --shutdown`) and remains
+  a WSLg/SDL limitation covered on Windows only.
   PC-speaker audio was actually captured from PulseAudio `RDPSink.monitor`
   with `parec` (installed via `pulseaudio-utils`; absent by default):
   windowed boot/audio scenario captured a full-scale ±4500 square wave
@@ -291,13 +322,15 @@ not been pushed/publicized).
   Physical Linux desktop/audio hardware and macOS are still unverified; WSLg
   has no X input focus so XTEST keyboard injection was not possible
   (keyboard verified via XSendEvent through SDL); native Wayland SDL windows
-  are not drivable by XSendEvent/XTEST and Linux Save/Load/resize paths remain
-  covered only by the Windows real-window suite.  Details in
-  `docs/TESTING.md`.
+  are not drivable by XSendEvent/XTEST.  Linux WSLg Save/Load/resize and the
+  host QOL/keymap/enhancement real-window checks are now scripted in
+  `linux_window_smoke.py`; WSLg fullscreen/F11 remains a rootless-Xwayland
+  limitation.  Details in `docs/TESTING.md`.
 - Known unfinished roadmap items: physical Linux desktop/audio hardware and
-  macOS runtime validation (WSLg X11 interactive flow and PulseAudio monitor
-  capture now scripted; native Wayland input, Linux Save/Load/resize and
-  physical playback listening remain); alternate display modes (HAL
+  macOS runtime validation (WSLg X11 interactive flow, Save/Load/resize,
+  QOL/keymap/enhancement windows and PulseAudio monitor capture now scripted;
+  native Wayland input, WSLg fullscreen/F11 and physical playback listening
+  remain); alternate display modes (HAL
   smoke-tested via `mode_test.py`, not fully playtested; some log known
   misses); live interactive listening / real-hardware conformance for
   synthesized AdLib/OPL2, Covox AY and Tandy SN76489 modes (approximate
