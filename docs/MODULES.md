@@ -396,6 +396,31 @@ sound mode ISR (`fn_23103` etc.) → old vector saved in `CS:000A` (`fn_16F10`)
 stack `DS:95B2` while updating game state, saving/restoring `SS:SP` at
 `CS:0131/0133`.
 
+**Speed/date controls and host-added Ultra Fast:** the main loop `fn_0D850`
+(`0D85:...`) reads the speed mode word `DGROUP:0D32` (`0` Fast, `1` Moderate,
+`2` Slow, `3` Pause), the pause byte `DGROUP:0D23` (`1` = paused), and the
+timer delay table `DGROUP:1C72` (`03 00 14 00 32 00 50 00 C8 00` = 3, 20, 50,
+80, 200 game ticks; entry 4 is unused by the original menu).  Timer ticks come
+from `fn_16ECB` (`1692:05AB`, returning `CS:0127/0129`); `fn_1AF13`
+(`1A60:0913`) compares the current 32-bit tick count against the saved tick
+plus delay and reports when a simulation step is due.  Speed menu strings are
+loaded by `fn_0C770` into heap memory pointed to by `DGROUP:A394`; root entry
+6 (`root+0x18`) is the Speed submenu far-pointer table.  Menu command ids are
+packed as `((menu_index-1)<<4)|item_index`, so with the original Speed menu
+(menu index 6) Fast..Pause are commands `0x50..0x53`, `--` `0x54`, Relative
+`0x55`, Absolute `0x56`.  `fn_0BBB5` dispatches commands through the jump
+table at `0BA9:0152`; `fn_0BA90` (and its per-screen copies) refreshes check
+marks by calling `fn_0CDC8(cmd, 0x10|0x20)` for `0x50..0x53`, where `0x10`
+prefixes the selected item string.  The host extension in `runtime16.c`
+rebuilds the Speed pointer table in unused high conventional memory
+(`E000:0`), inserts `" Ultra Fast"` after Pause (new command `0x54`, keeping
+Fast..Pause commands/rows intact), translates shifted separator/date commands
+`0x55..0x57` back to `0x54..0x56` at `fn_0BBB5` entry, mirrors the check mark
+for the new item, and uses speed code `4`: when `fn_1AF13` is called from the
+main loop in code `4`, the host paces it at 1.5 raw ticks per step (alternating
+1/2-tick gaps) instead of Fast's 3 ticks, i.e. twice Fast's simulation rate.
+The original 18.2 Hz game timer and guest audio/input timing are unchanged.
+
 **Open questions:** core simulation rules (planet tick, climate/biology/
 civilization update functions), exact scenario-arm-to-scenario mapping, and
 much of the in-memory planet/UI state layout are not yet mapped.  The save

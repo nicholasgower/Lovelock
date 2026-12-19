@@ -159,10 +159,200 @@ static void runtime_service_polls(CPU *cpu, const char *source)
 #define TRACE_RING 4096
 static const char *g_fn_ring[TRACE_RING];
 static unsigned g_fn_pos;
+
+/* ---- Ultra Fast speed option ------------------------------------------
+ *
+ * The original Speed menu has four modes (Fast=0, Moderate=1, Slow=2,
+ * Pause=3) in DGROUP:0D32 and a delay table at DGROUP:1C72.  Add an
+ * "Ultra Fast" item after Pause (keeping the original four items at their
+ * original rows/command ids) by pointing the loaded Speed submenu at a
+ * relocated pointer table in unused high conventional memory.  The menu
+ * command dispatcher derives command ids from the menu/item index, so the
+ * new item is command 0x54; separator/date commands move down by one and
+ * are translated back at dispatch entry.  Existing updates still refresh
+ * Fast..Pause through fn_0CDC8; we mirror the check mark for the new item
+ * (and keep all five in sync when it is selected).
+ *
+ * Speed code 4 runs the main-loop delay at 1.5 raw timer ticks per
+ * simulation step (twice Fast's 3 ticks) by alternating 1/2-tick gaps in
+ * fn_1AF13 when called from the main loop (fn_0D850). */
+#define ULTRA_DGROUP_SEG        0x5169u
+#define ULTRA_MENU_ROOT_PTR_OFF 0xA394u
+#define ULTRA_SPEED_CODE_OFF    0x0D32u
+#define ULTRA_PAUSED_FLAG_OFF   0x0D23u
+#define ULTRA_SCRATCH_SEG       0xE000u
+#define ULTRA_TABLE_OFF         0x0000u
+#define ULTRA_STRING_OFF        0x0024u
+#define ULTRA_SPEED_CODE        4u
+#define ULTRA_MENU_ITEM_INDEX   4u   /* after Fast/Moderate/Slow/Pause */
+#define ULTRA_COMMAND_ID        0x54u
+#define ULTRA_MAIN_LOOP_SEG     0x0D85u
+#define ULTRA_GAME_TIMER_SEG    0x1692u
+
+static int g_ultra_menu_patched;
+static int g_ultra_parity;
+
+static uint32_t ultra_menu_root_linear(CPU *cpu)
+{
+    uint16_t off = mem_read16(cpu, ULTRA_DGROUP_SEG, ULTRA_MENU_ROOT_PTR_OFF);
+    uint16_t seg = mem_read16(cpu, ULTRA_DGROUP_SEG,
+                              (uint16_t)(ULTRA_MENU_ROOT_PTR_OFF + 2));
+    if (!seg && !off) return 0;
+    uint32_t lin = ((uint32_t)seg << 4) + off;
+    if (lin + 0x20u > MEM_SIZE) return 0;
+    return lin;
+}
+
+static void ultra_menu_refresh_checkmarks(CPU *cpu)
+{
+    if (!cpu || !g_ultra_menu_patched) return;
+    unsigned speed = mem_read16(cpu, ULTRA_DGROUP_SEG, ULTRA_SPEED_CODE_OFF);
+    for (unsigned i = 0; i < 5; i++) {
+        uint16_t off = mem_read16(cpu, ULTRA_SCRATCH_SEG,
+                                  (uint16_t)(ULTRA_TABLE_OFF + i * 4u));
+        uint16_t seg = mem_read16(cpu, ULTRA_SCRATCH_SEG,
+                                  (uint16_t)(ULTRA_TABLE_OFF + i * 4u + 2));
+        if (!seg && !off) continue;
+        uint8_t ch = (speed == i) ? 0x10 : 0x20;
+        mem_write8(cpu, seg, off, ch);
+    }
+}
+
+static void ultra_patch_menu(CPU *cpu)
+{
+    if (!cpu || !cpu->mem) return;
+    uint32_t root = ultra_menu_root_linear(cpu);
+    if (!root) return;
+    if (g_ultra_menu_patched) {
+        uint16_t toff = (uint16_t)(cpu->mem[root + 0x18u] |
+                                   (cpu->mem[root + 0x19u] << 8));
+        uint16_t tseg = (uint16_t)(cpu->mem[root + 0x1Au] |
+                                   (cpu->mem[root + 0x1Bu] << 8));
+        if (toff == ULTRA_TABLE_OFF && tseg == ULTRA_SCRATCH_SEG) return;
+    }
+    /* root[6] is the Speed submenu far pointer (root[0] is titles). */
+    uint16_t old_off = (uint16_t)(cpu->mem[root + 0x18u] |
+                                  (cpu->mem[root + 0x19u] << 8));
+    uint16_t old_seg = (uint16_t)(cpu->mem[root + 0x1Au] |
+                                  (cpu->mem[root + 0x1Bu] << 8));
+    uint32_t old_lin = ((uint32_t)old_seg << 4) + old_off;
+    if ((!old_seg && !old_off) || old_lin + 0x20u > MEM_SIZE) return;
+
+    /* New Speed item string (leading space matches the other unchecked
+     * item strings; check marks overwrite byte 0 with 0x10/0x20). */
+    static const char label[] = " Ultra Fast";
+    for (unsigned i = 0; i < sizeof label; i++)
+        mem_write8(cpu, ULTRA_SCRATCH_SEG,
+                   (uint16_t)(ULTRA_STRING_OFF + i), (uint8_t)label[i]);
+
+    /* Build the relocated submenu pointer table: original Fast..Pause,
+     * new Ultra Fast, original separator/Relative/Absolute, terminator. */
+    for (unsigned dst_index = 0; dst_index < 8; dst_index++) {
+        uint16_t poff = 0, pseg = 0;
+        if (dst_index < 4) {
+            poff = mem_read16(cpu, old_seg,
+                              (uint16_t)(old_off + dst_index * 4u));
+            pseg = mem_read16(cpu, old_seg,
+                              (uint16_t)(old_off + dst_index * 4u + 2u));
+        } else if (dst_index == 4) {
+            poff = ULTRA_STRING_OFF;
+            pseg = ULTRA_SCRATCH_SEG;
+        } else {
+            unsigned src = dst_index - 1; /* 5->4 --, 6->5 rel, 7->6 abs */
+            poff = mem_read16(cpu, old_seg, (uint16_t)(old_off + src * 4u));
+            pseg = mem_read16(cpu, old_seg,
+                              (uint16_t)(old_off + src * 4u + 2u));
+        }
+        mem_write16(cpu, ULTRA_SCRATCH_SEG,
+                    (uint16_t)(ULTRA_TABLE_OFF + dst_index * 4u), poff);
+        mem_write16(cpu, ULTRA_SCRATCH_SEG,
+                    (uint16_t)(ULTRA_TABLE_OFF + dst_index * 4u + 2u), pseg);
+    }
+    mem_write16(cpu, ULTRA_SCRATCH_SEG,
+                (uint16_t)(ULTRA_TABLE_OFF + 8u * 4u), 0);
+    mem_write16(cpu, ULTRA_SCRATCH_SEG,
+                (uint16_t)(ULTRA_TABLE_OFF + 8u * 4u + 2u), 0);
+    /* root[6] now points at the rebuilt Speed submenu table. */
+    cpu->mem[root + 0x18u] = (uint8_t)(ULTRA_TABLE_OFF & 0xFFu);
+    cpu->mem[root + 0x19u] = (uint8_t)(ULTRA_TABLE_OFF >> 8);
+    cpu->mem[root + 0x1Au] = (uint8_t)(ULTRA_SCRATCH_SEG & 0xFFu);
+    cpu->mem[root + 0x1Bu] = (uint8_t)(ULTRA_SCRATCH_SEG >> 8);
+    g_ultra_menu_patched = 1;
+    ultra_menu_refresh_checkmarks(cpu);
+    if (trace_enabled()) trace_log("[HOST] speed menu: Ultra Fast added\n");
+}
+
+static int ultra_guest_enter(CPU *cpu, const char *fn)
+{
+    if (!cpu || !fn) return 0;
+    if (!strcmp(fn, "fn_0BA90") || !strcmp(fn, "fn_0BBB5") ||
+        !strcmp(fn, "fn_0CDC8"))
+        ultra_patch_menu(cpu);
+    if (!strcmp(fn, "fn_0BBB5")) {
+        if (!g_ultra_menu_patched) return 0;
+        uint16_t ev_off = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+        uint16_t ev_seg = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 6));
+        uint8_t cmd = mem_read8(cpu, ev_seg, (uint16_t)(ev_off + 0x0C));
+        if (cmd == ULTRA_COMMAND_ID) {
+            mem_write16(cpu, ULTRA_DGROUP_SEG, ULTRA_PAUSED_FLAG_OFF, 0);
+            mem_write16(cpu, ULTRA_DGROUP_SEG, ULTRA_SPEED_CODE_OFF,
+                        ULTRA_SPEED_CODE);
+            g_ultra_parity = 0;
+            ultra_menu_refresh_checkmarks(cpu);
+            if (trace_enabled()) trace_log("[HOST] speed=ultra-fast\n");
+        } else if (cmd >= 0x55u && cmd <= 0x57u) {
+            /* Separator moved 0x54->0x55, Relative 0x55->0x56, Absolute
+             * 0x56->0x57; translate back to the original handlers. */
+            mem_write8(cpu, ev_seg, (uint16_t)(ev_off + 0x0C),
+                       (uint8_t)(cmd - 1u));
+        }
+        return 0;
+    }
+    if (!strcmp(fn, "fn_0CDC8")) {
+        if (!g_ultra_menu_patched) return 0;
+        uint16_t cmd = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+        if (cmd >= 0x50u && cmd <= 0x53u)
+            ultra_menu_refresh_checkmarks(cpu);
+        return 0;
+    }
+    if (!strcmp(fn, "fn_1AF13")) {
+        if (!g_ultra_menu_patched) return 0;
+        if (mem_read16(cpu, ULTRA_DGROUP_SEG, ULTRA_SPEED_CODE_OFF) !=
+            ULTRA_SPEED_CODE)
+            return 0;
+        uint16_t ret_ip = mem_read16(cpu, cpu->ss, cpu->sp);
+        uint16_t ret_cs = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2));
+        if (ret_ip != 0xFFFF || ret_cs != ULTRA_MAIN_LOOP_SEG) return 0;
+        uint16_t ptr_off = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+        uint16_t ptr_seg = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 6));
+        uint32_t cur = mem_read16(cpu, ULTRA_GAME_TIMER_SEG, 0x0127u) |
+                       ((uint32_t)mem_read16(cpu, ULTRA_GAME_TIMER_SEG,
+                                             0x0129u) << 16);
+        uint32_t saved = mem_read16(cpu, ptr_seg, ptr_off) |
+                         ((uint32_t)mem_read16(cpu, ptr_seg,
+                                               (uint16_t)(ptr_off + 2u)) << 16);
+        /* Alternate 2/1 raw ticks after the first immediate step: average
+         * 1.5 ticks/step = twice as many steps as Fast's 3-tick delay. */
+        uint32_t need = g_ultra_parity ? 2u : 1u;
+        int hit = (uint32_t)(cur - saved) >= need;
+        if (hit) {
+            mem_write16(cpu, ptr_seg, ptr_off, (uint16_t)(cur & 0xFFFFu));
+            mem_write16(cpu, ptr_seg, (uint16_t)(ptr_off + 2u),
+                        (uint16_t)(cur >> 16));
+            g_ultra_parity ^= 1;
+        }
+        cpu->ax = hit ? 1u : 0u;
+        cpu->sp = (uint16_t)(cpu->sp + 4u);   /* pop far return address */
+        return 1;                              /* skip lifted body */
+    }
+    return 0;
+}
+
 int recomp_enter(const char *fn) {
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
         copyprotect_autofill(g_cpu);
+    if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
     int skip_body = 0;
     if (g_cpu) skip_body = enhancements_guest_enter(g_cpu, fn);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {

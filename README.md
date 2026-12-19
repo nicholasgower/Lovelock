@@ -193,6 +193,9 @@ Headless clean exits write `work/exit.bmp`.
   to `work/screenshot_NNN.bmp` using the existing framebuffer snapshot path.
   The guest hotkey table uses F1/arrows/space/letters (not F11/F12), and the
   game's own File -> Snapshot PCX menu is unchanged.
+- **Ultra Fast speed:** the Speed menu has an added `Ultra Fast` item after
+  `Pause`, advancing the simulation at twice Fast's rate (1.5 vs 3 timer ticks
+  per simulation step) without changing guest audio/input timing.
 - **Focus loss:** losing window focus releases held guest mouse buttons and
   sends synthetic key-break edges for held host keys so input never sticks.
   Optional `--enhance mute-focus` also mutes host audio while unfocused and

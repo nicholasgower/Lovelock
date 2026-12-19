@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Ultra Fast speed option:** the in-game Speed menu now includes `Ultra Fast`
+  after `Pause` (original rows/commands unchanged), advancing the simulation at
+  twice Fast's rate (1.5 vs 3 game timer ticks per step) while leaving the
+  guest timer, audio and input timing normal.  Implemented in the host runtime
+  by extending the loaded guest Speed submenu table and pacing the main-loop
+  `fn_1AF13` delay; `speed_dates` playtest covers the clock rate (~2x Fast).
 - **Default host prefs on first run:** when the resolved host prefs file
   (`--prefs`, `SIMEARTH_PREFS`, or the per-user `host.ini`) does not exist, the
   host creates missing parent folders and writes a default commented template

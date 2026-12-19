@@ -151,7 +151,7 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `history_graph` | Paused world: Windows -> History, click all 15 graph category buttons (CO2..Pollution), then close History | History open diff 62,081; every category click delivered and redraws button/graph (window diffs 1,179–2,272); 15 distinct graph hashes; close diff 62,296, closed-vs-base 1,138; 0 misses/errors. | PASS |
 | `graph_views` | Three parallel paused-world subruns: Graphs -> Biomes, Life-Forms, Technology ratio graphs | Ratio graph windows open (diffs 33,029/70,312/43,686), stable diff 0, three distinct window region hashes; 0 misses/errors. | PASS |
 | `options_toggles` | Paused world: Options menu reopen after toggling Update Background, Music, Sound Effects, Messages, Autoscroll; then Compress Edit Screen; then Save Options & Windows | Menu open diff 17,290; each of the five check arrows changes 29 px -> 0 exactly when its item is toggled with all others unchanged; Compress Edit Screen changes screen diff ~1,690–2,250; Save Options writes cwd `simearth.win` (714 bytes, logged `[DOS] create 'simearth.win' -> ok`) while original game-dir `SIMEARTH.WIN` stays byte-identical; 0 misses/errors. | PASS |
-| `speed_dates` | Paused world: Speed -> Relative Date -> Slow, Pause, Absolute Date, Moderate, Pause, Fast | Relative Date changes clock text diff 1,720; Slow resumes/updates (diff ~39k); Pause freezes exactly (diff 0); Moderate advances (diff ~2k-42k) and Absolute restores clock text (diff 1,562); second Pause diff 0; Fast advances (diff ~9k-24k); 9-row title-clock OCR: base 75,000,000.0 -> Relative 0.0, paused freeze 0.0==0.0, Moderate 97,500,000.0->112,500,000.0, second pause 120,000,000.0==120,000,000.0, Fast 172,500,000.0->232,500,000.0 (strict advances asserted); exercises promoted `03F10`; 0 misses/errors. | PASS |
+| `speed_dates` | Paused world: Speed -> Relative Date -> Slow, Pause, Absolute Date, Moderate, Pause, Fast, Ultra Fast (event-notice Enter dismissals during Ultra window) | Relative Date changes clock text diff 1,720; Slow resumes/updates (diff ~39k); Pause freezes exactly (diff 0); Moderate advances (diff ~2k-42k) and Absolute restores clock text (diff 1,562); second Pause diff 0; Fast advances (diff ~9k-24k); Ultra Fast advances (diff ~35k); 9-row title-clock OCR: base 75,000,000.0 -> Relative 0.0, paused freeze 0.0==0.0, Moderate 97,500,000.0->112,500,000.0, second pause 120,000,000.0==120,000,000.0, Fast 172,500,000.0->232,500,000.0, Ultra Fast ~367,500,000 -> ~487,500,000 (~2x Fast's clock delta); exercises promoted `03F10`; 0 misses/errors. | PASS |
 | `tool_palettes` | Two parallel paused-world subruns: open terrain palette and select all 8 terrain rows; open disaster palette, select Hurricane/Tidal Wave/Meteor/Volcano/Atomic Test/Fire/Plague, then open Earthquake direction submenu and choose North | Palettes open (diffs 66,053/67,160); each selection closes palette and changes selected-tool preview (terrain preview diffs 189–256, disaster 102–194; 8 distinct previews each); reopen/close diffs 6,645–10,085; Earthquake submenu diff 9,913 and choosing North 19,954; disaster path exercises promoted `238F4`; 0 misses/errors. | PASS |
 | `map_paint` | Five parallel paused-world subruns: (a) Edit layout + readout click, terrain palette Rock/Arctic/Boreal/Desert rows each selected and drag-painted with release outside; (b) Grass/Forest/Jungle/Swamp rows plus two extra Swamp multi-strokes; (c) Civilized-timescale Edit canvas selecting Stone Age/Bronze Age/Iron Age, Biome Factory and Mammal rows and placing each on the canvas; (d) Geologic-timescale Stone Age-row rejection stroke; (e) Technology-timescale Industrial Age placement then Nanotech Age insufficient-energy rejection. | Terrain: Edit diff 60,246; each palette open 6.7k-7.0k / select close ~6.8k-7.1k / preview diff 210-1963; every stroke changes map canvas (local stroke diff 432+ px, full-clean canvas diff >100 px), OCR readout exactly 5000 -> 4950 -> 4900 -> 4850 -> 4800 (`terrain_a`) and 5000 -> 4700 with two repeated Swamp strokes (`terrain_b`: 4800, 4750, 4700); stable paused diff 0; distinct previews/canvas states; readout click in Edit layout diff 0 and energy unchanged 5000. Civilized: palette open ~37.3k; all 5 previews distinct; city/device/life sprites each change local/canvas pixels; OCR energy 5000 -> 4500 (Stone -500) -> 3500 (Bronze -1000) -> 2000 (Iron -1500) -> 1500 (Biome Factory -500) -> 1010 (Mammal -490); stable 0; distinct canvas states; paused title year unchanged. Reject: Geologic Stone Age selection shows `That is not allowed in this Time Scale` banner (3,139 px), map diff 0, energy 5000 untouched. Budget: Technology Industrial city costs 2000 (energy 3000, canvas diff 235) then Nanotech Age (cost 3500) shows dark `This action exceeds your energy budget` modal (18,777 px) stable 0, energy unchanged 3000. 0 misses/errors/stack overflow; exercises the mutually tail-jumping map/edit UI loop that previously aborted the host with `0xC00000FD`. | PASS |
 | `air_sample` | Two parallel subruns (paused world and no-game screen): Graphs -> Air Sample, wait for open/stable snapshots, click close gadget (109,110), wait for closed snapshot | Paused: Atmospheric Composition Graph open diff 37,839, stable diff 0, closed-vs-base diff 182. No-game: open diff 34,796, stable diff 0, closed-vs-base diff 183. Air Pressure/gas rows render; 0 misses/errors/stack overflow. | PASS |
@@ -222,11 +222,13 @@ or files are committed.
   closes the dropdown.  File item row y-coordinates: New Planet 29, Load 42,
   Save 55, Save As 69, Snapshot 97, Quit 122 (title x=10,y=8).
 - **Speed menu:** title at (375,8); item row centres Fast y=28, Moderate 42,
-  Slow 56, Pause 70, Relative Date 98, Absolute Date 112.  Selecting Pause
-  (70) freezes the simulation completely (idle diffs stay 0 across seconds);
-  y=63 lands on Slow, which still advances time.  `in_game_controls` uses
-  Pause so the random world does not evolve into event notice dialogs while
-  the control sweep runs.
+  Slow 56, Pause 70, Ultra Fast 84 (host-added option; original items keep
+  their rows), separator 98, Relative Date 112, Absolute Date 126.  Selecting
+  Pause (70) freezes the simulation completely (idle diffs stay 0 across
+  seconds).  Selecting Ultra Fast (84) advances the simulation at twice
+  Fast's rate (1.5 vs 3 timer ticks per simulation step).  `in_game_controls`
+  uses Pause so the random world does not evolve into event notice dialogs
+  while the control sweep runs.
 - **New Planet:** copy-protection question -> Continue -> setup (Easy y=91,
   Random Planet x=137,y=160) -> name/time dialog (Geologic x=220,y=138, Begin
   x=218,y=308) -> "THE DAWN OF GAIA" intro -> dismiss click (320,260) ->
@@ -305,7 +307,8 @@ load.
   the 714-byte `simearth.win` in the cwd without touching the original
   game-dir file.
 - **Speed/Date:** Relative/Absolute Date changes the clock text; Slow,
-  Moderate and Fast advance/resume the simulation; Pause freezes it exactly.
+  Moderate and Fast advance/resume the simulation; Pause freezes it exactly;
+  Ultra Fast (host-added item after Pause) advances twice as fast as Fast.
   The longer-running ticks exercise promoted simulation helper `03F10`.
 - **Tool palettes:** every terrain row and seven direct disaster rows select,
   close their palette and change the selected-tool preview; the Earthquake
@@ -441,7 +444,8 @@ under `--jobs > 1`):
   (85,85,255) text from fn_128C1).  `speed_dates` asserts base 75,000,000.0 ->
   Relative 0.0, paused freeze 0.0 == 0.0, Moderate 97,500,000.0 ->
   112,500,000.0, second pause 120,000,000.0 == 120,000,000.0, Fast
-  172,500,000.0 -> 232,500,000.0 (strict year advances verified);
+  172,500,000.0 -> 232,500,000.0 and Ultra Fast ~367,500,000 ->
+  ~487,500,000 (~2x Fast's delta; strict year advances verified);
   `long_simulation` asserts pre-notice 97,500,000.0 -> 412,500,000.0 and
   post-notice 465,000,000.0 -> 900,000,000.3 (frozen modal intervals repeat
   identical OCR years); `energy_controls` asserts running clock years; and

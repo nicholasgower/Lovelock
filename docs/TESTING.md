@@ -118,7 +118,8 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   categories, Graphs Biomes/Life-Forms/Technology, Options toggle arrows (29
   dark-blue arrow pixels -> 0 after the static-chrome fill fix) + Compress
   Edit Screen + cwd `simearth.win` save, Speed Relative/Absolute Date and
-  Slow/Moderate/Fast/Pause progression (with OCR'd title-clock year checks),
+  Slow/Moderate/Fast/Ultra-Fast/Pause progression (with OCR'd title-clock year
+  rate checks including Ultra Fast ~2x Fast),
   all terrain and direct disaster palette entries plus Earthquake direction
   submenu, Save As directory-collision and read-only target error modals,
   Snapshot directory-collision skip to `snap2.pcx`, deep auto-numbering
@@ -373,7 +374,7 @@ truncated required files instead of booting into zero code or a hang:
   elsewhere, while shifted/non-US typing inside the save dialog and physical
   non-US hardware remain unscripted.
 - Quantitative simulation outcomes remain partly unasserted: title-clock year
-  progression (Relative/Absolute, Slow/Moderate/Fast/Pause, long-run modal
+  progression (Relative/Absolute, Slow/Moderate/Fast/Ultra Fast/Pause, long-run modal
   freeze), energy readout OCR (terrain/city/device/life costs, slider click/
   drag steps, regeneration), and Technology Report paused Population OCR are
   now checked, but detailed climate/biology/civilization value evolution

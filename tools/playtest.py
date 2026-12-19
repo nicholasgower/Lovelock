@@ -153,8 +153,9 @@ SAVE_AS_DIALOG_SAVE = (385, 174)
 LOAD_DIALOG_ROW = (170, 160)
 LOAD_DIALOG_LOAD = (397, 157)
 # Speed menu item row centres (title at (375,8)): Fast 28, Moderate 42,
-# Slow 56, Pause 70, Relative Date 98, Absolute Date 112.  Selecting Pause
-# freezes the simulation so in-game control redraws can be measured cleanly.
+# Slow 56, Pause 70, Ultra Fast 84, Relative Date 112, Absolute Date 126.
+# Selecting Pause freezes the simulation so in-game control redraws can be
+# measured cleanly.
 SPEED_PAUSE = (375, 70)
 # Planet Snapshot dialog (File -> Snapshot): one 1024x512 PCX or four
 # 512x256 quadrant PCX files, plus Cancel.
@@ -227,7 +228,8 @@ OPTIONS_SAVE = (280, 141)
 SPEED_TITLE = (375, 8)
 SPEED_ITEMS = {
     "fast": (400, 28), "moderate": (400, 42), "slow": (400, 56),
-    "pause": (400, 70), "relative": (400, 98), "absolute": (400, 112),
+    "pause": (400, 70), "ultra": (400, 84),
+    "relative": (400, 112), "absolute": (400, 126),
 }
 TOOL_TERRAIN_ICON = (29, 104)
 TOOL_DISASTER_ICON = (29, 79)
@@ -2857,7 +2859,11 @@ def scenario_speed_dates(args, verbose):
     simulation ticks.  This longer-running path exercises promoted sim
     helper 03F10."""
     name = "speed_dates"
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    key_events = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    # Ultra Fast can reach event notices inside its measurement window; Enter
+    # dismisses any such notice so the clock keeps advancing.
+    key_events += [(t, KEY_ENTER) for t in range(34450, 36700, 100)]
+    keys = keys_script(key_events)
     mouse = new_world_flow_mouse()
     snaps = [(13200, "base")]
 
@@ -2878,19 +2884,26 @@ def scenario_speed_dates(args, verbose):
     snaps += [(28200, "paused_b1"), (29500, "paused_b2")]
     select_speed("fast", 30100)
     snaps += [(31700, "fast1"), (33000, "fast2")]
+    select_speed("ultra", 33700)
+    snaps += [(35300, "ultra1"), (36600, "ultra2")]
     run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
-                       35, args.exe, args.game_dir)
+                       41, args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
-    for item in ("relative", "slow", "pause", "absolute", "moderate", "fast"):
+    for item in ("relative", "slow", "pause", "absolute", "moderate", "fast",
+                 "ultra"):
         ix, iy = SPEED_ITEMS[item]
         c.need(run.has_input(f"mouse {ix},{iy} buttons=1"),
                f"Speed -> {item} selection not delivered")
     c.need(run.text.count("mouse 400,70 buttons=1") >= 2,
            "second Speed -> Pause selection not delivered")
+    c.need("[HOST] speed menu: Ultra Fast added" in run.text,
+           "Ultra Fast menu item was not installed")
+    c.need("[HOST] speed=ultra-fast" in run.text,
+           "Ultra Fast selection did not engage the host speed code")
     names = ["base", "slow1", "slow2", "paused1", "paused2",
              "moderate1", "moderate2", "paused_b1", "paused_b2",
-             "fast1", "fast2"]
+             "fast1", "fast2", "ultra1", "ultra2"]
     frames = {n: run.snap(n) for n in names}
     c.need(all(f is not None for f in frames.values()),
            "missing speed/date snapshot: " +
@@ -2904,10 +2917,12 @@ def scenario_speed_dates(args, verbose):
         d_title_abs = diff_pixels(frames["slow1"], frames["moderate1"], title_box)
         d_paused_b = diff_pixels(frames["paused_b1"], frames["paused_b2"], (0, 60, 640, 350))
         d_fast = diff_pixels(frames["fast1"], frames["fast2"], (0, 60, 640, 350))
+        d_ultra = diff_pixels(frames["ultra1"], frames["ultra2"], (0, 60, 640, 350))
         c.note(f"Absolute->Relative clock text diff {d_title_rel}")
         c.note(f"Slow resume/update diff {d_slow_start}; paused idle diff {d_paused}")
         c.note(f"Moderate advance diff {d_mod}; Relative->Absolute clock text diff {d_title_abs}")
         c.note(f"second pause idle diff {d_paused_b}; Fast advance diff {d_fast}")
+        c.note(f"Ultra Fast advance diff {d_ultra}")
         c.need(d_title_rel > 200,
                f"Relative Date did not change the clock display (diff {d_title_rel})")
         # Slow advances on a slower cadence (ticks observed ~2-3 s apart), so
@@ -2922,6 +2937,8 @@ def scenario_speed_dates(args, verbose):
         c.need(d_paused_b == 0,
                f"simulation did not pause after Moderate (diff {d_paused_b})")
         c.need(d_fast > 2000, f"Fast simulation did not advance (diff {d_fast})")
+        c.need(d_ultra > 2000,
+               f"Ultra Fast simulation did not advance (diff {d_ultra})")
         years = {n: read_title_year(frames[n]) for n in names}
         c.note("title clock year OCR: " +
                ", ".join(f"{n}={years[n]}" for n in names))
@@ -2944,6 +2961,16 @@ def scenario_speed_dates(args, verbose):
                    f"({years['fast1']} -> {years['fast2']})")
             c.need(years["fast1"] > years["paused_b1"],
                    "absolute year did not advance after resuming Fast")
+            fast_dy = years["fast2"] - years["fast1"]
+            ultra_dy = years["ultra2"] - years["ultra1"]
+            c.note(f"Fast clock delta {fast_dy}, Ultra Fast clock delta {ultra_dy}")
+            c.need(years["ultra2"] > years["ultra1"],
+                   f"Ultra Fast did not advance absolute year "
+                   f"({years['ultra1']} -> {years['ultra2']})")
+            if fast_dy > 0:
+                c.need(fast_dy * 1.7 <= ultra_dy <= fast_dy * 2.4,
+                       f"Ultra Fast clock delta {ultra_dy} is not about twice "
+                       f"Fast delta {fast_dy}")
     return c, run
 
 
