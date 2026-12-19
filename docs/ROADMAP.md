@@ -35,7 +35,7 @@ summary and docs/STATUS.md are current.)
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
 | 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,552 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 32/32 scripted playtests, runtime selftest 745 checks, video selftest 176 checks, 5 DOSBox conformance scenarios with issues=none and 99.89-100% static-chrome gated at 98%; broader manual QA and deterministic whole-frame/state samples remain |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 32/32 scripted playtests, runtime selftest 755 checks, video selftest 176 checks, 5 DOSBox conformance scenarios with issues=none and 99.89-100% static-chrome gated at 98%; broader manual QA and deterministic whole-frame/state samples remain |
 | 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, all sound modes have lightweight synthesis (approximate fidelity), docs, LICENSE/NOTICE/CHANGELOG, audit clean; host QOL/keymap, Phase 6.1 semantic catalog (105 functions + 60 data + 22 host hooks), ABI/save contract, lift symbol metadata, opt-in enhancement hook layer with two pilots and docs/test-count drift checks landed; physical Linux/macOS validation, authentic alternate-mode assets, deeper catalog/serializer layouts and release tagging remain |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
@@ -111,15 +111,15 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   determinism pass; whole-frame exact ~72.6-99.8% due randomized no-game
   terrain (palette 14/14 shared, 100% Jaccard).
 - [x] Selftests/audit: pcrecomp CPU selftest 217/217; difftest16 entry slice
-  146/146 agree; `video_selftest` 176 checks; `runtime_selftest` 745 checks
+  146/146 agree; `video_selftest` 176 checks; `runtime_selftest` 755 checks
   (DOS file table/isolation, INT/vector handlers, mouse mapping, INT 10h/video
   routing, timer/time-scale/PIT, keymap, SMC, tail-jump trampoline,
-  enhancement hooks) on MSVC + MSYS2 gcc; `test_lift_tables.py`
+  enhancement hooks, `audio.pcm` bridge) on MSVC + MSYS2 gcc; `test_lift_tables.py`
   jump-table/SMC/tail-rewrite checks; `save_format.py --selftest` 100 table
   records/40,987 bytes; `check_symbols.py --selftest` 19 drift cases;
   `check_docs.py` (+ `--selftest`) current-state docs/test-count drift checks;
   `enhancements_test.py` 17 cases; `host_options_test.py` 48 headless + 58
-  real-window cases; `audio_test.py` 18 live + 44 offline cases;
+  real-window cases; `audio_test.py` 18 live + 87 offline cases;
   `error_config_test.py` 72 cases; `save_backup_test.py` 7 cases;
   `mode_test.py` all E/V/e/M/m/H/T/2/C/L cases; `mode_window_smoke.py` 6/6
   modes; `audit_repo.py .` clean.
@@ -144,11 +144,13 @@ Still open (honest remaining work toward full exit gates):
   playthroughs remain open and unsubstituted mono/Hercules placeholder runs
   log known missing-resource dispatch misses.
 - [ ] Audio fidelity/hardware verification: Sound Modes A/B/C/T have
-  lightweight OPL2/AY/SN76489 synthesis and Mode I PC speaker (18 live + 44
-  offline checks pass), but synthesis is approximate (no exact OPL2/AY8930
-  timing or rhythm mode), DOSBox/real-hardware comparison and interactive
-  listening remain unverified, and host volume/mute is env/API-only (no
-  in-game mixer UI).
+  deterministic OPL2/AY8930/SN76489 synthesis and Mode I PC speaker (18 live
+  + 87 offline checks pass), with OPL2 log-domain envelopes/KSR/KSL/EG-type
+  and read-driven timers, AY8930 banking/duty/envelopes/LFSR noise and
+  SN76489 LFSR/volume/noise rates; remaining approximations (rhythm mode, AY
+  noise masks/IO, exact DAC/analog timing), DOSBox/real-hardware comparison
+  and interactive listening remain unverified, and host volume/mute is
+  env/API-only (no in-game mixer UI).
 - [ ] Broader manual/scripted playtest: additional terrain/civilization brush
   types, multi-stroke edits and their simulation effects beyond the one Rock
   brush stroke (`map_paint`); energy bar value editing beyond the model slider
@@ -552,7 +554,7 @@ The goal is not "it shows a picture once"; it is "it behaves like the original."
 - [x] Add unit selftests for new runtime pieces (DOS file table, INT handlers,
   mouse mapping, video planar ops, timer) in the style of pcrecomp's
   `*_selftest.c` files: `tools/run_runtime_selftest.py` builds/runs
-  `tools/runtime_selftest.c` (745 checks across DOS handles/cwd isolation,
+  `tools/runtime_selftest.c` (755 checks across DOS handles/cwd isolation,
   IVT/BDA/BIOS/INT 09/16/21/33/1A, mouse mapping + callback, INT 10h/video
   routing/BMP, `vga_ticks`/`SIMEARTH_TIME_SCALE`/catch-up/PIT, keymap/SMC/
   tail-trampoline/enhancement hooks); planar register ops remain in
@@ -692,7 +694,8 @@ negative cases alongside `tools/check_symbols.py`.
 - [x] **Opt-in hook layer:** host-owned `src/recomp/enhancements.c/.h`
   extension API with named typed hooks for DOS/file operations, BIOS/video
   (INT 10h/mode/present), input (keyboard/mouse/INT 16h/33h/focus), audio
-  (init/port/speaker/PCM helper), timer/state checkpoints, overlay loads and
+  (init/port/speaker/live `audio.pcm` mixed-PCM hook bridge), timer/state
+  checkpoints, overlay loads and
   named guest functions resolved through generated symbol metadata
   (`recomp_symbols.h/.c`); guest overrides use `RECOMP_ENTER` skip semantics
   without editing generated C.  Default off is inert (no logs/state/files);
@@ -805,7 +808,7 @@ audit is clean, docs let someone else reproduce the build and lift.
 - [ ] **M6 ? Conformant:** difftest16 clean, DOSBox conformance issues=none and
   scripted playtest pass (5 scenarios issues=none with 99.89-100% static chrome
   gated at 98%, Mars save differential/determinism, 32/32 playtests, runtime
-  selftest 745 checks); whole-frame threshold is still dominated by randomized
+  selftest 755 checks); whole-frame threshold is still dominated by randomized
   map terrain and broader quantitative/alternate-mode QA remains.
 - [ ] **M7 — Release:** source release 0.3.0 prepared and annotated local `v0.3.0` tag
   created (version/CHANGELOG aligned, verify/package scripts + package,

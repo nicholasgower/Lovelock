@@ -96,6 +96,27 @@ restores the prior host mute state on focus gain:
 
 Both features go through the same API below; no feature edits generated C.
 
+### `audio.pcm` hooks (live mixed-PCM boundary)
+
+External hooks registered for `ENH_EVENT_AUDIO_PCM` are wired into the live
+mixed output path: `audio.c` exposes `audio_set_pcm_hook(fn, user)` and calls
+the installed hook once per rendered block after speaker/OPL2/AY/Tandy mixing,
+host master gain/mute and int16 conversion, before the backend consumes the
+buffer.  `EnhAudioEvent.pcm` points to the writable `int16_t` block (valid only
+during the callback); the callback may observe or process it in place.  The
+enhancement layer installs its bridge only while at least one
+`ENH_EVENT_AUDIO_PCM` hook is registered and clears it otherwise, so
+default-off runs never register a callback and output stays byte-identical.
+Hooks run on the audio thread with `cpu == NULL` (`enhancements_dispatch_audio_pcm_buffer`),
+must be real-time safe and must not touch guest/CPU state; shared counters
+use atomic increments.  The active hook pointer is swapped atomically between
+static slots; recursive filling from a callback skips the hook, and changing
+the hook during a callback returns `-1`.  Register `audio.pcm` hooks before
+audio starts (or when no audio callback is executing).  `audio.c` remains
+standalone-linkable for `tools/audio_test.py`, which tests the low-level hook
+directly; `tools/runtime_selftest.c` verifies the enhancement bridge sync,
+writable buffer mutation, `cpu == NULL` and legacy `pcm == NULL` helper.
+
 ## API and hook points
 
 Include `recomp/enhancements.h`.  The public surface lives in
@@ -135,7 +156,7 @@ never hand-edited.
 | `ENH_EVENT_INPUT_FOCUS` | `input.focus` | `EnhInputEvent` (focused 0/1) | `ui_focus_changed` (Win32/SDL2 focus messages) |
 | `ENH_EVENT_AUDIO_INIT` | `audio.init` | `EnhAudioEvent` | `main` after `audio_init` |
 | `ENH_EVENT_AUDIO_PORT` | `audio.port` | `EnhAudioEvent` (port, value, speaker_on/freq, is_output, handled) | sound-card port handlers + speaker gate (`speaker_refresh`) |
-| `ENH_EVENT_AUDIO_PCM` | `audio.pcm` | `EnhAudioEvent` (samples, muted, gain) | public helper for host audio backends (not wired into the audio thread) |
+| `ENH_EVENT_AUDIO_PCM` | `audio.pcm` | `EnhAudioEvent` (samples, muted, gain, writable `pcm` buffer or NULL) | `audio_fill` final mixed PCM boundary via `audio_set_pcm_hook` bridge (hook runs on audio thread, `cpu == NULL`); legacy `enhancements_dispatch_audio_pcm` helper has `pcm == NULL` |
 | `ENH_EVENT_TIMER_TICK` | `timer.tick` | `EnhTimerEvent` (tick, host_ms) | `timer_irq_poll` per guest INT 08h tick |
 | `ENH_EVENT_STATE_CHECKPOINT` | `state.checkpoint` | `EnhTimerEvent` (checkpoint name, host_ms) | `enhancements_checkpoint` (`boot`/`exit` + public API) |
 | `ENH_EVENT_GUEST_FUNCTION` | `guest.function` | `EnhGuestEvent` (metadata pointer/id/name/lifted/linear/module/overlay/cs/sp) | `recomp_enter`/`RECOMP_ENTER` |
@@ -207,6 +228,7 @@ if (enhancements_register(&h) != 0)
 | `enhancements_symbol_for_lifted(name)` | generated-metadata lookup by lifted function name |
 | `enhancements_hook_fires(name)`, `enhancements_event_fires(kind)`, `enhancements_total_dispatches()`, `enhancements_total_hook_fires()`, `enhancements_hook_count()` | test/telemetry counters |
 | `enhancements_dispatch(cpu, &event)` | generic typed dispatch for custom/state events |
+| `enhancements_dispatch_audio_pcm_buffer(cpu, pcm, samples, muted, gain)` | live `audio.pcm` dispatch with writable PCM block (also used by the audio bridge); legacy `enhancements_dispatch_audio_pcm()` dispatches `pcm == NULL` |
 | `enhancements_dispatch_*` / `enhancements_checkpoint` | typed helpers used by `runtime16.c`/`main.c` (all no-ops while inactive) |
 | `enhancements_report(cpu)` | emit the active summary line from `runtime_report` |
 
@@ -245,13 +267,15 @@ py -3.14 tools\smoke_test.py                           # enabled smoke + [ENH] l
 py -3.14 tools\check_symbols.py --selftest
 ```
 
-Coverage in this branch: `tools/runtime_selftest.c` adds 117 layer checks
+Coverage in this branch: `tools/runtime_selftest.c` adds 127 layer checks
 covering default-off inertness, spec parsing, every event-kind
 registration/typed payload, real DOS/BIOS/input/audio/timer boundaries,
 generated-metadata guest observation, `RECOMP_ENTER` body override, mute-focus
-state preservation and guest-trace custom symbol lists; the current suite
-total is 745 game-free checks (660 at this workstream's intermediate point,
-739 after the keymap work, 745 after the tail-trampoline additions).
+state preservation, guest-trace custom symbol lists, and `audio.pcm` live
+bridge sync/writable buffer mutation/legacy NULL payload; the current suite
+total is 755 game-free checks (660 at the earlier workstream intermediate
+point, 739 after the keymap work, 745 after the tail-trampoline additions,
+755 after the `audio.pcm` bridge checks).
 `tools/enhancements_test.py` covers 17 cases: help/CLI/prefs/env validation
 before boot, default-off boot with no `[ENH]` plus valid 640x350 snapshot,
 `guest-trace` enabled via env with named entries and `[ENH] fire` lines,
@@ -301,10 +325,13 @@ Intentional limits:
   deliberate: no blanket naming of uncurated `fn_XXXXX` addresses.
 - Host-boundary override/skip is only honored for guest function bodies today;
   other hooks observe/mutate CPU state before/after default behavior as
-  documented above.  DOS/BIOS/file hooks run on the main thread; the
-  `audio.pcm` event helper is not wired into `audio_fill` because `audio.c`
-  is also compiled standalone by `tools/audio_test.py` without generated
-  metadata (audio ports/speaker/init are wired instead).
+  documented above.  DOS/BIOS/file hooks run on the main thread; `audio.pcm`
+  hooks run on the audio thread with `cpu == NULL` and a writable PCM buffer
+  (must be real-time safe; no guest access).  Hooks are registered at startup;
+  the hook table is not locked against concurrent registration while another
+  thread dispatches (the active PCM hook pointer itself is atomic and
+  reentrancy-guarded).  `audio.c` stays standalone-linkable for
+  `tools/audio_test.py` via the low-level `audio_set_pcm_hook` API.
 - `RECOMP_ENTER` hook dispatch requires `RECOMP_TRACE`, which all official
   builds define; a non-trace build keeps `RECOMP_ENTER` as a no-op and cannot
   use guest function hooks.

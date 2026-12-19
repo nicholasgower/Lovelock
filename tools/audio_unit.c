@@ -23,15 +23,48 @@ void trace_log(const char *fmt, ...) { (void)fmt; }
 #define MAX_FRAMES (SR * 2u)
 
 static int16_t g_buf[MAX_FRAMES];
+static int16_t g_base[MAX_FRAMES];
 static int g_checks, g_failures;
 
 static double sqrt_approx(double x);
 
 typedef struct {
-    double peak, rms, mean;
+    double peak, rms, mean, pos_frac;
     int zc;
     unsigned long long hash;
 } Feat;
+
+static double unit_sin(double x)
+{
+    const double pi = 3.14159265358979323846;
+    long long k = (long long)(x / (2.0 * pi));
+    x -= (double)k * 2.0 * pi;
+    double x2 = x * x;
+    return x * (1.0 + x2 * (-1.0 / 6.0 + x2 * (1.0 / 120.0 + x2 *
+           (-1.0 / 5040.0 + x2 * (1.0 / 362880.0 + x2 *
+           (-1.0 / 39916800.0))))));
+}
+
+static double unit_cos(double x)
+{
+    return unit_sin(x + 3.14159265358979323846 / 2.0);
+}
+
+/* Single-bin DFT magnitude estimate (coherent sampling; no window needed for
+ * the whole-cycle test tones). */
+static double dft_mag(const int16_t *buf, unsigned n, double freq)
+{
+    const double twopi = 2.0 * 3.14159265358979323846;
+    double re = 0.0, im = 0.0;
+    for (unsigned i = 0; i < n; i++) {
+        double ph = twopi * freq * (double)i / (double)SR;
+        double v = (double)buf[i];
+        re += v * unit_cos(ph);
+        im += v * unit_sin(ph);
+    }
+    double scale = n ? 2.0 / (double)n : 0.0;
+    return sqrt_approx(re * re + im * im) * scale;
+}
 
 static Feat analyze(const int16_t *buf, unsigned n)
 {
@@ -40,6 +73,7 @@ static Feat analyze(const int16_t *buf, unsigned n)
     unsigned long long h = 1469598103934665603ULL;
     double sum = 0.0, sq = 0.0;
     int prev = 0, have_prev = 0;
+    int pos = 0, neg = 0;
     for (unsigned i = 0; i < n; i++) {
         double v = (double)buf[i];
         double av = v < 0 ? -v : v;
@@ -47,6 +81,8 @@ static Feat analyze(const int16_t *buf, unsigned n)
         sum += v;
         sq += v * v;
         int s = (buf[i] > 0) - (buf[i] < 0);
+        if (s > 0) pos++;
+        else if (s < 0) neg++;
         if (have_prev && s != 0 && prev != 0 && s != prev) f.zc++;
         if (s != 0) { prev = s; have_prev = 1; }
         h ^= (unsigned char)((uint16_t)buf[i] & 0xFF);
@@ -56,6 +92,7 @@ static Feat analyze(const int16_t *buf, unsigned n)
     }
     f.mean = n ? sum / (double)n : 0.0;
     f.rms = n ? sqrt_approx(sq / (double)n) : 0.0;
+    f.pos_frac = (pos + neg) ? (double)pos / (double)(pos + neg) : 0.0;
     f.hash = h;
     return f;
 }
@@ -133,6 +170,43 @@ static int near_ratio(double got, double base, double want)
     return abs_approx(r - want) < 0.02;
 }
 
+/* ---- audio.pcm hook probe helpers -------------------------------------- */
+typedef struct {
+    int calls;
+    unsigned last_samples;
+    int last_muted;
+    float last_gain;
+    int mode;          /* 0 observe, 1 zero, 2 negate, 3 reentrant */
+    int reentrant;
+    int set_ret;
+    int saw_nonzero;
+} PcmProbe;
+
+static void pcm_probe_cb(void *user, int16_t *pcm, unsigned samples,
+                         int muted, float gain)
+{
+    PcmProbe *p = (PcmProbe *)user;
+    p->calls++;
+    p->last_samples = samples;
+    p->last_muted = muted;
+    p->last_gain = gain;
+    if (p->mode == 1) {
+        for (unsigned i = 0; i < samples; i++) pcm[i] = 0;
+    } else if (p->mode == 2) {
+        for (unsigned i = 0; i < samples; i++) pcm[i] = (int16_t)(-pcm[i]);
+    } else if (p->mode == 3) {
+        int16_t tmp[64];
+        p->set_ret = audio_set_pcm_hook(NULL, NULL);
+        audio_offline_render(tmp, 64);
+        p->reentrant++;
+    } else {
+        for (unsigned i = 0; i < samples; i++)
+            if (pcm[i] != 0) { p->saw_nonzero = 1; break; }
+    }
+}
+
+
+
 /* ---- OPL2 helpers ------------------------------------------------------ */
 static void opl_wr(uint8_t reg, uint8_t val)
 {
@@ -162,11 +236,41 @@ static void opl_note(uint16_t fnum, int block, int on)
     opl_wr(0xB0, (uint8_t)((on ? 0x20 : 0) | ((block & 7) << 2) | ((fnum >> 8) & 3)));
 }
 
+static uint8_t opl_status_read(void)
+{
+    uint8_t v = 0;
+    audio_sound_port_in8(0x388, &v);
+    return v;
+}
+
 /* ---- AY helpers -------------------------------------------------------- */
 static void ay_wr_base(uint16_t base, uint8_t reg, uint8_t val)
 {
     port_out(base, reg);
     port_out((uint16_t)(base + 1), val);
+}
+
+/* Read one AY register through the guest-visible index/data readback path. */
+static uint8_t ay_read_reg(uint16_t base, uint8_t reg)
+{
+    uint8_t v = 0;
+    port_out(base, reg);
+    audio_sound_port_in8((uint16_t)(base + 1), &v);
+    return v;
+}
+
+static void ay_enter_expanded(uint16_t base, uint8_t mode)
+{
+    ay_wr_base(base, 0x0D, mode);
+}
+
+/* Program AY8930 Bank B register (duty/noise mask/ext shape) while preserving
+ * expanded Bank A mode afterwards. */
+static void ay_wr_bank_b(uint16_t base, uint8_t reg, uint8_t val)
+{
+    ay_wr_base(base, 0x0D, 0xB0);
+    ay_wr_base(base, reg, val);
+    ay_wr_base(base, 0x0D, 0xA0);
 }
 
 /* ---- Tandy helpers ----------------------------------------------------- */
@@ -516,6 +620,593 @@ int main(int argc, char **argv)
 
     set_env("SIMEARTH_VOLUME", NULL);
     set_env("SIMEARTH_MUTE", NULL);
+    audio_offline_reset();
+
+    /* 7d. Fidelity: waveform shapes, envelopes, filters, timers, PSG chips. */
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, SR / 2);
+    Feat spk_shape = analyze(g_buf, SR / 2);
+    double spk_h1 = dft_mag(g_buf, SR / 2, 440.0);
+    double spk_h3 = dft_mag(g_buf, SR / 2, 1320.0);
+    check(abs_approx(spk_shape.rms / spk_shape.peak - 1.0) < 0.06 &&
+          spk_shape.pos_frac > 0.45 && spk_shape.pos_frac < 0.55,
+          "speaker I waveform is a 50% duty square",
+          "RMS/peak or positive duty not square-like");
+    check(spk_h1 > 4000.0 && spk_h3 / spk_h1 > 0.25 &&
+          spk_h3 / spk_h1 < 0.42,
+          "speaker square spectrum has 3rd harmonic ~1/3 fundamental",
+          "square harmonic ratio not ~0.333");
+    audio_offline_reset();
+    audio_set_speaker(1, 1000);
+    audio_offline_render(g_buf, SR / 4);
+    Feat spk_1k = analyze(g_buf, SR / 4);
+    double spk_1k_hz = spk_1k.zc / 2.0 / 0.25;
+    check(spk_1k_hz > 985.0 && spk_1k_hz < 1015.0,
+          "speaker I frequency scaling ~1000 Hz",
+          "zero-crossing estimate out of range");
+
+    /* OPL2: pure-carrier sine shape, waveform select, TL, multiplier, FM/AM. */
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);  /* SL0 RR0 hold */
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 2);
+    Feat opl_sine = analyze(g_buf, SR / 2);
+    double opl_f0 = 577.0 * 16.0 * 49716.0 / 1048576.0;
+    double opl_h1 = dft_mag(g_buf, SR / 2, opl_f0);
+    double opl_h3 = dft_mag(g_buf, SR / 2, opl_f0 * 3.0);
+    check(opl_sine.rms / opl_sine.peak > 0.64 &&
+          opl_sine.rms / opl_sine.peak < 0.76,
+          "OPL2 pure carrier has sine waveform shape",
+          "RMS/peak not near 0.707");
+    check(opl_h1 > 1500.0 && opl_h3 < opl_h1 * 0.10,
+          "OPL2 pure carrier spectrum is low-harmonic sine",
+          "3rd harmonic too large relative to fundamental");
+    check(spk_shape.rms / spk_shape.peak > 0.94,
+          "speaker square is distinct from OPL2 sine shape",
+          "square RMS/peak not near 1.0");
+
+    /* Waveform select 0..3 under WSE (reg 0x01 bit 5). */
+    unsigned long long oplot_wave_hash[4];
+    double oplot_wave_mean[4];
+    double oplot_wave_rms[4];
+    for (int w = 0; w < 4; w++) {
+        audio_offline_reset();
+        opl_setup_ch0(0x3F, 0x00, 0x00);
+        opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+        opl_wr(0xE0, (uint8_t)w); opl_wr(0xE3, (uint8_t)w);
+        opl_note(0x241, 4, 1);
+        audio_offline_render(g_buf, SR / 2);
+        Feat fw = analyze(g_buf, SR / 2);
+        oplot_wave_hash[w] = fw.hash;
+        oplot_wave_mean[w] = fw.mean / (fw.peak > 1.0 ? fw.peak : 1.0);
+        oplot_wave_rms[w] = fw.rms;
+    }
+    check(oplot_wave_rms[0] > 100.0 && oplot_wave_rms[1] > 100.0 &&
+          oplot_wave_rms[2] > 100.0 && oplot_wave_rms[3] > 100.0 &&
+          oplot_wave_hash[0] != oplot_wave_hash[1] &&
+          oplot_wave_hash[0] != oplot_wave_hash[2] &&
+          oplot_wave_hash[0] != oplot_wave_hash[3] &&
+          oplot_wave_hash[1] != oplot_wave_hash[2] &&
+          oplot_wave_hash[2] != oplot_wave_hash[3],
+          "OPL2 waveform select 0..3 produce distinct non-silent buffers",
+          "duplicate or silent waveform output");
+    check(abs_approx(oplot_wave_mean[0]) < 0.05 &&
+          oplot_wave_mean[2] > 0.35,
+          "OPL2 abs-sine waveform has positive DC-like mean",
+          "wave2 mean not positive or wave0 not centered");
+
+    /* Total level 0 vs 24 (18 dB) -> ~0.1259 linear amplitude. */
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat opl_tl0 = analyze(g_buf, SR / 4);
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x18, 0x00);
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat opl_tl24 = analyze(g_buf, SR / 4);
+    check(near_ratio(opl_tl24.rms, opl_tl0.rms, 0.12589),
+          "OPL2 24-step total level attenuates ~18 dB",
+          "RMS ratio not ~0.1259");
+
+    /* Multiple 0 = 0.5x frequency (~220 Hz). */
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_wr(0x20, 0x00); opl_wr(0x23, 0x00);
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 2);
+    Feat opl_half_freq = analyze(g_buf, SR / 2);
+    double opl_half_hz = opl_half_freq.zc / 2.0 / 0.5;
+    check(opl_half_hz > 210.0 && opl_half_hz < 230.0,
+          "OPL2 multiple 0 halves carrier frequency",
+          "zero-crossing estimate not ~220 Hz");
+
+    /* FM connection vs additive connection and feedback difference. */
+    audio_offline_reset();
+    opl_setup_ch0(0x10, 0x00, 0x0E);   /* fb=7, con=0 (FM) */
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat opl_fm = analyze(g_buf, SR / 4);
+    audio_offline_reset();
+    opl_setup_ch0(0x10, 0x00, 0x0F);   /* fb=7, con=1 (additive) */
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat opl_add = analyze(g_buf, SR / 4);
+    check(opl_fm.rms > 100.0 && opl_add.rms > 100.0 &&
+          opl_fm.hash != opl_add.hash,
+          "OPL2 FM and additive connection differ",
+          "connection mode produced same/silent buffer");
+    audio_offline_reset();
+    opl_setup_ch0(0x10, 0x00, 0x00);   /* fb=0, con=0 */
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat opl_fb0 = analyze(g_buf, SR / 4);
+    check(opl_fb0.hash != opl_fm.hash && opl_fb0.rms > 100.0,
+          "OPL2 feedback level changes FM tone",
+          "feedback 0 vs 7 identical");
+
+    /* OPL2 KSL: KSL=1 (3 dB/oct in hardware, bit6) attenuates high notes. */
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_wr(0x43, 0x00);
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+    opl_note(0x3FF, 5, 1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat opl_ksl0 = analyze(g_buf, SR / 4);
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_wr(0x43, 0x40);                /* KSL=1 (3 dB/oct) TL0 */
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x00);
+    opl_note(0x3FF, 5, 1);
+    audio_offline_render(g_buf, SR / 4);
+    Feat opl_ksl1 = analyze(g_buf, SR / 4);
+    check(opl_ksl1.rms > 20.0 && opl_ksl1.rms < opl_ksl0.rms * 0.35,
+          "OPL2 KSL attenuates high-frequency carrier",
+          "KSL carrier RMS not reduced as expected");
+
+    /* OPL2 envelope: EGT=1 sustain hold vs EGT=0 percussive auto-release. */
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_wr(0x23, 0x21);                /* carrier mult1 + EGT=1 sustain */
+    opl_wr(0x63, 0xFA);                /* AR15 DR10 */
+    opl_wr(0x83, 0x4F);                /* SL4 RR15 */
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 20);
+    audio_offline_render(g_buf, SR / 20);
+    Feat opl_env_hold1 = analyze(g_buf, SR / 20);
+    audio_offline_render(g_buf, SR / 20);
+    Feat opl_env_hold2 = analyze(g_buf, SR / 20);
+    check(opl_env_hold1.rms > 200.0 &&
+          near_ratio(opl_env_hold2.rms, opl_env_hold1.rms, 1.0),
+          "OPL2 EGT=1 holds sustain level while key stayed on",
+          "sustain RMS changed or too quiet");
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_wr(0x23, 0x01);                /* EGT=0 percussive */
+    opl_wr(0x63, 0xFA);
+    opl_wr(0x83, 0x4F);
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 20);
+    audio_offline_render(g_buf, SR / 10);
+    Feat opl_env_perc_tail = analyze(g_buf, SR / 10);
+    check(opl_env_perc_tail.peak == 0.0,
+          "OPL2 EGT=0 decay auto-releases to silence (percussive)",
+          "percussive envelope did not reach silence");
+
+    /* OPL2 key-off release: RR3 slow tail vs RR15 fast silence. */
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_wr(0x23, 0x21);                /* EGT=1 hold */
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x03);  /* SL0 RR3 */
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 50);
+    opl_note(0x241, 4, 0);
+    audio_offline_render(g_buf, SR / 25);
+    Feat opl_rel_slow = analyze(g_buf, SR / 25);
+    audio_offline_reset();
+    opl_setup_ch0(0x3F, 0x00, 0x00);
+    opl_wr(0x23, 0x21);
+    opl_wr(0x80, 0x00); opl_wr(0x83, 0x0F);  /* SL0 RR15 */
+    opl_note(0x241, 4, 1);
+    audio_offline_render(g_buf, SR / 50);
+    opl_note(0x241, 4, 0);
+    audio_offline_render(g_buf, SR / 100);
+    audio_offline_render(g_buf, SR / 50);
+    Feat opl_rel_fast = analyze(g_buf, SR / 50);
+    check(opl_rel_slow.rms > 300.0 && opl_rel_fast.peak == 0.0,
+          "OPL2 release rate RR3 slow vs RR15 fast",
+          "RR3 not slow or RR15 not silent");
+
+    /* OPL2 timer probe: status is initially clear, timer A expires after
+     * poll reads and sets 0xC0, reset clears. */
+    audio_offline_reset();
+    opl_wr(0x04, 0x60);
+    uint8_t st0 = opl_status_read();
+    opl_wr(0x02, 0xFF);
+    opl_wr(0x04, 0x21);                /* load timer A, mask B */
+    uint8_t st1 = opl_status_read();
+    uint8_t st_exp = st1;
+    for (int i = 0; i < 6 && (st_exp & 0xE0) != 0xC0; i++)
+        st_exp = opl_status_read();
+    opl_wr(0x04, 0x80);
+    uint8_t st_clr = opl_status_read();
+    check((st0 & 0xE0) == 0 && (st1 & 0xE0) == 0 &&
+          (st_exp & 0xE0) == 0xC0 && (st_clr & 0xE0) == 0,
+          "OPL2 timer A status probe defers expiry then clears",
+          "status bits did not follow expected probe sequence");
+    audio_offline_reset();
+    opl_wr(0x03, 0xFF);                /* timer B count -> 16 ticks */
+    opl_wr(0x04, 0x42);                /* mask/reset A, load B unmasked */
+    uint8_t stb0 = opl_status_read();
+    uint8_t stb = stb0;
+    for (int i = 0; i < 20 && (stb & 0xE0) != 0xA0; i++)
+        stb = opl_status_read();
+    check((stb0 & 0xE0) == 0 && (stb & 0xE0) == 0xA0,
+          "OPL2 timer B expires after 16 poll ticks with IRQ bit",
+          "timer B status bits not 0 -> 0xA0");
+
+    /* AY8930 banking/mode switch clears registers except mode/shape. */
+    audio_offline_reset();
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    ay_wr_base(0x220, 0x00, 0xFE);
+    ay_enter_expanded(0x220, 0xA0);
+    check(ay_read_reg(0x220, 0x07) == 0x00 &&
+          ay_read_reg(0x220, 0x08) == 0x00,
+          "AY8930 entering expanded mode clears registers",
+          "compat registers survived mode switch");
+    ay_wr_base(0x220, 0x08, 0x1F);
+    ay_wr_bank_b(0x220, 0x06, 0x02);
+    uint8_t bankb_duty = ay_read_reg(0x220, 0x06);
+    ay_enter_expanded(0x220, 0xB0);
+    bankb_duty = ay_read_reg(0x220, 0x06);
+    ay_enter_expanded(0x220, 0xA0);
+    uint8_t banka_vol = ay_read_reg(0x220, 0x08);
+    check(bankb_duty == 0x02 && banka_vol == 0x1F,
+          "AY8930 Bank A/B registers are independently addressable",
+          "banked readback mismatch");
+
+    /* AY8930 expanded-mode frequency: same numeric period is one octave
+     * above compat, 2*period matches compat pitch. */
+    audio_offline_reset();
+    ay_enter_expanded(0x220, 0xA0);
+    ay_wr_bank_b(0x220, 0x06, 0x04);   /* duty A = 50% */
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFC);     /* period 508 = 2*254 */
+    ay_wr_base(0x220, 0x01, 0x01);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_offline_render(g_buf, SR / 2);
+    Feat ay_exp440 = analyze(g_buf, SR / 2);
+    double ay_exp440_hz = ay_exp440.zc / 2.0 / 0.5;
+    check(ay_exp440_hz > 420.0 && ay_exp440_hz < 460.0 &&
+          ay_exp440.rms > 500.0,
+          "AY8930 expanded 16-bit period 508 -> ~440 Hz",
+          "expanded frequency formula or output wrong");
+    audio_offline_reset();
+    ay_enter_expanded(0x220, 0xA0);
+    ay_wr_bank_b(0x220, 0x06, 0x04);
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFE);     /* same numeric 254 -> 880 Hz */
+    ay_wr_base(0x220, 0x01, 0x00);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_offline_render(g_buf, SR / 2);
+    Feat ay_exp880 = analyze(g_buf, SR / 2);
+    double ay_exp880_hz = ay_exp880.zc / 2.0 / 0.5;
+    check(ay_exp880_hz > 840.0 && ay_exp880_hz < 920.0,
+          "AY8930 expanded same period is one octave above compat",
+          "expanded 254 not ~880 Hz");
+
+    /* AY8930 9 duty cycles: 3.125% vs 50% square. */
+    audio_offline_reset();
+    ay_enter_expanded(0x220, 0xA0);
+    ay_wr_bank_b(0x220, 0x06, 0x00);   /* 3.125% duty */
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFC);
+    ay_wr_base(0x220, 0x01, 0x01);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_offline_render(g_buf, SR / 4);
+    Feat ay_duty_short = analyze(g_buf, SR / 4);
+    check(ay_duty_short.mean < -0.5 * ay_duty_short.peak &&
+          ay_duty_short.pos_frac < 0.15,
+          "AY8930 duty 0 produces 3.125% pulse",
+          "pulse duty/mean not narrow-low");
+    audio_offline_reset();
+    ay_enter_expanded(0x220, 0xA0);
+    ay_wr_bank_b(0x220, 0x06, 0x04);   /* 50% duty */
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFC);
+    ay_wr_base(0x220, 0x01, 0x01);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_offline_render(g_buf, SR / 4);
+    Feat ay_duty_half = analyze(g_buf, SR / 4);
+    check(abs_approx(ay_duty_half.mean) < 0.05 * ay_duty_half.peak &&
+          ay_duty_half.pos_frac > 0.45 && ay_duty_half.pos_frac < 0.55,
+          "AY8930 duty 4 produces 50% square",
+          "50% duty mean/positive fraction off");
+
+    /* AY8930 5-bit volume: 0x1F vs 0x0F -> 24 dB attenuation (~0.0631). */
+    audio_offline_reset();
+    ay_enter_expanded(0x220, 0xA0);
+    ay_wr_bank_b(0x220, 0x06, 0x04);
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFC);
+    ay_wr_base(0x220, 0x01, 0x01);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_offline_render(g_buf, SR / 4);
+    Feat ay_vol31 = analyze(g_buf, SR / 4);
+    audio_offline_reset();
+    ay_enter_expanded(0x220, 0xA0);
+    ay_wr_bank_b(0x220, 0x06, 0x04);
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFC);
+    ay_wr_base(0x220, 0x01, 0x01);
+    ay_wr_base(0x220, 0x08, 0x0F);
+    audio_offline_render(g_buf, SR / 4);
+    Feat ay_vol15 = analyze(g_buf, SR / 4);
+    check(near_ratio(ay_vol15.rms, ay_vol31.rms, 0.063096),
+          "AY8930 5-bit volume 0x0F is 24 dB below 0x1F",
+          "volume ratio not ~0.0631");
+
+    /* AY8930 envelope shape 9 (decay-hold) and period scaling. */
+    audio_offline_reset();
+    ay_enter_expanded(0x220, 0xA0);
+    ay_wr_bank_b(0x220, 0x06, 0x04);
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFC);
+    ay_wr_base(0x220, 0x01, 0x01);
+    ay_wr_base(0x220, 0x08, 0x20);     /* channel A envelope mode */
+    ay_wr_base(0x220, 0x0B, 0x00);
+    ay_wr_base(0x220, 0x0C, 0x01);     /* EP=256 -> ~36.6 ms full decay */
+    ay_wr_base(0x220, 0x0D, 0xA9);     /* mode A + shape 9 decay-hold */
+    audio_offline_render(g_buf, SR / 50);   /* 20 ms: audible decay */
+    Feat ay_env_early = analyze(g_buf, SR / 50);
+    audio_offline_render(g_buf, SR / 20);   /* finish decay */
+    audio_offline_render(g_buf, SR / 20);   /* next 50 ms: silent hold */
+    Feat ay_env_late = analyze(g_buf, SR / 20);
+    check(ay_env_early.rms > 150.0 && ay_env_late.peak == 0.0,
+          "AY8930 envelope shape 9 decays and holds at silence",
+          "envelope early/late levels wrong");
+    audio_offline_reset();
+    ay_enter_expanded(0x220, 0xA0);
+    ay_wr_bank_b(0x220, 0x06, 0x04);
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFC);
+    ay_wr_base(0x220, 0x01, 0x01);
+    ay_wr_base(0x220, 0x08, 0x20);
+    ay_wr_base(0x220, 0x0B, 0x00);
+    ay_wr_base(0x220, 0x0C, 0x02);     /* EP=512 -> ~73.3 ms decay */
+    ay_wr_base(0x220, 0x0D, 0xA9);
+    audio_offline_render(g_buf, SR / 25);   /* 40 ms: still decaying */
+    Feat ay_env_slow = analyze(g_buf, SR / 25);
+    check(ay_env_slow.peak > 50.0,
+          "AY8930 envelope period 512 still audible at 40 ms",
+          "long envelope decayed too early");
+
+    /* AY8930 per-channel envelope using Bank B shape/period for channel B. */
+    audio_offline_reset();
+    ay_enter_expanded(0x220, 0xA0);
+    ay_wr_bank_b(0x220, 0x07, 0x04);   /* duty B = 50% */
+    ay_wr_bank_b(0x220, 0x04, 0x09);   /* channel B shape 9 */
+    ay_wr_bank_b(0x220, 0x00, 0x00);   /* channel B envelope period 256 */
+    ay_wr_bank_b(0x220, 0x01, 0x01);
+    ay_wr_base(0x220, 0x07, 0x39);     /* tone A off, tone B/C on, noise off */
+    ay_wr_base(0x220, 0x02, 0xFC);     /* channel B tone 508 */
+    ay_wr_base(0x220, 0x03, 0x01);
+    ay_wr_base(0x220, 0x09, 0x20);     /* channel B envelope mode */
+    ay_wr_base(0x220, 0x08, 0x00);
+    ay_wr_base(0x220, 0x0A, 0x00);
+    audio_offline_render(g_buf, SR / 50);
+    Feat ay_b_env_early = analyze(g_buf, SR / 50);
+    audio_offline_render(g_buf, SR / 20);
+    audio_offline_render(g_buf, SR / 20);
+    Feat ay_b_env_late = analyze(g_buf, SR / 20);
+    check(ay_b_env_early.rms > 100.0 && ay_b_env_late.peak == 0.0,
+          "AY8930 channel B uses Bank B envelope shape/period",
+          "per-channel envelope did not decay to hold");
+
+    /* AY8930 noise LFSR: rate scales with noise period, balanced output. */
+    audio_offline_reset();
+    ay_wr_base(0x220, 0x07, 0x37);
+    ay_wr_base(0x220, 0x06, 0x04);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_offline_render(g_buf, SR / 5);   /* 0.2 s */
+    Feat ay_noise_fast = analyze(g_buf, SR / 5);
+    audio_offline_reset();
+    ay_wr_base(0x220, 0x07, 0x37);
+    ay_wr_base(0x220, 0x06, 0x10);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    audio_offline_render(g_buf, SR / 5);
+    Feat ay_noise_slow = analyze(g_buf, SR / 5);
+    check(ay_noise_fast.rms > 500.0 && ay_noise_slow.rms > 500.0 &&
+          ay_noise_fast.pos_frac > 0.3 && ay_noise_fast.pos_frac < 0.7 &&
+          ay_noise_fast.zc > (int)(ay_noise_slow.zc * 2.5) &&
+          ay_noise_fast.zc < (int)(ay_noise_slow.zc * 5.5) &&
+          ay_noise_fast.hash != ay_noise_slow.hash,
+          "AY8930 LFSR noise period changes rate ~4x (4 vs 16)",
+          "noise rate/balance mismatch");
+
+    /* Tandy volume curve 2 dB/step and period 0 = 1024. */
+    audio_offline_reset();
+    tandy_tone(0, 254, 0);
+    audio_offline_render(g_buf, SR / 5);
+    Feat tandy_v0 = analyze(g_buf, SR / 5);
+    audio_offline_reset();
+    tandy_tone(0, 254, 5);
+    audio_offline_render(g_buf, SR / 5);
+    Feat tandy_v5 = analyze(g_buf, SR / 5);
+    check(near_ratio(tandy_v5.rms, tandy_v0.rms, 0.316228) &&
+          near_ratio(tandy_v5.peak, tandy_v0.peak, 0.316228),
+          "Tandy volume step 5 attenuates 10 dB (~0.316)",
+          "2 dB/step volume curve mismatch");
+    audio_offline_reset();
+    tandy_tone(0, 0, 0);
+    audio_offline_render(g_buf, SR / 2);
+    Feat tandy_p0 = analyze(g_buf, SR / 2);
+    double tandy_p0_hz = tandy_p0.zc / 2.0 / 0.5;
+    check(tandy_p0_hz > 100.0 && tandy_p0_hz < 120.0,
+          "Tandy period 0 acts as 1024 (~109 Hz)",
+          "zero period frequency out of range");
+
+    /* Tandy noise: white rate 4x slower with ctrl 6 vs 4, periodic distinct. */
+    audio_offline_reset();
+    port_out(0xC0, 0xF0);
+    port_out(0xC0, 0xE4);              /* white, fastest */
+    audio_offline_render(g_buf, SR / 5);
+    Feat tandy_nfast = analyze(g_buf, SR / 5);
+    audio_offline_reset();
+    port_out(0xC0, 0xF0);
+    port_out(0xC0, 0xE6);              /* white, period 128 */
+    audio_offline_render(g_buf, SR / 5);
+    Feat tandy_nslow = analyze(g_buf, SR / 5);
+    check(tandy_nfast.rms > 500.0 && tandy_nslow.rms > 500.0 &&
+          tandy_nfast.pos_frac > 0.3 && tandy_nfast.pos_frac < 0.7 &&
+          tandy_nfast.zc > (int)(tandy_nslow.zc * 2.5) &&
+          tandy_nfast.zc < (int)(tandy_nslow.zc * 5.5) &&
+          tandy_nfast.hash != tandy_nslow.hash,
+          "Tandy white noise rate scales ~4x with control period",
+          "white noise rate/balance mismatch");
+    audio_offline_reset();
+    port_out(0xC0, 0xF0);
+    port_out(0xC0, 0xE0);              /* periodic mode */
+    audio_offline_render(g_buf, SR / 5);
+    Feat tandy_nper = analyze(g_buf, SR / 5);
+    check(tandy_nper.rms > 500.0 && tandy_nper.hash != tandy_nfast.hash &&
+          tandy_nper.zc < tandy_nfast.zc,
+          "Tandy periodic noise differs from white noise",
+          "periodic/white noise unexpectedly same");
+
+    /* 7e. audio.pcm hook: default off/no-op invariance, mutes/gain payload,
+     * in-place processing, reentrancy, unregister, mixed path identity. */
+    PcmProbe probe;
+    memset(&probe, 0, sizeof probe);
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_base, 512);
+    Feat pcm_base = analyze(g_base, 512);
+
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    memset(&probe, 0, sizeof probe);
+    probe.mode = 0;
+    check(audio_set_pcm_hook(pcm_probe_cb, &probe) == 0,
+          "audio.pcm hook installs", "audio_set_pcm_hook failed");
+    audio_offline_render(g_buf, 512);
+    Feat pcm_obs = analyze(g_buf, 512);
+    check(pcm_obs.hash == pcm_base.hash && probe.calls == 1 &&
+          probe.last_samples == 512 && probe.last_muted == 0 &&
+          abs_approx((double)probe.last_gain - 1.0) < 1e-6 &&
+          probe.saw_nonzero,
+          "audio.pcm no-op hook observes block and preserves bytes",
+          "hook changed output or payload metadata wrong");
+
+    /* Gain/mute values are visible to the hook; muted buffer is zeros. */
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    audio_set_master_volume(0.5f);
+    memset(&probe, 0, sizeof probe);
+    probe.mode = 0;
+    audio_offline_render(g_buf, 512);
+    Feat pcm_half = analyze(g_buf, 512);
+    check(probe.calls == 1 && abs_approx((double)probe.last_gain - 0.5) < 1e-6 &&
+          probe.last_muted == 0 &&
+          near_ratio(pcm_half.rms, pcm_base.rms, 0.5),
+          "audio.pcm observes master gain 0.5 and 50% output",
+          "hook gain metadata or rendered level wrong");
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    audio_set_master_mute(1);
+    memset(&probe, 0, sizeof probe);
+    probe.mode = 0;
+    audio_offline_render(g_buf, 256);
+    Feat pcm_muted = analyze(g_buf, 256);
+    check(probe.calls == 1 && probe.last_muted == 1 &&
+          pcm_muted.peak == 0.0 && !probe.saw_nonzero,
+          "audio.pcm observes mute and sees zeroed buffer",
+          "mute metadata/buffer mismatch");
+
+    /* Modifying hook negates mixed PCM in place. */
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    memset(&probe, 0, sizeof probe);
+    probe.mode = 2;
+    audio_offline_render(g_buf, 512);
+    int inverted_ok = 1;
+    for (int i = 0; i < 512; i++)
+        if (g_buf[i] != (int16_t)(-g_base[i])) { inverted_ok = 0; break; }
+    check(probe.calls == 1 && inverted_ok,
+          "audio.pcm modifying hook negates mixed PCM in place",
+          "buffer not exact inversion of baseline");
+
+    /* Zeroing hook silences output. */
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    memset(&probe, 0, sizeof probe);
+    probe.mode = 1;
+    audio_offline_render(g_buf, 256);
+    Feat pcm_zero = analyze(g_buf, 256);
+    check(probe.calls == 1 && pcm_zero.peak == 0.0,
+          "audio.pcm zeroing hook silences output",
+          "buffer not silent");
+
+    /* Reentrant render from callback skips the hook; hook swap during
+     * callback is rejected. */
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    memset(&probe, 0, sizeof probe);
+    probe.mode = 3;
+    probe.set_ret = 0;
+    audio_offline_render(g_buf, 128);
+    check(probe.calls == 1 && probe.reentrant == 1 &&
+          probe.set_ret == -1,
+          "audio.pcm callback reentrancy skipped and swap rejected",
+          "recursive hook fired or swap was allowed");
+
+    /* Unregister restores byte-identical output. */
+    check(audio_set_pcm_hook(NULL, NULL) == 0,
+          "audio.pcm hook clears", "clear failed");
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    audio_offline_render(g_buf, 512);
+    Feat pcm_after = analyze(g_buf, 512);
+    check(pcm_after.hash == pcm_base.hash,
+          "audio.pcm cleared path is byte-identical to default",
+          "output changed after clearing hook");
+
+    /* Mixed-mode path (speaker + AY + Tandy) no-op hook invariance. */
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFE);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    tandy_tone(0, 254, 0);
+    audio_offline_render(g_base, 512);
+    Feat mix_base = analyze(g_base, 512);
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    ay_wr_base(0x220, 0x07, 0x38);
+    ay_wr_base(0x220, 0x00, 0xFE);
+    ay_wr_base(0x220, 0x08, 0x1F);
+    tandy_tone(0, 254, 0);
+    memset(&probe, 0, sizeof probe);
+    probe.mode = 0;
+    audio_set_pcm_hook(pcm_probe_cb, &probe);
+    audio_offline_render(g_buf, 512);
+    Feat mix_hook = analyze(g_buf, 512);
+    check(mix_hook.hash == mix_base.hash && probe.calls == 1 &&
+          probe.saw_nonzero,
+          "audio.pcm no-op hook preserves mixed-mode bytes",
+          "mixed output changed with observing hook");
+    audio_set_pcm_hook(NULL, NULL);
     audio_offline_reset();
 
     /* 8. PIT channel 0 scheduler: BIOS 18.2 Hz default, sound driver 0x4800

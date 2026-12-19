@@ -126,10 +126,10 @@ checkout and user-supplied game directory:
 8. Optional **full headless tests** (`--full-tests`), in order:
    `save_format.py --selftest` (game-free 100-record/40,987-byte save/PCX table
    selftest), `test_lift_tables.py`, `run_video_selftest.py` (176 checks),
-   `run_runtime_selftest.py` (745 game-free DOS/BIOS/mouse/video/timer/keymap/
+   `run_runtime_selftest.py` (755 game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
    `host_options_test.py` (48 headless CLI/prefs/env/keymap cases),
-   `audio_test.py` (18 live cases + 44 offline synthesis/scheduler checks),
+   `audio_test.py` (18 live cases + 87 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
    `save_backup_test.py` (7 cases), and `playtest.py` (32 scenarios).
 9. Optional **desktop tests** (`--desktop-tests`): `real_mouse_smoke.py`,
@@ -248,7 +248,7 @@ nothing; `--verbose` lists the tracked files during a dry run.
 - [ ] Game-free checks pass without game data or lifted code:
       `py -3.14 tools\save_format.py --selftest` (`100 table records, 40987
       bytes`), `py -3.14 tools\run_video_selftest.py` (176 checks),
-      `py -3.14 tools\run_runtime_selftest.py` (745 checks),
+      `py -3.14 tools\run_runtime_selftest.py` (755 checks),
       `py -3.14 tools\check_symbols.py --selftest` (19 cases),
       `py -3.14 tools\check_docs.py` (`--selftest` too), and
       `py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .`
@@ -260,8 +260,8 @@ nothing; `--verbose` lists the tracked files during a dry run.
       audit, headless smoke) on a fresh clone or the worktree.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, `test_lift_tables.py`, 176 video selftest
-      checks, 745 runtime selftest checks, 17 `enhancements_test.py` cases,
-      48 headless `host_options_test.py` cases, 18 live/44 offline
+      checks, 755 runtime selftest checks, 17 `enhancements_test.py` cases,
+      48 headless `host_options_test.py` cases, 18 live/87 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
       7 `save_backup_test.py` cases, 32-scenario `playtest.py`).
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --desktop-tests` passes on
@@ -322,10 +322,11 @@ runner that owns a legal copy of the game.
 - Alternate display modes are smoke-tested but not fully playtested; Display
   Mode E / EGA mode 10h is the validated path, and the reference install lacks
   some alternate resource files.
-- Sound Modes A/B/C/T have approximate OPL2/AY/SN76489 synthesis (offline and
-  live port/ISR checks pass, 18 live/44 offline cases); exact chip timing,
-  rhythm mode, DOSBox/real-hardware comparison and interactive listening remain
-  unverified; host volume/mute is env/API-only (no in-game mixer UI).
+- Sound Modes A/B/C/T have deterministic OPL2/AY8930/SN76489 synthesis
+  (offline and live port/ISR checks pass, 18 live/87 offline cases); rhythm
+  mode, AY noise masks/IO, exact DAC/analog timing, DOSBox/real-hardware
+  comparison and interactive listening remain unverified; host volume/mute is
+  env/API-only (no in-game mixer UI).
 - Conformance passes the 98% static-chrome gate on all 5 scenarios
   (99.89-100.00%; historical pre-SMC baseline was 88.26-92.42%) and the Mars
   save differential/determinism checks; static chrome now matches apart from

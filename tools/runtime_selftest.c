@@ -241,6 +241,16 @@ void audio_set_master_mute(int mute)
     g_master_mute_state = mute ? 1 : 0;
 }
 int audio_get_master_mute(void) { return g_master_mute_state; }
+static AudioPcmHookFn g_audio_pcm_hook_fn;
+static void *g_audio_pcm_hook_user;
+static int g_audio_pcm_hook_sets;
+int audio_set_pcm_hook(AudioPcmHookFn fn, void *user)
+{
+    g_audio_pcm_hook_fn = fn;
+    g_audio_pcm_hook_user = user;
+    g_audio_pcm_hook_sets++;
+    return 0;
+}
 void audio_report(void) { }
 int audio_sound_port_in8(uint16_t port, uint8_t *val)
 {
@@ -2026,6 +2036,29 @@ static char g_enh_last_path[256];
 static int g_enh_override_calls;
 static int g_enh_guest_body_ran;
 
+static int g_pcm_test_calls, g_pcm_test_cpu_nonnull;
+static unsigned g_pcm_test_samples;
+static int g_pcm_test_muted, g_pcm_test_saw_pcm;
+static float g_pcm_test_gain;
+
+static int enh_pcm_modify_hook(void *user, CPU *cpu, const EnhEvent *ev)
+{
+    (void)user;
+    if (cpu) g_pcm_test_cpu_nonnull++;
+    if (ev->kind == ENH_EVENT_AUDIO_PCM) {
+        g_pcm_test_calls++;
+        g_pcm_test_samples = ev->u.audio.samples;
+        g_pcm_test_muted = ev->u.audio.muted;
+        g_pcm_test_gain = ev->u.audio.gain;
+        if (ev->u.audio.pcm) {
+            g_pcm_test_saw_pcm = 1;
+            for (unsigned i = 0; i < ev->u.audio.samples; i++)
+                ev->u.audio.pcm[i] = (int16_t)(ev->u.audio.pcm[i] + 1);
+        }
+    }
+    return ENH_HOOK_CONTINUE;
+}
+
 static int enh_record_hook(void *user, CPU *cpu, const EnhEvent *ev)
 {
     (void)user;
@@ -2378,6 +2411,39 @@ static void test_enhancements_hook_layer(void)
     CHECK(enhancements_configure("guest-trace") != 0);
     CHECK(strstr(enhancements_last_error(), "definitely_not_a_symbol") != NULL);
     set_env("SIMEARTH_ENHANCE_GUEST", NULL);
+
+    /* audio.pcm live bridge sync and writable mixed-PCM payload. */
+    enhancements_reset();
+    CHECK(g_audio_pcm_hook_fn == NULL);
+    {
+        EnhanceHookDesc pd;
+        memset(&pd, 0, sizeof pd);
+        pd.name = "test:pcm-processor";
+        pd.kind = ENH_EVENT_AUDIO_PCM;
+        pd.fn = enh_pcm_modify_hook;
+        pd.priority = 0;
+        CHECK(enhancements_register(&pd) == 0);
+        CHECK(g_audio_pcm_hook_fn != NULL);
+        g_pcm_test_calls = 0;
+        g_pcm_test_cpu_nonnull = 0;
+        g_pcm_test_saw_pcm = 0;
+        g_pcm_test_samples = 0;
+        int16_t pb[4] = { 100, 200, 300, 400 };
+        g_audio_pcm_hook_fn(g_audio_pcm_hook_user, pb, 4, 0, 0.5f);
+        CHECK(g_pcm_test_calls == 1 && g_pcm_test_cpu_nonnull == 0);
+        CHECK(g_pcm_test_samples == 4 && g_pcm_test_muted == 0 &&
+              g_pcm_test_gain == 0.5f && g_pcm_test_saw_pcm == 1);
+        CHECK(pb[0] == 101 && pb[1] == 201 && pb[2] == 301 && pb[3] == 401);
+        /* Legacy metadata-only helper carries pcm == NULL. */
+        g_pcm_test_calls = 0;
+        g_pcm_test_saw_pcm = 0;
+        enhancements_dispatch_audio_pcm(&g_cpu, 512, 1, 1.0f);
+        CHECK(g_pcm_test_calls == 1 && g_pcm_test_samples == 512 &&
+              g_pcm_test_muted == 1 && g_pcm_test_saw_pcm == 0);
+        CHECK(enhancements_event_fires(ENH_EVENT_AUDIO_PCM) == 2);
+        CHECK(enhancements_unregister("test:pcm-processor") == 0);
+        CHECK(g_audio_pcm_hook_fn == NULL);
+    }
 
     /* Final reset: layer fully off again, no hooks/side effects. */
     enhancements_reset();

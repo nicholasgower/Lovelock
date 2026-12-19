@@ -12,6 +12,9 @@
 #include <string.h>
 #include <stdarg.h>
 #include <ctype.h>
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 
 #define ENH_MAX_HOOKS 128
 #define ENH_MAX_FEATURES 16
@@ -56,6 +59,26 @@ static int g_trace_cached = -1;
 static int feature_enable_guest_trace(int owner);
 static int feature_enable_mute_focus(int owner);
 static void feature_disable_mute_focus(void);
+static int enh_has_pcm_hooks(void);
+static void enh_sync_audio_pcm_hook(void);
+static void enhancements_pcm_bridge(void *user, int16_t *pcm, unsigned samples,
+                                    int muted, float gain);
+static volatile int g_pcm_bridge_busy;
+
+/* Counter increments may run on the audio thread (audio.pcm) while the main
+ * thread dispatches other events, so keep the shared counters single-word
+ * atomic instead of plain read-modify-write. */
+#if defined(_MSC_VER)
+static unsigned long enh_atomic_inc(unsigned long *p)
+{
+    return (unsigned long)_InterlockedIncrement((volatile long *)p);
+}
+#else
+static unsigned long enh_atomic_inc(unsigned long *p)
+{
+    return __atomic_add_fetch(p, 1UL, __ATOMIC_RELAXED);
+}
+#endif
 
 static const EnhFeatureDesc g_features[] = {
     {
@@ -165,6 +188,7 @@ static void enh_remove_owner_hooks(int owner)
         memset(h, 0, sizeof *h);
     }
     enh_update_active();
+    enh_sync_audio_pcm_hook();
 }
 
 static const RecompSymbol *enh_resolve_guest_symbol(const char *target)
@@ -271,6 +295,7 @@ static int enh_register_owned(int owner, const EnhanceHookDesc *desc)
     g_hook_count++;
     if (desc->kind == ENH_EVENT_GUEST_FUNCTION) g_guest_hook_count++;
     enh_update_active();
+    enh_sync_audio_pcm_hook();
     return 0;
 }
 
@@ -290,6 +315,7 @@ int enhancements_unregister(const char *name)
         if (g_hook_count) g_hook_count--;
         memset(h, 0, sizeof *h);
         enh_update_active();
+        enh_sync_audio_pcm_hook();
         return 0;
     }
     return -1;
@@ -402,6 +428,7 @@ int enhancements_configure(const char *spec)
     }
     enh_clear_error();
     enh_update_active();
+    enh_sync_audio_pcm_hook();
     enh_log_enabled_features();
     return 0;
 }
@@ -422,6 +449,7 @@ int enhancements_enable_feature(const char *name)
     g_feature_enabled[idx] = 1;
     enh_clear_error();
     enh_update_active();
+    enh_sync_audio_pcm_hook();
     enh_log_enabled_features();
     return 0;
 }
@@ -455,6 +483,7 @@ void enhancements_reset(void)
     g_trace_cached = -1;
     enh_clear_error();
     enh_update_active();
+    enh_sync_audio_pcm_hook();
 }
 
 const char *enhancements_last_error(void)
@@ -515,13 +544,40 @@ unsigned enhancements_hook_count(void) { return g_hook_count; }
 
 /* ---- dispatch ----------------------------------------------------------- */
 
+static int enh_has_pcm_hooks(void)
+{
+    for (unsigned i = 0; i < ENH_MAX_HOOKS; i++) {
+        if (g_hooks[i].used && g_hooks[i].kind == ENH_EVENT_AUDIO_PCM)
+            return 1;
+    }
+    return 0;
+}
+
+static void enh_sync_audio_pcm_hook(void)
+{
+    if (g_enh_active && enh_has_pcm_hooks())
+        (void)audio_set_pcm_hook(enhancements_pcm_bridge, NULL);
+    else
+        (void)audio_set_pcm_hook(NULL, NULL);
+}
+
+static void enhancements_pcm_bridge(void *user, int16_t *pcm, unsigned samples,
+                                    int muted, float gain)
+{
+    (void)user;
+    if (!g_enh_active || g_pcm_bridge_busy) return;
+    g_pcm_bridge_busy = 1;
+    enhancements_dispatch_audio_pcm_buffer(NULL, pcm, samples, muted, gain);
+    g_pcm_bridge_busy = 0;
+}
+
 int enhancements_dispatch(CPU *cpu, EnhEvent *ev)
 {
     if (!g_enh_active || !ev) return 0;
     if (ev->kind < 0 || ev->kind >= ENH_EVENT_COUNT) return 0;
     ev->event_name = g_event_names[ev->kind];
-    ev->sequence = ++g_dispatch_total;
-    g_event_fires[ev->kind]++;
+    ev->sequence = enh_atomic_inc(&g_dispatch_total);
+    enh_atomic_inc(&g_event_fires[ev->kind]);
 
     EnhHook *match[ENH_MAX_HOOKS];
     int n = 0;
@@ -554,10 +610,10 @@ int enhancements_dispatch(CPU *cpu, EnhEvent *ev)
     for (int i = 0; i < n; i++) {
         EnhHook *h = match[i];
         if (!h->used) continue;
-        h->fires++;
-        g_hook_fire_total++;
+        unsigned long fires = enh_atomic_inc(&h->fires);
+        enh_atomic_inc(&g_hook_fire_total);
         enh_trace_log("[ENH] fire hook=%s event=%s seq=%lu hook_fires=%lu\n",
-                      h->name, ev->event_name, ev->sequence, h->fires);
+                      h->name, ev->event_name, ev->sequence, fires);
         int rc = h->fn(h->user, cpu, ev);
         if (rc == ENH_HOOK_SKIP_DEFAULT) skip = 1;
     }
@@ -798,6 +854,13 @@ void enhancements_dispatch_audio_speaker(CPU *cpu, int on, unsigned freq)
 void enhancements_dispatch_audio_pcm(CPU *cpu, unsigned samples, int muted,
                                      float gain)
 {
+    enhancements_dispatch_audio_pcm_buffer(cpu, NULL, samples, muted, gain);
+}
+
+void enhancements_dispatch_audio_pcm_buffer(CPU *cpu, int16_t *pcm,
+                                            unsigned samples, int muted,
+                                            float gain)
+{
     if (!g_enh_active) return;
     EnhEvent ev;
     memset(&ev, 0, sizeof ev);
@@ -805,6 +868,7 @@ void enhancements_dispatch_audio_pcm(CPU *cpu, unsigned samples, int muted,
     ev.u.audio.samples = samples;
     ev.u.audio.muted = muted;
     ev.u.audio.gain = gain;
+    ev.u.audio.pcm = pcm;
     enhancements_dispatch(cpu, &ev);
 }
 

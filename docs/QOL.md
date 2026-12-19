@@ -276,10 +276,10 @@ and Alt+Enter/F11/F12 still swallowed with a keymap loaded), plus `--enhance`
 real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
-Verified in the Windows worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja
-SDL2 builds): `host_options_test.py` 48/48 headless cases + 58/58 with
-`--window` on both builds; `runtime_selftest.py` 745 checks (including keymap,
-SMC, tail-trampoline and optional enhancement hook/override checks);
+Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
+builds): `host_options_test.py` 48/48 headless cases + 58/58 with `--window`
+on both builds; `runtime_selftest.py` 755 checks (including keymap, SMC,
+tail-trampoline and optional enhancement hook/override checks);
 `enhancements_test.py` 17/17 cases;
 `smoke_test.py` passes both builds with 0 misses and 13-colour 640x350
 snapshots (default no `[ENH]`, and `SIMEARTH_ENHANCE=guest-trace` +
