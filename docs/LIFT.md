@@ -32,8 +32,8 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   the lift with clear errors (override the catalog with `--catalog PATH`).
 - Current stats (`analysis/lift_report.txt`): overlays parsed: 29 (from 30
   descriptor slots), thunks: 78; lifted functions: 1,252 resident + 299
-  overlay = 1,551 (21 chunks); symbol metadata: 120 symbols (88 functions + 32
-  data) in 10 modules; 5 unresolved dynamic far stubs; 0 lift errors.
+  overlay = 1,551 (21 chunks); symbol metadata: 140 symbols (100 functions + 40
+  data) in 11 modules; 4 unresolved dynamic stubs (3 far + 1 near); 0 lift errors.
   This includes the Sound Mode C/T ISRs and the Windows -> Globe callback /
   jump-table seeds (`2812B`, `27DA7`, `0E086`, plus `0E1B5` via closure).
 

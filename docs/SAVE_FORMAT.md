@@ -38,28 +38,46 @@ non-empty body chunks.
 ### Writer / reader flow
 
 The lifted `MAP.OVL` section (`ovl24_*`, base segment `0x2E55` in the reference
-image) contains the dialogs and chunk loops:
+image) contains the dialogs and chunk loops; these entries are now curated in
+`analysis/semantic_symbols.toml` (`save_planet_writer`, `load_planet_reader`,
+`save_load_path_dialog`, `save_filename_normalize`):
 
-- **Save writer — `ovl24_2E747`** (near call `0x01F7` in the UI flow): computes
-  the sum of `count * elem_size` from the table, opens/creates the selected
-  `*.pla` path in the process cwd, copies `0x16` (22) bytes from the planet-name
-  buffer `3B2D:FF3D` into `DS:6B5E` (header + 0x02), then loops the table calling
+- **Save writer — `save_planet_writer` / `ovl24_2E747`** (overlay 24,
+  `2E55:01F7`): takes one stack word at `[bp+6]` (tested before the filename
+  prompt/path copy from `4B2D:5D84`; exact flag meaning not fully recovered),
+  computes the sum of `count * elem_size` from the table, opens an existing
+  `*.pla` (`0x8002` via `fn_254DA`) or creates one (`0x8302`), copies `0x16`
+  (22) bytes from the planet-name buffer `3B2D:FF3D` into `DS:6B5E`
+  (header + 0x02), then loops the table calling
   `fn_2578A(fd, src_off, src_seg, bytes)` (Microsoft C `fwrite` at
-  `2444:134A`) for each record.  `fn_25BE6` at `2444:17A6` is a bounded copy
-  helper.  A short/failed write takes the error path; on success the dirty flag
-  is cleared and the `Saved correctly` modal is shown.
-- **Save filename handling — `ovl24_2F22A`**: appends `.pla` (`.pla` string at
-  `DS:7040`), converts spaces to `_`, stops at an existing `.` and limits the
-  typed base name to 8 characters before appending the extension.  The save
-  dialog later shows `Saved correctly` (`DS:6F57`).
-- **Load/read flow — `ovl24_2E550`**: after the copy-protection/unsaved-changes
-  prompts and file selection (`ovl24_2E937` lists `*.pla` via DOS
-  find-first/next; `ovl24_2F22A` normalizes the selection), opens the file and
-  loops the same table calling `fn_2568C(fd, dst_off, dst_seg, bytes)` (`2444:124C`,
-  the CRT `fread`-equivalent) into guest memory.  It compares the returned byte
-  count with the expected record length; a mismatch displays `  Read error  \n`
+  `2444:134A`) for each record.  Short/failed writes take error paths
+  (`OVERWRITE\n%s` at `DS:6F16` / delete incomplete output via `fn_26666`);
+  on success it clears the runtime dirty flag `DGROUP:138E`, closes the fd
+  and shows `Saved correctly` (`DS:6F54`/`DS:6F57`).  It returns `AX=1` on the
+  successful-save branch and `0` on cancel/error.
+- **Save/load path and file-list helper — `save_load_path_dialog` /
+  `ovl24_2E937`** (overlay 24, `2E55:03E7`): far buffer arg at `[bp+6:8]`,
+  selector word at `[bp+0xA]` (0 from load, 1 from save).  Builds paths with
+  `DS:6F67` (`"\\"`) and `DS:6F69` (`"%s%s"`), manages `DS:7030`, creates a
+  `File list` window (`DS:6F6E`), fills it via `fn_1E460`, matches names via
+  `fn_1233D`, and reports `Can't read disk\nAborting` (`DS:6F78`).
+- **Save filename handling — `save_filename_normalize` / `ovl24_2F22A`**
+  (overlay 24, `2E55:0CDA`): modifies the caller's far filename buffer in
+  place, converts spaces (`0x20`) to `_` (`0x5F`) for up to 8 base characters,
+  stops at an existing `.` or NUL, and appends `.pla` (`DS:7040`) via
+  `fn_25B6E`.
+- **Load/read flow — `load_planet_reader` / `ovl24_2E550`** (overlay 24,
+  `2E55:0000`): runs copy-protection question builder `fn_1676C`, clears
+  `5169:0ABE` (chunk 23 selector) and `3B2D:5EC6` (chunk 12), selects the file
+  via `ovl24_2E937`, opens it (`0x8000` via `fn_254DA`) and loops the same
+  table calling `fn_2568C(fd, dst_off, dst_seg, bytes)` (`2444:124C`, the CRT
+  `fread`-equivalent) into guest memory.  It compares the returned byte count
+  with the expected record length; a mismatch displays `  Read error  \n`
   (`DS:6B3C`).  On a complete read it copies the 22-byte header name field
-  `DS:6B5E` back to `3B2D:FF3D` with `fn_25BE6` and resumes the loaded planet.
+  `DS:6B5E` back to `3B2D:FF3D` with `fn_25BE6`, clears byte `3B2D:FF53`, and
+  calls `planet_state_load_sync` (`fn_159B9`) to rebuild derived planet-state
+  mirrors before resuming the loaded planet.  Returns `AX=1` success / `0`
+  cancel/failure.
 - **DOS open/close/read/write**: the guest CRT wrappers issue `INT 21h`
   (`3Dh` open, `3Eh` close, `3Fh` read, `40h` write, `41h` delete via
   `fn_26666`/`2444:2226`, `3Ch` create).  `runtime16.c` implements these in the
@@ -222,31 +240,59 @@ and `tools/save_format.py`.  File offsets are computed by accumulating
 
 ### Chunk field meanings and verification status
 
-Only the header fields above are directly identified from the lifted code and
-observed writer/reader behavior.  Records 1..99 are raw copies of guest memory
-in segment `0x3B2D`, `DGROUP` offsets `0x0AB4..0x0D08`, and one word in segment
-`0x4B2D`.  The file contains no field names or types beyond
-`(count, element_size)`; **the per-field meanings of these 98 non-empty body
-chunks are not established here and are marked unknown/unclassified**.  Do not
-infer semantics from zeros; several chunks are zero in a fresh save because the
-corresponding simulation features have not run yet.
+The save/load serializer functions and the main planet-parameter block are now
+isolated by name and verified; most other body fields remain opaque.  Header
+fields are identified in section 2.  Records 1..99 are raw copies of guest
+memory in segment `0x3B2D`, `DGROUP` offsets `0x0AB4..0x0D08`, and one word in
+segment `0x4B2D`.  The file contains no field names or types beyond
+`(count, element_size)`.  Do not infer semantics from zeros: several chunks are
+zero in a fresh save because the corresponding simulation features have not run
+yet.
 
-Structural observations from the verified `test.pla` (New Planet, Easy/Random/
-Geologic, short running simulation):
+Verified body-field semantics and structural relations (see also
+`docs/GUEST_ABI.md` section 2A and catalog data entries
+`planet_parameter_block`, `planet_name_field`, `scenario_selector_word`,
+`planet_param_scaled_mirror`, `planet_param_permille_mirror`):
 
-- Record 0 is the 128-byte header above.
-- Record 1 is 8,192 words (16,384 bytes) from `3B2D:06BD`, starting
-  `09 00 0A 00 09 00 08 00 ...`; records 2..9 are one 8,192-byte and seven
-  2,048-byte arrays from `3B2D`, mostly zero or sparse in this early save except
-  records 7 and 8.  These look like fixed-size simulation/grid arrays, but their
-  exact field names are unclassified.
-- Record 10 is 40 words at `3B2D:FF97` (`08 00` repeated, with a short suffix
-  `0F 00 0A 00 05 00 ...` in this save); records 11..98 are scalar/flag words,
-  dwords and small arrays from `3B2D` and `DGROUP`.
-- Record 32 (`3B2D:06B5`, `count=2`, `elem_size=0`) contributes zero bytes; its
-  file offset equals that of record 33.
-- Record 99 is 576 words (1,152 bytes) at `3B2D:E731`, all zero at this early
-  point.
+- **Record 10 — 40-word planet parameter block (`3B2D:FF97..FFE6`)**:
+  individual words supply runtime mirrors through `fn_159B9`
+  (`planet_state_load_sync`, called by the load reader and New Planet/scenario
+  setup): `FF97/FF99/FF9B/FF9D/FF9F/FFA1/FFA3` -> copies at
+  `3B2D:5EC2/05A0/5EC7/5EC4/B6E1/BF06/F4E9`; `FFAB` -> `ECE3`; `FFAD<<4` ->
+  `ECE5`; `FFAF` -> `ECE7`; `FFB1+1` -> `FD01`; `FFB3` -> `FCEB`;
+  `FFB5` -> `FD1E`; `FFB7` -> `ECE1` via signed `trunc(abs(v)/2)`;
+  `FFBF` -> `FCF3`; `FFC1` -> `05A6`; `FFC3/FFC5/FFC7` ->
+  `FCF1/FCEF/FCED` via `8 - floor(abs(v)/2)`.  The first `0x30` bytes include
+  scenario-tunable values: Mars save has words 0=0, 1=1, 10=1, 12=1, 14=10
+  where the Random World save has 8 everywhere.
+- **Records 82 and 83 are derived mirrors of record 10**:
+  `3B2D:EC6D..EC77` (5 words) = `2 * words 30..34` (`FFD3..FFDB`);
+  `3B2D:EC61..EC6B` (5 words) = per-mille `1000*w / sum` of words 35..39
+  (`FFDD..FFE5`, 0 if sum=0).  Verified equality on the Random World, Mars
+  DOSBox/recomp and real-window saves (observed `30,20,10,0,0` in record 82
+  and `200,200,200,200,200` in record 83).
+- **Record 12 (`3B2D:5EC6`, 1 byte)** and **record 23 (`5169:0ABE`, word =
+  scenario selector)** are both explicitly cleared to 0 by the load reader and
+  new-planet setup before values are set/read back; observed selector values
+  are `1` (Random World) and `6` (Mars).  Complete selector enum is unknown.
+- **Record 0 header name field (`+0x02..+0x17`)** is mirrored in
+  `3B2D:FF3D..FF52`; the loader also clears the adjacent byte `3B2D:FF53`.
+  Only the name bytes change in the header; the rest matches the EXE template.
+- **Runtime-only state not in `.pla`:** dirty flag `5169:138E` (cleared on
+  successful save/new-planet), `3B2D:FF3B` (reset to `0xFFFF` by
+  `scenario_state_init`), derived mirrors listed above, and UI/screen state.
+- **Unclassified / only observed:** record 1 is 8,192 words (16,384 bytes) from
+  `3B2D:06BD`; records 2..9 are one 8,192-byte and seven 2,048-byte arrays
+  from `3B2D` (fixed-size grid-like arrays; exact field semantics unknown).
+  Records 11, 13-19, 24-81, 84-98 are scalar/flag/word/dword/small-array
+  state.  Concrete comparisons show scenario-dependent constants in records
+  14 (`FD03`: 1 Mars/0 Random), 15 (`0684` 16 bytes: all-1 Mars/all-0 Random),
+  18 (`46BD`: 1 Random/0 Mars), 62 (`E718` five dwords: all-1 Mars/all-0
+  Random), and 98 (`4B2D:1F2B`), while records 11, 24, 28, 29, 49-57, 93/94
+  vary with RNG/time/state.  Their meanings are **not established**; preserve
+  byte-for-byte.  Record 32 (`3B2D:06B5`, `count=2`, `elem_size=0`) is
+  zero-length; record 99 is 576 words at `3B2D:E731..EBB1`, sparse/zero in the
+  early saves.
 - The total from the table matches the observed file size exactly: 40,987
   bytes.  Loading that file in a fresh process succeeds and the simulation
   continues (`save_load_attempts` playtest).
@@ -276,8 +322,12 @@ Geologic, short running simulation):
 ## 5. Snapshot `.pcx` files and numbering
 
 The File -> Snapshot dialog is implemented in `MAP.OVL` (`ovl25_*`, same base
-segment `0x2E55`):
+segment `0x2E55`, curated as `snapshot_dialog_flow`, `snapshot_write_single_pcx`,
+`snapshot_write_four_pcx`, `snapshot_pcx_writer` and internal `pcx_rle_encode`):
 
+- **Dialog flow — `ovl25_2E550`**: modal event loop; dispatches events
+  `0x2004`/`0x2008` to the one-file writer and `0x2005`/`0x2009` to the
+  four-file writer (with double-click counters).
 - **One-file snapshot — `ovl25_2E5E3`** (selected by dialog events
   `0x2004`/`0x2008`): probes candidate names with the `snap%d.pcx` format
   string (`DS:7C0E`), checks `snap%da.pcx` (`DS:7C19`), and writes a single
@@ -288,9 +338,10 @@ segment `0x2E55`):
   mode byte (`DS:9C65`) matches its low-resolution cases; the exact mode-letter
   mapping was not separately traced here.
 - **Four-file snapshot — `ovl25_2E70C`** (events `0x2005`/`0x2009`): probes
-  `snap%d.pcx` (`DS:7C30`) and `snap%da.pcx` (`DS:7C47`) for the base number,
-  then writes `snap%d%c.pcx` (`DS:7C53`) with `%c` in `a..d` by calling
-  `ovl25_2F000` for each 512×256 quadrant:
+  `snap%da.pcx` (`DS:7C30`) and `snap%d.pcx` (`DS:7C3C`) for the base number
+  (and `DS:7C47` for the companion probe), then writes `snap%d%c.pcx`
+  (`DS:7C53`) with `%c` in `a..d` by calling `ovl25_2F000` for each 512×256
+  quadrant:
   - `snapNa.pcx`: `(0,0)-(512,256)`, PCX `xmin=0,ymin=0,xmax=511,ymax=255`;
   - `snapNb.pcx`: `(512,0)-(1024,256)`, `xmin=512,ymin=0,xmax=1023,ymax=255`;
   - `snapNc.pcx`: `(0,256)-(512,512)`, `xmin=0,ymin=256,xmax=511,ymax=511`;
@@ -307,7 +358,9 @@ segment `0x2E55`):
   then delete cwd `snap1.pcx` and write `snap2.pcx`.  Both one-file and
   four-file paths share the `snapN`/`snapNa` namespace, and all writes stay in
   the process cwd (never `SIMEARTH_DIR`).
-- **PCX encoding observed:** `ovl25_2F000` writes PCX version 5 files:
+- **PCX encoding observed:** `ovl25_2F000` (`snapshot_pcx_writer`) writes PCX
+  version 5 files using the internal scanline RLE encoder `ovl25_2E8E5`
+  (`pcx_rle_encode`, runs up to 63 repeated bytes):
   manufacturer byte `0x0A`, version `5`, encoding `1` (RLE), bits-per-pixel
   `1`, `planes=4`, `palette_info=0`, a 16-colour header palette at bytes
   `16..63` (RGB triples; observed values include `00 00 00`, `00 00 AB`,

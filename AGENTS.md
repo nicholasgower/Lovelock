@@ -224,9 +224,11 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   runtime_selftest 531 checks (DOS files/vectors/INT handlers/mouse/video
   routing/timer/PIT + generated symbol metadata/copy-protection, MSVC cl +
   MSYS2 gcc, game-free); save_format.py --selftest 100 table records/40,987
-  bytes OK; check_symbols.py 88/88 functions + 78/78 thunks + 22/22 host
-  symbols + 120 emitted metadata symbols after lift, and `--selftest` 10/10
-  drift cases; mode_test all cases; audit_repo clean; pcrecomp cpu_selftest
+  bytes OK (plus verified chunk roles/derived mirror relations); check_symbols.py
+  100/100 functions + 78/78 thunks + 22/22 host symbols + 140 emitted metadata
+  symbols after lift, save-format contract and docs reference drift checks,
+  and `--selftest` 17/17 drift cases; mode_test all cases; audit_repo clean;
+  pcrecomp cpu_selftest
   217/217; difftest16 146/146.
 - Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
   SDL2 2.30 with live WSLg X11/Wayland/PulseAudio): SDL2 and no-SDL headless
@@ -274,12 +276,15 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   function entries/loop back-edges rather than a separate preemptive CPU
   thread (instruction-level latency differs from DOSBox).
 - Semantic docs prep (Phase 6.1 partial): tracked curated catalog
-  `analysis/semantic_symbols.toml` (88 functions + 32 data/global entries +
-  22 host hook points across 10 modules), `docs/MODULES.md` feature map with
-  calling conventions/safe hook points/open questions, and
-  `tools/check_symbols.py` which validates every catalog function/address
-  against `src/recomp/gen/` dispatch/prototypes and `analysis/lift_report.txt`
-  (run after `tools/lift_simearth.py`).  `tools/lift_simearth.py` validates the
+  `analysis/semantic_symbols.toml` (100 functions + 40 data/global entries +
+  22 host hook points across 11 modules, including save/load/snapshot
+  writer/reader/PCX functions and the planet parameter block/derived mirror
+  globals), `docs/MODULES.md` feature map with calling conventions/safe hook
+  points/open questions, and `tools/check_symbols.py` which validates every
+  catalog function/address against `src/recomp/gen/` dispatch/prototypes and
+  `analysis/lift_report.txt`, cross-checks `[save_format]`/data entries against
+  `tools/save_format.py` and docs/MODULES.md references/evidence paths (run
+  after `tools/lift_simearth.py`).  `tools/lift_simearth.py` validates the
   catalog and emits deterministic `src/recomp/gen/recomp_symbols.h/.c`
   (`SIMEARTH_SYM_*` constants, module/symbol tables, linear/seg:off/overlay/
   id/module lookup helpers, built via `recomp_all.h` + build globs);
@@ -287,11 +292,13 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   descriptors and copy-protection identity with unchanged behavior.
   `check_symbols.py` validates emitted metadata and runtime-referenced symbols
   and has game-free `--selftest` negative drift cases (stale catalog/generated
-  output/missing gen).  Guest ABI and `.pla`/`.pcx` save contract are documented
-  in `docs/GUEST_ABI.md`/`docs/SAVE_FORMAT.md` with read-only
-  `tools/save_format.py` (`--selftest`, `--pcx`, `--exe`).  Remaining 6.1
-  items (opt-in hook layer, pilot enhancements, broader drift checks, deeper
-  catalog/serializer layouts) are open.
+  output/missing gen/save contract/docs refs, 17 cases).  Guest ABI and
+  `.pla`/`.pcx` save contract are documented in `docs/GUEST_ABI.md` /
+  `docs/SAVE_FORMAT.md` (verified save-state anchors, planet parameter block
+  and load-time mirrors/derived chunks 82/83) with read-only
+  `tools/save_format.py` (`--selftest`, `--pcx`, `--exe`, `--fields`,
+  `--dump-chunk`).  Remaining 6.1 items (opt-in hook layer, pilot enhancements,
+  deeper chunk/grid/climate/biology/civ layouts) are open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/VIDEO.md`,

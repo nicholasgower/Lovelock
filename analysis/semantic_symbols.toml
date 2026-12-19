@@ -38,7 +38,7 @@ lift_report = "analysis/lift_report.txt"
 checker = "tools/check_symbols.py"
 
 [meta]
-description = "Curated function, global/data and host-hook metadata for the lifted SimEarth DOS executable.  Covers high-value documented entry points and helpers; it is not a blanket rename of all 1,387 lifted functions."
+description = "Curated function, global/data and host-hook metadata for the lifted SimEarth DOS executable.  Covers high-value documented entry points and helpers; it is not a blanket rename of all 1,552 lifted functions."
 address_unit = "linear guest address"
 size_note = "Function sizes are lifted entry extents from analysis/lift_report.txt where recorded; shared tail blocks can overlap.  Overlay function sizes are not emitted by the lift driver and are omitted."
 calling_convention_note = "All lifted C bodies have the host signature void fn(CPU *cpu); calling_convention describes the original guest ABI (far MS C cdecl-like functions using retf, near helpers using ret, interrupt handlers ending in iret or chaining to saved vectors)."
@@ -107,6 +107,12 @@ doc = "docs/MODULES.md"
 id = "simulation"
 title = "Simulation timer ticks and scenario initialization/switch arms"
 summary = "INT 08h game timer hook and SIM.OVL scenario initialization/switch targets; core simulation rules still largely unnamed."
+doc = "docs/MODULES.md"
+
+[[modules]]
+id = "planet_state"
+title = "Planet parameter block, scenario setup and save-state mirror layout"
+summary = "Planet parameter block 3B2D:FF97, load-time derived mirrors, scenario selector/dirty flags and scenario date/state initialization verified from lifted code and concrete saves."
 doc = "docs/MODULES.md"
 
 # ---------------------------------------------------------------------------
@@ -1766,6 +1772,231 @@ confidence = "medium"
 evidence = ["docs/PLAYTEST.md SIM.OVL scenario arms 2EC56/2EC6F/2EC87", "analysis/lift_misses.txt 23 2EC87", "src/recomp/gen/recomp_dispatch.c g_ovl ovl23 0x2EC87"]
 notes = "See scenario_arm_ovl23_2ec56."
 
+[[functions]]
+id = "new_planet_start_flow"
+name = "new_planet_start_flow"
+module = "newplanet_ui"
+linear = 0x0BEF5
+segment = 0x0BA9
+offset = 0x0465
+overlay = -1
+lifted_name = "fn_0BEF5"
+kind = "ui_flow"
+calling_convention = "Resident far function (retf) at 0BA9:0465; no stack args; uses a small stack frame; called from UI handlers fn_0BBB5/fn_0BCA6/fn_0BCBD/fn_0BCC4; returns an AX status word (0 cancel/failure, nonzero accept path)."
+purpose = "New Planet / scenario-start flow: calls copy-protection question builder fn_1676C, checks the unsaved-planet flag DGROUP:138E and prompts via fn_1AB70; clears DGROUP:138E, stores scenario/menu index (result-0x602) into DGROUP:0CF4, resets selection/state words (5169:0D30/0D2E, 3B2D:46BD=1, DS:1B53=1, 3B2D:5EC6=0, 5169:0D08=0, 5169:0CF6), sets 5169:0D04/D06 difficulty-like constants (FFFF/1388h/07D0h), then branches per scenario to set 5169:0ABE and the 3B2D:FF97 parameter block, calls fn_159B9 (planet_state_load_sync) and fn_03D4C (scenario_state_init) with constants such as 0x7C6 (1990), and copies the planet-name string."
+entry_exit = "Entered from New Planet / scenario UI handlers (including promoted UI seeds 0BBB5/0BCBD/0BCC4); returns retf to caller after setup or cancellation; mutates UI/planet/save state globals."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["src/recomp/gen/recomp_003.c fn_0BEF5 (calls fn_1676C/fn_1AB70/fn_11AF0/fn_11D4E/fn_159B9/fn_03D4C)", "docs/PLAYTEST.md New Planet/scenarios flows", "docs/SAVE_FORMAT.md observed 0ABE/D04/D08/FF97 differences between Random World and Mars saves", "src/recomp/gen/recomp_003.c fn_0BBB5/fn_0BCA6/fn_0BCBD/fn_0BCC4 callers"]
+notes = "Generated body is long with a 7-way computed switch (cases 0x602..? jump table at 0BA9:0691); individual scenario-to-0ABE mapping beyond direct writes of 2 and 6 was not fully decoded."
+
+[[functions]]
+id = "save_load_path_dialog"
+name = "save_load_path_dialog"
+module = "save_load_snapshot"
+linear = 0x2E937
+segment = 0x2E55
+offset = 0x03E7
+overlay = 24
+lifted_name = "ovl24_2E937"
+overlay_name = "MAP.OVL"
+kind = "ui_helper"
+calling_convention = "Overlay 24 MAP.OVL far function (retf); stack args [bp+6:8] = far pointer to filename/path text buffer, [bp+0xA] = selector word (0 from load flow, 1 from save flow); returns AX status (nonzero accepted/confirmed, 0 cancelled or disk error)."
+purpose = "Save/Load filename and file-list dialog helper: builds/joins paths with DS:6F67 backslash and DS:6F69 '%s%s', manages DS:7030 selector/state word (clamped range 0x40..0x42; 0x42->0x41 branch), creates a 'File list' window (DS:6F6E) via fn_221CE, fills it via fn_1E460, matches wildcard names via fn_1233D, and shows DS:6F78 'Can't read disk\\nAborting' on failure. Returns selected/confirmed filename in the caller buffer."
+entry_exit = "Called by ovl24_2E747 (save writer, selector 1) and ovl24_2E550 (load reader, selector 0); returns retf with AX status."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["src/recomp/gen/recomp_019.c ovl24_2E937 (string refs DS:6F67/6F69/6F6E/6F78, DS:7030, calls fn_221CE/fn_1E460/fn_1233D)", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 call sites", "docs/PLAYTEST.md save/load dialogs"]
+notes = "Exact dialog event loop/keys are not fully decompiled; role and ABI are from the generated body and both call sites."
+
+[[functions]]
+id = "save_planet_writer"
+name = "save_planet_writer"
+module = "save_load_snapshot"
+linear = 0x2E747
+segment = 0x2E55
+offset = 0x01F7
+overlay = 24
+lifted_name = "ovl24_2E747"
+overlay_name = "MAP.OVL"
+kind = "save_flow"
+calling_convention = "Overlay 24 MAP.OVL far function (retf) at 2E55:01F7; one stack word arg at [bp+6] tested before the filename prompt/path copy from far buffer 4B2D:5D84 (exact flag meaning not fully recovered); preserves BP/SI/DI; returns AX status (1 on successful save branch, 0 on cancel/error path)."
+purpose = "Save Planet / Save As writer: computes total size by summing count*elem over the DGROUP:6BDC 8-byte chunk table, copies the 22-byte planet name 3B2D:FF3D -> DS:6B5E (header+2), obtains/normalizes the .pla path via ovl24_2E937/fn_25B6E, opens with 0x8002 or creates with 0x8302 via fn_254DA, loops the table writing each slice (seg:off/count*elem) through fn_2578A (CRT fwrite), compares byte counts, and on success clears DGROUP:138E dirty flag, closes fd and shows DS:6F54/6F57 'Saved correctly'. Failure paths show DS:6F16 'OVERWRITE\\n%s' / delete incomplete output via fn_26666."
+entry_exit = "Called from File -> Save / Save As UI; returns retf with AX status; output layout/contract in docs/SAVE_FORMAT.md."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl24_2E747 (loops DS:6BDC table, copy 3B2D:FF3D->DS:6B5E, fn_2578A writes, clears es:[0x138E])", "docs/SAVE_FORMAT.md section 1 writer flow", "docs/PLAYTEST.md save_load_attempts/save_as/save_as_edges", "image strings DS:6F16/6F54/6F57 identify overwrite/saved modal strings"]
+notes = "Only writer mutation outside the name field is the file content from the fixed table; overwrite prompt/error modals are handled in the same function."
+
+[[functions]]
+id = "load_planet_reader"
+name = "load_planet_reader"
+module = "save_load_snapshot"
+linear = 0x2E550
+segment = 0x2E55
+offset = 0x0000
+overlay = 24
+lifted_name = "ovl24_2E550"
+overlay_name = "MAP.OVL"
+kind = "load_flow"
+calling_convention = "Overlay 24 MAP.OVL far function (retf) at 2E55:0000; no stack args; invokes copy-protection question builder fn_1676C and file dialog ovl24_2E937; returns AX status byte (1 on successful load, 0 cancel/failure; AL from local flag)."
+purpose = "Load Planet reader: runs fn_1676C copy protection, clears 5169:0ABE and 3B2D:5EC6, opens selected .pla with fn_254DA mode 0x8000, sums the chunk table, loops DGROUP:6BDC records calling fn_2568C (CRT fread) into seg:off and comparing returned bytes to count*elem (displays DS:6B3C '  Read error  \\n' on mismatch), copies DS:6B5E -> 3B2D:FF3D (22-byte name), clears 3B2D:FF53, calls fn_159B9 to derive planet-state mirrors, closes the fd and refreshes simulation/UI state."
+entry_exit = "Called from File -> Load Planet UI; returns retf with AX status; full contract in docs/SAVE_FORMAT.md."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl24_2E550 (sums DS:6BDC table, fn_2568C reads, compares count, copies DS:6B5E->3B2D:FF3D, calls fn_159B9)", "docs/SAVE_FORMAT.md section 1 reader flow", "docs/PLAYTEST.md save_load_attempts load run"]
+notes = "Before reading, the function writes 0 to 5169:0ABE and 3B2D:5EC6; those saved chunks are then overwritten by the file data (also cleared by new-planet setup)."
+
+[[functions]]
+id = "save_filename_normalize"
+name = "save_filename_normalize"
+module = "save_load_snapshot"
+linear = 0x2F22A
+segment = 0x2E55
+offset = 0x0CDA
+overlay = 24
+lifted_name = "ovl24_2F22A"
+overlay_name = "MAP.OVL"
+kind = "ui_helper"
+calling_convention = "Overlay 24 MAP.OVL far function (retf); stack arg [bp+6:8] = far pointer to a NUL-terminated filename buffer modified in place; appends DS:7040 '.pla' with fn_25B6E; no return value."
+purpose = "Normalize a typed save base name in place: walks at most 8 characters, converts each space (0x20) to '_' (0x5F), stops at an existing '.' or NUL, then appends the literal '.pla' from DS:7040 via far strcpy fn_25B6E."
+entry_exit = "Called from save-name dialog paths; returns retf; caller buffer holds normalized filename."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl24_2F22A (loop cmp 0x20->0x5F, stop at 0x2E/0, cmp bx,8; appends DS:7040)", "docs/SAVE_FORMAT.md save filename handling", "image string DS:7040 '.pla'"]
+notes = "Earlier doc text had this helper listed as ovl24_2F22A; generated body confirms the in-place normalization and extension append."
+
+[[functions]]
+id = "snapshot_dialog_flow"
+name = "snapshot_dialog_flow"
+module = "save_load_snapshot"
+linear = 0x2E550
+segment = 0x2E55
+offset = 0x0000
+overlay = 25
+lifted_name = "ovl25_2E550"
+overlay_name = "MAP.OVL"
+kind = "ui_flow"
+calling_convention = "Overlay 25 MAP.OVL far function (retf) at 2E55:0000; no stack args; modal event loop calling fn_1B82E/fn_1E2E9/fn_1E40D; returns retf."
+purpose = "File -> Snapshot dialog handler: opens the 0x2000-filtered dialog, polls events; dispatches click/double-click events 0x2004/0x2008 to ovl25_2E5E3 (one-file snapshot) and 0x2005/0x2009 to ovl25_2E70C (four-file snapshot), tracks double-click counts (DI/SI up to 3), and closes on cancel/other events."
+entry_exit = "Entered from File -> Snapshot; returns to UI after dialog close; writes PCX files only through the snapshot child functions."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl25_2E550 (event compares 0x2004/2005/2008/2009, calls ovl25_2E5E3/ovl25_2E70C)", "docs/SAVE_FORMAT.md section 5", "docs/PLAYTEST.md snapshot scenario"]
+notes = "Overlay 25 uses the same base segment 0x2E55 as overlay 24; dispatch keys on (overlay index, linear address)."
+
+[[functions]]
+id = "snapshot_write_single_pcx"
+name = "snapshot_write_single_pcx"
+module = "save_load_snapshot"
+linear = 0x2E5E3
+segment = 0x2E55
+offset = 0x0093
+overlay = 25
+lifted_name = "ovl25_2E5E3"
+overlay_name = "MAP.OVL"
+kind = "snapshot_flow"
+calling_convention = "Overlay 25 MAP.OVL far function (retf); stack arg [bp+6] = dialog event word (0x2004/0x2008); preserves si; returns AX = 0 on success or 0xFFFF if numbering 1..99 exhausted."
+purpose = "One-file Snapshot writer: loops N=1..99 formatting DS:7C0E 'snap%d.pcx' and probing DS:7C19 'snap%da.pcx'; create-new probes use fn_25F0A/fn_254DA flags 0x8501/0x8000, closing and deleting the temporary probe via fn_26666 when the companion name exists; on a free N formats DS:7C25 'snap%d.pcx', selects 1024x512 (or 512x256 for low-res display-mode codes in DS:9C65), calls ovl25_2F000 to write the PCX, closes the fd, and returns 0."
+entry_exit = "Called from ovl25_2E550 snapshot dialog; returns retf with AX status."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl25_2E5E3 (DS:7C0E/7C19/7C25 formats, 0x8501/0x8000 opens, fn_26666 delete, ovl25_2F000 call)", "docs/SAVE_FORMAT.md section 5 one-file snapshot", "docs/PLAYTEST.md snapshot/snapshot_edges/write_error_paths"]
+notes = "Size/geometry expressions and cancel/error return 0xFFFF verified in generated code; PCX bytes are produced by ovl25_2F000."
+
+[[functions]]
+id = "snapshot_write_four_pcx"
+name = "snapshot_write_four_pcx"
+module = "save_load_snapshot"
+linear = 0x2E70C
+segment = 0x2E55
+offset = 0x01BC
+overlay = 25
+lifted_name = "ovl25_2E70C"
+overlay_name = "MAP.OVL"
+kind = "snapshot_flow"
+calling_convention = "Overlay 25 MAP.OVL far function (retf); stack arg [bp+6] = dialog event word (0x2005/0x2009); preserves di/si; returns AX = 0 on success or 0xFFFF if numbering exhausted."
+purpose = "Four-file Snapshot writer: loops N=1..99 probing DS:7C30 'snap%da.pcx' then DS:7C3C 'snap%d.pcx' with create-new flags 0x8501/0x8000 and deleting probes via fn_26666; once free, loops quadrant character 0x61..0x64 ('a'..'d') formatting DS:7C53 'snap%d%c.pcx', computing quadrant rectangles (derived from DS:9C65 mode cases; 512x256 halves for default 1024x512), and calling ovl25_2F000 for each quadrant via fn_25F0A/fn_254DA/fn_25426."
+entry_exit = "Called from ovl25_2E550 snapshot dialog; returns retf with AX status."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl25_2E70C (DS:7C30/7C3C/7C47/7C53 formats, quadrant loop 0x61..0x64, ovl25_2F000 calls)", "docs/SAVE_FORMAT.md section 5 four-file snapshot", "docs/PLAYTEST.md snapshot/snapshot_edges"]
+notes = "Exact quadrant rectangle table is built from mode-dependent base values in stack locals; observed outputs match (0,0),(512,0),(0,256),(512,256) at 512x256."
+
+[[functions]]
+id = "pcx_rle_encode"
+name = "pcx_rle_encode"
+module = "save_load_snapshot"
+linear = 0x2E8E5
+segment = 0x2E55
+offset = 0x0395
+overlay = 25
+lifted_name = "ovl25_2E8E5"
+overlay_name = "MAP.OVL"
+kind = "rle_helper"
+calling_convention = "Overlay 25 MAP.OVL far function (retf); stack args [bp+6:8] = far source pointer, [bp+0xA] = source byte count, [bp+0xC:E] = far destination pointer; returns AX = number of encoded bytes written."
+purpose = "PCX scanline RLE encoder used by ovl25_2F000: scans identical-byte runs up to 63 (0x3F), emits either literal bytes or 0xC0|count + byte run pairs into the destination buffer, and returns the encoded length."
+entry_exit = "Called from ovl25_2F000 PCX writer; returns retf with AX encoded count."
+hook_safety = "internal_helper"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl25_2E8E5 (run scan cap 0x3F, 0xC0 run marker, returns accumulated destination length AX)", "docs/SAVE_FORMAT.md section 5 PCX RLE encoding"]
+notes = "Pure buffer transform helper; observe via ovl25_2F000 instead of hooking independently."
+
+[[functions]]
+id = "snapshot_pcx_writer"
+name = "snapshot_pcx_writer"
+module = "save_load_snapshot"
+linear = 0x2F000
+segment = 0x2E55
+offset = 0x0AB0
+overlay = 25
+lifted_name = "ovl25_2F000"
+overlay_name = "MAP.OVL"
+kind = "snapshot_writer"
+calling_convention = "Overlay 25 MAP.OVL far function (retf); takes 8 stack words: rectangle coordinates at [bp+6..+C], fd at [bp+0xE], mode/event word at [bp+0x10] (0x2008/0x2009 selects doubled 1024x512 geometry) and geometry words [bp+0x12]/[bp+0x14]; returns via retf."
+purpose = "PCX writer core: writes a 128-byte PCX v5 1bpp 4-plane RLE header + 16-colour header palette via fn_2578A, programs EGA read-plane selection through fn_266B4 (cli) and fn_26756 port-out helper (GC 0x3CE register 4 with plane index), reads framebuffer scanlines for the requested rectangle, compresses each line with ovl25_2E8E5, writes RLE data, and restores interrupt/EGA state."
+entry_exit = "Called from ovl25_2E5E3 (one-file) and ovl25_2E70C (four-file quadrants); returns to caller after writing file data."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl25_2F000 (128-byte header writes, palette, fn_266B4/fn_26756 GC4 plane select, ovl25_2E8E5 call)", "docs/SAVE_FORMAT.md section 5", "docs/PLAYTEST.md snapshot/snapshot_edges"]
+notes = "Exact argument ordering between geometry words and rectangle bounds should be re-checked before any host call emulation; observed output headers/RLE validated by tools/save_format.py --pcx."
+
+[[functions]]
+id = "scenario_state_init"
+name = "scenario_state_init"
+module = "planet_state"
+linear = 0x03D4C
+segment = 0x03D4
+offset = 0x000C
+overlay = -1
+lifted_name = "fn_03D4C"
+kind = "init"
+calling_convention = "Resident far function (retf) at 03D4:000C; stack args four words forming two 32-bit values: arg1 at [bp+6:8] -> DGROUP:0CFC dword, arg2 at [bp+A:C] -> DGROUP:0CF8 dword; also writes 3B2D:FF26=0 and 3B2D:FF3B=0xFFFF; returns void."
+purpose = "Initialize scenario/saved 32-bit state pair at 5169:0CFC and 5169:0CF8 (save chunks 93/94) from two 32-bit arguments and reset 3B2D:FF26/FF3B; called from new-planet scenario setup (with constants including 0x7C6=1990, 0xBB8, 0x1194, 0x1068) and SIM.OVL scenario arms. Exact meaning of the two counters is not fully established (date/time-like or scenario clock)."
+entry_exit = "Called by fn_0BEF5/fn_0C1B6/ovl23_2E550/ovl23_2E653/ovl23_2E802/ovl23_2EA29/fn_049F1/fn_04B24; returns retf."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["src/recomp/gen/recomp_000.c fn_03D4C (writes DGROUP:0CFC/0CF8 and 3B2D:FF26/FF3B)", "src/recomp/gen/recomp_003.c fn_0BEF5 call sites pushing 0x7C6/0xBB8/0x1194 constants", "analysis/lift_report.txt overlay 23 SIM.OVL callers"]
+notes = "High confidence for exact register/memory effects; semantic label for the two 32-bit words is deliberately conservative."
+
+[[functions]]
+id = "planet_state_load_sync"
+name = "planet_state_load_sync"
+module = "planet_state"
+linear = 0x159B9
+segment = 0x14BF
+offset = 0x0DC9
+overlay = -1
+lifted_name = "fn_159B9"
+kind = "state_sync"
+calling_convention = "Resident far function (retf) at 14BF:0DC9; no stack args; no loop over caller memory other than fixed globals; returns void."
+purpose = "Recompute runtime planet-parameter mirrors after Load Planet or scenario setup: reads the 40-word planet parameter block 3B2D:FF97..FFE5 and writes mirrors at 3B2D:5EC2=FF97, 05A0=FF99, 5EC7=FF9B, 5EC4=FF9D, B6E1=FF9F, BF06=FFA1, F4E9=FFA3, ECE3=FFAB, ECE5=FFAD<<4, ECE7=FFAF, FD01=FFB1+1, FCEB=FFB3, FD1E=FFB5, ECE1=signed(trunc(|FFB7|/2)), FCF3=FFBF, 05A6=FFC1, FCF1/FCEF/FCED=8-floor(|FFC3/C5/C7|/2); fills EC6D..EC77 (chunk 82) with 2*FFD3..FFDB and EC61..EC6B (chunk 83) with per-mille 1000*FFDD+i/sum(FFDD..FFE5)."
+entry_exit = "Called from ovl24_2E550 load reader, fn_0BEF5/fn_0C1B6 scenario setup, fn_1563D, and other setup paths; returns retf with derived state updated."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_005.c fn_159B9 (constant source/dest mapping and arithmetic)", "docs/SAVE_FORMAT.md planet parameter block section", "concrete saves in work/: chunk82 == 2*chunk10 words 30..34 and chunk83 == per-mille of words 35..39 verified for Random World, Mars DOSBox/recomp and realwindow saves"]
+notes = "Wrapping/observing this function is safe; it mutates derived runtime mirrors when executed. Semantic names of the underlying planet parameters are not invented here."
+
 # ---------------------------------------------------------------------------
 # Data / global structures (guest memory)
 # ---------------------------------------------------------------------------
@@ -2221,6 +2452,126 @@ confidence = "high"
 evidence = ["docs/VIDEO.md section 2 planar EGA/VGA HAL", "src/recomp/video.c VGA_BASE 0xA0000 and g_plane[4][0x10000]"]
 notes = "This is a host-mapped memory window, not a guest image structure; video.c intercepts reads/writes via recomp_mem_read8/write8."
 
+[[data]]
+id = "save_header_template"
+name = "save_header_template"
+module = "save_load_snapshot"
+kind = "structure"
+linear = 0x581EC
+segment = 0x5169
+offset = 0x6B5C
+size = 128
+purpose = "128-byte save header template (chunk 0): +0x00 fixed 0x00, +0x01 fixed 0x0D, +0x02..0x17 22-byte planet name copied to/from 3B2D:FF3D, +0x41..0x48 'CITYMCRP' signature, +0x49 0x01; remaining bytes static template preserved verbatim by the lifted writer/reader."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md section 2", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 copy 0x16 bytes DS:6B5E<->3B2D:FF3D", "tools/save_format.py HEADER_DGROUP_OFF=0x6B5C HEADER_SIGNATURE_OFF=0x41", "concrete saves in work/ match EXE template outside name field"]
+notes = "Checked against tools/save_format.py constants by tools/check_symbols.py; only name field is mutated by game code."
+
+[[data]]
+id = "save_chunk_table"
+name = "save_chunk_table"
+module = "save_load_snapshot"
+kind = "table"
+linear = 0x5826C
+segment = 0x5169
+offset = 0x6BDC
+size = 0x320
+count = 100
+stride = 8
+purpose = "Fixed 100-record save chunk descriptor table (each 8 bytes: uint16 src_offset, uint16 src_segment, uint16 count, uint16 elem_size; terminator count=0 at DGROUP:6EFC). Records 0..99 serialize 128-byte header + 98 non-empty body chunks + one zero-length record 32 = 40,987 bytes."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md section 3", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 loop stride 8 with [si+0],[si+2],[si+4],[si+6]", "tools/save_format.py TABLE_DGROUP_OFF=0x6BDC CHUNKS table", "concrete saves in work/ match SIMEARTH.EXE:6BDC table"]
+notes = "Table size 100*8=0x320; terminator at 0x5858C (5169:6EFC). tools/check_symbols.py cross-checks this entry and save_format.py totals/constants."
+
+[[data]]
+id = "planet_name_field"
+name = "planet_name_field"
+module = "planet_state"
+kind = "string"
+linear = 0x4B20D
+segment = 0x3B2D
+offset = 0xFF3D
+size = 0x16
+purpose = "22-byte planet-name buffer in the planet/save-state segment, copied to/from the save header name field DS:6B5E (chunk 0 +0x02) by ovl24_2E747/ovl24_2E550 and referenced by planet setup/UI code; loader also clears the following byte at 3B2D:FF53."
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 fn_25BE6 3B2D:FF3D <-> DS:6B5E count 0x16", "src/recomp/gen/recomp_019.c ovl24_2E550 clears 3B2D:FF53", "docs/SAVE_FORMAT.md section 2 planet name field"]
+notes = "NUL-padded ASCII in observed saves (Random World, Mars); name field itself is 22 bytes, FF53 is the adjacent cleared byte."
+
+[[data]]
+id = "planet_parameter_block"
+name = "planet_parameter_block"
+module = "planet_state"
+kind = "structure"
+linear = 0x4B267
+segment = 0x3B2D
+offset = 0xFF97
+size = 0x50
+count = 40
+stride = 2
+purpose = "40-word planet/scenario parameter block (save chunk 10, 3B2D:FF97..FFE6): individual fields supply runtime mirrors via fn_159B9; words 0..29 include scenario-tunable entries (Mars save differs from Random World at words 0,1,10,12,14), words 30..34 (FFD3..FFDB) are copied *2 to chunk 82 (3B2D:EC6D..EC77), and words 35..39 (FFDD..FFE5) are normalized to per-mille in chunk 83 (3B2D:EC61..EC6B)."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md planet parameter block", "src/recomp/gen/recomp_005.c fn_159B9 reads FF97..FFE5", "src/recomp/gen/recomp_003.c fn_0BEF5 writes FF97/FF99/FF9B/FFAB/FFAF/FFB3 per scenario", "concrete Random World and Mars saves in work/"]
+notes = "Exact meaning of each scalar word is deliberately left unclassified; only offsets/relations verified in lifted code and concrete saves are recorded."
+
+[[data]]
+id = "planet_param_scaled_mirror"
+name = "planet_param_scaled_mirror"
+module = "planet_state"
+kind = "word_array"
+linear = 0x49F3D
+segment = 0x3B2D
+offset = 0xEC6D
+size = 10
+count = 5
+stride = 2
+purpose = "Five-word mirror derived by fn_159B9 from planet_parameter_block words 30..34 (3B2D:FFD3..FFDB) as value*2; save chunk 82."
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_005.c fn_159B9 loop matches 2*es:[si-0x2D] -> es:[si-0x1393]", "concrete saves: chunk82 == tuple(2*w for w in chunk10 words 30..34) for Random World, Mars DOSBox/recomp and realwindow saves"]
+notes = "In observed saves words 30..34 are 15,10,5,0,0 -> mirror 30,20,10,0,0; do not assume units."
+
+[[data]]
+id = "planet_param_permille_mirror"
+name = "planet_param_permille_mirror"
+module = "planet_state"
+kind = "word_array"
+linear = 0x49F31
+segment = 0x3B2D
+offset = 0xEC61
+size = 10
+count = 5
+stride = 2
+purpose = "Five-word per-mille weights derived by fn_159B9 from planet_parameter_block words 35..39 (3B2D:FFDD..FFE5) as 1000*word/sum (0 if sum=0); save chunk 83."
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_005.c fn_159B9 sum loop and 1000*weight/idiv16 branch", "concrete saves: chunk83 == tuple(1000*w//sum) summing 1000 for Random World and Mars saves"]
+notes = "Observed values 8,8,8,8,8 -> 200 each; load-time recomputation confirmed across concrete saves."
+
+[[data]]
+id = "scenario_selector_word"
+name = "scenario_selector_word"
+module = "planet_state"
+kind = "word"
+linear = 0x5214E
+segment = 0x5169
+offset = 0x0ABE
+size = 2
+purpose = "Scene/scenario selector word (save chunk 23): 1 in a Random World save and 6 in a built-in Mars save; set to literal 2/6 in fn_0BEF5 scenario branches, cleared by load reader before chunk read, and read by many map/UI/simulation dispatch functions."
+confidence = "medium"
+evidence = ["concrete saves: Random World 1, Mars 6", "src/recomp/gen/recomp_003.c fn_0BEF5 writes 0xABE literals 2/6 and selected scenario values", "src/recomp/gen/recomp_019.c ovl24_2E550 writes 0 before load", "src/recomp/gen/recomp_001.c fn_04CA4/fn_05CA7/fn_0A03B compare 0xABE against 1..5"]
+notes = "Value 6 is outside several tested 1..5 comparisons; full enum mapping for all built-in scenarios is not documented yet."
+
+[[data]]
+id = "world_dirty_flag"
+name = "world_dirty_flag"
+module = "planet_state"
+kind = "byte"
+linear = 0x52A1E
+segment = 0x5169
+offset = 0x138E
+size = 1
+purpose = "Unsaved-planet / dirty-state flag at DGROUP:138E: tested by new_planet_start_flow fn_0BEF5 before prompting to save/discard, set to 0 before starting a scenario and cleared by save_planet_writer on successful save."
+confidence = "medium"
+evidence = ["src/recomp/gen/recomp_019.c ovl24_2E747 clears es:[0x138E] (ES=DS:C792=5169) after successful write", "src/recomp/gen/recomp_003.c fn_0BEF5 tests byte ds:[C56E]->es:[0x138E] and clears it before scenario setup", "src/recomp/gen/recomp_019.c ovl24_2E550 checks byte es:[0x138E] in copy-protection/unsaved prompt path"]
+notes = "Not part of the .pla chunk table; runtime-only dirty state cleared on save/new-planet."
+
 # ---------------------------------------------------------------------------
 # Host hook points (existing runtime/HAL boundaries; not lifted functions)
 # ---------------------------------------------------------------------------
@@ -2475,21 +2826,37 @@ notes = "Runs before window/platform/guest boot; clear [CFG]/[OVL]/[RES] errors 
 extension = ".pla"
 complete_size_bytes = 40987
 chunk_count = 99
-write_path = "guest INT 21h create/open/write via lifted save code; runtime fh table uses unbuffered writes and closes all handles at guest termination so the tail bytes survive."
+table_records = 100
+header_size_bytes = 128
+header_segment = 0x5169
+header_offset = 0x6B5C
+header_linear = 0x581EC
+header_signature_offset = 0x41
+header_signature = "CITYMCRP"
+planet_name_offset = 0x02
+planet_name_bytes = 22
+table_segment = 0x5169
+table_offset = 0x6BDC
+table_linear = 0x5826C
+table_record_bytes = 8
+zero_length_chunk_ids = [32]
+writer_function = "save_planet_writer"
+loader_function = "load_planet_reader"
+write_path = "guest INT 21h create/open/write via lifted ovl24_2E747; runtime fh table uses unbuffered writes and closes all handles at guest termination so the tail bytes survive."
 snapshot_format = "PCX 5/1bpp planar 4 planes, EGA 16-colour header palette; in-game one-file path writes 1024x512 (151,560 bytes); four-file path writes 512x256 snap1a..d.pcx quadrants."
-confidence = "high for size/chunk count/PCX shape; chunk/field semantics still open"
-evidence = ["AGENTS.md save files key facts", "docs/STATUS.md Save Planet/Save As/Snapshot", "docs/PLAYTEST.md save_load_attempts/save_as/snapshot scenarios", "docs/TESTING.md read-only game directory/delete isolation"]
-notes = "The main save/load serializer functions have not yet been isolated by name; this step records the verified file contract and the helper entry points cataloged above, and leaves chunk/field mapping to the future Guest ABI/save-state contract task."
+confidence = "high for size/table/header/PCX shape and writer/loader/snapshot function entries; parameter block offsets/relations verified; many scalar simulation field meanings still unknown"
+evidence = ["AGENTS.md save files key facts", "docs/SAVE_FORMAT.md sections 1-5", "docs/PLAYTEST.md save_load_attempts/save_as/snapshot scenarios", "docs/TESTING.md read-only game directory/delete isolation", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550/ovl25_2E5E3/ovl25_2E70C/ovl25_2F000"]
+notes = "Writer/loader/snapshot entries are now curated above (save_planet_writer/load_planet_reader/ovl25 snapshot functions); planet_parameter_block and its load-time mirrors are documented in docs/GUEST_ABI.md and docs/SAVE_FORMAT.md; tools/check_symbols.py validates these constants against tools/save_format.py."
 
 # ---------------------------------------------------------------------------
 # Open questions / intentionally uncurated high-value items
 # ---------------------------------------------------------------------------
 
 [[open_questions]]
-id = "save_load_serializer"
-question = "Which lifted functions serialize the 99 chunks / 40,987-byte .pla save and parse Load Planet? Required for Phase 6.1 Guest ABI/save-state contract."
-evidence = ["AGENTS.md save files", "docs/PLAYTEST.md save_load_attempts"]
-next_step = "Trace Save Planet/Load Planet from recomp_enter and file trace around fn_26666/fn_26676/fn_122BB; add function entries with chunk boundaries and field meanings."
+id = "save_chunk_field_semantics"
+question = "Most scalar/array save chunk field meanings (especially chunks 1..9 grids, chunks 11/24-99 scalar state) are still unclassified beyond their addresses, access sites and observed cross-save differences."
+evidence = ["docs/SAVE_FORMAT.md chunk field meanings", "docs/GUEST_ABI.md planet/UI/save state layout", "concrete Random World and Mars saves in work/"]
+next_step = "Pair each field with a simulation/tool read/write trace or differential run (e.g. seeded long simulation, climate/biology/civ actions) before assigning semantic names; do not infer from zero bytes."
 
 [[open_questions]]
 id = "ui_unmapped_seeds"
@@ -2499,9 +2866,9 @@ next_step = "Inspect generated bodies/traces per scenario before assigning seman
 
 [[open_questions]]
 id = "planet_state_layout"
-question = "Planet/UI/save in-memory state layout (planet struct, map, climate/biology/civ fields) is not yet mapped to DGROUP/overlay globals."
-evidence = ["docs/ROADMAP.md Phase 6.1 Guest ABI and save/state contract", "docs/ANATOMY.md DGROUP notes"]
-next_step = "Derive from save chunk layout and calls into SIM.OVL/MAP.OVL after serializer isolation; document in docs/GUEST_ABI.md."
+question = "Full planet/UI/simulation in-memory state layout (grids, climate/biology/civ fields, UI widget structs) is not yet mapped; only the save-state segments, table/header, planet parameter block and load-time mirrors are documented."
+evidence = ["docs/ROADMAP.md Phase 6.1 Guest ABI and save/state contract", "docs/GUEST_ABI.md planet/UI/save state layout", "docs/SAVE_FORMAT.md"]
+next_step = "Continue from the documented 3B2D parameter block/mirrors into the 3B2D grid arrays and UI state via traced simulation ticks/tools; keep unclassified fields explicitly unknown."
 
 [[open_questions]]
 id = "overlay_manager_internals"

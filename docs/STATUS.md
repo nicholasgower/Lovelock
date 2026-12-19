@@ -114,11 +114,15 @@ showed the "no-op" left controls are expected on the no-game screen).
   (no-game terrain is randomized; static chrome is exact apart from cursor and
   real-time year-digit overlays, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
-  (~88 of 1,387 lifted functions) and still lacks planet/UI/save in-memory state
-  layouts and the 99-chunk `.pla` serializer/field mapping; emitted symbol
-  metadata is in place (`recomp_symbols.h/.c`), but the opt-in
-  `enhancements.c/.h` hook layer, pilot off-by-default enhancements and
-  remaining generated drift checks are unimplemented.
+  (100 of 1,552 lifted functions + 40 data/global entries + 22 host hooks in 11
+  modules); save/load/snapshot functions, `.pla` header/table anchors, planet
+  parameter block (`3B2D:FF97`) and load-time derived mirrors (chunks 82/83)
+  are documented and validated, but most scalar/grid chunk fields and full
+  climate/biology/civ/UI state layouts remain unclassified.  Emitted symbol
+  metadata (`recomp_symbols.h/.c`) and save-format/docs-reference drift checks
+  in `tools/check_symbols.py` + `--selftest` are in place; the opt-in
+  `enhancements.c/.h` hook layer and pilot off-by-default enhancements remain
+  unimplemented.
 - Public CI cannot lift/build/smoke without user-supplied game files.  Hosted
   `repo-hygiene.yml` runs game-free syntax, lift-table/video selftests, audit
   and packaging dry run; `scripts/verify_release.ps1`,

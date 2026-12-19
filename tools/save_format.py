@@ -72,6 +72,68 @@ CHUNKS: tuple[tuple[int, int, int, int], ...] = (
     (0x5169, 0x0D04, 1, 4), (0x5169, 0x0D08, 1, 1), (0x4B2D, 0x1F2B, 1, 2), (0x3B2D, 0xE731, 576, 2),
 )
 
+# Verified chunk roles (see docs/SAVE_FORMAT.md and docs/GUEST_ABI.md).
+# Chunks not listed here are intentionally unclassified: only their source
+# address/count/elem_size and any concrete-save observations are documented.
+CHUNK_ROLES: dict[int, str] = {
+    0: "128-byte header template: name at +0x02..+0x17, CITYMCRP signature at +0x41",
+    10: "40-word planet parameter block (3B2D:FF97..FFE6); feeds fn_159B9 runtime mirrors",
+    12: "byte (3B2D:5EC6) cleared to 0 by load reader and new-planet setup",
+    23: "scenario selector word (5169:0ABE; Random World=1, Mars=6 observed; full enum unknown)",
+    32: "zero-length table record (count=2, elem_size=0); occupies no file bytes",
+    82: "derived 5-word mirror = 2 * chunk 10 words 30..34 (3B2D:EC6D..EC77)",
+    83: "derived 5-word per-mille mirror of chunk 10 words 35..39 (3B2D:EC61..EC6B)",
+    93: "dword at 5169:0CF8 written by scenario_state_init fn_03D4C from scenario arg",
+    94: "dword at 5169:0CFC written by scenario_state_init fn_03D4C from scenario arg",
+}
+
+
+def check_derived_relations(data: bytes, layout: list[dict]) -> list[dict]:
+    """Check verified derived-mirror relations between body chunks.
+
+    Returns a list of {name, ok, expected, actual} entries.  These are
+    warnings rather than hard failures because a save captured mid-update or
+    an external edit could legitimately break a relation; the game recomputes
+    them on load via fn_159B9.
+    """
+    by_id = {c["id"]: c for c in layout}
+    out: list[dict] = []
+    if not (10 in by_id and 82 in by_id and 83 in by_id):
+        return out
+    total = sum(c["size"] for c in layout)
+    if len(data) < total:
+        return out
+
+    def words(cid: int) -> tuple[int, ...]:
+        c = by_id[cid]
+        start = c["file_offset"]
+        size = c["size"]
+        blob = data[start:start + size]
+        return tuple(int.from_bytes(blob[i:i + 2], "little")
+                     for i in range(0, size - (size % 2), 2))
+
+    w10 = words(10)
+    if len(w10) >= 40:
+        exp82 = tuple((2 * w10[30 + i]) & 0xFFFF for i in range(5))
+        act82 = words(82)
+        out.append({
+            "name": "chunk82 == 2*chunk10_words30..34",
+            "ok": act82 == exp82,
+            "expected": list(exp82),
+            "actual": list(act82),
+        })
+        weights = w10[35:40]
+        s = sum(weights)
+        exp83 = tuple((1000 * w // s) & 0xFFFF for w in weights) if s else (0,) * 5
+        act83 = words(83)
+        out.append({
+            "name": "chunk83 == permille(chunk10_words35..39)",
+            "ok": act83 == exp83,
+            "expected": list(exp83),
+            "actual": list(act83),
+        })
+    return out
+
 
 def _u16le(buf: bytes | bytearray, off: int) -> int:
     return int.from_bytes(buf[off:off + 2], "little")
@@ -208,9 +270,17 @@ def validate_save(data: bytes, *, exe_path: Path | None = None,
         blob = data[start:end] if end <= len(data) else b""
         chunks_info.append({
             **c,
+            "role": CHUNK_ROLES.get(c["id"]),
             "nonzero_bytes": sum(1 for b in blob if b),
             "first_hex": blob[:min(16, len(blob))].hex(),
         })
+    relations = check_derived_relations(data, layout)
+    for rel in relations:
+        if not rel["ok"]:
+            warnings.append(
+                f"derived state relation mismatch: {rel['name']} "
+                f"(expected {rel['expected']}, got {rel['actual']})"
+            )
     return {
         "ok": not errors,
         "errors": errors,
@@ -219,6 +289,7 @@ def validate_save(data: bytes, *, exe_path: Path | None = None,
         "expected_size": total,
         "header": header_info,
         "chunks": chunks_info,
+        "derived_relations": relations,
     }
 
 
@@ -338,6 +409,22 @@ def _print_save_report(path: Path, result: dict, dump_chunks: list[int]) -> None
                   f"source={c['source']} linear=0x{c['linear']:05X} "
                   f"{c['count']}x{c['elem_size']} nonzero={c['nonzero_bytes']} "
                   f"first={c['first_hex'] or '-'}")
+            if c.get("role"):
+                print(f"    role: {c['role']}")
+    for rel in result.get("derived_relations", []):
+        print(f"  derived relation: {rel['name']} -> {'OK' if rel['ok'] else 'MISMATCH'} "
+              f"(expected={rel['expected']} actual={rel['actual']})")
+
+
+def _print_fields() -> None:
+    print("Verified chunk roles (other chunks intentionally unclassified):")
+    for idx in sorted(CHUNK_ROLES):
+        seg, off, count, elem = CHUNKS[idx]
+        print(f"  {idx:3d}  {seg:04X}:{off:04X}  {count}x{elem}  "
+              f"{CHUNK_ROLES[idx]}")
+    print("Verified derived relations:")
+    print("  chunk 82 == 2 * chunk10 words 30..34 (3B2D:FFD3..FFDB)")
+    print("  chunk 83 == permille(chunk 10 words 35..39) (3B2D:FFDD..FFE5)")
 
 
 def _print_pcx_report(result: dict) -> None:
@@ -397,6 +484,34 @@ def _selftest() -> int:
     bad[2:2 + HEADER_NAME_LEN] = b"A" * HEADER_NAME_LEN
     assert not validate_save(bytes(bad))["ok"], "unterminated name should fail"
 
+    # Derived mirror relations: synthetic parameter block + derived chunks.
+    rel_save = bytearray(save)
+    by_id = {c["id"]: c for c in layout}
+    c10 = by_id[10]["file_offset"]
+    c82 = by_id[82]["file_offset"]
+    c83 = by_id[83]["file_offset"]
+    w10 = [0] * 40
+    for i, v in enumerate((3, 2, 1, 0, 0)):
+        w10[30 + i] = v
+    for i in range(5):
+        w10[35 + i] = 4
+    for i, v in enumerate(w10):
+        rel_save[c10 + 2 * i:c10 + 2 * i + 2] = v.to_bytes(2, "little")
+    for i, v in enumerate((6, 4, 2, 0, 0)):
+        rel_save[c82 + 2 * i:c82 + 2 * i + 2] = v.to_bytes(2, "little")
+    for i in range(5):
+        rel_save[c83 + 2 * i:c83 + 2 * i + 2] = (200).to_bytes(2, "little")
+    rel_ok = validate_save(bytes(rel_save))
+    assert rel_ok["ok"] and all(r["ok"] for r in rel_ok["derived_relations"]), rel_ok
+    rel_bad = bytearray(rel_save)
+    rel_bad[c82] ^= 0x01
+    rel_res = validate_save(bytes(rel_bad))
+    assert rel_res["ok"], rel_res
+    assert not rel_res["derived_relations"][0]["ok"], rel_res["derived_relations"]
+    assert any("derived state relation mismatch" in w for w in rel_res["warnings"])
+    assert set(CHUNK_ROLES) <= set(range(len(CHUNKS))), "CHUNK_ROLES id out of range"
+    assert set(CHUNK_ROLES) >= {0, 10, 82, 83, 93, 94}
+
     # Synthetic 512x256 1bpp 4-plane PCX, bpl=64, all zeros (2 x RLE run of 32).
     pcx_hdr = bytearray(128)
     pcx_hdr[0] = 0x0A
@@ -428,14 +543,19 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--json", action="store_true", help="emit machine-readable JSON")
     ap.add_argument("--pcx", action="append", type=Path, default=[], metavar="FILE",
                     help="validate a SimEarth snapshot PCX file (repeatable)")
+    ap.add_argument("--fields", action="store_true",
+                    help="print verified chunk field roles and derived relations")
     ap.add_argument("--selftest", action="store_true", help="run game-free self-tests")
     args = ap.parse_args(argv)
 
     if args.selftest:
         return _selftest()
+    if args.fields and not args.save and not args.pcx:
+        _print_fields()
+        return 0
 
     if not args.save and not args.pcx:
-        ap.error("provide a .pla save path, --pcx FILE, or --selftest")
+        ap.error("provide a .pla save path, --pcx FILE, --fields, or --selftest")
 
     rc = 0
     if args.save:

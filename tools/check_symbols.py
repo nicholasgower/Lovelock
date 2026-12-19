@@ -765,12 +765,166 @@ def check_generated_metadata(gen_dir: Path, plan: dict, root: Path) -> tuple[lis
     }
 
 
+def check_save_contract(catalog: dict) -> tuple[list[str], dict]:
+    """Cross-check catalog save_format/data entries against tools/save_format.py."""
+    errors: list[str] = []
+
+    def err(msg: str) -> None:
+        errors.append(msg)
+
+    try:
+        import save_format as sf  # type: ignore
+    except Exception as exc:  # pragma: no cover - import failure is a real drift
+        return [f"could not import tools/save_format.py: {exc}"], {"save_contract_checks": 0}
+
+    contract = catalog.get("save_format")
+    if not isinstance(contract, dict):
+        return ["catalog has no [save_format] section to cross-check"], {"save_contract_checks": 0}
+
+    checks = 0
+
+    def eq(label: str, actual, expected) -> None:
+        nonlocal checks
+        checks += 1
+        if actual != expected:
+            err(f"save contract drift: {label}: catalog/helper {actual!r} != expected {expected!r}")
+
+    table = list(sf.CHUNKS)
+    total = sum(c * e for _seg, _off, c, e in table)
+    zero_ids = [i for i, (_s, _o, c, e) in enumerate(table) if c * e == 0]
+    eq("save_format.py total", total, sf.EXPECTED_SIZE)
+    eq("complete_size_bytes", contract.get("complete_size_bytes"), sf.EXPECTED_SIZE)
+    eq("chunk_count (body records after header)", contract.get("chunk_count"), len(table) - 1)
+    eq("table_records", contract.get("table_records"), len(table))
+    eq("table_record_bytes", contract.get("table_record_bytes"), 8)
+    eq("zero_length_chunk_ids", contract.get("zero_length_chunk_ids"), zero_ids)
+    eq("header_size_bytes", contract.get("header_size_bytes"), sf.HEADER_SIZE)
+    eq("header_segment", contract.get("header_segment"), sf.DGROUP_SEG)
+    eq("header_offset", contract.get("header_offset"), sf.HEADER_DGROUP_OFF)
+    eq("header_linear", contract.get("header_linear"), sf.DGROUP_LIN + sf.HEADER_DGROUP_OFF)
+    eq("header_signature_offset", contract.get("header_signature_offset"), sf.HEADER_SIGNATURE_OFF)
+    eq("header_signature", contract.get("header_signature"),
+       sf.HEADER_SIGNATURE.decode("ascii"))
+    eq("planet_name_offset", contract.get("planet_name_offset"), sf.HEADER_NAME_OFF)
+    eq("planet_name_bytes", contract.get("planet_name_bytes"), sf.HEADER_NAME_LEN)
+    eq("table_segment", contract.get("table_segment"), sf.DGROUP_SEG)
+    eq("table_offset", contract.get("table_offset"), sf.TABLE_DGROUP_OFF)
+    eq("table_linear", contract.get("table_linear"), sf.DGROUP_LIN + sf.TABLE_DGROUP_OFF)
+    eq("first table record", table[0], (sf.DGROUP_SEG, sf.HEADER_DGROUP_OFF, 128, 1))
+    eq("header template size", contract.get("header_size_bytes"), len(table) and 128)
+    checks += 1
+    if not table:
+        err("save_format.py CHUNKS table is empty")
+
+    data_by_id = {d.get("id"): d for d in catalog.get("data", []) if isinstance(d, dict)}
+    fn_ids = {f.get("id") for f in catalog.get("functions", []) if isinstance(f, dict)}
+    for field, fid in (("writer_function", contract.get("writer_function")),
+                       ("loader_function", contract.get("loader_function"))):
+        checks += 1
+        if fid not in fn_ids:
+            err(f"save contract drift: save_format.{field} '{fid}' is not a catalog function")
+
+    header_entry = data_by_id.get("save_header_template")
+    if header_entry is None:
+        err("save contract drift: catalog missing data entry 'save_header_template'")
+    else:
+        eq("save_header_template linear", header_entry.get("linear"),
+           sf.DGROUP_LIN + sf.HEADER_DGROUP_OFF)
+        eq("save_header_template segment", header_entry.get("segment"), sf.DGROUP_SEG)
+        eq("save_header_template offset", header_entry.get("offset"), sf.HEADER_DGROUP_OFF)
+        eq("save_header_template size", header_entry.get("size"), sf.HEADER_SIZE)
+
+    table_entry = data_by_id.get("save_chunk_table")
+    if table_entry is None:
+        err("save contract drift: catalog missing data entry 'save_chunk_table'")
+    else:
+        eq("save_chunk_table linear", table_entry.get("linear"),
+           sf.DGROUP_LIN + sf.TABLE_DGROUP_OFF)
+        eq("save_chunk_table segment", table_entry.get("segment"), sf.DGROUP_SEG)
+        eq("save_chunk_table offset", table_entry.get("offset"), sf.TABLE_DGROUP_OFF)
+        eq("save_chunk_table size", table_entry.get("size"), len(table) * 8)
+        eq("save_chunk_table count", table_entry.get("count"), len(table))
+
+    return errors, {"save_contract_checks": checks}
+
+
+def check_doc_refs(catalog: dict, root: Path) -> tuple[list[str], dict]:
+    """Lightweight drift checks for docs/MODULES.md and evidence doc paths."""
+    errors: list[str] = []
+    stats = {"doc_ids_checked": 0}
+
+    docs_path = root / "docs" / "MODULES.md"
+    if not docs_path.is_file():
+        errors.append(f"docs drift: missing {docs_path}")
+        return errors, stats
+    text = docs_path.read_text(encoding="utf-8", errors="replace")
+    for section in ("functions", "data"):
+        for entry in catalog.get(section, []):
+            if not isinstance(entry, dict):
+                continue
+            sid = entry.get("id")
+            if not isinstance(sid, str) or not sid:
+                continue
+            stats["doc_ids_checked"] += 1
+            if f"`{sid}`" not in text:
+                errors.append(
+                    f"docs drift: catalog {section} id '{sid}' is not referenced "
+                    "as a backticked id in docs/MODULES.md"
+                )
+    for mod in catalog.get("modules", []):
+        mid = mod.get("id") if isinstance(mod, dict) else None
+        if isinstance(mid, str) and mid:
+            stats["doc_ids_checked"] += 1
+            if f"`{mid}`" not in text:
+                errors.append(
+                    f"docs drift: catalog module id '{mid}' is not referenced in docs/MODULES.md"
+                )
+
+    for section in ("functions", "data", "host_hooks"):
+        for entry in catalog.get(section, []):
+            if not isinstance(entry, dict):
+                continue
+            sid = entry.get("id", "?")
+            for ev in entry.get("evidence", []):
+                if not isinstance(ev, str):
+                    continue
+                for path_s in re.findall(r"docs/[A-Za-z0-9_./-]+\.md", ev):
+                    stats_docs = root / path_s
+                    if not stats_docs.is_file():
+                        errors.append(
+                            f"docs drift: {section} '{sid}' evidence references "
+                            f"missing document {path_s}"
+                        )
+    return errors, stats
+
+
 _SYNTHETIC_CATALOG = r'''
 schema = 1
 title = "Synthetic symbol metadata selftest"
 baseline = "selftest"
 lift_report = "lift_report.txt"
 checker = "tools/check_symbols.py"
+
+[save_format]
+extension = ".pla"
+complete_size_bytes = 40987
+chunk_count = 99
+table_records = 100
+header_size_bytes = 128
+header_segment = 0x5169
+header_offset = 0x6B5C
+header_linear = 0x581EC
+header_signature_offset = 0x41
+header_signature = "CITYMCRP"
+planet_name_offset = 0x02
+planet_name_bytes = 22
+table_segment = 0x5169
+table_offset = 0x6BDC
+table_linear = 0x5826C
+table_record_bytes = 8
+zero_length_chunk_ids = [32]
+writer_function = "mz_entry"
+loader_function = "mz_entry"
 
 [meta]
 catalog_date = "2026-12-18"
@@ -860,6 +1014,36 @@ stride = 16
 purpose = "Synthetic descriptor table."
 confidence = "high"
 evidence = ["selftest"]
+
+[[data]]
+id = "save_header_template"
+name = "save_header_template"
+module = "startup"
+kind = "structure"
+linear = 0x581EC
+segment = 0x5169
+offset = 0x6B5C
+size = 128
+purpose = "Synthetic save header template."
+confidence = "high"
+evidence = ["selftest"]
+
+[[data]]
+id = "save_chunk_table"
+name = "save_chunk_table"
+module = "startup"
+kind = "table"
+linear = 0x5826C
+segment = 0x5169
+offset = 0x6BDC
+size = 0x320
+count = 100
+stride = 8
+purpose = "Synthetic save chunk table."
+confidence = "high"
+evidence = ["selftest"]
+
+
 
 [[host_hooks]]
 id = "host_recomp_enter"
@@ -1033,6 +1217,50 @@ def run_selftest() -> int:
                    rc == 1 and "SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME" in out,
                    f"rc={rc} out={out}")
 
+        # 10-12. Save contract drift checks against tools/save_format.py.
+        import copy
+        base_cat = load_catalog(catalog)
+        errs, stats = check_save_contract(base_cat)
+        expect("save_contract_clean", not errs and stats["save_contract_checks"] > 0,
+               f"errs={errs} stats={stats}")
+        bad = copy.deepcopy(base_cat)
+        bad["save_format"]["complete_size_bytes"] = 40988
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_size_drift",
+               any("complete_size_bytes" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["save_format"]["table_offset"] = 0x6BDE
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_table_offset_drift",
+               any("table_offset" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["data"] = [d for d in bad["data"] if d.get("id") != "save_chunk_table"]
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_missing_data",
+               any("save_chunk_table" in e for e in errs), f"errs={errs}")
+
+        # 13-14. Docs reference drift checks (synthetic doc in temp dir).
+        docroot = Path(td) / "doc_root"
+        (docroot / "docs").mkdir(parents=True)
+        doc_text = "\n".join(
+            [f"`{m['id']}`" for m in base_cat.get("modules", [])]
+            + [f"`{e['id']}`" for e in base_cat.get("functions", [])]
+            + [f"`{e['id']}`" for e in base_cat.get("data", [])]
+        )
+        md = docroot / "docs" / "MODULES.md"
+        md.write_text(doc_text, encoding="utf-8")
+        errs, stats = check_doc_refs(base_cat, docroot)
+        expect("doc_refs_clean", not errs and stats["doc_ids_checked"] > 0,
+               f"errs={errs} stats={stats}")
+        md.write_text(doc_text.replace("`mz_entry`", "`mz_entry_renamed`"), encoding="utf-8")
+        errs, _ = check_doc_refs(base_cat, docroot)
+        expect("doc_refs_missing_id", any("mz_entry" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["functions"][0]["evidence"] = ["docs/NO_SUCH_DOC.md section 1"]
+        errs, _ = check_doc_refs(bad, docroot)
+        expect("doc_refs_missing_evidence_doc",
+               any("docs/NO_SUCH_DOC.md" in e for e in errs), f"errs={errs}")
+
     if failures:
         print(f"check_symbols selftest: FAILED ({len(failures)}/{cases})", file=sys.stderr)
         for f in failures:
@@ -1088,6 +1316,12 @@ def main(argv: list[str]) -> int:
             meta_errors, meta_stats = check_generated_metadata(args.gen, plan, ROOT)
             errors.extend(meta_errors)
             stats.update(meta_stats)
+    save_errors, save_stats = check_save_contract(catalog)
+    doc_errors, doc_stats = check_doc_refs(catalog, ROOT)
+    errors.extend(save_errors)
+    errors.extend(doc_errors)
+    stats.update(save_stats)
+    stats.update(doc_stats)
 
     if errors:
         print(f"check_symbols: FAILED ({len(errors)} error(s))", file=sys.stderr)
@@ -1120,6 +1354,10 @@ def main(argv: list[str]) -> int:
             f"{stats['metadata_modules']} modules (recomp_symbols.h/.c); "
             f"{stats['runtime_symbol_refs']} runtime SIMEARTH_SYM_* references resolved; "
             f"{stats['required_runtime_refs']} required runtime refs"
+        )
+        print(
+            f"  drift checks: save_format contract checks={stats.get('save_contract_checks', 0)}; "
+            f"docs/MODULES.md ids/evidence checked={stats.get('doc_ids_checked', 0)}"
         )
     return 0
 
