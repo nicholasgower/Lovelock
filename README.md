@@ -156,7 +156,7 @@ py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\audio_test.py
 py -3.14 tools\save_format.py --selftest
-py -3.14 tools\conformance.py run --scenario all   # Windows + DOSBox 0.74-3
+py -3.14 tools\conformance.py run --scenario all --check  # Windows + DOSBox 0.74-3; static-chrome gate
 ```
 
 See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`, `docs/TESTING.md`,
@@ -187,7 +187,7 @@ Version `0.3.0` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
 verification script for local checkouts with user-supplied game files:
 
 ```powershell
-# lift -> Release build -> repo audit -> headless smoke (+ optional full tests)
+# lift -> symbol check -> Release build -> repo audit -> headless smoke (+ optional full tests)
 powershell -ExecutionPolicy Bypass -File scripts\verify_release.ps1 `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 # same via environment variable
@@ -202,8 +202,9 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 Release artifacts contain only tracked project source/docs/tooling (no game
 data, generated `src/recomp/gen`, `work/`, build outputs or compiled binaries),
 because game files and lifted output are derivative/user-supplied.  GitHub
-hosted CI (`repo-hygiene.yml`) runs game-free syntax/audit/unit/selftest and a
-packaging dry run; full lift/build/smoke verification runs locally or through
+hosted CI (`repo-hygiene.yml`) runs game-free Python/PowerShell syntax,
+lift-table/video/runtime selftests, `save_format.py --selftest`, audit and a
+packaging dry run; full lift/check_symbols/build/smoke verification runs locally or through
 the manual self-hosted workflow `.github/workflows/release-verify-selfhosted.yml`
 with a game dir on the runner.  Fresh-clone steps, versioning/tagging,
 artifact contents, the release checklist and hosted-CI limitations are in
@@ -263,7 +264,7 @@ SimEarthRecomp/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
     check_symbols.py       validate curated catalog against generated lift output
     smoke_test.py          scripted headless boot/snapshot smoke test
-    playtest.py            18-scenario parallel scripted UI/planets/modes/save/snapshot/IRQ/quit suite
+    playtest.py            19-scenario parallel scripted UI/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
@@ -280,7 +281,7 @@ SimEarthRecomp/
     save_format.py         read-only .pla/.pcx validator/inspector (+ selftest)
   scripts/
     build.ps1              MSVC command-line build (Release optional)
-    verify_release.ps1     lift/build/audit/smoke (+full/desktop tests/package) gate
+    verify_release.ps1     lift/check_symbols/build/audit/smoke (+full/desktop tests/package) gate
     package_release.ps1    clean source-only release zip + sha256 + manifest
   src/
     main.c                 host harness, scripted input, watchdog/snapshots

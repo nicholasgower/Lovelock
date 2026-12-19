@@ -70,8 +70,12 @@ powershell -ExecutionPolicy Bypass -File scripts\verify_release.ps1
 
 # Manual steps (equivalent to README):
 py -3.14 tools\lift_simearth.py --game-dir "C:\path\to\SimEarth"
+py -3.14 tools\check_symbols.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py --game-dir "C:\path\to\SimEarth"
+py -3.14 tools\save_format.py --selftest
+py -3.14 tools\run_video_selftest.py
+py -3.14 tools\run_runtime_selftest.py
 ```
 
 Then run the game:
@@ -89,34 +93,65 @@ On Linux/WSL2 use CMake as documented in `README.md`, and run
 checkout and user-supplied game directory:
 
 1. **Preflight** — validates the game directory and required files, Python
-   plus `capstone`/`unicorn` when lifting, pcrecomp checkout, and repo scripts.
+   plus `capstone`/`unicorn` when lifting, pcrecomp checkout, repo scripts and
+   test tooling, without modifying the game directory.
 2. **Lift** — `tools/lift_simearth.py --game-dir <dir> --report
    work/release/lift_report.txt`; fails on lift errors and confirms generated
    files exist.  The tracked `analysis/lift_report.txt` is left untouched; if
-   the fresh report differs, the script prints a note.
-3. **Build** — `scripts\build.ps1 -Release`.
-4. **Audit** — pcrecomp's `tools/audit_repo.py .`; fails unless tracked files,
+   the fresh report differs, the script prints a note.  Current baseline: 1,551
+   functions (1,252 resident + 299 overlay), 21 chunks, 78 overlay thunks, 5
+   unresolved dynamic far stubs, 0 lift errors.
+3. **Symbol catalog check** — `tools/check_symbols.py` validates
+   `analysis/semantic_symbols.toml` against the generated dispatch
+   tables/prototypes in `src/recomp/gen/` and the lift report (fresh
+   `work/release/lift_report.txt` after a lift, otherwise tracked
+   `analysis/lift_report.txt`).  A mismatch fails the gate (exit 1).  With
+   `--exe` or `--skip-lift` when generated lift metadata is absent, the step
+   is skipped with a clear message and summary `SKIP` line (exit 2 from the
+   checker means missing generated inputs).
+4. **Build** — `scripts\build.ps1 -Release`.
+5. **Audit** — pcrecomp's `tools/audit_repo.py .`; fails unless tracked files,
    history and generated/uploaded paths are clean.
-5. **Smoke** — `tools/smoke_test.py` (headless 640x350 EGA snapshot, zero
+6. **Smoke** — `tools/smoke_test.py` (headless 640x350 EGA snapshot, zero
    misses/unhandled services, `SMOKE OK`).
-6. Optional **full headless tests** (`--full-tests`):
-   `test_lift_tables.py`, `run_video_selftest.py`, `run_runtime_selftest.py`,
-   `audio_test.py`, `mode_test.py`, `error_config_test.py`, `playtest.py`
-   (19 scenarios).
-7. Optional **desktop tests** (`--desktop-tests`): `real_mouse_smoke.py`,
-   `real_window_smoke.py`, `conformance.py run --scenario all` (interactive
-   Windows desktop and DOSBox 0.74-3 required).
-8. Optional **package** (`--package`): runs `scripts/package_release.ps1` to
+7. Optional **full headless tests** (`--full-tests`), in order:
+   `save_format.py --selftest` (game-free save/PCX table selftest),
+   `test_lift_tables.py`, `run_video_selftest.py` (176 checks),
+   `run_runtime_selftest.py` (502 game-free DOS/BIOS/mouse/video/timer
+   checks), `audio_test.py` (18 live cases + 44 offline synthesis/scheduler
+   checks), `mode_test.py`, `error_config_test.py` (72 cases), and
+   `playtest.py` (19 scenarios).
+8. Optional **desktop tests** (`--desktop-tests`): `real_mouse_smoke.py`,
+   `real_window_smoke.py`, `conformance.py run --scenario all --check`
+   (5 DOSBox scenarios; `--check` gates runtime issues, static-chrome exact
+   match >= 85%, and the deterministic Mars save differential/repeat-run
+   determinism; interactive Windows desktop and DOSBox 0.74-3 required).
+9. Optional **package** (`--package`): runs `scripts/package_release.ps1` to
    write the source-only zip under `out/release/`.
 
 Both `-GameDir`/`--game-dir` (and the other PowerShell `-Name` spellings) work.
 Useful options: `--exe PATH` verifies an existing executable (for example an
-MSYS2 SDL2 build) and skips lift/build; `--skip-lift` reuses `src/recomp/gen`;
+MSYS2 SDL2 build), skips lift/build, and skips the symbol check when generated
+lift metadata is absent; `--skip-lift` reuses `src/recomp/gen`;
 `--skip-build` reuses `build\simearth_recomp.exe`; `--python PATH` and
 `--pcrecomp DIR` override auto-detection; `--dry-run` prints the resolved plan
-and runs nothing.  Per-step logs are written under `work/release/logs/`
-(gitignored), and failures return a nonzero exit code with the failing step
-and log path.  Existing user files outside `work/release/` are not deleted.
+(including whether the symbol check will run or be skipped and why) and runs
+nothing.  Per-step logs are written under `work/release/logs/` (gitignored),
+and failures return a nonzero exit code with the failing step and log path.
+Existing user files outside `work/release/` are not deleted.
+
+Game-free checks can also be run directly without a game directory or lifted
+code:
+
+```powershell
+py -3.14 tools\save_format.py --selftest
+py -3.14 tools\run_video_selftest.py
+py -3.14 tools\run_runtime_selftest.py
+```
+
+The pcrecomp `test_lift_tables.py` unit test additionally needs a pcrecomp
+checkout on `PCRECOMP_HOME`/`PCRECOMP`; `check_symbols.py` needs the lifted
+`src/recomp/gen/` plus a lift report.
 
 ## Packaging script and artifact contents
 
@@ -152,8 +187,9 @@ workflow files.  Packaging validates that:
 - No archive entry is game data/executables (`*.exe`, `*.ovl`, `*.dat`,
   `*.ndx`, `*.win`, `*.cfg`, PCX/BMP saves, etc.), generated lifted output,
   `src/recomp/gen/`, `work/`, `build/`, `out/`, `dist/` or `game_data/`.
-- Required release files (including `docs/RELEASE.md`, scripts and workflows)
-  are present.
+- Required release files (including `docs/RELEASE.md`, scripts, workflows,
+  `analysis/semantic_symbols.toml`, `tools/check_symbols.py`,
+  `tools/save_format.py` and the game-free selftests) are present.
 - Existing output files are never overwritten unless `--force` is passed; even
   then only the three exact artifact paths are replaced.
 
@@ -175,6 +211,9 @@ nothing; `--verbose` lists the tracked files during a dry run.
   git push origin v0.3.0
   ```
 
+- Keep `CMakeLists.txt`/`CHANGELOG.md` at `0.3.0` while release-verification
+  and CI tooling changes are integrated; do not bump the version or create a
+  tag/release as part of tooling or docs work.
 - The current branch baseline has no `v0.3.0` tag and no public release
   artifact; creating one is a separate maintainer decision.
 
@@ -184,13 +223,26 @@ nothing; `--verbose` lists the tracked files during a dry run.
       `0.3.0`); docs/STATUS known limitations are current.
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
-- [ ] `py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .` reports
-      `CLEAN`.
-- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (lift, Release
-      build, audit, headless smoke) on a fresh clone or the worktree.
+- [ ] Game-free checks pass without game data or lifted code:
+      `py -3.14 tools\save_format.py --selftest` (`100 table records, 40987
+      bytes`), `py -3.14 tools\run_video_selftest.py` (176 checks),
+      `py -3.14 tools\run_runtime_selftest.py` (502 checks), and
+      `py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .`
+      reports `CLEAN`.  Hosted `repo-hygiene.yml` runs these plus Python/
+      PowerShell syntax, `test_lift_tables.py` and
+      `package_release.ps1 --dry-run`.
+- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (1,551-function
+      lift, `check_symbols.py` catalog check, Release build, audit, headless
+      smoke) on a fresh clone or the worktree.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
-      (recommended before a release; desktop tests additionally on an
-      interactive Windows desktop with DOSBox 0.74-3).
+      (`save_format.py --selftest`, `test_lift_tables.py`, 176 video selftest
+      checks, 502 runtime selftest checks, 18 live/44 offline `audio_test.py`
+      cases, `mode_test.py`, 72 `error_config_test.py` cases, 19-scenario
+      `playtest.py`).
+- [ ] `scripts\verify_release.ps1 --game-dir <dir> --desktop-tests` passes on
+      an interactive Windows desktop with DOSBox 0.74-3 (`real_mouse_smoke`,
+      `real_window_smoke`, and 5-scenario `conformance.py --check` with the
+      85% static-chrome gate plus Mars save differential/determinism).
 - [ ] `scripts\package_release.ps1 --dry-run` validates version and file list.
 - [ ] Build and package the source zip, check the `.sha256` and manifest, and
       inspect the zip listing for game data/generated files (the script also
@@ -206,13 +258,18 @@ nothing; `--verbose` lists the tracked files during a dry run.
 - **Hosted `repo-hygiene.yml`** (push/pull_request/workflow_dispatch, Ubuntu):
   Python syntax (`py_compile tools/*.py`), PowerShell parser check on
   `scripts/*.ps1`, pcrecomp lift-table unit test, game-free video HAL selftest,
-  pcrecomp `audit_repo.py .`, and `package_release.ps1 --dry-run`.  It uses no
-  game data and produces no binary.
+  runtime unit selftest, `save_format.py --selftest`, pcrecomp
+  `audit_repo.py .`, and `package_release.ps1 --dry-run`.  It uses no game
+  data, creates no lifted code (`src/recomp/gen` is absent, so
+  `check_symbols.py` is not run there) and produces no binary.
 - **Self-hosted `release-verify-selfhosted.yml`** (manual `workflow_dispatch`
   on `[self-hosted, windows]`): runs `scripts\verify_release.ps1` with a game
   directory on the runner supplied through the `game_dir` input or the runner's
   `SIMEARTH_DIR` environment variable, and pcrecomp via `pcrecomp_dir` or
-  `PCRECOMP_HOME`.  Optional inputs enable `--full-tests`, `--desktop-tests`
+  `PCRECOMP_HOME`.  `check_symbols.py` always runs after the lift; optional
+  inputs enable `--full-tests` (save-format selftest, lift-table test,
+  video/runtime selftests, audio, mode, error/config, 19-scenario playtest),
+  `--desktop-tests` (real-window smokes and 5-scenario conformance `--check`)
   and `--package`; when packaging is enabled the workflow uploads only the
   source zip/checksum/manifest from `out/release/`.  It uses no secrets and
   fails clearly if no game directory is available rather than faking success.
@@ -233,8 +290,13 @@ runner that owns a legal copy of the game.
 - Alternate display modes are smoke-tested but not fully playtested; Display
   Mode E / EGA mode 10h is the validated path, and the reference install lacks
   some alternate resource files.
-- Audio synthesis covers Sound Mode I (internal PC speaker) only; AdLib/Sound
-  Blaster/Covox/Tandy modes boot cleanly on port/ISR stubs but are silent.
+- Sound Modes A/B/C/T have approximate OPL2/AY/SN76489 synthesis (offline and
+  live port/ISR checks pass, 18 live/44 offline cases); exact chip timing,
+  rhythm mode and physical-hardware listening remain unverified.
+- Conformance passes the 85% static-chrome gate on all 5 scenarios (88.26-92.42%)
+  and the Mars save differential/determinism checks, while known static UI
+  divergences (inverted menu-bar/title colors, terrain caption overlay) are
+  documented in `docs/CONFORMANCE.md`.
 - Guest INT 09h keyboard input is dispatched cooperatively on the main thread
   at function entry and loop back-edges (not a separate preemptive CPU
   thread); INT 08h timer IRQ is dispatched the same way.
