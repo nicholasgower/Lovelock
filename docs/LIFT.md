@@ -31,11 +31,13 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   validated before any generated output is written; invalid/stale entries fail
   the lift with clear errors (override the catalog with `--catalog PATH`).
 - Current stats (`analysis/lift_report.txt`): overlays parsed: 29 (from 30
-  descriptor slots), thunks: 78; lifted functions: 1,252 resident + 299
-  overlay = 1,551 (21 chunks); symbol metadata: 140 symbols (100 functions + 40
+  descriptor slots), thunks: 78; lifted functions: 1,253 resident + 299
+  overlay = 1,552 (21 chunks); symbol metadata: 165 symbols (105 functions + 60
   data) in 11 modules; 4 unresolved dynamic stubs (3 far + 1 near); 0 lift errors.
-  This includes the Sound Mode C/T ISRs and the Windows -> Globe callback /
-  jump-table seeds (`2812B`, `27DA7`, `0E086`, plus `0E1B5` via closure).
+  This includes the Sound Mode C/T ISRs, the Windows -> Globe callback /
+  jump-table seeds (`2812B`, `27DA7`, `0E086`, plus `0E1B5` via closure), the
+  longer-simulation seed `03F10`, the disaster-palette seed `238F4`, and the
+  map/edit tail-jump fix below.
 
 Resident entries are the analyzer's prologue functions plus explicit seeds
 (`0x2A0EF` entry, `0x24456` CRT startup, `0x2A132` overlay-manager init,
@@ -91,7 +93,7 @@ functions.
    dispatch to `seg:FFFF` and a spurious miss (`0x3443F`).  `recomp_dispatch`
    now treats `off == 0xFFFF` as the sentinel return and ignores it.
 
-6. **Overlay switch jump tables: data base, partial bounds, decoded arms.**
+5. **Overlay switch jump tables: data base, partial bounds, decoded arms.**
    `jump_tables` originally indexed table bytes as `data[cs*16 + disp + ...]`
    even when `data` was an overlay code slice whose byte 0 is at
    `ovl["base_linear"]`, so overlay switch tables were never discovered.  It
@@ -104,13 +106,13 @@ functions.
    switch dispatches into internal `switch (_t)` cases and fixed the stack
    overflows when starting Aquarium/Stag Nation/Daisyworld/etc.
 
-5. **Promoted entries and `flow_end` reach.**
+6. **Promoted entries and `flow_end` reach.**
    `flow_end` follows relative branches with signed slice-relative targets and
    stops only at a real terminator no branch jumps past.  Branches that land
    exactly after a `retf` are included (needed for functions whose tail block
    follows an epilogue).
 
-6. **Tail relative branches and jump-table arms outside `valid_addrs`.**
+7. **Tail relative branches and jump-table arms outside `valid_addrs`.**
    Conditional branches/loops (and near jumps) whose target is outside a
    function's linear slice, and switch jump-table arms after embedded table
    bytes, are emitted as `recomp_dispatch`.  The closure now promotes those
@@ -118,7 +120,7 @@ functions.
    `2812B`/`27DA7` in `analysis/lift_misses.txt`), so the Windows -> Globe
    MBF/GLOBE path resolves instead of spinning on dispatch misses.
 
-7. **Self-modifying ALU instruction sites (GR.OVL graphics drivers).**
+8. **Self-modifying ALU instruction sites (GR.OVL graphics drivers).**
    The GR.OVL blitters patch their own code bytes at run time: `2B939`/`2B956`
    copy `22 C0`/`22 FF` (`and r,r`) or `F6 D0`/`F6 D7` (`not r`) templates
    into six instruction starts in `2B8CA`/`2B977`, and `2AE56` switches
@@ -137,13 +139,31 @@ functions.
    emission) and `tools/runtime_selftest.c:test_smc_exec8` (instruction/flag
    semantics).
 
+9. **Mutually tail-jumping lifted loops (host stack trampoline).**
+   The map/edit UI runs a mutually tail-jumping loop (`ovl26_2EA5A` <->
+   `ovl26_2F12B`).  Lifted C originally emitted a guest `jmp` target as
+   `target(cpu); return;`, relying on compiler sibling-call optimization; MSVC
+   left one direction as `call` + epilogue while guest SP stayed unchanged, so
+   the host C stack grew ~120 bytes per iteration until `0xC00000FD` (no
+   dispatch misses).  `SmcLifter` now emits known tail jumps as
+   `recomp_tail_set(cpu, fn); return;`, indirect/dynamic tail jumps as
+   `recomp_tail_set_dispatch(cpu, seg, off); return;`, and `recomp_tail_drain`
+   after direct lifted calls.  `src/recomp/cpu.h` carries pending tail state;
+   `runtime16.c` runs `recomp_run_tail` as a flat loop over direct/dynamic
+   targets and drains after mouse/IRQ/software-INT dispatch; `main.c` drains
+   after `fn_2A0EF`; generated `dispatch_near`/`dispatch_far` drain after
+   dispatch.  No pcrecomp edits or new miss seeds were needed and lift counts
+   were unchanged.  Covered by `tools/test_lift_tables.py` (tail-rewrite check)
+   and `tools/runtime_selftest.c` (direct mutual-tail and dynamic-dispatch
+   drains).
+
 ## Dispatch misses workflow
 
 The generated dispatcher records any indirect/far target it cannot resolve
 into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
 The promoted entries needed for the boot/UI/scenario paths are stored in
 tracked `analysis/lift_misses.txt`; the driver merges that file with the local
-runtime miss log so a fresh clone reproduces the full 1,551-function lift
+runtime miss log so a fresh clone reproduces the full 1,552-function lift
 without needing `work/`.  To promote new entries:
 
 1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to
@@ -170,8 +190,9 @@ holding it open).
 - Generated overlapping functions can include dead tails (e.g. an analyzer
   entry spanning another function); harmless for execution, but the largest
   contributor to generated size.
-- 10 dynamic far targets remain resolvable only through `dispatch_far`; the
-  tested boot/UI/scenario paths never hit them unresolved, and the game's own
-  overlay thunks are broadly covered by the 284 lifted overlay functions.
+- 4 unresolved dynamic far stubs remain (3 far + 1 near; see
+  `analysis/lift_report.txt`); the tested boot/UI/scenario/save/snapshot paths
+  never hit them unresolved, and the game's own overlay thunks are broadly
+  covered by the 299 lifted overlay functions.
 - `difftest16` `_CODE_SEG` for `mov ax, cs` is fixed upstream in pcrecomp;
   the entry slice now reports 146/146 agreeing (instruction, vector) pairs.

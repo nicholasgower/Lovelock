@@ -564,11 +564,11 @@ Unknown INT 21h functions log once under trace and return success/no-op.
 
 `main.c` owns the live `CPU cpu` and global `g_cpu` pointer; `runtime16.c` also
 keeps its own file-static `g_cpu` set by `sim_load_image`.  External enhancement
-code should be wired into the host runtime/main (the planned `enhancements.c/.h`
-layer in Phase 6.1) rather than editing generated C.  Named function hooks can
-either be emitted as thin wrappers by the future lift metadata step or
-implemented in `recomp_enter`/runtime service wrappers; keep default-off
-behaviour identical.
+code uses the hosted default-off extension layer (`src/recomp/enhancements.c/.h`,
+`docs/ENHANCEMENTS.md`) wired at typed host boundaries and generated-metadata
+guest-function entry hooks in `recomp_enter`/`RECOMP_ENTER` rather than editing
+generated C; no generated wrappers are emitted, and default-off behaviour is
+unchanged.
 
 ### Safe observation/alteration patterns
 
@@ -612,12 +612,14 @@ behaviour identical.
   and copy-protection autofill), so hook ordering/default behavior must be
   preserved.  `RECOMP_ENTER(name)` expands to call it and return early only
   when an opt-in override returns `ENH_HOOK_SKIP_DEFAULT`; default returns 0.
-- `RECOMP_IRQ`/`recomp_tick` are not wired into this build; timers/IRQs only
-  run at lifted-function/API boundaries, so timing/latency differs from a
-  cycle-accurate DOS machine, and long tight loops do not poll.
-- Hardware IRQ delivery is synchronous on the main thread; INT 09h is not a
-  preemptive asynchronous CPU interrupt.  Software INT frames use the
-  `0xFFFF` sentinel return IP and do not rewrite the caller's next IP.
+- `RECOMP_IRQ`/`recomp_tick` are enabled in the official builds: lifted loop
+  back-edges poll timer/keyboard/mouse/UI work through `runtime_service_polls`
+  (default budget 8192 iterations; `SIMEARTH_TICK_BUDGET` test override).
+  Hardware IRQ delivery is still synchronous/cooperative on the main thread
+  (function entries, blocking waits and loop back-edges), not a preemptive CPU
+  thread, so instruction-level timing/latency differs from a cycle-accurate DOS
+  machine.  Software INT frames use the `0xFFFF` sentinel return IP and do not
+  rewrite the caller's next IP.
 - `cpu->ip` is not maintained per instruction; there is no instruction-level
   single-step/debugger or breakpoint surface in the public runtime.
 - Dispatch can still miss on untested paths (four unresolved dynamic stubs at

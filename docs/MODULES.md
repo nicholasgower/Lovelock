@@ -1,11 +1,11 @@
 # SimEarthRecomp — module and feature map
 
-Phase 6.1 documentation prep.  This maps the game's feature areas to the
+Phase 6.1 module and feature map.  This maps the game's feature areas to the
 curated function/data metadata in
 [`analysis/semantic_symbols.toml`](../analysis/semantic_symbols.toml) and to
-existing host hook points.  It is a navigation and planning aid for future
-named hooks and enhancements; it does **not** change runtime behavior or
-generated code.
+existing host hook points; the named hooks and pilot features are implemented
+in `src/recomp/enhancements.c/.h` (see [ENHANCEMENTS.md](ENHANCEMENTS.md)).
+This document itself does **not** change runtime behavior or generated code.
 
 Related docs: [ANATOMY.md](ANATOMY.md) (memory layout, startup, overlay format,
 interrupt/port surface), [LIFT.md](LIFT.md) (lift driver, dispatch misses,
@@ -22,6 +22,7 @@ Validate the catalog against a fresh lift with:
 py -3.14 tools/lift_simearth.py
 py -3.14 tools/check_symbols.py
 py -3.14 tools/check_symbols.py --selftest   # game-free positive/negative drift cases
+py -3.14 tools/check_docs.py                 # current-state docs/test-count drift checks (+ --selftest)
 ```
 
 `analysis/semantic_symbols.toml` is hand-curated.  The older auto-generated
@@ -61,8 +62,9 @@ use/ownership.
 
 - **`safe_hook`** — documented entry or stable boundary with a clear guest
   contract.  Safe to observe/wrap from the host (preserve guest registers,
-  stack and flags); *mutating* state still requires the future Guest ABI
-  contract and opt-in gating.  Examples: MZ/CRT entry, config parser,
+  stack and flags); *mutating* state follows the guest ABI contract in
+  [GUEST_ABI.md](GUEST_ABI.md) and opt-in enhancement gating.  Examples:
+  MZ/CRT entry, config parser,
   copy-protection compare, timer/keyboard/mouse handlers, sound init/ISRs,
   display driver mode entries (marked `observe_only` where contract is thin),
   host DOS/BIOS/video/audio boundaries.
@@ -97,7 +99,8 @@ use/ownership.
   can appear in multiple overlays (e.g. MAP.OVL per-mode drivers).
 - **Host boundaries** — DOS/BIOS/mouse/video/audio/port handlers in
   `src/recomp/runtime16.c`, `video.c`, `audio.c` use normal C calls with
-  `CPU *cpu` and are the primary safe places for Phase 6.1 typed hooks.
+  `CPU *cpu` and are wired to the typed opt-in enhancement hooks (default-off
+  and inert; `docs/ENHANCEMENTS.md`).
 
 ### Memory ownership snapshot
 
@@ -396,10 +399,10 @@ stack `DS:95B2` while updating game state, saving/restoring `SS:SP` at
 civilization update functions), exact scenario-arm-to-scenario mapping, and
 much of the in-memory planet/UI state layout are not yet mapped.  The save
 parameter block and load-time mirrors are covered in section 2.11.
-SIM.OVL/MAP.OVL/GLOBE.OVL contain 298 lifted overlay functions; only verified
+SIM.OVL/MAP.OVL/GLOBE.OVL contain 299 lifted overlay functions; only verified
 entry points above are curated.  Candidate follow-up after a deterministic
 seeded New-Planet scenario is available: trace one simulation tick and
-document the call tree and state globals in a future `docs/GUEST_ABI.md`.
+document the call tree and state globals in `docs/GUEST_ABI.md`.
 
 ### 2.11 Planet parameter block, scenario setup and save-state mirrors (`planet_state`)
 
@@ -541,11 +544,11 @@ Catalog `[[open_questions]]` entries mirror these:
    generated constants rather than literals, and `tools/check_symbols.py`
    validates the emitted metadata, runtime-referenced symbols, save-format
    contract and docs reference drift (`--selftest` negative cases).
-6. **Opt-in hook layer / pilot enhancements (implemented) / remaining drift
-   checks:** `src/recomp/enhancements.c/.h` and `docs/ENHANCEMENTS.md` implement
-   the default-off typed hook layer plus `guest-trace` and `mute-focus` pilot
-   features; broader doc/test-count drift checks and deeper
-   catalog/serializer layouts remain.
+6. **Opt-in hook layer / pilot enhancements (implemented) / drift checks:** 
+   `src/recomp/enhancements.c/.h` and `docs/ENHANCEMENTS.md` implement the
+   default-off typed hook layer plus `guest-trace` and `mute-focus` pilot
+   features; `tools/check_docs.py` adds current-state docs/test-count drift
+   checks with `--selftest`; deeper catalog/serializer layouts remain.
 
 ## 6. Catalog coverage snapshot
 

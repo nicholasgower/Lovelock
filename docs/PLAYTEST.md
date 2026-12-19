@@ -84,11 +84,12 @@ Save As OVERWRITE-No coverage promoted `26212` (resident `2444:1DD2`, a valid
 function entry between `fn_261CC` and the next function) after clicking No
 returned to the Save As dialog: it previously dispatched through the
 unresolved `far_2444_1DD2` stub (`[disp] MISS 2444:1DD2 lin=26212`).  Re-lift
-removed that stub (5 unresolved stubs remain) and the scenario now logs 0
-misses.
+removed that stub (intermediate count was 5 unresolved stubs; current lift
+has 4 in `analysis/lift_report.txt`) and the scenario now logs 0 misses.
 
 Deeper gameplay/toggle coverage promoted two more valid resident entries
-(bringing the unresolved dynamic far stub count to 5):
+(an intermediate workstream count; the current lift has 4 unresolved dynamic
+far stubs in total):
 
 - `03F10` (`03D4:01D0`, resident `fn_03F10`, lifted range `03F10..041A2`) is
   reached during longer simulation ticks (Relative Date + Slow/Moderate/Fast
@@ -372,14 +373,26 @@ load.
   on one paused Easy/Random/Geologic world; deeper climate/biology/
   civilization toggle effects are asserted by `climate_layers` at the data-map
   rendering/state level only.
-- Non-default planet names and shifted/non-US typed keys are not scripted.
-- Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour): HAL smoke
-  tests pass (`tools/mode_test.py`) but some modes still log known dispatch
-  misses and are not fully playtested.
-- Other sound-card modes (AdLib/Sound Blaster/Covox); only Sound Mode I
-  internal PC speaker is implemented.
-- Real interactive playtest on Linux desktop and macOS; Linux validation is
-  WSL2 headless + dummy SDL2 video/audio.  Interactive Win32/SDL2 window input
-  is exercised only by headless scripted runs and short windowed smoke runs.
-- Automated state differential beyond screenshots (e.g. byte-for-byte save
-  files under identical seeds).
+- Non-default planet names and physical non-US keyboard layouts are not
+  scripted/validated on hardware; shifted punctuation and layout text + host
+  remap helpers/real-window US Shift/remap checks are covered by
+  `runtime_selftest`/`host_options_test.py --window`.
+- Alternate display modes: HAL smoke tests pass for all E/V/e/M/m/H/T/2/C/L
+  cases (`tools/mode_test.py`), and Windows interactive window/input/resize
+  paths pass for E/V/e/M/m/H via `tools/mode_window_smoke.py` with temporary
+  `--substitute` HCEGAIA copies for missing `lcegaIA`/`monoIA`/`tdygaIA`
+  resources; unsubstituted mono/Hercules placeholder runs log known
+  missing-resource dispatch misses, T/2 abort at the missing font loader, and
+  no mode is a full playthrough with authentic alternate-mode artwork.
+- Sound modes A/B/C/T have lightweight approximate OPL2/AY/SN76489 synthesis
+  and 18 live + 44 offline checks pass, but DOSBox/real-hardware fidelity,
+  interactive listening and an in-game mixer UI remain unverified/open.
+- Physical Linux desktop/audio hardware and macOS are unvalidated; WSL2 has
+  headless smoke plus WSLg X11/Wayland window and PulseAudio monitor capture
+  (`tools/linux_window_smoke.py`), with native Wayland input and Linux
+  Save/Load/resize not covered.  Win32/SDL2 real OS input/save/load/resize/
+  close/keymap/focus checks are covered by `tools/real_window_smoke.py`,
+  `tools/mode_window_smoke.py` and `tools/host_options_test.py --window`.
+- Automated state differential beyond screenshots (the Mars stable-prefix save
+  differential covers one deterministic built-in scenario; broader
+  byte-for-byte saves under identical seeds remain open).

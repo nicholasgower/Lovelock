@@ -21,7 +21,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (30-scenario parallel playtest suite, all passing in
+- **UI / gameplay flows (32-scenario parallel playtest suite, all passing in
   ~100 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
@@ -78,10 +78,14 @@ showed the "no-op" left controls are expected on the no-game screen).
   `monoIA` and `tdygaIA`; missing-resource mono paths log expected warnings.
   Details in `docs/VIDEO.md`.
 - **Audio:** Sound Mode I internal PC speaker is synthesized (winmm on Windows,
-  SDL2 callback on non-Windows SDL2 builds, silent stub otherwise).  Sound
-  modes `I/N/A/B/C/T` are accepted; AdLib/SB, Covox and Tandy timer ISRs and
-  probe/register port stubs run cleanly (`tools/audio_test.py`, 14/14 pass),
-  but only Mode I is synthesized.  Details in `docs/AUDIO.md`.
+  SDL2 callback on non-Windows SDL2 builds, silent stub without SDL2).  Sound
+  modes `I/N/A/B/C/T` are accepted with lightweight AdLib/SB OPL2 (A/B), Covox
+  Sound Master AY PSG (C) and Tandy SN76489 (T) synthesis alongside Mode I;
+  timer ISRs, probe/register ports and ordered synth event queue run cleanly
+  (`tools/audio_test.py`: 18 live cases + 44 offline synthesis/scheduler
+  checks, 0 failures) and host `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` master
+  volume/mute applies to every backend/mode.  Synthesis fidelity is
+  approximate (see `docs/AUDIO.md`).
 - **Opt-in enhancement/hook layer (Phase 6.1):** `src/recomp/enhancements.c/.h`
   provides named typed hooks at DOS/file, BIOS/video (INT 10h/mode/present),
   input (keyboard/mouse/INT 16h/33h/focus), audio (init/port/speaker + PCM
@@ -95,7 +99,8 @@ showed the "no-op" left controls are expected on the no-game screen).
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` grows to 660 game-free checks; new
+  `runtime_selftest` includes 117 layer checks (745 game-free checks total
+  with keymap/SMC/tail additions); new
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
   cases on both builds; default and `SIMEARTH_ENHANCE=guest-trace` smoke runs
   pass with 19 `[ENH]` lines when enabled and zero when off; existing
@@ -106,11 +111,15 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (30 scenarios),
-  `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
-  `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
-  `test_lift_tables.py`, `enhancements_test.py`, `check_symbols.py` (after
-  lift; `--selftest` game-free), `save_format.py`,
+- **Verification tools:** `smoke_test.py`, `playtest.py` (32 scenarios),
+  `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`,
+  `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),
+  `audio_test.py` (18 live + 44 offline), `mode_test.py`,
+  `run_video_selftest.py` (176 checks), `test_lift_tables.py`,
+  `enhancements_test.py` (17 cases), `check_symbols.py` (after lift;
+  `--selftest` 19 game-free drift cases), `check_docs.py` (current-state
+  docs/test-count drift checks + `--selftest`), `save_format.py`
+  (100 table records/40,987 bytes selftest),
   `run_runtime_selftest.py` (745 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
@@ -130,11 +139,15 @@ showed the "no-op" left controls are expected on the no-game screen).
 - Physical Linux desktop/GPU/audio hardware validation and macOS runtime
   validation (WSLg virtual X11/Wayland/PulseAudio and dummy drivers only;
   audible output not listened to).
-- Audio synthesis for AdLib/Sound Blaster/Covox/Tandy (drivers boot and run
-  their ISRs on port stubs, but output is silent); no volume/mixer controls.
+- Audio fidelity/verification for AdLib/Sound Blaster OPL2, Covox AY and
+  Tandy SN76489: lightweight synthesis and offline/live port-ISR checks pass,
+  but exact chip timing/rhythm mode, DOSBox/real-hardware comparison and
+  interactive listening remain unverified; host volume/mute is env/API-only
+  (no in-game mixer UI).
 - Alternate display modes lack their resource files in the reference install
-  (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths are smoke-tested, not full
-  playthroughs or interactive resolution tests.
+  (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths and substituted interactive
+  window/input/resize checks for E/V/e/M/m/H pass, but authentic-art full
+  playthroughs and `T`/`2` font-resource paths remain unavailable.
 - Deeper gameplay effects beyond the scripted controls: additional terrain/
   civilization brush types, multi-stroke edits and their simulation effects
   beyond the one Rock brush drag stroke (`map_paint`); detailed quantitative
@@ -154,7 +167,8 @@ showed the "no-op" left controls are expected on the no-game screen).
 - Interrupts are cooperative on the main thread (function entries and loop
   back-edges, not a separate preemptive CPU thread); instruction-level latency
   still differs from DOSBox.
-- Deterministic save/state differential and whole-frame conformance threshold
+- Deterministic save/state differential beyond the Mars stable-prefix
+  differential/repeat-run determinism, and whole-frame conformance threshold
   (no-game terrain is randomized; static chrome is exact apart from cursor and
   real-time year-digit overlays, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
@@ -171,14 +185,17 @@ showed the "no-op" left controls are expected on the no-game screen).
   in `tools/check_symbols.py` + `--selftest` are in place; the opt-in
   `enhancements.c/.h` hook layer and two pilot off-by-default enhancements
   (`guest-trace`, `mute-focus`; `docs/ENHANCEMENTS.md`) are implemented and
-  tested.  Broader docs/test-count drift checks and deeper save/planet layouts
+  tested.  `tools/check_docs.py` adds lightweight current-state docs/test-count
+  drift checks with `--selftest` negative cases; deeper save/planet layouts
   remain.  Enhancement guest hooks observe entry only (no generated exit
   wrappers); `audio.pcm` is an API helper not wired into the audio thread;
   Linux WSLg interactive run of the new CLI options was not re-run (Win32 MSVC
   and gcc game-free/selftest paths verified).
 - Public CI cannot lift/build/smoke without user-supplied game files.  Hosted
-  `repo-hygiene.yml` runs game-free syntax, lift-table/video selftests, audit
-  and packaging dry run; `scripts/verify_release.ps1`,
+  `repo-hygiene.yml` runs game-free syntax, lift-table/video/runtime
+  selftests, `check_symbols.py --selftest`, `save_format.py --selftest`,
+  `check_docs.py` (+ `--selftest`), audit and packaging dry run;
+  `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
   verification with user-supplied game files (version 0.3.0, no public tag).

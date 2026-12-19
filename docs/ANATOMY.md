@@ -192,10 +192,12 @@ flags/ring, hotkey flush; see `docs/IRQ.md`).  With `RECOMP_IRQ` enabled,
   and the speaker gate (`0x61`); `audio.c` synthesizes that square wave.
 - Sound-card ports: AdLib/Sound Blaster OPL2 `0x388`/`0x389` (modes A/B),
   Covox Sound Master AY `0x220`/`0x240`/`0x280`/`0x2C0` (`+0`/`+1`, mode C)
-  and Tandy SN76489 `0xC0`/`0xC1` (mode T).  Port-level stubs accept these
+  and Tandy SN76489 `0xC0`/`0xC1` (mode T).  Port models accept these
   writes/readbacks so the lifted drivers initialize without unhandled-port
-  logs; only mode I has an audio output backend.  Details and mode table are
-  in `docs/AUDIO.md`.
+  logs, and `audio.c` synthesizes Mode I PC speaker plus lightweight
+  OPL2/AY/SN76489 output for A/B/C/T (approximate fidelity; winmm/SDL2 output
+  with a silent stub only when SDL2 is not compiled in).  Details and mode
+  table are in `docs/AUDIO.md`.
 - The trace showed PIT `0x40` writes and `[PORT]` passthrough on the shutdown
   path; after accepting channel-0 writes, no unhandled ports remain on the
   scripted boot path.
@@ -207,14 +209,23 @@ flags/ring, hotkey flush; see `docs/IRQ.md`).  With `RECOMP_IRQ` enabled,
   the video HAL implements (four bitplanes, latches, write modes 0/1/2,
   set/reset, logical ops, bit mask, map mask, CRTC start/offset, attribute
   palette and BMP snapshot).
-- Other display modes (CGA/Tandy/Hercules/MCGA/VGA colour) are not verified.
+- Alternate display modes (VGA color `V`, Lores EGA `e`, Mono EGA/MCGA-mono
+  `M`/`m`, Hercules `H`, Tandy `T`, MCGA 13h `2`; `C`/`L` rejected by the
+  parser) are implemented in the video HAL and smoke-tested headlessly by
+  `tools/mode_test.py`; `tools/mode_window_smoke.py` adds interactive
+  Windows window/input/resize checks for E/V/e/M/m/H with temporary
+  `--substitute` HCEGAIA copies for the modes whose authentic
+  `lcegaIA`/`monoIA`/`tdygaIA` resources are absent from the reference
+  install, so they are not full playthroughs with authentic artwork.
 - `Sound Mode` accepts `I`, `N`, `A`, `B`, `C` and `T` (upper or lower case);
-  mode I is the implemented PC-speaker path, while A/B/C/T have port-level
-  silent stubs and lifted timer ISRs (see `docs/AUDIO.md`).  Covox/Maxis sound
-  library strings are present in the EXE.
-- The host frontend currently uses the Win32 console plus BMP snapshots and
-  scripted input; SDL2/real-time interactive windowing and Linux/macOS port
-  are not implemented yet.
+  mode I drives the PC speaker and A/B/C/T have port models, lifted timer
+  ISRs and lightweight approximate OPL2/AY/SN76489 synthesis in `audio.c`
+  (see `docs/AUDIO.md`).  Covox/Maxis sound library strings are present in
+  the EXE.
+- The host frontend provides interactive Win32 GDI and SDL2 windows (scaling,
+  fullscreen, host QOL/prefs/keymap and opt-in enhancement hooks), a headless
+  console/BMP+scripted-input path for tests, and Linux/WSL2 SDL2/no-SDL2
+  builds; physical Linux desktop/audio hardware and macOS remain unvalidated.
 - `analysis/symbols.toml` and `analysis/report.txt` are the initial first-pass
   analyzer output; `analysis/lift_report.txt` is the authoritative list of
   lifted entries, promoted misses and unresolved stubs.

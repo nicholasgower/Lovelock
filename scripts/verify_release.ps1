@@ -28,8 +28,9 @@ Options (PowerShell -Name and GNU --name forms are both accepted):
   --python PATH         Python executable (default: PYTHON env, py -3.14, python)
   --pcrecomp DIR        pcrecomp checkout (default: PCRECOMP_HOME/PCRECOMP env)
   --full-tests          also run headless test suites (save-format selftest,
-                        lift-table test, video/runtime selftests, audio, mode,
-                        error/config, 19-scenario playtest)
+                        lift-table test, video/runtime selftests, enhancements,
+                        host options, audio, mode, error/config, save backups,
+                        32-scenario playtest)
   --desktop-tests       also run interactive real-window smoke and DOSBox
                         conformance tests (requires an interactive Windows desktop
                         and DOSBox 0.74-3)
@@ -60,7 +61,8 @@ Options:
   --pcrecomp DIR        pcrecomp checkout (default: PCRECOMP_HOME/PCRECOMP env)
   --full-tests          also run headless test suites (save-format selftest,
                         lift-table, video/runtime selftests, enhancements,
-                        audio, mode, error/config, playtest)
+                        host options, audio, mode, error/config, save backups,
+                        32-scenario playtest)
   --desktop-tests       also run interactive real-window/DOSBox tests
   --package             create the source-only release zip after verification
   --dry-run             validate arguments and print the plan without running
@@ -295,11 +297,14 @@ if ($needLift -and -not (Test-Path -LiteralPath (Join-Path $Pcrecomp 'tools\disa
 $requiredRepoFiles = @(
     'tools\lift_simearth.py',
     'tools\check_symbols.py',
+    'tools\check_docs.py',
     'tools\smoke_test.py',
     'tools\test_lift_tables.py',
     'tools\run_video_selftest.py',
     'tools\run_runtime_selftest.py',
     'tools\enhancements_test.py',
+    'tools\host_options_test.py',
+    'tools\save_backup_test.py',
     'tools\save_format.py',
     'tools\audio_test.py',
     'tools\mode_test.py',
@@ -374,6 +379,7 @@ if ($opt.DryRun) {
     } else {
         Write-Host "  - check_symbols: tools/check_symbols.py --report $symbolCheckReport"
     }
+    Write-Host "  - docs drift: tools/check_docs.py"
     if ($skipBuild) {
         Write-Host "  - build: skipped"
     } else {
@@ -382,7 +388,7 @@ if ($opt.DryRun) {
     Write-Host "  - audit: $auditScript ."
     Write-Host "  - smoke: tools/smoke_test.py"
     if ($opt.FullTests) {
-        Write-Host "  - full tests: save_format_selftest, test_lift_tables, video_selftest, runtime_selftest, audio, mode, error_config, playtest"
+        Write-Host "  - full tests: save_format_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, audio_test, mode_test, error_config_test, save_backup_test, playtest"
     }
     if ($opt.DesktopTests) {
         Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke, conformance (5 scenarios, --check static-chrome gate)"
@@ -520,6 +526,16 @@ if ($null -ne $symbolCheckSkip) {
     Add-Pass 'check_symbols'
 }
 
+# --- Docs drift check --------------------------------------------------------
+$code = Invoke-Step -Name 'check_docs' -Command $PythonCmd -ArgList @(
+    'tools/check_docs.py'
+)
+if ($code -ne 0) {
+    Add-Failure 'check_docs' "exit $code (log: $(Join-Path $LogDir 'check_docs.log'))"
+    Stop-WithError "docs/test-count drift check failed (exit $code); see $(Join-Path $LogDir 'check_docs.log') and run py -3.14 tools/check_docs.py"
+}
+Add-Pass 'check_docs'
+
 # --- Build -------------------------------------------------------------------
 if ($skipBuild) {
     Write-Host ""
@@ -577,9 +593,11 @@ if ($opt.FullTests) {
         @{ Name = 'video_selftest';       ArgList = @('tools/run_video_selftest.py') },
         @{ Name = 'runtime_selftest';     ArgList = @('tools/run_runtime_selftest.py') },
         @{ Name = 'enhancements_test';    ArgList = @('tools/enhancements_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'host_options_test';    ArgList = @('tools/host_options_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'audio_test';           ArgList = @('tools/audio_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'mode_test';            ArgList = @('tools/mode_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'error_config_test';    ArgList = @('tools/error_config_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'save_backup_test';     ArgList = @('tools/save_backup_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'playtest';             ArgList = @('tools/playtest.py', '--exe', $ExePath, '--game-dir', $GameDir) }
     )
     foreach ($step in $fullSteps) {

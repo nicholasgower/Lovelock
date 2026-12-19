@@ -190,9 +190,6 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
-| `SIMEARTH_VOLUME` | host audio volume 0..100 exported by `--volume`/host prefs (existing env wins over prefs, CLI overrides env) |
-| `SIMEARTH_MUTE` | `1`/`0` mute preference exported by `--mute`/`--no-mute`/host prefs |
-| `SIMEARTH_SAVE_BACKUPS` | `1`/`0` save-backup preference exported by `--save-backups`/`--no-save-backups`/host prefs |
 | `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `SimEarthRecomp/host.ini`; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
@@ -212,6 +209,7 @@ Quick automated checks:
 ```powershell
 py -3.14 tools\check_symbols.py       # validate curated catalog + emitted metadata against src/recomp/gen (after lift)
 py -3.14 tools\check_symbols.py --selftest   # game-free positive/negative metadata drift checks
+py -3.14 tools\check_docs.py                # game-free docs/test-count drift checks (+ --selftest)
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
@@ -219,7 +217,7 @@ py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/pref
 py -3.14 tools\real_mouse_smoke.py                  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2 (5 scenarios)
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
-py -3.14 tools\playtest.py            # 28 scenarios, parallel by default (~87-91 s at --jobs 8)
+py -3.14 tools\playtest.py            # 32 scenarios, parallel by default (~100 s at --jobs 8)
 py -3.14 tools\playtest.py --jobs 1   # sequential
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
@@ -291,7 +289,8 @@ Release artifacts contain only tracked project source/docs/tooling (no game
 data, generated `src/recomp/gen`, `work/`, build outputs or compiled binaries),
 because game files and lifted output are derivative/user-supplied.  GitHub
 hosted CI (`repo-hygiene.yml`) runs game-free Python/PowerShell syntax,
-lift-table/video/runtime selftests, `save_format.py --selftest`, audit and a
+lift-table/video/runtime selftests, `check_symbols.py --selftest`,
+`save_format.py --selftest`, `check_docs.py` (+ `--selftest`), audit and a
 packaging dry run; full lift/check_symbols/build/smoke verification runs locally or through
 the manual self-hosted workflow `.github/workflows/release-verify-selfhosted.yml`
 with a game dir on the runner.  Fresh-clone steps, versioning/tagging,
@@ -312,7 +311,7 @@ artifact contents, the release checklist and hosted-CI limitations are in
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
 - Latest lift: 1,552 functions (1,253 resident + 299 overlay), 21 chunks,
-  0 lift errors, 5 unresolved dynamic far stubs never hit on tested paths.
+  0 lift errors, 4 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
   [docs/PLAYTEST.md](docs/PLAYTEST.md),
@@ -353,9 +352,12 @@ SimEarthRecomp/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
     symbol_metadata.py     emit/validate curated catalog metadata -> recomp_symbols.h/.c
     check_symbols.py       validate catalog + emitted metadata against generated lift output (+ --selftest drift cases)
+    check_docs.py          lightweight current-state docs/test-count drift checks (+ --selftest)
     smoke_test.py          scripted headless boot/snapshot smoke test
     host_options_test.py   host CLI/prefs/env/keymap checks (+ --window real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace)
-    playtest.py            28-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
+    enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
+    save_backup_test.py    automatic cwd .pla backup-before-overwrite checks
+    playtest.py            32-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
