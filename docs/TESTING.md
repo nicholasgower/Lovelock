@@ -20,6 +20,7 @@ py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
+py -3.14 tools\save_backup_test.py
 py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .
 ```
 
@@ -39,6 +40,7 @@ Latest results:
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
+| Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
 | Conformance (`tools/conformance.py`) | all 4 scenarios captured, recomp logs `issues=none`; whole-frame exact 64–79% (randomized map), static chrome 80–99% |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
 | pcrecomp CPU selftest | 217 checks, 0 failures |
@@ -237,6 +239,30 @@ truncated required files instead of booting into zero code or a hang:
   auto-number/collision delete paths, but Save As write-error dialogs (e.g.
   disk full/permission failure), snapshot numbering past `snap2`, shifted/
   non-US save-name typing and torn-mid-write files are not scripted.
+
+## Automatic save backups (QOL host feature, 2026-12-18)
+
+Host runtime hook (`maybe_backup_pla_before_open` in `src/recomp/runtime16.c`)
+runs before guest DOS `INT 21h` write-intent opens (`3Dh` with `AL&3 != 0`)
+and truncating creates (`3Ch`) when the resolved cwd-relative target is an
+existing `.pla` file (extension matched case-insensitively).  It copies the
+prior bytes to `work/backups/<stem>_<YYYYMMDD-HHMMSS-mmm>-<seq>.pla` (dirs
+created on demand, collision suffix, never overwriting an older backup) and
+logs `[DOS] backup '<src>' -> '<dest>' (<n> bytes)`.  Read-only opens
+(Load/read-only), missing targets, non-overwriting creates and game-dir files
+are not backed up.  The guest-visible cwd file/DOS return values and the
+original game dir are untouched; backup read/write failure logs a
+`[DOS] backup warning: ...; guest save continues` and never blocks the save.
+`SIMEARTH_SAVE_BACKUPS=0` (also `false`/`no`/`off`) disables backups;
+`SIMEARTH_BACKUP_DIR=<path>` overrides the destination.  Backups live only
+under `work/` by default and are gitignored.
+
+Test command: `py -3.14 tools\save_backup_test.py` (self-contained,
+parallel-safe under `work/save_backup_tests/`, runs fresh Save Planet, Save
+As OVERWRITE Yes over a sentinel `.pla`, Load/read-only, disabled, override,
+and unwritable-backup-dir cases against an isolated game-dir copy while
+hashing the original game dir before/after).  Each scripted case retries once
+only if host contention skipped a timed mouse event in the headless script.
 
 ## Builds / portability
 

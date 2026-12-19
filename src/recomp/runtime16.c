@@ -18,8 +18,10 @@
 #include <time.h>
 #include <setjmp.h>
 #include <ctype.h>
+#include <errno.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <direct.h>
 #else
 #include <dirent.h>
 #include <sys/stat.h>
@@ -308,6 +310,246 @@ static FILE *fopen_unbuffered(const char *path, const char *mode)
     FILE *f = fopen(path, mode);
     if (f) setvbuf(f, NULL, _IONBF, 0);
     return f;
+}
+
+/* ---- automatic backups of existing .pla saves --------------------------
+ *
+ * Host QOL feature: before a guest write-intent open or truncating create
+ * replaces an existing cwd .pla save, copy its prior bytes to
+ * work/backups/<stem>_<timestamp>-<seq>.pla.  This never changes the
+ * guest-visible file or its DOS return values; failures only log a warning.
+ * SIMEARTH_SAVE_BACKUPS=0 disables backups, SIMEARTH_BACKUP_DIR overrides
+ * the destination directory. */
+
+static int ascii_ieq(const char *a, const char *b)
+{
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b))
+            return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static int save_backups_enabled(void)
+{
+    const char *s = getenv("SIMEARTH_SAVE_BACKUPS");
+    if (!s || !*s) return 1;
+    if (ascii_ieq(s, "0") || ascii_ieq(s, "false") ||
+        ascii_ieq(s, "no") || ascii_ieq(s, "off"))
+        return 0;
+    return 1;
+}
+
+static const char *path_basename(const char *path)
+{
+    const char *base = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '/' || *p == '\\') base = p + 1;
+    return base;
+}
+
+static int has_pla_extension(const char *path)
+{
+    const char *base = path_basename(path);
+    size_t n = strlen(base);
+    if (n < 4) return 0;
+    const char *ext = base + n - 4;
+    return ext[0] == '.' &&
+           tolower((unsigned char)ext[1]) == 'p' &&
+           tolower((unsigned char)ext[2]) == 'l' &&
+           tolower((unsigned char)ext[3]) == 'a';
+}
+
+static int file_exists_regular(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+}
+
+static int parent_dir_exists(const char *path)
+{
+    const char *slash = strrchr(path, '/');
+    if (!slash) return 1;
+    if (slash == path) return 1;
+    char dir[600];
+    size_t n = (size_t)(slash - path);
+    if (n >= sizeof dir) return 0;
+    memcpy(dir, path, n);
+    dir[n] = 0;
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesA(dir);
+    return attr != INVALID_FILE_ATTRIBUTES &&
+           (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
+#else
+    struct stat st;
+    return stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
+#endif
+}
+
+static int mkdir_one(const char *dir)
+{
+#ifdef _WIN32
+    return _mkdir(dir) == 0;
+#else
+    return mkdir(dir, 0777) == 0;
+#endif
+}
+
+static void mkdir_p(const char *dir)
+{
+    char tmp[600];
+    snprintf(tmp, sizeof tmp, "%s", dir);
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p != '/' && *p != '\\') continue;
+        char save = *p;
+        *p = 0;
+        size_t len = strlen(tmp);
+        if (len > 0 && !(len == 2 && tmp[1] == ':'))
+            (void)mkdir_one(tmp);
+        *p = save;
+    }
+    if (tmp[0] && !(tmp[1] == ':' && !tmp[2]))
+        (void)mkdir_one(tmp);
+}
+
+/* Resolve the cwd-relative target that open_game_file's writable path would
+ * use for `name`, matching its safe-relative-or-basename policy.  Returns
+ * the primary candidate in `primary` (empty when the name is not safe
+ * relative) and the basename fallback in `fallback`. */
+static void cwd_write_candidates(const char *name, char *primary,
+                                 size_t primary_n, char *fallback,
+                                 size_t fallback_n)
+{
+    char norm[512];
+    size_t j = 0;
+    for (size_t i = 0; name[i] && i < sizeof norm - 1; i++)
+        norm[j++] = (name[i] == '\\') ? '/' : name[i];
+    norm[j] = 0;
+    const char *base = strip_dos_path(name);
+    snprintf(fallback, fallback_n, "%s", base);
+    primary[0] = 0;
+    int has_drive = norm[0] && norm[1] == ':';
+    int safe_rel = norm[0] != 0 && norm[0] != '/' && !has_drive;
+    for (const char *q = norm; safe_rel && *q; ) {
+        const char *seg = q;
+        while (*q && *q != '/') q++;
+        size_t slen = (size_t)(q - seg);
+        if (slen == 2 && seg[0] == '.' && seg[1] == '.') safe_rel = 0;
+        if (*q == '/') q++;
+    }
+    if (safe_rel) snprintf(primary, primary_n, "%s", norm);
+}
+
+static void backup_timestamp(char *out, size_t n)
+{
+    time_t t = time(NULL);
+    struct tm tmv;
+    struct tm *lt = localtime(&t);
+    if (lt) tmv = *lt;
+    else memset(&tmv, 0, sizeof tmv);
+    char stamp[32];
+    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tmv);
+    unsigned ms = (unsigned)((host_us() / 1000ULL) % 1000ULL);
+    snprintf(out, n, "%s-%03u", stamp, ms);
+}
+
+static void backup_stem(const char *src, char *out, size_t n)
+{
+    const char *base = path_basename(src);
+    const char *dot = strrchr(base, '.');
+    size_t len = dot ? (size_t)(dot - base) : strlen(base);
+    size_t j = 0;
+    for (size_t i = 0; i < len && j + 1 < n && j < 64; i++) {
+        unsigned char c = (unsigned char)base[i];
+        out[j++] = (isalnum(c) || c == '-' || c == '_' || c == '.') ?
+                   (char)c : '_';
+    }
+    if (j == 0 && n > 1) out[j++] = 's';
+    out[j] = 0;
+}
+
+static void backup_pla_file(const char *src)
+{
+    FILE *in = fopen(src, "rb");
+    if (!in) {
+        fprintf(stderr, "[DOS] backup warning: cannot read '%s' (%s); "
+                "guest save continues\n", src, strerror(errno));
+        return;
+    }
+    const char *env_dir = getenv("SIMEARTH_BACKUP_DIR");
+    const char *dir = (env_dir && *env_dir) ? env_dir : "work/backups";
+    mkdir_p(dir);
+
+    char stem[80];
+    backup_stem(src, stem, sizeof stem);
+    char stamp[32];
+    backup_timestamp(stamp, sizeof stamp);
+    char dest[800];
+    FILE *out = NULL;
+    for (unsigned seq = 1; seq <= 9999; seq++) {
+        snprintf(dest, sizeof dest, "%s/%s_%s-%03u.pla",
+                 dir, stem, stamp, seq);
+        if (file_exists_regular(dest)) continue;
+        out = fopen(dest, "wb");
+        if (out) break;
+    }
+    if (!out) {
+        fprintf(stderr, "[DOS] backup warning: cannot create backup for '%s' "
+                "in '%s' (%s); guest save continues\n",
+                src, dir, strerror(errno));
+        fclose(in);
+        return;
+    }
+
+    unsigned char buf[65536];
+    size_t got;
+    unsigned long long total = 0;
+    int ok = 1;
+    while ((got = fread(buf, 1, sizeof buf, in)) > 0) {
+        if (fwrite(buf, 1, got, out) != got) { ok = 0; break; }
+        total += got;
+    }
+    if (ferror(in)) ok = 0;
+    if (fclose(out) != 0) ok = 0;
+    fclose(in);
+    if (!ok) {
+        remove(dest);
+        fprintf(stderr, "[DOS] backup warning: failed copying '%s' "
+                "(guest save continues)\n", src);
+        return;
+    }
+    fprintf(stderr, "[DOS] backup '%s' -> '%s' (%llu bytes)\n",
+            src, dest, total);
+}
+
+/* Called before a guest write-intent open or create.  `is_create` means the
+ * guest requested a truncating create (INT 21h 3Ch); otherwise it is an
+ * existing-file open with write access (3Dh AL&3 != 0). */
+static void maybe_backup_pla_before_open(const char *name, int is_create)
+{
+    if (!save_backups_enabled()) return;
+    char primary[600], fallback[600];
+    cwd_write_candidates(name, primary, sizeof primary,
+                         fallback, sizeof fallback);
+    const char *target = NULL;
+    if (primary[0] && file_exists_regular(primary)) {
+        target = primary;
+    } else if (primary[0] && strcmp(primary, fallback) != 0) {
+        /* A create opens the safe relative path when its parent directory
+         * exists (creating a new file, so no backup needed); otherwise the
+         * writable resolver falls back to the cwd basename. */
+        if (!(is_create && parent_dir_exists(primary)) &&
+            fallback[0] && file_exists_regular(fallback))
+            target = fallback;
+    } else if (!primary[0] && fallback[0] && file_exists_regular(fallback)) {
+        target = fallback;
+    }
+    if (!target || !has_pla_extension(target)) return;
+    backup_pla_file(target);
 }
 
 static FILE *open_game_file(const char *name, const char *mode)
@@ -944,6 +1186,7 @@ static void dos_int21_impl(CPU *cpu)
         case 0x3C: {
             char name[512];
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
+            maybe_backup_pla_before_open(name, 1);
             FILE *f = open_game_file(name, "wb+");
             trace_log("[DOS] create '%s' -> %s\n", name, f ? "ok" : "fail");
             if (!f) { dos_fail(cpu, 3); break; }
@@ -958,6 +1201,7 @@ static void dos_int21_impl(CPU *cpu)
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
             int access = cpu->al & 3;
             const char *mode = access == 0 ? "rb" : "r+b";
+            if (access != 0) maybe_backup_pla_before_open(name, 0);
             FILE *f = open_game_file(name, mode);
             if (!f && access == 2) {
                 /* The guest opens its read-only resource files with DOS
