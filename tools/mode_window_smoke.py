@@ -494,7 +494,10 @@ def main() -> int:
     rws = rws_mod
     pt = pt_mod
     rws.TIME_SCALE = float(max(1, args.time_scale))
-    rws.SLEEP_SCALE = max(1.0, rws.TIME_SCALE / 2.0)
+    # Keep full real-time settle/drag intervals for interactive mode tests:
+    # the 320x200 lores path needs the longer drag cadence for SDL2 to process
+    # the menu motion events reliably at 4x guest clock.
+    rws.SLEEP_SCALE = 1.0
     rws.init_win32()
     user32 = rws.user32
     user32.SystemParametersInfoW.argtypes = [
