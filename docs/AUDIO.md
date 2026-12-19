@@ -147,8 +147,9 @@ in `analysis/lift_misses.txt`:
 -1 234D0    ; 22C9:0840  Tandy timer ISR
 ```
 
-After re-lifting: **1,386 functions** (1,088 resident + 298 overlay), 19
-chunks, 0 lift errors, 78 thunks, 7 unresolved dynamic stubs.  All four sound
+After re-lifting (current totals in `analysis/lift_report.txt`): **1,552
+functions** (1,253 resident + 299 overlay), 21 chunks, 0 lift errors, 78
+thunks, 4 unresolved dynamic stubs.  All four sound
 game timer ISRs (`22C9:0473`, `22C9:0596`, `22C9:06F8`, `22C9:0840`) now
 dispatch to lifted code with zero dispatch misses in the sound-mode tests.
 (Their generated extents from `flow_end` extend to `0x23625` because of
@@ -296,18 +297,17 @@ fallback) and runs it.  The offline harness calls
 directly, checks sample buffers, and writes WAVs under
 `work/audio_tests/synth_*.wav` (`synth_speaker_i.wav`, `synth_opl2_ab.wav`,
 `synth_opl2_pure.wav`, `synth_ay_covox.wav`, `synth_ay_noise.wav`,
-`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It currently verifies 25
-checks: speaker I tone pitch/non-silence and off silence; silent mode N
-all-zero output; OPL2 non-silent FM tone/no clipping/key-off release/pure-
-carrier ~440 Hz pitch and deterministic replay; AY register readback, tone
-~440 Hz, noise, amplitude mute; Tandy tone ~440 Hz, noise, volume-15 mute;
-pairwise mode-distinct buffer hashes; and five deterministic PIT0 scheduler
-checks (default 18.2 Hz, 0x4800 64.73 Hz, 0x4800 carry chaining ~18.2 Hz,
-divisor-change continuity, and scale-4 = 4x scale-1 ticks).  It currently
-verifies **44 checks**: the original 25 plus 19 host master volume/mute
-checks covering byte-identical default output, roughly half peak/RMS at 50%
-for speaker/OPL2/AY/Tandy, silent volume 0 and mute, mute overriding volume,
-and env parsing (`SIMEARTH_VOLUME=50/250/-10/abc/100`,
+`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It verifies **44 checks**:
+25 core synthesis/scheduler checks (speaker I tone pitch/non-silence and off
+silence; mode N all-zero output; OPL2 non-silent FM tone/no clipping/key-off
+release/pure-carrier ~440 Hz pitch and deterministic replay; AY register
+readback, tone ~440 Hz, noise, amplitude mute; Tandy tone ~440 Hz, noise,
+volume-15 mute; pairwise mode-distinct buffer hashes; five deterministic PIT0
+scheduler checks for default 18.2 Hz, 0x4800 64.73 Hz, 0x4800 carry chaining
+~18.2 Hz, divisor-change continuity and scale-4 = 4x scale-1 ticks) plus 19
+host master volume/mute checks covering byte-identical default output, roughly
+half peak/RMS at 50% for speaker/OPL2/AY/Tandy, silent volume 0 and mute, mute
+overriding volume, and env parsing (`SIMEARTH_VOLUME=50/250/-10/abc/100`,
 `SIMEARTH_MUTE=0/1`) via `audio_init()`.  The live suite also adds three
 1-second Sound Mode I env cases validating the clamped
 `[AUDIO] master volume=...% mute=...` log line (250 -> 100, -5 -> 0,
@@ -334,8 +334,9 @@ py -3.14 tools/test_lift_tables.py
 
 Results:
 
-- `tools/lift_simearth.py`: 1,386 functions (1,088 resident + 298 overlay),
-  19 chunks, 0 lift errors, 78 thunks, 7 unresolved stubs.
+- `tools/lift_simearth.py` (current totals; audio workstream intermediate
+  count was 1,386): 1,552 functions (1,253 resident + 299 overlay), 21 chunks,
+  0 lift errors, 78 thunks, 4 unresolved stubs.
 - `scripts\build.ps1 -Release`: succeeds (`built build\simearth_recomp.exe`).
 - `tools/audio_test.py`: **18 live cases, 0 failures** - `I/i`, `N/n`, `A/a`,
   `B/b`, `C/c`, `T/t` accepted and initialized, `D`/`x` rejected with

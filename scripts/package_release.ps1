@@ -249,6 +249,7 @@ $requiredFiles = @(
     'analysis/semantic_symbols.toml',
     'tools/lift_simearth.py',
     'tools/check_symbols.py',
+    'tools/check_docs.py',
     'tools/save_format.py',
     'tools/run_runtime_selftest.py',
     'tools/run_video_selftest.py',

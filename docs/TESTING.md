@@ -10,19 +10,22 @@ in `docs/PLAYTEST.md`.
 
 ```powershell
 py -3.14 tools/lift_simearth.py
-py -3.14 tools/check_symbols.py
 py -3.14 tools\check_symbols.py
 py -3.14 tools\check_symbols.py --selftest
+py -3.14 tools\check_docs.py
+py -3.14 tools\check_docs.py --selftest
 py -3.14 tools/test_lift_tables.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
+py -3.14 tools\host_options_test.py
+py -3.14 tools\host_options_test.py --window  # Windows interactive desktop, Win32/SDL2
+py -3.14 tools\enhancements_test.py
 py -3.14 tools\real_mouse_smoke.py   # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\real_window_smoke.py  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py  # interactive display modes, Win32/SDL2
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
-py -3.14 tools\enhancements_test.py
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\audio_test.py
 py -3.14 tools\mode_test.py
@@ -54,6 +57,8 @@ Latest results:
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
+| Host options (`tools/host_options_test.py`) | 48/48 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
+| Docs drift (`tools/check_docs.py`) | game-free current-state docs/test-count markers match source-of-truth inputs (lift report, catalog, playtest registry, save-format table, version); `--selftest` negative cases pass |
 | Conformance (`tools/conformance.py`) | all 5 scenarios captured, recomp logs `issues=none`; static chrome 99.89?100.00% (3 scenarios 100%, tab_click cursor 99.90%, new_planet year digits 99.89%), gated at `--min-chrome` 98%; whole-frame exact ~72.6?99.8% (randomized map excluded) |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
 | pcrecomp CPU selftest | 217 checks, 0 failures |
@@ -302,10 +307,11 @@ truncated required files instead of booting into zero code or a hang:
 - **Regressions/results:** `tools/test_lift_tables.py` checks tail-jump
   rewriting (`ok: tail jumps use trampoline and direct calls drain it`);
   `tools/runtime_selftest.c` adds direct mutual-tail and dynamic-dispatch
-  trampoline checks (549 checks total); `tools/playtest.py --only map_paint,
-  air_sample --jobs 8` passes (painted canvas diff ~28k-39k, stable 0; Air
-  Sample open ~35k-38k, stable 0, closed-vs-base ~182 px; 0 misses/errors);
-  full `py -3.14 tools/playtest.py --jobs 8` passes 30/30 in 90.7 s;
+  trampoline checks (suite total is now 745 checks); `tools/playtest.py --only
+  map_paint, air_sample --jobs 8` passes (painted canvas diff ~28k-39k, stable
+  0; Air Sample open ~35k-38k, stable 0, closed-vs-base ~182 px; 0
+  misses/errors); full `py -3.14 tools/playtest.py --jobs 8` passed this
+  intermediate 30/30 run in 90.7 s (current suite is 32/32 in ~100 s);
   `smoke_test.py SMOKE OK`, `check_symbols.py OK`, and `test_lift_tables.py`
   pass.  Also corrected `options_toggles` arrow counting to count the
   dark-blue arrow glyph on the bright-cyan Options fill (matches static-chrome
@@ -326,10 +332,12 @@ truncated required files instead of booting into zero code or a hang:
   OVERWRITE No/Yes, directory-collision and read-only-target error dialogs,
   auto-number/collision delete and deep numbering through `snap6`, but Save As
   disk-full/arbitrary permission failures, snapshot numbering past `snap6`/100+
-  wrap, shifted/non-US save-name typing and torn-mid-write files are not
-  scripted.  Quantitative climate/biology/civilization simulation outcomes
-  remain unasserted beyond data-layer map rendering/state toggles and model
-  slider energy readouts.
+  wrap and torn-mid-write files are not scripted.  Shifted/layout text and
+  host-remap helpers plus real-window US Shift+1/Shift+A/remap checks are
+  covered elsewhere, while shifted/non-US typing inside the save dialog and
+  physical non-US hardware remain unscripted.  Quantitative
+  climate/biology/civilization simulation outcomes remain unasserted beyond
+  data-layer map rendering/state toggles and model slider energy readouts.
 
 ## Runtime unit selftests (2026-12-18)
 
@@ -490,8 +498,10 @@ stderr writes) left the Globe loop spinning without drawing or processing
 input.  `tools/lift_simearth.py` now promotes relative conditional/loop/jump
 tail targets outside a function's linear slice and jump-table switch arms
 outside `valid_addrs` to forced entries; `2812B`, `27DA7` and `0E086` are
-tracked in `analysis/lift_misses.txt`.  Re-lift gives 1,551 functions (21
-chunks, 0 errors) and the Globe path logs 0 misses.  Regression:
+tracked in `analysis/lift_misses.txt`.  At that point re-lift gave 1,551
+functions (intermediate count; current `analysis/lift_report.txt` reports
+1,552 = 1,253 resident + 299 overlay, 21 chunks, 0 errors, 4 unresolved far
+stubs) and the Globe path logs 0 misses.  Regression:
 `tools/playtest.py --only window_globe` (uses the new `window_globe` scenario)
 and `tools/real_window_smoke.py --only globe` (real mouse/OS window).
 
@@ -531,10 +541,11 @@ The app windows are now DPI-aware too (`SetProcessDPIAware()` in both Win32 and
 SDL UI init paths, added with the interactive alternate-mode work), so their
 client sizes are exact physical pixels and the frame is no longer bilinear-
 stretched by Windows on this 150% host.  Re-running both builds after that
-change still passed 4/4 scenarios in ~22 s each, with initial client 1280x700
-and 11/19/3 probes (the earlier table below records the pre-DPI-aware run's
-client 1920x1050 and timing; the capture/content checks are otherwise the
-same).
+change still passed 4/4 scenarios in ~22 s each at that intermediate point
+(initial client 1280x700 and 11/19/3 probes; the earlier table below records
+the pre-DPI-aware run's client 1920x1050 and timing; the capture/content
+checks are otherwise the same, and the current suite is 5/5 including `globe`
+at default `--time-scale 4`).
 
 Host: Windows, primary display 3840x2160 at 150% scaling (2560x1440 logical,
 96-DPI-virtualized for the DPI-unaware app).  The original pass verified
@@ -585,8 +596,9 @@ game shows a `Saved correctly` modal with a **Continue** button (guest 313,188);
 during a running simulation File -> Quit opens `Save Changes to <planet>` with
 **Cancel / Discard / Save Change** (Discard at guest 408,226 exits without
 saving).  The real-window script drives both.  Existing headless
-`smoke_test.py` and all 15 `playtest.py` scenarios still pass unchanged (0
-dispatch misses) after the input queue change.
+`smoke_test.py` and all 15 `playtest.py` scenarios still passed unchanged (0
+dispatch misses) after the input queue change at that point (current suite is
+32 scenarios).
 
 Remaining real-window limitations: this harness requires an unlocked visible
 Windows desktop, uses the foreground focus helper, and captures from the
@@ -594,11 +606,13 @@ desktop DC (the window is moved by the focus helper to an uncovered area);
 non-Windows/Linux/macOS real-input testing is not included here (WSLg X11/
 Wayland/audio runs above remain the Linux validation).  Save-dialog typing in
 `real_window_smoke.py` covers unshifted lowercase letters only; the real Win32
-and SDL2 backends now translate shifted/punctuation and host-layout text into
-CP437 (verified with focused Shift+1/Shift+A/remap checks and helper tests,
-see below), but a physical non-US keyboard layout and native per-monitor-DPI
-window sizing remain unvalidated on hardware here.  No new dispatch misses were
-observed; `analysis/lift_misses.txt` is unchanged.
+and SDL2 backends translate shifted/punctuation and host-layout text into
+CP437 (verified with focused Shift+1/Shift+A/remap checks and helper tests, see
+below), but a physical non-US keyboard layout remains unvalidated on hardware
+here.  DPI-aware window sizing is implemented and validated on this
+150%-scaled host (`SetProcessDPIAware`; per-monitor-v2 dynamic DPI switching
+is not modelled).  No new dispatch misses were observed;
+`analysis/lift_misses.txt` is unchanged.
 
 ### Interactive alternate display modes (2026-12-18)
 
@@ -642,7 +656,9 @@ py -3.14 tools\mode_window_smoke.py --only V,e,M,m,H --verbose
 Host: WSL2 Ubuntu 24.04.5 (gcc 13.3.0, CMake 3.28.3, Ninja, libsdl2-dev
 2.30.0), WSLg active (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`, X0 socket,
 PulseAudio `RDP Sink`).  Sources were lifted on the Windows side into
-`src/recomp/gen` (1,387 functions, 0 errors in this branch).
+`src/recomp/gen` (1,387 functions, 0 errors at this workstream baseline;
+current lift totals are 1,552 functions/21 chunks/4 unresolved stubs in
+`analysis/lift_report.txt`).
 
 ```bash
 cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
@@ -718,8 +734,8 @@ Ninja, libsdl2-dev 2.30.0, WSLg 1.0.79, PulseAudio 17.0-25 `RDPSink` /
 `RDPSink.monitor`).  Worktree used for this run:
 `/mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslginput` (branch
 `agent/wslg-input-audio-capture`, baseline `76b2bf7`).  Sources were lifted on
-the Windows side (`py -3.14 tools/lift_simearth.py`, 1,386 functions, 0
-errors, 7 unresolved stubs) and built in WSL:
+the Windows side (`py -3.14 tools/lift_simearth.py`; intermediate count 1,386
+functions, 0 errors, 7 unresolved stubs; current is 1,552/4) and built in WSL:
 
 ```bash
 # One-time on this WSLg image: none of pactl/parec/paplay/ffmpeg/sox/xdotool
@@ -854,9 +870,10 @@ Limits of this Linux/WSLg validation:
   default `- entries=0`, prefs/env/CLI precedence, missing file and invalid
   line diagnostics exiting 2 before boot, and scripted hex-AX delivery
   (`1c0d,1e61`) staying unchanged even when host A is remapped to Enter.
-- `--window` (10 additional real-window cases, Windows interactive desktop;
+- `--window` (58 real-window cases total on the Windows interactive desktop;
   run Win32 and SDL2 builds sequentially to avoid shared-work/focus
-  contention): startup `--scale 1` (640x350), `--scale 3` (1920x1050),
+  contention; the original 10 cases covered): startup `--scale 1` (640x350),
+  `--scale 3` (1920x1050),
   `--scale fit` (3200x1750 on the 3840x2088 physical work area), default
   2x 1280x700, `--fullscreen` borderless/desktop style and work-area size;
   Alt+Enter enters fullscreen and F11 restores windowed client/style with no
@@ -891,8 +908,8 @@ passes on both builds; `real_window_smoke.py` 5/5 on both builds (25.9 s GDI /
 26.3 s SDL2, 0 failures/misses); `smoke_test.py` passes on both builds (0
 misses, 13-colour 640x350 snapshot) in default mode with zero `[ENH]` lines
 and with `SIMEARTH_ENHANCE=guest-trace` + `SIMEARTH_ENHANCE_TRACE=1` (19
-`[ENH]` lines including guest/fire/summary); `runtime_selftest.py` passes 739
-checks on gcc (keymap helpers included).  A full parallel `playtest.py` run in
+`[ENH]` lines including guest/fire/summary); `runtime_selftest.py` passes 745
+checks on gcc (keymap helpers included; 739 was this intermediate worktree).  A full parallel `playtest.py` run in
 this worktree showed a pre-existing `options_toggles` checkbox-arrow failure
 (reproduced with the unmodified baseline `build/` executable) and two
 load-flaky scenarios that passed on rerun.  Limits: prefs file is read-only (no
@@ -972,8 +989,9 @@ Pilot off-by-default features:
 
 Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
 
-- `py -3.14 tools\run_runtime_selftest.py`: `ok, 660 checks` (both gcc and
-  `--compiler msvc`).
+- `py -3.14 tools\run_runtime_selftest.py`: `ok, 745 checks` at the current
+  suite total (this workstream first reported `ok, 660 checks`; both gcc and
+  `--compiler msvc` pass).
 - `py -3.14 tools\enhancements_test.py`: 17/17 cases pass, including default
   off (no `[ENH]`, valid 640x350 snapshot), env-enabled `guest-trace` with
   named entries + `[ENH] fire hook=... event=guest.function` + summary,
@@ -990,16 +1008,17 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   `enhancements_test.py` additionally covers invalid `--enhance` specs
   (missing/empty/unknown/mixed none), bad prefs `enhance = ...` and bad
   `SIMEARTH_ENHANCE` exiting 2 before boot.
-- `py -3.14 tools\check_symbols.py` and `--selftest`: pass (10/10 selftest
-  cases; 120 metadata symbols / 7 runtime refs unchanged).
+- `py -3.14 tools\check_symbols.py` and `--selftest`: pass (current: 105/105
+  functions, 165 emitted metadata symbols, 120 save-contract and 176 docs
+  checks, 19/19 selftest cases; this workstream's intermediate snapshot was
+  10/10 selftest cases and 120 metadata symbols).
 - MSYS2 gcc + CMake/Ninja SDL2 build (`build/sdl`) compiled cleanly with
   `enhancements.c` and passed default headless `smoke_test.py` plus
   `enhancements_test.py` 17/17.
-- `py -3.14 tools\playtest.py --jobs 8`: 27/28 scenarios pass; the
-  pre-existing `options_toggles` checkbox-arrow failure was reproduced
-  identically with a freshly built unmodified `e0c1eca` baseline binary under
-  this host, so it is not introduced by the enhancement layer.  Focused
-  reruns of the main game flow scenarios pass.
+- `py -3.14 tools\playtest.py --jobs 8`: 27/28 scenarios passed in this
+  historical workstream (the `options_toggles` arrow-count check was
+  reproduced on unmodified `e0c1eca` and later fixed to count the dark-blue
+  arrow glyph; current suite is 32/32 scenarios passing).
 - Note: `mute-focus` and `guest-trace` now have real-window coverage in
   `host_options_test.py --window` (real OS focus switch to a temporary Tk
   window and back traces one `focus=lost muted=1 saved=0`/`focus=gained
@@ -1031,8 +1050,9 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   `timer_dispatches=72 kbd_events=2 make=1 break=1 to_bios=1 consumed=0
   kbd_from_tick=0 tick_polls=1542 pic_eoi=74 eoi_auto=0 unbalanced=0`,
   `SMOKE OK`, 0 misses/unhandled services/ports.
-- Full `py -3.14 tools/playtest.py --jobs 8`: all 19 scenarios pass in
-  ~55.9 s.  `keyboard_events` logs 20 `[IRQ09] ... vec=1692:071A` events
+- Full `py -3.14 tools\playtest.py --jobs 8`: at this intermediate point all
+  19 scenarios passed in ~55.9 s (current suite is 32 scenarios in ~100 s).
+  `keyboard_events` logs 20 `[IRQ09] ... vec=1692:071A` events
   (10 make/10 break; `to_bios=8 consumed=2`; `pic_eoi=201`; `unbalanced=0`).
   New `int09_async` (`SIMEARTH_TICK_BUDGET=1`, Enter x2 + 20 non-command
   keys) logs 44 events with 12-14 delivered via `src=tick`
@@ -1043,8 +1063,9 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
 
 ## Known limitations / intentional differences
 
-- Unresolved dynamic far stubs: 5 remain in `recomp_dispatch.c`; none are hit
-  on boot/UI/new-game/save/load/quit/snapshot paths.  Default missing-resource
+- Unresolved dynamic far stubs: 4 remain in `recomp_dispatch.c` (3 far + 1
+  near per `analysis/lift_report.txt`); none are hit on boot/UI/new-game/save/
+  load/quit/snapshot/map-paint/Air Sample paths.  Default missing-resource
   mono/Hercules placeholder runs still log bogus non-code misses (warnings).
 - Display Mode E (EGA mode 10h) is the fully validated interactive path.  The
   alternate-mode HAL, lifted drivers, window sizing and real resized-input
@@ -1065,8 +1086,8 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   CPU thread, so instruction-level interrupt latency differs from DOSBox.
 - Conformance whole-frame exact match is below 85% on the clean no-game map
   scenarios (`main_map`, `tab_click`) because the no-game terrain map is
-  randomized per process; static UI chrome is now exact (100% on three
-  scenarios, 99.89?99.90% with cursor/year-digit overlays) after the GR.OVL
-  self-modifying-code graphics fix.  A future deterministic seed/new-planet
-  scenario can tighten whole-frame comparison.
+  randomized per process; static UI chrome is exact on three scenarios
+  (100.00%) and 99.89-99.90% on the other two with cursor/year-digit overlays
+  after the GR.OVL self-modifying-code graphics fix, gated at 98%.  A future
+  deterministic seed/new-planet scenario can tighten whole-frame comparison.
 - Game data is user-supplied and never tracked; `audit_repo.py` is clean.

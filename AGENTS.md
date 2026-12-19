@@ -42,6 +42,7 @@ pcrecomp tools with `py -3.14`.
 py -3.14 tools/lift_simearth.py
 py -3.14 tools\check_symbols.py
 py -3.14 tools\check_symbols.py --selftest
+py -3.14 tools\check_docs.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py
@@ -53,6 +54,7 @@ py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
+py -3.14 tools\save_backup_test.py
 py -3.14 tools\conformance.py run --scenario all --check
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
@@ -73,8 +75,8 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 28 scenarios
-pass in ~87-91 s with 8 workers on this 16-core/24-thread host (337 s sequential
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 32 scenarios
+pass in ~100 s with 8 workers on this 16-core/24-thread host (337 s sequential
 for the original 15); `--only name1,name2 --verbose` runs a subset.
 
 CMake also works: `cmake -S . -B build/cmake` then
@@ -114,16 +116,18 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 `work/release/lift_report.txt` (leaves tracked `analysis/lift_report.txt`
 untouched), runs `tools/check_symbols.py` against the generated lift (skipped
 with a clear message when `--exe`/`--skip-lift` has no generated metadata),
-builds Release, audits, smoke-tests, and optionally runs full headless tests
-(save-format selftest, lift tables, video/runtime selftests, audio, mode,
-error/config, 19-scenario playtest), desktop tests (real-window smokes and
-5-scenario conformance `--check` static-chrome gate) and packaging; logs go to
-`work/release/logs/`.  `package_release.ps1`
+runs `tools/check_docs.py`, builds Release, audits, smoke-tests, and optionally
+runs full headless tests (save-format selftest, lift tables, video/runtime
+selftests, enhancements, host options headless, save backup, audio, mode,
+error/config, 32-scenario playtest), desktop tests (real-window smokes and
+5-scenario conformance `--check` static-chrome 98% gate) and packaging; logs go
+to `work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
 committed ref (validates CMake/CHANGELOG version alignment, refuses dirty
 tracked tree and forbidden entries, never overwrites without `--force`).
 Hosted CI (`repo-hygiene.yml`) runs game-free syntax/lift-table/video/runtime
-selftests, `save_format.py --selftest`, audit and package dry run; full
+selftests, `check_symbols.py --selftest`, `save_format.py --selftest`,
+`check_docs.py` (+ `--selftest`), audit and package dry run; full
 verification with game files is local or manual self-hosted
 workflow `release-verify-selfhosted.yml`.  Never create a public tag/release
 without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
@@ -206,8 +210,8 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   summary.  Pilots: `guest-trace` (named curated lifecycle/UI/audio entries,
   optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
   (host master mute on focus loss, restores prior user mute on gain).
-  Covered by `tools/runtime_selftest.c` additions (660 total checks),
-  `tools/enhancements_test.py` (17 cases), and real-window checks in
+  Covered by `tools/runtime_selftest.c` additions (117 layer checks; suite
+  total is now 745 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
   `tools/host_options_test.py --window` (mute-focus real focus-switch
   saved=0/1 restore, guest-trace boot/Enter/summary); default and enabled
   smoke pass on both builds.
@@ -237,26 +241,28 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   live port/ISR/volume cases plus 44 deterministic offline synth checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
 - Verification today: smoke passes 0 misses; audio_test 18 live + 44 offline
-  checks pass; playtest 28/28 scenarios pass ~87-91 s with 8 workers (new-game,
+  checks pass; playtest 32/32 scenarios pass ~100 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
-  keyboard/INT09 async, clean quit); conformance all 5 scenarios have
-  `issues=none`, pass the 85% `--check` static-chrome gate (88.26-92.42%) and
-  the Mars save differential/determinism checks (whole-frame exact 64-94%
-  because no-game map is randomized); video_selftest 176 checks;
-  runtime_selftest 739 checks (DOS files/vectors/INT handlers/mouse/video
-  routing/timer/PIT + generated symbol metadata/copy-protection + keymap +
-  opt-in enhancement layer hooks/overrides, MSVC cl + MSYS2 gcc, game-free);
+  map paint, Air Sample, keyboard/INT09 async, clean quit); conformance all 5
+  scenarios have `issues=none`, pass the 98% `--check` static-chrome gate
+  (99.89-100.00%) and the Mars save differential/determinism checks
+  (whole-frame exact ~72.6-99.8% because no-game map is randomized);
+  video_selftest 176 checks; runtime_selftest 745 checks (DOS files/vectors/INT
+  handlers/mouse/video routing/timer/PIT + generated symbol
+  metadata/copy-protection + keymap + SMC + tail-jump trampoline + opt-in
+  enhancement layer hooks/overrides, MSVC cl + MSYS2 gcc, game-free);
   enhancements_test 17 cases; host_options_test 48 headless + 58 with
   `--window` on Win32 GDI and SDL2 builds (including real-window keymap,
   mute-focus and guest-trace cases; default window inert); real_mouse_smoke
-  and real_window_smoke 5/5 on both builds; save_format.py --selftest 100
-  table records/40,987 bytes OK (plus verified chunk roles/derived mirror
-  relations/grid layout contracts); check_symbols.py 105/105 functions +
-  78/78 thunks + 22/22 host symbols + 165 emitted metadata symbols after lift,
-  save-format contract (120 checks) and docs reference drift checks, and
-  `--selftest` 19/19 drift cases; mode_test all cases; audit_repo clean;
-  pcrecomp cpu_selftest
-  217/217; difftest16 146/146.
+  and real_window_smoke 5/5 on both builds; error_config_test 72 cases;
+  save_backup_test 7 cases; save_format.py --selftest 100 table records/40,987
+  bytes OK (plus verified chunk roles/derived mirror relations/grid layout
+  contracts); check_symbols.py 105/105 functions + 78/78 thunks + 22/22 host
+  symbols + 165 emitted metadata symbols after lift, save-format contract (120
+  checks) and docs reference drift checks (176 checks), and `--selftest`
+  19/19 drift cases; check_docs.py current-state docs/test-count drift checks
+  (+ `--selftest`); mode_test all cases; audit_repo clean; pcrecomp
+  cpu_selftest 217/217; difftest16 146/146.
 - Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
   SDL2 2.30 with live WSLg X11/Wayland/PulseAudio): SDL2 and no-SDL headless
   smoke tests pass with 0 misses and a 13-colour snapshot; SDL2 windowed
@@ -328,14 +334,15 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   load-time mirrors/derived chunks 82/83, primary/byte/coarse grid geometry,
   DGROUP:0D16 map-layer mapping, PRNG state and Population/BioMass/status
   tables) with read-only `tools/save_format.py` (`--selftest`, `--pcx`,
-  `--exe`, `--fields`, `--dump-chunk`).  Physical identities of coarse layers
-  and remaining scalar/flag chunks plus deeper climate/biology/civ layouts and
-  broader doc/test-count drift checks remain open.
+  `--exe`, `--fields`, `--dump-chunk`).  `tools/check_docs.py` adds
+  game-free current-state docs/test-count drift checks with `--selftest`
+  negative cases.  Physical identities of coarse layers and remaining
+  scalar/flag chunks plus deeper climate/biology/civ layouts remain open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/ENHANCEMENTS.md`,
-  `docs/VIDEO.md`, `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are
-  current; `docs/RECON.md`
+  `docs/QOL.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
+  `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
   is the initial first-look (some overlay questions there are superseded by
   ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
 

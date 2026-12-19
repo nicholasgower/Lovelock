@@ -31,7 +31,7 @@ on:
         default: ""
         type: string
       full_tests:
-        description: "Run full headless suites (save_format, lift tables, video/runtime selftests, audio, mode, error/config, 19-scenario playtest; check_symbols runs after every lift)"
+        description: "Run full headless suites (save_format, lift tables, video/runtime selftests, enhancements, host options, audio, mode, error/config, save backups, 32-scenario playtest; check_symbols and check_docs run after every lift)"
         required: false
         default: false
         type: boolean

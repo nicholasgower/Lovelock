@@ -125,9 +125,11 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
 
 ### Results (2026-12-18, this worktree)
 
-- Lift/build: 1,386 functions lifted (1,088 resident + 298 overlay), 0 lift
-  errors.  New seeds in `analysis/lift_misses.txt` cover the missing
-  non-default driver entries:
+- Lift/build: current `analysis/lift_report.txt` reports 1,552 functions
+  (1,253 resident + 299 overlay), 21 chunks, 0 lift errors and 4 unresolved
+  stubs (this modes workstream's intermediate count was 1,386 = 1,088 + 298).
+  Seeds in `analysis/lift_misses.txt` cover the missing non-default driver
+  entries:
   - `0 2C60D` (GR.OVL Lores-EGA helper);
   - `1 2AED4`, `1 2AEBC`, `1 2B24A`, `1 2B4B2` (GR.OVL mono/Hercules driver
     mode setters and draw wrappers);
@@ -157,8 +159,8 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
   PASS H (hercules): rc=3 720x348 colors=1 nonblack=0 [missing-resource dispatch misses x7]
   PASS T (mode09): rc=0 320x200 colors=1 nonblack=0
   PASS 2 (mode13): rc=0 320x200 colors=1 nonblack=0
-  PASS C (invalid): rc=0 expected Bad Display Mode
-  PASS L (invalid): rc=0 expected Bad Display Mode
+  PASS C (invalid): rc=1 expected Bad Display Mode
+  PASS L (invalid): rc=1 expected Bad Display Mode
   mode_test: OK
   ```
 
@@ -174,8 +176,8 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
   PASS H (hercules): rc=3 720x348 colors=2 nonblack=1939
   PASS T (mode09): rc=0 320x200 colors=1 nonblack=0
   PASS 2 (mode13): rc=0 320x200 colors=1 nonblack=0
-  PASS C (invalid): rc=0 expected Bad Display Mode
-  PASS L (invalid): rc=0 expected Bad Display Mode
+  PASS C (invalid): rc=1 expected Bad Display Mode
+  PASS L (invalid): rc=1 expected Bad Display Mode
   mode_test: OK
   ```
 
@@ -264,8 +266,9 @@ Release Win32 GDI and MSYS2 gcc SDL2 builds):
 
 Both builds pass all 6 cases in ~32 s each (11 responsiveness probes per case),
 with `0 missed this run`, clean `WM_CLOSE` exit code 0, and no unhandled
-INT/port/CRT errors.  The existing `real_window_smoke.py` four-scenario suite
-also still passes on both builds (~22 s each) with initial client 1280x700.
+INT/port/CRT errors.  The existing 5-scenario `real_window_smoke.py` suite also
+still passes on both builds (~26 s each at `--time-scale 4`) with initial
+client 1280x700.
 
 ## 5. Known limitations / untested paths
 

@@ -449,5 +449,6 @@ Observed results in this worktree:
   bpl 64, origins `(0,0)`, `(512,0)`, `(0,256)`, `(512,256)`, complete RLE,
   5 colours each in this run.  `tools/save_format.py --pcx` validated these
   headers/RLE/naming.
-- `tools/save_format.py --selftest`: synthetic game-free save/PCX checks pass
-  (size/signature/name validation, truncation, PCX RLE decode).
+- `tools/save_format.py --selftest`: `selftest ok: 100 table records, 40987
+  bytes, save + PCX checks passed` (size/signature/name validation, truncation,
+  derived mirror relations, grid/layout contracts, PCX RLE decode).

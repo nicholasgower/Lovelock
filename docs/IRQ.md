@@ -197,7 +197,7 @@ runs `platform_ui_poll()` from there.  Current results (Windows MSVC Release):
   summary `timer_dispatches=72 kbd_events=2 make=1 break=1 to_bios=1
   consumed=0 kbd_from_tick=0 tick_polls=1542 pic_eoi=74 eoi_auto=0
   unbalanced=0`, 0 dispatch misses/unhandled services/ports.
-- `tools/playtest.py --jobs 8`: 18/18 scenarios pass in ~56 s.
+- `tools/playtest.py --jobs 8`: 18/18 scenarios passed at that intermediate point (~56 s; current suite is 32 scenarios in ~100 s).
   `keyboard_events` (10 keys, 20 IRQ09 events) reports `make=10` with
   `to_bios=8 consumed=2`, `pic_eoi=201`, `unbalanced=0`, all events
   dispatched to guest hook `1692:071A`.
@@ -229,5 +229,8 @@ runs `platform_ui_poll()` from there.  Current results (Windows MSVC Release):
   optional host keymap (docs/QOL.md).
 - BDA/IVT are virtualized up to linear `0x4FF`; there is no full guest BIOS
   ROM.  Built-in vectors only implement the services this game uses/chains.
-- Non-Windows audio remains the existing silent stub; SDL2 build was not
-  re-verified in this worktree (MSVC Win32 build is the tested one).
+- Non-Windows builds now have the same SDL2 audio callback (PC speaker plus
+  OPL2/AY/SN76489 synthesis) and a silent stub only without SDL2; WSLg
+  X11/Wayland and PulseAudio monitor capture were validated separately
+  (`docs/TESTING.md`).  The loop back-edge IRQ workstream results above were
+  verified on the Windows MSVC build.

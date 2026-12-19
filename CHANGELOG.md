@@ -1,21 +1,45 @@
 # Changelog
 
-## 0.3.0 ? 2026-12-18
+## 0.3.0 — 2026-12-18
 
 ### Added
 
+- **Host-only QOL options (docs/QOL.md):** separate read-only host prefs file
+  (`SIMEARTH_PREFS`/`--prefs`, never `SIMEARTH.CFG` or the game dir),
+  `--help`/`--version`, `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
+  Alt+Enter/F11 fullscreen, F12 host BMP screenshots under `work/`,
+  focus-loss key/mouse release, and forwarding of
+  `--volume`/`--mute`/`--save-backups` to
+  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE`/`SIMEARTH_SAVE_BACKUPS` before
+  runtime/audio init.  Real Win32/SDL2 window input composes physical PC set-1
+  scan + host layout/Shift/Caps/AltGr Unicode->CP437 text (deferred Alt, dead
+  keys) and supports optional `--keymap`/`SIMEARTH_KEYMAP`/prefs host key
+  remapping; default authentic 2x/1x windowed behavior is unchanged.
+  `tools/host_options_test.py` covers 48 headless CLI/prefs/env/keymap cases
+  plus 58 `--window` real-window cases on both Win32 GDI and SDL2 builds.
+- **Automatic save backups:** before overwriting an existing cwd `.pla`, the
+  host copies prior bytes to `work/backups/<stem>_<timestamp>-<seq>.pla`
+  (collision-safe, configurable via `SIMEARTH_SAVE_BACKUPS`/
+  `SIMEARTH_BACKUP_DIR`), never blocks/fails a guest save, and never touches
+  the game dir.  `tools/save_backup_test.py` covers 7 cases.
 - **Deep save/state layout catalog (Phase 6.1):** expanded
-  `analysis/semantic_symbols.toml` to 105 functions and 60 data/global entries
-  (165 emitted symbols, 11 modules) with verified 128x64 primary/byte grids,
-  seven 64x32 coarse layers and `DGROUP:0D16` map-layer mapping, sea-level
-  threshold (`DGROUP:0ACE`), 5-word PRNG state (chunk 11), Population/BioMass
-  counters (chunks 54/56), status-slot tables (chunks 36/37/49), graph view
-  index/title table (`DGROUP:0D2C`/`19D6`), plus map-layer handler,
-  graph-view setter, PRNG, status-panel and scenario-grid-reset entries.
-  Updated `docs/SAVE_FORMAT.md`, `docs/GUEST_ABI.md` and `docs/MODULES.md`;
-  `tools/save_format.py` and `tools/check_symbols.py` now cross-check grid/
-  layout contracts (`--selftest` 19 cases, `save_format` layout drift check);
-  remaining coarse-layer physical identities and scalar/flag chunks stay open.
+  `analysis/semantic_symbols.toml` to 105 functions (67 resident + 38 overlay)
+  and 60 data/global entries (165 emitted symbols, 22 host hook points, 11
+  modules) with verified 128x64 primary/byte grids, seven 64x32 coarse layers
+  and `DGROUP:0D16` map-layer mapping, sea-level threshold (`DGROUP:0ACE`),
+  5-word PRNG state (chunk 11), Population/BioMass counters (chunks 54/56),
+  status-slot tables (chunks 36/37/49), graph view index/title table
+  (`DGROUP:0D2C`/`19D6`), plus map-layer handler, graph-view setter, PRNG,
+  status-panel and scenario-grid-reset entries.  Updated
+  `docs/SAVE_FORMAT.md`, `docs/GUEST_ABI.md` and `docs/MODULES.md`;
+  `tools/save_format.py` and `tools/check_symbols.py` cross-check grid/layout
+  contracts (`save_format.py --selftest`: 100 table records/40,987 bytes;
+  `check_symbols.py`: 120 save-contract checks, 176 docs/MODULES.md id/evidence
+  checks, `--selftest` 19 drift cases).  New game-free `tools/check_docs.py`
+  (+ `--selftest`) checks current-state docs/test-count markers against tracked
+  source-of-truth inputs (lift report, catalog, playtest registry, save-format
+  table, version).  Remaining coarse-layer physical identities and scalar/flag
+  chunks stay open.
 - **Opt-in enhancement/hook layer (Phase 6.1):** new default-off
   `src/recomp/enhancements.c/.h` with named typed hooks at DOS/file,
   BIOS/video/INT 10h/mode/present, input/keyboard/mouse/INT 16h/33h/focus,
@@ -29,9 +53,28 @@
   (curated named guest entries, optional `SIMEARTH_ENHANCE_GUEST` selection)
   and `mute-focus` (host master mute on window focus loss, restores prior user
   mute on gain).  Documented in `docs/ENHANCEMENTS.md`; build integration in
-  CMake/build.ps1/runtime selftest; new `tools/runtime_selftest.c` checks (660
-  total) and `tools/enhancements_test.py` (17 cases); default/enabled smoke,
-  host options and playtests verified.
+  CMake/build.ps1/runtime selftest; `tools/runtime_selftest.c` includes 117
+  layer checks (suite total 745 game-free checks) and
+  `tools/enhancements_test.py` covers 17 cases; real-window mute-focus and
+  guest-trace checks pass in `host_options_test.py --window`.
+- **Audio synthesis for all sound modes + host volume/mute:** documented Sound
+  Mode letters (`I/N/A/B/C/T`) in `docs/AUDIO.md`; beyond Mode I internal PC
+  speaker, `audio.c` now has lightweight AdLib/SB OPL2 (A/B), Covox Sound
+  Master AY PSG (C) and Tandy SN76489 (T) synthesis fed by an ordered
+  register-event ring (approximate fidelity; winmm waveOut on Windows, SDL2
+  audio callback on non-Windows SDL2 builds, silent stub only without SDL2).
+  Host `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` master gain/mute applies to every
+  backend/mode; Mode N remains silent.  `tools/audio_test.py` runs 18 live
+  port/ISR/volume cases plus 44 deterministic offline synthesis/scheduler
+  checks (25 core + 19 host volume/mute) with WAVs in
+  `work/audio_tests/synth_*.wav`.
+- **Conformance SMC fixes and 98% static-chrome gate:** fixed GR.OVL
+  self-modifying blitter masks (`recomp_smc_exec8`), bringing all 5 DOSBox
+  conformance scenarios to `issues=none` and 99.89-100.00% static-chrome exact
+  match (3 scenarios 100%, cursor/year-digit overlays only remaining), gated at
+  `--min-chrome 98%` (up from 85%); Mars save stable-prefix differential and
+  repeated-recomp byte determinism pass; whole-frame exact ~72.6-99.8% because
+  the no-game terrain map is randomized.
 - **Asynchronous guest INT 09h keyboard dispatch / loop-back polling:**
   enabled `RECOMP_IRQ` so lift16's `RECOMP_TICK(cpu)` loop back-edges call
   `recomp_tick()`, which shares `runtime_service_polls()` with `recomp_enter`
@@ -43,65 +86,113 @@
   (`kbd_from_tick`/`tick_polls`/`pic_eoi`/`eoi_auto`/`unbalanced`),
   `SIMEARTH_TICK_BUDGET`, new `int09_async` playtest (44 guest-hook events,
   12-14 delivered via `src=tick`, 0 misses/unbalanced), strengthened
-  `keyboard_events`/`smoke_test` assertions; all 18 playtest scenarios pass.
+  `keyboard_events`/`smoke_test` assertions.
 - **Real interactive input QA and fixes:** `tools/real_window_smoke.py` drives
   real OS keyboard/mouse input on Win32 GDI and MSYS2 SDL2 windows through
-  Save-with-typing, Quit-Discard, Load, resizing, zero-delay clicks and window
-  close; `src/main.c` queues raw mouse button edge snapshots so fast
-  press+release pairs are not collapsed, and SDL presentation recreates its
-  streaming texture when video dimensions change.  The earlier header-menu
-  freeze is fixed by pumping window messages from `recomp_enter` via
-  `platform_ui_poll` (`tools/real_mouse_smoke.py`).
-- **Save As, Snapshot and in-game controls playtests:** initially 15 scenarios (now 18 with keyboard/INT 09h async coverage).
-  Save As writes complete 40,987-byte `alt.pla`; Snapshot writes real 4-plane
-  EGA PCX output (one 1024x512 file or four 512x256 quadrants) for in-game and
-  no-game flows; in-game controls cover all 17 left-panel/tool clicks while
-  paused.  Promoted snapshot dispatch seeds (`266B4`, `266B6`, `26756`,
-  `2E9F3`).
-- **Error/config hardening and tests:** `tools/error_config_test.py` (64 cases)
-  covers config syntax/letters, CLI errors, missing/truncated EXE/OVL/DAT/NDX/
-  WIN, read-only game-dir save isolation and original-dir integrity.  Host now
+  Save-with-typing, Quit-Discard, Load, resizing, zero-delay clicks, Globe and
+  window close (5/5 scenarios on both builds, ~26 s each at default
+  `--time-scale 4`); `src/main.c` queues raw mouse button edge snapshots so
+  fast press+release pairs are not collapsed, SDL presentation recreates its
+  streaming texture when video dimensions change, and both Windows backends
+  are DPI-aware.  The earlier header-menu freeze is fixed by pumping window
+  messages from `recomp_enter` via `platform_ui_poll`
+  (`tools/real_mouse_smoke.py`).  `tools/mode_window_smoke.py` covers 6/6
+  interactive display modes E/V/e/M/m/H on both builds.
+- **Tail-jump trampoline + map paint / Air Sample regressions:** fixed the
+  host stack overflow (`0xC00000FD`) in the mutually tail-jumping map/edit UI
+  loop (`ovl26_2EA5A` <-> `ovl26_2F12B`) with `recomp_tail_set`/
+  `recomp_tail_set_dispatch`/`recomp_run_tail`/`recomp_tail_drain` emitted by
+  the lift driver and drained by the runtime/main/dispatch; no pcrecomp edits
+  or new lift seeds and lift counts unchanged.  Added
+  `tools/test_lift_tables.py` tail-rewrite check and runtime direct/dynamic
+  trampoline checks.  `map_paint` (Edit canvas + terrain Rock brush drag
+  stroke) and `air_sample` (Graphs -> Air Sample paused/no-game open/close)
+  playtests pass with no misses/stack overflow.
+- **Playtest coverage and parallel runner:** `tools/playtest.py` now has 32
+  parallel scenarios (default `--jobs min(8, cpu_count//2)`, `--jobs 1`
+  sequential), all passing in ~100 s with 8 workers: New Planet/setup,
+  copy-protection, all 8 scenario planets, Experimental/Average/Hard/Easy
+  toggles, Save/Load/Save As plus Cancel/OVERWRITE No/Yes and
+  directory-collision/read-only error modals, PCX Snapshot one/four plus
+  Cancel/auto-number/collision-delete/deep `snap6` numbering, in-game control
+  sweep, Models diagrams + energy-row selection + slider OMEGA
+  spend/regeneration OCR, Windows Gaia/Report/Tutorial/Glossary/History (15
+  graph categories), Graphs ratio windows and Air Sample, Options toggles +
+  Compress Edit Screen + cwd `simearth.win`, Speed/Date controls, terrain/
+  disaster palettes + Earthquake direction, climate/data layers and Earth
+  Modern maps, map painting, and 42 s long simulation with evolution-notice
+  dismissal.
+- **Error/config hardening and tests:** `tools/error_config_test.py` (72 cases)
+  covers config syntax/letters, host `[CFG]` token/size rejection, CLI errors,
+  missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation,
+  guest-initiated delete isolation, and original game-dir integrity.  Host
   propagates guest DOS exit codes (invalid config/display returns 1), validates
   resources pre-boot, restricts writes/deletes to cwd basenames, and validates
   overlay section extents.
 - **Display modes:** promoted genuine misses for Lores EGA, mono/Hercules and
-  VGA mode 12 (`mode_test.py` now fails on unexpected misses; V/e and
-  substituted M/m/H run with 0 misses; docs/VIDEO.md updated).
-- **Audio audit:** documented Sound Mode letters (`I/N/A/B/C/T`), added port/
-  register stubs and lifted timer ISRs (`23226`, `23388`, `234D0`); new
-  `docs/AUDIO.md` and `tools/audio_test.py` (14 cases).  Only Mode I is
-  synthesized; other modes boot cleanly but are silent.
+  VGA mode 12 (`tools/mode_test.py` now fails on unexpected misses; invalid
+  `C`/`L` exit 1; E/V/e and substituted M/m/H run with 0 misses;
+  `docs/VIDEO.md` updated); interactive window coverage in
+  `tools/mode_window_smoke.py`.
 - **Linux/WSLg validation:** proper X11/Wayland windowed runs and
   PulseAudio/dummy/ALSA-fallback audio checks; persistent audio backend
-  reporting after clean window close (`audio.c`).
-- **Accelerated interactive test clock:** added `SIMEARTH_TIME_SCALE` to
-  advance the guest BIOS/INT 08 timer clock (wall-time scripted input stays
-  unchanged) and updated `tools/real_window_smoke.py` to use 4x by default
-  with 2x shorter settle sleeps; full real-window QA drops from ~42 s to
-  ~23 s per Win32/SDL2 build and remains repeatable.
-- **Parallel playtest runner:** `tools/playtest.py` now runs scenarios concurrently
-  (and the 8 planet sub-runs inside `planets`) with `--jobs` (default
-  `min(8, cpu_count//2)`, `--jobs 1` sequential); all 18 scenarios pass in
-  ~56 s at `--jobs 8` on this host versus ~337 s sequential for the original
-  15-scenario suite.
-- **Release/CI verification and packaging:** added `scripts/verify_release.ps1`
-  (user-supplied `--game-dir`/`SIMEARTH_DIR`, preflight, fresh lift to
-  `work/release/lift_report.txt`, Release build, repo audit, headless smoke,
-  optional `--full-tests`/`--desktop-tests`/`--package`/`--dry-run`) and
+  reporting after clean window close (`audio.c`); `ensure_work_dir()` on fresh
+  cwd; `tools/linux_window_smoke.py` passes 3/3 scenarios (flow 12 checks,
+  modal_close 4 checks, audio) with XSendEvent/XTEST, screenshots and
+  PulseAudio monitor PC-speaker PCM capture (~8.7 s active across 9 tone runs
+  over the flow).  Physical Linux desktop/audio hardware and macOS remain
+  unverified.
+- **Release/CI verification and packaging:** version `0.3.0` aligned across
+  `CMakeLists.txt`, `CHANGELOG.md` and `docs/RELEASE.md` (no `v0.3.0` tag or
+  public release yet).  Added `scripts/verify_release.ps1` (user-supplied
+  `--game-dir`/`SIMEARTH_DIR`, preflight, fresh lift to
+  `work/release/lift_report.txt`, `check_symbols.py`, `check_docs.py`, Release
+  build, repo audit, headless smoke, optional
+  `--full-tests`/`--desktop-tests`/`--package`/`--dry-run`) and
   `scripts/package_release.ps1` (source-only `git archive` zip with version
   alignment, clean-tree/forbidden-entry checks, `.sha256` and manifest; never
   overwrites unless `--force`; excludes game data, `src/recomp/gen/`, `work/`,
   build outputs and binaries).  Hardened `.github/workflows/repo-hygiene.yml`
-  with Python/PowerShell syntax, game-free lift-table/video selftests, audit
-  and packaging dry run; added manual self-hosted
+  with Python/PowerShell syntax, game-free lift-table/video/runtime selftests,
+  `check_symbols.py --selftest`, `save_format.py --selftest`, `check_docs.py`
+  (+ `--selftest`), audit and packaging dry run; added manual self-hosted
   `.github/workflows/release-verify-selfhosted.yml` for full verification with
   runner-local game files; added `docs/RELEASE.md` (fresh clone, release
   checklist, versioning/tagging, artifact contents, hosted-CI limitation and
   limitations) and refreshed README/AGENTS/STATUS.
 - **Docs/tests:** refreshed README/AGENTS/STATUS/TESTING/PLAYTEST/CONFORMANCE/
-  ROADMAP, added `docs/AUDIO.md` and `tools/audio_test.py`/`error_config_test.py`/
-  `real_window_smoke.py`; final lift 1,386 functions (1,088 resident + 298
-  overlay), 19 chunks, 0 errors, 7 unresolved dynamic stubs.
+  ROADMAP/GUEST_ABI/SAVE_FORMAT/MODULES/QOL/ENHANCEMENTS/AUDIO/VIDEO/IRQ/
+  ANATOMY, added `docs/AUDIO.md`, `docs/RELEASE.md`, `tools/audio_test.py`/
+  `error_config_test.py`/`real_window_smoke.py`/`mode_window_smoke.py`/
+  `save_backup_test.py`/`check_docs.py`; final lift 1,552 functions (1,253
+  resident + 299 overlay), 21 chunks, 0 errors, 4 unresolved dynamic stubs.
+
+### Known limitations
+
+- Physical Linux desktop/GPU/audio hardware and macOS runtime validation
+  remain incomplete (WSL2/WSLg X11/Wayland + PulseAudio monitor capture and
+  dummy drivers validated; no physical playback listening).
+- Alternate display modes lack authentic `lcegaIA`/`monoIA`/`tdygaIA`
+  resources in the reference install; HAL/headless and substituted-resource
+  interactive smoke tests pass, but `T`/`2` abort at the missing font loader
+  and mono/Hercules substituted art is not authentic; no full alternate-mode
+  playthrough.
+- Audio synthesis for A/B/C/T is approximate (no exact OPL2/AY8930 timing or
+  rhythm mode); real-hardware/DOSBox audio comparison and interactive
+  listening remain unverified, and host volume/mute has no in-game mixer UI.
+- Remaining save/state fields (physical coarse-layer identities, most
+  scalar/flag chunks, full climate/biology/civ/UI layouts), additional
+  terrain/civilization brush types/multi-stroke edits, quantitative simulation
+  effects, disk-full/arbitrary permission write errors, snapshot numbering past
+  `snap6`/100+ wrap and physical non-US keyboard hardware validation remain
+  follow-up work.
+- Hardware IRQs are dispatched cooperatively on the main thread (function
+  entries, blocking waits and 8192-iteration loop back-edges), not on a
+  separate preemptive CPU thread; instruction-level latency differs from
+  DOSBox.
+- Public hosted CI cannot lift/build/smoke without user-supplied game files;
+  it runs only game-free checks, while full verification runs locally or on a
+  self-hosted runner with a game directory.
 
 ## 0.2.2 - 2026-12-18
 
