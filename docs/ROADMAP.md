@@ -32,7 +32,7 @@ summary and docs/STATUS.md are current.)
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
 | 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,552 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 28/28 scripted playtests, 5 DOSBox conformance scenarios with issues=none and static-chrome gate; broader manual QA remains |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 30/30 scripted playtests, 5 DOSBox conformance scenarios with issues=none and static-chrome gate; broader manual QA remains |
 | 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS, broader QoL and long-term enhancement framework (6.1: semantic catalog/module map/checker, ABI/save contract, lift symbol metadata, opt-in enhancement hook layer and two pilot features landed; broader drift checks and deeper catalog/serializer layouts remain) |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
@@ -82,20 +82,24 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
 - [x] Save Planet writes complete `test.pla` (40,987 bytes) in process cwd;
   Load Planet enumerates `.PLA` files, opens and resumes simulation; File ->
   Quit exits cleanly through DOS with code 0.
-- [x] Playtest suite `tools/playtest.py`: 28 scenarios, 0 failures in ~87-91 s
+- [x] Playtest suite `tools/playtest.py`: 30 scenarios, 0 failures in ~98 s
   (`--jobs 8`), including New Planet, all 8 built-in scenario planets,
   Experimental/Average/Hard/Easy controls, Save/Save As/Load round-trips, PCX
-  Snapshot (one/four files), in-game control/tool sweep, Models diagrams and
-  Civilization energy-row selection, Windows Gaia/Report/Tutorial/Glossary/
+  Snapshot (one/four files plus Cancel/auto-number/collision-delete/deep
+  `snap6` numbering), in-game control/tool sweep, Models diagrams + Civilization
+  energy-row selection + NEXT four-diagram cycling + model slider OMEGA
+  spend/regeneration OCR readout, Windows Gaia/Report/Tutorial/Glossary/
   History windows (all 15 History graph categories), Graphs ratio windows,
   Options toggle arrows/Compress Edit Screen/`simearth.win` save, Speed
   Relative/Absolute Date and Slow/Moderate/Fast/Pause, terrain/disaster palette
-  selection plus Earthquake direction submenu, Save As/Snapshot directory
-  write-error/collision paths, 22 s simulation progression, keyboard/INT 09h
-  async dispatch, Globe window and clean Quit.  Real OS input on Win32/SDL2
-  windows is covered by `real_window_smoke.py`/`real_mouse_smoke.py`,
-  config/resource errors by `error_config_test.py`, and sound modes by
-  `audio_test.py`.
+  selection plus Earthquake direction submenu, Save As directory/read-only
+  write-error modals and Snapshot collision skip, climate/data-layer
+  combination toggles and Earth Modern Life/Cities/Events/Biomes/Oceans/Heat
+  data maps, 42 s simulation progression with evolution-notice dismissal and
+  post-notice checkpoints, keyboard/INT 09h async dispatch, Globe window and
+  clean Quit.  Real OS input on Win32/SDL2 windows is covered by
+  `real_window_smoke.py`/`real_mouse_smoke.py`, config/resource errors by
+  `error_config_test.py`, and sound modes by `audio_test.py`.
 - [x] DOSBox conformance harness `tools/conformance.py`: 4 scenarios captured
   and compared; all recomp logs report `issues=none` after promoting `27180`.
   Whole-frame exact 64-79% due randomized no-game terrain; static chrome
@@ -124,14 +128,20 @@ Still open (honest remaining work toward full exit gates):
   their timer ISRs/port stubs, but output is silent.
 - [ ] Broader manual/scripted playtest: actual terrain/civilization map
   painting (selecting a brush then clicking the map currently hits a host
-  stack overflow, no dispatch miss logged); `Graphs -> Air Sample` (dispatch
-  misses/stack overflow); energy bar value editing/OMEGA spending, detailed
-  climate/biology/civilization simulation effects, post-evolution-notice long
-  runs and disk-full/permission write errors.  Scenario planets,
-  difficulty/Experimental toggles, Save As/Snapshot plus
-  directory-collision write-error/collision paths, Models/Windows/History/
-  Graphs windows, Options toggles, Speed/Date controls, terrain/disaster
-  palette selection, in-game control sweep, config/resource errors and real
+- [ ] Broader manual/scripted playtest: actual terrain/civilization map
+  painting (selecting a brush then clicking the map currently hits a host
+  stack overflow, no dispatch miss logged) and `Graphs -> Air Sample` (dispatch
+  misses/stack overflow) remain open; disk-full/arbitrary permission write
+  errors, snapshot numbering past `snap6`/100+ wrap, physical non-US keyboard
+  layout hardware validation, and detailed quantitative climate/biology/
+  civilization simulation effects beyond data-layer rendering/state toggles
+  and model-slider energy spending/regeneration.  Scenario planets,
+  difficulty/Experimental toggles, Save As/Snapshot plus directory-collision,
+  read-only-target and deep snapshot-numbering paths, Models/Windows/History/
+  Graphs windows, model slider OMEGA spend/regeneration, Options toggles,
+  Speed/Date controls, terrain/disaster palette selection, climate/data-layer
+  combinations and Earth Modern data maps, evolution-notice dismissal/
+  post-event long runs, in-game control sweep, config/resource errors and real
   Win32/SDL2 window input are now scripted.
 - [x] Guest-installed INT 09h keyboard ISR asynchronous dispatch: virtual
   IVT/BDA model, guest hook `1692:071A` invoked as a hardware IRQ with a real
