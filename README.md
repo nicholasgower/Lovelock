@@ -254,9 +254,9 @@ marks safe hook points versus internal helpers.  `tools/check_symbols.py`
 validates catalog entries against generated dispatch/prototypes and the lift
 report, verifies emitted IDs/addresses/modules/sizes and runtime-referenced
 symbols resolve, and its `--selftest` covers stale catalog/generated output
-and missing-gen negatives plus save-format/doc-reference drift cases (105
-functions = 67 resident + 38 overlay, 60 data/global entries, 22 host hook
-symbols, 11 modules, 165 emitted symbols; 19 selftest cases).  Guest ABI and
+and missing-gen negatives plus save-format/doc-reference drift cases (114
+functions = 70 resident + 44 overlay, 79 data/global entries, 22 host hook
+symbols, 11 modules, 193 emitted symbols; 24 selftest cases).  Guest ABI and
 save-format contracts, including the verified `.pla` planet parameter block,
 derived mirrors, 128x64/64x32 grid geometry, map-layer selector, status
 counters/PRNG state and save/load/snapshot function entries, are in

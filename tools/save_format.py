@@ -111,38 +111,188 @@ PRNG_STATE = {"segment": 0x5169, "offset": 0x0AB4, "words": 5, "chunk": 11}
 POPULATION_COUNTER = {"segment": 0x3B2D, "offset": 0x05E4, "size": 4, "chunk": 54}
 BIOMASS_COUNTER = {"segment": 0x3B2D, "offset": 0x05FC, "size": 4, "chunk": 56}
 
-# Verified chunk roles (see docs/SAVE_FORMAT.md and docs/GUEST_ABI.md).
-# Chunks not listed here are intentionally unclassified: only their source
-# address/count/elem_size and any concrete-save observations are documented.
-CHUNK_ROLES: dict[int, str] = {
-    0: "128-byte header template: name at +0x02..+0x17, CITYMCRP signature at +0x41",
-    1: "primary 128x64 per-cell word grid (8192 words; low 5 bits value, high-byte flags used by map/scenario code)",
-    2: "128x64 per-cell byte grid (8192 bytes; cleared by scenario grid reset; read/written by map/tool helpers; exact semantics open)",
-    3: "64x32 coarse byte layer at 3B2D:4EC2 (MAP.OVL D16 layer 5; initialized by scenario grid reset)",
-    4: "64x32 coarse byte layer at 3B2D:DF08 (MAP.OVL D16 layer 4; derived from chunk 1 and sea-level word via ovl27_31C18)",
-    5: "64x32 coarse byte layer at 3B2D:6EE1 (MAP.OVL D16 layer 6; low-nibble categories with high-nibble mask in renderer)",
-    6: "64x32 coarse byte layer at 3B2D:B706 (cleared by scenario grid reset; read/written by map/tool helpers; exact semantics open)",
-    7: "64x32 coarse byte layer at 3B2D:56C2 (MAP.OVL D16 layer 1; scenario grid reset fills latitude-like bands)",
-    8: "64x32 coarse byte layer at 3B2D:46C2 (MAP.OVL D16 layer 2; scenario grid reset fills latitude-like bands)",
-    9: "64x32 coarse byte layer at 3B2D:F4EB (MAP.OVL D16 layer 3; cleared by scenario grid reset)",
-    10: "40-word planet parameter block (3B2D:FF97..FFE6); feeds fn_159B9 runtime mirrors",
-    11: "5-word PRNG state (5169:0AB4..0ABD) mutated/read by random helper fn_06EA1",
-    12: "byte (3B2D:5EC6) cleared to 0 by load reader and new-planet setup",
-    23: "scenario selector word (5169:0ABE; Random World=1, Mars=6 observed; full enum unknown)",
-    32: "zero-length table record (count=2, elem_size=0); occupies no file bytes",
-    33: "status/UI helper word (5169:0AC8; read in fn_128C1 status panel path; exact semantics open)",
-    35: "status/UI helper word (5169:0ACA; read in fn_128C1 status panel path; exact semantics open)",
-    36: "16-word slot table (3B2D:0694) reset to 0..4 per slot by scenario reset; incremented by map tool helpers",
-    37: "40-word grouped table (3B2D:0460) zeroed in 16x5 groups by scenario reset; exact semantics open",
-    39: "sea-level threshold word (5169:0ACE) compared with chunk 1 height in terrain derive/render code",
-    49: "6-dword slot array (3B2D:05C8) reset by scenario init; read as 32-bit values by fn_10DFC; exact meaning open",
-    54: "32-bit Population counter (3B2D:05E4) printed by status panel fn_128C1",
-    56: "32-bit BioMass counter (3B2D:05FC) printed by status panel fn_128C1",
-    82: "derived 5-word mirror = 2 * chunk 10 words 30..34 (3B2D:EC6D..EC77)",
-    83: "derived 5-word per-mille mirror of chunk 10 words 35..39 (3B2D:EC61..EC6B)",
-    93: "dword at 5169:0CF8 written by scenario_state_init fn_03D4C from scenario arg",
-    94: "dword at 5169:0CFC written by scenario_state_init fn_03D4C from scenario arg",
+# Verified sea-level derivation (ovl27_2FF85): chunk39 is the signed sum of
+# chunk38 (base), chunk31 (signed offset) and chunk27 (mean low-5-bit chunk1
+# height), clamped to 0..31.  Chunk40 is the active/displayed threshold copied
+# from chunk39, or 0xFFFF sentinel when the sea-level display is disabled.
+SEA_LEVEL_FORMULA = "clamp(chunk38 + chunk31 + chunk27, 0, 31)"
+SEA_LEVEL_MIN = 0
+SEA_LEVEL_MAX = 31
+DISPLAYED_SEA_LEVEL_SENTINEL = 0xFFFF
+SEA_LEVEL_BASE_WORD = {"segment": 0x5169, "offset": 0x0ACC, "chunk": 38}
+SEA_LEVEL_OFFSET_WORD = {"segment": 0x3B2D, "offset": 0x46BE, "chunk": 31}
+SEA_MEAN_ELEVATION_WORD = {"segment": 0x3B2D, "offset": 0xB6E4, "chunk": 27}
+DISPLAYED_SEA_LEVEL_WORD = {"segment": 0x5169, "offset": 0x0AD0, "chunk": 40}
+
+# Verified status/counter and scenario/clock anchors.
+TERRAIN_DIRTY_FLAG = {"segment": 0x3B2D, "offset": 0xB6E3, "chunk": 19}
+LAND_CELL_COUNT = {"segment": 0x3B2D, "offset": 0x05A2, "size": 4, "chunk": 55}
+FOSSILS_COUNTER = {"segment": 0x3B2D, "offset": 0x05EC, "size": 4, "chunk": 51}
+ATOMIC_FUEL_COUNTER = {"segment": 0x3B2D, "offset": 0x05E8, "size": 4, "chunk": 52}
+FOOD_COUNTER = {"segment": 0x3B2D, "offset": 0x05E0, "size": 4, "chunk": 53}
+SCENARIO_ID_WORD = {"segment": 0x5169, "offset": 0x0CF4, "chunk": 90}
+RANDOM_WORLD_FLAG = {"segment": 0x5169, "offset": 0x0CF6, "chunk": 91}
+SCENARIO_TIME_DIGIT = {"segment": 0x3B2D, "offset": 0xFF26, "chunk": 92}
+SCENARIO_TIME_FRACTION = {"segment": 0x5169, "offset": 0x0CF8, "chunk": 93}
+SCENARIO_TIME_AGE = {"segment": 0x5169, "offset": 0x0CFC, "chunk": 94}
+OMEGA_ENERGY_USED = {"segment": 0x5169, "offset": 0x0D00, "chunk": 95}
+OMEGA_ENERGY_BUDGET = {"segment": 0x5169, "offset": 0x0D04, "chunk": 96}
+
+# Verified history buffer (chunk99, fn_0D9A2 / fn_0D850) and category->row
+# table DGROUP:1D34 used by graph renderers (0..14 label index -> row).
+HISTORY_SAMPLE_COUNT = {"segment": 0x4B2D, "offset": 0x1F2B, "chunk": 98}
+HISTORY_SAMPLE_BUFFER = {"segment": 0x3B2D, "offset": 0xE731, "chunk": 99}
+HISTORY_CATEGORY_ROWS = {"segment": 0x5169, "offset": 0x1D34, "count": 15, "stride": 2}
+HISTORY_SAMPLE_ROWS = 18
+HISTORY_SAMPLE_WORDS = 32
+HISTORY_SAMPLE_MAX = 0xEF
+HISTORY_CATEGORY_NAMES: tuple[str, ...] = (
+    "CO2", "O2", "CH4", "Sea Temperature", "Air Temperature", "Rainfall",
+    "Population", "BioMass", "Diversity", "Fossils", "Atomic fuel", "Food",
+    "War", "Plague", "Pollution",
+)
+HISTORY_CATEGORY_ROWS_VALUE: tuple[int, ...] = (15, 16, 17, 4, 6, 7, 9, 10, 11, 12, 13, 14, 1, 2, 3)
+
+# Chunk 10 word-index -> runtime mirror chunk transforms written by fn_159B9.
+# Transform names: copy, shl4, plus1, div4 (signed trunc toward zero / 4),
+# sub8_half (8 - signed trunc toward zero(v / 2)).
+PARAM_MIRROR_SPECS: dict[int, tuple[int, str]] = {
+    63: (0, "copy"), 64: (1, "copy"), 65: (2, "copy"), 66: (3, "copy"),
+    67: (4, "copy"), 68: (5, "copy"), 69: (6, "copy"), 70: (10, "copy"),
+    71: (11, "shl4"), 72: (12, "copy"), 73: (13, "plus1"), 74: (14, "copy"),
+    75: (16, "copy"), 76: (17, "div4"), 77: (19, "copy"), 78: (20, "copy"),
+    79: (22, "sub8_half"), 80: (23, "sub8_half"), 81: (24, "sub8_half"),
 }
+
+# Verified chunk roles (see docs/SAVE_FORMAT.md and docs/GUEST_ABI.md).
+# Every chunk has at least its structural role documented; fields whose exact
+# physical/gameplay meaning is still open say so explicitly.
+CHUNK_ROLES: dict[int, str] = {
+    0: "128-byte header template: name at +0x02..+0x17, CITYMCRP signature at +0x41; bytes 0x00/0x01/0x49 and 0x4A..0x7F opaque",
+    1: "primary 128x64 per-cell word grid (8192 words; low 5 bits elevation 1..30, other bits used as flags/categories by map/scenario code)",
+    2: "128x64 per-cell byte grid (8192 bytes; cleared by scenario reset; high nibble indexes chunk36 slots/categories; exact per-byte semantics open)",
+    3: "64x32 coarse byte layer at 3B2D:4EC2 (D16 mode 5; filled from chunk7 bands/updated from chunk1 by ovl27_2FF85)",
+    4: "64x32 coarse byte layer at 3B2D:DF08 (D16 mode 4; derived from chunk1 minus sea-level threshold by ovl27_31C18 via dirty flag chunk19)",
+    5: "64x32 coarse byte layer at 3B2D:6EE1 (D16 mode 6; renderer uses high nibble mask and low nibble +0x28 category; map helpers write)",
+    6: "64x32 coarse byte layer at 3B2D:B706 (cleared by scenario reset; read/written by map/tool helpers; physical identity open)",
+    7: "64x32 coarse byte layer at 3B2D:56C2 (D16 mode 1; scenario reset fills latitude-like symmetric bands; renderer uses value>>5)",
+    8: "64x32 coarse byte layer at 3B2D:46C2 (D16 mode 2; latitude-like bands halved over flagged terrain; tool helpers write 0xC8/shift)",
+    9: "64x32 coarse byte layer at 3B2D:F4EB (D16 mode 3; cleared by scenario reset and written by map climate/simulation helpers)",
+    10: "40-word planet parameter block (3B2D:FF97..FFE6); feeds fn_159B9 runtime mirrors (chunks 63..83); individual units open",
+    11: "5-word PRNG state (5169:0AB4..0ABD) mutated/read by random helper fn_06EA1",
+    12: "byte (3B2D:5EC6) Earth-scenario flag: set 1 by Earth branches in fn_0BEF5/fn_0C1B6, cleared by new/load/tool setup, read by ovl27_2F5D0",
+    13: "byte (3B2D:06B4) runtime operation flag set by fn_00000/ovl22_2D9C0 and cleared by fn_11438/115D0/11606/1160E; exact feature open",
+    14: "byte (3B2D:FD03) runtime evolution/civilization flag set by ovl20_2D9C0/ovl21_2D9C0 and cleared by fn_117E0/11827; scenario-sensitive",
+    15: "16-byte per-category first-seen/notification flag array (3B2D:0684); fn_00000 scans slots 0..14 setting 1 and emitting notice; slot 15 use open",
+    16: "byte (3B2D:FD00) runtime change/dirty flag set by ovl18_2DA75/ovl26_* helpers, cleared/scenario reset, read by fn_15E2C; exact feature open",
+    17: "byte (3B2D:FCFD) runtime change/dirty flag set by fn_0278B, cleared by ovl23_2E97A, checked by ovl18/23 paths; exact feature open",
+    18: "byte (3B2D:46BD) scenario/event flag (1 in most scenarios/random, 0 in Mars/Venus saves); tested by cell event helpers; exact meaning open",
+    19: "byte (3B2D:B6E3) terrain/coarse-layer dirty flag: set by ovl27_2FF85 and ovl26_2E7CB/2E901/2E92C/2EA5A; cleared by ovl27_31C18 refreshing chunk4",
+    20: "byte (3B2D:EC6C) one-shot World War event latch checked/set/cleared by ovl27_3029D (World War Erupts!/Ends) and used by ovl27_30C02; reset 0",
+    21: "byte (3B2D:EC6B) one-shot Nuclear War event latch checked/set/cleared by ovl27_3029D (Nuclear War Erupts!/Ends) and ovl27_30C02; reset 0",
+    22: "byte (3B2D:E730) event/evolution notice latch set by ovl27_3027C and toggled/cleared in ovl27_3029D/30C02/fn_02052; exact event open",
+    23: "scenario selector word (5169:0ABE; observed Random=1, Aquarium=2, Stag=3, Earth Cambrian=2, Earth Modern=4, Daisy=5, Mars/Venus=6)",
+    24: "word (5169:0AC0) simulation tick/iteration counter incremented by fn_0D850/0D93F; reset 0/-1 by scenario init; low bits used by tools/events",
+    25: "word (3B2D:FD22) unclassified runtime state; all observed saves 0; no verified lifted access pattern",
+    26: "word (5169:0AC2) nibble counter (val+1)&0xF in ovl27_2FA98 used as palette/color index offset in map cell update",
+    27: "word (3B2D:B6E4) mean low-5-bit elevation of all 8192 chunk1 cells computed by ovl27_300DE; added into sea-level formula",
+    28: "word (5169:0AC4) map/edit operation counter incremented per paint/update, tested &0x1FF; exact operation phase open",
+    29: "word (5169:0AC6) accumulated counter incremented alongside chunk28 by model overlays; exact unit/meaning open",
+    30: "word (3B2D:46C0) counter incremented by cell-event helpers fn_00AFB/00BDE/00E0B; exact use open",
+    31: "word (3B2D:46BE) signed additive sea-level offset (reset 0 or -15=0xFFF1, adjusted by scenario/tool code); enters chunk39 formula",
+    32: "zero-length table record (count=2, elem_size=0); occupies no file bytes",
+    33: "word (5169:0AC8) status/UI category selector reset 0, updated by ovl27_3029D from status category index; status panels compare it",
+    34: "word (3B2D:06B7) status/temperature-like scalar computed by fn_007E8, reset 0x19 in some scenarios, compared in status panels (unit open)",
+    35: "word (5169:0ACA) status/UI category/counter reset 0, set 1/4 by ovl23 arms and ovl27_3029D, compared <=3; exact enum open",
+    36: "16-word per-category/slot table (3B2D:0694) reset/initialized by scenario reset, incremented by cell/event helpers; slots 0..14 match chunk15 flags",
+    37: "80-word table at 3B2D:0460 = 16 slots x 5 word history ring entries (160 B); scenario reset zeroes all; fn_00000/ovl22_2D9C0 shift samples",
+    38: "word (5169:0ACC) signed sea-level base offset/reset seed (reset 3/5/8 or computed); enters chunk39 formula",
+    39: "word (5169:0ACE) sea-level threshold = clamp(chunk38 + chunk31 + chunk27, 0, 31) in ovl27_2FF85; compared with chunk1 heights",
+    40: "word (5169:0AD0) active/displayed sea-level threshold copied from chunk39 or 0xFFFF sentinel; adjusted +/- by sea-level UI controls",
+    41: "word (3B2D:EC5F) last-edited/selected cell high-nibble value from chunk2 (0..15), stored by fn_02311/023CE; also compared in UI/map code",
+    42: "word (3B2D:FCF7) row coordinate of last edited/selected cell (stored by fn_02311/023CE; paired with chunk43)",
+    43: "word (3B2D:FCF5) column coordinate of last edited/selected cell (stored by fn_02311/023CE; paired with chunk42)",
+    44: "word (3B2D:EC5D) incrementing model/work counter accumulated by ovl20/21 and used modulo 4/16 to pick neighbor direction in ovl27_30EC9",
+    45: "word (3B2D:FCFB) row coordinate of last edited/selected cell for fn_0278B path (paired with chunk46/chunk17)",
+    46: "word (3B2D:FCF9) column coordinate of last edited/selected cell for fn_0278B path (paired with chunk45/chunk17)",
+    47: "word (3B2D:FD20) unclassified runtime state; all observed saves 0; no verified lifted access pattern",
+    48: "8-word per-category level table (3B2D:EC4D) initialized by ovl27_3015C from DGROUP:814 table /3 clamped 0..3; slot semantics open",
+    49: "6-dword slot array (3B2D:05C8) updated by simulation/ovl23; fn_10DFC/fn_10E52 render values/percentages against chunk50 total; slot identities open",
+    50: "dword (3B2D:06B9) denominator/total paired with chunk49 in fn_10DFC/fn_10E52 and updated by sim/ovl23; exact quantity open",
+    51: "dword (3B2D:05EC) Fossils series counter sampled to history row 12; also used in war/nuclear-war threshold logic in ovl27_3029D",
+    52: "dword (3B2D:05E8) Atomic fuel series counter sampled to history row 13; also used in nuclear-war threshold logic in ovl27_3029D",
+    53: "dword (3B2D:05E0) Food series counter sampled to history row 14; computed in ovl27_3029D from land count/params; exact units open",
+    54: "32-bit Population counter (3B2D:05E4) printed by status panel fn_128C1; sampled to history row 9",
+    55: "32-bit land-cell count (3B2D:05A2; 0..8192 cells above active sea level) computed by ovl27_2FF85/ovl22_2D9C0, used in food/Empty Space",
+    56: "32-bit BioMass counter (3B2D:05FC) printed by status panel fn_128C1; sampled to history row 10",
+    57: "dword (3B2D:0620) transient sum of chunk36[2..14] sampled as Diversity history row 11 then cleared; stale/zero in saves (no invariant)",
+    58: "8-dword scenario/civilization event-state counters (3B2D:EC77..EC97); slot1 initialized 0/2/5 by scenario paths; per-slot semantics open",
+    59: "8-dword per-model event/counter array (3B2D:05A8) incremented by ovl18/19/20/21/22 helpers; zeroed by scenario reset and fn_00000 after use",
+    60: "8-dword per-model event/counter array (3B2D:0600) incremented by ovl19/20/21/22; folded into BioMass and chunk61 then cleared",
+    61: "8x5 dword history ring (3B2D:0500, 20-byte slot stride): old entries shift right and newest 100*chunk60[si]/sum(chunk60[1..7]+1) at slot offset 0",
+    62: "5 dwords (3B2D:E718..E728) per-category event/time coefficients used in ovl27_3029D formulas and fn_02052/ovl27_30C02 thresholds; observed equal per save",
+    63: "mirror chunk of chunk10 word0 (FF97 -> 5EC2, copy)",
+    64: "mirror chunk of chunk10 word1 (FF99 -> 05A0, copy)",
+    65: "mirror chunk of chunk10 word2 (FF9B -> 5EC7, copy)",
+    66: "mirror chunk of chunk10 word3 (FF9D -> 5EC4, copy)",
+    67: "mirror chunk of chunk10 word4 (FF9F -> B6E1, copy)",
+    68: "mirror chunk of chunk10 word5 (FFA1 -> BF06, copy)",
+    69: "mirror chunk of chunk10 word6 (FFA3 -> F4E9, copy)",
+    70: "mirror chunk of chunk10 word10 (FFAB -> ECE3, copy)",
+    71: "mirror chunk of chunk10 word11 (FFAD -> ECE5, value<<4)",
+    72: "mirror chunk of chunk10 word12 (FFAF -> ECE7, copy)",
+    73: "mirror chunk of chunk10 word13 (FFB1 -> FD01, value+1)",
+    74: "mirror chunk of chunk10 word14 (FFB3 -> FCEB, copy)",
+    75: "mirror chunk of chunk10 word16 (FFB5 -> FD1E, copy)",
+    76: "mirror chunk of chunk10 word17 (FFB7 -> ECE1, signed trunc toward zero /4)",
+    77: "mirror chunk of chunk10 word19 (FFBF -> FCF3, copy)",
+    78: "mirror chunk of chunk10 word20 (FFC1 -> 05A6, copy)",
+    79: "mirror chunk of chunk10 word22 (FFC3 -> FCF1, 8 - signed trunc toward zero /2)",
+    80: "mirror chunk of chunk10 word23 (FFC5 -> FCEF, 8 - signed trunc toward zero /2)",
+    81: "mirror chunk of chunk10 word24 (FFC7 -> FCED, 8 - signed trunc toward zero /2)",
+    82: "derived 5-word mirror = 2 * chunk 10 words 30..34 (3B2D:EC6D..EC77)",
+    83: "derived 5-word per-mille mirror of chunk 10 words 35..39 (3B2D:EC61..EC6B, 1000*w/sum)",
+    84: "word (3B2D:E72E) scenario/civilization event-state counter initialized 0x400 by ovl27_3015C; cyclic formula updates it; compared <300 in fn_02052",
+    85: "word (3B2D:E714) scenario/civilization event-state counter initialized 4 by ovl27_3015C; formula from population totals; compared >8 in fn_02052",
+    86: "word (3B2D:EC4B) scenario/civilization event-state counter initialized 16; updated as trunc(chunk87/16)+1; used as random threshold in ovl27_30C02",
+    87: "word (3B2D:E72C) scenario/civilization event-state counter initialized 0x200; updated by ovl27_3029D formula; compared >=90 in fn_02052",
+    88: "word (3B2D:E716) scenario/civilization scalar initialized/computed as min(8, formula) in ovl27_3029D; compared in status panels/fn_02052",
+    89: "word (3B2D:EC49) map color/tile base index initialized by ovl27_3015C as arg*16+0x16F; read by MAP.OVL fn_05CA7/fn_06022",
+    90: "scenario ID word (5169:0CF4): observed Random/long=4, Aquarium=5, Stag=6, Earth Cambrian=7, Earth Modern=8, Mars=9, Venus=10, Daisy=11",
+    91: "random-world selection flag (5169:0CF6): copied from new-planet UI choice in fn_0BEF5; observed 1 Random/long, 0 built-in scenarios; checked fn_05603",
+    92: "word (3B2D:FF26) scenario clock sub-digit 0..9 incremented by fn_03D96; wrap 9->0 carries +1 into chunk93; reset 0 by fn_03D4C",
+    93: "dword (5169:0CF8) scenario clock fractional accumulator: reset from scenario arg2 by fn_03D4C; delta added and rollover 1,000,000 carries into chunk94",
+    94: "dword (5169:0CFC) scenario clock whole-age/time counter: reset from scenario arg1 by fn_03D4C; >10000 triggers 'Planet dead of old age'; incremented on chunk93 rollover",
+    95: "dword (5169:0D00) OMEGA energy spent/accumulated counter reset 0 on scenario start; ovl26_2E626 adds cost and rejects when exceeding chunk96",
+    96: "dword (5169:0D04) OMEGA energy budget/cap: initialized 0xFFFF/0x1388(5000)/0x7D0(2000) by fn_0BEF5 branch; checked by energy spend/regenerate code",
+    97: "byte (5169:0D08) special-planet/event flag cleared by setup/load/fn_02311; observed 1 only Mars/Venus; read in fn_1563D branch; exact meaning open",
+    98: "word (4B2D:1F2B) history sample count/window: reset 31 by fn_0D9A2, decremented when history row 10 is sampled, bounds graph plotting (observed 7..31)",
+    99: "18x32 word history sample buffer (3B2D:E731, 64-byte row stride): fn_0D9A2 shifts row left and appends scaled sample clamped 0..0xEF; 1D34 maps 15 categories to rows",
+}
+
+
+def _s16(v: int) -> int:
+    v &= 0xFFFF
+    return v - 0x10000 if v & 0x8000 else v
+
+
+def _trunc_div(v: int, d: int) -> int:
+    """Signed integer division truncating toward zero (x86 cwd/sub/sar)."""
+    return v // d if v >= 0 else -((-v) // d)
+
+
+def _apply_param_mirror_transform(v: int, transform: str) -> int:
+    if transform == "copy":
+        return v & 0xFFFF
+    if transform == "shl4":
+        return (v << 4) & 0xFFFF
+    if transform == "plus1":
+        return (v + 1) & 0xFFFF
+    if transform == "div4":
+        return _trunc_div(_s16(v), 4) & 0xFFFF
+    if transform == "sub8_half":
+        return (8 - _trunc_div(_s16(v), 2)) & 0xFFFF
+    raise ValueError(f"unknown param mirror transform {transform!r}")
 
 
 def check_layout_contract() -> list[str]:
@@ -180,20 +330,77 @@ def check_layout_contract() -> list[str]:
         errors.append("POPULATION_COUNTER does not match chunk 54")
     if by_id[BIOMASS_COUNTER["chunk"]]["off"] != BIOMASS_COUNTER["offset"] or by_id[BIOMASS_COUNTER["chunk"]]["size"] != BIOMASS_COUNTER["size"]:
         errors.append("BIOMASS_COUNTER does not match chunk 56")
+
+    single_chunk_consts = (
+        ("SEA_LEVEL_BASE_WORD", SEA_LEVEL_BASE_WORD),
+        ("SEA_LEVEL_OFFSET_WORD", SEA_LEVEL_OFFSET_WORD),
+        ("SEA_MEAN_ELEVATION_WORD", SEA_MEAN_ELEVATION_WORD),
+        ("DISPLAYED_SEA_LEVEL_WORD", DISPLAYED_SEA_LEVEL_WORD),
+        ("TERRAIN_DIRTY_FLAG", TERRAIN_DIRTY_FLAG),
+        ("LAND_CELL_COUNT", LAND_CELL_COUNT),
+        ("FOSSILS_COUNTER", FOSSILS_COUNTER),
+        ("ATOMIC_FUEL_COUNTER", ATOMIC_FUEL_COUNTER),
+        ("FOOD_COUNTER", FOOD_COUNTER),
+        ("SCENARIO_ID_WORD", SCENARIO_ID_WORD),
+        ("RANDOM_WORLD_FLAG", RANDOM_WORLD_FLAG),
+        ("SCENARIO_TIME_DIGIT", SCENARIO_TIME_DIGIT),
+        ("SCENARIO_TIME_FRACTION", SCENARIO_TIME_FRACTION),
+        ("SCENARIO_TIME_AGE", SCENARIO_TIME_AGE),
+        ("OMEGA_ENERGY_USED", OMEGA_ENERGY_USED),
+        ("OMEGA_ENERGY_BUDGET", OMEGA_ENERGY_BUDGET),
+        ("HISTORY_SAMPLE_COUNT", HISTORY_SAMPLE_COUNT),
+        ("HISTORY_SAMPLE_BUFFER", HISTORY_SAMPLE_BUFFER),
+    )
+    for label, spec in single_chunk_consts:
+        c = by_id.get(spec["chunk"])
+        if c is None or c["seg"] != spec["segment"] or c["off"] != spec["offset"]:
+            errors.append(f"{label} does not match CHUNKS[{spec['chunk']}] source")
+        elif "size" in spec and c["size"] != spec["size"]:
+            errors.append(f"{label} size does not match CHUNKS[{spec['chunk']}]")
+    if (len(PARAM_MIRROR_SPECS) != 19
+            or set(PARAM_MIRROR_SPECS) != set(range(63, 82))
+            or 82 in PARAM_MIRROR_SPECS or 83 in PARAM_MIRROR_SPECS):
+        errors.append("PARAM_MIRROR_SPECS must map chunks 63..81")
+    seen_sources: set[int] = set()
+    for cid, (src_word, transform) in PARAM_MIRROR_SPECS.items():
+        c = by_id.get(cid)
+        if c is None or c["count"] != 1 or c["elem_size"] != 2:
+            errors.append(f"PARAM_MIRROR_SPECS chunk {cid} is not a single word")
+        if not (0 <= src_word < 40):
+            errors.append(f"PARAM_MIRROR_SPECS word index {src_word} out of chunk 10 range")
+        if src_word in seen_sources:
+            errors.append(f"PARAM_MIRROR_SPECS duplicate source word {src_word}")
+        seen_sources.add(src_word)
+        if transform not in {"copy", "shl4", "plus1", "div4", "sub8_half"}:
+            errors.append(f"PARAM_MIRROR_SPECS unknown transform {transform!r}")
+    hb = by_id.get(HISTORY_SAMPLE_BUFFER["chunk"])
+    if (hb is None or hb["count"] != HISTORY_SAMPLE_ROWS * HISTORY_SAMPLE_WORDS
+            or hb["elem_size"] != 2
+            or HISTORY_SAMPLE_BUFFER["offset"] != hb["off"]
+            or HISTORY_SAMPLE_BUFFER["segment"] != hb["seg"]):
+        errors.append("HISTORY_SAMPLE_BUFFER does not match 18x32 word chunk 99")
+    if len(HISTORY_CATEGORY_ROWS_VALUE) != len(HISTORY_CATEGORY_NAMES):
+        errors.append("HISTORY_CATEGORY_ROWS_VALUE and HISTORY_CATEGORY_NAMES length mismatch")
+    if (len(HISTORY_CATEGORY_ROWS_VALUE) != 15
+            or sorted(HISTORY_CATEGORY_ROWS_VALUE) != [1, 2, 3, 4, 6, 7, 9, 10, 11, 12, 13, 14, 15, 16, 17]):
+        errors.append("HISTORY_CATEGORY_ROWS_VALUE must map 15 categories into rows 1..17")
+    if HISTORY_CATEGORY_ROWS["count"] != len(HISTORY_CATEGORY_ROWS_VALUE):
+        errors.append("HISTORY_CATEGORY_ROWS count mismatch")
     return errors
 
 
 def check_derived_relations(data: bytes, layout: list[dict]) -> list[dict]:
-    """Check verified derived-mirror relations between body chunks.
+    """Check verified derived-mirror and constraint relations between chunks.
 
     Returns a list of {name, ok, expected, actual} entries.  These are
     warnings rather than hard failures because a save captured mid-update or
     an external edit could legitimately break a relation; the game recomputes
-    them on load via fn_159B9.
+    derivations such as fn_159B9 mirrors on load.
     """
     by_id = {c["id"]: c for c in layout}
     out: list[dict] = []
-    if not (10 in by_id and 82 in by_id and 83 in by_id):
+    required = {10, 27, 31, 38, 39, 40, 55, 63, 81, 82, 83}
+    if not required <= set(by_id):
         return out
     total = sum(c["size"] for c in layout)
     if len(data) < total:
@@ -204,8 +411,13 @@ def check_derived_relations(data: bytes, layout: list[dict]) -> list[dict]:
         start = c["file_offset"]
         size = c["size"]
         blob = data[start:start + size]
-        return tuple(int.from_bytes(blob[i:i + 2], "little")
-                     for i in range(0, size - (size % 2), 2))
+        if c["elem_size"] == 1:
+            return tuple(blob)
+        if c["elem_size"] == 2:
+            return tuple(int.from_bytes(blob[i:i + 2], "little")
+                         for i in range(0, size - (size % 2), 2))
+        return tuple(int.from_bytes(blob[i:i + 4], "little")
+                     for i in range(0, size - (size % 4), 4))
 
     w10 = words(10)
     if len(w10) >= 40:
@@ -226,6 +438,51 @@ def check_derived_relations(data: bytes, layout: list[dict]) -> list[dict]:
             "ok": act83 == exp83,
             "expected": list(exp83),
             "actual": list(act83),
+        })
+        for cid in sorted(PARAM_MIRROR_SPECS):
+            src_word, transform = PARAM_MIRROR_SPECS[cid]
+            exp = _apply_param_mirror_transform(w10[src_word], transform)
+            act = words(cid)[0]
+            out.append({
+                "name": f"chunk{cid} == fn_159B9(chunk10_word{src_word}, {transform})",
+                "ok": act == exp,
+                "expected": exp,
+                "actual": act,
+            })
+
+    # Sea-level threshold derivation and displayed-threshold copy.
+    w38 = _s16(words(38)[0])
+    w31 = _s16(words(31)[0])
+    w27 = _s16(words(27)[0])
+    exp39 = max(SEA_LEVEL_MIN, min(SEA_LEVEL_MAX, w38 + w31 + w27))
+    act39 = words(39)[0]
+    out.append({
+        "name": "chunk39 == clamp(chunk38 + chunk31 + chunk27, 0, 31)",
+        "ok": act39 == exp39,
+        "expected": exp39,
+        "actual": act39,
+    })
+    act40 = words(40)[0]
+    out.append({
+        "name": "chunk40 in (chunk39, 0xFFFF)",
+        "ok": act40 in (act39, DISPLAYED_SEA_LEVEL_SENTINEL),
+        "expected": [act39, DISPLAYED_SEA_LEVEL_SENTINEL],
+        "actual": [act40],
+    })
+    land = words(55)[0]
+    out.append({
+        "name": "chunk55 (land-cell count) in 0..8192",
+        "ok": 0 <= land <= 8192,
+        "expected": [0, 8192],
+        "actual": [land],
+    })
+    hist_count = words(98)[0] if 98 in by_id else None
+    if hist_count is not None:
+        out.append({
+            "name": "chunk98 (history sample count) in 0..31",
+            "ok": 0 <= hist_count <= 31,
+            "expected": [0, 31],
+            "actual": [hist_count],
         })
     return out
 
@@ -512,7 +769,7 @@ def _print_save_report(path: Path, result: dict, dump_chunks: list[int]) -> None
 
 
 def _print_fields() -> None:
-    print("Verified chunk roles (other chunks intentionally unclassified):")
+    print("Verified chunk roles (unknown physical meanings explicitly marked):")
     for idx in sorted(CHUNK_ROLES):
         seg, off, count, elem = CHUNKS[idx]
         print(f"  {idx:3d}  {seg:04X}:{off:04X}  {count}x{elem}  "
@@ -520,6 +777,10 @@ def _print_fields() -> None:
     print("Verified derived relations:")
     print("  chunk 82 == 2 * chunk10 words 30..34 (3B2D:FFD3..FFDB)")
     print("  chunk 83 == permille(chunk 10 words 35..39) (3B2D:FFDD..FFE5)")
+    print("  chunks 63..81 == fn_159B9 transforms of chunk10 words: "
+          + ", ".join(f"{cid}<-w{src}:{tr}" for cid, (src, tr) in sorted(PARAM_MIRROR_SPECS.items())))
+    print(f"  chunk39 == {SEA_LEVEL_FORMULA}; chunk40 copy of chunk39 or 0xFFFF")
+    print("  chunk55 land-cell count in 0..8192; chunk98 history count in 0..31")
     print("Verified grid/layout contracts:")
     print(f"  primary grid: chunk 1 3B2D:06BD {PRIMARY_GRID['width']}x{PRIMARY_GRID['height']}"
           f" words, {PRIMARY_GRID['index']}")
@@ -529,10 +790,19 @@ def _print_fields() -> None:
           f" bytes, {COARSE_GRID['index']}")
     print("  map-layer selector DGROUP:0D16 modes -> chunk: "
           + ", ".join(f"{k}->{v}" for k, v in sorted(MAP_LAYER_CHUNKS.items())))
-    print("  sea-level word DGROUP:0ACE (chunk 39); hide-ocean flag DGROUP:0D14; "
-          "graph view index DGROUP:0D2C, titles DGROUP:19D6 x12")
+    print("  sea-level inputs: base DGROUP:0ACC (chunk38), offset 3B2D:46BE (chunk31), "
+          "mean elevation 3B2D:B6E4 (chunk27), result DGROUP:0ACE (chunk39), displayed DGROUP:0AD0 (chunk40)")
+    print("  hide-ocean flag DGROUP:0D14; graph view index DGROUP:0D2C, titles DGROUP:19D6 x12")
     print("  PRNG state DGROUP:0AB4 x5 words (chunk 11); "
           "Population 3B2D:05E4 dword (chunk 54); BioMass 3B2D:05FC dword (chunk 56)")
+    print("  land count 3B2D:05A2 dword (chunk 55); "
+          "Fossils 05EC / Atomic fuel 05E8 / Food 05E0 dwords (chunks 51/52/53)")
+    print("  scenario id DGROUP:0CF4 (chunk90), random-world flag DGROUP:0CF6 (chunk91); "
+          "clock digit 3B2D:FF26 (chunk92), fraction DGROUP:0CF8 (chunk93), age DGROUP:0CFC (chunk94)")
+    print("  OMEGA energy DGROUP:0D00 used (chunk95), DGROUP:0D04 budget (chunk96)")
+    print(f"  history buffer chunk99 3B2D:E731 {HISTORY_SAMPLE_ROWS}x{HISTORY_SAMPLE_WORDS} words; "
+          f"DGROUP:1D34 maps 15 categories -> rows {HISTORY_CATEGORY_ROWS_VALUE}; "
+          "count chunk98 4B2D:1F2B")
 
 
 def _print_pcx_report(result: dict) -> None:
@@ -603,23 +873,64 @@ def _selftest() -> int:
         w10[30 + i] = v
     for i in range(5):
         w10[35 + i] = 4
+    # Nonzero signed transform inputs so div4/sub8_half negative/positive
+    # behavior is exercised (including negative values).
+    w10[0] = 9      # chunk63 copy
+    w10[11] = 3     # chunk71 shl4 -> 48
+    w10[13] = 0x7C6  # chunk73 plus1
+    w10[17] = 0xFFFC  # -4 -> chunk76 div4 = -1 (0xFFFF)
+    w10[22] = 8     # chunk79 8-trunc(8/2)=4
+    w10[23] = 0xFFFE  # -2 -> chunk80 8-(-1)=9
+    w10[24] = 5     # chunk81 8-trunc(5/2)=6
     for i, v in enumerate(w10):
         rel_save[c10 + 2 * i:c10 + 2 * i + 2] = v.to_bytes(2, "little")
+    for cid, (src_word, transform) in PARAM_MIRROR_SPECS.items():
+        v = _apply_param_mirror_transform(w10[src_word], transform)
+        off = by_id[cid]["file_offset"]
+        rel_save[off:off + 2] = v.to_bytes(2, "little")
     for i, v in enumerate((6, 4, 2, 0, 0)):
         rel_save[c82 + 2 * i:c82 + 2 * i + 2] = v.to_bytes(2, "little")
     for i in range(5):
         rel_save[c83 + 2 * i:c83 + 2 * i + 2] = (200).to_bytes(2, "little")
+    # Sea-level relation: chunk38=8, chunk31=-1, chunk27=2 -> chunk39=9,
+    # chunk40=9; chunk55/98 within bounds; fill history count 31.
+    for cid, val in ((38, 8), (31, 0xFFFF), (27, 2), (39, 9), (40, 9), (98, 31)):
+        off = by_id[cid]["file_offset"]
+        rel_save[off:off + 2] = val.to_bytes(2, "little")
+    land_off = by_id[55]["file_offset"]
+    rel_save[land_off:land_off + 4] = (2251).to_bytes(4, "little")
     rel_ok = validate_save(bytes(rel_save))
-    assert rel_ok["ok"] and all(r["ok"] for r in rel_ok["derived_relations"]), rel_ok
+    assert rel_ok["ok"], rel_ok
+    bad_rel = [r for r in rel_ok["derived_relations"] if not r["ok"]]
+    assert not bad_rel, bad_rel
     rel_bad = bytearray(rel_save)
     rel_bad[c82] ^= 0x01
     rel_res = validate_save(bytes(rel_bad))
     assert rel_res["ok"], rel_res
     assert not rel_res["derived_relations"][0]["ok"], rel_res["derived_relations"]
     assert any("derived state relation mismatch" in w for w in rel_res["warnings"])
-    assert set(CHUNK_ROLES) <= set(range(len(CHUNKS))), "CHUNK_ROLES id out of range"
-    assert set(CHUNK_ROLES) >= {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 23,
-                                32, 36, 37, 39, 49, 54, 56, 82, 83, 93, 94}
+    # Negative param-mirror and sea-level relation checks.
+    mirror_bad = bytearray(rel_save)
+    mirror_bad[by_id[76]["file_offset"] + 1] ^= 0x01
+    mirror_res = validate_save(bytes(mirror_bad))
+    assert mirror_res["ok"] and any(
+        not r["ok"] and r["name"].startswith("chunk76 ")
+        for r in mirror_res["derived_relations"])
+    sea_bad = bytearray(rel_save)
+    sea_off = by_id[39]["file_offset"]
+    sea_bad[sea_off:sea_off + 2] = (10).to_bytes(2, "little")
+    sea_res = validate_save(bytes(sea_bad))
+    assert sea_res["ok"] and any(
+        not r["ok"] and r["name"].startswith("chunk39 ")
+        for r in sea_res["derived_relations"])
+    disp_bad = bytearray(rel_save)
+    disp_off = by_id[40]["file_offset"]
+    disp_bad[disp_off:disp_off + 2] = (7).to_bytes(2, "little")
+    disp_res = validate_save(bytes(disp_bad))
+    assert disp_res["ok"] and any(
+        not r["ok"] and r["name"].startswith("chunk40 ")
+        for r in disp_res["derived_relations"])
+    assert set(CHUNK_ROLES) == set(range(len(CHUNKS))), "CHUNK_ROLES must cover all chunks 0..99"
     layout_errors = check_layout_contract()
     assert not layout_errors, layout_errors
     # Negative selftest for layout contract drift.
@@ -630,6 +941,19 @@ def _selftest() -> int:
     finally:
         PRIMARY_GRID.clear()
         PRIMARY_GRID.update(saved_primary)
+    saved_specs = dict(PARAM_MIRROR_SPECS)
+    try:
+        PARAM_MIRROR_SPECS[63] = (999, "copy")
+        assert check_layout_contract(), "param mirror drift not detected"
+    finally:
+        PARAM_MIRROR_SPECS.clear()
+        PARAM_MIRROR_SPECS.update(saved_specs)
+    saved_rows = HISTORY_CATEGORY_ROWS_VALUE
+    try:
+        globals()["HISTORY_CATEGORY_ROWS_VALUE"] = saved_rows[:-1]
+        assert check_layout_contract(), "history row drift not detected"
+    finally:
+        globals()["HISTORY_CATEGORY_ROWS_VALUE"] = saved_rows
 
     # Synthetic 512x256 1bpp 4-plane PCX, bpl=64, all zeros (2 x RLE run of 32).
     pcx_hdr = bytearray(128)

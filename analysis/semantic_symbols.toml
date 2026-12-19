@@ -1990,12 +1990,171 @@ overlay = -1
 lifted_name = "fn_159B9"
 kind = "state_sync"
 calling_convention = "Resident far function (retf) at 14BF:0DC9; no stack args; no loop over caller memory other than fixed globals; returns void."
-purpose = "Recompute runtime planet-parameter mirrors after Load Planet or scenario setup: reads the 40-word planet parameter block 3B2D:FF97..FFE5 and writes mirrors at 3B2D:5EC2=FF97, 05A0=FF99, 5EC7=FF9B, 5EC4=FF9D, B6E1=FF9F, BF06=FFA1, F4E9=FFA3, ECE3=FFAB, ECE5=FFAD<<4, ECE7=FFAF, FD01=FFB1+1, FCEB=FFB3, FD1E=FFB5, ECE1=signed(trunc(|FFB7|/2)), FCF3=FFBF, 05A6=FFC1, FCF1/FCEF/FCED=8-floor(|FFC3/C5/C7|/2); fills EC6D..EC77 (chunk 82) with 2*FFD3..FFDB and EC61..EC6B (chunk 83) with per-mille 1000*FFDD+i/sum(FFDD..FFE5)."
+purpose = "Recompute runtime planet-parameter mirrors after Load Planet or scenario setup: reads the 40-word planet parameter block 3B2D:FF97..FFE5 and writes save chunks 63..81 at 3B2D:5EC2=FF97, 05A0=FF99, 5EC7=FF9B, 5EC4=FF9D, B6E1=FF9F, BF06=FFA1, F4E9=FFA3, ECE3=FFAB, ECE5=FFAD<<4, ECE7=FFAF, FD01=FFB1+1, FCEB=FFB3, FD1E=FFB5, ECE1=signed(trunc_toward_zero(FFB7/4)), FCF3=FFBF, 05A6=FFC1, FCF1/FCEF/FCED=8-trunc_toward_zero(signed FFC3/C5/C7 /2); fills EC6D..EC77 (chunk 82) with 2*FFD3..FFDB and EC61..EC6B (chunk 83) with per-mille 1000*FFDD+i/sum(FFDD..FFE5)."
 entry_exit = "Called from ovl24_2E550 load reader, fn_0BEF5/fn_0C1B6 scenario setup, fn_1563D, and other setup paths; returns retf with derived state updated."
 hook_safety = "safe_hook"
 confidence = "high"
 evidence = ["src/recomp/gen/recomp_005.c fn_159B9 (constant source/dest mapping and arithmetic)", "docs/SAVE_FORMAT.md planet parameter block section", "concrete saves in work/: chunk82 == 2*chunk10 words 30..34 and chunk83 == per-mille of words 35..39 verified for Random World, Mars DOSBox/recomp and realwindow saves"]
 notes = "Wrapping/observing this function is safe; it mutates derived runtime mirrors when executed. Semantic names of the underlying planet parameters are not invented here."
+
+[[functions]]
+id = "scenario_tick_state_init"
+name = "scenario_tick_state_init"
+module = "planet_state"
+linear = 0x3015C
+segment = 0x3015
+offset = 0x000C
+overlay = 27
+lifted_name = "ovl27_3015C"
+overlay_name = "SIM.OVL"
+kind = "scenario_init"
+calling_convention = "SIM.OVL overlay 27 far function (retf); stack arg [bp+6] selects a row/offset in the DGROUP:814 category table (observed modern scenarios use row 13)."
+purpose = "Initialize per-scenario civilization/event state: fills chunk 48 (3B2D:EC4D x8 words) from DGROUP:814 row bytes /3 clamped 0..3, sets chunk 84=0x400, chunk 85=4, chunk 86=16, chunk 87=0x200, clears 3B2D:043A/043C, and sets chunk 89 (3B2D:EC49) = arg*16 + 0x16F for MAP.OVL tile/color base."
+entry_exit = "Called from New Planet/scenario setup through SIM.OVL thunk 29D9:0D10; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 48/84..89", "docs/GUEST_ABI.md section 2A", "src/recomp/gen/recomp_020.c ovl27_3015C"]
+
+[[functions]]
+id = "scenario_periodic_update"
+name = "scenario_periodic_update"
+module = "simulation"
+linear = 0x3029D
+segment = 0x3015
+offset = 0x014D
+overlay = 27
+lifted_name = "ovl27_3029D"
+overlay_name = "SIM.OVL"
+kind = "simulation_update"
+calling_convention = "SIM.OVL overlay 27 far function (retf); no stack args; called periodically through thunk 29D9:0D38 from model/event overlays."
+purpose = "Periodic scenario/civilization update: advances chunk 60 event counters and BioMass/land/Food formulas, updates chunk 58 event counters, triggers World War/Nuclear War messages via chunk 20/21 latches and chunk 51/52 counters, updates chunks 84..88 event-state words from population/mirror/chunk62 inputs, samples history series, and handles scenario transitions."
+entry_exit = "Called from SIM.OVL/New Planet simulation tick paths; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 20/21/51/52/53/58/60/84..88", "src/recomp/gen/recomp_020.c ovl27_3029D (threshold checks, message strings 03C0/03E2, writes DGROUP:0E71x/0E72x and 3B2D counters)", "src/recomp/gen/recomp_019.c model overlays call 29D9:0D38"]
+
+[[functions]]
+id = "scenario_cell_event_update"
+name = "scenario_cell_event_update"
+module = "simulation"
+linear = 0x30C02
+segment = 0x3015
+offset = 0x0AB2
+overlay = 27
+lifted_name = "ovl27_30C02"
+overlay_name = "SIM.OVL"
+kind = "simulation_update"
+calling_convention = "SIM.OVL overlay 27 far function (retf); stack args [bp+6]/[bp+8] = grid column/row; updates chunk1 cell flags/levels and event counters."
+purpose = "Per-cell scenario event/technology update: reads chunk1 low-byte category bits and flags, uses PRNG helper fn_06EA1 with chunks 60/62/84..88 as ranges, increments chunks 59/60 event counters and chunk1 level nibble, emits 'Technology Advances !!' text, and may invoke nearby event-submenu handlers."
+entry_exit = "Called from simulation loop/branch after ovl27_3029D; returns retf."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunks 59/60/62/84..88", "src/recomp/gen/recomp_020.c ovl27_30C02", "src/recomp/gen/recomp_020.c ovl27_3029D"]
+
+[[functions]]
+id = "mean_elevation_update"
+name = "mean_elevation_update"
+module = "planet_state"
+linear = 0x300DE
+segment = 0x2F5D
+offset = 0x0B0E
+overlay = 27
+lifted_name = "ovl27_300DE"
+overlay_name = "SIM.OVL"
+kind = "state_sync"
+calling_convention = "SIM.OVL overlay 27 far function (retf); no stack args."
+purpose = "Recompute chunk 27 (3B2D:B6E4) mean low-5-bit elevation over all 8192 chunk1 cells as integer sum/8192, updating the cached word only when it differs from the current value by more than one (hysteresis)."
+entry_exit = "Called before sea-level recompute/terrain refresh paths; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 27", "src/recomp/gen/recomp_020.c ovl27_300DE (8192-cell sum, div 0x2000, +/-1 hysteresis)", "src/recomp/gen/recomp_020.c ovl27_2FF85 uses B6E4"]
+
+[[functions]]
+id = "sea_level_recompute"
+name = "sea_level_recompute"
+module = "planet_state"
+linear = 0x2FF85
+segment = 0x2F5D
+offset = 0x09B5
+overlay = 27
+lifted_name = "ovl27_2FF85"
+overlay_name = "SIM.OVL"
+kind = "state_sync"
+calling_convention = "SIM.OVL overlay 27 far function (retf); no stack args; iterates the 128x64 chunk1 grid and updates chunk3/chunk39/chunk40/chunk55/chunk19."
+purpose = "Recompute sea level from signed chunk38 + chunk31 + chunk27 clamped 0..31 into chunk39, copy it into displayed chunk40 when DGROUP:0D0C is set, toggle chunk1 high-byte bit7 relative to the threshold, refresh chunk3 from chunk7 latitude bands/flagged cells, count land cells into chunk55 (0..8192), and set terrain dirty flag chunk19."
+entry_exit = "Called from map/view/simulation refresh paths; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md sea-level derivation and chunks 19/38/39/40/55", "src/recomp/gen/recomp_020.c ovl27_2FF85 (clamp 0..0x1F, 8192-cell loop, writes AD0/5A2/B6E3)", "tools/save_format.py derived relations verified on concrete saves"]
+
+[[functions]]
+id = "omega_energy_spend"
+name = "omega_energy_spend"
+module = "newplanet_ui"
+linear = 0x2E626
+segment = 0x2E55
+offset = 0x00D6
+overlay = 26
+lifted_name = "ovl26_2E626"
+overlay_name = "MAP.OVL"
+kind = "ui_helper"
+calling_convention = "MAP.OVL overlay 26 far function (retf); stack arg [bp+6] = signed cost to add to chunk 95; returns AL=1 when accepted/spent, AL=0 on budget refusal."
+purpose = "OMEGA energy spend check: adds requested cost to chunk 95 (5169:0D00 dword), compares against chunk 96 budget (0x0D04 dword), shows 'This action exceeds your energy budget. Please wait for more OMEGA energy to accumulate.' and returns 0 when the new total exceeds the budget, otherwise stores the new total and returns 1."
+entry_exit = "Called from model/energy Ctrl paths; returns retf; UI model slider tests verify readout changes."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 95/96", "src/recomp/gen/recomp_019.c ovl26_2E626 (adds to 0xD00, compares 0xD04, message strings 6824/6840/685E)", "docs/PLAYTEST.md model_views/energy_controls"]
+
+[[functions]]
+id = "scenario_event_notice_select"
+name = "scenario_event_notice_select"
+module = "simulation"
+linear = 0x02052
+segment = 0x0205
+offset = 0x0002
+overlay = -1
+lifted_name = "fn_02052"
+kind = "simulation_update"
+calling_convention = "Resident far function (retf) at 0205:0002; reads global/event state and chooses an event/notice index SI (0x10..0x15 etc.); exact caller argument contract not re-documented here."
+purpose = "Scenario event/notice selector: evaluates chunk62/84..88 thresholds, chunk51/52/58/60/accumulator values and channel/cell state to choose notification categories (e.g. SI=0x11 when chunk84<300, 0x12 when chunk87<90, 0x14/0x15 for chunk88/chunk85 conditions); reads status/chunk fields without writing them."
+entry_exit = "Called from periodic event/status dispatch; returns retf with selected index in SI."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunks 51/52/62/84..88", "src/recomp/gen/recomp_000.c fn_02052 (threshold compares 0xE72E<0x12C, 0xE72C<0x5A, 0xE716/0xE714)"]
+
+[[functions]]
+id = "scenario_time_update_format"
+name = "scenario_time_update_format"
+module = "planet_state"
+linear = 0x03D96
+segment = 0x03D4
+offset = 0x0056
+overlay = -1
+lifted_name = "fn_03D96"
+kind = "ui_flow"
+calling_convention = "Resident far function (retf) at 03D4:0056; stack args [bp+6:8] = 32-bit time delta to add to chunk 93; also formats date text based on scenario selector 0xABE and chunk 93/94/92."
+purpose = "Scenario clock advance/format: if chunk94 > 10000 shows 'Planet dead of old age. Start a new world.' and clears 0xABE; otherwise adds delta to chunk93 (5169:0CF8), carries 1,000,000 rollovers into chunk94 (0CFC), increments chunk92 digit (3B2D:FF26) with 9->0 wrap adding 1 to chunk93, and formats date strings with '%ld.%c'/'%ld,%03d'/'%03d,%03ld'/'%03ld.%c'."
+entry_exit = "Called from UI/simulation clock update paths; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 92/93/94", "src/recomp/gen/recomp_000.c fn_03D96 (0x4240 rollover=1,000,000, 0xFF26 digit wrap, format strings)", "src/recomp/gen/recomp_000.c fn_03D4C"]
+
+[[functions]]
+id = "history_sample_shift"
+name = "history_sample_shift"
+module = "planet_state"
+linear = 0x0D9A2
+segment = 0x0D9A
+offset = 0x0002
+overlay = -1
+lifted_name = "fn_0D9A2"
+kind = "state_sync"
+calling_convention = "Resident far function (retf) at 0D9A:0002; stack args [bp+6] = history row index 0..17 (0xFFFF resets count), [bp+8:A] = 32-bit sample value."
+purpose = "History sample update: on 0xFFFF writes 31 to chunk98 (4B2D:1F2B); when row 0xA is sampled decrements chunk98; shifts row di (stride 64 bytes = 32 words) left by one word in chunk99 (3B2D:E731), scales the new sample with DGROUP tables 1D5C/1D80, clamps to 0..0xEF, and stores it in the newest word."
+entry_exit = "Called from fn_00000/fn_007E8/ovl22_2E10A/ovl23 scenario reset paths; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 98/99 and history row mapping", "src/recomp/gen/recomp_003.c fn_0D9A2 (row stride shl 6, 1F2B decrement for di==0xA, clamp 0xEF)", "src/recomp/gen/recomp_000.c fn_00000/fn_007E8 sample calls"]
 
 # ---------------------------------------------------------------------------
 # Data / global structures (guest memory)
@@ -2844,10 +3003,10 @@ linear = 0x5215E
 segment = 0x5169
 offset = 0x0ACE
 size = 2
-purpose = "Sea-level/elevation threshold word DGROUP:0ACE (save chunk 39): compared against planet_primary_cell_grid height values in terrain derive/render code (ovl27_31C18 subtracts it from low-5-bit chunk1 values; ovl25_2E977 compares high-bit set values against it; fn_0B4BC/fn_0B595 adjust interaction values relative to it)."
+purpose = "Sea-level/elevation threshold word DGROUP:0ACE (save chunk 39): recomputed by ovl27_2FF85 as clamp(chunk38 + chunk31 + chunk27, 0, 31) (signed 16-bit inputs), then compared against chunk1 height values in terrain derive/render code (ovl27_31C18 subtracts it; ovl25_2E977 and UI/view helpers compare relative values)."
 confidence = "high"
-evidence = ["docs/SAVE_FORMAT.md chunk 39", "src/recomp/gen/recomp_020.c ovl27_31C18 subtracts es:[0xACE]", "src/recomp/gen/recomp_019.c ovl25_2E977 case compare [0xACE]", "concrete saves show 0 in fresh Random/Mars saves"]
-notes = "Exact elevation scaling/units not asserted beyond the verified comparisons."
+evidence = ["docs/SAVE_FORMAT.md chunk 39 and sea-level derivation", "src/recomp/gen/recomp_020.c ovl27_2FF85 (adds 46BE/B6E4/0ACC into 0ACE, clamps 0..0x1F)", "src/recomp/gen/recomp_020.c ovl27_3015C/300DE", "tools/save_format.py SEA_LEVEL_FORMULA and derived relation verified on 9 concrete saves"]
+notes = "Relationship to chunk38/31/27 is verified for all concrete saves; exact physical elevation units beyond the 0..31 threshold scale are not asserted."
 
 [[data]]
 id = "graph_view_index_word"
@@ -2948,12 +3107,12 @@ linear = 0x3B730
 segment = 0x3B2D
 offset = 0x0460
 size = 160
-count = 40
+count = 80
 stride = 2
-purpose = "40-word table at 3B2D:0460 (save chunk 37): scenario grid reset ovl23_2EB49 zeroes all entries as 16 outer slots x 5 inner entries; read/written by graph/UI helpers (fn_00000/ovl22_2D9C0)."
-confidence = "medium"
-evidence = ["docs/SAVE_FORMAT.md chunk 37", "src/recomp/gen/recomp_019.c ovl23_2EB49 nested 16x5 zero loop", "src/recomp/gen/recomp_002.c fn_0B4BC"]
-notes = "Grouping (16x5) verified from reset loop; field meaning open."
+purpose = "80-word (160-byte) table at 3B2D:0460 (save chunk 37): 16 slots x 5 16-bit history entries (10-byte slot stride); scenario grid reset ovl23_2EB49 zeroes all entries; fn_00000/ovl22_2D9C0 shift previous 4 words and store newest 16-bit percentage/count derived from chunk36 slot values."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 37", "tools/save_format.py CHUNKS record 37 count=80 elem=2", "src/recomp/gen/recomp_019.c ovl23_2EB49 nested 16x5 zero loop", "src/recomp/gen/recomp_000.c fn_00000 16x5 word ring shift/store loop"]
+notes = "Structure (16 slots x 5 16-bit ring entries) verified; slot meanings open."
 
 [[data]]
 id = "slot_dword_array_05c8"
@@ -2970,6 +3129,257 @@ purpose = "6-dword (32-bit) array at 3B2D:05C8..05DF (save chunk 49): zeroed by 
 confidence = "medium"
 evidence = ["docs/SAVE_FORMAT.md chunk 49", "src/recomp/gen/recomp_019.c ovl23_2EB49 zero loop 3B2D:5C8..5DF", "src/recomp/gen/recomp_004.c fn_10DFC reads 5C8/5CA with si<<2"]
 notes = "Exact quantity per slot is unknown; preserve bytes."
+
+[[data]]
+id = "sea_level_base_word"
+name = "sea_level_base_word"
+module = "planet_state"
+kind = "word"
+linear = 0x5215C
+segment = 0x5169
+offset = 0x0ACC
+size = 2
+purpose = "Signed sea-level base offset/reset seed DGROUP:0ACC (save chunk 38): reset 3/5/8 or computed by scenario setup, adjusted by ovl26/map controls and fn_02A0F/02AA4; summed into chunk39 by ovl27_2FF85."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md sea-level derivation and chunk 38", "src/recomp/gen/recomp_020.c ovl27_2FF85 adds 0xACC", "src/recomp/gen/recomp_019.c ovl23_2EB49 resets 3/5/8", "tools/save_format.py derived relation verified on concrete saves"]
+
+[[data]]
+id = "sea_level_offset_word"
+name = "sea_level_offset_word"
+module = "planet_state"
+kind = "word"
+linear = 0x3F98E
+segment = 0x3B2D
+offset = 0x46BE
+size = 2
+purpose = "Signed additive sea-level offset word 3B2D:46BE (save chunk 31): reset 0 or -15 (0xFFF1) by scenario setup, toggled/set +/-1/0 by fn_00AFB/00BDE, summed into chunk39 by ovl27_2FF85."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md sea-level derivation and chunk 31", "src/recomp/gen/recomp_020.c ovl27_2FF85 adds 0x46BE", "src/recomp/gen/recomp_000.c fn_00AFB clamps/updates 0x46BE", "concrete saves include -15,-12,-2,-1,0,1 values"]
+
+[[data]]
+id = "sea_mean_elevation_word"
+name = "sea_mean_elevation_word"
+module = "planet_state"
+kind = "word"
+linear = 0x469B4
+segment = 0x3B2D
+offset = 0xB6E4
+size = 2
+purpose = "Cached mean low-5-bit elevation of all 8192 chunk1 cells (integer sum/8192) at 3B2D:B6E4 (save chunk 27), updated by ovl27_300DE with +/-1 hysteresis and added into chunk39 sea-level formula."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 27", "src/recomp/gen/recomp_020.c ovl27_300DE (8192-cell sum, div 0x2000)", "src/recomp/gen/recomp_020.c ovl27_2FF85 adds 0xB6E4", "tools/save_format.py derived relation verified on concrete saves"]
+
+[[data]]
+id = "displayed_sea_level_word"
+name = "displayed_sea_level_word"
+module = "planet_state"
+kind = "word"
+linear = 0x52160
+segment = 0x5169
+offset = 0x0AD0
+size = 2
+purpose = "Active/displayed sea-level threshold DGROUP:0AD0 (save chunk 40): copied from chunk39 (or 0xFFFF sentinel when hidden) by fn_063DF/ovl27_2FF85/ovl26_2E7CB/2E745, and adjusted +/- alongside map sea-level UI controls."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md sea-level derivation and chunk 40", "src/recomp/gen/recomp_001.c fn_063DF writes 0xAD0 from 0xACE or 0xFFFF", "src/recomp/gen/recomp_020.c ovl27_2FF85 copies chunk39 when 0xD0C set", "concrete saves show chunk40 == chunk39"]
+
+[[data]]
+id = "terrain_layer_dirty_flag"
+name = "terrain_layer_dirty_flag"
+module = "planet_state"
+kind = "byte"
+linear = 0x469B3
+segment = 0x3B2D
+offset = 0xB6E3
+size = 1
+purpose = "Terrain/coarse-layer dirty flag 3B2D:B6E3 (save chunk 19): set to 1 by ovl27_2FF85 and ovl26_2E7CB/2E901/2E92C/2EA5A; ovl27_31C18 tests it, clears it to 0 and refreshes chunk4 from chunk1."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 19", "src/recomp/gen/recomp_020.c ovl27_31C18 reads/clears 0xB6E3 and rewrites chunk4", "src/recomp/gen/recomp_019.c ovl26_* helpers set 0xB6E3=1", "src/recomp/gen/recomp_020.c ovl27_2FF85 sets 0xB6E3=1"]
+
+[[data]]
+id = "land_cell_count"
+name = "land_cell_count"
+module = "planet_state"
+kind = "dword"
+linear = 0x3B872
+segment = 0x3B2D
+offset = 0x05A2
+size = 4
+purpose = "32-bit land-cell count (0..8192 cells whose chunk1 elevation is above active sea level) at 3B2D:05A2 (save chunk 55), written by ovl27_2FF85/ovl22_2D9C0 and used in Food and Empty Space percentage calculations."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 55", "src/recomp/gen/recomp_020.c ovl27_2FF85 counts land cells while updating chunk1 flags", "src/recomp/gen/recomp_019.c ovl22_2D9C0 writes 0x5A2", "src/recomp/gen/recomp_004.c fn_128C1 uses 0x5A2 with 0x64 scaling"]
+
+[[data]]
+id = "fossils_counter"
+name = "fossils_counter"
+module = "planet_state"
+kind = "dword"
+linear = 0x3B8BC
+segment = 0x3B2D
+offset = 0x05EC
+size = 4
+purpose = "32-bit Fossils series counter at 3B2D:05EC (save chunk 51): sampled to history row 12 (Fossils category) by fn_00000 and consulted/decremented in war/nuclear-war event threshold logic in ovl27_3029D; exact game units open."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunks 51/99", "src/recomp/gen/recomp_000.c fn_00000 calls fn_0D9A2 row 0xC with 0x5EC dword", "src/recomp/gen/recomp_020.c ovl27_3029D compares/updates 0x5EC", "tools/save_format.py history row mapping DGROUP:1D34"]
+
+[[data]]
+id = "atomic_fuel_counter"
+name = "atomic_fuel_counter"
+module = "planet_state"
+kind = "dword"
+linear = 0x3B8B8
+segment = 0x3B2D
+offset = 0x05E8
+size = 4
+purpose = "32-bit Atomic fuel series counter at 3B2D:05E8 (save chunk 52): sampled to history row 13 (Atomic fuel category) by fn_00000 and compared with nuclear-war event rolls in ovl27_3029D; exact game units open."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunks 52/99", "src/recomp/gen/recomp_000.c fn_00000 calls fn_0D9A2 row 0xD with 0x5E8 dword", "src/recomp/gen/recomp_020.c ovl27_3029D compares/updates 0x5E8", "tools/save_format.py history row mapping DGROUP:1D34"]
+
+[[data]]
+id = "food_counter"
+name = "food_counter"
+module = "planet_state"
+kind = "dword"
+linear = 0x3B8B0
+segment = 0x3B2D
+offset = 0x05E0
+size = 4
+purpose = "32-bit Food series counter at 3B2D:05E0 (save chunk 53): computed in ovl27_3029D from land count chunk55, chunk62 coefficients and scenario factor, and sampled to history row 14 (Food category); exact units open."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunks 53/99", "src/recomp/gen/recomp_000.c fn_00000 calls fn_0D9A2 row 0xE with 0x5E0 dword", "src/recomp/gen/recomp_020.c ovl27_3029D computes 0x5E0 from 0x5A2 and chunk62", "tools/save_format.py history row mapping DGROUP:1D34"]
+
+[[data]]
+id = "scenario_id_word"
+name = "scenario_id_word"
+module = "planet_state"
+kind = "word"
+linear = 0x52384
+segment = 0x5169
+offset = 0x0CF4
+size = 2
+purpose = "Scenario ID word DGROUP:0CF4 (save chunk 90): set from New Planet menu result (si-0x602) in fn_0BEF5; observed Random/long=4, Aquarium=5, Stag Nation=6, Earth Cambrian=7, Earth Modern=8, Mars=9, Venus=10, Daisyworld=11; compared across UI/simulation paths."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 90", "src/recomp/gen/recomp_003.c fn_0BEF5 sets 0xCF4 from si-0x602", "concrete saves for all 8 built-in scenarios plus Random/long-run", "src/recomp/gen/recomp_019.c ovl23_2EB49 compares 0xCF4==9"]
+
+[[data]]
+id = "random_world_flag"
+name = "random_world_flag"
+module = "planet_state"
+kind = "word"
+linear = 0x52386
+segment = 0x5169
+offset = 0x0CF6
+size = 2
+purpose = "Random-world selection flag DGROUP:0CF6 (save chunk 91): copied from new-planet UI choice word in fn_0BEF5; observed 1 in Random World/long simulation and 0 in built-in scenario saves; tested in fn_05603 and UI layout branches."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunk 91", "src/recomp/gen/recomp_003.c fn_0BEF5 writes 0xCF6 from UI word es:[0x1695]", "src/recomp/gen/recomp_001.c fn_05603 compares 0xCF6==0", "concrete saves Random/long=1, built-ins=0"]
+
+[[data]]
+id = "scenario_time_digit"
+name = "scenario_time_digit"
+module = "planet_state"
+kind = "word"
+linear = 0x4B1F6
+segment = 0x3B2D
+offset = 0xFF26
+size = 2
+purpose = "Scenario clock sub-digit 0..9 at 3B2D:FF26 (save chunk 92): reset 0 by scenario_state_init fn_03D4C; fn_03D96 increments it and wraps 9->0 while carrying +1 into chunk93 (5169:0CF8); formatted as fractional date digit."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 92/93/94", "src/recomp/gen/recomp_000.c fn_03D4C resets 0xFF26=0", "src/recomp/gen/recomp_000.c fn_03D96 increments/wraps 0xFF26 at 10 and carries into 0xCF8", "concrete saves show values 0..8"]
+
+[[data]]
+id = "scenario_time_fraction"
+name = "scenario_time_fraction"
+module = "planet_state"
+kind = "dword"
+linear = 0x52388
+segment = 0x5169
+offset = 0x0CF8
+size = 4
+purpose = "Scenario clock fractional accumulator dword DGROUP:0CF8 (save chunk 93): initialized from scenario arg2 by fn_03D4C (e.g. 0x7C6=1990 for Earth Modern), increased by time delta in fn_03D96; rollover threshold 0xF4240 (1,000,000) adds 1 to chunk94 and subtracts 1,000,000; formatted in date strings."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 93/94", "src/recomp/gen/recomp_000.c fn_03D4C writes arg2->0xCF8", "src/recomp/gen/recomp_000.c fn_03D96 adds delta, compares 0xF4240 and carries to 0xCFC", "src/recomp/gen/recomp_003.c fn_0BEF5 passes 0x7C6 as arg2 for Earth Modern"]
+
+[[data]]
+id = "scenario_time_age"
+name = "scenario_time_age"
+module = "planet_state"
+kind = "dword"
+linear = 0x5238C
+segment = 0x5169
+offset = 0x0CFC
+size = 4
+purpose = "Scenario clock whole-age/time dword DGROUP:0CFC (save chunk 94): initialized from scenario arg1 by fn_03D4C (e.g. Aquarium 3000, Earth Cambrian 4200, Earth Modern 4500), incremented on chunk93 1,000,000 rollover; fn_03D96 treats >10000 as 'Planet dead of old age' and formats date strings."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 93/94", "src/recomp/gen/recomp_000.c fn_03D4C writes arg1->0xCFC", "src/recomp/gen/recomp_000.c fn_03D96 compares 0xCFC against 0x2710 and prints planet-dead message", "src/recomp/gen/recomp_003.c fn_0BEF5 passes 0xBB8/0x1068/0x1194 scenario args"]
+
+[[data]]
+id = "omega_energy_used"
+name = "omega_energy_used"
+module = "planet_state"
+kind = "dword"
+linear = 0x52390
+segment = 0x5169
+offset = 0x0D00
+size = 4
+purpose = "OMEGA energy spent/accumulated dword DGROUP:0D00 (save chunk 95): reset 0 on scenario start by fn_0BEF5; ovl26_2E626 adds requested action cost and refuses with the energy-budget message if the new total exceeds chunk96; fn_0D850 regenerates/decays it."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 95/96", "src/recomp/gen/recomp_019.c ovl26_2E626 adds cost to 0xD00 and compares 0xD04", "src/recomp/gen/recomp_003.c fn_0BEF5 clears 0xD00", "src/recomp/gen/recomp_003.c fn_0D850 subtracts/clears 0xD00 against 0xACA/0xD04"]
+
+[[data]]
+id = "omega_energy_budget"
+name = "omega_energy_budget"
+module = "planet_state"
+kind = "dword"
+linear = 0x52394
+segment = 0x5169
+offset = 0x0D04
+size = 4
+purpose = "OMEGA energy budget/cap dword DGROUP:0D04 (save chunk 96): initialized by fn_0BEF5 scenario/time-scale branches to 0xFFFF (unlimited/-1), 0x1388 (5000) or 0x7D0 (2000); checked by ovl26_2E626 spend and fn_0D850 regeneration paths."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunks 95/96", "src/recomp/gen/recomp_003.c fn_0BEF5 writes 0xD04 values 0xFFFF/0x1388/0x7D0", "src/recomp/gen/recomp_019.c ovl26_2E626 compares cost total against 0xD04", "concrete saves show -1 (unlimited) and 5000 values"]
+
+[[data]]
+id = "history_sample_count"
+name = "history_sample_count"
+module = "planet_state"
+kind = "word"
+linear = 0x4D1FB
+segment = 0x4B2D
+offset = 0x1F2B
+size = 2
+purpose = "History sample count/window word 4B2D:1F2B (save chunk 98): reset to 31 by fn_0D9A2 when row arg is 0xFFFF, decremented whenever history row 0xA is sampled, and used by graph renderers to bound plotted samples (<31); observed 7..31."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 98", "src/recomp/gen/recomp_003.c fn_0D9A2 sets 0x1F2B=31 on arg -1 and decrements on di==0xA", "src/recomp/gen/recomp_003.c fn_0D850/fn_0DC66/fn_0DD86 graph bounds use 0x1F2B", "concrete saves show 7..31 values"]
+
+[[data]]
+id = "history_sample_buffer"
+name = "history_sample_buffer"
+module = "planet_state"
+kind = "array"
+linear = 0x49A01
+segment = 0x3B2D
+offset = 0xE731
+size = 1152
+count = 576
+stride = 2
+purpose = "18-row x 32-word history sample buffer at 3B2D:E731..EBB0 (save chunk 99, 64-byte row stride): fn_0D9A2/fn_0D850 shift row di left and append scaled sample clamped 0..0xEF; graph renderer maps 15 categories to rows via DGROUP:1D34 [15,16,17,4,6,7,9,10,11,12,13,14,1,2,3] for CO2,O2,CH4,Sea Temperature,Air Temperature,Rainfall,Population,BioMass,Diversity,Fossils,Atomic fuel,Food,War,Plague,Pollution; rows 0/5/8 unplotted in observed paths."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 99 and history mapping", "src/recomp/gen/recomp_003.c fn_0D9A2 row stride shl 6, clamp 0xEF, tables 1D5C/1D80", "src/recomp/gen/recomp_000.c fn_00000/fn_007E8 sample rows", "SIMEARTH.EXE DGROUP labels at 1C98/1CD5 and row table 1D34"]
+
+[[data]]
+id = "history_category_rows"
+name = "history_category_rows"
+module = "planet_state"
+kind = "table"
+linear = 0x533C4
+segment = 0x5169
+offset = 0x1D34
+size = 30
+count = 15
+stride = 2
+purpose = "15-word category->row mapping table DGROUP:1D34: [15,16,17,4,6,7,9,10,11,12,13,14,1,2,3] for short labels CO2,O2,CH4,Sea,Air,Rn,Pop,Bio,Div,Ffl,Afl,Fd,War,Plg,Pol; graph renderers use it to select chunk99 row per category and enable flags at 4B2D:1F2D."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 99 and history mapping", "SIMEARTH.EXE DGROUP:1C98 short labels, 1CD5 full labels, 1D34 row table", "src/recomp/gen/recomp_003.c fn_0DC13/fn_0DC66 read 0x1D34 for row selection", "tools/save_format.py HISTORY_CATEGORY_ROWS_VALUE"]
 
 # ---------------------------------------------------------------------------
 # Host hook points (existing runtime/HAL boundaries; not lifted functions)
@@ -3248,6 +3658,35 @@ map_layer_selector_offset = 0x0D16
 map_layer_chunk_map = { 1 = 7, 2 = 8, 3 = 9, 4 = 4, 5 = 3, 6 = 5 }
 map_hide_ocean_offset = 0x0D14
 sea_level_word_offset = 0x0ACE
+sea_level_base_offset = 0x0ACC
+sea_level_offset_offset = 0x46BE
+sea_mean_elevation_offset = 0xB6E4
+displayed_sea_level_offset = 0x0AD0
+displayed_sea_level_sentinel = 0xFFFF
+sea_level_formula = "clamp(chunk38 + chunk31 + chunk27, 0, 31)"
+sea_level_min = 0
+sea_level_max = 31
+terrain_dirty_flag_offset = 0xB6E3
+land_cell_count_offset = 0x05A2
+fossils_counter_offset = 0x05EC
+atomic_fuel_counter_offset = 0x05E8
+food_counter_offset = 0x05E0
+scenario_id_offset = 0x0CF4
+random_world_flag_offset = 0x0CF6
+scenario_time_digit_offset = 0xFF26
+scenario_time_fraction_offset = 0x0CF8
+scenario_time_age_offset = 0x0CFC
+omega_energy_used_offset = 0x0D00
+omega_energy_budget_offset = 0x0D04
+history_sample_count_offset = 0x1F2B
+history_sample_buffer_offset = 0xE731
+history_sample_rows = 18
+history_sample_words = 32
+history_sample_max = 239
+history_category_rows_offset = 0x1D34
+history_category_rows = [15, 16, 17, 4, 6, 7, 9, 10, 11, 12, 13, 14, 1, 2, 3]
+param_mirror_chunk_sources = { 63 = 0, 64 = 1, 65 = 2, 66 = 3, 67 = 4, 68 = 5, 69 = 6, 70 = 10, 71 = 11, 72 = 12, 73 = 13, 74 = 14, 75 = 16, 76 = 17, 77 = 19, 78 = 20, 79 = 22, 80 = 23, 81 = 24 }
+param_mirror_chunk_transforms = { 63 = "copy", 64 = "copy", 65 = "copy", 66 = "copy", 67 = "copy", 68 = "copy", 69 = "copy", 70 = "copy", 71 = "shl4", 72 = "copy", 73 = "plus1", 74 = "copy", 75 = "copy", 76 = "div4", 77 = "copy", 78 = "copy", 79 = "sub8_half", 80 = "sub8_half", 81 = "sub8_half" }
 graph_view_index_offset = 0x0D2C
 graph_view_table_offset = 0x19D6
 graph_view_table_count = 12
@@ -3264,9 +3703,9 @@ writer_function = "save_planet_writer"
 loader_function = "load_planet_reader"
 write_path = "guest INT 21h create/open/write via lifted ovl24_2E747; runtime fh table uses unbuffered writes and closes all handles at guest termination so the tail bytes survive."
 snapshot_format = "PCX 5/1bpp planar 4 planes, EGA 16-colour header palette; in-game one-file path writes 1024x512 (151,560 bytes); four-file path writes 512x256 snap1a..d.pcx quadrants."
-confidence = "high for size/table/header/PCX shape and writer/loader/snapshot function entries; parameter block offsets/relations verified; many scalar simulation field meanings still unknown"
-evidence = ["AGENTS.md save files key facts", "docs/SAVE_FORMAT.md sections 1-5", "docs/PLAYTEST.md save_load_attempts/save_as/snapshot scenarios", "docs/TESTING.md read-only game directory/delete isolation", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550/ovl25_2E5E3/ovl25_2E70C/ovl25_2F000"]
-notes = "Writer/loader/snapshot entries are now curated above (save_planet_writer/load_planet_reader/ovl25 snapshot functions); planet_parameter_block and its load-time mirrors are documented in docs/GUEST_ABI.md and docs/SAVE_FORMAT.md; tools/check_symbols.py validates these constants against tools/save_format.py."
+confidence = "high for size/table/header/PCX shape and writer/loader/snapshot function entries; parameter block offsets/relations, chunks 63..83 mirrors, sea-level inputs/outputs, history buffer geometry/mapping, scenario clock/omega/status counters verified; many scalar field units/identities still unknown"
+evidence = ["AGENTS.md save files key facts", "docs/SAVE_FORMAT.md sections 1-5", "docs/GUEST_ABI.md section 2A", "docs/PLAYTEST.md save_load_attempts/save_as/snapshot scenarios", "docs/TESTING.md read-only game directory/delete isolation", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550/ovl25_2E5E3/ovl25_2E70C/ovl25_2F000", "src/recomp/gen/recomp_000.c fn_03D4C/fn_03D96/fn_0D9A2/fn_02052", "src/recomp/gen/recomp_020.c ovl27_2FF85/3015C/3029D/30C02"]
+notes = "Writer/loader/snapshot entries are curated above; planet_parameter_block and chunks 63..83 mirrors are documented in docs/GUEST_ABI.md and docs/SAVE_FORMAT.md; tools/save_format.py checks the 63..81 transforms, sea-level formula, displayed-threshold copy and range contracts as warnings, and tools/check_symbols.py validates all contract constants/data addresses against tools/save_format.py. Chunks 25/47, header bytes 0x00/0x01/0x49/0x4A..0x7F, individual parameter units and many flag/counter identities remain explicitly open."
 
 # ---------------------------------------------------------------------------
 # Open questions / intentionally uncurated high-value items

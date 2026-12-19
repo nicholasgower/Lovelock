@@ -148,10 +148,26 @@ def parse_dispatch(gen_dir: Path) -> dict:
     )
     if not protos:
         input_error(f"error: no lifted prototypes found in {header}")
+    # Collect each lifted function's actual entry CS segment from generated C
+    # bodies (multi-segment overlays such as SIM.OVL contain functions whose CS
+    # differs from the overlay file section-load base reported in lift_report).
+    function_cs: dict[str, int] = {}
+    for src in sorted(gen_dir.glob("recomp_*.c")):
+        if src.name in ("recomp_dispatch.c", "recomp_symbols.c"):
+            continue
+        stext = src.read_text(encoding="utf-8", errors="replace")
+        for fm in re.finditer(
+            r"void\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*CPU\s*\*\s*cpu\s*\)\s*\{\s*\n"
+            r"\s*cpu->cs\s*=\s*(?:SEG_([0-9A-Fa-f]+)|0x([0-9A-Fa-f]+))\s*;",
+            stext,
+        ):
+            hex_cs = fm.group(2) or fm.group(3)
+            function_cs[fm.group(1)] = int(hex_cs, 16)
     return {
         "resident": resident,
         "overlay": overlay,
         "protos": protos,
+        "function_cs": function_cs,
         "dispatch_path": dispatch,
         "header_path": header,
     }
@@ -353,7 +369,14 @@ def check_catalog(
                 err(f"{where}: overlay index {overlay} not in lift_report.txt overlay rows")
             else:
                 rep_name, rep_seg = seg_info
-                if isinstance(segment, int) and segment != int(rep_seg, 16):
+                actual_cs = dispatch.get("function_cs", {}).get(lifted)
+                if actual_cs is not None:
+                    if isinstance(segment, int) and segment != actual_cs:
+                        err(
+                            f"{where}: overlay {overlay} segment {segment:04X} != "
+                            f"generated lifted cs {actual_cs:04X}"
+                        )
+                elif isinstance(segment, int) and segment != int(rep_seg, 16):
                     err(
                         f"{where}: overlay {overlay} segment {segment:04X} != "
                         f"lift_report segment {rep_seg}"
@@ -864,6 +887,37 @@ def check_save_contract(catalog: dict) -> tuple[list[str], dict]:
        {str(k): v for k, v in sf.MAP_LAYER_CHUNKS.items()})
     eq("map_hide_ocean_offset", contract.get("map_hide_ocean_offset"), sf.MAP_HIDE_OCEAN["offset"])
     eq("sea_level_word_offset", contract.get("sea_level_word_offset"), sf.SEA_LEVEL_WORD["offset"])
+    eq("sea_level_base_offset", contract.get("sea_level_base_offset"), sf.SEA_LEVEL_BASE_WORD["offset"])
+    eq("sea_level_offset_offset", contract.get("sea_level_offset_offset"), sf.SEA_LEVEL_OFFSET_WORD["offset"])
+    eq("sea_mean_elevation_offset", contract.get("sea_mean_elevation_offset"), sf.SEA_MEAN_ELEVATION_WORD["offset"])
+    eq("displayed_sea_level_offset", contract.get("displayed_sea_level_offset"), sf.DISPLAYED_SEA_LEVEL_WORD["offset"])
+    eq("displayed_sea_level_sentinel", contract.get("displayed_sea_level_sentinel"), sf.DISPLAYED_SEA_LEVEL_SENTINEL)
+    eq("sea_level_formula", contract.get("sea_level_formula"), sf.SEA_LEVEL_FORMULA)
+    eq("sea_level_min", contract.get("sea_level_min"), sf.SEA_LEVEL_MIN)
+    eq("sea_level_max", contract.get("sea_level_max"), sf.SEA_LEVEL_MAX)
+    eq("terrain_dirty_flag_offset", contract.get("terrain_dirty_flag_offset"), sf.TERRAIN_DIRTY_FLAG["offset"])
+    eq("land_cell_count_offset", contract.get("land_cell_count_offset"), sf.LAND_CELL_COUNT["offset"])
+    eq("fossils_counter_offset", contract.get("fossils_counter_offset"), sf.FOSSILS_COUNTER["offset"])
+    eq("atomic_fuel_counter_offset", contract.get("atomic_fuel_counter_offset"), sf.ATOMIC_FUEL_COUNTER["offset"])
+    eq("food_counter_offset", contract.get("food_counter_offset"), sf.FOOD_COUNTER["offset"])
+    eq("scenario_id_offset", contract.get("scenario_id_offset"), sf.SCENARIO_ID_WORD["offset"])
+    eq("random_world_flag_offset", contract.get("random_world_flag_offset"), sf.RANDOM_WORLD_FLAG["offset"])
+    eq("scenario_time_digit_offset", contract.get("scenario_time_digit_offset"), sf.SCENARIO_TIME_DIGIT["offset"])
+    eq("scenario_time_fraction_offset", contract.get("scenario_time_fraction_offset"), sf.SCENARIO_TIME_FRACTION["offset"])
+    eq("scenario_time_age_offset", contract.get("scenario_time_age_offset"), sf.SCENARIO_TIME_AGE["offset"])
+    eq("omega_energy_used_offset", contract.get("omega_energy_used_offset"), sf.OMEGA_ENERGY_USED["offset"])
+    eq("omega_energy_budget_offset", contract.get("omega_energy_budget_offset"), sf.OMEGA_ENERGY_BUDGET["offset"])
+    eq("history_sample_count_offset", contract.get("history_sample_count_offset"), sf.HISTORY_SAMPLE_COUNT["offset"])
+    eq("history_sample_buffer_offset", contract.get("history_sample_buffer_offset"), sf.HISTORY_SAMPLE_BUFFER["offset"])
+    eq("history_sample_rows", contract.get("history_sample_rows"), sf.HISTORY_SAMPLE_ROWS)
+    eq("history_sample_words", contract.get("history_sample_words"), sf.HISTORY_SAMPLE_WORDS)
+    eq("history_sample_max", contract.get("history_sample_max"), sf.HISTORY_SAMPLE_MAX)
+    eq("history_category_rows_offset", contract.get("history_category_rows_offset"), sf.HISTORY_CATEGORY_ROWS["offset"])
+    eq("history_category_rows", contract.get("history_category_rows"), list(sf.HISTORY_CATEGORY_ROWS_VALUE))
+    eq("param_mirror_chunk_sources", contract.get("param_mirror_chunk_sources"),
+       {str(cid): src for cid, (src, _tr) in sf.PARAM_MIRROR_SPECS.items()})
+    eq("param_mirror_chunk_transforms", contract.get("param_mirror_chunk_transforms"),
+       {str(cid): tr for cid, (_src, tr) in sf.PARAM_MIRROR_SPECS.items()})
     eq("graph_view_index_offset", contract.get("graph_view_index_offset"), sf.GRAPH_VIEW_INDEX["offset"])
     eq("graph_view_table_offset", contract.get("graph_view_table_offset"), sf.GRAPH_VIEW_TABLE["offset"])
     eq("graph_view_table_count", contract.get("graph_view_table_count"), sf.GRAPH_VIEW_TABLE["count"])
@@ -908,6 +962,33 @@ def check_save_contract(catalog: dict) -> tuple[list[str], dict]:
                     sf.POPULATION_COUNTER["offset"], sf.POPULATION_COUNTER["size"])
     check_data_addr("biomass_counter", sf.BIOMASS_COUNTER["segment"],
                     sf.BIOMASS_COUNTER["offset"], sf.BIOMASS_COUNTER["size"])
+    for did, spec in (
+        ("sea_level_base_word", sf.SEA_LEVEL_BASE_WORD),
+        ("sea_level_offset_word", sf.SEA_LEVEL_OFFSET_WORD),
+        ("sea_mean_elevation_word", sf.SEA_MEAN_ELEVATION_WORD),
+        ("displayed_sea_level_word", sf.DISPLAYED_SEA_LEVEL_WORD),
+        ("terrain_layer_dirty_flag", sf.TERRAIN_DIRTY_FLAG),
+        ("land_cell_count", sf.LAND_CELL_COUNT),
+        ("fossils_counter", sf.FOSSILS_COUNTER),
+        ("atomic_fuel_counter", sf.ATOMIC_FUEL_COUNTER),
+        ("food_counter", sf.FOOD_COUNTER),
+        ("scenario_id_word", sf.SCENARIO_ID_WORD),
+        ("random_world_flag", sf.RANDOM_WORLD_FLAG),
+        ("scenario_time_digit", sf.SCENARIO_TIME_DIGIT),
+        ("scenario_time_fraction", sf.SCENARIO_TIME_FRACTION),
+        ("scenario_time_age", sf.SCENARIO_TIME_AGE),
+        ("omega_energy_used", sf.OMEGA_ENERGY_USED),
+        ("omega_energy_budget", sf.OMEGA_ENERGY_BUDGET),
+        ("history_sample_count", sf.HISTORY_SAMPLE_COUNT),
+        ("history_sample_buffer", sf.HISTORY_SAMPLE_BUFFER),
+    ):
+        size = layout[spec["chunk"]]["size"]
+        check_data_addr(did, spec["segment"], spec["offset"], size)
+    check_data_addr(
+        "history_category_rows", sf.HISTORY_CATEGORY_ROWS["segment"],
+        sf.HISTORY_CATEGORY_ROWS["offset"],
+        sf.HISTORY_CATEGORY_ROWS["count"] * sf.HISTORY_CATEGORY_ROWS["stride"],
+    )
 
     return errors, {"save_contract_checks": checks}
 
@@ -1444,6 +1525,81 @@ def _run_check(catalog: Path, gen: Path, report: Path) -> tuple[int, str]:
     return rc, out.getvalue()
 
 
+_SYNTHETIC_EXTRA_CONTRACT_KEYS = """\
+sea_level_base_offset = 0x0ACC
+sea_level_offset_offset = 0x46BE
+sea_mean_elevation_offset = 0xB6E4
+displayed_sea_level_offset = 0x0AD0
+displayed_sea_level_sentinel = 0xFFFF
+sea_level_formula = "clamp(chunk38 + chunk31 + chunk27, 0, 31)"
+sea_level_min = 0
+sea_level_max = 31
+terrain_dirty_flag_offset = 0xB6E3
+land_cell_count_offset = 0x05A2
+fossils_counter_offset = 0x05EC
+atomic_fuel_counter_offset = 0x05E8
+food_counter_offset = 0x05E0
+scenario_id_offset = 0x0CF4
+random_world_flag_offset = 0x0CF6
+scenario_time_digit_offset = 0xFF26
+scenario_time_fraction_offset = 0x0CF8
+scenario_time_age_offset = 0x0CFC
+omega_energy_used_offset = 0x0D00
+omega_energy_budget_offset = 0x0D04
+history_sample_count_offset = 0x1F2B
+history_sample_buffer_offset = 0xE731
+history_sample_rows = 18
+history_sample_words = 32
+history_sample_max = 239
+history_category_rows_offset = 0x1D34
+history_category_rows = [15, 16, 17, 4, 6, 7, 9, 10, 11, 12, 13, 14, 1, 2, 3]
+param_mirror_chunk_sources = { 63 = 0, 64 = 1, 65 = 2, 66 = 3, 67 = 4, 68 = 5, 69 = 6, 70 = 10, 71 = 11, 72 = 12, 73 = 13, 74 = 14, 75 = 16, 76 = 17, 77 = 19, 78 = 20, 79 = 22, 80 = 23, 81 = 24 }
+param_mirror_chunk_transforms = { 63 = "copy", 64 = "copy", 65 = "copy", 66 = "copy", 67 = "copy", 68 = "copy", 69 = "copy", 70 = "copy", 71 = "shl4", 72 = "copy", 73 = "plus1", 74 = "copy", 75 = "copy", 76 = "div4", 77 = "copy", 78 = "copy", 79 = "sub8_half", 80 = "sub8_half", 81 = "sub8_half" }
+"""
+
+_SYNTHETIC_EXTRA_DATA_SPECS = (
+    ("sea_level_base_word", "word", 0x5215C, 0x5169, 0x0ACC, 2),
+    ("sea_level_offset_word", "word", 0x3F98E, 0x3B2D, 0x46BE, 2),
+    ("sea_mean_elevation_word", "word", 0x469B4, 0x3B2D, 0xB6E4, 2),
+    ("displayed_sea_level_word", "word", 0x52160, 0x5169, 0x0AD0, 2),
+    ("terrain_layer_dirty_flag", "byte", 0x469B3, 0x3B2D, 0xB6E3, 1),
+    ("land_cell_count", "dword", 0x3B872, 0x3B2D, 0x05A2, 4),
+    ("fossils_counter", "dword", 0x3B8BC, 0x3B2D, 0x05EC, 4),
+    ("atomic_fuel_counter", "dword", 0x3B8B8, 0x3B2D, 0x05E8, 4),
+    ("food_counter", "dword", 0x3B8B0, 0x3B2D, 0x05E0, 4),
+    ("scenario_id_word", "word", 0x52384, 0x5169, 0x0CF4, 2),
+    ("random_world_flag", "word", 0x52386, 0x5169, 0x0CF6, 2),
+    ("scenario_time_digit", "word", 0x4B1F6, 0x3B2D, 0xFF26, 2),
+    ("scenario_time_fraction", "dword", 0x52388, 0x5169, 0x0CF8, 4),
+    ("scenario_time_age", "dword", 0x5238C, 0x5169, 0x0CFC, 4),
+    ("omega_energy_used", "dword", 0x52390, 0x5169, 0x0D00, 4),
+    ("omega_energy_budget", "dword", 0x52394, 0x5169, 0x0D04, 4),
+    ("history_sample_count", "word", 0x4D1FB, 0x4B2D, 0x1F2B, 2),
+    ("history_sample_buffer", "array", 0x49A01, 0x3B2D, 0xE731, 1152),
+    ("history_category_rows", "table", 0x533C4, 0x5169, 0x1D34, 30),
+)
+
+
+def _synthetic_extra_data_toml() -> str:
+    parts = []
+    for did, kind, linear, seg, off, size in _SYNTHETIC_EXTRA_DATA_SPECS:
+        parts.append(
+            "\n[[data]]\n"
+            f'id = "{did}"\n'
+            f'name = "{did}"\n'
+            'module = "startup"\n'
+            f'kind = "{kind}"\n'
+            f"linear = 0x{linear:X}\n"
+            f"segment = 0x{seg:04X}\n"
+            f"offset = 0x{off:04X}\n"
+            f"size = {size}\n"
+            'purpose = "Synthetic data entry."\n'
+            'confidence = "high"\n'
+            'evidence = ["selftest"]\n'
+        )
+    return "".join(parts)
+
+
 def run_selftest() -> int:
     import shutil
 
@@ -1461,7 +1617,12 @@ def run_selftest() -> int:
         gen = base / "gen"
         gen.mkdir(parents=True)
         catalog = base / "semantic_symbols.toml"
-        catalog.write_text(_SYNTHETIC_CATALOG, encoding="utf-8")
+        synthetic_text = _SYNTHETIC_CATALOG.replace(
+            "biomass_counter_offset = 0x05FC\n",
+            "biomass_counter_offset = 0x05FC\n" + _SYNTHETIC_EXTRA_CONTRACT_KEYS,
+            1,
+        ) + _synthetic_extra_data_toml()
+        catalog.write_text(synthetic_text, encoding="utf-8")
         (base / "lift_report.txt").write_text(_SYNTHETIC_LIFT_REPORT, encoding="utf-8")
         (gen / "recomp_all.h").write_text(_SYNTHETIC_ALL_H, encoding="utf-8")
         (gen / "recomp_dispatch.c").write_text(_SYNTHETIC_DISPATCH_C, encoding="utf-8")
@@ -1592,6 +1753,31 @@ def run_selftest() -> int:
         errs, _ = check_save_contract(bad)
         expect("save_contract_missing_population_data",
                any("population_counter" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["save_format"]["param_mirror_chunk_sources"]["76"] = 18
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_param_mirror_source_drift",
+               any("param_mirror_chunk_sources" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["save_format"]["param_mirror_chunk_transforms"]["76"] = "copy"
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_param_mirror_transform_drift",
+               any("param_mirror_chunk_transforms" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["save_format"]["history_category_rows"] = [15, 16, 17]
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_history_rows_drift",
+               any("history_category_rows" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["save_format"]["sea_level_formula"] = "chunk38 + chunk31"
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_sea_level_formula_drift",
+               any("sea_level_formula" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["data"] = [d for d in bad["data"] if d.get("id") != "history_sample_buffer"]
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_missing_history_buffer_data",
+               any("history_sample_buffer" in e for e in errs), f"errs={errs}")
 
         # 13-14. Docs reference drift checks (synthetic doc in temp dir).
         docroot = Path(td) / "doc_root"
