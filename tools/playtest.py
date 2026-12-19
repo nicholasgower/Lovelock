@@ -163,6 +163,78 @@ SAVE_OVERWRITE_YES = (300, 188)
 SAVE_OVERWRITE_NO = (331, 188)
 # "Saved correctly" confirmation modal Continue button.
 SAVED_OK_CONTINUE = (313, 188)
+# Error modal Continue button (e.g. Save As write failure in a work dir).
+SAVE_ERROR_CONTINUE = (308, 188)
+
+# In-game menus (item rows measured from held-menu snapshots; logical 640x350
+# coordinates calibrated from scripted captures).
+MODELS_TITLE = (155, 8)
+MODEL_ITEMS = [
+    ("geosphere", 150, 29),
+    ("atmosphere", 150, 43),
+    ("biosphere", 150, 57),
+    ("civilization", 150, 70),
+]
+WINDOWS_TITLE = (70, 8)
+WINDOW_VIEW_ITEMS = [
+    ("gaia", 95, 71, (112, 109)),
+    ("report", 95, 99, (209, 28)),
+    ("tutorial", 95, 112, (248, 188)),
+    ("glossary", 95, 127, (112, 124)),
+]
+HISTORY_ITEM = (95, 85)
+HISTORY_CLOSE = (169, 38)
+HISTORY_CATEGORIES = [
+    ("co2", 197, 226), ("o2", 197, 242), ("ch4", 197, 258),
+    ("seatemp", 253, 226), ("airtemp", 253, 242), ("rainfall", 253, 258),
+    ("populate", 309, 226), ("biomass", 309, 242), ("diversity", 309, 258),
+    ("fossil", 365, 226), ("atomfuel", 365, 242), ("food", 365, 258),
+    ("war", 421, 226), ("plague", 421, 242), ("pollution", 421, 258),
+]
+GRAPHS_TITLE = (225, 8)
+GRAPH_ITEMS = [
+    ("biomes", 225, 42),
+    ("life_forms", 225, 56),
+    ("technology", 225, 71),
+]
+OPTIONS_TITLE = (305, 8)
+OPTIONS_TOGGLE_ITEMS = [
+    ("update_background", 280, 43),
+    ("music", 280, 70),
+    ("sound_effects", 280, 84),
+    ("messages", 280, 99),
+    ("autoscroll", 280, 112),
+]
+OPTIONS_TOGGLE_ARROW_Y = {
+    "update_background": 43, "music": 70, "sound_effects": 84,
+    "messages": 99, "autoscroll": 112,
+}
+OPTIONS_COMPRESS = (280, 57)
+OPTIONS_SAVE = (280, 141)
+SPEED_TITLE = (375, 8)
+SPEED_ITEMS = {
+    "fast": (400, 28), "moderate": (400, 42), "slow": (400, 56),
+    "pause": (400, 70), "relative": (400, 98), "absolute": (400, 112),
+}
+TOOL_TERRAIN_ICON = (29, 104)
+TOOL_DISASTER_ICON = (29, 79)
+TERRAIN_PALETTE_ROWS = [
+    ("rock", 70, 94), ("arctic", 70, 110), ("boreal", 70, 126),
+    ("desert", 70, 142), ("grass", 70, 158), ("forest", 70, 175),
+    ("jungle", 70, 191), ("swamp", 70, 207),
+]
+DISASTER_PALETTE_ROWS = [
+    ("hurricane", 70, 78), ("tidal_wave", 70, 94), ("meteor", 70, 110),
+    ("volcano", 70, 126), ("atomic_test", 70, 142), ("fire", 70, 158),
+    ("earthquake", 70, 174), ("plague", 70, 190),
+]
+DISASTER_NORTH = (155, 170)
+MODEL_ENERGY_CLICKS = [
+    ("philosophy", 520, 90),
+    ("bioenergy", 395, 90),
+    ("science", 495, 107),
+    ("solar_wind", 395, 107),
+]
 # Left-panel controls that have no visible effect on the "No Game in
 # Progress" screen (verified against DOSBox 0.74-3; they only move the cursor).
 NO_GAME_NOOP_CONTROLS = {
@@ -192,6 +264,22 @@ def drag_events(t_ms: int, x0: int, y0: int, x1: int, y1: int,
         f"{t_ms + press_hold + drag_hold}:{x1}:{y1}:1",
         f"{t_ms + press_hold + drag_hold + release_hold}:{x1}:{y1}:0",
     ]
+
+
+def new_world_flow_mouse(pause_ms=12300):
+    """Mouse script for File -> New Planet -> Easy/Random/Geologic -> intro
+    dismiss, optionally selecting Speed -> Pause afterwards."""
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    mouse.extend(click_events(5500, *DLG_CONTINUE))
+    mouse.extend(click_events(6300, *NEW_PLANET_EASY))
+    mouse.extend(click_events(7100, *NEW_PLANET_RANDOM))
+    mouse.extend(click_events(8400, *NEW_PLANET_GEOLOGIC))
+    mouse.extend(click_events(9300, *NEW_PLANET_BEGIN))
+    mouse.extend(click_events(10900, *NEW_PLANET_INTRO_DISMISS))
+    if pause_ms is not None:
+        mouse.extend(drag_events(pause_ms, 375, 8, *SPEED_PAUSE))
+    return mouse
 
 
 def keys_script(events):
@@ -340,6 +428,34 @@ def diff_pixels(a: Frame, b: Frame, box=(0, 60, 640, 350)):
             if sa[x:x + 3] != sb[x:x + 3]:
                 count += 1
     return count
+
+
+def cyan_pixel_count(frame: Frame, box) -> int:
+    """Count bright cyan UI pixels (menu text/check arrows) in a region."""
+    if frame is None:
+        return 0
+    x0, y0, x1, y1 = clamp_box(box, frame.w, frame.h)
+    count = 0
+    for y in range(y0, y1):
+        row = frame.rows[y]
+        for x in range(x0, x1):
+            i = x * 3
+            r, g, b = row[i], row[i + 1], row[i + 2]
+            if r < 150 and g > 200 and b > 200:
+                count += 1
+    return count
+
+
+def slow_click_events(t_ms: int, x: int, y: int, button: int = 1, hold: int = 180):
+    """Click with a longer press window so parallel-load frame stalls do not
+    skip the button-down state in the scripted mouse timeline."""
+    return click_events(t_ms, x, y, button, hold=hold)
+
+
+def slow_drag_events(t_ms: int, x0: int, y0: int, x1: int, y1: int):
+    """Press-drag-release menu gesture with slightly longer hold windows."""
+    return drag_events(t_ms, x0, y0, x1, y1,
+                       press_hold=180, drag_hold=220, release_hold=220)
 
 
 # ---------------------------------------------------------------------------
@@ -1723,6 +1839,747 @@ def scenario_in_game_controls(args, verbose):
     return c, run
 
 
+def scenario_model_views(args, verbose):
+    """Open each of the four Models-menu diagrams on a paused random world.
+    The Civilization model also exercises selecting energy investment and
+    allocation rows and verifies the highlighted row changes."""
+    def run_one(item):
+        label, x, y = item
+        name = f"model_views_{label}"
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = new_world_flow_mouse()
+        mouse.extend(slow_drag_events(13500, *MODELS_TITLE, x, y))
+        mouse.append("14400:600:340:0")
+        snaps = [(13200, "base"), (15000, "model"), (16500, "model2")]
+        seconds = 18
+        if label == "civilization":
+            t = 17300
+            for clabel, cx, cy in MODEL_ENERGY_CLICKS:
+                mouse.extend(slow_click_events(t, cx, cy))
+                mouse.append(f"{t + 500}:600:340:0")
+                snaps.append((t + 1100, clabel))
+                t += 1600
+            seconds = int(t / 1000) + 2
+        run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                           seconds, args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input(f"mouse {x},{y} buttons=1"),
+               f"Models -> {label} selection not delivered")
+        frames = {n: run.snap(n) for n in ("base", "model", "model2")}
+        c.need(all(f is not None for f in frames.values()),
+               f"{label}: missing model snapshots")
+        if all(f is not None for f in frames.values()):
+            d = diff_pixels(frames["base"], frames["model"], (0, 60, 640, 350))
+            d_hold = diff_pixels(frames["model"], frames["model2"], (0, 60, 640, 350))
+            c.note(f"{label:13s} model window diff={d:6d} stable_diff={d_hold}")
+            c.need(d > 5000, f"{label} model window did not open (diff {d})")
+            c.need(d_hold < 300, f"{label} model window not stable while paused (diff {d_hold})")
+            if label == "civilization":
+                prev = frames["model"]
+                hashes = []
+                for clabel, cx, cy in MODEL_ENERGY_CLICKS:
+                    cur = run.snap(clabel)
+                    c.need(run.has_input(f"mouse {cx},{cy} buttons=1"),
+                           f"Civilization model click {clabel} not delivered")
+                    if cur is None:
+                        c.need(False, f"missing Civilization model snapshot {clabel}")
+                        prev = cur
+                        continue
+                    d_win = diff_pixels(prev, cur, (285, 60, 600, 215))
+                    hs = cur.region_hash((285, 60, 600, 215))
+                    hashes.append(hs)
+                    c.note(f"  energy row {clabel:11s} ({cx},{cy}) diff={d_win:5d} hash={hs[:10]}")
+                    c.need(d_win > 300,
+                           f"Civilization model click {clabel} did not change window (diff {d_win})")
+                    prev = cur
+                c.need(len(set(hashes)) == len(MODEL_ENERGY_CLICKS),
+                       f"Civilization model energy-row states not distinct ({len(set(hashes))}/{len(MODEL_ENERGY_CLICKS)})")
+        return label, c, run, frames.get("model")
+
+    jobs = max(1, getattr(args, "jobs", 1))
+    workers = min(len(MODEL_ITEMS), jobs)
+    if workers > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(run_one, MODEL_ITEMS))
+    else:
+        results = [run_one(item) for item in MODEL_ITEMS]
+    merged = Checker("model_views", verbose)
+    model_hashes = []
+    last_run = None
+    for label, c, run, model_frame in results:
+        merged.failures.extend(f"{label}: {f}" for f in c.failures)
+        merged.notes.extend(f"{label}: {n}" for n in c.notes)
+        if model_frame is not None:
+            model_hashes.append(model_frame.region_hash((288, 52, 600, 220)))
+        last_run = run
+    merged.need(len(set(model_hashes)) == len(MODEL_ITEMS),
+                f"model diagrams not all distinct ({len(set(model_hashes))}/{len(MODEL_ITEMS)})")
+    return merged, last_run
+
+
+def scenario_window_views(args, verbose):
+    """Open and close the Windows-menu Gaia/Report/Tutorial/Glossary windows
+    on a paused world, checking each window opens, is distinct, and closes
+    back to the paused simulation."""
+    name = "window_views"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = new_world_flow_mouse()
+    snaps = [(13200, "base")]
+    t = 14000
+    spacing = 4200
+    for label, ix, iy, (cx, cy) in WINDOW_VIEW_ITEMS:
+        mouse.extend(slow_drag_events(t, *WINDOWS_TITLE, ix, iy))
+        mouse.append(f"{t + 900}:600:340:0")
+        snaps.append((t + 1500, label))
+        mouse.extend(slow_click_events(t + 2300, cx, cy))
+        mouse.append(f"{t + 2700}:600:340:0")
+        snaps.append((t + 3400, label + "_closed"))
+        t += spacing
+    run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                       int(t / 1000) + 2, args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    base = run.snap("base")
+    c.need(base is not None, "missing window_views base snapshot")
+    open_hashes = []
+    for label, ix, iy, (cx, cy) in WINDOW_VIEW_ITEMS:
+        c.need(run.has_input(f"mouse {ix},{iy} buttons=1"),
+               f"Windows -> {label} selection not delivered")
+        c.need(run.has_input(f"mouse {cx},{cy} buttons=1"),
+               f"window {label} close click not delivered")
+        opened = run.snap(label)
+        closed = run.snap(label + "_closed")
+        if base is None or opened is None or closed is None:
+            c.need(False, f"missing snapshots for Windows window {label}")
+            continue
+        d_open = diff_pixels(base, opened, (0, 60, 640, 350))
+        d_close = diff_pixels(opened, closed, (0, 60, 640, 350))
+        d_base = diff_pixels(base, closed, (0, 60, 640, 350))
+        hs = opened.region_hash((0, 60, 640, 350))
+        open_hashes.append(hs)
+        c.note(f"{label:8s} open_diff={d_open:6d} close_diff={d_close:6d} "
+               f"closed_vs_base={d_base:5d} hash={hs[:10]}")
+        c.need(d_open > 5000, f"Windows window {label} did not open (diff {d_open})")
+        c.need(d_close > 5000, f"Windows window {label} did not close (diff {d_close})")
+        c.need(d_base < 4000,
+               f"Windows window {label} close did not return to paused screen (diff {d_base})")
+    c.need(len(set(open_hashes)) == len(WINDOW_VIEW_ITEMS),
+           f"Windows-menu views not all distinct ({len(set(open_hashes))}/{len(WINDOW_VIEW_ITEMS)})")
+    return c, run
+
+
+def scenario_history_graph(args, verbose):
+    """Open the History window and toggle all 15 graph category buttons,
+    verifying each click is delivered and redraws the window, then close it."""
+    name = "history_graph"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = new_world_flow_mouse()
+    mouse.extend(slow_drag_events(14000, *WINDOWS_TITLE, *HISTORY_ITEM))
+    mouse.append("14900:600:340:0")
+    snaps = [(13200, "base"), (15600, "history")]
+    t = 16400
+    for label, x, y in HISTORY_CATEGORIES:
+        mouse.extend(slow_click_events(t, x, y))
+        mouse.append(f"{t + 450}:600:340:0")
+        snaps.append((t + 1000, label))
+        t += 1120
+    mouse.extend(slow_click_events(t + 200, *HISTORY_CLOSE))
+    mouse.append(f"{t + 650}:600:340:0")
+    snaps.append((t + 1400, "closed"))
+    run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                       int((t + 1400) / 1000) + 2, args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    c.need(run.has_input(f"mouse {HISTORY_ITEM[0]},{HISTORY_ITEM[1]} buttons=1"),
+           "Windows -> History selection not delivered")
+    base = run.snap("base")
+    hist = run.snap("history")
+    closed = run.snap("closed")
+    c.need(base is not None and hist is not None and closed is not None,
+           "missing History graph snapshots")
+    if base is not None and hist is not None:
+        d_hist = diff_pixels(base, hist, (0, 60, 640, 350))
+        c.note(f"History window diff {d_hist}")
+        c.need(d_hist > 5000, f"History window did not open (diff {d_hist})")
+    prev = hist
+    hashes = []
+    for label, x, y in HISTORY_CATEGORIES:
+        cur = run.snap(label)
+        c.need(run.has_input(f"mouse {x},{y} buttons=1"),
+               f"History category {label} click ({x},{y}) not delivered")
+        if prev is None or cur is None:
+            c.need(False, f"missing History snapshot for {label}")
+            prev = cur
+            continue
+        d_win = diff_pixels(prev, cur, (160, 60, 470, 290))
+        hs = cur.region_hash((160, 60, 470, 290))
+        hashes.append(hs)
+        c.note(f"history {label:11s} ({x},{y}) graph_diff={d_win:5d} hash={hs[:10]}")
+        c.need(d_win > 200,
+               f"History category {label} did not redraw graph/buttons (diff {d_win})")
+        prev = cur
+    c.need(len(set(hashes)) >= 12,
+           f"History graph states not distinct enough ({len(set(hashes))}/15)")
+    c.need(run.has_input(f"mouse {HISTORY_CLOSE[0]},{HISTORY_CLOSE[1]} buttons=1"),
+           "History close click not delivered")
+    if hist is not None and closed is not None:
+        d_close = diff_pixels(hist, closed, (0, 60, 640, 350))
+        d_base = diff_pixels(base, closed, (0, 60, 640, 350)) if base else 999999
+        c.note(f"History close diff {d_close}; closed vs base diff {d_base}")
+        c.need(d_close > 5000, f"History window did not close (diff {d_close})")
+        c.need(d_base < 4000, f"History close did not return to paused screen (diff {d_base})")
+    return c, run
+
+
+def scenario_graph_views(args, verbose):
+    """Open each of the Graphs-menu Biomes/Life-Forms/Technology ratio graph
+    windows in fresh paused worlds and check each renders a distinct stable
+    window."""
+    def run_one(item):
+        label, x, y = item
+        name = f"graph_views_{label}"
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = new_world_flow_mouse()
+        mouse.extend(slow_drag_events(13500, *GRAPHS_TITLE, x, y))
+        mouse.append("14400:600:340:0")
+        snaps = [(13200, "base"), (15000, "graph"), (16500, "graph2")]
+        run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                           18, args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input(f"mouse {x},{y} buttons=1"),
+               f"Graphs -> {label} selection not delivered")
+        frames = {n: run.snap(n) for n in ("base", "graph", "graph2")}
+        c.need(all(f is not None for f in frames.values()),
+               f"{label}: missing graph snapshots")
+        if all(f is not None for f in frames.values()):
+            d = diff_pixels(frames["base"], frames["graph"], (0, 60, 640, 350))
+            d_hold = diff_pixels(frames["graph"], frames["graph2"], (0, 60, 640, 350))
+            c.note(f"{label:11s} graph window diff={d:6d} stable_diff={d_hold}")
+            c.need(d > 5000, f"Graphs window {label} did not open (diff {d})")
+            c.need(d_hold < 300,
+                   f"Graphs window {label} not stable while paused (diff {d_hold})")
+        return label, c, run, frames.get("graph")
+
+    jobs = max(1, getattr(args, "jobs", 1))
+    workers = min(len(GRAPH_ITEMS), jobs)
+    if workers > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(run_one, GRAPH_ITEMS))
+    else:
+        results = [run_one(item) for item in GRAPH_ITEMS]
+    merged = Checker("graph_views", verbose)
+    hashes = []
+    last_run = None
+    for label, c, run, graph_frame in results:
+        merged.failures.extend(f"{label}: {f}" for f in c.failures)
+        merged.notes.extend(f"{label}: {n}" for n in c.notes)
+        if graph_frame is not None:
+            hashes.append(graph_frame.region_hash((100, 95, 500, 260)))
+        last_run = run
+    merged.need(len(set(hashes)) == len(GRAPH_ITEMS),
+                f"ratio graph windows not all distinct ({len(set(hashes))}/{len(GRAPH_ITEMS)})")
+    return merged, last_run
+
+
+def scenario_options_toggles(args, verbose):
+    """Toggle the five checked Options-menu items, verifying the menu check
+    arrows change one at a time; toggle Compress Edit Screen; then Save Options
+    & Windows and verify the guest writes simearth.win in the cwd (never the
+    original game dir)."""
+    name = "options_toggles"
+    game_cfg = Path(args.game_dir) / "SIMEARTH.WIN"
+    before_cfg = game_cfg.read_bytes() if game_cfg.is_file() else None
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = new_world_flow_mouse()
+    snaps = [(13200, "base")]
+    mouse += [f"{14500}:{OPTIONS_TITLE[0]}:{OPTIONS_TITLE[1]}:0",
+              f"{14600}:{OPTIONS_TITLE[0]}:{OPTIONS_TITLE[1]}:1"]
+    snaps.append((15300, "menu_init"))
+    mouse += [f"{15700}:{OPTIONS_TITLE[0]}:{OPTIONS_TITLE[1]}:0",
+              "16000:600:340:0"]
+    t = 16300
+    for label, ix, iy in OPTIONS_TOGGLE_ITEMS:
+        mouse.extend(slow_drag_events(t, *OPTIONS_TITLE, ix, iy))
+        mouse.append(f"{t + 900}:600:340:0")
+        mouse += [f"{t + 1500}:{OPTIONS_TITLE[0]}:{OPTIONS_TITLE[1]}:0",
+                  f"{t + 1600}:{OPTIONS_TITLE[0]}:{OPTIONS_TITLE[1]}:1"]
+        snaps.append((t + 2300, "menu_" + label))
+        mouse += [f"{t + 2500}:{OPTIONS_TITLE[0]}:{OPTIONS_TITLE[1]}:0",
+                  f"{t + 2800}:600:340:0"]
+        t += 3000
+    mouse.extend(slow_drag_events(t, *OPTIONS_TITLE, *OPTIONS_COMPRESS))
+    mouse.append(f"{t + 900}:600:340:0")
+    snaps.append((t + 1700, "compressed"))
+    t2 = t + 2000
+    mouse.extend(slow_drag_events(t2, *OPTIONS_TITLE, *OPTIONS_SAVE))
+    mouse.append(f"{t2 + 900}:600:340:0")
+    snaps.append((t2 + 1700, "saved"))
+    seconds = int((t2 + 1700) / 1000) + 2
+    run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                       seconds, args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    base = run.snap("base")
+    init = run.snap("menu_init")
+    c.need(base is not None and init is not None, "missing Options menu snapshots")
+    if base is not None and init is not None:
+        d_init = diff_pixels(base, init, (0, 60, 640, 350))
+        c.note(f"Options menu open diff {d_init}")
+        c.need(d_init > 5000, f"Options menu did not open (diff {d_init})")
+    def arrow_count(frame, label):
+        y = OPTIONS_TOGGLE_ARROW_Y[label]
+        return cyan_pixel_count(frame, (224, y - 5, 231, y + 6))
+    if init is not None:
+        for label, _, _ in OPTIONS_TOGGLE_ITEMS:
+            n = arrow_count(init, label)
+            c.need(n >= 20,
+                   f"Options checkbox {label} not initially checked (arrow px {n})")
+    toggled = []
+    for label, ix, iy in OPTIONS_TOGGLE_ITEMS:
+        toggled.append(label)
+        c.need(run.has_input(f"mouse {ix},{iy} buttons=1"),
+               f"Options item {label} click not delivered")
+        menu_f = run.snap("menu_" + label)
+        c.need(menu_f is not None, f"missing Options menu snapshot after {label}")
+        if menu_f is None:
+            continue
+        counts = {l: arrow_count(menu_f, l) for l, _, _ in OPTIONS_TOGGLE_ITEMS}
+        c.note(f"after toggling {label:17s} arrows: " +
+               " ".join(f"{l}={counts[l]}" for l, _, _ in OPTIONS_TOGGLE_ITEMS))
+        for l in toggled:
+            c.need(counts[l] < 8,
+                   f"Options checkbox {l} did not turn off after {label} (arrow px {counts[l]})")
+        for l, _, _ in OPTIONS_TOGGLE_ITEMS:
+            if l not in toggled:
+                c.need(counts[l] >= 20,
+                       f"Options checkbox {l} changed unexpectedly (arrow px {counts[l]})")
+    comp = run.snap("compressed")
+    saved = run.snap("saved")
+    c.need(comp is not None and saved is not None,
+           "missing Compress/Save Options snapshots")
+    if base is not None and comp is not None:
+        d_comp = diff_pixels(base, comp, (0, 60, 640, 350))
+        c.note(f"Compress Edit Screen diff {d_comp}")
+        c.need(d_comp > 800,
+               f"Compress Edit Screen did not change the screen (diff {d_comp})")
+    c.need(run.has_input(f"mouse {OPTIONS_SAVE[0]},{OPTIONS_SAVE[1]} buttons=1"),
+           "Save Options & Windows click not delivered")
+    win_path = run.run_dir / "simearth.win"
+    win_size = win_path.stat().st_size if win_path.is_file() else -1
+    c.note(f"cwd simearth.win: {win_size} bytes")
+    c.need(win_size > 400,
+           f"Save Options & Windows did not create complete cwd simearth.win (size {win_size})")
+    c.need(bool(re.search(r"\[DOS\] create 'simearth\.win' -> ok", run.text)),
+           "cwd simearth.win creation was not logged")
+    if before_cfg is not None:
+        after_cfg = game_cfg.read_bytes() if game_cfg.is_file() else None
+        c.need(after_cfg == before_cfg,
+               "Save Options & Windows modified the game-dir SIMEARTH.WIN")
+    return c, run
+
+
+def scenario_speed_dates(args, verbose):
+    """Exercise Speed menu Slow/Pause/Moderate/Fast and Relative/Absolute
+    Date.  Slow/Moderate/Fast must advance the simulation, Pause must freeze
+    it, and Relative/Absolute date must change the clock text once the
+    simulation ticks.  This longer-running path exercises promoted sim
+    helper 03F10."""
+    name = "speed_dates"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = new_world_flow_mouse()
+    snaps = [(13200, "base")]
+
+    def select_speed(item, t):
+        ix, iy = SPEED_ITEMS[item]
+        mouse.extend(slow_drag_events(t, *SPEED_TITLE, ix, iy))
+        mouse.append(f"{t + 1000}:600:340:0")
+
+    select_speed("relative", 13600)
+    select_speed("slow", 15000)
+    snaps += [(16600, "slow1"), (17900, "slow2")]
+    select_speed("pause", 18500)
+    snaps += [(20000, "paused1"), (21300, "paused2")]
+    select_speed("absolute", 21900)
+    select_speed("moderate", 23200)
+    snaps += [(24800, "moderate1"), (26100, "moderate2")]
+    select_speed("pause", 26700)
+    snaps += [(28200, "paused_b1"), (29500, "paused_b2")]
+    select_speed("fast", 30100)
+    snaps += [(31700, "fast1"), (33000, "fast2")]
+    run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                       35, args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    for item in ("relative", "slow", "pause", "absolute", "moderate", "fast"):
+        ix, iy = SPEED_ITEMS[item]
+        c.need(run.has_input(f"mouse {ix},{iy} buttons=1"),
+               f"Speed -> {item} selection not delivered")
+    c.need(run.text.count("mouse 400,70 buttons=1") >= 2,
+           "second Speed -> Pause selection not delivered")
+    names = ["base", "slow1", "slow2", "paused1", "paused2",
+             "moderate1", "moderate2", "paused_b1", "paused_b2",
+             "fast1", "fast2"]
+    frames = {n: run.snap(n) for n in names}
+    c.need(all(f is not None for f in frames.values()),
+           "missing speed/date snapshot: " +
+           ", ".join(n for n, f in frames.items() if f is None))
+    if all(f is not None for f in frames.values()):
+        title_box = (90, 32, 415, 52)
+        d_title_rel = diff_pixels(frames["base"], frames["slow1"], title_box)
+        d_slow_start = diff_pixels(frames["base"], frames["slow1"], (0, 60, 640, 350))
+        d_paused = diff_pixels(frames["paused1"], frames["paused2"], (0, 60, 640, 350))
+        d_mod = diff_pixels(frames["moderate1"], frames["moderate2"], (0, 60, 640, 350))
+        d_title_abs = diff_pixels(frames["slow1"], frames["moderate1"], title_box)
+        d_paused_b = diff_pixels(frames["paused_b1"], frames["paused_b2"], (0, 60, 640, 350))
+        d_fast = diff_pixels(frames["fast1"], frames["fast2"], (0, 60, 640, 350))
+        c.note(f"Absolute->Relative clock text diff {d_title_rel}")
+        c.note(f"Slow resume/update diff {d_slow_start}; paused idle diff {d_paused}")
+        c.note(f"Moderate advance diff {d_mod}; Relative->Absolute clock text diff {d_title_abs}")
+        c.note(f"second pause idle diff {d_paused_b}; Fast advance diff {d_fast}")
+        c.need(d_title_rel > 200,
+               f"Relative Date did not change the clock display (diff {d_title_rel})")
+        # Slow advances on a slower cadence (ticks observed ~2-3 s apart), so
+        # assert the resumed update/redraw rather than a fixed 1.3 s delta.
+        c.need(d_slow_start > 5000,
+               f"Slow selection did not resume/update the simulation (diff {d_slow_start})")
+        c.need(d_paused == 0,
+               f"simulation did not stay paused while idle (diff {d_paused})")
+        c.need(d_mod > 2000, f"Moderate simulation did not advance (diff {d_mod})")
+        c.need(d_title_abs > 200,
+               f"Absolute Date did not restore the clock display (diff {d_title_abs})")
+        c.need(d_paused_b == 0,
+               f"simulation did not pause after Moderate (diff {d_paused_b})")
+        c.need(d_fast > 2000, f"Fast simulation did not advance (diff {d_fast})")
+    return c, run
+
+
+def scenario_tool_palettes(args, verbose):
+    """Open the terrain and disaster left-tool palettes on fresh paused
+    worlds, select every palette entry, and verify the palette closes and the
+    selected-tool preview changes each time.  The disaster subrun also opens
+    the Earthquake direction submenu and selects North."""
+    merged = Checker("tool_palettes", verbose)
+
+    def run_palette(kind):
+        if kind == "terrain":
+            name = "tool_palettes_terrain"
+            icon = TOOL_TERRAIN_ICON
+            rows = TERRAIN_PALETTE_ROWS
+            direct = rows
+        else:
+            name = "tool_palettes_disaster"
+            icon = TOOL_DISASTER_ICON
+            rows = DISASTER_PALETTE_ROWS
+            direct = [r for r in rows if r[0] != "earthquake"]
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = new_world_flow_mouse()
+        snaps = [(13200, "base")]
+        mouse.extend(slow_click_events(14000, *icon))
+        mouse.append("14400:600:340:0")
+        mouse.extend(slow_click_events(14900, *icon))
+        mouse.append("15400:600:340:0")
+        snaps.append((15900, "palette"))
+        t = 16600
+        for idx, (label, x, y) in enumerate(direct):
+            mouse.extend(slow_click_events(t, x, y))
+            mouse.append(f"{t + 450}:600:340:0")
+            snaps.append((t + 1000, label))
+            if idx < len(direct) - 1:
+                mouse.extend(slow_click_events(t + 1200, *icon))
+                mouse.append(f"{t + 1650}:600:340:0")
+                snaps.append((t + 2150, label + "_reopen"))
+            t += 2300
+        if kind == "disaster":
+            mouse.extend(slow_click_events(t, *icon))
+            mouse.append(f"{t + 450}:600:340:0")
+            snaps.append((t + 1000, "palette2"))
+            t2 = t + 1200
+            qx, qy = next((x, y) for l, x, y in rows if l == "earthquake")
+            mouse.extend(slow_click_events(t2, qx, qy))
+            mouse.append(f"{t2 + 450}:600:340:0")
+            snaps.append((t2 + 1000, "earthquake_submenu"))
+            t3 = t2 + 1200
+            mouse.extend(slow_click_events(t3, *DISASTER_NORTH))
+            mouse.append(f"{t3 + 450}:600:340:0")
+            snaps.append((t3 + 1000, "earthquake_north"))
+            seconds = int((t3 + 1000) / 1000) + 2
+        else:
+            seconds = int(t / 1000) + 2
+        run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                           seconds, args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        base = run.snap("base")
+        palette = run.snap("palette")
+        c.need(base is not None and palette is not None,
+               f"{kind}: missing base/palette snapshots")
+        if base is not None and palette is not None:
+            d_pal = diff_pixels(base, palette, (0, 60, 640, 350))
+            c.note(f"{kind} palette open diff {d_pal}")
+            c.need(d_pal > 5000,
+                   f"{kind} palette did not open (diff {d_pal})")
+        c.need(run.text.count(f"mouse {icon[0]},{icon[1]} buttons=1") >= 2,
+               f"{kind} tool icon clicks were not delivered")
+        prev = palette
+        first = True
+        sel_hashes = []
+        for idx, (label, x, y) in enumerate(direct):
+            c.need(run.has_input(f"mouse {x},{y} buttons=1"),
+                   f"{kind} palette item {label} click not delivered")
+            cur = run.snap(label)
+            if cur is None:
+                c.need(False, f"{kind}: missing selected snapshot {label}")
+                prev = cur
+                continue
+            if first:
+                d_sel = diff_pixels(palette, cur, (0, 60, 640, 350))
+                c.note(f"{kind} select {label:11s} palette-close diff {d_sel}")
+                c.need(d_sel > 2000,
+                       f"{kind} palette did not close after selecting {label} (diff {d_sel})")
+                first = False
+            else:
+                left_d = diff_pixels(prev, cur, (0, 35, 90, 145))
+                c.note(f"{kind} select {label:11s} preview diff {left_d}")
+                c.need(left_d > 40,
+                       f"{kind} selection {label} did not change tool preview (diff {left_d})")
+                if idx < len(direct) - 1:
+                    reopen = run.snap(label + "_reopen")
+                    c.need(reopen is not None, f"{kind}: missing reopen snapshot for {label}")
+                    if reopen is not None:
+                        d_open = diff_pixels(prev, reopen, (0, 60, 640, 350))
+                        d_close = diff_pixels(reopen, cur, (0, 60, 640, 350))
+                        c.note(f"{kind} {label:11s} reopen diff {d_open}; next close diff {d_close}")
+                        c.need(d_open > 2000,
+                               f"{kind} palette did not reopen after {label} (diff {d_open})")
+                        c.need(d_close > 2000,
+                               f"{kind} palette did not close on {label} (diff {d_close})")
+            sel_hashes.append(cur.region_hash((0, 35, 90, 145)))
+            prev = cur
+        c.need(len(set(sel_hashes)) >= 6,
+               f"{kind} selected-tool previews not distinct enough ({len(set(sel_hashes))}/{len(sel_hashes)})")
+        if kind == "disaster":
+            pal2 = run.snap("palette2")
+            sub = run.snap("earthquake_submenu")
+            north = run.snap("earthquake_north")
+            c.need(pal2 is not None and sub is not None and north is not None,
+                   "missing Earthquake submenu snapshots")
+            c.need(run.has_input("mouse 70,174 buttons=1"),
+                   "Earthquake palette item click not delivered")
+            c.need(run.has_input(f"mouse {DISASTER_NORTH[0]},{DISASTER_NORTH[1]} buttons=1"),
+                   "Earthquake North direction click not delivered")
+            if pal2 is not None and sub is not None and north is not None:
+                d_sub = diff_pixels(pal2, sub, (0, 60, 640, 350))
+                d_north = diff_pixels(sub, north, (0, 60, 640, 350))
+                d_back = diff_pixels(pal2, north, (0, 60, 640, 350))
+                c.note(f"Earthquake direction submenu diff {d_sub}; choose North diff {d_north}")
+                c.need(d_sub > 500,
+                       f"Earthquake direction submenu did not open (diff {d_sub})")
+                c.need(d_north > 500,
+                       f"Earthquake North direction did not close submenu/change state (diff {d_north})")
+                c.need(d_back > 500,
+                       f"Earthquake North selection did not change screen (diff {d_back})")
+        return c, run
+
+    subs = [lambda: run_palette("terrain"), lambda: run_palette("disaster")]
+    jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
+    if jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda fn: fn(), subs))
+    else:
+        results = [fn() for fn in subs]
+    for c, _run in results:
+        merged.failures.extend(c.failures)
+        merged.notes.extend(c.notes)
+    return merged, results[0][1]
+
+
+def scenario_write_error_paths(args, verbose):
+    """Safe write-error edge paths in isolated work dirs: Save As to a
+    directory named alt.pla fails with a guest error modal (Continue returns
+    to the paused simulation, nothing written); Snapshot with a directory
+    named snap1.pcx skips it and writes a complete snap2.pcx PCX."""
+    merged = Checker("write_error_paths", verbose)
+
+    def run_save_error():
+        name = "write_error_save"
+        keys = keys_script([
+            (1200, KEY_ENTER), (2400, KEY_ENTER),
+            (15600, "1e61"), (15900, "266c"), (16200, "1474"),
+        ])
+        mouse = new_world_flow_mouse()
+        mouse.extend(slow_drag_events(13300, 10, 8, *FILE_SAVE_AS))
+        mouse.append("14200:600:340:0")
+        mouse.extend(slow_click_events(15000, *SAVE_AS_DIALOG_NAME))
+        mouse.append("16500:600:340:0")
+        mouse.extend(slow_click_events(17600, *SAVE_AS_DIALOG_SAVE))
+        mouse.append("18300:600:340:0")
+        mouse.extend(slow_click_events(19800, *SAVE_ERROR_CONTINUE))
+        mouse.append("20500:600:340:0")
+        snaps = [(13200, "base"), (14700, "dialog"), (17000, "typed"),
+                 (19100, "error"), (21100, "continued")]
+        def prepare(run_dir):
+            (run_dir / "alt.pla").mkdir()
+        run = run_scenario(name, keys, mouse_script(mouse),
+                           snaps_script(snaps), 23, args.exe, args.game_dir,
+                           prepare=prepare)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        for frag in (
+            "mouse 50,69 buttons=1", "mouse 300,62 buttons=1",
+            "key 1E61", "key 266C", "key 1474",
+            "mouse 385,174 buttons=1",
+            f"mouse {SAVE_ERROR_CONTINUE[0]},{SAVE_ERROR_CONTINUE[1]} buttons=1",
+        ):
+            c.need(run.has_input(frag), f"Save As error input not delivered: {frag}")
+        f = {n: run.snap(n) for n in ("base", "dialog", "typed", "error", "continued")}
+        c.need(all(v is not None for v in f.values()),
+               "missing Save As error-flow snapshots: " +
+               ", ".join(n for n, v in f.items() if v is None))
+        if all(v is not None for v in f.values()):
+            d_dlg = diff_pixels(f["base"], f["dialog"], (0, 60, 640, 350))
+            d_type = diff_pixels(f["dialog"], f["typed"], (0, 60, 640, 350))
+            d_err = diff_pixels(f["typed"], f["error"], (0, 60, 640, 350))
+            d_cont = diff_pixels(f["error"], f["continued"], (0, 60, 640, 350))
+            c.note(f"Save error flow: dialog diff {d_dlg}; typed diff {d_type}; "
+                   f"error modal diff {d_err}; Continue close diff {d_cont}")
+            c.need(d_dlg > 5000, f"Save As dialog did not appear (diff {d_dlg})")
+            c.need(d_type > 20, f"typing alt had no visible effect (diff {d_type})")
+            c.need(d_err > 5000, f"Save As write-error modal did not appear (diff {d_err})")
+            c.need(d_cont > 5000, f"Save As error Continue did not close modal (diff {d_cont})")
+        c.need(bool(re.search(r"\[DOS\] create '[^']*alt\.pla' -> fail", run.text, re.I)),
+               "Save As directory-collision create failure was not logged")
+        c.need(bool(re.search(r"\[DOS\] open '[^']*alt\.pla' mode=2 -> fail", run.text, re.I)),
+               "Save As directory-collision write open failure was not logged")
+        c.need(not re.search(r"\[DOS\] (?:create|delete) '[^']*alt\.pla' -> ok", run.text, re.I),
+               "Save As directory collision unexpectedly created/deleted a path")
+        c.need(not re.search(r"\[DOS\] open '[^']*alt\.pla' mode=2 -> ok", run.text, re.I),
+               "Save As directory collision unexpectedly opened alt.pla for write")
+        alt_path = run.run_dir / "alt.pla"
+        c.need(alt_path.is_dir(), "prepared alt.pla directory was removed/replaced")
+        pla_files = sorted(p.name for p in run.run_dir.glob("*.pla") if p.is_file())
+        c.need(not pla_files,
+               f"Save As error flow created planet files: {pla_files}")
+        return c, run
+
+    def run_snapshot_collision():
+        name = "write_error_snapshot"
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = ["0:600:340:0"]
+        mouse.extend(slow_drag_events(3600, 10, 8, *FILE_SNAPSHOT))
+        mouse.extend(slow_click_events(5200, *SNAPSHOT_ONE))
+        mouse.append("5800:600:340:0")
+        snaps = [(3200, "base"), (4900, "dialog"), (9000, "after"), (10500, "after2")]
+        def prepare(run_dir):
+            (run_dir / "snap1.pcx").mkdir()
+        run = run_scenario(name, keys, mouse_script(mouse),
+                           snaps_script(snaps), 12, args.exe, args.game_dir,
+                           prepare=prepare)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        for frag in ("mouse 50,97 buttons=1", "mouse 280,166 buttons=1"):
+            c.need(run.has_input(frag),
+                   f"Snapshot directory-collision input not delivered: {frag}")
+        f = {n: run.snap(n) for n in ("base", "dialog", "after")}
+        c.need(all(v is not None for v in f.values()),
+               "missing Snapshot collision snapshots")
+        if all(v is not None for v in f.values()):
+            d_dlg = diff_pixels(f["base"], f["dialog"], (0, 60, 640, 350))
+            d_ret = diff_pixels(f["dialog"], f["after"], (0, 60, 640, 350))
+            c.note(f"Snapshot collision: dialog diff {d_dlg}; close diff {d_ret}")
+            c.need(d_dlg > 5000, f"Snapshot dialog did not appear (diff {d_dlg})")
+            c.need(d_ret > 5000, f"Snapshot dialog did not close (diff {d_ret})")
+        c.need(bool(re.search(r"\[DOS\] create 'snap1\.pcx' -> fail", run.text)),
+               "Snapshot snap1.pcx directory create failure was not logged")
+        c.need(bool(re.search(r"\[DOS\] create 'snap2\.pcx' -> ok", run.text, re.I)),
+               "Snapshot snap2.pcx creation was not logged")
+        snap1 = run.run_dir / "snap1.pcx"
+        c.need(snap1.is_dir(), "prepared snap1.pcx directory was removed/replaced")
+        snap2 = run.run_dir / "snap2.pcx"
+        c.need(snap2.is_file(), "Snapshot directory collision did not write snap2.pcx")
+        if snap2.is_file():
+            info = decode_pcx(snap2, full_pixels=True)
+            c.need(info is not None, "snap2.pcx is not a valid PCX stream")
+            if info:
+                c.note(
+                    f"snap2.pcx: {info['size']} bytes {info['w']}x{info['h']} "
+                    f"planes={info['planes']} bpl={info['bpl']} "
+                    f"complete={info['complete']} colours={len(info['colors'])}"
+                )
+                c.need((info["w"], info["h"]) == (1024, 512),
+                       f"snap2.pcx wrong dimensions {info['w']}x{info['h']}")
+                c.need(info["planes"] == 4 and info["bpl"] == 128,
+                       f"snap2.pcx not 4-plane 1024px EGA (planes {info['planes']}, bpl {info['bpl']})")
+                c.need(info["complete"] and info["size"] > 100000,
+                       f"snap2.pcx incomplete/too small ({info['size']} bytes)")
+                c.need(len(info["colors"]) >= 4,
+                       f"snap2.pcx uses too few colours ({info['colors']})")
+        pcx_files = sorted(p.name for p in run.run_dir.glob("*.pcx") if p.is_file())
+        c.need(pcx_files == ["snap2.pcx"],
+               f"Snapshot directory collision produced unexpected PCX files: {pcx_files}")
+        return c, run
+
+    subs = [run_save_error, run_snapshot_collision]
+    jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
+    if jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda fn: fn(), subs))
+    else:
+        results = [fn() for fn in subs]
+    for c, _run in results:
+        merged.failures.extend(c.failures)
+        merged.notes.extend(c.notes)
+    return merged, results[0][1]
+
+
+def scenario_long_simulation(args, verbose):
+    """Let a random-world simulation run unpaused for ~22 s and verify the
+    clock/map keep advancing across checkpoints (evolution event notices may
+    later freeze the map behind their modal; earlier checkpoints must still
+    show progression) with no guest errors or dispatch misses."""
+    name = "long_simulation"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = new_world_flow_mouse(pause_ms=None)
+    times = [13000, 14500, 16000, 17500, 19000, 20500, 22000]
+    snaps = [(3300, "base")] + [(ms, f"s{i}") for i, ms in enumerate(times)]
+    run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                       24, args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    base = run.snap("base")
+    frames = [run.snap(f"s{i}") for i in range(len(times))]
+    c.need(base is not None and all(f is not None for f in frames),
+           "missing long_simulation snapshots")
+    if base is not None and frames[0] is not None:
+        d0 = diff_pixels(base, frames[0], (0, 60, 640, 350))
+        colors, nonblack = frames[0].stats()
+        c.note(f"no-game->simulation diff {d0}; colours={colors} nonblack={nonblack}")
+        c.need(d0 > 5000, f"simulation did not start (diff {d0})")
+        c.need(colors >= 8, f"simulation frame has too few colours ({colors})")
+    if all(f is not None for f in frames):
+        title_box = (90, 32, 415, 52)
+        advancing = 0
+        for i in range(len(frames) - 1):
+            body_d = diff_pixels(frames[i], frames[i + 1], (0, 60, 640, 350))
+            title_d = diff_pixels(frames[i], frames[i + 1], title_box)
+            c.note(f"long run {times[i]}->{times[i + 1]} ms: body_diff={body_d:6d} "
+                   f"clock_text_diff={title_d:4d}")
+            if body_d > 1000 and title_d > 20:
+                advancing += 1
+        c.need(advancing >= 3,
+               f"simulation clock/map did not advance across enough checkpoints ({advancing}/6)")
+        total_d = diff_pixels(frames[0], frames[-1], (0, 60, 640, 350))
+        c.note(f"long run first->last diff {total_d}")
+        c.need(total_d > 10000,
+               f"simulation state did not change enough over the long run (diff {total_d})")
+    ticks = timer_tick_count(run)
+    c.note(f"guest timer IRQ handler dispatches: {ticks}")
+    c.need(ticks >= 100,
+           f"guest timer handler ran too few times over long run ({ticks})")
+    return c, run
+
+
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
     "view_icons": scenario_view_icons,
@@ -1741,6 +2598,15 @@ SCENARIOS = {
     "snapshot_edges": scenario_snapshot_edges,
     "in_game_controls": scenario_in_game_controls,
     "dos_exit_attempt": scenario_dos_exit_attempt,
+    "model_views": scenario_model_views,
+    "window_views": scenario_window_views,
+    "history_graph": scenario_history_graph,
+    "graph_views": scenario_graph_views,
+    "options_toggles": scenario_options_toggles,
+    "speed_dates": scenario_speed_dates,
+    "tool_palettes": scenario_tool_palettes,
+    "write_error_paths": scenario_write_error_paths,
+    "long_simulation": scenario_long_simulation,
 }
 
 

@@ -14,11 +14,12 @@ py -3.14 tools/playtest.py
 
 Scenarios run in isolated per-scenario directories and are executed in
 parallel by default (`--jobs`, default `min(8, cpu_count//2)`; `--jobs 1`
-sequential).  The multi-run `save_as_edges` and `snapshot_edges` scenarios also
-run their subruns in parallel when `--jobs > 1`.  On the 16-core/24-thread
-host all 17 scenarios pass in **~56 s** with `--jobs 8` (the original
-15-scenario suite took 337 s at `--jobs 1`).  Run a subset or show detailed
-metrics with:
+sequential).  The multi-run `save_as_edges`, `snapshot_edges`,
+`write_error_paths`, `model_views`, `graph_views`, `tool_palettes` and `planets`
+scenarios also run their subruns in parallel when `--jobs > 1`.  On the
+16-core/24-thread host all **26 scenarios** pass in **~87-91 s** with `--jobs 8`
+(the original 15-scenario suite took 337 s at `--jobs 1`).  Run a subset or
+show detailed metrics with:
 
 ```powershell
 py -3.14 tools/playtest.py --jobs 8
@@ -46,8 +47,8 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,387 lifted functions** (1,089 resident + 298 overlay), 19 chunks, 78
-overridden overlay thunks, 0 lift errors and 6 unresolved dynamic far stubs.
+**1,389 lifted functions** (1,091 resident + 298 overlay), 19 chunks, 78
+overridden overlay thunks, 0 lift errors and 5 unresolved dynamic far stubs.
 Important UI/save/load seeds include `1763A` (cursor draw), `0BCE7`/`0BE70`
 (keyboard Enter/digit handlers), `0B8E6` (Atmosphere tab switch), `0BCC4`,
 `2BDBC`/`2BD45` (right-panel buttons), `24ED8` (Quit), `26676`, `24A26`
@@ -74,6 +75,21 @@ unresolved `far_2444_1DD2` stub (`[disp] MISS 2444:1DD2 lin=26212`).  Re-lift
 removed that stub (6 unresolved stubs remain) and the scenario now logs 0
 misses.
 
+Deeper gameplay/toggle coverage promoted two more valid resident entries
+(bringing the unresolved dynamic far stub count to 5):
+
+- `03F10` (`03D4:01D0`, resident `fn_03F10`, lifted range `03F10..041A2`) is
+  reached during longer simulation ticks (Relative Date + Slow/Moderate/Fast
+  runs, exercised by `speed_dates`).  Before promotion it logged
+  `[disp] MISS 03D4:01D0 lin=03F10` and then guest `run-time error R6000` /
+  stack-overflow output and cascading garbage misses; after lifting the speed
+  scenario runs cleanly with 0 misses and stable Pause freeze checks.
+- `238F4` (`237D:0124`, resident `fn_238F4`, lifted range `238F4..23919`) was
+  the last remaining unresolved dynamic far stub `far_237D_0124`, reached when
+  selecting the Plague row in the disaster tool palette (`tool_palettes`).
+  Re-lift resolved that stub; the disaster palette sweep with all seven direct
+  entries plus the Earthquake direction submenu now logs 0 misses.
+
 ## Copy protection / New Planet flow
 
 The red copy-protection prompt is part of File -> New Planet and File -> Load
@@ -89,7 +105,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **17 scenarios, 0 failures** (~56 s with `--jobs 8`).  Every scenario checks the boot
+Full suite: **26 scenarios, 0 failures** (~87-91 s with `--jobs 8`).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -113,6 +129,15 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `snapshot_edges` | Three parallel no-game subruns: (a) pre-existing `snap1.pcx` sentinel + File -> Snapshot -> **Cancel**; (b) pre-existing `snap1.pcx` sentinel -> File -> Snapshot -> One; (c) pre-existing `snap1a.pcx` sentinel (no `snap1.pcx`) -> File -> Snapshot -> One. | Cancel: dialog diff 42483, close diff 42389; only `snap1.pcx` exists and is the byte-identical sentinel, no PCX create/delete. Auto-number: existing `snap1.pcx` stays byte-identical, writes complete **snap2.pcx** (127,898 bytes, 1024x512, 4-plane bpl 128, 7 colours), no delete. Collision: guest `O_CREAT|O_EXCL` creates cwd `snap1.pcx`, sees `snap1a.pcx`, deletes cwd `snap1.pcx` (`[DOS] delete 'snap1.pcx' (cwd 'snap1.pcx') -> ok`) and retries, writing complete **snap2.pcx** (127,894 bytes, 6 colours); `snap1a.pcx` sentinel unchanged, no `snap1.pcx` left; 0 misses/errors. | PASS |
 | `in_game_controls` | New Planet -> simulation -> dismiss intro -> Speed -> Pause (375,70) -> click all 5 data buttons, 6 climate buttons and 6 tool icons with cursor parked away before each snapshot | Paused idle diff 0; all 17 clicks delivered and change left-panel active/palette state (left diffs 492-10542).  `Oceans` redraws 60,093 px; `Heat`/`Rainfall`/`Winds` redraw 21,013/21,464/6,104 px; `Biomes`/`Cities`/`Life`/`Events` and `SeaFlow`/`SeaHeat`/`Magma` toggle button state (492-1,025 px, no immediate map redraw in this state); tool icons open/close palettes or select brushes (6,712-37,208 px); >=12 distinct left-panel states; 0 misses/errors. | PASS |
 | `dos_exit_attempt` | File -> Quit press-drag | Guest exits cleanly with code 0 and logs `terminated via DOS exit code 0`; no watchdog. | PASS |
+| `model_views` | Four parallel paused-world subruns: Models -> Geosphere, Atmosphere, Biosphere, Civilization; Civilization also clicks energy-investment/allocation rows (Philosophy, BioEnergy, Science, Solar/Wind) | Model diagrams open with diffs 34,867/44,959/43,808/41,007 and stable diff 0; four distinct diagram regions; each energy-row click delivered and changes the selected-row highlight (window diffs 1,630/1,630/1,450/1,427, 4 distinct hashes); 0 misses/errors. | PASS |
+| `window_views` | Paused world: Windows -> Gaia/Report/Tutorial/Glossary, snapshot, click each window's close icon, snapshot closed | Gaia/Report/Tutorial/Glossary open diffs 23,894/62,834/60,200/59,170 and close diffs 23,712/62,737/60,222/58,032; closed-vs-base diffs 182/182/386/1,138; four distinct window hashes; 0 misses/errors. | PASS |
+| `history_graph` | Paused world: Windows -> History, click all 15 graph category buttons (CO2..Pollution), then close History | History open diff 62,081; every category click delivered and redraws button/graph (window diffs 1,179–2,272); 15 distinct graph hashes; close diff 62,296, closed-vs-base 1,138; 0 misses/errors. | PASS |
+| `graph_views` | Three parallel paused-world subruns: Graphs -> Biomes, Life-Forms, Technology ratio graphs | Ratio graph windows open (diffs 33,029/70,312/43,686), stable diff 0, three distinct window region hashes; 0 misses/errors. | PASS |
+| `options_toggles` | Paused world: Options menu reopen after toggling Update Background, Music, Sound Effects, Messages, Autoscroll; then Compress Edit Screen; then Save Options & Windows | Menu open diff 17,290; each of the five check arrows changes 29 px -> 0 exactly when its item is toggled with all others unchanged; Compress Edit Screen changes screen diff ~1,690–2,250; Save Options writes cwd `simearth.win` (714 bytes, logged `[DOS] create 'simearth.win' -> ok`) while original game-dir `SIMEARTH.WIN` stays byte-identical; 0 misses/errors. | PASS |
+| `speed_dates` | Paused world: Speed -> Relative Date -> Slow, Pause, Absolute Date, Moderate, Pause, Fast | Relative Date changes clock text diff 1,720; Slow resumes/updates (diff 39,290); Pause freezes exactly (diff 0); Moderate advances (diff 42,777) and Absolute restores clock text (diff 1,562); second Pause diff 0; Fast advances (diff 22,262); exercises promoted `03F10`; 0 misses/errors. | PASS |
+| `tool_palettes` | Two parallel paused-world subruns: open terrain palette and select all 8 terrain rows; open disaster palette, select Hurricane/Tidal Wave/Meteor/Volcano/Atomic Test/Fire/Plague, then open Earthquake direction submenu and choose North | Palettes open (diffs 66,053/67,160); each selection closes palette and changes selected-tool preview (terrain preview diffs 189–256, disaster 102–194; 8 distinct previews each); reopen/close diffs 6,645–10,085; Earthquake submenu diff 9,913 and choosing North 19,954; disaster path exercises promoted `238F4`; 0 misses/errors. | PASS |
+| `write_error_paths` | Two parallel subruns in isolated work dirs: Save As `alt` with a directory named `alt.pla` -> error modal -> Continue; no-game File -> Snapshot One with a directory named `snap1.pcx` | Save As logs `open/create alt.pla -> fail`, shows error modal (diff 65,134), Continue closes it (diff 14,662) with no `.pla` file and `alt.pla` directory intact. Snapshot logs `create snap1.pcx -> fail`, skips to complete `snap2.pcx` (1024x512, 4-plane bpl 128, ~127.9 KB, 6–7 colours), leaves `snap1.pcx` directory intact; 0 misses/errors. | PASS |
+| `long_simulation` | Random world started unpaused; snapshots at 13.0/14.5/16.0/17.5/19.0/20.5/22.0 s (22 s run) | No-game->sim diff 109,003 (14 colours); 5/6 checkpoints advance body 7,076–87,381 px with clock text diffs 203–1,176 before an evolution notice modal later freezes the map; first->last diff 93,715; guest timer IRQ handler dispatches 335; 0 misses/errors. | PASS |
 
 ## Save As / Snapshot edge paths (2026-12-18)
 
@@ -200,21 +225,68 @@ or files are committed.
   Continue empty only works on the pre-patched EXE in the reference install.
   The recomp's auto-answer table handles both patched and unmodified copies.
 
+## Deeper gameplay/window/tool coverage (2026-12-18)
+
+Added `model_views`, `window_views`, `history_graph`, `graph_views`,
+`options_toggles`, `speed_dates`, `tool_palettes`, `write_error_paths` and
+`long_simulation` to `tools/playtest.py` (26 scenarios total).  Each new
+scenario was run at least twice via `--only ... --jobs 8` and in the full
+26-scenario `--jobs 8` suite with 0 failures.  New scripted-click paths use
+longer press windows to stay reliable under parallel load.
+
+- **Models:** all four model diagrams (Geosphere/Atmosphere/Biosphere/
+  Civilization) open via Models menu; Civilization energy investment/
+  allocation rows highlight individually and produce distinct window states.
+- **Windows:** Gaia, Geologic Report, Tutorial, Glossary and History open and
+  close back to the paused simulation; all 15 History graph categories toggle
+  and redraw their chart/buttons; Biomes/Life-Forms/Technology ratio graphs
+  open as distinct stable windows.
+- **Options:** five option check arrows toggle individually; Compress Edit
+  Screen changes the edit layout; Save Options & Windows creates the 714-byte
+  `simearth.win` in the cwd without touching the original game-dir file.
+- **Speed/Date:** Relative/Absolute Date changes the clock text; Slow,
+  Moderate and Fast advance/resume the simulation; Pause freezes it exactly.
+  The longer-running ticks exercise promoted simulation helper `03F10`.
+- **Tool palettes:** every terrain row and seven direct disaster rows select,
+  close their palette and change the selected-tool preview; the Earthquake
+  direction submenu opens and North selects.  The disaster path exercises
+  promoted `238F4` (resolves `far_237D_0124`).
+- **Write-error paths:** Save As onto a directory named `alt.pla` shows the
+  guest `No such file or directory` modal, Continue returns to the paused
+  simulation, and nothing is written; Snapshot with a `snap1.pcx` directory
+  logs create failure and writes a complete `snap2.pcx`.
+- **Long run:** 22 s unpaused random-world run advances map and clock over
+  five 1.5 s checkpoints before an evolution notice modal freezes the map;
+  335 guest timer IRQ dispatches, 0 misses/errors.
+
 ## Remaining untested / known gaps
 
-- Full gameplay actions across every tab/tool (palette item selection and
-  actual terrain/civilization edits, brush/stroke effects, speed and energy
-  controls, detailed climate/biology/civilization controls), Save As
-  write-error dialogs (disk full/permission failure), non-default planet names
-  and shifted/non-US typed keys.
+- **Terrain/civilization editing remains unverified:** selecting palette
+  entries and tool previews is covered by `tool_palettes`, but clicking the
+  map canvas with the selected terrain brush currently aborts the host with a
+  stack overflow (`0xC00000FD`) with no dispatch miss logged; actual terrain/
+  civilization edits, brush strokes and their simulation effects are not
+  scripted.
+- **Some menu windows are not scripted:** `Windows -> Globe` and
+  `Graphs -> Air Sample` log dispatch misses/stack overflows (unlike the
+  covered Gaia/Report/Tutorial/Glossary/History and Biomes/Life-Forms/
+  Technology paths); those broken paths are left as documented gaps rather
+  than promoted as seeds.  Energy allocation row selection is covered, but
+  changing energy bar values/OMEGA energy spending is not.
+- **Write errors beyond directory collisions:** Save As disk-full/permission
+  failures and Snapshot numbering beyond `snap2`/100+ wrap are not scripted
+  (in-place overwrite and directory-collision skip are covered).
+- **Longer event flows:** `long_simulation` observes progression up to the
+  evolution notice modal but does not dismiss that notice or script post-event
+  gameplay; evolution messages/autoscroll/music/sound-effect option effects are
+  validated only by their menu state, not audio or long-term behavior.
 - Snapshot PCX files are validated structurally (header, quadrant origins,
   full RLE decode, colour counts/blank check) rather than pixel-compared back
-  against the screen; `snapshot_edges` covers cancel/auto-number/collision up
-  to `snap2` but higher-number suffix wrap/100+ numbering and write-error
-  dialogs are not scripted.
+  against the screen.
 - The in-game control sweep checks button/palette state and calibrated redraws
-  on one paused Easy/Random/Geologic world; the deeper simulation effects of
-  each data/climate toggle and every palette entry are not asserted.
+  on one paused Easy/Random/Geologic world; deeper climate/biology/
+  civilization toggle effects are not all asserted.
+- Non-default planet names and shifted/non-US typed keys are not scripted.
 - Alternate display modes (CGA/Tandy/Hercules/MCGA/VGA colour): HAL smoke
   tests pass (`tools/mode_test.py`) but some modes still log known dispatch
   misses and are not fully playtested.

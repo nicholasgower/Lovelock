@@ -27,14 +27,14 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Lift (`tools/lift_simearth.py`) | 1,387 functions (1,089 resident + 298 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 6 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds and `26212` (resident helper reached by Save As OVERWRITE No) |
+| Lift (`tools/lift_simearth.py`) | 1,389 functions (1,091 resident + 298 overlay), 19 chunks, 0 lift errors, 78 overlay thunks, 5 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague, resolves `far_237D_0124`) |
 | Driver jump-table test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base` |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 4/4 scenarios pass on Win32 GDI (MSVC Release) and MSYS2 SDL2 builds, 63 responsiveness probes per build, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0 (details below) |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~32 s each): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
-| Playtest (`tools/playtest.py`) | 17 scenarios, 0 failures in ~56 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
+| Playtest (`tools/playtest.py`) | 26 scenarios, 0 failures in ~87-91 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 14 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; plus 20 offline synthesis checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
@@ -77,6 +77,16 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   selection, time-scale dialog, intro, and running simulation; all 8 built-in
   scenario planets plus Experimental/Average/Hard/Easy toggles load into
   simulation with no dispatch misses or errors.
+- Deeper UI/gameplay paths (new 2026-12-18 scenarios): Models diagrams
+  (Geosphere/Atmosphere/Biosphere/Civilization plus energy investment/
+  allocation row selection), Windows-menu Gaia/Report/Tutorial/Glossary/
+  History including all 15 History graph categories, Graphs Biomes/Life-Forms/
+  Technology, Options toggle arrows + Compress Edit Screen + cwd
+  `simearth.win` save, Speed Relative/Absolute Date and Slow/Moderate/Fast/
+  Pause progression, all terrain and direct disaster palette entries plus
+  Earthquake direction submenu, Save As directory-collision error modal and
+  Snapshot directory-collision skip to `snap2.pcx`, and a 22 s unpaused
+  simulation progression run with 0 misses/errors.
 - Save Planet writes complete `test.pla` (40,987 bytes); Load Planet lists,
   opens and resumes the saved simulation; File -> Quit exits cleanly with
   DOS code 0.
@@ -210,12 +220,17 @@ truncated required files instead of booting into zero code or a hang:
   `snapshot_edges` (Cancel leaves existing sentinel byte-identical and creates
   nothing; existing `snap1.pcx` auto-numbers to `snap2.pcx`; cwd `snap1a.pcx`
   collision triggers guest delete of cwd `snap1.pcx` and writes `snap2.pcx`);
-  17 scenarios total.
+  then `model_views`, `window_views`, `history_graph`, `graph_views`,
+  `options_toggles`, `speed_dates`, `tool_palettes`, `write_error_paths` and
+  `long_simulation` (26 scenarios total).
 - `analysis/lift_misses.txt`: promoted valid resident entries `23388` and
-  `234D0` (Sound Mode C/T) and `26212` (resident `2444:1DD2` helper reached by
-  Save As OVERWRITE No; previously an unresolved far stub).  Lift total is now
-  1,387 functions = 1,089 resident + 298 overlay, 0 lift errors, 6 unresolved
-  dynamic far stubs.
+  `234D0` (Sound Mode C/T), `26212` (resident `2444:1DD2` helper reached by
+  Save As OVERWRITE No; previously an unresolved far stub), `03F10` (resident
+  `03D4:01D0` simulation helper reached during longer Relative Date/Slow/
+  Moderate/Fast ticks) and `238F4` (resident `237D:0124` disaster palette/
+  Plague path; resolved `far_237D_0124`).  Lift total is now 1,389 functions
+  = 1,091 resident + 298 overlay, 0 lift errors, 5 unresolved dynamic far
+  stubs.
 
 ### Known limitations (error/config area)
 

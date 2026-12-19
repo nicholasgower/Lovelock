@@ -67,9 +67,10 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 15 scenarios
-passed in ~56 s with 8 workers on this 16-core/24-thread host (337 s
-sequential); `--only name1,name2 --verbose` runs a subset.
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 26 scenarios
+passed in ~87-91 s with 8 workers on this 16-core/24-thread host (the original
+15-scenario suite took 337 s sequential); `--only name1,name2 --verbose` runs
+a subset.
 
 CMake also works: `cmake -S . -B build/cmake` then
 `cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator,
@@ -119,11 +120,12 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
 
 ## Current state
 
-- Lifts resident + overlay code: 1,386 functions (1,088 resident + 298
-  overlay) across 19 chunks, 0 lift errors, 78 overlay thunks overridden, 10
+- Lifts resident + overlay code: 1,389 functions (1,091 resident + 298
+  overlay) across 19 chunks, 0 lift errors, 78 overlay thunks overridden, 5
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`
-  (including Sound Mode C/T ISRs `23388`/`234D0`).
+  (including Sound Mode C/T ISRs `23388`/`234D0`, Save As OVERWRITE-No helper
+  `26212`, simulation tick helper `03F10` and disaster-palette helper `238F4`).
 - Error/config hardening: pre-boot validation rejects missing/truncated
   `*.OVL` and `SHARED`/`HCEGAIA` `.DAT`/`.NDX` with clear errors and exit 1;
   guest DOS exit codes propagate to host status; writes/deletes stay
@@ -178,8 +180,9 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   live port/ISR cases plus 20 deterministic offline synth checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
 - Verification today: smoke passes 0 misses; audio_test 14 live + 20 offline
-  checks pass; playtest 15/15 scenarios pass
-  (new-game, save/load, clean quit); conformance all 4 scenarios have
+  checks pass; playtest 26/26 scenarios pass ~87-91 s with 8 workers (new-game,
+  save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
+  clean quit); conformance all 4 scenarios have
   `issues=none` (whole-frame exact 64-79% because no-game map is randomized;
   static chrome 80-99%); video_selftest 176 checks; mode_test all cases;
   audit_repo clean; pcrecomp cpu_selftest 217/217; difftest16 146/146.
