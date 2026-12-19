@@ -132,9 +132,8 @@ showed the "no-op" left controls are expected on the no-game screen).
   `enhancements_test.py` (17 cases), `check_symbols.py` (after lift;
   `--selftest` 24 game-free drift cases; 225 save-contract checks and 204
   docs id/evidence checks), `check_docs.py` (current-state
-  docs/test-count drift checks + `--selftest`), `save_format.py`
-  (100 table records/40,987 bytes selftest; also checks chunk 63..83 mirror
-  transforms, sea-level formula/displayed copy and range contracts),
+  docs/test-count drift checks + `--selftest`), `save_format.py` (100 table records/40,987 bytes selftest); it also checks chunk 63..83 mirror
+  transforms, sea-level formula/displayed copy and range contracts,
   `run_runtime_selftest.py` (755 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
