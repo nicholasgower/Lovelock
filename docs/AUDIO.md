@@ -167,51 +167,92 @@ guest.  The synthesis engines are mixed additively into the existing 44.1 kHz
 mono int16 output stream and clamped; each mode's scale keeps a single active
 engine below full scale (the existing speaker square stays at amplitude 4500).
 
-- **AdLib/OPL2 (`0x388`/`0x389`)**: the status-port probe model is unchanged
-  (register 4 bit 7 clears status, bit 0 sets `0xC0`, bit 1 sets `0xA0`;
-  register/status reads still satisfy `fn_24272`).  Every `0x389` data write is
-  now also played by a compact OPL2 FM engine: nine two-operator channels with
-  the standard operator-slot map (`0x00/0x03`, ..., `0x12/0x15`), key-on/off
-  from `0xB0..0xB8`, F-number/block frequency formula using the OPL2 49716 Hz
-  sample reference, multiplier, total-level attenuation, feedback, FM versus
-  additive connection, OPL2 wave select `0xE0..0xF5` gated by register `0x01`
-  bit 5 (WSE), and attack/decay/sustain/release envelopes driven by registers
-  `0x60..0x95`.  The driver uses channels 0-2 heavily (and writes all slot
-  initialisation registers), feedback/FM patches, key-on at `B0..B2` and
-  key-off with bit 5 clear; it keeps `0xBD = 0` and never writes rhythm or
-  waveform-select values in the observed traces.
-  **Fidelity is intentionally minimal/approximate, not cycle-exact YM3812:**
-  envelope rates use simplified exponential tables rather than the exact
-  OPL2 rate/KSR tables; AM/VIB/KSL/EG-type nuances, rhythm mode, CSM/timer
-  playback and the 9-channel DAC bit-depth/log-sine quantization are not
-  modelled.  It is real FM tone/envelope synthesis and matches the driver's
-  register stream, not a bit-accurate OPL2 core.
+- **AdLib/OPL2 (`0x388`/`0x389`)**: the status-port probe model now models
+  timer A/B as read-driven countdowns (register `0x02`/`0x03` counts, register
+  `0x04` load/mask/reset bits, timer A flag `0x40`, timer B flag `0x20`, IRQ
+  `0x80` when unmasked and `0x80` writes IRQ reset).  Status reads advance a
+  deterministic synthetic 80 us poll tick, so `fn_24272`'s initial status check
+  is clear, the first poll after loading timer A with `0x02=0xFF`/`0x04=0x21`
+  takes four reads to report `0xC0`, and a reset clears it; this is a probe
+  model, not wall-clock timer playback (see limitations).  Every `0x389` write
+  feeds a deterministic OPL2 FM engine: nine two-operator channels with the
+  standard slot map (`0x00/0x03`, ..., `0x12/0x15`), key-on/off from
+  `0xB0..0xB8`, F-number/block frequency using the 49716 Hz OPL2 reference,
+  the OPL2 multiple table (0 = 0.5x, quirks at 11/13/14), feedback and FM vs
+  additive connection, four waveforms at `0xE0..0xF5` gated by register `0x01`
+  bit 5 (WSE), and log-domain 10-bit ADSR envelopes (0.09375 dB attenuation
+  units, 64-entry attenuation increment table, rate>>2 stepping, KSR keycode
+  adjustment, KSL selector table, sustain level bits, EG-type bit 5:
+  `1`=sustained hold, `0`=percussive decay through release; RR release on
+  key-off), total-level attenuation, and basic AM/VIB LFO depth from `0xBD`.
+  Observed SimEarth traffic initialises all nine channels, plays melodic
+  channels 0-2 (including `0x4F` KSL/TL, `0x11` KSR patches, AR13/15, DR1/2/5,
+  SL bits, RR3/4/8/15, feedback 3/5, FM connection), keeps `0xBD = 0` and
+  `0x08 = 0`, and writes only waveform 0 in the captured trace.  **Remaining
+  limits:** no rhythm mode, CSM, 9-channel DAC bit-depth/log-sin quantisation,
+  or exact die envelope tables; AM/VIB depth is an approximation (unused by
+  SimEarth's observed patches); timer expiry is tied to status reads rather
+  than a separate wall clock; not a bit-exact YM3812 core.
 - **Covox Sound Master (`0x220..0x225`, `0x240..0x245`, `0x280..0x285`,
-  `0x2C0..0x2C5`)**: the per-base index/data register file and readback stay
-  as before (auto-detect succeeds at base `0x220`), and data writes feed a
-  three-channel AY PSG engine.  It implements 12-bit tone periods for channels
-  A/B/C, a 17-bit LFSR noise source with period register 6, the standard mixer
-  register 7 (tone bits 0-2 and noise bits 3-5, active-low), and AY8930 5-bit
-  amplitudes from registers `0x08..0x0A` with a log-ish 1.5 dB-per-step gain
-  table.  The driver writes `0x1F` (full 5-bit volume) for active voices,
-  toggles mixer values `0xF8..0xFC`, and writes tone periods across all three
-  channels; envelope-enable bit 5 is handled by a simplified shape generator
-  for completeness.  Clock is the usual 1.7897725 MHz PSG clock
-  (`f = clk/(16*period)`).  **Limitations:** AY8930 extended registers beyond
-  the 5-bit amplitude/bit-5 envelope convention (e.g. `0x0D` mode values
-  `0xA0`/`0xB0`) and exact AY envelope/IO-port behavior are not modelled;
-  reads/writes to registers 14/15 are ignored for sound.
-- **Tandy (`0xC0`/`0xC1`)**: both bytes of the driver's `out 0xC0, ax` (split
-  by `runtime16.c` into `0xC0` = AL then `0xC1` = AH) enter a standard SN76489
-  latch/data byte state machine: three 10-bit tone channels, four 4-bit
-  volume latches, and the noise register.  Tone frequency uses the
-  SN76489/Tandy 3.579545 MHz clock (`f = clk/(32*period)`).  The driver's
-  reset/off sequence (`0x83`, `0xA3`, `0xC3` latch bytes followed by a zero
-  data byte, period 3 -> ultrasonic) is skipped as inaudible, and volume 15
-  is silent.  **Limitations:** the noise LFSR/periodic behaviour is a compact
-  approximation, and the chip's exact volume curve/15-level tail is simplified
-  (level 15 treated as off).  The game does not use the PC-speaker path in
-  mode T.
+  `0x2C0..0x2C5`)**: the readback file now mirrors the full AY8930 32-register
+  banked map (mode/bank via register `0x0D` high nibble; entering/leaving the
+  `101x` expanded region clears registers 0x00-0x0C and 0x10-0x1C per
+  datasheet, preserving the new `0x0D` byte).  Observed SimEarth traffic
+  programs `0x0D=A0` (expanded Bank A), `0x0D=B0` Bank B duty cycles 6-8 = 4
+  (50%), 5-bit volumes `0x1F`, mixes `0xF8/F9/FA/FC`, and plays shared-table
+  16-bit periods such as `0x02CF`.  The synth implements 12-bit compat and
+  16-bit expanded tone periods, the AY8930 rule that the same numeric period
+  is one octave above compat (`f = clk/(8*period16)`, so `2*period` matches
+  compat pitch and Tandy's halved shared table), nine duty-cycle fractions
+  (`3.125%..96.875%`), 5-bit log volume at 1.5 dB/step, the exact mixer rule
+  `(tone | tone_disabled) & (noise | noise_disabled)` (both disabled = DC,
+  treated as silent), a 17-bit LFSR noise source with AY8930 taps bit0^bit2
+  and 8-bit expanded period (compat 5-bit, expanded rate `clk/(8*NP)` vs
+  compat `clk/(16*NP)`), and three 32-step AY8930 envelope generators (per
+  channel in expanded mode, channel A shared in compat, shape/period registers
+  in Bank A/B, `clk/(8*EP)` step rate, hold/alternate/attack/decay shapes,
+  amplitude bit 5 envelope enable).  **Limitations:** noise AND/OR masks and
+  I/O port behaviour are stored/readable but not applied to audio; volume
+  table is a smooth 1.5 dB approximation rather than measured AY8930 resistor
+  curves; no output DAC/filter model.
+- **Tandy (`0xC0`/`0xC1`)**: both bytes of `out 0xC0, ax` (`0xC0` = AL then
+  `0xC1` = AH) enter the SN76489 latch/data state machine with three 10-bit
+  tone channels (`f = clk/(32*period)`, period 0 treated as 1024), four 4-bit
+  attenuation latches with the 2 dB/step curve (levels 0-14, 15 off), and the
+  noise channel.  Noise uses the SN76489 15-bit LFSR (taps bit0 ^ bit1,
+  feedback into bit14, white/periodic bit2 control), with the MAME-compatible
+  shift periods 32/64/128 ticks at `clk/16` (`f = clk/512`, `clk/1024`,
+  `clk/2048`) and control 3 linked to channel 2's period doubled.  Reset keeps
+  volumes at 15 so Sound Mode N (no port writes) remains silent.  **Remaining
+  limits:** NCR8496/PSSJ-3 noise variants, exact Tandy analog output/amplifier
+  response, and hardware reset volume (loud on cold reset) are not modelled.
+  The game does not use the PC-speaker path in mode T.
+- **Mode I internal PC speaker**: unchanged gated 50% square wave from the
+  runtime's PIT ch2 divisor/port-61 gate (`AUDIO_AMPLITUDE = 4500`).
+
+### Opt-in `audio.pcm` mixed-PCM hook
+
+`src/recomp/runtime16.h` / `audio.c` expose `audio_set_pcm_hook(fn, user)`
+(`AudioPcmHookFn(void *user, int16_t *pcm, unsigned samples, int muted,
+float gain)`).  `audio_fill()` calls the installed hook once per rendered
+block at the final mixed PCM boundary, after speaker + OPL2 + AY8930 + Tandy
+mixing, host master gain/mute, int16 clamping/rounding, and before the
+backend consumes the buffer.  The callback may observe or mutate
+`pcm[0..samples-1]` in place.  With no hook installed the path is a single
+null check per block and output is byte-identical.
+
+The active hook pointer is swapped atomically between two static slots so the
+audio thread cannot see a torn `fn`/`user` pair.  Recursive filling from
+inside a callback skips the hook, and installing/clearing the hook while a
+callback is executing returns `-1`.  `enhancements.c` registers its bridge
+via `audio_set_pcm_hook()` only while at least one `ENH_EVENT_AUDIO_PCM`
+hook is registered, so default-off runs never install one; the bridge
+dispatches `ENH_EVENT_AUDIO_PCM` with `cpu == NULL` (audio thread) and the
+writable `EnhAudioEvent.pcm` field.  Shared enhancement counters use atomic
+increments, so a PCM hook can run alongside main-thread dispatches.  Register
+`audio.pcm` hooks before audio starts (or while no callback is executing);
+`audio.c` remains standalone-linkable for `tools/audio_test.py` without
+generated metadata.
 
 ### Host master volume and mute
 
@@ -297,20 +338,35 @@ fallback) and runs it.  The offline harness calls
 directly, checks sample buffers, and writes WAVs under
 `work/audio_tests/synth_*.wav` (`synth_speaker_i.wav`, `synth_opl2_ab.wav`,
 `synth_opl2_pure.wav`, `synth_ay_covox.wav`, `synth_ay_noise.wav`,
-`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It verifies **44 checks**:
-25 core synthesis/scheduler checks (speaker I tone pitch/non-silence and off
-silence; mode N all-zero output; OPL2 non-silent FM tone/no clipping/key-off
-release/pure-carrier ~440 Hz pitch and deterministic replay; AY register
-readback, tone ~440 Hz, noise, amplitude mute; Tandy tone ~440 Hz, noise,
-volume-15 mute; pairwise mode-distinct buffer hashes; five deterministic PIT0
-scheduler checks for default 18.2 Hz, 0x4800 64.73 Hz, 0x4800 carry chaining
-~18.2 Hz, divisor-change continuity and scale-4 = 4x scale-1 ticks) plus 19
-host master volume/mute checks covering byte-identical default output, roughly
-half peak/RMS at 50% for speaker/OPL2/AY/Tandy, silent volume 0 and mute, mute
-overriding volume, and env parsing (`SIMEARTH_VOLUME=50/250/-10/abc/100`,
-`SIMEARTH_MUTE=0/1`) via `audio_init()`.  The live suite also adds three
-1-second Sound Mode I env cases validating the clamped
-`[AUDIO] master volume=...% mute=...` log line (250 -> 100, -5 -> 0,
+`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It verifies **87 checks**:
+the original 44 checks (25 core synthesis/scheduler checks for speaker I tone
+pitch/non-silence and off silence; mode N all-zero output; OPL2 non-silent FM
+tone/no clipping/key-off release/pure-carrier ~440 Hz pitch and deterministic
+replay; AY register readback, tone ~440 Hz, noise, amplitude mute; Tandy tone
+~440 Hz, noise, volume-15 mute; pairwise mode-distinct buffer hashes; five
+deterministic PIT0 scheduler checks for default 18.2 Hz, 0x4800 64.73 Hz,
+0x4800 carry chaining ~18.2 Hz, divisor-change continuity and scale-4 = 4x
+scale-1 ticks, plus 19 host master volume/mute checks covering byte-identical
+default output, half peak/RMS at 50% for speaker/OPL2/AY/Tandy, silent volume
+0 and mute, mute overriding volume, and env parsing via `audio_init()`) plus
+**43 new deterministic fidelity/hook checks**: speaker I 50% square duty and
+1 kHz frequency scaling; OPL2 pure-carrier sine waveform shape vs square,
+distinct non-silent waveforms 0-3 plus positive mean for abs-sine, 24-step TL
+~18 dB attenuation, multiple 0 half frequency, FM vs additive/feedback
+differences, KSL high-note attenuation, EGT=1 sustain hold vs EGT=0
+percussive auto-release, RR3 slow vs RR15 fast release, timer A delayed
+expiry/clear and timer B 16-tick IRQ expiry; AY8930 mode-switch register
+clearing, Bank A/B independent readback, expanded 16-bit period 508 ~440 Hz,
+same-period octave rule, 3.125% vs 50% duty shapes, 5-bit volume 24 dB step,
+shape-9 decay hold and period scaling, Bank B channel-B envelope decay, LFSR
+white-noise rate ratio (~4x for period 4 vs 16) and balance; Tandy 2 dB/step
+volume curve, period-0 = 1024 (~109 Hz), white-noise rate ratio and periodic
+vs white noise distinction; and 10 `audio.pcm` hook checks (install/clear,
+no-op hook byte-identical output, gain/mute payload and mute zeroing, in-place
+negation/zeroing, reentrant render skip + hook swap rejected, cleared-path
+byte-identical output, and mixed speaker+AY+Tandy no-op hash identity).  The
+live suite also adds three 1-second Sound Mode I env cases validating the
+clamped `[AUDIO] master volume=...% mute=...` log line (250 -> 100, -5 -> 0,
 50+mute=1).  Use `--no-unit` to skip the offline harness or `--verbose` to
 show every offline PASS line.
 
@@ -346,9 +402,14 @@ Results:
   modes log `[PIT] ch0 divisor=18432`, mode N keeps BIOS 18.2 Hz, and
   `[IRQ] timer_dispatches` matches the expected 64.73 Hz (or 18.21 Hz silent)
   rate (scale 1: ~127 dispatches/2 s, scale 4: ~4x), plus three
-  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` env clamp/mute cases.  Also **44 offline
+  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` env clamp/mute cases.  Also **87 offline
   synthesis/scheduler checks, 0 failures** (compiled `tools/audio_unit.c`
   against `audio.c` + `pit_timer.h` with `AUDIO_OFFLINE_TEST`); see section 3.
+- `py -3.14 tools/run_runtime_selftest.py` (gcc and `--compiler msvc`): `ok,
+  755 checks`; the 10 new checks cover `audio.pcm` bridge install/unregister
+  via `audio_set_pcm_hook`, callback invocation with `cpu == NULL`, writable
+  in-place PCM mutation, legacy payload `pcm == NULL`, and per-event counter
+  accounting.
 - `tools/smoke_test.py` (default Sound Mode `I`): `SMOKE OK`, exit 3
   watchdog, 640x350 BMP, 13 colours, 5,265 nonblack samples, 0 misses.
 - `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with
@@ -357,29 +418,40 @@ Results:
 ## 5. Remaining gaps and fidelity notes
 
 - **AdLib / Sound Blaster (A/B)**: mode `B` shares the OPL2 path and does not
-  touch Sound Blaster DSP/DAC ports.  The implemented OPL2 engine produces FM
-  tone/envelope audio from the driver's register stream, but is a
-  minimal/approximate YM3812 model as detailed in section 3 (no exact envelope
-  rate tables/KSR/KSL/AM/VIB, no rhythm mode or timer playback).  SimEarth's
-  observed driver traffic initialises all 9 channels (and uses channels 0-2
-  for melodic notes), keeps `0xBD=0`, and never writes rhythm or waveform
-  values; our engine handles all 9 channels.  Real-hardware/DOSBox audio
-  comparison is still needed before claiming OPL2 fidelity.
-- **Covox Sound Master (C)**: the AY engine implements 3 tone channels, noise,
-  mixer and AY8930 5-bit volumes; exact AY8930 extended-mode registers,
-  envelope timing and the board's real clock/amplifier response still need
-  reference validation.  The driver's `0x0D` values `0xA0`/`0xB0` and
-  registers 14/15 are not treated as extra synthesis features.
-- **Tandy (T)**: SN76489 tone + noise synthesis is implemented from the
-  driver's byte stream (including both bytes of `out 0xC0, ax`); the noise
-  LFSR and volume/clock details are simplified and should be sanity-checked
-  against a real Tandy/DOSBox reference.  The game does not use the
-  PC-speaker beeper for mode T.
-- **Verification limits**: headless `audio_test.py` validates lifted
-  port/ISR behaviour and the offline synth buffers/WAVs; it does not capture
-  live winmm/SDL2 output (no interactive audio device is required by the
-  tests).  A live Windows/Linux interactive listening pass with modes A/B/C/T
-  is still recommended.
+  touch Sound Blaster DSP/DAC ports.  The engine now models log-domain
+  envelopes with KSR/KSL/EG-type, OPL2 multiple quirks, feedback/connection,
+  waveform select and read-driven timer A/B status; **remaining gaps** are
+  exact YM3812 die log-sin/exp tables and DAC quantisation, LFO AM/VIB exact
+  depth/waveforms (approximate and unused by observed SimEarth patches),
+  rhythm mode and CSM (SimEarth keeps `0xBD=0` and writes no rhythm/waveform
+  select values in captured traces), and wall-clock timer playback (timer
+  status advances on status reads for the `fn_24272` probe).  Real-hardware/
+  DOSBox audio comparison is still needed before claiming OPL2 fidelity.
+- **Covox Sound Master (C)**: the AY8930 engine now implements banked Bank A/B
+  registers, datasheet mode-switch clearing, expanded 16-bit periods (with
+  the hardware-verified same-period octave rule matching SimEarth's shared
+  note table vs Tandy), 9 duty cycles, 5-bit volumes, mixer rule, AY8930 LFSR
+  noise and three 32-step envelopes.  **Remaining gaps**: noise AND/OR masks
+  and I/O ports are readable but not applied to synthesis, volume/envelope
+  curves are smooth approximations rather than measured resistor tables, and
+  the Covox board's clock divider/analog filter response remains unverified.
+- **Tandy (T)**: SN76489 tone + noise synthesis now uses the 15-bit SN76489
+  LFSR taps, white/periodic control, MAME-compatible noise rate tables
+  (including channel-2 period link) and 2 dB/step volume curve.  **Remaining
+  gaps**: NCR8496/PSSJ-3 variants, exact analog output response, and cold-reset
+  volume state (reset keeps channels muted so mode N is silent).  The game
+  does not use the PC-speaker beeper for mode T.
+- **Mode I PC speaker**: preserved as an ideal gated 50% square wave; PIT
+  divider/port-61 timing remains the guest-driven runtime path.
+- **Verification limits**: offline `audio_unit.c` checks and live headless
+  `audio_test.py` validate port/ISR behaviour and deterministic buffers/WAVs;
+  DOSBox audio capture was not performed (the conformance harness needs an
+  interactive Windows desktop, and no live listening/hardware capture is
+  available here).  A live Windows/Linux interactive listening pass with
+  modes A/B/C/T is still recommended.  Synthesis corrections changed default
+  PCM samples (e.g. OPL2 envelopes now use log-domain rates/EG-type, AY
+  expanded banking and Tandy noise LFSR/timing); with the `audio.pcm` hook
+  absent the output is still byte-identical to the no-hook path (hash-tested).
 - **Silent alternatives**: `Sound Mode: N` remains silent.  Host master
   volume/mute is env/API-only (`SIMEARTH_VOLUME`/`SIMEARTH_MUTE`); no
   guest/menu UI volume control yet.  Sound Mode I behavior (PIT ch2/port 61

@@ -114,6 +114,11 @@ typedef struct EnhAudioEvent {
     unsigned samples;
     int muted;
     float gain;
+    /* ENH_EVENT_AUDIO_PCM only: writable mixed PCM block valid during the
+     * callback; NULL when dispatched through the legacy helper.  When the
+     * enhancement layer is active an audio.pcm hook is invoked on the audio
+     * thread (cpu == NULL), so it must not touch guest/CPU state. */
+    int16_t *pcm;
 } EnhAudioEvent;
 
 typedef struct EnhTimerEvent {
@@ -238,8 +243,13 @@ void enhancements_dispatch_audio_init(CPU *cpu);
 void enhancements_dispatch_audio_port(CPU *cpu, int is_output, uint16_t port,
                                       uint8_t value, int handled);
 void enhancements_dispatch_audio_speaker(CPU *cpu, int on, unsigned freq);
+/* Legacy metadata-only audio.pcm helper (pcm == NULL). */
 void enhancements_dispatch_audio_pcm(CPU *cpu, unsigned samples, int muted,
                                      float gain);
+/* Live mixed-PCM dispatch with the writable int16 buffer (audio_fill bridge). */
+void enhancements_dispatch_audio_pcm_buffer(CPU *cpu, int16_t *pcm,
+                                            unsigned samples, int muted,
+                                            float gain);
 void enhancements_dispatch_timer_tick(CPU *cpu, unsigned long tick);
 void enhancements_checkpoint(CPU *cpu, const char *name);
 void enhancements_dispatch_overlay_load(CPU *cpu, int index, const char *name,

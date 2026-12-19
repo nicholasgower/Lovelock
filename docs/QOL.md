@@ -276,7 +276,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 
 Verified in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 48/48 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 745 checks (including keymap, SMC,
+on both builds; `runtime_selftest.py` 755 checks (including keymap, SMC,
 tail-trampoline and optional enhancement hook/override checks);
 `enhancements_test.py` 17/17 cases;
 `smoke_test.py` passes both builds with 0 misses and 13-colour 640x350

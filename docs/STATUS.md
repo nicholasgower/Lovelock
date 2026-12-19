@@ -79,17 +79,20 @@ showed the "no-op" left controls are expected on the no-game screen).
   Details in `docs/VIDEO.md`.
 - **Audio:** Sound Mode I internal PC speaker is synthesized (winmm on Windows,
   SDL2 callback on non-Windows SDL2 builds, silent stub without SDL2).  Sound
-  modes `I/N/A/B/C/T` are accepted with lightweight AdLib/SB OPL2 (A/B), Covox
-  Sound Master AY PSG (C) and Tandy SN76489 (T) synthesis alongside Mode I;
-  timer ISRs, probe/register ports and ordered synth event queue run cleanly
-  (`tools/audio_test.py`: 18 live cases + 44 offline synthesis/scheduler
-  checks, 0 failures) and host `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` master
-  volume/mute applies to every backend/mode.  Synthesis fidelity is
-  approximate (see `docs/AUDIO.md`).
+  modes `I/N/A/B/C/T` are accepted with deterministic AdLib/SB OPL2 (A/B),
+  Covox Sound Master AY8930 (C) and Tandy SN76489 (T) synthesis alongside
+  Mode I; timer ISRs, probe/register ports and ordered synth event queue run
+  cleanly (`tools/audio_test.py`: 18 live cases + 87 offline
+  synthesis/scheduler checks, 0 failures) and host
+  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` master volume/mute applies to every
+  backend/mode.  Fidelity improvements cover OPL2 log-domain envelopes/KSR/
+  KSL/EG-type/timers, AY8930 banking/duty/envelopes/LFSR noise and SN76489
+  LFSR/volume/rates; remaining approximations are listed in `docs/AUDIO.md`.
 - **Opt-in enhancement/hook layer (Phase 6.1):** `src/recomp/enhancements.c/.h`
   provides named typed hooks at DOS/file, BIOS/video (INT 10h/mode/present),
-  input (keyboard/mouse/INT 16h/33h/focus), audio (init/port/speaker + PCM
-  helper), timer/state checkpoint, overlay-load and named generated-metadata
+  input (keyboard/mouse/INT 16h/33h/focus), audio (init/port/speaker + live
+  `audio.pcm` mixed-PCM hook bridge), timer/state checkpoint, overlay-load
+  and named generated-metadata
   guest-function boundaries; guest overrides use `RECOMP_ENTER` skip semantics
   without editing generated C.  Default off is inert (no logs/state/save
   changes); selected by `--enhance`/`--no-enhance`, `SIMEARTH_ENHANCE` or host
@@ -99,8 +102,8 @@ showed the "no-op" left controls are expected on the no-game screen).
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes 117 layer checks (745 game-free checks total
-  with keymap/SMC/tail additions); new
+  `runtime_selftest` includes 127 layer checks (755 game-free checks total
+  with keymap/SMC/tail and `audio.pcm` bridge additions); new
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
   cases on both builds; default and `SIMEARTH_ENHANCE=guest-trace` smoke runs
   pass with 19 `[ENH]` lines when enabled and zero when off; existing
@@ -114,13 +117,13 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Verification tools:** `smoke_test.py`, `playtest.py` (32 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`,
   `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),
-  `audio_test.py` (18 live + 44 offline), `mode_test.py`,
+  `audio_test.py` (18 live + 87 offline), `mode_test.py`,
   `run_video_selftest.py` (176 checks), `test_lift_tables.py`,
   `enhancements_test.py` (17 cases), `check_symbols.py` (after lift;
   `--selftest` 19 game-free drift cases), `check_docs.py` (current-state
   docs/test-count drift checks + `--selftest`), `save_format.py`
   (100 table records/40,987 bytes selftest),
-  `run_runtime_selftest.py` (745 game-free
+  `run_runtime_selftest.py` (755 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (48 headless + 58 with `--window` on both builds, including real-window
@@ -139,11 +142,13 @@ showed the "no-op" left controls are expected on the no-game screen).
 - Physical Linux desktop/GPU/audio hardware validation and macOS runtime
   validation (WSLg virtual X11/Wayland/PulseAudio and dummy drivers only;
   audible output not listened to).
-- Audio fidelity/verification for AdLib/Sound Blaster OPL2, Covox AY and
-  Tandy SN76489: lightweight synthesis and offline/live port-ISR checks pass,
-  but exact chip timing/rhythm mode, DOSBox/real-hardware comparison and
-  interactive listening remain unverified; host volume/mute is env/API-only
-  (no in-game mixer UI).
+- Audio fidelity/verification for AdLib/Sound Blaster OPL2, Covox AY8930 and
+  Tandy SN76489: deterministic synthesis with envelope/KSR/KSL/EG-type,
+  banked AY8930/duty/envelopes/LFSR noise and SN76489 LFSR/volume/rates and
+  18 live + 87 offline checks pass, but rhythm mode, AY noise masks/IO, exact
+  DAC/analog timing, DOSBox/real-hardware comparison and interactive
+  listening remain unverified; host volume/mute is env/API-only (no in-game
+  mixer UI).
 - Alternate display modes lack their resource files in the reference install
   (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths and substituted interactive
   window/input/resize checks for E/V/e/M/m/H pass, but authentic-art full
@@ -188,7 +193,8 @@ showed the "no-op" left controls are expected on the no-game screen).
   tested.  `tools/check_docs.py` adds lightweight current-state docs/test-count
   drift checks with `--selftest` negative cases; deeper save/planet layouts
   remain.  Enhancement guest hooks observe entry only (no generated exit
-  wrappers); `audio.pcm` is an API helper not wired into the audio thread;
+  wrappers); `audio.pcm` hooks are wired into `audio_fill` through an opt-in
+  `audio_set_pcm_hook` bridge (default off byte-identical);
   Linux WSLg interactive run of the new CLI options was not re-run (Win32 MSVC
   and gcc game-free/selftest paths verified).
 - Public CI cannot lift/build/smoke without user-supplied game files.  Hosted

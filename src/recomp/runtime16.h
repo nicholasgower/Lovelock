@@ -89,6 +89,15 @@ void audio_set_speaker(int on, unsigned freq);
 void audio_set_master_volume(float gain);
 void audio_set_master_mute(int mute);
 int  audio_get_master_mute(void);
+/* Opt-in audio.pcm hook at the final mixed PCM boundary.  fn is invoked once
+ * per rendered block after master gain/mute/int16 conversion and may read or
+ * modify pcm[0..samples-1] in place; fn==NULL clears the hook.  The pointer
+ * swap is atomic, recursive fills skip the hook, and changing the hook while
+ * a callback is running returns -1.  With no hook installed the mixed output
+ * is byte-identical and the live path adds one null check per block. */
+typedef void (*AudioPcmHookFn)(void *user, int16_t *pcm, unsigned samples,
+                               int muted, float gain);
+int  audio_set_pcm_hook(AudioPcmHookFn fn, void *user);
 void audio_report(void);
 /* Known sound-card port models (AdLib/OPL2, Covox Sound Master AY, Tandy
  * SN76489); return 1 when the port was handled. */

@@ -48,9 +48,9 @@ Latest results:
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios (save, load, resize, modal_close, globe) pass on both Win32 GDI (MSVC Release) and MSYS2 gcc/Ninja SDL2 builds at default `--time-scale 4` (25.9 s GDI / 26.3 s SDL2) with 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
 | Playtest (`tools/playtest.py`) | 32 scenarios, 0 failures in ~100 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
-| Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
+| Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 87 offline synthesis/scheduler checks (original 44 + 43 fidelity/PCM-hook checks: OPL2 envelope/waveform/TL/KSL/timer properties, AY8930 banking/duty/volume/envelope/noise, Tandy volume/noise/LFSR/period, speaker shape/frequency, and `audio.pcm` hook hash invariance/mutation/reentrancy; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
-| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 745 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, tail-jump trampoline direct/dynamic drain checks, plus Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus and guest-trace tests |
+| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 755 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, tail-jump trampoline direct/dynamic drain checks, plus Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus, guest-trace and `audio.pcm` bridge/buffer tests |
 | Enhancement layer (`tools/enhancements_test.py`) | 17/17 cases pass: help/CLI/prefs/env validation before boot, default-off boot no `[ENH]` + 640x350 snapshot, `guest-trace` named entries + `[ENH] fire` telemetry, `mute-focus` clean enable, CLI > env > prefs precedence, `--no-enhance`, custom `SIMEARTH_ENHANCE_GUEST` selection/bad-symbol rejection |
 | Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only; includes derived mirror-relation checks, grid/layout contract drift selftest and `--fields` verified chunk roles/grid contracts) |
 | Semantic symbol check (`tools/check_symbols.py`) | after lift: 105/105 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 165 emitted metadata symbols validated against `src/recomp/gen` and the lift report; save-format/layout contract (120 checks) and docs references (176 ids/evidence paths) cross-checked; `--selftest` 19/19 drift cases pass |
@@ -307,7 +307,8 @@ truncated required files instead of booting into zero code or a hang:
 - **Regressions/results:** `tools/test_lift_tables.py` checks tail-jump
   rewriting (`ok: tail jumps use trampoline and direct calls drain it`);
   `tools/runtime_selftest.c` adds direct mutual-tail and dynamic-dispatch
-  trampoline checks (suite total is now 745 checks); `tools/playtest.py --only
+  trampoline checks (suite total is now 755 checks after the later
+  `audio.pcm` checks); `tools/playtest.py --only
   map_paint, air_sample --jobs 8` passes (painted canvas diff ~28k-39k, stable
   0; Air Sample open ~35k-38k, stable 0, closed-vs-base ~182 px; 0
   misses/errors); full `py -3.14 tools/playtest.py --jobs 8` passed this
@@ -319,10 +320,14 @@ truncated required files instead of booting into zero code or a hang:
 
 ### Known limitations (error/config area)
 
-- Sound Modes A/B/C/T now have lightweight OPL2/AY/SN76489 synthesis in
-  `audio.c` (fidelity is approximate, not cycle-exact; see `docs/AUDIO.md`);
-  Mode I PC speaker and Mode N silent behavior are preserved.  Real-hardware/
-  DOSBox audio comparison and interactive listening are still follow-up work.
+- Sound Modes A/B/C/T use deterministic OPL2/AY8930/SN76489 synthesis in
+  `audio.c` with log-domain OPL2 envelopes/KSR/KSL/EG-type and read-driven
+  timers, banked AY8930 expanded mode/duty/envelopes/LFSR noise, and
+  SN76489 LFSR/volume/noise rate models; remaining approximations (rhythm
+  mode, AY noise masks/IO, exact DAC/analog response, wall-clock timers) are
+  listed in `docs/AUDIO.md`.  Mode I PC speaker and Mode N silent behavior
+  are preserved.  Real-hardware/DOSBox audio comparison and interactive
+  listening are still follow-up work.
 - The guest config parser is strict about the two-line field format; only
   single whitespace separators/tabs and documented accepted letters are
   honored.  Host validation only rejects overlong tokens (>29 bytes) and
@@ -368,7 +373,7 @@ geometry helpers (`src/recomp/ui_geometry.h`) and host-key/Unicode-CP437/remap
 helpers (`src/recomp/keymap.h`) are shared with `main.c` and tested directly
 without SDL2/Win32 headers.
 
-The 745 checks cover:
+The 755 checks cover:
 
 - **Low memory / loader:** synthetic minimal MZ load, PSP/env layout, ROM font
   copies at `C0000`/`C1000`/`C2000`, virtual `0x000..0x4FF` bounds, default
@@ -908,8 +913,9 @@ passes on both builds; `real_window_smoke.py` 5/5 on both builds (25.9 s GDI /
 26.3 s SDL2, 0 failures/misses); `smoke_test.py` passes on both builds (0
 misses, 13-colour 640x350 snapshot) in default mode with zero `[ENH]` lines
 and with `SIMEARTH_ENHANCE=guest-trace` + `SIMEARTH_ENHANCE_TRACE=1` (19
-`[ENH]` lines including guest/fire/summary); `runtime_selftest.py` passes 745
-checks on gcc (keymap helpers included; 739 was this intermediate worktree).  A full parallel `playtest.py` run in
+`[ENH]` lines including guest/fire/summary); `runtime_selftest.py` passes 755
+checks on gcc (keymap helpers + `audio.pcm` bridge checks included; 739 was
+this intermediate worktree).  A full parallel `playtest.py` run in
 this worktree showed a pre-existing `options_toggles` checkbox-arrow failure
 (reproduced with the unmodified baseline `build/` executable) and two
 load-flaky scenarios that passed on rerun.  Limits: prefs file is read-only (no
@@ -971,8 +977,9 @@ No generated C is hand-edited; guest-function hooks resolve curated symbols
 through generated `recomp_symbols.h/.c` and overrides use the `RECOMP_ENTER`
 return-to-skip contract in `src/recomp/cpu.h`.  Host hook points cover DOS
 INT 21h/file ops, BIOS INT 10h/mode/present, INT 16h/33h, keyboard/mouse/focus,
-audio init/port/speaker (+ PCM helper), timer ticks/state checkpoints, overlay
-loads and named guest function entry/override.
+audio init/port/speaker + live `audio.pcm` mixed-PCM hook bridge, timer
+ticks/state checkpoints, overlay loads and named guest function
+entry/override.
 
 Pilot off-by-default features:
 
@@ -989,9 +996,9 @@ Pilot off-by-default features:
 
 Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
 
-- `py -3.14 tools\run_runtime_selftest.py`: `ok, 745 checks` at the current
+- `py -3.14 tools\run_runtime_selftest.py`: `ok, 755 checks` at the current
   suite total (this workstream first reported `ok, 660 checks`; both gcc and
-  `--compiler msvc` pass).
+  `--compiler msvc` pass; includes 10 `audio.pcm` bridge/buffer checks).
 - `py -3.14 tools\enhancements_test.py`: 17/17 cases pass, including default
   off (no `[ENH]`, valid 640x350 snapshot), env-enabled `guest-trace` with
   named entries + `[ENH] fire hook=... event=guest.function` + summary,
@@ -1026,8 +1033,13 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   `--enhance guest-trace` with real Enter and summary on close; default window
   emits no `[ENH]`) in addition to the runtime_selftest audio-stub tests.
   Linux WSLg window runs were not re-executed for this layer.  `audio.pcm` is
-  exposed as an API helper but not wired into `audio_fill` (audio.c stays
-  standalone-linkable for `tools/audio_test.py`).
+  wired into `audio_fill` through `audio_set_pcm_hook` (opt-in bridge
+  registered only when an `ENH_EVENT_AUDIO_PCM` hook exists; default off is a
+  null check and byte-identical output; `audio.c` stays standalone-linkable
+  for `tools/audio_test.py`).  `runtime_selftest` checks bridge sync,
+  writable buffer mutation, audio-thread `cpu == NULL` and legacy `pcm ==
+  NULL`; `audio_unit.c` checks no-op hash invariance, gain/mute payload,
+  in-place processing, reentrancy and cleared-path hashes.
 
 ## pcrecomp upstream findings
 

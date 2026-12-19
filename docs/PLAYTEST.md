@@ -384,9 +384,11 @@ load.
   resources; unsubstituted mono/Hercules placeholder runs log known
   missing-resource dispatch misses, T/2 abort at the missing font loader, and
   no mode is a full playthrough with authentic alternate-mode artwork.
-- Sound modes A/B/C/T have lightweight approximate OPL2/AY/SN76489 synthesis
-  and 18 live + 44 offline checks pass, but DOSBox/real-hardware fidelity,
-  interactive listening and an in-game mixer UI remain unverified/open.
+- Sound modes A/B/C/T have deterministic OPL2/AY8930/SN76489 synthesis with
+  envelope/banking/noise/LFSR models and 18 live + 87 offline checks pass,
+  but remaining approximations (see `docs/AUDIO.md`), DOSBox/real-hardware
+  fidelity, interactive listening and an in-game mixer UI remain
+  unverified/open.
 - Physical Linux desktop/audio hardware and macOS are unvalidated; WSL2 has
   headless smoke plus WSLg X11/Wayland window and PulseAudio monitor capture
   (`tools/linux_window_smoke.py`), with native Wayland input and Linux

@@ -53,20 +53,29 @@
   (curated named guest entries, optional `SIMEARTH_ENHANCE_GUEST` selection)
   and `mute-focus` (host master mute on window focus loss, restores prior user
   mute on gain).  Documented in `docs/ENHANCEMENTS.md`; build integration in
-  CMake/build.ps1/runtime selftest; `tools/runtime_selftest.c` includes 117
-  layer checks (suite total 745 game-free checks) and
-  `tools/enhancements_test.py` covers 17 cases; real-window mute-focus and
-  guest-trace checks pass in `host_options_test.py --window`.
+  CMake/build.ps1/runtime selftest; `tools/runtime_selftest.c` includes 127
+  layer checks (suite total 755 game-free checks, including live `audio.pcm`
+  bridge/writable-PCM checks) and `tools/enhancements_test.py` covers 17
+  cases; real-window mute-focus and guest-trace checks pass in
+  `host_options_test.py --window`.  `audio.pcm` hooks are now wired into the
+  live `audio_fill` mixed-PCM boundary via `audio_set_pcm_hook` (atomic
+  active-slot swap, reentrancy guard, default off byte-identical).
 - **Audio synthesis for all sound modes + host volume/mute:** documented Sound
   Mode letters (`I/N/A/B/C/T`) in `docs/AUDIO.md`; beyond Mode I internal PC
-  speaker, `audio.c` now has lightweight AdLib/SB OPL2 (A/B), Covox Sound
-  Master AY PSG (C) and Tandy SN76489 (T) synthesis fed by an ordered
-  register-event ring (approximate fidelity; winmm waveOut on Windows, SDL2
-  audio callback on non-Windows SDL2 builds, silent stub only without SDL2).
-  Host `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` master gain/mute applies to every
+  speaker, `audio.c` now has deterministic AdLib/SB OPL2 (A/B), Covox Sound
+  Master AY8930 (C) and Tandy SN76489 (T) synthesis fed by an ordered
+  register-event ring (winmm waveOut on Windows, SDL2 audio callback on
+  non-Windows SDL2 builds, silent stub only without SDL2).  Fidelity
+  improvements: OPL2 log-domain envelopes/KSR/KSL/EG-type/feedback/waveforms
+  and read-driven timer A/B probe; AY8930 banked Bank A/B registers, duty
+  cycles, 16-bit expanded periods (with hardware-verified octave rule),
+  5-bit volume, 32-step envelopes and LFSR noise; SN76489 15-bit LFSR
+  white/periodic noise rates and 2 dB/step volume curve; per-engine
+  approximations and remaining gaps documented in `docs/AUDIO.md`.  Host
+  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` master gain/mute applies to every
   backend/mode; Mode N remains silent.  `tools/audio_test.py` runs 18 live
-  port/ISR/volume cases plus 44 deterministic offline synthesis/scheduler
-  checks (25 core + 19 host volume/mute) with WAVs in
+  port/ISR/volume cases plus 87 deterministic offline synthesis/scheduler
+  checks (44 original + 43 fidelity/PCM-hook checks) with WAVs in
   `work/audio_tests/synth_*.wav`.
 - **Conformance SMC fixes and 98% static-chrome gate:** fixed GR.OVL
   self-modifying blitter masks (`recomp_smc_exec8`), bringing all 5 DOSBox
