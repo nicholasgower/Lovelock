@@ -102,7 +102,9 @@ promoted dispatch miss 26212..26240
 promoted dispatch miss 2812B..282A9
 promoted dispatch miss 27DA7..27E65
 promoted dispatch miss 0E086..0E20F
-resident entries: 1330 (detected 601, forced 548, seeds 0)
+promoted dispatch miss 03F10..041A2
+promoted dispatch miss 238F4..23919
+resident entries: 1331 (detected 601, forced 547, seeds 0)
   entry 00BDE..00E0B cs=00BD forced
   entry 00F08..00F8F cs=00F0 forced
   entry 01978..02052 cs=00F0 forced
@@ -134,7 +136,7 @@ resident entries: 1330 (detected 601, forced 548, seeds 0)
   entry 03793..0379F cs=0357 forced
   entry 0379F..037C3 cs=0357 forced
   entry 037C3..037E4 cs=0357 forced
-  entry 03F10..041A2 cs=03D4 forced
+  entry 03F10..041A2 cs=03D4 miss
   entry 04A2B..04AEC cs=048D forced
   entry 04AEC..04B24 cs=048D miss
   entry 04B24..04C51 cs=048D forced
@@ -433,6 +435,7 @@ resident entries: 1330 (detected 601, forced 548, seeds 0)
   entry 23650..23780 cs=22C9 forced
   entry 237D0..23807 cs=237D forced
   entry 23808..23837 cs=237D forced
+  entry 238F4..23919 cs=237D miss
   entry 24068..24081 cs=2391 forced
   entry 24440..24441 cs=2444 forced
   entry 24441..24442 cs=2444 forced
@@ -908,12 +911,11 @@ promoted ovl27 dispatch miss 30150..3015C
 promoted ovl27 dispatch miss 30156..3015C
 ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=35 (prologue=12, forced=3, thunk=18)
 ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
-lifted resident=1252 overlay=299 total=1551
+lifted resident=1253 overlay=299 total=1552
 symbols: 120 (88 functions + 32 data) in 10 modules -> recomp_symbols.h/.c
-chunks=21 overrides(thunks)=78 unresolved_stubs=5 lift_errors=0
+chunks=21 overrides(thunks)=78 unresolved_stubs=4 lift_errors=0
 stubs:
   far_048D_097C
-  far_237D_0124
   far_2444_1D40
   far_2AD2_0000
   resn_0027E9

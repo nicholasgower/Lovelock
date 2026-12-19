@@ -152,7 +152,7 @@ py -3.14 tools\check_symbols.py --selftest   # game-free positive/negative metad
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
-py -3.14 tools\playtest.py            # 19 scenarios, parallel by default (~56 s at --jobs 8)
+py -3.14 tools\playtest.py            # 28 scenarios, parallel by default (~87-91 s at --jobs 8)
 py -3.14 tools\playtest.py --jobs 1   # sequential
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
@@ -237,7 +237,7 @@ artifact contents, the release checklist and hosted-CI limitations are in
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,551 functions (1,252 resident + 299 overlay), 21 chunks,
+- Latest lift: 1,552 functions (1,253 resident + 299 overlay), 21 chunks,
   0 lift errors, 5 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
@@ -279,7 +279,7 @@ SimEarthRecomp/
     symbol_metadata.py     emit/validate curated catalog metadata -> recomp_symbols.h/.c
     check_symbols.py       validate catalog + emitted metadata against generated lift output (+ --selftest drift cases)
     smoke_test.py          scripted headless boot/snapshot smoke test
-    playtest.py            19-scenario parallel scripted UI/planets/modes/save/snapshot/IRQ/quit suite
+    playtest.py            28-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR + offline synth test suite

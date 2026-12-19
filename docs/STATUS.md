@@ -6,11 +6,13 @@ showed the "no-op" left controls are expected on the no-game screen).
 
 ## Delivered and verified
 
-- **Lift:** 1,551 lifted functions (1,252 resident + 299 overlay), 21 chunks,
-  78 overlay thunks overridden, 0 lift errors, 5 unresolved dynamic far stubs
+- **Lift:** 1,552 lifted functions (1,253 resident + 299 overlay), 21 chunks,
+  78 overlay thunks overridden, 0 lift errors, 4 unresolved dynamic far stubs
   (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`
-  (includes `26212`/`2444:1DD2` from Save As OVERWRITE No and
-  `2812B`/`27DA7`/`0E086` from Windows -> Globe).
+  (includes `26212`/`2444:1DD2` from Save As OVERWRITE No,
+  `2812B`/`27DA7`/`0E086` from Windows -> Globe, `03F10`/`03D4:01D0` from
+  longer simulation ticks, and `238F4`/`237D:0124` from the disaster tool
+  palette path).
   Overlay switch jump tables lift to internal `switch` arms
   (`tools/test_lift_tables.py` covers the driver fix).
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
@@ -19,14 +21,23 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (18-scenario parallel playtest suite, all passing in
-  ~56 s with 8 workers):**
+- **UI / gameplay flows (28-scenario parallel playtest suite, all passing in
+  ~87-91 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
   Planet, Save As (`alt.pla`), Save As Cancel/OVERWRITE No/Yes (`save_as_edges`),
   Load Planet, PCX Snapshot one/four plus Cancel/auto-number/collision-delete
-  (`snapshot_edges`), in-game left-panel/tool control sweep, and clean
-  File -> Quit exit 0.
+  (`snapshot_edges`), in-game left-panel/tool control sweep, clean File -> Quit
+  exit 0, plus deeper coverage: Models diagrams and Civilization energy-row
+  selection (`model_views`), Gaia/Report/Tutorial/Glossary open/close
+  (`window_views`), History graph with all 15 categories (`history_graph`),
+  Biomes/Life-Forms/Technology ratio graphs (`graph_views`), five Options
+  toggle arrows + Compress Edit Screen + cwd `simearth.win` save
+  (`options_toggles`), Relative/Absolute Date and Slow/Moderate/Fast/Pause
+  progression (`speed_dates`), all terrain/disaster palette rows plus
+  Earthquake direction submenu (`tool_palettes`), Save As directory-collision
+  error modal and Snapshot directory-collision skip (`write_error_paths`), and
+  a 22 s simulation progression run (`long_simulation`).
 - **Copy protection:** public Appendix C Venus/Earth/Mars fact table embedded
   in `runtime16.c`; auto-fills the guest answer at the `fn_261CC` comparison,
   so empty Continue works on pre-patched and unmodified EXE copies.
@@ -62,48 +73,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
-- **INT 09h keyboard IRQs / loop-back polling:** virtual IVT/BDA own the real
-  low-memory vectors and keyboard ring; key events invoke the guest-installed
-  hook `1692:071A` with a real FLAGS/CS/IP frame, PIC EOI accounting and the
-  handler's chain to built-in `F000:E009` (shift flags + BDA key insertion,
-  hotkey flush).  `RECOMP_IRQ` enables `recomp_tick()` on lifted loop
-  back-edges (default 8192 iterations, test override
-  `SIMEARTH_TICK_BUDGET`) so timer/keyboard IRQs and `platform_ui_poll` keep
-  running inside guest spin-waits, in addition to function-entry/blocking-wait
-  polling.  `keyboard_events` and `int09_async` verify guest-hook IRQ09
-  events (20 and 44), loop-tick delivery (`src=tick`/`kbd_from_tick`), consistent BDA
-  accounting, exact EOI coverage (`pic_eoi`, `eoi_auto=0`), `unbalanced=0`,
-  and 0 misses.
-- **Semantic docs prep (Phase 6.1 partial):** `analysis/semantic_symbols.toml`
-  curated catalog (88 functions = 60 resident + 28 overlay, 32 data/global
-  entries, 22 host hook points, 10 modules) covering startup/CRT, overlay
-  manager/thunks/descriptors, config/CLI, DOS/CRT helpers, virtual IVT/BDA/timer
-  state, display drivers and video HAL, keyboard/mouse/cursor, all four sound
-  timer ISRs plus init/probe helpers, copy protection/New Planet/UI, documented
-  save/load/snapshot anchors, and simulation timer/scenario arms;
-  `docs/MODULES.md` feature map with calling conventions, safe hook points vs
-  internal helpers and open questions; `tools/check_symbols.py` validates all
-  catalog entries against generated dispatch/prototypes and lift report
-  (88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols)
-  and now also validates the emitted generated metadata (`recomp_symbols.h/.c`)
-  plus runtime-referenced symbol constants, with game-free negative/positive
-  `--selftest` drift cases.  `tools/lift_simearth.py` emits deterministic
-  `recomp_symbols.h/.c` (120 symbols in 10 modules: stable `SIMEARTH_SYM_*`/
-  `RECOMP_SYM_*` constants, module/symbol metadata tables and linear/seg:off/
-  overlay/id/module lookup helpers) and `runtime16.c` uses those constants for
-  MZ entry state, overlay descriptors and copy-protection identities with
-  identical behavior.  Remaining 6.1 items: opt-in hook layer, pilot
-  enhancements, broader generated drift checks, and planet/UI/save-state
-  catalog layout work.
-- **Guest ABI and save contract:** `docs/GUEST_ABI.md` documents the lifted
-  CPU/memory model, calling/return conventions, interrupt/port/video/audio
-  boundaries, ownership and safe host hook points/limitations;
-  `docs/SAVE_FORMAT.md` documents the `.pla` 128-byte header + table-directed
-  body chunks (100 records, 40,987 bytes), `.pcx` snapshot numbering/format,
-  and compatibility caveats.  `tools/save_format.py` is a read-only
-  validator/inspector (`--exe`, `--pcx`, `--selftest`) verified against a
-  scripted 40,987-byte `test.pla` and one/four-file snapshot PCX outputs.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (19 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py` (28 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
   `test_lift_tables.py`, `check_symbols.py` (after lift; `--selftest`
@@ -124,16 +94,21 @@ showed the "no-op" left controls are expected on the no-game screen).
 - Alternate display modes lack their resource files in the reference install
   (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths are smoke-tested, not full
   playthroughs or interactive resolution tests.
-- Deeper gameplay effects of every tool/toggle/palette choice, detailed
-  climate/biology/civilization controls, Save As write-error dialogs,
-  snapshot numbering beyond `snap2` write-error dialogs, non-US/shifted
-  keyboard layouts, and DPI-aware window sizing.  (Save As Cancel/OVERWRITE
-  No/Yes and Snapshot Cancel/auto-number/collision-delete are now scripted in
-  `playtest.py`; guest-initiated delete isolation is scripted in
-  `error_config_test.py`.)
-- Interrupts are cooperative on the main thread (function entries and
-  loop back-edges, not a separate preemptive CPU thread); instruction-level
-  latency still differs from DOSBox.
+- Deeper gameplay effects beyond the scripted controls: actual terrain/
+  civilization map painting (selecting a terrain brush and clicking the map
+  currently aborts the host with a stack overflow `0xC00000FD`, no dispatch
+  miss logged), `Graphs -> Air Sample` (log dispatch misses/stack overflows),
+  changing energy bar values/OMEGA spending, detailed climate/biology/
+  civilization simulation effects, Save As disk-full/permission write errors
+  and snapshot numbering beyond `snap2`, dismissing evolution notice modals/
+  post-event long-run gameplay, non-US/shifted keyboard layouts, and DPI-aware
+  window sizing.  (Save As Cancel/OVERWRITE No/Yes, Save As directory-collision
+  error modal, and Snapshot Cancel/auto-number/collision-delete/directory-
+  collision skip are now scripted in `playtest.py`; guest-initiated delete
+  isolation is scripted in `error_config_test.py`.)
+- Interrupts are cooperative on the main thread (function entries and loop
+  back-edges, not a separate preemptive CPU thread); instruction-level latency
+  still differs from DOSBox.
 - Deterministic save/state differential and whole-frame conformance threshold
   (no-game terrain is randomized; static chrome matches strongly).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset

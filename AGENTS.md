@@ -70,8 +70,8 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 19 scenarios
-pass in ~56 s with 8 workers on this 16-core/24-thread host (337 s sequential
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 28 scenarios
+pass in ~87-91 s with 8 workers on this 16-core/24-thread host (337 s sequential
 for the original 15); `--only name1,name2 --verbose` runs a subset.
 
 CMake also works: `cmake -S . -B build/cmake` then
@@ -128,12 +128,13 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
 
 ## Current state
 
-- Lifts resident + overlay code: 1,551 functions (1,252 resident + 299
-  overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 5
+- Lifts resident + overlay code: 1,552 functions (1,253 resident + 299
+  overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 4
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`
   (including Sound Mode C/T ISRs `23388`/`234D0`, Save As helper `26212`,
-  and Globe closure/tail seeds `2812B`, `27DA7`, `0E086`).
+  Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, simulation tick helper
+  `03F10` and disaster-palette helper `238F4`).
 - Error/config hardening: pre-boot validation rejects missing/truncated
   `*.OVL` and `SHARED`/`HCEGAIA` `.DAT`/`.NDX` with clear errors and exit 1;
   guest DOS exit codes propagate to host status; writes/deletes stay
@@ -204,7 +205,8 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   live port/ISR/volume cases plus 44 deterministic offline synth checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
 - Verification today: smoke passes 0 misses; audio_test 18 live + 44 offline
-  checks pass; playtest 19/19 scenarios pass (new-game, save/load,
+  checks pass; playtest 28/28 scenarios pass ~87-91 s with 8 workers (new-game,
+  save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
   keyboard/INT09 async, clean quit); conformance all 5 scenarios have
   `issues=none`, pass the 85% `--check` static-chrome gate (88.26-92.42%) and
   the Mars save differential/determinism checks (whole-frame exact 64-94%
