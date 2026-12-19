@@ -59,6 +59,7 @@ target_compile_definitions(simearth_recomp PRIVATE
     RECOMP_MEM_HOOK
     RECOMP_TRACE
     RECOMP_IRQ
+    SIMEARTH_VERSION="${PROJECT_VERSION}"
 )
 
 target_include_directories(simearth_recomp PRIVATE

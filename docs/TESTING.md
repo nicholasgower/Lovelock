@@ -752,6 +752,46 @@ Limits of this Linux/WSLg validation:
   Load Planet, window resizing and title-bar close-button click remain
   covered by the Windows `tools/real_window_smoke.py`, not yet ported to X11.
 
+## Host-only QOL options (2026-12-18)
+
+`tools/host_options_test.py` verifies the host CLI/prefs layer described in
+`docs/QOL.md` without changing guest code or `SIMEARTH.CFG`:
+
+- Headless/CLI (33 cases, no desktop needed): `--help`/`-h` and
+  `--version`/`-V` exit 0 without game files or booting; invalid
+  `--scale`/`--volume`/unknown/missing values and malformed host prefs exit 2
+  with a clear message before boot; existing `--game-dir`/`--exe` errors are
+  preserved.  Boot cases check the default `[HOST] ... scale=auto fullscreen=0
+  volume=unset mute=unset save_backups=unset` trace line, headless boot to
+  EGA mode 10h with 0 dispatch misses, CLI `--volume/--mute/--save-backups`
+  forwarding to `SIMEARTH_VOLUME`/`SIMEARTH_MUTE`/`SIMEARTH_SAVE_BACKUPS`,
+  prefs parsing, CLI > environment > prefs precedence, `--prefs` overriding
+  `SIMEARTH_PREFS`, and read-only prefs `game_dir` fallback.
+- `--window` (5 additional real-window cases, Windows interactive desktop;
+  run Win32 and SDL2 builds sequentially to avoid shared-work/focus
+  contention): startup `--scale 1` (640x350), `--scale 3` (1920x1050),
+  `--scale fit` (3200x1750 on the 3840x2088 physical work area), default
+  2x 1280x700, `--fullscreen` borderless/desktop style and work-area size;
+  Alt+Enter enters fullscreen and F11 restores windowed client/style with no
+  `[IRQ09]` Enter/Alt/F11/F12 leakage; F12 writes `work/screenshot_001.bmp`
+  (640x350, 13 colours) via `video_snapshot`; real OS focus switch to a
+  temporary Tk window produces `[HOST] focus-lost release keys=1`/
+  `mouse buttons=0x1` and the guest receives the synthetic `[IRQ09] break
+  scan=1E` (SDL2 also synthesizes its own key-up, accepted as long as the
+  guest gets exactly one break).  All window cases close via `WM_CLOSE` with
+  DOS exit 0, 0 misses, no unhandled services/CRT errors/watchdog.
+
+Results in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2):
+`host_options_test.py` 33/33 headless and 38/38 with `--window` on both
+builds; `smoke_test.py` passes on both builds (0 misses, 13-colour 640x350
+snapshot); focused `error_config_test.py` CLI/resource error cases pass (4/4);
+`mode_window_smoke.py --only E` passes on both builds (default client
+1280x700, resized mouse mapping, clean exit); `playtest.py` passes.  Limits:
+prefs file is read-only (no auto-save of window geometry/last dir), F12
+writes BMP only (no PNG), mute-on-focus-loss is not implemented (audio layer
+owned separately), and Linux WSLg interactive window testing was not re-run
+in this worktree.
+
 ## pcrecomp upstream findings
 
 - `computed_ret` handling for `push continuation; ...; ret` lifted function

@@ -16,7 +16,12 @@ Load Planet and clean DOS exit.  The host opens a live window sized to the
 active display mode's native resolution (2x integer scale, e.g. 1280x700 for
 EGA mode 10h) using SDL2 when available or a Win32 GDI window on MSVC builds,
 unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain
-for automated tests.  Alternate display modes V (VGA 640x480), Lores EGA
+for automated tests.  Host-only QOL options add `--scale 1|2|3|fit`,
+`--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen toggling, F12 host BMP
+screenshots under `work/`, focus-loss input release, and a separate host prefs
+file plus forwarded `--volume`/`--mute`/`--save-backups` preferences (default
+behavior remains the authentic 2x/1x windowed path; see [docs/QOL.md](docs/QOL.md)).
+Alternate display modes V (VGA 640x480), Lores EGA
 (320x200), Mono EGA/MCGA-mono and Hercules (720x348) are covered headlessly by
 `mode_test.py` and interactively (window sizing, resizing, real input) by
 `mode_window_smoke.py` on both Windows backends; the reference install lacks
@@ -97,12 +102,24 @@ python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
 
 # 3. Run
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+
+# Host-only QOL options (default run remains the authentic 2x path)
+.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --scale fit --fullscreen
+.\build\simearth_recomp.exe --help
+.\build\simearth_recomp.exe --version
+.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" `
+  --scale 2 --windowed --volume 70 --mute --save-backups `
+  --prefs work\host.ini
 ```
 
 `PCRECOMP_HOME` (or `PCRECOMP`) overrides the pcrecomp location for the lift
 driver.  The executable boots the lifted program from the MZ entry into an
 interactive framebuffer window scaled to the active video mode unless
-`SIMEARTH_HEADLESS=1` is set.
+`SIMEARTH_HEADLESS=1` is set.  Host-only CLI/prefs options are documented in
+[docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
+`--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
+and `--prefs FILE` (or `SIMEARTH_PREFS`).  Invalid option values exit nonzero
+with a clear message before booting; `--help`/`--version` exit 0.
 Closing the window exits cleanly.  Set `SIMEARTH_WATCHDOG=<seconds>` for a
 headless/scripted run (the watchdog writes `work/timeout.bmp`, dumps state and
 exits with code 3); `work/` and `src/recomp/gen/recomp_*` are local/gitignored.
@@ -118,6 +135,13 @@ Headless clean exits write `work/exit.bmp`.
   key events are delivered as hardware INT 09h IRQs to the guest hook
   (`1692:071A`) including loop back-edge polling during spin-waits; scripted
   keys use scancode/ASCII AX words (`1c0d` = Enter).
+- **Host-only shortcuts (never sent to the guest):** **Alt+Enter** or **F11**
+  toggles borderless/desktop fullscreen; **F12** writes a host BMP screenshot
+  to `work/screenshot_NNN.bmp` using the existing framebuffer snapshot path.
+  The guest hotkey table uses F1/arrows/space/letters (not F11/F12), and the
+  game's own File -> Snapshot PCX menu is unchanged.
+- **Focus loss:** losing window focus releases held guest mouse buttons and
+  sends synthetic key-break edges for held host keys so input never sticks.
 - Copy-protection prompts from New Planet/Load Planet are auto-answered from
   the public planetary fact table; pressing Continue with nothing entered
   proceeds.
@@ -139,10 +163,19 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
+| `SIMEARTH_VOLUME` | host audio volume 0..100 exported by `--volume`/host prefs (existing env wins over prefs, CLI overrides env) |
+| `SIMEARTH_MUTE` | `1`/`0` mute preference exported by `--mute`/`--no-mute`/host prefs |
+| `SIMEARTH_SAVE_BACKUPS` | `1`/`0` save-backup preference exported by `--save-backups`/`--no-save-backups`/host prefs |
+| `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `SimEarthRecomp/host.ini`; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
 | `SIMEARTH_MEMDUMP` | set to 1 to dump `work/mem.bin` on exit |
 | `SIMEARTH_SAVE_BACKUPS` | host backups of existing cwd `.pla` saves before guest overwrite (default enabled; set to `0` to disable) |
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand) |
+
+Host prefs format, precedence, window scaling/fullscreen and focus-loss details
+are in [docs/QOL.md](docs/QOL.md).  The CLI/prefs layer only parses, validates
+and forwards the three SIMEARTH_* preferences before guest/audio/runtime init;
+audio volume/mute and save-backup behavior live in the audio/file layers.
 
 Quick automated checks:
 
@@ -150,6 +183,8 @@ Quick automated checks:
 py -3.14 tools\check_symbols.py       # validate curated catalog + emitted metadata against src/recomp/gen (after lift)
 py -3.14 tools\check_symbols.py --selftest   # game-free positive/negative metadata drift checks
 py -3.14 tools\smoke_test.py
+py -3.14 tools\host_options_test.py                 # CLI/prefs/env forwarding (headless)
+py -3.14 tools\host_options_test.py --window        # + Win32/SDL2 scale/fullscreen/F12/focus
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
 py -3.14 tools\playtest.py            # 28 scenarios, parallel by default (~87-91 s at --jobs 8)
@@ -263,6 +298,7 @@ SimEarthRecomp/
     PLAYTEST.md            scripted playtest suite
     CONFORMANCE.md         DOSBox 0.74-3 reference comparisons
     VIDEO.md, IRQ.md       video HAL, alternate modes, IRQ/timer notes
+    QOL.md                 host CLI/prefs, scaling/fullscreen, focus/F12 QOL
     AUDIO.md               sound-mode letters, ports, driver ISR audit
     MODULES.md             curated module/feature map, hook safety, open questions
     STATUS.md              current completion snapshot / open items
@@ -279,6 +315,7 @@ SimEarthRecomp/
     symbol_metadata.py     emit/validate curated catalog metadata -> recomp_symbols.h/.c
     check_symbols.py       validate catalog + emitted metadata against generated lift output (+ --selftest drift cases)
     smoke_test.py          scripted headless boot/snapshot smoke test
+    host_options_test.py   host CLI/prefs/env checks (+ --window scale/fullscreen/F12/focus)
     playtest.py            28-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
