@@ -917,7 +917,7 @@ Ninja, libsdl2-dev 2.30.0, WSLg 1.0.79, PulseAudio 17.0-25 `RDPSink` /
 `RDPSink.monitor`).  Worktree used for this run:
 `/mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslgqol` (branch
 `agent/wslg-qol-validation`, baseline `53850a7`).  Sources were lifted on the
-Windows side with `py -3.14 tools/lift_simearth.py` (1,552 functions, 0 lift
+Windows side with `py -3.14 tools/lift_simearth.py` (1,563 functions, 0 lift
 errors, 4 unresolved dynamic far stubs, 78 overlay thunks) and built in WSL:
 
 ```bash

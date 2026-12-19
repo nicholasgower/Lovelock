@@ -151,8 +151,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   WM/X input focus (synthetic FocusIn/FocusOut) and F11/`--fullscreen` drops
   the X connection, which is a WSLg/SDL no-WM limitation covered on Windows.
 - **Verification tools:** `smoke_test.py`, `playtest.py` (32 scenarios),
-  `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`,
-  `linux_window_smoke.py` (8 WSLg X11 scenarios),
+  `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
   `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),

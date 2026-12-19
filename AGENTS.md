@@ -240,7 +240,7 @@ not been pushed/publicized).
   optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
   (host master mute on focus loss, restores prior user mute on gain).
   Covered by `tools/runtime_selftest.c` additions (117 layer checks; suite
-  total is now 749 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
+  total is now 759 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
   `tools/host_options_test.py --window` (mute-focus real focus-switch
   saved=0/1 restore, guest-trace boot/Enter/summary); default and enabled
   smoke pass on both builds.
@@ -265,21 +265,23 @@ not been pushed/publicized).
   (`audio.c`: winmm waveOut on Windows, SDL2 audio callback on non-Windows
   when `SIMEARTH_USE_SDL2` is compiled in, silent stub otherwise; ordered
   register event ring feeds the audio thread/offline renderer); PIT
-  ch2/speaker port writes are traced as `[PIT]`.  Approximate fidelity (no
-  exact OPL2/AY8930 timing, no rhythm mode); `tools/audio_test.py` runs 18
-  live port/ISR/volume cases plus 44 deterministic offline synth checks
+  ch2/speaker port writes are traced as `[PIT]`.  Lightweight OPL2/AY8930/
+  SN76489 synthesis (envelopes, banking, noise/LFSR, `audio.pcm` hook) remains
+  approximate (no exact analog/die timing, no OPL2 rhythm mode); `tools/audio_test.py`
+  runs 18 live port/ISR/volume cases plus 87 deterministic offline checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
-- Verification today: smoke passes 0 misses; audio_test 18 live + 44 offline
-  checks pass; playtest 32/32 scenarios pass ~100 s with 8 workers (new-game,
+- Verification today: smoke passes 0 misses; audio_test 18 live + 87 offline
+  checks pass; playtest 32/32 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
   map paint, Air Sample, keyboard/INT09 async, clean quit); conformance all 5
   scenarios have `issues=none`, pass the 98% `--check` static-chrome gate
   (99.89-100.00%) and the Mars save differential/determinism checks
   (whole-frame exact ~72.6-99.8% because no-game map is randomized);
-  video_selftest 176 checks; runtime_selftest 749 checks (DOS files/vectors/INT
+  video_selftest 176 checks; runtime_selftest 759 checks (DOS files/vectors/INT
   handlers/mouse/video routing/timer/PIT + generated symbol
-  metadata/copy-protection + keymap + SMC + tail-jump trampoline + opt-in
-  enhancement layer hooks/overrides, MSVC cl + MSYS2 gcc, game-free);
+  metadata/copy-protection + keymap + SMC + tail-jump trampoline, dynamic
+  stack INT thunks + opt-in enhancement layer hooks/overrides/audio.pcm, MSVC
+  cl + MSYS2 gcc, game-free);
   enhancements_test 17 cases; host_options_test 48 headless + 58 with
   `--window` on Win32 GDI and SDL2 builds (including real-window keymap,
   mute-focus and guest-trace cases; default window inert); real_mouse_smoke
