@@ -43,7 +43,7 @@ Latest results:
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios pass on Win32 GDI (MSVC Release), 69 responsiveness checks, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close (MSYS2 SDL2 previously passed 4/4 at ~23 s; Globe not re-run there yet) |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~32 s each): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
-| Playtest (`tools/playtest.py`) | 28 scenarios, 0 failures in ~87-91 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
+| Playtest (`tools/playtest.py`) | 30 scenarios, 0 failures in ~98 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 543 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes SMC 8-bit AND/OR/XOR/NOT/NEG dispatch and flag checks |
@@ -99,16 +99,23 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   selection, time-scale dialog, intro, and running simulation; all 8 built-in
   scenario planets plus Experimental/Average/Hard/Easy toggles load into
   simulation with no dispatch misses or errors.
-- Deeper UI/gameplay paths (new 2026-12-18 scenarios): Models diagrams
+- Deeper UI/gameplay paths (2026-12-18 scenarios): Models diagrams
   (Geosphere/Atmosphere/Biosphere/Civilization plus energy investment/
-  allocation row selection), Windows-menu Gaia/Report/Tutorial/Glossary/
-  History including all 15 History graph categories, Graphs Biomes/Life-Forms/
-  Technology, Options toggle arrows + Compress Edit Screen + cwd
+  allocation row selection, NEXT cycling all four diagrams, and the model
+  vertical slider spending 30 OMEGA per click with OCR-verified readout
+  5000 -> 4880 and regeneration after unpausing), Windows-menu Gaia/Report/
+  Tutorial/Glossary/History including all 15 History graph categories, Graphs
+  Biomes/Life-Forms/Technology, Options toggle arrows (29 dark-blue arrow
+  pixels -> 0 after the static-chrome fill fix) + Compress Edit Screen + cwd
   `simearth.win` save, Speed Relative/Absolute Date and Slow/Moderate/Fast/
   Pause progression, all terrain and direct disaster palette entries plus
-  Earthquake direction submenu, Save As directory-collision error modal and
-  Snapshot directory-collision skip to `snap2.pcx`, and a 22 s unpaused
-  simulation progression run with 0 misses/errors.
+  Earthquake direction submenu, Save As directory-collision and read-only
+  target error modals, Snapshot directory-collision skip to `snap2.pcx` and
+  deep auto-numbering through `snap6.pcx` with `snap1`..`snap5` sentinels
+  intact, climate/data-layer combination and exact round-trip toggles
+  (including Earth Modern Life/Cities/Events/Biomes/Oceans/Heat data maps),
+  and a 42 s unpaused simulation run that dismisses evolution notice modals
+  with Enter and verifies post-dismissal progression with 0 misses/errors.
 - Save Planet writes complete `test.pla` (40,987 bytes); Load Planet lists,
   opens and resumes the saved simulation; File -> Quit exits cleanly with
   DOS code 0.
@@ -241,12 +248,20 @@ truncated required files instead of booting into zero code or a hang:
   save then Saved correctly/Continue returns to simulation) and
   `snapshot_edges` (Cancel leaves existing sentinel byte-identical and creates
   nothing; existing `snap1.pcx` auto-numbers to `snap2.pcx`; cwd `snap1a.pcx`
-  collision triggers guest delete of cwd `snap1.pcx` and writes `snap2.pcx`);
+  collision triggers guest delete of cwd `snap1.pcx` and writes `snap2.pcx`;
+  deep numbering with `snap1`..`snap5` present writes complete `snap6.pcx`);
   plus `int09_async` (guest INT 09h hook delivery from loop back-edges with
   `SIMEARTH_TICK_BUDGET=1`), then `model_views`, `window_views`,
   `history_graph`, `graph_views`, `options_toggles`, `speed_dates`,
-  `tool_palettes`, `write_error_paths` and `long_simulation` (28 scenarios
-  total).
+  `tool_palettes`, `write_error_paths` (directory collision, read-only target
+  error modal, snapshot collision skip) and `long_simulation` (post-evolution
+  modal dismissal with periodic Enter and 42 s post-dismissal checkpoints),
+  plus `energy_controls` (OMEGA spend/regenerate OCR, model slider/NEXT/close,
+  unpaused progression) and `climate_layers` (random climate/data toggles and
+  Earth Modern Life/Cities/Events/Biomes/Oceans/Heat data maps).  `playtest.py`
+  also got read-only-safe `remove_tree` cleanup (Windows) and dark-blue arrow
+  pixel counting for the checks after the static-chrome menu fill fix; 30
+  scenarios total.
 - `analysis/lift_misses.txt`: promoted valid resident entries `23388`/`234D0`
   (Sound Mode C/T), `26212` (resident `2444:1DD2` helper reached by Save As
   OVERWRITE No), Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, `03F10`
@@ -267,10 +282,14 @@ truncated required files instead of booting into zero code or a hang:
   honored.  Host validation only rejects overlong tokens (>29 bytes) and
   oversized files (>65,536 bytes); other malformed short configs are still
   diagnosed by the guest with its DOS messages and exit 1.
-- `save_as_edges`/`snapshot_edges` cover Cancel, OVERWRITE No/Yes and
-  auto-number/collision delete paths, but Save As write-error dialogs (e.g.
-  disk full/permission failure), snapshot numbering past `snap2`, shifted/
-  non-US save-name typing and torn-mid-write files are not scripted.
+- `save_as_edges`/`snapshot_edges`/`write_error_paths` cover Cancel,
+  OVERWRITE No/Yes, directory-collision and read-only-target error dialogs,
+  auto-number/collision delete and deep numbering through `snap6`, but Save As
+  disk-full/arbitrary permission failures, snapshot numbering past `snap6`/100+
+  wrap, shifted/non-US save-name typing and torn-mid-write files are not
+  scripted.  Quantitative climate/biology/civilization simulation outcomes
+  remain unasserted beyond data-layer map rendering/state toggles and model
+  slider energy readouts.
 
 ## Runtime unit selftests (2026-12-18)
 

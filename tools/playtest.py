@@ -29,6 +29,7 @@ import hashlib
 import os
 import re
 import shutil
+import stat
 import struct
 import subprocess
 import sys
@@ -450,6 +451,135 @@ def cyan_pixel_count(frame: Frame, box) -> int:
     return count
 
 
+# Digit glyphs rendered by the game's 7-row font for the available OMEGA energy
+# readout (left panel, x=24..61 y=281..287, dark gray on white).  Extracted
+# from calibrated snapshots of known values (5000 down to 4790 and regen).
+OMEGA_DIGIT_GLYPHS = {
+    "0": (
+        ".#####.",
+        "##...##",
+        "##..###",
+        "##.####",
+        "####.##",
+        "###..##",
+        ".#####.",
+    ),
+    "1": (
+        "..##..",
+        ".###..",
+        "..##..",
+        "..##..",
+        "..##..",
+        "..##..",
+        "######",
+    ),
+    "2": (
+        ".####.",
+        "##..##",
+        "....##",
+        "..###.",
+        ".##...",
+        "##..##",
+        "######",
+    ),
+    "3": (
+        ".####.",
+        "##..##",
+        "....##",
+        "..###.",
+        "....##",
+        "##..##",
+        ".####.",
+    ),
+    "4": (
+        "...###.",
+        "..####.",
+        ".##.##.",
+        "##..##.",
+        "#######",
+        "....##.",
+        "...####",
+    ),
+    "5": (
+        "######",
+        "##....",
+        "#####.",
+        "....##",
+        "....##",
+        "##..##",
+        ".####.",
+    ),
+    "6": (
+        "..###.",
+        ".##...",
+        "##....",
+        "#####.",
+        "##..##",
+        "##..##",
+        ".####.",
+    ),
+    "7": (
+        "######",
+        "##..##",
+        "....##",
+        "...##.",
+        "..##..",
+        "..##..",
+        "..##..",
+    ),
+    "8": (
+        ".####.",
+        "##..##",
+        "##..##",
+        ".####.",
+        "##..##",
+        "##..##",
+        ".####.",
+    ),
+    "9": (
+        ".####.",
+        "##..##",
+        "##..##",
+        ".#####",
+        "....##",
+        "...##.",
+        ".###..",
+    ),
+}
+
+
+def read_omega_energy(frame: Frame):
+    """OCR the four-digit available OMEGA energy readout; return int or None."""
+    if frame is None:
+        return None
+    glyph_lookup = {bits: digit for digit, bits in OMEGA_DIGIT_GLYPHS.items()}
+    cols = [
+        x for x in range(24, 62)
+        if any(tuple(frame.rows[y][x * 3:x * 3 + 3]) == (85, 85, 85)
+               for y in range(281, 288))
+    ]
+    groups = []
+    for x in cols:
+        if groups and x == groups[-1][1] + 1:
+            groups[-1][1] = x
+        else:
+            groups.append([x, x])
+    if len(groups) != 4:
+        return None
+    digits = []
+    for x0, x1 in groups:
+        bits = tuple(
+            "".join("#" if tuple(frame.rows[y][x * 3:x * 3 + 3]) == (85, 85, 85)
+                    else "." for x in range(x0, x1 + 1))
+            for y in range(281, 288)
+        )
+        digit = glyph_lookup.get(bits)
+        if digit is None:
+            return None
+        digits.append(digit)
+    return int("".join(digits))
+
+
 def slow_click_events(t_ms: int, x: int, y: int, button: int = 1, hold: int = 180):
     """Click with a longer press window so parallel-load frame stalls do not
     skip the button-down state in the scripted mouse timeline."""
@@ -483,11 +613,30 @@ class Run:
         return fragment in self.text
 
 
+def remove_tree(path: Path):
+    """Delete a scenario directory, clearing Windows read-only attributes left
+    by read-only-target error tests so repeated runs can reuse the name."""
+    if not path.exists():
+        return
+
+    def onexc(func, p, exc):
+        try:
+            os.chmod(p, 0o666)
+        except OSError:
+            pass
+        try:
+            func(p)
+        except OSError:
+            pass
+
+    shutil.rmtree(path, onexc=onexc)
+
+
 def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
                  prepare=None):
     run_dir = ROOT / "work" / "playtest" / name
     if run_dir.exists():
-        shutil.rmtree(run_dir)
+        remove_tree(run_dir)
     (run_dir / "work").mkdir(parents=True)
     if prepare is not None:
         prepare(run_dir)
@@ -1711,7 +1860,61 @@ def scenario_snapshot_edges(args, verbose):
         c.note(f"collision/delete run: {run.run_dir / 'run.log'}")
         return c, run
 
-    subs = [run_cancel, run_number, run_delete]
+    def run_number_deep():
+        name = "snapshot_edges_number_deep"
+        sentinels = {
+            f"snap{i}.pcx": f"RECOMP-SNAP-DEEP-{i}-SENTINEL\n".encode()
+            for i in range(1, 6)
+        }
+
+        def prepare(run_dir):
+            for fname, payload in sentinels.items():
+                (run_dir / fname).write_bytes(payload)
+
+        run = base_run(
+            name, prepare,
+            click_events(5200, *SNAPSHOT_ONE),
+            [(3200, "base"), (4700, "dialog"), (10500, "after")],
+            14)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input("mouse 50,97 buttons=1"),
+               "File -> Snapshot drag was not delivered")
+        c.need(run.has_input(
+            f"mouse {SNAPSHOT_ONE[0]},{SNAPSHOT_ONE[1]} buttons=1"),
+            "Snapshot one-file click was not delivered")
+        f = {n: run.snap(n) for n in ("base", "dialog", "after")}
+        c.need(all(v is not None for v in f.values()),
+               "missing snapshot in deep Snapshot numbering flow")
+        if all(v is not None for v in f.values()):
+            d_dlg = diff_pixels(f["base"], f["dialog"], (0, 60, 640, 350))
+            d_ret = diff_pixels(f["dialog"], f["after"], (0, 60, 640, 350))
+            c.need(d_dlg > 5000, f"Snapshot dialog did not appear (diff {d_dlg})")
+            c.need(d_ret > 5000, f"Snapshot dialog did not close (diff {d_ret})")
+            c.note(f"deep numbering: dialog diff {d_dlg}; close diff {d_ret}")
+        for fname, payload in sentinels.items():
+            path = run.run_dir / fname
+            data = path.read_bytes() if path.is_file() else b""
+            c.need(data == payload,
+                   f"deep numbering modified/deleted sentinel {fname}")
+        snap6 = run.run_dir / "snap6.pcx"
+        c.need(snap6.is_file(), "deep numbering did not write snap6.pcx")
+        if snap6.is_file():
+            check_snap1_pcx(decode_pcx(snap6, full_pixels=True), c,
+                            "snap6.pcx (deep numbering)")
+        pcx_now = sorted(p.name for p in run.run_dir.glob("*.pcx"))
+        expected = [f"snap{i}.pcx" for i in range(1, 7)]
+        c.need(pcx_now == expected,
+               f"deep numbering produced unexpected PCX set: {pcx_now}")
+        c.need(not re.search(r"\[DOS\] delete ", run.text),
+               "deep numbering unexpectedly deleted a file")
+        c.need(bool(re.search(r"\[DOS\] create '[^']*snap6\.pcx' -> ok",
+                              run.text, re.I)),
+               "snap6.pcx creation was not logged")
+        c.note(f"deep numbering run: {run.run_dir / 'run.log'}")
+        return c, run
+
+    subs = [run_cancel, run_number, run_delete, run_number_deep]
     jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
     if jobs > 1:
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -2283,8 +2486,21 @@ def scenario_options_toggles(args, verbose):
         c.note(f"Options menu open diff {d_init}")
         c.need(d_init > 5000, f"Options menu did not open (diff {d_init})")
     def arrow_count(frame, label):
+        # The Options dropdown has a bright cyan fill; checked items draw a
+        # dark-blue (0,0,170) right-pointing arrow glyph (29 px) at x=224..230
+        # and unchecked items leave only cyan background (0 px).
         y = OPTIONS_TOGGLE_ARROW_Y[label]
-        return cyan_pixel_count(frame, (224, y - 5, 231, y + 6))
+        x0, y0, x1, y1 = clamp_box((224, y - 5, 231, y + 6),
+                                   frame.w, frame.h)
+        count = 0
+        for yy in range(y0, y1):
+            row = frame.rows[yy]
+            for xx in range(x0, x1):
+                i = xx * 3
+                r, g, b = row[i], row[i + 1], row[i + 2]
+                if r < 80 and g < 80 and 110 < b < 220:
+                    count += 1
+        return count
     if init is not None:
         for label, _, _ in OPTIONS_TOGGLE_ITEMS:
             n = arrow_count(init, label)
@@ -2674,7 +2890,89 @@ def scenario_write_error_paths(args, verbose):
                f"Snapshot directory collision produced unexpected PCX files: {pcx_files}")
         return c, run
 
-    subs = [run_save_error, run_snapshot_collision]
+    def run_save_readonly():
+        name = "write_error_save_readonly"
+        sentinel = b"RECOMP-READONLY-ALT-PLA-SENTINEL\n"
+        keys = keys_script([
+            (1200, KEY_ENTER), (2400, KEY_ENTER),
+            (15600, "1e61"), (15900, "266c"), (16200, "1474"),
+        ])
+        mouse = new_world_flow_mouse()
+        mouse.extend(slow_drag_events(13300, 10, 8, *FILE_SAVE_AS))
+        mouse.append("14200:600:340:0")
+        mouse.extend(slow_click_events(15000, *SAVE_AS_DIALOG_NAME))
+        mouse.append("16500:600:340:0")
+        mouse.extend(slow_click_events(17600, *SAVE_AS_DIALOG_SAVE))
+        mouse.append("18300:600:340:0")
+        # A read-only existing target fails open/create directly (no OVERWRITE
+        # prompt) and shows the guest "No such file or directory" error modal.
+        mouse.extend(slow_click_events(19800, *SAVE_ERROR_CONTINUE))
+        mouse.append("20500:600:340:0")
+        snaps = [(13200, "base"), (14700, "dialog"), (17000, "typed"),
+                 (19000, "error"), (21400, "continued")]
+
+        def prepare(run_dir):
+            path = run_dir / "alt.pla"
+            path.write_bytes(sentinel)
+            os.chmod(path, 0o444)
+
+        run = run_scenario(name, keys, mouse_script(mouse),
+                           snaps_script(snaps), 23, args.exe, args.game_dir,
+                           prepare=prepare)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        for frag in (
+            "mouse 50,69 buttons=1", "mouse 300,62 buttons=1",
+            "key 1E61", "key 266C", "key 1474",
+            "mouse 385,174 buttons=1",
+            f"mouse {SAVE_ERROR_CONTINUE[0]},{SAVE_ERROR_CONTINUE[1]} buttons=1",
+        ):
+            c.need(run.has_input(frag),
+                   f"Save As read-only error input not delivered: {frag}")
+        f = {n: run.snap(n) for n in
+             ("base", "dialog", "typed", "error", "continued")}
+        c.need(all(v is not None for v in f.values()),
+               "missing Save As read-only snapshots: " +
+               ", ".join(n for n, v in f.items() if v is None))
+        if all(v is not None for v in f.values()):
+            d_dlg = diff_pixels(f["base"], f["dialog"], (0, 60, 640, 350))
+            d_type = diff_pixels(f["dialog"], f["typed"], (0, 60, 640, 350))
+            d_err = diff_pixels(f["typed"], f["error"], (0, 60, 640, 350))
+            d_cont = diff_pixels(f["error"], f["continued"], (0, 60, 640, 350))
+            c.note(f"Save read-only flow: dialog diff {d_dlg}; typed diff "
+                   f"{d_type}; error modal diff {d_err}; Continue close diff "
+                   f"{d_cont}")
+            c.need(d_dlg > 5000, f"Save As dialog did not appear (diff {d_dlg})")
+            c.need(d_type > 20, f"typing alt had no visible effect (diff {d_type})")
+            c.need(d_err > 5000,
+                   f"Save As read-only error modal did not appear (diff {d_err})")
+            c.need(d_cont > 5000,
+                   f"Save As read-only Continue did not close modal (diff {d_cont})")
+        c.need(bool(re.search(r"\[DOS\] open '[^']*alt\.pla' mode=2 -> fail",
+                              run.text, re.I)),
+               "Save As read-only write-open failure was not logged")
+        c.need(bool(re.search(r"\[DOS\] create '[^']*alt\.pla' -> fail",
+                              run.text, re.I)),
+               "Save As read-only create failure was not logged")
+        c.need(not re.search(r"\[DOS\] (?:create|delete) '[^']*alt\.pla' -> ok",
+                             run.text, re.I),
+               "Save As read-only collision unexpectedly created/deleted alt.pla")
+        c.need(not re.search(r"\[DOS\] open '[^']*alt\.pla' mode=2 -> ok",
+                             run.text, re.I),
+               "Save As read-only unexpectedly opened alt.pla for write")
+        alt_path = run.run_dir / "alt.pla"
+        data = alt_path.read_bytes() if alt_path.is_file() else b""
+        c.need(data == sentinel,
+               "Save As read-only error flow modified/deleted alt.pla")
+        c.need(alt_path.is_file() and
+               not (alt_path.stat().st_mode & stat.S_IWRITE),
+               "prepared read-only alt.pla lost its read-only attribute")
+        pla_files = sorted(p.name for p in run.run_dir.glob("*.pla") if p.is_file())
+        c.need(pla_files == ["alt.pla"],
+               f"Save As read-only flow produced unexpected planet files: {pla_files}")
+        return c, run
+
+    subs = [run_save_error, run_snapshot_collision, run_save_readonly]
     jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
     if jobs > 1:
         with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
@@ -2688,50 +2986,450 @@ def scenario_write_error_paths(args, verbose):
 
 
 def scenario_long_simulation(args, verbose):
-    """Let a random-world simulation run unpaused for ~22 s and verify the
-    clock/map keep advancing across checkpoints (evolution event notices may
-    later freeze the map behind their modal; earlier checkpoints must still
-    show progression) with no guest errors or dispatch misses."""
+    """Run a random-world simulation unpaused past its first evolution notice
+    modal, dismiss notices with Enter, and verify both pre-notice and
+    post-dismissal clock/map progression continues cleanly across multiple
+    checkpoints with no guest errors or dispatch misses."""
     name = "long_simulation"
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    enter_times = [24000, 27000, 30000, 33000, 36000, 39000]
+    keys = keys_script(
+        [(1200, KEY_ENTER), (2400, KEY_ENTER)] +
+        [(ms, KEY_ENTER) for ms in enter_times])
     mouse = new_world_flow_mouse(pause_ms=None)
-    times = [13000, 14500, 16000, 17500, 19000, 20500, 22000]
-    snaps = [(3300, "base")] + [(ms, f"s{i}") for i, ms in enumerate(times)]
+    pre_times = [13000, 14500, 16000, 17500, 19000, 20500, 22000, 23500]
+    post_times = [25000, 26500, 28000, 29500, 31000, 32500, 34000, 35500,
+                  37000, 38500, 40000]
+    snaps = (
+        [(3300, "base")] +
+        [(ms, f"s{i}") for i, ms in enumerate(pre_times)] +
+        [(ms, f"p{i}") for i, ms in enumerate(post_times)]
+    )
     run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
-                       24, args.exe, args.game_dir)
+                       42, args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
+    c.need(run.text.count("[INPUT] key 1C0D") >= 2 + len(enter_times),
+           "evolution-notice dismiss Enter keys were not all delivered")
     base = run.snap("base")
-    frames = [run.snap(f"s{i}") for i in range(len(times))]
-    c.need(base is not None and all(f is not None for f in frames),
+    pre = [run.snap(f"s{i}") for i in range(len(pre_times))]
+    post = [run.snap(f"p{i}") for i in range(len(post_times))]
+    c.need(base is not None and all(f is not None for f in pre) and
+           all(f is not None for f in post),
            "missing long_simulation snapshots")
-    if base is not None and frames[0] is not None:
-        d0 = diff_pixels(base, frames[0], (0, 60, 640, 350))
-        colors, nonblack = frames[0].stats()
+    if base is not None and pre[0] is not None:
+        d0 = diff_pixels(base, pre[0], (0, 60, 640, 350))
+        colors, nonblack = pre[0].stats()
         c.note(f"no-game->simulation diff {d0}; colours={colors} nonblack={nonblack}")
         c.need(d0 > 5000, f"simulation did not start (diff {d0})")
         c.need(colors >= 8, f"simulation frame has too few colours ({colors})")
-    if all(f is not None for f in frames):
-        title_box = (90, 32, 415, 52)
-        advancing = 0
-        for i in range(len(frames) - 1):
-            body_d = diff_pixels(frames[i], frames[i + 1], (0, 60, 640, 350))
-            title_d = diff_pixels(frames[i], frames[i + 1], title_box)
-            c.note(f"long run {times[i]}->{times[i + 1]} ms: body_diff={body_d:6d} "
-                   f"clock_text_diff={title_d:4d}")
+    title_box = (90, 32, 415, 52)
+    if all(f is not None for f in pre):
+        pre_body = []
+        pre_adv = 0
+        for i in range(len(pre) - 1):
+            body_d = diff_pixels(pre[i], pre[i + 1], (0, 60, 640, 350))
+            title_d = diff_pixels(pre[i], pre[i + 1], title_box)
+            pre_body.append(body_d)
+            c.note(f"long pre  {pre_times[i]}->{pre_times[i + 1]} ms: "
+                   f"body_diff={body_d:6d} clock_text_diff={title_d:4d}")
             if body_d > 1000 and title_d > 20:
-                advancing += 1
-        c.need(advancing >= 3,
-               f"simulation clock/map did not advance across enough checkpoints ({advancing}/6)")
-        total_d = diff_pixels(frames[0], frames[-1], (0, 60, 640, 350))
-        c.note(f"long run first->last diff {total_d}")
+                pre_adv += 1
+        c.need(pre_adv >= 3,
+               f"pre-notice simulation did not advance enough ({pre_adv}/{len(pre) - 1})")
+        # Before the first Enter dismissal at 24 s, an evolution notice modal
+        # freezes the map: at least one of the last three pre-Enter intervals
+        # must be an exact frozen frame while the simulation is unpaused.
+        frozen_pre = sum(1 for d in pre_body[5:] if d < 200)
+        c.note(f"pre-notice frozen intervals: {frozen_pre}")
+        c.need(frozen_pre >= 1,
+               "evolution notice modal did not freeze the map before dismissal")
+    if all(f is not None for f in post):
+        post_adv = 0
+        post_hashes = []
+        for i in range(len(post) - 1):
+            body_d = diff_pixels(post[i], post[i + 1], (0, 60, 640, 350))
+            title_d = diff_pixels(post[i], post[i + 1], title_box)
+            post_hashes.append(post[i].region_hash((0, 60, 640, 350)))
+            c.note(f"long post {post_times[i]}->{post_times[i + 1]} ms: "
+                   f"body_diff={body_d:6d} clock_text_diff={title_d:4d}")
+            if body_d > 1000 and title_d > 20:
+                post_adv += 1
+        post_hashes.append(post[-1].region_hash((0, 60, 640, 350)))
+        c.need(post_adv >= 6,
+               f"post-notice simulation did not keep advancing after dismissals "
+               f"({post_adv}/{len(post) - 1})")
+        c.need(len(set(post_hashes)) >= 7,
+               f"post-notice checkpoints not distinct enough "
+               f"({len(set(post_hashes))}/{len(post_hashes)})")
+        total_d = diff_pixels(post[0], post[-1], (0, 60, 640, 350))
+        c.note(f"post-notice first->last diff {total_d}; "
+               f"distinct={len(set(post_hashes))}/{len(post_hashes)}")
         c.need(total_d > 10000,
-               f"simulation state did not change enough over the long run (diff {total_d})")
+               f"post-notice simulation state barely changed (diff {total_d})")
     ticks = timer_tick_count(run)
     c.note(f"guest timer IRQ handler dispatches: {ticks}")
-    c.need(ticks >= 100,
+    c.need(ticks >= 250,
            f"guest timer handler ran too few times over long run ({ticks})")
     return c, run
+
+
+def scenario_energy_controls(args, verbose):
+    """Exercise the Civilization Model vertical slider as an OMEGA-spending
+    control: each click moves the slider thumb and deducts 30 energy from the
+    readout (verified by OCR: 5000 -> 4970 -> 4940 -> 4910 -> 4880); cycle all
+    four model diagrams with NEXT and return to Civilization; close the model;
+    unpause with Speed -> Moderate and verify simulation progression plus
+    energy regeneration."""
+    name = "energy_controls"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = new_world_flow_mouse()
+    snaps = [(13200, "base")]
+    mouse.extend(slow_drag_events(13500, *MODELS_TITLE, 150, 70))
+    mouse.append("14400:600:340:0")
+    snaps.append((15000, "civ"))
+    t = 16000
+    slider_ys = [115, 115 + 30, 115 + 60, 195]
+    slider_labels = []
+    for idx, y in enumerate(slider_ys, 1):
+        label = f"sl{idx}"
+        slider_labels.append(label)
+        mouse.extend(slow_click_events(t, 573, y))
+        mouse.append(f"{t + 450}:600:340:0")
+        snaps.append((t + 900, label))
+        t += 1300
+    next_labels = []
+    for idx in range(1, 5):
+        label = f"next{idx}"
+        next_labels.append(label)
+        mouse.extend(slow_click_events(t, 573, 72))
+        mouse.append(f"{t + 450}:600:340:0")
+        snaps.append((t + 900, label))
+        t += 1300
+    mouse.extend(slow_click_events(t, 292, 61))
+    mouse.append(f"{t + 450}:600:340:0")
+    snaps.append((t + 900, "closed"))
+    t += 1300
+    mouse.extend(slow_drag_events(t, *SPEED_TITLE, *SPEED_ITEMS["moderate"]))
+    mouse.append(f"{t + 900}:600:340:0")
+    t += 1000
+    run_labels = []
+    for label, delay in (("run0", 1800), ("run1", 2000), ("run2", 2000)):
+        run_labels.append(label)
+        snaps.append((t + delay, label))
+        t += delay
+    run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                       int(t / 1000) + 2, args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    for frag in ("mouse 150,70 buttons=1", "mouse 292,61 buttons=1",
+                 "mouse 400,42 buttons=1"):
+        c.need(run.has_input(frag),
+               f"energy scenario input not delivered: {frag}")
+    for y in slider_ys:
+        c.need(run.has_input(f"mouse 573,{y} buttons=1"),
+               f"slider click at y={y} not delivered")
+    c.need(run.text.count("mouse 573,72 buttons=1") >= 4,
+           "four model NEXT clicks were not delivered")
+    names = (["base", "civ"] + slider_labels + next_labels +
+             ["closed"] + run_labels)
+    frames = {n: run.snap(n) for n in names}
+    c.need(all(f is not None for f in frames.values()),
+           "missing energy snapshot: " +
+           ", ".join(n for n, f in frames.items() if f is None))
+    if not all(f is not None for f in frames.values()):
+        return c, run
+    c.note(f"base OMEGA energy {read_omega_energy(frames['base'])}")
+    c.need(read_omega_energy(frames["base"]) == 5000,
+           f"unexpected starting OMEGA energy "
+           f"{read_omega_energy(frames['base'])}")
+    d_civ = diff_pixels(frames["base"], frames["civ"], (0, 60, 640, 350))
+    c.note(f"Civilization Model open diff {d_civ}")
+    c.need(d_civ > 5000, f"Civilization Model did not open (diff {d_civ})")
+    prev = frames["civ"]
+    expected_energy = 5000
+    window_hashes = [prev.region_hash((285, 60, 600, 215))]
+    for idx, (label, y) in enumerate(zip(slider_labels, slider_ys), 1):
+        cur = frames[label]
+        d_win = diff_pixels(prev, cur, (285, 60, 600, 215))
+        d_readout = diff_pixels(prev, cur, (15, 278, 63, 293))
+        expected_energy -= 30
+        got = read_omega_energy(cur)
+        c.note(f"slider click {idx} y={y}: window_diff={d_win} readout_diff="
+               f"{d_readout} energy={got} (expected {expected_energy})")
+        c.need(d_win > 100,
+               f"slider click {idx} did not move model slider (diff {d_win})")
+        c.need(d_readout > 10,
+               f"slider click {idx} did not update OMEGA readout (diff {d_readout})")
+        c.need(got == expected_energy,
+               f"slider click {idx} energy expected {expected_energy}, got {got}")
+        window_hashes.append(cur.region_hash((285, 60, 600, 215)))
+        prev = cur
+    c.need(len(set(window_hashes)) == len(window_hashes),
+           f"model slider positions not all distinct "
+           f"({len(set(window_hashes))}/{len(window_hashes)})")
+    prev = frames[slider_labels[-1]]
+    next_hashes = []
+    for label in next_labels:
+        cur = frames[label]
+        d_model = diff_pixels(prev, cur, (0, 60, 640, 350))
+        hs = cur.region_hash((285, 60, 600, 215))
+        next_hashes.append(hs)
+        c.note(f"model NEXT {label}: diff={d_model} hash={hs[:10]}")
+        c.need(d_model > 5000,
+               f"model NEXT {label} did not switch diagram (diff {d_model})")
+        prev = cur
+    c.need(len(set(window_hashes[-1:] + next_hashes[:3])) == 4,
+           "NEXT did not cycle through four distinct model diagrams")
+    c.need(diff_pixels(frames[slider_labels[-1]], frames["next4"],
+                       (0, 60, 640, 350)) <= 20,
+           "NEXT x4 did not return to the Civilization Model state")
+    d_close = diff_pixels(frames["next4"], frames["closed"],
+                          (0, 60, 640, 350))
+    c.note(f"model close diff {d_close}; closed energy "
+           f"{read_omega_energy(frames['closed'])}")
+    c.need(d_close > 20000, f"model window did not close (diff {d_close})")
+    c.need(read_omega_energy(frames["closed"]) == expected_energy,
+           "model close changed the OMEGA energy readout")
+    # Paused-speed check: after unpausing, energy regenerates and the
+    # simulation clock/map keep advancing across the three checkpoints.
+    energies = []
+    run_hashes = []
+    for label in run_labels:
+        energy = read_omega_energy(frames[label])
+        energies.append(energy)
+        run_hashes.append(frames[label].region_hash((0, 60, 640, 350)))
+    c.note(f"running energy readouts: {energies}")
+    c.need(all(e is not None for e in energies),
+           f"could not OCR running OMEGA readouts: {energies}")
+    if all(e is not None for e in energies):
+        c.need(energies[0] >= expected_energy,
+               f"OMEGA energy dropped after unpausing ({energies})")
+        c.need(energies[2] > energies[0],
+               f"OMEGA energy did not regenerate while running ({energies})")
+        c.need(energies[2] - expected_energy >= 2,
+               f"OMEGA energy regenerated too slowly ({energies}, "
+               f"baseline {expected_energy})")
+        c.need(energies[0] <= energies[1] <= energies[2],
+               f"OMEGA energy readout went backwards while running ({energies})")
+    advances = 0
+    for a, b in zip(run_labels, run_labels[1:]):
+        body_d = diff_pixels(frames[a], frames[b], (0, 60, 640, 350))
+        title_d = diff_pixels(frames[a], frames[b], (90, 32, 415, 52))
+        c.note(f"running {a}->{b}: body_diff={body_d} clock_text_diff={title_d}")
+        if body_d > 500 and title_d > 10:
+            advances += 1
+    c.need(advances >= 1,
+           "simulation did not visibly advance after unpausing")
+    c.need(len(set(run_hashes)) == len(run_hashes),
+           f"running checkpoints not distinct ({len(set(run_hashes))}/3)")
+    c.need(timer_tick_count(run) >= 100,
+           f"guest timer handler ran too few times ({timer_tick_count(run)})")
+    return c, run
+
+
+def scenario_climate_layers(args, verbose):
+    """Deeper data-layer/climate toggle coverage in two parallel paused-world
+    subruns: (a) random world — climate buttons are exclusive toggles while
+    data-layer buttons combine independently, with exact round-trips when
+    toggled back off; (b) Earth Modern — Life/Cities/Events/Biomes/Oceans/Heat
+    layers draw distinct data-map states/redraws on a living world."""
+    merged = Checker("climate_layers", verbose)
+
+    def click_list_check(c, run, clicks):
+        counts = {}
+        for _label, x, y in clicks:
+            counts[(x, y)] = counts.get((x, y), 0) + 1
+        for (x, y), n in counts.items():
+            got = run.text.count(f"[INPUT] mouse {x},{y} buttons=1")
+            c.need(got >= n,
+                   f"click ({x},{y}) delivered {got}/{n} times")
+
+    def run_random():
+        name = "climate_layers_random"
+        keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+        mouse = new_world_flow_mouse()
+        snaps = [(13200, "base")]
+        t = 14200
+        clicks = [
+            ("raise_h", 37, 208), ("heat", 37, 208),
+            ("heat_oceans", 37, 144), ("rain_oceans", 37, 220),
+            ("oceans_off", 37, 144), ("rain_off", 37, 220),
+            ("biomes", 37, 157), ("cities", 37, 170),
+            ("biomes_off", 37, 157), ("cities_off", 37, 170),
+        ]
+        for label, x, y in clicks:
+            mouse.extend(slow_click_events(t, x, y))
+            mouse.append(f"{t + 450}:600:340:0")
+            snaps.append((t + 900, label))
+            t += 1300
+        run = run_scenario(name, keys, mouse_script(mouse),
+                           snaps_script(snaps), int(t / 1000) + 2,
+                           args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        click_list_check(c, run, clicks)
+        names = ["base"] + [label for label, _, _ in clicks]
+        f = {n: run.snap(n) for n in names}
+        c.need(all(v is not None for v in f.values()),
+               "missing climate_layers random snapshots: " +
+               ", ".join(n for n, v in f.items() if v is None))
+        if not all(v is not None for v in f.values()):
+            return c, run
+
+        def body(a, b):
+            return diff_pixels(f[a], f[b], (0, 60, 640, 350))
+
+        def map_region(a, b):
+            return diff_pixels(f[a], f[b], (90, 60, 416, 290))
+
+        pairs = [
+            ("base", "raise_h", 20000, "global data view raise"),
+            ("raise_h", "heat", 5000, "Heat layer select"),
+            ("heat", "heat_oceans", 300, "Oceans data layer add"),
+            ("heat_oceans", "rain_oceans", 5000,
+             "Rainfall replacing Heat (climate exclusive)"),
+            ("rain_oceans", "oceans_off", 300, "Oceans data layer remove"),
+            ("oceans_off", "rain_off", 1000, "Rainfall active toggle off"),
+            ("rain_off", "biomes", 200, "Biomes data layer add"),
+            ("biomes", "cities", 200, "Cities data layer add"),
+            ("cities", "biomes_off", 200, "Biomes data layer remove"),
+            ("biomes_off", "cities_off", 200, "Cities data layer remove"),
+        ]
+        for a, b, minimum, label in pairs:
+            d = body(a, b)
+            c.note(f"random {label}: diff {d}")
+            c.need(d > minimum,
+                   f"random {label} had no expected effect (diff {d} <= {minimum})")
+        c.need(diff_pixels(f["rain_oceans"], f["oceans_off"],
+                           (90, 60, 416, 290)) == 0,
+               "removing Oceans changed the Rainfall map pixels")
+        c.need(diff_pixels(f["heat"], f["heat_oceans"],
+                           (90, 60, 416, 290)) == 0,
+               "adding Oceans changed the Heat map pixels")
+        c.need(body("raise_h", "rain_off") == 0,
+               "turning Rainfall back off did not restore the raised data view")
+        c.need(body("raise_h", "cities_off") == 0,
+               "toggling Biomes and Cities back off did not restore the raised view")
+        hashes = [f[n].region_hash((0, 60, 640, 350))
+                  for n in ("base", "raise_h", "heat", "heat_oceans",
+                            "rain_oceans", "oceans_off", "biomes", "cities",
+                            "biomes_off")]
+        c.note(f"random distinct states: {len(set(hashes))}/{len(hashes)}")
+        c.need(len(set(hashes)) >= 8,
+               f"random layer states not distinct enough "
+               f"({len(set(hashes))}/{len(hashes)})")
+        return c, run
+
+    def run_earth():
+        name = "climate_layers_earth"
+        keys = keys_script([
+            (1200, KEY_ENTER), (2400, KEY_ENTER), (8200, KEY_ENTER),
+        ])
+        mouse = ["0:600:340:0"]
+        mouse.extend(drag_events(3200, 10, 8, *FILE_NEW_PLANET))
+        mouse.extend(click_events(5000, *DLG_CONTINUE))
+        mouse.extend(click_events(6100, 373, 158))  # Earth Modern
+        mouse.extend(slow_drag_events(10200, *SPEED_TITLE,
+                                      *SPEED_ITEMS["pause"]))
+        mouse.append("11200:600:340:0")
+        snaps = [(11800, "base"), (13000, "base2")]
+        t = 14000
+        clicks = [
+            ("raise_life", 37, 183), ("life", 37, 183),
+            ("cities", 37, 170), ("events", 37, 195),
+            ("biomes", 37, 157), ("oceans", 37, 144),
+            ("heat", 37, 208), ("life_off", 37, 183),
+        ]
+        for label, x, y in clicks:
+            mouse.extend(slow_click_events(t, x, y))
+            mouse.append(f"{t + 450}:600:340:0")
+            snaps.append((t + 900, label))
+            t += 1300
+        run = run_scenario(name, keys, mouse_script(mouse),
+                           snaps_script(snaps), int(t / 1000) + 2,
+                           args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.text.count("[INPUT] key 1C0D") >= 3,
+               "Earth Modern scenario Help Enter was not delivered")
+        c.need(run.has_input("mouse 373,158 buttons=1"),
+               "Earth Modern scenario click was not delivered")
+        c.need(run.has_input("mouse 400,70 buttons=1"),
+               "Speed -> Pause selection was not delivered")
+        click_list_check(c, run, clicks)
+        names = ["base", "base2"] + [label for label, _, _ in clicks]
+        f = {n: run.snap(n) for n in names}
+        c.need(all(v is not None for v in f.values()),
+               "missing climate_layers Earth snapshots: " +
+               ", ".join(n for n, v in f.items() if v is None))
+        if not all(v is not None for v in f.values()):
+            return c, run
+        idle = diff_pixels(f["base"], f["base2"], (0, 60, 640, 350))
+        c.note(f"Earth Modern paused idle diff {idle}")
+        c.need(idle == 0, f"Earth Modern simulation did not stay paused (diff {idle})")
+
+        def body(a, b):
+            return diff_pixels(f[a], f[b], (0, 60, 640, 350))
+
+        def map_region(a, b):
+            return diff_pixels(f[a], f[b], (90, 60, 416, 290))
+
+        pairs = [
+            ("base", "raise_life", 20000, "global data view raise"),
+            ("raise_life", "life", 2000, "Life layer map redraw"),
+            ("life", "cities", 500, "Cities layer map redraw"),
+            ("cities", "events", 200, "Events layer button/state toggle"),
+            ("events", "biomes", 5000, "Biomes layer map redraw"),
+            ("biomes", "oceans", 10000, "Oceans layer map redraw"),
+            ("oceans", "heat", 3000, "Heat layer map redraw"),
+            ("heat", "life_off", 1000, "Life layer toggle off redraw"),
+        ]
+        for a, b, minimum, label in pairs:
+            d = body(a, b)
+            md = map_region(a, b)
+            c.note(f"Earth {label}: body_diff {d}, map_diff {md}")
+            c.need(d > minimum,
+                   f"Earth {label} had no expected effect (diff {d} <= {minimum})")
+            if label != "Events layer button/state toggle":
+                c.need(md > 300,
+                       f"Earth {label} did not redraw map region (diff {md})")
+        for a, b, min_map, label in (
+            ("raise_life", "life", 1500, "Life"),
+            ("life", "cities", 300, "Cities"),
+            ("events", "biomes", 3000, "Biomes"),
+            ("biomes", "oceans", 5000, "Oceans"),
+            ("oceans", "heat", 3000, "Heat"),
+            ("heat", "life_off", 1000, "Life off"),
+        ):
+            md = map_region(a, b)
+            c.need(md > min_map,
+                   f"Earth {label} map region diff too small ({md} <= {min_map})")
+        body_hashes = [f[n].region_hash((0, 60, 640, 350))
+                       for n in names if n != "base2"]
+        map_hashes = [f[n].region_hash((90, 60, 416, 290))
+                      for n in names if n != "base2"]
+        c.note(f"Earth distinct body states {len(set(body_hashes))}/"
+               f"{len(body_hashes)}, map states {len(set(map_hashes))}/"
+               f"{len(map_hashes)}")
+        c.need(len(set(body_hashes)) == len(body_hashes),
+               f"Earth layer states not all distinct "
+               f"({len(set(body_hashes))}/{len(body_hashes)})")
+        c.need(len(set(map_hashes)) >= 7,
+               f"Earth data-map states not distinct enough "
+               f"({len(set(map_hashes))}/{len(map_hashes)})")
+        return c, run
+
+    subs = [run_random, run_earth]
+    jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
+    if jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda fn: fn(), subs))
+    else:
+        results = [fn() for fn in subs]
+    for c, _run in results:
+        merged.failures.extend(c.failures)
+        merged.notes.extend(c.notes)
+    return merged, results[0][1]
 
 
 SCENARIOS = {
@@ -2763,6 +3461,8 @@ SCENARIOS = {
     "tool_palettes": scenario_tool_palettes,
     "write_error_paths": scenario_write_error_paths,
     "long_simulation": scenario_long_simulation,
+    "energy_controls": scenario_energy_controls,
+    "climate_layers": scenario_climate_layers,
 }
 
 

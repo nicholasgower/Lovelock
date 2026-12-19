@@ -21,23 +21,29 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (28-scenario parallel playtest suite, all passing in
-  ~87-91 s with 8 workers):**
+- **UI / gameplay flows (30-scenario parallel playtest suite, all passing in
+  ~98 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
   Planet, Save As (`alt.pla`), Save As Cancel/OVERWRITE No/Yes (`save_as_edges`),
   Load Planet, PCX Snapshot one/four plus Cancel/auto-number/collision-delete
-  (`snapshot_edges`), in-game left-panel/tool control sweep, clean File -> Quit
-  exit 0, plus deeper coverage: Models diagrams and Civilization energy-row
-  selection (`model_views`), Gaia/Report/Tutorial/Glossary open/close
+  and deep numbering through `snap6` (`snapshot_edges`), in-game left-panel/
+  tool control sweep, clean File -> Quit exit 0, plus deeper coverage: Models
+  diagrams, Civilization energy-row selection, NEXT four-diagram cycling,
+  model close and vertical-slider OMEGA spending/regeneration with OCR readout
+  (`model_views`, `energy_controls`), Gaia/Report/Tutorial/Glossary open/close
   (`window_views`), History graph with all 15 categories (`history_graph`),
   Biomes/Life-Forms/Technology ratio graphs (`graph_views`), five Options
   toggle arrows + Compress Edit Screen + cwd `simearth.win` save
   (`options_toggles`), Relative/Absolute Date and Slow/Moderate/Fast/Pause
   progression (`speed_dates`), all terrain/disaster palette rows plus
   Earthquake direction submenu (`tool_palettes`), Save As directory-collision
-  error modal and Snapshot directory-collision skip (`write_error_paths`), and
-  a 22 s simulation progression run (`long_simulation`).
+  and read-only-target error modals plus Snapshot directory-collision skip
+  (`write_error_paths`), climate/data-layer combinations with exact round-trip
+  toggles and Earth Modern Life/Cities/Events/Biomes/Oceans/Heat data maps
+  (`climate_layers`), and a 42 s simulation run that dismisses evolution
+  notice modals with Enter and verifies post-dismissal progression
+  (`long_simulation`).
 - **Copy protection:** public Appendix C Venus/Earth/Mars fact table embedded
   in `runtime16.c`; auto-fills the guest answer at the `fn_261CC` comparison,
   so empty Continue works on pre-patched and unmodified EXE copies.
@@ -73,7 +79,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (28 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py` (30 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
   `test_lift_tables.py`, `check_symbols.py` (after lift; `--selftest`
@@ -98,15 +104,18 @@ showed the "no-op" left controls are expected on the no-game screen).
 - Deeper gameplay effects beyond the scripted controls: actual terrain/
   civilization map painting (selecting a terrain brush and clicking the map
   currently aborts the host with a stack overflow `0xC00000FD`, no dispatch
-  miss logged), `Graphs -> Air Sample` (log dispatch misses/stack overflows),
-  changing energy bar values/OMEGA spending, detailed climate/biology/
-  civilization simulation effects, Save As disk-full/permission write errors
-  and snapshot numbering beyond `snap2`, dismissing evolution notice modals/
-  post-event long-run gameplay, non-US/shifted keyboard layouts, and DPI-aware
-  window sizing.  (Save As Cancel/OVERWRITE No/Yes, Save As directory-collision
-  error modal, and Snapshot Cancel/auto-number/collision-delete/directory-
-  collision skip are now scripted in `playtest.py`; guest-initiated delete
-  isolation is scripted in `error_config_test.py`.)
+  miss logged; worker-owned), `Graphs -> Air Sample` (log dispatch misses/
+  stack overflows; worker-owned), detailed quantitative climate/biology/
+  civilization simulation effects beyond data-layer rendering/state toggles
+  and model slider energy spend/regeneration readouts, Save As disk-full/
+  arbitrary permission write errors, snapshot numbering past `snap6`/100+
+  wrap, non-US/shifted keyboard layouts, and DPI-aware window sizing.
+  (Save As Cancel/OVERWRITE No/Yes, Save As directory-collision and read-only
+  target error modals, Snapshot Cancel/auto-number/collision-delete/directory-
+  collision skip/deep `snap6` numbering, climate/data-layer combinations,
+  OMEGA spending/regeneration, and evolution-notice dismissal/post-event long
+  runs are now scripted in `playtest.py`; guest-initiated delete isolation is
+  scripted in `error_config_test.py`.)
 - Interrupts are cooperative on the main thread (function entries and loop
   back-edges, not a separate preemptive CPU thread); instruction-level latency
   still differs from DOSBox.
