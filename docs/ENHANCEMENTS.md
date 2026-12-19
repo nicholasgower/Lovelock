@@ -250,8 +250,8 @@ covering default-off inertness, spec parsing, every event-kind
 registration/typed payload, real DOS/BIOS/input/audio/timer boundaries,
 generated-metadata guest observation, `RECOMP_ENTER` body override, mute-focus
 state preservation and guest-trace custom symbol lists; the current suite
-total is 745 game-free checks (660 at this workstream's intermediate point,
-739 after the keymap work, 745 after the tail-trampoline additions).
+total is 749 game-free checks (660 at this workstream's intermediate point,
+739 after the keymap work, 745 after the tail-trampoline additions, 749 after dynamic INT stack-thunk checks).
 `tools/enhancements_test.py` covers 17 cases: help/CLI/prefs/env validation
 before boot, default-off boot with no `[ENH]` plus valid 640x350 snapshot,
 `guest-trace` enabled via env with named entries and `[ENH] fire` lines,

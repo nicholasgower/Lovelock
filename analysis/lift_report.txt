@@ -855,8 +855,19 @@ promoted ovl01 dispatch miss 2B24A..2B3F2
 promoted ovl01 dispatch miss 2B4B2..2B63B
 promoted ovl01 dispatch miss 2AEBC..2AED4
 ovl01 GR.OVL    seg=2AD2 code=0x13e0 entries=44 (prologue=18, forced=19, thunk=3)
-ovl02 GR.OVL    seg=2AD2 code=0x0a80 entries=22 (prologue=14, forced=7, thunk=1)
-ovl03 GR.OVL    seg=2AD2 code=0x0fe0 entries=28 (prologue=16, forced=11, thunk=1)
+promoted ovl02 dispatch miss 2ADC0..2ADDD
+promoted ovl02 dispatch miss 2B3DF..2B542
+promoted ovl02 dispatch miss 2B2A8..2B3DF
+promoted ovl02 dispatch miss 2AED6..2AFD7
+promoted ovl02 dispatch miss 2ADA3..2ADC0
+ovl02 GR.OVL    seg=2AD2 code=0x0a80 entries=27 (prologue=14, forced=7, thunk=1)
+promoted ovl03 dispatch miss 2AD7E..2AD89
+promoted ovl03 dispatch miss 2ADA6..2ADC3
+promoted ovl03 dispatch miss 2B4FE..2B65E
+promoted ovl03 dispatch miss 2B6E7..2B887
+promoted ovl03 dispatch miss 2AF8E..2B166
+promoted ovl03 dispatch miss 2AD89..2ADA6
+ovl03 GR.OVL    seg=2AD2 code=0x0fe0 entries=34 (prologue=16, forced=11, thunk=1)
 ovl04 GLOBE.OVL seg=2C6A code=0x0df0 entries=5 (prologue=0, forced=1, thunk=4)
 ovl05 GLOBE.OVL seg=2C6A code=0x0df0 entries=5 (prologue=0, forced=1, thunk=4)
 ovl06 GLOBE.OVL seg=2C6A code=0x0cc0 entries=4 (prologue=0, forced=1, thunk=3)
@@ -915,7 +926,7 @@ ovl00 GR.OVL SMC sites: 9 (0x2B003, 0x2B06A, 0x2B0B4, 0x2B8F1, 0x2B914, 0x2B930,
 ovl01 GR.OVL SMC sites: 27 (0x2B06B, 0x2B0B1, 0x2B0EF, 0x2B392, 0x2B399, 0x2B3BB, 0x2B3C2, 0x2B3D8, 0x2B3DF, 0x2B44F, 0x2B456, 0x2B479, 0x2B480, 0x2B499, 0x2B4A0, 0x2B654, 0x2B673, 0x2B681, 0x2B6E3, 0x2B703, 0x2B714, 0x2BA3F, 0x2BA5A, 0x2BA70, 0x2BB47, 0x2BBB5, 0x2BC11)
 ovl02 GR.OVL SMC sites: 7 (0x2B079, 0x2B363, 0x2B373, 0x2B393, 0x2B4AB, 0x2B4C4, 0x2B4F5)
 ovl03 GR.OVL SMC sites: 15 (0x2B222, 0x2B259, 0x2B283, 0x2B624, 0x2B640, 0x2B64E, 0x2B6AE, 0x2B6C9, 0x2B6D7, 0x2B8B4, 0x2B8DA, 0x2B8F5, 0x2B9AF, 0x2B9D8, 0x2B9F2)
-lifted resident=1253 overlay=299 total=1552
+lifted resident=1253 overlay=310 total=1563
 symbols: 165 (105 functions + 60 data) in 11 modules -> recomp_symbols.h/.c
 chunks=21 overrides(thunks)=78 unresolved_stubs=4 lift_errors=0
 stubs:

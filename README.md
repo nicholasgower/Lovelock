@@ -30,11 +30,21 @@ and `--enhance mute-focus` (host audio mute on window focus loss); see
 [docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md).  With no `--enhance` / env / prefs
 selection the layer is completely inert (no extra output/state/saves).
 Alternate display modes V (VGA 640x480), Lores EGA
-(320x200), Mono EGA/MCGA-mono and Hercules (720x348) are covered headlessly by
-`mode_test.py` and interactively (window sizing, resizing, real input) by
-`mode_window_smoke.py` on both Windows backends; the reference install lacks
-`lcegaIA`/`monoIA`/`tdygaIA` resources, so those modes use temp `--substitute`
-HCEGAIA copies and are not full gameplay playthroughs.  Verified builds: MSVC
+(320x200), Mono EGA/MCGA-mono, Hercules (720x348), Tandy (320x200) and MCGA
+mode 13h (320x200) are covered headlessly by `mode_test.py`; the first six are
+also covered interactively (window sizing, resizing, real input) by
+`mode_window_smoke.py` on both Windows backends, and Tandy/mode 13h are
+opt-in (`--only T,2`) and passed on Win32 GDI (SDL2 T/2 not re-run).  The
+reference install lacks
+`lcegaIA`/`monoIA`/`tdygaIA` resources.  Default behavior is unchanged (blank
+or font-loader abort in those modes); the explicit
+`--substitute-resources` option (or `SIMEARTH_SUBSTITUTE_RESOURCES=1`, used by
+`mode_test.py --substitute`) serves documented fallback resources from a
+private temp dir — `HCEGAIA` byte copies for lcegaIA/monoIA, plus a synthetic
+tdygaIA with embedded IBM BIOS 8x8 fallback fonts, a blank 16 KiB tile block
+and a placeholder palette — never touching the original game dir.  Those
+fallbacks are not authentic alternate-mode artwork/fonts and are not full
+gameplay playthroughs.  Verified builds: MSVC
 Release, CMake VS generator, MSYS2 gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2
 builds (headless smoke; WSLg X11/Wayland windows and PulseAudio/dummy/headless
 audio runs; `tools/linux_window_smoke.py` full X11 splash/Help/New Planet/
@@ -119,6 +129,9 @@ python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
   --scale 2 --windowed --volume 70 --mute --save-backups `
   --prefs work\host.ini --keymap work\keys.map
 
+# Explicit fallback IA resources for missing lcegaIA/monoIA/tdygaIA
+.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --substitute-resources
+
 # Opt-in enhancements (default off; docs/ENHANCEMENTS.md)
 .\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --enhance guest-trace
 .\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --enhance mute-focus
@@ -132,7 +145,12 @@ interactive framebuffer window scaled to the active video mode unless
 [docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
 `--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
 `--keymap FILE` (or `SIMEARTH_KEYMAP`/prefs `keymap`), and `--prefs FILE` (or
-`SIMEARTH_PREFS`).  Optional enhancements (`--enhance LIST`, `--no-enhance`,
+`SIMEARTH_PREFS`).  Alternate-mode testing can pass
+`--substitute-resources`/`--no-substitute-resources` (env
+`SIMEARTH_SUBSTITUTE_RESOURCES`), documented in `docs/VIDEO.md`; it only
+serves fallback IA files from a private temp dir when the real file is
+missing/empty and logs an explicit non-authentic disclaimer.  Optional
+enhancements (`--enhance LIST`, `--no-enhance`,
 `SIMEARTH_ENHANCE`, prefs `enhance`) and the hook API/fidelity guide are in
 [docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md).  Invalid option values or keymap
 entries exit nonzero with a clear message before booting; `--help`/`--version`
@@ -196,6 +214,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
 | `SIMEARTH_MEMDUMP` | set to 1 to dump `work/mem.bin` on exit |
+| `SIMEARTH_SUBSTITUTE_RESOURCES` | `1`/`0` (default 0; CLI `--substitute-resources`/`--no-substitute-resources` overrides): serve fallback lcegaIA/monoIA/tdygaIA from a private temp dir when the original file is missing/empty (explicit non-authentic fallback; see `docs/VIDEO.md`) |
 | `SIMEARTH_SAVE_BACKUPS` | host backups of existing cwd `.pla` saves before guest overwrite (default enabled; set to `0` to disable) |
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand) |
 
@@ -217,11 +236,13 @@ py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/pref
 py -3.14 tools\real_mouse_smoke.py                  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2 (5 scenarios)
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
+py -3.14 tools\mode_window_smoke.py --only T,2      # opt-in Tandy/mode-13h interactive smoke (Win32)
 py -3.14 tools\playtest.py            # 32 scenarios, parallel by default (~100 s at --jobs 8)
 py -3.14 tools\playtest.py --jobs 1   # sequential
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
+py -3.14 tools\mode_test.py --substitute   # explicit fallback IA resources (all modes)
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py   # automatic cwd .pla backup before overwrite
 py -3.14 tools\audio_test.py
@@ -310,7 +331,7 @@ artifact contents, the release checklist and hosted-CI limitations are in
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,552 functions (1,253 resident + 299 overlay), 21 chunks,
+- Latest lift: 1,563 functions (1,253 resident + 310 overlay), 21 chunks,
   0 lift errors, 4 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),

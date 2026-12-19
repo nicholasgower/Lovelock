@@ -103,8 +103,8 @@ checkout and user-supplied game directory:
    work/release/lift_report.txt`; fails on lift errors or invalid catalog
    metadata, and confirms generated files plus `recomp_symbols.h/.c` exist.
    The tracked `analysis/lift_report.txt` is left untouched; if the fresh
-   report differs, the script prints a note.  Current baseline: 1,552
-   functions (1,253 resident + 299 overlay), 21 chunks, 78 overlay thunks, 4
+   report differs, the script prints a note.  Current baseline: 1,563
+   functions (1,253 resident + 310 overlay), 21 chunks, 78 overlay thunks, 4
    unresolved dynamic far stubs, 0 lift errors.
 3. **Symbol catalog check** — `tools/check_symbols.py` validates
    `analysis/semantic_symbols.toml` and emitted symbol metadata against the
@@ -126,7 +126,7 @@ checkout and user-supplied game directory:
 8. Optional **full headless tests** (`--full-tests`), in order:
    `save_format.py --selftest` (game-free 100-record/40,987-byte save/PCX table
    selftest), `test_lift_tables.py`, `run_video_selftest.py` (176 checks),
-   `run_runtime_selftest.py` (745 game-free DOS/BIOS/mouse/video/timer/keymap/
+   `run_runtime_selftest.py` (749 game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
    `host_options_test.py` (48 headless CLI/prefs/env/keymap cases),
    `audio_test.py` (18 live cases + 44 offline synthesis/scheduler checks),
@@ -248,19 +248,19 @@ nothing; `--verbose` lists the tracked files during a dry run.
 - [ ] Game-free checks pass without game data or lifted code:
       `py -3.14 tools\save_format.py --selftest` (`100 table records, 40987
       bytes`), `py -3.14 tools\run_video_selftest.py` (176 checks),
-      `py -3.14 tools\run_runtime_selftest.py` (745 checks),
+      `py -3.14 tools\run_runtime_selftest.py` (749 checks),
       `py -3.14 tools\check_symbols.py --selftest` (19 cases),
       `py -3.14 tools\check_docs.py` (`--selftest` too), and
       `py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .`
       reports `CLEAN`.  Hosted `repo-hygiene.yml` runs these plus Python/
       PowerShell syntax, `test_lift_tables.py` and
       `package_release.ps1 --dry-run`.
-- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (1,552-function
+- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (1,563-function
       lift, `check_symbols.py` catalog check, `check_docs.py`, Release build,
       audit, headless smoke) on a fresh clone or the worktree.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, `test_lift_tables.py`, 176 video selftest
-      checks, 745 runtime selftest checks, 17 `enhancements_test.py` cases,
+      checks, 749 runtime selftest checks, 17 `enhancements_test.py` cases,
       48 headless `host_options_test.py` cases, 18 live/44 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
       7 `save_backup_test.py` cases, 32-scenario `playtest.py`).
@@ -321,7 +321,13 @@ runner that owns a legal copy of the game.
   `docs/STATUS.md` and `docs/TESTING.md`.
 - Alternate display modes are smoke-tested but not fully playtested; Display
   Mode E / EGA mode 10h is the validated path, and the reference install lacks
-  some alternate resource files.
+  some alternate resource files.  Explicit `--substitute-resources` private
+  temp fallback resources (HCEGAIA copies plus synthetic tdygaIA with embedded
+  BIOS 8x8 fonts, blank 16 KiB tile fallback and placeholder palette) now give
+  clean headless frames for E/V/e/M/m/H/T/2, but are explicitly not authentic
+  alternate-mode artwork/fonts and default T/2 still abort at the font loader;
+  interactive coverage passes for the default E/V/e/M/m/H list on Win32/SDL2
+  and opt-in Tandy/mode-13h T/2 on Win32 GDI (SDL2 T/2 not re-run).
 - Sound Modes A/B/C/T have approximate OPL2/AY/SN76489 synthesis (offline and
   live port/ISR checks pass, 18 live/44 offline cases); exact chip timing,
   rhythm mode, DOSBox/real-hardware comparison and interactive listening remain

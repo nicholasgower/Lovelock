@@ -136,7 +136,7 @@ not been pushed/publicized).
 
 ## Current state
 
-- Lifts resident + overlay code: 1,552 functions (1,253 resident + 299
+- Lifts resident + overlay code: 1,563 functions (1,253 resident + 310
   overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 4
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`
@@ -212,7 +212,7 @@ not been pushed/publicized).
   optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
   (host master mute on focus loss, restores prior user mute on gain).
   Covered by `tools/runtime_selftest.c` additions (117 layer checks; suite
-  total is now 745 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
+  total is now 749 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
   `tools/host_options_test.py --window` (mute-focus real focus-switch
   saved=0/1 restore, guest-trace boot/Enter/summary); default and enabled
   smoke pass on both builds.
@@ -248,7 +248,7 @@ not been pushed/publicized).
   scenarios have `issues=none`, pass the 98% `--check` static-chrome gate
   (99.89-100.00%) and the Mars save differential/determinism checks
   (whole-frame exact ~72.6-99.8% because no-game map is randomized);
-  video_selftest 176 checks; runtime_selftest 745 checks (DOS files/vectors/INT
+  video_selftest 176 checks; runtime_selftest 749 checks (DOS files/vectors/INT
   handlers/mouse/video routing/timer/PIT + generated symbol
   metadata/copy-protection + keymap + SMC + tail-jump trampoline + opt-in
   enhancement layer hooks/overrides, MSVC cl + MSYS2 gcc, game-free);

@@ -147,8 +147,8 @@ in `analysis/lift_misses.txt`:
 -1 234D0    ; 22C9:0840  Tandy timer ISR
 ```
 
-After re-lifting (current totals in `analysis/lift_report.txt`): **1,552
-functions** (1,253 resident + 299 overlay), 21 chunks, 0 lift errors, 78
+After re-lifting (current totals in `analysis/lift_report.txt`): **1,563
+functions** (1,253 resident + 310 overlay), 21 chunks, 0 lift errors, 78
 thunks, 4 unresolved dynamic stubs.  All four sound
 game timer ISRs (`22C9:0473`, `22C9:0596`, `22C9:06F8`, `22C9:0840`) now
 dispatch to lifted code with zero dispatch misses in the sound-mode tests.
@@ -335,7 +335,7 @@ py -3.14 tools/test_lift_tables.py
 Results:
 
 - `tools/lift_simearth.py` (current totals; audio workstream intermediate
-  count was 1,386): 1,552 functions (1,253 resident + 299 overlay), 21 chunks,
+  count was 1,386): 1,563 functions (1,253 resident + 310 overlay), 21 chunks,
   0 lift errors, 78 thunks, 4 unresolved stubs.
 - `scripts\build.ps1 -Release`: succeeds (`built build\simearth_recomp.exe`).
 - `tools/audio_test.py`: **18 live cases, 0 failures** - `I/i`, `N/n`, `A/a`,

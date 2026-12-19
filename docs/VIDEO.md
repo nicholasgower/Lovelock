@@ -41,21 +41,51 @@ Observed runtime requests (headless trace, temporary game dirs under
 |--------|--------------------------------------|----------|-------|
 | `E` | `INT 10h AH=00 AL=10h` | 640x350, 13 colours | sharp EGA planar path, smoke intact |
 | `V` | `INT 10h AH=00 AL=12h` | 640x480, 14 colours | uses `hcegaIA.*`; full colour title renders |
-| `e` | `INT 10h AH=00 AL=0Dh` | 320x200 | uses `lcegaIA.*`; renders 13 colours at 320x200 when resource substituted |
-| `M` | `INT 10h AH=00 AL=0Fh` | 640x350 | uses `monoIA.*`; mode check reads BDA `0x463` and picks `0Fh` (or `10h` if color CRTC `0xD4`) |
-| `m` | `INT 10h AH=00 AL=11h` | 640x480 | uses `monoIA.*`; 2-colour planar |
-| `H` | no INT 10h mode set; `out 3BF<-01`, `3B8<-02/0A`, `3B4/3B5` CRTC writes | 720x348 | HGC graphics enabled directly; BIOS BDA `0x449=6`, `0x44A=0x5A` set by driver |
-| `T` | `INT 10h AH=00 AL=09h` | 320x200 | uses `tdygaIA.*`; missing font resource causes `Could not find fonts!` exit 0 with reference install |
-| `2` | `INT 10h AH=00 AL=13h` | 320x200 | uses `tdygaIA.*`; same missing font abort with reference install |
+| `e` | `INT 10h AH=00 AL=0Dh` | 320x200 | uses `lcegaIA.*`; blank with reference files, renders 13 colours at 320x200 with explicit fallback resources |
+| `M` | `INT 10h AH=00 AL=0Fh` | 640x350 | uses `monoIA.*`; mode check reads BDA `0x463` and picks `0Fh` (or `10h` if color CRTC `0xD4`); 2-colour with fallback resources |
+| `m` | `INT 10h AH=00 AL=11h` | 640x480 | uses `monoIA.*`; 2-colour planar with fallback resources |
+| `H` | no INT 10h mode set; `out 3BF<-01`, `3B8<-02/0A`, `3B4/3B5` CRTC writes | 720x348 | HGC graphics enabled directly; BIOS BDA `0x449=6`, `0x44A=0x5A` set by driver; 2-colour with fallback resources |
+| `T` | `INT 10h AH=00 AL=09h` | 320x200 | uses `tdygaIA.*`; default reference install aborts at font loader (`Could not find fonts!`, exit 0), with fallback resources lives until watchdog and renders a 16-colour 320x200 frame |
+| `2` | `INT 10h AH=00 AL=13h` | 320x200 | uses `tdygaIA.*`; same default font abort, with fallback resources renders a 320x200 linear mode-13h frame |
 
 The reference install at
 `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth` only ships
 `HCEGAIA.DAT/NDX` and `SHARED.DAT/NDX`.  Modes asking for the other IA files
 (`lcegaIA.*`, `monoIA.*`, `tdygaIA.*`) get empty placeholder files created by
-the game and display a blank screen or abort at the font loader.  The test
-helper can copy the available `HCEGAIA.*` bytes to another prefix inside a
-temporary directory (`--substitute`) to exercise the lifted drivers; this is
-only test input under `work/` and never touches the original files.
+the game and display a blank screen or abort at the font loader.  Default
+behavior (no option) is unchanged.
+
+The explicit host option `--substitute-resources` (or
+`SIMEARTH_SUBSTITUTE_RESOURCES=1`; `--no-substitute-resources` overrides an
+inherited env setting) makes the runtime prepare fallback IA files in a private
+temp directory — never the game directory — and serve them only when the real
+cwd/game-dir file is missing or empty:
+
+- `lcegaIA.DAT/.NDX` and `monoIA.DAT/.NDX`: byte copies of the installed
+  `HCEGAIA.*` files (same convention the test helper previously copied by
+  hand).  This exercises Lores EGA and mono/Hercules drivers, but the raster
+  data is not authentic `lcegaIA`/`monoIA` art.
+- `tdygaIA.DAT/.NDX`: a synthetic archive built from `HCEGAIA.NDX/DAT` using
+  the lifted NDX/DAT layout (20-byte header with a sorted record table of
+  `{u32 offset, u16 id, u8 type, u8 flags}`, 14-byte DAT prefix, block header
+  `xV4\x12` + flags + length + payload).  It injects type-0xB font resource ids
+  `0x13`/`0x14`/`0x15` pointing at raw 8 KiB embedded IBM BIOS 8x8 glyph data
+  (`bios_font_8x8`), replaces type-9 tile id `0x3B6` with a blank 16 KiB raw
+  block that fits the Tandy/mode-13 `0x4C2C` tile budget, and adds a 768-byte
+  placeholder type-9 palette buffer for id `0x2710`.  The runtime logs each
+  prepared fallback and the first served file with an explicit "not authentic
+  artwork/fonts" disclaimer; the temp directory and files are removed on normal
+  exit/watchdog cleanup.  All substitutions stay in that private temp dir and
+  leave the original game directory untouched.
+
+The lifted mode drivers call the generated C runtime through `fn_26024`, which
+builds a tiny stack thunk `CD imm8 CB` (`int N; retf`) for generic software
+interrupts.  `runtime_dispatch_builtin` (`runtime16.c`) recognizes that
+stack-thunk pattern when reached via a missed dispatch, executes the interrupt
+service (`int_handler`), consumes the generated far-return frame, and reports
+it handled.  This is required for the mode-13h map palette/setup path (`int
+10h`) and removes the former bogus `SS:...` dispatch miss while leaving all
+normal lifted dispatch unchanged.
 
 ## 2. HAL implementation (`src/recomp/video.c`)
 
@@ -118,6 +148,7 @@ py -3.14 tools\mode_test.py --substitute
 # interactive window coverage (Windows interactive desktop only; Win32 GDI)
 py -3.14 tools\mode_window_smoke.py
 py -3.14 tools\mode_window_smoke.py --only V,e,M,m,H --verbose
+py -3.14 tools\mode_window_smoke.py --only T,2 --verbose   # opt-in new modes
 
 # same test against the MSYS2 SDL2 build
 py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
@@ -125,8 +156,8 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
 
 ### Results (2026-12-18, this worktree)
 
-- Lift/build: current `analysis/lift_report.txt` reports 1,552 functions
-  (1,253 resident + 299 overlay), 21 chunks, 0 lift errors and 4 unresolved
+- Lift/build: current `analysis/lift_report.txt` reports 1,563 functions
+  (1,253 resident + 310 overlay), 21 chunks, 0 lift errors and 4 unresolved
   stubs (this modes workstream's intermediate count was 1,386 = 1,088 + 298).
   Seeds in `analysis/lift_misses.txt` cover the missing non-default driver
   entries:
@@ -139,9 +170,13 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
   - `17 2D490`, `17 2D588` (MAP.OVL VGA colour mode-12 driver; the same
     linear addresses are already lifted for `ovl11` mode 10 because all
     MAP.OVL sections load at segment `2D49`, so dispatch needs per-overlay
-    entries).
+    entries);
+  - `3 2AD7E`, `3 2ADA6`, `3 2AD89`, `3 2AF8E`, `3 2B4FE`, `3 2B6E7`
+    (GR.OVL Tandy driver tile/font/draw helpers);
+  - `2 2ADA3`, `2 2ADC0`, `2 2AED6`, `2 2B2A8`, `2 2B3DF` (GR.OVL MCGA/VGA
+    mode-13h driver helpers).
 - `py -3.14 tools\smoke_test.py`: `exit=3`, `timeout.bmp 640x350 colours=13
-  nonblack_samples=5265`, `SMOKE OK` — existing mode E path unchanged.
+  nonblack_samples~5398`, `SMOKE OK` — existing mode E path unchanged.
 - `py -3.14 tools\run_video_selftest.py`: `video_selftest: ok, 176 checks` —
   covers planar mode 10h register operations (map mask, set/reset, write modes
   0/1/2, latches, rotate, bit mask, logic op, CRTC offset, attribute palette,
@@ -151,8 +186,8 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
 - `py -3.14 tools\mode_test.py` (default, original resources):
 
   ```
-  PASS E (mode10): rc=3 640x350 colors=13 nonblack=4307
-  PASS V (mode12): rc=3 640x480 colors=14 nonblack=3915
+  PASS E (mode10): rc=3 640x350 colors=13 nonblack=4360
+  PASS V (mode12): rc=3 640x480 colors=14 nonblack=3960
   PASS e (mode0d): rc=3 320x200 colors=1 nonblack=0
   PASS M (mode0f): rc=3 640x350 colors=1 nonblack=0 [missing-resource dispatch misses x7]
   PASS m (mode11): rc=3 640x480 colors=1 nonblack=0 [missing-resource dispatch misses x7]
@@ -164,38 +199,43 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
   mode_test: OK
   ```
 
-- `py -3.14 tools\mode_test.py --substitute` (temporary copies of
-  `HCEGAIA.*` named for the requested mode):
+- `py -3.14 tools\mode_test.py --substitute` (passes the runtime
+  `--substitute-resources` host option; private-temp fallback resources):
 
   ```
-  PASS E (mode10): rc=3 640x350 colors=13 nonblack=4307
-  PASS V (mode12): rc=3 640x480 colors=14 nonblack=3915
-  PASS e (mode0d): rc=3 320x200 colors=13 nonblack=2856
-  PASS M (mode0f): rc=3 640x350 colors=2 nonblack=2229
-  PASS m (mode11): rc=3 640x480 colors=2 nonblack=1227
-  PASS H (hercules): rc=3 720x348 colors=2 nonblack=1939
-  PASS T (mode09): rc=0 320x200 colors=1 nonblack=0
-  PASS 2 (mode13): rc=0 320x200 colors=1 nonblack=0
+  PASS E (mode10): rc=3 640x350 colors=13 nonblack=4360
+  PASS V (mode12): rc=3 640x480 colors=14 nonblack=3960
+  PASS e (mode0d): rc=3 320x200 colors=13 nonblack=2277
+  PASS M (mode0f): rc=3 640x350 colors=2 nonblack=1987
+  PASS m (mode11): rc=3 640x480 colors=2 nonblack=1113
+  PASS H (hercules): rc=3 720x348 colors=2 nonblack=1728
+  PASS T (mode09): rc=3 320x200 colors=16 nonblack=2547
+  PASS 2 (mode13): rc=3 320x200 colors=20 nonblack=2282
   PASS C (invalid): rc=1 expected Bad Display Mode
   PASS L (invalid): rc=1 expected Bad Display Mode
   mode_test: OK
   ```
 
-  All substituted E/V/e/M/m/H runs now have **zero dispatch misses**.  The
-  V mode-12 frame renders a complete 13-colour 640x480 title/UI (no longer
-  the 2560 repeated misses of the two missing mode-12 callbacks); Lores EGA
-  (`e`) renders a 13-colour 320x200 UI/planet frame; `M`/`m`/`H` stay alive
-  for the full watchdog window with 2-colour 640x350 / 640x480 / 720x348
-  white-on-black output (the glyph shapes are wrong because the substituted
-  `HCEGAIA` raster data is not real mono-driver data).
+  All substituted E/V/e/M/m/H/T/2 runs have **zero unhandled ports and zero
+  dispatch misses** (the T/2 runs also have no `Could not find fonts!` or
+  `Not enough space for tiles` abort and create no empty placeholder files in
+  the temp game directory).  V renders a complete 13-colour 640x480 title/UI;
+  Lores EGA (`e`) renders a 13-colour 320x200 frame; `M`/`m`/`H` stay alive
+  with 2-colour 640x350/640x480/720x348 output; Tandy (`T`) renders a
+  16-colour 320x200 Tandy frame and mode 13h (`2`) renders a nonblank
+  320x200 linear VGA frame using the fallback font/tile/palette data.  These
+  frames verify the lifted driver paths, not authentic alternate-mode art:
+  glyphs use the embedded BIOS 8x8 font, the Tandy tile fallback is blank and
+  the mode-13h palette resource is a placeholder.
 
 The mode helper creates each temporary game directory under
 `work/mode_tests/` (hard links to the read-only install, edited `SIMEARTH.CFG`
 only in the temp copy), sets the temp directory as cwd so snapshots and miss
 logs stay under `work/`, and checks the expected INT 10h/port requests,
-snapshot dimensions and colour content.  `mode_test.py` now fails on any
-dispatch miss except the documented empty-resource noise in unsubstituted
-mono/Hercules runs.
+snapshot dimensions and colour content.  `mode_test.py` fails on any dispatch
+miss or unhandled port except the documented empty-resource noise in
+unsubstituted mono/Hercules runs; the original game directory is never
+modified and substitute runs clean up their host temp directory.
 
 ## 4. Interactive window coverage (`tools/mode_window_smoke.py`)
 
@@ -203,15 +243,16 @@ Headless BMP snapshots do not exercise the OS window, input mapping or
 resizing.  `tools/mode_window_smoke.py` launches the visible Win32 GDI or SDL2
 window in a temporary game directory under `work/mode_window/mode_<letter>/`
 (a full copy of the game files, never a hard link to or edit of the original
-install; `--substitute` copies `HCEGAIA.*` to the expected `lcegaIA`/`monoIA`
-name inside that temp directory only), and drives it with real OS keys and
-mouse input:
+install; substitute modes pass the runtime `--substitute-resources` host
+option instead of copying resource files into the game copy), and drives it
+with real OS keys and mouse input:
 
 - Verifies the interactive client size follows the active mode's native
   resolution.  `src/main.c` (`ui_target_client_size`) now resizes the window
   when `video_get_size()` changes, using 2x integer scale when it fits the
   desktop work area and 1x otherwise: `E`/`M` 640x350 -> 1280x700, `V`/`m`
-  640x480 -> 1280x960, `e` 320x200 -> 640x400, `H` 720x348 -> 1440x696.
+  640x480 -> 1280x960, `e`/`T`/`2` 320x200 -> 640x400, `H` 720x348 ->
+  1440x696.
   This keeps the previous 1280x700 default mode-E window while giving mode 12,
   Lores EGA and Hercules matching aspect and integer pixel scaling instead of
   always stretching to 1280x700.
@@ -222,10 +263,12 @@ mouse input:
   window is resized again to 960x600 while that modal loop is active, and a
   real Continue click at the resized coordinates reaches `[COPYPROT]` and
   opens the New Planet setup screen.  Every capture is checked for expected
-  dimensions, nonblank content and palette: 16-18 colours for E/V/e, and
+  dimensions, nonblank content and palette: 16-18 colours for E/V/e (Tandy
+  uses <=20 colours too), up to 256 for mode 13h's linear palette, and
   black/white-only output for M/m/H (black/white sample fraction
   0.9998-1.0000; a couple of stray grayscale edge pixels are compositor
-  antialiasing).
+  antialiasing).  The post-Enter captures retry briefly (up to 4 captures)
+  so a slow mode-09 redraw/input transition does not produce a false failure.
 - Posts `WM_CLOSE`, expects the guest DOS exit code 0, zero dispatch misses,
   no unhandled ports/INT calls/CRT errors/watchdog, and verifies the original
   game directory manifest is unchanged.
@@ -259,28 +302,49 @@ Release Win32 GDI and MSYS2 gcc SDL2 builds):
 |------|------------------------|----------------|------------------|--------------|
 | `E` | 640x350 / 1280x700 | INT 10h 10h planar | 16 colours, splash/Help/main/dialog/setup | PASS / PASS |
 | `V` | 640x480 / 1280x960 | INT 10h 12h planar | 16 colours, full title/UI frame | PASS / PASS |
-| `e` | 320x200 / 640x400 | INT 10h 0Dh planar | 16-18 colours (substituted lcegaIA) | PASS / PASS |
-| `M` | 640x350 / 1280x700 | INT 10h 0Fh or 10h planar | 2-colour black/white (substituted monoIA) | PASS / PASS |
-| `m` | 640x480 / 1280x960 | INT 10h 11h planar | 2-colour black/white (substituted monoIA) | PASS / PASS |
-| `H` | 720x348 / 1440x696 | no INT 10h; Hercules ports, 720x348 | 2-colour black/white (substituted monoIA) | PASS / PASS |
+| `e` | 320x200 / 640x400 | INT 10h 0Dh planar | 16-18 colours (fallback lcegaIA) | PASS / PASS |
+| `M` | 640x350 / 1280x700 | INT 10h 0Fh or 10h planar | 2-colour black/white (fallback monoIA) | PASS / PASS |
+| `m` | 640x480 / 1280x960 | INT 10h 11h planar | 2-colour black/white (fallback monoIA) | PASS / PASS |
+| `H` | 720x348 / 1440x696 | no INT 10h; Hercules ports, 720x348 | 2-colour black/white (fallback monoIA) | PASS / PASS |
 
-Both builds pass all 6 cases in ~52-53 s each with full real-time drag cadence (11 responsiveness probes per case),
-with `0 missed this run`, clean `WM_CLOSE` exit code 0, and no unhandled
-INT/port/CRT errors.  The existing 5-scenario `real_window_smoke.py` suite also
-still passes on both builds (~26 s each at `--time-scale 4`) with initial
-client 1280x700.
+Both builds passed the 6-mode default list in ~52-53 s each with full
+real-time drag cadence (11 responsiveness probes per case), with `0 missed this
+run`, clean `WM_CLOSE` exit code 0, and no unhandled INT/port/CRT errors (the
+initial SDL2/Win32 runs used copied HCEGAIA files for `e`/`M`/`m`/`H`; the
+script now passes `--substitute-resources`).  A current Win32 GDI re-run after
+the fallback/script changes passes the default 6 modes in 51.5 s (`6 mode(s);
+failures=0`) using the runtime fallback option, and the opt-in `--only T,2`
+run also passes both modes in 19.6 s (`2 mode(s); failures=0`): each has
+640x400 client, splash/Help/main, resized File -> New Planet, copy-protection
+Continue to setup, zero dispatch misses, clean exit 0, and unchanged source
+game-dir manifest.  Mode `T` captures 18 colours at 640x400 (the 320x200 Tandy
+frame at 2x); mode `2` captures 20-25 colours (the 320x200 linear mode-13h
+frame with fallback palette).  These interactive runs confirm driver, window,
+input and resize paths, not authentic alternate-mode artwork/fonts.  Win32
+GDI and both SDL2 builds have not been re-run for `T`/`2` after this workstream.
+The existing 5-scenario `real_window_smoke.py` suite also still passes on both
+builds (~26 s each at `--time-scale 4`) with initial client 1280x700.
 
 ## 5. Known limitations / untested paths
 
 - The reference install lacks `lcegaIA.*`, `monoIA.*` and `tdygaIA.*`, so
-  those modes cannot render a real game screen with the original files alone.
-  `T` and `2` abort at the font loader with `Could not find fonts!`; `e`,
-  `M`, `m`, `H` stay alive with a blank screen.  With `--substitute`, Lores
-  EGA renders a full 13-colour 320x200 frame and the mono/Hercules modes render
-  monotone 1-bit frames with no dispatch misses, but the substituted
-  `HCEGAIA` data is not valid `monoIA`/`lcegaIA`/`tdygaIA` art, so the mono
-  glyphs/bitmaps are not the real mono artwork and `T`/`2` still stop at the
-  font-resource lookup (the `HCEGAIA` NDX/DAT has no Tandy font resources).
+  those modes cannot render authentic game artwork with the original files
+  alone.  Default behavior is unchanged: `T` and `2` abort at the font loader
+  with `Could not find fonts!` (exit 0), and `e`, `M`, `m`, `H` stay alive
+  with a blank screen/placeholder files.  With explicit fallback resources
+  (`--substitute-resources` / `SIMEARTH_SUBSTITUTE_RESOURCES=1`, or
+  `mode_test.py --substitute`), Lores EGA renders a 13-colour 320x200 frame,
+  mono/Hercules render monotone 1-bit frames, Tandy renders a 16-colour
+  320x200 Tandy frame and mode 13h renders a nonblank 320x200 linear frame,
+  all with zero dispatch misses and zero unhandled ports.  The fallback data
+  is explicitly not authentic: `lcegaIA`/`monoIA` are `HCEGAIA` byte copies
+  (wrong glyph/bitmap shapes), Tandy/mode-13h type-0xB font resources use the
+  embedded IBM BIOS 8x8 glyph bitmap, the type-9 `0x3B6` tile block is a blank
+  16 KiB fallback, and type-9 `0x2710` is a placeholder palette buffer.  The
+  `lcegaIA`/`monoIA`/`tdygaIA` files are synthesized only in a private host
+  temp directory and removed on exit; the original game directory is never
+  modified, and no authentic `lcegaIA`/`monoIA`/`tdygaIA` artwork/fonts are
+  bundled or faked silently.
 - Unsubstituted `M`/`m`/`H` runs create empty `monoIA.*` placeholder files and
   stay blank; they log six unique bogus targets per run (values such as
   `501B8`, `CB690`, `5BA95`, `15798`, `07CD0`, `0FB53`).  These are
@@ -288,16 +352,19 @@ client 1280x700.
   (not reachable function entries) and are deliberately **not** promoted; the
   helper keeps them as warnings on those three reference-resource cases only.
   Genuine non-default driver entries promoted in this pass are listed in the
-  results section above (`2C60D`, `2AED4`/`2AEBC`, `2B24A`/`2B4B2`, and the
-  `2D490`/callback entries in MAP.OVL overlays 12, 13, 14 and 17).
+  results section above (`2C60D`, `2AED4`/`2AEBC`, `2B24A`/`2B4B2`, the
+  `2D490`/callback entries in MAP.OVL overlays 12, 13, 14 and 17, and the
+  GR.OVL Tandy/mode-13h driver helpers in overlays 2 and 3).
 - CGA config code 1 is unreachable from this executable's config/command-line
   parser (`C`/`L` are rejected); CGA modes 04h/05h/06h are implemented in the
   HAL and covered by `video_selftest.c` only.
 - The default 256-colour VGA palette is an approximation of the BIOS default
   (first 16 entries are exact standard EGA values; the 6x6x6 cube uses
   `{0,12,25,38,51,63}` levels), not a bit-exact BIOS/DOSBox dump.  Mode 13h
-  rendering through the lifted game needs the missing `tdygaIA.*` data and is
-  tested at HAL level.
+  rendering through the lifted game works headlessly with the fallback
+  `tdygaIA.*` resources (placeholder palette buffer; `bios_int10` palette-set
+  calls are still logged/stubbed rather than writing the DAC), and the HAL is
+  also covered directly by `video_selftest.c`.
 - Tandy mode 09h uses the fixed default 16-colour RGB table; Tandy palette
   registers/overscan effects are not modelled.
 - Text-mode BIOS font rendering (mode 03h/02h/07h) remains black, as before.
@@ -311,10 +378,12 @@ client 1280x700.
   OS input); Linux/macOS interactive alternate-mode windows were not
   separately run.  On non-Windows builds `ui_target_client_size()` always uses
   2x (no work-area fit check), so a very small desktop may crop the window.
-- The `mode_window_smoke.py` runs use the same `--substitute` copies of
-  `HCEGAIA.*` for `e`/`M`/`m`/`H`; they verify the lifted driver paths, window
-  sizing, input mapping and 2-colour/13-colour rendering, but are not full
-  gameplay with real `lcegaIA`/`monoIA`/`tdygaIA` assets.  Mono/Hercules glyph
-  shapes are not authentic and Tandy (`T`) / MCGA mode 13h (`2`) still abort
-  at the font loader for lack of `tdygaIA` font resources, so those two are
-  covered only by headless `mode_test.py`.
+- The `mode_window_smoke.py` default list stays the original six modes
+  (`E`/`V`/`e`/`M`/`m`/`H`); `T` and `2` are opt-in via `--only T,2` and
+  passed on Win32 GDI with runtime fallback resources, but were not run on
+  SDL2 here.  All substitute interactive runs use `--substitute-resources`
+  fallback data from the private temp directory, so they verify the lifted
+  driver paths, window sizing, input mapping and palette-limited rendering,
+  but are not full gameplay with real `lcegaIA`/`monoIA`/`tdygaIA` assets.
+  Mono/Hercules glyph shapes, Tandy/mode-13h glyphs/tiles and the mode-13h
+  palette are not authentic.

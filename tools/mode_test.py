@@ -21,14 +21,17 @@ Display letters accepted by this SimEarth build (parser fn_03BD3 / fn_037E4):
 The only resource files shipped with the reference install are hcegaIA.* and
 shared.*; other modes request lcega/mono/tdyga IA files that the game creates as
 empty placeholders and later stops on ("Could not find fonts!" for Tandy/mode
-13) or leaves blank.  --substitute copies the available hcegaIA.* bytes to the
-expected prefixed name inside each temp directory so the lifted drivers can be
-exercised.  With current lift seeds all substituted E/V/e/M/m/H paths run with
-zero dispatch misses; Tandy and mode 13 still abort at the font loader even
-with the hcegaIA bytes because those are not valid tdygaIA font resources.
-Default mono/Hercules runs with empty monoIA placeholders stay blank and log a
-few non-code addresses from the empty resource data; those are tolerated as
-warnings, while unexpected misses on any other path fail the test.
+13) or leaves blank.  --substitute passes the explicit host option
+--substitute-resources so the runtime serves documented fallback resources
+from a private temp directory (never the original game dir): lcegaIA/monoIA are
+HCEGAIA byte copies, while tdygaIA is a synthetic archive built from HCEGAIA
+plus embedded IBM BIOS 8x8 fallback fonts and blank 16 KiB tile / placeholder
+palette fallbacks.  With that option all E/V/e/M/m/H/T/2 paths render nonblank
+frames with zero dispatch misses; default unsubstituted runs retain the
+original empty-placeholder/font-abort behavior.  Default mono/Hercules runs with
+empty monoIA placeholders stay blank and log a few non-code addresses from the
+empty resource data; those are tolerated as warnings, while unexpected misses
+on any other path fail the test.
 """
 from __future__ import annotations
 
@@ -81,6 +84,8 @@ def bmp_stats(path: Path):
     if w <= 0 or h <= 0:
         return (w, h, 0, 0)
     stride = (w * 3 + 3) // 4 * 4
+    if off + stride * h > len(raw):
+        return None
     colors = set()
     nonblack = 0
     stepx = max(1, w // 80)
@@ -97,6 +102,7 @@ def bmp_stats(path: Path):
 
 
 def make_game_dir(base: Path, src: Path, letter: str, substitute: bool):
+    del substitute  # fallback files are served by --substitute-resources
     if base.exists():
         shutil.rmtree(base)
     (base / "work").mkdir(parents=True)
@@ -110,19 +116,6 @@ def make_game_dir(base: Path, src: Path, letter: str, substitute: bool):
             shutil.copyfile(f, dst)
     (base / "SIMEARTH.CFG").write_bytes(
         f"Display Mode: {letter}\r\nSound Mode: I\r\n".encode("ascii"))
-    if substitute:
-        prefix = {"E": "hcega", "V": "hcega", "e": "lcega", "M": "mono",
-                  "m": "mono", "H": "mono", "T": "tdyga", "2": "tdyga"}[letter]
-        if prefix != "hcega":
-            for ext in ("DAT", "NDX"):
-                srcf = src / f"HCEGAIA.{ext}"
-                if not srcf.is_file():
-                    continue
-                for dstname in (f"{prefix}IA.{ext.lower()}",):
-                    dst = base / dstname
-                    if dst.exists():
-                        dst.unlink()
-                    shutil.copyfile(srcf, dst)
 
 
 def read_log(path: Path) -> str:
@@ -143,10 +136,12 @@ def run_case(exe: Path, game: Path, letter: str, key: str, substitute: bool,
         "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "1000",
     })
     log = ROOT / "work" / "mode_tests" / f"log_{ord(letter):02X}.log"
+    cmd = [str(exe), "--game-dir", str(d)]
+    if substitute:
+        cmd.append("--substitute-resources")
     with open(log, "wb") as lf:
-        rc = subprocess.call([str(exe), "--game-dir", str(d)],
-                             cwd=str(d), stdout=lf, stderr=subprocess.STDOUT,
-                             env=env)
+        rc = subprocess.call(cmd, cwd=str(d), stdout=lf,
+                             stderr=subprocess.STDOUT, env=env)
     text = read_log(log)
     fails: list[str] = []
     warnings: list[str] = []
@@ -161,10 +156,30 @@ def run_case(exe: Path, game: Path, letter: str, key: str, substitute: bool,
         f.is_file() and f.name.upper().startswith("TDYGAIA.")
         and f.stat().st_size > 0
         for f in game.iterdir())
-    if letter in ("T", "2") and (substitute or not has_tdyga):
-        # Reference install and --substitute both lack valid tdygaIA fonts.
+    if letter in ("T", "2") and not substitute and not has_tdyga:
+        # Default behavior with the reference install: missing tdygaIA fonts
+        # still hit the original lifted font-loader abort (exit code 0).
         need("Could not find fonts!" in text,
              "expected font-loader abort with missing tdygaIA resources")
+    if substitute:
+        need("[RES] substitute: prepared fallback" in text,
+             "missing [RES] substitute preparation log")
+        need("not authentic artwork/fonts" in text,
+             "missing fallback resource disclaimer log")
+        if letter in ("T", "2"):
+            need(rc == 3, f"substituted {letter} should keep running until watchdog (rc={rc})")
+            need("Could not find fonts!" not in text,
+                 "substituted tdygaIA run still hit font-loader abort")
+            need("Not enough space for tiles" not in text,
+                 "substituted tdygaIA run hit tile-budget abort")
+            need("serving 'tdygaIA." in text or "serving 'TDYGAIA." in text,
+                 "missing fallback tdygaIA serve log")
+            # Runtime serves a temp file and must not create empty placeholders
+            # in the guest cwd/game directory.
+            placeholders = [f.name for f in d.iterdir()
+                            if f.is_file() and f.name.upper().startswith("TDYGAIA.")]
+            need(not placeholders,
+                 f"unexpected placeholder files created: {placeholders}")
     if key == "mode0f":
         # With the virtual BDA populated (0040:0463=0xD4 for the EGA colour
         # CRTC) the driver picks 10h; an unpopulated BDA previously yielded
@@ -223,6 +238,9 @@ def run_case(exe: Path, game: Path, letter: str, key: str, substitute: bool,
                  f"substituted rendering blank ({ncolors} colours, {nonblack} samples)")
         if substitute and letter == "e":
             need(ncolors >= 8, f"lores EGA colours {ncolors} < 8")
+        if substitute and letter in ("T", "2"):
+            need(ncolors >= 8 and nonblack > 0,
+                 f"substituted {letter} rendering not expected frame ({ncolors} colours, {nonblack} samples)")
     return {
         "letter": letter, "key": key, "rc": rc, "stats": stats,
         "misses": misses, "fails": fails, "warnings": warnings,
@@ -259,7 +277,9 @@ def main() -> int:
     ap.add_argument("--game-dir", default=os.environ.get("SIMEARTH_DIR", DEFAULT_GAME))
     ap.add_argument("--seconds", type=int, default=2)
     ap.add_argument("--substitute", action="store_true",
-                    help="copy hcegaIA.* to the mode's expected IA filename")
+                    help="pass --substitute-resources: serve private-temp "
+                         "fallback IA resources for missing/empty "
+                         "lcegaIA/monoIA/tdygaIA (not authentic artwork/fonts)")
     ap.add_argument("--only", help="comma-separated letters to run")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()

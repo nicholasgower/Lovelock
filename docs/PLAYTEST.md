@@ -53,7 +53,7 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,552 lifted functions** (1,253 resident + 299 overlay), 21 chunks, 78
+**1,563 lifted functions** (1,253 resident + 310 overlay), 21 chunks, 78
 overridden overlay thunks, 0 lift errors and 4 unresolved dynamic far stubs.
 The driver now also promotes near conditional-branch/loop tail targets and
 embedded jump-table switch arms that fall outside a function's linear slice
@@ -344,7 +344,7 @@ load.
   lift driver now emits pending tail targets (`recomp_tail_set` /
   `recomp_tail_set_dispatch` / `recomp_run_tail` + inline `recomp_tail_drain`
   after direct calls; mouse/IRQ/software-INT polls drain too).  Lift counts are
-  unchanged (1,552 functions, 21 chunks, 4 unresolved far stubs).
+  unchanged (1,563 functions, 21 chunks, 4 unresolved far stubs).
 - **Air Sample (`air_sample`):** Graphs -> Air Sample renders the Atmospheric
   Composition Graph in paused-world and no-game paths, is stable while paused,
   and closes cleanly via its title-bar close gadget (closed-vs-base diff ~182 px)
@@ -378,12 +378,20 @@ load.
   remap helpers/real-window US Shift/remap checks are covered by
   `runtime_selftest`/`host_options_test.py --window`.
 - Alternate display modes: HAL smoke tests pass for all E/V/e/M/m/H/T/2/C/L
-  cases (`tools/mode_test.py`), and Windows interactive window/input/resize
-  paths pass for E/V/e/M/m/H via `tools/mode_window_smoke.py` with temporary
-  `--substitute` HCEGAIA copies for missing `lcegaIA`/`monoIA`/`tdygaIA`
-  resources; unsubstituted mono/Hercules placeholder runs log known
-  missing-resource dispatch misses, T/2 abort at the missing font loader, and
-  no mode is a full playthrough with authentic alternate-mode artwork.
+  cases (`tools/mode_test.py`), and `tools/mode_test.py --substitute`
+  (runtime `--substitute-resources` private-temp fallback: HCEGAIA copies plus
+  embedded BIOS 8x8 font/blank tile/placeholder palette for tdygaIA) now boots
+  Tandy `T` (16 colours at 320x200 mode 09h) and mode-13h `2` (nonblank
+  320x200 linear) with 0 unhandled ports and 0 dispatch misses while keeping
+  E/V/e/M/m/H clean.  Windows interactive window/input/resize paths pass for
+  the default E/V/e/M/m/H modes via `tools/mode_window_smoke.py` on both
+  Win32 GDI and SDL2 (current Win32 re-run and earlier runs use
+  `--substitute-resources` fallback for substitute modes) and for opt-in
+  `--only T,2` on Win32 GDI (both new modes PASS; SDL2 T/2 not re-run).
+  Default unsubstituted mono/Hercules placeholder runs log known
+  missing-resource dispatch misses, default T/2 still abort at the missing font
+  loader, and no mode is a full playthrough with authentic alternate-mode
+  artwork or fonts.
 - Sound modes A/B/C/T have lightweight approximate OPL2/AY/SN76489 synthesis
   and 18 live + 44 offline checks pass, but DOSBox/real-hardware fidelity,
   interactive listening and an in-game mixer UI remain unverified/open.

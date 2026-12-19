@@ -212,11 +212,17 @@ flags/ring, hotkey flush; see `docs/IRQ.md`).  With `RECOMP_IRQ` enabled,
 - Alternate display modes (VGA color `V`, Lores EGA `e`, Mono EGA/MCGA-mono
   `M`/`m`, Hercules `H`, Tandy `T`, MCGA 13h `2`; `C`/`L` rejected by the
   parser) are implemented in the video HAL and smoke-tested headlessly by
-  `tools/mode_test.py`; `tools/mode_window_smoke.py` adds interactive
-  Windows window/input/resize checks for E/V/e/M/m/H with temporary
-  `--substitute` HCEGAIA copies for the modes whose authentic
-  `lcegaIA`/`monoIA`/`tdygaIA` resources are absent from the reference
-  install, so they are not full playthroughs with authentic artwork.
+  `tools/mode_test.py`; `tools/mode_test.py --substitute` uses the runtime
+  `--substitute-resources` private-temp fallback (HCEGAIA copies plus a
+  synthetic tdygaIA with embedded BIOS 8x8 font, blank 16 KiB tile fallback
+  and placeholder palette) for the missing `lcegaIA`/`monoIA`/`tdygaIA`
+  resources, letting Tandy `T` and MCGA mode 13h `2` render clean 320x200
+  frames with 0 dispatch misses while default behavior remains the original
+  font-loader abort/blank placeholder path.  `tools/mode_window_smoke.py` adds
+  interactive Windows window/input/resize checks for the default E/V/e/M/m/H
+  modes (using `--substitute-resources` fallback data where needed) and opt-in
+  `T`/`2` on Win32 GDI (SDL2 T/2 not re-run), and no mode is a full playthrough
+  with authentic alternate-mode artwork/fonts.
 - `Sound Mode` accepts `I`, `N`, `A`, `B`, `C` and `T` (upper or lower case);
   mode I drives the PC speaker and A/B/C/T have port models, lifted timer
   ISRs and lightweight approximate OPL2/AY/SN76489 synthesis in `audio.c`
