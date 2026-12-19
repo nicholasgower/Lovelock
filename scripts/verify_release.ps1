@@ -59,8 +59,8 @@ Options:
   --python PATH         Python executable (default: PYTHON env, py -3.14, python)
   --pcrecomp DIR        pcrecomp checkout (default: PCRECOMP_HOME/PCRECOMP env)
   --full-tests          also run headless test suites (save-format selftest,
-                        lift-table, video/runtime selftests, audio, mode,
-                        error/config, playtest)
+                        lift-table, video/runtime selftests, enhancements,
+                        audio, mode, error/config, playtest)
   --desktop-tests       also run interactive real-window/DOSBox tests
   --package             create the source-only release zip after verification
   --dry-run             validate arguments and print the plan without running
@@ -299,6 +299,7 @@ $requiredRepoFiles = @(
     'tools\test_lift_tables.py',
     'tools\run_video_selftest.py',
     'tools\run_runtime_selftest.py',
+    'tools\enhancements_test.py',
     'tools\save_format.py',
     'tools\audio_test.py',
     'tools\mode_test.py',
@@ -575,6 +576,7 @@ if ($opt.FullTests) {
         @{ Name = 'test_lift_tables';     ArgList = @('tools/test_lift_tables.py') },
         @{ Name = 'video_selftest';       ArgList = @('tools/run_video_selftest.py') },
         @{ Name = 'runtime_selftest';     ArgList = @('tools/run_runtime_selftest.py') },
+        @{ Name = 'enhancements_test';    ArgList = @('tools/enhancements_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'audio_test';           ArgList = @('tools/audio_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'mode_test';            ArgList = @('tools/mode_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'error_config_test';    ArgList = @('tools/error_config_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },

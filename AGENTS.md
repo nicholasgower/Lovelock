@@ -46,6 +46,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py
 py -3.14 tools\host_options_test.py --window
+py -3.14 tools\enhancements_test.py
 py -3.14 tools\real_window_smoke.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
@@ -190,6 +191,21 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   `--volume`/`--mute`/`--save-backups` to `SIMEARTH_VOLUME`/`SIMEARTH_MUTE`/
   `SIMEARTH_SAVE_BACKUPS` before runtime/audio init.  Default behavior remains
   the authentic 2x/1x windowed path.
+- Opt-in enhancement/hook layer (`docs/ENHANCEMENTS.md`): host-owned
+  `src/recomp/enhancements.c/.h` with named typed hooks at DOS/file, BIOS/
+  video/mode/present, input/keyboard/mouse/INT33/16/focus, audio init/port/
+  speaker (plus PCM helper), timer/state checkpoint, overlay-load and named
+  generated-metadata guest-function boundaries; `RECOMP_ENTER` supports
+  `ENH_HOOK_SKIP_DEFAULT` guest body override without editing generated C.
+  Default off is inert/no output/no state/saves change.  Enabled via
+  `--enhance`/`--no-enhance`, `SIMEARTH_ENHANCE` or host prefs `enhance`
+  (CLI > env > prefs > off; invalid specs exit 2 before boot);
+  `SIMEARTH_ENHANCE_TRACE`/`SIMEARTH_TRACE` logs `[ENH] fire` lines and exit
+  summary.  Pilots: `guest-trace` (named curated lifecycle/UI/audio entries,
+  optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
+  (host master mute on focus loss, restores prior user mute on gain).
+  Covered by `tools/runtime_selftest.c` additions (660 total checks) and
+  `tools/enhancements_test.py` (17 cases); default and enabled smoke pass.
 - Interactive window: SDL2 backend (`SIMEARTH_USE_SDL2`, verified with MSYS2
   gcc + Ninja and Linux/WSL2 builds) and Win32 GDI fallback for MSVC;
   `SIMEARTH_HEADLESS=1` keeps the console/BMP path used by smoke tests.
@@ -221,9 +237,10 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   `issues=none`, pass the 85% `--check` static-chrome gate (88.26-92.42%) and
   the Mars save differential/determinism checks (whole-frame exact 64-94%
   because no-game map is randomized); video_selftest 176 checks;
-  runtime_selftest 531 checks (DOS files/vectors/INT handlers/mouse/video
-  routing/timer/PIT + generated symbol metadata/copy-protection, MSVC cl +
-  MSYS2 gcc, game-free); save_format.py --selftest 100 table records/40,987
+  runtime_selftest 660 checks (DOS files/vectors/INT handlers/mouse/video
+  routing/timer/PIT + generated symbol metadata/copy-protection + opt-in
+  enhancement layer hooks/overrides, MSVC cl + MSYS2 gcc, game-free);
+  enhancements_test 17 cases; save_format.py --selftest 100 table records/40,987
   bytes OK; check_symbols.py 88/88 functions + 78/78 thunks + 22/22 host
   symbols + 120 emitted metadata symbols after lift, and `--selftest` 10/10
   drift cases; mode_test all cases; audit_repo clean; pcrecomp cpu_selftest
@@ -287,15 +304,17 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   descriptors and copy-protection identity with unchanged behavior.
   `check_symbols.py` validates emitted metadata and runtime-referenced symbols
   and has game-free `--selftest` negative drift cases (stale catalog/generated
-  output/missing gen).  Guest ABI and `.pla`/`.pcx` save contract are documented
+  output/missing gen).  The opt-in hook layer (`src/recomp/enhancements.c/.h`,
+  `docs/ENHANCEMENTS.md`) and pilot features (`guest-trace`, `mute-focus`) are
+  landed (see above).  Guest ABI and `.pla`/`.pcx` save contract are documented
   in `docs/GUEST_ABI.md`/`docs/SAVE_FORMAT.md` with read-only
   `tools/save_format.py` (`--selftest`, `--pcx`, `--exe`).  Remaining 6.1
-  items (opt-in hook layer, pilot enhancements, broader drift checks, deeper
-  catalog/serializer layouts) are open.
+  items (broader drift checks, deeper catalog/serializer layouts) are open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
-  `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/VIDEO.md`,
-  `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
+  `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/ENHANCEMENTS.md`,
+  `docs/VIDEO.md`, `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are
+  current; `docs/RECON.md`
   is the initial first-look (some overlay questions there are superseded by
   ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
 

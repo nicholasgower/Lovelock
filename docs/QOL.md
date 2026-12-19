@@ -23,6 +23,9 @@ this layer.
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
+--enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
+                        guest-trace, mute-focus, or none; env SIMEARTH_ENHANCE
+--no-enhance            disable all enhancements (overrides env/prefs)
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
@@ -74,6 +77,7 @@ fullscreen = false     # 1/0, true/false, yes/no, on/off
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
+enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 ```
 
@@ -128,14 +132,18 @@ On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
   loss; the guest still receives a break exactly once.)
 - Host-only shortcuts (Alt+Enter/F11/F12) are never entered into the held-key
   table, so they never produce guest edges.
-- Mute-on-focus-loss is not implemented in this batch (audio.c is owned by the
-  audio workstream); the focus handler and audio API are left compatible for a
-  later opt-in.
+- Mute-on-focus-loss is available as the opt-in `mute-focus` enhancement
+  (`--enhance mute-focus` / `SIMEARTH_ENHANCE=mute-focus` / prefs
+  `enhance = mute-focus`).  It uses the same focus-lost/focus-gained events,
+  saves the host master mute state on loss, mutes via
+  `audio_set_master_mute(1)` and restores the saved value on gain; the default
+  off path is unchanged.  See [ENHANCEMENTS.md](ENHANCEMENTS.md).
 
 Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] focus-lost release
 keys=N`, `[HOST] focus-lost release mouse buttons=0xM`, `[HOST] mouse button
 ...`, `[HOST] fullscreen=...`, `[HOST] prefs=... scale=... fullscreen=...
-volume=... mute=... save_backups=...`.
+volume=... mute=... save_backups=...`; with `mute-focus` enabled,
+`[ENH] mute-focus focus=lost|gained ...`.
 
 ## F12 host screenshot
 
@@ -167,8 +175,10 @@ builds): `host_options_test.py` 33/33 headless cases + 38/38 with `--window`
 on both builds; `smoke_test.py` passes both builds with 0 misses and 13-colour
 640x350 snapshot; focused `error_config_test.py` CLI/resource error cases pass;
 `mode_window_smoke.py --only E` passes both builds (window sizing/mouse
-mapping unchanged); full `playtest.py` passes.  Linux WSLg/SDL2 interactive
-window scaling/fullscreen/focus/F12 was not re-run in this worktree (the
+mapping unchanged); full `playtest.py` passes.  Mute-on-focus-loss is opt-in
+via the enhancement layer (`--enhance mute-focus`, tested headlessly in
+`runtime_selftest.c`; default focus behavior is unchanged).  Linux WSLg/SDL2
+interactive window scaling/fullscreen/focus/F12 was not re-run in this worktree (the
 existing `linux_window_smoke.py` flow remains for the default window path and
 the SDL2 changes are shared by Windows/Linux); physical audio playback is not
 involved in this host-only batch.

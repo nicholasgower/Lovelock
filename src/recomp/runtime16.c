@@ -8,6 +8,7 @@
  */
 #include "runtime16.h"
 #include "recomp_symbols.h"
+#include "enhancements.h"
 #include "pit_timer.h"
 #include "bda_kbd.h"
 #include "bios_font.h"
@@ -156,15 +157,18 @@ static void runtime_service_polls(CPU *cpu, const char *source)
 #define TRACE_RING 4096
 static const char *g_fn_ring[TRACE_RING];
 static unsigned g_fn_pos;
-void recomp_enter(const char *fn) {
+int recomp_enter(const char *fn) {
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
         copyprotect_autofill(g_cpu);
+    int skip_body = 0;
+    if (g_cpu) skip_body = enhancements_guest_enter(g_cpu, fn);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
         fprintf(stderr, "[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
                 g_fn_pos, fn, g_cpu->sp, g_cpu->ax, g_cpu->bx, g_cpu->ds, g_cpu->es);
     }
     g_fn_ring[g_fn_pos++ % TRACE_RING] = fn;
+    return skip_body;
 }
 
 #ifdef RECOMP_TRACE
@@ -1099,6 +1103,8 @@ void overlay_load(CPU *cpu, int idx)
     for (int j = 0; j < g_ovl_n; j++)
         if (j != idx && same_base(j, d->base_linear)) g_ovl[j].active = 0;
     d->active = 1;
+    enhancements_dispatch_overlay_load(cpu, idx, d->name, d->seg,
+                                       d->base_linear, d->code_len);
     trace_log("[OVL] load %d %s at %04X:0000 (%u bytes)\n", idx, d->name, d->seg, d->code_len);
 }
 
@@ -1245,6 +1251,7 @@ static void dos_ok(CPU *cpu)
 
 static void dos_int21_impl(CPU *cpu)
 {
+    enhancements_dispatch_dos_int21(cpu, ENH_PHASE_ENTER, cpu->ah);
     uint8_t ah = cpu->ah;
     switch (ah) {
         case 0x00:
@@ -1352,11 +1359,21 @@ static void dos_int21_impl(CPU *cpu)
             maybe_backup_pla_before_open(name, 1);
             FILE *f = open_game_file(name, "wb+");
             trace_log("[DOS] create '%s' -> %s\n", name, f ? "ok" : "fail");
-            if (!f) { dos_fail(cpu, 3); break; }
+            if (!f) {
+                dos_fail(cpu, 3);
+                enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_CREATE, name, 0, 0, -1, 0, 0);
+                break;
+            }
             int h = fh_alloc(f);
-            if (h < 0) { fclose(f); dos_fail(cpu, 4); break; }
+            if (h < 0) {
+                fclose(f); dos_fail(cpu, 4);
+                enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_CREATE, name, 0, 0, -1, 0, 0);
+                break;
+            }
             cpu->ax = (uint16_t)h;
             dos_ok(cpu);
+            enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_CREATE, name,
+                                           (uint16_t)h, 0, h, 1, 0);
             break;
         }
         case 0x3D: {
@@ -1385,17 +1402,29 @@ static void dos_int21_impl(CPU *cpu)
 #ifdef RECOMP_TRACE
             if (trace_enabled() && strstr(name, "falloc")) recomp_trace_dump("falloc open");
 #endif
-            if (!f) { dos_fail(cpu, 2); break; }
+            if (!f) {
+                dos_fail(cpu, 2);
+                enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name, 0, 0, -1, 0, cpu->al);
+                break;
+            }
             int h = fh_alloc(f);
-            if (h < 0) { fclose(f); dos_fail(cpu, 4); break; }
+            if (h < 0) {
+                fclose(f); dos_fail(cpu, 4);
+                enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name, 0, 0, -1, 0, cpu->al);
+                break;
+            }
             cpu->ax = (uint16_t)h;
             dos_ok(cpu);
+            enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name,
+                                           (uint16_t)h, 0, h, 1, cpu->al);
             break;
         }
         case 0x3E: {
             int h = cpu->bx;
             fh_close(h);
             dos_ok(cpu);
+            enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_CLOSE, NULL,
+                                           (uint16_t)h, 0, 0, 1, 0);
             break;
         }
         case 0x3F: {
@@ -1414,6 +1443,8 @@ static void dos_int21_impl(CPU *cpu)
             if (got < 0) got = 0;
             cpu->ax = (uint16_t)got;
             dos_ok(cpu);
+            enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_READ, NULL,
+                                           (uint16_t)h, cnt, got, 1, 0);
             if (trace_enabled() && got != (long)cnt)
                 trace_log("[DOS] read h=%d %u -> %ld\n", h, cnt, got);
             break;
@@ -1442,6 +1473,8 @@ static void dos_int21_impl(CPU *cpu)
                 trace_log("[DOS] write h=%d req=%u -> %ld\n", h, cnt, put);
             cpu->ax = (uint16_t)put;
             dos_ok(cpu);
+            enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_WRITE, NULL,
+                                           (uint16_t)h, cnt, put, 1, 0);
             break;
         }
         case 0x41: {
@@ -1455,19 +1488,35 @@ static void dos_int21_impl(CPU *cpu)
                       removed ? "ok" : "fail");
             if (!removed) dos_fail(cpu, 2);
             else dos_ok(cpu);
+            enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_DELETE, name,
+                                           0, 0, removed ? 0 : -1,
+                                           removed ? 1 : 0, 0);
             break;
         }
         case 0x42: {
             int h = cpu->bx;
             FILE *f = fh_get(h);
-            if (!f) { dos_fail(cpu, 6); break; }
+            uint8_t whence_al = cpu->al;
+            if (!f) {
+                dos_fail(cpu, 6);
+                enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_SEEK, NULL,
+                                               (uint16_t)h, 0, -1, 0, whence_al);
+                break;
+            }
             long off = (long)(int32_t)(((uint32_t)cpu->cx << 16) | cpu->dx);
-            int whence = (cpu->al == 0) ? SEEK_SET : (cpu->al == 1) ? SEEK_CUR : SEEK_END;
-            if (fseek(f, off, whence) != 0) { dos_fail(cpu, 2); break; }
+            int whence = (whence_al == 0) ? SEEK_SET : (whence_al == 1) ? SEEK_CUR : SEEK_END;
+            if (fseek(f, off, whence) != 0) {
+                dos_fail(cpu, 2);
+                enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_SEEK, NULL,
+                                               (uint16_t)h, 0, -1, 0, whence_al);
+                break;
+            }
             long pos = ftell(f);
             cpu->ax = (uint16_t)(pos & 0xFFFF);
             cpu->dx = (uint16_t)(((unsigned long)pos >> 16) & 0xFFFF);
             dos_ok(cpu);
+            enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_SEEK, NULL,
+                                           (uint16_t)h, 0, pos, 1, whence_al);
             break;
         }
         case 0x43: {
@@ -1529,17 +1578,26 @@ static void dos_int21_impl(CPU *cpu)
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
             trace_log("[DOS] chdir '%s' -> ok\n", name);
             dos_ok(cpu);
+            enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_CHDIR, name,
+                                           0, 0, 0, 1, 0);
             break;
         }
         case 0x4E:
         case 0x4F: {
+            char pat[512];
+            pat[0] = '\0';
             if (ah == 0x4E) {
-                char pat[512];
                 read_dos_string(cpu, cpu->ds, cpu->dx, pat, sizeof pat);
                 dos_find_begin(pat);
             }
-            if (dos_find_next(cpu)) dos_ok(cpu);
+            int found = dos_find_next(cpu);
+            if (found) dos_ok(cpu);
             else dos_fail(cpu, 18);
+            enhancements_dispatch_dos_file(
+                cpu,
+                (ah == 0x4E) ? ENH_DOS_FILE_FIND_FIRST : ENH_DOS_FILE_FIND_NEXT,
+                (ah == 0x4E) ? pat : NULL, 0, 0, found ? 0 : -1,
+                found ? 1 : 0, 0);
             break;
         }
         default:
@@ -1550,6 +1608,7 @@ static void dos_int21_impl(CPU *cpu)
             dos_ok(cpu);
             break;
     }
+    enhancements_dispatch_dos_int21(cpu, ENH_PHASE_EXIT, ah);
 }
 
 /* ---- BIOS / mouse / timer --------------------------------------------- */
@@ -1558,12 +1617,15 @@ static uint8_t g_video_mode = 0x03;
 
 static void bios_int10_impl(CPU *cpu)
 {
+    uint8_t old_mode = g_video_mode;
+    enhancements_dispatch_bios_int10(cpu, ENH_PHASE_ENTER);
     switch (cpu->ah) {
         case 0x00:
             g_video_mode = cpu->al;
             g_low[0x449] = cpu->al;
             g_low[0x44A] = (cpu->al == 0x13 || cpu->al == 0x0D) ? 40 : 80;
             video_set_mode(cpu->al);
+            enhancements_dispatch_video_mode(cpu, old_mode, cpu->al);
             trace_log("[INT10] set mode %02X\n", cpu->al);
             break;
         case 0x01:
@@ -1654,11 +1716,13 @@ static void bios_int10_impl(CPU *cpu)
             trace_log("[INT10] unhandled AH=%02X AL=%02X\n", cpu->ah, cpu->al);
             break;
     }
+    enhancements_dispatch_bios_int10(cpu, ENH_PHASE_EXIT);
 }
 
 static void bios_int16_impl(CPU *cpu)
 {
     uint16_t key;
+    enhancements_dispatch_bios_int16(cpu, ENH_PHASE_ENTER);
     if (cpu->ah == 0x01 || cpu->ah == 0x11) {
         /* Peek the BIOS keyboard ring; a peeked key stays until AH=00/10. */
         keyboard_irq_poll(cpu, "int16");
@@ -1674,6 +1738,7 @@ static void bios_int16_impl(CPU *cpu)
     } else {
         trace_log("[INT16] unhandled AH=%02X\n", cpu->ah);
     }
+    enhancements_dispatch_bios_int16(cpu, ENH_PHASE_EXIT);
 }
 
 /* Mouse: INT 33h.  State is in device units the game sets with functions 7/8;
@@ -1736,6 +1801,7 @@ static void timer_irq_poll(CPU *cpu)
     while (ticks--) {
         g_timer_irq_busy = 1;
         g_timer_dispatches++;
+        enhancements_dispatch_timer_tick(cpu, g_timer_dispatches);
         irq_invoke(cpu, 0x08);
         g_timer_irq_busy = 0;
         if (cpu->halted) return;
@@ -1764,6 +1830,8 @@ static void mouse_poll_callbacks(CPU *cpu)
        call whose return address is our C-unwind sentinel. */
     mouse_note_buttons(hb);
     g_mouse_cb_lx = x; g_mouse_cb_ly = y; g_mouse_cb_prev = hb;
+    enhancements_dispatch_mouse(cpu, (int)(ev & g_mouse_cb_mask), hb, x, y,
+                                g_mouse_cb_seg, g_mouse_cb_off);
     CPU saved = *cpu;
     g_mouse_cb_busy = 1;
     push16(cpu, cpu->cs);
@@ -1779,6 +1847,7 @@ static void mouse_poll_callbacks(CPU *cpu)
 
 static void mouse_int33_impl(CPU *cpu)
 {
+    enhancements_dispatch_mouse_int33(cpu, ENH_PHASE_ENTER);
     if (cpu->ax < 0x40) g_m_fn[cpu->ax]++;
     int hx, hy, hb;
     platform_mouse(&hx, &hy, &hb);
@@ -1835,6 +1904,7 @@ static void mouse_int33_impl(CPU *cpu)
             trace_log("[MOUSE] unhandled AX=%04X\n", cpu->ax);
             break;
     }
+    enhancements_dispatch_mouse_int33(cpu, ENH_PHASE_EXIT);
 }
 
 /* ---- hardware IRQs (INT 08h timer / INT 09h keyboard) and built-ins ---- */
@@ -2026,6 +2096,8 @@ static void keyboard_deliver_event(CPU *cpu, uint16_t ax, const char *source)
     trace_log("[IRQ09] %s scan=%02X ascii=%02X vec=%04X:%04X src=%s\n",
               (scan & 0x80) ? "break" : "make", scan & 0x7F, g_kbd_ascii,
               seg, off, source ? source : "?");
+    enhancements_dispatch_keyboard(cpu, (uint8_t)(scan & 0x7F), g_kbd_ascii,
+                                   (scan & 0x80) ? 0 : 1, source, seg, off);
     irq_invoke(cpu, 0x09);
     if (!(scan & 0x80)) {
         if (bda_kbd_peek(g_low, &peek)) g_kbd_to_bios++;
@@ -2115,6 +2187,7 @@ static void speaker_refresh(void)
     int on = ((g_port61 & 0x03) == 0x03);
     unsigned freq = g_pit2_div ? (1193182u / g_pit2_div) : 291u;
     audio_set_speaker(on, freq);
+    enhancements_dispatch_audio_speaker(g_cpu, on, freq);
 }
 
 static uint16_t pit_counter(void)
@@ -2142,7 +2215,10 @@ uint8_t port_in8(CPU *cpu, uint16_t port)
 {
     uint8_t snd;
     if (is_video_port(port)) return video_port_in8(cpu, port);
-    if (audio_sound_port_in8(port, &snd)) return snd;
+    if (audio_sound_port_in8(port, &snd)) {
+        enhancements_dispatch_audio_port(cpu, 0, port, snd, 1);
+        return snd;
+    }
     switch (port) {
         case 0x40:
             if (!g_pit_hi) {
@@ -2180,7 +2256,10 @@ uint8_t port_in8(CPU *cpu, uint16_t port)
 void port_out8(CPU *cpu, uint16_t port, uint8_t val)
 {
     if (is_video_port(port)) { video_port_out8(cpu, port, val); return; }
-    if (audio_sound_port_out8(port, val)) return;
+    if (audio_sound_port_out8(port, val)) {
+        enhancements_dispatch_audio_port(cpu, 1, port, val, 1);
+        return;
+    }
     switch (port) {
         case 0x43: {
             unsigned ch = (unsigned)((val >> 6) & 3);
@@ -2597,6 +2676,7 @@ void runtime_report(CPU *cpu)
             g_timer_dispatches, g_kbd_events, g_kbd_makes, g_kbd_breaks,
             g_kbd_to_bios, g_kbd_consumed, g_kbd_from_tick, g_tick_polls,
             g_pic_eoi_count, g_pic_eoi_auto, g_irq_unbalanced);
+    enhancements_report(cpu);
     (void)cpu;
 }
 

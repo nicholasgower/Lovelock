@@ -4,6 +4,22 @@
 
 ### Added
 
+- **Opt-in enhancement/hook layer (Phase 6.1):** new default-off
+  `src/recomp/enhancements.c/.h` with named typed hooks at DOS/file,
+  BIOS/video/INT 10h/mode/present, input/keyboard/mouse/INT 16h/33h/focus,
+  audio init/port/speaker/PCM-helper, timer/state-checkpoint, overlay-load and
+  named generated-metadata guest-function boundaries; guest overrides use
+  `RECOMP_ENTER` skip semantics without editing generated C.  Default off emits
+  no logs/changes state/files; enabled via `--enhance`/`--no-enhance`,
+  `SIMEARTH_ENHANCE` or host prefs `enhance` (CLI > env > prefs; invalid specs
+  exit 2 before boot), with `SIMEARTH_ENHANCE_TRACE`/`SIMEARTH_TRACE` hook-fire
+  telemetry and exit summary.  Two off-by-default pilots: `guest-trace`
+  (curated named guest entries, optional `SIMEARTH_ENHANCE_GUEST` selection)
+  and `mute-focus` (host master mute on window focus loss, restores prior user
+  mute on gain).  Documented in `docs/ENHANCEMENTS.md`; build integration in
+  CMake/build.ps1/runtime selftest; new `tools/runtime_selftest.c` checks (660
+  total) and `tools/enhancements_test.py` (17 cases); default/enabled smoke,
+  host options and playtests verified.
 - **Asynchronous guest INT 09h keyboard dispatch / loop-back polling:**
   enabled `RECOMP_IRQ` so lift16's `RECOMP_TICK(cpu)` loop back-edges call
   `recomp_tick()`, which shares `runtime_service_polls()` with `recomp_enter`

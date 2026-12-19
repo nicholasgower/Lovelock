@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Compile and run the game-free runtime unit selftest (tools/runtime_selftest.c).
 
-Links src/recomp/runtime16.c and src/recomp/video.c with minimal platform
-stubs from a fresh sandbox under work/runtime_selftest/ (cwd=run/, synthetic
+Links src/recomp/runtime16.c, src/recomp/video.c and src/recomp/enhancements.c
+with minimal platform stubs from a fresh sandbox under work/runtime_selftest/ (cwd=run/, synthetic
 read-only game files in game/).  Supports MSVC (cl via vcvars64.bat) and gcc
 (MSYS2 ucrt64 / PATH / CC).  No lifted game code or original game files are
 needed.
@@ -94,6 +94,7 @@ def compile_gcc(gcc: str, gcc_dir: str | None, exe: Path,
         str(ROOT / "tools" / "runtime_selftest.c"),
         str(ROOT / "src" / "recomp" / "runtime16.c"),
         str(ROOT / "src" / "recomp" / "video.c"),
+        str(ROOT / "src" / "recomp" / "enhancements.c"),
         str(gen_dir / symbol_metadata.SOURCE_NAME),
         "-o", str(exe),
     ]
@@ -118,6 +119,7 @@ def compile_msvc(vcvars: str, exe: Path, build_dir: Path,
         f'"{ROOT / "tools" / "runtime_selftest.c"}" '
         f'"{src / "recomp" / "runtime16.c"}" '
         f'"{src / "recomp" / "video.c"}" '
+        f'"{src / "recomp" / "enhancements.c"}" '
         f'"{gen_dir / symbol_metadata.SOURCE_NAME}" '
         f'/Fe:"{exe}"'
     )
@@ -189,6 +191,9 @@ def main() -> int:
     # Tests set/clear SIMEARTH_TIME_SCALE themselves; keep ambient trace off.
     env.pop("SIMEARTH_TRACE", None)
     env.pop("SIMEARTH_TIME_SCALE", None)
+    env.pop("SIMEARTH_ENHANCE", None)
+    env.pop("SIMEARTH_ENHANCE_TRACE", None)
+    env.pop("SIMEARTH_ENHANCE_GUEST", None)
     env["RUNTIME_SELFTEST_GAME_DIR"] = str(game_dir)
     if choice == "gcc" and gcc_info and gcc_info[1]:
         if gcc_info[1] not in env.get("PATH", "").split(os.pathsep):

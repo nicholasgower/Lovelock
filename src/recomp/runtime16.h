@@ -77,6 +77,7 @@ void audio_set_speaker(int on, unsigned freq);
  * mixed PCM boundary without touching guest/PIT/synth state. */
 void audio_set_master_volume(float gain);
 void audio_set_master_mute(int mute);
+int  audio_get_master_mute(void);
 void audio_report(void);
 /* Known sound-card port models (AdLib/OPL2, Covox Sound Master AY, Tandy
  * SN76489); return 1 when the port was handled. */

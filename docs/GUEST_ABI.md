@@ -439,15 +439,20 @@ behaviour identical.
 
 ### Known limitations (current host)
 
-- There is **no stable named enhancement API or named guest-function wrapper
-  layer yet**; Phase 6.1's opt-in hook layer (`src/recomp/enhancements.c/.h`)
-  and semantic symbol catalog are still unimplemented.  Function names remain
-  address-derived (`fn_XXXXX`, `ovlNN_XXXXX`); addresses are tied to this EXE
-  revision.
-- `recomp_enter` is the only per-function hook and is compile-time gated by
-  `RECOMP_TRACE`; it also has side effects (UI/timer/IRQ/mouse polling and
-  copy-protection autofill), so adding work there must preserve ordering and
-  default behavior.
+- The Phase 6.1 opt-in hook layer (`src/recomp/enhancements.c/.h`,
+  `docs/ENHANCEMENTS.md`) provides a stable named, typed host-boundary and
+  generated-metadata guest-function extension API.  It is default-off and
+  inert when no feature/hook is active; guest hooks observe entry and can
+  override/skip the lifted body via `RECOMP_ENTER` (`ENH_HOOK_SKIP_DEFAULT`),
+  but no generated exit hooks/wrappers are emitted yet.  Function names remain
+  address-derived (`fn_XXXXX`, `ovlNN_XXXXX`) in generated C; addresses are
+  tied to this EXE revision and hooks resolve curated catalog entries through
+  `recomp_symbols.h/.c`.
+- `recomp_enter` remains the per-function hook boundary and is compile-time
+  gated by `RECOMP_TRACE`; it also has side effects (UI/timer/IRQ/mouse polling
+  and copy-protection autofill), so hook ordering/default behavior must be
+  preserved.  `RECOMP_ENTER(name)` expands to call it and return early only
+  when an opt-in override returns `ENH_HOOK_SKIP_DEFAULT`; default returns 0.
 - `RECOMP_IRQ`/`recomp_tick` are not wired into this build; timers/IRQs only
   run at lifted-function/API boundaries, so timing/latency differs from a
   cycle-accurate DOS machine, and long tight loops do not poll.

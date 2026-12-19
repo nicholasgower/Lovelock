@@ -637,9 +637,12 @@ void recomp_tick(CPU *cpu);
  * and one compare per lifted function. No init call: the first entry records
  * the stack base it measures against. */
 #ifdef RECOMP_TRACE
-void recomp_enter(const char *fn);
+int recomp_enter(const char *fn);
 void recomp_trace_dump(const char *why);
-#define RECOMP_ENTER(name) recomp_enter(name)
+/* recomp_enter() returns nonzero only when an opt-in enhancement overrides
+ * the named guest function (ENH_HOOK_SKIP_DEFAULT); default path returns 0
+ * and the lifted body runs unchanged. */
+#define RECOMP_ENTER(name) do { if (recomp_enter(name)) return; } while (0)
 #else
 #define RECOMP_ENTER(name) ((void)0)
 #endif

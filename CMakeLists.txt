@@ -51,6 +51,7 @@ set(RUNTIME_SOURCES
     src/recomp/runtime16.c
     src/recomp/video.c
     src/recomp/audio.c
+    src/recomp/enhancements.c
 )
 
 add_executable(simearth_recomp ${RUNTIME_SOURCES})

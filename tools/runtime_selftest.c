@@ -29,6 +29,7 @@
  */
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
+#include "recomp/enhancements.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/bios_font.h"
 #include "recomp_symbols.h"
@@ -217,25 +218,41 @@ int recomp_dispatch(CPU *cpu, unsigned seg, unsigned off)
     return 0;
 }
 
-/* Audio stub: records PC-speaker updates. */
+/* Audio stub: records PC-speaker updates and master mute/volume state. */
 static int g_spk_calls;
 static int g_spk_on;
 static unsigned g_spk_freq;
+static int g_master_mute_state;
+static int g_master_mute_calls;
+static float g_master_gain_state = 1.0f;
 void audio_set_speaker(int on, unsigned freq)
 {
     g_spk_calls++;
     g_spk_on = on;
     g_spk_freq = freq;
 }
+void audio_set_master_volume(float gain) { g_master_gain_state = gain; }
+void audio_set_master_mute(int mute)
+{
+    g_master_mute_calls++;
+    g_master_mute_state = mute ? 1 : 0;
+}
+int audio_get_master_mute(void) { return g_master_mute_state; }
 void audio_report(void) { }
 int audio_sound_port_in8(uint16_t port, uint8_t *val)
 {
-    (void)port; (void)val;
+    if (port == 0x388 || port == 0x220 || port == 0xC0) {
+        if (val) *val = 0;
+        return 1;
+    }
     return 0;
 }
 int audio_sound_port_out8(uint16_t port, uint8_t val)
 {
-    (void)port; (void)val;
+    (void)val;
+    if (port == 0x388 || port == 0x389 ||
+        (port >= 0x220 && port <= 0x22F) || port == 0xC0 || port == 0xC1)
+        return 1;
     return 0;
 }
 void audio_init(void) { }
@@ -1863,6 +1880,380 @@ static void test_symbol_metadata_and_copyprotect(void)
     CHECK(get_u8(buf_seg, buf_off) == 0); /* wrong lifted function name: no fill */
 }
 
+/* ---- Phase 6.1 opt-in enhancement / hook layer ------------------------- */
+
+static int g_enh_calls[ENH_EVENT_COUNT];
+static int g_enh_file_ops[ENH_DOS_FILE_FIND_NEXT + 1];
+static EnhEvent g_enh_last[ENH_EVENT_COUNT];
+static char g_enh_last_path[256];
+static int g_enh_override_calls;
+static int g_enh_guest_body_ran;
+
+static int enh_record_hook(void *user, CPU *cpu, const EnhEvent *ev)
+{
+    (void)user;
+    (void)cpu;
+    if (ev->kind >= 0 && ev->kind < ENH_EVENT_COUNT) {
+        g_enh_calls[ev->kind]++;
+        g_enh_last[ev->kind] = *ev;
+        if (ev->kind == ENH_EVENT_DOS_FILE) {
+            if (ev->u.dos.file_op <= ENH_DOS_FILE_FIND_NEXT)
+                g_enh_file_ops[ev->u.dos.file_op]++;
+            snprintf(g_enh_last_path, sizeof g_enh_last_path, "%s",
+                     ev->u.dos.path ? ev->u.dos.path : "");
+            g_enh_last[ev->kind].u.dos.path = g_enh_last_path;
+        }
+    }
+    return ENH_HOOK_CONTINUE;
+}
+
+static int enh_override_hook(void *user, CPU *cpu, const EnhEvent *ev)
+{
+    (void)user;
+    (void)ev;
+    g_enh_override_calls++;
+    if (cpu) cpu->ax = 0x4242;
+    return ENH_HOOK_SKIP_DEFAULT;
+}
+
+static void selftest_guest_body(CPU *cpu)
+{
+    RECOMP_ENTER(SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME);
+    g_enh_guest_body_ran++;
+}
+
+static void test_enhancements_hook_layer(void)
+{
+    uint16_t h = 0;
+    int rc;
+
+    /* Default off: every dispatch helper is inert and silent. */
+    enhancements_reset();
+    memset(g_enh_calls, 0, sizeof g_enh_calls);
+    memset(g_enh_last, 0, sizeof g_enh_last);
+    memset(g_enh_file_ops, 0, sizeof g_enh_file_ops);
+    g_enh_last_path[0] = '\0';
+    g_master_mute_state = 0;
+    g_master_mute_calls = 0;
+    CHECK(!enhancements_enabled());
+    CHECK(enhancements_hook_count() == 0);
+    enhancements_dispatch_dos_int21(&g_cpu, ENH_PHASE_ENTER, 0x3C);
+    enhancements_dispatch_dos_file(&g_cpu, ENH_DOS_FILE_CREATE, "off.tmp",
+                                   0, 0, -1, 0, 0);
+    enhancements_dispatch_bios_int10(&g_cpu, ENH_PHASE_ENTER);
+    enhancements_dispatch_video_mode(&g_cpu, 3, 0x10);
+    enhancements_dispatch_video_present(&g_cpu, 640, 350);
+    enhancements_dispatch_bios_int16(&g_cpu, ENH_PHASE_ENTER);
+    enhancements_dispatch_keyboard(&g_cpu, 0x1C, 0x0D, 1, "test", 0, 0);
+    enhancements_dispatch_mouse(&g_cpu, 1, 0, 10, 20, 0, 0);
+    enhancements_dispatch_mouse_int33(&g_cpu, ENH_PHASE_ENTER);
+    enhancements_dispatch_focus(&g_cpu, 0);
+    enhancements_dispatch_audio_init(&g_cpu);
+    enhancements_dispatch_audio_port(&g_cpu, 1, 0x388, 0x55, 1);
+    enhancements_dispatch_audio_speaker(&g_cpu, 1, 440);
+    enhancements_dispatch_audio_pcm(&g_cpu, 512, 0, 1.0f);
+    enhancements_dispatch_timer_tick(&g_cpu, 1);
+    enhancements_checkpoint(&g_cpu, "off");
+    enhancements_dispatch_overlay_load(&g_cpu, 0, "GR.OVL", 0x2AD2, 0x2AD20, 0x1980);
+    CHECK(enhancements_guest_enter(&g_cpu,
+                                   SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME) == 0);
+    CHECK(enhancements_total_dispatches() == 0);
+    CHECK(enhancements_total_hook_fires() == 0);
+    CHECK(g_master_mute_calls == 0 && g_master_mute_state == 0);
+
+    /* Spec validation and feature-name normalization. */
+    CHECK(enhancements_check_spec("") == 0);
+    CHECK(enhancements_check_spec("none") == 0);
+    CHECK(enhancements_check_spec("off") == 0);
+    CHECK(enhancements_check_spec("guest-trace,mute_focus") == 0);
+    CHECK(enhancements_check_spec("guest_trace; mute-focus") == 0);
+    CHECK(enhancements_check_spec("bogus") != 0);
+    CHECK(strstr(enhancements_last_error(), "bogus") != NULL);
+    CHECK(enhancements_check_spec("none,guest-trace") != 0);
+
+    /* Register one typed hook for every event category; bad registrations fail. */
+    enhancements_reset();
+    memset(g_enh_calls, 0, sizeof g_enh_calls);
+    memset(g_enh_file_ops, 0, sizeof g_enh_file_ops);
+    for (int k = 0; k < ENH_EVENT_COUNT; k++) {
+        char name[64];
+        snprintf(name, sizeof name, "test:%s",
+                 enhancements_event_name((EnhEventKind)k));
+        EnhanceHookDesc d;
+        memset(&d, 0, sizeof d);
+        d.name = name;
+        d.kind = (EnhEventKind)k;
+        d.symbol = (k == ENH_EVENT_GUEST_FUNCTION)
+                       ? SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME : NULL;
+        d.fn = enh_record_hook;
+        d.priority = 0;
+        CHECK(enhancements_register(&d) == 0);
+    }
+    CHECK(enhancements_hook_count() == (unsigned)ENH_EVENT_COUNT);
+    CHECK(enhancements_enabled());
+    {
+        EnhanceHookDesc dup, bad;
+        memset(&dup, 0, sizeof dup);
+        dup.name = "test:guest.function";
+        dup.kind = ENH_EVENT_GUEST_FUNCTION;
+        dup.symbol = "mz_entry";
+        dup.fn = enh_record_hook;
+        CHECK(enhancements_register(&dup) != 0);
+        memset(&bad, 0, sizeof bad);
+        bad.name = "test:bad-symbol";
+        bad.kind = ENH_EVENT_GUEST_FUNCTION;
+        bad.symbol = "no_such_symbol";
+        bad.fn = enh_record_hook;
+        CHECK(enhancements_register(&bad) != 0);
+        CHECK(strstr(enhancements_last_error(), "no_such_symbol") != NULL);
+        memset(&bad, 0, sizeof bad);
+        bad.name = "test:data-symbol";
+        bad.kind = ENH_EVENT_GUEST_FUNCTION;
+        bad.symbol = "bda_tick_count";
+        bad.fn = enh_record_hook;
+        CHECK(enhancements_register(&bad) != 0);
+    }
+    CHECK(enhancements_hook_count() == (unsigned)ENH_EVENT_COUNT);
+
+    /* Trigger real runtime boundaries and verify typed payloads. */
+    CHECK(init_image("selftest.rom") == 0);
+    CHECK(video_init() == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    reset_dispatch();
+
+    enhancements_checkpoint(&g_cpu, "selftest");
+    CHECK(g_enh_calls[ENH_EVENT_STATE_CHECKPOINT] == 1);
+    CHECK(strcmp(g_enh_last[ENH_EVENT_STATE_CHECKPOINT].u.timer.checkpoint,
+                 "selftest") == 0);
+
+    enhancements_dispatch_video_present(&g_cpu, 640, 350);
+    CHECK(g_enh_calls[ENH_EVENT_VIDEO_PRESENT] == 1);
+    CHECK(g_enh_last[ENH_EVENT_VIDEO_PRESENT].u.video.width == 640 &&
+          g_enh_last[ENH_EVENT_VIDEO_PRESENT].u.video.height == 350);
+
+    enhancements_dispatch_overlay_load(&g_cpu, 11, "MAP.OVL", 0x2D49,
+                                       0x2D490, 0x270);
+    CHECK(g_enh_calls[ENH_EVENT_OVERLAY_LOAD] == 1);
+    CHECK(g_enh_last[ENH_EVENT_OVERLAY_LOAD].u.overlay.index == 11 &&
+          g_enh_last[ENH_EVENT_OVERLAY_LOAD].u.overlay.name != NULL &&
+          strcmp(g_enh_last[ENH_EVENT_OVERLAY_LOAD].u.overlay.name,
+                 "MAP.OVL") == 0);
+
+    enhancements_dispatch_audio_init(&g_cpu);
+    CHECK(g_enh_calls[ENH_EVENT_AUDIO_INIT] == 1);
+
+    /* DOS INT 21h file create/close/delete through the real dispatcher. */
+    CHECK(dos_create_file("enh_test.tmp", &h) == 0);
+    g_cpu.ax = 0x3E00; g_cpu.bx = h; call_int(0x21);
+    set_str_2000("enh_test.tmp");
+    g_cpu.ax = 0x4100; call_int(0x21);
+    CHECK(g_enh_calls[ENH_EVENT_DOS_INT21] == 6);
+    CHECK(g_enh_file_ops[ENH_DOS_FILE_CREATE] == 1);
+    CHECK(g_enh_file_ops[ENH_DOS_FILE_CLOSE] == 1);
+    CHECK(g_enh_file_ops[ENH_DOS_FILE_DELETE] == 1);
+    CHECK(g_enh_last[ENH_EVENT_DOS_FILE].u.dos.file_op == ENH_DOS_FILE_DELETE);
+    CHECK(strcmp(g_enh_last[ENH_EVENT_DOS_FILE].u.dos.path,
+                 "enh_test.tmp") == 0);
+    CHECK(g_enh_last[ENH_EVENT_DOS_FILE].u.dos.ok == 1);
+
+    /* BIOS INT 10h mode set and INT 16h service. */
+    g_cpu.ah = 0x00; g_cpu.al = 0x12; call_int(0x10);
+    CHECK(g_enh_calls[ENH_EVENT_BIOS_INT10] == 2);
+    CHECK(g_enh_calls[ENH_EVENT_VIDEO_MODE] == 1);
+    CHECK(g_enh_last[ENH_EVENT_VIDEO_MODE].u.video.new_mode == 0x12);
+    int10_set_mode(0x10);
+    CHECK(g_enh_calls[ENH_EVENT_VIDEO_MODE] == 2);
+    g_cpu.ah = 0x02; call_int(0x16);
+    CHECK(g_enh_calls[ENH_EVENT_BIOS_INT16] == 2);
+
+    /* Audio port/speaker boundaries. */
+    port_out8(&g_cpu, 0x388, 0x55);
+    CHECK(g_enh_calls[ENH_EVENT_AUDIO_PORT] == 1);
+    CHECK(g_enh_last[ENH_EVENT_AUDIO_PORT].u.audio.port == 0x388 &&
+          g_enh_last[ENH_EVENT_AUDIO_PORT].u.audio.value == 0x55 &&
+          g_enh_last[ENH_EVENT_AUDIO_PORT].u.audio.is_output == 1);
+    g_spk_calls = 0;
+    port_out8(&g_cpu, 0x61, 0x23);
+    CHECK(g_enh_calls[ENH_EVENT_AUDIO_PORT] == 2);
+    CHECK(g_enh_last[ENH_EVENT_AUDIO_PORT].u.audio.port == 0x61 &&
+          g_enh_last[ENH_EVENT_AUDIO_PORT].u.audio.speaker_on == 1);
+    port_out8(&g_cpu, 0x61, 0x20);
+
+    /* Keyboard event delivery boundary: queue one make key and trigger poll. */
+    clear_keys();
+    queue_key(0x1c0d);
+    ivt_write_direct(0x09, 0x1692, 0x071A);
+    g_disp_chain_kbd_builtin = 1;
+    g_cpu.cs = 0x1000; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000;
+    g_cpu.flags = 0x0202;
+    recomp_enter("fn_enh_kbd");
+    CHECK(g_enh_calls[ENH_EVENT_INPUT_KEYBOARD] >= 1);
+    CHECK(g_enh_last[ENH_EVENT_INPUT_KEYBOARD].u.input.scan == 0x1C &&
+          g_enh_last[ENH_EVENT_INPUT_KEYBOARD].u.input.ascii == 0x0D &&
+          g_enh_last[ENH_EVENT_INPUT_KEYBOARD].u.input.make == 1);
+    g_disp_chain_kbd_builtin = 0;
+    clear_keys();
+
+    /* INT 33h + mouse callback event boundary. */
+    g_host_mx = 100; g_host_my = 50; g_host_mb = 0;
+    g_cpu.ax = 0x0003; call_int(0x33);
+    CHECK(g_enh_calls[ENH_EVENT_INPUT_INT33] == 2);
+    g_cpu.ax = 0x000C; g_cpu.cx = 0x0007; g_cpu.es = 0x1692;
+    g_cpu.dx = 0x0483; call_int(0x33);
+    CHECK(g_enh_calls[ENH_EVENT_INPUT_INT33] == 4);
+    reset_dispatch();
+    g_cpu.ax = 0xAAAA; g_cpu.bx = 0xBBBB; g_cpu.cx = 0xCCCC;
+    g_cpu.dx = 0xDDDD; g_cpu.cs = 0x1000; g_cpu.ss = 0x8000;
+    g_cpu.sp = 0x1000; g_cpu.flags = 0x0202;
+    recomp_enter("fn_enh_cb0");
+    {
+        int before_mouse = g_enh_calls[ENH_EVENT_INPUT_MOUSE];
+        g_host_mx = 120; g_host_my = 60; g_host_mb = 1;
+        recomp_enter("fn_enh_cb1");
+        CHECK(g_enh_calls[ENH_EVENT_INPUT_MOUSE] == before_mouse + 1);
+    }
+    CHECK(g_enh_last[ENH_EVENT_INPUT_MOUSE].u.input.buttons == 1 &&
+          g_enh_last[ENH_EVENT_INPUT_MOUSE].u.input.event_mask == 3);
+    CHECK(g_enh_last[ENH_EVENT_INPUT_MOUSE].u.input.handler_seg == 0x1692 &&
+          g_enh_last[ENH_EVENT_INPUT_MOUSE].u.input.handler_off == 0x0483);
+    g_host_mb = 0;
+    g_cpu.es = 0; g_cpu.ax = 0x000C; g_cpu.cx = 0; g_cpu.dx = 0;
+    call_int(0x33);
+    g_host_mx = 320; g_host_my = 175;
+
+    /* Timer tick boundary through timer_irq_poll/recomp_enter. */
+    clear_keys();
+    runtime_test_reset_timing();
+    set_env("SIMEARTH_TIME_SCALE", "4");
+    runtime_test_set_ms(500000UL);
+    CHECK(vga_ticks() == 0);
+    ivt_write_direct(0x08, 0x2000, 0x0300);
+    reset_dispatch();
+    g_disp_timer_mode = 1;
+    clear_cpu_regs();
+    g_cpu.ss = 0x8000; g_cpu.sp = 0x1000; g_cpu.flags = 0x0202;
+    runtime_test_set_ms(501000UL);
+    recomp_enter("fn_enh_t0");
+    runtime_test_set_ms(502000UL);
+    {
+        int before = g_enh_calls[ENH_EVENT_TIMER_TICK];
+        recomp_enter("fn_enh_t1");
+        CHECK(g_enh_calls[ENH_EVENT_TIMER_TICK] - before == 16);
+        CHECK(g_enh_last[ENH_EVENT_TIMER_TICK].u.timer.tick > 0);
+    }
+    set_env("SIMEARTH_TIME_SCALE", NULL);
+    runtime_test_reset_timing();
+
+    /* Guest function observation uses generated metadata fields. */
+    g_cpu.ax = 0; g_cpu.cs = 0x1234; g_cpu.sp = 0x1000;
+    recomp_enter(SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME);
+    CHECK(g_enh_calls[ENH_EVENT_GUEST_FUNCTION] == 1);
+    CHECK(g_enh_last[ENH_EVENT_GUEST_FUNCTION].u.guest.symbol != NULL);
+    CHECK(g_enh_last[ENH_EVENT_GUEST_FUNCTION].u.guest.symbol_id != NULL &&
+          strcmp(g_enh_last[ENH_EVENT_GUEST_FUNCTION].u.guest.symbol_id,
+                 "mz_entry") == 0);
+    CHECK(g_enh_last[ENH_EVENT_GUEST_FUNCTION].u.guest.lifted_name != NULL &&
+          strcmp(g_enh_last[ENH_EVENT_GUEST_FUNCTION].u.guest.lifted_name,
+                 SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME) == 0);
+    CHECK(g_enh_last[ENH_EVENT_GUEST_FUNCTION].u.guest.module != NULL &&
+          strcmp(g_enh_last[ENH_EVENT_GUEST_FUNCTION].u.guest.module,
+                 "startup") == 0);
+    CHECK(g_enh_last[ENH_EVENT_GUEST_FUNCTION].u.guest.linear ==
+          SIMEARTH_SYM_MZ_ENTRY_LINEAR);
+    CHECK(g_enh_last[ENH_EVENT_GUEST_FUNCTION].u.guest.cs == 0x1234);
+
+    /* Guest-function override (ENH_HOOK_SKIP_DEFAULT) via RECOMP_ENTER. */
+    enhancements_reset();
+    {
+        EnhanceHookDesc d;
+        memset(&d, 0, sizeof d);
+        d.name = "test:override-mz";
+        d.kind = ENH_EVENT_GUEST_FUNCTION;
+        d.symbol = "mz_entry";
+        d.fn = enh_override_hook;
+        CHECK(enhancements_register(&d) == 0);
+    }
+    g_enh_override_calls = 0;
+    g_enh_guest_body_ran = 0;
+    g_cpu.ax = 0;
+    selftest_guest_body(&g_cpu);
+    CHECK(g_enh_override_calls == 1);
+    CHECK(g_enh_guest_body_ran == 0);
+    CHECK(g_cpu.ax == 0x4242);
+    CHECK(enhancements_unregister("test:override-mz") == 0);
+    selftest_guest_body(&g_cpu);
+    CHECK(g_enh_guest_body_ran == 1);
+
+    /* Pilot feature mute-focus: mute while unfocused, restore user state. */
+    enhancements_reset();
+    audio_set_master_mute(0);
+    g_master_mute_calls = 0;
+    CHECK(enhancements_configure("mute-focus") == 0);
+    CHECK(enhancements_enabled());
+    CHECK(enhancements_feature_enabled("mute_focus"));
+    CHECK(!enhancements_feature_enabled("guest-trace"));
+    enhancements_dispatch_focus(&g_cpu, 0);
+    CHECK(g_master_mute_state == 1);
+    {
+        int calls = g_master_mute_calls;
+        enhancements_dispatch_focus(&g_cpu, 0);
+        CHECK(g_master_mute_calls == calls); /* duplicate loss is inert */
+    }
+    enhancements_dispatch_focus(&g_cpu, 1);
+    CHECK(g_master_mute_state == 0);
+    CHECK(enhancements_hook_fires("mute-focus") == 3);
+    audio_set_master_mute(1); /* user-muted baseline stays muted on refocus */
+    enhancements_dispatch_focus(&g_cpu, 0);
+    CHECK(g_master_mute_state == 1);
+    enhancements_dispatch_focus(&g_cpu, 1);
+    CHECK(g_master_mute_state == 1);
+    audio_set_master_mute(0);
+    CHECK(enhancements_event_fires(ENH_EVENT_INPUT_FOCUS) == 5);
+    enhancements_reset();
+
+    /* Pilot feature guest-trace: named entries + SIMEARTH_ENHANCE_GUEST. */
+    CHECK(enhancements_configure("guest-trace") == 0);
+    CHECK(enhancements_feature_enabled("guest-trace"));
+    CHECK(enhancements_hook_count() >= 8);
+    CHECK(enhancements_hook_fires("guest-trace:mz_entry") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    reset_dispatch();
+    rc = recomp_enter(SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME);
+    CHECK(rc == 0);
+    CHECK(enhancements_hook_fires("guest-trace:mz_entry") == 1);
+    CHECK(enhancements_event_fires(ENH_EVENT_GUEST_FUNCTION) == 1);
+    {
+        int before = (int)enhancements_event_fires(ENH_EVENT_GUEST_FUNCTION);
+        rc = recomp_enter("fn_not_curated");
+        CHECK(rc == 0);
+        CHECK((int)enhancements_event_fires(ENH_EVENT_GUEST_FUNCTION) == before);
+    }
+    enhancements_reset();
+    set_env("SIMEARTH_ENHANCE_GUEST", "copyprotect_answer_compare,fn_24ED8");
+    CHECK(enhancements_configure("guest-trace") == 0);
+    CHECK(enhancements_hook_count() == 2);
+    CHECK(enhancements_hook_fires("guest-trace:ui_quit_command") == 0);
+    set_env("SIMEARTH_ENHANCE_GUEST", "definitely_not_a_symbol");
+    CHECK(enhancements_configure("guest-trace") != 0);
+    CHECK(strstr(enhancements_last_error(), "definitely_not_a_symbol") != NULL);
+    set_env("SIMEARTH_ENHANCE_GUEST", NULL);
+
+    /* Final reset: layer fully off again, no hooks/side effects. */
+    enhancements_reset();
+    g_master_mute_calls = 0;
+    enhancements_dispatch_focus(&g_cpu, 0);
+    CHECK(!enhancements_enabled());
+    CHECK(g_master_mute_calls == 0 && g_master_mute_state == 0);
+    CHECK(enhancements_hook_count() == 0);
+    CHECK(enhancements_guest_enter(&g_cpu,
+                                   SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME) == 0);
+    CHECK(enhancements_total_dispatches() == 0);
+}
+
 static void test_smc_exec8(void)
 {
     /* Synthetic code bytes at 9000:0100; recomp_smc_exec8 reads the current
@@ -1960,6 +2351,7 @@ int main(void)
     test_pit_and_ports();
     test_int10_video_and_ports();
     test_symbol_metadata_and_copyprotect();
+    test_enhancements_hook_layer();
     test_smc_exec8();
 
     {
