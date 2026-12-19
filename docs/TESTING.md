@@ -39,22 +39,22 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Lift (`tools/lift_simearth.py`) | 1,552 functions (1,253 resident + 299 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 4 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague), plus self-modifying 8-bit blitter instruction sites; SMC emitted via `recomp_smc_exec8` |
+| Lift (`tools/lift_simearth.py`) | 1,563 functions (1,253 resident + 310 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 4 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague), plus self-modifying 8-bit blitter instruction sites; SMC emitted via `recomp_smc_exec8` |
 | Driver jump-table/SMC/tail test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base`; `ok: 2 SMC sites discovered/emitted (unsupported ignored)`; `ok: tail jumps use trampoline and direct calls drain it` |
 | Symbol metadata (`tools/check_symbols.py`) | `OK`: 114/114 functions (70 resident + 44 overlay), 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 193 emitted symbols in 11 modules; 7 runtime `SIMEARTH_SYM_*` refs / 7 required refs resolved; 225 save-contract cross-checks, 204 docs/MODULES.md id/evidence checks; `--selftest` 24 positive/negative drift cases pass |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios (save, load, resize, modal_close, globe) pass on both Win32 GDI (MSVC Release) and MSYS2 gcc/Ninja SDL2 builds at default `--time-scale 4` (25.9 s GDI / 26.3 s SDL2) with 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close |
-| Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
+| Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 default interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence); current Win32 GDI re-run passes all 6 in 51.5 s with runtime `--substitute-resources`, and opt-in `--only T,2` passes both new modes in 19.6 s on Win32 GDI (SDL2 T/2 not re-run): native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; details in `docs/VIDEO.md` |
 | Playtest (`tools/playtest.py`) | 32 scenarios, 0 failures in ~100 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 87 offline synthesis/scheduler checks (original 44 + 43 fidelity/PCM-hook checks: OPL2 envelope/waveform/TL/KSL/timer properties, AY8930 banking/duty/volume/envelope/noise, Tandy volume/noise/LFSR/period, speaker shape/frequency, and `audio.pcm` hook hash invariance/mutation/reentrancy; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
-| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 755 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, tail-jump trampoline direct/dynamic drain checks, plus Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus, guest-trace and `audio.pcm` bridge/buffer tests |
+| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 759 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, tail-jump trampoline direct/dynamic drain checks, dynamic stack `CD imm CB` INT thunk handling, plus Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus, guest-trace and `audio.pcm` bridge/buffer tests |
 | Enhancement layer (`tools/enhancements_test.py`) | 17/17 cases pass: help/CLI/prefs/env validation before boot, default-off boot no `[ENH]` + 640x350 snapshot, `guest-trace` named entries + `[ENH] fire` telemetry, `mute-focus` clean enable, CLI > env > prefs precedence, `--no-enhance`, custom `SIMEARTH_ENHANCE_GUEST` selection/bad-symbol rejection |
 | Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only; includes chunk 63..83 mirror-transform, sea-level formula/displayed-copy/range relation checks, grid/layout contract drift selftest and `--fields` verified chunk roles/relations/contracts) |
 | Semantic symbol check (`tools/check_symbols.py`) | after lift: 114/114 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 193 emitted metadata symbols validated against `src/recomp/gen` and the lift report; save-format/layout contract (225 checks) and docs references (204 ids/evidence paths) cross-checked; `--selftest` 24/24 drift cases pass |
-| Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
+| Mode tests | default `tools/mode_test.py`: E/V render clean, e/M/m/H blank with known missing-resource warnings (x7 for M/m/H), T/2 abort at font loader with exit 0, invalid C/L exit 1; `tools/mode_test.py --substitute` (runtime `--substitute-resources` private-temp fallback): E/V/e/M/m/H/T/2 all render nonblank frames (Tandy mode 09h 16 colours at 320x200, mode 13h 20 colours/nonblank linear at 320x200) with 0 unhandled ports and 0 dispatch misses, no font/tile aborts and no placeholder files left in temp game dirs |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
 | Host options (`tools/host_options_test.py`) | 48/48 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
@@ -300,8 +300,8 @@ truncated required files instead of booting into zero code or a hang:
   OVERWRITE No), Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, `03F10`
   (resident `03D4:01D0` simulation helper reached during longer Relative
   Date/Slow/Moderate/Fast ticks) and `238F4` (resident `237D:0124` disaster
-  palette/Plague path; resolved `far_237D_0124`).  Lift total is now 1,552
-  functions = 1,253 resident + 299 overlay, 0 lift errors, 4 unresolved
+  palette/Plague path; resolved `far_237D_0124`).  Lift total is now 1,563
+  functions = 1,253 resident + 310 overlay, 0 lift errors, 4 unresolved
   dynamic far stubs.
 
 ### Tail-jump trampoline and map/Air Sample regressions (2026-12-18)
@@ -321,7 +321,7 @@ truncated required files instead of booting into zero code or a hang:
   over direct/dynamic targets), drains after mouse/IRQ/software-INT guest
   dispatch, and `main.c` drains after `fn_2A0EF`; generated
   `dispatch_near`/`dispatch_far` drain after dispatch.  No pcrecomp edits were
-  needed; lift counts unchanged (1,552 = 1,253 resident + 299 overlay, 21
+  needed; lift counts unchanged (1,563 = 1,253 resident + 310 overlay, 21
   chunks, 0 lift errors, 4 unresolved far stubs).
 - **Air Sample verification:** reproduced/traced `Graphs -> Air Sample` on the
   current lift; no dispatch misses or stack overflow remain (the shared UI
@@ -331,8 +331,8 @@ truncated required files instead of booting into zero code or a hang:
 - **Regressions/results:** `tools/test_lift_tables.py` checks tail-jump
   rewriting (`ok: tail jumps use trampoline and direct calls drain it`);
   `tools/runtime_selftest.c` adds direct mutual-tail and dynamic-dispatch
-  trampoline checks (suite total is now 755 checks after the later
-  `audio.pcm` checks); `tools/playtest.py --only
+  trampoline checks (suite total is now 759 checks after the later
+  `audio.pcm` and stack-thunk checks); `tools/playtest.py --only
   map_paint, air_sample --jobs 8` passes (map_paint has since grown to five
   parallel subruns covering all terrain/civ palette rows, multi-strokes,
   timescale/energy rejections and per-stroke energy OCR; Air Sample open
@@ -414,7 +414,7 @@ geometry helpers (`src/recomp/ui_geometry.h`) and host-key/Unicode-CP437/remap
 helpers (`src/recomp/keymap.h`) are shared with `main.c` and tested directly
 without SDL2/Win32 headers.
 
-The 755 checks cover:
+The 759 checks cover:
 
 - **Low memory / loader:** synthetic minimal MZ load, PSP/env layout, ROM font
   copies at `C0000`/`C1000`/`C2000`, virtual `0x000..0x4FF` bounds, default
@@ -427,6 +427,7 @@ The 755 checks cover:
   and unknown-AH fallback.
 - **Interrupts / vectors:** built-in `runtime_dispatch_builtin` handling and
   frame consumption (`INT 08/21/24/03/unknown`, non-built-in returns 0),
+  dynamic stack `int 10h; retf` (`CD 10 CB`) thunk execution/frame consumption,
   software guest-vector frames with IF cleared and `sim_int_calls` accounting,
   `INT 09` hardware IRQ make/break delivery with shift/lock flags and BDA ring
   insertion, guest `INT 09` hook dispatch + chain to `F000:E009`, INT 16h
@@ -546,7 +547,7 @@ tail targets outside a function's linear slice and jump-table switch arms
 outside `valid_addrs` to forced entries; `2812B`, `27DA7` and `0E086` are
 tracked in `analysis/lift_misses.txt`.  At that point re-lift gave 1,551
 functions (intermediate count; current `analysis/lift_report.txt` reports
-1,552 = 1,253 resident + 299 overlay, 21 chunks, 0 errors, 4 unresolved far
+1,563 = 1,253 resident + 310 overlay, 21 chunks, 0 errors, 4 unresolved far
 stubs) and the Globe path logs 0 misses.  Regression:
 `tools/playtest.py --only window_globe` (uses the new `window_globe` scenario)
 and `tools/real_window_smoke.py --only globe` (real mouse/OS window).
@@ -672,30 +673,41 @@ resizing and clean close for `E`, `V`, `e`, `M`, `m` and `H`:
 py -3.14 tools\mode_window_smoke.py
 py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
 py -3.14 tools\mode_window_smoke.py --only V,e,M,m,H --verbose
+py -3.14 tools\mode_window_smoke.py --only T,2 --verbose   # opt-in new modes
 ```
 
 - Client size tracks the active mode's native resolution at 2x integer scale
-  when it fits the work area: `E`/`M` 1280x700, `V`/`m` 1280x960, `e` 640x400,
-  `H` 1440x696.  Both Win32 and SDL builds pass all 6 modes (~52-53 s each, 11
-  responsiveness probes per case): real Enter splash/Help/main transitions,
-  resize to 480x300 with real File -> New Planet drag, resize during the
-  copy-protection modal to 960x600, real Continue click reaching `[COPYPROT]`
-  and setup, `WM_CLOSE` exit code 0, `0 missed this run`, no unhandled
-  ports/INT/CRT errors/watchdog.  `V`/`E` render 16-colour frames; `e` with
-  `--substitute` renders 16-18 captured colours (13-colour lores content);
-  `M`/`m`/`H` with `--substitute` are black/white only (>=0.9998 black/white
-  sample fraction, 2 stray compositor-edge grey pixels).
+  when it fits the work area: `E`/`M` 1280x700, `V`/`m` 1280x960,
+  `e`/`T`/`2` 640x400, `H` 1440x696.  Both Win32 and SDL builds pass the
+  default 6 modes (~52-53 s each, 11 responsiveness probes per case): real
+  Enter splash/Help/main transitions, resize to 480x300 with real File -> New
+  Planet drag, resize during the copy-protection modal to 960x600, real
+  Continue click reaching `[COPYPROT]` and setup, `WM_CLOSE` exit code 0,
+  `0 missed this run`, no unhandled ports/INT/CRT errors/watchdog.  `V`/`E`
+  render 16-colour frames; `e` with `--substitute-resources` renders 16-18
+  captured colours (13-colour lores content); `M`/`m`/`H` are black/white only
+  (>=0.9998 black/white sample fraction, 2 stray compositor-edge grey pixels).
+  Current Win32 GDI re-runs after moving substitution to the runtime option
+  pass all 6 default modes in 51.5 s and opt-in `--only T,2` in 19.6 s (`T` 18
+  captured colours, `2` 20-25 with its linear palette; zero misses, clean exit
+  0); SDL2 `T`/`2` were not re-run.  Post-Enter captures retry up to 4 times
+  to accommodate the slower mode-09 redraw/input transition.
 - Fixes found: both Windows backends were DPI-unaware (client 1920x1050 for a
   1280x700 window on the 150% host, with DWM bilinear colour contamination)
   and the window was permanently 1280x700 regardless of display mode.
   `src/main.c` now sets DPI awareness and auto-resizes the client to 2x/1x of
   `video_get_size()` on mode changes.
-- Limits: the test uses substituted `HCEGAIA.*` copies for `e`/`M`/`m`/`H`
-  because the reference install has no real `lcegaIA`/`monoIA`/`tdygaIA`
-  resources; this checks driver/UI/input/rendering paths, not authentic
-  lores/mono artwork or full gameplay.  Tandy (`T`) and mode 13h (`2`) still
-  abort at the font loader with missing `tdygaIA` fonts and remain headless
-  cases only.  Windows interactive desktop only; Linux/macOS windows not run.
+- Limits: the substitute interactive runs use runtime `--substitute-resources`
+  fallback data for `e`/`M`/`m`/`H`/`T`/`2` because the reference install has
+  no real `lcegaIA`/`monoIA`/`tdygaIA` resources (the earliest SDL2 recording
+  used copied HCEGAIA bytes before the option moved into the runtime); this
+  checks driver/UI/input/rendering paths, not authentic lores/mono/Tandy/
+  mode-13h artwork or full gameplay.  Headless `mode_test.py --substitute`
+  covers Tandy (`T`, 16-colour 320x200 mode 09h) and mode 13h (`2`, nonblank
+  320x200 linear) with synthetic fallback fonts/blank tile/placeholder palette
+  and 0 misses, while default unsubstituted T/2 remain the original
+  font-loader abort (exit 0).  Windows interactive desktop only; Linux/macOS
+  windows not run.
 
 ## Linux/WSL2 WSLg windowed and audio validation (2026-12-18)
 
@@ -703,7 +715,7 @@ Host: WSL2 Ubuntu 24.04.5 (gcc 13.3.0, CMake 3.28.3, Ninja, libsdl2-dev
 2.30.0), WSLg active (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`, X0 socket,
 PulseAudio `RDP Sink`).  Sources were lifted on the Windows side into
 `src/recomp/gen` (1,387 functions, 0 errors at this workstream baseline;
-current lift totals are 1,552 functions/21 chunks/4 unresolved stubs in
+current lift totals are 1,563 functions/21 chunks/4 unresolved stubs in
 `analysis/lift_report.txt`).
 
 ```bash
@@ -781,7 +793,7 @@ Ninja, libsdl2-dev 2.30.0, WSLg 1.0.79, PulseAudio 17.0-25 `RDPSink` /
 `/mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslginput` (branch
 `agent/wslg-input-audio-capture`, baseline `76b2bf7`).  Sources were lifted on
 the Windows side (`py -3.14 tools/lift_simearth.py`; intermediate count 1,386
-functions, 0 errors, 7 unresolved stubs; current is 1,552/4) and built in WSL:
+functions, 0 errors, 7 unresolved stubs; current is 1,563/4) and built in WSL:
 
 ```bash
 # One-time on this WSLg image: none of pactl/parec/paplay/ffmpeg/sox/xdotool
@@ -1033,7 +1045,7 @@ passes on both builds; `real_window_smoke.py` 5/5 on both builds (25.9 s GDI /
 26.3 s SDL2, 0 failures/misses); `smoke_test.py` passes on both builds (0
 misses, 13-colour 640x350 snapshot) in default mode with zero `[ENH]` lines
 and with `SIMEARTH_ENHANCE=guest-trace` + `SIMEARTH_ENHANCE_TRACE=1` (19
-`[ENH]` lines including guest/fire/summary); `runtime_selftest.py` passes 755
+`[ENH]` lines including guest/fire/summary); `runtime_selftest.py` passes 759
 checks on gcc (keymap helpers + `audio.pcm` bridge checks included; 739 was
 this intermediate worktree).  A full parallel `playtest.py` run in
 this worktree showed a pre-existing `options_toggles` checkbox-arrow failure
@@ -1118,7 +1130,7 @@ Pilot off-by-default features:
 
 Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
 
-- `py -3.14 tools\run_runtime_selftest.py`: `ok, 755 checks` at the current
+- `py -3.14 tools\run_runtime_selftest.py`: `ok, 759 checks` at the current
   suite total (this workstream first reported `ok, 660 checks`; both gcc and
   `--compiler msvc` pass; includes 10 `audio.pcm` bridge/buffer checks).
 - `py -3.14 tools\enhancements_test.py`: 17/17 cases pass, including default
@@ -1210,10 +1222,14 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   mono/Hercules placeholder runs still log bogus non-code misses (warnings).
 - Display Mode E (EGA mode 10h) is the fully validated interactive path.  The
   alternate-mode HAL, lifted drivers, window sizing and real resized-input
-  behavior are now interactively smoke-tested for E/V/e and, with
-  `--substitute` placeholder resources, M/m/H via `tools/mode_window_smoke.py`;
-  the reference install lacks `lcegaIA`/`monoIA`/`tdygaIA`, so alternate modes
-  still are not full-playtested with authentic artwork.
+  behavior are interactively smoke-tested for E/V/e/M/m/H via
+  `tools/mode_window_smoke.py` (Win32 GDI and SDL2), and opt-in Tandy `T` /
+  mode 13h `2` passed on Win32 GDI with `--substitute-resources` fallback data
+  (SDL2 T/2 not re-run).  Headless `mode_test.py --substitute` also gives clean
+  0-miss/0-port fallback frames for all E/V/e/M/m/H/T/2 modes (explicit
+  synthetic BIOS-font/blank-tile/placeholder-palette fallback for tdygaIA).
+  The reference install lacks `lcegaIA`/`monoIA`/`tdygaIA`, so no alternate
+  mode is full-playtested with authentic artwork/fonts.
 - Audio: Sound Mode I internal PC speaker plus lightweight synthesis for
   AdLib/SB OPL2 (A/B), Covox AY PSG (C) and Tandy SN76489 (T) through the same
   winmm/SDL2/silent-stub output stream; offline buffer/WAV checks pass, but

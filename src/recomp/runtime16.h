@@ -14,6 +14,7 @@
 
 /* software interrupts (lift16 lowers INT nn to these) */
 void int_handler(CPU *cpu, int vec);
+void sim_substitute_resources_cleanup(void);
 void dos_int21(CPU *cpu);
 void bios_int10(CPU *cpu);
 void bios_int16(CPU *cpu);

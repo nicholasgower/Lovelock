@@ -23,6 +23,12 @@ this layer.
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
+--substitute-resources / --no-substitute-resources
+                        export SIMEARTH_SUBSTITUTE_RESOURCES=1 / 0 (default
+                        off; serve documented fallback lcegaIA/monoIA/tdygaIA
+                        resources from a private temp dir when the real file
+                        is missing/empty; not authentic artwork/fonts; see
+                        docs/VIDEO.md)
 --keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
                         and prefs keymap; see "Keyboard layout and remapping")
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
@@ -44,15 +50,18 @@ error and exit code 2 **before** booting or touching the guest.  Existing
 
 1. explicit CLI option
 2. existing environment variable (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`,
-   `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
-   `SIMEARTH_KEYMAP`)
+   `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`,
+   `SIMEARTH_PREFS`, `SIMEARTH_KEYMAP`)
 3. host prefs file
 4. built-in default
 
 For `scale`/`fullscreen` there is no environment override today: CLI > prefs >
 default.  For audio/save preferences, CLI overwrites any existing environment
 value; an existing environment value is left untouched when no CLI option is
-given (prefs apply only when the variable is unset).  `SIMEARTH_VOLUME`,
+given (prefs apply only when the variable is unset).
+`--substitute-resources`/`--no-substitute-resources` likewise exports
+`SIMEARTH_SUBSTITUTE_RESOURCES=1`/`0` before runtime init; an existing
+environment value is left untouched without a CLI override.  `SIMEARTH_VOLUME`,
 `SIMEARTH_MUTE` and `SIMEARTH_SAVE_BACKUPS` are exported **before**
 `cpu_init`/`sim_load_image`/`platform_ui_init`/`audio_init` so the audio and DOS
 file layers consume the final values after merge.  `--keymap` > non-empty
@@ -278,7 +287,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 48/48 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 755 checks (including keymap, SMC,
+on both builds; `runtime_selftest.py` 759 checks (including keymap, SMC,
 tail-trampoline and optional enhancement hook/override checks);
 `enhancements_test.py` 17/17 cases;
 `smoke_test.py` passes both builds with 0 misses and 13-colour 640x350

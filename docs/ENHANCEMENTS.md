@@ -271,11 +271,7 @@ Coverage in this branch: `tools/runtime_selftest.c` adds 127 layer checks
 covering default-off inertness, spec parsing, every event-kind
 registration/typed payload, real DOS/BIOS/input/audio/timer boundaries,
 generated-metadata guest observation, `RECOMP_ENTER` body override, mute-focus
-state preservation, guest-trace custom symbol lists, and `audio.pcm` live
-bridge sync/writable buffer mutation/legacy NULL payload; the current suite
-total is 755 game-free checks (660 at the earlier workstream intermediate
-point, 739 after the keymap work, 745 after the tail-trampoline additions,
-755 after the `audio.pcm` bridge checks).
+state preservation, guest-trace custom symbol lists, dynamic stack INT thunk handling, and `audio.pcm` live bridge sync/writable buffer mutation/legacy NULL payload; the current suite total is 759 game-free checks (660 at the earlier workstream intermediate point, 739 after the keymap work, 745 after the tail-trampoline additions, 749 after dynamic stack-thunk checks, 759 after the `audio.pcm` bridge checks).
 `tools/enhancements_test.py` covers 17 cases: help/CLI/prefs/env validation
 before boot, default-off boot with no `[ENH]` plus valid 640x350 snapshot,
 `guest-trace` enabled via env with named entries and `[ENH] fire` lines,

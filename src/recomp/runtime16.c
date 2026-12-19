@@ -27,6 +27,7 @@
 #else
 #include <dirent.h>
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 #define PSP_SEG   0xFFF0   /* DOS load segment = PSP+0x10 wraps to 0 */
@@ -59,6 +60,7 @@ static void bios_builtin_service(CPU *cpu, int vec);
 static int  kbd_get_blocking(CPU *cpu);
 static void irq_invoke(CPU *cpu, int vec);
 static void runtime_service_polls(CPU *cpu, const char *source);
+void int_handler(CPU *cpu, int vec);
 
 /* ---- copy-protection answer key ----------------------------------------
  *
@@ -533,6 +535,435 @@ static void mkdir_p(const char *dir)
         (void)mkdir_one(tmp);
 }
 
+/* ---- optional IA resource substitution --------------------------------
+ *
+ * The reference SimEarth install only ships HCEGAIA.DAT/.NDX.  Other display
+ * modes ask for lcegaIA.* / monoIA.* / tdygaIA.*: the game creates empty
+ * placeholders for those files and then shows a blank screen or aborts
+ * ("Could not find fonts!").  With --substitute-resources (or
+ * SIMEARTH_SUBSTITUTE_RESOURCES=1) the host serves explicit fallback copies
+ * from a private temp directory without touching the original game files:
+ *   - lcegaIA.* / monoIA.* : byte copies of the installed HCEGAIA files
+ *     (same convention as tools/mode_test.py --substitute).
+ *   - tdygaIA.* : a synthetic archive built from HCEGAIA.DAT/.NDX plus:
+ *       * raw 8 KiB embedded IBM BIOS 8x8 glyph data for the Tandy/mode-13
+ *         type-0xB font resources (ids 0x13/0x14/0x15),
+ *       * a blank 16 KiB raw fallback tile block for type-9 id 0x3B6
+ *         (fits the 0x4C2C Tandy/mode-13 tile budget; the EGA tile block is
+ *         too large for that driver path),
+ *       * a 768-byte placeholder type-9 id 0x2710 map palette buffer.
+ *     None of this is authentic lcega/mono/tdyga artwork or fonts; logging
+ *     says explicitly that fallback resources are in use.  Default behavior
+ *     (option off) is unchanged. */
+#define SUBST_TILE_LEN 0x4000
+static char g_subst_dir[600];
+static char g_subst_path[3][2][700];
+static int g_subst_ready;
+static int g_subst_init_done;
+static int g_subst_logged[3][2];
+
+static int subst_enabled(void)
+{
+    const char *s = getenv("SIMEARTH_SUBSTITUTE_RESOURCES");
+    if (!s || !*s) return 0;
+    if (ascii_ieq(s, "0") || ascii_ieq(s, "false") ||
+        ascii_ieq(s, "no") || ascii_ieq(s, "off"))
+        return 0;
+    return 1;
+}
+
+static uint16_t subst_rd16(const unsigned char *p)
+{
+    return (uint16_t)(p[0] | ((uint16_t)p[1] << 8));
+}
+
+static uint32_t subst_rd32(const unsigned char *p)
+{
+    return (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
+           ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static void subst_wr16(unsigned char *p, uint16_t v)
+{
+    p[0] = (unsigned char)(v & 0xFF);
+    p[1] = (unsigned char)(v >> 8);
+}
+
+static void subst_wr32(unsigned char *p, uint32_t v)
+{
+    p[0] = (unsigned char)(v & 0xFF);
+    p[1] = (unsigned char)((v >> 8) & 0xFF);
+    p[2] = (unsigned char)((v >> 16) & 0xFF);
+    p[3] = (unsigned char)((v >> 24) & 0xFF);
+}
+
+static int subst_match_base(const char *base, int *prefix_idx, int *ext_idx)
+{
+    char low[64];
+    size_t n = strlen(base);
+    if (n >= sizeof low) return 0;
+    for (size_t i = 0; i <= n; i++)
+        low[i] = (char)tolower((unsigned char)base[i]);
+    static const char *const names[3][2] = {
+        { "lcegaia.dat", "lcegaia.ndx" },
+        { "monoia.dat",  "monoia.ndx"  },
+        { "tdygaia.dat", "tdygaia.ndx" },
+    };
+    for (int p = 0; p < 3; p++)
+        for (int e = 0; e < 2; e++)
+            if (!strcmp(low, names[p][e])) {
+                *prefix_idx = p;
+                *ext_idx = e;
+                return 1;
+            }
+    return 0;
+}
+
+static int subst_file_nonempty(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    long sz = -1;
+    if (fseek(f, 0, SEEK_END) == 0) sz = ftell(f);
+    fclose(f);
+    return sz > 0;
+}
+
+static int subst_real_resource_exists(const char *norm, int has_drive,
+                                      const char *base)
+{
+    if (!has_drive && norm[0] && subst_file_nonempty(norm)) return 1;
+    if (g_game_dir[0]) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
+        if (subst_file_nonempty(path)) return 1;
+    }
+    if (subst_file_nonempty(base)) return 1;
+    return 0;
+}
+
+static int subst_read_source(const char *name, unsigned char **out, long *len)
+{
+    char low[128];
+    size_t n = strlen(name);
+    if (n >= sizeof low) return 0;
+    for (size_t i = 0; i <= n; i++)
+        low[i] = (char)tolower((unsigned char)name[i]);
+    char path[1024];
+    for (int variant = 0; variant < 2; variant++) {
+        const char *nm = variant ? low : name;
+        for (int where = 0; where < 2; where++) {
+            if (where == 0) snprintf(path, sizeof path, "%s", nm);
+            else if (g_game_dir[0])
+                snprintf(path, sizeof path, "%s/%s", g_game_dir, nm);
+            else continue;
+            FILE *f = fopen(path, "rb");
+            if (!f) continue;
+            if (fseek(f, 0, SEEK_END) != 0) { fclose(f); continue; }
+            long sz = ftell(f);
+            if (sz <= 0 || sz > 64L * 1024L * 1024L ||
+                fseek(f, 0, SEEK_SET) != 0) {
+                fclose(f);
+                continue;
+            }
+            unsigned char *buf = (unsigned char *)malloc((size_t)sz);
+            if (!buf) { fclose(f); continue; }
+            if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+                free(buf);
+                fclose(f);
+                continue;
+            }
+            fclose(f);
+            *out = buf;
+            *len = sz;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int subst_write_file(const char *path, const unsigned char *data, long len)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) return 0;
+    int ok = (len >= 0 && (len == 0 ||
+              fwrite(data, 1, (size_t)len, f) == (size_t)len)) &&
+             fclose(f) == 0;
+    if (!ok) remove(path);
+    return ok;
+}
+
+struct SubstRec {
+    uint32_t off;
+    uint16_t id;
+    uint8_t type;
+    uint8_t flags;
+};
+
+static int subst_rec_cmp(const void *a, const void *b)
+{
+    const struct SubstRec *ra = (const struct SubstRec *)a;
+    const struct SubstRec *rb = (const struct SubstRec *)b;
+    if (ra->type != rb->type) return (int)ra->type - (int)rb->type;
+    return (int)ra->id - (int)rb->id;
+}
+
+static long subst_append_block(unsigned char *dat, long *len, long cap,
+                               const unsigned char *src, long n)
+{
+    if (n < 0 || *len + 10 + n > cap) return -1;
+    long block = *len;
+    memcpy(dat + block, "xV4\x12", 4);
+    subst_wr16(dat + block + 4, 0);
+    subst_wr32(dat + block + 6, (uint32_t)n);
+    if (src) memcpy(dat + block + 10, src, (size_t)n);
+    else memset(dat + block + 10, 0, (size_t)n);
+    *len += 10 + n;
+    return block - 14; /* NDX record offset convention */
+}
+
+static void subst_fill_palette(unsigned char pal[768])
+{
+    /* Coherent placeholder 6-bit-ish palette, kept <= 127 so the game's
+     * signed byte >> 2 palette pass cannot sign-extend it. */
+    static const unsigned char ega[16][3] = {
+        {0,0,0}, {0,0,42}, {0,42,0}, {0,42,42},
+        {42,0,0}, {42,0,42}, {42,21,0}, {42,42,42},
+        {21,21,21}, {21,21,63}, {21,63,21}, {21,63,63},
+        {63,21,21}, {63,21,63}, {63,63,21}, {63,63,63},
+    };
+    memset(pal, 0, 768);
+    for (int i = 0; i < 16; i++) {
+        pal[i * 3 + 0] = (unsigned char)(ega[i][0] >> 1);
+        pal[i * 3 + 1] = (unsigned char)(ega[i][1] >> 1);
+        pal[i * 3 + 2] = (unsigned char)(ega[i][2] >> 1);
+    }
+    for (int i = 16; i < 256; i++) {
+        unsigned char v = (unsigned char)((i * 31) / 255);
+        pal[i * 3 + 0] = pal[i * 3 + 1] = pal[i * 3 + 2] = v;
+    }
+}
+
+static int subst_build_tdyga(const unsigned char *hdat, long hdat_len,
+                              const unsigned char *hndx, long hndx_len,
+                              const char *out_dat, const char *out_ndx)
+{
+    if (hndx_len < 20 || hdat_len <= 0) return 0;
+    unsigned count = subst_rd16(hndx);
+    if (count > 4000u || 20L + (long)count * 8L > hndx_len) return 0;
+    long cap = hdat_len + (SUBST_TILE_LEN + 10) + 3L * (2048 + 10) +
+               (768 + 10) + 256;
+    unsigned char *dat = (unsigned char *)malloc((size_t)cap);
+    struct SubstRec *recs = (struct SubstRec *)malloc(
+        (size_t)(count + 16) * sizeof *recs);
+    if (!dat || !recs) { free(dat); free(recs); return 0; }
+    memcpy(dat, hdat, (size_t)hdat_len);
+    long dat_len = hdat_len;
+    unsigned nrec = 0;
+    int have_tile = 0;
+
+    for (unsigned i = 0; i < count; i++) {
+        const unsigned char *r = hndx + 20 + (long)i * 8;
+        struct SubstRec rec;
+        rec.off = subst_rd32(r);
+        rec.id = subst_rd16(r + 4);
+        rec.type = r[6];
+        rec.flags = r[7];
+        if (rec.type == 0x0B &&
+            (rec.id == 0x13 || rec.id == 0x14 || rec.id == 0x15))
+            continue; /* replace with embedded fallback font below */
+        if (rec.id == 0x2710 && rec.type == 9)
+            continue; /* replace with placeholder palette below */
+        if (rec.id == 0x03B6 && rec.type == 9) {
+            if (have_tile) continue;
+            have_tile = 1;
+            long block = (long)rec.off + 14;
+            int placed = 0;
+            if (block >= 0 && block + 10 + SUBST_TILE_LEN <= dat_len &&
+                !memcmp(dat + block, "xV4\x12", 4)) {
+                uint32_t old_len = subst_rd32(dat + block + 6);
+                if (old_len >= SUBST_TILE_LEN &&
+                    block + 10 + (long)SUBST_TILE_LEN <= hdat_len) {
+                    subst_wr16(dat + block + 4, 0);
+                    subst_wr32(dat + block + 6, SUBST_TILE_LEN);
+                    memset(dat + block + 10, 0, SUBST_TILE_LEN);
+                    rec.flags = 0;
+                    placed = 1;
+                }
+            }
+            if (!placed) {
+                long noff = subst_append_block(dat, &dat_len, cap, NULL,
+                                               SUBST_TILE_LEN);
+                if (noff < 0) { free(dat); free(recs); return 0; }
+                rec.off = (uint32_t)noff;
+                rec.flags = 0;
+            }
+            recs[nrec++] = rec;
+            continue;
+        }
+        recs[nrec++] = rec;
+    }
+    if (!have_tile) {
+        long noff = subst_append_block(dat, &dat_len, cap, NULL, SUBST_TILE_LEN);
+        if (noff < 0) { free(dat); free(recs); return 0; }
+        struct SubstRec t = { (uint32_t)noff, 0x03B6, 9, 0 };
+        recs[nrec++] = t;
+    }
+    unsigned char pal[768];
+    subst_fill_palette(pal);
+    long poff = subst_append_block(dat, &dat_len, cap, pal, 768);
+    if (poff < 0) { free(dat); free(recs); return 0; }
+    struct SubstRec pr = { (uint32_t)poff, 0x2710, 9, 0 };
+    recs[nrec++] = pr;
+    static const uint16_t font_ids[3] = { 0x13, 0x14, 0x15 };
+    for (int k = 0; k < 3; k++) {
+        long foff = subst_append_block(dat, &dat_len, cap, bios_font_8x8,
+                                       (long)sizeof bios_font_8x8);
+        if (foff < 0) { free(dat); free(recs); return 0; }
+        struct SubstRec fr = { (uint32_t)foff, font_ids[k], 0x0B, 0 };
+        recs[nrec++] = fr;
+    }
+    qsort(recs, nrec, sizeof *recs, subst_rec_cmp);
+    long ndx_out_len = 20 + (long)nrec * 8;
+    unsigned char *ndx_out = (unsigned char *)malloc((size_t)ndx_out_len);
+    if (!ndx_out) { free(dat); free(recs); return 0; }
+    memcpy(ndx_out, hndx, 20);
+    subst_wr16(ndx_out, (uint16_t)nrec);
+    for (unsigned i = 0; i < nrec; i++) {
+        unsigned char *r = ndx_out + 20 + (long)i * 8;
+        subst_wr32(r, recs[i].off);
+        subst_wr16(r + 4, recs[i].id);
+        r[6] = recs[i].type;
+        r[7] = recs[i].flags;
+    }
+    int ok = subst_write_file(out_dat, dat, dat_len) &&
+             subst_write_file(out_ndx, ndx_out, ndx_out_len);
+    free(ndx_out);
+    free(dat);
+    free(recs);
+    return ok;
+}
+
+static void subst_cleanup_files(void)
+{
+    for (int p = 0; p < 3; p++)
+        for (int e = 0; e < 2; e++)
+            if (g_subst_path[p][e][0]) remove(g_subst_path[p][e]);
+    if (g_subst_dir[0]) {
+#ifdef _WIN32
+        _rmdir(g_subst_dir);
+#else
+        rmdir(g_subst_dir);
+#endif
+        g_subst_dir[0] = 0;
+    }
+}
+
+void sim_substitute_resources_cleanup(void)
+{
+    if (g_subst_dir[0]) {
+        fh_close_all(); /* release guest resource handles so Windows can unlink */
+        subst_cleanup_files();
+    }
+    g_subst_ready = 0;
+}
+
+static void sim_substitute_resources_init(void)
+{
+    if (!subst_enabled() || g_subst_init_done) return;
+    g_subst_init_done = 1;
+    unsigned char *hdat = NULL, *hndx = NULL;
+    long hdat_len = 0, hndx_len = 0;
+    if (!subst_read_source("HCEGAIA.DAT", &hdat, &hdat_len) ||
+        !subst_read_source("HCEGAIA.NDX", &hndx, &hndx_len)) {
+        fprintf(stderr, "[RES] substitute: missing/empty HCEGAIA.DAT/.NDX; "
+                "fallback resources unavailable (original behavior)\n");
+        free(hdat);
+        free(hndx);
+        return;
+    }
+#ifdef _WIN32
+    char tmp[MAX_PATH];
+    DWORD tn = GetTempPathA((DWORD)sizeof tmp, tmp);
+    if (tn == 0 || tn >= sizeof tmp) snprintf(tmp, sizeof tmp, ".");
+    snprintf(g_subst_dir, sizeof g_subst_dir,
+             "%s/simearth_recomp_subst_%lu_%lu", tmp,
+             (unsigned long)GetCurrentProcessId(), (unsigned long)time(NULL));
+    if (!CreateDirectoryA(g_subst_dir, NULL)) g_subst_dir[0] = 0;
+#else
+    const char *tmp = getenv("TMPDIR");
+    if (!tmp || !*tmp) tmp = "/tmp";
+    snprintf(g_subst_dir, sizeof g_subst_dir,
+             "%s/simearth_recomp_subst_%ld_%lu", tmp, (long)getpid(),
+             (unsigned long)time(NULL));
+    if (mkdir(g_subst_dir, 0700) != 0) g_subst_dir[0] = 0;
+#endif
+    if (!g_subst_dir[0]) {
+        fprintf(stderr, "[RES] substitute: cannot create temp directory; "
+                "fallback resources unavailable\n");
+        free(hdat);
+        free(hndx);
+        return;
+    }
+    static const char *const prefixes[3] = { "lcegaIA", "monoIA", "tdygaIA" };
+    int any = 0;
+    for (int p = 0; p < 3; p++) {
+        snprintf(g_subst_path[p][0], sizeof g_subst_path[p][0],
+                 "%s/%s.dat", g_subst_dir, prefixes[p]);
+        snprintf(g_subst_path[p][1], sizeof g_subst_path[p][1],
+                 "%s/%s.ndx", g_subst_dir, prefixes[p]);
+        int ok;
+        if (p == 2)
+            ok = subst_build_tdyga(hdat, hdat_len, hndx, hndx_len,
+                                   g_subst_path[p][0], g_subst_path[p][1]);
+        else
+            ok = subst_write_file(g_subst_path[p][0], hdat, hdat_len) &&
+                 subst_write_file(g_subst_path[p][1], hndx, hndx_len);
+        if (ok) {
+            any = 1;
+            fprintf(stderr, "[RES] substitute: prepared fallback %s.dat/"
+                    "ndx in temp dir (from HCEGAIA + embedded BIOS 8x8 font; "
+                    "not authentic artwork/fonts)%s\n", prefixes[p],
+                    p == 2 ? "; Tandy/mode-13 tile=blank16K palette=placeholder"
+                           : "");
+        } else {
+            g_subst_path[p][0][0] = g_subst_path[p][1][0] = 0;
+        }
+    }
+    free(hdat);
+    free(hndx);
+    if (any) {
+        atexit(subst_cleanup_files);
+        g_subst_ready = 1;
+    } else {
+        subst_cleanup_files();
+    }
+}
+
+static FILE *subst_open_resource(const char *norm, int has_drive,
+                                 const char *base, const char *mode)
+{
+    if (!subst_enabled()) return NULL;
+    int pfx, ext;
+    if (!subst_match_base(base, &pfx, &ext)) return NULL;
+    if (subst_real_resource_exists(norm, has_drive, base)) return NULL;
+    if (!g_subst_init_done) sim_substitute_resources_init();
+    if (!g_subst_ready || !g_subst_path[pfx][ext][0]) return NULL;
+    if (mode && (strchr(mode, 'w') || strchr(mode, 'a'))) {
+        /* Resource substitutes are read-only; never let guest placeholder
+         * creation truncate them or recreate empty files in the game dir. */
+        return NULL;
+    }
+    FILE *f = fopen_unbuffered(g_subst_path[pfx][ext], "rb");
+    if (f && !g_subst_logged[pfx][ext]) {
+        g_subst_logged[pfx][ext] = 1;
+        fprintf(stderr, "[RES] substitute: serving '%s' from fallback temp "
+                "file (original file missing or empty; game dir untouched)\n",
+                base);
+    }
+    return f;
+}
+
 /* Resolve the cwd-relative target that open_game_file's writable path would
  * use for `name`, matching its safe-relative-or-basename policy.  Returns
  * the primary candidate in `primary` (empty when the name is not safe
@@ -683,6 +1114,8 @@ static FILE *open_game_file(const char *name, const char *mode)
        non-absolute names against the process cwd and rewrite DOS drive
        paths ("C:\FOO.SAV") to their basename in the cwd. */
     int has_drive = norm[0] && norm[1] == ':';
+    FILE *subst = subst_open_resource(norm, has_drive, base, mode);
+    if (subst) return subst;
     if (!writable) {
         if (!has_drive) {
             FILE *f = fopen_unbuffered(norm, mode);
@@ -2072,6 +2505,25 @@ int runtime_dispatch_builtin(CPU *cpu, unsigned seg, unsigned off)
         bios_builtin_vector(cpu, (int)(off - IVT_OFF_BASE));
         return 1;
     }
+    /* Some lifted code invokes a software interrupt through a tiny stack
+     * thunk generated at runtime ("int N; retf" = CD imm8 CB) and far-called
+     * with the usual generated sentinel frame.  Execute the interrupt
+     * service, consume the far-return frame, and report it handled so mode
+     * drivers using this generic INT helper (e.g. VGA mode 13h palette/setup)
+     * do not show up as dispatch misses. */
+    if (cpu && seg == cpu->ss) {
+        unsigned char b0 = mem_read8(cpu, (uint16_t)seg, (uint16_t)off);
+        unsigned char b1 = mem_read8(cpu, (uint16_t)seg, (uint16_t)(off + 1));
+        unsigned char b2 = mem_read8(cpu, (uint16_t)seg, (uint16_t)(off + 2));
+        if (b0 == 0xCD && b2 == 0xCB) {
+            int vec = b1 & 0xFF;
+            trace_log("[INT %02X] dynamic stack thunk at %04X:%04X\n",
+                      vec, (unsigned)seg, (unsigned)off);
+            int_handler(cpu, vec);
+            cpu->sp = (uint16_t)(cpu->sp + 4); /* thunk retf / sentinel frame */
+            return 1;
+        }
+    }
     return 0;
 }
 
@@ -2674,7 +3126,9 @@ int sim_validate_resources(void)
     if (validate_ndx_dat("SHARED.DAT", "SHARED.NDX", 1) != 0) failed = 1;
     if (config_uses_hcega() &&
         validate_ndx_dat("HCEGAIA.DAT", "HCEGAIA.NDX", 0) != 0) failed = 1;
-    return failed ? -1 : 0;
+    if (failed) return -1;
+    sim_substitute_resources_init();
+    return 0;
 }
 
 void recomp_div0(const char *kind)

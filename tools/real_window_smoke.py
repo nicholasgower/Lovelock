@@ -438,12 +438,13 @@ class RealWindow:
 
 class Session:
     def __init__(self, exe: Path, game_dir: str, name: str,
-                 prepare=None, watchdog: int = 60):
+                 prepare=None, watchdog: int = 60, extra_args=None):
         self.exe = exe
         self.game_dir = game_dir
         self.run_dir = ROOT / "work" / "realwindow" / name
         self.prepare = prepare
         self.watchdog = watchdog
+        self.extra_args = tuple(extra_args or ())
         self.proc: subprocess.Popen | None = None
         self.log = None
 
@@ -467,7 +468,7 @@ class Session:
             env["PATH"] = str(ucrt) + os.pathsep + env.get("PATH", "")
         self.log = open(self.run_dir / "run.log", "wb")
         self.proc = subprocess.Popen(
-            [str(self.exe), "--game-dir", self.game_dir],
+            [str(self.exe), "--game-dir", self.game_dir, *self.extra_args],
             cwd=str(self.run_dir), stdout=self.log,
             stderr=subprocess.STDOUT, env=env)
         deadline = time.monotonic() + 10.0

@@ -33,10 +33,10 @@ summary and docs/STATUS.md are current.)
 | 0 | Project scaffold, initial recon, vendored 16-bit runtime | done |
 | 1 | Startup, memory model, interrupt/port surface and `.OVL` formats understood | done (docs/ANATOMY.md) |
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
-| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,552 functions, 0 lift errors) |
+| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,563 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 32/32 scripted playtests, runtime selftest 755 checks, video selftest 176 checks, 5 DOSBox conformance scenarios with issues=none and 99.89-100% static-chrome gated at 98%; broader manual QA and deterministic whole-frame/state samples remain |
-| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, all sound modes have lightweight synthesis (improving fidelity; still approximate), docs, LICENSE/NOTICE/CHANGELOG, audit clean; host QOL/keymap, WSLg interactive Save/Load/resize/QOL tests, Phase 6.1 semantic catalog (114 functions + 79 data + 22 host hooks), ABI/save contract with classified `.pla` chunks/mirrors/sea-level/history/clock/OMEGA/counters, lift symbol metadata, opt-in enhancement hook layer with two pilots and docs/test-count drift checks landed; physical Linux/macOS validation, authentic alternate-mode assets, deeper catalog/UI layouts and release push remain |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 32/32 scripted playtests, runtime selftest 759 checks, video selftest 176 checks, 5 DOSBox conformance scenarios with issues=none and 99.89-100% static-chrome gated at 98%; broader manual QA and deterministic whole-frame/state samples remain |
+| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, all sound modes have deterministic synthesis (improving fidelity; still approximate), docs, LICENSE/NOTICE/CHANGELOG, audit clean; host QOL/keymap, WSLg interactive Save/Load/resize/QOL tests, Phase 6.1 semantic catalog (114 functions + 79 data + 22 host hooks), ABI/save contract with classified `.pla` chunks/mirrors/sea-level/history/clock/OMEGA/counters, lift symbol metadata, opt-in enhancement hook layer with two pilots and docs/test-count drift checks landed; explicit `--substitute-resources` fallback lets T/2 boot headlessly with non-authentic assets; physical Linux/macOS validation, authentic alternate-mode assets, deeper catalog/UI layouts and release push remain |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
 ## Implementation status (2026-12-18)
@@ -52,8 +52,8 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   30 descriptor slots, 78 resident far-call thunks overridden to
   `overlay_load` + lifted targets; overlay base segments and relocations
   documented.
-- [x] Project lift driver `tools/lift_simearth.py`: **1,552 lifted functions**
-  (1,253 resident + 299 overlay), 21 generated chunks, 0 lift errors, 4
+- [x] Project lift driver `tools/lift_simearth.py`: **1,563 lifted functions**
+  (1,253 resident + 310 overlay), 21 generated chunks, 0 lift errors, 4
   unresolved dynamic far stubs (never hit on tested paths); `computed_ret=True`
   from upstream pcrecomp and seed list in `analysis/lift_misses.txt` (including
   Globe callback/table seeds `2812B`/`27DA7`/`0E086`, `03F10` for longer
@@ -116,7 +116,7 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   determinism pass; whole-frame exact ~72.6-99.8% due randomized no-game
   terrain (palette 14/14 shared, 100% Jaccard).
 - [x] Selftests/audit: pcrecomp CPU selftest 217/217; difftest16 entry slice
-  146/146 agree; `video_selftest` 176 checks; `runtime_selftest` 755 checks
+  146/146 agree; `video_selftest` 176 checks; `runtime_selftest` 759 checks
   (DOS file table/isolation, INT/vector handlers, mouse mapping, INT 10h/video
   routing, timer/time-scale/PIT, keymap, SMC, tail-jump trampoline,
   enhancement hooks, `audio.pcm` bridge) on MSVC + MSYS2 gcc; `test_lift_tables.py`
@@ -127,8 +127,9 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   `enhancements_test.py` 17 cases; `host_options_test.py` 48 headless + 58
   real-window cases; `audio_test.py` 18 live + 87 offline cases;
   `error_config_test.py` 72 cases; `save_backup_test.py` 7 cases;
-  `mode_test.py` all E/V/e/M/m/H/T/2/C/L cases; `mode_window_smoke.py` 6/6
-  modes; `audit_repo.py .` clean.
+  `mode_test.py` default + `--substitute` E/V/e/M/m/H/T/2/C/L cases;
+  `mode_window_smoke.py` 6/6 default modes plus opt-in T/2 on Win32 GDI;
+  `audit_repo.py .` clean.
 - [x] Upstream pcrecomp generic fixes: `lift16` `computed_ret` opt-in + test,
   `difftest16` `_CODE_SEG` fix (local main at `cecbac4`, 2 commits ahead of
   public origin; push upstream when publishing).
@@ -143,12 +144,19 @@ Still open (honest remaining work toward full exit gates):
   dummy SDL2 drivers validated; WSLg X11 Save/Load/resize, host CLI/prefs/
   keymap/enhancement checks now scripted; native Wayland input, WSLg
   fullscreen/F11 and physical playback listening not done).
-- [ ] Alternate display modes: HAL smoke-tested for E/V/e/M/m/H/T/2/C/L and
-  interactive window/input coverage for E/V/e/M/m/H with temporary
-  `--substitute` resources on both Windows builds; reference install lacks
-  `lcegaIA`/`monoIA`/`tdygaIA`, so authentic alternate-mode art/full
-  playthroughs remain open and unsubstituted mono/Hercules placeholder runs
-  log known missing-resource dispatch misses.
+- [ ] Alternate display modes: HAL/headless smoke tests pass for
+  E/V/e/M/m/H/T/2/C/L; explicit `--substitute-resources` fallback resources
+  (private temp dir: HCEGAIA copies + synthetic tdygaIA with embedded BIOS 8x8
+  fonts, blank 16 KiB tile fallback and placeholder palette) give Tandy `T`
+  and mode-13h `2` clean 320x200 frames with 0 misses/ports and keep
+  E/V/e/M/m/H clean, while default reference-resource behavior remains the
+  original blank/font-loader abort.  Interactive window/input/resize coverage
+  passes for the default six modes E/V/e/M/m/H on both Windows builds and for
+  opt-in `T`/`2` on Win32 GDI with `--substitute-resources` (SDL2 T/2 not
+  re-run); coverage uses non-authentic fallback resources where `lcegaIA`/
+  `monoIA`/`tdygaIA` are missing.  Reference install lacks those resources, so
+  authentic alternate-mode art/full playthroughs and unsubstituted
+  mono/Hercules placeholder dispatch-noise cleanup remain open.
 - [ ] Audio fidelity/hardware verification: Sound Modes A/B/C/T have
   deterministic OPL2/AY8930/SN76489 synthesis and Mode I PC speaker (18 live
   + 87 offline checks pass), with OPL2 log-domain envelopes/KSR/KSL/EG-type
@@ -575,7 +583,7 @@ The goal is not "it shows a picture once"; it is "it behaves like the original."
 - [x] Add unit selftests for new runtime pieces (DOS file table, INT handlers,
   mouse mapping, video planar ops, timer) in the style of pcrecomp's
   `*_selftest.c` files: `tools/run_runtime_selftest.py` builds/runs
-  `tools/runtime_selftest.c` (755 checks across DOS handles/cwd isolation,
+  `tools/runtime_selftest.c` (759 checks across DOS handles/cwd isolation,
   IVT/BDA/BIOS/INT 09/16/21/33/1A, mouse mapping + callback, INT 10h/video
   routing/BMP, `vga_ticks`/`SIMEARTH_TIME_SCALE`/catch-up/PIT, keymap/SMC/
   tail-trampoline/enhancement hooks); planar register ops remain in
@@ -833,7 +841,7 @@ audit is clean, docs let someone else reproduce the build and lift.
 - [ ] **M2 ? Catalog:** trusted function/segment map with documented boundary
   (live closure + seeds works; analyzer catalog still partial).
 - [x] **M3 ? First lift:** `tools/run_lift.py` / `lift_simearth.py` reproduces
-  compiling `src/recomp/gen/` (1,552 functions, 0 errors).
+  compiling `src/recomp/gen/` (1,563 functions, 0 errors).
 - [x] **M4 ? Boot:** title screen + menu shown correctly on Display Mode E;
   input works.
 - [x] **M5 ? Playable:** new game into planet, core tools, save/load, exit
@@ -842,7 +850,7 @@ audit is clean, docs let someone else reproduce the build and lift.
 - [ ] **M6 ? Conformant:** difftest16 clean, DOSBox conformance issues=none and
   scripted playtest pass (5 scenarios issues=none with 99.89-100% static chrome
   gated at 98%, Mars save differential/determinism, 32/32 playtests, runtime
-  selftest 755 checks); whole-frame threshold is still dominated by randomized
+  selftest 759 checks); whole-frame threshold is still dominated by randomized
   map terrain and broader quantitative/alternate-mode QA remains.
 - [ ] **M7 — Release:** source release 0.3.0 prepared and annotated local `v0.3.0` tag
   created (version/CHANGELOG aligned, verify/package scripts + package,

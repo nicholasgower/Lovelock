@@ -222,8 +222,9 @@ covered in [TESTING.md](TESTING.md).
 matrix and HAL details are in [VIDEO.md](VIDEO.md); note MAP.OVL overlays
 12–17 reuse segment `0x2D49` and must be dispatched by overlay index.
 Reference install lacks `lcegaIA`/`monoIA`/`tdygaIA` resources; alternate
-modes are smoke-tested (with `--substitute` where needed), not full
-playthroughs.
+modes are smoke-tested (with explicit `--substitute-resources` private-temp
+fallback resources for `e`/`M`/`m`/`H`/`T`/`2`; fallback fonts/tile/palette are
+embedded/blank placeholders, not authentic artwork), not full playthroughs.
 
 ### 2.6 Keyboard, mouse and cursor input (`input`)
 
@@ -399,7 +400,7 @@ stack `DS:95B2` while updating game state, saving/restoring `SS:SP` at
 civilization update functions), exact scenario-arm-to-scenario mapping, and
 much of the in-memory planet/UI state layout are not yet mapped.  The save
 parameter block and load-time mirrors are covered in section 2.11.
-SIM.OVL/MAP.OVL/GLOBE.OVL contain 299 lifted overlay functions; only verified
+SIM.OVL/MAP.OVL/GLOBE.OVL contain 310 lifted overlay functions; only verified
 entry points above are curated.  Candidate follow-up after a deterministic
 seeded New-Planet scenario is available: trace one simulation tick and
 document the call tree and state globals in `docs/GUEST_ABI.md`.

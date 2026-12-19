@@ -19,17 +19,24 @@ files, never hard links to or edits of the original install) and checking:
 Modes exercised (matching the headless --substitute coverage):
   E  Hires EGA mode 10h, original HCEGAIA.* resources
   V  VGA Colour mode 12h 640x480, original HCEGAIA.* resources
-  e  Lores EGA mode 0Dh 320x200, HCEGAIA.* copied to lcegaIA.* in the temp dir
-  M  Mono EGA (0Fh/10h 640x350), HCEGAIA.* copied to monoIA.*
-  m  MCGA/VGA mono 11h 640x480, HCEGAIA.* copied to monoIA.*
-  H  Hercules 720x348, HCEGAIA.* copied to monoIA.*
+  e  Lores EGA mode 0Dh 320x200, fallback lcegaIA.* (runtime host option)
+  M  Mono EGA (0Fh/10h 640x350), fallback monoIA.* (runtime host option)
+  m  MCGA/VGA mono 11h 640x480, fallback monoIA.* (runtime host option)
+  H  Hercules 720x348, fallback monoIA.* (runtime host option)
+  T  Tandy mode 09h 320x200, fallback tdygaIA.* (opt-in --only T,2; runtime host option)
+  2  MCGA/VGA mode 13h 320x200 linear, fallback tdygaIA.* (opt-in --only T,2; runtime host option)
 
 The reference install only ships HCEGAIA.* and SHARED.*; lcegaIA.*, monoIA.*
-and tdygaIA.* are absent.  The --substitute copies are test-only input under
-work/: they let the lifted drivers run (13-colour lores EGA, 2-colour mono/
-Hercules) but are not real mono/Hercules/lores artwork, so glyph shapes are
-not authentic.  Tandy and mode 13h still abort at the font loader with the
-substituted HCEGAIA bytes and are covered only by headless mode_test.py.
+and tdygaIA.* are absent.  For substitute modes the script passes
+--substitute-resources, so the runtime serves documented fallback resources
+from a private temp directory (never the game dir): HCEGAIA byte copies for
+lcegaIA/monoIA, plus a synthetic tdygaIA with embedded BIOS 8x8 glyphs and
+blank tile/placeholder palette fallbacks.  These are not authentic
+mono/Hercules/lores/Tandy/mode-13h artwork or fonts, so glyph shapes/colors
+are not authentic.  The default case list remains the original six modes
+(E/V/e/M/m/H); Tandy (`T`) and mode 13h (`2`) are opt-in via `--only T,2`
+using the same fallback mechanism (and are also covered headlessly by
+mode_test.py --substitute).
 
 Windows interactive desktop only (same prerequisites as real_window_smoke.py).
 Run:
@@ -63,12 +70,12 @@ CASES = {
     "M": (640, 350, "mono", True),
     "m": (640, 480, "mono", True),
     "H": (720, 348, "hercules", True),
+    # Opt-in via --only T,2 (not part of the default six-mode list).
+    "T": (320, 200, "ega", True),
+    "2": (320, 200, "linear", True),
 }
 CASE_ORDER = ["E", "V", "e", "M", "m", "H"]
-SUB_PREFIX = {
-    "E": "hcega", "V": "hcega", "e": "lcega",
-    "M": "mono", "m": "mono", "H": "mono",
-}
+
 
 rws = None
 pt = None
@@ -86,10 +93,12 @@ def expected_client_size(vw: int, vh: int) -> tuple[int, int]:
 
 
 def populate_temp_game(dest: Path, src: Path, letter: str) -> None:
-    """Deep-copy the game files into dest, write CFG, add --substitute copy.
+    """Deep-copy the game files into dest and write CFG.
 
     Deliberately uses copyfile() rather than hard links so even an unexpected
-    guest write can never touch the original install.
+    guest write can never touch the original install.  Substitute modes let
+    the runtime --substitute-resources option serve fallback IA files from its
+    own temp directory instead of copying HCEGAIA bytes into the game dir.
     """
     for f in src.iterdir():
         if not f.is_file() or f.name.upper() == "SIMEARTH.CFG":
@@ -98,12 +107,6 @@ def populate_temp_game(dest: Path, src: Path, letter: str) -> None:
     # Preserve executable timestamps? not required; game only reads them.
     (dest / "SIMEARTH.CFG").write_bytes(
         f"Display Mode: {letter}\r\nSound Mode: I\r\n".encode("ascii"))
-    if CASES[letter][3]:
-        prefix = SUB_PREFIX[letter]
-        for ext in ("DAT", "NDX"):
-            srcf = src / f"HCEGAIA.{ext}"
-            if srcf.is_file():
-                shutil.copyfile(srcf, dest / f"{prefix}IA.{ext.lower()}")
 
 
 def game_manifest(d: Path) -> dict[str, tuple[int, str]]:
@@ -198,9 +201,11 @@ def capture_clean(win, result, name: str, kind: str):
                                     + (f" tries={attempt + 1}" if attempt else ""))
                     return cap
             else:
-                # EGA/VGA modes use at most the 16-entry palette; allow a
+                # EGA/VGA modes use at most the 16-entry palette (mode 13h's
+                # linear 256-colour DAC palette uses up to 256); allow a
                 # little slack but reject desktop/window overlap contamination.
-                if cap.colors <= 20 and cap.nonblack > 400:
+                max_colors = 256 if kind == "linear" else 20
+                if cap.colors <= max_colors and cap.nonblack > 400:
                     if result.verbose:
                         result.note(f"cap[{name}] {cap.stats()}"
                                     + (f" tries={attempt + 1}" if attempt else ""))
@@ -225,7 +230,8 @@ def check_content(cap, result, label: str, kind: str, w: int, h: int) -> None:
     else:
         result.need(cap.colors >= 8,
                     f"{label} colours {cap.colors} < 8")
-        result.need(cap.colors <= 20,
+        max_colors = 256 if kind == "linear" else 20
+        result.need(cap.colors <= max_colors,
                     f"{label} unexpected extra colours ({cap.colors})")
         result.need(cap.nonblack > 400,
                     f"{label} content blank ({cap.nonblack} samples)")
@@ -256,7 +262,8 @@ def scenario_case(args, letter: str, verbose: bool = False):
     sess = rws.Session(
         args.exe, "", f"mode_{letter}",
         prepare=lambda d: populate_temp_game(d, source_game, letter),
-        watchdog=60)
+        watchdog=60,
+        extra_args=("--substitute-resources",) if substitute else ())
     sess.run_dir = ROOT / "work" / "mode_window" / f"mode_{letter}"
     sess.game_dir = str(sess.run_dir)
     before_src = game_manifest(source_game)
@@ -297,10 +304,15 @@ def scenario_case(args, letter: str, verbose: bool = False):
             check_content(caps["splash"], result, "splash", kind,
                           size[0], size[1])
             send_enter(sess, win, result, "dismiss splash")
-            rws.wait(0.5)
-            win.check("after splash Enter")
-            caps["help"] = capture_clean(win, result, "help", kind)
-            d_splash = rws.capture_diff(caps["splash"], caps["help"])
+            d_splash = 0
+            for attempt in range(4):
+                rws.wait(0.5)
+                win.check("after splash Enter")
+                caps["help"] = capture_clean(win, result, "help", kind)
+                d_splash = rws.capture_diff(caps["splash"], caps["help"])
+                if d_splash > 100:
+                    break
+                time.sleep(0.25)
             result.note(f"splash -> Help capture diff {d_splash}")
             result.need(d_splash > 100,
                         f"real Enter did not dismiss splash "
@@ -308,10 +320,15 @@ def scenario_case(args, letter: str, verbose: bool = False):
             check_content(caps["help"], result, "help", kind,
                           size[0], size[1])
             send_enter(sess, win, result, "dismiss Help")
-            rws.wait(0.5)
-            win.check("after Help Enter")
-            caps["main"] = capture_clean(win, result, "main", kind)
-            d_help = rws.capture_diff(caps["help"], caps["main"])
+            d_help = 0
+            for attempt in range(4):
+                rws.wait(0.5)
+                win.check("after Help Enter")
+                caps["main"] = capture_clean(win, result, "main", kind)
+                d_help = rws.capture_diff(caps["help"], caps["main"])
+                if d_help > 100:
+                    break
+                time.sleep(0.25)
             result.note(f"Help -> main capture diff {d_help}")
             result.need(d_help > 100,
                         f"real Enter did not close Help "
@@ -433,6 +450,14 @@ def scenario_case(args, letter: str, verbose: bool = False):
         result.need("[VIDEO] mode=03 kind=hercules" in text,
                     "Hercules port report missing")
         result.need("720x348" in text, "Hercules 720x348 size missing")
+    elif letter == "T":
+        result.need("[INT10] set mode 09" in text and
+                    "[VIDEO] mode 09 -> 320x200 tandy" in text,
+                    "mode 09 INT10/VIDEO lines missing")
+    elif letter == "2":
+        result.need("[INT10] set mode 13" in text and
+                    "[VIDEO] mode 13 -> 320x200 linear" in text,
+                    "mode 13 INT10/VIDEO lines missing")
     result.need("[COPYPROT]" in text,
                 "copy-protection Continue click was not reached")
     result.need("[INPUT]" not in text,
@@ -472,7 +497,8 @@ def main() -> int:
     ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
     ap.add_argument("--game-dir", default=DEFAULT_GAME_DIR)
     ap.add_argument("--only", default="",
-                    help="comma-separated letters: " + ",".join(CASE_ORDER))
+                    help="comma-separated letters: E,V,e,M,m,H (default) "
+                         "or opt-in T,2")
     ap.add_argument("--time-scale", type=int, default=4,
                     help="guest timer accelerator (1 = normal, default 4)")
     ap.add_argument("--verbose", action="store_true")
@@ -515,7 +541,7 @@ def main() -> int:
     for name in selected:
         if name not in CASES:
             print(f"FAIL: unknown mode letter '{name}' "
-                  f"(known: {', '.join(CASE_ORDER)})")
+                  f"(known: {', '.join(CASES)})")
             return 2
     print(f"exe={args.exe}")
     failures_total = 0

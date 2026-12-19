@@ -122,6 +122,8 @@ struct HostCli {
     const char *exe_arg;
     const char *keymap;
     int keymap_set;
+    int substitute_resources;
+    int substitute_resources_set;
     char prefs_path[1024];
     int prefs_set;
 };
@@ -406,6 +408,15 @@ static void host_print_help(void)
         "  --prefs FILE            host prefs file (default: SIMEARTH_PREFS or\n"
         "                          per-user SimEarthRecomp/host.ini; never\n"
         "                          SIMEARTH.CFG or the game directory)\n"
+        "\n"
+        "Host resources (opt-in, default off; see docs/VIDEO.md):\n"
+        "  --substitute-resources / --no-substitute-resources\n"
+        "                          SIMEARTH_SUBSTITUTE_RESOURCES=1 / 0; serve\n"
+        "                          documented fallback lcegaIA/monoIA/tdygaIA\n"
+        "                          resources from a private temp dir (HCEGAIA\n"
+        "                          copies + embedded BIOS 8x8 font + blank\n"
+        "                          tile/palette fallback; original game dir\n"
+        "                          untouched; not authentic artwork/fonts)\n"
         "\n"
         "Host enhancements (opt-in, default off; see docs/ENHANCEMENTS.md):\n"
         "  --enhance LIST          comma-separated features: guest-trace,\n"
@@ -2094,6 +2105,7 @@ static void *watchdog_thread(void *arg)
     }
     fflush(stderr);
     fflush(stdout);
+    sim_substitute_resources_cleanup();
     platform_exit_process(3);
 #ifdef _WIN32
     return 0;
@@ -2282,6 +2294,12 @@ int main(int argc, char **argv)
         } else if (!strcmp(arg, "--no-save-backups")) {
             cli.save_backups = 0;
             cli.save_backups_set = 1;
+        } else if (!strcmp(arg, "--substitute-resources")) {
+            cli.substitute_resources = 1;
+            cli.substitute_resources_set = 1;
+        } else if (!strcmp(arg, "--no-substitute-resources")) {
+            cli.substitute_resources = 0;
+            cli.substitute_resources_set = 1;
         } else {
             fprintf(stderr, "error: unknown option '%s' (try --help)\n", arg);
             return 2;
@@ -2344,6 +2362,12 @@ int main(int argc, char **argv)
     if (forward_backups >= 0 &&
         host_export_int_env("SIMEARTH_SAVE_BACKUPS", forward_backups) != 0) {
         fprintf(stderr, "error: failed to set SIMEARTH_SAVE_BACKUPS\n");
+        return 2;
+    }
+    if (cli.substitute_resources_set &&
+        host_export_int_env("SIMEARTH_SUBSTITUTE_RESOURCES",
+                            cli.substitute_resources) != 0) {
+        fprintf(stderr, "error: failed to set SIMEARTH_SUBSTITUTE_RESOURCES\n");
         return 2;
     }
     g_host_scale_mode = scale_mode;
@@ -2478,5 +2502,6 @@ int main(int argc, char **argv)
         if (mf) { fwrite(cpu.mem, 1, 0xA0000, mf); fclose(mf); }
     }
     fflush(stdout);
+    sim_substitute_resources_cleanup();
     return g_sim_exit_code & 0xFF;
 }

@@ -6,7 +6,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 
 ## Delivered and verified
 
-- **Lift:** 1,552 lifted functions (1,253 resident + 299 overlay), 21 chunks,
+- **Lift:** 1,563 lifted functions (1,253 resident + 310 overlay), 21 chunks,
   78 overlay thunks overridden, 0 lift errors, 4 unresolved dynamic far stubs
   (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`
   (includes `26212`/`2444:1DD2` from Save As OVERWRITE No,
@@ -85,10 +85,24 @@ showed the "no-op" left controls are expected on the no-game screen).
     timer clock gives ~26 s per build); `tools/real_mouse_smoke.py` also passes
     on both builds.
 - **Display modes:** default `E` validates; promoted misses make `V` (mode 12)
-  and Lores `e` clean; with temporary `--substitute` resources, mono/Hercules
-  `M`/`m`/`H` run with 0 misses.  The original install lacks `lcegaIA`,
-  `monoIA` and `tdygaIA`; missing-resource mono paths log expected warnings.
-  Details in `docs/VIDEO.md`.
+  clean; with explicit fallback resources (`--substitute-resources` /
+  `SIMEARTH_SUBSTITUTE_RESOURCES=1`, used by `mode_test.py --substitute`) all
+  E/V/e/M/m/H/T/2 runs render nonblank frames with zero unhandled ports and
+  zero dispatch misses (Lores `e` 13-colour 320x200, mono/Hercules `M`/`m`/`H`
+  2-colour, Tandy `T` 16-colour 320x200 mode 09h, MCGA mode 13h `2` nonblank
+  320x200 linear).  The runtime prepares fallback lcegaIA/monoIA copies and a
+  synthetic tdygaIA (embedded BIOS 8x8 font, blank 16 KiB tile block,
+  placeholder palette) in a private temp dir and removes it on exit, never
+  touching the original game dir; the dynamic stack `int N; retf` thunk used by
+  the mode-13h driver is handled without a dispatch miss.  Interactive
+  `mode_window_smoke.py` passes the default six modes (`E/V/e/M/m/H`) on both
+  Win32 GDI and SDL2 builds and the opt-in `--only T,2` run on Win32 GDI with
+  the runtime fallback option (splash/Help/main, resize/input, copy-protection
+  Continue to setup, zero misses, clean WM_CLOSE exit 0); SDL2 `T`/`2` were not
+  re-run.  Default behavior is unchanged: reference install lacks
+  `lcegaIA`/`monoIA`/`tdygaIA`, T/2 abort at the font loader, mono/Hercules stay
+  blank with known missing-resource warnings.  Details and non-authentic
+  fallback limits in `docs/VIDEO.md`.
 - **Audio:** Sound Mode I internal PC speaker is synthesized (winmm on Windows,
   SDL2 callback on non-Windows SDL2 builds, silent stub without SDL2).  Sound
   modes `I/N/A/B/C/T` are accepted with deterministic AdLib/SB OPL2 (A/B),
@@ -114,8 +128,9 @@ showed the "no-op" left controls are expected on the no-game screen).
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes 127 layer checks (755 game-free checks total
-  with keymap/SMC/tail and `audio.pcm` bridge additions); new
+  `runtime_selftest` includes 131 layer checks (759 game-free checks total
+  with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
+  new
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
   cases on both builds; default and `SIMEARTH_ENHANCE=guest-trace` smoke runs
   pass with 19 `[ENH]` lines when enabled and zero when off; existing
@@ -138,6 +153,8 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Verification tools:** `smoke_test.py`, `playtest.py` (32 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`,
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
+  (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
+  `linux_window_smoke.py` (8 WSLg X11 scenarios),
   `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),
   `audio_test.py` (18 live + 87 offline), `mode_test.py`,
   `run_video_selftest.py` (176 checks), `test_lift_tables.py`,
@@ -146,7 +163,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   docs id/evidence checks), `check_docs.py` (current-state
   docs/test-count drift checks + `--selftest`), `save_format.py` (100 table records/40,987 bytes selftest); it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (755 game-free
+  `run_runtime_selftest.py` (759 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (48 headless + 58 with `--window` on both builds, including real-window
@@ -173,9 +190,15 @@ showed the "no-op" left controls are expected on the no-game screen).
   listening remain unverified; host volume/mute is env/API-only (no in-game
   mixer UI).
 - Alternate display modes lack their resource files in the reference install
-  (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths and substituted interactive
-  window/input/resize checks for E/V/e/M/m/H pass, but authentic-art full
-  playthroughs and `T`/`2` font-resource paths remain unavailable.
+  (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths and explicit temp-dir
+  fallback resources (`--substitute-resources`) now give clean headless frames
+  for E/V/e/M/m/H/T/2, and interactive window/input/resize checks pass for the
+  default six modes E/V/e/M/m/H on both Windows builds plus opt-in T/2 on
+  Win32 GDI.  SDL2 T/2 interactive runs were not repeated, and authentic-art
+  full playthroughs remain unavailable: fallback Lores/mono/Hercules use
+  HCEGAIA byte copies, Tandy/mode-13h fonts are embedded BIOS 8x8, the Tandy
+  tile block is blank and the palette buffer is a placeholder, all explicitly
+  logged as non-authentic.
 - Deeper gameplay effects beyond the scripted controls: all 8 terrain brush
   rows, repeat Swamp multi-strokes, Civilized Stone/Bronze/Iron Age city rows,
   Biome Factory, Mammal, Geologic timescale rejection and Technology
@@ -207,7 +230,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   (no-game terrain is randomized; static chrome is exact apart from cursor and
   real-time year-digit overlays, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
-  (114 of 1,552 lifted functions + 79 data/global entries + 22 host hooks in 11
+  (114 of 1,563 lifted functions + 79 data/global entries + 22 host hooks in 11
   modules); save/load/snapshot functions, `.pla` header/table anchors, planet
   parameter block (`3B2D:FF97`), chunks 63..83 mirror transforms, 128x64
   primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16 map-layer
