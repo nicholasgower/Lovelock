@@ -127,8 +127,8 @@ Still open (honest remaining work toward full exit gates):
   stack overflow, no dispatch miss logged); `Graphs -> Air Sample` (dispatch
   misses/stack overflow); energy bar value editing/OMEGA spending, detailed
   climate/biology/civilization simulation effects, post-evolution-notice long
-  runs, disk-full/permission write errors and non-US/shifted keyboard input.
-  Scenario planets, difficulty/Experimental toggles, Save As/Snapshot plus
+  runs and disk-full/permission write errors.  Scenario planets,
+  difficulty/Experimental toggles, Save As/Snapshot plus
   directory-collision write-error/collision paths, Models/Windows/History/
   Graphs windows, Options toggles, Speed/Date controls, terrain/disaster
   palette selection, in-game control sweep, config/resource errors and real
@@ -545,8 +545,11 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
   SDL2 + CMake; remove/guard Windows-only bits; document per-platform setup.
 - [ ] **Quality of life (after conformance is locked):** scaling/filter options
   (integer/sharp-bilinear/CRT via `runtime/present` or SDL2 shaders), borderless
-  fullscreen, remappable keys, volume/mixer, optional speed toggle, better
-  error messages. Keep default behavior identical to the original.
+  fullscreen, volume/mixer, optional speed toggle, better error messages.
+  Host scaling/fullscreen/prefs/focus safety and layout-aware Win32/SDL2
+  keyboard translation + optional per-key remap (`--keymap`/
+  `SIMEARTH_KEYMAP`/prefs, `docs/QOL.md`) have landed; filter/speed/mixer
+  options remain open. Keep default behavior identical to the original.
 - [ ] **Audio complete:** all sound modes shipped/needed for the release, mixed
   without glitches, mute/volume controls.
 - [ ] **Docs:** user-facing `README` (how to supply game files, build, run,

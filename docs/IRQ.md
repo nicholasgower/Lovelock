@@ -125,7 +125,12 @@ spin-wait loops that stay inside one lifted function.
   encoded as `(scan | 0x80) << 8`.  Scripted `SIMEARTH_KEYS` events become a
   make followed by a synthetic break after `SIMEARTH_KEY_HOLD` ms (default 50,
   clamped to half the period for short periods).  SDL2/Win32 key-up events
-  produce real break events.
+  produce real break events.  Real Win32/SDL2 input pairs the physical PC
+  set-1 scan code with the host layout/Shift/Caps/AltGr translated text
+  converted to CP437 (`src/recomp/keymap.h`); an optional read-only host
+  keymap (`--keymap`/`SIMEARTH_KEYMAP`/prefs) can replace the whole guest AX
+  word per physical host key, while scripted AX words bypass it.  See
+  `docs/QOL.md` for the syntax and trace lines.
 - `port_in8(0x60)` returns the current injected scancode so the guest handler
   sees the same byte a real 8042 would present.
 - Built-in BDA insertion gives INT 16h and DOS console reads one consistent
@@ -215,11 +220,13 @@ runs `platform_ui_poll()` from there.  Current results (Windows MSVC Release):
   instruction-level latency still differs from DOSBox.  Nested IRQ polling is
   suppressed while a handler runs.  This matches the existing timer/mouse
   model.
-- Keys enter through host normalization to `scan<<8|ascii`; raw set-1
-  translation, typematic repeat, and `E0` extended prefixes are not synthesized
-  for scripted keys (SDL/Win32 arrow/function keys use their single-byte scan
-  codes).  Presses are always followed by a synthetic break after the hold
-  interval.
+- Keys enter through host normalization to `scan<<8|ascii`; scripted keys use
+  their explicit AX word (bare scans get ASCII 0), typematic repeat, and `E0`
+  extended prefixes are not synthesized (SDL/Win32 arrow/function keys use
+  their single-byte scan codes).  Scripted presses are always followed by a
+  synthetic break after the hold interval; real window keys use their physical
+  set-1 scan plus layout-translated CP437 text and a matching release, with an
+  optional host keymap (docs/QOL.md).
 - BDA/IVT are virtualized up to linear `0x4FF`; there is no full guest BIOS
   ROM.  Built-in vectors only implement the services this game uses/chains.
 - Non-Windows audio remains the existing silent stub; SDL2 build was not

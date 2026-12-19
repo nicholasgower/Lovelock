@@ -11,6 +11,7 @@
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
 #include "recomp/ui_geometry.h"
+#include "recomp/keymap.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -97,6 +98,8 @@ struct HostPrefs {
     int save_backups_set;
     char game_dir[1024];
     int game_dir_set;
+    char keymap[1024];
+    int keymap_set;
 };
 
 struct HostCli {
@@ -112,9 +115,13 @@ struct HostCli {
     int save_backups_set;
     const char *game_dir;
     const char *exe_arg;
+    const char *keymap;
+    int keymap_set;
     char prefs_path[1024];
     int prefs_set;
 };
+
+static struct KeyMap g_host_keymap;
 
 static int host_str_eq_ci(const char *a, const char *b)
 {
@@ -311,6 +318,12 @@ static int host_prefs_load(const char *path, struct HostPrefs *p)
                 snprintf(p->game_dir, sizeof p->game_dir, "%s", val);
                 p->game_dir_set = 1;
             }
+        } else if (host_str_eq_ci(key, "keymap")) {
+            if (!*val || strlen(val) >= sizeof p->keymap) bad = 2;
+            else {
+                snprintf(p->keymap, sizeof p->keymap, "%s", val);
+                p->keymap_set = 1;
+            }
         } else {
             fprintf(stderr, "error: %s:%d: unknown key '%s'\n",
                     path, lineno, key);
@@ -372,6 +385,9 @@ static void host_print_help(void)
         "  --mute / --no-mute      SIMEARTH_MUTE=1 / 0\n"
         "  --save-backups / --no-save-backups\n"
         "                          SIMEARTH_SAVE_BACKUPS=1 / 0\n"
+        "  --keymap FILE           host real-key remap file (overrides\n"
+        "                          SIMEARTH_KEYMAP and prefs keymap; lines are\n"
+        "                          host_key = guest_AX, e.g. A = 1C0D)\n"
         "  --prefs FILE            host prefs file (default: SIMEARTH_PREFS or\n"
         "                          per-user SimEarthRecomp/host.ini; never\n"
         "                          SIMEARTH.CFG or the game directory)\n"
@@ -503,6 +519,9 @@ static uint32_t g_sdl_argb[1024 * 1024];
 static int g_sdl_fullscreen;
 static int g_sdl_shortcut_enter;
 static int g_sdl_alt_down;
+static int g_sdl_alt_pending, g_sdl_alt_forwarded;
+static uint32_t g_sdl_alt_id;
+static uint16_t g_sdl_alt_ax;
 #elif defined(_WIN32)
 static HWND g_ui_hwnd;
 static int g_ui_closed;
@@ -520,6 +539,7 @@ static int g_win_shortcut_enter;
  * Alt+<key> shortcuts still see the modifier before their key. */
 static int g_win_alt_pending, g_win_alt_forwarded;
 static uint16_t g_win_alt_ax;
+static uint32_t g_win_alt_id;
 #endif
 
 static int ui_get_work_area(int *aw, int *ah)
@@ -663,59 +683,147 @@ static int pop_raw_event(uint16_t *ax)
 }
 
 /* Track guest-visible keys pressed by the real OS window so a focus loss can
- * synthesize the matching break events and input never sticks.  Host-only
- * shortcuts (Alt+Enter, F11, F12) are swallowed before this layer. */
+ * synthesize the matching break events and input never sticks.  Each held
+ * key is tracked by its host-key identity and its mapped guest AX word, so
+ * remapped keys and two physical keys mapping to one guest scan still get
+ * matched make/break edges and focus loss releases every make exactly once.
+ * Host-only shortcuts (Alt+Enter, F11, F12) are swallowed before this layer. */
 #define MAX_HELD_GUEST_KEYS 32
-static uint16_t g_held_guest_keys[MAX_HELD_GUEST_KEYS];
+struct HeldGuestKey { uint32_t id; uint16_t ax; };
+static struct HeldGuestKey g_held_guest_keys[MAX_HELD_GUEST_KEYS];
 static int g_held_guest_key_n;
 
-static void ui_guest_key_make(uint16_t ax)
+static void ui_guest_key_make_id(uint32_t id, uint16_t ax)
 {
     uint8_t scan = (uint8_t)(ax >> 8);
-    if (scan && !(scan & 0x80)) {
-        int found = 0;
-        for (int i = 0; i < g_held_guest_key_n; i++) {
-            if ((uint8_t)(g_held_guest_keys[i] >> 8) == scan) {
-                found = 1;
-                break;
-            }
-        }
-        if (!found && g_held_guest_key_n < MAX_HELD_GUEST_KEYS)
-            g_held_guest_keys[g_held_guest_key_n++] = ax;
+    if (!scan || (scan & 0x80)) return;
+    if (!id) id = scan;
+    for (int i = 0; i < g_held_guest_key_n; i++) {
+        if (g_held_guest_keys[i].id == id) return; /* already held */
+    }
+    if (g_held_guest_key_n < MAX_HELD_GUEST_KEYS) {
+        g_held_guest_keys[g_held_guest_key_n].id = id;
+        g_held_guest_keys[g_held_guest_key_n].ax = ax;
+        g_held_guest_key_n++;
     }
     push_raw_event(ax);
 }
 
-static void ui_guest_key_break(uint16_t ax_make)
+static void ui_guest_key_break_id(uint32_t id)
 {
-    uint8_t scan = (uint8_t)(ax_make >> 8);
-    if (!scan || (scan & 0x80)) return;
+    if (!id) return;
     int found = -1;
     for (int i = 0; i < g_held_guest_key_n; i++) {
-        if ((uint8_t)(g_held_guest_keys[i] >> 8) == scan) {
-            found = i;
-            break;
-        }
+        if (g_held_guest_keys[i].id == id) { found = i; break; }
     }
     if (found < 0) return;  /* already released by focus-loss safety */
+    uint8_t scan = (uint8_t)(g_held_guest_keys[found].ax >> 8);
     g_held_guest_keys[found] = g_held_guest_keys[--g_held_guest_key_n];
-    push_raw_event((uint16_t)((((unsigned)(scan | 0x80)) << 8) | 0));
+    if (scan && !(scan & 0x80))
+        push_raw_event((uint16_t)((((unsigned)(scan | 0x80)) << 8) | 0));
 }
 
 static void ui_guest_keys_release_all(void)
 {
     int n = g_held_guest_key_n;
     for (int i = 0; i < n; i++) {
-        uint8_t scan = (uint8_t)(g_held_guest_keys[i] >> 8);
-        push_raw_event((uint16_t)((((unsigned)(scan | 0x80)) << 8) | 0));
+        uint8_t scan = (uint8_t)(g_held_guest_keys[i].ax >> 8);
+        if (scan && !(scan & 0x80))
+            push_raw_event((uint16_t)((((unsigned)(scan | 0x80)) << 8) | 0));
     }
     g_held_guest_key_n = 0;
     if (n && trace_enabled())
         trace_log("[HOST] focus-lost release keys=%d\n", n);
 }
 
+/* Pending printable key: real Win32 WM_CHAR / SDL2 SDL_TEXTINPUT carries the
+ * keyboard-layout/shift/caps/AltGr translated character, while the key-down
+ * provides the physical PC set-1 scan code.  The make is emitted when the
+ * text arrives (or with a fallback on resolve) and the release still uses the
+ * same guest scan.  Host shortcuts never enter this pending path. */
+static struct {
+    int active;
+    int made;
+    int keyup_seen;
+    uint32_t id;
+    uint8_t scan;
+    uint8_t fallback_ascii;
+} g_pending_key;
+
+static void ui_pending_emit_make(uint8_t ascii)
+{
+    if (!g_pending_key.active || g_pending_key.made) return;
+    uint16_t ax = (uint16_t)(((unsigned)g_pending_key.scan << 8) | ascii);
+    g_pending_key.made = 1;
+    ui_guest_key_make_id(g_pending_key.id, ax);
+    if (trace_enabled())
+        trace_log("[HOST] key pending scan=%02X ascii=%02X id=%02X\n",
+                  g_pending_key.scan, ascii, (unsigned)g_pending_key.id);
+}
+
+static void ui_pending_resolve(void)
+{
+    if (!g_pending_key.active) return;
+    if (!g_pending_key.made)
+        ui_pending_emit_make(g_pending_key.fallback_ascii);
+    if (g_pending_key.keyup_seen)
+        ui_guest_key_break_id(g_pending_key.id);
+    g_pending_key.active = 0;
+    g_pending_key.made = 0;
+    g_pending_key.keyup_seen = 0;
+}
+
+static void ui_pending_cancel(void)
+{
+    g_pending_key.active = 0;
+    g_pending_key.made = 0;
+    g_pending_key.keyup_seen = 0;
+}
+
+static void ui_pending_begin(uint32_t id, uint8_t scan, uint8_t fallback_ascii)
+{
+    ui_pending_resolve();
+    if (!id) id = scan;
+    memset(&g_pending_key, 0, sizeof g_pending_key);
+    g_pending_key.active = 1;
+    g_pending_key.id = id;
+    g_pending_key.scan = scan;
+    g_pending_key.fallback_ascii = fallback_ascii;
+}
+
+static void ui_pending_text(uint32_t unicode_cp)
+{
+    if (!g_pending_key.active || g_pending_key.made) return;
+    uint8_t ascii = keymap_unicode_to_dos(unicode_cp);
+    if (!ascii) ascii = g_pending_key.fallback_ascii;
+    ui_pending_emit_make(ascii);
+    if (g_pending_key.keyup_seen) {
+        ui_guest_key_break_id(g_pending_key.id);
+        g_pending_key.active = 0;
+        g_pending_key.made = 0;
+        g_pending_key.keyup_seen = 0;
+    }
+}
+
+static void ui_pending_dead(void)
+{
+    /* Dead key: do not emit a guest make; the OS composes the accented
+     * character on the next key's WM_CHAR/SDL_TEXTINPUT. */
+    ui_pending_cancel();
+}
+
+static int ui_pending_keyup(uint32_t id)
+{
+    if (g_pending_key.active && g_pending_key.id == id) {
+        g_pending_key.keyup_seen = 1;
+        return 1;
+    }
+    return 0;
+}
+
 static void ui_release_all_input(void)
 {
+    ui_pending_cancel();
     ui_guest_keys_release_all();
 #ifdef SIMEARTH_HAS_REAL_INPUT
     ui_mouse_release_all();
@@ -955,37 +1063,137 @@ static void ui_take_screenshot(void)
 
 /* ---- optional interactive window ------------------------------------- */
 #ifdef SIMEARTH_USE_SDL2
-static uint16_t sdl_key_to_ax(SDL_Keycode sym)
+/* Legacy symbol fallback for synthetic SDL events that omit a usable
+ * scancode; normal OS events use the physical SDL_Scancode (USB HID) table in
+ * keymap.h so layout changes do not move guest scan codes. */
+static uint8_t sdl_sym_fallback_scan(SDL_Keycode sym)
 {
-    unsigned char ch = 0;
-    unsigned scan = 0;
-    if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) { scan = 0x1C; ch = 0x0D; }
-    else if (sym == SDLK_ESCAPE) { scan = 0x01; ch = 0x1B; }
-    else if (sym == SDLK_SPACE) { scan = 0x39; ch = 0x20; }
-    else if (sym == SDLK_BACKSPACE) { scan = 0x0E; ch = 0x08; }
-    else if (sym == SDLK_TAB) { scan = 0x0F; ch = 0x09; }
-    else if (sym >= SDLK_a && sym <= SDLK_z) {
-        int o = (int)(sym - SDLK_a);
-        ch = (unsigned char)('a' + o);
-        static const unsigned char scan_az[26] = {
-            0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,
-            0x32,0x31,0x18,0x19,0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,
-            0x15,0x2C
-        };
-        scan = scan_az[o];
-    } else if (sym >= SDLK_0 && sym <= SDLK_9) {
-        ch = (unsigned char)sym;
-        scan = 0x0B - (unsigned)(sym - SDLK_0);
-        if (sym == SDLK_0) scan = 0x0B;
-        else scan = 0x02 + (unsigned)(sym - SDLK_1);
-    } else if (sym >= SDLK_F1 && sym <= SDLK_F10) {
-        scan = 0x3B + (unsigned)(sym - SDLK_F1);
-    } else if (sym == SDLK_UP) scan = 0x48;
-    else if (sym == SDLK_DOWN) scan = 0x50;
-    else if (sym == SDLK_LEFT) scan = 0x4B;
-    else if (sym == SDLK_RIGHT) scan = 0x4D;
-    else return 0;
-    return (uint16_t)((scan << 8) | ch);
+    static const unsigned char scan_az[26] = {
+        0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,
+        0x32,0x31,0x18,0x19,0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,
+        0x15,0x2C
+    };
+    if (sym >= SDLK_a && sym <= SDLK_z)
+        return scan_az[(int)(sym - SDLK_a)];
+    if (sym >= SDLK_0 && sym <= SDLK_9) {
+        if (sym == SDLK_0) return 0x0B;
+        return (uint8_t)(0x02 + (unsigned)(sym - SDLK_1));
+    }
+    if (sym >= SDLK_F1 && sym <= SDLK_F10)
+        return (uint8_t)(0x3B + (unsigned)(sym - SDLK_F1));
+    switch (sym) {
+        case SDLK_RETURN: case SDLK_KP_ENTER: return 0x1C;
+        case SDLK_ESCAPE: return 0x01;
+        case SDLK_SPACE: return 0x39;
+        case SDLK_BACKSPACE: return 0x0E;
+        case SDLK_TAB: return 0x0F;
+        case SDLK_UP: return 0x48;
+        case SDLK_DOWN: return 0x50;
+        case SDLK_LEFT: return 0x4B;
+        case SDLK_RIGHT: return 0x4D;
+        case SDLK_LSHIFT: case SDLK_RSHIFT: return 0x2A;
+        case SDLK_LCTRL: case SDLK_RCTRL: return 0x1D;
+        case SDLK_LALT: case SDLK_RALT: return 0x38;
+        case SDLK_CAPSLOCK: return 0x3A;
+        default: return 0;
+    }
+}
+
+static uint8_t sdl_key_scan(SDL_Scancode sc, SDL_Keycode sym)
+{
+    uint8_t scan = keymap_scan_from_hid((unsigned)sc);
+    if (!scan) scan = sdl_sym_fallback_scan(sym);
+    return scan;
+}
+
+/* Keys whose guest ASCII is fixed (not layout/shift dependent).  Returns 1
+ * for immediate keys and sets *ascii (0 for function/navigation/modifiers). */
+static int sdl_immediate_ascii(SDL_Scancode sc, SDL_Keycode sym, uint8_t *ascii)
+{
+    *ascii = 0;
+    switch (sc) {
+        case SDL_SCANCODE_RETURN: case SDL_SCANCODE_KP_ENTER: *ascii = 0x0D; return 1;
+        case SDL_SCANCODE_ESCAPE: *ascii = 0x1B; return 1;
+        case SDL_SCANCODE_SPACE: *ascii = 0x20; return 1;
+        case SDL_SCANCODE_BACKSPACE: *ascii = 0x08; return 1;
+        case SDL_SCANCODE_TAB: *ascii = 0x09; return 1;
+        case SDL_SCANCODE_F1: case SDL_SCANCODE_F2: case SDL_SCANCODE_F3:
+        case SDL_SCANCODE_F4: case SDL_SCANCODE_F5: case SDL_SCANCODE_F6:
+        case SDL_SCANCODE_F7: case SDL_SCANCODE_F8: case SDL_SCANCODE_F9:
+        case SDL_SCANCODE_F10: case SDL_SCANCODE_PRINTSCREEN:
+        case SDL_SCANCODE_SCROLLLOCK: case SDL_SCANCODE_PAUSE:
+        case SDL_SCANCODE_INSERT: case SDL_SCANCODE_HOME:
+        case SDL_SCANCODE_PAGEUP: case SDL_SCANCODE_DELETE:
+        case SDL_SCANCODE_END: case SDL_SCANCODE_PAGEDOWN:
+        case SDL_SCANCODE_RIGHT: case SDL_SCANCODE_LEFT:
+        case SDL_SCANCODE_DOWN: case SDL_SCANCODE_UP:
+        case SDL_SCANCODE_NUMLOCKCLEAR: case SDL_SCANCODE_CAPSLOCK:
+        case SDL_SCANCODE_LCTRL: case SDL_SCANCODE_LSHIFT:
+        case SDL_SCANCODE_RCTRL: case SDL_SCANCODE_RSHIFT:
+        case SDL_SCANCODE_LGUI: case SDL_SCANCODE_RGUI:
+            return 1;
+        default: break;
+    }
+    switch (sym) {
+        case SDLK_RETURN: case SDLK_KP_ENTER: *ascii = 0x0D; return 1;
+        case SDLK_ESCAPE: *ascii = 0x1B; return 1;
+        case SDLK_SPACE: *ascii = 0x20; return 1;
+        case SDLK_BACKSPACE: *ascii = 0x08; return 1;
+        case SDLK_TAB: *ascii = 0x09; return 1;
+        case SDLK_F1: case SDLK_F2: case SDLK_F3: case SDLK_F4:
+        case SDLK_F5: case SDLK_F6: case SDLK_F7: case SDLK_F8:
+        case SDLK_F9: case SDLK_F10:
+        case SDLK_CAPSLOCK: case SDLK_NUMLOCKCLEAR: case SDLK_SCROLLLOCK:
+        case SDLK_INSERT: case SDLK_HOME: case SDLK_PAGEUP:
+        case SDLK_DELETE: case SDLK_END: case SDLK_PAGEDOWN:
+        case SDLK_UP: case SDLK_DOWN: case SDLK_LEFT: case SDLK_RIGHT:
+        case SDLK_LSHIFT: case SDLK_RSHIFT: case SDLK_LCTRL:
+        case SDLK_RCTRL: case SDLK_LGUI: case SDLK_RGUI:
+            return 1;
+        default: break;
+    }
+    return 0;
+}
+
+/* Best-effort character when no SDL_TEXTINPUT follows a printable keydown
+ * (dead key, synthetic event).  Normal real input uses SDL_TEXTINPUT, which
+ * already reflects layout/shift/caps/AltGr. */
+static uint8_t sdl_fallback_ascii(SDL_Keycode sym, SDL_Scancode sc, Uint16 mod)
+{
+    int shift = (mod & KMOD_SHIFT) != 0;
+    int caps = (mod & KMOD_CAPS) != 0;
+    if (sym >= SDLK_a && sym <= SDLK_z) {
+        uint8_t c = (uint8_t)sym;
+        if (shift ^ caps) c = (uint8_t)(c - 'a' + 'A');
+        return c;
+    }
+    if (sym >= SDLK_0 && sym <= SDLK_9) {
+        static const char us_shifted[] = ")!@#$%^&*(";
+        if (shift) return (uint8_t)us_shifted[sym - SDLK_0];
+        return (uint8_t)sym;
+    }
+    switch (sc) {
+        case SDL_SCANCODE_KP_0: return (mod & KMOD_NUM) ? '0' : 0;
+        case SDL_SCANCODE_KP_1: return (mod & KMOD_NUM) ? '1' : 0;
+        case SDL_SCANCODE_KP_2: return (mod & KMOD_NUM) ? '2' : 0;
+        case SDL_SCANCODE_KP_3: return (mod & KMOD_NUM) ? '3' : 0;
+        case SDL_SCANCODE_KP_4: return (mod & KMOD_NUM) ? '4' : 0;
+        case SDL_SCANCODE_KP_5: return (mod & KMOD_NUM) ? '5' : 0;
+        case SDL_SCANCODE_KP_6: return (mod & KMOD_NUM) ? '6' : 0;
+        case SDL_SCANCODE_KP_7: return (mod & KMOD_NUM) ? '7' : 0;
+        case SDL_SCANCODE_KP_8: return (mod & KMOD_NUM) ? '8' : 0;
+        case SDL_SCANCODE_KP_9: return (mod & KMOD_NUM) ? '9' : 0;
+        case SDL_SCANCODE_KP_PERIOD: return '.';
+        case SDL_SCANCODE_KP_MULTIPLY: return '*';
+        case SDL_SCANCODE_KP_MINUS: return '-';
+        case SDL_SCANCODE_KP_PLUS: return '+';
+        case SDL_SCANCODE_KP_DIVIDE: return '/';
+        case SDL_SCANCODE_KP_EQUALS: return '=';
+        default: break;
+    }
+    if (sym > 0x20 && sym <= 0x7E) return (uint8_t)sym;
+    if (sym >= 0xA0 && sym <= 0xFF) return keymap_unicode_to_dos((uint32_t)sym);
+    return 0;
 }
 
 /* Largest integer scale of vw x vh that fits in rw x rh, centered.  Used for
@@ -1096,6 +1304,7 @@ void platform_ui_init(void)
         return;
     }
     SDL_SetRenderDrawColor(g_sdl_ren, 0, 0, 0, 255);
+    SDL_StartTextInput();
     g_ui_active = 1;
     if (g_host_fullscreen_start) sdl_set_fullscreen(1);
 }
@@ -1161,15 +1370,40 @@ void platform_ui_poll(CPU *cpu)
                 sim_terminate(0);
                 return;
             case SDL_WINDOWEVENT:
-                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST)
+                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
                     ui_release_all_input();
+                    g_sdl_alt_down = 0;
+                    g_sdl_alt_pending = 0;
+                    g_sdl_alt_forwarded = 0;
+                    g_sdl_shortcut_enter = 0;
+                }
+                break;
+            case SDL_TEXTINPUT:
+                if (g_pending_key.active && !g_pending_key.made) {
+                    size_t tn = strlen(ev.text.text);
+                    uint32_t cp = keymap_utf8_first(ev.text.text, tn);
+                    ui_pending_text(cp);
+                }
                 break;
             case SDL_KEYDOWN: {
+                SDL_Scancode sc = ev.key.keysym.scancode;
                 SDL_Keycode sym = ev.key.keysym.sym;
                 Uint8 mod = ev.key.keysym.mod;
                 if (sym == SDLK_LALT || sym == SDLK_RALT) {
-                    g_sdl_alt_down = 1;
-                    break;  /* modifiers are not forwarded as guest keys */
+                    if (!ev.key.repeat) {
+                        g_sdl_alt_down = 1;
+                        uint8_t scan = sdl_key_scan(sc, sym);
+                        if (scan) {
+                            uint16_t ax = keymap_apply(&g_host_keymap, scan,
+                                                       (uint16_t)(scan << 8));
+                            g_sdl_alt_id = sc ? ((uint32_t)sc | 0x10000u)
+                                              : ((uint32_t)scan | 0x20000u);
+                            g_sdl_alt_ax = ax;
+                            g_sdl_alt_pending = ax ? 1 : 0;
+                            g_sdl_alt_forwarded = 0;
+                        }
+                    }
+                    break;
                 }
                 if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
                     if ((mod & KMOD_ALT) ||
@@ -1187,16 +1421,45 @@ void platform_ui_poll(CPU *cpu)
                     if (!ev.key.repeat) g_ui_screenshot_req = 1;
                     break;
                 }
-                if (!ev.key.repeat) {
-                    uint16_t ax = sdl_key_to_ax(sym);
-                    if (ax) ui_guest_key_make(ax);
+                if (ev.key.repeat) break;
+                ui_pending_resolve();
+                if (g_sdl_alt_pending && !g_sdl_alt_forwarded) {
+                    ui_guest_key_make_id(g_sdl_alt_id, g_sdl_alt_ax);
+                    g_sdl_alt_forwarded = 1;
+                    g_sdl_alt_pending = 0;
                 }
+                uint8_t scan = sdl_key_scan(sc, sym);
+                if (!scan) break;
+                uint32_t id = sc ? ((uint32_t)sc | 0x10000u)
+                                 : ((uint32_t)scan | 0x20000u);
+                const struct KeyRemapEntry *r = keymap_find(&g_host_keymap,
+                                                            scan);
+                if (r) {
+                    if (trace_enabled())
+                        trace_log("[HOST] keymap host=%02X ax=%04X\n",
+                                  scan, r->guest_ax);
+                    ui_guest_key_make_id(id, r->guest_ax);
+                    break;
+                }
+                uint8_t fixed = 0;
+                if (sdl_immediate_ascii(sc, sym, &fixed)) {
+                    ui_guest_key_make_id(id,
+                        (uint16_t)(((unsigned)scan << 8) | fixed));
+                    break;
+                }
+                uint8_t fallback = sdl_fallback_ascii(sym, sc, mod);
+                ui_pending_begin(id, scan, fallback);
                 break;
             }
             case SDL_KEYUP: {
+                SDL_Scancode sc = ev.key.keysym.scancode;
                 SDL_Keycode sym = ev.key.keysym.sym;
                 if (sym == SDLK_LALT || sym == SDLK_RALT) {
+                    if (g_sdl_alt_forwarded)
+                        ui_guest_key_break_id(g_sdl_alt_id);
                     g_sdl_alt_down = 0;
+                    g_sdl_alt_pending = 0;
+                    g_sdl_alt_forwarded = 0;
                     break;
                 }
                 if ((sym == SDLK_RETURN || sym == SDLK_KP_ENTER) &&
@@ -1205,8 +1468,12 @@ void platform_ui_poll(CPU *cpu)
                     break;
                 }
                 if (sym == SDLK_F11 || sym == SDLK_F12) break;
-                uint16_t ax = sdl_key_to_ax(sym);
-                if (ax) ui_guest_key_break(ax);
+                uint8_t scan = sdl_key_scan(sc, sym);
+                if (!scan) break;
+                uint32_t id = sc ? ((uint32_t)sc | 0x10000u)
+                                 : ((uint32_t)scan | 0x20000u);
+                if (ui_pending_keyup(id)) break;
+                ui_guest_key_break_id(id);
                 break;
             }
             case SDL_MOUSEMOTION:
@@ -1226,6 +1493,7 @@ void platform_ui_poll(CPU *cpu)
             default: break;
         }
     }
+    ui_pending_resolve();
     if (g_ui_screenshot_req) {
         g_ui_screenshot_req = 0;
         ui_take_screenshot();
@@ -1238,25 +1506,92 @@ void platform_ui_poll(CPU *cpu)
     }
 }
 #elif defined(_WIN32)
-static uint16_t ui_vk_to_ax(WPARAM wp)
+static uint8_t win32_event_scan(WPARAM wp, LPARAM lp)
 {
     unsigned vk = (unsigned)wp;
-    unsigned scan = MapVirtualKeyA(vk, 0) & 0xFF;
-    unsigned ch = 0;
-    switch (vk) {
-        case VK_RETURN: scan = 0x1C; ch = 0x0D; break;
-        case VK_ESCAPE: scan = 0x01; ch = 0x1B; break;
-        case VK_SPACE:  scan = 0x39; ch = 0x20; break;
-        case VK_BACK:   scan = 0x0E; ch = 0x08; break;
-        case VK_TAB:    scan = 0x0F; ch = 0x09; break;
-        default:
-            if (vk >= 'A' && vk <= 'Z') ch = vk + ('a' - 'A');
-            else if (vk >= '0' && vk <= '9') ch = vk;
-            else if (vk >= VK_F1 && vk <= VK_F10) { scan = 0x3B + (vk - VK_F1); ch = 0; }
-            break;
+    unsigned scan = (unsigned)((lp >> 16) & 0xFF);
+    if (!scan) scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC) & 0xFF;
+    if (!scan) {
+        switch (vk) {
+            case VK_RETURN: scan = 0x1C; break;
+            case VK_ESCAPE: scan = 0x01; break;
+            case VK_SPACE: scan = 0x39; break;
+            case VK_BACK: scan = 0x0E; break;
+            case VK_TAB: scan = 0x0F; break;
+            case VK_MENU: case VK_LMENU: case VK_RMENU: scan = 0x38; break;
+            case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT: scan = 0x2A; break;
+            case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL: scan = 0x1D; break;
+            case VK_CAPITAL: scan = 0x3A; break;
+            case VK_NUMLOCK: scan = 0x45; break;
+            case VK_SCROLL: scan = 0x46; break;
+            case VK_UP: scan = 0x48; break;
+            case VK_DOWN: scan = 0x50; break;
+            case VK_LEFT: scan = 0x4B; break;
+            case VK_RIGHT: scan = 0x4D; break;
+            default:
+                if (vk >= VK_F1 && vk <= VK_F10)
+                    scan = 0x3B + (vk - VK_F1);
+                break;
+        }
     }
-    if (!scan) scan = 0x39;
-    return (uint16_t)((scan << 8) | (ch & 0xFF));
+    return (uint8_t)scan;
+}
+
+/* Host-key identity for make/break matching (track physical extended keys
+ * separately even when their set-1 scan byte is the same, e.g. right Ctrl). */
+static uint32_t win32_event_id(WPARAM wp, LPARAM lp)
+{
+    uint8_t scan = win32_event_scan(wp, lp);
+    uint32_t id = (uint32_t)scan;
+    if (lp & (1L << 24)) id |= 0x100u;
+    if (!id) id = ((uint32_t)((unsigned)wp & 0xFFFF) << 16) | 0x10000u;
+    return id;
+}
+
+/* Keys whose guest ASCII byte is fixed regardless of layout/shift/AltGr. */
+static int win32_immediate_ascii(WPARAM wp, uint8_t *ascii)
+{
+    unsigned vk = (unsigned)wp;
+    *ascii = 0;
+    switch (vk) {
+        case VK_RETURN: *ascii = 0x0D; return 1;
+        case VK_ESCAPE: *ascii = 0x1B; return 1;
+        case VK_SPACE: *ascii = 0x20; return 1;
+        case VK_BACK: *ascii = 0x08; return 1;
+        case VK_TAB: *ascii = 0x09; return 1;
+        case VK_UP: case VK_DOWN: case VK_LEFT: case VK_RIGHT:
+        case VK_HOME: case VK_END: case VK_PRIOR: case VK_NEXT:
+        case VK_INSERT: case VK_DELETE:
+        case VK_F1: case VK_F2: case VK_F3: case VK_F4:
+        case VK_F5: case VK_F6: case VK_F7: case VK_F8:
+        case VK_F9: case VK_F10:
+        case VK_SHIFT: case VK_LSHIFT: case VK_RSHIFT:
+        case VK_CONTROL: case VK_LCONTROL: case VK_RCONTROL:
+        case VK_CAPITAL: case VK_NUMLOCK: case VK_SCROLL:
+        case VK_LWIN: case VK_RWIN:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+/* Fallback only when WM_CHAR/WM_SYSCHAR does not arrive for a key (e.g. a
+ * dead key or synthetic keydown): produce the basic US/shift/caps letter or
+ * digit so no printable key is silently dropped. */
+static uint8_t win32_fallback_ascii(WPARAM wp)
+{
+    unsigned vk = (unsigned)wp;
+    int shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+    int caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
+    if (vk >= 'A' && vk <= 'Z') {
+        uint8_t c = (uint8_t)vk;
+        if (!(shift ^ caps)) c = (uint8_t)(c - 'A' + 'a');
+        return c;
+    }
+    if (vk >= '0' && vk <= '9') return (uint8_t)vk;
+    if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9)
+        return (uint8_t)('0' + (vk - VK_NUMPAD0));
+    return 0;
 }
 
 static int win32_fullscreen_rect(int cw, int ch, int vw, int vh,
@@ -1392,7 +1727,10 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             int is_alt = wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU;
             if (is_alt) {
                 if (!repeat) {
-                    uint16_t ax = ui_vk_to_ax(wp);
+                    uint8_t scan = win32_event_scan(wp, lp);
+                    uint16_t ax = scan ? keymap_apply(&g_host_keymap, scan,
+                                                      (uint16_t)(scan << 8)) : 0;
+                    g_win_alt_id = win32_event_id(wp, lp);
                     g_win_alt_ax = ax;
                     g_win_alt_pending = ax ? 1 : 0;
                     g_win_alt_forwarded = 0;
@@ -1404,7 +1742,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                  (GetKeyState(VK_MENU) & 0x8000) ||
                  (GetKeyState(VK_LMENU) & 0x8000) ||
                  (GetKeyState(VK_RMENU) & 0x8000) ||
-                 (lp & (1 << 29)))) {
+                 (lp & (1L << 29)))) {
                 if (!repeat) {
                     g_win_shortcut_enter = 1;
                     ui_win32_toggle_fullscreen();
@@ -1419,21 +1757,39 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (!repeat) g_ui_screenshot_req = 1;
                 return 0;
             }
+            if (repeat) return 0;
+            ui_pending_resolve();
             if (g_win_alt_pending && !g_win_alt_forwarded) {
-                ui_guest_key_make(g_win_alt_ax);
+                ui_guest_key_make_id(g_win_alt_id, g_win_alt_ax);
                 g_win_alt_forwarded = 1;
                 g_win_alt_pending = 0;
             }
-            uint16_t ax = ui_vk_to_ax(wp);
-            if (ax && !repeat) ui_guest_key_make(ax);
+            uint8_t scan = win32_event_scan(wp, lp);
+            if (!scan) return 0;
+            uint32_t id = win32_event_id(wp, lp);
+            const struct KeyRemapEntry *r = keymap_find(&g_host_keymap, scan);
+            if (r) {
+                if (trace_enabled())
+                    trace_log("[HOST] keymap host=%02X ax=%04X\n",
+                              scan, r->guest_ax);
+                ui_guest_key_make_id(id, r->guest_ax);
+                return 0;
+            }
+            uint8_t fixed = 0;
+            if (win32_immediate_ascii(wp, &fixed)) {
+                ui_guest_key_make_id(id,
+                    (uint16_t)(((unsigned)scan << 8) | fixed));
+                return 0;
+            }
+            ui_pending_begin(id, scan, win32_fallback_ascii(wp));
             return 0;
         }
         case WM_KEYUP:
         case WM_SYSKEYUP: {
             int is_alt = wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU;
             if (is_alt) {
-                if (g_win_alt_forwarded && g_win_alt_ax)
-                    ui_guest_key_break(g_win_alt_ax);
+                if (g_win_alt_forwarded)
+                    ui_guest_key_break_id(g_win_alt_id);
                 g_win_alt_pending = 0;
                 g_win_alt_forwarded = 0;
                 return 0;
@@ -1443,19 +1799,33 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             if (wp == VK_F11 || wp == VK_F12) return 0;
-            uint16_t ax = ui_vk_to_ax(wp);
-            if (ax) ui_guest_key_break(ax);
+            uint8_t scan = win32_event_scan(wp, lp);
+            if (!scan) return 0;
+            uint32_t id = win32_event_id(wp, lp);
+            if (ui_pending_keyup(id)) return 0;
+            ui_guest_key_break_id(id);
             return 0;
         }
+        case WM_CHAR: {
+            if (g_pending_key.active && !g_pending_key.made)
+                ui_pending_text((uint32_t)(wp & 0xFFFF));
+            return 0;
+        }
+        case WM_DEADCHAR:
+            ui_pending_dead();
+            return 0;
         case WM_SYSCHAR:
             if (wp == VK_RETURN || wp == VK_F11 || wp == VK_F12) return 0;
-            break;
+            if (g_pending_key.active && !g_pending_key.made)
+                ui_pending_text((uint32_t)(wp & 0xFFFF));
+            return 0;
         case WM_KILLFOCUS:
         case WM_ACTIVATE:
             if (msg == WM_KILLFOCUS || LOWORD(wp) == WA_INACTIVE) {
                 ui_release_all_input();
                 g_win_alt_pending = 0;
                 g_win_alt_forwarded = 0;
+                g_win_shortcut_enter = 0;
             }
             if (msg == WM_ACTIVATE)
                 return DefWindowProcA(hwnd, msg, wp, lp);
@@ -1571,6 +1941,7 @@ void platform_ui_poll(CPU *cpu)
         TranslateMessage(&msg);
         DispatchMessageA(&msg);
     }
+    ui_pending_resolve();
     if (g_ui_closed) {
         g_ui_active = 0;
         g_ui_closed = 0;
@@ -1717,7 +2088,8 @@ int main(int argc, char **argv)
             continue;
         }
         if (!strcmp(arg, "--game-dir") || !strcmp(arg, "--exe") ||
-            !strcmp(arg, "--scale") || !strcmp(arg, "--volume")) {
+            !strcmp(arg, "--scale") || !strcmp(arg, "--volume") ||
+            !strcmp(arg, "--keymap")) {
             if (i + 1 < argc) i++;
         }
     }
@@ -1782,6 +2154,20 @@ int main(int argc, char **argv)
                 fprintf(stderr, "--prefs requires a file argument\n");
                 return 2;
             }
+        } else if (host_opt_match(arg, "--keymap", &iv)) {
+            if (!iv) {
+                if (i + 1 >= argc) {
+                    fprintf(stderr, "--keymap requires a file argument\n");
+                    return 2;
+                }
+                iv = argv[++i];
+            }
+            if (!*iv) {
+                fprintf(stderr, "--keymap requires a file argument\n");
+                return 2;
+            }
+            cli.keymap = iv;
+            cli.keymap_set = 1;
         } else if (host_opt_match(arg, "--scale", &iv)) {
             if (!iv) {
                 if (i + 1 >= argc) {
@@ -1894,6 +2280,27 @@ int main(int argc, char **argv)
     }
     g_host_scale_mode = scale_mode;
     g_host_fullscreen_start = fullscreen;
+    /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
+     * Scripted SIMEARTH_KEYS/SIMEARTH_KEY_SCRIPT AX words bypass this map. */
+    keymap_init(&g_host_keymap);
+    const char *keymap_path = NULL;
+    if (cli.keymap_set) {
+        keymap_path = cli.keymap;
+    } else {
+        const char *env_km = getenv("SIMEARTH_KEYMAP");
+        if (env_km && *env_km) keymap_path = env_km;
+        else if (prefs.keymap_set && prefs.keymap[0]) keymap_path = prefs.keymap;
+    }
+    if (keymap_path) {
+        char km_err[512];
+        km_err[0] = '\0';
+        if (keymap_load_file(keymap_path, &g_host_keymap,
+                             km_err, sizeof km_err) != 0) {
+            fprintf(stderr, "error: %s\n",
+                    km_err[0] ? km_err : "invalid keymap file");
+            return 2;
+        }
+    }
     if (trace_enabled()) {
         const char *ev = getenv("SIMEARTH_VOLUME");
         const char *em = getenv("SIMEARTH_MUTE");
@@ -1904,6 +2311,8 @@ int main(int argc, char **argv)
                   host_scale_name(scale_mode), fullscreen,
                   ev ? ev : "unset", em ? em : "unset",
                   eb ? eb : "unset");
+        trace_log("[HOST] keymap=%s entries=%d\n",
+                  keymap_path ? keymap_path : "-", g_host_keymap.count);
     }
 
     const char *exe_arg = cli.exe_arg;
