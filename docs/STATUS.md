@@ -198,4 +198,5 @@ showed the "no-op" left controls are expected on the no-game screen).
   `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
-  verification with user-supplied game files (version 0.3.0, no public tag).
+  verification with user-supplied game files (version 0.3.0; annotated local
+  `v0.3.0` tag created on the verified release commit, not pushed/public).

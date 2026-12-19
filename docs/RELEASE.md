@@ -2,8 +2,9 @@
 
 Current project version: **0.3.0** (from `project(SimEarthRecomp VERSION 0.3.0)`
 in `CMakeLists.txt`, matched by the `## 0.3.0` heading in `CHANGELOG.md`).
-Existing tags are `v0.2.0` and `v0.2.1`; do not create a `v0.3.0` tag or public
-release until the checklist below has passed and a maintainer approves it.
+Existing release tags are `v0.2.0` and `v0.2.1`; annotated local `v0.3.0` is
+on the verified release commit (not pushed/public).  Do not push a public tag
+or publish a release without maintainer approval.
 
 ## Source versus user-supplied game files
 
@@ -234,8 +235,9 @@ nothing; `--verbose` lists the tracked files during a dry run.
 - Keep `CMakeLists.txt`/`CHANGELOG.md` at `0.3.0` while release-verification
   and CI tooling changes are integrated; do not bump the version or create a
   tag/release as part of tooling or docs work.
-- The current branch baseline has no `v0.3.0` tag and no public release
-  artifact; creating one is a separate maintainer decision.
+- The verified release commit has an annotated local `v0.3.0` tag and a
+  source-only package under `out/release/`; no public release/push has been
+  made (publishing is a separate maintainer decision).
 
 ## Release checklist
 

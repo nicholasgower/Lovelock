@@ -143,8 +143,8 @@
   over the flow).  Physical Linux desktop/audio hardware and macOS remain
   unverified.
 - **Release/CI verification and packaging:** version `0.3.0` aligned across
-  `CMakeLists.txt`, `CHANGELOG.md` and `docs/RELEASE.md` (no `v0.3.0` tag or
-  public release yet).  Added `scripts/verify_release.ps1` (user-supplied
+  `CMakeLists.txt`, `CHANGELOG.md` and `docs/RELEASE.md`; annotated local
+  `v0.3.0` tag created on the verified release commit (not pushed/public yet)).  Added `scripts/verify_release.ps1` (user-supplied
   `--game-dir`/`SIMEARTH_DIR`, preflight, fresh lift to
   `work/release/lift_report.txt`, `check_symbols.py`, `check_docs.py`, Release
   build, repo audit, headless smoke, optional

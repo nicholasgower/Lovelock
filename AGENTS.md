@@ -129,9 +129,10 @@ Hosted CI (`repo-hygiene.yml`) runs game-free syntax/lift-table/video/runtime
 selftests, `check_symbols.py --selftest`, `save_format.py --selftest`,
 `check_docs.py` (+ `--selftest`), audit and package dry run; full
 verification with game files is local or manual self-hosted
-workflow `release-verify-selfhosted.yml`.  Never create a public tag/release
-without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
-`v0.3.0` tag exists yet).
+workflow `release-verify-selfhosted.yml`.  Never create/push a public
+tag/release without maintainer approval (current CMake/CHANGELOG version is
+0.3.0; annotated local `v0.3.0` tag is on the verified release commit and has
+not been pushed/publicized).
 
 ## Current state
 

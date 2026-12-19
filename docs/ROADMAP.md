@@ -7,9 +7,9 @@ machine, with no emulator and no DOSBox — and prove the lift is faithful.
 **Current position (2026-12-18):** Phase 0, 1 and 3 are complete; Phases 4, 5,
 6, 7 are substantially implemented for the EGA mode 10h core game.  The lifted
 game boots, plays through New Planet setup and a running simulation, saves/loads
-planets and exits cleanly through DOS.  Source release `0.3.0` is prepared
-(`CMakeLists.txt`/`CHANGELOG.md` aligned; no `v0.3.0` tag or public release
-yet).  Remaining open items are physical Linux desktop/audio hardware and macOS
+planets and exits cleanly through DOS.  Source release `0.3.0` is prepared and
+locally tagged `v0.3.0` (`CMakeLists.txt`/`CHANGELOG.md` aligned; tag not
+pushed and no public release yet).  Remaining open items are physical Linux desktop/audio hardware and macOS
 validation, authentic alternate-display-mode resources/full playthroughs,
 synthesized-audio fidelity/listening, deeper save/planet layouts and gameplay
 effects, and broader manual/scripted QA.  See the implementation
@@ -615,8 +615,9 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
 - [ ] **Release build:** reproducible CMake build instructions, tagged v1.0
   binaries (or build scripts), fresh-clone smoke test.  (CMake/MSVC/SDL2 build
   scripts, `verify_release.ps1`, `package_release.ps1`, `docs/RELEASE.md` and
-  source-only dry run are in place at version 0.3.0; no `v0.3.0` tag/public
-  release yet and the v1.0 gate remains open.)
+  source-only package + verify scripts are in place at version 0.3.0; annotated
+  local `v0.3.0` tag created on the verified commit (not pushed/public), no
+  public release yet and the v1.0 gate remains open.)
 
 ### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress; semantic catalog, module map, guest ABI/save contract, generated symbol metadata, opt-in hook layer and pilot enhancements landed)
 
@@ -804,8 +805,9 @@ audit is clean, docs let someone else reproduce the build and lift.
   gated at 98%, Mars save differential/determinism, 32/32 playtests, runtime
   selftest 745 checks); whole-frame threshold is still dominated by randomized
   map terrain and broader quantitative/alternate-mode QA remains.
-- [ ] **M7 — Release:** source release 0.3.0 prepared (version/CHANGELOG aligned,
-  verify/package scripts + dry run, audit clean, docs current, audio
-  I/A/B/C/T lightweight synthesis, WSLg/PulseAudio validation); no `v0.3.0` tag
-  yet; authentic alternate display/audio hardware conformance, physical Linux
-  desktop/macOS and v1.0 gate remain.
+- [ ] **M7 — Release:** source release 0.3.0 prepared and annotated local `v0.3.0` tag
+  created (version/CHANGELOG aligned, verify/package scripts + package,
+  audit clean, docs current, audio I/A/B/C/T lightweight synthesis,
+  WSLg/PulseAudio validation; tag not pushed/public); authentic alternate
+  display/audio hardware conformance, physical Linux desktop/macOS and v1.0
+  gate remain.
