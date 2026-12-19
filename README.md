@@ -23,7 +23,12 @@ Win32/SDL2 keyboard text + physical scan translation, optional host key
 remapping (`--keymap FILE`/`SIMEARTH_KEYMAP`/prefs `keymap`), and a separate
 host prefs file plus forwarded `--volume`/`--mute`/`--save-backups`
 preferences (default behavior remains the authentic 2x/1x windowed path; see
-[docs/QOL.md](docs/QOL.md)).
+[docs/QOL.md](docs/QOL.md)).  An opt-in, default-off extension/hook layer
+adds typed host-boundary hooks and two pilot features: `--enhance guest-trace`
+(named curated guest-function entry diagnostics from generated symbol metadata)
+and `--enhance mute-focus` (host audio mute on window focus loss); see
+[docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md).  With no `--enhance` / env / prefs
+selection the layer is completely inert (no extra output/state/saves).
 Alternate display modes V (VGA 640x480), Lores EGA
 (320x200), Mono EGA/MCGA-mono and Hercules (720x348) are covered headlessly by
 `mode_test.py` and interactively (window sizing, resizing, real input) by
@@ -113,6 +118,11 @@ python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
 .\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" `
   --scale 2 --windowed --volume 70 --mute --save-backups `
   --prefs work\host.ini --keymap work\keys.map
+
+# Opt-in enhancements (default off; docs/ENHANCEMENTS.md)
+.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --enhance guest-trace
+.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --enhance mute-focus
+# env/prefs equivalents: SIMEARTH_ENHANCE=guest-trace or host.ini `enhance = ...`
 ```
 
 `PCRECOMP_HOME` (or `PCRECOMP`) overrides the pcrecomp location for the lift
@@ -122,8 +132,11 @@ interactive framebuffer window scaled to the active video mode unless
 [docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
 `--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
 `--keymap FILE` (or `SIMEARTH_KEYMAP`/prefs `keymap`), and `--prefs FILE` (or
-`SIMEARTH_PREFS`).  Invalid option values or keymap entries exit nonzero with
-a clear message before booting; `--help`/`--version` exit 0.
+`SIMEARTH_PREFS`).  Optional enhancements (`--enhance LIST`, `--no-enhance`,
+`SIMEARTH_ENHANCE`, prefs `enhance`) and the hook API/fidelity guide are in
+[docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md).  Invalid option values or keymap
+entries exit nonzero with a clear message before booting; `--help`/`--version`
+exit 0.
 Closing the window exits cleanly.  Set `SIMEARTH_WATCHDOG=<seconds>` for a
 headless/scripted run (the watchdog writes `work/timeout.bmp`, dumps state and
 exits with code 3); `work/` and `src/recomp/gen/recomp_*` are local/gitignored.
@@ -153,6 +166,8 @@ Headless clean exits write `work/exit.bmp`.
   game's own File -> Snapshot PCX menu is unchanged.
 - **Focus loss:** losing window focus releases held guest mouse buttons and
   sends synthetic key-break edges for held host keys so input never sticks.
+  Optional `--enhance mute-focus` also mutes host audio while unfocused and
+  restores the prior mute state on focus gain.
 - Copy-protection prompts from New Planet/Load Planet are auto-answered from
   the public planetary fact table; pressing Continue with nothing entered
   proceeds.
@@ -179,6 +194,9 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MUTE` | `1`/`0` mute preference exported by `--mute`/`--no-mute`/host prefs |
 | `SIMEARTH_SAVE_BACKUPS` | `1`/`0` save-backup preference exported by `--save-backups`/`--no-save-backups`/host prefs |
 | `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `SimEarthRecomp/host.ini`; never `SIMEARTH.CFG` or game dir) |
+| `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, or `none`); CLI `--enhance` overrides it |
+| `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
+| `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
 | `SIMEARTH_MEMDUMP` | set to 1 to dump `work/mem.bin` on exit |
 | `SIMEARTH_SAVE_BACKUPS` | host backups of existing cwd `.pla` saves before guest overwrite (default enabled; set to `0` to disable) |
@@ -197,6 +215,7 @@ py -3.14 tools\check_symbols.py --selftest   # game-free positive/negative metad
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + Win32/SDL2 scale/fullscreen/F12/focus
+py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/prefs/env + off/on boot smoke
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
 py -3.14 tools\playtest.py            # 28 scenarios, parallel by default (~87-91 s at --jobs 8)
@@ -241,8 +260,12 @@ functions = 63 resident + 37 overlay, 40 data/global entries, 22 host hook
 symbols, 11 modules, 140 emitted symbols; 17 selftest cases).  Guest ABI and
 save-format contracts, including the verified `.pla` planet parameter block,
 derived mirrors and save/load/snapshot function entries, are in
-`docs/GUEST_ABI.md` and `docs/SAVE_FORMAT.md`.  The opt-in enhancement hook
-layer and pilot off-by-default enhancements are still Phase 6.1 work.
+`docs/GUEST_ABI.md` and `docs/SAVE_FORMAT.md`.  The opt-in enhancement/hook
+layer (`src/recomp/enhancements.c/.h`, documented in `docs/ENHANCEMENTS.md`)
+and two off-by-default pilot features (`guest-trace`, `mute-focus`) are
+implemented and covered by `tools/runtime_selftest.c` and
+`tools/enhancements_test.py`; deeper save/planet layouts and broader drift
+checks remain follow-up work.
 
 ### Release verification and packaging
 

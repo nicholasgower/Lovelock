@@ -67,6 +67,11 @@ void audio_set_master_mute(int mute)
     g_master_mute = mute ? 1 : 0;
 }
 
+int audio_get_master_mute(void)
+{
+    return g_master_mute ? 1 : 0;
+}
+
 /* Parse SIMEARTH_VOLUME (0..100, clamped; default 100) and SIMEARTH_MUTE
  * (integer 0/1; default 0) once at audio init. */
 static void audio_load_master_env(void)

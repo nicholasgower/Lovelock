@@ -70,17 +70,36 @@ showed the "no-op" left controls are expected on the no-game screen).
   modes `I/N/A/B/C/T` are accepted; AdLib/SB, Covox and Tandy timer ISRs and
   probe/register port stubs run cleanly (`tools/audio_test.py`, 14/14 pass),
   but only Mode I is synthesized.  Details in `docs/AUDIO.md`.
+- **Opt-in enhancement/hook layer (Phase 6.1):** `src/recomp/enhancements.c/.h`
+  provides named typed hooks at DOS/file, BIOS/video (INT 10h/mode/present),
+  input (keyboard/mouse/INT 16h/33h/focus), audio (init/port/speaker + PCM
+  helper), timer/state checkpoint, overlay-load and named generated-metadata
+  guest-function boundaries; guest overrides use `RECOMP_ENTER` skip semantics
+  without editing generated C.  Default off is inert (no logs/state/save
+  changes); selected by `--enhance`/`--no-enhance`, `SIMEARTH_ENHANCE` or host
+  prefs `enhance` with CLI > env > prefs > off precedence and exit-2 validation
+  before boot; `SIMEARTH_ENHANCE_TRACE`/`SIMEARTH_TRACE` log `[ENH] fire`
+  telemetry and the exit summary (`docs/ENHANCEMENTS.md`).  Two off-by-default
+  pilots: `guest-trace` (named curated guest entries; optional
+  `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
+  audio mute on window focus loss, preserves prior user mute on gain).
+  `runtime_selftest` grows to 660 game-free checks; new
+  `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
+  cases; default and `SIMEARTH_ENHANCE=guest-trace` smoke runs pass; existing
+  `host_options_test.py` 33/33 headless and 38/38 `--window` cases pass
+  unchanged (Win32 GDI build).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
 - **Verification tools:** `smoke_test.py`, `playtest.py` (28 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
-  `test_lift_tables.py`, `check_symbols.py` (after lift; `--selftest`
-  game-free), `save_format.py`, `run_runtime_selftest.py` (622 game-free
-  DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap-helper runtime checks,
-  MSVC + MSYS2 gcc), `host_options_test.py` (48 headless + 53 with `--window`,
-  including keymap precedence/errors and scripted AX bypass),
+  `test_lift_tables.py`, `enhancements_test.py`, `check_symbols.py` (after
+  lift; `--selftest` game-free), `save_format.py`,
+  `run_runtime_selftest.py` (739 game-free
+  DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook
+  runtime checks, MSVC + MSYS2 gcc), `host_options_test.py` (48 headless + 53
+  with `--window`, including keymap precedence/errors and scripted AX bypass),
   `conformance.py` (5 DOSBox scenarios, issues none, static chrome
   99.89?100.00% vs 98% gate), `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217
   and difftest16 146/146.  Host-only QOL (`docs/QOL.md`) includes layout-aware
@@ -128,8 +147,13 @@ showed the "no-op" left controls are expected on the no-game screen).
   climate/biology/civ/UI state layouts remain unclassified.  Emitted symbol
   metadata (`recomp_symbols.h/.c`) and save-format/docs-reference drift checks
   in `tools/check_symbols.py` + `--selftest` are in place; the opt-in
-  `enhancements.c/.h` hook layer and pilot off-by-default enhancements remain
-  unimplemented.
+  `enhancements.c/.h` hook layer and two pilot off-by-default enhancements
+  (`guest-trace`, `mute-focus`; `docs/ENHANCEMENTS.md`) are implemented and
+  tested.  Broader docs/test-count drift checks and deeper save/planet layouts
+  remain.  Enhancement guest hooks observe entry only (no generated exit
+  wrappers); `audio.pcm` is an API helper not wired into the audio thread;
+  Linux WSLg interactive run of the new CLI options was not re-run (Win32 MSVC
+  and gcc game-free/selftest paths verified).
 - Public CI cannot lift/build/smoke without user-supplied game files.  Hosted
   `repo-hygiene.yml` runs game-free syntax, lift-table/video selftests, audit
   and packaging dry run; `scripts/verify_release.ps1`,

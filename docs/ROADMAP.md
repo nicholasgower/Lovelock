@@ -33,7 +33,7 @@ summary and docs/STATUS.md are current.)
 | 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,552 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
 | 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 28/28 scripted playtests, 5 DOSBox conformance scenarios with issues=none and static-chrome gate; broader manual QA remains |
-| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS, broader QoL and long-term enhancement framework (6.1: semantic catalog/module map/checker, ABI/save contract and lift symbol metadata emission done; hook layer, pilots, remaining drift checks remain) |
+| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS, broader QoL and long-term enhancement framework (6.1: semantic catalog/module map/checker, ABI/save contract, lift symbol metadata, opt-in enhancement hook layer and two pilot features landed; broader drift checks and deeper catalog/serializer layouts remain) |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
 ## Implementation status (2026-12-18)
@@ -152,9 +152,11 @@ Still open (honest remaining work toward full exit gates):
   checks), guest ABI/save contract and generated symbol metadata
   (`recomp_symbols.h/.c` emitted by `tools/lift_simearth.py` and used by
   runtime16.c) landed; save/load/snapshot functions, planet parameter block
-  and load-time mirrors are documented, while remaining chunk/grid/climate/
-  biology/civ layouts, the opt-in enhancement hook layer and pilot
-  off-by-default features remain.
+  and load-time mirrors are documented; the opt-in hook layer
+  (`src/recomp/enhancements.c/.h`, `docs/ENHANCEMENTS.md`) and pilot features
+  (`guest-trace`, `mute-focus`) are implemented.  Remaining work: deeper
+  chunk/grid/climate/biology/civ layouts and broader doc/test-count drift
+  checks.
 
 ---
 
@@ -560,7 +562,7 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
 - [ ] **Release build:** reproducible CMake build instructions, tagged v1.0
   binaries (or build scripts), fresh-clone smoke test.
 
-### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress; semantic catalog, module map, guest ABI/save contract and generated symbol metadata landed)
+### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress; semantic catalog, module map, guest ABI/save contract, generated symbol metadata, opt-in hook layer and pilot enhancements landed)
 
 The core game stays lift-first; optional enhancements must layer on top without
 forking generated C or changing default behavior.  Today most functions are
@@ -578,12 +580,15 @@ metadata emission (`tools/lift_simearth.py` validates the catalog and emits
 deterministic `src/recomp/gen/recomp_symbols.h/.c`; `runtime16.c` uses the
 generated constants and the checker validates emitted metadata plus
 runtime-referenced symbols, save-format contract drift and docs references,
-with `--selftest` negative drift cases) are landed.  The catalog intentionally
-curates documented, high-value symbols, config/sound/input/overlay globals,
-save/load/snapshot writer/reader/PCX functions, the `.pla` header/table/planet
-parameter block and load-time derived mirrors.  Full chunk/grid/climate/
-biology/civ semantics, the opt-in hook layer and pilot enhancements remain open
-below.
+with `--selftest` negative drift cases) and the default-off extension layer
+`src/recomp/enhancements.c/.h` (named typed host-boundary and
+generated-metadata guest-function hooks, override/skip support via
+`RECOMP_ENTER`, CLI/env/prefs selection, telemetry and `docs/ENHANCEMENTS.md`)
+plus pilot features (`guest-trace`, `mute-focus`) are landed.  The catalog
+curates 100 documented high-value functions/data (including save/load/snapshot
+writer/reader/PCX functions, `.pla` header/table/planet parameter block and
+derived mirrors); most scalar/grid/climate/biology/civ/UI layouts remain open
+for follow-up semantic catalog work, along with broader drift checks.
 
 - [ ] **Semantic symbol/data catalog (partial):** tracked curated metadata
   `analysis/semantic_symbols.toml` + `tools/check_symbols.py` landed (names,
@@ -614,20 +619,31 @@ below.
   82/83) are documented from lifted code and concrete saves; read-only
   validator `tools/save_format.py` (with `--selftest`, `--fields`,
   `--dump-chunk` and derived-relation warnings) checks concrete saves/snapshots.
-  Remaining unclassified scalar/grid chunk fields are explicitly marked
-  unknown for follow-up semantic catalog work.
-- [ ] **Opt-in hook layer:** add a host-owned `src/recomp/enhancements.c/.h`
-  extension API with named typed hooks for DOS/file operations, BIOS/video/
-  input/audio events, timer/state checkpoints and named guest functions
-  (generated hook wrappers only); default off with no behavior change, selected
-  via CLI/config/env (e.g. `--enhance`/`SIMEARTH_ENHANCE_*`), with hook-fire
-  logging for tests.
-- [ ] **Pilot enhancements:** implement and verify a small set of optional,
-  off-by-default features through the new API (candidate list: audio
-  volume/mixer or output selection, window scaling/fullscreen/VSync options,
-  small QoL shortcut/status overlay, configurable pause/speed behavior, save
-  backup/naming options) and add tests proving default output/saves are
-  unchanged when enhancements are disabled.
+  Remaining unclassified scalar/grid chunk fields and full state layouts are
+  explicitly marked unknown for follow-up semantic catalog work.
+- [x] **Opt-in hook layer:** host-owned `src/recomp/enhancements.c/.h`
+  extension API with named typed hooks for DOS/file operations, BIOS/video
+  (INT 10h/mode/present), input (keyboard/mouse/INT 16h/33h/focus), audio
+  (init/port/speaker/PCM helper), timer/state checkpoints, overlay loads and
+  named guest functions resolved through generated symbol metadata
+  (`recomp_symbols.h/.c`); guest overrides use `RECOMP_ENTER` skip semantics
+  without editing generated C.  Default off is inert (no logs/state/files);
+  selected via `--enhance`/`--no-enhance`, `SIMEARTH_ENHANCE` or host prefs
+  `enhance` with CLI > env > prefs precedence; `SIMEARTH_ENHANCE_TRACE` /
+  `SIMEARTH_TRACE` log hook fires and the exit summary.  Documented in
+  `docs/ENHANCEMENTS.md`; built into CMake, `scripts/build.ps1` and
+  `tools/run_runtime_selftest.py`.
+- [x] **Pilot enhancements:** two real off-by-default features through the API:
+  `guest-trace` (named curated guest-function entry diagnostics; default
+  lifecycle/UI/audio set plus `SIMEARTH_ENHANCE_GUEST` custom symbols validated
+  via generated metadata) and `mute-focus` (host audio mute on window focus
+  loss, restoring the prior user mute state on focus gain via existing
+  `audio_set_master_mute`/focus events).  Tests prove default off is inert
+  (no `[ENH]` lines, same snapshot/saves): game-free
+  `tools/runtime_selftest.c` additions and `tools/enhancements_test.py`
+  (17 CLI/prefs/env + scripted off/on boot cases); default and
+  `SIMEARTH_ENHANCE=guest-trace` `tools/smoke_test.py` runs pass; existing
+  `host_options_test.py` and playtests pass unchanged.
 - [ ] **Drift checks:** add lightweight checks that every curated symbol still
   resolves to a lifted function, generated metadata matches the tracked
   catalog, documented/runtime-referenced symbols exist, and test counts/status

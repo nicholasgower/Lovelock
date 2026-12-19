@@ -22,6 +22,7 @@ py -3.14 tools\mode_window_smoke.py  # interactive display modes, Win32/SDL2
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
+py -3.14 tools\enhancements_test.py
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\audio_test.py
 py -3.14 tools\mode_test.py
@@ -46,7 +47,8 @@ Latest results:
 | Playtest (`tools/playtest.py`) | 28 scenarios, 0 failures in ~87-91 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
-| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 622 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h host scan/Unicode-CP437/remap parser+loader checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch and flag checks |
+| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 739 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, plus Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus and guest-trace tests |
+| Enhancement layer (`tools/enhancements_test.py`) | 17/17 cases pass: help/CLI/prefs/env validation before boot, default-off boot no `[ENH]` + 640x350 snapshot, `guest-trace` named entries + `[ENH] fire` telemetry, `mute-focus` clean enable, CLI > env > prefs precedence, `--no-enhance`, custom `SIMEARTH_ENHANCE_GUEST` selection/bad-symbol rejection |
 | Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only; includes derived mirror-relation checks and `--fields` verified chunk roles) |
 | Semantic symbol check (`tools/check_symbols.py`) | after lift: 100/100 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 140 emitted metadata symbols validated against `src/recomp/gen` and the lift report; save-format contract (31 checks) and docs references (151 ids/evidence paths) cross-checked; `--selftest` 17/17 drift cases pass |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
@@ -284,7 +286,8 @@ py -3.14 tools\run_runtime_selftest.py --compiler gcc
 ```
 
 `tools/run_runtime_selftest.py` compiles `tools/runtime_selftest.c` with
-`src/recomp/runtime16.c` and `src/recomp/video.c` (defines
+`src/recomp/runtime16.c`, `src/recomp/video.c` and
+`src/recomp/enhancements.c` (defines
 `RECOMP_MEM_HOOK`, `RECOMP_TRACE`, `SIMEARTH_SELFTEST`) into
 `work/runtime_selftest/build/` and runs it from a fresh
 `work/runtime_selftest/run/` cwd against a synthetic game directory at
@@ -300,7 +303,7 @@ geometry helpers (`src/recomp/ui_geometry.h`) and host-key/Unicode-CP437/remap
 helpers (`src/recomp/keymap.h`) are shared with `main.c` and tested directly
 without SDL2/Win32 headers.
 
-The 622 checks cover:
+The 739 checks cover:
 
 - **Low memory / loader:** synthetic minimal MZ load, PSP/env layout, ROM font
   copies at `C0000`/`C1000`/`C2000`, virtual `0x000..0x4FF` bounds, default
@@ -361,6 +364,18 @@ The 622 checks cover:
   name works; copy-protection autofill still fills only for caller segment
   `0x1676` + lifted name `fn_261CC` (via the generated constants), and not for
   a wrong caller segment or lifted function name.
+- **Opt-in enhancement layer:** see the dedicated section below (117 added
+  checks for default-off inertness, typed boundary hooks, generated-metadata
+  guest observe/override, mute-focus and guest-trace).
+- **Opt-in enhancement layer:** default-off inertness (no hook fires, no audio
+  mute calls, no output/state change), feature-spec validation/normalization,
+  one typed hook per event kind with duplicate/unknown-symbol/data-symbol
+  rejection, real DOS file create/close/delete, BIOS INT 10h mode set, INT 16h,
+  audio port/speaker, keyboard delivery, INT 33h/mouse callback, timer tick,
+  state checkpoint, overlay-load payloads, generated-metadata guest entry
+  fields, `RECOMP_ENTER` override skipping a test lifted body, mute-focus
+  preserve-user-mute state, guest-trace default/custom symbol lists and
+  `SIMEARTH_ENHANCE_GUEST` error handling.
 
 Limits: this suite exercises runtime helpers against platform stubs and a
 fake clock, not the lifted game, real DOSBox, SDL2/Win32 event loops or
@@ -813,10 +828,11 @@ playtests (`keyboard_events`, `int09_async`) pass.  A full parallel
 checkbox-arrow failure (reproduced with the unmodified baseline `build/`
 executable) and two load-flaky scenarios that passed on rerun.  Limits:
 prefs file is read-only (no auto-save of window geometry/last dir), F12
-writes BMP only (no PNG), mute-on-focus-loss is not implemented (audio layer
-owned separately), physical non-US keyboard layouts were not available for
-hardware validation (pure helper tests cover the mapping), and Linux WSLg
-interactive window testing was not re-run in this worktree.
+writes BMP only (no PNG), mute-on-focus-loss is opt-in via
+`--enhance mute-focus` (see the enhancement section below; default behavior
+unchanged), and Linux WSLg interactive window testing was not re-run in this
+worktree.
+
 
 ## Keyboard layout and host key remap (2026-12-18)
 
@@ -858,6 +874,66 @@ interactive window testing was not re-run in this worktree.
   ignored for combining marks); DOS CP437 is the guest character set.  E0
   extended prefixes are still represented by the existing single-byte scan
   convention.
+
+## Opt-in enhancement/hook layer (Phase 6.1, 2026-12-18)
+
+`src/recomp/enhancements.c/.h` implements the default-off hook/extension layer
+described in `docs/ENHANCEMENTS.md`; it is compiled by `CMakeLists.txt`,
+`scripts/build.ps1` and both gcc/MSVC `tools/run_runtime_selftest.py` builds.
+No generated C is hand-edited; guest-function hooks resolve curated symbols
+through generated `recomp_symbols.h/.c` and overrides use the `RECOMP_ENTER`
+return-to-skip contract in `src/recomp/cpu.h`.  Host hook points cover DOS
+INT 21h/file ops, BIOS INT 10h/mode/present, INT 16h/33h, keyboard/mouse/focus,
+audio init/port/speaker (+ PCM helper), timer ticks/state checkpoints, overlay
+loads and named guest function entry/override.
+
+Pilot off-by-default features:
+
+- `guest-trace`: default curated entry list (`mz_entry`,
+  `overlay_manager_init`, `crt_startup`, `config_file_parser`,
+  `copyprotect_answer_compare`, `ui_quit_command`, `audio_play_start`,
+  `audio_mode_init`, `audio_mode_reset`) or custom `SIMEARTH_ENHANCE_GUEST`
+  ids/lifted names; logs `[ENH] guest id=... name=... lifted=... linear=...
+  module=... overlay=... cs=... sp=...`.
+- `mute-focus`: host master mute on Win32/SDL2 focus loss and restore of the
+  saved prior mute state on focus gain; tested with audio stubs in
+  `runtime_selftest.c` (including a pre-muted user preserving mute) and
+  configured cleanly in `enhancements_test.py`.
+
+Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
+
+- `py -3.14 tools\run_runtime_selftest.py`: `ok, 660 checks` (both gcc and
+  `--compiler msvc`).
+- `py -3.14 tools\enhancements_test.py`: 17/17 cases pass, including default
+  off (no `[ENH]`, valid 640x350 snapshot), env-enabled `guest-trace` with
+  named entries + `[ENH] fire hook=... event=guest.function` + summary,
+  `mute-focus` clean enable, CLI > env > prefs precedence, `--no-enhance`,
+  custom symbol selection and bad-symbol exit 2 before boot.
+- `py -3.14 tools\smoke_test.py`: default pass `SMOKE OK` (0 misses, 13
+  colours) with zero `[ENH]` lines; with `SIMEARTH_ENHANCE=guest-trace` +
+  `SIMEARTH_ENHANCE_TRACE=1` also `SMOKE OK` with `[ENH] guest`/`[ENH] fire`
+  lines and no errors.
+- `py -3.14 tools\host_options_test.py`: 33/33 headless and 38/38 with
+  `--window` pass unchanged (default-off focus/key/mouse release path).
+  `enhancements_test.py` additionally covers invalid `--enhance` specs
+  (missing/empty/unknown/mixed none), bad prefs `enhance = ...` and bad
+  `SIMEARTH_ENHANCE` exiting 2 before boot.
+- `py -3.14 tools\check_symbols.py` and `--selftest`: pass (10/10 selftest
+  cases; 120 metadata symbols / 7 runtime refs unchanged).
+- MSYS2 gcc + CMake/Ninja SDL2 build (`build/sdl`) compiled cleanly with
+  `enhancements.c` and passed default headless `smoke_test.py` plus
+  `enhancements_test.py` 17/17.
+- `py -3.14 tools\playtest.py --jobs 8`: 27/28 scenarios pass; the
+  pre-existing `options_toggles` checkbox-arrow failure was reproduced
+  identically with a freshly built unmodified `e0c1eca` baseline binary under
+  this host, so it is not introduced by the enhancement layer.  Focused
+  reruns of the main game flow scenarios pass.
+- Note: `mute-focus` focus transitions are unit-tested with audio stubs; the
+  Win32 `--window` suite verified the default-off focus path unchanged, but
+  mute-on-focus-loss was not separately scripted with real window focus
+  switches.  Linux WSLg window runs were not re-executed for this layer.
+  `audio.pcm` is exposed as an API helper but not wired into `audio_fill`
+  (audio.c stays standalone-linkable for `tools/audio_test.py`).
 
 ## pcrecomp upstream findings
 

@@ -422,9 +422,9 @@ most scalar/grid chunk meanings remain explicitly unclassified.
 These are **existing host runtime boundaries**, not lifted functions.  The
 catalog lists them under `[[host_hooks]]`; `tools/check_symbols.py` verifies
 that each named symbol still appears in the given source file.  All are
-`safe_hook` seams for the future `src/recomp/enhancements.c/.h` layer with
-default-off/opt-in gating; changing default behavior or save output is out of
-scope for Phase 6.1 prep.
+`safe_hook` seams now wired to the default-off opt-in extension layer
+`src/recomp/enhancements.c/.h` (see [ENHANCEMENTS.md](ENHANCEMENTS.md));
+default-off behavior and save output are unchanged.
 
 | Host symbol | File | Module | Purpose |
 |---|---|---|---|
@@ -456,9 +456,11 @@ Host hook notes:
   helpers for new behavior; guest entry hooks should observe names from the
   catalog and stay default-inert.
 - Generated `recomp_symbols.h/.c` metadata now provides named constants and
-  lookup for curated entries (see the intro); lifted hook wrappers for named
-  guest functions still belong behind the future opt-in hook layer and should
-  be emitted by the lift driver, never hand-edited under `src/recomp/gen/`.
+  lookup for curated entries (see the intro); the opt-in enhancement layer
+  (`src/recomp/enhancements.c/.h`) resolves named guest-function hook targets
+  through that metadata and uses `RECOMP_ENTER` skip semantics for overrides
+  (no generated hook wrappers or hand-edited generated C).  See
+  [ENHANCEMENTS.md](ENHANCEMENTS.md).
 
 ## 4. Safe hook points vs internal helpers (cheat sheet)
 
@@ -506,11 +508,13 @@ Catalog `[[open_questions]]` entries mirror these:
    the catalog and emits `recomp_symbols.h/.c` (stable constants + module/
    symbol metadata lookup API) into `src/recomp/gen/`; runtime code refers to
    generated constants rather than literals, and `tools/check_symbols.py`
-   validates the emitted metadata, runtime-referenced symbols, doc references
-   and save-format contract drift (`--selftest` negative cases).
-6. **Opt-in hook layer / pilot enhancements:** still planned; the semantic
-   catalog/module-map, Guest ABI/save contract and generated symbol metadata
-   foundation are in place.
+   validates the emitted metadata, runtime-referenced symbols, save-format
+   contract and docs reference drift (`--selftest` negative cases).
+6. **Opt-in hook layer / pilot enhancements (implemented) / remaining drift
+   checks:** `src/recomp/enhancements.c/.h` and `docs/ENHANCEMENTS.md` implement
+   the default-off typed hook layer plus `guest-trace` and `mute-focus` pilot
+   features; broader doc/test-count drift checks and deeper
+   catalog/serializer layouts remain.
 
 ## 6. Catalog coverage snapshot
 

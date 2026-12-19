@@ -10,6 +10,7 @@
  */
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
+#include "recomp/enhancements.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/gen/recomp_all.h"
@@ -96,6 +97,8 @@ struct HostPrefs {
     int mute_set;
     int save_backups;
     int save_backups_set;
+    char enhance[256];
+    int enhance_set;
     char game_dir[1024];
     int game_dir_set;
     char keymap[1024];
@@ -113,6 +116,8 @@ struct HostCli {
     int mute_set;
     int save_backups;
     int save_backups_set;
+    char enhance[256];
+    int enhance_set;
     const char *game_dir;
     const char *exe_arg;
     const char *keymap;
@@ -311,6 +316,13 @@ static int host_prefs_load(const char *path, struct HostPrefs *p)
                    host_str_eq_ci(key, "save-backups")) {
             if (host_parse_bool(val, &p->save_backups) != 0) bad = 1;
             else p->save_backups_set = 1;
+        } else if (host_str_eq_ci(key, "enhance")) {
+            if (strlen(val) >= sizeof p->enhance) bad = 2;
+            else if (enhancements_check_spec(val) != 0) bad = 1;
+            else {
+                snprintf(p->enhance, sizeof p->enhance, "%s", val);
+                p->enhance_set = 1;
+            }
         } else if (host_str_eq_ci(key, "game_dir") ||
                    host_str_eq_ci(key, "game-dir")) {
             if (!*val || strlen(val) >= sizeof p->game_dir) bad = 2;
@@ -334,6 +346,9 @@ static int host_prefs_load(const char *path, struct HostPrefs *p)
             if (bad == 2)
                 fprintf(stderr, "error: %s:%d: invalid value for '%s' "
                         "(path empty or too long)\n", path, lineno, key);
+            else if (host_str_eq_ci(key, "enhance"))
+                fprintf(stderr, "error: %s:%d: invalid value '%s' for '%s': %s\n",
+                        path, lineno, val, key, enhancements_last_error());
             else
                 fprintf(stderr, "error: %s:%d: invalid value '%s' for '%s'\n",
                         path, lineno, val, key);
@@ -391,6 +406,13 @@ static void host_print_help(void)
         "  --prefs FILE            host prefs file (default: SIMEARTH_PREFS or\n"
         "                          per-user SimEarthRecomp/host.ini; never\n"
         "                          SIMEARTH.CFG or the game directory)\n"
+        "\n"
+        "Host enhancements (opt-in, default off; see docs/ENHANCEMENTS.md):\n"
+        "  --enhance LIST          comma-separated features: guest-trace,\n"
+        "                          mute-focus (or none; env SIMEARTH_ENHANCE)\n"
+        "  --no-enhance            disable enhancements (overrides env/prefs)\n"
+        "  SIMEARTH_ENHANCE_TRACE=1\n"
+        "                          log generic [ENH] hook-fire telemetry\n"
         "\n"
         "Other:\n"
         "  --help, -h              show this help and exit 0\n"
@@ -828,6 +850,14 @@ static void ui_release_all_input(void)
 #ifdef SIMEARTH_HAS_REAL_INPUT
     ui_mouse_release_all();
 #endif
+}
+
+/* Host window focus transition: always release held input on loss (default
+ * behavior); additionally notify opt-in enhancements (e.g. mute-focus). */
+static void ui_focus_changed(int focused)
+{
+    if (!focused) ui_release_all_input();
+    if (g_cpu) enhancements_dispatch_focus(g_cpu, focused);
 }
 
 static uint16_t parse_key_token(const char *s, const char **endp)
@@ -1357,6 +1387,7 @@ static void sdl_present(CPU *cpu)
         SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, NULL);
     }
     SDL_RenderPresent(g_sdl_ren);
+    enhancements_dispatch_video_present(cpu, g_ui_w, g_ui_h);
 }
 
 void platform_ui_poll(CPU *cpu)
@@ -1371,11 +1402,13 @@ void platform_ui_poll(CPU *cpu)
                 return;
             case SDL_WINDOWEVENT:
                 if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-                    ui_release_all_input();
+                    ui_focus_changed(0);
                     g_sdl_alt_down = 0;
                     g_sdl_alt_pending = 0;
                     g_sdl_alt_forwarded = 0;
                     g_sdl_shortcut_enter = 0;
+                } else if (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+                    ui_focus_changed(1);
                 }
                 break;
             case SDL_TEXTINPUT:
@@ -1820,16 +1853,24 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 ui_pending_text((uint32_t)(wp & 0xFFFF));
             return 0;
         case WM_KILLFOCUS:
+            ui_focus_changed(0);
+            g_win_alt_pending = 0;
+            g_win_alt_forwarded = 0;
+            return 0;
+        case WM_SETFOCUS:
+            ui_focus_changed(1);
+            return DefWindowProcA(hwnd, msg, wp, lp);
         case WM_ACTIVATE:
-            if (msg == WM_KILLFOCUS || LOWORD(wp) == WA_INACTIVE) {
-                ui_release_all_input();
+            if (LOWORD(wp) == WA_INACTIVE) {
+                ui_focus_changed(0);
                 g_win_alt_pending = 0;
                 g_win_alt_forwarded = 0;
                 g_win_shortcut_enter = 0;
+            } else {
+                ui_focus_changed(1);
             }
-            if (msg == WM_ACTIVATE)
-                return DefWindowProcA(hwnd, msg, wp, lp);
-            return 0;
+            }
+            return DefWindowProcA(hwnd, msg, wp, lp);
         case WM_MOUSEMOVE:
             ui_update_mouse(hwnd, lp, -1, 0);
             return 0;
@@ -1900,6 +1941,7 @@ static void ui_present(CPU *cpu)
                       DIB_RGB_COLORS, SRCCOPY);
     }
     ReleaseDC(g_ui_hwnd, dc);
+    enhancements_dispatch_video_present(cpu, g_ui_w, g_ui_h);
 }
 
 void platform_ui_init(void)
@@ -2089,7 +2131,7 @@ int main(int argc, char **argv)
         }
         if (!strcmp(arg, "--game-dir") || !strcmp(arg, "--exe") ||
             !strcmp(arg, "--scale") || !strcmp(arg, "--volume") ||
-            !strcmp(arg, "--keymap")) {
+            !strcmp(arg, "--keymap") || !strcmp(arg, "--enhance")) {
             if (i + 1 < argc) i++;
         }
     }
@@ -2115,6 +2157,7 @@ int main(int argc, char **argv)
     memset(&prefs, 0, sizeof prefs);
     prefs.scale_mode = HOST_SCALE_AUTO;
     prefs.volume = prefs.mute = prefs.save_backups = -1;
+    prefs.enhance[0] = '\0';
     if (host_prefs_load(prefs_path, &prefs) != 0) return 2;
 
     /* Strict CLI pass: invalid options/values fail clearly before boot. */
@@ -2196,6 +2239,32 @@ int main(int argc, char **argv)
                 return 2;
             }
             cli.volume_set = 1;
+        } else if (host_opt_match(arg, "--enhance", &iv)) {
+            if (!iv) {
+                if (i + 1 >= argc) {
+                    fprintf(stderr, "--enhance requires a feature list\n");
+                    return 2;
+                }
+                iv = argv[++i];
+            }
+            if (!*iv) {
+                fprintf(stderr, "--enhance requires a feature list\n");
+                return 2;
+            }
+            if (strlen(iv) >= sizeof cli.enhance) {
+                fprintf(stderr, "--enhance value is too long\n");
+                return 2;
+            }
+            if (enhancements_check_spec(iv) != 0) {
+                fprintf(stderr, "invalid --enhance value '%s': %s\n", iv,
+                        enhancements_last_error());
+                return 2;
+            }
+            snprintf(cli.enhance, sizeof cli.enhance, "%s", iv);
+            cli.enhance_set = 1;
+        } else if (!strcmp(arg, "--no-enhance")) {
+            cli.enhance[0] = '\0';
+            cli.enhance_set = 1;
         } else if (!strcmp(arg, "--fullscreen")) {
             cli.fullscreen = 1;
             cli.fullscreen_set = 1;
@@ -2301,6 +2370,30 @@ int main(int argc, char **argv)
             return 2;
         }
     }
+
+    /* Opt-in enhancement layer: CLI > existing SIMEARTH_ENHANCE env > prefs >
+     * default off.  Invalid specs fail clearly before any runtime/guest init. */
+    char enhance_final[256];
+    enhance_final[0] = '\0';
+    if (cli.enhance_set) {
+        snprintf(enhance_final, sizeof enhance_final, "%s", cli.enhance);
+    } else {
+        const char *env_enh = getenv("SIMEARTH_ENHANCE");
+        if (env_enh) {
+            if (strlen(env_enh) >= sizeof enhance_final) {
+                fprintf(stderr, "SIMEARTH_ENHANCE is too long\n");
+                return 2;
+            }
+            snprintf(enhance_final, sizeof enhance_final, "%s", env_enh);
+        } else if (prefs.enhance_set) {
+            snprintf(enhance_final, sizeof enhance_final, "%s", prefs.enhance);
+        }
+    }
+    if (enhancements_configure(enhance_final) != 0) {
+        fprintf(stderr, "invalid enhancement configuration: %s\n",
+                enhancements_last_error());
+        return 2;
+    }
     if (trace_enabled()) {
         const char *ev = getenv("SIMEARTH_VOLUME");
         const char *em = getenv("SIMEARTH_MUTE");
@@ -2351,6 +2444,7 @@ int main(int argc, char **argv)
     if (sim_validate_resources() != 0) return 1;
     platform_ui_init();
     audio_init();
+    enhancements_dispatch_audio_init(&cpu);
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);
     fflush(stdout);
@@ -2363,6 +2457,7 @@ int main(int argc, char **argv)
     pthread_create(&th_watch, NULL, watchdog_thread, NULL);
 #endif
     g_wall_start = host_ms();
+    enhancements_checkpoint(&cpu, "boot");
     static jmp_buf exit_buf;
     sim_set_exit_jmp(&exit_buf);
     if (setjmp(exit_buf) == 0) {
@@ -2370,6 +2465,7 @@ int main(int argc, char **argv)
     } else {
         printf("lifted program terminated via DOS exit code %d\n", g_sim_exit_code);
     }
+    enhancements_checkpoint(&cpu, "exit");
     g_done = 1;
     audio_shutdown();
 
