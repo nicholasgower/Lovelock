@@ -64,8 +64,10 @@ showed the "no-op" left controls are expected on the no-game screen).
     (`src/main.c`), SDL streaming texture is recreated on size changes;
   - `tools/real_window_smoke.py` drives real OS keyboard/mouse through save
     typing, Quit/Discard, Load, resize/remap, modal WM_CLOSE and close button
-    on both builds (4/4 scenarios, 0 misses, clean exit 0; default 4x guest
-    timer clock cuts each build from ~42 s to ~23 s).
+    on both builds (5/5 scenarios including real Windows -> Globe
+    open/animate/close, 0 failures/misses, clean exit 0; default 4x guest
+    timer clock gives ~26 s per build); `tools/real_mouse_smoke.py` also passes
+    on both builds.
 - **Display modes:** default `E` validates; promoted misses make `V` (mode 12)
   and Lores `e` clean; with temporary `--substitute` resources, mono/Hercules
   `M`/`m`/`H` run with 0 misses.  The original install lacks `lcegaIA`,
@@ -91,9 +93,12 @@ showed the "no-op" left controls are expected on the no-game screen).
   audio mute on window focus loss, preserves prior user mute on gain).
   `runtime_selftest` grows to 660 game-free checks; new
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
-  cases; default and `SIMEARTH_ENHANCE=guest-trace` smoke runs pass; existing
-  `host_options_test.py` 33/33 headless and 38/38 `--window` cases pass
-  unchanged (Win32 GDI build).
+  cases on both builds; default and `SIMEARTH_ENHANCE=guest-trace` smoke runs
+  pass with 19 `[ENH]` lines when enabled and zero when off; existing
+  `host_options_test.py` 48/48 headless and 58/58 `--window` cases pass on
+  both Win32 GDI and SDL2 builds including real-window `--keymap`/prefs remap,
+  `mute-focus` real focus-loss/gain state preservation (`saved=0/1`) and
+  `guest-trace` real boot/Enter/summary.
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
@@ -104,8 +109,9 @@ showed the "no-op" left controls are expected on the no-game screen).
   lift; `--selftest` game-free), `save_format.py`,
   `run_runtime_selftest.py` (739 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook
-  runtime checks, MSVC + MSYS2 gcc), `host_options_test.py` (48 headless + 53
-  with `--window`, including keymap precedence/errors and scripted AX bypass),
+  runtime checks, MSVC + MSYS2 gcc), `host_options_test.py` (48 headless + 58
+  with `--window` on both builds, including real-window keymap/remap,
+  mute-focus and guest-trace),
   `conformance.py` (5 DOSBox scenarios, issues none, static chrome
   99.89?100.00% vs 98% gate), `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217
   and difftest16 146/146.  Host-only QOL (`docs/QOL.md`) includes layout-aware

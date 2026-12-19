@@ -264,17 +264,25 @@ invalid/missing map rejection before boot, and scripted hex-AX delivery
 remaining unaffected by a host keymap.  Pure host scan/Unicode-CP437/remap
 parser helper tests live in `tools/runtime_selftest.c` (keymap.h).  `--window`
 additionally drives real Win32 GDI and SDL2 windows on the interactive Windows
-desktop: startup `--scale 1/3/fit`, `--fullscreen`, Alt+Enter/F11 toggle +
-style/client restore + no guest leakage, F12 BMP screenshot, and real
-focus-switch key/mouse release.
+desktop (10 window cases): startup `--scale 1/3/fit`, `--fullscreen`,
+Alt+Enter/F11 toggle + style/client restore + no guest leakage, F12 BMP
+screenshot, real focus-switch key/mouse release, real OS keyboard remap via
+`--keymap` and prefs keymap (physical Z -> guest A and X -> guest S with
+matching breaks, focus-loss break for a held remapped key, late key-up ignored,
+and Alt+Enter/F11/F12 still swallowed with a keymap loaded), plus
+`--enhance` real-window checks for `mute-focus` and `guest-trace` (see
+[ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 Verified in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
-builds): `host_options_test.py` 48/48 headless cases + 53/53 with `--window`
+builds): `host_options_test.py` 48/48 headless cases + 58/58 with `--window`
 on both builds; `runtime_selftest.py` 739 checks (including keymap and optional
 enhancement hook/override checks); `enhancements_test.py` 17/17 cases;
 `smoke_test.py` passes both builds with 0 misses and 13-colour 640x350
-snapshot; `playtest.py --only keyboard_events,int09_async` passes.  Mute on
-focus loss is opt-in via `--enhance mute-focus` (default focus behavior
+snapshots (default no `[ENH]`, and `SIMEARTH_ENHANCE=guest-trace` +
+`SIMEARTH_ENHANCE_TRACE=1` with 19 `[ENH]` lines); `real_mouse_smoke.py` passes
+both builds; `real_window_smoke.py` 5/5 scenarios including Globe pass on both
+builds (25.9 s GDI / 26.3 s SDL2 at default `--time-scale 4`, 0 misses/errors).
+Mute on focus loss is opt-in via `--enhance mute-focus` (default focus behavior
 unchanged).  Linux WSLg/SDL2 interactive window/focus behavior was not re-run
 in this worktree (shared SDL2 code is validated on Windows SDL2); physical
 non-US layouts were not available on this host (non-US/shifted paths are

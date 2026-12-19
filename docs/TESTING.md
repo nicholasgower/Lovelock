@@ -42,7 +42,7 @@ Latest results:
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
-| Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios pass on Win32 GDI (MSVC Release), 69 responsiveness checks, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close (MSYS2 SDL2 previously passed 4/4 at ~23 s; Globe not re-run there yet) |
+| Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios (save, load, resize, modal_close, globe) pass on both Win32 GDI (MSVC Release) and MSYS2 gcc/Ninja SDL2 builds at default `--time-scale 4` (25.9 s GDI / 26.3 s SDL2) with 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~32 s each): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
 | Playtest (`tools/playtest.py`) | 30 scenarios, 0 failures in ~98 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
@@ -821,7 +821,7 @@ Limits of this Linux/WSLg validation:
   default `- entries=0`, prefs/env/CLI precedence, missing file and invalid
   line diagnostics exiting 2 before boot, and scripted hex-AX delivery
   (`1c0d,1e61`) staying unchanged even when host A is remapped to Enter.
-- `--window` (5 additional real-window cases, Windows interactive desktop;
+- `--window` (10 additional real-window cases, Windows interactive desktop;
   run Win32 and SDL2 builds sequentially to avoid shared-work/focus
   contention): startup `--scale 1` (640x350), `--scale 3` (1920x1050),
   `--scale fit` (3200x1750 on the 3840x2088 physical work area), default
@@ -834,21 +834,37 @@ Limits of this Linux/WSLg validation:
   scan=1E` (SDL2 also synthesizes its own key-up, accepted as long as the
   guest gets exactly one break).  All window cases close via `WM_CLOSE` with
   DOS exit 0, 0 misses, no unhandled services/CRT errors/watchdog.
+- Added focused real-window cases for the merged keyboard-remap and
+  enhancement features (both builds): `--keymap` real OS key Z (physical scan
+  2C) -> guest A `[IRQ09] make scan=1E ascii=61` + mapped matching break
+  `scan=1E ascii=00` and no physical `scan=2C` leak; held remapped key + real
+  focus loss produces exactly one guest break and a later key-up is ignored;
+  Alt+Enter/F11/F12 remain swallowed with the keymap loaded (no `[HOST] keymap
+  host=1C` or guest `scan=1C`/`scan=2E` shortcut leak, F12 still writes
+  `screenshot_001.bmp`); host prefs `keymap = ...` maps real X -> guest S
+  with matching break; `--enhance mute-focus` real focus switch to the Tk
+  dummy and back logs exactly one `[ENH] mute-focus focus=lost muted=1
+  saved=0` and `focus=gained muted=0` (and with `--mute`, `saved=1` /
+  `focus=gained muted=1`, preserving prior mute); `--enhance guest-trace` with
+  `SIMEARTH_ENHANCE_TRACE=1` boots a real window, logs named guest entries and
+  `[ENH] fire` telemetry, delivers real OS Enter make/break, and prints the
+  summary/event counters on clean `WM_CLOSE` exit 0.  The default window case
+  additionally asserts zero `[ENH]` lines.
 
 Results in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2):
-`host_options_test.py` 48/48 headless and 53/53 with `--window` on both
-builds; `smoke_test.py` passes on both builds (0 misses, 13-colour 640x350
-snapshot); `runtime_selftest.py` passes 622 checks on gcc (keymap helpers
-included); focused `error_config_test.py` CLI/resource error cases pass (4/4);
-`mode_window_smoke.py --only E` passes on both builds (default client
-1280x700, resized mouse mapping, clean exit); relevant scripted keyboard
-playtests (`keyboard_events`, `int09_async`) pass.  A full parallel
-`playtest.py` run in this worktree showed a pre-existing `options_toggles`
-checkbox-arrow failure (reproduced with the unmodified baseline `build/`
-executable) and two load-flaky scenarios that passed on rerun.  Limits:
-prefs file is read-only (no auto-save of window geometry/last dir), F12
-writes BMP only (no PNG), mute-on-focus-loss is opt-in via
-`--enhance mute-focus` (see the enhancement section below; default behavior
+`host_options_test.py` 48/48 headless and 58/58 with `--window` on both
+builds; `enhancements_test.py` 17/17 on both builds; `real_mouse_smoke.py`
+passes on both builds; `real_window_smoke.py` 5/5 on both builds (25.9 s GDI /
+26.3 s SDL2, 0 failures/misses); `smoke_test.py` passes on both builds (0
+misses, 13-colour 640x350 snapshot) in default mode with zero `[ENH]` lines
+and with `SIMEARTH_ENHANCE=guest-trace` + `SIMEARTH_ENHANCE_TRACE=1` (19
+`[ENH]` lines including guest/fire/summary); `runtime_selftest.py` passes 739
+checks on gcc (keymap helpers included).  A full parallel `playtest.py` run in
+this worktree showed a pre-existing `options_toggles` checkbox-arrow failure
+(reproduced with the unmodified baseline `build/` executable) and two
+load-flaky scenarios that passed on rerun.  Limits: prefs file is read-only (no
+auto-save of window geometry/last dir), F12 writes BMP only (no PNG),
+mute-on-focus-loss is opt-in via `--enhance mute-focus` (default behavior
 unchanged), and Linux WSLg interactive window testing was not re-run in this
 worktree.
 
@@ -886,7 +902,9 @@ worktree.
   delivered `scan=1E ascii=41` (`A`), plain E delivered `scan=12 ascii=65`,
   and keymap `A = 1C0D` turned physical A into `scan=1C ascii=0D` with a
   matching `scan=1C` break; both builds passed `host_options_test.py
-  --window` (Alt+Enter/F11/F12 no-leak, F12 screenshot, focus-loss release).
+  --window` (Alt+Enter/F11/F12 no-leak, F12 screenshot, focus-loss release,
+  and the added real-window `--keymap`/prefs keymap make+break/focus-loss/
+  shortcut-swallow cases in `window_keymap_cli` and `window_keymap_prefs`).
 - **Limits:** physical non-US hardware/layouts, dead-key composition across
   IMEs, and macOS/Linux native Wayland input were not validated in this
   worktree.  Unsupported Unicode code points outside CP437 map to `?` (or are
@@ -932,8 +950,10 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   colours) with zero `[ENH]` lines; with `SIMEARTH_ENHANCE=guest-trace` +
   `SIMEARTH_ENHANCE_TRACE=1` also `SMOKE OK` with `[ENH] guest`/`[ENH] fire`
   lines and no errors.
-- `py -3.14 tools\host_options_test.py`: 33/33 headless and 38/38 with
-  `--window` pass unchanged (default-off focus/key/mouse release path).
+- `py -3.14 tools\host_options_test.py`: 48/48 headless and 58/58 with
+  `--window` pass on both builds (default-off focus/key/mouse release path
+  plus real-window `--keymap`/prefs remap, `mute-focus` and `guest-trace`
+  cases).
   `enhancements_test.py` additionally covers invalid `--enhance` specs
   (missing/empty/unknown/mixed none), bad prefs `enhance = ...` and bad
   `SIMEARTH_ENHANCE` exiting 2 before boot.
@@ -947,12 +967,15 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   identically with a freshly built unmodified `e0c1eca` baseline binary under
   this host, so it is not introduced by the enhancement layer.  Focused
   reruns of the main game flow scenarios pass.
-- Note: `mute-focus` focus transitions are unit-tested with audio stubs; the
-  Win32 `--window` suite verified the default-off focus path unchanged, but
-  mute-on-focus-loss was not separately scripted with real window focus
-  switches.  Linux WSLg window runs were not re-executed for this layer.
-  `audio.pcm` is exposed as an API helper but not wired into `audio_fill`
-  (audio.c stays standalone-linkable for `tools/audio_test.py`).
+- Note: `mute-focus` and `guest-trace` now have real-window coverage in
+  `host_options_test.py --window` (real OS focus switch to a temporary Tk
+  window and back traces one `focus=lost muted=1 saved=0`/`focus=gained
+  muted=0` pair, or `saved=1`/`focus=gained muted=1` with prior `--mute`;
+  `--enhance guest-trace` with real Enter and summary on close; default window
+  emits no `[ENH]`) in addition to the runtime_selftest audio-stub tests.
+  Linux WSLg window runs were not re-executed for this layer.  `audio.pcm` is
+  exposed as an API helper but not wired into `audio_fill` (audio.c stays
+  standalone-linkable for `tools/audio_test.py`).
 
 ## pcrecomp upstream findings
 
