@@ -238,7 +238,7 @@ playthroughs.
 | `scancode_hotkey_table` | data | `DS:95C3` / `0x5AC53` 0x80 bytes | Per-scancode hotkey table (0x80 unbound) | data |
 | `hotkey_lookup_table` | data | `DS:9643` / `0x5ACD3` | Hotkey lookup table (extent not measured) | data |
 | `hotkey_jump_table` | data | `DS:9654` / `0x5ACE4` | Hotkey jump table for lifted arms `0x1712E..0x172EF` | data |
-| `bda_kbd_ring_head` / `_tail` | data | `0040:001A` / `001C` | BDA ring head/tail | data |
+| `bda_kbd_ring_head`, `bda_kbd_ring_tail` | data | `0040:001A` / `001C` | BDA ring head/tail | data |
 | `bda_keyboard_ring_buffer` | data | `0040:001E` / `0x41E` 0x20 | 16-word BDA key ring | data |
 | `bda_kbd_ring_bounds` | data | `0040:0080` / `0x480` 4 | Ring start/end offsets (0x1E/0x3E) | data |
 | `bda_shift_flags` | data | `0040:0417` / `0x817` byte | Shift/modifier flags updated by built-in old INT 09h | data |
@@ -293,6 +293,7 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 |---|---|---|---|---|
 | `copyprotect_question_builder` | `fn_1676C` | `1676:000C` / `0x1676C` | Builds one of ten Appendix C questions for New/Load Planet | `observe_only` |
 | `copyprotect_answer_compare` | `fn_261CC` | `2444:1D8C` / `0x261CC` | Case-insensitive answer comparison; existing `recomp_enter` auto-answer hook | `safe_hook` |
+| `new_planet_start_flow` | `fn_0BEF5` | `0BA9:0465` / `0x0BEF5` | New Planet/scenario-start flow: copy protection, dirty check, scenario selector/parameter block setup, calls `fn_159B9`/`fn_03D4C` | `observe_only` |
 | `ui_enter_key_handler` | `fn_0BCE7` | `0BA9:0257` / `0x0BCE7` | Keyboard Enter handler on menu/dialog paths | `observe_only` |
 | `ui_digit_key_handler` | `fn_0BE70` | `0BA9:03E0` / `0x0BE70` | Digit keyboard handler on text-entry paths | `observe_only` |
 | `ui_atmosphere_tab_switch` | `fn_0B8E6` | `0862:32C6` / `0x0B8E6` | Atmosphere category tab switch handler | `observe_only` |
@@ -317,34 +318,50 @@ intro and menus are verified in [PLAYTEST.md](PLAYTEST.md) and
 | Catalog id | Lifted symbol / data | Location | Role | Safety |
 |---|---|---|---|---|
 | `filename_wildcard_match` | `fn_122BB` | `1199:092B` / `0x122BB` | Wildcard filename matching for Load/file enumeration dialogs | `observe_only` |
+| `save_header_template` | data | `5169:6B5C` (`0x581EC`) 128 B | Chunk 0 save header template (name at `+0x02`, `CITYMCRP` at `+0x41`) | data |
+| `save_chunk_table` | data | `5169:6BDC` (`0x5826C`) 100×8 B | Fixed 100-record `(off, seg, count, elem)` save chunk table | data |
+| `save_planet_writer` | `ovl24_2E747` | MAP.OVL 24, `2E55:01F7` / `0x2E747` | Save writer: sums chunk table, copies 22-byte name to header, writes each slice via `fn_2578A`, clears dirty flag, shows `Saved correctly` | `observe_only` |
+| `load_planet_reader` | `ovl24_2E550` | MAP.OVL 24, `2E55:0000` / `0x2E550` | Load reader: copy protection, `0x8000` open, reads table slices via `fn_2568C`, copies name back, calls `fn_159B9` | `observe_only` |
+| `save_load_path_dialog` | `ovl24_2E937` | MAP.OVL 24, `2E55:03E7` / `0x2E937` | Save/load filename/path and `File list` dialog helper (DS:6F67/6F69/6F6E/6F78, DS:7030) | `observe_only` |
+| `save_filename_normalize` | `ovl24_2F22A` | MAP.OVL 24, `2E55:0CDA` / `0x2F22A` | In-place filename normalize (spaces->`_`, max 8 then `.pla` from DS:7040) | `observe_only` |
+| `snapshot_dialog_flow` | `ovl25_2E550` | MAP.OVL 25, `2E55:0000` / `0x2E550` | File -> Snapshot modal event loop dispatching one/four-file choices | `observe_only` |
+| `snapshot_write_single_pcx` | `ovl25_2E5E3` | MAP.OVL 25, `2E55:0093` / `0x2E5E3` | One-file snapshot: `snapN.pcx`/`snapNa.pcx` probes, geometry selection, calls `ovl25_2F000` | `observe_only` |
+| `snapshot_write_four_pcx` | `ovl25_2E70C` | MAP.OVL 25, `2E55:01BC` / `0x2E70C` | Four-file snapshot: probes/collision checks, a..d quadrant loop calling `ovl25_2F000` | `observe_only` |
+| `snapshot_pcx_writer` | `ovl25_2F000` | MAP.OVL 25, `2E55:0AB0` / `0x2F000` | PCX writer core: header/palette, EGA plane reads via `fn_266B4`/`fn_26756`, scanline RLE | `observe_only` |
+| `pcx_rle_encode` | `ovl25_2E8E5` | MAP.OVL 25, `2E55:0395` / `0x2E8E5` | Internal PCX RLE scanline encoder (runs up to 63; returns encoded length) | `internal_helper` |
 | `snapshot_map_function_2e977` | `ovl25_2E977` | MAP.OVL 25, `2E55:0427` / `0x2E977` | MAP.OVL snapshot/PCX-path function with embedded switch jump table | `observe_only` |
 | `snapshot_map_tail_2e9f3` | `ovl25_2E9F3` | MAP.OVL 25, `0x2E9F3` | Tail/switch arm after jump table; fixes snapshot misses/R6000 failures | `internal_helper` |
 | `far_strrchr` | `fn_26212` | `2444:1DD2` / `0x26212` | Far `strrchr` helper reached on Save As OVERWRITE-No path | `internal_helper` |
 | `dos_delete_wrapper` | `fn_26666` | `2444:2226` / `0x26666` | INT 21h `AH=41h` delete wrapper used by snapshot collision handling | `observe_only` |
 | `dos_find_dta_wrapper` | `fn_26676` | `2444:2236` / `0x26676` | Find-first/next + DTA wrapper for `.PLA` listing | `observe_only` |
-| `cli_retf_helper` / `sti_retf_helper` | `fn_266B4` / `fn_266B6` | `2444:2274/2276` | Critical-section helpers promoted on snapshot path | `internal_helper` |
+| `cli_retf_helper`, `sti_retf_helper` | `fn_266B4` / `fn_266B6` | `2444:2274/2276` | Critical-section helpers promoted on snapshot path | `internal_helper` |
 | `port_out16_helper` | `fn_26756` | `2444:2316` / `0x26756` | Port-output helper promoted on snapshot path | `internal_helper` |
 
 **Verified save/snapshot contract** (`[save_format]` in catalog):
 
 - Save Planet / Save As write a complete 40,987-byte `.pla` file consisting of
-  99 chunks through guest INT 21h create/open/write.  Runtime file handles are
-  unbuffered and all closed on guest termination so tail bytes survive
+  100 table records (128-byte header + 99 body records, record 32 zero-length)
+  through guest INT 21h create/open/write.  Runtime file handles are unbuffered
+  and all closed on guest termination so tail bytes survive
   ([TESTING.md](TESTING.md), [PLAYTEST.md](PLAYTEST.md)).  Files resolve in
   process cwd only; writes/deletes never touch the game dir.
+- The writer/loader functions are now isolated (`save_planet_writer`,
+  `load_planet_reader`, `save_load_path_dialog`, `save_filename_normalize`) and
+  the header/table/planet parameter block/load-time mirror field layout is
+  documented in [SAVE_FORMAT.md](SAVE_FORMAT.md) and
+  [GUEST_ABI.md](GUEST_ABI.md) section 2A.
 - Save As Cancel leaves no file; OVERWRITE No preserves sentinel; OVERWRITE
   Yes replaces with complete 40,987-byte save and `Saved correctly` modal;
   Load enumerates `*.PLA`, opens and resumes simulation.
 - Snapshot one-file writes 1024×512 PCX (`snap1.pcx`, 151,560 bytes typical,
   PCX 5/1bpp planar 4 planes); four-file writes 512×256 quadrants
   `snap1a..d.pcx`; cancellation/auto-number/collision-delete (INT 21h `41h`)
-  are scripted in `snapshot_edges`.
+  are scripted in `snapshot_edges`.  Snapshot dialog/one/four/PCX/RLE functions
+  are listed above.
 
-**Open question (high priority):** the main save/load serializer functions
-that iterate 99 chunks / 40,987 bytes are not yet isolated by name.  This is
-required for the future Guest ABI / save-state contract (`docs/ROADMAP.md`
-Phase 6.1).  The entries above are the documented path/helper anchors; see
-`[[open_questions]]` `save_load_serializer` in the catalog.
+Remaining open questions in this area are the semantic meanings of most
+individual scalar/grid chunks beyond the verified planet parameter block and
+mirrors; see `[[open_questions]]` `save_chunk_field_semantics` in the catalog.
 
 ### 2.10 Simulation timer ticks and scenarios (`simulation`)
 
@@ -361,7 +378,7 @@ Phase 6.1).  The entries above are the documented path/helper anchors; see
 | `game_old_int08_vector` | data | `1692:011D` / `0x16A3D` dword | Old timer vector chained by `fn_16F10` | data |
 | `game_timer_ticks` | data | `1692:0121` / `0x16A41` word | Unconditional tick counter | data |
 | `game_timer_enable_flag` | data | `1692:0126` / `0x16A46` byte | Bit0 gates `0127/0129` increment | data |
-| `game_timer_tick_lo` / `_hi` | data | `1692:0127` / `0129` words | Gated tick counter pair | data |
+| `game_timer_tick_lo`, `game_timer_tick_hi` | data | `1692:0127` / `0129` words | Gated tick counter pair | data |
 | `game_timer_reentrancy` | data | `1692:0136` / `0x16A56` byte | Alternate-stack/reentrancy guard | data |
 
 **Host simulation/timer hook:** `timer_irq_poll` (`runtime16.c`, `safe_hook`)
@@ -374,11 +391,31 @@ stack `DS:95B2` while updating game state, saving/restoring `SS:SP` at
 
 **Open questions:** core simulation rules (planet tick, climate/biology/
 civilization update functions), exact scenario-arm-to-scenario mapping, and
-in-memory planet/UI/save state layouts are not yet mapped.  SIM.OVL/MAP.OVL/
-GLOBE.OVL contain 298 lifted overlay functions; only verified entry points
-above are curated.  Candidate follow-up after a deterministic seeded
-New-Planet scenario is available: trace one simulation tick and document the
-call tree and state globals in a future `docs/GUEST_ABI.md`.
+much of the in-memory planet/UI state layout are not yet mapped.  The save
+parameter block and load-time mirrors are covered in section 2.11.
+SIM.OVL/MAP.OVL/GLOBE.OVL contain 298 lifted overlay functions; only verified
+entry points above are curated.  Candidate follow-up after a deterministic
+seeded New-Planet scenario is available: trace one simulation tick and
+document the call tree and state globals in a future `docs/GUEST_ABI.md`.
+
+### 2.11 Planet parameter block, scenario setup and save-state mirrors (`planet_state`)
+
+| Catalog id | Lifted symbol / data | Location | Role | Safety |
+|---|---|---|---|---|
+| `new_planet_start_flow` | `fn_0BEF5` | `0BA9:0465` / `0x0BEF5` | Scenario-start flow: copy protection, dirty prompt, scenario selector/parameters, calls `fn_159B9`/`fn_03D4C` | `observe_only` |
+| `planet_state_load_sync` | `fn_159B9` | `14BF:0DC9` / `0x159B9` | Rebuilds runtime mirrors/derived chunks from `3B2D:FF97` parameter block | `safe_hook` |
+| `scenario_state_init` | `fn_03D4C` | `03D4:000C` / `0x03D4C` | Stores two 32-bit args into `5169:0CFC`/`0CF8`, resets `3B2D:FF26`/`FF3B` | `observe_only` |
+| `planet_name_field` | data | `3B2D:FF3D` (`0x4B20D`) 22 B | Planet name copied to/from save header `+0x02` | data |
+| `planet_parameter_block` | data | `3B2D:FF97` (`0x4B267`) 40 words | Per-planet parameter block (save chunk 10); fields feed mirrors and derived arrays | data |
+| `planet_param_scaled_mirror` | data | `3B2D:EC6D` (`0x49F3D`) 5 words | Derived `2 * words 30..34`; save chunk 82 | data |
+| `planet_param_permille_mirror` | data | `3B2D:EC61` (`0x49F31`) 5 words | Derived per-mille weights of words 35..39; save chunk 83 | data |
+| `scenario_selector_word` | data | `5169:0ABE` (`0x5214E`) word | Scenario/scene selector (chunk 23; Random=1, Mars=6 observed) | data |
+| `world_dirty_flag` | data | `5169:138E` (`0x52A1E`) byte | Unsaved-planet flag (runtime-only; cleared on save/new planet) | data |
+
+Detailed layout tables, source->destination transforms and the verified
+derived-array equations are in [GUEST_ABI.md](GUEST_ABI.md) section 2A and
+[SAVE_FORMAT.md](SAVE_FORMAT.md) section 3.  Individual parameter units and
+most scalar/grid chunk meanings remain explicitly unclassified.
 
 ## 3. Host hook points (safe extension boundaries)
 
@@ -450,15 +487,18 @@ Host hook notes:
 
 Catalog `[[open_questions]]` entries mirror these:
 
-1. **Save/load serializer**: identify functions that read/write the 99 chunks
-   (40,987 bytes) and document chunk/field meanings; needed for
-   `docs/GUEST_ABI.md` and safe save-state enhancements.
-2. **Planet/UI/save in-memory layout**: map SIM.OVL/MAP.OVL/DGROUP state
-   structures (planet climate/biology/civ fields, map tiles, UI state) to
-   addresses and offsets.
+1. **Save chunk field semantics (writer/loader isolated):** the main
+   save/load/snapshot functions, header/table layout, planet parameter block
+   and derived mirrors are documented; meanings of most scalar/grid chunks
+   (chunks 1..9, 11, 24-81, 84-99) remain unclassified and must be preserved
+   byte-for-byte.
+2. **Planet/UI/save in-memory layout (partial):** the 3B2D/4B2D/DGROUP segment
+   roles, save anchors and parameter mirrors are mapped; full climate/biology/
+   civ structs, grid array semantics and UI widget state remain open.
 3. **UI/scenario seed mapping**: exact semantics and arm-to-scenario mapping
    for remaining address-only seeds (`0BCC4`, `023CE`, `0D989..0D99B`,
-   `2EC56/2EC6F/2EC87`, etc.) before naming them.
+   `2EC56/2EC6F/2EC87`, etc.) before naming them; `new_planet_start_flow` is
+   curated at a high level only.
 4. **Overlay manager internals**: full command branches/table field meanings
    of `fn_29976`/`fn_299AD` helpers; host `overlay_load` already owns loading,
    so this is only needed for deeper overlay-manager instrumentation.
@@ -466,10 +506,11 @@ Catalog `[[open_questions]]` entries mirror these:
    the catalog and emits `recomp_symbols.h/.c` (stable constants + module/
    symbol metadata lookup API) into `src/recomp/gen/`; runtime code refers to
    generated constants rather than literals, and `tools/check_symbols.py`
-   validates the emitted metadata and runtime-referenced symbols.
-6. **Opt-in hook layer / pilot enhancements / remaining drift checks:** still
-   planned; the semantic catalog/module-map, Guest ABI/save contract and
-   generated symbol metadata foundation are in place.
+   validates the emitted metadata, runtime-referenced symbols, doc references
+   and save-format contract drift (`--selftest` negative cases).
+6. **Opt-in hook layer / pilot enhancements:** still planned; the semantic
+   catalog/module-map, Guest ABI/save contract and generated symbol metadata
+   foundation are in place.
 
 ## 6. Catalog coverage snapshot
 
@@ -478,7 +519,9 @@ current lift).  Current curated set covers bootstrap/CRT, overlay
 manager/thunks/descriptors, config/CLI, DOS/CRT helpers, virtual IVT/BDA and
 game timer/keyboard globals, display drivers and video HAL, keyboard/mouse/cursor,
 all four audio timer ISRs plus init/probe helpers and sound globals, copy
-protection/New Planet/UI helpers, documented save/load/snapshot anchors, and
-simulation timer/scenario arms.  It deliberately leaves speculative blanket
-naming of the remaining ~1,300 lifted functions (especially GLOBE.OVL and
-most SIM.OVL/MAP.OVL internals) to evidence-driven follow-up.
+protection/New Planet/UI helpers, save/load/snapshot writers/readers/helpers,
+planet parameter block and load-time mirror globals, and simulation timer/
+scenario arms.  It deliberately leaves speculative blanket naming of the
+remaining ~1,400 lifted functions (especially GLOBE.OVL and most SIM.OVL/
+MAP.OVL internals) and unclassified save chunk fields to evidence-driven
+follow-up.

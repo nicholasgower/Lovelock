@@ -224,11 +224,13 @@ marks safe hook points versus internal helpers.  `tools/check_symbols.py`
 validates catalog entries against generated dispatch/prototypes and the lift
 report, verifies emitted IDs/addresses/modules/sizes and runtime-referenced
 symbols resolve, and its `--selftest` covers stale catalog/generated output
-and missing-gen negatives (88 functions = 60 resident + 28 overlay, 32 data
-entries, 22 host hook symbols, 10 modules, 120 emitted symbols).  Guest ABI
-and save-format contracts are in `docs/GUEST_ABI.md` and
-`docs/SAVE_FORMAT.md`.  The opt-in enhancement hook layer, pilot off-by-default
-enhancements and remaining broader drift checks are still Phase 6.1 work.
+and missing-gen negatives plus save-format/doc-reference drift cases (100
+functions = 63 resident + 37 overlay, 40 data/global entries, 22 host hook
+symbols, 11 modules, 140 emitted symbols; 17 selftest cases).  Guest ABI and
+save-format contracts, including the verified `.pla` planet parameter block,
+derived mirrors and save/load/snapshot function entries, are in
+`docs/GUEST_ABI.md` and `docs/SAVE_FORMAT.md`.  The opt-in enhancement hook
+layer and pilot off-by-default enhancements are still Phase 6.1 work.
 
 ### Release verification and packaging
 

@@ -146,13 +146,15 @@ Still open (honest remaining work toward full exit gates):
 - [ ] Public CI cannot lift/build/smoke without user-supplied game files; local
   fresh-clone verification is documented instead.
 - [ ] Long-term enhancement readiness (Phase 6.1, partial): semantic
-  symbol/data catalog (`analysis/semantic_symbols.toml`, 88 curated functions +
-  32 data/global entries + 22 host hooks), module map (`docs/MODULES.md`),
-  symbol checker (`tools/check_symbols.py`), guest ABI/save contract and
-  generated symbol metadata (`recomp_symbols.h/.c` emitted by
-  `tools/lift_simearth.py` and used by runtime16.c) landed; remaining save
-  serializer/planet layouts, opt-in enhancement hook layer, pilot
-  off-by-default features and broader drift checks remain.
+  symbol/data catalog (`analysis/semantic_symbols.toml`, 100 curated functions
+  + 40 data/global entries + 22 host hooks), module map (`docs/MODULES.md`),
+  symbol checker (`tools/check_symbols.py` with save-contract/docs-ref drift
+  checks), guest ABI/save contract and generated symbol metadata
+  (`recomp_symbols.h/.c` emitted by `tools/lift_simearth.py` and used by
+  runtime16.c) landed; save/load/snapshot functions, planet parameter block
+  and load-time mirrors are documented, while remaining chunk/grid/climate/
+  biology/civ layouts, the opt-in enhancement hook layer and pilot
+  off-by-default features remain.
 
 ---
 
@@ -565,24 +567,27 @@ boundaries but there is no stable named extension API.  Complete these steps
 after Phase 5 conformance is locked and before building larger QoL features.
 
 **Prep status (2026-12-18):** the curated tracked catalog
-`analysis/semantic_symbols.toml` (88 functions, 32 data/global entries, 22 host
-hook points, 10 modules; validated by `tools/check_symbols.py` against generated
+`analysis/semantic_symbols.toml` (100 functions, 40 data/global entries, 22 host
+hook points, 11 modules; validated by `tools/check_symbols.py` against generated
 dispatch/prototypes and `analysis/lift_report.txt`), the feature map
 `docs/MODULES.md`, the Guest ABI/save contract docs/validator, and lift symbol
 metadata emission (`tools/lift_simearth.py` validates the catalog and emits
 deterministic `src/recomp/gen/recomp_symbols.h/.c`; `runtime16.c` uses the
 generated constants and the checker validates emitted metadata plus
-runtime-referenced symbols, with `--selftest` negative drift cases) are landed.
-The catalog intentionally curates documented, high-value symbols and
-config/sound/input/overlay globals; planet/UI/save state layouts and the `.pla`
-serializer are still open, and the opt-in hook layer, pilot enhancements and
-broader drift checks remain unchecked below.
+runtime-referenced symbols, save-format contract drift and docs references,
+with `--selftest` negative drift cases) are landed.  The catalog intentionally
+curates documented, high-value symbols, config/sound/input/overlay globals,
+save/load/snapshot writer/reader/PCX functions, the `.pla` header/table/planet
+parameter block and load-time derived mirrors.  Full chunk/grid/climate/
+biology/civ semantics, the opt-in hook layer and pilot enhancements remain open
+below.
 
 - [ ] **Semantic symbol/data catalog (partial):** tracked curated metadata
   `analysis/semantic_symbols.toml` + `tools/check_symbols.py` landed (names,
   purpose, calling convention, module, entry/exit assumptions, confidence/notes,
-  evidence; config/sound/input/overlay globals and key offsets); still needed:
-  planet/UI/save in-memory struct layouts and save-state fields.
+  evidence; config/sound/input/overlay globals, save/load/snapshot functions,
+  planet parameter block and mirror globals); still needed: full planet/UI/
+  simulation struct layouts and meanings of remaining scalar/grid save fields.
 - [x] **Lift metadata emission:** `tools/lift_simearth.py` consumes and
   validates `analysis/semantic_symbols.toml` against the lift and
   deterministically emits gitignored `src/recomp/gen/recomp_symbols.h/.c`
@@ -597,13 +602,17 @@ broader drift checks remain unchecked below.
   with a legend, calling conventions, safe hook points vs internal helpers and
   open questions.  (Deeper save/planet/simulation layouts remain in the other
   unchecked items.)
-- [x] **Guest ABI and save/state contract:** documented register/stack calling
-  conventions at lifted boundaries, segment/linear memory ownership, runtime
-  boundaries, safe update points, and the `.pla`/`.pcx` save/snapshot contract
-  in `docs/GUEST_ABI.md` and `docs/SAVE_FORMAT.md`; read-only validator
-  `tools/save_format.py` (with `--selftest`) checks concrete saves/snapshots.
-  Per-chunk body-field semantics beyond the header remain to be catalogued in
-  the semantic data catalog step.
+- [x] **Guest ABI and save/state contract (verified subset):** documented
+  register/stack calling conventions at lifted boundaries, segment/linear
+  memory ownership, runtime boundaries, safe update points, and the
+  `.pla`/`.pcx` save/snapshot contract in `docs/GUEST_ABI.md` and
+  `docs/SAVE_FORMAT.md`; save/load/snapshot functions, header/table anchors,
+  planet parameter block (`3B2D:FF97`) and load-time derived mirrors (chunks
+  82/83) are documented from lifted code and concrete saves; read-only
+  validator `tools/save_format.py` (with `--selftest`, `--fields`,
+  `--dump-chunk` and derived-relation warnings) checks concrete saves/snapshots.
+  Remaining unclassified scalar/grid chunk fields are explicitly marked
+  unknown for follow-up semantic catalog work.
 - [ ] **Opt-in hook layer:** add a host-owned `src/recomp/enhancements.c/.h`
   extension API with named typed hooks for DOS/file operations, BIOS/video/
   input/audio events, timer/state checkpoints and named guest functions
@@ -620,9 +629,11 @@ broader drift checks remain unchecked below.
   resolves to a lifted function, generated metadata matches the tracked
   catalog, documented/runtime-referenced symbols exist, and test counts/status
   figures are generated or checked rather than hand-maintained where practical.
-  (Catalog/lift resolution, emitted-metadata matching and runtime symbol
-  references are now covered by `tools/check_symbols.py` + `--selftest`; broader
-  docs/test-count drift checks remain.)
+  (Catalog/lift resolution, emitted-metadata matching, runtime symbol
+  references, `[save_format]`/data entries vs `tools/save_format.py`, and
+  `docs/MODULES.md` id/evidence-path references are now covered by
+  `tools/check_symbols.py` + `--selftest`; automatic doc/test-count drift
+  checking remains.)
 
 **Enhancement exit gate:** a contributor can add an optional feature by name
 through the documented hook API and metadata without editing generated C or

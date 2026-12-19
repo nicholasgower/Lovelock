@@ -178,6 +178,119 @@ guest memory, and `tools/check_symbols.py` (with game-free `--selftest` drift
 cases) verifies emitted IDs/addresses/modules/sizes and runtime-referenced
 symbols still match the tracked catalog.
 
+## 2A. Planet, UI and save-state layout (verified subset)
+
+This section records the planet/scenario/save in-memory layouts that have been
+verified from the lifted writer/reader/setup functions
+(`src/recomp/gen/recomp_003.c`, `recomp_005.c`, `recomp_019.c`) and concrete
+saves in `work/` (Random World, built-in Mars from DOSBox and the recomp, and
+the real-window save).  Unclassified fields are explicitly marked unknown; the
+byte layout and `.pla` file offsets are in [`docs/SAVE_FORMAT.md`](SAVE_FORMAT.md).
+
+### Segment roles and segment-alias words
+
+- `DS = 0x5169` (DGROUP) holds configuration/UI globals, the save header
+  template at `5169:6B5C`, and the chunk table at `5169:6BDC`.
+- `0x3B2D` (base `0x3B2D0`) is the main long-lived **planet/save-state
+  segment**: it contains the planet-name field (`FF3D`), the 40-word planet
+  parameter block (`FF97..FFE6`), the bulk of save chunks, scenario flags and
+  derived mirror arrays.  Most of it is zero/BSS in the EXE and initialized at
+  runtime by scenario setup/load.
+- `0x4B2D` (base `0x4B2D0`) is an auxiliary far-data segment (one saved word at
+  `4B2D:1F2B` = chunk 98; also holds runtime buffers such as `4B2D:5D84`).
+- The large-model compiler accesses far data through **segment-alias words**
+  stored in DGROUP (`DS:Cxxx`).  Lifted code loads them with `mov es,
+  word ds:[Cxxx]`; for example `DS:C792`/`C56E`/`C570`/`C574` hold `0x5169`,
+  `DS:C796`/`C798`/`C80C`/`C83E`/`C840` hold `0x3B2D`.  These alias words are
+  not themselves save fields; they map C-level segment references to the three
+  far data segments above.
+
+### Save-state anchors (runtime-only unless also in chunk table)
+
+| Location | Catalog id | Role / status |
+|----------|------------|---------------|
+| `5169:6B5C` (`0x581EC`) 128 B | `save_header_template` | Chunk 0 header template; only `+0x02..+0x17` name is mutated. |
+| `5169:6BDC` (`0x5826C`) 100×8 B | `save_chunk_table` | Chunk descriptors `(off, seg, count, elem)`; terminator count=0 at `5169:6EFC`. |
+| `3B2D:FF3D` (`0x4B20D`) 22 B | `planet_name_field` | Planet name copied to/from header `+0x02`; loader clears byte `3B2D:FF53` after copying. |
+| `5169:0ABE` (`0x5214E`) word | `scenario_selector_word` | Scenario/scene selector (chunk 23): observed `1` in Random World and `6` in Mars; setup writes literals `2`/`6` in branches; loader clears it to 0 before reading the file. Full enum not established. |
+| `5169:138E` (`0x52A1E`) byte | `world_dirty_flag` | Unsaved-planet flag: checked before new-planet prompt, cleared after successful save/new-planet setup. Not saved in `.pla`. |
+| `5169:0CFC`/`0CF8` dwords | (documented only) | Chunks 93/94: written by `scenario_state_init` (`fn_03D4C`) from two 32-bit arguments (constants such as `0x7C6`=1990 passed by scenario setup) and read by map/UI code; exact counter semantics not established. |
+| `3B2D:FF26`/`FF3B` words | (documented only) | Reset by `fn_03D4C` (`FF26=0`, `FF3B=0xFFFF`); `FF26` is saved as chunk 92; `FF3B` is not in the table. |
+
+### Planet parameter block and load-time derived mirrors
+
+`planet_parameter_block` at `3B2D:FF97..FFE6` (40 words, save chunk 10) is the
+central per-planet parameter record.  `fn_0BEF5` (New Planet/scenario start)
+writes scenario-specific words (`FF97`, `FF99`, `FF9B`, `FFAB`, `FFAF`,
+`FFB3`; e.g. Mars has words 0=0, 1=1, 10=1, 12=1, 14=10 versus all-8 in the
+Random World save), then calls `planet_state_load_sync` (`fn_159B9`).  The load
+reader `ovl24_2E550` calls the same sync function after reading the file.  The
+verified transforms are:
+
+| Source word(s) in `3B2D:FF97+` | Transform | Runtime destination |
+|---|---|---|
+| `FF97`, `FF99`, `FF9B`, `FF9D`, `FF9F`, `FFA1`, `FFA3` | direct copy | `3B2D:5EC2`, `05A0`, `5EC7`, `5EC4`, `B6E1`, `BF06`, `F4E9` |
+| `FFAB` | direct | `3B2D:ECE3` |
+| `FFAD` | `<< 4` | `3B2D:ECE5` |
+| `FFAF` | direct | `3B2D:ECE7` |
+| `FFB1` | `+ 1` | `3B2D:FD01` |
+| `FFB3`, `FFB5` | direct | `3B2D:FCEB`, `FD1E` |
+| `FFB7` | signed truncation of `abs(v)/2` (`cwd; xor/sub; sar 1; xor/sub`) | `3B2D:ECE1` |
+| `FFBF`, `FFC1` | direct | `3B2D:FCF3`, `05A6` |
+| `FFC3`, `FFC5`, `FFC7` | `8 - floor(abs(v)/2)` | `3B2D:FCF1`, `FCEF`, `FCED` |
+| `FFD3..FFDB` (5 words, words 30..34) | `value * 2` | `3B2D:EC6D..EC77` (save chunk 82, `planet_param_scaled_mirror`) |
+| `FFDD..FFE5` (5 words, words 35..39) | per-mille `1000*w / sum` (0 if sum=0), 16-bit division | `3B2D:EC61..EC6B` (save chunk 83, `planet_param_permille_mirror`) |
+
+The two mirror relations were checked against every concrete save available in
+`work/`: Random World (`test.pla`), Mars DOSBox/recomp (`dosbox.pla`,
+`recomp.pla`) and the real-window save all satisfy
+`chunk82 == tuple(2*w for w in chunk10[30:35])` and
+`chunk83 == tuple(1000*w//sum for w in chunk10[35:40])` (observed `30,20,10,0,0`
+and `200,200,200,200,200`).  The semantic names/units of the individual
+parameters are still unknown and must not be inferred from these values.
+
+### Observed scalar chunk differences and unknowns
+
+Comparing the concrete saves shows which chunks are scenario/runtime-sensitive
+rather than fixed template data:
+
+- Fixed/constant across Random World and Mars saves include: header template
+  outside name, chunks 12/20/21/22/39/40/etc zero fields, chunk 48, chunks
+  65-69 (`0800`), 70-81 (format constants), 82/83 (derived as above), 90/97,
+  and the zero tail grid arrays in early saves.
+- Scenario-driven values include: chunk 14 (`3B2D:FD03` = 1 in Mars, 0 in
+  Random World), chunk 15 (`3B2D:0684`, 16 bytes each 1 in Mars vs 0 in
+  Random World), chunk 18 (`46BD`: 1 in Random World/new planet, 0 in Mars),
+  chunk 19 (`B6E3` runtime flag), chunk 23 (`0ABE`: 6 Mars, 1 Random World),
+  chunk 62 (`E718`: five dwords 1 in Mars, 0 in Random World), and chunk 98
+  (`4B2D:1F2B`: 31/30/28/29 in the four saves).
+- RNG/timing-varying fields include chunk 11 (`5169:0AB4..0ABD`, 5 words),
+  chunk 24 (`0AC0`), chunks 28/29 (`0AC4`/`0AC6`), chunks 49-57 timers/state,
+  chunk 93/94, and chunk 99's sparse runtime words.  Their exact meanings are
+  **unclassified**; preserve them byte-for-byte in external tools.
+
+Save/load/snapshot function contracts now in the catalog:
+`save_planet_writer` (`ovl24_2E747`), `load_planet_reader` (`ovl24_2E550`),
+`save_load_path_dialog` (`ovl24_2E937`), `save_filename_normalize`
+(`ovl24_2F22A`), `snapshot_dialog_flow` (`ovl25_2E550`),
+`snapshot_write_single_pcx` (`ovl25_2E5E3`), `snapshot_write_four_pcx`
+(`ovl25_2E70C`), `snapshot_pcx_writer` (`ovl25_2F000`) and internal
+`pcx_rle_encode` (`ovl25_2E8E5`).  All are observe-only except the internal RLE
+helper; default behavior/saves are unchanged.
+
+### Planet/UI state safety notes
+
+- Planet state is live guest memory in `0x3B2D`/`0x4B2D`/DGROUP; the save table
+  covers only a subset (100 fixed descriptors).  Fields not in the table
+  (derived mirrors, UI state, dirty flag, `FF3B`) are rebuilt or reset on load.
+- `fn_159B9` reads/writes fixed globals and is safe to observe/wrap; executing
+  it recomputes mirrors from the parameter block.  `fn_0BEF5`/`fn_0C1B6` are
+  complex scenario/UI flows with copy-protection and state side effects — treat
+  as observe-only until their full scenario switch mapping is documented.
+- Helper structs for map grids/climate/biology/civilization UI widgets are not
+  yet mapped; their chunk arrays are raw `(count, elem_size)` memory and must
+  remain opaque until traced.
+
 ## 3. Entry, dispatch and calling conventions
 
 ### Entry from the host
@@ -441,9 +554,11 @@ behaviour identical.
 
 - There is **no stable named enhancement API or named guest-function wrapper
   layer yet**; Phase 6.1's opt-in hook layer (`src/recomp/enhancements.c/.h`)
-  and semantic symbol catalog are still unimplemented.  Function names remain
-  address-derived (`fn_XXXXX`, `ovlNN_XXXXX`); addresses are tied to this EXE
-  revision.
+  is still unimplemented, while the curated semantic symbol catalog
+  (`analysis/semantic_symbols.toml`) and emitted metadata
+  (`src/recomp/gen/recomp_symbols.h/.c`) now cover the documented high-value
+  entries.  Generated C names remain address-derived (`fn_XXXXX`,
+  `ovlNN_XXXXX`); addresses are tied to this EXE revision.
 - `recomp_enter` is the only per-function hook and is compile-time gated by
   `RECOMP_TRACE`; it also has side effects (UI/timer/IRQ/mouse polling and
   copy-protection autofill), so adding work there must preserve ordering and
@@ -456,9 +571,9 @@ behaviour identical.
   `0xFFFF` sentinel return IP and do not rewrite the caller's next IP.
 - `cpu->ip` is not maintained per instruction; there is no instruction-level
   single-step/debugger or breakpoint surface in the public runtime.
-- Dispatch can still miss on untested paths (six unresolved dynamic stubs at
-  this baseline: five far and one near); new targets require the lift-promotion
-  workflow.  `recomp_dispatch` caps nesting at depth 400.
+- Dispatch can still miss on untested paths (four unresolved dynamic stubs at
+  this baseline: three far and one near); new targets require the
+  lift-promotion workflow.  `recomp_dispatch` caps nesting at depth 400.
 - The CPU and runtime are single-threaded (audio has a separate callback/thread
   consuming events); hooks must not race `g_cpu`/`cpu->mem` from another thread.
 - Low memory is virtualized outside `cpu->mem`; a raw `cpu->mem` write to
