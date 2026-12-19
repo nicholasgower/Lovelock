@@ -36,17 +36,17 @@ Latest results:
 | Check | Result |
 |---|---|
 | Lift (`tools/lift_simearth.py`) | 1,552 functions (1,253 resident + 299 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 4 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague), plus self-modifying 8-bit blitter instruction sites; SMC emitted via `recomp_smc_exec8` |
-| Driver jump-table/SMC test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base`; `ok: 2 SMC sites discovered/emitted (unsupported ignored)` |
+| Driver jump-table/SMC/tail test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base`; `ok: 2 SMC sites discovered/emitted (unsupported ignored)`; `ok: tail jumps use trampoline and direct calls drain it` |
 | Symbol metadata (`tools/check_symbols.py`) | `OK`: 88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 120 emitted symbols in 10 modules; 7 runtime `SIMEARTH_SYM_*` refs / 7 required refs resolved; `--selftest` 10 positive/negative drift cases pass |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios pass on Win32 GDI (MSVC Release), 69 responsiveness checks, 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close (MSYS2 SDL2 previously passed 4/4 at ~23 s; Globe not re-run there yet) |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~32 s each): E/V/e/M/m/H native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; e/M/m/H use temp `HCEGAIA` substitution (details in `docs/VIDEO.md`) |
-| Playtest (`tools/playtest.py`) | 28 scenarios, 0 failures in ~87-91 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
+| Playtest (`tools/playtest.py`) | 30 scenarios, 0 failures in ~90-91 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
-| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 543 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes SMC 8-bit AND/OR/XOR/NOT/NEG dispatch and flag checks |
+| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 549 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes SMC 8-bit AND/OR/XOR/NOT/NEG dispatch and flag checks and tail-jump trampoline direct/dynamic drain checks |
 | Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only) |
 | Semantic symbol check (`tools/check_symbols.py`) | after lift: 88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 120 emitted metadata symbols validated against `src/recomp/gen` and the lift report; `--selftest` 10/10 drift cases pass |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
@@ -245,8 +245,11 @@ truncated required files instead of booting into zero code or a hang:
   plus `int09_async` (guest INT 09h hook delivery from loop back-edges with
   `SIMEARTH_TICK_BUDGET=1`), then `model_views`, `window_views`,
   `history_graph`, `graph_views`, `options_toggles`, `speed_dates`,
-  `tool_palettes`, `write_error_paths` and `long_simulation` (28 scenarios
-  total).
+  `tool_palettes`, `write_error_paths`, `long_simulation`, `map_paint` and
+  `air_sample` (30 scenarios total).  `map_paint` exercises the Edit canvas
+  Rock-brush drag stroke and stable redraw after the lifter tail-jump
+  trampoline fix; `air_sample` opens/closes Graphs -> Air Sample in paused
+  world and no-game paths.
 - `analysis/lift_misses.txt`: promoted valid resident entries `23388`/`234D0`
   (Sound Mode C/T), `26212` (resident `2444:1DD2` helper reached by Save As
   OVERWRITE No), Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, `03F10`
@@ -255,6 +258,42 @@ truncated required files instead of booting into zero code or a hang:
   palette/Plague path; resolved `far_237D_0124`).  Lift total is now 1,552
   functions = 1,253 resident + 299 overlay, 0 lift errors, 4 unresolved
   dynamic far stubs.
+
+### Tail-jump trampoline and map/Air Sample regressions (2026-12-18)
+
+- **Root cause found for map/edit `0xC00000FD`:** the game's map/edit UI is a
+  mutually tail-jumping loop (`ovl26_2EA5A` <-> `ovl26_2F12B`).  Lifted C
+  emitted guest `jmp` targets as `target(cpu); return;` and relied on C
+  sibling-call optimization; MSVC optimized one direction to `jmp` but left a
+  mid-function tail jump in the other as `call` + epilogue, so host C stack
+  grew ~120 bytes per loop iteration until Windows stack overflow, with guest
+  SP unchanged and 0 dispatch misses.
+- **Fix:** `tools/lift_simearth.py` (`SmcLifter`) now emits known tail jumps as
+  `recomp_tail_set(cpu, fn); return;`, indirect/dynamic tail jumps as
+  `recomp_tail_set_dispatch(cpu, seg, off); return;`, and drains after direct
+  lifted calls with `recomp_tail_drain(cpu)`.  `src/recomp/cpu.h` carries
+  pending tail state; `runtime16.c` implements `recomp_run_tail` (flat loop
+  over direct/dynamic targets), drains after mouse/IRQ/software-INT guest
+  dispatch, and `main.c` drains after `fn_2A0EF`; generated
+  `dispatch_near`/`dispatch_far` drain after dispatch.  No pcrecomp edits were
+  needed; lift counts unchanged (1,552 = 1,253 resident + 299 overlay, 21
+  chunks, 0 lift errors, 4 unresolved far stubs).
+- **Air Sample verification:** reproduced/traced `Graphs -> Air Sample` on the
+  current lift; no dispatch misses or stack overflow remain (the shared UI
+  loop is now flat as well).  No new `analysis/lift_misses.txt` seed was
+  required.  `air_sample` regression covers paused-world and no-game open,
+  stable render, and title-bar close.
+- **Regressions/results:** `tools/test_lift_tables.py` checks tail-jump
+  rewriting (`ok: tail jumps use trampoline and direct calls drain it`);
+  `tools/runtime_selftest.c` adds direct mutual-tail and dynamic-dispatch
+  trampoline checks (549 checks total); `tools/playtest.py --only map_paint,
+  air_sample --jobs 8` passes (painted canvas diff ~28k-39k, stable 0; Air
+  Sample open ~35k-38k, stable 0, closed-vs-base ~182 px; 0 misses/errors);
+  full `py -3.14 tools/playtest.py --jobs 8` passes 30/30 in 90.7 s;
+  `smoke_test.py SMOKE OK`, `check_symbols.py OK`, and `test_lift_tables.py`
+  pass.  Also corrected `options_toggles` arrow counting to count the
+  dark-blue arrow glyph on the bright-cyan Options fill (matches static-chrome
+  palette).
 
 ### Known limitations (error/config area)
 
@@ -299,7 +338,7 @@ fixtures are byte-identical afterward.  Small test-only timing hooks (`runtime_t
 geometry helpers moved to `src/recomp/ui_geometry.h` are shared with `main.c`
 and tested directly without SDL2/Win32 headers.
 
-The 531 checks cover:
+The 549 checks cover:
 
 - **Low memory / loader:** synthetic minimal MZ load, PSP/env layout, ROM font
   copies at `C0000`/`C1000`/`C2000`, virtual `0x000..0x4FF` bounds, default
@@ -349,6 +388,10 @@ The 531 checks cover:
   name works; copy-protection autofill still fills only for caller segment
   `0x1676` + lifted name `fn_261CC` (via the generated constants), and not for
   a wrong caller segment or lifted function name.
+- **Tail-jump trampoline:** direct mutual tail jumps (`recomp_tail_set` +
+  `recomp_tail_drain`) alternate flat for a bounded chain with the pending
+  state cleared, and a dynamic `recomp_tail_set_dispatch(seg, off)` target
+  drains through `recomp_dispatch` with the expected seg:off.
 
 Limits: this suite exercises runtime helpers against platform stubs and a
 fake clock, not the lifted game, real DOSBox, SDL2/Win32 event loops or

@@ -21,8 +21,8 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (28-scenario parallel playtest suite, all passing in
-  ~87-91 s with 8 workers):**
+- **UI / gameplay flows (30-scenario parallel playtest suite, all passing in
+  ~90-91 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
   Planet, Save As (`alt.pla`), Save As Cancel/OVERWRITE No/Yes (`save_as_edges`),
@@ -35,9 +35,15 @@ showed the "no-op" left controls are expected on the no-game screen).
   toggle arrows + Compress Edit Screen + cwd `simearth.win` save
   (`options_toggles`), Relative/Absolute Date and Slow/Moderate/Fast/Pause
   progression (`speed_dates`), all terrain/disaster palette rows plus
-  Earthquake direction submenu (`tool_palettes`), Save As directory-collision
-  error modal and Snapshot directory-collision skip (`write_error_paths`), and
-  a 22 s simulation progression run (`long_simulation`).
+  Earthquake direction submenu (`tool_palettes`), a terrain Rock brush drag
+  stroke on the Edit canvas (`map_paint`), Graphs -> Air Sample open/stable/
+  close in paused and no-game states (`air_sample`), Save As directory-
+  collision error modal and Snapshot directory-collision skip
+  (`write_error_paths`), and a 22 s simulation progression run
+  (`long_simulation`).  Map/edit painting previously hit a host stack overflow
+  (`0xC00000FD`); fixed by a host tail-jump trampoline in the lift driver and
+  runtime (guest tail jumps set a pending target and return, direct calls/IRQ/
+  mouse dispatch drain it in a flat loop; no new lift seeds needed).
 - **Copy protection:** public Appendix C Venus/Earth/Mars fact table embedded
   in `runtime16.c`; auto-fills the guest answer at the `fn_261CC` comparison,
   so empty Continue works on pre-patched and unmodified EXE copies.
@@ -73,15 +79,15 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Portability / Linux/WSL2:** WSL2 Ubuntu 24.04 SDL2 and no-SDL smoke pass;
   live WSLg X11/Wayland windowed runs and PulseAudio/dummy/ALSA-fallback audio
   paths verified; audio backend reporting persists through clean shutdown.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (28 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py` (30 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
   `test_lift_tables.py`, `check_symbols.py` (after lift; `--selftest`
-  game-free), `save_format.py`, `run_runtime_selftest.py` (543 game-free
-  DOS/BIOS/mouse/video/timer/SMC/symbol-metadata runtime checks, MSVC + MSYS2
-  gcc), `conformance.py` (5 DOSBox scenarios, issues none, static chrome
-  99.89?100.00% vs 98% gate), `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217
-  and difftest16 146/146.
+  game-free), `save_format.py`, `run_runtime_selftest.py` (549 game-free
+  DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/tail-trampoline runtime
+  checks, MSVC + MSYS2 gcc), `conformance.py` (5 DOSBox scenarios, issues none,
+  static chrome 99.89?100.00% vs 98% gate), `audit_repo.py`.  pcrecomp
+  `cpu_selftest` 217/217 and difftest16 146/146.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
   are in local pcrecomp main and consumed by `tools/lift_simearth.py`.
 
@@ -95,18 +101,19 @@ showed the "no-op" left controls are expected on the no-game screen).
 - Alternate display modes lack their resource files in the reference install
   (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths are smoke-tested, not full
   playthroughs or interactive resolution tests.
-- Deeper gameplay effects beyond the scripted controls: actual terrain/
-  civilization map painting (selecting a terrain brush and clicking the map
-  currently aborts the host with a stack overflow `0xC00000FD`, no dispatch
-  miss logged), `Graphs -> Air Sample` (log dispatch misses/stack overflows),
-  changing energy bar values/OMEGA spending, detailed climate/biology/
-  civilization simulation effects, Save As disk-full/permission write errors
-  and snapshot numbering beyond `snap2`, dismissing evolution notice modals/
-  post-event long-run gameplay, non-US/shifted keyboard layouts, and DPI-aware
-  window sizing.  (Save As Cancel/OVERWRITE No/Yes, Save As directory-collision
+- Deeper gameplay effects beyond the scripted controls: only one terrain
+  Rock brush drag stroke is scripted (`map_paint`); other terrain/civilization
+  brush types, multi-stroke edits and their simulation effects remain
+  unverified.  Also unscripted: changing energy bar values/OMEGA spending,
+  detailed climate/biology/civilization simulation effects, Save As
+  disk-full/permission write errors and snapshot numbering beyond `snap2`,
+  dismissing evolution notice modals/post-event long-run gameplay,
+  non-US/shifted keyboard layouts, and DPI-aware window sizing.  (Terrain
+  brush painting and `Graphs -> Air Sample` open/close are now scripted in
+  `playtest.py`; Save As Cancel/OVERWRITE No/Yes, Save As directory-collision
   error modal, and Snapshot Cancel/auto-number/collision-delete/directory-
-  collision skip are now scripted in `playtest.py`; guest-initiated delete
-  isolation is scripted in `error_config_test.py`.)
+  collision skip are scripted; guest-initiated delete isolation is scripted
+  in `error_config_test.py`.)
 - Interrupts are cooperative on the main thread (function entries and loop
   back-edges, not a separate preemptive CPU thread); instruction-level latency
   still differs from DOSBox.

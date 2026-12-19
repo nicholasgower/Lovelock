@@ -84,6 +84,14 @@ typedef struct CPU {
     int halted;
     uint16_t ret_ip;   /* the offset an iret popped (lift16 iret_frame) */
 
+    /* Tail-jump trampoline state.  A lifted guest `jmp` to another function
+     * returns through the C caller instead of nesting a host call frame; the
+     * caller drains the pending transfer with recomp_run_tail(). */
+    void (*tail_fn)(struct CPU *);
+    uint16_t tail_seg;
+    uint16_t tail_off;
+    int tail_dispatch;
+
 } CPU;
 
 /* ---------- Segment:offset → flat address ---------- */

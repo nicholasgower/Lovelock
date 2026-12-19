@@ -15,13 +15,14 @@ py -3.14 tools/playtest.py
 Scenarios run in isolated per-scenario directories and are executed in
 parallel by default (`--jobs`, default `min(8, cpu_count//2)`; `--jobs 1`
 sequential).  The multi-run `save_as_edges`, `snapshot_edges`,
-`write_error_paths`, `model_views`, `graph_views`, `tool_palettes` and `planets`
-scenarios also run their subruns in parallel when `--jobs > 1`.  On the
-16-core/24-thread host all **28 scenarios** pass in **~87-91 s** with
+`write_error_paths`, `model_views`, `graph_views`, `tool_palettes`, `planets`
+and `air_sample` scenarios also run their subruns in parallel when `--jobs > 1`.
+On the 16-core/24-thread host all **30 scenarios** pass in **~90-91 s** with
 `--jobs 8` (the original 15-scenario suite took 337 s at `--jobs 1`;
-`window_globe` adds the real Globe open/animate/close path and `int09_async`
-covers loop-back-edge keyboard IRQ delivery).  Run a subset or show detailed
-metrics with:
+`window_globe` adds the real Globe open/animate/close path, `int09_async`
+covers loop-back-edge keyboard IRQ delivery, and `map_paint`/`air_sample`
+cover terrain-brush painting plus the Atmospheric Composition Graph).  Run a
+subset or show detailed metrics with:
 
 ```powershell
 py -3.14 tools/playtest.py --jobs 8
@@ -114,7 +115,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **28 scenarios, 0 failures** (~87-91 s with `--jobs 8`).  Every scenario checks the boot
+Full suite: **30 scenarios, 0 failures** (~90-91 s with `--jobs 8`).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -147,7 +148,9 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `options_toggles` | Paused world: Options menu reopen after toggling Update Background, Music, Sound Effects, Messages, Autoscroll; then Compress Edit Screen; then Save Options & Windows | Menu open diff 17,290; each of the five check arrows changes 29 px -> 0 exactly when its item is toggled with all others unchanged; Compress Edit Screen changes screen diff ~1,690–2,250; Save Options writes cwd `simearth.win` (714 bytes, logged `[DOS] create 'simearth.win' -> ok`) while original game-dir `SIMEARTH.WIN` stays byte-identical; 0 misses/errors. | PASS |
 | `speed_dates` | Paused world: Speed -> Relative Date -> Slow, Pause, Absolute Date, Moderate, Pause, Fast | Relative Date changes clock text diff 1,720; Slow resumes/updates (diff 39,290); Pause freezes exactly (diff 0); Moderate advances (diff 42,777) and Absolute restores clock text (diff 1,562); second Pause diff 0; Fast advances (diff 22,262); exercises promoted `03F10`; 0 misses/errors. | PASS |
 | `tool_palettes` | Two parallel paused-world subruns: open terrain palette and select all 8 terrain rows; open disaster palette, select Hurricane/Tidal Wave/Meteor/Volcano/Atomic Test/Fire/Plague, then open Earthquake direction submenu and choose North | Palettes open (diffs 66,053/67,160); each selection closes palette and changes selected-tool preview (terrain preview diffs 189–256, disaster 102–194; 8 distinct previews each); reopen/close diffs 6,645–10,085; Earthquake submenu diff 9,913 and choosing North 19,954; disaster path exercises promoted `238F4`; 0 misses/errors. | PASS |
-| `write_error_paths` | Two parallel subruns in isolated work dirs: Save As `alt` with a directory named `alt.pla` -> error modal -> Continue; no-game File -> Snapshot One with a directory named `snap1.pcx` | Save As logs `open/create alt.pla -> fail`, shows error modal (diff 65,134), Continue closes it (diff 14,662) with no `.pla` file and `alt.pla` directory intact. Snapshot logs `create snap1.pcx -> fail`, skips to complete `snap2.pcx` (1024x512, 4-plane bpl 128, ~127.9 KB, 6–7 colours), leaves `snap1.pcx` directory intact; 0 misses/errors. | PASS |
+| `map_paint` | Paused world -> Edit right-panel button (583,294) -> terrain tool palette (29,104) -> Rock row (70,94) -> press/drag the map canvas (180,190 -> 210,205) and release outside (600,340) | Edit canvas diff 60,246; palette open diff 6,706; brush select diff 6,862; painted canvas diff ~28k-39k px (full ~37k-47k px), stable paused diff 0; 0 misses/errors/stack overflow. Exercises the mutually tail-jumping map/edit UI loop that previously aborted the host with `0xC00000FD`. | PASS |
+| `air_sample` | Two parallel subruns (paused world and no-game screen): Graphs -> Air Sample, wait for open/stable snapshots, click close gadget (109,110), wait for closed snapshot | Paused: Atmospheric Composition Graph open diff 37,839, stable diff 0, closed-vs-base diff 182. No-game: open diff 34,796, stable diff 0, closed-vs-base diff 183. Air Pressure/gas rows render; 0 misses/errors/stack overflow. | PASS |
+| `write_error_paths` | Two parallel subruns in isolated work dirs: Save As `alt` with a directory named `alt.pla` -> error modal -> Continue; no-game File -> Snapshot One with a directory named `snap1.pcx` | Save As logs `open/create alt.pla -> fail`, shows error modal (diff 65,134), Continue closes it (diff 14,662) with no `.pla` file and `alt.pla` directory intact. Snapshot logs `create snap1.pcx -> fail`, skips to complete `snap2.pcx` (1024x512, 4-plane bpl 128, ~127.9 KB, 6-7 colours), leaves `snap1.pcx` directory intact; 0 misses/errors. | PASS |
 | `long_simulation` | Random world started unpaused; snapshots at 13.0/14.5/16.0/17.5/19.0/20.5/22.0 s (22 s run) | No-game->sim diff 109,003 (14 colours); 5/6 checkpoints advance body 7,076–87,381 px with clock text diffs 203–1,176 before an evolution notice modal later freezes the map; first->last diff 93,715; guest timer IRQ handler dispatches 335; 0 misses/errors. | PASS |
 
 ## Save As / Snapshot edge paths (2026-12-18)
@@ -256,12 +259,12 @@ back-edge path:
 ## Deeper gameplay/window/tool coverage (2026-12-18)
 
 Added `model_views`, `window_views`, `history_graph`, `graph_views`,
-`options_toggles`, `speed_dates`, `tool_palettes`, `write_error_paths` and
-`long_simulation` to `tools/playtest.py` (28 scenarios total including
-`window_globe` and `int09_async`).  Each new scenario was run at least twice
-via `--only ... --jobs 8` and in the full 28-scenario suite with 0 failures.
-New scripted-click paths use longer press windows to stay reliable under
-parallel load.
+`options_toggles`, `speed_dates`, `tool_palettes`, `write_error_paths`,
+`long_simulation`, `map_paint` and `air_sample` to `tools/playtest.py` (30
+scenarios total including `window_globe` and `int09_async`).  Each new
+scenario was run at least twice via `--only ... --jobs 8` and in the full
+30-scenario suite with 0 failures (~90.7 s; new scripted-click paths use
+longer press windows to stay reliable under parallel load).
 
 - **Models:** all four model diagrams (Geosphere/Atmosphere/Biosphere/
   Civilization) open via Models menu; Civilization energy investment/
@@ -287,21 +290,39 @@ parallel load.
 - **Long run:** 22 s unpaused random-world run advances map and clock over
   five 1.5 s checkpoints before an evolution notice modal freezes the map;
   335 guest timer IRQ dispatches, 0 misses/errors.
+- **Map painting (`map_paint`, 2026-12-18):** the Edit right-panel canvas,
+  terrain tool palette and Rock brush are opened, then a press-drag stroke on
+  the edit canvas followed by release outside the canvas redraws ~28k-39k
+  canvas pixels (stable 0 while paused) with 0 misses/errors and no stack
+  overflow.  Root cause of the former `0xC00000FD` was not a missing seed: the
+  map/edit UI runs a mutually tail-jumping loop (`ovl26_2EA5A` <-> `ovl26_2F12B`)
+  whose lifted C `fn(cpu); return;` tail calls relied on compiler sibling-call
+  optimization; MSVC left one direction as call+return, so host C stack grew
+  every UI loop iteration while guest SP stayed normal.  The lift driver now
+  emits known tail jumps as pending targets dispatched by a host trampoline
+  (`recomp_tail_set` / `recomp_tail_set_dispatch` / `recomp_run_tail` and
+  inline `recomp_tail_drain` after direct calls); indirect/dynamic dispatch and
+  IRQ/mouse/software-INT polls drain pending tails too.  Lift counts are
+  unchanged (1,552 functions, 21 chunks, 4 unresolved stubs).
+- **Air Sample (`air_sample`, 2026-12-18):** Graphs -> Air Sample renders the
+  Atmospheric Composition Graph in both a paused world and the no-game screen,
+  is stable while paused, and closes cleanly via its title-bar close gadget
+  (closed-vs-base diff ~182 px); 0 misses/errors/stack overflow and no new
+  seeds needed on the current lift.  The regression covers both the paused
+  world and no-game paths.
 
 ## Remaining untested / known gaps
 
-- **Terrain/civilization editing remains unverified:** selecting palette
-  entries and tool previews is covered by `tool_palettes`, but clicking the
-  map canvas with the selected terrain brush currently aborts the host with a
-  stack overflow (`0xC00000FD`) with no dispatch miss logged; actual terrain/
-  civilization edits, brush strokes and their simulation effects are not
+- **Terrain/civilization editing is covered for one brush stroke only:**
+  `map_paint` exercises the Edit canvas, Rock terrain brush selection and a
+  paint/redraw stroke; other terrain/civilization brush types, multi-stroke
+  editing, undo/apply flows and the resulting simulation effects are not
   scripted.
-- **Some menu windows are not scripted:** `Windows -> Globe` and
-  `Graphs -> Air Sample` log dispatch misses/stack overflows (unlike the
-  covered Gaia/Report/Tutorial/Glossary/History and Biomes/Life-Forms/
-  Technology paths); those broken paths are left as documented gaps rather
-  than promoted as seeds.  Energy allocation row selection is covered, but
-  changing energy bar values/OMEGA energy spending is not.
+- **Energy bar controls remain unscripted:** energy allocation row selection
+  is covered by `model_views`, but changing energy bar values and OMEGA energy
+  spending are not.  Other UI windows/menus are covered as described above
+  (Windows Gaia/Report/Tutorial/Glossary/Globe, History, Graphs ratio + Air
+  Sample).
 - **Write errors beyond directory collisions:** Save As disk-full/permission
   failures and Snapshot numbering beyond `snap2`/100+ wrap are not scripted
   (in-place overwrite and directory-collision skip are covered).

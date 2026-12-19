@@ -46,6 +46,17 @@ void dispatch_far(CPU *cpu, unsigned seg, unsigned off);
 void recomp_dump_misses(const char *path);
 void recomp_debug_recent(const char *tag);
 
+/* Tail-jump trampoline: lifted guest jmps set a pending target and return so
+ * the surrounding call site can run it in a loop instead of growing the host
+ * C stack (essential for the game's mutually tail-jumping main/edit loops). */
+void recomp_tail_set(CPU *cpu, void (*fn)(CPU *));
+void recomp_tail_set_dispatch(CPU *cpu, unsigned seg, unsigned off);
+void recomp_run_tail(CPU *cpu);
+static inline void recomp_tail_drain(CPU *cpu)
+{
+    if (cpu->tail_fn || cpu->tail_dispatch) recomp_run_tail(cpu);
+}
+
 /* overlay support (consumed by generated thunk overrides + dispatch) */
 void overlay_load(CPU *cpu, int idx);
 int  recomp_overlay_active(unsigned addr);
