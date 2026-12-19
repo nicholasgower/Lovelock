@@ -1869,7 +1869,6 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             } else {
                 ui_focus_changed(1);
             }
-            }
             return DefWindowProcA(hwnd, msg, wp, lp);
         case WM_MOUSEMOVE:
             ui_update_mouse(hwnd, lp, -1, 0);
