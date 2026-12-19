@@ -58,6 +58,7 @@ add_executable(simearth_recomp ${RUNTIME_SOURCES})
 target_compile_definitions(simearth_recomp PRIVATE
     RECOMP_MEM_HOOK
     RECOMP_TRACE
+    SIMEARTH_VERSION="${PROJECT_VERSION}"
 )
 
 target_include_directories(simearth_recomp PRIVATE

@@ -1,0 +1,174 @@
+# Host-only QOL options (CLI, prefs, window, safety)
+
+These features are host presentation/input conveniences layered on top of the
+unchanged recompiled SimEarth guest.  With **no CLI options and no host prefs
+file**, behavior is identical to the authentic path: 2x integer window scale
+when it fits the desktop work area (otherwise 1x), windowed, guest framebuffer
+pixels and BMP snapshots unchanged, and no guest environment changes.
+`SIMEARTH.CFG`, saves and the original game directory are never modified by
+this layer.
+
+## CLI options
+
+```
+--game-dir DIR          game directory (existing behavior; default SIMEARTH_DIR,
+                        then prefs game_dir, then built-in local path)
+--exe FILE              override SIMEARTH.EXE (existing behavior)
+--scale 1|2|3|fit       host window integer scale (default: auto = 2x if it
+                        fits the work area, else 1x; fit = largest integer
+                        scale that fits, capped at 16)
+--fullscreen            start in borderless/desktop fullscreen
+--windowed              start windowed (default)
+--volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
+--mute / --no-mute      export SIMEARTH_MUTE=1 / 0
+--save-backups / --no-save-backups
+                        export SIMEARTH_SAVE_BACKUPS=1 / 0
+--prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
+--help, -h              print usage and exit 0 (no game files needed)
+--version, -V           print version and exit 0 (no game files needed)
+```
+
+`--option=value` is also accepted for the value options (`--scale=fit`,
+`--volume=70`, `--game-dir=...`, `--exe=...`, `--prefs=...`).  Unknown options,
+missing values, non-integer/out-of-range volume, invalid scale, and invalid
+prefs contents print a clear error and exit code 2 **before** booting or
+touching the guest.  Existing `--game-dir`/`--exe` error messages and exit
+codes are preserved.
+
+### Precedence
+
+1. explicit CLI option
+2. existing environment variable (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`,
+   `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`)
+3. host prefs file
+4. built-in default
+
+For `scale`/`fullscreen` there is no environment override today: CLI > prefs >
+default.  For audio/save preferences, CLI overwrites any existing environment
+value; an existing environment value is left untouched when no CLI option is
+given (prefs apply only when the variable is unset).  `SIMEARTH_VOLUME`,
+`SIMEARTH_MUTE` and `SIMEARTH_SAVE_BACKUPS` are exported **before**
+`cpu_init`/`sim_load_image`/`platform_ui_init`/`audio_init` so the audio and DOS
+file layers consume the final values after merge.
+
+## Host prefs file
+
+Read-only, optional `key = value` text file (never written automatically):
+
+- Windows default: `%APPDATA%\SimEarthRecomp\host.ini` (fallback
+  `%USERPROFILE%\.config\simearth-recomp\host.ini`)
+- Linux/Unix default: `$XDG_CONFIG_HOME/simearth-recomp/host.ini` or
+  `$HOME/.config/simearth-recomp/host.ini`
+- Override with `SIMEARTH_PREFS=PATH` or `--prefs PATH`; an empty
+  `SIMEARTH_PREFS` disables prefs loading.  A missing file is ignored; a
+  present file with an unknown key or bad value fails with
+  `error: <path>:<line>: ...` and exits 2 before booting.
+- Never `SIMEARTH.CFG` and never placed in the game directory.
+
+Supported keys (case-insensitive, last duplicate wins):
+
+```ini
+# SimEarthRecomp host settings (separate from SIMEARTH.CFG)
+scale = fit            # 1 | 2 | 3 | fit   (omit/auto = authentic default)
+fullscreen = false     # 1/0, true/false, yes/no, on/off
+volume = 70            # 0..100 -> SIMEARTH_VOLUME
+mute = off             # -> SIMEARTH_MUTE
+save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
+game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
+```
+
+Blank lines and `#`/`;` comments are ignored; UTF-8 BOM, CRLF/LF and optional
+single/double quotes around values are handled.  `game_dir` is a safe read-only
+fallback; this batch does **not** auto-save `last game dir` or window geometry
+into the prefs file (edit it by hand, or add automation later with explicit
+opt-in).
+
+## Window scaling and fullscreen
+
+- Window sizes are `native_mode_size * integer_scale` in physical pixels
+  (DPI-aware on Win32 and SDL on Windows, preserving the existing sizing).  For
+  mode E 640x350: `1` = 640x350, `2` = 1280x700, `3` = 1920x1050, `fit` = the
+  largest integer scale fitting the work area (e.g. 3200x1750 on a 3840x2088
+  work area).  Alternate display modes V/e/M/m/H still resize from their own
+  native `video_get_size()`.
+- Explicit `1`/`2`/`3` are exact; `fit` uses the largest integer scale that fits
+  the usable work area (capped at 16; fallback 2x when bounds are unavailable).
+  Default `auto` keeps the original Win32 2x-if-fits-else-1x rule and elsewhere
+  stays 2x.
+- `--fullscreen` starts fullscreen; **Alt+Enter** and **F11** toggle it at runtime
+  and are swallowed by the host (never delivered to the guest; on Win32 the Alt
+  make is also deferred/dropped for pure Alt+Enter so no part of the shortcut
+  leaks, while guest Alt+letter chords still see Alt before the letter).
+- Win32 fullscreen saves the previous style/exstyle/window placement and uses a
+  borderless `WS_POPUP` window covering the current monitor (`rcMonitor`),
+  restoring the previous style/rect on exit.
+- SDL2 fullscreen uses `SDL_SetWindowFullscreen(SDL_WINDOW_FULLSCREEN_DESKTOP)`
+  and restores the scaled windowed size on exit.  Both backends present with
+  nearest-neighbor pixels and, in fullscreen, center the largest integer
+  multiple of the native framebuffer with black letterbox bars.  Windowed
+  rendering/resizing and mouse mapping retain the existing stretch mapping.
+- Fullscreen mouse mapping maps the pointer through the centered integer
+  presentation rectangle back to the existing 640x350 virtual guest grid, then
+  `runtime16.c` maps it to the guest mouse device bounds as before.  Mouse
+  mapping after toggling fullscreen and in alternate modes is preserved.
+- Guest framebuffer contents, `video_snapshot()` BMPs, and the game's
+  File -> Snapshot PCX path are untouched by host scaling/fullscreen.
+
+## Focus-loss input safety
+
+On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
+`SDL_WINDOWEVENT_FOCUS_LOST`:
+
+- every host-held guest key gets a synthetic guest break edge (scancode bit 7
+  set), and the held-key table is cleared so a later OS key-up is ignored rather
+  than sending a duplicate break;
+- held real mouse buttons are released by queuing a zero-button state snapshot
+  so the guest observes the button-up edge even if Windows/SDL never delivers
+  it after focus loss.  (SDL2 may also synthesize its own key-up during focus
+  loss; the guest still receives a break exactly once.)
+- Host-only shortcuts (Alt+Enter/F11/F12) are never entered into the held-key
+  table, so they never produce guest edges.
+- Mute-on-focus-loss is not implemented in this batch (audio.c is owned by the
+  audio workstream); the focus handler and audio API are left compatible for a
+  later opt-in.
+
+Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] focus-lost release
+keys=N`, `[HOST] focus-lost release mouse buttons=0xM`, `[HOST] mouse button
+...`, `[HOST] fullscreen=...`, `[HOST] prefs=... scale=... fullscreen=...
+volume=... mute=... save_backups=...`.
+
+## F12 host screenshot
+
+F12 is a host-only hotkey (the guest's INT 09 hotkey table uses arrows/
+Home/End/PgUp/PgDn/Insert/Delete/space/F1/letters and does not use F11/F12;
+Win32 F11/F12 are swallowed before guest translation, and SDL never mapped
+them).  Pressing F12 writes the current guest framebuffer via the existing
+`video_snapshot()` BMP writer to the next free `work/screenshot_NNN.bmp`
+(001..999, fallback `work/screenshot.bmp`) without opening the game's File ->
+Snapshot dialog or changing the guest video state.  It works during modal
+guest loops because the host message pump runs there.  Headless runs have no
+window/hotkey; `SIMEARTH_SNAP_MS`/`SIMEARTH_SNAP_SCRIPT` remain for automation.
+PNG output is not implemented (the existing snapshot API is BMP).
+
+## Tests and limitations
+
+`tools/host_options_test.py` covers: help/version exit 0 without game files;
+invalid CLI/prefs values exit nonzero before boot; default headless behavior
+(scale auto, windowed, env unset, smoke boot); prefs parsing and CLI > env >
+prefs precedence; env forwarding of all three SIMEARTH_* preferences;
+`SIMEARTH_PREFS`/`--prefs` override; read-only prefs `game_dir` fallback.
+`--window` additionally drives real Win32 GDI and SDL2 windows on the
+interactive Windows desktop: startup `--scale 1/3/fit`, `--fullscreen`,
+Alt+Enter/F11 toggle + style/client restore + no guest leakage, F12 BMP
+screenshot, and real focus-switch key/mouse release.
+
+Verified in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
+builds): `host_options_test.py` 33/33 headless cases + 38/38 with `--window`
+on both builds; `smoke_test.py` passes both builds with 0 misses and 13-colour
+640x350 snapshot; focused `error_config_test.py` CLI/resource error cases pass;
+`mode_window_smoke.py --only E` passes both builds (window sizing/mouse
+mapping unchanged); full `playtest.py` passes.  Linux WSLg/SDL2 interactive
+window scaling/fullscreen/focus/F12 was not re-run in this worktree (the
+existing `linux_window_smoke.py` flow remains for the default window path and
+the SDL2 changes are shared by Windows/Linux); physical audio playback is not
+involved in this host-only batch.

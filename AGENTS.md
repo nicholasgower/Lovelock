@@ -42,6 +42,8 @@ pcrecomp tools with `py -3.14`.
 py -3.14 tools/lift_simearth.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
+py -3.14 tools\host_options_test.py
+py -3.14 tools\host_options_test.py --window
 py -3.14 tools\real_window_smoke.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
@@ -153,6 +155,14 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   `SIMEARTH_KEY_SCRIPT="ms:key;..."`, `SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."`,
   `SIMEARTH_SNAP_SCRIPT="ms:name;..."`, `SIMEARTH_SNAP_MS`,
   `SIMEARTH_WATCHDOG`, `SIMEARTH_TRACE`, `SIMEARTH_MEMDUMP`.
+- Host-only QOL (`docs/QOL.md`, `tools/host_options_test.py`): separate
+  read-only host prefs file (`SIMEARTH_PREFS`/`--prefs`, never `SIMEARTH.CFG`
+  or game dir), `--help`/`--version`, `--scale 1|2|3|fit`,
+  `--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen, F12
+  `work/screenshot_NNN.bmp`, focus-loss key/mouse release, and forwarding of
+  `--volume`/`--mute`/`--save-backups` to `SIMEARTH_VOLUME`/`SIMEARTH_MUTE`/
+  `SIMEARTH_SAVE_BACKUPS` before runtime/audio init.  Default behavior remains
+  the authentic 2x/1x windowed path.
 - Interactive window: SDL2 backend (`SIMEARTH_USE_SDL2`, verified with MSYS2
   gcc + Ninja and Linux/WSL2 builds) and Win32 GDI fallback for MSVC;
   `SIMEARTH_HEADLESS=1` keeps the console/BMP path used by smoke tests.
