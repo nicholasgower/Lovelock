@@ -140,6 +140,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
 | `SIMEARTH_MEMDUMP` | set to 1 to dump `work/mem.bin` on exit |
+| `SIMEARTH_SAVE_BACKUPS` | host backups of existing cwd `.pla` saves before guest overwrite (default enabled; set to `0` to disable) |
+| `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand) |
 
 Quick automated checks:
 
@@ -154,6 +156,7 @@ py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
+py -3.14 tools\save_backup_test.py   # automatic cwd .pla backup before overwrite
 py -3.14 tools\audio_test.py
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\conformance.py run --scenario all   # Windows + DOSBox 0.74-3
