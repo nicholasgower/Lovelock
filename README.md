@@ -37,9 +37,12 @@ Alternate display modes V (VGA 640x480), Lores EGA
 HCEGAIA copies and are not full gameplay playthroughs.  Verified builds: MSVC
 Release, CMake VS generator, MSYS2 gcc + SDL2, and WSL2 Ubuntu 24.04 SDL2/no-SDL2
 builds (headless smoke; WSLg X11/Wayland windows and PulseAudio/dummy/headless
-audio runs; `tools/linux_window_smoke.py` full X11 splash/Help/New Planet/
-setup/simulation/Quit-Discard and WM_DELETE_WINDOW flow with screenshots and
-PulseAudio `RDPSink.monitor` capture of non-silent PC-speaker PCM).  Audio
+audio runs; `tools/linux_window_smoke.py` 8/8 X11 scenarios covering
+splash/Help/New Planet/setup/simulation/Quit-Discard, WM_DELETE_WINDOW,
+host CLI/prefs/keymap/enhancement flags, Save-with-typing complete `.pla` +
+Load, resized coordinate mapping, keymap/focus-loss input release,
+mute-focus/guest-trace, screenshots and PulseAudio `RDPSink.monitor` capture
+of non-silent PC-speaker PCM).  Audio
 output is synthesized through winmm waveOut on Windows or an SDL2 audio
 callback on non-Windows SDL2 builds (silent stub without SDL2): Sound Mode I
 uses the internal PC-speaker square wave, and Sound Modes A/B (AdLib/OPL2 FM),
@@ -107,6 +110,14 @@ python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$G
 python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
 python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
   --game-dir "$GAME" --only flow --capture-audio --verbose
+# host CLI/prefs/keymap/enhancement checks, Save/Load/resize, and real X11
+# prefs/keymap/mute-focus/guest-trace windows (default order runs all 8:
+# flow,modal_close,audio,host,save,load,resize,qol; F11/fullscreen stays
+# Windows-validated because rootless WSLg Xwayland drops fullscreen)
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir "$GAME" --only host,qol --verbose
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir "$GAME" --only save,load,resize --verbose
 
 # 3. Run
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
@@ -369,7 +380,9 @@ SimEarthRecomp/
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite
     mode_window_smoke.py   interactive display-mode window size/resize/input test
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
-                           PulseAudio monitor PC-speaker capture/measurement
+                           host CLI/prefs/keymap/enhancement, Save/Load/resize,
+                           mute-focus/guest-trace + PulseAudio monitor PC-speaker
+                           capture/measurement (8 scenarios)
     test_lift_tables.py    unit check for overlay jump-table discovery
     save_format.py         read-only .pla/.pcx validator/inspector (+ selftest)
   scripts/

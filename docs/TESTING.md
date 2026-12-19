@@ -65,7 +65,7 @@ Latest results:
 | difftest16 entry slice | 146/146 (instruction, vector) pairs agree |
 | Linux/WSL2 SDL2 + no-SDL2 smoke | both `SMOKE OK`, 0 misses (details below) |
 | Linux/WSL2 WSLg windowed/audio | X11 + Wayland windows, real PulseAudio driver, 0 misses (details below) |
-| Linux/WSL2 WSLg interactive smoke (`tools/linux_window_smoke.py`) | 3/3 scenarios pass (`flow` 12 checks, `modal_close` 4 checks, `audio`): full splash/Help/File->New Planet/copy-protection/setup/simulation/Quit-Discard and WM_DELETE_WINDOW paths with XSendEvent+XTEST, screenshots, 0 misses; PulseAudio monitor capture non-silent peak 4500/RMS 4500 active, 9 tone runs in flow capture (details below) |
+| Linux/WSL2 WSLg interactive smoke (`tools/linux_window_smoke.py`) | 8/8 scenarios pass (`flow` 12 checks, `modal_close` 4 checks, `audio`, `host` 23 checks, `save` 18 checks, `load` 9 checks, `resize` 14 checks, `qol` 7 checks): full splash/Help/File->New Planet/copy-protection/setup/simulation/Quit-Discard and WM_DELETE_WINDOW paths with XSendEvent+XTEST, screenshots, 0 misses; PulseAudio monitor capture non-silent peak 4500/RMS 4500 active, 9 tone runs in flow capture; follow-up covers host CLI/prefs/keymap/enhancement flags, Save-with-typing complete 40,987-byte `.pla` + Load resume, real X11 resize coordinate mapping/zero-delay click, keymap remap/focus-loss input release, mute-focus and guest-trace (details below) |
 
 Smoke check details: the deterministic script sends Enter leave the splash and
 clicks a bottom category tab; it asserts boot banner, mode 10h, overlay 0,
@@ -843,12 +843,91 @@ Limits of this Linux/WSLg validation:
   keyboard injection does not reach clients; keyboard events use XSendEvent
   as before.  Physical keyboard focus / Windows-hosted click into WSLg was
   not automated.
-- The Linux interactive scenario covers splash/Help dismissal, File -> New
+- The original interactive scenarios cover splash/Help dismissal, File -> New
   Planet copy-protection Continue, setup choices (Easy/Random/Geologic),
   Begin/intro, running simulation advancement, File -> Quit -> Discard exit
-  0 and WM_DELETE_WINDOW close during copy-protection.  Save-with-typing,
-  Load Planet, window resizing and title-bar close-button click remain
-  covered by the Windows `tools/real_window_smoke.py`, not yet ported to X11.
+  0 and WM_DELETE_WINDOW close during copy-protection.  The follow-up section
+  below ports Save-with-typing, Load Planet, window resizing and the host
+  QOL/keymap/enhancement windows to X11; title-bar close-button click remains
+  covered by the Windows `tools/real_window_smoke.py` (rootless WSLg Xwayland
+  has no window-manager decorations to click).
+
+## Linux/WSL2 WSLg QOL/keymap/enhancement, Save/Load and resize validation (2026-12-18)
+
+Follow-up on the same WSL2 Ubuntu 24.04.5 WSLg host (gcc 13.3.0, CMake 3.28.3,
+Ninja, libsdl2-dev 2.30.0, WSLg 1.0.79, PulseAudio 17.0-25 `RDPSink` /
+`RDPSink.monitor`).  Worktree used for this run:
+`/mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslgqol` (branch
+`agent/wslg-qol-validation`, baseline `53850a7`).  Sources were lifted on the
+Windows side with `py -3.14 tools/lift_simearth.py` (1,552 functions, 0 lift
+errors, 4 unresolved dynamic far stubs, 78 overlay thunks) and built in WSL:
+
+```bash
+cd /mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslgqol
+cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
+cmake --build build/wsl-sdl -j 24
+cmake -S . -B build/wsl-nosdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=OFF
+cmake --build build/wsl-nosdl -j 24
+
+GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
+python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir "$GAME" --only host --verbose
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir "$GAME" --only save,load,resize --verbose
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+  --game-dir "$GAME" --only qol --verbose
+```
+
+`tools/linux_window_smoke.py` now adds five Linux scenarios while preserving
+`flow`, `modal_close`, `audio` and the existing CLI (`--only`, `--verbose`,
+`--capture-audio`, `--time-scale`, `--watchdog`, `--game-dir`, `--exe`,
+`--no-images`; default runs all eight scenarios in order
+`flow,modal_close,audio,host,save,load,resize,qol`):
+
+| Check | Result |
+|---|---|
+| SDL2 smoke | `SMOKE OK`, exit 3 (watchdog), 640x350, 13 colours, nonblack 5413, 0 misses |
+| no-SDL2 smoke | `SMOKE OK`, exit 3 (watchdog), 640x350, 13 colours, nonblack 5409, 0 misses |
+| default full interactive script | `PASS flow (12 checks)`, `PASS modal_close (4 checks)`, `PASS audio`, `PASS host (23 checks)`, `PASS save (18 checks)`, `PASS load (9 checks)`, `PASS resize (14 checks)`, `PASS qol (7 checks)`, `summary: 8/8 scenarios passed`; 0 misses, no unhandled INT/DOS/port/CRT/watchdog errors |
+| `host` (headless Linux CLI/prefs/keymap/enhance checks) | 23 checks: `--help` lists `--prefs`/`--keymap`/`--enhance`/`--scale`/`--volume` and `--version` prints `SimEarthRecomp ...`, both exit 0 without game files; invalid `--scale 9`, missing `--keymap` file and prefs `enhance = bogus` exit 2 with the expected diagnostics before boot; default boot logs `[HOST] prefs=- scale=auto fullscreen=0 volume=unset mute=unset save_backups=unset`, `[HOST] keymap=- entries=0`, no `[ENH]`, 0 misses; prefs-only (`scale=1 volume=33 mute=on save_backups=on enhance=guest-trace`) logs the prefs path/values and `[ENH] enabled features=guest-trace`; environment `SIMEARTH_VOLUME=44 SIMEARTH_MUTE=0 SIMEARTH_SAVE_BACKUPS=0 SIMEARTH_KEYMAP=<1-entry map> SIMEARTH_ENHANCE=mute-focus` overrides prefs; CLI `--scale 2 --volume 70 --mute --save-backups --keymap <2-entry map> --enhance guest-trace,mute-focus` overrides env/prefs; `--no-enhance` beats `SIMEARTH_ENHANCE=guest-trace` with no `[ENH]`; prefs `game_dir` fallback boots without `--game-dir`/`SIMEARTH_DIR` |
+| `save` | Real X11 flow on fresh cwd: File -> Save Planet dialog diff 2872; click name field + XSendEvent typed `test` (`[IRQ09] make scan=14 ascii=74` x2, `scan=12 ascii=65`, `scan=1F ascii=73`; typed capture diff 14) -> Save creates complete `test.pla` 40,987 bytes in process cwd (`[DOS] create 'C:\\test.pla' -> ok`), absent from game dir; `Saved correctly` modal diff 2570 -> Continue -> simulation diff 806; File -> Quit confirmation diff 2221 -> Discard clean guest exit 0, `[COPYPROT] auto-answer`, 0 misses |
+| `load` | Copies the save scenario's `test.pla` into a fresh cwd, File -> Load Planet copy-protection dialog diff 1189 -> Continue -> file list diff 2754 -> row + Load opens `TEST.pla` (`[COPYPROT] auto-answer`, `mode=0 -> ok`), loaded planet screen diff 4551; restored early-time "Creation of the oceans..." event popup dismissed by click (diff 1610) then loaded simulation advances (diff 3369), `WM_DELETE_WINDOW` clean exit 0, 0 misses; game dir unchanged |
+| `resize` | X11 window `XResizeWindow` sizes verified by XGetGeometry/capture dims: 1280x700 -> 480x263 (File -> New Planet via mapped XTEST drag, dialog diff 167) -> 960x525 during copy-protection modal loop (dialog capture 14 colours/4995 nonblack; zero-delay press+release Continue click diff 2733) -> 520x285 (Easy/Random/Geologic diffs 3/580/1, Begin dialog diff 636, simulation diff 800), `WM_DELETE_WINDOW` clean exit 0, 0 misses |
+| `qol` | Real X11 `--prefs` (`scale=1 volume=27 mute=off save_backups=off`) window is 640x350 and logs the prefs path/values; F12 writes `work/screenshot_001.bmp` (640x350 valid BMP, 5 colours/3199 nonblack at splash, `[VIDEO] snapshot ...`), no guest scan 58 leakage, no `[ENH]`; `--keymap` (`Z=1E61 X=1F53`) logs `[HOST] keymap=... entries=2`, real Z tap logs `[HOST] keymap host=2C ax=1E61` + guest `[IRQ09] make scan=1E ascii=61`/break and no guest scan 2C; unmapped real `t` delivers `make scan=14 ascii=74`; holding remapped Z + XTEST mouse button then synthetic FocusOut logs `[HOST] focus-lost release mouse buttons=0x1` with exactly one focus-loss guest break (SDL2 may synthesize key-up before FOCUS_LOST so `[HOST] focus-lost release keys=1` is not required) and 2 makes/2 breaks total after late key-up; `--enhance mute-focus` logs exactly one `focus=lost muted=1 saved=0` + `focus=gained muted=0` unmuted and `saved=1`/`gained muted=1` with prior `--mute`, summary `features=mute-focus`, no `[ENH] guest`; `--enhance guest-trace` logs `enabled features=guest-trace`, `[ENH] guest id=mz_entry`/`overlay_manager_init`, `fire hook=guest-trace:mz_entry`, real X11 Enter IRQ09, summary `features=guest-trace` + `[ENH] events` counters on clean `WM_DELETE_WINDOW` exit 0 |
+
+Notes and limits from this Linux/WSLg follow-up:
+
+- No `src/main.c`/platform runtime bug was found or needed changing for this
+  validation; default behavior is unchanged.  The harness itself gained two
+  WSLg robustness measures: it moves a window with a negative root origin to a
+  positive coordinate and sends a warm-up XTEST pointer motion pair because the
+  first synthetic motion after a cold WSLg/Xwayland start can be dropped.
+  `linux_window_smoke.py` now also supports `XResizeWindow`, synthetic X
+  `FocusIn`/`FocusOut`, split key make/break, and text typing through
+  `XSendEvent` (`SDL2` resolves the printable key through its pending-key
+  fallback, and typed filename capture changes visibly).
+- Focus-loss behavior is driven with synthetic X `FocusIn`/`FocusOut` because
+  rootless WSLg Xwayland has no window manager/X input focus; this exercises the
+  SDL2 event path and guest/audio state (as on Windows there is no real OS focus
+  switch).  In the keymap focus-loss run SDL2 synthesized the held key's key-up
+  before `SDL_WINDOWEVENT_FOCUS_LOST`, so the guest still received the expected
+  single break while the host-level `release keys=1` trace was not emitted; the
+  scenario asserts the guest break count and the mouse-button release trace.
+- **Fullscreen/F11/Alt+Enter is not validated under WSLg X11**: a probe with
+  `--fullscreen` or synthetic F11 logs `[HOST] fullscreen=1` and then drops the
+  X connection (`X connection to :0 broken (explicit kill or server shutdown)`);
+  WSLg restarts Xwayland at 640x480 root geometry and windows can get negative
+  root origins until `wsl --shutdown`.  This is a rootless-WSLg-Xwayland/SDL2
+  desktop-fullscreen limitation (SDL's no-WM fullscreen path), not a guest logic
+  bug; fullscreen style/size and Alt+Enter/F11/F12 behavior remain covered by
+  the Windows `host_options_test.py --window` checks on Win32 GDI and SDL2.
+- Physical Linux desktop/GPU/audio hardware, native Wayland input and macOS
+  remain unvalidated; WSLg display/audio are virtual Xwayland/RDP/PulseAudio
+  transports on a Windows host.  Save/Load/resize are now exercised on WSLg
+  X11, while Windows remains the only real-OS title-bar close-button check.
 
 ## Host-only QOL options (2026-12-18)
 
@@ -915,8 +994,10 @@ this worktree showed a pre-existing `options_toggles` checkbox-arrow failure
 load-flaky scenarios that passed on rerun.  Limits: prefs file is read-only (no
 auto-save of window geometry/last dir), F12 writes BMP only (no PNG),
 mute-on-focus-loss is opt-in via `--enhance mute-focus` (default behavior
-unchanged), and Linux WSLg interactive window testing was not re-run in this
-worktree.
+unchanged); the Linux WSLg follow-up section above later re-ran the
+interactive window checks including the new host/prefs/keymap/enhancement
+scenarios (8/8 `linux_window_smoke.py` scenarios), though WSLg F11/fullscreen
+remains a rootless-Xwayland limitation and physical Linux/macOS are unverified.
 
 
 ## Keyboard layout and host key remap (2026-12-18)
@@ -1024,10 +1105,12 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   window and back traces one `focus=lost muted=1 saved=0`/`focus=gained
   muted=0` pair, or `saved=1`/`focus=gained muted=1` with prior `--mute`;
   `--enhance guest-trace` with real Enter and summary on close; default window
-  emits no `[ENH]`) in addition to the runtime_selftest audio-stub tests.
-  Linux WSLg window runs were not re-executed for this layer.  `audio.pcm` is
-  exposed as an API helper but not wired into `audio_fill` (audio.c stays
-  standalone-linkable for `tools/audio_test.py`).
+  emits no `[ENH]`) in addition to the runtime_selftest audio-stub tests; the
+  Linux WSLg follow-up section above also re-executed real X11 `mute-focus`
+  (synthetic FocusIn/Out) and `guest-trace` window checks via
+  `linux_window_smoke.py --only qol`, with default-off runs emitting no
+  `[ENH]`.  `audio.pcm` is exposed as an API helper but not wired into
+  `audio_fill` (audio.c stays standalone-linkable for `tools/audio_test.py`).
 
 ## pcrecomp upstream findings
 

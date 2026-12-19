@@ -134,8 +134,9 @@ Still open (honest remaining work toward full exit gates):
 
 - [ ] Physical Linux desktop/GPU/audio hardware validation and macOS runtime
   validation (WSL2 headless, WSLg X11/Wayland + PulseAudio monitor capture and
-  dummy SDL2 drivers validated; native Wayland input, Linux Save/Load/resize
-  and physical playback listening not done).
+  dummy SDL2 drivers validated; WSLg X11 Save/Load/resize, host CLI/prefs/
+  keymap/enhancement checks now scripted; native Wayland input, WSLg
+  fullscreen/F11 and physical playback listening not done).
 - [ ] Alternate display modes: HAL smoke-tested for E/V/e/M/m/H/T/2/C/L and
   interactive window/input coverage for E/V/e/M/m/H with temporary
   `--substitute` resources on both Windows builds; reference install lacks
@@ -591,9 +592,10 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
 
 - [ ] **Portability:** build and run on Windows (primary) and Linux/macOS via
   SDL2 + CMake; remove/guard Windows-only bits; document per-platform setup.
-  (Windows MSVC/SDL2 and Linux/WSL2 SDL2/no-SDL2 builds plus WSLg X11/Wayland
-  and PulseAudio monitor capture are verified; physical Linux desktop/audio
-  hardware and macOS remain unvalidated.)
+  (Windows MSVC/SDL2 and Linux/WSL2 SDL2/no-SDL2 builds plus WSLg X11/Wayland,
+  PulseAudio monitor capture, and Linux X11 Save/Load/resize/QOL interactive
+  scenarios are verified; physical Linux desktop/audio hardware, WSLg
+  fullscreen/F11 and macOS remain unvalidated.)
 - [ ] **Quality of life (after conformance is locked):** scaling/filter options
   (integer/sharp-bilinear/CRT via `runtime/present` or SDL2 shaders), borderless
   fullscreen, volume/mixer, optional speed toggle, better error messages.

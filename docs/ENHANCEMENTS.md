@@ -271,8 +271,25 @@ while the default window run emits no `[ENH]` lines.  All tests are game-free
 where possible; only the scripted boot/window cases require the user-supplied
 game files.  The MSYS2 gcc + CMake/Ninja SDL2 build also compiles
 `enhancements.c` and passes default smoke, enhanced smoke and the 17-case
-`enhancements_test.py`; Linux WSLg interactive runs were not repeated for this
-layer (the same SDL2 source path is shared).
+`enhancements_test.py`.
+
+Linux/WSLg follow-up (`tools/linux_window_smoke.py`, `host` 23 checks and `qol`
+7 checks, all 8 scenarios passing on WSL2 Ubuntu 24.04 SDL2): `host` validates
+CLI > env > prefs enhancement selection (prefs `enhance = guest-trace`, env
+`SIMEARTH_ENHANCE=mute-focus`, CLI `--enhance guest-trace,mute-focus`,
+`--no-enhance` override, invalid prefs/CLI rejected before boot) headlessly;
+`qol` drives real X11 windows for `--enhance mute-focus` (synthetic X
+`FocusIn`/`FocusOut` because rootless WSLg Xwayland has no OS focus/WM;
+exactly one `focus=lost muted=1 saved=0`/`focus=gained muted=0` pair unmuted,
+`saved=1`/`gained muted=1` with prior `--mute`, `[ENH] summary
+features=mute-focus`, no guest hooks) and `--enhance guest-trace` (enabled,
+named `mz_entry`/`overlay_manager_init` guest entries, `[ENH] fire
+hook=guest-trace:mz_entry`, real X11 `XSendEvent` Enter `[IRQ09]`, summary and
+`[ENH] events` counters on clean `WM_DELETE_WINDOW` exit 0).  Default-off
+Linux `qol`/`flow` runs emit no `[ENH]` lines.  Fullscreen/F11 is not
+validated on WSLg X11 (rootless Xwayland drops the X connection on SDL desktop
+fullscreen), and physical Linux/macOS rendering remains unverified; see
+`docs/TESTING.md`.
 
 Intentional limits:
 
