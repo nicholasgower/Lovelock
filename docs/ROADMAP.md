@@ -146,13 +146,14 @@ Still open (honest remaining work toward full exit gates):
 - [ ] Public CI cannot lift/build/smoke without user-supplied game files; local
   fresh-clone verification is documented instead.
 - [ ] Long-term enhancement readiness (Phase 6.1, partial): semantic
-  symbol/data catalog (`analysis/semantic_symbols.toml`, 100 curated functions
-  + 40 data/global entries + 22 host hooks), module map (`docs/MODULES.md`),
+  symbol/data catalog (`analysis/semantic_symbols.toml`, 105 curated functions
+  + 60 data/global entries + 22 host hooks), module map (`docs/MODULES.md`),
   symbol checker (`tools/check_symbols.py` with save-contract/docs-ref drift
   checks), guest ABI/save contract and generated symbol metadata
   (`recomp_symbols.h/.c` emitted by `tools/lift_simearth.py` and used by
-  runtime16.c) landed; save/load/snapshot functions, planet parameter block
-  and load-time mirrors are documented; the opt-in hook layer
+  runtime16.c) landed; save/load/snapshot functions, planet parameter block,
+  load-time mirrors, 128x64/64x32 grid geometry, DGROUP:0D16 map-layer mapping,
+  PRNG/status fields and view-title table are documented; the opt-in hook layer
   (`src/recomp/enhancements.c/.h`, `docs/ENHANCEMENTS.md`) and pilot features
   (`guest-trace`, `mute-focus`) are implemented.  Remaining work: deeper
   chunk/grid/climate/biology/civ layouts and broader doc/test-count drift
@@ -572,7 +573,7 @@ boundaries but there is no stable named extension API.  Complete these steps
 after Phase 5 conformance is locked and before building larger QoL features.
 
 **Prep status (2026-12-18):** the curated tracked catalog
-`analysis/semantic_symbols.toml` (100 functions, 40 data/global entries, 22 host
+`analysis/semantic_symbols.toml` (105 functions, 60 data/global entries, 22 host
 hook points, 11 modules; validated by `tools/check_symbols.py` against generated
 dispatch/prototypes and `analysis/lift_report.txt`), the feature map
 `docs/MODULES.md`, the Guest ABI/save contract docs/validator, and lift symbol
@@ -585,10 +586,13 @@ with `--selftest` negative drift cases) and the default-off extension layer
 generated-metadata guest-function hooks, override/skip support via
 `RECOMP_ENTER`, CLI/env/prefs selection, telemetry and `docs/ENHANCEMENTS.md`)
 plus pilot features (`guest-trace`, `mute-focus`) are landed.  The catalog
-curates 100 documented high-value functions/data (including save/load/snapshot
+curates 105 functions and 60 data/global entries (including save/load/snapshot
 writer/reader/PCX functions, `.pla` header/table/planet parameter block and
-derived mirrors); most scalar/grid/climate/biology/civ/UI layouts remain open
-for follow-up semantic catalog work, along with broader drift checks.
+derived mirrors, primary/byte/coarse grid geometry with DGROUP:0D16 map-layer
+mapping, PRNG state, status counters and view-title table); physical identities
+of coarse layers, remaining scalar/flag chunks and deeper climate/biology/civ/UI
+layouts remain open for follow-up semantic catalog work, along with broader
+drift checks.
 
 - [ ] **Semantic symbol/data catalog (partial):** tracked curated metadata
   `analysis/semantic_symbols.toml` + `tools/check_symbols.py` landed (names,
@@ -615,12 +619,16 @@ for follow-up semantic catalog work, along with broader drift checks.
   memory ownership, runtime boundaries, safe update points, and the
   `.pla`/`.pcx` save/snapshot contract in `docs/GUEST_ABI.md` and
   `docs/SAVE_FORMAT.md`; save/load/snapshot functions, header/table anchors,
-  planet parameter block (`3B2D:FF97`) and load-time derived mirrors (chunks
-  82/83) are documented from lifted code and concrete saves; read-only
-  validator `tools/save_format.py` (with `--selftest`, `--fields`,
-  `--dump-chunk` and derived-relation warnings) checks concrete saves/snapshots.
-  Remaining unclassified scalar/grid chunk fields and full state layouts are
-  explicitly marked unknown for follow-up semantic catalog work.
+  planet parameter block (`3B2D:FF97`), load-time derived mirrors (chunks
+  82/83), 128x64 primary/byte grid geometry, seven 64x32 coarse layers with
+  DGROUP:0D16 map-layer mapping, sea-level threshold (chunk 39), PRNG state
+  (chunk 11), graph view table and Population/BioMass/status-slot tables
+  (chunks 54/56/36/37/49) are documented from lifted code and concrete saves;
+  read-only validator `tools/save_format.py` (with `--selftest`, `--fields`,
+  `--dump-chunk`, grid/layout contract checks and derived-relation warnings)
+  checks concrete saves/snapshots.  Remaining unclassified scalar/flag chunks,
+  physical coarse-layer identities and full state layouts are explicitly marked
+  unknown for follow-up semantic catalog work.
 - [x] **Opt-in hook layer:** host-owned `src/recomp/enhancements.c/.h`
   extension API with named typed hooks for DOS/file operations, BIOS/video
   (INT 10h/mode/present), input (keyboard/mouse/INT 16h/33h/focus), audio

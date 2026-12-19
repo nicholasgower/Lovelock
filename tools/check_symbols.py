@@ -845,6 +845,70 @@ def check_save_contract(catalog: dict) -> tuple[list[str], dict]:
         eq("save_chunk_table size", table_entry.get("size"), len(table) * 8)
         eq("save_chunk_table count", table_entry.get("count"), len(table))
 
+    # Verified grid/layout/state contract (save_format.py constants).
+    pg = sf.PRIMARY_GRID
+    bg = sf.CELL_BYTE_GRID
+    cg = sf.COARSE_GRID
+    eq("primary_grid_chunk", contract.get("primary_grid_chunk"), pg["chunk"])
+    eq("primary_grid_width", contract.get("primary_grid_width"), pg["width"])
+    eq("primary_grid_height", contract.get("primary_grid_height"), pg["height"])
+    eq("cell_byte_grid_chunk", contract.get("cell_byte_grid_chunk"), bg["chunk"])
+    eq("cell_byte_grid_width", contract.get("cell_byte_grid_width"), bg["width"])
+    eq("cell_byte_grid_height", contract.get("cell_byte_grid_height"), bg["height"])
+    eq("coarse_grid_chunks", contract.get("coarse_grid_chunks"), list(sf.COARSE_GRID_CHUNKS))
+    eq("coarse_grid_width", contract.get("coarse_grid_width"), cg["width"])
+    eq("coarse_grid_height", contract.get("coarse_grid_height"), cg["height"])
+    eq("map_layer_selector_segment", contract.get("map_layer_selector_segment"), sf.MAP_LAYER_SELECTOR["segment"])
+    eq("map_layer_selector_offset", contract.get("map_layer_selector_offset"), sf.MAP_LAYER_SELECTOR["offset"])
+    eq("map_layer_chunk_map", contract.get("map_layer_chunk_map"),
+       {str(k): v for k, v in sf.MAP_LAYER_CHUNKS.items()})
+    eq("map_hide_ocean_offset", contract.get("map_hide_ocean_offset"), sf.MAP_HIDE_OCEAN["offset"])
+    eq("sea_level_word_offset", contract.get("sea_level_word_offset"), sf.SEA_LEVEL_WORD["offset"])
+    eq("graph_view_index_offset", contract.get("graph_view_index_offset"), sf.GRAPH_VIEW_INDEX["offset"])
+    eq("graph_view_table_offset", contract.get("graph_view_table_offset"), sf.GRAPH_VIEW_TABLE["offset"])
+    eq("graph_view_table_count", contract.get("graph_view_table_count"), sf.GRAPH_VIEW_TABLE["count"])
+    eq("prng_state_offset", contract.get("prng_state_offset"), sf.PRNG_STATE["offset"])
+    eq("prng_state_words", contract.get("prng_state_words"), sf.PRNG_STATE["words"])
+    eq("population_counter_offset", contract.get("population_counter_offset"), sf.POPULATION_COUNTER["offset"])
+    eq("biomass_counter_offset", contract.get("biomass_counter_offset"), sf.BIOMASS_COUNTER["offset"])
+
+    layout = {c["id"]: c for c in sf._layout(table)}
+
+    def check_data_addr(did: str, seg: int, off: int, size: int) -> None:
+        nonlocal checks
+        entry = data_by_id.get(did)
+        if entry is None:
+            err(f"save contract drift: catalog missing data entry '{did}'")
+            return
+        eq(f"{did} linear", entry.get("linear"), seg * 16 + off)
+        eq(f"{did} segment", entry.get("segment"), seg)
+        eq(f"{did} offset", entry.get("offset"), off)
+        eq(f"{did} size", entry.get("size"), size)
+
+    c1, c2 = layout[pg["chunk"]], layout[bg["chunk"]]
+    check_data_addr("planet_primary_cell_grid", c1["seg"], c1["off"], c1["size"])
+    check_data_addr("planet_cell_byte_grid", c2["seg"], c2["off"], c2["size"])
+    for cid in sf.COARSE_GRID_CHUNKS:
+        c = layout[cid]
+        check_data_addr(f"planet_coarse_grid_{c['off']:04x}", c["seg"], c["off"], c["size"])
+    check_data_addr("map_layer_selector_word", sf.MAP_LAYER_SELECTOR["segment"],
+                    sf.MAP_LAYER_SELECTOR["offset"], 2)
+    check_data_addr("map_hide_ocean_flag", sf.MAP_HIDE_OCEAN["segment"],
+                    sf.MAP_HIDE_OCEAN["offset"], 2)
+    check_data_addr("sea_level_word", sf.SEA_LEVEL_WORD["segment"],
+                    sf.SEA_LEVEL_WORD["offset"], 2)
+    check_data_addr("graph_view_index_word", sf.GRAPH_VIEW_INDEX["segment"],
+                    sf.GRAPH_VIEW_INDEX["offset"], 2)
+    check_data_addr("graph_view_title_table", sf.GRAPH_VIEW_TABLE["segment"],
+                    sf.GRAPH_VIEW_TABLE["offset"],
+                    sf.GRAPH_VIEW_TABLE["count"] * sf.GRAPH_VIEW_TABLE["stride"])
+    check_data_addr("prng_state", sf.PRNG_STATE["segment"], sf.PRNG_STATE["offset"],
+                    sf.PRNG_STATE["words"] * 2)
+    check_data_addr("population_counter", sf.POPULATION_COUNTER["segment"],
+                    sf.POPULATION_COUNTER["offset"], sf.POPULATION_COUNTER["size"])
+    check_data_addr("biomass_counter", sf.BIOMASS_COUNTER["segment"],
+                    sf.BIOMASS_COUNTER["offset"], sf.BIOMASS_COUNTER["size"])
+
     return errors, {"save_contract_checks": checks}
 
 
@@ -925,6 +989,27 @@ table_record_bytes = 8
 zero_length_chunk_ids = [32]
 writer_function = "mz_entry"
 loader_function = "mz_entry"
+primary_grid_chunk = 1
+primary_grid_width = 128
+primary_grid_height = 64
+cell_byte_grid_chunk = 2
+cell_byte_grid_width = 128
+cell_byte_grid_height = 64
+coarse_grid_chunks = [3, 4, 5, 6, 7, 8, 9]
+coarse_grid_width = 64
+coarse_grid_height = 32
+map_layer_selector_segment = 0x5169
+map_layer_selector_offset = 0x0D16
+map_layer_chunk_map = { 1 = 7, 2 = 8, 3 = 9, 4 = 4, 5 = 3, 6 = 5 }
+map_hide_ocean_offset = 0x0D14
+sea_level_word_offset = 0x0ACE
+graph_view_index_offset = 0x0D2C
+graph_view_table_offset = 0x19D6
+graph_view_table_count = 12
+prng_state_offset = 0x0AB4
+prng_state_words = 5
+population_counter_offset = 0x05E4
+biomass_counter_offset = 0x05FC
 
 [meta]
 catalog_date = "2026-12-18"
@@ -1040,6 +1125,265 @@ size = 0x320
 count = 100
 stride = 8
 purpose = "Synthetic save chunk table."
+confidence = "high"
+evidence = ["selftest"]
+
+[[data]]
+id = "planet_primary_cell_grid"
+name = "planet_primary_cell_grid"
+module = "startup"
+kind = "grid"
+linear = 0x3B98D
+segment = 0x3B2D
+offset = 0x06BD
+size = 16384
+count = 8192
+stride = 2
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "planet_cell_byte_grid"
+name = "planet_cell_byte_grid"
+module = "startup"
+kind = "grid"
+linear = 0x471D8
+segment = 0x3B2D
+offset = 0xBF08
+size = 8192
+count = 8192
+stride = 1
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "planet_coarse_grid_4ec2"
+name = "planet_coarse_grid_4ec2"
+module = "startup"
+kind = "grid"
+linear = 0x40192
+segment = 0x3B2D
+offset = 0x4EC2
+size = 2048
+count = 2048
+stride = 1
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "planet_coarse_grid_df08"
+name = "planet_coarse_grid_df08"
+module = "startup"
+kind = "grid"
+linear = 0x491D8
+segment = 0x3B2D
+offset = 0xDF08
+size = 2048
+count = 2048
+stride = 1
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "planet_coarse_grid_6ee1"
+name = "planet_coarse_grid_6ee1"
+module = "startup"
+kind = "grid"
+linear = 0x421B1
+segment = 0x3B2D
+offset = 0x6EE1
+size = 2048
+count = 2048
+stride = 1
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "planet_coarse_grid_b706"
+name = "planet_coarse_grid_b706"
+module = "startup"
+kind = "grid"
+linear = 0x469D6
+segment = 0x3B2D
+offset = 0xB706
+size = 2048
+count = 2048
+stride = 1
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "planet_coarse_grid_56c2"
+name = "planet_coarse_grid_56c2"
+module = "startup"
+kind = "grid"
+linear = 0x40992
+segment = 0x3B2D
+offset = 0x56C2
+size = 2048
+count = 2048
+stride = 1
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "planet_coarse_grid_46c2"
+name = "planet_coarse_grid_46c2"
+module = "startup"
+kind = "grid"
+linear = 0x3F992
+segment = 0x3B2D
+offset = 0x46C2
+size = 2048
+count = 2048
+stride = 1
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "planet_coarse_grid_f4eb"
+name = "planet_coarse_grid_f4eb"
+module = "startup"
+kind = "grid"
+linear = 0x4A7BB
+segment = 0x3B2D
+offset = 0xF4EB
+size = 2048
+count = 2048
+stride = 1
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "map_layer_selector_word"
+name = "map_layer_selector_word"
+module = "startup"
+kind = "word"
+linear = 0x523A6
+segment = 0x5169
+offset = 0x0D16
+size = 2
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "map_hide_ocean_flag"
+name = "map_hide_ocean_flag"
+module = "startup"
+kind = "word"
+linear = 0x523A4
+segment = 0x5169
+offset = 0x0D14
+size = 2
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "sea_level_word"
+name = "sea_level_word"
+module = "startup"
+kind = "word"
+linear = 0x5215E
+segment = 0x5169
+offset = 0x0ACE
+size = 2
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "graph_view_index_word"
+name = "graph_view_index_word"
+module = "startup"
+kind = "word"
+linear = 0x523BC
+segment = 0x5169
+offset = 0x0D2C
+size = 2
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "graph_view_title_table"
+name = "graph_view_title_table"
+module = "startup"
+kind = "table"
+linear = 0x53066
+segment = 0x5169
+offset = 0x19D6
+size = 48
+count = 12
+stride = 4
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "prng_state"
+name = "prng_state"
+module = "startup"
+kind = "array"
+linear = 0x52144
+segment = 0x5169
+offset = 0x0AB4
+size = 10
+count = 5
+stride = 2
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "population_counter"
+name = "population_counter"
+module = "startup"
+kind = "dword"
+linear = 0x3B8B4
+segment = 0x3B2D
+offset = 0x05E4
+size = 4
+purpose = "Synthetic data entry."
+confidence = "high"
+evidence = ["selftest"]
+
+
+[[data]]
+id = "biomass_counter"
+name = "biomass_counter"
+module = "startup"
+kind = "dword"
+linear = 0x3B8CC
+segment = 0x3B2D
+offset = 0x05FC
+size = 4
+purpose = "Synthetic data entry."
 confidence = "high"
 evidence = ["selftest"]
 
@@ -1238,6 +1582,16 @@ def run_selftest() -> int:
         errs, _ = check_save_contract(bad)
         expect("save_contract_missing_data",
                any("save_chunk_table" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["save_format"]["map_layer_chunk_map"] = {1: 7}
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_map_layer_drift",
+               any("map_layer_chunk_map" in e for e in errs), f"errs={errs}")
+        bad = copy.deepcopy(base_cat)
+        bad["data"] = [d for d in bad["data"] if d.get("id") != "population_counter"]
+        errs, _ = check_save_contract(bad)
+        expect("save_contract_missing_population_data",
+               any("population_counter" in e for e in errs), f"errs={errs}")
 
         # 13-14. Docs reference drift checks (synthetic doc in temp dir).
         docroot = Path(td) / "doc_root"

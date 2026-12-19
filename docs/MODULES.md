@@ -329,8 +329,8 @@ intro and menus are verified in [PLAYTEST.md](PLAYTEST.md) and
 | `snapshot_write_four_pcx` | `ovl25_2E70C` | MAP.OVL 25, `2E55:01BC` / `0x2E70C` | Four-file snapshot: probes/collision checks, a..d quadrant loop calling `ovl25_2F000` | `observe_only` |
 | `snapshot_pcx_writer` | `ovl25_2F000` | MAP.OVL 25, `2E55:0AB0` / `0x2F000` | PCX writer core: header/palette, EGA plane reads via `fn_266B4`/`fn_26756`, scanline RLE | `observe_only` |
 | `pcx_rle_encode` | `ovl25_2E8E5` | MAP.OVL 25, `2E55:0395` / `0x2E8E5` | Internal PCX RLE scanline encoder (runs up to 63; returns encoded length) | `internal_helper` |
-| `snapshot_map_function_2e977` | `ovl25_2E977` | MAP.OVL 25, `2E55:0427` / `0x2E977` | MAP.OVL snapshot/PCX-path function with embedded switch jump table | `observe_only` |
-| `snapshot_map_tail_2e9f3` | `ovl25_2E9F3` | MAP.OVL 25, `0x2E9F3` | Tail/switch arm after jump table; fixes snapshot misses/R6000 failures | `internal_helper` |
+| `snapshot_map_function_2e977` | `ovl25_2E977` | MAP.OVL 25, `2E55:0427` / `0x2E977` | MAP.OVL coarse-layer color decoder (switch on `DGROUP:0D16` to chunks 7/8/9/4/3/5; catalog name `map_layer_color_decode_2e977`) | `observe_only` |
+| `snapshot_map_tail_2e9f3` | `ovl25_2E9F3` | MAP.OVL 25, `0x2E9F3` | Fallback/tail arm for D16 outside 1..6 in the coarse-layer decoder (catalog name `map_layer_color_decode_tail_2e9f3`) | `internal_helper` |
 | `far_strrchr` | `fn_26212` | `2444:1DD2` / `0x26212` | Far `strrchr` helper reached on Save As OVERWRITE-No path | `internal_helper` |
 | `dos_delete_wrapper` | `fn_26666` | `2444:2226` / `0x26666` | INT 21h `AH=41h` delete wrapper used by snapshot collision handling | `observe_only` |
 | `dos_find_dta_wrapper` | `fn_26676` | `2444:2236` / `0x26676` | Find-first/next + DTA wrapper for `.PLA` listing | `observe_only` |
@@ -359,9 +359,11 @@ intro and menus are verified in [PLAYTEST.md](PLAYTEST.md) and
   are scripted in `snapshot_edges`.  Snapshot dialog/one/four/PCX/RLE functions
   are listed above.
 
-Remaining open questions in this area are the semantic meanings of most
-individual scalar/grid chunks beyond the verified planet parameter block and
-mirrors; see `[[open_questions]]` `save_chunk_field_semantics` in the catalog.
+Grid structure (including chunk 4 refresh by `ovl27_31C18`), map-layer
+selection, status counters and PRNG state are now
+documented (see section 2.11 and [SAVE_FORMAT.md](SAVE_FORMAT.md)); remaining
+open questions are the physical meaning of individual coarse layers and most
+scalar/flag chunks (catalog `[[open_questions]]` `save_chunk_field_semantics`).
 
 ### 2.10 Simulation timer ticks and scenarios (`simulation`)
 
@@ -375,6 +377,7 @@ mirrors; see `[[open_questions]]` `save_chunk_field_semantics` in the catalog.
 | `scenario_arm_ovl23_2ec56` | `ovl23_2EC56` | SIM.OVL 23, `0x2EC56` | Scenario init/switch arm | `internal_helper` |
 | `scenario_arm_ovl23_2ec6f` | `ovl23_2EC6F` | SIM.OVL 23, `0x2EC6F` | Scenario init/switch arm | `internal_helper` |
 | `scenario_arm_ovl23_2ec87` | `ovl23_2EC87` | SIM.OVL 23, `0x2EC87` | Scenario init/switch arm | `internal_helper` |
+| `prng_next_06ea1` | `fn_06EA1` | `068B:05F1` / `0x06EA1` | Bounded random helper mutating the 5-word PRNG state (`prng_state` / chunk 11) | `observe_only` |
 | `game_old_int08_vector` | data | `1692:011D` / `0x16A3D` dword | Old timer vector chained by `fn_16F10` | data |
 | `game_timer_ticks` | data | `1692:0121` / `0x16A41` word | Unconditional tick counter | data |
 | `game_timer_enable_flag` | data | `1692:0126` / `0x16A46` byte | Bit0 gates `0127/0129` increment | data |
@@ -411,6 +414,30 @@ document the call tree and state globals in a future `docs/GUEST_ABI.md`.
 | `planet_param_permille_mirror` | data | `3B2D:EC61` (`0x49F31`) 5 words | Derived per-mille weights of words 35..39; save chunk 83 | data |
 | `scenario_selector_word` | data | `5169:0ABE` (`0x5214E`) word | Scenario/scene selector (chunk 23; Random=1, Mars=6 observed) | data |
 | `world_dirty_flag` | data | `5169:138E` (`0x52A1E`) byte | Unsaved-planet flag (runtime-only; cleared on save/new planet) | data |
+| `scenario_grid_reset_2eb49` | `ovl23_2EB49` | SIM.OVL 23, `2E55:05F9` / `0x2EB49` | Scenario/planet grid initializer: clears primary/byte/coarse arrays and slot tables, fills latitude-like bands | `observe_only` |
+| `map_layer_mode_handler` | `fn_063DF` | `054B:0F2F` / `0x063DF` | Map command handler: toggles `DGROUP:0D14` hide-ocean, maps command IDs `0x10..0x15` to `DGROUP:0D16` modes 1..6 | `observe_only` |
+| `graph_view_title_setter` | `fn_08888` | `0862:0268` / `0x08888` | Stores graph view index `DGROUP:0D2C`, copies title from `DGROUP:19D6` table into `3B2D:FF65` | `observe_only` |
+| `status_panel_render_128c1` | `fn_128C1` | `1239:0531` / `0x128C1` | Status panel text renderer (BioMass/Population/tech/life labels and cached values) | `observe_only` |
+| `planet_primary_cell_grid` | data | `3B2D:06BD` (`0x3B98D`) 8192 words | Primary 128x64 per-cell word grid (chunk 1) | data |
+| `planet_cell_byte_grid` | data | `3B2D:BF08` (`0x471D8`) 8192 B | 128x64 per-cell byte grid (chunk 2) | data |
+| `planet_coarse_grid_4ec2` | data | `3B2D:4EC2` (`0x40192`) 2048 B | 64x32 coarse layer (chunk 3), D16 mode 5 | data |
+| `planet_coarse_grid_df08` | data | `3B2D:DF08` (`0x491D8`) 2048 B | 64x32 coarse derived terrain layer (chunk 4), D16 mode 4 | data |
+| `planet_coarse_grid_6ee1` | data | `3B2D:6EE1` (`0x421B1`) 2048 B | 64x32 coarse layer (chunk 5), D16 mode 6 | data |
+| `planet_coarse_grid_b706` | data | `3B2D:B706` (`0x469D6`) 2048 B | 64x32 coarse layer (chunk 6), map/tool helper state | data |
+| `planet_coarse_grid_56c2` | data | `3B2D:56C2` (`0x40992`) 2048 B | 64x32 coarse layered band grid (chunk 7), D16 mode 1 | data |
+| `planet_coarse_grid_46c2` | data | `3B2D:46C2` (`0x3F992`) 2048 B | 64x32 coarse layered band grid (chunk 8), D16 mode 2 | data |
+| `planet_coarse_grid_f4eb` | data | `3B2D:F4EB` (`0x4A7BB`) 2048 B | 64x32 coarse layer (chunk 9), D16 mode 3 | data |
+| `map_layer_selector_word` | data | `5169:0D16` (`0x523A6`) word | Current MAP.OVL coarse-layer mode 1..6 (runtime UI state) | data |
+| `map_hide_ocean_flag` | data | `5169:0D14` (`0x523A4`) word | Hide-ocean toggle (runtime UI state) | data |
+| `sea_level_word` | data | `5169:0ACE` (`0x5215E`) word | Sea-level/elevation threshold (chunk 39) | data |
+| `graph_view_index_word` | data | `5169:0D2C` (`0x523BC`) word | Current graph/view index 0..11 (runtime UI state) | data |
+| `graph_view_title_table` | data | `5169:19D6` (`0x53066`) 12x4 B | Far-pointer table of view titles (Terrain Map ... Life) | data |
+| `prng_state` | data | `5169:0AB4` (`0x52144`) 5 words | PRNG state mutated by `fn_06EA1` (chunk 11) | data |
+| `population_counter` | data | `3B2D:05E4` (`0x3B8B4`) dword | Population status counter (chunk 54), printed by `fn_128C1` | data |
+| `biomass_counter` | data | `3B2D:05FC` (`0x3B8CC`) dword | BioMass status counter (chunk 56), printed by `fn_128C1` | data |
+| `status_slot_table_0694` | data | `3B2D:0694` (`0x3B964`) 16 words | Scenario-reset slot table (chunk 36) | data |
+| `grouped_table_0460` | data | `3B2D:0460` (`0x3B730`) 40 words | Scenario-reset 16x5 grouped table (chunk 37) | data |
+| `slot_dword_array_05c8` | data | `3B2D:05C8` (`0x3B898`) 6 dwords | Scenario-reset 32-bit slot array read by fn_10DFC (chunk 49) | data |
 
 Detailed layout tables, source->destination transforms and the verified
 derived-array equations are in [GUEST_ABI.md](GUEST_ABI.md) section 2A and
@@ -490,13 +517,17 @@ Host hook notes:
 Catalog `[[open_questions]]` entries mirror these:
 
 1. **Save chunk field semantics (writer/loader isolated):** the main
-   save/load/snapshot functions, header/table layout, planet parameter block
-   and derived mirrors are documented; meanings of most scalar/grid chunks
-   (chunks 1..9, 11, 24-81, 84-99) remain unclassified and must be preserved
-   byte-for-byte.
+   save/load/snapshot functions, header/table layout, planet parameter block,
+   derived mirrors, primary/byte/coarse grid geometry + D16 layer mapping,
+   sea-level threshold, PRNG state and Population/BioMass/status-slot tables are
+   documented; physical identities of the coarse layers and most scalar/flag
+   chunks (11, 24-31, 33-35, 40-48, 50-53, 55, 57-62, 84-99) remain
+   unclassified and must be preserved byte-for-byte.
 2. **Planet/UI/save in-memory layout (partial):** the 3B2D/4B2D/DGROUP segment
-   roles, save anchors and parameter mirrors are mapped; full climate/biology/
-   civ structs, grid array semantics and UI widget state remain open.
+   roles, save anchors, parameter mirrors, 128x64 and 64x32 grid indexing,
+   DGROUP:0D14/0D16/0D2C display state and view-title table are mapped; full
+   climate/biology/civ structs, per-cell bitfield meanings and UI widget state
+   remain open.
 3. **UI/scenario seed mapping**: exact semantics and arm-to-scenario mapping
    for remaining address-only seeds (`0BCC4`, `023CE`, `0D989..0D99B`,
    `2EC56/2EC6F/2EC87`, etc.) before naming them; `new_planet_start_flow` is
@@ -524,8 +555,9 @@ manager/thunks/descriptors, config/CLI, DOS/CRT helpers, virtual IVT/BDA and
 game timer/keyboard globals, display drivers and video HAL, keyboard/mouse/cursor,
 all four audio timer ISRs plus init/probe helpers and sound globals, copy
 protection/New Planet/UI helpers, save/load/snapshot writers/readers/helpers,
-planet parameter block and load-time mirror globals, and simulation timer/
-scenario arms.  It deliberately leaves speculative blanket naming of the
+planet parameter block and load-time mirror globals, grid/layer geometry,
+map-layer selector, PRNG state, status counters and simulation timer/scenario
+arms.  It deliberately leaves speculative blanket naming of the
 remaining ~1,400 lifted functions (especially GLOBE.OVL and most SIM.OVL/
 MAP.OVL internals) and unclassified save chunk fields to evidence-driven
 follow-up.

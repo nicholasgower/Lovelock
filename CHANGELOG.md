@@ -4,6 +4,18 @@
 
 ### Added
 
+- **Deep save/state layout catalog (Phase 6.1):** expanded
+  `analysis/semantic_symbols.toml` to 105 functions and 60 data/global entries
+  (165 emitted symbols, 11 modules) with verified 128x64 primary/byte grids,
+  seven 64x32 coarse layers and `DGROUP:0D16` map-layer mapping, sea-level
+  threshold (`DGROUP:0ACE`), 5-word PRNG state (chunk 11), Population/BioMass
+  counters (chunks 54/56), status-slot tables (chunks 36/37/49), graph view
+  index/title table (`DGROUP:0D2C`/`19D6`), plus map-layer handler,
+  graph-view setter, PRNG, status-panel and scenario-grid-reset entries.
+  Updated `docs/SAVE_FORMAT.md`, `docs/GUEST_ABI.md` and `docs/MODULES.md`;
+  `tools/save_format.py` and `tools/check_symbols.py` now cross-check grid/
+  layout contracts (`--selftest` 19 cases, `save_format` layout drift check);
+  remaining coarse-layer physical identities and scalar/flag chunks stay open.
 - **Opt-in enhancement/hook layer (Phase 6.1):** new default-off
   `src/recomp/enhancements.c/.h` with named typed hooks at DOS/file,
   BIOS/video/INT 10h/mode/present, input/keyboard/mouse/INT 16h/33h/focus,

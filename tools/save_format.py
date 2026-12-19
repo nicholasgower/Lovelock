@@ -72,20 +72,115 @@ CHUNKS: tuple[tuple[int, int, int, int], ...] = (
     (0x5169, 0x0D04, 1, 4), (0x5169, 0x0D08, 1, 1), (0x4B2D, 0x1F2B, 1, 2), (0x3B2D, 0xE731, 576, 2),
 )
 
+# Verified grid/state geometry and selector contracts (see docs/SAVE_FORMAT.md
+# section 3 and docs/GUEST_ABI.md section 2A).  These constants are cross-checked
+# against analysis/semantic_symbols.toml by tools/check_symbols.py.
+PRIMARY_GRID = {
+    "chunk": 1,
+    "width": 128,
+    "height": 64,
+    "count": 8192,
+    "elem_size": 2,
+    "index": "row * 64 + col (row 0..127, col 0..63)",
+}
+CELL_BYTE_GRID = {
+    "chunk": 2,
+    "width": 128,
+    "height": 64,
+    "count": 8192,
+    "elem_size": 1,
+    "index": "row * 64 + col (row 0..127, col 0..63)",
+}
+COARSE_GRID_CHUNKS: tuple[int, ...] = (3, 4, 5, 6, 7, 8, 9)
+COARSE_GRID = {
+    "width": 64,
+    "height": 32,
+    "count": 2048,
+    "elem_size": 1,
+    "index": "(row >> 1) * 32 + (col >> 1)",
+}
+# DGROUP:0D16 selects the rendered coarse map layer (1..6) in MAP.OVL
+# ovl25_2E977 / fn_05CA7 / fn_06022; 0 or >6 uses the generic terrain path.
+MAP_LAYER_SELECTOR = {"segment": 0x5169, "offset": 0x0D16}
+MAP_LAYER_CHUNKS: dict[int, int] = {1: 7, 2: 8, 3: 9, 4: 4, 5: 3, 6: 5}
+MAP_HIDE_OCEAN = {"segment": 0x5169, "offset": 0x0D14}
+SEA_LEVEL_WORD = {"segment": 0x5169, "offset": 0x0ACE, "chunk": 39}
+GRAPH_VIEW_INDEX = {"segment": 0x5169, "offset": 0x0D2C}
+GRAPH_VIEW_TABLE = {"segment": 0x5169, "offset": 0x19D6, "count": 12, "stride": 4}
+PRNG_STATE = {"segment": 0x5169, "offset": 0x0AB4, "words": 5, "chunk": 11}
+POPULATION_COUNTER = {"segment": 0x3B2D, "offset": 0x05E4, "size": 4, "chunk": 54}
+BIOMASS_COUNTER = {"segment": 0x3B2D, "offset": 0x05FC, "size": 4, "chunk": 56}
+
 # Verified chunk roles (see docs/SAVE_FORMAT.md and docs/GUEST_ABI.md).
 # Chunks not listed here are intentionally unclassified: only their source
 # address/count/elem_size and any concrete-save observations are documented.
 CHUNK_ROLES: dict[int, str] = {
     0: "128-byte header template: name at +0x02..+0x17, CITYMCRP signature at +0x41",
+    1: "primary 128x64 per-cell word grid (8192 words; low 5 bits value, high-byte flags used by map/scenario code)",
+    2: "128x64 per-cell byte grid (8192 bytes; cleared by scenario grid reset; read/written by map/tool helpers; exact semantics open)",
+    3: "64x32 coarse byte layer at 3B2D:4EC2 (MAP.OVL D16 layer 5; initialized by scenario grid reset)",
+    4: "64x32 coarse byte layer at 3B2D:DF08 (MAP.OVL D16 layer 4; derived from chunk 1 and sea-level word via ovl27_31C18)",
+    5: "64x32 coarse byte layer at 3B2D:6EE1 (MAP.OVL D16 layer 6; low-nibble categories with high-nibble mask in renderer)",
+    6: "64x32 coarse byte layer at 3B2D:B706 (cleared by scenario grid reset; read/written by map/tool helpers; exact semantics open)",
+    7: "64x32 coarse byte layer at 3B2D:56C2 (MAP.OVL D16 layer 1; scenario grid reset fills latitude-like bands)",
+    8: "64x32 coarse byte layer at 3B2D:46C2 (MAP.OVL D16 layer 2; scenario grid reset fills latitude-like bands)",
+    9: "64x32 coarse byte layer at 3B2D:F4EB (MAP.OVL D16 layer 3; cleared by scenario grid reset)",
     10: "40-word planet parameter block (3B2D:FF97..FFE6); feeds fn_159B9 runtime mirrors",
+    11: "5-word PRNG state (5169:0AB4..0ABD) mutated/read by random helper fn_06EA1",
     12: "byte (3B2D:5EC6) cleared to 0 by load reader and new-planet setup",
     23: "scenario selector word (5169:0ABE; Random World=1, Mars=6 observed; full enum unknown)",
     32: "zero-length table record (count=2, elem_size=0); occupies no file bytes",
+    33: "status/UI helper word (5169:0AC8; read in fn_128C1 status panel path; exact semantics open)",
+    35: "status/UI helper word (5169:0ACA; read in fn_128C1 status panel path; exact semantics open)",
+    36: "16-word slot table (3B2D:0694) reset to 0..4 per slot by scenario reset; incremented by map tool helpers",
+    37: "40-word grouped table (3B2D:0460) zeroed in 16x5 groups by scenario reset; exact semantics open",
+    39: "sea-level threshold word (5169:0ACE) compared with chunk 1 height in terrain derive/render code",
+    49: "6-dword slot array (3B2D:05C8) reset by scenario init; read as 32-bit values by fn_10DFC; exact meaning open",
+    54: "32-bit Population counter (3B2D:05E4) printed by status panel fn_128C1",
+    56: "32-bit BioMass counter (3B2D:05FC) printed by status panel fn_128C1",
     82: "derived 5-word mirror = 2 * chunk 10 words 30..34 (3B2D:EC6D..EC77)",
     83: "derived 5-word per-mille mirror of chunk 10 words 35..39 (3B2D:EC61..EC6B)",
     93: "dword at 5169:0CF8 written by scenario_state_init fn_03D4C from scenario arg",
     94: "dword at 5169:0CFC written by scenario_state_init fn_03D4C from scenario arg",
 }
+
+
+def check_layout_contract() -> list[str]:
+    """Validate grid/layer/state geometry constants against CHUNKS."""
+    errors: list[str] = []
+    by_id = {c["id"]: c for c in _layout(list(CHUNKS))}
+    pg = PRIMARY_GRID
+    c = by_id.get(pg["chunk"])
+    if (c is None or c["seg"] != 0x3B2D or c["off"] != 0x06BD
+            or c["count"] != pg["count"] or c["elem_size"] != pg["elem_size"]
+            or c["count"] != pg["width"] * pg["height"]):
+        errors.append("PRIMARY_GRID does not match CHUNKS[1] geometry")
+    bg = CELL_BYTE_GRID
+    c = by_id.get(bg["chunk"])
+    if (c is None or c["seg"] != 0x3B2D or c["off"] != 0xBF08
+            or c["count"] != bg["count"] or c["elem_size"] != bg["elem_size"]
+            or c["count"] != bg["width"] * bg["height"]):
+        errors.append("CELL_BYTE_GRID does not match CHUNKS[2] geometry")
+    cg = COARSE_GRID
+    for cid in COARSE_GRID_CHUNKS:
+        c = by_id.get(cid)
+        if (c is None or c["seg"] != 0x3B2D or c["elem_size"] != cg["elem_size"]
+                or c["count"] != cg["count"]
+                or c["count"] != cg["width"] * cg["height"]):
+            errors.append(f"coarse grid chunk {cid} does not match COARSE_GRID geometry")
+    if set(MAP_LAYER_CHUNKS.values()) - set(COARSE_GRID_CHUNKS):
+        errors.append("MAP_LAYER_CHUNKS references a non-coarse chunk")
+    if set(MAP_LAYER_CHUNKS) != {1, 2, 3, 4, 5, 6}:
+        errors.append("MAP_LAYER_CHUNKS keys must be D16 modes 1..6")
+    if by_id[PRNG_STATE["chunk"]]["off"] != PRNG_STATE["offset"] or by_id[PRNG_STATE["chunk"]]["seg"] != PRNG_STATE["segment"]:
+        errors.append("PRNG_STATE does not match chunk 11")
+    if by_id[SEA_LEVEL_WORD["chunk"]]["off"] != SEA_LEVEL_WORD["offset"] or by_id[SEA_LEVEL_WORD["chunk"]]["seg"] != SEA_LEVEL_WORD["segment"]:
+        errors.append("SEA_LEVEL_WORD does not match chunk 39")
+    if by_id[POPULATION_COUNTER["chunk"]]["off"] != POPULATION_COUNTER["offset"] or by_id[POPULATION_COUNTER["chunk"]]["size"] != POPULATION_COUNTER["size"]:
+        errors.append("POPULATION_COUNTER does not match chunk 54")
+    if by_id[BIOMASS_COUNTER["chunk"]]["off"] != BIOMASS_COUNTER["offset"] or by_id[BIOMASS_COUNTER["chunk"]]["size"] != BIOMASS_COUNTER["size"]:
+        errors.append("BIOMASS_COUNTER does not match chunk 56")
+    return errors
 
 
 def check_derived_relations(data: bytes, layout: list[dict]) -> list[dict]:
@@ -425,6 +520,19 @@ def _print_fields() -> None:
     print("Verified derived relations:")
     print("  chunk 82 == 2 * chunk10 words 30..34 (3B2D:FFD3..FFDB)")
     print("  chunk 83 == permille(chunk 10 words 35..39) (3B2D:FFDD..FFE5)")
+    print("Verified grid/layout contracts:")
+    print(f"  primary grid: chunk 1 3B2D:06BD {PRIMARY_GRID['width']}x{PRIMARY_GRID['height']}"
+          f" words, {PRIMARY_GRID['index']}")
+    print(f"  byte grid:    chunk 2 3B2D:BF08 {CELL_BYTE_GRID['width']}x{CELL_BYTE_GRID['height']}"
+          f" bytes, {CELL_BYTE_GRID['index']}")
+    print(f"  coarse grids: chunks {COARSE_GRID_CHUNKS} 3B2D each {COARSE_GRID['width']}x{COARSE_GRID['height']}"
+          f" bytes, {COARSE_GRID['index']}")
+    print("  map-layer selector DGROUP:0D16 modes -> chunk: "
+          + ", ".join(f"{k}->{v}" for k, v in sorted(MAP_LAYER_CHUNKS.items())))
+    print("  sea-level word DGROUP:0ACE (chunk 39); hide-ocean flag DGROUP:0D14; "
+          "graph view index DGROUP:0D2C, titles DGROUP:19D6 x12")
+    print("  PRNG state DGROUP:0AB4 x5 words (chunk 11); "
+          "Population 3B2D:05E4 dword (chunk 54); BioMass 3B2D:05FC dword (chunk 56)")
 
 
 def _print_pcx_report(result: dict) -> None:
@@ -510,7 +618,18 @@ def _selftest() -> int:
     assert not rel_res["derived_relations"][0]["ok"], rel_res["derived_relations"]
     assert any("derived state relation mismatch" in w for w in rel_res["warnings"])
     assert set(CHUNK_ROLES) <= set(range(len(CHUNKS))), "CHUNK_ROLES id out of range"
-    assert set(CHUNK_ROLES) >= {0, 10, 82, 83, 93, 94}
+    assert set(CHUNK_ROLES) >= {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 23,
+                                32, 36, 37, 39, 49, 54, 56, 82, 83, 93, 94}
+    layout_errors = check_layout_contract()
+    assert not layout_errors, layout_errors
+    # Negative selftest for layout contract drift.
+    saved_primary = dict(PRIMARY_GRID)
+    try:
+        PRIMARY_GRID["width"] = 64
+        assert check_layout_contract(), "layout drift not detected"
+    finally:
+        PRIMARY_GRID.clear()
+        PRIMARY_GRID.update(saved_primary)
 
     # Synthetic 512x256 1bpp 4-plane PCX, bpl=64, all zeros (2 x RLE run of 32).
     pcx_hdr = bytearray(128)

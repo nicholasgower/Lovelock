@@ -241,10 +241,11 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   routing/timer/PIT + generated symbol metadata/copy-protection + keymap +
   opt-in enhancement layer hooks/overrides, MSVC cl + MSYS2 gcc, game-free);
   enhancements_test 17 cases; save_format.py --selftest 100 table records/40,987
-  bytes OK (plus verified chunk roles/derived mirror relations); check_symbols.py
-  100/100 functions + 78/78 thunks + 22/22 host symbols + 140 emitted metadata
-  symbols after lift, save-format contract and docs reference drift checks,
-  and `--selftest` 17/17 drift cases; mode_test all cases; audit_repo clean;
+  bytes OK (plus verified chunk roles/derived mirror relations/grid layout
+  contracts); check_symbols.py 105/105 functions + 78/78 thunks + 22/22 host
+  symbols + 165 emitted metadata symbols after lift, save-format contract
+  (120 checks) and docs reference drift checks, and `--selftest` 19/19 drift
+  cases; mode_test all cases; audit_repo clean;
   pcrecomp cpu_selftest
   217/217; difftest16 146/146.
 - Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
@@ -293,10 +294,11 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   function entries/loop back-edges rather than a separate preemptive CPU
   thread (instruction-level latency differs from DOSBox).
 - Semantic docs prep (Phase 6.1 partial): tracked curated catalog
-  `analysis/semantic_symbols.toml` (100 functions + 40 data/global entries +
+  `analysis/semantic_symbols.toml` (105 functions + 60 data/global entries +
   22 host hook points across 11 modules, including save/load/snapshot
-  writer/reader/PCX functions and the planet parameter block/derived mirror
-  globals), `docs/MODULES.md` feature map with calling conventions/safe hook
+  writer/reader/PCX functions, the planet parameter block/derived mirror
+  globals, 128x64/64x32 grid geometry, map-layer selector, PRNG/status fields
+  and view-title table), `docs/MODULES.md` feature map with calling conventions/safe hook
   points/open questions, and `tools/check_symbols.py` which validates every
   catalog function/address against `src/recomp/gen/` dispatch/prototypes and
   `analysis/lift_report.txt`, cross-checks `[save_format]`/data entries against
@@ -309,15 +311,17 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   descriptors and copy-protection identity with unchanged behavior.
   `check_symbols.py` validates emitted metadata and runtime-referenced symbols
   and has game-free `--selftest` negative drift cases (stale catalog/generated
-  output/missing gen/save contract/docs refs, 17 cases).  The opt-in hook layer
+  output/missing gen/save contract/docs refs, 19 cases).  The opt-in hook layer
   (`src/recomp/enhancements.c/.h`, `docs/ENHANCEMENTS.md`) and pilot features
   (`guest-trace`, `mute-focus`) are landed (see above).  Guest ABI and
   `.pla`/`.pcx` save contract are documented in `docs/GUEST_ABI.md` /
-  `docs/SAVE_FORMAT.md` (verified save-state anchors, planet parameter block
-  and load-time mirrors/derived chunks 82/83) with read-only
-  `tools/save_format.py` (`--selftest`, `--pcx`, `--exe`, `--fields`,
-  `--dump-chunk`).  Remaining 6.1 items (deeper chunk/grid/climate/biology/civ
-  layouts and broader doc/test-count drift checks) are open.
+  `docs/SAVE_FORMAT.md` (verified save-state anchors, planet parameter block,
+  load-time mirrors/derived chunks 82/83, primary/byte/coarse grid geometry,
+  DGROUP:0D16 map-layer mapping, PRNG state and Population/BioMass/status
+  tables) with read-only `tools/save_format.py` (`--selftest`, `--pcx`,
+  `--exe`, `--fields`, `--dump-chunk`).  Physical identities of coarse layers
+  and remaining scalar/flag chunks plus deeper climate/biology/civ layouts and
+  broader doc/test-count drift checks remain open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/ENHANCEMENTS.md`,
