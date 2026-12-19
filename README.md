@@ -351,7 +351,8 @@ artifact contents, the release checklist and hosted-CI limitations are in
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
   [docs/PLAYTEST.md](docs/PLAYTEST.md),
   [docs/CONFORMANCE.md](docs/CONFORMANCE.md),
-  [docs/MODULES.md](docs/MODULES.md), [docs/GUEST_ABI.md](docs/GUEST_ABI.md),
+  [docs/MODULES.md](docs/MODULES.md),
+  [docs/MENU_SPEED.md](docs/MENU_SPEED.md), [docs/GUEST_ABI.md](docs/GUEST_ABI.md),
   [docs/SAVE_FORMAT.md](docs/SAVE_FORMAT.md),
   [docs/RECON.md](docs/RECON.md), [docs/ROADMAP.md](docs/ROADMAP.md) and
   [docs/STATUS.md](docs/STATUS.md).
@@ -374,6 +375,7 @@ SimEarthRecomp/
     QOL.md                 host CLI/prefs, scaling/fullscreen, focus/F12 QOL
     AUDIO.md               sound-mode letters, ports, driver ISR audit
     MODULES.md             curated module/feature map, hook safety, open questions
+    MENU_SPEED.md          Speed/date menu, command encoding, timer pacing, Ultra Fast
     STATUS.md              current completion snapshot / open items
     RECON.md               initial binary recon and open questions
     RELEASE.md             release verification, packaging, checklist, CI limits

@@ -221,8 +221,9 @@ not been pushed/publicized).
   unchanged; separator/date commands shifted by one and translated back),
   keeps its check mark in sync, and sets speed code 4 with main-loop delay
   pacing at 1.5 game-timer ticks per step (alternating 1/2-tick gaps) vs Fast's
-  3 ticks (twice Fast), without changing guest audio/input timing.  Detailed
-  map in `docs/MODULES.md`; `speed_dates` verifies ~2x title-clock delta.
+  3 ticks (twice Fast), without changing guest audio/input timing.
+  Detailed reverse-engineering notes are in `docs/MENU_SPEED.md` (summary in
+  `docs/MODULES.md`); `speed_dates` verifies ~2x title-clock delta.
 - Host-only QOL (`docs/QOL.md`, `tools/host_options_test.py`): separate
   generated-on-first-run host prefs file (`SIMEARTH_PREFS`/`--prefs`, never
   `SIMEARTH.CFG` or game dir; missing resolved file gets a default commented
@@ -400,7 +401,8 @@ not been pushed/publicized).
   units/flag semantics and deeper climate/biology/civ layouts remain open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
-  `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/ENHANCEMENTS.md`,
+  `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/MENU_SPEED.md`,
+  `docs/ENHANCEMENTS.md`,
   `docs/QOL.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
   `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
   is the initial first-look (some overlay questions there are superseded by

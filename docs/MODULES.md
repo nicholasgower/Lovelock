@@ -396,7 +396,9 @@ sound mode ISR (`fn_23103` etc.) → old vector saved in `CS:000A` (`fn_16F10`)
 stack `DS:95B2` while updating game state, saving/restoring `SS:SP` at
 `CS:0131/0133`.
 
-**Speed/date controls and host-added Ultra Fast:** the main loop `fn_0D850`
+**Speed/date controls and host-added Ultra Fast:** full reverse-engineering
+notes, memory tables, command ids and host hook details are in
+[MENU_SPEED.md](MENU_SPEED.md).  Summary: the main loop `fn_0D850`
 (`0D85:...`) reads the speed mode word `DGROUP:0D32` (`0` Fast, `1` Moderate,
 `2` Slow, `3` Pause), the pause byte `DGROUP:0D23` (`1` = paused), and the
 timer delay table `DGROUP:1C72` (`03 00 14 00 32 00 50 00 C8 00` = 3, 20, 50,
