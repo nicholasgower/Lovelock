@@ -23,23 +23,26 @@ this layer.
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
+--keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
+                        and prefs keymap; see "Keyboard layout and remapping")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
 ```
 
 `--option=value` is also accepted for the value options (`--scale=fit`,
-`--volume=70`, `--game-dir=...`, `--exe=...`, `--prefs=...`).  Unknown options,
-missing values, non-integer/out-of-range volume, invalid scale, and invalid
-prefs contents print a clear error and exit code 2 **before** booting or
-touching the guest.  Existing `--game-dir`/`--exe` error messages and exit
-codes are preserved.
+`--volume=70`, `--game-dir=...`, `--exe=...`, `--keymap=...`, `--prefs=...`).
+Unknown options, missing values, non-integer/out-of-range volume, invalid
+scale, invalid/missing keymap files, and invalid prefs contents print a clear
+error and exit code 2 **before** booting or touching the guest.  Existing
+`--game-dir`/`--exe` error messages and exit codes are preserved.
 
 ### Precedence
 
 1. explicit CLI option
 2. existing environment variable (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`,
-   `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`)
+   `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
+   `SIMEARTH_KEYMAP`)
 3. host prefs file
 4. built-in default
 
@@ -49,7 +52,9 @@ value; an existing environment value is left untouched when no CLI option is
 given (prefs apply only when the variable is unset).  `SIMEARTH_VOLUME`,
 `SIMEARTH_MUTE` and `SIMEARTH_SAVE_BACKUPS` are exported **before**
 `cpu_init`/`sim_load_image`/`platform_ui_init`/`audio_init` so the audio and DOS
-file layers consume the final values after merge.
+file layers consume the final values after merge.  `--keymap` > non-empty
+`SIMEARTH_KEYMAP` > prefs `keymap`; an empty `SIMEARTH_KEYMAP` is treated as
+unset, while an explicitly given empty `--keymap` value fails.
 
 ## Host prefs file
 
@@ -75,6 +80,7 @@ volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
+keymap = C:\path\to\keys.map     # optional host key remap file (see below)
 ```
 
 Blank lines and `#`/`;` comments are ignored; UTF-8 BOM, CRLF/LF and optional
@@ -82,6 +88,93 @@ single/double quotes around values are handled.  `game_dir` is a safe read-only
 fallback; this batch does **not** auto-save `last game dir` or window geometry
 into the prefs file (edit it by hand, or add automation later with explicit
 opt-in).
+
+## Keyboard layout handling and host key remapping
+
+Real OS keyboard input now composes the guest BIOS AX word as
+`set1_scan << 8 | cp437_ascii` from two consistent pieces:
+
+- the **physical** IBM PC set-1 make code for the key position (Windows
+  `WM_KEYDOWN` `lParam` scan code with `MapVirtualKey` fallback; SDL2
+  `SDL_Scancode` USB-HID usage mapped through `src/recomp/keymap.h`), so
+  guest hotkey scan-code tables do not move when the host layout changes;
+- the **translated text** from the host keyboard layout, Shift, Caps Lock and
+  AltGr state (`WM_CHAR`/`WM_SYSCHAR` on Win32, `SDL_TEXTINPUT` UTF-8 on
+  SDL2), converted from Unicode to the DOS CP437 byte the 1990 game renders.
+
+Modifier keys (left/right Shift, Ctrl, Alt, Caps/Num/Scroll Lock) are
+forwarded as guest make/break edges so BDA `0040:0417` shift flags stay
+accurate.  Alt is deferred until a non-host-shortcut key uses the chord, so
+Alt+Enter still never leaks Alt or Enter to the guest while guest Alt+letter
+chords still see Alt before the letter.  A key's make waits briefly for the
+character event while the release still uses the same physical scan; dead
+keys (`WM_DEADCHAR`) do not emit a spurious guest press.  Focus loss cancels a
+pending make and releases every held make (including remapped keys and two
+host keys mapped to the same guest scan) with a matching break edge.
+
+Win32 and SDL2 use the same pure helper table in `src/recomp/keymap.h`:
+
+- ASCII printable characters map unchanged; CP437 Latin-1 accented letters and
+  symbols map to their CP437 bytes (e.g. `é` -> `82`, `ü` -> `81`, `ß` -> `E1`,
+  `É` -> `90`, `ñ` -> `A4`, `Ç` -> `80`);
+- common typographic quotes/dashes fold to ASCII; Latin-1 letters missing from
+  CP437 fold to their base ASCII letter; other printable/combining or unknown
+  code points map to `?` / are ignored;
+- F1-F10/F11/F12/Alt+Enter host shortcuts, fullscreen and screenshot handling
+  are unchanged; F11/F12/Alt+Enter are still swallowed before translation.
+
+### Optional remap file
+
+Default with no remap configured is unchanged.  A read-only text keymap file
+can be selected with `--keymap FILE`, `SIMEARTH_KEYMAP=FILE`, or prefs
+`keymap = FILE` (precedence above).  It maps a **physical host key** to a
+guest AX word for real window input only; scripted `SIMEARTH_KEYS` /
+`SIMEARTH_KEY_SCRIPT` hex AX tokens bypass the keymap and behave exactly as
+before.
+
+Format: one `host = guest` entry per line (same `#`/`;` full-line comment,
+blank-line, UTF-8 BOM and CRLF/LF handling as prefs); up to 128 unique host
+keys, last duplicate wins.
+
+```ini
+# SimEarthRecomp host key remap (real window input only)
+# host physical A -> guest Enter (1C scan, 0D ascii)
+A = 1C0D
+# explicit hex scan -> scan:ascii
+0x2C = 1C:0D
+# named host key -> guest AX word
+F1 = 3B00
+# host digit name 9 -> guest Space
+9 = 3920
+```
+
+Comments must be on their own line (like the host prefs file); inline comments
+after a value are not stripped.
+
+- **Host key**: a key name (`A`..`Z`, `0`..`9`, `SPACE`, `ENTER`/`RETURN`,
+  `ESC`/`ESCAPE`, `TAB`, `BACKSPACE`/`BKSP`, `UP`, `DOWN`, `LEFT`, `RIGHT`,
+  `HOME`, `END`, `PGUP`, `PGDN`, `INSERT`/`INS`, `DELETE`/`DEL`, `F1`..`F10`,
+  `CAPS`/`CAPSLOCK`, `NUMLOCK`, `SCROLLLOCK`, `LSHIFT`/`SHIFT`/`RSHIFT`,
+  `LCTRL`/`CTRL`/`RCTRL`, `LALT`/`ALT`/`RALT`) or a physical PC set-1 scan code
+  written `0xNN` or as two hex digits (`2C`, `0A`).  Single letters always mean
+  the letter key, so use `0x0A` (not `A`) for scan code 0x0A.
+- **Guest AX word**: hex `SSAA` (1-4 hex digits, optional `0x`, e.g. `1C0D` or
+  `0x1C0D`), `SS:AA` with scan and ASCII bytes, or a bare `SS` scan (1-2 hex
+  digits <= `0x7F`, ASCII 0), matching scripted-key token rules.  Scan must be
+  `01..7F` (make code; break bit 7 is not allowed) and ASCII `00..FF`.
+- **Errors**: a missing/unreadable file or invalid host key/guest word/scan,
+  missing `=`, overlong line, or >128 entries prints
+  `error: <path>:<line>: ...` and exits 2 **before** booting.  An empty file is
+  valid (0 entries).  A relative path is resolved from the process cwd; the
+  file is never written or resolved inside the game directory specially.
+- Remaps apply to real Win32/SDL2 input for both make and matching release;
+  host shortcuts (Alt+Enter, F11, F12) are still intercepted by physical key
+  before the remap table.  Scripted input and headless tests ignore the map.
+
+Trace lines (with `SIMEARTH_TRACE=1`): `[HOST] keymap=<path|-> entries=N`
+(always printed with the host settings line), `[HOST] keymap host=NN ax=SSAA`
+when a real key hits a remap entry, and `[HOST] key pending scan=NN ascii=AA
+id=...` for translated printable keys.
 
 ## Window scaling and fullscreen
 
@@ -135,7 +228,8 @@ On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
 Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] focus-lost release
 keys=N`, `[HOST] focus-lost release mouse buttons=0xM`, `[HOST] mouse button
 ...`, `[HOST] fullscreen=...`, `[HOST] prefs=... scale=... fullscreen=...
-volume=... mute=... save_backups=...`.
+volume=... mute=... save_backups=...`, `[HOST] keymap=... entries=...`,
+`[HOST] keymap host=... ax=...`, `[HOST] key pending scan=... ascii=...`.
 
 ## F12 host screenshot
 
@@ -156,19 +250,28 @@ PNG output is not implemented (the existing snapshot API is BMP).
 invalid CLI/prefs values exit nonzero before boot; default headless behavior
 (scale auto, windowed, env unset, smoke boot); prefs parsing and CLI > env >
 prefs precedence; env forwarding of all three SIMEARTH_* preferences;
-`SIMEARTH_PREFS`/`--prefs` override; read-only prefs `game_dir` fallback.
-`--window` additionally drives real Win32 GDI and SDL2 windows on the
-interactive Windows desktop: startup `--scale 1/3/fit`, `--fullscreen`,
-Alt+Enter/F11 toggle + style/client restore + no guest leakage, F12 BMP
-screenshot, and real focus-switch key/mouse release.
+`SIMEARTH_PREFS`/`--prefs` override; read-only prefs `game_dir` fallback;
+keymap `--keymap`/`SIMEARTH_KEYMAP`/prefs precedence, valid map loading,
+invalid/missing map rejection before boot, and scripted hex-AX delivery
+remaining unaffected by a host keymap.  Pure host scan/Unicode-CP437/remap
+parser helper tests live in `tools/runtime_selftest.c` (keymap.h).  `--window`
+additionally drives real Win32 GDI and SDL2 windows on the interactive Windows
+desktop: startup `--scale 1/3/fit`, `--fullscreen`, Alt+Enter/F11 toggle +
+style/client restore + no guest leakage, F12 BMP screenshot, and real
+focus-switch key/mouse release.
 
 Verified in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
-builds): `host_options_test.py` 33/33 headless cases + 38/38 with `--window`
-on both builds; `smoke_test.py` passes both builds with 0 misses and 13-colour
-640x350 snapshot; focused `error_config_test.py` CLI/resource error cases pass;
-`mode_window_smoke.py --only E` passes both builds (window sizing/mouse
-mapping unchanged); full `playtest.py` passes.  Linux WSLg/SDL2 interactive
-window scaling/fullscreen/focus/F12 was not re-run in this worktree (the
-existing `linux_window_smoke.py` flow remains for the default window path and
-the SDL2 changes are shared by Windows/Linux); physical audio playback is not
-involved in this host-only batch.
+builds): `host_options_test.py` 48/48 headless cases + 53/53 with `--window`
+on both builds; `runtime_selftest.py` 622 checks (including keymap helpers);
+`smoke_test.py` passes both builds with 0 misses and 13-colour 640x350
+snapshot; `playtest.py --only keyboard_events,int09_async` passes.  Real
+Windows/SDL2 ad-hoc input checks verify Shift+1 -> guest `02:21` (`!`),
+Shift+A -> `1E:41` (`A`), and a keymap `A = 1C0D` remap -> guest Enter with a
+matching break; physical non-US layouts were not available on this host (the
+non-US/pre-shift paths are covered by helper tests).  The full parallel
+`playtest.py` run in this worktree had a pre-existing `options_toggles`
+checkbox-arrow failure (reproduced with the unmodified baseline `build/`
+executable too) plus two load-flaky scenarios that passed on rerun; scripted
+keyboard tests were unaffected.  Linux WSLg/SDL2 interactive window testing
+was not re-run in this worktree; physical audio playback is not involved in
+this host-only batch.

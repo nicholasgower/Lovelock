@@ -46,7 +46,7 @@ Latest results:
 | Playtest (`tools/playtest.py`) | 28 scenarios, 0 failures in ~87-91 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
-| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 543 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes SMC 8-bit AND/OR/XOR/NOT/NEG dispatch and flag checks |
+| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 622 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h host scan/Unicode-CP437/remap parser+loader checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch and flag checks |
 | Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only) |
 | Semantic symbol check (`tools/check_symbols.py`) | after lift: 88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 120 emitted metadata symbols validated against `src/recomp/gen` and the lift report; `--selftest` 10/10 drift cases pass |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
@@ -296,10 +296,11 @@ original SimEarth files are needed; the runner verifies the synthetic game
 fixtures are byte-identical afterward.  Small test-only timing hooks (`runtime_test_set_ms`,
 `runtime_test_reset_timing`) exist in `runtime16.c`/`runtime16.h` only under
 `SIMEARTH_SELFTEST`; production builds use the OS clock.  The pure window
-geometry helpers moved to `src/recomp/ui_geometry.h` are shared with `main.c`
-and tested directly without SDL2/Win32 headers.
+geometry helpers (`src/recomp/ui_geometry.h`) and host-key/Unicode-CP437/remap
+helpers (`src/recomp/keymap.h`) are shared with `main.c` and tested directly
+without SDL2/Win32 headers.
 
-The 531 checks cover:
+The 622 checks cover:
 
 - **Low memory / loader:** synthetic minimal MZ load, PSP/env layout, ROM font
   copies at `C0000`/`C1000`/`C2000`, virtual `0x000..0x4FF` bounds, default
@@ -331,6 +332,17 @@ The 531 checks cover:
   user callback dispatch payload/masks via `recomp_enter`, and
   `ui_geometry.h` native 2x/1x client-size fitting plus window-resize pixel
   mapping (edges, centre, degenerate sizes).
+- **Keymap helpers (`keymap.h`):** SDL USB-HID usages -> PC set-1 scans
+  (letters/digits/OEM keys/arrows/F1-F10/modifier left/right), composed guest
+  AX words for shifted and non-US examples (US Shift+1 `02:21`/`!`, Shift+A
+  `1E:41`/`A`, AZERTY physical A -> `1E:71`/`q`, QWERTZ physical Y/Z ->
+  `15:7A`/`2C:79`), UTF-8/Unicode -> CP437 mapping (`é` `82`, `É` `90`, `ü`
+  `81`, `ß` `E1`, `ñ` `A4`, `Ç` `80`, curly quote fold, `€`/unknown `?`,
+  combining mark ignored, controls passed), remap syntax (`A`/`F1`/`9`
+  names, `0xNN`/two-digit scans, `SSAA`, `SS:AA`, bare scan, duplicate last
+  wins, comments/blank lines), UTF-8 BOM + CRLF file loading, missing-file
+  error, and line-numbered diagnostics for bad host keys/guest words/scans/
+  missing `=`/junk.
 - **Video / INT 10h runtime integration:** mode set BDA mode/columns, mode
   query, EGA info, display combo, `AH=11h AL=30h` font pointers/heights/rows
   for modes 03/0D/10/12, runtime port routing into planar GC/map-mask memory
@@ -513,10 +525,13 @@ Remaining real-window limitations: this harness requires an unlocked visible
 Windows desktop, uses the foreground focus helper, and captures from the
 desktop DC (the window is moved by the focus helper to an uncovered area);
 non-Windows/Linux/macOS real-input testing is not included here (WSLg X11/
-Wayland/audio runs above remain the Linux validation).  Save-dialog typing
-covers unshifted lowercase letters only; shifted/punctuation keys, non-US
-keyboard layouts and native per-monitor-DPI-aware window sizing are untested.
-No new dispatch misses were observed; `analysis/lift_misses.txt` is unchanged.
+Wayland/audio runs above remain the Linux validation).  Save-dialog typing in
+`real_window_smoke.py` covers unshifted lowercase letters only; the real Win32
+and SDL2 backends now translate shifted/punctuation and host-layout text into
+CP437 (verified with focused Shift+1/Shift+A/remap checks and helper tests,
+see below), but a physical non-US keyboard layout and native per-monitor-DPI
+window sizing remain unvalidated on hardware here.  No new dispatch misses were
+observed; `analysis/lift_misses.txt` is unchanged.
 
 ### Interactive alternate display modes (2026-12-18)
 
@@ -757,16 +772,21 @@ Limits of this Linux/WSLg validation:
 `tools/host_options_test.py` verifies the host CLI/prefs layer described in
 `docs/QOL.md` without changing guest code or `SIMEARTH.CFG`:
 
-- Headless/CLI (33 cases, no desktop needed): `--help`/`-h` and
+- Headless/CLI (48 cases, no desktop needed): `--help`/`-h` and
   `--version`/`-V` exit 0 without game files or booting; invalid
-  `--scale`/`--volume`/unknown/missing values and malformed host prefs exit 2
-  with a clear message before boot; existing `--game-dir`/`--exe` errors are
-  preserved.  Boot cases check the default `[HOST] ... scale=auto fullscreen=0
-  volume=unset mute=unset save_backups=unset` trace line, headless boot to
-  EGA mode 10h with 0 dispatch misses, CLI `--volume/--mute/--save-backups`
-  forwarding to `SIMEARTH_VOLUME`/`SIMEARTH_MUTE`/`SIMEARTH_SAVE_BACKUPS`,
-  prefs parsing, CLI > environment > prefs precedence, `--prefs` overriding
-  `SIMEARTH_PREFS`, and read-only prefs `game_dir` fallback.
+  `--scale`/`--volume`/`--keymap`/unknown/missing values and malformed host
+  prefs exit 2 with a clear message before boot; existing
+  `--game-dir`/`--exe` errors are preserved.  Boot cases check the default
+  `[HOST] ... scale=auto fullscreen=0 volume=unset mute=unset
+  save_backups=unset` trace line, headless boot to EGA mode 10h with 0
+  dispatch misses, CLI `--volume/--mute/--save-backups` forwarding to
+  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE`/`SIMEARTH_SAVE_BACKUPS`, prefs parsing,
+  CLI > environment > prefs precedence, `--prefs` overriding `SIMEARTH_PREFS`,
+  and read-only prefs `game_dir` fallback.  Keymap cases cover valid map
+  loading/comments/mixed scan names, `[HOST] keymap=... entries=N` trace,
+  default `- entries=0`, prefs/env/CLI precedence, missing file and invalid
+  line diagnostics exiting 2 before boot, and scripted hex-AX delivery
+  (`1c0d,1e61`) staying unchanged even when host A is remapped to Enter.
 - `--window` (5 additional real-window cases, Windows interactive desktop;
   run Win32 and SDL2 builds sequentially to avoid shared-work/focus
   contention): startup `--scale 1` (640x350), `--scale 3` (1920x1050),
@@ -782,15 +802,62 @@ Limits of this Linux/WSLg validation:
   DOS exit 0, 0 misses, no unhandled services/CRT errors/watchdog.
 
 Results in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2):
-`host_options_test.py` 33/33 headless and 38/38 with `--window` on both
+`host_options_test.py` 48/48 headless and 53/53 with `--window` on both
 builds; `smoke_test.py` passes on both builds (0 misses, 13-colour 640x350
-snapshot); focused `error_config_test.py` CLI/resource error cases pass (4/4);
+snapshot); `runtime_selftest.py` passes 622 checks on gcc (keymap helpers
+included); focused `error_config_test.py` CLI/resource error cases pass (4/4);
 `mode_window_smoke.py --only E` passes on both builds (default client
-1280x700, resized mouse mapping, clean exit); `playtest.py` passes.  Limits:
+1280x700, resized mouse mapping, clean exit); relevant scripted keyboard
+playtests (`keyboard_events`, `int09_async`) pass.  A full parallel
+`playtest.py` run in this worktree showed a pre-existing `options_toggles`
+checkbox-arrow failure (reproduced with the unmodified baseline `build/`
+executable) and two load-flaky scenarios that passed on rerun.  Limits:
 prefs file is read-only (no auto-save of window geometry/last dir), F12
 writes BMP only (no PNG), mute-on-focus-loss is not implemented (audio layer
-owned separately), and Linux WSLg interactive window testing was not re-run
-in this worktree.
+owned separately), physical non-US keyboard layouts were not available for
+hardware validation (pure helper tests cover the mapping), and Linux WSLg
+interactive window testing was not re-run in this worktree.
+
+## Keyboard layout and host key remap (2026-12-18)
+
+- **Implementation:** `src/recomp/keymap.h` is a pure header shared by the
+  Win32/SDL2 backends in `src/main.c` and `tools/runtime_selftest.c`:
+  USB-HID usage -> PC set-1 scan table (layout-independent physical positions),
+  UTF-8 first-code-point decode, Unicode -> CP437/guest ASCII table with
+  typographic/Latin fallbacks, and remap file line/file parser/validator
+  (max 128 entries).
+- **Win32 real input:** keydown/keyup use the `lParam` set-1 scan + extended
+  bit (MapVirtualKey fallback) and keep an explicit host-key identity for
+  make/break; printable makes wait for `WM_CHAR`/`WM_SYSCHAR` (layout, Shift,
+  Caps, AltGr text), `WM_DEADCHAR` cancels a dead key, and a pending make is
+  resolved at end-of-poll so navigation/function keys are never delayed past
+  the poll.  Shift/Ctrl/Alt/locks are forwarded as guest modifiers; Alt stays
+  deferred for Alt+Enter/F11/F12 host shortcuts.
+- **SDL2 real input:** `SDL_StartTextInput()` is enabled; physical scan comes
+  from `SDL_Scancode`, printable makes wait for `SDL_TEXTINPUT` UTF-8 ->
+  CP437, fixed keys/navigation/F1-F10/modifiers are immediate, Alt is deferred
+  like Win32, and shortcut keyups are swallowed.  A fallback character from
+  keysym/mod covers synthetic events without text input.
+- **Make/break safety:** held table records host-key identity + guest AX so
+  remapped keys and duplicate guest scans release correctly; focus loss
+  cancels a pending make and emits one break per held make.
+- **Remap config:** `--keymap FILE` > non-empty `SIMEARTH_KEYMAP` > prefs
+  `keymap`; syntax/names/errors are documented in `docs/QOL.md`.
+  `host_options_test.py` keymap checks cover precedence, default trace
+  `keymap=- entries=0`, valid loading, line-numbered invalid/missing-file
+  failures before boot, and scripted AX bypass.
+- **Focused real-backend checks (MSVC Win32 and MSYS2 SDL2 windows):**
+  injected Shift+1 delivered `[IRQ09] make scan=02 ascii=21` (`!`), Shift+A
+  delivered `scan=1E ascii=41` (`A`), plain E delivered `scan=12 ascii=65`,
+  and keymap `A = 1C0D` turned physical A into `scan=1C ascii=0D` with a
+  matching `scan=1C` break; both builds passed `host_options_test.py
+  --window` (Alt+Enter/F11/F12 no-leak, F12 screenshot, focus-loss release).
+- **Limits:** physical non-US hardware/layouts, dead-key composition across
+  IMEs, and macOS/Linux native Wayland input were not validated in this
+  worktree.  Unsupported Unicode code points outside CP437 map to `?` (or are
+  ignored for combining marks); DOS CP437 is the guest character set.  E0
+  extended prefixes are still represented by the existing single-byte scan
+  convention.
 
 ## pcrecomp upstream findings
 

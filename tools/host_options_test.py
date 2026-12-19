@@ -7,7 +7,10 @@ Headless/CLI checks (default, CI-safe without an interactive desktop):
   * default headless behavior is unchanged (2x/auto, windowed, no env changes);
   * host prefs loading, precedence (CLI > env > prefs > default), and env
     forwarding of SIMEARTH_VOLUME / SIMEARTH_MUTE / SIMEARTH_SAVE_BACKUPS;
-  * prefs game_dir fallback is read-only and never touches SIMEARTH.CFG.
+  * prefs game_dir fallback is read-only and never touches SIMEARTH.CFG;
+  * optional host keymap loading (prefs/env/CLI precedence, valid entries,
+    invalid/missing file errors before boot) and scripted hex-AX input
+    delivery remaining unaffected by a host keymap.
 
 Optional --window checks (Windows interactive desktop, Win32 GDI or SDL2):
   * startup --scale 1/3/fit and default 2x client sizes;
@@ -144,7 +147,8 @@ class Suite:
             ("help", ["--help"],
              ["Usage: simearth_recomp", "--scale 1|2|3|fit", "--volume 0..100",
               "SIMEARTH_VOLUME", "SIMEARTH_MUTE", "SIMEARTH_SAVE_BACKUPS",
-              "--prefs", "Alt+Enter", "F11", "F12"], False),
+              "--keymap", "SIMEARTH_KEYMAP", "--prefs", "Alt+Enter", "F11",
+              "F12"], False),
             ("help_short", ["-h"], ["Usage: simearth_recomp"], False),
             ("version", ["--version"], ["SimEarthRecomp 0.3.0"], False),
             ("version_short", ["-V"], ["SimEarthRecomp 0.3.0"], False),
@@ -172,6 +176,8 @@ class Suite:
             ("volume_abc", ["--volume", "abc"], "invalid --volume"),
             ("volume_missing", ["--volume"], "--volume requires a value"),
             ("prefs_empty", ["--prefs", ""], "--prefs requires a file argument"),
+            ("keymap_missing", ["--keymap"], "--keymap requires a file argument"),
+            ("keymap_empty", ["--keymap="], "--keymap requires a file argument"),
             ("unknown", ["--definitely-unknown"], "unknown option"),
             ("fullscreen_value", ["--fullscreen=1"], "unknown option"),
             ("game_dir_missing", ["--game-dir"],
@@ -199,6 +205,7 @@ class Suite:
             "bad_bool": ("mute = maybe\n", "invalid value"),
             "missing_eq": ("scale 2\n", "expected key = value"),
             "unknown_key": ("mystery = 1\n", "unknown key"),
+            "empty_keymap": ("keymap =\n", "invalid value for 'keymap'"),
         }
         for name, (body, needle) in cases.items():
             pf = d / f"{name}.ini"
@@ -214,6 +221,152 @@ class Suite:
             if not self.no_boot(r["text"]):
                 fails.append("invalid prefs booted the game")
             self.check("prefs_" + name, fails)
+
+    def parse_keymap_line(self, text: str) -> dict | None:
+        m = re.search(r"\[HOST\] keymap=(.*?) entries=(\d+)", text)
+        if not m:
+            return None
+        return {"path": m.group(1), "entries": int(m.group(2))}
+
+    def keymap_checks(self) -> None:
+        if not (self.game / "SIMEARTH.EXE").is_file():
+            print("SKIP: keymap boot checks need game files")
+            return
+        d = self.new_dir("keymap")
+        gargs = ["--game-dir", str(self.game)]
+
+        kf = d / "valid.map"
+        kf.write_text(
+            "# host key remap\n"
+            "; comments and blank lines are ignored\n"
+            "\n"
+            "A = 1C0D\n"
+            "0x2C = 1C:0D\n"
+            "F1 = 3B00\n"
+            "9 = 3920\n",
+            encoding="ascii")
+        env = clean_env(extra={
+            "SIMEARTH_KEYMAP": str(kf),
+            # Scripted hex AX words bypass host remap: host A->Enter must not
+            # turn scripted 1E61 into 1C0D.
+            "SIMEARTH_KEYS": "1c0d,1e61",
+            "SIMEARTH_KEY_PERIOD": "100",
+        }, game=str(self.game), seconds=2)
+        r = run_cli(self.exe, gargs, d, env, timeout=15)
+        text = r["text"]
+        km = self.parse_keymap_line(text)
+        fails = []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3 (watchdog)")
+        if "booting recompiled SimEarth" not in text:
+            fails.append("missing boot banner")
+        if not km or km["path"] != str(kf) or km["entries"] != 4:
+            fails.append(f"keymap trace mismatch: {km}")
+        if "[INPUT] key 1C0D" not in text:
+            fails.append("scripted Enter not logged")
+        if "[IRQ09] make scan=1C ascii=0D" not in text:
+            fails.append("scripted Enter not delivered to guest")
+        if "[INPUT] key 1E61" not in text:
+            fails.append("scripted A not logged")
+        if "[IRQ09] make scan=1E ascii=61" not in text:
+            fails.append("host A remap leaked into scripted 1E61 delivery")
+        if "[IRQ09] make scan=1E ascii=0D" in text:
+            fails.append("host A remap changed scripted AX word")
+        self.check("keymap_valid_scripted_bypass", fails, f"keymap={km}")
+
+        # Default (no keymap) trace stays empty and scripted delivery is
+        # unchanged.
+        env0 = clean_env(extra={"SIMEARTH_KEYS": "1c0d",
+                                "SIMEARTH_KEY_PERIOD": "100"},
+                         game=str(self.game), seconds=1)
+        r0 = run_cli(self.exe, gargs, d, env0, timeout=15)
+        km0 = self.parse_keymap_line(r0["text"])
+        fails = []
+        if r0["rc"] != 3:
+            fails.append(f"exit {r0['rc']} != 3")
+        if not km0 or km0["path"] != "-" or km0["entries"] != 0:
+            fails.append(f"default keymap trace mismatch: {km0}")
+        if "[IRQ09] make scan=1C ascii=0D" not in r0["text"]:
+            fails.append("default scripted Enter delivery missing")
+        self.check("keymap_default_unset", fails, f"keymap={km0}")
+
+        # Precedence: CLI --keymap > existing SIMEARTH_KEYMAP > prefs keymap.
+        k_prefs = d / "prefs.map"
+        k_env = d / "env.map"
+        k_cli = d / "cli.map"
+        k_prefs.write_text("A = 1C0D\n", encoding="ascii")
+        k_env.write_text("A = 1C0D\nB = 3062\n", encoding="ascii")
+        k_cli.write_text("A = 1C0D\nB = 3062\nC = 2E63\n", encoding="ascii")
+        prefs_body = f"keymap = {k_prefs}\n"
+        common = {"SIMEARTH_KEYS": "1c0d", "SIMEARTH_KEY_PERIOD": "100"}
+
+        rp = self.boot("keymap_prefs", gargs, prefs_body=prefs_body,
+                       env_extra=common, seconds=1)
+        kp = self.parse_keymap_line(rp["text"])
+        fails = []
+        if not kp or kp["path"] != str(k_prefs) or kp["entries"] != 1:
+            fails.append(f"prefs keymap not loaded: {kp}")
+        self.check("keymap_prefs", fails, f"keymap={kp}")
+
+        re = self.boot("keymap_env", gargs, prefs_body=prefs_body,
+                       env_extra={**common, "SIMEARTH_KEYMAP": str(k_env)},
+                       seconds=1)
+        ke = self.parse_keymap_line(re["text"])
+        fails = []
+        if not ke or ke["path"] != str(k_env) or ke["entries"] != 2:
+            fails.append(f"env keymap did not override prefs: {ke}")
+        self.check("keymap_env_over_prefs", fails, f"keymap={ke}")
+
+        rc = self.boot("keymap_cli", gargs + ["--keymap", str(k_cli)],
+                       prefs_body=prefs_body,
+                       env_extra={**common, "SIMEARTH_KEYMAP": str(k_env)},
+                       seconds=1)
+        kc = self.parse_keymap_line(rc["text"])
+        fails = []
+        if not kc or kc["path"] != str(k_cli) or kc["entries"] != 3:
+            fails.append(f"CLI keymap did not override env/prefs: {kc}")
+        self.check("keymap_cli_over_env", fails, f"keymap={kc}")
+
+        # Invalid entries and missing files fail nonzero before boot with a
+        # clear path:line diagnostic.
+        bad_cases = {
+            "bad_host": ("ZZ = 1C0D\n", "unknown or invalid host key"),
+            "bad_range": ("0x80 = 1C0D\n", "unknown or invalid host key"),
+            "bad_guest": ("A = 0000\n", "invalid guest AX word"),
+            "bad_guest_scan": ("A = 801C\n", "invalid guest AX word"),
+            "missing_eq": ("A 1C0D\n", "expected host = guest"),
+            "line_two": ("A = 1C0D\nbroken\n", ":2: expected host = guest"),
+        }
+        env_bad_base = clean_env(trace=False, game=str(self.game))
+        for name, (body, needle) in bad_cases.items():
+            bf = d / f"{name}.map"
+            bf.write_text(body, encoding="ascii")
+            env2 = dict(env_bad_base)
+            env2["SIMEARTH_KEYMAP"] = str(bf)
+            rb = run_cli(self.exe, gargs, d, env2)
+            fails = []
+            if rb["rc"] != 2:
+                fails.append(f"exit {rb['rc']} != 2")
+            if needle not in rb["text"]:
+                fails.append(f"missing {needle!r} in output")
+            if f"{bf}:" not in rb["text"]:
+                fails.append("diagnostic lacks keymap path/line")
+            if not self.no_boot(rb["text"]):
+                fails.append("invalid keymap booted the game")
+            self.check("keymap_invalid_" + name, fails)
+
+        missing = d / "does_not_exist.map"
+        env2 = dict(env_bad_base)
+        env2["SIMEARTH_KEYMAP"] = str(missing)
+        rm = run_cli(self.exe, gargs, d, env2)
+        fails = []
+        if rm["rc"] != 2:
+            fails.append(f"exit {rm['rc']} != 2")
+        if "cannot read keymap file" not in rm["text"]:
+            fails.append("missing cannot-read-keymap-file message")
+        if not self.no_boot(rm["text"]):
+            fails.append("missing keymap booted the game")
+        self.check("keymap_missing_file", fails)
 
     def parse_host_line(self, text: str) -> dict | None:
         m = re.search(
@@ -867,6 +1020,7 @@ def main() -> int:
     suite = Suite(exe, Path(args.game_dir), args.verbose)
     suite.cli_checks()
     suite.prefs_error_checks()
+    suite.keymap_checks()
     suite.forwarding_checks()
     if args.window:
         wrc = suite.window_checks()

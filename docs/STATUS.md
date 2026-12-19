@@ -77,11 +77,16 @@ showed the "no-op" left controls are expected on the no-game screen).
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
   `test_lift_tables.py`, `check_symbols.py` (after lift; `--selftest`
-  game-free), `save_format.py`, `run_runtime_selftest.py` (543 game-free
-  DOS/BIOS/mouse/video/timer/SMC/symbol-metadata runtime checks, MSVC + MSYS2
-  gcc), `conformance.py` (5 DOSBox scenarios, issues none, static chrome
+  game-free), `save_format.py`, `run_runtime_selftest.py` (622 game-free
+  DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap-helper runtime checks,
+  MSVC + MSYS2 gcc), `host_options_test.py` (48 headless + 53 with `--window`,
+  including keymap precedence/errors and scripted AX bypass),
+  `conformance.py` (5 DOSBox scenarios, issues none, static chrome
   99.89?100.00% vs 98% gate), `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217
-  and difftest16 146/146.
+  and difftest16 146/146.  Host-only QOL (`docs/QOL.md`) includes layout-aware
+  Win32/SDL2 keyboard text+physical scan translation (shift/caps/AltGr,
+  Unicode->CP437) and optional `--keymap`/`SIMEARTH_KEYMAP`/prefs host key
+  remapping; default no-remap and scripted hex-AX behavior are unchanged.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
   are in local pcrecomp main and consumed by `tools/lift_simearth.py`.
 
@@ -102,7 +107,9 @@ showed the "no-op" left controls are expected on the no-game screen).
   changing energy bar values/OMEGA spending, detailed climate/biology/
   civilization simulation effects, Save As disk-full/permission write errors
   and snapshot numbering beyond `snap2`, dismissing evolution notice modals/
-  post-event long-run gameplay, non-US/shifted keyboard layouts, and DPI-aware
+  post-event long-run gameplay, physical non-US keyboard layout hardware
+  validation (shift/layout text+scan composition and remap parsing are covered
+  by helper/headless tests and US Shift/remap real-window checks), and DPI-aware
   window sizing.  (Save As Cancel/OVERWRITE No/Yes, Save As directory-collision
   error modal, and Snapshot Cancel/auto-number/collision-delete/directory-
   collision skip are now scripted in `playtest.py`; guest-initiated delete

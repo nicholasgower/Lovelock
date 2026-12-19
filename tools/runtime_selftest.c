@@ -11,6 +11,8 @@
  * Coverage:
  *   - MZ loader init, virtual low-memory IVT/BDA, BDA tick dword updates;
  *   - INT 21h misc services, vector 25h/35h, memory allocation, date/time;
+ *   - pure keymap.h host->guest translation (HID scans, shifted/non-US
+ *     Unicode to CP437, SSAA remap parser/loader/error diagnostics);
  *   - built-in F000:E0xx vector dispatch, software INT frames, guest handler
  *     dispatch, INT 03/24/10/16/1A, INT 09 keyboard IRQ + BDA ring/shift flags;
  *   - DOS file handles (create/open/read/write/seek/close, limit, reuse,
@@ -30,6 +32,7 @@
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
 #include "recomp/ui_geometry.h"
+#include "recomp/keymap.h"
 #include "recomp/bios_font.h"
 #include "recomp_symbols.h"
 #include <stdio.h>
@@ -760,6 +763,140 @@ static void test_interrupt_vectors_and_builtins(void)
     g_cpu.ax = 0x9900;
     call_int(0x62);
     CHECK(!g_cpu.halted);
+}
+
+static void test_keymap_helpers(void)
+{
+    struct KeyMap km;
+    char err[256];
+
+    /* SDL physical USB-HID usages -> PC set-1 scan codes (layout
+       independent positions used by the guest hotkey table). */
+    CHECK(keymap_scan_from_hid(4) == 0x1E);    /* A physical */
+    CHECK(keymap_scan_from_hid(20) == 0x10);   /* Q physical */
+    CHECK(keymap_scan_from_hid(28) == 0x15);   /* Y physical */
+    CHECK(keymap_scan_from_hid(29) == 0x2C);   /* Z physical */
+    CHECK(keymap_scan_from_hid(30) == 0x02);   /* 1 */
+    CHECK(keymap_scan_from_hid(40) == 0x1C);   /* Enter */
+    CHECK(keymap_scan_from_hid(41) == 0x01);   /* Escape */
+    CHECK(keymap_scan_from_hid(58) == 0x3B);   /* F1 */
+    CHECK(keymap_scan_from_hid(79) == 0x4D);   /* Right */
+    CHECK(keymap_scan_from_hid(82) == 0x48);   /* Up */
+    CHECK(keymap_scan_from_hid(224) == 0x1D);  /* LeftCtrl */
+    CHECK(keymap_scan_from_hid(229) == 0x36);  /* RightShift */
+    CHECK(keymap_scan_from_hid(230) == 0x38);  /* RightAlt */
+    CHECK(keymap_scan_from_hid(0) == 0);
+    CHECK(keymap_scan_from_hid(255) == 0);
+
+    /* Translated text + physical scan compose the guest AX word. */
+    CHECK(((keymap_scan_from_hid(4) << 8) |
+           keymap_unicode_to_dos(0x0071)) == 0x1E71);  /* AZERTY A -> q */
+    CHECK(((keymap_scan_from_hid(20) << 8) |
+           keymap_unicode_to_dos(0x0061)) == 0x1061);  /* AZERTY Q -> a */
+    CHECK(((keymap_scan_from_hid(28) << 8) |
+           keymap_unicode_to_dos(0x007A)) == 0x157A);  /* QWERTZ Y -> z */
+    CHECK(((keymap_scan_from_hid(29) << 8) |
+           keymap_unicode_to_dos(0x0079)) == 0x2C79);  /* QWERTZ Z -> y */
+    CHECK(((keymap_scan_from_hid(30) << 8) |
+           keymap_unicode_to_dos(0x0021)) == 0x0221);  /* shifted 1 -> ! */
+    CHECK(((keymap_scan_from_hid(4) << 8) |
+           keymap_unicode_to_dos(0x0041)) == 0x1E41);  /* shifted/caps A */
+
+    /* Host Unicode/UTF-8 -> DOS CP437 guest characters. */
+    CHECK(keymap_unicode_to_dos(0x0041) == 0x41);
+    CHECK(keymap_unicode_to_dos(0x00E9) == 0x82);  /* e acute */
+    CHECK(keymap_unicode_to_dos(0x00C9) == 0x90);  /* E acute */
+    CHECK(keymap_unicode_to_dos(0x00FC) == 0x81);  /* u diaeresis */
+    CHECK(keymap_unicode_to_dos(0x00DF) == 0xE1);  /* sharp s */
+    CHECK(keymap_unicode_to_dos(0x00F1) == 0xA4);  /* n tilde */
+    CHECK(keymap_unicode_to_dos(0x00C7) == 0x80);  /* C cedilla */
+    CHECK(keymap_unicode_to_dos(0x00A0) == 0x20);  /* NBSP */
+    CHECK(keymap_unicode_to_dos(0x2019) == 0x27);  /* curly apostrophe */
+    CHECK(keymap_unicode_to_dos(0x20AC) == 0x3F);  /* euro -> ? */
+    CHECK(keymap_unicode_to_dos(0x0301) == 0);     /* combining mark */
+    CHECK(keymap_unicode_to_dos(0x0001) == 0x01);  /* control */
+    CHECK(keymap_utf8_first("\xC3\xA9x", 3) == 0x00E9);
+    CHECK(keymap_utf8_first("\xE2\x82\xAC", 3) == 0x20AC);
+    CHECK(keymap_utf8_first("\xF0\x9F\x98\x80", 4) == 0x1F600);
+
+    /* Remap syntax: host names, 0xNN/two-digit hex scans, SSAA, SS:AA and
+       bare-scan guest words; comments/blank lines; last duplicate wins. */
+    keymap_init(&km);
+    CHECK(keymap_parse_line("# comment", 1, "t", &km, err, sizeof err) == 0);
+    CHECK(keymap_parse_line("   ; comment", 2, "t", &km, err, sizeof err) == 0);
+    CHECK(km.count == 0);
+    CHECK(keymap_parse_line("a = 1C0D", 3, "t", &km, err, sizeof err) == 0);
+    CHECK(keymap_parse_line("0x2C = 1C:0D", 4, "t", &km, err, sizeof err) == 0);
+    CHECK(keymap_parse_line("F1 = 3B00", 5, "t", &km, err, sizeof err) == 0);
+    CHECK(keymap_parse_line("9 = 3920", 6, "t", &km, err, sizeof err) == 0);
+    CHECK(keymap_parse_line("2C = 1234", 7, "t", &km, err, sizeof err) == 0);
+    CHECK(km.count == 4);
+    CHECK(keymap_apply(&km, 0x1E, 0x1E61) == 0x1C0D);
+    CHECK(keymap_apply(&km, 0x2C, 0x2C7A) == 0x1234);  /* last wins */
+    CHECK(keymap_apply(&km, 0x3B, 0x3B00) == 0x3B00);
+    CHECK(keymap_apply(&km, 0x0A, 0x0A39) == 0x3920);  /* host name 9 */
+    CHECK(keymap_apply(&km, 0x1F, 0x1F73) == 0x1F73);  /* unmapped S */
+    CHECK(keymap_parse_guest_word("1C0D") == 0x1C0D);
+    CHECK(keymap_parse_guest_word("0x1C0D") == 0x1C0D);
+    CHECK(keymap_parse_guest_word("1C:0D") == 0x1C0D);
+    CHECK(keymap_parse_guest_word("39") == 0x3900);
+    CHECK(keymap_parse_guest_word("0") == 0);
+    CHECK(keymap_parse_guest_word("801C") == 0);
+    CHECK(keymap_parse_guest_word("1C:100") == 0);
+    CHECK(keymap_parse_guest_word("ZZ") == 0);
+
+    /* Invalid entries fail with line-numbered diagnostics. */
+    keymap_init(&km);
+    CHECK(keymap_parse_line("missing equals", 10, "map.txt", &km, err,
+                            sizeof err) == -1);
+    CHECK(strstr(err, "map.txt:10:") != NULL);
+    CHECK(keymap_parse_line("ZZ = 1C0D", 11, "map.txt", &km, err,
+                            sizeof err) == -1);
+    CHECK(strstr(err, "unknown or invalid host key") != NULL);
+    CHECK(keymap_parse_line("A = 0000", 12, "map.txt", &km, err,
+                            sizeof err) == -1);
+    CHECK(strstr(err, "invalid guest AX word") != NULL);
+    CHECK(keymap_parse_line("A = 801C", 13, "map.txt", &km, err,
+                            sizeof err) == -1);
+    CHECK(keymap_parse_line("0x80 = 1C0D", 14, "map.txt", &km, err,
+                            sizeof err) == -1);
+    CHECK(keymap_parse_line("A = 1C0D junk", 15, "map.txt", &km, err,
+                            sizeof err) == -1);
+    CHECK(km.count == 0);
+
+    /* File loader: UTF-8 BOM + CRLF, comments, mixed host forms, missing
+       file error, and invalid line reports the real path/line. */
+    {
+        static const char good[] =
+            "\xEF\xBB\xBF# selftest keymap\r\n"
+            "A = 1C0D\r\n"
+            "0x2C = 1C:0D\r\n"
+            "F1 = 3B00\r\n"
+            "9 = 3920\r\n";
+        CHECK(host_write_file("selftest.keys", good, sizeof good - 1));
+        keymap_init(&km);
+        err[0] = '\0';
+        CHECK(keymap_load_file("selftest.keys", &km, err, sizeof err) == 0);
+        CHECK(km.count == 4);
+        CHECK(keymap_apply(&km, 0x1E, 0x1E61) == 0x1C0D);
+        CHECK(keymap_apply(&km, 0x2C, 0x2C7A) == 0x1C0D);
+        CHECK(keymap_apply(&km, 0x0A, 0x0A39) == 0x3920);
+        remove("selftest.keys");
+
+        static const char bad[] = "A = 1C0D\nbroken line\n";
+        CHECK(host_write_file("selftest_bad.keys", bad, sizeof bad - 1));
+        keymap_init(&km);
+        CHECK(keymap_load_file("selftest_bad.keys", &km, err,
+                               sizeof err) == -1);
+        CHECK(strstr(err, "selftest_bad.keys:2:") != NULL);
+        remove("selftest_bad.keys");
+
+        keymap_init(&km);
+        err[0] = '\0';
+        CHECK(keymap_load_file("selftest_missing.keys", &km, err,
+                               sizeof err) == -1);
+        CHECK(strstr(err, "cannot read keymap file") != NULL);
+    }
 }
 
 static void test_keyboard_irq_and_int16(void)
@@ -1952,6 +2089,7 @@ int main(void)
     test_lowmem_and_bda();
     test_dos_misc_and_vectors();
     test_interrupt_vectors_and_builtins();
+    test_keymap_helpers();
     test_keyboard_irq_and_int16();
     test_dos_files();
     test_mouse_int33();

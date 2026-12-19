@@ -18,9 +18,12 @@ EGA mode 10h) using SDL2 when available or a Win32 GDI window on MSVC builds,
 unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain
 for automated tests.  Host-only QOL options add `--scale 1|2|3|fit`,
 `--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen toggling, F12 host BMP
-screenshots under `work/`, focus-loss input release, and a separate host prefs
-file plus forwarded `--volume`/`--mute`/`--save-backups` preferences (default
-behavior remains the authentic 2x/1x windowed path; see [docs/QOL.md](docs/QOL.md)).
+screenshots under `work/`, focus-loss input release, layout-aware
+Win32/SDL2 keyboard text + physical scan translation, optional host key
+remapping (`--keymap FILE`/`SIMEARTH_KEYMAP`/prefs `keymap`), and a separate
+host prefs file plus forwarded `--volume`/`--mute`/`--save-backups`
+preferences (default behavior remains the authentic 2x/1x windowed path; see
+[docs/QOL.md](docs/QOL.md)).
 Alternate display modes V (VGA 640x480), Lores EGA
 (320x200), Mono EGA/MCGA-mono and Hercules (720x348) are covered headlessly by
 `mode_test.py` and interactively (window sizing, resizing, real input) by
@@ -109,7 +112,7 @@ python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
 .\build\simearth_recomp.exe --version
 .\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" `
   --scale 2 --windowed --volume 70 --mute --save-backups `
-  --prefs work\host.ini
+  --prefs work\host.ini --keymap work\keys.map
 ```
 
 `PCRECOMP_HOME` (or `PCRECOMP`) overrides the pcrecomp location for the lift
@@ -118,8 +121,9 @@ interactive framebuffer window scaled to the active video mode unless
 `SIMEARTH_HEADLESS=1` is set.  Host-only CLI/prefs options are documented in
 [docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
 `--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
-and `--prefs FILE` (or `SIMEARTH_PREFS`).  Invalid option values exit nonzero
-with a clear message before booting; `--help`/`--version` exit 0.
+`--keymap FILE` (or `SIMEARTH_KEYMAP`/prefs `keymap`), and `--prefs FILE` (or
+`SIMEARTH_PREFS`).  Invalid option values or keymap entries exit nonzero with
+a clear message before booting; `--help`/`--version` exit 0.
 Closing the window exits cleanly.  Set `SIMEARTH_WATCHDOG=<seconds>` for a
 headless/scripted run (the watchdog writes `work/timeout.bmp`, dumps state and
 exits with code 3); `work/` and `src/recomp/gen/recomp_*` are local/gitignored.
@@ -134,7 +138,14 @@ Headless clean exits write `work/exit.bmp`.
 - **Keyboard:** typing in file dialogs and Enter/Escape navigation work;
   key events are delivered as hardware INT 09h IRQs to the guest hook
   (`1692:071A`) including loop back-edge polling during spin-waits; scripted
-  keys use scancode/ASCII AX words (`1c0d` = Enter).
+  keys use scancode/ASCII AX words (`1c0d` = Enter).  Real Win32/SDL2 input
+  pairs the physical PC set-1 scan code with the host layout/Shift/Caps/AltGr
+  translated text (Unicode -> DOS CP437), so shifted punctuation and non-US
+  printable characters work while guest hotkey scans stay physical.  Optional
+  host remapping (`--keymap FILE`, `SIMEARTH_KEYMAP`, or prefs `keymap`) maps
+  physical host keys to guest AX words; host shortcuts remain untouched and
+  scripted AX words bypass the map.  Format and examples are in
+  [docs/QOL.md](docs/QOL.md).
 - **Host-only shortcuts (never sent to the guest):** **Alt+Enter** or **F11**
   toggles borderless/desktop fullscreen; **F12** writes a host BMP screenshot
   to `work/screenshot_NNN.bmp` using the existing framebuffer snapshot path.
@@ -157,7 +168,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
-| `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms |
+| `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
+| `SIMEARTH_KEYMAP` | optional host real-key remap file `host = guest_AX` (overridden by `--keymap`; prefs `keymap` fallback; not applied to scripted keys) |
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
@@ -315,7 +327,7 @@ SimEarthRecomp/
     symbol_metadata.py     emit/validate curated catalog metadata -> recomp_symbols.h/.c
     check_symbols.py       validate catalog + emitted metadata against generated lift output (+ --selftest drift cases)
     smoke_test.py          scripted headless boot/snapshot smoke test
-    host_options_test.py   host CLI/prefs/env checks (+ --window scale/fullscreen/F12/focus)
+    host_options_test.py   host CLI/prefs/env/keymap checks (+ --window scale/fullscreen/F12/focus)
     playtest.py            28-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
@@ -340,6 +352,7 @@ SimEarthRecomp/
     recomp/cpu.c/.h        CPU state and 1 MB guest memory helpers
     recomp/runtime16.c/.h  DOS INT 21h, BIOS, mouse callbacks, overlays, I/O
     recomp/ui_geometry.h   pure window-client / guest-pixel mapping helpers
+    recomp/keymap.h        pure host-key/Unicode-CP437/remap parser helpers
     recomp/video.c         EGA planar framebuffer, registers, palette, BMP
     recomp/bios_font.h     embedded IBM VGA 8x8/8x14/8x16 ROM glyphs
     recomp/audio.c         speaker + OPL2/AY/SN76489 synth (winmm/SDL2/stub)
