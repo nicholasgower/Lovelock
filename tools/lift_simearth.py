@@ -194,6 +194,93 @@ def decode_func(data: bytes, base_lin: int, start_lin: int, end_lin: int):
         return []
 
 
+# --- self-modifying code ---------------------------------------------------
+# Some graphics drivers copy a two-byte ALU instruction (usually `and r, r`
+# or `not r`) over an instruction in their own code segment to select how a
+# mask byte is combined with plane data.  The lifted C is compiled ahead of
+# time, so writes to the guest code bytes alone would not change the running
+# operation.  Find direct CS-absolute writes whose target is a supported
+# two-byte register-only instruction of the same overlay/resident image, and
+# have the lifter emit a runtime dispatch for those instruction addresses.
+#
+# The runtime helper (recomp_smc_exec8 in runtime16.c) re-reads the two bytes
+# from guest memory each time the instruction executes.  Only the small ALU
+# subset actually used for these patches is decoded there; the original
+# instruction bytes remain the baseline and produce the same result/flags.
+_SMC_ALU8_OPCODES = {0x08, 0x0A, 0x20, 0x22, 0x30, 0x32, 0xF6}
+
+
+def _is_smc_alu_instruction(ins) -> bool:
+    if ins.length != 2:
+        return False
+    raw = ins.raw
+    if len(raw) != 2 or raw[0] not in _SMC_ALU8_OPCODES:
+        return False
+    modrm = raw[1]
+    if (modrm >> 6) != 3:          # register-only (mod == 11)
+        return False
+    if raw[0] == 0xF6:
+        return ((modrm >> 3) & 7) in (2, 3)   # NOT / NEG r/m8
+    return True
+
+
+def find_smc_sites(entries, code: bytes, base_lin: int) -> dict:
+    """Return {absolute_linear_address: (cs_segment, offset)} for SMC sites."""
+    insns_by_entry = {}
+    starts = {}
+    owner = {}
+    for s, ent in sorted(entries.items()):
+        insns = decode_func(code, base_lin, ent.start, ent.end)
+        insns_by_entry[s] = (ent, insns)
+        for ins in insns:
+            starts[ins.offset] = ins
+            for k in range(ins.length):
+                owner.setdefault(ins.offset + k, ins.offset)
+    sites = {}
+    for s, (ent, insns) in insns_by_entry.items():
+        csbase = ent.cs * 16
+        for ins in insns:
+            o = ins.op1
+            if not o or o.type not in (OpType.MOFFS, OpType.MEM):
+                continue
+            if getattr(o, "seg", None) != "cs":
+                continue
+            if getattr(o, "base", "") or getattr(o, "index", ""):
+                continue
+            if ins.mnemonic in ("cmp", "test", "lea"):
+                continue
+            lin = csbase + o.disp
+            if lin not in owner:
+                continue
+            if owner[lin] != lin:
+                continue
+            target = starts.get(lin)
+            if target is None:
+                continue
+            if not _is_smc_alu_instruction(target):
+                continue
+            sites[lin] = (ent.cs, (lin - csbase) & 0xFFFF)
+    return sites
+
+
+class SmcLifter(Lifter):
+    """Lifter that dispatches self-modified ALU instructions at run time."""
+
+    def __init__(self, *args, smc_sites=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.smc_sites = smc_sites or {}
+
+    def lift_instruction(self, inst, func_start):
+        site = self.smc_sites.get(inst.offset) if self.smc_sites else None
+        if site is not None:
+            seg, off = site
+            self._emit_label(inst.address)
+            self._emit(f"recomp_smc_exec8(cpu, 0x{seg:04X}, 0x{off:04X});",
+                       f"smc {inst.raw.hex()} @ {inst.offset:05X}")
+            return
+        return super().lift_instruction(inst, func_start)
+
+
 def parse_overlays(img: bytes, game_dir: Path, log):
     """Parse the resident descriptor table and the four .OVL files."""
     def dmem(off, n):
@@ -696,6 +783,9 @@ def main():
     all_calls = set()
     lift_errors = []
     n_res_lifted = 0
+    resident_smc = find_smc_sites(resident, img, 0)
+    if resident_smc:
+        log.write(f"resident SMC sites: {len(resident_smc)}\n")
     for s, ent in sorted(resident.items()):
         if s in thunk_map:
             th = thunk_map[s]
@@ -722,8 +812,8 @@ def main():
         cs = ent.cs
         csbase = cs * 16
         try:
-            lifter = Lifter(hdr_size=0, known_funcs=known_resident,
-                            computed_ret=True)
+            lifter = SmcLifter(hdr_size=0, known_funcs=known_resident,
+                               computed_ret=True, smc_sites=resident_smc)
             lifter.dispatch = True
             lifter.iret_frame = True
             lifter.far_base = 0
@@ -746,6 +836,12 @@ def main():
         known = dict(known_resident)
         for es, eent in ents.items():
             known[es] = eent.name
+        smc_sites = find_smc_sites(ents, ovl["code"], ovl["base_linear"])
+        if smc_sites:
+            log.write(f"ovl{ovl['idx']:02d} {ovl['name']} SMC sites: "
+                      f"{len(smc_sites)} ("
+                      + ", ".join(f"0x{a:05X}" for a in sorted(smc_sites))
+                      + ")\n")
         for es, ent in sorted(ents.items()):
             insns = decode_func(ovl["code"], ovl["base_linear"], ent.start, ent.end)
             cs = ent.cs
@@ -757,8 +853,8 @@ def main():
                     if t != ent.start + o.disp:
                         o.disp = t - ent.start
             try:
-                lifter = Lifter(hdr_size=0, known_funcs=known,
-                                computed_ret=True)
+                lifter = SmcLifter(hdr_size=0, known_funcs=known,
+                                   computed_ret=True, smc_sites=smc_sites)
                 lifter.dispatch = True
                 lifter.iret_frame = True
                 lifter.far_base = 0

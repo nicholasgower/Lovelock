@@ -48,7 +48,52 @@ def main() -> int:
         print(f"FAIL: jump table arms {arms!r} != {expect!r}")
         return 1
     print(f"ok: {len(arms)} overlay switch arms discovered with data_base")
+    test_smc_sites()
     return 0
+
+
+def test_smc_sites() -> None:
+    """Self-modifying code discovery/emission (game-free synthetic image)."""
+    base = 0x1000
+    code = bytearray(0x60)
+    # writer at 0x1000: mov word cs:[0x20/0x30/0x40], ax; ret
+    writer = bytes([
+        0x2E, 0xA3, 0x20, 0x00,
+        0x2E, 0xA3, 0x30, 0x00,
+        0x2E, 0xA3, 0x40, 0x00,
+        0xC3,
+    ])
+    code[0:len(writer)] = writer
+    # supported 2-byte ALU sites: and al,al / and bh,bh
+    code[0x20:0x23] = bytes([0x22, 0xC0, 0xC3])
+    code[0x30:0x33] = bytes([0x22, 0xFF, 0xC3])
+    # unsupported site: add [bx+si], al
+    code[0x40:0x43] = bytes([0x00, 0x00, 0xC3])
+    # data bytes that look like code but are not an entry
+    code[0x50:0x52] = bytes([0x22, 0xC0])
+
+    cs = base // 16
+    entries = {
+        base + 0x00: ldr.Entry(base + 0x00, base + len(writer), "test", "writer", cs),
+        base + 0x20: ldr.Entry(base + 0x20, base + 0x23, "test", "and_al", cs),
+        base + 0x30: ldr.Entry(base + 0x30, base + 0x33, "test", "and_bh", cs),
+        base + 0x40: ldr.Entry(base + 0x40, base + 0x43, "test", "bad", cs),
+    }
+    sites = ldr.find_smc_sites(entries, bytes(code), base)
+    expect = {
+        base + 0x20: (cs, 0x20),
+        base + 0x30: (cs, 0x30),
+    }
+    if sites != expect:
+        raise AssertionError(f"SMC sites {sites!r} != {expect!r}")
+
+    insns = ldr.decode_func(bytes(code), base, base + 0x20, base + 0x23)
+    lifter = ldr.SmcLifter(hdr_size=0, smc_sites=sites)
+    body = lifter.lift_function("smc_fn", insns, base + 0x20, is_far=False)
+    needle = f"recomp_smc_exec8(cpu, 0x{cs:04X}, 0x0020);"
+    if needle not in body:
+        raise AssertionError(f"missing SMC dispatch {needle!r} in:\n{body}")
+    print(f"ok: {len(sites)} SMC sites discovered/emitted (unsupported ignored)")
 
 
 if __name__ == "__main__":

@@ -156,7 +156,7 @@ py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\audio_test.py
 py -3.14 tools\save_format.py --selftest
-py -3.14 tools\conformance.py run --scenario all   # Windows + DOSBox 0.74-3
+py -3.14 tools\conformance.py run --scenario all --check  # Windows + DOSBox 0.74-3, 98% static-chrome gate
 ```
 
 See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`, `docs/TESTING.md`,

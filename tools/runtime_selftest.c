@@ -21,6 +21,8 @@
  *     guest-pixel geometry helpers (including native-size fitting);
  *   - INT 10h mode/BDA/font-info/EGA-info services, runtime port routing to
  *     the planar EGA/HGC registers and memory hook, and BMP snapshot output;
+ *   - self-modifying 2-byte 8-bit ALU dispatch (AND/OR/XOR/NOT/NEG register
+ *     forms selected at run time from guest code bytes);
  *   - vga_ticks 18.2 Hz conversion with SIMEARTH_TIME_SCALE clamping, INT 1Ah
  *     tick readback and INT 08h timer catch-up capping;
  *   - PIT channel 2/port 61 PC-speaker divisor/frequency updates.
@@ -1775,6 +1777,74 @@ static void test_int10_video_and_ports(void)
     int10_set_mode(0x10);
 }
 
+static void test_smc_exec8(void)
+{
+    /* Synthetic code bytes at 9000:0100; recomp_smc_exec8 reads the current
+     * two bytes each time, like a CPU re-fetching self-modified code. */
+    uint16_t seg = 0x9000, off = 0x0100;
+    uint32_t lin = (uint32_t)seg * 16u + off;
+    uint8_t *code = g_mem + lin;
+
+    /* 22 C0 = and al, al: identity + logic flags. */
+    code[0] = 0x22; code[1] = 0xC0;
+    g_cpu.al = 0x5A; g_cpu.flags = 0;
+    recomp_smc_exec8(&g_cpu, seg, off);
+    CHECK(g_cpu.al == 0x5A);
+    CHECK(!zf(&g_cpu) && !sf(&g_cpu) && !cf(&g_cpu) && !of(&g_cpu));
+    g_cpu.al = 0x00; g_cpu.flags = 0;
+    recomp_smc_exec8(&g_cpu, seg, off);
+    CHECK(g_cpu.al == 0x00 && zf(&g_cpu));
+
+    /* F6 D0 = not al: inverted value, flags untouched. */
+    code[0] = 0xF6; code[1] = 0xD0;
+    g_cpu.al = 0x5A;
+    g_cpu.flags = (uint16_t)(FLAG_CF | FLAG_ZF | FLAG_SF | FLAG_OF);
+    {
+        uint16_t before = g_cpu.flags;
+        recomp_smc_exec8(&g_cpu, seg, off);
+        CHECK(g_cpu.al == 0xA5);
+        CHECK(g_cpu.flags == before);
+    }
+
+    /* 22 FF / F6 D7 = and bh,bh / not bh (used by GR.OVL's 2AFC6 fills). */
+    code[0] = 0x22; code[1] = 0xFF;
+    g_cpu.bh = 0x81; g_cpu.flags = 0;
+    recomp_smc_exec8(&g_cpu, seg, off);
+    CHECK(g_cpu.bh == 0x81 && sf(&g_cpu) && !zf(&g_cpu));
+    code[0] = 0xF6; code[1] = 0xD7;
+    g_cpu.bh = 0x81; g_cpu.flags = 0;
+    recomp_smc_exec8(&g_cpu, seg, off);
+    CHECK(g_cpu.bh == 0x7E && g_cpu.flags == 0);
+
+    /* 32 C4 xor al,ah; 0A C4 or al,ah; 22 C4 and al,ah. */
+    code[0] = 0x32; code[1] = 0xC4;
+    g_cpu.al = 0xF0; g_cpu.ah = 0x0F; g_cpu.flags = 0;
+    recomp_smc_exec8(&g_cpu, seg, off);
+    CHECK(g_cpu.al == 0xFF && sf(&g_cpu) && !zf(&g_cpu) && !cf(&g_cpu));
+    code[0] = 0x0A; code[1] = 0xC4;
+    g_cpu.al = 0xF0; g_cpu.ah = 0x0F; g_cpu.flags = 0;
+    recomp_smc_exec8(&g_cpu, seg, off);
+    CHECK(g_cpu.al == 0xFF);
+    code[0] = 0x22; code[1] = 0xC4;
+    g_cpu.al = 0xFF; g_cpu.ah = 0x0F; g_cpu.flags = 0;
+    recomp_smc_exec8(&g_cpu, seg, off);
+    CHECK(g_cpu.al == 0x0F);
+
+    /* 32 E2 xor ah,dl (destination reg=4 AH, source r/m=2 DL). */
+    code[0] = 0x32; code[1] = 0xE2;
+    g_cpu.ah = 0x12; g_cpu.dl = 0x34; g_cpu.flags = 0;
+    recomp_smc_exec8(&g_cpu, seg, off);
+    CHECK(g_cpu.ah == 0x26 && g_cpu.al == 0x0F);
+
+    /* F6 D8 = neg al. */
+    code[0] = 0xF6; code[1] = 0xD8;
+    g_cpu.al = 0x01; g_cpu.flags = 0;
+    recomp_smc_exec8(&g_cpu, seg, off);
+    CHECK(g_cpu.al == 0xFF && cf(&g_cpu));
+
+    code[0] = 0; code[1] = 0;
+}
+
 int main(void)
 {
     const char *mz_path = "selftest.rom";
@@ -1803,6 +1873,7 @@ int main(void)
     test_timer_irq_catchup();
     test_pit_and_ports();
     test_int10_video_and_ports();
+    test_smc_exec8();
 
     {
         const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");
