@@ -2461,6 +2461,7 @@ int main(int argc, char **argv)
     sim_set_exit_jmp(&exit_buf);
     if (setjmp(exit_buf) == 0) {
         fn_2A0EF(&cpu);
+        recomp_run_tail(&cpu);
     } else {
         printf("lifted program terminated via DOS exit code %d\n", g_sim_exit_code);
     }

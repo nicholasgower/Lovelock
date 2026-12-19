@@ -2459,6 +2459,40 @@ static void test_smc_exec8(void)
     code[0] = 0; code[1] = 0;
 }
 
+static int g_tail_a, g_tail_b;
+static void tail_test_b(CPU *cpu);
+static void tail_test_a(CPU *cpu)
+{
+    g_tail_a++;
+    if (g_tail_a < 5) recomp_tail_set(cpu, tail_test_b);
+}
+static void tail_test_b(CPU *cpu)
+{
+    g_tail_b++;
+    if (g_tail_b < 5) recomp_tail_set(cpu, tail_test_a);
+}
+
+static void test_tail_trampoline(void)
+{
+    /* Mutual tail jumps must alternate in recomp_run_tail without nesting. */
+    g_tail_a = g_tail_b = 0;
+    g_cpu.tail_fn = NULL;
+    g_cpu.tail_dispatch = 0;
+    tail_test_a(&g_cpu);
+    CHECK(g_cpu.tail_fn == tail_test_b);
+    recomp_tail_drain(&g_cpu);
+    CHECK(g_tail_a == 5 && g_tail_b == 4);
+    CHECK(g_cpu.tail_fn == NULL && g_cpu.tail_dispatch == 0);
+
+    /* Dynamic tail target queued as seg:off drains through recomp_dispatch. */
+    reset_dispatch();
+    recomp_tail_set_dispatch(&g_cpu, 0x1234, 0x5678);
+    CHECK(g_cpu.tail_fn == NULL && g_cpu.tail_dispatch == 1);
+    recomp_tail_drain(&g_cpu);
+    CHECK(g_disp_count == 1 && g_disp_seg == 0x1234 && g_disp_off == 0x5678);
+    CHECK(g_cpu.tail_fn == NULL && g_cpu.tail_dispatch == 0);
+}
+
 int main(void)
 {
     const char *mz_path = "selftest.rom";
@@ -2491,6 +2525,7 @@ int main(void)
     test_symbol_metadata_and_copyprotect();
     test_enhancements_hook_layer();
     test_smc_exec8();
+    test_tail_trampoline();
 
     {
         const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");

@@ -219,6 +219,35 @@ static int g_trace = -1;
 static unsigned long g_int_calls[256];
 static int g_unhandled_int21[256];
 
+void recomp_tail_set(CPU *cpu, void (*fn)(CPU *))
+{
+    cpu->tail_fn = fn;
+    cpu->tail_dispatch = 0;
+}
+
+void recomp_tail_set_dispatch(CPU *cpu, unsigned seg, unsigned off)
+{
+    cpu->tail_fn = NULL;
+    cpu->tail_seg = (uint16_t)seg;
+    cpu->tail_off = (uint16_t)off;
+    cpu->tail_dispatch = 1;
+}
+
+void recomp_run_tail(CPU *cpu)
+{
+    while (cpu->tail_fn || cpu->tail_dispatch) {
+        if (cpu->tail_fn) {
+            void (*fn)(CPU *) = cpu->tail_fn;
+            cpu->tail_fn = NULL;
+            fn(cpu);
+        } else {
+            unsigned seg = cpu->tail_seg, off = cpu->tail_off;
+            cpu->tail_dispatch = 0;
+            (void)recomp_dispatch(cpu, seg, off);
+        }
+    }
+}
+
 int trace_enabled(void)
 {
     if (g_trace < 0) g_trace = getenv("SIMEARTH_TRACE") ? 1 : 0;
@@ -1841,6 +1870,7 @@ static void mouse_poll_callbacks(CPU *cpu)
     cpu->cx = (uint16_t)x;
     cpu->dx = (uint16_t)y;
     recomp_dispatch(cpu, g_mouse_cb_seg, g_mouse_cb_off);
+    recomp_run_tail(cpu);
     *cpu = saved;
     g_mouse_cb_busy = 0;
 }
@@ -2067,6 +2097,7 @@ static void irq_invoke(CPU *cpu, int vec)
     g_in_irq_dispatch++;
     if (is_bios_builtin(seg, off)) bios_builtin_vector(cpu, vec);
     else recomp_dispatch(cpu, seg, off);
+    recomp_run_tail(cpu);
     g_in_irq_dispatch--;
     if (!g_irq_eoi_done) {
         g_pic_eoi_auto++;
@@ -2156,6 +2187,7 @@ void int_handler(CPU *cpu, int vec)
     push16(cpu, 0xFFFF);
     cpu->flags = (uint16_t)((cpu->flags | 0x0002) & ~FLAG_IF);
     recomp_dispatch(cpu, seg, off);
+    recomp_run_tail(cpu);
 }
 
 void dos_int21(CPU *cpu)  { int_handler(cpu, 0x21); }

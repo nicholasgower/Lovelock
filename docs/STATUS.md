@@ -22,7 +22,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
 - **UI / gameplay flows (30-scenario parallel playtest suite, all passing in
-  ~98 s with 8 workers):**
+  ~100 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
   Planet, Save As (`alt.pla`), Save As Cancel/OVERWRITE No/Yes (`save_as_edges`),
@@ -41,9 +41,13 @@ showed the "no-op" left controls are expected on the no-game screen).
   and read-only-target error modals plus Snapshot directory-collision skip
   (`write_error_paths`), climate/data-layer combinations with exact round-trip
   toggles and Earth Modern Life/Cities/Events/Biomes/Oceans/Heat data maps
-  (`climate_layers`), and a 42 s simulation run that dismisses evolution
+  (`climate_layers`), a terrain Rock brush drag stroke on the Edit canvas
+  (`map_paint`), Graphs -> Air Sample open/stable/close in paused and no-game
+  states (`air_sample`), and a 42 s simulation run that dismisses evolution
   notice modals with Enter and verifies post-dismissal progression
-  (`long_simulation`).
+  (`long_simulation`).  Map/edit painting previously hit a host stack overflow
+  (`0xC00000FD`); fixed by a host tail-jump trampoline in the lift driver and
+  runtime (no new lift seeds needed).
 - **Copy protection:** public Appendix C Venus/Earth/Mars fact table embedded
   in `runtime16.c`; auto-fills the guest answer at the `fn_261CC` comparison,
   so empty Continue works on pre-patched and unmodified EXE copies.
@@ -107,17 +111,17 @@ showed the "no-op" left controls are expected on the no-game screen).
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
   `test_lift_tables.py`, `enhancements_test.py`, `check_symbols.py` (after
   lift; `--selftest` game-free), `save_format.py`,
-  `run_runtime_selftest.py` (739 game-free
-  DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook
-  runtime checks, MSVC + MSYS2 gcc), `host_options_test.py` (48 headless + 58
-  with `--window` on both builds, including real-window keymap/remap,
-  mute-focus and guest-trace),
-  `conformance.py` (5 DOSBox scenarios, issues none, static chrome
-  99.89?100.00% vs 98% gate), `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217
-  and difftest16 146/146.  Host-only QOL (`docs/QOL.md`) includes layout-aware
-  Win32/SDL2 keyboard text+physical scan translation (shift/caps/AltGr,
-  Unicode->CP437) and optional `--keymap`/`SIMEARTH_KEYMAP`/prefs host key
-  remapping; default no-remap and scripted hex-AX behavior are unchanged.
+  `run_runtime_selftest.py` (745 game-free
+  DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
+  tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
+  (48 headless + 58 with `--window` on both builds, including real-window
+  keymap/remap, mute-focus and guest-trace), `conformance.py` (5 DOSBox
+  scenarios, issues none, static chrome 99.89-100.00% vs 98% gate),
+  `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217 and difftest16 146/146.
+  Host-only QOL (`docs/QOL.md`) includes layout-aware Win32/SDL2 keyboard
+  text+physical scan translation (shift/caps/AltGr, Unicode->CP437) and
+  optional `--keymap`/`SIMEARTH_KEYMAP`/prefs host key remapping; default
+  no-remap and scripted hex-AX behavior are unchanged.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
   are in local pcrecomp main and consumed by `tools/lift_simearth.py`.
 
@@ -131,22 +135,22 @@ showed the "no-op" left controls are expected on the no-game screen).
 - Alternate display modes lack their resource files in the reference install
   (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths are smoke-tested, not full
   playthroughs or interactive resolution tests.
-- Deeper gameplay effects beyond the scripted controls: actual terrain/
-  civilization map painting (selecting a terrain brush and clicking the map
-  currently aborts the host with a stack overflow `0xC00000FD`, no dispatch
-  miss logged), `Graphs -> Air Sample` (log dispatch misses/stack overflows),
-  detailed quantitative climate/biology/civilization simulation effects beyond
-  data-layer rendering/state toggles and model-slider energy spend/regeneration
-  readouts, Save As disk-full/arbitrary permission write errors, snapshot
-  numbering past `snap6`/100+ wrap, and physical non-US keyboard layout
-  hardware validation (shift/layout text+scan composition and remap parsing are
-  covered by helper/headless tests and US Shift/remap real-window checks).
-  (Save As Cancel/OVERWRITE No/Yes, Save As directory-collision and read-only
-  target error modals, Snapshot Cancel/auto-number/collision-delete/directory-
-  collision skip/deep `snap6` numbering, climate/data-layer combinations,
-  OMEGA spending/regeneration, and evolution-notice dismissal/post-event long
-  runs are now scripted in `playtest.py`; guest-initiated delete isolation is
-  scripted in `error_config_test.py`.)
+- Deeper gameplay effects beyond the scripted controls: additional terrain/
+  civilization brush types, multi-stroke edits and their simulation effects
+  beyond the one Rock brush drag stroke (`map_paint`); detailed quantitative
+  climate/biology/civilization simulation effects beyond data-layer rendering/
+  state toggles and model-slider energy spend/regeneration readouts; Save As
+  disk-full/arbitrary permission write errors; snapshot numbering past
+  `snap6`/100+ wrap; and physical non-US keyboard layout hardware validation
+  (shift/layout text+scan composition and remap parsing are covered by
+  helper/headless tests and US Shift/remap real-window checks).  (Save As
+  Cancel/OVERWRITE No/Yes, directory-collision and read-only target error
+  modals, Snapshot Cancel/auto-number/collision-delete/directory-collision
+  skip/deep `snap6` numbering, climate/data-layer combinations, OMEGA
+  spending/regeneration, map painting, Graphs -> Air Sample and
+  evolution-notice dismissal/post-event long runs are now scripted in
+  `playtest.py`; guest-initiated delete isolation is scripted in
+  `error_config_test.py`.)
 - Interrupts are cooperative on the main thread (function entries and loop
   back-edges, not a separate preemptive CPU thread); instruction-level latency
   still differs from DOSBox.

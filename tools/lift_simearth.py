@@ -34,6 +34,7 @@ import bisect
 import contextlib
 import io
 import os
+import re
 import struct
 import sys
 from pathlib import Path
@@ -274,11 +275,54 @@ def find_smc_sites(entries, code: bytes, base_lin: int) -> dict:
 
 
 class SmcLifter(Lifter):
-    """Lifter that dispatches self-modified ALU instructions at run time."""
+    """Lifter that dispatches self-modified ALU instructions at run time and
+    routes guest tail jumps through the host trampoline.
+
+    A lifted guest `jmp` to another function is a tail transfer, not a nested
+    call: the target must run in the caller's guest frame after the current
+    host frame unwinds.  Relying on C compiler sibling-call optimization is
+    not safe (MSVC leaves some mid-function tail calls as call+return), and
+    SimEarth's main map/edit UI is a mutually tail-jumping loop, so host C
+    stack would grow every frame until it overflowed.  Known tail jumps set a
+    pending absolute target/function on the CPU and return; every non-tail
+    direct call drains the pending target in a loop.  Indirect tail jumps set
+    the pending seg:off target and are dispatched by the same trampoline.
+    """
+
+    _DIRECT_CALL_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\(cpu\);$')
+    _TAIL_CALL_RE = re.compile(r'^([A-Za-z_][A-Za-z0-9_]*)\(cpu\); return;(.*)$')
 
     def __init__(self, *args, smc_sites=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.smc_sites = smc_sites or {}
+        if isinstance(self.known_funcs, dict):
+            self.lifted_names = set(self.known_funcs.values())
+        else:
+            self.lifted_names = set(self.known_funcs or ())
+
+    def _emit(self, code: str, comment: str = ''):
+        m = self._TAIL_CALL_RE.match(code)
+        if m and m.group(1) in self.lifted_names:
+            code = f'recomp_tail_set(cpu, {m.group(1)}); return;{m.group(2)}'
+        else:
+            m = self._DIRECT_CALL_RE.match(code)
+            if m and m.group(1) in self.lifted_names:
+                # A normal guest call: run any tail chain of the callee before
+                # resuming this function's own C body.
+                code = f'{m.group(1)}(cpu); recomp_tail_drain(cpu);'
+            elif ('far-jmp' in code or comment.lower().startswith('jmp far')) \
+                    and 'recomp_dispatch(cpu,' in code and 'return;' in code:
+                code = code.replace('recomp_dispatch(cpu,',
+                                    'recomp_tail_set_dispatch(cpu,')
+        return super()._emit(code, comment)
+
+    def _tail_jump(self, abs_t: int) -> str:
+        if abs_t in self.known_funcs:
+            fn = self.known_funcs[abs_t]
+            self.func_calls.add(fn)
+            return f'recomp_tail_set(cpu, {fn}); return;'
+        return (f'recomp_tail_set_dispatch(cpu, 0x{abs_t >> 4:X}, '
+                f'0x{abs_t & 0xF:X}); return;')
 
     def lift_instruction(self, inst, func_start):
         site = self.smc_sites.get(inst.offset) if self.smc_sites else None
@@ -1040,10 +1084,12 @@ int recomp_dispatch(CPU *cpu, unsigned seg, unsigned off) {
     return 0;
 }
 void dispatch_near(CPU *cpu, unsigned seg, unsigned off) {
-    if (!recomp_dispatch(cpu, seg, off)) cpu->sp += 2;
+    if (recomp_dispatch(cpu, seg, off)) recomp_tail_drain(cpu);
+    else cpu->sp += 2;
 }
 void dispatch_far(CPU *cpu, unsigned seg, unsigned off) {
-    if (!recomp_dispatch(cpu, seg, off)) cpu->sp += 4;
+    if (recomp_dispatch(cpu, seg, off)) recomp_tail_drain(cpu);
+    else cpu->sp += 4;
 }
 """)
         for s in stubs:

@@ -17,13 +17,14 @@ parallel by default (`--jobs`, default `min(8, cpu_count//2)`; `--jobs 1`
 sequential).  The multi-run `save_as_edges`, `snapshot_edges`,
 `write_error_paths`, `model_views`, `graph_views`, `tool_palettes`,
 `climate_layers` and `planets` scenarios also run their subruns in parallel
-when `--jobs > 1`.  On the 16-core/24-thread host all **30 scenarios** pass in
-**~98 s** with `--jobs 8` (the original 15-scenario suite took 337 s at
-`--jobs 1`; `window_globe` adds the real Globe open/animate/close path,
-`int09_async` covers loop-back-edge keyboard IRQ delivery, and the latest
-scenarios add deep snapshot numbering, read-only Save As failure, OMEGA
-spending/regeneration, data-layer combinations and post-evolution-notice
-dismissal runs).  Run a subset or show detailed metrics with:
+when `--jobs > 1`, as do `map_paint`/`air_sample` subruns where applicable.
+On the 16-core/24-thread host all **32 scenarios** pass in **~100 s** with
+`--jobs 8` (the original 15-scenario suite took 337 s at `--jobs 1`;
+`window_globe` adds the real Globe open/animate/close path, `int09_async`
+covers loop-back-edge keyboard IRQ delivery, and the latest scenarios add deep
+snapshot numbering, read-only Save As failure, OMEGA spending/regeneration,
+data-layer combinations, post-evolution-notice dismissal runs, map painting
+and Graphs -> Air Sample).  Run a subset or show detailed metrics with:
 
 ```powershell
 py -3.14 tools/playtest.py --jobs 8
@@ -116,7 +117,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **30 scenarios, 0 failures** (~98 s with `--jobs 8`).  Every scenario checks the boot
+Full suite: **32 scenarios, 0 failures** (~100 s with `--jobs 8`).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -149,10 +150,12 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `options_toggles` | Paused world: Options menu reopen after toggling Update Background, Music, Sound Effects, Messages, Autoscroll; then Compress Edit Screen; then Save Options & Windows | Menu open diff 17,290; each of the five check arrows changes 29 px -> 0 exactly when its item is toggled with all others unchanged; Compress Edit Screen changes screen diff ~1,690–2,250; Save Options writes cwd `simearth.win` (714 bytes, logged `[DOS] create 'simearth.win' -> ok`) while original game-dir `SIMEARTH.WIN` stays byte-identical; 0 misses/errors. | PASS |
 | `speed_dates` | Paused world: Speed -> Relative Date -> Slow, Pause, Absolute Date, Moderate, Pause, Fast | Relative Date changes clock text diff 1,720; Slow resumes/updates (diff 39,290); Pause freezes exactly (diff 0); Moderate advances (diff 42,777) and Absolute restores clock text (diff 1,562); second Pause diff 0; Fast advances (diff 22,262); exercises promoted `03F10`; 0 misses/errors. | PASS |
 | `tool_palettes` | Two parallel paused-world subruns: open terrain palette and select all 8 terrain rows; open disaster palette, select Hurricane/Tidal Wave/Meteor/Volcano/Atomic Test/Fire/Plague, then open Earthquake direction submenu and choose North | Palettes open (diffs 66,053/67,160); each selection closes palette and changes selected-tool preview (terrain preview diffs 189–256, disaster 102–194; 8 distinct previews each); reopen/close diffs 6,645–10,085; Earthquake submenu diff 9,913 and choosing North 19,954; disaster path exercises promoted `238F4`; 0 misses/errors. | PASS |
-| `write_error_paths` | Three parallel subruns in isolated work dirs: Save As `alt` with a directory named `alt.pla` -> error modal -> Continue; no-game File -> Snapshot One with a directory named `snap1.pcx`; Save As `alt` over a **read-only** sentinel `alt.pla` -> error modal -> Continue | Directory Save: logs `open/create alt.pla -> fail`, shows error modal (diff ~63k), Continue closes it (diff ~15k) with no `.pla` file and `alt.pla` directory intact. Snapshot: logs `create snap1.pcx -> fail`, skips to complete `snap2.pcx` (1024x512, 4-plane bpl 128, ~127.9 KB, 6–8 colours), leaves `snap1.pcx` directory intact. Read-only target: logs `open alt.pla mode=2 -> fail` and `create alt.pla -> fail`, shows the guest error modal (diff ~62.9k), Continue returns to the paused simulation, and the read-only sentinel stays byte-identical with its read-only attribute and no other `.pla`; 0 misses/errors. | PASS |
-| `long_simulation` | Random world started unpaused; pre-notice snapshots 13.0–23.5 s; Enter at 24.0 s dismisses the evolution notice modal, then Enter every 3 s while post-dismissal snapshots run 25.0–40.0 s (42 s run) | No-game->sim diff ~110k; pre-notice 5/6 advancing intervals then 2 frozen modal intervals at 20.5–23.5 s; first Enter at 24 s is delivered; post-notice >=6/10 intervals advance (observed 9/10 distinct checkpoints, body diffs up to ~85k, clock text diffs 237–1,475), post first->last diff ~99.6k; guest timer IRQ handler dispatches ~764; 0 misses/errors. | PASS |
-| `energy_controls` | Paused world: Models -> Civilization; click the vertical model slider at four positions; cycle NEXT x4 across all four Models diagrams; close the model; Speed -> Moderate and three running checkpoints | Model open diff 41,042; each slider click moves the model window (diff 264–277) and OCRs the left readout 5000 -> 4970 -> 4940 -> 4910 -> 4880 (30 OMEGA per click); four distinct slider positions; NEXT x4 visits four distinct diagrams and returns exactly to the Civilization state; close diff 40,924 restores 4880; unpaused Moderate regenerates readout 4880 -> 4883 -> 4884 -> 4886 while clock/map advance and all three checkpoints differ; 0 misses/errors. | PASS |
-| `climate_layers` | Two parallel paused-world subruns: (a) random world — Heat select, Oceans add, Rainfall replace, Oceans remove, Rainfall toggle off, Biomes/Cities add/remove toggles; (b) Earth Modern scenario — Life, Cities, Events, Biomes, Oceans, Heat data layers and Life off | Random: global data view raise diff 60,246, Heat 21,013, Oceans toggle 701, Rainfall replacement 21,464, Rainfall off 5,653 (exact restore of raised view), Biomes/Cities toggles 492 each with exact round-trip restore, 9/9 distinct states; Oceans add/remove leaves climate map pixels unchanged. Earth Modern: paused idle diff 0; global raise 63,654; Life 5,600 (map 4,276), Cities 2,312 (map 1,358), Events 533 (state/legend only), Biomes 27,889 (map 25,017), Oceans 91,142 (map 47,972), Heat 20,549 (map 18,846), Life off 9,239 (map 6,481); 9/9 distinct body states, 8/9 distinct map states; 0 misses/errors. | PASS |
+| `map_paint` | Paused world -> Edit right-panel button (583,294) -> terrain tool palette (29,104) -> Rock row (70,94) -> press/drag the map canvas (180,190 -> 210,205) and release outside (600,340) | Edit canvas diff 60,246; palette open diff 6,706; brush select diff 6,862; painted canvas diff ~28k-39k px (full ~37k-47k px), stable paused diff 0; 0 misses/errors/stack overflow. Exercises the mutually tail-jumping map/edit UI loop that previously aborted the host with `0xC00000FD`. | PASS |
+| `air_sample` | Two parallel subruns (paused world and no-game screen): Graphs -> Air Sample, wait for open/stable snapshots, click close gadget (109,110), wait for closed snapshot | Paused: Atmospheric Composition Graph open diff 37,839, stable diff 0, closed-vs-base diff 182. No-game: open diff 34,796, stable diff 0, closed-vs-base diff 183. Air Pressure/gas rows render; 0 misses/errors/stack overflow. | PASS |
+| `write_error_paths` | Three parallel subruns in isolated work dirs: Save As `alt` with a directory named `alt.pla` -> error modal -> Continue; no-game File -> Snapshot One with a directory named `snap1.pcx`; Save As `alt` over a **read-only** sentinel `alt.pla` -> error modal -> Continue | Directory Save: logs `open/create alt.pla -> fail`, shows error modal (diff ~63k), Continue closes it (diff ~15k) with no `.pla` file and `alt.pla` directory intact. Snapshot: logs `create snap1.pcx -> fail`, skips to complete `snap2.pcx` (1024x512, 4-plane bpl 128, ~127.9 KB, 6-8 colours), leaves `snap1.pcx` directory intact. Read-only target: logs `open alt.pla mode=2 -> fail` and `create alt.pla -> fail`, shows the guest error modal (diff ~62.9k), Continue returns to the paused simulation, and the read-only sentinel stays byte-identical with its read-only attribute and no other `.pla`; 0 misses/errors. | PASS |
+| `long_simulation` | Random world started unpaused; pre-notice snapshots 13.0-23.5 s; Enter at 24.0 s dismisses the evolution notice modal, then Enter every 3 s while post-dismissal snapshots run 25.0-40.0 s (42 s run) | No-game->sim diff ~110k; pre-notice 5/6 advancing intervals then 2 frozen modal intervals at 20.5-23.5 s; first Enter at 24 s is delivered; post-notice >=6/10 intervals advance (observed 9/10 distinct checkpoints, body diffs up to ~85k, clock text diffs 237-1,475), post first->last diff ~99.6k; guest timer IRQ handler dispatches ~764; 0 misses/errors. | PASS |
+| `energy_controls` | Paused world: Models -> Civilization; click the vertical model slider at four positions; cycle NEXT x4 across all four Models diagrams; close the model; Speed -> Moderate and three running checkpoints | Model open diff 41,042; each slider click moves the model window (diff 264-277) and OCRs the left readout 5000 -> 4970 -> 4940 -> 4910 -> 4880 (30 OMEGA per click); four distinct slider positions; NEXT x4 visits four distinct diagrams and returns exactly to the Civilization state; close diff 40,924 restores 4880; unpaused Moderate regenerates readout 4880 -> 4883 -> 4884 -> 4886 while clock/map advance and all three checkpoints differ; 0 misses/errors. | PASS |
+| `climate_layers` | Two parallel paused-world subruns: (a) random world - Heat select, Oceans add, Rainfall replace, Oceans remove, Rainfall toggle off, Biomes/Cities add/remove toggles; (b) Earth Modern scenario - Life, Cities, Events, Biomes, Oceans, Heat data layers and Life off | Random: global data view raise diff 60,246, Heat 21,013, Oceans toggle 701, Rainfall replacement 21,464, Rainfall off 5,653 (exact restore of raised view), Biomes/Cities toggles 492 each with exact round-trip restore, 9/9 distinct states; Oceans add/remove leaves climate map pixels unchanged. Earth Modern: paused idle diff 0; global raise 63,654; Life 5,600 (map 4,276), Cities 2,312 (map 1,358), Events 533 (state/legend only), Biomes 27,889 (map 25,017), Oceans 91,142 (map 47,972), Heat 20,549 (map 18,846), Life off 9,239 (map 6,481); 9/9 distinct body states, 8/9 distinct map states; 0 misses/errors. | PASS |
 
 ## Save As / Snapshot edge paths (2026-12-18)
 
@@ -275,11 +278,11 @@ back-edge path:
 
 Added `model_views`, `window_views`, `history_graph`, `graph_views`,
 `options_toggles`, `speed_dates`, `tool_palettes`, `write_error_paths` and
-`long_simulation`, then `energy_controls` and `climate_layers` to
-`tools/playtest.py` (30 scenarios total including `window_globe` and
-`int09_async`), extending `write_error_paths`, `snapshot_edges` and
-`long_simulation`.  Each new/updated scenario was run at least twice via
-`--only ...` and in the full 30-scenario suite with 0 failures.  New
+`long_simulation`, then `energy_controls`, `climate_layers`, `map_paint` and
+`air_sample` to `tools/playtest.py` (32 scenarios total including
+`window_globe` and `int09_async`), extending `write_error_paths`,
+`snapshot_edges` and `long_simulation`.  Each new/updated scenario was run at
+least twice via `--only ...` and in the full suite with 0 failures.  New
 scripted-click paths use longer press windows to stay reliable under parallel
 load.
 
@@ -325,33 +328,43 @@ load.
   directory logs create failure and writes a complete `snap2.pcx`; with
   `snap1`..`snap5` present it writes complete `snap6.pcx` and preserves all
   five sentinels.
-- **Long run:** 42 s unpaused random-world run advances map and clock over
-  pre-notice checkpoints, is frozen by an evolution notice modal at 20.5–23.5 s,
-  dismisses notices with timed Enter keys at 24/27/30/33/36/39 s, and keeps
-  advancing over post-dismissal checkpoints through 40 s (9/11 distinct frames,
-  764 guest timer IRQ dispatches, 0 misses/errors).
+- **Long run (`long_simulation`):** 42 s unpaused random-world run advances map
+  and clock over pre-notice checkpoints, is frozen by an evolution notice modal
+  at 20.5-23.5 s, dismisses notices with timed Enter keys at 24/27/30/33/36/39 s,
+  and keeps advancing over post-dismissal checkpoints through 40 s (9/11
+  distinct frames, 764 guest timer IRQ dispatches, 0 misses/errors).
+- **Map painting (`map_paint`):** Edit canvas -> terrain palette -> Rock brush
+  -> press-drag stroke on the map canvas followed by release outside redraws
+  the canvas (~28k-39k px; stable paused diff 0) with 0 misses/errors/stack
+  overflow.  The former `0xC00000FD` was not a missing seed: the map/edit UI
+  runs a mutually tail-jumping loop (`ovl26_2EA5A` <-> `ovl26_2F12B`) whose
+  lifted tail calls relied on compiler sibling-call optimization; MSVC left one
+  direction as call+return so host C stack grew each UI loop iteration.  The
+  lift driver now emits pending tail targets (`recomp_tail_set` /
+  `recomp_tail_set_dispatch` / `recomp_run_tail` + inline `recomp_tail_drain`
+  after direct calls; mouse/IRQ/software-INT polls drain too).  Lift counts are
+  unchanged (1,552 functions, 21 chunks, 4 unresolved far stubs).
+- **Air Sample (`air_sample`):** Graphs -> Air Sample renders the Atmospheric
+  Composition Graph in paused-world and no-game paths, is stable while paused,
+  and closes cleanly via its title-bar close gadget (closed-vs-base diff ~182 px)
+  with 0 misses/errors/stack overflow and no new seeds on the current lift.
 
 ## Remaining untested / known gaps
 
-- **Terrain/civilization editing remains unverified:** selecting palette
-  entries and tool previews is covered by `tool_palettes`, but clicking the
-  map canvas with the selected terrain brush currently aborts the host with a
-  stack overflow (`0xC00000FD`) with no dispatch miss logged; actual terrain/
-  civilization edits, brush strokes and their simulation effects are not
-  scripted (owned by another worker).
-- **Graphs -> Air Sample remains unscripted:** this path is still a documented
-  gap (owned by another worker).  `Windows -> Globe` is covered by
-  `window_globe`; Gaia/Report/Tutorial/Glossary/History and Biomes/Life-Forms/
-  Technology are covered.
+- **Terrain/civilization editing is covered for one brush stroke only:**
+  `map_paint` exercises the Edit canvas, Rock terrain brush and a paint/redraw
+  stroke; other terrain/civilization brush types, multi-stroke editing,
+  undo/apply flows and their simulation effects remain unverified.
 - **Write errors beyond read-only/directory collisions:** Save As disk-full
   failures and arbitrary permission-denied failures are not scripted (no clean
   host failure test hook exists and no production hack was added); snapshot
   numbering past `snap6`/100+ wrap and torn-mid-write saves are not scripted.
-- **Deeper simulation effects:** data-layer rendering/toggle combinations are
-  covered, but quantitative climate/biology/civilization outcomes (temperature/
-  rainfall values, species counts, city/population/technology evolution) are
-  not asserted; evolution messages/autoscroll/music/sound-effect option effects
-  are validated only by menu/pixel state, not audio or long-term behavior.
+- **Deeper simulation effects:** data-layer rendering/toggle combinations and
+  model slider OMEGA spend/regeneration are covered, but quantitative
+  climate/biology/civilization outcomes (temperature/rainfall values, species
+  counts, city/population/technology evolution) are not asserted; evolution
+  messages/autoscroll/music/sound-effect option effects are validated only by
+  menu/pixel state, not audio or long-term behavior.
 - Snapshot PCX files are validated structurally (header, quadrant origins,
   full RLE decode, colour counts/blank check) rather than pixel-compared back
   against the screen.

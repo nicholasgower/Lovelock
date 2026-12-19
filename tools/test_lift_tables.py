@@ -49,6 +49,7 @@ def main() -> int:
         return 1
     print(f"ok: {len(arms)} overlay switch arms discovered with data_base")
     test_smc_sites()
+    test_tail_jump_rewrites()
     return 0
 
 
@@ -94,6 +95,28 @@ def test_smc_sites() -> None:
     if needle not in body:
         raise AssertionError(f"missing SMC dispatch {needle!r} in:\n{body}")
     print(f"ok: {len(sites)} SMC sites discovered/emitted (unsupported ignored)")
+
+
+def test_tail_jump_rewrites() -> None:
+    """Tail jumps must use the host trampoline instead of relying on the C
+    compiler to eliminate mutual sibling calls; direct calls must drain it."""
+    lifter = ldr.SmcLifter(hdr_size=0, known_funcs={0x2000: "fn_target"})
+    tail = lifter._tail_jump(0x2000)
+    if tail != "recomp_tail_set(cpu, fn_target); return;":
+        raise AssertionError(f"unexpected known tail jump: {tail!r}")
+    dyn = lifter._tail_jump(0x12345)
+    if dyn != "recomp_tail_set_dispatch(cpu, 0x1234, 0x5); return;":
+        raise AssertionError(f"unexpected dynamic tail jump: {dyn!r}")
+    lines = []
+    lifter.output = lines
+    lifter._emit("fn_target(cpu);", "call")
+    lifter._emit("fn_target(cpu); return; /* far-jmp 2000:0000 */", "jmp far")
+    if not lines[0].strip().startswith(
+            "fn_target(cpu); recomp_tail_drain(cpu);"):
+        raise AssertionError(f"direct call not drained: {lines[0]!r}")
+    if "recomp_tail_set(cpu, fn_target); return;" not in lines[1]:
+        raise AssertionError(f"far-jmp tail not trampolined: {lines[1]!r}")
+    print("ok: tail jumps use trampoline and direct calls drain it")
 
 
 if __name__ == "__main__":

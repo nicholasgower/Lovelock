@@ -197,11 +197,19 @@ HISTORY_CATEGORIES = [
     ("war", 421, 226), ("plague", 421, 242), ("pollution", 421, 258),
 ]
 GRAPHS_TITLE = (225, 8)
+GRAPH_AIR_SAMPLE = (225, 29)
 GRAPH_ITEMS = [
     ("biomes", 225, 42),
     ("life_forms", 225, 56),
     ("technology", 225, 71),
 ]
+# Atmospheric Composition Graph window close gadget (red circle at top-left).
+AIR_SAMPLE_CLOSE = (109, 110)
+# Right-panel Edit button and the terrain-brush palette icon/row used by the
+# map-painting regression.
+EDIT_SOURCE_BUTTON = (583, 294)
+TERRAIN_TOOL_ICON = (29, 104)
+TERRAIN_ROCK_ROW = (70, 94)
 OPTIONS_TITLE = (305, 8)
 OPTIONS_TOGGLE_ITEMS = [
     ("update_background", 280, 43),
@@ -2765,6 +2773,150 @@ def scenario_tool_palettes(args, verbose):
     return merged, results[0][1]
 
 
+def scenario_map_paint(args, verbose):
+    """Open the right-panel Edit canvas, select the terrain Rock brush and
+    drag-paint a stroke across the map.  This exercises the mutually
+    tail-jumping map/edit UI loop (formerly a host stack overflow) and checks
+    that the painted pixels change and then stay stable while paused."""
+    name = "map_paint"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = new_world_flow_mouse(pause_ms=12300)
+    snaps = [(13200, "base")]
+    mouse.extend(slow_click_events(14000, *EDIT_SOURCE_BUTTON))
+    mouse.append("14500:600:340:0")
+    snaps.append((14900, "edit"))
+    mouse.extend(slow_click_events(15400, *TERRAIN_TOOL_ICON))
+    mouse.append("15900:600:340:0")
+    snaps.append((16300, "palette"))
+    mouse.extend(slow_click_events(16800, *TERRAIN_ROCK_ROW))
+    mouse.append("17300:600:340:0")
+    snaps.append((17700, "brush"))
+    # Press in the edit map canvas, drag the terrain brush (moving the held
+    # button out past the canvas edge commits/redraws the edit), then park the
+    # cursor away before snapshots so only painted pixels are compared.
+    mouse += [
+        "18400:180:190:0",
+        "18600:180:190:1",
+        "18950:210:205:1",
+        "19450:600:340:1",
+        "19800:600:340:0",
+        "20400:600:340:0",
+    ]
+    snaps += [(21000, "painted"), (22300, "painted2")]
+    run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                       25, args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    for label, x, y, btn in (
+        ("Edit", *EDIT_SOURCE_BUTTON, 1),
+        ("terrain tool", *TERRAIN_TOOL_ICON, 1),
+        ("Rock row", *TERRAIN_ROCK_ROW, 1),
+        ("canvas press", 180, 190, 1),
+        ("canvas drag", 210, 205, 1),
+        ("canvas release", 600, 340, 0),
+    ):
+        c.need(run.has_input(f"mouse {x},{y} buttons={btn}"),
+               f"{label} input not delivered")
+    frames = {n: run.snap(n) for n in
+              ("base", "edit", "palette", "brush", "painted", "painted2")}
+    c.need(all(f is not None for f in frames.values()),
+           "missing map_paint snapshots")
+    if all(f is not None for f in frames.values()):
+        d_edit = diff_pixels(frames["base"], frames["edit"], (0, 60, 640, 350))
+        d_pal = diff_pixels(frames["edit"], frames["palette"], (0, 60, 640, 350))
+        d_brush = diff_pixels(frames["palette"], frames["brush"],
+                              (0, 60, 640, 350))
+        d_paint = diff_pixels(frames["brush"], frames["painted"],
+                              (90, 30, 410, 290))
+        d_paint_all = diff_pixels(frames["brush"], frames["painted"],
+                                  (0, 60, 640, 350))
+        d_stable = diff_pixels(frames["painted"], frames["painted2"],
+                               (0, 60, 640, 350))
+        c.note(f"edit canvas diff {d_edit}; palette open diff {d_pal}; "
+               f"brush select diff {d_brush}")
+        c.note(f"painted canvas diff {d_paint} (full {d_paint_all}); "
+               f"stable diff {d_stable}")
+        c.need(d_edit > 5000, f"Edit canvas did not open (diff {d_edit})")
+        c.need(d_pal > 500, f"terrain palette did not open (diff {d_pal})")
+        c.need(d_brush > 2000,
+               f"terrain brush selection did not close palette (diff {d_brush})")
+        c.need(d_paint > 5000,
+               f"terrain brush stroke did not change map canvas (diff {d_paint})")
+        c.need(d_stable < 300,
+               f"painted map not stable while paused (diff {d_stable})")
+    return c, run
+
+
+def scenario_air_sample(args, verbose):
+    """Open Graphs -> Air Sample in a paused world and from the no-game screen,
+    verify the Atmospheric Composition Graph renders stably, then close it via
+    its title-bar close gadget and return to the prior screen cleanly."""
+    def run_one(kind):
+        if kind == "paused":
+            name = "air_sample_paused"
+            keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+            mouse = new_world_flow_mouse()
+            t = 13500
+            snaps = [(13200, "base")]
+        else:
+            name = "air_sample_nogame"
+            keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+            mouse = ["0:600:340:0"]
+            t = 4200
+            snaps = [(3800, "base")]
+        mouse.extend(slow_drag_events(t, *GRAPHS_TITLE, *GRAPH_AIR_SAMPLE))
+        mouse.append(f"{t + 900}:600:340:0")
+        snaps += [(t + 1500, "graph"), (t + 3000, "graph2")]
+        mouse.extend(slow_click_events(t + 3600, *AIR_SAMPLE_CLOSE))
+        mouse.append(f"{t + 4200}:600:340:0")
+        snaps.append((t + 4800, "closed"))
+        run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                           int((t + 5200) / 1000) + 2, args.exe, args.game_dir)
+        c = Checker(name, verbose)
+        common_boot_checks(c, run)
+        c.need(run.has_input(f"mouse {GRAPH_AIR_SAMPLE[0]},"
+                             f"{GRAPH_AIR_SAMPLE[1]} buttons=1"),
+               f"{kind}: Graphs -> Air Sample selection not delivered")
+        c.need(run.has_input(f"mouse {AIR_SAMPLE_CLOSE[0]},"
+                             f"{AIR_SAMPLE_CLOSE[1]} buttons=1"),
+               f"{kind}: Air Sample close click not delivered")
+        frames = {n: run.snap(n) for n in ("base", "graph", "graph2", "closed")}
+        c.need(all(f is not None for f in frames.values()),
+               f"{kind}: missing Air Sample snapshots")
+        if all(f is not None for f in frames.values()):
+            d_open = diff_pixels(frames["base"], frames["graph"],
+                                 (0, 60, 640, 350))
+            d_stable = diff_pixels(frames["graph"], frames["graph2"],
+                                   (0, 60, 640, 350))
+            d_closed = diff_pixels(frames["base"], frames["closed"],
+                                   (0, 60, 640, 350))
+            c.note(f"{kind}: Air Sample open diff {d_open}; "
+                   f"stable diff {d_stable}; closed-vs-base diff {d_closed}")
+            c.need(d_open > 5000,
+                   f"{kind}: Air Sample window did not open (diff {d_open})")
+            c.need(d_stable < 300,
+                   f"{kind}: Air Sample window not stable (diff {d_stable})")
+            c.need(d_closed < 1500,
+                   f"{kind}: Air Sample window did not close cleanly "
+                   f"(diff {d_closed})")
+        return kind, c, run
+
+    subs = [lambda: run_one("paused"), lambda: run_one("nogame")]
+    jobs = min(len(subs), max(1, getattr(args, "jobs", 1)))
+    if jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            results = list(pool.map(lambda f: f(), subs))
+    else:
+        results = [f() for f in subs]
+    merged = Checker("air_sample", verbose)
+    last_run = None
+    for kind, c, run in results:
+        merged.failures.extend(f"{kind}: {f}" for f in c.failures)
+        merged.notes.extend(f"{kind}: {n}" for n in c.notes)
+        last_run = run
+    return merged, last_run
+
+
 def scenario_write_error_paths(args, verbose):
     """Safe write-error edge paths in isolated work dirs: Save As to a
     directory named alt.pla fails with a guest error modal (Continue returns
@@ -3459,6 +3611,8 @@ SCENARIOS = {
     "options_toggles": scenario_options_toggles,
     "speed_dates": scenario_speed_dates,
     "tool_palettes": scenario_tool_palettes,
+    "map_paint": scenario_map_paint,
+    "air_sample": scenario_air_sample,
     "write_error_paths": scenario_write_error_paths,
     "long_simulation": scenario_long_simulation,
     "energy_controls": scenario_energy_controls,
