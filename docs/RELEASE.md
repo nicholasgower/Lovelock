@@ -9,7 +9,8 @@ release until the checklist below has passed and a maintainer approves it.
 
 This repository tracks only project-owned work: host/runtime C code, lift
 drivers, test tooling, build/release scripts, documentation and derived
-metadata (`analysis/*.txt`, `analysis/symbols.toml`, `analysis/CATALOG.md`).
+metadata (`analysis/*.txt`, `analysis/symbols.toml`,
+`analysis/semantic_symbols.toml`, `analysis/CATALOG.md`).
 
 It does **not** track, and must never be made to track:
 
@@ -17,8 +18,9 @@ It does **not** track, and must never be made to track:
   `SIM.OVL`, `*.DAT`, `*.NDX`, `*.WIN`, `SIMEARTH.CFG`, saves, snapshots, ...);
   the user supplies their own legal DOS copy in a directory outside the repo.
 - Generated lifted C under `src/recomp/gen/` (`recomp_*.c`, `recomp_all.h`,
-  `recomp_dispatch.c`).  It is derived from the game binary, is gitignored, and
-  is regenerated locally by `tools/lift_simearth.py`.
+  `recomp_dispatch.c`, `recomp_symbols.h`, `recomp_symbols.c`).  It is derived
+  from the game binary/catalog metadata, is gitignored, and is regenerated
+  locally by `tools/lift_simearth.py`.
 - Compiled executables or object files.  A built `simearth_recomp` binary
   embeds lifted code and is therefore a derivative work for personal/local use,
   not something to redistribute in a release artifact.
@@ -96,21 +98,22 @@ checkout and user-supplied game directory:
    plus `capstone`/`unicorn` when lifting, pcrecomp checkout, repo scripts and
    test tooling, without modifying the game directory.
 2. **Lift** — `tools/lift_simearth.py --game-dir <dir> --report
-   work/release/lift_report.txt`; fails on lift errors and confirms generated
-   files exist.  The tracked `analysis/lift_report.txt` is left untouched; if
-   the fresh report differs, the script prints a note.  Current baseline: 1,551
+   work/release/lift_report.txt`; fails on lift errors or invalid catalog
+   metadata, and confirms generated files plus `recomp_symbols.h/.c` exist.
+   The tracked `analysis/lift_report.txt` is left untouched; if the fresh
+   report differs, the script prints a note.  Current baseline: 1,551
    functions (1,252 resident + 299 overlay), 21 chunks, 78 overlay thunks, 5
    unresolved dynamic far stubs, 0 lift errors.
-3. **Symbol catalog check** — `tools/check_symbols.py` validates
-   `analysis/semantic_symbols.toml` against the generated dispatch
-   tables/prototypes in `src/recomp/gen/` and the lift report (fresh
-   `work/release/lift_report.txt` after a lift, otherwise tracked
-   `analysis/lift_report.txt`).  A mismatch fails the gate (exit 1).  With
-   `--exe` or `--skip-lift` when generated lift metadata is absent, the step
-   is skipped with a clear message and summary `SKIP` line (exit 2 from the
-   checker means missing generated inputs).
-4. **Build** — `scripts\build.ps1 -Release`.
-5. **Audit** — pcrecomp's `tools/audit_repo.py .`; fails unless tracked files,
+3. **Symbol catalog check** ? `tools/check_symbols.py` validates
+   `analysis/semantic_symbols.toml` and emitted symbol metadata against the
+   generated dispatch tables/prototypes in `src/recomp/gen/` and the lift
+   report (fresh `work/release/lift_report.txt` after a lift, otherwise
+   tracked `analysis/lift_report.txt`).  A mismatch fails the gate (exit 1).
+   With `--exe` or `--skip-lift` when generated lift metadata is absent, the
+   step is skipped with a clear message and summary `SKIP` line (exit 2 from
+   the checker means missing generated inputs).
+4. **Build** ? `scripts\build.ps1 -Release`.
+5. **Audit** ? pcrecomp's `tools/audit_repo.py .`; fails unless tracked files,
    history and generated/uploaded paths are clean.
 6. **Smoke** — `tools/smoke_test.py` (headless 640x350 EGA snapshot, zero
    misses/unhandled services, `SMOKE OK`).

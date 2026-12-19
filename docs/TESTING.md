@@ -11,6 +11,8 @@ in `docs/PLAYTEST.md`.
 ```powershell
 py -3.14 tools/lift_simearth.py
 py -3.14 tools/check_symbols.py
+py -3.14 tools\check_symbols.py
+py -3.14 tools\check_symbols.py --selftest
 py -3.14 tools/test_lift_tables.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
@@ -35,6 +37,7 @@ Latest results:
 |---|---|
 | Lift (`tools/lift_simearth.py`) | 1,551 functions (1,252 resident + 299 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 5 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No) and Globe callback/table seeds (`2812B`, `27DA7`, `0E086`) via closure promotion of tail targets and jump-table arms |
 | Driver jump-table test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base` |
+| Symbol metadata (`tools/check_symbols.py`) | `OK`: 88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 120 emitted symbols in 10 modules; 7 runtime `SIMEARTH_SYM_*` refs / 7 required refs resolved; `--selftest` 10 positive/negative drift cases pass |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
@@ -43,9 +46,9 @@ Latest results:
 | Playtest (`tools/playtest.py`) | 19 scenarios, 0 failures in ~56 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 44 offline synthesis/scheduler checks (speaker/OPL2/AY/Tandy non-silent, mode-distinct, deterministic; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
-| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 502 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/`, synthetic game-dir fixtures unchanged |
+| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 531 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged |
 | Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only) |
-| Semantic symbol check (`tools/check_symbols.py`) | after lift: 88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols validated against `src/recomp/gen` and the lift report |
+| Semantic symbol check (`tools/check_symbols.py`) | after lift: 88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 120 emitted metadata symbols validated against `src/recomp/gen` and the lift report; `--selftest` 10/10 drift cases pass |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
@@ -269,15 +272,18 @@ py -3.14 tools\run_runtime_selftest.py --compiler gcc
 `RECOMP_MEM_HOOK`, `RECOMP_TRACE`, `SIMEARTH_SELFTEST`) into
 `work/runtime_selftest/build/` and runs it from a fresh
 `work/runtime_selftest/run/` cwd against a synthetic game directory at
-`work/runtime_selftest/game/`.  No lifted game code or original SimEarth files
-are needed; the runner verifies the synthetic game fixtures are byte-identical
-afterward.  Small test-only timing hooks (`runtime_test_set_ms`,
+`work/runtime_selftest/game/`.  The runner first emits symbol metadata from
+the tracked catalog via `tools/symbol_metadata.py` into the build sandbox and
+compiles it with the runtime, so it remains game-free while exercising the
+same generated `recomp_symbols.h/.c` types/API.  No lifted game code or
+original SimEarth files are needed; the runner verifies the synthetic game
+fixtures are byte-identical afterward.  Small test-only timing hooks (`runtime_test_set_ms`,
 `runtime_test_reset_timing`) exist in `runtime16.c`/`runtime16.h` only under
 `SIMEARTH_SELFTEST`; production builds use the OS clock.  The pure window
 geometry helpers moved to `src/recomp/ui_geometry.h` are shared with `main.c`
 and tested directly without SDL2/Win32 headers.
 
-The 502 checks cover:
+The 531 checks cover:
 
 - **Low memory / loader:** synthetic minimal MZ load, PSP/env layout, ROM font
   copies at `C0000`/`C1000`/`C2000`, virtual `0x000..0x4FF` bounds, default
@@ -321,6 +327,12 @@ The 502 checks cover:
   `4*scale` ticks (16 at scale 4, 4 at scale 1) with CPU state/frame restore,
   built-in `F000:E008` no-op, and PIT ch2/port 61 gate/divisor/frequency
   updates plus PIT ch0 latched readback.
+- **Generated symbols / copy-protection:** generated `SIMEARTH_SYM_*` values
+  for MZ entry/overlay descriptors/copy-protection match the established
+  literals; metadata lookup by linear, seg:off, overlay index, id and module
+  name works; copy-protection autofill still fills only for caller segment
+  `0x1676` + lifted name `fn_261CC` (via the generated constants), and not for
+  a wrong caller segment or lifted function name.
 
 Limits: this suite exercises runtime helpers against platform stubs and a
 fake clock, not the lifted game, real DOSBox, SDL2/Win32 event loops or

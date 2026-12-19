@@ -22,6 +22,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 SANDBOX = ROOT / "work" / "runtime_selftest"
+TOOLS = ROOT / "tools"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+import symbol_metadata  # noqa: E402
 
 # Fixtures the harness expects in its synthetic game directory; verified
 # unchanged after the run so isolation tests prove nothing touched them.
@@ -79,15 +83,18 @@ def decode(raw: bytes) -> str:
 
 def compile_gcc(gcc: str, gcc_dir: str | None, exe: Path,
                 build_dir: Path, verbose: bool) -> tuple[int, str]:
+    gen_dir = build_dir / "gen"
     cmd = [
         gcc, "-std=c11", "-O2", "-Wall",
         "-Wno-unused-variable", "-Wno-unused-function",
         "-Wno-stringop-truncation",
         "-DRECOMP_MEM_HOOK", "-DRECOMP_TRACE", "-DSIMEARTH_SELFTEST",
         "-I", str(ROOT / "src"), "-I", str(ROOT / "src" / "recomp"),
+        "-I", str(gen_dir),
         str(ROOT / "tools" / "runtime_selftest.c"),
         str(ROOT / "src" / "recomp" / "runtime16.c"),
         str(ROOT / "src" / "recomp" / "video.c"),
+        str(gen_dir / symbol_metadata.SOURCE_NAME),
         "-o", str(exe),
     ]
     env = os.environ.copy()
@@ -103,13 +110,15 @@ def compile_gcc(gcc: str, gcc_dir: str | None, exe: Path,
 def compile_msvc(vcvars: str, exe: Path, build_dir: Path,
                  verbose: bool) -> tuple[int, str]:
     src = ROOT / "src"
+    gen_dir = build_dir / "gen"
     cl = (
         f'cl /nologo /std:c11 /O2 /W3 /D_CRT_SECURE_NO_WARNINGS /wd4267 '
         f'/DRECOMP_MEM_HOOK /DRECOMP_TRACE /DSIMEARTH_SELFTEST '
-        f'/I "{src}" /I "{src / "recomp"}" '
+        f'/I "{src}" /I "{src / "recomp"}" /I "{gen_dir}" '
         f'"{ROOT / "tools" / "runtime_selftest.c"}" '
         f'"{src / "recomp" / "runtime16.c"}" '
         f'"{src / "recomp" / "video.c"}" '
+        f'"{gen_dir / symbol_metadata.SOURCE_NAME}" '
         f'/Fe:"{exe}"'
     )
     bat = build_dir / "build_runtime_selftest.bat"
@@ -149,6 +158,17 @@ def main() -> int:
 
     run_dir, game_dir, build_dir = make_sandbox()
     exe = build_dir / ("runtime_selftest.exe" if os.name == "nt" else "runtime_selftest")
+    # Emit the catalog-derived symbol metadata into the sandbox so the
+    # game-free runtime selftest exercises the same generated header/table
+    # without needing original game files or a full lift.
+    try:
+        symbol_metadata.write_catalog_metadata(
+            ROOT / "analysis" / "semantic_symbols.toml",
+            build_dir / "gen", root=ROOT)
+    except symbol_metadata.MetadataError as exc:
+        for msg in exc.errors:
+            print(f"runtime_selftest: symbol metadata error: {msg}", file=sys.stderr)
+        return 1
 
     if choice == "gcc":
         if not gcc_info:

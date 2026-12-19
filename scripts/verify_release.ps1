@@ -320,8 +320,10 @@ if (-not $skipBuild) {
     if ($skipLift) {
         $genDir = Join-Path $Root 'src\recomp\gen'
         $genFiles = @(Get-ChildItem -LiteralPath $genDir -Filter 'recomp_*.c' -File -ErrorAction SilentlyContinue)
-        if ($genFiles.Count -eq 0 -or -not (Test-Path -LiteralPath (Join-Path $genDir 'recomp_all.h') -PathType Leaf)) {
-            Stop-WithError "cannot --skip-lift: no generated sources in src\recomp\gen; run the lift first (omit --skip-lift)"
+        if ($genFiles.Count -eq 0 -or -not (Test-Path -LiteralPath (Join-Path $genDir 'recomp_all.h') -PathType Leaf) -or
+            -not (Test-Path -LiteralPath (Join-Path $genDir 'recomp_symbols.h') -PathType Leaf) -or
+            -not (Test-Path -LiteralPath (Join-Path $genDir 'recomp_symbols.c') -PathType Leaf)) {
+            Stop-WithError "cannot --skip-lift: no generated sources/symbol metadata in src\recomp\gen; run the lift first (omit --skip-lift)"
         }
     }
 }
@@ -474,8 +476,10 @@ if ($needLift) {
     Write-Host "  lift stats: $stats"
     $genDir = Join-Path $Root 'src\recomp\gen'
     $genFiles = @(Get-ChildItem -LiteralPath $genDir -Filter 'recomp_*.c' -File -ErrorAction SilentlyContinue)
-    if ($genFiles.Count -eq 0 -or -not (Test-Path -LiteralPath (Join-Path $genDir 'recomp_all.h') -PathType Leaf)) {
-        Stop-WithError "lift produced no generated C in $genDir"
+    if ($genFiles.Count -eq 0 -or -not (Test-Path -LiteralPath (Join-Path $genDir 'recomp_all.h') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $genDir 'recomp_symbols.h') -PathType Leaf) -or
+        -not (Test-Path -LiteralPath (Join-Path $genDir 'recomp_symbols.c') -PathType Leaf)) {
+        Stop-WithError "lift produced no generated C/symbol metadata in $genDir"
     }
     $trackedReport = Join-Path $Root 'analysis\lift_report.txt'
     if (Test-Path -LiteralPath $trackedReport -PathType Leaf) {

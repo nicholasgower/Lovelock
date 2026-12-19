@@ -149,6 +149,35 @@ the currently active overlay range (`recomp_overlay_active`).
   exact `docs/SAVE_FORMAT.md` layout.  Do not change save size/chunk layout or
   header signature for the reference EXE.
 
+### Generated symbol metadata (host-owned, no behavior change)
+
+`tools/lift_simearth.py` validates `analysis/semantic_symbols.toml` against
+the lifted resident/overlay entry maps and emits deterministic gitignored
+metadata under `src/recomp/gen/`:
+
+- `recomp_symbols.h` — stable `SIMEARTH_SYM_<ID>_LINEAR/SEGMENT/OFFSET/SIZE`
+  constants (plus `_OVERLAY`, `_LIFTED_NAME`, `_OVERLAY_NAME` for functions),
+  `RECOMP_SYM_ID_*` / `RECOMP_SYM_MODULE_*` enums, `RecompSymbol` /
+  `RecompSymbolModule` structs and lookup declarations.
+- `recomp_symbols.c` — module and symbol tables plus
+  `recomp_symbol_lookup_linear`, `recomp_symbol_lookup_seg_off`,
+  `recomp_symbol_lookup_overlay`, `recomp_symbol_lookup_id`,
+  `recomp_symbol_module_at`, `recomp_symbol_module_lookup` and
+  `recomp_symbol_module_name`.  Lookup is exact; overlay functions can share a
+  linear address, so use `recomp_symbol_lookup_overlay(overlay, linear)` when
+  the overlay index matters.
+
+`recomp_all.h` includes the header and the generated metadata source compiles
+with the lifted chunks.  `runtime16.c` uses the generated constants for the
+lifted MZ entry (`29D9:035F`), the overlay descriptor count/table
+(`29D9:089E`/`08A2`), and copy-protection identity (caller segment `0x1676` and
+lifted compare name `fn_261CC`), plus its game-free selftest asserts the
+generated values and copy-protection behavior match the previous literals.
+The metadata itself is host-owned declarative state: reading it never touches
+guest memory, and `tools/check_symbols.py` (with game-free `--selftest` drift
+cases) verifies emitted IDs/addresses/modules/sizes and runtime-referenced
+symbols still match the tracked catalog.
+
 ## 3. Entry, dispatch and calling conventions
 
 ### Entry from the host

@@ -41,6 +41,7 @@ pcrecomp tools with `py -3.14`.
 ```powershell
 py -3.14 tools/lift_simearth.py
 py -3.14 tools\check_symbols.py
+py -3.14 tools\check_symbols.py --selftest
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_window_smoke.py
@@ -208,11 +209,12 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   `issues=none`, pass the 85% `--check` static-chrome gate (88.26-92.42%) and
   the Mars save differential/determinism checks (whole-frame exact 64-94%
   because no-game map is randomized); video_selftest 176 checks;
-  runtime_selftest 502 checks (DOS files/vectors/INT handlers/mouse/video
-  routing/timer/PIT, MSVC cl + MSYS2 gcc, game-free);
-  `save_format.py --selftest` 100 table records/40,987 bytes OK;
-  `check_symbols.py` 88/88 functions + 78/78 thunks + 22/22 host symbols OK
-  after lift; mode_test all cases; audit_repo clean; pcrecomp cpu_selftest
+  runtime_selftest 531 checks (DOS files/vectors/INT handlers/mouse/video
+  routing/timer/PIT + generated symbol metadata/copy-protection, MSVC cl +
+  MSYS2 gcc, game-free); save_format.py --selftest 100 table records/40,987
+  bytes OK; check_symbols.py 88/88 functions + 78/78 thunks + 22/22 host
+  symbols + 120 emitted metadata symbols after lift, and `--selftest` 10/10
+  drift cases; mode_test all cases; audit_repo clean; pcrecomp cpu_selftest
   217/217; difftest16 146/146.
 - Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
   SDL2 2.30 with live WSLg X11/Wayland/PulseAudio): SDL2 and no-SDL headless
@@ -265,11 +267,19 @@ without maintainer approval (current CMake/CHANGELOG version is 0.3.0; no
   calling conventions/safe hook points/open questions, and
   `tools/check_symbols.py` which validates every catalog function/address
   against `src/recomp/gen/` dispatch/prototypes and `analysis/lift_report.txt`
-  (run after `tools/lift_simearth.py`).  Guest ABI and `.pla`/`.pcx` save
-  contract are documented in `docs/GUEST_ABI.md`/`docs/SAVE_FORMAT.md` with
-  read-only `tools/save_format.py` (`--selftest`, `--pcx`, `--exe`).
-  Remaining 6.1 items (lift metadata emission, opt-in hook layer, pilot
-  enhancements, drift checks) are open.
+  (run after `tools/lift_simearth.py`).  `tools/lift_simearth.py` validates the
+  catalog and emits deterministic `src/recomp/gen/recomp_symbols.h/.c`
+  (`SIMEARTH_SYM_*` constants, module/symbol tables, linear/seg:off/overlay/
+  id/module lookup helpers, built via `recomp_all.h` + build globs);
+  `runtime16.c` uses those generated constants for MZ entry, overlay
+  descriptors and copy-protection identity with unchanged behavior.
+  `check_symbols.py` validates emitted metadata and runtime-referenced symbols
+  and has game-free `--selftest` negative drift cases (stale catalog/generated
+  output/missing gen).  Guest ABI and `.pla`/`.pcx` save contract are documented
+  in `docs/GUEST_ABI.md`/`docs/SAVE_FORMAT.md` with read-only
+  `tools/save_format.py` (`--selftest`, `--pcx`, `--exe`).  Remaining 6.1
+  items (opt-in hook layer, pilot enhancements, broader drift checks, deeper
+  catalog/serializer layouts) are open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/VIDEO.md`,

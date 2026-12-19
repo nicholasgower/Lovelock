@@ -21,10 +21,24 @@ Validate the catalog against a fresh lift with:
 ```powershell
 py -3.14 tools/lift_simearth.py
 py -3.14 tools/check_symbols.py
+py -3.14 tools/check_symbols.py --selftest   # game-free positive/negative drift cases
 ```
 
 `analysis/semantic_symbols.toml` is hand-curated.  The older auto-generated
 `analysis/symbols.toml` (analyzer address ranges only) is left untouched.
+The lift driver validates the catalog against the lift and emits deterministic
+generated metadata under `src/recomp/gen/` (gitignored):
+`recomp_symbols.h` (stable `SIMEARTH_SYM_*` constants, module/symbol enums and
+`RecompSymbol`/`RecompSymbolModule` declarations) and `recomp_symbols.c`
+(module/symbol tables plus `recomp_symbol_lookup_linear`,
+`recomp_symbol_lookup_seg_off`, `recomp_symbol_lookup_overlay`,
+`recomp_symbol_lookup_id` and module helpers).  `recomp_all.h` includes the
+header, build globs compile the source with the lifted chunks, and
+`src/recomp/runtime16.c` uses the generated constants for the MZ entry, overlay
+descriptor table/count and copy-protection caller/compare identities with no
+behavior change.  `check_symbols.py` validates both catalog entries and the
+emitted metadata/runtime references; `docs/GUEST_ABI.md` describes the runtime
+use/ownership.
 
 ## 1. Legend
 
@@ -404,8 +418,10 @@ Host hook notes:
 - Prefer host boundaries (DOS/BIOS/video/port/audio) over guest internal
   helpers for new behavior; guest entry hooks should observe names from the
   catalog and stay default-inert.
-- Lifted function wrappers for named hooks should be generated (Phase 6.1
-  "Lift metadata emission" item), never hand-edited under `src/recomp/gen/`.
+- Generated `recomp_symbols.h/.c` metadata now provides named constants and
+  lookup for curated entries (see the intro); lifted hook wrappers for named
+  guest functions still belong behind the future opt-in hook layer and should
+  be emitted by the lift driver, never hand-edited under `src/recomp/gen/`.
 
 ## 4. Safe hook points vs internal helpers (cheat sheet)
 
@@ -446,13 +462,14 @@ Catalog `[[open_questions]]` entries mirror these:
 4. **Overlay manager internals**: full command branches/table field meanings
    of `fn_29976`/`fn_299AD` helpers; host `overlay_load` already owns loading,
    so this is only needed for deeper overlay-manager instrumentation.
-5. **Lift metadata emission** (unchecked ROADMAP 6.1 item): have
-   `tools/lift_simearth.py` emit/validate curated names into generated
-   headers/dispatch tables so runtime code can use semantic names rather than
-   hard-coded `fn_XXXXX` addresses.  This prep step only provides the tracked
-   catalog + map + checker; it does not modify generated C or runtime behavior.
-6. **Guest ABI / hook layer / pilot enhancements / drift checks**: still
-   planned; this step is the semantic catalog/module-map foundation only.
+5. **Lift metadata emission (implemented):** `tools/lift_simearth.py` validates
+   the catalog and emits `recomp_symbols.h/.c` (stable constants + module/
+   symbol metadata lookup API) into `src/recomp/gen/`; runtime code refers to
+   generated constants rather than literals, and `tools/check_symbols.py`
+   validates the emitted metadata and runtime-referenced symbols.
+6. **Opt-in hook layer / pilot enhancements / remaining drift checks:** still
+   planned; the semantic catalog/module-map, Guest ABI/save contract and
+   generated symbol metadata foundation are in place.
 
 ## 6. Catalog coverage snapshot
 

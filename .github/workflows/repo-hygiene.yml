@@ -72,6 +72,8 @@ jobs:
 
       - name: Save-format selftest
         run: python tools/save_format.py --selftest
+      - name: Symbol metadata drift selftest
+        run: python tools/check_symbols.py --selftest
 
       - name: Audit tracked files
         run: python pcrecomp/tools/audit_repo.py .

@@ -7,6 +7,7 @@
  * through SIMEARTH_TRACE and stubbed so the boot can be driven forward.
  */
 #include "runtime16.h"
+#include "recomp_symbols.h"
 #include "pit_timer.h"
 #include "bda_kbd.h"
 #include "bios_font.h"
@@ -31,10 +32,10 @@
 #define ENV_SEG   0xF000   /* environment block above video memory */
 #define TOP_SEG   0xA000
 #define HDR_SIZE  0x5200
-#define OVL_DESC_SEG 0x29D9
-#define OVL_DESC_LIN (OVL_DESC_SEG * 16)
-#define OVL_TABLE_OFF 0x8A2
-#define OVL_COUNT_OFF 0x89E
+#define OVL_DESC_SEG SIMEARTH_SYM_OVERLAY_DESCRIPTOR_TABLE_SEGMENT
+#define OVL_DESC_LIN ((unsigned)(OVL_DESC_SEG) * 16u)
+#define OVL_TABLE_OFF SIMEARTH_SYM_OVERLAY_DESCRIPTOR_TABLE_OFFSET
+#define OVL_COUNT_OFF SIMEARTH_SYM_OVERLAY_DESCRIPTOR_COUNT_OFFSET
 
 static CPU *g_cpu;
 static void fh_close_all(void);
@@ -87,7 +88,8 @@ static void copyprotect_autofill(CPU *cpu)
 {
     if (!cpu || !cpu->mem) return;
     /* Only the fn_1676C -> fn_261CC call is the copy-protection comparison. */
-    if (mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2)) != 0x1676) return;
+    if (mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2)) !=
+        SIMEARTH_SYM_COPYPROTECT_QUESTION_BUILDER_SEGMENT) return;
     if (mem_read16(cpu, cpu->ss, cpu->sp) != 0xFFFF) return;
     uint16_t bp = cpu->bp;
     unsigned q = mem_read16(cpu, cpu->ss, (uint16_t)(bp - 6));
@@ -156,7 +158,8 @@ static const char *g_fn_ring[TRACE_RING];
 static unsigned g_fn_pos;
 void recomp_enter(const char *fn) {
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
-    if (g_cpu && !strcmp(fn, "fn_261CC")) copyprotect_autofill(g_cpu);
+    if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
+        copyprotect_autofill(g_cpu);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
         fprintf(stderr, "[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
                 g_fn_pos, fn, g_cpu->sp, g_cpu->ax, g_cpu->bx, g_cpu->ds, g_cpu->es);
@@ -2263,8 +2266,8 @@ int sim_load_image(CPU *cpu, const char *path)
     memcpy(cpu->mem + 0xC2000, bios_font_8x8,  sizeof bios_font_8x8);
 
     /* MZ initial registers for load_seg 0 */
-    cpu->cs = 0x29D9;
-    cpu->ip = 0x035F;
+    cpu->cs = SIMEARTH_SYM_MZ_ENTRY_SEGMENT;
+    cpu->ip = SIMEARTH_SYM_MZ_ENTRY_OFFSET;
     cpu->ss = 0x5E8D;
     cpu->sp = 0x1400;
     cpu->ds = PSP_SEG;

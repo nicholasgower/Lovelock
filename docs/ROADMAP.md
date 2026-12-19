@@ -33,7 +33,7 @@ summary and docs/STATUS.md are current.)
 | 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,386 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
 | 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 19/19 scripted playtests, 5 DOSBox conformance scenarios with issues=none and static-chrome gate; broader manual QA remains |
-| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS, broader QoL and long-term enhancement framework (6.1: semantic catalog/module map/checker started; lift metadata, ABI/save contract, hook layer, pilots, drift checks remain) |
+| 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, audio backend, docs, LICENSE/NOTICE/CHANGELOG, audit clean; real Linux desktop/macOS, broader QoL and long-term enhancement framework (6.1: semantic catalog/module map/checker, ABI/save contract and lift symbol metadata emission done; hook layer, pilots, remaining drift checks remain) |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
 ## Implementation status (2026-12-18)
@@ -133,11 +133,12 @@ Still open (honest remaining work toward full exit gates):
   fresh-clone verification is documented instead.
 - [ ] Long-term enhancement readiness (Phase 6.1, partial): semantic
   symbol/data catalog (`analysis/semantic_symbols.toml`, 88 curated functions +
-  32 data/global entries + 22 host hooks), module map (`docs/MODULES.md`) and
-  symbol checker (`tools/check_symbols.py`) landed; guest ABI/save contract
-  (including 99-chunk save serializer/planet layouts), lift metadata emission,
-  opt-in enhancement hook layer, pilot off-by-default features and drift checks
-  remain open.
+  32 data/global entries + 22 host hooks), module map (`docs/MODULES.md`),
+  symbol checker (`tools/check_symbols.py`), guest ABI/save contract and
+  generated symbol metadata (`recomp_symbols.h/.c` emitted by
+  `tools/lift_simearth.py` and used by runtime16.c) landed; remaining save
+  serializer/planet layouts, opt-in enhancement hook layer, pilot
+  off-by-default features and broader drift checks remain.
 
 ---
 
@@ -540,7 +541,7 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
 - [ ] **Release build:** reproducible CMake build instructions, tagged v1.0
   binaries (or build scripts), fresh-clone smoke test.
 
-### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress; semantic catalog, module map and guest ABI/save contract documented)
+### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress; semantic catalog, module map, guest ABI/save contract and generated symbol metadata landed)
 
 The core game stays lift-first; optional enhancements must layer on top without
 forking generated C or changing default behavior.  Today most functions are
@@ -553,22 +554,29 @@ after Phase 5 conformance is locked and before building larger QoL features.
 `analysis/semantic_symbols.toml` (88 functions, 32 data/global entries, 22 host
 hook points, 10 modules; validated by `tools/check_symbols.py` against generated
 dispatch/prototypes and `analysis/lift_report.txt`), the feature map
-`docs/MODULES.md`, and the lightweight checker are landed.  The catalog
-intentionally curates documented, high-value symbols and config/sound/input/
-overlay globals; planet/UI/save state layouts and the `.pla` serializer are
-still open, so the catalog item, lift metadata emission, Guest ABI/save
-contract, opt-in hook layer, pilot enhancements and drift checks remain
-unchecked below.
+`docs/MODULES.md`, the Guest ABI/save contract docs/validator, and lift symbol
+metadata emission (`tools/lift_simearth.py` validates the catalog and emits
+deterministic `src/recomp/gen/recomp_symbols.h/.c`; `runtime16.c` uses the
+generated constants and the checker validates emitted metadata plus
+runtime-referenced symbols, with `--selftest` negative drift cases) are landed.
+The catalog intentionally curates documented, high-value symbols and
+config/sound/input/overlay globals; planet/UI/save state layouts and the `.pla`
+serializer are still open, and the opt-in hook layer, pilot enhancements and
+broader drift checks remain unchecked below.
 
 - [ ] **Semantic symbol/data catalog (partial):** tracked curated metadata
   `analysis/semantic_symbols.toml` + `tools/check_symbols.py` landed (names,
   purpose, calling convention, module, entry/exit assumptions, confidence/notes,
   evidence; config/sound/input/overlay globals and key offsets); still needed:
   planet/UI/save in-memory struct layouts and save-state fields.
-- [ ] **Lift metadata emission:** have `tools/lift_simearth.py` emit/validate
-  the curated metadata in generated headers/dispatch tables so runtime and
-  enhancement code refer to symbols rather than hard-coded linear addresses;
-  keep generated C gitignored and unmodified.
+- [x] **Lift metadata emission:** `tools/lift_simearth.py` consumes and
+  validates `analysis/semantic_symbols.toml` against the lift and
+  deterministically emits gitignored `src/recomp/gen/recomp_symbols.h/.c`
+  (stable `SIMEARTH_SYM_*`/`RECOMP_SYM_*` constants plus module/symbol tables
+  and linear/seg:off/overlay/id/module lookup API, integrated via
+  `recomp_all.h`, CMake and build.ps1); `runtime16.c` refers to generated
+  constants for curated addresses/identities with unchanged behavior, and
+  `check_symbols.py` validates emitted metadata and runtime refs.
 - [x] **Module/feature map:** `docs/MODULES.md` maps startup/overlay manager,
   video/UI/menus, New Planet/scenarios, simulation rules/timers,
   save/load/snapshot, audio drivers and input/DOS to catalog functions/globals,
@@ -598,6 +606,9 @@ unchecked below.
   resolves to a lifted function, generated metadata matches the tracked
   catalog, documented/runtime-referenced symbols exist, and test counts/status
   figures are generated or checked rather than hand-maintained where practical.
+  (Catalog/lift resolution, emitted-metadata matching and runtime symbol
+  references are now covered by `tools/check_symbols.py` + `--selftest`; broader
+  docs/test-count drift checks remain.)
 
 **Enhancement exit gate:** a contributor can add an optional feature by name
 through the documented hook API and metadata without editing generated C or
