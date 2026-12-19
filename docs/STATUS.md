@@ -154,11 +154,15 @@ showed the "no-op" left controls are expected on the no-game screen).
   (no-game terrain is randomized; static chrome is exact apart from cursor and
   real-time year-digit overlays, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
-  (100 of 1,552 lifted functions + 40 data/global entries + 22 host hooks in 11
+  (105 of 1,552 lifted functions + 60 data/global entries + 22 host hooks in 11
   modules); save/load/snapshot functions, `.pla` header/table anchors, planet
-  parameter block (`3B2D:FF97`) and load-time derived mirrors (chunks 82/83)
-  are documented and validated, but most scalar/grid chunk fields and full
-  climate/biology/civ/UI state layouts remain unclassified.  Emitted symbol
+  parameter block (`3B2D:FF97`), load-time derived mirrors (chunks 82/83),
+  128x64 primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16
+  map-layer mapping, sea-level threshold (chunk 39), PRNG state (chunk 11),
+  graph view title table and Population/BioMass/status-slot tables
+  (chunks 54/56/36/37/49) are documented and validated; physical layer
+  identities, remaining scalar/flag chunks and full climate/biology/civ/UI
+  state layouts remain unclassified.  Emitted symbol
   metadata (`recomp_symbols.h/.c`) and save-format/docs-reference drift checks
   in `tools/check_symbols.py` + `--selftest` are in place; the opt-in
   `enhancements.c/.h` hook layer and two pilot off-by-default enhancements

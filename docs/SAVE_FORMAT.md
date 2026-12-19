@@ -240,62 +240,101 @@ and `tools/save_format.py`.  File offsets are computed by accumulating
 
 ### Chunk field meanings and verification status
 
-The save/load serializer functions and the main planet-parameter block are now
-isolated by name and verified; most other body fields remain opaque.  Header
-fields are identified in section 2.  Records 1..99 are raw copies of guest
-memory in segment `0x3B2D`, `DGROUP` offsets `0x0AB4..0x0D08`, and one word in
-segment `0x4B2D`.  The file contains no field names or types beyond
+The save/load serializer functions, header/table, planet parameter block,
+derived mirrors, grid geometry/map-layer selection, PRNG state and status
+counters are now isolated by name and verified from lifted code plus concrete
+saves.  Header fields are identified in section 2.  Records 1..99 are raw copies
+of guest memory in segment `0x3B2D`, `DGROUP` offsets `0x0AB4..0x0D08`, and one
+word in segment `0x4B2D`.  The file contains no field names or types beyond
 `(count, element_size)`.  Do not infer semantics from zeros: several chunks are
 zero in a fresh save because the corresponding simulation features have not run
 yet.
 
-Verified body-field semantics and structural relations (see also
-`docs/GUEST_ABI.md` section 2A and catalog data entries
-`planet_parameter_block`, `planet_name_field`, `scenario_selector_word`,
-`planet_param_scaled_mirror`, `planet_param_permille_mirror`):
+#### Verified grid geometry and map-layer selection
 
-- **Record 10 — 40-word planet parameter block (`3B2D:FF97..FFE6`)**:
-  individual words supply runtime mirrors through `fn_159B9`
-  (`planet_state_load_sync`, called by the load reader and New Planet/scenario
-  setup): `FF97/FF99/FF9B/FF9D/FF9F/FFA1/FFA3` -> copies at
-  `3B2D:5EC2/05A0/5EC7/5EC4/B6E1/BF06/F4E9`; `FFAB` -> `ECE3`; `FFAD<<4` ->
-  `ECE5`; `FFAF` -> `ECE7`; `FFB1+1` -> `FD01`; `FFB3` -> `FCEB`;
-  `FFB5` -> `FD1E`; `FFB7` -> `ECE1` via signed `trunc(abs(v)/2)`;
-  `FFBF` -> `FCF3`; `FFC1` -> `05A6`; `FFC3/FFC5/FFC7` ->
-  `FCF1/FCEF/FCED` via `8 - floor(abs(v)/2)`.  The first `0x30` bytes include
-  scenario-tunable values: Mars save has words 0=0, 1=1, 10=1, 12=1, 14=10
-  where the Random World save has 8 everywhere.
-- **Records 82 and 83 are derived mirrors of record 10**:
-  `3B2D:EC6D..EC77` (5 words) = `2 * words 30..34` (`FFD3..FFDB`);
-  `3B2D:EC61..EC6B` (5 words) = per-mille `1000*w / sum` of words 35..39
-  (`FFDD..FFE5`, 0 if sum=0).  Verified equality on the Random World, Mars
-  DOSBox/recomp and real-window saves (observed `30,20,10,0,0` in record 82
-  and `200,200,200,200,200` in record 83).
-- **Record 12 (`3B2D:5EC6`, 1 byte)** and **record 23 (`5169:0ABE`, word =
-  scenario selector)** are both explicitly cleared to 0 by the load reader and
-  new-planet setup before values are set/read back; observed selector values
-  are `1` (Random World) and `6` (Mars).  Complete selector enum is unknown.
-- **Record 0 header name field (`+0x02..+0x17`)** is mirrored in
-  `3B2D:FF3D..FF52`; the loader also clears the adjacent byte `3B2D:FF53`.
-  Only the name bytes change in the header; the rest matches the EXE template.
-- **Runtime-only state not in `.pla`:** dirty flag `5169:138E` (cleared on
-  successful save/new-planet), `3B2D:FF3B` (reset to `0xFFFF` by
-  `scenario_state_init`), derived mirrors listed above, and UI/screen state.
-- **Unclassified / only observed:** record 1 is 8,192 words (16,384 bytes) from
-  `3B2D:06BD`; records 2..9 are one 8,192-byte and seven 2,048-byte arrays
-  from `3B2D` (fixed-size grid-like arrays; exact field semantics unknown).
-  Records 11, 13-19, 24-81, 84-98 are scalar/flag/word/dword/small-array
-  state.  Concrete comparisons show scenario-dependent constants in records
-  14 (`FD03`: 1 Mars/0 Random), 15 (`0684` 16 bytes: all-1 Mars/all-0 Random),
-  18 (`46BD`: 1 Random/0 Mars), 62 (`E718` five dwords: all-1 Mars/all-0
-  Random), and 98 (`4B2D:1F2B`), while records 11, 24, 28, 29, 49-57, 93/94
-  vary with RNG/time/state.  Their meanings are **not established**; preserve
-  byte-for-byte.  Record 32 (`3B2D:06B5`, `count=2`, `elem_size=0`) is
-  zero-length; record 99 is 576 words at `3B2D:E731..EBB1`, sparse/zero in the
-  early saves.
-- The total from the table matches the observed file size exactly: 40,987
-  bytes.  Loading that file in a fresh process succeeds and the simulation
-  continues (`save_load_attempts` playtest).
+The planet stores one primary 128x64 per-cell grid, one same-shape byte grid,
+and seven 64x32 coarse byte layers:
+
+| Chunk(s) | Address (3B2D) | Shape / bytes | Verified indexing and role |
+|----------|----------------|---------------|----------------------------|
+| 1 | `06BD..46BC` | 8192 words (16,384 B) | **Primary 128x64 per-cell grid**: word index `row * 64 + col` (`row` 0..127, `col` 0..63; wrapping masks `0x7F`/`0x3F` in `fn_00F8F`).  Low 5 bits carry a `1..30` value in concrete saves; low-byte bits 5..7 (`0xE0`) and high-byte bit 7 (`0x8000`) are tested as flags/thresholds by map/scenario code; `& 0x801F` preserves/clears flag bits.  Reset/initialized by `ovl23_2EB49`. |
+| 2 | `BF08..DF07` | 8192 bytes | **128x64 per-cell byte grid**, same `row * 64 + col` indexing.  Cleared by `ovl23_2EB49`; read/written as per-cell flags/values by map/tool helpers (`fn_02311`, `fn_023CE`, `fn_0278B`) and terrain renderers.  Exact per-byte semantics are **unclassified**. |
+| 3 | `4EC2..56C1` | 2048 bytes | **64x32 coarse layer**, index `(row >> 1) * 32 + (col >> 1)`.  Selected by `DGROUP:0D16 = 5` in MAP.OVL `ovl25_2E977`/`fn_05CA7`/`fn_06022`; filled with latitude-like symmetric bands by `ovl23_2EB49`. |
+| 4 | `DF08..E707` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 4`.  Derived from chunk 1: `ovl27_31C18` reads chunk 1 low-5-bit values, subtracts `DGROUP:0ACE` (chunk 39), clamps/shifts, smooths through the runtime `4B2D:0000` scratch buffer and copies `0x800` bytes back to `3B2D:DF08` via `fn_26366` (guarded by `3B2D:B6E3`). |
+| 5 | `6EE1..76E0` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 6`.  Cleared by `ovl23_2EB49`; renderer tests high nibble (`0xF0`) and maps low nibble `+ 0x28` to a color/tile category; written by map helpers (`ovl27_2F88C`..`2FD37`, `ovl23_2F314`, etc.). |
+| 6 | `B706..BF05` | 2048 bytes | **64x32 coarse layer**, cleared by `ovl23_2EB49`; read/written as per-cell state by map/tool helpers (`fn_0194F`, `fn_023CE`, etc.); not directly one of the `D16` switch inputs. |
+| 7 | `56C2..5EC1` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 1`.  `ovl23_2EB49` fills symmetric latitude-like bands (`col` and mirrored `31-col` at `0x56C2`/`0x56E1`); renderer uses `value >> 5` (`+ 0x20` if nonzero).  Concrete Random/Mars saves show pure latitude profiles; physical layer identity is **unclassified**. |
+| 8 | `46C2..4EC1` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 2`.  `ovl23_2EB49` fills latitude-like bands and halves values over terrain cells lacking the chunk-1 flag; tool helpers write `0xC8`/shift it; renderer derives a color/tile index.  Physical layer identity is **unclassified**. |
+| 9 | `F4EB..FCEA` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 3`.  Cleared by `ovl23_2EB49`; renderer adds `0x27` when nonzero; written by map climate/simulation helpers.  Physical layer identity is **unclassified**. |
+
+`DGROUP:0D16` (`save_format.py` `MAP_LAYER_CHUNKS`) is the runtime map-layer
+selector: `1 -> chunk 7`, `2 -> chunk 8`, `3 -> chunk 9`, `4 -> chunk 4`,
+`5 -> chunk 3`, `6 -> chunk 5`; other values take the fallback tail
+`ovl25_2E9F3`.  `fn_063DF` maps UI command IDs `0x10..0x15` to modes 1..6 and
+toggles back to 0 when the same command repeats; it also toggles the hide-ocean
+flag `DGROUP:0D14` (checked by the layer decoders).  Neither word is saved.
+Chunk 4 is stored in the file even though fresh saves show it zero before the
+`B6E3` dirty flag triggers a refresh; preserve it byte-for-byte.
+
+#### Other verified chunk fields and structural tables
+
+- **Chunk 11 (`5169:0AB4..0ABD`, 5 words) ? PRNG state.**  `fn_06EA1` (used by
+  scenario setup and tools) shifts/copies the state words via
+  `DGROUP:0AB2..0AB9`, accumulates them into `0AB4`, and derives a bounded
+  random value `(sum * 0x7FFF / range)`; fresh saves hold random nonzero state.
+  Preserve byte-for-byte to keep deterministic replay/random sequences.
+- **Chunk 23 (`5169:0ABE`, word) ? scenario selector.**  Cleared by load reader
+  and new-planet setup; observed `1` (Random World) and `6` (Mars).  Full enum
+  unknown.
+- **Chunk 36 (`3B2D:0694`, 16 words) ? slot table.**  `ovl23_2EB49` sets entry
+  `si` (0..15) to `di` (0..4) as part of scenario reset; map tool helpers
+  `fn_02311`/`fn_023CE`/`fn_0278B` increment entries and
+  `ovl22_2D9C0`/`ovl22_2E3F7` reset/increment them.  What the 16 slots and five
+  values represent is **unclassified**.
+- **Chunk 37 (`3B2D:0460`, 40 words) ? grouped table.**  `ovl23_2EB49` zeroes
+  all 40 words as 16 outer slots x 5 inner entries (`index = outer*5 + inner`);
+  read/written by UI/graph helpers (`fn_00000`, `ovl22_2D9C0`) and accessed by
+  `fn_0B4BC`/graph views.  Field meanings are **unclassified**.
+- **Chunk 39 (`5169:0ACE`, word) ? sea-level/elevation threshold.**  Compared
+  against chunk 1 values in `ovl27_31C18` (subtract from low-5-bit value),
+  `ovl25_2E977` (high-bit threshold compare) and interaction/view code
+  (`fn_0B4BC`/`fn_0B595` adjust values relative to it); observed `0` in fresh
+  Random World/Mars saves.  Physical scale/units are **unclassified**.
+- **Chunk 49 (`3B2D:05C8`, 6 dwords) ? slot dword array.**  Zeroed by
+  `ovl23_2EB49`; `fn_10DFC` reads entries as 32-bit values (`bx = si << 2` via
+  `0x5C8/0x5CA`) in its graph/status computations; fresh saves show large
+  nonzero totals (e.g. Random World `[15000, 0, 28342, 96026, 6374, 0]`).
+  Each slot's quantity is **unclassified**.
+- **Chunk 54 (`3B2D:05E4`, dword) ? Population.**  Formatted with `%ld` and
+  rendered with the `Population:` label (plus ` million` suffix) by
+  `fn_128C1`; reset by scenario initialization (`ovl23_2E720` writes 1, later
+  setup writes 0) and updated by simulation/status paths.  Observed `0` in
+  fresh saves.
+- **Chunk 56 (`3B2D:05FC`, dword) ? BioMass.**  Formatted with `%ld` and
+  rendered with `BioMass:`/`BiosMass:` labels by `fn_128C1`; `fn_02311`
+  compares it with `0x61A8`; written by `fn_00000`/`ovl22_2D9C0`/simulation
+  paths.  Observed `0` in fresh saves.
+- **Chunks 93/94 (`5169:0CF8`/`0CFC`, dwords)** are written by
+  `scenario_state_init` (`fn_03D4C`) from two 32-bit arguments and read by
+  map/UI code; exact counter semantics remain unclassified.
+- **Chunks 82/83** remain verified derived mirrors of chunk 10 words 30..34 and
+  35..39 as documented above.
+
+#### Remaining unclassified chunks
+
+Chunks 12, 13-22, 24-31, 33-35, 38, 40-48, 50-53, 55, 57-62, 63-81, 84-92,
+95-99 (and the unclassified bits of header/chunk 10) are scalar/flag/word/dword/
+small-array state.  Concrete Random World vs Mars comparisons show
+scenario-driven constants in chunks 14 (`FD03`: 1 Mars/0 Random), 15 (`0684`
+16 bytes: all-1 Mars/all-0 Random), 18 (`46BD`: 1 Random/0 Mars), 19 (`B6E3`
+runtime dirty flag), 23 (`0ABE` selector), 62 (`E718` five dwords all-1 Mars/
+all-0 Random), and 98 (`4B2D:1F2B`), while chunks 11, 24-29, 49-57, 93/94 and
+99's sparse runtime words vary with RNG/time/state.  Record 32
+(`3B2D:06B5`, `count=2`, `elem_size=0`) is zero-length; record 99 is 576 words
+at `3B2D:E731..EBB1`, sparse/zero in early saves.  Their meanings are **not
+established**; preserve byte-for-byte.  The total from the table matches the
+observed file size exactly (40,987 bytes); loading that file in a fresh process
+succeeds and the simulation continues (`save_load_attempts` playtest).
 
 ## 4. Compatibility and safe-modification guidance
 

@@ -205,6 +205,41 @@ byte layout and `.pla` file offsets are in [`docs/SAVE_FORMAT.md`](SAVE_FORMAT.m
   not themselves save fields; they map C-level segment references to the three
   far data segments above.
 
+### Planet grid geometry and map-layer state
+
+The main planet arrays live in segment `0x3B2D` and are saved as chunks 1..9
+(see [SAVE_FORMAT.md](SAVE_FORMAT.md) section 3 and `tools/save_format.py`
+`PRIMARY_GRID`/`CELL_BYTE_GRID`/`COARSE_GRID`/`MAP_LAYER_CHUNKS`):
+
+| Location | Shape | Indexing / role |
+|----------|-------|-----------------|
+| `3B2D:06BD` (chunk 1, 8192 words) | 128x64 primary cell grid | `word[row*64 + col]` (`row` 0..127, `col` 0..63); low 5 bits value (1..30 in fresh saves), low-byte bits 5..7 and high-byte bit 7 used as flags/threshold tests; reset by `ovl23_2EB49` (`scenario_grid_reset_2eb49`). |
+| `3B2D:BF08` (chunk 2, 8192 bytes) | 128x64 per-cell byte grid | same `row*64 + col`; cleared by `ovl23_2EB49`, read/written by map/tool helpers. |
+| chunks 3..9 (`4EC2, DF08, 6EE1, B706, 56C2, 46C2, F4EB`, each 2048 bytes) | 64x32 coarse byte layers | `byte[(row >> 1)*32 + (col >> 1)]`; chunks 3/4/5/6/7/8/9 are selected by MAP.OVL `DGROUP:0D16` modes 5/4/6/--/1/2/3 respectively (mode 6 -> chunk 6? verified modes: 1->7, 2->8, 3->9, 4->4, 5->3, 6->5; chunk 6 is not a direct D16 input). |
+| runtime scratch `3B2D:76E1..B6E0` and `3B2D:ECE9..F4E8` | 128x64 words / 64x32 bytes | **not saved**; cleared/used by `ovl23_2EB49`/`ovl27_31C18`/`ovl23_2E720`. |
+
+`DGROUP:0D16` (`map_layer_selector_word`) stores the active coarse-layer mode
+(1..6); `DGROUP:0D14` (`map_hide_ocean_flag`) is the hide-ocean toggle tested by
+the MAP.OVL layer decoders (`ovl25_2E977`, `fn_05CA7`, `fn_06022`); `fn_063DF`
+updates both from UI commands.  `DGROUP:0D2C` (`graph_view_index_word`) holds
+the current graph/view index 0..11; `fn_08888` copies the matching 12-entry
+far-pointer title from `DGROUP:19D6` (`graph_view_title_table`: Terrain Map,
+Global Events, Continental Drift, empty placeholder, Ocean Temperature, Ocean
+Currents, Air Temperature, Rainfall, Air Currents, Civilization, Biomes, Life)
+to `3B2D:FF65` and triggers redraw helpers.  `DGROUP:0ACE` (`sea_level_word`,
+chunk 39) is the elevation threshold compared/subtracted against chunk 1 in
+terrain render/derive code; `DGROUP:0AB4..0ABD` (`prng_state`, chunk 11) is the
+5-word PRNG state mutated by `fn_06EA1`.
+
+The verified status counters in `0x3B2D` are `3B2D:05E4` (dword Population,
+chunk 54) and `3B2D:05FC` (dword BioMass, chunk 56), both formatted/printed by
+`fn_128C1` status-panel code.  Structural tables reset by `ovl23_2EB49` include
+`3B2D:0694` (16-word slot table, chunk 36), `3B2D:0460` (40-word 16x5 grouped
+table, chunk 37) and `3B2D:05C8` (6-dword slot array read by `fn_10DFC`, chunk
+49); their field meanings remain open.  Physical identities of coarse layers
+3..9 and the remaining scalar/flag chunks are explicitly **unclassified**;
+preserve bytes unless a future trace names a field.
+
 ### Save-state anchors (runtime-only unless also in chunk table)
 
 | Location | Catalog id | Role / status |
@@ -216,6 +251,14 @@ byte layout and `.pla` file offsets are in [`docs/SAVE_FORMAT.md`](SAVE_FORMAT.m
 | `5169:138E` (`0x52A1E`) byte | `world_dirty_flag` | Unsaved-planet flag: checked before new-planet prompt, cleared after successful save/new-planet setup. Not saved in `.pla`. |
 | `5169:0CFC`/`0CF8` dwords | (documented only) | Chunks 93/94: written by `scenario_state_init` (`fn_03D4C`) from two 32-bit arguments (constants such as `0x7C6`=1990 passed by scenario setup) and read by map/UI code; exact counter semantics not established. |
 | `3B2D:FF26`/`FF3B` words | (documented only) | Reset by `fn_03D4C` (`FF26=0`, `FF3B=0xFFFF`); `FF26` is saved as chunk 92; `FF3B` is not in the table. |
+| `5169:0D16` word | `map_layer_selector_word` | Runtime MAP.OVL coarse-layer mode 1..6 (see grid section); not saved. |
+| `5169:0D14` word | `map_hide_ocean_flag` | Runtime hide-ocean toggle toggled by `fn_063DF`; not saved. |
+| `5169:0D2C` word | `graph_view_index_word` | Runtime graph/view index 0..11; not saved. |
+| `5169:19D6` 12x4 B | `graph_view_title_table` | Far-pointer table of view titles consumed by `fn_08888`; static EXE template. |
+| `5169:0ACE` word | `sea_level_word` | Sea-level/elevation threshold (chunk 39); compared with chunk 1 height in terrain code. |
+| `5169:0AB4` 5 words | `prng_state` | PRNG state mutated by `fn_06EA1` (chunk 11). |
+| `3B2D:05E4` dword | `population_counter` | Population status counter (chunk 54), printed by `fn_128C1`. |
+| `3B2D:05FC` dword | `biomass_counter` | BioMass status counter (chunk 56), printed by `fn_128C1`. |
 
 ### Planet parameter block and load-time derived mirrors
 
@@ -264,9 +307,11 @@ rather than fixed template data:
   chunk 19 (`B6E3` runtime flag), chunk 23 (`0ABE`: 6 Mars, 1 Random World),
   chunk 62 (`E718`: five dwords 1 in Mars, 0 in Random World), and chunk 98
   (`4B2D:1F2B`: 31/30/28/29 in the four saves).
-- RNG/timing-varying fields include chunk 11 (`5169:0AB4..0ABD`, 5 words),
-  chunk 24 (`0AC0`), chunks 28/29 (`0AC4`/`0AC6`), chunks 49-57 timers/state,
-  chunk 93/94, and chunk 99's sparse runtime words.  Their exact meanings are
+- RNG/timing-varying fields include chunk 11 (`5169:0AB4..0ABD`, 5 words =
+  verified PRNG state used by `fn_06EA1`), chunk 24 (`0AC0`), chunks 28/29
+  (`0AC4`/`0AC6`), chunks 49-57 timers/state (chunk 54 = Population, chunk 56 =
+  BioMass verified; other chunks open), chunk 93/94, and chunk 99's sparse
+  runtime words.  Except for the verified fields, exact meanings remain
   **unclassified**; preserve them byte-for-byte in external tools.
 
 Save/load/snapshot function contracts now in the catalog:
@@ -287,9 +332,10 @@ helper; default behavior/saves are unchanged.
   it recomputes mirrors from the parameter block.  `fn_0BEF5`/`fn_0C1B6` are
   complex scenario/UI flows with copy-protection and state side effects — treat
   as observe-only until their full scenario switch mapping is documented.
-- Helper structs for map grids/climate/biology/civilization UI widgets are not
-  yet mapped; their chunk arrays are raw `(count, elem_size)` memory and must
-  remain opaque until traced.
+- Grid geometry/indexing and map-layer selectors are mapped (above), but the
+  physical identity of the coarse climate/biology/civilization layers, per-cell
+  bitfields and UI/widget structs are not yet mapped; treat those bytes as
+  opaque until traced.
 
 ## 3. Entry, dispatch and calling conventions
 

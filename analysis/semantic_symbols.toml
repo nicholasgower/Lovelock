@@ -1603,27 +1603,27 @@ notes = "Used together with DOS find-first/find-next wrapper fn_26676 for .PLA l
 
 [[functions]]
 id = "snapshot_map_function_2e977"
-name = "snapshot_map_function_2e977"
-module = "save_load_snapshot"
+name = "map_layer_color_decode_2e977"
+module = "planet_state"
 linear = 0x2E977
 segment = 0x2E55
 offset = 0x0427
 overlay = 25
 lifted_name = "ovl25_2E977"
 overlay_name = "MAP.OVL"
-kind = "snapshot_helper"
-calling_convention = "Overlay 25 MAP.OVL function entry; contains embedded switch jump table; exact guest ABI not decompiled."
-purpose = "MAP.OVL snapshot/PCX-path function containing a switch jump table whose tail target 0x2E9F3 was promoted for File -> Snapshot one/four-file paths."
-entry_exit = "Entered from snapshot UI dispatch; returns via overlay far return; internal switch arms lifted into generated switch."
+kind = "render_helper"
+calling_convention = "Overlay 25 MAP.OVL near/far helper called with map cell coordinates on the stack; reads DGROUP:0D16 and returns a tile/color value via SI/lifted switch arms; exact ABI details still partly inferred."
+purpose = "MAP.OVL coarse-map layer color decoder: switches on DGROUP:0D16 (1..6) to read 64x32 coarse layer chunks 7/8/9/4/3/5 at 3B2D:56C2/46C2/F4EB/DF08/4EC2/6EE1 and derives color/tile indices (chunk5 low nibble + 0x28, chunk4 +0x37, chunk9 +0x27, chunk7/8 >>5 +0x20); DGROUP:0D14 hide-ocean check and generic terrain fallback use chunks 1/2."
+entry_exit = "Entered from MAP.OVL map drawing code; returns color/tile value in SI/AX through overlay return; default D16 outside 1..6 goes to ovl25_2E9F3."
 hook_safety = "observe_only"
-confidence = "medium"
-evidence = ["docs/PLAYTEST.md Snapshot coverage promoted 2E9F3 after embedded jump table in MAP.OVL function 2E977", "analysis/lift_report.txt ovl25 MAP.OVL seg=2E55", "src/recomp/gen/recomp_dispatch.c g_ovl ovl25 0x2E977"]
-notes = "Semantic grouping as snapshot helper follows PLAYTEST promotion context; exact PCX writer role not fully decompiled. In-game snapshots produce 1024x512 PCX (151,560 bytes) and four 512x256 files."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 3-9 coarse layer mapping and DGROUP:0D16", "docs/GUEST_ABI.md section 2A grid/map-layer layout", "src/recomp/gen/recomp_019.c ovl25_2E977 switch cases + MAP.OVL raw code at file offset 0x3250..0x3378", "src/recomp/gen/recomp_dispatch.c g_ovl ovl25 0x2E977"]
+notes = "Originally promoted for the File -> Snapshot path, but lifted switch arms and raw MAP.OVL switch table show it is the map-layer color decoder; saved screenshot bytes come from the MAP renderer, not this function writing PCX files."
 
 [[functions]]
 id = "snapshot_map_tail_2e9f3"
-name = "snapshot_map_tail_2e9f3"
-module = "save_load_snapshot"
+name = "map_layer_color_decode_tail_2e9f3"
+module = "planet_state"
 linear = 0x2E9F3
 segment = 0x2E55
 offset = 0x04A3
@@ -1631,13 +1631,13 @@ overlay = 25
 lifted_name = "ovl25_2E9F3"
 overlay_name = "MAP.OVL"
 kind = "continuation"
-calling_convention = "Overlay 25 MAP.OVL tail/switch arm target; reached from ovl25_2E977 embedded jump table."
-purpose = "Fallthrough/tail-jcc target after embedded jump table in MAP.OVL function 0x2E977; promoted to fix snapshot misses/corrupt filenames and guest R6000 errors."
-entry_exit = "Entered via internal branch/dispatch inside 0x2E977 flow; returns via overlay far return."
+calling_convention = "Overlay 25 MAP.OVL alternate entry inside MAP layer decoder flow; reached when DGROUP:0D16 is outside 1..6 (default arm); returns via overlay far return."
+purpose = "Fallback/tail arm of the MAP.OVL coarse-layer color decoder (ovl25_2E977): sets SI=0 and returns through the shared handler when DGROUP:0D16 is not one of the six mapped coarse layers; promoted originally as a snapshot dispatch miss."
+entry_exit = "Entered via branch from ovl25_2E977/raw MAP.OVL code; returns via shared overlay return path."
 hook_safety = "internal_helper"
 confidence = "high"
-evidence = ["docs/PLAYTEST.md Snapshot coverage promoted 2E9F3 (fallthrough/tail-jcc target after embedded jump table in MAP.OVL function 2E977)", "analysis/lift_misses.txt 25 2E9F3", "src/recomp/gen/recomp_dispatch.c g_ovl ovl25 0x2E9F3"]
-notes = "Do not hook as independent entry; internal switch/tail arm."
+evidence = ["docs/SAVE_FORMAT.md chunk 3-9 and DGROUP:0D16", "src/recomp/gen/recomp_019.c ovl25_2E9F3 (SI=0 skip path) and ovl25_2E977 switch", "analysis/lift_misses.txt 25 2E9F3", "src/recomp/gen/recomp_dispatch.c g_ovl ovl25 0x2E9F3"]
+notes = "Do not hook as independent entry; internal switch/tail arm of the map-layer decoder."
 
 [[functions]]
 id = "scenario_arm_ovl21_2dbe0"
@@ -2572,6 +2572,405 @@ confidence = "medium"
 evidence = ["src/recomp/gen/recomp_019.c ovl24_2E747 clears es:[0x138E] (ES=DS:C792=5169) after successful write", "src/recomp/gen/recomp_003.c fn_0BEF5 tests byte ds:[C56E]->es:[0x138E] and clears it before scenario setup", "src/recomp/gen/recomp_019.c ovl24_2E550 checks byte es:[0x138E] in copy-protection/unsaved prompt path"]
 notes = "Not part of the .pla chunk table; runtime-only dirty state cleared on save/new-planet."
 
+[[functions]]
+id = "map_layer_mode_handler"
+name = "map_layer_mode_handler"
+module = "newplanet_ui"
+linear = 0x063DF
+segment = 0x054B
+offset = 0x0F2F
+overlay = -1
+lifted_name = "fn_063DF"
+kind = "ui_handler"
+calling_convention = "Resident far function at 054B:0F2F; called from UI command dispatch fn_04CA4; reads a command/window word from the event structure and returns via retf."
+purpose = "Map/display command handler: toggles hide-ocean flag DGROUP:0D14 (byte XOR 1) and maps UI command IDs 0x10..0x15 to DGROUP:0D16 map-layer modes 1..6 (selecting the same command again clears D16 to 0); other IDs are ignored."
+entry_exit = "Called from fn_04CA4 window/event loop; returns retf after updating DGROUP:0D14/0D16 and redraw paths."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md DGROUP:0D16 map-layer selection", "docs/GUEST_ABI.md section 2A map-layer selector", "src/recomp/gen/recomp_001.c fn_063DF (write es:[0xD16]/[0xD14], jump table)", "src/recomp/gen/recomp_001.c fn_04CA4 call site"]
+notes = "Only the toggle/mapping contract is verified; the remaining UI command switch arms in fn_063DF are not all decoded."
+
+[[functions]]
+id = "graph_view_title_setter"
+name = "graph_view_title_setter"
+module = "planet_state"
+linear = 0x08888
+segment = 0x0862
+offset = 0x0268
+overlay = -1
+lifted_name = "fn_08888"
+kind = "ui_flow"
+calling_convention = "Resident far function at 0862:0268; takes a view index word on the stack; returns via retf."
+purpose = "Stores the selected graph view index in DGROUP:0D2C and copies the matching 4-byte far title pointer from the 12-entry view-title table at DGROUP:19D6 (Terrain Map, Global Events, Continental Drift, empty placeholder, Ocean Temperature, Ocean Currents, Air Temperature, Rainfall, Air Currents, Civilization, Biomes, Life) into 3B2D:FF65 via fn_25B6E, then triggers redraw helpers."
+entry_exit = "Called by view-selection UI handlers (e.g. fn_08F69/fn_0B4BC chains); returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md DGROUP:0D2C view index and DGROUP:19D6 title table", "src/recomp/gen/recomp_002.c fn_08888 (read [0x19D6/19D8], fn_25B6E to 3B2D:FF65)", "SIMEARTH.EXE DGROUP:19D6 far-pointer table + strings 139E..142C"]
+notes = "View labels are ASCII in the EXE template; entry 3 points at an empty string at 139E..142C gap and index 12 is outside the table."
+
+[[functions]]
+id = "prng_next_06ea1"
+name = "prng_next_06ea1"
+module = "simulation"
+linear = 0x06EA1
+segment = 0x068B
+offset = 0x05F1
+overlay = -1
+lifted_name = "fn_06EA1"
+kind = "helper"
+calling_convention = "Resident far function at 068B:05F1; one word range argument on the stack; returns scaled pseudo-random value in AX (0 when argument is 0)."
+purpose = "Random-number helper used across scenario setup and tools: maintains the 5-word state at DGROUP:0AB4..0ABD (save chunk 11) by copying/shifting words from DGROUP:0AB2..0AB9, folding their sum into DGROUP:0AB4, then scaling by 0x7FFF/range and returning a bounded value."
+entry_exit = "Called by many setup/tool/simulation paths (e.g. fn_00F8F, ovl23_2EB49, fn_0BEF5); returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 11 PRNG state", "src/recomp/gen/recomp_001.c fn_06EA1 (reads ds:[0xAB2..ABD], writes ds:[0xAB4..], divides by arg)", "docs/GUEST_ABI.md section 2A PRNG state"]
+notes = "State words are saved in chunk 11; exact generator polynomial/quality is not asserted."
+
+[[functions]]
+id = "status_panel_render_128c1"
+name = "status_panel_render_128c1"
+module = "newplanet_ui"
+linear = 0x128C1
+segment = 0x1239
+offset = 0x0531
+overlay = -1
+lifted_name = "fn_128C1"
+kind = "ui_flow"
+calling_convention = "Resident far function at 1239:0531; no stack args; builds strings and draws status-panel text via fn_1364F/fn_0714B/1912:00B2; returns retf."
+purpose = "Status-panel renderer: reads 32-bit BioMass at 3B2D:05FC and Population at 3B2D:05E4 plus DGROUP status/timing words and prints labels such as BioMass:, Highest Life:, Growth, Population:, Highest Tech:, Median Tech:, Life Quality:, Major Daisy/Animal and Empty Space: (with cached values in DGROUP:CCCx/CCDx)."
+entry_exit = "Called from HUD refresh paths; returns retf; also re-enters itself for layout passes."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunks 54/56 status counters", "docs/GUEST_ABI.md section 2A status fields", "src/recomp/gen/recomp_004.c fn_128C1 (reads 3B2D:5E4/5E6, 3B2D:5FC/5FE, string labels 70F9/712B/7145/7168/7164/717D/718C/719D/71B3/71E6/71F7/7205)"]
+notes = "Maps BioMass/Population fields with high confidence; other displayed counters (tech/quality/life) involve helper tables whose exact units remain open."
+
+[[functions]]
+id = "scenario_grid_reset_2eb49"
+name = "scenario_grid_reset_2eb49"
+module = "planet_state"
+linear = 0x2EB49
+segment = 0x2E55
+offset = 0x05F9
+overlay = 23
+lifted_name = "ovl23_2EB49"
+overlay_name = "SIM.OVL"
+kind = "scenario_init"
+calling_convention = "Overlay 23 SIM.OVL far function entered from New Planet scenario setup; takes scenario flags/args on the stack; returns via overlay far return."
+purpose = "Scenario/planet grid initializer: clears primary 128x64 grid chunk 1 (3B2D:06BD), companion runtime 128x64 word grid 3B2D:76E1, per-cell 128x64 byte grid chunk 2 (3B2D:BF08), coarse 64x32 arrays chunk 5/6/4/9 (6EE1/B706/DF08/F4EB) plus runtime coarse ECE9, fills coarse layers chunk 7/3/8 (56C2/4EC2/46C2) with latitude-like symmetric bands, resets status/slot tables (0644/0694/05C8/0460/05A8/0600/0AC8/0ACA etc.) and sets scenario fields."
+entry_exit = "Called from scenario selection/setup flow (ovl23 scenario arms); returns retf."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunks 1/2/3..9 and status tables", "src/recomp/gen/recomp_019.c ovl23_2EB49 (grid loops and table clears)", "docs/GUEST_ABI.md section 2A grid geometry"]
+notes = "Verified loops/index formulas and array addresses; exact meaning of filled latitude bands and per-slot tables remains open."
+
+[[data]]
+id = "planet_primary_cell_grid"
+name = "planet_primary_cell_grid"
+module = "planet_state"
+kind = "grid"
+linear = 0x3B98D
+segment = 0x3B2D
+offset = 0x06BD
+size = 16384
+count = 8192
+stride = 2
+purpose = "Primary 128x64 per-cell word grid (save chunk 1): word index = row*64 + col (row 0..127, col 0..63); low 5 bits carry a 1..30 terrain height-like value, bits 5..7 of the low byte and bit 7 of the high byte are used as flags/threshold tests by map/scenario code; cleared/initialized by ovl23_2EB49."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 1", "docs/GUEST_ABI.md section 2A grid geometry", "src/recomp/gen/recomp_000.c fn_00F8F (shl 6 + col, wraps 0x7F/0x3F)", "src/recomp/gen/recomp_019.c ovl23_2EB49 128x64 clear loop", "concrete saves in work/refs (values 1..30)"]
+notes = "Bitfield interpretation and exact game units of the low-5-bit value are not fully decoded; use byte layout/index formula as contract."
+
+[[data]]
+id = "planet_cell_byte_grid"
+name = "planet_cell_byte_grid"
+module = "planet_state"
+kind = "grid"
+linear = 0x471D8
+segment = 0x3B2D
+offset = 0xBF08
+size = 8192
+count = 8192
+stride = 1
+purpose = "128x64 per-cell byte grid (save chunk 2), same row*64+col indexing as planet_primary_cell_grid; cleared by scenario grid reset ovl23_2EB49 and read/written as per-cell flags/values by map and tool helpers (fn_023CE/fn_02311/fn_0278B, renderer)."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunk 2", "src/recomp/gen/recomp_019.c ovl23_2EB49 clear loop", "src/recomp/gen/recomp_000.c fn_023CE (reads/writes 3B2D:BF08)"]
+notes = "Exact per-byte semantics are not established; structure and indexing are verified."
+
+[[data]]
+id = "planet_coarse_grid_4ec2"
+name = "planet_coarse_grid_4ec2"
+module = "planet_state"
+kind = "grid"
+linear = 0x40192
+segment = 0x3B2D
+offset = 0x4EC2
+size = 2048
+count = 2048
+stride = 1
+purpose = "64x32 coarse byte layer at 3B2D:4EC2 (save chunk 3), indexed (row>>1)*32+(col>>1); selected by DGROUP:0D16 mode 5 in MAP.OVL ovl25_2E977/fn_05CA7; filled with latitude-like bands and masked in ovl23_2EB49."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 3 / map-layer table", "src/recomp/gen/recomp_019.c ovl25_2E977 case 5 and ovl25_2E9F3", "src/recomp/gen/recomp_019.c ovl23_2EB49 initialization loops"]
+notes = "Physical layer identity (e.g. temperature/rainfall/biome) is intentionally not asserted."
+
+[[data]]
+id = "planet_coarse_grid_df08"
+name = "planet_coarse_grid_df08"
+module = "planet_state"
+kind = "grid"
+linear = 0x491D8
+segment = 0x3B2D
+offset = 0xDF08
+size = 2048
+count = 2048
+stride = 1
+purpose = "64x32 coarse byte layer at 3B2D:DF08 (save chunk 4), selected by DGROUP:0D16 mode 4; derived from planet_primary_cell_grid low-5-bit values minus DGROUP:0ACE sea-level threshold by ovl27_31C18 via 4B2D scratch and 0x800-byte copy."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 4", "src/recomp/gen/recomp_020.c ovl27_31C18", "src/recomp/gen/recomp_019.c ovl25_2E977 case 4"]
+notes = "Observed zero in fresh early saves because the dirty flag B6E3 has not triggered a refresh; preserve bytes."
+
+[[data]]
+id = "planet_coarse_grid_6ee1"
+name = "planet_coarse_grid_6ee1"
+module = "planet_state"
+kind = "grid"
+linear = 0x421B1
+segment = 0x3B2D
+offset = 0x6EE1
+size = 2048
+count = 2048
+stride = 1
+purpose = "64x32 coarse byte layer at 3B2D:6EE1 (save chunk 5), selected by DGROUP:0D16 mode 6; renderer treats high nibble as mask and low nibble + 0x28 as color category; cleared by ovl23_2EB49 and written by map helpers."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 5", "src/recomp/gen/recomp_019.c ovl25_2E977 case 6 (test si,0xF0 / low nibble + 0x28)", "src/recomp/gen/recomp_019.c ovl23_2EB49 clear loop"]
+notes = "Physical layer identity remains open."
+
+[[data]]
+id = "planet_coarse_grid_b706"
+name = "planet_coarse_grid_b706"
+module = "planet_state"
+kind = "grid"
+linear = 0x469D6
+segment = 0x3B2D
+offset = 0xB706
+size = 2048
+count = 2048
+stride = 1
+purpose = "64x32 coarse byte layer at 3B2D:B706 (save chunk 6), cleared by ovl23_2EB49 and read/written as per-cell state by map/tool helpers (fn_0194F, fn_023CE, renderer); not directly one of the D16 mode inputs."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunk 6", "src/recomp/gen/recomp_019.c ovl23_2EB49 clear loop", "src/recomp/gen/recomp_000.c fn_0194F/fn_023CE writes"]
+notes = "Semantics unverified beyond structure/indexing."
+
+[[data]]
+id = "planet_coarse_grid_56c2"
+name = "planet_coarse_grid_56c2"
+module = "planet_state"
+kind = "grid"
+linear = 0x40992
+segment = 0x3B2D
+offset = 0x56C2
+size = 2048
+count = 2048
+stride = 1
+purpose = "64x32 coarse byte layer at 3B2D:56C2 (save chunk 7), selected by DGROUP:0D16 mode 1; renderer uses value>>5 (+0x20 if nonzero); ovl23_2EB49 fills latitude-like symmetric bands (and mirrored 0x56E1 half)."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 7", "src/recomp/gen/recomp_019.c ovl25_2E977 case 1 and ovl23_2EB49 band fill", "concrete saves show pure latitude profiles"]
+notes = "Physical layer identity (e.g. temperature/rainfall) is not asserted; only geometry, band initialization and renderer mapping are verified."
+
+[[data]]
+id = "planet_coarse_grid_46c2"
+name = "planet_coarse_grid_46c2"
+module = "planet_state"
+kind = "grid"
+linear = 0x3F992
+segment = 0x3B2D
+offset = 0x46C2
+size = 2048
+count = 2048
+stride = 1
+purpose = "64x32 coarse byte layer at 3B2D:46C2 (save chunk 8), selected by DGROUP:0D16 mode 2; renderer maps value (shift/add color offset); ovl23_2EB49 fills latitude-like bands and halves it over flagged terrain cells; tool helpers write 0xC8/shift it."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 8", "src/recomp/gen/recomp_019.c ovl25_2E977 case 2 and ovl23_2EB49 band/masking loops", "src/recomp/gen/recomp_000.c fn_0194F writes 0xC8"]
+notes = "Physical layer identity remains open."
+
+[[data]]
+id = "planet_coarse_grid_f4eb"
+name = "planet_coarse_grid_f4eb"
+module = "planet_state"
+kind = "grid"
+linear = 0x4A7BB
+segment = 0x3B2D
+offset = 0xF4EB
+size = 2048
+count = 2048
+stride = 1
+purpose = "64x32 coarse byte layer at 3B2D:F4EB (save chunk 9), selected by DGROUP:0D16 mode 3; renderer adds 0x27 when nonzero; cleared by ovl23_2EB49 and written by map climate/simulation helpers."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 9", "src/recomp/gen/recomp_019.c ovl25_2E977 case 3", "src/recomp/gen/recomp_019.c ovl23_2EB49 clear loop (es:[bx-0xB15] = +0xF4EB)"]
+notes = "Physical layer identity remains open."
+
+[[data]]
+id = "map_layer_selector_word"
+name = "map_layer_selector_word"
+module = "planet_state"
+kind = "word"
+linear = 0x523A6
+segment = 0x5169
+offset = 0x0D16
+size = 2
+purpose = "Map-layer selector word DGROUP:0D16: MAP.OVL ovl25_2E977/fn_05CA7/fn_06022 switch on values 1..6 to decode coarse layers 7/8/9/4/3/5 (chunks 7/8/9/4/3/5); other values take the fallback tail; fn_063DF sets it from UI command IDs 0x10..0x15 (repeat toggles to 0)."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md DGROUP:0D16 map-layer mapping", "src/recomp/gen/recomp_019.c ovl25_2E977", "src/recomp/gen/recomp_001.c fn_063DF", "raw MAP.OVL jump table at file offset 0x3250"]
+notes = "Not saved in .pla; runtime display state only."
+
+[[data]]
+id = "map_hide_ocean_flag"
+name = "map_hide_ocean_flag"
+module = "planet_state"
+kind = "word"
+linear = 0x523A4
+segment = 0x5169
+offset = 0x0D14
+size = 2
+purpose = "Hide-ocean toggle at DGROUP:0D14: toggled by map handler fn_063DF (byte XOR 1) and tested by MAP.OVL layer decoders (ovl25_2E977/fn_05CA7/fn_06022), which switch to an alternate ocean/tile path when set."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md DGROUP:0D14 hide-ocean flag", "src/recomp/gen/recomp_001.c fn_063DF toggle, fn_05CA7/fn_06022 tests", "src/recomp/gen/recomp_019.c ovl25_2E977 test es:[0xD14]"]
+notes = "Runtime UI state only; not saved in .pla."
+
+[[data]]
+id = "sea_level_word"
+name = "sea_level_word"
+module = "planet_state"
+kind = "word"
+linear = 0x5215E
+segment = 0x5169
+offset = 0x0ACE
+size = 2
+purpose = "Sea-level/elevation threshold word DGROUP:0ACE (save chunk 39): compared against planet_primary_cell_grid height values in terrain derive/render code (ovl27_31C18 subtracts it from low-5-bit chunk1 values; ovl25_2E977 compares high-bit set values against it; fn_0B4BC/fn_0B595 adjust interaction values relative to it)."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 39", "src/recomp/gen/recomp_020.c ovl27_31C18 subtracts es:[0xACE]", "src/recomp/gen/recomp_019.c ovl25_2E977 case compare [0xACE]", "concrete saves show 0 in fresh Random/Mars saves"]
+notes = "Exact elevation scaling/units not asserted beyond the verified comparisons."
+
+[[data]]
+id = "graph_view_index_word"
+name = "graph_view_index_word"
+module = "planet_state"
+kind = "word"
+linear = 0x523BC
+segment = 0x5169
+offset = 0x0D2C
+size = 2
+purpose = "Current graph/map view index word DGROUP:0D2C (0..11): written by fn_08888 and New Planet/start flows fn_0BEF5/fn_0C1B6, read by graph title/legend/status functions (fn_08F69/fn_090C7/fn_09CA6/fn_0A03B/fn_0A16E/fn_0A9A1)."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md DGROUP:0D2C and view title table", "src/recomp/gen/recomp_002.c fn_08888, fn_08F69, fn_090C7, fn_09CA6, fn_0A03B, fn_0A16E, fn_0A9A1"]
+notes = "Not saved in .pla; runtime UI state only."
+
+[[data]]
+id = "graph_view_title_table"
+name = "graph_view_title_table"
+module = "planet_state"
+kind = "table"
+linear = 0x53066
+segment = 0x5169
+offset = 0x19D6
+size = 48
+count = 12
+stride = 4
+purpose = "12-entry far-pointer table (offset, segment=5169) of view titles consumed by fn_08888 via bx=index*4: 0 Terrain Map, 1 Global Events, 2 Continental Drift, 3 empty placeholder string at 13CA, 4 Ocean Temperature, 5 Ocean Currents, 6 Air Temperature, 7 Rainfall, 8 Air Currents, 9 Civilization, 10 Biomes, 11 Life."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md graph view titles", "SIMEARTH.EXE DGROUP:19D6..1A05 far pointers + strings at DGROUP:139E..142C", "src/recomp/gen/recomp_002.c fn_08888 (bx<<2 reads 0x19D6/0x19D8)"]
+notes = "Table is static in the EXE template; index 3 title string is empty in this revision."
+
+[[data]]
+id = "prng_state"
+name = "prng_state"
+module = "simulation"
+kind = "array"
+linear = 0x52144
+segment = 0x5169
+offset = 0x0AB4
+size = 10
+count = 5
+stride = 2
+purpose = "5-word PRNG state at DGROUP:0AB4..0ABD (save chunk 11): fn_06EA1 copies/shifts words from DGROUP:0AB2..0AB9 into 0AB4..0AB9, accumulates their sum at 0AB4 and divides/scales by the requested range; scenario init resets the seed words (fn_06EA1/fn_00F8F/fn_03557/fn_035D6)."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 11 PRNG state", "src/recomp/gen/recomp_001.c fn_06EA1", "src/recomp/gen/recomp_003.c fn_0BEF5/ovl23 scenario resets"]
+notes = "All five words are saved; preserve byte-for-byte."
+
+[[data]]
+id = "population_counter"
+name = "population_counter"
+module = "planet_state"
+kind = "dword"
+linear = 0x3B8B4
+segment = 0x3B2D
+offset = 0x05E4
+size = 4
+purpose = "32-bit Population counter at 3B2D:05E4..05E7 (save chunk 54): formatted with %ld and displayed with the 'Population:' status label by fn_128C1 (suffix ' million'), reset by scenario initialization and written by ovl23_2E720/fn_0BEF5/fn_0C1B6/fn_02052/ovl27_3029D paths."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 54 Population", "src/recomp/gen/recomp_004.c fn_128C1 reads es:[0x5E4]/[0x5E6] and label 7168/719D", "src/recomp/gen/recomp_019.c ovl23_2EB49 resets 0x5E4"]
+notes = "Observed 0 in fresh Random/Mars saves; unit/suffix 'million' is display text."
+
+[[data]]
+id = "biomass_counter"
+name = "biomass_counter"
+module = "planet_state"
+kind = "dword"
+linear = 0x3B8CC
+segment = 0x3B2D
+offset = 0x05FC
+size = 4
+purpose = "32-bit BioMass counter at 3B2D:05FC..05FF (save chunk 56): formatted with %ld and displayed with the 'BioMass:'/'BiosMass:' status labels by fn_128C1; threshold-checked by fn_02311 (0x61A8) and written by fn_00000/ovl22_2D9C0/simulation paths."
+confidence = "high"
+evidence = ["docs/SAVE_FORMAT.md chunk 56 BioMass", "src/recomp/gen/recomp_004.c fn_128C1 reads es:[0x5FC]/[0x5FE] and labels 70F9/712B", "src/recomp/gen/recomp_000.c fn_02311 compares 3B2D:5FC with 0x61A8"]
+notes = "Observed 0 in fresh Random/Mars saves; value evolves with simulation."
+
+[[data]]
+id = "status_slot_table_0694"
+name = "status_slot_table_0694"
+module = "planet_state"
+kind = "array"
+linear = 0x3B964
+segment = 0x3B2D
+offset = 0x0694
+size = 32
+count = 16
+stride = 2
+purpose = "16-word slot table at 3B2D:0694 (save chunk 36): scenario grid reset ovl23_2EB49 sets entry si to di (0..4) for each of 16 slots; map tool helpers fn_02311/fn_023CE/fn_0278B increment entries, ovl22_2D9C0/ovl22_2E3F7 zero/increment them."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunk 36", "src/recomp/gen/recomp_019.c ovl23_2EB49 writes 3B2D:694[si]=di", "src/recomp/gen/recomp_000.c fn_02311/fn_023CE/fn_0278B increment"]
+notes = "Structural role verified; what the 16 slots/0..4 categories represent is open."
+
+[[data]]
+id = "grouped_table_0460"
+name = "grouped_table_0460"
+module = "planet_state"
+kind = "array"
+linear = 0x3B730
+segment = 0x3B2D
+offset = 0x0460
+size = 160
+count = 40
+stride = 2
+purpose = "40-word table at 3B2D:0460 (save chunk 37): scenario grid reset ovl23_2EB49 zeroes all entries as 16 outer slots x 5 inner entries; read/written by graph/UI helpers (fn_00000/ovl22_2D9C0)."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunk 37", "src/recomp/gen/recomp_019.c ovl23_2EB49 nested 16x5 zero loop", "src/recomp/gen/recomp_002.c fn_0B4BC"]
+notes = "Grouping (16x5) verified from reset loop; field meaning open."
+
+[[data]]
+id = "slot_dword_array_05c8"
+name = "slot_dword_array_05c8"
+module = "planet_state"
+kind = "array"
+linear = 0x3B898
+segment = 0x3B2D
+offset = 0x05C8
+size = 24
+count = 6
+stride = 4
+purpose = "6-dword (32-bit) array at 3B2D:05C8..05DF (save chunk 49): zeroed by scenario grid reset ovl23_2EB49 and read as per-slot 32-bit values by graph/status helper fn_10DFC (indexed bx=si*4 via offsets 0x5C8/0x5CA); fresh saves show large nonzero totals."
+confidence = "medium"
+evidence = ["docs/SAVE_FORMAT.md chunk 49", "src/recomp/gen/recomp_019.c ovl23_2EB49 zero loop 3B2D:5C8..5DF", "src/recomp/gen/recomp_004.c fn_10DFC reads 5C8/5CA with si<<2"]
+notes = "Exact quantity per slot is unknown; preserve bytes."
+
 # ---------------------------------------------------------------------------
 # Host hook points (existing runtime/HAL boundaries; not lifted functions)
 # ---------------------------------------------------------------------------
@@ -2835,6 +3234,27 @@ header_signature_offset = 0x41
 header_signature = "CITYMCRP"
 planet_name_offset = 0x02
 planet_name_bytes = 22
+primary_grid_chunk = 1
+primary_grid_width = 128
+primary_grid_height = 64
+cell_byte_grid_chunk = 2
+cell_byte_grid_width = 128
+cell_byte_grid_height = 64
+coarse_grid_chunks = [3, 4, 5, 6, 7, 8, 9]
+coarse_grid_width = 64
+coarse_grid_height = 32
+map_layer_selector_segment = 0x5169
+map_layer_selector_offset = 0x0D16
+map_layer_chunk_map = { 1 = 7, 2 = 8, 3 = 9, 4 = 4, 5 = 3, 6 = 5 }
+map_hide_ocean_offset = 0x0D14
+sea_level_word_offset = 0x0ACE
+graph_view_index_offset = 0x0D2C
+graph_view_table_offset = 0x19D6
+graph_view_table_count = 12
+prng_state_offset = 0x0AB4
+prng_state_words = 5
+population_counter_offset = 0x05E4
+biomass_counter_offset = 0x05FC
 table_segment = 0x5169
 table_offset = 0x6BDC
 table_linear = 0x5826C
