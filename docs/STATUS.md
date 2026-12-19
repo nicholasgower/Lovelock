@@ -170,8 +170,9 @@ showed the "no-op" left controls are expected on the no-game screen).
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (50 headless + 58 with `--window` on both builds, including real-window
-  keymap/remap, mute-focus and guest-trace), `conformance.py` (5 DOSBox
-  scenarios, issues none, static chrome 99.89-100.00% vs 98% gate),
+  keymap/remap, mute-focus and guest-trace), `conformance.py` (5 headless
+  dosbox-automation 0.85.1 scenarios, issues none, scanline-aligned static
+  chrome 99.85-99.95% / raw exact 97.59-98.33% vs 98% gate),
   `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217 and difftest16 146/146.
   Host-only QOL (`docs/QOL.md`) includes layout-aware Win32/SDL2 keyboard
   text+physical scan translation (shift/caps/AltGr, Unicode->CP437) and
@@ -230,8 +231,9 @@ showed the "no-op" left controls are expected on the no-game screen).
   still differs from DOSBox.
 - Deterministic save/state differential beyond the Mars stable-prefix
   differential/repeat-run determinism, and whole-frame conformance threshold
-  (no-game terrain is randomized; static chrome is exact apart from cursor and
-  real-time year-digit overlays, and is gated at 98%).
+  (no-game terrain is randomized; scanline-aligned static chrome is 99.85-99.95%
+  apart from cursor/year-digit overlays and the one-row dosbox-automation
+  Staging text baseline, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
   (114 of 1,563 lifted functions + 79 data/global entries + 22 host hooks in 11
   modules); save/load/snapshot functions, `.pla` header/table anchors, planet

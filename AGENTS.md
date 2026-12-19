@@ -13,7 +13,7 @@ in `docs/ROADMAP.md`.
 | This project | `C:\Users\steph\Documents\GitHub\SimEarthRecomp` |
 | Original game files | `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth` |
 | pcrecomp toolbox | `C:\Users\steph\Documents\pcrecomp` |
-| DOSBox 0.74-3 reference | `C:\Users\steph\Documents\emulators\emulators\DOS\DOSBox-0.74-3\DOSBox.exe` |
+| Headless DOSBox reference (dosbox-automation 0.85.1) | `C:\Users\steph\Documents\tools\dosbox-automation\dosbox.exe` |
 | Python with tools deps | `py -3.14` (capstone 5.0.7, unicorn 2.1.4) |
 | MSYS2 gcc (optional tool builds) | `C:\msys64\ucrt64\bin\gcc.exe` |
 
@@ -38,12 +38,13 @@ pcrecomp tools with `py -3.14`.
 - **Headless tests only for agents.** Never run tests that open a visible
   window or drive the user's desktop/keyboard/mouse from an agent session
   (`real_window_smoke.py`, `real_mouse_smoke.py`, `host_options_test.py
-  --window`, `mode_window_smoke.py`, `linux_window_smoke.py`, or
-  `conformance.py run` with its visible DOSBox SDL window).  DOSBox tests must
-  also be headless; if no headless path exists for a requested check,
-  skip/report it instead of launching a GUI.  Headless tests (`smoke_test.py`,
-  `playtest.py`, `host_options_test.py` without `--window`, selftests and
-  `check_*` scripts) remain allowed.
+  --window`, `mode_window_smoke.py`, `linux_window_smoke.py`).  DOSBox tests
+  must also be headless: use `conformance.py` with dosbox-automation (SDL dummy
+  video/audio drivers + loopback REST API; never launch a GUI DOSBox window).
+  If no headless path exists for a requested check, skip/report it instead of
+  launching a GUI.  Headless tests (`smoke_test.py`, `playtest.py`,
+  `host_options_test.py` without `--window`, selftests, `check_*` scripts and
+  headless `conformance.py`) remain allowed.
 
 ## Build / run / test
 
@@ -63,22 +64,28 @@ py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
+py -3.14 tools\conformance.py run --scenario all --check
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
 # MANUAL/INTERACTIVE desktop tests — NOT for agent runs (hijack the desktop);
-# DOSBox conformance has no headless path yet:
+# DOSBox conformance now runs headlessly via tools\conformance.py (see above)
 #   py -3.14 tools\host_options_test.py --window
 #   py -3.14 tools\real_window_smoke.py
 #   py -3.14 tools\real_mouse_smoke.py
 #   py -3.14 tools\mode_window_smoke.py
-#   py -3.14 tools\conformance.py run --scenario all --check
 #   python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp ...
 ```
 
-`conformance.py` needs DOSBox 0.74-3 and an interactive Windows desktop (it
-drives the DOSBox SDL window) and is therefore **not an agent-run test**
-(agents must keep all tests headless, including DOSBox; skip/report unless a
-headless path is added).  `real_window_smoke.py` also needs an
+`conformance.py` uses headless `dosbox-automation` (default
+`C:\Users\steph\Documents\tools\dosbox-automation\dosbox.exe`, override
+`SIMEARTH_DOSBOX_AUTOMATION`/`SIMEARTH_DOSBOX`): SDL dummy video/audio drivers
+plus its loopback HTTP REST API for key/mouse sequences and native-frame PNG
+capture, so it opens no window.  Session game copies/configs live under
+`work/conformance_tmp` because dosbox-automation refuses directory mounts under
+system temp paths.  Its 98% static-chrome gate allows a +/-1 scanline text
+baseline difference between DOSBox Staging and DOSBox 0.74-3/recomp
+(scanline-aligned results 99.85-99.95%, raw exact 97.59-98.33%).
+`real_window_smoke.py` also needs an
 interactive Windows desktop (skips with exit 2 otherwise); it drives real OS
 keyboard/mouse input on both Win32 GDI and SDL2 builds through New Planet,
 Save/Load/Quit, resizing and window close, ~23 s per build with default
@@ -138,9 +145,9 @@ with a clear message when `--exe`/`--skip-lift` has no generated metadata),
 runs `tools/check_docs.py`, builds Release, audits, smoke-tests, and optionally
 runs full headless tests (save-format selftest, lift tables, video/runtime
 selftests, enhancements, host options headless, save backup, audio, mode,
-error/config, 32-scenario playtest), desktop tests (real-window smokes and
-5-scenario conformance `--check` static-chrome 98% gate) and packaging; logs go
-to `work/release/logs/`.  `package_release.ps1`
+error/config, 32-scenario playtest, 5-scenario headless conformance `--check`
+with the 98% scanline-aligned static-chrome gate), optional desktop tests
+(real-window smokes) and packaging; logs go to `work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
 committed ref (validates CMake/CHANGELOG version alignment, refuses dirty
 tracked tree and forbidden entries, never overwrites without `--force`).
@@ -290,9 +297,10 @@ not been pushed/publicized).
   checks pass; playtest 32/32 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
   map paint, Air Sample, keyboard/INT09 async, clean quit); conformance all 5
-  scenarios have `issues=none`, pass the 98% `--check` static-chrome gate
-  (99.89-100.00%) and the Mars save differential/determinism checks
-  (whole-frame exact ~72.6-99.8% because no-game map is randomized);
+  scenarios have `issues=none`, pass the 98% scanline-aligned `--check`
+  static-chrome gate (aligned 99.85-99.95%, raw exact 97.59-98.33%) and the
+  Mars save differential/determinism checks (whole-frame exact ~71.4-97.9%
+  because no-game map is randomized) via headless dosbox-automation 0.85.1;
   video_selftest 176 checks; runtime_selftest 759 checks (DOS files/vectors/INT
   handlers/mouse/video routing/timer/PIT + generated symbol
   metadata/copy-protection + keymap + SMC + tail-jump trampoline, dynamic

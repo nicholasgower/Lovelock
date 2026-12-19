@@ -30,10 +30,9 @@ Options (PowerShell -Name and GNU --name forms are both accepted):
   --full-tests          also run headless test suites (save-format selftest,
                         lift-table test, video/runtime selftests, enhancements,
                         host options, audio, mode, error/config, save backups,
-                        32-scenario playtest)
-  --desktop-tests       also run interactive real-window smoke and DOSBox
-                        conformance tests (requires an interactive Windows desktop
-                        and DOSBox 0.74-3)
+                        32-scenario playtest, 5-scenario headless conformance)
+  --desktop-tests       also run interactive real-window smoke tests (requires
+                        an interactive Windows desktop)
   --package             create the source-only release zip after verification
                         (fails if the artifact already exists; use
                         scripts\package_release.ps1 -Force to overwrite)
@@ -62,8 +61,8 @@ Options:
   --full-tests          also run headless test suites (save-format selftest,
                         lift-table, video/runtime selftests, enhancements,
                         host options, audio, mode, error/config, save backups,
-                        32-scenario playtest)
-  --desktop-tests       also run interactive real-window/DOSBox tests
+                        32-scenario playtest, 5-scenario headless conformance)
+  --desktop-tests       also run interactive real-window tests
   --package             create the source-only release zip after verification
   --dry-run             validate arguments and print the plan without running
   --help                show this help
@@ -388,10 +387,10 @@ if ($opt.DryRun) {
     Write-Host "  - audit: $auditScript ."
     Write-Host "  - smoke: tools/smoke_test.py"
     if ($opt.FullTests) {
-        Write-Host "  - full tests: save_format_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, audio_test, mode_test, error_config_test, save_backup_test, playtest"
+        Write-Host "  - full tests: save_format_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, audio_test, mode_test, error_config_test, save_backup_test, playtest, conformance (5 headless scenarios, --check scanline-aligned gate)"
     }
     if ($opt.DesktopTests) {
-        Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke, conformance (5 scenarios, --check static-chrome gate)"
+        Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke (interactive desktop)"
     }
     if ($opt.Package) {
         Write-Host "  - package: scripts/package_release.ps1 (source-only zip in out/release)"
@@ -598,7 +597,8 @@ if ($opt.FullTests) {
         @{ Name = 'mode_test';            ArgList = @('tools/mode_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'error_config_test';    ArgList = @('tools/error_config_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'save_backup_test';     ArgList = @('tools/save_backup_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
-        @{ Name = 'playtest';             ArgList = @('tools/playtest.py', '--exe', $ExePath, '--game-dir', $GameDir) }
+        @{ Name = 'playtest';             ArgList = @('tools/playtest.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'conformance';          ArgList = @('tools/conformance.py', 'run', '--scenario', 'all', '--check', '--recomp-exe', $ExePath, '--game-dir', $GameDir) }
     )
     foreach ($step in $fullSteps) {
         $c = Invoke-Step -Name $step.Name -Command $PythonCmd -ArgList $step.ArgList
@@ -614,8 +614,7 @@ if ($opt.FullTests) {
 if ($opt.DesktopTests) {
     $desktopSteps = @(
         @{ Name = 'real_mouse_smoke';  ArgList = @('tools/real_mouse_smoke.py', '--exe', $ExePath, '--game-dir', $GameDir) },
-        @{ Name = 'real_window_smoke'; ArgList = @('tools/real_window_smoke.py', '--exe', $ExePath, '--game-dir', $GameDir) },
-        @{ Name = 'conformance';       ArgList = @('tools/conformance.py', 'run', '--scenario', 'all', '--check', '--recomp-exe', $ExePath, '--game-dir', $GameDir) }
+        @{ Name = 'real_window_smoke'; ArgList = @('tools/real_window_smoke.py', '--exe', $ExePath, '--game-dir', $GameDir) }
     )
     foreach ($step in $desktopSteps) {
         $c = Invoke-Step -Name $step.Name -Command $PythonCmd -ArgList $step.ArgList

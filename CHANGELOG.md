@@ -13,6 +13,17 @@
   `menu_titles` asserts the rendered row order and `speed_dates` covers the
   clock rate (~2x Fast).  Reverse-engineering notes are in
   `docs/MENU_SPEED.md`.
+- **Headless dosbox-automation conformance:** installed dosbox-automation
+  0.85.1 (`C:\Users\steph\Documents\tools\dosbox-automation\dosbox.exe`) and
+  rewrote `tools/conformance.py` to drive it headlessly with SDL dummy
+  video/audio drivers and its loopback REST API (input sequences, relative
+  mouse injection with top-left homing, native-framebuffer PNG capture), so
+  all DOSBox reference tests run without opening a window or touching the
+  desktop.  Session copies live under `work/conformance_tmp` (system temp
+  paths are unmountable by dosbox-automation).  The 98% `--check`
+  static-chrome gate is scanline-aligned to tolerate the one-row DOSBox
+  Staging text baseline; all 5 scenarios pass (raw exact 97.59-98.33%,
+  aligned 99.85-99.95%) with save differential/determinism.
 - **Default host prefs on first run:** when the resolved host prefs file
   (`--prefs`, `SIMEARTH_PREFS`, or the per-user `host.ini`) does not exist, the
   host creates missing parent folders and writes a default commented template

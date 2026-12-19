@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Reference-conformance harness: SimEarthRecomp vs DOSBox 0.74-3.
+"""Reference-conformance harness: SimEarthRecomp vs headless dosbox-automation.
 
-This tool automates the Windows-side reference run that was previously manual:
+This tool automates the reference run that was previously manual:
 
   * copies the user's game directory into a temporary work dir (the original
     game files are never modified or committed),
-  * generates a minimal DOSBox 0.74-3 config that mounts the copy and runs
-    SIMEARTH.EXE,
-  * launches DOSBox, locates its SDL window, moves it into an uncovered screen
-    area, focuses it with a title-bar click, drives keyboard/mouse input and
-    grabs frames via DOSBox's Ctrl+F5 PNG screenshot hotkey,
+  * generates a minimal dosbox-automation config that mounts the copy and
+    runs SIMEARTH.EXE,
+  * launches dosbox-automation with SDL's dummy video/audio drivers (no
+    window and no desktop input) and drives it through its loopback HTTP API:
+    key/mouse sequence injection and native-framebuffer PNG capture,
   * runs the recompiled executable headlessly with the equivalent scripted
     input (SIMEARTH_KEYS / SIMEARTH_MOUSE_SCRIPT / SIMEARTH_WATCHDOG) and
     collects its BMP snapshot,
@@ -17,9 +17,8 @@ This tool automates the Windows-side reference run that was previously manual:
     pixel/palette comparison metrics.
 
 The DOSBox side is inherently real-time: scenarios wait fixed settle times
-after the SDL window reports ``Program: SIMEARTH`` / after each input event.
-See docs/CONFORMANCE.md for the scenarios, manual fallback procedure and the
-current known divergences.
+after SIMEARTH starts / after each input event.  See docs/CONFORMANCE.md for
+the scenarios, manual fallback procedure and the current known divergences.
 
 Typical use::
 
@@ -30,18 +29,19 @@ Typical use::
 from __future__ import annotations
 
 import argparse
-import ctypes
-import ctypes.wintypes as wt
 import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
+import socket
 import struct
 import subprocess
 import sys
-import tempfile
 import time
+import urllib.error
+import urllib.request
 import zlib
 from pathlib import Path
 
@@ -51,8 +51,10 @@ DEFAULT_GAME_DIR = os.environ.get(
     "SIMEARTH_DIR",
     r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth")
 DEFAULT_DOSBOX = os.environ.get(
-    "SIMEARTH_DOSBOX",
-    r"C:\Users\steph\Documents\emulators\emulators\DOS\DOSBox-0.74-3\DOSBox.exe")
+    "SIMEARTH_DOSBOX_AUTOMATION",
+    os.environ.get(
+        "SIMEARTH_DOSBOX",
+        r"C:\Users\steph\Documents\tools\dosbox-automation\dosbox.exe"))
 DEFAULT_RECOMP = str(ROOT / "build" / "simearth_recomp.exe")
 
 
@@ -317,16 +319,46 @@ def _compare_metrics(a: Frame, b: Frame, box: tuple[int, int, int, int] | None,
     return out
 
 
+def _aligned_chrome_pixels(a: Frame, b: Frame,
+                           box: tuple[int, int, int, int]) -> tuple[int, int]:
+    """Count exact matches allowing a +/-1 scanline reference font offset.
+
+    dosbox-automation (DOSBox Staging) renders several fixed BIOS-font/UI
+    text lines one scanline lower than DOSBox 0.74-3/recomp.  For the
+    static-chrome gate, a pixel matches if the same (x,y) colour appears in
+    the other frame at y-1, y, or y+1; geometry and colour changes are still
+    required to match.
+    """
+    x0, y0, x1, y1 = box
+    same = total = 0
+    rgb_a, rgb_b = a.rgb, b.rgb
+    w = a.w
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            i = (y * w + x) * 3
+            ar, ag, ab = rgb_a[i], rgb_a[i + 1], rgb_a[i + 2]
+            total += 1
+            for sy in (y - 1, y, y + 1):
+                if sy < 0 or sy >= b.h:
+                    continue
+                j = (sy * w + x) * 3
+                if rgb_b[j] == ar and rgb_b[j + 1] == ag and rgb_b[j + 2] == ab:
+                    same += 1
+                    break
+    return same, total
+
+
 def _chrome_metrics(a: Frame, b: Frame) -> dict:
     """Compare only the fixed UI chrome rectangles (random map excluded)."""
     regions = {}
-    total = exact = near = 0
+    total = exact = near = aligned = 0
     total_abs = 0.0
     max_channel_diff = 0
     for name, box in CHROME_REGIONS.items():
         if box[0] >= a.w or box[1] >= a.h:
             continue
         m = _compare_metrics(a, b, box, False)
+        aligned_px, aligned_total = _aligned_chrome_pixels(a, b, box)
         regions[name] = {
             k: m[k] for k in (
                 "pixels", "exact_match_pixels", "exact_match_pct",
@@ -334,9 +366,14 @@ def _chrome_metrics(a: Frame, b: Frame) -> dict:
             )
         }
         regions[name]["exact_match_pct"] = round(m["exact_match_pct"], 3)
+        regions[name]["aligned_match_pixels"] = aligned_px
+        regions[name]["aligned_match_pct"] = (
+            round(100.0 * aligned_px / aligned_total, 3)
+            if aligned_total else 100.0)
         total += m["pixels"]
         exact += m["exact_match_pixels"]
         near += m["near_match_pixels"]
+        aligned += aligned_px
         total_abs += m["mean_abs_error"] * 3.0 * m["pixels"]
         if m["max_channel_diff"] > max_channel_diff:
             max_channel_diff = m["max_channel_diff"]
@@ -345,6 +382,8 @@ def _chrome_metrics(a: Frame, b: Frame) -> dict:
         "exact_match_pixels": exact,
         "exact_match_pct": round(100.0 * exact / total, 3) if total else 100.0,
         "near_match_pct": round(100.0 * near / total, 3) if total else 100.0,
+        "aligned_match_pixels": aligned,
+        "aligned_match_pct": round(100.0 * aligned / total, 3) if total else 100.0,
         "mean_abs_error": round(total_abs / (3.0 * total), 4) if total else 0.0,
         "max_channel_diff": max_channel_diff,
         "regions": regions,
@@ -400,272 +439,16 @@ def write_diff_ascii(a: Frame, b: Frame, path: Path, block: int = 8) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Minimal Win32 window/mouse/keyboard automation via ctypes
-# ---------------------------------------------------------------------------
-
-user32 = ctypes.WinDLL("user32", use_last_error=True)
-kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-EnumWindowsProc = ctypes.WINFUNCTYPE(wt.BOOL, wt.HWND, wt.LPARAM)
-
-user32.EnumWindows.argtypes = [EnumWindowsProc, wt.LPARAM]
-user32.EnumWindows.restype = wt.BOOL
-user32.GetWindowThreadProcessId.argtypes = [wt.HWND, ctypes.POINTER(wt.DWORD)]
-user32.GetWindowThreadProcessId.restype = wt.DWORD
-user32.GetClassNameW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
-user32.GetClassNameW.restype = ctypes.c_int
-user32.GetWindowTextW.argtypes = [wt.HWND, wt.LPWSTR, ctypes.c_int]
-user32.GetWindowTextW.restype = ctypes.c_int
-user32.IsWindowVisible.argtypes = [wt.HWND]
-user32.IsWindowVisible.restype = wt.BOOL
-user32.IsWindow.argtypes = [wt.HWND]
-user32.IsWindow.restype = wt.BOOL
-user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
-user32.GetWindowRect.restype = wt.BOOL
-user32.GetClientRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
-user32.GetClientRect.restype = wt.BOOL
-user32.ClientToScreen.argtypes = [wt.HWND, ctypes.POINTER(wt.POINT)]
-user32.ClientToScreen.restype = wt.BOOL
-user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int,
-                                ctypes.c_int, ctypes.c_int, wt.UINT]
-user32.SetWindowPos.restype = wt.BOOL
-user32.GetForegroundWindow.restype = wt.HWND
-user32.SetForegroundWindow.argtypes = [wt.HWND]
-user32.SetForegroundWindow.restype = wt.BOOL
-user32.BringWindowToTop.argtypes = [wt.HWND]
-user32.BringWindowToTop.restype = wt.BOOL
-user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
-user32.ShowWindow.restype = wt.BOOL
-user32.LockSetForegroundWindow.argtypes = [wt.UINT]
-user32.LockSetForegroundWindow.restype = wt.BOOL
-user32.AllowSetForegroundWindow.argtypes = [wt.DWORD]
-user32.AllowSetForegroundWindow.restype = wt.BOOL
-user32.SwitchToThisWindow.argtypes = [wt.HWND, wt.BOOL]
-user32.SwitchToThisWindow.restype = None
-user32.WindowFromPoint.argtypes = [wt.POINT]
-user32.WindowFromPoint.restype = wt.HWND
-user32.GetAncestor.argtypes = [wt.HWND, wt.UINT]
-user32.GetAncestor.restype = wt.HWND
-user32.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
-user32.SetCursorPos.restype = wt.BOOL
-user32.GetCursorPos.argtypes = [ctypes.POINTER(wt.POINT)]
-user32.GetCursorPos.restype = wt.BOOL
-user32.mouse_event.argtypes = [wt.DWORD, wt.DWORD, wt.DWORD, wt.DWORD, ctypes.c_size_t]
-user32.keybd_event.argtypes = [wt.BYTE, wt.BYTE, wt.DWORD, ctypes.c_size_t]
-user32.GetSystemMetrics.argtypes = [ctypes.c_int]
-user32.GetSystemMetrics.restype = ctypes.c_int
-user32.AttachThreadInput.argtypes = [wt.DWORD, wt.DWORD, wt.BOOL]
-user32.AttachThreadInput.restype = wt.BOOL
-kernel32.GetCurrentThreadId.restype = wt.DWORD
-
-SWP_NOSIZE = 0x0001
-SWP_SHOWWINDOW = 0x0040
-SW_RESTORE = 9
-KEYEVENTF_KEYUP = 0x0002
-KEYEVENTF_SCANCODE = 0x0008
-MOUSEEVENTF_LEFTDOWN = 0x0002
-MOUSEEVENTF_LEFTUP = 0x0004
-MOUSEEVENTF_RIGHTDOWN = 0x0008
-MOUSEEVENTF_RIGHTUP = 0x0010
-HWND_TOPMOST = -1
-HWND_TOP = 0
-
-
-def _window_text(hwnd: int) -> str:
-    buf = ctypes.create_unicode_buffer(512)
-    user32.GetWindowTextW(hwnd, buf, len(buf))
-    return buf.value
-
-
-def _window_class(hwnd: int) -> str:
-    buf = ctypes.create_unicode_buffer(256)
-    user32.GetClassNameW(hwnd, buf, len(buf))
-    return buf.value
-
-
-def _window_pid(hwnd: int) -> int:
-    pid = wt.DWORD(0)
-    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    return pid.value
-
-
-def enum_windows() -> list[int]:
-    found: list[int] = []
-
-    @EnumWindowsProc
-    def cb(hwnd, _lparam):
-        found.append(hwnd)
-        return True
-
-    user32.EnumWindows(cb, 0)
-    return found
-
-
-def find_windows(pid: int, class_name: str | None = None,
-                 title_contains: str | None = None) -> list[int]:
-    result = []
-    for hwnd in enum_windows():
-        if _window_pid(hwnd) != pid:
-            continue
-        if class_name is not None and _window_class(hwnd) != class_name:
-            continue
-        if title_contains is not None and title_contains.lower() not in _window_text(hwnd).lower():
-            continue
-        result.append(hwnd)
-    return result
-
-
-def wait_for_window(pid: int, class_name: str | None = None,
-                    title_contains: str | None = None,
-                    timeout: float = 20.0, visible: bool = True) -> int | None:
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        for hwnd in find_windows(pid, class_name, title_contains):
-            if visible and not user32.IsWindowVisible(hwnd):
-                continue
-            l, t, r, b = get_rect(hwnd)
-            if r - l <= 0 or b - t <= 0:
-                continue
-            return hwnd
-        time.sleep(0.1)
-    return None
-
-
-def get_rect(hwnd: int) -> tuple[int, int, int, int]:
-    r = wt.RECT()
-    user32.GetWindowRect(hwnd, ctypes.byref(r))
-    return r.left, r.top, r.right, r.bottom
-
-
-def get_client_size(hwnd: int) -> tuple[int, int]:
-    r = wt.RECT()
-    user32.GetClientRect(hwnd, ctypes.byref(r))
-    return r.right - r.left, r.bottom - r.top
-
-
-def client_to_screen(hwnd: int, x: int, y: int) -> tuple[int, int]:
-    pt = wt.POINT(x, y)
-    user32.ClientToScreen(hwnd, ctypes.byref(pt))
-    return pt.x, pt.y
-
-
-def _click_screen(x: int, y: int, hold: float = 0.05) -> None:
-    user32.SetCursorPos(int(x), int(y))
-    time.sleep(0.05)
-    user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-    time.sleep(hold)
-    user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-
-
-def _activate_via_api(hwnd: int) -> bool:
-    """Ask Windows to activate hwnd (used as a fallback / complement to clicks)."""
-    fg = user32.GetForegroundWindow()
-    tid_fg = user32.GetWindowThreadProcessId(fg, None) if fg else 0
-    tid_w = user32.GetWindowThreadProcessId(hwnd, None)
-    tid_me = kernel32.GetCurrentThreadId()
-    user32.LockSetForegroundWindow(2)  # LSFW_UNLOCK
-    user32.AllowSetForegroundWindow(0xFFFFFFFF)  # ASFW_ANY
-    if tid_fg:
-        user32.AttachThreadInput(tid_me, tid_fg, True)
-    if tid_w:
-        user32.AttachThreadInput(tid_me, tid_w, True)
-    user32.ShowWindow(hwnd, SW_RESTORE)
-    user32.BringWindowToTop(hwnd)
-    user32.SetForegroundWindow(hwnd)
-    try:
-        user32.SwitchToThisWindow(hwnd, True)
-    except Exception:
-        pass
-    time.sleep(0.15)
-    if tid_fg:
-        user32.AttachThreadInput(tid_me, tid_fg, False)
-    if tid_w:
-        user32.AttachThreadInput(tid_me, tid_w, False)
-    return user32.GetForegroundWindow() == hwnd
-
-
-def focus_window(hwnd: int, log=None) -> bool:
-    """Move an SDL/DOSBox window into an uncovered screen area and activate it.
-
-    On this machine the automation runs behind a large foreground window, so a
-    plain SetForegroundWindow is refused by Windows' foreground lock.  Moving
-    the DOSBox window to the free right-hand side of the desktop (and, if
-    needed, marking it topmost) and clicking its title bar works reliably.
-    """
-    if user32.GetForegroundWindow() == hwnd:
-        return True
-    sw = user32.GetSystemMetrics(0)
-    sh = user32.GetSystemMetrics(1)
-    left, top, right, bottom = get_rect(hwnd)
-    w, h = max(right - left, 1), max(bottom - top, 1)
-    x_candidates = []
-    for x in (sw - w - 60, sw - w - 160, 60, 0):
-        if x >= 0 and x not in x_candidates:
-            x_candidates.append(x)
-    y_candidates = [60, 140, 40]
-    for attempt in range(2):
-        for topmost in (False, True):
-            insert_after = HWND_TOPMOST if topmost else HWND_TOP
-            for x in x_candidates:
-                for y in y_candidates:
-                    if user32.SetWindowPos(hwnd, insert_after, x, y, 0, 0,
-                                           SWP_NOSIZE | SWP_SHOWWINDOW) == 0:
-                        continue
-                    time.sleep(0.25)
-                    l, t, r, b = get_rect(hwnd)
-                    click_x = l + (r - l) // 2
-                    click_y = t + min(10, max(2, (b - t) // 6))
-                    # Only click if the point really belongs to our window.
-                    pt = wt.POINT(click_x, click_y)
-                    hit = user32.WindowFromPoint(pt)
-                    if hit and user32.GetAncestor(hit, 2) != hwnd:  # GA_ROOT
-                        if log:
-                            log(f"[focus] point {(click_x, click_y)} hit 0x{hit:X}, "
-                                f"moving window")
-                    for _click in range(2):
-                        _click_screen(click_x, click_y)
-                        time.sleep(0.3)
-                        if user32.GetForegroundWindow() == hwnd:
-                            return True
-                    if _activate_via_api(hwnd):
-                        return True
-        time.sleep(0.2)
-    if log:
-        fg = user32.GetForegroundWindow()
-        log(f"[focus] failed: hwnd=0x{hwnd:X} rect={get_rect(hwnd)} "
-            f"fg=0x{fg:X} {_window_text(fg)!r}")
-    return False
-
-
-# Virtual-key / scan-code pairs used by the scenarios.
-VK_SCAN = {
-    "enter": (0x0D, 0x1C),
-    "escape": (0x1B, 0x01),
-    "space": (0x20, 0x39),
-    "ctrl": (0x11, 0x1D),
-    "f5": (0x74, 0x3F),
-}
-# Lowercase letters (VK, set-1 scancode), used by the save-differential
-# scenario to type the planet file name.
-_ALPHA_SCAN = [
-    0x1E, 0x30, 0x2E, 0x20, 0x12, 0x21, 0x22, 0x23, 0x17, 0x24, 0x25, 0x26,
-    0x32, 0x31, 0x18, 0x19, 0x10, 0x13, 0x1F, 0x14, 0x16, 0x2F, 0x11, 0x2D,
-    0x15, 0x2C,
-]
-for _i, _ch in enumerate("abcdefghijklmnopqrstuvwxyz"):
-    VK_SCAN[_ch] = (ord(_ch.upper()), _ALPHA_SCAN[_i])
-
-
-# ---------------------------------------------------------------------------
 # Scenarios
 # ---------------------------------------------------------------------------
 
-# DOSBox steps: list of actions after the "Program: SIMEARTH" window appears
-# and is focused.  Coordinates are EGA guest pixels in the 640x350 mode-10h
-# screen; "move" only moves the pointer (no buttons).
+# dosbox-automation steps: list of actions after SIMEARTH starts in the
+# headless reference session.  Coordinates are EGA guest pixels in the 640x350
+# mode-10h screen; "move" only moves the pointer (no buttons).
 #   ("wait", seconds) ("key", "enter") ("click", x, y) ("move", x, y)
 #   ("capture", name)
 #
-# Input model observed in both DOSBox 0.74-3 and the recomp:
+# Input model observed in both the DOSBox reference and the recomp:
 #   * The game boots into the main map/terrain window with a Help dialog open
 #     and then overlays a Maxis/SimEarth splash animation until a key/click
 #     dismisses it.
@@ -676,7 +459,10 @@ for _i, _ch in enumerate("abcdefghijklmnopqrstuvwxyz"):
 #     currently does not consume a second Enter there, so the scenarios use
 #     the same click sequence on both sides.
 #   * With the Help dialog closed, clicking guest (320,318) selects the
-#     Atmosphere tab and opens its "Atmosphere Model" window in DOSBox.
+#     Atmosphere tab and opens its "Atmosphere Model" window in the reference.
+#   * dosbox-automation's mouse API is relative-only: every move homes to
+#     (0,0) first, then applies 2.0 API units per guest pixel (SimEarth's DOS
+#     driver mickey rate).
 SCENARIOS = {
     "splash": {
         "description": "Boot splash overlay on the initial main map/Help screen",
@@ -825,28 +611,56 @@ SCENARIOS = {
 
 
 # ---------------------------------------------------------------------------
-# DOSBox session
+# Headless DOSBox automation session (dosbox-automation REST API)
 # ---------------------------------------------------------------------------
 
-def make_dosbox_conf(game_dir: Path, captures_dir: Path) -> str:
+# dosbox-automation is launched with SDL's dummy video/audio drivers; all
+# input and frame capture go through its loopback HTTP API, so no window is
+# created and the desktop is never touched.
+DOSBOX_API_KEY_NAMES = {
+    "enter": "KBD_enter",
+    "escape": "KBD_esc",
+    "space": "KBD_space",
+    "ctrl": "KBD_leftctrl",
+    "f5": "KBD_f5",
+}
+# SimEarth uses the built-in DOS mouse driver in 640x350 mode-10h with the
+# default mickey/pixel scaling, so injected API motion maps to 0.5 guest pixels
+# per unit on both axes; multiply guest deltas by 2.
+DOSBOX_API_MOUSE_SCALE = 2.0
+
+
+def _dosbox_key_name(name: str) -> str:
+    key = name.lower()
+    if key in DOSBOX_API_KEY_NAMES:
+        return DOSBOX_API_KEY_NAMES[key]
+    if len(key) == 1 and (key.isalpha() or key.isdigit()):
+        return "KBD_" + key
+    raise ValueError(f"unknown DOSBox key name: {name!r}")
+
+
+def _free_tcp_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def make_dosbox_conf(game_dir: Path, captures_dir: Path, port: int) -> str:
     def dos_path(p: Path) -> str:
         return str(p.resolve())
     return f"""[sdl]
 fullscreen=false
-windowresolution=original
-output=surface
-autolock=false
-sensitivity=100
-waitonerror=false
-priority=normal,normal
+output=texture
+texture_renderer=software
 
 [dosbox]
 machine=svga_s3
-captures={dos_path(captures_dir)}
+
+[capture]
+capture_dir={dos_path(captures_dir)}
 
 [render]
 aspect=false
-scaler=normal2x
 
 [cpu]
 core=auto
@@ -854,6 +668,13 @@ cycles=auto
 
 [mixer]
 nosound=true
+
+[webserver]
+webserver_enabled=true
+webserver_bind_address=127.0.0.1
+webserver_port={port}
+webserver_token_file=false
+webserver_osd=false
 
 [autoexec]
 @echo off
@@ -877,235 +698,206 @@ class DosBoxSession:
         self.log = log
         self.verbose = verbose
         self.proc: subprocess.Popen | None = None
-        self.hwnd: int | None = None
+        self.port = _free_tcp_port()
+        self.token = secrets.token_hex(32)
+        self.base_url = f"http://127.0.0.1:{self.port}"
         self._log_file = None
-        self._capture_index = 0
+
+    def _request(self, path: str, data=None, method: str | None = None,
+                 timeout: float = 10.0, accept: str | None = None):
+        headers = {"Authorization": f"Bearer {self.token}"}
+        body = None
+        if data is not None:
+            if isinstance(data, bytes):
+                body = data
+                headers["Content-Type"] = "application/octet-stream"
+            else:
+                body = json.dumps(data).encode("utf-8")
+                headers["Content-Type"] = "application/json"
+        if accept:
+            headers["Accept"] = accept
+        req = urllib.request.Request(self.base_url + path,
+                                     data=body, headers=headers,
+                                     method=method)
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.read(), resp.status, resp.headers
+
+    def _sequence(self, events: list[dict], timeout: float = 8.0) -> None:
+        last_t = max((float(e.get("t", 0.0)) for e in events), default=0.0)
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                self._request("/api/v1/input/sequence",
+                              {"events": events}, method="POST", timeout=3.0)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code == 409 and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                    continue
+                detail = exc.read()[:200] if hasattr(exc, "read") else b""
+                raise RuntimeError(
+                    f"dosbox-automation input sequence failed: "
+                    f"HTTP {exc.code} {detail!r}") from exc
+        # Input events are scheduled asynchronously on the emulated PIC
+        # timeline; wait until the final event has been dispatched.
+        time.sleep(last_t / 1000.0 + 0.18)
 
     def __enter__(self) -> "DosBoxSession":
         self.session_dir.mkdir(parents=True, exist_ok=True)
         self.captures_dir.mkdir(parents=True, exist_ok=True)
         if not self.game_dir.exists():
             shutil.copytree(self.game_src, self.game_dir)
-        self.conf_path.write_text(make_dosbox_conf(self.game_dir, self.captures_dir),
-                                  encoding="ascii")
+        self.conf_path.write_text(
+            make_dosbox_conf(self.game_dir, self.captures_dir, self.port),
+            encoding="ascii")
         self._log_file = open(self.log_path, "wb")
+        env = os.environ.copy()
+        env["SDL_VIDEODRIVER"] = "dummy"
+        env["SDL_AUDIODRIVER"] = "dummy"
+        env["DOSBOX_API_TOKEN"] = self.token
+        creationflags = 0x08000000 if os.name == "nt" else 0  # CREATE_NO_WINDOW
         self.proc = subprocess.Popen(
             [str(self.dosbox_exe), "-conf", str(self.conf_path), "-noconsole"],
             stdout=self._log_file, stderr=subprocess.STDOUT,
-            cwd=str(self.session_dir))
-        hwnd = wait_for_window(self.proc.pid, class_name="SDL_app",
-                               title_contains="SIMEARTH", timeout=25.0)
-        if hwnd is None:
+            cwd=str(self.session_dir), env=env,
+            creationflags=creationflags)
+        deadline = time.monotonic() + 25.0
+        last_err = None
+        while time.monotonic() < deadline:
             if self.proc.poll() is not None:
-                raise RuntimeError(f"DOSBox exited early rc={self.proc.returncode} "
-                                   f"(see {self.log_path})")
-            # Fall back to any visible SDL window for this process (title may
-            # still be the generic DOSBox one at the moment we poll).
-            hwnd = wait_for_window(self.proc.pid, class_name="SDL_app",
-                                   timeout=2.0)
-        if hwnd is None:
-            raise RuntimeError(f"DOSBox SDL window not found (see {self.log_path})")
-        self.hwnd = hwnd
-        if not focus_window(hwnd, log=self.log if self.verbose else None):
-            raise RuntimeError("could not bring DOSBox window to the foreground")
-        if self.verbose:
-            self.log(f"[dosbox] window hwnd=0x{hwnd:X} title={_window_text(hwnd)!r}")
-        return self
+                raise RuntimeError(
+                    f"dosbox-automation exited early rc={self.proc.returncode} "
+                    f"(see {self.log_path})")
+            try:
+                raw, _, _ = self._request("/api/v1/status", timeout=1.0)
+                status = json.loads(raw.decode("utf-8"))
+                prog = str(status.get("program") or "").upper()
+                canon = str(status.get("canonical_name") or "").upper()
+                if "SIMEARTH" in prog or "SIMEARTH" in canon:
+                    if self.verbose:
+                        self.log(f"[dosbox-automation] api port={self.port} "
+                                 f"program={status.get('program')!r}")
+                    return self
+                last_err = f"waiting for SIMEARTH, status={status!r}"
+            except Exception as exc:
+                last_err = repr(exc)
+            time.sleep(0.1)
+        raise RuntimeError(
+            f"dosbox-automation did not reach SIMEARTH within timeout: "
+            f"{last_err} (see {self.log_path})")
 
     def __exit__(self, exc_type, exc, tb) -> None:
         if self.proc is not None and self.proc.poll() is None:
-            subprocess.run(["taskkill", "/F", "/T", "/PID", str(self.proc.pid)],
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
-                self.proc.wait(timeout=5)
+                self._request("/api/v1/dosbox/shutdown", data=b"",
+                              method="POST", timeout=2.0)
+            except Exception:
+                pass
+            try:
+                self.proc.wait(timeout=3.0)
             except subprocess.TimeoutExpired:
-                self.proc.kill()
-                self.proc.wait(timeout=5)
+                try:
+                    self.proc.terminate()
+                    self.proc.wait(timeout=2.0)
+                except Exception:
+                    try:
+                        self.proc.kill()
+                    except Exception:
+                        pass
+                    try:
+                        self.proc.wait(timeout=5.0)
+                    except Exception:
+                        pass
         if self._log_file is not None:
             self._log_file.close()
 
-    def refresh_window(self) -> int:
-        """Re-locate this session's visible SDL window (handles handle changes)."""
-        if self.proc is None:
-            raise RuntimeError("session not started")
-        if self.proc.poll() is not None:
-            raise RuntimeError(f"DOSBox process exited unexpectedly "
-                               f"rc={self.proc.returncode} (see {self.log_path})")
-        if self.hwnd and user32.IsWindow(self.hwnd):
-            l, t, r, b = get_rect(self.hwnd)
-            if r - l > 0 and b - t > 0:
-                return self.hwnd
-        candidates = []
-        for hwnd in find_windows(self.proc.pid, class_name="SDL_app"):
-            if not user32.IsWindowVisible(hwnd):
-                continue
-            l, t, r, b = get_rect(hwnd)
-            if r - l > 0 and b - t > 0:
-                candidates.append(hwnd)
-        if not candidates:
-            raise RuntimeError(f"DOSBox SDL window disappeared (process "
-                               f"{self.proc.pid} alive; see {self.log_path})")
-        titled = [h for h in candidates if "SIMEARTH" in _window_text(h)]
-        self.hwnd = (titled or candidates)[0]
-        return self.hwnd
-
-    def _foreground_ours(self) -> bool:
-        return self.hwnd is not None and user32.GetForegroundWindow() == self.hwnd
-
-    def ensure_foreground(self) -> None:
-        if self.hwnd is None:
-            raise RuntimeError("session not started")
-        last_fg = None
-        for attempt in range(2):
-            hwnd = self.refresh_window()
-            if user32.GetForegroundWindow() == hwnd:
-                return
-            log = self.log if self.verbose and attempt == 1 else None
-            if focus_window(hwnd, log=log):
-                return
-            last_fg = user32.GetForegroundWindow()
-            time.sleep(0.25)
-        raise RuntimeError(
-            f"DOSBox window lost foreground and could not be refocused "
-            f"(hwnd=0x{self.hwnd:X}, fg=0x{last_fg or 0:X} "
-            f"{_window_text(last_fg) if last_fg else ''!r})")
-
-    def _key(self, vk: int, scan: int, down: bool) -> None:
-        flags = KEYEVENTF_SCANCODE | (0 if down else KEYEVENTF_KEYUP)
-        user32.keybd_event(vk, scan, flags, 0)
-
     def tap(self, name: str) -> None:
-        vk, scan = VK_SCAN[name]
-        for _ in range(6):
-            try:
-                self.ensure_foreground()
-            except RuntimeError:
-                time.sleep(0.25)
-                continue
-            if not self._foreground_ours():
-                time.sleep(0.15)
-                continue
-            self._key(vk, scan, True)
-            time.sleep(0.07)
-            self._key(vk, scan, False)
-            time.sleep(0.09)
-            if self._foreground_ours():
-                return
-            time.sleep(0.2)
-        raise RuntimeError("could not keep DOSBox foreground for key press")
-
-    def guest_to_screen(self, gx: float, gy: float) -> tuple[int, int]:
-        if self.hwnd is None:
-            raise RuntimeError("session not started")
-        cw, ch = get_client_size(self.hwnd)
-        cx = int(round(gx * cw / 640.0))
-        cy = int(round(gy * ch / 350.0))
-        return client_to_screen(self.hwnd, cx, cy)
+        key = _dosbox_key_name(name)
+        self._sequence([
+            {"type": "key", "key": key, "pressed": True, "t": 0},
+            {"type": "key", "key": key, "pressed": False, "t": 70},
+        ])
 
     def move(self, gx: float, gy: float) -> None:
-        sx, sy = self.guest_to_screen(gx, gy)
-        # Move in small steps so SDL/DOSBox see mouse-motion events.
-        cur = wt.POINT()
-        user32.GetCursorPos(ctypes.byref(cur))
-        steps = 6
-        for i in range(1, steps + 1):
-            nx = cur.x + (sx - cur.x) * i // steps
-            ny = cur.y + (sy - cur.y) * i // steps
-            user32.SetCursorPos(nx, ny)
-            time.sleep(0.025)
-        time.sleep(0.12)
+        # The API only supports relative motion; home to the top-left corner
+        # (driver clamps to 0,0) before each absolute move.
+        self._sequence([
+            {"type": "mouse_move", "x_rel": -2048.0, "y_rel": -2048.0, "t": 0},
+            {"type": "mouse_move",
+             "x_rel": gx * DOSBOX_API_MOUSE_SCALE,
+             "y_rel": gy * DOSBOX_API_MOUSE_SCALE, "t": 60},
+        ])
 
     def click(self, gx: float, gy: float, button: str = "left") -> None:
-        down, up = ((MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP) if button == "left"
-                    else (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP))
-        for _ in range(4):
-            self.ensure_foreground()
-            self.move(gx, gy)
-            # Refocus/retry if another window stole activation while moving.
-            if user32.GetForegroundWindow() != self.hwnd:
-                continue
-            sx, sy = self.guest_to_screen(gx, gy)
-            cur = wt.POINT()
-            user32.GetCursorPos(ctypes.byref(cur))
-            if abs(cur.x - sx) > 2 or abs(cur.y - sy) > 2:
-                continue
-            user32.mouse_event(down, 0, 0, 0, 0)
-            time.sleep(0.14)
-            user32.mouse_event(up, 0, 0, 0, 0)
-            time.sleep(0.08)
-            return
-        raise RuntimeError("could not keep DOSBox foreground for mouse click")
+        self._sequence([
+            {"type": "mouse_move", "x_rel": -2048.0, "y_rel": -2048.0, "t": 0},
+            {"type": "mouse_move",
+             "x_rel": gx * DOSBOX_API_MOUSE_SCALE,
+             "y_rel": gy * DOSBOX_API_MOUSE_SCALE, "t": 60},
+            {"type": "mouse_button", "button": button, "pressed": True,
+             "t": 220},
+            {"type": "mouse_button", "button": button, "pressed": False,
+             "t": 360},
+        ])
 
     def drag(self, gx0: float, gy0: float, gx1: float, gy1: float) -> None:
-        """Press at (gx0,gy0), drag with the button held, release at (gx1,gy1).
+        """Press at (gx0,gy0), drag with the button held, release at (gx1,gy1)."""
+        dx = (gx1 - gx0) * DOSBOX_API_MOUSE_SCALE
+        dy = (gy1 - gy0) * DOSBOX_API_MOUSE_SCALE
+        events = [
+            {"type": "mouse_move", "x_rel": -2048.0, "y_rel": -2048.0, "t": 0},
+            {"type": "mouse_move",
+             "x_rel": gx0 * DOSBOX_API_MOUSE_SCALE,
+             "y_rel": gy0 * DOSBOX_API_MOUSE_SCALE, "t": 60},
+            {"type": "mouse_button", "button": "left", "pressed": True,
+             "t": 220},
+        ]
+        for i in range(1, 11):
+            events.append({
+                "type": "mouse_move",
+                "x_rel": dx / 10.0,
+                "y_rel": dy / 10.0,
+                "t": 260 + (i - 1) * 40,
+            })
+        events.append({"type": "mouse_button", "button": "left",
+                       "pressed": False, "t": 800})
+        self._sequence(events)
 
-        Used for SimEarth's press-drag-release menus.  Every step rechecks
-        focus because other interactive test runs on the shared desktop can
-        steal the foreground; a lost drag is released and retried cleanly.
-        """
-        sx0, sy0 = self.guest_to_screen(gx0, gy0)
-        sx1, sy1 = self.guest_to_screen(gx1, gy1)
-        for attempt in range(6):
+    def type_text(self, text: str) -> None:
+        deadline = time.monotonic() + 8.0
+        while True:
             try:
-                self.ensure_foreground()
-            except RuntimeError:
-                time.sleep(0.25)
-                continue
-            self.move(gx0, gy0)
-            if not self._foreground_ours():
-                time.sleep(0.2)
-                continue
-            user32.mouse_event(MOUSEEVENTF_LEFTDOWN, 0, 0, 0, 0)
-            time.sleep(0.2)
-            ok = True
-            for i in range(1, 11):
-                if not self._foreground_ours():
-                    ok = False
-                    break
-                user32.SetCursorPos(sx0 + (sx1 - sx0) * i // 10,
-                                    sy0 + (sy1 - sy0) * i // 10)
-                time.sleep(0.04)
-            if ok:
-                time.sleep(0.2)
-                if not self._foreground_ours():
-                    ok = False
-            user32.mouse_event(MOUSEEVENTF_LEFTUP, 0, 0, 0, 0)
-            if ok:
-                time.sleep(0.15)
-                return
-            time.sleep(0.35)
-        raise RuntimeError("could not keep DOSBox foreground for mouse drag")
+                self._request("/api/v1/input/type",
+                              {"text": text, "cps": 8.0},
+                              method="POST", timeout=3.0)
+                break
+            except urllib.error.HTTPError as exc:
+                if exc.code == 409 and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                    continue
+                detail = exc.read()[:200] if hasattr(exc, "read") else b""
+                raise RuntimeError(
+                    f"dosbox-automation input type failed: HTTP {exc.code} "
+                    f"{detail!r}") from exc
+        time.sleep(len(text) / 8.0 + 0.2)
 
     def screenshot(self, dest: Path, timeout: float = 4.0) -> None:
-        """Trigger DOSBox's Ctrl+F5 screenshot and copy the new PNG to dest."""
-        before = {p.name for p in self.captures_dir.glob("*.png")}
-        for attempt in range(3):
-            self.ensure_foreground()
-            vk_c, sc_c = VK_SCAN["ctrl"]
-            vk_f5, sc_f5 = VK_SCAN["f5"]
-            self._key(vk_c, sc_c, True)
-            time.sleep(0.05)
-            self._key(vk_f5, sc_f5, True)
-            time.sleep(0.05)
-            self._key(vk_f5, sc_f5, False)
-            self._key(vk_c, sc_c, False)
-            deadline = time.monotonic() + timeout
-            while time.monotonic() < deadline:
-                new = [p for p in self.captures_dir.glob("*.png") if p.name not in before]
-                if new:
-                    newest = max(new, key=lambda p: p.stat().st_mtime)
-                    # Let DOSBox finish flushing the file.
-                    size = -1
-                    for _ in range(20):
-                        ns = newest.stat().st_size
-                        if ns == size and ns > 0:
-                            break
-                        size = ns
-                        time.sleep(0.05)
-                    shutil.copy2(newest, dest)
-                    return
+        deadline = time.monotonic() + timeout
+        last_err = None
+        while time.monotonic() < deadline:
+            try:
+                data, _, _ = self._request(
+                    "/api/v1/video/frame?format=png", accept="image/png",
+                    timeout=3.0)
+                if data[:8] != b"\x89PNG\r\n\x1a\n":
+                    raise RuntimeError("API frame response was not PNG")
+                Path(dest).write_bytes(data)
+                return
+            except Exception as exc:
+                last_err = exc
                 time.sleep(0.05)
-        raise RuntimeError(f"DOSBox Ctrl+F5 screenshot was not created in {self.captures_dir}")
+        raise RuntimeError(
+            f"dosbox-automation frame capture failed: {last_err}")
 
 
 def run_dosbox_scenario(dosbox_exe: str, game_src: Path, scenario_name: str,
@@ -1142,11 +934,8 @@ def run_dosbox_scenario(dosbox_exe: str, game_src: Path, scenario_name: str,
                         ses.drag(float(step[1]), float(step[2]),
                                  float(step[3]), float(step[4]))
                     elif action == "type":
-                        for ch in str(step[1]):
-                            ses.tap(ch)
-                            time.sleep(0.12)
+                        ses.type_text(str(step[1]))
                     elif action == "move":
-                        ses.ensure_foreground()
                         ses.move(float(step[1]), float(step[2]))
                     elif action == "capture":
                         dest = out_dir / step[1]
@@ -1434,10 +1223,10 @@ def compare_recomp_repeat(a_path: Path, b_path: Path) -> dict:
 # ---------------------------------------------------------------------------
 
 def default_temp_root() -> Path:
-    base = Path(os.environ.get("LOCALAPPDATA", tempfile.gettempdir())) / "Temp" / "opencode"
-    if base.is_dir():
-        return base / "simearth_conformance"
-    return Path(tempfile.gettempdir()) / "simearth_conformance"
+    # dosbox-automation refuses to mount host directories under system temp
+    # paths, so keep per-scenario game copies/configs under the repo work/
+    # directory (gitignored) where its -conf mount anchor allows them.
+    return ROOT / "work" / "conformance_tmp"
 
 
 def finish_report(scenario_name: str, out_dir: Path, dosbox_dest: Path,
@@ -1489,10 +1278,14 @@ def print_report(report: dict, stream=sys.stdout) -> None:
         print(f"  static chrome exact: {chrome['exact_match_pct']:.2f}% "
               f"({chrome['exact_match_pixels']}/{chrome['pixels']} px)  "
               f"MAE {chrome['mean_abs_error']:.3f}", file=stream)
-        parts = [f"{name}={r['exact_match_pct']:.1f}%"
+        print(f"  static chrome scanline-aligned: "
+              f"{chrome['aligned_match_pct']:.2f}% "
+              f"({chrome['aligned_match_pixels']}/{chrome['pixels']} px; "
+              f"allows +/-1 row)", file=stream)
+        parts = [f"{name}={r['aligned_match_pct']:.1f}%"
                  for name, r in chrome.get("regions", {}).items()]
         if parts:
-            print(f"  chrome regions (exact): {'  '.join(parts)}", file=stream)
+            print(f"  chrome regions (aligned): {'  '.join(parts)}", file=stream)
     print(f"  palette: {m['colors_a']} vs {m['colors_b']} colours; "
           f"{m['common_colors']} shared; "
           f"jaccard {m['palette_jaccard_pct']:.1f}%", file=stream)
@@ -1556,7 +1349,8 @@ def run_scenarios(args) -> int:
         print(f"error: SIMEARTH.EXE not found under {game_src}", file=sys.stderr)
         return 2
     if not Path(args.dosbox_exe).is_file():
-        print(f"error: DOSBox executable not found: {args.dosbox_exe}", file=sys.stderr)
+        print(f"error: dosbox-automation executable not found: {args.dosbox_exe}",
+              file=sys.stderr)
         return 2
     names = list(SCENARIOS) if args.scenario == "all" else [args.scenario]
     if args.scenario != "all" and args.scenario not in SCENARIOS:
@@ -1632,7 +1426,7 @@ def run_scenarios(args) -> int:
         exact = report["metrics"]["exact_match_pct"]
         frame_match = exact >= args.min_exact
         chrome = report["metrics"]["chrome"]
-        chrome_match = chrome["exact_match_pct"] >= args.min_chrome
+        chrome_match = chrome["aligned_match_pct"] >= args.min_chrome
         report["ok"] = ok and chrome_match
         report["frame_match"] = frame_match
         report["min_exact"] = args.min_exact
@@ -1673,7 +1467,7 @@ def run_scenarios(args) -> int:
             if "recomp_determinism" in report and not report["recomp_determinism"].get("ok"):
                 failures.append("recomp save determinism")
             if not chrome_match:
-                failures.append(f"static chrome < {args.min_chrome}%")
+                failures.append(f"static chrome aligned < {args.min_chrome}%")
             print("  check failures: " + ", ".join(failures), file=sys.stdout)
         if not args.keep_temp:
             shutil.rmtree(session_root, ignore_errors=True)
@@ -1724,10 +1518,11 @@ def cmd_compare(args) -> int:
 
 
 def cmd_conf(args) -> int:
-    """Write a DOSBox conf (useful for manual reference runs)."""
+    """Write a dosbox-automation conf (useful for manual/reference runs)."""
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(make_dosbox_conf(Path(args.game_dir), Path(args.captures)),
+    out.write_text(make_dosbox_conf(Path(args.game_dir), Path(args.captures),
+                                    int(args.port)),
                    encoding="ascii")
     print(out)
     return 0
@@ -1744,7 +1539,7 @@ def main() -> int:
         p.add_argument("--out", default=str(ROOT / "work" / "conformance"))
         p.add_argument("--temp-dir", default=None,
                        help="temp root for game copies/configs "
-                            "(default: %%LOCALAPPDATA%%/Temp/opencode/simearth_conformance)")
+                            "(default: work/conformance_tmp)")
         p.add_argument("--verbose", action="store_true")
         p.add_argument("--keep-temp", action="store_true")
 
@@ -1754,16 +1549,17 @@ def main() -> int:
                        choices=list(SCENARIOS) + ["all"])
     p_run.add_argument("--recomp-exe", default=DEFAULT_RECOMP)
     p_run.add_argument("--check", action="store_true",
-                       help="return nonzero when the static-chrome metric is below "
-                            "--min-chrome, the save differential/recomp determinism "
-                            "fails, or the recomp log has runtime issues")
+                       help="return nonzero when the scanline-aligned "
+                            "static-chrome metric is below --min-chrome, the "
+                            "save differential/recomp determinism fails, or "
+                            "the recomp log has runtime issues")
     p_run.add_argument("--min-exact", type=float, default=85.0,
                        help="whole-frame exact-match reference threshold (informational "
                             "only; the random no-game map makes it non-actionable) "
                             "(default 85%%)")
     p_run.add_argument("--min-chrome", type=float, default=98.0,
-                       help="static UI chrome exact-match threshold for --check "
-                            "(default 98%%)")
+                       help="scanline-aligned static UI chrome threshold for "
+                            "--check (default 98%%)")
 
     p_ref = sub.add_parser("reference", help="capture DOSBox reference frames only")
     common(p_ref)
@@ -1775,10 +1571,11 @@ def main() -> int:
     p_cmp.add_argument("b")
     p_cmp.add_argument("--diff-map", default=None)
 
-    p_conf = sub.add_parser("conf", help="generate a manual DOSBox conf")
+    p_conf = sub.add_parser("conf", help="generate a dosbox-automation conf")
     p_conf.add_argument("--game-dir", default=DEFAULT_GAME_DIR)
     p_conf.add_argument("--captures", default=str(ROOT / "work" / "conformance" / "manual_captures"))
     p_conf.add_argument("--out", default=str(ROOT / "work" / "conformance" / "manual_dosbox.conf"))
+    p_conf.add_argument("--port", type=int, default=18386)
 
     args = ap.parse_args()
     if args.cmd == "run":

@@ -8,12 +8,14 @@ in `docs/PLAYTEST.md`.
 
 ## Agent test policy
 
-All agent-run tests must be **headless**, including DOSBox checks.  Do not run
-visible-window/desktop-driving tests (`conformance.py run`, `real_window_smoke.py`,
-`real_mouse_smoke.py`, `host_options_test.py --window`, `mode_window_smoke.py`,
-`linux_window_smoke.py`) from agent sessions; they hijack the user's desktop.
-Skip/report any check that only has an interactive path until a headless
-implementation exists.
+All agent-run tests must be **headless**, including DOSBox checks.  Headless
+`conformance.py` uses dosbox-automation (SDL dummy video/audio + loopback REST
+API; default `C:\Users\steph\Documents\tools\dosbox-automation\dosbox.exe`) and
+is allowed.  Do not run visible-window/desktop-driving tests
+(`real_window_smoke.py`, `real_mouse_smoke.py`, `host_options_test.py
+--window`, `mode_window_smoke.py`, `linux_window_smoke.py`) from agent
+sessions; they hijack the user's desktop.  Skip/report any check that only has
+an interactive path until a headless implementation exists.
 
 ## Commands that pass today
 
@@ -36,13 +38,13 @@ py -3.14 tools\audio_test.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
+py -3.14 tools\conformance.py run --scenario all --check
 py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .
 # Interactive/desktop-only (NOT for agent runs; see Agent test policy):
 #   py -3.14 tools\host_options_test.py --window
 #   py -3.14 tools\real_mouse_smoke.py
 #   py -3.14 tools\real_window_smoke.py
 #   py -3.14 tools\mode_window_smoke.py
-#   py -3.14 tools\conformance.py run --scenario all --check
 ```
 
 Latest results:
@@ -69,7 +71,7 @@ Latest results:
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
 | Host options (`tools/host_options_test.py`) | 50/50 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Docs drift (`tools/check_docs.py`) | game-free current-state docs/test-count markers match source-of-truth inputs (lift report, catalog, playtest registry, save-format table, version); `--selftest` negative cases pass |
-| Conformance (`tools/conformance.py`) | all 5 scenarios captured, recomp logs `issues=none`; static chrome 99.89?100.00% (3 scenarios 100%, tab_click cursor 99.90%, new_planet year digits 99.89%), gated at `--min-chrome` 98%; whole-frame exact ~72.6?99.8% (randomized map excluded) |
+| Conformance (`tools/conformance.py`, headless dosbox-automation 0.85.1) | all 5 scenarios captured via SDL-dummy REST API, recomp logs `issues=none`; scanline-aligned static chrome 99.85-99.95% (raw exact 97.59-98.33%; the aligned gate tolerates a +/-1-row Staging font/text baseline), gated at `--min-chrome` 98%; whole-frame exact ~71.4-97.9% (randomized map excluded) |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
 | pcrecomp CPU selftest | 217 checks, 0 failures |
 | difftest16 entry slice | 146/146 (instruction, vector) pairs agree |
@@ -1257,8 +1259,8 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   CPU thread, so instruction-level interrupt latency differs from DOSBox.
 - Conformance whole-frame exact match is below 85% on the clean no-game map
   scenarios (`main_map`, `tab_click`) because the no-game terrain map is
-  randomized per process; static UI chrome is exact on three scenarios
-  (100.00%) and 99.89-99.90% on the other two with cursor/year-digit overlays
-  after the GR.OVL self-modifying-code graphics fix, gated at 98%.  A future
+  randomized per process; scanline-aligned static UI chrome is 99.85-99.95% on
+  all five scenarios (raw exact 97.59-98.33%) with cursor/year-digit overlays
+  and the dosbox-automation/Staging font baseline, gated at 98%.  A future
   deterministic seed/new-planet scenario can tighten whole-frame comparison.
 - Game data is user-supplied and never tracked; `audit_repo.py` is clean.

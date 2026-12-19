@@ -83,7 +83,11 @@ Windows: `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth`).
 On Linux install a compiler, CMake/Ninja, `pkg-config` and `libsdl2-dev` for
 the interactive SDL2 build (or `-DSIMEARTH_USE_SDL2=OFF` for a headless build
 with the silent audio stub); install `pulseaudio-utils` (`parec`/`pactl`) for
-the WSLg PulseAudio monitor-capture audio scenario.
+the WSLg PulseAudio monitor-capture audio scenario.  Headless DOSBox
+conformance (`tools/conformance.py`) additionally uses dosbox-automation
+0.85.1 (default `C:\Users\steph\Documents\tools\dosbox-automation\dosbox.exe`,
+or `SIMEARTH_DOSBOX_AUTOMATION`); it runs with SDL dummy video/audio drivers
+and its loopback REST API, without opening a window.
 
 ```powershell
 # 1. Lift the resident/overlay code into src/recomp/gen/ (gitignored;
@@ -262,7 +266,7 @@ py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py   # automatic cwd .pla backup before overwrite
 py -3.14 tools\audio_test.py
 py -3.14 tools\save_format.py --selftest
-py -3.14 tools\conformance.py run --scenario all --check  # Windows + DOSBox 0.74-3, 98% static-chrome gate
+py -3.14 tools\conformance.py run --scenario all --check  # headless dosbox-automation, 98% scanline-aligned static-chrome gate
 ```
 
 See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`, `docs/TESTING.md`,
@@ -371,7 +375,7 @@ SimEarthRecomp/
     SAVE_FORMAT.md         .pla header/chunks and .pcx snapshot format rules
     TESTING.md             verification results and limits
     PLAYTEST.md            scripted playtest suite
-    CONFORMANCE.md         DOSBox 0.74-3 reference comparisons
+    CONFORMANCE.md         headless dosbox-automation reference comparisons
     VIDEO.md, IRQ.md       video HAL, alternate modes, IRQ/timer notes
     QOL.md                 host CLI/prefs, scaling/fullscreen, focus/F12 QOL
     AUDIO.md               sound-mode letters, ports, driver ISR audit
@@ -396,7 +400,7 @@ SimEarthRecomp/
     enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
     save_backup_test.py    automatic cwd .pla backup-before-overwrite checks
     playtest.py            32-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
-    conformance.py         DOSBox 0.74-3 reference capture/compare harness
+    conformance.py         headless dosbox-automation reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
     audio_unit.c           deterministic offline synth buffer/WAV harness

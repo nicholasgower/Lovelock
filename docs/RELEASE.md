@@ -40,9 +40,12 @@ Typical user-supplied files expected in the game directory:
 | `SHARED.DAT`, `SHARED.NDX`, `HCEGAIA.DAT`, `HCEGAIA.NDX` | Runtime resources |
 | `SIMEARTH.CFG` | Display/sound configuration (`E` / `I` fully validated) |
 
-`SIMEARTH.WIN` and DOSBox are optional for the default headless smoke path
-(`SIMEARTH.WIN` is used by the UI when present; DOSBox is only needed for
-conformance tests).
+`SIMEARTH.WIN` and dosbox-automation are optional for the default headless
+smoke path (`SIMEARTH.WIN` is used by the UI when present; headless
+dosbox-automation 0.85.1 at
+`C:\Users\steph\Documents\tools\dosbox-automation\dosbox.exe` or
+`SIMEARTH_DOSBOX_AUTOMATION` is needed for conformance tests, included in
+`--full-tests`).
 
 ## Fresh clone instructions
 
@@ -131,13 +134,14 @@ checkout and user-supplied game directory:
    `host_options_test.py` (50 headless CLI/prefs/env/keymap cases),
    `audio_test.py` (18 live cases + 87 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
-   `save_backup_test.py` (7 cases), and `playtest.py` (32 scenarios).
-9. Optional **desktop tests** (`--desktop-tests`): `real_mouse_smoke.py`,
-   `real_window_smoke.py`, `conformance.py run --scenario all --check`
-   (5 DOSBox scenarios; `--check` gates runtime issues, static-chrome exact
-   match >= 98% — observed 99.89-100.00% — and the deterministic Mars save
-   differential/repeat-run determinism; interactive Windows desktop and
-   DOSBox 0.74-3 required).
+   `save_backup_test.py` (7 cases), `playtest.py` (32 scenarios), and the
+   5-scenario headless `conformance.py run --scenario all --check` against
+   dosbox-automation (SDL dummy + REST API; 98% scanline-aligned static-chrome
+   gate — observed 99.85-99.95% — plus the deterministic Mars save
+   differential/repeat-run determinism).
+9. Optional **desktop tests** (`--desktop-tests`): `real_mouse_smoke.py` and
+   `real_window_smoke.py` (interactive Windows desktop required; conformance
+   is already headless in `--full-tests`).
 10. Optional **package** (`--package`): runs `scripts/package_release.ps1` to
     write the source-only zip under `out/release/`.
 
@@ -171,7 +175,7 @@ game-free).  `enhancements_test.py`, `host_options_test.py`,
 `save_backup_test.py`, `audio_test.py`, `mode_test.py`,
 `error_config_test.py`, `playtest.py` and `real_window_smoke.py` need a built
 executable and user-supplied game files; desktop tests also need an interactive
-desktop/DOSBox.
+desktop; headless conformance additionally needs dosbox-automation 0.85.1.
 
 ## Packaging script and artifact contents
 
@@ -263,12 +267,12 @@ nothing; `--verbose` lists the tracked files during a dry run.
       checks, 759 runtime selftest checks, 17 `enhancements_test.py` cases,
       50 headless `host_options_test.py` cases, 18 live/87 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
-      7 `save_backup_test.py` cases, 32-scenario `playtest.py`).
+      7 `save_backup_test.py` cases, 32-scenario `playtest.py`, and the
+      headless 5-scenario `conformance.py --check` against dosbox-automation
+      with the 98% scanline-aligned static-chrome gate — aligned 99.85-99.95%,
+      raw exact 97.59-98.33% — plus Mars save differential/determinism).
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --desktop-tests` passes on
-      an interactive Windows desktop with DOSBox 0.74-3 (`real_mouse_smoke`,
-      `real_window_smoke`, and 5-scenario `conformance.py --check` with the
-      98% static-chrome gate — observed 99.89-100% — plus Mars save
-      differential/determinism).
+      an interactive Windows desktop (`real_mouse_smoke`, `real_window_smoke`).
 - [ ] `scripts\package_release.ps1 --dry-run` validates version and file list.
 - [ ] Build and package the source zip, check the `.sha256` and manifest, and
       inspect the zip listing for game data/generated files (the script also
@@ -300,8 +304,8 @@ nothing; `--verbose` lists the tracked files during a dry run.
   `PCRECOMP_HOME`.  `check_symbols.py` and `check_docs.py` always run after the lift; optional
   inputs enable `--full-tests` (save-format selftest, lift-table test,
   video/runtime selftests, enhancements, host options headless, audio, mode,
-  error/config, save backups, 32-scenario playtest),
-  `--desktop-tests` (real-window smokes and 5-scenario conformance `--check`)
+  error/config, save backups, 32-scenario playtest, headless 5-scenario
+  conformance `--check`), `--desktop-tests` (interactive real-window smokes)
   and `--package`; when packaging is enabled the workflow uploads only the
   source zip/checksum/manifest from `out/release/`.  It uses no secrets and
   fails clearly if no game directory is available rather than faking success.
@@ -333,11 +337,14 @@ runner that owns a legal copy of the game.
   mode, AY noise masks/IO, exact DAC/analog timing, DOSBox/real-hardware
   comparison and interactive listening remain unverified; host volume/mute is
   env/API-only (no in-game mixer UI).
-- Conformance passes the 98% static-chrome gate on all 5 scenarios
-  (99.89-100.00%; historical pre-SMC baseline was 88.26-92.42%) and the Mars
-  save differential/determinism checks; static chrome now matches apart from
-  cursor/year-digit overlays, while whole-frame exact match is still dominated
-  by the randomized no-game terrain map (documented in `docs/CONFORMANCE.md`).
+- Conformance passes the 98% scanline-aligned static-chrome gate on all 5
+  scenarios (aligned 99.85-99.95%, raw exact 97.59-98.33%; historical pre-SMC
+  DOSBox 0.74-3 baseline was 88.26-92.42%) and the Mars save
+  differential/determinism checks; static chrome matches apart from cursor and
+  year-digit overlays plus the one-row dosbox-automation/Staging text baseline,
+  while whole-frame exact match is still dominated by the randomized no-game
+  terrain map (documented in `docs/CONFORMANCE.md`).  Headless conformance uses
+  dosbox-automation 0.85.1 via SDL dummy drivers and its REST API.
 - Guest INT 09h keyboard input is dispatched cooperatively on the main thread
   at function entry and loop back-edges (not a separate preemptive CPU
   thread); INT 08h timer IRQ is dispatched the same way (see `docs/IRQ.md`).
@@ -352,4 +359,5 @@ runner that owns a legal copy of the game.
 - `scripts/verify_release.ps1` targets Windows/MSVC via `scripts\build.ps1`;
   Linux/WSL2 users build with CMake and run the Python tests directly.
   `scripts/package_release.ps1` is source-only and works with PowerShell 5.1+;
-  desktop tests require an interactive Windows desktop and DOSBox 0.74-3.
+  desktop tests (`--desktop-tests`) require an interactive Windows desktop;
+  headless conformance additionally requires dosbox-automation 0.85.1.
