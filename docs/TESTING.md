@@ -6,6 +6,15 @@ CMake 3.28, SDL2 2.30 with WSLg X11/Wayland/PulseAudio).  Details of the
 DOSBox reference harness are in `docs/CONFORMANCE.md`; scripted scenarios are
 in `docs/PLAYTEST.md`.
 
+## Agent test policy
+
+All agent-run tests must be **headless**, including DOSBox checks.  Do not run
+visible-window/desktop-driving tests (`conformance.py run`, `real_window_smoke.py`,
+`real_mouse_smoke.py`, `host_options_test.py --window`, `mode_window_smoke.py`,
+`linux_window_smoke.py`) from agent sessions; they hijack the user's desktop.
+Skip/report any check that only has an interactive path until a headless
+implementation exists.
+
 ## Commands that pass today
 
 ```powershell
@@ -18,11 +27,7 @@ py -3.14 tools/test_lift_tables.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py
-py -3.14 tools\host_options_test.py --window  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\enhancements_test.py
-py -3.14 tools\real_mouse_smoke.py   # Windows interactive desktop, Win32/SDL2
-py -3.14 tools\real_window_smoke.py  # Windows interactive desktop, Win32/SDL2
-py -3.14 tools\mode_window_smoke.py  # interactive display modes, Win32/SDL2
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
@@ -31,8 +36,13 @@ py -3.14 tools\audio_test.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
-py -3.14 tools\conformance.py run --scenario all --check
 py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .
+# Interactive/desktop-only (NOT for agent runs; see Agent test policy):
+#   py -3.14 tools\host_options_test.py --window
+#   py -3.14 tools\real_mouse_smoke.py
+#   py -3.14 tools\real_window_smoke.py
+#   py -3.14 tools\mode_window_smoke.py
+#   py -3.14 tools\conformance.py run --scenario all --check
 ```
 
 Latest results:

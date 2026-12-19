@@ -3,6 +3,11 @@
 Date of this run: 2026-12-18, Windows host.  Automated reference harness in
 `tools/conformance.py`.
 
+> **Agent policy:** this harness currently drives a visible DOSBox SDL window
+> and desktop input, so agents must not run `conformance.py run` (or other
+> interactive desktop tests) until a headless DOSBox path exists.  All
+> agent-run tests must be headless, including DOSBox checks.
+
 ## What the harness measures
 
 `tools/conformance.py` drives DOSBox 0.74-3 and the native recomp through the

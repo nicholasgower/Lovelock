@@ -35,10 +35,20 @@ pcrecomp tools with `py -3.14`.
   in `src/recomp/`.
 - `work/` is gitignored for run logs, snapshots, dumps and dispatch misses.
 - Commit early and often.
+- **Headless tests only for agents.** Never run tests that open a visible
+  window or drive the user's desktop/keyboard/mouse from an agent session
+  (`real_window_smoke.py`, `real_mouse_smoke.py`, `host_options_test.py
+  --window`, `mode_window_smoke.py`, `linux_window_smoke.py`, or
+  `conformance.py run` with its visible DOSBox SDL window).  DOSBox tests must
+  also be headless; if no headless path exists for a requested check,
+  skip/report it instead of launching a GUI.  Headless tests (`smoke_test.py`,
+  `playtest.py`, `host_options_test.py` without `--window`, selftests and
+  `check_*` scripts) remain allowed.
 
 ## Build / run / test
 
 ```powershell
+# Headless checks/tests (agent-safe):
 py -3.14 tools/lift_simearth.py
 py -3.14 tools\check_symbols.py
 py -3.14 tools\check_symbols.py --selftest
@@ -46,35 +56,29 @@ py -3.14 tools\check_docs.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py
-py -3.14 tools\host_options_test.py --window
 py -3.14 tools\enhancements_test.py
-py -3.14 tools\real_window_smoke.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
-py -3.14 tools\conformance.py run --scenario all --check
 .\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
-# Inside WSL2/Linux (SDL2 build + WSLg X11/PulseAudio):
-#   sudo apt-get update && sudo apt-get install -y pulseaudio-utils   # parec/pactl
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
-  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
-  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth \
-  --only flow --capture-audio --verbose
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
-  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth \
-  --only host,qol --verbose
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
-  --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth \
-  --only save,load,resize --verbose
+# MANUAL/INTERACTIVE desktop tests — NOT for agent runs (hijack the desktop);
+# DOSBox conformance has no headless path yet:
+#   py -3.14 tools\host_options_test.py --window
+#   py -3.14 tools\real_window_smoke.py
+#   py -3.14 tools\real_mouse_smoke.py
+#   py -3.14 tools\mode_window_smoke.py
+#   py -3.14 tools\conformance.py run --scenario all --check
+#   python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp ...
 ```
 
 `conformance.py` needs DOSBox 0.74-3 and an interactive Windows desktop (it
-drives the DOSBox SDL window).  `real_window_smoke.py` also needs an
+drives the DOSBox SDL window) and is therefore **not an agent-run test**
+(agents must keep all tests headless, including DOSBox; skip/report unless a
+headless path is added).  `real_window_smoke.py` also needs an
 interactive Windows desktop (skips with exit 2 otherwise); it drives real OS
 keyboard/mouse input on both Win32 GDI and SDL2 builds through New Planet,
 Save/Load/Quit, resizing and window close, ~23 s per build with default
