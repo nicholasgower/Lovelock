@@ -130,9 +130,11 @@ showed the "no-op" left controls are expected on the no-game screen).
   `audio_test.py` (18 live + 87 offline), `mode_test.py`,
   `run_video_selftest.py` (176 checks), `test_lift_tables.py`,
   `enhancements_test.py` (17 cases), `check_symbols.py` (after lift;
-  `--selftest` 19 game-free drift cases), `check_docs.py` (current-state
+  `--selftest` 24 game-free drift cases; 225 save-contract checks and 204
+  docs id/evidence checks), `check_docs.py` (current-state
   docs/test-count drift checks + `--selftest`), `save_format.py`
-  (100 table records/40,987 bytes selftest),
+  (100 table records/40,987 bytes selftest; also checks chunk 63..83 mirror
+  transforms, sea-level formula/displayed copy and range contracts),
   `run_runtime_selftest.py` (755 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
@@ -187,15 +189,19 @@ showed the "no-op" left controls are expected on the no-game screen).
   (no-game terrain is randomized; static chrome is exact apart from cursor and
   real-time year-digit overlays, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
-  (105 of 1,552 lifted functions + 60 data/global entries + 22 host hooks in 11
+  (114 of 1,552 lifted functions + 79 data/global entries + 22 host hooks in 11
   modules); save/load/snapshot functions, `.pla` header/table anchors, planet
-  parameter block (`3B2D:FF97`), load-time derived mirrors (chunks 82/83),
-  128x64 primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16
-  map-layer mapping, sea-level threshold (chunk 39), PRNG state (chunk 11),
-  graph view title table and Population/BioMass/status-slot tables
-  (chunks 54/56/36/37/49) are documented and validated; physical layer
-  identities, remaining scalar/flag chunks and full climate/biology/civ/UI
-  state layouts remain unclassified.  Emitted symbol
+  parameter block (`3B2D:FF97`), chunks 63..83 mirror transforms, 128x64
+  primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16 map-layer
+  mapping, sea-level derivation (chunks 38/31/27/39/40) with displayed copy,
+  18x32 history buffer/category mapping (98/99 + DGROUP:1D34), scenario
+  ID/clock/random flag (90..94), OMEGA energy (95/96), history-series counters
+  (51..57), event tables/counters/flags (20..22, 36/37, 49/50, 58..62, 84..89),
+  last-edit coordinates (41..46), PRNG state (chunk 11), graph view title table
+  and Population/BioMass/land/status-slot tables are documented and validated.
+  Physical coarse-layer identities, chunks 25/47, header opaque bytes,
+  parameter units, many flag/counter identities and full climate/biology/civ/
+  UI state layouts remain unclassified.  Emitted symbol
   metadata (`recomp_symbols.h/.c`) and save-format/docs-reference drift checks
   in `tools/check_symbols.py` + `--selftest` are in place; the opt-in
   `enhancements.c/.h` hook layer and two pilot off-by-default enhancements

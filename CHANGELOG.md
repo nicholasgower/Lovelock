@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Semantic save-chunk classification (Phase 6.1):** expanded
+  `analysis/semantic_symbols.toml` to 114 functions (70 resident + 44 overlay)
+  and 79 data/global entries (193 emitted symbols, 22 host hook points, 11
+  modules) with verified `.pla` chunks 63..81 parameter-mirror transforms
+  (including `signed/4` and `8 - trunc(v/2)` corrections), chunks 82/83 derived
+  mirrors, sea-level derivation (`clamp(chunk38 + chunk31 + chunk27, 0, 31)`
+  and displayed chunk40 copy/`0xFFFF` sentinel), land-cell count (chunk55),
+  history sample buffer/count and `DGROUP:1D34` category->row mapping
+  (chunks 98/99), scenario ID/clock/random flag (chunks 90..94), OMEGA
+  energy used/budget (chunks 95/96), history-series counters (chunks 51..57),
+  event flags/tables/counters/state (chunks 20..22, 36/37, 49/50, 58..62,
+  84..89), last-edit coordinates (chunks 41..46) and terrain dirty flag
+  (chunk19), with curated functions for scenario init/update/event/date/history
+  paths and newly classified data anchors.  Updated `docs/SAVE_FORMAT.md`,
+  `docs/GUEST_ABI.md`, `docs/MODULES.md`, `docs/STATUS.md`,
+  `docs/ROADMAP.md`, `docs/TESTING.md` and `docs/LIFT.md`; corrected chunk37 to
+  the verified 80-word (16x5 word) history ring and corrected multi-segment
+  overlay segment validation in `tools/check_symbols.py`.
+  `tools/save_format.py` now checks all chunk63..81 mirror transforms, the
+  sea-level formula and displayed-threshold copy, and land-count/history-count
+  ranges on concrete saves (`--selftest`: 100 table records/40,987 bytes);
+  `tools/check_symbols.py` reports 24 selftest drift cases, 225 save-contract
+  checks and 204 docs id/evidence checks.  Header opaque bytes, parameter
+  units, chunks 25/47, coarse-layer physical identities and many flag/slot
+  meanings remain explicitly open.
+
 ## 0.3.0 — 2026-12-18
 
 ### Added

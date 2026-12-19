@@ -158,6 +158,19 @@ not been pushed/publicized).
   (including Sound Mode C/T ISRs `23388`/`234D0`, Save As helper `26212`,
   Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, simulation tick helper
   `03F10` and disaster-palette helper `238F4`).
+- Semantic catalog/save-chunk classification: `analysis/semantic_symbols.toml`
+  curates 114 functions (70 resident + 44 overlay) + 79 data/global entries +
+  22 host hook points across 11 modules (193 emitted symbols). `.pla` chunks
+  63..83 mirrors, sea-level derivation (38/31/27/39/40), history buffer (98/99
+  + DGROUP:1D34), scenario clock/ID/random flag/OMEGA energy (90..96),
+  history-series counters (51..57), event tables/counters/flags (20..22, 36/37,
+  49/50, 58..62, 84..89) and last-edit coordinates (41..46) are classified
+  with explicit open fields (see `docs/SAVE_FORMAT.md`, `docs/GUEST_ABI.md`,
+  `docs/MODULES.md`).  `tools/save_format.py` checks param-mirror transforms,
+  sea-level formula, displayed-threshold copy and range contracts;
+  `tools/save_format.py --selftest` = 100 table records/40,987 bytes OK;
+  `tools/check_symbols.py` validates 193 emitted symbols, 225 save-contract
+  checks, 204 docs reference checks and `--selftest` 24/24 drift cases.
 - Error/config hardening: pre-boot validation rejects missing/truncated
   `*.OVL` and `SHARED`/`HCEGAIA` `.DAT`/`.NDX` with clear errors and exit 1;
   guest DOS exit codes propagate to host status; writes/deletes stay
@@ -272,11 +285,12 @@ not been pushed/publicized).
   mute-focus and guest-trace cases; default window inert); real_mouse_smoke
   and real_window_smoke 5/5 on both builds; error_config_test 72 cases;
   save_backup_test 7 cases; save_format.py --selftest 100 table records/40,987
-  bytes OK (plus verified chunk roles/derived mirror relations/grid layout
-  contracts); check_symbols.py 105/105 functions + 78/78 thunks + 22/22 host
-  symbols + 165 emitted metadata symbols after lift, save-format contract (120
-  checks) and docs reference drift checks (176 checks), and `--selftest`
-  19/19 drift cases; check_docs.py current-state docs/test-count drift checks
+  bytes OK (plus verified chunk roles, chunks 63..83 mirror transforms,
+  sea-level formula/displayed-copy/range relations and grid layout contracts);
+  check_symbols.py 114/114 functions + 78/78 thunks + 22/22 host symbols + 193
+  emitted metadata symbols after lift, save-format contract (225 checks) and
+  docs reference drift checks (204 checks), and `--selftest` 24/24 drift cases;
+  check_docs.py current-state docs/test-count drift checks
   (+ `--selftest`); mode_test all cases; audit_repo clean; pcrecomp
   cpu_selftest 217/217; difftest16 146/146.
 - Linux runtime validation done in WSL2 Ubuntu 24.04 (gcc 13.3, CMake 3.28,
@@ -343,7 +357,7 @@ not been pushed/publicized).
   function entries/loop back-edges rather than a separate preemptive CPU
   thread (instruction-level latency differs from DOSBox).
 - Semantic docs prep (Phase 6.1 partial): tracked curated catalog
-  `analysis/semantic_symbols.toml` (105 functions + 60 data/global entries +
+  `analysis/semantic_symbols.toml` (114 functions + 79 data/global entries +
   22 host hook points across 11 modules, including save/load/snapshot
   writer/reader/PCX functions, the planet parameter block/derived mirror
   globals, 128x64/64x32 grid geometry, map-layer selector, PRNG/status fields
@@ -360,18 +374,20 @@ not been pushed/publicized).
   descriptors and copy-protection identity with unchanged behavior.
   `check_symbols.py` validates emitted metadata and runtime-referenced symbols
   and has game-free `--selftest` negative drift cases (stale catalog/generated
-  output/missing gen/save contract/docs refs, 19 cases).  The opt-in hook layer
+  output/missing gen/save contract/docs refs, 24 cases).  The opt-in hook layer
   (`src/recomp/enhancements.c/.h`, `docs/ENHANCEMENTS.md`) and pilot features
   (`guest-trace`, `mute-focus`) are landed (see above).  Guest ABI and
   `.pla`/`.pcx` save contract are documented in `docs/GUEST_ABI.md` /
   `docs/SAVE_FORMAT.md` (verified save-state anchors, planet parameter block,
-  load-time mirrors/derived chunks 82/83, primary/byte/coarse grid geometry,
-  DGROUP:0D16 map-layer mapping, PRNG state and Population/BioMass/status
-  tables) with read-only `tools/save_format.py` (`--selftest`, `--pcx`,
-  `--exe`, `--fields`, `--dump-chunk`).  `tools/check_docs.py` adds
-  game-free current-state docs/test-count drift checks with `--selftest`
-  negative cases.  Physical identities of coarse layers and remaining
-  scalar/flag chunks plus deeper climate/biology/civ layouts remain open.
+  chunks 63..83 mirrors, primary/byte/coarse grid geometry, DGROUP:0D16
+  map-layer mapping, sea-level derivation, PRNG state, scenario clock/ID/
+  random flag/OMEGA energy, history buffer/category mapping, history-series
+  counters and Population/BioMass/land/status tables) with read-only
+  `tools/save_format.py` (`--selftest`, `--pcx`, `--exe`, `--fields`,
+  `--dump-chunk`).  `tools/check_docs.py` adds game-free current-state
+  docs/test-count drift checks with `--selftest` negative cases.  Physical
+  identities of coarse layers, chunks 25/47, header opaque bytes, parameter
+  units/flag semantics and deeper climate/biology/civ layouts remain open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/ENHANCEMENTS.md`,

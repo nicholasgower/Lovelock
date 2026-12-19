@@ -41,7 +41,7 @@ Latest results:
 |---|---|
 | Lift (`tools/lift_simearth.py`) | 1,552 functions (1,253 resident + 299 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 4 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague), plus self-modifying 8-bit blitter instruction sites; SMC emitted via `recomp_smc_exec8` |
 | Driver jump-table/SMC/tail test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base`; `ok: 2 SMC sites discovered/emitted (unsupported ignored)`; `ok: tail jumps use trampoline and direct calls drain it` |
-| Symbol metadata (`tools/check_symbols.py`) | `OK`: 105/105 functions (67 resident + 38 overlay), 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 165 emitted symbols in 11 modules; 7 runtime `SIMEARTH_SYM_*` refs / 7 required refs resolved; 120 save-contract cross-checks, 176 docs/MODULES.md id/evidence checks; `--selftest` 19 positive/negative drift cases pass |
+| Symbol metadata (`tools/check_symbols.py`) | `OK`: 114/114 functions (70 resident + 44 overlay), 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 193 emitted symbols in 11 modules; 7 runtime `SIMEARTH_SYM_*` refs / 7 required refs resolved; 225 save-contract cross-checks, 204 docs/MODULES.md id/evidence checks; `--selftest` 24 positive/negative drift cases pass |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
@@ -52,8 +52,8 @@ Latest results:
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 755 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, tail-jump trampoline direct/dynamic drain checks, plus Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus, guest-trace and `audio.pcm` bridge/buffer tests |
 | Enhancement layer (`tools/enhancements_test.py`) | 17/17 cases pass: help/CLI/prefs/env validation before boot, default-off boot no `[ENH]` + 640x350 snapshot, `guest-trace` named entries + `[ENH] fire` telemetry, `mute-focus` clean enable, CLI > env > prefs precedence, `--no-enhance`, custom `SIMEARTH_ENHANCE_GUEST` selection/bad-symbol rejection |
-| Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only; includes derived mirror-relation checks, grid/layout contract drift selftest and `--fields` verified chunk roles/grid contracts) |
-| Semantic symbol check (`tools/check_symbols.py`) | after lift: 105/105 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 165 emitted metadata symbols validated against `src/recomp/gen` and the lift report; save-format/layout contract (120 checks) and docs references (176 ids/evidence paths) cross-checked; `--selftest` 19/19 drift cases pass |
+| Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only; includes chunk 63..83 mirror-transform, sea-level formula/displayed-copy/range relation checks, grid/layout contract drift selftest and `--fields` verified chunk roles/relations/contracts) |
+| Semantic symbol check (`tools/check_symbols.py`) | after lift: 114/114 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 193 emitted metadata symbols validated against `src/recomp/gen` and the lift report; save-format/layout contract (225 checks) and docs references (204 ids/evidence paths) cross-checked; `--selftest` 24/24 drift cases pass |
 | Mode tests | all E/V/e/M/m/H/T/2/C/L cases pass; invalid C/L exit with code 1; alternate modes may log known dispatch misses |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
@@ -1096,10 +1096,14 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   `enhancements_test.py` additionally covers invalid `--enhance` specs
   (missing/empty/unknown/mixed none), bad prefs `enhance = ...` and bad
   `SIMEARTH_ENHANCE` exiting 2 before boot.
-- `py -3.14 tools\check_symbols.py` and `--selftest`: pass (current: 105/105
-  functions, 165 emitted metadata symbols, 120 save-contract and 176 docs
-  checks, 19/19 selftest cases; this workstream's intermediate snapshot was
-  10/10 selftest cases and 120 metadata symbols).
+- `py -3.14 tools\check_symbols.py` and `--selftest`: pass (current: 114/114
+  functions, 193 emitted metadata symbols, 225 save-contract and 204 docs
+  checks, 24/24 selftest cases; this workstream's intermediate snapshot was
+  10/10 selftest cases and 120 metadata symbols).  Semantic chunk
+  classification work additionally validates all nine concrete saves against
+  chunks 63..83 mirror transforms, the chunk39 sea-level formula,
+  `chunk40 == chunk39`, chunk55 land-count range and chunk98 history-count
+  range using `tools/save_format.py` derived-relation warnings.
 - MSYS2 gcc + CMake/Ninja SDL2 build (`build/sdl`) compiled cleanly with
   `enhancements.c` and passed default headless `smoke_test.py` plus
   `enhancements_test.py` 17/17.

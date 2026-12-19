@@ -273,7 +273,7 @@ def build_markers(facts: dict) -> list[Marker]:
             "README.md",
             "catalog counts",
             f"({cf} functions = {cr} resident + {co} overlay, {cd} data/global entries, "
-            f"{hh} host hook symbols, {mods} modules, {sym} emitted symbols; 19 selftest cases)",
+            f"{hh} host hook symbols, {mods} modules, {sym} emitted symbols; 24 selftest cases)",
         ),
         Marker(
             "AGENTS.md",

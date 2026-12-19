@@ -257,10 +257,10 @@ and seven 64x32 coarse byte layers:
 
 | Chunk(s) | Address (3B2D) | Shape / bytes | Verified indexing and role |
 |----------|----------------|---------------|----------------------------|
-| 1 | `06BD..46BC` | 8192 words (16,384 B) | **Primary 128x64 per-cell grid**: word index `row * 64 + col` (`row` 0..127, `col` 0..63; wrapping masks `0x7F`/`0x3F` in `fn_00F8F`).  Low 5 bits carry a `1..30` value in concrete saves; low-byte bits 5..7 (`0xE0`) and high-byte bit 7 (`0x8000`) are tested as flags/thresholds by map/scenario code; `& 0x801F` preserves/clears flag bits.  Reset/initialized by `ovl23_2EB49`. |
-| 2 | `BF08..DF07` | 8192 bytes | **128x64 per-cell byte grid**, same `row * 64 + col` indexing.  Cleared by `ovl23_2EB49`; read/written as per-cell flags/values by map/tool helpers (`fn_02311`, `fn_023CE`, `fn_0278B`) and terrain renderers.  Exact per-byte semantics are **unclassified**. |
-| 3 | `4EC2..56C1` | 2048 bytes | **64x32 coarse layer**, index `(row >> 1) * 32 + (col >> 1)`.  Selected by `DGROUP:0D16 = 5` in MAP.OVL `ovl25_2E977`/`fn_05CA7`/`fn_06022`; filled with latitude-like symmetric bands by `ovl23_2EB49`. |
-| 4 | `DF08..E707` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 4`.  Derived from chunk 1: `ovl27_31C18` reads chunk 1 low-5-bit values, subtracts `DGROUP:0ACE` (chunk 39), clamps/shifts, smooths through the runtime `4B2D:0000` scratch buffer and copies `0x800` bytes back to `3B2D:DF08` via `fn_26366` (guarded by `3B2D:B6E3`). |
+| 1 | `06BD..46BC` | 8192 words (16,384 B) | **Primary 128x64 per-cell grid**: word index `row * 64 + col` (`row` 0..127, `col` 0..63; wrapping masks `0x7F`/`0x3F` in `fn_00F8F`).  Low 5 bits carry a `1..30` elevation-like value in concrete saves; the high-byte bit 7 (`0x8000`) is toggled against the active sea-level threshold by `ovl27_2FF85`, while low-byte bits 5..7 (`0xE0`) and high-byte bits 0..5 (`0x3F`) are used as flags/category/level fields by map/scenario code (`ovl27_30C02`: bits 2..4 category, bits 0..1 level).  Reset/initialized by `ovl23_2EB49`. |
+| 2 | `BF08..DF07` | 8192 bytes | **128x64 per-cell byte grid**, same `row * 64 + col` indexing.  Cleared by `ovl23_2EB49`; read/written as per-cell flags/values by map/tool helpers (`fn_02311`, `fn_023CE`, `fn_0278B`) and terrain renderers.  The high nibble is recorded as chunk41 by `fn_02311`/`fn_023CE` and increments chunk60 counters via model overlays; exact per-byte semantics are **unclassified**. |
+| 3 | `4EC2..56C1` | 2048 bytes | **64x32 coarse layer**, index `(row >> 1) * 32 + (col >> 1)`.  Selected by `DGROUP:0D16 = 5` in MAP.OVL `ovl25_2E977`/`fn_05CA7`/`fn_06022`; filled with latitude-like symmetric bands by `ovl23_2EB49`, and updated from chunk7 values for flagged chunk1 cells during `ovl27_2FF85` sea-level recompute. |
+| 4 | `DF08..E707` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 4`.  Derived from chunk 1: `ovl27_31C18` reads chunk 1 low-5-bit values, subtracts `DGROUP:0ACE` (chunk 39), clamps/shifts, smooths through the runtime `4B2D:0000` scratch buffer and copies `0x800` bytes back to `3B2D:DF08` via `fn_26366` (guarded by `3B2D:B6E3` dirty flag, which `ovl27_31C18` tests and clears to 0). |
 | 5 | `6EE1..76E0` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 6`.  Cleared by `ovl23_2EB49`; renderer tests high nibble (`0xF0`) and maps low nibble `+ 0x28` to a color/tile category; written by map helpers (`ovl27_2F88C`..`2FD37`, `ovl23_2F314`, etc.). |
 | 6 | `B706..BF05` | 2048 bytes | **64x32 coarse layer**, cleared by `ovl23_2EB49`; read/written as per-cell state by map/tool helpers (`fn_0194F`, `fn_023CE`, etc.); not directly one of the `D16` switch inputs. |
 | 7 | `56C2..5EC1` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 1`.  `ovl23_2EB49` fills symmetric latitude-like bands (`col` and mirrored `31-col` at `0x56C2`/`0x56E1`); renderer uses `value >> 5` (`+ 0x20` if nonzero).  Concrete Random/Mars saves show pure latitude profiles; physical layer identity is **unclassified**. |
@@ -276,65 +276,279 @@ flag `DGROUP:0D14` (checked by the layer decoders).  Neither word is saved.
 Chunk 4 is stored in the file even though fresh saves show it zero before the
 `B6E3` dirty flag triggers a refresh; preserve it byte-for-byte.
 
-#### Other verified chunk fields and structural tables
+#### Other verified chunk fields, structural tables and relations
 
-- **Chunk 11 (`5169:0AB4..0ABD`, 5 words) ? PRNG state.**  `fn_06EA1` (used by
-  scenario setup and tools) shifts/copies the state words via
-  `DGROUP:0AB2..0AB9`, accumulates them into `0AB4`, and derives a bounded
-  random value `(sum * 0x7FFF / range)`; fresh saves hold random nonzero state.
-  Preserve byte-for-byte to keep deterministic replay/random sequences.
-- **Chunk 23 (`5169:0ABE`, word) ? scenario selector.**  Cleared by load reader
-  and new-planet setup; observed `1` (Random World) and `6` (Mars).  Full enum
-  unknown.
-- **Chunk 36 (`3B2D:0694`, 16 words) ? slot table.**  `ovl23_2EB49` sets entry
-  `si` (0..15) to `di` (0..4) as part of scenario reset; map tool helpers
-  `fn_02311`/`fn_023CE`/`fn_0278B` increment entries and
-  `ovl22_2D9C0`/`ovl22_2E3F7` reset/increment them.  What the 16 slots and five
-  values represent is **unclassified**.
-- **Chunk 37 (`3B2D:0460`, 40 words) ? grouped table.**  `ovl23_2EB49` zeroes
-  all 40 words as 16 outer slots x 5 inner entries (`index = outer*5 + inner`);
-  read/written by UI/graph helpers (`fn_00000`, `ovl22_2D9C0`) and accessed by
-  `fn_0B4BC`/graph views.  Field meanings are **unclassified**.
-- **Chunk 39 (`5169:0ACE`, word) ? sea-level/elevation threshold.**  Compared
-  against chunk 1 values in `ovl27_31C18` (subtract from low-5-bit value),
-  `ovl25_2E977` (high-bit threshold compare) and interaction/view code
-  (`fn_0B4BC`/`fn_0B595` adjust values relative to it); observed `0` in fresh
-  Random World/Mars saves.  Physical scale/units are **unclassified**.
-- **Chunk 49 (`3B2D:05C8`, 6 dwords) ? slot dword array.**  Zeroed by
-  `ovl23_2EB49`; `fn_10DFC` reads entries as 32-bit values (`bx = si << 2` via
-  `0x5C8/0x5CA`) in its graph/status computations; fresh saves show large
-  nonzero totals (e.g. Random World `[15000, 0, 28342, 96026, 6374, 0]`).
-  Each slot's quantity is **unclassified**.
-- **Chunk 54 (`3B2D:05E4`, dword) ? Population.**  Formatted with `%ld` and
-  rendered with the `Population:` label (plus ` million` suffix) by
-  `fn_128C1`; reset by scenario initialization (`ovl23_2E720` writes 1, later
-  setup writes 0) and updated by simulation/status paths.  Observed `0` in
-  fresh saves.
-- **Chunk 56 (`3B2D:05FC`, dword) ? BioMass.**  Formatted with `%ld` and
-  rendered with `BioMass:`/`BiosMass:` labels by `fn_128C1`; `fn_02311`
-  compares it with `0x61A8`; written by `fn_00000`/`ovl22_2D9C0`/simulation
-  paths.  Observed `0` in fresh saves.
-- **Chunks 93/94 (`5169:0CF8`/`0CFC`, dwords)** are written by
-  `scenario_state_init` (`fn_03D4C`) from two 32-bit arguments and read by
-  map/UI code; exact counter semantics remain unclassified.
-- **Chunks 82/83** remain verified derived mirrors of chunk 10 words 30..34 and
-  35..39 as documented above.
+The following fields/relations are verified from lifted code and concrete
+saves; exact units or labels are still marked **unclassified** where noted.
 
-#### Remaining unclassified chunks
+**Planet-parameter mirrors (chunks 63..83; `fn_159B9`).** `fn_159B9` copies or
+transforms `chunk 10` at `3B2D:FF97..FFE5` into chunks 63..81 and derives
+chunks 82/83.  `tools/save_format.py` checks every mirror relation as a warning
+(it passes on all concrete saves; the loader recomputes them on load):
 
-Chunks 12, 13-22, 24-31, 33-35, 38, 40-48, 50-53, 55, 57-62, 63-81, 84-92,
-95-99 (and the unclassified bits of header/chunk 10) are scalar/flag/word/dword/
-small-array state.  Concrete Random World vs Mars comparisons show
-scenario-driven constants in chunks 14 (`FD03`: 1 Mars/0 Random), 15 (`0684`
-16 bytes: all-1 Mars/all-0 Random), 18 (`46BD`: 1 Random/0 Mars), 19 (`B6E3`
-runtime dirty flag), 23 (`0ABE` selector), 62 (`E718` five dwords all-1 Mars/
-all-0 Random), and 98 (`4B2D:1F2B`), while chunks 11, 24-29, 49-57, 93/94 and
-99's sparse runtime words vary with RNG/time/state.  Record 32
-(`3B2D:06B5`, `count=2`, `elem_size=0`) is zero-length; record 99 is 576 words
-at `3B2D:E731..EBB1`, sparse/zero in early saves.  Their meanings are **not
-established**; preserve byte-for-byte.  The total from the table matches the
-observed file size exactly (40,987 bytes); loading that file in a fresh process
-succeeds and the simulation continues (`save_load_attempts` playtest).
+| Chunk(s) | Source word in chunk 10 | Transform (signed 16-bit where noted) | Runtime destination |
+|---|---|---|---|
+| 63..69 | 0, 1, 2, 3, 4, 5, 6 (`FF97..FFA3`) | direct copy | `5EC2, 05A0, 5EC7, 5EC4, B6E1, BF06, F4E9` |
+| 70 | 10 (`FFAB`) | copy | `ECE3` |
+| 71 | 11 (`FFAD`) | `value << 4` | `ECE5` |
+| 72 | 12 (`FFAF`) | copy | `ECE7` |
+| 73 | 13 (`FFB1`) | `value + 1` | `FD01` |
+| 74 | 14 (`FFB3`) | copy | `FCEB` |
+| 75 | 16 (`FFB5`) | copy | `FD1E` |
+| 76 | 17 (`FFB7`) | `signed_trunc_toward_zero(v / 4)` (`cwd/xor/sub; sar 2; xor/sub`) | `ECE1` |
+| 77, 78 | 19, 20 (`FFBF`, `FFC1`) | copy | `FCF3`, `05A6` |
+| 79, 80, 81 | 22, 23, 24 (`FFC3`, `FFC5`, `FFC7`) | `8 - signed_trunc_toward_zero(v / 2)` (`cwd/sub; sar 1; sub 8; neg`) | `FCF1`, `FCEF`, `FCED` |
+| 82 | 30..34 (`FFD3..FFDB`) | `value * 2` (5 words) | `EC6D..EC77` |
+| 83 | 35..39 (`FFDD..FFE5`) | per-mille `1000*w / sum` (0 if sum=0; 5 words) | `EC61..EC6B` |
+
+The individual game meanings/units of chunk 10 words 0..39 remain
+**unclassified**; do not infer them from values.  All nine concrete saves
+(Aquarium, DaisyWorld, Earth Cambrian/Modern, long simulation, Mars, Stag
+Nation, Venus and Random World) satisfy `chunk82 == tuple(2*w for w in
+chunk10[30:35])`, `chunk83 == tuple(1000*w//sum for w in chunk10[35:40])`,
+and every chunk63..81 transform above.
+
+**Sea-level derivation (chunks 38, 31, 27, 39, 40, 19, 55).** `ovl27_2FF85`
+computes:
+
+`chunk39 = clamp(signed(chunk38) + signed(chunk31) + signed(chunk27), 0, 31)`
+
+- **Chunk 38 (`5169:0ACC`, word)** is a signed sea-level base offset/reset seed
+  (reset `3`/`5`/`8` or computed by scenario paths, adjusted by `ovl26_*`
+  helpers and `fn_02A0F`/`fn_02AA4`).
+- **Chunk 31 (`3B2D:46BE`, word)** is a signed additive sea-level offset
+  (reset `0` or `-15`=`0xFFF1`, toggled/set to `1`/`-1`/`0` by
+  `fn_00AFB`/`fn_00BDE`; concrete saves range `-15..1`).
+- **Chunk 27 (`3B2D:B6E4`, word)** is the cached mean low-5-bit elevation of
+  all 8192 chunk1 cells, computed by `ovl27_300DE` as `sum/8192` and refreshed
+  only when the new average differs from the cached value by more than one
+  (hysteresis).
+- **Chunk 39 (`5169:0ACE`, word)** is the resulting 0..31 sea-level threshold
+  compared/subtracted against chunk1 elevation values in terrain derive,
+  renderer and UI/view helpers (`ovl27_31C18`, `ovl25_2E977`,
+  `fn_0B4BC`/`fn_0B595`, etc.).
+- **Chunk 40 (`5169:0AD0`, word)** is the active/displayed threshold: copied
+  from chunk39 (or set to `0xFFFF` sentinel when disabled) by `fn_063DF`,
+  `ovl27_2FF85`, `ovl26_2E7CB` and `ovl26_2E745`, and incremented/decremented
+  alongside the sea-level UI controls (`fn_0B4BC`/`0B4EE`/`0B595`/`0B5AC`/
+  `0B5C3`).  All nine concrete saves have `chunk40 == chunk39`.
+- **Chunk 19 (`3B2D:B6E3`, byte)** is the terrain/coarse-layer dirty flag: set
+  by `ovl27_2FF85` and `ovl26_2E7CB`/`2E901`/`2E92C`/`2EA5A`, tested and
+  cleared by `ovl27_31C18` before refreshing chunk4.
+- **Chunk 55 (`3B2D:05A2`, dword)** is the land-cell count (0..8192 cells above
+  the active threshold), accumulated by `ovl27_2FF85`/`ovl22_2D9C0`; used in
+  Food computation and the `Empty Space` percentage in status panels.
+
+`tools/save_format.py` checks the chunk39 formula, `chunk40 in (chunk39,
+0xFFFF)`, and the `0..8192` land-count range as warnings.
+
+**History sample buffer (chunks 98/99 and `DGROUP:1D34`).**
+
+- **Chunk 98 (`4B2D:1F2B`, word)** is the history sample count/window:
+  `fn_0D9A2` writes `31` when reset (`arg=0xFFFF`), decrements it whenever
+  history row `0x0A` is sampled, and graph renderers
+  (`fn_0DC13`/`fn_0DC66`/`fn_0DD86`) use it to bound plotted samples (observed
+  values 7..31; valid range 0..31).
+- **Chunk 99 (`3B2D:E731..EBB0`, 576 words = 1,152 bytes)** is an **18-row x
+  32-word** history buffer with 64-byte row stride.  `fn_0D9A2`/`fn_0D850`
+  shift row `di` left by one word (dropping the oldest sample), scale the new
+  value using DGROUP tables `1D5C` (multipliers) and `1D80` (divisors), clamp
+  it to `0..0xEF`, and store it as the newest word.  Concrete saves contain
+  values 0..239 only in the expected sparse rows.
+- **Category labels -> row mapping**: the 15-word table at `DGROUP:1D34`
+  equals `[15,16,17,4,6,7,9,10,11,12,13,14,1,2,3]` and maps graph categories
+  `CO2, O2, CH4, Sea Temperature, Air Temperature, Rainfall, Population,
+  BioMass, Diversity, Fossils, Atomic fuel, Food, War, Plague, Pollution`
+  (short labels at `DGROUP:1C98..1CCD`: `CO2 O2 CH4 Sea Air Rn Pop Bio Div
+  Ffl Afl Fd War Plg Pol`; full labels at `DGROUP:1CD5`) to chunk99 rows
+  `15,16,17,4,6,7,9,10,11,12,13,14,1,2,3` respectively.  Rows 0/5/8 are not
+  plotted by those 15 categories in observed graph paths; graph enable flags
+  live at `4B2D:1F2D`.
+- **History-series counters/sources** sampled by `fn_00000`/`fn_007E8`/
+  `ovl22_2E10A`: chunks 51/52/53 feed rows 12/13/14 (Fossils / Atomic fuel /
+  Food), chunk 54 -> row 9 (Population), chunk 56 -> row 10 (BioMass), and
+  chunk 57 -> row 11 (Diversity).  Chunk 57 is a transient sum of
+  `chunk36[2..14]` that `fn_00000`/`ovl22_2D9C0` clear after the history
+  update, so it has no persistent save invariant (often 0/stale).
+
+**Scenario clock, scenario IDs and flags (chunks 90..94 and 91).**
+
+- **Chunk 90 (`5169:0CF4`, word)** is the scenario ID word set from the New
+  Planet menu result (`si-0x602`) in `fn_0BEF5` and compared across UI/sim
+  paths.  Observed mapping: Random World/long-run = `4`, Aquarium = `5`, Stag
+  Nation = `6`, Earth Cambrian = `7`, Earth Modern = `8`, Mars = `9`, Venus =
+  `10`, DaisyWorld = `11`.
+- **Chunk 91 (`5169:0CF6`, word)** is the random-world selection flag copied
+  from the New Planet UI choice in `fn_0BEF5`; observed `1` for Random World
+  and the long run, `0` for built-in scenarios.  `fn_05603` tests it.
+- **Chunk 94 (`5169:0CFC`, dword)** is the scenario clock whole-age/time
+  counter initialized from scenario arg1 by `fn_03D4C` (e.g. Aquarium 3000,
+  Earth Cambrian 4200, Earth Modern 4500), incremented when chunk93 rolls over.
+  `fn_03D96` prints `Planet dead of old age. Start a new world.` and clears
+  selector `0xABE` when it exceeds 10000 (`0x2710`).
+- **Chunk 93 (`5169:0CF8`, dword)** is the clock fractional accumulator
+  initialized from scenario arg2 by `fn_03D4C` (e.g. `0x7C6`=1990 for Earth
+  Modern).  `fn_03D96` adds a delta and, when it reaches `1,000,000`
+  (`0xF4240`), increments chunk94 and subtracts `1,000,000`.  Formatting uses
+  `%ld.%c`, `%ld,%03d`, `%03ld,%03ld` and related forms depending on scenario.
+- **Chunk 92 (`3B2D:FF26`, word)** is the clock sub-digit (`0..9`) reset to 0
+  by `fn_03D4C`; `fn_03D96` increments it and wraps `9 -> 0` with a `+1` carry
+  into chunk93.  Concrete saves show values 0..8.
+- **Chunk 23 (`5169:0ABE`, word)** is the scenario/scene selector used by many
+  code paths: observed Random World = `1`, Aquarium = `2`, Stag Nation = `3`,
+  Earth Cambrian = `2` (shares Aquarium ID), Earth Modern = `4`, DaisyWorld =
+  `5`, Mars = `6`, Venus = `6` (shares Mars ID); setup branches write literals
+  2/6 and the load reader clears it to 0 before reading.  Not a simple unique
+  planet enum, so its complete per-branch meaning remains **partially open**.
+- **Chunk 12 (`3B2D:5EC6`, byte)** is the Earth-scenario flag set to 1 by Earth
+  branches in `fn_0BEF5`/`fn_0C1B6`, cleared by new/load/tool setup, and tested
+  by `ovl27_2F5D0`; concrete saves match only Earth Cambrian.
+- **Chunk 97 (`5169:0D08`, byte)** is a special-planet/event flag cleared by
+  new-planet/load setup and `fn_02311`; concrete saves have `1` only for
+  Mars/Venus, and `fn_1563D` branches on it (gated with `3B2D:FF24 == 3`).
+  Exact gameplay meaning is **unclassified**.
+
+**OMEGA energy (chunks 95/96).**
+
+- **Chunk 95 (`5169:0D00`, dword)** is the OMEGA energy spent/accumulated
+  counter: reset to 0 by new-planet setup (`fn_0BEF5`), increased by requested
+  cost in `ovl26_2E626`, and regenerated/decayed in `fn_0D850`.
+- **Chunk 96 (`5169:0D04`, dword)** is the OMEGA energy budget/cap initialized
+  by `fn_0BEF5` branches to `0xFFFF` (`-1`/unlimited), `0x1388` (5000) or
+  `0x07D0` (2000).  `ovl26_2E626` compares the new chunk95 total against
+  chunk96 and, if exceeded, refuses with `This action exceeds your energy
+  budget. Please wait for more OMEGA energy to accumulate.`; otherwise it
+  stores chunk95 and returns success.  Concrete saves show chunk95=0 and
+  chunk96=`0xFFFFFFFF` (unlimited) or `5000`.
+
+**Status/series counters and scenario tables (chunks 36/37/49..62/84..89).**
+
+- **Chunk 36 (`3B2D:0694`, 16 words)** is a per-category/slot counter table
+  reset/initialized by scenario reset, incremented by cell/event helpers
+  (`fn_02311`/`fn_023CE`/`fn_0278B`, model overlays), and indexed by chunk2
+  high nibble; chunk15's first-seen flags scan slots 0..14.
+- **Chunk 37 (`3B2D:0460`, 80 words = 160 B)** is a **16-slot x 5-entry word
+  history ring** (10-byte slot stride); scenario reset zeroes all 80 words and
+  `fn_00000`/`ovl22_2D9C0` shift old words and store the newest 16-bit sample
+  derived from chunk36.  Slot meanings remain **unclassified**.
+- **Chunk 49 (`3B2D:05C8`, 6 dwords)** is a 6-slot 32-bit array updated by
+  simulation/`ovl23_*`; `fn_10DFC`/`fn_10E52` render its entries as `%s%%` /
+  `%3.3f` values against the total in chunk50.  **Chunk 50 (`3B2D:06B9`,
+  dword)** is that denominator/total.  Individual slot identities remain
+  **unclassified**.
+- **Chunk 51 (`3B2D:05EC`, dword) = Fossils**, **chunk 52 (`3B2D:05E8`,
+  dword) = Atomic fuel**, **chunk 53 (`3B2D:05E0`, dword) = Food**: these are
+  the history-series counters sampled to chunk99 rows 12/13/14 by `fn_00000`;
+  `ovl27_3029D` also uses chunk51/52 in war/nuclear-war threshold logic and
+  computes chunk53 from land count/parameters.  Their exact game units remain
+  **unclassified**.
+- **Chunk 54 (`3B2D:05E4`) = Population**, **chunk 56 (`3B2D:05FC`) =
+  BioMass** (formatted `%ld` by `fn_128C1`; see catalog), **chunk 55 =
+  land-cell count** (above), and **chunk 57 = transient Diversity sum** (above).
+- **Chunk 58 (`3B2D:EC77`, 8 dwords)** is a per-slot scenario/civilization
+  event-state counter array; slot1 (`EC7B`, word at offset +4) is initialized
+  to 0/2/5 by scenario paths and other slots are updated during
+  civilization/event processing (`ovl27_3029D`, `fn_041A2`).  Per-slot
+  meanings remain **unclassified**.
+- **Chunk 59 (`3B2D:05A8`, 8 dwords)** and **chunk 60 (`3B2D:0600`, 8 dwords)**
+  are 8-slot per-model event counters incremented by `ovl18`/`19`/`20`/`21`/
+  `22` model helpers.  Scenario reset zeroes both.  `fn_00000`/`ovl22_2D9C0`
+  fold chunk60 into BioMass, shift its values into chunk61, and clear chunk60
+  (and chunk59 after use).
+- **Chunk 61 (`3B2D:0500`, 40 dwords)** is an **8-slot x 5-dword history ring**
+  (20-byte slot stride): on update the four old entries shift toward higher
+  offsets and the newest value `100*chunk60[si] / (sum(chunk60[1..7])+1)` is
+  stored at slot offset 0 (sum excludes slot0, so slot0 values can exceed 100;
+  concrete saves include values >100).  Slot meanings remain **unclassified**.
+- **Chunk 62 (`3B2D:E718`, 5 dwords)** is five per-category event/time
+  coefficients/parameters at `E718/E71C/E720/E724/E728`, used in
+  `ovl27_3029D` formulas and compared in `fn_02052`/`ovl27_30C02` thresholds;
+  all five are equal in each observed scenario save (0, 1, 47 or 856).
+  Per-slot meanings remain **unclassified**.
+- **Chunk 20 (`3B2D:EC6C`, byte)** and **chunk 21 (`3B2D:EC6B`, byte)** are
+  one-shot event latches for `World War Erupts!/Ends.` and `Nuclear War
+  Erupts!/Ends.`, set/cleared around threshold checks in `ovl27_3029D` and
+  consumed by `ovl27_30C02`; reset to 0 on scenario reset.
+- **Chunk 22 (`3B2D:E730`, byte)** is an event/evolution notice latch set by
+  `ovl27_3027C` and toggled/cleared in `ovl27_3029D`/`30C02`/`fn_02052`; exact
+  event identity is **unclassified**.
+- **Chunk 48 (`3B2D:EC4D`, 8 words)** is an 8-entry level/category table
+  initialized by `ovl27_3015C` from DGROUP:814 row `arg*8+i` bytes divided by 3
+  and clamped to 0..3 (observed `[0,0,2,0,3,2,2,1]` for Earth Modern, Mars,
+  Stag Nation and Venus).
+- **Chunks 84..89** are scenario/civilization event-state words:
+  `E72E(84)=0x400`, `E714(85)=4`, `EC4B(86)=16`, `E72C(87)=0x200` at init,
+  `E716(88)` computed clamped `<=8`, and `EC49(89)` initialized to
+  `arg*16+0x16F` and read by MAP.OVL `fn_05CA7`/`fn_06022` as a map tile/color
+  base index.  `ovl27_3029D` periodically recomputes chunks 84..88 from
+  population, chunk82 weight sum, chunk62 coefficients and constants (e.g.
+  chunk86 = `trunc(chunk87/16)+1`); `fn_02052` checks `chunk84<300`,
+  `chunk87<90`, `chunk85>8` and chunk88 thresholds; `ovl27_30C02` uses them
+  as random thresholds.  Exact physical units/identities of chunks 84..88
+  remain **unclassified**.
+
+**Other verified flags/coordinates and unknown fields.**
+
+- **Chunk 11 (`5169:0AB4..0ABD`, 5 words)** is the PRNG state mutated/read by
+  `fn_06EA1`; preserve byte-for-byte for deterministic sequences.
+- **Chunk 13 (`3B2D:06B4`, byte)** is a runtime operation flag set by
+  `fn_00000`/`ovl22_2D9C0` and cleared by `fn_11438`/`115D0`/`11606`/`1160E`;
+  exact feature **open**.
+- **Chunk 14 (`3B2D:FD03`, byte)** is a scenario/runtime evolution flag set by
+  `ovl20_2D9C0`/`ovl21_2D9C0` and cleared by `fn_117E0`/`11827`; volatile in
+  saves; exact feature **open**.
+- **Chunk 15 (`3B2D:0684`, 16 bytes)** is the per-category first-seen/notice
+  flag array; `fn_00000` scans slots 0..14 setting 1 and emitting notice
+  string `5169:006A` (`'   have evolved.'`); slot 15 use is **open**.
+- **Chunks 16/17 (`3B2D:FD00`, `3B2D:FCFD`, bytes)** are runtime change/dirty
+  flags set by `ovl18_2DA75`/`ovl26_*` and `fn_0278B`, cleared by scenario
+  resets/`ovl23_2E97A`, and read by `fn_15E2C`/overlays; exact feature
+  meanings **open**.
+- **Chunk 18 (`3B2D:46BD`, byte)** is a scenario/event flag (1 in most
+  scenarios/Random, 0 in Mars/Venus saves) tested by cell event helpers;
+  exact meaning **open**.
+- **Chunk 24 (`5169:0AC0`, word)** is a simulation tick/iteration counter
+  incremented by `fn_0D850`/`fn_0D93F` and reset to 0/-1 by scenario setup;
+  low bits are used by tools/events; exact phase/unit **open**.
+- **Chunk 25 (`3B2D:FD22`, word)** and **chunk 47 (`3B2D:FD20`, word)** have
+  no verified lifted access pattern and are all-zero in observed saves
+  (**unclassified**).
+- **Chunk 26 (`5169:0AC2`, word)** is the nibble palette/color index counter
+  `(val+1)&0xF` in `ovl27_2FA98`.
+- **Chunk 28 (`5169:0AC4`, word)** is a map/edit operation counter incremented
+  per paint/update and tested `&0x1FF`; **chunk 29 (`5169:0AC6`, word)** is an
+  accumulated counter incremented alongside it in model overlays; exact units
+  **open**.
+- **Chunk 30 (`3B2D:46C0`, word)** is a counter incremented by cell-event
+  helpers `fn_00AFB`/`fn_00BDE`/`fn_00E0B`; exact use **open**.
+- **Chunks 33/35 (`5169:0AC8`, `5169:0ACA`, words)** are status/UI
+  category/counter selectors reset to 0 and updated by `ovl27_3029D`/ovl23
+  arms; status panels compare them; exact enum **open**.
+- **Chunk 34 (`3B2D:06B7`, word)** is a status/temperature-like scalar computed
+  by `fn_007E8`, reset `0x19` in some scenarios, and compared against `0` and
+  `-70` (`0xFFBA`) in status panels; unit/meaning **open**.
+- **Chunks 41..46 (`3B2D:EC5F/FCF7/FCF5/EC5D/FCFB/FCF9`, words)**:
+  chunk41 = last-edited cell high nibble of chunk2; chunks42/43 = last-edited
+  row/column (`FCF7`/`FCF5`); chunks45/46 = last-edited row/column for
+  `fn_0278B` (`FCFB`/`FCF9`); chunk44 (`EC5D`) = incrementing work counter
+  used modulo 4/16 to pick neighbor direction in `ovl27_30EC9` (feature open).
+- **Chunk 32** is the zero-length table record (`3B2D:06B5`, `count=2`,
+  `elem_size=0`) and occupies no file bytes.
+
+#### Remaining unclassified fields
+
+Still explicitly **unknown/open** (preserve byte-for-byte): the meanings of the
+header bytes `0x00`, `0x01`, `0x49`, `0x4A..0x7F`; individual chunk10
+parameter-word meanings/units; chunks 25 and 47; exact physical identities of
+coarse layers 3..9; exact per-cell bitfields in chunks 1/2; exact slot/class
+identities for chunks 36/37/49/50/58/59/60/61 and the 15 history categories'
+game-unit scales; units/identities of chunks 51/52/53 and 57; chunks
+33/34/35/41/44/48/62/84..88 feature names; flags 12-18/20-22/91/97; and
+which scalar values change on arbitrary gameplay actions beyond the verified
+paths above.  Record 32 is zero-length; record 99 is the 18×32 history buffer
+above.  The total from the table matches the observed file size exactly
+(40,987 bytes); loading that file in a fresh process succeeds and the
+simulation continues (`save_load_attempts` playtest).
 
 ## 4. Compatibility and safe-modification guidance
 
