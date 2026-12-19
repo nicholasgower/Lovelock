@@ -60,7 +60,8 @@ with the silent audio stub); install `pulseaudio-utils` (`parec`/`pactl`) for
 the WSLg PulseAudio monitor-capture audio scenario.
 
 ```powershell
-# 1. Lift the resident/overlay code into src/recomp/gen/ (gitignored)
+# 1. Lift the resident/overlay code into src/recomp/gen/ (gitignored;
+#    also emits validated semantic symbol metadata recomp_symbols.h/.c)
 py -3.14 tools/lift_simearth.py
 
 # 2. Build (MSVC build script; add -Release for /O2)
@@ -144,7 +145,8 @@ Headless clean exits write `work/exit.bmp`.
 Quick automated checks:
 
 ```powershell
-py -3.14 tools\check_symbols.py       # validate curated catalog against src/recomp/gen (after lift)
+py -3.14 tools\check_symbols.py       # validate curated catalog + emitted metadata against src/recomp/gen (after lift)
+py -3.14 tools\check_symbols.py --selftest   # game-free positive/negative metadata drift checks
 py -3.14 tools\smoke_test.py
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
@@ -164,22 +166,31 @@ See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`, `docs/TESTING.md`,
 ABI/save-format contracts, real-window input/save/load/resize/close results,
 and limits.
 
-### Semantic symbol catalog and module map (Phase 6.1 prep)
+### Semantic symbol catalog, emitted metadata and module map (Phase 6.1)
 
 `analysis/semantic_symbols.toml` is a tracked, hand-curated catalog layer on
 top of the analyzer's address-only `analysis/symbols.toml`: semantic names,
 modules, `CS:IP`/linear addresses, lifted-entry extents where known, guest
 calling conventions, confidence/evidence, and key config/sound/video/input/
-overlay globals.  `docs/MODULES.md` maps feature areas (startup/CRT, overlay
-manager, config, DOS/INT/BDA, video, input, audio, New Planet/UI,
-save/load/snapshot, simulation/timers) to catalog entries and marks safe hook
-points versus internal helpers.  `tools/check_symbols.py` validates every
-curated function against the generated dispatch tables/headers and lift report
-(after running `tools/lift_simearth.py`); it currently covers 88 functions
-(60 resident + 28 overlay), 32 data entries, 22 host hook symbols and 10
-modules.  This is documentation/validation only; lift metadata emission,
-Guest ABI/save contract, opt-in enhancement hook layer, pilot enhancements and
-drift checks remain planned Phase 6.1 work.
+overlay globals.  `tools/lift_simearth.py` validates the catalog against the
+lift and emits deterministic generated metadata under `src/recomp/gen/`
+(gitignored): `recomp_symbols.h` with stable `SIMEARTH_SYM_*`/`RECOMP_SYM_*`
+constants plus `recomp_symbols.c` with module/symbol tables and
+`recomp_symbol_*` linear/seg:off/id/overlay/module lookup helpers.
+`src/recomp/runtime16.c` uses those generated constants for the MZ entry
+state, overlay descriptor table/count and copy-protection caller/compare
+identities; default behavior is unchanged.  `docs/MODULES.md` maps feature
+areas (startup/CRT, overlay manager, config, DOS/INT/BDA, video, input, audio,
+New Planet/UI, save/load/snapshot, simulation/timers) to catalog entries and
+marks safe hook points versus internal helpers.  `tools/check_symbols.py`
+validates catalog entries against generated dispatch/prototypes and the lift
+report, verifies emitted IDs/addresses/modules/sizes and runtime-referenced
+symbols resolve, and its `--selftest` covers stale catalog/generated output
+and missing-gen negatives (88 functions = 60 resident + 28 overlay, 32 data
+entries, 22 host hook symbols, 10 modules, 120 emitted symbols).  Guest ABI
+and save-format contracts are in `docs/GUEST_ABI.md` and
+`docs/SAVE_FORMAT.md`.  The opt-in enhancement hook layer, pilot off-by-default
+enhancements and remaining broader drift checks are still Phase 6.1 work.
 
 ### Release verification and packaging
 
@@ -261,7 +272,8 @@ SimEarthRecomp/
     report.txt, symbols.toml, CATALOG.md  analyzer outputs (symbols.toml range-only)
   tools/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
-    check_symbols.py       validate curated catalog against generated lift output
+    symbol_metadata.py     emit/validate curated catalog metadata -> recomp_symbols.h/.c
+    check_symbols.py       validate catalog + emitted metadata against generated lift output (+ --selftest drift cases)
     smoke_test.py          scripted headless boot/snapshot smoke test
     playtest.py            18-scenario parallel scripted UI/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         DOSBox 0.74-3 reference capture/compare harness
@@ -290,7 +302,7 @@ SimEarthRecomp/
     recomp/video.c         EGA planar framebuffer, registers, palette, BMP
     recomp/bios_font.h     embedded IBM VGA 8x8/8x14/8x16 ROM glyphs
     recomp/audio.c         speaker + OPL2/AY/SN76489 synth (winmm/SDL2/stub)
-    recomp/gen/            generated lifted C (gitignored; run the driver)
+    recomp/gen/            generated lifted C + recomp_symbols.h/.c (gitignored; run the driver)
 ```
 
 ## Game data and license

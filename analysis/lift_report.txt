@@ -909,6 +909,7 @@ promoted ovl27 dispatch miss 30156..3015C
 ovl27 SIM.OVL   seg=2F5D code=0x2bf0 entries=35 (prologue=12, forced=3, thunk=18)
 ovl28 MAP.OVL   seg=2F5D code=0x04d0 entries=3 (prologue=2, forced=0, thunk=1)
 lifted resident=1252 overlay=299 total=1551
+symbols: 120 (88 functions + 32 data) in 10 modules -> recomp_symbols.h/.c
 chunks=21 overrides(thunks)=78 unresolved_stubs=5 lift_errors=0
 stubs:
   far_048D_097C

@@ -84,10 +84,17 @@ showed the "no-op" left controls are expected on the no-game screen).
   `docs/MODULES.md` feature map with calling conventions, safe hook points vs
   internal helpers and open questions; `tools/check_symbols.py` validates all
   catalog entries against generated dispatch/prototypes and lift report
-  (88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols).
-  Documentation/validation only; no runtime or generated-code change.  Lift
-  metadata emission, opt-in hook layer, pilot enhancements and full drift
-  checks remain open.
+  (88/88 functions, 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols)
+  and now also validates the emitted generated metadata (`recomp_symbols.h/.c`)
+  plus runtime-referenced symbol constants, with game-free negative/positive
+  `--selftest` drift cases.  `tools/lift_simearth.py` emits deterministic
+  `recomp_symbols.h/.c` (120 symbols in 10 modules: stable `SIMEARTH_SYM_*`/
+  `RECOMP_SYM_*` constants, module/symbol metadata tables and linear/seg:off/
+  overlay/id/module lookup helpers) and `runtime16.c` uses those constants for
+  MZ entry state, overlay descriptors and copy-protection identities with
+  identical behavior.  Remaining 6.1 items: opt-in hook layer, pilot
+  enhancements, broader generated drift checks, and planet/UI/save-state
+  catalog layout work.
 - **Guest ABI and save contract:** `docs/GUEST_ABI.md` documents the lifted
   CPU/memory model, calling/return conventions, interrupt/port/video/audio
   boundaries, ownership and safe host hook points/limitations;
@@ -99,11 +106,11 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Verification tools:** `smoke_test.py`, `playtest.py` (19 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `error_config_test.py`,
   `audio_test.py`, `mode_test.py`, `run_video_selftest.py`,
-  `test_lift_tables.py`, `check_symbols.py` (after lift), `save_format.py`,
-  `run_runtime_selftest.py` (502 game-free DOS/BIOS/mouse/video/timer runtime
-  checks, MSVC + MSYS2 gcc), `conformance.py` (5 DOSBox scenarios, issues
-  none), `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217 and difftest16
-  146/146.
+  `test_lift_tables.py`, `check_symbols.py` (after lift; `--selftest`
+  game-free), `save_format.py`, `run_runtime_selftest.py` (531 game-free
+  DOS/BIOS/mouse/video/timer/symbol-metadata runtime checks, MSVC + MSYS2
+  gcc), `conformance.py` (5 DOSBox scenarios, issues none), `audit_repo.py`.
+  pcrecomp `cpu_selftest` 217/217 and difftest16 146/146.
 - **Upstream pcrecomp:** computed-ret opt-in and difftest16 `_CODE_SEG` fixes
   are in local pcrecomp main and consumed by `tools/lift_simearth.py`.
 
@@ -131,10 +138,10 @@ showed the "no-op" left controls are expected on the no-game screen).
   (no-game terrain is randomized; static chrome matches strongly).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
   (~88 of 1,387 lifted functions) and still lacks planet/UI/save in-memory state
-  layouts and the 99-chunk `.pla` serializer/field mapping; lift metadata
-  emission, `docs/GUEST_ABI.md`/save-state contract, opt-in
+  layouts and the 99-chunk `.pla` serializer/field mapping; emitted symbol
+  metadata is in place (`recomp_symbols.h/.c`), but the opt-in
   `enhancements.c/.h` hook layer, pilot off-by-default enhancements and
-  generated drift checks are unimplemented.
+  remaining generated drift checks are unimplemented.
 - Public CI cannot lift/build/smoke without user-supplied game files.  Hosted
   `repo-hygiene.yml` runs game-free syntax, lift-table/video selftests, audit
   and packaging dry run; `scripts/verify_release.ps1`,

@@ -9,7 +9,8 @@ release until the checklist below has passed and a maintainer approves it.
 
 This repository tracks only project-owned work: host/runtime C code, lift
 drivers, test tooling, build/release scripts, documentation and derived
-metadata (`analysis/*.txt`, `analysis/symbols.toml`, `analysis/CATALOG.md`).
+metadata (`analysis/*.txt`, `analysis/symbols.toml`,
+`analysis/semantic_symbols.toml`, `analysis/CATALOG.md`).
 
 It does **not** track, and must never be made to track:
 
@@ -17,8 +18,9 @@ It does **not** track, and must never be made to track:
   `SIM.OVL`, `*.DAT`, `*.NDX`, `*.WIN`, `SIMEARTH.CFG`, saves, snapshots, ...);
   the user supplies their own legal DOS copy in a directory outside the repo.
 - Generated lifted C under `src/recomp/gen/` (`recomp_*.c`, `recomp_all.h`,
-  `recomp_dispatch.c`).  It is derived from the game binary, is gitignored, and
-  is regenerated locally by `tools/lift_simearth.py`.
+  `recomp_dispatch.c`, `recomp_symbols.h`, `recomp_symbols.c`).  It is derived
+  from the game binary/catalog metadata, is gitignored, and is regenerated
+  locally by `tools/lift_simearth.py`.
 - Compiled executables or object files.  A built `simearth_recomp` binary
   embeds lifted code and is therefore a derivative work for personal/local use,
   not something to redistribute in a release artifact.
@@ -91,9 +93,12 @@ checkout and user-supplied game directory:
 1. **Preflight** — validates the game directory and required files, Python
    plus `capstone`/`unicorn` when lifting, pcrecomp checkout, and repo scripts.
 2. **Lift** — `tools/lift_simearth.py --game-dir <dir> --report
-   work/release/lift_report.txt`; fails on lift errors and confirms generated
-   files exist.  The tracked `analysis/lift_report.txt` is left untouched; if
-   the fresh report differs, the script prints a note.
+   work/release/lift_report.txt`; fails on lift errors or invalid catalog
+   metadata, and confirms generated files plus `recomp_symbols.h/.c` exist.
+   The tracked `analysis/lift_report.txt` is left untouched; if the fresh
+   report differs, the script prints a note.  Run `tools/check_symbols.py`
+   separately (or after a fresh local lift) to validate the catalog and emitted
+   symbol metadata against the generated lift.
 3. **Build** — `scripts\build.ps1 -Release`.
 4. **Audit** — pcrecomp's `tools/audit_repo.py .`; fails unless tracked files,
    history and generated/uploaded paths are clean.

@@ -231,7 +231,7 @@ if ($trackedFiles.Count -eq 0) {
 
 $forbiddenPath = '(?i)(^|/)(\.git|src/recomp/gen|work|build|out|dist|game_data)(/|$)'
 $forbiddenExt = '(?i)\.(exe|dll|ovl|com|sys|drv|vxd|ocx|iso|img|ima|cue|mdf|ccd|nrg|dat|ndx|win|cfg|pla|pcx|lbm|voc|wav|mid|mus|xmi|mp3|ogg|avi|mpg|smk|flc|fli|pak|wad|grp|res|rez|vol|gob|lfd|obj|lib|pdb|pyc|pyo|zip|7z|cab)$'
-$liftedName = '(?i)(^|/)(recomp_[0-9]+\.c|recomp_all\.h|recomp_dispatch\.c)$'
+$liftedName = '(?i)(^|/)(recomp_[0-9]+\.c|recomp_all\.h|recomp_dispatch\.c|recomp_symbols\.h|recomp_symbols\.c)$'
 foreach ($f in $trackedFiles) {
     if ($f -match $forbiddenPath -or $f -match $forbiddenExt -or $f -match $liftedName) {
         Stop-WithError "refusing to package forbidden file in $($opt.Ref): $f"

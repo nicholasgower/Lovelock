@@ -42,7 +42,7 @@ description = "Curated function, global/data and host-hook metadata for the lift
 address_unit = "linear guest address"
 size_note = "Function sizes are lifted entry extents from analysis/lift_report.txt where recorded; shared tail blocks can overlap.  Overlay function sizes are not emitted by the lift driver and are omitted."
 calling_convention_note = "All lifted C bodies have the host signature void fn(CPU *cpu); calling_convention describes the original guest ABI (far MS C cdecl-like functions using retf, near helpers using ret, interrupt handlers ending in iret or chaining to saved vectors)."
-generated_note = "Run tools/check_symbols.py after tools/lift_simearth.py; it validates every function against generated dispatch tables/prototypes and every size against lift_report.txt."
+generated_note = "tools/lift_simearth.py validates this catalog against the lift and emits deterministic src/recomp/gen/recomp_symbols.h/.c (gitignored). Run tools/check_symbols.py after lift; it validates every function against generated dispatch tables/prototypes and analysis/lift_report.txt, verifies emitted metadata IDs/addresses/modules/sizes and runtime-referenced symbols, and supports --selftest for game-free drift cases."
 catalog_date = "2026-12-18"
 
 # ---------------------------------------------------------------------------

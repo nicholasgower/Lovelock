@@ -113,11 +113,17 @@ target_link_libraries(simearth_recomp PRIVATE Threads::Threads)
 # Generated recompiled code
 # =============================================================================
 
-# Generated code under src/recomp/gen (recomp_*.c etc.) is added unoptimised
-# by pcrecomp_gen_sources(). It is produced by the project's lift driver
-# (tools/run_lift.py, to be written) and is not committed.
+# Generated code under src/recomp/gen (recomp_*.c, recomp_all.h,
+# recomp_symbols.h/.c etc.) is added unoptimised by the build.  It is produced
+# by the project's lift driver (tools/lift_simearth.py) and is not committed.
+# recomp_symbols.c matches recomp_*.c and is compiled with the chunks; the
+# generated header is also on the include path below.
 file(GLOB _gen_c CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/recomp_*.c")
 if(_gen_c)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/recomp_symbols.h" OR
+       NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/recomp_symbols.c")
+        message(FATAL_ERROR "SimEarthRecomp: generated symbol metadata missing (src/recomp/gen/recomp_symbols.h/.c); run py -3.14 tools/lift_simearth.py first")
+    endif()
     target_sources(simearth_recomp PRIVATE ${_gen_c})
     if(MSVC)
         set_source_files_properties(${_gen_c} PROPERTIES COMPILE_OPTIONS "/w")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the curated semantic symbol catalog against the lifted output.
+"""Validate the curated semantic symbol catalog and generated metadata.
 
 Checks analysis/semantic_symbols.toml (hand-curated metadata) against the
 generated lift in src/recomp/gen/ (gitignored; regenerate with
@@ -14,21 +14,37 @@ generated lift in src/recomp/gen/ (gitignored; regenerate with
     dispatch entries (and descriptor table count/stride consistency);
   * every [[data]] entry has consistent segment:offset/linear addressing;
   * every [[host_hooks]] file exists and mentions the named host symbol;
+  * generated recomp_symbols.h/.c exist, are integrated via recomp_all.h and
+    match the catalog (symbol/module IDs, macros, addresses, sizes, modules);
+  * runtime-referenced SIMEARTH_SYM_* constants resolve to catalog symbols;
   * catalog ids/modules/confidence/hook_safety values are valid and unique.
 
-Exit status: 0 = clean, 1 = catalog/lift mismatch, 2 = missing inputs or usage
-error (for example src/recomp/gen was not generated yet).
+`--selftest` runs focused negative/positive drift checks in temporary
+directories (no game files or lift output needed): stale catalog, stale
+generated header/table, missing generated metadata, and unresolvable required
+runtime-referenced symbols.
+
+Exit status: 0 = clean, 1 = catalog/lift/metadata mismatch, 2 = missing inputs
+or usage error (for example src/recomp/gen was not generated yet).
 """
 
 from __future__ import annotations
 
 import argparse
+import contextlib
+import io
 import re
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+TOOLS = Path(__file__).resolve().parent
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+import symbol_metadata  # noqa: E402
+
 DEFAULT_CATALOG = ROOT / "analysis" / "semantic_symbols.toml"
 DEFAULT_GEN = ROOT / "src" / "recomp" / "gen"
 DEFAULT_REPORT = ROOT / "analysis" / "lift_report.txt"
@@ -36,6 +52,18 @@ DEFAULT_REPORT = ROOT / "analysis" / "lift_report.txt"
 ALLOWED_CONFIDENCE = {"high", "medium", "low"}
 ALLOWED_FUNC_SAFETY = {"safe_hook", "observe_only", "internal_helper"}
 ALLOWED_HOST_SAFETY = {"safe_hook", "internal_helper"}
+
+# Generated symbol constants that the host runtime relies on.  They must exist
+# in the catalog/emitted macro set and still be referenced by host sources.
+REQUIRED_RUNTIME_REFS = (
+    ("mz_entry", "SEGMENT"),
+    ("mz_entry", "OFFSET"),
+    ("copyprotect_question_builder", "SEGMENT"),
+    ("copyprotect_answer_compare", "LIFTED_NAME"),
+    ("overlay_descriptor_count", "OFFSET"),
+    ("overlay_descriptor_table", "SEGMENT"),
+    ("overlay_descriptor_table", "OFFSET"),
+)
 
 
 def input_error(msg: str) -> None:
@@ -470,6 +498,550 @@ def check_catalog(
     return errors, stats
 
 
+_C_TOKEN_RE = re.compile(
+    r'"(?:\\.|[^"\\])*"|\(-?\d+\)|0x[0-9A-Fa-f]+[uUlL]*|'
+    r'[A-Za-z_][A-Za-z0-9_]*|-?\d+[uUlL]*'
+)
+
+
+def _tokenize_c_row(content: str) -> tuple[list[str], str]:
+    tokens = _C_TOKEN_RE.findall(content)
+    leftover = _C_TOKEN_RE.sub("", content)
+    leftover = leftover.replace(",", "").strip()
+    return tokens, leftover
+
+
+def _extract_table_rows(text: str, pattern: str, what: str,
+                        errors: list[str]) -> list[list[str]]:
+    m = re.search(pattern, text, re.S)
+    if not m:
+        errors.append(
+            f"generated recomp_symbols.c is missing the {what} table "
+            "(catalog/generated metadata mismatch; re-run lift)"
+        )
+        return []
+    rows: list[list[str]] = []
+    for line in m.group(1).splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if not (s.startswith("{") and (s.endswith("},") or s.endswith("}"))):
+            errors.append(f"generated recomp_symbols.c {what} row {len(rows)} is malformed")
+            return rows
+        content = s[1:].strip()
+        if content.endswith(","):
+            content = content[:-1].strip()
+        if content.endswith("}"):
+            content = content[:-1].strip()
+        tokens, leftover = _tokenize_c_row(content)
+        if leftover:
+            errors.append(
+                f"generated recomp_symbols.c {what} row {len(rows)} has unparsed text: {leftover!r}"
+            )
+            return rows
+        rows.append(tokens)
+    return rows
+
+
+def _check_table_rows(actual: list[list[str]], expected: list[list[str]],
+                      field_names: list[str], what: str,
+                      errors: list[str]) -> None:
+    if len(actual) != len(expected):
+        errors.append(
+            f"generated recomp_symbols.c {what} table has {len(actual)} rows, "
+            f"catalog has {len(expected)} (stale/missing generated metadata)"
+        )
+    for i in range(min(len(actual), len(expected))):
+        if actual[i] == expected[i]:
+            continue
+        label = expected[i][0] if expected[i] else f"row {i}"
+        if len(actual[i]) != len(expected[i]):
+            errors.append(
+                f"generated recomp_symbols.c {what} row {label} has "
+                f"{len(actual[i])} fields, expected {len(expected[i])}"
+            )
+            continue
+        for field, av, ev in zip(field_names, actual[i], expected[i]):
+            if av != ev:
+                errors.append(
+                    f"generated recomp_symbols.c {what} row {label} field "
+                    f"'{field}': catalog expects {ev}, generated has {av}"
+                )
+
+
+def _parse_enum(text: str, name: str):
+    m = re.search(r"enum\s+" + re.escape(name) + r"\s*\{(.*?)\}", text, re.S)
+    if not m:
+        return None
+    entries = []
+    for raw in m.group(1).split(","):
+        s = raw.strip()
+        if not s:
+            continue
+        mm = re.match(r"([A-Za-z_][A-Za-z0-9_]*)(?:\s*=\s*(-?\d+))?$", s)
+        if not mm:
+            return None
+        entries.append((mm.group(1), int(mm.group(2)) if mm.group(2) is not None else None))
+    return entries
+
+
+def check_generated_metadata(gen_dir: Path, plan: dict, root: Path) -> tuple[list[str], dict]:
+    errors: list[str] = []
+    header_path = gen_dir / symbol_metadata.HEADER_NAME
+    source_path = gen_dir / symbol_metadata.SOURCE_NAME
+    if not header_path.is_file():
+        input_error(
+            f"error: generated symbol metadata missing: {header_path}\n"
+            "       run `py -3.14 tools/lift_simearth.py` to regenerate recomp_symbols.h/.c"
+        )
+    if not source_path.is_file():
+        input_error(
+            f"error: generated symbol metadata missing: {source_path}\n"
+            "       run `py -3.14 tools/lift_simearth.py` to regenerate recomp_symbols.h/.c"
+        )
+    header_text = header_path.read_text(encoding="utf-8", errors="replace")
+    source_text = source_path.read_text(encoding="utf-8", errors="replace")
+
+    all_defines: dict[str, str] = {}
+    for m in re.finditer(r"^#define\s+([A-Za-z_][A-Za-z0-9_]*)\s+(.+?)\s*$",
+                         header_text, re.M):
+        all_defines[m.group(1)] = m.group(2).strip()
+    actual_macros = {
+        k: v for k, v in all_defines.items() if k.startswith("SIMEARTH_SYM_")
+    }
+    expected_macros = plan["macros"]
+    for name in sorted(set(expected_macros) - set(actual_macros)):
+        errors.append(
+            f"generated recomp_symbols.h is missing catalog macro {name} "
+            "(stale generated metadata)"
+        )
+    for name in sorted(set(actual_macros) - set(expected_macros)):
+        errors.append(
+            f"generated recomp_symbols.h has unexpected macro {name} not in catalog"
+        )
+    for name in sorted(set(expected_macros) & set(actual_macros)):
+        if actual_macros[name] != expected_macros[name]:
+            errors.append(
+                f"generated recomp_symbols.h macro {name}: catalog expects "
+                f"{expected_macros[name]}, generated has {actual_macros[name]}"
+            )
+    if all_defines.get("RECOMP_SYMBOLS_SCHEMA") != str(plan["schema"]):
+        errors.append(
+            "generated recomp_symbols.h RECOMP_SYMBOLS_SCHEMA mismatch: "
+            f"expected {plan['schema']}, got {all_defines.get('RECOMP_SYMBOLS_SCHEMA')!r}"
+        )
+    expected_date = symbol_metadata.c_string(plan["catalog_date"])
+    if all_defines.get("RECOMP_SYMBOLS_CATALOG_DATE") != expected_date:
+        errors.append(
+            "generated recomp_symbols.h RECOMP_SYMBOLS_CATALOG_DATE mismatch: "
+            f"expected {expected_date}, got {all_defines.get('RECOMP_SYMBOLS_CATALOG_DATE')!r}"
+        )
+
+    expected_mod_enum = [(m["macro"], m["index"]) for m in plan["modules"]] + [
+        ("RECOMP_SYM_MODULE_COUNT", None)
+    ]
+    actual_mod_enum = _parse_enum(header_text, "recomp_symbol_module_id")
+    if actual_mod_enum is None:
+        errors.append("generated recomp_symbols.h missing/invalid enum recomp_symbol_module_id")
+    elif actual_mod_enum != expected_mod_enum:
+        diff = next(
+            ((i, a, e) for i, (a, e) in enumerate(zip(actual_mod_enum, expected_mod_enum)) if a != e),
+            (min(len(actual_mod_enum), len(expected_mod_enum)), None, None),
+        )
+        errors.append(
+            "generated recomp_symbols.h enum recomp_symbol_module_id mismatch "
+            f"at index {diff[0]}: expected {diff[2]}, generated {diff[1]}"
+        )
+
+    expected_sym_enum = [(s["enum_name"], s["index"]) for s in plan["symbols"]] + [
+        ("RECOMP_SYM_ID_COUNT", None)
+    ]
+    actual_sym_enum = _parse_enum(header_text, "recomp_symbol_id")
+    if actual_sym_enum is None:
+        errors.append("generated recomp_symbols.h missing/invalid enum recomp_symbol_id")
+    elif actual_sym_enum != expected_sym_enum:
+        diff = next(
+            ((i, a, e) for i, (a, e) in enumerate(zip(actual_sym_enum, expected_sym_enum)) if a != e),
+            (min(len(actual_sym_enum), len(expected_sym_enum)), None, None),
+        )
+        errors.append(
+            "generated recomp_symbols.h enum recomp_symbol_id mismatch "
+            f"at index {diff[0]}: expected {diff[2]}, generated {diff[1]}"
+        )
+
+    actual_modules = _extract_table_rows(
+        source_text,
+        r"const\s+RecompSymbolModule\s+g_recomp_symbol_modules\[\]\s*=\s*\{(.*?)\n\};",
+        "module",
+        errors,
+    )
+    _check_table_rows(
+        actual_modules,
+        [m["row_tokens"] for m in plan["modules"]],
+        symbol_metadata.MODULE_FIELDS,
+        "module",
+        errors,
+    )
+    actual_symbols = _extract_table_rows(
+        source_text,
+        r"const\s+RecompSymbol\s+g_recomp_symbols\[\]\s*=\s*\{(.*?)\n\};",
+        "symbol",
+        errors,
+    )
+    _check_table_rows(
+        actual_symbols,
+        [s["row_tokens"] for s in plan["symbols"]],
+        symbol_metadata.SYMBOL_FIELDS,
+        "symbol",
+        errors,
+    )
+
+    for count_name, expected_count in (
+        ("g_recomp_symbol_module_count", len(plan["modules"])),
+        ("g_recomp_symbol_count", len(plan["symbols"])),
+    ):
+        m = re.search(
+            rf"const\s+unsigned\s+{count_name}\s*=\s*(\d+)\s*;", source_text
+        )
+        if not m:
+            errors.append(f"generated recomp_symbols.c missing {count_name}")
+        elif int(m.group(1)) != expected_count:
+            errors.append(
+                f"generated recomp_symbols.c {count_name} is {m.group(1)}, "
+                f"catalog expects {expected_count}"
+            )
+
+    all_h = gen_dir / "recomp_all.h"
+    if not all_h.is_file() or not re.search(
+        r'#include\s+"recomp_symbols\.h"', all_h.read_text(encoding="utf-8", errors="replace")
+    ):
+        errors.append(
+            "generated recomp_all.h does not include recomp_symbols.h "
+            "(run lift to regenerate build-integrated metadata)"
+        )
+
+    runtime_c = root / "src" / "recomp" / "runtime16.c"
+    if runtime_c.is_file():
+        rt_text = runtime_c.read_text(encoding="utf-8", errors="replace")
+        if not re.search(r'#include\s+"recomp_symbols\.h"', rt_text):
+            errors.append(
+                "src/recomp/runtime16.c does not include generated recomp_symbols.h"
+            )
+
+    refs: dict[str, set[str]] = {}
+    src_root = root / "src"
+    if src_root.is_dir():
+        for path in sorted(src_root.rglob("*")):
+            if path.suffix not in (".c", ".h") or not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            if rel.startswith("src/recomp/gen/"):
+                continue
+            text = path.read_text(encoding="utf-8", errors="replace")
+            for name in re.findall(r"\bSIMEARTH_SYM_[A-Za-z0-9_]+\b", text):
+                refs.setdefault(name, set()).add(rel)
+    for name in sorted(refs):
+        if name not in expected_macros:
+            errors.append(
+                f"runtime reference {name} in {', '.join(sorted(refs[name]))} "
+                "does not resolve to generated symbol metadata"
+            )
+    for sid, field in REQUIRED_RUNTIME_REFS:
+        macro = f"SIMEARTH_SYM_{sid.upper()}_{field}"
+        if macro not in expected_macros:
+            errors.append(
+                f"required runtime symbol {macro} is missing from catalog/generated metadata"
+            )
+        elif macro not in refs:
+            errors.append(
+                f"required runtime symbol {macro} is no longer referenced by src/ host sources"
+            )
+
+    return errors, {
+        "metadata_symbols": len(plan["symbols"]),
+        "metadata_modules": len(plan["modules"]),
+        "runtime_symbol_refs": len(refs),
+        "required_runtime_refs": len(REQUIRED_RUNTIME_REFS),
+    }
+
+
+_SYNTHETIC_CATALOG = r'''
+schema = 1
+title = "Synthetic symbol metadata selftest"
+baseline = "selftest"
+lift_report = "lift_report.txt"
+checker = "tools/check_symbols.py"
+
+[meta]
+catalog_date = "2026-12-18"
+
+[[modules]]
+id = "startup"
+title = "Synthetic startup"
+summary = "Synthetic selftest module"
+doc = "docs/MODULES.md"
+
+[[functions]]
+id = "mz_entry"
+name = "mz_entry"
+module = "startup"
+linear = 0x2A0EF
+segment = 0x29D9
+offset = 0x035F
+overlay = -1
+lifted_name = "fn_2A0EF"
+size = 0x187
+kind = "entry"
+calling_convention = "synthetic"
+purpose = "Synthetic entry for metadata selftest."
+entry_exit = "synthetic"
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["selftest"]
+
+[[functions]]
+id = "copyprotect_question_builder"
+name = "copyprotect_question_builder"
+module = "startup"
+linear = 0x1676C
+segment = 0x1676
+offset = 0x000C
+overlay = -1
+lifted_name = "fn_1676C"
+kind = "ui_flow"
+calling_convention = "synthetic"
+purpose = "Synthetic question builder."
+entry_exit = "synthetic"
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["selftest"]
+
+[[functions]]
+id = "copyprotect_answer_compare"
+name = "copyprotect_answer_compare"
+module = "startup"
+linear = 0x261CC
+segment = 0x2444
+offset = 0x1D8C
+overlay = -1
+lifted_name = "fn_261CC"
+kind = "ui_flow"
+calling_convention = "synthetic"
+purpose = "Synthetic answer compare."
+entry_exit = "synthetic"
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["selftest"]
+
+[[data]]
+id = "overlay_descriptor_count"
+name = "overlay_descriptor_count"
+module = "startup"
+kind = "word"
+linear = 0x2A62E
+segment = 0x29D9
+offset = 0x089E
+size = 2
+purpose = "Synthetic descriptor count."
+confidence = "high"
+evidence = ["selftest"]
+
+[[data]]
+id = "overlay_descriptor_table"
+name = "overlay_descriptor_table"
+module = "startup"
+kind = "overlay_descriptor_table"
+linear = 0x2A632
+segment = 0x29D9
+offset = 0x08A2
+size = 0x1E0
+count = 30
+stride = 16
+purpose = "Synthetic descriptor table."
+confidence = "high"
+evidence = ["selftest"]
+
+[[host_hooks]]
+id = "host_recomp_enter"
+name = "recomp_enter"
+module = "startup"
+file = "src/recomp/runtime16.c"
+symbol = "recomp_enter"
+safety = "safe_hook"
+purpose = "Synthetic host hook check."
+evidence = ["selftest"]
+'''
+
+_SYNTHETIC_ALL_H = '''#ifndef RECOMP_ALL_H
+#define RECOMP_ALL_H
+#include "recomp_symbols.h"
+void fn_2A0EF(CPU *cpu);
+void fn_1676C(CPU *cpu);
+void fn_261CC(CPU *cpu);
+#endif
+'''
+
+_SYNTHETIC_DISPATCH_C = '''#include "recomp_all.h"
+typedef void (*recomp_fn)(CPU *);
+typedef struct { unsigned addr; recomp_fn fn; } DispEntry;
+static const DispEntry g_disp[3] = {
+  {0x2A0EF, fn_2A0EF},
+  {0x1676C, fn_1676C},
+  {0x261CC, fn_261CC},
+};
+#define N_DISP 3
+static const unsigned char g_ovl_idx[1] = {0};
+static const unsigned g_ovl_addr[1] = {0x00000u};
+static const recomp_fn g_ovl_fn[1] = {0};
+#define N_OVL_FN 1
+'''
+
+_SYNTHETIC_LIFT_REPORT = '''  entry 2A0EF..2A276 cs=29D9 seed
+  entry 1676C..16800 cs=1676 cs
+  entry 261CC..26211 cs=2444 cs
+ovl00 GR.OVL seg=2AD2 code=0x2AD20 entries=1
+'''
+
+
+def _run_check(catalog: Path, gen: Path, report: Path) -> tuple[int, str]:
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+        try:
+            rc = main([
+                "--catalog", str(catalog), "--gen", str(gen),
+                "--report", str(report), "--quiet",
+            ])
+        except SystemExit as exc:
+            rc = exc.code if isinstance(exc.code, int) else 2
+    return rc, out.getvalue()
+
+
+def run_selftest() -> int:
+    import shutil
+
+    failures: list[str] = []
+    cases = 0
+
+    def expect(name: str, cond: bool, detail: str = "") -> None:
+        nonlocal cases
+        cases += 1
+        if not cond:
+            failures.append(f"{name}: {detail}")
+
+    with tempfile.TemporaryDirectory(prefix="simearth_check_symbols_") as td:
+        base = Path(td) / "base"
+        gen = base / "gen"
+        gen.mkdir(parents=True)
+        catalog = base / "semantic_symbols.toml"
+        catalog.write_text(_SYNTHETIC_CATALOG, encoding="utf-8")
+        (base / "lift_report.txt").write_text(_SYNTHETIC_LIFT_REPORT, encoding="utf-8")
+        (gen / "recomp_all.h").write_text(_SYNTHETIC_ALL_H, encoding="utf-8")
+        (gen / "recomp_dispatch.c").write_text(_SYNTHETIC_DISPATCH_C, encoding="utf-8")
+        try:
+            plan = symbol_metadata.load_and_plan(catalog, root=ROOT)
+            symbol_metadata.write_plan_metadata(plan, gen)
+        except symbol_metadata.MetadataError as exc:
+            print(f"check_symbols selftest: synthetic catalog failed: {exc}", file=sys.stderr)
+            return 1
+
+        def fresh(name: str) -> Path:
+            dst = Path(td) / name
+            shutil.copytree(base, dst)
+            return dst
+
+        # 1. Clean synthetic metadata/catalog/lift.
+        d = fresh("clean")
+        rc, out = _run_check(d / "semantic_symbols.toml", d / "gen", d / "lift_report.txt")
+        expect("clean", rc == 0, f"rc={rc} out={out}")
+
+        # 2. Missing generated lift directory (input error exit 2).
+        rc, out = _run_check(catalog, Path(td) / "missing_gen", base / "lift_report.txt")
+        expect("missing_gen", rc == 2 and "lifted output not found" in out, f"rc={rc} out={out}")
+
+        # 3. Missing generated header.
+        d = fresh("missing_header")
+        (d / "gen" / "recomp_symbols.h").unlink()
+        rc, out = _run_check(d / "semantic_symbols.toml", d / "gen", d / "lift_report.txt")
+        expect("missing_header", rc == 2 and "recomp_symbols.h" in out, f"rc={rc} out={out}")
+
+        # 4. Missing generated table source.
+        d = fresh("missing_source")
+        (d / "gen" / "recomp_symbols.c").unlink()
+        rc, out = _run_check(d / "semantic_symbols.toml", d / "gen", d / "lift_report.txt")
+        expect("missing_source", rc == 2 and "recomp_symbols.c" in out, f"rc={rc} out={out}")
+
+        # 5. Stale generated header macro (linear address mismatch).
+        d = fresh("stale_header")
+        hp = d / "gen" / "recomp_symbols.h"
+        htxt = hp.read_text(encoding="utf-8")
+        hp.write_text(htxt.replace(
+            "#define SIMEARTH_SYM_MZ_ENTRY_LINEAR 0x2A0EFu",
+            "#define SIMEARTH_SYM_MZ_ENTRY_LINEAR 0x2A0F0u"), encoding="utf-8")
+        rc, out = _run_check(d / "semantic_symbols.toml", d / "gen", d / "lift_report.txt")
+        expect("stale_header", rc == 1 and "SIMEARTH_SYM_MZ_ENTRY_LINEAR" in out,
+               f"rc={rc} out={out}")
+
+        # 6. Stale generated symbol table row (size mismatch).
+        d = fresh("stale_source_size")
+        sp = d / "gen" / "recomp_symbols.c"
+        stxt = sp.read_text(encoding="utf-8")
+        old_row = ('    { "mz_entry", "mz_entry", RECOMP_SYM_MODULE_STARTUP, '
+                   'RECOMP_SYMBOL_FUNCTION, 1u, 1u, "entry", "fn_2A0EF", NULL, '
+                   '0x2A0EFu, 0x187u, 0x29D9u, 0x035Fu, (-1) },')
+        new_row = old_row.replace("0x187u", "0x188u")
+        expect("stale_source_size_setup", old_row in stxt, "synthetic row not found")
+        sp.write_text(stxt.replace(old_row, new_row), encoding="utf-8")
+        rc, out = _run_check(d / "semantic_symbols.toml", d / "gen", d / "lift_report.txt")
+        expect("stale_source_size",
+               rc == 1 and "mz_entry" in out and "'size'" in out, f"rc={rc} out={out}")
+
+        # 7. Generated table row module mismatch.
+        d = fresh("stale_source_module")
+        sp = d / "gen" / "recomp_symbols.c"
+        stxt = sp.read_text(encoding="utf-8")
+        new_row = old_row.replace("RECOMP_SYM_MODULE_STARTUP", "RECOMP_SYM_MODULE_COUNT", 1)
+        sp.write_text(stxt.replace(old_row, new_row), encoding="utf-8")
+        rc, out = _run_check(d / "semantic_symbols.toml", d / "gen", d / "lift_report.txt")
+        expect("stale_source_module",
+               rc == 1 and "mz_entry" in out and "'module'" in out, f"rc={rc} out={out}")
+
+        # 8. Stale catalog (metadata no longer matches generated table).
+        d = fresh("stale_catalog")
+        cp = d / "semantic_symbols.toml"
+        ctext = cp.read_text(encoding="utf-8")
+        cp.write_text(ctext.replace('name = "mz_entry"', 'name = "mz_entry_renamed"', 1),
+                      encoding="utf-8")
+        rc, out = _run_check(cp, d / "gen", d / "lift_report.txt")
+        expect("stale_catalog",
+               rc == 1 and "mz_entry" in out and "'name'" in out, f"rc={rc} out={out}")
+
+        # 9. Required runtime-referenced symbol unresolved after id rename.
+        d = fresh("runtime_ref_drift")
+        cp = d / "semantic_symbols.toml"
+        ctext = cp.read_text(encoding="utf-8")
+        cp.write_text(ctext.replace("id = \"copyprotect_answer_compare\"",
+                                    "id = \"copyprotect_answer_compare_x\""),
+                      encoding="utf-8")
+        try:
+            plan2 = symbol_metadata.load_and_plan(cp, root=ROOT)
+            symbol_metadata.write_plan_metadata(plan2, d / "gen")
+        except symbol_metadata.MetadataError as exc:
+            expect("runtime_ref_drift_setup", False, str(exc))
+        else:
+            rc, out = _run_check(cp, d / "gen", d / "lift_report.txt")
+            expect("runtime_ref_drift",
+                   rc == 1 and "SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME" in out,
+                   f"rc={rc} out={out}")
+
+    if failures:
+        print(f"check_symbols selftest: FAILED ({len(failures)}/{cases})", file=sys.stderr)
+        for f in failures:
+            print(f"  ERROR: {f}", file=sys.stderr)
+        return 1
+    print(f"check_symbols selftest: ok, {cases} cases")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(
         description="Validate analysis/semantic_symbols.toml against generated lift output."
@@ -493,12 +1065,29 @@ def main(argv: list[str]) -> int:
         help=f"lift report path (default: {DEFAULT_REPORT.relative_to(ROOT)})",
     )
     ap.add_argument("--quiet", action="store_true", help="print only errors")
+    ap.add_argument(
+        "--selftest",
+        action="store_true",
+        help="run game-free synthetic positive/negative metadata drift checks",
+    )
     args = ap.parse_args(argv)
+    if args.selftest:
+        return run_selftest()
 
     catalog = load_catalog(args.catalog)
     dispatch = parse_dispatch(args.gen)
     report = parse_lift_report(args.report)
     errors, stats = check_catalog(catalog, dispatch, report, ROOT)
+
+    if not errors:
+        try:
+            plan = symbol_metadata.build_plan(catalog, root=ROOT)
+        except symbol_metadata.MetadataError as exc:
+            errors.extend(f"catalog metadata: {msg}" for msg in exc.errors)
+        else:
+            meta_errors, meta_stats = check_generated_metadata(args.gen, plan, ROOT)
+            errors.extend(meta_errors)
+            stats.update(meta_stats)
 
     if errors:
         print(f"check_symbols: FAILED ({len(errors)} error(s))", file=sys.stderr)
@@ -525,6 +1114,12 @@ def main(argv: list[str]) -> int:
             f"{stats['sizes_checked']} lift_report sizes checked; "
             f"{stats['thunks_checked']}/78 overlay thunks checked; "
             f"{stats['host_hooks']} host hook symbols found"
+        )
+        print(
+            f"  metadata: {stats['metadata_symbols']} generated symbols in "
+            f"{stats['metadata_modules']} modules (recomp_symbols.h/.c); "
+            f"{stats['runtime_symbol_refs']} runtime SIMEARTH_SYM_* references resolved; "
+            f"{stats['required_runtime_refs']} required runtime refs"
         )
     return 0
 

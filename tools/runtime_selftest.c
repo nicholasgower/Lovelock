@@ -29,6 +29,7 @@
 #include "recomp/runtime16.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/bios_font.h"
+#include "recomp_symbols.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -447,7 +448,10 @@ static void test_lowmem_and_bda(void)
 {
     uint8_t v = 0;
 
-    CHECK(g_cpu.cs == 0x29D9 && g_cpu.ip == 0x035F);
+    CHECK(SIMEARTH_SYM_MZ_ENTRY_SEGMENT == 0x29D9u &&
+          SIMEARTH_SYM_MZ_ENTRY_OFFSET == 0x035Fu);
+    CHECK(g_cpu.cs == SIMEARTH_SYM_MZ_ENTRY_SEGMENT &&
+          g_cpu.ip == SIMEARTH_SYM_MZ_ENTRY_OFFSET);
     CHECK(g_cpu.ss == 0x5E8D && g_cpu.sp == 0x1400);
     CHECK(g_cpu.ds == 0xFFF0 && g_cpu.es == 0xFFF0);
     CHECK(g_mem[0xFFF00] == 0xCD && g_mem[0xFFF01] == 0x20);
@@ -1775,6 +1779,88 @@ static void test_int10_video_and_ports(void)
     int10_set_mode(0x10);
 }
 
+static void test_symbol_metadata_and_copyprotect(void)
+{
+    const RecompSymbol *s;
+    const RecompSymbolModule *mod;
+    const uint16_t ss = 0x7000, sp = 0x1000, bp = 0x1200;
+    const uint16_t buf_seg = 0x7100, buf_off = 0x0300;
+
+    /* Generated constants keep the runtime's curated hard-coded values. */
+    CHECK(SIMEARTH_SYM_MZ_ENTRY_LINEAR == 0x2A0EFu);
+    CHECK(SIMEARTH_SYM_MZ_ENTRY_SEGMENT == 0x29D9u);
+    CHECK(SIMEARTH_SYM_MZ_ENTRY_OFFSET == 0x035Fu);
+    CHECK(SIMEARTH_SYM_MZ_ENTRY_SIZE == 0x187u);
+    CHECK(SIMEARTH_SYM_COPYPROTECT_QUESTION_BUILDER_SEGMENT == 0x1676u);
+    CHECK(strcmp(SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME, "fn_261CC") == 0);
+    CHECK(SIMEARTH_SYM_OVERLAY_DESCRIPTOR_COUNT_SEGMENT == 0x29D9u);
+    CHECK(SIMEARTH_SYM_OVERLAY_DESCRIPTOR_COUNT_OFFSET == 0x089Eu);
+    CHECK(SIMEARTH_SYM_OVERLAY_DESCRIPTOR_TABLE_SEGMENT == 0x29D9u);
+    CHECK(SIMEARTH_SYM_OVERLAY_DESCRIPTOR_TABLE_OFFSET == 0x08A2u);
+    CHECK(SIMEARTH_SYM_OVERLAY_DESCRIPTOR_TABLE_LINEAR == 0x2A632u);
+
+    /* Generated metadata lookup API (linear, seg:off, overlay, id, module). */
+    s = recomp_symbol_lookup_linear(SIMEARTH_SYM_MZ_ENTRY_LINEAR);
+    CHECK(s != NULL && strcmp(s->id, "mz_entry") == 0);
+    CHECK(s != NULL && s->has_size && s->size == SIMEARTH_SYM_MZ_ENTRY_SIZE);
+    CHECK(s != NULL && s->section == RECOMP_SYMBOL_FUNCTION && s->overlay == -1);
+    CHECK(s != NULL && recomp_symbol_module_name(s->module) != NULL &&
+          strcmp(recomp_symbol_module_name(s->module), "startup") == 0);
+    s = recomp_symbol_lookup_seg_off(SIMEARTH_SYM_OVERLAY_DESCRIPTOR_TABLE_SEGMENT,
+                                     SIMEARTH_SYM_OVERLAY_DESCRIPTOR_TABLE_OFFSET);
+    CHECK(s != NULL && strcmp(s->id, "overlay_descriptor_table") == 0 &&
+          s->linear == SIMEARTH_SYM_OVERLAY_DESCRIPTOR_TABLE_LINEAR);
+    s = recomp_symbol_lookup_overlay(11, 0x2D490u);
+    CHECK(s != NULL && strcmp(s->id, "video_map_default_2d490") == 0 &&
+          s->overlay_name != NULL && strcmp(s->overlay_name, "MAP.OVL") == 0);
+    s = recomp_symbol_lookup_id("copyprotect_answer_compare");
+    CHECK(s != NULL && s->lifted_name != NULL &&
+          strcmp(s->lifted_name,
+                 SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME) == 0);
+    mod = recomp_symbol_module_lookup("newplanet_ui");
+    CHECK(mod != NULL && strcmp(mod->id, "newplanet_ui") == 0 &&
+          mod->title != NULL && mod->title[0] != '\0');
+    CHECK(recomp_symbol_lookup_linear(0x123456u) == NULL);
+    CHECK(recomp_symbol_module_at(9999u) == NULL);
+
+    /* Copy-protection autofill still triggers only for caller segment
+       fn_1676C and lifted name fn_261CC (now referenced via generated
+       constants instead of literals). */
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    reset_dispatch();
+    for (int i = 0; i < 16; i++) mem_write8(&g_cpu, buf_seg, (uint16_t)(buf_off + i), 0);
+    mem_write16(&g_cpu, ss, (uint16_t)(sp + 0), 0xFFFF);
+    mem_write16(&g_cpu, ss, (uint16_t)(sp + 2),
+                SIMEARTH_SYM_COPYPROTECT_QUESTION_BUILDER_SEGMENT);
+    mem_write16(&g_cpu, ss, (uint16_t)(sp + 4), buf_off);
+    mem_write16(&g_cpu, ss, (uint16_t)(sp + 6), buf_seg);
+    mem_write16(&g_cpu, ss, (uint16_t)(bp - 6), 0); /* Venus row */
+    mem_write16(&g_cpu, ss, (uint16_t)(bp - 4), 2); /* Mars column -> "687" */
+    g_cpu.ss = ss; g_cpu.sp = sp; g_cpu.bp = bp;
+    g_cpu.cs = 0x2444; g_cpu.ip = 0x1D8C;
+    g_cpu.ds = 0x2000; g_cpu.es = 0x2000;
+    g_cpu.flags = 0x0002; g_cpu.halted = 0;
+    recomp_enter(SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME);
+    CHECK(get_u8(buf_seg, buf_off) == '6');
+    CHECK(get_u8(buf_seg, (uint16_t)(buf_off + 1)) == '8');
+    CHECK(get_u8(buf_seg, (uint16_t)(buf_off + 2)) == '7');
+    CHECK(get_u8(buf_seg, (uint16_t)(buf_off + 3)) == 0);
+
+    for (int i = 0; i < 16; i++) mem_write8(&g_cpu, buf_seg, (uint16_t)(buf_off + i), 0);
+    mem_write16(&g_cpu, ss, (uint16_t)(sp + 2),
+                (uint16_t)(SIMEARTH_SYM_COPYPROTECT_QUESTION_BUILDER_SEGMENT + 1));
+    recomp_enter(SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME);
+    CHECK(get_u8(buf_seg, buf_off) == 0); /* wrong caller segment: no fill */
+
+    mem_write16(&g_cpu, ss, (uint16_t)(sp + 2),
+                SIMEARTH_SYM_COPYPROTECT_QUESTION_BUILDER_SEGMENT);
+    recomp_enter("fn_other");
+    CHECK(get_u8(buf_seg, buf_off) == 0); /* wrong lifted function name: no fill */
+}
+
 int main(void)
 {
     const char *mz_path = "selftest.rom";
@@ -1803,6 +1889,7 @@ int main(void)
     test_timer_irq_catchup();
     test_pit_and_ports();
     test_int10_video_and_ports();
+    test_symbol_metadata_and_copyprotect();
 
     {
         const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");

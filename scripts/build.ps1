@@ -23,6 +23,10 @@ New-Item -ItemType Directory -Force build\obj, work | Out-Null
 $srcs = @("src\main.c", "src\recomp\cpu.c", "src\recomp\runtime16.c", "src\recomp\video.c", "src\recomp\audio.c")
 $gen = Get-ChildItem "src\recomp\gen\recomp_*.c" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
 if (-not $gen) { Write-Output "no generated sources in src\recomp\gen; run py -3.14 tools\lift_simearth.py"; exit 1 }
+if (-not (Test-Path "src\recomp\gen\recomp_symbols.h") -or -not (Test-Path "src\recomp\gen\recomp_symbols.c")) {
+    Write-Output "no generated symbol metadata (src\recomp\gen\recomp_symbols.h/.c); run py -3.14 tools\lift_simearth.py"
+    exit 1
+}
 $srcs += $gen
 $opt = if ($Release) { "/O2" } else { "/Od" }
 $opts = "/nologo /std:c11 /DRECOMP_MEM_HOOK /DRECOMP_TRACE /DRECOMP_IRQ $opt /W0 /wd4244 /wd4267 /wd4101 /wd4102 /wd4018 /wd4013 /wd4146 /wd4996 /I src /I src\recomp /I src\recomp\gen"

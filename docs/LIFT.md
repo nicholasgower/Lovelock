@@ -23,9 +23,17 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   `recomp_dispatch.c`, `recomp_all.h` (21 chunk files + dispatch, about 20 MB
   of C text).  Unresolved far/near stub prototypes are also emitted in
   `recomp_all.h` so strict C11 compilers (gcc) accept the generated code.
+- `recomp_symbols.h` / `recomp_symbols.c`: deterministic symbol metadata
+  validated from `analysis/semantic_symbols.toml` against the lift (stable
+  `SIMEARTH_SYM_*` constants, module/symbol tables and linear/seg:off/overlay/
+  id/module lookup helpers).  `recomp_all.h` includes the header and the
+  generated source compiles with the `recomp_*.c` glob.  The catalog is
+  validated before any generated output is written; invalid/stale entries fail
+  the lift with clear errors (override the catalog with `--catalog PATH`).
 - Current stats (`analysis/lift_report.txt`): overlays parsed: 29 (from 30
   descriptor slots), thunks: 78; lifted functions: 1,252 resident + 299
-  overlay = 1,551 (21 chunks); 5 unresolved dynamic far stubs; 0 lift errors.
+  overlay = 1,551 (21 chunks); symbol metadata: 120 symbols (88 functions + 32
+  data) in 10 modules; 5 unresolved dynamic far stubs; 0 lift errors.
   This includes the Sound Mode C/T ISRs and the Windows -> Globe callback /
   jump-table seeds (`2812B`, `27DA7`, `0E086`, plus `0E1B5` via closure).
 

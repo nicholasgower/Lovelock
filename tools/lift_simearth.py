@@ -7,8 +7,14 @@ Run from anywhere with the Python that has capstone (py -3.14):
 
 The output goes to src/recomp/gen/ (gitignored):
   recomp_all.h        declarations + SEG_<XXXX> constants
+  recomp_symbols.h    validated catalog constants + symbol lookup API
+  recomp_symbols.c    symbol/module metadata tables + lookup helpers
   recomp_*.c          lifted function bodies (chunked)
   recomp_dispatch.c   resident + overlay dispatch tables and miss logger
+
+The curated catalog analysis/semantic_symbols.toml is validated against the
+lift and emitted as generated symbol metadata under src/recomp/gen/
+(recomp_symbols.h/.c); generated output stays deterministic and gitignored.
 
 SimEarth's overlays are custom "*.OVL" sections (GR/GLOBE/MAP/SIM).  Their
 descriptor table lives in resident segment 0x29D9; the overlay manager normally
@@ -33,6 +39,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+TOOLS_DIR = ROOT / "tools"
+if str(TOOLS_DIR) not in sys.path:
+    sys.path.insert(0, str(TOOLS_DIR))
+import symbol_metadata  # noqa: E402
 
 
 def _pcrecomp_home() -> Path:
@@ -617,7 +627,17 @@ def main():
         r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"))
     ap.add_argument("--out", default=str(ROOT / "src" / "recomp" / "gen"))
     ap.add_argument("--report", default=str(ROOT / "analysis" / "lift_report.txt"))
+    ap.add_argument("--catalog", default=str(ROOT / "analysis" / "semantic_symbols.toml"),
+                    help="curated semantic symbol catalog TOML emitted as recomp_symbols.h/.c")
     args = ap.parse_args()
+
+    try:
+        symbol_plan = symbol_metadata.load_and_plan(Path(args.catalog), root=ROOT)
+    except symbol_metadata.MetadataError as exc:
+        print("lift: symbol metadata error:", file=sys.stderr)
+        for msg in exc.errors:
+            print(f"  ERROR: {msg}", file=sys.stderr)
+        return 1
 
     game_dir = Path(args.game_dir)
     exe_path = game_dir / "SIMEARTH.EXE"
@@ -781,6 +801,29 @@ def main():
         names.add(ent.name)
     stubs = sorted(c for c in all_calls if c not in names)
 
+    # Validate the curated semantic catalog against the in-memory lift before
+    # writing any generated output (including recomp_symbols.h/.c).
+    resident_info = {
+        s: (ent.end, ent.cs, ent.name) for s, ent in resident.items()
+    }
+    overlay_info = {}
+    for ovl in overlays:
+        idx = ovl["idx"]
+        overlay_info[idx] = {
+            "name": ovl["name"],
+            "entries": {
+                es: (ent.cs, ent.name)
+                for es, ent in overlay_entries.get(idx, {}).items()
+            },
+        }
+    sym_errors = symbol_metadata.validate_against_lift(
+        symbol_plan, resident_info, overlay_info)
+    if sym_errors:
+        print("lift: symbol metadata validation failed:", file=sys.stderr)
+        for msg in sym_errors:
+            print(f"  ERROR: {msg}", file=sys.stderr)
+        return 1
+
     # Write chunks.
     for old in out_dir.glob("recomp_*.c"):
         old.unlink()
@@ -790,13 +833,14 @@ def main():
             f.write('#include "recomp_all.h"\n\n')
             f.write("\n\n".join(bodies[i:i + CHUNK]) + "\n")
         nchunks += 1
+    symbol_metadata.write_plan_metadata(symbol_plan, out_dir)
 
     # Header.
     segs_used = {e.cs for e in resident.values()} | {
         e.cs for ovl, ents, sb, se in overlay_meta for e in ents.values()}
     with open(out_dir / "recomp_all.h", "w", encoding="utf-8") as f:
         f.write("#ifndef RECOMP_ALL_H\n#define RECOMP_ALL_H\n")
-        f.write('#include "../cpu.h"\n#include "../runtime16.h"\n\n')
+        f.write('#include "../cpu.h"\n#include "../runtime16.h"\n#include "recomp_symbols.h"\n\n')
         for sg in sorted(segs_used):
             f.write(f"#define SEG_{sg:04X} 0x{sg:04X}\n")
         f.write("\n")
@@ -921,6 +965,10 @@ void dispatch_far(CPU *cpu, unsigned seg, unsigned off) {
                 f.write(f"void {s}(CPU *cpu) {{ cpu->sp += 2; }}   /* unresolved near stub */\n")
 
     log.write(f"lifted resident={n_res_lifted} overlay={n_ovl_lifted} total={n_res_lifted+n_ovl_lifted}\n")
+    log.write(f"symbols: {len(symbol_plan['symbols'])} "
+              f"({symbol_plan['counts']['functions']} functions + "
+              f"{symbol_plan['counts']['data']} data) in "
+              f"{len(symbol_plan['modules'])} modules -> recomp_symbols.h/.c\n")
     log.write(f"chunks={nchunks} overrides(thunks)={len(overrides)} unresolved_stubs={len(stubs)} "
               f"lift_errors={len(lift_errors)}\n")
     for e in lift_errors:
