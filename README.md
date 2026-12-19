@@ -219,7 +219,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
-| `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `SimEarthRecomp/host.ini`; never `SIMEARTH.CFG` or game dir) |
+| `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `SimEarthRecomp/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |

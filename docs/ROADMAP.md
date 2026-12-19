@@ -124,7 +124,7 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   records/40,987 bytes (with chunk63..83 mirror, sea-level formula/displayed-copy
   and range-relation checks); `check_symbols.py --selftest` 24 drift cases;
   `check_docs.py` (+ `--selftest`) current-state docs/test-count drift checks;
-  `enhancements_test.py` 17 cases; `host_options_test.py` 48 headless + 58
+  `enhancements_test.py` 17 cases; `host_options_test.py` 50 headless + 58
   real-window cases; `audio_test.py` 18 live + 87 offline cases;
   `error_config_test.py` 72 cases; `save_backup_test.py` 7 cases;
   `mode_test.py` default + `--substitute` E/V/e/M/m/H/T/2/C/L cases;

@@ -217,8 +217,9 @@ not been pushed/publicized).
   `SIMEARTH_TICK_BUDGET` (loop-poll budget override, default 8192),
   `SIMEARTH_WATCHDOG`, `SIMEARTH_TRACE`, `SIMEARTH_MEMDUMP`.
 - Host-only QOL (`docs/QOL.md`, `tools/host_options_test.py`): separate
-  read-only host prefs file (`SIMEARTH_PREFS`/`--prefs`, never `SIMEARTH.CFG`
-  or game dir), `--help`/`--version`, `--scale 1|2|3|fit`,
+  generated-on-first-run host prefs file (`SIMEARTH_PREFS`/`--prefs`, never
+  `SIMEARTH.CFG` or game dir; missing resolved file gets a default commented
+  template, existing file untouched), `--help`/`--version`, `--scale 1|2|3|fit`,
   `--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen, F12
   `work/screenshot_NNN.bmp`, focus-loss key/mouse release, and forwarding of
   `--volume`/`--mute`/`--save-backups` to `SIMEARTH_VOLUME`/`SIMEARTH_MUTE`/
@@ -282,7 +283,7 @@ not been pushed/publicized).
   metadata/copy-protection + keymap + SMC + tail-jump trampoline, dynamic
   stack INT thunks + opt-in enhancement layer hooks/overrides/audio.pcm, MSVC
   cl + MSYS2 gcc, game-free);
-  enhancements_test 17 cases; host_options_test 48 headless + 58 with
+  enhancements_test 17 cases; host_options_test 50 headless + 58 with
   `--window` on Win32 GDI and SDL2 builds (including real-window keymap,
   mute-focus and guest-trace cases; default window inert); real_mouse_smoke
   and real_window_smoke 5/5 on both builds; error_config_test 72 cases;

@@ -134,7 +134,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
   cases on both builds; default and `SIMEARTH_ENHANCE=guest-trace` smoke runs
   pass with 19 `[ENH]` lines when enabled and zero when off; existing
-  `host_options_test.py` 48/48 headless and 58/58 `--window` cases pass on
+  `host_options_test.py` 50/50 headless and 58/58 `--window` cases pass on
   both Win32 GDI and SDL2 builds including real-window `--keymap`/prefs remap,
   `mute-focus` real focus-loss/gain state preservation (`saved=0/1`) and
   `guest-trace` real boot/Enter/summary.
@@ -165,7 +165,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `run_runtime_selftest.py` (759 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
-  (48 headless + 58 with `--window` on both builds, including real-window
+  (50 headless + 58 with `--window` on both builds, including real-window
   keymap/remap, mute-focus and guest-trace), `conformance.py` (5 DOSBox
   scenarios, issues none, static chrome 99.89-100.00% vs 98% gate),
   `audit_repo.py`.  pcrecomp `cpu_selftest` 217/217 and difftest16 146/146.

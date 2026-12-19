@@ -248,6 +248,83 @@ static void host_default_prefs_path(char *out, size_t outsz)
     /* No safe per-user location: read no prefs rather than touching cwd/game. */
 }
 
+/* Create a missing prefs file (and its parent folder) with a valid default
+ * template.  Generation is best-effort: an unwritable location must not stop
+ * the game from booting, and an existing file is never overwritten. */
+static const char host_default_prefs_text[] =
+    "# SimEarthRecomp host preferences (generated with default settings)\n"
+    "# Separate from SIMEARTH.CFG; edit by hand.  Values below are commented\n"
+    "# out so this default file keeps the built-in behavior unchanged.\n"
+    "\n"
+    "# scale = fit            # 1 | 2 | 3 | fit (omit for auto: 2x if it fits, else 1x)\n"
+    "# fullscreen = false     # true/false, on/off, 1/0\n"
+    "\n"
+    "# volume = 70            # 0..100 -> SIMEARTH_VOLUME\n"
+    "# mute = off             # -> SIMEARTH_MUTE\n"
+    "# save_backups = on      # -> SIMEARTH_SAVE_BACKUPS\n"
+    "# enhance = guest-trace # comma-separated features (docs/ENHANCEMENTS.md)\n"
+    "\n"
+    "# game_dir = C:\\path\\to\\SimEarth  # used when --game-dir/SIMEARTH_DIR unset\n"
+    "# keymap = C:\\path\\to\\keys.map    # optional host key remap file\n";
+
+static int host_mkdir_p(const char *path)
+{
+    if (!path || !*path) return 0;
+    char tmp[1024];
+    size_t n = strlen(path);
+    if (n >= sizeof tmp) return -1;
+    memcpy(tmp, path, n + 1);
+    while (n > 1 && (tmp[n - 1] == '/' || tmp[n - 1] == '\\'))
+        tmp[--n] = '\0';
+    for (size_t i = 1; i < n; i++) {
+        if (tmp[i] != '/' && tmp[i] != '\\') continue;
+#ifdef _WIN32
+        if (i == 2 && tmp[1] == ':') continue;   /* drive root C:\ */
+        if (i == 1 && tmp[0] == '\\' && tmp[1] == '\\') continue; /* UNC */
+#endif
+        char save = tmp[i];
+        tmp[i] = '\0';
+#ifdef _WIN32
+        int rc = _mkdir(tmp);
+#else
+        int rc = mkdir(tmp, 0777);
+#endif
+        tmp[i] = save;
+        if (rc != 0 && errno != EEXIST) return -1;
+    }
+#ifdef _WIN32
+    int rc = _mkdir(tmp);
+#else
+    int rc = mkdir(tmp, 0777);
+#endif
+    return (rc == 0 || errno == EEXIST) ? 0 : -1;
+}
+
+static void host_write_default_prefs(const char *path)
+{
+    if (!path || !*path) return;
+    errno = 0;
+    FILE *f = fopen(path, "rb");
+    if (f) {
+        fclose(f);
+        return;
+    }
+    if (errno != ENOENT && errno != ENOTDIR) return;
+    char parent[1024];
+    snprintf(parent, sizeof parent, "%s", path);
+    char *sep = NULL;
+    for (char *p = parent; *p; p++)
+        if (*p == '/' || *p == '\\') sep = p;
+    if (sep && sep != parent) {
+        *sep = '\0';
+        (void)host_mkdir_p(parent);
+    }
+    f = fopen(path, "wb");
+    if (!f) return;
+    fputs(host_default_prefs_text, f);
+    fclose(f);
+}
+
 static int host_prefs_load(const char *path, struct HostPrefs *p)
 {
     if (!path || !*path) return 0;
@@ -406,8 +483,9 @@ static void host_print_help(void)
         "                          SIMEARTH_KEYMAP and prefs keymap; lines are\n"
         "                          host_key = guest_AX, e.g. A = 1C0D)\n"
         "  --prefs FILE            host prefs file (default: SIMEARTH_PREFS or\n"
-        "                          per-user SimEarthRecomp/host.ini; never\n"
-        "                          SIMEARTH.CFG or the game directory)\n"
+        "                          per-user SimEarthRecomp/host.ini; a missing\n"
+        "                          file is generated with default settings;\n"
+        "                          never SIMEARTH.CFG or the game directory)\n"
         "\n"
         "Host resources (opt-in, default off; see docs/VIDEO.md):\n"
         "  --substitute-resources / --no-substitute-resources\n"
@@ -2169,6 +2247,7 @@ int main(int argc, char **argv)
     prefs.scale_mode = HOST_SCALE_AUTO;
     prefs.volume = prefs.mute = prefs.save_backups = -1;
     prefs.enhance[0] = '\0';
+    host_write_default_prefs(prefs_path);
     if (host_prefs_load(prefs_path, &prefs) != 0) return 2;
 
     /* Strict CLI pass: invalid options/values fail clearly before boot. */

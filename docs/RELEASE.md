@@ -128,7 +128,7 @@ checkout and user-supplied game directory:
    selftest), `test_lift_tables.py`, `run_video_selftest.py` (176 checks),
    `run_runtime_selftest.py` (759 game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
-   `host_options_test.py` (48 headless CLI/prefs/env/keymap cases),
+   `host_options_test.py` (50 headless CLI/prefs/env/keymap cases),
    `audio_test.py` (18 live cases + 87 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
    `save_backup_test.py` (7 cases), and `playtest.py` (32 scenarios).
@@ -261,7 +261,7 @@ nothing; `--verbose` lists the tracked files during a dry run.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, `test_lift_tables.py`, 176 video selftest
       checks, 759 runtime selftest checks, 17 `enhancements_test.py` cases,
-      48 headless `host_options_test.py` cases, 18 live/87 offline
+      50 headless `host_options_test.py` cases, 18 live/87 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
       7 `save_backup_test.py` cases, 32-scenario `playtest.py`).
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --desktop-tests` passes on

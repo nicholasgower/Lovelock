@@ -57,7 +57,7 @@ Latest results:
 | Mode tests | default `tools/mode_test.py`: E/V render clean, e/M/m/H blank with known missing-resource warnings (x7 for M/m/H), T/2 abort at font loader with exit 0, invalid C/L exit 1; `tools/mode_test.py --substitute` (runtime `--substitute-resources` private-temp fallback): E/V/e/M/m/H/T/2 all render nonblank frames (Tandy mode 09h 16 colours at 320x200, mode 13h 20 colours/nonblank linear at 320x200) with 0 unhandled ports and 0 dispatch misses, no font/tile aborts and no placeholder files left in temp game dirs |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
-| Host options (`tools/host_options_test.py`) | 48/48 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
+| Host options (`tools/host_options_test.py`) | 50/50 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Docs drift (`tools/check_docs.py`) | game-free current-state docs/test-count markers match source-of-truth inputs (lift report, catalog, playtest registry, save-format table, version); `--selftest` negative cases pass |
 | Conformance (`tools/conformance.py`) | all 5 scenarios captured, recomp logs `issues=none`; static chrome 99.89?100.00% (3 scenarios 100%, tab_click cursor 99.90%, new_planet year digits 99.89%), gated at `--min-chrome` 98%; whole-frame exact ~72.6?99.8% (randomized map excluded) |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
@@ -992,7 +992,7 @@ Notes and limits from this Linux/WSLg follow-up:
 `tools/host_options_test.py` verifies the host CLI/prefs layer described in
 `docs/QOL.md` without changing guest code or `SIMEARTH.CFG`:
 
-- Headless/CLI (48 cases, no desktop needed): `--help`/`-h` and
+- Headless/CLI (50 cases, no desktop needed): `--help`/`-h` and
   `--version`/`-V` exit 0 without game files or booting; invalid
   `--scale`/`--volume`/`--keymap`/unknown/missing values and malformed host
   prefs exit 2 with a clear message before boot; existing
@@ -1002,7 +1002,9 @@ Notes and limits from this Linux/WSLg follow-up:
   dispatch misses, CLI `--volume/--mute/--save-backups` forwarding to
   `SIMEARTH_VOLUME`/`SIMEARTH_MUTE`/`SIMEARTH_SAVE_BACKUPS`, prefs parsing,
   CLI > environment > prefs precedence, `--prefs` overriding `SIMEARTH_PREFS`,
-  and read-only prefs `game_dir` fallback.  Keymap cases cover valid map
+  and prefs `game_dir` fallback; a missing resolved prefs file is generated
+  with a default commented template (nested parent folders created, valid
+  prefs syntax, existing content preserved).  Keymap cases cover valid map
   loading/comments/mixed scan names, `[HOST] keymap=... entries=N` trace,
   default `- entries=0`, prefs/env/CLI precedence, missing file and invalid
   line diagnostics exiting 2 before boot, and scripted hex-AX delivery
@@ -1039,7 +1041,7 @@ Notes and limits from this Linux/WSLg follow-up:
   additionally asserts zero `[ENH]` lines.
 
 Results in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2):
-`host_options_test.py` 48/48 headless and 58/58 with `--window` on both
+`host_options_test.py` 50/50 headless and 58/58 with `--window` on both
 builds; `enhancements_test.py` 17/17 on both builds; `real_mouse_smoke.py`
 passes on both builds; `real_window_smoke.py` 5/5 on both builds (25.9 s GDI /
 26.3 s SDL2, 0 failures/misses); `smoke_test.py` passes on both builds (0
@@ -1142,7 +1144,7 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   colours) with zero `[ENH]` lines; with `SIMEARTH_ENHANCE=guest-trace` +
   `SIMEARTH_ENHANCE_TRACE=1` also `SMOKE OK` with `[ENH] guest`/`[ENH] fire`
   lines and no errors.
-- `py -3.14 tools\host_options_test.py`: 48/48 headless and 58/58 with
+- `py -3.14 tools\host_options_test.py`: 50/50 headless and 58/58 with
   `--window` pass on both builds (default-off focus/key/mouse release path
   plus real-window `--keymap`/prefs remap, `mute-focus` and `guest-trace`
   cases).

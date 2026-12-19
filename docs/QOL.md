@@ -70,15 +70,18 @@ unset, while an explicitly given empty `--keymap` value fails.
 
 ## Host prefs file
 
-Read-only, optional `key = value` text file (never written automatically):
+Optional `key = value` text file:
 
 - Windows default: `%APPDATA%\SimEarthRecomp\host.ini` (fallback
   `%USERPROFILE%\.config\simearth-recomp\host.ini`)
 - Linux/Unix default: `$XDG_CONFIG_HOME/simearth-recomp/host.ini` or
   `$HOME/.config/simearth-recomp/host.ini`
 - Override with `SIMEARTH_PREFS=PATH` or `--prefs PATH`; an empty
-  `SIMEARTH_PREFS` disables prefs loading.  A missing file is ignored; a
-  present file with an unknown key or bad value fails with
+  `SIMEARTH_PREFS` disables prefs loading.  If the resolved file does not
+  exist at startup, a default commented template is generated there (creating
+  missing parent folders as needed); an existing file is never overwritten.
+  Generation is best-effort and never prevents booting if the location is
+  unwritable.  A present file with an unknown key or bad value fails with
   `error: <path>:<line>: ...` and exits 2 before booting.
 - Never `SIMEARTH.CFG` and never placed in the game directory.
 
@@ -97,10 +100,11 @@ keymap = C:\path\to\keys.map     # optional host key remap file (see below)
 ```
 
 Blank lines and `#`/`;` comments are ignored; UTF-8 BOM, CRLF/LF and optional
-single/double quotes around values are handled.  `game_dir` is a safe read-only
-fallback; this batch does **not** auto-save `last game dir` or window geometry
-into the prefs file (edit it by hand, or add automation later with explicit
-opt-in).
+single/double quotes around values are handled.  The generated default file
+contains the supported keys commented out, so a first run still uses the
+built-in defaults unchanged.  `game_dir` is a safe fallback; this layer does
+**not** auto-save `last game dir` or window geometry into the prefs file
+(edit it by hand, or add automation later with explicit opt-in).
 
 ## Keyboard layout handling and host key remapping
 
@@ -269,7 +273,9 @@ PNG output is not implemented (the existing snapshot API is BMP).
 invalid CLI/prefs values exit nonzero before boot; default headless behavior
 (scale auto, windowed, env unset, smoke boot); prefs parsing and CLI > env >
 prefs precedence; env forwarding of all three SIMEARTH_* preferences;
-`SIMEARTH_PREFS`/`--prefs` override; read-only prefs `game_dir` fallback;
+`SIMEARTH_PREFS`/`--prefs` override; prefs `game_dir` fallback; missing prefs
+generation on first run (nested parent creation, commented defaults parse
+cleanly, existing files not overwritten);
 keymap `--keymap`/`SIMEARTH_KEYMAP`/prefs precedence, valid map loading,
 invalid/missing map rejection before boot, and scripted hex-AX delivery
 remaining unaffected by a host keymap.  Pure host scan/Unicode-CP437/remap
@@ -286,7 +292,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
-builds): `host_options_test.py` 48/48 headless cases + 58/58 with `--window`
+builds): `host_options_test.py` 50/50 headless cases + 58/58 with `--window`
 on both builds; `runtime_selftest.py` 759 checks (including keymap, SMC,
 tail-trampoline and optional enhancement hook/override checks);
 `enhancements_test.py` 17/17 cases;

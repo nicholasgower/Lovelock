@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Default host prefs on first run:** when the resolved host prefs file
+  (`--prefs`, `SIMEARTH_PREFS`, or the per-user `host.ini`) does not exist, the
+  host creates missing parent folders and writes a default commented template
+  with the supported settings; existing files are never overwritten and
+  generation is best-effort.  `host_options_test.py` adds first-run template
+  and no-overwrite checks (50 headless cases).
+
 - **Semantic save-chunk classification (Phase 6.1):** expanded
   `analysis/semantic_symbols.toml` to 114 functions (70 resident + 44 overlay)
   and 79 data/global entries (193 emitted symbols, 22 host hook points, 11

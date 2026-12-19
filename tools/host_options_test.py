@@ -225,7 +225,44 @@ class Suite:
                 fails.append(f"missing {needle!r}")
             if not self.no_boot(r["text"]):
                 fails.append("invalid prefs booted the game")
-            self.check("prefs_" + name, fails)
+            self.check("prefs_error_" + name, fails)
+
+    def default_prefs_checks(self) -> None:
+        d = self.new_dir("prefs_default_generate")
+        env = clean_env(trace=False)
+        pf = d / "nested" / "dir" / "host.ini"
+        # Invalid --scale exits 2 after prefs load; proves generation+parse work
+        # without needing game files.
+        r = run_cli(self.exe, ["--prefs", str(pf), "--scale", "9"], d, env)
+        fails = []
+        if r["rc"] != 2 or "invalid --scale" not in r["text"]:
+            fails.append(f"unexpected exit/output: rc={r['rc']} "
+                         f"text={r['text'][:160]!r}")
+        if "error:" in r["text"]:
+            fails.append(f"generated prefs did not parse cleanly: "
+                         f"{r['text'][:160]!r}")
+        if not pf.is_file():
+            fails.append(f"default prefs file was not generated: {pf}")
+        else:
+            body = pf.read_text(encoding="utf-8")
+            for needle in ("scale = fit", "fullscreen = false",
+                           "volume = 70", "mute = off",
+                           "save_backups = on", "enhance = guest-trace",
+                           "game_dir =", "keymap ="):
+                if needle not in body:
+                    fails.append(f"generated prefs missing {needle!r}")
+        self.check("prefs_default_generated", fails)
+
+        pf2 = d / "existing.ini"
+        body = "# existing settings\nvolume = 12\n"
+        pf2.write_text(body, encoding="ascii")
+        r = run_cli(self.exe, ["--prefs", str(pf2), "--scale", "9"], d, env)
+        fails = []
+        if r["rc"] != 2 or "invalid --scale" not in r["text"]:
+            fails.append(f"unexpected exit/output: rc={r['rc']}")
+        if pf2.read_text(encoding="ascii") != body:
+            fails.append("existing prefs file was overwritten")
+        self.check("prefs_default_no_overwrite", fails)
 
     def parse_keymap_line(self, text: str) -> dict | None:
         m = re.search(r"\[HOST\] keymap=(.*?) entries=(\d+)", text)
@@ -441,6 +478,10 @@ class Suite:
             for k, v in want.items():
                 if h[k] != v:
                     fails.append(f"default {k}={h[k]!r}, expected {v!r}")
+        gen = r["dir"] / "missing.ini"
+        if not gen.is_file() or "generated with default settings" not in \
+                gen.read_text(encoding="utf-8", errors="replace"):
+            fails.append("default prefs file was not generated for boot")
         self.check("boot_default_unchanged", fails)
 
         r = self.boot("cli_flags", gargs + [
@@ -1388,6 +1429,7 @@ def main() -> int:
     suite = Suite(exe, Path(args.game_dir), args.verbose)
     suite.cli_checks()
     suite.prefs_error_checks()
+    suite.default_prefs_checks()
     suite.keymap_checks()
     suite.forwarding_checks()
     if args.window:
