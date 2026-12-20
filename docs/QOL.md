@@ -232,6 +232,10 @@ id=...` for translated printable keys.
   mapping after toggling fullscreen and in alternate modes is preserved.
 - Guest framebuffer contents, `video_snapshot()` BMPs, and the game's
   File -> Snapshot PCX path are untouched by host scaling/fullscreen.
+- The OS mouse pointer is hidden while it is over the game client area (Win32
+  `WM_SETCURSOR` on `HTCLIENT`; SDL2 transparent window cursor), because the
+  guest draws its own software cursor in the framebuffer.  Window-frame and
+  resize-border cursors keep their normal appearance.
 
 ## Focus-loss input safety
 

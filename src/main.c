@@ -780,6 +780,7 @@ static int g_ui_video_w, g_ui_video_h;
 static SDL_Window *g_sdl_win;
 static SDL_Renderer *g_sdl_ren;
 static SDL_Texture *g_sdl_tex;
+static SDL_Cursor *g_sdl_blank_cursor;
 static int g_sdl_tex_w, g_sdl_tex_h;
 static uint32_t g_sdl_argb[1024 * 1024];
 static int g_sdl_fullscreen;
@@ -1601,6 +1602,23 @@ static void sdl_toggle_fullscreen(void)
     sdl_set_fullscreen(!g_sdl_fullscreen);
 }
 
+/* The guest renders its own software cursor in the framebuffer; hide the OS
+ * pointer while it is over the game window using a fully transparent cursor. */
+static void sdl_install_blank_cursor(void)
+{
+    SDL_Surface *s = SDL_CreateRGBSurfaceWithFormat(0, 8, 8, 32,
+                                                    SDL_PIXELFORMAT_ARGB8888);
+    if (!s) {
+        SDL_ShowCursor(SDL_DISABLE);
+        return;
+    }
+    SDL_FillRect(s, NULL, SDL_MapRGBA(s->format, 0, 0, 0, 0));
+    g_sdl_blank_cursor = SDL_CreateColorCursor(s, 0, 0);
+    SDL_FreeSurface(s);
+    if (g_sdl_blank_cursor) SDL_SetCursor(g_sdl_blank_cursor);
+    else SDL_ShowCursor(SDL_DISABLE);
+}
+
 void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
@@ -1635,6 +1653,7 @@ void platform_ui_init(void)
     }
     SDL_SetRenderDrawColor(g_sdl_ren, 0, 0, 0, 255);
     SDL_StartTextInput();
+    sdl_install_blank_cursor();
     g_ui_active = 1;
     if (g_host_fullscreen_start) sdl_set_fullscreen(1);
 }
@@ -2177,6 +2196,14 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_LBUTTONUP:   ui_update_mouse(hwnd, lp, 0, 0); return 0;
         case WM_RBUTTONDOWN: ui_update_mouse(hwnd, lp, 1, 1); return 0;
         case WM_RBUTTONUP:   ui_update_mouse(hwnd, lp, 1, 0); return 0;
+        case WM_SETCURSOR:
+            /* Hide the OS pointer over the game client area; the guest draws
+             * its own software cursor.  Keep normal frame/resize cursors. */
+            if (LOWORD(lp) == HTCLIENT) {
+                SetCursor(NULL);
+                return TRUE;
+            }
+            break;
         case WM_ERASEBKGND:  return 1;
         case WM_CLOSE:
             g_ui_closed = 1;
