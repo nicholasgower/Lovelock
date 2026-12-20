@@ -49,8 +49,10 @@ through the same input scenarios:
    - recomp trace issues (dispatch misses, unhandled services/ports, guest
      errors);
    - for `new_planet_mars_save`, a **deterministic save-file differential**
-     between the dosbox-automation and recomp `.pla` files, plus a repeated
-     recomp run for byte-for-byte determinism.
+     between the dosbox-automation and recomp `.pla` files, plus repeated
+     recomp runs for byte-for-byte determinism (one retry allowed for the
+     ±1-tick wall-clock landing; recomp runs use
+     `SIMEARTH_IDLE_SLEEP_MS=0` so scripted edges land identically).
 6. Artifacts go to gitignored `work/conformance/`: `<scenario>/dosbox.png`,
    `recomp.bmp`, `diff.txt`, `report.json`, `recomp.log`, dosbox-automation
    config/log, and `dosbox.pla`/`recomp.pla` (plus `repeat/recomp.pla`) for the
@@ -311,8 +313,12 @@ automated `reference` subcommand uses the same API path.
   97.59-98.33%, scanline-aligned 99.85-99.95%, with only cursor and
   real-time year digits below 100%.  A 100% per-pixel exact gate would need
   those dynamic overlays excluded and the reference text baseline normalized.
-- The save scenario runs recomp twice for determinism and takes roughly
-  20 s per recomp run plus the real-time dosbox-automation flow; the full
-  five-scenario `--scenario all --check` run takes about 1.5–2 minutes on this
-  host.  An occasional recomp repeat-save mismatch (a few time-dependent suffix
-  bytes when the pause lands on another tick) can be rechecked by rerunning.
+- The save scenario runs recomp at least twice for determinism and takes
+  roughly 20 s per recomp run plus the real-time dosbox-automation flow; the
+  full five-scenario `--scenario all --check` run takes about 1.5–2 minutes
+  on this host.  The determinism check retries the repeat run once (up to 3
+  recomp runs total, passing on any identical consecutive pair) for the
+  ±1-tick wall-clock landing (chunk 11 PRNG state plus a few tick-sampled
+  flag/history bytes, ~17 bytes); recomp conformance runs also set
+  `SIMEARTH_IDLE_SLEEP_MS=0` because host idle pacing shifts scripted-edge
+  landing by design.  Gross nondeterminism still fails every pair.

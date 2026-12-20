@@ -125,7 +125,8 @@ untouched (`speed_dates`/`long_simulation` guard this); deliberately no
 sleep in `recomp_tick` itself, which would cap the guest back-edge rate and
 slow compute paths (planet generation, sound init under
 `SIMEARTH_TICK_BUDGET=1`). Measured headless after: title ~2.9% of one
-core, main-map idle ~3.4%.
+core, main-map idle ~3.4%.  Uncapped speed mode (`DGROUP:0D32=5`, see
+MENU_SPEED.md) bypasses both sleeps entirely and pins one core by design.
 
 - `irq_invoke()` pushes a real-mode interrupt frame (`FLAGS`, `CS`, sentinel
   `IP=0xFFFF`), clears IF, dispatches the guest IVT vector or built-in

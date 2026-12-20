@@ -152,11 +152,11 @@ SAVE_AS_DIALOG_NAME = (300, 62)
 SAVE_AS_DIALOG_SAVE = (385, 174)
 LOAD_DIALOG_ROW = (170, 160)
 LOAD_DIALOG_LOAD = (397, 157)
-# Speed menu item row centres (title at (375,8)), fastest first: Ultra Fast 28,
-# Fast 42, Moderate 56, Slow 70, Pause 84, separator 98, Relative Date 112,
-# Absolute Date 126.  Selecting Pause freezes the simulation so in-game
-# control redraws can be measured cleanly.
-SPEED_PAUSE = (375, 84)
+# Speed menu item row centres (title at (375,8)), fastest first: Uncapped 28,
+# Ultra Fast 42, Fast 56, Moderate 70, Slow 84, Pause 98, separator 112,
+# Relative Date 126, Absolute Date 140.  Selecting Pause freezes the
+# simulation so in-game control redraws can be measured cleanly.
+SPEED_PAUSE = (375, 98)
 # Planet Snapshot dialog (File -> Snapshot): one 1024x512 PCX or four
 # 512x256 quadrant PCX files, plus Cancel.
 SNAPSHOT_ONE = (280, 166)
@@ -227,12 +227,12 @@ OPTIONS_COMPRESS = (280, 57)
 OPTIONS_SAVE = (280, 141)
 SPEED_TITLE = (375, 8)
 SPEED_ITEMS = {
-    "ultra": (400, 28), "fast": (400, 42), "moderate": (400, 56),
-    "slow": (400, 70), "pause": (400, 84),
-    "relative": (400, 112), "absolute": (400, 126),
+    "uncapped": (400, 28), "ultra": (400, 42), "fast": (400, 56),
+    "moderate": (400, 70), "slow": (400, 84), "pause": (400, 98),
+    "relative": (400, 126), "absolute": (400, 140),
 }
-# Expected top-to-bottom order of the five speed rows in the Speed menu.
-SPEED_MENU_ORDER = ["Ultra Fast", "Fast", "Moderate", "Slow", "Pause"]
+# Expected top-to-bottom order of the six speed rows in the Speed menu.
+SPEED_MENU_ORDER = ["Uncapped", "Ultra Fast", "Fast", "Moderate", "Slow", "Pause"]
 # 9-row dark-blue glyph-mask SHA-256 signatures for the text area of each
 # speed menu row (x=336..438) at row tops y=24+14*slot, calibrated from a
 # rendered Speed menu snapshot.  Used to assert the menu displays the speed
@@ -248,6 +248,8 @@ SPEED_LABEL_SIGNATURES = {
         "Pause",
     "cc6b6e05fbacf67c748f07d93a76f32adf64ee1a6dadc1d15fcfacefd8cda1a5":
         "Ultra Fast",
+    "82940da48c454cc7c985435edba94030cad8695c60a217b89944597150e9fa6e":
+        "Uncapped",
 }
 TOOL_TERRAIN_ICON = (29, 104)
 TOOL_DISASTER_ICON = (29, 79)
@@ -480,7 +482,7 @@ def cyan_pixel_count(frame: Frame, box) -> int:
 
 
 def read_speed_menu_order(frame: Frame):
-    """Match the five speed-option rows of an open Speed menu snapshot.
+    """Match the six speed-option rows of an open Speed menu snapshot.
 
     Returns the recognised labels top-to-bottom (or None for an unmatched row).
     The menu draws rows at y=24+14*slot using dark-blue (0,0,170) 9-row text;
@@ -1108,7 +1110,10 @@ def scenario_menu_titles(args, verbose):
     mouse = ["0:600:340:0"]
     snaps = [(3400, "base")]
     t = 3800
-    spacing = 2400
+    # 3000ms spacing: the closed snapshot sits 1000ms after Escape so the
+    # guest menu-close redraw/animation has settled even when the host
+    # idle throttle paces the guest loop (~1kHz polls).
+    spacing = 3000
     # Click/press a title to open its dropdown; releasing the mouse must leave
     # it open (same sticky behavior as keyboard Space), and Escape closes it.
     for label, x, y in MENU_TITLES:
@@ -1122,10 +1127,15 @@ def scenario_menu_titles(args, verbose):
         ]
         snaps.append((t + 1500, label + "_released"))
         key_list.append((t + 1650, KEY_ESC))
-        snaps.append((t + 2100, label + "_closed"))
+        snaps.append((t + 2650, label + "_closed"))
         t += spacing
+    # After the Speed dropdown order snap above, select the new top
+    # Uncapped item (press-drag-release from the Speed title) and verify
+    # the host enters uncapped speed mode.
+    mouse += slow_drag_events(t + 200, *SPEED_TITLE, *SPEED_ITEMS["uncapped"])
+    mouse.append(f"{t + 1400}:600:340:0")
     run = run_scenario(name, keys_script(key_list), mouse_script(mouse),
-                       snaps_script(snaps), int(t / 1000) + 1,
+                       snaps_script(snaps), int(t / 1000) + 3,
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
@@ -1163,6 +1173,10 @@ def scenario_menu_titles(args, verbose):
     c.need(speed_order == SPEED_MENU_ORDER,
            f"Speed menu must list fastest option first "
            f"({speed_order} != {SPEED_MENU_ORDER})")
+    c.need(run.has_input("mouse 400,28 buttons=1"),
+           "Speed -> Uncapped selection not delivered")
+    c.need("[HOST] speed=uncapped" in run.text,
+           "Uncapped selection did not engage the host speed code")
     return c, run
 
 
@@ -2947,9 +2961,9 @@ def scenario_speed_dates(args, verbose):
         ix, iy = SPEED_ITEMS[item]
         c.need(run.has_input(f"mouse {ix},{iy} buttons=1"),
                f"Speed -> {item} selection not delivered")
-    c.need(run.text.count("mouse 400,84 buttons=1") >= 2,
+    c.need(run.text.count("mouse 400,98 buttons=1") >= 2,
            "second Speed -> Pause selection not delivered")
-    c.need("[HOST] speed menu: Ultra Fast added" in run.text,
+    c.need("[HOST] speed menu: Uncapped+Ultra Fast added" in run.text,
            "Ultra Fast menu item was not installed")
     c.need("[HOST] speed=ultra-fast" in run.text,
            "Ultra Fast selection did not engage the host speed code")
@@ -4390,7 +4404,7 @@ def scenario_climate_layers(args, verbose):
                "Earth Modern scenario Help Enter was not delivered")
         c.need(run.has_input("mouse 373,158 buttons=1"),
                "Earth Modern scenario click was not delivered")
-        c.need(run.has_input("mouse 400,84 buttons=1"),
+        c.need(run.has_input("mouse 400,98 buttons=1"),
                "Speed -> Pause selection was not delivered")
         click_list_check(c, run, clicks)
         names = ["base", "base2"] + [label for label, _, _ in clicks]

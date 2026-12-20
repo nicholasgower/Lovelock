@@ -396,7 +396,7 @@ sound mode ISR (`fn_23103` etc.) → old vector saved in `CS:000A` (`fn_16F10`)
 stack `DS:95B2` while updating game state, saving/restoring `SS:SP` at
 `CS:0131/0133`.
 
-**Speed/date controls and host-added Ultra Fast:** full reverse-engineering
+**Speed/date controls and host-added Ultra Fast/Uncapped:** full reverse-engineering
 notes, memory tables, command ids and host hook details are in
 [MENU_SPEED.md](MENU_SPEED.md).  Summary: the main loop `fn_0D850`
 (`0D85:...`) reads the speed mode word `DGROUP:0D32` (`0` Fast, `1` Moderate,
@@ -415,21 +415,25 @@ table at `0BA9:0152`; `fn_0BA90` (and its per-screen copies) refreshes check
 marks by calling `fn_0CDC8(cmd, 0x10|0x20)` for `0x50..0x53`, where `0x10`
 prefixes the selected item string.  The host extension in `runtime16.c`
 rebuilds the Speed pointer table in unused high conventional memory
-(`E000:0`), inserts `" Ultra Fast"` at the top (index 0, new command `0x50`)
-so speed options are displayed fastest-first, and shifts the original
-Fast..Absolute commands to `0x51..0x57`.  At `fn_0BBB5` entry Ultra Fast
-performs its host speed-code action and is dispatched as the original
-separator no-op `0x54`; shifted commands `0x51..0x57` translate back to
-`0x50..0x56`.  The `fn_0CDC8` check-mark hook mirrors all five speed marks
-(item 0 = speed 4, items 1..4 = original speeds 0..3) and translates the
-original `0x50..0x53` mark loop to shifted rows `0x51..0x54`; the
+(`E000:0`), inserts `" Uncapped"` and `" Ultra Fast"` at the top (indices
+0/1, new commands `0x50`/`0x51`) so speed options are displayed
+fastest-first, and shifts the original Fast..Absolute commands to
+`0x52..0x58`.  At `fn_0BBB5` entry Uncapped/Ultra Fast perform their host
+speed-code actions and are dispatched as the original separator no-op
+`0x54`; shifted commands `0x52..0x58` translate back to `0x50..0x56`.  The
+`fn_0CDC8` check-mark hook mirrors all six speed marks (item 0 = speed 5,
+item 1 = speed 4, items 2..5 = original speeds 0..3) and translates the
+original `0x50..0x53` mark loop to shifted rows `0x52..0x55`; the
 `fn_0C867` hook similarly maps Relative/Absolute mark commands `0x55/0x56`
-to shifted rows `0x56/0x57`.  Speed code
+to shifted rows `0x57/0x58`.  Speed code
 `4` paces `fn_1AF13` calls from the main loop at 1.5 raw ticks per step
 (alternating 1/2-tick gaps) instead of Fast's 3 ticks, i.e. twice Fast's
-simulation rate.  The original 18.2 Hz game timer and guest audio/input
-timing are unchanged.  Playtest `menu_titles` asserts the rendered Speed
-menu row order is Ultra Fast, Fast, Moderate, Slow, Pause.
+simulation rate.  Speed code `5` (Uncapped) makes main-loop `fn_1AF13`
+always due and bypasses the host idle-throttle sleeps, running the loop at
+host speed on the main thread.  The original 18.2 Hz game timer and guest
+audio/input timing are unchanged.  Playtest `menu_titles` asserts the
+rendered Speed menu row order is Uncapped, Ultra Fast, Fast, Moderate,
+Slow, Pause.
 
 **Open questions:** core simulation rules (planet tick, climate/biology/
 civilization update functions), exact scenario-arm-to-scenario mapping, and
