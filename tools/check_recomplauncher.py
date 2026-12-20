@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import urllib.request
 from pathlib import Path
@@ -40,8 +41,18 @@ def main() -> int:
         if local.is_file():
             schema = json.loads(local.read_text(encoding="utf-8"))
         else:
-            with urllib.request.urlopen(SCHEMA_URL, timeout=30) as r:
-                schema = json.loads(r.read().decode("utf-8"))
+            try:
+                req = urllib.request.Request(
+                    SCHEMA_URL, headers={"User-Agent": "Lovelock-release-check/1.0"})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    schema = json.loads(r.read().decode("utf-8"))
+            except Exception:
+                # The site may reject CI agents with a 403; curl is available
+                # on the hosted runners and sends its own User-Agent.
+                raw = subprocess.check_output(
+                    ["curl", "-fsSL", "-A", "Lovelock-release-check/1.0", SCHEMA_URL],
+                    timeout=30)
+                schema = json.loads(raw.decode("utf-8"))
     jsonschema.Draft7Validator.check_schema(schema)
     errs = sorted(jsonschema.Draft7Validator(schema).iter_errors(data),
                   key=lambda e: list(e.path))
