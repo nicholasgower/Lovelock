@@ -38,7 +38,7 @@
 #include <SDL.h>
 #endif
 
-static void platform_sleep_ms(unsigned ms)
+void platform_sleep_ms(unsigned ms)
 {
 #ifdef _WIN32
     Sleep((DWORD)ms);
@@ -2972,6 +2972,11 @@ int main(int argc, char **argv)
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);
     fflush(stdout);
 #ifdef _WIN32
+    /* 1ms timer resolution so the fn_1AF13 idle-wait throttle's Sleep(1)
+     * sleeps ~1ms rather than the default ~15ms system tick. */
+    timeBeginPeriod(1);
+#endif
+#ifdef _WIN32
     CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
     CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
 #else
@@ -3005,5 +3010,8 @@ int main(int argc, char **argv)
     sim_substitute_resources_cleanup();
     host_log_line("Lovelock %s exiting: code=%d\n", SIMEARTH_VERSION,
                   g_sim_exit_code & 0xFF);
+#ifdef _WIN32
+    timeEndPeriod(1);
+#endif
     return g_sim_exit_code & 0xFF;
 }

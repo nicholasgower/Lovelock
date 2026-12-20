@@ -113,6 +113,7 @@ void video_poll(CPU *cpu);
 int  platform_next_key_event(uint16_t *ax);
 int  platform_wait_key(void);
 void platform_mouse(int *x, int *y, int *buttons);
+void platform_sleep_ms(unsigned ms);
 
 /* image loading: load SIMEARTH.EXE image at linear 0 with relocations */
 int  sim_load_image(CPU *cpu, const char *path);

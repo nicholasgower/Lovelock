@@ -110,6 +110,23 @@ so guest handlers cannot recursively inject events into themselves.  The same
 loop-back hook keeps the interactive window message pump alive during guest
 spin-wait loops that stay inside one lifted function.
 
+Idle CPU throttle (DOS-era spin-waits on the timer/input otherwise saturate
+one host core — measured ~98% of one core, ~4% in Task Manager on a
+24-thread host): two streak-gated 1 ms sleeps in `runtime16.c`, chunk from
+`SIMEARTH_IDLE_SLEEP_MS` (default 1, `0` disables; compiled out of the
+runtime selftest's fake-clock build). (1) `fn_1AF13` main-loop waits
+(caller `SEG_0D85`): after 32 consecutive not-due polls for the same
+saved/delay pair, sleep one chunk then service IRQs via `recomp_tick`.
+(2) INT 16h `AH=01/11` key checks: after 128 consecutive empty (`ZF=1`)
+checks (reset on key-found or any `fn_1AF13` due, i.e. a sim-step boundary),
+sleep out to 1 ms spacing and service via `recomp_tick`. The gates keep
+sim-step-internal polls/waits (dozens per step) from sleeping, so pacing is
+untouched (`speed_dates`/`long_simulation` guard this); deliberately no
+sleep in `recomp_tick` itself, which would cap the guest back-edge rate and
+slow compute paths (planet generation, sound init under
+`SIMEARTH_TICK_BUDGET=1`). Measured headless after: title ~2.9% of one
+core, main-map idle ~3.4%.
+
 - `irq_invoke()` pushes a real-mode interrupt frame (`FLAGS`, `CS`, sentinel
   `IP=0xFFFF`), clears IF, dispatches the guest IVT vector or built-in
   handler, and restores the caller's CPU state.  It checks the guest SP after

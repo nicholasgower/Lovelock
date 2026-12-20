@@ -139,6 +139,72 @@ static int tick_budget(void)
     return cached;
 }
 
+#ifndef SIMEARTH_SELFTEST
+static unsigned long long host_us(void); /* defined below with the host clocks */
+
+/* Rate limiter for the non-blocking INT16 AH=01/11 key check: guest wait
+ * loops (splash/title key wait fn_1AF6E -> fn_1A28C, main-loop event poll
+ * fn_04CA4) spin on it at MHz, saturating a host core. Sleeping the
+ * remainder of a 1ms interval after computing the result caps such loops at
+ * ~1kHz; the result stays as-of call time and the next poll >=1ms later is
+ * fresh, so latency cost is <=1 chunk. Gated by an empty-result streak
+ * (IDLE_KBD_STREAK consecutive ZF=1 checks, reset on key-found or on any
+ * fn_1AF13 due = simulation-step boundary) so polls inside a sim step
+ * (~dozens per step) never sleep and step pacing is untouched, while pure
+ * wait loops streak out in microseconds and then sleep per poll. */
+#define IDLE_KBD_STREAK 128
+static unsigned long long g_idle_last_check_us;
+static int g_idle_kbd_streak;
+
+static void idle_rate_sleep(CPU *cpu);
+
+/* Idle-sleep chunk for the fn_1AF13 wait hook (idle_wait_throttle below):
+ * DOS-era guest loops (the main sim loop fn_0D850 waiting via fn_1AF13,
+ * splash/menu modal loops) spin-wait on the guest timer, so an unthrottled
+ * lifted loop saturates a host core (measured ~98% of one core at idle).
+ * Sleeping at the wait itself (only when the timer says "not due yet")
+ * throttles idle waits without slowing compute-heavy guest paths, which
+ * never sit in fn_1AF13. SIMEARTH_IDLE_SLEEP_MS sets the chunk in ms
+ * (default 1; 0 disables). Compiled out of selftests, whose fake clock must
+ * not gate on real sleeps. NOTE: do not move this sleep into recomp_tick —
+ * capping back-edge polls slows legitimate compute (planet generation,
+ * simulation steps, sound-driver init under SIMEARTH_TICK_BUDGET=1). */
+static int idle_sleep_ms(void)
+{
+    static int cached = -1;
+    if (cached < 0) {
+        const char *s = getenv("SIMEARTH_IDLE_SLEEP_MS");
+        int v = s ? atoi(s) : 1;
+        if (v < 0) v = 0;
+        if (v > 100) v = 100;
+        cached = v;
+    }
+    return cached;
+}
+
+static void idle_rate_sleep(CPU *cpu)
+{
+    int ms = idle_sleep_ms();
+    if (ms <= 0) return;
+    unsigned long long now = host_us();
+    unsigned long long interval = (unsigned long long)ms * 1000ULL;
+    if (g_idle_last_check_us && now > g_idle_last_check_us &&
+        now - g_idle_last_check_us < interval) {
+        unsigned long long rem = interval - (now - g_idle_last_check_us);
+        platform_sleep_ms((unsigned)((rem + 999ULL) / 1000ULL));
+        /* Service queued IRQs via the tick poll (the back-edge poll the
+         * spin iterations we replaced would have run), so keys arriving
+         * during the sleep are delivered from the tick path and the guest
+         * timer advances while we slept. Safe here: the INT16 impl already
+         * polls keyboard IRQs inline just above, and recomp_tick no-ops
+         * while a service poll/IRQ dispatch is in progress. */
+        if (cpu && !cpu->halted) recomp_tick(cpu);
+        now = host_us();
+    }
+    g_idle_last_check_us = now;
+}
+#endif
+
 void recomp_tick(CPU *cpu)
 {
     g_recomp_tick_budget = tick_budget();
@@ -384,6 +450,62 @@ static int ultra_guest_enter(CPU *cpu, const char *fn)
 
 static void menu_click_sticky_begin(CPU *cpu);
 
+#ifndef SIMEARTH_SELFTEST
+/* fn_1AF13 is the game's generic elapsed-timer wait: called in a tight loop
+ * by the main sim loop (fn_0D850), splash and UI wait loops until the guest
+ * timer (1692:0127/0129) reaches *saved + delay (stack at entry: far return
+ * at sp, saved-tick far ptr at sp+4, delay word at sp+8). Sleeping on every
+ * not-due call would also inflate short internal waits inside simulation
+ * steps (animation sub-delays), measurably slowing the sim clock. Instead,
+ * sleep one idle chunk only after IDLE_STREAK consecutive not-due polls for
+ * the same (saved, delay) wait from the main loop (fn_0D850, the L_BF spin
+ * between sim steps) — the signature of a caller spin-waiting on the timer.
+ * Timer-based waits absorb the sleep (due time is wall-clock),
+ * and callers still re-poll input each iteration, so added latency is at
+ * most one chunk. After sleeping, service IRQs via recomp_tick (the
+ * back-edge poll this wait replaces) so the guest timer advances and queued
+ * keys are delivered from the tick path. Compute-heavy paths (planet
+ * generation etc.) never sit in this wait. SIMEARTH_IDLE_SLEEP_MS=0 disables. */
+#define IDLE_STREAK 32
+
+static void idle_wait_throttle(CPU *cpu)
+{
+    static uint32_t last_ptr;
+    static uint32_t last_delay;
+    static int streak;
+    int ms = idle_sleep_ms();
+    if (ms <= 0 || !cpu || !cpu->mem || cpu->halted) return;
+    uint16_t ptr_off = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+    uint16_t ptr_seg = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 6));
+    uint32_t delay = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 8));
+    if (!delay) { streak = 0; g_idle_kbd_streak = 0; return; }
+    uint32_t cur = mem_read16(cpu, ULTRA_GAME_TIMER_SEG, 0x0127u) |
+                   ((uint32_t)mem_read16(cpu, ULTRA_GAME_TIMER_SEG,
+                                          0x0129u) << 16);
+    uint32_t saved = mem_read16(cpu, ptr_seg, ptr_off) |
+                     ((uint32_t)mem_read16(cpu, ptr_seg,
+                                            (uint16_t)(ptr_off + 2u)) << 16);
+    if ((uint32_t)(cur - saved) >= delay) { streak = 0; g_idle_kbd_streak = 0; return; } /* due */
+    /* Sleep only for main-loop (fn_0D850) waits: its L_BF spin between sim
+     * steps is the long idle wait. Internal step waits (animation sub-delays
+     * in sim segments) must not sleep — they are frame-paced work, and
+     * sleeping there measurably slows the sim clock (speed_dates ultra). */
+    if (mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2)) != ULTRA_MAIN_LOOP_SEG)
+        return;
+    uint32_t ptr = ((uint32_t)ptr_seg << 4) + ptr_off;
+    if (ptr == last_ptr && delay == last_delay) {
+        if (++streak < IDLE_STREAK) return;
+    } else {
+        last_ptr = ptr;
+        last_delay = delay;
+        streak = 1;
+        return;
+    }
+    platform_sleep_ms((unsigned)ms);
+    recomp_tick(cpu);
+}
+#endif
+
 int recomp_enter(const char *fn) {
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
     if (g_cpu && !strcmp(fn, "fn_0D0F3"))
@@ -391,6 +513,9 @@ int recomp_enter(const char *fn) {
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
         copyprotect_autofill(g_cpu);
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
+#ifndef SIMEARTH_SELFTEST
+    if (g_cpu && !strcmp(fn, "fn_1AF13")) idle_wait_throttle(g_cpu);
+#endif
     int skip_body = 0;
     if (g_cpu) skip_body = enhancements_guest_enter(g_cpu, fn);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
@@ -2544,6 +2669,14 @@ static void bios_int16_impl(CPU *cpu)
         keyboard_irq_poll(cpu, "int16");
         if (bda_kbd_peek(g_low, &key)) { cpu->ax = key; cpu->flags &= ~FLAG_ZF; }
         else { cpu->ax = 0; cpu->flags |= FLAG_ZF; }
+#ifndef SIMEARTH_SELFTEST
+        if (cpu->flags & FLAG_ZF) {
+            if (++g_idle_kbd_streak >= IDLE_KBD_STREAK)
+                idle_rate_sleep(cpu); /* cap spin-wait polling of the key check */
+        } else {
+            g_idle_kbd_streak = 0;
+        }
+#endif
     } else if (cpu->ah == 0x00 || cpu->ah == 0x10) {
         cpu->ax = (uint16_t)kbd_get_blocking(cpu);
         cpu->flags &= ~FLAG_ZF;
