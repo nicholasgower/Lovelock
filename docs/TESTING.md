@@ -110,7 +110,7 @@ DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
   carry chains to `1692:05F0` at ~18.2 Hz, restoring normal music tempo at
   `SIMEARTH_TIME_SCALE=1` and consistent 4x fast-forward at scale 4);
   PC speaker PIT ch2/port 61 init.
-- Menu press-drag-release dropdowns, titlebar zoom, right-side Edit/Globe/Info,
+- Menu click-to-open/sticky dropdowns and press-drag-release selection, titlebar zoom, right-side Edit/Globe/Info,
   bottom view icons, no-game left controls (active controls redraw; the
   no-game no-op set matches DOSBox), and Windows -> Globe (animated Globe
   window opens cleanly, stays responsive, and closes back to the Terrain Map).

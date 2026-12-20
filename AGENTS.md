@@ -220,7 +220,8 @@ the official release is on `nicholasgower/Lovelock`.
 - Text rendering uses BIOS `INT 10h AH=11h AL=30h` font info with embedded
   IBM VGA 8x8/8x14/8x16 glyphs (`src/recomp/bios_font.h`); UI text matches
   DOSBox layout.
-- Implemented end-to-end UI flows: press-drag-release menus, New Planet setup
+- Implemented end-to-end UI flows: click-to-open/sticky and press-drag-release
+  menus, New Planet setup
   (copy protection auto-answer, difficulty/planet, time-scale, Dawn of Gaia
   intro, running simulation), Save Planet (complete 40,987-byte `test.pla` in
   cwd), Load Planet (enumerates/opens and resumes), clean File -> Quit exit 0.

@@ -206,9 +206,10 @@ Headless clean exits write `work/exit.bmp`.
 
 ### Controls
 
-- **Mouse (primary):** left click buttons/tabs/fields; top menus are
-  press-drag-release: press the title to open the dropdown, drag to an item,
-  release to select; releasing on the title closes it.  Right-side Edit /
+- **Mouse (primary):** left click buttons/tabs/fields; top menus open on
+  click and stay open on release (like keyboard Space), and press-drag-release
+  still works: press a title, drag to an item, release to select; Escape or an
+  outside click closes the dropdown.  Right-side Edit /
   Globe / Info buttons and title-bar zoom work as in DOSBox.
 - **Keyboard:** typing in file dialogs and Enter/Escape navigation work;
   key events are delivered as hardware INT 09h IRQs to the guest hook

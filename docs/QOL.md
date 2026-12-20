@@ -202,6 +202,19 @@ Trace lines (with `SIMEARTH_TRACE=1`): `[HOST] keymap=<path|-> entries=N`
 when a real key hits a remap entry, and `[HOST] key pending scan=NN ascii=AA
 id=...` for translated printable keys.
 
+## Top menu click behavior
+
+The guest's top menu-bar dropdown loop (`fn_0CF97` -> `fn_0D0F3`) opens on a
+mouse press, but when the left button is still down as the loop starts it
+enters press-drag mode and a normal click closes the dropdown on release
+(unlike keyboard Space/Enter, which opens it sticky).  `runtime16.c` now
+clears the held-left bit in the guest mouse state when the dropdown loop
+starts with the pointer still in the menu bar, and masks the button bit in
+mouse callbacks/INT 33h state while the click stays in that bar.  A click of
+any duration therefore leaves the dropdown open; moving out of the bar while
+still held restores the real held state so press-drag-release item selection
+works unchanged.  Escape or clicking outside closes a sticky dropdown.
+
 ## Window scaling and fullscreen
 
 - Window sizes are `native_mode_size * integer_scale` in physical pixels

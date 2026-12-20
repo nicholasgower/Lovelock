@@ -7,6 +7,10 @@
 - **OS mouse pointer over the game window:** the system arrow is now hidden
   over the game client area (Win32 `WM_SETCURSOR` and SDL2 transparent cursor)
   so only the guest's own software cursor is shown.
+- **Header-menu clicks stay open:** clicking a top menu-bar title (any press
+  duration) now leaves its dropdown open like keyboard Space instead of closing
+  on mouse release; press-drag-release item selection, outside-click close and
+  Escape close still work.
 - **PC-speaker high-pitched noise:** ultrasonic PIT channel 2 frequencies
   (including the driver's divisor-4 rest/percussion event at ~298 kHz) are now
   rendered as silence instead of being clamped to 16 kHz.

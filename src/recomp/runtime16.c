@@ -382,8 +382,12 @@ static int ultra_guest_enter(CPU *cpu, const char *fn)
     return 0;
 }
 
+static void menu_click_sticky_begin(CPU *cpu);
+
 int recomp_enter(const char *fn) {
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
+    if (g_cpu && !strcmp(fn, "fn_0D0F3"))
+        menu_click_sticky_begin(g_cpu);
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
         copyprotect_autofill(g_cpu);
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
@@ -2565,6 +2569,29 @@ static uint16_t g_mouse_cb_mask, g_mouse_cb_off, g_mouse_cb_seg;
 static int g_mouse_cb_busy, g_mouse_cb_init;
 static int g_mouse_cb_prev, g_mouse_cb_lx, g_mouse_cb_ly;
 
+/* Top-menu click handling.  The guest's dropdown loop opens on a mouse press
+ * over a menu-bar title, but if the left button is still held when the loop
+ * starts it enters press-drag mode and a plain click closes the dropdown on
+ * release.  Keyboard Space/Enter instead opens it sticky (stays on screen).
+ * To make mouse clicks reliably sticky too, when the dropdown loop starts
+ * while the pointer is still in the menu bar, clear the held-left-bit in the
+ * guest mouse state so the loop starts in its sticky state.  If the drag then
+ * leaves the menu bar while held, the real held button is reported again so
+ * press-drag-release item selection works unchanged. */
+#define MENU_BAR_MAX_Y 16
+static int g_menu_click_suppress;
+
+static void menu_click_sticky_begin(CPU *cpu)
+{
+    if (!cpu) return;
+    uint8_t flags = mem_read8(cpu, 0x5169, 0xCF60);
+    if (!(flags & 1)) return;                 /* left button not down */
+    int16_t y = (int16_t)mem_read16(cpu, 0x5169, 0xCF64);
+    if (y > MENU_BAR_MAX_Y) return;           /* already dragged off the bar */
+    mem_write8(cpu, 0x5169, 0xCF60, (uint8_t)(flags & ~1));
+    g_menu_click_suppress = 1;
+}
+
 static void mouse_map_coords(int hx, int hy, int *x, int *y)
 {
     int bw = g_mx_max > 0 ? (g_mx_max + 1) : 640;
@@ -2638,18 +2665,32 @@ static void mouse_poll_callbacks(CPU *cpu)
     if ((hb & 2) && !(g_mouse_cb_prev & 2)) ev |= 0x0008;
     if (!(hb & 2) && (g_mouse_cb_prev & 2)) ev |= 0x0010;
     if ((ev & g_mouse_cb_mask) == 0) return;
+    /* Suppress the held left-button bit while a menu-bar click stays in the
+       bar so the dropdown remains sticky; a real drag leaving the bar
+       restores it. */
+    int guest_hb = hb;
+    if (g_menu_click_suppress) {
+        if (!(hb & 1)) {
+            guest_hb = hb & ~1;
+            g_menu_click_suppress = 0;
+        } else if (y > MENU_BAR_MAX_Y) {
+            g_menu_click_suppress = 0;
+        } else {
+            guest_hb = hb & ~1;
+        }
+    }
     /* Update polled button counts too, then call the user handler as a far
        call whose return address is our C-unwind sentinel. */
     mouse_note_buttons(hb);
     g_mouse_cb_lx = x; g_mouse_cb_ly = y; g_mouse_cb_prev = hb;
-    enhancements_dispatch_mouse(cpu, (int)(ev & g_mouse_cb_mask), hb, x, y,
+    enhancements_dispatch_mouse(cpu, (int)(ev & g_mouse_cb_mask), guest_hb, x, y,
                                 g_mouse_cb_seg, g_mouse_cb_off);
     CPU saved = *cpu;
     g_mouse_cb_busy = 1;
     push16(cpu, cpu->cs);
     push16(cpu, 0xFFFF);
     cpu->ax = (uint16_t)(ev & g_mouse_cb_mask);
-    cpu->bx = (uint16_t)hb;
+    cpu->bx = (uint16_t)guest_hb;
     cpu->cx = (uint16_t)x;
     cpu->dx = (uint16_t)y;
     recomp_dispatch(cpu, g_mouse_cb_seg, g_mouse_cb_off);
@@ -2667,6 +2708,7 @@ static void mouse_int33_impl(CPU *cpu)
     int x, y;
     mouse_map_coords(hx, hy, &x, &y);
     mouse_note_buttons(hb);
+    int guest_hb = g_menu_click_suppress ? (hb & ~1) : hb;
     switch (cpu->ax) {
         case 0x0000:
             cpu->ax = 0xFFFF;
@@ -2676,7 +2718,7 @@ static void mouse_int33_impl(CPU *cpu)
             break;
         case 0x0001: case 0x0002: break;
         case 0x0003:
-            cpu->bx = (uint16_t)hb;
+            cpu->bx = (uint16_t)guest_hb;
             cpu->cx = (uint16_t)x;
             cpu->dx = (uint16_t)y;
             break;
@@ -2684,7 +2726,7 @@ static void mouse_int33_impl(CPU *cpu)
         case 0x0005: case 0x0006: {
             int i = cpu->bx & 1;
             int press = cpu->ax == 0x0005;
-            cpu->ax = (uint16_t)hb;
+            cpu->ax = (uint16_t)guest_hb;
             cpu->bx = (uint16_t)(press ? g_m_press[i] : g_m_rel[i]);
             cpu->cx = (uint16_t)x;
             cpu->dx = (uint16_t)y;

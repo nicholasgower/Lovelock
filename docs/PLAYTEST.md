@@ -42,7 +42,7 @@ nonblack samples ~5265, 0 dispatch misses, `SMOKE OK`).
 |----------|---------|
 | `SIMEARTH_KEY_SCRIPT="ms:key;..."` | Absolute-time key events.  Key token is a hex AX word (`1c0d` = Enter, `1474` = `t`, `1265` = `e`, `1f73` = `s`) or a bare scancode. |
 | `SIMEARTH_SNAP_SCRIPT="ms:name;..."` | Writes a named snapshot `work/snap_<name>.bmp` in the process cwd. |
-| `SIMEARTH_MOUSE_SCRIPT` | Up to 256 timed events `ms:x:y:buttons` (left click = press `1`, release `0`).  Menus use press-drag-release (see below). |
+| `SIMEARTH_MOUSE_SCRIPT` | Up to 256 timed events `ms:x:y:buttons` (left click = press `1`, release `0`).  Menus support click-to-open and press-drag-release (see below). |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | Periodic key list for simpler scenarios. |
 | `SIMEARTH_TICK_BUDGET` | Optional loop-back-edge poll budget override (default 8192; `int09_async` uses 1 to exercise `src=tick` delivery deterministically). |
 | `SIMEARTH_TRACE=1` | Logs delivered inputs, DOS file operations, copy-protection auto-answers and dispatch misses. |
@@ -131,7 +131,7 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `view_icons` | Switch to Terrain, then click all 12 bottom view icons | Each click changes the view (diffs ~2.4k–79.8k px from the prior state); all 12 settled states have distinct hashes; all clicks delivered. | PASS |
 | `left_controls` | 5 data-layer buttons, 6 climate buttons, 6 tool icons | Active controls redraw the map/UI (diffs ~6k–62k px).  `Biomes`, `Cities`, `Life`, `Events` and `SeaFlow` are no-ops on the no-game screen (verified against DOSBox 0.74-3: only cursor movement, ~500–970 px) and remain harmless no-ops here. | PASS |
 | `right_buttons` | Click Edit (583,294), Globe (583,306), Info (583,320) | Three distinct screen states, each transition >1500 px; Info shows a compact panel (~5k px). | PASS |
-| `menu_titles` | Press-hold each of File/Windows/Models/Graphs/Options/Speed, snapshot while held, release on title | Dropdowns appear while held and close on release.  Held diffs (logical): File 7850, Windows 6000, Models 2149, Graphs 1145, Options 12552, Speed ~8.2k; six distinct hashes; closed diff 183 px (cursor).  Speed menu row glyph OCR asserts top-to-bottom label order Ultra Fast, Fast, Moderate, Slow, Pause (fastest displayed first).  Matches DOSBox hold/release behavior. | PASS |
+| `menu_titles` | Click/press each of File/Windows/Models/Graphs/Options/Speed, snapshot while held, release on title, snapshot again, then Escape to close | Dropdowns appear and stay open after mouse release (sticky like keyboard Space); Escape closes them.  Open/released diffs (logical): File 7924, Windows 6002, Models 2329, Graphs 1767, Options 16732, Speed 8211; six distinct hashes; closed diff 92 px (cursor).  Speed menu row glyph OCR asserts top-to-bottom label order Ultra Fast, Fast, Moderate, Slow, Pause (fastest displayed first).  Host click-sticky policy layered over the guest press-drag loop. | PASS |
 | `window_globe` | Windows -> Globe press-drag-release (80,55), wait for animation frame, click Globe title-bar close gadget (209,103) | Globe window opens (diff ~59.8k px), stays responsive and animates (frame diff ~20.8k px), closes (close diff ~56.7k px) back to the main Terrain Map (return diff ~8.9k px, stable diff 0); no misses/unhandled services/errors and `0 missed this run`.  This path previously froze on unpromoted MBF callbacks (`2812B`/`27DA7`), GLOBE far helper `0E086` and jump-table arm `0E1B5`. | PASS |
 | `keyboard_events` | Enter x2, `1`, Down, Esc, Space, `e`, `q`, F1, Tab | All 10 keys delivered; each make/break invokes guest hook `1692:071A` (20 `[IRQ09]` events, `to_bios=8 consumed=2`, `pic_eoi=201`, `unbalanced=0`); no misses; map unchanged by non-command keys. | PASS |
 | `int09_async` | Enter x2 then 20 non-command keys timed during idle guest loops, with `SIMEARTH_TICK_BUDGET=1` | Guest INT 09h hook sees 44 events (22 make/22 break), 12-14 delivered via loop back-edge poll `src=tick` (`kbd_from_tick` matches, `tick_polls` ~43-44M); `to_bios=16 consumed=6`; `pic_eoi=188` (44 kbd + 144 timer), `eoi_auto=0`, `unbalanced=0`; 0 misses/unhandled; map diff ~183 px. | PASS |
@@ -217,8 +217,9 @@ with a config mounting a copy of the original game directory at `C:` and
 running `simearth.exe`.  Captures are in ignored `work/` only; no game pixels
 or files are committed.
 
-- **Menus are press-drag-release:** press a top title to open its dropdown
-  while held, drag to an item and release to select; releasing on the title
+- **Menus are click-to-open and press-drag-release:** clicking a top title
+  (press+release) opens its dropdown and leaves it open like keyboard Space;
+  press-drag to an item and release selects it; Escape or clicking outside
   closes the dropdown.  File item row y-coordinates: New Planet 29, Load 42,
   Save 55, Save As 69, Snapshot 97, Quit 122 (title x=10,y=8).
 - **Speed menu:** title at (375,8); item row centres, fastest first: Ultra Fast

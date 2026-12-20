@@ -1104,26 +1104,27 @@ def scenario_right_buttons(args, verbose):
 
 def scenario_menu_titles(args, verbose):
     name = "menu_titles"
-    keys = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    key_list = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
     mouse = ["0:600:340:0"]
     snaps = [(3400, "base")]
     t = 3800
-    spacing = 2000
-    # Menus are press-hold dropdowns: press the title, snapshot while held,
-    # release on the title to close (matches DOSBox 0.74-3 reference).
+    spacing = 2400
+    # Click/press a title to open its dropdown; releasing the mouse must leave
+    # it open (same sticky behavior as keyboard Space), and Escape closes it.
     for label, x, y in MENU_TITLES:
         mouse += [
             f"{t}:{x}:{y}:0",
             f"{t + 100}:{x}:{y}:1",
         ]
-        snaps.append((t + 850, label))
+        snaps.append((t + 750, label))
         mouse += [
             f"{t + 1000}:{x}:{y}:0",
-            f"{t + 1150}:600:340:0",
         ]
-        snaps.append((t + 1600, label + "_closed"))
+        snaps.append((t + 1500, label + "_released"))
+        key_list.append((t + 1650, KEY_ESC))
+        snaps.append((t + 2100, label + "_closed"))
         t += spacing
-    run = run_scenario(name, keys_script(keys), mouse_script(mouse),
+    run = run_scenario(name, keys_script(key_list), mouse_script(mouse),
                        snaps_script(snaps), int(t / 1000) + 1,
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
@@ -1133,20 +1134,26 @@ def scenario_menu_titles(args, verbose):
     hashes = []
     for label, x, y in MENU_TITLES:
         opened = run.snap(label)
+        released = run.snap(label + "_released")
         closed = run.snap(label + "_closed")
-        if base is None or opened is None or closed is None:
+        if base is None or opened is None or released is None or closed is None:
             c.need(False, f"missing snapshots for menu {label}")
             continue
         d_open = diff_pixels(base, opened, (0, 60, 640, 350))
+        d_stays = diff_pixels(base, released, (0, 60, 640, 350))
         d_closed = diff_pixels(base, closed, (0, 60, 640, 350))
         hs = opened.region_hash((0, 60, 640, 350))
         hashes.append(hs)
-        c.note(f"{label:8s} open_diff={d_open:6d} closed_diff={d_closed:4d} hash={hs[:10]}")
+        c.note(f"{label:8s} open_diff={d_open:6d} released_diff={d_stays:6d} "
+               f"closed_diff={d_closed:4d} hash={hs[:10]}")
         # Models/Graphs have compact dropdowns in no-game state (~2k/~1.1k
-        # pixels in DOSBox); the other four are larger.  All must be visible
-        # and distinct, and releasing the title must dismiss them.
+        # pixels in DOSBox); the other four are larger.  All must be visible,
+        # stay visible after releasing the mouse, and close on Escape.
         c.need(d_open > 800, f"menu title {label} did not open a dropdown (diff {d_open})")
-        c.need(d_closed < 300, f"releasing menu title {label} did not close it (diff {d_closed})")
+        c.need(d_stays > 800,
+               f"releasing menu title {label} closed the dropdown (diff {d_stays})")
+        c.need(d_closed < 300,
+               f"closing menu title {label} with Escape failed (diff {d_closed})")
         c.need(run.has_input(f"mouse {x},8 buttons=1"),
                f"mouse press on menu {label} not delivered")
     c.need(len(set(hashes)) == len(MENU_TITLES),
