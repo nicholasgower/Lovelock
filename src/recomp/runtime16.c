@@ -6,6 +6,11 @@
  * overlay_load (generated far-call thunks).  Unhandled services are logged
  * through SIMEARTH_TRACE and stubbed so the boot can be driven forward.
  */
+#ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#endif
 #include "runtime16.h"
 #include "recomp_symbols.h"
 #include "enhancements.h"

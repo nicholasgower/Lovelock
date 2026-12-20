@@ -29,6 +29,11 @@
  *     tick readback and INT 08h timer catch-up capping;
  *   - PIT channel 2/port 61 PC-speaker divisor/frequency updates.
  */
+#ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#endif
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
 #include "recomp/enhancements.h"
