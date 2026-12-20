@@ -254,7 +254,7 @@ def build_markers(facts: dict) -> list[Marker]:
             "lift + catalog stats",
             f"lifted functions: {res_m} resident + {ovl_m} overlay = {lift_m} ({ch} chunks); "
             f"symbol metadata: {sym} symbols ({cf} functions + {cd} data) in {mods} modules; "
-            f"{st} unresolved dynamic stubs (3 far + 1 near); 0 lift errors.",
+            f"{st} unresolved dynamic stubs (2 far + 1 near); 0 lift errors.",
         ),
         Marker(
             "docs/PLAYTEST.md",

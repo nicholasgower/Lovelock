@@ -2,11 +2,12 @@
 
 These features are host presentation/input conveniences layered on top of the
 unchanged recompiled SimEarth guest.  With **no CLI options and no host prefs
-file**, behavior is identical to the authentic path: 2x integer window scale
-when it fits the desktop work area (otherwise 1x), windowed, guest framebuffer
-pixels and BMP snapshots unchanged, and no guest environment changes.
-`SIMEARTH.CFG`, saves and the original game directory are never modified by
-this layer.
+file**, the host keeps the authentic 2x integer window scale when it fits the
+desktop work area (otherwise 1x), windowed, guest framebuffer pixels and BMP
+snapshots unchanged, and no guest environment changes; the only default
+runtime policy change is the `--sound auto` upgrade of the original
+`Sound Mode: I` to AdLib/OPL2 `A` (see `docs/AUDIO.md`).  `SIMEARTH.CFG`,
+saves and the original game directory are never modified by this layer.
 
 ## CLI options
 
@@ -23,6 +24,10 @@ this layer.
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
+--sound MODE            guest sound system: auto (default: upgrade an
+                        original Sound Mode I to AdLib/OPL2 A), config
+                        (honor SIMEARTH.CFG verbatim), adlib, sb, pc,
+                        covox, tandy, none; env SIMEARTH_SOUND
 --substitute-resources / --no-substitute-resources
                         export SIMEARTH_SUBSTITUTE_RESOURCES=1 / 0 (default
                         off; serve documented fallback lcegaIA/monoIA/tdygaIA
@@ -50,8 +55,9 @@ error and exit code 2 **before** booting or touching the guest.  Existing
 
 1. explicit CLI option
 2. existing environment variable (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`,
-   `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`,
-   `SIMEARTH_PREFS`, `SIMEARTH_KEYMAP`)
+   `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
+   `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
+   `SIMEARTH_KEYMAP`)
 3. host prefs file
 4. built-in default
 
@@ -66,7 +72,9 @@ environment value is left untouched without a CLI override.  `SIMEARTH_VOLUME`,
 `cpu_init`/`sim_load_image`/`platform_ui_init`/`audio_init` so the audio and DOS
 file layers consume the final values after merge.  `--keymap` > non-empty
 `SIMEARTH_KEYMAP` > prefs `keymap`; an empty `SIMEARTH_KEYMAP` is treated as
-unset, while an explicitly given empty `--keymap` value fails.
+unset, while an explicitly given empty `--keymap` value fails.  `--sound` >
+non-empty `SIMEARTH_SOUND` > prefs `sound` > `auto`; invalid values fail with
+exit 2 before booting.
 
 ## Host prefs file
 
@@ -94,6 +102,7 @@ fullscreen = false     # 1/0, true/false, yes/no, on/off
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
+sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 keymap = C:\path\to\keys.map     # optional host key remap file (see below)
@@ -250,7 +259,8 @@ keys=N` (SDL2 may synthesize a key-up before `FOCUS_LOST`, so this host trace
 can be absent on Linux while the guest break is still delivered once),
 `[HOST] focus-lost release mouse buttons=0xM`, `[HOST] mouse button
 ...`, `[HOST] fullscreen=...`, `[HOST] prefs=... scale=... fullscreen=...
-volume=... mute=... save_backups=...`, `[HOST] keymap=... entries=...`,
+volume=... mute=... save_backups=...`, `[HOST] sound=...`,
+`[HOST] keymap=... entries=...`,
 `[HOST] keymap host=... ax=...`, `[HOST] key pending scan=... ascii=...`;
 with `mute-focus` enabled, `[ENH] mute-focus focus=lost|gained ...`.
 

@@ -6,8 +6,8 @@ showed the "no-op" left controls are expected on the no-game screen).
 
 ## Delivered and verified
 
-- **Lift:** 1,563 lifted functions (1,253 resident + 310 overlay), 21 chunks,
-  78 overlay thunks overridden, 0 lift errors, 4 unresolved dynamic far stubs
+- **Lift:** 1,564 lifted functions (1,254 resident + 310 overlay), 21 chunks,
+  78 overlay thunks overridden, 0 lift errors, 3 unresolved dynamic far stubs
   (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`
   (includes `26212`/`2444:1DD2` from Save As OVERWRITE No,
   `2812B`/`27DA7`/`0E086` from Windows -> Globe, `03F10`/`03D4:01D0` from
@@ -108,11 +108,15 @@ showed the "no-op" left controls are expected on the no-game screen).
   blank with known missing-resource warnings.  Details and non-authentic
   fallback limits in `docs/VIDEO.md`.
 - **Audio:** Sound Mode I internal PC speaker is synthesized (winmm on Windows,
-  SDL2 callback on non-Windows SDL2 builds, silent stub without SDL2).  Sound
-  modes `I/N/A/B/C/T` are accepted with deterministic AdLib/SB OPL2 (A/B),
-  Covox Sound Master AY8930 (C) and Tandy SN76489 (T) synthesis alongside
-  Mode I; timer ISRs, probe/register ports and ordered synth event queue run
-  cleanly (`tools/audio_test.py`: 18 live cases + 87 offline
+  SDL2 callback on non-Windows SDL2 builds, silent stub without SDL2) with
+  ultrasonic PIT frequencies rendered as silence (no clamped 16 kHz rest
+  noise).  Default `--sound auto` upgrades the original `SIMEARTH.CFG`
+  `Sound Mode: I` to AdLib/OPL2 `A` in memory (highest-fidelity original
+  option; `--sound config`/`pc` or env/prefs `sound` select other modes).
+  Sound modes `I/N/A/B/C/T` are accepted with deterministic AdLib/SB OPL2
+  (A/B), Covox Sound Master AY8930 (C) and Tandy SN76489 (T) synthesis
+  alongside Mode I; timer ISRs, probe/register ports and ordered synth event
+  queue run cleanly (`tools/audio_test.py`: 19 live cases + 88 offline
   synthesis/scheduler checks, 0 failures) and host
   `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` master volume/mute applies to every
   backend/mode.  Fidelity improvements cover OPL2 log-domain envelopes/KSR/
@@ -159,7 +163,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
   `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),
-  `audio_test.py` (18 live + 87 offline), `mode_test.py`,
+  `audio_test.py` (19 live + 88 offline), `mode_test.py`,
   `run_video_selftest.py` (176 checks), `test_lift_tables.py`,
   `enhancements_test.py` (17 cases), `check_symbols.py` (after lift;
   `--selftest` 24 game-free drift cases; 225 save-contract checks and 204
@@ -189,7 +193,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - Audio fidelity/verification for AdLib/Sound Blaster OPL2, Covox AY8930 and
   Tandy SN76489: deterministic synthesis with envelope/KSR/KSL/EG-type,
   banked AY8930/duty/envelopes/LFSR noise and SN76489 LFSR/volume/rates and
-  18 live + 87 offline checks pass, but rhythm mode, AY noise masks/IO, exact
+  19 live + 88 offline checks pass, but rhythm mode, AY noise masks/IO, exact
   DAC/analog timing, DOSBox/real-hardware comparison and interactive
   listening remain unverified; host volume/mute is env/API-only (no in-game
   mixer UI).
@@ -235,7 +239,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   apart from cursor/year-digit overlays and the one-row dosbox-automation
   Staging text baseline, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
-  (114 of 1,563 lifted functions + 79 data/global entries + 22 host hooks in 11
+  (114 of 1,564 lifted functions + 79 data/global entries + 22 host hooks in 11
   modules); save/load/snapshot functions, `.pla` header/table anchors, planet
   parameter block (`3B2D:FF97`), chunks 63..83 mirror transforms, 128x64
   primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16 map-layer

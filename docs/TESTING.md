@@ -51,7 +51,7 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Lift (`tools/lift_simearth.py`) | 1,563 functions (1,253 resident + 310 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 4 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague), plus self-modifying 8-bit blitter instruction sites; SMC emitted via `recomp_smc_exec8` |
+| Lift (`tools/lift_simearth.py`) | 1,564 functions (1,254 resident + 310 overlay), 21 chunks, 0 lift errors, 78 overlay thunks, 3 unresolved dynamic far stubs; includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague), plus self-modifying 8-bit blitter instruction sites; SMC emitted via `recomp_smc_exec8` |
 | Driver jump-table/SMC/tail test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base`; `ok: 2 SMC sites discovered/emitted (unsupported ignored)`; `ok: tail jumps use trampoline and direct calls drain it` |
 | Symbol metadata (`tools/check_symbols.py`) | `OK`: 114/114 functions (70 resident + 44 overlay), 78/78 thunks, 41 lift-extent sizes, 22/22 host symbols, 193 emitted symbols in 11 modules; 7 runtime `SIMEARTH_SYM_*` refs / 7 required refs resolved; 225 save-contract cross-checks, 204 docs/MODULES.md id/evidence checks; `--selftest` 24 positive/negative drift cases pass |
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
@@ -60,7 +60,7 @@ Latest results:
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios (save, load, resize, modal_close, globe) pass on both Win32 GDI (MSVC Release) and MSYS2 gcc/Ninja SDL2 builds at default `--time-scale 4` (25.9 s GDI / 26.3 s SDL2) with 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 default interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence); current Win32 GDI re-run passes all 6 in 51.5 s with runtime `--substitute-resources`, and opt-in `--only T,2` passes both new modes in 19.6 s on Win32 GDI (SDL2 T/2 not re-run): native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; details in `docs/VIDEO.md` |
 | Playtest (`tools/playtest.py`) | 32 scenarios, 0 failures in ~100 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
-| Audio tests (`tools/audio_test.py`) | 18 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 87 offline synthesis/scheduler checks (original 44 + 43 fidelity/PCM-hook checks: OPL2 envelope/waveform/TL/KSL/timer properties, AY8930 banking/duty/volume/envelope/noise, Tandy volume/noise/LFSR/period, speaker shape/frequency, and `audio.pcm` hook hash invariance/mutation/reentrancy; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
+| Audio tests (`tools/audio_test.py`) | 19 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly (I cases via explicit `--sound pc`); default-auto `Sound Mode: I` upgrades to AdLib/OPL2 A and dispatches `22C9:0596`; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 88 offline synthesis/scheduler checks (original 44 + 44 fidelity/PCM-hook checks: OPL2 envelope/waveform/TL/KSL/timer properties, AY8930 banking/duty/volume/envelope/noise, Tandy volume/noise/LFSR/period, speaker shape/frequency/ultrasonic-silence, and `audio.pcm` hook hash invariance/mutation/reentrancy; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 759 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, tail-jump trampoline direct/dynamic drain checks, dynamic stack `CD imm CB` INT thunk handling, plus Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus, guest-trace and `audio.pcm` bridge/buffer tests |
 | Enhancement layer (`tools/enhancements_test.py`) | 17/17 cases pass: help/CLI/prefs/env validation before boot, default-off boot no `[ENH]` + 640x350 snapshot, `guest-trace` named entries + `[ENH] fire` telemetry, `mute-focus` clean enable, CLI > env > prefs precedence, `--no-enhance`, custom `SIMEARTH_ENHANCE_GUEST` selection/bad-symbol rejection |
@@ -314,8 +314,8 @@ truncated required files instead of booting into zero code or a hang:
   OVERWRITE No), Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, `03F10`
   (resident `03D4:01D0` simulation helper reached during longer Relative
   Date/Slow/Moderate/Fast ticks) and `238F4` (resident `237D:0124` disaster
-  palette/Plague path; resolved `far_237D_0124`).  Lift total is now 1,563
-  functions = 1,253 resident + 310 overlay, 0 lift errors, 4 unresolved
+  palette/Plague path; resolved `far_237D_0124`).  Lift total is now 1,564
+  functions = 1,254 resident + 310 overlay, 0 lift errors, 3 unresolved
   dynamic far stubs.
 
 ### Tail-jump trampoline and map/Air Sample regressions (2026-12-18)
@@ -335,8 +335,8 @@ truncated required files instead of booting into zero code or a hang:
   over direct/dynamic targets), drains after mouse/IRQ/software-INT guest
   dispatch, and `main.c` drains after `fn_2A0EF`; generated
   `dispatch_near`/`dispatch_far` drain after dispatch.  No pcrecomp edits were
-  needed; lift counts unchanged (1,563 = 1,253 resident + 310 overlay, 21
-  chunks, 0 lift errors, 4 unresolved far stubs).
+  needed; lift counts unchanged (1,564 = 1,254 resident + 310 overlay, 21
+  chunks, 0 lift errors, 3 unresolved far stubs).
 - **Air Sample verification:** reproduced/traced `Graphs -> Air Sample` on the
   current lift; no dispatch misses or stack overflow remain (the shared UI
   loop is now flat as well).  No new `analysis/lift_misses.txt` seed was
@@ -561,7 +561,7 @@ tail targets outside a function's linear slice and jump-table switch arms
 outside `valid_addrs` to forced entries; `2812B`, `27DA7` and `0E086` are
 tracked in `analysis/lift_misses.txt`.  At that point re-lift gave 1,551
 functions (intermediate count; current `analysis/lift_report.txt` reports
-1,563 = 1,253 resident + 310 overlay, 21 chunks, 0 errors, 4 unresolved far
+1,564 = 1,254 resident + 310 overlay, 21 chunks, 0 errors, 3 unresolved far
 stubs) and the Globe path logs 0 misses.  Regression:
 `tools/playtest.py --only window_globe` (uses the new `window_globe` scenario)
 and `tools/real_window_smoke.py --only globe` (real mouse/OS window).
@@ -729,7 +729,7 @@ Host: WSL2 Ubuntu 24.04.5 (gcc 13.3.0, CMake 3.28.3, Ninja, libsdl2-dev
 2.30.0), WSLg active (`DISPLAY=:0`, `WAYLAND_DISPLAY=wayland-0`, X0 socket,
 PulseAudio `RDP Sink`).  Sources were lifted on the Windows side into
 `src/recomp/gen` (1,387 functions, 0 errors at this workstream baseline;
-current lift totals are 1,563 functions/21 chunks/4 unresolved stubs in
+current lift totals are 1,564 functions/21 chunks/3 unresolved stubs in
 `analysis/lift_report.txt`).
 
 ```bash
@@ -807,7 +807,7 @@ Ninja, libsdl2-dev 2.30.0, WSLg 1.0.79, PulseAudio 17.0-25 `RDPSink` /
 `/mnt/c/Users/steph/Documents/GitHub/Lovelock-wt-wslginput` (branch
 `agent/wslg-input-audio-capture`, baseline `76b2bf7`).  Sources were lifted on
 the Windows side (`py -3.14 tools/lift_simearth.py`; intermediate count 1,386
-functions, 0 errors, 7 unresolved stubs; current is 1,563/4) and built in WSL:
+functions, 0 errors, 7 unresolved stubs; current is 1,564/4) and built in WSL:
 
 ```bash
 # One-time on this WSLg image: none of pactl/parec/paplay/ffmpeg/sox/xdotool
@@ -931,8 +931,8 @@ Ninja, libsdl2-dev 2.30.0, WSLg 1.0.79, PulseAudio 17.0-25 `RDPSink` /
 `RDPSink.monitor`).  Worktree used for this run:
 `/mnt/c/Users/steph/Documents/GitHub/Lovelock-wt-wslgqol` (branch
 `agent/wslg-qol-validation`, baseline `53850a7`).  Sources were lifted on the
-Windows side with `py -3.14 tools/lift_simearth.py` (1,563 functions, 0 lift
-errors, 4 unresolved dynamic far stubs, 78 overlay thunks) and built in WSL:
+Windows side with `py -3.14 tools/lift_simearth.py` (1,564 functions, 0 lift
+errors, 3 unresolved dynamic far stubs, 78 overlay thunks) and built in WSL:
 
 ```bash
 cd /mnt/c/Users/steph/Documents/GitHub/Lovelock-wt-wslgqol

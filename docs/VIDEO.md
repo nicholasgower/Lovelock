@@ -156,8 +156,8 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\Lovelock.exe
 
 ### Results (2026-12-18, this worktree)
 
-- Lift/build: current `analysis/lift_report.txt` reports 1,563 functions
-  (1,253 resident + 310 overlay), 21 chunks, 0 lift errors and 4 unresolved
+- Lift/build: current `analysis/lift_report.txt` reports 1,564 functions
+  (1,254 resident + 310 overlay), 21 chunks, 0 lift errors and 3 unresolved
   stubs (this modes workstream's intermediate count was 1,386 = 1,088 + 298).
   Seeds in `analysis/lift_misses.txt` cover the missing non-default driver
   entries:

@@ -55,8 +55,8 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,563 lifted functions** (1,253 resident + 310 overlay), 21 chunks, 78
-overridden overlay thunks, 0 lift errors and 4 unresolved dynamic far stubs.
+**1,564 lifted functions** (1,254 resident + 310 overlay), 21 chunks, 78
+overridden overlay thunks, 0 lift errors and 3 unresolved dynamic far stubs.
 The driver now also promotes near conditional-branch/loop tail targets and
 embedded jump-table switch arms that fall outside a function's linear slice
 to forced entries, and `2812B`/`27DA7` (MBF conversion callbacks invoked via
@@ -90,7 +90,7 @@ removed that stub (intermediate count was 5 unresolved stubs; current lift
 has 4 in `analysis/lift_report.txt`) and the scenario now logs 0 misses.
 
 Deeper gameplay/toggle coverage promoted two more valid resident entries
-(an intermediate workstream count; the current lift has 4 unresolved dynamic
+(an intermediate workstream count; the current lift has 3 unresolved dynamic
 far stubs in total):
 
 - `03F10` (`03D4:01D0`, resident `fn_03F10`, lifted range `03F10..041A2`) is
@@ -360,7 +360,7 @@ load.
   lift driver now emits pending tail targets (`recomp_tail_set` /
   `recomp_tail_set_dispatch` / `recomp_run_tail` + inline `recomp_tail_drain`
   after direct calls; mouse/IRQ/software-INT polls drain too).  Lift counts are
-  unchanged (1,563 functions, 21 chunks, 4 unresolved far stubs).
+  unchanged (1,564 functions, 21 chunks, 3 unresolved far stubs).
 - **Air Sample (`air_sample`):** Graphs -> Air Sample renders the Atmospheric
   Composition Graph in paused-world and no-game paths, is stable while paused,
   and closes cleanly via its title-bar close gadget (closed-vs-base diff ~182 px)
@@ -511,7 +511,7 @@ under `--jobs > 1`):
   loader, and no mode is a full playthrough with authentic alternate-mode
   artwork or fonts.
 - Sound modes A/B/C/T have deterministic OPL2/AY8930/SN76489 synthesis with
-  envelope/banking/noise/LFSR models and 18 live + 87 offline checks pass,
+  envelope/banking/noise/LFSR models and 19 live + 88 offline checks pass,
   but remaining approximations (see `docs/AUDIO.md`), DOSBox/real-hardware
   fidelity, interactive listening and an in-game mixer UI remain
   unverified/open.

@@ -118,6 +118,7 @@ void platform_mouse(int *x, int *y, int *buttons);
 int  sim_load_image(CPU *cpu, const char *path);
 int  sim_validate_resources(void);
 void sim_runtime_set_game_dir(const char *dir);
+void sim_set_config_sound_policy(int mode, char letter);
 void video_port_report(void);
 unsigned long sim_int_calls(int vec);
 void sim_terminate(int code);

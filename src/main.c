@@ -88,6 +88,12 @@ static enum HostScaleMode g_host_scale_mode = HOST_SCALE_AUTO;
 static int g_host_fullscreen_start = 0;
 static int g_ui_screenshot_req = 0;
 
+enum HostSoundMode {
+    HOST_SOUND_AUTO = 0,   /* default: upgrade original Sound Mode I to AdLib A */
+    HOST_SOUND_CONFIG,     /* honor SIMEARTH.CFG verbatim */
+    HOST_SOUND_FORCE       /* force sound_letter (N/A/B/C/I/T) */
+};
+
 struct HostPrefs {
     enum HostScaleMode scale_mode;
     int scale_set;
@@ -99,6 +105,9 @@ struct HostPrefs {
     int mute_set;
     int save_backups;
     int save_backups_set;
+    int sound_mode;
+    char sound_letter;
+    int sound_set;
     char enhance[256];
     int enhance_set;
     char game_dir[1024];
@@ -118,6 +127,9 @@ struct HostCli {
     int mute_set;
     int save_backups;
     int save_backups_set;
+    int sound_mode;
+    char sound_letter;
+    int sound_set;
     char enhance[256];
     int enhance_set;
     const char *game_dir;
@@ -194,6 +206,44 @@ static int host_parse_volume(const char *s, int *out)
         return -1;
     *out = (int)v;
     return 0;
+}
+
+static int host_parse_sound(const char *s, int *mode, char *letter)
+{
+    if (!s || !*s) return -1;
+    *letter = 'A';
+    if (host_str_eq_ci(s, "auto") || host_str_eq_ci(s, "default")) {
+        *mode = HOST_SOUND_AUTO;
+        return 0;
+    }
+    if (host_str_eq_ci(s, "config") || host_str_eq_ci(s, "cfg")) {
+        *mode = HOST_SOUND_CONFIG;
+        return 0;
+    }
+    *mode = HOST_SOUND_FORCE;
+    if (host_str_eq_ci(s, "adlib") || host_str_eq_ci(s, "opl2") ||
+        host_str_eq_ci(s, "a")) *letter = 'A';
+    else if (host_str_eq_ci(s, "sb") || host_str_eq_ci(s, "soundblaster") ||
+             host_str_eq_ci(s, "sound-blaster") ||
+             host_str_eq_ci(s, "b")) *letter = 'B';
+    else if (host_str_eq_ci(s, "pc") || host_str_eq_ci(s, "speaker") ||
+             host_str_eq_ci(s, "i")) *letter = 'I';
+    else if (host_str_eq_ci(s, "covox") || host_str_eq_ci(s, "ay") ||
+             host_str_eq_ci(s, "ay8930") || host_str_eq_ci(s, "c")) *letter = 'C';
+    else if (host_str_eq_ci(s, "tandy") || host_str_eq_ci(s, "sn76489") ||
+             host_str_eq_ci(s, "t")) *letter = 'T';
+    else if (host_str_eq_ci(s, "none") || host_str_eq_ci(s, "silent") ||
+             host_str_eq_ci(s, "n")) *letter = 'N';
+    else return -1;
+    return 0;
+}
+
+static const char *host_sound_name(int mode, char letter, char *buf, size_t bufsz)
+{
+    if (mode == HOST_SOUND_AUTO) return "auto";
+    if (mode == HOST_SOUND_CONFIG) return "config";
+    snprintf(buf, bufsz, "%c", letter ? letter : 'A');
+    return buf;
 }
 
 static const char *host_scale_name(enum HostScaleMode m)
@@ -339,6 +389,7 @@ static const char host_default_prefs_text[] =
     "# volume = 70            # 0..100 -> SIMEARTH_VOLUME\n"
     "# mute = off             # -> SIMEARTH_MUTE\n"
     "# save_backups = on      # -> SIMEARTH_SAVE_BACKUPS\n"
+    "# sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none\n"
     "# enhance = guest-trace # comma-separated features (docs/ENHANCEMENTS.md)\n"
     "\n"
     "# game_dir = C:\\path\\to\\SimEarth  # used when --game-dir/SIMEARTH_DIR unset\n"
@@ -486,6 +537,12 @@ static int host_prefs_load(const char *path, struct HostPrefs *p)
                    host_str_eq_ci(key, "save-backups")) {
             if (host_parse_bool(val, &p->save_backups) != 0) bad = 1;
             else p->save_backups_set = 1;
+        } else if (host_str_eq_ci(key, "sound") ||
+                   host_str_eq_ci(key, "sound_mode") ||
+                   host_str_eq_ci(key, "sound-mode")) {
+            if (host_parse_sound(val, &p->sound_mode, &p->sound_letter) != 0)
+                bad = 1;
+            else p->sound_set = 1;
         } else if (host_str_eq_ci(key, "enhance")) {
             if (strlen(val) >= sizeof p->enhance) bad = 2;
             else if (enhancements_check_spec(val) != 0) bad = 1;
@@ -570,6 +627,9 @@ static void host_print_help(void)
         "  --mute / --no-mute      SIMEARTH_MUTE=1 / 0\n"
         "  --save-backups / --no-save-backups\n"
         "                          SIMEARTH_SAVE_BACKUPS=1 / 0\n"
+        "  --sound MODE            guest sound system: auto (default: upgrade\n"
+        "                          Sound Mode I to AdLib/OPL2), config (honor\n"
+        "                          SIMEARTH.CFG), adlib, sb, pc, covox, tandy, none\n"
         "  --keymap FILE           host real-key remap file (overrides\n"
         "                          SIMEARTH_KEYMAP and prefs keymap; lines are\n"
         "                          host_key = guest_AX, e.g. A = 1C0D)\n"
@@ -846,7 +906,7 @@ static void ui_target_client_size(int vw, int vh, int *cw, int *ch)
  * guest's key-table state machine sees both edges. */
 #define MAX_KEYS 128
 #define MAX_RAW_EV 64
-#define MAX_MOUSE_EV 256
+#define MAX_MOUSE_EV 4096
 static uint16_t g_keys[MAX_KEYS];
 static int g_key_n;
 static int g_key_i;
@@ -866,6 +926,15 @@ struct MouseEv { unsigned long ms; int x, y, buttons; };
 static struct MouseEv g_mouse_ev[MAX_MOUSE_EV];
 static int g_mouse_ev_n;
 static int g_mouse_log_idx = -1;
+/* Optional queued scripted-mouse mode (SIMEARTH_MOUSE_QUEUE=1): preserve
+ * press/release edges like the real-input queue even when several timeline
+ * entries become due between two guest polls. */
+struct ScriptMouseState { int x, y, buttons, idx; };
+static struct ScriptMouseState g_mouse_q[MAX_MOUSE_EV];
+static int g_mouse_q_head, g_mouse_q_tail, g_mouse_q_scan;
+static int g_mouse_q_enabled = -1;
+static int g_mouse_q_x = 320, g_mouse_q_y = 175, g_mouse_q_b;
+static int g_mouse_q_live_idx = -1;
 
 /* Absolute-time key timeline: SIMEARTH_KEY_SCRIPT="ms:key;ms:key;..." */
 struct KeyEv { unsigned long ms; uint16_t key; };
@@ -1242,18 +1311,58 @@ void platform_mouse(int *x, int *y, int *buttons)
 #endif
     if (g_mouse_ev_n > 0 && scripted_mouse) {
         unsigned long now = host_elapsed_ms();
-        int idx = -1;
-        for (int i = 0; i < g_mouse_ev_n; i++) {
-            if (now >= g_mouse_ev[i].ms) {
-                mx = g_mouse_ev[i].x; my = g_mouse_ev[i].y; mb = g_mouse_ev[i].buttons;
-                idx = i;
-            }
+        if (g_mouse_q_enabled < 0) {
+            const char *qenv = getenv("SIMEARTH_MOUSE_QUEUE");
+            g_mouse_q_enabled = (qenv && *qenv && strcmp(qenv, "0") != 0);
         }
-        if (idx != g_mouse_log_idx) {
-            g_mouse_log_idx = idx;
-            if (idx >= 0 && trace_enabled())
-                trace_log("[INPUT] mouse %d,%d buttons=%d at %lu ms (script #%d)\n",
-                          mx, my, mb, now, idx);
+        if (g_mouse_q_enabled) {
+            while (g_mouse_q_scan < g_mouse_ev_n &&
+                   now >= g_mouse_ev[g_mouse_q_scan].ms) {
+                int next = (g_mouse_q_tail + 1) % MAX_MOUSE_EV;
+                if (next != g_mouse_q_head) {
+                    g_mouse_q[g_mouse_q_tail].x = g_mouse_ev[g_mouse_q_scan].x;
+                    g_mouse_q[g_mouse_q_tail].y = g_mouse_ev[g_mouse_q_scan].y;
+                    g_mouse_q[g_mouse_q_tail].buttons = g_mouse_ev[g_mouse_q_scan].buttons;
+                    g_mouse_q[g_mouse_q_tail].idx = g_mouse_q_scan;
+                    g_mouse_q_tail = next;
+                }
+                g_mouse_q_scan++;
+            }
+            int idx;
+            if (g_mouse_q_head != g_mouse_q_tail) {
+                struct ScriptMouseState st = g_mouse_q[g_mouse_q_head];
+                g_mouse_q_head = (g_mouse_q_head + 1) % MAX_MOUSE_EV;
+                g_mouse_q_x = st.x; g_mouse_q_y = st.y; g_mouse_q_b = st.buttons;
+                idx = st.idx;
+            } else {
+                idx = g_mouse_q_scan > 0 ? g_mouse_q_scan - 1 : -1;
+                if (g_mouse_q_scan > 0) {
+                    g_mouse_q_x = g_mouse_ev[g_mouse_q_scan - 1].x;
+                    g_mouse_q_y = g_mouse_ev[g_mouse_q_scan - 1].y;
+                    g_mouse_q_b = g_mouse_ev[g_mouse_q_scan - 1].buttons;
+                }
+            }
+            mx = g_mouse_q_x; my = g_mouse_q_y; mb = g_mouse_q_b;
+            if (idx != g_mouse_q_live_idx && idx >= 0) {
+                g_mouse_q_live_idx = idx;
+                if (trace_enabled())
+                    trace_log("[INPUT] mouse %d,%d buttons=%d at %lu ms (script #%d)\n",
+                              mx, my, mb, now, idx);
+            }
+        } else {
+            int idx = -1;
+            for (int i = 0; i < g_mouse_ev_n; i++) {
+                if (now >= g_mouse_ev[i].ms) {
+                    mx = g_mouse_ev[i].x; my = g_mouse_ev[i].y; mb = g_mouse_ev[i].buttons;
+                    idx = i;
+                }
+            }
+            if (idx != g_mouse_log_idx) {
+                g_mouse_log_idx = idx;
+                if (idx >= 0 && trace_enabled())
+                    trace_log("[INPUT] mouse %d,%d buttons=%d at %lu ms (script #%d)\n",
+                              mx, my, mb, now, idx);
+            }
         }
     }
     if (x) *x = mx;
@@ -2381,6 +2490,7 @@ int main(int argc, char **argv)
         }
         if (!strcmp(arg, "--game-dir") || !strcmp(arg, "--exe") ||
             !strcmp(arg, "--scale") || !strcmp(arg, "--volume") ||
+            !strcmp(arg, "--sound") ||
             !strcmp(arg, "--keymap") || !strcmp(arg, "--enhance")) {
             if (i + 1 < argc) i++;
         }
@@ -2547,6 +2657,21 @@ int main(int argc, char **argv)
                 return 2;
             }
             cli.volume_set = 1;
+        } else if (host_opt_match(arg, "--sound", &iv)) {
+            if (!iv) {
+                if (i + 1 >= argc) {
+                    fprintf(stderr, "--sound requires a value\n");
+                    return 2;
+                }
+                iv = argv[++i];
+            }
+            if (host_parse_sound(iv, &cli.sound_mode, &cli.sound_letter) != 0) {
+                fprintf(stderr, "invalid --sound value '%s' "
+                        "(expected auto, config, adlib, sb, pc, covox, tandy "
+                        "or none)\n", iv);
+                return 2;
+            }
+            cli.sound_set = 1;
         } else if (host_opt_match(arg, "--enhance", &iv)) {
             if (!iv) {
                 if (i + 1 >= argc) {
@@ -2667,6 +2792,27 @@ int main(int argc, char **argv)
         fprintf(stderr, "error: failed to set SIMEARTH_SUBSTITUTE_RESOURCES\n");
         return 2;
     }
+    /* Sound-system selection: CLI > SIMEARTH_SOUND > host prefs > auto. */
+    int sound_mode = HOST_SOUND_AUTO;
+    char sound_letter = 'A';
+    if (cli.sound_set) {
+        sound_mode = cli.sound_mode;
+        sound_letter = cli.sound_letter;
+    } else {
+        const char *env_sound = getenv("SIMEARTH_SOUND");
+        if (env_sound && *env_sound) {
+            if (host_parse_sound(env_sound, &sound_mode, &sound_letter) != 0) {
+                fprintf(stderr, "invalid SIMEARTH_SOUND value '%s' "
+                        "(expected auto, config, adlib, sb, pc, covox, tandy "
+                        "or none)\n", env_sound);
+                return 2;
+            }
+        } else if (prefs.sound_set) {
+            sound_mode = prefs.sound_mode;
+            sound_letter = prefs.sound_letter;
+        }
+    }
+    sim_set_config_sound_policy(sound_mode, sound_letter);
     g_host_scale_mode = scale_mode;
     g_host_fullscreen_start = fullscreen;
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
@@ -2724,6 +2870,9 @@ int main(int argc, char **argv)
                   host_scale_name(scale_mode), fullscreen,
                   ev ? ev : "unset", em ? em : "unset",
                   eb ? eb : "unset");
+        char sound_desc[16];
+        host_sound_name(sound_mode, sound_letter, sound_desc, sizeof sound_desc);
+        trace_log("[HOST] sound=%s\n", sound_desc);
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }

@@ -252,7 +252,10 @@ class Suite:
         case = self.new_case("cfg_" + name)
         game = self.prepare_game(case, cfg="bytes", cfg_bytes=cfg_bytes)
         before = dir_snapshot(game)
-        r = self.execute(case, ["--game-dir", str(game)])
+        args = ["--game-dir", str(game)]
+        if expect_pit:
+            args += ["--sound", "pc"]
+        r = self.execute(case, args)
         text = r["text"]
         issues, misses = analyze(text)
         fails = list(issues)

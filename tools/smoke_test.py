@@ -99,9 +99,11 @@ def main() -> int:
     need("booting recompiled SimEarth" in text, "missing boot banner")
     need("[VIDEO] mode 10" in text, "did not set EGA mode 10h")
     need("[OVL] load 0" in text, "overlay 0 was never loaded")
-    # The internal-speaker (Sound Mode I) driver programs PIT channel 2.
-    need("[PIT] port61=23" in text and "ch2 divisor=4096" in text,
-         "PC speaker driver did not initialize")
+    # Default sound system upgrades original Sound Mode I to AdLib/OPL2.
+    need(("[CFG] sound mode I -> A" in text and
+          "[disp] 22C9:0596 -> (resident)" in text and
+          "[AUDIO] ports: adlib=" in text),
+         "default AdLib/OPL2 sound driver did not initialize")
     need("[INPUT] key 1C0D" in text, "scripted Enter key was not delivered")
     need("[IRQ09] make scan=1C ascii=0D vec=1692:071A" in text,
          "scripted Enter did not invoke guest INT 09h hook")

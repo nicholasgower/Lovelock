@@ -1350,6 +1350,108 @@ static FILE *open_game_dir_file_ci(const char *base, const char *mode)
     return f;
 }
 
+/* Host-selected sound-mode policy for the guest SIMEARTH.CFG reader.
+ *   0 = auto: keep explicit non-speaker letters, but treat the original's
+ *       default Sound Mode I (internal PC speaker) as legacy default and
+ *       serve AdLib/OPL2 A instead (highest-fidelity option in this build).
+ *   1 = config: pass SIMEARTH.CFG through unchanged.
+ *   2 = force: replace a valid Sound Mode letter with the chosen letter. */
+static int g_cfg_sound_policy;
+static char g_cfg_sound_letter = 'A';
+
+void sim_set_config_sound_policy(int mode, char letter)
+{
+    g_cfg_sound_policy = mode;
+    if (letter) g_cfg_sound_letter = (char)toupper((unsigned char)letter);
+}
+
+static int cfg_sound_letter_valid(unsigned char c)
+{
+    switch (c) {
+        case 'N': case 'A': case 'B': case 'C': case 'I': case 'T':
+        case 'n': case 'a': case 'b': case 'c': case 'i': case 't':
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+static FILE *open_config_with_sound_override(const char *name, const char *base,
+                                             const char *mode)
+{
+    if (g_cfg_sound_policy == 1) return NULL;  /* explicit config mode */
+    if (!base || !ascii_ieq(base, "SIMEARTH.CFG")) return NULL;
+    if (mode && (strchr(mode, 'w') || strchr(mode, 'a') || strchr(mode, '+')))
+        return NULL;
+    FILE *f = NULL;
+    if (name && *name) f = fopen_unbuffered(name, "rb");
+    if (!f && g_game_dir[0]) f = open_game_dir_file_ci(base, "rb");
+    if (!f) return NULL;
+    const size_t max_bytes = 65536u;
+    unsigned char *buf = (unsigned char *)malloc(max_bytes + 1u);
+    if (!buf) { fclose(f); return NULL; }
+    size_t n = fread(buf, 1, max_bytes, f);
+    fclose(f);
+    buf[n] = 0;
+    int changed = 0;
+    unsigned char old_letter = 0, new_letter = 0;
+    size_t i = 0;
+    while (i < n) {
+        size_t line_start = i;
+        while (i < n && buf[i] != '\r' && buf[i] != '\n') i++;
+        size_t line_end = i;
+        while (i < n && (buf[i] == '\r' || buf[i] == '\n')) i++;
+        size_t p = line_start;
+        while (p < line_end && (buf[p] == ' ' || buf[p] == '\t')) p++;
+        static const char key[] = "sound mode:";
+        size_t k = 0;
+        while (k < sizeof key - 1 && p + k < line_end) {
+            unsigned char c = buf[p + k];
+            if ((unsigned char)tolower(c) != (unsigned char)key[k]) break;
+            k++;
+        }
+        if (k != sizeof key - 1) continue;
+        size_t q = p + k;
+        while (q < line_end && (buf[q] == ' ' || buf[q] == '\t')) q++;
+        if (q >= line_end) continue;
+        unsigned char oldc = buf[q];
+        if (!cfg_sound_letter_valid(oldc)) continue;
+        unsigned char newc = oldc;
+        if (g_cfg_sound_policy == 0) {
+            if (oldc == 'I' || oldc == 'i') newc = 'A';
+        } else {
+            newc = (unsigned char)g_cfg_sound_letter;
+        }
+        if (newc != oldc) {
+            buf[q] = newc;
+            old_letter = oldc;
+            new_letter = newc;
+            changed = 1;
+        }
+    }
+    if (!changed) {
+        free(buf);
+        return NULL;  /* let the normal resolver open the original file */
+    }
+    FILE *tf = tmpfile();
+    if (!tf) {
+        free(buf);
+        return NULL;
+    }
+    if (fwrite(buf, 1, n, tf) != n) {
+        fclose(tf);
+        free(buf);
+        return NULL;
+    }
+    free(buf);
+    fflush(tf);
+    rewind(tf);
+    trace_log("[CFG] sound mode %c -> %c (%s; use --sound config or --sound pc to keep the file value)\n",
+              old_letter, new_letter,
+              g_cfg_sound_policy == 0 ? "default AdLib/OPL2" : "host --sound override");
+    return tf;
+}
+
 static FILE *open_game_file(const char *name, const char *mode)
 {
     char norm[512];
@@ -1367,6 +1469,8 @@ static FILE *open_game_file(const char *name, const char *mode)
     FILE *subst = subst_open_resource(norm, has_drive, base, mode);
     if (subst) return subst;
     if (!writable) {
+        FILE *cfg_override = open_config_with_sound_override(norm, base, mode);
+        if (cfg_override) return cfg_override;
         if (!has_drive) {
             FILE *f = fopen_unbuffered(norm, mode);
             if (f) return f;

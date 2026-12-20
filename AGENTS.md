@@ -186,13 +186,14 @@ the official release is on `nicholasgower/Lovelock`.
   carries the RecompLauncher badge.  Verified Windows stage and Linux
   tarball/AppImage with lowercase dump on ext4 via `tools/builder_test.py`
   (23 checks each; Windows stage, tarball, unpacked AppImage).
-- Lifts resident + overlay code: 1,563 functions (1,253 resident + 310
-  overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 4
+- Lifts resident + overlay code: 1,564 functions (1,254 resident + 310
+  overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 3
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`
   (including Sound Mode C/T ISRs `23388`/`234D0`, Save As helper `26212`,
-  Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, simulation tick helper
-  `03F10` and disaster-palette helper `238F4`).
+  Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, `0524C` scenario/setup UI
+  reset reached via the old `far_048D_097C` dynamic stub, simulation tick
+  helper `03F10` and disaster-palette helper `238F4`).
 - Semantic catalog/save-chunk classification: `analysis/semantic_symbols.toml`
   curates 114 functions (70 resident + 44 overlay) + 79 data/global entries +
   22 host hook points across 11 modules (193 emitted symbols). `.pla` chunks
@@ -315,9 +316,9 @@ the official release is on `nicholasgower/Lovelock`.
   ch2/speaker port writes are traced as `[PIT]`.  Lightweight OPL2/AY8930/
   SN76489 synthesis (envelopes, banking, noise/LFSR, `audio.pcm` hook) remains
   approximate (no exact analog/die timing, no OPL2 rhythm mode); `tools/audio_test.py`
-  runs 18 live port/ISR/volume cases plus 87 deterministic offline checks
+  runs 19 live port/ISR/volume cases plus 88 deterministic offline checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
-- Verification today: smoke passes 0 misses; audio_test 18 live + 87 offline
+- Verification today: smoke passes 0 misses; audio_test 19 live + 88 offline
   checks pass; playtest 32/32 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
   map paint, Air Sample, keyboard/INT09 async, clean quit); conformance all 5

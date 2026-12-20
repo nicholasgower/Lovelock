@@ -78,10 +78,14 @@ Load, resized coordinate mapping, keymap/focus-loss input release,
 mute-focus/guest-trace, screenshots and PulseAudio `RDPSink.monitor` capture
 of non-silent PC-speaker PCM).  Audio
 output is synthesized through winmm waveOut on Windows or an SDL2 audio
-callback on non-Windows SDL2 builds (silent stub without SDL2): Sound Mode I
-uses the internal PC-speaker square wave, and Sound Modes A/B (AdLib/OPL2 FM),
-C (Covox Sound Master AY PSG) and T (Tandy SN76489) now have lightweight
-synthesis engines (see `docs/AUDIO.md` for fidelity limits; mode N is silent).
+callback on non-Windows SDL2 builds (silent stub without SDL2).  By default the
+host upgrades the original config's Sound Mode I (internal PC speaker) to
+AdLib/OPL2 A, the highest-fidelity option the original build produces; Sound
+Mode I (PC-speaker square wave, with ultrasonic rest events rendered as
+silence), Sound Modes A/B (AdLib/OPL2 FM), C (Covox Sound Master AY PSG) and T
+(Tandy SN76489) have synthesis engines (see `docs/AUDIO.md` for fidelity
+limits; mode N is silent).  `--sound config` honors `SIMEARTH.CFG` verbatim
+and `--sound pc` forces the PC speaker.
 Physical Linux desktop/audio hardware and macOS runs, full alternate-display-
 mode playthrough with authentic lores/mono assets and deeper gameplay tool
 actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
@@ -183,7 +187,8 @@ interactive framebuffer window scaled to the active video mode unless
 `SIMEARTH_HEADLESS=1` is set.  Host-only CLI/prefs options are documented in
 [docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
 `--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
-`--keymap FILE` (or `SIMEARTH_KEYMAP`/prefs `keymap`), and `--prefs FILE` (or
+`--sound MODE` (or `SIMEARTH_SOUND`/prefs `sound`), `--keymap FILE` (or
+`SIMEARTH_KEYMAP`/prefs `keymap`), and `--prefs FILE` (or
 `SIMEARTH_PREFS`).  Alternate-mode testing can pass
 `--substitute-resources`/`--no-substitute-resources` (env
 `SIMEARTH_SUBSTITUTE_RESOURCES`), documented in `docs/VIDEO.md`; it only
@@ -245,6 +250,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
+| `SIMEARTH_SOUND` | guest sound system (`auto` default, `config`, `adlib`, `sb`, `pc`, `covox`, `tandy`, `none`; CLI `--sound` overrides) |
+| `SIMEARTH_MOUSE_QUEUE` | optional `1` to queue scripted `SIMEARTH_MOUSE_SCRIPT` state edges like real input (rapid-click tests) |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
 | `SIMEARTH_KEYMAP` | optional host real-key remap file `host = guest_AX` (overridden by `--keymap`; prefs `keymap` fallback; not applied to scripted keys) |
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
@@ -264,8 +271,9 @@ Headless clean exits write `work/exit.bmp`.
 
 Host prefs format, precedence, window scaling/fullscreen and focus-loss details
 are in [docs/QOL.md](docs/QOL.md).  The CLI/prefs layer only parses, validates
-and forwards the three SIMEARTH_* preferences before guest/audio/runtime init;
-audio volume/mute and save-backup behavior live in the audio/file layers.
+and forwards the SIMEARTH_* preferences before guest/audio/runtime init;
+audio volume/mute/sound selection and save-backup behavior live in the
+audio/file layers.
 
 Quick automated checks:
 
@@ -387,8 +395,8 @@ artifact contents, the release checklist and hosted-CI limitations are in
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,563 functions (1,253 resident + 310 overlay), 21 chunks,
-  0 lift errors, 4 unresolved dynamic far stubs never hit on tested paths.
+- Latest lift: 1,564 functions (1,254 resident + 310 overlay), 21 chunks,
+  0 lift errors, 3 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
   [docs/PLAYTEST.md](docs/PLAYTEST.md),

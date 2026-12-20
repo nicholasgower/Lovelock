@@ -236,6 +236,11 @@ static void audio_ev_push(uint8_t kind, uint8_t reg, uint8_t val)
 #define AUDIO_SR        44100u
 #define AUDIO_NSAMP     512u
 #define AUDIO_AMPLITUDE 4500
+/* Above ~20 kHz the PC speaker cone/DOSBox render path is inaudible; the game
+ * uses PIT divisor 4 (~298 kHz) for its rest/percussion events.  Treat those
+ * ultrasonic frequencies as silence instead of aliasing/clamping them into an
+ * audible 16 kHz whine. */
+#define AUDIO_SPEAKER_MAX_HZ 20000u
 #define AUDIO_PI        3.14159265358979323846
 
 static double g_phase;
@@ -1110,7 +1115,9 @@ int audio_sound_port_out8(uint16_t port, uint8_t val)
 void audio_set_speaker(int on, unsigned freq)
 {
     if (freq < 20u) freq = 20u;
-    if (freq > 16000u) freq = 16000u;
+    /* Keep the real PIT frequency; audio_fill gates ultrasonic values to
+     * silence instead of clamping them down into the audible range. */
+    if (freq > 1200000u) freq = 1200000u;
     g_speaker_on = on ? 1 : 0;
     g_speaker_freq = freq;
 }
@@ -1120,13 +1127,14 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
     audio_drain_events();
     int on = g_speaker_on;
     unsigned freq = g_speaker_freq;
+    int speaker_audible = on && freq <= AUDIO_SPEAKER_MAX_HZ;
     double step = (double)freq / (double)AUDIO_SR;
     int mute = g_master_mute;
     double gain = (double)g_master_gain;
     int scale = !mute && gain != 1.0;
     for (unsigned i = 0; i < nsamp; i++) {
         double sample = 0.0;
-        if (on) {
+        if (speaker_audible) {
             sample = (g_phase < 0.5) ? AUDIO_AMPLITUDE : -AUDIO_AMPLITUDE;
             g_phase += step;
             if (g_phase >= 1.0) g_phase -= 1.0;

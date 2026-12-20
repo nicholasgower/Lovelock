@@ -190,7 +190,8 @@ def run_case(exe: Path, game: Path, sound: str, kind: str, isr: str | None,
         "SIMEARTH_VOLUME": "100", "SIMEARTH_MUTE": "0",
     })
     with open(log, "wb") as lf:
-        rc = subprocess.call([str(exe), "--game-dir", str(d)],
+        extra = ["--sound", "pc"] if sound.upper() == "I" else []
+        rc = subprocess.call([str(exe), "--game-dir", str(d)] + extra,
                              cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
                              env=env)
     text = read_log(log)
@@ -220,7 +221,8 @@ def run_scale_case(exe: Path, game: Path, sound: str, kind: str,
         "SIMEARTH_VOLUME": "100", "SIMEARTH_MUTE": "0",
     })
     with open(log, "wb") as lf:
-        rc = subprocess.call([str(exe), "--game-dir", str(d)],
+        extra = ["--sound", "pc"] if sound.upper() == "I" else []
+        rc = subprocess.call([str(exe), "--game-dir", str(d)] + extra,
                              cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
                              env=env)
     text = read_log(log)
@@ -248,7 +250,7 @@ def run_volume_case(exe: Path, game: Path, tag: str, volume: str, mute: str,
         "SIMEARTH_VOLUME": volume, "SIMEARTH_MUTE": mute,
     })
     with open(log, "wb") as lf:
-        rc = subprocess.call([str(exe), "--game-dir", str(d)],
+        rc = subprocess.call([str(exe), "--game-dir", str(d), "--sound", "pc"],
                              cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
                              env=env)
     text = read_log(log)
@@ -419,6 +421,37 @@ def main() -> int:
         for f in fails:
             print("    FAIL:", f)
         failures += len(fails)
+
+    auto_ok = True
+    if only is None or "I" in only:
+        # Default sound system: original Sound Mode I is upgraded to AdLib/OPL2
+        # (highest-fidelity original option) unless --sound config/pc is given.
+        d = ROOT / "work" / "audio_tests" / "case_auto"
+        log = ROOT / "work" / "audio_tests" / "log_auto.txt"
+        make_game_dir(d, game, "I")
+        env = os.environ.copy()
+        env.update({
+            "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
+            "SIMEARTH_WATCHDOG": "2", "SIMEARTH_SNAP_MS": "800",
+        })
+        env.pop("SIMEARTH_SOUND", None)
+        with open(log, "wb") as lf:
+            rc = subprocess.call([str(exe), "--game-dir", str(d)],
+                                 cwd=str(ROOT), stdout=lf,
+                                 stderr=subprocess.STDOUT, env=env)
+        text = read_log(log)
+        fails = check_run("A", "adlib", "22C9:0596", None, text, rc, 2)
+        if "[CFG] sound mode I -> A" not in text:
+            fails.append("missing default sound mode I -> A upgrade log")
+        if "[PIT] ch2 divisor=4096" in text:
+            fails.append("default sound path stayed on PC speaker")
+        ran += 1
+        print(f"{'PASS' if not fails else 'FAIL'} Sound Mode I "
+              f"(default auto -> AdLib/OPL2)")
+        for f in fails:
+            print("    FAIL:", f)
+        failures += len(fails)
+        auto_ok = not fails
 
     if only is None or "I" in only:
         # Focused normal-speed scheduling regression: scale 4 must be a clean

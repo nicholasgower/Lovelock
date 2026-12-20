@@ -910,8 +910,9 @@ def common_boot_checks(c: Checker, run: Run, expect_rc=(3,), require_boot=True):
         c.need("booting recompiled SimEarth" in run.text, "missing boot banner")
         c.need("[VIDEO] mode 10" in run.text, "did not set EGA mode 10h")
         c.need("[OVL] load 0" in run.text, "overlay 0 was never loaded")
-        c.need("[PIT] port61=23" in run.text and "ch2 divisor=4096" in run.text,
-               "PC speaker driver did not initialize")
+        c.need(("[PIT] port61=23" in run.text and "ch2 divisor=4096" in run.text) or
+               "[disp] 22C9:0596 -> (resident)" in run.text,
+               "sound driver did not initialize")
     c.need("run-time error" not in run.text and "stack overflow" not in run.text,
            "guest CRT reported an error/stack overflow")
     for pat, label in BAD_LOG_PATTERNS:

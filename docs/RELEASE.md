@@ -122,8 +122,8 @@ checkout and user-supplied game directory:
    work/release/lift_report.txt`; fails on lift errors or invalid catalog
    metadata, and confirms generated files plus `recomp_symbols.h/.c` exist.
    The tracked `analysis/lift_report.txt` is left untouched; if the fresh
-   report differs, the script prints a note.  Current baseline: 1,563
-   functions (1,253 resident + 310 overlay), 21 chunks, 78 overlay thunks, 4
+   report differs, the script prints a note.  Current baseline: 1,564
+   functions (1,254 resident + 310 overlay), 21 chunks, 78 overlay thunks, 3
    unresolved dynamic far stubs, 0 lift errors.
 3. **Symbol catalog check** — `tools/check_symbols.py` validates
    `analysis/semantic_symbols.toml` and emitted symbol metadata against the
@@ -148,7 +148,7 @@ checkout and user-supplied game directory:
    `run_runtime_selftest.py` (759 game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
    `host_options_test.py` (53 headless CLI/prefs/env/keymap cases),
-   `audio_test.py` (18 live cases + 87 offline synthesis/scheduler checks),
+   `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
    `save_backup_test.py` (7 cases), `playtest.py` (32 scenarios), and the
    5-scenario headless `conformance.py run --scenario all --check` against
@@ -341,13 +341,13 @@ dump on ext4.
       reports `CLEAN`.  Hosted `repo-hygiene.yml` runs these plus Python/
       PowerShell syntax, `test_lift_tables.py` and
       `package_release.ps1 --dry-run`.
-- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (1,563-function
+- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (1,564-function
       lift, `check_symbols.py` catalog check, `check_docs.py`, Release build,
       audit, headless smoke) on a fresh clone or the worktree.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, `test_lift_tables.py`, 176 video selftest
       checks, 759 runtime selftest checks, 17 `enhancements_test.py` cases,
-      53 headless `host_options_test.py` cases, 18 live/87 offline
+      53 headless `host_options_test.py` cases, 19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
       7 `save_backup_test.py` cases, 32-scenario `playtest.py`, and the
       headless 5-scenario `conformance.py --check` against dosbox-automation
@@ -422,7 +422,7 @@ runner that owns a legal copy of the game.
   interactive coverage passes for the default E/V/e/M/m/H list on Win32/SDL2
   and opt-in Tandy/mode-13h T/2 on Win32 GDI (SDL2 T/2 not re-run).
 - Sound Modes A/B/C/T have deterministic OPL2/AY8930/SN76489 synthesis
-  (offline and live port/ISR checks pass, 18 live/87 offline checks); rhythm
+  (offline and live port/ISR checks pass, 19 live/88 offline checks); rhythm
   mode, AY noise masks/IO, exact DAC/analog timing, DOSBox/real-hardware
   comparison and interactive listening remain unverified; host volume/mute is
   env/API-only (no in-game mixer UI).
@@ -443,7 +443,7 @@ runner that owns a legal copy of the game.
   100+ wrap, physical non-US keyboard hardware, authentic alternate-display
   resources/full playthroughs and physical Linux desktop/audio hardware + macOS.
   Map paint/Air Sample, write-error dialogs, DPI-aware window sizing, shifted/
-  keymap input and the tail-jump trampoline are covered; 4 unresolved dynamic
+  keymap input and the tail-jump trampoline are covered; 3 unresolved dynamic
   far stubs are never hit on tested paths.
 - `scripts/verify_release.ps1` targets Windows/MSVC via `scripts\build.ps1`;
   Linux/WSL2 users build with CMake and run the Python tests directly.

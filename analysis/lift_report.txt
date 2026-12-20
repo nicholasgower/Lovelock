@@ -104,7 +104,8 @@ promoted dispatch miss 27DA7..27E65
 promoted dispatch miss 0E086..0E20F
 promoted dispatch miss 03F10..041A2
 promoted dispatch miss 238F4..23919
-resident entries: 1331 (detected 601, forced 547, seeds 0)
+promoted dispatch miss 0524C..05258
+resident entries: 1332 (detected 601, forced 547, seeds 0)
   entry 00BDE..00E0B cs=00BD forced
   entry 00F08..00F8F cs=00F0 forced
   entry 01978..02052 cs=00F0 forced
@@ -140,6 +141,7 @@ resident entries: 1331 (detected 601, forced 547, seeds 0)
   entry 04A2B..04AEC cs=048D forced
   entry 04AEC..04B24 cs=048D miss
   entry 04B24..04C51 cs=048D forced
+  entry 0524C..05258 cs=048D miss
   entry 05258..0526F cs=048D forced
   entry 055DD..05603 cs=054B forced
   entry 056D5..05716 cs=054B forced
@@ -926,11 +928,10 @@ ovl00 GR.OVL SMC sites: 9 (0x2B003, 0x2B06A, 0x2B0B4, 0x2B8F1, 0x2B914, 0x2B930,
 ovl01 GR.OVL SMC sites: 27 (0x2B06B, 0x2B0B1, 0x2B0EF, 0x2B392, 0x2B399, 0x2B3BB, 0x2B3C2, 0x2B3D8, 0x2B3DF, 0x2B44F, 0x2B456, 0x2B479, 0x2B480, 0x2B499, 0x2B4A0, 0x2B654, 0x2B673, 0x2B681, 0x2B6E3, 0x2B703, 0x2B714, 0x2BA3F, 0x2BA5A, 0x2BA70, 0x2BB47, 0x2BBB5, 0x2BC11)
 ovl02 GR.OVL SMC sites: 7 (0x2B079, 0x2B363, 0x2B373, 0x2B393, 0x2B4AB, 0x2B4C4, 0x2B4F5)
 ovl03 GR.OVL SMC sites: 15 (0x2B222, 0x2B259, 0x2B283, 0x2B624, 0x2B640, 0x2B64E, 0x2B6AE, 0x2B6C9, 0x2B6D7, 0x2B8B4, 0x2B8DA, 0x2B8F5, 0x2B9AF, 0x2B9D8, 0x2B9F2)
-lifted resident=1253 overlay=310 total=1563
+lifted resident=1254 overlay=310 total=1564
 symbols: 193 (114 functions + 79 data) in 11 modules -> recomp_symbols.h/.c
-chunks=21 overrides(thunks)=78 unresolved_stubs=4 lift_errors=0
+chunks=21 overrides(thunks)=78 unresolved_stubs=3 lift_errors=0
 stubs:
-  far_048D_097C
   far_2444_1D40
   far_2AD2_0000
   resn_0027E9

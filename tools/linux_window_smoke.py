@@ -827,6 +827,9 @@ class Session:
         self.time_scale = time_scale
         self.watchdog = watchdog
         self.extra_args = list(extra_args or [])
+        if "--sound" not in self.extra_args:
+            # Linux interactive smoke captures/asserts the PC-speaker path.
+            self.extra_args += ["--sound", "pc"]
         self.extra_env = dict(extra_env or {})
         self.prepare = prepare
         self.proc: subprocess.Popen | None = None

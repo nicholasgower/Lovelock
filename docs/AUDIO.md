@@ -3,7 +3,11 @@
 This note documents `SIMEARTH.CFG` sound-mode parsing, the Maxis/Covox sound
 library's mode dispatch and hardware ports in the DOS executable, what
 `src/recomp/audio.c` currently implements, and the remaining audio gaps.
-The default **Sound Mode I** PC-speaker path is unchanged.
+By default (`--sound auto`) the host treats the original installer's
+**Sound Mode I** as a legacy default and serves the guest `Sound Mode: A`
+(AdLib/OPL2, the highest-fidelity option this build produces) instead, without
+modifying `SIMEARTH.CFG`.  Use `--sound config` / `SIMEARTH_SOUND=config` to
+honor an explicit `I`, or `--sound pc` for the PC-speaker path directly.
 
 ## 1. Config parsing and accepted letters
 
@@ -147,9 +151,9 @@ in `analysis/lift_misses.txt`:
 -1 234D0    ; 22C9:0840  Tandy timer ISR
 ```
 
-After re-lifting (current totals in `analysis/lift_report.txt`): **1,563
-functions** (1,253 resident + 310 overlay), 21 chunks, 0 lift errors, 78
-thunks, 4 unresolved dynamic stubs.  All four sound
+After re-lifting (current totals in `analysis/lift_report.txt`): **1,564
+functions** (1,254 resident + 310 overlay), 21 chunks, 0 lift errors, 78
+thunks, 3 unresolved dynamic stubs.  All four sound
 game timer ISRs (`22C9:0473`, `22C9:0596`, `22C9:06F8`, `22C9:0840`) now
 dispatch to lifted code with zero dispatch misses in the sound-mode tests.
 (Their generated extents from `flow_end` extend to `0x23625` because of
@@ -228,7 +232,12 @@ engine below full scale (the existing speaker square stays at amplitude 4500).
   response, and hardware reset volume (loud on cold reset) are not modelled.
   The game does not use the PC-speaker path in mode T.
 - **Mode I internal PC speaker**: unchanged gated 50% square wave from the
-  runtime's PIT ch2 divisor/port-61 gate (`AUDIO_AMPLITUDE = 4500`).
+  runtime's PIT ch2 divisor/port-61 gate (`AUDIO_AMPLITUDE = 4500`).  PIT
+  frequencies above 20 kHz are treated as ultrasonic silence in `audio_fill()`
+  rather than clamped down to 16 kHz: the driver's rest/percussion events use
+  divisor 4 (~298 kHz), which previously aliased/clamped into an audible
+  high-pitched whine that DOSBox does not produce.  Divider/port-61 timing
+  remains guest-driven.
 
 ### Opt-in `audio.pcm` mixed-PCM hook
 
@@ -253,6 +262,21 @@ increments, so a PCM hook can run alongside main-thread dispatches.  Register
 `audio.pcm` hooks before audio starts (or while no callback is executing);
 `audio.c` remains standalone-linkable for `tools/audio_test.py` without
 generated metadata.
+
+### Default sound system and host sound selection
+
+`--sound MODE` / `SIMEARTH_SOUND` / host prefs `sound` select the guest sound
+mode (CLI > env > prefs > `auto`).  Values: `auto` (default), `config`
+(honor `SIMEARTH.CFG` verbatim), `adlib`/`a`, `sb`/`b`, `pc`/`i`,
+`covox`/`c`, `tandy`/`t`, `none`/`n`.  In the default `auto` mode the host
+intercepts only the guest's read-only `SIMEARTH.CFG` open and serves a
+temporary in-memory copy with `Sound Mode: I` changed to `A` (AdLib/OPL2; the
+original game's highest-fidelity hardware path), leaving the file on disk and
+all other letters (`A/B/C/T/N`) unchanged.  `--sound config` disables the
+override, and `--sound pc` forces the PC-speaker path regardless of the file.
+The substitution is logged with tracing as `[CFG] sound mode I -> A ...`.
+Host default prefs, CLI and env validation reject invalid sound values before
+booting (exit 2).
 
 ### Host master volume and mute
 
@@ -324,8 +348,12 @@ unchanged.
 `tools/audio_test.py` creates hard-linked temporary copies of the reference
 install under `work/audio_tests/`, writes `SIMEARTH.CFG` `Display Mode: E` +
 `Sound Mode: <letter>` (never modifying the original files), and runs the
-recompiled executable headlessly.  It covers upper- and lower-case accepted
-letters and invalid letters, asserts that Sound Modes I/A/B/C/T program PIT
+recompiled executable headlessly.  Sound Mode I cases pass `--sound pc` to
+exercise the PC-speaker path explicitly; a separate default-auto case runs the
+same `Sound Mode: I` config without `--sound` and checks the `I -> A`
+substitution, AdLib ports and `22C9:0596` ISR (no PC-speaker init).  It covers
+upper- and lower-case accepted letters and invalid letters, asserts that Sound
+Modes I/A/B/C/T program PIT
 channel 0 to divisor `18432` while mode N keeps the 18.2 Hz BIOS rate, and
 checks the live `[IRQ] timer_dispatches` count against the expected
 64.73 Hz (sound) / 18.21 Hz (silent) rate.  A focused `TIME_SCALE=4`
@@ -338,7 +366,7 @@ fallback) and runs it.  The offline harness calls
 directly, checks sample buffers, and writes WAVs under
 `work/audio_tests/synth_*.wav` (`synth_speaker_i.wav`, `synth_opl2_ab.wav`,
 `synth_opl2_pure.wav`, `synth_ay_covox.wav`, `synth_ay_noise.wav`,
-`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It verifies **87 checks**:
+`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It verifies **88 checks**:
 the original 44 checks (25 core synthesis/scheduler checks for speaker I tone
 pitch/non-silence and off silence; mode N all-zero output; OPL2 non-silent FM
 tone/no clipping/key-off release/pure-carrier ~440 Hz pitch and deterministic
@@ -349,8 +377,9 @@ deterministic PIT0 scheduler checks for default 18.2 Hz, 0x4800 64.73 Hz,
 scale-1 ticks, plus 19 host master volume/mute checks covering byte-identical
 default output, half peak/RMS at 50% for speaker/OPL2/AY/Tandy, silent volume
 0 and mute, mute overriding volume, and env parsing via `audio_init()`) plus
-**43 new deterministic fidelity/hook checks**: speaker I 50% square duty and
-1 kHz frequency scaling; OPL2 pure-carrier sine waveform shape vs square,
+**44 deterministic fidelity/hook checks**: speaker I 50% square duty, 1 kHz
+frequency scaling and ultrasonic divisor-4 rest silence; OPL2 pure-carrier
+sine waveform shape vs square,
 distinct non-silent waveforms 0-3 plus positive mean for abs-sine, 24-step TL
 ~18 dB attenuation, multiple 0 half frequency, FM vs additive/feedback
 differences, KSL high-note attenuation, EGT=1 sustain hold vs EGT=0
@@ -391,18 +420,19 @@ py -3.14 tools/test_lift_tables.py
 Results:
 
 - `tools/lift_simearth.py` (current totals; audio workstream intermediate
-  count was 1,386): 1,563 functions (1,253 resident + 310 overlay), 21 chunks,
-  0 lift errors, 78 thunks, 4 unresolved stubs.
+  count was 1,386): 1,564 functions (1,254 resident + 310 overlay), 21 chunks,
+  0 lift errors, 78 thunks, 3 unresolved stubs.
 - `scripts\build.ps1 -Release`: succeeds (`built build\Lovelock.exe`).
-- `tools/audio_test.py`: **18 live cases, 0 failures** - `I/i`, `N/n`, `A/a`,
-  `B/b`, `C/c`, `T/t` accepted and initialized, `D`/`x` rejected with
+- `tools/audio_test.py`: **19 live cases, 0 failures** - `I/i`, `N/n`, `A/a`,
+  `B/b`, `C/c`, `T/t` accepted and initialized (I cases via explicit `--sound
+  pc`), the default-auto `I -> A` AdLib/OPL2 case, `D`/`x` rejected with
   `Bad sound mode in configuration file`, plus the `TIME_SCALE=4`
   fast-forward PIT0/INT08 rate case; no dispatch misses, unhandled
   INT/port logs, guest runtime errors or stack overflows in any case; sound
   modes log `[PIT] ch0 divisor=18432`, mode N keeps BIOS 18.2 Hz, and
   `[IRQ] timer_dispatches` matches the expected 64.73 Hz (or 18.21 Hz silent)
   rate (scale 1: ~127 dispatches/2 s, scale 4: ~4x), plus three
-  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` env clamp/mute cases.  Also **87 offline
+  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` env clamp/mute cases.  Also **88 offline
   synthesis/scheduler checks, 0 failures** (compiled `tools/audio_unit.c`
   against `audio.c` + `pit_timer.h` with `AUDIO_OFFLINE_TEST`); see section 3.
 - `py -3.14 tools/run_runtime_selftest.py` (gcc and `--compiler msvc`): `ok,
@@ -410,8 +440,8 @@ Results:
   `audio_set_pcm_hook`, callback invocation with `cpu == NULL`, writable
   in-place PCM mutation, legacy payload `pcm == NULL`, and per-event counter
   accounting (plus 4 dynamic stack INT thunk checks from alternate-mode work).
-- `tools/smoke_test.py` (default Sound Mode `I`): `SMOKE OK`, exit 3
-  watchdog, 640x350 BMP, 13 colours, 5,265 nonblack samples, 0 misses.
+- `tools/smoke_test.py` (default sound config `I`, upgraded to AdLib/OPL2):
+  `SMOKE OK`, exit 3 watchdog, 640x350 BMP, 13 colours, 0 misses.
 - `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with
   data_base`.
 
@@ -442,7 +472,9 @@ Results:
   volume state (reset keeps channels muted so mode N is silent).  The game
   does not use the PC-speaker beeper for mode T.
 - **Mode I PC speaker**: preserved as an ideal gated 50% square wave; PIT
-  divider/port-61 timing remains the guest-driven runtime path.
+  divider/port-61 timing remains the guest-driven runtime path.  Frequencies
+  above the 20 kHz audible limit (e.g. the driver's divisor-4 rest event at
+  ~298 kHz) are rendered as silence rather than clamped to 16 kHz.
 - **Verification limits**: offline `audio_unit.c` checks and live headless
   `audio_test.py` validate port/ISR behaviour and deterministic buffers/WAVs;
   DOSBox audio capture was not performed (the conformance harness needs an
@@ -452,10 +484,13 @@ Results:
   PCM samples (e.g. OPL2 envelopes now use log-domain rates/EG-type, AY
   expanded banking and Tandy noise LFSR/timing); with the `audio.pcm` hook
   absent the output is still byte-identical to the no-hook path (hash-tested).
-- **Silent alternatives**: `Sound Mode: N` remains silent.  Host master
-  volume/mute is env/API-only (`SIMEARTH_VOLUME`/`SIMEARTH_MUTE`); no
-  guest/menu UI volume control yet.  Sound Mode I behavior (PIT ch2/port 61
-  -> speaker square through winmm/SDL2/silent stub) is preserved.
+- **Silent alternatives**: `Sound Mode: N` remains silent.  The default host
+  sound policy is `auto` (original `Sound Mode: I` -> AdLib/OPL2 `A`); use
+  `--sound config`/`SIMEARTH_SOUND=config` or `--sound pc` to enable the PC
+  speaker explicitly.  Host master volume/mute is env/API-only
+  (`SIMEARTH_VOLUME`/`SIMEARTH_MUTE`); no guest/menu UI volume control yet.
+  Sound Mode I behavior (PIT ch2/port 61 -> speaker square through
+  winmm/SDL2/silent stub) is preserved when enabled.
 - The host does not currently forward guest command-line `/s` switches; only
   `SIMEARTH.CFG` mode selection is tested.  Real-hardware/DOSBox audio
   conformance for modes A/B/C/T is still follow-up work.

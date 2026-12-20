@@ -689,7 +689,7 @@ unchanged.
   rewrite the caller's next IP.
 - `cpu->ip` is not maintained per instruction; there is no instruction-level
   single-step/debugger or breakpoint surface in the public runtime.
-- Dispatch can still miss on untested paths (four unresolved dynamic stubs at
+- Dispatch can still miss on untested paths (three unresolved dynamic stubs at
   this baseline: three far and one near); new targets require the
   lift-promotion workflow.  `recomp_dispatch` caps nesting at depth 400.
 - The CPU and runtime are single-threaded (audio has a separate callback/thread

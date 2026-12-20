@@ -645,6 +645,15 @@ int main(int argc, char **argv)
     check(spk_1k_hz > 985.0 && spk_1k_hz < 1015.0,
           "speaker I frequency scaling ~1000 Hz",
           "zero-crossing estimate out of range");
+    /* PIT rest/percussion divisor 4 is ~298 kHz: ultrasonic, so it must be
+     * silent rather than clamped into an audible 16 kHz whine. */
+    audio_offline_reset();
+    audio_set_speaker(1, 1193182u / 4u);
+    audio_offline_render(g_buf, SR / 4);
+    Feat spk_rest = analyze(g_buf, SR / 4);
+    check(spk_rest.peak == 0.0,
+          "speaker I ultrasonic divisor-4 rest is silent",
+          "ultrasonic PIT divisor produced audible output");
 
     /* OPL2: pure-carrier sine shape, waveform select, TL, multiplier, FM/AM. */
     audio_offline_reset();

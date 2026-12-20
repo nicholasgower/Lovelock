@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **PC-speaker high-pitched noise:** ultrasonic PIT channel 2 frequencies
+  (including the driver's divisor-4 rest/percussion event at ~298 kHz) are now
+  rendered as silence instead of being clamped to 16 kHz.
+- **Default sound system:** `--sound auto` (default) upgrades the original
+  installer's `Sound Mode: I` to AdLib/OPL2 `A` in an in-memory config copy,
+  without modifying `SIMEARTH.CFG`; `--sound`/`SIMEARTH_SOUND`/prefs `sound`
+  select `config`, `adlib`, `sb`, `pc`, `covox`, `tandy`, or `none`.
+- **Scenario UI reset dispatch miss:** promoted the previously unresolved
+  `far_048D_097C` target (`0524C`) into the lift, removing the intermittent
+  missed UI reset call during scenario/new-world transitions.
+
 ## 0.4.0 — 2026-12-20
 
 ### Added
