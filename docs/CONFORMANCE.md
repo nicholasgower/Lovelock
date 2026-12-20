@@ -32,7 +32,7 @@ through the same input scenarios:
    loopback REST API.  The API mouse is relative-only; moves home to (0,0) with
    a clamped large negative delta then apply `2.0` API units per SimEarth guest
    pixel (the built-in DOS driver's mickey/pixel scaling).
-4. Runs `simearth_recomp.exe` headlessly (`SIMEARTH_HEADLESS=1`,
+4. Runs `Lovelock.exe` headlessly (`SIMEARTH_HEADLESS=1`,
    `SIMEARTH_TRACE=1`, scripted keys/mouse, watchdog) in a separate temp cwd
    and collects its `work/timeout.bmp` snapshot.
 5. Decodes the dosbox-automation PNG and recomp BMP with pure-stdlib decoders

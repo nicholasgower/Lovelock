@@ -1,4 +1,4 @@
-# SimEarthRecomp — video HAL and alternate display modes
+# Lovelock — video HAL and alternate display modes
 
 This note describes how the lifted SimEarth DOS executable maps its
 `SIMEARTH.CFG` display choices to BIOS modes, direct video ports and video
@@ -151,7 +151,7 @@ py -3.14 tools\mode_window_smoke.py --only V,e,M,m,H --verbose
 py -3.14 tools\mode_window_smoke.py --only T,2 --verbose   # opt-in new modes
 
 # same test against the MSYS2 SDL2 build
-py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
+py -3.14 tools\mode_window_smoke.py --exe build\sdl\Lovelock.exe
 ```
 
 ### Results (2026-12-18, this worktree)

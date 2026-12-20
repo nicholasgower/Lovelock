@@ -1,4 +1,4 @@
-# SimEarthRecomp — module and feature map
+# Lovelock — module and feature map
 
 Phase 6.1 module and feature map.  This maps the game's feature areas to the
 curated function/data metadata in

@@ -1,4 +1,4 @@
-# SimEarthRecomp — verification and test notes
+# Lovelock — verification and test notes
 
 Date of last full verification: 2026-12-18, Windows host (MSVC 19.52,
 CMake 4.3.3), MSYS2 gcc SDL2 build, and WSL2 Ubuntu 24.04.5 (gcc 13.3,
@@ -69,7 +69,7 @@ Latest results:
 | Mode tests | default `tools/mode_test.py`: E/V render clean, e/M/m/H blank with known missing-resource warnings (x7 for M/m/H), T/2 abort at font loader with exit 0, invalid C/L exit 1; `tools/mode_test.py --substitute` (runtime `--substitute-resources` private-temp fallback): E/V/e/M/m/H/T/2 all render nonblank frames (Tandy mode 09h 16 colours at 320x200, mode 13h 20 colours/nonblank linear at 320x200) with 0 unhandled ports and 0 dispatch misses, no font/tile aborts and no placeholder files left in temp game dirs |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
-| Host options (`tools/host_options_test.py`) | 50/50 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
+| Host options (`tools/host_options_test.py`) | 53/53 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Docs drift (`tools/check_docs.py`) | game-free current-state docs/test-count markers match source-of-truth inputs (lift report, catalog, playtest registry, save-format table, version); `--selftest` negative cases pass |
 | Conformance (`tools/conformance.py`, headless dosbox-automation 0.85.1) | all 5 scenarios captured via SDL-dummy REST API, recomp logs `issues=none`; scanline-aligned static chrome 99.85-99.95% (raw exact 97.59-98.33%; the aligned gate tolerates a +/-1-row Staging font/text baseline), gated at `--min-chrome` 98%; whole-frame exact ~71.4-97.9% (randomized map excluded) |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
@@ -586,7 +586,7 @@ py -3.14 tools\real_window_smoke.py
 cmake -S . -B build/sdl -G Ninja -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe `
   -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release
 cmake --build build/sdl
-py -3.14 tools\real_window_smoke.py --exe build\sdl\simearth_recomp.exe
+py -3.14 tools\real_window_smoke.py --exe build\sdl\Lovelock.exe
 
 # Optional subset / verbose capture statistics
 py -3.14 tools\real_window_smoke.py --only save,resize --verbose
@@ -685,7 +685,7 @@ resizing and clean close for `E`, `V`, `e`, `M`, `m` and `H`:
 
 ```powershell
 py -3.14 tools\mode_window_smoke.py
-py -3.14 tools\mode_window_smoke.py --exe build\sdl\simearth_recomp.exe
+py -3.14 tools\mode_window_smoke.py --exe build\sdl\Lovelock.exe
 py -3.14 tools\mode_window_smoke.py --only V,e,M,m,H --verbose
 py -3.14 tools\mode_window_smoke.py --only T,2 --verbose   # opt-in new modes
 ```
@@ -738,8 +738,8 @@ cmake --build build/wsl-sdl -j 24
 cmake -S . -B build/wsl-nosdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=OFF
 cmake --build build/wsl-nosdl -j 24
 GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
-python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
-python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-nosdl/Lovelock --game-dir "$GAME"
 ```
 
 Results:
@@ -749,7 +749,7 @@ Results:
 | SDL2 smoke | `SMOKE OK`, exit 3 (watchdog), `work/timeout.bmp` 640x350, 13 colours, nonblack 5322, 0 misses |
 | no-SDL2 smoke | `SMOKE OK`, exit 3 (watchdog), `work/timeout.bmp` 640x350, 13 colours, nonblack 5240, 0 misses; `ldd` has no SDL2 dependency |
 | SDL2 probe on WSLg | video `x11`, 2 displays (3840x2160 + 1920x1080), OpenGL renderer; audio `pulseaudio` (RDP Sink), 44100 Hz mono S16 opened |
-| SDL2 windowed on WSLg X11 | window `SimEarthRecomp` 1280x700 found via XQueryTree; XGetImage sample 14 colours, 55353/56000 nonblack; `[AUDIO] backend=sdl2 driver=pulseaudio`; 0 misses; exit 3 |
+| SDL2 windowed on WSLg X11 | window `Lovelock` 1280x700 found via XQueryTree; XGetImage sample 14 colours, 55353/56000 nonblack; `[AUDIO] backend=sdl2 driver=pulseaudio`; 0 misses; exit 3 |
 | SDL2 windowed on WSLg Wayland (`SDL_VIDEODRIVER=wayland`) | runs windowed, 14-colour snapshot, `backend=sdl2 driver=pulseaudio`, 0 misses, exit 3; benign WSLg Mesa/libEGL/ZINK warnings on stderr |
 | SDL2 dummy video + dummy audio | window + software renderer initialize, 14-colour snapshot, `[AUDIO] backend=sdl2 driver=dummy`, 0 misses, exit 3 |
 | SDL2 headless + `SIMEARTH_AUDIO=1` + `SDL_AUDIODRIVER=dummy` | `backend=sdl2 driver=dummy`, 0 misses, exit 3 |
@@ -804,7 +804,7 @@ keyboard path uses XSendEvent.  macOS is untested.
 Follow-up on the same WSL2 Ubuntu 24.04.5 WSLg host (gcc 13.3.0, CMake 3.28.3,
 Ninja, libsdl2-dev 2.30.0, WSLg 1.0.79, PulseAudio 17.0-25 `RDPSink` /
 `RDPSink.monitor`).  Worktree used for this run:
-`/mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslginput` (branch
+`/mnt/c/Users/steph/Documents/GitHub/Lovelock-wt-wslginput` (branch
 `agent/wslg-input-audio-capture`, baseline `76b2bf7`).  Sources were lifted on
 the Windows side (`py -3.14 tools/lift_simearth.py`; intermediate count 1,386
 functions, 0 errors, 7 unresolved stubs; current is 1,563/4) and built in WSL:
@@ -818,17 +818,17 @@ pactl info
 # Default Sink: RDPSink; Default Source: RDPSource
 # pactl list short sources -> 1 RDPSink.monitor module-rdp-sink.c s16le 2ch 44100Hz
 
-cd /mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslginput
+cd /mnt/c/Users/steph/Documents/GitHub/Lovelock-wt-wslginput
 cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
 cmake --build build/wsl-sdl -j 24
 cmake -S . -B build/wsl-nosdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=OFF
 cmake --build build/wsl-nosdl -j 24
 
 GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
-python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
-python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+python3 tools/smoke_test.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-nosdl/Lovelock --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock \
   --game-dir "$GAME" --only flow --capture-audio --verbose
 ```
 
@@ -837,7 +837,7 @@ python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
 python-xlib/xdotool needed) and drives the SDL2 `SDL_VIDEODRIVER=x11` window
 under WSLg:
 
-- window discovery/title `SimEarthRecomp`, 1280x700 depth-24 window at root
+- window discovery/title `Lovelock`, 1280x700 depth-24 window at root
   origin `(3206,757)` (queried after map via XTranslateCoordinates), sampled
   `XGetImage` screenshots saved as PNG under
   `work/linux_smoke/<scenario>/screenshots/`, plus full `run.log` and
@@ -929,27 +929,27 @@ Limits of this Linux/WSLg validation:
 Follow-up on the same WSL2 Ubuntu 24.04.5 WSLg host (gcc 13.3.0, CMake 3.28.3,
 Ninja, libsdl2-dev 2.30.0, WSLg 1.0.79, PulseAudio 17.0-25 `RDPSink` /
 `RDPSink.monitor`).  Worktree used for this run:
-`/mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslgqol` (branch
+`/mnt/c/Users/steph/Documents/GitHub/Lovelock-wt-wslgqol` (branch
 `agent/wslg-qol-validation`, baseline `53850a7`).  Sources were lifted on the
 Windows side with `py -3.14 tools/lift_simearth.py` (1,563 functions, 0 lift
 errors, 4 unresolved dynamic far stubs, 78 overlay thunks) and built in WSL:
 
 ```bash
-cd /mnt/c/Users/steph/Documents/GitHub/SimEarthRecomp-wt-wslgqol
+cd /mnt/c/Users/steph/Documents/GitHub/Lovelock-wt-wslgqol
 cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON
 cmake --build build/wsl-sdl -j 24
 cmake -S . -B build/wsl-nosdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=OFF
 cmake --build build/wsl-nosdl -j 24
 
 GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
-python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
-python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+python3 tools/smoke_test.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-nosdl/Lovelock --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock \
   --game-dir "$GAME" --only host --verbose
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock \
   --game-dir "$GAME" --only save,load,resize --verbose
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock \
   --game-dir "$GAME" --only qol --verbose
 ```
 
@@ -964,7 +964,7 @@ python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
 | SDL2 smoke | `SMOKE OK`, exit 3 (watchdog), 640x350, 13 colours, nonblack 5413, 0 misses |
 | no-SDL2 smoke | `SMOKE OK`, exit 3 (watchdog), 640x350, 13 colours, nonblack 5409, 0 misses |
 | default full interactive script | `PASS flow (12 checks)`, `PASS modal_close (4 checks)`, `PASS audio`, `PASS host (23 checks)`, `PASS save (18 checks)`, `PASS load (9 checks)`, `PASS resize (14 checks)`, `PASS qol (7 checks)`, `summary: 8/8 scenarios passed`; 0 misses, no unhandled INT/DOS/port/CRT/watchdog errors |
-| `host` (headless Linux CLI/prefs/keymap/enhance checks) | 23 checks: `--help` lists `--prefs`/`--keymap`/`--enhance`/`--scale`/`--volume` and `--version` prints `SimEarthRecomp ...`, both exit 0 without game files; invalid `--scale 9`, missing `--keymap` file and prefs `enhance = bogus` exit 2 with the expected diagnostics before boot; default boot logs `[HOST] prefs=- scale=auto fullscreen=0 volume=unset mute=unset save_backups=unset`, `[HOST] keymap=- entries=0`, no `[ENH]`, 0 misses; prefs-only (`scale=1 volume=33 mute=on save_backups=on enhance=guest-trace`) logs the prefs path/values and `[ENH] enabled features=guest-trace`; environment `SIMEARTH_VOLUME=44 SIMEARTH_MUTE=0 SIMEARTH_SAVE_BACKUPS=0 SIMEARTH_KEYMAP=<1-entry map> SIMEARTH_ENHANCE=mute-focus` overrides prefs; CLI `--scale 2 --volume 70 --mute --save-backups --keymap <2-entry map> --enhance guest-trace,mute-focus` overrides env/prefs; `--no-enhance` beats `SIMEARTH_ENHANCE=guest-trace` with no `[ENH]`; prefs `game_dir` fallback boots without `--game-dir`/`SIMEARTH_DIR` |
+| `host` (headless Linux CLI/prefs/keymap/enhance checks) | 23 checks: `--help` lists `--prefs`/`--keymap`/`--enhance`/`--scale`/`--volume` and `--version` prints `Lovelock ...`, both exit 0 without game files; invalid `--scale 9`, missing `--keymap` file and prefs `enhance = bogus` exit 2 with the expected diagnostics before boot; default boot logs `[HOST] prefs=- scale=auto fullscreen=0 volume=unset mute=unset save_backups=unset`, `[HOST] keymap=- entries=0`, no `[ENH]`, 0 misses; prefs-only (`scale=1 volume=33 mute=on save_backups=on enhance=guest-trace`) logs the prefs path/values and `[ENH] enabled features=guest-trace`; environment `SIMEARTH_VOLUME=44 SIMEARTH_MUTE=0 SIMEARTH_SAVE_BACKUPS=0 SIMEARTH_KEYMAP=<1-entry map> SIMEARTH_ENHANCE=mute-focus` overrides prefs; CLI `--scale 2 --volume 70 --mute --save-backups --keymap <2-entry map> --enhance guest-trace,mute-focus` overrides env/prefs; `--no-enhance` beats `SIMEARTH_ENHANCE=guest-trace` with no `[ENH]`; prefs `game_dir` fallback boots without `--game-dir`/`SIMEARTH_DIR` |
 | `save` | Real X11 flow on fresh cwd: File -> Save Planet dialog diff 2872; click name field + XSendEvent typed `test` (`[IRQ09] make scan=14 ascii=74` x2, `scan=12 ascii=65`, `scan=1F ascii=73`; typed capture diff 14) -> Save creates complete `test.pla` 40,987 bytes in process cwd (`[DOS] create 'C:\\test.pla' -> ok`), absent from game dir; `Saved correctly` modal diff 2570 -> Continue -> simulation diff 806; File -> Quit confirmation diff 2221 -> Discard clean guest exit 0, `[COPYPROT] auto-answer`, 0 misses |
 | `load` | Copies the save scenario's `test.pla` into a fresh cwd, File -> Load Planet copy-protection dialog diff 1189 -> Continue -> file list diff 2754 -> row + Load opens `TEST.pla` (`[COPYPROT] auto-answer`, `mode=0 -> ok`), loaded planet screen diff 4551; restored early-time "Creation of the oceans..." event popup dismissed by click (diff 1610) then loaded simulation advances (diff 3369), `WM_DELETE_WINDOW` clean exit 0, 0 misses; game dir unchanged |
 | `resize` | X11 window `XResizeWindow` sizes verified by XGetGeometry/capture dims: 1280x700 -> 480x263 (File -> New Planet via mapped XTEST drag, dialog diff 167) -> 960x525 during copy-protection modal loop (dialog capture 14 colours/4995 nonblack; zero-delay press+release Continue click diff 2733) -> 520x285 (Easy/Random/Geologic diffs 3/580/1, Begin dialog diff 636, simulation diff 800), `WM_DELETE_WINDOW` clean exit 0, 0 misses |
@@ -1006,7 +1006,7 @@ Notes and limits from this Linux/WSLg follow-up:
 `tools/host_options_test.py` verifies the host CLI/prefs layer described in
 `docs/QOL.md` without changing guest code or `SIMEARTH.CFG`:
 
-- Headless/CLI (50 cases, no desktop needed): `--help`/`-h` and
+- Headless/CLI (53 cases, no desktop needed): `--help`/`-h` and
   `--version`/`-V` exit 0 without game files or booting; invalid
   `--scale`/`--volume`/`--keymap`/unknown/missing values and malformed host
   prefs exit 2 with a clear message before boot; existing
@@ -1055,7 +1055,7 @@ Notes and limits from this Linux/WSLg follow-up:
   additionally asserts zero `[ENH]` lines.
 
 Results in this worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2):
-`host_options_test.py` 50/50 headless and 58/58 with `--window` on both
+`host_options_test.py` 53/53 headless and 58/58 with `--window` on both
 builds; `enhancements_test.py` 17/17 on both builds; `real_mouse_smoke.py`
 passes on both builds; `real_window_smoke.py` 5/5 on both builds (25.9 s GDI /
 26.3 s SDL2, 0 failures/misses); `smoke_test.py` passes on both builds (0
@@ -1158,7 +1158,7 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   colours) with zero `[ENH]` lines; with `SIMEARTH_ENHANCE=guest-trace` +
   `SIMEARTH_ENHANCE_TRACE=1` also `SMOKE OK` with `[ENH] guest`/`[ENH] fire`
   lines and no errors.
-- `py -3.14 tools\host_options_test.py`: 50/50 headless and 58/58 with
+- `py -3.14 tools\host_options_test.py`: 53/53 headless and 58/58 with
   `--window` pass on both builds (default-off focus/key/mouse release path
   plus real-window `--keymap`/prefs remap, `mute-focus` and `guest-trace`
   cases).

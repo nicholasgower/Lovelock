@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scripted headless smoke test for SimEarthRecomp.
+"""Scripted headless smoke test for Lovelock.
 
 Runs the built native executable with a short scripted input sequence (Enter to
 leave the splash screen, then a mouse click on a map category), captures a
@@ -51,7 +51,7 @@ def bmp_stats(path: Path):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=os.environ.get(
         "SIMEARTH_DIR",
         r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"))

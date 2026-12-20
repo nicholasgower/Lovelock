@@ -1,9 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 — 2026-12-20
 
 ### Added
 
+- **Renamed to Lovelock:** the project and executable are now `Lovelock`
+  (`Lovelock.exe` on Windows), with prefs under the per-user `Lovelock` folder
+  (or `DATA_DIR/host.ini` when a data directory is used).  Game identifiers
+  such as `SIMEARTH.EXE`, `SIMEARTH_DIR` and the `SIMEARTH_*` test/runtime
+  environment variables keep their existing names.
+- **On-device builder / RecompLauncher support:** releases ship a small
+  project-owned `Lovelock` setup/play bootstrap plus pinned Python, Zig and
+  (on Linux) SDL2 build tools, with no lifted code or game files.  The
+  bootstrap validates the user's SimEarth DOS folder, copies its files under
+  `{data}/build/game`, lifts with the bundled pcrecomp tools, compiles the
+  native program into `{data}/build`, and writes an atomic `ready.json`; a
+  repeat run prints `progress 1 Already built`.  `--play` starts the locally
+  built program and forwards game options.  `recomplauncher.json` provides
+  Easy Setup, settings, saves (`{data}/*.pla`), logs, and keeps the copied
+  game files for rebuilds after updates; `scripts/package_builder.py` builds
+  the Windows zip and Linux tarball/AppImage with pinned checksum-verified
+  toolchains.
+- **Writable data root and run logs:** `--data-dir DIR` or
+  `RECOMPLAUNCHER_DATA` switches the working directory to that folder before
+  boot, uses `DIR/host.ini` for prefs, writes `work/` under it, and logs
+  startup/exit to `DIR/logs/lovelock.log`; no `%APPDATA%` or install-folder
+  writes occur when a data directory is supplied.  Host prefs now accept
+  `scale = auto`, and a case-insensitive game-directory fallback lets the DOS
+  guest open lowercase names such as `simearth.cfg` on case-sensitive Linux
+  filesystems.
 - **Ultra Fast speed option:** the in-game Speed menu now includes `Ultra Fast`
   at the top so speed options are always displayed fastest-first (Ultra Fast,
   Fast, Moderate, Slow, Pause), advancing the simulation at twice Fast's rate

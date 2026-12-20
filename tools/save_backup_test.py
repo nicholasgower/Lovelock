@@ -394,7 +394,7 @@ def run_with_retry(name: str, game: Path, work: Path, exe: Path, keys: str,
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=os.environ.get(
         "SIMEARTH_DIR",
         r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"))

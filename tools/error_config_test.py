@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Error / configuration edge-case test helper for SimEarthRecomp.
+"""Error / configuration edge-case test helper for Lovelock.
 
 Creates throw-away copies of the original game files under
 ``work/error_config_tests/`` (never modifying the source game directory or its
@@ -884,7 +884,7 @@ class Suite:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=os.environ.get("SIMEARTH_DIR", DEFAULT_GAME))
     ap.add_argument("--seconds", type=int, default=2,
                     help="watchdog seconds for normal boot/config cases")

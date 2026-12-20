@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible scripted playtest suite for SimEarthRecomp.
+"""Reproducible scripted playtest suite for Lovelock.
 
 Each scenario boots the native recomp executable headlessly in its own
 throw-away directory under ``work/playtest/<scenario>/`` with a scripted
@@ -4538,7 +4538,7 @@ def run_one_scenario(name, args):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=os.environ.get(
         "SIMEARTH_DIR",
         r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"))

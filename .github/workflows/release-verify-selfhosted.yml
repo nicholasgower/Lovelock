@@ -111,10 +111,10 @@ jobs:
         if: ${{ inputs.package }}
         uses: actions/upload-artifact@v4
         with:
-          name: SimEarthRecomp-source-${{ github.run_number }}
+          name: Lovelock-source-${{ github.run_number }}
           path: |
-            out/release/SimEarthRecomp-*-source.zip
-            out/release/SimEarthRecomp-*-source.zip.sha256
-            out/release/SimEarthRecomp-*-manifest.txt
+            out/release/Lovelock-*-source.zip
+            out/release/Lovelock-*-source.zip.sha256
+            out/release/Lovelock-*-manifest.txt
           if-no-files-found: error
           retention-days: 14

@@ -170,9 +170,9 @@ def load_version(root: Path) -> str:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError as exc:
         raise InputError(f"cannot read {path}: {exc}") from exc
-    m = re.search(r"project\s*\(\s*SimEarthRecomp\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", text)
+    m = re.search(r"project\s*\(\s*Lovelock\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)", text)
     if not m:
-        raise InputError(f"{path}: project(SimEarthRecomp VERSION X.Y.Z) not found")
+        raise InputError(f"{path}: project(Lovelock VERSION X.Y.Z) not found")
     return m.group(1)
 
 
@@ -467,7 +467,7 @@ def _write_fixture(base: Path) -> None:
     (base / "tools").mkdir(parents=True, exist_ok=True)
     (base / "docs").mkdir(parents=True, exist_ok=True)
     (base / "CMakeLists.txt").write_text(
-        "project(SimEarthRecomp VERSION 9.8.7 LANGUAGES C)\n", encoding="utf-8"
+        "project(Lovelock VERSION 9.8.7 LANGUAGES C)\n", encoding="utf-8"
     )
     (base / "analysis" / "lift_report.txt").write_text(
         "lifted resident=3 overlay=2 total=5\n"

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Linux/WSLg interactive-window smoke test for SimEarthRecomp.
+"""Linux/WSLg interactive-window smoke test for Lovelock.
 
 This is the Linux counterpart to tools/real_window_smoke.py.  It drives the
 real SDL2 X11 window through a fuller interactive flow using only tools that
@@ -58,7 +58,7 @@ Scenarios (default runs all of them in this order):
 Run inside WSL/Linux from the worktree root:
 
   GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
-  python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \\
+  python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock \\
       --game-dir "$GAME"
   python3 tools/linux_window_smoke.py --only flow --verbose --capture-audio
   python3 tools/linux_window_smoke.py --only audio --verbose
@@ -122,7 +122,7 @@ QUIT_DISCARD = (408, 226)
 # File -> Save writes the complete 40,987-byte .pla into the process cwd.
 SAVE_FILE_SIZE = 40987
 
-WINDOW_TITLE = "SimEarthRecomp"
+WINDOW_TITLE = "Lovelock"
 
 
 # ---------------------------------------------------------------------------
@@ -1124,7 +1124,7 @@ def wait_for_window(x: X11, sess: Session, result: Result,
         if win:
             return win
         time.sleep(0.08)
-    result.need(False, "SimEarthRecomp X11 window did not appear")
+    result.need(False, "Lovelock X11 window did not appear")
     return None
 
 
@@ -1622,7 +1622,7 @@ def scenario_host(args, verbose: bool = False,
         check("help_flag", rc == 0 and needle in out and no_boot(out),
               f"rc={rc} needle={needle}")
     rc, out = _run_host_cli(exe, ["--version"], cli_dir)
-    check("version_flag", rc == 0 and "SimEarthRecomp " in out and no_boot(out),
+    check("version_flag", rc == 0 and "Lovelock " in out and no_boot(out),
           f"rc={rc} out={out[:120]!r}")
 
     # Invalid CLI/prefs/keymap values fail with exit 2 before booting.
@@ -2373,7 +2373,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(
         description="Linux/WSLg interactive-window and PulseAudio smoke test")
     ap.add_argument("--exe", default=str(ROOT / "build" / "wsl-sdl" /
-                                         "simearth_recomp"))
+                                         "Lovelock"))
     ap.add_argument("--game-dir", default=default_game)
     ap.add_argument("--only", default=",".join(SCENARIO_ORDER),
                     help="comma-separated subset of: " +

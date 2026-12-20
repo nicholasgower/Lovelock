@@ -54,7 +54,7 @@ def find_window(pid: int) -> int | None:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=DEFAULT_GAME_DIR)
     args = ap.parse_args()
     if not Path(args.exe).is_file():

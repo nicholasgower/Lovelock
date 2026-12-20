@@ -1,4 +1,4 @@
-# SimEarthRecomp — agent notes
+# Lovelock — agent notes
 
 ## Goal
 
@@ -10,7 +10,7 @@ in `docs/ROADMAP.md`.
 
 | What | Path |
 |------|------|
-| This project | `C:\Users\steph\Documents\GitHub\SimEarthRecomp` |
+| This project | `C:\Users\steph\Documents\GitHub\Lovelock` |
 | Original game files | `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth` |
 | pcrecomp toolbox | `C:\Users\steph\Documents\pcrecomp` |
 | Headless DOSBox reference (dosbox-automation 0.85.1) | `C:\Users\steph\Documents\tools\dosbox-automation\dosbox.exe` |
@@ -65,7 +65,7 @@ py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
 py -3.14 tools\conformance.py run --scenario all --check
-.\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+.\build\Lovelock.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
 # MANUAL/INTERACTIVE desktop tests — NOT for agent runs (hijack the desktop);
 # DOSBox conformance now runs headlessly via tools\conformance.py (see above)
@@ -73,7 +73,7 @@ py -3.14 tools\conformance.py run --scenario all --check
 #   py -3.14 tools\real_window_smoke.py
 #   py -3.14 tools\real_mouse_smoke.py
 #   py -3.14 tools\mode_window_smoke.py
-#   python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp ...
+#   python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock ...
 ```
 
 `conformance.py` uses headless `dosbox-automation` (default
@@ -101,10 +101,10 @@ CMake also works: `cmake -S . -B build/cmake` then
 Win32 GDI window).  SDL2 build with MSYS2 gcc + Ninja:
 `cmake -S . -B build/sdl -G Ninja -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release && cmake --build build/sdl`
 with `C:\msys64\ucrt64\bin` on PATH at run time; smoke with
-`py -3.14 tools\smoke_test.py --exe build\sdl\simearth_recomp.exe`.
+`py -3.14 tools\smoke_test.py --exe build\sdl\Lovelock.exe`.
 Linux/WSL2 (Ubuntu 24.04, gcc 13 + Ninja + SDL2 dev):
 `cmake -S . -B build/wsl-sdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=ON && cmake --build build/wsl-sdl -j 24`,
-then `python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth`.
+then `python3 tools/smoke_test.py --exe build/wsl-sdl/Lovelock --game-dir /mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth`.
 Use `-DSIMEARTH_USE_SDL2=OFF` (`build/wsl-nosdl`) for the headless build with
 the silent audio stub.  `tools/linux_window_smoke.py` (Linux/WSLg only; needs
 an SDL2 build, WSLg X11 via `SDL_VIDEODRIVER=x11`, and `pulseaudio-utils`
@@ -151,17 +151,41 @@ with the 98% scanline-aligned static-chrome gate), optional desktop tests
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
 committed ref (validates CMake/CHANGELOG version alignment, refuses dirty
 tracked tree and forbidden entries, never overwrites without `--force`).
-Hosted CI (`repo-hygiene.yml`) runs game-free syntax/lift-table/video/runtime
-selftests, `check_symbols.py --selftest`, `save_format.py --selftest`,
+`scripts/package_builder.py` builds the RecompLauncher-ready Windows zip and
+Linux tarball/AppImage from pinned Python/Zig/SDL2 tools plus the project
+bootstrap (`src/setup/lovelock_setup.c`) and runtime/lift sources, with no
+lifted code or game files; `tools/builder_test.py` verifies a staged release
+against a lowercase SimEarth dump (accepted and normalized to uppercase on
+copy), keeps-copy rebuild, `wrong-input`, already-built and headless play;
+`tools/check_recomplauncher.py` validates `recomplauncher.json` against the
+RecompLauncher schema.  Hosted CI (`repo-hygiene.yml`) runs game-free
+syntax/lift-table/video/runtime selftests, bootstrap C compile, manifest
+schema check, `check_symbols.py --selftest`, `save_format.py --selftest`,
 `check_docs.py` (+ `--selftest`), audit and package dry run; full
-verification with game files is local or manual self-hosted
-workflow `release-verify-selfhosted.yml`.  Never create/push a public
-tag/release without maintainer approval (current CMake/CHANGELOG version is
-0.3.0; annotated local `v0.3.0` tag is on the verified release commit and has
-not been pushed/publicized).
+verification with game files is local or manual self-hosted workflow
+`release-verify-selfhosted.yml`.  Current CMake/CHANGELOG version is 0.4.0;
+the official release is on `nicholasgower/Lovelock`.
 
 ## Current state
 
+- **Lovelock 0.4.0 / RecompLauncher:** project and executable renamed from
+  SimEarthRecomp to Lovelock (`build/Lovelock.exe` on Windows, `build/Lovelock`
+  elsewhere; game identifiers such as `SIMEARTH.EXE`/`SIMEARTH_DIR` unchanged).
+  The shipped bootstrap `Lovelock` (no lifted code) implements `--prepare`
+  (case-insensitive game-file validation, canonical-uppercase copy under
+  `{data}/build/game`, bundled Python lifter + Zig compile to
+  `{data}/build/Lovelock(.exe)`, atomic `ready.json`, `progress 1 Already
+  built` on matching reruns, kept-copy rebuild without `--game`) and `--play`
+  (launches built program, forwards options/exit code).  Built runtime supports
+  `--data-dir`/`RECOMPLAUNCHER_DATA` (cwd/prefs/work/logs confined to data),
+  `scale = auto`, run logs, and case-insensitive game-directory file lookup for
+  lowercase DOS dumps.  `recomplauncher.json` supplies Easy Setup/settings/
+  saves/folders/actions and is copied into every release archive
+  (`Lovelock-v0.4.0-{Windows-x64.zip,Linux-x64.tar.gz,Linux-x64.AppImage}`)
+  plus source zip; Linux archives include a static musl SDL2 bundle.  README
+  carries the RecompLauncher badge.  Verified Windows stage and Linux
+  tarball/AppImage with lowercase dump on ext4 via `tools/builder_test.py`
+  (23 checks each; Windows stage, tarball, unpacked AppImage).
 - Lifts resident + overlay code: 1,563 functions (1,253 resident + 310
   overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 4
   unresolved dynamic far stubs (never hit on tested paths), all observed
@@ -306,7 +330,7 @@ not been pushed/publicized).
   metadata/copy-protection + keymap + SMC + tail-jump trampoline, dynamic
   stack INT thunks + opt-in enhancement layer hooks/overrides/audio.pcm, MSVC
   cl + MSYS2 gcc, game-free);
-  enhancements_test 17 cases; host_options_test 50 headless + 58 with
+  enhancements_test 17 cases; host_options_test 53 headless + 58 with
   `--window` on Win32 GDI and SDL2 builds (including real-window keymap,
   mute-focus and guest-trace cases; default window inert); real_mouse_smoke
   and real_window_smoke 5/5 on both builds; error_config_test 72 cases;
@@ -411,7 +435,9 @@ not been pushed/publicized).
   counters and Population/BioMass/land/status tables) with read-only
   `tools/save_format.py` (`--selftest`, `--pcx`, `--exe`, `--fields`,
   `--dump-chunk`).  `tools/check_docs.py` adds game-free current-state
-  docs/test-count drift checks with `--selftest` negative cases.  Physical
+  docs/test-count drift checks with `--selftest` negative cases;
+  `tools/check_recomplauncher.py` validates the release manifest against the
+  RecompLauncher schema.  Physical
   identities of coarse layers, chunks 25/47, header opaque bytes, parameter
   units/flag semantics and deeper climate/biology/civ layouts remain open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,

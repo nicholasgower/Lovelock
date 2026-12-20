@@ -1,5 +1,5 @@
 /*
- * main.c - SimEarthRecomp boot harness.
+ * main.c - Lovelock boot harness.
  *
  * Loads the original SIMEARTH.EXE image into the recomp16 1 MB guest space at
  * linear 0, sets up a PSP/environment and the MZ initial registers, then enters
@@ -20,6 +20,7 @@
 #include <ctype.h>
 #include <errno.h>
 #include <setjmp.h>
+#include <stdarg.h>
 #include <stdint.h>
 #ifdef _WIN32
 #include <windows.h>
@@ -28,6 +29,7 @@
 #include <pthread.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <dirent.h>
 #endif
 #ifdef SIMEARTH_USE_SDL2
 #ifndef SDL_MAIN_HANDLED
@@ -71,7 +73,7 @@ static void ensure_work_dir(void)
  * file in the game directory, and keep the default (no options/prefs) path
  * identical to the authentic 2x/1x windowed behavior. */
 #ifndef SIMEARTH_VERSION
-#define SIMEARTH_VERSION "0.3.0"
+#define SIMEARTH_VERSION "0.4.0"
 #endif
 
 enum HostScaleMode {
@@ -126,6 +128,8 @@ struct HostCli {
     int substitute_resources_set;
     char prefs_path[1024];
     int prefs_set;
+    char data_dir[1024];
+    int data_dir_set;
 };
 
 static struct KeyMap g_host_keymap;
@@ -175,6 +179,7 @@ static int host_parse_scale(const char *s, enum HostScaleMode *out)
     else if (!strcmp(s, "2")) *out = HOST_SCALE_2;
     else if (!strcmp(s, "3")) *out = HOST_SCALE_3;
     else if (host_str_eq_ci(s, "fit")) *out = HOST_SCALE_FIT;
+    else if (host_str_eq_ci(s, "auto")) *out = HOST_SCALE_AUTO;
     else return -1;
     return 0;
 }
@@ -219,29 +224,101 @@ static int host_export_int_env(const char *name, int value)
     return host_setenv(name, buf);
 }
 
+static int host_chdir(const char *path)
+{
+#ifdef _WIN32
+    return _chdir(path);
+#else
+    return chdir(path);
+#endif
+}
+
+/* Resolve a game file name in dir without depending on filesystem case
+ * sensitivity (DOS dumps occur in both all-caps and all-lowercase forms). */
+static int host_find_file_ci(const char *dir, const char *wanted,
+                             char *out_name, size_t outsz)
+{
+    if (!dir || !*dir || !wanted || !*wanted) return -1;
+#ifdef _WIN32
+    char pattern[1024], full[1024];
+    if (snprintf(pattern, sizeof pattern, "%s/*", dir) >= (int)sizeof pattern) return -1;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    int found = 0;
+    do {
+        if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) continue;
+        if (!host_str_eq_ci(fd.cFileName, wanted)) continue;
+        if (snprintf(full, sizeof full, "%s/%s", dir, fd.cFileName) < (int)sizeof full) {
+            snprintf(out_name, outsz, "%s", full);
+            found = 1;
+        }
+        break;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+    return found ? 0 : -1;
+#else
+    DIR *d = opendir(dir);
+    if (!d) return -1;
+    struct dirent *de;
+    int found = 0;
+    while ((de = readdir(d)) != NULL) {
+        if (!host_str_eq_ci(de->d_name, wanted)) continue;
+        char full[1024];
+        if (snprintf(full, sizeof full, "%s/%s", dir, de->d_name) < (int)sizeof full) {
+            snprintf(out_name, outsz, "%s", full);
+            found = 1;
+        }
+        break;
+    }
+    closedir(d);
+    return found ? 0 : -1;
+#endif
+}
+
+/* Resolve an existing/soon-to-exist path against the starting cwd.  Used
+ * before --data-dir changes cwd so relative CLI prefs/keymap/game paths keep
+ * pointing at the same places. */
+static int host_make_abs(const char *path, char *out, size_t outsz)
+{
+    if (!path || !*path) return -1;
+#ifdef _WIN32
+    return _fullpath(out, path, outsz) ? 0 : -1;
+#else
+    if (path[0] == '/') {
+        if (snprintf(out, outsz, "%s", path) >= (int)outsz) return -1;
+        return 0;
+    }
+    char cwd[1024];
+    if (!getcwd(cwd, sizeof cwd)) return -1;
+    if (snprintf(out, outsz, "%s/%s", cwd, path) >= (int)outsz) return -1;
+    return 0;
+#endif
+}
+
 static void host_default_prefs_path(char *out, size_t outsz)
 {
     out[0] = '\0';
 #ifdef _WIN32
     const char *base = getenv("APPDATA");
     if (base && *base) {
-        snprintf(out, outsz, "%s\\SimEarthRecomp\\host.ini", base);
+        snprintf(out, outsz, "%s\\Lovelock\\host.ini", base);
         return;
     }
     base = getenv("USERPROFILE");
     if (base && *base) {
-        snprintf(out, outsz, "%s\\.config\\simearth-recomp\\host.ini", base);
+        snprintf(out, outsz, "%s\\.config\\lovelock\\host.ini", base);
         return;
     }
 #else
     const char *xdg = getenv("XDG_CONFIG_HOME");
     if (xdg && *xdg) {
-        snprintf(out, outsz, "%s/simearth-recomp/host.ini", xdg);
+        snprintf(out, outsz, "%s/lovelock/host.ini", xdg);
         return;
     }
     const char *home = getenv("HOME");
     if (home && *home) {
-        snprintf(out, outsz, "%s/.config/simearth-recomp/host.ini", home);
+        snprintf(out, outsz, "%s/.config/lovelock/host.ini", home);
         return;
     }
 #endif
@@ -252,11 +329,11 @@ static void host_default_prefs_path(char *out, size_t outsz)
  * template.  Generation is best-effort: an unwritable location must not stop
  * the game from booting, and an existing file is never overwritten. */
 static const char host_default_prefs_text[] =
-    "# SimEarthRecomp host preferences (generated with default settings)\n"
+    "# Lovelock host preferences (generated with default settings)\n"
     "# Separate from SIMEARTH.CFG; edit by hand.  Values below are commented\n"
     "# out so this default file keeps the built-in behavior unchanged.\n"
     "\n"
-    "# scale = fit            # 1 | 2 | 3 | fit (omit for auto: 2x if it fits, else 1x)\n"
+    "# scale = fit            # auto | 1 | 2 | 3 | fit (auto: 2x if it fits, else 1x)\n"
     "# fullscreen = false     # true/false, on/off, 1/0\n"
     "\n"
     "# volume = 70            # 0..100 -> SIMEARTH_VOLUME\n"
@@ -298,6 +375,20 @@ static int host_mkdir_p(const char *path)
     int rc = mkdir(tmp, 0777);
 #endif
     return (rc == 0 || errno == EEXIST) ? 0 : -1;
+}
+
+static char g_host_log_path[1200];
+
+static void host_log_line(const char *fmt, ...)
+{
+    if (!g_host_log_path[0]) return;
+    FILE *f = fopen(g_host_log_path, "ab");
+    if (!f) return;
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fclose(f);
 }
 
 static void host_write_default_prefs(const char *path)
@@ -456,9 +547,9 @@ static int host_opt_match(const char *arg, const char *name,
 static void host_print_help(void)
 {
     printf(
-        "SimEarthRecomp %s\n"
+        "Lovelock %s\n"
         "\n"
-        "Usage: simearth_recomp [options]\n"
+        "Usage: Lovelock [options]\n"
         "\n"
         "Game files:\n"
         "  --game-dir DIR          directory with SIMEARTH.EXE/.OVL/.DAT/.NDX/.WIN\n"
@@ -467,8 +558,8 @@ static void host_print_help(void)
         "  --exe FILE              override SIMEARTH.EXE path\n"
         "\n"
         "Host window:\n"
-        "  --scale 1|2|3|fit       integer window scale (default: 2x if it fits,\n"
-        "                          else 1x; fit = largest integer scale)\n"
+        "  --scale auto|1|2|3|fit  integer window scale (default: auto = 2x if\n"
+        "                          it fits, else 1x; fit = largest integer scale)\n"
         "  --fullscreen            start in borderless/desktop fullscreen\n"
         "  --windowed              start windowed (default)\n"
         "  Alt+Enter / F11         toggle host fullscreen (not sent to the guest)\n"
@@ -482,10 +573,14 @@ static void host_print_help(void)
         "  --keymap FILE           host real-key remap file (overrides\n"
         "                          SIMEARTH_KEYMAP and prefs keymap; lines are\n"
         "                          host_key = guest_AX, e.g. A = 1C0D)\n"
-        "  --prefs FILE            host prefs file (default: SIMEARTH_PREFS or\n"
-        "                          per-user SimEarthRecomp/host.ini; a missing\n"
+        "  --prefs FILE            host prefs file (default: SIMEARTH_PREFS,\n"
+        "                          DATA_DIR/host.ini when --data-dir is set,\n"
+        "                          or per-user Lovelock/host.ini; a missing\n"
         "                          file is generated with default settings;\n"
         "                          never SIMEARTH.CFG or the game directory)\n"
+        "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
+        "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
+        "                          process cwd is switched there before boot\n"
         "\n"
         "Host resources (opt-in, default off; see docs/VIDEO.md):\n"
         "  --substitute-resources / --no-substitute-resources\n"
@@ -1413,7 +1508,7 @@ void platform_ui_init(void)
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
     int cw, ch;
     ui_target_client_size(640, 350, &cw, &ch);
-    g_sdl_win = SDL_CreateWindow("SimEarthRecomp",
+    g_sdl_win = SDL_CreateWindow("Lovelock",
                                  SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                  cw, ch, SDL_WINDOW_RESIZABLE);
     if (!g_sdl_win) {
@@ -2099,7 +2194,7 @@ void platform_ui_init(void)
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = ui_wndproc;
     wc.hInstance = GetModuleHandleA(NULL);
-    wc.lpszClassName = "SimEarthRecompWindow";
+    wc.lpszClassName = "LovelockWindow";
     wc.hCursor = LoadCursor(NULL, IDC_ARROW);
     wc.hbrBackground = (HBRUSH)(COLOR_BTNFACE + 1);
     RegisterClassA(&wc);
@@ -2107,7 +2202,7 @@ void platform_ui_init(void)
     ui_target_client_size(640, 350, &cw, &ch);
     RECT r = { 0, 0, cw, ch };
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    g_ui_hwnd = CreateWindowA("SimEarthRecompWindow", "SimEarthRecomp",
+    g_ui_hwnd = CreateWindowA("LovelockWindow", "Lovelock",
                               WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
                               r.right - r.left, r.bottom - r.top,
                               NULL, NULL, wc.hInstance, NULL);
@@ -2274,6 +2369,16 @@ int main(int argc, char **argv)
             }
             continue;
         }
+        if (host_opt_match(arg, "--data-dir", &iv)) {
+            if (iv) {
+                snprintf(cli.data_dir, sizeof cli.data_dir, "%s", iv);
+                cli.data_dir_set = 1;
+            } else if (i + 1 < argc) {
+                snprintf(cli.data_dir, sizeof cli.data_dir, "%s", argv[++i]);
+                cli.data_dir_set = 1;
+            }
+            continue;
+        }
         if (!strcmp(arg, "--game-dir") || !strcmp(arg, "--exe") ||
             !strcmp(arg, "--scale") || !strcmp(arg, "--volume") ||
             !strcmp(arg, "--keymap") || !strcmp(arg, "--enhance")) {
@@ -2285,8 +2390,47 @@ int main(int argc, char **argv)
         return 0;
     }
     if (show_version) {
-        printf("SimEarthRecomp %s\n", SIMEARTH_VERSION);
+        printf("Lovelock %s\n", SIMEARTH_VERSION);
         return 0;
+    }
+
+    char data_dir[1024];
+    data_dir[0] = '\0';
+    int data_dir_set = 0;
+    if (cli.data_dir_set) {
+        if (!cli.data_dir[0]) {
+            fprintf(stderr, "--data-dir requires a directory argument\n");
+            return 2;
+        }
+        snprintf(data_dir, sizeof data_dir, "%s", cli.data_dir);
+        data_dir_set = 1;
+    } else {
+        const char *env_data = getenv("RECOMPLAUNCHER_DATA");
+        if (!env_data || !*env_data) env_data = getenv("LOVELOCK_DATA");
+        if (env_data && *env_data) {
+            if (strlen(env_data) >= sizeof data_dir) {
+                fprintf(stderr, "data directory path is too long\n");
+                return 2;
+            }
+            snprintf(data_dir, sizeof data_dir, "%s", env_data);
+            data_dir_set = 1;
+        }
+    }
+    if (data_dir_set) {
+        char data_abs[1024];
+        if (host_make_abs(data_dir, data_abs, sizeof data_abs) != 0) {
+            fprintf(stderr, "cannot resolve --data-dir '%s'\n", data_dir);
+            return 2;
+        }
+        snprintf(data_dir, sizeof data_dir, "%s", data_abs);
+        if (host_mkdir_p(data_dir) != 0) {
+            fprintf(stderr, "cannot create data directory '%s'\n", data_dir);
+            return 2;
+        }
+        char logs_dir[1100];
+        snprintf(logs_dir, sizeof logs_dir, "%s/logs", data_dir);
+        (void)host_mkdir_p(logs_dir);
+        snprintf(g_host_log_path, sizeof g_host_log_path, "%s/lovelock.log", logs_dir);
     }
 
     char prefs_path[1024];
@@ -2296,7 +2440,13 @@ int main(int argc, char **argv)
     } else {
         const char *env_prefs = getenv("SIMEARTH_PREFS");
         if (env_prefs) snprintf(prefs_path, sizeof prefs_path, "%s", env_prefs);
+        else if (data_dir_set) snprintf(prefs_path, sizeof prefs_path, "%s/host.ini", data_dir);
         else host_default_prefs_path(prefs_path, sizeof prefs_path);
+    }
+    if (prefs_path[0]) {
+        char prefs_abs[1024];
+        if (host_make_abs(prefs_path, prefs_abs, sizeof prefs_abs) == 0)
+            snprintf(prefs_path, sizeof prefs_path, "%s", prefs_abs);
     }
     struct HostPrefs prefs;
     memset(&prefs, 0, sizeof prefs);
@@ -2343,6 +2493,18 @@ int main(int argc, char **argv)
                 fprintf(stderr, "--prefs requires a file argument\n");
                 return 2;
             }
+        } else if (host_opt_match(arg, "--data-dir", &iv)) {
+            if (!iv) {
+                if (i + 1 >= argc) {
+                    fprintf(stderr, "--data-dir requires a directory argument\n");
+                    return 2;
+                }
+                iv = argv[++i];
+            }
+            if (!*iv) {
+                fprintf(stderr, "--data-dir requires a directory argument\n");
+                return 2;
+            }
         } else if (host_opt_match(arg, "--keymap", &iv)) {
             if (!iv) {
                 if (i + 1 >= argc) {
@@ -2367,7 +2529,7 @@ int main(int argc, char **argv)
             }
             if (host_parse_scale(iv, &cli.scale_mode) != 0) {
                 fprintf(stderr, "invalid --scale value '%s' "
-                        "(expected 1, 2, 3 or fit)\n", iv);
+                        "(expected auto, 1, 2, 3 or fit)\n", iv);
                 return 2;
             }
             cli.scale_set = 1;
@@ -2565,25 +2727,52 @@ int main(int argc, char **argv)
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }
+    host_log_line("Lovelock %s starting: game_dir=%s data_dir=%s\n",
+                  SIMEARTH_VERSION, game_dir,
+                  data_dir_set ? data_dir : "-");
 
-    const char *exe_arg = cli.exe_arg;
+    char game_dir_abs[1024];
+    if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
+        fprintf(stderr, "cannot resolve game directory '%s'\n", game_dir);
+        return 2;
+    }
+    game_dir = game_dir_abs;
+
+    const char *exe_arg = cli.exe_arg ? cli.exe_arg : NULL;
+    char exe_arg_abs[1024];
+    if (exe_arg) {
+        if (host_make_abs(exe_arg, exe_arg_abs, sizeof exe_arg_abs) != 0) {
+            fprintf(stderr, "cannot resolve executable path '%s'\n", exe_arg);
+            return 2;
+        }
+        exe_arg = exe_arg_abs;
+    }
     char exe_path[1024];
     int path_n;
     if (exe_arg) {
         path_n = snprintf(exe_path, sizeof exe_path, "%s", exe_arg);
     } else {
-        char last = game_dir[strlen(game_dir) - 1];
-        path_n = snprintf(exe_path, sizeof exe_path, "%s%sSIMEARTH.EXE", game_dir,
-                          (last == '\\' || last == '/') ? "" :
+        char found_exe[1024];
+        if (host_find_file_ci(game_dir, "SIMEARTH.EXE", found_exe, sizeof found_exe) == 0) {
+            path_n = snprintf(exe_path, sizeof exe_path, "%s", found_exe);
+        } else {
+            char last = game_dir[strlen(game_dir) - 1];
+            path_n = snprintf(exe_path, sizeof exe_path, "%s%sSIMEARTH.EXE", game_dir,
+                              (last == '\\' || last == '/') ? "" :
 #ifdef _WIN32
-                          "\\");
+                              "\\");
 #else
-                          "/");
+                              "/");
 #endif
+        }
     }
     if (path_n < 0 || (size_t)path_n >= sizeof exe_path) {
         fprintf(stderr, "game directory or executable path is too long (max %u chars)\n",
                 (unsigned)(sizeof exe_path - 1));
+        return 2;
+    }
+    if (data_dir_set && host_chdir(data_dir) != 0) {
+        fprintf(stderr, "cannot enter data directory '%s'\n", data_dir);
         return 2;
     }
     const char *wd = getenv("SIMEARTH_WATCHDOG");
@@ -2638,5 +2827,7 @@ int main(int argc, char **argv)
     }
     fflush(stdout);
     sim_substitute_resources_cleanup();
+    host_log_line("Lovelock %s exiting: code=%d\n", SIMEARTH_VERSION,
+                  g_sim_exit_code & 0xFF);
     return g_sim_exit_code & 0xFF;
 }

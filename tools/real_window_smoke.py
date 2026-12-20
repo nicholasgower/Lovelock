@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Real interactive-window QA for SimEarthRecomp (Win32 GDI and SDL2 builds).
+"""Real interactive-window QA for Lovelock (Win32 GDI and SDL2 builds).
 
 Unlike tools/playtest.py, which feeds synthetic keys/mouse into the headless
 process via SIMEARTH_*_SCRIPT, this script drives a real visible window with OS
@@ -35,7 +35,7 @@ By default the guest BIOS/game timer runs at 4x wall speed
 
 Windows interactive desktop only.  Run:
     py -3.14 tools/real_window_smoke.py [--exe PATH] [--only save,load,...]
-    py -3.14 tools/real_window_smoke.py --exe build\\sdl\\simearth_recomp.exe
+    py -3.14 tools/real_window_smoke.py --exe build\\sdl\\Lovelock.exe
 """
 from __future__ import annotations
 
@@ -1066,7 +1066,7 @@ SCENARIO_ORDER = ["save", "load", "resize", "modal_close", "globe"]
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=DEFAULT_GAME_DIR)
     ap.add_argument("--only", default="",
                     help="comma-separated scenarios: " + ", ".join(SCENARIO_ORDER))

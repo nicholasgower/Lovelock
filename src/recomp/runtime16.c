@@ -1106,14 +1106,14 @@ static void sim_substitute_resources_init(void)
     DWORD tn = GetTempPathA((DWORD)sizeof tmp, tmp);
     if (tn == 0 || tn >= sizeof tmp) snprintf(tmp, sizeof tmp, ".");
     snprintf(g_subst_dir, sizeof g_subst_dir,
-             "%s/simearth_recomp_subst_%lu_%lu", tmp,
+             "%s/Lovelock_subst_%lu_%lu", tmp,
              (unsigned long)GetCurrentProcessId(), (unsigned long)time(NULL));
     if (!CreateDirectoryA(g_subst_dir, NULL)) g_subst_dir[0] = 0;
 #else
     const char *tmp = getenv("TMPDIR");
     if (!tmp || !*tmp) tmp = "/tmp";
     snprintf(g_subst_dir, sizeof g_subst_dir,
-             "%s/simearth_recomp_subst_%ld_%lu", tmp, (long)getpid(),
+             "%s/Lovelock_subst_%ld_%lu", tmp, (long)getpid(),
              (unsigned long)time(NULL));
     if (mkdir(g_subst_dir, 0700) != 0) g_subst_dir[0] = 0;
 #endif
@@ -1319,6 +1319,32 @@ static void maybe_backup_pla_before_open(const char *name, int is_create)
     backup_pla_file(target);
 }
 
+/* Read-only game files are usually uppercase on disk, while the DOS game
+ * opens some of them through a lowercase path (e.g. simearth.cfg).  On
+ * case-sensitive filesystems resolve such names against the game directory
+ * with a case-insensitive filename match. */
+static FILE *open_game_dir_file_ci(const char *base, const char *mode)
+{
+    if (!g_game_dir[0] || !base || !*base) return NULL;
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
+    FILE *f = fopen_unbuffered(path, mode);
+    if (f) return f;
+#ifndef _WIN32
+    DIR *dir = opendir(g_game_dir);
+    if (!dir) return NULL;
+    struct dirent *de;
+    while ((de = readdir(dir)) != NULL) {
+        if (!ascii_ieq(de->d_name, base)) continue;
+        snprintf(path, sizeof path, "%s/%s", g_game_dir, de->d_name);
+        f = fopen_unbuffered(path, mode);
+        if (f) break;
+    }
+    closedir(dir);
+#endif
+    return f;
+}
+
 static FILE *open_game_file(const char *name, const char *mode)
 {
     char norm[512];
@@ -1341,9 +1367,7 @@ static FILE *open_game_file(const char *name, const char *mode)
             if (f) return f;
         }
         if (g_game_dir[0]) {
-            char path[1024];
-            snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
-            FILE *f = fopen_unbuffered(path, mode);
+            FILE *f = open_game_dir_file_ci(base, mode);
             if (f) return f;
         }
         return fopen_unbuffered(base, mode);
@@ -1662,9 +1686,7 @@ static void overlays_parse(void)
         }
         if (seen) continue;
         const char *base = ovl_basename(g_ovl[k].name);
-        char path[1024];
-        snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
-        FILE *f = fopen(path, "rb");
+        FILE *f = open_game_dir_file_ci(base, "rb");
         if (!f) f = fopen(g_ovl[k].name, "rb");
         if (f) {
             long len = -1;
@@ -3146,8 +3168,8 @@ static int find_game_data_file(const char *name, char *path, size_t pathsz,
     if (f) {
         snprintf(path, pathsz, "%s", name);
     } else {
-        snprintf(path, pathsz, "%s/%s", g_game_dir, name);
-        f = fopen(path, "rb");
+        f = open_game_dir_file_ci(name, "rb");
+        if (f) snprintf(path, pathsz, "%s/%s", g_game_dir, name);
     }
     if (!f) return 0;
     long len = -1;
@@ -3302,8 +3324,8 @@ static int config_file_valid(void)
         snprintf(path, sizeof path, "%s", names[i]);
         f = fopen(path, "rb");
         if (!f && g_game_dir[0]) {
-            snprintf(path, sizeof path, "%s/%s", g_game_dir, names[i]);
-            f = fopen(path, "rb");
+            f = open_game_dir_file_ci(names[i], "rb");
+            if (f) snprintf(path, sizeof path, "%s/%s", g_game_dir, names[i]);
         }
     }
     if (!f) return 0;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scripted display-mode test helper for SimEarthRecomp.
+"""Scripted display-mode test helper for Lovelock.
 
 Creates temporary game directories under work/mode_tests/ (hard-linked copies
 of the installed game files, never editing the original install), writes a
@@ -273,7 +273,7 @@ def run_invalid(exe: Path, game: Path, letter: str, seconds: int):
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=os.environ.get("SIMEARTH_DIR", DEFAULT_GAME))
     ap.add_argument("--seconds", type=int, default=2)
     ap.add_argument("--substitute", action="store_true",

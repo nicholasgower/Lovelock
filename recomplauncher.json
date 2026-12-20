@@ -1,0 +1,105 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Lovelock",
+  "repo": "nicholasgower/Lovelock",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Your SimEarth: The Living Planet DOS folder",
+      "help": "The folder containing SIMEARTH.EXE, GR.OVL, GLOBE.OVL, MAP.OVL, SIM.OVL, the SHARED/HCEGAIA .DAT/.NDX resources, and SIMEARTH.CFG.",
+      "formats": [{ "type": "folder" }],
+      "check": { "file": "SIMEARTH.EXE" }
+    }
+  ],
+  "start": {
+    "program": ["Lovelock.exe", "Lovelock-x86_64.AppImage", "Lovelock"],
+    "args": ["--play={data}/build", "--data={data}"]
+  },
+  "prepare": {
+    "program": ["Lovelock.exe", "Lovelock-x86_64.AppImage", "Lovelock"],
+    "args": ["--prepare", "--game={input:game}", "--data={data}"],
+    "label": "Lifting and building Lovelock from your SimEarth copy",
+    "done": ["{data}/build/ready.json"],
+    "keeps_copy": true
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{ "path": "{data}/host.ini" }],
+      "new": {
+        "scale": "auto",
+        "fullscreen": "false",
+        "volume": "100",
+        "mute": "false",
+        "save_backups": "true"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "scale",
+      "label": "Window scale",
+      "help": "Integer scaling for the 640x350 game image. Auto uses 2x when it fits.",
+      "choices": [
+        { "label": "Auto", "set": { "scale": "auto" } },
+        { "label": "1x", "set": { "scale": "1" } },
+        { "label": "2x", "set": { "scale": "2" } },
+        { "label": "3x", "set": { "scale": "3" } },
+        { "label": "Fit to screen", "set": { "scale": "fit" } }
+      ],
+      "defaults": { "scale": "auto" }
+    },
+    {
+      "id": "fullscreen",
+      "label": "Window mode",
+      "help": "Borderless fullscreen or a normal resizable window.",
+      "choices": [
+        { "label": "Windowed", "set": { "fullscreen": "false" } },
+        { "label": "Fullscreen", "set": { "fullscreen": "true" } }
+      ],
+      "defaults": { "fullscreen": "false" }
+    },
+    {
+      "id": "volume",
+      "label": "Volume",
+      "help": "Lovelock's master output volume; the game's own sound settings still apply.",
+      "slider": { "key": "volume", "min": 0, "max": 100, "step": 1, "format": "%d" },
+      "defaults": { "volume": "100" }
+    },
+    {
+      "id": "mute",
+      "label": "Mute",
+      "choices": [
+        { "label": "Sound on", "set": { "mute": "false" } },
+        { "label": "Muted", "set": { "mute": "true" } }
+      ],
+      "defaults": { "mute": "false" }
+    },
+    {
+      "id": "save_backups",
+      "label": "Save backups",
+      "help": "Keep the previous copy of a save before the game overwrites it.",
+      "choices": [
+        { "label": "On", "set": { "save_backups": "true" } },
+        { "label": "Off", "set": { "save_backups": "false" } }
+      ],
+      "defaults": { "save_backups": "true" }
+    }
+  ],
+  "saves": ["{data}/*.pla"],
+  "folders": {
+    "saves": [{ "path": "{data}" }],
+    "logs": [{ "path": "{data}/logs" }],
+    "game": [{ "path": "{data}/build/game" }]
+  },
+  "actions": [
+    { "id": "saves", "label": "Open Saves Folder", "help": "Saved planets (.pla) and Lovelock's data folder.", "open": "saves" },
+    { "id": "logs", "label": "Open Logs Folder", "help": "Setup and play logs for bug reports.", "open": "logs" }
+  ],
+  "looks": {
+    "allowed": false,
+    "reason": "Lovelock draws the original EGA framebuffer through its own window presenters rather than Direct3D, Vulkan or OpenGL."
+  }
+}

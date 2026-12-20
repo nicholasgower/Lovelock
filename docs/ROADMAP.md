@@ -1,15 +1,15 @@
-# SimEarthRecomp — Roadmap
+# Lovelock — Roadmap
 
 **Goal:** statically recompile the DOS release of *SimEarth: The Living Planet*
 (1990, Maxis) with the pcrecomp toolbox into native C that runs on a modern
 machine, with no emulator and no DOSBox — and prove the lift is faithful.
 
-**Current position (2026-12-18):** Phase 0, 1 and 3 are complete; Phases 4, 5,
+**Current position (2026-12-20):** Phase 0, 1 and 3 are complete; Phases 4, 5,
 6, 7 are substantially implemented for the EGA mode 10h core game.  The lifted
 game boots, plays through New Planet setup and a running simulation, saves/loads
-planets and exits cleanly through DOS.  Source release `0.3.0` is prepared and
-locally tagged `v0.3.0` (`CMakeLists.txt`/`CHANGELOG.md` aligned; tag not
-pushed and no public release yet).  Remaining open items are physical Linux desktop/audio hardware and macOS
+planets and exits cleanly through DOS.  Release `0.4.0` is prepared on `nicholasgower/Lovelock` with
+source and portable setup/play archives (on-device builder; no lifted code or
+game files); historical tag `v0.3.0` remains on its original commit.  Remaining open items are physical Linux desktop/audio hardware and macOS
 validation, authentic alternate-display-mode resources/full playthroughs,
 synthesized-audio fidelity/listening, deeper save/planet layouts and gameplay
 effects, and broader manual/scripted QA.  See the implementation
@@ -126,7 +126,7 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   records/40,987 bytes (with chunk63..83 mirror, sea-level formula/displayed-copy
   and range-relation checks); `check_symbols.py --selftest` 24 drift cases;
   `check_docs.py` (+ `--selftest`) current-state docs/test-count drift checks;
-  `enhancements_test.py` 17 cases; `host_options_test.py` 50 headless + 58
+  `enhancements_test.py` 17 cases; `host_options_test.py` 53 headless + 58
   real-window cases; `audio_test.py` 18 live + 87 offline cases;
   `error_config_test.py` 72 cases; `save_backup_test.py` 7 cases;
   `mode_test.py` default + `--substitute` E/V/e/M/m/H/T/2/C/L cases;
@@ -655,9 +655,9 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
 - [ ] **Release build:** reproducible CMake build instructions, tagged v1.0
   binaries (or build scripts), fresh-clone smoke test.  (CMake/MSVC/SDL2 build
   scripts, `verify_release.ps1`, `package_release.ps1`, `docs/RELEASE.md` and
-  source-only package + verify scripts are in place at version 0.3.0; annotated
-  local `v0.3.0` tag created on the verified commit (not pushed/public), no
-  public release yet and the v1.0 gate remains open.)
+  source and RecompLauncher-ready setup/play packages + verify scripts are in
+  place at version 0.4.0; the official v0.4.0 release is on
+  `nicholasgower/Lovelock`, and the v1.0 gate remains open.)
 
 ### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress; semantic catalog, module map, guest ABI/save contract, generated symbol metadata, opt-in hook layer and pilot enhancements landed)
 
@@ -855,8 +855,8 @@ audit is clean, docs let someone else reproduce the build and lift.
   gated at 98%, Mars save differential/determinism, 32/32 playtests, runtime
   selftest 759 checks); whole-frame threshold is still dominated by randomized
   map terrain and broader quantitative/alternate-mode QA remains.
-- [ ] **M7 — Release:** source release 0.3.0 prepared and annotated local `v0.3.0` tag
-  created (version/CHANGELOG aligned, verify/package scripts + package,
+- [ ] **M7 — Release:** release 0.4.0 prepared on `nicholasgower/Lovelock` with source and
+  on-device-builder setup/play archives (version/CHANGELOG aligned, verify/package scripts + package,
   audit clean, docs current, audio I/A/B/C/T lightweight synthesis,
   WSLg/PulseAudio validation; tag not pushed/public); authentic alternate
   display/audio hardware conformance, physical Linux desktop/macOS and v1.0

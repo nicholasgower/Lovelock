@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference-conformance harness: SimEarthRecomp vs headless dosbox-automation.
+"""Reference-conformance harness: Lovelock vs headless dosbox-automation.
 
 This tool automates the reference run that was previously manual:
 
@@ -55,7 +55,7 @@ DEFAULT_DOSBOX = os.environ.get(
     os.environ.get(
         "SIMEARTH_DOSBOX",
         r"C:\Users\steph\Documents\tools\dosbox-automation\dosbox.exe"))
-DEFAULT_RECOMP = str(ROOT / "build" / "simearth_recomp.exe")
+DEFAULT_RECOMP = str(ROOT / "build" / "Lovelock.exe")
 
 
 # ---------------------------------------------------------------------------

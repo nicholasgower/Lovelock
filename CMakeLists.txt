@@ -1,5 +1,5 @@
 # =============================================================================
-# SimEarthRecomp - CMakeLists.txt
+# Lovelock - CMakeLists.txt
 #
 # 16-bit DOS static recompilation project built with pcrecomp. The host is a
 # native executable (MSVC or gcc/clang) that runs lifted 16-bit code against
@@ -8,7 +8,7 @@
 
 cmake_minimum_required(VERSION 3.20)
 
-project(SimEarthRecomp VERSION 0.3.0 LANGUAGES C)
+project(Lovelock VERSION 0.4.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 
@@ -54,23 +54,23 @@ set(RUNTIME_SOURCES
     src/recomp/enhancements.c
 )
 
-add_executable(simearth_recomp ${RUNTIME_SOURCES})
+add_executable(Lovelock ${RUNTIME_SOURCES})
 
-target_compile_definitions(simearth_recomp PRIVATE
+target_compile_definitions(Lovelock PRIVATE
     RECOMP_MEM_HOOK
     RECOMP_TRACE
     RECOMP_IRQ
     SIMEARTH_VERSION="${PROJECT_VERSION}"
 )
 
-target_include_directories(simearth_recomp PRIVATE
+target_include_directories(Lovelock PRIVATE
     src
     src/recomp
     src/recomp/gen
 )
 
 if(WIN32)
-    target_link_libraries(simearth_recomp PRIVATE winmm user32 gdi32)
+    target_link_libraries(Lovelock PRIVATE winmm user32 gdi32)
 endif()
 
 # Interactive window/input: prefer SDL2 when a development package is found
@@ -81,35 +81,35 @@ set(_sdl_found FALSE)
 if(SIMEARTH_USE_SDL2)
     find_package(SDL2 CONFIG QUIET)
     if(TARGET SDL2::SDL2)
-        target_link_libraries(simearth_recomp PRIVATE SDL2::SDL2)
-        target_compile_definitions(simearth_recomp PRIVATE SIMEARTH_USE_SDL2 SDL_MAIN_HANDLED)
+        target_link_libraries(Lovelock PRIVATE SDL2::SDL2)
+        target_compile_definitions(Lovelock PRIVATE SIMEARTH_USE_SDL2 SDL_MAIN_HANDLED)
         set(_sdl_found TRUE)
     elseif(TARGET SDL2::SDL2-static)
-        target_link_libraries(simearth_recomp PRIVATE SDL2::SDL2-static)
-        target_compile_definitions(simearth_recomp PRIVATE SIMEARTH_USE_SDL2 SDL_MAIN_HANDLED)
+        target_link_libraries(Lovelock PRIVATE SDL2::SDL2-static)
+        target_compile_definitions(Lovelock PRIVATE SIMEARTH_USE_SDL2 SDL_MAIN_HANDLED)
         set(_sdl_found TRUE)
     else()
         find_package(PkgConfig QUIET)
         if(PKG_CONFIG_FOUND)
             pkg_check_modules(SDL2 QUIET sdl2)
             if(SDL2_FOUND)
-                target_include_directories(simearth_recomp PRIVATE ${SDL2_INCLUDE_DIRS})
-                target_compile_options(simearth_recomp PRIVATE ${SDL2_CFLAGS_OTHER})
-                target_link_directories(simearth_recomp PRIVATE ${SDL2_LIBRARY_DIRS})
-                target_link_libraries(simearth_recomp PRIVATE ${SDL2_LIBRARIES})
-                target_compile_definitions(simearth_recomp PRIVATE SIMEARTH_USE_SDL2 SDL_MAIN_HANDLED)
+                target_include_directories(Lovelock PRIVATE ${SDL2_INCLUDE_DIRS})
+                target_compile_options(Lovelock PRIVATE ${SDL2_CFLAGS_OTHER})
+                target_link_directories(Lovelock PRIVATE ${SDL2_LIBRARY_DIRS})
+                target_link_libraries(Lovelock PRIVATE ${SDL2_LIBRARIES})
+                target_compile_definitions(Lovelock PRIVATE SIMEARTH_USE_SDL2 SDL_MAIN_HANDLED)
                 set(_sdl_found TRUE)
             endif()
         endif()
     endif()
     if(_sdl_found)
-        message(STATUS "SimEarthRecomp: using SDL2 for window/input")
+        message(STATUS "Lovelock: using SDL2 for window/input")
     else()
-        message(STATUS "SimEarthRecomp: SDL2 not found; using Win32 GDI window or headless")
+        message(STATUS "Lovelock: SDL2 not found; using Win32 GDI window or headless")
     endif()
 endif()
 find_package(Threads REQUIRED)
-target_link_libraries(simearth_recomp PRIVATE Threads::Threads)
+target_link_libraries(Lovelock PRIVATE Threads::Threads)
 
 # =============================================================================
 # Generated recompiled code
@@ -124,14 +124,14 @@ file(GLOB _gen_c CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/r
 if(_gen_c)
     if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/recomp_symbols.h" OR
        NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen/recomp_symbols.c")
-        message(FATAL_ERROR "SimEarthRecomp: generated symbol metadata missing (src/recomp/gen/recomp_symbols.h/.c); run py -3.14 tools/lift_simearth.py first")
+        message(FATAL_ERROR "Lovelock: generated symbol metadata missing (src/recomp/gen/recomp_symbols.h/.c); run py -3.14 tools/lift_simearth.py first")
     endif()
-    target_sources(simearth_recomp PRIVATE ${_gen_c})
+    target_sources(Lovelock PRIVATE ${_gen_c})
     if(MSVC)
         set_source_files_properties(${_gen_c} PROPERTIES COMPILE_OPTIONS "/w")
     else()
         set_source_files_properties(${_gen_c} PROPERTIES COMPILE_OPTIONS "-w")
     endif()
 else()
-    message(FATAL_ERROR "SimEarthRecomp: no generated C in src/recomp/gen; run py -3.14 tools/lift_simearth.py first")
+    message(FATAL_ERROR "Lovelock: no generated C in src/recomp/gen; run py -3.14 tools/lift_simearth.py first")
 endif()

@@ -1,9 +1,33 @@
-# SimEarthRecomp
+# Lovelock
+
+<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 A static recompilation of the **DOS release of SimEarth: The Living Planet**
 (1990, Maxis) using [pcrecomp](https://github.com/sp00nznet/pcrecomp) — from
 the original 16-bit real-mode MZ executable plus its four `.OVL` code overlays
 to lifted native C running against a small DOS/BIOS/EGA runtime.
+
+## How to play
+
+Lovelock does not include SimEarth or lifted game code.  You need your own
+legal copy of the 1990 DOS release in a folder containing `SIMEARTH.EXE`, the
+four `.OVL` files, `SHARED.DAT`/`.NDX`, `HCEGAIA.DAT`/`.NDX`, and
+`SIMEARTH.CFG` (all-uppercase or all-lowercase filenames are accepted; the
+setup step copies them into a canonical uppercase layout under `{data}`).
+
+- **RecompLauncher (Windows/Linux x64):** install the release, choose your
+  SimEarth folder in Easy Setup, and press Play.  Setup lifts and compiles
+  Lovelock locally on first run and after each update; later starts print
+  `progress 1 Already built` and launch immediately.  No network access or
+  system compiler is needed.
+- **Manual release use:** extract a build archive and run
+  `Lovelock.exe --prepare --game="C:\path\to\SimEarth" --data="C:\path\to\LovelockData"`
+  (or `./Lovelock --prepare --game=... --data=...` on Linux), then
+  `Lovelock.exe --play "C:\path\to\LovelockData\build" --data="C:\path\to\LovelockData"`.
+  The same shipped `Lovelock` bootstrap is always the program you start; the
+  locally built program lives under `{data}/build`.
+- **From source:** see [Build and run](#build-and-run) below; this is the
+  development path and writes the lifted program to `build/Lovelock(.exe)`.
 
 **Status:** boots through lifted Microsoft C startup, overlay
 manager/thunks, configuration/resource loading, EGA mode 10h video, keyboard
@@ -16,7 +40,7 @@ Load Planet and clean DOS exit.  The host opens a live window sized to the
 active display mode's native resolution (2x integer scale, e.g. 1280x700 for
 EGA mode 10h) using SDL2 when available or a Win32 GDI window on MSVC builds,
 unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain
-for automated tests.  Host-only QOL options add `--scale 1|2|3|fit`,
+for automated tests.  Host-only QOL options add `--scale auto|1|2|3|fit`,
 `--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen toggling, F12 host BMP
 screenshots under `work/`, focus-loss input release, layout-aware
 Win32/SDL2 keyboard text + physical scan translation, optional host key
@@ -117,39 +141,39 @@ cmake --build build/wsl-sdl -j 24
 cmake -S . -B build/wsl-nosdl -G Ninja -DCMAKE_BUILD_TYPE=Release -DSIMEARTH_USE_SDL2=OFF
 cmake --build build/wsl-nosdl -j 24
 GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
-python3 tools/smoke_test.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
-python3 tools/smoke_test.py --exe build/wsl-nosdl/simearth_recomp --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
+python3 tools/smoke_test.py --exe build/wsl-nosdl/Lovelock --game-dir "$GAME"
 # WSLg X11 interactive flow + WM_DELETE close + PulseAudio monitor capture
 # (screenshots/log/audio under work/linux_smoke/<scenario>/)
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp --game-dir "$GAME"
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock \
   --game-dir "$GAME" --only flow --capture-audio --verbose
 # host CLI/prefs/keymap/enhancement checks, Save/Load/resize, and real X11
 # prefs/keymap/mute-focus/guest-trace windows (default order runs all 8:
 # flow,modal_close,audio,host,save,load,resize,qol; F11/fullscreen stays
 # Windows-validated because rootless WSLg Xwayland drops fullscreen)
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock \
   --game-dir "$GAME" --only host,qol --verbose
-python3 tools/linux_window_smoke.py --exe build/wsl-sdl/simearth_recomp \
+python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock \
   --game-dir "$GAME" --only save,load,resize --verbose
 
 # 3. Run
-.\build\simearth_recomp.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+.\build\Lovelock.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
 # Host-only QOL options (default run remains the authentic 2x path)
-.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --scale fit --fullscreen
-.\build\simearth_recomp.exe --help
-.\build\simearth_recomp.exe --version
-.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" `
+.\build\Lovelock.exe --game-dir "C:\...\SimEarth" --scale fit --fullscreen
+.\build\Lovelock.exe --help
+.\build\Lovelock.exe --version
+.\build\Lovelock.exe --game-dir "C:\...\SimEarth" `
   --scale 2 --windowed --volume 70 --mute --save-backups `
   --prefs work\host.ini --keymap work\keys.map
 
 # Explicit fallback IA resources for missing lcegaIA/monoIA/tdygaIA
-.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --substitute-resources
+.\build\Lovelock.exe --game-dir "C:\...\SimEarth" --substitute-resources
 
 # Opt-in enhancements (default off; docs/ENHANCEMENTS.md)
-.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --enhance guest-trace
-.\build\simearth_recomp.exe --game-dir "C:\...\SimEarth" --enhance mute-focus
+.\build\Lovelock.exe --game-dir "C:\...\SimEarth" --enhance guest-trace
+.\build\Lovelock.exe --game-dir "C:\...\SimEarth" --enhance mute-focus
 # env/prefs equivalents: SIMEARTH_ENHANCE=guest-trace or host.ini `enhance = ...`
 ```
 
@@ -213,7 +237,8 @@ Headless clean exits write `work/exit.bmp`.
 
 | Environment variable | Meaning |
 |----------------------|---------|
-| `SIMEARTH_DIR` / `--game-dir` | directory containing `SIMEARTH.EXE` and resource/overlay files (`--exe` overrides EXE path) |
+| `SIMEARTH_DIR` / `--game-dir` | directory containing `SIMEARTH.EXE` and resource/overlay files (`--exe` overrides EXE path); filenames are matched case-insensitively |
+| `--data-dir DIR` / `RECOMPLAUNCHER_DATA` | writable data root: cwd switches there before boot, prefs default to `DIR/host.ini`, `work/` and `DIR/logs/lovelock.log` live there; CLI `--data-dir` overrides the env var |
 | `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 0 = wait for window close) |
 | `SIMEARTH_HEADLESS` | set to 1 to disable the interactive window and run console/BMP only |
 | `SIMEARTH_AUDIO` | with `SIMEARTH_HEADLESS=1`, still initialize audio (`SDL_AUDIODRIVER=dummy` in tests) |
@@ -227,7 +252,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
-| `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `SimEarthRecomp/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
+| `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `Lovelock/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
@@ -309,7 +334,7 @@ checks remain follow-up work.
 
 ### Release verification and packaging
 
-Version `0.3.0` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
+Version `0.4.0` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
 verification script for local checkouts with user-supplied game files:
 
 ```powershell
@@ -323,11 +348,23 @@ powershell -ExecutionPolicy Bypass -File scripts\verify_release.ps1 --full-tests
 # inspect / build a clean source-only release zip under out/release/
 powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1 --dry-run
 powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
+
+# build portable setup/play archives for RecompLauncher (no lifted code)
+py -3.14 scripts\package_builder.py --platform all
+py -3.14 tools\builder_test.py `
+  --stage work\release_builder\Lovelock-v0.4.0-Windows-x64 `
+  --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+py -3.14 tools\check_recomplauncher.py --schema work\recomplauncher.schema.json
 ```
 
-Release artifacts contain only tracked project source/docs/tooling (no game
-data, generated `src/recomp/gen`, `work/`, build outputs or compiled binaries),
-because game files and lifted output are derivative/user-supplied.  GitHub
+The source archive contains only tracked project source/docs/tooling (no game
+data, generated `src/recomp/gen`, `work/`, build outputs or lifted binaries).
+The RecompLauncher archives (`Lovelock-v<version>-Windows-x64.zip`,
+`Lovelock-v<version>-Linux-x64.tar.gz`, `.AppImage`) ship the small project
+setup/play bootstrap plus pinned Python, Zig and SDL2 build tools; they also
+contain no lifted code and no game files.  `tools/builder_test.py` verifies a
+lowercase SimEarth dump, local setup, already-built reruns, kept-copy rebuilds
+and headless play on the staged release.  GitHub
 hosted CI (`repo-hygiene.yml`) runs game-free Python/PowerShell syntax,
 lift-table/video/runtime selftests, `check_symbols.py --selftest`,
 `save_format.py --selftest`, `check_docs.py` (+ `--selftest`), audit and a
@@ -365,8 +402,8 @@ artifact contents, the release checklist and hosted-CI limitations are in
 ## Layout
 
 ```
-SimEarthRecomp/
-  README.md, AGENTS.md, LICENSE, NOTICE, CHANGELOG.md
+Lovelock/
+  README.md, AGENTS.md, LICENSE, NOTICE, CHANGELOG.md, recomplauncher.json
   CMakeLists.txt           host build (MSVC/CMake + generated lift sources)
   docs/
     ANATOMY.md             loader/memory/startup/overlay/INT/port map
@@ -395,6 +432,8 @@ SimEarthRecomp/
     symbol_metadata.py     emit/validate curated catalog metadata -> recomp_symbols.h/.c
     check_symbols.py       validate catalog + emitted metadata against generated lift output (+ --selftest drift cases)
     check_docs.py          lightweight current-state docs/test-count drift checks (+ --selftest)
+    check_recomplauncher.py validate recomplauncher.json against the launcher schema
+    builder_test.py        end-to-end setup/play bootstrap test (lowercase game dump, rebuild, headless play)
     smoke_test.py          scripted headless boot/snapshot smoke test
     host_options_test.py   host CLI/prefs/env/keymap checks (+ --window real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace)
     enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
@@ -420,8 +459,10 @@ SimEarthRecomp/
     build.ps1              MSVC command-line build (Release optional)
     verify_release.ps1     lift/check_symbols/build/audit/smoke (+full/desktop tests/package) gate
     package_release.ps1    clean source-only release zip + sha256 + manifest
+    package_builder.py     pinned-toolchain Windows/Linux/AppImage setup+play release builder
   src/
     main.c                 host harness, scripted input, watchdog/snapshots
+    setup/lovelock_setup.c shipped --prepare/--play bootstrap (no lifted code)
     recomp/cpu.c/.h        CPU state and 1 MB guest memory helpers
     recomp/runtime16.c/.h  DOS INT 21h, BIOS, mouse callbacks, overlays, I/O
     recomp/ui_geometry.h   pure window-client / guest-pixel mapping helpers

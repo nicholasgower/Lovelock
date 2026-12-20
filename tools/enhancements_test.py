@@ -391,7 +391,7 @@ class Suite:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=DEFAULT_GAME)
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()

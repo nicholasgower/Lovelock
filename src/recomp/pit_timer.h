@@ -1,5 +1,5 @@
-#ifndef SIMEARTH_RECOMP_PIT_TIMER_H
-#define SIMEARTH_RECOMP_PIT_TIMER_H
+#ifndef LOVELOCK_PIT_TIMER_H
+#define LOVELOCK_PIT_TIMER_H
 
 /*
  * PIT channel 0 (IRQ0 / INT 08h) phase accumulator.

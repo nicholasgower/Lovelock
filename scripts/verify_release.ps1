@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Verify a SimEarthRecomp release from a local checkout using user-supplied game files.
+Verify a Lovelock release from a local checkout using user-supplied game files.
 
 .DESCRIPTION
 Runs the release verification pipeline without putting game files or generated
@@ -24,7 +24,7 @@ Options (PowerShell -Name and GNU --name forms are both accepted):
   --exe PATH            verify an existing executable; skips lift and build
                         (symbol check runs only if generated lift metadata exists)
   --skip-lift           reuse src/recomp/gen from an earlier lift
-  --skip-build          reuse build\simearth_recomp.exe
+  --skip-build          reuse build\Lovelock.exe
   --python PATH         Python executable (default: PYTHON env, py -3.14, python)
   --pcrecomp DIR        pcrecomp checkout (default: PCRECOMP_HOME/PCRECOMP env)
   --full-tests          also run headless test suites (save-format selftest,
@@ -55,7 +55,7 @@ Options:
   --exe PATH            verify an existing executable; skips lift and build
                         (symbol check runs only if generated lift metadata exists)
   --skip-lift           reuse src/recomp/gen from an earlier lift
-  --skip-build          reuse build\simearth_recomp.exe
+  --skip-build          reuse build\Lovelock.exe
   --python PATH         Python executable (default: PYTHON env, py -3.14, python)
   --pcrecomp DIR        pcrecomp checkout (default: PCRECOMP_HOME/PCRECOMP env)
   --full-tests          also run headless test suites (save-format selftest,
@@ -205,7 +205,7 @@ if (-not [string]::IsNullOrWhiteSpace($opt.Exe)) {
     }
     $ExePath = (Resolve-Path -LiteralPath $opt.Exe).Path
 } else {
-    $ExePath = Join-Path $Root 'build\simearth_recomp.exe'
+    $ExePath = Join-Path $Root 'build\Lovelock.exe'
     if ($skipBuild -and -not (Test-Path -LiteralPath $ExePath -PathType Leaf)) {
         Stop-WithError "cannot --skip-build: executable not found at $ExePath (build first or omit --skip-build)"
     }
@@ -360,7 +360,7 @@ if ($needLift) {
 }
 
 if ($opt.DryRun) {
-    Write-Host "SimEarthRecomp release verification (dry run)"
+    Write-Host "Lovelock release verification (dry run)"
     Write-Host "  repo:      $Root"
     Write-Host "  game dir:  $GameDir (user-supplied; read-only)"
     Write-Host "  python:    $($PythonCmd -join ' ')"

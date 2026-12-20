@@ -1,7 +1,7 @@
 # Opt-in enhancement and hook layer (Phase 6.1)
 
 `src/recomp/enhancements.c/.h` is a host-owned, **default-off** extension
-layer for SimEarthRecomp.  It lets optional host features and external
+layer for Lovelock.  It lets optional host features and external
 contributions observe or wrap curated runtime boundaries and named guest
 functions without forking the lifted game, editing generated C under
 `src/recomp/gen/`, or changing the authentic default run.

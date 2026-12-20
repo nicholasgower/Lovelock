@@ -1,4 +1,4 @@
-# SimEarthRecomp — scripted playtest coverage
+# Lovelock — scripted playtest coverage
 
 Date of this run: 2026-12-18, Windows host MSVC Release build, headless mode
 (`SIMEARTH_HEADLESS=1`).  `work/` is gitignored for logs/snapshots.

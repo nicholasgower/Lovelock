@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Interactive-window display-mode smoke test for SimEarthRecomp.
+"""Interactive-window display-mode smoke test for Lovelock.
 
 Headless tools/mode_test.py checks INT 10h/Hercules requests and BMP snapshots.
 This script complements it by launching the real Win32 GDI or SDL2 window in
@@ -42,7 +42,7 @@ Windows interactive desktop only (same prerequisites as real_window_smoke.py).
 Run:
     py -3.14 tools/mode_window_smoke.py
     py -3.14 tools/mode_window_smoke.py --only V,e,M,m,H
-    py -3.14 tools/mode_window_smoke.py --exe build\\sdl\\simearth_recomp.exe
+    py -3.14 tools/mode_window_smoke.py --exe build\\sdl\\Lovelock.exe
 """
 from __future__ import annotations
 
@@ -494,7 +494,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(
         description=__doc__,
         formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=DEFAULT_GAME_DIR)
     ap.add_argument("--only", default="",
                     help="comma-separated letters: E,V,e,M,m,H (default) "

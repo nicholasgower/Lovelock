@@ -1,4 +1,4 @@
-# SimEarthRecomp — sound modes and audio findings
+# Lovelock — sound modes and audio findings
 
 This note documents `SIMEARTH.CFG` sound-mode parsing, the Maxis/Covox sound
 library's mode dispatch and hardware ports in the DOS executable, what
@@ -393,7 +393,7 @@ Results:
 - `tools/lift_simearth.py` (current totals; audio workstream intermediate
   count was 1,386): 1,563 functions (1,253 resident + 310 overlay), 21 chunks,
   0 lift errors, 78 thunks, 4 unresolved stubs.
-- `scripts\build.ps1 -Release`: succeeds (`built build\simearth_recomp.exe`).
+- `scripts\build.ps1 -Release`: succeeds (`built build\Lovelock.exe`).
 - `tools/audio_test.py`: **18 live cases, 0 failures** - `I/i`, `N/n`, `A/a`,
   `B/b`, `C/c`, `T/t` accepted and initialized, `D`/`x` rejected with
   `Bad sound mode in configuration file`, plus the `TIME_SCALE=4`

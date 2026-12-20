@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Host-only CLI/prefs/window QOL checks for SimEarthRecomp.
+"""Host-only CLI/prefs/window QOL checks for Lovelock.
 
 Headless/CLI checks (default, CI-safe without an interactive desktop):
   * --help/-h and --version/-V exit 0 without game files or booting;
@@ -27,7 +27,7 @@ Optional --window checks (Windows interactive desktop, Win32 GDI or SDL2):
 Run:
     py -3.14 tools/host_options_test.py
     py -3.14 tools/host_options_test.py --window
-    py -3.14 tools/host_options_test.py --exe build\\sdl\\simearth_recomp.exe --window
+    py -3.14 tools/host_options_test.py --exe build\\sdl\\Lovelock.exe --window
 """
 from __future__ import annotations
 
@@ -150,13 +150,13 @@ class Suite:
 
         for name, args, substrings, bad in [
             ("help", ["--help"],
-             ["Usage: simearth_recomp", "--scale 1|2|3|fit", "--volume 0..100",
+             ["Usage: Lovelock", "--scale auto|1|2|3|fit", "--volume 0..100",
               "SIMEARTH_VOLUME", "SIMEARTH_MUTE", "SIMEARTH_SAVE_BACKUPS",
-              "--keymap", "SIMEARTH_KEYMAP", "--prefs", "Alt+Enter", "F11",
-              "F12"], False),
-            ("help_short", ["-h"], ["Usage: simearth_recomp"], False),
-            ("version", ["--version"], ["SimEarthRecomp 0.3.0"], False),
-            ("version_short", ["-V"], ["SimEarthRecomp 0.3.0"], False),
+              "--keymap", "SIMEARTH_KEYMAP", "--prefs", "--data-dir",
+              "Alt+Enter", "F11", "F12"], False),
+            ("help_short", ["-h"], ["Usage: Lovelock"], False),
+            ("version", ["--version"], ["Lovelock 0.4.0"], False),
+            ("version_short", ["-V"], ["Lovelock 0.4.0"], False),
         ]:
             r = run_cli(self.exe, args, d, env)
             fails = []
@@ -181,6 +181,8 @@ class Suite:
             ("volume_abc", ["--volume", "abc"], "invalid --volume"),
             ("volume_missing", ["--volume"], "--volume requires a value"),
             ("prefs_empty", ["--prefs", ""], "--prefs requires a file argument"),
+            ("data_dir_missing", ["--data-dir"], "--data-dir requires a directory argument"),
+            ("data_dir_empty", ["--data-dir="], "--data-dir requires a directory argument"),
             ("keymap_missing", ["--keymap"], "--keymap requires a file argument"),
             ("keymap_empty", ["--keymap="], "--keymap requires a file argument"),
             ("unknown", ["--definitely-unknown"], "unknown option"),
@@ -269,6 +271,34 @@ class Suite:
         if not m:
             return None
         return {"path": m.group(1), "entries": int(m.group(2))}
+
+    def data_dir_checks(self) -> None:
+        if not (self.game / "SIMEARTH.EXE").is_file():
+            print("SKIP: data-dir boot checks need game files")
+            return
+        d = self.new_dir("data_dir")
+        dd = d / "data root"
+        env = clean_env(game=str(self.game), seconds=1)
+        log = d / "run.log"
+        with open(log, "wb") as lf:
+            p = subprocess.run(
+                [str(self.exe), "--game-dir", str(self.game), "--data-dir", str(dd)],
+                cwd=str(d), env=env, stdout=lf, stderr=subprocess.STDOUT, timeout=18)
+        text = decode(log.read_bytes())
+        fails = []
+        if p.returncode != 3:
+            fails.append(f"exit {p.returncode} != 3")
+        if "booting recompiled SimEarth" not in text:
+            fails.append("data-dir boot did not start")
+        if not (dd / "host.ini").is_file():
+            fails.append("host.ini was not generated under data dir")
+        if not (dd / "logs" / "lovelock.log").is_file():
+            fails.append("run log missing under data dir/logs")
+        if not (dd / "work" / "timeout.bmp").is_file():
+            fails.append("watchdog snapshot missing under data dir/work")
+        if (d / "host.ini").exists() or (d / "work").exists():
+            fails.append("writes escaped the data directory")
+        self.check("data_dir_writes", fails)
 
     def keymap_checks(self) -> None:
         if not (self.game / "SIMEARTH.EXE").is_file():
@@ -1416,7 +1446,7 @@ class Suite:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=DEFAULT_GAME)
     ap.add_argument("--window", action="store_true",
                     help="also run Windows interactive-window QOL checks")
@@ -1430,6 +1460,7 @@ def main() -> int:
     suite.cli_checks()
     suite.prefs_error_checks()
     suite.default_prefs_checks()
+    suite.data_dir_checks()
     suite.keymap_checks()
     suite.forwarding_checks()
     if args.window:

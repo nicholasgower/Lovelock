@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Scripted sound-mode probe for SimEarthRecomp.
+"""Scripted sound-mode probe for Lovelock.
 
 Creates temporary game directories under work/audio_tests/ (hard-linked copies
 of the installed game files, never editing the original install), writes a
@@ -378,7 +378,7 @@ def run_unit_checks(verbose: bool) -> tuple[int, int]:
 
 def main() -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--exe", default=str(ROOT / "build" / "simearth_recomp.exe"))
+    ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=os.environ.get(
         "SIMEARTH_DIR", DEFAULT_GAME))
     ap.add_argument("--seconds", type=int, default=2)

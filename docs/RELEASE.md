@@ -1,10 +1,11 @@
 # Release, verification and packaging
 
-Current project version: **0.3.0** (from `project(SimEarthRecomp VERSION 0.3.0)`
-in `CMakeLists.txt`, matched by the `## 0.3.0` heading in `CHANGELOG.md`).
-Existing release tags are `v0.2.0` and `v0.2.1`; annotated local `v0.3.0` is
-on the verified release commit (not pushed/public).  Do not push a public tag
-or publish a release without maintainer approval.
+Current project version: **0.4.0** (from `project(Lovelock VERSION 0.4.0)`
+in `CMakeLists.txt`, matched by the `## 0.4.0` heading in `CHANGELOG.md`).
+Existing historical tags are `v0.2.0`, `v0.2.1` and `v0.3.0` (local); the
+public repository is `nicholasgower/Lovelock` and its official v0.4.0 release
+is the first Lovelock release.  Do not push a public tag or publish a release
+without maintainer approval.
 
 ## Source versus user-supplied game files
 
@@ -22,14 +23,29 @@ It does **not** track, and must never be made to track:
   `recomp_dispatch.c`, `recomp_symbols.h`, `recomp_symbols.c`).  It is derived
   from the game binary/catalog metadata, is gitignored, and is regenerated
   locally by `tools/lift_simearth.py`.
-- Compiled executables or object files.  A built `simearth_recomp` binary
+- Compiled executables or object files.  A built `Lovelock` binary
   embeds lifted code and is therefore a derivative work for personal/local use,
   not something to redistribute in a release artifact.
 - Local build trees, `work/` logs/snapshots/saves, or `out/` packages.
 
-Release artifacts are **source-only**.  Users bring their own SimEarth copy,
-lift it locally, and build locally.  `SIMEARTH_DIR` / `--game-dir` point at the
-external game directory; the tooling reads it and keeps generated output in
+Release artifacts never contain game files or generated lifted code.  Two
+artifact families exist:
+
+- The **source archive** (`Lovelock-<version>-source.zip`) contains only
+  tracked project source/docs/tooling for development builds.
+- The **RecompLauncher archives** (`Lovelock-v<version>-Windows-x64.zip`,
+  `Lovelock-v<version>-Linux-x64.tar.gz`, `Lovelock-v<version>-Linux-x64.AppImage`)
+  contain the project-owned setup/play bootstrap (`Lovelock.exe`/`Lovelock`),
+  `recomplauncher.json`, pinned Python/Zig/(Linux) SDL2 build tools, and the
+  project's runtime/lift sources.  They contain no lifted game code and no
+  game files.  On the player's PC the bootstrap copies their SimEarth dump
+  (case-insensitively; all-uppercase and all-lowercase dumps are accepted) to
+  `{data}/build/game` with canonical uppercase names, lifts and compiles into
+  `{data}/build`, and launches that locally built program.
+
+For manual development, users bring their own SimEarth copy, lift it locally,
+and build locally.  `SIMEARTH_DIR` / `--game-dir` point at the external game
+directory; the tooling reads it and keeps generated output in
 `src/recomp/gen/` or `work/`.
 
 Typical user-supplied files expected in the game directory:
@@ -62,8 +78,8 @@ Prerequisites:
   (for example `C:\Users\steph\...\SimEarth`).
 
 ```powershell
-git clone <repo-url> SimEarthRecomp
-cd SimEarthRecomp
+git clone <repo-url> Lovelock
+cd Lovelock
 $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"   # optional, only for gcc/video selftest
 
 # One-shot verification: lift -> Release build -> audit -> headless smoke
@@ -88,11 +104,11 @@ py -3.14 tools\run_runtime_selftest.py
 Then run the game:
 
 ```powershell
-.\build\simearth_recomp.exe --game-dir "C:\path\to\SimEarth"
+.\build\Lovelock.exe --game-dir "C:\path\to\SimEarth"
 ```
 
 On Linux/WSL2 use CMake as documented in `README.md`, and run
-`python3 tools/smoke_test.py --exe build/wsl/simearth_recomp --game-dir ...`.
+`python3 tools/smoke_test.py --exe build/wsl/Lovelock --game-dir ...`.
 
 ## Verification script
 
@@ -131,7 +147,7 @@ checkout and user-supplied game directory:
    selftest), `test_lift_tables.py`, `run_video_selftest.py` (176 checks),
    `run_runtime_selftest.py` (759 game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
-   `host_options_test.py` (50 headless CLI/prefs/env/keymap cases),
+   `host_options_test.py` (53 headless CLI/prefs/env/keymap cases),
    `audio_test.py` (18 live cases + 87 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
    `save_backup_test.py` (7 cases), `playtest.py` (32 scenarios), and the
@@ -149,7 +165,7 @@ Both `-GameDir`/`--game-dir` (and the other PowerShell `-Name` spellings) work.
 Useful options: `--exe PATH` verifies an existing executable (for example an
 MSYS2 SDL2 build), skips lift/build, and skips the symbol check when generated
 lift metadata is absent; `--skip-lift` reuses `src/recomp/gen`;
-`--skip-build` reuses `build\simearth_recomp.exe`; `--python PATH` and
+`--skip-build` reuses `build\Lovelock.exe`; `--python PATH` and
 `--pcrecomp DIR` override auto-detection; `--dry-run` prints the resolved plan
 (including whether the symbol check will run or be skipped and why) and runs
 nothing.  Per-step logs are written under `work/release/logs/` (gitignored),
@@ -191,11 +207,11 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1 --force
 
 Output files (default `out/release/`, gitignored via `out/`):
 
-- `SimEarthRecomp-<version>-source.zip` — clean source tree rooted at
-  `SimEarthRecomp-<version>/`.
-- `SimEarthRecomp-<version>-source.zip.sha256` — lowercase SHA-256 and
+- `Lovelock-<version>-source.zip` — clean source tree rooted at
+  `Lovelock-<version>/`.
+- `Lovelock-<version>-source.zip.sha256` — lowercase SHA-256 and
   filename for `sha256sum -c` / `Get-FileHash`.
-- `SimEarthRecomp-<version>-manifest.txt` — version, commit hash/date/subject,
+- `Lovelock-<version>-manifest.txt` — version, commit hash/date/subject,
   file count, SHA-256 and exclusions.
 
 Archive contents are exactly the files tracked at the chosen commit: source,
@@ -221,9 +237,76 @@ workflow files.  Packaging validates that:
 `--dry-run` validates all of the above except archive creation and writes
 nothing; `--verbose` lists the tracked files during a dry run.
 
+## RecompLauncher release archives
+
+`recomplauncher.json` (repo root, validated by `tools/check_recomplauncher.py`
+against the RecompLauncher Draft-07 schema) configures Easy Setup:
+
+- Input `game`: the SimEarth DOS folder, checked for `SIMEARTH.EXE`; the
+  bootstrapped prepare step additionally verifies the required `.OVL`, `.DAT`,
+  `.NDX` and `.CFG` files case-insensitively and prints `wrong-input game ...`
+  if one is missing.  Lowercase dumps are accepted and normalized when copied.
+- `prepare`: runs the shipped bootstrap with `--prepare --game={input:game}
+  --data={data}`; progress lines are `progress 0.02 ...` through `progress 1`.
+  It writes `{data}/build/ready.json`, keeps the copied game files under
+  `{data}/build/game` (`keeps_copy: true`), and reuses the kept copy when the
+  launcher reruns setup after an update without asking for the folder again.
+  A matching build prints `progress 1 Already built`.
+- `start`: runs the same shipped bootstrap with `--play={data}/build
+  --data={data}`.  The bootstrap launches `{data}/build/Lovelock(.exe)` with
+  `--game-dir={data}/build/game`, `--prefs={data}/host.ini` and
+  `--data-dir={data}` and forwards player options and exit code.
+- Data writes stay under `{data}`: saves are `{data}/*.pla`, prefs are
+  `{data}/host.ini`, work/backups are `{data}/work`, setup log is
+  `{data}/logs/setup.log`, run log is `{data}/logs/lovelock.log`, and build
+  output/tool caches are under `{data}/build`.  No first-run downloads or
+  self-updaters exist.
+
+`scripts/package_builder.py` builds the three platform archives using pinned,
+SHA-256-verified downloads:
+
+| Tool | Pin | Checksum source |
+|---|---|---|
+| Zig | 0.15.1 (`x86_64-windows`, `x86_64-linux`) | ziglang.org download index |
+| Python standalone | CPython 3.12.16+20261215 (`windows-msvc`, `linux-gnu`, stripped) | astral-sh/python-build-standalone |
+| SDL2 source / static library | 2.32.10 | libsdl-org/SDL release |
+| appimagetool (packaging only) | 1.9.1 x86_64 | AppImage/appimagetool release |
+
+The script stages `payload/{python,zig,app,licenses,BUILD_ID}` (plus
+`payload/sdl` on Linux), builds the bootstrap with Zig for each target
+(`x86_64-windows-gnu` and static `x86_64-linux-musl`), verifies no generated
+`recomp_*.c` or game files are present, and writes:
+
+- `Lovelock-v<version>-Windows-x64.zip` (zip root: `Lovelock.exe`,
+  `recomplauncher.json`, `payload/`)
+- `Lovelock-v<version>-Linux-x64.tar.gz` (one `Lovelock-v<version>-Linux-x64/`
+  top folder with executable bits set)
+- `Lovelock-v<version>-Linux-x64.AppImage` (AppRun, top-level
+  `recomplauncher.json` and executable, `usr/bin/Lovelock` plus `usr/bin/payload`)
+- per-file `.sha256` sidecars and `Lovelock-v<version>-release-checksums.txt`.
+
+**Linux SDL2 build prerequisite:** the script expects a static SDL2 bundle at
+`work/release_tools/sdl-linux/{include,lib/libSDL2.a}`.  It was built from the
+pinned SDL2 2.32.10 source with Zig targeting `x86_64-linux-musl`, X11 (shared
+loading) and PulseAudio (shared loading), and no ALSA/Wayland/OpenGL/Vulkan;
+X11 and PulseAudio development headers plus runtime `.so` files for
+soname detection came from Ubuntu packages.  On a Linux host, build the same
+configuration with CMake using `zig cc -target x86_64-linux-musl` (or a musl
+cross compiler) and copy `libSDL2.a` and the public SDL/X11 headers into that
+directory.  The resulting player-built Linux executable is a static ELF
+(no dynamic libc or SDL dependency) and still loads X11/PulseAudio libraries
+at runtime via SDL's dynamic loaders.
+
+Verification for the bootstrap is `tools/builder_test.py --stage
+<staged release> --game-dir <SimEarth dir>`; it creates an all-lowercase dump,
+tests paths with spaces, already-built reruns, kept-copy rebuilds, missing-file
+`wrong-input`, and headless `--play` (watchdog exit 3).  It was also run on
+Linux against the extracted tarball and unpacked AppImage with a lowercase
+dump on ext4.
+
 ## Versioning and tagging
 
-- `CMakeLists.txt` `project(SimEarthRecomp VERSION X.Y.Z ...)` is the
+- `CMakeLists.txt` `project(Lovelock VERSION X.Y.Z ...)` is the
   authoritative version.  Keep `CHANGELOG.md`'s top heading `## X.Y.Z` in
   sync, and update `docs/STATUS.md` known limitations when behavior changes.
 - Use semantic-style `X.Y.Z` numbers while in 0.x (minor features increment
@@ -232,21 +315,20 @@ nothing; `--verbose` lists the tracked files during a dry run.
 
   ```powershell
   # Only after the release checklist passes and a maintainer approves release:
-  git tag -a v0.3.0 -m "SimEarthRecomp 0.3.0"
-  git push origin v0.3.0
+  git tag -a v0.4.0 -m "Lovelock 0.4.0"
+  git push origin v0.4.0
   ```
 
-- Keep `CMakeLists.txt`/`CHANGELOG.md` at `0.3.0` while release-verification
-  and CI tooling changes are integrated; do not bump the version or create a
-  tag/release as part of tooling or docs work.
-- The verified release commit has an annotated local `v0.3.0` tag and a
-  source-only package under `out/release/`; no public release/push has been
-  made (publishing is a separate maintainer decision).
+- Keep `CMakeLists.txt`/`CHANGELOG.md` at the current release version while
+  release-verification and CI tooling changes are integrated.
+- Historical tag `v0.3.0` remains on its original commit; the official v0.4.0
+  release is created on `nicholasgower/Lovelock` with the portable archives
+  and source archive as assets.
 
 ## Release checklist
 
 - [ ] Version is aligned in `CMakeLists.txt` and `CHANGELOG.md` (currently
-      `0.3.0`); docs/STATUS known limitations are current.
+      `0.4.0`); docs/STATUS known limitations are current.
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
 - [ ] Game-free checks pass without game data or lifted code:
@@ -265,7 +347,7 @@ nothing; `--verbose` lists the tracked files during a dry run.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, `test_lift_tables.py`, 176 video selftest
       checks, 759 runtime selftest checks, 17 `enhancements_test.py` cases,
-      50 headless `host_options_test.py` cases, 18 live/87 offline
+      53 headless `host_options_test.py` cases, 18 live/87 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
       7 `save_backup_test.py` cases, 32-scenario `playtest.py`, and the
       headless 5-scenario `conformance.py --check` against dosbox-automation
@@ -274,14 +356,21 @@ nothing; `--verbose` lists the tracked files during a dry run.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --desktop-tests` passes on
       an interactive Windows desktop (`real_mouse_smoke`, `real_window_smoke`).
 - [ ] `scripts\package_release.ps1 --dry-run` validates version and file list.
+- [ ] `py -3.14 tools\check_recomplauncher.py --schema work\recomplauncher.schema.json`
+      passes and `scripts\package_builder.py --platform all` builds the Windows
+      zip, Linux tarball and AppImage with pinned toolchains and no lifted C
+      or game files.
+- [ ] `tools\builder_test.py` passes on the staged Windows release and on the
+      extracted Linux tarball/AppImage with an all-lowercase SimEarth dump.
 - [ ] Build and package the source zip, check the `.sha256` and manifest, and
       inspect the zip listing for game data/generated files (the script also
       verifies this).
 - [ ] Commit the release changes on the release branch, then create the
       annotated `vX.Y.Z` tag only after maintainer approval.
-- [ ] Publish only the source zip + checksums/manifest and source tag; never
-      publish original game files, `src/recomp/gen/`, or a compiled executable.
-      Document the supported build/run steps from this repo.
+- [ ] Publish the source zip + checksums/manifest and the three setup/play
+      builder archives on the annotated `vX.Y.Z` GitHub release; never publish
+      original game files, `src/recomp/gen/`, or a prebuilt lifted executable.
+      `recomplauncher.json` must be at the root of each builder archive.
 
 ## CI workflows and hosted-CI limitation
 

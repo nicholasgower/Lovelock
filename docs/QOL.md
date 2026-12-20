@@ -72,10 +72,10 @@ unset, while an explicitly given empty `--keymap` value fails.
 
 Optional `key = value` text file:
 
-- Windows default: `%APPDATA%\SimEarthRecomp\host.ini` (fallback
-  `%USERPROFILE%\.config\simearth-recomp\host.ini`)
-- Linux/Unix default: `$XDG_CONFIG_HOME/simearth-recomp/host.ini` or
-  `$HOME/.config/simearth-recomp/host.ini`
+- Windows default: `%APPDATA%\Lovelock\host.ini` (fallback
+  `%USERPROFILE%\.config\lovelock\host.ini`)
+- Linux/Unix default: `$XDG_CONFIG_HOME/lovelock/host.ini` or
+  `$HOME/.config/lovelock/host.ini`
 - Override with `SIMEARTH_PREFS=PATH` or `--prefs PATH`; an empty
   `SIMEARTH_PREFS` disables prefs loading.  If the resolved file does not
   exist at startup, a default commented template is generated there (creating
@@ -88,7 +88,7 @@ Optional `key = value` text file:
 Supported keys (case-insensitive, last duplicate wins):
 
 ```ini
-# SimEarthRecomp host settings (separate from SIMEARTH.CFG)
+# Lovelock host settings (separate from SIMEARTH.CFG)
 scale = fit            # 1 | 2 | 3 | fit   (omit/auto = authentic default)
 fullscreen = false     # 1/0, true/false, yes/no, on/off
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
@@ -154,7 +154,7 @@ blank-line, UTF-8 BOM and CRLF/LF handling as prefs); up to 128 unique host
 keys, last duplicate wins.
 
 ```ini
-# SimEarthRecomp host key remap (real window input only)
+# Lovelock host key remap (real window input only)
 # host physical A -> guest Enter (1C scan, 0D ascii)
 A = 1C0D
 # explicit hex scan -> scan:ascii
@@ -292,7 +292,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
-builds): `host_options_test.py` 50/50 headless cases + 58/58 with `--window`
+builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`
 on both builds; `runtime_selftest.py` 759 checks (including keymap, SMC,
 tail-trampoline and optional enhancement hook/override checks);
 `enhancements_test.py` 17/17 cases;

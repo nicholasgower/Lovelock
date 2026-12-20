@@ -1,7 +1,7 @@
 #requires -Version 5.1
 <#
 .SYNOPSIS
-Create a clean source-only release archive of SimEarthRecomp without game data.
+Create a clean source-only release archive of Lovelock without game data.
 
 .DESCRIPTION
 Builds a source release zip with `git archive` from a committed ref (default
@@ -13,9 +13,9 @@ game binary and are not redistributed.
 
 The script validates that CMakeLists.txt project VERSION and CHANGELOG.md agree,
 refuses to overwrite existing artifacts unless -Force is given, and writes:
-  <output>/SimEarthRecomp-<version>-source.zip
-  <output>/SimEarthRecomp-<version>-source.zip.sha256
-  <output>/SimEarthRecomp-<version>-manifest.txt
+  <output>/Lovelock-<version>-source.zip
+  <output>/Lovelock-<version>-source.zip.sha256
+  <output>/Lovelock-<version>-manifest.txt
 
 Usage:
   powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1 [options]
@@ -166,8 +166,8 @@ if (-not (Test-Path -LiteralPath $changelogPath -PathType Leaf)) {
 }
 
 $cmakeText = [IO.File]::ReadAllText($cmakePath)
-if ($cmakeText -notmatch 'project\s*\(\s*SimEarthRecomp\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)') {
-    Stop-WithError "cannot read project(SimEarthRecomp VERSION X.Y.Z) from CMakeLists.txt"
+if ($cmakeText -notmatch 'project\s*\(\s*Lovelock\s+VERSION\s+([0-9]+\.[0-9]+\.[0-9]+)') {
+    Stop-WithError "cannot read project(Lovelock VERSION X.Y.Z) from CMakeLists.txt"
 }
 $cmakeVersion = $matches[1]
 if ([string]::IsNullOrWhiteSpace($opt.Version)) {
@@ -275,11 +275,11 @@ if (Test-Path -LiteralPath $OutDir -PathType Leaf) {
     Stop-WithError "output path exists and is a file, not a directory: $OutDir"
 }
 
-$baseName = "SimEarthRecomp-$Version-source"
+$baseName = "Lovelock-$Version-source"
 $zipPath = Join-Path $OutDir ($baseName + '.zip')
 $shaPath = Join-Path $OutDir ($baseName + '.zip.sha256')
-$manifestPath = Join-Path $OutDir ("SimEarthRecomp-$Version-manifest.txt")
-$prefix = "SimEarthRecomp-$Version/"
+$manifestPath = Join-Path $OutDir ("Lovelock-$Version-manifest.txt")
+$prefix = "Lovelock-$Version/"
 
 $conflicts = @()
 foreach ($p in @($zipPath, $shaPath, $manifestPath)) {
@@ -287,7 +287,7 @@ foreach ($p in @($zipPath, $shaPath, $manifestPath)) {
 }
 
 if ($opt.DryRun) {
-    Write-Host "SimEarthRecomp source package (dry run)"
+    Write-Host "Lovelock source package (dry run)"
     Write-Host "  version:    $Version (matches CMakeLists.txt and CHANGELOG.md)"
     Write-Host "  ref:        $($opt.Ref) -> $fullHash"
     Write-Host "  commit:     $commitDate $commitSubject"
@@ -321,7 +321,7 @@ if (-not (Test-Path -LiteralPath $OutDir -PathType Container)) {
 $guid = [guid]::NewGuid().ToString('N')
 $tmpZip = Join-Path $OutDir (".$baseName.$guid.tmp.zip")
 $tmpSha = Join-Path $OutDir (".$baseName.$guid.tmp.sha256")
-$tmpManifest = Join-Path $OutDir (".SimEarthRecomp-$Version.$guid.tmp.manifest.txt")
+$tmpManifest = Join-Path $OutDir (".Lovelock-$Version.$guid.tmp.manifest.txt")
 
 try {
     $prev = $ErrorActionPreference
@@ -369,7 +369,7 @@ try {
     $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $tmpZip).Hash.ToLowerInvariant()
     $zipName = Split-Path -Leaf $zipPath
     $manifest = @(
-        "SimEarthRecomp $Version source release artifact",
+        "Lovelock $Version source release artifact",
         "Version: $Version",
         "Ref: $($opt.Ref)",
         "Commit: $fullHash",
@@ -404,7 +404,7 @@ try {
     $tmpManifest = $null
 
     $size = (Get-Item -LiteralPath $zipPath).Length
-    Write-Host "Packaged SimEarthRecomp $Version source artifact"
+    Write-Host "Packaged Lovelock $Version source artifact"
     Write-Host "  commit:   $fullHash ($commitDate)"
     Write-Host "  files:    $($entryRel.Count) tracked source files (no game data / gen / work / build)"
     Write-Host "  zip:      $zipPath ($size bytes)"

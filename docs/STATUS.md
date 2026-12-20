@@ -1,4 +1,4 @@
-# SimEarthRecomp — status snapshot
+# Lovelock — status snapshot
 
 Date: 2026-12-18.  Supersedes the earlier post-merge investigation notes; the
 old BDA shift-flag / click investigation is historical (DOSBox comparison
@@ -138,7 +138,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
   cases on both builds; default and `SIMEARTH_ENHANCE=guest-trace` smoke runs
   pass with 19 `[ENH]` lines when enabled and zero when off; existing
-  `host_options_test.py` 50/50 headless and 58/58 `--window` cases pass on
+  `host_options_test.py` 53/53 headless and 58/58 `--window` cases pass on
   both Win32 GDI and SDL2 builds including real-window `--keymap`/prefs remap,
   `mute-focus` real focus-loss/gain state preservation (`saved=0/1`) and
   `guest-trace` real boot/Enter/summary.
@@ -169,7 +169,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `run_runtime_selftest.py` (759 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
-  (50 headless + 58 with `--window` on both builds, including real-window
+  (53 headless + 58 with `--window` on both builds, including real-window
   keymap/remap, mute-focus and guest-trace), `conformance.py` (5 headless
   dosbox-automation 0.85.1 scenarios, issues none, scanline-aligned static
   chrome 99.85-99.95% / raw exact 97.59-98.33% vs 98% gate),
@@ -269,5 +269,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
-  verification with user-supplied game files (version 0.3.0; annotated local
-  `v0.3.0` tag created on the verified release commit, not pushed/public).
+  verification with user-supplied game files (version 0.4.0; first official
+  Lovelock release on `nicholasgower/Lovelock` with portable setup/play
+  archives and source archive; historical local `v0.3.0` tag remains on its
+  original commit).

@@ -35,7 +35,15 @@ jobs:
           python-version: "3.12"
 
       - name: Python syntax check
-        run: python -m py_compile tools/*.py
+        run: python -m py_compile tools/*.py scripts/*.py
+
+      - name: Bootstrap C syntax check
+        run: gcc -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -c src/setup/lovelock_setup.c -o /tmp/lovelock_setup.o
+
+      - name: RecompLauncher manifest check
+        run: |
+          python -m pip install --quiet jsonschema
+          python tools/check_recomplauncher.py
 
       - name: PowerShell syntax check
         shell: pwsh
