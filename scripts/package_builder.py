@@ -9,7 +9,7 @@ lifts and compiles their own SimEarth copy under {data}.
 Usage:
   py -3.14 scripts/package_builder.py [--platform windows|linux|all]
   py -3.14 scripts/package_builder.py --prepare-tools-only
-  py -3.14 scripts/package_builder.py --version 0.4.0 --out out/release --force
+  py -3.14 scripts/package_builder.py --version 0.4.1 --out out/release --force
 
 The Linux SDL2 static bundle is expected at
   work/release_tools/extract/sdl-linux/{include,lib/libSDL2.a}

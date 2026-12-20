@@ -1,11 +1,12 @@
 # Release, verification and packaging
 
-Current project version: **0.4.0** (from `project(Lovelock VERSION 0.4.0)`
-in `CMakeLists.txt`, matched by the `## 0.4.0` heading in `CHANGELOG.md`).
-Existing historical tags are `v0.2.0`, `v0.2.1` and `v0.3.0` (local); the
-public repository is `nicholasgower/Lovelock` and its official v0.4.0 release
-is the first Lovelock release.  Do not push a public tag or publish a release
-without maintainer approval.
+Current project version: **0.4.1** (from `project(Lovelock VERSION 0.4.1)`
+in `CMakeLists.txt`, matched by the `## 0.4.1` heading in `CHANGELOG.md`).
+Existing historical tags are `v0.2.0`, `v0.2.1`, `v0.3.0` and `v0.4.0`
+(local); the public repository is `nicholasgower/Lovelock`, its official
+v0.4.0 release was the first Lovelock release, and v0.4.1 is the current patch
+release.  Do not push a public tag or publish a release without maintainer
+approval.
 
 ## Source versus user-supplied game files
 
@@ -315,20 +316,20 @@ dump on ext4.
 
   ```powershell
   # Only after the release checklist passes and a maintainer approves release:
-  git tag -a v0.4.0 -m "Lovelock 0.4.0"
-  git push origin v0.4.0
+  git tag -a v0.4.1 -m "Lovelock 0.4.1"
+  git push origin v0.4.1
   ```
 
 - Keep `CMakeLists.txt`/`CHANGELOG.md` at the current release version while
   release-verification and CI tooling changes are integrated.
-- Historical tag `v0.3.0` remains on its original commit; the official v0.4.0
-  release is created on `nicholasgower/Lovelock` with the portable archives
-  and source archive as assets.
+- Historical tags `v0.3.0` and `v0.4.0` remain on their original commits;
+  the official v0.4.1 patch release is created on `nicholasgower/Lovelock`
+  with the portable archives and source archive as assets.
 
 ## Release checklist
 
 - [ ] Version is aligned in `CMakeLists.txt` and `CHANGELOG.md` (currently
-      `0.4.0`); docs/STATUS known limitations are current.
+      `0.4.1`); docs/STATUS known limitations are current.
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
 - [ ] Game-free checks pass without game data or lifted code:

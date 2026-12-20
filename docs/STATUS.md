@@ -273,7 +273,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
-  verification with user-supplied game files (version 0.4.0; first official
-  Lovelock release on `nicholasgower/Lovelock` with portable setup/play
-  archives and source archive; historical local `v0.3.0` tag remains on its
-  original commit).
+  verification with user-supplied game files (version 0.4.1; official
+  Lovelock releases v0.4.0 and v0.4.1 on `nicholasgower/Lovelock` with
+  portable setup/play archives and source archive; historical local tags
+  `v0.3.0` and `v0.4.0` remain on their original commits).

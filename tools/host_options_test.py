@@ -155,8 +155,8 @@ class Suite:
               "--keymap", "SIMEARTH_KEYMAP", "--prefs", "--data-dir",
               "Alt+Enter", "F11", "F12"], False),
             ("help_short", ["-h"], ["Usage: Lovelock"], False),
-            ("version", ["--version"], ["Lovelock 0.4.0"], False),
-            ("version_short", ["-V"], ["Lovelock 0.4.0"], False),
+            ("version", ["--version"], ["Lovelock 0.4.1"], False),
+            ("version_short", ["-V"], ["Lovelock 0.4.1"], False),
         ]:
             r = run_cli(self.exe, args, d, env)
             fails = []
