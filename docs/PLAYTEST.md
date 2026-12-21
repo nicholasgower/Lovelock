@@ -18,7 +18,7 @@ sequential).  The multi-run `save_as_edges`, `snapshot_edges` (7 subruns),
 `write_error_paths`, `model_views`, `graph_views`, `tool_palettes`,
 `climate_layers` and `planets` scenarios also run their subruns in parallel
 when `--jobs > 1`, as do `map_paint` (5 subruns) and `air_sample` subruns.
-On the 16-core/24-thread host all **32 scenarios** pass in **~100 s** with
+On the 16-core/24-thread host all **33 scenarios** pass in **~100 s** with
 `--jobs 8` (the original 15-scenario suite took 337 s at `--jobs 1`;
 `window_globe` adds the real Globe open/animate/close path, `int09_async`
 covers loop-back-edge keyboard IRQ delivery, and the latest scenarios add deep
@@ -55,7 +55,7 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,564 lifted functions** (1,254 resident + 310 overlay), 21 chunks, 78
+**1,565 lifted functions** (1,254 resident + 311 overlay), 21 chunks, 78
 overridden overlay thunks, 0 lift errors and 3 unresolved dynamic far stubs.
 The driver now also promotes near conditional-branch/loop tail targets and
 embedded jump-table switch arms that fall outside a function's linear slice
@@ -120,7 +120,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **32 scenarios, 0 failures** (~100 s with `--jobs 8`).  Every scenario checks the boot
+Full suite: **33 scenarios, 0 failures** (~100 s with `--jobs 8`).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -133,6 +133,7 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `right_buttons` | Click Edit (583,294), Globe (583,306), Info (583,320) | Three distinct screen states, each transition >1500 px; Info shows a compact panel (~5k px). | PASS |
 | `menu_titles` | Click/press each of File/Windows/Models/Graphs/Options/Speed, snapshot while held, release on title, snapshot again, then Escape to close | Dropdowns appear and stay open after mouse release (sticky like keyboard Space); Escape closes them.  Open/released diffs (logical): File 7924, Windows 6002, Models 2329, Graphs 1767, Options 16732, Speed 8211; six distinct hashes; closed diff 92 px (cursor).  Speed menu row glyph OCR asserts top-to-bottom label order Ultra Fast, Fast, Moderate, Slow, Pause (fastest displayed first).  Host click-sticky policy layered over the guest press-drag loop. | PASS |
 | `window_globe` | Windows -> Globe press-drag-release (80,55), wait for animation frame, click Globe title-bar close gadget (209,103) | Globe window opens (diff ~59.8k px), stays responsive and animates (frame diff ~20.8k px), closes (close diff ~56.7k px) back to the main Terrain Map (return diff ~8.9k px, stable diff 0); no misses/unhandled services/errors and `0 missed this run`.  This path previously froze on unpromoted MBF callbacks (`2812B`/`27DA7`), GLOBE far helper `0E086` and jump-table arm `0E1B5`. | PASS |
+| `globe_scroll` | New Planet running simulation -> click Globe button (583,306) -> rapid left-drag sweep inside the open Globe window display rect (274..384,117..170, 15 ms steps) | Globe window opens and redraws during the drag (frame diff ~24k px); no guest `R6000` stack overflow / `R6001` null pointer assignment, no dispatch misses, `unbalanced=0`, clean watchdog shutdown.  Issue #2 regression: the unlifted `ovl05_2C8A0` fallthrough previously skipped the `pop bp; retf` epilogue and corrupted BP/SP. | PASS |
 | `keyboard_events` | Enter x2, `1`, Down, Esc, Space, `e`, `q`, F1, Tab | All 10 keys delivered; each make/break invokes guest hook `1692:071A` (20 `[IRQ09]` events, `to_bios=8 consumed=2`, `pic_eoi=201`, `unbalanced=0`); no misses; map unchanged by non-command keys. | PASS |
 | `int09_async` | Enter x2 then 20 non-command keys timed during idle guest loops, with `SIMEARTH_TICK_BUDGET=1` | Guest INT 09h hook sees 44 events (22 make/22 break), 12-14 delivered via loop back-edge poll `src=tick` (`kbd_from_tick` matches, `tick_polls` ~43-44M); `to_bios=16 consumed=6`; `pic_eoi=188` (44 kbd + 144 timer), `eoi_auto=0`, `unbalanced=0`; 0 misses/unhandled; map diff ~183 px. | PASS |
 | `titlebar_zoom` | Click Earth/Map title bar (50,29) | Switches to zoomed terrain view (~62k px diff), stable after settle. | PASS |
@@ -288,7 +289,7 @@ back-edge path:
 Added `model_views`, `window_views`, `history_graph`, `graph_views`,
 `options_toggles`, `speed_dates`, `tool_palettes`, `write_error_paths` and
 `long_simulation`, then `energy_controls`, `climate_layers`, `map_paint` and
-`air_sample` to `tools/playtest.py` (32 scenarios total including
+`air_sample` to `tools/playtest.py` (33 scenarios total including
 `window_globe` and `int09_async`), extending `write_error_paths`,
 `snapshot_edges` and `long_simulation`.  Each new/updated scenario was run at
 least twice via `--only ...` and in the full suite with 0 failures.  New

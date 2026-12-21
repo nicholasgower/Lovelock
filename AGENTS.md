@@ -92,7 +92,7 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 32 scenarios
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 33 scenarios
 pass in ~100 s with 8 workers on this 16-core/24-thread host (337 s sequential
 for the original 15); `--only name1,name2 --verbose` runs a subset.
 
@@ -145,7 +145,7 @@ with a clear message when `--exe`/`--skip-lift` has no generated metadata),
 runs `tools/check_docs.py`, builds Release, audits, smoke-tests, and optionally
 runs full headless tests (save-format selftest, lift tables, video/runtime
 selftests, enhancements, host options headless, save backup, audio, mode,
-error/config, 32-scenario playtest, 5-scenario headless conformance `--check`
+error/config, 33-scenario playtest, 5-scenario headless conformance `--check`
 with the 98% scanline-aligned static-chrome gate), optional desktop tests
 (real-window smokes) and packaging; logs go to `work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
@@ -186,14 +186,15 @@ the official release is on `nicholasgower/Lovelock`.
   carries the RecompLauncher badge.  Verified Windows stage and Linux
   tarball/AppImage with lowercase dump on ext4 via `tools/builder_test.py`
   (23 checks each; Windows stage, tarball, unpacked AppImage).
-- Lifts resident + overlay code: 1,564 functions (1,254 resident + 310
+- Lifts resident + overlay code: 1,565 functions (1,254 resident + 311
   overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 3
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`
   (including Sound Mode C/T ISRs `23388`/`234D0`, Save As helper `26212`,
   Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, `0524C` scenario/setup UI
   reset reached via the old `far_048D_097C` dynamic stub, simulation tick
-  helper `03F10` and disaster-palette helper `238F4`).
+  helper `03F10`, disaster-palette helper `238F4` and the Globe scroll
+  fallthrough `2C8A0` (`ovl05_2C8A0`).
 - Semantic catalog/save-chunk classification: `analysis/semantic_symbols.toml`
   curates 114 functions (70 resident + 44 overlay) + 79 data/global entries +
   22 host hook points across 11 modules (193 emitted symbols). `.pla` chunks
@@ -320,7 +321,7 @@ the official release is on `nicholasgower/Lovelock`.
   runs 19 live port/ISR/volume cases plus 88 deterministic offline checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
 - Verification today: smoke passes 0 misses; audio_test 19 live + 88 offline
-  checks pass; playtest 32/32 scenarios pass ~100-116 s with 8 workers (new-game,
+  checks pass; playtest 33/33 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
   map paint, Air Sample, keyboard/INT09 async, clean quit); conformance all 5
   scenarios have `issues=none`, pass the 98% scanline-aligned `--check`

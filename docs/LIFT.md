@@ -31,8 +31,8 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   validated before any generated output is written; invalid/stale entries fail
   the lift with clear errors (override the catalog with `--catalog PATH`).
 - Current stats (`analysis/lift_report.txt`): overlays parsed: 29 (from 30
-  descriptor slots), thunks: 78; lifted functions: 1,254 resident + 310
-  overlay = 1,564 (21 chunks); symbol metadata: 193 symbols (114 functions + 79
+  descriptor slots), thunks: 78; lifted functions: 1,254 resident + 311
+  overlay = 1,565 (21 chunks); symbol metadata: 193 symbols (114 functions + 79
   data) in 11 modules; 3 unresolved dynamic stubs (2 far + 1 near); 0 lift errors.
   This includes the Sound Mode C/T ISRs, the Windows -> Globe callback /
   jump-table seeds (`2812B`, `27DA7`, `0E086`, plus `0E1B5` via closure), the
@@ -163,8 +163,11 @@ The generated dispatcher records any indirect/far target it cannot resolve
 into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
 The promoted entries needed for the boot/UI/scenario paths are stored in
 tracked `analysis/lift_misses.txt`; the driver merges that file with the local
-runtime miss log so a fresh clone reproduces the full 1,564-function lift
-without needing `work/`.  To promote new entries:
+runtime miss log so a fresh clone reproduces the full 1,565-function lift
+without needing `work/`.  The tracked seeds include `5 2C8A0`, the GLOBE
+`ovl05_2C6A9` fallthrough tail (`lcall 1692:01E8; dec ss:[7FCC]; pop bp;
+retf`) that rapid Globe-window scrolling reached; its miss skipped the
+epilogue and corrupted BP/SP.  To promote new entries:
 
 1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to
    exercise the new path.
@@ -193,6 +196,6 @@ holding it open).
 - 3 unresolved dynamic far stubs remain (2 far + 1 near; see
   `analysis/lift_report.txt`); the tested boot/UI/scenario/save/snapshot paths
   never hit them unresolved, and the game's own overlay thunks are broadly
-  covered by the 310 lifted overlay functions.
+  covered by the 311 lifted overlay functions.
 - `difftest16` `_CODE_SEG` for `mov ax, cs` is fixed upstream in pcrecomp;
   the entry slice now reports 146/146 agreeing (instruction, vector) pairs.

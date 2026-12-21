@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Globe scroll crash (issue #2):** rapidly dragging inside the Globe window
+  could hit the unlifted `ovl05_2C8A0` fallthrough at the end of `ovl05_2C6A9`,
+  skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
+  reported `R6000` stack overflow / `R6001` null pointer assignment with
+  cascading garbage dispatch misses.  Promoted `5 2C8A0` in
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 33 parallel scenarios
+  with a `globe_scroll` regression covering the rapid-drag path.
+
 ## 0.4.1 — 2026-12-20
 
 ### Fixed

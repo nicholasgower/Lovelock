@@ -439,7 +439,7 @@ Slow, Pause.
 civilization update functions), exact scenario-arm-to-scenario mapping, and
 much of the in-memory planet/UI state layout are not yet mapped.  The save
 parameter block and load-time mirrors are covered in section 2.11.
-SIM.OVL/MAP.OVL/GLOBE.OVL contain 310 lifted overlay functions; only verified
+SIM.OVL/MAP.OVL/GLOBE.OVL contain 311 lifted overlay functions; only verified
 entry points above are curated.  Candidate follow-up after a deterministic
 seeded New-Planet scenario is available: trace one simulation tick and
 document the call tree and state globals in `docs/GUEST_ABI.md`.
