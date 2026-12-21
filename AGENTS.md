@@ -61,6 +61,9 @@ py -3.14 tools/lift_simearth.py
 py -3.14 tools\check_symbols.py
 py -3.14 tools\check_symbols.py --selftest
 py -3.14 tools\check_docs.py
+py -3.14 tools\crash_triage.py --selftest
+py -3.14 tools\debug_run.py --selftest
+py -3.14 tools\inspect_miss.py --selftest
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\crash_report_test.py

@@ -304,6 +304,9 @@ $requiredRepoFiles = @(
     'tools\enhancements_test.py',
     'tools\host_options_test.py',
     'tools\host_ui_test.py',
+    'tools\crash_triage.py',
+    'tools\debug_run.py',
+    'tools\inspect_miss.py',
     'tools\save_backup_test.py',
     'tools\file_dialog_test.py',
     'tools\save_format.py',
@@ -389,7 +392,7 @@ if ($opt.DryRun) {
     Write-Host "  - audit: $auditScript ."
     Write-Host "  - smoke: tools/smoke_test.py"
     if ($opt.FullTests) {
-        Write-Host "  - full tests: save_format_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, host_ui_test, audio_test, mode_test, error_config_test, save_backup_test, file_dialog_test, playtest, conformance (5 headless scenarios, --check scanline-aligned gate)"
+        Write-Host "  - full tests: save_format_selftest, crash_triage_selftest, debug_run_selftest, inspect_miss_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, host_ui_test, audio_test, mode_test, error_config_test, save_backup_test, file_dialog_test, playtest, conformance (5 headless scenarios, --check scanline-aligned gate)"
     }
     if ($opt.DesktopTests) {
         Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke (interactive desktop)"
@@ -590,6 +593,9 @@ Add-Pass 'smoke'
 if ($opt.FullTests) {
     $fullSteps = @(
         @{ Name = 'save_format_selftest'; ArgList = @('tools/save_format.py', '--selftest') },
+        @{ Name = 'crash_triage_selftest'; ArgList = @('tools/crash_triage.py', '--selftest') },
+        @{ Name = 'debug_run_selftest';   ArgList = @('tools/debug_run.py', '--selftest') },
+        @{ Name = 'inspect_miss_selftest'; ArgList = @('tools/inspect_miss.py', '--selftest') },
         @{ Name = 'test_lift_tables';     ArgList = @('tools/test_lift_tables.py') },
         @{ Name = 'video_selftest';       ArgList = @('tools/run_video_selftest.py') },
         @{ Name = 'runtime_selftest';     ArgList = @('tools/run_runtime_selftest.py') },

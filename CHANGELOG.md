@@ -4,6 +4,17 @@
 
 ### Added
 
+- **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
+  tools with game-free `--selftest` modes and hosted-CI coverage:
+  `tools/debug_run.py` (isolated `work/debug/<name>/run` repro runner with
+  scrubbed env, forced headless/trace/watchdog and `artifacts.json`),
+  `tools/crash_triage.py` (read-only log/report/miss summary classifying guest
+  stack overflow vs host fault, candidate vs cascade misses, stack/IRQ/trace
+  signals and bounded output) and `tools/inspect_miss.py` (read-only overlay/
+  resident target lookup, bytes, Capstone/raw decode, seed/generated status and
+  bogus/zero/data/candidate verdict).  CI runs all three `--selftest` modes;
+  `scripts/verify_release.ps1 --full-tests` also includes them.
+
 - **Crash reporting / error window (`docs/CRASH.md`):** guest execution is
   hosted inside a dedicated crash boundary (`src/recomp/crash_report.c/.h`)
   using Win32 SEH `__try`/`__except` on MSVC and POSIX/CRT signal handlers with

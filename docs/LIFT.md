@@ -173,12 +173,18 @@ epilogue and corrupted BP/SP.  To promote new entries:
 
 1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to
    exercise the new path.
-2. Inspect `work/dispatch_misses.txt`.  Real code entries can be promoted as
-   is.  Zero-filled areas, data pointers from a still-unlifted path, and
-   sentinel/CRT noise must be removed: the driver rejects zero bytes at a
-   candidate, but a non-zero data address can still be listed.  During
-   bring-up we removed bogus entries such as `0x3443F`/`0x0FF8A`/`0x000E0`
-   before re-lifting.
+2. Inspect `work/dispatch_misses.txt`.  Validate each candidate with
+   `py -3.14 tools/inspect_miss.py <overlay|-1> <linear> --game-dir <dir>`:
+   it is read-only and reports the overlay section/file offset, decoded
+   instructions, seed/generated-dispatch status and a bogus/zero/data/candidate
+   verdict.  Real code entries can be promoted as is.  Zero-filled areas, data
+   pointers from a still-unlifted path, and sentinel/CRT noise must be removed:
+   the driver rejects zero bytes at a candidate, but a non-zero data address
+   can still be listed.  During bring-up we removed bogus entries such as
+   `0x3443F`/`0x0FF8A`/`0x000E0` before re-lifting.  Also run
+   `py -3.14 tools/crash_triage.py <run-dir>` first: misses after the first
+   R6000/R6001 or only present in the miss file are cascade suspects, not
+   seeds.
 3. Re-run `py -3.14 tools/lift_simearth.py` (it reads the tracked seeds plus
    `work/dispatch_misses.txt` and logs `promoted dispatch miss ...`/
    `promoted ovlNN dispatch miss ...`), rebuild, and repeat until

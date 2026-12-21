@@ -12,6 +12,38 @@ distinct crash classes:
 For the full case studies see [TESTING.md](TESTING.md), [PLAYTEST.md](PLAYTEST.md),
 [MENU_SPEED.md](MENU_SPEED.md) and [LIFT.md](LIFT.md).
 
+## Tooling quick start
+
+Three read-only/game-free helpers make the workflows below repeatable:
+
+```powershell
+# Run a headless repro in work/debug/<name>/run and collect artifacts
+py -3.14 tools\debug_run.py --exe build\Lovelock.exe --game-dir <dir> `
+    --name globe --seconds 22 --mouse "<script>" --memdump
+
+# Summarize the log/report/misses without dumping the full trace
+py -3.14 tools\crash_triage.py work\debug\globe
+py -3.14 tools\crash_triage.py work\debug\globe --json
+
+# Validate a miss target before adding it to analysis/lift_misses.txt
+py -3.14 tools\inspect_miss.py 5 2C8A0 --game-dir <dir>
+py -3.14 tools\inspect_miss.py -1 3443F --game-dir <dir>
+
+# Game-free self-checks (also run in hosted CI)
+py -3.14 tools\crash_triage.py --selftest
+py -3.14 tools\debug_run.py --selftest
+py -3.14 tools\inspect_miss.py --selftest
+```
+
+`debug_run.py` scrubs inherited `SIMEARTH_*`/`SDL_*` variables, forces
+headless+trace+watchdog, writes only under `work/debug/`, and records
+`artifacts.json`. `crash_triage.py` never edits anything; it classifies the
+outcome, highlights stack/IRQ/trace signals and labels pre-error misses as
+candidates versus post-error/cascade suspects. `inspect_miss.py` is read-only
+and shows the overlay file offset, bytes, decoded instructions (Capstone when
+installed, raw hints otherwise), existing seed/generated-dispatch status and a
+bogus/zero/data/candidate verdict.
+
 ## Part 1 - Dispatch misses, unlifted tails and stack/register corruption
 
 ## 1. Root-cause misses vs cascading corruption

@@ -32,6 +32,9 @@ py -3.14 tools\check_symbols.py
 py -3.14 tools\check_symbols.py --selftest
 py -3.14 tools\check_docs.py
 py -3.14 tools\check_docs.py --selftest
+py -3.14 tools\crash_triage.py --selftest
+py -3.14 tools\debug_run.py --selftest
+py -3.14 tools\inspect_miss.py --selftest
 py -3.14 tools/test_lift_tables.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
@@ -67,6 +70,7 @@ Latest results:
 | MSVC Release build | succeeds (`scripts\build.ps1 -Release`) |
 | Smoke (`tools/smoke_test.py`) | `SMOKE OK`, 640x350, 13 colours, nonblack samples ~5265, 0 misses, exit 3 (watchdog) |
 | Crash reporting (`tools/crash_report_test.py`, headless) | 12/12 cases on MSVC Release and MSYS2 SDL2 builds: synthetic host faults `segv`/`abort`/`fpe`/`ill` (exit 139/134/136/132), recursion guard (`[CRASH] nested crash ignored`), `r6000`/`r6001` (exit 255), `guest_exit:9` (exit 9), `fatal_validation` and real missing-`--exe` validation failure (exit 1, no guest boot), report metadata/console capture/console output and normal watchdog exit 3 writing no report; manual visible-window checklist in `docs/CRASH.md` |
+| Crash debugging helpers (`tools/crash_triage.py`, `tools/debug_run.py`, `tools/inspect_miss.py`) | game-free selftests pass in hosted CI: `crash_triage` 12/12 (R6000/cascade vs host-fault/clean/alternate-stack fixtures, UTF-16 logs), `debug_run` 17/17 (env scrub, protected vars, artifact classification, UTF-16), `inspect_miss` 8/8 (synthetic overlay mapping/file offset, bogus resident target, zero-filled target); live checks: `debug_run --name smoke --seconds 2` collected `run.log`/snapshots/dump and `crash_triage work/debug/smoke --json` reported `clean_watchdog` with `headroom=3870`; `inspect_miss 5 2C8A0` reported GLOBE.OVL section 5 offset `0x1110` with `lcall/dec/pop bp/retf` and `seeded=True generated_dispatch=True`; `inspect_miss -1 3443F` reported `bogus/invalid` outside resident range |
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios (save, load, resize, modal_close, globe) pass on both Win32 GDI (MSVC Release) and MSYS2 gcc/Ninja SDL2 builds at default `--time-scale 4` (25.9 s GDI / 26.3 s SDL2) with 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 default interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence); current Win32 GDI re-run passes all 6 in 51.5 s with runtime `--substitute-resources`, and opt-in `--only T,2` passes both new modes in 19.6 s on Win32 GDI (SDL2 T/2 not re-run): native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; details in `docs/VIDEO.md` |
