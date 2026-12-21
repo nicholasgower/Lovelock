@@ -98,11 +98,10 @@ def compile_gcc(gcc: str, gcc_dir: str | None, exe: Path,
         str(ROOT / "src" / "recomp" / "file_dialog.c"),
         str(ROOT / "src" / "recomp" / "crash_report.c"),
         str(gen_dir / symbol_metadata.SOURCE_NAME),
-        "-lcomdlg32",
         "-o", str(exe),
     ]
     if os.name == "nt":
-        cmd += ["-luser32", "-lgdi32", "-lshell32"]
+        cmd += ["-lcomdlg32", "-luser32", "-lgdi32", "-lshell32"]
     else:
         cmd += ["-lpthread"]
     env = os.environ.copy()
