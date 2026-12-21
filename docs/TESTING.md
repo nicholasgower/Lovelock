@@ -17,6 +17,13 @@ is allowed.  Do not run visible-window/desktop-driving tests
 sessions; they hijack the user's desktop.  Skip/report any check that only has
 an interactive path until a headless implementation exists.
 
+`tools/host_ui_test.py` (issue #4, see `docs/OVERLAY.md`) compiles/runs the
+game-free C selftest for `src/recomp/host_ui.c` (343 checks) and 12 headless
+boot integration cases (scripted `SIMEARTH_UI_SCRIPT` events, prefs
+persistence, CLI locks, restart-required rows and confirmed self-relaunch with
+`--data-dir`) on both Windows builds; it is also wired into
+`scripts/verify_release.ps1 --full-tests` and game-free CI.
+
 ## Commands that pass today
 
 ```powershell
@@ -30,6 +37,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\crash_report_test.py
 py -3.14 tools\host_options_test.py
+py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe
 py -3.14 tools\enhancements_test.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
@@ -74,6 +82,7 @@ Latest results:
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
 | Host file dialog adapter (`tools/file_dialog_test.py`) | 13 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to chosen path, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal, and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
 | Host options (`tools/host_options_test.py`) | 53/53 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
+| Host UI overlay (`tools/host_ui_test.py`, issue #4) | `host_ui selftest: OK (343 checks)` (game-free inventory/classes, source locks, comment-preserving prefs writer, headless 640x350/320x200 rendering, hot/restart-required commits, text edit, mouse/keyboard/restart decision) + 12 headless boot cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds (help, unchanged default, new `substitute_resources`/`exe` prefs keys/errors, F9 open/close, hot persistence+live apply, CLI lock, restart-required rows, text edit, restart cancel, confirmed `--data-dir` self-relaunch with parent exit 0/child prefs/logs/work); real-window checklist in `docs/OVERLAY.md` |
 | Docs drift (`tools/check_docs.py`) | game-free current-state docs/test-count markers match source-of-truth inputs (lift report, catalog, playtest registry, save-format table, version); `--selftest` negative cases pass |
 | Conformance (`tools/conformance.py`, headless dosbox-automation 0.85.1) | all 5 scenarios captured via SDL-dummy REST API, recomp logs `issues=none`; scanline-aligned static chrome 99.85-99.95% (raw exact 97.59-98.33%; the aligned gate tolerates a +/-1-row Staging font/text baseline), gated at `--min-chrome` 98%; whole-frame exact ~71.4-97.9% (randomized map excluded) |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |

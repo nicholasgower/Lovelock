@@ -20,7 +20,7 @@ if (-not $vcvars) {
 if (-not $vcvars) { Write-Output "no vcvars64.bat found; set VCVARS"; exit 1 }
 
 New-Item -ItemType Directory -Force build\obj, work | Out-Null
-$srcs = @("src\main.c", "src\recomp\cpu.c", "src\recomp\runtime16.c", "src\recomp\video.c", "src\recomp\audio.c", "src\recomp\enhancements.c", "src\recomp\file_dialog.c", "src\recomp\crash_report.c")
+$srcs = @("src\main.c", "src\recomp\cpu.c", "src\recomp\runtime16.c", "src\recomp\video.c", "src\recomp\audio.c", "src\recomp\enhancements.c", "src\recomp\file_dialog.c", "src\recomp\crash_report.c", "src\recomp\host_ui.c")
 $gen = Get-ChildItem "src\recomp\gen\recomp_*.c" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
 if (-not $gen) { Write-Output "no generated sources in src\recomp\gen; run py -3.14 tools\lift_simearth.py"; exit 1 }
 if (-not (Test-Path "src\recomp\gen\recomp_symbols.h") -or -not (Test-Path "src\recomp\gen\recomp_symbols.c")) {

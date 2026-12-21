@@ -47,7 +47,11 @@ Win32/SDL2 keyboard text + physical scan translation, optional host key
 remapping (`--keymap FILE`/`SIMEARTH_KEYMAP`/prefs `keymap`), and a separate
 host prefs file plus forwarded `--volume`/`--mute`/`--save-backups`
 preferences (default behavior remains the authentic 2x/1x windowed path; see
-[docs/QOL.md](docs/QOL.md)).  An opt-in, default-off extension/hook layer
+[docs/QOL.md](docs/QOL.md)).  An in-game F9 **settings overlay**
+([docs/OVERLAY.md](docs/OVERLAY.md)) exposes every configurable host option,
+persists changes to host prefs while marking CLI/env-locked rows, applies
+hot-swappable settings live, and confirms before a clean self-relaunch
+Restart game for restart-required options.  An opt-in, default-off extension/hook layer
 adds typed host-boundary hooks and two pilot features: `--enhance guest-trace`
 (named curated guest-function entry diagnostics from generated symbol metadata)
 and `--enhance mute-focus` (host audio mute on window focus loss); see
@@ -289,6 +293,7 @@ py -3.14 tools\check_docs.py                # game-free docs/test-count drift ch
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
+py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
 py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/prefs/env + off/on boot smoke
 py -3.14 tools\real_mouse_smoke.py                  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2 (5 scenarios)
@@ -449,6 +454,7 @@ Lovelock/
     builder_test.py        end-to-end setup/play bootstrap test (lowercase game dump, rebuild, headless play)
     smoke_test.py          scripted headless boot/snapshot smoke test
     host_options_test.py   host CLI/prefs/env/keymap checks (+ --window real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace)
+    host_ui_test.py        F9 settings overlay/prefs/restart headless C selftest + boot checks (docs/OVERLAY.md)
     enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
     save_backup_test.py    automatic cwd .pla backup-before-overwrite checks
     playtest.py            33-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite

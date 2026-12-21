@@ -110,6 +110,10 @@ showed the "no-op" left controls are expected on the no-game screen).
   `lcegaIA`/`monoIA`/`tdygaIA`, T/2 abort at the font loader, mono/Hercules stay
   blank with known missing-resource warnings.  Details and non-authentic
   fallback limits in `docs/VIDEO.md`.
+- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 53/53
+  headless + 58/58 `--window` on both builds; `tools/host_ui_test.py`
+  343 game-free C checks + 12 headless boot cases per build for the F9 settings
+  overlay and confirmed self-relaunch Restart game (`docs/OVERLAY.md`).
 - **Audio:** Sound Mode I internal PC speaker is synthesized (winmm on Windows,
   SDL2 callback on non-Windows SDL2 builds, silent stub without SDL2) with
   ultrasonic PIT frequencies rendered as silence (no clamped 16 kHz rest

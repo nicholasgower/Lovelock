@@ -1,0 +1,696 @@
+/*
+ * host_ui_test.c - game-free headless tests for src/recomp/host_ui.c.
+ *
+ * Covers: option inventory/classification, CLI/env locking, hot-apply vs
+ * restart-required commit, comment-preserving prefs persistence, text edit
+ * validation/cancel, keyboard + mouse navigation, headless RGB rendering,
+ * restart confirmation decision, and modal states.  Built/run by
+ * tools/host_ui_test.py (MSVC or gcc; no game files, no window).
+ */
+#include "recomp/host_ui.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdint.h>
+
+static int g_checks;
+static int g_failures;
+
+static void check_impl(const char *what, int cond, const char *file, int line)
+{
+    g_checks++;
+    if (!cond) {
+        g_failures++;
+        printf("FAIL %s:%d: %s\n", file, line, what);
+    }
+}
+#define CHECK(cond) check_impl(#cond, (cond) != 0, __FILE__, __LINE__)
+
+struct TestCtx {
+    int opened, closed;
+    int apply_count[HOST_UI_SET_COUNT];
+    char apply_last[HOST_UI_SET_COUNT][1024];
+    int validate_calls;
+    char log[8192];
+    int log_lines;
+    char last_log[512];
+};
+
+static void ctx_log(void *user, const char *line)
+{
+    struct TestCtx *c = (struct TestCtx *)user;
+    if (!line) return;
+    c->log_lines++;
+    snprintf(c->last_log, sizeof c->last_log, "%s", line);
+    size_t n = strlen(c->log);
+    size_t l = strlen(line);
+    if (n + l + 2 < sizeof c->log) {
+        memcpy(c->log + n, line, l);
+        n += l;
+        c->log[n++] = '\n';
+        c->log[n] = '\0';
+    }
+}
+
+static void ctx_opened(void *user) { ((struct TestCtx *)user)->opened++; }
+static void ctx_closed(void *user) { ((struct TestCtx *)user)->closed++; }
+
+static int ctx_validate(void *user, HostUiSettingId id, const char *text,
+                        char *err, size_t errsz)
+{
+    struct TestCtx *c = (struct TestCtx *)user;
+    c->validate_calls++;
+    if (id == HOST_UI_SET_ENHANCE && strstr(text, "bad")) {
+        snprintf(err, errsz, "unknown enhancement");
+        return -1;
+    }
+    return 0;
+}
+
+static int ctx_apply(void *user, HostUiSettingId id, const char *text,
+                     char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    struct TestCtx *c = (struct TestCtx *)user;
+    if (id < 0 || id >= HOST_UI_SET_COUNT) return -1;
+    c->apply_count[id]++;
+    snprintf(c->apply_last[id], sizeof c->apply_last[id], "%s", text ? text : "");
+    return 0;
+}
+
+static void ctx_reset(struct TestCtx *c)
+{
+    memset(c, 0, sizeof *c);
+}
+
+static void write_text(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) { perror(path); exit(2); }
+    fputs(text, f);
+    fclose(f);
+}
+
+static int read_text(const char *path, char *buf, size_t cap)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) { if (cap) buf[0] = '\0'; return -1; }
+    size_t n = fread(buf, 1, cap - 1, f);
+    fclose(f);
+    buf[n] = '\0';
+    return (int)n;
+}
+
+static void make_ui(HostUi *ui, struct TestCtx *ctx, const char *prefs_path)
+{
+    HostUiHost host;
+    memset(&host, 0, sizeof host);
+    host.user = ctx;
+    host.prefs_path = prefs_path;
+    host.validate = ctx_validate;
+    host.apply = ctx_apply;
+    host.opened = ctx_opened;
+    host.closed = ctx_closed;
+    host.log = ctx_log;
+    host_ui_init(ui, &host);
+}
+
+static uint32_t fnv1a(const uint8_t *data, size_t n)
+{
+    uint32_t h = 2166136261u;
+    for (size_t i = 0; i < n; i++) {
+        h ^= data[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void test_classification(void)
+{
+    CHECK(host_ui_setting_count() == HOST_UI_SET_COUNT);
+    CHECK(HOST_UI_SET_COUNT == 11);
+    const char *keys[HOST_UI_SET_COUNT] = {
+        "scale", "fullscreen", "volume", "mute", "save_backups", "sound",
+        "substitute_resources", "enhance", "game_dir", "exe", "keymap"
+    };
+    int expect_restart[HOST_UI_SET_COUNT] = {
+        0, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1
+    };
+    for (int i = 0; i < HOST_UI_SET_COUNT; i++) {
+        const HostUiSettingDesc *d = host_ui_setting_desc(i);
+        CHECK(d != NULL);
+        if (!d) continue;
+        CHECK(d->id == (HostUiSettingId)i);
+        CHECK(strcmp(d->key, keys[i]) == 0);
+        CHECK(d->label && d->label[0]);
+        CHECK(d->cli && d->cli[0]);
+        CHECK(d->help && d->help[0]);
+        CHECK(d->restart_required == expect_restart[i]);
+        if (d->type == HOST_UI_TYPE_ENUM) {
+            CHECK(d->choices != NULL);
+            int n = 0;
+            while (d->choices && d->choices[n]) n++;
+            CHECK(n >= 2);
+        }
+        if (d->type == HOST_UI_TYPE_INT) {
+            CHECK(d->min == 0 && d->max == 100 && d->step > 0);
+        }
+    }
+    CHECK(host_ui_setting_desc(-1) == NULL);
+    CHECK(host_ui_setting_desc(HOST_UI_SET_COUNT) == NULL);
+    CHECK(HOST_UI_ROW_RESTART == HOST_UI_SET_COUNT);
+    CHECK(HOST_UI_ROW_CLOSE == HOST_UI_SET_COUNT + 1);
+    CHECK(HOST_UI_ROW_COUNT == HOST_UI_SET_COUNT + 2);
+}
+
+static void test_prefs_update_file(void)
+{
+    const char *path = "prefs_update.ini";
+    write_text(path,
+        "# header comment\n"
+        "scale = auto\n"
+        "# keep this comment\n"
+        "volume = 50\n"
+        "volume = 60\n"
+        "  mute = off\n"
+        "keymap = C:\\old.map");
+    char err[256];
+    CHECK(host_prefs_update_file(path, "volume", "35", err, sizeof err) == 0);
+    char buf[4096];
+    read_text(path, buf, sizeof buf);
+    CHECK(strstr(buf, "# header comment") != NULL);
+    CHECK(strstr(buf, "# keep this comment") != NULL);
+    CHECK(strstr(buf, "scale = auto") != NULL);
+    CHECK(strstr(buf, "volume = 35\n") != NULL);
+    CHECK(strstr(buf, "volume = 50") == NULL);
+    CHECK(strstr(buf, "volume = 60") == NULL);
+    CHECK(strstr(buf, "mute = off") != NULL);
+    CHECK(strstr(buf, "keymap = C:\\old.map") != NULL);
+
+    /* Case-insensitive key match updates in place; new key appends cleanly
+     * after a missing trailing newline. */
+    CHECK(host_prefs_update_file(path, "VOLUME", "70", err, sizeof err) == 0);
+    read_text(path, buf, sizeof buf);
+    CHECK(strstr(buf, "VOLUME = 70\n") != NULL);
+    CHECK(strstr(buf, "volume = 35") == NULL);
+    CHECK(host_prefs_update_file(path, "enhance", "guest-trace", err, sizeof err) == 0);
+    read_text(path, buf, sizeof buf);
+    CHECK(strstr(buf, "enhance = guest-trace\n") != NULL);
+    CHECK(buf[strlen(buf) - 1] == '\n');
+
+    /* Missing file is created with just the requested key; invalid values
+     * with newlines are rejected. */
+    const char *fresh = "prefs_fresh.ini";
+    remove(fresh);
+    CHECK(host_prefs_update_file(fresh, "scale", "fit", err, sizeof err) == 0);
+    read_text(fresh, buf, sizeof buf);
+    CHECK(strcmp(buf, "scale = fit\n") == 0);
+    CHECK(host_prefs_update_file(fresh, "scale", "a\nb", err, sizeof err) != 0);
+    CHECK(strstr(err, "invalid") != NULL);
+    CHECK(host_prefs_update_file("", "scale", "fit", err, sizeof err) != 0);
+    CHECK(strstr(err, "empty") != NULL);
+    CHECK(host_prefs_update_file("prefs_fresh.ini", "", "x", err, sizeof err) != 0);
+    CHECK(host_prefs_remove_key(fresh, "scale", err, sizeof err) == 0);
+    read_text(fresh, buf, sizeof buf);
+    CHECK(strcmp(buf, "") == 0);
+    remove(path);
+    remove(fresh);
+}
+
+static void test_init_and_sources(void)
+{
+    HostUi ui;
+    struct TestCtx ctx;
+    ctx_reset(&ctx);
+    make_ui(&ui, &ctx, "unused.ini");
+    char buf[256];
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_SCALE, buf, sizeof buf), "auto") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_FULLSCREEN, buf, sizeof buf), "off") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_VOLUME, buf, sizeof buf), "100") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_MUTE, buf, sizeof buf), "off") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_SAVE_BACKUPS, buf, sizeof buf), "on") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_SOUND, buf, sizeof buf), "auto") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_SUBSTITUTE_RESOURCES, buf, sizeof buf), "off") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_ENHANCE, buf, sizeof buf), "none") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_EXE, buf, sizeof buf), "(auto)") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_KEYMAP, buf, sizeof buf), "(none)") == 0);
+
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_SCALE, "fit", HOST_UI_SRC_PREFS) == 0);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_VOLUME, "42", HOST_UI_SRC_CLI) == 0);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_SOUND, "none", HOST_UI_SRC_ENV) == 0);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_ENHANCE, "guest-trace", HOST_UI_SRC_PREFS) == 0);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_MUTE, "1", HOST_UI_SRC_PREFS) == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_SCALE, buf, sizeof buf), "fit") == 0);
+    CHECK(strcmp(host_ui_setting_value_text(&ui, HOST_UI_SET_VOLUME, buf, sizeof buf), "42") == 0);
+    CHECK(strcmp(host_ui_setting_persist_text(&ui, HOST_UI_SET_MUTE, buf, sizeof buf), "true") == 0);
+    CHECK(host_ui_setting_locked(&ui, HOST_UI_SET_VOLUME) == 1);
+    CHECK(host_ui_setting_locked(&ui, HOST_UI_SET_SOUND) == 1);
+    CHECK(host_ui_setting_locked(&ui, HOST_UI_SET_SCALE) == 0);
+    CHECK(host_ui_setting_locked(&ui, HOST_UI_SET_ENHANCE) == 0);
+    CHECK(host_ui_setting_locked(&ui, HOST_UI_SET_MUTE) == 0);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_SCALE, "9x", HOST_UI_SRC_PREFS) != 0);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_MUTE, "maybe", HOST_UI_SRC_PREFS) != 0);
+    CHECK(strcmp(host_ui_source_name(HOST_UI_SRC_CLI), "cli") == 0);
+    CHECK(strcmp(host_ui_source_name(HOST_UI_SRC_ENV), "env") == 0);
+    CHECK(strcmp(host_ui_source_name(HOST_UI_SRC_PREFS), "prefs") == 0);
+    CHECK(strcmp(host_ui_source_name(HOST_UI_SRC_DEFAULT), "default") == 0);
+}
+
+static void test_render_headless(void)
+{
+    HostUi ui;
+    struct TestCtx ctx;
+    ctx_reset(&ctx);
+    const char *prefs = "render_prefs.ini";
+    remove(prefs);
+    make_ui(&ui, &ctx, prefs);
+    enum { W = 640, H = 350 };
+    static uint8_t game[W * H * 3];
+    static uint8_t frame[W * H * 3];
+    static uint8_t frame2[W * H * 3];
+    for (size_t i = 0; i < sizeof game; i++) game[i] = (uint8_t)((i * 7 + 13) & 0xFF);
+    memcpy(frame, game, sizeof frame);
+    memcpy(frame2, game, sizeof frame2);
+    HostUiHeadless hb;
+    host_ui_headless_init(&hb, &ui, frame, W, H);
+    CHECK(host_ui_headless_frame(&hb, game) == 0);
+    CHECK(memcmp(frame, game, sizeof frame) == 0); /* closed = untouched */
+
+    int res = host_ui_headless_key(&hb, HOST_UI_KEY_F9);
+    CHECK(res & HOST_UI_EVENT_OPENED);
+    CHECK(res & HOST_UI_EVENT_HANDLED);
+    CHECK(host_ui_is_open(&ui) == 1);
+    CHECK(ctx.opened == 1);
+    CHECK(strstr(ctx.log, "[UI] open") != NULL);
+
+    CHECK(host_ui_headless_frame(&hb, game) == 1);
+    uint32_t overlay_hash = fnv1a(frame, sizeof frame);
+    CHECK(overlay_hash != fnv1a(game, sizeof game));
+    /* Same state renders deterministically. */
+    host_ui_headless_init(&hb, &ui, frame2, W, H);
+    CHECK(host_ui_headless_frame(&hb, game) == 1);
+    CHECK(fnv1a(frame2, sizeof frame2) == overlay_hash);
+    CHECK(memcmp(frame, frame2, sizeof frame) == 0);
+
+    /* Selecting a different row changes the rendered pixels. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_DOWN) & HOST_UI_EVENT_HANDLED);
+    host_ui_headless_init(&hb, &ui, frame2, W, H);
+    host_ui_headless_frame(&hb, game);
+    CHECK(fnv1a(frame2, sizeof frame2) != overlay_hash);
+
+    /* Close restores untouched pass-through. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_F9) & HOST_UI_EVENT_CLOSED);
+    CHECK(host_ui_is_open(&ui) == 0);
+    CHECK(ctx.closed == 1);
+    CHECK(strstr(ctx.log, "[UI] close") != NULL);
+    memcpy(frame, game, sizeof frame);
+    CHECK(host_ui_headless_frame(&hb, game) == 0);
+    CHECK(memcmp(frame, game, sizeof frame) == 0);
+
+    /* Alternate small framebuffer (320x200) renders without crashing. */
+    enum { SW = 320, SH = 200 };
+    static uint8_t small[SW * SH * 3];
+    for (size_t i = 0; i < sizeof small; i++) small[i] = 0x22;
+    uint32_t small_before = fnv1a(small, sizeof small);
+    HostUiHeadless sbe;
+    host_ui_headless_init(&sbe, &ui, small, SW, SH);
+    host_ui_headless_key(&sbe, HOST_UI_KEY_F9);
+    CHECK(host_ui_headless_frame(&sbe, NULL) == 1);
+    CHECK(fnv1a(small, sizeof small) != small_before);
+    host_ui_headless_key(&sbe, HOST_UI_KEY_ESCAPE);
+    remove(prefs);
+}
+
+static void test_hot_changes_and_persist(void)
+{
+    HostUi ui;
+    struct TestCtx ctx;
+    ctx_reset(&ctx);
+    const char *prefs = "hot_prefs.ini";
+    write_text(prefs,
+        "# user prefs\n"
+        "scale = auto\n"
+        "volume = 50\n"
+        "# trailing comment\n"
+        "mute = off\n");
+    make_ui(&ui, &ctx, prefs);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_VOLUME, "50", HOST_UI_SRC_PREFS) == 0);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_SAVE_BACKUPS, "1", HOST_UI_SRC_PREFS) == 0);
+    enum { W = 640, H = 350 };
+    static uint8_t game[W * H * 3], frame[W * H * 3];
+    memset(game, 0x10, sizeof game);
+    HostUiHeadless hb;
+    host_ui_headless_init(&hb, &ui, frame, W, H);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_F9) & HOST_UI_EVENT_OPENED);
+    CHECK(host_ui_headless_frame(&hb, game) == 1);
+
+    /* Row 0 scale: Right cycles auto -> 1, hot-applied and persisted. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_RIGHT) & HOST_UI_EVENT_CHANGED);
+    CHECK(ui.s[HOST_UI_SET_SCALE].i == 1);
+    CHECK(ui.s[HOST_UI_SET_SCALE].source == HOST_UI_SRC_PREFS);
+    CHECK(ctx.apply_count[HOST_UI_SET_SCALE] == 1);
+    CHECK(strcmp(ctx.apply_last[HOST_UI_SET_SCALE], "1") == 0);
+    CHECK(ui.s[HOST_UI_SET_SCALE].pending_restart == 0);
+    CHECK(host_ui_restart_needed(&ui) == 0);
+    char buf[2048];
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strstr(buf, "scale = 1\n") != NULL);
+    CHECK(strstr(buf, "# user prefs") != NULL);
+    CHECK(strstr(buf, "# trailing comment") != NULL);
+    CHECK(strstr(buf, "volume = 50\n") != NULL);
+    CHECK(strstr(ctx.log, "[UI] set scale=1 source=prefs mode=live") != NULL);
+
+    /* Row 1 fullscreen: Enter toggles to true (hot). */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_DOWN) & HOST_UI_EVENT_HANDLED);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    CHECK(ctx.apply_count[HOST_UI_SET_FULLSCREEN] == 1);
+    CHECK(strcmp(ctx.apply_last[HOST_UI_SET_FULLSCREEN], "true") == 0);
+
+    /* Row 2 volume: Left decreases 50 -> 45, clamped range. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_DOWN) & HOST_UI_EVENT_HANDLED);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_LEFT) & HOST_UI_EVENT_CHANGED);
+    CHECK(ui.s[HOST_UI_SET_VOLUME].i == 45);
+    CHECK(strcmp(ctx.apply_last[HOST_UI_SET_VOLUME], "45") == 0);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_HOME) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.selected == 0);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_END) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.selected == HOST_UI_ROW_CLOSE);
+
+    /* Row 3 mute: mouse click center toggles to on. */
+    HostUiRect r;
+    CHECK(host_ui_row_rect(&ui, HOST_UI_SET_MUTE, &r) == 1);
+    CHECK(host_ui_headless_mouse(&hb, r.x + r.w / 2, r.y + r.h / 2, 0, 1) &
+          HOST_UI_EVENT_CHANGED);
+    CHECK(ui.s[HOST_UI_SET_MUTE].i == 1);
+    CHECK(ctx.apply_count[HOST_UI_SET_MUTE] == 1);
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strstr(buf, "fullscreen = true\n") != NULL);
+    CHECK(strstr(buf, "volume = 45\n") != NULL);
+    CHECK(strstr(buf, "mute = true\n") != NULL);
+
+    /* Save backups row 4: toggle off hot. */
+    CHECK(ui.selected == HOST_UI_SET_MUTE);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_DOWN) & HOST_UI_EVENT_HANDLED);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_SPACE) & HOST_UI_EVENT_CHANGED);
+    CHECK(ui.s[HOST_UI_SET_SAVE_BACKUPS].i == 0);
+    CHECK(ctx.apply_count[HOST_UI_SET_SAVE_BACKUPS] == 1);
+    CHECK(strcmp(ctx.apply_last[HOST_UI_SET_SAVE_BACKUPS], "false") == 0);
+
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ESCAPE) & HOST_UI_EVENT_CLOSED);
+    remove(prefs);
+}
+
+static void test_restart_required_and_text_edit(void)
+{
+    HostUi ui;
+    struct TestCtx ctx;
+    ctx_reset(&ctx);
+    const char *prefs = "restart_prefs.ini";
+    write_text(prefs, "# start\nsound = auto\n");
+    make_ui(&ui, &ctx, prefs);
+    enum { W = 640, H = 350 };
+    static uint8_t frame[W * H * 3];
+    HostUiHeadless hb;
+    host_ui_headless_init(&hb, &ui, frame, W, H);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_F9) & HOST_UI_EVENT_OPENED);
+
+    /* Sound row (5): Right auto -> config; persisted, NOT applied, pending. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_HOME) & HOST_UI_EVENT_HANDLED);
+    for (int i = 0; i < HOST_UI_SET_SOUND; i++)
+        host_ui_headless_key(&hb, HOST_UI_KEY_DOWN);
+    CHECK(ui.selected == HOST_UI_SET_SOUND);
+    int res = host_ui_headless_key(&hb, HOST_UI_KEY_RIGHT);
+    CHECK(res & HOST_UI_EVENT_CHANGED);
+    CHECK(ctx.apply_count[HOST_UI_SET_SOUND] == 0);
+    CHECK(ui.s[HOST_UI_SET_SOUND].pending_restart == 1);
+    CHECK(host_ui_restart_needed(&ui) == 1);
+    char buf[2048];
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strstr(buf, "sound = config\n") != NULL);
+    CHECK(strstr(ctx.log, "[UI] set sound=config source=prefs mode=restart-required") != NULL);
+    CHECK(strstr(ctx.log, "[UI] pending_restart id=sound value=config") != NULL);
+    CHECK(strstr(ui.status, "restart required") != NULL);
+
+    /* Substitute resources row (6): Right false -> true, restart required. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_DOWN) & HOST_UI_EVENT_HANDLED);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    CHECK(ctx.apply_count[HOST_UI_SET_SUBSTITUTE_RESOURCES] == 0);
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strstr(buf, "substitute_resources = true\n") != NULL);
+
+    /* Enhance row (7): Enter opens edit; type, backspace, save via Enter. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_DOWN) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.selected == HOST_UI_SET_ENHANCE);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 1); /* HOST_UI_MODE_EDIT */
+    CHECK(strstr(ctx.log, "[UI] edit id=enhance") != NULL);
+    const char *text = "guest-tracex";
+    for (const char *p = text; *p; p++)
+        host_ui_headless_char(&hb, (uint32_t)(unsigned char)*p);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_BACKSPACE) & HOST_UI_EVENT_HANDLED);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    CHECK(ui.mode == 0);
+    CHECK(strcmp(ui.s[HOST_UI_SET_ENHANCE].text, "guest-trace") == 0);
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strstr(buf, "enhance = guest-trace\n") != NULL);
+    CHECK(ctx.apply_count[HOST_UI_SET_ENHANCE] == 0);
+
+    /* Invalid text (validation callback) stays in edit mode and does not
+     * change prefs. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_HOME) & HOST_UI_EVENT_HANDLED);
+    for (int i = 0; i < HOST_UI_SET_ENHANCE; i++)
+        host_ui_headless_key(&hb, HOST_UI_KEY_DOWN);
+    /* First clear existing guest-trace edit buffer via Delete/backspaces. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 1);
+    while (ui.edit_len > 0)
+        host_ui_headless_key(&hb, HOST_UI_KEY_BACKSPACE);
+    const char *bad = "bad-spec";
+    for (const char *p = bad; *p; p++)
+        host_ui_headless_char(&hb, (uint32_t)(unsigned char)*p);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 1); /* still editing */
+    CHECK(strstr(ui.status, "unknown enhancement") != NULL);
+    CHECK(strstr(ctx.log, "[UI] error id=enhance") != NULL);
+    /* Esc cancels edit and preserves the previously saved value. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ESCAPE) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 0);
+    CHECK(strcmp(ui.s[HOST_UI_SET_ENHANCE].text, "guest-trace") == 0);
+    CHECK(strstr(ctx.log, "[UI] edit_cancel id=enhance") != NULL);
+
+    /* Text edit with mouse OK/Cancel buttons: keymap row (10). */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_HOME) & HOST_UI_EVENT_HANDLED);
+    for (int i = 0; i < HOST_UI_SET_KEYMAP; i++)
+        host_ui_headless_key(&hb, HOST_UI_KEY_DOWN);
+    CHECK(ui.selected == HOST_UI_SET_KEYMAP);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 1);
+    const char *kp = "keys.map";
+    for (const char *p = kp; *p; p++)
+        host_ui_headless_char(&hb, (uint32_t)(unsigned char)*p);
+    HostUiRect ok;
+    CHECK(host_ui_edit_button_rect(&ui, HOST_UI_EDIT_OK, &ok) == 1);
+    CHECK(host_ui_headless_mouse(&hb, ok.x + ok.w / 2, ok.y + ok.h / 2, 0, 1) &
+          HOST_UI_EVENT_CHANGED);
+    CHECK(ui.mode == 0);
+    CHECK(strcmp(ui.s[HOST_UI_SET_KEYMAP].text, "keys.map") == 0);
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strstr(buf, "keymap = keys.map\n") != NULL);
+    CHECK(strstr(buf, "# start\n") != NULL);
+
+    /* Edit Cancel button discards input. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 1);
+    host_ui_headless_char(&hb, '!');
+    HostUiRect cancel;
+    CHECK(host_ui_edit_button_rect(&ui, HOST_UI_EDIT_CANCEL, &cancel) == 1);
+    CHECK(host_ui_headless_mouse(&hb, cancel.x + cancel.w / 2,
+                                 cancel.y + cancel.h / 2, 0, 1) &
+          HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 0);
+    CHECK(strcmp(ui.s[HOST_UI_SET_KEYMAP].text, "keys.map") == 0);
+
+    /* Clearing an optional path removes the prefs key and returns to default. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 1);
+    while (ui.edit_len > 0)
+        host_ui_headless_key(&hb, HOST_UI_KEY_BACKSPACE);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    CHECK(ui.mode == 0);
+    CHECK(ui.s[HOST_UI_SET_KEYMAP].text[0] == '\0');
+    CHECK(ui.s[HOST_UI_SET_KEYMAP].source == HOST_UI_SRC_DEFAULT);
+    CHECK(ui.s[HOST_UI_SET_KEYMAP].pending_restart == 1);
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strstr(buf, "keymap =") == NULL);
+    CHECK(strstr(buf, "# start\n") != NULL);
+    CHECK(strstr(ctx.log, "[UI] cleared keymap source=prefs mode=restart-required") != NULL);
+    const char *keymap_disp = host_ui_setting_value_text(&ui, HOST_UI_SET_KEYMAP,
+                                                         buf, sizeof buf);
+    CHECK(strcmp(keymap_disp, "(none)") == 0);
+
+    /* Empty enhance text normalizes to "none". */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_HOME) & HOST_UI_EVENT_HANDLED);
+    for (int i = 0; i < HOST_UI_SET_ENHANCE; i++)
+        host_ui_headless_key(&hb, HOST_UI_KEY_DOWN);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    while (ui.edit_len > 0)
+        host_ui_headless_key(&hb, HOST_UI_KEY_BACKSPACE);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    CHECK(strcmp(ui.s[HOST_UI_SET_ENHANCE].text, "none") == 0);
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strstr(buf, "enhance = none\n") != NULL);
+
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ESCAPE) & HOST_UI_EVENT_CLOSED);
+    remove(prefs);
+}
+
+static void test_cli_locked(void)
+{
+    HostUi ui;
+    struct TestCtx ctx;
+    ctx_reset(&ctx);
+    const char *prefs = "locked_prefs.ini";
+    const char *body = "# keep\nscale = auto\n";
+    write_text(prefs, body);
+    make_ui(&ui, &ctx, prefs);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_VOLUME, "42", HOST_UI_SRC_CLI) == 0);
+    CHECK(host_ui_set_initial(&ui, HOST_UI_SET_SOUND, "none", HOST_UI_SRC_ENV) == 0);
+    enum { W = 640, H = 350 };
+    static uint8_t frame[W * H * 3];
+    HostUiHeadless hb;
+    host_ui_headless_init(&hb, &ui, frame, W, H);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_F9) & HOST_UI_EVENT_OPENED);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_HOME) & HOST_UI_EVENT_HANDLED);
+    host_ui_headless_key(&hb, HOST_UI_KEY_DOWN);
+    host_ui_headless_key(&hb, HOST_UI_KEY_DOWN);
+    CHECK(ui.selected == HOST_UI_SET_VOLUME);
+    int res = host_ui_headless_key(&hb, HOST_UI_KEY_LEFT);
+    CHECK((res & HOST_UI_EVENT_CHANGED) == 0);
+    CHECK(ui.s[HOST_UI_SET_VOLUME].i == 42);
+    CHECK(ui.s[HOST_UI_SET_VOLUME].source == HOST_UI_SRC_CLI);
+    CHECK(ctx.apply_count[HOST_UI_SET_VOLUME] == 0);
+    CHECK(strstr(ui.status, "CLI") != NULL);
+    CHECK(strstr(ctx.log, "[UI] locked id=volume source=cli") != NULL);
+    char buf[1024];
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strcmp(buf, body) == 0); /* locked edit did not touch prefs */
+
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_HOME) & HOST_UI_EVENT_HANDLED);
+    for (int i = 0; i < HOST_UI_SET_SOUND; i++)
+        host_ui_headless_key(&hb, HOST_UI_KEY_DOWN);
+    CHECK(ui.selected == HOST_UI_SET_SOUND);
+    res = host_ui_headless_key(&hb, HOST_UI_KEY_RIGHT);
+    CHECK((res & HOST_UI_EVENT_CHANGED) == 0);
+    CHECK(ui.s[HOST_UI_SET_SOUND].source == HOST_UI_SRC_ENV);
+    CHECK(strstr(ctx.log, "[UI] locked id=sound source=env") != NULL);
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strcmp(buf, body) == 0);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ESCAPE) & HOST_UI_EVENT_CLOSED);
+    remove(prefs);
+}
+
+static void test_restart_decision(void)
+{
+    HostUi ui;
+    struct TestCtx ctx;
+    ctx_reset(&ctx);
+    make_ui(&ui, &ctx, "restart_decision.ini");
+    enum { W = 640, H = 350 };
+    static uint8_t frame[W * H * 3];
+    HostUiHeadless hb;
+    host_ui_headless_init(&hb, &ui, frame, W, H);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_F9) & HOST_UI_EVENT_OPENED);
+
+    /* Restart row via keyboard: End = Close row, Up = Restart row. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_END) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.selected == HOST_UI_ROW_CLOSE);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_UP) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.selected == HOST_UI_ROW_RESTART);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 2); /* HOST_UI_MODE_CONFIRM */
+    CHECK(ui.confirm_choice == HOST_UI_CONFIRM_CANCEL);
+    CHECK(strstr(ctx.log, "[UI] restart_confirm") != NULL);
+    CHECK(ui.restart_requested == 0);
+    CHECK(host_ui_take_restart_request(&ui) == 0);
+
+    /* Default button is Cancel: Enter cancels, no restart request. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 0);
+    CHECK(ui.restart_requested == 0);
+    CHECK(strstr(ctx.log, "[UI] restart_cancelled") != NULL);
+
+    /* Escape also cancels. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 2);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ESCAPE) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 0);
+    CHECK(ui.restart_requested == 0);
+
+    /* Reopen confirm, Right selects Restart, Enter confirms. */
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 2);
+    CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_RIGHT) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.confirm_choice == HOST_UI_CONFIRM_RESTART);
+    int res = host_ui_headless_key(&hb, HOST_UI_KEY_ENTER);
+    CHECK(res & HOST_UI_EVENT_RESTART_REQUESTED);
+    CHECK(ui.restart_requested == 1);
+    CHECK(strstr(ctx.log, "[UI] restart_requested") != NULL);
+    CHECK(host_ui_take_restart_request(&ui) == 1);
+    CHECK(ui.restart_requested == 0);
+    CHECK(host_ui_take_restart_request(&ui) == 0);
+
+    /* Mouse: click Restart row opens confirm; click Restart button confirms. */
+    HostUiRect rr, br;
+    CHECK(host_ui_row_rect(&ui, HOST_UI_ROW_RESTART, &rr) == 1);
+    CHECK(host_ui_headless_mouse(&hb, rr.x + rr.w / 2, rr.y + rr.h / 2, 0, 1) &
+          HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 2);
+    CHECK(host_ui_confirm_button_rect(&ui, HOST_UI_CONFIRM_RESTART, &br) == 1);
+    res = host_ui_headless_mouse(&hb, br.x + br.w / 2, br.y + br.h / 2, 0, 1);
+    CHECK(res & HOST_UI_EVENT_RESTART_REQUESTED);
+    CHECK(host_ui_take_restart_request(&ui) == 1);
+
+    /* Clicking the rest of the modal does not dismiss or restart. */
+    CHECK(host_ui_headless_mouse(&hb, rr.x + rr.w / 2, rr.y + rr.h / 2, 0, 1) &
+          HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 2);
+    CHECK(host_ui_headless_mouse(&hb, 1, 1, 0, 1) & HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 2);
+    CHECK(ui.restart_requested == 0);
+
+    /* Mouse Cancel button cancels. */
+    HostUiRect bc;
+    CHECK(host_ui_confirm_button_rect(&ui, HOST_UI_CONFIRM_CANCEL, &bc) == 1);
+    CHECK(host_ui_headless_mouse(&hb, bc.x + bc.w / 2, bc.y + bc.h / 2, 0, 1) &
+          HOST_UI_EVENT_HANDLED);
+    CHECK(ui.mode == 0);
+    CHECK(ui.restart_requested == 0);
+
+    /* Close row via mouse closes overlay. */
+    HostUiRect cr;
+    CHECK(host_ui_row_rect(&ui, HOST_UI_ROW_CLOSE, &cr) == 1);
+    CHECK(host_ui_headless_mouse(&hb, cr.x + cr.w / 2, cr.y + cr.h / 2, 0, 1) &
+          HOST_UI_EVENT_CLOSED);
+    CHECK(host_ui_is_open(&ui) == 0);
+    remove("restart_decision.ini");
+}
+
+int main(void)
+{
+    test_classification();
+    test_prefs_update_file();
+    test_init_and_sources();
+    test_render_headless();
+    test_hot_changes_and_persist();
+    test_restart_required_and_text_edit();
+    test_cli_locked();
+    test_restart_decision();
+
+    if (g_failures) {
+        printf("host_ui selftest: FAILED %d/%d\n", g_failures, g_checks);
+        return 1;
+    }
+    printf("host_ui selftest: OK (%d checks)\n", g_checks);
+    return 0;
+}

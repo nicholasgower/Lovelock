@@ -928,7 +928,8 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
     zargv[za++] = "-DSIMEARTH_VERSION=\"" LOVELOCK_VERSION "\"";
     char inc_src[PATHBUF], inc_recomp[PATHBUF], inc_gen[PATHBUF];
     char src_main[PATHBUF], src_cpu[PATHBUF], src_runtime[PATHBUF], src_video[PATHBUF];
-    char src_audio[PATHBUF], src_enh[PATHBUF], src_crash[PATHBUF];
+    char src_audio[PATHBUF], src_enh[PATHBUF], src_file_dialog[PATHBUF];
+    char src_crash[PATHBUF], src_host_ui[PATHBUF];
     if (snprintf(inc_src, sizeof inc_src, "%s", src_root) >= (int)sizeof inc_src ||
         path_join(inc_recomp, sizeof inc_recomp, src_root, "recomp") != 0 ||
         path_join(inc_gen, sizeof inc_gen, src_root, "recomp/gen") != 0 ||
@@ -938,7 +939,9 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
         path_join(src_video, sizeof src_video, src_root, "recomp/video.c") != 0 ||
         path_join(src_audio, sizeof src_audio, src_root, "recomp/audio.c") != 0 ||
         path_join(src_enh, sizeof src_enh, src_root, "recomp/enhancements.c") != 0 ||
-        path_join(src_crash, sizeof src_crash, src_root, "recomp/crash_report.c") != 0) return 1;
+        path_join(src_file_dialog, sizeof src_file_dialog, src_root, "recomp/file_dialog.c") != 0 ||
+        path_join(src_crash, sizeof src_crash, src_root, "recomp/crash_report.c") != 0 ||
+        path_join(src_host_ui, sizeof src_host_ui, src_root, "recomp/host_ui.c") != 0) return 1;
     zargv[za++] = "-I"; zargv[za++] = inc_src;
     zargv[za++] = "-I"; zargv[za++] = inc_recomp;
     zargv[za++] = "-I"; zargv[za++] = inc_gen;
@@ -956,7 +959,9 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
     zargv[za++] = src_video;
     zargv[za++] = src_audio;
     zargv[za++] = src_enh;
+    zargv[za++] = src_file_dialog;
     zargv[za++] = src_crash;
+    zargv[za++] = src_host_ui;
     for (int i = 0; i < gen_n; i++) {
         char *p = (char *)malloc(PATHBUF);
         if (!p) return 1;
