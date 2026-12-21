@@ -154,9 +154,12 @@ tracked tree and forbidden entries, never overwrites without `--force`).
 `scripts/package_builder.py` builds the RecompLauncher-ready Windows zip and
 Linux tarball/AppImage from pinned Python/Zig/SDL2 tools plus the project
 bootstrap (`src/setup/lovelock_setup.c`) and runtime/lift sources, with no
-lifted code or game files; `tools/builder_test.py` verifies a staged release
-against a lowercase SimEarth dump (accepted and normalized to uppercase on
-copy), keeps-copy rebuild, `wrong-input`, already-built and headless play;
+lifted code or game files.  It prunes Python to the lifter stdlib closure,
+keeps only the target's Zig headers/libs and builds stripped bootstraps
+(issue #6; sizes and Rust/Zig/compiler decision in `docs/SIZE.md`);
+`tools/builder_test.py` verifies a staged release against a lowercase SimEarth
+dump (accepted and normalized to uppercase on copy), keeps-copy rebuild,
+`wrong-input`, already-built, post-build scratch cleanup and headless play;
 `tools/check_recomplauncher.py` validates `recomplauncher.json` against the
 RecompLauncher schema.  Hosted CI (`repo-hygiene.yml`) runs game-free
 syntax/lift-table/video/runtime selftests, bootstrap C compile, manifest
@@ -182,10 +185,16 @@ the official release is on `nicholasgower/Lovelock`.
   lowercase DOS dumps.  `recomplauncher.json` supplies Easy Setup/settings/
   saves/folders/actions and is copied into every release archive
   (`Lovelock-v0.4.1-{Windows-x64.zip,Linux-x64.tar.gz,Linux-x64.AppImage}`)
-  plus source zip; Linux archives include a static musl SDL2 bundle.  README
-  carries the RecompLauncher badge.  Verified Windows stage and Linux
-  tarball/AppImage with lowercase dump on ext4 via `tools/builder_test.py`
-  (23 checks each; Windows stage, tarball, unpacked AppImage).
+  plus source zip; Linux archives include a static musl SDL2 bundle.  Release
+  payloads are trimmed to the lifter Python stdlib closure and the two target
+  Zig header/libc sets, bootstrap/player builds use `-s`, and `--prepare`
+  removes build-only `src/.cache/tmp/lift_report` and PDB scratch after
+  `ready.json` (Windows zip 117->75.7 MB, Linux tar.gz 139->75.2 MB, AppImage
+  107->68.7 MB, post-build data dir 246->11.2 MB; decision report in
+  `docs/SIZE.md`).  README carries the RecompLauncher badge.  Verified Windows
+  stage and Linux tarball/AppImage with lowercase dump on ext4 via
+  `tools/builder_test.py` (35 checks each; Windows stage, tarball, unpacked
+  AppImage; includes cleanup assertions).
 - Lifts resident + overlay code: 1,564 functions (1,254 resident + 310
   overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 3
   unresolved dynamic far stubs (never hit on tested paths), all observed

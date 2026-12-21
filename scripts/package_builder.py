@@ -66,6 +66,49 @@ PINNED = {
     },
 }
 
+# The setup bootstrap only needs the Python standard library modules below
+# (direct, transitive and startup imports of the lifter).  Keep this list
+# explicit so a future Python build cannot silently pull in pip, tkinter,
+# tcl, the test packages, include/libs or precompiled bytecode again.
+PY_STDLIB_DIRS = ("collections", "encodings", "importlib", "re", "tomllib", "urllib")
+PY_STDLIB_FILES = frozenset({
+    "__future__.py", "_collections_abc.py", "_compression.py",
+    "_sitebuiltins.py", "_weakrefset.py", "abc.py", "argparse.py", "ast.py",
+    "bisect.py", "bz2.py", "codecs.py", "contextlib.py", "copy.py",
+    "copyreg.py", "dataclasses.py", "datetime.py", "dis.py", "enum.py",
+    "fnmatch.py", "functools.py", "genericpath.py", "gettext.py",
+    "inspect.py", "io.py", "ipaddress.py", "keyword.py", "linecache.py",
+    "locale.py", "lzma.py", "ntpath.py", "opcode.py", "operator.py",
+    "os.py", "pathlib.py", "pkgutil.py", "posixpath.py", "reprlib.py",
+    "runpy.py", "shutil.py", "site.py", "stat.py", "string.py",
+    "struct.py", "token.py", "tokenize.py", "traceback.py", "types.py",
+    "typing.py", "warnings.py", "weakref.py", "zipimport.py",
+})
+PY_WIN_CORE_FILES = (
+    "python.exe", "python312.dll", "python3.dll", "vcruntime140.dll",
+    "vcruntime140_1.dll", "LICENSE.txt",
+)
+PY_WIN_DLLS = ("_bz2.pyd", "_lzma.pyd", "zlib1.dll")
+PY_LINUX_DYNLOAD = frozenset({
+    "_bisect", "_bz2", "_datetime", "_lzma", "_opcode", "_struct",
+    "math", "zlib",
+})
+# Zig tools that zig cc needs to compile/link the C runtime for the target.
+# Everything else in lib/ (other OS/arch libc headers, libc++, sanitizers,
+# docs, package sources, build-web) is omitted.  The target's libc headers
+# and compiler builtin headers are kept whole because Zig's own
+# sub-compilation of the bundled mingw CRT/winpthreads/musl sources includes
+# additional standard headers not visible in the project sources alone.
+ZIG_KEEP_LIB_DIRS = ("c", "compiler_rt", "include", "std")
+ZIG_KEEP_LIBC_DIRS = {
+    "windows": ("mingw",),
+    "linux": ("musl",),
+}
+ZIG_KEEP_LIBC_INCLUDE_DIRS = {
+    "windows": ("any-windows-any",),
+    "linux": ("any-linux-any", "generic-musl", "x86_64-linux-musl", "x86-linux-any"),
+}
+
 
 def sha256_file(path: Path) -> str:
     h = hashlib.sha256()
@@ -203,6 +246,98 @@ def pcrecomp_dir() -> Path:
     raise SystemExit("cannot find pcrecomp checkout; set PCRECOMP_HOME")
 
 
+def python_stdlib_keep(name: str, platform: str) -> bool:
+    """Return True if a top-level Python stdlib entry is part of setup."""
+    if name in PY_STDLIB_DIRS or name in PY_STDLIB_FILES:
+        return True
+    return platform == "linux" and name == "lib-dynload"
+
+
+def copy_pruned_python(tools: dict[str, Path], platform: str, dst: Path) -> None:
+    """Copy only the Python interpreter and stdlib needed by --prepare."""
+    if dst.exists():
+        shutil.rmtree(dst)
+    dst.mkdir(parents=True)
+    if platform == "windows":
+        src = tools["py_win"]
+        for name in PY_WIN_CORE_FILES:
+            if (src / name).is_file():
+                shutil.copy2(src / name, dst / name)
+        lib_src, lib_dst = src / "Lib", dst / "Lib"
+        lib_dst.mkdir(parents=True)
+        ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo")
+        for entry in sorted(lib_src.iterdir()):
+            if not python_stdlib_keep(entry.name, platform):
+                continue
+            if entry.is_dir():
+                shutil.copytree(entry, lib_dst / entry.name, ignore=ignore)
+            elif entry.is_file():
+                shutil.copy2(entry, lib_dst / entry.name)
+        dll_dst = dst / "DLLs"
+        dll_dst.mkdir()
+        for name in PY_WIN_DLLS:
+            if (src / "DLLs" / name).is_file():
+                shutil.copy2(src / "DLLs" / name, dll_dst / name)
+        return
+
+    src = tools["py_linux"]
+    (dst / "bin").mkdir()
+    launcher = src / "bin" / "python3.12"
+    if not launcher.is_file():
+        launcher = src / "bin" / "python3"
+    shutil.copy2(launcher, dst / "bin" / "python3")
+    lib_src = src / "lib" / "python3.12"
+    lib_dst = dst / "lib" / "python3.12"
+    lib_dst.mkdir(parents=True)
+    ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo")
+    for entry in sorted(lib_src.iterdir()):
+        if not python_stdlib_keep(entry.name, platform):
+            continue
+        if entry.name == "lib-dynload":
+            dyn_dst = lib_dst / "lib-dynload"
+            dyn_dst.mkdir()
+            for so in sorted(entry.iterdir()):
+                stem = so.name.split(".", 1)[0]
+                if so.is_file() and stem in PY_LINUX_DYNLOAD:
+                    shutil.copy2(so, dyn_dst / so.name)
+        elif entry.is_dir():
+            shutil.copytree(entry, lib_dst / entry.name, ignore=ignore)
+        elif entry.is_file():
+            shutil.copy2(entry, lib_dst / entry.name)
+
+
+def zig_source_root(tools: dict[str, Path], platform: str) -> Path:
+    exe = tools["zig_win"] if platform == "windows" else tools["zig_linux"]
+    return exe.parent
+
+
+def copy_pruned_zig(tools: dict[str, Path], platform: str, dst: Path) -> None:
+    """Copy the Zig compiler plus only the target headers/libs zig cc needs."""
+    if dst.exists():
+        shutil.rmtree(dst)
+    dst.mkdir(parents=True)
+    src = zig_source_root(tools, platform)
+    exe_name = "zig.exe" if platform == "windows" else "zig"
+    shutil.copy2(src / exe_name, dst / exe_name)
+    for name in ("LICENSE", "README.md"):
+        if (src / name).is_file():
+            shutil.copy2(src / name, dst / name)
+    lib_src, lib_dst = src / "lib", dst / "lib"
+    lib_dst.mkdir()
+    for entry in sorted(lib_src.iterdir()):
+        if entry.is_file():
+            shutil.copy2(entry, lib_dst / entry.name)
+    for name in ZIG_KEEP_LIB_DIRS:
+        shutil.copytree(lib_src / name, lib_dst / name)
+    for name in ZIG_KEEP_LIBC_DIRS[platform]:
+        shutil.copytree(lib_src / "libc" / name, lib_dst / "libc" / name)
+    for name in ZIG_KEEP_LIBC_INCLUDE_DIRS[platform]:
+        include_src = lib_src / "libc" / "include" / name
+        if not include_src.is_dir():
+            raise SystemExit(f"missing Zig libc include directory {include_src}")
+        shutil.copytree(include_src, lib_dst / "libc" / "include" / name)
+
+
 def copy_app_payload(app: Path) -> Path:
     def cp(rel_src: str, rel_dst: str) -> None:
         src = ROOT / rel_src
@@ -249,7 +384,10 @@ def write_licenses(payload: Path, tools: dict[str, Path]) -> None:
             if f.is_file():
                 shutil.copy2(f, lic / f"{label}-{f.name}")
     for label, p in (("python", tools["py_win"]), ("python-linux", tools["py_linux"])):
-        for f in sorted(p.glob("LICENSE*")):
+        lic_files = sorted(p.glob("LICENSE*"))
+        if not lic_files:
+            lic_files = sorted(p.glob("lib/python*/LICENSE*"))
+        for f in lic_files:
             if f.is_file():
                 shutil.copy2(f, lic / f"{label}-{f.name}")
     with tarfile.open(tools["sdl2_src"], "r:gz") as tf:
@@ -319,18 +457,15 @@ def stage_common(stage: Path, version: str, platform: str, tools: dict[str, Path
     payload = stage / "payload"
     payload.mkdir(parents=True, exist_ok=True)
     copy_app_payload(payload / "app")
-    if platform == "windows":
-        shutil.copytree(tools["py_win"], payload / "python", dirs_exist_ok=True)
-        shutil.copytree(tools["zig_win"].parent, payload / "zig", dirs_exist_ok=True)
-    else:
-        shutil.copytree(tools["py_linux"], payload / "python", dirs_exist_ok=True)
-        shutil.copytree(tools["zig_linux"].parent, payload / "zig", dirs_exist_ok=True)
+    copy_pruned_python(tools, platform, payload / "python")
+    if platform == "linux":
         sdl = TOOLS / "sdl-linux"
         if not (sdl / "lib" / "libSDL2.a").is_file() or not (sdl / "include" / "SDL.h").is_file():
             raise SystemExit(
                 "missing Linux SDL2 static bundle at work/release_tools/sdl-linux; "
                 "see docs/RELEASE.md for how to build it from pinned SDL2 2.32.10 sources")
         shutil.copytree(sdl, payload / "sdl", dirs_exist_ok=True)
+    copy_pruned_zig(tools, platform, payload / "zig")
     write_licenses(payload, tools)
     (payload / "BUILD_ID").write_text(payload_build_id(version, platform) + "\n", encoding="utf-8")
 
@@ -338,10 +473,10 @@ def stage_common(stage: Path, version: str, platform: str, tools: dict[str, Path
 def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, Path]) -> None:
     zig = tools["zig_win"] if platform == "windows" else None
     if platform == "windows":
-        cmd = [zig, "cc", "-target", "x86_64-windows-gnu", "-O2", "-std=c11",
+        cmd = [zig, "cc", "-target", "x86_64-windows-gnu", "-O2", "-s", "-std=c11",
                f'-DLOVELOCK_VERSION="{version}"', "-o", output, ROOT / "src/setup/lovelock_setup.c"]
     else:
-        cmd = [tools["zig_win"], "cc", "-target", "x86_64-linux-musl", "-O2", "-std=c11",
+        cmd = [tools["zig_win"], "cc", "-target", "x86_64-linux-musl", "-O2", "-s", "-std=c11",
                f'-DLOVELOCK_VERSION="{version}"', "-o", output, ROOT / "src/setup/lovelock_setup.c"]
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
@@ -466,6 +601,19 @@ def verify_stage(stage: Path, platform: str) -> None:
             raise SystemExit(f"refusing game file in {stage}: {rel}")
         if rel.startswith("payload/app/") and re.search(r"\.(exe|dll)$", low):
             raise SystemExit(f"refusing binary in app payload: {rel}")
+        if low.endswith(".pdb"):
+            raise SystemExit(f"refusing debug symbols in release stage: {rel}")
+        if rel.startswith("payload/python/") and (
+                "/__pycache__/" in low or "/site-packages/" in low or
+                low.endswith((".pyc", ".pyo"))):
+            raise SystemExit(f"refusing unpruned Python cache/package in stage: {rel}")
+        if rel.startswith("payload/zig/lib/") and any(
+                low.startswith(prefix) for prefix in (
+                    "payload/zig/lib/compiler/", "payload/zig/lib/build-web/",
+                    "payload/zig/lib/libcxx/", "payload/zig/lib/libcxxabi/",
+                    "payload/zig/lib/libtsan/", "payload/zig/lib/libunwind/",
+                    "payload/zig/lib/docs/")):
+            raise SystemExit(f"refusing unpruned Zig toolchain directory in stage: {rel}")
     if "recomplauncher.json" not in entries:
         raise SystemExit("recomplauncher.json missing from stage root")
     print(f"verified {platform} stage: {len(entries)} files")
