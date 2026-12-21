@@ -35,6 +35,13 @@ pcrecomp tools with `py -3.14`.
   in `src/recomp/`.
 - `work/` is gitignored for run logs, snapshots, dumps and dispatch misses.
 - Commit early and often.
+- **PR CI gate for agents:** after opening or updating a pull request, wait for
+  all required CI checks to finish before calling the work done or merging.
+  Do not push speculative fixes while a run is still in progress; wait for the
+  current run to complete, then diagnose any red check immediately. If a check
+  fails, push a corrective commit to the PR branch and repeat until all checks
+  pass. If a check is unavailable or infrastructure-only, report that
+  explicitly rather than silently ignoring it.
 - **Headless tests only for agents.** Never run tests that open a visible
   window or drive the user's desktop/keyboard/mouse from an agent session
   (`real_window_smoke.py`, `real_mouse_smoke.py`, `host_options_test.py
