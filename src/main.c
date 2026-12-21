@@ -3063,6 +3063,8 @@ void *platform_main_window_handle(void)
 #else
     return NULL;
 #endif
+}
+
 /* ---- host overlay validation / live-apply callbacks --------------------- */
 
 static int host_ui_resolve_rel(const char *text, char *out, size_t outsz)
