@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Crash reporting / error window (`docs/CRASH.md`):** guest execution is
+  hosted inside a dedicated crash boundary (`src/recomp/crash_report.c/.h`)
+  using Win32 SEH `__try`/`__except` on MSVC and POSIX/CRT signal handlers with
+  an alternate signal stack elsewhere. A bounded 64 KiB stdout/stderr tee
+  captures console output; host faults, nonzero DOS termination, guest
+  R6000/R6001 runtime errors and fatal runtime validation failures write
+  `work/crash_report.txt` (version/platform/settings/report metadata and
+  recent console output only; never game file bytes or save contents) and open
+  a self-contained error window with **Copy report**, **Open GitHub Issue**
+  (pre-filled issue title/compact console tail; full report copied to the
+  clipboard; nothing auto-submitted) and **Close** actions. Headless
+  `SIMEARTH_HEADLESS=1` keeps console output/exit codes without blocking on a
+  GUI, and clean `File -> Quit` exit 0 does not trigger it. Added the test-only
+  `SIMEARTH_CRASH_TEST` fault-injection hook, `tools/crash_report_test.py`
+  (12 headless cases), crash-report format/action/recursion checks in
+  `tools/runtime_selftest.c` (813 checks), and a manual real-window checklist
+  in `docs/CRASH.md`.
+
 ## 0.4.1 — 2026-12-20
 
 ### Fixed

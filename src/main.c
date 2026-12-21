@@ -11,6 +11,7 @@
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
 #include "recomp/enhancements.h"
+#include "recomp/crash_report.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/gen/recomp_all.h"
@@ -669,6 +670,30 @@ static void host_print_help(void)
 extern void runtime_report(CPU *cpu);
 extern void fn_2A0EF(CPU *cpu);
 extern void sim_set_exit_jmp(jmp_buf *jb);
+
+struct GuestRunCtx {
+    CPU *cpu;
+    jmp_buf *exit_buf;
+    int terminated;
+};
+
+/* Runs the lifted guest inside crash_report_run_guarded().  sim_terminate()
+ * longjmps back to exit_buf for clean/nonzero DOS termination; host faults are
+ * recovered by the outer SEH/signal guard before any UI or allocation code. */
+static void guest_run_body(void *arg)
+{
+    struct GuestRunCtx *c = (struct GuestRunCtx *)arg;
+    if (setjmp(*c->exit_buf) == 0) {
+        crash_report_test_hook_guest();
+        fn_2A0EF(c->cpu);
+        recomp_run_tail(c->cpu);
+    } else {
+        c->terminated = 1;
+        printf("lifted program terminated via DOS exit code %d\n",
+               g_sim_exit_code);
+        fflush(stdout);
+    }
+}
 
 static CPU *g_cpu;
 static volatile int g_done;
@@ -2470,6 +2495,7 @@ static void *watchdog_thread(void *arg)
     }
     fflush(stderr);
     fflush(stdout);
+    crash_report_sync_console();
     sim_substitute_resources_cleanup();
     platform_exit_process(3);
 #ifdef _WIN32
@@ -2956,15 +2982,65 @@ int main(int argc, char **argv)
     const char *sm = getenv("SIMEARTH_SNAP_MS");
     if (sm) g_snap_ms = atoi(sm);
 
+    /* Crash reporting: bounded console tee + host fault guard + metadata.
+     * Installed before guest image/resource validation so fatal validation
+     * failures also have captured console output in the report. */
+    char crash_settings[1024];
+    {
+        char crash_sound_buf[16];
+        const char *crash_sound_desc =
+            host_sound_name(sound_mode, sound_letter, crash_sound_buf,
+                            sizeof crash_sound_buf);
+        const char *cv = getenv("SIMEARTH_VOLUME");
+        const char *cm = getenv("SIMEARTH_MUTE");
+        const char *cb = getenv("SIMEARTH_SAVE_BACKUPS");
+        snprintf(crash_settings, sizeof crash_settings,
+                 "scale=%s fullscreen=%d sound=%s enhance=%s\n"
+                 "volume=%s mute=%s save_backups=%s\n"
+                 "game_dir=%s\n"
+                 "prefs=%s data_dir=%s\n"
+                 "keymap=%s",
+                 host_scale_name(scale_mode), fullscreen, crash_sound_desc,
+                 enhance_final[0] ? enhance_final : "(none)",
+                 cv ? cv : "unset", cm ? cm : "unset", cb ? cb : "unset",
+                 game_dir,
+                 prefs_path[0] ? prefs_path : "(none)",
+                 data_dir_set ? data_dir : "(cwd)",
+                 keymap_path ? keymap_path : "(none)");
+    }
+    crash_report_configure(SIMEARTH_VERSION, crash_settings);
+    crash_report_install();
+
     CPU cpu;
     cpu_init(&cpu);
     g_cpu = &cpu;
-    if (cpu_alloc_mem(&cpu) != 0) return 1;
+    if (cpu_alloc_mem(&cpu) != 0) {
+        crash_report_handle_validation_failure("Failed to allocate guest memory");
+        crash_report_shutdown();
+        return 1;
+    }
     ensure_work_dir();
     sim_runtime_set_game_dir(game_dir);
     video_init();
-    if (sim_load_image(&cpu, exe_path) != 0) return 1;
-    if (sim_validate_resources() != 0) return 1;
+    if (sim_load_image(&cpu, exe_path) != 0) {
+        crash_report_handle_validation_failure("Failed to load SIMEARTH.EXE image");
+        crash_report_shutdown();
+        return 1;
+    }
+    if (sim_validate_resources() != 0) {
+        crash_report_handle_validation_failure("Game resource validation failed");
+        crash_report_shutdown();
+        return 1;
+    }
+    if (crash_report_test_requested("fatal_validation")) {
+        fprintf(stderr, "[RES] ERROR: synthetic fatal runtime validation failure\n");
+        fflush(stderr);
+        crash_report_handle_fatal("runtime-validation",
+                                  "Synthetic fatal runtime validation failure",
+                                  1);
+        crash_report_shutdown();
+        return 1;
+    }
     platform_ui_init();
     audio_init();
     enhancements_dispatch_audio_init(&cpu);
@@ -2987,31 +3063,52 @@ int main(int argc, char **argv)
     g_wall_start = host_ms();
     enhancements_checkpoint(&cpu, "boot");
     static jmp_buf exit_buf;
+    struct GuestRunCtx gctx;
+    memset(&gctx, 0, sizeof gctx);
+    gctx.cpu = &cpu;
+    gctx.exit_buf = &exit_buf;
     sim_set_exit_jmp(&exit_buf);
-    if (setjmp(exit_buf) == 0) {
-        fn_2A0EF(&cpu);
-        recomp_run_tail(&cpu);
-    } else {
-        printf("lifted program terminated via DOS exit code %d\n", g_sim_exit_code);
-    }
+    int host_fault = crash_report_run_guarded(guest_run_body, &gctx);
+    if (host_fault)
+        g_sim_exit_code = crash_report_fault_exit_code();
     enhancements_checkpoint(&cpu, "exit");
     g_done = 1;
     audio_shutdown();
 
-    printf("lifted entry returned (halted=%d AX=%04X SP=%04X)\n", cpu.halted, cpu.ax, cpu.sp);
-    video_snapshot(&cpu, "work/exit.bmp");
-    runtime_report(&cpu);
-    recomp_dump_misses("work/dispatch_misses.txt");
-    if (getenv("SIMEARTH_MEMDUMP")) {
-        FILE *mf = fopen("work/mem.bin", "wb");
-        if (mf) { fwrite(cpu.mem, 1, 0xA0000, mf); fclose(mf); }
+    if (host_fault) {
+        printf("lifted entry aborted by host fault: %s (%s) AX=%04X SP=%04X\n",
+               crash_report_fault_kind(), crash_report_fault_summary(),
+               cpu.ax, cpu.sp);
+    } else {
+        printf("lifted entry returned (halted=%d AX=%04X SP=%04X)\n",
+               cpu.halted, cpu.ax, cpu.sp);
+        video_snapshot(&cpu, "work/exit.bmp");
+        runtime_report(&cpu);
+        recomp_dump_misses("work/dispatch_misses.txt");
+        if (getenv("SIMEARTH_MEMDUMP")) {
+            FILE *mf = fopen("work/mem.bin", "wb");
+            if (mf) { fwrite(cpu.mem, 1, 0xA0000, mf); fclose(mf); }
+        }
     }
     fflush(stdout);
     sim_substitute_resources_cleanup();
+
+    int final_code = host_fault ? crash_report_fault_exit_code()
+                                : (g_sim_exit_code & 0xFF);
+    if (host_fault) {
+        final_code = crash_report_handle_host_fault();
+    } else if (g_sim_exit_code != 0) {
+        char ckind[64], csum[256];
+        crash_report_classify_guest_exit(g_sim_exit_code, ckind,
+                                         sizeof ckind, csum, sizeof csum);
+        final_code = crash_report_handle_fatal(ckind, csum,
+                                               g_sim_exit_code & 0xFF);
+    }
+    crash_report_shutdown();
     host_log_line("Lovelock %s exiting: code=%d\n", SIMEARTH_VERSION,
-                  g_sim_exit_code & 0xFF);
+                  final_code & 0xFF);
 #ifdef _WIN32
     timeEndPeriod(1);
 #endif
-    return g_sim_exit_code & 0xFF;
+    return final_code & 0xFF;
 }

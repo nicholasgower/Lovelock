@@ -56,6 +56,7 @@ py -3.14 tools\check_symbols.py --selftest
 py -3.14 tools\check_docs.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
+py -3.14 tools\crash_report_test.py
 py -3.14 tools\host_options_test.py
 py -3.14 tools\enhancements_test.py
 py -3.14 tools\playtest.py
@@ -289,7 +290,7 @@ the official release is on `nicholasgower/Lovelock`.
   optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
   (host master mute on focus loss, restores prior user mute on gain).
   Covered by `tools/runtime_selftest.c` additions (117 layer checks; suite
-  total is now 759 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
+  total is now 813 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
   `tools/host_options_test.py --window` (mute-focus real focus-switch
   saved=0/1 restore, guest-trace boot/Enter/summary); default and enabled
   smoke pass on both builds.
@@ -319,6 +320,25 @@ the official release is on `nicholasgower/Lovelock`.
   approximate (no exact analog/die timing, no OPL2 rhythm mode); `tools/audio_test.py`
   runs 19 live port/ISR/volume cases plus 88 deterministic offline checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
+- Crash reporting / error window (`docs/CRASH.md`): `src/recomp/crash_report.c/.h`
+  hosts guest execution inside a Win32 SEH `__try`/`__except` guard (MSVC) or
+  POSIX/CRT signal handlers with an alternate signal stack, tees stdout/stderr
+  into a bounded 64 KiB ring, and turns host faults, nonzero DOS termination,
+  guest R6000/R6001 errors and fatal runtime validation failures into
+  `work/crash_report.txt` (version/platform/settings/report metadata + recent
+  console output only; no game file bytes or save contents) plus a
+  self-contained error window (Win32 GDI or SDL2) with **Copy report**,
+  **Open GitHub Issue** (pre-filled title/compact console-tail body, full
+  report copied to clipboard, nothing auto-submitted) and **Close** actions.
+  Headless (`SIMEARTH_HEADLESS=1`) keeps console output/exit codes without
+  blocking on a GUI; clean `File -> Quit` exit 0 and watchdog exit 3 do not
+  trigger it. Test-only `SIMEARTH_CRASH_TEST` fault injection and
+  `tools/crash_report_test.py` cover synthetic host faults (segv/abort/fpe/ill),
+  recursion guard, R6000/R6001/guest-exit/fatal-validation reports and exit
+  behavior headlessly; injected `CrashReportHooks` in `runtime_selftest.c`
+  cover report formatting and Copy/Open GitHub callbacks (suite 813 checks).
+  Visible-window/clipboard/browser behavior has a manual checklist in
+  `docs/CRASH.md` (not agent-run).
 - Verification today: smoke passes 0 misses; audio_test 19 live + 88 offline
   checks pass; playtest 32/32 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
@@ -446,7 +466,7 @@ the official release is on `nicholasgower/Lovelock`.
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/MENU_SPEED.md`,
   `docs/ENHANCEMENTS.md`,
-  `docs/QOL.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
+  `docs/QOL.md`, `docs/CRASH.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
   `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
   is the initial first-look (some overlay questions there are superseded by
   ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
