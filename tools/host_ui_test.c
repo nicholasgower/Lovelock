@@ -448,11 +448,7 @@ static void test_restart_required_and_text_edit(void)
     const char *text = "guest-tracex";
     for (const char *p = text; *p; p++)
         host_ui_headless_char(&hb, (uint32_t)(unsigned char)*p);
-    fprintf(stderr, "DBG after chars: mode=%d open=%d len=%zu buf='%s'\n",
-            ui.mode, ui.open, ui.edit_len, ui.edit_buf);
     CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_BACKSPACE) & HOST_UI_EVENT_HANDLED);
-    fprintf(stderr, "DBG after backspace: len=%zu buf='%s'\n",
-            ui.edit_len, ui.edit_buf);
     CHECK(host_ui_headless_key(&hb, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
     CHECK(ui.mode == 0);
     CHECK(strcmp(ui.s[HOST_UI_SET_ENHANCE].text, "guest-trace") == 0);

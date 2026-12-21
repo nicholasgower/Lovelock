@@ -773,7 +773,7 @@ static int ui_commit_edit(HostUi *ui)
     size_t n = strlen(s);
     while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t')) s[--n] = '\0';
     if (id == HOST_UI_SET_ENHANCE && !*s) snprintf(tmp, sizeof tmp, "none");
-    else snprintf(tmp, sizeof tmp, "%s", s);
+    else memmove(tmp, s, n + 1);
     HostUiSettingState cand = ui->s[id];
     memset(cand.text, 0, sizeof cand.text);
     snprintf(cand.text, sizeof cand.text, "%s", tmp);
