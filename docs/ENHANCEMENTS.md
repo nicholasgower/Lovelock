@@ -31,7 +31,10 @@ Feature lists are comma/semicolon/space separated names; case is ignored and
 Precedence is **CLI > existing environment > host prefs > default off**.
 Invalid feature names or malformed specs fail with a clear message and exit
 code 2 **before** runtime/guest/guest-file init (no boot banner).  Host prefs
-remain separate from `SIMEARTH.CFG`; no game file is ever modified.
+remain separate from `SIMEARTH.CFG`; no game file is ever modified.  The F9
+settings overlay (`docs/OVERLAY.md`) exposes `enhance` among all host options;
+changing it persists to prefs and is restart-required (configured on the next
+launch/confirmed Restart game).
 
 Telemetry/logging:
 

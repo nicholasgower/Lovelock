@@ -9,12 +9,14 @@ This document itself does **not** change runtime behavior or generated code.
 
 Related docs: [ANATOMY.md](ANATOMY.md) (memory layout, startup, overlay format,
 interrupt/port surface), [LIFT.md](LIFT.md) (lift driver, dispatch misses,
-computed-ret), [IRQ.md](IRQ.md) (virtual IVT/BDA, INT 08h/09h, mouse, IRQ
+computed-ret), [DEBUGGING.md](DEBUGGING.md) (dispatch-miss/stack-corruption
+diagnostics), [IRQ.md](IRQ.md) (virtual IVT/BDA, INT 08h/09h, mouse, IRQ
 frames), [AUDIO.md](AUDIO.md) (sound modes, probes, ISRs, synthesis),
 [VIDEO.md](VIDEO.md) (display modes and video HAL), [TESTING.md](TESTING.md)
 and [PLAYTEST.md](PLAYTEST.md) (verified flows and promoted seeds),
-[CONFORMANCE.md](CONFORMANCE.md), [STATUS.md](STATUS.md),
-[ROADMAP.md](ROADMAP.md) Phase 6.1.
+[DEBUGGING.md](DEBUGGING.md) (guest stack model, long-run crash diagnosis and
+stack-safe override patterns), [CONFORMANCE.md](CONFORMANCE.md),
+[STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) Phase 6.1.
 
 Validate the catalog against a fresh lift with:
 
@@ -433,13 +435,17 @@ always due and bypasses the host idle-throttle sleeps, running the loop at
 host speed on the main thread.  The original 18.2 Hz game timer and guest
 audio/input timing are unchanged.  Playtest `menu_titles` asserts the
 rendered Speed menu row order is Uncapped, Ultra Fast, Fast, Moderate,
-Slow, Pause.
+Slow, Pause; `uncapped_long_run` runs past 5 billion simulated years and
+asserts the periodic SIM.OVL cell-chain recursion `ovl27_2F5D0 ->
+ovl27_2FA98 -> ovl27_2FE6E` no longer overflows the guest stack (host
+iterative override in `stack_safe_fe6e_enter`, `[STACK]` main-stack headroom
+report; details in [MENU_SPEED.md](MENU_SPEED.md)).
 
 **Open questions:** core simulation rules (planet tick, climate/biology/
 civilization update functions), exact scenario-arm-to-scenario mapping, and
 much of the in-memory planet/UI state layout are not yet mapped.  The save
 parameter block and load-time mirrors are covered in section 2.11.
-SIM.OVL/MAP.OVL/GLOBE.OVL contain 310 lifted overlay functions; only verified
+SIM.OVL/MAP.OVL/GLOBE.OVL contain 311 lifted overlay functions; only verified
 entry points above are curated.  Candidate follow-up after a deterministic
 seeded New-Planet scenario is available: trace one simulation tick and
 document the call tree and state globals in `docs/GUEST_ABI.md`.

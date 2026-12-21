@@ -61,8 +61,12 @@ py -3.14 tools/lift_simearth.py
 py -3.14 tools\check_symbols.py
 py -3.14 tools\check_symbols.py --selftest
 py -3.14 tools\check_docs.py
+py -3.14 tools\crash_triage.py --selftest
+py -3.14 tools\debug_run.py --selftest
+py -3.14 tools\inspect_miss.py --selftest
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
+py -3.14 tools\crash_report_test.py
 py -3.14 tools\host_options_test.py
 py -3.14 tools\enhancements_test.py
 py -3.14 tools\playtest.py
@@ -71,6 +75,7 @@ py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
+py -3.14 tools\file_dialog_test.py
 py -3.14 tools\conformance.py run --scenario all --check
 .\build\Lovelock.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
@@ -99,7 +104,7 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 32 scenarios
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 34 scenarios
 pass in ~100 s with 8 workers on this 16-core/24-thread host (337 s sequential
 for the original 15); `--only name1,name2 --verbose` runs a subset.
 
@@ -152,7 +157,7 @@ with a clear message when `--exe`/`--skip-lift` has no generated metadata),
 runs `tools/check_docs.py`, builds Release, audits, smoke-tests, and optionally
 runs full headless tests (save-format selftest, lift tables, video/runtime
 selftests, enhancements, host options headless, save backup, audio, mode,
-error/config, 32-scenario playtest, 5-scenario headless conformance `--check`
+error/config, 34-scenario playtest, 5-scenario headless conformance `--check`
 with the 98% scanline-aligned static-chrome gate), optional desktop tests
 (real-window smokes) and packaging; logs go to `work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
@@ -161,9 +166,12 @@ tracked tree and forbidden entries, never overwrites without `--force`).
 `scripts/package_builder.py` builds the RecompLauncher-ready Windows zip and
 Linux tarball/AppImage from pinned Python/Zig/SDL2 tools plus the project
 bootstrap (`src/setup/lovelock_setup.c`) and runtime/lift sources, with no
-lifted code or game files; `tools/builder_test.py` verifies a staged release
-against a lowercase SimEarth dump (accepted and normalized to uppercase on
-copy), keeps-copy rebuild, `wrong-input`, already-built and headless play;
+lifted code or game files.  It prunes Python to the lifter stdlib closure,
+keeps only the target's Zig headers/libs and builds stripped bootstraps
+(issue #6; sizes and Rust/Zig/compiler decision in `docs/SIZE.md`);
+`tools/builder_test.py` verifies a staged release against a lowercase SimEarth
+dump (accepted and normalized to uppercase on copy), keeps-copy rebuild,
+`wrong-input`, already-built, post-build scratch cleanup and headless play;
 `tools/check_recomplauncher.py` validates `recomplauncher.json` against the
 RecompLauncher schema.  Hosted CI (`repo-hygiene.yml`) runs game-free
 syntax/lift-table/video/runtime selftests, bootstrap C compile, manifest
@@ -189,18 +197,25 @@ the official release is on `nicholasgower/Lovelock`.
   lowercase DOS dumps.  `recomplauncher.json` supplies Easy Setup/settings/
   saves/folders/actions and is copied into every release archive
   (`Lovelock-v0.4.1-{Windows-x64.zip,Linux-x64.tar.gz,Linux-x64.AppImage}`)
-  plus source zip; Linux archives include a static musl SDL2 bundle.  README
-  carries the RecompLauncher badge.  Verified Windows stage and Linux
-  tarball/AppImage with lowercase dump on ext4 via `tools/builder_test.py`
-  (23 checks each; Windows stage, tarball, unpacked AppImage).
-- Lifts resident + overlay code: 1,564 functions (1,254 resident + 310
+  plus source zip; Linux archives include a static musl SDL2 bundle.  Release
+  payloads are trimmed to the lifter Python stdlib closure and the two target
+  Zig header/libc sets, bootstrap/player builds use `-s`, and `--prepare`
+  removes build-only `src/.cache/tmp/lift_report` and PDB scratch after
+  `ready.json` (Windows zip 117->75.7 MB, Linux tar.gz 139->75.2 MB, AppImage
+  107->68.7 MB, post-build data dir 246->11.2 MB; decision report in
+  `docs/SIZE.md`).  README carries the RecompLauncher badge.  Verified Windows
+  stage and Linux tarball/AppImage with lowercase dump on ext4 via
+  `tools/builder_test.py` (35 checks each; Windows stage, tarball, unpacked
+  AppImage; includes cleanup assertions).
+- Lifts resident + overlay code: 1,565 functions (1,254 resident + 311
   overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 3
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`
   (including Sound Mode C/T ISRs `23388`/`234D0`, Save As helper `26212`,
   Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, `0524C` scenario/setup UI
   reset reached via the old `far_048D_097C` dynamic stub, simulation tick
-  helper `03F10` and disaster-palette helper `238F4`).
+  helper `03F10`, disaster-palette helper `238F4` and the Globe scroll
+  fallthrough `2C8A0` (`ovl05_2C8A0`).
 - Semantic catalog/save-chunk classification: `analysis/semantic_symbols.toml`
   curates 114 functions (70 resident + 44 overlay) + 79 data/global entries +
   22 host hook points across 11 modules (193 emitted symbols). `.pla` chunks
@@ -271,6 +286,18 @@ the official release is on `nicholasgower/Lovelock`.
   `docs/MENU_SPEED.md` (summary in `docs/MODULES.md`); `menu_titles` asserts
   the rendered top-to-bottom Speed row order and `speed_dates` verifies ~2x
   title-clock delta.
+- **Uncapped long-run stack-overflow fix (issue #1):** at ~5 billion simulated
+  years the periodic SIM.OVL cell-chain scan `ovl27_2F5D0 -> ovl27_2FA98 ->
+  recursive ovl27_2FE6E` exceeded the ~4.8 KB guest stack (`DS:B652=0xD340`)
+  and aborted with CRT R6000/DOS 255.  `runtime16.c` `stack_safe_fe6e_enter()`
+  now intercepts `ovl27_2FE6E` at `recomp_enter` (exact synthetic-call shape)
+  and executes the same entry traversal and post-order chunk-1 elevation merge
+  iteratively with a fixed 8192-frame host array, leaving generated C and
+  caller stack semantics unchanged; `runtime_report` adds
+  `[STACK] main_ss_min_sp=... limit=... headroom=...`.  Playtest
+  `uncapped_long_run` runs 90 s past 5B years and asserts no R6000/R6001,
+  headroom >= 256 (observed 3501), 0 misses and clean watchdog exit; pre-fix
+  it fails at ~40-47 s with negative headroom (`SP` below `D340`).
 - Host-only QOL (`docs/QOL.md`, `tools/host_options_test.py`): separate
   generated-on-first-run host prefs file (`SIMEARTH_PREFS`/`--prefs`, never
   `SIMEARTH.CFG` or game dir; missing resolved file gets a default commented
@@ -282,6 +309,41 @@ the official release is on `nicholasgower/Lovelock`.
   input is layout-aware (physical scan + Unicode->CP437 text, deferred Alt)
   with optional `--keymap`/`SIMEARTH_KEYMAP`/prefs host key remapping.  Default
   behavior remains the authentic 2x/1x windowed path.
+- **In-game settings overlay / hard restart (issue #4, `docs/OVERLAY.md`):**
+  host-owned `src/recomp/host_ui.c/.h` draws a dependency-free overlay using
+  embedded BIOS 8x8 glyphs over the presented RGB frame (guest framebuffer/
+  BMP/PCX snapshots untouched), captures keyboard/mouse input while open,
+  pauses guest input, releases held keys/buttons on open, and shows the OS
+  arrow cursor (blank cursor restored on close).  `F9` toggles it on Win32 GDI
+  and SDL2 (verified guest hotkey lookup `DS:9643` contains no F9 `0x43`).
+  All 11 configurable options are rows: hot-swappable `scale`, `fullscreen`,
+  `volume`, `mute`, `save_backups` (live apply callbacks reusing existing
+  resize/fullscreen/audio-master/env paths) and restart-required `sound`,
+  `substitute_resources`, `enhance`, `game_dir`, `exe`, `keymap`;
+  `--help`/`--version` meta and `--prefs`/`--data-dir` launch context are
+  excluded.  New host prefs keys `substitute_resources` (CLI > env > prefs >
+  default off) and `exe` (CLI > prefs > auto) join the existing prefs file;
+  edits persist through `host_prefs_update_file()` preserving comments/blank
+  lines/unrelated keys/duplicates; CLI/env-sourced rows show `[CLI]`/`[ENV]`
+  and refuse edits (precedence unchanged); restart-required rows mark
+  `[restart]`/`restart needed`.  **Restart game…** opens a confirmation modal
+  (default Cancel, warns unsaved progress is lost); confirming sets the
+  restart request, exits via the normal clean guest-termination cleanup path,
+  restores the four exported `SIMEARTH_*` env vars to their pre-start values
+  and the original startup cwd, clears one-shot `SIMEARTH_UI_SCRIPT`, and
+  self-relaunches the native exe with original `argv`/inherited std handles
+  (`_spawnv(_P_NOWAIT)` / `fork`+`execv`), so `--data-dir`, prefs, logs,
+  `work/` and RecompLauncher args survive; parent exits 0 (spawn failure logs
+  error and exits 2).  `tools/host_ui_test.py` runs 343 game-free C checks
+  (`tools/host_ui_test.c` + host_ui.c: classification/source locks/prefs
+  writer/headless 640x350+320x200 renderer/keyboard+mouse state machine/restart
+  decision) and 12 headless boot cases on MSVC Win32 GDI and MSYS2 gcc SDL2
+  builds (help, default unchanged, new prefs keys/errors, F9 open/close,
+  comments-preserving hot persistence + live apply, CLI lock, restart-required
+  persistence, text edit, restart cancel, confirmed `--data-dir` self-relaunch
+  with two boots/child prefs/logs/work and parent exit 0).  `SIMEARTH_UI_SCRIPT`
+  is the test-only scripted headless overlay backend; real-window manual
+  checklist is in `docs/OVERLAY.md`.
 - Opt-in enhancement/hook layer (`docs/ENHANCEMENTS.md`): host-owned
   `src/recomp/enhancements.c/.h` with named typed hooks at DOS/file, BIOS/
   video/mode/present, input/keyboard/mouse/INT33/16/focus, audio init/port/
@@ -296,7 +358,7 @@ the official release is on `nicholasgower/Lovelock`.
   optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
   (host master mute on focus loss, restores prior user mute on gain).
   Covered by `tools/runtime_selftest.c` additions (117 layer checks; suite
-  total is now 759 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
+  total is now 813 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
   `tools/host_options_test.py --window` (mute-focus real focus-switch
   saved=0/1 restore, guest-trace boot/Enter/summary); default and enabled
   smoke pass on both builds.
@@ -326,10 +388,30 @@ the official release is on `nicholasgower/Lovelock`.
   approximate (no exact analog/die timing, no OPL2 rhythm mode); `tools/audio_test.py`
   runs 19 live port/ISR/volume cases plus 88 deterministic offline checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
+- Crash reporting / error window (`docs/CRASH.md`): `src/recomp/crash_report.c/.h`
+  hosts guest execution inside a Win32 SEH `__try`/`__except` guard (MSVC) or
+  POSIX/CRT signal handlers with an alternate signal stack, tees stdout/stderr
+  into a bounded 64 KiB ring, and turns host faults, nonzero DOS termination,
+  guest R6000/R6001 errors and fatal runtime validation failures into
+  `work/crash_report.txt` (version/platform/settings/report metadata + recent
+  console output only; no game file bytes or save contents) plus a
+  self-contained error window (Win32 GDI or SDL2) with **Copy report**,
+  **Open GitHub Issue** (pre-filled title/compact console-tail body, full
+  report copied to clipboard, nothing auto-submitted) and **Close** actions.
+  Headless (`SIMEARTH_HEADLESS=1`) keeps console output/exit codes without
+  blocking on a GUI; clean `File -> Quit` exit 0 and watchdog exit 3 do not
+  trigger it. Test-only `SIMEARTH_CRASH_TEST` fault injection and
+  `tools/crash_report_test.py` cover synthetic host faults (segv/abort/fpe/ill),
+  recursion guard, R6000/R6001/guest-exit/fatal-validation reports and exit
+  behavior headlessly; injected `CrashReportHooks` in `runtime_selftest.c`
+  cover report formatting and Copy/Open GitHub callbacks (suite 813 checks).
+  Visible-window/clipboard/browser behavior has a manual checklist in
+  `docs/CRASH.md` (not agent-run).
 - Verification today: smoke passes 0 misses; audio_test 19 live + 88 offline
-  checks pass; playtest 32/32 scenarios pass ~100-116 s with 8 workers (new-game,
+  checks pass; playtest 33/34 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
-  map paint, Air Sample, keyboard/INT09 async, clean quit); conformance all 5
+  uncapped 5-billion-year stack-overflow regression, map paint, Air Sample,
+  keyboard/INT09 async, clean quit); conformance all 5
   scenarios have `issues=none`, pass the 98% scanline-aligned `--check`
   static-chrome gate (aligned 99.85-99.95%, raw exact 97.59-98.33%) and the
   Mars save differential/determinism checks (whole-frame exact ~71.4-97.9%
@@ -451,9 +533,10 @@ the official release is on `nicholasgower/Lovelock`.
   units/flag semantics and deeper climate/biology/civ layouts remain open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
+  `docs/DEBUGGING.md` (dispatch-miss/stack-corruption diagnostics),
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/MENU_SPEED.md`,
   `docs/ENHANCEMENTS.md`,
-  `docs/QOL.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
+  `docs/QOL.md`, `docs/CRASH.md`, `docs/OVERLAY.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
   `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
   is the initial first-look (some overlay questions there are superseded by
   ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.

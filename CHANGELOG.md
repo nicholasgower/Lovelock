@@ -1,5 +1,60 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
+  tools with game-free `--selftest` modes and hosted-CI coverage:
+  `tools/debug_run.py` (isolated `work/debug/<name>/run` repro runner with
+  scrubbed env, forced headless/trace/watchdog and `artifacts.json`),
+  `tools/crash_triage.py` (read-only log/report/miss summary classifying guest
+  stack overflow vs host fault, candidate vs cascade misses, stack/IRQ/trace
+  signals and bounded output) and `tools/inspect_miss.py` (read-only overlay/
+  resident target lookup, bytes, Capstone/raw decode, seed/generated status and
+  bogus/zero/data/candidate verdict).  CI runs all three `--selftest` modes;
+  `scripts/verify_release.ps1 --full-tests` also includes them.
+
+- **Crash reporting / error window (`docs/CRASH.md`):** guest execution is
+  hosted inside a dedicated crash boundary (`src/recomp/crash_report.c/.h`)
+  using Win32 SEH `__try`/`__except` on MSVC and POSIX/CRT signal handlers with
+  an alternate signal stack elsewhere. A bounded 64 KiB stdout/stderr tee
+  captures console output; host faults, nonzero DOS termination, guest
+  R6000/R6001 runtime errors and fatal runtime validation failures write
+  `work/crash_report.txt` (version/platform/settings/report metadata and
+  recent console output only; never game file bytes or save contents) and open
+  a self-contained error window with **Copy report**, **Open GitHub Issue**
+  (pre-filled issue title/compact console tail; full report copied to the
+  clipboard; nothing auto-submitted) and **Close** actions. Headless
+  `SIMEARTH_HEADLESS=1` keeps console output/exit codes without blocking on a
+  GUI, and clean `File -> Quit` exit 0 does not trigger it. Added the test-only
+  `SIMEARTH_CRASH_TEST` fault-injection hook, `tools/crash_report_test.py`
+  (12 headless cases), crash-report format/action/recursion checks in
+  `tools/runtime_selftest.c` (813 checks), and a manual real-window checklist
+  in `docs/CRASH.md`.
+
+### Fixed
+
+- **Globe scroll crash (issue #2):** rapidly dragging inside the Globe window
+  could hit the unlifted `ovl05_2C8A0` fallthrough at the end of `ovl05_2C6A9`,
+  skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
+  reported `R6000` stack overflow / `R6001` null pointer assignment with
+  cascading garbage dispatch misses.  Promoted `5 2C8A0` in
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 34 parallel scenarios
+  with a `globe_scroll` regression covering the rapid-drag path.
+
+### Changed
+
+- **Smaller portable download and data folder (issue #6):** the bundled
+  Python is pruned to the lifter's stdlib closure, Zig keeps only the
+  Windows/Linux target headers and libc/libraries, and bootstrap/player builds
+  are stripped (`-s`).  `--prepare` now removes build-only `src/.cache/tmp`,
+  `lift_report.txt` and PDB scratch after writing `ready.json`, keeping the
+  built program, game copy and kept-copy rebuild behavior.  Measured:
+  Windows zip 117.1 -> 75.7 MB, Linux tar.gz 139.3 -> 75.2 MB, AppImage
+  107.3 -> 68.7 MB, post-build Windows data directory 246 -> 11.2 MB.
+  Details and the Rust/Zig/compiler-requirement audit are in `docs/SIZE.md`.
+
 ## 0.4.1 — 2026-12-20
 
 ### Fixed
@@ -18,6 +73,17 @@
   installer's `Sound Mode: I` to AdLib/OPL2 `A` in an in-memory config copy,
   without modifying `SIMEARTH.CFG`; `--sound`/`SIMEARTH_SOUND`/prefs `sound`
   select `config`, `adlib`, `sb`, `pc`, `covox`, `tandy`, or `none`.
+- **Uncapped long-run stack overflow (issue #1):** long simulations reaching
+  ~5 billion years previously let the periodic SIM.OVL cell chain scan
+  (`ovl27_2F5D0 -> ovl27_2FA98 -> recursive ovl27_2FE6E`) exhaust the guest
+  stack and abort with CRT R6000 / DOS exit 255.  The runtime now intercepts
+  `ovl27_2FE6E` and executes the same traversal and post-order chunk-1
+  elevation merge iteratively on a bounded host frame stack, preserving
+  Uncapped behavior and generated C; `runtime_report` also reports
+  `[STACK] main_ss_min_sp=... limit=... headroom=...`.  New headless playtest
+  `uncapped_long_run` runs past 5 billion simulated years and asserts no
+  R6000/R6001, bounded guest stack headroom, zero dispatch misses and clean
+  watchdog shutdown.
 - **Scenario UI reset dispatch miss:** promoted the previously unresolved
   `far_048D_097C` target (`0524C`) into the lift, removing the intermittent
   missed UI reset call during scenario/new-world transitions.
@@ -228,7 +294,7 @@
   trampoline checks.  `map_paint` (Edit canvas + terrain Rock brush drag
   stroke) and `air_sample` (Graphs -> Air Sample paused/no-game open/close)
   playtests pass with no misses/stack overflow.
-- **Playtest coverage and parallel runner:** `tools/playtest.py` now has 32
+- **Playtest coverage and parallel runner:** `tools/playtest.py` now has 33
   parallel scenarios (default `--jobs min(8, cpu_count//2)`, `--jobs 1`
   sequential), all passing in ~100 s with 8 workers: New Planet/setup,
   copy-protection, all 8 scenario planets, Experimental/Average/Hard/Easy

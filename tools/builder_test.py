@@ -7,6 +7,7 @@ Lovelock and payload/) and a user-supplied SimEarth DOS folder.  Verifies:
   * a lowercase-only SimEarth dump is accepted and copied as uppercase;
   * --prepare builds under a data path containing spaces;
   * a second --prepare prints "progress 1 Already built";
+  * build-only scratch/cache/PDB output is removed after prepare and rebuild;
   * a missing required file reports "wrong-input game ...";
   * --play starts the built program headlessly and writes only under data.
 
@@ -101,6 +102,17 @@ def main() -> int:
     ok(all(n == n.upper() for n in game_names), "copied game files normalised to uppercase",
        str(sorted(game_names)))
 
+    def check_build_cleaned(label: str) -> None:
+        bdir = data / "build"
+        for name in ("src", ".cache", "tmp", "lift_report.txt"):
+            ok(not (bdir / name).exists(), f"{label}: scratch {name} removed")
+        pdbs = list(bdir.rglob("*.pdb"))
+        ok(not pdbs, f"{label}: no pdb files left", str(pdbs[:3]))
+        total = sum(p.stat().st_size for p in bdir.rglob("*") if p.is_file())
+        ok(total < 64 * 1024 * 1024, f"{label}: build dir compact", f"{total} bytes")
+
+    check_build_cleaned("fresh prepare")
+
     r = run([exe, "--prepare", f"--game={lower}", f"--data={data}"])
     ok(r.returncode == 0 and "progress 1 Already built" in r.stdout,
        "already built", r.stdout[-1000:])
@@ -111,6 +123,7 @@ def main() -> int:
     r = run([exe, "--prepare", f"--data={data}"])
     ok(r.returncode == 0 and "progress 1 Built Lovelock" in r.stdout,
        "kept-copy rebuild", r.stdout[-1500:])
+    check_build_cleaned("kept-copy rebuild")
 
     bad_game = work / "missing game"
     bad_data = work / "missing data"

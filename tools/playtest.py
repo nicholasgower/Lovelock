@@ -1238,6 +1238,64 @@ def scenario_window_globe(args, verbose):
     return c, run
 
 
+def scenario_globe_scroll(args, verbose):
+    """Issue #2 regression: rapidly drag inside the open Globe window.
+
+    The unlifted ovl05_2C8A0 fallthrough at the end of ovl05_2C6A9 used to
+    miss dispatch, skip its pop bp/retf epilogue, corrupt BP/SP and end in
+    guest R6000 stack overflow + R6001 null pointer assignment with
+    cascading garbage dispatch misses."""
+    name = "globe_scroll"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = new_world_flow_mouse(pause_ms=None)
+    mouse.extend(click_events(13000, 583, 306))
+    t = 14200
+    mouse.append(f"{t}:330:140:0")
+    t += 50
+    mouse.append(f"{t}:330:140:1")
+    t += 50
+    for i in range(300):
+        x = 275 + (i * 17) % 109
+        y = 118 + (i * 11) % 52
+        mouse.append(f"{t}:{x}:{y}:1")
+        t += 15
+    mouse.append(f"{t}:330:140:0")
+    snaps = snaps_script([(14100, "pre"), (16000, "drag")])
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 22,
+                       args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    c.need(run.has_input("mouse 583,306 buttons=1"),
+           "Globe button click not delivered")
+    c.need("mouse 330,140 buttons=1" in run.text or
+           "buttons=1 at 1" in run.text,
+           "rapid Globe drag input not delivered")
+    c.need("run-time error" not in run.text and
+           "R6000" not in run.text and "R6001" not in run.text and
+           "null pointer assignment" not in run.text and
+           "stack overflow" not in run.text,
+           "guest stack overflow or null pointer error during Globe drag")
+    c.need("0 missed this run" in run.text,
+           "dispatch miss report was not zero")
+    c.need(not re.search(r"\[disp\]\s+(?:ovl\d+\s+)?MISS", run.text),
+           "unexplained dispatch miss during Globe drag")
+    irq = parse_irq_summary(run)
+    c.need(irq is not None, "missing [IRQ] summary")
+    if irq is not None:
+        c.need(irq["unbalanced"] == 0,
+               f"guest interrupt stack imbalance ({irq['unbalanced']})")
+    pre = run.snap("pre")
+    drag = run.snap("drag")
+    c.need(pre is not None and drag is not None,
+           "missing globe_scroll snapshots")
+    if pre is not None and drag is not None:
+        d_drag = diff_pixels(pre, drag, (0, 60, 640, 350))
+        c.note(f"Globe drag frame diff={d_drag}")
+        c.need(d_drag > 1000,
+               f"Globe drag had no visible effect (diff {d_drag})")
+    return c, run
+
+
 def scenario_keyboard_events(args, verbose):
     name = "keyboard_events"
     key_list = [
@@ -4043,6 +4101,54 @@ def scenario_long_simulation(args, verbose):
     return c, run
 
 
+def scenario_uncapped_long_run(args, verbose):
+    """Run a random world at Uncapped speed past the ~5 billion simulated-year
+    regime where the SIM.OVL recursive cell-chain scan (ovl27_2FE6E) used to
+    exhaust the guest stack (CRT R6000 stack overflow).  Assert no R6000/R6001,
+    bounded guest main-stack usage, no new dispatch misses, and clean shutdown."""
+    name = "uncapped_long_run"
+    keys = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    keys += [(ms, KEY_ENTER) for ms in range(20000, 90000, 500)]
+    mouse = new_world_flow_mouse(pause_ms=None)
+    mouse.extend(slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["uncapped"]))
+    mouse.append("13900:600:340:0")
+    snaps = snaps_script([(12000, "base"), (40000, "mid"), (85000, "late")])
+    run = run_scenario(name, keys_script(keys), mouse_script(mouse), snaps, 90,
+                       args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    c.need("[HOST] speed=uncapped" in run.text,
+           "Uncapped speed was not engaged")
+    c.need("R6000" not in run.text and "R6001" not in run.text,
+           "guest CRT reported R6000/R6001")
+    c.need("lifted program terminated via DOS exit code" not in run.text,
+           "guest terminated abnormally instead of watchdog shutdown")
+    irq = parse_irq_summary(run)
+    c.need(irq is not None, "missing [IRQ] summary")
+    if irq is not None:
+        c.need(irq["unbalanced"] == 0,
+               "guest IRQ handler left stack unbalanced")
+    m = re.search(r"\[STACK\] main_ss_min_sp=([0-9A-F]{4}) "
+                  r"limit=([0-9A-F]{4}) headroom=(-?\d+)", run.text)
+    c.need(m is not None, "missing [STACK] summary")
+    if m is not None:
+        min_sp = int(m.group(1), 16)
+        limit = int(m.group(2), 16)
+        headroom = int(m.group(3))
+        c.note(f"guest main stack min SP={min_sp:04X} limit={limit:04X} "
+               f"headroom={headroom}")
+        c.need(headroom >= 256,
+               f"guest main stack headroom too small ({headroom} bytes)")
+    late = run.snap("late")
+    c.need(late is not None, "missing late snapshot")
+    if late is not None:
+        year = read_title_year(late)
+        c.note(f"late title year OCR: {year}")
+        c.need(year is not None and year >= 5_000_000_000,
+               f"did not reach 5-billion-year failure regime (year {year})")
+    return c, run
+
+
 def scenario_energy_controls(args, verbose):
     """Exercise the Civilization Model vertical slider as an OMEGA-spending
     control: each click moves the slider thumb and deducts 30 energy from the
@@ -4116,7 +4222,8 @@ def scenario_energy_controls(args, verbose):
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     for frag in ("mouse 150,70 buttons=1", "mouse 292,61 buttons=1",
-                 "mouse 400,56 buttons=1", "mouse 495,107 buttons=1",
+                 f"mouse {SPEED_ITEMS['moderate'][0]},{SPEED_ITEMS['moderate'][1]} buttons=1",
+                 "mouse 495,107 buttons=1",
                  "mouse 395,90 buttons=1", "mouse 370,90 buttons=1",
                  "mouse 450,90 buttons=1", "mouse 573,135 buttons=1"):
         c.need(run.has_input(frag),
@@ -4513,6 +4620,7 @@ SCENARIOS = {
     "right_buttons": scenario_right_buttons,
     "menu_titles": scenario_menu_titles,
     "window_globe": scenario_window_globe,
+    "globe_scroll": scenario_globe_scroll,
     "keyboard_events": scenario_keyboard_events,
     "int09_async": scenario_int09_async,
     "file_actions": scenario_file_actions,
@@ -4537,6 +4645,7 @@ SCENARIOS = {
     "air_sample": scenario_air_sample,
     "write_error_paths": scenario_write_error_paths,
     "long_simulation": scenario_long_simulation,
+    "uncapped_long_run": scenario_uncapped_long_run,
     "energy_controls": scenario_energy_controls,
     "climate_layers": scenario_climate_layers,
 }

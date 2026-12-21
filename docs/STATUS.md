@@ -6,7 +6,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 
 ## Delivered and verified
 
-- **Lift:** 1,564 lifted functions (1,254 resident + 310 overlay), 21 chunks,
+- **Lift:** 1,565 lifted functions (1,254 resident + 311 overlay), 21 chunks,
   78 overlay thunks overridden, 0 lift errors, 3 unresolved dynamic far stubs
   (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`
   (includes `26212`/`2444:1DD2` from Save As OVERWRITE No,
@@ -21,7 +21,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (32-scenario parallel playtest suite, all passing in
+- **UI / gameplay flows (34-scenario parallel playtest suite, all passing in
   ~100 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
@@ -56,10 +56,13 @@ showed the "no-op" left controls are expected on the no-game screen).
   OMEGA OCR, Civilized-timescale Stone/Bronze/Iron Age city + Biome Factory +
   Mammal placement rows, Geologic timescale rejection banner and Technology
   insufficient-energy modal on the Edit canvas (`map_paint`), Graphs -> Air
-  Sample open/stable/close in paused and no-game states (`air_sample`), and a
+  Sample open/stable/close in paused and no-game states (`air_sample`), a
   42 s simulation run that dismisses evolution notice modals with Enter and
   verifies post-dismissal progression with OCR'd title years
-  (`long_simulation`).  Readout clicks do not edit energy (Edit-layout no-op;
+  (`long_simulation`), and a 90 s Uncapped run past 5 billion simulated years
+  that asserts the SIM.OVL recursive cell scan no longer overflows the guest
+  stack (`uncapped_long_run`, R6000/R6001 absent, `[STACK]` headroom >= 256,
+  no dispatch misses, clean watchdog exit).  Readout clicks do not edit energy (Edit-layout no-op;
   map-view left-panel click switches layout only); no undo/erase toolbar is
   exposed in the Edit UI.  Map/edit painting previously hit a host stack
   overflow (`0xC00000FD`); fixed by a host tail-jump trampoline in the lift
@@ -107,6 +110,10 @@ showed the "no-op" left controls are expected on the no-game screen).
   `lcegaIA`/`monoIA`/`tdygaIA`, T/2 abort at the font loader, mono/Hercules stay
   blank with known missing-resource warnings.  Details and non-authentic
   fallback limits in `docs/VIDEO.md`.
+- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 53/53
+  headless + 58/58 `--window` on both builds; `tools/host_ui_test.py`
+  343 game-free C checks + 12 headless boot cases per build for the F9 settings
+  overlay and confirmed self-relaunch Restart game (`docs/OVERLAY.md`).
 - **Audio:** Sound Mode I internal PC speaker is synthesized (winmm on Windows,
   SDL2 callback on non-Windows SDL2 builds, silent stub without SDL2) with
   ultrasonic PIT frequencies rendered as silence (no clamped 16 kHz rest
@@ -158,7 +165,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `mute-focus` (`saved=0/1`) and `guest-trace` (`qol`).  WSLg Xwayland has no
   WM/X input focus (synthetic FocusIn/FocusOut) and F11/`--fullscreen` drops
   the X connection, which is a WSLg/SDL no-WM limitation covered on Windows.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (32 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py` (34 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
@@ -239,7 +246,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   apart from cursor/year-digit overlays and the one-row dosbox-automation
   Staging text baseline, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
-  (114 of 1,564 lifted functions + 79 data/global entries + 22 host hooks in 11
+  (114 of 1,565 lifted functions + 79 data/global entries + 22 host hooks in 11
   modules); save/load/snapshot functions, `.pla` header/table anchors, planet
   parameter block (`3B2D:FF97`), chunks 63..83 mirror transforms, 128x64
   primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16 map-layer

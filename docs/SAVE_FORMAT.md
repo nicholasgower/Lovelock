@@ -86,6 +86,24 @@ image) contains the dialogs and chunk loops; these entries are now curated in
   resolve only to the process cwd basename; read-only game resources may fall
   back to `SIMEARTH_DIR`, but user saves never touch the original game
   directory.  Observe `[DOS] create/open/write/delete` under `SIMEARTH_TRACE=1`.
+- **Host native file dialog adapter (interactive runs):** instead of the
+  in-game DOS file-list picker, `src/recomp/file_dialog.c` opens the host OS
+  Save/Open dialog for File -> Save Planet, Save As and Load Planet (Windows
+  common dialogs; Linux zenity/kdialog with guest-picker fallback).  The
+  guest still serializes the exact table/header through INT 21h using a
+  synthetic alias (`LVLKSnnn.PLA` / `LVLKLnnn.PLA`) mapped by the DOS file
+  layer to the host-chosen path; overwrite is confirmed by the host dialog and
+  the guest goes straight to create (no duplicate guest OVERWRITE modal);
+  backup creation uses the mapped host destination; Cancel returns cleanly;
+  error paths still use the guest error modal.  Headless runs keep the guest
+  picker unless `SIMEARTH_FILE_DIALOG_SCRIPT` supplies a fake choice (see
+  `docs/QOL.md`).  The synthetic alias appears in guest DOS traces; the real
+  destination appears in `[DIALOG]` and `[DOS] dialog`/backup lines.  Saved
+  files remain standard 40,987-byte `.pla` files regardless of destination;
+  on the host-dialog path the guest create path maps to a truncating `wb+`
+  open (so overwriting a longer pre-existing file does not leave trailing
+  bytes), while the original guest-picker overwrite path still opens mode 2
+  (`r+b`) as described below.  PCX Snapshot remains on the guest dialog.
 - An existing file is opened for read/write (`mode=2`, host `"r+b"`), not
   deleted; observed Save As OVERWRITE Yes replaces the 40,987 bytes in place.
   The host runtime does not call `ftruncate` on that path, so external tools

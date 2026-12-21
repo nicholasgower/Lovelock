@@ -47,13 +47,21 @@ Win32/SDL2 keyboard text + physical scan translation, optional host key
 remapping (`--keymap FILE`/`SIMEARTH_KEYMAP`/prefs `keymap`), and a separate
 host prefs file plus forwarded `--volume`/`--mute`/`--save-backups`
 preferences (default behavior remains the authentic 2x/1x windowed path; see
-[docs/QOL.md](docs/QOL.md)).  An opt-in, default-off extension/hook layer
+[docs/QOL.md](docs/QOL.md)).  An in-game F9 **settings overlay**
+([docs/OVERLAY.md](docs/OVERLAY.md)) exposes every configurable host option,
+persists changes to host prefs while marking CLI/env-locked rows, applies
+hot-swappable settings live, and confirms before a clean self-relaunch
+Restart game for restart-required options.  An opt-in, default-off extension/hook layer
 adds typed host-boundary hooks and two pilot features: `--enhance guest-trace`
 (named curated guest-function entry diagnostics from generated symbol metadata)
 and `--enhance mute-focus` (host audio mute on window focus loss); see
 [docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md).  With no `--enhance` / env / prefs
 selection the layer is completely inert (no extra output/state/saves).
-Alternate display modes V (VGA 640x480), Lores EGA
+Unexpected host faults, nonzero DOS termination, guest R6000/R6001 runtime
+errors and fatal runtime validation failures are handled by a crash-report
+boundary and error window (Copy report / Open GitHub Issue, nothing
+auto-submitted) with a bounded console tee and `work/crash_report.txt`; see
+[docs/CRASH.md](docs/CRASH.md).  Alternate display modes V (VGA 640x480), Lores EGA
 (320x200), Mono EGA/MCGA-mono, Hercules (720x348), Tandy (320x200) and MCGA
 mode 13h (320x200) are covered headlessly by `mode_test.py`; the first six are
 also covered interactively (window sizing, resizing, real input) by
@@ -285,12 +293,13 @@ py -3.14 tools\check_docs.py                # game-free docs/test-count drift ch
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
+py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
 py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/prefs/env + off/on boot smoke
 py -3.14 tools\real_mouse_smoke.py                  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2 (5 scenarios)
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py --only T,2      # opt-in Tandy/mode-13h interactive smoke (Win32)
-py -3.14 tools\playtest.py            # 32 scenarios, parallel by default (~100 s at --jobs 8)
+py -3.14 tools\playtest.py            # 34 scenarios, parallel by default (~100 s at --jobs 8)
 py -3.14 tools\playtest.py --jobs 1   # sequential
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
@@ -370,10 +379,15 @@ The source archive contains only tracked project source/docs/tooling (no game
 data, generated `src/recomp/gen`, `work/`, build outputs or lifted binaries).
 The RecompLauncher archives (`Lovelock-v<version>-Windows-x64.zip`,
 `Lovelock-v<version>-Linux-x64.tar.gz`, `.AppImage`) ship the small project
-setup/play bootstrap plus pinned Python, Zig and SDL2 build tools; they also
-contain no lifted code and no game files.  `tools/builder_test.py` verifies a
-lowercase SimEarth dump, local setup, already-built reruns, kept-copy rebuilds
-and headless play on the staged release.  GitHub
+setup/play bootstrap plus a trimmed pinned Python (lifter stdlib closure only),
+target-specific Zig headers/libraries and SDL2 build tools; they also
+contain no lifted code and no game files.  After setup the build-only
+`src/.cache/tmp` scratch is removed while the built program, `ready.json` and
+the kept game copy remain.  `tools/builder_test.py` verifies a
+lowercase SimEarth dump, local setup, already-built reruns, kept-copy rebuilds,
+post-build cleanup and headless play on the staged release.  Sizes, payload
+component audit and the Rust/Zig/compiler-requirement decision are in
+[docs/SIZE.md](docs/SIZE.md).  GitHub
 hosted CI (`repo-hygiene.yml`) runs game-free Python/PowerShell syntax,
 lift-table/video/runtime selftests, `check_symbols.py --selftest`,
 `save_format.py --selftest`, `check_docs.py` (+ `--selftest`), audit and a
@@ -396,7 +410,7 @@ artifact contents, the release checklist and hosted-CI limitations are in
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,564 functions (1,254 resident + 310 overlay), 21 chunks,
+- Latest lift: 1,565 functions (1,254 resident + 311 overlay), 21 chunks,
   0 lift errors, 3 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
@@ -417,6 +431,7 @@ Lovelock/
   docs/
     ANATOMY.md             loader/memory/startup/overlay/INT/port map
     LIFT.md                lift driver, bugs fixed, dispatch-miss workflow
+    DEBUGGING.md           dispatch-miss/root-cause vs corruption diagnostics
     GUEST_ABI.md           lifted CPU/memory/calling conventions, runtime hooks
     SAVE_FORMAT.md         .pla header/chunks and .pcx snapshot format rules
     TESTING.md             verification results and limits
@@ -445,9 +460,10 @@ Lovelock/
     builder_test.py        end-to-end setup/play bootstrap test (lowercase game dump, rebuild, headless play)
     smoke_test.py          scripted headless boot/snapshot smoke test
     host_options_test.py   host CLI/prefs/env/keymap checks (+ --window real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace)
+    host_ui_test.py        F9 settings overlay/prefs/restart headless C selftest + boot checks (docs/OVERLAY.md)
     enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
     save_backup_test.py    automatic cwd .pla backup-before-overwrite checks
-    playtest.py            32-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
+    playtest.py            34-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         headless dosbox-automation reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR + offline synth test suite

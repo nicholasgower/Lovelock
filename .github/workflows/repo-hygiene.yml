@@ -81,6 +81,18 @@ jobs:
       - name: Runtime unit selftest
         run: python tools/run_runtime_selftest.py
 
+      - name: Host UI overlay selftest (game-free)
+        run: python tools/host_ui_test.py --selftest-only
+
+      - name: Crash triage selftest (game-free)
+        run: python tools/crash_triage.py --selftest
+
+      - name: Debug run selftest (game-free)
+        run: python tools/debug_run.py --selftest
+
+      - name: Inspect miss selftest (game-free)
+        run: python tools/inspect_miss.py --selftest
+
       - name: Save-format selftest
         run: python tools/save_format.py --selftest
       - name: Symbol metadata drift selftest

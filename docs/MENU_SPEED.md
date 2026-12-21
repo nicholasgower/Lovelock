@@ -203,6 +203,50 @@ Uncapped+Ultra Fast added` once when the root is rebuilt, and
 `[HOST] speed=uncapped` / `[HOST] speed=ultra-fast` when commands
 `0x50`/`0x51` are selected.
 
+## Late-simulation guest stack overflow and stack-safe cell scan
+
+Running anywhere long enough to reach roughly five billion simulated years
+(most quickly at Uncapped, but the same simulation path is used by Ultra
+Fast/Fast) reaches a latent guest recursion limit in the SIM.OVL periodic
+terrain/model update:
+
+- `ovl27_2F5D0` calls `ovl27_2FA98`, which clears bit 3 of the runtime word
+  grid `3B2D:76E1` over all 128x64 cells, then scans cells whose coarse chunk 5
+  byte (`3B2D:6EE1`) high nibble plus the `DGROUP:0AC2` phase entry in the
+  256-byte `DGROUP:00AE` table is active, calling recursive `ovl27_2FE6E` for
+  each unvisited active cell.
+- `ovl27_2FE6E(row, col)` marks the cell's bit 3 in `3B2D:76E1`, follows one
+  neighbor direction from the coarse cell's low 3 bits through the 8-word
+  delta tables at `DGROUP:01AE`/`01BE` (clamping/wrapping columns and folding
+  rows by `+0x40`/`&0x7F`), and recurses when the neighbor's bit 3 is clear and
+  the active lookup allows it.  On unwind it merges low-5-bit elevation values
+  between the current and neighbor cells in the primary word grid
+  `3B2D:06BD` (chunk 1): neighbor low <= 3 is replaced by current low; when
+  both are > 3, `neighbor + current - 3 < high_nibble + 16` updates the
+  neighbor and clears the current cell's low 5 bits.  A later recursive call in
+  the chain can modify an ancestor's cell first, so the post-order reads must
+  run at unwind time.
+- At late states (~5 billion years) a chain reaches ~120-133 cells; each
+  guest frame is ~36-40 bytes and the relocated DGROUP stack has only
+  ~4.8 KB (`DS:B652 = 0xD340`, SP top ~`0xE63E`).  `_chkstk` (`fn_24706`) then
+  chains to its stack-overflow handler (`fn_24531`), printing
+  `run-time error R6000 - stack overflow` and terminating with DOS code 255.
+  Uncapped reaches this state in ~40-50 s wall time because it removes the
+  main-loop pacing wait; Ultra Fast and the original speeds do not avoid the
+  condition, they only take longer to reach the same simulated state.
+
+The fix is host-side in `src/recomp/runtime16.c`: `stack_safe_fe6e_enter()`
+intercepts `ovl27_2FE6E` in `recomp_enter()` when the synthetic far return
+shape matches (`[SS:SP]=0xFFFF`, `[SS:SP+2]=SEG_2F5D`), reads the two word
+arguments, and performs the identical entry traversal and LIFO post-order
+elevation updates iteratively using a fixed 8192-frame host array.  It pops
+the synthetic far return (`SP += 4`), leaves the caller's argument cleanup and
+`SI/DI/BP` intact, and skips the lifted body.  Generated C is unchanged and
+guest stack usage stays bounded.  `runtime_report()` also prints
+`[STACK] main_ss_min_sp=<hex> limit=<hex> headroom=<bytes>` from main-stack
+samples (`SS=5169`, `SP >= 0xC000` so the guest's separate sound/timer/mouse
+alternate stacks at `B272`/`95B2`/`92B2` are excluded).
+
 ## Verification and pitfalls
 
 - `tools/playtest.py` `speed_dates` selects Ultra Fast (row y=42) and

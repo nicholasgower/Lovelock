@@ -18,14 +18,15 @@ sequential).  The multi-run `save_as_edges`, `snapshot_edges` (7 subruns),
 `write_error_paths`, `model_views`, `graph_views`, `tool_palettes`,
 `climate_layers` and `planets` scenarios also run their subruns in parallel
 when `--jobs > 1`, as do `map_paint` (5 subruns) and `air_sample` subruns.
-On the 16-core/24-thread host all **32 scenarios** pass in **~100 s** with
+On the 16-core/24-thread host all **34 scenarios** pass in **~100 s** with
 `--jobs 8` (the original 15-scenario suite took 337 s at `--jobs 1`;
 `window_globe` adds the real Globe open/animate/close path, `int09_async`
 covers loop-back-edge keyboard IRQ delivery, and the latest scenarios add deep
 snapshot numbering/bounds, read-only Save As/Snapshot failure, OMEGA
 spending/regeneration and energy-budget rejection, data-layer combinations,
 post-evolution-notice dismissal runs, all terrain/civilization palette brush
-rows, multi-stroke map editing and Graphs -> Air Sample).  Run a subset or
+rows, multi-stroke map editing, Graphs -> Air Sample and the 90 s Uncapped
+5-billion-year stack-overflow regression).  Run a subset or
 show detailed metrics with:
 
 ```powershell
@@ -55,7 +56,7 @@ top status line (y >= 60) to avoid false animation diffs.
 
 All observed dispatch misses from these flows are in the tracked seed list
 `analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,564 lifted functions** (1,254 resident + 310 overlay), 21 chunks, 78
+**1,565 lifted functions** (1,254 resident + 311 overlay), 21 chunks, 78
 overridden overlay thunks, 0 lift errors and 3 unresolved dynamic far stubs.
 The driver now also promotes near conditional-branch/loop tail targets and
 embedded jump-table switch arms that fall outside a function's linear slice
@@ -120,7 +121,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **32 scenarios, 0 failures** (~100 s with `--jobs 8`).  Every scenario checks the boot
+Full suite: **34 scenarios, 0 failures** (~100 s with `--jobs 8`).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -133,6 +134,7 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `right_buttons` | Click Edit (583,294), Globe (583,306), Info (583,320) | Three distinct screen states, each transition >1500 px; Info shows a compact panel (~5k px). | PASS |
 | `menu_titles` | Click/press each of File/Windows/Models/Graphs/Options/Speed, snapshot while held, release on title, snapshot again, then Escape to close | Dropdowns appear and stay open after mouse release (sticky like keyboard Space); Escape closes them.  Open/released diffs (logical): File 7924, Windows 6002, Models 2329, Graphs 1767, Options 16732, Speed 8211; six distinct hashes; closed diff 92 px (cursor).  Speed menu row glyph OCR asserts top-to-bottom label order Ultra Fast, Fast, Moderate, Slow, Pause (fastest displayed first).  Host click-sticky policy layered over the guest press-drag loop. | PASS |
 | `window_globe` | Windows -> Globe press-drag-release (80,55), wait for animation frame, click Globe title-bar close gadget (209,103) | Globe window opens (diff ~59.8k px), stays responsive and animates (frame diff ~20.8k px), closes (close diff ~56.7k px) back to the main Terrain Map (return diff ~8.9k px, stable diff 0); no misses/unhandled services/errors and `0 missed this run`.  This path previously froze on unpromoted MBF callbacks (`2812B`/`27DA7`), GLOBE far helper `0E086` and jump-table arm `0E1B5`. | PASS |
+| `globe_scroll` | New Planet running simulation -> click Globe button (583,306) -> rapid left-drag sweep inside the open Globe window display rect (274..384,117..170, 15 ms steps) | Globe window opens and redraws during the drag (frame diff ~24k px); no guest `R6000` stack overflow / `R6001` null pointer assignment, no dispatch misses, `unbalanced=0`, clean watchdog shutdown.  Issue #2 regression: the unlifted `ovl05_2C8A0` fallthrough previously skipped the `pop bp; retf` epilogue and corrupted BP/SP. | PASS |
 | `keyboard_events` | Enter x2, `1`, Down, Esc, Space, `e`, `q`, F1, Tab | All 10 keys delivered; each make/break invokes guest hook `1692:071A` (20 `[IRQ09]` events, `to_bios=8 consumed=2`, `pic_eoi=201`, `unbalanced=0`); no misses; map unchanged by non-command keys. | PASS |
 | `int09_async` | Enter x2 then 20 non-command keys timed during idle guest loops, with `SIMEARTH_TICK_BUDGET=1` | Guest INT 09h hook sees 44 events (22 make/22 break), 12-14 delivered via loop back-edge poll `src=tick` (`kbd_from_tick` matches, `tick_polls` ~43-44M); `to_bios=16 consumed=6`; `pic_eoi=188` (44 kbd + 144 timer), `eoi_auto=0`, `unbalanced=0`; 0 misses/unhandled; map diff ~183 px. | PASS |
 | `titlebar_zoom` | Click Earth/Map title bar (50,29) | Switches to zoomed terrain view (~62k px diff), stable after settle. | PASS |
@@ -157,6 +159,7 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `air_sample` | Two parallel subruns (paused world and no-game screen): Graphs -> Air Sample, wait for open/stable snapshots, click close gadget (109,110), wait for closed snapshot | Paused: Atmospheric Composition Graph open diff 37,839, stable diff 0, closed-vs-base diff 182. No-game: open diff 34,796, stable diff 0, closed-vs-base diff 183. Air Pressure/gas rows render; 0 misses/errors/stack overflow. | PASS |
 | `write_error_paths` | Three parallel subruns in isolated work dirs: Save As `alt` with a directory named `alt.pla` -> error modal -> Continue; no-game File -> Snapshot One with a directory named `snap1.pcx`; Save As `alt` over a **read-only** sentinel `alt.pla` -> error modal -> Continue | Directory Save: logs `open/create alt.pla -> fail`, shows error modal (diff ~63k), Continue closes it (diff ~15k) with no `.pla` file and `alt.pla` directory intact. Snapshot: logs `create snap1.pcx -> fail`, skips to complete `snap2.pcx` (1024x512, 4-plane bpl 128, ~127.9 KB, 6-8 colours), leaves `snap1.pcx` directory intact. Read-only target: logs `open alt.pla mode=2 -> fail` and `create alt.pla -> fail`, shows the guest error modal (diff ~62.9k), Continue returns to the paused simulation, and the read-only sentinel stays byte-identical with its read-only attribute and no other `.pla`; 0 misses/errors. | PASS |
 | `long_simulation` | Random world started unpaused; pre-notice snapshots 13.0-23.5 s; Enter at 24.0 s dismisses the evolution notice modal, then Enter every 3 s while post-dismissal snapshots run 25.0-40.0 s (42 s run) | No-game->sim diff ~110k; pre-notice >=3 advancing intervals then frozen modal intervals at ~20.5-23.5 s; first Enter at 24 s is delivered; post-notice >=6/10 intervals advance (observed 9/11 distinct checkpoints, body diffs up to ~85k, clock text diffs 237-1,475), post first->last diff ~99.6k; title-clock OCR advances 97,500,000.0 -> 412,500,000.0 pre-notice and 465,000,000.0 -> 900,000,000.3 post-notice (frozen intervals repeat the same value exactly); guest timer IRQ handler dispatches ~765; 0 misses/errors. | PASS |
+| `uncapped_long_run` | Random world started unpaused -> Speed -> Uncapped at 12.5 s; Enter dismissal keys every 0.5 s from 20 s; snapshots at 12/40/85 s (90 s run) | Reaches the ~5-billion-year failure regime where recursive `ovl27_2FE6E` used to overflow the guest stack (~40-47 s pre-fix, R6000/R6001/exit 255).  Fixed run: rc=3 watchdog, no `run-time error`/`R6000`/`R6001`, no DOS terminate, `[STACK] main_ss_min_sp=E0ED limit=D340 headroom=3501` (>=256 bytes required), IRQ `unbalanced=0`, 0 dispatch misses, title-year OCR ~5.66 billion (>=5,000,000,000 required). | PASS |
 | `energy_controls` | Paused world: Models -> Civilization; click Science row, BioEnergy bar, drag BioEnergy bar; click vertical model slider at four positions; drag slider thumb; cycle NEXT x4; close model; Speed -> Moderate and three running checkpoints | Model open diff 41,042. Row/bar probe: select/reselect highlight diffs 1450 each, bar drag diff 0, OCR energy unchanged 5000 (row/bar clicks do not edit allocation/value). Four slider clicks move thumb (window diff 264-277) and OCR readout 5000 -> 4970 -> 4940 -> 4910 -> 4880 (30 each); 60 px thumb drag spends 150 (5 steps of 30) to 4730; six distinct slider window hashes; NEXT x4 visits four distinct diagrams and returns exactly to dragged Civilization state; close diff 40,779 restores 4730; unpaused Moderate regenerates readout 4732 -> 4733 -> 4735 while title clock OCR advances 90,000,000.0 -> 97,500,000.0 -> 112,500,000.0 years and body checkpoints advance; 0 misses/errors. | PASS |
 | `climate_layers` | Two parallel paused-world subruns: (a) random world - Heat select, Oceans add, Rainfall replace, Oceans remove, Rainfall toggle off, Biomes/Cities add/remove toggles; (b) Earth Modern scenario - Life, Cities, Events, Biomes, Oceans, Heat data layers and Life off, then Windows -> Report Technology status panel | Random: global data view raise diff 60,246, Heat 21,013, Oceans toggle 701, Rainfall replacement 21,464, Rainfall off 5,653 (exact restore of raised view), Biomes/Cities toggles 492 each with exact round-trip restore, 9/9 distinct states; Oceans add/remove leaves climate map pixels unchanged. Earth Modern: paused idle diff 0; global raise 63,654; Life 5,600 (map 4,276), Cities 2,312 (map 1,358), Events 533 (state/legend only), Biomes 27,889 (map 25,017), Oceans 91,142 (map 47,972), Heat 20,549 (map 18,846), Life off 9,239 (map 6,481); 9/9 distinct body states, 8/9 distinct map states; Technology Report (fn_128C1) opens diff 62,413, stable paused diff 0, OCR `Population: 385 million` in both snapshots; 0 misses/errors. | PASS |
 
@@ -288,9 +291,10 @@ back-edge path:
 Added `model_views`, `window_views`, `history_graph`, `graph_views`,
 `options_toggles`, `speed_dates`, `tool_palettes`, `write_error_paths` and
 `long_simulation`, then `energy_controls`, `climate_layers`, `map_paint` and
-`air_sample` to `tools/playtest.py` (32 scenarios total including
-`window_globe` and `int09_async`), extending `write_error_paths`,
-`snapshot_edges` and `long_simulation`.  Each new/updated scenario was run at
+`air_sample` (and later `uncapped_long_run`, `globe_scroll`) to
+`tools/playtest.py` (34 scenarios total including `window_globe` and
+`int09_async`), extending `write_error_paths`, `snapshot_edges` and
+`long_simulation`.  Each new/updated scenario was run at
 least twice via `--only ...` and in the full suite with 0 failures.  New
 scripted-click paths use longer press windows to stay reliable under parallel
 load.
@@ -351,6 +355,15 @@ load.
   at 20.5-23.5 s, dismisses notices with timed Enter keys at 24/27/30/33/36/39 s,
   and keeps advancing over post-dismissal checkpoints through 40 s (9/11
   distinct frames, 764 guest timer IRQ dispatches, 0 misses/errors).
+- **Uncapped long run (`uncapped_long_run`, issue #1):** 90 s random-world run
+  at Uncapped speed past 5 billion simulated years reproduces the late-state
+  SIM.OVL cell-chain scan that previously exhausted the guest stack
+  (`ovl27_2FE6E` recursion -> `_chkstk` -> R6000, DOS exit 255 at ~40-47 s).
+  With the host iterative stack-safe override it exits cleanly on the
+  watchdog (rc 3) with `[STACK]` main-stack headroom 3501 bytes (limit
+  D340), no R6000/R6001, `unbalanced=0`, 0 dispatch misses and title-year OCR
+  ~5,663,509,596; pre-fix the same scenario fails with headroom -1/min SP
+  D31E and missing late snapshot.
 - **Map painting (`map_paint`):** Edit canvas -> terrain palette -> Rock brush
   -> press-drag stroke on the map canvas followed by release outside redraws
   the canvas (~28k-39k px; stable paused diff 0) with 0 misses/errors/stack

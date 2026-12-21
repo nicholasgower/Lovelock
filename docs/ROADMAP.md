@@ -34,9 +34,9 @@ summary and docs/STATUS.md are current.)
 | 0 | Project scaffold, initial recon, vendored 16-bit runtime | done |
 | 1 | Startup, memory model, interrupt/port surface and `.OVL` formats understood | done (docs/ANATOMY.md) |
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
-| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,564 functions, 0 lift errors) |
+| 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py; 1,565 functions, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 32/32 scripted playtests, runtime selftest 759 checks, video selftest 176 checks, 5 headless dosbox-automation conformance scenarios with issues=none and scanline-aligned 99.85-99.95% static chrome gated at 98%; broader manual QA and deterministic whole-frame/state samples remain |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, 34/34 scripted playtests, runtime selftest 759 checks, video selftest 176 checks, 5 headless dosbox-automation conformance scenarios with issues=none and scanline-aligned 99.85-99.95% static chrome gated at 98%; broader manual QA and deterministic whole-frame/state samples remain |
 | 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, all sound modes have deterministic synthesis (improving fidelity; still approximate), docs, LICENSE/NOTICE/CHANGELOG, audit clean; host QOL/keymap, WSLg interactive Save/Load/resize/QOL tests, Phase 6.1 semantic catalog (114 functions + 79 data + 22 host hooks), ABI/save contract with classified `.pla` chunks/mirrors/sea-level/history/clock/OMEGA/counters, lift symbol metadata, opt-in enhancement hook layer with two pilots and docs/test-count drift checks landed; explicit `--substitute-resources` fallback lets T/2 boot headlessly with non-authentic assets; physical Linux/macOS validation, authentic alternate-mode assets, deeper catalog/UI layouts and release push remain |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
@@ -53,8 +53,8 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   30 descriptor slots, 78 resident far-call thunks overridden to
   `overlay_load` + lifted targets; overlay base segments and relocations
   documented.
-- [x] Project lift driver `tools/lift_simearth.py`: **1,564 lifted functions**
-  (1,254 resident + 310 overlay), 21 generated chunks, 0 lift errors, 3
+- [x] Project lift driver `tools/lift_simearth.py`: **1,565 lifted functions**
+  (1,254 resident + 311 overlay), 21 generated chunks, 0 lift errors, 3
   unresolved dynamic far stubs (never hit on tested paths); `computed_ret=True`
   from upstream pcrecomp and seed list in `analysis/lift_misses.txt` (including
   Globe callback/table seeds `2812B`/`27DA7`/`0E086`, `03F10` for longer
@@ -86,7 +86,7 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
 - [x] Save Planet writes complete `test.pla` (40,987 bytes) in process cwd;
   Load Planet enumerates `.PLA` files, opens and resumes simulation; File ->
   Quit exits cleanly through DOS with code 0.
-- [x] Playtest suite `tools/playtest.py`: 32 scenarios, 0 failures in ~100 s
+- [x] Playtest suite `tools/playtest.py`: 34 scenarios, 0 failures in ~100 s
   (`--jobs 8`), including New Planet, all 8 built-in scenario planets,
   Experimental/Average/Hard/Easy controls, Save/Save As/Load round-trips, PCX
   Snapshot (one/four files plus Cancel/auto-number/collision-delete/deep
@@ -194,7 +194,7 @@ Still open (honest remaining work toward full exit gates):
   climate/data-layer combinations and Earth Modern data maps plus Technology
   Report OCR, evolution-notice dismissal/post-event long runs, in-game control
   sweep, config/resource errors and real Win32/SDL2 window input (including
-  keymap, mute-focus and guest-trace checks) are scripted in the 32-scenario
+  keymap, mute-focus and guest-trace checks) are scripted in the 34-scenario
   playtest suite and supporting tests.
 - [x] Guest-installed INT 09h keyboard ISR asynchronous dispatch: virtual
   IVT/BDA model, guest hook `1692:071A` invoked as a hardware IRQ with a real
@@ -596,7 +596,7 @@ The goal is not "it shows a picture once"; it is "it behaves like the original."
 
 - [ ] Scenario checklist: each built-in scenario planet, Game and Experimental
   modes, all main tools/editing actions, speed/energy controls, save/load, exit.
-  (32-scenario playtest covers planets, difficulty/Experimental toggles,
+  (34-scenario playtest covers planets, difficulty/Experimental toggles,
   models/windows/graphs, options, speed/date with clock OCR, palettes,
   Save/Save As/Load/PCX snapshot edges including wide/bound/read-only
   numbering, all 8 terrain palette brushes and repeat multi-strokes,
@@ -844,16 +844,16 @@ audit is clean, docs let someone else reproduce the build and lift.
 - [ ] **M2 ? Catalog:** trusted function/segment map with documented boundary
   (live closure + seeds works; analyzer catalog still partial).
 - [x] **M3 ? First lift:** `tools/run_lift.py` / `lift_simearth.py` reproduces
-  compiling `src/recomp/gen/` (1,564 functions, 0 errors).
+  compiling `src/recomp/gen/` (1,565 functions, 0 errors).
 - [x] **M4 ? Boot:** title screen + menu shown correctly on Display Mode E;
   input works.
 - [x] **M5 ? Playable:** new game into planet, core tools, save/load, exit
-  (core flow verified by 32 scripted scenarios; broader scenario/tool manual QA
+  (core flow verified by 33 scripted scenarios; broader scenario/tool manual QA
   remains follow-up).
 - [ ] **M6 ? Conformant:** difftest16 clean, DOSBox conformance issues=none and
   scripted playtest pass (5 headless dosbox-automation scenarios issues=none
   with scanline-aligned static chrome 99.85-99.95% / raw exact 97.59-98.33%
-  gated at 98%, Mars save differential/determinism, 32/32 playtests, runtime
+  gated at 98%, Mars save differential/determinism, 34/34 playtests, runtime
   selftest 759 checks); whole-frame threshold is still dominated by randomized
   map terrain and broader quantitative/alternate-mode QA remains.
 - [ ] **M7 — Release:** release 0.4.1 prepared on `nicholasgower/Lovelock` with source and

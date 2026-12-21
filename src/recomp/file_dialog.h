@@ -1,0 +1,71 @@
+/*
+ * file_dialog.h - host OS file dialogs for the guest Save/Load Planet picker.
+ *
+ * The guest MAP.OVL save/load flows call ovl24_2E937 for their DOS file
+ * picker.  This host adapter replaces that picker with a native OS dialog
+ * (Windows common dialogs, or zenity/kdialog on Linux), hands the guest a
+ * synthetic DOS-safe filename, and maps that filename in the DOS file layer
+ * to the host-chosen path.  Guest serialization, save backups, error modals
+ * and Cancel semantics stay in the lifted game code.
+ *
+ * Headless/scripted runs never open a visible dialog: SIMEARTH_HEADLESS keeps
+ * the original guest picker unless SIMEARTH_FILE_DIALOG_SCRIPT supplies a
+ * fake dialog script (see docs/QOL.md).
+ */
+#ifndef SIMEARTH_FILE_DIALOG_H
+#define SIMEARTH_FILE_DIALOG_H
+
+#include "cpu.h"
+#include <stddef.h>
+
+enum {
+    FILE_DIALOG_KIND_NONE = 0,
+    FILE_DIALOG_KIND_SAVE = 1,
+    FILE_DIALOG_KIND_LOAD = 2
+};
+
+typedef struct FileDialogRequest {
+    int is_save;
+    const char *title;
+    const char *default_path;   /* suggested full path or filename (may be NULL) */
+    const char *filter_label;
+    const char *filter_pattern;
+    const char *initial_dir;    /* optional starting directory (may be NULL) */
+} FileDialogRequest;
+
+typedef enum {
+    FILE_DIALOG_RESULT_CHOSEN = 1,
+    FILE_DIALOG_RESULT_CANCELLED = 0,
+    FILE_DIALOG_RESULT_UNAVAILABLE = -1,
+    FILE_DIALOG_RESULT_ERROR = -2
+} FileDialogResult;
+
+typedef FileDialogResult (*FileDialogProviderFn)(void *user,
+                                                 const FileDialogRequest *req,
+                                                 char *out, size_t outsz);
+
+/* Inject a custom provider (NULL restores the default platform/fake
+ * provider).  An injected provider enables the host-dialog path even in
+ * headless runs; tests use this or SIMEARTH_FILE_DIALOG_SCRIPT. */
+void file_dialog_set_provider(FileDialogProviderFn fn, void *user);
+
+/* Called from recomp_enter() for lifted function entries.  Returns nonzero
+ * when the guest function body must be skipped (the caller return address
+ * has already been popped and AX set). */
+int file_dialog_guest_enter(CPU *cpu, const char *fn);
+
+/* Resolve a synthetic DOS filename handed to the guest by the dialog hook to
+ * the host-chosen path.  Returns 1 on a match and fills kind/host_path. */
+int file_dialog_lookup_mapping(const char *dos_name, int *kind,
+                               char *host_path, size_t host_path_size);
+
+/* True when host file dialogs are active for this process. */
+int file_dialog_enabled(void);
+
+/* Last host-side dialog error/refusal message (for diagnostics/tests). */
+const char *file_dialog_last_error(void);
+
+/* Clear cached script/mapping state (tests/selftests). */
+void file_dialog_reset_for_tests(void);
+
+#endif

@@ -159,7 +159,11 @@ MENU_SPEED.md) bypasses both sleeps entirely and pins one core by design.
   `tick`, `block`, `wait`, `int16`, `dos`), and the final summary is
   `[IRQ] timer_dispatches=... kbd_events=... make=... break=... to_bios=...
   consumed=... kbd_from_tick=... tick_polls=... pic_eoi=... eoi_auto=...
-  unbalanced=...`.
+  unbalanced=...`.  `runtime_report()` also prints
+  `[STACK] main_ss_min_sp=<hex> limit=<hex> headroom=<bytes>` tracking the
+  lowest main-stack SP (`SS=0x5169`, `SP >= 0xC000`, excluding the guest's
+  separate sound/timer/mouse alternate stacks at `5169:B272`/`95B2`/`92B2`)
+  relative to the `_chkstk` limit word `DGROUP:B652` (`0xD340`).
 
 ## 4. Lift changes and counts
 
@@ -215,7 +219,7 @@ runs `platform_ui_poll()` from there.  Current results (Windows MSVC Release):
   summary `timer_dispatches=72 kbd_events=2 make=1 break=1 to_bios=1
   consumed=0 kbd_from_tick=0 tick_polls=1542 pic_eoi=74 eoi_auto=0
   unbalanced=0`, 0 dispatch misses/unhandled services/ports.
-- `tools/playtest.py --jobs 8`: 18/18 scenarios passed at that intermediate point (~56 s; current suite is 32 scenarios in ~100 s).
+- `tools/playtest.py --jobs 8`: 18/18 scenarios passed at that intermediate point (~56 s; current suite is 33 scenarios in ~100 s).
   `keyboard_events` (10 keys, 20 IRQ09 events) reports `make=10` with
   `to_bios=8 consumed=2`, `pic_eoi=201`, `unbalanced=0`, all events
   dispatched to guest hook `1692:071A`.

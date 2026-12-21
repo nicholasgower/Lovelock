@@ -3,7 +3,9 @@
 `tools/lift_simearth.py` is the project lift driver around pcrecomp's
 `lift16.Lifter`.  It discovers resident and overlay functions, lifts them into
 `src/recomp/gen/` (gitignored), emits the dispatch/overlay table, and records
-stats and promoted misses in `analysis/lift_report.txt`.
+stats and promoted misses in `analysis/lift_report.txt`.  For diagnosing
+dispatch misses, fallthrough-tail corruption and guest stack crashes, see
+[DEBUGGING.md](DEBUGGING.md).
 
 ## Usage
 
@@ -31,8 +33,8 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   validated before any generated output is written; invalid/stale entries fail
   the lift with clear errors (override the catalog with `--catalog PATH`).
 - Current stats (`analysis/lift_report.txt`): overlays parsed: 29 (from 30
-  descriptor slots), thunks: 78; lifted functions: 1,254 resident + 310
-  overlay = 1,564 (21 chunks); symbol metadata: 193 symbols (114 functions + 79
+  descriptor slots), thunks: 78; lifted functions: 1,254 resident + 311
+  overlay = 1,565 (21 chunks); symbol metadata: 193 symbols (114 functions + 79
   data) in 11 modules; 3 unresolved dynamic stubs (2 far + 1 near); 0 lift errors.
   This includes the Sound Mode C/T ISRs, the Windows -> Globe callback /
   jump-table seeds (`2812B`, `27DA7`, `0E086`, plus `0E1B5` via closure), the
@@ -163,17 +165,26 @@ The generated dispatcher records any indirect/far target it cannot resolve
 into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
 The promoted entries needed for the boot/UI/scenario paths are stored in
 tracked `analysis/lift_misses.txt`; the driver merges that file with the local
-runtime miss log so a fresh clone reproduces the full 1,564-function lift
-without needing `work/`.  To promote new entries:
+runtime miss log so a fresh clone reproduces the full 1,565-function lift
+without needing `work/`.  The tracked seeds include `5 2C8A0`, the GLOBE
+`ovl05_2C6A9` fallthrough tail (`lcall 1692:01E8; dec ss:[7FCC]; pop bp;
+retf`) that rapid Globe-window scrolling reached; its miss skipped the
+epilogue and corrupted BP/SP.  To promote new entries:
 
 1. Run the executable with `SIMEARTH_TRACE=1` (or just let it exit) enough to
    exercise the new path.
-2. Inspect `work/dispatch_misses.txt`.  Real code entries can be promoted as
-   is.  Zero-filled areas, data pointers from a still-unlifted path, and
-   sentinel/CRT noise must be removed: the driver rejects zero bytes at a
-   candidate, but a non-zero data address can still be listed.  During
-   bring-up we removed bogus entries such as `0x3443F`/`0x0FF8A`/`0x000E0`
-   before re-lifting.
+2. Inspect `work/dispatch_misses.txt`.  Validate each candidate with
+   `py -3.14 tools/inspect_miss.py <overlay|-1> <linear> --game-dir <dir>`:
+   it is read-only and reports the overlay section/file offset, decoded
+   instructions, seed/generated-dispatch status and a bogus/zero/data/candidate
+   verdict.  Real code entries can be promoted as is.  Zero-filled areas, data
+   pointers from a still-unlifted path, and sentinel/CRT noise must be removed:
+   the driver rejects zero bytes at a candidate, but a non-zero data address
+   can still be listed.  During bring-up we removed bogus entries such as
+   `0x3443F`/`0x0FF8A`/`0x000E0` before re-lifting.  Also run
+   `py -3.14 tools/crash_triage.py <run-dir>` first: misses after the first
+   R6000/R6001 or only present in the miss file are cascade suspects, not
+   seeds.
 3. Re-run `py -3.14 tools/lift_simearth.py` (it reads the tracked seeds plus
    `work/dispatch_misses.txt` and logs `promoted dispatch miss ...`/
    `promoted ovlNN dispatch miss ...`), rebuild, and repeat until
@@ -193,6 +204,6 @@ holding it open).
 - 3 unresolved dynamic far stubs remain (2 far + 1 near; see
   `analysis/lift_report.txt`); the tested boot/UI/scenario/save/snapshot paths
   never hit them unresolved, and the game's own overlay thunks are broadly
-  covered by the 310 lifted overlay functions.
+  covered by the 311 lifted overlay functions.
 - `difftest16` `_CODE_SEG` for `mov ax, cs` is fixed upstream in pcrecomp;
   the entry slice now reports 146/146 agreeing (instruction, vector) pairs.

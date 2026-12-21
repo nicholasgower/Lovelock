@@ -9,12 +9,21 @@ runtime policy change is the `--sound auto` upgrade of the original
 `Sound Mode: I` to AdLib/OPL2 `A` (see `docs/AUDIO.md`).  `SIMEARTH.CFG`,
 saves and the original game directory are never modified by this layer.
 
+An in-game **settings overlay** (host-only **F9**, see
+[docs/OVERLAY.md](OVERLAY.md)) exposes every configurable option below as a
+menu row, persists changes to the host prefs file, marks/locks values fixed by
+CLI or environment for the session, applies hot-swappable changes live, and
+offers a confirmed **Restart game** action for restart-required options (sound
+system, substitute resources, enhancements, game dir, exe, keymap).  With no
+overlay use (default) nothing is drawn or logged.
+
 ## CLI options
 
 ```
 --game-dir DIR          game directory (existing behavior; default SIMEARTH_DIR,
                         then prefs game_dir, then built-in local path)
---exe FILE              override SIMEARTH.EXE (existing behavior)
+--exe FILE              override SIMEARTH.EXE (existing behavior; fallback
+                        prefs exe, then auto SIMEARTH.EXE in game_dir)
 --scale 1|2|3|fit       host window integer scale (default: auto = 2x if it
                         fits the work area, else 1x; fit = largest integer
                         scale that fits, capped at 16)
@@ -42,6 +51,8 @@ saves and the original game directory are never modified by this layer.
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
+F9                      open/close the Lovelock settings overlay (host-only;
+                        see docs/OVERLAY.md)
 ```
 
 `--option=value` is also accepted for the value options (`--scale=fit`,
@@ -65,16 +76,21 @@ For `scale`/`fullscreen` there is no environment override today: CLI > prefs >
 default.  For audio/save preferences, CLI overwrites any existing environment
 value; an existing environment value is left untouched when no CLI option is
 given (prefs apply only when the variable is unset).
-`--substitute-resources`/`--no-substitute-resources` likewise exports
-`SIMEARTH_SUBSTITUTE_RESOURCES=1`/`0` before runtime init; an existing
-environment value is left untouched without a CLI override.  `SIMEARTH_VOLUME`,
+`--substitute-resources`/`--no-substitute-resources` (or prefs
+`substitute_resources`) likewise exports `SIMEARTH_SUBSTITUTE_RESOURCES=1`/`0`
+before runtime init with precedence CLI > existing environment > prefs >
+default off; an existing environment value is left untouched without a CLI
+override.  `--exe` > prefs `exe` > auto `SIMEARTH.EXE` in `game_dir` (no env
+override).  `SIMEARTH_VOLUME`,
 `SIMEARTH_MUTE` and `SIMEARTH_SAVE_BACKUPS` are exported **before**
 `cpu_init`/`sim_load_image`/`platform_ui_init`/`audio_init` so the audio and DOS
 file layers consume the final values after merge.  `--keymap` > non-empty
 `SIMEARTH_KEYMAP` > prefs `keymap`; an empty `SIMEARTH_KEYMAP` is treated as
 unset, while an explicitly given empty `--keymap` value fails.  `--sound` >
 non-empty `SIMEARTH_SOUND` > prefs `sound` > `auto`; invalid values fail with
-exit 2 before booting.
+exit 2 before booting.  The F9 overlay shows the merged source per row
+(`[CLI]`/`[ENV]` locked, prefs/default editable) and persists edits to the
+host prefs file using the same precedence on the next launch or restart.
 
 ## Host prefs file
 
@@ -103,17 +119,23 @@ volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
+substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
-keymap = C:\path\to\keys.map     # optional host key remap file (see below)
+exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
+keymap = C:\path\to\keys.map     # optional host key remap file
 ```
 
-Blank lines and `#`/`;` comments are ignored; UTF-8 BOM, CRLF/LF and optional
-single/double quotes around values are handled.  The generated default file
-contains the supported keys commented out, so a first run still uses the
-built-in defaults unchanged.  `game_dir` is a safe fallback; this layer does
-**not** auto-save `last game dir` or window geometry into the prefs file
-(edit it by hand, or add automation later with explicit opt-in).
+`substitute-resources`/`substitute_resources` and `exe` are also accepted
+(alongside the existing case-insensitive key aliases).  Blank lines and
+`#`/`;` comments are ignored; UTF-8 BOM, CRLF/LF and optional single/double
+quotes around values are handled.  The generated default file contains the
+supported keys commented out (including the F9 overlay note and new keys), so
+a first run still uses the built-in defaults unchanged.  `game_dir` is a safe
+fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
+changed settings to this file (comments/unrelated keys preserved), while the
+rest of this layer does **not** auto-save `last game dir` or window geometry
+into the prefs file.
 
 ## Keyboard layout handling and host key remapping
 
@@ -294,7 +316,148 @@ guest loops because the host message pump runs there.  Headless runs have no
 window/hotkey; `SIMEARTH_SNAP_MS`/`SIMEARTH_SNAP_SCRIPT` remain for automation.
 PNG output is not implemented (the existing snapshot API is BMP).
 
+## Native file dialogs for Save Planet / Save As / Load Planet
+
+When the guest File menu runs Save Planet, Save As or Load Planet, the DOS
+file-picker window (`ovl24_2E937` / `save_load_path_dialog`) is replaced by a
+host OS dialog in interactive windowed runs.  Guest serialization is
+unchanged: the lifted writer/reader still builds the complete 40,987-byte
+`.pla`, checks errors, shows the guest `Saved correctly` / error modals, and
+handles dirty-planet prompts.
+
+- **Windows:** native common dialogs via `GetSaveFileNameW` /
+  `GetOpenFileNameW` (`OFN_OVERWRITEPROMPT`, `OFN_PATHMUSTEXIST`,
+  `OFN_NOCHANGEDIR`, `*.pla` filter, `.pla` default extension).  The dialog is
+  owned by the Lovelock window (Win32 GDI `HWND` or SDL2 window HWND).
+- **Linux/Unix:** tries `zenity --file-selection` (with `GTK_USE_PORTAL=1` in
+  the child so GTK uses the session's XDG desktop portal when one is
+  available), then `kdialog --getopenfilename/--getsavefilename`.  If neither
+  tool is installed/runnable (or a tool fails to start), the host falls back
+  to the original in-game DOS picker (logged as `[DIALOG] host ... dialog
+  unavailable`).  Native XDG-portal DBus integration without a helper binary
+  is not built in; zenity/kdialog are the documented Linux providers.
+- **Snapshot** (`File -> Snapshot`, PCX) intentionally stays on the guest
+  dialog.
+- **Hook points (no generated-C edits):**
+  - `ovl24_2E747` (save writer) entry: when host dialogs are active, Save
+    Planet's remembered-path shortcut is suppressed (the guest path buffer
+    `4B2D:5D84` is temporarily cleared) so the writer always reaches the
+    picker and the host Save dialog owns overwrite confirmation.  Cancel or
+    an unavailable dialog restores the remembered path.
+  - `ovl24_2E937` (save/load picker) entry: opens the host Save/Open dialog,
+    then either returns `AX=0` on Cancel or writes a synthetic DOS-safe alias
+    (`LVLKSnnn.PLA` for save, `LVLKLnnn.PLA` for load) into the caller's
+    filename buffer and returns `AX=1`.  The body is skipped via
+    `recomp_enter` skip semantics (return address popped like `retf`).
+  - `fn_25F0A` (Save writer `%s\nSaved correctly` formatting): the displayed
+    alias is replaced with the host path (or basename when the full path would
+    not fit the guest's 100-byte message buffer).
+- **DOS/file mapping:** `src/recomp/file_dialog.c` maps each synthetic alias
+  to the host-chosen path.  For save aliases, guest existing-file probes
+  (`INT 21h 3Dh` open, including the read-only fallback) fail so the writer
+  takes its `INT 21h 3Ch` create path (`wb+`) directly; the host Save dialog
+  already confirmed overwrite, so the guest `OVERWRITE` modal is not shown.
+  The create path backs up an existing chosen `.pla` before truncating
+  (`work/backups/` or `SIMEARTH_BACKUP_DIR`, `SIMEARTH_SAVE_BACKUPS=0`
+  disables) and logs the real destination.  Delete (`INT 21h 41h`) maps too,
+  so a failed write's incomplete-output cleanup targets the chosen file.  Load
+  aliases map `INT 21h 3Dh` read opens to the chosen file.  All unrelated
+  guest paths keep the existing cwd-only write/delete policy and game-dir
+  protection; a host-chosen path inside the original game directory is
+  refused (`[DIALOG] refusing to use original game directory`) and falls back
+  to the guest picker.
+- **Cancel/errors:** Cancel returns cleanly with no file touched; a chosen
+  missing load file or unwritable save destination follows the guest error
+  modal path; a read-only/collision failure does not bypass the existing
+  error handling.
+- **Input/focus safety:** `platform_file_dialog_begin/leave` in `src/main.c`
+  releases held guest keys/mouse, cancels pending key/text state, blocks
+  main-window key/mouse messages while the Win32 modal dialog is open, flushes
+  queued SDL key/text/mouse events after an external dialog, and restores
+  focus to the game window on Win32.  The guest does not execute while the
+  blocking dialog is open.
+
+### Environment and headless test override
+
+- `SIMEARTH_FILE_DIALOGS=auto|host|guest` (default `auto`): `auto` uses host
+  dialogs in interactive runs and keeps the original guest picker in
+  `SIMEARTH_HEADLESS=1` runs; `host` forces the host path (including
+  headless); `guest`/`off` forces the guest picker.  `SIMEARTH_FILE_DIALOG_SCRIPT`
+  implies the host path with the fake provider.
+- `SIMEARTH_FILE_DIALOG_SCRIPT="save:/abs/a.pla;open:/abs/b.pla;cancel;..."`:
+  scripted fake provider for headless tests; it never opens a visible dialog.
+  Tokens are consumed in order per Save/Open dialog, separated by `;` or
+  newlines:
+  - `save:PATH` — Save dialog chooses `PATH` (overwrite is treated as already
+    confirmed by the host dialog);
+  - `open:PATH` — Open dialog chooses `PATH`;
+  - `path:PATH` — chooses `PATH` for either kind;
+  - `cancel` — user cancelled the dialog;
+  - `unavailable` / `guest` — simulate no native backend and fall back to the
+    original guest picker;
+  - `error` — simulate a host dialog API failure (falls back to guest picker).
+  An exhausted script logs a warning and behaves as `cancel`.
+- Trace lines with `SIMEARTH_TRACE=1`: `[DIALOG] save writer entry ...`,
+  `[DIALOG] save|load chosen 'HOST' -> guest alias 'ALIAS'`,
+  `[DIALOG] save|load cancelled`, `[DIALOG] Saved correctly modal path ...`,
+  `[DIALOG] host ... dialog unavailable`, plus
+  `[DOS] dialog path 'ALIAS' -> 'HOST' mode=...`, `[DOS] backup ...` and
+  existing `[DOS] create/open/delete` lines.  The synthetic alias appears in
+  guest DOS logs; the host path appears in `[DIALOG]`/`[DOS] dialog`/backup
+  logs.
+
+### Manual verification checklist (native dialogs)
+
+These require a real desktop and are not run by agent tests:
+
+1. Windows (Win32 GDI and SDL2 builds): File -> Save Planet on a fresh planet
+   opens the Windows Save dialog titled "Save Planet" with a `*.pla` filter
+   and suggested planet name; cancel returns to the running simulation with
+   no file; save to a path outside the game directory creates a 40,987-byte
+   `.pla` there and shows the guest `Saved correctly` modal (Continue returns
+   to the simulation); saving over an existing file shows the Windows
+   overwrite prompt and then a backup under `work/backups/`; File -> Save As
+   behaves the same; File -> Load Planet after copy protection shows the
+   Windows Open dialog filtered to `*.pla`, opens the chosen file and resumes
+   the simulation; choosing a missing/deleted file shows the guest error
+   modal; keyboard input typed in the dialog never leaks into the guest and
+   held game keys/mouse are released when focus moves to the dialog.
+2. Linux desktop (X11/Wayland with zenity or kdialog installed): same flows
+   use the desktop chooser; with `GTK_USE_PORTAL=1` on a portal-enabled
+   desktop verify the portal chooser appears; temporarily hiding both
+   `zenity` and `kdialog` from `PATH` should log the unavailable fallback and
+   show the original in-game DOS picker; verify Cancel, overwrite, missing
+   file and Save backups as above.
+## Crash reporting and error window
+
+Host faults and fatal guest outcomes are hosted inside a dedicated crash
+boundary (`src/recomp/crash_report.c/.h`, see [CRASH.md](CRASH.md)). A bounded
+64 KiB console tee captures stdout/stderr; the report includes version,
+platform, settings, report metadata and recent console output (never game file
+bytes or save contents) and is written to `work/crash_report.txt`. In windowed
+builds a self-contained error window shows the report with **Copy report**,
+**Open GitHub Issue** (pre-filled title/body with console tail, full report
+copied to clipboard, nothing submitted automatically) and **Close** actions.
+Headless mode (`SIMEARTH_HEADLESS=1`) keeps console output/exit codes and does
+not open or block on a GUI. Detection covers Windows SEH `__try`/`__except`
+(MSVC) or CRT/POSIX signal handlers with an alternate signal stack, plus
+nonzero DOS termination, R6000/R6001 guest runtime errors and fatal runtime
+validation failures; clean `File -> Quit` exit 0 does not trigger it. The
+test-only `SIMEARTH_CRASH_TEST` hook and `tools/crash_report_test.py` exercise
+synthetic host faults, fatal guest exits, report formatting, exit behavior and
+the recursion guard headlessly. Real visible-window/clipboard/browser behavior
+is covered by the manual checklist in [CRASH.md](CRASH.md).
+
 ## Tests and limitations
+
+`tools/file_dialog_test.py` covers 13 headless cases using the fake provider:
+Save Planet to a chosen path outside cwd, Save As to a chosen path, Load
+Planet from a chosen path, Save/Load Cancel, overwrite with backup,
+`SIMEARTH_SAVE_BACKUPS=0`, `SIMEARTH_BACKUP_DIR` override, invalid save
+destination, missing load file, guest-picker fallback (`guest` token),
+game-directory refusal and game-directory isolation.  Native dialog
+appearance/behavior on real desktops remains manual-only (checklist above);
+the headless test does not open any visible dialog.
 
 `tools/host_options_test.py` covers: help/version exit 0 without game files;
 invalid CLI/prefs values exit nonzero before boot; default headless behavior
@@ -318,11 +481,21 @@ and Alt+Enter/F11/F12 still swallowed with a keymap loaded), plus `--enhance`
 real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
+The F9 settings overlay and Restart game are covered headlessly by
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 343 game-free C checks
+(classification/source locks/prefs writer/headless renderer/state machine/
+restart decision) plus 12 boot cases on both MSVC Win32 GDI and MSYS2 gcc SDL2
+builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
+persistence, CLI lock, restart-required rows, text edit, restart cancel and
+confirmed self-relaunch with `--data-dir`/logs/work/child prefs).  Real-window
+drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
+
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 759 checks (including keymap, SMC,
-tail-trampoline and optional enhancement hook/override checks);
-`enhancements_test.py` 17/17 cases;
+on both builds; `runtime_selftest.py` 813 checks (including keymap, SMC,
+tail-trampoline, optional enhancement hook/override and crash report
+formatting/action/recursion checks); `crash_report_test.py` 12/12 headless
+cases on both builds; `enhancements_test.py` 17/17 cases;
 `smoke_test.py` passes both builds with 0 misses and 13-colour 640x350
 snapshots (default no `[ENH]`, and `SIMEARTH_ENHANCE=guest-trace` +
 `SIMEARTH_ENHANCE_TRACE=1` with 19 `[ENH]` lines); `real_mouse_smoke.py` passes

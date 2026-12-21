@@ -95,9 +95,15 @@ def compile_gcc(gcc: str, gcc_dir: str | None, exe: Path,
         str(ROOT / "src" / "recomp" / "runtime16.c"),
         str(ROOT / "src" / "recomp" / "video.c"),
         str(ROOT / "src" / "recomp" / "enhancements.c"),
+        str(ROOT / "src" / "recomp" / "file_dialog.c"),
+        str(ROOT / "src" / "recomp" / "crash_report.c"),
         str(gen_dir / symbol_metadata.SOURCE_NAME),
         "-o", str(exe),
     ]
+    if os.name == "nt":
+        cmd += ["-lcomdlg32", "-luser32", "-lgdi32", "-lshell32"]
+    else:
+        cmd += ["-lpthread"]
     env = os.environ.copy()
     if gcc_dir and gcc_dir not in env.get("PATH", "").split(os.pathsep):
         env["PATH"] = gcc_dir + os.pathsep + env.get("PATH", "")
@@ -120,8 +126,11 @@ def compile_msvc(vcvars: str, exe: Path, build_dir: Path,
         f'"{src / "recomp" / "runtime16.c"}" '
         f'"{src / "recomp" / "video.c"}" '
         f'"{src / "recomp" / "enhancements.c"}" '
+        f'"{src / "recomp" / "file_dialog.c"}" '
+        f'"{src / "recomp" / "crash_report.c"}" '
         f'"{gen_dir / symbol_metadata.SOURCE_NAME}" '
-        f'/Fe:"{exe}"'
+        f'/Fe:"{exe}" /link comdlg32.lib'
+        + (" user32.lib gdi32.lib shell32.lib" if os.name == "nt" else "")
     )
     bat = build_dir / "build_runtime_selftest.bat"
     bat.write_text(
