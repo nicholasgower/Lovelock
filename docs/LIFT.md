@@ -3,7 +3,9 @@
 `tools/lift_simearth.py` is the project lift driver around pcrecomp's
 `lift16.Lifter`.  It discovers resident and overlay functions, lifts them into
 `src/recomp/gen/` (gitignored), emits the dispatch/overlay table, and records
-stats and promoted misses in `analysis/lift_report.txt`.
+stats and promoted misses in `analysis/lift_report.txt`.  For diagnosing
+dispatch misses, fallthrough-tail corruption and guest stack crashes, see
+[DEBUGGING.md](DEBUGGING.md).
 
 ## Usage
 

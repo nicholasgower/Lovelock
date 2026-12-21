@@ -9,7 +9,8 @@ This document itself does **not** change runtime behavior or generated code.
 
 Related docs: [ANATOMY.md](ANATOMY.md) (memory layout, startup, overlay format,
 interrupt/port surface), [LIFT.md](LIFT.md) (lift driver, dispatch misses,
-computed-ret), [IRQ.md](IRQ.md) (virtual IVT/BDA, INT 08h/09h, mouse, IRQ
+computed-ret), [DEBUGGING.md](DEBUGGING.md) (dispatch-miss/stack-corruption
+diagnostics), [IRQ.md](IRQ.md) (virtual IVT/BDA, INT 08h/09h, mouse, IRQ
 frames), [AUDIO.md](AUDIO.md) (sound modes, probes, ISRs, synthesis),
 [VIDEO.md](VIDEO.md) (display modes and video HAL), [TESTING.md](TESTING.md)
 and [PLAYTEST.md](PLAYTEST.md) (verified flows and promoted seeds),

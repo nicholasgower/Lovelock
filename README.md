@@ -426,6 +426,7 @@ Lovelock/
   docs/
     ANATOMY.md             loader/memory/startup/overlay/INT/port map
     LIFT.md                lift driver, bugs fixed, dispatch-miss workflow
+    DEBUGGING.md           dispatch-miss/root-cause vs corruption diagnostics
     GUEST_ABI.md           lifted CPU/memory/calling conventions, runtime hooks
     SAVE_FORMAT.md         .pla header/chunks and .pcx snapshot format rules
     TESTING.md             verification results and limits

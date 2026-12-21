@@ -514,6 +514,7 @@ the official release is on `nicholasgower/Lovelock`.
   units/flag semantics and deeper climate/biology/civ layouts remain open.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
+  `docs/DEBUGGING.md` (dispatch-miss/stack-corruption diagnostics),
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/MENU_SPEED.md`,
   `docs/ENHANCEMENTS.md`,
   `docs/QOL.md`, `docs/CRASH.md`, `docs/OVERLAY.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
