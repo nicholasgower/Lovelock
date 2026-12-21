@@ -4050,12 +4050,12 @@ def scenario_uncapped_long_run(args, verbose):
     bounded guest main-stack usage, no new dispatch misses, and clean shutdown."""
     name = "uncapped_long_run"
     keys = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
-    keys += [(ms, KEY_ENTER) for ms in range(20000, 62000, 500)]
+    keys += [(ms, KEY_ENTER) for ms in range(20000, 90000, 500)]
     mouse = new_world_flow_mouse(pause_ms=None)
     mouse.extend(slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["uncapped"]))
     mouse.append("13900:600:340:0")
-    snaps = snaps_script([(12000, "base"), (40000, "mid"), (58000, "late")])
-    run = run_scenario(name, keys_script(keys), mouse_script(mouse), snaps, 62,
+    snaps = snaps_script([(12000, "base"), (40000, "mid"), (85000, "late")])
+    run = run_scenario(name, keys_script(keys), mouse_script(mouse), snaps, 90,
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
