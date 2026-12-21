@@ -460,7 +460,7 @@ the official release is on `nicholasgower/Lovelock`.
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/MENU_SPEED.md`,
   `docs/ENHANCEMENTS.md`,
   `docs/QOL.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
-  `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
+  `docs/IRQ.md`, `docs/DEBUGGING.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
   is the initial first-look (some overlay questions there are superseded by
   ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
 
