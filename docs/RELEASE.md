@@ -440,6 +440,13 @@ extracted tarball and unpacked AppImage with a lowercase dump on ext4.
   source zip/checksum/manifest from `out/release/`.  It uses no secrets and
   fails clearly if no game directory is available rather than faking success.
 
+**Agent PR CI gate:** after opening or updating a pull request, wait for all
+required CI checks to finish before declaring the work complete or merging.
+Do not push speculative fixes while a run is in progress; wait for the run to
+finish, then diagnose any red check immediately, push a corrective commit to
+the PR branch, and repeat until all checks pass. If a check is unavailable or
+infrastructure-only, report that explicitly.
+
 **Unavoidable hosted-CI limitation:** public GitHub-hosted runners do not have
 the original SimEarth DOS files, which are copyrighted and cannot be committed,
 cached or uploaded.  Without them, the lift, native build, smoke test,
