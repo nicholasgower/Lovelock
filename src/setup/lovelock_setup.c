@@ -1059,6 +1059,7 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
     zargv[za++] = "-luser32";
     zargv[za++] = "-lgdi32";
     zargv[za++] = "-lwinmm";
+    zargv[za++] = "-lcomdlg32";
     zargv[za++] = "-lshell32";
 #endif
     zargv[za++] = "-o";
