@@ -99,11 +99,11 @@ What setup actually invokes:
 
 | Artifact / size | Before | After | Change |
 |---|---:|---:|---:|
-| Windows zip | 117,051,699 B | 75,742,593 B | -41,309,106 B (-35.3%) |
-| Linux tar.gz | 139,277,211 B | 75,180,213 B | -64,096,998 B (-46.0%) |
-| Linux AppImage | 107,325,944 B | 68,667,896 B | -38,658,048 B (-36.0%) |
-| Windows stage payload (raw) | 415,511,546 B | 292,463,430 B | -29.6% |
-| Linux stage payload (raw) | 520,917,277 B | 253,871,216 B | -51.3% |
+| Windows zip | 117,051,699 B | 75,795,946 B | -41,255,753 B (-35.2%) |
+| Linux tar.gz | 139,277,211 B | 75,226,982 B | -64,050,229 B (-46.0%) |
+| Linux AppImage | 107,325,944 B | 68,717,048 B | -38,608,896 B (-36.0%) |
+| Windows stage payload (raw) | 415,511,546 B | 292,688,613 B | -29.6% |
+| Linux stage payload (raw) | 520,917,277 B | 254,096,079 B | -51.2% |
 | Windows `{data}/build` after prepare | 245,973,592 B | 11,152,550 B | -95.5% |
 | Linux `{data}/build` after prepare | not separately measured | 13,336,882 B | (kept copy + binary) |
 
