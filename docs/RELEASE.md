@@ -264,7 +264,12 @@ against the RecompLauncher Draft-07 schema) configures Easy Setup:
   `{data}/host.ini`, work/backups are `{data}/work`, setup log is
   `{data}/logs/setup.log`, run log is `{data}/logs/lovelock.log`, and build
   output/tool caches are under `{data}/build`.  No first-run downloads or
-  self-updaters exist.
+  self-updaters exist.  After a successful prepare (and on matching
+  `Already built` reruns) the bootstrap removes build-only scratch data:
+  `{data}/build/src`, `.cache`, `tmp`, `lift_report.txt` and any stray `.pdb`
+  files; only the built program, `ready.json` and the kept `game/` copy remain
+  (about 11-13 MB instead of ~246 MB).  Re-running `--prepare` from the kept
+  copy recreates those directories from the bundled payload.
 
 `scripts/package_builder.py` builds the three platform archives using pinned,
 SHA-256-verified downloads:
@@ -276,10 +281,11 @@ SHA-256-verified downloads:
 | SDL2 source / static library | 2.32.10 | libsdl-org/SDL release |
 | appimagetool (packaging only) | 1.9.1 x86_64 | AppImage/appimagetool release |
 
-The script stages `payload/{python,zig,app,licenses,BUILD_ID}` (plus
-`payload/sdl` on Linux), builds the bootstrap with Zig for each target
+The script stages a trimmed `payload/{python,zig,app,licenses,BUILD_ID}` (plus
+`payload/sdl` on Linux), builds the stripped bootstrap with Zig for each target
 (`x86_64-windows-gnu` and static `x86_64-linux-musl`), verifies no generated
-`recomp_*.c` or game files are present, and writes:
+`recomp_*.c`, game files, `.pdb`, Python caches/packages or non-target Zig
+toolchain directories are present, and writes:
 
 - `Lovelock-v<version>-Windows-x64.zip` (zip root: `Lovelock.exe`,
   `recomplauncher.json`, `payload/`)
@@ -288,6 +294,36 @@ The script stages `payload/{python,zig,app,licenses,BUILD_ID}` (plus
 - `Lovelock-v<version>-Linux-x64.AppImage` (AppRun, top-level
   `recomplauncher.json` and executable, `usr/bin/Lovelock` plus `usr/bin/payload`)
 - per-file `.sha256` sidecars and `Lovelock-v<version>-release-checksums.txt`.
+
+### Payload trimming and measured sizes
+
+The bootstrap needs only the Python stdlib modules used by the lifter, one
+Linux Python launcher (no duplicate `python`/`python3`/`python3.12` binaries
+or `libpython*.so`), the compiler headers/libraries for its target, and no
+other OS libc headers, libc++, sanitizers, docs or Zig build-web sources.
+`scripts/package_builder.py` keeps explicit allowlists
+(`PY_STDLIB_DIRS`/`PY_STDLIB_FILES`, `PY_WIN_CORE_FILES`/`PY_WIN_DLLS`,
+`PY_LINUX_DYNLOAD`, `ZIG_KEEP_LIB_DIRS`, `ZIG_KEEP_LIBC_DIRS`,
+`ZIG_KEEP_LIBC_INCLUDE_DIRS`) rather than copying entire toolkits.  License
+texts stay under `payload/licenses/` (including the Linux Python license from
+`lib/python3.12/LICENSE.txt`).  Bootstrap and player builds pass `-s`, so Zig
+does not emit multi-megabyte PDB files.
+
+Measured on 2026-12-21 with the pinned tools (Windows host, WSL2/Ubuntu for
+the Linux tarball test; headless `tools/builder_test.py` passed 35/35 checks on
+both the staged Windows payload and the extracted Linux tarball):
+
+| Artifact / size | Before | After | Change |
+|---|---|---|---|
+| Windows zip | 117,051,699 B | 75,742,593 B | -35.3% |
+| Linux tar.gz | 139,277,211 B | 75,180,213 B | -46.0% |
+| Linux AppImage | 107,325,944 B | 68,667,896 B | -36.0% |
+| Windows staged payload (raw) | 415,511,546 B | 292,463,430 B | -29.6% |
+| Linux staged payload (raw) | 520,917,277 B | 253,871,216 B | -51.3% |
+| `{data}/build` after Windows `--prepare` (max) | 245,973,592 B | 11,152,550 B | -95.5% |
+
+Full audit, component breakdown and the Rust/Zig/compiler-requirement
+decision report are in [docs/SIZE.md](SIZE.md).
 
 **Linux SDL2 build prerequisite:** the script expects a static SDL2 bundle at
 `work/release_tools/sdl-linux/{include,lib/libSDL2.a}`.  It was built from the
@@ -304,9 +340,9 @@ at runtime via SDL's dynamic loaders.
 Verification for the bootstrap is `tools/builder_test.py --stage
 <staged release> --game-dir <SimEarth dir>`; it creates an all-lowercase dump,
 tests paths with spaces, already-built reruns, kept-copy rebuilds, missing-file
-`wrong-input`, and headless `--play` (watchdog exit 3).  It was also run on
-Linux against the extracted tarball and unpacked AppImage with a lowercase
-dump on ext4.
+`wrong-input`, post-build scratch cleanup/no-PDB/compact data directory, and
+headless `--play` (watchdog exit 3).  It was also run on Linux against the
+extracted tarball and unpacked AppImage with a lowercase dump on ext4.
 
 ## Versioning and tagging
 

@@ -379,10 +379,15 @@ The source archive contains only tracked project source/docs/tooling (no game
 data, generated `src/recomp/gen`, `work/`, build outputs or lifted binaries).
 The RecompLauncher archives (`Lovelock-v<version>-Windows-x64.zip`,
 `Lovelock-v<version>-Linux-x64.tar.gz`, `.AppImage`) ship the small project
-setup/play bootstrap plus pinned Python, Zig and SDL2 build tools; they also
-contain no lifted code and no game files.  `tools/builder_test.py` verifies a
-lowercase SimEarth dump, local setup, already-built reruns, kept-copy rebuilds
-and headless play on the staged release.  GitHub
+setup/play bootstrap plus a trimmed pinned Python (lifter stdlib closure only),
+target-specific Zig headers/libraries and SDL2 build tools; they also
+contain no lifted code and no game files.  After setup the build-only
+`src/.cache/tmp` scratch is removed while the built program, `ready.json` and
+the kept game copy remain.  `tools/builder_test.py` verifies a
+lowercase SimEarth dump, local setup, already-built reruns, kept-copy rebuilds,
+post-build cleanup and headless play on the staged release.  Sizes, payload
+component audit and the Rust/Zig/compiler-requirement decision are in
+[docs/SIZE.md](docs/SIZE.md).  GitHub
 hosted CI (`repo-hygiene.yml`) runs game-free Python/PowerShell syntax,
 lift-table/video/runtime selftests, `check_symbols.py --selftest`,
 `save_format.py --selftest`, `check_docs.py` (+ `--selftest`), audit and a

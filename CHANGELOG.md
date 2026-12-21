@@ -32,6 +32,18 @@
   `analysis/lift_misses.txt`; `tools/playtest.py` now has 34 parallel scenarios
   with a `globe_scroll` regression covering the rapid-drag path.
 
+### Changed
+
+- **Smaller portable download and data folder (issue #6):** the bundled
+  Python is pruned to the lifter's stdlib closure, Zig keeps only the
+  Windows/Linux target headers and libc/libraries, and bootstrap/player builds
+  are stripped (`-s`).  `--prepare` now removes build-only `src/.cache/tmp`,
+  `lift_report.txt` and PDB scratch after writing `ready.json`, keeping the
+  built program, game copy and kept-copy rebuild behavior.  Measured:
+  Windows zip 117.1 -> 75.7 MB, Linux tar.gz 139.3 -> 75.2 MB, AppImage
+  107.3 -> 68.7 MB, post-build Windows data directory 246 -> 11.2 MB.
+  Details and the Rust/Zig/compiler-requirement audit are in `docs/SIZE.md`.
+
 ## 0.4.1 — 2026-12-20
 
 ### Fixed

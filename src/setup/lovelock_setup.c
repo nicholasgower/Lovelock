@@ -269,6 +269,86 @@ static int copy_tree(const char *src, const char *dst)
 #endif
 }
 
+static void remove_tree(const char *path)
+{
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesA(path);
+    if (attr == INVALID_FILE_ATTRIBUTES) return;
+    if (!(attr & FILE_ATTRIBUTE_DIRECTORY)) {
+        SetFileAttributesA(path, FILE_ATTRIBUTE_NORMAL);
+        DeleteFileA(path);
+        return;
+    }
+    char pattern[PATHBUF];
+    if (path_join(pattern, sizeof pattern, path, "*") != 0) return;
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h != INVALID_HANDLE_VALUE) {
+        do {
+            if (!strcmp(fd.cFileName, ".") || !strcmp(fd.cFileName, "..")) continue;
+            char child[PATHBUF];
+            if (path_join(child, sizeof child, path, fd.cFileName) != 0) continue;
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) {
+                remove_tree(child);
+            } else {
+                SetFileAttributesA(child, FILE_ATTRIBUTE_NORMAL);
+                DeleteFileA(child);
+            }
+        } while (FindNextFileA(h, &fd));
+        FindClose(h);
+    }
+    RemoveDirectoryA(path);
+#else
+    struct stat st;
+    if (lstat(path, &st) != 0) return;
+    if (!S_ISDIR(st.st_mode)) {
+        unlink(path);
+        return;
+    }
+    DIR *d = opendir(path);
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d)) != NULL) {
+            if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, "..")) continue;
+            char child[PATHBUF];
+            if (path_join(child, sizeof child, path, de->d_name) == 0)
+                remove_tree(child);
+        }
+        closedir(d);
+    }
+    rmdir(path);
+#endif
+}
+
+/* Remove build-only scratch data after a successful prepare (or on an
+ * Already built rerun).  The copied game files (build/game), the built
+ * program and ready.json stay, so a kept-copy rebuild after an update still
+ * works: the next --prepare recreates src/.cache/tmp from the bundled
+ * payload. */
+static void cleanup_build_scratch(const char *build, const char *binary)
+{
+    char p[PATHBUF];
+    if (path_join(p, sizeof p, build, "src") == 0) remove_tree(p);
+    if (path_join(p, sizeof p, build, ".cache") == 0) remove_tree(p);
+    if (path_join(p, sizeof p, build, "tmp") == 0) remove_tree(p);
+    if (path_join(p, sizeof p, build, "lift_report.txt") == 0) remove(p);
+    if (snprintf(p, sizeof p, "%s.pdb", binary) < (int)sizeof p) remove(p);
+    if (snprintf(p, sizeof p, "%s.tmp.pdb", binary) < (int)sizeof p) remove(p);
+#ifdef _WIN32
+    if (snprintf(p, sizeof p, "%s.tmp.exe", binary) < (int)sizeof p) {
+        remove(p);
+        char pdb[PATHBUF];
+        if (snprintf(pdb, sizeof pdb, "%s.pdb", p) < (int)sizeof pdb) remove(pdb);
+    }
+#else
+    if (snprintf(p, sizeof p, "%s.tmp", binary) < (int)sizeof p) {
+        remove(p);
+        char pdb[PATHBUF];
+        if (snprintf(pdb, sizeof pdb, "%s.pdb", p) < (int)sizeof pdb) remove(pdb);
+    }
+#endif
+}
+
 static int cmp_names(const void *a, const void *b)
 {
     return strcmp((const char *)a, (const char *)b);
@@ -826,6 +906,7 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
         return 1;
     }
     if (marker_valid(marker, LOVELOCK_VERSION, build_id, sig, binary)) {
+        cleanup_build_scratch(build, binary);
         say("progress 1 Already built\n");
         return 0;
     }
@@ -921,6 +1002,7 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
 #endif
     zargv[za++] = "-std=gnu11";
     zargv[za++] = "-O1";
+    zargv[za++] = "-s";
     zargv[za++] = "-w";
     zargv[za++] = "-DRECOMP_MEM_HOOK";
     zargv[za++] = "-DRECOMP_TRACE";
@@ -983,12 +1065,15 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
     zargv[za++] = temp_bin;
     zargv[za] = NULL;
 
-    char temp_pdb[PATHBUF];
-    snprintf(temp_pdb, sizeof temp_pdb, "%s.pdb", temp_bin);
+    char temp_pdb[PATHBUF], temp_pdb_alt[PATHBUF];
+    snprintf(temp_pdb, sizeof temp_pdb, "%s.tmp.pdb", binary);
+    snprintf(temp_pdb_alt, sizeof temp_pdb_alt, "%s.pdb", temp_bin);
     remove(temp_pdb);
+    remove(temp_pdb_alt);
     if (run_process(zargv, &rc) != 0 || rc != 0 || !file_size_of(temp_bin, NULL)) {
         remove(temp_bin);
         remove(temp_pdb);
+        remove(temp_pdb_alt);
         say("error: Compiling Lovelock failed (exit %d). See %s for details.\n", rc, log_path);
         return 1;
     }
@@ -998,10 +1083,12 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
     if (rename(temp_bin, binary) != 0) {
         remove(temp_bin);
         remove(temp_pdb);
+        remove(temp_pdb_alt);
         say("error: cannot install the built Lovelock program at %s\n", binary);
         return 1;
     }
     remove(temp_pdb);
+    remove(temp_pdb_alt);
 
     char ready[768];
     snprintf(ready, sizeof ready,
@@ -1011,6 +1098,7 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
         say("error: cannot write the build marker %s\n", marker);
         return 1;
     }
+    cleanup_build_scratch(build, binary);
     say("progress 1 Built Lovelock %s\n", LOVELOCK_VERSION);
     return 0;
 }
