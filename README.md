@@ -405,7 +405,7 @@ artifact contents, the release checklist and hosted-CI limitations are in
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,564 functions (1,254 resident + 310 overlay), 21 chunks,
+- Latest lift: 1,565 functions (1,254 resident + 311 overlay), 21 chunks,
   0 lift errors, 3 unresolved dynamic far stubs never hit on tested paths.
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),

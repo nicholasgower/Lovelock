@@ -6,7 +6,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 
 ## Delivered and verified
 
-- **Lift:** 1,564 lifted functions (1,254 resident + 310 overlay), 21 chunks,
+- **Lift:** 1,565 lifted functions (1,254 resident + 311 overlay), 21 chunks,
   78 overlay thunks overridden, 0 lift errors, 3 unresolved dynamic far stubs
   (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`
   (includes `26212`/`2444:1DD2` from Save As OVERWRITE No,
@@ -246,7 +246,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   apart from cursor/year-digit overlays and the one-row dosbox-automation
   Staging text baseline, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
-  (114 of 1,564 lifted functions + 79 data/global entries + 22 host hooks in 11
+  (114 of 1,565 lifted functions + 79 data/global entries + 22 host hooks in 11
   modules); save/load/snapshot functions, `.pla` header/table anchors, planet
   parameter block (`3B2D:FF97`), chunks 63..83 mirror transforms, 128x64
   primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16 map-layer

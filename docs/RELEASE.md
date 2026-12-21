@@ -124,8 +124,8 @@ checkout and user-supplied game directory:
    work/release/lift_report.txt`; fails on lift errors or invalid catalog
    metadata, and confirms generated files plus `recomp_symbols.h/.c` exist.
    The tracked `analysis/lift_report.txt` is left untouched; if the fresh
-   report differs, the script prints a note.  Current baseline: 1,564
-   functions (1,254 resident + 310 overlay), 21 chunks, 78 overlay thunks, 3
+   report differs, the script prints a note.  Current baseline: 1,565
+   functions (1,254 resident + 311 overlay), 21 chunks, 78 overlay thunks, 3
    unresolved dynamic far stubs, 0 lift errors.
 3. **Symbol catalog check** — `tools/check_symbols.py` validates
    `analysis/semantic_symbols.toml` and emitted symbol metadata against the
@@ -345,7 +345,7 @@ dump on ext4.
       reports `CLEAN`.  Hosted `repo-hygiene.yml` runs these plus Python/
       PowerShell syntax, `test_lift_tables.py` and
       `package_release.ps1 --dry-run`.
-- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (1,564-function
+- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (1,565-function
       lift, `check_symbols.py` catalog check, `check_docs.py`, Release build,
       audit, headless smoke) on a fresh clone or the worktree.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes

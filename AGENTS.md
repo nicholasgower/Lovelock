@@ -188,14 +188,15 @@ the official release is on `nicholasgower/Lovelock`.
   carries the RecompLauncher badge.  Verified Windows stage and Linux
   tarball/AppImage with lowercase dump on ext4 via `tools/builder_test.py`
   (23 checks each; Windows stage, tarball, unpacked AppImage).
-- Lifts resident + overlay code: 1,564 functions (1,254 resident + 310
+- Lifts resident + overlay code: 1,565 functions (1,254 resident + 311
   overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 3
   unresolved dynamic far stubs (never hit on tested paths), all observed
   dispatch misses promoted via the tracked `analysis/lift_misses.txt`
   (including Sound Mode C/T ISRs `23388`/`234D0`, Save As helper `26212`,
   Globe closure/tail seeds `2812B`/`27DA7`/`0E086`, `0524C` scenario/setup UI
   reset reached via the old `far_048D_097C` dynamic stub, simulation tick
-  helper `03F10` and disaster-palette helper `238F4`).
+  helper `03F10`, disaster-palette helper `238F4` and the Globe scroll
+  fallthrough `2C8A0` (`ovl05_2C8A0`).
 - Semantic catalog/save-chunk classification: `analysis/semantic_symbols.toml`
   curates 114 functions (70 resident + 44 overlay) + 79 data/global entries +
   22 host hook points across 11 modules (193 emitted symbols). `.pla` chunks
