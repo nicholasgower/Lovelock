@@ -1,0 +1,507 @@
+#!/usr/bin/env python3
+"""Headless tests for Lovelock issue #4 (settings overlay + restart).
+
+Game-free C unit tests (always):
+  * builds tools/host_ui_test.c + src/recomp/host_ui.c with gcc or MSVC and
+    runs the host_ui state-machine/classification/prefs-writer/render tests.
+
+Headless executable integration tests (when --exe and game files exist):
+  * default boot unchanged (no [UI] output);
+  * --help documents F9/settings overlay;
+  * new prefs keys substitute_resources/exe parse and boot;
+  * SIMEARTH_UI_SCRIPT drives the real HostUi state machine with no window:
+    open/close, CLI-locked rows, hot changes + comment-preserving persistence,
+    restart-required rows, text edit/commit, and restart confirm/cancel;
+  * confirmed Restart game self-relaunches with --data-dir/original args,
+    writes the new setting into data/host.ini, logs two runs under
+    data/logs/lovelock.log, keeps work/ under data-dir and parent exits 0.
+
+Run:
+    py -3.14 tools/host_ui_test.py
+    py -3.14 tools/host_ui_test.py --exe build\\sdl\\Lovelock.exe
+    py -3.14 tools/host_ui_test.py --selftest-only
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+TOOLS = ROOT / "tools"
+if str(TOOLS) not in sys.path:
+    sys.path.insert(0, str(TOOLS))
+from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
+
+DEFAULT_GAME = os.environ.get(
+    "SIMEARTH_DIR",
+    r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth")
+
+
+def compile_selftest(compiler: str, verbose: bool) -> tuple[int, str, Path]:
+    base = ROOT / "work" / "host_ui_test"
+    build_dir = base / "build"
+    run_dir = base / "run"
+    if build_dir.exists():
+        shutil.rmtree(build_dir)
+    if run_dir.exists():
+        shutil.rmtree(run_dir)
+    build_dir.mkdir(parents=True)
+    run_dir.mkdir(parents=True)
+    exe = build_dir / ("host_ui_test.exe" if os.name == "nt" else "host_ui_test")
+    gcc_info = find_gcc()
+    vcvars = find_vcvars() if os.name == "nt" else None
+    choice = compiler
+    if choice == "auto":
+        if gcc_info:
+            choice = "gcc"
+        elif vcvars:
+            choice = "msvc"
+        else:
+            raise SystemExit("no C compiler found (set CC or VCVARS / install gcc)")
+    src = [str(TOOLS / "host_ui_test.c"), str(ROOT / "src" / "recomp" / "host_ui.c")]
+    if choice == "gcc":
+        if not gcc_info:
+            raise SystemExit("gcc not found (set CC or install MSYS2 ucrt64 gcc)")
+        where = gcc_info[0]
+        where_dir = gcc_info[1]
+        cmd = [where, "-std=c11", "-O2", "-Wall", "-Wextra",
+               "-Wno-unused-parameter", "-I", str(ROOT / "src"),
+               "-I", str(ROOT / "src" / "recomp")] + src + ["-o", str(exe)]
+        env = os.environ.copy()
+        if where_dir and where_dir not in env.get("PATH", "").split(os.pathsep):
+            env["PATH"] = where_dir + os.pathsep + env.get("PATH", "")
+        if verbose:
+            print("+", " ".join(cmd))
+        p = subprocess.run(cmd, cwd=str(build_dir), env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out = decode(p.stdout)
+        rc = p.returncode
+    else:
+        if not vcvars:
+            raise SystemExit("MSVC vcvars64.bat not found (set VCVARS)")
+        cl = ("cl /nologo /std:c11 /O2 /W3 /WX /D_CRT_SECURE_NO_WARNINGS "
+              f'/I "{ROOT / "src"}" /I "{ROOT / "src" / "recomp"}" '
+              + " ".join(f'"{s}"' for s in src) +
+              f' /Fe:"{exe}"')
+        bat = build_dir / "build.bat"
+        bat.write_text(
+            "@echo off\r\n"
+            f'call "{vcvars}" >nul 2>&1\r\n'
+            "if errorlevel 1 exit /b 1\r\n"
+            f"{cl}\r\n",
+            encoding="ascii")
+        if verbose:
+            print("+", cl)
+        p = subprocess.run(["cmd", "/c", str(bat)], cwd=str(build_dir),
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        out = decode(p.stdout)
+        rc = p.returncode
+    if out.strip():
+        print(out, end="" if out.endswith("\n") else "\n")
+    return rc, out, exe
+
+
+def run_c_selftest(exe: Path, verbose: bool) -> bool:
+    run_dir = ROOT / "work" / "host_ui_test" / "run"
+    env = os.environ.copy()
+    for k in list(env):
+        if k.upper().startswith("SIMEARTH_") or k.upper().startswith("SDL_"):
+            env.pop(k, None)
+    p = subprocess.run([str(exe)], cwd=str(run_dir), env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    text = decode(p.stdout)
+    if text.strip():
+        print(text, end="" if text.endswith("\n") else "\n")
+    if p.returncode != 0:
+        print(f"C host_ui selftest failed (exit {p.returncode})",
+              file=sys.stderr)
+        return False
+    return True
+
+
+class BootSuite:
+    def __init__(self, exe: Path, game: Path, verbose: bool):
+        self.exe = exe
+        self.game = game
+        self.verbose = verbose
+        self.work = ROOT / "work" / "host_ui_test" / "boot"
+        self.failures = 0
+        self.cases = 0
+
+    def new_dir(self, name: str) -> Path:
+        d = self.work / name
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+        return d
+
+    def check(self, name: str, fails: list[str]) -> None:
+        self.cases += 1
+        if fails:
+            self.failures += len(fails)
+            print(f"FAIL {name}")
+            for f in fails:
+                print(f"  - {f}")
+        else:
+            print(f"PASS {name}")
+
+    def env(self, extra: dict | None = None, seconds: int = 2) -> dict:
+        env = os.environ.copy()
+        for k in list(env):
+            if k.upper().startswith("SIMEARTH_") or k.upper().startswith("SDL_"):
+                env.pop(k, None)
+        env["SIMEARTH_HEADLESS"] = "1"
+        env["SIMEARTH_TRACE"] = "1"
+        env["SIMEARTH_WATCHDOG"] = str(seconds)
+        ucrt = Path(r"C:\msys64\ucrt64\bin")
+        if ucrt.is_dir():
+            env["PATH"] = str(ucrt) + os.pathsep + env.get("PATH", "")
+        if extra:
+            env.update(extra)
+        return env
+
+    def run(self, name: str, args: list[str], *,
+            prefs_body: str | None = None, ui_script: str | None = None,
+            env_extra: dict | None = None, seconds: int = 2,
+            timeout: float | None = None) -> dict:
+        d = self.new_dir(name)
+        args = list(args)
+        if prefs_body is not None:
+            pf = d / "prefs.ini"
+            pf.write_text(prefs_body, encoding="ascii")
+            args += ["--prefs", str(pf)]
+        extra = dict(env_extra or {})
+        if ui_script is not None:
+            extra["SIMEARTH_UI_SCRIPT"] = ui_script
+        env = self.env(extra, seconds=seconds)
+        if timeout is None:
+            timeout = seconds + 14
+        p = subprocess.run([str(self.exe)] + args, cwd=str(d), env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=timeout)
+        text = decode(p.stdout)
+        if self.verbose:
+            for line in text.splitlines():
+                if any(tag in line for tag in
+                       ("[UI]", "[HOST]", "booting", "watchdog", "error", "starting", "exiting")):
+                    print("   ", line)
+        return {"rc": p.returncode, "text": text, "dir": d,
+                "prefs": (d / "prefs.ini") if prefs_body is not None else None}
+
+    def run_help(self) -> None:
+        d = self.new_dir("help")
+        p = subprocess.run([str(self.exe), "--help"], cwd=str(d),
+                           env=self.env(), stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=15)
+        text = decode(p.stdout)
+        fails = []
+        if p.returncode != 0:
+            fails.append(f"exit {p.returncode} != 0")
+        for needle in ("F9", "settings overlay", "Restart game",
+                       "substitute_resources", "--exe"):
+            if needle not in text:
+                fails.append(f"help missing {needle!r}")
+        if "booting recompiled" in text:
+            fails.append("--help booted game")
+        self.check("help_overlay", fails)
+
+    def run_boot_cases(self) -> None:
+        g = ["--game-dir", str(self.game)]
+
+        # 1. Default boot unchanged: no UI lines even with overlay available.
+        r = self.run("default", g, prefs_body="# plain\nscale = auto\n", seconds=1)
+        fails = []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        if "booting recompiled SimEarth" not in r["text"]:
+            fails.append("missing boot banner")
+        if "[VIDEO] mode 10" not in r["text"]:
+            fails.append("did not reach EGA mode 10h")
+        if "[UI]" in r["text"]:
+            fails.append("default run emitted [UI] output")
+        if re.search(r"\[disp\]\s+(?:ovl\d+\s+)?MISS", r["text"]):
+            fails.append("dispatch miss on default run")
+        self.check("boot_default_unchanged", fails)
+
+        # 2. New prefs keys parse and boot (exe override + substitute_resources).
+        game_exe = str(self.game / "SIMEARTH.EXE")
+        prefs = f"# new keys\nexe = {game_exe}\nsubstitute_resources = on\n"
+        r = self.run("new_prefs_keys", g, prefs_body=prefs, seconds=1)
+        fails = []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        if "booting recompiled SimEarth" not in r["text"]:
+            fails.append("prefs exe/substitute_resources did not boot")
+        if "error:" in r["text"]:
+            fails.append("error output with valid new prefs keys")
+        self.check("prefs_new_keys_boot", fails)
+
+        for name, body, needle in [
+            ("subst_bad", "substitute_resources = maybe\n", "invalid value"),
+            ("exe_empty", "exe =\n", "invalid value for 'exe'"),
+        ]:
+            r = self.run("prefs_err_" + name, g, prefs_body=body, seconds=1)
+            fails = []
+            if r["rc"] != 2:
+                fails.append(f"exit {r['rc']} != 2")
+            if needle not in r["text"]:
+                fails.append(f"missing {needle!r}")
+            if "booting recompiled" in r["text"]:
+                fails.append("invalid prefs booted game")
+            self.check("prefs_error_" + name, fails)
+
+        # 3. Overlay open/close via F9/Esc, prefs untouched.
+        body = "# c\nscale = auto\n"
+        script = "300:key:F9;450:key:ESC"
+        r = self.run("open_close", g, prefs_body=body, ui_script=script)
+        fails = []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        if "booting recompiled SimEarth" not in r["text"]:
+            fails.append("missing boot banner")
+        if "[UI] open" not in r["text"] or "[UI] close" not in r["text"]:
+            fails.append("missing [UI] open/close trace")
+        if r["prefs"].read_text(encoding="ascii") != body:
+            fails.append("open/close modified prefs")
+        if re.search(r"\[disp\]\s+(?:ovl\d+\s+)?MISS", r["text"]):
+            fails.append("dispatch miss during overlay open/close")
+        self.check("overlay_open_close", fails)
+
+        # 4. Hot settings: scale/volume/mute persisted with comments preserved,
+        # applied live in the current session.
+        body = "# my settings\nvolume = 40\nscale = auto\n# comment stays\n"
+        script = ("300:key:F9;340:key:HOME;380:key:RIGHT;420:key:DOWN;"
+                  "460:key:DOWN;500:key:LEFT;540:key:DOWN;580:key:ENTER;"
+                  "640:key:ESC")
+        r = self.run("hot_persist", g, prefs_body=body, ui_script=script)
+        text = r["text"]
+        pf = r["prefs"].read_text(encoding="ascii")
+        fails = []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        for needle in (
+            "[UI] set scale=1 source=prefs mode=live",
+            "[UI] apply id=scale value=1",
+            "[UI] set volume=35 source=prefs mode=live",
+            "[UI] apply id=volume value=35",
+            "[UI] set mute=true source=prefs mode=live",
+            "[UI] apply id=mute value=1",
+            "[UI] close",
+        ):
+            if needle not in text:
+                fails.append(f"missing trace {needle!r}")
+        for needle in ("# my settings", "# comment stays",
+                       "scale = 1\n", "volume = 35\n", "mute = true\n"):
+            if needle not in pf:
+                fails.append(f"prefs missing {needle!r}")
+        if "volume = 40" in pf:
+            fails.append("old volume value remained in prefs")
+        self.check("overlay_hot_persist", fails)
+
+        # 5. CLI-locked row cannot change effective value or prefs.
+        body = "# empty\nscale = auto\n"
+        script = ("300:key:F9;340:key:HOME;380:key:DOWN;420:key:DOWN;"
+                  "460:key:LEFT;500:key:ENTER;560:key:ESC")
+        r = self.run("cli_locked", g + ["--volume", "42"],
+                     prefs_body=body, ui_script=script)
+        text = r["text"]
+        fails = []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        if "[UI] locked id=volume source=cli" not in text:
+            fails.append("missing CLI lock trace")
+        if "[UI] set volume=" in text:
+            fails.append("CLI-locked volume was edited")
+        if r["prefs"].read_text(encoding="ascii") != body:
+            fails.append("CLI-locked edit changed prefs")
+        if "volume=42" not in text:
+            fails.append("host trace missing CLI volume=42")
+        self.check("overlay_cli_locked", fails)
+
+        # 6. Restart-required rows persist but do not apply live.
+        body = "# c\nsound = auto\n"
+        script = ("300:key:F9;340:key:HOME;380:key:DOWN;410:key:DOWN;"
+                  "440:key:DOWN;470:key:DOWN;500:key:DOWN;540:key:RIGHT;"
+                  "580:key:DOWN;620:key:ENTER;680:key:ESC")
+        r = self.run("restart_required", g, prefs_body=body, ui_script=script)
+        text = r["text"]
+        pf = r["prefs"].read_text(encoding="ascii")
+        fails = []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        for needle in (
+            "[HOST] sound=auto",
+            "[UI] set sound=config source=prefs mode=restart-required",
+            "[UI] pending_restart id=sound value=config",
+            "[UI] set substitute_resources=true source=prefs mode=restart-required",
+        ):
+            if needle not in text:
+                fails.append(f"missing trace {needle!r}")
+        for needle in ("sound = config\n", "substitute_resources = true\n", "# c"):
+            if needle not in pf:
+                fails.append(f"prefs missing {needle!r}")
+        if "[UI] apply id=sound" in text or "[UI] apply id=substitute" in text:
+            fails.append("restart-required setting was applied live")
+        if text.count("booting recompiled SimEarth") != 1:
+            fails.append("restart-required row unexpectedly relaunched")
+        self.check("overlay_restart_required", fails)
+
+        # 7. Text edit (enhance) with SIMEARTH_UI_SCRIPT str: and Enter commit.
+        body = "# c\nenhance = none\n"
+        script = ("300:key:F9;340:key:HOME;"
+                  "370:key:DOWN;400:key:DOWN;430:key:DOWN;460:key:DOWN;"
+                  "490:key:DOWN;520:key:DOWN;550:key:DOWN;"
+                  "590:key:ENTER;640:str:guest-trace;700:key:ENTER;"
+                  "760:key:ESC")
+        r = self.run("text_edit", g, prefs_body=body, ui_script=script)
+        text = r["text"]
+        pf = r["prefs"].read_text(encoding="ascii")
+        fails = []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        if "[UI] edit id=enhance" not in text:
+            fails.append("missing edit trace")
+        if "[UI] set enhance=guest-trace source=prefs mode=restart-required" not in text:
+            fails.append("missing enhance commit trace")
+        if "enhance = guest-trace\n" not in pf:
+            fails.append("enhance text not persisted")
+        if "# c" not in pf:
+            fails.append("comment lost on text edit")
+        self.check("overlay_text_edit", fails)
+
+        # 8. Restart confirmation Cancel (default) does not relaunch.
+        script = ("300:key:F9;340:key:END;380:key:UP;420:key:ENTER;"
+                  "460:key:ENTER;520:key:ESC")
+        r = self.run("restart_cancel", g, prefs_body="# c\nscale = auto\n",
+                     ui_script=script)
+        text = r["text"]
+        fails = []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        if "[UI] restart_confirm" not in text:
+            fails.append("missing restart_confirm")
+        if "[UI] restart_cancelled" not in text:
+            fails.append("missing restart_cancelled")
+        if "[UI] restart_requested" in text:
+            fails.append("cancel still requested restart")
+        if text.count("booting recompiled SimEarth") != 1:
+            fails.append("cancel relaunched game")
+        self.check("overlay_restart_cancel", fails)
+
+        # 9. Confirmed restart with --data-dir: original args/cwd/log/prefs/work
+        # preserved, child picks up the restart-required setting.
+        dd_name = "data_root"
+        d = self.new_dir("restart_apply")
+        args = ["--game-dir", str(self.game), "--data-dir", dd_name]
+        script = ("300:key:F9;340:key:HOME;370:key:DOWN;400:key:DOWN;"
+                  "430:key:DOWN;460:key:DOWN;490:key:DOWN;"
+                  "530:key:RIGHT;580:key:END;620:key:UP;660:key:ENTER;"
+                  "700:key:RIGHT;740:key:ENTER")
+        env = self.env({"SIMEARTH_UI_SCRIPT": script}, seconds=2)
+        p = subprocess.run([str(self.exe)] + args, cwd=str(d), env=env,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                           timeout=18)
+        text = decode(p.stdout)
+        if self.verbose:
+            for line in text.splitlines():
+                if any(tag in line for tag in
+                       ("[UI]", "[HOST]", "booting", "watchdog", "error", "starting", "exiting")):
+                    print("   ", line)
+        dd = d / dd_name
+        fails = []
+        if p.returncode != 0:
+            fails.append(f"parent exit {p.returncode} != 0")
+        for needle in (
+            "[UI] set sound=config source=prefs mode=restart-required",
+            "[UI] restart_requested",
+            "[UI] host_restart_requested",
+            "[UI] host_restart_spawn",
+        ):
+            if needle not in text:
+                fails.append(f"missing trace {needle!r}")
+        if text.count("booting recompiled SimEarth") != 2:
+            fails.append(f"expected 2 boots (parent+child), saw "
+                         f"{text.count('booting recompiled SimEarth')}")
+        if text.count("[HOST] sound=auto") != 1:
+            fails.append("parent boot missing sound=auto")
+        if text.count("[HOST] sound=config") != 1:
+            fails.append("child did not boot with persisted sound=config")
+        ini = dd / "host.ini"
+        if not ini.is_file() or "sound = config\n" not in ini.read_text(
+                encoding="utf-8", errors="replace"):
+            fails.append("data_dir host.ini missing persisted sound=config")
+        log = dd / "logs" / "lovelock.log"
+        if not log.is_file():
+            fails.append("data_dir logs/lovelock.log missing")
+        else:
+            lt = log.read_text(encoding="utf-8", errors="replace")
+            if lt.count("starting:") < 2:
+                fails.append("log missing child start (expected 2 starting lines)")
+            if "restarting child process after clean shutdown" not in lt:
+                fails.append("log missing restart cleanup line")
+            if "exiting: code=0" not in lt:
+                fails.append("log missing clean parent exit code=0")
+        if not (dd / "work" / "exit.bmp").is_file():
+            fails.append("data_dir/work/exit.bmp missing")
+        if not (dd / "work" / "timeout.bmp").is_file():
+            fails.append("child data_dir/work/timeout.bmp missing")
+        if (d / "work").exists() or (d / "host.ini").exists():
+            fails.append("restart wrote outside data_dir")
+        if re.search(r"\[disp\]\s+(?:ovl\d+\s+)?MISS", text):
+            fails.append("dispatch miss during restart run")
+        self.check("overlay_restart_apply_data_dir", fails)
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--exe", default=str(ROOT / "build" /
+                        ("Lovelock.exe" if os.name == "nt" else "Lovelock")))
+    ap.add_argument("--game-dir", default=DEFAULT_GAME)
+    ap.add_argument("--compiler", choices=["auto", "gcc", "msvc"],
+                    default="auto")
+    ap.add_argument("--selftest-only", action="store_true",
+                    help="only compile/run the game-free C unit tests")
+    ap.add_argument("--skip-selftest", action="store_true",
+                    help="skip the game-free C unit tests")
+    ap.add_argument("--verbose", action="store_true")
+    args = ap.parse_args()
+
+    if not args.skip_selftest:
+        rc, _out, exe = compile_selftest(args.compiler, args.verbose)
+        if rc != 0 or not exe.is_file():
+            print("host_ui_test: C selftest compile failed", file=sys.stderr)
+            return rc or 1
+        if not run_c_selftest(exe, args.verbose):
+            return 1
+
+    if args.selftest_only:
+        print("host_ui_test: selftest-only OK")
+        return 0
+
+    exe = Path(args.exe)
+    game = Path(args.game_dir)
+    if not exe.is_file():
+        print(f"SKIP: executable not found: {exe}")
+        return 0
+    if not (game / "SIMEARTH.EXE").is_file():
+        print(f"SKIP: game files not found: {game}")
+        return 0
+
+    suite = BootSuite(exe, game, args.verbose)
+    suite.run_help()
+    suite.run_boot_cases()
+    if suite.failures:
+        print(f"host_ui_test: FAILED ({suite.failures} failures across "
+              f"{suite.cases} boot cases)", file=sys.stderr)
+        return 1
+    print(f"host_ui_test: OK ({suite.cases} boot cases + C selftest)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

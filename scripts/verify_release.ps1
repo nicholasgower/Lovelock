@@ -303,6 +303,7 @@ $requiredRepoFiles = @(
     'tools\run_runtime_selftest.py',
     'tools\enhancements_test.py',
     'tools\host_options_test.py',
+    'tools\host_ui_test.py',
     'tools\save_backup_test.py',
     'tools\save_format.py',
     'tools\audio_test.py',
@@ -387,7 +388,7 @@ if ($opt.DryRun) {
     Write-Host "  - audit: $auditScript ."
     Write-Host "  - smoke: tools/smoke_test.py"
     if ($opt.FullTests) {
-        Write-Host "  - full tests: save_format_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, audio_test, mode_test, error_config_test, save_backup_test, playtest, conformance (5 headless scenarios, --check scanline-aligned gate)"
+        Write-Host "  - full tests: save_format_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, host_ui_test, audio_test, mode_test, error_config_test, save_backup_test, playtest, conformance (5 headless scenarios, --check scanline-aligned gate)"
     }
     if ($opt.DesktopTests) {
         Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke (interactive desktop)"
@@ -593,6 +594,7 @@ if ($opt.FullTests) {
         @{ Name = 'runtime_selftest';     ArgList = @('tools/run_runtime_selftest.py') },
         @{ Name = 'enhancements_test';    ArgList = @('tools/enhancements_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'host_options_test';    ArgList = @('tools/host_options_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'host_ui_test';         ArgList = @('tools/host_ui_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'audio_test';           ArgList = @('tools/audio_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'mode_test';            ArgList = @('tools/mode_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'error_config_test';    ArgList = @('tools/error_config_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },

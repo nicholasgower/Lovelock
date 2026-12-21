@@ -100,6 +100,7 @@ py -3.14 tools\smoke_test.py --game-dir "C:\path\to\SimEarth"
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
+py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe
 ```
 
 Then run the game:
@@ -149,6 +150,8 @@ checkout and user-supplied game directory:
    `run_runtime_selftest.py` (759 game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
    `host_options_test.py` (53 headless CLI/prefs/env/keymap cases),
+   `host_ui_test.py` (343 game-free C overlay checks + 12 headless
+   overlay/restart boot cases; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
    `save_backup_test.py` (7 cases), `playtest.py` (32 scenarios), and the
@@ -348,7 +351,8 @@ dump on ext4.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, `test_lift_tables.py`, 176 video selftest
       checks, 759 runtime selftest checks, 17 `enhancements_test.py` cases,
-      53 headless `host_options_test.py` cases, 19 live/88 offline
+      53 headless `host_options_test.py` cases, 343+12 `host_ui_test.py`
+       overlay/restart checks, 19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
       7 `save_backup_test.py` cases, 32-scenario `playtest.py`, and the
       headless 5-scenario `conformance.py --check` against dosbox-automation

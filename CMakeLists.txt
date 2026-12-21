@@ -52,6 +52,7 @@ set(RUNTIME_SOURCES
     src/recomp/video.c
     src/recomp/audio.c
     src/recomp/enhancements.c
+    src/recomp/host_ui.c
 )
 
 add_executable(Lovelock ${RUNTIME_SOURCES})

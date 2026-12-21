@@ -9,12 +9,21 @@ runtime policy change is the `--sound auto` upgrade of the original
 `Sound Mode: I` to AdLib/OPL2 `A` (see `docs/AUDIO.md`).  `SIMEARTH.CFG`,
 saves and the original game directory are never modified by this layer.
 
+An in-game **settings overlay** (host-only **F9**, see
+[docs/OVERLAY.md](OVERLAY.md)) exposes every configurable option below as a
+menu row, persists changes to the host prefs file, marks/locks values fixed by
+CLI or environment for the session, applies hot-swappable changes live, and
+offers a confirmed **Restart game** action for restart-required options (sound
+system, substitute resources, enhancements, game dir, exe, keymap).  With no
+overlay use (default) nothing is drawn or logged.
+
 ## CLI options
 
 ```
 --game-dir DIR          game directory (existing behavior; default SIMEARTH_DIR,
                         then prefs game_dir, then built-in local path)
---exe FILE              override SIMEARTH.EXE (existing behavior)
+--exe FILE              override SIMEARTH.EXE (existing behavior; fallback
+                        prefs exe, then auto SIMEARTH.EXE in game_dir)
 --scale 1|2|3|fit       host window integer scale (default: auto = 2x if it
                         fits the work area, else 1x; fit = largest integer
                         scale that fits, capped at 16)
@@ -42,6 +51,8 @@ saves and the original game directory are never modified by this layer.
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
+F9                      open/close the Lovelock settings overlay (host-only;
+                        see docs/OVERLAY.md)
 ```
 
 `--option=value` is also accepted for the value options (`--scale=fit`,
@@ -65,16 +76,21 @@ For `scale`/`fullscreen` there is no environment override today: CLI > prefs >
 default.  For audio/save preferences, CLI overwrites any existing environment
 value; an existing environment value is left untouched when no CLI option is
 given (prefs apply only when the variable is unset).
-`--substitute-resources`/`--no-substitute-resources` likewise exports
-`SIMEARTH_SUBSTITUTE_RESOURCES=1`/`0` before runtime init; an existing
-environment value is left untouched without a CLI override.  `SIMEARTH_VOLUME`,
+`--substitute-resources`/`--no-substitute-resources` (or prefs
+`substitute_resources`) likewise exports `SIMEARTH_SUBSTITUTE_RESOURCES=1`/`0`
+before runtime init with precedence CLI > existing environment > prefs >
+default off; an existing environment value is left untouched without a CLI
+override.  `--exe` > prefs `exe` > auto `SIMEARTH.EXE` in `game_dir` (no env
+override).  `SIMEARTH_VOLUME`,
 `SIMEARTH_MUTE` and `SIMEARTH_SAVE_BACKUPS` are exported **before**
 `cpu_init`/`sim_load_image`/`platform_ui_init`/`audio_init` so the audio and DOS
 file layers consume the final values after merge.  `--keymap` > non-empty
 `SIMEARTH_KEYMAP` > prefs `keymap`; an empty `SIMEARTH_KEYMAP` is treated as
 unset, while an explicitly given empty `--keymap` value fails.  `--sound` >
 non-empty `SIMEARTH_SOUND` > prefs `sound` > `auto`; invalid values fail with
-exit 2 before booting.
+exit 2 before booting.  The F9 overlay shows the merged source per row
+(`[CLI]`/`[ENV]` locked, prefs/default editable) and persists edits to the
+host prefs file using the same precedence on the next launch or restart.
 
 ## Host prefs file
 
@@ -103,17 +119,23 @@ volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
+substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
-keymap = C:\path\to\keys.map     # optional host key remap file (see below)
+exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
+keymap = C:\path\to\keys.map     # optional host key remap file
 ```
 
-Blank lines and `#`/`;` comments are ignored; UTF-8 BOM, CRLF/LF and optional
-single/double quotes around values are handled.  The generated default file
-contains the supported keys commented out, so a first run still uses the
-built-in defaults unchanged.  `game_dir` is a safe fallback; this layer does
-**not** auto-save `last game dir` or window geometry into the prefs file
-(edit it by hand, or add automation later with explicit opt-in).
+`substitute-resources`/`substitute_resources` and `exe` are also accepted
+(alongside the existing case-insensitive key aliases).  Blank lines and
+`#`/`;` comments are ignored; UTF-8 BOM, CRLF/LF and optional single/double
+quotes around values are handled.  The generated default file contains the
+supported keys commented out (including the F9 overlay note and new keys), so
+a first run still uses the built-in defaults unchanged.  `game_dir` is a safe
+fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
+changed settings to this file (comments/unrelated keys preserved), while the
+rest of this layer does **not** auto-save `last game dir` or window geometry
+into the prefs file.
 
 ## Keyboard layout handling and host key remapping
 
@@ -317,6 +339,15 @@ matching breaks, focus-loss break for a held remapped key, late key-up ignored,
 and Alt+Enter/F11/F12 still swallowed with a keymap loaded), plus `--enhance`
 real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
+
+The F9 settings overlay and Restart game are covered headlessly by
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 343 game-free C checks
+(classification/source locks/prefs writer/headless renderer/state machine/
+restart decision) plus 12 boot cases on both MSVC Win32 GDI and MSYS2 gcc SDL2
+builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
+persistence, CLI lock, restart-required rows, text edit, restart cancel and
+confirmed self-relaunch with `--data-dir`/logs/work/child prefs).  Real-window
+drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`

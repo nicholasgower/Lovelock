@@ -275,6 +275,41 @@ the official release is on `nicholasgower/Lovelock`.
   input is layout-aware (physical scan + Unicode->CP437 text, deferred Alt)
   with optional `--keymap`/`SIMEARTH_KEYMAP`/prefs host key remapping.  Default
   behavior remains the authentic 2x/1x windowed path.
+- **In-game settings overlay / hard restart (issue #4, `docs/OVERLAY.md`):**
+  host-owned `src/recomp/host_ui.c/.h` draws a dependency-free overlay using
+  embedded BIOS 8x8 glyphs over the presented RGB frame (guest framebuffer/
+  BMP/PCX snapshots untouched), captures keyboard/mouse input while open,
+  pauses guest input, releases held keys/buttons on open, and shows the OS
+  arrow cursor (blank cursor restored on close).  `F9` toggles it on Win32 GDI
+  and SDL2 (verified guest hotkey lookup `DS:9643` contains no F9 `0x43`).
+  All 11 configurable options are rows: hot-swappable `scale`, `fullscreen`,
+  `volume`, `mute`, `save_backups` (live apply callbacks reusing existing
+  resize/fullscreen/audio-master/env paths) and restart-required `sound`,
+  `substitute_resources`, `enhance`, `game_dir`, `exe`, `keymap`;
+  `--help`/`--version` meta and `--prefs`/`--data-dir` launch context are
+  excluded.  New host prefs keys `substitute_resources` (CLI > env > prefs >
+  default off) and `exe` (CLI > prefs > auto) join the existing prefs file;
+  edits persist through `host_prefs_update_file()` preserving comments/blank
+  lines/unrelated keys/duplicates; CLI/env-sourced rows show `[CLI]`/`[ENV]`
+  and refuse edits (precedence unchanged); restart-required rows mark
+  `[restart]`/`restart needed`.  **Restart game…** opens a confirmation modal
+  (default Cancel, warns unsaved progress is lost); confirming sets the
+  restart request, exits via the normal clean guest-termination cleanup path,
+  restores the four exported `SIMEARTH_*` env vars to their pre-start values
+  and the original startup cwd, clears one-shot `SIMEARTH_UI_SCRIPT`, and
+  self-relaunches the native exe with original `argv`/inherited std handles
+  (`_spawnv(_P_NOWAIT)` / `fork`+`execv`), so `--data-dir`, prefs, logs,
+  `work/` and RecompLauncher args survive; parent exits 0 (spawn failure logs
+  error and exits 2).  `tools/host_ui_test.py` runs 343 game-free C checks
+  (`tools/host_ui_test.c` + host_ui.c: classification/source locks/prefs
+  writer/headless 640x350+320x200 renderer/keyboard+mouse state machine/restart
+  decision) and 12 headless boot cases on MSVC Win32 GDI and MSYS2 gcc SDL2
+  builds (help, default unchanged, new prefs keys/errors, F9 open/close,
+  comments-preserving hot persistence + live apply, CLI lock, restart-required
+  persistence, text edit, restart cancel, confirmed `--data-dir` self-relaunch
+  with two boots/child prefs/logs/work and parent exit 0).  `SIMEARTH_UI_SCRIPT`
+  is the test-only scripted headless overlay backend; real-window manual
+  checklist is in `docs/OVERLAY.md`.
 - Opt-in enhancement/hook layer (`docs/ENHANCEMENTS.md`): host-owned
   `src/recomp/enhancements.c/.h` with named typed hooks at DOS/file, BIOS/
   video/mode/present, input/keyboard/mouse/INT33/16/focus, audio init/port/
@@ -446,7 +481,8 @@ the official release is on `nicholasgower/Lovelock`.
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/MENU_SPEED.md`,
   `docs/ENHANCEMENTS.md`,
-  `docs/QOL.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
+  `docs/QOL.md`, `docs/OVERLAY.md`, `docs/AUDIO.md`, `docs/RELEASE.md`,
+  `docs/VIDEO.md`,
   `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
   is the initial first-look (some overlay questions there are superseded by
   ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
