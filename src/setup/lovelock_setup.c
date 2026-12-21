@@ -928,7 +928,7 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
     zargv[za++] = "-DSIMEARTH_VERSION=\"" LOVELOCK_VERSION "\"";
     char inc_src[PATHBUF], inc_recomp[PATHBUF], inc_gen[PATHBUF];
     char src_main[PATHBUF], src_cpu[PATHBUF], src_runtime[PATHBUF], src_video[PATHBUF];
-    char src_audio[PATHBUF], src_enh[PATHBUF];
+    char src_audio[PATHBUF], src_enh[PATHBUF], src_crash[PATHBUF];
     if (snprintf(inc_src, sizeof inc_src, "%s", src_root) >= (int)sizeof inc_src ||
         path_join(inc_recomp, sizeof inc_recomp, src_root, "recomp") != 0 ||
         path_join(inc_gen, sizeof inc_gen, src_root, "recomp/gen") != 0 ||
@@ -937,7 +937,8 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
         path_join(src_runtime, sizeof src_runtime, src_root, "recomp/runtime16.c") != 0 ||
         path_join(src_video, sizeof src_video, src_root, "recomp/video.c") != 0 ||
         path_join(src_audio, sizeof src_audio, src_root, "recomp/audio.c") != 0 ||
-        path_join(src_enh, sizeof src_enh, src_root, "recomp/enhancements.c") != 0) return 1;
+        path_join(src_enh, sizeof src_enh, src_root, "recomp/enhancements.c") != 0 ||
+        path_join(src_crash, sizeof src_crash, src_root, "recomp/crash_report.c") != 0) return 1;
     zargv[za++] = "-I"; zargv[za++] = inc_src;
     zargv[za++] = "-I"; zargv[za++] = inc_recomp;
     zargv[za++] = "-I"; zargv[za++] = inc_gen;
@@ -955,6 +956,7 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
     zargv[za++] = src_video;
     zargv[za++] = src_audio;
     zargv[za++] = src_enh;
+    zargv[za++] = src_crash;
     for (int i = 0; i < gen_n; i++) {
         char *p = (char *)malloc(PATHBUF);
         if (!p) return 1;
@@ -970,6 +972,7 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
     zargv[za++] = "-luser32";
     zargv[za++] = "-lgdi32";
     zargv[za++] = "-lwinmm";
+    zargv[za++] = "-lshell32";
 #endif
     zargv[za++] = "-o";
     zargv[za++] = temp_bin;

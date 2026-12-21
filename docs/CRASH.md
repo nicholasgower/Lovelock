@@ -1,0 +1,130 @@
+# Crash reporting and error window
+
+Lovelock hosts the lifted guest inside a crash boundary (`src/recomp/crash_report.c/.h`).
+When a host fault or fatal guest outcome happens, the console output and host
+metadata are captured into a crash report instead of leaving only a console
+message, and in windowed builds a self-contained error window is shown.
+
+## What is detected
+
+- **Host faults**:
+  - Windows MSVC builds wrap guest execution in SEH `__try`/`__except`
+    (access violation, stack overflow, divide-by-zero, illegal instruction,
+    in-page error) and also catch CRT `SIGABRT`/`SIGFPE`/`SIGILL`/`SIGSEGV`.
+  - Windows MinGW/Zig builds use CRT signal handlers as the fallback.
+  - POSIX builds install `sigaction` handlers with an alternate signal stack
+    (`sigaltstack`) for `SIGSEGV`, `SIGABRT`, `SIGBUS`, `SIGFPE` and `SIGILL`.
+    A fault on a non-main thread records the signal and recovers through
+    `SIGUSR1` on the main thread before any UI or allocation code runs.
+- **Fatal guest outcomes**:
+  - nonzero DOS termination (`INT 21h AH=00/4C` code != 0),
+  - guest CRT `run-time error R6000 - stack overflow` and `R6001 - null pointer
+    assignment` (classified from captured console output),
+  - fatal runtime validation failures (pre-boot image/resource validation and
+    overlay-load aborts; missing/invalid config/resource errors keep their
+    existing messages and exit code 1).
+- Clean `File -> Quit` (DOS exit code 0) and a normal watchdog exit (code 3)
+  do **not** trigger crash reporting.
+
+## Report contents
+
+Reports are written to `work/crash_report.txt` (under the data directory when
+`--data-dir`/`RECOMPLAUNCHER_DATA` is used). They include:
+
+- Lovelock version, platform/compiler, UTC time,
+- kind/summary/exit code and signal/exception detail,
+- report metadata (report file, console bytes captured, ring size, truncation
+  flag, privacy note),
+- host settings (scale, fullscreen, sound, enhancements, volume/mute/save
+  backups, game dir, prefs/data dir, keymap),
+- the most recent console output (bounded 64 KiB tee/ring; control bytes are
+  shown as `.`).
+
+The report contains host metadata and captured console output only. It never
+reads guest memory, game file bytes or save contents.
+
+## Window actions
+
+The error window is self-contained (Win32 GDI controls on Windows, SDL2
+bitmap-font window on non-Windows SDL2 builds) so it does not depend on the
+main host UI and can later be routed through shared host UI:
+
+- **Copy report**: copies the full report text to the clipboard (Win32
+  `CF_UNICODETEXT` / SDL2 clipboard).
+- **Open GitHub Issue**: copies the full report to the clipboard, then opens
+  `https://github.com/nicholasgower/Lovelock/issues/new` with a pre-filled
+  title and a compact body containing the report header plus the tail of the
+  captured console output. The URL is capped at 1900 characters so it works
+  with `ShellExecute`/browsers; if the body is truncated, paste the full report
+  copied to the clipboard. **Nothing is submitted automatically**; the user
+  reviews and submits the GitHub form.
+- **Close** (or window close): exits with the original fatal exit status.
+
+In headless mode (`SIMEARTH_HEADLESS=1`) no window is opened and execution does
+not block: console output and exit codes are preserved, `work/crash_report.txt`
+is written, and a concise `[CRASH] ...` / `report written to ...` marker is
+printed to stderr.
+
+## Test-only fault injection
+
+`SIMEARTH_CRASH_TEST` is a test-only hook (no effect when unset) used by
+headless tests:
+
+| Value | Effect |
+|-------|--------|
+| `segv` | null-pointer access violation in the guarded guest entry |
+| `abort` | `abort()` |
+| `fpe` | `raise(SIGFPE)` |
+| `ill` | `raise(SIGILL)` |
+| `recursion` | triggers `segv` and injects a nested crash during handling to verify the recursion guard |
+| `r6000` | prints `run-time error R6000 - stack overflow` and terminates with DOS code 255 |
+| `r6001` | prints `run-time error R6001 - null pointer assignment` and terminates with DOS code 255 |
+| `guest_exit` / `guest_exit:N` | synthetic nonzero DOS termination (default 7) |
+| `fatal_validation` | synthetic fatal runtime validation failure after pre-boot validation |
+
+`tools/crash_report_test.py` runs these cases headlessly against the built
+executable and checks exit codes, console preservation, report formatting,
+recursion-guard output and the no-crash normal watchdog path.
+
+## Manual real-window checklist
+
+These checks require a visible desktop/browser and are **manual** (agents do
+not launch visible windows):
+
+1. Build the Win32 GDI executable (`scripts\build.ps1 -Release`) and run
+   without `SIMEARTH_HEADLESS`, with `SIMEARTH_CRASH_TEST=segv` and a valid
+   `--game-dir`. Confirm the game window is replaced/covered by the crash
+   window titled `Lovelock - Crash Report`, showing the full report including
+   console output and settings.
+2. Click **Copy report**, paste into a text editor, and confirm the full report
+   (including `Console output` and `Settings`) is present. Also try selecting
+   text in the report box and Ctrl+C.
+3. Click **Open GitHub Issue**. Confirm the browser opens the Lovelock new-issue
+   page with a pre-filled title and body containing the summary/console output,
+   and that the full report is on the clipboard. Confirm nothing is submitted
+   until the user presses GitHub's submit button.
+4. Click **Close** and confirm the process exits with code 139 (Windows
+   `echo %ERRORLEVEL%` / PowerShell `$LASTEXITCODE`).
+5. Repeat with `SIMEARTH_CRASH_TEST=abort`, `fpe`, `ill`, `r6000`, `r6001`,
+   `guest_exit:9` and `fatal_validation` (also `--exe missing.exe` for a real
+   pre-boot validation failure); confirm the report kind/summary/exit status
+   and that the window shows the matching console error.
+6. Run a normal session through `File -> Quit` (and close the window) and
+   confirm no crash window appears and no `work/crash_report.txt` is written.
+7. Repeat steps 1-4 with the SDL2 build (`build\sdl\Lovelock.exe` on Windows
+   or the Linux SDL2 build under a desktop session). On Linux/WSLg also check
+   Copy uses the SDL2 clipboard and Open GitHub Issue calls `SDL_OpenURL` (or
+   `xdg-open` fallback). Visible-window behavior on a physical Linux desktop
+   and macOS remains manual/unverified in automated agent runs.
+
+## Limitations
+
+- POSIX signal recovery is implemented with an alternate stack and a main-thread
+  `siglongjmp`; faults while already handling a crash are terminated with
+  `_exit(128+signal)` (no recursive UI).
+- Windows MSVC SEH catches faults on the guarded main/guest thread; faults on
+  background threads are not recovered into the crash window (POSIX does
+  recover non-main-thread faults via `SIGUSR1`).
+- The crash UI uses its own platform window; routing it through a future shared
+  host UI layer can replace the `show_platform_crash_ui`/SDL2 window functions
+  while keeping the report/action/hook API unchanged.

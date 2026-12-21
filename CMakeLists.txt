@@ -53,6 +53,7 @@ set(RUNTIME_SOURCES
     src/recomp/audio.c
     src/recomp/enhancements.c
     src/recomp/file_dialog.c
+    src/recomp/crash_report.c
 )
 
 add_executable(Lovelock ${RUNTIME_SOURCES})
@@ -71,7 +72,7 @@ target_include_directories(Lovelock PRIVATE
 )
 
 if(WIN32)
-    target_link_libraries(Lovelock PRIVATE winmm user32 gdi32 comdlg32)
+    target_link_libraries(Lovelock PRIVATE winmm user32 gdi32 comdlg32 shell32)
 endif()
 
 # Interactive window/input: prefer SDL2 when a development package is found

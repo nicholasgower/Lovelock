@@ -37,6 +37,7 @@
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
 #include "recomp/enhancements.h"
+#include "recomp/crash_report.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/bios_font.h"
@@ -2550,6 +2551,163 @@ static void test_smc_exec8(void)
     code[0] = 0; code[1] = 0;
 }
 
+/* ---- crash report formatting / injected action backend tests ------------- */
+
+static char g_crash_copy_text[4096];
+static int g_crash_copy_calls;
+static char g_crash_open_url[4096];
+static int g_crash_open_calls;
+static int g_crash_show_calls;
+static int g_crash_nested_rc;
+static int g_crash_show_action;
+
+static int crash_test_copy(void *user, const char *text)
+{
+    (void)user;
+    g_crash_copy_calls++;
+    snprintf(g_crash_copy_text, sizeof g_crash_copy_text, "%s", text ? text : "");
+    return 0;
+}
+
+static int crash_test_open_url(void *user, const char *url)
+{
+    (void)user;
+    g_crash_open_calls++;
+    snprintf(g_crash_open_url, sizeof g_crash_open_url, "%s", url ? url : "");
+    return 0;
+}
+
+static int crash_test_show(void *user, const char *report_text,
+                           const char *report_path, const char *github_url,
+                           int *action)
+{
+    (void)user;
+    g_crash_show_calls++;
+    CHECK(report_text != NULL && strstr(report_text, "Lovelock crash report") != NULL);
+    CHECK(report_path != NULL && strstr(report_path, "crash_report.txt") != NULL);
+    CHECK(github_url != NULL && strstr(github_url, "issues/new?title=") != NULL);
+    if (g_crash_show_calls == 1) {
+        /* Re-entrant crash handling must be ignored by the recursion guard. */
+        g_crash_nested_rc = crash_report_handle_fatal("nested-test",
+                                                      "recursive crash test", 77);
+        *action = g_crash_show_action;
+    }
+    return 0;
+}
+
+static void test_crash_report(void)
+{
+    crash_report_configure("9.9.9-test", "scale=fit\nsound=auto");
+    char report[8192];
+    const char *console = "boot line\nrun-time error R6000 - stack overflow\r\nctrl\x01\x7f\n";
+    CrashReportInfo info;
+    info.kind = "guest-runtime";
+    info.summary = "Guest runtime error R6000 - stack overflow";
+    info.detail = "signal=0 code=0";
+    info.exit_code = 255;
+    int n = crash_report_format_text(report, sizeof report, &info,
+                                     console, strlen(console), 1, 12345ULL);
+    CHECK(n > 0);
+    CHECK(strstr(report, "Version: 9.9.9-test") != NULL);
+    CHECK(strstr(report, "Platform: ") != NULL);
+    CHECK(strstr(report, "Kind: guest-runtime") != NULL);
+    CHECK(strstr(report, "Summary: Guest runtime error R6000 - stack overflow") != NULL);
+    CHECK(strstr(report, "Exit code: 255") != NULL);
+    CHECK(strstr(report, "Detail: signal=0 code=0") != NULL);
+    CHECK(strstr(report, "report_file=work/crash_report.txt") != NULL);
+    CHECK(strstr(report, "console_capture_bytes=12345") != NULL);
+    CHECK(strstr(report, "console_truncated=yes") != NULL);
+    CHECK(strstr(report, "privacy=host metadata and console output only") != NULL);
+    CHECK(strstr(report, "scale=fit") != NULL);
+    CHECK(strstr(report, "sound=auto") != NULL);
+    CHECK(strstr(report, "----- BEGIN CONSOLE OUTPUT -----") != NULL);
+    CHECK(strstr(report, "----- END CONSOLE OUTPUT -----") != NULL);
+    CHECK(strstr(report, "run-time error R6000 - stack overflow") != NULL);
+    CHECK(strstr(report, "ctrl.") != NULL);
+    CHECK(strchr(report, '\x01') == NULL && strchr(report, '\x7f') == NULL);
+    CHECK(strstr(report, "R6000") != NULL);
+
+    /* Small output buffer must still be NUL-terminated and bounded. */
+    char tiny[96];
+    int tn = crash_report_format_text(tiny, sizeof tiny, &info, console,
+                                      strlen(console), 0, 10);
+    CHECK(tn > 0 && tn < (int)sizeof tiny && tiny[tn] == '\0');
+
+    /* GitHub URL contains encoded summary/body and stays bounded. */
+    char url[2048];
+    CHECK(crash_report_build_github_url(url, sizeof url, report) == 0);
+    CHECK(strncmp(url, CRASH_REPORT_GITHUB_NEW_ISSUE_URL "?title=",
+                  strlen(CRASH_REPORT_GITHUB_NEW_ISSUE_URL "?title=")) == 0);
+    CHECK(strstr(url, "Crash%20report%3A%20Guest%20runtime%20error%20R6000") != NULL);
+    CHECK(strstr(url, "&body=") != NULL);
+    CHECK(strstr(url, "run-time%20error%20R6000") != NULL);
+    CHECK(strlen(url) <= 1900);
+    CHECK(strchr(url, '\n') == NULL && strchr(url, ' ') == NULL);
+    char bigreport[6000];
+    memset(bigreport, 'A', sizeof bigreport - 1);
+    bigreport[sizeof bigreport - 1] = '\0';
+    char smallurl[512];
+    CHECK(crash_report_build_github_url(smallurl, sizeof smallurl, bigreport) == 0);
+    CHECK(strlen(smallurl) < sizeof smallurl);
+    CHECK(strstr(smallurl, "truncated") != NULL);
+    CHECK(crash_report_build_github_url(smallurl, 32, bigreport) != 0);
+
+    /* Injected Copy / Open GitHub actions: no auto-submit, only callbacks. */
+    CrashReportHooks hooks;
+    memset(&hooks, 0, sizeof hooks);
+    hooks.copy = crash_test_copy;
+    hooks.open_url = crash_test_open_url;
+    crash_report_set_hooks(&hooks);
+    g_crash_copy_calls = g_crash_open_calls = 0;
+    g_crash_copy_text[0] = g_crash_open_url[0] = '\0';
+    CHECK(crash_report_perform_action(CRASH_ACTION_COPY, "FULL REPORT", NULL) == 0);
+    CHECK(g_crash_copy_calls == 1 && strcmp(g_crash_copy_text, "FULL REPORT") == 0);
+    CHECK(g_crash_open_calls == 0);
+    CHECK(crash_report_perform_action(CRASH_ACTION_OPEN_GITHUB, "FULL REPORT", "https://example.invalid/issues/new") == 0);
+    CHECK(g_crash_copy_calls == 2 && strcmp(g_crash_copy_text, "FULL REPORT") == 0);
+    CHECK(g_crash_open_calls == 1 &&
+          strcmp(g_crash_open_url, "https://example.invalid/issues/new") == 0);
+
+    /* handle_fatal: report file written, UI/action hooks invoked once, nested
+     * re-entrant handling ignored by the recursion guard. */
+    hooks.show = crash_test_show;
+    crash_report_set_hooks(&hooks);
+    g_crash_show_calls = 0;
+    g_crash_copy_calls = g_crash_open_calls = 0;
+    g_crash_nested_rc = 0;
+    g_crash_show_action = CRASH_ACTION_OPEN_GITHUB;
+    int rc = crash_report_handle_fatal("guest-runtime",
+                                       "run-time error R6000 - stack overflow",
+                                       255);
+    CHECK(rc == 255);
+    CHECK(g_crash_show_calls == 1);
+    CHECK(g_crash_nested_rc == 77);
+    CHECK(g_crash_copy_calls == 1 && strcmp(g_crash_copy_text, crash_report_last_report_text()) == 0);
+    CHECK(g_crash_open_calls == 1 && strstr(g_crash_open_url, "issues/new?title=") != NULL);
+    CHECK(strstr(crash_report_last_report_text(), "Kind: guest-runtime") != NULL);
+    CHECK(strstr(crash_report_last_report_text(), "run-time error R6000") != NULL);
+    {
+        FILE *f = fopen("work/crash_report.txt", "rb");
+        char buf[4096];
+        size_t got = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+        if (f) fclose(f);
+        buf[got] = '\0';
+        CHECK(got > 0 && strstr(buf, "Lovelock crash report") != NULL);
+        CHECK(strstr(buf, "Summary: run-time error R6000 - stack overflow") != NULL);
+    }
+    crash_report_set_hooks(NULL);
+
+    /* Test-only fault injection selector parsing. */
+    set_env("SIMEARTH_CRASH_TEST", "guest_exit:9");
+    CHECK(crash_report_test_requested("guest_exit") == 1);
+    CHECK(crash_report_test_requested("segv") == 0);
+    set_env("SIMEARTH_CRASH_TEST", "fatal_validation");
+    CHECK(crash_report_test_requested("fatal_validation") == 1);
+    CHECK(crash_report_test_requested("fatal") == 0);
+    set_env("SIMEARTH_CRASH_TEST", NULL);
+    CHECK(crash_report_test_requested("segv") == 0);
+}
+
 static int g_tail_a, g_tail_b;
 static void tail_test_b(CPU *cpu);
 static void tail_test_a(CPU *cpu)
@@ -2615,6 +2773,7 @@ int main(void)
     test_int10_video_and_ports();
     test_symbol_metadata_and_copyprotect();
     test_enhancements_hook_layer();
+    test_crash_report();
     test_smc_exec8();
     test_tail_trampoline();
 

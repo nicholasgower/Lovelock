@@ -406,6 +406,25 @@ These require a real desktop and are not run by agent tests:
    `zenity` and `kdialog` from `PATH` should log the unavailable fallback and
    show the original in-game DOS picker; verify Cancel, overwrite, missing
    file and Save backups as above.
+## Crash reporting and error window
+
+Host faults and fatal guest outcomes are hosted inside a dedicated crash
+boundary (`src/recomp/crash_report.c/.h`, see [CRASH.md](CRASH.md)). A bounded
+64 KiB console tee captures stdout/stderr; the report includes version,
+platform, settings, report metadata and recent console output (never game file
+bytes or save contents) and is written to `work/crash_report.txt`. In windowed
+builds a self-contained error window shows the report with **Copy report**,
+**Open GitHub Issue** (pre-filled title/body with console tail, full report
+copied to clipboard, nothing submitted automatically) and **Close** actions.
+Headless mode (`SIMEARTH_HEADLESS=1`) keeps console output/exit codes and does
+not open or block on a GUI. Detection covers Windows SEH `__try`/`__except`
+(MSVC) or CRT/POSIX signal handlers with an alternate signal stack, plus
+nonzero DOS termination, R6000/R6001 guest runtime errors and fatal runtime
+validation failures; clean `File -> Quit` exit 0 does not trigger it. The
+test-only `SIMEARTH_CRASH_TEST` hook and `tools/crash_report_test.py` exercise
+synthetic host faults, fatal guest exits, report formatting, exit behavior and
+the recursion guard headlessly. Real visible-window/clipboard/browser behavior
+is covered by the manual checklist in [CRASH.md](CRASH.md).
 
 ## Tests and limitations
 
@@ -442,9 +461,10 @@ real-window checks for `mute-focus` and `guest-trace` (see
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 759 checks (including keymap, SMC,
-tail-trampoline and optional enhancement hook/override checks);
-`enhancements_test.py` 17/17 cases;
+on both builds; `runtime_selftest.py` 813 checks (including keymap, SMC,
+tail-trampoline, optional enhancement hook/override and crash report
+formatting/action/recursion checks); `crash_report_test.py` 12/12 headless
+cases on both builds; `enhancements_test.py` 17/17 cases;
 `smoke_test.py` passes both builds with 0 misses and 13-colour 640x350
 snapshots (default no `[ENH]`, and `SIMEARTH_ENHANCE=guest-trace` +
 `SIMEARTH_ENHANCE_TRACE=1` with 19 `[ENH]` lines); `real_mouse_smoke.py` passes

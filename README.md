@@ -53,7 +53,11 @@ adds typed host-boundary hooks and two pilot features: `--enhance guest-trace`
 and `--enhance mute-focus` (host audio mute on window focus loss); see
 [docs/ENHANCEMENTS.md](docs/ENHANCEMENTS.md).  With no `--enhance` / env / prefs
 selection the layer is completely inert (no extra output/state/saves).
-Alternate display modes V (VGA 640x480), Lores EGA
+Unexpected host faults, nonzero DOS termination, guest R6000/R6001 runtime
+errors and fatal runtime validation failures are handled by a crash-report
+boundary and error window (Copy report / Open GitHub Issue, nothing
+auto-submitted) with a bounded console tee and `work/crash_report.txt`; see
+[docs/CRASH.md](docs/CRASH.md).  Alternate display modes V (VGA 640x480), Lores EGA
 (320x200), Mono EGA/MCGA-mono, Hercules (720x348), Tandy (320x200) and MCGA
 mode 13h (320x200) are covered headlessly by `mode_test.py`; the first six are
 also covered interactively (window sizing, resizing, real input) by
