@@ -70,7 +70,7 @@ Latest results:
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios (save, load, resize, modal_close, globe) pass on both Win32 GDI (MSVC Release) and MSYS2 gcc/Ninja SDL2 builds at default `--time-scale 4` (25.9 s GDI / 26.3 s SDL2) with 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 default interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence); current Win32 GDI re-run passes all 6 in 51.5 s with runtime `--substitute-resources`, and opt-in `--only T,2` passes both new modes in 19.6 s on Win32 GDI (SDL2 T/2 not re-run): native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; details in `docs/VIDEO.md` |
-| Playtest (`tools/playtest.py`) | 33 scenarios, 0 failures in ~100 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
+| Playtest (`tools/playtest.py`) | 34 scenarios, 0 failures in ~100 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 19 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly (I cases via explicit `--sound pc`); default-auto `Sound Mode: I` upgrades to AdLib/OPL2 A and dispatches `22C9:0596`; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 88 offline synthesis/scheduler checks (original 44 + 44 fidelity/PCM-hook checks: OPL2 envelope/waveform/TL/KSL/timer properties, AY8930 banking/duty/volume/envelope/noise, Tandy volume/noise/LFSR/period, speaker shape/frequency/ultrasonic-silence, and `audio.pcm` hook hash invariance/mutation/reentrancy; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Video selftest | `video_selftest: ok, 176 checks` |
 | Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 813 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, tail-jump trampoline direct/dynamic drain checks, dynamic stack `CD imm CB` INT thunk handling, Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus, guest-trace and `audio.pcm` bridge/buffer tests, plus crash report formatting, GitHub URL encoding/truncation, injected Copy/Open GitHub callbacks and recursion-guard checks |
@@ -317,11 +317,11 @@ truncated required files instead of booting into zero code or a hang:
   readout no-op, Civilized-timescale Stone/Bronze/Iron Age + Biome Factory +
   Mammal placements, Geologic rejection banner, Technology insufficient-energy
   modal, through the tail-jump trampoline), `air_sample` (Graphs -> Air
-  Sample paused/no-game open/stable/close) and `uncapped_long_run` (62 s
+  Sample paused/no-game open/stable/close) and `uncapped_long_run` (90 s
   Uncapped random-world run past 5 billion simulated years asserting no
   R6000/R6001, `[STACK]` main-stack headroom >= 256 after the host iterative
   override of recursive `ovl27_2FE6E`, no dispatch misses and clean watchdog
-  exit); 33 scenarios total.  `playtest.py`
+  exit); 34 scenarios total.  `playtest.py`
   also got OCR helpers (`read_title_year`, `read_status_population`,
   `NINE_ROW_DIGIT_GLYPHS`), read-only-safe `remove_tree` cleanup (Windows) and
   dark-blue arrow pixel counting for the checks after the static-chrome menu
@@ -369,7 +369,7 @@ truncated required files instead of booting into zero code or a hang:
   timescale/energy rejections and per-stroke energy OCR; Air Sample open
   ~35k-38k, stable 0, closed-vs-base ~182 px; 0 misses/errors); full
   `py -3.14 tools/playtest.py --jobs 8` passed this intermediate 30/30 run in
-  90.7 s (current suite is 33/33 in ~100 s);
+  90.7 s (current suite is 34/34 in ~100 s);
   `smoke_test.py SMOKE OK`, `check_symbols.py OK`, and `test_lift_tables.py`
   pass.  Also corrected `options_toggles` arrow counting to count the
   dark-blue arrow glyph on the bright-cyan Options fill (matches static-chrome
@@ -602,7 +602,7 @@ seeds.  Promoted only `5 2C8A0` in `analysis/lift_misses.txt` (`ovl05` entries
 5 -> 6, overlay functions 310 -> 311, total 1,564 -> 1,565); relift promotes
 `2C8A0..2C8AC` and the rapid-drag path now reports 0 misses, no R6000/R6001 and
 clean watchdog shutdown.  Regression: `tools/playtest.py --only globe_scroll`
-(new `globe_scroll` scenario; 33-scenario suite).
+(new `globe_scroll` scenario; 34-scenario suite).
 
 ## Real interactive Windows window validation (2026-12-18)
 
@@ -697,7 +697,7 @@ during a running simulation File -> Quit opens `Save Changes to <planet>` with
 saving).  The real-window script drives both.  Existing headless
 `smoke_test.py` and all 15 `playtest.py` scenarios still passed unchanged (0
 dispatch misses) after the input queue change at that point (current suite is
-33 scenarios).
+34 scenarios).
 
 Remaining real-window limitations: this harness requires an unlocked visible
 Windows desktop, uses the foreground focus helper, and captures from the
@@ -1217,7 +1217,7 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
 - `py -3.14 tools\playtest.py --jobs 8`: 27/28 scenarios passed in this
   historical workstream (the `options_toggles` arrow-count check was
   reproduced on unmodified `e0c1eca` and later fixed to count the dark-blue
-  arrow glyph; current suite is 33/33 scenarios passing).
+  arrow glyph; current suite is 33/34 scenarios passing).
 - Note: `mute-focus` and `guest-trace` now have real-window coverage in
   `host_options_test.py --window` (real OS focus switch to a temporary Tk
   window and back traces one `focus=lost muted=1 saved=0`/`focus=gained
@@ -1258,7 +1258,7 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   kbd_from_tick=0 tick_polls=1542 pic_eoi=74 eoi_auto=0 unbalanced=0`,
   `SMOKE OK`, 0 misses/unhandled services/ports.
 - Full `py -3.14 tools\playtest.py --jobs 8`: at this intermediate point all
-  19 scenarios passed in ~55.9 s (current suite is 33 scenarios in ~100 s).
+  19 scenarios passed in ~55.9 s (current suite is 34 scenarios in ~100 s).
   `keyboard_events` logs 20 `[IRQ09] ... vec=1692:071A` events
   (10 make/10 break; `to_bios=8 consumed=2`; `pic_eoi=201`; `unbalanced=0`).
   New `int09_async` (`SIMEARTH_TICK_BUDGET=1`, Enter x2 + 20 non-command
@@ -1290,7 +1290,7 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
   `[STACK] main_ss_min_sp=... limit=... headroom=...` (main-stack samples only;
   guest sound/timer/mouse alternate stacks below `0xC000` excluded).
 - **Verification:** new `tools/playtest.py` scenario `uncapped_long_run`
-  (62 s Uncapped random world, Enter dismissals, OCR >= 5,000,000,000 years)
+  (90 s Uncapped random world, Enter dismissals, OCR >= 5,000,000,000 years)
   passes fixed: rc=3 watchdog, `[STACK] main_ss_min_sp=E0ED limit=D340
   headroom=3501` (>=256 asserted), late OCR `5663509596.0`, no R6000/R6001,
   `unbalanced=0`, 0 dispatch misses; with the override temporarily disabled

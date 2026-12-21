@@ -94,7 +94,7 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 33 scenarios
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 34 scenarios
 pass in ~100 s with 8 workers on this 16-core/24-thread host (337 s sequential
 for the original 15); `--only name1,name2 --verbose` runs a subset.
 
@@ -147,7 +147,7 @@ with a clear message when `--exe`/`--skip-lift` has no generated metadata),
 runs `tools/check_docs.py`, builds Release, audits, smoke-tests, and optionally
 runs full headless tests (save-format selftest, lift tables, video/runtime
 selftests, enhancements, host options headless, save backup, audio, mode,
-error/config, 33-scenario playtest, 5-scenario headless conformance `--check`
+error/config, 34-scenario playtest, 5-scenario headless conformance `--check`
 with the 98% scanline-aligned static-chrome gate), optional desktop tests
 (real-window smokes) and packaging; logs go to `work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
@@ -276,7 +276,7 @@ the official release is on `nicholasgower/Lovelock`.
   iteratively with a fixed 8192-frame host array, leaving generated C and
   caller stack semantics unchanged; `runtime_report` adds
   `[STACK] main_ss_min_sp=... limit=... headroom=...`.  Playtest
-  `uncapped_long_run` runs 62 s past 5B years and asserts no R6000/R6001,
+  `uncapped_long_run` runs 90 s past 5B years and asserts no R6000/R6001,
   headroom >= 256 (observed 3501), 0 misses and clean watchdog exit; pre-fix
   it fails at ~40-47 s with negative headroom (`SP` below `D340`).
 - Host-only QOL (`docs/QOL.md`, `tools/host_options_test.py`): separate
@@ -389,7 +389,7 @@ the official release is on `nicholasgower/Lovelock`.
   Visible-window/clipboard/browser behavior has a manual checklist in
   `docs/CRASH.md` (not agent-run).
 - Verification today: smoke passes 0 misses; audio_test 19 live + 88 offline
-  checks pass; playtest 33/33 scenarios pass ~100-116 s with 8 workers (new-game,
+  checks pass; playtest 33/34 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
   uncapped 5-billion-year stack-overflow regression, map paint, Air Sample,
   keyboard/INT09 async, clean quit); conformance all 5

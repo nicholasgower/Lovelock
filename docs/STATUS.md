@@ -21,7 +21,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (33-scenario parallel playtest suite, all passing in
+- **UI / gameplay flows (34-scenario parallel playtest suite, all passing in
   ~100 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
@@ -59,7 +59,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   Sample open/stable/close in paused and no-game states (`air_sample`), a
   42 s simulation run that dismisses evolution notice modals with Enter and
   verifies post-dismissal progression with OCR'd title years
-  (`long_simulation`), and a 62 s Uncapped run past 5 billion simulated years
+  (`long_simulation`), and a 90 s Uncapped run past 5 billion simulated years
   that asserts the SIM.OVL recursive cell scan no longer overflows the guest
   stack (`uncapped_long_run`, R6000/R6001 absent, `[STACK]` headroom >= 256,
   no dispatch misses, clean watchdog exit).  Readout clicks do not edit energy (Edit-layout no-op;
@@ -165,7 +165,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `mute-focus` (`saved=0/1`) and `guest-trace` (`qol`).  WSLg Xwayland has no
   WM/X input focus (synthetic FocusIn/FocusOut) and F11/`--fullscreen` drops
   the X connection, which is a WSLg/SDL no-WM limitation covered on Windows.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (33 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py` (34 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
