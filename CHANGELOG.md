@@ -18,6 +18,17 @@
   installer's `Sound Mode: I` to AdLib/OPL2 `A` in an in-memory config copy,
   without modifying `SIMEARTH.CFG`; `--sound`/`SIMEARTH_SOUND`/prefs `sound`
   select `config`, `adlib`, `sb`, `pc`, `covox`, `tandy`, or `none`.
+- **Uncapped long-run stack overflow (issue #1):** long simulations reaching
+  ~5 billion years previously let the periodic SIM.OVL cell chain scan
+  (`ovl27_2F5D0 -> ovl27_2FA98 -> recursive ovl27_2FE6E`) exhaust the guest
+  stack and abort with CRT R6000 / DOS exit 255.  The runtime now intercepts
+  `ovl27_2FE6E` and executes the same traversal and post-order chunk-1
+  elevation merge iteratively on a bounded host frame stack, preserving
+  Uncapped behavior and generated C; `runtime_report` also reports
+  `[STACK] main_ss_min_sp=... limit=... headroom=...`.  New headless playtest
+  `uncapped_long_run` runs past 5 billion simulated years and asserts no
+  R6000/R6001, bounded guest stack headroom, zero dispatch misses and clean
+  watchdog shutdown.
 - **Scenario UI reset dispatch miss:** promoted the previously unresolved
   `far_048D_097C` target (`0524C`) into the lift, removing the intermittent
   missed UI reset call during scenario/new-world transitions.
@@ -228,7 +239,7 @@
   trampoline checks.  `map_paint` (Edit canvas + terrain Rock brush drag
   stroke) and `air_sample` (Graphs -> Air Sample paused/no-game open/close)
   playtests pass with no misses/stack overflow.
-- **Playtest coverage and parallel runner:** `tools/playtest.py` now has 32
+- **Playtest coverage and parallel runner:** `tools/playtest.py` now has 33
   parallel scenarios (default `--jobs min(8, cpu_count//2)`, `--jobs 1`
   sequential), all passing in ~100 s with 8 workers: New Planet/setup,
   copy-protection, all 8 scenario planets, Experimental/Average/Hard/Easy

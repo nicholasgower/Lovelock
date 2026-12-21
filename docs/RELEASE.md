@@ -151,7 +151,7 @@ checkout and user-supplied game directory:
    `host_options_test.py` (53 headless CLI/prefs/env/keymap cases),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
-   `save_backup_test.py` (7 cases), `playtest.py` (32 scenarios), and the
+   `save_backup_test.py` (7 cases), `playtest.py` (33 scenarios), and the
    5-scenario headless `conformance.py run --scenario all --check` against
    dosbox-automation (SDL dummy + REST API; 98% scanline-aligned static-chrome
    gate — observed 99.85-99.95% — plus the deterministic Mars save
@@ -350,7 +350,7 @@ dump on ext4.
       checks, 759 runtime selftest checks, 17 `enhancements_test.py` cases,
       53 headless `host_options_test.py` cases, 19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
-      7 `save_backup_test.py` cases, 32-scenario `playtest.py`, and the
+      7 `save_backup_test.py` cases, 33-scenario `playtest.py`, and the
       headless 5-scenario `conformance.py --check` against dosbox-automation
       with the 98% scanline-aligned static-chrome gate — aligned 99.85-99.95%,
       raw exact 97.59-98.33% — plus Mars save differential/determinism).
@@ -394,7 +394,7 @@ dump on ext4.
   `PCRECOMP_HOME`.  `check_symbols.py` and `check_docs.py` always run after the lift; optional
   inputs enable `--full-tests` (save-format selftest, lift-table test,
   video/runtime selftests, enhancements, host options headless, audio, mode,
-  error/config, save backups, 32-scenario playtest, headless 5-scenario
+  error/config, save backups, 33-scenario playtest, headless 5-scenario
   conformance `--check`), `--desktop-tests` (interactive real-window smokes)
   and `--package`; when packaging is enabled the workflow uploads only the
   source zip/checksum/manifest from `out/release/`.  It uses no secrets and

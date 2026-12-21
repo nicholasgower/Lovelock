@@ -4043,6 +4043,54 @@ def scenario_long_simulation(args, verbose):
     return c, run
 
 
+def scenario_uncapped_long_run(args, verbose):
+    """Run a random world at Uncapped speed past the ~5 billion simulated-year
+    regime where the SIM.OVL recursive cell-chain scan (ovl27_2FE6E) used to
+    exhaust the guest stack (CRT R6000 stack overflow).  Assert no R6000/R6001,
+    bounded guest main-stack usage, no new dispatch misses, and clean shutdown."""
+    name = "uncapped_long_run"
+    keys = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    keys += [(ms, KEY_ENTER) for ms in range(20000, 62000, 500)]
+    mouse = new_world_flow_mouse(pause_ms=None)
+    mouse.extend(slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["uncapped"]))
+    mouse.append("13900:600:340:0")
+    snaps = snaps_script([(12000, "base"), (40000, "mid"), (58000, "late")])
+    run = run_scenario(name, keys_script(keys), mouse_script(mouse), snaps, 62,
+                       args.exe, args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    c.need("[HOST] speed=uncapped" in run.text,
+           "Uncapped speed was not engaged")
+    c.need("R6000" not in run.text and "R6001" not in run.text,
+           "guest CRT reported R6000/R6001")
+    c.need("lifted program terminated via DOS exit code" not in run.text,
+           "guest terminated abnormally instead of watchdog shutdown")
+    irq = parse_irq_summary(run)
+    c.need(irq is not None, "missing [IRQ] summary")
+    if irq is not None:
+        c.need(irq["unbalanced"] == 0,
+               "guest IRQ handler left stack unbalanced")
+    m = re.search(r"\[STACK\] main_ss_min_sp=([0-9A-F]{4}) "
+                  r"limit=([0-9A-F]{4}) headroom=(-?\d+)", run.text)
+    c.need(m is not None, "missing [STACK] summary")
+    if m is not None:
+        min_sp = int(m.group(1), 16)
+        limit = int(m.group(2), 16)
+        headroom = int(m.group(3))
+        c.note(f"guest main stack min SP={min_sp:04X} limit={limit:04X} "
+               f"headroom={headroom}")
+        c.need(headroom >= 256,
+               f"guest main stack headroom too small ({headroom} bytes)")
+    late = run.snap("late")
+    c.need(late is not None, "missing late snapshot")
+    if late is not None:
+        year = read_title_year(late)
+        c.note(f"late title year OCR: {year}")
+        c.need(year is not None and year >= 5_000_000_000,
+               f"did not reach 5-billion-year failure regime (year {year})")
+    return c, run
+
+
 def scenario_energy_controls(args, verbose):
     """Exercise the Civilization Model vertical slider as an OMEGA-spending
     control: each click moves the slider thumb and deducts 30 energy from the
@@ -4116,7 +4164,8 @@ def scenario_energy_controls(args, verbose):
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     for frag in ("mouse 150,70 buttons=1", "mouse 292,61 buttons=1",
-                 "mouse 400,56 buttons=1", "mouse 495,107 buttons=1",
+                 f"mouse {SPEED_ITEMS['moderate'][0]},{SPEED_ITEMS['moderate'][1]} buttons=1",
+                 "mouse 495,107 buttons=1",
                  "mouse 395,90 buttons=1", "mouse 370,90 buttons=1",
                  "mouse 450,90 buttons=1", "mouse 573,135 buttons=1"):
         c.need(run.has_input(frag),
@@ -4537,6 +4586,7 @@ SCENARIOS = {
     "air_sample": scenario_air_sample,
     "write_error_paths": scenario_write_error_paths,
     "long_simulation": scenario_long_simulation,
+    "uncapped_long_run": scenario_uncapped_long_run,
     "energy_controls": scenario_energy_controls,
     "climate_layers": scenario_climate_layers,
 }

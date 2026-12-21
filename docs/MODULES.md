@@ -433,7 +433,11 @@ always due and bypasses the host idle-throttle sleeps, running the loop at
 host speed on the main thread.  The original 18.2 Hz game timer and guest
 audio/input timing are unchanged.  Playtest `menu_titles` asserts the
 rendered Speed menu row order is Uncapped, Ultra Fast, Fast, Moderate,
-Slow, Pause.
+Slow, Pause; `uncapped_long_run` runs past 5 billion simulated years and
+asserts the periodic SIM.OVL cell-chain recursion `ovl27_2F5D0 ->
+ovl27_2FA98 -> ovl27_2FE6E` no longer overflows the guest stack (host
+iterative override in `stack_safe_fe6e_enter`, `[STACK]` main-stack headroom
+report; details in [MENU_SPEED.md](MENU_SPEED.md)).
 
 **Open questions:** core simulation rules (planet tick, climate/biology/
 civilization update functions), exact scenario-arm-to-scenario mapping, and

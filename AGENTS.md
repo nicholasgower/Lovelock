@@ -92,7 +92,7 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 32 scenarios
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 33 scenarios
 pass in ~100 s with 8 workers on this 16-core/24-thread host (337 s sequential
 for the original 15); `--only name1,name2 --verbose` runs a subset.
 
@@ -145,7 +145,7 @@ with a clear message when `--exe`/`--skip-lift` has no generated metadata),
 runs `tools/check_docs.py`, builds Release, audits, smoke-tests, and optionally
 runs full headless tests (save-format selftest, lift tables, video/runtime
 selftests, enhancements, host options headless, save backup, audio, mode,
-error/config, 32-scenario playtest, 5-scenario headless conformance `--check`
+error/config, 33-scenario playtest, 5-scenario headless conformance `--check`
 with the 98% scanline-aligned static-chrome gate), optional desktop tests
 (real-window smokes) and packaging; logs go to `work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
@@ -264,6 +264,18 @@ the official release is on `nicholasgower/Lovelock`.
   `docs/MENU_SPEED.md` (summary in `docs/MODULES.md`); `menu_titles` asserts
   the rendered top-to-bottom Speed row order and `speed_dates` verifies ~2x
   title-clock delta.
+- **Uncapped long-run stack-overflow fix (issue #1):** at ~5 billion simulated
+  years the periodic SIM.OVL cell-chain scan `ovl27_2F5D0 -> ovl27_2FA98 ->
+  recursive ovl27_2FE6E` exceeded the ~4.8 KB guest stack (`DS:B652=0xD340`)
+  and aborted with CRT R6000/DOS 255.  `runtime16.c` `stack_safe_fe6e_enter()`
+  now intercepts `ovl27_2FE6E` at `recomp_enter` (exact synthetic-call shape)
+  and executes the same entry traversal and post-order chunk-1 elevation merge
+  iteratively with a fixed 8192-frame host array, leaving generated C and
+  caller stack semantics unchanged; `runtime_report` adds
+  `[STACK] main_ss_min_sp=... limit=... headroom=...`.  Playtest
+  `uncapped_long_run` runs 62 s past 5B years and asserts no R6000/R6001,
+  headroom >= 256 (observed 3501), 0 misses and clean watchdog exit; pre-fix
+  it fails at ~40-47 s with negative headroom (`SP` below `D340`).
 - Host-only QOL (`docs/QOL.md`, `tools/host_options_test.py`): separate
   generated-on-first-run host prefs file (`SIMEARTH_PREFS`/`--prefs`, never
   `SIMEARTH.CFG` or game dir; missing resolved file gets a default commented
@@ -320,9 +332,10 @@ the official release is on `nicholasgower/Lovelock`.
   runs 19 live port/ISR/volume cases plus 88 deterministic offline checks
   (`tools/audio_unit.c`, WAVs in `work/audio_tests/synth_*.wav`).
 - Verification today: smoke passes 0 misses; audio_test 19 live + 88 offline
-  checks pass; playtest 32/32 scenarios pass ~100-116 s with 8 workers (new-game,
+  checks pass; playtest 33/33 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
-  map paint, Air Sample, keyboard/INT09 async, clean quit); conformance all 5
+  uncapped 5-billion-year stack-overflow regression, map paint, Air Sample,
+  keyboard/INT09 async, clean quit); conformance all 5
   scenarios have `issues=none`, pass the 98% scanline-aligned `--check`
   static-chrome gate (aligned 99.85-99.95%, raw exact 97.59-98.33%) and the
   Mars save differential/determinism checks (whole-frame exact ~71.4-97.9%

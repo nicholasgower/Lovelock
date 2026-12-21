@@ -125,6 +125,25 @@ int g_recomp_tick_budget = RECOMP_TICK_BUDGET;
 static unsigned long g_tick_polls;
 static int g_poll_in_progress;
 static int g_in_irq_dispatch;
+static uint16_t g_guest_sp_min = 0xFFFFu;
+#define GUEST_MAIN_STACK_SEG 0x5169u
+/* Main-stack SP lives between the _chkstk floor DGROUP:B652 (~0xD340) and
+ * the relocated top (~0xE63E).  Guest interrupt/callback handlers switch to
+ * private DGROUP alternate stacks at 0xB272 (sound), 0x95B2 (timer) and
+ * 0x92B2 (mouse), all below 0xC000; only samples at/above this threshold
+ * count toward the main-stack high-water mark. */
+#define GUEST_MAIN_STACK_SAMPLE_MIN 0xC000u
+
+/* Track the lowest main guest SP observed on the relocated DGROUP stack
+ * segment.  This makes stack headroom visible in the runtime report and
+ * lets tests assert bounded stack use. */
+static void note_guest_sp(const CPU *cpu)
+{
+    if (g_in_irq_dispatch > 0) return;
+    if (!cpu || cpu->ss != GUEST_MAIN_STACK_SEG) return;
+    if (cpu->sp < GUEST_MAIN_STACK_SAMPLE_MIN) return;
+    if (cpu->sp < g_guest_sp_min) g_guest_sp_min = cpu->sp;
+}
 
 static int tick_budget(void)
 {
@@ -210,6 +229,7 @@ void recomp_tick(CPU *cpu)
     g_recomp_tick_budget = tick_budget();
     if (!cpu) cpu = g_cpu;
     if (!cpu || cpu->halted) return;
+    note_guest_sp(cpu);
     if (g_poll_in_progress || g_in_irq_dispatch) return;
     g_tick_polls++;
     runtime_service_polls(cpu, "tick");
@@ -488,6 +508,151 @@ static int ultra_guest_enter(CPU *cpu, const char *fn)
 
 static void menu_click_sticky_begin(CPU *cpu);
 
+/* ---- Stack-safe override for the SIM.OVL recursive cell-chain scan -----
+ *
+ * ovl27_2FE6E (SIM.OVL overlay 27, 0x2FE6E) is a recursive chain walker
+ * invoked from ovl27_2FA98/ovl27_2F5D0 during periodic terrain/event
+ * updates.  Each call marks one 128x64 cell in the runtime word grid
+ * 3B2D:76E1 and follows a single neighbor direction derived from the coarse
+ * layer cell (chunk 5, 3B2D:6EE1, low 3 bits) via the delta tables at
+ * DGROUP:1AE/1BE, recursing when the neighbor is unvisited and the active
+ * lookup at DGROUP:00AE (indexed by coarse high nibble + DGROUP:0AC2 phase)
+ * allows it.  The post-order pass then merges low-5-bit elevation values
+ * between the current cell and its neighbor in the primary grid
+ * 3B2D:06BD (chunk 1).
+ *
+ * A long chain at late simulation states (for example after running the
+ * world for billions of simulated years) grows the guest stack by ~40 bytes
+ * per cell until _chkstk (fn_24706) raises the guest CRT stack-overflow
+ * abort.  Chains are bounded by the 8192-cell grid, but the DOS stack is
+ * only ~4.8 KB, so the guest recursion is inherently unsafe.  This host
+ * override performs the identical entry traversal and post-order updates
+ * iteratively using a fixed-size host frame array, preserving the exact
+ * cell order and memory effects while keeping the guest stack bounded.
+ * Generated C is not modified. */
+#define SCAN_FE6E_MAX_CELLS 8192u
+
+static int stack_safe_fe6e_enter(CPU *cpu, const char *fn)
+{
+    if (!cpu || !fn || strcmp(fn, "ovl27_2FE6E") != 0) return 0;
+    uint16_t sp = cpu->sp;
+    /* Generated near/far call convention: sentinel return frame sits at
+     * [sp]=0xFFFF, [sp+2]=SEG_2F5D, followed by the two word arguments at
+     * [sp+4] (row) and [sp+6] (col).  Only override that exact call shape. */
+    if (mem_read16(cpu, cpu->ss, sp) != 0xFFFFu ||
+        mem_read16(cpu, cpu->ss, (uint16_t)(sp + 2u)) != 0x2F5Du)
+        return 0;
+
+    typedef struct {
+        uint16_t cell_off;  /* ss:[bp-0xC] */
+        uint16_t nb_off;    /* ss:[bp-0xE] */
+        uint16_t hi_nibble; /* ss:[bp-0xA] */
+    } ScanFrame;
+    static ScanFrame frames[SCAN_FE6E_MAX_CELLS];
+
+    uint16_t cur_a = mem_read16(cpu, cpu->ss, (uint16_t)(sp + 4u));
+    uint16_t cur_b = mem_read16(cpu, cpu->ss, (uint16_t)(sp + 6u));
+    size_t depth = 0;
+
+    for (;;) {
+        uint16_t ds = cpu->ds;
+        uint16_t grid_vis_seg = mem_read16(cpu, ds, 0xC1B8u);
+        uint16_t coarse_bx = (uint16_t)(((cur_a & 0xFFFEu) << 4) +
+                                        (uint16_t)((int16_t)cur_b >> 1));
+        uint16_t coarse = mem_read8(cpu, grid_vis_seg,
+                                    (uint16_t)(coarse_bx + 0x6EE1u));
+        uint16_t hi = (uint16_t)((int16_t)coarse >> 4);
+
+        uint16_t dir_bx = (uint16_t)((coarse & 7u) << 1);
+        uint16_t si = (uint16_t)(mem_read16(cpu, ds,
+                                            (uint16_t)(dir_bx + 0x1AEu)) +
+                                 cur_a);
+        uint16_t di = (uint16_t)(mem_read16(cpu, ds,
+                                            (uint16_t)(dir_bx + 0x1BEu)) +
+                                 cur_b);
+        if ((int16_t)di < 0) {
+            di = 0;
+            si = (uint16_t)(si + 0x40u);
+        } else if ((int16_t)di > 0x3F) {
+            di = 0x3Fu;
+            si = (uint16_t)(si + 0x40u);
+        }
+
+        uint16_t cell_off = (uint16_t)(((uint16_t)(cur_a << 6) + cur_b) << 1);
+        uint16_t grid_word_seg = mem_read16(cpu, ds, 0xC1BEu);
+        /* or byte es:[cell_off+76E1], 8 */
+        uint16_t mark_off = (uint16_t)(cell_off + 0x76E1u);
+        mem_write8(cpu, grid_word_seg, mark_off,
+                   (uint8_t)(mem_read8(cpu, grid_word_seg, mark_off) | 0x08u));
+
+        si &= 0x7Fu;
+        uint16_t nb_off = (uint16_t)(((uint16_t)(si << 6) + di) << 1);
+
+        int descend = 0;
+        uint16_t next_a = 0, next_b = 0;
+        if ((mem_read8(cpu, grid_word_seg,
+                       (uint16_t)(nb_off + 0x76E1u)) & 0x08u) == 0) {
+            uint16_t dgroup = mem_read16(cpu, ds, 0xC1BCu);
+            uint16_t phase = mem_read16(cpu, dgroup, 0xAC2u);
+            uint16_t active_idx = (uint16_t)((hi << 4) + phase);
+            if (mem_read8(cpu, ds, (uint16_t)(active_idx + 0x00AEu)) != 0) {
+                descend = 1;
+                next_a = si;
+                next_b = di;
+            }
+        }
+
+        if (depth >= SCAN_FE6E_MAX_CELLS) {
+            descend = 0;
+        } else {
+            frames[depth].cell_off = cell_off;
+            frames[depth].nb_off = nb_off;
+            frames[depth].hi_nibble = hi;
+            depth++;
+        }
+        if (!descend) break;
+        cur_a = next_a;
+        cur_b = next_b;
+    }
+
+    /* Unwind in the same LIFO order as the guest recursion's post-order
+     * elevation merge.  Reads happen at unwind time because a child may
+     * have already modified the parent's current-cell value when its
+     * neighbor points back to the parent (a 2-cell cycle). */
+    while (depth > 0) {
+        const ScanFrame *f = &frames[--depth];
+        uint16_t ds = cpu->ds;
+        uint16_t seg = mem_read16(cpu, ds, 0xC1C0u);
+        uint16_t cur_off = (uint16_t)(f->cell_off + 0x6BDu);
+        uint16_t nb_ptr_off = (uint16_t)(f->nb_off + 0x6BDu);
+        uint16_t cur_low = mem_read8(cpu, seg, cur_off) & 0x1Fu;
+        uint16_t nb_low = mem_read8(cpu, seg, nb_ptr_off) & 0x1Fu;
+
+        if ((int16_t)nb_low > 3) {
+            if ((int16_t)cur_low <= 3)
+                goto clear_current;
+            uint16_t sum = (uint16_t)(nb_low + cur_low - 3u);
+            uint16_t limit = (uint16_t)(f->hi_nibble + 0x10u);
+            if ((int16_t)sum >= (int16_t)limit)
+                continue; /* jge 0x0111: leave current cell intact */
+            uint16_t nb_word = mem_read16(cpu, seg, nb_ptr_off);
+            nb_word = (uint16_t)((nb_word & 0xFFE0u) | sum);
+            mem_write16(cpu, seg, nb_ptr_off, nb_word);
+        } else {
+            uint16_t nb_word = mem_read16(cpu, seg, nb_ptr_off);
+            nb_word = (uint16_t)((nb_word & 0xFFE0u) | cur_low);
+            mem_write16(cpu, seg, nb_ptr_off, nb_word);
+        }
+    clear_current:
+        mem_write8(cpu, seg, cur_off,
+                   (uint8_t)(mem_read8(cpu, seg, cur_off) & 0xE0u));
+    }
+
+    /* Consume the synthetic far return address; caller pops the two args. */
+    cpu->sp = (uint16_t)(sp + 4u);
+    return 1;
+}
+
 #ifndef SIMEARTH_SELFTEST
 /* fn_1AF13 is the game's generic elapsed-timer wait: called in a tight loop
  * by the main sim loop (fn_0D850), splash and UI wait loops until the guest
@@ -545,11 +710,13 @@ static void idle_wait_throttle(CPU *cpu)
 #endif
 
 int recomp_enter(const char *fn) {
+    if (g_cpu) note_guest_sp(g_cpu);
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
     if (g_cpu && !strcmp(fn, "fn_0D0F3"))
         menu_click_sticky_begin(g_cpu);
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
         copyprotect_autofill(g_cpu);
+    if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
 #ifndef SIMEARTH_SELFTEST
     if (g_cpu && !strcmp(fn, "fn_1AF13")) idle_wait_throttle(g_cpu);
@@ -3728,6 +3895,14 @@ void runtime_report(CPU *cpu)
             g_timer_dispatches, g_kbd_events, g_kbd_makes, g_kbd_breaks,
             g_kbd_to_bios, g_kbd_consumed, g_kbd_from_tick, g_tick_polls,
             g_pic_eoi_count, g_pic_eoi_auto, g_irq_unbalanced);
+    {
+        uint16_t limit = cpu ? mem_read16(cpu, GUEST_MAIN_STACK_SEG, 0xB652u) : 0;
+        int headroom = (g_guest_sp_min == 0xFFFFu || g_guest_sp_min < limit)
+                           ? -1
+                           : (int)g_guest_sp_min - (int)limit;
+        fprintf(stderr, "[STACK] main_ss_min_sp=%04X limit=%04X headroom=%d\n",
+                g_guest_sp_min, limit, headroom);
+    }
     enhancements_report(cpu);
     (void)cpu;
 }

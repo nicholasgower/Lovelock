@@ -30,7 +30,7 @@ Options (PowerShell -Name and GNU --name forms are both accepted):
   --full-tests          also run headless test suites (save-format selftest,
                         lift-table test, video/runtime selftests, enhancements,
                         host options, audio, mode, error/config, save backups,
-                        32-scenario playtest, 5-scenario headless conformance)
+                        33-scenario playtest, 5-scenario headless conformance)
   --desktop-tests       also run interactive real-window smoke tests (requires
                         an interactive Windows desktop)
   --package             create the source-only release zip after verification
@@ -61,7 +61,7 @@ Options:
   --full-tests          also run headless test suites (save-format selftest,
                         lift-table, video/runtime selftests, enhancements,
                         host options, audio, mode, error/config, save backups,
-                        32-scenario playtest, 5-scenario headless conformance)
+                        33-scenario playtest, 5-scenario headless conformance)
   --desktop-tests       also run interactive real-window tests
   --package             create the source-only release zip after verification
   --dry-run             validate arguments and print the plan without running

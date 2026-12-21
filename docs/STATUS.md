@@ -21,7 +21,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (32-scenario parallel playtest suite, all passing in
+- **UI / gameplay flows (33-scenario parallel playtest suite, all passing in
   ~100 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
@@ -56,10 +56,13 @@ showed the "no-op" left controls are expected on the no-game screen).
   OMEGA OCR, Civilized-timescale Stone/Bronze/Iron Age city + Biome Factory +
   Mammal placement rows, Geologic timescale rejection banner and Technology
   insufficient-energy modal on the Edit canvas (`map_paint`), Graphs -> Air
-  Sample open/stable/close in paused and no-game states (`air_sample`), and a
+  Sample open/stable/close in paused and no-game states (`air_sample`), a
   42 s simulation run that dismisses evolution notice modals with Enter and
   verifies post-dismissal progression with OCR'd title years
-  (`long_simulation`).  Readout clicks do not edit energy (Edit-layout no-op;
+  (`long_simulation`), and a 62 s Uncapped run past 5 billion simulated years
+  that asserts the SIM.OVL recursive cell scan no longer overflows the guest
+  stack (`uncapped_long_run`, R6000/R6001 absent, `[STACK]` headroom >= 256,
+  no dispatch misses, clean watchdog exit).  Readout clicks do not edit energy (Edit-layout no-op;
   map-view left-panel click switches layout only); no undo/erase toolbar is
   exposed in the Edit UI.  Map/edit painting previously hit a host stack
   overflow (`0xC00000FD`); fixed by a host tail-jump trampoline in the lift
@@ -158,7 +161,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `mute-focus` (`saved=0/1`) and `guest-trace` (`qol`).  WSLg Xwayland has no
   WM/X input focus (synthetic FocusIn/FocusOut) and F11/`--fullscreen` drops
   the X connection, which is a WSLg/SDL no-WM limitation covered on Windows.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (32 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py` (33 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
