@@ -95,7 +95,9 @@ def compile_gcc(gcc: str, gcc_dir: str | None, exe: Path,
         str(ROOT / "src" / "recomp" / "runtime16.c"),
         str(ROOT / "src" / "recomp" / "video.c"),
         str(ROOT / "src" / "recomp" / "enhancements.c"),
+        str(ROOT / "src" / "recomp" / "file_dialog.c"),
         str(gen_dir / symbol_metadata.SOURCE_NAME),
+        "-lcomdlg32",
         "-o", str(exe),
     ]
     env = os.environ.copy()
@@ -120,8 +122,9 @@ def compile_msvc(vcvars: str, exe: Path, build_dir: Path,
         f'"{src / "recomp" / "runtime16.c"}" '
         f'"{src / "recomp" / "video.c"}" '
         f'"{src / "recomp" / "enhancements.c"}" '
+        f'"{src / "recomp" / "file_dialog.c"}" '
         f'"{gen_dir / symbol_metadata.SOURCE_NAME}" '
-        f'/Fe:"{exe}"'
+        f'/Fe:"{exe}" /link comdlg32.lib'
     )
     bat = build_dir / "build_runtime_selftest.bat"
     bat.write_text(

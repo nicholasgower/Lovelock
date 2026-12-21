@@ -36,6 +36,7 @@
 #define SDL_MAIN_HANDLED
 #endif
 #include <SDL.h>
+#include <SDL_syswm.h>
 #endif
 
 void platform_sleep_ms(unsigned ms)
@@ -792,6 +793,7 @@ static uint16_t g_sdl_alt_ax;
 #elif defined(_WIN32)
 static HWND g_ui_hwnd;
 static int g_ui_closed;
+static int g_ui_file_dialog_modal;
 static uint8_t g_ui_bgr[1024 * 1024 * 3];
 static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
 static int g_win_fullscreen;
@@ -2072,6 +2074,18 @@ static void ui_win32_toggle_fullscreen(void)
 
 static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
 {
+    if (g_ui_file_dialog_modal) {
+        switch (msg) {
+            case WM_KEYDOWN: case WM_SYSKEYDOWN:
+            case WM_KEYUP: case WM_SYSKEYUP:
+            case WM_CHAR: case WM_DEADCHAR: case WM_SYSCHAR:
+            case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_LBUTTONUP:
+            case WM_RBUTTONDOWN: case WM_RBUTTONUP:
+                return 0;
+            default:
+                break;
+        }
+    }
     switch (msg) {
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN: {
@@ -2381,6 +2395,73 @@ void platform_ui_poll(CPU *cpu)
 void platform_ui_init(void) {}
 void platform_ui_poll(CPU *cpu) { (void)cpu; }
 #endif
+
+/* ---- host modal file dialog input safety / native window handle -------- */
+
+void platform_file_dialog_begin(void)
+{
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    ui_release_all_input();
+    ui_pending_cancel();
+#ifdef SIMEARTH_USE_SDL2
+    g_sdl_alt_down = 0;
+    g_sdl_alt_pending = 0;
+    g_sdl_alt_forwarded = 0;
+    g_sdl_shortcut_enter = 0;
+#elif defined(_WIN32)
+    g_win_alt_pending = 0;
+    g_win_alt_forwarded = 0;
+    g_win_shortcut_enter = 0;
+    g_ui_file_dialog_modal = 1;
+#endif
+#endif
+}
+
+void platform_file_dialog_leave(void)
+{
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    ui_release_all_input();
+    ui_pending_cancel();
+#ifdef SIMEARTH_USE_SDL2
+    g_sdl_alt_down = 0;
+    g_sdl_alt_pending = 0;
+    g_sdl_alt_forwarded = 0;
+    g_sdl_shortcut_enter = 0;
+    /* Drop key/text/mouse events produced while the external dialog had
+     * focus; window/quit events remain queued for normal handling. */
+    SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL);
+#elif defined(_WIN32)
+    g_ui_file_dialog_modal = 0;
+    g_win_alt_pending = 0;
+    g_win_alt_forwarded = 0;
+    g_win_shortcut_enter = 0;
+    if (g_ui_hwnd && g_ui_active) {
+        SetForegroundWindow(g_ui_hwnd);
+        SetFocus(g_ui_hwnd);
+    }
+#endif
+#endif
+}
+
+void *platform_main_window_handle(void)
+{
+#ifdef SIMEARTH_USE_SDL2
+#ifdef _WIN32
+    if (g_sdl_win) {
+        SDL_SysWMinfo info;
+        SDL_VERSION(&info.version);
+        if (SDL_GetWindowWMInfo(g_sdl_win, &info) &&
+            info.subsystem == SDL_SYSWM_WINDOWS)
+            return (void *)info.info.win.window;
+    }
+#endif
+    return NULL;
+#elif defined(_WIN32)
+    return (void *)g_ui_hwnd;
+#else
+    return NULL;
+#endif
+}
 
 /* ---- watchdog / tick thread -------------------------------------------- */
 

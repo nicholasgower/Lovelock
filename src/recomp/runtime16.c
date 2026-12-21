@@ -14,6 +14,7 @@
 #include "runtime16.h"
 #include "recomp_symbols.h"
 #include "enhancements.h"
+#include "file_dialog.h"
 #include "pit_timer.h"
 #include "bda_kbd.h"
 #include "bios_font.h"
@@ -717,6 +718,7 @@ int recomp_enter(const char *fn) {
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
         copyprotect_autofill(g_cpu);
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
+    if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
 #ifndef SIMEARTH_SELFTEST
     if (g_cpu && !strcmp(fn, "fn_1AF13")) idle_wait_throttle(g_cpu);
@@ -960,6 +962,11 @@ unsigned long sim_int_calls(int vec) { return g_int_calls[vec & 0xFF]; }
 void sim_runtime_set_game_dir(const char *dir)
 {
     if (dir) snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
+}
+
+const char *sim_runtime_game_dir(void)
+{
+    return g_game_dir;
 }
 
 /* ---- helpers ----------------------------------------------------------- */
@@ -1638,6 +1645,21 @@ static void backup_pla_file(const char *src)
 static void maybe_backup_pla_before_open(const char *name, int is_create)
 {
     if (!save_backups_enabled()) return;
+    {
+        int map_kind = 0;
+        char mapped[2048];
+        if (file_dialog_lookup_mapping(name, &map_kind, mapped,
+                                       sizeof mapped)) {
+            /* The guest save writer probes the synthetic name with a
+             * write-intent open before taking its create path; that probe
+             * must not back up twice (the create path backs up the real
+             * host destination once). */
+            if (map_kind == FILE_DIALOG_KIND_SAVE && !is_create) return;
+            if (file_exists_regular(mapped) && has_pla_extension(mapped))
+                backup_pla_file(mapped);
+            return;
+        }
+    }
     char primary[600], fallback[600];
     cwd_write_candidates(name, primary, sizeof primary,
                          fallback, sizeof fallback);
@@ -1796,6 +1818,28 @@ static FILE *open_game_file(const char *name, const char *mode)
     const char *base = strip_dos_path(name);
     int writable = (strchr(mode, 'w') != NULL || strchr(mode, 'a') != NULL ||
                     strchr(mode, '+') != NULL);
+    {
+        int map_kind = 0;
+        char mapped[2048];
+        if (file_dialog_lookup_mapping(name, &map_kind, mapped,
+                                       sizeof mapped)) {
+            /* Host-dialog synthetic save alias: the host Save dialog already
+             * confirmed overwrite, so make every guest open probe (including
+             * the read-only fallback in INT 21h 3Dh) fail and let the guest
+             * take its INT 21h 3Ch create path, which maps to the chosen
+             * destination with "wb+". */
+            if (map_kind == FILE_DIALOG_KIND_SAVE) {
+                if (!strchr(mode, 'w') && !strchr(mode, 'a'))
+                    return NULL;
+                trace_log("[DOS] dialog path '%s' -> '%s' mode=%s\n",
+                          name, mapped, mode);
+                return fopen_unbuffered(mapped, mode);
+            }
+            trace_log("[DOS] dialog path '%s' -> '%s' mode=%s\n",
+                      name, mapped, mode);
+            return fopen_unbuffered(mapped, mode);
+        }
+    }
     /* Never write into the user's original game directory: resolve
        non-absolute names against the process cwd and rewrite DOS drive
        paths ("C:\FOO.SAV") to their basename in the cwd. */
@@ -2626,6 +2670,21 @@ static void dos_int21_impl(CPU *cpu)
         case 0x41: {
             char name[512];
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
+            int map_kind = 0;
+            char mapped[2048];
+            if (file_dialog_lookup_mapping(name, &map_kind, mapped,
+                                           sizeof mapped)) {
+                int removed = (remove(mapped) == 0);
+                trace_recent("delete");
+                trace_log("[DOS] delete dialog '%s' -> '%s' -> %s\n",
+                          name, mapped, removed ? "ok" : "fail");
+                if (!removed) dos_fail(cpu, 2);
+                else dos_ok(cpu);
+                enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_DELETE, name,
+                                               0, 0, removed ? 0 : -1,
+                                               removed ? 1 : 0, 0);
+                break;
+            }
             const char *base = strip_dos_path(name);
             /* only touch the cwd copy; never delete from the game dir */
             int removed = (*base != 0 && remove(base) == 0);

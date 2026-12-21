@@ -38,6 +38,7 @@ py -3.14 tools\audio_test.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
+py -3.14 tools\file_dialog_test.py
 py -3.14 tools\conformance.py run --scenario all --check
 py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .
 # Interactive/desktop-only (NOT for agent runs; see Agent test policy):
@@ -69,6 +70,7 @@ Latest results:
 | Mode tests | default `tools/mode_test.py`: E/V render clean, e/M/m/H blank with known missing-resource warnings (x7 for M/m/H), T/2 abort at font loader with exit 0, invalid C/L exit 1; `tools/mode_test.py --substitute` (runtime `--substitute-resources` private-temp fallback): E/V/e/M/m/H/T/2 all render nonblank frames (Tandy mode 09h 16 colours at 320x200, mode 13h 20 colours/nonblank linear at 320x200) with 0 unhandled ports and 0 dispatch misses, no font/tile aborts and no placeholder files left in temp game dirs |
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
+| Host file dialog adapter (`tools/file_dialog_test.py`) | 13 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to chosen path, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal, and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
 | Host options (`tools/host_options_test.py`) | 53/53 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Docs drift (`tools/check_docs.py`) | game-free current-state docs/test-count markers match source-of-truth inputs (lift report, catalog, playtest registry, save-format table, version); `--selftest` negative cases pass |
 | Conformance (`tools/conformance.py`, headless dosbox-automation 0.85.1) | all 5 scenarios captured via SDL-dummy REST API, recomp logs `issues=none`; scanline-aligned static chrome 99.85-99.95% (raw exact 97.59-98.33%; the aligned gate tolerates a +/-1-row Staging font/text baseline), gated at `--min-chrome` 98%; whole-frame exact ~71.4-97.9% (randomized map excluded) |

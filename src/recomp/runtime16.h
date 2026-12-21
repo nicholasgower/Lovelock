@@ -114,11 +114,17 @@ int  platform_next_key_event(uint16_t *ax);
 int  platform_wait_key(void);
 void platform_mouse(int *x, int *y, int *buttons);
 void platform_sleep_ms(unsigned ms);
+/* Host native file dialog support: release/restore input around a modal OS
+ * dialog, and return the main window handle (HWND on Win32, NULL otherwise). */
+void platform_file_dialog_begin(void);
+void platform_file_dialog_leave(void);
+void *platform_main_window_handle(void);
 
 /* image loading: load SIMEARTH.EXE image at linear 0 with relocations */
 int  sim_load_image(CPU *cpu, const char *path);
 int  sim_validate_resources(void);
 void sim_runtime_set_game_dir(const char *dir);
+const char *sim_runtime_game_dir(void);
 void sim_set_config_sound_policy(int mode, char letter);
 void video_port_report(void);
 unsigned long sim_int_calls(int vec);
