@@ -164,6 +164,9 @@ int platform_wait_key(void)
 
 static void platform_ui_poll_stub(CPU *cpu) { (void)cpu; }
 void platform_ui_poll(CPU *cpu) { platform_ui_poll_stub(cpu); }
+void platform_file_dialog_begin(void) {}
+void platform_file_dialog_leave(void) {}
+void *platform_main_window_handle(void) { return NULL; }
 
 /* Host mouse state returned by platform_mouse(). */
 static int g_host_mx = 320, g_host_my = 175, g_host_mb = 0;

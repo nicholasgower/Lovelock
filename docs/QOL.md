@@ -294,7 +294,129 @@ guest loops because the host message pump runs there.  Headless runs have no
 window/hotkey; `SIMEARTH_SNAP_MS`/`SIMEARTH_SNAP_SCRIPT` remain for automation.
 PNG output is not implemented (the existing snapshot API is BMP).
 
+## Native file dialogs for Save Planet / Save As / Load Planet
+
+When the guest File menu runs Save Planet, Save As or Load Planet, the DOS
+file-picker window (`ovl24_2E937` / `save_load_path_dialog`) is replaced by a
+host OS dialog in interactive windowed runs.  Guest serialization is
+unchanged: the lifted writer/reader still builds the complete 40,987-byte
+`.pla`, checks errors, shows the guest `Saved correctly` / error modals, and
+handles dirty-planet prompts.
+
+- **Windows:** native common dialogs via `GetSaveFileNameW` /
+  `GetOpenFileNameW` (`OFN_OVERWRITEPROMPT`, `OFN_PATHMUSTEXIST`,
+  `OFN_NOCHANGEDIR`, `*.pla` filter, `.pla` default extension).  The dialog is
+  owned by the Lovelock window (Win32 GDI `HWND` or SDL2 window HWND).
+- **Linux/Unix:** tries `zenity --file-selection` (with `GTK_USE_PORTAL=1` in
+  the child so GTK uses the session's XDG desktop portal when one is
+  available), then `kdialog --getopenfilename/--getsavefilename`.  If neither
+  tool is installed/runnable (or a tool fails to start), the host falls back
+  to the original in-game DOS picker (logged as `[DIALOG] host ... dialog
+  unavailable`).  Native XDG-portal DBus integration without a helper binary
+  is not built in; zenity/kdialog are the documented Linux providers.
+- **Snapshot** (`File -> Snapshot`, PCX) intentionally stays on the guest
+  dialog.
+- **Hook points (no generated-C edits):**
+  - `ovl24_2E747` (save writer) entry: when host dialogs are active, Save
+    Planet's remembered-path shortcut is suppressed (the guest path buffer
+    `4B2D:5D84` is temporarily cleared) so the writer always reaches the
+    picker and the host Save dialog owns overwrite confirmation.  Cancel or
+    an unavailable dialog restores the remembered path.
+  - `ovl24_2E937` (save/load picker) entry: opens the host Save/Open dialog,
+    then either returns `AX=0` on Cancel or writes a synthetic DOS-safe alias
+    (`LVLKSnnn.PLA` for save, `LVLKLnnn.PLA` for load) into the caller's
+    filename buffer and returns `AX=1`.  The body is skipped via
+    `recomp_enter` skip semantics (return address popped like `retf`).
+  - `fn_25F0A` (Save writer `%s\nSaved correctly` formatting): the displayed
+    alias is replaced with the host path (or basename when the full path would
+    not fit the guest's 100-byte message buffer).
+- **DOS/file mapping:** `src/recomp/file_dialog.c` maps each synthetic alias
+  to the host-chosen path.  For save aliases, guest existing-file probes
+  (`INT 21h 3Dh` open, including the read-only fallback) fail so the writer
+  takes its `INT 21h 3Ch` create path (`wb+`) directly; the host Save dialog
+  already confirmed overwrite, so the guest `OVERWRITE` modal is not shown.
+  The create path backs up an existing chosen `.pla` before truncating
+  (`work/backups/` or `SIMEARTH_BACKUP_DIR`, `SIMEARTH_SAVE_BACKUPS=0`
+  disables) and logs the real destination.  Delete (`INT 21h 41h`) maps too,
+  so a failed write's incomplete-output cleanup targets the chosen file.  Load
+  aliases map `INT 21h 3Dh` read opens to the chosen file.  All unrelated
+  guest paths keep the existing cwd-only write/delete policy and game-dir
+  protection; a host-chosen path inside the original game directory is
+  refused (`[DIALOG] refusing to use original game directory`) and falls back
+  to the guest picker.
+- **Cancel/errors:** Cancel returns cleanly with no file touched; a chosen
+  missing load file or unwritable save destination follows the guest error
+  modal path; a read-only/collision failure does not bypass the existing
+  error handling.
+- **Input/focus safety:** `platform_file_dialog_begin/leave` in `src/main.c`
+  releases held guest keys/mouse, cancels pending key/text state, blocks
+  main-window key/mouse messages while the Win32 modal dialog is open, flushes
+  queued SDL key/text/mouse events after an external dialog, and restores
+  focus to the game window on Win32.  The guest does not execute while the
+  blocking dialog is open.
+
+### Environment and headless test override
+
+- `SIMEARTH_FILE_DIALOGS=auto|host|guest` (default `auto`): `auto` uses host
+  dialogs in interactive runs and keeps the original guest picker in
+  `SIMEARTH_HEADLESS=1` runs; `host` forces the host path (including
+  headless); `guest`/`off` forces the guest picker.  `SIMEARTH_FILE_DIALOG_SCRIPT`
+  implies the host path with the fake provider.
+- `SIMEARTH_FILE_DIALOG_SCRIPT="save:/abs/a.pla;open:/abs/b.pla;cancel;..."`:
+  scripted fake provider for headless tests; it never opens a visible dialog.
+  Tokens are consumed in order per Save/Open dialog, separated by `;` or
+  newlines:
+  - `save:PATH` — Save dialog chooses `PATH` (overwrite is treated as already
+    confirmed by the host dialog);
+  - `open:PATH` — Open dialog chooses `PATH`;
+  - `path:PATH` — chooses `PATH` for either kind;
+  - `cancel` — user cancelled the dialog;
+  - `unavailable` / `guest` — simulate no native backend and fall back to the
+    original guest picker;
+  - `error` — simulate a host dialog API failure (falls back to guest picker).
+  An exhausted script logs a warning and behaves as `cancel`.
+- Trace lines with `SIMEARTH_TRACE=1`: `[DIALOG] save writer entry ...`,
+  `[DIALOG] save|load chosen 'HOST' -> guest alias 'ALIAS'`,
+  `[DIALOG] save|load cancelled`, `[DIALOG] Saved correctly modal path ...`,
+  `[DIALOG] host ... dialog unavailable`, plus
+  `[DOS] dialog path 'ALIAS' -> 'HOST' mode=...`, `[DOS] backup ...` and
+  existing `[DOS] create/open/delete` lines.  The synthetic alias appears in
+  guest DOS logs; the host path appears in `[DIALOG]`/`[DOS] dialog`/backup
+  logs.
+
+### Manual verification checklist (native dialogs)
+
+These require a real desktop and are not run by agent tests:
+
+1. Windows (Win32 GDI and SDL2 builds): File -> Save Planet on a fresh planet
+   opens the Windows Save dialog titled "Save Planet" with a `*.pla` filter
+   and suggested planet name; cancel returns to the running simulation with
+   no file; save to a path outside the game directory creates a 40,987-byte
+   `.pla` there and shows the guest `Saved correctly` modal (Continue returns
+   to the simulation); saving over an existing file shows the Windows
+   overwrite prompt and then a backup under `work/backups/`; File -> Save As
+   behaves the same; File -> Load Planet after copy protection shows the
+   Windows Open dialog filtered to `*.pla`, opens the chosen file and resumes
+   the simulation; choosing a missing/deleted file shows the guest error
+   modal; keyboard input typed in the dialog never leaks into the guest and
+   held game keys/mouse are released when focus moves to the dialog.
+2. Linux desktop (X11/Wayland with zenity or kdialog installed): same flows
+   use the desktop chooser; with `GTK_USE_PORTAL=1` on a portal-enabled
+   desktop verify the portal chooser appears; temporarily hiding both
+   `zenity` and `kdialog` from `PATH` should log the unavailable fallback and
+   show the original in-game DOS picker; verify Cancel, overwrite, missing
+   file and Save backups as above.
+
 ## Tests and limitations
+
+`tools/file_dialog_test.py` covers 13 headless cases using the fake provider:
+Save Planet to a chosen path outside cwd, Save As to a chosen path, Load
+Planet from a chosen path, Save/Load Cancel, overwrite with backup,
+`SIMEARTH_SAVE_BACKUPS=0`, `SIMEARTH_BACKUP_DIR` override, invalid save
+destination, missing load file, guest-picker fallback (`guest` token),
+game-directory refusal and game-directory isolation.  Native dialog
+appearance/behavior on real desktops remains manual-only (checklist above);
+the headless test does not open any visible dialog.
 
 `tools/host_options_test.py` covers: help/version exit 0 without game files;
 invalid CLI/prefs values exit nonzero before boot; default headless behavior
