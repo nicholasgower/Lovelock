@@ -14,8 +14,9 @@ diagnostics), [IRQ.md](IRQ.md) (virtual IVT/BDA, INT 08h/09h, mouse, IRQ
 frames), [AUDIO.md](AUDIO.md) (sound modes, probes, ISRs, synthesis),
 [VIDEO.md](VIDEO.md) (display modes and video HAL), [TESTING.md](TESTING.md)
 and [PLAYTEST.md](PLAYTEST.md) (verified flows and promoted seeds),
-[CONFORMANCE.md](CONFORMANCE.md), [STATUS.md](STATUS.md),
-[ROADMAP.md](ROADMAP.md) Phase 6.1.
+[DEBUGGING.md](DEBUGGING.md) (guest stack model, long-run crash diagnosis and
+stack-safe override patterns), [CONFORMANCE.md](CONFORMANCE.md),
+[STATUS.md](STATUS.md), [ROADMAP.md](ROADMAP.md) Phase 6.1.
 
 Validate the catalog against a fresh lift with:
 

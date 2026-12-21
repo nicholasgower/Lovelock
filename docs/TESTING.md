@@ -1270,6 +1270,9 @@ Results in this worktree (MSVC Release build + MSYS2 gcc runtime selftest):
 
 ## Uncapped long-run guest stack fix (issue #1, 2026-12-21)
 
+See [DEBUGGING.md](DEBUGGING.md) for the reusable guest-stack model, headless
+long-run diagnosis recipe, override pattern and pitfalls.
+
 - **Reproduction (headless, pre-fix):** new random world -> Speed -> Uncapped
   with Enter notice dismissals reached the failure at ~40-47 s wall time
   (`timer_dispatches` ~1,300-1,500): trace tail repeated
