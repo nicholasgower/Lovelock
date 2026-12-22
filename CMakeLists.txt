@@ -12,6 +12,15 @@ project(Lovelock VERSION 0.6.0 LANGUAGES C)
 
 set(CMAKE_C_STANDARD 17)
 
+# MSVC: link the static C runtime, as scripts/build.ps1 does (cl's default).
+# CMake's default, the C runtime DLL, ran the same source slower: side by side,
+# uncapped_long_run reached 3.67, 4.11 and 2.75 billion years against 4.00, 5.21
+# and 3.82 for build.ps1; with /MT both reached 3.82.  To override, pass
+# -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreadedDLL.
+if(NOT DEFINED CMAKE_MSVC_RUNTIME_LIBRARY)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 # pcrecomp checkout used for pcrecomp_gen.cmake and (at lift time) tools/.
 if(NOT DEFINED PCRECOMP)
     set(PCRECOMP "C:/Users/steph/Documents/pcrecomp" CACHE PATH "pcrecomp checkout")
