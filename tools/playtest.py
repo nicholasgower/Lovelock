@@ -1338,12 +1338,17 @@ def scenario_menu_titles(args, verbose):
     name = "menu_titles"
     key_list = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
     mouse = ["0:600:340:0"]
-    snaps = [(3400, "base")]
     t = 3800
-    # 3000ms spacing: the closed snapshot sits 1000ms after Escape so the
-    # guest menu-close redraw/animation has settled even when the host
-    # idle throttle paces the guest loop (~1kHz polls).
+    # With the Terrain Map on top, the guest (fn_04CA4) repaints it every 18
+    # timer ticks (~990ms), counted from the repaint that closes a menu.  The
+    # view rectangle is missing for part of each repaint (up to ~650 pixels),
+    # and snapshots are taken from another thread.  So sample the closed state
+    # at several points of that cycle and use the one closest to the base:
+    # a menu that stayed open covers all of them.  The base comes after an
+    # Enter that has the same effect, so it must match a second sample.
     spacing = 3000
+    closed_delays = (500, 750, 1250)
+    snaps = [(2400 + delay, f"base{delay}") for delay in closed_delays]
     # Click/press a title to open its dropdown; releasing the mouse must leave
     # it open (same sticky behavior as keyboard Space), and Escape closes it.
     for label, x, y in MENU_TITLES:
@@ -1357,7 +1362,8 @@ def scenario_menu_titles(args, verbose):
         ]
         snaps.append((t + 1500, label + "_released"))
         key_list.append((t + 1650, KEY_ESC))
-        snaps.append((t + 2650, label + "_closed"))
+        for delay in closed_delays:
+            snaps.append((t + 1650 + delay, f"{label}_closed{delay}"))
         t += spacing
     # After the Speed dropdown order snap above, select the new top
     # Uncapped item (press-drag-release from the Speed title) and verify
@@ -1369,23 +1375,26 @@ def scenario_menu_titles(args, verbose):
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
-    base = run.snap("base")
-    c.need(base is not None, "missing base snapshot")
+    bases = [run.snap(f"base{delay}") for delay in closed_delays]
+    base = next((a for i, a in enumerate(bases) for b in bases[i + 1:]
+                 if diff_pixels(a, b) == 0), None)
+    c.need(base is not None, "no two base snapshots match (missing or not settled)")
     hashes = []
     for label, x, y in MENU_TITLES:
         opened = run.snap(label)
         released = run.snap(label + "_released")
-        closed = run.snap(label + "_closed")
-        if base is None or opened is None or released is None or closed is None:
+        closed = [run.snap(f"{label}_closed{delay}") for delay in closed_delays]
+        if base is None or opened is None or released is None or None in closed:
             c.need(False, f"missing snapshots for menu {label}")
             continue
         d_open = diff_pixels(base, opened, (0, 60, 640, 350))
         d_stays = diff_pixels(base, released, (0, 60, 640, 350))
-        d_closed = diff_pixels(base, closed, (0, 60, 640, 350))
+        closed_diffs = [diff_pixels(base, f, (0, 60, 640, 350)) for f in closed]
+        d_closed = min(closed_diffs)
         hs = opened.region_hash((0, 60, 640, 350))
         hashes.append(hs)
         c.note(f"{label:8s} open_diff={d_open:6d} released_diff={d_stays:6d} "
-               f"closed_diff={d_closed:4d} hash={hs[:10]}")
+               f"closed_diffs={closed_diffs} hash={hs[:10]}")
         # Models/Graphs have compact dropdowns in no-game state (~2k/~1.1k
         # pixels in DOSBox); the other four are larger.  All must be visible,
         # stay visible after releasing the mouse, and close on Escape.
@@ -1393,7 +1402,7 @@ def scenario_menu_titles(args, verbose):
         c.need(d_stays > 800,
                f"releasing menu title {label} closed the dropdown (diff {d_stays})")
         c.need(d_closed < 300,
-               f"closing menu title {label} with Escape failed (diff {d_closed})")
+               f"closing menu title {label} with Escape failed (diffs {closed_diffs})")
         c.need(run.has_input(f"mouse {x},8 buttons=1"),
                f"mouse press on menu {label} not delivered")
     c.need(len(set(hashes)) == len(MENU_TITLES),
