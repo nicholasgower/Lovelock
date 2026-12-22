@@ -43,8 +43,9 @@ image) contains the dialogs and chunk loops; these entries are now curated in
 `save_load_path_dialog`, `save_filename_normalize`):
 
 - **Save writer — `save_planet_writer` / `ovl24_2E747`** (overlay 24,
-  `2E55:01F7`): takes one stack word at `[bp+6]` (tested before the filename
-  prompt/path copy from `4B2D:5D84`; exact flag meaning not fully recovered),
+  `2E55:01F7`): takes one stack word at `[bp+6]` (nonzero for Save Planet: reuse the remembered path at `4B2D:5D84` if there is
+  one, asking before overwriting an existing file; zero for Save As: always show
+  the picker),
   computes the sum of `count * elem_size` from the table, opens an existing
   `*.pla` (`0x8002` via `fn_254DA`) or creates one (`0x8302`), copies `0x16`
   (22) bytes from the planet-name buffer `3B2D:FF3D` into `DS:6B5E`
