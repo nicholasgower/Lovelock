@@ -1312,6 +1312,12 @@ static int prepare(const Options *o, const char *install_dir)
     zargv[za++] = "-lm";
     zargv[za++] = "-lpthread";
 #else
+    /* The pruned Zig bundle has no resource compiler, so package_builder.py
+     * ships the icon already compiled.  A missing icon must not fail a build. */
+    char icon_obj[PATHBUF];
+    if (path_join(icon_obj, sizeof icon_obj, app, "res/lovelock_icon.o") != 0) return 1;
+    if (file_size_of(icon_obj, NULL)) zargv[za++] = icon_obj;
+    else say("note: %s is missing; building without an icon\n", icon_obj);
     zargv[za++] = "-luser32";
     zargv[za++] = "-lgdi32";
     zargv[za++] = "-lwinmm";

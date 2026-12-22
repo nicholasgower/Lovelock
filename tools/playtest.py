@@ -931,6 +931,27 @@ def common_boot_checks(c: Checker, run: Run, expect_rc=(3,), require_boot=True):
         c.need("[watchdog]" in run.text, "watchdog exit without watchdog message")
 
 
+def window_titles(run: Run) -> list[str]:
+    """Host window titles in order, from the traced title updates."""
+    return re.findall(r'^\[HOST\] title="(.*)"\r?$', run.text, re.M)
+
+
+def check_window_titles(c: Checker, run: Run) -> list[str]:
+    """Common title rules: static first, then only real changes, no paths."""
+    titles = window_titles(run)
+    c.need(titles[:1] == ["Lovelock"],
+           f"title was not static before a planet existed: {titles[:1]}")
+    c.need(len(titles) > 1, "title never showed the planet")
+    c.need(all(a != b for a, b in zip(titles, titles[1:])),
+           "title was set again without a change")
+    c.need(not any("\\" in t or "/" in t for t in titles),
+           "title contains a path separator")
+    # Sampled at 4 Hz, so it can never track the frame rate.
+    c.need(len(titles) <= run.seconds * 4 + 2,
+           f"{len(titles)} title updates in {run.seconds:.1f}s")
+    return titles
+
+
 def timer_tick_count(run: Run) -> int:
     return len(re.findall(r"\[disp\] 1692:05F0", run.text))
 
@@ -1916,6 +1937,14 @@ def scenario_save_load_attempts(args, verbose):
         c_load.need(d_dlg > 1000, f"Load Planet dialog did not appear (diff {d_dlg})")
         c_load.need(d_load > 5000, f"loaded planet screen did not replace dialog (diff {d_load})")
         c_load.need(d_adv > 100, f"loaded simulation did not continue advancing (diff {d_adv})")
+    saved_titles = check_window_titles(c_save, run_save)
+    merged.failures.extend(f for f in c_save.failures if f not in merged.failures)
+    load_titles = check_window_titles(c_load, run_load)
+    c_load.need(len(load_titles) > 2 and
+                load_titles[1].startswith("Lovelock - Random World, ") and
+                not load_titles[1].startswith("Lovelock - Random World, 0,000,000"),
+                f"title did not show the loaded planet's clock: {load_titles[:2]}")
+    c_load.note(f"titles: saved at {saved_titles[-1:]}, loaded as {load_titles[1:2]}")
     c_load.note(f"load run: {run_load.run_dir / 'run.log'}")
     merged.failures.extend(c_load.failures)
     merged.notes.extend(c_load.notes)
@@ -3235,6 +3264,19 @@ def scenario_speed_dates(args, verbose):
            "Ultra Fast menu item was not installed")
     c.need("[HOST] speed=ultra-fast" in run.text,
            "Ultra Fast selection did not engage the host speed code")
+    # The host window title follows the same guest state as the title bar.
+    titles = check_window_titles(c, run)
+    c.note(f"{len(titles)} window titles; last: {titles[-1] if titles else None}")
+    order = iter(titles)
+    for want in (r", 0,000,000\.0 Years - Fast$", r", [\d,]+\.\d Years - Paused$",
+                 r", 0\.\d Billion Years - Slow$",
+                 r", 0\.\d Billion Years - Paused$",
+                 r", [\d,]+\.\d Years - Moderate$",
+                 r", [\d,]+\.\d Years - Paused$",
+                 r", [\d,]+\.\d Years - Fast$",
+                 r", [\d,]+\.\d Years - Ultra Fast$"):
+        c.need(any(re.search(want, t) for t in order),
+               f"window title never reached {want!r} in order")
     names = ["base", "slow1", "slow2", "paused1", "paused2",
              "moderate1", "moderate2", "paused_b1", "paused_b2",
              "fast1", "fast2", "ultra1", "ultra2"]

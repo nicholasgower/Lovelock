@@ -23,16 +23,17 @@ import json
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import tarfile
 import urllib.request
 import zipfile
-import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import make_app_icon  # noqa: E402
+
 WORK = ROOT / "work"
 TOOLS = WORK / "release_tools"
 DOWNLOADS = TOOLS / "downloads"
@@ -428,44 +429,29 @@ def run(cmd: list[str], cwd: Path | None = None) -> None:
 
 
 def make_icon(path: Path) -> None:
-    """Create a simple 256x256 planet icon PNG using only stdlib."""
-    w = h = 256
-    rows = []
-    for y in range(h):
-        row = bytearray([0])
-        for x in range(w):
-            dx, dy = x - 127.5, y - 127.5
-            r = (dx * dx + dy * dy) ** 0.5
-            if r < 110:
-                # blue/green globe with a pale border
-                t = (x * 3 + y * 5) % 97
-                if r > 101:
-                    px = (120, 220, 255, 255)
-                elif t < 12:
-                    px = (80, 195, 120, 255)
-                else:
-                    px = (28, 95, 190, 255)
-            else:
-                px = (0, 0, 0, 0)
-            row.extend(px)
-        rows.append(bytes(row))
-    raw = b"".join(rows)
-
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xffffffff)
-
-    png = b"\x89PNG\r\n\x1a\n"
-    png += chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 6, 0, 0, 0))
-    png += chunk(b"IDAT", zlib.compress(raw, 9))
-    png += chunk(b"IEND", b"")
+    """Write the 256x256 application icon as PNG (tools/make_app_icon.py)."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(png)
+    path.write_bytes(make_app_icon.png(256, make_app_icon.render(256)))
+
+
+def build_icon_object(tools: dict[str, Path], output: Path) -> None:
+    """Compile the Win32 icon resource to a COFF object.
+
+    The Zig bundled for players is pruned and cannot compile resources, so the
+    release carries the object and lovelock_setup.c only links it."""
+    output.parent.mkdir(parents=True, exist_ok=True)
+    recomp = ROOT / "src" / "recomp"
+    run([tools["zig_win"], "rc", "/:auto-includes", "none", "/:output-format", "coff",
+         "/:target", "x86_64", "/i", recomp, "/fo", output, "--",
+         recomp / "host" / "lovelock.rc"])
 
 
 def stage_common(stage: Path, version: str, platform: str, tools: dict[str, Path]) -> None:
     payload = stage / "payload"
     payload.mkdir(parents=True, exist_ok=True)
     copy_app_payload(payload / "app")
+    if platform == "windows":
+        build_icon_object(tools, payload / ICON_OBJECT)
     copy_pruned_python(tools, platform, payload / "python")
     if platform == "linux":
         sdl = TOOLS / "sdl-linux"
@@ -478,6 +464,9 @@ def stage_common(stage: Path, version: str, platform: str, tools: dict[str, Path
     write_licenses(payload, tools)
     (payload / "BUILD_ID").write_text(payload_build_id(version, platform) + "\n", encoding="utf-8")
 
+
+# Linked by lovelock_setup.c into the game built on the player's PC.
+ICON_OBJECT = "app/res/lovelock_icon.o"
 
 SHARED_SETUP_SOURCES = (
     "src/setup/lovelock_setup.c",
@@ -493,6 +482,7 @@ def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, 
                f'-DLOVELOCK_VERSION="{version}"',
                *[ROOT / name for name in SHARED_SETUP_SOURCES],
                ROOT / platform_source,
+               output.parent / "payload" / ICON_OBJECT,
                "-luser32", "-lgdi32", "-lshell32", "-lole32",
                "-o", output]
     else:

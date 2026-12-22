@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-/* The planet name as UTF-8, trimmed.  A name that looks like a path keeps only
+/* The planet name (and scenario) as UTF-8, trimmed.  A name that looks like a path keeps only
  * its last component, so a folder can never reach the title bar. */
 static void title_name(const GuestState *s, char *out, size_t out_size)
 {
@@ -15,10 +15,12 @@ static void title_name(const GuestState *s, char *out, size_t out_size)
     while (*raw == ' ') raw++;
     size_t n = guest_cp437_to_utf8(raw, out, out_size);
     while (n > 0 && out[n - 1] == ' ') out[--n] = '\0';
-    if (n == 0) {
-        const char *scenario = guest_scenario_name(s->scenario_id);
+    /* Name the scenario too, unless the planet name already says it. */
+    const char *scenario = guest_scenario_name(s->scenario_id);
+    if (n == 0 || (scenario && strncmp(scenario, out, n) == 0))
         snprintf(out, out_size, "%s", scenario ? scenario : "Untitled planet");
-    }
+    else if (scenario)
+        snprintf(out + n, out_size - n, " (%s)", scenario);
 }
 
 /* Copy with a "..." ending when src does not fit; never splits UTF-8. */
@@ -44,7 +46,7 @@ void window_title_format(const GuestState *s, char *out, size_t out_size)
         copy_ellipsis(out, out_size, WINDOW_TITLE_STATIC);
         return;
     }
-    char name[GUEST_PLANET_NAME_MAX * 3 + 1];
+    char name[GUEST_PLANET_NAME_MAX * 3 + 24];
     char clock[64];
     char full[WINDOW_TITLE_MAX * 2];
     title_name(s, name, sizeof name);
