@@ -38,6 +38,9 @@
 #include "recomp/runtime16.h"
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
+#include "recomp/file_dialog.h"
+#include "recomp/host/pla_file.h"
+#include "recomp/host/save_txn.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/bios_font.h"
@@ -49,7 +52,12 @@
 #include <setjmp.h>
 #ifdef _WIN32
 #include <direct.h>
+#include <io.h>
+#include <process.h>
+#include <windows.h>
 #else
+#include <dirent.h>
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -1273,8 +1281,8 @@ static void test_dos_files(void)
     CHECK(host_read_file("escape.dat", buf, sizeof buf, &n) && n == 3 &&
           memcmp(buf, "ESC", 3) == 0);
     CHECK(!host_file_exists("../escape.dat"));
-    CHECK(dos_create_write_close("C:\\FAKE\\DIR\\save.pla", "SAVE", 4) == 0);
-    CHECK(host_read_file("save.pla", buf, sizeof buf, &n) && n == 4 &&
+    CHECK(dos_create_write_close("C:\\FAKE\\DIR\\save.dat", "SAVE", 4) == 0);
+    CHECK(host_read_file("save.dat", buf, sizeof buf, &n) && n == 4 &&
           memcmp(buf, "SAVE", 4) == 0);
     CHECK(dos_create_write_close("C:drive.dat", "DRV", 3) == 0);
     CHECK(host_read_file("drive.dat", buf, sizeof buf, &n) && n == 3 &&
@@ -1430,6 +1438,299 @@ static void test_dos_files(void)
         CHECK(dos_open_file("term.dat", 0, &h) == 0 && h == 5);
         CHECK(dos_close_file(h) == 0);
     }
+}
+
+/* ---- atomic .pla saves --------------------------------------------------- */
+
+static uint8_t g_pla_old[PLA_FILE_SIZE], g_pla_new[PLA_FILE_SIZE];
+
+static void make_pla(uint8_t *p, const char *name, uint8_t fill)
+{
+    memset(p, fill, PLA_FILE_SIZE);
+    memset(p + PLA_NAME_OFFSET, 0, PLA_NAME_LEN);
+    memcpy(p + PLA_NAME_OFFSET, name, strlen(name));
+    memcpy(p + 0x41, "CITYMCRP", 8);
+}
+
+static int file_equals(const char *path, const uint8_t *data, size_t n)
+{
+    static uint8_t got[PLA_FILE_SIZE + 64];
+    size_t len = 0;
+    return host_read_file(path, got, sizeof got, &len) && len == n &&
+           memcmp(got, data, n) == 0;
+}
+
+/* Count names in dir that contain `part`. */
+static int count_names(const char *dir, const char *part)
+{
+    int n = 0;
+#ifdef _WIN32
+    char pat[512];
+    WIN32_FIND_DATAA fd;
+    snprintf(pat, sizeof pat, "%s/*", dir);
+    HANDLE h = FindFirstFileA(pat, &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    do { if (strstr(fd.cFileName, part)) n++; } while (FindNextFileA(h, &fd));
+    FindClose(h);
+#else
+    DIR *d = opendir(dir);
+    struct dirent *de;
+    if (!d) return 0;
+    while ((de = readdir(d)) != NULL) if (strstr(de->d_name, part)) n++;
+    closedir(d);
+#endif
+    return n;
+}
+
+/* Write the first n bytes in guest-sized pieces; returns the bytes accepted
+ * before the first refusal. */
+static size_t save_bytes(uint16_t h, const uint8_t *data, size_t n)
+{
+    size_t done = 0;
+    while (done < n) {
+        unsigned chunk = n - done > 1152 ? 1152u : (unsigned)(n - done);
+        if (dos_write_file(h, data + done, chunk) != (long)chunk) break;
+        done += chunk;
+    }
+    return done;
+}
+
+static FileDialogResult fixed_path_provider(void *user,
+                                            const FileDialogRequest *req,
+                                            char *out, size_t outsz)
+{
+    (void)req;
+    snprintf(out, outsz, "%s", (const char *)user);
+    return FILE_DIALOG_RESULT_CHOSEN;
+}
+
+static void test_atomic_saves(void)
+{
+    const char *dos = "C:\\ATOM.PLA", *disk = "ATOM.PLA";
+    const size_t size = PLA_FILE_SIZE;
+    uint16_t h = 0;
+
+    make_pla(g_pla_old, "Old World", 0x11);
+    make_pla(g_pla_new, "New World", 0x22);
+    set_env("SIMEARTH_BACKUP_DIR", "atom_backups");
+    set_env("SIMEARTH_SAVE_FAULT", NULL);
+
+    /* New save: nothing appears until the last byte, then it is there before
+     * the guest closes, with no backup and no temp file. */
+    remove(disk);
+    CHECK(dos_create_file(dos, &h) == 0);
+    CHECK(save_bytes(h, g_pla_old, size - 1) == size - 1);
+    CHECK(!host_file_exists(disk) && count_names(".", ".lvtmp") == 1);
+    CHECK(dos_find_first("*.*") == 0);
+    {
+        int seen = 0;
+        do {
+            char name[32];
+            read_guest_cstr(0x2500, 0x011E, name, sizeof name);
+            if (strstr(name, "ATOM")) seen = 1;
+        } while (dos_find_next() == 0);
+        CHECK(!seen);
+    }
+    CHECK(dos_write_file(h, g_pla_old + size - 1, 1) == 1);
+    CHECK(file_equals(disk, g_pla_old, size));
+    CHECK(count_names(".", ".lvtmp") == 0);
+    CHECK(count_names("atom_backups", "ATOM_") == 0);
+    /* The published handle stays reserved until the guest closes it. */
+    {
+        uint16_t other = 0;
+        CHECK(dos_create_file("atom_other.dat", &other) == 0 && other != h);
+        CHECK(dos_close_file(other) == 0);
+    }
+    CHECK(dos_close_file(h) == 0);
+    CHECK(file_equals(disk, g_pla_old, size));
+
+    /* OVERWRITE No: open, no write, close. */
+    CHECK(dos_open_file(dos, 2, &h) == 0);
+    CHECK(dos_read_file(h, 0x0210, 4) == 4);
+    CHECK(memcmp(g_mem + seg_off(0x2000, 0x0210), g_pla_old, 4) == 0);
+    CHECK(dos_close_file(h) == 0);
+    CHECK(file_equals(disk, g_pla_old, size));
+    CHECK(count_names("atom_backups", "ATOM_") == 0);
+
+    /* Every failure keeps the old bytes, reports 0 to the guest, removes the
+     * temp file and survives the guest's cleanup delete. */
+    {
+        static const struct { const char *fault; size_t accepted; } cases[] = {
+            { "short:20000", 19584 }, { "full:20000", 19584 },
+            { "short:40980", 40320 }, { "flush", 40320 }, { "publish", 40320 },
+        };
+        for (int create = 0; create < 2; create++) {
+            for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+                set_env("SIMEARTH_SAVE_FAULT", cases[i].fault);
+                CHECK((create ? dos_create_file(dos, &h)
+                              : dos_open_file(dos, 2, &h)) == 0);
+                CHECK(save_bytes(h, g_pla_new, size) == cases[i].accepted);
+                CHECK(dos_write_file(h, g_pla_new, 16) == 0);
+                CHECK(count_names(".", ".lvtmp") == 0);
+                CHECK(dos_close_file(h) == 0);
+                CHECK(dos_delete_file(dos) == 0);
+                CHECK(file_equals(disk, g_pla_old, size));
+            }
+        }
+        set_env("SIMEARTH_SAVE_FAULT", "temp");
+        CHECK(dos_open_file(dos, 2, &h) != 0 && dos_cf());
+        CHECK(dos_create_file(dos, &h) != 0 && dos_cf());
+        CHECK(file_equals(disk, g_pla_old, size));
+        set_env("SIMEARTH_SAVE_FAULT", NULL);
+    }
+
+    /* Closing part-way is an error and never publishes the mixed copy. */
+    CHECK(dos_open_file(dos, 2, &h) == 0);
+    CHECK(save_bytes(h, g_pla_new, 10000) == 10000);
+    CHECK(dos_close_file(h) != 0 && g_cpu.ax == 5);
+    CHECK(file_equals(disk, g_pla_old, size));
+    CHECK(count_names(".", ".lvtmp") == 0);
+
+    /* A full-size image without the signature is refused. */
+    g_pla_new[0x41] = 'X';
+    CHECK(dos_open_file(dos, 2, &h) == 0);
+    CHECK(save_bytes(h, g_pla_new, size) < size);
+    CHECK(dos_close_file(h) == 0);
+    CHECK(file_equals(disk, g_pla_old, size));
+    g_pla_new[0x41] = 'C';
+
+    /* Termination: part-way keeps the old save; complete but not closed (the
+     * guest's "Saved correctly" box) keeps the new one. */
+    for (int complete = 0; complete < 2; complete++) {
+        jmp_buf jb;
+        volatile int reached = 0;
+        int before = count_names("atom_backups", "ATOM_");
+        sim_set_exit_jmp(&jb);
+        if (setjmp(jb) == 0) {
+            CHECK(dos_open_file(dos, 2, &h) == 0);
+            (void)save_bytes(h, g_pla_new, complete ? size : 30000);
+            g_cpu.ax = 0x4C00;
+            call_int(0x21);
+        } else {
+            reached = 1;
+        }
+        sim_set_exit_jmp(NULL);
+        g_sim_exit_active = 0;
+        g_cpu.halted = 0;
+        CHECK(reached);
+        CHECK(file_equals(disk, complete ? g_pla_new : g_pla_old, size));
+        CHECK(count_names(".", ".lvtmp") == 0);
+        CHECK(count_names("atom_backups", "ATOM_") == before + complete);
+    }
+
+    /* A delete that does not follow a failed save still deletes. */
+    CHECK(dos_delete_file(dos) == 0 && !host_file_exists(disk));
+
+    /* Overwriting a longer file leaves exactly one image. */
+    {
+        FILE *f = fopen(disk, "wb");
+        CHECK(f != NULL);
+        if (f) {
+            fwrite(g_pla_old, 1, size, f);
+            fwrite("TRAILING", 1, 8, f);
+            fclose(f);
+        }
+        CHECK(dos_open_file(dos, 2, &h) == 0);
+        CHECK(save_bytes(h, g_pla_new, size) == size);
+        CHECK(dos_close_file(h) == 0);
+        CHECK(file_equals(disk, g_pla_new, size));
+    }
+
+    /* Read-only target: both the open and the create must fail, so the guest
+     * reaches its error modal.  (root on POSIX can write to it anyway.) */
+#ifdef _WIN32
+    CHECK(SetFileAttributesA(disk, FILE_ATTRIBUTE_READONLY));
+    int denied = 1;
+#else
+    CHECK(chmod(disk, 0444) == 0);
+    int denied = access(disk, W_OK) != 0;
+#endif
+    if (denied) {
+        CHECK(dos_open_file(dos, 2, &h) != 0);
+        CHECK(dos_create_file(dos, &h) != 0);
+        CHECK(file_equals(disk, g_pla_new, size));
+    }
+#ifdef _WIN32
+    CHECK(SetFileAttributesA(disk, FILE_ATTRIBUTE_NORMAL));
+#else
+    /* Permissions carry over, and a symlink stays a symlink. */
+    CHECK(chmod(disk, 0640) == 0);
+    remove("LINK.PLA");
+    CHECK(symlink(disk, "LINK.PLA") == 0);
+    CHECK(dos_open_file("LINK.PLA", 2, &h) == 0);
+    CHECK(save_bytes(h, g_pla_old, size) == size);
+    CHECK(dos_close_file(h) == 0);
+    {
+        struct stat st;
+        CHECK(lstat("LINK.PLA", &st) == 0 && S_ISLNK(st.st_mode));
+        CHECK(stat(disk, &st) == 0 && (st.st_mode & 0777) == 0640);
+        CHECK(file_equals(disk, g_pla_old, size));
+    }
+    remove("LINK.PLA");
+#endif
+
+    /* Host-dialog alias: same protection at the chosen path. */
+    {
+        char alias[32];
+        uint16_t sp = g_cpu.sp;
+        CHECK(host_write_file("chosen_atom.pla", g_pla_old, size));
+        file_dialog_reset_for_tests();
+        file_dialog_set_provider(fixed_path_provider, "chosen_atom.pla");
+        push16(&g_cpu, 1);
+        push16(&g_cpu, 0x2000);
+        push16(&g_cpu, 0x0600);
+        push16(&g_cpu, 0x2E55);
+        push16(&g_cpu, 0xFFFF);
+        CHECK(file_dialog_guest_enter(&g_cpu, "ovl24_2E937") == 1 &&
+              g_cpu.ax == 1);
+        g_cpu.sp = sp;
+        read_guest_cstr(0x2000, 0x0600, alias, sizeof alias);
+        CHECK(dos_open_file(alias, 2, &h) != 0);
+        set_env("SIMEARTH_SAVE_FAULT", "full:5000");
+        CHECK(dos_create_file(alias, &h) == 0);
+        CHECK(save_bytes(h, g_pla_new, size) < size);
+        CHECK(dos_close_file(h) == 0 && dos_delete_file(alias) == 0);
+        CHECK(file_equals("chosen_atom.pla", g_pla_old, size));
+        set_env("SIMEARTH_SAVE_FAULT", NULL);
+        CHECK(dos_create_file(alias, &h) == 0);
+        CHECK(save_bytes(h, g_pla_new, size) == size);
+        CHECK(dos_close_file(h) == 0);
+        CHECK(file_equals("chosen_atom.pla", g_pla_new, size));
+        CHECK(count_names("atom_backups", "chosen_atom_") == 1);
+        file_dialog_set_provider(NULL, NULL);
+        file_dialog_reset_for_tests();
+    }
+
+    /* Stale temps: dead or reused process IDs go, live owners and lookalike
+     * names stay. */
+    {
+        char own[64], live[64];
+#ifdef _WIN32
+        snprintf(own, sizeof own, "A.pla.%d-900.lvtmp", _getpid());
+        snprintf(live, sizeof live, "B.pla.4-1.lvtmp"); /* System */
+#else
+        snprintf(own, sizeof own, "A.pla.%d-900.lvtmp", (int)getpid());
+        snprintf(live, sizeof live, "B.pla.%d-1.lvtmp", (int)getppid());
+#endif
+        CHECK(host_write_file(own, "x", 1) && host_write_file(live, "x", 1));
+        CHECK(host_write_file("C.pla.2147480000-1.lvtmp", "x", 1));
+        CHECK(host_write_file("notes.lvtmp", "x", 1));
+        CHECK(save_txn_sweep_stale(".") == 2);
+        CHECK(!host_file_exists(own) && host_file_exists(live) &&
+              !host_file_exists("C.pla.2147480000-1.lvtmp") &&
+              host_file_exists("notes.lvtmp"));
+        remove(live);
+        remove("notes.lvtmp");
+    }
+
+    /* Other files are still written in place, even with a fault set. */
+    set_env("SIMEARTH_SAVE_FAULT", "full:0");
+    CHECK(dos_create_file("plain.dat", &h) == 0);
+    CHECK(dos_write_file(h, "PLAIN", 5) == 5);
+    CHECK(host_file_size("plain.dat") == 5 && count_names(".", ".lvtmp") == 0);
+    CHECK(dos_close_file(h) == 0);
+    set_env("SIMEARTH_SAVE_FAULT", NULL);
+    set_env("SIMEARTH_BACKUP_DIR", NULL);
 }
 
 /* ---- mouse / geometry tests -------------------------------------------- */
@@ -3376,6 +3677,7 @@ int main(void)
     test_keymap_helpers();
     test_keyboard_irq_and_int16();
     test_dos_files();
+    test_atomic_saves();
     test_mouse_int33();
     test_help_mousewheel();
     test_window_drag();
