@@ -4,6 +4,10 @@
 
 ### Added
 
+- **In-game reference (`docs/OVERLAY.md`, #23):** F2 opens a searchable page about
+  Lovelock's shortcuts and settings, saving, display, sound and the main ideas of
+  SimEarth.  It shows the shortcuts you have set, and F2 or Esc returns to the
+  game.
 - **Change host shortcuts (`docs/QOL.md`, #47):** the Input tab of the F9 settings
   has a Keyboard shortcuts page for fullscreen, screenshots and opening the
   settings.  It warns before taking a key from another function or from the game,

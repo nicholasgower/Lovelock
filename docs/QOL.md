@@ -237,6 +237,7 @@ id=...` for translated printable keys.
 | Save a screenshot | F12 |
 | Copy the last screenshot | Ctrl+F12 |
 | Show the last screenshot | Shift+F12 |
+| Open or close the [reference](OVERLAY.md#reference-page) | F2 |
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
 shortcuts...**.  Each function can have two shortcuts.

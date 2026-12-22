@@ -1,0 +1,478 @@
+/* reference_entries.c - see reference_entries.h. */
+#include "reference_entries.h"
+#include "host_actions.h"
+#include "host_text.h"
+
+#include <stdio.h>
+#include <string.h>
+
+/* Grouped by category, in the order the page lists them. */
+static const HostReferenceEntry g_entries[] = {
+    /* ---- Lovelock ------------------------------------------------------- */
+    { "reference", HOST_REF_LOVELOCK, "Using this reference",
+      "Type to search.  Up and Down choose a topic, and Enter moves to its text "
+      "so you can scroll it.  The mouse and its wheel work too.\n\n"
+      "Esc goes back one step.  The shortcut closes the page from anywhere.  "
+      "The game waits while the page is open, and what you type here never "
+      "reaches it.",
+      "help glossary search manual", "reference", "page_reference.c" },
+    { "settings", HOST_REF_LOVELOCK, "Lovelock settings",
+      "Lovelock has its own settings, apart from the game's Options menu.  They "
+      "are sorted into tabs, and each one explains itself when you select it.\n\n"
+      "Most changes work at once.  The others tell you that they need a "
+      "restart.  Restarting loses unsaved progress, so save your planet first.\n\n"
+      "Ctrl+Shift+F9 always opens the settings, even if you change their "
+      "shortcut.",
+      "options preferences F9 restart reset defaults", HOST_ACTION_OVERLAY,
+      "docs/OVERLAY.md; docs/QOL.md, Host shortcuts" },
+    { "shortcuts", HOST_REF_LOVELOCK, "Changing shortcuts",
+      "Open the settings ({overlay}), go to the Input tab and choose Keyboard "
+      "shortcuts.  Every Lovelock function can have two shortcuts.\n\n"
+      "Lovelock warns you before it takes a key from the game.  You can keep "
+      "several sets of shortcuts as profiles.  This reference always shows the "
+      "keys that work now.",
+      "keys keyboard rebind hotkey profile input", NULL,
+      "docs/QOL.md, Host shortcuts" },
+    { "keymap", HOST_REF_LOVELOCK, "Remapping game keys",
+      "A keymap file makes a key on your keyboard act as another key in the "
+      "game.  Choose the file in the settings ({overlay}), on the Input tab.  "
+      "Lovelock's own shortcuts are changed separately.",
+      "keyboard layout input keys", NULL, "docs/QOL.md, Optional remap file" },
+    { "enhancements", HOST_REF_LOVELOCK, "Enhancements",
+      "Enhancements are optional extras.  They are all off until you name them "
+      "in the settings ({overlay}).  For example, mute-focus silences the game "
+      "while you use another window.",
+      "mods features extras mute-focus", NULL, "docs/ENHANCEMENTS.md" },
+    { "game_files", HOST_REF_LOVELOCK, "Your SimEarth files",
+      "Lovelock runs from your own copy of SimEarth.  It only reads those files "
+      "and never changes them.  Planets, screenshots and settings are kept "
+      "somewhere else.",
+      "folder directory original data", NULL,
+      "docs/QOL.md, Host prefs file and Native file dialogs" },
+
+    /* ---- Saving and loading --------------------------------------------- */
+    { "saving", HOST_REF_SAVES, "Saving a planet",
+      "Choose Save Planet or Save As in the File menu.  Pick a folder and a "
+      "name in the window that opens; if your system has no such window, the "
+      "game's own one appears.\n\n"
+      "Planet files end in .pla.  The old file is replaced only once the new "
+      "one is complete, so a failed save does not damage it.  Lovelock does not "
+      "save into the folder with your original game files.",
+      "save pla file store folder", NULL,
+      "docs/QOL.md, Native file dialogs; docs/SAVE_FORMAT.md, Atomic host writes" },
+    { "loading", HOST_REF_SAVES, "Loading a planet",
+      "Choose Load Planet in the File menu and pick a .pla file.  The planet "
+      "continues from the moment it was saved.",
+      "load open pla file continue resume", NULL,
+      "docs/QOL.md, Native file dialogs; docs/PLAYTEST.md, load scenario" },
+    { "backups", HOST_REF_SAVES, "Save backups",
+      "When a save replaces a planet file, Lovelock first copies the old one to "
+      "the backups folder inside its work folder.  To go back, load the copy.\n\n"
+      "You can turn this off in the settings ({overlay}), on the Saves tab.",
+      "undo restore copy safety", NULL,
+      "docs/QOL.md; host_settings.c, save_backups" },
+    { "snapshot", HOST_REF_SAVES, "Planet snapshots",
+      "Snapshot in the File menu writes a picture of the whole planet map as "
+      "one or four PCX files.  It is not a saved game, so you cannot load it "
+      "again.  For a picture of the screen, take a screenshot.",
+      "map picture pcx export image", NULL,
+      "docs/PLAYTEST.md, snapshot; docs/SAVE_FORMAT.md, PCX" },
+    { "quitting", HOST_REF_SAVES, "Quitting",
+      "Choose Quit in the File menu.  If a planet is running, the game asks "
+      "whether to save it, throw the changes away or keep playing.",
+      "exit close leave discard", NULL,
+      "docs/PLAYTEST.md, clean quit; window 25 in docs/GUEST_UI.md" },
+
+    /* ---- Display and sound ---------------------------------------------- */
+    { "fullscreen", HOST_REF_PICTURE_SOUND, "Fullscreen",
+      "The shortcut switches between a window and the full screen until you "
+      "quit.  To start in fullscreen every time, turn it on in the settings "
+      "({overlay}), on the Display tab.",
+      "window screen monitor display", "fullscreen",
+      "host_settings.c, fullscreen; docs/QOL.md" },
+    { "scale", HOST_REF_PICTURE_SOUND, "Picture size",
+      "Scale in the settings ({overlay}) sets how large the game's picture is.  "
+      "Auto doubles it if that fits your screen.  Fit uses the largest size "
+      "that does.  Making the window larger can also give the game more room "
+      "for its own windows.",
+      "zoom window resize larger small display scale", NULL,
+      "docs/QOL.md, Window scaling, virtual workspace and fullscreen" },
+    { "screenshot", HOST_REF_PICTURE_SOUND, "Taking a screenshot",
+      "Saves the game's picture in Lovelock's work folder.  Every screenshot "
+      "gets a new name with the date and time.  Lovelock's own pages are never "
+      "in the picture, and the shortcut does nothing while one is open.",
+      "picture image png bmp capture", "screenshot",
+      "docs/QOL.md, F12 host screenshot" },
+    { "screenshot_copy", HOST_REF_PICTURE_SOUND, "Copying a screenshot",
+      "Puts the last screenshot on the clipboard, ready to paste into another "
+      "program.  This works on Windows only.  Take a screenshot first "
+      "({screenshot}).",
+      "clipboard paste picture", "screenshot_copy",
+      "docs/QOL.md, F12 host screenshot" },
+    { "screenshot_reveal", HOST_REF_PICTURE_SOUND, "Finding screenshots",
+      "Opens the folder that holds the last screenshot.  Take a screenshot "
+      "first ({screenshot}).",
+      "folder open show picture explorer", "screenshot_reveal",
+      "docs/QOL.md, F12 host screenshot" },
+    { "volume", HOST_REF_PICTURE_SOUND, "Volume and mute",
+      "Volume and Mute in the settings ({overlay}) change everything you hear.  "
+      "To turn off only the music or only the sound effects, use the game's "
+      "Options menu.",
+      "sound audio music effects loud quiet silent", NULL,
+      "host_settings.c, volume and mute; docs/GUEST_UI.md, Options menu" },
+    { "sound_device", HOST_REF_PICTURE_SOUND, "Sound hardware",
+      "SimEarth was made for several kinds of sound hardware, and each sounds "
+      "different.  Sound in the settings ({overlay}) chooses which one Lovelock "
+      "imitates.  Auto uses AdLib if your game is set to the PC speaker.  A "
+      "change needs a restart.",
+      "audio adlib blaster speaker covox tandy music", NULL,
+      "docs/AUDIO.md; host_settings.c, sound" },
+
+    /* ---- Playing SimEarth ----------------------------------------------- */
+    { "new_planet", HOST_REF_PLAYING, "Starting a planet",
+      "Choose New Planet in the File menu.  Pick a difficulty, then a random "
+      "world or one of the ready-made planets: Aquarium, Stag Nation, two "
+      "Earths, Mars, Venus and DaisyWorld.\n\n"
+      "The game may first ask a question from its printed manual.  Leave the "
+      "answer empty and choose Continue: Lovelock fills it in.",
+      "new game begin scenario copy protection question difficulty random", NULL,
+      "docs/PLAYTEST.md, file_actions and game_modes; docs/SIMULATION.md, "
+      "section 2; docs/STATUS.md, copy protection" },
+    { "speed", HOST_REF_PLAYING, "Game speed",
+      "The Speed menu sets how fast time passes.  Fast, Moderate, Slow and "
+      "Pause belong to the original game.  Lovelock adds Ultra Fast, which is "
+      "about twice as fast as Fast, and Uncapped, which runs as fast as your "
+      "computer can.",
+      "pause fast slow uncapped ultra time stop", NULL, "docs/MENU_SPEED.md" },
+    { "date", HOST_REF_PLAYING, "Reading the date",
+      "The date shows how old the planet is.  In the Speed menu, Absolute Date "
+      "shows the full age.  Relative Date shows a shorter number in a unit that "
+      "suits the time scale.",
+      "year age clock absolute relative calendar", NULL,
+      "docs/GUEST_ABI.md, Date text; docs/PLAYTEST.md, speed_dates" },
+    { "energy", HOST_REF_PLAYING, "Omega energy",
+      "Omega energy is what you pay with when you change the planet.  Painting "
+      "land, placing life or cities and moving the model sliders all cost some.  "
+      "It comes back while time runs, but not while the game is paused.\n\n"
+      "If something costs more than you have, the game refuses and nothing "
+      "changes.  On some planets the supply is unlimited.",
+      "omega budget cost points money", NULL,
+      "docs/SAVE_FORMAT.md, OMEGA energy; docs/PLAYTEST.md, energy_controls "
+      "and map_paint; docs/SIMULATION.md, section 1" },
+    { "editing", HOST_REF_PLAYING, "Changing the planet",
+      "Edit in the Windows menu shows part of the map close up, with tools "
+      "beside it.  You can paint land, place life, cities and machines, or "
+      "start a disaster.  Hold the button and drag to paint.\n\n"
+      "Some things are allowed only in certain time scales.  The game tells you "
+      "when that is the case and takes no energy.",
+      "edit tools paint terrain place terraform", NULL,
+      "docs/PLAYTEST.md, map_paint and tool_palettes" },
+    { "disasters", HOST_REF_PLAYING, "Disasters",
+      "The game starts random events on the map as time passes.  You can also "
+      "cause trouble yourself: the tools of the Edit window offer hurricanes, "
+      "tidal waves, meteors, volcanoes, earthquakes, fires, plagues and atomic "
+      "tests.",
+      "event hurricane tidal wave meteor volcano earthquake fire plague atomic",
+      NULL, "docs/PLAYTEST.md, tool_palettes; docs/SIMULATION.md, section 3, "
+      "random map events" },
+    { "map", HOST_REF_PLAYING, "Map layers",
+      "The buttons beside the map choose what it shows.  One group shows the "
+      "surface and what lives on it, such as biomes, life, cities and events.  "
+      "The other shows forces such as heat, rainfall, winds and sea currents.  "
+      "Some can be shown together.",
+      "map view layer overlay buttons heat rain wind", NULL,
+      "docs/PLAYTEST.md, in_game_controls and climate_layers" },
+    { "globe", HOST_REF_PLAYING, "Globe",
+      "Globe in the Windows menu shows the planet as a turning ball.",
+      "sphere world window", NULL,
+      "docs/GUEST_UI.md, window 9; AGENTS.md, Globe animation" },
+    { "models", HOST_REF_PLAYING, "Planet models",
+      "The Models menu opens four control panels: Geosphere for the ground, "
+      "Atmosphere for the air, Biosphere for life and Civilization for its "
+      "people.  Moving a slider changes how that part of the planet works and "
+      "costs omega energy for every step.",
+      "geosphere atmosphere biosphere civilization slider control panel", NULL,
+      "docs/GUEST_UI.md, Menus; docs/PLAYTEST.md, model_views and "
+      "energy_controls" },
+    { "history", HOST_REF_PLAYING, "History graph",
+      "History in the Windows menu draws how the planet has changed.  You can "
+      "choose from fifteen values, among them gases, temperatures, rainfall, "
+      "population, fuels, war and pollution.",
+      "chart graph past trend co2 oxygen methane", NULL,
+      "docs/SAVE_FORMAT.md, history buffer; docs/PLAYTEST.md, history_graph" },
+    { "graphs", HOST_REF_PLAYING, "Graphs and report",
+      "The Graphs menu compares what the planet is made of now: the gases in "
+      "its air, its biomes, its kinds of life and its levels of technology.  "
+      "Report in the Windows menu sums up the planet in words and numbers.",
+      "chart air sample biomes life-forms technology report status", NULL,
+      "docs/GUEST_UI.md, windows 14 to 17 and 21; docs/PLAYTEST.md, "
+      "graph_views and climate_layers" },
+    { "messages", HOST_REF_PLAYING, "Messages",
+      "The game stops to tell you about important changes.  Press Enter to "
+      "continue.  Messages in the Options menu turns them on or off.",
+      "notice popup news events options", NULL,
+      "docs/PLAYTEST.md, long_simulation; docs/GUEST_UI.md, Options menu" },
+
+    /* ---- Planet and climate --------------------------------------------- */
+    { "time_scales", HOST_REF_PLANET, "Time scales",
+      "A planet goes through four time scales.  One step of time lasts\n"
+      "7,500,000 years in the Geologic,\n"
+      "250,000 years in the Evolution,\n"
+      "10 years in the Civilized and\n"
+      "a tenth of a year in the Technology time scale.\n\n"
+      "Each has its own goal: first complex life, then the use of fire, then "
+      "industry, and at last travel to other stars.  When a new age begins, the "
+      "time scale changes by itself.  If life or civilization is lost, it can "
+      "go back.",
+      "geologic evolution civilized technology era age years goal task", NULL,
+      "docs/SIMULATION.md, section 2; task names in SIMEARTH.EXE" },
+    { "old_age", HOST_REF_PLANET, "The end of a planet",
+      "A planet can live for 10,000 million years.  After that it dies of old "
+      "age, and you need to start or load another one.",
+      "death die over lifetime", NULL,
+      "docs/SIMULATION.md, section 2; docs/SAVE_FORMAT.md, chunk 94" },
+    { "biomes", HOST_REF_PLANET, "Biomes",
+      "A biome is a kind of landscape with its own plants, such as desert, "
+      "grassland, forest, jungle or swamp.  Each spot gets its biome from its "
+      "temperature, its rainfall and its height above the sea.  When the "
+      "climate changes, biomes change too.",
+      "desert grass forest jungle swamp arctic boreal rock plants", NULL,
+      "docs/MODULES.md, cell_biome_classify; docs/PLAYTEST.md, tool_palettes" },
+    { "temperature", HOST_REF_PLANET, "Temperature",
+      "Air and sea each have their own temperature.  More heat from the sun "
+      "warms both.  Winds carry heat across the planet, so a change in one "
+      "place is felt in others.",
+      "heat sun solar warm cold air sea climate", NULL,
+      "docs/SIMULATION.md, sections 4 to 6" },
+    { "rainfall", HOST_REF_PLANET, "Rainfall",
+      "Warm seas bring rain, and winds carry the moisture onto land.  More rain "
+      "changes the biomes, and that changes the temperature in turn.  A small "
+      "push can therefore have large effects later.",
+      "rain water wet dry moisture climate", NULL,
+      "docs/SIMULATION.md, section 6, Example: scale rainfall" },
+    { "currents", HOST_REF_PLANET, "Winds and sea currents",
+      "Winds arise between warm and cool air and carry heat and moisture.  Sea "
+      "currents depend on how deep the water is.  Some events at sea drift along "
+      "with the currents.",
+      "wind air ocean seaflow current", NULL,
+      "docs/SIMULATION.md, sections 5 and 7" },
+    { "drift", HOST_REF_PLANET, "Moving continents",
+      "Continents move, and land rises and sinks, in the Geologic and Evolution "
+      "time scales.  Later steps of time are too short, so the land then stays "
+      "in place unless something else changes it.",
+      "continental drift plates mountains geology magma", NULL,
+      "docs/SIMULATION.md, section 3" },
+    { "sea_level", HOST_REF_PLANET, "Sea level and ice",
+      "The sea level depends on the shape of the land and on how much ice there "
+      "is.  As ice forms or melts, coasts can move.",
+      "ocean flood ice coast water melt", NULL,
+      "docs/SIMULATION.md, section 4, sea_level_recompute and "
+      "ice_sea_level_offset_update" },
+    { "daisyworld", HOST_REF_PLANET, "DaisyWorld",
+      "DaisyWorld is a small experiment instead of a full planet.  Daisies grow "
+      "on it while its temperature changes.  It has no rain, currents or "
+      "civilization, so you can watch life and temperature on their own.",
+      "daisy daisies gaia lovelock experiment", NULL,
+      "docs/SIMULATION.md, section 3, DaisyWorld" },
+
+    /* ---- Life and civilization ------------------------------------------ */
+    { "life", HOST_REF_LIFE, "Life",
+      "Complex life is the first goal on a young planet.  Life then develops "
+      "into many classes, and Life-Forms in the Graphs menu compares them.  The exact rules for how life spreads and "
+      "changes are not fully known, so this reference does not guess.",
+      "animals species evolution classes creatures", NULL,
+      "docs/SIMULATION.md, sections 2 and 7" },
+    { "biomass", HOST_REF_LIFE, "Biomass and diversity",
+      "Biomass is the amount of life on the planet.  Diversity describes its "
+      "variety.  Both are in the History graph.  In the Evolution "
+      "time scale, a planet with too little biomass can fall back to the "
+      "Geologic one.",
+      "life amount kinds variety", NULL,
+      "docs/SAVE_FORMAT.md, chunks 56 and 57; docs/SIMULATION.md, Selector "
+      "changes" },
+    { "civilization", HOST_REF_LIFE, "Civilization",
+      "When intelligent life appears, it builds cities.  Technology then grows "
+      "from the Stone Age through bronze, iron and industry to the Nanotech "
+      "Age.  A civilization can also slip back or be lost.",
+      "city cities technology stone bronze iron industrial nanotech people",
+      NULL, "docs/SIMULATION.md, Selector changes; docs/PLAYTEST.md, map_paint" },
+    { "fuels", HOST_REF_LIFE, "Fossil and atomic fuel",
+      "In the Geologic and Evolution time scales, the planet builds up "
+      "reserves of fuel.  More life means more fossil fuel, and more land means "
+      "more atomic fuel.  A civilization draws on these reserves, and they play "
+      "a part in its wars.",
+      "fossils atomic nuclear energy coal oil war", NULL,
+      "docs/SIMULATION.md, section 4, fuel_reserve_update (not called in "
+      "selectors 3, 4 and 6); docs/SAVE_FORMAT.md, chunks 51 and 52" },
+    { "terraforming", HOST_REF_LIFE, "Mars and Venus",
+      "On Mars and Venus the task is different: change the planet until people "
+      "can settle there.  Time moves in the small steps of the Technology time "
+      "scale.  Once there is enough life and a large enough population, they go "
+      "on like other planets.",
+      "terraform colonize mars venus", NULL,
+      "docs/SIMULATION.md, section 2, terraform_complete_check; task "
+      "names in SIMEARTH.EXE" },
+};
+
+enum { ENTRIES = sizeof g_entries / sizeof g_entries[0] };
+typedef char entries_fit[ENTRIES <= HOST_REFERENCE_MAX ? 1 : -1];
+
+int host_reference_count(void) { return ENTRIES; }
+
+const HostReferenceEntry *host_reference_entry(int index)
+{
+    return index >= 0 && index < ENTRIES ? &g_entries[index] : NULL;
+}
+
+int host_reference_find(const char *id)
+{
+    for (int i = 0; id && i < ENTRIES; i++)
+        if (!strcmp(g_entries[i].id, id)) return i;
+    return -1;
+}
+
+const char *host_reference_category(HostReferenceCategory c)
+{
+    switch (c) {
+        case HOST_REF_LOVELOCK:
+            return host_text("reference.category.lovelock", "Lovelock");
+        case HOST_REF_SAVES:
+            return host_text("reference.category.saves", "Saving and loading");
+        case HOST_REF_PICTURE_SOUND:
+            return host_text("reference.category.picture_sound",
+                             "Display and sound");
+        case HOST_REF_PLAYING:
+            return host_text("reference.category.playing", "Playing SimEarth");
+        case HOST_REF_PLANET:
+            return host_text("reference.category.planet", "Planet and climate");
+        case HOST_REF_LIFE:
+            return host_text("reference.category.life", "Life and civilization");
+        case HOST_REF_CATEGORIES:
+            break;
+    }
+    return "";
+}
+
+static const char *entry_text(int index, const char *part, const char *english)
+{
+    char key[80];
+    snprintf(key, sizeof key, "reference.%s.%s", g_entries[index].id, part);
+    return host_text(key, english);
+}
+
+const char *host_reference_title(int index)
+{
+    return index >= 0 && index < ENTRIES ?
+           entry_text(index, "title", g_entries[index].title) : "";
+}
+
+static void append(char *out, size_t outsz, size_t *n, const char *s, size_t len)
+{
+    if (*n + len >= outsz) len = outsz - 1 - *n;
+    memcpy(out + *n, s, len);
+    *n += len;
+    out[*n] = '\0';
+}
+
+static const char *shortcut_text(int action, char *buf, size_t bufsz)
+{
+    if (host_action_binding(action, 0).kind == HOST_BIND_NONE &&
+        host_action_binding(action, 1).kind == HOST_BIND_NONE)
+        return host_text("reference.no_shortcut", "no shortcut");
+    return host_action_text(action, buf, bufsz);
+}
+
+const char *host_reference_body(int index, char *out, size_t outsz)
+{
+    char buf[96];
+    size_t n = 0;
+    out[0] = '\0';
+    if (index < 0 || index >= ENTRIES) return out;
+    int action = g_entries[index].action ?
+                 host_action_find(g_entries[index].action) : -1;
+    if (action >= 0) {
+        const char *label = host_text("reference.shortcut", "Shortcut: ");
+        const char *keys = shortcut_text(action, buf, sizeof buf);
+        append(out, outsz, &n, label, strlen(label));
+        append(out, outsz, &n, keys, strlen(keys));
+        append(out, outsz, &n, "\n\n", 2);
+    }
+    const char *s = entry_text(index, "body", g_entries[index].body);
+    while (*s) {
+        size_t len = strcspn(s, "{");
+        append(out, outsz, &n, s, len);
+        s += len;
+        if (!*s) break;
+        const char *end = strchr(s, '}');
+        char id[40];
+        if (!end || (size_t)(end - s) > sizeof id) {
+            append(out, outsz, &n, s++, 1);
+            continue;
+        }
+        snprintf(id, sizeof id, "%.*s", (int)(end - s - 1), s + 1);
+        action = host_action_find(id);
+        const char *keys = action >= 0 ? shortcut_text(action, buf, sizeof buf) :
+                           host_text("reference.no_shortcut", "no shortcut");
+        append(out, outsz, &n, keys, strlen(keys));
+        s = end + 1;
+    }
+    return out;
+}
+
+/* ---- search -------------------------------------------------------------- */
+
+static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+
+static int contains(const char *text, const char *word, size_t len)
+{
+    for (; *text; text++) {
+        size_t i = 0;
+        while (i < len && text[i] && lower(text[i]) == lower(word[i])) i++;
+        if (i == len) return 1;
+    }
+    return 0;
+}
+
+/* 2 = every word is in the title, 1 = in the topic, 0 = no match. */
+static int match(int index, const char *query)
+{
+    char body[HOST_REFERENCE_BODY_MAX];
+    const HostReferenceEntry *e = &g_entries[index];
+    const char *title = host_reference_title(index);
+    int rank = 2;
+    host_reference_body(index, body, sizeof body);
+    for (query += strspn(query, " "); *query; query += strspn(query, " ")) {
+        size_t len = strcspn(query, " ");
+        if (!contains(title, query, len)) {
+            rank = 1;
+            if (!contains(e->words, query, len) && !contains(body, query, len) &&
+                !contains(host_reference_category(e->category), query, len))
+                return 0;
+        }
+        query += len;
+    }
+    return rank;
+}
+
+int host_reference_search(const char *query, int *out, int cap)
+{
+    unsigned char rank[ENTRIES];
+    int n = 0;
+    for (int i = 0; i < ENTRIES; i++) rank[i] = (unsigned char)match(i, query);
+    for (int want = 2; want > 0; want--)
+        for (int i = 0; i < ENTRIES; i++)
+            if (rank[i] == want && n < cap) out[n++] = i;
+    return n;
+}
+
+const char *host_reference_missing_action(void)
+{
+    for (int a = 0; a < host_action_count(); a++) {
+        const char *id = host_action(a)->id;
+        int i = 0;
+        while (i < ENTRIES && (!g_entries[i].action ||
+                               strcmp(g_entries[i].action, id))) i++;
+        if (i == ENTRIES) return id;
+    }
+    return NULL;
+}

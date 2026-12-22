@@ -285,6 +285,40 @@ and never less than 1: 1x at 640x350, 2x at 1280x700, 3x at 1920x1050 and
 The Wii U path shares the SDL2 presentation code but has not been built or run
 for this change.
 
+## Reference page
+
+F2 opens a searchable reference to Lovelock and SimEarth, and closes it again.
+The game waits meanwhile and receives none of the keys.  F2 is not in the game's
+hotkey table; it can be changed like every [host shortcut](QOL.md#host-shortcuts).
+
+| Input | Does |
+|---|---|
+| Typing | search titles, texts and extra words; every word must match |
+| Up/Down, PageUp/PageDown | choose a topic, or scroll the text while reading |
+| Enter, Tab | switch between the topics and the text |
+| Space | next page while reading |
+| Esc | from the text back to the topics, then close |
+| Mouse | click a topic, wheel or scroll bar over either part, Close/Back button |
+
+From 560 x 240 logical pixels the topics and the text are side by side; a smaller
+view shows one at a time.
+
+The topics are the table in `src/recomp/host/reference_entries.c`; the page is
+`page_reference.c`.  To add one:
+
+- Give it a permanent `id`.  Its text keys are `reference.<id>.title` and
+  `reference.<id>.body`.
+- Write the text yourself.  Do not copy or closely rewrite the manual, the game's
+  Help or a website.  Name the evidence for statements about the game in
+  `source`, and leave out what is not known.
+- Write `{action_id}` for a shortcut, never the key itself, so that a changed
+  shortcut is shown correctly.
+- **A new host action needs a topic** with its id in `action`.  Lovelock prints
+  a `[HOST] reference:` line at startup if one is missing, and
+  `tools/host_ui_test.py` fails.
+
+`tools/host_tests/page_reference_test.c` checks the table and the page.
+
 ## Building an overlay page
 
 Add one file per page under `src/recomp/host/`.  Describe the page with a

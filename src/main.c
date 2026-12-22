@@ -17,7 +17,9 @@
 #include "recomp/host_ui.h"
 #include "recomp/host/host_actions.h"
 #include "recomp/host/host_clipboard.h"
+#include "recomp/host/page_reference.h"
 #include "recomp/host/page_shortcuts.h"
+#include "recomp/host/reference_entries.h"
 #include "recomp/host/screenshot.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/window_title.h"
@@ -114,6 +116,8 @@ static int g_host_fullscreen_start = 0;
 /* Host screenshot actions: F12, Ctrl+F12 and Shift+F12. */
 enum UiShotAction { UI_SHOT_NONE = 0, UI_SHOT_SAVE, UI_SHOT_COPY, UI_SHOT_REVEAL };
 static enum UiShotAction g_ui_screenshot_req = UI_SHOT_NONE;
+#define UI_ACTION_REFERENCE "reference"
+static int g_ui_reference_req;          /* open the reference page */
 static ScreenshotFormat g_host_screenshot_format = SCREENSHOT_PNG;
 
 enum HostSoundMode {
@@ -1360,7 +1364,7 @@ static int g_ui_key_taken;
  * otherwise only if a host shortcut or a HUD page took it. */
 static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
 {
-    static HostBinding spent;   /* last key a capture took */
+    static HostBinding spent;   /* taken by a capture, or opened a page */
     g_ui_key_taken = 1;
     if (!repeat) spent.kind = HOST_BIND_NONE;
     if (host_capture()->state != HOST_CAPTURE_OFF) {
@@ -1369,12 +1373,19 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
         host_pages_invalidate(host_ui_pages(&g_host_ui));
         return 1;
     }
-    /* Still held after the capture ended: the page must not see it. */
+    /* Still held after that: the page must not see it. */
     if (repeat && spent.kind == b.kind && spent.code == b.code &&
         b.kind != HOST_BIND_NONE) return 1;
     if (host_ui_is_open(&g_host_ui)) {
         /* The overlay shortcut also closes, unless a page can use the key. */
         int i = host_actions_match(b);
+        HostPages *pages = host_ui_pages(&g_host_ui);
+        if (i >= 0 && i == host_action_find(UI_ACTION_REFERENCE) &&
+            key == HOST_UI_KEY_NONE && !host_binding_types(b) &&
+            host_pages_is_open(pages, HOST_PAGE_REFERENCE)) {
+            if (!repeat) host_pages_close(pages, HOST_PAGE_REFERENCE);
+            return 1;
+        }
         int toggle = i >= 0 && i == host_action_find(HOST_ACTION_OVERLAY) &&
                      !host_binding_types(b) &&
                      (key == HOST_UI_KEY_NONE || key == HOST_UI_KEY_F9);
@@ -1386,7 +1397,13 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
             host_ui_key_event_mods(&g_host_ui, key, b.mods);
         return 1;
     }
-    if (host_actions_key(b, 1, repeat)) return 1;
+    if (host_actions_key(b, 1, repeat)) {
+        if (g_ui_reference_req)
+            host_pages_open(host_ui_pages(&g_host_ui), HOST_PAGE_REFERENCE);
+        g_ui_reference_req = 0;
+        if (host_ui_is_open(&g_host_ui)) spent = b;
+        return 1;
+    }
     g_ui_key_taken = 0;
     if (key == HOST_UI_KEY_F9) return 0;    /* unassigned: an ordinary key */
     return !repeat && host_ui_key_event_mods(&g_host_ui, key, b.mods) !=
@@ -1789,6 +1806,14 @@ static void ui_action_fullscreen(void *user)
     ui_toggle_fullscreen();
 }
 
+/* ui_host_key_down() opens the page before it reads another key, so nothing
+ * typed right after the shortcut reaches the game. */
+static void ui_action_reference(void *user)
+{
+    (void)user;
+    g_ui_reference_req = 1;
+}
+
 static enum UiShotAction g_ui_shot_actions[] = {
     UI_SHOT_SAVE, UI_SHOT_COPY, UI_SHOT_REVEAL
 };
@@ -1810,6 +1835,8 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
+    { UI_ACTION_REFERENCE, "Open or close the reference", "F2",
+      ui_action_reference, NULL, NULL },
 };
 
 static uint32_t ui_key_char(uint16_t code);
@@ -1863,6 +1890,11 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
             fprintf(stderr, "[HOST] shortcuts: %s\n", err);
     }
     host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
+    host_reference_page_register(host_ui_pages(&g_host_ui));
+    const char *missing = host_reference_missing_action();
+    if (missing)
+        fprintf(stderr, "[HOST] reference: no topic describes shortcut '%s'\n",
+                missing);
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------

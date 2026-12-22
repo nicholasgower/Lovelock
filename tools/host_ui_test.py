@@ -751,6 +751,21 @@ class BootSuite:
             fails.append("a held key toggled the overlay more than once")
         self.check("held_keys_act_once", fails)
 
+        # The reference takes its shortcut and everything typed in it.  Its
+        # shortcut closes it too, held keys act once, and it stays shut while
+        # the settings are open.
+        r2, fails = run("reference", [
+            "press:F2", "press:T", "press:SPACE", "press:ENTER", "press:ESC",
+            "press:F2", "press:T", *hold("F2"), "press:A", "press:ESC",
+            "press:F9", "press:F2", "press:ESC", "press:T"],
+            ["+14", "-14", "+14", "-14"])
+        ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
+        if ids != ["reference", "reference", "overlay"]:
+            fails.append(f"host actions {ids}")
+        if "no topic describes" in r2["text"]:
+            fails.append("a shortcut is missing from the reference")
+        self.check("reference_shortcut", fails)
+
         def again(name: str, events: list[str]) -> tuple[dict, list[str]]:
             r2 = self.run(name, [*g, "--prefs", str(r["prefs"])], env_extra=env,
                           seconds=4, ui_script=script(900, *events))
@@ -764,6 +779,18 @@ class BootSuite:
         if guest_keys(r2["text"]) != ["+57", "-57"]:
             fails.append(f"guest keys {guest_keys(r2['text'])}")
         self.check("saved_shortcuts_after_restart", fails)
+
+        # On a letter, the shortcut opens the reference and then types.
+        saved.write_text("version = 1\nprofile = default\n\n[default]\n"
+                         "reference = H\n", encoding="ascii")
+        r2, ids = again("reference_letter", [
+            *hold("H"), "press:H", "press:ESC", "press:T"])
+        fails = []
+        if ids != ["reference"]:
+            fails.append(f"host actions {ids}")
+        if guest_keys(r2["text"]) != ["+14", "-14"]:
+            fails.append(f"guest keys {guest_keys(r2['text'])}")
+        self.check("reference_on_a_letter", fails)
 
         # A file from a newer version: say so, use the defaults, leave it alone.
         saved.write_text("version = 9\n", encoding="ascii")
