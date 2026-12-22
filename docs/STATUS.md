@@ -161,7 +161,7 @@ link here from other documents.
   `tools/settings_golden_test.py` matches 412 recorded option cases.
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
-  `tools/screenshot_test.py` passes 127 game-free C checks and 8 cases on both
+  `tools/screenshot_test.py` passes 127 game-free C checks and 9 cases on both
   builds.  The hotkeys have not been tried in a real window yet.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;

@@ -216,10 +216,16 @@ class Suite:
 
     # ---- real executable, headless ------------------------------------
     def boot(self, exe: Path, game: Path, name: str, script: str,
-             args: tuple[str, ...] = (), extra: dict | None = None) -> tuple[str, Path]:
+             args: tuple[str, ...] = (), extra: dict | None = None,
+             inside_game: bool = False) -> tuple[str, Path]:
         d = WORK / "boot" / name
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True)
+        if inside_game:         # run from a copy of the game folder
+            for f in game.iterdir():
+                if f.is_file():
+                    shutil.copyfile(f, d / f.name)
+            game = Path(str(d).upper()) if os.name == "nt" else d
         env = {k: v for k, v in os.environ.items()
                if not k.upper().startswith(("SIMEARTH_", "SDL_"))}
         ucrt = Path(r"C:\msys64\ucrt64\bin")
@@ -300,6 +306,15 @@ class Suite:
                 if f"[HOST] screenshot {action} failed: {why}" not in text:
                     fails.append(f"missing {action} message: {why}")
         self.check("boot_bmp_and_fallback_messages", fails)
+
+        # Never into the game folder, also when its name differs in letter case.
+        text, work = self.boot(exe, game, "inside_game", "2000:shot:save",
+                               inside_game=True)
+        fails = [f"wrote {p.name}" for p in work.parent.rglob("screenshot_*")]
+        if "[HOST] screenshot failed: Not saved: the output is in the game folder." \
+                not in text:
+            fails.append("missing refusal message")
+        self.check("boot_refused_in_game_folder", fails)
 
 
 def main() -> int:

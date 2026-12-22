@@ -20,6 +20,7 @@
 #include "recomp/host/guest_state.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/page_dashboard.h"
+#include "recomp/host/export_file.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
@@ -2476,8 +2477,10 @@ static void ui_screenshot_action(enum UiShotAction action)
         if (!rgb) return;
         video_render_rgb(g_cpu, rgb);
         ensure_work_dir();
-        rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
-                             rgb, w, h, path, sizeof path, err, sizeof err);
+        rc = export_dir_check("work", sim_runtime_game_dir(), err, sizeof err);
+        if (rc == 0)
+            rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
+                                 rgb, w, h, path, sizeof path, err, sizeof err);
         free(rgb);
         if (rc == 0)
             printf("[HOST] screenshot saved %s (%dx%d)\n", path, w, h);

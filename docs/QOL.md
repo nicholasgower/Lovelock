@@ -388,7 +388,8 @@ message pump runs there.  It does nothing while the F9 overlay is open.
 - **Name:** `work/screenshot_YYYYMMDD_HHMMSS.png` in local time.  Another
   screenshot in the same second gets `_02`, `_03` and so on.  Files are created
   exclusively, so an existing file is never overwritten.  With `--data-dir`,
-  `work/` is under the data directory.
+  `work/` is under the data directory.  If `work/` is inside the original game
+  folder, nothing is written and a message says so.
 - **Format:** PNG by default.  `--screenshot-format bmp`,
   `SIMEARTH_SCREENSHOT_FORMAT=bmp` or prefs `screenshot_format = bmp` selects
   24-bit BMP.  Precedence is CLI > environment > prefs > default.  An empty
