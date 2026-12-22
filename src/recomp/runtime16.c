@@ -16,6 +16,8 @@
 #include "enhancements.h"
 #include "file_dialog.h"
 #include "host/guest_wheel.h"
+#include "host/host_path.h"
+#include "host/save_paths.h"
 #include "host/save_txn.h"
 #include "pit_timer.h"
 #include "bda_kbd.h"
@@ -1141,7 +1143,7 @@ void recomp_debug_recent(const char *tag)
 }
 
 #endif
-static char g_game_dir[600];
+static char g_game_dir[HOST_PATH_MAX];    /* UTF-8 */
 static int g_trace = -1;
 static unsigned long g_int_calls[256];
 static int g_unhandled_int21[256];
@@ -1336,7 +1338,9 @@ unsigned long sim_int_calls(int vec) { return g_int_calls[vec & 0xFF]; }
 
 void sim_runtime_set_game_dir(const char *dir)
 {
-    if (dir) snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
+    /* From argv, the environment or the settings, so in the system code page. */
+    if (dir && !host_path_from_native(dir, g_game_dir, sizeof g_game_dir))
+        snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
 }
 
 const char *sim_runtime_game_dir(void)
@@ -1366,20 +1370,10 @@ static const char *strip_dos_path(const char *name)
 
 static FILE *fopen_unbuffered(const char *path, const char *mode)
 {
-    FILE *f = fopen(path, mode);
+    FILE *f = host_fopen(path, mode);
     if (f) setvbuf(f, NULL, _IONBF, 0);
     return f;
 }
-
-/* ---- automatic backups of existing .pla saves --------------------------
- *
- * Host QOL feature: just before an existing .pla save is replaced (see
- * host/save_txn.h; before the guest open on ports without it), copy its prior
- * bytes to
- * work/backups/<stem>_<timestamp>-<seq>.pla.  This never changes the
- * guest-visible file or its DOS return values; failures only log a warning.
- * SIMEARTH_SAVE_BACKUPS=0 disables backups, SIMEARTH_BACKUP_DIR overrides
- * the destination directory. */
 
 static int ascii_ieq(const char *a, const char *b)
 {
@@ -1424,7 +1418,7 @@ static int has_pla_extension(const char *path)
 
 static int file_exists_regular(const char *path)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = host_fopen(path, "rb");
     if (!f) return 0;
     fclose(f);
     return 1;
@@ -1432,22 +1426,9 @@ static int file_exists_regular(const char *path)
 
 static int parent_dir_exists(const char *path)
 {
-    const char *slash = strrchr(path, '/');
-    if (!slash) return 1;
-    if (slash == path) return 1;
-    char dir[600];
-    size_t n = (size_t)(slash - path);
-    if (n >= sizeof dir) return 0;
-    memcpy(dir, path, n);
-    dir[n] = 0;
-#ifdef _WIN32
-    DWORD attr = GetFileAttributesA(dir);
-    return attr != INVALID_FILE_ATTRIBUTES &&
-           (attr & FILE_ATTRIBUTE_DIRECTORY) != 0;
-#else
-    struct stat st;
-    return stat(dir, &st) == 0 && S_ISDIR(st.st_mode);
-#endif
+    char dir[HOST_PATH_MAX];
+    return host_path_dir(path, dir, sizeof dir) &&
+           host_path_kind(dir) == HOST_PATH_DIR;
 }
 
 static int mkdir_one(const char *dir)
@@ -1562,7 +1543,7 @@ static int subst_match_base(const char *base, int *prefix_idx, int *ext_idx)
 
 static int subst_file_nonempty(const char *path)
 {
-    FILE *f = fopen(path, "rb");
+    FILE *f = host_fopen(path, "rb");
     if (!f) return 0;
     long sz = -1;
     if (fseek(f, 0, SEEK_END) == 0) sz = ftell(f);
@@ -1575,7 +1556,7 @@ static int subst_real_resource_exists(const char *norm, int has_drive,
 {
     if (!has_drive && norm[0] && subst_file_nonempty(norm)) return 1;
     if (g_game_dir[0]) {
-        char path[1024];
+        char path[HOST_PATH_MAX + 64];
         snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
         if (subst_file_nonempty(path)) return 1;
     }
@@ -1590,7 +1571,7 @@ static int subst_read_source(const char *name, unsigned char **out, long *len)
     if (n >= sizeof low) return 0;
     for (size_t i = 0; i <= n; i++)
         low[i] = (char)tolower((unsigned char)name[i]);
-    char path[1024];
+    char path[HOST_PATH_MAX + 64];
     for (int variant = 0; variant < 2; variant++) {
         const char *nm = variant ? low : name;
         for (int where = 0; where < 2; where++) {
@@ -1598,7 +1579,7 @@ static int subst_read_source(const char *name, unsigned char **out, long *len)
             else if (g_game_dir[0])
                 snprintf(path, sizeof path, "%s/%s", g_game_dir, nm);
             else continue;
-            FILE *f = fopen(path, "rb");
+            FILE *f = host_fopen(path, "rb");
             if (!f) continue;
             if (fseek(f, 0, SEEK_END) != 0) { fclose(f); continue; }
             long sz = ftell(f);
@@ -1625,7 +1606,7 @@ static int subst_read_source(const char *name, unsigned char **out, long *len)
 
 static int subst_write_file(const char *path, const unsigned char *data, long len)
 {
-    FILE *f = fopen(path, "wb");
+    FILE *f = host_fopen(path, "wb");
     if (!f) return 0;
     int ok = (len >= 0 && (len == 0 ||
               fwrite(data, 1, (size_t)len, f) == (size_t)len)) &&
@@ -1963,7 +1944,7 @@ static void backup_stem(const char *src, char *out, size_t n)
 
 static void backup_pla_file(const char *src)
 {
-    FILE *in = fopen(src, "rb");
+    FILE *in = host_fopen(src, "rb");
     if (!in) {
         fprintf(stderr, "[DOS] backup warning: cannot read '%s' (%s); "
                 "guest save continues\n", src, strerror(errno));
@@ -1983,7 +1964,7 @@ static void backup_pla_file(const char *src)
         snprintf(dest, sizeof dest, "%s/%s_%s-%03u.pla",
                  dir, stem, stamp, seq);
         if (file_exists_regular(dest)) continue;
-        out = fopen(dest, "wb");
+        out = host_fopen(dest, "wb");
         if (out) break;
     }
     if (!out) {
@@ -2023,7 +2004,7 @@ static void maybe_backup_pla_before_open(const char *name, int is_create)
     if (!save_backups_enabled()) return;
     {
         int map_kind = 0;
-        char mapped[2048];
+        char mapped[HOST_PATH_MAX];
         if (file_dialog_lookup_mapping(name, &map_kind, mapped,
                                        sizeof mapped)) {
             /* The guest save writer probes the synthetic name with a
@@ -2063,7 +2044,7 @@ static void maybe_backup_pla_before_open(const char *name, int is_create)
 static FILE *open_game_dir_file_ci(const char *base, const char *mode)
 {
     if (!g_game_dir[0] || !base || !*base) return NULL;
-    char path[1024];
+    char path[HOST_PATH_MAX + 64];
     snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
     FILE *f = fopen_unbuffered(path, mode);
     if (f) return f;
@@ -2196,7 +2177,7 @@ static FILE *open_game_file(const char *name, const char *mode)
                     strchr(mode, '+') != NULL);
     {
         int map_kind = 0;
-        char mapped[2048];
+        char mapped[HOST_PATH_MAX];
         if (file_dialog_lookup_mapping(name, &map_kind, mapped,
                                        sizeof mapped)) {
             /* Host-dialog synthetic save alias: the host Save dialog already
@@ -2313,7 +2294,7 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
     *out = NULL;
     if (!SAVE_TXN_SUPPORTED) return 0;
     int kind = 0;
-    char mapped[2048];
+    char mapped[HOST_PATH_MAX];
     if (file_dialog_lookup_mapping(name, &kind, mapped, sizeof mapped)) {
         /* Opening the save alias must keep failing; see open_game_file(). */
         if (kind != FILE_DIALOG_KIND_SAVE || !is_create) return 0;
@@ -2323,6 +2304,16 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
         char primary[600], fallback[600];
         cwd_write_candidates(name, primary, sizeof primary,
                              fallback, sizeof fallback);
+        char err[200];
+        const char *bad = primary[0] && !save_path_check(primary, g_game_dir, err,
+                                                         sizeof err) ? primary
+                        : !save_path_check(fallback, g_game_dir, err, sizeof err)
+                              ? fallback : NULL;
+        if (bad) {
+            fprintf(stderr, "[SAVE] refused '%s': %s\n", bad, err);
+            g_failed_save_name[0] = 0;
+            return 1;
+        }
         if (primary[0] && parent_dir_exists(primary))
             *out = save_txn_begin(primary, is_create, backup_if_enabled);
         if (!*out && fallback[0] && strcmp(primary, fallback) != 0)
@@ -2609,7 +2600,7 @@ static void overlays_parse(void)
         if (seen) continue;
         const char *base = ovl_basename(g_ovl[k].name);
         FILE *f = open_game_dir_file_ci(base, "rb");
-        if (!f) f = fopen(g_ovl[k].name, "rb");
+        if (!f) f = host_fopen(g_ovl[k].name, "rb");
         if (f) {
             long len = -1;
             if (fseek(f, 0, SEEK_END) == 0) len = ftell(f);
@@ -3144,10 +3135,10 @@ static void dos_int21_impl(CPU *cpu)
                 break;
             }
             int map_kind = 0;
-            char mapped[2048];
+            char mapped[HOST_PATH_MAX];
             if (file_dialog_lookup_mapping(name, &map_kind, mapped,
                                            sizeof mapped)) {
-                int removed = (remove(mapped) == 0);
+                int removed = host_remove(mapped);
                 trace_recent("delete");
                 trace_log("[DOS] delete dialog '%s' -> '%s' -> %s\n",
                           name, mapped, removed ? "ok" : "fail");
@@ -4489,7 +4480,7 @@ int sim_load_image(CPU *cpu, const char *path)
 {
     (void)save_txn_sweep_stale(".");
     g_cpu = cpu;
-    FILE *f = fopen(path, "rb");
+    FILE *f = host_fopen(path, "rb");
     if (!f) { fprintf(stderr, "cannot open %s\n", path); return -1; }
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
@@ -4576,7 +4567,7 @@ int sim_load_image(CPU *cpu, const char *path)
 static int find_game_data_file(const char *name, char *path, size_t pathsz,
                                long *size)
 {
-    FILE *f = fopen(name, "rb");
+    FILE *f = host_fopen(name, "rb");
     if (f) {
         snprintf(path, pathsz, "%s", name);
     } else {
@@ -4610,12 +4601,12 @@ static int ci_prefix(const char *line, const char *prefix)
    default V/EGA paths use those files). */
 static int config_uses_hcega(void)
 {
-    char cfg_path[1024];
-    FILE *f = fopen("SIMEARTH.CFG", "rb");
+    char cfg_path[HOST_PATH_MAX + 64];
+    FILE *f = host_fopen("SIMEARTH.CFG", "rb");
     if (f) snprintf(cfg_path, sizeof cfg_path, "%s", "SIMEARTH.CFG");
     else {
         snprintf(cfg_path, sizeof cfg_path, "%s/%s", g_game_dir, "SIMEARTH.CFG");
-        f = fopen(cfg_path, "rb");
+        f = host_fopen(cfg_path, "rb");
     }
     if (!f) return 0;
     char buf[2048];
@@ -4657,7 +4648,7 @@ static int config_uses_hcega(void)
 static int validate_ndx_dat(const char *dat_name, const char *ndx_name,
                             int all_offsets)
 {
-    char dat_path[1024], ndx_path[1024];
+    char dat_path[HOST_PATH_MAX + 64], ndx_path[HOST_PATH_MAX + 64];
     long dat_size = 0, ndx_size = 0;
     if (!find_game_data_file(dat_name, dat_path, sizeof dat_path, &dat_size)) {
         fprintf(stderr, "[RES] ERROR: missing resource file '%s' in '%s'\n",
@@ -4678,7 +4669,7 @@ static int validate_ndx_dat(const char *dat_name, const char *ndx_name,
                 ndx_path, ndx_size);
         return -1;
     }
-    FILE *f = fopen(ndx_path, "rb");
+    FILE *f = host_fopen(ndx_path, "rb");
     if (!f) {
         fprintf(stderr, "[RES] ERROR: cannot open index file '%s'\n", ndx_path);
         return -1;
@@ -4730,11 +4721,11 @@ static int validate_ndx_dat(const char *dat_name, const char *ndx_name,
 static int config_file_valid(void)
 {
     static const char *const names[] = { "SIMEARTH.CFG", "simearth.cfg" };
-    char path[1024];
+    char path[HOST_PATH_MAX + 64];
     FILE *f = NULL;
     for (size_t i = 0; i < sizeof names / sizeof *names && !f; i++) {
         snprintf(path, sizeof path, "%s", names[i]);
-        f = fopen(path, "rb");
+        f = host_fopen(path, "rb");
         if (!f && g_game_dir[0]) {
             f = open_game_dir_file_ci(names[i], "rb");
             if (f) snprintf(path, sizeof path, "%s/%s", g_game_dir, names[i]);

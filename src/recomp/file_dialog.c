@@ -26,6 +26,10 @@
 #endif
 #include "file_dialog.h"
 #include "runtime16.h"
+#include "keymap.h"
+#include "host/guest_state.h"
+#include "host/host_path.h"
+#include "host/save_paths.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -36,7 +40,6 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <commdlg.h>
-#include <direct.h>
 #elif defined(__WIIU__)
 #include <unistd.h>
 #include <sys/stat.h>
@@ -50,9 +53,9 @@
 #include "host/mac_app.h"
 #endif
 
-#define FD_PATH_MAX 2048
+#define FD_PATH_MAX HOST_PATH_MAX
 #define FD_MAX_MAPS 64
-#define FD_ERR_LEN 512
+#define FD_ERR_LEN (FD_PATH_MAX + 300)
 
 typedef struct DialogMap {
     int used;
@@ -75,7 +78,7 @@ static void *g_custom_user;
 
 /* fake script state */
 static int g_fake_loaded;
-static char g_fake_script[8192];
+static char g_fake_script[HOST_PATH_MAX];
 static size_t g_fake_pos;
 
 /* ---- small string/path helpers ----------------------------------------- */
@@ -103,112 +106,9 @@ static int fd_truthy_on(const char *s)
            !strcmp(s, "yes") || !strcmp(s, "host") || !strcmp(s, "native");
 }
 
-static const char *fd_basename(const char *path)
-{
-    const char *base = path;
-    for (const char *p = path; *p; p++)
-        if (*p == '/' || *p == '\\') base = p + 1;
-    return base;
-}
-
-static void fd_dirname(const char *path, char *out, size_t outsz)
-{
-    const char *slash = NULL;
-    for (const char *p = path; *p; p++)
-        if (*p == '/' || *p == '\\') slash = p;
-    if (!slash) {
-        snprintf(out, outsz, ".");
-        return;
-    }
-    size_t n = (size_t)(slash - path);
-    if (n == 0) n = 1; /* root */
-    if (n >= outsz) n = outsz - 1;
-    memcpy(out, path, n);
-    out[n] = 0;
-}
-
-/* Convert to a lexically normalized absolute path.  Windows uses _fullpath;
- * POSIX combines with getcwd and collapses '.'/'..'. */
-static int fd_make_abs(const char *in, char *out, size_t outsz)
-{
-    if (!in || !*in || outsz < 2) return 0;
-#ifdef _WIN32
-    if (_fullpath(out, in, outsz)) return 1;
-    snprintf(out, outsz, "%s", in);
-    return 1;
-#else
-    char tmp[4096];
-    if (in[0] == '/') {
-        snprintf(tmp, sizeof tmp, "%s", in);
-    } else {
-        char cwd[2048];
-        if (!getcwd(cwd, sizeof cwd)) return 0;
-        snprintf(tmp, sizeof tmp, "%s/%s", cwd, in);
-    }
-    char copy[4096];
-    snprintf(copy, sizeof copy, "%s", tmp);
-    const char *segs[256];
-    int ns = 0;
-    char *p = copy;
-    while (*p) {
-        while (*p == '/') p++;
-        if (!*p) break;
-        char *s = p;
-        while (*p && *p != '/') p++;
-        if (*p) *p++ = 0;
-        if (!strcmp(s, ".")) continue;
-        if (!strcmp(s, "..")) {
-            if (ns > 0) ns--;
-            continue;
-        }
-        if (ns < (int)(sizeof segs / sizeof segs[0])) segs[ns++] = s;
-    }
-    size_t pos = 0;
-    if (ns == 0) {
-        snprintf(out, outsz, "/");
-        return 1;
-    }
-    for (int i = 0; i < ns; i++) {
-        size_t sl = strlen(segs[i]);
-        if (pos + 1 + sl + 1 >= outsz) return 0;
-        out[pos++] = '/';
-        memcpy(out + pos, segs[i], sl);
-        pos += sl;
-    }
-    out[pos] = 0;
-    return 1;
-#endif
-}
-
-static int fd_path_inside_dir(const char *path, const char *dir)
-{
-    if (!path || !*path || !dir || !*dir) return 0;
-    char a[4096], b[4096];
-    if (!fd_make_abs(path, a, sizeof a) || !fd_make_abs(dir, b, sizeof b))
-        return 0;
-    size_t bl = strlen(b);
-    while (bl > 1 && (b[bl - 1] == '/' || b[bl - 1] == '\\')) b[--bl] = 0;
-    size_t al = strlen(a);
-    if (al < bl) return 0;
-#ifdef _WIN32
-    for (size_t i = 0; i < bl; i++) {
-        char ca = a[i], cb = b[i];
-        if (ca == '\\') ca = '/';
-        if (cb == '\\') cb = '/';
-        if (tolower((unsigned char)ca) != tolower((unsigned char)cb))
-            return 0;
-    }
-#else
-    if (strncmp(a, b, bl) != 0) return 0;
-#endif
-    if (al == bl) return 0; /* exact directory path, not inside it */
-    char c = a[bl];
-    return c == '/' || c == '\\';
-}
-
 static void fd_append_pla_if_missing(const char *path, char *out, size_t outsz)
 {
-    const char *base = fd_basename(path);
+    const char *base = host_path_base(path);
     int has_dot = 0;
     for (const char *p = base; *p; p++) {
         if (*p == '.') { has_dot = 1; break; }
@@ -226,20 +126,23 @@ static void fd_append_pla_if_missing(const char *path, char *out, size_t outsz)
     }
 }
 
+/* The path, or just its file name if that is too long, in the guest's CP437. */
 static void fd_display_path(const char *host_path, char *out, size_t outsz)
 {
-    if (!outsz) return;
-    size_t n = strlen(host_path);
-    if (n < outsz) {
-        snprintf(out, outsz, "%s", host_path);
-        return;
+    const char *from[2] = { host_path, host_path_base(host_path) };
+    for (int i = 0; i < 2; i++) {
+        size_t pos = 0;
+        const char *p = from[i];
+        while (*p && pos + 1 < outsz) {
+            size_t len = 1;
+            while (((unsigned char)p[len] & 0xC0) == 0x80) len++;
+            char c = (char)keymap_unicode_to_dos(keymap_utf8_first(p, len));
+            if (c) out[pos++] = c;
+            p += len;
+        }
+        out[pos] = 0;
+        if (!*p) return;
     }
-    const char *base = fd_basename(host_path);
-    if (strlen(base) < outsz) {
-        snprintf(out, outsz, "%s", base);
-        return;
-    }
-    snprintf(out, outsz, "%.*s", (int)(outsz - 1), base);
 }
 
 static void fd_set_error(const char *fmt, ...)
@@ -297,8 +200,8 @@ void file_dialog_set_provider(FileDialogProviderFn fn, void *user)
 static int fake_next_token(char *out, size_t outsz)
 {
     if (!g_fake_loaded) {
-        const char *s = getenv("SIMEARTH_FILE_DIALOG_SCRIPT");
-        snprintf(g_fake_script, sizeof g_fake_script, "%s", s ? s : "");
+        if (!host_path_getenv("SIMEARTH_FILE_DIALOG_SCRIPT", g_fake_script,
+                              sizeof g_fake_script)) g_fake_script[0] = 0;
         g_fake_pos = 0;
         g_fake_loaded = 1;
     }
@@ -367,31 +270,23 @@ static FileDialogResult fake_provider(void *user, const FileDialogRequest *req,
 /* ---- Windows native common dialogs ------------------------------------- */
 
 #ifdef _WIN32
-static void fd_acp_to_wide(const char *s, wchar_t *w, int wn)
-{
-    if (!wn) return;
-    w[0] = 0;
-    if (!s || !*s) return;
-    if (MultiByteToWideChar(CP_ACP, 0, s, -1, w, wn) == 0) w[0] = 0;
-}
-
 static FileDialogResult win_native_provider(void *user,
                                             const FileDialogRequest *req,
                                             char *out, size_t outsz)
 {
     (void)user;
-    wchar_t wfile[4096];
+    wchar_t wfile[HOST_PATH_MAX];
     wchar_t wtitle[256];
-    wchar_t wdir[2048];
-    fd_acp_to_wide(req->default_path ? req->default_path : "", wfile,
-                   (int)(sizeof wfile / sizeof wfile[0]));
-    fd_acp_to_wide(req->title ? req->title :
-                   (req->is_save ? "Save Planet" : "Load Planet"),
-                   wtitle, (int)(sizeof wtitle / sizeof wtitle[0]));
+    wchar_t wdir[HOST_PATH_MAX];
+    (void)host_text_wide(req->default_path ? req->default_path : "",
+                         wfile, sizeof wfile / sizeof wfile[0]);
+    (void)host_text_wide(req->title ? req->title :
+                         (req->is_save ? "Save Planet" : "Load Planet"),
+                         wtitle, sizeof wtitle / sizeof wtitle[0]);
     int have_dir = 0;
     if (req->initial_dir && *req->initial_dir) {
-        fd_acp_to_wide(req->initial_dir, wdir,
-                       (int)(sizeof wdir / sizeof wdir[0]));
+        (void)host_text_wide(req->initial_dir, wdir,
+                             sizeof wdir / sizeof wdir[0]);
         have_dir = wdir[0] != 0;
     }
     static const wchar_t filter[] =
@@ -423,8 +318,7 @@ static FileDialogResult win_native_provider(void *user,
         fd_set_error("Windows common dialog error 0x%08lX", (unsigned long)err);
         return FILE_DIALOG_RESULT_ERROR;
     }
-    if (WideCharToMultiByte(CP_ACP, 0, wfile, -1, out, (int)outsz,
-                            NULL, NULL) == 0) {
+    if (!host_text_utf8(wfile, out, outsz)) {
         fd_set_error("cannot convert dialog path");
         return FILE_DIALOG_RESULT_ERROR;
     }
@@ -763,6 +657,9 @@ static int fd_is_synthetic(const char *name)
     return file_dialog_lookup_mapping(name, NULL, NULL, 0);
 }
 
+/* A CP437 character takes up to three bytes in UTF-8. */
+#define PLANET_UTF8_MAX (GUEST_PLANET_NAME_MAX * 3 + 1)
+
 static void fd_build_default_name(CPU *cpu, int is_save, char *out,
                                   size_t outsz)
 {
@@ -777,31 +674,18 @@ static void fd_build_default_name(CPU *cpu, int is_save, char *out,
             snprintf(out, outsz, "%s", g_prev_default);
             return;
         }
-        /* Guest planet name field 3B2D:FF3D (22 bytes, NUL padded). */
-        char planet[23];
-        uint32_t lin = seg_off(0x3B2Du, 0xFF3Du);
-        int i = 0;
-        for (; i < 22 && lin + (uint32_t)i < MEM_SIZE; i++) {
-            char c = (char)cpu->mem[lin + i];
-            if (!c) break;
-            if ((unsigned char)c < 0x20) c = '_';
-            if (strchr("\\/:*?\"<>|", c)) c = '_';
-            planet[i] = c;
-        }
-        planet[i] = 0;
-        while (i > 0 && planet[i - 1] == ' ') planet[--i] = 0;
-        if (!planet[0]) snprintf(planet, sizeof planet, "SIMEARTH");
-        if (strchr(planet, '.'))
-            snprintf(out, outsz, "%s", planet);
-        else
-            snprintf(out, outsz, "%s.pla", planet);
+        char planet[PLANET_UTF8_MAX], name[PLANET_UTF8_MAX];
+        char raw[GUEST_PLANET_NAME_MAX + 1];
+        fd_guest_read(cpu, 0x3B2Du, 0xFF3Du, raw, sizeof raw);
+        guest_cp437_to_utf8(raw, planet, sizeof planet);
+        save_name_clean(planet, name, sizeof name);
+        snprintf(out, outsz, "%s%s", name[0] ? name : "SIMEARTH",
+                 strchr(name, '.') ? "" : ".pla");
     } else {
         const char *last = g_last_load_path[0] ? g_last_load_path
                                                : g_last_save_path;
         if (last[0]) {
-            char dir[FD_PATH_MAX];
-            fd_dirname(last, dir, sizeof dir);
-            snprintf(out, outsz, "%s", dir);
+            if (!host_path_dir(last, out, outsz)) out[0] = 0;
         }
     }
 }
@@ -858,20 +742,19 @@ static int fd_handle_picker(CPU *cpu)
             fd_set_error("dialog returned an empty path");
             res = FILE_DIALOG_RESULT_ERROR;
         } else {
-            char norm[FD_PATH_MAX];
-            if (!fd_make_abs(chosen, norm, sizeof norm))
-                snprintf(norm, sizeof norm, "%s", chosen);
-            char final_path[FD_PATH_MAX];
-            if (is_save) {
+            char norm[FD_PATH_MAX], final_path[FD_PATH_MAX], why[200];
+            int fits = host_path_abs(chosen, norm, sizeof norm);
+            if (fits && is_save)
                 fd_append_pla_if_missing(norm, final_path, sizeof final_path);
-            } else {
+            else if (fits)
                 snprintf(final_path, sizeof final_path, "%s", norm);
-            }
-            const char *game_dir = sim_runtime_game_dir();
-            if (game_dir && *game_dir &&
-                fd_path_inside_dir(final_path, game_dir)) {
-                fd_set_error("refusing to use original game directory: %s",
-                             final_path);
+            if (!fits) {
+                fd_set_error("cannot use '%s': %s", chosen, strerror(errno));
+                res = FILE_DIALOG_RESULT_ERROR;
+            } else if (!save_path_check(final_path, sim_runtime_game_dir(), why,
+                                        sizeof why)) {
+                fd_set_error("refusing to use original game directory: %s (%s)",
+                             final_path, why);
                 fprintf(stderr, "[DIALOG] %s\n", g_last_error);
                 res = FILE_DIALOG_RESULT_ERROR;
             } else {
@@ -951,7 +834,7 @@ static int fd_handle_save_modal_sprintf(CPU *cpu)
     fd_display_path(host_path, disp, sizeof disp);
     /* Save writer's filename buffer is 104 bytes; keep NUL within it. */
     fd_guest_write(cpu, var_seg, var_off, disp, 100);
-    trace_log("[DIALOG] Saved correctly modal path '%s'\n", disp);
+    trace_log("[DIALOG] Saved correctly modal path '%s'\n", host_path);
     return 0;
 }
 

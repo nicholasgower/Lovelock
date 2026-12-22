@@ -1727,6 +1727,27 @@ static void test_atomic_saves(void)
         remove("notes.lvtmp");
     }
 
+    /* A plain name that a folder link takes into the game folder. */
+    {
+        const char *game = sim_runtime_game_dir();
+        char leaked[600];
+        snprintf(leaked, sizeof leaked, "%s/LEAK.PLA", game);
+#ifdef _WIN32
+        char cmd[700];
+        snprintf(cmd, sizeof cmd, "cmd /c mklink /J glink \"%s\" >nul", game);
+        CHECK(system(cmd) == 0);
+#else
+        CHECK(symlink(game, "glink") == 0);
+#endif
+        CHECK(dos_create_file("glink\\LEAK.PLA", &h) != 0);
+        CHECK(!host_file_exists(leaked) && !host_file_exists("LEAK.PLA"));
+#ifdef _WIN32
+        CHECK(RemoveDirectoryA("glink"));
+#else
+        CHECK(unlink("glink") == 0);
+#endif
+    }
+
     /* Other files are still written in place, even with a fault set. */
     set_env("SIMEARTH_SAVE_FAULT", "full:0");
     CHECK(dos_create_file("plain.dat", &h) == 0);
