@@ -41,8 +41,8 @@ int  audio_get_limiter(void);
  * AUDIO.md section 8).  AUTHENTIC leaves every sample unchanged. */
 typedef enum AudioSpeakerTone {
     AUDIO_SPEAKER_AUTHENTIC = 0,
-    AUDIO_SPEAKER_SOFTENED,         /* gentle: 6 dB per octave from 2 kHz */
-    AUDIO_SPEAKER_LOWPASS,          /* 12 dB per octave from the cutoff */
+    AUDIO_SPEAKER_SOFTENED,         /* one-pole low-pass at 2 kHz */
+    AUDIO_SPEAKER_LOWPASS,          /* two-pole low-pass at the cutoff */
     AUDIO_SPEAKER_TONE_COUNT
 } AudioSpeakerTone;
 #define AUDIO_CUTOFF_MIN     500    /* Hz */

@@ -716,14 +716,16 @@ mode**: `--sound pc`, or `--sound config` with `Sound Mode: I`.  The default
 | Speaker tone | `authentic`, `softened`, `low-pass` (`authentic`) | `SIMEARTH_SPEAKER_TONE` |
 | Speaker cutoff | 500..8000 Hz (2000), used by `low-pass` | `SIMEARTH_SPEAKER_CUTOFF` |
 
-| Tone | Filter | Power above 4 kHz |
-|---|---|---|
-| `authentic` | none; every sample is unchanged | same |
-| `softened` | 6 dB per octave, 3 dB down at 2 kHz | 10.6 to 11.5 dB lower |
-| `low-pass` at 500 Hz | 12 dB per octave, 3 dB down at the cutoff | 34.9 to 37.6 dB lower |
-| `low-pass` at 2000 Hz | as above | 13.6 to 15.5 dB lower |
-| `low-pass` at 8000 Hz | as above | 2.9 to 3.2 dB lower |
+| Tone | Filter | At 4 kHz | At 16 kHz | Power above 4 kHz |
+|---|---|---|---|---|
+| `authentic` | none; every sample is unchanged | 0 dB | 0 dB | same |
+| `softened` | one-pole, 3 dB down at 2 kHz | -6.9 dB | -16.2 dB | 10.6 to 11.5 dB lower |
+| `low-pass` at 500 Hz | two-pole, 3 dB down at the cutoff | -28.6 dB | -48.6 dB | 34.9 to 37.6 dB lower |
+| `low-pass` at 2000 Hz | as above | -8.4 dB | -25.1 dB | 13.6 to 15.5 dB lower |
+| `low-pass` at 8000 Hz | as above | -0.9 dB | -6.7 dB | 2.9 to 3.2 dB lower |
 
+The dB columns are calculated from the filter's equations.  At 44.1 kHz it falls
+less steeply towards 22 kHz than the analog filter of the same kind.
 The last column is the range over square waves of 220, 440, 1000 and 2000 Hz,
 measured by `audio_mixer_test.py`.  Only `authentic` is what the original played.
 

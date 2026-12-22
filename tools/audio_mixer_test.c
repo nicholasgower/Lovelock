@@ -977,6 +977,29 @@ int main(void)
     CHECKF(peak(g_cap + 2 * f, (int)(g_cap_frames - f), 2) <= 4500,
            "live speaker tone: peak %d", peak(g_cap + 2 * f, (int)(g_cap_frames - f), 2));
 
+    /* Each setting really reaches the running backend: only the raw square sits
+     * at +-4500 all the time, and the lowest cutoff never gets there. */
+    static const struct { int tone, hz; } live[4] = {
+        { AUDIO_SPEAKER_AUTHENTIC, 500 }, { AUDIO_SPEAKER_SOFTENED, 500 },
+        { AUDIO_SPEAKER_LOWPASS, 8000 }, { AUDIO_SPEAKER_LOWPASS, 500 },
+    };
+    int top[4], flat[4];
+    for (int k = 0; k < 4; k++) {
+        audio_set_speaker_tone(live[k].tone);
+        audio_set_speaker_cutoff(live[k].hz);
+        advance(2048);          /* the change and its fade */
+        f = advance(2048);
+        top[k] = peak(g_cap + 2 * f, 2048, 2);
+        flat[k] = 0;
+        for (unsigned i = f; i < f + 2048; i++) flat[k] += iabs(g_cap[2 * i]) == 4500;
+        CHECKF(top[k] > 2000 && top[k] <= 4500, "live tone %d: peak %d", k, top[k]);
+        CHECKF(k ? flat[k] < 1800 : flat[k] == 2048,
+               "live tone %d: %d of 2048 samples at full level", k, flat[k]);
+    }
+    CHECKF(flat[3] == 0 && flat[2] > 500,
+           "live cutoff: %d samples at full level at 500 Hz, %d at 8000 Hz",
+           flat[3], flat[2]);
+
     audio_set_mono(0); audio_set_balance(100); audio_set_master_mute(0);
     audio_set_speaker(0, 20);
     CHECK(audio_play_test_tone() == 1);
