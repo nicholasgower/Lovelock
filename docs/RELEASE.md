@@ -149,7 +149,7 @@ checkout and user-supplied game directory:
    `host_options_test.py` (57 headless CLI/prefs/env/keymap cases),
    `settings_golden_test.py` (412 cases),
    `host_ui_test.py` (5,426 game-free C overlay checks + 25 headless
-   overlay/restart boot cases, 28 on SDL2; see `docs/OVERLAY.md`),
+   overlay/restart boot cases, 29 on SDL2; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
    `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
