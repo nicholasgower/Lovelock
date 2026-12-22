@@ -298,6 +298,9 @@ void audio_set_master_mute(int mute)
     g_master_mute_state = mute ? 1 : 0;
 }
 int audio_get_master_mute(void) { return g_master_mute_state; }
+static int g_reference_synth;
+void audio_set_reference_synth(int on) { g_reference_synth = on; }
+int audio_get_reference_synth(void) { return g_reference_synth; }
 static AudioPcmHookFn g_audio_pcm_hook_fn;
 static void *g_audio_pcm_hook_user;
 static int g_audio_pcm_hook_sets;
@@ -3319,6 +3322,15 @@ static void test_enhancements_hook_layer(void)
     audio_set_master_mute(0);
     CHECK(enhancements_event_fires(ENH_EVENT_INPUT_FOCUS) == 5);
     enhancements_reset();
+
+    /* reference-audio selects the synth variant and clears it on reset. */
+    CHECK(g_reference_synth == 0);
+    CHECK(enhancements_configure("reference_audio") == 0);
+    CHECK(enhancements_feature_enabled("reference-audio"));
+    CHECK(g_reference_synth == 1);
+    CHECK(enhancements_hook_count() == 0);
+    enhancements_reset();
+    CHECK(g_reference_synth == 0);
 
     /* Pilot feature guest-trace: named entries + SIMEARTH_ENHANCE_GUEST. */
     CHECK(enhancements_configure("guest-trace") == 0);

@@ -145,7 +145,7 @@ checkout and user-supplied game directory:
 8. Optional **full headless tests** (`--full-tests`), in order:
    `save_format.py --selftest` (game-free save/PCX table selftest), `test_lift_tables.py`, `run_video_selftest.py` (233 checks),
    `run_runtime_selftest.py` (game-free DOS/BIOS/mouse/video/timer/keymap/
-   SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
+   SMC/tail/enhancement checks), `enhancements_test.py` (18 cases),
    `host_options_test.py` (57 headless CLI/prefs/env/keymap cases),
    `host_ui_test.py` (2,469 game-free C overlay checks + 17 headless
    overlay/restart boot cases, 20 on SDL2; see `docs/OVERLAY.md`),

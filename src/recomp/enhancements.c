@@ -60,6 +60,8 @@ static int feature_enable_guest_trace(int owner);
 static int feature_enable_mute_focus(int owner);
 static void feature_disable_mute_focus(void);
 static int feature_enable_menu_es(int owner);
+static int feature_enable_reference_audio(int owner);
+static void feature_disable_reference_audio(void);
 static int enh_has_pcm_hooks(void);
 static void enh_sync_audio_pcm_hook(void);
 static void enhancements_pcm_bridge(void *user, int16_t *pcm, unsigned samples,
@@ -99,6 +101,12 @@ static const EnhFeatureDesc g_features[] = {
         "research prototype: Spanish menu bar, File and Options labels",
         feature_enable_menu_es,
         NULL
+    },
+    {
+        "reference-audio",
+        "closer AdLib, Covox and Tandy synthesis (docs/AUDIO.md)",
+        feature_enable_reference_audio,
+        feature_disable_reference_audio
     },
 };
 static const unsigned g_feature_count =
@@ -1239,6 +1247,22 @@ static int feature_enable_menu_es(int owner)
     desc.fn = menu_es_hook;
     desc.priority = 0;
     return enh_register_owned(owner, &desc);
+}
+
+/* ---- feature: reference-audio ------------------------------------------ */
+
+/* Needs no hook: it selects the synth variant in audio.c before audio_init(). */
+static int feature_enable_reference_audio(int owner)
+{
+    (void)owner;
+    audio_set_reference_synth(1);
+    enh_feature_log("[ENH] reference-audio synth=reference\n");
+    return 0;
+}
+
+static void feature_disable_reference_audio(void)
+{
+    audio_set_reference_synth(0);
 }
 
 /* ---- report ------------------------------------------------------------- */

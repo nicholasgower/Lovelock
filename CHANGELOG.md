@@ -26,6 +26,12 @@
 - **`menu-es` enhancement (research prototype, off by default):**
   `--enhance menu-es` shows the menu bar and the File and Options menus in
   Spanish, using the game's own menu layout, clicks and check marks.
+- **Closer sound card synthesis (#68, `docs/AUDIO.md`):** the opt-in
+  `--enhance reference-audio` makes AdLib, Covox and Tandy sound follow DOSBox
+  measurements and chip documentation more closely.  AdLib changes the most:
+  notes that used to hang at full level now decay, and FM voices have their
+  full brightness.  It has been measured but not yet judged by ear, so the
+  default sound is unchanged.
 
 ### Changed
 

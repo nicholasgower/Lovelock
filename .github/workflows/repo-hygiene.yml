@@ -94,6 +94,11 @@ jobs:
       - name: Host UI overlay selftest (game-free)
         run: python tools/host_ui_test.py --selftest-only
 
+      - name: Audio fidelity metrics (game-free)
+        run: |
+          python tools/audio_fidelity.py --selftest
+          python tools/audio_fidelity.py --check
+
       - name: Screenshot and PNG selftest (game-free)
         run: python tools/screenshot_test.py --selftest-only
 

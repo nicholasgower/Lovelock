@@ -105,7 +105,14 @@ guest lays the menu out.  If the font or any English label is not what it
 expects, it changes nothing and logs `[ENH] menu-es kept English (<reason>)`.
 See [GUEST_TEXT.md](GUEST_TEXT.md#6-the-menu-es-prototype).
 
-All features go through the same API below; no feature edits generated C.
+### `reference-audio`
+
+Selects a more accurate AdLib/OPL2, Covox AY8930 and Tandy SN76489 synth when
+audio starts.  It registers no hooks and changes no guest state.  Off, audio
+output is byte-identical to earlier versions.  Measurements and remaining gaps
+are in [AUDIO.md](AUDIO.md#6-measured-comparison-and-the-reference-audio-option).
+
+No feature edits generated C.
 
 ### `audio.pcm` hooks (live mixed-PCM boundary)
 
@@ -290,7 +297,7 @@ covering default-off inertness, spec parsing, every event-kind
 registration/typed payload, real DOS/BIOS/input/audio/timer boundaries,
 generated-metadata guest observation, `RECOMP_ENTER` body override, mute-focus
 state preservation, guest-trace custom symbol lists, dynamic stack INT thunk handling, and `audio.pcm` live bridge sync/writable buffer mutation/legacy NULL payload.  The current suite total is in [STATUS.md](STATUS.md).
-`tools/enhancements_test.py` covers 17 cases: help/CLI/prefs/env validation
+`tools/enhancements_test.py` covers 18 cases: help/CLI/prefs/env validation
 before boot, default-off boot with no `[ENH]` plus valid 640x350 snapshot,
 `guest-trace` enabled via env with named entries and `[ENH] fire` lines,
 `mute-focus` clean headless enable, CLI > env > prefs precedence,
@@ -308,7 +315,7 @@ make/break `[IRQ09]`, summary and event counters on clean `WM_CLOSE` exit 0),
 while the default window run emits no `[ENH]` lines.  All tests are game-free
 where possible; only the scripted boot/window cases require the user-supplied
 game files.  The MSYS2 gcc + CMake/Ninja SDL2 build also compiles
-`enhancements.c` and passes default smoke, enhanced smoke and the 17-case
+`enhancements.c` and passes default smoke, enhanced smoke and the 18-case
 `enhancements_test.py`.
 
 Linux/WSLg follow-up (`tools/linux_window_smoke.py`, `host` 23 checks and `qol`

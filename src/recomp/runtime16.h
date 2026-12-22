@@ -112,6 +112,10 @@ void audio_set_speaker(int on, unsigned freq);
 void audio_set_master_volume(float gain);
 void audio_set_master_mute(int mute);
 int  audio_get_master_mute(void);
+/* Opt-in reference synth (docs/AUDIO.md section 6); off keeps the default
+ * output byte-identical.  Call before audio_init(); not reset by it. */
+void audio_set_reference_synth(int on);
+int  audio_get_reference_synth(void);
 /* Opt-in audio.pcm hook at the final mixed PCM boundary.  fn is invoked once
  * per rendered block after master gain/mute/int16 conversion and may read or
  * modify pcm[0..samples-1] in place; fn==NULL clears the hook.  The pointer
