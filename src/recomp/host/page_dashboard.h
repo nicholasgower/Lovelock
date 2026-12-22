@@ -21,7 +21,8 @@ extern "C" {
 
 typedef struct DashboardHost {
     void *user;
-    const char *export_dir;     /* existing folder; never the game directory */
+    const char *export_dir;     /* existing folder */
+    const char *game_dir;       /* exports into this folder are refused */
     /* The page opened (1) or closed (0).  Sample only while it is open. */
     void (*active)(void *user, int on);
     void (*log)(void *user, const char *line);

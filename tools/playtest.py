@@ -3173,9 +3173,14 @@ def scenario_planet_dashboard(args, verbose):
     """The host dashboard charts the native graph history: it follows a running
     planet, stays still while paused, and its CSV equals the history in the
     planet saved next.  Then load that save and export again."""
+    def open_page(t):
+        # F9, then up from Close overlay to the Planet dashboard row.
+        return [f"{t + 20 * i}:key:{k}" for i, k in
+                enumerate(["F9", "END", "UP", "UP", "UP", "UP", "ENTER"])]
+
     def show(t, *extra):
         # Open, show CO2 and Sea Temperature too, then focus Export CSV.
-        return [f"{t}:page:dashboard",
+        return [*open_page(t),
                 f"{t + 200}:key:HOME", f"{t + 210}:key:SPACE",
                 f"{t + 220}:key:DOWN", f"{t + 230}:key:DOWN",
                 f"{t + 240}:key:DOWN", f"{t + 250}:key:SPACE",
@@ -3188,11 +3193,12 @@ def scenario_planet_dashboard(args, verbose):
     mouse.extend(drag_events(21500, 10, 8, 50, 55))    # File -> Save Planet
     mouse.extend(click_events(23400, *SAVE_DIALOG_NAME))
     mouse.extend(click_events(26000, *SAVE_DIALOG_SAVE))
-    ui = show(13500, "14000:snap:live1", "16800:snap:live2", "17000:key:ESC")
-    ui += ["18800:page:dashboard", "19000:key:TAB",
+    ui = show(13500, "14000:snap:live1", "16800:snap:live2", "17000:key:ESC",
+              "17100:key:ESC")
+    ui += [*open_page(18800), "19000:key:TAB",
            "19200:key:ENTER", "19300:snap:paused1", "20600:snap:paused2", "20700:key:ENTER",
            "20800:key:TAB", "20900:key:ENTER", "21000:snap:exported",
-           "21200:key:ESC"]
+           "21200:key:ESC", "21300:key:ESC"]
     run = run_scenario("planet_dashboard", keys, mouse_script(mouse), "", 28,
                        args.exe, args.game_dir,
                        extra={"SIMEARTH_UI_SCRIPT": ";".join(ui)})

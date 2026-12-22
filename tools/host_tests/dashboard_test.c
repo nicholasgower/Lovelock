@@ -12,6 +12,17 @@
 #include "recomp/host/export_file.h"
 #include "recomp/host/host_chart.h"
 #include "recomp/host/page_dashboard.h"
+#include <errno.h>
+#ifdef _WIN32
+#include <direct.h>
+#define make_dir(p) _mkdir(p)
+#define remove_dir(p) _rmdir(p)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define make_dir(p) mkdir(p, 0777)
+#define remove_dir(p) rmdir(p)
+#endif
 
 /* Literal addresses, so a wrong catalog constant cannot hide here. */
 #define MEM      0x100000u
@@ -244,7 +255,7 @@ static Dashboard g_d;
 static void start(int w, int h)
 {
     HostPagesHost ph = { NULL, on_capture };
-    DashboardHost dh = { NULL, ".", on_active, on_log };
+    DashboardHost dh = { NULL, ".", NULL, on_active, on_log };
     g_active = g_captured = g_logs = 0;
     host_pages_init(&g_pages, &ph);
     host_pages_set_client(&g_pages, w, h);
@@ -299,12 +310,12 @@ static void test_page(int w, int h)
     if (w >= 640) {
         host_pages_mouse(&g_pages, HW_MOUSE_MOVE, x * v.scale, y * v.scale, 0, 0);
         CHECK(g_d.cursor == 24);
-        host_pages_key(&g_pages, HOST_UI_KEY_LEFT);
+        host_pages_key(&g_pages, HOST_UI_KEY_LEFT, 0);
         CHECK(g_d.cursor == 23);
     }
-    for (int i = 0; i < 40; i++) host_pages_key(&g_pages, HOST_UI_KEY_LEFT);
+    for (int i = 0; i < 40; i++) host_pages_key(&g_pages, HOST_UI_KEY_LEFT, 0);
     CHECK(g_d.cursor == g_d.history.first);
-    for (int i = 0; i < 40; i++) host_pages_key(&g_pages, HOST_UI_KEY_RIGHT);
+    for (int i = 0; i < 40; i++) host_pages_key(&g_pages, HOST_UI_KEY_RIGHT, 0);
     CHECK(g_d.cursor == -1);
     CHECK(!dashboard_point(&g_d, v, GUEST_HISTORY_POPULATION, 18, &x, &y));
     CHECK(!dashboard_point(&g_d, v, GUEST_HISTORY_WAR, 24, &x, &y));
@@ -313,13 +324,13 @@ static void test_page(int w, int h)
     CHECK(dashboard_row_rect(&g_d, v, GUEST_HISTORY_CO2, &r));
     click(r);
     CHECK(g_d.shown[GUEST_HISTORY_CO2] == 1 && g_d.focus == GUEST_HISTORY_CO2);
-    host_pages_key(&g_pages, HOST_UI_KEY_SPACE);
+    host_pages_key(&g_pages, HOST_UI_KEY_SPACE, 0);
     CHECK(g_d.shown[GUEST_HISTORY_CO2] == 0);
-    host_pages_key(&g_pages, HOST_UI_KEY_END);
+    host_pages_key(&g_pages, HOST_UI_KEY_END, 0);
     CHECK(g_d.focus == GUEST_HISTORY_POLLUTION);
-    host_pages_key(&g_pages, HOST_UI_KEY_TAB);
+    host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
     CHECK(g_d.area == DASHBOARD_CSV);
-    host_pages_key(&g_pages, HOST_UI_KEY_BACKTAB);
+    host_pages_key(&g_pages, HOST_UI_KEY_BACKTAB, 0);
     host_pages_render(&g_pages, &s);
     CHECK(memcmp(g_copy, g_mem, MEM) == 0);         /* guest untouched */
 
@@ -336,7 +347,7 @@ static void test_page(int w, int h)
     CHECK(!host_pages_visible(&g_pages) && g_active == 0 && g_captured == 0);
     host_pages_open(&g_pages, HOST_PAGE_DASHBOARD);
     CHECK(!g_d.sampled);                            /* no stale copy */
-    host_pages_key(&g_pages, HOST_UI_KEY_ESCAPE);
+    host_pages_key(&g_pages, HOST_UI_KEY_ESCAPE, 0);
     CHECK(!host_pages_visible(&g_pages) && g_active == 0);
     free(px);
     hw_surface_free(&s);
@@ -463,6 +474,91 @@ static void test_export(void)
                             sizeof err) == -1);
 }
 
+/* A folder link: a junction on Windows, since those need no privilege. */
+static int link_dir(const char *link, const char *target)
+{
+#ifdef _WIN32
+    char cmd[200];
+    snprintf(cmd, sizeof cmd, "cmd /c mklink /J %s %s >nul", link, target);
+    return system(cmd);
+#else
+    return symlink(target, link);
+#endif
+}
+
+static void unlink_dir(const char *link)
+{
+#ifdef _WIN32
+    _rmdir(link);
+#else
+    unlink(link);
+#endif
+}
+
+/* Exports never go into the game folder, however it is spelled. */
+static void test_game_folder(void)
+{
+    char err[300];
+    HwRect r;
+    CHECK(make_dir("tgame") == 0 || errno == EEXIST);
+    CHECK(make_dir("tgame/work") == 0 || errno == EEXIST);
+    CHECK(make_dir("tgame2") == 0 || errno == EEXIST);
+    unlink_dir("tlink_in");
+    unlink_dir("tlink_game");
+    CHECK(link_dir("tlink_in", "tgame") == 0);          /* output via a link */
+    CHECK(link_dir("tlink_game", "tgame") == 0);        /* game dir is a link */
+
+    static const struct { const char *dir, *game; int ok; } c[] = {
+        { "tgame", "tgame", 0 }, { "tgame/work", "tgame", 0 },
+        { "tgame/", "tgame", 0 }, { "tgame", "tgame/", 0 },
+        { "tgame2/../tgame/work", "tgame", 0 }, { "./tgame/work", "tgame", 0 },
+        { "tlink_in", "tgame", 0 }, { "tlink_in/work", "tgame", 0 },
+        { "tgame/work", "tlink_game", 0 }, { "tlink_in/work", "tlink_game", 0 },
+        { "tgame2", "tgame", 1 },               /* only a common prefix */
+        { ".", "tgame", 1 },                    /* the parent is fine */
+        { "tgame", "tgame/work", 1 },
+        { "tgame", NULL, 1 }, { "tgame", "", 1 },
+        { "no_such_dir", "tgame", 0 }, { "tgame2", "no_such_dir", 0 },
+#ifdef _WIN32
+        { "TGAME\\WORK", "tgame", 0 }, { "tgame/work", "TGame", 0 },
+        { "TLINK_IN\\Work", "tGAME", 0 },
+#endif
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        err[0] = 0;
+        int rc = export_dir_check(c[i].dir, c[i].game, err, sizeof err);
+        CHECKF(rc == (c[i].ok ? 0 : -1) && (err[0] == 0) == c[i].ok,
+               "%s in %s: %d %s", c[i].dir, c[i].game ? c[i].game : "-", rc, err);
+    }
+#ifndef _WIN32
+    /* Another letter case is the same folder only where the disk says so. */
+    if (access("TGAME", F_OK) == 0)
+        CHECK(export_dir_check("TGAME/work", "tgame", err, sizeof err) == -1);
+#endif
+
+    /* On the page: a clear message that fits, and no file. */
+    new_planet(5);
+    start(640, 350);
+    g_d.host.export_dir = "tlink_in/work";
+    g_d.host.game_dir = "tgame";
+    host_pages_open(&g_pages, HOST_PAGE_DASHBOARD);
+    dashboard_sample(&g_d, g_mem, MEM);
+    for (int a = DASHBOARD_CSV; a <= DASHBOARD_PNG; a++) {
+        g_d.status[0] = 0;
+        dashboard_button_rect(host_pages_view(&g_pages), a, &r);
+        click(r);
+        CHECK(g_d.status_is_error && strstr(g_d.status, "in the game folder"));
+        CHECK(strlen(g_d.status) * HW_FONT_W <= 608);
+        CHECK(strstr(g_line, "[UI] dashboard export refused: ") == g_line);
+    }
+    CHECK(g_logs == 2);
+    unlink_dir("tlink_in");
+    unlink_dir("tlink_game");
+    /* Removing only works while they are empty. */
+    CHECK(remove_dir("tgame/work") == 0 && remove_dir("tgame") == 0);
+    CHECK(remove_dir("tgame2") == 0);
+}
+
 int main(void)
 {
     g_mem = (uint8_t *)malloc(MEM);
@@ -475,5 +571,6 @@ int main(void)
     test_page(1920, 1080);
     test_page(320, 200);
     test_export();
+    test_game_folder();
     return ht_finish("dashboard");
 }

@@ -1,6 +1,12 @@
 /* Timestamped export files; see export_file.h. */
+#if defined(_WIN32) && (!defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0602)
+#undef _WIN32_WINNT
+#define _WIN32_WINNT 0x0602     /* FileIdInfo */
+#endif
 #include "export_file.h"
+#include "host_text.h"
 
+#include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -8,6 +14,7 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <io.h>
+#include <windows.h>
 #else
 #include <unistd.h>
 #endif
@@ -32,6 +39,119 @@ static FILE *create_exclusive(const char *path)
 #endif
     if (!f) remove(path);
     return f;
+}
+
+/* is_inside(): 1 if dir is root or below it, 0 if not, -1 if unknown. */
+#ifdef _WIN32
+#define FINAL_MAX 4096
+
+static HANDLE open_dir(const wchar_t *path)
+{
+    return CreateFileW(path, 0,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                       NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+}
+
+/* The path with links, substituted drives and short names resolved, without a
+ * trailing separator, and the folder's identity if the volume has one. */
+static int resolve_dir(const char *path, wchar_t *out, FILE_ID_INFO *id, int *has_id)
+{
+    HANDLE h = CreateFileA(path, 0,
+                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                           NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (h == INVALID_HANDLE_VALUE) return -1;
+    DWORD n = GetFinalPathNameByHandleW(h, out, FINAL_MAX, VOLUME_NAME_DOS);
+    *has_id = GetFileInformationByHandleEx(h, FileIdInfo, id, sizeof *id) != 0;
+    CloseHandle(h);
+    if (n == 0 || n >= FINAL_MAX) return -1;
+    if (out[n - 1] == L'\\') out[n - 1] = 0;
+    return 0;
+}
+
+static int is_inside(const char *dir, const char *root)
+{
+    static wchar_t d[FINAL_MAX], r[FINAL_MAX];
+    FILE_ID_INFO did, rid;
+    int d_id, r_id;
+    if (resolve_dir(dir, d, &did, &d_id) != 0 ||
+        resolve_dir(root, r, &rid, &r_id) != 0) return -1;
+    size_t n = wcslen(r);
+    if (_wcsnicmp(d, r, n) == 0 && (!d[n] || d[n] == L'\\')) return 1;
+    /* The same folder can still have two names, such as a drive and a share of
+     * it, so compare identities all the way up. */
+    while (r_id) {
+        HANDLE h = open_dir(d);
+        if (h != INVALID_HANDLE_VALUE) {
+            int same = GetFileInformationByHandleEx(h, FileIdInfo, &did, sizeof did) &&
+                       memcmp(&did, &rid, sizeof rid) == 0;
+            CloseHandle(h);
+            if (same) return 1;
+        }
+        size_t k = wcslen(d);
+        if (k && d[k - 1] == L'\\') d[k - 1] = 0;
+        wchar_t *slash = wcsrchr(d, L'\\');
+        if (!slash || slash - d < 4) break;     /* past "\\\\?\\" */
+        slash[1] = 0;                           /* "C:" alone is the device */
+    }
+    return 0;
+}
+#elif defined(__WIIU__)
+/* No links here, and paths ignore case.  "fs:/vol" and "/vol" are the same. */
+static int full_path(const char *path, char *out, size_t n)
+{
+    char cwd[512] = "";
+    if (path[0] != '/' && !strchr(path, ':') && !getcwd(cwd, sizeof cwd)) return -1;
+    int k = snprintf(out, n, "%s%s%s", cwd, cwd[0] ? "/" : "", path);
+    if (k < 0 || (size_t)k >= n || strstr(out, "..")) return -1;
+    char *colon = strchr(out, ':');
+    if (colon) memmove(out, colon + 1, strlen(colon + 1) + 1);
+    for (k = (int)strlen(out); k > 1 && out[k - 1] == '/'; k--) out[k - 1] = 0;
+    return 0;
+}
+
+static int is_inside(const char *dir, const char *root)
+{
+    char d[1200], r[1200];
+    if (full_path(dir, d, sizeof d) != 0 || full_path(root, r, sizeof r) != 0)
+        return -1;
+    size_t i = 0;
+    while (r[i] && tolower((unsigned char)d[i]) == tolower((unsigned char)r[i])) i++;
+    return !r[i] && (!d[i] || d[i] == '/');
+}
+#else
+static int is_inside(const char *dir, const char *root)
+{
+    char path[4096];
+    struct stat r, s, up;
+    int n = snprintf(path, sizeof path, "%s", dir);
+    if (n < 0 || (size_t)n >= sizeof path || stat(root, &r) != 0 ||
+        stat(path, &s) != 0) return -1;
+    /* ".." is the real parent even below a link, and identities do not depend
+     * on spelling. */
+    for (;;) {
+        if (s.st_dev == r.st_dev && s.st_ino == r.st_ino) return 1;
+        if ((size_t)n + 4 > sizeof path) return -1;
+        memcpy(path + n, "/..", 4);
+        n += 3;
+        if (stat(path, &up) != 0) return -1;
+        if (up.st_dev == s.st_dev && up.st_ino == s.st_ino) return 0;
+        s = up;
+    }
+}
+#endif
+
+int export_dir_check(const char *dir, const char *game_dir,
+                     char *err, size_t err_sz)
+{
+    if (!game_dir || !*game_dir) return 0;
+    int in = is_inside(dir, game_dir);
+    if (in == 0) return 0;
+    snprintf(err, err_sz, "%s", in > 0
+        ? host_text("export.in_game_dir",
+                    "Not saved: the output is in the game folder.  Use --data-dir.")
+        : host_text("export.dir_unknown",
+                    "Not saved: could not check the output folder."));
+    return -1;
 }
 
 int export_file_write(const char *dir, const char *prefix, const char *ext,

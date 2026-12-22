@@ -5,6 +5,13 @@
 #include <stddef.h>
 #include <time.h>
 
+/* Refuse to export into the original game folder.  Returns 0 if DIR may be
+ * written, or -1 with a message if it is GAME_DIR or anywhere below it, or if
+ * that cannot be determined.  Links, letter case and other spellings of the
+ * same folder are resolved.  Both must exist; an empty GAME_DIR allows all. */
+int export_dir_check(const char *dir, const char *game_dir,
+                     char *err, size_t err_sz);
+
 /* Write data to DIR/PREFIX_YYYYMMDD_HHMMSS[_NN].EXT.  The file is created
  * exclusively, and removed again if it cannot be written completely.  Returns 0
  * with the path in out_path, or -1 with a message in err. */

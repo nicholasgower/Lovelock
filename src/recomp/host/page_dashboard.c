@@ -408,6 +408,14 @@ static void export_chart(Dashboard *d, int area)
     size_t len = 0;
     const char *why = empty_reason(d);
     if (why) { set_status(d, 1, why); return; }
+    if (export_dir_check(d->host.export_dir, d->host.game_dir, err, sizeof err) != 0) {
+        set_status(d, 1, err);
+        if (d->host.log) {
+            snprintf(line, sizeof line, "[UI] dashboard export refused: %s", err);
+            d->host.log(d->host.user, line);
+        }
+        return;
+    }
     if (area == DASHBOARD_CSV) {
         data = dashboard_csv(d);
         len = data ? strlen((char *)data) : 0;
@@ -479,8 +487,9 @@ static void move_cursor(Dashboard *d, int dir)
     d->cursor = p < d->history.first ? d->history.first : p >= NEWEST ? -1 : p;
 }
 
-static int page_key(void *user, HostUiKey key, HwView v)
+static int page_key(void *user, HostUiKey key, unsigned mods, HwView v)
 {
+    (void)mods;
     Dashboard *d = (Dashboard *)user;
     switch (key) {
     case HOST_UI_KEY_ESCAPE:

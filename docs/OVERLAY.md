@@ -44,7 +44,7 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   selected one.  It says what the setting does, where its value comes from, its
   default, and whether a change applies at once or needs Restart game.  It is
   left out when the window is too small for it, such as 200x110.
-- **Actions on every tab:** Reset this tab, Reset all settings, Restart game…
+- **Actions on every tab:** Planet dashboard ([below](#planet-dashboard)), Reset this tab, Reset all settings, Restart game…
   and Close overlay.
 - **Keyboard (text edit):** printable ASCII is inserted at the caret; arrows,
   Home/End, Backspace and Delete edit; Enter validates/saves; Esc/F9 cancels
@@ -347,7 +347,8 @@ Every build picks up `src/recomp/host/*.c` automatically; see
 
 `src/recomp/host/page_dashboard.c` (#52) charts the game's own graph history
 and exports it.  It only reads the game: it adds no samples, changes no state
-and never appears in saves.  While the page is closed it does no work.
+and never appears in saves.  While the page is closed it does no work.  Open it
+with F9, **Planet dashboard**; closing it returns to the settings.
 
 | Input | Action |
 |-------|--------|
@@ -386,7 +387,9 @@ second.  If a game message is open it says it is waiting.  The chart, CSV and
 PNG all use the same copy.
 
 **Exports** go to `work/dashboard_<date>_<time>.csv` or `.png`, next to the
-screenshots.  An existing file is never replaced.
+screenshots.  An existing file is never replaced.  If `work/` is inside the
+original game folder, also through a link or another letter case, the page
+refuses and writes nothing (`export_dir_check()`); use `--data-dir`.
 
 ## Headless backend and tests
 
@@ -406,7 +409,6 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `mouse:x:y:btn:down` | button 0 (left) or 1 (right), pressed (1) or released (0) |
 | `move:x:y` | pointer movement |
 | `wheel:x:y:n` | n notches, positive = up |
-| `page:id` | open a registered page, such as `dashboard` |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F9` `INSERT` `DELETE` `HOME` `END` and arrows |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
