@@ -11,7 +11,7 @@
 
 /* Offsets inside map_color_tables, in words. */
 enum {
-    COL_LAND = 0x00, COL_SEA = 0x20, COL_TERRAIN_LAND = 0x40,
+    COL_TERRAIN_LAND = 0x40,
     COL_TERRAIN_SEA = 0x68, COL_TEMP = 0x88, COL_RAIN = 0xA8,
     COL_CIV = 0xD8, COL_BIOME = 0xE1, COL_DAISY = 0xE9,
     COL_LIFE = 0xF1
@@ -222,6 +222,19 @@ static int terrain_shift(const uint8_t *mem)
     return age >> 4 < 8 ? (int)(age >> 4) : 8;
 }
 
+/* Land by altitude, as the terrain and ocean layers draw it.  Takes every
+ * second level when needed, so the ramp fits. */
+static void legend_land(const uint8_t *mem, MapLegend *l, int sea)
+{
+    int first = sea < 0 ? 0 : sea + 1, k = COL_TERRAIN_LAND + terrain_shift(mem);
+    if (first > 31) return;
+    MapLegendRow *r = legend_row(mem, l, 0, 0);
+    for (int e = first; e < 32; e += 32 - first > 16 ? 2 : 1)
+        r->pattern[r->count++] = rd16(mem, SIMEARTH_SYM_MAP_COLOR_TABLES_LINEAR +
+                                           2u * (uint32_t)(k + e));
+    snprintf(r->text, sizeof r->text, "Land, low-high");
+}
+
 /* Codes run 1 = N clockwise to 8 = NW, which is what the Edit view and the
  * game's readout show.  The Map window uses the code as a 0-based arrow number,
  * so its arrows are one step off. */
@@ -283,26 +296,16 @@ void map_legend_build(const uint8_t *mem, size_t size, const GuestMapHit *hit,
 
     int lo = guest_grid_celsius(0, id), hi = guest_grid_celsius(255, id);
     int sel = rd16(mem, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_LINEAR);
+    int sea = (int16_t)rd16(mem, SIMEARTH_SYM_DISPLAYED_SEA_LEVEL_WORD_LINEAR);
+    if (sea > 31) sea = 31;
     switch (hit->layer) {
-    case GUEST_LAYER_TERRAIN: {
-        int sea = (int16_t)rd16(mem, SIMEARTH_SYM_DISPLAYED_SEA_LEVEL_WORD_LINEAR);
-        int k = terrain_shift(mem);
-        if (sea > 31) sea = 31;
+    case GUEST_LAYER_TERRAIN:
         if (sea >= 0) {
             int n = sea + 1 < 16 ? sea + 1 : 16;
             legend_ramp(mem, l, COL_TERRAIN_SEA + 32 - n, n, "Sea, deep-shallow");
         }
-        /* Every second land level, so the ramp fits. */
-        int first = sea < 0 ? 0 : sea + 1;
-        MapLegendRow *r = legend_row(mem, l, 0, 0);
-        for (int e = first; e < 32; e += 32 - first > 16 ? 2 : 1)
-            r->pattern[r->count++] =
-                rd16(mem, SIMEARTH_SYM_MAP_COLOR_TABLES_LINEAR +
-                          2u * (uint32_t)(COL_TERRAIN_LAND + k + e));
-        if (r->count) snprintf(r->text, sizeof r->text, "Land, low-high");
-        else l->rows--;
+        legend_land(mem, l, sea);
         break;
-    }
     case GUEST_LAYER_EVENTS:
         /* 13..15 repeat the names of earlier events. */
         for (int i = 0; i < 13; i++) {
@@ -314,7 +317,7 @@ void map_legend_build(const uint8_t *mem, size_t size, const GuestMapHit *hit,
     case GUEST_LAYER_SEA_TEMP:
         snprintf(t, sizeof t, "%d to %d \xC2\xB0" "C", lo, hi);
         legend_ramp(mem, l, COL_TEMP, 16, t);
-        legend_ramp(mem, l, COL_LAND, 1, "Land");
+        legend_land(mem, l, sea);
         break;
     case GUEST_LAYER_AIR_TEMP:
         snprintf(t, sizeof t, "Sea %d..%d \xC2\xB0" "C", lo, hi);

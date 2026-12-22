@@ -456,6 +456,14 @@ static void test_legend(void)
     CHECK(l.rows == 8 && !strcmp(l.row[7].text, "Life14, Life15") && l.row[7].pattern[0] == 0xF8);
     legend(GUEST_VIEW_MAP, GUEST_LAYER_AIR_TEMP, &l);
     CHECK(l.row[1].pattern[0] == 0x98 && !strcmp(l.row[1].text, "Land -17..46 \xC2\xB0" "C"));
+    legend(GUEST_VIEW_MAP, GUEST_LAYER_SEA_TEMP, &l);
+    CHECK(l.row[0].pattern[0] == 0x88 && l.row[1].count == 11 &&
+          l.row[1].pattern[0] == 0x40 + 8 + 11);    /* the terrain ramp */
+    w16(SYM(SCENARIO_SELECTOR_WORD), 1);
+    w16(SYM(SCENARIO_TIME_AGE), 50);
+    legend(GUEST_VIEW_MAP, GUEST_LAYER_SEA_TEMP, &l);
+    CHECK(l.row[1].pattern[0] == 0x40 + 3 + 11);
+    reset();
     legend(GUEST_VIEW_MAP, GUEST_LAYER_RAIN, &l);
     CHECK(l.row[0].pattern[0] == 0xA8);
     legend(GUEST_VIEW_MAP, GUEST_LAYER_CIVILIZATION, &l);
