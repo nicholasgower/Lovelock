@@ -39,6 +39,12 @@
 #include <sys/stat.h>
 #include <dirent.h>
 #endif
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
+#ifdef LOVELOCK_MAC_APP
+#include "recomp/host/mac_app.h"
+#endif
 #ifdef SIMEARTH_USE_SDL2
 #ifndef SDL_MAIN_HANDLED
 #define SDL_MAIN_HANDLED
@@ -185,6 +191,9 @@ static int host_self_exe_path(char *out, size_t outsz)
     /* Wii U title relaunch uses the ProcUI/title launch path, not exec. */
     (void)out;
     return -1;
+#elif defined(__APPLE__)
+    uint32_t size = (uint32_t)outsz;
+    return _NSGetExecutablePath(out, &size) == 0 ? 0 : -1;
 #else
     ssize_t n = readlink("/proc/self/exe", out, outsz - 1);
     if (n > 0) {
@@ -4627,6 +4636,9 @@ int main(int argc, char **argv)
     /* The SD card is the only writable storage available to a WUHB homebrew
      * app; mount it before any path probing. */
     (void)WHBMountSdCard();
+#endif
+#ifdef LOVELOCK_MAC_APP
+    (void)mac_app_enter_data_dir();
 #endif
     g_restart_argc = argc;
     g_restart_argv = argv;

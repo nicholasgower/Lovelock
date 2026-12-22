@@ -46,6 +46,9 @@
 #include <sys/wait.h>
 #include <fcntl.h>
 #endif
+#ifdef LOVELOCK_MAC_APP
+#include "host/mac_app.h"
+#endif
 
 #define FD_PATH_MAX 2048
 #define FD_MAX_MAPS 64
@@ -427,7 +430,7 @@ static FileDialogResult win_native_provider(void *user,
     }
     return FILE_DIALOG_RESULT_CHOSEN;
 }
-#elif !defined(__WIIU__)
+#elif !defined(__WIIU__) && !defined(LOVELOCK_MAC_APP)
 /* ---- Linux/Unix: zenity or kdialog subprocess fallback ------------------ */
 
 static int fd_find_tool(const char *name, char *out, size_t outsz)
@@ -596,7 +599,8 @@ static FileDialogResult posix_native_provider(void *user,
     return FILE_DIALOG_RESULT_UNAVAILABLE;
 }
 #else
-/* Wii U: no host file dialog; let the guest's own Save/Load picker run. */
+/* Wii U: no host file dialog; let the guest's own Save/Load picker run.
+ * Lovelock.app: the provider is in host/mac_app.m. */
 #endif
 
 static FileDialogResult fd_call_provider(const FileDialogRequest *req,
@@ -616,6 +620,12 @@ static FileDialogResult fd_call_provider(const FileDialogRequest *req,
         (void)outsz;
         fd_set_error("host file dialog is unavailable on Wii U; using guest picker");
         r = FILE_DIALOG_RESULT_UNAVAILABLE;
+#elif defined(LOVELOCK_MAC_APP)
+        r = mac_file_dialog_provider(NULL, req, out, outsz);
+        if (r == FILE_DIALOG_RESULT_UNAVAILABLE)
+            fd_set_error("no macOS desktop session");
+        else if (r == FILE_DIALOG_RESULT_ERROR)
+            fd_set_error("cannot use the path chosen in the macOS panel");
 #else
         r = posix_native_provider(NULL, req, out, outsz);
 #endif

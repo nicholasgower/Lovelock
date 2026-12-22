@@ -10,6 +10,7 @@ The art is computed here.  It is not derived from SimEarth's files.
 
     py -3.14 tools/make_app_icon.py            # rewrite the tracked outputs
     py -3.14 tools/make_app_icon.py --check    # fail if they are out of date
+    python3 tools/make_app_icon.py --icns FILE # macOS icon (CMake runs this)
 """
 from __future__ import annotations
 
@@ -117,6 +118,16 @@ def ico(images: dict[int, bytes]) -> bytes:
     return out + b"".join(b for _, b in blobs)
 
 
+def icns() -> bytes:
+    """macOS icon with PNG entries; retina types reuse the same pixel sizes."""
+    out = b""
+    for tag, size in ((b"ic11", 32), (b"ic12", 64), (b"ic07", 128),
+                      (b"ic08", 256)):
+        blob = png(size, render(size))
+        out += tag + struct.pack(">I", len(blob) + 8) + blob
+    return b"icns" + struct.pack(">I", len(out) + 8) + out
+
+
 def header(size: int, rgba: bytes) -> str:
     px = [f"0x{a:02X}{r:02X}{g:02X}{b:02X}u"
           for r, g, b, a in struct.iter_unpack("4B", rgba)]
@@ -136,7 +147,11 @@ def main() -> int:
     ap.add_argument("--check", action="store_true",
                     help="compare the tracked outputs instead of writing them")
     ap.add_argument("--png", type=Path, help="also write a 256 px preview PNG")
+    ap.add_argument("--icns", type=Path, help="only write a macOS icon file")
     args = ap.parse_args()
+    if args.icns:
+        args.icns.write_bytes(icns())
+        return 0
     images = {s: render(s) for s in ICO_SIZES}
     if args.png:
         args.png.write_bytes(png(256, images[256]))
