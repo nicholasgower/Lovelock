@@ -3,6 +3,7 @@
  *
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
+ * host-test-sources: src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
 #include "recomp/host_ui.h"
@@ -186,16 +187,16 @@ static void test_edit_field(void)
     host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
     g_ui.selected = HOST_UI_SET_KEYMAP;
     host_ui_key_event(&g_ui, HOST_UI_KEY_ENTER);
-    /* ASCII only, append only: the documented F9 editing rules. */
+    /* ASCII only: the documented F9 editing rule. */
     host_ui_char_event(&g_ui, 0xE9);
     CHECK(g_ui.edit_len == 0);
     for (int k = 0; k < 2000; k++) host_ui_char_event(&g_ui, 'a' + k % 26);
     CHECK(g_ui.edit_len == sizeof g_ui.edit_buf - 1);
     host_ui_key_event(&g_ui, HOST_UI_KEY_HOME);
-    host_ui_key_event(&g_ui, HOST_UI_KEY_DELETE);
-    CHECK(g_ui.edit_len == sizeof g_ui.edit_buf - 1);
     host_ui_key_event(&g_ui, HOST_UI_KEY_BACKSPACE);
-    CHECK(g_ui.edit_len == sizeof g_ui.edit_buf - 2);
+    CHECK(g_ui.edit_len == sizeof g_ui.edit_buf - 1);
+    host_ui_key_event(&g_ui, HOST_UI_KEY_DELETE);
+    CHECK(g_ui.edit_len == sizeof g_ui.edit_buf - 2 && g_ui.edit_buf[0] == 'b');
     snprintf(long_text, sizeof long_text, "%s", g_ui.edit_buf);
     uint8_t *f = image(1, 5);
     CHECK(host_ui_render_rgb(&g_ui, f, 320, 200) == 1);

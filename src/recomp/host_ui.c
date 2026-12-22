@@ -3,6 +3,7 @@
  * backend (issues #4 and #40).  See host_ui.h and docs/OVERLAY.md.
  */
 #include "host_ui.h"
+#include "host/host_clipboard.h"
 #include "host/host_text.h"
 #include <ctype.h>
 #include <errno.h>
@@ -785,6 +786,7 @@ static int ui_commit_edit(HostUi *ui)
     if (!desc) return HOST_UI_EVENT_HANDLED;
     char tmp[sizeof ui->edit_buf];
     snprintf(tmp, sizeof tmp, "%s", ui->edit_buf);
+    ui->field.note = HW_FIELD_NOTE_NONE;        /* show the validation result */
     char *s = tmp;
     while (*s == ' ' || *s == '\t') s++;
     size_t n = strlen(s);
@@ -1030,7 +1032,7 @@ int host_ui_edit_button_rect(const HostUi *ui, int which, HostUiRect *out)
 
 /* ---- settings page: input ----------------------------------------------- */
 
-static int ui_page_key(void *user, HostUiKey key, HwView view)
+static int ui_page_key(void *user, HostUiKey key, unsigned mods, HwView view)
 {
     HostUi *ui = (HostUi *)user;
     if (ui->mode == HOST_UI_MODE_EDIT) {
@@ -1041,11 +1043,9 @@ static int ui_page_key(void *user, HostUiKey key, HwView view)
                 return HOST_UI_EVENT_HANDLED;
             case HOST_UI_KEY_ENTER:
                 return ui_commit_edit(ui);
-            case HOST_UI_KEY_BACKSPACE:
-                hw_field_key(&ui->field, key);
-                ui->edit_len = ui->field.len;
-                return HOST_UI_EVENT_HANDLED;
             default:
+                hw_field_key(&ui->field, key, mods, host_clipboard());
+                ui->edit_len = ui->field.len;
                 return HOST_UI_EVENT_HANDLED;
         }
     }
@@ -1106,6 +1106,10 @@ static int ui_modal_mouse(HostUi *ui, const HwMouse *m, HwView view)
     HwItem store[2];
     HwItems items;
     ui_layout_modal(view, ui->mode, &ml);
+    if (ui->mode == HOST_UI_MODE_EDIT && hw_field_mouse(&ui->field, ml.input, m)) {
+        ui->hover_button = -1;
+        return HOST_UI_EVENT_HANDLED;
+    }
     hw_items_init(&items, store, 2);
     hw_items_add(&items, 0, ml.buttons[0], 0);
     hw_items_add(&items, 1, ml.buttons[1], 0);
@@ -1300,8 +1304,12 @@ static void ui_render_modal(HostUi *ui, HwCtx *c)
                  desc ? desc->key : "value");
         hw_field_draw(c, ml.input, &ui->field, HW_FOCUSED);
         hint = host_text("settings.edit.hint",
-                         "Enter save  Esc cancel  Backspace delete  (ASCII)");
-        if (ui->status[0] && ui->status_is_error) {
+                         "Enter save  Esc cancel  "
+                         "Ctrl+A/C/X/V select all, copy, cut, paste  (ASCII)");
+        if (ui->field.note != HW_FIELD_NOTE_NONE) {
+            hint = host_text_field_note(&ui->field);
+            hint_col = HW_COL_TEXT_WARN;
+        } else if (ui->status[0] && ui->status_is_error) {
             hint = ui->status;
             hint_col = HW_COL_TEXT_ERROR;
         }
@@ -1358,10 +1366,15 @@ int host_ui_is_open(const HostUi *ui)
 
 int host_ui_key_event(HostUi *ui, HostUiKey key)
 {
+    return host_ui_key_event_mods(ui, key, 0);
+}
+
+int host_ui_key_event_mods(HostUi *ui, HostUiKey key, unsigned mods)
+{
     if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
     if (key == HOST_UI_KEY_F9 && !host_pages_modal_open(&ui->pages))
         return host_pages_open(&ui->pages, HOST_UI_PAGE_SETTINGS);
-    return host_pages_key(&ui->pages, key);
+    return host_pages_key(&ui->pages, key, mods);
 }
 
 int host_ui_char_event(HostUi *ui, uint32_t cp)

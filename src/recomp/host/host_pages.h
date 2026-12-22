@@ -34,7 +34,7 @@ typedef struct HostPageDef {
     void (*open)(void *user);
     void (*close)(void *user);
     void (*render)(void *user, HwCtx *ctx);
-    int (*key)(void *user, HostUiKey key, HwView view);
+    int (*key)(void *user, HostUiKey key, unsigned mods, HwView view);
     int (*chr)(void *user, uint32_t cp);
     int (*mouse)(void *user, const HwMouse *m, HwView view);
 } HostPageDef;
@@ -83,7 +83,7 @@ void host_pages_set_scale(HostPages *p, int forced);        /* 0 = auto */
 void host_pages_set_theme(HostPages *p, const HwTheme *t);  /* NULL = default */
 
 /* Input.  Mouse positions are client px and become logical px for pages. */
-int host_pages_key(HostPages *p, HostUiKey key);
+int host_pages_key(HostPages *p, HostUiKey key, unsigned mods); /* HOST_UI_MOD_* */
 int host_pages_char(HostPages *p, uint32_t cp);
 int host_pages_mouse(HostPages *p, HwMouseType type, int client_x,
                      int client_y, int button, int wheel);

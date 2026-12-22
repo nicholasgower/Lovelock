@@ -4,14 +4,16 @@
  * Covers: option inventory/classification, CLI/env locking, hot-apply vs
  * restart-required commit, comment-preserving prefs persistence, text edit
  * validation/cancel, keyboard + mouse navigation, headless RGB rendering,
- * restart confirmation decision, and modal states.  Built/run by
+ * clipboard shortcuts, restart confirmation decision, and modal states.  Built/run by
  * tools/host_ui_test.py (MSVC or gcc; no game files, no window).  Widget, page
  * and scaled-rendering tests live in tools/host_tests/.
  *
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
+ * host-test-sources: src/recomp/host/host_clipboard.c
  */
 #include "recomp/host_ui.h"
+#include "recomp/host/host_clipboard.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -680,6 +682,94 @@ static void test_restart_decision(void)
     remove("restart_decision.ini");
 }
 
+/* Copy, cut, paste and select all in the F9 edit dialog, on an in-memory
+ * clipboard. */
+static void test_edit_clipboard(void)
+{
+    HostUi ui;
+    struct TestCtx ctx;
+    HostClipboardMemory mem = { NULL, 0, 0, 0, 0 };
+    HostClipboard clip = host_clipboard_memory(&mem);
+    const unsigned ctrl = HOST_UI_MOD_CTRL;
+    const char *prefs = "clipboard.ini";
+    char buf[1024];
+    ctx_reset(&ctx);
+    write_text(prefs, "# keep\n");
+    make_ui(&ui, &ctx, prefs);
+    host_clipboard_use(&clip);
+
+    /* Closed: every shortcut belongs to the guest and the clipboard is idle. */
+    CHECK(host_ui_key_event_mods(&ui, HOST_UI_KEY_V, ctrl) == HOST_UI_EVENT_IGNORED);
+    CHECK(host_ui_key_event_mods(&ui, HOST_UI_KEY_C, ctrl) == HOST_UI_EVENT_IGNORED);
+    host_ui_key_event(&ui, HOST_UI_KEY_F9);
+    /* In the list they are swallowed and do nothing. */
+    CHECK(host_ui_key_event_mods(&ui, HOST_UI_KEY_V, ctrl) == HOST_UI_EVENT_HANDLED);
+    CHECK(host_ui_key_event_mods(&ui, HOST_UI_KEY_X, ctrl) == HOST_UI_EVENT_HANDLED);
+    CHECK(mem.gets == 0 && mem.sets == 0);
+
+    ui.selected = HOST_UI_SET_ENHANCE;
+    host_ui_key_event(&ui, HOST_UI_KEY_ENTER);
+    CHECK(ui.mode == 1);
+    host_clipboard_memory_set(&mem, "guest-trace\r\n", 13);
+    CHECK(host_ui_key_event_mods(&ui, HOST_UI_KEY_V, ctrl) & HOST_UI_EVENT_HANDLED);
+    CHECK(strcmp(ui.edit_buf, "guest-trace") == 0 && ui.edit_len == 11);
+    CHECK(ui.field.note == HW_FIELD_NOTE_REJECTED);
+
+    /* The note replaces the hint in the dialog. */
+    static uint8_t f1[640 * 350 * 3], f2[640 * 350 * 3];
+    host_ui_render_rgb(&ui, f1, 640, 350);
+    ui.field.note = HW_FIELD_NOTE_NONE;
+    host_pages_invalidate(host_ui_pages(&ui));
+    host_ui_render_rgb(&ui, f2, 640, 350);
+    CHECK(memcmp(f1, f2, sizeof f1) != 0);
+
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_A, ctrl);
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_C, ctrl);
+    CHECK(mem.len == 11 && strcmp(ui.edit_buf, "guest-trace") == 0);
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_X, ctrl);
+    CHECK(mem.len == 11 && ui.edit_len == 0);
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_V, ctrl);
+    CHECK(host_ui_key_event(&ui, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strcmp(buf, "# keep\nenhance = guest-trace\n") == 0);
+
+    /* Pasted text is validated like typed text, and the error is shown. */
+    host_ui_key_event(&ui, HOST_UI_KEY_ENTER);
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_A, ctrl);
+    host_clipboard_memory_set(&mem, "bad\nspec", 8);
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_V, ctrl);
+    CHECK(strcmp(ui.edit_buf, "badspec") == 0);
+    CHECK(!(host_ui_key_event(&ui, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED));
+    CHECK(ui.mode == 1 && ui.field.note == HW_FIELD_NOTE_NONE);
+    CHECK(strstr(ui.status, "unknown enhancement") != NULL);
+
+    /* Overlong text stops at the buffer, then hits the prefs limit. */
+    static char big[5000];
+    memset(big, 'q', sizeof big - 1);
+    host_clipboard_memory_set(&mem, big, sizeof big - 1);
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_A, ctrl);
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_V, ctrl);
+    CHECK(ui.edit_len == sizeof ui.edit_buf - 1 &&
+          ui.field.note == HW_FIELD_NOTE_FULL);
+    CHECK(!(host_ui_key_event(&ui, HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED));
+    CHECK(strstr(ui.status, "too long") != NULL);
+
+    /* A refused clipboard keeps the text. */
+    mem.fail = 1;
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_A, ctrl);
+    host_ui_key_event_mods(&ui, HOST_UI_KEY_X, ctrl);
+    CHECK(ui.edit_len == sizeof ui.edit_buf - 1 &&
+          ui.field.note == HW_FIELD_NOTE_CLIP_FAILED);
+    host_ui_key_event(&ui, HOST_UI_KEY_ESCAPE);
+    host_ui_key_event(&ui, HOST_UI_KEY_ESCAPE);
+    CHECK(!host_ui_is_open(&ui));
+    read_text(prefs, buf, sizeof buf);
+    CHECK(strcmp(buf, "# keep\nenhance = guest-trace\n") == 0);
+    host_clipboard_use(NULL);
+    host_clipboard_memory_set(&mem, NULL, 0);
+    remove(prefs);
+}
+
 int main(void)
 {
     test_classification();
@@ -690,6 +780,7 @@ int main(void)
     test_restart_required_and_text_edit();
     test_cli_locked();
     test_restart_decision();
+    test_edit_clipboard();
 
     if (g_failures) {
         printf("host_ui selftest: FAILED %d/%d\n", g_failures, g_checks);

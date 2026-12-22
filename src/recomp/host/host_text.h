@@ -8,6 +8,8 @@
 #ifndef LOVELOCK_HOST_TEXT_H
 #define LOVELOCK_HOST_TEXT_H
 
+#include "host_widgets.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -15,6 +17,9 @@ extern "C" {
 /* UTF-8.  The result stays valid for the life of the process when english is
  * a string literal.  Never pass user data as either argument. */
 const char *host_text(const char *key, const char *english);
+
+/* Inline message for f->note; "" when there is nothing to report. */
+const char *host_text_field_note(const HwTextField *f);
 
 #ifdef __cplusplus
 }

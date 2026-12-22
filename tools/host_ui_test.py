@@ -20,6 +20,9 @@ Headless executable integration tests (when --exe and game files exist):
   * confirmed Restart game self-relaunches with --data-dir/original args,
     writes the new setting into data/host.ini, logs two runs under
     data/logs/lovelock.log, keeps work/ under data-dir and parent exits 0;
+  * clipboard shortcuts sent through the real key handlers with an in-memory
+    clipboard: they edit the field, never reach the guest while a page is open,
+    reach it unchanged otherwise, and leave no modifier stuck;
   * the composed client area at 1x-3x and fullscreen geometry: exact guest
     pixels while closed, the panel and mouse hits where client px say.
 
@@ -554,6 +557,93 @@ class BootSuite:
         self.check("overlay_restart_apply_data_dir", fails)
 
 
+    def run_shortcut_cases(self) -> None:
+        """Key presses through ui_wndproc / the SDL event loop.  Any script
+        makes the program use its in-memory clipboard, never the real one."""
+        env = {"SIMEARTH_SOUND": "none"}
+        g = ["--game-dir", str(self.game)]
+
+        def guest_keys(text: str) -> list[str]:
+            return [("+" if kind == "make" else "-") + f"{int(scan, 16) & 0x7F:02X}"
+                    for kind, scan in re.findall(
+                        r"\[IRQ09\] (make|break) scan=([0-9A-F]{2})", text)]
+
+        def script(start: int, *events: str) -> str:
+            return ";".join(f"{start + 60 * i}:{e}" for i, e in enumerate(events))
+
+        def run(name: str, events: list[str], want: list[str],
+                body: str = "# c\n") -> tuple[dict, list[str]]:
+            r = self.run(name, g, prefs_body=body, env_extra=env, seconds=5,
+                         ui_script=script(900, *events))
+            fails = []
+            if r["rc"] != 3:
+                fails.append(f"exit {r['rc']} != 3")
+            sent = r["text"].count("[UI] native ")
+            expect = sum((e.count("+") + 1) * (2 if e.startswith("press:") else 1)
+                         for e in events
+                         if e.startswith(("press:", "down:", "up:")))
+            if sent != expect:
+                fails.append(f"{sent} native key events ran, expected {expect}")
+            got = guest_keys(r["text"])
+            if got != want:
+                fails.append(f"guest keys {got}, expected {want}")
+            return r, fails
+
+        # Scan codes: 1D Ctrl, 1E A, 2D X, 2E C, 2F V, 38 Alt, 14 T, 2A Shift.
+        r, fails = run("clipboard_edit", [
+            "press:F9", *["press:DOWN"] * 7, "press:ENTER",
+            "clip:guest-tracex", "press:CTRL+V", "press:BACKSPACE",
+            "press:CTRL+A", "press:CTRL+C", "press:CTRL+X", "press:CTRL+V",
+            "press:ENTER", "press:ESC"], [])
+        if r["prefs"].read_text(encoding="ascii") != "# c\nenhance = guest-trace\n":
+            fails.append("pasted value not saved")
+        self.check("clipboard_edit_no_guest_keys", fails)
+
+        # Plain letters are typed once, and Ctrl+letter types nothing.
+        r, fails = run("clipboard_type", [
+            "press:F9", *["press:DOWN"] * 7, "press:ENTER", "press:Z",
+            "press:CTRL+V", "press:ENTER"], [])
+        if "[UI] error id=enhance value=z:" not in r["text"]:
+            fails.append("typed text is not exactly 'z'")
+        self.check("clipboard_empty_and_typing", fails)
+
+        r, fails = run("shortcuts_closed", [
+            "clip:unused", "press:CTRL+V", "press:CTRL+C", "press:CTRL+X",
+            "press:CTRL+A", "press:SHIFT+T"],
+            ["+1D", "+2F", "-2F", "-1D", "+1D", "+2E", "-2E", "-1D",
+             "+1D", "+2D", "-2D", "-1D", "+1D", "+1E", "-1E", "-1D",
+             "+2A", "+14", "-14", "-2A"])
+        if "[UI] open" in r["text"]:
+            fails.append("a guest shortcut opened the overlay")
+        self.check("shortcuts_reach_guest_when_closed", fails)
+
+        # Ctrl held across opening, released inside: one press, one release.
+        _, fails = run("ctrl_open", [
+            "down:CTRL", "press:F9", "press:V", "up:CTRL", "press:ESC",
+            "press:T"], ["+1D", "-1D", "+14", "-14"])
+        self.check("ctrl_held_while_opening", fails)
+
+        # Ctrl pressed inside, released after closing: the guest sees neither.
+        # V held across closing repeats without starting a guest press.
+        _, fails = run("ctrl_close", [
+            "press:F9", "down:CTRL", "down:V", "press:ESC", "down:V", "up:V",
+            "up:CTRL", "press:T"], ["+14", "-14"])
+        self.check("ctrl_held_while_closing", fails)
+
+        # Held across the whole visit: released once, on opening.
+        _, fails = run("ctrl_across", [
+            "down:CTRL", "press:F9", "press:ESC", "up:CTRL", "press:CTRL+T"],
+            ["+1D", "-1D", "+1D", "+14", "-14", "-1D"])
+        self.check("ctrl_held_across_overlay", fails)
+
+        # Alt waits for the next key; one released in the overlay must not come
+        # back as a guest press without a release.
+        _, fails = run("alt_open", [
+            "down:ALT", "press:F9", "up:ALT", "press:ESC", "press:T",
+            "press:ALT+T"],
+            ["+14", "-14", "+38", "+14", "-14", "-38"])
+        self.check("alt_held_while_opening", fails)
+
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click Mute, open and cancel the restart dialog and close,
         with a snapshot of each state.  Positions are client px."""
@@ -693,6 +783,7 @@ def main() -> int:
     suite = BootSuite(exe, game, args.verbose)
     suite.run_help()
     suite.run_boot_cases()
+    suite.run_shortcut_cases()
     suite.run_client_cases()
     if suite.failures:
         print(f"host_ui_test: FAILED ({suite.failures} failures across "
