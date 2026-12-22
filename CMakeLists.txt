@@ -36,6 +36,10 @@ if(MSVC)
     add_compile_options(/wd4101)
     add_compile_options(/wd4267)
     add_compile_options(/wd4018)
+else()
+    # GCC and Clang fuse a*b+c into one instruction on ARM64 but not on baseline
+    # x86-64, which changes synthesized audio samples.  Keep both the same.
+    add_compile_options(-ffp-contract=off)
 endif()
 
 # =============================================================================
