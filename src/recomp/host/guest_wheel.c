@@ -44,6 +44,12 @@
 
 #define CMD_COMPRESS_EDIT   0xFD42u     /* menu command 42 as an event target */
 #define NO_OPEN_MENU        0xFFFFu
+#define EVENT_QUEUE_SIZE    0xA31Eu     /* DGROUP words: capacity in events */
+#define EVENT_QUEUE_READ    0xA324u     /* index of the oldest event */
+#define EVENT_QUEUE_BASE    0xA32Cu     /* offset of the records */
+#define EVENT_STRIDE        0x10u
+#define EVENT_TARGET        0x0Cu
+#define EVENT_CURRENT       0x0C47u     /* in the window segment */
 #define LINES_PER_NOTCH     3
 
 typedef struct { int left, top, right, bottom; } Rect;
@@ -288,9 +294,33 @@ static int scroll_text(CPU *cpu, uint16_t win_seg, int win, int is_help,
     return 0;
 }
 
-/* The command is a toggle, so it is posted only when the map is not already at
- * the wanted scale and nothing else is waiting.  A second notch can then never
- * undo the first. */
+/* How many scale commands are waiting, or -1 if anything else is. */
+static int waiting_zooms(CPU *cpu, uint16_t win_seg)
+{
+    int count = dg16(cpu, SIMEARTH_SYM_UI_EVENT_QUEUE_COUNT_OFFSET);
+    int size = dg16(cpu, EVENT_QUEUE_SIZE), at = dg16(cpu, EVENT_QUEUE_READ);
+    int zooms = 0;
+    if (mem_read8(cpu, DGROUP, SIMEARTH_SYM_UI_EVENT_WAITING_FLAG_OFFSET)) {
+        if (mem_read16(cpu, win_seg, EVENT_CURRENT + EVENT_TARGET) !=
+            CMD_COMPRESS_EDIT)
+            return -1;
+        zooms++;
+    }
+    if (count > size || (count && at >= size)) return -1;
+    for (; count > 0; count--) {
+        uint16_t rec = (uint16_t)(dg16(cpu, EVENT_QUEUE_BASE) +
+                                  at * EVENT_STRIDE);
+        if (dg16(cpu, (uint16_t)(rec + EVENT_TARGET)) != CMD_COMPRESS_EDIT)
+            return -1;
+        zooms++;
+        if (++at == size) at = 0;
+    }
+    return zooms;
+}
+
+/* The command is a toggle, so it is posted only when the map will not already
+ * be at the wanted scale once the waiting ones have run.  Repeated notches can
+ * then never undo each other, and a quick notch back is not lost. */
 static int zoom_edit(CPU *cpu, uint16_t win_seg, int front,
                      int x, int y, int delta)
 {
@@ -298,6 +328,9 @@ static int zoom_edit(CPU *cpu, uint16_t win_seg, int front,
     int compress = delta < 0;
     int now = mem_read8(cpu, DGROUP,
                         SIMEARTH_SYM_EDIT_COMPRESS_FLAG_OFFSET) != 0;
+    int waiting = waiting_zooms(cpu, win_seg);
+    if (waiting < 0) return 0;
+    now ^= waiting & 1;
     if (now == compress) return 0;
     if (!find_object(cpu, win_seg, WIN_EDIT, EDIT_MAP_OBJECT, &seg, &off) ||
         !inside(read_rect(cpu, seg, (uint16_t)(off + OBJ_RECT)), x, y))
@@ -305,9 +338,6 @@ static int zoom_edit(CPU *cpu, uint16_t win_seg, int front,
     /* ui_event_loop redraws the Edit map only in these two cases. */
     if (front != WIN_EDIT &&
         !mem_read8(cpu, DGROUP, SIMEARTH_SYM_UPDATE_BACKGROUND_FLAG_OFFSET))
-        return 0;
-    if (dg16(cpu, SIMEARTH_SYM_UI_EVENT_QUEUE_COUNT_OFFSET) ||
-        mem_read8(cpu, DGROUP, SIMEARTH_SYM_UI_EVENT_WAITING_FLAG_OFFSET))
         return 0;
     if (trace_enabled())
         trace_log("[HOST] edit wheel %d,%d delta=%d compress %d->%d\n",

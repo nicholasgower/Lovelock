@@ -2374,12 +2374,28 @@ static void test_guest_wheel_edit_zoom(void)
     /* Already at that scale, or not over the map area. */
     CHECK(wheel_calls(200, 150, 1) == 0);
     CHECK(wheel_calls(40, 150, -1) == 0);
-    /* While the command waits, more notches must not toggle it back. */
+    /* While the command waits, in the queue (here wrapping around) or as the
+     * current event, another notch down adds nothing and one up takes it back.
+     * With any other event waiting, nothing is posted. */
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xA31E, 4);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xA324, 3);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xA32C, 0xE000);
+    for (int i = 0; i < 4; i++)
+        mem_write16(&g_cpu, WHEEL_DGROUP, (uint16_t)(0xE00C + i * 16), 0x0117);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xE03C, 0xFD42);
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xA320, 1);
     CHECK(wheel_calls(200, 150, -1) == 0);
+    CHECK(wheel_calls(200, 150, 1) == 1 && wheel_arg(0) == 0xFD42);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xA320, 2);
+    CHECK(wheel_calls(200, 150, -1) == 0 && wheel_calls(200, 150, 1) == 0);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xE00C, 0xFD42);
+    CHECK(wheel_calls(200, 150, -1) == 1 && wheel_calls(200, 150, 1) == 0);
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xA320, 0);
     mem_write8(&g_cpu, WHEEL_DGROUP, 0xA424, 1);
-    CHECK(wheel_calls(200, 150, -1) == 0);
+    mem_write16(&g_cpu, WHEEL_WIN_SEG, 0x0C53, 0xFD42);
+    CHECK(wheel_calls(200, 150, -1) == 0 && wheel_calls(200, 150, 1) == 1);
+    mem_write16(&g_cpu, WHEEL_WIN_SEG, 0x0C53, 0x0117);
+    CHECK(wheel_calls(200, 150, -1) == 0 && wheel_calls(200, 150, 1) == 0);
     mem_write8(&g_cpu, WHEEL_DGROUP, 0xA424, 0);
     /* Not during a click or drag, and not under an open menu. */
     mem_write8(&g_cpu, WHEEL_DGROUP, 0xCF60, 1);

@@ -208,8 +208,9 @@ the window.
 | 9 Globe | Nothing: one size only.  Dragging turns it, and a double-click on it opens Edit | |
 | 11, and all others | Nothing: no working scrollbar and no zoom command | |
 
-Because command `42` is a toggle, it is posted only when the scale would really
-change and the event queue is empty.  Except for Help, the wheel is ignored while
+Because command `42` is a toggle, the ones still waiting in the event queue are
+counted, and another is posted only if the scale would then still be wrong.  Nothing
+is posted while any other event waits.  Except for Help, the wheel is ignored while
 another window is modal.  No mouse button is ever simulated, so none can stick.
 
 It is ignored everywhere while a menu is open, because closing the menu puts back

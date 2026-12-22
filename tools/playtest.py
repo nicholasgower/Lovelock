@@ -1158,6 +1158,7 @@ def scenario_wheel_windows(args, verbose):
         (16700, 200, 150, 1), (16700, 200, 150, 1), (16700, 200, 150, 1),
         (17800, 200, 150, -1), (17820, 200, 150, -1),
         (19000, 200, 150, 1),
+        (19400, 200, 150, -1), (19400, 200, 150, 1),    # there and back
         (20000, 40, 150, -1),                       # Edit tool panel
         (21200, 300, 200, -1), (21250, 300, 200, 1),    # Map window
         (23200, 400, 260, -1), (23700, 400, 260, -1),   # Tutorial
@@ -1185,7 +1186,7 @@ def scenario_wheel_windows(args, verbose):
     zooms = re.findall(r"\[HOST\] edit wheel \S+ delta=-?\d+ "
                        r"compress (\d)->(\d)", run.text)
     c.note(f"edit zoom steps: {zooms}")
-    c.need(zooms == [("0", "1"), ("1", "0"), ("0", "1"), ("1", "0")],
+    c.need(zooms == [("0", "1"), ("1", "0")] * 3,
            f"unexpected Edit zoom steps: {zooms}")
     for win, label in ((20, "Tutorial"), (24, "Save")):
         steps = list_steps(run, win)
