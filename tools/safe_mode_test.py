@@ -153,6 +153,31 @@ class Suite:
                     "restart left safe mode after a failed reset")
         self.done("unreadable")
 
+    def read_only(self) -> None:
+        """A good file that cannot be written has nothing to repair, but its
+        values would come back."""
+        body = b"scale = 3\nvolume = 9\n"
+        d = WORK / "read_only"
+        ini = d / "host.ini"
+        if ini.exists():
+            ini.chmod(0o600)
+        shutil.rmtree(d, ignore_errors=True)
+        d.mkdir(parents=True)
+        ini.write_bytes(body)
+        ini.chmod(0o400)
+        try:
+            r = self.start(d, ["--safe-mode"], script=RESET_ALL + SAVE + RESTART)
+        finally:
+            ini.chmod(0o600)
+        self.expect(r.rc == 0 and r.boots == 2, f"exit {r.rc}, {r.boots} boots")
+        self.has(r, "[UI] safe_mode_kept unsaved=2")
+        self.expect(r.text.count("[HOST] safe_mode=1") == 2,
+                    "restart left safe mode although nothing was saved")
+        self.expect(ini.read_bytes() == body, "prefs changed")
+        self.expect(sorted(p.name for p in d.iterdir()) == ["host.ini", "work"],
+                    "stray files were left")
+        self.done("read_only")
+
     def valid_prefs(self) -> None:
         """Good but unwanted settings, from the file and the environment."""
         body = (b"fullscreen = on\nscale = 3\nvolume = 5\nmute = on\nsound = pc\n"
@@ -294,6 +319,7 @@ def main() -> int:
     s = Suite(exe, game, args.verbose)
     s.bad_prefs()
     s.unreadable()
+    s.read_only()
     s.valid_prefs()
     s.game_files()
     s.session_only()

@@ -10,6 +10,11 @@
 #include "recomp/host_ui.h"
 #include "recomp/host/host_clipboard.h"
 #include "settings_stubs.h"
+#include <sys/stat.h>
+#ifdef _WIN32
+#include <io.h>
+#define chmod _chmod
+#endif
 
 static HostUi g_ui;
 static char g_log[16384];
@@ -385,6 +390,35 @@ static void test_safe_mode(void)
     settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
     confirm();
     CHECK(host_ui_safe_mode_done(&g_ui) && strcmp(get(), "# x\n") == 0);
+
+    /* A good file that cannot be written: its values would come back. */
+    static const char GOOD[] = "scale = 3\nvolume = 40\n";
+    safe_sample(GOOD);
+    chmod(PREFS, 0400);
+    FILE *f = fopen(PREFS, "r+b");
+    if (f) {
+        fclose(f);      /* running as root */
+    } else {
+        settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+        confirm();
+        CHECK(!host_ui_safe_mode_done(&g_ui) && g_ui.status_is_error);
+        CHECK(logged("[UI] safe_mode_kept unsaved=2"));
+    }
+    chmod(PREFS, 0600);
+    CHECK(strcmp(get(), GOOD) == 0);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    confirm();
+    CHECK(host_ui_safe_mode_done(&g_ui) && strcmp(get(), "") == 0);
+
+    /* A game folder kept on purpose is no reason to stay, and neither is a
+     * default that was saved but could not be applied now. */
+    safe_sample("scale = 3\ngame_dir = C:\\x\n");
+    host_validate_game_dir_call.fail_reset = 1;
+    host_apply_scale_call.fail = 1;
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    confirm();
+    CHECK(host_ui_safe_mode_done(&g_ui) && g_ui.status_is_error);
+    CHECK(strcmp(get(), "game_dir = C:\\x\n") == 0);
 
     /* The file cannot be updated: say so and stay in safe mode. */
     safe_sample(BAD);

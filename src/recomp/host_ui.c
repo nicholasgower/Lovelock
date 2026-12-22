@@ -539,7 +539,8 @@ static void ui_open_confirm(HostUi *ui, int row)
                                             "[UI] reset_confirm");
 }
 
-/* Drop the saved value and go back to the default.  Returns 0 on success. */
+/* Drop the saved value and go back to the default.  Returns 0 on success, -1 if
+ * the saved value is still there, or -2 if only the live change failed. */
 static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
                             size_t errsz)
 {
@@ -560,7 +561,7 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
         return -1;
     if (differs && !s->restart_required &&
         ui_apply_live(ui, id, &def, err, errsz) != 0)
-        return -1;
+        return -2;
     def.pending_restart = s->restart_required &&
                           (differs || ui->s[id].pending_restart);
     ui->s[id] = def;
@@ -623,6 +624,7 @@ static int ui_reset_session(HostUi *ui)
 static int ui_confirm_reset(HostUi *ui)
 {
     int tab = ui_reset_tab(ui), changed = 0, locked = 0, failed = 0, restart = 0;
+    int unsaved = 0;
     char err[256], first_err[256];
     const char *failed_label = "";
     first_err[0] = '\0';
@@ -635,16 +637,20 @@ static int ui_confirm_reset(HostUi *ui)
             ui_log(ui, "[UI] locked id=%s source=%s", s->key,
                    host_ui_source_name(ui->s[id].source));
         } else if (ui->s[id].source != HOST_UI_SRC_DEFAULT || ui->s[id].session) {
-            if (ui_reset_setting(ui, (HostUiSettingId)id, err, sizeof err) == 0) {
+            int rc = ui_reset_setting(ui, (HostUiSettingId)id, err, sizeof err);
+            if (rc == 0) {
                 changed++;
                 restart |= ui->s[id].pending_restart;
                 continue;
             }
             ui_log(ui, "[UI] error id=%s reset: %s", s->key, err);
-            if (!failed++) {
+            /* A game file may be kept on purpose, and safe mode runs with it. */
+            int kept = rc == -1 && !(s->flags & HOST_SET_SAFE_KEEP);
+            if (!failed++ || (kept && !unsaved)) {
                 failed_label = ui_label(s);
                 snprintf(first_err, sizeof first_err, "%s", err);
             }
+            unsaved += kept;
         }
     }
     ui_log(ui, "[UI] reset scope=%s changed=%d locked=%d failed=%d",
@@ -653,8 +659,9 @@ static int ui_confirm_reset(HostUi *ui)
     if (ui->safe_mode) {
         /* What is left must not stop the normal start that comes next. */
         repaired = host_prefs_repair(ui->host.prefs_path, err, sizeof err);
-        ui->safe_mode_done = repaired >= 0;
+        ui->safe_mode_done = repaired >= 0 && !unsaved;
         if (repaired < 0) ui_log(ui, "[UI] error repair: %s", err);
+        else if (unsaved) ui_log(ui, "[UI] safe_mode_kept unsaved=%d", unsaved);
         else ui_log(ui, "[UI] safe_mode_done repaired=%d", repaired);
     }
     if (repaired < 0) {
