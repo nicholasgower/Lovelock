@@ -3142,7 +3142,7 @@ entry_exit = "Calls ui_text_set_line when the pane is not already there."
 hook_safety = "safe_hook"
 confidence = "high"
 evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1ED68"]
-notes = "help_scroll_call uses this for the Help mouse wheel."
+notes = "src/recomp/host/guest_wheel.c uses this for the mouse wheel."
 
 [[functions]]
 id = "kbd_key_available"
@@ -5764,6 +5764,48 @@ purpose = "Number of queued UI events."
 confidence = "high"
 evidence = ["docs/GUEST_UI.md"]
 notes = "Capacity at A31E, write index at A322, read index at A324, buffer pointer at A32C."
+
+[[data]]
+id = "ui_event_waiting_flag"
+name = "ui_event_waiting_flag"
+module = "newplanet_ui"
+kind = "byte"
+linear = 0x5BAB4
+segment = 0x5169
+offset = 0xA424
+size = 1
+purpose = "Nonzero while ui_current_event holds an event that has not been taken."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1E2E9 increments it, fn_1E40D decrements it"]
+notes = "guest_wheel.c posts a command only while this and ui_event_queue_count are 0."
+
+[[data]]
+id = "mouse_buttons_held"
+name = "mouse_buttons_held"
+module = "newplanet_ui"
+kind = "byte"
+linear = 0x5E5F0
+segment = 0x5169
+offset = 0xCF60
+size = 1
+purpose = "Mouse buttons held: bit 0 left, bit 1 right."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/runtime16.c menu_click_sticky_begin"]
+notes = "Written by mouse_event_callback."
+
+[[data]]
+id = "update_background_flag"
+name = "update_background_flag"
+module = "newplanet_ui"
+kind = "byte"
+linear = 0x523AE
+segment = 0x5169
+offset = 0x0D1E
+size = 1
+purpose = "Options -> Update Background: windows that are not in front keep redrawing."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_002.c fn_0BBB5 command 0x41 toggles it", "src/recomp/gen/recomp_001.c fn_04CA4 redraw conditions"]
+notes = "1 in a dump of a new planet."
 
 [[data]]
 id = "ui_line_height"

@@ -10,10 +10,10 @@ which tests to add.  The reference docs it links to hold the details.
 |---|---|---|
 | Add a setting (CLI, env, prefs, F9 overlay) | [4.1](#41-host-option) | `save_backups` (live), `substitute_resources` (restart) |
 | Add or change a menu item | [4.2](#42-menu-item-or-command) | Uncapped / Ultra Fast |
-| React to mouse or keyboard input | [4.3](#43-mouse-or-keyboard-behavior) | Help mouse wheel |
+| React to mouse or keyboard input | [4.3](#43-mouse-or-keyboard-behavior) | Mouse wheel (`host/guest_wheel.c`) |
 | Replace a guest dialog | [4.4](#44-replacing-a-guest-dialog) | Native save/load dialogs |
 | Change what a guest function does | [4.5](#45-overriding-a-guest-function) | `stack_safe_fe6e_enter` |
-| Run guest code from the host | [4.6](#46-calling-a-guest-function) | `help_scroll_call` |
+| Run guest code from the host | [4.6](#46-calling-a-guest-function) | `call_guest` in `host/guest_wheel.c` |
 | Add an optional, off-by-default behavior | [4.7](#47-opt-in-enhancement) | `mute-focus` |
 | Change the F9 overlay itself | [OVERLAY.md](OVERLAY.md) | `src/recomp/host_ui.c` |
 | Add an overlay page or HUD | [OVERLAY.md](OVERLAY.md#building-an-overlay-page) | `src/recomp/host_ui.c` on `src/recomp/host/` |
@@ -111,6 +111,16 @@ a callback if changing it must do something at once.
    char *err, size_t errsz)` in `src/main.c`, name it in the row's `.apply`, and
    add it to `HOST_SETTING_APPLY_LIST` in `host_settings.h`.  Use `.validate` and
    `HOST_SETTING_VALIDATE_LIST` for a check that the type cannot express.
+   Under `--safe-mode` a row uses its `.def`, whatever the prefs file and
+   environment say, so most rows need nothing.  Set `.safe` if the default itself
+   could make the game unusable, as `scale` does.  Add the `HOST_SET_SAFE_KEEP`
+   flag only if the game cannot start without the user's value.
+   Settings kept outside the table, such as a window position or a shortcut
+   file, get none of this by themselves.  Their code must check
+   `g_host_settings.safe_mode`: when it is set, use the built-in values, do not
+   read the file, and do not write it unless the player saves a reset.  If a
+   broken file of that kind can stop a normal start, a saved reset must also deal
+   with it, or Restart game leads back to the same problem.
 4. If `main()` needs the value at startup, read
    `val[HOST_UI_SET_<NAME>]` after `host_settings_export_env()`.
 5. Optional: add it to the launcher in `recomplauncher.json`.
@@ -157,7 +167,7 @@ row order and effect.  Moving rows also changes the click coordinates in
 
 ### 4.3 Mouse or keyboard behavior
 
-The Help wheel shows the full path:
+The mouse wheel shows the full path:
 
 1. **Collect** in `src/main.c`: Win32 and SDL2 events and the scripted test
    input all feed one queue.
@@ -168,7 +178,8 @@ The Help wheel shows the full path:
 4. **Hit-test** against the guest's window stack so covered windows do not react.
    [GUEST_UI.md](GUEST_UI.md) lists the window IDs, object types and which windows
    have scrollbars.
-5. **Act** by calling the guest's own function ([4.6](#46-calling-a-guest-function)).
+5. **Act** by calling the guest's own function ([4.6](#46-calling-a-guest-function))
+   or posting one of its menu commands.  `src/recomp/host/guest_wheel.c` does both.
 
 Ignore input while the F9 overlay is open.  For keyboard shortcuts, check the
 guest hotkey tables in [IRQ.md](IRQ.md) and the host shortcuts in
@@ -178,10 +189,10 @@ Window focus arrives through `ui_focus_changed()` in `src/main.c`.  One focus lo
 can be reported twice, so ignore repeats.  There is no scripted focus event for
 headless tests yet; a focus feature needs one added.
 
-Tests: `test_help_mousewheel` in `tools/runtime_selftest.c` builds fake window
-memory and needs no game files.  `help_wheel` in `tools/playtest.py` tests the
-real game and matches the `[HOST] help wheel` trace text, so keep that text or
-update the test.
+Tests: `test_help_mousewheel` and `test_guest_wheel_*` in
+`tools/runtime_selftest.c` build fake window memory and need no game files.
+`help_wheel` and `wheel_windows` in `tools/playtest.py` test the real game and
+match the `[HOST] ... wheel` trace text, so keep that text or update the tests.
 
 ### 4.4 Replacing a guest dialog
 
@@ -231,7 +242,7 @@ in [DEBUGGING.md](DEBUGGING.md) section 8.
 
 ### 4.6 Calling a guest function
 
-`help_scroll_call()` is the smallest complete example:
+`call_guest()` in `src/recomp/host/guest_wheel.c` is a complete example:
 
 1. Save the whole `CPU` struct.
 2. Set `DS` to DGROUP (`0x5169`) and clear the direction flag.

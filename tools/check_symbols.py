@@ -1609,6 +1609,15 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     ("ui_open_menu_index", "word", 0x5BA6A, 0x5169, 0xA3DA, 2),
     ("ui_window_stack", "word_array", 0x5AFBC, 0x5169, 0x992C, 64),
     ("ui_window_table", "table", 0x4BAD0, 0x4B2D, 0x0800, 1015),
+    # Read by src/recomp/host/guest_wheel.c, along with some of the above.  The
+    # first two are functions in the real catalog; only their addresses matter here.
+    ("ui_event_post", "word", 0x16CC7, 0x1692, 0x03A7, 2),
+    ("ui_scrollbar_set_line", "word", 0x1ED68, 0x1ECC, 0x00A8, 2),
+    ("ui_event_queue_count", "word", 0x5B9B0, 0x5169, 0xA320, 2),
+    ("ui_event_waiting_flag", "byte", 0x5BAB4, 0x5169, 0xA424, 1),
+    ("ui_line_height", "byte", 0x59664, 0x5169, 0x7FD4, 1),
+    ("mouse_buttons_held", "byte", 0x5E5F0, 0x5169, 0xCF60, 1),
+    ("update_background_flag", "byte", 0x523AE, 0x5169, 0x0D1E, 1),
 )
 
 

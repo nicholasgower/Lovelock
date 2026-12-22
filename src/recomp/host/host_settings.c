@@ -4,14 +4,25 @@
  */
 #ifndef _WIN32
 #ifndef _XOPEN_SOURCE
-#define _XOPEN_SOURCE 700       /* setenv, unsetenv */
+#define _XOPEN_SOURCE 700       /* setenv, realpath, fchmod */
 #endif
 #endif
 #include "host_settings.h"
 #include <ctype.h>
 #include <errno.h>
+#include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <io.h>
+#include <process.h>
+#define getpid _getpid
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 /* ---- the table ----------------------------------------------------------- */
 
@@ -40,7 +51,7 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .help = "Window size as a multiple of the game picture.  Auto uses 2x "
                 "when it fits the screen; fit uses the largest size that does.",
         .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
-        .def = "auto", .choices = g_scale_choices,
+        .def = "auto", .safe = "1", .choices = g_scale_choices,
         .cli_value = "--scale", .cli_needs = "a value",
         .section = HOST_HELP_WINDOW,
         .usage =
@@ -121,6 +132,98 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "                          SIMEARTH.CFG), adlib, sb, pc, covox, tandy, none\n",
         .prefs_line =
         "# sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none\n",
+    },
+    [HOST_UI_SET_GAIN_SPEAKER] = {
+        .key = "gain_speaker", .label = "Speaker level",
+        .help = "Level of the PC speaker sound, in percent.  Above 100 can distort unless the limiter is on.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
+        .def = "100", .min = 0, .max = 200, .step = 10,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_GAIN_SPEAKER", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--gain-speaker", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --gain-speaker 0..200   SIMEARTH_GAIN_SPEAKER=<percent>\n",
+        .prefs_line = "# gain_speaker = 100     # 0..200 percent -> SIMEARTH_GAIN_SPEAKER\n",
+        .apply = host_apply_gain_speaker,
+    },
+    [HOST_UI_SET_GAIN_ADLIB] = {
+        .key = "gain_adlib", .label = "AdLib level",
+        .help = "Level of AdLib and Sound Blaster music and effects, in percent.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
+        .def = "100", .min = 0, .max = 200, .step = 10,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_GAIN_ADLIB", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--gain-adlib", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --gain-adlib 0..200     SIMEARTH_GAIN_ADLIB=<percent>\n",
+        .prefs_line = "# gain_adlib = 100       # 0..200 percent -> SIMEARTH_GAIN_ADLIB\n",
+        .apply = host_apply_gain_adlib,
+    },
+    [HOST_UI_SET_GAIN_COVOX] = {
+        .key = "gain_covox", .label = "Covox level",
+        .help = "Level of Covox Sound Master music and effects, in percent.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
+        .def = "100", .min = 0, .max = 200, .step = 10,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_GAIN_COVOX", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--gain-covox", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --gain-covox 0..200     SIMEARTH_GAIN_COVOX=<percent>\n",
+        .prefs_line = "# gain_covox = 100       # 0..200 percent -> SIMEARTH_GAIN_COVOX\n",
+        .apply = host_apply_gain_covox,
+    },
+    [HOST_UI_SET_GAIN_TANDY] = {
+        .key = "gain_tandy", .label = "Tandy level",
+        .help = "Level of Tandy music and effects, in percent.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
+        .def = "100", .min = 0, .max = 200, .step = 10,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_GAIN_TANDY", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--gain-tandy", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --gain-tandy 0..200     SIMEARTH_GAIN_TANDY=<percent>\n",
+        .prefs_line = "# gain_tandy = 100       # 0..200 percent -> SIMEARTH_GAIN_TANDY\n",
+        .apply = host_apply_gain_tandy,
+    },
+    [HOST_UI_SET_BALANCE] = {
+        .key = "balance", .label = "Balance",
+        .help = "Turns one side down: -100 is left only, 0 is both, 100 is "
+                "right only.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
+        .def = "0", .min = -100, .max = 100, .step = 10,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_BALANCE", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--balance", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --balance -100..100     SIMEARTH_BALANCE=<n> (left .. right)\n",
+        .prefs_line = "# balance = 0            # -100 left .. 100 right -> SIMEARTH_BALANCE\n",
+        .apply = host_apply_balance,
+    },
+    [HOST_UI_SET_MONO] = {
+        .key = "mono", .label = "Mono",
+        .help = "Play the full sound on both sides, whatever the balance is.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_BOOL, .def = "false",
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_MONO", .env_rule = HOST_ENV_NUMBER,
+        .cli_on = "--mono", .cli_off = "--no-mono",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --mono / --no-mono      SIMEARTH_MONO=1 / 0\n",
+        .prefs_line = "# mono = off             # -> SIMEARTH_MONO\n",
+        .apply = host_apply_mono,
+    },
+    [HOST_UI_SET_LIMITER] = {
+        .key = "limiter", .label = "Limiter",
+        .help = "Turns loud peaks down so they do not distort.  Its bar shows "
+                "by how much; a red Volume bar means distortion.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_BOOL, .def = "false",
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_LIMITER", .env_rule = HOST_ENV_NUMBER,
+        .cli_on = "--limiter", .cli_off = "--no-limiter",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --limiter / --no-limiter\n"
+                 "                          SIMEARTH_LIMITER=1 / 0\n",
+        .prefs_line = "# limiter = off          # -> SIMEARTH_LIMITER\n",
+        .apply = host_apply_limiter,
     },
     [HOST_UI_SET_SUBSTITUTE_RESOURCES] = {
         .key = "substitute_resources", .label = "Extra resources",
@@ -203,7 +306,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .help = "Folder with your original SimEarth files.  Lovelock only "
                 "reads it.",
         .tab = HOST_TAB_ADVANCED, .type = HOST_TYPE_PATH, .restart_required = 1,
-        .def = "", .empty_text = "(built-in)", .flags = HOST_SET_CLI_EMPTY,
+        .def = "", .empty_text = "(built-in)",
+        .flags = HOST_SET_CLI_EMPTY | HOST_SET_SAFE_KEEP,
         .env = "SIMEARTH_DIR",
         .cli_value = "--game-dir", .cli_needs = "a directory argument",
         .section = HOST_HELP_GAME,
@@ -220,7 +324,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .help = "Another SIMEARTH.EXE to run instead of the one in the game "
                 "folder.  Leave it empty for the normal one.",
         .tab = HOST_TAB_ADVANCED, .type = HOST_TYPE_PATH, .restart_required = 1,
-        .def = "", .empty_text = "(auto)", .flags = HOST_SET_CLI_EMPTY,
+        .def = "", .empty_text = "(auto)",
+        .flags = HOST_SET_CLI_EMPTY | HOST_SET_SAFE_KEEP,
         .cli_value = "--exe", .cli_needs = "a file argument",
         .section = HOST_HELP_GAME,
         .usage =
@@ -229,6 +334,22 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line =
         "# exe = C:\\path\\to\\SIMEARTH.EXE    # override SIMEARTH.EXE (restart required)\n",
         .validate = host_validate_exe,
+    },
+    [HOST_UI_SET_MOUSE_WHEEL] = {
+        .key = "mouse_wheel", .label = "Mouse wheel",
+        .help = "Let the wheel scroll the game's text windows and file lists "
+                "and zoom the Edit map.  Off is like the original.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_MOUSE_WHEEL",
+        .cli_on = "--mouse-wheel", .cli_off = "--no-mouse-wheel",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --mouse-wheel / --no-mouse-wheel\n"
+        "                          wheel scrolling and Edit map zoom in game\n"
+        "                          windows (default on; env SIMEARTH_MOUSE_WHEEL)\n",
+        .prefs_line =
+        "# mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map\n",
+        .apply = host_apply_mouse_wheel,
     },
     [HOST_UI_SET_KEYMAP] = {
         .key = "keymap", .label = "Keymap",
@@ -322,6 +443,11 @@ void host_settings_print_help(FILE *out, const char *version)
         fputs("\n", out);
     }
     fputs("Other:\n"
+          "  --safe-mode             start in a 1x window with default settings.\n"
+          "                          Ignores the host prefs file and setting\n"
+          "                          variables except for the game files; other\n"
+          "                          options still apply.  Reset the saved\n"
+          "                          settings with F9 (docs/QOL.md)\n"
           "  --help, -h              show this help and exit 0\n"
           "  --version, -V           show version and exit 0\n"
           "\n"
@@ -582,15 +708,30 @@ static char *trim(char *s)
     return s;
 }
 
-/* key and val come from one line; returns 0, or -1 after printing an error. */
+/* Report a problem in the prefs file.  Safe mode carries on, so there only the
+ * first one is printed.  Returns -1. */
+static int prefs_problem(HostSettings *hs, const char *fmt, ...)
+{
+    va_list ap;
+    if (!hs->safe_mode || !hs->prefs_problems) {
+        if (hs->safe_mode) fputs("safe mode: ignored ", stderr);
+        va_start(ap, fmt);
+        vfprintf(stderr, fmt, ap);
+        va_end(ap);
+    }
+    hs->prefs_problems++;
+    return -1;
+}
+
+/* key and val come from one line; returns 0, or -1 after reporting an error. */
 static int prefs_value(HostSettings *hs, const char *path, int lineno,
                        const char *key, const char *val)
 {
     int id = host_setting_find(key);
-    if (id < 0) {
-        fprintf(stderr, "error: %s:%d: unknown key '%s'\n", path, lineno, key);
-        return -1;
-    }
+    if (id < 0)
+        return prefs_problem(hs, "error: %s:%d: unknown key '%s'\n", path, lineno,
+                             key);
+    hs->saved[id] = 1;
     const HostSetting *s = &g_settings[id];
     HostSettingValue v = { 0, NULL, HOST_UI_SRC_PREFS };
     char why[256];
@@ -598,26 +739,49 @@ static int prefs_value(HostSettings *hs, const char *path, int lineno,
     if (is_text(s)) {
         size_t max = sizeof hs->prefs_text[id];
         if (s->max_text && s->max_text < max) max = s->max_text;
-        if (strlen(val) >= max || (!*val && s->type == HOST_TYPE_PATH)) {
-            fprintf(stderr, "error: %s:%d: invalid value for '%s' "
-                    "(path empty or too long)\n", path, lineno, key);
-            return -1;
-        }
+        if (strlen(val) >= max || (!*val && s->type == HOST_TYPE_PATH))
+            return prefs_problem(hs, "error: %s:%d: invalid value for '%s' "
+                                 "(path empty or too long)\n", path, lineno, key);
     }
     int bad = host_setting_parse(s, val, &v.i) != 0;
     if (s->type == HOST_TYPE_LIST && s->validate)
         bad = s->validate(val, why, sizeof why) != 0;
-    if (bad) {
-        fprintf(stderr, "error: %s:%d: invalid value '%s' for '%s'%s%s\n",
-                path, lineno, val, key, why[0] ? ": " : "", why);
-        return -1;
-    }
+    if (bad)
+        return prefs_problem(hs, "error: %s:%d: invalid value '%s' for '%s'%s%s\n",
+                             path, lineno, val, key, why[0] ? ": " : "", why);
     if (is_text(s)) {
         snprintf(hs->prefs_text[id], sizeof hs->prefs_text[id], "%s", val);
         v.text = hs->prefs_text[id];
     }
     hs->prefs[id] = v;
     return 0;
+}
+
+#define PREFS_LINE_MAX 1024     /* with the newline and terminator */
+
+/* One line of the file, which is changed.  Returns 0, or -1 after reporting. */
+static int prefs_line(HostSettings *hs, const char *path, int lineno, char *s)
+{
+    if (lineno == 1 && !strncmp(s, "\xEF\xBB\xBF", 3)) s += 3;
+    s = trim(s);
+    if (!*s || *s == '#' || *s == ';') return 0;
+    char *eq = strchr(s, '=');
+    if (!eq) eq = strchr(s, ':');
+    if (!eq)
+        return prefs_problem(hs, "error: %s:%d: expected key = value\n", path,
+                             lineno);
+    *eq = '\0';
+    char *key = trim(s);
+    char *val = trim(eq + 1);
+    size_t vn = strlen(val);
+    if (vn >= 2 && ((val[0] == '"' && val[vn - 1] == '"') ||
+                    (val[0] == '\'' && val[vn - 1] == '\''))) {
+        val[vn - 1] = '\0';
+        val++;
+    }
+    if (!*key)
+        return prefs_problem(hs, "error: %s:%d: empty key\n", path, lineno);
+    return prefs_value(hs, path, lineno, key, val);
 }
 
 int host_settings_load_prefs(HostSettings *hs, const char *path)
@@ -627,54 +791,27 @@ int host_settings_load_prefs(HostSettings *hs, const char *path)
     FILE *f = fopen(path, "rb");
     if (!f) {
         if (errno == ENOENT || errno == ENOTDIR) return 0;
-        fprintf(stderr, "error: cannot read host prefs file '%s': %s\n",
-                path, strerror(errno));
-        return -1;
+        prefs_problem(hs, "error: cannot read host prefs file '%s': %s\n",
+                      path, strerror(errno));
+        return hs->safe_mode ? 0 : -1;
     }
-    char line[1024];
+    char line[PREFS_LINE_MAX];
     int lineno = 0;
     int rc = 0;
-    while (rc == 0 && fgets(line, sizeof line, f)) {
+    while ((rc == 0 || hs->safe_mode) && fgets(line, sizeof line, f)) {
         lineno++;
         size_t len = strlen(line);
         if (len == sizeof(line) - 1 && line[len - 1] != '\n') {
-            fprintf(stderr, "error: %s:%d: line too long\n", path, lineno);
-            rc = -1;
-            break;
+            rc = prefs_problem(hs, "error: %s:%d: line too long\n", path, lineno);
+            for (int c = 0; hs->safe_mode && c != EOF && c != '\n'; ) c = fgetc(f);
+            continue;
         }
-        char *s = line;
-        if (lineno == 1 && !strncmp(s, "\xEF\xBB\xBF", 3)) s += 3;
-        s = trim(s);
-        if (!*s || *s == '#' || *s == ';') continue;
-        char *eq = strchr(s, '=');
-        if (!eq) eq = strchr(s, ':');
-        if (!eq) {
-            fprintf(stderr, "error: %s:%d: expected key = value\n", path, lineno);
-            rc = -1;
-            break;
-        }
-        *eq = '\0';
-        char *key = trim(s);
-        char *val = trim(eq + 1);
-        size_t vn = strlen(val);
-        if (vn >= 2 && ((val[0] == '"' && val[vn - 1] == '"') ||
-                        (val[0] == '\'' && val[vn - 1] == '\''))) {
-            val[vn - 1] = '\0';
-            val++;
-        }
-        if (!*key) {
-            fprintf(stderr, "error: %s:%d: empty key\n", path, lineno);
-            rc = -1;
-            break;
-        }
-        rc = prefs_value(hs, path, lineno, key, val);
+        rc = prefs_line(hs, path, lineno, line);
     }
-    if (rc == 0 && ferror(f)) {
-        fprintf(stderr, "error: cannot read host prefs file '%s'\n", path);
-        rc = -1;
-    }
+    if ((rc == 0 || hs->safe_mode) && ferror(f))
+        rc = prefs_problem(hs, "error: cannot read host prefs file '%s'\n", path);
     fclose(f);
-    return rc;
+    return hs->safe_mode ? 0 : rc;
 }
 
 /* ---- environment and precedence ------------------------------------------ */
@@ -728,6 +865,11 @@ int host_settings_resolve(HostSettings *hs)
         if (hs->cli[id].source) {
             *v = hs->cli[id];
             export_env = 1;
+        } else if (hs->safe_mode && !(s->flags & HOST_SET_SAFE_KEEP)) {
+            const char *safe = s->safe ? s->safe : s->def;
+            v->text = is_text(s) ? safe : NULL;
+            (void)host_setting_parse(s, safe, &v->i);
+            export_env = 1;     /* hide the user's variable from the runtime */
         } else if (env && (*env || (s->flags & HOST_SET_ENV_EMPTY))) {
             if (env_value(s, env, v) != 0) return -1;
         } else if (hs->prefs[id].source) {
@@ -852,10 +994,229 @@ static int ui_line_matches_key(const char *line, size_t len, const char *key)
     return id >= 0 ? host_setting_find(s) == id : str_eq_ci(s, key);
 }
 
+/* The whole file, NUL-terminated, or NULL and *len 0 if there is none.  Returns
+ * 0, or -1 with a message in err. */
+static int prefs_read_all(const char *path, char **data, size_t *len,
+                          char *err, size_t errsz)
+{
+    struct UiBuf b = {0};
+    char chunk[4096];
+    size_t got;
+    *data = NULL;
+    *len = 0;
+    errno = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        if (errno == ENOENT || errno == ENOTDIR) return 0;
+        snprintf(err, errsz, "cannot read prefs file '%s': %s", path,
+                 strerror(errno));
+        return -1;
+    }
+    while ((got = fread(chunk, 1, sizeof chunk, f)) > 0)
+        uibuf_append(&b, chunk, got);
+    int bad = ferror(f);
+    fclose(f);
+    if (bad || b.failed) {
+        free(b.data);
+        if (bad) snprintf(err, errsz, "cannot read prefs file '%s'", path);
+        else snprintf(err, errsz, "prefs file too large");
+        return -1;
+    }
+    *data = b.data;
+    *len = b.len;
+    return 0;
+}
+
+/* The Wii U file system is not known to replace files by renaming, so that port
+ * writes in place, as save_txn.c does. */
+#ifdef __WIIU__
+#define PREFS_CAN_RENAME 0
+#else
+#define PREFS_CAN_RENAME 1
+#endif
+#define PREFS_PATH_MAX 4096
+
+/* Test only: SIMEARTH_PREFS_FAULT = temp | write | publish */
+static int prefs_fault(const char *kind)
+{
+    const char *s = getenv("SIMEARTH_PREFS_FAULT");
+    return s && !strcmp(s, kind);
+}
+
+#if PREFS_CAN_RENAME
+/* Find the file to replace: links are followed, so that they stay links.  old is
+ * the open file, or NULL if there is none.  Returns 0 if replacing would break a
+ * link, and the file must be written in place. */
+static int prefs_real_path(const char *path, FILE *old, char *out, size_t n)
+{
+    int len;
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesA(path);
+    BY_HANDLE_FILE_INFORMATION info;
+    HANDLE h = old ? (HANDLE)_get_osfhandle(_fileno(old)) : NULL;
+    if (!old && attr != INVALID_FILE_ATTRIBUTES) return 0;  /* dangling link */
+    if (old && GetFileInformationByHandle(h, &info) && info.nNumberOfLinks > 1)
+        return 0;
+    if (old && attr != INVALID_FILE_ATTRIBUTES &&
+        (attr & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        DWORD got = GetFinalPathNameByHandleA(h, out, (DWORD)n, 0);
+        return got && got + 64 < n && GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES;
+    }
+#else
+    struct stat st;
+    if (!old && lstat(path, &st) == 0) return 0;            /* dangling link */
+    if (old) {
+        if (fstat(fileno(old), &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink > 1)
+            return 0;
+        char *real = realpath(path, NULL);
+        len = real ? snprintf(out, n, "%s", real) : -1;
+        free(real);
+        return len >= 0 && (size_t)len + 64 < n;
+    }
+#endif
+    len = snprintf(out, n, "%s", path);
+    return len >= 0 && (size_t)len + 64 < n;
+}
+
+/* Rename temp over dest, which keeps its content if that fails. */
+static int prefs_publish(const char *temp, const char *dest)
+{
+    if (prefs_fault("publish")) { errno = EACCES; return 0; }
+#ifdef _WIN32
+    /* Scanners and sync clients briefly hold files open; retry for ~0.2 s. */
+    for (int i = 0; ; i++) {
+        if (MoveFileExA(temp, dest, MOVEFILE_REPLACE_EXISTING |
+                                    MOVEFILE_WRITE_THROUGH)) return 1;
+        DWORD e = GetLastError();
+        if (i == 10 || (e != ERROR_SHARING_VIOLATION && e != ERROR_ACCESS_DENIED)) {
+            errno = EACCES;
+            return 0;
+        }
+        Sleep(20);
+    }
+#else
+    return rename(temp, dest) == 0;
+#endif
+}
+#endif
+
+typedef void (*PrefsFill)(FILE *f, const void *arg);
+
+/* Write everything and close f.  Returns 1 if it all reached the disk. */
+static int prefs_fill(FILE *f, PrefsFill fill, const void *arg)
+{
+    errno = 0;
+    fill(f, arg);
+    int ok = !ferror(f) && fflush(f) == 0;
+#if PREFS_CAN_RENAME
+#ifdef _WIN32
+    ok = ok && _commit(_fileno(f)) == 0;
+#else
+    ok = ok && fsync(fileno(f)) == 0;
+#endif
+#endif
+    if (ok && prefs_fault("write")) { errno = ENOSPC; ok = 0; }
+    int e = errno;
+    if (fclose(f) != 0) { e = errno; ok = 0; }
+    errno = e;
+    return ok;
+}
+
+/* Every write of the prefs file.  The new content goes to a temporary file next
+ * to it, which then takes its place, so a full disk or a crash cannot lose the
+ * old one.  Two cases are written in place instead: a link that replacing would
+ * break, and a folder that takes no new files.  A temporary file left by a crash
+ * is removed by save_txn_sweep_stale(), which knows this kind of name. */
+static int prefs_replace(const char *path, PrefsFill fill, const void *arg,
+                         char *err, size_t errsz)
+{
+    FILE *f = NULL;
+    int ok = 0;
+#if PREFS_CAN_RENAME
+    static unsigned seq;
+    char dest[PREFS_PATH_MAX], temp[PREFS_PATH_MAX + 64];
+    errno = 0;
+    /* Renaming could replace a read-only file, so ask first. */
+    FILE *old = fopen(path, "r+b");
+    if (!old && errno != ENOENT) goto done;
+    int rename_it = prefs_real_path(path, old, dest, sizeof dest);
+#ifndef _WIN32
+    struct stat st;
+    int have_mode = old && fstat(fileno(old), &st) == 0;
+#endif
+    if (old) fclose(old);
+    if (rename_it) {
+        for (int tries = 0; tries < 100 && !f; tries++) {
+            snprintf(temp, sizeof temp, "%s.%ld-%u.lvtmp", dest, (long)getpid(), ++seq);
+            errno = 0;
+            if (prefs_fault("temp")) errno = EACCES;
+            else f = fopen(temp, "wbx");
+            if (!f && errno != EEXIST) break;
+        }
+        if (f) {
+#ifndef _WIN32
+            if (have_mode) (void)fchmod(fileno(f), st.st_mode & 0777);
+#endif
+            ok = prefs_fill(f, fill, arg) && prefs_publish(temp, dest);
+            if (!ok) {
+                int e = errno;
+                (void)remove(temp);
+                errno = e;
+            }
+            goto done;
+        }
+        if (errno != EACCES && errno != EPERM && errno != ENAMETOOLONG) goto done;
+    }
+#endif
+    errno = 0;
+    f = fopen(path, "wb");
+    ok = f && prefs_fill(f, fill, arg);
+#if PREFS_CAN_RENAME
+done:
+#endif
+    if (!ok)
+        snprintf(err, errsz, "cannot write prefs file '%s': %s", path,
+                 errno ? strerror(errno) : "write error");
+    return ok ? 0 : -1;
+}
+
+static void fill_buf(FILE *f, const void *arg)
+{
+    const struct UiBuf *b = (const struct UiBuf *)arg;
+    if (b->len) (void)fwrite(b->data, 1, b->len, f);
+}
+
+static void fill_default(FILE *f, const void *arg)
+{
+    (void)arg;
+    host_settings_write_default_prefs(f);
+}
+
+int host_prefs_create_default(const char *path, char *err, size_t errsz)
+{
+    return prefs_replace(path, fill_default, NULL, err, errsz);
+}
+
+/* Write b to path and free it. */
+static int prefs_write_all(const char *path, struct UiBuf *b, char *err,
+                           size_t errsz)
+{
+    int rc = -1;
+    if (b->failed) snprintf(err, errsz, "out of memory updating prefs");
+    else rc = prefs_replace(path, fill_buf, b, err, errsz);
+    free(b->data);
+    return rc;
+}
+
 static int host_prefs_rewrite(const char *path, const char *key,
                               const char *value, int remove_key,
                               char *err, size_t errsz)
 {
+    char scratch[8];
+    if (!err || !errsz) {
+        err = scratch;
+        errsz = sizeof scratch;
+    }
     if (err && errsz) err[0] = '\0';
     if (!path || !*path) {
         if (err && errsz) snprintf(err, errsz, "empty host prefs path");
@@ -876,59 +1237,9 @@ static int host_prefs_rewrite(const char *path, const char *key,
         }
     }
 
-    char *src = NULL;
-    size_t src_len = 0;
-    errno = 0;
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        if (errno != ENOENT && errno != ENOTDIR) {
-            if (err && errsz)
-                snprintf(err, errsz, "cannot read prefs file '%s': %s",
-                         path, strerror(errno));
-            return -1;
-        }
-    } else {
-        size_t cap = 4096;
-        src = (char *)malloc(cap + 1);
-        if (!src) {
-            fclose(f);
-            if (err && errsz) snprintf(err, errsz, "out of memory reading prefs");
-            return -1;
-        }
-        for (;;) {
-            if (src_len + 4096 > cap) {
-                if (cap > (1u << 22)) {
-                    free(src);
-                    fclose(f);
-                    if (err && errsz) snprintf(err, errsz, "prefs file too large");
-                    return -1;
-                }
-                cap *= 2;
-                char *np = (char *)realloc(src, cap + 1);
-                if (!np) {
-                    free(src);
-                    fclose(f);
-                    if (err && errsz) snprintf(err, errsz, "out of memory reading prefs");
-                    return -1;
-                }
-                src = np;
-            }
-            size_t got = fread(src + src_len, 1, 4096, f);
-            src_len += got;
-            if (got < 4096) {
-                if (ferror(f)) {
-                    free(src);
-                    fclose(f);
-                    if (err && errsz)
-                        snprintf(err, errsz, "cannot read prefs file '%s'", path);
-                    return -1;
-                }
-                break;
-            }
-        }
-        fclose(f);
-        if (src) src[src_len] = '\0';
-    }
+    char *src;
+    size_t src_len;
+    if (prefs_read_all(path, &src, &src_len, err, errsz) != 0) return -1;
 
     struct UiBuf out = {0};
     int replaced = 0;
@@ -965,29 +1276,11 @@ static int host_prefs_rewrite(const char *path, const char *key,
         else out.failed = 1;
     }
     free(src);
-    if (out.failed || (out.len && !out.data)) {
+    if (remove_key && !replaced) {      /* nothing to change */
         free(out.data);
-        if (err && errsz) snprintf(err, errsz, "out of memory updating prefs");
-        return -1;
+        return 0;
     }
-    FILE *wf = fopen(path, "wb");
-    if (!wf) {
-        if (err && errsz)
-            snprintf(err, errsz, "cannot write prefs file '%s': %s",
-                     path, strerror(errno));
-        free(out.data);
-        return -1;
-    }
-    size_t wr = out.len ? fwrite(out.data, 1, out.len, wf) : 0;
-    int ok = (wr == out.len) && (fflush(wf) == 0);
-    if (fclose(wf) != 0) ok = 0;
-    free(out.data);
-    if (!ok) {
-        if (err && errsz)
-            snprintf(err, errsz, "cannot write prefs file '%s'", path);
-        return -1;
-    }
-    return 0;
+    return prefs_write_all(path, &out, err, errsz);
 }
 
 int host_prefs_update_file(const char *path, const char *key, const char *value,
@@ -1004,4 +1297,78 @@ int host_prefs_remove_key(const char *path, const char *key,
                           char *err, size_t errsz)
 {
     return host_prefs_rewrite(path, key, NULL, 1, err, errsz);
+}
+
+/* Would this line, newline included, stop a normal start? */
+static int prefs_line_bad(HostSettings *hs, const char *path, int lineno,
+                          const char *line, size_t len)
+{
+    char buf[PREFS_LINE_MAX];
+    int before = hs->prefs_problems;
+    if (len >= sizeof buf || (len == sizeof buf - 1 && line[len - 1] != '\n'))
+        return 1;
+    memcpy(buf, line, len);
+    buf[len] = '\0';
+    memset(hs->prefs, 0, sizeof hs->prefs);
+    (void)prefs_line(hs, path, lineno, buf);
+    if (hs->prefs_problems != before) return 1;
+    /* Boot also stops at a missing or broken keymap file and the like.  The
+     * game files are the exception: safe mode runs with them. */
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = &g_settings[id];
+        char why[256];
+        if (hs->prefs[id].source && s->type == HOST_TYPE_PATH && s->validate &&
+            !(s->flags & HOST_SET_SAFE_KEEP))
+            return s->validate(hs->prefs[id].text, why, sizeof why) != 0;
+    }
+    return 0;
+}
+
+int host_prefs_repair(const char *path, char *err, size_t errsz)
+{
+    static const char NOTE[] = "# disabled by safe mode: ";
+    char *src;
+    size_t len;
+    int fixed = 0, lineno = 0;
+    struct UiBuf out = {0};
+    if (!path || !*path) return 0;      /* no file in use */
+    if (prefs_read_all(path, &src, &len, err, errsz) != 0) return -1;
+    HostSettings *hs = (HostSettings *)calloc(1, sizeof *hs);
+    if (!hs) {
+        free(src);
+        snprintf(err, errsz, "out of memory updating prefs");
+        return -1;
+    }
+    hs->safe_mode = 1;
+    hs->prefs_problems = 1;     /* not the first problem: print nothing */
+    for (size_t at = 0; at < len; ) {
+        const char *line = src + at;
+        const char *nl = (const char *)memchr(line, '\n', len - at);
+        size_t n = nl ? (size_t)(nl - line) + 1 : len - at;
+        at += n;
+        if (!prefs_line_bad(hs, path, ++lineno, line, n)) {
+            uibuf_append(&out, line, n);
+            continue;
+        }
+        fixed++;
+        if (lineno == 1 && n >= 3 && !memcmp(line, "\xEF\xBB\xBF", 3)) {
+            uibuf_append(&out, line, 3);
+            line += 3;
+            n -= 3;
+        }
+        /* Keep it readable, and short enough to be a valid comment. */
+        uibuf_append(&out, NOTE, sizeof NOTE - 1);
+        for (size_t k = 0; k < n && k < 900 && line[k] != '\r' && line[k] != '\n'; k++)
+            uibuf_append(&out, (unsigned char)line[k] < ' ' ? " " : line + k, 1);
+        uibuf_append(&out, "\n", 1);
+    }
+    free(hs);
+    free(src);
+    if (!fixed) {
+        int failed = out.failed;
+        free(out.data);
+        if (failed) snprintf(err, errsz, "out of memory updating prefs");
+        return failed ? -1 : 0;
+    }
+    return prefs_write_all(path, &out, err, errsz) == 0 ? fixed : -1;
 }
