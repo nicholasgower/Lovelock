@@ -3197,6 +3197,10 @@ static HostBinding sdl_binding(const SDL_Keysym *k)
         code = host_key_f((int)(k->sym - SDLK_F1) + 1);
     else if (k->sym >= SDLK_F13 && k->sym <= SDLK_F24)
         code = host_key_f((int)(k->sym - SDLK_F13) + 13);
+    else if (k->sym == SDLK_ESCAPE)     /* Esc and Caps Lock may be swapped */
+        code = HOST_KEY_ESC;
+    else if (k->sym == SDLK_CAPSLOCK)
+        code = HOST_KEY_CAPS;
     unsigned mods = sdl_host_ui_mods(k->mod & ~KMOD_MODE);
     if ((SDL_GetModState() & KMOD_ALT) || g_sdl_alt_down)
         mods |= HOST_UI_MOD_ALT;

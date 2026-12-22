@@ -49,6 +49,7 @@ typedef struct HostBinding {
 #define HOST_KEY_EXT    0x100u
 #define HOST_KEY_ESC    0x01u
 #define HOST_KEY_ENTER  0x1Cu
+#define HOST_KEY_CAPS   0x3Au
 #define HOST_KEY_F9     0x43u
 #define HOST_KEY_PAUSE  (HOST_KEY_EXT | 0x46u)
 

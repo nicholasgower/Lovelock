@@ -139,7 +139,7 @@ static int key_is_modifier(uint16_t code)
 {
     unsigned low = code & 0xFF;
     return low == 0x2A || low == 0x36 || low == 0x1D || low == 0x38 ||
-           code == 0x3A || low == 0x45 || code == 0x46 ||
+           code == HOST_KEY_CAPS || low == 0x45 || code == 0x46 ||
            code == (EXT | 0x37) || code == (EXT | 0x5B) || code == (EXT | 0x5C);
 }
 
