@@ -1,4 +1,4 @@
-/*
+﻿/*
  * runtime16.h - host runtime surface for the lifted SimEarth DOS code.
  *
  * The lifted C calls these helpers for software interrupts, x86 port I/O,
@@ -99,6 +99,11 @@ void video_get_native_size(int *w, int *h);
 void runtime_set_virtual_resolution(int w, int h);
 void runtime_get_virtual_resolution(int *w, int *h);
 void runtime_apply_virtual_resolution(CPU *cpu);
+void video_read_indices(CPU *cpu, uint8_t *out);
+void video_write_index(CPU *cpu, int x, int y, uint8_t v);
+/* Nonzero while a live window drag is repainting: the host keeps showing the
+ * last complete frame instead of presenting a half-drawn one. */
+int  runtime_present_held(void);
 void audio_init(void);
 void audio_shutdown(void);
 void audio_set_speaker(int on, unsigned freq);

@@ -697,6 +697,66 @@ static uint8_t compose_pixel(CPU *cpu, int x, int y)
     }
 }
 
+/* Copy the whole visible frame as colour indices (g_width * g_height bytes). */
+void video_read_indices(CPU *cpu, uint8_t *out)
+{
+    for (int y = 0; y < g_height; y++)
+        for (int x = 0; x < g_width; x++)
+            *out++ = compose_pixel(cpu, x, y);
+}
+
+static void put_bits(CPU *cpu, uint32_t off, int shift, int bits, uint8_t v)
+{
+    uint8_t mask = (uint8_t)(((1u << bits) - 1u) << shift);
+    if (off < MEM_SIZE)
+        cpu->mem[off] = (uint8_t)((cpu->mem[off] & ~mask) | ((v << shift) & mask));
+}
+
+/* Store one colour index straight into the framebuffer: the inverse of
+ * compose_pixel().  Leaves the emulated latches and registers untouched. */
+void video_write_index(CPU *cpu, int x, int y, uint8_t v)
+{
+    if (x < 0 || y < 0 || x >= g_width || y >= g_height) return;
+    uint32_t bank4 = ((uint32_t)(y & 3) << 13);
+    uint32_t bank2 = (y & 1) ? 0x2000u : 0u;
+    switch (g_kind) {
+        case VID_TEXT:
+            return;
+        case VID_VGA13:
+        case VID_LINEAR:
+            cpu->mem[VGA_BASE + (size_t)y * (size_t)g_stride + (size_t)x] = v;
+            return;
+        case VID_TANDY:
+            put_bits(cpu, 0xB8000u + bank4 + (uint32_t)(y >> 2) * 160u +
+                     (uint32_t)(x >> 1), (x & 1) ? 0 : 4, 4, v);
+            return;
+        case VID_HERCULES:
+            put_bits(cpu, 0xB0000u + bank4 + (uint32_t)(y >> 2) * 90u +
+                     (uint32_t)(x >> 3), 7 - (x & 7), 1, v);
+            return;
+        case VID_CGA4:
+            put_bits(cpu, 0xB8000u + bank2 + (uint32_t)(y >> 1) * 80u +
+                     (uint32_t)(x >> 2), 6 - 2 * (x & 3), 2, v);
+            return;
+        case VID_CGA6:
+            put_bits(cpu, 0xB8000u + bank2 + (uint32_t)(y >> 1) * 80u +
+                     (uint32_t)(x >> 3), 7 - (x & 7), 1, v);
+            return;
+        case VID_PLANAR:
+        default: {
+            unsigned row = g_crtc[0x13] ? (unsigned)g_crtc[0x13] * 2 : (unsigned)g_stride;
+            unsigned start = ((unsigned)g_crtc[0x0C] << 8) | g_crtc[0x0D];
+            uint32_t off = (start + (uint32_t)y * row + (uint32_t)(x >> 3)) & 0xFFFF;
+            uint8_t bit = (uint8_t)(0x80 >> (x & 7));
+            for (int p = 0; p < 4; p++) {
+                if (v & (1u << p)) g_plane[p][off] |= bit;
+                else g_plane[p][off] &= (uint8_t)~bit;
+            }
+            return;
+        }
+    }
+}
+
 int video_write_bmp(const char *path, const uint8_t *pixels_rgb, int w, int h)
 {
     int pad = (4 - (w * 3) % 4) % 4;

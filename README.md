@@ -275,10 +275,10 @@ Headless clean exits write `work/exit.bmp`.
   to `work/screenshot_NNN.bmp` using the existing framebuffer snapshot path.
   The guest hotkey table uses F1/arrows/space/letters (not F11/F12), and the
   game's own File -> Snapshot PCX menu is unchanged.
-- **Ultra Fast speed:** the Speed menu lists speed options fastest-first and
-  adds `Ultra Fast` at the top, above Fast, advancing the simulation at twice
-  Fast's rate (1.5 vs 3 timer ticks per simulation step) without changing
-  guest audio/input timing.
+- **Extra speeds:** the Speed menu lists options fastest-first and adds two
+  above Fast.  `Uncapped` runs the simulation as fast as the host allows, and
+  `Ultra Fast` runs it at twice Fast's rate (1.5 vs 3 timer ticks per step).
+  Neither changes guest audio/input timing.
 - **Focus loss:** losing window focus releases held guest mouse buttons and
   sends synthetic key-break edges for held host keys so input never sticks.
   Optional `--enhance mute-focus` also mutes host audio while unfocused and
@@ -293,6 +293,7 @@ Headless clean exits write `work/exit.bmp`.
 |----------------------|---------|
 | `SIMEARTH_DIR` / `--game-dir` | directory containing `SIMEARTH.EXE` and resource/overlay files (`--exe` overrides EXE path); filenames are matched case-insensitively |
 | `--data-dir DIR` / `RECOMPLAUNCHER_DATA` | writable data root: cwd switches there before boot, prefs default to `DIR/host.ini`, `work/` and `DIR/logs/lovelock.log` live there; CLI `--data-dir` overrides the env var |
+| `SIMEARTH_WINDOW_DRAG` | `outline` restores the original outline-only window dragging (default: the whole window follows the pointer; see `docs/QOL.md`) |
 | `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 0 = wait for window close) |
 | `SIMEARTH_HEADLESS` | set to 1 to disable the interactive window and run console/BMP only |
 | `SIMEARTH_AUDIO` | with `SIMEARTH_HEADLESS=1`, still initialize audio (`SDL_AUDIODRIVER=dummy` in tests) |
@@ -331,7 +332,7 @@ Quick automated checks:
 ```powershell
 py -3.14 tools\check_symbols.py       # validate curated catalog + emitted metadata against src/recomp/gen (after lift)
 py -3.14 tools\check_symbols.py --selftest   # game-free positive/negative metadata drift checks
-py -3.14 tools\check_docs.py                # game-free docs/test-count drift checks (+ --selftest)
+py -3.14 tools\check_docs.py                # game-free docs drift checks (+ --selftest)
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
@@ -341,7 +342,7 @@ py -3.14 tools\real_mouse_smoke.py                  # Windows interactive deskto
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2 (5 scenarios)
 py -3.14 tools\mode_window_smoke.py                 # interactive E/V/e/M/m/H modes, Win32/SDL2
 py -3.14 tools\mode_window_smoke.py --only T,2      # opt-in Tandy/mode-13h interactive smoke (Win32)
-py -3.14 tools\playtest.py            # 38 scenarios, parallel by default (~100 s at --jobs 8)
+py -3.14 tools\playtest.py            # all scenarios, parallel by default
 py -3.14 tools\playtest.py --jobs 1   # sequential
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
@@ -379,9 +380,8 @@ marks safe hook points versus internal helpers.  `tools/check_symbols.py`
 validates catalog entries against generated dispatch/prototypes and the lift
 report, verifies emitted IDs/addresses/modules/sizes and runtime-referenced
 symbols resolve, and its `--selftest` covers stale catalog/generated output
-and missing-gen negatives plus save-format/doc-reference drift cases (114
-functions = 70 resident + 44 overlay, 79 data/global entries, 22 host hook
-symbols, 11 modules, 193 emitted symbols; 24 selftest cases).  Guest ABI and
+and missing-gen negatives plus save-format/doc-reference drift cases.  Current
+catalog counts are in `docs/STATUS.md`.  Guest ABI and
 save-format contracts, including the verified `.pla` planet parameter block,
 derived mirrors, 128x64/64x32 grid geometry, map-layer selector, status
 counters/PRNG state and save/load/snapshot function entries, are in
@@ -460,8 +460,8 @@ artifact contents, the release checklist and hosted-CI limitations are in
   EGA mode 10h (640x350, 16-colour planar), installs INT 08/09/24/33 vectors
   and the mouse function `0Ch` event handler, loads overlays, and displays the
   title and planet/map interface.
-- Latest lift: 1,565 functions (1,254 resident + 311 overlay), 21 chunks,
-  0 lift errors, 3 unresolved dynamic far stubs never hit on tested paths.
+- Current lift, catalog and test counts:
+  [docs/STATUS.md](docs/STATUS.md#current-numbers).
 - Full details: [docs/ANATOMY.md](docs/ANATOMY.md),
   [docs/LIFT.md](docs/LIFT.md), [docs/TESTING.md](docs/TESTING.md),
   [docs/PLAYTEST.md](docs/PLAYTEST.md),
@@ -472,6 +472,12 @@ artifact contents, the release checklist and hosted-CI limitations are in
   [docs/RECON.md](docs/RECON.md), [docs/ROADMAP.md](docs/ROADMAP.md) and
   [docs/STATUS.md](docs/STATUS.md).
 
+## Contributing a feature
+
+Start with [docs/ADDING_FEATURES.md](docs/ADDING_FEATURES.md).  It shows which
+layer to use, which files to edit, which shipped feature to copy and which tests
+to add.
+
 ## Layout
 
 ```
@@ -479,6 +485,8 @@ Lovelock/
   README.md, AGENTS.md, LICENSE, NOTICE, CHANGELOG.md, recomplauncher.json
   CMakeLists.txt           host build (MSVC/CMake + generated lift sources)
   docs/
+    ADDING_FEATURES.md     how to add a feature: layers, recipes, tests (start here)
+    GUEST_UI.md            guest windows, objects, events and menu commands
     ANATOMY.md             loader/memory/startup/overlay/INT/port map
     LIFT.md                lift driver, bugs fixed, dispatch-miss workflow
     DEBUGGING.md           dispatch-miss/root-cause vs corruption diagnostics
@@ -506,7 +514,7 @@ Lovelock/
     lift_simearth.py       project lift driver -> src/recomp/gen (gitignored)
     symbol_metadata.py     emit/validate curated catalog metadata -> recomp_symbols.h/.c
     check_symbols.py       validate catalog + emitted metadata against generated lift output (+ --selftest drift cases)
-    check_docs.py          lightweight current-state docs/test-count drift checks (+ --selftest)
+    check_docs.py          docs drift: STATUS numbers, versions, links, uncatalogued guest hooks (+ --selftest)
     check_recomplauncher.py validate recomplauncher.json against the launcher schema
     builder_test.py        end-to-end setup/play bootstrap test (lowercase game dump, rebuild, headless play)
     builder_gui_test.py    headless graphical builder UI/build/Play checks (game-free + real game staged)
@@ -515,7 +523,7 @@ Lovelock/
     host_ui_test.py        F9 settings overlay/prefs/restart headless C selftest + boot checks (docs/OVERLAY.md)
     enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
     save_backup_test.py    automatic cwd .pla backup-before-overwrite checks
-    playtest.py            38-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
+    playtest.py            parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         headless dosbox-automation reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR + offline synth test suite

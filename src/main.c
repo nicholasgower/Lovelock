@@ -1579,6 +1579,7 @@ static int ui_display_refresh_hz(void)
  * resynchronises instead of bursting catch-up presents. */
 static int ui_present_due(void)
 {
+    if (runtime_present_held()) return 0;
     unsigned long long now = host_us();
     unsigned long long period = 1000000ULL / (unsigned long long)ui_display_refresh_hz();
     if (period < 1000ULL) period = 1000ULL;

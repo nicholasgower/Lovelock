@@ -474,10 +474,10 @@ and returns the guest DOS exit code as process status.
   CRT stack-overflow path (`fn_24531`, "R6000 - stack overflow").  If host code
   manually pushes a large frame for a lifted call, honor the same check or
   leave stack headroom.
-- `RECOMP_TICK(cpu)` is emitted on loop back-edges by the lifter, but this host
-  does not define `RECOMP_IRQ`; in the current build `RECOMP_TICK` expands to
-  a no-op.  Polling therefore happens at lifted-function entries (`recomp_enter`),
-  software interrupts and blocking keyboard waits, not on every loop iteration.
+- `RECOMP_TICK(cpu)` is emitted on loop back-edges by the lifter.  All official
+  builds define `RECOMP_IRQ`, so it counts down a budget (default 8192) and then
+  polls through `recomp_tick`.  Polling also happens at lifted-function entries
+  (`recomp_enter`), software interrupts and blocking keyboard waits.
 
 ### Direct/interrupt dispatch
 
@@ -494,9 +494,8 @@ and returns the guest DOS exit code as process status.
 
 `dispatch_near()`/`dispatch_far()` wrap `recomp_dispatch()` and, if the target
 is unresolved, simulate an immediate return by adding 2/4 to `cpu->sp`.  The
-current lift has six unresolved dynamic stubs (five far: `far_048D_097C`,
-`far_0E08_0006`, `far_237D_0124`, `far_2444_1D40`, `far_2AD2_0000`; one near:
-`resn_0027E9`) that are never hit on tested paths; any newly reached
+current lift has three unresolved dynamic stubs (two far, one near; listed under
+`stubs:` in `analysis/lift_report.txt`) that are never hit on tested paths; any newly reached
 target is logged to `work/dispatch_misses.txt` and promoted through
 `analysis/lift_misses.txt` (see `docs/LIFT.md`).  A dispatch depth cap of 400
 protects against runaway recursion; `recomp_enter` also maintains a trace ring
@@ -618,7 +617,7 @@ Unknown INT 21h functions log once under trace and return success/no-op.
 
 | Area | API / mechanism | Notes |
 |------|-----------------|-------|
-| Function entry/checkpoint | `recomp_enter(const char *fn)` in `runtime16.c` (compiled under `RECOMP_TRACE`) | Called at the top of every lifted function.  Currently pumps `platform_ui_poll`, `timer_irq_poll`, `mouse_poll_callbacks`, `keyboard_irq_poll`, performs `copyprotect_autofill` for `fn_261CC`, and records the trace ring.  This is the de-facto function-boundary hook today. |
+| Function entry/checkpoint | `recomp_enter(const char *fn)` in `runtime16.c` (compiled under `RECOMP_TRACE`) | Called at the top of every lifted function.  Currently pumps `platform_ui_poll`, `timer_irq_poll`, `mouse_poll_callbacks`, `keyboard_irq_poll`, runs the built-in guest hooks (sticky menu clicks, copy-protection autofill, stack-safe scan, native file dialogs, speed menu) and then enhancement hooks, and records the trace ring.  See [ADDING_FEATURES.md](ADDING_FEATURES.md) for the order.  This is the de-facto function-boundary hook today. |
 | Image/resource load | `sim_load_image`, `sim_validate_resources`, `sim_runtime_set_game_dir` | Host setup before guest entry; validates MZ/OVL/DAT/NDX and config bounds. |
 | DOS/BIOS/mouse | `int_handler`, `dos_int21`, `bios_int10`, `bios_int16`, `mouse_int33` | Interrupt service boundary; return values live in `CPU` registers/flags. |
 | Built-ins/indirect code | `runtime_dispatch_builtin`, `recomp_dispatch`, `dispatch_near`, `dispatch_far` | Vector/function dispatch and miss accounting. |
@@ -690,7 +689,7 @@ unchanged.
 - `cpu->ip` is not maintained per instruction; there is no instruction-level
   single-step/debugger or breakpoint surface in the public runtime.
 - Dispatch can still miss on untested paths (three unresolved dynamic stubs at
-  this baseline: three far and one near); new targets require the
+  this baseline: two far and one near); new targets require the
   lift-promotion workflow.  `recomp_dispatch` caps nesting at depth 400.
 - The CPU and runtime are single-threaded (audio has a separate callback/thread
   consuming events); hooks must not race `g_cpu`/`cpu->mem` from another thread.

@@ -7,6 +7,8 @@ existing host hook points; the named hooks and pilot features are implemented
 in `src/recomp/enhancements.c/.h` (see [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 This document itself does **not** change runtime behavior or generated code.
 
+To add a feature, start with [ADDING_FEATURES.md](ADDING_FEATURES.md).
+
 Related docs: [ANATOMY.md](ANATOMY.md) (memory layout, startup, overlay format,
 interrupt/port surface), [LIFT.md](LIFT.md) (lift driver, dispatch misses,
 computed-ret), [DEBUGGING.md](DEBUGGING.md) (dispatch-miss/stack-corruption
@@ -24,7 +26,7 @@ Validate the catalog against a fresh lift with:
 py -3.14 tools/lift_simearth.py
 py -3.14 tools/check_symbols.py
 py -3.14 tools/check_symbols.py --selftest   # game-free positive/negative drift cases
-py -3.14 tools/check_docs.py                 # current-state docs/test-count drift checks (+ --selftest)
+py -3.14 tools/check_docs.py                 # docs drift checks (+ --selftest)
 ```
 
 `analysis/semantic_symbols.toml` is hand-curated.  The older auto-generated
@@ -185,6 +187,7 @@ exercised by normal runs because host PSP command tail is empty.
 | `ivt_int08_vector` | data | `0000:0020` / `0x20` dword | Virtual IVT vector 8 (timer IRQ) | data |
 | `ivt_int09_vector` | data | `0000:0024` / `0x24` dword | Virtual IVT vector 9 (keyboard IRQ) | data |
 | `bda_tick_count` | data | `0040:046C` / `0x86C` dword | BIOS tick count updated by host tick source | data |
+| `crt_sprintf` | `fn_25F0A` | `2444:1ACA` / `0x25F0A` | Microsoft C sprintf for far strings. | `safe_hook` |
 
 **Host DOS/INT/port boundaries** (`runtime16.c`, all `safe_hook`):
 `recomp_enter`, `runtime_dispatch_builtin`, `int_handler`, `dos_int21_impl`,
@@ -205,6 +208,11 @@ covered in [TESTING.md](TESTING.md).
 | `video_gr_mono_2b24a` | `ovl01_2B24A` | GR.OVL 1, `0x2B24A` | Mono/Hercules draw wrapper | `observe_only` |
 | `video_gr_mono_2b4b2` | `ovl01_2B4B2` | GR.OVL 1, `0x2B4B2` | Mono/Hercules draw wrapper | `observe_only` |
 | `video_gr_tandy_driver` | `ovl03_2AD20` | GR.OVL 3, `2AD2:0000` / `0x2AD20` | Tandy mode 09h driver/row table (`tdygaIA`) | `observe_only` |
+| `globe_point_list_refresh` | `fn_048DC` | `048D:000C` / `0x048DC` | Rebuild the cached globe point list for the globe window rectangle, and update the related flag at DGROUP:8541. | `safe_hook` |
+| `globe_point_list_build` | `fn_0E38E` | `0E08:030E` / `0x0E38E` | Create rtglobe.dat, the cached list of globe plane offsets, unless its file handle at DGROUP:1E92 is already set. | `observe_only` |
+| `video_graphics_init` | `fn_17AC8` | `17AC:0008` / `0x17AC8` | Select the display driver and set the screen clip rectangle DGROUP:9C6A..9C70 from the canvas size. | `observe_only` |
+| `video_gr_tile_draw` | `ovl00_2B3C1` | GR.OVL 0, `2AD2:06A1` / `0x2B3C1` | Draw a 16x16 tile from the off-screen cache, clipped to the rectangle list at DGROUP:9C7A. | `observe_only` |
+| `video_gr_cache_write` | `ovl00_2C1D7` | GR.OVL 0, `2AD2:14B7` / `0x2C1D7` | Copy planar image data into the off-screen cache in EGA memory. | `observe_only` |
 | `video_map_default_2d490` | `ovl11_2D490` | MAP.OVL 11, `2D49:0000` / `0x2D490` | Default EGA mode-10 MAP driver entry | `observe_only` |
 | `video_map_default_2d583` | `ovl11_2D583` | MAP.OVL 11, `0x2D583` | Default EGA driver helper/tail target | `observe_only` |
 | `video_map_default_2d6fc` | `ovl11_2D6FC` | MAP.OVL 11, `0x2D6FC` | Default EGA driver companion target | `observe_only` |
@@ -248,6 +256,11 @@ embedded/blank placeholders, not authentic artwork), not full playthroughs.
 | `bda_keyboard_ring_buffer` | data | `0040:001E` / `0x41E` 0x20 | 16-word BDA key ring | data |
 | `bda_kbd_ring_bounds` | data | `0040:0080` / `0x480` 4 | Ring start/end offsets (0x1E/0x3E) | data |
 | `bda_shift_flags` | data | `0040:0417` / `0x817` byte | Shift/modifier flags updated by built-in old INT 09h | data |
+| `mouse_cursor_show` | `fn_16B08` | `1692:01E8` / `0x16B08` | Draw the software mouse cursor and increment the visible count at DGROUP:8571 when it was zero. | `safe_hook` |
+| `mouse_cursor_hide` | `fn_16BC5` | `1692:02A5` / `0x16BC5` | Undraw the software mouse cursor and decrement the visible count at DGROUP:8571; does nothing when it is already hidden. | `safe_hook` |
+| `mouse_driver_init` | `fn_16A7A` | `1692:015A` / `0x16A7A` | Reset the INT 33h driver and set its range to the canvas width and height (DGROUP:7FAA/7FAC) minus 4. | `observe_only` |
+| `kbd_key_available` | `fn_1A28C` | `1A25:003C` / `0x1A28C` | Check for a waiting key through INT 16h AH=01h (or a pushed-back key at DGROUP:9BF8) without removing it. | `observe_only` |
+| `kbd_drain` | `fn_1AF6E` | `1A60:096E` / `0x1AF6E` | Read and discard keys until kbd_key_available returns 0. | `observe_only` |
 
 **Host input hooks** (`runtime16.c`, all `safe_hook`): `bios_int16_impl`,
 `mouse_int33_impl`, `mouse_poll_callbacks`, `keyboard_irq_poll`.  Host
@@ -308,6 +321,46 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_right_panel_button_2bd45` | `ovl00_2BD45` | GR.OVL 0, `0x2BD45` | Right-panel button handler | `observe_only` |
 | `ui_quit_command` | `fn_24ED8` | `2444:0A98` / `0x24ED8` | File → Quit wrapper (`AX=1` → `fn_24EE0` cleanup/exit) | `safe_hook` |
 | `ui_dialog_cleanup_arm` | `fn_24A26` | `2444:05E6` / `0x24A26` | Dialog cleanup arm reached in UI scripts | `internal_helper` |
+| `ui_event_loop` | `fn_04CA4` | `048D:03D4` / `0x04CA4` | Take queued UI events and dispatch them by the high byte of the target word to a window handler, ui_menu_command or ui_menu_title_click; then handle held arrow keys, edge scrolling, keys and per-window animation timers. | `observe_only` |
+| `ui_menu_command` | `fn_0BBB5` | `0BA9:0125` / `0x0BBB5` | Run a menu command through the jump table at 0BA9:0152. | `safe_hook` |
+| `ui_menu_marks_refresh` | `fn_0BA90` | `0BA9:0000` / `0x0BA90` | Rewrite the check marks for the Options, Speed and DataSound menus from the current settings. | `observe_only` |
+| `ui_menu_mark_set` | `fn_0CDC8` | `0BA9:1338` / `0x0CDC8` | Write the mark byte to the first character of the item string for a command. | `safe_hook` |
+| `ui_menu_mark_set_bool` | `fn_0C867` | `0BA9:0DD7` / `0x0C867` | Same as ui_menu_mark_set, with a boolean converted to 0x10 or 0x20. | `safe_hook` |
+| `ui_menu_title_click` | `fn_0CF97` | `0BA9:1507` / `0x0CF97` | Highlight a menu title, run ui_menu_track, and move between titles with the left and right arrow keys. | `observe_only` |
+| `ui_menu_track` | `fn_0D0F3` | `0BA9:1663` / `0x0D0F3` | Draw a drop-down list, track mouse and keys until a choice, restore the screen and post 0xFD00 + command. | `observe_only` |
+| `ui_event_post` | `fn_16CC7` | `1692:03A7` / `0x16CC7` | Append an event to the UI queue through fn_16D23, which adds shift state and time.  Dropped if the queue is full. | `safe_hook` |
+| `ui_events_pump` | `fn_1E2E9` | `1D56:0D89` / `0x1E2E9` | Move events from the queue to ui_current_event, add double-click bits and let ui_window_event_filter consume window-management events. | `observe_only` |
+| `ui_event_take` | `fn_1E40D` | `1D56:0EAD` / `0x1E40D` | Copy ui_current_event to the caller and clear the waiting flag. | `observe_only` |
+| `ui_window_event_filter` | `fn_1DBB2` | `1D56:0652` / `0x1DBB2` | Handle raise, close, move, resize, zoom, scrollbars, text selection, toggles and radio groups for ui_current_event. | `observe_only` |
+| `ui_object_ptr` | `fn_1B268` | `1B26:0008` / `0x1B268` | Look up an object record through ui_window_table and the window's offset list. | `safe_hook` |
+| `ui_window_open` | `fn_1B82E` | `1B26:05CE` / `0x1B82E` | Lay out a window, put it on top of ui_window_stack and draw it; bring it to front if already open. | `safe_hook` |
+| `ui_desktop_repaint` | `fn_05258` | `048D:0988` / `0x05258` | Repaint every window inside the screen clip rectangle at DGROUP:9C6A. | `safe_hook` |
+| `ui_clip_regions_rebuild` | `fn_1989A` | `194B:03EA` / `0x1989A` | Rebuild the visible clip rectangles of every open window from the window stack at DGROUP:992C. | `safe_hook` |
+| `ui_window_layout` | `fn_1B331` | `1B26:00D1` / `0x1B331` | Resolve the anchors of every object in a window into screen rectangles. | `safe_hook` |
+| `ui_object_rect_get` | `fn_1C09B` | `1B26:0E3B` / `0x1C09B` | Copy the resolved screen rectangle of a window object to the caller. | `safe_hook` |
+| `ui_window_close` | `fn_1B9B4` | `1B26:0754` / `0x1B9B4` | Close an open window, remove it from ui_window_stack and redraw the windows below it. | `safe_hook` |
+| `ui_window_to_front` | `fn_1BC1F` | `1B26:09BF` / `0x1BC1F` | Bring a window to the front, opening it if needed, and redraw the parts that were covered. | `safe_hook` |
+| `ui_window_to_back` | `fn_1BDA0` | `1B26:0B40` / `0x1BDA0` | Send a window to the bottom of ui_window_stack and redraw its area. | `observe_only` |
+| `ui_window_draw` | `fn_1B6EE` | `1B26:048E` / `0x1B6EE` | Draw every visible object of a window, then the frame boxes, then its draw callback. | `observe_only` |
+| `ui_object_draw` | `fn_1CBBF` | `1C63:058F` / `0x1CBBF` | Draw one object according to its type byte at +0x21 (0..8). | `observe_only` |
+| `ui_text_max_line` | `fn_1EA87` | `1E46:0627` / `0x1EA87` | Return the largest valid first line of a text pane, or 0xFFFF when all lines fit. | `safe_hook` |
+| `ui_text_set_line` | `fn_1E6E3` | `1E46:0283` / `0x1E6E3` | Set a text pane's first visible line, redraw it and update linked scrollbars. | `observe_only` |
+| `ui_scrollbar_set_line` | `fn_1ED68` | `1ECC:00A8` / `0x1ED68` | Clamp and store a scrollbar position, redraw the thumb and scroll the linked text pane. | `safe_hook` |
+| `ui_events_flush` | `fn_0D80E` | `0BA9:1D7E` / `0x0D80E` | Take and discard queued UI events until the queue is empty. | `observe_only` |
+| `ui_window_set_rect` | `fn_1BE62` | `1B26:0C02` / `0x1BE62` | Apply a new rectangle to the top window, lay it out again, call the move or resize callback and repaint what changed. | `safe_hook` |
+| `ui_outline_draw` | `fn_1C858` | `1C63:0228` / `0x1C858` | XOR a rectangle outline as four lines through the far pointer at DGROUP:CF7C; a second call erases it. | `safe_hook` |
+| `ui_drag_track` | `fn_1D564` | `1D56:0004` / `0x1D564` | Track the pointer while the button is held, snapping and limiting the delta and moving an outline. | `observe_only` |
+| `ui_hover_update` | `fn_1D950` | `1D56:03F0` / `0x1D950` | Find the object of the top window under the pointer and pass its index to fn_1D8EC, which highlights it. | `observe_only` |
+| `ui_menu_root_ptr` | data | `5169:A394` / `0x5BA24` dword far ptr | Far pointer to the loaded menu root (titles, then seven item lists). | data |
+| `ui_open_menu_index` | data | `5169:A3DA` / `0x5BA6A` word | Index of the open menu title, or 0xFFFF. | data |
+| `ui_window_table` | data | `4B2D:0800` / `0x4BAD0` table | 35 window records, stride 0x1D. | data |
+| `ui_window_stack` | data | `5169:992C` / `0x5AFBC` word array | Open window ids, topmost first, ended by 0x8000. | data |
+| `ui_current_event` | data | `4B2D:0C47` / `0x4BF17` structure | Current UI event (buttons, position, target word). | data |
+| `ui_event_queue_count` | data | `5169:A320` / `0x5B9B0` word | Number of queued UI events. | data |
+| `ui_line_height` | data | `5169:7FD4` / `0x59664` byte | Text line height in pixels (14 in Mode E). | data |
+| `ui_screen_size` | data | `5169:7FAA` / `0x5963A` word pair | Screen width and height in pixels (640, 350 in Mode E). | data |
+
+Window, object, event and menu layouts are in [GUEST_UI.md](GUEST_UI.md).
 
 Copy-protection runtime hook lives in `runtime16.c`:
 `copyprotect_autofill` is called from `recomp_enter` when entering
@@ -342,6 +395,7 @@ intro and menus are verified in [PLAYTEST.md](PLAYTEST.md) and
 | `dos_find_dta_wrapper` | `fn_26676` | `2444:2236` / `0x26676` | Find-first/next + DTA wrapper for `.PLA` listing | `observe_only` |
 | `cli_retf_helper`, `sti_retf_helper` | `fn_266B4` / `fn_266B6` | `2444:2274/2276` | Critical-section helpers promoted on snapshot path | `internal_helper` |
 | `port_out16_helper` | `fn_26756` | `2444:2316` / `0x26756` | Port-output helper promoted on snapshot path | `internal_helper` |
+| `crt_close` | `fn_25426` | `2444:0FE6` / `0x25426` | Microsoft C close: INT 21h AH=3Eh, then clear the handle flags. | `safe_hook` |
 
 **Verified save/snapshot contract** (`[save_format]` in catalog):
 
@@ -389,6 +443,15 @@ scalar/flag chunks (catalog `[[open_questions]]` `save_chunk_field_semantics`).
 | `game_timer_enable_flag` | data | `1692:0126` / `0x16A46` byte | Bit0 gates `0127/0129` increment | data |
 | `game_timer_tick_lo`, `game_timer_tick_hi` | data | `1692:0127` / `0129` words | Gated tick counter pair | data |
 | `game_timer_reentrancy` | data | `1692:0136` / `0x16A56` byte | Alternate-stack/reentrancy guard | data |
+| `main_loop` | `fn_0D850` | `0D85:0000` / `0x0D850` | Main loop: when a planet is running and not paused, run one simulation step (fn_0D93F), then call ui_event_loop until elapsed_ticks_due reports the next step. | `observe_only` |
+| `elapsed_ticks_due` | `fn_1AF13` | `1A60:0913` / `0x1AF13` | Return 1 and store the current game timer in *saved when at least delay ticks have passed (or the timer went backwards); otherwise return 0. | `safe_hook` |
+| `sim_periodic_step` | `ovl27_2F5D0` | `2F5D:0000` / `0x2F5D0` | Run the SIM.OVL periodic update helpers, using step mod 16 and the activity table at DGROUP:00AE to pick which layer scans run. | `observe_only` |
+| `sim_cell_chain_scan` | `ovl27_2FA98` | `2F5D:04C8` / `0x2FA98` | Clear bit 3 of the 128x64 word grid at 3B2D:76E1, then start sim_cell_chain_step on each active unvisited cell. | `observe_only` |
+| `sim_cell_chain_step` | `ovl27_2FE6E` | `2F5D:089E` / `0x2FE6E` | Mark a cell, follow one neighbor direction recursively, and merge low-5-bit elevations in the primary grid on unwind. | `safe_hook` |
+| `speed_mode` | data | `5169:0D32` / `0x523C2` word | Speed: 0 Fast, 1 Moderate, 2 Slow, 3 Pause; the host adds 4 Ultra Fast and 5 Uncapped. | data |
+| `sim_pause_flag` | data | `5169:0D23` / `0x523B3` byte | 1 while paused; main_loop skips simulation steps. | data |
+| `speed_delay_table` | data | `5169:1C72` / `0x53302` word array | Game timer ticks per simulation step, indexed by speed_mode: 3, 20, 50, 80, 200. | data |
+| `relative_date_flag` | data | `5169:1B54` / `0x531E4` byte | 1 for Relative Date, 0 for Absolute Date. | data |
 
 **Host simulation/timer hook:** `timer_irq_poll` (`runtime16.c`, `safe_hook`)
 dispatches guest INT 08h at 18.2 Hz from `recomp_enter`, guarded by
@@ -445,7 +508,7 @@ report; details in [MENU_SPEED.md](MENU_SPEED.md)).
 civilization update functions), exact scenario-arm-to-scenario mapping, and
 much of the in-memory planet/UI state layout are not yet mapped.  The save
 parameter block and load-time mirrors are covered in section 2.11.
-SIM.OVL/MAP.OVL/GLOBE.OVL contain 311 lifted overlay functions; only verified
+Most overlay functions are uncurated; only verified
 entry points above are curated.  Candidate follow-up after a deterministic
 seeded New-Planet scenario is available: trace one simulation tick and
 document the call tree and state globals in `docs/GUEST_ABI.md`.
@@ -523,10 +586,7 @@ sea-level formula, history buffer mapping, scenario clock, OMEGA energy and
 status/history counters are validated by `tools/save_format.py` and
 `tools/check_symbols.py`; individual parameter units, chunks 25/47, header
 opaque bytes and several flag/counter identities remain explicitly unclassified.
-Current curated catalog: 114 functions (70 resident + 44 overlay), 79 data/
-global entries, 22 host hook points across 11 modules (193 emitted symbols);
-`tools/check_symbols.py` reports 225 save-format contract checks, 204 docs IDs/
-evidence checks and 24 selftest cases.
+Current catalog counts are in [STATUS.md](STATUS.md#current-numbers).
 
 ## 3. Host hook points (safe extension boundaries)
 
@@ -539,7 +599,7 @@ default-off behavior and save output are unchanged.
 
 | Host symbol | File | Module | Purpose |
 |---|---|---|---|
-| `recomp_enter` | `src/recomp/runtime16.c` | system_dos | Per-lifted-function entry boundary; existing `fn_261CC` copy-protect hook, UI/keyboard/timer polls |
+| `recomp_enter` | `src/recomp/runtime16.c` | system_dos | Per-lifted-function entry boundary; UI/keyboard/timer polls, built-in guest hooks (menu, copy protection, file dialogs, speed, stack-safe scan), then enhancement hooks |
 | `overlay_load` | `src/recomp/runtime16.c` | overlay | Generated thunk target; loads/relocates `.OVL` section |
 | `runtime_dispatch_builtin` | `src/recomp/runtime16.c` | system_dos | Intercepts built-in old ROM vectors (`F000:E0xx`) during dispatch |
 | `int_handler` | `src/recomp/runtime16.c` | system_dos | Software `INT nn` dispatch (virtual IVT / built-ins) |
@@ -633,8 +693,8 @@ Catalog `[[open_questions]]` entries mirror these:
 6. **Opt-in hook layer / pilot enhancements (implemented) / drift checks:** 
    `src/recomp/enhancements.c/.h` and `docs/ENHANCEMENTS.md` implement the
    default-off typed hook layer plus `guest-trace` and `mute-focus` pilot
-   features; `tools/check_docs.py` adds current-state docs/test-count drift
-   checks with `--selftest`; deeper catalog/serializer layouts remain.
+   features; `tools/check_docs.py` adds docs drift checks with
+   `--selftest`; deeper catalog/serializer layouts remain.
 
 ## 6. Catalog coverage snapshot
 
@@ -649,6 +709,6 @@ geometry, map-layer selector, sea-level derivation and land count, PRNG state,
 scenario clock/ID/random flag/OMEGA energy, history buffer/category mapping and
 series counters, status counters and simulation timer/scenario/event update
 arms.  It deliberately leaves speculative blanket naming of the remaining
-~1,438 lifted functions (especially GLOBE.OVL and most SIM.OVL/MAP.OVL
+lifted functions (especially GLOBE.OVL and most SIM.OVL/MAP.OVL
 internals) and the explicitly open save field meanings to evidence-driven
 follow-up.

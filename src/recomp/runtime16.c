@@ -1,4 +1,4 @@
-/*
+﻿/*
  * runtime16.c - DOS/BIOS/mouse/timer/overlay runtime for SimEarth recomp.
  *
  * First-boot implementation modelled on pcrecomp's recomp16/DinoPark hosts:
@@ -517,6 +517,341 @@ static int ultra_guest_enter(CPU *cpu, const char *fn)
 
 static void menu_click_sticky_begin(CPU *cpu);
 
+/* ---- Live window dragging ----------------------------------------------
+ *
+ * The guest window manager moves windows with a modal loop, fn_1D564
+ * (1D56:0004), that only XORs an outline (fn_1C858) while the button is held;
+ * its caller fn_1DBB2 then commits the move once through fn_1BE62.  Keep that
+ * loop, its snapping/limits and the commit, but show the real window:
+ *
+ *   fn_1D564 entry  capture the window's pixels, then have the guest repaint
+ *                   what is behind it (the clip/redraw sequence its own
+ *                   close-window path fn_1B9B4 uses) and capture that too
+ *   fn_1C858        instead of XORing an outline, composite the window image
+ *                   over the backdrop at the requested position
+ *   fn_0D80E        first call after the loop: end the drag and hold host
+ *                   presentation until fn_1BE62 has repainted
+ *
+ * The window records, z-order and drag delta seen by the guest are the same as
+ * with the outline.  Resizing (loop argument 4 nonzero) still uses the outline
+ * because its contents have no pixels to show until the guest lays them out.
+ * SIMEARTH_WINDOW_DRAG=outline restores the original outline. */
+#define DRAG_DGROUP_SEG      0x5169u
+#define DRAG_WINDOW_SEG_PTR  0xC88Au
+#define DRAG_STACK_SEG_PTR   0xC8A0u
+#define DRAG_STACK_OFF       0x992Cu
+#define DRAG_STACK_END       0x8000u
+#define DRAG_MAX_WINDOWS     31
+#define DRAG_CURSOR_SHOWN    0x8571u
+#define DRAG_LINE_HEIGHT     0x7FD4u
+#define DRAG_HOLD_MAX_MS     500u
+
+static struct {
+    int active;
+    int sw, sh;              /* screen size */
+    int w, h;                /* window size */
+    int x, y;                /* where the image is currently composited */
+    int cursor;              /* guest cursor was visible at drag start */
+    uint8_t *window;         /* w * h colour indices */
+    uint8_t *backdrop;       /* sw * sh, without the window */
+    uint8_t *screen;         /* sw * sh, what the framebuffer now holds */
+} g_drag;
+static int g_drag_present_hold;
+static int g_drag_commit_pending;
+static unsigned long g_drag_hold_ms;
+
+static void drag_hold_present(int on)
+{
+    g_drag_present_hold = on;
+    g_drag_hold_ms = host_ms();
+}
+
+int runtime_present_held(void)
+{
+    /* Bounded so an unexpected guest path can never freeze the display. */
+    if (g_drag_present_hold && host_ms() - g_drag_hold_ms > DRAG_HOLD_MAX_MS)
+        g_drag_present_hold = 0;
+    return g_drag_present_hold;
+}
+
+static int window_drag_live(void)
+{
+    static int live = -1;
+    if (live < 0) {
+        const char *e = getenv("SIMEARTH_WINDOW_DRAG");
+        live = !(e && !strcmp(e, "outline"));
+    }
+    return live;
+}
+
+/* Call a guest far-cdecl UI routine; args are in C order. */
+static void drag_call(CPU *cpu, uint16_t seg, uint16_t off,
+                      int nargs, const uint16_t *args)
+{
+    CPU saved = *cpu;
+    cpu->ds = DRAG_DGROUP_SEG;
+    cpu->flags &= ~FLAG_DF;
+    while (nargs > 0) push16(cpu, args[--nargs]);
+    push16(cpu, seg);
+    push16(cpu, 0xFFFF);
+    recomp_dispatch(cpu, seg, off);
+    recomp_run_tail(cpu);
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+}
+
+static void drag_call0(CPU *cpu, uint16_t seg, uint16_t off)
+{
+    drag_call(cpu, seg, off, 0, NULL);
+}
+
+static void drag_call1(CPU *cpu, uint16_t seg, uint16_t off, uint16_t arg)
+{
+    drag_call(cpu, seg, off, 1, &arg);
+}
+
+/* Call a routine whose first argument is a far pointer to a rectangle, placed
+ * below the live guest stack for the duration of the call. */
+static void drag_call_rect(CPU *cpu, uint16_t seg, uint16_t off,
+                           const int r[4], int extra, uint16_t arg)
+{
+    uint16_t sp = cpu->sp;
+    cpu->sp = (uint16_t)(sp - 8u);
+    for (int i = 0; i < 4; i++)
+        mem_write16(cpu, cpu->ss, (uint16_t)(cpu->sp + i * 2), (uint16_t)r[i]);
+    uint16_t args[3] = { cpu->sp, cpu->ss, arg };
+    drag_call(cpu, seg, off, extra ? 3 : 2, args);
+    cpu->sp = sp;
+}
+
+static uint16_t drag_window_word(CPU *cpu, uint16_t id, unsigned off)
+{
+    return mem_read16(cpu, mem_read16(cpu, DRAG_DGROUP_SEG, DRAG_WINDOW_SEG_PTR),
+                      (uint16_t)(0x0800u + id * 0x1Du + off));
+}
+
+static void drag_window_rect(CPU *cpu, uint16_t id, int r[4])
+{
+    for (unsigned i = 0; i < 4; i++)
+        r[i] = (int16_t)drag_window_word(cpu, id, 5u + i * 2u);
+}
+
+/* Undraw the guest's software cursor so it is neither captured nor painted
+ * over; drag_cursor_show() puts it back if it was visible at drag start. */
+static void drag_cursor_hide(CPU *cpu)
+{
+    if ((int8_t)mem_read8(cpu, DRAG_DGROUP_SEG, DRAG_CURSOR_SHOWN) > 0)
+        drag_call0(cpu, 0x1692u, 0x02A5u);           /* fn_16BC5 */
+}
+
+static void drag_cursor_show(CPU *cpu)
+{
+    if (g_drag.cursor)
+        drag_call0(cpu, 0x1692u, 0x01E8u);           /* fn_16B08 */
+}
+
+/* Repaint everything the top window (id, rectangle r) hides.  Same steps as
+ * the guest's close path, except the window goes straight back on top. */
+static void drag_paint_behind(CPU *cpu, uint16_t id, const int r[4])
+{
+    uint16_t zseg = mem_read16(cpu, DRAG_DGROUP_SEG, DRAG_STACK_SEG_PTR);
+    uint16_t others[DRAG_MAX_WINDOWS];
+    int n = 0;
+    int clip[4] = { r[0], r[1], r[2] - 1, r[3] - 1 };
+    while (n < DRAG_MAX_WINDOWS - 1) {
+        uint16_t o = mem_read16(cpu, zseg, (uint16_t)(DRAG_STACK_OFF + 2 + n * 2));
+        if (o == DRAG_STACK_END) break;
+        others[n++] = o;
+    }
+
+    drag_call0(cpu, 0x1D56u, 0x032Cu);               /* drop hover highlight */
+    drag_call0(cpu, 0x194Bu, 0x0C6Du);               /* push clip state */
+
+    /* Desktop and menu bar, clipped to the part no other window covers. */
+    drag_call0(cpu, 0x194Bu, 0x03ADu);               /* full-screen clip */
+    drag_call_rect(cpu, 0x194Bu, 0x077Bu, clip, 0, 0); /* intersect */
+    for (int i = 0; i < n; i++) {
+        int o[4];
+        drag_window_rect(cpu, others[i], o);
+        o[2]--; o[3]--;
+        drag_call_rect(cpu, 0x194Bu, 0x08C8u, o, 0, 0); /* subtract */
+    }
+    drag_call0(cpu, 0x0BA9u, 0x131Cu);
+
+    /* Unlink the window so the others' visible regions include its area, then
+     * list it first again: redraw callbacks compare against the active id. */
+    drag_call1(cpu, 0x194Bu, 0x0289u, id);
+    mem_write16(cpu, zseg, DRAG_STACK_OFF, id);
+    for (int i = 0; i < n; i++)
+        mem_write16(cpu, zseg, (uint16_t)(DRAG_STACK_OFF + 2 + i * 2), others[i]);
+    mem_write16(cpu, zseg, (uint16_t)(DRAG_STACK_OFF + 2 + n * 2), DRAG_STACK_END);
+    for (int i = 0; i < n; i++) {
+        drag_call1(cpu, 0x194Bu, 0x02F2u, others[i]);    /* window clip */
+        drag_call_rect(cpu, 0x194Bu, 0x077Bu, clip, 0, 0);
+        drag_call1(cpu, 0x1B26u, 0x048Eu, others[i]);    /* redraw */
+    }
+    drag_call1(cpu, 0x194Bu, 0x0219u, id);           /* raise, rebuild regions */
+    drag_call0(cpu, 0x194Bu, 0x0C76u);               /* pop clip state */
+}
+
+static void drag_free(void)
+{
+    free(g_drag.window);
+    free(g_drag.backdrop);
+    free(g_drag.screen);
+    memset(&g_drag, 0, sizeof g_drag);
+}
+
+static void drag_composite(CPU *cpu, int x, int y)
+{
+    int x0 = x < g_drag.x ? x : g_drag.x, x1 = (x > g_drag.x ? x : g_drag.x) + g_drag.w;
+    int y0 = y < g_drag.y ? y : g_drag.y, y1 = (y > g_drag.y ? y : g_drag.y) + g_drag.h;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > g_drag.sw) x1 = g_drag.sw;
+    if (y1 > g_drag.sh) y1 = g_drag.sh;
+    for (int py = y0; py < y1; py++) {
+        for (int px = x0; px < x1; px++) {
+            size_t k = (size_t)py * (size_t)g_drag.sw + (size_t)px;
+            int wx = px - x, wy = py - y;
+            uint8_t v = (wx >= 0 && wy >= 0 && wx < g_drag.w && wy < g_drag.h)
+                ? g_drag.window[(size_t)wy * (size_t)g_drag.w + (size_t)wx]
+                : g_drag.backdrop[k];
+            if (v == g_drag.screen[k]) continue;
+            g_drag.screen[k] = v;
+            video_write_index(cpu, px, py, v);
+        }
+    }
+    g_drag.x = x;
+    g_drag.y = y;
+}
+
+/* Copy the window's pixels.  Anything beyond the screen edge repeats the
+ * nearest visible pixel (only possible for windows larger than the screen). */
+static void drag_capture_window(CPU *cpu, int x, int y)
+{
+    drag_cursor_hide(cpu);
+    video_read_indices(cpu, g_drag.screen);
+    for (int wy = 0; wy < g_drag.h; wy++) {
+        for (int wx = 0; wx < g_drag.w; wx++) {
+            int sx = x + wx, sy = y + wy;
+            sx = sx < 0 ? 0 : sx >= g_drag.sw ? g_drag.sw - 1 : sx;
+            sy = sy < 0 ? 0 : sy >= g_drag.sh ? g_drag.sh - 1 : sy;
+            g_drag.window[(size_t)wy * (size_t)g_drag.w + (size_t)wx] =
+                g_drag.screen[(size_t)sy * (size_t)g_drag.sw + (size_t)sx];
+        }
+    }
+}
+
+static void window_drag_begin(CPU *cpu)
+{
+    uint16_t sp = cpu->sp, ss = cpu->ss;
+    uint16_t rect_off = mem_read16(cpu, ss, (uint16_t)(sp + 4u));
+    uint16_t rect_seg = mem_read16(cpu, ss, (uint16_t)(sp + 6u));
+    uint16_t id = mem_read16(cpu, mem_read16(cpu, DRAG_DGROUP_SEG, DRAG_STACK_SEG_PTR),
+                             DRAG_STACK_OFF);
+    int r[4], rec[4];
+    drag_free();
+    if (mem_read16(cpu, ss, (uint16_t)(sp + 0x0Cu)) != 0) return; /* resize */
+    if (id > DRAG_MAX_WINDOWS + 3) return;
+    drag_window_rect(cpu, id, rec);
+    for (int i = 0; i < 4; i++) {
+        r[i] = (int16_t)mem_read16(cpu, rect_seg, (uint16_t)(rect_off + i * 2));
+        if (r[i] != rec[i]) return;                  /* not the active window */
+    }
+    video_get_size(&g_drag.sw, &g_drag.sh);
+    g_drag.w = r[2] - r[0];
+    g_drag.h = r[3] - r[1];
+    if (g_drag.w <= 0 || g_drag.h <= 0 || g_drag.w > 2048 || g_drag.h > 2048)
+        return;
+    size_t screen = (size_t)g_drag.sw * (size_t)g_drag.sh;
+    g_drag.window = (uint8_t *)malloc((size_t)g_drag.w * (size_t)g_drag.h);
+    g_drag.backdrop = (uint8_t *)malloc(screen);
+    g_drag.screen = (uint8_t *)malloc(screen);
+    if (!g_drag.window || !g_drag.backdrop || !g_drag.screen) {
+        drag_free();                                 /* keep the outline */
+        return;
+    }
+    g_drag.cursor =
+        (int8_t)mem_read8(cpu, DRAG_DGROUP_SEG, DRAG_CURSOR_SHOWN) > 0;
+    unsigned long t0 = host_ms();
+    drag_hold_present(1);
+
+    /* A window left partly off screen has no pixels there to capture, so let
+     * the guest draw it fully on screen first, in steps that keep its 8x2
+     * dither phase, and then put it back. */
+    int top = (int8_t)mem_read8(cpu, DRAG_DGROUP_SEG, DRAG_LINE_HEIGHT) * 3 / 2;
+    int dx = 0, dy = 0;
+    if (r[2] > g_drag.sw) dx = -((r[2] - g_drag.sw + 7) & ~7);
+    if (r[0] + dx < 0) dx += (7 - (r[0] + dx)) & ~7;
+    if (r[3] > g_drag.sh) dy = -((r[3] - g_drag.sh + 1) & ~1);
+    if (r[1] + dy < top && dy) dy += (top - (r[1] + dy) + 1) & ~1;
+    if (dx || dy) {
+        /* fn_1BE62 anchors a move at left/top: right/bottom stay as they are,
+         * exactly as fn_1DBB2 passes them. */
+        int on[4] = { r[0] + dx, r[1] + dy, r[2], r[3] };
+        drag_call_rect(cpu, 0x1B26u, 0x0C02u, on, 1, 1); /* fn_1BE62 */
+        drag_capture_window(cpu, on[0], on[1]);
+        drag_cursor_show(cpu);
+        drag_call_rect(cpu, 0x1B26u, 0x0C02u, r, 1, 1);
+    } else {
+        drag_capture_window(cpu, r[0], r[1]);
+    }
+
+    drag_paint_behind(cpu, id, r);
+    drag_cursor_hide(cpu);
+    video_read_indices(cpu, g_drag.backdrop);
+    memcpy(g_drag.screen, g_drag.backdrop, screen);
+    g_drag.x = r[0];
+    g_drag.y = r[1];
+    drag_composite(cpu, r[0], r[1]);
+    drag_cursor_show(cpu);
+    drag_hold_present(0);
+    g_drag.active = 1;
+    trace_log("[HOST] window drag begin id=%u rect=%d,%d,%d,%d onscreen=%d,%d ms=%lu\n",
+              (unsigned)id, r[0], r[1], r[2], r[3], dx, dy, host_ms() - t0);
+}
+
+static int window_drag_guest_enter(CPU *cpu, const char *fn)
+{
+    if (!g_drag.active && !g_drag_commit_pending) {
+        if (!strcmp(fn, "fn_1D564") && window_drag_live())
+            window_drag_begin(cpu);
+        return 0;                                    /* run the guest loop */
+    }
+    if (g_drag.active && !strcmp(fn, "fn_1C858")) {
+        int x = (int16_t)mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4u));
+        int y = (int16_t)mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 6u));
+        /* The guest erases the old outline, then draws the new one; the erase
+         * names the position already shown. */
+        if (x != g_drag.x || y != g_drag.y) {
+            drag_hold_present(1);
+            drag_cursor_hide(cpu);
+            drag_composite(cpu, x, y);
+            drag_cursor_show(cpu);
+            drag_hold_present(0);
+        }
+        cpu->sp = (uint16_t)(cpu->sp + 4u);          /* pop far return address */
+        return 1;
+    }
+    if (g_drag.active && !strcmp(fn, "fn_0D80E")) {
+        uint16_t id = mem_read16(cpu, mem_read16(cpu, DRAG_DGROUP_SEG,
+                                                 DRAG_STACK_SEG_PTR), DRAG_STACK_OFF);
+        int r[4];
+        drag_window_rect(cpu, id, r);
+        g_drag_commit_pending = g_drag.x != r[0] || g_drag.y != r[1];
+        trace_log("[HOST] window drag end %d,%d -> %d,%d\n",
+                  r[0], r[1], g_drag.x, g_drag.y);
+        drag_hold_present(g_drag_commit_pending);
+        drag_free();
+    } else if (g_drag_commit_pending && !strcmp(fn, "fn_1D950")) {
+        g_drag_commit_pending = 0;                   /* fn_1BE62 is done */
+        drag_hold_present(0);
+    }
+    return 0;
+}
+
 /* ---- Stack-safe override for the SIM.OVL recursive cell-chain scan -----
  *
  * ovl27_2FE6E (SIM.OVL overlay 27, 0x2FE6E) is a recursive chain walker
@@ -737,6 +1072,7 @@ int recomp_enter(const char *fn) {
     if (g_cpu) canvas_repaint_poll(g_cpu, fn);
     if (g_cpu) dialog_center_poll(g_cpu, fn);
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
+    if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
 #ifndef SIMEARTH_SELFTEST
@@ -2871,7 +3207,7 @@ static int g_mouse_range_set;
 #define MOUSE_REGIONS_PTR_OFF 0x9686u
 #define MOUSE_REGION_SIZE     18
 #define MOUSE_REGION_SCREEN   0xFF00u  /* catch-all that window drags rely on */
-/* Margin fn_16A1B leaves between the canvas size and the INT 33h maximum. */
+/* Margin fn_16A7A leaves between the canvas size and the INT 33h maximum. */
 #define MOUSE_RANGE_MARGIN 4
 
 void runtime_set_virtual_resolution(int w, int h)
@@ -3123,7 +3459,9 @@ static void dialog_center_poll(CPU *cpu, const char *fn)
  * at the top of its event loop, not from whichever call polled the host. */
 static int g_canvas_repaint_pending;
 /* Resizes wait for an open dialog: it could not be moved, so a smaller canvas
- * might put its buttons out of reach.  The host scales the old canvas. */
+ * might put its buttons out of reach.  They also wait for a live window drag,
+ * whose buffers are sized for the current canvas.  Meanwhile the host scales
+ * the old canvas to the window. */
 static int g_canvas_resize_deferred;
 
 #define EVENT_LOOP_FN        "fn_04CA4"
@@ -3179,7 +3517,7 @@ void runtime_apply_virtual_resolution(CPU *cpu)
 {
     if (!cpu) return;
     uint16_t ds = GUEST_MAIN_STACK_SEG;
-    g_canvas_resize_deferred = any_dialog_open(cpu);
+    g_canvas_resize_deferred = g_drag.screen != NULL || any_dialog_open(cpu);
     if (g_canvas_resize_deferred) return;
     uint16_t old_w = mem_read16(cpu, ds, 0x7FAA);
     uint16_t old_h = mem_read16(cpu, ds, 0x7FAC);

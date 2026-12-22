@@ -4,6 +4,28 @@
 
 ### Added
 
+- **Guest UI reference (`docs/GUEST_UI.md`):** window table and IDs, object
+  records, scrolling text, events and menu commands.  The symbol catalog gains
+  29 functions and 12 data entries, including every guest function that host
+  code names.
+- **Feature guide (`docs/ADDING_FEATURES.md`):** explains which layer to use
+  and gives a recipe, shipped example and test list for host options, menu
+  items, input, dialogs, guest-function overrides and calls, opt-in
+  enhancements and playtests.  Also corrects stale polling, stub-count,
+  override and Speed menu descriptions in the existing docs.
+- **Docs checks:** `tools/check_docs.py` now also fails on broken Markdown
+  links and on guest functions named in host code but missing from the catalog.
+  Lift, catalog and playtest counts are kept in one table in `docs/STATUS.md`,
+  and `AGENTS.md` links to topic docs instead of repeating status history.
+- **Live window dragging (`docs/QOL.md`):** dragging an in-game window by its
+  title bar now moves the whole rendered window with the pointer, and
+  repaints what it uncovers, instead of XORing an outline.  The guest's own
+  drag loop still decides snapping, limits and the final position, so the
+  dropped layout is the same as before.  Resizing keeps the outline.
+  `SIMEARTH_WINDOW_DRAG=outline` restores the original behavior.  Added the
+  `window_drag` playtest scenario, runtime selftest coverage (suite now 874
+  checks) and per-mode framebuffer index read/write checks in the video
+  selftest (now 204 checks).
 - **Graphical builder menu (`docs/BUILDER.md`):** opening the shipped
   `Lovelock` bootstrap outside a terminal with no arguments now opens a
   640x400 pixel-style builder window instead of only printing CLI help.
@@ -75,7 +97,7 @@ new crash-debugging helpers.
   windows, covered/hidden Help, or while the F9 settings overlay is open.
   Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
   scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
-  now 914 checks).
+  now 874 checks).
 
 - **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):**
   resizing the host window now keeps the DOS-scale UI/header-button size and
@@ -99,9 +121,9 @@ new crash-debugging helpers.
   along their whole length anywhere on the canvas, and dialogs open in its
   middle.  Added game-free
   `ui_virtual_res_for_client()`/mouse/INT10 virtual checks in
-  `tools/runtime_selftest.c` (914 checks), virtual-canvas migration tests in
-  `tools/video_selftest.c` (205 checks), the headless `virtual_resize`,
-  `virtual_workspace` and `virtual_dialogs` playtest scenarios (38 scenarios total), and test hooks
+  `tools/runtime_selftest.c`, virtual-canvas migration tests in
+  `tools/video_selftest.c`, the headless `virtual_resize`,
+  `virtual_workspace` and `virtual_dialogs` playtest scenarios, and test hooks
   `SIMEARTH_VIRTUAL_RES`/`SIMEARTH_VIRTUAL_SCRIPT`.
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
@@ -129,7 +151,7 @@ new crash-debugging helpers.
   GUI, and clean `File -> Quit` exit 0 does not trigger it. Added the test-only
   `SIMEARTH_CRASH_TEST` fault-injection hook, `tools/crash_report_test.py`
   (12 headless cases), crash-report format/action/recursion checks in
-  `tools/runtime_selftest.c` (914 checks), and a manual real-window checklist
+  `tools/runtime_selftest.c` (813 checks), and a manual real-window checklist
   in `docs/CRASH.md`.
 
 ### Fixed
@@ -145,7 +167,7 @@ new crash-debugging helpers.
   skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
   reported `R6000` stack overflow / `R6001` null pointer assignment with
   cascading garbage dispatch misses.  Promoted `5 2C8A0` in
-  `analysis/lift_misses.txt`; `tools/playtest.py` now has 38 parallel scenarios
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 36 parallel scenarios
   with a `globe_scroll` regression covering the rapid-drag path.
 
 ### Changed

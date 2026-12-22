@@ -18,11 +18,12 @@ sequential).  The multi-run `save_as_edges`, `snapshot_edges` (7 subruns),
 `write_error_paths`, `model_views`, `graph_views`, `tool_palettes`,
 `climate_layers` and `planets` scenarios also run their subruns in parallel
 when `--jobs > 1`, as do `map_paint` (5 subruns) and `air_sample` subruns.
-On the 16-core/24-thread host all **38 scenarios** pass in **~100 s** with
+On the 16-core/24-thread host the full suite passes in about 100 s with
 `--jobs 8` (the original 15-scenario suite took 337 s at `--jobs 1`;
 `window_globe` adds the real Globe open/animate/close path, `int09_async`
 covers loop-back-edge keyboard IRQ delivery, `help_wheel` covers host
-mouse-wheel scrolling/clamping/hidden-window rejection, and the latest
+mouse-wheel scrolling/clamping/hidden-window rejection, `window_drag` compares
+live window dragging with the original outline, and the latest
 scenarios add deep snapshot numbering/bounds, read-only Save As/Snapshot
 failure, OMEGA spending/regeneration and energy-budget rejection, data-layer
 combinations, post-evolution-notice dismissal runs, all
@@ -60,9 +61,7 @@ top status line (y >= 60) to avoid false animation diffs.
 ## Lift seeds promoted for UI/input paths
 
 All observed dispatch misses from these flows are in the tracked seed list
-`analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,565 lifted functions** (1,254 resident + 311 overlay), 21 chunks, 78
-overridden overlay thunks, 0 lift errors and 3 unresolved dynamic far stubs.
+`analysis/lift_misses.txt`; `analysis/lift_report.txt` has the current lift stats.
 The driver now also promotes near conditional-branch/loop tail targets and
 embedded jump-table switch arms that fall outside a function's linear slice
 to forced entries, and `2812B`/`27DA7` (MBF conversion callbacks invoked via
@@ -126,7 +125,8 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **38 scenarios, 0 failures** (~100 s with `--jobs 8`).  Every scenario checks the boot
+The full suite passes with 0 failures (scenario count:
+[STATUS.md](STATUS.md#current-numbers)).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -135,6 +135,7 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 |----------|---------------|-----------------------------------|--------|
 | `title_main_help` | Enter x2 (1500, 3800 ms) | Splash -> main screen diff ~56.8k px; second Enter closes Help diff ~69.1k px; 640x350, 13 colours, stable idle map, guest timer handler active. | PASS |
 | `help_wheel` | Enter to open Help; `SIMEARTH_WHEEL_SCRIPT` wheels outside Help (right/above), up at top, down x2, up x1, huge down on scrollbar column, extra down at bottom, huge up, then second Enter to hide/close Help and wheels over the hidden Help | `[INPUT] wheel` events all delivered; exactly 5 `[HOST] help wheel` calls with line transitions `0->3, 3->6, 6->3, 3->16, 16->0` out of max 16 (outside/top/bottom/hidden wheels produce no call); Help-region diffs outside 0, top no-op 0, down1 11777, down2 11890, up round-trip 0, last page 11744, bottom no-op 0, top round-trip 0, close 67525, hidden-wheel <1000 (settled map, 0 observed after a 1.6 s settle); 4 distinct scroll-state hashes; 0 misses/errors. | PASS |
+| `window_drag` | New Planet, Pause, then drag the map window by (+32,+16), open Globe, drag it partly off screen and back; run twice, live and with `SIMEARTH_WINDOW_DRAG=outline` | Three `[HOST] window drag` begin/end pairs in the live run and none in the outline run; while held, all map-window pixels follow the pointer except 195 px of software cursor (outline 91,223); held vs dropped map frame 0 px; live vs outline after each drop 0/552/414 px (Globe animation phase); 0 misses/errors. | PASS |
 | `view_icons` | Switch to Terrain, then click all 12 bottom view icons | Each click changes the view (diffs ~2.4k–79.8k px from the prior state); all 12 settled states have distinct hashes; all clicks delivered. | PASS |
 | `left_controls` | 5 data-layer buttons, 6 climate buttons, 6 tool icons | Active controls redraw the map/UI (diffs ~6k–62k px).  `Biomes`, `Cities`, `Life`, `Events` and `SeaFlow` are no-ops on the no-game screen (verified against DOSBox 0.74-3: only cursor movement, ~500–970 px) and remain harmless no-ops here. | PASS |
 | `right_buttons` | Click Edit (583,294), Globe (583,306), Info (583,320) | Three distinct screen states, each transition >1500 px; Info shows a compact panel (~5k px). | PASS |
@@ -300,10 +301,11 @@ back-edge path:
 Added `model_views`, `window_views`, `history_graph`, `graph_views`,
 `options_toggles`, `speed_dates`, `tool_palettes`, `write_error_paths` and
 `long_simulation`, then `energy_controls`, `climate_layers`, `map_paint` and
-`air_sample` (and later `uncapped_long_run`, `globe_scroll`, `help_wheel`) to
-`tools/playtest.py` (38 scenarios total including `window_globe`,
-`int09_async`, and later `virtual_resize`), extending `write_error_paths`,
-`snapshot_edges` and `long_simulation`.  Each new/updated scenario was run at
+`air_sample` (and later `uncapped_long_run`, `globe_scroll`, `help_wheel`,
+`window_drag`) to
+`tools/playtest.py` (which also has `window_globe` and
+`int09_async`), extending `write_error_paths`, `snapshot_edges` and
+`long_simulation`.  Each new/updated scenario was run at
 least twice via `--only ...` and in the full suite with 0 failures.  New
 scripted-click paths use longer press windows to stay reliable under parallel
 load.

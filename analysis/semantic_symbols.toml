@@ -29,7 +29,7 @@
 # Evidence tags refer to docs/ANATOMY.md, docs/IRQ.md, docs/AUDIO.md,
 # docs/VIDEO.md, docs/LIFT.md, docs/TESTING.md, docs/PLAYTEST.md, generated
 # files under src/recomp/gen/, analysis/lift_report.txt and image bytes /
-# lifted code observed while building this catalog (catalog date 2026-12-18).
+# lifted code observed while building this catalog (catalog date 2026-12-21).
 
 schema = 1
 title = "SimEarth DOS recompiled code - curated semantic symbol and data catalog"
@@ -38,12 +38,12 @@ lift_report = "analysis/lift_report.txt"
 checker = "tools/check_symbols.py"
 
 [meta]
-description = "Curated function, global/data and host-hook metadata for the lifted SimEarth DOS executable.  Covers high-value documented entry points and helpers; it is not a blanket rename of all 1,552 lifted functions."
+description = "Curated function, global/data and host-hook metadata for the lifted SimEarth DOS executable.  Covers high-value documented entry points and helpers; it is not a blanket rename of every lifted function."
 address_unit = "linear guest address"
 size_note = "Function sizes are lifted entry extents from analysis/lift_report.txt where recorded; shared tail blocks can overlap.  Overlay function sizes are not emitted by the lift driver and are omitted."
 calling_convention_note = "All lifted C bodies have the host signature void fn(CPU *cpu); calling_convention describes the original guest ABI (far MS C cdecl-like functions using retf, near helpers using ret, interrupt handlers ending in iret or chaining to saved vectors)."
 generated_note = "tools/lift_simearth.py validates this catalog against the lift and emits deterministic src/recomp/gen/recomp_symbols.h/.c (gitignored). Run tools/check_symbols.py after lift; it validates every function against generated dispatch tables/prototypes and analysis/lift_report.txt, verifies emitted metadata IDs/addresses/modules/sizes and runtime-referenced symbols, and supports --selftest for game-free drift cases."
-catalog_date = "2026-12-18"
+catalog_date = "2026-12-21"
 
 # ---------------------------------------------------------------------------
 # Modules (feature ownership used by docs/MODULES.md)
@@ -1820,7 +1820,7 @@ overlay = 24
 lifted_name = "ovl24_2E747"
 overlay_name = "MAP.OVL"
 kind = "save_flow"
-calling_convention = "Overlay 24 MAP.OVL far function (retf) at 2E55:01F7; one stack word arg at [bp+6] tested before the filename prompt/path copy from far buffer 4B2D:5D84 (exact flag meaning not fully recovered); preserves BP/SI/DI; returns AX status (1 on successful save branch, 0 on cancel/error path)."
+calling_convention = "Overlay 24 MAP.OVL far function (retf) at 2E55:01F7; one stack word arg at [bp+6] nonzero for Save Planet (reuse the remembered path at 4B2D:5D84 when set), zero for Save As (always show the picker); preserves BP/SI/DI; returns AX status (1 on successful save branch, 0 on cancel/error path)."
 purpose = "Save Planet / Save As writer: computes total size by summing count*elem over the DGROUP:6BDC 8-byte chunk table, copies the 22-byte planet name 3B2D:FF3D -> DS:6B5E (header+2), obtains/normalizes the .pla path via ovl24_2E937/fn_25B6E, opens with 0x8002 or creates with 0x8302 via fn_254DA, loops the table writing each slice (seg:off/count*elem) through fn_2578A (CRT fwrite), compares byte counts, and on success clears DGROUP:138E dirty flag, closes fd and shows DS:6F54/6F57 'Saved correctly'. Failure paths show DS:6F16 'OVERWRITE\\n%s' / delete incomplete output via fn_26666."
 entry_exit = "Called from File -> Save / Save As UI; returns retf with AX status; output layout/contract in docs/SAVE_FORMAT.md."
 hook_safety = "observe_only"
@@ -2159,6 +2159,854 @@ evidence = ["docs/SAVE_FORMAT.md chunks 98/99 and history row mapping", "src/rec
 # ---------------------------------------------------------------------------
 # Data / global structures (guest memory)
 # ---------------------------------------------------------------------------
+
+# --- Main loop, UI library and helpers used by host hooks ---------------
+
+[[functions]]
+id = "main_loop"
+name = "main_loop"
+module = "simulation"
+linear = 0x0D850
+segment = 0x0D85
+offset = 0x0000
+overlay = -1
+lifted_name = "fn_0D850"
+kind = "entry"
+calling_convention = "Far; three startup words passed through to fn_037E4; never returns in normal play."
+purpose = "Main loop: when a planet is running and not paused, run one simulation step (fn_0D93F), then call ui_event_loop until elapsed_ticks_due reports the next step."
+entry_exit = "Entered from CRT startup; leaves only through guest termination."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_003.c fn_0D850"]
+notes = "Reads speed_mode and speed_delay_table for the wait; its return CS 0D85 identifies main-loop calls to fn_1AF13."
+
+[[functions]]
+id = "elapsed_ticks_due"
+name = "elapsed_ticks_due"
+module = "simulation"
+linear = 0x1AF13
+segment = 0x1A60
+offset = 0x0913
+overlay = -1
+lifted_name = "fn_1AF13"
+kind = "helper"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to saved 32-bit tick count, [bp+0xA]=delay in ticks; AX=1 when due."
+purpose = "Return 1 and store the current game timer in *saved when at least delay ticks have passed (or the timer went backwards); otherwise return 0."
+entry_exit = "Pure poll; callers loop on it."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_008.c fn_1AF13"]
+notes = "Used by the main loop and many UI timers.  ultra_guest_enter replaces it for main-loop calls at speed codes 4 and 5; idle_wait_throttle also observes it."
+
+[[functions]]
+id = "sim_periodic_step"
+name = "sim_periodic_step"
+module = "simulation"
+linear = 0x2F5D0
+segment = 0x2F5D
+offset = 0x0000
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_2F5D0"
+kind = "simulation_update"
+calling_convention = "Far cdecl: [bp+6]=step counter."
+purpose = "Run the SIM.OVL periodic update helpers, using step mod 16 and the activity table at DGROUP:00AE to pick which layer scans run."
+entry_exit = "Called through thunk fn_2AA78."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_020.c ovl27_2F5D0"]
+notes = "The meaning of each helper is still open; see issue #14."
+
+[[functions]]
+id = "sim_cell_chain_scan"
+name = "sim_cell_chain_scan"
+module = "simulation"
+linear = 0x2FA98
+segment = 0x2F5D
+offset = 0x04C8
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_2FA98"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs); no arguments."
+purpose = "Clear bit 3 of the 128x64 word grid at 3B2D:76E1, then start sim_cell_chain_step on each active unvisited cell."
+entry_exit = "Called by sim_periodic_step."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_020.c ovl27_2FA98"]
+notes = "Cell activity comes from coarse layer chunk 5 and the DGROUP:00AE table."
+
+[[functions]]
+id = "sim_cell_chain_step"
+name = "sim_cell_chain_step"
+module = "simulation"
+linear = 0x2FE6E
+segment = 0x2F5D
+offset = 0x089E
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_2FE6E"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs); [bp+6]=row, [bp+8]=column."
+purpose = "Mark a cell, follow one neighbor direction recursively, and merge low-5-bit elevations in the primary grid on unwind."
+entry_exit = "Recursive; called by sim_cell_chain_scan."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_020.c ovl27_2FE6E"]
+notes = "stack_safe_fe6e_enter replaces the recursion with a host loop because long chains overflow the guest stack."
+
+[[functions]]
+id = "ui_event_loop"
+name = "ui_event_loop"
+module = "newplanet_ui"
+linear = 0x04CA4
+segment = 0x048D
+offset = 0x03D4
+overlay = -1
+lifted_name = "fn_04CA4"
+kind = "ui_flow"
+calling_convention = "Far; no arguments; guarded against reentry by DGROUP:10D4."
+purpose = "Take queued UI events and dispatch them by the high byte of the target word to a window handler, ui_menu_command or ui_menu_title_click; then handle held arrow keys, edge scrolling, keys and per-window animation timers."
+entry_exit = "Called repeatedly by main_loop."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_001.c fn_04CA4"]
+notes = "Dispatch table is in docs/GUEST_UI.md section 5."
+
+[[functions]]
+id = "ui_menu_command"
+name = "ui_menu_command"
+module = "newplanet_ui"
+linear = 0x0BBB5
+segment = 0x0BA9
+offset = 0x0125
+overlay = -1
+lifted_name = "fn_0BBB5"
+kind = "ui_command"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to the event; command is the byte at +0x0C."
+purpose = "Run a menu command through the jump table at 0BA9:0152."
+entry_exit = "Called by ui_event_loop for targets 0xFDxx."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_002.c fn_0BBB5"]
+notes = "ultra_guest_enter rewrites the command byte here.  Command list is in docs/GUEST_UI.md section 6."
+
+[[functions]]
+id = "ui_menu_marks_refresh"
+name = "ui_menu_marks_refresh"
+module = "newplanet_ui"
+linear = 0x0BA90
+segment = 0x0BA9
+offset = 0x0000
+overlay = -1
+lifted_name = "fn_0BA90"
+size = 0x125
+kind = "ui_helper"
+calling_convention = "Far; no arguments."
+purpose = "Rewrite the check marks for the Options, Speed and DataSound menus from the current settings."
+entry_exit = "Called by ui_menu_command, startup and planet load."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_002.c fn_0BA90"]
+notes = "Several handlers contain their own copy of the Speed loop."
+
+[[functions]]
+id = "ui_menu_mark_set"
+name = "ui_menu_mark_set"
+module = "newplanet_ui"
+linear = 0x0CDC8
+segment = 0x0BA9
+offset = 0x1338
+overlay = -1
+lifted_name = "fn_0CDC8"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=command, [bp+8]=mark byte (0x10 on, 0x20 off)."
+purpose = "Write the mark byte to the first character of the item string for a command."
+entry_exit = "Leaf write through ui_menu_root_ptr."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_003.c fn_0CDC8"]
+notes = "ultra_guest_enter shifts Speed commands here."
+
+[[functions]]
+id = "ui_menu_mark_set_bool"
+name = "ui_menu_mark_set_bool"
+module = "newplanet_ui"
+linear = 0x0C867
+segment = 0x0BA9
+offset = 0x0DD7
+overlay = -1
+lifted_name = "fn_0C867"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=command, [bp+8]=boolean."
+purpose = "Same as ui_menu_mark_set, with a boolean converted to 0x10 or 0x20."
+entry_exit = "Leaf write through ui_menu_root_ptr."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_003.c fn_0C867"]
+notes = "ultra_guest_enter shifts the Relative/Absolute commands here."
+
+[[functions]]
+id = "ui_menu_title_click"
+name = "ui_menu_title_click"
+module = "newplanet_ui"
+linear = 0x0CF97
+segment = 0x0BA9
+offset = 0x1507
+overlay = -1
+lifted_name = "fn_0CF97"
+kind = "ui_handler"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to the event; title index is the byte at +0x0C."
+purpose = "Highlight a menu title, run ui_menu_track, and move between titles with the left and right arrow keys."
+entry_exit = "Called by ui_event_loop for targets 0xFExx."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_003.c fn_0CF97"]
+notes = "Sets ui_open_menu_index while a menu is open."
+
+[[functions]]
+id = "ui_menu_track"
+name = "ui_menu_track"
+module = "newplanet_ui"
+linear = 0x0D0F3
+segment = 0x0BA9
+offset = 0x1663
+overlay = -1
+lifted_name = "fn_0D0F3"
+kind = "ui_flow"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to the selection byte, [bp+0xA]/[bp+0xC]=far pointer to the item list; AX nonzero when finished without a held button."
+purpose = "Draw a drop-down list, track mouse and keys until a choice, restore the screen and post 0xFD00 + command."
+entry_exit = "Modal loop; returns to ui_menu_title_click."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_003.c fn_0D0F3"]
+notes = "Also used for pop-up lists when ui_open_menu_index is 0xFFFF.  menu_click_sticky_begin runs at entry so a plain click keeps the menu open."
+
+[[functions]]
+id = "ui_event_post"
+name = "ui_event_post"
+module = "newplanet_ui"
+linear = 0x16CC7
+segment = 0x1692
+offset = 0x03A7
+overlay = -1
+lifted_name = "fn_16CC7"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=target word, [bp+8]=extra word, [bp+0xA]=event mask/buttons, [bp+0xC]=x, [bp+0xE]=y; returns 0."
+purpose = "Append an event to the UI queue through fn_16D23, which adds shift state and time.  Dropped if the queue is full."
+entry_exit = "Returns at once; the event is handled later by ui_event_loop."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_005.c fn_16CC7"]
+notes = "Preferred way to run a menu command from host code."
+
+[[functions]]
+id = "ui_events_pump"
+name = "ui_events_pump"
+module = "newplanet_ui"
+linear = 0x1E2E9
+segment = 0x1D56
+offset = 0x0D89
+overlay = -1
+lifted_name = "fn_1E2E9"
+kind = "ui_helper"
+calling_convention = "Far; no arguments; AX nonzero when an event is waiting."
+purpose = "Move events from the queue to ui_current_event, add double-click bits and let ui_window_event_filter consume window-management events."
+entry_exit = "Called by ui_event_loop and dialog loops."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1E2E9"]
+notes = "DGROUP:A424 is the waiting flag."
+
+[[functions]]
+id = "ui_event_take"
+name = "ui_event_take"
+module = "newplanet_ui"
+linear = 0x1E40D
+segment = 0x1D56
+offset = 0x0EAD
+overlay = -1
+lifted_name = "fn_1E40D"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to an 18-byte buffer; AX=1 if an event was copied."
+purpose = "Copy ui_current_event to the caller and clear the waiting flag."
+entry_exit = "Calls ui_events_pump first when nothing is waiting."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1E40D"]
+
+[[functions]]
+id = "ui_window_event_filter"
+name = "ui_window_event_filter"
+module = "newplanet_ui"
+linear = 0x1DBB2
+segment = 0x1D56
+offset = 0x0652
+overlay = -1
+lifted_name = "fn_1DBB2"
+kind = "ui_handler"
+calling_convention = "Near-called far function (push cs); no arguments; AX=1 when the event was consumed."
+purpose = "Handle raise, close, move, resize, zoom, scrollbars, text selection, toggles and radio groups for ui_current_event."
+entry_exit = "Called by ui_events_pump."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1DBB2"]
+notes = "Frame flag bits are listed in docs/GUEST_UI.md section 3."
+
+[[functions]]
+id = "ui_object_ptr"
+name = "ui_object_ptr"
+module = "newplanet_ui"
+linear = 0x1B268
+segment = 0x1B26
+offset = 0x0008
+overlay = -1
+lifted_name = "fn_1B268"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=window id, [bp+8]=object index; returns far pointer in DX:AX."
+purpose = "Look up an object record through ui_window_table and the window's offset list."
+entry_exit = "Leaf lookup without bounds checks."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1B268"]
+
+[[functions]]
+id = "ui_window_open"
+name = "ui_window_open"
+module = "newplanet_ui"
+linear = 0x1B82E
+segment = 0x1B26
+offset = 0x05CE
+overlay = -1
+lifted_name = "fn_1B82E"
+kind = "ui_command"
+calling_convention = "Far cdecl: [bp+6]=window id (low or high byte), [bp+8] and [bp+0xA]=optional position words."
+purpose = "Lay out a window, put it on top of ui_window_stack and draw it; bring it to front if already open."
+entry_exit = "Redraws and updates the pointer zones before returning."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1B82E"]
+notes = "Many callers omit the position words."
+
+[[functions]]
+id = "globe_point_list_refresh"
+name = "globe_point_list_refresh"
+module = "video"
+linear = 0x048DC
+segment = 0x048D
+offset = 0x000C
+overlay = -1
+lifted_name = "fn_048DC"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=lowest window-stack position to consider."
+purpose = "Rebuild the cached globe point list for the globe window rectangle, and update the related flag at DGROUP:8541."
+entry_exit = "Returns after calling globe_point_list_build when the globe window is open."
+hook_safety = "safe_hook"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_048DC"]
+notes = "The host calls it with 0 after a canvas resize."
+
+[[functions]]
+id = "ui_desktop_repaint"
+name = "ui_desktop_repaint"
+module = "newplanet_ui"
+linear = 0x05258
+segment = 0x048D
+offset = 0x0988
+overlay = -1
+lifted_name = "fn_05258"
+kind = "ui_command"
+calling_convention = "Far, no arguments."
+purpose = "Repaint every window inside the screen clip rectangle at DGROUP:9C6A."
+entry_exit = "Calls fn_1BBA5 with the clip rectangle and returns."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_05258"]
+notes = "Call it only from an idle event loop with the mouse cursor hidden."
+
+[[functions]]
+id = "globe_point_list_build"
+name = "globe_point_list_build"
+module = "video"
+linear = 0x0E38E
+segment = 0x0E08
+offset = 0x030E
+overlay = -1
+lifted_name = "fn_0E38E"
+kind = "render_helper"
+calling_convention = "Far cdecl: left, top, width and height words."
+purpose = "Create rtglobe.dat, the cached list of globe plane offsets, unless its file handle at DGROUP:1E92 is already set."
+entry_exit = "Leaves the file handle in DGROUP:1E92."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_0E38E"]
+notes = "The offsets depend on the row stride; clear 1E92 and 1F08 to force a rebuild."
+
+[[functions]]
+id = "mouse_driver_init"
+name = "mouse_driver_init"
+module = "input"
+linear = 0x16A7A
+segment = 0x1692
+offset = 0x015A
+overlay = -1
+lifted_name = "fn_16A7A"
+kind = "input"
+calling_convention = "Far, no arguments."
+purpose = "Reset the INT 33h driver and set its range to the canvas width and height (DGROUP:7FAA/7FAC) minus 4."
+entry_exit = "Stores the button count or 0 at DGROUP:8FAE."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_16A7A"]
+notes = "Runs once, so the host updates the range itself after a canvas resize."
+
+[[functions]]
+id = "video_graphics_init"
+name = "video_graphics_init"
+module = "video"
+linear = 0x17AC8
+segment = 0x17AC
+offset = 0x0008
+overlay = -1
+lifted_name = "fn_17AC8"
+kind = "display_driver"
+calling_convention = "Far; exact arguments not decoded."
+purpose = "Select the display driver and set the screen clip rectangle DGROUP:9C6A..9C70 from the canvas size."
+entry_exit = "Returns with the video mode set."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_17AC8"]
+notes = "Runs once at startup."
+
+[[functions]]
+id = "ui_clip_regions_rebuild"
+name = "ui_clip_regions_rebuild"
+module = "newplanet_ui"
+linear = 0x1989A
+segment = 0x194B
+offset = 0x03EA
+overlay = -1
+lifted_name = "fn_1989A"
+kind = "ui_helper"
+calling_convention = "Far, no arguments."
+purpose = "Rebuild the visible clip rectangles of every open window from the window stack at DGROUP:992C."
+entry_exit = "Region lists are updated in place."
+hook_safety = "safe_hook"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_1989A"]
+notes = "The host calls it after a canvas resize."
+
+[[functions]]
+id = "ui_window_layout"
+name = "ui_window_layout"
+module = "newplanet_ui"
+linear = 0x1B331
+segment = 0x1B26
+offset = 0x00D1
+overlay = -1
+lifted_name = "fn_1B331"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=window id (low or high byte)."
+purpose = "Resolve the anchors of every object in a window into screen rectangles."
+entry_exit = "Rectangles are written into the object records."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_1B331"]
+notes = "ui_window_open runs it; the host also runs it for closed centered dialogs."
+
+[[functions]]
+id = "ui_object_rect_get"
+name = "ui_object_rect_get"
+module = "newplanet_ui"
+linear = 0x1C09B
+segment = 0x1B26
+offset = 0x0E3B
+overlay = -1
+lifted_name = "fn_1C09B"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=object id (low byte) and window id (high byte), [bp+8]=far pointer to a 4-word result."
+purpose = "Copy the resolved screen rectangle of a window object to the caller."
+entry_exit = "Writes left, top, right and bottom."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_1C09B"]
+notes = "Copy protection calls it before opening its window."
+
+[[functions]]
+id = "crt_close"
+name = "crt_close"
+module = "system_dos"
+linear = 0x25426
+segment = 0x2444
+offset = 0x0FE6
+overlay = -1
+lifted_name = "fn_25426"
+kind = "crt_helper"
+calling_convention = "Far cdecl: [bp+6]=file handle."
+purpose = "Microsoft C close: INT 21h AH=3Eh, then clear the handle flags."
+entry_exit = "AX=0, or -1 with errno set."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_25426"]
+notes = "The host uses it to close rtglobe.dat."
+
+[[functions]]
+id = "video_gr_tile_draw"
+name = "video_gr_tile_draw"
+module = "video"
+linear = 0x2B3C1
+segment = 0x2AD2
+offset = 0x06A1
+overlay = 0
+lifted_name = "ovl00_2B3C1"
+overlay_name = "GR.OVL"
+kind = "render_helper"
+calling_convention = "Overlay far cdecl: [bp+6]=x, [bp+8]=y; other arguments not decoded."
+purpose = "Draw a 16x16 tile from the off-screen cache, clipped to the rectangle list at DGROUP:9C7A."
+entry_exit = "Returns through the overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of ovl00_2B3C1"]
+notes = "video.c redirects its cache reads while an expanded canvas overlaps the cache."
+
+[[functions]]
+id = "video_gr_cache_write"
+name = "video_gr_cache_write"
+module = "video"
+linear = 0x2C1D7
+segment = 0x2AD2
+offset = 0x14B7
+overlay = 0
+lifted_name = "ovl00_2C1D7"
+overlay_name = "GR.OVL"
+kind = "render_helper"
+calling_convention = "Overlay far cdecl: [bp+6]=far source pointer, [bp+0xA]=plane offset, [bp+0xC]=count."
+purpose = "Copy planar image data into the off-screen cache in EGA memory."
+entry_exit = "Returns through the overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of ovl00_2C1D7"]
+notes = "video.c redirects its writes while an expanded canvas overlaps the cache."
+
+[[functions]]
+id = "ui_window_close"
+name = "ui_window_close"
+module = "newplanet_ui"
+linear = 0x1B9B4
+segment = 0x1B26
+offset = 0x0754
+overlay = -1
+lifted_name = "fn_1B9B4"
+kind = "ui_command"
+calling_convention = "Far cdecl: [bp+6]=window id (low or high byte)."
+purpose = "Close an open window, remove it from ui_window_stack and redraw the windows below it."
+entry_exit = "No effect if the window is closed."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1B9B4"]
+
+[[functions]]
+id = "ui_window_to_front"
+name = "ui_window_to_front"
+module = "newplanet_ui"
+linear = 0x1BC1F
+segment = 0x1B26
+offset = 0x09BF
+overlay = -1
+lifted_name = "fn_1BC1F"
+kind = "ui_command"
+calling_convention = "Far cdecl: [bp+6]=window id (low or high byte)."
+purpose = "Bring a window to the front, opening it if needed, and redraw the parts that were covered."
+entry_exit = "No effect if already on top."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1BC1F"]
+
+[[functions]]
+id = "ui_window_to_back"
+name = "ui_window_to_back"
+module = "newplanet_ui"
+linear = 0x1BDA0
+segment = 0x1B26
+offset = 0x0B40
+overlay = -1
+lifted_name = "fn_1BDA0"
+kind = "ui_command"
+calling_convention = "Far cdecl: [bp+6]=window id (low or high byte)."
+purpose = "Send a window to the bottom of ui_window_stack and redraw its area."
+entry_exit = "Opens the window first if it is closed."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1BDA0"]
+
+[[functions]]
+id = "ui_window_draw"
+name = "ui_window_draw"
+module = "newplanet_ui"
+linear = 0x1B6EE
+segment = 0x1B26
+offset = 0x048E
+overlay = -1
+lifted_name = "fn_1B6EE"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=window id (low or high byte)."
+purpose = "Draw every visible object of a window, then the frame boxes, then its draw callback."
+entry_exit = "Draws only inside the current clip region."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1B6EE"]
+notes = "fn_1BB4C sets the clip region first and is the safe redraw entry."
+
+[[functions]]
+id = "ui_object_draw"
+name = "ui_object_draw"
+module = "newplanet_ui"
+linear = 0x1CBBF
+segment = 0x1C63
+offset = 0x058F
+overlay = -1
+lifted_name = "fn_1CBBF"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to an object record."
+purpose = "Draw one object according to its type byte at +0x21 (0..8)."
+entry_exit = "Types 4 and 6 draw nothing."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1CBBF"]
+
+[[functions]]
+id = "ui_text_max_line"
+name = "ui_text_max_line"
+module = "newplanet_ui"
+linear = 0x1EA87
+segment = 0x1E46
+offset = 0x0627
+overlay = -1
+lifted_name = "fn_1EA87"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=text pane handle (window<<8|object); returns AX."
+purpose = "Return the largest valid first line of a text pane, or 0xFFFF when all lines fit."
+entry_exit = "Leaf calculation."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1EA87"]
+
+[[functions]]
+id = "ui_text_set_line"
+name = "ui_text_set_line"
+module = "newplanet_ui"
+linear = 0x1E6E3
+segment = 0x1E46
+offset = 0x0283
+overlay = -1
+lifted_name = "fn_1E6E3"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=text pane handle, [bp+8]=first line, [bp+0xA]=redraw flag."
+purpose = "Set a text pane's first visible line, redraw it and update linked scrollbars."
+entry_exit = "Calls ui_scrollbar_set_line for linked scrollbars."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1E6E3"]
+notes = "Does not clamp; prefer ui_scrollbar_set_line."
+
+[[functions]]
+id = "ui_scrollbar_set_line"
+name = "ui_scrollbar_set_line"
+module = "newplanet_ui"
+linear = 0x1ED68
+segment = 0x1ECC
+offset = 0x00A8
+overlay = -1
+lifted_name = "fn_1ED68"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=scrollbar handle, [bp+8]=line, [bp+0xA]=redraw flag."
+purpose = "Clamp and store a scrollbar position, redraw the thumb and scroll the linked text pane."
+entry_exit = "Calls ui_text_set_line when the pane is not already there."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1ED68"]
+notes = "help_scroll_call uses this for the Help mouse wheel."
+
+[[functions]]
+id = "kbd_key_available"
+name = "kbd_key_available"
+module = "input"
+linear = 0x1A28C
+segment = 0x1A25
+offset = 0x003C
+overlay = -1
+lifted_name = "fn_1A28C"
+size = 0x42
+kind = "input"
+calling_convention = "Far; no arguments; AX nonzero when a key is waiting."
+purpose = "Check for a waiting key through INT 16h AH=01h (or a pushed-back key at DGROUP:9BF8) without removing it."
+entry_exit = "Leaf poll."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/IRQ.md", "src/recomp/gen/recomp_007.c fn_1A28C"]
+notes = "Clears the BIOS Num Lock bit while DGROUP:95B3 is set."
+
+[[functions]]
+id = "kbd_drain"
+name = "kbd_drain"
+module = "input"
+linear = 0x1AF6E
+segment = 0x1A60
+offset = 0x096E
+overlay = -1
+lifted_name = "fn_1AF6E"
+kind = "input"
+calling_convention = "Far; no arguments."
+purpose = "Read and discard keys until kbd_key_available returns 0."
+entry_exit = "Loops on fn_1A2CE."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/IRQ.md", "src/recomp/gen/recomp_008.c fn_1AF6E"]
+notes = "The lifted extent also contains unrelated code after the retf."
+
+[[functions]]
+id = "crt_sprintf"
+name = "crt_sprintf"
+module = "system_dos"
+linear = 0x25F0A
+segment = 0x2444
+offset = 0x1ACA
+overlay = -1
+lifted_name = "fn_25F0A"
+kind = "crt_helper"
+calling_convention = "Far cdecl varargs: [bp+6]/[bp+8]=destination, [bp+0xA]/[bp+0xC]=format, then arguments; AX=length."
+purpose = "Microsoft C sprintf for far strings."
+entry_exit = "Formats through fn_24F3C and terminates the string."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_011.c fn_25F0A"]
+notes = "file_dialog.c observes it to learn the current planet file name."
+
+[[functions]]
+id = "ui_events_flush"
+name = "ui_events_flush"
+module = "newplanet_ui"
+linear = 0x0D80E
+segment = 0x0BA9
+offset = 0x1D7E
+overlay = -1
+lifted_name = "fn_0D80E"
+kind = "ui_helper"
+calling_convention = "Far; no arguments."
+purpose = "Take and discard queued UI events until the queue is empty."
+entry_exit = "Loops on fn_16CE2 (queue status) and fn_16CE6 (take one event)."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_003.c fn_0D80E"]
+notes = "First call ui_window_event_filter makes after a drag loop; window_drag_guest_enter uses it to detect the end of a drag."
+
+[[functions]]
+id = "mouse_cursor_show"
+name = "mouse_cursor_show"
+module = "input"
+linear = 0x16B08
+segment = 0x1692
+offset = 0x01E8
+overlay = -1
+lifted_name = "fn_16B08"
+kind = "input"
+calling_convention = "Far; no arguments; saves DI."
+purpose = "Draw the software mouse cursor and increment the visible count at DGROUP:8571 when it was zero."
+entry_exit = "Draws through fn_16B51."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_005.c fn_16B08"]
+notes = "Pair with mouse_cursor_hide around direct framebuffer access."
+
+[[functions]]
+id = "mouse_cursor_hide"
+name = "mouse_cursor_hide"
+module = "input"
+linear = 0x16BC5
+segment = 0x1692
+offset = 0x02A5
+overlay = -1
+lifted_name = "fn_16BC5"
+kind = "input"
+calling_convention = "Far; no arguments."
+purpose = "Undraw the software mouse cursor and decrement the visible count at DGROUP:8571; does nothing when it is already hidden."
+entry_exit = "Undraws through fn_16B51; a negative count is a fatal guest error."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_005.c fn_16BC5"]
+notes = "Pair with mouse_cursor_show."
+
+[[functions]]
+id = "ui_window_set_rect"
+name = "ui_window_set_rect"
+module = "newplanet_ui"
+linear = 0x1BE62
+segment = 0x1B26
+offset = 0x0C02
+overlay = -1
+lifted_name = "fn_1BE62"
+kind = "ui_command"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to a rectangle (left, top, right, bottom), [bp+0xA]=nonzero for a move, zero for a resize."
+purpose = "Apply a new rectangle to the top window, lay it out again, call the move or resize callback and repaint what changed."
+entry_exit = "No effect when no window is open."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_008.c fn_1BE62"]
+notes = "A move anchors at left/top, so pass the unchanged right/bottom."
+
+[[functions]]
+id = "ui_outline_draw"
+name = "ui_outline_draw"
+module = "newplanet_ui"
+linear = 0x1C858
+segment = 0x1C63
+offset = 0x0228
+overlay = -1
+lifted_name = "fn_1C858"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=left, [bp+8]=top, [bp+0xA]=right, [bp+0xC]=bottom."
+purpose = "XOR a rectangle outline as four lines through the far pointer at DGROUP:CF7C; a second call erases it."
+entry_exit = "Leaf drawing call."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_008.c fn_1C858"]
+notes = "window_drag_guest_enter replaces it with the full window image during a move."
+
+[[functions]]
+id = "ui_drag_track"
+name = "ui_drag_track"
+module = "newplanet_ui"
+linear = 0x1D564
+segment = 0x1D56
+offset = 0x0004
+overlay = -1
+lifted_name = "fn_1D564"
+kind = "ui_flow"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to the window rectangle, [bp+0xA]/[bp+0xC]=far pointer to the drag delta, [bp+0xE]=nonzero for a resize, [bp+0x10]/[bp+0x12]=minimum size, [bp+0x14]=packed x/y snap steps."
+purpose = "Track the pointer while the button is held, snapping and limiting the delta and moving an outline."
+entry_exit = "Modal loop called by ui_window_event_filter, which commits through ui_window_set_rect."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_008.c fn_1D564"]
+notes = "window_drag_guest_enter captures the window image at entry."
+
+[[functions]]
+id = "ui_hover_update"
+name = "ui_hover_update"
+module = "newplanet_ui"
+linear = 0x1D950
+segment = 0x1D56
+offset = 0x03F0
+overlay = -1
+lifted_name = "fn_1D950"
+kind = "ui_helper"
+calling_convention = "Far; no arguments."
+purpose = "Find the object of the top window under the pointer and pass its index to fn_1D8EC, which highlights it."
+entry_exit = "No effect when no window is open or no enabled object is hit."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_008.c fn_1D950"]
+notes = "window_drag_guest_enter treats it as the end of the ui_window_set_rect repaint."
 
 [[data]]
 id = "overlay_thunk_table"
@@ -3384,6 +4232,176 @@ evidence = ["docs/SAVE_FORMAT.md chunk 99 and history mapping", "SIMEARTH.EXE DG
 # ---------------------------------------------------------------------------
 # Host hook points (existing runtime/HAL boundaries; not lifted functions)
 # ---------------------------------------------------------------------------
+
+# --- Speed, menu, window and event state --------------------------------
+
+[[data]]
+id = "speed_mode"
+name = "speed_mode"
+module = "simulation"
+kind = "word"
+linear = 0x523C2
+segment = 0x5169
+offset = 0x0D32
+size = 2
+purpose = "Speed: 0 Fast, 1 Moderate, 2 Slow, 3 Pause; the host adds 4 Ultra Fast and 5 Uncapped."
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md"]
+notes = "Not saved in .pla files."
+
+[[data]]
+id = "sim_pause_flag"
+name = "sim_pause_flag"
+module = "simulation"
+kind = "byte"
+linear = 0x523B3
+segment = 0x5169
+offset = 0x0D23
+size = 1
+purpose = "1 while paused; main_loop skips simulation steps."
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md"]
+notes = "Set by the Speed commands."
+
+[[data]]
+id = "speed_delay_table"
+name = "speed_delay_table"
+module = "simulation"
+kind = "word_array"
+linear = 0x53302
+segment = 0x5169
+offset = 0x1C72
+size = 10
+purpose = "Game timer ticks per simulation step, indexed by speed_mode: 3, 20, 50, 80, 200."
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md"]
+notes = "Entry 4 is unused by the original menu."
+
+[[data]]
+id = "relative_date_flag"
+name = "relative_date_flag"
+module = "simulation"
+kind = "byte"
+linear = 0x531E4
+segment = 0x5169
+offset = 0x1B54
+size = 1
+purpose = "1 for Relative Date, 0 for Absolute Date."
+confidence = "high"
+evidence = ["docs/MENU_SPEED.md"]
+notes = "Set by commands 0x55 and 0x56."
+
+[[data]]
+id = "ui_menu_root_ptr"
+name = "ui_menu_root_ptr"
+module = "newplanet_ui"
+kind = "dword_far_ptr"
+linear = 0x5BA24
+segment = 0x5169
+offset = 0xA394
+size = 4
+purpose = "Far pointer to the loaded menu root (titles, then seven item lists)."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md"]
+notes = "Heap address; never hardcode the target."
+
+[[data]]
+id = "ui_open_menu_index"
+name = "ui_open_menu_index"
+module = "newplanet_ui"
+kind = "word"
+linear = 0x5BA6A
+segment = 0x5169
+offset = 0xA3DA
+size = 2
+purpose = "Index of the open menu title, or 0xFFFF."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md"]
+notes = "Written by ui_menu_title_click."
+
+[[data]]
+id = "ui_window_table"
+name = "ui_window_table"
+module = "newplanet_ui"
+kind = "table"
+linear = 0x4BAD0
+segment = 0x4B2D
+offset = 0x0800
+size = 1015
+purpose = "35 window records, stride 0x1D."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md"]
+notes = "Code reads the segment from DGROUP:C88A."
+
+[[data]]
+id = "ui_window_stack"
+name = "ui_window_stack"
+module = "newplanet_ui"
+kind = "word_array"
+linear = 0x5AFBC
+segment = 0x5169
+offset = 0x992C
+size = 64
+purpose = "Open window ids, topmost first, ended by 0x8000."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md"]
+notes = "Entries after the terminator are stale."
+
+[[data]]
+id = "ui_current_event"
+name = "ui_current_event"
+module = "newplanet_ui"
+kind = "structure"
+linear = 0x4BF17
+segment = 0x4B2D
+offset = 0x0C47
+size = 18
+purpose = "Current UI event (buttons, position, target word)."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md"]
+notes = "Layout is in docs/GUEST_UI.md section 5."
+
+[[data]]
+id = "ui_event_queue_count"
+name = "ui_event_queue_count"
+module = "newplanet_ui"
+kind = "word"
+linear = 0x5B9B0
+segment = 0x5169
+offset = 0xA320
+size = 2
+purpose = "Number of queued UI events."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md"]
+notes = "Capacity at A31E, write index at A322, read index at A324, buffer pointer at A32C."
+
+[[data]]
+id = "ui_line_height"
+name = "ui_line_height"
+module = "newplanet_ui"
+kind = "byte"
+linear = 0x59664
+segment = 0x5169
+offset = 0x7FD4
+size = 1
+purpose = "Text line height in pixels (14 in Mode E)."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md"]
+notes = "Character width is the byte at 7FD6."
+
+[[data]]
+id = "ui_screen_size"
+name = "ui_screen_size"
+module = "newplanet_ui"
+kind = "word_pair"
+linear = 0x5963A
+segment = 0x5169
+offset = 0x7FAA
+size = 4
+purpose = "Screen width and height in pixels (640, 350 in Mode E)."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md"]
+notes = "Used for clamping the pointer and windows."
 
 [[host_hooks]]
 id = "host_recomp_enter"

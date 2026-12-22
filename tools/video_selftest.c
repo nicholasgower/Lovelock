@@ -460,6 +460,44 @@ static void test_cga(void)
     CHECK(px_is(2, 0, 0, 0, 0));
 }
 
+/* video_write_index() must be the exact inverse of video_read_indices() in
+ * every graphics layout, touch only the requested pixel, and clip. */
+static void test_index_access(void)
+{
+    static const struct { uint8_t mode; int w, h; uint8_t max; } modes[] = {
+        { 0x10, 640, 350, 15 }, { 0x0D, 320, 200, 15 }, { 0x12, 640, 480, 15 },
+        { 0x13, 320, 200, 255 }, { 0x09, 320, 200, 15 }, { 0x04, 320, 200, 3 },
+        { 0x06, 640, 200, 1 },
+    };
+    static uint8_t before[640 * 480], after[640 * 480];
+    for (size_t m = 0; m < sizeof modes / sizeof modes[0]; m++) {
+        int w = modes[m].w, h = modes[m].h, bad = 0;
+        size_t n = (size_t)w * (size_t)h;
+        reset_video();
+        video_set_mode(modes[m].mode);
+        size_is(w, h);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                video_write_index(&g_cpu, x, y,
+                                  (uint8_t)((x * 7 + y * 13) & modes[m].max));
+        video_read_indices(&g_cpu, before);
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++)
+                bad += before[(size_t)y * (size_t)w + (size_t)x] !=
+                       ((x * 7 + y * 13) & modes[m].max);
+        CHECK(bad == 0);
+        size_t k = (size_t)101 * (size_t)w + 203;
+        video_write_index(&g_cpu, 203, 101, (uint8_t)(before[k] ^ modes[m].max));
+        video_write_index(&g_cpu, -1, 0, 1);
+        video_write_index(&g_cpu, w, 0, 1);
+        video_write_index(&g_cpu, 0, h, 1);
+        video_read_indices(&g_cpu, after);
+        CHECK(after[k] == (before[k] ^ modes[m].max));
+        after[k] = before[k];
+        CHECK(memcmp(before, after, n) == 0);
+    }
+}
+
 int main(void)
 {
     test_planar_mode10();
@@ -469,6 +507,7 @@ int main(void)
     test_tandy();
     test_hercules();
     test_cga();
+    test_index_access();
     if (g_failures) {
         printf("video_selftest: %d failures / %d checks\n", g_failures, g_checks);
         return 1;

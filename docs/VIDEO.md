@@ -164,15 +164,16 @@ The HAL now tracks a display kind in addition to the BIOS mode byte:
   entry of the event loop `fn_04CA4` (`DS:10D4` = 0, so never inside a menu,
   drag or dialog): it hides the cursor, rebuilds the per-window clip regions
   (`fn_1989A`), recreates the globe's cached point list (`rtglobe.dat`),
-  clears the workspace and calls the guest's full repaint (`fn_05258`).  `tools/video_selftest.c` covers the canvas migration and host
-  geometry helpers/INT 33h mapping cover the rest; the headless
+  clears the workspace and calls the guest's full repaint (`fn_05258`).
   Dialog templates have fixed positions for a 640x350 screen, so
   `dialog_center_poll()` moves a dialog (modal or without a title bar, and
   anchored to the screen) to the middle of a larger canvas when `fn_1B82E`
   opens it, and restores the template when `fn_1B9B4` closes it.  Movable
   windows, including Help, keep their own positions.  A resize made while such
-  a dialog is open is applied after it closes; until then the host scales the
-  old canvas to the window.
+  a dialog is open, or while a window is being dragged, is applied afterwards;
+  until then the host scales the old canvas to the window.
+  `tools/video_selftest.c` covers the canvas migration and
+  `tools/runtime_selftest.c` the geometry, click region and dialogs.  The
   `virtual_resize` playtest exercises grow/shrink/re-grow plus a post-resize
   menu redraw, and `virtual_workspace` uses the expanded area (cursor, window
   drag, tile-info popup, crop/regrow repaint, globe); `virtual_dialogs` covers
@@ -223,12 +224,13 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\Lovelock.exe
     mode-13h driver helpers).
 - `py -3.14 tools\smoke_test.py`: `exit=3`, `timeout.bmp 640x350 colours=13
   nonblack_samples~5398`, `SMOKE OK` — existing mode E path unchanged.
-- `py -3.14 tools\run_video_selftest.py`: `video_selftest: ok, 205 checks` (including the virtual canvas migration test) —
+- `py -3.14 tools\run_video_selftest.py`: `video_selftest: ok, 204 checks` —
   covers planar mode 10h register operations (map mask, set/reset, write modes
   0/1/2, latches, rotate, bit mask, logic op, CRTC offset, attribute palette,
   DAC read/write), planar 0Dh/0Eh/0Fh/11h/12h geometry/pixels, VGA mode 13h
   linear memory/palette, Tandy mode 09h bank/nibble layout, Hercules ports and
-  720x348 bank layout, and CGA modes 04h/06h bank layout/palette selection.
+  720x348 bank layout, CGA modes 04h/06h bank layout/palette selection,
+  and `video_read_indices`/`video_write_index` round trips in seven modes.
 - `py -3.14 tools\mode_test.py` (default, original resources):
 
   ```

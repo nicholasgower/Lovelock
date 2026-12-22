@@ -108,7 +108,7 @@ bogus/zero/data/candidate verdict.
    promotions.  Inspect the new generated prototype/dispatch entry/body and
    rebuild Release.
 5. Rerun the reproduction and confirm `0 missed this run`, no `R6000`/`R6001`
-   and clean shutdown.  Update current-state docs counts and run
+   and clean shutdown.  Update the numbers table in `docs/STATUS.md` and run
    `py -3.14 tools/check_docs.py`; `src/recomp/gen/` stays gitignored.
 
 ## 3. Fallthrough-tail pattern (issue #2)
@@ -170,9 +170,8 @@ Rapid-input/Globe-window reproduction (`globe_scroll` in `tools/playtest.py`):
   `--only energy_controls` and report them separately rather than attributing
   them to a lift change.
 - **Relift/doc bookkeeping:** relifting updates tracked
-  `analysis/lift_report.txt`; current-state docs markers include lift counts,
-  playtest scenario count and the CHANGELOG marker.  Update them together and
-  run `check_docs.py`; never commit generated `src/recomp/gen/`, `work/` or
+  `analysis/lift_report.txt`; lift, catalog and playtest counts live only
+  in the `docs/STATUS.md` numbers table.  Update it and run `check_docs.py`; never commit generated `src/recomp/gen/`, `work/` or
   temporary debug patches.
 - **Do not over-promote:** a miss list is not a seed list.  Add only verified
   code targets; leave garbage/zero/data/sentinel targets out and recheck after

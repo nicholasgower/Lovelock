@@ -1,26 +1,18 @@
 #!/usr/bin/env python3
-"""Lightweight current-state documentation / test-count drift checks.
+"""Documentation drift checks.
 
-This is a game-free, stdlib-only companion to ``tools/check_symbols.py``.  It
-checks a curated set of *current-state* marker strings in the main docs
-against tracked source-of-truth inputs where those values are cheap to derive:
+Game-free, stdlib-only companion to ``tools/check_symbols.py``.  It checks that:
 
-  * ``analysis/lift_report.txt`` -> lifted resident/overlay/total functions,
-    chunks, overlay thunks and unresolved stub count;
-  * ``analysis/semantic_symbols.toml`` -> curated function/data/host-hook/module
-    counts, resident vs overlay catalog split and emitted symbol total;
-  * ``tools/playtest.py`` -> the number of registered ``SCENARIOS`` entries;
-  * ``tools/save_format.py`` -> the ``CHUNKS`` table record count and
-    ``EXPECTED_SIZE`` bytes;
-  * ``CMakeLists.txt`` -> project version (cross-checked in README, RELEASE and
-    the CHANGELOG heading).
+  * every row of the "Current numbers" table in ``docs/STATUS.md`` matches its
+    source (lift report, semantic catalog, playtest registry, save-format
+    table).  Other documents link to that table instead of repeating it;
+  * the version in README, RELEASE and the CHANGELOG matches ``CMakeLists.txt``;
+  * relative links and heading anchors in tracked Markdown files resolve;
+  * every guest function named in host code (``src/``) is in
+    ``analysis/semantic_symbols.toml``.
 
-Only explicitly anchored markers are required: historical sections may keep
-older intermediate counts (for example dated workstream results in
-``docs/TESTING.md`` or older changelog releases).  Counts produced by compiled
-or loop-driven test suites (runtime selftest checks, audio/host-options case
-counts, etc.) are not statically derivable without building/running them and
-are intentionally left to those suites' real test runs and the docs review.
+Counts produced by running a suite (runtime selftest checks, host-options cases
+and so on) cannot be derived without running it, so they are not checked.
 
 Usage:
   py -3.14 tools/check_docs.py            # check the repository
@@ -34,6 +26,7 @@ from __future__ import annotations
 import argparse
 import ast
 import re
+import subprocess
 import sys
 import tempfile
 import tomllib
@@ -41,6 +34,15 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+# Guest functions that host code names but the catalog does not describe yet.
+# Catalogue new ones instead of adding them here.
+UNCATALOGUED_OK: frozenset[str] = frozenset()
+
+GUEST_NAME_RE = re.compile(r"\b(?:fn|ovl\d+)_[0-9A-F]{5}\b")
+FENCE_RE = re.compile(r"^\s*```.*?^\s*```[^\n]*$", re.M | re.S)
+LINK_RE = re.compile(r"\]\(([^)\s]+)\)")
 
 
 class InputError(Exception):
@@ -116,7 +118,7 @@ def load_catalog(root: Path) -> dict:
         "data": len(data),
         "host_hooks": len(hooks),
         "modules": len(modules),
-        "symbols": len(funcs) + len(data),
+        "lifted_names": {f.get("lifted_name") for f in funcs if isinstance(f, dict)},
     }
 
 
@@ -187,424 +189,257 @@ def collect_facts(root: Path) -> dict:
     return facts
 
 
-def build_markers(facts: dict) -> list[Marker]:
+def build_rows(facts: dict) -> dict[str, str]:
+    """Expected value for each row of the STATUS.md "Current numbers" table."""
     lift = facts["lift"]
     cat = facts["catalog"]
-    play = facts["playtests"]
     save = facts["save"]
+    return {
+        "Lifted functions": (
+            f"{lift['total']:,} ({lift['resident']:,} resident + {lift['overlay']:,} overlay)"
+        ),
+        "Generated chunks": str(lift["chunks"]),
+        "Overlay thunks": str(lift["thunks"]),
+        "Unresolved dynamic stubs": str(lift["stubs"]),
+        "Catalog functions": (
+            f"{cat['functions']} ({cat['resident_functions']} resident + "
+            f"{cat['overlay_functions']} overlay)"
+        ),
+        "Catalog data entries": str(cat["data"]),
+        "Host hook points": str(cat["host_hooks"]),
+        "Catalog modules": str(cat["modules"]),
+        "Playtest scenarios": str(facts["playtests"]),
+        "Save file": f"{save['records']} table records, {save['bytes']:,} bytes",
+    }
+
+
+def build_markers(facts: dict) -> list[Marker]:
     ver = facts["version"]
-
-    rf = lift["resident"]
-    of = lift["overlay"]
-    tot = lift["total"]
-    ch = lift["chunks"]
-    th = lift["thunks"]
-    st = lift["stubs"]
-    cf = cat["functions"]
-    cr = cat["resident_functions"]
-    co = cat["overlay_functions"]
-    cd = cat["data"]
-    hh = cat["host_hooks"]
-    mods = cat["modules"]
-    sym = cat["symbols"]
-    rec = save["records"]
-    size = save["bytes"]
-    size_comma = f"{size:,}"
-
-    lift_m = f"{tot:,}"
-    res_m = f"{rf:,}"
-    ovl_m = f"{of:,}"
-
-    markers = [
-        # --- lift stats ---
-        Marker(
-            "README.md",
-            "lift stats",
-            f"- Latest lift: {lift_m} functions ({res_m} resident + {ovl_m} overlay), {ch} chunks, "
-            f"0 lift errors, {st} unresolved dynamic far stubs never hit on tested paths.",
-        ),
-        Marker(
-            "AGENTS.md",
-            "lift stats",
-            f"Lifts resident + overlay code: {lift_m} functions ({res_m} resident + {ovl_m} overlay) "
-            f"across {ch} chunks, 0 lift errors, {th} overlay thunks overridden, "
-            f"{st} unresolved dynamic far stubs",
-        ),
-        Marker(
-            "docs/STATUS.md",
-            "lift stats",
-            f"**Lift:** {lift_m} lifted functions ({res_m} resident + {ovl_m} overlay), {ch} chunks, "
-            f"{th} overlay thunks overridden, 0 lift errors, {st} unresolved dynamic far stubs",
-        ),
-        Marker(
-            "docs/ROADMAP.md",
-            "lift stats",
-            f"Project lift driver `tools/lift_simearth.py`: **{lift_m} lifted functions** "
-            f"({res_m} resident + {ovl_m} overlay), {ch} generated chunks, 0 lift errors, "
-            f"{st} unresolved dynamic far stubs",
-        ),
-        Marker(
-            "docs/TESTING.md",
-            "lift stats",
-            f"Lift (`tools/lift_simearth.py`) | {lift_m} functions ({res_m} resident + {ovl_m} overlay), "
-            f"{ch} chunks, 0 lift errors, {th} overlay thunks, {st} unresolved dynamic far stubs",
-        ),
-        Marker(
-            "docs/LIFT.md",
-            "lift + catalog stats",
-            f"lifted functions: {res_m} resident + {ovl_m} overlay = {lift_m} ({ch} chunks); "
-            f"symbol metadata: {sym} symbols ({cf} functions + {cd} data) in {mods} modules; "
-            f"{st} unresolved dynamic stubs (2 far + 1 near); 0 lift errors.",
-        ),
-        Marker(
-            "docs/PLAYTEST.md",
-            "lift stats",
-            f"**{lift_m} lifted functions** ({res_m} resident + {ovl_m} overlay), {ch} chunks, "
-            f"{th} overridden overlay thunks, 0 lift errors and {st} unresolved dynamic far stubs.",
-        ),
-        Marker(
-            "docs/RELEASE.md",
-            "lift stats",
-            f"Current baseline: {lift_m} functions ({res_m} resident + {ovl_m} overlay), {ch} chunks, "
-            f"{th} overlay thunks, {st} unresolved dynamic far stubs, 0 lift errors.",
-        ),
-        # --- catalog stats ---
-        Marker(
-            "README.md",
-            "catalog counts",
-            f"({cf} functions = {cr} resident + {co} overlay, {cd} data/global entries, "
-            f"{hh} host hook symbols, {mods} modules, {sym} emitted symbols; 24 selftest cases)",
-        ),
-        Marker(
-            "AGENTS.md",
-            "catalog counts",
-            f"{cf} functions + {cd} data/global entries + {hh} host hook points across {mods} modules",
-        ),
-        Marker(
-            "docs/STATUS.md",
-            "catalog counts",
-            f"({cf} of {lift_m} lifted functions + {cd} data/global entries + {hh} host hooks in {mods} modules)",
-        ),
-        Marker(
-            "docs/ROADMAP.md",
-            "catalog counts",
-            f"({cf} functions, {cd} data/global entries, {hh} host hook points, {mods} modules; "
-            f"validated by `tools/check_symbols.py`",
-        ),
-        Marker(
-            "docs/ROADMAP.md",
-            "catalog curates counts",
-            f"curates {cf} functions and {cd} data/global entries",
-        ),
-        Marker(
-            "docs/TESTING.md",
-            "catalog counts",
-            f"`OK`: {cf}/{cf} functions ({cr} resident + {co} overlay), 78/78 thunks, "
-            f"41 lift-extent sizes, {hh}/{hh} host symbols, {sym} emitted symbols in {mods} modules",
-        ),
-        Marker(
-            "docs/MODULES.md",
-            "lifted overlay count",
-            f"SIM.OVL/MAP.OVL/GLOBE.OVL contain {of} lifted overlay functions",
-        ),
-        # --- playtest count ---
-        Marker(
-            "README.md",
-            "playtest scenarios",
-            f"playtest.py # {play} scenarios, parallel by default (~100 s at --jobs 8)",
-        ),
-        Marker(
-            "README.md",
-            "playtest tool layout",
-            f"playtest.py {play}-scenario parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite",
-        ),
-        Marker(
-            "AGENTS.md",
-            "playtest scenarios",
-            f"All {play} scenarios pass in ~100 s with 8 workers",
-        ),
-        Marker(
-            "docs/STATUS.md",
-            "playtest scenarios",
-            f"UI / gameplay flows ({play}-scenario parallel playtest suite, all passing in ~100 s with 8 workers)",
-        ),
-        Marker(
-            "docs/STATUS.md",
-            "playtest tool count",
-            f"playtest.py` ({play} scenarios)",
-        ),
-        Marker(
-            "docs/TESTING.md",
-            "playtest scenarios",
-            f"Playtest (`tools/playtest.py`) | {play} scenarios, 0 failures in ~100 s with `--jobs 8`",
-        ),
-        Marker(
-            "docs/PLAYTEST.md",
-            "playtest scenarios",
-            f"Full suite: **{play} scenarios, 0 failures** (~100 s with `--jobs 8`)",
-        ),
-        Marker(
-            "docs/PLAYTEST.md",
-            "playtest timing",
-            f"all **{play} scenarios** pass in **~100 s** with `--jobs 8`",
-        ),
-        Marker(
-            "docs/ROADMAP.md",
-            "playtest overview",
-            f"{play}/{play} scripted playtests",
-        ),
-        Marker(
-            "docs/ROADMAP.md",
-            "playtest scenarios",
-            f"Playtest suite `tools/playtest.py`: {play} scenarios, 0 failures in ~100 s (`--jobs 8`)",
-        ),
-        Marker(
-            "docs/RELEASE.md",
-            "playtest scenarios",
-            f"`playtest.py` ({play} scenarios)",
-        ),
-        Marker(
-            "docs/RELEASE.md",
-            "playtest checklist",
-            f"{play}-scenario `playtest.py`",
-        ),
-        Marker(
-            "CHANGELOG.md",
-            "playtest scenarios",
-            f"`tools/playtest.py` now has {play} parallel scenarios",
-        ),
-        # --- save-format table/bytes ---
-        Marker(
-            "docs/TESTING.md",
-            "save-format selftest",
-            f"selftest ok: {rec} table records, {size} bytes, save + PCX checks passed",
-        ),
-        Marker(
-            "AGENTS.md",
-            "save-format selftest",
-            f"save_format.py --selftest {rec} table records/{size_comma} bytes OK",
-        ),
-        Marker(
-            "docs/STATUS.md",
-            "save-format selftest",
-            f"save_format.py` ({rec} table records/{size_comma} bytes selftest)",
-        ),
-        Marker(
-            "docs/RELEASE.md",
-            "save-format selftest",
-            f"{rec} table records, {size} bytes",
-        ),
-        Marker(
-            "docs/RELEASE.md",
-            "save-format selftest full",
-            f"game-free {rec}-record/{size_comma}-byte save/PCX table selftest",
-        ),
-        # --- version ---
-        Marker(
-            "docs/RELEASE.md",
-            "project version",
-            f"Current project version: **{ver}**",
-        ),
+    return [
+        Marker("docs/RELEASE.md", "project version", f"Current project version: **{ver}**"),
         Marker(
             "README.md",
             "project version",
             f"Version `{ver}` (matching `CMakeLists.txt` and `CHANGELOG.md`)",
         ),
-        Marker(
-            "CHANGELOG.md",
-            "changelog heading",
-            f"## {ver}",
-        ),
+        Marker("CHANGELOG.md", "changelog heading", f"## {ver}"),
     ]
-    return markers
 
 
-def check_repo(root: Path) -> tuple[list[str], dict]:
-    facts = collect_facts(root)
-    markers = build_markers(facts)
-    errors: list[str] = []
-    cache: dict[str, str] = {}
-    for marker in markers:
-        doc = root / marker.path
-        if marker.path not in cache:
-            try:
-                raw = doc.read_text(encoding="utf-8", errors="replace")
-            except OSError as exc:
-                errors.append(f"docs drift: cannot read {marker.path}: {exc}")
-                cache[marker.path] = ""
-            else:
-                cache[marker.path] = _norm(raw)
-        text = cache[marker.path]
-        if not text:
-            continue
-        if _norm(marker.text) not in text:
+def read_doc(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except OSError as exc:
+        raise InputError(f"cannot read {path}: {exc}") from exc
+
+
+def check_numbers(root: Path, rows: dict[str, str]) -> list[str]:
+    text = read_doc(root / "docs" / "STATUS.md")
+    m = re.search(r"^## Current numbers\s*$(.*?)(?=^## |\Z)", text, re.M | re.S)
+    if not m:
+        return ["docs/STATUS.md: missing '## Current numbers' section"]
+    found = {}
+    for line in m.group(1).splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.lstrip().startswith("|") and len(cells) >= 2:
+            found[cells[0]] = cells[1]
+    errors = []
+    for item, value in rows.items():
+        if item not in found:
+            errors.append(f"docs/STATUS.md: Current numbers has no '{item}' row (expected {value!r})")
+        elif found[item] != value:
             errors.append(
-                f"docs drift: {marker.path}: missing current-state marker '{marker.label}' "
-                f"(expected \"{_norm(marker.text)}\")"
+                f"docs/STATUS.md: Current numbers '{item}' is {found[item]!r}, expected {value!r}"
             )
-    return errors, {
-        "markers_checked": len(markers),
-        "facts": facts,
-    }
+    return errors
 
 
-_FIXTURE_DOCS = {
-    "README.md",
-    "AGENTS.md",
-    "docs/STATUS.md",
-    "docs/ROADMAP.md",
-    "docs/TESTING.md",
-    "docs/LIFT.md",
-    "docs/PLAYTEST.md",
-    "docs/RELEASE.md",
-    "docs/MODULES.md",
-    "CHANGELOG.md",
-}
+def tracked_files(root: Path, suffixes: tuple[str, ...]) -> list[Path]:
+    """Tracked files with these suffixes (all files if root is not a git checkout)."""
+    if (root / ".git").exists():
+        try:
+            out = subprocess.run(
+                ["git", "ls-files", "-z"], cwd=root, check=True, capture_output=True
+            ).stdout.decode("utf-8")
+        except (OSError, subprocess.CalledProcessError) as exc:
+            raise InputError(f"git ls-files failed in {root}: {exc}") from exc
+        paths = [root / name for name in out.split("\0") if name]
+    else:
+        paths = [p for p in root.rglob("*") if p.is_file()]
+    return sorted(p for p in paths if p.suffix in suffixes and p.exists())
+
+
+def heading_anchors(text: str) -> set[str]:
+    """GitHub-style anchors for the headings in a Markdown document."""
+    anchors: set[str] = set()
+    seen: dict[str, int] = {}
+    for m in re.finditer(r"^#{1,6}\s+(.*?)\s*#*\s*$", FENCE_RE.sub("", text), re.M):
+        title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", m.group(1))
+        slug = re.sub(r"[^\w\- ]", "", title.lower()).replace(" ", "-")
+        n = seen.get(slug, 0)
+        seen[slug] = n + 1
+        anchors.add(f"{slug}-{n}" if n else slug)
+    return anchors
+
+
+def check_links(root: Path) -> tuple[list[str], int]:
+    errors = []
+    count = 0
+    for doc in tracked_files(root, (".md",)):
+        text = read_doc(doc)
+        rel = doc.relative_to(root).as_posix()
+        prose = re.sub(r"`[^`\n]*`", "", FENCE_RE.sub("", text))
+        for link in LINK_RE.findall(prose):
+            if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", link):
+                continue
+            count += 1
+            path, _, anchor = link.partition("#")
+            target = doc.parent / path if path else doc
+            if not target.exists():
+                errors.append(f"{rel}: broken link '{link}'")
+            elif anchor and target.suffix == ".md" and anchor not in heading_anchors(read_doc(target)):
+                errors.append(f"{rel}: link '{link}' has no matching heading")
+    return errors, count
+
+
+def check_guest_names(
+    root: Path, catalogued: set[str], allowed: frozenset[str] = UNCATALOGUED_OK
+) -> list[str]:
+    used: dict[str, str] = {}
+    for src in tracked_files(root, (".c", ".h")):
+        rel = src.relative_to(root).as_posix()
+        if not rel.startswith("src/") or rel.startswith("src/recomp/gen/"):
+            continue
+        for lineno, line in enumerate(read_doc(src).splitlines(), 1):
+            for name in GUEST_NAME_RE.findall(line):
+                used.setdefault(name, f"{rel}:{lineno}")
+    errors = [
+        f"{where}: guest function {name} is not in analysis/semantic_symbols.toml; "
+        "add an entry with evidence"
+        for name, where in sorted(used.items())
+        if name not in catalogued and name not in allowed
+    ]
+    errors += [
+        f"tools/check_docs.py: remove {name} from UNCATALOGUED_OK "
+        "(it is catalogued or no longer used)"
+        for name in sorted(allowed)
+        if name in catalogued or name not in used
+    ]
+    return errors
+
+
+def check_repo(
+    root: Path, allowed: frozenset[str] = UNCATALOGUED_OK
+) -> tuple[list[str], dict]:
+    facts = collect_facts(root)
+    rows = build_rows(facts)
+    errors = check_numbers(root, rows)
+    for marker in build_markers(facts):
+        if _norm(marker.text) not in _norm(read_doc(root / marker.path)):
+            errors.append(
+                f"{marker.path}: missing {marker.label} (expected \"{marker.text}\")"
+            )
+    link_errors, links = check_links(root)
+    errors += link_errors
+    errors += check_guest_names(root, facts["catalog"]["lifted_names"], allowed)
+    return errors, {"numbers": len(rows), "links": links, "facts": facts}
 
 
 def _write_fixture(base: Path) -> None:
-    (base / "analysis").mkdir(parents=True, exist_ok=True)
-    (base / "tools").mkdir(parents=True, exist_ok=True)
-    (base / "docs").mkdir(parents=True, exist_ok=True)
-    (base / "CMakeLists.txt").write_text(
-        "project(Lovelock VERSION 9.8.7 LANGUAGES C)\n", encoding="utf-8"
-    )
-    (base / "analysis" / "lift_report.txt").write_text(
-        "lifted resident=3 overlay=2 total=5\n"
-        "chunks=2 overrides(thunks)=4 unresolved_stubs=1 lift_errors=0\n",
-        encoding="utf-8",
-    )
-    (base / "analysis" / "semantic_symbols.toml").write_text(
-        'schema = 1\n'
-        '[[modules]]\nid = "m"\n'
-        '[[functions]]\nid = "fr1"\noverlay = -1\n'
-        '[[functions]]\nid = "fr2"\noverlay = -1\n'
-        '[[functions]]\nid = "fo1"\noverlay = 0\n'
-        '[[data]]\nid = "d1"\n'
-        '[[host_hooks]]\nid = "h1"\n',
-        encoding="utf-8",
-    )
-    (base / "tools" / "playtest.py").write_text(
-        'SCENARIOS = {"a": 1, "b": 2, "c": 3, "d": 4}\n', encoding="utf-8"
-    )
-    (base / "tools" / "save_format.py").write_text(
-        "EXPECTED_SIZE = 1234\nCHUNKS = ((0, 0, 1234, 1),)\n", encoding="utf-8"
-    )
-    facts = collect_facts(base)
-    markers = build_markers(facts)
-    by_doc: dict[str, list[str]] = {name: [] for name in _FIXTURE_DOCS}
-    for m in markers:
-        by_doc.setdefault(m.path, []).append(m.text)
-    for name, texts in by_doc.items():
-        hist = (
-            "\nHistorical note: 1,386 functions (1,088 resident + 298 overlay), "
-            "19 chunks, 7 unresolved stubs; 10 scenarios; 100 table records.\n"
-        )
+    files = {
+        "CMakeLists.txt": "project(Lovelock VERSION 9.8.7 LANGUAGES C)\n",
+        "analysis/lift_report.txt": (
+            "lifted resident=3 overlay=2 total=5\n"
+            "chunks=2 overrides(thunks)=4 unresolved_stubs=1 lift_errors=0\n"
+        ),
+        "analysis/semantic_symbols.toml": (
+            "schema = 1\n"
+            '[[modules]]\nid = "m"\n'
+            '[[functions]]\nid = "fr1"\noverlay = -1\nlifted_name = "fn_00001"\n'
+            '[[functions]]\nid = "fo1"\noverlay = 0\nlifted_name = "ovl00_00002"\n'
+            '[[data]]\nid = "d1"\n'
+            '[[host_hooks]]\nid = "h1"\n'
+        ),
+        "tools/playtest.py": 'SCENARIOS = {"a": 1, "b": 2, "c": 3, "d": 4}\n',
+        "tools/save_format.py": "EXPECTED_SIZE = 1234\nCHUNKS = ((0, 0, 1234, 1),)\n",
+        "src/recomp/host.c": 'if (is("fn_00001") || is("ovl00_00002") || is("fn_0000A")) {}\n',
+        "src/recomp/gen/recomp_000.c": "void fn_0FFFF(void) {}\n",
+    }
+    for name, text in files.items():
         (base / name).parent.mkdir(parents=True, exist_ok=True)
-        (base / name).write_text(
-            "\n".join(texts) + "\n" + hist,
-            encoding="utf-8",
-        )
+        (base / name).write_text(text, encoding="utf-8")
+    facts = collect_facts(base)
+    docs = {"README.md": "", "docs/RELEASE.md": "", "CHANGELOG.md": ""}
+    for m in build_markers(facts):
+        docs[m.path] += m.text + "\n"
+    docs["README.md"] += (
+        "[numbers](docs/STATUS.md#current-numbers) [web](https://example.com/x)\n"
+        "`[code](missing.md)`\n\n```\n[fenced](missing.md)\n```\n"
+    )
+    docs["docs/STATUS.md"] = (
+        "# Status\n\n## Current numbers\n\n| Item | Value | Source |\n|---|---|---|\n"
+        + "".join(f"| {k} | {v} | x |\n" for k, v in build_rows(facts).items())
+        + "\n## History\n\nOlder lift: 1,386 functions, 10 scenarios.\n"
+    )
+    for name, text in docs.items():
+        (base / name).parent.mkdir(parents=True, exist_ok=True)
+        (base / name).write_text(text, encoding="utf-8")
 
 
 def run_selftest() -> int:
+    allowed = frozenset({"fn_0000A"})
+    # (name, file, old text, new text, expected error fragment)
+    cases = [
+        ("lift total drift", "analysis/lift_report.txt",
+         "overlay=2 total=5", "overlay=3 total=6", "'Lifted functions'"),
+        ("catalog count drift", "analysis/semantic_symbols.toml",
+         '[[data]]\nid = "d1"\n', "", "'Catalog data entries'"),
+        ("playtest count drift", "tools/playtest.py", '"d": 4}', '"d": 4, "e": 5}',
+         "'Playtest scenarios'"),
+        ("save size drift", "tools/save_format.py", "= 1234", "= 1235", "'Save file'"),
+        ("missing row", "docs/STATUS.md", "| Generated chunks | 2 | x |\n", "",
+         "no 'Generated chunks' row"),
+        ("missing section", "docs/STATUS.md", "## Current numbers", "## Numbers",
+         "missing '## Current numbers'"),
+        ("version drift", "CMakeLists.txt", "9.8.7", "9.8.8", "missing project version"),
+        ("changelog drift", "CHANGELOG.md", "## 9.8.7", "## 9.8.6", "missing changelog heading"),
+        ("broken link", "README.md", "STATUS.md#", "GONE.md#", "broken link"),
+        ("broken anchor", "README.md", "#current-numbers", "#old-numbers",
+         "no matching heading"),
+        ("uncatalogued guest function", "src/recomp/host.c", "fn_00001", "fn_0000B",
+         "guest function fn_0000B"),
+        ("stale allowlist entry", "src/recomp/host.c", "fn_0000A", "fn_00001",
+         "remove fn_0000A"),
+    ]
     failures: list[str] = []
-    cases = 0
-
-    def expect(name: str, cond: bool, detail: str = "") -> None:
-        nonlocal cases
-        cases += 1
-        if not cond:
-            failures.append(f"{name}: {detail}")
-
     with tempfile.TemporaryDirectory(prefix="simearth_check_docs_") as tmp:
         root = Path(tmp)
         _write_fixture(root)
-        errors, stats = check_repo(root)
-        expect(
-            "baseline fixture passes (and historical counts ignored)",
-            not errors,
-            "; ".join(errors),
-        )
-        expect(
-            "baseline checks markers",
-            stats["markers_checked"] == len(build_markers(collect_facts(root))),
-            str(stats),
-        )
+        errors, _ = check_repo(root, allowed)
+        if errors:
+            failures.append(f"clean fixture: {errors}")
+        for name, rel, old, new, expected in cases:
+            path = root / rel
+            orig = path.read_text(encoding="utf-8")
+            if old not in orig:
+                failures.append(f"{name}: mutation target missing in {rel}: {old!r}")
+                continue
+            path.write_text(orig.replace(old, new, 1), encoding="utf-8")
+            errors, _ = check_repo(root, allowed)
+            path.write_text(orig, encoding="utf-8")
+            if not any(expected in e for e in errors):
+                failures.append(f"{name}: expected {expected!r} in {errors}")
+        errors, _ = check_repo(root, allowed)
+        if errors:
+            failures.append(f"restored fixture: {errors}")
 
-        def mutate(rel: str, old: str, new: str) -> None:
-            p = root / rel
-            t = p.read_text(encoding="utf-8")
-            if old not in t:
-                raise AssertionError(f"fixture mutation target missing in {rel}: {old!r}")
-            p.write_text(t.replace(old, new, 1), encoding="utf-8")
-
-        # 1. Lift source changes but docs are not updated.
-        orig = (root / "analysis" / "lift_report.txt").read_text(encoding="utf-8")
-        mutate("analysis/lift_report.txt", "resident=3 overlay=2 total=5", "resident=3 overlay=3 total=6")
-        errors, _ = check_repo(root)
-        expect(
-            "lift total drift detected",
-            any("lift stats" in e and "README.md" in e for e in errors),
-            str(errors),
-        )
-        (root / "analysis" / "lift_report.txt").write_text(orig, encoding="utf-8")
-
-        # 2. Catalog count changes but docs are not updated.
-        orig = (root / "analysis" / "semantic_symbols.toml").read_text(encoding="utf-8")
-        mutate("analysis/semantic_symbols.toml", '[[data]]\nid = "d1"\n', "")
-        errors, _ = check_repo(root)
-        expect(
-            "catalog count drift detected",
-            any("catalog counts" in e and "docs/STATUS.md" in e for e in errors),
-            str(errors),
-        )
-        (root / "analysis" / "semantic_symbols.toml").write_text(orig, encoding="utf-8")
-
-        # 3. Playtest scenario registry changes.
-        orig = (root / "tools" / "playtest.py").read_text(encoding="utf-8")
-        mutate("tools/playtest.py", '"d": 4}', '"d": 4, "e": 5}')
-        errors, _ = check_repo(root)
-        expect(
-            "playtest count drift detected",
-            any("playtest" in e and "docs/PLAYTEST.md" in e for e in errors),
-            str(errors),
-        )
-        (root / "tools" / "playtest.py").write_text(orig, encoding="utf-8")
-
-        # 4. Save-format table/size changes.
-        orig = (root / "tools" / "save_format.py").read_text(encoding="utf-8")
-        mutate("tools/save_format.py", "EXPECTED_SIZE = 1234", "EXPECTED_SIZE = 1235")
-        errors, _ = check_repo(root)
-        expect(
-            "save-format size drift detected",
-            any("save-format selftest" in e and "docs/TESTING.md" in e for e in errors),
-            str(errors),
-        )
-        (root / "tools" / "save_format.py").write_text(orig, encoding="utf-8")
-
-        # 5. Version changes in CMake without docs/changelog alignment.
-        orig = (root / "CMakeLists.txt").read_text(encoding="utf-8")
-        mutate("CMakeLists.txt", "9.8.7", "9.8.8")
-        errors, _ = check_repo(root)
-        expect(
-            "version drift detected",
-            any("project version" in e and "docs/RELEASE.md" in e for e in errors)
-            and any("changelog heading" in e for e in errors),
-            str(errors),
-        )
-        (root / "CMakeLists.txt").write_text(orig, encoding="utf-8")
-
-        # 6. Clean again after all mutations restored.
-        errors, _ = check_repo(root)
-        expect("restored fixture passes", not errors, "; ".join(errors))
-
+    total = len(cases) + 2
     if failures:
-        print(f"check_docs selftest: FAILED ({len(failures)}/{cases})", file=sys.stderr)
+        print(f"check_docs selftest: FAILED ({len(failures)}/{total})", file=sys.stderr)
         for f in failures:
             print(f"  ERROR: {f}", file=sys.stderr)
         return 1
-    print(f"check_docs selftest: ok, {cases} cases")
+    print(f"check_docs selftest: ok, {total} cases")
     return 0
 
 
@@ -628,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.quiet:
         f = stats["facts"]
         print(
-            f"check_docs: OK ({stats['markers_checked']} current-state markers; "
+            f"check_docs: OK ({stats['numbers']} numbers, {stats['links']} links; "
             f"lift={f['lift']['total']}, catalog={f['catalog']['functions']}f/"
             f"{f['catalog']['data']}d/{f['catalog']['host_hooks']}h, "
             f"playtests={f['playtests']}, save={f['save']['records']} records/"

@@ -1,0 +1,293 @@
+# Adding a feature
+
+Start here when you want Lovelock to do something new.  This guide tells you
+which layer to use, which files to edit, which shipped feature to copy and
+which tests to add.  The reference docs it links to hold the details.
+
+## 1. Find your starting point
+
+| I want to... | Recipe | Copy from |
+|---|---|---|
+| Add a setting (CLI, env, prefs, F9 overlay) | [4.1](#41-host-option) | `save_backups` (live), `substitute_resources` (restart) |
+| Add or change a menu item | [4.2](#42-menu-item-or-command) | Uncapped / Ultra Fast |
+| React to mouse or keyboard input | [4.3](#43-mouse-or-keyboard-behavior) | Help mouse wheel |
+| Replace a guest dialog | [4.4](#44-replacing-a-guest-dialog) | Native save/load dialogs |
+| Change what a guest function does | [4.5](#45-overriding-a-guest-function) | `stack_safe_fe6e_enter` |
+| Run guest code from the host | [4.6](#46-calling-a-guest-function) | `help_scroll_call` |
+| Add an optional, off-by-default behavior | [4.7](#47-opt-in-enhancement) | `mute-focus` |
+| Change the F9 overlay itself | [OVERLAY.md](OVERLAY.md) | `src/recomp/host_ui.c` |
+| Change audio output | [AUDIO.md](AUDIO.md), or an `audio.pcm` hook ([4.7](#47-opt-in-enhancement)) | `audio_set_pcm_hook` users |
+| Change video or a display mode | [VIDEO.md](VIDEO.md) | `src/recomp/video.c` |
+| Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py` |
+| Change simulation rules | Not mapped yet: [issue #14](https://github.com/nicholasgower/Lovelock/issues/14) | [MODULES.md](MODULES.md) section 2.10 |
+
+## 2. Pick the layer
+
+Use the first one that can do the job:
+
+1. **Host only** (`src/main.c`, `host_ui.c`, `audio.c`, `video.c`).  The feature
+   does not change the game.  Examples: scaling, volume, F12.  A host option
+   may set one documented guest variable, but anything that must intercept guest
+   code belongs in layer 2 or 3.
+2. **Enhancement layer** (`src/recomp/enhancements.c`).  The feature is optional,
+   off by default, and fits an existing typed event.  Turning it on needs a
+   restart; if it must switch live, make it a host option instead.  See
+   [ENHANCEMENTS.md](ENHANCEMENTS.md).
+3. **Direct hook in `recomp_enter`** (`src/recomp/runtime16.c`).  The feature is
+   always available and must intercept a named guest function.  Uncapped speed,
+   the native file dialogs and copy-protection auto-fill work this way.
+
+Never edit `src/recomp/gen/`.  It is generated, gitignored and overwritten by
+the next lift.
+
+### What runs at a guest function entry
+
+Every lifted function starts with `RECOMP_ENTER("fn_XXXXX")`, which calls
+`recomp_enter()`.  In order, it:
+
+1. records the guest stack pointer and services timer, mouse, keyboard and
+   window polling;
+2. runs the observe-only hooks (sticky menu clicks, copy-protection answers);
+3. runs the hooks that may replace the body: `stack_safe_fe6e_enter`,
+   `file_dialog_guest_enter`, then `ultra_guest_enter`;
+4. runs the idle throttle and then any enhancement-layer guest hook.
+
+A step 3 hook that returns 1 ends the sequence, so an enhancement hook on that
+same function does not fire for that call.  This code runs on every guest
+call, so compare the function name first and return quickly.
+
+## 3. Find the guest function and state
+
+1. Search [MODULES.md](MODULES.md) for the feature area, then
+   `analysis/semantic_symbols.toml` for arguments, evidence and hook safety.
+2. Check the topic docs: [MENU_SPEED.md](MENU_SPEED.md) for menus and speed,
+   [GUEST_UI.md](GUEST_UI.md) for windows, objects, events and commands,
+   [GUEST_ABI.md](GUEST_ABI.md) section 2A for planet state,
+   [IRQ.md](IRQ.md) for input and timers.
+3. If it is not documented, trace it:
+
+   ```powershell
+   # headless run with tracing on; output goes to work/debug/<name>/run
+   py -3.14 tools\debug_run.py --name <name> --seconds 10 --memdump `
+     --mouse "ms:x:y:buttons;..." --keys "ms:hex;..."
+   ```
+
+   The script clears inherited `SIMEARTH_*` variables; pass extra ones with
+   `--env KEY=VALUE`.  `--memdump` writes the first 640 KB to `work/mem.bin`
+   only if the game exits cleanly, so end the script with File -> Quit.  A run
+   stopped by `--seconds` leaves just `work/dgroup.bin`.
+
+   Then read the function in `src/recomp/gen/`.  Each generated line carries
+   the original instruction as a comment.
+4. Record what you learned in `analysis/semantic_symbols.toml` with evidence.
+   Mark anything you did not verify as `medium` or `low` confidence.
+
+Addresses: `linear = segment * 16 + offset`.  `fn_1ED68` is resident code at
+linear `0x1ED68`.  `ovl24_2E937` is overlay 24 at linear `0x2E937`; overlays
+share addresses, so always keep the overlay number.
+
+## 4. Recipes
+
+### 4.1 Host option
+
+Follow `save_backups` through each file:
+
+| Step | Where |
+|---|---|
+| Value and `_set` flag | `struct HostPrefs` and `struct HostCli` in `src/main.c` |
+| Prefs key | the prefs parser (`host_str_eq_ci(key, "save_backups")`) |
+| Default prefs file | the commented template near `"# save_backups = on"` |
+| `--help` text | `host_print_help()` |
+| CLI flag | the option loop in `main()`.  If the flag takes a value, also add it to the early `--help`/`--prefs` scan so its argument is skipped |
+| Precedence | the `*_effective` / `*_src` block: CLI > environment > prefs > default |
+| Runtime env variable | the `host_export_int_env()` block, if the runtime reads an env variable |
+| Restart safety | if you export an env variable: the `g_saved_env` size, a line in `host_save_original_env()`, and the hard-coded loop limit in `host_restore_original_env()` |
+| Overlay row | `HostUiSettingId` in `host_ui.h`, `g_settings[]` in `host_ui.c`, and the defaults set in `host_ui.c` |
+| Overlay initial value | the `host_ui_set_initial()` calls in `main()` |
+| Overlay validation | `host_ui_validate_cb()`, for text or path values |
+| Live change | `host_ui_apply_cb()`; otherwise set `restart_required` to 1 |
+| Launcher setting (optional) | `recomplauncher.json` |
+
+Tests: extend `tools/host_options_test.py` (each precedence level the option
+supports; not every option has an environment variable) and
+`tools/host_ui_test.c` (the `HOST_UI_SET_COUNT` value, the `keys` and
+`expect_restart` arrays, and the apply call).  Document the option
+in [QOL.md](QOL.md) and its overlay row in [OVERLAY.md](OVERLAY.md).
+
+The easiest step to miss is restart safety.  If an exported variable is not
+restored, **Restart game** sees it as a user-set environment value, which locks
+the row and overrides the saved preference.
+
+### 4.2 Menu item or command
+
+Read [MENU_SPEED.md](MENU_SPEED.md) first; it documents the menu tables.
+
+1. Find the menu root through the far pointer at `DGROUP:A394`.  It lives on the
+   guest heap, so never hardcode the address it points to.
+2. Build a new item pointer table and strings, then point the root entry at it.
+   `ultra_patch_menu()` uses `E000:0000..0059`; choose a different offset.
+3. Commands are `((menu_index - 1) << 4) | item_index`, so inserting an item
+   shifts every command below it.  Appending at the end shifts nothing, so prefer
+   that.  If you must insert, translate shifted commands back to the originals at
+   `fn_0BBB5` entry.
+4. Handle the new command at `fn_0BBB5`, then rewrite the event to a command
+   that does nothing.
+5. Keep check marks right at `fn_0CDC8` and `fn_0C867`, which write them.
+
+To run an existing command from host code instead, post it as an event; see
+[GUEST_UI.md](GUEST_UI.md#5-events).
+
+Tests: `menu_titles` and `speed_dates` in `tools/playtest.py` show how to check
+row order and effect.  Moving rows also changes the click coordinates in
+`playtest.py` and `conformance.py`.
+
+### 4.3 Mouse or keyboard behavior
+
+The Help wheel shows the full path:
+
+1. **Collect** in `src/main.c`: Win32 and SDL2 events and the scripted test
+   input all feed one queue.
+2. **Notify** the runtime with a cheap flag (`runtime_wheel_notify()`).
+3. **Deliver** at a safe point.  `mouse_wheel_poll()` runs from the guest's
+   INT 16h keyboard poll.  Do not start guest drawing from an arbitrary
+   function entry, because the guest may be in the middle of its own drawing.
+4. **Hit-test** against the guest's window stack so covered windows do not react.
+   [GUEST_UI.md](GUEST_UI.md) lists the window IDs, object types and which windows
+   have scrollbars.
+5. **Act** by calling the guest's own function ([4.6](#46-calling-a-guest-function)).
+
+Ignore input while the F9 overlay is open.  For keyboard shortcuts, check the
+guest hotkey tables in [IRQ.md](IRQ.md) and the host shortcuts in
+[QOL.md](QOL.md) for conflicts.  Implement both the Win32 and SDL2 backends.
+
+Window focus arrives through `ui_focus_changed()` in `src/main.c`.  One focus loss
+can be reported twice, so ignore repeats.  There is no scripted focus event for
+headless tests yet; a focus feature needs one added.
+
+Tests: `test_help_mousewheel` in `tools/runtime_selftest.c` builds fake window
+memory and needs no game files.  `help_wheel` in `tools/playtest.py` tests the
+real game and matches the `[HOST] help wheel` trace text, so keep that text or
+update the test.
+
+### 4.4 Replacing a guest dialog
+
+Copy `src/recomp/file_dialog.c`:
+
+1. Intercept the function that shows the dialog (`ovl24_2E937`), not the menu
+   command that led to it.
+2. Read its arguments from the guest stack.
+3. Show the host version through a provider that tests can replace.
+4. Write the result where the guest expects it, within the guest buffer's size.
+5. Return through a helper such as `fd_skip_retf()`, which sets `AX` and pops
+   the return address.
+6. If the host version is unavailable, return 0 so the original dialog runs.
+
+Tests: `tools/file_dialog_test.py`.
+
+### 4.5 Overriding a guest function
+
+On entry to a lifted far function, before its body runs, the guest stack is:
+
+| Address | Contents |
+|---|---|
+| `SS:SP` | return IP, normally the sentinel `0xFFFF` |
+| `SS:SP+2` | caller's `CS` |
+| `SS:SP+4` | first argument word (`[bp+6]` inside the body) |
+| `SS:SP+6` | second argument word (`[bp+8]`) |
+
+To replace the body:
+
+1. Match the exact function name.  If only some callers should be affected, also
+   check the return IP and `CS`.
+2. Do the work, keeping `SI`, `DI`, `BP` and `DS` intact.
+3. Set the result in `AX` or `DX:AX`.
+4. **Pop the return address:** `cpu->sp += 4` for a far function (`retf`), or
+   `+= 2` for a near one (`ret`).  Leave the arguments for the caller.
+5. Return 1 from a direct hook, or `ENH_HOOK_SKIP_DEFAULT` from an enhancement.
+
+Skipping step 4 leaves the stack off by a few bytes, and the crash appears
+somewhere unrelated.  If the return IP is not `0xFFFF` or 0, it is a real
+address to continue at; `fd_skip_retf()` handles both cases.
+
+A near `call` preceded by `push cs` still targets a far function.  Check whether
+the body ends in `retf` or `ret`.
+
+To change only the inputs, edit the argument words and return 0.  More detail is
+in [DEBUGGING.md](DEBUGGING.md) section 8.
+
+### 4.6 Calling a guest function
+
+`help_scroll_call()` is the smallest complete example:
+
+1. Save the whole `CPU` struct.
+2. Set `DS` to DGROUP (`0x5169`) and clear the direction flag.
+3. Push the arguments last to first, then the segment, then `0xFFFF`.
+4. Call `recomp_dispatch()`, then `recomp_run_tail()`.
+5. Restore the saved `CPU`.
+
+Do this only from a safe point ([4.3](#43-mouse-or-keyboard-behavior)), and
+block nested polling while it runs, as `mouse_wheel_poll()` does.  For an
+overlay function, make sure its overlay is loaded or go through its resident
+thunk.
+
+### 4.7 Opt-in enhancement
+
+1. Choose an event from the table in [ENHANCEMENTS.md](ENHANCEMENTS.md).
+2. Write the callback plus `feature_enable_*` and, if it holds state,
+   `feature_disable_*` functions in `enhancements.c`.
+3. Add a row to `g_features[]`.  CLI, env, prefs and overlay selection then work
+   without further changes.
+4. For guest functions, name a function in `analysis/semantic_symbols.toml`.
+   Uncatalogued functions cannot be hooked by name.
+
+With the feature off there must be no output, files or state changes.  Test both
+states in `tools/runtime_selftest.c` and `tools/enhancements_test.py`.
+
+### 4.8 Playtest scenario
+
+1. Write `scenario_<name>(args, verbose)` in `tools/playtest.py`.  Build input
+   with `click_events`, `drag_events`, `keys_script` and `snaps_script`;
+   `new_world_flow_mouse()` gets you to a running planet.
+2. Call `run_scenario()`, then `common_boot_checks()`, which catches dispatch
+   misses, guest errors and unhandled services.
+3. Assert on a `[HOST]` trace line and on pixels, so the test proves that the
+   feature ran and that it changed the screen.
+4. Register it in `SCENARIOS` and run it alone:
+
+   ```powershell
+   py -3.14 tools\playtest.py --only <name> --verbose
+   ```
+
+5. Run `py -3.14 tools\check_docs.py`; it tells you to update the scenario count
+   in the [STATUS.md](STATUS.md#current-numbers) numbers table.
+
+## 5. New source files
+
+A new `.c` file has to be added to every build:
+
+- `CMakeLists.txt` (`RUNTIME_SOURCES`)
+- `scripts/build.ps1` (`$srcs`)
+- `src/setup/lovelock_setup.c` (the compile list used on players' machines)
+- `tools/run_runtime_selftest.py`, if `runtime16.c` calls into it
+
+Missing the third one breaks only release builds, so it is easy to overlook.
+
+## 6. Before you open a pull request
+
+- [ ] The default run is unchanged, unless changing it is the point.
+- [ ] Nothing under `src/recomp/gen/` was edited, and no game files were added.
+- [ ] Win32 and SDL2 both support the feature, or the gap is documented.
+- [ ] A game-free test covers the logic, and a headless scenario covers the game.
+- [ ] New guest facts are in the catalog or a topic doc, with evidence.
+- [ ] `CHANGELOG.md` and the relevant topic doc are updated.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
+py -3.14 tools\run_runtime_selftest.py
+py -3.14 tools\smoke_test.py
+py -3.14 tools\playtest.py --only <name> --verbose
+py -3.14 tools\check_symbols.py
+py -3.14 tools\check_docs.py
+```
+
+Agents must run headless tests only; see [TESTING.md](TESTING.md).

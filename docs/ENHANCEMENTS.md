@@ -209,7 +209,10 @@ if (enhancements_register(&h) != 0)
   `ENH_HOOK_SKIP_DEFAULT` (1) requests an override.  For
   `ENH_EVENT_GUEST_FUNCTION` this is honored: `recomp_enter` returns 1,
   `RECOMP_ENTER` returns from the generated body before it executes, and the
-  callback is responsible for setting return registers/memory.  At host
+  callback is responsible for setting return registers/memory **and for
+  popping the return address** (`cpu->sp += 4` for a far function, `+= 2` for a
+  near one), because the skipped body would have done that.  Leave arguments
+  for the caller.  See [ADDING_FEATURES.md](ADDING_FEATURES.md) section 4.5.  At host
   boundaries the return value is currently advisory (observe/mutate through
   `cpu` or the event fields); future boundaries may honor skip explicitly.
 - Callbacks must not register/unregister hooks re-entrantly during dispatch.
@@ -236,6 +239,10 @@ if (enhancements_register(&h) != 0)
 | `enhancements_report(cpu)` | emit the active summary line from `runtime_report` |
 
 ## Adding a feature or hook
+
+This section covers the enhancement layer only.  For the full guide, including
+menu, input, dialog and host-option features, see
+[ADDING_FEATURES.md](ADDING_FEATURES.md).
 
 1. Pick the smallest existing event kind/boundary in the table above that
    observes the needed state; prefer DOS/BIOS/video/input/audio/port/guest
@@ -274,7 +281,7 @@ Coverage in this branch: `tools/runtime_selftest.c` adds 127 layer checks
 covering default-off inertness, spec parsing, every event-kind
 registration/typed payload, real DOS/BIOS/input/audio/timer boundaries,
 generated-metadata guest observation, `RECOMP_ENTER` body override, mute-focus
-state preservation, guest-trace custom symbol lists, dynamic stack INT thunk handling, and `audio.pcm` live bridge sync/writable buffer mutation/legacy NULL payload; the current suite total is 914 game-free checks (660 at the earlier workstream intermediate point, 739 after the keymap work, 745 after the tail-trampoline additions, 749 after dynamic stack-thunk checks, 759 after the `audio.pcm` bridge checks, 813 after the enhancement/crash checks, 841 after the Help mouse-wheel checks, 879 after virtual-canvas geometry/mouse checks, 899 after the live-resize clip/stride/repaint checks, and 914 after the click-region/centered-dialog checks).
+state preservation, guest-trace custom symbol lists, dynamic stack INT thunk handling, and `audio.pcm` live bridge sync/writable buffer mutation/legacy NULL payload.  The current suite total is in [STATUS.md](STATUS.md).
 `tools/enhancements_test.py` covers 17 cases: help/CLI/prefs/env validation
 before boot, default-off boot with no `[ENH]` plus valid 640x350 snapshot,
 `guest-trace` enabled via env with named entries and `[ENH] fire` lines,
