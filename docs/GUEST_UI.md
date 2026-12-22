@@ -176,7 +176,8 @@ Five windows have a scrollbar and text pane: 11, 20 (Tutorial), 23 (Load), 24
 `+26` to a type 8.  Window 11 (the event picture box, `fn_11FA4`) cannot scroll:
 its scrollbar is neither drawn nor clickable and links to no pane.
 
-Scroll a pane only while its window is not overlapped from the front.  `fn_1E6E3`
+Scroll a pane only while no window in front overlaps the visible part of the pane
+or its scrollbar.  `fn_1E6E3`
 moves the text by copying screen pixels without clipping, so it paints over
 whatever covers the pane.  The guest never does this itself, because a click
 raises the window first.
@@ -200,8 +201,8 @@ the window.
 
 | Window | Wheel | Driven through |
 |---|---|---|
-| 26 Help, or a window titled "Help" | Scrolls 3 lines, if not overlapped | `fn_1ED68` |
-| 20 Tutorial, 23 Load, 24 Save | Scrolls 3 lines, if not overlapped | `fn_1ED68` |
+| 26 Help, or a window titled "Help" | Scrolls 3 lines, if the text and scrollbar are uncovered | `fn_1ED68` |
+| 20 Tutorial, 23 Load, 24 Save | Scrolls 3 lines, if the text and scrollbar are uncovered | `fn_1ED68` |
 | 0 Edit, over the map (object `17`) | Up zooms in, down zooms out, if in front or Update Background is on | event `FD42` through `fn_16CC7` |
 | 1 Map | Nothing: it always shows the whole 128x64 planet at one size | |
 | 9 Globe | Nothing: one size only.  Dragging turns it, and a double-click on it opens Edit | |

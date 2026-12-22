@@ -454,8 +454,8 @@ title and icon look on a real desktop has not been checked.
 The wheel acts on the topmost game window under the pointer:
 
 - **Help, Tutorial and the game's own Load and Save lists** scroll 3 lines per
-  notch, but only while no other window overlaps them from the front.  Click one
-  to bring it to the front.
+  notch, but only while no window in front covers part of the text or scrollbar.
+  Click one to bring it to the front.
 - **Edit window map:** wheel up zooms in and wheel down zooms out.  The game has
   two map scales, and this is the same switch as Options -> Compress Edit Screen,
   including its check mark and what Save Options & Windows stores.

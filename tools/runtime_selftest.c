@@ -2009,6 +2009,8 @@ static void wheel_setup_help_memory(int nlines)
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xC88A, WHEEL_WIN_SEG);
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xC8A0, WHEEL_DGROUP);
     mem_write8(&g_cpu, WHEEL_DGROUP, 0x7FD4, 14); /* line height */
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x7FAA, 640); /* screen size */
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x7FAC, 350);
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xA3DA, 0xFFFF); /* no open menu */
     mem_write16(&g_cpu, WHEEL_DGROUP, 0x9978, 0); /* no saved clip state */
     mem_write8(&g_cpu, WHEEL_DGROUP, 0xCF60, 0);  /* no button held */
@@ -2022,7 +2024,9 @@ static void wheel_setup_help_memory(int nlines)
     mem_write8(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TITLE + 0x21), 5);
     put_bytes(WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TITLE + 0x24),
               "Help\0", 5);
-    /* Object 4: scrollable text pane (type 8), y 132..286. */
+    /* Object 4: scrollable text pane (type 8), 104,132..496,286. */
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 4), 104);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 8), 496);
     mem_write8(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 0x21), 8);
     mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 6), 132);
     mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 10), 286);
@@ -2033,7 +2037,12 @@ static void wheel_setup_help_memory(int nlines)
     /* Far-pointer slot in WHEEL_SLOT_SEG:0x0040 -> WHEEL_TEXT_SEG:0x0100. */
     mem_write16(&g_cpu, WHEEL_SLOT_SEG, 0x0040, 0x0100);
     mem_write16(&g_cpu, WHEEL_SLOT_SEG, 0x0042, WHEEL_TEXT_SEG);
-    /* Object 5: vertical scrollbar (type 7) linked to text object 4. */
+    /* Object 5: vertical scrollbar (type 7) linked to text object 4, at
+     * 496,131..513,272. */
+    static const uint16_t bar[4] = { 496, 131, 513, 272 };
+    for (int i = 0; i < 4; i++)
+        mem_write16(&g_cpu, WHEEL_OBJ_SEG,
+                    (uint16_t)(WHEEL_OBJ_SCROLL + 4 + i * 2), bar[i]);
     mem_write8(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x21), 7);
     mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x24), 0);
     mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x26),
@@ -2141,11 +2150,35 @@ static void test_help_mousewheel(void)
     queue_wheel(150, 130, -1);
     wheel_service_int16();
     CHECK(g_disp_count == 0);
-    /* A window in front that only touches Help's edge does not matter. */
-    wheel_set_rect(WHEEL_WIN_SEG, 1, 513, 116, 600, 300);
+    /* One pixel of the scrollbar or of the text is enough. */
+    wheel_set_rect(WHEEL_WIN_SEG, 1, 512, 116, 600, 132);
+    queue_wheel(150, 130, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+    wheel_set_rect(WHEEL_WIN_SEG, 1, 104, 285, 105, 330);
+    queue_wheel(150, 130, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+    /* Covering only the title, the border or the corner does not matter. */
+    static const int clear[3][4] = {
+        { 300, 20, 600, 131 }, { 20, 100, 104, 330 }, { 496, 272, 600, 330 }
+    };
+    for (int i = 0; i < 3; i++) {
+        wheel_set_rect(WHEEL_WIN_SEG, 1, clear[i][0], clear[i][1],
+                       clear[i][2], clear[i][3]);
+        reset_dispatch();
+        queue_wheel(150, 130, -1);
+        wheel_service_int16();
+        CHECK(g_disp_count == 1);
+    }
+    /* Neither does an overlap that is entirely off the screen. */
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x7FAC, 280);
+    wheel_set_rect(WHEEL_WIN_SEG, 1, 200, 280, 400, 330);
+    reset_dispatch();
     queue_wheel(150, 130, -1);
     wheel_service_int16();
     CHECK(g_disp_count == 1);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x7FAC, 350);
 
     /* Window title fallback: a non-26 window titled "Help" scrolls too,
      * using its own id in the handle, but a non-Help title is ignored. */

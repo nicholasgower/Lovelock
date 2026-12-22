@@ -16,6 +16,7 @@
 #define STACK_SEG_PTR       0xC8A0u
 #define STACK_MAX           64
 #define STACK_END           0x8000u
+#define SCREEN_SIZE         0x7FAAu     /* width, height */
 #define CLIP_DEPTH          0x9978u     /* number of saved clip states */
 #define WINDOW_STRIDE       0x1Du
 #define WINDOW_COUNT        35
@@ -126,12 +127,19 @@ static int window_at(CPU *cpu, uint16_t win_seg, int x, int y, int *front)
     return win;
 }
 
-/* Does a window in front of this one overlap it?  The guest scrolls a pane by
- * copying screen pixels without clipping, so it would paint over that window.
- * A real click never gets there: it raises the window first. */
-static int overlapped(CPU *cpu, uint16_t win_seg, int win)
+/* Does a window in front of this one overlap the visible part of `a`?  The
+ * guest scrolls a pane by copying screen pixels without clipping, so it would
+ * paint over that window.  A real click never gets there: it raises the window
+ * first. */
+static int overlapped(CPU *cpu, uint16_t win_seg, int win, Rect a)
 {
-    Rect a = window_rect(cpu, win_seg, win);
+    int w_screen = dg16(cpu, SCREEN_SIZE);
+    int h_screen = dg16(cpu, SCREEN_SIZE + 2);
+    if (a.left < 0) a.left = 0;
+    if (a.top < 0) a.top = 0;
+    if (a.right > w_screen) a.right = w_screen;
+    if (a.bottom > h_screen) a.bottom = h_screen;
+    if (a.left >= a.right || a.top >= a.bottom) return 0;
     int i = 0, w;
     while ((w = next_window(cpu, &i)) >= 0 && w != win) {
         Rect b = window_rect(cpu, win_seg, w);
@@ -249,6 +257,11 @@ static int scroll_text(CPU *cpu, uint16_t win_seg, int win, int is_help,
         if (!find_object(cpu, win_seg, win, pane, &tseg, &toff) ||
             mem_read8(cpu, tseg, (uint16_t)(toff + OBJ_TYPE)) != TYPE_TEXT)
             continue;
+        if (overlapped(cpu, win_seg, win,
+                       read_rect(cpu, tseg, (uint16_t)(toff + OBJ_RECT))) ||
+            overlapped(cpu, win_seg, win,
+                       read_rect(cpu, seg, (uint16_t)(off + OBJ_RECT))))
+            return 0;
         int max = text_max_line(cpu, tseg, toff);
         if (!max) continue;
         int cur = mem_read16(cpu, seg, (uint16_t)(off + OBJ_DATA));
@@ -317,15 +330,13 @@ int guest_wheel(CPU *cpu, int x, int y, int delta)
     int win = window_at(cpu, win_seg, x, y, &front);
     if (win < 0) return 0;
     if (win == WIN_HELP || titled_help(cpu, win_seg, win))
-        return !overlapped(cpu, win_seg, win) &&
-               scroll_text(cpu, win_seg, win, 1, x, y, delta);
+        return scroll_text(cpu, win_seg, win, 1, x, y, delta);
     if (input_blocked(cpu, win_seg, win, front)) return 0;
     switch (win) {
         case WIN_TUTORIAL:
         case WIN_LOAD:
         case WIN_SAVE:
-            return !overlapped(cpu, win_seg, win) &&
-                   scroll_text(cpu, win_seg, win, 0, x, y, delta);
+            return scroll_text(cpu, win_seg, win, 0, x, y, delta);
         case WIN_EDIT:
             return zoom_edit(cpu, win_seg, front, x, y, delta);
         default:
