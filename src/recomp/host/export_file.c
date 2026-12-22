@@ -56,18 +56,28 @@ static HANDLE open_dir(const wchar_t *path)
                        NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
 }
 
+int export_dir_test_nt_names;
+
 /* The path with links, substituted drives and short names resolved, without a
- * trailing separator, and the folder's identity if the volume has one. */
-static int resolve_dir(const char *path, wchar_t *out, FILE_ID_INFO *id, int *has_id)
+ * trailing separator, and the folder's identity if the volume has one.  With nt
+ * it goes through the volume's device name, which also exists for RAM and
+ * virtual drives that the mount manager does not know. */
+static int resolve_dir(const char *path, int nt, wchar_t *out, FILE_ID_INFO *id,
+                       int *has_id)
 {
+    static const wchar_t global[] = L"\\\\?\\GLOBALROOT";
+    size_t k = nt ? wcslen(global) : 0;
     HANDLE h = CreateFileA(path, 0,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                            NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
     if (h == INVALID_HANDLE_VALUE) return -1;
-    DWORD n = GetFinalPathNameByHandleW(h, out, FINAL_MAX, VOLUME_NAME_DOS);
+    memcpy(out, global, k * sizeof *out);
+    DWORD n = GetFinalPathNameByHandleW(h, out + k, (DWORD)(FINAL_MAX - k),
+                                        nt ? VOLUME_NAME_NT : VOLUME_NAME_DOS);
     *has_id = GetFileInformationByHandleEx(h, FileIdInfo, id, sizeof *id) != 0;
     CloseHandle(h);
-    if (n == 0 || n >= FINAL_MAX) return -1;
+    if (n == 0 || n >= FINAL_MAX - k) return -1;
+    n += (DWORD)k;
     if (out[n - 1] == L'\\') out[n - 1] = 0;
     return 0;
 }
@@ -77,8 +87,12 @@ static int is_inside(const char *dir, const char *root)
     static wchar_t d[FINAL_MAX], r[FINAL_MAX];
     FILE_ID_INFO did, rid;
     int d_id, r_id;
-    if (resolve_dir(dir, d, &did, &d_id) != 0 ||
-        resolve_dir(root, r, &rid, &r_id) != 0) return -1;
+    /* Both names must be of one kind to be comparable. */
+    int nt = export_dir_test_nt_names;
+    while (resolve_dir(dir, nt, d, &did, &d_id) != 0 ||
+           resolve_dir(root, nt, r, &rid, &r_id) != 0)
+        if (nt++) return -1;
+    if (d_id && r_id && memcmp(&did, &rid, sizeof rid) == 0) return 1;
     size_t n = wcslen(r);
     if (_wcsnicmp(d, r, n) == 0 && (!d[n] || d[n] == L'\\')) return 1;
     /* The same folder can still have two names, such as a drive and a share of

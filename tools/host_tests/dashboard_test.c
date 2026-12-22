@@ -623,7 +623,18 @@ static void test_game_folder(void)
         { "TLINK_IN\\Work", "tGAME", 0 },
 #endif
     };
-    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+    size_t cases = sizeof c / sizeof c[0];
+#ifdef _WIN32
+    /* Again as on a RAM drive, where only the device name resolves. */
+    for (size_t i = 0; i < cases; i++) {
+        export_dir_test_nt_names = 1;
+        int rc = export_dir_check(c[i].dir, c[i].game, err, sizeof err);
+        export_dir_test_nt_names = 0;
+        CHECKF(rc == (c[i].ok ? 0 : -1), "device name: %s in %s: %d", c[i].dir,
+               c[i].game ? c[i].game : "-", rc);
+    }
+#endif
+    for (size_t i = 0; i < cases; i++) {
         err[0] = 0;
         int rc = export_dir_check(c[i].dir, c[i].game, err, sizeof err);
         CHECKF(rc == (c[i].ok ? 0 : -1) && (err[0] == 0) == c[i].ok,

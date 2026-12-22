@@ -16,6 +16,11 @@ int export_dir_check(const char *dir, const char *game_dir,
 int export_dir_prepare(const char *dir, const char *game_dir,
                        char *err, size_t err_sz);
 
+#ifdef _WIN32
+/* Tests only: 1 = act as if no volume had a drive letter name. */
+extern int export_dir_test_nt_names;
+#endif
+
 /* Write data to DIR/PREFIX_YYYYMMDD_HHMMSS[_NN].EXT.  The file is created
  * exclusively, and removed again if it cannot be written completely.  Returns 0
  * with the path in out_path, or -1 with a message in err. */
