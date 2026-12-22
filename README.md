@@ -316,7 +316,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_VIRTUAL_SCRIPT` | test-only timed virtual-canvas resizes `ms:WxH;...` applied at guest poll points (headless stand-in for live window resizing) |
 | `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `Lovelock/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
-| `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, or `none`); CLI `--enhance` overrides it |
+| `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
@@ -358,6 +358,7 @@ py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py   # automatic cwd .pla backup before overwrite
 py -3.14 tools\save_atomic_test.py   # failed or interrupted saves keep the old file
 py -3.14 tools\audio_test.py
+py -3.14 tools\audio_fidelity.py     # synth accuracy vs DOSBox measurements
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\conformance.py run --scenario all --check  # headless dosbox-automation, 98% scanline-aligned static-chrome gate
 ```
@@ -542,6 +543,7 @@ Lovelock/
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
     audio_unit.c           deterministic offline synth buffer/WAV harness
+    audio_fidelity.py      synthetic register traces measured against DOSBox (+ audio_render.c, audio_fidelity_ref.json)
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     run_runtime_selftest.py, runtime_selftest.c  DOS/BIOS/mouse/video/timer
                            runtime unit selftests (game-free, MSVC + gcc)

@@ -182,6 +182,9 @@ link here from other documents.
   backend/mode.  Fidelity improvements cover OPL2 log-domain envelopes/KSR/
   KSL/EG-type/timers, AY8930 banking/duty/envelopes/LFSR noise and SN76489
   LFSR/volume/rates; remaining approximations are listed in `docs/AUDIO.md`.
+  The opt-in `reference-audio` enhancement is a closer synth, measured against
+  DOSBox (OPL2, SN76489) and chip documentation (AY8930) by
+  `tools/audio_fidelity.py`; nobody has listened to it yet.
 - **Opt-in enhancement/hook layer (Phase 6.1):** `src/recomp/enhancements.c/.h`
   provides named typed hooks at DOS/file, BIOS/video (INT 10h/mode/present),
   input (keyboard/mouse/INT 16h/33h/focus), audio (init/port/speaker + live
@@ -196,10 +199,10 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes 131 layer checks (1,090 game-free checks total
+  `runtime_selftest` includes the layer checks (1,173 game-free checks total
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
-  `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
+  `tools/enhancements_test.py` passes 18 CLI/prefs/env + scripted off/on boot
   cases on both builds; default and `SIMEARTH_ENHANCE=guest-trace` smoke runs
   pass with 19 `[ENH]` lines when enabled and zero when off; existing
   `host_options_test.py` 53/53 headless and 58/58 `--window` cases pass on
@@ -230,11 +233,11 @@ link here from other documents.
   `save_atomic_test.py` (8 validator + 9 fault cases),
   `audio_test.py` (19 live + 88 offline), `mode_test.py`,
   `run_video_selftest.py` (233 checks), `test_lift_tables.py`,
-  `enhancements_test.py` (17 cases), `screenshot_test.py` (8 cases), `check_symbols.py` (after lift;
+  `enhancements_test.py` (18 cases), `screenshot_test.py` (8 cases), `check_symbols.py` (after lift;
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (1,090 game-free
+  `run_runtime_selftest.py` (1,173 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (57 headless + 58 with `--window` on both builds, including real-window
@@ -258,8 +261,8 @@ link here from other documents.
   Tandy SN76489: deterministic synthesis with envelope/KSR/KSL/EG-type,
   banked AY8930/duty/envelopes/LFSR noise and SN76489 LFSR/volume/rates and
   19 live + 88 offline checks pass, but rhythm mode, AY noise masks/IO, exact
-  DAC/analog timing, DOSBox/real-hardware comparison and interactive
-  listening remain unverified; host volume/mute is env/API-only (no in-game
+  DAC/analog timing, real-hardware comparison and interactive listening remain
+  unverified (the DOSBox comparison is in `docs/AUDIO.md` section 6); host volume/mute is env/API-only (no in-game
   mixer UI).
 - Alternate display modes lack their resource files in the reference install
   (`lcegaIA`/`monoIA`/`tdygaIA`); HAL/driver paths and explicit temp-dir

@@ -206,7 +206,8 @@ engine below full scale (the existing speaker square stays at amplitude 4500).
   (50%), 5-bit volumes `0x1F`, mixes `0xF8/F9/FA/FC`, and plays shared-table
   16-bit periods such as `0x02CF`.  The synth implements 12-bit compat and
   16-bit expanded tone periods, the AY8930 rule that the same numeric period
-  is one octave above compat (`f = clk/(8*period16)`, so `2*period` matches
+  is one octave above compat (inferred from the game, see section 6;
+  `f = clk/(8*period16)`, so `2*period` matches
   compat pitch and Tandy's halved shared table), nine duty-cycle fractions
   (`3.125%..96.875%`), 5-bit log volume at 1.5 dB/step, the exact mixer rule
   `(tone | tone_disabled) & (noise | noise_disabled)` (both disabled = DC,
@@ -455,12 +456,12 @@ Results:
   depth/waveforms (approximate and unused by observed SimEarth patches),
   rhythm mode and CSM (SimEarth keeps `0xBD=0` and writes no rhythm/waveform
   select values in captured traces), and wall-clock timer playback (timer
-  status advances on status reads for the `fn_24272` probe).  Real-hardware/
-  DOSBox audio comparison is still needed before claiming OPL2 fidelity.
+  status advances on status reads for the `fn_24272` probe).  Section 6
+  compares both synths with DOSBox; real hardware is still untested.
 - **Covox Sound Master (C)**: the AY8930 engine now implements banked Bank A/B
   registers, datasheet mode-switch clearing, expanded 16-bit periods (with
-  the hardware-verified same-period octave rule matching SimEarth's shared
-  note table vs Tandy), 9 duty cycles, 5-bit volumes, mixer rule, AY8930 LFSR
+  the same-period octave rule inferred from SimEarth's shared note table vs
+  Tandy; not confirmed on hardware, see section 6), 9 duty cycles, 5-bit volumes, mixer rule, AY8930 LFSR
   noise and three 32-step envelopes.  **Remaining gaps**: noise AND/OR masks
   and I/O ports are readable but not applied to synthesis, volume/envelope
   curves are smooth approximations rather than measured resistor tables, and
@@ -477,9 +478,8 @@ Results:
   ~298 kHz) are rendered as silence rather than clamped to 16 kHz.
 - **Verification limits**: offline `audio_unit.c` checks and live headless
   `audio_test.py` validate port/ISR behaviour and deterministic buffers/WAVs;
-  DOSBox audio capture was not performed (the conformance harness needs an
-  interactive Windows desktop, and no live listening/hardware capture is
-  available here).  A live Windows/Linux interactive listening pass with
+  `tools/audio_fidelity.py` compares synthetic traces with DOSBox (section 6).
+  Nobody has listened to the result and no hardware was recorded.  A live Windows/Linux interactive listening pass with
   modes A/B/C/T is still recommended.  Synthesis corrections changed default
   PCM samples (e.g. OPL2 envelopes now use log-domain rates/EG-type, AY
   expanded banking and Tandy noise LFSR/timing); with the `audio.pcm` hook
@@ -492,5 +492,114 @@ Results:
   Sound Mode I behavior (PIT ch2/port 61 -> speaker square through
   winmm/SDL2/silent stub) is preserved when enabled.
 - The host does not currently forward guest command-line `/s` switches; only
-  `SIMEARTH.CFG` mode selection is tested.  Real-hardware/DOSBox audio
-  conformance for modes A/B/C/T is still follow-up work.
+  `SIMEARTH.CFG` mode selection is tested.
+
+## 6. Measured comparison and the `reference-audio` option
+
+`tools/audio_fidelity.py` plays synthetic register traces through the host
+synth and measures the result against a reference.  The traces are written in
+that file; no game audio or captured game traffic is used.
+
+```powershell
+py -3.14 tools\audio_fidelity.py --selftest            # the metrics themselves
+py -3.14 tools\audio_fidelity.py --check               # both synths vs references
+py -3.14 tools\audio_fidelity.py --baseline origin/main # default output unchanged
+py -3.14 tools\audio_fidelity.py --capture             # re-record from DOSBox (--only NAMES)
+```
+
+`--check` needs only a C compiler and runs in hosted CI.  It leaves WAV files
+for both synths in `work/audio_fidelity/`.
+
+### References
+
+- **OPL2 and SN76489: DOSBox.**  `--capture` replays each trace with a small DOS
+  program in headless dosbox-automation 0.85.1 (SDL dummy drivers) and records
+  the mixer through its HTTP API (`capture/audio/start`, which its OpenAPI file
+  does not list).  OPL2 uses `oplmode=opl2`; SN76489 uses `machine=pcjr`.  Filters
+  and the compressor are off.  Only the measured pitch, spectrum and envelope
+  numbers are stored, in `tools/audio_fidelity_ref.json`.
+- **AY8930: chip documentation only.**  DOSBox does not emulate this chip.  The
+  reference is `ay_model()`, written from the documented register equations.  It
+  can catch coding errors but cannot confirm the equations themselves.
+
+When DOSBox falls behind real time, its mixer stretches the recording.  Each
+capture therefore ends with a marker tone that checks the time base, and is
+stored only after a second capture agrees with it.
+
+### Results
+
+Pitch is within 0.2 cents in both synths on every tone fixture.  The other errors
+are mean absolute differences in dB, so 0 is a perfect match.  Spectrum covers up
+to 12 harmonics, or half-octave bands for noise; envelope is the level every
+10 ms.
+
+| Mode | Fixture | Metric | Default | `reference-audio` |
+|---|---|---|---|---|
+| A/B | `opl_sine` | spectrum | 2.92 | 0.22 |
+| A/B | `opl_fm_light` | spectrum | 12.21 | 0.09 |
+| A/B | `opl_fm_strong` | spectrum | 15.26 | 0.12 |
+| A/B | `opl_feedback3` | spectrum | 3.29 | 0.23 |
+| A/B | `opl_feedback5` | spectrum | 3.38 | 0.25 |
+| A/B | `opl_wave1` / `2` / `3` | spectrum | 0.85 / 0.05 / 14.10 | 0.06 / 0.20 / 0.58 |
+| A/B | `opl_env_ar13` | envelope | 32.21 | 0.11 |
+| A/B | `opl_env_ar8` | envelope | 9.04 | 0.27 |
+| A/B | `opl_retrigger` | envelope | 0.79 | 0.19 |
+| A/B | `opl_tremolo` | envelope | 0.08 | 0.05 |
+| A/B | `opl_additive` (level against FM) | envelope | 2.90 | 0.06 |
+| A/B | `opl_ksl` | envelope | 0.16 | 0.15 |
+| T | `sn_tone` / `sn_tone_high` | spectrum | 0.01 / 0.07 | 0.06 / 0.52 |
+| T | `sn_volume` | envelope | 0.28 | 0.27 |
+| T | `sn_noise_white` / `periodic` | spectrum | 0.28 / 0.02 | 0.30 / 0.07 |
+| T | `sn_noise_restart` | spectrum | 3.73 | 0.32 |
+| C | `ay_tone` / `ay_tone_high` | spectrum | 0.05 / 0.47 | 0.01 / 0.12 |
+| C | `ay_volume` / `ay_envelope` | envelope | 0.02 / 0.02 | 0.02 / 0.02 |
+| C | `ay_compat_volume` | envelope | 9.34 | 0.01 |
+
+**Listening notes: pending.**  Nobody has listened to either synth for this
+comparison.  Compare the WAV pairs, then the game with and without the option in
+modes A, C and T, before considering a new default.
+
+### What `reference-audio` changes
+
+The default synth is unchanged.  Turn the option on with
+`--enhance reference-audio`, `SIMEARTH_ENHANCE=reference-audio`, prefs
+`enhance = reference-audio` or the F9 Enhancements row; it takes effect at the
+next start.  It selects the synth only: the game's sound driver, events and
+timing are the same.
+
+- **OPL2 attack:** the default truncates the last attack steps, so a voice with
+  attack rate 14 or lower can stop just short of full level and never start to
+  decay.  Section 3 lists AR13 among the game's patches, so this is audible in
+  the default AdLib path.
+- **OPL2 modulation:** full modulator output shifts the carrier by four cycles
+  instead of two, and each feedback step doubles the amount.  This changes the
+  timbre of every FM voice.
+- **OPL2 details:** log-sine and exponent tables, chip-rate (49,716 Hz) operation,
+  correct quarter-sine waveform, 7/14-cent vibrato, stepped tremolo, re-keying from
+  the current level, and full-level additive voices.
+- **SN76489:** writing the noise register restarts the shift register.
+- **AY8930:** compatibility mode uses 4-bit volumes with the envelope flag in
+  bit 4.  SimEarth uses expanded mode, so this does not affect the game.
+- **Both PSGs:** 8x averaging lowers false tones from folded harmonics by about
+  12 dB, and the highest harmonics by up to about 2 dB.
+
+### Remaining approximations and untested paths
+
+- **DOSBox is an emulator.**  No Sound Blaster, AdLib, Covox or Tandy hardware was
+  recorded.  DOSBox also gives SN76489 volume steps 0 and 1 the same level, so
+  `sn_volume` starts at step 2 and the two loudest steps follow the 2 dB datasheet
+  curve.
+- **OPL2:** rhythm mode, CSM and timer-driven effects are missing, as is the DAC's
+  output rounding.  Vibrato and envelope rate
+  scaling (KSR) have no DOSBox fixture yet.
+- **AY8930:** the noise AND/OR masks are not applied.  The expanded-mode pitch
+  factor is an inference: it makes SimEarth's note table agree with Tandy mode at an
+  assumed 1.79 MHz clock.  MAME's AY8930 model has no such octave step, so the
+  Covox board may instead run the chip at twice that clock.  Tone pitch is the
+  same either way, but envelope and noise rates would double.
+- **SN76489:** only the SN76489 noise generator (as in DOSBox's PCjr) is modelled,
+  not the NCR8496 or PSSJ variants in later Tandy machines.
+- **Analog output:** board filters, amplifiers and the relative loudness of the
+  chips are not modelled or compared.
+- **Live playback** through winmm, SDL2 or a real device is not part of these
+  measurements.
