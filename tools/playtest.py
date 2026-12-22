@@ -3195,8 +3195,8 @@ def scenario_planet_dashboard(args, verbose):
     mouse.extend(click_events(26000, *SAVE_DIALOG_SAVE))
     ui = show(13500, "14000:snap:live1", "16800:snap:live2", "17000:key:ESC",
               "17100:key:ESC")
-    ui += [*open_page(18800), "19000:key:TAB",
-           "19200:key:ENTER", "19300:snap:paused1", "20600:snap:paused2", "20700:key:ENTER",
+    ui += [*open_page(18800), "19000:key:TAB",   # then time for a first sample
+           "19700:key:ENTER", "19800:snap:paused1", "20600:snap:paused2", "20700:key:ENTER",
            "20800:key:TAB", "20900:key:ENTER", "21000:snap:exported",
            "21200:key:ESC", "21300:key:ESC"]
     run = run_scenario("planet_dashboard", keys, mouse_script(mouse), "", 28,
