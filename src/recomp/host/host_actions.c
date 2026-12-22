@@ -1104,7 +1104,7 @@ int host_profiles_load(const char *path, char *err, size_t errsz)
     FILE *f = fopen(path, "rb");
     if (!f && errno != ENOENT) {
         g_file_bad = 1;                 /* it may hold profiles: keep it */
-        set_err(err, errsz, "cannot read %s: %s", path, strerror(errno));
+        set_err(err, errsz, "%s: cannot read %s", strerror(errno), path);
         apply_profile();
         return -1;
     }
@@ -1121,7 +1121,7 @@ int host_profiles_load(const char *path, char *err, size_t errsz)
         fclose(f);
     }
     if (bad) {
-        set_err(err, errsz, "%s:%d: %s", path, lineno, bad);
+        set_err(err, errsz, "line %d: %s in %s", lineno, bad, path);
         memset(&g_prof, 0, sizeof g_prof);
         g_prof.n = 1;
         snprintf(g_prof.p[0].name, sizeof g_prof.p[0].name, HOST_PROFILE_DEFAULT);
@@ -1133,11 +1133,11 @@ int host_profiles_load(const char *path, char *err, size_t errsz)
     g_prof.active = i < 0 ? 0 : i;
     apply_profile();
     if (i < 0) {
-        set_err(err, errsz, "%s: no profile named '%s'", path, active);
+        set_err(err, errsz, "no profile named '%s' in %s", active, path);
         return 1;
     }
     if (g_skipped[0]) {
-        set_err(err, errsz, "%s: %s", path, g_skipped);
+        set_err(err, errsz, "%s in %s", g_skipped, path);
         return 1;
     }
     return 0;

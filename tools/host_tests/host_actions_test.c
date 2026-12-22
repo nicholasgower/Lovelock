@@ -431,9 +431,9 @@ static void test_file(void)
 {
     static const struct { const char *text, *want; } broken[] = {
         { "profile = default\n", "missing version" },
-        { "version = 2\n[default]\n", ":1: written by a newer version" },
+        { "version = 2\n[default]\n", "line 1: written by a newer version" },
         { "version = one\n", "bad version" },
-        { "version = 1\n[default]\nscreenshot F5\n", ":3: expected name = value" },
+        { "version = 1\n[default]\nscreenshot F5\n", "line 3: expected name = value" },
         { "version = 1\ncolor = 3\n", "unknown setting" },
         { "version = 1\n[a\n", "expected [profile name]" },
         { "version = 1\n[a/b]\n", "bad profile name" },
