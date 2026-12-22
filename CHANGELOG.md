@@ -4,6 +4,10 @@
 
 ### Added
 
+- **Guest UI reference (`docs/GUEST_UI.md`):** window table and IDs, object
+  records, scrolling text, events and menu commands.  The symbol catalog gains
+  29 functions and 12 data entries, including every guest function that host
+  code names.
 - **Feature guide (`docs/ADDING_FEATURES.md`):** explains which layer to use
   and gives a recipe, shipped example and test list for host options, menu
   items, input, dialogs, guest-function overrides and calls, opt-in
