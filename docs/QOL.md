@@ -281,7 +281,8 @@ before they existed, and none of them changes saves, screenshots or snapshots.
   1280x700, or as large as the screen allows.  `stretch` fills the window or screen whatever its shape.
 - **Scaling** (`display_scaling`): `auto` fills a window, and in fullscreen uses
   the largest whole-number size.  `integer` uses whole-number sizes in a window
-  too.  `fit` uses the largest size that keeps the aspect.
+  too.  `fit` uses the largest size that keeps the aspect.  It has no effect with
+  `stretch`.
 
 Unused space is black.  How it works, what it costs and a visual checklist are in
 [VIDEO.md](VIDEO.md) section 6.

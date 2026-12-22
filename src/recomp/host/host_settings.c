@@ -105,8 +105,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_DISPLAY_SCALING] = {
         .key = "display_scaling", .label = "Scaling",
-        .help = "Auto fills a window and uses whole-number sizes in "
-                "fullscreen.  Integer always does; fit fills the most space.",
+        .help = "Auto fills a window, with whole-number sizes in fullscreen.  "
+                "Integer always uses those; fit is largest.  Not for stretch.",
         .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
         .def = "auto", .choices = g_display_scaling_choices,
         .env = "SIMEARTH_DISPLAY_SCALING",
@@ -115,6 +115,7 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .usage =
         "  --display-scaling auto|integer|fit\n"
         "                          picture size in the window (default auto;\n"
+        "                          no effect with --display-aspect stretch;\n"
         "                          env SIMEARTH_DISPLAY_SCALING)\n",
         .prefs_line =
         "# display_scaling = auto # auto | integer | fit\n"
