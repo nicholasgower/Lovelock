@@ -497,7 +497,7 @@ computes:
   counter: reset to 0 by new-planet setup (`fn_0BEF5`), increased by requested
   cost in `ovl26_2E626`, and regenerated/decayed in `fn_0D850`.
 - **Chunk 96 (`5169:0D04`, dword)** is the OMEGA energy budget/cap initialized
-  by `fn_0BEF5` branches to `0xFFFF` (`-1`/unlimited), `0x1388` (5000) or
+  by `fn_0BEF5` branches to `0xFFFFFFFF` (`-1`/unlimited), `0x1388` (5000) or
   `0x07D0` (2000).  `ovl26_2E626` compares the new chunk95 total against
   chunk96 and, if exceeded, refuses with `This action exceeds your energy
   budget. Please wait for more OMEGA energy to accumulate.`; otherwise it

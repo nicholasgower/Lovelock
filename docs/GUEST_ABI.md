@@ -264,7 +264,7 @@ chunk92 (`3B2D:FF26`) is the 0..9 sub-digit wrapping with carry into chunk93
 word observed 4..11 for Random/Aquarium/Stag/Earth Cambrian/Earth Modern/Mars/
 Venus/Daisy, and chunk91 (`5169:0CF6`) is the Random-World selection flag 1/0.
 Chunk95 (`5169:0D00`) is OMEGA energy spent/accumulated and chunk96
-(`5169:0D04`) is the budget cap (`0xFFFF`/5000/2000); `ovl26_2E626` adds cost
+(`5169:0D04`) is the budget cap (`0xFFFFFFFF`/5000/2000); `ovl26_2E626` adds cost
 and refuses above chunk96 with the energy-budget message, while `fn_0D850`
 regenerates/decays it.
 
@@ -298,7 +298,7 @@ coarse layers 3..9 and the remaining scalar/flag chunks are explicitly
 | `3B2D:B6E3` byte | `terrain_layer_dirty_flag` | Chunk 19: coarse-layer dirty flag set by `ovl27_2FF85`/`ovl26_*` and cleared by `ovl27_31C18` refreshing chunk4. |
 | `3B2D:05A2` dword | `land_cell_count` | Chunk 55: 0..8192 land-cell count above active sea level. |
 | `3B2D:05EC`/`05E8`/`05E0` dwords | `fossils_counter`, `atomic_fuel_counter`, `food_counter` | Chunks 51/52/53: history-series counters sampled to rows 12/13/14; exact units open. |
-| `5169:0D00`/`0D04` dwords | `omega_energy_used`, `omega_energy_budget` | Chunks 95/96: OMEGA energy spent/accumulated and budget cap (`0xFFFF`/5000/2000); `ovl26_2E626` enforces spend, `fn_0D850` regenerates. |
+| `5169:0D00`/`0D04` dwords | `omega_energy_used`, `omega_energy_budget` | Chunks 95/96: OMEGA energy spent/accumulated and budget cap (`0xFFFFFFFF`/5000/2000); `ovl26_2E626` enforces spend, `fn_0D850` regenerates. |
 | `4B2D:1F2B` word | `history_sample_count` | Chunk 98: sample count/window reset 31, decremented on row `0xA`, bounded graph plotting. |
 | `3B2D:E731` 576 words | `history_sample_buffer` | Chunk 99: 18x32 history sample buffer with row shift/scale; rows mapped via `DGROUP:1D34`. Host reader: `host/guest_history.h`. |
 | `5169:1D34` 15 words | `history_category_rows` | Category->row table `[15,16,17,4,6,7,9,10,11,12,13,14,1,2,3]` for CO2..Pollution labels. |

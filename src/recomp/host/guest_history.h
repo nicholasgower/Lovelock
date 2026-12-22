@@ -18,6 +18,7 @@
 
 #define GUEST_HISTORY_POINTS 31         /* oldest first; the last is newest */
 #define GUEST_HISTORY_MAX    0xEF       /* larger values are stored as this */
+#define GUEST_OMEGA_NO_LIMIT 0xFFFFFFFFu /* GuestHistory.omega_budget */
 
 /* The game's category order. */
 typedef enum GuestHistoryId {
@@ -62,7 +63,7 @@ typedef struct GuestHistory {
      * climate means are not saved, so after a load they would be stale. */
     uint8_t has_now[GUEST_HISTORY_SERIES];
     int32_t now[GUEST_HISTORY_SERIES];
-    uint32_t omega_used, omega_budget;  /* chunks 95/96; 0xFFFF = no limit */
+    uint32_t omega_used, omega_budget;  /* chunks 95/96 */
 } GuestHistory;
 
 /* NULL if out of range. */

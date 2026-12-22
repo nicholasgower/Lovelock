@@ -147,7 +147,7 @@ static void planet_line(const Dashboard *d, char *out, size_t n)
     const char *scenario = guest_scenario_name(d->state.scenario_id);
     int k = snprintf(out, n, "%s, %s", name[0] ? name :
                      scenario ? scenario : "?", clock);
-    if (k > 0 && (size_t)k < n && d->history.omega_budget != 0xFFFFu)
+    if (k > 0 && (size_t)k < n && d->history.omega_budget != GUEST_OMEGA_NO_LIMIT)
         snprintf(out + k, n - (size_t)k,
                  host_text("dashboard.omega", "   Energy used: %lu of %lu"),
                  (unsigned long)d->history.omega_used,

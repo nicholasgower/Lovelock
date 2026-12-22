@@ -356,6 +356,39 @@ static void test_page(int w, int h)
     hw_surface_free(&s);
 }
 
+static int count_px(const uint32_t *px, int n, uint32_t col)
+{
+    int k = 0;
+    for (int i = 0; i < n; i++) k += px[i] == col;
+    return k;
+}
+
+/* fn_0BEF5 stores "no limit" as a 32-bit -1; the energy text is then left out. */
+static void test_energy_text(void)
+{
+    static const struct { long budget; int shown; } c[] = {
+        { 5000, 1 }, { 2000, 1 }, { 0xFFFF, 1 }, { -1, 0 } };
+    HwSurface s = { 0 };
+    int px[4];
+    for (int i = 0; i < 4; i++) {
+        new_planet(3);
+        wr32(OMEGA + 4, c[i].budget);
+        start(640, 350);
+        host_pages_open(&g_pages, HOST_PAGE_DASHBOARD);
+        dashboard_sample(&g_d, g_mem, MEM);
+        g_d.area = DASHBOARD_CLOSE;
+        host_pages_render(&g_pages, &s);
+        /* The planet line is the only value-colored text up there. */
+        px[i] = count_px(s.px + s.w * 28, s.w * 18,
+                         hw_theme_default()->color[HW_COL_TEXT_VALUE]);
+    }
+    for (int i = 0; i < 3; i++)
+        CHECKF(px[i] > px[3] + 100, "budget %ld: %d px, none: %d px", c[i].budget,
+               px[i], px[3]);
+    CHECK(px[3] > 0);
+    hw_surface_free(&s);
+}
+
 static char *slurp(const char *path, size_t *n)
 {
     FILE *f = fopen(path, "rb");
@@ -573,6 +606,7 @@ int main(void)
     test_page(1280, 700);
     test_page(1920, 1080);
     test_page(320, 200);
+    test_energy_text();
     test_export();
     test_game_folder();
     return ht_finish("dashboard");
