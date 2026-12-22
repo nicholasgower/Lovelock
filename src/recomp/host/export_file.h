@@ -12,7 +12,11 @@
 int export_dir_check(const char *dir, const char *game_dir,
                      char *err, size_t err_sz);
 
-/* The same, but creates a missing DIR first, once its parent has passed. */
+/* The question behind it, for callers with their own message: 1 if DIR is ROOT or
+ * below it, 0 if not, -1 if unknown. */
+int export_dir_is_inside(const char *dir, const char *root);
+
+/* Like export_dir_check(), but creates a missing DIR first, once its parent has passed. */
 int export_dir_prepare(const char *dir, const char *game_dir,
                        char *err, size_t err_sz);
 

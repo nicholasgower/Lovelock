@@ -1,5 +1,6 @@
 /* pla_file.c - see pla_file.h. */
 #include "pla_file.h"
+#include "host_path.h"
 #include "host_text.h"
 
 #include <stdio.h>
@@ -101,7 +102,7 @@ unsigned pla_load_check(const uint8_t *data, size_t size, PlaMeta *meta)
 uint8_t *pla_file_read(const char *path, size_t *size)
 {
     *size = 0;
-    FILE *f = fopen(path, "rb");
+    FILE *f = host_fopen(path, "rb");
     if (!f) return NULL;
     /* One extra byte is enough to notice an oversized file. */
     uint8_t *buf = (uint8_t *)malloc(PLA_FILE_SIZE + 1u);

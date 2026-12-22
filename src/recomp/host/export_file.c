@@ -7,17 +7,15 @@
 #define _WIN32_WINNT 0x0602     /* FileIdInfo */
 #endif
 #include "export_file.h"
+#include "host_path.h"
 #include "host_text.h"
 
 #include <ctype.h>
 #include <errno.h>
-#include <fcntl.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
 #ifdef _WIN32
-#include <direct.h>
-#include <io.h>
 #include <windows.h>
 #else
 #include <unistd.h>
@@ -25,29 +23,8 @@
 
 #define MAX_SAME_SECOND 999
 
-/* Create a file that must not exist yet.  fopen's "x" flag is not available
- * in every C runtime the player build can use. */
-static FILE *create_exclusive(const char *path)
-{
 #ifdef _WIN32
-    int fd = _open(path, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
-                   _S_IREAD | _S_IWRITE);
-    if (fd < 0) return NULL;
-    FILE *f = _fdopen(fd, "wb");
-    if (!f) _close(fd);
-#else
-    int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
-    if (fd < 0) return NULL;
-    FILE *f = fdopen(fd, "wb");
-    if (!f) close(fd);
-#endif
-    if (!f) remove(path);
-    return f;
-}
-
-/* is_inside(): 1 if dir is root or below it, 0 if not, -1 if unknown. */
-#ifdef _WIN32
-#define FINAL_MAX 4096
+#define FINAL_MAX HOST_PATH_MAX
 
 static HANDLE open_dir(const wchar_t *path)
 {
@@ -67,9 +44,8 @@ static int resolve_dir(const char *path, int nt, wchar_t *out, FILE_ID_INFO *id,
 {
     static const wchar_t global[] = L"\\\\?\\GLOBALROOT";
     size_t k = nt ? wcslen(global) : 0;
-    HANDLE h = CreateFileA(path, 0,
-                           FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                           NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+    if (!host_path_wide(path, out, FINAL_MAX)) return -1;
+    HANDLE h = open_dir(out);
     if (h == INVALID_HANDLE_VALUE) return -1;
     memcpy(out, global, k * sizeof *out);
     DWORD n = GetFinalPathNameByHandleW(h, out + k, (DWORD)(FINAL_MAX - k),
@@ -82,7 +58,7 @@ static int resolve_dir(const char *path, int nt, wchar_t *out, FILE_ID_INFO *id,
     return 0;
 }
 
-static int is_inside(const char *dir, const char *root)
+int export_dir_is_inside(const char *dir, const char *root)
 {
     static wchar_t d[FINAL_MAX], r[FINAL_MAX];
     FILE_ID_INFO did, rid;
@@ -127,7 +103,7 @@ static int full_path(const char *path, char *out, size_t n)
     return 0;
 }
 
-static int is_inside(const char *dir, const char *root)
+int export_dir_is_inside(const char *dir, const char *root)
 {
     char d[1200], r[1200];
     if (full_path(dir, d, sizeof d) != 0 || full_path(root, r, sizeof r) != 0)
@@ -137,7 +113,7 @@ static int is_inside(const char *dir, const char *root)
     return !r[i] && (!d[i] || d[i] == '/');
 }
 #else
-static int is_inside(const char *dir, const char *root)
+int export_dir_is_inside(const char *dir, const char *root)
 {
     char path[4096];
     struct stat r, s, up;
@@ -162,7 +138,7 @@ int export_dir_check(const char *dir, const char *game_dir,
                      char *err, size_t err_sz)
 {
     if (!game_dir || !*game_dir) return 0;
-    int in = is_inside(dir, game_dir);
+    int in = export_dir_is_inside(dir, game_dir);
     if (in == 0) return 0;
     snprintf(err, err_sz, "%s", in > 0
 #ifdef __WIIU__
@@ -181,24 +157,14 @@ int export_dir_check(const char *dir, const char *game_dir,
 int export_dir_prepare(const char *dir, const char *game_dir,
                        char *err, size_t err_sz)
 {
-    struct stat st;
-    if (stat(dir, &st) != 0) {
-        char parent[1024];
-        int n = snprintf(parent, sizeof parent, "%s", dir);
-        if (n < 0 || (size_t)n >= sizeof parent) {
+    if (host_path_kind(dir) == HOST_PATH_ABSENT) {
+        char parent[HOST_PATH_MAX];
+        if (!host_path_dir(dir, parent, sizeof parent)) {
             snprintf(err, err_sz, "output path is too long");
             return -1;
         }
-        char *slash = strrchr(parent, '/');
-        if (!slash) snprintf(parent, sizeof parent, ".");
-        else slash[slash == parent] = '\0';
         if (export_dir_check(parent, game_dir, err, err_sz) != 0) return -1;
-#ifdef _WIN32
-        int rc = _mkdir(dir);
-#else
-        int rc = mkdir(dir, 0777);
-#endif
-        if (rc != 0 && errno != EEXIST) {
+        if (!host_mkdir(dir) && errno != EEXIST) {
             snprintf(err, err_sz, "cannot create %s: %s", dir, strerror(errno));
             return -1;
         }
@@ -227,7 +193,7 @@ int export_file_write(const char *dir, const char *prefix, const char *ext,
             return -1;
         }
         errno = 0;
-        f = create_exclusive(out_path);
+        f = host_fopen_new(out_path);
         if (!f && errno != EEXIST) {
             snprintf(err, err_sz, "cannot create %s: %s", out_path,
                      strerror(errno));
@@ -242,7 +208,7 @@ int export_file_write(const char *dir, const char *prefix, const char *ext,
     if (fclose(f) != 0) ok = 0;
     if (!ok) {
         snprintf(err, err_sz, "cannot write %s: %s", out_path, strerror(errno));
-        remove(out_path);
+        (void)host_remove(out_path);
         return -1;
     }
     return 0;

@@ -2,6 +2,7 @@
  * pla_file_test.c - which .pla files may be loaded, and why not.
  *
  * host-test-sources: src/recomp/host/pla_file.c src/recomp/host/host_text.c
+ * host-test-sources: src/recomp/host/host_path.c
  *
  * tools/save_atomic_test.py --selftest-only compares every metadata offset with
  * tools/save_format.py; this file covers the rules.
