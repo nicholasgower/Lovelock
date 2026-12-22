@@ -81,7 +81,9 @@ typedef struct HostActionDef {
     const char *def;            /* "F11, Alt+Enter"; "" = unbound */
     void (*press)(void *user);
     /* Optional.  Called exactly once per press: when the key goes up, or
-     * earlier if the window loses focus or an overlay or dialog opens. */
+     * earlier if the window loses focus or an overlay or dialog opens.  With
+     * both shortcuts of an action held, press runs for the first key down and
+     * release for the last key up. */
     void (*release)(void *user);
     void *user;
 } HostActionDef;

@@ -296,7 +296,9 @@ host_action_register(&g_pause, err, sizeof err);
 3. Add it to `g_ui_actions` in `src/main.c`, or register it after
    `ui_actions_init()`.
 4. Set `.release` for something that lasts while the key is down.  It runs once for
-   every press, also when the window loses focus or the overlay opens.
+   every press, also when the window loses focus or the overlay opens.  If the
+   player holds both shortcuts of the action, `press` runs for the first key down and
+   `release` for the last key up.
 
 Both backends, the Keyboard shortcuts page, conflict checks, profiles and the file
 then work without further changes.  Actions do not run while the overlay is open,

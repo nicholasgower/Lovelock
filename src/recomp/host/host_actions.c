@@ -605,12 +605,20 @@ int host_actions_match(HostBinding b)
     return best;
 }
 
-/* Drop held entry h, then tell its action. */
+static int action_held(int action)
+{
+    for (int i = 0; i < g_held_n; i++)
+        if (g_held[i].action == action) return 1;
+    return 0;
+}
+
+/* Drop held entry h; the last key of an action releases it. */
 static void release_held(int h)
 {
-    const HostActionDef *d = g_act[g_held[h].action].def;
+    int action = g_held[h].action;
+    const HostActionDef *d = g_act[action].def;
     g_held[h] = g_held[--g_held_n];
-    if (d->release) d->release(d->user);
+    if (d->release && !action_held(action)) d->release(d->user);
 }
 
 static int held_index(uint16_t code)
@@ -641,16 +649,17 @@ int host_actions_key(HostBinding b, int down, int repeat)
     if (repeat) return 1;
     if (h >= 0) release_held(h);        /* its release never arrived */
     const HostActionDef *d = g_act[i].def;
-    log_line("[HOST] action id=%s", d->id);
+    int already = action_held(i);       /* by its other shortcut */
+    int tracked = g_held_n < HELD_MAX;
     /* Note it first: press may open an overlay, which releases it again. */
-    if (g_held_n < HELD_MAX) {
+    if (tracked) {
         g_held[g_held_n].code = b.code;
         g_held[g_held_n++].action = i;
-        d->press(d->user);
-    } else {
-        d->press(d->user);
-        if (d->release) d->release(d->user);
     }
+    if (already) return 1;
+    log_line("[HOST] action id=%s", d->id);
+    d->press(d->user);
+    if (!tracked && d->release) d->release(d->user);
     return 1;
 }
 

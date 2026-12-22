@@ -232,6 +232,26 @@ static void test_dispatch(void)
     CHECK(log_is("+turbo +fullscreen -fullscreen -turbo "));
     CHECK(repeat("F5") && !up("F5") && !up("F11") && log_is(""));
 
+    /* Both shortcuts of one action: first down presses, last up releases. */
+    CHECK(host_action_assign(TURBO, 1, key("F6"), g_err, sizeof g_err) == 0);
+    CHECK(down("F5") && down("F6") && log_is("+turbo "));
+    CHECK(up("F5") && log_is(""));
+    CHECK(down("F5") && up("F6") && log_is(""));
+    CHECK(up("F5") && log_is("-turbo "));
+    /* Focus loss, or an overlay that opens, releases it once. */
+    CHECK(down("F5") && down("F6"));
+    host_actions_release_all();
+    CHECK(log_is("+turbo -turbo ") && !up("F5") && !up("F6"));
+    CHECK(down("F5") && down("F6") && log_is("+turbo "));
+    g_open_on_press = 1;
+    CHECK(down("F9"));
+    g_open_on_press = 0;
+    CHECK(!up("F5") && !up("F6") && !up("F9"));
+    CHECK(strstr(g_log, "-turbo ") && strstr(g_log, "-overlay ") &&
+          strlen(g_log) == strlen("+overlay -overlay -turbo "));
+    g_log[0] = '\0';
+    CHECK(host_action_assign(TURBO, 1, key("none"), g_err, sizeof g_err) == 0);
+
     /* A press whose release got lost does not block the next one. */
     CHECK(down("F5") && down("F5") && up("F5"));
     CHECK(log_is("+turbo -turbo +turbo -turbo "));
