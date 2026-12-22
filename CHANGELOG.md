@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Remembered window (`docs/QOL.md`, #43):** Lovelock reopens its window on the
+  same monitor, at the same place and size, and maximized or fullscreen if it was.
+  If that monitor is gone, the window opens where you can see all of it.
+  `--scale`, `--fullscreen` and `--windowed` still win and are not remembered.  Turn
+  it off with **Display > Remember window** in F9 or `--no-remember-window`; both
+  resets there also forget the saved place.
 - **Sound mixer (`docs/AUDIO.md`, #65):** the Audio tab of the F9 settings now has
   a level for each kind of sound hardware, balance, mono, a limiter against
   distortion, live level bars and a test tone.  Changes fade in without clicks,
