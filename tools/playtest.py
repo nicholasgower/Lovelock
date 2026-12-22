@@ -3485,6 +3485,7 @@ def scenario_planet_dashboard(args, verbose):
         c.need(values == saved[name], f"{name}: {values} != saved {saved[name]}")
     c.need(any(shown["Air Temperature"]), "Air Temperature is all zero")
 
+    # Export waits for the first sample, which needs a finished game step.
     keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
     mouse = ["0:600:340:0"]
     mouse.extend(drag_events(3600, 10, 8, *FILE_LOAD))
@@ -3494,7 +3495,7 @@ def scenario_planet_dashboard(args, verbose):
     run2 = run_scenario("planet_dashboard_load", keys, mouse_script(mouse), "",
                         11, args.exe, args.game_dir,
                         extra={"SIMEARTH_UI_SCRIPT":
-                               ";".join(show(8300, "8900:key:ENTER"))},
+                               ";".join(show(8300, "9900:key:ENTER"))},
                         prepare=lambda d: shutil.copy2(save, d / "test.pla"))
     common_boot_checks(c, run2)
     csvs = sorted((run2.run_dir / "work").glob("dashboard_*.csv"))
@@ -3519,7 +3520,7 @@ def scenario_planet_dashboard(args, verbose):
     run3 = run_scenario(game.name, keys, mouse_script(mouse), "", 11, args.exe,
                         str(game).upper() if os.name == "nt" else str(game),
                         extra={"SIMEARTH_UI_SCRIPT":
-                               ";".join(show(8300, "8900:key:ENTER"))},
+                               ";".join(show(8300, "9900:key:ENTER"))},
                         prepare=inside_game)
     common_boot_checks(c, run3)
     c.need("[UI] dashboard export refused: Not saved: output is in the game "
