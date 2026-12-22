@@ -300,8 +300,8 @@ class Suite:
         for _ in range(2):
             c.run(["--game-dir", str(self.game)], None, **env)
             # The clicks come at fixed times, so a busy machine can miss the menu.
-            if "[DIALOG] save writer entry" in c.text:
-                break
+            if "[DIALOG] save writer entry" in c.text or c.rc != WATCHDOG:
+                break           # reached it, or stopped early: a real failure
             print(f"NOTE {c.name}: the script never reached File > Save")
         if code:
             c.page(code, WATCHDOG, boots=1)
