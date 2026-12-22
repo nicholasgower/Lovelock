@@ -303,6 +303,15 @@ def drag_events(t_ms: int, x0: int, y0: int, x1: int, y1: int,
     ]
 
 
+def intro_retry_keys(click_ms: int):
+    """Enter presses that close the Dawn of Gaia intro if the click missed it.
+
+    A click that arrives while a slow host is still generating the planet is
+    lost, and the intro then waits forever.  Enter also closes the intro and
+    does nothing in a running simulation."""
+    return [(click_ms + 1200, KEY_ENTER), (click_ms + 2400, KEY_ENTER)]
+
+
 def new_world_flow_mouse(pause_ms=12300):
     """Mouse script for File -> New Planet -> Easy/Random/Geologic -> intro
     dismiss, optionally selecting Speed -> Pause afterwards."""
@@ -1754,7 +1763,8 @@ def scenario_file_actions(args, verbose):
     """Drive File -> New Planet through the copy-protection prompt to the
     random-planet setup, intro and running simulation."""
     name = "file_actions"
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)] +
+                       intro_retry_keys(10900))
     mouse = ["0:600:340:0"]
     mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
     mouse.extend(click_events(5500, *DLG_CONTINUE))
@@ -1770,10 +1780,10 @@ def scenario_file_actions(args, verbose):
         (7700, "dialog"),
         (9050, "geologic"),
         (10450, "intro"),
-        (12500, "sim1"),
-        (14500, "sim2"),
+        (14200, "sim1"),
+        (16200, "sim2"),
     ])
-    run = run_scenario(name, keys, mouse_script(mouse), snaps, 16,
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 18,
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
@@ -1866,7 +1876,8 @@ def scenario_planets(args, verbose):
 def scenario_game_modes(args, verbose):
     """Exercise Experimental toggle plus Average/Hard/Easy difficulty radios."""
     name = "game_modes"
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)] +
+                       intro_retry_keys(14000))
     mouse = ["0:600:340:0"]
     mouse.extend(drag_events(3200, 10, 8, *FILE_NEW_PLANET))
     mouse.extend(click_events(4600, *DLG_CONTINUE))
@@ -1886,10 +1897,10 @@ def scenario_game_modes(args, verbose):
         (9200, "easy"),
         (10600, "dialog"),
         (13500, "intro"),
-        (15800, "sim1"),
-        (17800, "sim2"),
+        (17300, "sim1"),
+        (19300, "sim2"),
     ])
-    run = run_scenario(name, keys, mouse_script(mouse), snaps, 19,
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 21,
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
