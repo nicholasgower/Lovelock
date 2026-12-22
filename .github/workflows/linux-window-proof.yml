@@ -11,7 +11,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     env:
-      SHA: 
+      SHA: da037f9c1eaccc29c63d6e971bbd186c0992eec29fa481145afcbd1ff5f69daa
       URL: https://github.com/nicholasgower/Lovelock/releases/download/v0.6.0/Lovelock-v0.6.0-Linux-x64.tar.gz
     steps:
       - uses: actions/checkout@v4
@@ -51,7 +51,7 @@ jobs:
         run: cd /tmp/p && DISPLAY=:99 ./probe-control
       - name: "Probe: linked like the player build"
         run: cd /tmp/p && set +e; DISPLAY=:99 ./probe-release; echo "exit $?"
-      - name: "Probe: same, with SDL choosing any driver"
+      - name: Library names the released SDL asks for
         run: |
           P=/tmp/rel/Lovelock-v0.6.0-Linux-x64/payload
           strings -a /tmp/p/probe-release | grep -E '^lib(X|pulse).*\.so' | sort -u
