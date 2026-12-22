@@ -16,6 +16,7 @@
 #define STACK_SEG_PTR       0xC8A0u
 #define STACK_MAX           64
 #define STACK_END           0x8000u
+#define CLIP_DEPTH          0x9978u     /* number of saved clip states */
 #define WINDOW_STRIDE       0x1Du
 #define WINDOW_COUNT        35
 #define WINDOW_RECT         0x05u
@@ -139,6 +140,16 @@ static int overlapped(CPU *cpu, uint16_t win_seg, int win)
             return 1;
     }
     return 0;
+}
+
+/* A button is held, or a window is being moved or resized.  That loop
+ * (fn_1D564) keeps running with nothing held after a quick click or when moved
+ * by keyboard, but it holds a saved clip state throughout; input loops that
+ * are not in the middle of something hold none. */
+static int dragging(CPU *cpu)
+{
+    return dg16(cpu, CLIP_DEPTH) != 0 ||
+           (mem_read8(cpu, DGROUP, SIMEARTH_SYM_MOUSE_BUTTONS_HELD_OFFSET) & 3);
 }
 
 /* The guest itself would ignore a click here: a menu is open, or another
@@ -285,8 +296,7 @@ static int zoom_edit(CPU *cpu, uint16_t win_seg, int front,
         !mem_read8(cpu, DGROUP, SIMEARTH_SYM_UPDATE_BACKGROUND_FLAG_OFFSET))
         return 0;
     if (dg16(cpu, SIMEARTH_SYM_UI_EVENT_QUEUE_COUNT_OFFSET) ||
-        mem_read8(cpu, DGROUP, SIMEARTH_SYM_UI_EVENT_WAITING_FLAG_OFFSET) ||
-        (mem_read8(cpu, DGROUP, SIMEARTH_SYM_MOUSE_BUTTONS_HELD_OFFSET) & 3))
+        mem_read8(cpu, DGROUP, SIMEARTH_SYM_UI_EVENT_WAITING_FLAG_OFFSET))
         return 0;
     if (trace_enabled())
         trace_log("[HOST] edit wheel %d,%d delta=%d compress %d->%d\n",
@@ -301,7 +311,7 @@ int guest_wheel(CPU *cpu, int x, int y, int delta)
 {
     if (!g_enabled || !cpu || !cpu->mem || cpu->halted || !delta) return 0;
     uint16_t win_seg = dg16(cpu, WINDOW_SEG_PTR);
-    if (!win_seg) return 0;
+    if (!win_seg || dragging(cpu)) return 0;
     int front;
     int win = window_at(cpu, win_seg, x, y, &front);
     if (win < 0) return 0;

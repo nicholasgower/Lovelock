@@ -2009,6 +2009,8 @@ static void wheel_setup_help_memory(int nlines)
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xC88A, WHEEL_WIN_SEG);
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xC8A0, WHEEL_DGROUP);
     mem_write8(&g_cpu, WHEEL_DGROUP, 0x7FD4, 14); /* line height */
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x9978, 0); /* no saved clip state */
+    mem_write8(&g_cpu, WHEEL_DGROUP, 0xCF60, 0);  /* no button held */
     /* Window 26 (Help) rect covers (103,116)-(513,287). */
     wheel_set_rect(WHEEL_WIN_SEG, WHEEL_HELP_ID, 103, 116, 513, 287);
     /* Object table: count 6, offsets to five object structs. */
@@ -2271,6 +2273,19 @@ static void test_guest_wheel_lists(void)
     wheel_set_rect(WHEEL_WIN_SEG, 25, 500, 0, 600, 140);
     CHECK(wheel_calls(320, 180, -1) == 0);
 
+    /* Not while a button is held, nor in a move or resize without one. */
+    static const uint16_t movable[] = { 20, 26 };
+    for (int i = 0; i < 2; i++) {
+        wheel_setup_window(movable[i], 0x00E3);
+        CHECK(wheel_calls(320, 180, -1) == 1);
+        mem_write8(&g_cpu, WHEEL_DGROUP, 0xCF60, 1);
+        CHECK(wheel_calls(320, 180, -1) == 0);
+        mem_write8(&g_cpu, WHEEL_DGROUP, 0xCF60, 0);
+        mem_write16(&g_cpu, WHEEL_DGROUP, 0x9978, 1);
+        CHECK(wheel_calls(320, 180, -1) == 0);
+        CHECK(g_wheelq_head == g_wheelq_tail);
+    }
+
     /* Switched off, even Help ignores the wheel and nothing stays queued. */
     wheel_setup_help_memory(27);
     CHECK(wheel_calls(320, 180, -1) == 1);
@@ -2308,6 +2323,7 @@ static void test_guest_wheel_edit_zoom(void)
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xA320, 0);
     mem_write8(&g_cpu, WHEEL_DGROUP, 0xA424, 0);
     mem_write8(&g_cpu, WHEEL_DGROUP, 0xCF60, 0);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x9978, 0);
     mem_write8(&g_cpu, WHEEL_DGROUP, 0x0D1E, 0);
     mem_write8(&g_cpu, WHEEL_DGROUP, 0x0D21, 0);
 

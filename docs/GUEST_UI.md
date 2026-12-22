@@ -208,9 +208,15 @@ the window.
 | 11, and all others | Nothing: no working scrollbar and no zoom command | |
 
 Because command `42` is a toggle, it is posted only when the scale would really
-change, the event queue is empty and no button is held.  Except for Help, the wheel
-is also ignored while a menu is open or another window is modal.  No mouse button
-is ever simulated, so none can stick.
+change and the event queue is empty.  Except for Help, the wheel is ignored while a
+menu is open or another window is modal.  No mouse button is ever simulated, so none
+can stick.
+
+The wheel is also ignored while a button is held or a window is being moved or
+resized.  That loop, `fn_1D564`, can run with no button held: after a quick click it
+waits for the next one, and the keyboard can start it too.  It saves the clip state
+on entry, so `DGROUP:9978`, the number of saved clip states, is nonzero until it
+ends.  It is 0 in the main loop, dialogs and menus.
 
 Window 30 counts as modal although its frame lacks the `0x0100` flag.  It is the
 copy-protection question, also used by `fn_0756B`, and its text entry loop
