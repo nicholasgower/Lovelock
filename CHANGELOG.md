@@ -67,6 +67,15 @@ new crash-debugging helpers.
   press-drag-release, New Planet copy-protection Continue, and Plus overlay
   open/close; physical hardware, right-stick/ZR/ZL/SWKBD/audio remain
   unverified.
+- **Mouse-wheel scrolling over in-game Help (`docs/QOL.md`):** host mouse
+  wheel input (Win32 `WM_MOUSEWHEEL`, SDL2 `SDL_MOUSEWHEEL`) now scrolls the
+  topmost in-game Help window when the pointer hovers over it, 3 lines per
+  notch through the guest's own `fn_1ED68` scrollbar entry with first/last
+  page clamping, thumb/text synchronization and no scrolling over other
+  windows, covered/hidden Help, or while the F9 settings overlay is open.
+  Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
+  scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
+  now 841 checks).
 
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
@@ -110,7 +119,7 @@ new crash-debugging helpers.
   skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
   reported `R6000` stack overflow / `R6001` null pointer assignment with
   cascading garbage dispatch misses.  Promoted `5 2C8A0` in
-  `analysis/lift_misses.txt`; `tools/playtest.py` now has 34 parallel scenarios
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 35 parallel scenarios
   with a `globe_scroll` regression covering the rapid-drag path.
 
 ### Changed

@@ -177,6 +177,33 @@ void platform_mouse(int *x, int *y, int *buttons)
     if (y) *y = g_host_my;
     if (buttons) *buttons = g_host_mb;
 }
+/* Wheel events are queued by tests through queue_wheel() below. */
+static int g_wheelq_x[8], g_wheelq_y[8], g_wheelq_d[8];
+static int g_wheelq_head, g_wheelq_tail;
+int platform_next_wheel_event(int *x, int *y, int *delta)
+{
+    if (g_wheelq_head >= g_wheelq_tail) return 0;
+    int i = g_wheelq_head++;
+    if (x) *x = g_wheelq_x[i];
+    if (y) *y = g_wheelq_y[i];
+    if (delta) *delta = g_wheelq_d[i];
+    return 1;
+}
+static void clear_wheels(void)
+{
+    g_wheelq_head = g_wheelq_tail = 0;
+}
+static void queue_wheel(int x, int y, int delta)
+{
+    if (g_wheelq_head == g_wheelq_tail) g_wheelq_head = g_wheelq_tail = 0;
+    if (g_wheelq_tail >= (int)(sizeof g_wheelq_x / sizeof g_wheelq_x[0]))
+        return;
+    g_wheelq_x[g_wheelq_tail] = x;
+    g_wheelq_y[g_wheelq_tail] = y;
+    g_wheelq_d[g_wheelq_tail] = delta;
+    g_wheelq_tail++;
+    runtime_wheel_notify();
+}
 
 /* Dispatch recorder / simulated guest handlers. */
 static int g_disp_count;
@@ -1577,6 +1604,211 @@ static void test_mouse_int33(void)
     CHECK(g_disp_count == 5);
 }
 
+/* ---- mouse wheel over the guest Help window ---------------------------- */
+#define WHEEL_DGROUP    0x5169u
+#define WHEEL_WIN_SEG   0x4B2Du
+#define WHEEL_OBJ_SEG   0x6000u
+#define WHEEL_SLOT_SEG  0x7000u
+#define WHEEL_TEXT_SEG  0x7100u
+#define WHEEL_HELP_ID   26u
+#define WHEEL_OBJ_TEXT  0x200u
+#define WHEEL_OBJ_SCROLL 0x280u
+#define WHEEL_OBJ_TITLE 0x100u
+
+static void wheel_set_rect(uint16_t wseg, uint16_t id, int l, int t, int r, int b)
+{
+    uint16_t rec = (uint16_t)(0x800u + id * 0x1Du);
+    mem_write16(&g_cpu, wseg, (uint16_t)(rec + 0), 0);      /* table base */
+    mem_write16(&g_cpu, wseg, (uint16_t)(rec + 2), WHEEL_OBJ_SEG);
+    mem_write16(&g_cpu, wseg, (uint16_t)(rec + 5), (uint16_t)l);
+    mem_write16(&g_cpu, wseg, (uint16_t)(rec + 7), (uint16_t)t);
+    mem_write16(&g_cpu, wseg, (uint16_t)(rec + 9), (uint16_t)r);
+    mem_write16(&g_cpu, wseg, (uint16_t)(rec + 11), (uint16_t)b);
+}
+
+static void wheel_setup_help_memory(int nlines)
+{
+    static const uint16_t off[6] = {
+        0x20, 0x60, WHEEL_OBJ_TITLE, 0x140, WHEEL_OBJ_TEXT, WHEEL_OBJ_SCROLL
+    };
+    /* DGROUP pointers to the window table and z-order stack. */
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xC88A, WHEEL_WIN_SEG);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xC8A0, WHEEL_DGROUP);
+    mem_write8(&g_cpu, WHEEL_DGROUP, 0x7FD4, 14); /* line height */
+    /* Window 26 (Help) rect covers (103,116)-(513,287). */
+    wheel_set_rect(WHEEL_WIN_SEG, WHEEL_HELP_ID, 103, 116, 513, 287);
+    /* Object table: count 6, offsets to five object structs. */
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, 0, 6);
+    for (int i = 0; i < 6; i++)
+        mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(2 + i * 2), off[i]);
+    /* Object 2: title-bar text "Help" (inline at +0x24, type 5). */
+    mem_write8(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TITLE + 0x21), 5);
+    put_bytes(WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TITLE + 0x24),
+              "Help\0", 5);
+    /* Object 4: scrollable text pane (type 8), y 132..286. */
+    mem_write8(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 0x21), 8);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 6), 132);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 10), 286);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 0x24),
+                0x0040);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TEXT + 0x26),
+                WHEEL_SLOT_SEG);
+    /* Far-pointer slot in WHEEL_SLOT_SEG:0x0040 -> WHEEL_TEXT_SEG:0x0100. */
+    mem_write16(&g_cpu, WHEEL_SLOT_SEG, 0x0040, 0x0100);
+    mem_write16(&g_cpu, WHEEL_SLOT_SEG, 0x0042, WHEEL_TEXT_SEG);
+    /* Object 5: vertical scrollbar (type 7) linked to text object 4. */
+    mem_write8(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x21), 7);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x24), 0);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x26),
+                0x1A04);
+    /* NUL-terminated non-empty text lines followed by an empty terminator. */
+    uint16_t p = 0x0100;
+    for (int i = 0; i < nlines; i++) {
+        char line[4] = { 'L', (char)('A' + (i % 26)), 0 };
+        put_bytes(WHEEL_TEXT_SEG, p, line, 3);
+        p = (uint16_t)(p + 3);
+    }
+    mem_write8(&g_cpu, WHEEL_TEXT_SEG, p, 0);
+    /* Z-order stack: Help topmost over map window 1. */
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992C, WHEEL_HELP_ID);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992E, 1);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x9930, 0);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x9932, 0x8000);
+}
+
+static void wheel_service_int16(void)
+{
+    uint16_t saved_ax = g_cpu.ax;
+    g_cpu.ax = 0x0200; /* INT 16h get shift state: no keyboard ring effect */
+    call_int(0x16);
+    g_cpu.ax = (uint16_t)((saved_ax & 0xFF00u) | (g_cpu.ax & 0x00FFu));
+}
+
+static void test_help_mousewheel(void)
+{
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    clear_wheels();
+    reset_dispatch();
+    /* Ensure no guest mouse callback from earlier tests is active. */
+    g_cpu.es = 0;
+    g_cpu.ax = 0x000C;
+    call_int(0x33);
+
+    wheel_setup_help_memory(27); /* 27 lines, 11 visible -> max line 16 */
+    g_cpu.ax = 0xAAAA; g_cpu.bx = 0xBBBB; g_cpu.cx = 0xCCCC;
+    g_cpu.dx = 0xDDDD; g_cpu.si = 0x1111; g_cpu.di = 0x2222;
+    g_cpu.bp = 0x3333; g_cpu.es = 0x4444; g_cpu.ds = 0x2000;
+    g_cpu.cs = 0x1000; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000;
+    g_cpu.flags = 0x0202;
+
+    /* Wheel down inside the open Help window scrolls 3 lines via fn_1ED68. */
+    queue_wheel(320, 180, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 1);
+    CHECK(g_disp_seg == 0x1ECC && g_disp_off == 0x00A8);
+    CHECK(g_disp_sp == 0x0FF6u);
+    CHECK(mem_read16(&g_cpu, g_cpu.ss, g_disp_sp) == 0xFFFFu);
+    CHECK(mem_read16(&g_cpu, g_cpu.ss, (uint16_t)(g_disp_sp + 2)) == 0x1ECCu);
+    CHECK(mem_read16(&g_cpu, g_cpu.ss, (uint16_t)(g_disp_sp + 4)) == 0x1A05u);
+    CHECK(mem_read16(&g_cpu, g_cpu.ss, (uint16_t)(g_disp_sp + 6)) == 3u);
+    CHECK(mem_read16(&g_cpu, g_cpu.ss, (uint16_t)(g_disp_sp + 8)) == 1u);
+    CHECK(g_wheelq_head == g_wheelq_tail);
+    /* Interrupted CPU state is fully restored, including DS. */
+    CHECK((g_cpu.ax & 0xFF00) == 0xAA00 && g_cpu.bx == 0xBBBB &&
+          g_cpu.cx == 0xCCCC && g_cpu.dx == 0xDDDD);
+    CHECK(g_cpu.si == 0x1111 && g_cpu.di == 0x2222 &&
+          g_cpu.bp == 0x3333 && g_cpu.es == 0x4444);
+    CHECK(g_cpu.ds == 0x2000 && g_cpu.cs == 0x1000 &&
+          g_cpu.ss == 0x8000 && g_cpu.sp == 0x1000 &&
+          g_cpu.flags == 0x0202);
+
+    /* Outside Help no scroll call is made. */
+    reset_dispatch();
+    queue_wheel(50, 50, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+    queue_wheel(600, 180, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+    /* Wheel up at the top row clamps to 0 (already there) -> no call. */
+    queue_wheel(320, 180, 1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+
+    /* Down at max line 16 clamps and does not call when already at max. */
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x24), 15);
+    queue_wheel(320, 180, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 1);
+    CHECK(mem_read16(&g_cpu, g_cpu.ss, (uint16_t)(g_disp_sp + 6)) == 16u);
+    reset_dispatch();
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x24), 16);
+    queue_wheel(320, 180, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+
+    /* A lower window covering the Help rect intercepts the wheel. */
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x24), 0);
+    wheel_set_rect(WHEEL_WIN_SEG, 1, 87, 76, 601, 331);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992C, 1);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992E, WHEEL_HELP_ID);
+    queue_wheel(320, 180, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+    /* If the pointer is over an exposed part not covered by window 1 the
+     * topmost window under the pointer is Help and it scrolls again. */
+    wheel_set_rect(WHEEL_WIN_SEG, 1, 400, 200, 600, 300);
+    queue_wheel(150, 130, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 1);
+
+    /* Window title fallback: a non-26 window titled "Help" scrolls too,
+     * using its own id in the handle, but a non-Help title is ignored. */
+    reset_dispatch();
+    wheel_set_rect(WHEEL_WIN_SEG, 0, 103, 116, 513, 287);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x24), 0);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x26),
+                0x0004);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992C, 0);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992E, 0x8000);
+    queue_wheel(320, 180, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 1);
+    CHECK(mem_read16(&g_cpu, g_cpu.ss, (uint16_t)(g_disp_sp + 4)) == 0x0005u);
+    CHECK(mem_read16(&g_cpu, g_cpu.ss, (uint16_t)(g_disp_sp + 6)) == 3u);
+    reset_dispatch();
+    put_bytes(WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TITLE + 0x24),
+              "Other\0", 6);
+    mem_write16(&g_cpu, WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_SCROLL + 0x24), 0);
+    queue_wheel(320, 180, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+
+    /* Fewer text lines than visible rows: fn_1EA87 would return FFFF, so
+     * the host skips the scrollbar call entirely. */
+    put_bytes(WHEEL_OBJ_SEG, (uint16_t)(WHEEL_OBJ_TITLE + 0x24),
+              "Help\0", 5);
+    wheel_setup_help_memory(5);
+    g_cpu.ds = 0x2000;
+    queue_wheel(320, 180, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+
+    /* Multiple queued events drain in order in one poll. */
+    reset_dispatch();
+    wheel_setup_help_memory(27);
+    g_cpu.ds = 0x2000;
+    queue_wheel(320, 180, -1);
+    queue_wheel(320, 180, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 2);
+    CHECK(g_wheelq_head == g_wheelq_tail);
+    clear_wheels();
+}
+
 /* ---- timer / tick tests ------------------------------------------------ */
 static unsigned long expected_ticks(unsigned long elapsed_ms, int scale)
 {
@@ -2767,6 +2999,7 @@ int main(void)
     test_keyboard_irq_and_int16();
     test_dos_files();
     test_mouse_int33();
+    test_help_mousewheel();
     test_timer_ticks_and_int1a();
     test_timer_irq_catchup();
     test_pit_and_ports();

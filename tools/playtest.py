@@ -11,6 +11,8 @@ The scripted input environment variables are provided by src/main.c:
   SIMEARTH_KEY_SCRIPT="ms:key;..."    absolute-time keys (hex AX word,
                                       e.g. 1c0d = Enter; bare scancode ok)
   SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."
+  SIMEARTH_WHEEL_SCRIPT="ms:x:y:delta;..."  mouse-wheel notches at x,y
+                                      (positive = wheel up, negative = down)
   SIMEARTH_SNAP_SCRIPT="ms:name;..."  writes work/snap_<name>.bmp
 
 SIMEARTH_WATCHDOG exits with code 3 for a live game (normal for automated
@@ -327,6 +329,11 @@ def mouse_script(events):
 
 def snaps_script(events):
     return ";".join(f"{ms}:{name}" for ms, name in events)
+
+
+def wheel_script(events):
+    return ";".join(f"{ms}:{x}:{y}:{delta}"
+                    for ms, x, y, delta in events)
 
 
 # ---------------------------------------------------------------------------
@@ -982,6 +989,112 @@ def scenario_title_main_help(args, verbose):
     ticks = timer_tick_count(run)
     c.note(f"timer IRQ handler dispatches: {ticks}")
     c.need(ticks >= 10, f"guest INT 08h timer handler did not run enough ({ticks})")
+    return c, run
+
+
+def scenario_help_wheel(args, verbose):
+    """Host mouse wheel scrolls the open Help window only while the pointer
+    hovers over it: outside/top-clamped/bottom-clamped/hidden wheels are
+    ignored, 3-line down/up steps round-trip, and huge deltas clamp to the
+    first/last page without writing the guest's 0xFFFF unscrollable marker."""
+    name = "help_wheel"
+    help_box = (103, 116, 513, 287)
+    keys = keys_script([(1500, KEY_ENTER), (7500, KEY_ENTER)])
+    wheels = wheel_script([
+        (3200, 600, 180, -1),   # outside Help to the right: ignored
+        (3500, 320, 60, -1),    # above Help (menu bar area): ignored
+        (4000, 320, 180, 1),    # inside at top: clamps to 0, no call
+        (4400, 320, 180, -1),   # line 0 -> 3
+        (4900, 320, 180, -1),   # line 3 -> 6
+        (5400, 320, 180, 1),    # line 6 -> 3 (round trip)
+        (5900, 504, 180, -10),  # scrollbar column: clamp to last page 16
+        (6400, 320, 180, -1),   # already at bottom: no call
+        (6900, 320, 180, 20),   # back to line 0 in one step
+        (9400, 320, 180, -1),   # Help hidden/closed after Enter: ignored
+        (9700, 150, 130, -1),   # same, inside old Help rect: ignored
+    ])
+    snaps = snaps_script([
+        (2900, "base"),
+        (3900, "outside"),
+        (4300, "top_noop"),
+        (4750, "down1"),
+        (5250, "down2"),
+        (5750, "up1"),
+        (6250, "bottom"),
+        (6750, "bottom_noop"),
+        (7250, "top"),
+        (9100, "closed"),
+        (10100, "closed_after"),
+    ])
+    run = run_scenario(name, keys, "0:600:340:0", snaps, 12,
+                       args.exe, args.game_dir,
+                       extra={"SIMEARTH_WHEEL_SCRIPT": wheels})
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    c.need(run.text.count("[INPUT] key 1C0D") >= 2,
+           "Enter keys to open/close Help were not both delivered")
+    for x, y, d in ((600, 180, -1), (320, 60, -1), (320, 180, 1),
+                    (504, 180, -10), (320, 180, 20), (150, 130, -1)):
+        c.need(run.has_input(f"[INPUT] wheel {x},{y} delta={d}"),
+               f"scripted wheel {x},{y} delta={d} was not delivered")
+
+    steps = [(int(a), int(b)) for a, b in re.findall(
+        r"\[HOST\] help wheel \d+,\d+ delta=-?\d+ line (\d+)->(\d+)/\d+",
+        run.text)]
+    c.note(f"help wheel transitions: {steps}")
+    c.need(steps == [(0, 3), (3, 6), (6, 3), (3, 16), (16, 0)],
+           f"unexpected Help wheel scroll transitions: {steps}")
+    c.need(len(re.findall(r"\[HOST\] help wheel ", run.text)) ==
+           len(steps),
+           "malformed [HOST] help wheel trace line")
+
+    frames = {n: run.snap(n) for n in (
+        "base", "outside", "top_noop", "down1", "down2", "up1",
+        "bottom", "bottom_noop", "top", "closed", "closed_after")}
+    c.need(all(v is not None for v in frames.values()),
+           "missing Help wheel snapshot")
+    if all(v is not None for v in frames.values()):
+        def d(a, b, box=help_box):
+            return diff_pixels(frames[a], frames[b], box)
+        d_outside = d("base", "outside")
+        d_top_noop = d("base", "top_noop")
+        d_down1 = d("base", "down1")
+        d_down2 = d("down1", "down2")
+        d_up1 = d("down1", "up1")
+        d_bottom = d("up1", "bottom")
+        d_bottom_noop = d("bottom", "bottom_noop")
+        d_top = d("base", "top")
+        d_close = d("base", "closed", (0, 60, 640, 350))
+        d_closed_after = d("closed", "closed_after")
+        c.note(
+            "Help wheel diffs: outside={} top_noop={} down1={} down2={} "
+            "up1_roundtrip={} bottom={} bottom_noop={} top_roundtrip={} "
+            "close={} hidden_wheel={}".format(
+                d_outside, d_top_noop, d_down1, d_down2, d_up1, d_bottom,
+                d_bottom_noop, d_top, d_close, d_closed_after))
+        c.need(d_outside == 0, f"wheel outside Help changed Help ({d_outside})")
+        c.need(d_top_noop == 0,
+               f"wheel up at top changed Help ({d_top_noop})")
+        c.need(d_down1 > 1000,
+               f"wheel down did not scroll Help ({d_down1})")
+        c.need(d_down2 > 1000,
+               f"second wheel down did not scroll further ({d_down2})")
+        c.need(d_up1 == 0,
+               f"wheel up did not round-trip to line 3 ({d_up1})")
+        c.need(d_bottom > 1000,
+               f"large wheel delta did not reach last page ({d_bottom})")
+        c.need(d_bottom_noop == 0,
+               f"wheel down at bottom changed Help ({d_bottom_noop})")
+        c.need(d_top == 0,
+               f"large wheel up did not return to top ({d_top})")
+        c.need(d_close > 10000,
+               f"second Enter did not close Help ({d_close})")
+        c.need(d_closed_after < 1000,
+               f"wheel after Help closed changed screen ({d_closed_after})")
+        hashes = {n: frames[n].region_hash(help_box)
+                  for n in ("base", "down1", "down2", "bottom")}
+        c.need(len(set(hashes.values())) == 4,
+               f"Help scroll states are not distinct: {hashes}")
     return c, run
 
 
@@ -4623,6 +4736,7 @@ def scenario_climate_layers(args, verbose):
 
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
+    "help_wheel": scenario_help_wheel,
     "view_icons": scenario_view_icons,
     "left_controls": scenario_left_controls,
     "right_buttons": scenario_right_buttons,

@@ -1728,6 +1728,77 @@ static struct SnapEv g_snap_ev[64];
 static int g_snap_ev_n;
 static int g_snap_ev_parsed;
 
+/* Host mouse-wheel events delivered to the guest UI (Help window scrolling).
+ * Real SDL2/Win32 wheel events and the headless SIMEARTH_WHEEL_SCRIPT test
+ * timeline share this FIFO.  delta is in wheel notches (positive = wheel up,
+ * i.e. scroll toward the start of the text). */
+#define MAX_WHEEL_EV 64
+struct HostWheelEv { int x, y, delta; };
+static struct HostWheelEv g_wheel_ev[MAX_WHEEL_EV];
+static int g_wheel_head, g_wheel_tail;
+
+static void ui_queue_wheel(int x, int y, int delta)
+{
+    if (!delta) return;
+    if (x < 0) x = 0;
+    if (x > 639) x = 639;
+    if (y < 0) y = 0;
+    if (y > 349) y = 349;
+    if (trace_enabled())
+        trace_log("[INPUT] wheel %d,%d delta=%d\n", x, y, delta);
+    int next = (g_wheel_tail + 1) % MAX_WHEEL_EV;
+    if (next == g_wheel_head) return; /* queue full: drop */
+    g_wheel_ev[g_wheel_tail].x = x;
+    g_wheel_ev[g_wheel_tail].y = y;
+    g_wheel_ev[g_wheel_tail].delta = delta;
+    g_wheel_tail = next;
+    runtime_wheel_notify();
+}
+
+/* Scripted wheel timeline: SIMEARTH_WHEEL_SCRIPT="ms:x:y:delta;..." */
+#define MAX_WHEEL_SCRIPT_EV 128
+struct WheelScriptEv { unsigned long ms; int x, y, delta; };
+static struct WheelScriptEv g_wheel_script_ev[MAX_WHEEL_SCRIPT_EV];
+static int g_wheel_script_n;
+static int g_wheel_script_i;
+static int g_wheel_script_parsed;
+
+static void parse_wheel_script(void)
+{
+    if (g_wheel_script_parsed) return;
+    g_wheel_script_parsed = 1;
+    const char *ws = getenv("SIMEARTH_WHEEL_SCRIPT");
+    if (!ws || !*ws) return;
+    const char *q = ws;
+    while (*q && g_wheel_script_n < MAX_WHEEL_SCRIPT_EV) {
+        unsigned long t = 0;
+        int x = 0, y = 0, d = 0, consumed = 0;
+        if (sscanf(q, "%lu:%d:%d:%d%n", &t, &x, &y, &d, &consumed) == 4) {
+            g_wheel_script_ev[g_wheel_script_n].ms = t;
+            g_wheel_script_ev[g_wheel_script_n].x = x;
+            g_wheel_script_ev[g_wheel_script_n].y = y;
+            g_wheel_script_ev[g_wheel_script_n].delta = d;
+            g_wheel_script_n++;
+            q += consumed;
+        }
+        while (*q && *q != ';') q++;
+        if (*q == ';') q++;
+    }
+}
+
+static void wheel_script_poll(void)
+{
+    parse_wheel_script();
+    if (g_wheel_script_i >= g_wheel_script_n) return;
+    unsigned long now = host_elapsed_ms();
+    while (g_wheel_script_i < g_wheel_script_n &&
+           now >= g_wheel_script_ev[g_wheel_script_i].ms) {
+        const struct WheelScriptEv *e =
+            &g_wheel_script_ev[g_wheel_script_i++];
+        ui_queue_wheel(e->x, e->y, e->delta);
+    }
+}
+
 static void push_raw_event(uint16_t ax)
 {
     int next = (g_raw_tail + 1) % MAX_RAW_EV;
@@ -2325,6 +2396,22 @@ void platform_mouse(int *x, int *y, int *buttons)
     if (buttons) *buttons = mb;
 }
 
+/* Next queued host wheel event (positive delta = wheel up/toward start). */
+int platform_next_wheel_event(int *x, int *y, int *delta)
+{
+    if (host_ui_is_open(&g_host_ui)) {
+        g_wheel_head = g_wheel_tail = 0;
+        return 0;
+    }
+    if (g_wheel_head == g_wheel_tail) return 0;
+    struct HostWheelEv ev = g_wheel_ev[g_wheel_head];
+    g_wheel_head = (g_wheel_head + 1) % MAX_WHEEL_EV;
+    if (x) *x = ev.x;
+    if (y) *y = ev.y;
+    if (delta) *delta = ev.delta;
+    return 1;
+}
+
 /* Host-only F12 screenshot: writes the current guest framebuffer through the
  * existing video_snapshot() BMP path under work/, without touching or
  * replacing the game's own File -> Snapshot PCX menu. */
@@ -2791,6 +2878,7 @@ void platform_ui_poll(CPU *cpu)
     tick_pump_once();
     wiiu_watchdog_poll();
 #endif
+    if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -3011,6 +3099,19 @@ void platform_ui_poll(CPU *cpu)
                 }
                 break;
 #endif
+            case SDL_MOUSEWHEEL: {
+                if (host_ui_is_open(&g_host_ui)) break;
+                int dy = ev.wheel.y;
+#if SDL_VERSION_ATLEAST(2, 0, 4)
+                if (ev.wheel.direction == SDL_MOUSEWHEEL_FLIPPED) dy = -dy;
+#endif
+                if (!dy) break;
+                int mx = 0, my = 0, gx = 0, gy = 0;
+                SDL_GetMouseState(&mx, &my);
+                if (sdl_map_mouse(mx, my, &gx, &gy))
+                    ui_queue_wheel(gx, gy, dy);
+                break;
+            }
             default: break;
         }
     }
@@ -3465,6 +3566,28 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             else ui_update_mouse(hwnd, lp, 1, 0);
             return 0;
         }
+        case WM_MOUSEWHEEL: {
+            if (host_ui_is_open(&g_host_ui)) return 0;
+            int gx = 0, gy = 0;
+            POINT pt;
+            pt.x = (short)LOWORD(lp);
+            pt.y = (short)HIWORD(lp);
+            ScreenToClient(hwnd, &pt);
+            LPARAM clp = MAKELPARAM(pt.x, pt.y);
+            if (!win32_map_mouse(hwnd, clp, &gx, &gy)) return 0;
+            int raw = GET_WHEEL_DELTA_WPARAM(wp);
+            static int wheel_accum;
+            wheel_accum += raw;
+            while (wheel_accum >= WHEEL_DELTA) {
+                ui_queue_wheel(gx, gy, 1);
+                wheel_accum -= WHEEL_DELTA;
+            }
+            while (wheel_accum <= -WHEEL_DELTA) {
+                ui_queue_wheel(gx, gy, -1);
+                wheel_accum += WHEEL_DELTA;
+            }
+            return 0;
+        }
         case WM_SETCURSOR:
             /* Hide the OS pointer over the game client area; the guest draws
              * its own software cursor.  While the settings overlay is open
@@ -3628,6 +3751,7 @@ void platform_ui_init(void)
 
 void platform_ui_poll(CPU *cpu)
 {
+    if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -3662,6 +3786,7 @@ static void ui_cursor_overlay_mode(int overlay_open) { (void)overlay_open; }
 void platform_ui_poll(CPU *cpu)
 {
     (void)cpu;
+    if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (host_ui_script_poll() || g_restart_pending) sim_terminate(0);
 }
 #endif
@@ -4043,6 +4168,7 @@ int main(int argc, char **argv)
 #endif
     g_restart_argc = argc;
     g_restart_argv = argv;
+    parse_wheel_script();
     if (host_getcwd_buf(g_restart_cwd, sizeof g_restart_cwd) != 0)
         g_restart_cwd[0] = '\0';
     host_save_original_env();
