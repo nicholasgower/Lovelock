@@ -126,8 +126,8 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 
 ## Build and run
 
-Requirements: Windows or Linux (macOS should work through CMake + SDL2 but is
-untested), Python with capstone/unicorn for lifting (or pre-generated
+Requirements: Windows or Linux (macOS builds as `Lovelock.app`, but the game has
+not been run there yet; see [docs/MACOS.md](docs/MACOS.md)), Python with capstone/unicorn for lifting (or pre-generated
 `src/recomp/gen/`), the pcrecomp checkout, a C compiler, and the original
 SimEarth DOS files pointed to by `SIMEARTH_DIR` / `--game-dir` (default on
 Windows: `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth`).
@@ -152,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 cmake -S . -B build/cmake
 cmake --build build/cmake --config Release -- /m
 
-# SDL2 + MinGW/MSYS2 build on Windows (also the intended Linux/macOS path)
+# SDL2 + MinGW/MSYS2 build on Windows (also the Linux path)
 $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
 cmake -S . -B build/sdl -G Ninja ^
   -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe ^
@@ -171,6 +171,7 @@ GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
 python3 tools/smoke_test.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
 python3 tools/smoke_test.py --exe build/wsl-nosdl/Lovelock --game-dir "$GAME"
 # ARM64 Linux: use the linux-arm64 or linux-arm64-cross preset, see docs/ARM64.md
+# macOS: use the macos preset, see docs/MACOS.md
 # WSLg X11 interactive flow + WM_DELETE close + PulseAudio monitor capture
 # (screenshots/log/audio under work/linux_smoke/<scenario>/)
 python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
@@ -540,6 +541,7 @@ Lovelock/
     save_atomic_test.py    failed/interrupted save checks + C/Python .pla validator parity
     arch_fixture_test.py   CPU/video/PNG/audio digests that must match x64 on any host CPU
     arm64_emu_test.py      ARM64 Linux build under QEMU, compared with x64 (docs/ARM64.md)
+    macos_app_test.py      Lovelock.app bundle and file panel checks on a Mac (docs/MACOS.md)
     playtest.py            parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         headless dosbox-automation reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite

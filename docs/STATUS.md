@@ -226,6 +226,9 @@ link here from other documents.
   smoke, two playtests and two whole-game comparisons under QEMU, with saves and
   frames identical to x64.  Game-free selftests run on a hosted ARM64 runner.
   No ARM64 archives, windowed run or physical device test yet.
+- **macOS (`docs/MACOS.md`):** `Lovelock.app` with native save and open panels
+  builds on a hosted Apple Silicon runner with a stand-in for the game code, and
+  the game-free selftests pass there.  The game has not been run on a Mac.
 - **Verification tools:** `smoke_test.py`, `playtest.py`,
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
@@ -255,8 +258,8 @@ link here from other documents.
 
 ## Still open / limitations
 
-- Physical Linux desktop/GPU/audio hardware validation and macOS runtime
-  validation (WSLg virtual X11/Wayland/PulseAudio and dummy drivers only;
+- Physical Linux desktop/GPU/audio hardware validation and running the
+  game on macOS (WSLg virtual X11/Wayland/PulseAudio and dummy drivers only;
   audible output not listened to).
 - Audio fidelity/verification for AdLib/Sound Blaster OPL2, Covox AY8930 and
   Tandy SN76489: deterministic synthesis with envelope/KSR/KSL/EG-type,
