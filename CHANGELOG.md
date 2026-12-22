@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Mouse wheel in game windows (`docs/QOL.md`, #49):** the wheel zooms the Edit
+  map between the game's two scales and scrolls the Tutorial, Load and Save
+  lists as well as Help.  It also works on enlarged game areas.  Turn it off with
+  **Mouse wheel** on the Input tab of the F9 settings, `--no-mouse-wheel`,
+  `SIMEARTH_MOUSE_WHEEL=0` or prefs `mouse_wheel = off`.  A Help window partly
+  behind another window no longer scrolls by wheel, because its text was drawn
+  over the window in front; click it first.
 - **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change
