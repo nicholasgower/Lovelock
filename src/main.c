@@ -1047,6 +1047,104 @@ static int g_win_buf_w, g_win_buf_h;
 static void win32_free_backbuffer(void);
 #endif
 
+/* ---- host display refresh / frame pacing --------------------------------
+ * The guest draws its own software cursor into the framebuffer.  Presenting at
+ * a fixed 30 Hz (33 ms) made the cursor visibly trail the host pointer, so the
+ * frame/cursor poll is paced to the active display's refresh rate instead
+ * (falling back to 60 Hz when the backend cannot report one).  Monitor or mode
+ * changes are picked up lazily at most once per second. */
+#define HOST_REFRESH_FALLBACK_HZ 60
+#define HOST_REFRESH_QUERY_US 1000000ULL
+
+#if defined(SIMEARTH_USE_SDL2) || defined(_WIN32)
+#ifdef SIMEARTH_USE_SDL2
+static int ui_query_display_refresh_hz(void)
+{
+    if (!g_sdl_win) return 0;
+    int disp = SDL_GetWindowDisplayIndex(g_sdl_win);
+    if (disp < 0) disp = 0;
+    SDL_DisplayMode mode;
+    memset(&mode, 0, sizeof mode);
+    if (SDL_GetCurrentDisplayMode(disp, &mode) == 0 &&
+        mode.refresh_rate > 0)
+        return mode.refresh_rate;
+    return 0;
+}
+#else /* _WIN32 */
+static int ui_query_display_refresh_hz(void)
+{
+    char device[32];
+    device[0] = '\0';
+    HMONITOR mon = g_ui_hwnd
+                       ? MonitorFromWindow(g_ui_hwnd, MONITOR_DEFAULTTONEAREST)
+                       : NULL;
+    if (mon) {
+        MONITORINFOEXA mi;
+        memset(&mi, 0, sizeof mi);
+        mi.cbSize = sizeof mi;
+        if (GetMonitorInfoA(mon, (LPMONITORINFO)&mi))
+            snprintf(device, sizeof device, "%s", mi.szDevice);
+    }
+    DEVMODEA dm;
+    memset(&dm, 0, sizeof dm);
+    dm.dmSize = sizeof dm;
+    if (EnumDisplaySettingsA(device[0] ? device : NULL,
+                             ENUM_CURRENT_SETTINGS, &dm) &&
+        dm.dmDisplayFrequency > 1)
+        return (int)dm.dmDisplayFrequency;
+    HDC dc = GetDC(NULL);
+    if (dc) {
+        int hz = GetDeviceCaps(dc, VREFRESH);
+        ReleaseDC(NULL, dc);
+        if (hz > 1) return hz;
+    }
+    return 0;
+}
+#endif
+
+static int g_ui_refresh_hz;
+static unsigned long long g_ui_refresh_checked_us;
+static unsigned long long g_ui_next_present_us;
+
+static int ui_display_refresh_hz(void)
+{
+    unsigned long long now = host_us();
+    if (g_ui_refresh_hz <= 0 ||
+        now < g_ui_refresh_checked_us ||
+        now - g_ui_refresh_checked_us >= HOST_REFRESH_QUERY_US) {
+        int hz = ui_query_display_refresh_hz();
+        if (hz <= 1 || hz > 1000) hz = HOST_REFRESH_FALLBACK_HZ;
+        if (hz != g_ui_refresh_hz && trace_enabled())
+            trace_log("[HOST] display refresh rate %d Hz\n", hz);
+        g_ui_refresh_hz = hz;
+        g_ui_refresh_checked_us = now;
+    }
+    return g_ui_refresh_hz;
+}
+
+/* Non-zero when the next display refresh interval has elapsed.  The deadline
+ * advances by whole refresh periods so frames stay phase-locked to the display
+ * rather than drifting with host_ms rounding and poll jitter; a long stall
+ * resynchronises instead of bursting catch-up presents. */
+static int ui_present_due(void)
+{
+    unsigned long long now = host_us();
+    unsigned long long period = 1000000ULL / (unsigned long long)ui_display_refresh_hz();
+    if (period < 1000ULL) period = 1000ULL;
+    if (g_ui_next_present_us == 0 ||
+        now + period * 4ULL < g_ui_next_present_us ||
+        now > g_ui_next_present_us + period * 4ULL) {
+        g_ui_next_present_us = now;
+    }
+    if (now < g_ui_next_present_us) return 0;
+    if (now - g_ui_next_present_us >= period)
+        g_ui_next_present_us = now + period;
+    else
+        g_ui_next_present_us += period;
+    return 1;
+}
+#endif
+
 static int ui_get_work_area(int *aw, int *ah)
 {
     if (aw) *aw = 0;
@@ -2348,12 +2446,7 @@ void platform_ui_poll(CPU *cpu)
         g_ui_screenshot_req = 0;
         ui_take_screenshot();
     }
-    static unsigned long last_present;
-    unsigned long now = host_ms();
-    if (now - last_present >= 33) {
-        last_present = now;
-        sdl_present(cpu);
-    }
+    if (ui_present_due()) sdl_present(cpu);
 }
 #elif defined(_WIN32)
 static uint8_t win32_event_scan(WPARAM wp, LPARAM lp)
@@ -2981,12 +3074,7 @@ void platform_ui_poll(CPU *cpu)
         g_ui_screenshot_req = 0;
         ui_take_screenshot();
     }
-    static unsigned long last_present;
-    unsigned long now = host_ms();
-    if (now - last_present >= 33) {
-        last_present = now;
-        ui_present(cpu);
-    }
+    if (ui_present_due()) ui_present(cpu);
 }
 #else
 void platform_ui_init(void) {}

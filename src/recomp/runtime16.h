@@ -134,6 +134,7 @@ extern int g_sim_exit_code;
 
 /* host timing / tracing helpers */
 unsigned long host_ms(void);
+unsigned long long host_us(void);
 unsigned long vga_ticks(void);
 unsigned long host_elapsed_ms(void);
 int  trace_enabled(void);

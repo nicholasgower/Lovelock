@@ -35,6 +35,12 @@
 
 ### Fixed
 
+- **Mouse cursor lag:** host frame/cursor presentation now polls at the active
+  host display's refresh rate (SDL2 display mode query; Win32
+  `EnumDisplaySettings` for the window's monitor with `VREFRESH`/60 Hz fallback)
+  instead of a fixed 33 ms/30 Hz interval.  Deadlines advance by whole refresh
+  periods so the guest's software cursor stays in step with the host pointer.
+
 - **Globe scroll crash (issue #2):** rapidly dragging inside the Globe window
   could hit the unlifted `ovl05_2C8A0` fallthrough at the end of `ovl05_2C6A9`,
   skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
