@@ -118,7 +118,7 @@ static void test_text(void)
         { "at=100,80", "at=99999999999999999999,80" },
         { "at=100,80", "at=2000000,80" }, { "at=100,80", "at=1,2 at=1,2" },
         { "at=100,80", "at=100,80 junk" },
-        { "size=1600x900", "size=0x0" }, { "size=1600x900", "size=-5x900" },
+        { "size=1600x900", "size=0x900" }, { "size=1600x900", "size=-5x900" },
         { "size=1600x900", "size=1600x20000" },
         { "size=1600x900", "size=1600,900" },
         { "max=0", "max=2" }, { "full=0", "full=yes" },
@@ -332,6 +332,8 @@ static void test_overrides(void)
 
 static WindowTracker g_track;
 
+static int g_settling;
+
 static void observe(WinRect c, int mon, int minimized, int maximized, int full)
 {
     WindowObservation o;
@@ -342,6 +344,7 @@ static void observe(WinRect c, int mon, int minimized, int maximized, int full)
     o.minimized = minimized;
     o.maximized = maximized;
     o.fullscreen = full;
+    o.settling = g_settling;
     o.native_w = 640;
     o.native_h = 350;
     window_tracker_observe(&g_track, &o);
@@ -367,7 +370,7 @@ static void test_tracking(void)
     setup();
     g_in.saved = NULL;
     decide();
-    window_tracker_init(&g_track, &g_plan, NULL);
+    window_tracker_init(&g_track, &g_plan);
     CHECK(!window_tracker_state(&g_track, "auto", 0, &s));
     observe(rect(200, 100, 1280, 700), 1, 0, 0, 0);
     g_in.saved = &g_saved;
@@ -404,7 +407,7 @@ static void test_tracking(void)
      * launch after launch. */
     for (int k = 0; k < 3; k++) {
         WinRect b = g_plan.client;
-        window_tracker_init(&g_track, &g_plan, &g_saved);
+        window_tracker_init(&g_track, &g_plan);
         observe(g_mon[1].bounds, 1, 0, 0, 1);
         relaunch();
         CHECK(g_plan.fullscreen && is(g_plan.client, b.x, b.y, b.w, b.h));
@@ -417,6 +420,174 @@ static void test_tracking(void)
     CHECK(is(g_plan.client, 100, 100, 1280, 700));
 }
 
+/* Start a session with the given options, as a backend does: one look before
+ * the window goes fullscreen, then the planned state. */
+static void session(int cli_scale, int cli_full)
+{
+    int mon;
+    g_in.cli_scale = cli_scale;
+    g_in.cli_fullscreen = cli_full;
+    if (cli_scale) { g_in.default_w = 1920; g_in.default_h = 1050; }
+    decide();
+    window_tracker_init(&g_track, &g_plan);
+    if (!g_plan.placed) g_plan.client = rect(26, 57, g_in.default_w, g_in.default_h);
+    mon = g_plan.placed ? g_plan.monitor : 1;
+    g_settling = 1;
+    observe(g_plan.client, mon, 0, 0, 0);
+    if (g_plan.maximized) observe(g_mon[mon].work, mon, 0, 1, 0);
+    if (g_plan.fullscreen) observe(g_mon[mon].bounds, mon, 0, 0, 1);
+    g_settling = 0;
+    if (g_plan.fullscreen) observe(g_mon[mon].bounds, mon, 0, 0, 1);
+    else if (!g_plan.maximized) observe(g_plan.client, mon, 0, 0, 0);
+}
+
+static int closed(WindowState *s)
+{
+    memset(s, 0, sizeof *s);
+    return window_tracker_state(&g_track, "auto", 0, s);
+}
+
+/* --scale, --fullscreen and --windowed are not remembered, only what the player
+ * does in such a session. */
+static void test_one_off(void)
+{
+    WindowState s;
+
+    /* Nothing changed: the file is left alone, saved state or not. */
+    static const struct { int scale, full; } opt[] = {
+        { 0, 1 }, { 0, 0 }, { 1, -1 }, { 1, 1 }, { 1, 0 },
+    };
+    for (int i = 0; i < 5; i++)
+        for (int k = 0; k < 8; k++) {
+            setup();
+            g_saved.fullscreen = k & 1;
+            g_saved.maximized = (k >> 1) & 1;
+            if (k & 4) g_in.saved = NULL;
+            session(opt[i].scale, opt[i].full);
+            CHECKF(!closed(&s), "options %d saved %d untouched", i, k);
+            observe(rect(-32000, -32000, 0, 0), 1, 1, 0, g_plan.fullscreen);
+            CHECKF(!closed(&s), "options %d saved %d minimized", i, k);
+        }
+
+    /* --fullscreen, then moved to a window: that is the player's choice, and
+     * the size and place are the remembered ones. */
+    setup();
+    session(0, 1);
+    observe(g_plan.client, 1, 0, 0, 0);
+    CHECK(closed(&s) && !s.fullscreen && is(s.client, 100, 80, 1600, 900));
+    /* Back to fullscreen by hand counts as well. */
+    observe(g_mon[1].bounds, 1, 0, 0, 1);
+    CHECK(closed(&s) && s.fullscreen);
+
+    /* --windowed over a remembered fullscreen: moving the window must not
+     * forget the fullscreen, toggling it must. */
+    setup();
+    g_saved.fullscreen = 1;
+    session(0, 0);
+    observe(rect(120, 90, 1600, 900), 1, 0, 0, 0);
+    CHECK(closed(&s) && s.fullscreen && is(s.client, 120, 90, 1600, 900));
+    observe(g_mon[1].bounds, 1, 0, 0, 1);
+    observe(rect(120, 90, 1600, 900), 1, 0, 0, 0);
+    CHECK(closed(&s) && !s.fullscreen);
+
+    /* --scale: moved, but the remembered size stays; resized, but the
+     * remembered place stays. */
+    setup();
+    session(1, -1);
+    CHECK(g_plan.client.w == 1920);
+    observe(rect(-2000, 0, 1920, 1050), 0, 0, 0, 0);
+    CHECK(closed(&s) && is(s.client, -2000, 0, 1600, 900));
+    CHECK(!strcmp(s.monitor_name, "\\\\.\\DISPLAY2"));
+    setup();
+    session(1, -1);
+    observe(rect(g_plan.client.x, g_plan.client.y, 1000, 600), 1, 0, 0, 0);
+    CHECK(closed(&s) && is(s.client, 100, 80, 1000, 600));
+
+    /* --scale and toggling fullscreen does not save the forced size. */
+    setup();
+    session(1, -1);
+    observe(g_mon[1].bounds, 1, 0, 0, 1);
+    CHECK(closed(&s) && s.fullscreen && is(s.client, 100, 80, 1600, 900));
+
+    /* --scale over a remembered maximized window. */
+    setup();
+    g_saved.maximized = 1;
+    session(1, -1);
+    observe(rect(10, 40, 1920, 1050), 1, 0, 0, 0);
+    CHECK(closed(&s) && s.maximized && s.client.w == 1600);
+    observe(g_mon[1].work, 1, 0, 1, 0);
+    observe(rect(10, 40, 1920, 1050), 1, 0, 0, 0);
+    CHECK(closed(&s) && !s.maximized);
+
+    /* Nothing remembered yet, --scale, moved: the next plain start uses the
+     * default size at the new place. */
+    setup();
+    g_in.saved = NULL;
+    session(1, -1);
+    observe(rect(200, 100, 1920, 1050), 1, 0, 0, 0);
+    CHECK(closed(&s) && s.client.w == 0 && s.client.h == 0);
+    setup();
+    g_saved = s;
+    char text[WINDOW_STATE_TEXT_MAX];
+    CHECK(window_state_format(&s, text, sizeof text) &&
+          window_state_parse(text, &g_saved));
+    decide();
+    CHECK(!g_plan.sized && is(g_plan.client, 200, 100, 1280, 700));
+
+    /* Resizes by the host are not the player's. */
+    setup();
+    session(1, -1);
+    g_settling = 1;
+    observe(rect(100, 80, 1440, 696), 1, 0, 0, 0);
+    g_settling = 0;
+    observe(rect(100, 80, 1440, 696), 1, 0, 0, 0);
+    CHECK(!closed(&s));
+    observe(g_mon[1].bounds, 1, 0, 0, 1);
+    window_tracker_set_size(&g_track, 960, 600, 0);
+    CHECK(closed(&s) && s.client.w == 1600);
+    /* A new scale setting while fullscreen is. */
+    window_tracker_set_size(&g_track, 640, 350, 1);
+    CHECK(closed(&s) && s.client.w == 640 && s.client.h == 350);
+
+    /* A scale setting edited before a one-off session still wins later. */
+    setup();
+    g_in.set_scale = "3";
+    session(0, 1);
+    observe(g_plan.client, 1, 0, 0, 0);
+    CHECK(window_tracker_state(&g_track, "3", 0, &s) && s.client.w == 0);
+
+    /* Without options everything is saved, even if untouched. */
+    setup();
+    session(0, -1);
+    CHECK(closed(&s) && is(s.client, 100, 80, 1600, 900));
+}
+
+/* After a reset, closing the window must not bring the old state back. */
+static void test_forget(void)
+{
+    WindowState s;
+    for (int full = 0; full < 2; full++) {
+        setup();
+        g_saved.fullscreen = full;
+        session(0, -1);
+        CHECK(closed(&s));
+        window_tracker_forget(&g_track);
+        CHECKF(!closed(&s), "full %d: nothing left to save", full);
+        observe(full ? g_mon[1].bounds : g_plan.client, 1, 0, 0, full);
+        CHECKF(!closed(&s), "full %d: still nothing", full);
+    }
+    /* Moving it afterwards is a new choice, but only of the place. */
+    setup();
+    session(0, -1);
+    window_tracker_forget(&g_track);
+    observe(rect(100, 80, 1600, 900), 1, 0, 0, 0);
+    observe(rect(200, 90, 1600, 900), 1, 0, 0, 0);
+    CHECK(closed(&s) && is(s.client, 200, 90, 0, 0) && !s.fullscreen &&
+          !s.maximized);
+    observe(rect(200, 90, 1500, 800), 1, 0, 0, 0);
+    CHECK(closed(&s) && is(s.client, 200, 90, 1500, 800));
+}
+
 static void test_mode_size(void)
 {
     int w = 0, h = 0;
@@ -424,7 +595,7 @@ static void test_mode_size(void)
     g_saved.native_w = 720;
     g_saved.native_h = 348;
     decide();
-    window_tracker_init(&g_track, &g_plan, &g_saved);
+    window_tracker_init(&g_track, &g_plan);
     CHECK(!window_tracker_mode_size(&g_track, 320, 200, &w, &h));
     CHECK(window_tracker_mode_size(&g_track, 720, 348, &w, &h));
     CHECK(w == 1600 && h == 900);
@@ -432,8 +603,16 @@ static void test_mode_size(void)
 
     g_in.cli_scale = 1;                         /* --scale: mode default */
     decide();
-    window_tracker_init(&g_track, &g_plan, &g_saved);
+    window_tracker_init(&g_track, &g_plan);
     CHECK(!window_tracker_mode_size(&g_track, 720, 348, &w, &h));
+
+    g_in.cli_scale = 0;                         /* maximized: stays so */
+    g_saved.maximized = 1;
+    decide();
+    window_tracker_init(&g_track, &g_plan);
+    observe(rect(0, 31, 1920, 1009), 1, 0, 1, 0);
+    CHECK(window_tracker_mode_size(&g_track, 720, 348, &w, &h));
+    CHECK(w == 1920 && h == 1009);
 }
 
 /* A restored size gives the guest the canvas a drag to that size gives. */
@@ -463,6 +642,8 @@ int main(void)
     test_monitor_changes();
     test_overrides();
     test_tracking();
+    test_one_off();
+    test_forget();
     test_mode_size();
     test_canvas();
     return ht_finish("window_state");

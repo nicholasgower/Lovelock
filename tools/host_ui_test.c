@@ -109,11 +109,12 @@ static uint32_t fnv1a(const uint8_t *data, size_t n)
 
 static void test_classification(void)
 {
-    CHECK(HOST_UI_SET_COUNT == 19);
+    CHECK(HOST_UI_SET_COUNT == 21);
     static const struct { const char *key; int tab, restart; }
     expect[HOST_UI_SET_COUNT] = {
         { "scale", HOST_TAB_DISPLAY, 0 },
         { "fullscreen", HOST_TAB_DISPLAY, 0 },
+        { "remember_window", HOST_TAB_DISPLAY, 0 },
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
         { "save_backups", HOST_TAB_SAVES, 0 },
@@ -131,6 +132,7 @@ static void test_classification(void)
         { "game_dir", HOST_TAB_ADVANCED, 1 },
         { "exe", HOST_TAB_ADVANCED, 1 },
         { "keymap", HOST_TAB_INPUT, 1 },
+        { "window_state", HOST_TAB_DISPLAY, 0 },    /* hidden */
     };
     for (int i = 0; i < HOST_UI_SET_COUNT; i++) {
         const HostSetting *d = host_setting(i);

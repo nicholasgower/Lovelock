@@ -30,6 +30,9 @@ overlay use (default) nothing is drawn or logged.
                         scale that fits, capped at 16)
 --fullscreen            start in borderless/desktop fullscreen
 --windowed              start windowed (default)
+--remember-window / --no-remember-window
+                        reopen the window as it was closed (default on; see
+                        "Remembered window")
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --gain-speaker, --gain-adlib, --gain-covox, --gain-tandy 0..200
@@ -127,6 +130,7 @@ Supported keys (case-insensitive, last duplicate wins):
 # Lovelock host settings (separate from SIMEARTH.CFG)
 scale = fit            # 1 | 2 | 3 | fit   (omit/auto = authentic default)
 fullscreen = false     # 1/0, true/false, yes/no, on/off
+remember_window = on   # reopen the window where it was closed
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
@@ -150,9 +154,9 @@ quotes around values are handled.  The generated default file contains the
 supported keys commented out (including the F9 overlay note and new keys), so
 a first run still uses the built-in defaults unchanged.  `game_dir` is a safe
 fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
-changed settings to this file (comments/unrelated keys preserved), while the
-rest of this layer does **not** auto-save `last game dir` or window geometry
-into the prefs file.
+changed settings to this file (comments/unrelated keys preserved).  Apart from
+that, only the `window_state` line is written automatically (see
+[Remembered window](#remembered-window)); the last game folder is not.
 
 ## Keyboard layout handling and host key remapping
 
@@ -316,7 +320,8 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   covering the current monitor (`rcMonitor`), restoring the previous
   style/rect on exit.  SDL2 fullscreen uses
   `SDL_SetWindowFullscreen(SDL_WINDOW_FULLSCREEN_DESKTOP)` and restores the
-  scaled windowed size on exit.  Both backends present with nearest-neighbor
+  scaled windowed size on exit.  While the window is remembered, leaving
+  fullscreen brings back the last window size instead.  Both backends present with nearest-neighbor
   pixels and, in fullscreen, center the largest integer multiple of the active
   virtual canvas with black letterbox bars; mouse mapping goes through that
   centered rectangle to virtual guest pixels.  Windowed rendering maps the
@@ -349,6 +354,85 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   `virtual_resize`/`virtual_workspace` playtests cover the feature.  Real interactive resize/
   fullscreen behaviour should be rechecked with the manual desktop checklist
   in this repository when run on a desktop.
+
+## Remembered window
+
+On a clean close, Restart game included, Lovelock saves the window's monitor,
+position, size, and whether it was maximized or fullscreen.  The next start opens
+it the same way.  The first start is unchanged: default size, position chosen by
+the system.  Turn it off with **Display > Remember window** in F9,
+`remember_window = off` or `--no-remember-window`.
+
+**What wins**, highest first:
+
+1. `--scale`, `--fullscreen` and `--windowed`.  `--scale` keeps the remembered
+   position.
+2. A `scale` or `fullscreen` setting that changed since the state was saved, so
+   editing the prefs file or using a launcher still works.
+3. The remembered state.
+4. The `scale` and `fullscreen` settings.
+
+**One-off options are not remembered.**  In a session started with one of the
+options in step 1, only what you change yourself is saved, such as moving or
+resizing the window or pressing F11.  Everything else keeps its remembered value,
+and if you change nothing the saved line is not touched.
+
+**Changed monitors.**  The window follows its monitor when displays are
+rearranged.  If the monitor is gone, it opens on the one it overlaps, else on the
+primary one.  The title bar and the whole picture are moved into the area without
+taskbars, and the window shrinks only if it does not fit.  A window across two
+monitors stays there if all of it is visible.
+
+**Size and the game's workspace.**  A restored size works like dragging the
+window to that size: a larger window gives the game a larger canvas (see
+[above](#window-scaling-virtual-workspace-and-fullscreen)), not larger pixels.
+
+Details:
+
+- The state is one prefs line, `window_state = at=... size=... name=...`, in
+  physical pixels of the client area.  It is separate from `scale` and
+  `fullscreen`, which keep their own values and `[saved]` tags.  A damaged line is
+  ignored and replaced on the next clean close.
+- To start over, use **Reset all** or the reset of the Display tab in F9.  After
+  that, the window is remembered again once you move or resize it, or at the next
+  clean close of a later session.
+- The saved size is always that of the normal window, also when you close it
+  minimized, maximized or fullscreen.
+- Nothing is saved after a crash or a watchdog exit, without a prefs file, or in
+  headless runs, which do not use the state either.
+- Resizes made by Lovelock itself are not taken for yours.  This includes any
+  change within one second of opening the window, a video mode change or a
+  fullscreen switch.
+- The monitor's scale factor is not saved (issue #73).  On Wayland programs cannot
+  place their windows, so only size and fullscreen can come back.
+- Code: decisions in `src/recomp/host/window_state.c` (no window-system calls, also
+  has a safe-mode input for issue #26), Win32 and SDL2 lookups in
+  `src/recomp/host/window_place.c`.  A new feature that resizes the window calls
+  `window_place_host_resized()`.
+
+### Manual check on a real desktop
+
+Automated tests never open a window.  Run these on Win32 GDI and SDL2 with two
+monitors, ideally one left of the primary.  "Reopen" means close and start again
+without options.
+
+1. With a new prefs file the window has the usual size and place.
+2. Move and resize it, then reopen: same place and size, and no drift after five
+   more reopens.  Repeat for a window snapped to half the screen.
+3. Repeat on the left monitor, and with the window across both.
+4. Close it maximized, then minimized, then in fullscreen on the second monitor.
+   Each time reopen, and leave fullscreen or restore: the normal size is back.
+5. Close it on the second monitor, unplug or disable that monitor, reopen: all of
+   it is visible on the other one.  Repeat after lowering the resolution, and after
+   moving the taskbar to the top.
+6. Swap the monitors' arrangement in the system settings and reopen.
+7. Start with `--fullscreen`, close, reopen: a window as before.  Start with
+   `--fullscreen`, press F11, close, reopen: a window.  Start with `--scale 1`,
+   move it, close, reopen: the old size at the new place.
+8. Restart game from F9 reopens in the same place.
+9. Turn Remember window off, move the window, reopen: usual size and place.
+10. Repeat step 2 with `Display Mode: H` or `V` in a copy of `SIMEARTH.CFG`.
+11. On Linux/X11, repeat step 2 and watch for drift by the height of the title bar.
 
 ## Focus-loss input safety
 
@@ -690,9 +774,9 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (412 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 7,268 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 8,486 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-25 boot cases (28 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+27 boot cases (42 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, CLI lock, restart-required rows, text edit, reset all, restart cancel,
 confirmed self-relaunch with `--data-dir`/logs/work/child prefs, and the

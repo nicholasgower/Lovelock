@@ -100,7 +100,8 @@ static void test_keyboard(void)
 
     /* Every setting and action can be reached. */
     for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
-        CHECKF(settings_goto(&g_ui, row), "row %d reachable", row);
+        CHECKF(settings_goto(&g_ui, row) == (row != HOST_UI_SET_WINDOW_STATE),
+               "row %d reachable unless hidden", row);
     settings_goto(&g_ui, HOST_UI_ROW_CLOSE);
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
     key(HOST_UI_KEY_F9);
@@ -123,7 +124,7 @@ static void test_mouse(int w, int h)
         CHECKF(g_ui.tab == tab, "%dx%d tab %d by mouse", w, h, tab);
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const HostSetting *s = host_setting(id);
-            int here = (int)s->tab == tab;
+            int here = (int)s->tab == tab && !(s->flags & HOST_SET_HIDDEN);
             /* The Audio tab scrolls in a small window. */
             for (int k = 0; here && k < 9 && (!host_ui_row_rect(&g_ui, id, &r) ||
                                               r.h < 9 * h / 200); k++)
@@ -251,6 +252,25 @@ static void test_reset_locked(void)
     CHECK(strstr(g_ui.status, "2 fixed by CLI/env"));
 }
 
+/* The remembered window has no row, but both resets clear it. */
+static void test_reset_hidden(void)
+{
+    HostUiRect r;
+    for (int all = 0; all < 2; all++) {
+        open_ui("# mine\nwindow_state = at=1,2\n", 640, 350);
+        set(HOST_UI_SET_WINDOW_STATE, "at=1,2", HOST_UI_SRC_PREFS);
+        CHECK(!host_ui_row_rect(&g_ui, HOST_UI_SET_WINDOW_STATE, &r));
+        settings_goto(&g_ui, all ? HOST_UI_ROW_RESET_ALL : HOST_UI_ROW_RESET_TAB);
+        key(HOST_UI_KEY_ENTER);
+        key(HOST_UI_KEY_RIGHT);
+        key(HOST_UI_KEY_ENTER);
+        CHECK(logged("[UI] reset id=window_state value=none mode=live"));
+        CHECK(strcmp(get(), "# mine\n") == 0);
+        CHECK(host_apply_window_state_call.count == 1);
+        CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_DEFAULT);
+    }
+}
+
 static void test_reset_failures(void)
 {
     /* A default that cannot work, or cannot be applied, is not forced. */
@@ -298,6 +318,7 @@ static void test_clipboard_on_every_tab(void)
     host_clipboard_use(&clip);
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         const HostSetting *s = host_setting(id);
+        if (s->flags & HOST_SET_HIDDEN) continue;
         CHECK(settings_goto(&g_ui, id));
         int tab = g_ui.tab, gets = mem.gets, sets = mem.sets;
         for (size_t k = 0; k < sizeof letters / sizeof letters[0]; k++)
@@ -534,6 +555,7 @@ int main(void)
     test_mouse(1920, 1080);
     test_reset_tab();
     test_reset_locked();
+    test_reset_hidden();
     test_reset_failures();
     test_clipboard_on_every_tab();
     test_audio_tab();

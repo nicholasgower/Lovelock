@@ -83,12 +83,13 @@ static const char *ui_tab_label(int tab)
 /* ---- rows of the current tab -------------------------------------------- */
 
 /* Row ids are setting ids followed by HOST_UI_ROW_*; a tab lists its own
- * settings and then every action. */
+ * visible settings and then every action. */
 static int ui_tab_rows(int tab, int rows[HOST_UI_ROW_COUNT])
 {
     int n = 0;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
-        if ((int)host_setting(id)->tab == tab) rows[n++] = id;
+        if ((int)host_setting(id)->tab == tab &&
+            !(host_setting(id)->flags & HOST_SET_HIDDEN)) rows[n++] = id;
     if (tab == HOST_TAB_AUDIO) rows[n++] = HOST_UI_ROW_TEST_TONE;
     for (int row = HOST_UI_SET_COUNT; row <= HOST_UI_ROW_CLOSE; row++)
         rows[n++] = row;

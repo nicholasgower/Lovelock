@@ -93,7 +93,8 @@ int window_state_parse(const char *text, WindowState *s)
             if (ok) { s->client.x = v[0]; s->client.y = v[1]; }
         } else if (!strcmp(p, "size")) {
             bit = SIZE;
-            ok = numbers(val, "x", v) && plausible_size(v[0], v[1]);
+            ok = numbers(val, "x", v) &&
+                 (plausible_size(v[0], v[1]) || (v[0] == 0 && v[1] == 0));
             if (ok) { s->client.w = v[0]; s->client.h = v[1]; }
         } else if (!strcmp(p, "max")) {
             bit = MAX;
@@ -160,9 +161,9 @@ static int most_overlapped(const WindowRestoreInput *in, WinRect r)
     return best;
 }
 
-/* The monitor the window was on, or the best stand-in.  *moved is set when it
- * is that monitor at another place, so the window should move with it. */
-static int find_monitor(const WindowRestoreInput *in, int *moved)
+/* The monitor the window (c) was on, or the best stand-in.  *moved is set when
+ * it is that monitor at another place, so the window should move with it. */
+static int find_monitor(const WindowRestoreInput *in, WinRect c, int *moved)
 {
     const WindowState *s = in->saved;
     int by_bounds = -1, by_name = -1, names = 0, primary = 0;
@@ -180,7 +181,7 @@ static int find_monitor(const WindowRestoreInput *in, int *moved)
      * also name monitors differently, so equal bounds are good enough. */
     if (by_bounds >= 0) return by_bounds;
     if (names == 1) { *moved = 1; return by_name; }
-    int i = most_overlapped(in, s->client);
+    int i = most_overlapped(in, c);
     return i >= 0 ? i : primary;
 }
 
@@ -204,10 +205,10 @@ static void place(const WindowRestoreInput *in, int keep_size,
 {
     const WindowState *s = in->saved;
     int moved, title = in->title_h > 0 ? in->title_h : 0;
-    int mi = find_monitor(in, &moved);
-    const WindowMonitor *m = &in->monitors[mi];
     WinRect c = s->client;
     if (!keep_size) { c.w = in->default_w; c.h = in->default_h; }
+    int mi = find_monitor(in, c, &moved);
+    const WindowMonitor *m = &in->monitors[mi];
     if (moved) {
         c.x += m->bounds.x - s->monitor.x;
         c.y += m->bounds.y - s->monitor.y;
@@ -240,43 +241,65 @@ void window_restore_decide(const WindowRestoreInput *in, WindowRestorePlan *plan
     plan->monitor = -1;
     plan->fullscreen = in->safe_mode ? 0 : in->set_fullscreen != 0;
     if (s && window_state_enabled(in->remember, in->headless, in->safe_mode)) {
-        int keep_size = !in->cli_scale && in->set_scale &&
-                        !strcmp(s->set_scale, in->set_scale);
+        int same_scale = in->set_scale && !strcmp(s->set_scale, in->set_scale);
+        int keep_size = same_scale && !in->cli_scale && s->client.w > 0;
+        plan->have_keep = 1;
+        plan->keep = *s;
+        if (!same_scale)
+            plan->keep.client.w = plan->keep.client.h = plan->keep.maximized = 0;
         if ((s->set_fullscreen != 0) == (in->set_fullscreen != 0))
             plan->fullscreen = s->fullscreen;
         if (in->monitors && in->monitor_count > 0) {
             place(in, keep_size, plan);
-            plan->maximized = keep_size && s->maximized;
+            plan->maximized = same_scale && !in->cli_scale && s->maximized;
         }
     }
+    plan->keep.fullscreen = plan->fullscreen;
+    plan->one_off_scale = in->cli_scale != 0;
+    plan->one_off = in->cli_scale || in->cli_fullscreen >= 0;
     if (in->cli_fullscreen >= 0) plan->fullscreen = in->cli_fullscreen != 0;
 }
 
 /* ---- tracking ------------------------------------------------------------ */
 
-void window_tracker_init(WindowTracker *t, const WindowRestorePlan *plan,
-                         const WindowState *saved)
+void window_tracker_init(WindowTracker *t, const WindowRestorePlan *plan)
 {
     memset(t, 0, sizeof *t);
-    if (!plan->placed || !saved) return;
-    t->state = *saved;
+    t->one_off = plan->one_off;
+    t->one_off_scale = plan->one_off_scale;
+    t->have_keep = plan->have_keep;
+    t->keep = plan->keep;
+    t->touched_pos = t->touched_size = t->touched_max = t->touched_full =
+        !plan->one_off;
+    t->base_max = plan->maximized;
+    t->base_full = plan->fullscreen;
+    if (!plan->placed) return;
+    t->state = plan->keep;
     t->state.client = plan->client;
     t->state.maximized = plan->maximized;
-    t->state.fullscreen = plan->fullscreen;
     t->have_client = 1;
     if (plan->sized) {
         t->mode_pending = 1;
         t->mode_client_w = plan->client.w;
         t->mode_client_h = plan->client.h;
-        t->mode_native_w = saved->native_w;
-        t->mode_native_h = saved->native_h;
+        t->mode_native_w = plan->keep.native_w;
+        t->mode_native_h = plan->keep.native_h;
     }
+}
+
+/* Startup passes through other states before it reaches the planned one, so a
+ * change only counts once the planned value has been seen. */
+static void touch_flag(int now, int base, int *armed, int *touched)
+{
+    if (now == base) *armed = 1;
+    else if (*armed) *touched = 1;
 }
 
 void window_tracker_observe(WindowTracker *t, const WindowObservation *o)
 {
     WindowState *s = &t->state;
     s->fullscreen = o->fullscreen != 0;
+    touch_flag(s->fullscreen, t->base_full, &t->armed_full, &t->touched_full);
     if (o->native_w > 0 && o->native_h > 0) {
         s->native_w = o->native_w;
         s->native_h = o->native_h;
@@ -285,19 +308,78 @@ void window_tracker_observe(WindowTracker *t, const WindowObservation *o)
     if (o->monitor.w > 0 && o->monitor.h > 0) {
         s->monitor = o->monitor;
         window_monitor_set_name(s->monitor_name, o->monitor_name);
+        t->seen = 1;
+        if (o->settling || !t->have_base) t->base_monitor = o->monitor;
+        else if (!same_rect(o->monitor, t->base_monitor)) t->touched_pos = 1;
     }
     if (o->fullscreen) return;  /* keep what the window returns to */
     s->maximized = o->maximized != 0;
-    if (o->maximized || !plausible_size(o->client.w, o->client.h)) return;
+    touch_flag(s->maximized, t->base_max, &t->armed_max, &t->touched_max);
+    if (!plausible_size(o->client.w, o->client.h)) return;
+    if (o->maximized) {
+        t->max_w = o->client.w;
+        t->max_h = o->client.h;
+        return;
+    }
     s->client = o->client;
     t->have_client = 1;
+    if (o->settling || !t->have_base) {
+        t->base_client = o->client;
+        t->have_base = 1;
+        return;
+    }
+    if (o->client.x != t->base_client.x || o->client.y != t->base_client.y)
+        t->touched_pos = 1;
+    if (o->client.w != t->base_client.w || o->client.h != t->base_client.h)
+        t->touched_size = 1;
+}
+
+void window_tracker_set_size(WindowTracker *t, int w, int h, int by_player)
+{
+    if (!plausible_size(w, h)) return;
+    t->state.client.w = t->base_client.w = w;
+    t->state.client.h = t->base_client.h = h;
+    if (by_player) t->touched_size = 1;
+}
+
+void window_tracker_forget(WindowTracker *t)
+{
+    memset(&t->keep, 0, sizeof t->keep);
+    t->have_keep = t->have_base = t->mode_pending = 0;
+    t->one_off = t->one_off_scale = 1;
+    t->touched_pos = t->touched_size = t->touched_max = t->touched_full = 0;
+    t->base_max = t->state.maximized;
+    t->base_full = t->state.fullscreen;
+    t->armed_max = t->armed_full = 0;
 }
 
 int window_tracker_state(const WindowTracker *t, const char *set_scale,
                          int set_fullscreen, WindowState *out)
 {
-    if (!t->have_client || t->state.monitor.w <= 0) return 0;
+    const WindowState *k = &t->keep;
+    if (!t->seen || !t->have_client) return 0;
+    if (!t->touched_pos && !t->touched_size && !t->touched_max &&
+        !t->touched_full)
+        return 0;
     *out = t->state;
+    if (!t->touched_full) out->fullscreen = k->fullscreen;
+    if (!t->touched_max) out->maximized = k->maximized;
+    if (!t->touched_pos && t->have_keep) {
+        out->client.x = k->client.x;
+        out->client.y = k->client.y;
+        out->monitor = k->monitor;
+        memcpy(out->monitor_name, k->monitor_name, sizeof out->monitor_name);
+    }
+    if (!t->touched_size) {
+        if (t->have_keep) {
+            out->client.w = k->client.w;
+            out->client.h = k->client.h;
+            out->native_w = k->native_w;
+            out->native_h = k->native_h;
+        } else if (t->one_off_scale) {
+            out->client.w = out->client.h = 0;
+        }
+    }
     snprintf(out->set_scale, sizeof out->set_scale, "%s", set_scale);
     out->set_fullscreen = set_fullscreen != 0;
     return 1;
@@ -312,5 +394,9 @@ int window_tracker_mode_size(WindowTracker *t, int native_w, int native_h,
     t->mode_pending = 0;
     *w = t->mode_client_w;
     *h = t->mode_client_h;
+    if (t->state.maximized && !t->state.fullscreen && t->max_w > 0) {
+        *w = t->max_w;          /* stay maximized */
+        *h = t->max_h;
+    }
     return 1;
 }

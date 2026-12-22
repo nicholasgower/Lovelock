@@ -139,7 +139,8 @@ value came from:
 | Tab | Prefs key | CLI option(s) | Precedence (source) | Classification | Justification / live path |
 |-----|-----------|---------------|---------------------|----------------|---------------------------|
 | Display | `scale` | `--scale auto\|1\|2\|3\|fit` | CLI > prefs > default (`auto`) | **Hot-swappable** | Updates `g_host_scale_mode`; resizes the window client immediately through `SDL_SetWindowSize` / `win32_apply_client_size` (fullscreen keeps its presentation until exited, then uses the new scale). |
-| Display | `fullscreen` | `--fullscreen` / `--windowed` | CLI > prefs > default (`false`) | **Hot-swappable** | Calls the same backend toggle as F11/Alt+Enter (`sdl_set_fullscreen` / `ui_win32_set_fullscreen`). |
+| Display | `fullscreen` | `--fullscreen` / `--windowed` | CLI > prefs > default (`false`) | **Hot-swappable** | Calls the same backend toggle as F11/Alt+Enter (`sdl_set_fullscreen` / `ui_win32_set_fullscreen`).  While the window is remembered, the last fullscreen state wins until this setting is changed. |
+| Display | `remember_window` | `--remember-window` / `--no-remember-window` | CLI > prefs > default (`true`) | **Hot-swappable** | Decides at the clean close whether the window state is saved, and at the next start whether it is used. |
 | Audio | `volume` | `--volume 0..100` | CLI > env `SIMEARTH_VOLUME` > prefs > default (`100`) | **Hot-swappable** | `audio_set_master_volume(v/100)` at the final mixed-PCM boundary (no guest/PIT change) and updates `SIMEARTH_VOLUME`; step ±5. |
 | Audio | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
@@ -166,6 +167,11 @@ Excluded intentionally:
   process data root/cwd/log location before prefs and boot; both are launch
   context, not guest settings.  `--prefs` is displayed in the overlay's
   prefs path and `--data-dir` is preserved across Restart game.
+- The prefs key `window_state` is data that Lovelock writes on a clean close.  It
+  is in the settings table as a hidden row (`HOST_SET_HIDDEN`): not shown, but
+  cleared by **Reset all** and by the reset of the Display tab, and counted
+  there.  See
+  [QOL.md](QOL.md#remembered-window).
 - Environment-only `SIMEARTH_*` testing/automation variables (`SIMEARTH_KEYS`,
   `SIMEARTH_TRACE`, `SIMEARTH_WATCHDOG`, `SIMEARTH_UI_SCRIPT`, etc.) are not
   settings rows.  `SIMEARTH_ENHANCE_TRACE` remains environment/prefs
@@ -405,13 +411,14 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_ui_test.c` | 338 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 1428 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
-| `tools/host_tests/settings_tabs_test.c` | 821 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
+| `tools/host_ui_test.c` | 344 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 1579 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
+| `tools/host_tests/settings_tabs_test.c` | 881 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
 | `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 119 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
-| `tools/host_tests/settings_render_test.c` | 3264 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 3439 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/window_state_test.c` | 826 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs
@@ -426,7 +433,9 @@ into the table.
 With `--exe` the runner also boots the game headlessly: 13 settings, prefs,
 reset and restart cases, 7 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
-SDL's invisible `dummy` video driver at scales 1x to 3x.  Each client case
+SDL's invisible `dummy` video driver at scales 1x to 3x, and 12 that save and
+restore the window there.  Two more cases check that a headless run ignores the
+remembered window.  Each client case
 checks that frames before opening and after closing hold only exact scaled game
 pixels, that the panel border sits on the expected client pixels, and that
 scripted clicks hit the widgets drawn there.

@@ -48,7 +48,7 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     [HOST_UI_SET_FULLSCREEN] = {
         .key = "fullscreen", .label = "Fullscreen",
         .help = "Fill the screen without a window border.  F11 and Alt+Enter "
-                "switch it for this session only.",
+                "do not change this setting; see Remember window.",
         .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_BOOL, .def = "false",
         .cli_on = "--fullscreen", .cli_off = "--windowed",
         .section = HOST_HELP_WINDOW,
@@ -56,9 +56,25 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "  --fullscreen            start in borderless/desktop fullscreen\n"
         "  --windowed              start windowed (default)\n",
         .prefs_line =
-        "# fullscreen = false     # true/false, on/off, 1/0\n"
-        "\n",
+        "# fullscreen = false     # true/false, on/off, 1/0\n",
         .apply = host_apply_fullscreen,
+    },
+    [HOST_UI_SET_REMEMBER_WINDOW] = {
+        .key = "remember_window", .label = "Remember window",
+        .help = "Reopen the window where you closed it: monitor, place, size "
+                "and fullscreen.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_BOOL, .def = "true",
+        .cli_on = "--remember-window", .cli_off = "--no-remember-window",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --remember-window / --no-remember-window\n"
+        "                          reopen the window as it was closed (default\n"
+        "                          on; --scale, --fullscreen and --windowed win\n"
+        "                          and are not remembered)\n",
+        .prefs_line =
+        "# remember_window = on   # reopen the window where it was closed\n"
+        "\n",
+        .apply = host_apply_remember_window,
     },
     [HOST_UI_SET_VOLUME] = {
         .key = "volume", .label = "Volume",
@@ -315,6 +331,16 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line =
         "# keymap = C:\\path\\to\\keys.map     # optional host key remap file\n",
         .validate = host_validate_keymap,
+    },
+    /* Not checked here: a damaged value is ignored, not an error at startup
+     * (host/window_state.h). */
+    [HOST_UI_SET_WINDOW_STATE] = {
+        .key = "window_state", .label = "Window state",
+        .help = "Where the window was when it was last closed.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_LIST, .def = "",
+        .empty_text = "none", .flags = HOST_SET_HIDDEN,
+        .section = HOST_HELP_WINDOW, .usage = "", .prefs_line = "",
+        .apply = host_apply_window_state,
     },
 };
 

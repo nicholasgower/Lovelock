@@ -36,7 +36,8 @@ typedef struct WindowMonitor {
 /* What is saved: one prefs value, so it is never half updated. */
 typedef struct WindowState {
     WinRect client;             /* normal rectangle, never the minimized,
-                                   maximized or fullscreen one */
+                                   maximized or fullscreen one; w = h = 0 if
+                                   only the position was ever chosen */
     int maximized;
     int fullscreen;
     WinRect monitor;            /* bounds of the monitor it was on */
@@ -86,6 +87,12 @@ typedef struct WindowRestorePlan {
                                    default one */
     int maximized;
     int fullscreen;             /* always valid */
+
+    /* For the tracker: what stays remembered if the player changes nothing. */
+    int one_off;                /* started with --scale, --fullscreen, ... */
+    int one_off_scale;
+    int have_keep;              /* keep holds a remembered window */
+    WindowState keep;
 } WindowRestorePlan;
 
 /* Precedence: CLI > (safe mode: defaults) > settings changed since the save >
@@ -103,21 +110,36 @@ typedef struct WindowObservation {
     const char *monitor_name;
     int minimized, maximized, fullscreen;
     int native_w, native_h;
+    int settling;               /* the host itself just opened or resized the
+                                   window: not a choice of the player */
 } WindowObservation;
 
+/* In a session with one-off options only what the player changes is saved, so
+ * each part has a "touched" flag.  In any other session all are set. */
 typedef struct WindowTracker {
-    WindowState state;
-    int have_client;
+    WindowState state;          /* the window now */
+    WindowState keep;
+    int have_client, seen;
+    int one_off, one_off_scale, have_keep;
+    int touched_pos, touched_size, touched_max, touched_full;
+    WinRect base_client, base_monitor;      /* before the player touched it */
+    int have_base;
+    int base_max, base_full, armed_max, armed_full;
+    int max_w, max_h;           /* client size while maximized */
     int mode_pending;           /* see window_tracker_mode_size() */
     int mode_client_w, mode_client_h, mode_native_w, mode_native_h;
 } WindowTracker;
 
-/* saved may be NULL; it and the plan are only read during the call. */
-void window_tracker_init(WindowTracker *t, const WindowRestorePlan *plan,
-                         const WindowState *saved);
+void window_tracker_init(WindowTracker *t, const WindowRestorePlan *plan);
 /* Call regularly, and once before the window first goes fullscreen. */
 void window_tracker_observe(WindowTracker *t, const WindowObservation *o);
-/* State to save on a clean close.  0 if no normal rectangle was ever seen. */
+/* The normal client size changed while the window is fullscreen: by the player
+ * (a new scale setting) or by the host (a new video mode). */
+void window_tracker_set_size(WindowTracker *t, int w, int h, int by_player);
+/* The saved state was reset.  From here on only what the player changes is
+ * saved, so that closing the window does not bring the old state back. */
+void window_tracker_forget(WindowTracker *t);
+/* State to save on a clean close.  Returns 0 to leave the saved one alone. */
 int window_tracker_state(const WindowTracker *t, const char *set_scale,
                          int set_fullscreen, WindowState *out);
 /* A new guest video mode normally resizes the window to that mode's default.
