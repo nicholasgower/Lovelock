@@ -124,9 +124,8 @@ checkout and user-supplied game directory:
    work/release/lift_report.txt`; fails on lift errors or invalid catalog
    metadata, and confirms generated files plus `recomp_symbols.h/.c` exist.
    The tracked `analysis/lift_report.txt` is left untouched; if the fresh
-   report differs, the script prints a note.  Current baseline: 1,565
-   functions (1,254 resident + 311 overlay), 21 chunks, 78 overlay thunks, 3
-   unresolved dynamic far stubs, 0 lift errors.
+   report differs, the script prints a note.  The current baseline is
+   in [STATUS.md](STATUS.md#current-numbers).
 3. **Symbol catalog check** — `tools/check_symbols.py` validates
    `analysis/semantic_symbols.toml` and emitted symbol metadata against the
    generated dispatch tables/prototypes in `src/recomp/gen/` and the lift
@@ -135,26 +134,24 @@ checkout and user-supplied game directory:
    With `--exe` or `--skip-lift` when generated lift metadata is absent, the
    step is skipped with a clear message and summary `SKIP` line (exit 2 from
    the checker means missing generated inputs).
-4. **Docs drift check** — `tools/check_docs.py` validates current-state
-   docs/test-count markers against tracked source-of-truth inputs (lift report,
-   semantic catalog, playtest registry, save-format table and CMake/CHANGELOG
-   version); `--selftest` is also run in hosted CI.
+4. **Docs drift check** — `tools/check_docs.py` checks the numbers table in
+   `docs/STATUS.md` and the documented version against tracked inputs, Markdown
+   links, and that guest functions named in host code are catalogued; `--selftest` is also run in hosted CI.
 5. **Build** — `scripts\build.ps1 -Release`.
 6. **Audit** — pcrecomp's `tools/audit_repo.py .`; fails unless tracked files,
    history and generated/uploaded paths are clean.
 7. **Smoke** — `tools/smoke_test.py` (headless 640x350 EGA snapshot, zero
    misses/unhandled services, `SMOKE OK`).
 8. Optional **full headless tests** (`--full-tests`), in order:
-   `save_format.py --selftest` (game-free 100-record/40,987-byte save/PCX table
-   selftest), `test_lift_tables.py`, `run_video_selftest.py` (176 checks),
-   `run_runtime_selftest.py` (841 game-free DOS/BIOS/mouse/video/timer/keymap/
+   `save_format.py --selftest` (game-free save/PCX table selftest), `test_lift_tables.py`, `run_video_selftest.py` (176 checks),
+   `run_runtime_selftest.py` (game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
    `host_options_test.py` (53 headless CLI/prefs/env/keymap cases),
    `host_ui_test.py` (343 game-free C overlay checks + 12 headless
    overlay/restart boot cases; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
-   `save_backup_test.py` (7 cases), `playtest.py` (35 scenarios), and the
+   `save_backup_test.py` (7 cases), `playtest.py`, and the
    5-scenario headless `conformance.py run --scenario all --check` against
    dosbox-automation (SDL dummy + REST API; 98% scanline-aligned static-chrome
    gate — observed 99.85-99.95% — plus the deterministic Mars save
@@ -381,9 +378,8 @@ documented in [BUILDER.md](BUILDER.md).
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
 - [ ] Game-free checks pass without game data or lifted code:
-      `py -3.14 tools\save_format.py --selftest` (`100 table records, 40987
-      bytes`), `py -3.14 tools\run_video_selftest.py` (176 checks),
-      `py -3.14 tools\run_runtime_selftest.py` (841 checks),
+      `py -3.14 tools\save_format.py --selftest`, `py -3.14 tools\run_video_selftest.py` (176 checks),
+      `py -3.14 tools\run_runtime_selftest.py`,
       `py -3.14 tools\crash_triage.py --selftest` (12 cases),
       `py -3.14 tools\debug_run.py --selftest` (17 cases),
       `py -3.14 tools\inspect_miss.py --selftest` (8 cases),
@@ -393,18 +389,17 @@ documented in [BUILDER.md](BUILDER.md).
       reports `CLEAN`.  Hosted `repo-hygiene.yml` runs these plus Python/
       PowerShell syntax, `test_lift_tables.py`, host UI selftest and
       `package_release.ps1 --dry-run`.
-- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (1,565-function
-      lift, `check_symbols.py` catalog check, `check_docs.py`, Release build,
+- [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (lift, `check_symbols.py` catalog check, `check_docs.py`, Release build,
       audit, headless smoke) on a fresh clone or the worktree.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
       selftests, `test_lift_tables.py`, 176 video selftest
-      checks, 841 runtime selftest checks, 17 `enhancements_test.py` cases,
+      checks, the runtime selftest, 17 `enhancements_test.py` cases,
       53 headless `host_options_test.py` cases, 343+12 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,
       19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
-      7 `save_backup_test.py` cases, 35-scenario `playtest.py`, and the
+      7 `save_backup_test.py` cases, `playtest.py`, and the
       headless 5-scenario `conformance.py --check` against dosbox-automation
       with the 98% scanline-aligned static-chrome gate — aligned 99.85-99.95%,
       raw exact 97.59-98.33% — plus Mars save differential/determinism).
@@ -453,7 +448,7 @@ documented in [BUILDER.md](BUILDER.md).
   `PCRECOMP_HOME`.  `check_symbols.py` and `check_docs.py` always run after the lift; optional
   inputs enable `--full-tests` (save-format selftest, lift-table test,
   video/runtime selftests, enhancements, host options headless, audio, mode,
-  error/config, save backups, 35-scenario playtest, headless 5-scenario
+  error/config, save backups, playtest, headless 5-scenario
   conformance `--check`), `--desktop-tests` (interactive real-window smokes)
   and `--package`; when packaging is enabled the workflow uploads only the
   source zip/checksum/manifest from `out/release/`.  It uses no secrets and

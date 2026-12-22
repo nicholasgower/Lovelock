@@ -536,7 +536,7 @@ $code = Invoke-Step -Name 'check_docs' -Command $PythonCmd -ArgList @(
 )
 if ($code -ne 0) {
     Add-Failure 'check_docs' "exit $code (log: $(Join-Path $LogDir 'check_docs.log'))"
-    Stop-WithError "docs/test-count drift check failed (exit $code); see $(Join-Path $LogDir 'check_docs.log') and run py -3.14 tools/check_docs.py"
+    Stop-WithError "docs drift check failed (exit $code); see $(Join-Path $LogDir 'check_docs.log') and run py -3.14 tools/check_docs.py"
 }
 Add-Pass 'check_docs'
 

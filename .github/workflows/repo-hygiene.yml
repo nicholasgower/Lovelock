@@ -108,7 +108,7 @@ jobs:
       - name: Symbol metadata drift selftest
         run: python tools/check_symbols.py --selftest
 
-      - name: Docs/test-count drift check
+      - name: Docs drift check
         run: |
           python tools/check_docs.py --selftest
           python tools/check_docs.py

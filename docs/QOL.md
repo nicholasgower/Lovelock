@@ -525,7 +525,7 @@ drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 841 checks (including keymap, SMC,
+on both builds; `run_runtime_selftest.py` (including keymap, SMC,
 tail-trampoline, Help mouse-wheel scrolling, optional enhancement
 hook/override and crash report formatting/action/recursion checks);
 `crash_report_test.py` 12/12 headless

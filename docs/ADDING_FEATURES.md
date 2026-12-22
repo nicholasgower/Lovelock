@@ -238,8 +238,8 @@ states in `tools/runtime_selftest.c` and `tools/enhancements_test.py`.
    py -3.14 tools\playtest.py --only <name> --verbose
    ```
 
-5. Run `py -3.14 tools\check_docs.py`; it lists any documented scenario count
-   that needs updating.
+5. Run `py -3.14 tools\check_docs.py`; it tells you to update the scenario count
+   in the [STATUS.md](STATUS.md#current-numbers) numbers table.
 
 ## 5. New source files
 

@@ -9,6 +9,10 @@
   items, input, dialogs, guest-function overrides and calls, opt-in
   enhancements and playtests.  Also corrects stale polling, stub-count,
   override and Speed menu descriptions in the existing docs.
+- **Docs checks:** `tools/check_docs.py` now also fails on broken Markdown
+  links and on guest functions named in host code but missing from the catalog.
+  Lift, catalog and playtest counts are kept in one table in `docs/STATUS.md`,
+  and `AGENTS.md` links to topic docs instead of repeating status history.
 - **Graphical builder menu (`docs/BUILDER.md`):** opening the shipped
   `Lovelock` bootstrap outside a terminal with no arguments now opens a
   640x400 pixel-style builder window instead of only printing CLI help.
