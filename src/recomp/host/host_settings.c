@@ -1,0 +1,984 @@
+/*
+ * host_settings.c - the host settings table and everything driven by it.
+ * See host_settings.h.
+ */
+#ifndef _WIN32
+#ifndef _XOPEN_SOURCE
+#define _XOPEN_SOURCE 700       /* setenv, unsetenv */
+#endif
+#endif
+#include "host_settings.h"
+#include <ctype.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* ---- the table ----------------------------------------------------------- */
+
+static const HostChoice g_scale_choices[] = {
+    { "auto", NULL }, { "1", NULL }, { "2", NULL }, { "3", NULL },
+    { "fit", NULL }, { NULL, NULL }
+};
+static const HostChoice g_sound_choices[] = {
+    { "auto", "default" }, { "config", "cfg" }, { "adlib", "opl2 a" },
+    { "sb", "soundblaster sound-blaster b" }, { "pc", "speaker i" },
+    { "covox", "ay ay8930 c" }, { "tandy", "sn76489 t" },
+    { "none", "silent n" }, { NULL, NULL }
+};
+static const HostChoice g_screenshot_choices[] = {
+    { "png", NULL }, { "bmp", NULL }, { NULL, NULL }
+};
+
+static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
+    [HOST_UI_SET_SCALE] = {
+        .key = "scale", .label = "Scale",
+        .help = "Window size as a multiple of the game picture.  Auto uses 2x "
+                "when it fits the screen; fit uses the largest size that does.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "auto", .choices = g_scale_choices,
+        .cli_value = "--scale", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --scale auto|1|2|3|fit  integer window scale (default: auto = 2x if\n"
+        "                          it fits, else 1x; fit = largest integer scale)\n",
+        .prefs_line =
+        "# scale = fit            # auto | 1 | 2 | 3 | fit (auto: 2x if it fits, else 1x)\n",
+        .apply = host_apply_scale,
+    },
+    [HOST_UI_SET_FULLSCREEN] = {
+        .key = "fullscreen", .label = "Fullscreen",
+        .help = "Fill the screen without a window border.  F11 and Alt+Enter "
+                "switch it for this session only.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_BOOL, .def = "false",
+        .cli_on = "--fullscreen", .cli_off = "--windowed",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --fullscreen            start in borderless/desktop fullscreen\n"
+        "  --windowed              start windowed (default)\n",
+        .prefs_line =
+        "# fullscreen = false     # true/false, on/off, 1/0\n"
+        "\n",
+        .apply = host_apply_fullscreen,
+    },
+    [HOST_UI_SET_VOLUME] = {
+        .key = "volume", .label = "Volume",
+        .help = "Output volume, 0 to 100.  Music and Sound Effects are "
+                "separate switches in the game's own Options menu.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
+        .def = "100", .min = 0, .max = 100, .step = 5,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_VOLUME", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--volume", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --volume 0..100         SIMEARTH_VOLUME=<n>\n",
+        .prefs_line = "# volume = 70            # 0..100 -> SIMEARTH_VOLUME\n",
+        .apply = host_apply_volume,
+    },
+    [HOST_UI_SET_MUTE] = {
+        .key = "mute", .label = "Mute",
+        .help = "Silence everything Lovelock plays.  The game's own Options "
+                "menu can turn off just Music or Sound Effects.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_BOOL, .def = "false",
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_MUTE", .env_rule = HOST_ENV_NUMBER,
+        .cli_on = "--mute", .cli_off = "--no-mute",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --mute / --no-mute      SIMEARTH_MUTE=1 / 0\n",
+        .prefs_line = "# mute = off             # -> SIMEARTH_MUTE\n",
+        .apply = host_apply_mute,
+    },
+    [HOST_UI_SET_SAVE_BACKUPS] = {
+        .key = "save_backups", .label = "Save backups",
+        .help = "Copy an existing planet file to work/backups before a new "
+                "save replaces it.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "true",
+        .flags = HOST_SET_EXPORT,       /* read before every save */
+        .env = "SIMEARTH_SAVE_BACKUPS", .env_rule = HOST_ENV_WORD,
+        .cli_on = "--save-backups", .cli_off = "--no-save-backups",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --save-backups / --no-save-backups\n"
+        "                          SIMEARTH_SAVE_BACKUPS=1 / 0\n",
+        .prefs_line = "# save_backups = on      # -> SIMEARTH_SAVE_BACKUPS\n",
+    },
+    [HOST_UI_SET_SOUND] = {
+        .key = "sound", .key_alias = "sound_mode", .label = "Sound",
+        .help = "Sound hardware the game uses.  Config keeps the Sound Mode "
+                "in SIMEARTH.CFG; auto also upgrades PC speaker to AdLib.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_ENUM, .restart_required = 1,
+        .def = "auto", .choices = g_sound_choices,
+        .env = "SIMEARTH_SOUND",
+        .cli_value = "--sound", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --sound MODE            guest sound system: auto (default: upgrade\n"
+        "                          Sound Mode I to AdLib/OPL2), config (honor\n"
+        "                          SIMEARTH.CFG), adlib, sb, pc, covox, tandy, none\n",
+        .prefs_line =
+        "# sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none\n",
+    },
+    [HOST_UI_SET_SUBSTITUTE_RESOURCES] = {
+        .key = "substitute_resources", .label = "Extra resources",
+        .help = "Use stand-in fonts and tiles when the files for another "
+                "display mode are missing.  They are not original artwork.",
+        .tab = HOST_TAB_ADVANCED, .type = HOST_TYPE_BOOL, .restart_required = 1,
+        .def = "false", .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_SUBSTITUTE_RESOURCES", .env_rule = HOST_ENV_WORD,
+        .cli_on = "--substitute-resources", .cli_off = "--no-substitute-resources",
+        .section = HOST_HELP_RESOURCES,
+        .usage =
+        "  --substitute-resources / --no-substitute-resources\n"
+        "                          SIMEARTH_SUBSTITUTE_RESOURCES=1 / 0 (prefs\n"
+        "                          substitute_resources); serve\n"
+        "                          documented fallback lcegaIA/monoIA/tdygaIA\n"
+        "                          resources from a private temp dir (HCEGAIA\n"
+        "                          copies + embedded BIOS 8x8 font + blank\n"
+        "                          tile/palette fallback; original game dir\n"
+        "                          untouched; not authentic artwork/fonts)\n",
+        .prefs_line =
+        "# substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)\n",
+    },
+    [HOST_UI_SET_ENHANCE] = {
+        .key = "enhance", .label = "Enhancements",
+        .help = "Optional features by name, separated by commas: guest-trace, "
+                "mute-focus.  None turns them all off.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_LIST,
+        .restart_required = 1, .def = "", .max_text = 256, .empty_text = "none",
+        .flags = HOST_SET_ENV_EMPTY, .env = "SIMEARTH_ENHANCE",
+        .cli_value = "--enhance", .cli_needs = "a feature list",
+        .cli_off = "--no-enhance",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --enhance LIST          comma-separated features: guest-trace,\n"
+        "                          mute-focus (or none; env SIMEARTH_ENHANCE)\n"
+        "  --no-enhance            disable enhancements (overrides env/prefs)\n",
+        .prefs_line =
+        "# enhance = guest-trace  # comma-separated features (docs/ENHANCEMENTS.md)\n",
+        .validate = host_validate_enhance,
+    },
+    [HOST_UI_SET_SCREENSHOT_FORMAT] = {
+        .key = "screenshot_format", .label = "Screenshots",
+        .help = "File type of F12 screenshots in the work folder.  The game's "
+                "own File > Snapshot always writes PCX.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "png", .choices = g_screenshot_choices,
+        .env = "SIMEARTH_SCREENSHOT_FORMAT",
+        .cli_value = "--screenshot-format", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --screenshot-format png|bmp\n"
+        "                          F12 file format (default png; env\n"
+        "                          SIMEARTH_SCREENSHOT_FORMAT, prefs\n"
+        "                          screenshot_format)\n",
+        .prefs_line =
+        "# screenshot_format = png # png | bmp (F12 files under work/)\n"
+        "\n",
+        .apply = host_apply_screenshot_format,
+    },
+    [HOST_UI_SET_GAME_DIR] = {
+        .key = "game_dir", .label = "Game dir",
+        .help = "Folder with your original SimEarth files.  Lovelock only "
+                "reads it.",
+        .tab = HOST_TAB_ADVANCED, .type = HOST_TYPE_PATH, .restart_required = 1,
+        .def = "", .empty_text = "(built-in)", .flags = HOST_SET_CLI_EMPTY,
+        .env = "SIMEARTH_DIR",
+        .cli_value = "--game-dir", .cli_needs = "a directory argument",
+        .section = HOST_HELP_GAME,
+        .usage =
+        "  --game-dir DIR          directory with SIMEARTH.EXE/.OVL/.DAT/.NDX/.WIN\n"
+        "                          (default: SIMEARTH_DIR, host prefs game_dir,\n"
+        "                          or the built-in local path)\n",
+        .prefs_line =
+        "# game_dir = C:\\path\\to\\SimEarth  # used when --game-dir/SIMEARTH_DIR unset\n",
+        .validate = host_validate_game_dir,
+    },
+    [HOST_UI_SET_EXE] = {
+        .key = "exe", .label = "Game EXE",
+        .help = "Another SIMEARTH.EXE to run instead of the one in the game "
+                "folder.  Leave it empty for the normal one.",
+        .tab = HOST_TAB_ADVANCED, .type = HOST_TYPE_PATH, .restart_required = 1,
+        .def = "", .empty_text = "(auto)", .flags = HOST_SET_CLI_EMPTY,
+        .cli_value = "--exe", .cli_needs = "a file argument",
+        .section = HOST_HELP_GAME,
+        .usage =
+        "  --exe FILE              override SIMEARTH.EXE path (prefs exe\n"
+        "                          fallback when CLI --exe is absent)\n",
+        .prefs_line =
+        "# exe = C:\\path\\to\\SIMEARTH.EXE    # override SIMEARTH.EXE (restart required)\n",
+        .validate = host_validate_exe,
+    },
+    [HOST_UI_SET_KEYMAP] = {
+        .key = "keymap", .label = "Keymap",
+        .help = "File that maps keys on your keyboard to game keys.  Leave it "
+                "empty for no remapping.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_PATH, .restart_required = 1,
+        .def = "", .empty_text = "(none)", .env = "SIMEARTH_KEYMAP",
+        .cli_value = "--keymap", .cli_needs = "a file argument",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --keymap FILE           host real-key remap file (overrides\n"
+        "                          SIMEARTH_KEYMAP and prefs keymap; lines are\n"
+        "                          host_key = guest_AX, e.g. A = 1C0D)\n",
+        .prefs_line =
+        "# keymap = C:\\path\\to\\keys.map     # optional host key remap file\n",
+        .validate = host_validate_keymap,
+    },
+};
+
+static const struct { const char *name, *label; } g_tabs[HOST_TAB_COUNT] = {
+    [HOST_TAB_DISPLAY] = { "display", "Display" },
+    [HOST_TAB_AUDIO] = { "audio", "Audio" },
+    [HOST_TAB_INPUT] = { "input", "Input" },
+    [HOST_TAB_SAVES] = { "saves", "Saves" },
+    [HOST_TAB_ENHANCEMENTS] = { "enhancements", "Enhancements" },
+    [HOST_TAB_ADVANCED] = { "advanced", "Advanced" },
+};
+
+/* ---- --help and the generated prefs file --------------------------------- */
+
+static const char *const g_help_title[HOST_HELP_COUNT] = {
+    [HOST_HELP_GAME] = "Game files:\n",
+    [HOST_HELP_WINDOW] = "Host window:\n",
+    [HOST_HELP_AUDIO_SAVE] =
+        "Host audio/save preferences (exported to the runtime/audio/file layer):\n",
+    [HOST_HELP_RESOURCES] =
+        "Host resources (opt-in, default off; see docs/VIDEO.md):\n",
+    [HOST_HELP_ENHANCE] =
+        "Host enhancements (opt-in, default off; see docs/ENHANCEMENTS.md):\n",
+};
+
+/* Help that is not about a setting: after the named row, or with -1 at the end
+ * of the section. */
+static const struct { HostHelpSection section; int after; const char *text; }
+g_help_extra[] = {
+    { HOST_HELP_WINDOW, HOST_UI_SET_FULLSCREEN,
+      "  Alt+Enter / F11         toggle host fullscreen (not sent to the guest)\n"
+      "  F12                     write work/screenshot_<date>_<time>.png (host\n"
+      "                          only; the guest frame without the overlay)\n"
+      "  Ctrl+F12                copy the last screenshot to the clipboard\n"
+      "                          (Windows; other platforms print a message)\n"
+      "  Shift+F12               show the last screenshot in its folder\n" },
+    { HOST_HELP_WINDOW, -1,
+      "  F9                      open/close the Lovelock settings overlay (host\n"
+      "                          only; changes every host option below, saves\n"
+      "                          to host prefs, marks CLI/env-fixed rows, and\n"
+      "                          has a confirmed Restart game action)\n" },
+    { HOST_HELP_AUDIO_SAVE, -1,
+      "  --prefs FILE            host prefs file (default: SIMEARTH_PREFS,\n"
+      "                          DATA_DIR/host.ini when --data-dir is set,\n"
+      "                          or per-user Lovelock/host.ini; a missing\n"
+      "                          file is generated with default settings;\n"
+      "                          never SIMEARTH.CFG or the game directory)\n"
+      "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
+      "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
+      "                          process cwd is switched there before boot\n" },
+    { HOST_HELP_ENHANCE, -1,
+      "  SIMEARTH_ENHANCE_TRACE=1\n"
+      "                          log generic [ENH] hook-fire telemetry\n" },
+};
+
+static void help_extra(FILE *out, int section, int after)
+{
+    for (size_t i = 0; i < sizeof g_help_extra / sizeof g_help_extra[0]; i++)
+        if ((int)g_help_extra[i].section == section &&
+            g_help_extra[i].after == after)
+            fputs(g_help_extra[i].text, out);
+}
+
+void host_settings_print_help(FILE *out, const char *version)
+{
+    fprintf(out, "Lovelock %s\n\nUsage: Lovelock [options]\n\n", version);
+    for (int sec = 0; sec < HOST_HELP_COUNT; sec++) {
+        fputs(g_help_title[sec], out);
+        for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+            if ((int)g_settings[id].section != sec) continue;
+            fputs(g_settings[id].usage, out);
+            help_extra(out, sec, id);
+        }
+        help_extra(out, sec, -1);
+        fputs("\n", out);
+    }
+    fputs("Other:\n"
+          "  --help, -h              show this help and exit 0\n"
+          "  --version, -V           show version and exit 0\n"
+          "\n"
+          "Precedence: CLI > existing environment > host prefs > built-in default.\n",
+          out);
+}
+
+void host_settings_write_default_prefs(FILE *out)
+{
+    fputs("# Lovelock host preferences (generated with default settings)\n"
+          "# Separate from SIMEARTH.CFG; edit by hand, or press F9 in the game for\n"
+          "# the Lovelock settings overlay.  Values below are commented out so this\n"
+          "# default file keeps the built-in behavior unchanged.\n"
+          "\n", out);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        fputs(g_settings[id].prefs_line, out);
+}
+
+/* ---- table access and values -------------------------------------------- */
+
+static int str_eq_ci(const char *a, const char *b)
+{
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+/* Prefs keys: also '-' for '_'. */
+static int key_eq(const char *given, const char *key)
+{
+    for (; *given && *key; given++, key++) {
+        int g = tolower((unsigned char)*given);
+        if (g != *key && !(g == '-' && *key == '_')) return 0;
+    }
+    return *given == *key;
+}
+
+/* Is word one of the space-separated words in list? */
+static int in_words(const char *list, const char *word)
+{
+    size_t n = strlen(word);
+    if (!list || !n || strchr(word, ' ')) return 0;
+    while (*list) {
+        const char *end = strchr(list, ' ');
+        size_t len = end ? (size_t)(end - list) : strlen(list);
+        if (len == n) {
+            size_t k = 0;
+            while (k < n && list[k] == tolower((unsigned char)word[k])) k++;
+            if (k == n) return 1;
+        }
+        list += len + (end ? 1 : 0);
+    }
+    return 0;
+}
+
+static int is_text(const HostSetting *s)
+{
+    return s->type == HOST_TYPE_LIST || s->type == HOST_TYPE_PATH;
+}
+
+const HostSetting *host_setting(int id)
+{
+    return id >= 0 && id < HOST_UI_SET_COUNT ? &g_settings[id] : NULL;
+}
+
+int host_setting_find(const char *key)
+{
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        if (key_eq(key, g_settings[id].key) ||
+            (g_settings[id].key_alias && key_eq(key, g_settings[id].key_alias)))
+            return id;
+    return -1;
+}
+
+const char *host_tab_name(int tab)
+{
+    return tab >= 0 && tab < HOST_TAB_COUNT ? g_tabs[tab].name : "";
+}
+
+const char *host_tab_label(int tab)
+{
+    return tab >= 0 && tab < HOST_TAB_COUNT ? g_tabs[tab].label : "";
+}
+
+int host_choice_count(const HostSetting *s)
+{
+    int n = 0;
+    if (s->choices)
+        while (s->choices[n].name) n++;
+    return n;
+}
+
+static int false_word(const char *s)
+{
+    return !strcmp(s, "0") || str_eq_ci(s, "false") || str_eq_ci(s, "no") ||
+           str_eq_ci(s, "off");
+}
+
+int host_setting_parse(const HostSetting *s, const char *text, int *i)
+{
+    if (is_text(s)) return 0;
+    if (!text || !*text) return -1;
+    switch (s->type) {
+        case HOST_TYPE_BOOL:
+            if (false_word(text)) *i = 0;
+            else if (!strcmp(text, "1") || str_eq_ci(text, "true") ||
+                     str_eq_ci(text, "yes") || str_eq_ci(text, "on")) *i = 1;
+            else return -1;
+            return 0;
+        case HOST_TYPE_ENUM:
+            for (int k = 0; s->choices[k].name; k++)
+                if (str_eq_ci(text, s->choices[k].name) ||
+                    in_words(s->choices[k].aliases, text)) {
+                    *i = k;
+                    return 0;
+                }
+            return -1;
+        default: {
+            char *end = NULL;
+            errno = 0;
+            long v = strtol(text, &end, 10);
+            if (end == text || *end || errno == ERANGE ||
+                v < s->min || v > s->max)
+                return -1;
+            *i = (int)v;
+            return 0;
+        }
+    }
+}
+
+const char *host_setting_format(const HostSetting *s, int i, const char *text,
+                                char *buf, size_t bufsz)
+{
+    if (!buf || !bufsz) return "";
+    switch (s->type) {
+        case HOST_TYPE_BOOL: snprintf(buf, bufsz, "%s", i ? "true" : "false"); break;
+        case HOST_TYPE_ENUM: {
+            int n = host_choice_count(s);
+            snprintf(buf, bufsz, "%s", s->choices[i >= 0 && i < n ? i : 0].name);
+            break;
+        }
+        case HOST_TYPE_INT: snprintf(buf, bufsz, "%d", i); break;
+        case HOST_TYPE_LIST:
+            snprintf(buf, bufsz, "%s", text && *text ? text : s->empty_text);
+            break;
+        case HOST_TYPE_PATH: snprintf(buf, bufsz, "%s", text ? text : ""); break;
+    }
+    return buf;
+}
+
+const char *host_ui_source_name(HostUiSource src)
+{
+    switch (src) {
+        case HOST_UI_SRC_CLI: return "cli";
+        case HOST_UI_SRC_ENV: return "env";
+        case HOST_UI_SRC_PREFS: return "prefs";
+        case HOST_UI_SRC_DEFAULT:
+        default: return "default";
+    }
+}
+
+/* "auto, 1, 2, 3 or fit" / "integer 0..100" for error messages. */
+static const char *expected(const HostSetting *s, char *buf, size_t bufsz)
+{
+    if (s->type == HOST_TYPE_INT) {
+        snprintf(buf, bufsz, "integer %d..%d", s->min, s->max);
+        return buf;
+    }
+    if (s->type == HOST_TYPE_BOOL) return "on or off";
+    int n = host_choice_count(s);
+    size_t len = 0;
+    buf[0] = '\0';
+    for (int k = 0; k < n && len < bufsz; k++)
+        len += (size_t)snprintf(buf + len, bufsz - len, "%s%s",
+                                !k ? "" : k == n - 1 ? " or " : ", ",
+                                s->choices[k].name);
+    return buf;
+}
+
+/* ---- command line -------------------------------------------------------- */
+
+int host_opt_match(const char *arg, const char *name, const char **inline_val)
+{
+    size_t n = strlen(name);
+    if (strncmp(arg, name, n) != 0) return 0;
+    if (arg[n] == '\0') { *inline_val = NULL; return 1; }
+    if (arg[n] == '=') { *inline_val = arg + n + 1; return 1; }
+    return 0;
+}
+
+int host_settings_arg_takes_value(const char *arg)
+{
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        if (g_settings[id].cli_value && !strcmp(arg, g_settings[id].cli_value))
+            return 1;
+    return 0;
+}
+
+static int parse_cli_value(const HostSetting *s, const char *text,
+                           HostSettingValue *v)
+{
+    char buf[256];
+    if (!text || (!*text && is_text(s) && !(s->flags & HOST_SET_CLI_EMPTY))) {
+        fprintf(stderr, "%s requires %s\n", s->cli_value, s->cli_needs);
+        return -1;
+    }
+    if (s->type == HOST_TYPE_LIST) {
+        if (strlen(text) >= s->max_text) {
+            fprintf(stderr, "%s value is too long\n", s->cli_value);
+            return -1;
+        }
+        if (s->validate && s->validate(text, buf, sizeof buf) != 0) {
+            fprintf(stderr, "invalid %s value '%s': %s\n", s->cli_value, text, buf);
+            return -1;
+        }
+    } else if (host_setting_parse(s, text, &v->i) != 0) {
+        fprintf(stderr, "invalid %s value '%s' (expected %s)\n", s->cli_value,
+                text, expected(s, buf, sizeof buf));
+        return -1;
+    }
+    v->text = is_text(s) ? text : NULL;
+    v->source = HOST_UI_SRC_CLI;
+    return 1;
+}
+
+int host_settings_parse_arg(HostSettings *hs, int argc, char **argv, int *i)
+{
+    const char *arg = argv[*i], *text = NULL;
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = &g_settings[id];
+        if (s->cli_value && host_opt_match(arg, s->cli_value, &text)) {
+            if (!text && *i + 1 < argc) text = argv[++*i];
+            return parse_cli_value(s, text, &hs->cli[id]);
+        }
+        int on = s->cli_on && !strcmp(arg, s->cli_on);
+        if (on || (s->cli_off && !strcmp(arg, s->cli_off))) {
+            hs->cli[id].i = on;
+            hs->cli[id].text = is_text(s) ? "" : NULL;
+            hs->cli[id].source = HOST_UI_SRC_CLI;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* ---- prefs file reader --------------------------------------------------- */
+
+static char *trim(char *s)
+{
+    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
+    size_t n = strlen(s);
+    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' ||
+                     s[n - 1] == '\r' || s[n - 1] == '\n'))
+        s[--n] = '\0';
+    return s;
+}
+
+/* key and val come from one line; returns 0, or -1 after printing an error. */
+static int prefs_value(HostSettings *hs, const char *path, int lineno,
+                       const char *key, const char *val)
+{
+    int id = host_setting_find(key);
+    if (id < 0) {
+        fprintf(stderr, "error: %s:%d: unknown key '%s'\n", path, lineno, key);
+        return -1;
+    }
+    const HostSetting *s = &g_settings[id];
+    HostSettingValue v = { 0, NULL, HOST_UI_SRC_PREFS };
+    char why[256];
+    why[0] = '\0';
+    if (is_text(s)) {
+        size_t max = sizeof hs->prefs_text[id];
+        if (s->max_text && s->max_text < max) max = s->max_text;
+        if (strlen(val) >= max || (!*val && s->type == HOST_TYPE_PATH)) {
+            fprintf(stderr, "error: %s:%d: invalid value for '%s' "
+                    "(path empty or too long)\n", path, lineno, key);
+            return -1;
+        }
+    }
+    int bad = host_setting_parse(s, val, &v.i) != 0;
+    if (s->type == HOST_TYPE_LIST && s->validate)
+        bad = s->validate(val, why, sizeof why) != 0;
+    if (bad) {
+        fprintf(stderr, "error: %s:%d: invalid value '%s' for '%s'%s%s\n",
+                path, lineno, val, key, why[0] ? ": " : "", why);
+        return -1;
+    }
+    if (is_text(s)) {
+        snprintf(hs->prefs_text[id], sizeof hs->prefs_text[id], "%s", val);
+        v.text = hs->prefs_text[id];
+    }
+    hs->prefs[id] = v;
+    return 0;
+}
+
+int host_settings_load_prefs(HostSettings *hs, const char *path)
+{
+    if (!path || !*path) return 0;
+    errno = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        if (errno == ENOENT || errno == ENOTDIR) return 0;
+        fprintf(stderr, "error: cannot read host prefs file '%s': %s\n",
+                path, strerror(errno));
+        return -1;
+    }
+    char line[1024];
+    int lineno = 0;
+    int rc = 0;
+    while (rc == 0 && fgets(line, sizeof line, f)) {
+        lineno++;
+        size_t len = strlen(line);
+        if (len == sizeof(line) - 1 && line[len - 1] != '\n') {
+            fprintf(stderr, "error: %s:%d: line too long\n", path, lineno);
+            rc = -1;
+            break;
+        }
+        char *s = line;
+        if (lineno == 1 && !strncmp(s, "\xEF\xBB\xBF", 3)) s += 3;
+        s = trim(s);
+        if (!*s || *s == '#' || *s == ';') continue;
+        char *eq = strchr(s, '=');
+        if (!eq) eq = strchr(s, ':');
+        if (!eq) {
+            fprintf(stderr, "error: %s:%d: expected key = value\n", path, lineno);
+            rc = -1;
+            break;
+        }
+        *eq = '\0';
+        char *key = trim(s);
+        char *val = trim(eq + 1);
+        size_t vn = strlen(val);
+        if (vn >= 2 && ((val[0] == '"' && val[vn - 1] == '"') ||
+                        (val[0] == '\'' && val[vn - 1] == '\''))) {
+            val[vn - 1] = '\0';
+            val++;
+        }
+        if (!*key) {
+            fprintf(stderr, "error: %s:%d: empty key\n", path, lineno);
+            rc = -1;
+            break;
+        }
+        rc = prefs_value(hs, path, lineno, key, val);
+    }
+    if (rc == 0 && ferror(f)) {
+        fprintf(stderr, "error: cannot read host prefs file '%s'\n", path);
+        rc = -1;
+    }
+    fclose(f);
+    return rc;
+}
+
+/* ---- environment and precedence ------------------------------------------ */
+
+int host_env_set(const char *name, const char *value)
+{
+#ifdef _WIN32
+    return _putenv_s(name, value ? value : "") == 0 ? 0 : -1;
+#else
+    return (value ? setenv(name, value, 1) : unsetenv(name)) == 0 ? 0 : -1;
+#endif
+}
+
+/* The rules match how audio.c and runtime16.c read the same variables. */
+static int env_value(const HostSetting *s, const char *text, HostSettingValue *v)
+{
+    v->source = HOST_UI_SRC_ENV;
+    v->text = is_text(s) ? text : NULL;
+    if (is_text(s)) return 0;
+    if (s->env_rule == HOST_ENV_WORD) {
+        v->i = !false_word(text);
+        return 0;
+    }
+    if (s->env_rule == HOST_ENV_NUMBER) {
+        char *end = NULL;
+        long n = strtol(text, &end, 10);
+        int junk = end == text;
+        while (*end == ' ' || *end == '\t') end++;
+        if (junk || *end) return host_setting_parse(s, s->def, &v->i);
+        if (s->type == HOST_TYPE_BOOL) v->i = n != 0;
+        else v->i = n < s->min ? s->min : n > s->max ? s->max : (int)n;
+        return 0;
+    }
+    if (host_setting_parse(s, text, &v->i) != 0) {
+        char buf[256];
+        fprintf(stderr, "invalid %s value '%s' (expected %s)\n", s->env, text,
+                expected(s, buf, sizeof buf));
+        return -1;
+    }
+    return 0;
+}
+
+int host_settings_resolve(HostSettings *hs)
+{
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = &g_settings[id];
+        const char *env = s->env ? getenv(s->env) : NULL;
+        HostSettingValue *v = &hs->value[id];
+        int export_env = 0;
+        memset(v, 0, sizeof *v);
+        if (hs->cli[id].source) {
+            *v = hs->cli[id];
+            export_env = 1;
+        } else if (env && (*env || (s->flags & HOST_SET_ENV_EMPTY))) {
+            if (env_value(s, env, v) != 0) return -1;
+        } else if (hs->prefs[id].source) {
+            *v = hs->prefs[id];
+            export_env = !env;
+        } else {
+            v->text = is_text(s) ? s->def : NULL;
+            (void)host_setting_parse(s, s->def, &v->i);
+        }
+        hs->export_env[id] = export_env && (s->flags & HOST_SET_EXPORT);
+    }
+    return 0;
+}
+
+static int export_value(const HostSetting *s, const HostSettingValue *v)
+{
+    char buf[1024];
+    if (s->type == HOST_TYPE_BOOL) snprintf(buf, sizeof buf, "%d", v->i);
+    else host_setting_format(s, v->i, v->text, buf, sizeof buf);
+    return host_env_set(s->env, buf);
+}
+
+int host_settings_export_env(const HostSettings *hs)
+{
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        if (!hs->export_env[id]) continue;
+        if (export_value(&g_settings[id], &hs->value[id]) != 0) {
+            fprintf(stderr, "error: failed to set %s\n", g_settings[id].env);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+int host_setting_apply(const HostSetting *s, const HostSettingValue *v,
+                       char *err, size_t errsz)
+{
+    if (s->apply && s->apply(v, err, errsz) != 0) return -1;
+    if ((s->flags & HOST_SET_EXPORT) && export_value(s, v) != 0) {
+        snprintf(err, errsz, "cannot set %s", s->env);
+        return -1;
+    }
+    return 0;
+}
+
+static char *g_saved_env[HOST_UI_SET_COUNT];    /* NULL = was not set */
+
+void host_settings_save_env(void)
+{
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const char *v = g_settings[id].flags & HOST_SET_EXPORT ?
+            getenv(g_settings[id].env) : NULL;
+        free(g_saved_env[id]);
+        g_saved_env[id] = NULL;
+        if (!v) continue;
+        size_t n = strlen(v) + 1;
+        g_saved_env[id] = (char *)malloc(n);
+        if (g_saved_env[id]) memcpy(g_saved_env[id], v, n);
+    }
+}
+
+void host_settings_restore_env(void)
+{
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        if (g_settings[id].flags & HOST_SET_EXPORT)
+            (void)host_env_set(g_settings[id].env, g_saved_env[id]);
+}
+
+/* ---- prefs file writer -------------------------------------------------- */
+
+struct UiBuf {
+    char *data;
+    size_t len;
+    size_t cap;
+    int failed;
+};
+
+static int uibuf_reserve(struct UiBuf *b, size_t extra)
+{
+    if (b->failed) return -1;
+    if (b->len + extra + 1 <= b->cap) return 0;
+    size_t ncap = b->cap ? b->cap : 256;
+    while (ncap < b->len + extra + 1) {
+        if (ncap > (1u << 22)) { b->failed = 1; return -1; }
+        ncap *= 2;
+    }
+    char *np = (char *)realloc(b->data, ncap);
+    if (!np) { b->failed = 1; return -1; }
+    b->data = np;
+    b->cap = ncap;
+    return 0;
+}
+
+static void uibuf_append(struct UiBuf *b, const char *s, size_t n)
+{
+    if (uibuf_reserve(b, n) != 0) return;
+    memcpy(b->data + b->len, s, n);
+    b->len += n;
+    b->data[b->len] = '\0';
+}
+
+/* Another accepted spelling of a setting's key matches too; otherwise a later
+ * `save-backups` line would keep overriding the updated `save_backups`. */
+static int ui_line_matches_key(const char *line, size_t len, const char *key)
+{
+    if (len >= 1024) return 0;
+    char buf[1024];
+    memcpy(buf, line, len);
+    buf[len] = '\0';
+    size_t n = len;
+    while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == '\r')) buf[--n] = '\0';
+    char *s = buf;
+    while (*s == ' ' || *s == '\t') s++;
+    if (!*s || *s == '#' || *s == ';') return 0;
+    char *eq = strchr(s, '=');
+    if (!eq) eq = strchr(s, ':');
+    if (!eq) return 0;
+    *eq = '\0';
+    char *end = eq;
+    while (end > s && (end[-1] == ' ' || end[-1] == '\t')) *--end = '\0';
+    int id = host_setting_find(key);
+    return id >= 0 ? host_setting_find(s) == id : str_eq_ci(s, key);
+}
+
+static int host_prefs_rewrite(const char *path, const char *key,
+                              const char *value, int remove_key,
+                              char *err, size_t errsz)
+{
+    if (err && errsz) err[0] = '\0';
+    if (!path || !*path) {
+        if (err && errsz) snprintf(err, errsz, "empty host prefs path");
+        return -1;
+    }
+    if (!key || !*key || strpbrk(key, "=\r\n") != NULL) {
+        if (err && errsz) snprintf(err, errsz, "invalid prefs key");
+        return -1;
+    }
+    if (!remove_key) {
+        if (!value || strpbrk(value, "\r\n") != NULL) {
+            if (err && errsz) snprintf(err, errsz, "invalid prefs value");
+            return -1;
+        }
+        if (strlen(key) + strlen(value) >= 900) {
+            if (err && errsz) snprintf(err, errsz, "prefs key/value too long");
+            return -1;
+        }
+    }
+
+    char *src = NULL;
+    size_t src_len = 0;
+    errno = 0;
+    FILE *f = fopen(path, "rb");
+    if (!f) {
+        if (errno != ENOENT && errno != ENOTDIR) {
+            if (err && errsz)
+                snprintf(err, errsz, "cannot read prefs file '%s': %s",
+                         path, strerror(errno));
+            return -1;
+        }
+    } else {
+        size_t cap = 4096;
+        src = (char *)malloc(cap + 1);
+        if (!src) {
+            fclose(f);
+            if (err && errsz) snprintf(err, errsz, "out of memory reading prefs");
+            return -1;
+        }
+        for (;;) {
+            if (src_len + 4096 > cap) {
+                if (cap > (1u << 22)) {
+                    free(src);
+                    fclose(f);
+                    if (err && errsz) snprintf(err, errsz, "prefs file too large");
+                    return -1;
+                }
+                cap *= 2;
+                char *np = (char *)realloc(src, cap + 1);
+                if (!np) {
+                    free(src);
+                    fclose(f);
+                    if (err && errsz) snprintf(err, errsz, "out of memory reading prefs");
+                    return -1;
+                }
+                src = np;
+            }
+            size_t got = fread(src + src_len, 1, 4096, f);
+            src_len += got;
+            if (got < 4096) {
+                if (ferror(f)) {
+                    free(src);
+                    fclose(f);
+                    if (err && errsz)
+                        snprintf(err, errsz, "cannot read prefs file '%s'", path);
+                    return -1;
+                }
+                break;
+            }
+        }
+        fclose(f);
+        if (src) src[src_len] = '\0';
+    }
+
+    struct UiBuf out = {0};
+    int replaced = 0;
+    if (src && src_len) {
+        const char *p = src;
+        const char *end = src + src_len;
+        if (src_len >= 3 && !memcmp(p, "\xEF\xBB\xBF", 3)) {
+            uibuf_append(&out, p, 3);
+            p += 3;
+        }
+        while (p < end) {
+            const char *nl = (const char *)memchr(p, '\n', (size_t)(end - p));
+            size_t l = nl ? (size_t)(nl - p + 1) : (size_t)(end - p);
+            if (ui_line_matches_key(p, l, key)) {
+                if (!replaced && !remove_key) {
+                    char line[1024];
+                    int n = snprintf(line, sizeof line, "%s = %s\n", key, value);
+                    if (n > 0 && n < (int)sizeof line) uibuf_append(&out, line, (size_t)n);
+                    else out.failed = 1;
+                }
+                replaced = 1;
+            } else {
+                uibuf_append(&out, p, l);
+            }
+            p += l;
+        }
+    }
+    if (!replaced && !remove_key) {
+        if (out.len > 0 && out.data[out.len - 1] != '\n')
+            uibuf_append(&out, "\n", 1);
+        char line[1024];
+        int n = snprintf(line, sizeof line, "%s = %s\n", key, value);
+        if (n > 0 && n < (int)sizeof line) uibuf_append(&out, line, (size_t)n);
+        else out.failed = 1;
+    }
+    free(src);
+    if (out.failed || (out.len && !out.data)) {
+        free(out.data);
+        if (err && errsz) snprintf(err, errsz, "out of memory updating prefs");
+        return -1;
+    }
+    FILE *wf = fopen(path, "wb");
+    if (!wf) {
+        if (err && errsz)
+            snprintf(err, errsz, "cannot write prefs file '%s': %s",
+                     path, strerror(errno));
+        free(out.data);
+        return -1;
+    }
+    size_t wr = out.len ? fwrite(out.data, 1, out.len, wf) : 0;
+    int ok = (wr == out.len) && (fflush(wf) == 0);
+    if (fclose(wf) != 0) ok = 0;
+    free(out.data);
+    if (!ok) {
+        if (err && errsz)
+            snprintf(err, errsz, "cannot write prefs file '%s'", path);
+        return -1;
+    }
+    return 0;
+}
+
+int host_prefs_update_file(const char *path, const char *key, const char *value,
+                           char *err, size_t errsz)
+{
+    if (!value) {
+        if (err && errsz) snprintf(err, errsz, "invalid prefs value");
+        return -1;
+    }
+    return host_prefs_rewrite(path, key, value, 0, err, errsz);
+}
+
+int host_prefs_remove_key(const char *path, const char *key,
+                          char *err, size_t errsz)
+{
+    return host_prefs_rewrite(path, key, NULL, 1, err, errsz);
+}

@@ -91,12 +91,13 @@ static void ensure_work_dir(void)
 #define SIMEARTH_VERSION "0.6.0"
 #endif
 
+/* Same order as the choices of the scale setting (host_settings.c). */
 enum HostScaleMode {
     HOST_SCALE_AUTO = 0,   /* default: 2x if it fits the work area, else 1x */
-    HOST_SCALE_FIT,        /* largest integer scale that fits the work area */
     HOST_SCALE_1,
     HOST_SCALE_2,
-    HOST_SCALE_3
+    HOST_SCALE_3,
+    HOST_SCALE_FIT         /* largest integer scale that fits the work area */
 };
 
 static enum HostScaleMode g_host_scale_mode = HOST_SCALE_AUTO;
@@ -113,64 +114,12 @@ enum HostSoundMode {
     HOST_SOUND_FORCE       /* force sound_letter (N/A/B/C/I/T) */
 };
 
-struct HostPrefs {
-    enum HostScaleMode scale_mode;
-    int scale_set;
-    int fullscreen;
-    int fullscreen_set;
-    int volume;
-    int volume_set;
-    int mute;
-    int mute_set;
-    int save_backups;
-    int save_backups_set;
-    int sound_mode;
-    char sound_letter;
-    int sound_set;
-    char enhance[256];
-    int enhance_set;
-    char game_dir[1024];
-    int game_dir_set;
-    char keymap[1024];
-    int keymap_set;
-    int substitute_resources;
-    int substitute_resources_set;
-    char exe[1024];
-    int exe_set;
-    ScreenshotFormat screenshot_format;
-    int screenshot_format_set;
+/* Guest Sound Mode letter for each choice of the sound setting. */
+static const char g_sound_letters[] = {
+    'A' /* auto */, 'A' /* config */, 'A', 'B', 'I', 'C', 'T', 'N'
 };
 
-struct HostCli {
-    enum HostScaleMode scale_mode;
-    int scale_set;
-    int fullscreen;
-    int fullscreen_set;
-    int volume;
-    int volume_set;
-    int mute;
-    int mute_set;
-    int save_backups;
-    int save_backups_set;
-    int sound_mode;
-    char sound_letter;
-    int sound_set;
-    char enhance[256];
-    int enhance_set;
-    const char *game_dir;
-    const char *exe_arg;
-    const char *keymap;
-    int keymap_set;
-    int substitute_resources;
-    int substitute_resources_set;
-    char prefs_path[1024];
-    int prefs_set;
-    char data_dir[1024];
-    int data_dir_set;
-    ScreenshotFormat screenshot_format;
-    int screenshot_format_set;
-};
-
+static HostSettings g_host_settings;
 static struct KeyMap g_host_keymap;
 
 static int host_str_eq_ci(const char *a, const char *b)
@@ -185,164 +134,14 @@ static int host_str_eq_ci(const char *a, const char *b)
     return *a == 0 && *b == 0;
 }
 
-static char *host_trim(char *s)
+/* "auto", "config" or the forced Sound Mode letter. */
+static const char *host_sound_name(int choice, char buf[2])
 {
-    while (*s == ' ' || *s == '\t' || *s == '\r' || *s == '\n') s++;
-    size_t n = strlen(s);
-    while (n > 0 && (s[n - 1] == ' ' || s[n - 1] == '\t' ||
-                     s[n - 1] == '\r' || s[n - 1] == '\n'))
-        s[--n] = '\0';
-    return s;
-}
-
-static int host_parse_bool(const char *s, int *out)
-{
-    if (!s || !*s) return -1;
-    if (!strcmp(s, "1") || host_str_eq_ci(s, "true") ||
-        host_str_eq_ci(s, "yes") || host_str_eq_ci(s, "on")) {
-        *out = 1;
-        return 0;
-    }
-    if (!strcmp(s, "0") || host_str_eq_ci(s, "false") ||
-        host_str_eq_ci(s, "no") || host_str_eq_ci(s, "off")) {
-        *out = 0;
-        return 0;
-    }
-    return -1;
-}
-
-static int host_parse_scale(const char *s, enum HostScaleMode *out)
-{
-    if (!s || !*s) return -1;
-    if (!strcmp(s, "1")) *out = HOST_SCALE_1;
-    else if (!strcmp(s, "2")) *out = HOST_SCALE_2;
-    else if (!strcmp(s, "3")) *out = HOST_SCALE_3;
-    else if (host_str_eq_ci(s, "fit")) *out = HOST_SCALE_FIT;
-    else if (host_str_eq_ci(s, "auto")) *out = HOST_SCALE_AUTO;
-    else return -1;
-    return 0;
-}
-
-static int host_parse_volume(const char *s, int *out)
-{
-    if (!s || !*s) return -1;
-    errno = 0;
-    char *end = NULL;
-    long v = strtol(s, &end, 10);
-    if (end == s || *end != '\0' || errno == ERANGE || v < 0 || v > 100)
-        return -1;
-    *out = (int)v;
-    return 0;
-}
-
-static int host_parse_sound(const char *s, int *mode, char *letter)
-{
-    if (!s || !*s) return -1;
-    *letter = 'A';
-    if (host_str_eq_ci(s, "auto") || host_str_eq_ci(s, "default")) {
-        *mode = HOST_SOUND_AUTO;
-        return 0;
-    }
-    if (host_str_eq_ci(s, "config") || host_str_eq_ci(s, "cfg")) {
-        *mode = HOST_SOUND_CONFIG;
-        return 0;
-    }
-    *mode = HOST_SOUND_FORCE;
-    if (host_str_eq_ci(s, "adlib") || host_str_eq_ci(s, "opl2") ||
-        host_str_eq_ci(s, "a")) *letter = 'A';
-    else if (host_str_eq_ci(s, "sb") || host_str_eq_ci(s, "soundblaster") ||
-             host_str_eq_ci(s, "sound-blaster") ||
-             host_str_eq_ci(s, "b")) *letter = 'B';
-    else if (host_str_eq_ci(s, "pc") || host_str_eq_ci(s, "speaker") ||
-             host_str_eq_ci(s, "i")) *letter = 'I';
-    else if (host_str_eq_ci(s, "covox") || host_str_eq_ci(s, "ay") ||
-             host_str_eq_ci(s, "ay8930") || host_str_eq_ci(s, "c")) *letter = 'C';
-    else if (host_str_eq_ci(s, "tandy") || host_str_eq_ci(s, "sn76489") ||
-             host_str_eq_ci(s, "t")) *letter = 'T';
-    else if (host_str_eq_ci(s, "none") || host_str_eq_ci(s, "silent") ||
-             host_str_eq_ci(s, "n")) *letter = 'N';
-    else return -1;
-    return 0;
-}
-
-static const char *host_sound_name(int mode, char letter, char *buf, size_t bufsz)
-{
-    if (mode == HOST_SOUND_AUTO) return "auto";
-    if (mode == HOST_SOUND_CONFIG) return "config";
-    snprintf(buf, bufsz, "%c", letter ? letter : 'A');
+    if (choice == HOST_SOUND_AUTO) return "auto";
+    if (choice == HOST_SOUND_CONFIG) return "config";
+    buf[0] = g_sound_letters[choice];
+    buf[1] = '\0';
     return buf;
-}
-
-static const char *host_scale_name(enum HostScaleMode m)
-{
-    switch (m) {
-        case HOST_SCALE_FIT: return "fit";
-        case HOST_SCALE_1: return "1";
-        case HOST_SCALE_2: return "2";
-        case HOST_SCALE_3: return "3";
-        case HOST_SCALE_AUTO:
-        default: return "auto";
-    }
-}
-
-/* Effective values from pre-existing environment variables, matching the
- * runtime/audio/env parsers (used for overlay display and source marking). */
-static int host_env_volume_effective(const char *s)
-{
-    if (!s) return 100;
-    char *end = NULL;
-    long v = strtol(s, &end, 10);
-    if (end == s) return 100;
-    while (*end == ' ' || *end == '\t') end++;
-    if (*end != '\0') return 100;
-    if (v < 0) v = 0;
-    if (v > 100) v = 100;
-    return (int)v;
-}
-
-static int host_env_mute_effective(const char *s)
-{
-    if (!s) return 0;
-    char *end = NULL;
-    long v = strtol(s, &end, 10);
-    if (end == s) return 0;
-    while (*end == ' ' || *end == '\t') end++;
-    if (*end != '\0') return 0;
-    return v ? 1 : 0;
-}
-
-static int host_env_false_word(const char *s)
-{
-    return !strcmp(s, "0") || host_str_eq_ci(s, "false") ||
-           host_str_eq_ci(s, "no") || host_str_eq_ci(s, "off");
-}
-
-static int host_env_save_backups_effective(const char *s)
-{
-    if (!s || !*s) return 1;
-    return host_env_false_word(s) ? 0 : 1;
-}
-
-static int host_env_substitute_effective(const char *s)
-{
-    if (!s || !*s) return 0;
-    return host_env_false_word(s) ? 0 : 1;
-}
-
-static int host_setenv(const char *name, const char *value)
-{
-#ifdef _WIN32
-    return _putenv_s(name, value) == 0 ? 0 : -1;
-#else
-    return setenv(name, value, 1) == 0 ? 0 : -1;
-#endif
-}
-
-static int host_export_int_env(const char *name, int value)
-{
-    char buf[16];
-    snprintf(buf, sizeof buf, "%d", value);
-    return host_setenv(name, buf);
 }
 
 static int host_chdir(const char *path)
@@ -364,62 +163,16 @@ static int host_getcwd_buf(char *out, size_t outsz)
 #endif
 }
 
-static int host_unsetenv_var(const char *name)
-{
-#ifdef _WIN32
-    return _putenv_s(name, "") == 0 ? 0 : -1;
-#else
-    return unsetenv(name) == 0 ? 0 : -1;
-#endif
-}
-
 /* ---- hard-restart (self-relaunch) state ------------------------------- */
 /* The runtime has extensive static state, so Restart game self-relaunches
  * the executable with the original argv from the original startup cwd after
- * a clean shutdown.  We restore any environment variables this process
- * exported from CLI/prefs so the child re-reads the saved host prefs with the
- * normal CLI > env > prefs > default precedence. */
+ * a clean shutdown.  host_settings_restore_env() first puts back the
+ * environment variables this process exported from CLI/prefs, so the child
+ * re-reads the saved host prefs with the normal precedence. */
 static int g_restart_pending;
 static int g_restart_argc;
 static char **g_restart_argv;
 static char g_restart_cwd[1024];
-
-struct HostSavedEnv {
-    const char *name;
-    int present;
-    char value[1024];
-};
-static struct HostSavedEnv g_saved_env[4];
-
-static void host_save_one_env(struct HostSavedEnv *e, const char *name)
-{
-    e->name = name;
-    e->present = 0;
-    e->value[0] = '\0';
-    const char *v = getenv(name);
-    if (!v) return;
-    e->present = 1;
-    snprintf(e->value, sizeof e->value, "%s", v);
-}
-
-static void host_save_original_env(void)
-{
-    host_save_one_env(&g_saved_env[0], "SIMEARTH_VOLUME");
-    host_save_one_env(&g_saved_env[1], "SIMEARTH_MUTE");
-    host_save_one_env(&g_saved_env[2], "SIMEARTH_SAVE_BACKUPS");
-    host_save_one_env(&g_saved_env[3], "SIMEARTH_SUBSTITUTE_RESOURCES");
-}
-
-static void host_restore_original_env(void)
-{
-    for (int i = 0; i < 4; i++) {
-        struct HostSavedEnv *e = &g_saved_env[i];
-        if (e->present) host_setenv(e->name, e->value);
-        else host_unsetenv_var(e->name);
-    }
-    /* Scripted overlay test input is one-shot across a restart. */
-    host_unsetenv_var("SIMEARTH_UI_SCRIPT");
-}
 
 static int host_self_exe_path(char *out, size_t outsz)
 {
@@ -460,7 +213,9 @@ static int host_restart_spawn(char *err, size_t errsz)
         if (err && errsz) snprintf(err, errsz, "missing original argv");
         return -1;
     }
-    host_restore_original_env();
+    host_settings_restore_env();
+    /* Scripted overlay test input is one-shot across a restart. */
+    (void)host_env_set("SIMEARTH_UI_SCRIPT", NULL);
     if (g_restart_cwd[0] && host_chdir(g_restart_cwd) != 0) {
         if (err && errsz)
             snprintf(err, errsz, "cannot restore cwd '%s': %s",
@@ -602,30 +357,6 @@ static void host_default_prefs_path(char *out, size_t outsz)
     /* No safe per-user location: read no prefs rather than touching cwd/game. */
 }
 
-/* Create a missing prefs file (and its parent folder) with a valid default
- * template.  Generation is best-effort: an unwritable location must not stop
- * the game from booting, and an existing file is never overwritten. */
-static const char host_default_prefs_text[] =
-    "# Lovelock host preferences (generated with default settings)\n"
-    "# Separate from SIMEARTH.CFG; edit by hand, or press F9 in the game for\n"
-    "# the Lovelock settings overlay.  Values below are commented out so this\n"
-    "# default file keeps the built-in behavior unchanged.\n"
-    "\n"
-    "# scale = fit            # auto | 1 | 2 | 3 | fit (auto: 2x if it fits, else 1x)\n"
-    "# fullscreen = false     # true/false, on/off, 1/0\n"
-    "\n"
-    "# volume = 70            # 0..100 -> SIMEARTH_VOLUME\n"
-    "# mute = off             # -> SIMEARTH_MUTE\n"
-    "# save_backups = on      # -> SIMEARTH_SAVE_BACKUPS\n"
-    "# sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none\n"
-    "# substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)\n"
-    "# enhance = guest-trace  # comma-separated features (docs/ENHANCEMENTS.md)\n"
-    "# screenshot_format = png # png | bmp (F12 files under work/)\n"
-    "\n"
-    "# game_dir = C:\\path\\to\\SimEarth  # used when --game-dir/SIMEARTH_DIR unset\n"
-    "# exe = C:\\path\\to\\SIMEARTH.EXE    # override SIMEARTH.EXE (restart required)\n"
-    "# keymap = C:\\path\\to\\keys.map     # optional host key remap file\n";
-
 static int host_mkdir_p(const char *path)
 {
     if (!path || !*path) return 0;
@@ -703,6 +434,9 @@ static void host_log_line(const char *fmt, ...)
     fclose(f);
 }
 
+/* Create a missing prefs file (and its parent folder) with a valid default
+ * template.  Generation is best-effort: an unwritable location must not stop
+ * the game from booting, and an existing file is never overwritten. */
 static void host_write_default_prefs(const char *path)
 {
     if (!path || !*path) return;
@@ -724,236 +458,8 @@ static void host_write_default_prefs(const char *path)
     }
     f = fopen(path, "wb");
     if (!f) return;
-    fputs(host_default_prefs_text, f);
+    host_settings_write_default_prefs(f);
     fclose(f);
-}
-
-static int host_prefs_load(const char *path, struct HostPrefs *p)
-{
-    if (!path || !*path) return 0;
-    errno = 0;
-    FILE *f = fopen(path, "rb");
-    if (!f) {
-        if (errno == ENOENT || errno == ENOTDIR) return 0;
-        fprintf(stderr, "error: cannot read host prefs file '%s': %s\n",
-                path, strerror(errno));
-        return -1;
-    }
-    char line[1024];
-    int lineno = 0;
-    int rc = 0;
-    int first = 1;
-    while (fgets(line, sizeof line, f)) {
-        lineno++;
-        size_t len = strlen(line);
-        if (len == sizeof(line) - 1 && line[len - 1] != '\n') {
-            fprintf(stderr, "error: %s:%d: line too long\n", path, lineno);
-            rc = -1;
-            break;
-        }
-        char *s = line;
-        if (first) {
-            first = 0;
-            if ((unsigned char)s[0] == 0xEF &&
-                (unsigned char)s[1] == 0xBB && (unsigned char)s[2] == 0xBF)
-                s += 3;
-        }
-        s = host_trim(s);
-        if (!*s || *s == '#' || *s == ';') continue;
-        char *eq = strchr(s, '=');
-        if (!eq) eq = strchr(s, ':');
-        if (!eq) {
-            fprintf(stderr, "error: %s:%d: expected key = value\n", path, lineno);
-            rc = -1;
-            break;
-        }
-        *eq = '\0';
-        char *key = host_trim(s);
-        char *val = host_trim(eq + 1);
-        size_t vn = strlen(val);
-        if (vn >= 2 && ((val[0] == '"' && val[vn - 1] == '"') ||
-                        (val[0] == '\'' && val[vn - 1] == '\''))) {
-            val[vn - 1] = '\0';
-            val++;
-        }
-        if (!*key) {
-            fprintf(stderr, "error: %s:%d: empty key\n", path, lineno);
-            rc = -1;
-            break;
-        }
-        int bad = 0;
-        if (host_str_eq_ci(key, "scale")) {
-            if (host_parse_scale(val, &p->scale_mode) != 0) bad = 1;
-            else p->scale_set = 1;
-        } else if (host_str_eq_ci(key, "fullscreen")) {
-            if (host_parse_bool(val, &p->fullscreen) != 0) bad = 1;
-            else p->fullscreen_set = 1;
-        } else if (host_str_eq_ci(key, "volume")) {
-            if (host_parse_volume(val, &p->volume) != 0) bad = 1;
-            else p->volume_set = 1;
-        } else if (host_str_eq_ci(key, "mute")) {
-            if (host_parse_bool(val, &p->mute) != 0) bad = 1;
-            else p->mute_set = 1;
-        } else if (host_str_eq_ci(key, "save_backups") ||
-                   host_str_eq_ci(key, "save-backups")) {
-            if (host_parse_bool(val, &p->save_backups) != 0) bad = 1;
-            else p->save_backups_set = 1;
-        } else if (host_str_eq_ci(key, "sound") ||
-                   host_str_eq_ci(key, "sound_mode") ||
-                   host_str_eq_ci(key, "sound-mode")) {
-            if (host_parse_sound(val, &p->sound_mode, &p->sound_letter) != 0)
-                bad = 1;
-            else p->sound_set = 1;
-        } else if (host_str_eq_ci(key, "enhance")) {
-            if (strlen(val) >= sizeof p->enhance) bad = 2;
-            else if (enhancements_check_spec(val) != 0) bad = 1;
-            else {
-                snprintf(p->enhance, sizeof p->enhance, "%s", val);
-                p->enhance_set = 1;
-            }
-        } else if (host_str_eq_ci(key, "game_dir") ||
-                   host_str_eq_ci(key, "game-dir")) {
-            if (!*val || strlen(val) >= sizeof p->game_dir) bad = 2;
-            else {
-                snprintf(p->game_dir, sizeof p->game_dir, "%s", val);
-                p->game_dir_set = 1;
-            }
-        } else if (host_str_eq_ci(key, "keymap")) {
-            if (!*val || strlen(val) >= sizeof p->keymap) bad = 2;
-            else {
-                snprintf(p->keymap, sizeof p->keymap, "%s", val);
-                p->keymap_set = 1;
-            }
-        } else if (host_str_eq_ci(key, "substitute_resources") ||
-                   host_str_eq_ci(key, "substitute-resources")) {
-            if (host_parse_bool(val, &p->substitute_resources) != 0) bad = 1;
-            else p->substitute_resources_set = 1;
-        } else if (host_str_eq_ci(key, "exe")) {
-            if (!*val || strlen(val) >= sizeof p->exe) bad = 2;
-            else {
-                snprintf(p->exe, sizeof p->exe, "%s", val);
-                p->exe_set = 1;
-            }
-        } else if (host_str_eq_ci(key, "screenshot_format") ||
-                   host_str_eq_ci(key, "screenshot-format")) {
-            if (screenshot_parse_format(val, &p->screenshot_format) != 0) bad = 1;
-            else p->screenshot_format_set = 1;
-        } else {
-            fprintf(stderr, "error: %s:%d: unknown key '%s'\n",
-                    path, lineno, key);
-            rc = -1;
-            break;
-        }
-        if (bad) {
-            if (bad == 2)
-                fprintf(stderr, "error: %s:%d: invalid value for '%s' "
-                        "(path empty or too long)\n", path, lineno, key);
-            else if (host_str_eq_ci(key, "enhance"))
-                fprintf(stderr, "error: %s:%d: invalid value '%s' for '%s': %s\n",
-                        path, lineno, val, key, enhancements_last_error());
-            else
-                fprintf(stderr, "error: %s:%d: invalid value '%s' for '%s'\n",
-                        path, lineno, val, key);
-            rc = -1;
-            break;
-        }
-    }
-    if (rc == 0 && ferror(f)) {
-        fprintf(stderr, "error: cannot read host prefs file '%s'\n", path);
-        rc = -1;
-    }
-    fclose(f);
-    return rc;
-}
-
-static int host_opt_match(const char *arg, const char *name,
-                          const char **inline_val)
-{
-    size_t n = strlen(name);
-    if (strncmp(arg, name, n) != 0) return 0;
-    if (arg[n] == '\0') { *inline_val = NULL; return 1; }
-    if (arg[n] == '=') { *inline_val = arg + n + 1; return 1; }
-    return 0;
-}
-
-static void host_print_help(void)
-{
-    printf(
-        "Lovelock %s\n"
-        "\n"
-        "Usage: Lovelock [options]\n"
-        "\n"
-        "Game files:\n"
-        "  --game-dir DIR          directory with SIMEARTH.EXE/.OVL/.DAT/.NDX/.WIN\n"
-        "                          (default: SIMEARTH_DIR, host prefs game_dir,\n"
-        "                          or the built-in local path)\n"
-        "  --exe FILE              override SIMEARTH.EXE path (prefs exe\n"
-        "                          fallback when CLI --exe is absent)\n"
-        "\n"
-        "Host window:\n"
-        "  --scale auto|1|2|3|fit  integer window scale (default: auto = 2x if\n"
-        "                          it fits, else 1x; fit = largest integer scale)\n"
-        "  --fullscreen            start in borderless/desktop fullscreen\n"
-        "  --windowed              start windowed (default)\n"
-        "  Alt+Enter / F11         toggle host fullscreen (not sent to the guest)\n"
-        "  F12                     write work/screenshot_<date>_<time>.png (host\n"
-        "                          only; the guest frame without the overlay)\n"
-        "  Ctrl+F12                copy the last screenshot to the clipboard\n"
-        "                          (Windows; other platforms print a message)\n"
-        "  Shift+F12               show the last screenshot in its folder\n"
-        "  --screenshot-format png|bmp\n"
-        "                          F12 file format (default png; env\n"
-        "                          SIMEARTH_SCREENSHOT_FORMAT, prefs\n"
-        "                          screenshot_format)\n"
-        "  F9                      open/close the Lovelock settings overlay (host\n"
-        "                          only; changes every host option below, saves\n"
-        "                          to host prefs, marks CLI/env-fixed rows, and\n"
-        "                          has a confirmed Restart game action)\n"
-        "\n"
-        "Host audio/save preferences (exported to the runtime/audio/file layer):\n"
-        "  --volume 0..100         SIMEARTH_VOLUME=<n>\n"
-        "  --mute / --no-mute      SIMEARTH_MUTE=1 / 0\n"
-        "  --save-backups / --no-save-backups\n"
-        "                          SIMEARTH_SAVE_BACKUPS=1 / 0\n"
-        "  --sound MODE            guest sound system: auto (default: upgrade\n"
-        "                          Sound Mode I to AdLib/OPL2), config (honor\n"
-        "                          SIMEARTH.CFG), adlib, sb, pc, covox, tandy, none\n"
-        "  --keymap FILE           host real-key remap file (overrides\n"
-        "                          SIMEARTH_KEYMAP and prefs keymap; lines are\n"
-        "                          host_key = guest_AX, e.g. A = 1C0D)\n"
-        "  --prefs FILE            host prefs file (default: SIMEARTH_PREFS,\n"
-        "                          DATA_DIR/host.ini when --data-dir is set,\n"
-        "                          or per-user Lovelock/host.ini; a missing\n"
-        "                          file is generated with default settings;\n"
-        "                          never SIMEARTH.CFG or the game directory)\n"
-        "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
-        "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
-        "                          process cwd is switched there before boot\n"
-        "\n"
-        "Host resources (opt-in, default off; see docs/VIDEO.md):\n"
-        "  --substitute-resources / --no-substitute-resources\n"
-        "                          SIMEARTH_SUBSTITUTE_RESOURCES=1 / 0 (prefs\n"
-        "                          substitute_resources); serve\n"
-        "                          documented fallback lcegaIA/monoIA/tdygaIA\n"
-        "                          resources from a private temp dir (HCEGAIA\n"
-        "                          copies + embedded BIOS 8x8 font + blank\n"
-        "                          tile/palette fallback; original game dir\n"
-        "                          untouched; not authentic artwork/fonts)\n"
-        "\n"
-        "Host enhancements (opt-in, default off; see docs/ENHANCEMENTS.md):\n"
-        "  --enhance LIST          comma-separated features: guest-trace,\n"
-        "                          mute-focus, menu-es, reference-audio\n"
-        "                          (or none; env SIMEARTH_ENHANCE)\n"
-        "  --no-enhance            disable enhancements (overrides env/prefs)\n"
-        "  SIMEARTH_ENHANCE_TRACE=1\n"
-        "                          log generic [ENH] hook-fire telemetry\n"
-        "\n"
-        "Other:\n"
-        "  --help, -h              show this help and exit 0\n"
-        "  --version, -V           show version and exit 0\n"
-        "\n"
-        "Precedence: CLI > existing environment > host prefs > built-in default.\n",
-        SIMEARTH_VERSION);
 }
 
 extern void runtime_report(CPU *cpu);
@@ -4821,7 +4327,28 @@ void *platform_main_window_handle(void)
 #endif
 }
 
-/* ---- host overlay validation / live-apply callbacks --------------------- */
+/* The game folder when nothing names one. */
+static const char *host_builtin_game_dir(void)
+{
+#ifdef __WIIU__
+    /* WUHB content is mounted at /vol/content.  If this is a loose RPX launched
+     * from the SD card, fall back to the same app folder where writes (saves)
+     * are stored. */
+    static const char sd[] = "/vol/external01/wiiu/apps/lovelock";
+    char probe[1200];
+    if (host_find_file_ci("/vol/content", "SIMEARTH.EXE",
+                          probe, sizeof probe) != 0 &&
+        host_find_file_ci(sd, "SIMEARTH.EXE", probe, sizeof probe) == 0)
+        return sd;
+    return "/vol/content";
+#elif defined(_WIN32)
+    return "C:\\Users\\steph\\Documents\\emulators\\emulators\\DOS\\roms\\SimEarth";
+#else
+    return ".";
+#endif
+}
+
+/* ---- setting callbacks named in host/host_settings.c -------------------- */
 
 static int host_ui_resolve_rel(const char *text, char *out, size_t outsz)
 {
@@ -4845,179 +4372,147 @@ static int host_ui_resolve_rel(const char *text, char *out, size_t outsz)
     return 0;
 }
 
-static int host_ui_validate_cb(void *user, HostUiSettingId id, const char *text,
-                               char *err, size_t errsz)
+static int host_resolve_checked(const char *text, const char *what,
+                                char resolved[1200], char *err, size_t errsz)
 {
-    (void)user;
-    if (err && errsz) err[0] = '\0';
-    switch (id) {
-        case HOST_UI_SET_GAME_DIR: {
-            /* Empty clears the prefs key and returns to the built-in path. */
-            if (!text || !*text) return 0;
-            if (strlen(text) >= 1024) {
-                if (err) snprintf(err, errsz, "game directory path too long");
-                return -1;
-            }
-            char resolved[1200];
-            if (host_ui_resolve_rel(text, resolved, sizeof resolved) != 0) {
-                if (err) snprintf(err, errsz, "invalid game directory path");
-                return -1;
-            }
-            char found[1200];
-            if (host_find_file_ci(resolved, "SIMEARTH.EXE", found,
-                                  sizeof found) != 0) {
-                if (err) snprintf(err, errsz,
-                                  "no SIMEARTH.EXE in that directory");
-                return -1;
-            }
-            return 0;
-        }
-        case HOST_UI_SET_EXE: {
-            if (!text || !*text) return 0; /* clear prefs override -> auto */
-            if (strlen(text) >= 1024) {
-                if (err) snprintf(err, errsz, "executable path too long");
-                return -1;
-            }
-            char resolved[1200];
-            if (host_ui_resolve_rel(text, resolved, sizeof resolved) != 0) {
-                if (err) snprintf(err, errsz, "invalid executable path");
-                return -1;
-            }
-            FILE *f = fopen(resolved, "rb");
-            if (!f) {
-                if (err) snprintf(err, errsz, "cannot read executable file");
-                return -1;
-            }
-            fclose(f);
-            return 0;
-        }
-        case HOST_UI_SET_KEYMAP: {
-            if (!text || !*text) return 0; /* clear prefs override -> none */
-            if (strlen(text) >= 1024) {
-                if (err) snprintf(err, errsz, "keymap path too long");
-                return -1;
-            }
-            char resolved[1200];
-            if (host_ui_resolve_rel(text, resolved, sizeof resolved) != 0) {
-                if (err) snprintf(err, errsz, "invalid keymap path");
-                return -1;
-            }
-            struct KeyMap km;
-            keymap_init(&km);
-            char ke[256];
-            ke[0] = '\0';
-            if (keymap_load_file(resolved, &km, ke, sizeof ke) != 0) {
-                if (err) snprintf(err, errsz, "%s",
-                                  ke[0] ? ke : "invalid keymap file");
-                return -1;
-            }
-            return 0;
-        }
-        case HOST_UI_SET_ENHANCE: {
-            if (strlen(text) >= 256) {
-                if (err) snprintf(err, errsz, "enhancement list too long");
-                return -1;
-            }
-            if (enhancements_check_spec(text) != 0) {
-                if (err) snprintf(err, errsz, "%s", enhancements_last_error());
-                return -1;
-            }
-            return 0;
-        }
-        default:
-            return 0;
+    if (strlen(text) >= 1024) {
+        snprintf(err, errsz, "%s path too long", what);
+        return -1;
     }
+    if (host_ui_resolve_rel(text, resolved, 1200) != 0) {
+        snprintf(err, errsz, "invalid %s path", what);
+        return -1;
+    }
+    return 0;
 }
 
-static int host_ui_apply_cb(void *user, HostUiSettingId id, const char *text,
-                            char *err, size_t errsz)
+int host_validate_game_dir(const char *text, char *err, size_t errsz)
 {
-    (void)user;
-    if (err && errsz) err[0] = '\0';
-    switch (id) {
-        case HOST_UI_SET_SCALE: {
-            enum HostScaleMode mode;
-            if (host_parse_scale(text, &mode) != 0) {
-                if (err) snprintf(err, errsz, "invalid scale value");
-                return -1;
-            }
-            g_host_scale_mode = mode;
-            int vw = g_ui_native_w, vh = g_ui_native_h;
-            if (vw <= 0) vw = 640;
-            if (vh <= 0) vh = 350;
-#ifdef SIMEARTH_USE_SDL2
-            if (g_sdl_win && !g_sdl_fullscreen) {
-                int cw, ch;
-                ui_target_client_size(vw, vh, &cw, &ch);
-                SDL_SetWindowSize(g_sdl_win, cw, ch);
-                ui_apply_virtual_for_client(cw, ch, 1);
-            }
-#elif defined(_WIN32)
-            if (g_ui_hwnd && !g_win_fullscreen) {
-                win32_apply_client_size(vw, vh);
-                int cw, ch;
-                ui_target_client_size(vw, vh, &cw, &ch);
-                ui_apply_virtual_for_client(cw, ch, 1);
-            }
-#endif
-            if (trace_enabled())
-                trace_log("[UI] apply id=scale value=%s\n", text);
+    char resolved[1200], found[1200];
+    if (!text) {
+        /* Without this check a reset could leave a game that cannot start. */
+        if (host_find_file_ci(host_builtin_game_dir(), "SIMEARTH.EXE", found,
+                              sizeof found) == 0)
             return 0;
-        }
-        case HOST_UI_SET_FULLSCREEN: {
-            int on = 0;
-            if (host_parse_bool(text, &on) != 0) {
-                if (err) snprintf(err, errsz, "invalid fullscreen value");
-                return -1;
-            }
-            g_host_fullscreen_start = on ? 1 : 0;
-#ifdef SIMEARTH_USE_SDL2
-            if (g_sdl_win) sdl_set_fullscreen(on);
-#elif defined(_WIN32)
-            if (g_ui_hwnd) ui_win32_set_fullscreen(on);
-#endif
-            if (trace_enabled())
-                trace_log("[UI] apply id=fullscreen value=%s\n", on ? "true" : "false");
-            return 0;
-        }
-        case HOST_UI_SET_VOLUME: {
-            int v = 0;
-            if (host_parse_volume(text, &v) != 0) {
-                if (err) snprintf(err, errsz, "invalid volume value");
-                return -1;
-            }
-            audio_set_master_volume((float)v / 100.0f);
-            host_setenv("SIMEARTH_VOLUME", text);
-            if (trace_enabled())
-                trace_log("[UI] apply id=volume value=%d\n", v);
-            return 0;
-        }
-        case HOST_UI_SET_MUTE: {
-            int on = 0;
-            if (host_parse_bool(text, &on) != 0) {
-                if (err) snprintf(err, errsz, "invalid mute value");
-                return -1;
-            }
-            audio_set_master_mute(on);
-            host_setenv("SIMEARTH_MUTE", on ? "1" : "0");
-            if (trace_enabled())
-                trace_log("[UI] apply id=mute value=%d\n", on);
-            return 0;
-        }
-        case HOST_UI_SET_SAVE_BACKUPS: {
-            int on = 0;
-            if (host_parse_bool(text, &on) != 0) {
-                if (err) snprintf(err, errsz, "invalid save_backups value");
-                return -1;
-            }
-            host_setenv("SIMEARTH_SAVE_BACKUPS", on ? "1" : "0");
-            if (trace_enabled())
-                trace_log("[UI] apply id=save_backups value=%d\n", on);
-            return 0;
-        }
-        default:
-            break;
+        snprintf(err, errsz, "the built-in folder has no SIMEARTH.EXE");
+        return -1;
     }
+    if (!*text) return 0;       /* clears the prefs key */
+    if (host_resolve_checked(text, "game directory", resolved, err, errsz) != 0)
+        return -1;
+    if (host_find_file_ci(resolved, "SIMEARTH.EXE", found, sizeof found) != 0) {
+        snprintf(err, errsz, "no SIMEARTH.EXE in that directory");
+        return -1;
+    }
+    return 0;
+}
+
+int host_validate_exe(const char *text, char *err, size_t errsz)
+{
+    char resolved[1200];
+    if (!text || !*text) return 0;      /* automatic */
+    if (host_resolve_checked(text, "executable", resolved, err, errsz) != 0)
+        return -1;
+    FILE *f = fopen(resolved, "rb");
+    if (!f) {
+        snprintf(err, errsz, "cannot read executable file");
+        return -1;
+    }
+    fclose(f);
+    return 0;
+}
+
+int host_validate_keymap(const char *text, char *err, size_t errsz)
+{
+    char resolved[1200], why[256];
+    struct KeyMap km;
+    if (!text || !*text) return 0;      /* none */
+    if (host_resolve_checked(text, "keymap", resolved, err, errsz) != 0)
+        return -1;
+    keymap_init(&km);
+    why[0] = '\0';
+    if (keymap_load_file(resolved, &km, why, sizeof why) != 0) {
+        snprintf(err, errsz, "%s", why[0] ? why : "invalid keymap file");
+        return -1;
+    }
+    return 0;
+}
+
+int host_validate_enhance(const char *text, char *err, size_t errsz)
+{
+    if (!text) return 0;
+    if (strlen(text) >= host_setting(HOST_UI_SET_ENHANCE)->max_text) {
+        snprintf(err, errsz, "enhancement list too long");
+        return -1;
+    }
+    if (enhancements_check_spec(text) != 0) {
+        snprintf(err, errsz, "%s", enhancements_last_error());
+        return -1;
+    }
+    return 0;
+}
+
+int host_apply_scale(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_host_scale_mode = (enum HostScaleMode)v->i;
+    int vw = g_ui_native_w, vh = g_ui_native_h;
+    if (vw <= 0) vw = 640;
+    if (vh <= 0) vh = 350;
+#ifdef SIMEARTH_USE_SDL2
+    if (g_sdl_win && !g_sdl_fullscreen) {
+        int cw, ch;
+        ui_target_client_size(vw, vh, &cw, &ch);
+        SDL_SetWindowSize(g_sdl_win, cw, ch);
+        ui_apply_virtual_for_client(cw, ch, 1);
+    }
+#elif defined(_WIN32)
+    if (g_ui_hwnd && !g_win_fullscreen) {
+        win32_apply_client_size(vw, vh);
+        int cw, ch;
+        ui_target_client_size(vw, vh, &cw, &ch);
+        ui_apply_virtual_for_client(cw, ch, 1);
+    }
+#endif
+    return 0;
+}
+
+int host_apply_fullscreen(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_host_fullscreen_start = v->i;
+#ifdef SIMEARTH_USE_SDL2
+    if (g_sdl_win) sdl_set_fullscreen(v->i);
+#elif defined(_WIN32)
+    if (g_ui_hwnd) ui_win32_set_fullscreen(v->i);
+#endif
+    return 0;
+}
+
+int host_apply_volume(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    audio_set_master_volume((float)v->i / 100.0f);
+    return 0;
+}
+
+int host_apply_mute(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    audio_set_master_mute(v->i);
+    return 0;
+}
+
+int host_apply_screenshot_format(const HostSettingValue *v, char *err,
+                                 size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_host_screenshot_format = (ScreenshotFormat)v->i;
     return 0;
 }
 
@@ -5138,12 +4633,16 @@ int main(int argc, char **argv)
     parse_wheel_script();
     if (host_getcwd_buf(g_restart_cwd, sizeof g_restart_cwd) != 0)
         g_restart_cwd[0] = '\0';
-    host_save_original_env();
+    host_settings_save_env();
 
-    struct HostCli cli;
+    HostSettings *hs = &g_host_settings;
+    struct {
+        char prefs_path[1024];
+        int prefs_set;
+        char data_dir[1024];
+        int data_dir_set;
+    } cli;
     memset(&cli, 0, sizeof cli);
-    cli.scale_mode = HOST_SCALE_AUTO;
-    cli.volume = cli.mute = cli.save_backups = -1;
 
     /* Early pass: help/version must exit 0 without needing game files, and
      * --prefs must be known before loading the host prefs file.  Skip option
@@ -5174,15 +4673,10 @@ int main(int argc, char **argv)
             }
             continue;
         }
-        if (!strcmp(arg, "--game-dir") || !strcmp(arg, "--exe") ||
-            !strcmp(arg, "--scale") || !strcmp(arg, "--volume") ||
-            !strcmp(arg, "--sound") || !strcmp(arg, "--screenshot-format") ||
-            !strcmp(arg, "--keymap") || !strcmp(arg, "--enhance")) {
-            if (i + 1 < argc) i++;
-        }
+        if (host_settings_arg_takes_value(arg) && i + 1 < argc) i++;
     }
     if (show_help) {
-        host_print_help();
+        host_settings_print_help(stdout, SIMEARTH_VERSION);
         return 0;
     }
     if (show_version) {
@@ -5270,13 +4764,8 @@ int main(int argc, char **argv)
         if (host_make_abs(prefs_path, prefs_abs, sizeof prefs_abs) == 0)
             snprintf(prefs_path, sizeof prefs_path, "%s", prefs_abs);
     }
-    struct HostPrefs prefs;
-    memset(&prefs, 0, sizeof prefs);
-    prefs.scale_mode = HOST_SCALE_AUTO;
-    prefs.volume = prefs.mute = prefs.save_backups = -1;
-    prefs.enhance[0] = '\0';
     host_write_default_prefs(prefs_path);
-    if (host_prefs_load(prefs_path, &prefs) != 0) return 2;
+    if (host_settings_load_prefs(hs, prefs_path) != 0) return 2;
 
     /* Strict CLI pass: invalid options/values fail clearly before boot. */
     for (int i = 1; i < argc; i++) {
@@ -5285,25 +4774,10 @@ int main(int argc, char **argv)
         if (!strcmp(arg, "--help") || !strcmp(arg, "-h") ||
             !strcmp(arg, "--version") || !strcmp(arg, "-V"))
             continue;
-        if (host_opt_match(arg, "--game-dir", &iv)) {
-            if (!iv) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "--game-dir requires a directory argument\n");
-                    return 2;
-                }
-                iv = argv[++i];
-            }
-            cli.game_dir = iv;
-        } else if (host_opt_match(arg, "--exe", &iv)) {
-            if (!iv) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "--exe requires a file argument\n");
-                    return 2;
-                }
-                iv = argv[++i];
-            }
-            cli.exe_arg = iv;
-        } else if (host_opt_match(arg, "--prefs", &iv)) {
+        int parsed = host_settings_parse_arg(hs, argc, argv, &i);
+        if (parsed < 0) return 2;
+        if (parsed) continue;
+        if (host_opt_match(arg, "--prefs", &iv)) {
             if (!iv) {
                 if (i + 1 >= argc) {
                     fprintf(stderr, "--prefs requires a file argument\n");
@@ -5327,341 +4801,41 @@ int main(int argc, char **argv)
                 fprintf(stderr, "--data-dir requires a directory argument\n");
                 return 2;
             }
-        } else if (host_opt_match(arg, "--keymap", &iv)) {
-            if (!iv) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "--keymap requires a file argument\n");
-                    return 2;
-                }
-                iv = argv[++i];
-            }
-            if (!*iv) {
-                fprintf(stderr, "--keymap requires a file argument\n");
-                return 2;
-            }
-            cli.keymap = iv;
-            cli.keymap_set = 1;
-        } else if (host_opt_match(arg, "--scale", &iv)) {
-            if (!iv) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "--scale requires a value\n");
-                    return 2;
-                }
-                iv = argv[++i];
-            }
-            if (host_parse_scale(iv, &cli.scale_mode) != 0) {
-                fprintf(stderr, "invalid --scale value '%s' "
-                        "(expected auto, 1, 2, 3 or fit)\n", iv);
-                return 2;
-            }
-            cli.scale_set = 1;
-        } else if (host_opt_match(arg, "--volume", &iv)) {
-            if (!iv) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "--volume requires a value\n");
-                    return 2;
-                }
-                iv = argv[++i];
-            }
-            if (host_parse_volume(iv, &cli.volume) != 0) {
-                fprintf(stderr, "invalid --volume value '%s' "
-                        "(expected integer 0..100)\n", iv);
-                return 2;
-            }
-            cli.volume_set = 1;
-        } else if (host_opt_match(arg, "--sound", &iv)) {
-            if (!iv) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "--sound requires a value\n");
-                    return 2;
-                }
-                iv = argv[++i];
-            }
-            if (host_parse_sound(iv, &cli.sound_mode, &cli.sound_letter) != 0) {
-                fprintf(stderr, "invalid --sound value '%s' "
-                        "(expected auto, config, adlib, sb, pc, covox, tandy "
-                        "or none)\n", iv);
-                return 2;
-            }
-            cli.sound_set = 1;
-        } else if (host_opt_match(arg, "--screenshot-format", &iv)) {
-            if (!iv) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "--screenshot-format requires a value\n");
-                    return 2;
-                }
-                iv = argv[++i];
-            }
-            if (screenshot_parse_format(iv, &cli.screenshot_format) != 0) {
-                fprintf(stderr, "invalid --screenshot-format value '%s' "
-                        "(expected png or bmp)\n", iv);
-                return 2;
-            }
-            cli.screenshot_format_set = 1;
-        } else if (host_opt_match(arg, "--enhance", &iv)) {
-            if (!iv) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "--enhance requires a feature list\n");
-                    return 2;
-                }
-                iv = argv[++i];
-            }
-            if (!*iv) {
-                fprintf(stderr, "--enhance requires a feature list\n");
-                return 2;
-            }
-            if (strlen(iv) >= sizeof cli.enhance) {
-                fprintf(stderr, "--enhance value is too long\n");
-                return 2;
-            }
-            if (enhancements_check_spec(iv) != 0) {
-                fprintf(stderr, "invalid --enhance value '%s': %s\n", iv,
-                        enhancements_last_error());
-                return 2;
-            }
-            snprintf(cli.enhance, sizeof cli.enhance, "%s", iv);
-            cli.enhance_set = 1;
-        } else if (!strcmp(arg, "--no-enhance")) {
-            cli.enhance[0] = '\0';
-            cli.enhance_set = 1;
-        } else if (!strcmp(arg, "--fullscreen")) {
-            cli.fullscreen = 1;
-            cli.fullscreen_set = 1;
-        } else if (!strcmp(arg, "--windowed")) {
-            cli.fullscreen = 0;
-            cli.fullscreen_set = 1;
-        } else if (!strcmp(arg, "--mute")) {
-            cli.mute = 1;
-            cli.mute_set = 1;
-        } else if (!strcmp(arg, "--no-mute")) {
-            cli.mute = 0;
-            cli.mute_set = 1;
-        } else if (!strcmp(arg, "--save-backups")) {
-            cli.save_backups = 1;
-            cli.save_backups_set = 1;
-        } else if (!strcmp(arg, "--no-save-backups")) {
-            cli.save_backups = 0;
-            cli.save_backups_set = 1;
-        } else if (!strcmp(arg, "--substitute-resources")) {
-            cli.substitute_resources = 1;
-            cli.substitute_resources_set = 1;
-        } else if (!strcmp(arg, "--no-substitute-resources")) {
-            cli.substitute_resources = 0;
-            cli.substitute_resources_set = 1;
         } else {
             fprintf(stderr, "error: unknown option '%s' (try --help)\n", arg);
             return 2;
         }
     }
 
-    HostUiSource scale_src = cli.scale_set ? HOST_UI_SRC_CLI :
-        (prefs.scale_set ? HOST_UI_SRC_PREFS : HOST_UI_SRC_DEFAULT);
-    enum HostScaleMode scale_mode = cli.scale_set ? cli.scale_mode :
-        (prefs.scale_set ? prefs.scale_mode : HOST_SCALE_AUTO);
-    HostUiSource fullscreen_src = cli.fullscreen_set ? HOST_UI_SRC_CLI :
-        (prefs.fullscreen_set ? HOST_UI_SRC_PREFS : HOST_UI_SRC_DEFAULT);
-    int fullscreen = cli.fullscreen_set ? cli.fullscreen :
-        (prefs.fullscreen_set ? prefs.fullscreen : 0);
-
-    const char *game_dir = NULL;
-    HostUiSource game_dir_src = HOST_UI_SRC_DEFAULT;
-    if (cli.game_dir) {
-        game_dir = cli.game_dir;
-        game_dir_src = HOST_UI_SRC_CLI;
-        if (!*game_dir) {
-            fprintf(stderr, "game directory is empty; pass --game-dir <dir> or set SIMEARTH_DIR\n");
-            return 2;
-        }
-    } else {
-        const char *env_dir = getenv("SIMEARTH_DIR");
-        if (env_dir && *env_dir) {
-            game_dir = env_dir;
-            game_dir_src = HOST_UI_SRC_ENV;
-        } else if (prefs.game_dir_set && prefs.game_dir[0]) {
-            game_dir = prefs.game_dir;
-            game_dir_src = HOST_UI_SRC_PREFS;
-        } else {
-#ifdef __WIIU__
-            /* WUHB content is mounted at /vol/content.  If this is a loose
-             * RPX launched from the SD card, fall back to the same app folder
-             * where writes (saves) are stored. */
-            game_dir = "/vol/content";
-            {
-                char probe[1200];
-                if (host_find_file_ci("/vol/content", "SIMEARTH.EXE",
-                                      probe, sizeof probe) != 0 &&
-                    host_find_file_ci("/vol/external01/wiiu/apps/lovelock",
-                                      "SIMEARTH.EXE", probe,
-                                      sizeof probe) == 0)
-                    game_dir = "/vol/external01/wiiu/apps/lovelock";
-            }
-#elif defined(_WIN32)
-            game_dir = "C:\\Users\\steph\\Documents\\emulators\\emulators\\DOS\\roms\\SimEarth";
-#else
-            game_dir = ".";
-#endif
-        }
+    if (hs->cli[HOST_UI_SET_GAME_DIR].source && !*hs->cli[HOST_UI_SET_GAME_DIR].text) {
+        fprintf(stderr, "game directory is empty; pass --game-dir <dir> or set SIMEARTH_DIR\n");
+        return 2;
     }
+    /* Merge before exporting: afterwards our own exports would look like
+     * variables set by the user. */
+    if (host_settings_resolve(hs) != 0) return 2;
+    if (host_settings_export_env(hs) != 0) return 2;
+    const HostSettingValue *val = hs->value;
+
+    const char *game_dir = val[HOST_UI_SET_GAME_DIR].text;
+    if (val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_DEFAULT)
+        game_dir = host_builtin_game_dir();
     if (!game_dir || !*game_dir) {
         fprintf(stderr, "game directory is empty; pass --game-dir <dir> or set SIMEARTH_DIR\n");
         return 2;
     }
 
-    /* Effective overlay values + their precedence source before we export any
-     * prefs into the environment (so UI shows CLI > env > prefs > default and
-     * locks CLI/env-fixed rows clearly). */
-    HostUiSource volume_src = HOST_UI_SRC_DEFAULT;
-    int volume_effective = 100;
-    const char *env_volume_orig = getenv("SIMEARTH_VOLUME");
-    if (cli.volume_set) {
-        volume_effective = cli.volume;
-        volume_src = HOST_UI_SRC_CLI;
-    } else if (env_volume_orig && *env_volume_orig) {
-        volume_effective = host_env_volume_effective(env_volume_orig);
-        volume_src = HOST_UI_SRC_ENV;
-    } else if (prefs.volume_set) {
-        volume_effective = prefs.volume;
-        volume_src = HOST_UI_SRC_PREFS;
-    }
-    HostUiSource mute_src = HOST_UI_SRC_DEFAULT;
-    int mute_effective = 0;
-    const char *env_mute_orig = getenv("SIMEARTH_MUTE");
-    if (cli.mute_set) {
-        mute_effective = cli.mute ? 1 : 0;
-        mute_src = HOST_UI_SRC_CLI;
-    } else if (env_mute_orig && *env_mute_orig) {
-        mute_effective = host_env_mute_effective(env_mute_orig);
-        mute_src = HOST_UI_SRC_ENV;
-    } else if (prefs.mute_set) {
-        mute_effective = prefs.mute ? 1 : 0;
-        mute_src = HOST_UI_SRC_PREFS;
-    }
-    HostUiSource save_backups_src = HOST_UI_SRC_DEFAULT;
-    int save_backups_effective = 1;
-    const char *env_backups_orig = getenv("SIMEARTH_SAVE_BACKUPS");
-    if (cli.save_backups_set) {
-        save_backups_effective = cli.save_backups ? 1 : 0;
-        save_backups_src = HOST_UI_SRC_CLI;
-    } else if (env_backups_orig && *env_backups_orig) {
-        save_backups_effective = host_env_save_backups_effective(env_backups_orig);
-        save_backups_src = HOST_UI_SRC_ENV;
-    } else if (prefs.save_backups_set) {
-        save_backups_effective = prefs.save_backups ? 1 : 0;
-        save_backups_src = HOST_UI_SRC_PREFS;
-    }
-    HostUiSource substitute_src = HOST_UI_SRC_DEFAULT;
-    int substitute_effective = 0;
-    const char *env_subst_orig = getenv("SIMEARTH_SUBSTITUTE_RESOURCES");
-    if (cli.substitute_resources_set) {
-        substitute_effective = cli.substitute_resources ? 1 : 0;
-        substitute_src = HOST_UI_SRC_CLI;
-    } else if (env_subst_orig && *env_subst_orig) {
-        substitute_effective = host_env_substitute_effective(env_subst_orig);
-        substitute_src = HOST_UI_SRC_ENV;
-    } else if (prefs.substitute_resources_set) {
-        substitute_effective = prefs.substitute_resources ? 1 : 0;
-        substitute_src = HOST_UI_SRC_PREFS;
-    }
-
-    /* Export host audio/save preferences before any runtime/audio/guest init.
-     * Precedence: explicit CLI option > existing environment > host prefs. */
-    int forward_volume = -1, forward_mute = -1, forward_backups = -1;
-    int forward_substitute = -1;
-    if (cli.volume_set) forward_volume = cli.volume;
-    else if (!env_volume_orig && prefs.volume_set)
-        forward_volume = prefs.volume;
-    if (forward_volume >= 0 &&
-        host_export_int_env("SIMEARTH_VOLUME", forward_volume) != 0) {
-        fprintf(stderr, "error: failed to set SIMEARTH_VOLUME\n");
-        return 2;
-    }
-    if (cli.mute_set) forward_mute = cli.mute;
-    else if (!env_mute_orig && prefs.mute_set)
-        forward_mute = prefs.mute;
-    if (forward_mute >= 0 &&
-        host_export_int_env("SIMEARTH_MUTE", forward_mute) != 0) {
-        fprintf(stderr, "error: failed to set SIMEARTH_MUTE\n");
-        return 2;
-    }
-    if (cli.save_backups_set) forward_backups = cli.save_backups;
-    else if (!env_backups_orig && prefs.save_backups_set)
-        forward_backups = prefs.save_backups;
-    if (forward_backups >= 0 &&
-        host_export_int_env("SIMEARTH_SAVE_BACKUPS", forward_backups) != 0) {
-        fprintf(stderr, "error: failed to set SIMEARTH_SAVE_BACKUPS\n");
-        return 2;
-    }
-    if (cli.substitute_resources_set) forward_substitute = cli.substitute_resources;
-    else if (!env_subst_orig && prefs.substitute_resources_set)
-        forward_substitute = prefs.substitute_resources;
-    if (forward_substitute >= 0 &&
-        host_export_int_env("SIMEARTH_SUBSTITUTE_RESOURCES",
-                            forward_substitute) != 0) {
-        fprintf(stderr, "error: failed to set SIMEARTH_SUBSTITUTE_RESOURCES\n");
-        return 2;
-    }
-    /* Sound-system selection: CLI > SIMEARTH_SOUND > host prefs > auto. */
-    int sound_mode = HOST_SOUND_AUTO;
-    char sound_letter = 'A';
-    HostUiSource sound_src = HOST_UI_SRC_DEFAULT;
-    if (cli.sound_set) {
-        sound_mode = cli.sound_mode;
-        sound_letter = cli.sound_letter;
-        sound_src = HOST_UI_SRC_CLI;
-    } else {
-        const char *env_sound = getenv("SIMEARTH_SOUND");
-        if (env_sound && *env_sound) {
-            if (host_parse_sound(env_sound, &sound_mode, &sound_letter) != 0) {
-                fprintf(stderr, "invalid SIMEARTH_SOUND value '%s' "
-                        "(expected auto, config, adlib, sb, pc, covox, tandy "
-                        "or none)\n", env_sound);
-                return 2;
-            }
-            sound_src = HOST_UI_SRC_ENV;
-        } else if (prefs.sound_set) {
-            sound_mode = prefs.sound_mode;
-            sound_letter = prefs.sound_letter;
-            sound_src = HOST_UI_SRC_PREFS;
-        }
-    }
-    sim_set_config_sound_policy(sound_mode, sound_letter);
-    /* F12 file format: CLI > SIMEARTH_SCREENSHOT_FORMAT > prefs > png. */
-    const char *shot_src = "default";
-    const char *env_shot = getenv("SIMEARTH_SCREENSHOT_FORMAT");
-    if (cli.screenshot_format_set) {
-        g_host_screenshot_format = cli.screenshot_format;
-        shot_src = "cli";
-    } else if (env_shot && *env_shot) {
-        if (screenshot_parse_format(env_shot, &g_host_screenshot_format) != 0) {
-            fprintf(stderr, "invalid SIMEARTH_SCREENSHOT_FORMAT value '%s' "
-                    "(expected png or bmp)\n", env_shot);
-            return 2;
-        }
-        shot_src = "env";
-    } else if (prefs.screenshot_format_set) {
-        g_host_screenshot_format = prefs.screenshot_format;
-        shot_src = "prefs";
-    }
-    g_host_scale_mode = scale_mode;
-    g_host_fullscreen_start = fullscreen;
+    int sound = val[HOST_UI_SET_SOUND].i;
+    sim_set_config_sound_policy(sound < HOST_SOUND_FORCE ? sound : HOST_SOUND_FORCE,
+                                g_sound_letters[sound]);
+    g_host_screenshot_format = (ScreenshotFormat)val[HOST_UI_SET_SCREENSHOT_FORMAT].i;
+    g_host_scale_mode = (enum HostScaleMode)val[HOST_UI_SET_SCALE].i;
+    g_host_fullscreen_start = val[HOST_UI_SET_FULLSCREEN].i;
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
      * Scripted SIMEARTH_KEYS/SIMEARTH_KEY_SCRIPT AX words bypass this map. */
     keymap_init(&g_host_keymap);
-    const char *keymap_path = NULL;
-    HostUiSource keymap_src = HOST_UI_SRC_DEFAULT;
-    if (cli.keymap_set) {
-        keymap_path = cli.keymap;
-        keymap_src = HOST_UI_SRC_CLI;
-    } else {
-        const char *env_km = getenv("SIMEARTH_KEYMAP");
-        if (env_km && *env_km) {
-            keymap_path = env_km;
-            keymap_src = HOST_UI_SRC_ENV;
-        } else if (prefs.keymap_set && prefs.keymap[0]) {
-            keymap_path = prefs.keymap;
-            keymap_src = HOST_UI_SRC_PREFS;
-        }
-    }
+    const char *keymap_path = val[HOST_UI_SET_KEYMAP].text;
+    if (!*keymap_path) keymap_path = NULL;
     if (keymap_path) {
         char km_err[512];
         km_err[0] = '\0';
@@ -5673,33 +4847,22 @@ int main(int argc, char **argv)
         }
     }
 
-    /* Opt-in enhancement layer: CLI > existing SIMEARTH_ENHANCE env > prefs >
-     * default off.  Invalid specs fail clearly before any runtime/guest init. */
-    char enhance_final[256];
-    enhance_final[0] = '\0';
-    HostUiSource enhance_src = HOST_UI_SRC_DEFAULT;
-    if (cli.enhance_set) {
-        snprintf(enhance_final, sizeof enhance_final, "%s", cli.enhance);
-        enhance_src = HOST_UI_SRC_CLI;
-    } else {
-        const char *env_enh = getenv("SIMEARTH_ENHANCE");
-        if (env_enh) {
-            if (strlen(env_enh) >= sizeof enhance_final) {
-                fprintf(stderr, "SIMEARTH_ENHANCE is too long\n");
-                return 2;
-            }
-            snprintf(enhance_final, sizeof enhance_final, "%s", env_enh);
-            enhance_src = HOST_UI_SRC_ENV;
-        } else if (prefs.enhance_set) {
-            snprintf(enhance_final, sizeof enhance_final, "%s", prefs.enhance);
-            enhance_src = HOST_UI_SRC_PREFS;
-        }
+    /* Opt-in enhancement layer.  Invalid specs fail clearly before any
+     * runtime/guest init. */
+    const char *enhance = val[HOST_UI_SET_ENHANCE].text;
+    if (strlen(enhance) >= host_setting(HOST_UI_SET_ENHANCE)->max_text) {
+        fprintf(stderr, "SIMEARTH_ENHANCE is too long\n");
+        return 2;
     }
-    if (enhancements_configure(enhance_final) != 0) {
+    if (enhancements_configure(enhance) != 0) {
         fprintf(stderr, "invalid enhancement configuration: %s\n",
                 enhancements_last_error());
         return 2;
     }
+    char scale_name[16], sound_buf[2];
+    host_setting_format(host_setting(HOST_UI_SET_SCALE), g_host_scale_mode, NULL,
+                        scale_name, sizeof scale_name);
+    const char *sound_name = host_sound_name(sound, sound_buf);
     if (trace_enabled()) {
         const char *ev = getenv("SIMEARTH_VOLUME");
         const char *em = getenv("SIMEARTH_MUTE");
@@ -5707,16 +4870,13 @@ int main(int argc, char **argv)
         trace_log("[HOST] prefs=%s scale=%s fullscreen=%d "
                   "volume=%s mute=%s save_backups=%s\n",
                   prefs_path[0] ? prefs_path : "-",
-                  host_scale_name(scale_mode), fullscreen,
+                  scale_name, g_host_fullscreen_start,
                   ev ? ev : "unset", em ? em : "unset",
                   eb ? eb : "unset");
-        char sound_desc[16] = "auto";
-        const char *sound_name = host_sound_name(sound_mode, sound_letter,
-                                                  sound_desc,
-                                                  sizeof sound_desc);
         trace_log("[HOST] sound=%s\n", sound_name);
         trace_log("[HOST] screenshot_format=%s source=%s\n",
-                  screenshot_format_name(g_host_screenshot_format), shot_src);
+                  screenshot_format_name(g_host_screenshot_format),
+                  host_ui_source_name(val[HOST_UI_SET_SCREENSHOT_FORMAT].source));
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }
@@ -5731,15 +4891,8 @@ int main(int argc, char **argv)
     }
     game_dir = game_dir_abs;
 
-    const char *exe_arg = NULL;
-    HostUiSource exe_src = HOST_UI_SRC_DEFAULT;
-    if (cli.exe_arg) {
-        exe_arg = cli.exe_arg;
-        exe_src = HOST_UI_SRC_CLI;
-    } else if (prefs.exe_set && prefs.exe[0]) {
-        exe_arg = prefs.exe;
-        exe_src = HOST_UI_SRC_PREFS;
-    }
+    const char *exe_arg = val[HOST_UI_SET_EXE].source ?
+        val[HOST_UI_SET_EXE].text : NULL;
     char exe_arg_abs[1024];
     if (exe_arg) {
         if (host_make_abs(exe_arg, exe_arg_abs, sizeof exe_arg_abs) != 0) {
@@ -5791,10 +4944,6 @@ int main(int argc, char **argv)
      * failures also have captured console output in the report. */
     char crash_settings[1024];
     {
-        char crash_sound_buf[16];
-        const char *crash_sound_desc =
-            host_sound_name(sound_mode, sound_letter, crash_sound_buf,
-                            sizeof crash_sound_buf);
         const char *cv = getenv("SIMEARTH_VOLUME");
         const char *cm = getenv("SIMEARTH_MUTE");
         const char *cb = getenv("SIMEARTH_SAVE_BACKUPS");
@@ -5804,8 +4953,8 @@ int main(int argc, char **argv)
                  "game_dir=%s\n"
                  "prefs=%s data_dir=%s\n"
                  "keymap=%s",
-                 host_scale_name(scale_mode), fullscreen, crash_sound_desc,
-                 enhance_final[0] ? enhance_final : "(none)",
+                 scale_name, g_host_fullscreen_start, sound_name,
+                 enhance[0] ? enhance : "(none)",
                  cv ? cv : "unset", cm ? cm : "unset", cb ? cb : "unset",
                  game_dir,
                  prefs_path[0] ? prefs_path : "(none)",
@@ -5855,41 +5004,21 @@ int main(int argc, char **argv)
         HostUiHost hui;
         memset(&hui, 0, sizeof hui);
         hui.prefs_path = prefs_path;
-        hui.validate = host_ui_validate_cb;
-        hui.apply = host_ui_apply_cb;
         hui.opened = ui_host_ui_opened;
         hui.closed = ui_host_ui_closed;
         hui.log = ui_host_ui_log;
         host_ui_init(&g_host_ui, &hui);
-        char num[32];
-        char snd[16];
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_SCALE,
-                            host_scale_name(scale_mode), scale_src);
-        snprintf(num, sizeof num, "%d", fullscreen);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_FULLSCREEN, num,
-                            fullscreen_src);
-        snprintf(num, sizeof num, "%d", volume_effective);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_VOLUME, num, volume_src);
-        snprintf(num, sizeof num, "%d", mute_effective);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_MUTE, num, mute_src);
-        snprintf(num, sizeof num, "%d", save_backups_effective);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_SAVE_BACKUPS, num,
-                            save_backups_src);
-        const char *snd_name = host_sound_name(sound_mode, sound_letter, snd,
-                                               sizeof snd);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_SOUND, snd_name, sound_src);
-        snprintf(num, sizeof num, "%d", substitute_effective);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_SUBSTITUTE_RESOURCES, num,
-                            substitute_src);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_ENHANCE,
-                            enhance_final[0] ? enhance_final : "none",
-                            enhance_src);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_GAME_DIR, game_dir,
-                            game_dir_src);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_EXE,
-                            exe_arg ? exe_arg : "", exe_src);
-        host_ui_set_initial(&g_host_ui, HOST_UI_SET_KEYMAP,
-                            keymap_path ? keymap_path : "", keymap_src);
+        for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+            const char *text = val[id].text;
+            char buf[1024];
+            /* Paths are shown the way they were resolved. */
+            if (id == HOST_UI_SET_GAME_DIR) text = game_dir;
+            else if (id == HOST_UI_SET_EXE) text = exe_arg;
+            host_ui_set_initial(&g_host_ui, (HostUiSettingId)id,
+                                host_setting_format(host_setting(id), val[id].i,
+                                                    text, buf, sizeof buf),
+                                val[id].source);
+        }
         ui_headless_client_init();
         ui_clipboard_init();
     }

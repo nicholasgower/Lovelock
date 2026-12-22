@@ -1,0 +1,332 @@
+/*
+ * settings_tabs_test.c - F9 settings tabs: reaching everything by keyboard and
+ * by mouse, and resetting to defaults around locked rows.
+ *
+ * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
+ * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
+ * host-test-sources: src/recomp/host/host_settings.c
+ */
+#include "host_test.h"
+#include "recomp/host_ui.h"
+#include "settings_stubs.h"
+
+static HostUi g_ui;
+static char g_log[16384];
+static const char PREFS[] = "tabs.ini";
+
+static void on_log(void *user, const char *line)
+{
+    size_t n = strlen(g_log);
+    (void)user;
+    snprintf(g_log + n, sizeof g_log - n, "%s\n", line);
+}
+
+static void put(const char *text)
+{
+    FILE *f = fopen(PREFS, "wb");
+    if (!f) exit(2);
+    fputs(text, f);
+    fclose(f);
+}
+
+static const char *get(void)
+{
+    static char buf[8192];
+    FILE *f = fopen(PREFS, "rb");
+    size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+    if (f) fclose(f);
+    buf[n] = '\0';
+    return buf;
+}
+
+static int key(HostUiKey k) { return host_ui_key_event(&g_ui, k); }
+static int logged(const char *s) { return strstr(g_log, s) != NULL; }
+
+static int click(HostUiRect r)
+{
+    return host_ui_mouse_button(&g_ui, r.x + r.w / 2, r.y + r.h / 2, 0, 1);
+}
+
+static void open_ui(const char *prefs, int w, int h)
+{
+    HostUiHost host;
+    memset(&host, 0, sizeof host);
+    host.prefs_path = PREFS;
+    host.log = on_log;
+    put(prefs);
+    g_log[0] = '\0';
+    settings_stubs_reset();
+    host_ui_init(&g_ui, &host);
+    host_ui_set_client_size(&g_ui, w, h);
+    key(HOST_UI_KEY_F9);
+}
+
+static void set(int id, const char *text, HostUiSource src)
+{
+    CHECK(host_ui_set_initial(&g_ui, (HostUiSettingId)id, text, src) == 0);
+}
+
+static void test_keyboard(void)
+{
+    open_ui("# x\n", 640, 350);
+    CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
+    for (int i = 1; i <= HOST_TAB_COUNT; i++) {
+        key(HOST_UI_KEY_TAB);
+        CHECK(g_ui.tab == i % HOST_TAB_COUNT);
+        CHECK(host_setting(g_ui.selected)->tab == (HostSettingTab)g_ui.tab);
+    }
+    key(HOST_UI_KEY_BACKTAB);
+    CHECK(g_ui.tab == HOST_TAB_ADVANCED);
+    CHECK(logged("[UI] tab id=audio") && logged("[UI] tab id=advanced"));
+
+    /* Arrows alone: Up from the first row reaches the tab strip. */
+    key(HOST_UI_KEY_UP);
+    CHECK(g_ui.selected == HOST_UI_ROW_TABS);
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_ROW_TABS);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(g_ui.tab == HOST_TAB_ADVANCED && g_ui.selected == HOST_UI_ROW_TABS);
+    key(HOST_UI_KEY_DOWN);
+    CHECK(g_ui.selected == HOST_UI_SET_SUBSTITUTE_RESOURCES);
+    key(HOST_UI_KEY_UP);
+    key(HOST_UI_KEY_UP);
+    CHECK(g_ui.selected == HOST_UI_ROW_CLOSE);
+    key(HOST_UI_KEY_DOWN);
+    CHECK(g_ui.selected == HOST_UI_ROW_TABS);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_ui.selected == HOST_UI_SET_SUBSTITUTE_RESOURCES);
+    CHECK(strcmp(get(), "# x\n") == 0);     /* moving around saves nothing */
+
+    /* Every setting and action can be reached. */
+    for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
+        CHECKF(settings_goto(&g_ui, row), "row %d reachable", row);
+    CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
+    key(HOST_UI_KEY_F9);
+    CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
+}
+
+/* Change every setting on every tab using clicks only. */
+static void test_mouse(int w, int h)
+{
+    HostUiRect r;
+    open_ui("# x\n", w, h);
+    for (int tab = HOST_TAB_COUNT - 1; tab >= 0; tab--) {
+        /* On a narrow window the strip scrolls with the active tab. */
+        for (int guard = 0; g_ui.tab != tab && guard < HOST_TAB_COUNT; guard++) {
+            int step = tab, near = g_ui.tab;
+            while (!host_ui_tab_rect(&g_ui, step, &r) && step != near)
+                step += step < near ? 1 : -1;
+            click(r);
+        }
+        CHECKF(g_ui.tab == tab, "%dx%d tab %d by mouse", w, h, tab);
+        for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+            const HostSetting *s = host_setting(id);
+            int here = (int)s->tab == tab;
+            CHECKF(host_ui_row_rect(&g_ui, id, &r) == here, "%s only on its tab",
+                   s->key);
+            if (!here) continue;
+            click(r);
+            if (s->type == HOST_TYPE_LIST || s->type == HOST_TYPE_PATH) {
+                CHECK(g_ui.edit_setting == id);
+                host_ui_char_event(&g_ui, 'z');
+                CHECK(host_ui_edit_button_rect(&g_ui, HOST_UI_EDIT_OK, &r));
+                click(r);
+            }
+            CHECKF(g_ui.s[id].source == HOST_UI_SRC_PREFS ||
+                   s->type == HOST_TYPE_INT, "%s changed by mouse", s->key);
+        }
+    }
+    CHECK(strstr(get(), "exe = z\n") && strstr(get(), "mute = true\n"));
+
+    /* Hover: the tab under the pointer, never two things at once. */
+    CHECK(host_ui_tab_rect(&g_ui, 1, &r));
+    host_ui_mouse_move(&g_ui, r.x + 2, r.y + 2);
+    CHECK(g_ui.hover_tab == 1 && g_ui.hover_row == -1);
+    CHECK(host_ui_row_rect(&g_ui, HOST_UI_SET_SCALE, &r));
+    host_ui_mouse_move(&g_ui, r.x + 2, r.y + 2);
+    CHECK(g_ui.hover_tab == -1 && g_ui.hover_row == HOST_UI_SET_SCALE);
+    CHECK(!host_ui_tab_rect(&g_ui, HOST_TAB_COUNT, &r));
+    CHECK(!host_ui_tab_rect(&g_ui, -1, &r));
+}
+
+static const char SAMPLE[] =
+    "# mine\n"
+    "scale = 3\n"
+    "volume = 40\n"
+    "colour = red\n"
+    "mute = on\n"
+    "mute = on\n"
+    "\n"
+    "sound-mode = pc\n"
+    "game_dir = C:\\x\n"
+    "colour = blue\n";
+
+static void sample(void)
+{
+    open_ui(SAMPLE, 640, 350);
+    set(HOST_UI_SET_SCALE, "3", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_MUTE, "on", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_SOUND, "pc", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_GAME_DIR, "C:\\x", HOST_UI_SRC_PREFS);
+}
+
+static int confirm(void)
+{
+    key(HOST_UI_KEY_ENTER);
+    if (g_ui.mode != 2) return 0;
+    key(HOST_UI_KEY_RIGHT);
+    return key(HOST_UI_KEY_ENTER);
+}
+
+static void test_reset_tab(void)
+{
+    sample();
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+
+    /* Cancel is the default button. */
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_ui.mode == 2 && g_ui.confirm_choice == HOST_UI_CONFIRM_CANCEL);
+    CHECK(logged("[UI] reset_confirm"));
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_ui.mode == 0 && logged("[UI] reset_cancelled"));
+    CHECK(strcmp(get(), SAMPLE) == 0 && !host_apply_volume_call.count);
+    CHECK(!g_ui.restart_requested);
+
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(!g_ui.restart_requested);
+    /* Only the audio keys go, with duplicates and other spellings. */
+    CHECK(strcmp(get(), "# mine\nscale = 3\ncolour = red\n\ngame_dir = C:\\x\n"
+                        "colour = blue\n") == 0);
+    CHECK(g_ui.s[HOST_UI_SET_VOLUME].i == 100 &&
+          g_ui.s[HOST_UI_SET_VOLUME].source == HOST_UI_SRC_DEFAULT);
+    CHECK(host_apply_volume_call.count == 1 && host_apply_volume_call.i == 100);
+    CHECK(host_apply_mute_call.count == 1 && host_apply_mute_call.i == 0);
+    CHECK(g_ui.s[HOST_UI_SET_SOUND].i == 0 &&
+          g_ui.s[HOST_UI_SET_SOUND].pending_restart == 1);
+    CHECK(g_ui.s[HOST_UI_SET_SCALE].i == 3);
+    CHECK(strcmp(g_ui.status, "Reset 3 (restart required)") == 0);
+    CHECK(logged("[UI] reset scope=audio changed=3 locked=0 failed=0"));
+
+    /* Nothing left: no dialog, no write. */
+    CHECK(!confirm() && g_ui.mode == 0);
+    CHECK(strstr(g_ui.status, "Already") && !g_ui.status_is_error);
+}
+
+static void test_reset_locked(void)
+{
+    HostUiRect r;
+    sample();
+    set(HOST_UI_SET_VOLUME, "7", HOST_UI_SRC_CLI);
+    set(HOST_UI_SET_MUTE, "on", HOST_UI_SRC_ENV);
+    settings_goto(&g_ui, HOST_UI_SET_SOUND);
+    /* The same by mouse. */
+    CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_RESET_ALL, &r));
+    click(r);
+    CHECK(g_ui.mode == 2);
+    CHECK(host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &r));
+    CHECK(click(r) & HOST_UI_EVENT_CHANGED);
+    CHECK(strcmp(get(), "# mine\nvolume = 40\ncolour = red\nmute = on\nmute = on\n"
+                        "\ncolour = blue\n") == 0);
+    CHECK(g_ui.s[HOST_UI_SET_VOLUME].i == 7 && g_ui.s[HOST_UI_SET_MUTE].i == 1);
+    CHECK(host_ui_setting_locked(&g_ui, HOST_UI_SET_VOLUME));
+    CHECK(!host_apply_volume_call.count && !host_apply_mute_call.count);
+    CHECK(host_apply_scale_call.count == 1 && host_apply_scale_call.i == 0);
+    CHECK(strcmp(g_ui.status, "Reset 3 (restart required); "
+                              "2 fixed by CLI/env kept") == 0);
+    CHECK(logged("[UI] locked id=volume source=cli"));
+    CHECK(logged("[UI] locked id=mute source=env"));
+    CHECK(logged("[UI] reset scope=all changed=3 locked=2 failed=0"));
+
+    /* Only locked settings differ now: say so and leave them alone. */
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    CHECK(!confirm() && g_ui.mode == 0 && g_ui.status_is_error);
+    CHECK(strstr(g_ui.status, "2 fixed by CLI/env"));
+}
+
+static void test_reset_failures(void)
+{
+    /* A default that cannot work, or cannot be applied, is not forced. */
+    sample();
+    host_validate_game_dir_call.fail_reset = 1;
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(strstr(get(), "game_dir = C:\\x\n") && !strstr(get(), "scale"));
+    CHECK(strcmp(g_ui.s[HOST_UI_SET_GAME_DIR].text, "C:\\x") == 0);
+    CHECK(g_ui.s[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_PREFS);
+    CHECK(g_ui.status_is_error &&
+          strcmp(g_ui.status, "Game dir kept: rejected by test") == 0);
+    CHECK(logged("changed=4 locked=0 failed=1"));
+
+    sample();
+    g_ui.host.prefs_path = "";
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    CHECK(!(confirm() & HOST_UI_EVENT_CHANGED) && g_ui.status_is_error);
+    CHECK(g_ui.s[HOST_UI_SET_SCALE].i == 3 && !host_apply_scale_call.count);
+
+    /* A saved value equal to the default needs no restart and no apply. */
+    open_ui("sound = auto\nscale = auto\n", 640, 350);
+    set(HOST_UI_SET_SOUND, "auto", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_SCALE, "auto", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    confirm();
+    CHECK(strcmp(get(), "") == 0 && !host_ui_restart_needed(&g_ui));
+    CHECK(!host_apply_scale_call.count);
+    CHECK(strcmp(g_ui.status, "Reset 2") == 0);
+}
+
+/* The restart prompt is unchanged and separate from the reset one. */
+static void test_restart(void)
+{
+    sample();
+    settings_goto(&g_ui, HOST_UI_ROW_RESTART);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_ui.mode == 2 && logged("[UI] restart_confirm"));
+    key(HOST_UI_KEY_ESCAPE);
+    CHECK(logged("[UI] restart_cancelled") && !g_ui.restart_requested);
+    CHECK(confirm() & HOST_UI_EVENT_RESTART_REQUESTED);
+    CHECK(strcmp(get(), SAMPLE) == 0);
+}
+
+/* Each tab, each dialog and each selection draws something different. */
+static void test_drawing(void)
+{
+    enum { W = 640, H = 350, N = W * H * 3 };
+    static uint8_t a[N], b[N];
+    sample();
+    memset(a, 0x40, N);
+    host_ui_render_rgb(&g_ui, a, W, H);
+    for (int tab = 1; tab < HOST_TAB_COUNT; tab++) {
+        memcpy(b, a, N);
+        key(HOST_UI_KEY_TAB);
+        memset(a, 0x40, N);
+        CHECK(host_ui_render_rgb(&g_ui, a, W, H) == 1);
+        CHECKF(memcmp(a, b, N) != 0, "tab %d looks different", tab);
+    }
+    int modes[2] = { HOST_UI_ROW_RESTART, HOST_UI_ROW_RESET_ALL };
+    for (int i = 0; i < 2; i++) {
+        settings_goto(&g_ui, modes[i]);
+        key(HOST_UI_KEY_ENTER);
+        CHECK(g_ui.mode == 2);
+        memset(i ? b : a, 0x40, N);
+        host_ui_render_rgb(&g_ui, i ? b : a, W, H);
+        key(HOST_UI_KEY_ESCAPE);
+    }
+    CHECK(memcmp(a, b, N) != 0);
+}
+
+int main(void)
+{
+    test_keyboard();
+    test_mouse(640, 350);
+    test_mouse(320, 200);
+    test_mouse(1920, 1080);
+    test_reset_tab();
+    test_reset_locked();
+    test_reset_failures();
+    test_restart();
+    test_drawing();
+    remove(PREFS);
+    return ht_finish("settings_tabs");
+}

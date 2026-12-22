@@ -1,5 +1,6 @@
 /*
- * host_ui.h - host overlay root and the F9 settings page (issues #4, #40).
+ * host_ui.h - host overlay root and the F9 settings page (issues #4, #40,
+ * #41).
  *
  * HostUi owns the page registry (host/host_pages.h) that every overlay shares,
  * plus the settings page itself.  There are no SDL/Win32 dependencies: main.c
@@ -16,71 +17,29 @@
 #include <stddef.h>
 #include <stdint.h>
 #include "host/host_pages.h"
+#include "host/host_settings.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* Every UI-configurable host option (representing the CLI options documented
- * in docs/QOL.md).  Meta options (--help/--version) and launch-context paths
- * (--prefs, --data-dir) are intentionally not settings rows. */
-typedef enum HostUiSettingId {
-    HOST_UI_SET_SCALE = 0,          /* --scale */
-    HOST_UI_SET_FULLSCREEN,         /* --fullscreen / --windowed */
-    HOST_UI_SET_VOLUME,             /* --volume */
-    HOST_UI_SET_MUTE,               /* --mute / --no-mute */
-    HOST_UI_SET_SAVE_BACKUPS,       /* --save-backups / --no-save-backups */
-    HOST_UI_SET_SOUND,              /* --sound */
-    HOST_UI_SET_SUBSTITUTE_RESOURCES, /* --substitute-resources / --no-... */
-    HOST_UI_SET_ENHANCE,            /* --enhance / --no-enhance */
-    HOST_UI_SET_GAME_DIR,           /* --game-dir */
-    HOST_UI_SET_EXE,                /* --exe */
-    HOST_UI_SET_KEYMAP,             /* --keymap */
-    HOST_UI_SET_COUNT
-} HostUiSettingId;
-
-/* Where the current effective value came from (lowest to highest precedence). */
-typedef enum HostUiSource {
-    HOST_UI_SRC_DEFAULT = 0,
-    HOST_UI_SRC_PREFS,
-    HOST_UI_SRC_ENV,
-    HOST_UI_SRC_CLI
-} HostUiSource;
-
-typedef enum HostUiSettingType {
-    HOST_UI_TYPE_ENUM = 0,
-    HOST_UI_TYPE_BOOL,
-    HOST_UI_TYPE_INT,
-    HOST_UI_TYPE_TEXT
-} HostUiSettingType;
-
-typedef struct HostUiSettingDesc {
-    HostUiSettingId id;
-    const char *key;            /* host prefs file key */
-    const char *label;          /* overlay row label */
-    const char *cli;            /* CLI option(s) represented */
-    HostUiSettingType type;
-    int restart_required;       /* 1 = takes effect after Restart game */
-    const char *const *choices; /* enum choice names, NULL terminated */
-    int min, max, step;         /* integer range/step (volume) */
-    const char *help;           /* short description */
-} HostUiSettingDesc;
-
-int host_ui_setting_count(void);
-const HostUiSettingDesc *host_ui_setting_desc(int id);
-
 typedef HwRect HostUiRect;
 
 #define HOST_UI_PAGE_SETTINGS "settings"
 
-/* Layout/action rows after the settings rows. */
-#define HOST_UI_ROW_RESTART HOST_UI_SET_COUNT
-#define HOST_UI_ROW_CLOSE   (HOST_UI_SET_COUNT + 1)
-#define HOST_UI_ROW_COUNT   (HOST_UI_SET_COUNT + 2)
+/* Row ids.  Settings use their HostUiSettingId; every tab lists its own
+ * settings and then these actions. */
+#define HOST_UI_ROW_RESET_TAB HOST_UI_SET_COUNT
+#define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 1)
+#define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 2)
+#define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 3)
+#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 4)
+/* HostUi.selected while the tab strip has the keyboard. */
+#define HOST_UI_ROW_TABS      HOST_UI_ROW_COUNT
 
 /* Confirmation button ids for host_ui_confirm_button_rect(). */
-#define HOST_UI_CONFIRM_CANCEL  0
-#define HOST_UI_CONFIRM_RESTART 1
+#define HOST_UI_CONFIRM_CANCEL 0
+#define HOST_UI_CONFIRM_ACCEPT 1        /* Restart or Reset */
 
 /* Text-edit button ids for host_ui_edit_button_rect(). */
 #define HOST_UI_EDIT_OK     0
@@ -89,14 +48,6 @@ typedef HwRect HostUiRect;
 typedef struct HostUiHost {
     void *user;
     const char *prefs_path;     /* existing host prefs file to update */
-    /* Optional checks before a setting is persisted; return 0 on success and
-     * fill err on failure.  Called with the canonical persisted value text. */
-    int (*validate)(void *user, HostUiSettingId id, const char *text,
-                    char *err, size_t errsz);
-    /* Apply a live (hot-swappable) setting; return 0 on success.  Not called
-     * for restart-required settings. */
-    int (*apply)(void *user, HostUiSettingId id, const char *text,
-                 char *err, size_t errsz);
     void (*opened)(void *user);
     void (*closed)(void *user);
     void (*log)(void *user, const char *line);
@@ -114,14 +65,16 @@ typedef struct HostUi {
     HostUiSettingState s[HOST_UI_SET_COUNT];
     int initialized;
     int mode;                   /* HostUiMode */
-    int selected;               /* 0 .. HOST_UI_ROW_COUNT-1 */
-    int confirm_choice;         /* HOST_UI_CONFIRM_CANCEL/RESTART */
+    int tab;                    /* HostSettingTab */
+    int selected;               /* row id, or HOST_UI_ROW_TABS */
+    int confirm_row;            /* action row being confirmed */
+    int confirm_choice;         /* HOST_UI_CONFIRM_CANCEL/ACCEPT */
     int edit_setting;           /* setting being text-edited */
     char edit_buf[1024];
     size_t edit_len;            /* mirrors field.len */
     HwTextField field;          /* edits edit_buf */
-    int hover_row, hover_button;        /* -1 = none */
-    HwList list;                /* setting rows and their scroll position */
+    int hover_row, hover_button, hover_tab;     /* -1 = none */
+    HwList list;                /* the tab's rows and their scroll position */
     HostPages pages;
     int restart_requested;
     char status[256];
@@ -139,12 +92,11 @@ int host_ui_take_restart_request(HostUi *ui);
 int host_ui_setting_locked(const HostUi *ui, HostUiSettingId id);
 
 /* Canonical persisted text (what gets written to host prefs), display text
- * (what the overlay row shows) and source tag ("CLI", "ENV", "PREFS", "default"). */
+ * (what the overlay row shows). */
 const char *host_ui_setting_persist_text(const HostUi *ui, HostUiSettingId id,
                                          char *buf, size_t bufsz);
 const char *host_ui_setting_value_text(const HostUi *ui, HostUiSettingId id,
                                        char *buf, size_t bufsz);
-const char *host_ui_source_name(HostUiSource src);
 
 /* Registry shared by all overlays; other pages register here after
  * host_ui_init().  NULL before that. */
@@ -165,7 +117,9 @@ int host_ui_mouse_wheel(HostUi *ui, int x, int y, int notches);
 void host_ui_set_client_size(HostUi *ui, int w, int h);
 
 /* Client px rects of the drawn controls, for tests and scripted input.  Return
- * 0 for an unknown control or a row that is scrolled out of view. */
+ * 0 for an unknown control, a row that is on another tab or scrolled out of
+ * view, or a tab that is off the strip. */
+int host_ui_tab_rect(const HostUi *ui, int tab, HostUiRect *out);
 int host_ui_row_rect(const HostUi *ui, int row, HostUiRect *out);
 int host_ui_confirm_button_rect(const HostUi *ui, int which, HostUiRect *out);
 int host_ui_edit_button_rect(const HostUi *ui, int which, HostUiRect *out);
@@ -173,16 +127,6 @@ int host_ui_edit_button_rect(const HostUi *ui, int which, HostUiRect *out);
 /* Composite the open pages over a top-down RGB24 client image and set the
  * client size to w x h.  Returns 1 when drawn; 0 leaves rgb untouched. */
 int host_ui_render_rgb(HostUi *ui, uint8_t *rgb, int w, int h);
-
-/* Update one `key = value` entry in the host prefs file, preserving comments,
- * blank lines, unrelated keys and all other lines.  Replaces active duplicate
- * occurrences (first occurrence position wins) or appends a new line.  Never
- * touches SIMEARTH.CFG or the game directory (the caller supplies the path).
- * Returns 0 on success, -1 with a message in err on failure. */
-int host_prefs_update_file(const char *path, const char *key, const char *value,
-                           char *err, size_t errsz);
-int host_prefs_remove_key(const char *path, const char *key,
-                          char *err, size_t errsz);
 
 /* Headless test backend: drives the same state machine/renderer with synthetic
  * events and an in-memory RGB frame (no window/SDL/Win32 dependency). */

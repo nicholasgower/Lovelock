@@ -324,8 +324,10 @@ def main() -> int:
     shutil.rmtree(root, ignore_errors=True)
     if args.capture:
         GOLDEN.parent.mkdir(exist_ok=True)
-        GOLDEN.write_text(json.dumps(results, indent=1, ensure_ascii=True) + "\n",
-                          encoding="ascii", newline="\n")
+        # One case per line, so a diff names what changed.
+        rows = ",\n".join(f"{json.dumps(k)}: {json.dumps(v)}"
+                          for k, v in results.items())
+        GOLDEN.write_text(f"{{\n{rows}\n}}\n", encoding="ascii", newline="\n")
         print(f"captured {len(results)} cases to {GOLDEN.relative_to(ROOT)}")
         return 0
     golden = json.loads(GOLDEN.read_text(encoding="ascii"))

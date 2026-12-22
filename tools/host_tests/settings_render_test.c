@@ -4,9 +4,11 @@
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_settings.c
  */
 #include "host_test.h"
 #include "recomp/host_ui.h"
+#include "settings_stubs.h"
 
 /* Native 1x, small modes, window scales 1x-3x, uneven and fullscreen clients,
  * the largest virtual canvas, 4K, and a tiny window that has to scroll. */
@@ -109,9 +111,7 @@ static void test_hits(int i)
     host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
     for (int row = 0; row < HOST_UI_ROW_COUNT; row++) {
         /* Keyboard navigation brings any row into view. */
-        host_ui_key_event(&g_ui, HOST_UI_KEY_HOME);
-        for (int k = 0; k < row; k++) host_ui_key_event(&g_ui, HOST_UI_KEY_DOWN);
-        CHECK(g_ui.selected == row);
+        CHECK(settings_goto(&g_ui, row));
         int seen = host_ui_row_rect(&g_ui, row, &r);
         CHECKF(seen && inside(r, i), "%dx%d row %d visible", g_size[i].w,
                g_size[i].h, row);
@@ -124,7 +124,7 @@ static void test_hits(int i)
     }
 
     /* Left third steps an enum back, the rest forward (row 0 is Scale). */
-    host_ui_key_event(&g_ui, HOST_UI_KEY_HOME);
+    CHECK(settings_goto(&g_ui, HOST_UI_SET_SCALE));
     CHECK(host_ui_row_rect(&g_ui, HOST_UI_SET_SCALE, &r) == 1);
     host_ui_mouse_button(&g_ui, r.x + r.w - 2, r.y + 1, 0, 1);
     CHECK(g_ui.s[HOST_UI_SET_SCALE].i == 1);
@@ -142,7 +142,7 @@ static void test_hits(int i)
     host_ui_key_event(&g_ui, HOST_UI_KEY_ENTER);
     HostUiRect a, b;
     CHECK(host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_CANCEL, &a));
-    CHECK(host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_RESTART, &b));
+    CHECK(host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &b));
     CHECK(inside(a, i) && inside(b, i) && a.x + a.w <= b.x);
     host_ui_mouse_button(&g_ui, a.x + a.w, a.y, 0, 1);          /* just off */
     CHECK(g_ui.mode == 2);
@@ -174,8 +174,15 @@ static void test_scrolling(void)
     for (int i = 0; i < tiny; i++) {
         start(i, "none.ini");
         host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
-        for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
-            CHECK(host_ui_row_rect(&g_ui, row, &r) == 1);
+        for (int tab = 0; tab < HOST_TAB_COUNT; tab++) {
+            CHECK(host_ui_tab_rect(&g_ui, tab, &r) == 1 && inside(r, i));
+            for (int row = 0; row < HOST_UI_ROW_COUNT; row++) {
+                const HostSetting *s = host_setting(row);
+                CHECK(host_ui_row_rect(&g_ui, row, &r) ==
+                      (!s || (int)s->tab == tab));
+            }
+            host_ui_key_event(&g_ui, HOST_UI_KEY_TAB);
+        }
     }
 }
 
