@@ -41,7 +41,8 @@ struct SaveTxn {
 static SaveTxn *g_active;
 
 /* ---- test-only fault injection -----------------------------------------
- * SIMEARTH_SAVE_FAULT = temp | short:N | full:N | kill:N | flush | publish */
+ * SIMEARTH_SAVE_FAULT = temp | short:N | full:N | kill:N | flush | publish;
+ * save_backup.c adds backup | backup-kill */
 
 static int fault_is(const char *kind, size_t *limit)
 {

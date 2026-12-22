@@ -17,6 +17,7 @@
 #include "file_dialog.h"
 #include "host/guest_wheel.h"
 #include "host/host_path.h"
+#include "host/save_backup.h"
 #include "host/save_paths.h"
 #include "host/save_txn.h"
 #include "pit_timer.h"
@@ -1386,16 +1387,6 @@ static int ascii_ieq(const char *a, const char *b)
     return *a == *b;
 }
 
-static int save_backups_enabled(void)
-{
-    const char *s = getenv("SIMEARTH_SAVE_BACKUPS");
-    if (!s || !*s) return 1;
-    if (ascii_ieq(s, "0") || ascii_ieq(s, "false") ||
-        ascii_ieq(s, "no") || ascii_ieq(s, "off"))
-        return 0;
-    return 1;
-}
-
 static const char *path_basename(const char *path)
 {
     const char *base = path;
@@ -1429,32 +1420,6 @@ static int parent_dir_exists(const char *path)
     char dir[HOST_PATH_MAX];
     return host_path_dir(path, dir, sizeof dir) &&
            host_path_kind(dir) == HOST_PATH_DIR;
-}
-
-static int mkdir_one(const char *dir)
-{
-#ifdef _WIN32
-    return _mkdir(dir) == 0;
-#else
-    return mkdir(dir, 0777) == 0;
-#endif
-}
-
-static void mkdir_p(const char *dir)
-{
-    char tmp[600];
-    snprintf(tmp, sizeof tmp, "%s", dir);
-    for (char *p = tmp + 1; *p; p++) {
-        if (*p != '/' && *p != '\\') continue;
-        char save = *p;
-        *p = 0;
-        size_t len = strlen(tmp);
-        if (len > 0 && !(len == 2 && tmp[1] == ':'))
-            (void)mkdir_one(tmp);
-        *p = save;
-    }
-    if (tmp[0] && !(tmp[1] == ':' && !tmp[2]))
-        (void)mkdir_one(tmp);
 }
 
 /* ---- optional IA resource substitution --------------------------------
@@ -1914,86 +1879,20 @@ static void cwd_write_candidates(const char *name, char *primary,
     if (safe_rel) snprintf(primary, primary_n, "%s", norm);
 }
 
-static void backup_timestamp(char *out, size_t n)
-{
-    time_t t = time(NULL);
-    struct tm tmv;
-    struct tm *lt = localtime(&t);
-    if (lt) tmv = *lt;
-    else memset(&tmv, 0, sizeof tmv);
-    char stamp[32];
-    strftime(stamp, sizeof stamp, "%Y%m%d-%H%M%S", &tmv);
-    unsigned ms = (unsigned)((host_us() / 1000ULL) % 1000ULL);
-    snprintf(out, n, "%s-%03u", stamp, ms);
-}
-
-static void backup_stem(const char *src, char *out, size_t n)
-{
-    const char *base = path_basename(src);
-    const char *dot = strrchr(base, '.');
-    size_t len = dot ? (size_t)(dot - base) : strlen(base);
-    size_t j = 0;
-    for (size_t i = 0; i < len && j + 1 < n && j < 64; i++) {
-        unsigned char c = (unsigned char)base[i];
-        out[j++] = (isalnum(c) || c == '-' || c == '_' || c == '.') ?
-                   (char)c : '_';
-    }
-    if (j == 0 && n > 1) out[j++] = 's';
-    out[j] = 0;
-}
-
+/* Host QOL feature: keep the bytes of a .pla save that is about to be replaced
+ * (host/save_backup.h).  It never changes what the guest sees; a failure is only
+ * logged and the save goes on. */
 static void backup_pla_file(const char *src)
 {
-    FILE *in = host_fopen(src, "rb");
-    if (!in) {
-        fprintf(stderr, "[DOS] backup warning: cannot read '%s' (%s); "
-                "guest save continues\n", src, strerror(errno));
-        return;
-    }
-    const char *env_dir = getenv("SIMEARTH_BACKUP_DIR");
-    const char *dir = (env_dir && *env_dir) ? env_dir : "work/backups";
-    mkdir_p(dir);
-
-    char stem[80];
-    backup_stem(src, stem, sizeof stem);
-    char stamp[32];
-    backup_timestamp(stamp, sizeof stamp);
-    char dest[800];
-    FILE *out = NULL;
-    for (unsigned seq = 1; seq <= 9999; seq++) {
-        snprintf(dest, sizeof dest, "%s/%s_%s-%03u.pla",
-                 dir, stem, stamp, seq);
-        if (file_exists_regular(dest)) continue;
-        out = host_fopen(dest, "wb");
-        if (out) break;
-    }
-    if (!out) {
-        fprintf(stderr, "[DOS] backup warning: cannot create backup for '%s' "
-                "in '%s' (%s); guest save continues\n",
-                src, dir, strerror(errno));
-        fclose(in);
-        return;
-    }
-
-    unsigned char buf[65536];
-    size_t got;
-    unsigned long long total = 0;
-    int ok = 1;
-    while ((got = fread(buf, 1, sizeof buf, in)) > 0) {
-        if (fwrite(buf, 1, got, out) != got) { ok = 0; break; }
-        total += got;
-    }
-    if (ferror(in)) ok = 0;
-    if (fclose(out) != 0) ok = 0;
-    fclose(in);
-    if (!ok) {
-        remove(dest);
-        fprintf(stderr, "[DOS] backup warning: failed copying '%s' "
-                "(guest save continues)\n", src);
+    SaveBackupRecord rec;
+    char err[HOST_PATH_MAX + 300];
+    if (!save_backup_make(src, g_game_dir, &rec, err, sizeof err)) {
+        fprintf(stderr, "[DOS] backup warning: '%s': %s; guest save continues\n",
+                src, err);
         return;
     }
     fprintf(stderr, "[DOS] backup '%s' -> '%s' (%llu bytes)\n",
-            src, dest, total);
+            src, rec.path, (unsigned long long)rec.size);
 }
 
 /* Called before a guest write-intent open or create.  `is_create` means the
@@ -2001,7 +1900,7 @@ static void backup_pla_file(const char *src)
  * existing-file open with write access (3Dh AL&3 != 0). */
 static void maybe_backup_pla_before_open(const char *name, int is_create)
 {
-    if (!save_backups_enabled()) return;
+    if (!save_backup_enabled()) return;
     {
         int map_kind = 0;
         char mapped[HOST_PATH_MAX];
@@ -2282,7 +2181,7 @@ static int fh_close(int h)
 
 static void backup_if_enabled(const char *dest)
 {
-    if (save_backups_enabled() && has_pla_extension(dest)) backup_pla_file(dest);
+    if (save_backup_enabled() && has_pla_extension(dest)) backup_pla_file(dest);
 }
 
 /* Route a guest create or write-intent open of a planet save through an

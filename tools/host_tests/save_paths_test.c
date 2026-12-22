@@ -1,8 +1,8 @@
 /*
- * save_paths_test.c - host paths, where saves may go, names.
+ * save_paths_test.c - host paths, where saves may go, names and backups.
  *
  * host-test-sources: src/recomp/host/host_path.c src/recomp/host/save_paths.c
- * host-test-sources: src/recomp/host/save_txn.c
+ * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_txn.c
  * host-test-sources: src/recomp/host/export_file.c src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/host_text.c
  */
@@ -13,6 +13,7 @@
 #include "recomp/host/export_file.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/pla_file.h"
+#include "recomp/host/save_backup.h"
 #include "recomp/host/save_paths.h"
 #include "recomp/host/save_txn.h"
 #include <errno.h>
@@ -102,6 +103,19 @@ static Listing list(const char *dir)
     Listing l = { 0, 0, "" };
     (void)host_list_dir(dir, on_name, &l);
     return l;
+}
+
+static int remove_name(void *user, const char *name)
+{
+    char path[HOST_PATH_MAX];
+    snprintf(path, sizeof path, "%s/%s", (const char *)user, name);
+    (void)host_remove(path);
+    return 0;
+}
+
+static void empty_dir(const char *dir)
+{
+    (void)host_list_dir(dir, remove_name, (void *)dir);
 }
 
 /* ---- host_path ---------------------------------------------------------- */
@@ -344,12 +358,142 @@ static void test_name_rules(void)
           save_temp_name_pid(out) == save_current_pid());
 }
 
-int main(void)
+/* ---- saves and backups -------------------------------------------------- */
+
+static uint8_t g_old[PLA_FILE_SIZE], g_new[PLA_FILE_SIZE];
+
+static void on_replace(const char *dest)
 {
+    CHECKF(save_backup_make(dest, "game", NULL, g_err, sizeof g_err), "%.200s", g_err);
+}
+
+static void save_over(const char *path)
+{
+    SaveTxn *t = save_txn_begin(path, 1, on_replace);
+    CHECKF(t != NULL, "cannot start a save to %s", path);
+    if (!t) return;
+    CHECK(save_txn_write(t, g_new, sizeof g_new) == (long)sizeof g_new);
+    CHECK(save_txn_end(t) == SAVE_TXN_PUBLISHED);
+    CHECK(same_file(path, g_new, sizeof g_new));
+}
+
+static void test_saves(void)
+{
+    memset(g_old, 1, sizeof g_old);
+    memset(g_new, 2, sizeof g_new);
+    memcpy(g_old + 0x41, "CITYMCRP", 8);
+    memcpy(g_new + 0x41, "CITYMCRP", 8);
+    set_env("SIMEARTH_BACKUP_DIR", "kept/" UNICODE_DIR);
+#ifdef _WIN32
+    {   /* _putenv_s would read this as the system code page. */
+        wchar_t w[200];
+        CHECK(host_text_wide("kept/" UNICODE_DIR, w, 200) &&
+              _wputenv_s(L"SIMEARTH_BACKUP_DIR", w) == 0);
+    }
+#endif
+    CHECK(write_file(UNICODE_FILE, g_old, sizeof g_old));
+    save_over(UNICODE_FILE);
+    Listing l = list("kept/" UNICODE_DIR);
+    CHECK(l.count == 1 && strncmp(l.last, "__", 2) == 0);
+    char path[HOST_PATH_MAX], name[256];
+    snprintf(path, sizeof path, "kept/%s/%s", UNICODE_DIR, l.last);
+    CHECK(same_file(path, g_old, sizeof g_old));
+    empty_dir("kept/" UNICODE_DIR);
+
+    /* The longest name the disk takes leaves no room for a suffix. */
+    memset(name, 'L', 251);
+    strcpy(name + 251, ".pla");
+    snprintf(path, sizeof path, "saves/%s", name);
+    CHECK(write_file(path, g_old, sizeof g_old));
+    save_over(path);
+    CHECK(list("saves").count == 1 && host_remove(path));
+    CHECK(list("kept/" UNICODE_DIR).count == 1);
+    empty_dir("kept/" UNICODE_DIR);
+    set_env("SIMEARTH_BACKUP_DIR", NULL);
+}
+
+static void test_backups(const char *self)
+{
+    static SaveBackupRecord rec, again;
+    char want[HOST_PATH_MAX];
+    set_env("SIMEARTH_BACKUP_DIR", "kept");
+    CHECK(write_file("saves/w.pla", g_old, sizeof g_old));
+    CHECK(save_backup_make("saves/w.pla", "game", &rec, g_err, sizeof g_err));
+    CHECK(host_path_abs("saves/w.pla", want, sizeof want) &&
+          strcmp(rec.origin, want) == 0);
+    CHECK(rec.size == sizeof g_old && rec.time_utc > 1700000000);
+    CHECK(strncmp(rec.path, "kept/w_2", 8) == 0 &&
+          strlen(rec.path) == strlen("kept/w_YYYYMMDD-HHMMSS-mmm-001.pla"));
+    CHECK(same_file(rec.path, g_old, sizeof g_old));
+    CHECK(same_file("saves/w.pla", g_old, sizeof g_old));
+    /* Many in a row never overwrite each other. */
+    for (int i = 0; i < 20; i++) {
+        CHECK(save_backup_make("saves/w.pla", "game", &again, g_err, sizeof g_err));
+        CHECK(strcmp(again.path, rec.path) != 0);
+    }
+    int files = list("kept").count, temps = list("kept").temps;
+    CHECK(files == 21 + 1 && temps == 0);       /* and one folder */
+
+    /* A copy that fails leaves nothing. */
+    set_env("SIMEARTH_SAVE_FAULT", "backup");
+    g_err[0] = 0;
+    CHECK(!save_backup_make("saves/w.pla", "game", &again, g_err, sizeof g_err));
+    CHECK(g_err[0] && list("kept").count == files);
+    set_env("SIMEARTH_SAVE_FAULT", NULL);
+    CHECK(!save_backup_make("saves/none.pla", "game", NULL, g_err, sizeof g_err));
+    CHECK(list("kept").count == files);
+
+    /* A copy cut off by a crash never has a backup's name, and the next backup
+     * clears it away. */
+    set_env("SIMEARTH_SAVE_FAULT", "backup-kill");
+#ifdef _WIN32
+    int rc = (int)_spawnl(_P_WAIT, self, "save_paths_test", "backup", NULL);
+#else
+    int rc = -1;
+    pid_t pid = fork();
+    if (pid == 0) { execl(self, self, "backup", (char *)NULL); _exit(1); }
+    if (pid > 0 && waitpid(pid, &rc, 0) == pid) rc = WEXITSTATUS(rc);
+#endif
+    set_env("SIMEARTH_SAVE_FAULT", NULL);
+    CHECKF(rc == 9, "child ended with %d", rc);
+    CHECK(list("kept").count == files + 1 && list("kept").temps == 1);
+    CHECK(save_backup_make("saves/w.pla", "game", NULL, g_err, sizeof g_err));
+    CHECK(list("kept").count == files + 1 && list("kept").temps == 0);
+
+    /* Never in the game folder, not even through a link. */
+    static const char *const bad[] = { "game", "game/b", "link", "link/b/c" };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+        set_env("SIMEARTH_BACKUP_DIR", bad[i]);
+        CHECKF(!save_backup_make("saves/w.pla", "game", NULL, g_err, sizeof g_err),
+               "backup allowed in %s", bad[i]);
+        CHECK(strstr(g_err, "game folder") != NULL);
+    }
+    CHECK(list("game").count == 1 && list("game/sub").count == 0);
+    set_env("SIMEARTH_BACKUP_DIR", NULL);
+
+    static const struct { const char *v; int on; } c[] = {
+        { NULL, 1 }, { "", 1 }, { "1", 1 }, { "yes", 1 }, { "nonsense", 1 },
+        { "0", 0 }, { "OFF", 0 }, { "no", 0 }, { "False", 0 },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++) {
+        set_env("SIMEARTH_SAVE_BACKUPS", c[i].v);
+        CHECKF(save_backup_enabled() == c[i].on, "%s", c[i].v ? c[i].v : "unset");
+    }
+    set_env("SIMEARTH_SAVE_BACKUPS", NULL);
+}
+
+int main(int argc, char **argv)
+{
+    char self[HOST_PATH_MAX];
+    if (argc > 1)       /* the child that dies half way */
+        return save_backup_make("saves/w.pla", "game", NULL, g_err, sizeof g_err);
+    CHECK(host_path_abs(argv[0], self, sizeof self));
     test_names();
     test_unicode_and_long();
     test_where();
     test_name_rules();
+    test_saves();
+    test_backups(self);
     unlink_dir("link");         /* before anyone empties this folder */
     return ht_finish("save_paths");
 }
