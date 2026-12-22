@@ -155,6 +155,8 @@ recomputed from them whenever the window is laid out.
 
 ## 4. Scrolling text
 
+For how text is drawn and measured, see [GUEST_TEXT.md](GUEST_TEXT.md).
+
 Pane text is a run of NUL-terminated lines ended by an empty line.  Line height
 is the byte at `DGROUP:7FD4` (14 in Mode E).
 

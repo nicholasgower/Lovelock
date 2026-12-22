@@ -47,7 +47,8 @@ overlay use (default) nothing is drawn or logged.
 --keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
                         and prefs keymap; see "Keyboard layout and remapping")
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
-                        guest-trace, mute-focus, or none; env SIMEARTH_ENHANCE
+                        guest-trace, mute-focus, menu-es, or none;
+                        env SIMEARTH_ENHANCE
 --no-enhance            disable all enhancements (overrides env/prefs)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
