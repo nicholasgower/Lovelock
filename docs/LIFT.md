@@ -32,11 +32,8 @@ The driver needs `py -3.14` (capstone/unicorn) and the pcrecomp checkout
   generated source compiles with the `recomp_*.c` glob.  The catalog is
   validated before any generated output is written; invalid/stale entries fail
   the lift with clear errors (override the catalog with `--catalog PATH`).
-- Current stats (`analysis/lift_report.txt`): overlays parsed: 29 (from 30
-  descriptor slots), thunks: 78; lifted functions: 1,254 resident + 311
-  overlay = 1,565 (21 chunks); symbol metadata: 193 symbols (114 functions + 79
-  data) in 11 modules; 3 unresolved dynamic stubs (2 far + 1 near); 0 lift errors.
-  This includes the Sound Mode C/T ISRs, the Windows -> Globe callback /
+- Current stats are in `analysis/lift_report.txt` and summarized in
+  [STATUS.md](STATUS.md#current-numbers).  The lift includes the Sound Mode C/T ISRs, the Windows -> Globe callback /
   jump-table seeds (`2812B`, `27DA7`, `0E086`, plus `0E1B5` via closure), the
   longer-simulation seed `03F10`, the disaster-palette seed `238F4`, and the
   map/edit tail-jump fix below.
@@ -165,7 +162,7 @@ The generated dispatcher records any indirect/far target it cannot resolve
 into `work/dispatch_misses.txt` as `<overlay_index_or_-1> <linear_address>`.
 The promoted entries needed for the boot/UI/scenario paths are stored in
 tracked `analysis/lift_misses.txt`; the driver merges that file with the local
-runtime miss log so a fresh clone reproduces the full 1,565-function lift
+runtime miss log so a fresh clone reproduces the full lift
 without needing `work/`.  The tracked seeds include `5 2C8A0`, the GLOBE
 `ovl05_2C6A9` fallthrough tail (`lcall 1692:01E8; dec ss:[7FCC]; pop bp;
 retf`) that rapid Globe-window scrolling reached; its miss skipped the

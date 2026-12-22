@@ -18,7 +18,7 @@ sequential).  The multi-run `save_as_edges`, `snapshot_edges` (7 subruns),
 `write_error_paths`, `model_views`, `graph_views`, `tool_palettes`,
 `climate_layers` and `planets` scenarios also run their subruns in parallel
 when `--jobs > 1`, as do `map_paint` (5 subruns) and `air_sample` subruns.
-On the 16-core/24-thread host all **36 scenarios** pass in **~100 s** with
+On the 16-core/24-thread host the full suite passes in about 100 s with
 `--jobs 8` (the original 15-scenario suite took 337 s at `--jobs 1`;
 `window_globe` adds the real Globe open/animate/close path, `int09_async`
 covers loop-back-edge keyboard IRQ delivery, `help_wheel` covers host
@@ -59,9 +59,7 @@ top status line (y >= 60) to avoid false animation diffs.
 ## Lift seeds promoted for UI/input paths
 
 All observed dispatch misses from these flows are in the tracked seed list
-`analysis/lift_misses.txt`; `analysis/lift_report.txt` currently reports
-**1,565 lifted functions** (1,254 resident + 311 overlay), 21 chunks, 78
-overridden overlay thunks, 0 lift errors and 3 unresolved dynamic far stubs.
+`analysis/lift_misses.txt`; `analysis/lift_report.txt` has the current lift stats.
 The driver now also promotes near conditional-branch/loop tail targets and
 embedded jump-table switch arms that fall outside a function's linear slice
 to forced entries, and `2812B`/`27DA7` (MBF conversion callbacks invoked via
@@ -125,7 +123,8 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **36 scenarios, 0 failures** (~100 s with `--jobs 8`).  Every scenario checks the boot
+The full suite passes with 0 failures (scenario count:
+[STATUS.md](STATUS.md#current-numbers)).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -299,7 +298,7 @@ Added `model_views`, `window_views`, `history_graph`, `graph_views`,
 `long_simulation`, then `energy_controls`, `climate_layers`, `map_paint` and
 `air_sample` (and later `uncapped_long_run`, `globe_scroll`, `help_wheel`,
 `window_drag`) to
-`tools/playtest.py` (36 scenarios total including `window_globe` and
+`tools/playtest.py` (which also has `window_globe` and
 `int09_async`), extending `write_error_paths`, `snapshot_edges` and
 `long_simulation`.  Each new/updated scenario was run at
 least twice via `--only ...` and in the full suite with 0 failures.  New

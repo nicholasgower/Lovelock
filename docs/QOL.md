@@ -359,7 +359,8 @@ restore the original outline.
 
 The guest's modal drag loop `fn_1D564` still runs, so its position snapping,
 screen limits, z-order and the single `fn_1BE62` commit on release are
-unchanged.  The host only replaces what is drawn while the button is down:
+unchanged.  (A `fn_1BE62` move anchors at left/top; pass the unchanged
+right/bottom.)  The host only replaces what is drawn while the button is down:
 
 1. On entry it copies the window's pixels, then has the guest repaint the
    desktop and the windows behind it (the same clip/redraw calls the guest
@@ -556,7 +557,7 @@ drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 874 checks (including keymap, SMC,
+on both builds; `run_runtime_selftest.py` (including keymap, SMC,
 tail-trampoline, Help mouse-wheel scrolling, optional enhancement
 hook/override and crash report formatting/action/recursion checks);
 `crash_report_test.py` 12/12 headless

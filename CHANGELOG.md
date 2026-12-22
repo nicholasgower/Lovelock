@@ -9,6 +9,10 @@
   items, input, dialogs, guest-function overrides and calls, opt-in
   enhancements and playtests.  Also corrects stale polling, stub-count,
   override and Speed menu descriptions in the existing docs.
+- **Docs checks:** `tools/check_docs.py` now also fails on broken Markdown
+  links and on guest functions named in host code but missing from the catalog.
+  Lift, catalog and playtest counts are kept in one table in `docs/STATUS.md`,
+  and `AGENTS.md` links to topic docs instead of repeating status history.
 - **Live window dragging (`docs/QOL.md`):** dragging an in-game window by its
   title bar now moves the whole rendered window with the pointer, and
   repaints what it uncovers, instead of XORing an outline.  The guest's own

@@ -26,7 +26,7 @@ Validate the catalog against a fresh lift with:
 py -3.14 tools/lift_simearth.py
 py -3.14 tools/check_symbols.py
 py -3.14 tools/check_symbols.py --selftest   # game-free positive/negative drift cases
-py -3.14 tools/check_docs.py                 # current-state docs/test-count drift checks (+ --selftest)
+py -3.14 tools/check_docs.py                 # docs drift checks (+ --selftest)
 ```
 
 `analysis/semantic_symbols.toml` is hand-curated.  The older auto-generated
@@ -447,7 +447,7 @@ report; details in [MENU_SPEED.md](MENU_SPEED.md)).
 civilization update functions), exact scenario-arm-to-scenario mapping, and
 much of the in-memory planet/UI state layout are not yet mapped.  The save
 parameter block and load-time mirrors are covered in section 2.11.
-SIM.OVL/MAP.OVL/GLOBE.OVL contain 311 lifted overlay functions; only verified
+Most overlay functions are uncurated; only verified
 entry points above are curated.  Candidate follow-up after a deterministic
 seeded New-Planet scenario is available: trace one simulation tick and
 document the call tree and state globals in `docs/GUEST_ABI.md`.
@@ -525,10 +525,7 @@ sea-level formula, history buffer mapping, scenario clock, OMEGA energy and
 status/history counters are validated by `tools/save_format.py` and
 `tools/check_symbols.py`; individual parameter units, chunks 25/47, header
 opaque bytes and several flag/counter identities remain explicitly unclassified.
-Current curated catalog: 114 functions (70 resident + 44 overlay), 79 data/
-global entries, 22 host hook points across 11 modules (193 emitted symbols);
-`tools/check_symbols.py` reports 225 save-format contract checks, 204 docs IDs/
-evidence checks and 24 selftest cases.
+Current catalog counts are in [STATUS.md](STATUS.md#current-numbers).
 
 ## 3. Host hook points (safe extension boundaries)
 
@@ -635,8 +632,8 @@ Catalog `[[open_questions]]` entries mirror these:
 6. **Opt-in hook layer / pilot enhancements (implemented) / drift checks:** 
    `src/recomp/enhancements.c/.h` and `docs/ENHANCEMENTS.md` implement the
    default-off typed hook layer plus `guest-trace` and `mute-focus` pilot
-   features; `tools/check_docs.py` adds current-state docs/test-count drift
-   checks with `--selftest`; deeper catalog/serializer layouts remain.
+   features; `tools/check_docs.py` adds docs drift checks with
+   `--selftest`; deeper catalog/serializer layouts remain.
 
 ## 6. Catalog coverage snapshot
 
@@ -651,6 +648,6 @@ geometry, map-layer selector, sea-level derivation and land count, PRNG state,
 scenario clock/ID/random flag/OMEGA energy, history buffer/category mapping and
 series counters, status counters and simulation timer/scenario/event update
 arms.  It deliberately leaves speculative blanket naming of the remaining
-~1,438 lifted functions (especially GLOBE.OVL and most SIM.OVL/MAP.OVL
+lifted functions (especially GLOBE.OVL and most SIM.OVL/MAP.OVL
 internals) and the explicitly open save field meanings to evidence-driven
 follow-up.

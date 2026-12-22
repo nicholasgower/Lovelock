@@ -4,11 +4,29 @@ Date: 2026-12-18.  Supersedes the earlier post-merge investigation notes; the
 old BDA shift-flag / click investigation is historical (DOSBox comparison
 showed the "no-op" left controls are expected on the no-game screen).
 
+## Current numbers
+
+This table is the one place to keep these numbers current.  `tools/check_docs.py`
+compares every row with its source, so update it when the check asks you to and
+link here from other documents.
+
+| Item | Value | Source |
+|---|---|---|
+| Lifted functions | 1,565 (1,254 resident + 311 overlay) | `analysis/lift_report.txt` |
+| Generated chunks | 21 | `analysis/lift_report.txt` |
+| Overlay thunks | 78 | `analysis/lift_report.txt` |
+| Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
+| Catalog functions | 114 (70 resident + 44 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 79 | `analysis/semantic_symbols.toml` |
+| Host hook points | 22 | `analysis/semantic_symbols.toml` |
+| Catalog modules | 11 | `analysis/semantic_symbols.toml` |
+| Playtest scenarios | 36 | `tools/playtest.py` |
+| Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
+
 ## Delivered and verified
 
-- **Lift:** 1,565 lifted functions (1,254 resident + 311 overlay), 21 chunks,
-  78 overlay thunks overridden, 0 lift errors, 3 unresolved dynamic far stubs
-  (never hit on tested paths).  Seed list in `analysis/lift_misses.txt`
+- **Lift:** all code lifts with 0 errors, and the unresolved stubs are never
+  hit on tested paths.  Seed list in `analysis/lift_misses.txt`
   (includes `26212`/`2444:1DD2` from Save As OVERWRITE No,
   `2812B`/`27DA7`/`0E086` from Windows -> Globe, `03F10`/`03D4:01D0` from
   longer simulation ticks, and `238F4`/`237D:0124` from the disaster tool
@@ -37,8 +55,8 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (36-scenario parallel playtest suite, all passing in
-  ~100 s with 8 workers):**
+- **UI / gameplay flows (parallel playtest suite, all passing in ~100 s with
+  8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
   Planet, Save As (`alt.pla`), Save As Cancel/OVERWRITE No/Yes (`save_as_edges`),
@@ -181,7 +199,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `mute-focus` (`saved=0/1`) and `guest-trace` (`qol`).  WSLg Xwayland has no
   WM/X input focus (synthetic FocusIn/FocusOut) and F11/`--fullscreen` drops
   the X connection, which is a WSLg/SDL no-WM limitation covered on Windows.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (36 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py`,
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
@@ -189,9 +207,8 @@ showed the "no-op" left controls are expected on the no-game screen).
   `audio_test.py` (19 live + 88 offline), `mode_test.py`,
   `run_video_selftest.py` (204 checks), `test_lift_tables.py`,
   `enhancements_test.py` (17 cases), `check_symbols.py` (after lift;
-  `--selftest` 24 game-free drift cases; 225 save-contract checks and 204
-  docs id/evidence checks), `check_docs.py` (current-state
-  docs/test-count drift checks + `--selftest`), `save_format.py` (100 table records/40,987 bytes selftest); it also checks chunk 63..83 mirror
+  `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
+  link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
   `run_runtime_selftest.py` (874 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
@@ -262,8 +279,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   apart from cursor/year-digit overlays and the one-row dosbox-automation
   Staging text baseline, and is gated at 98%).
 - Phase 6.1 remaining work: semantic catalog is a curated high-value subset
-  (114 of 1,565 lifted functions + 79 data/global entries + 22 host hooks in 11
-  modules); save/load/snapshot functions, `.pla` header/table anchors, planet
+  (see [Current numbers](#current-numbers)); save/load/snapshot functions, `.pla` header/table anchors, planet
   parameter block (`3B2D:FF97`), chunks 63..83 mirror transforms, 128x64
   primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16 map-layer
   mapping, sea-level derivation (chunks 38/31/27/39/40) with displayed copy,
@@ -279,8 +295,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   in `tools/check_symbols.py` + `--selftest` are in place; the opt-in
   `enhancements.c/.h` hook layer and two pilot off-by-default enhancements
   (`guest-trace`, `mute-focus`; `docs/ENHANCEMENTS.md`) are implemented and
-  tested.  `tools/check_docs.py` adds lightweight current-state docs/test-count
-  drift checks with `--selftest` negative cases; deeper save/planet layouts
+  tested.  `tools/check_docs.py` adds docs drift checks with `--selftest` negative cases; deeper save/planet layouts
   remain.  Enhancement guest hooks observe entry only (no generated exit
   wrappers); `audio.pcm` hooks are wired into `audio_fill` through an opt-in
   `audio_set_pcm_hook` bridge (default off byte-identical).  Linux WSLg
