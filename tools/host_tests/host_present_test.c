@@ -405,5 +405,5 @@ int main(int argc, char **argv)
     test_sizes();
     test_filters();
     test_crt_look();
-    return ht_finish("host_present_test");
+    return ht_finish("host_present");
 }
