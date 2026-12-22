@@ -278,7 +278,7 @@ before they existed, and none of them changes saves, screenshots or snapshots.
   scale of at least 2x.  The screen is not curved.
 - **Aspect** (`display_aspect`): `square` is the default.  `4:3` makes pixels
   taller, as on a monitor of the time, so a 2x window is 1280x960 instead of
-  1280x700.  `stretch` fills the window or screen whatever its shape.
+  1280x700, or as large as the screen allows.  `stretch` fills the window or screen whatever its shape.
 - **Scaling** (`display_scaling`): `auto` fills a window, and in fullscreen uses
   the largest whole-number size.  `integer` uses whole-number sizes in a window
   too.  `fit` uses the largest size that keeps the aspect.

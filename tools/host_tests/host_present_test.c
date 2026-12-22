@@ -273,6 +273,39 @@ static void test_whole_scale_kept(void)
     }
 }
 
+/* scale = auto with 4:3 on screens where 2x does not fit. */
+static void test_auto_4_3(void)
+{
+    HostPresentConfig cfg = { HOST_FILTER_NEAREST, HOST_ASPECT_4_3, HOST_FIT_AUTO };
+    static const struct { int w, h, cw, ch, fw, fh; } t[] = {
+        /* work area or screen -> window client, fullscreen picture, 640x350 */
+        { 1366, 768, 1024, 768, 1024, 768 }, { 1600, 900, 1200, 900, 1200, 900 },
+        { 1366, 728, 968, 726, 971, 728 },   { 1024, 768, 1024, 768, 1024, 768 },
+        { 1200, 2000, 1200, 900, 1200, 900 },
+        { 1920, 1040, 1280, 960, 0, 0 },     { 600, 400, 640, 480, 533, 400 },
+        { 0, 0, 1280, 960, 0, 0 },
+    };
+    for (int i = 0; i < N(t); i++) {
+        int cw, ch;
+        host_present_auto_4_3(640, 350, t[i].w, t[i].h, &cw, &ch);
+        CHECKF(cw == t[i].cw && ch == t[i].ch, "window in %dx%d is %dx%d",
+               t[i].w, t[i].h, cw, ch);
+        /* The picture fills that window without a border. */
+        HostPresentView v = { cw, ch, 640, 350, 640, 350, 0 };
+        HostPresentRect r;
+        host_present_rect(&cfg, &v, &r);
+        CHECK(r.x == 0 && r.y == 0 && r.w == cw && r.h == ch);
+        if (!t[i].fw) continue;
+        v.client_w = t[i].w; v.client_h = t[i].h; v.fullscreen = 1;
+        ui_virtual_res_for_client(t[i].w,
+            host_present_canvas_height(&cfg, 640, 350, t[i].h), 2, 640, 350,
+            &v.frame_w, &v.frame_h, NULL);
+        host_present_rect(&cfg, &v, &r);
+        CHECKF(r.w == t[i].fw && r.h == t[i].fh, "fullscreen %dx%d shows %dx%d",
+               t[i].w, t[i].h, r.w, r.h);
+    }
+}
+
 static void test_sizes(void)
 {
     static const int tall[] = { 480, 480, 240, 540 };
@@ -439,6 +472,7 @@ int main(int argc, char **argv)
     test_geometry();
     test_mouse_hits_drawn_pixel();
     test_whole_scale_kept();
+    test_auto_4_3();
     test_sizes();
     test_filters();
     test_crt_look();

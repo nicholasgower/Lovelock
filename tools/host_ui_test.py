@@ -828,6 +828,8 @@ class BootSuite:
             ("aspect_bars", {"aspect": "4:3"}, "1280x700", (173, 0, 933, 700), "flat"),
             ("aspect_full", {"aspect": "4:3"}, "1920x1080:full",
              (320, 60, 1280, 960), "flat"),
+            ("aspect_full_small", {"aspect": "4:3"}, "1366x768:full",
+             (171, 0, 1024, 768), "flat"),
             ("aspect_full_fit", {"aspect": "4:3", "scaling": "fit", "filter": "sharp"},
              "1920x1080:full", (240, 0, 1440, 1080), "blend"),
             ("stretch_full", {"aspect": "stretch"}, "1920x1080:full",

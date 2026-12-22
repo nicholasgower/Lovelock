@@ -47,6 +47,23 @@ int host_present_canvas_height(const HostPresentConfig *cfg,
     return (int)(h * den / num);    /* down: the canvas has to fit back in h */
 }
 
+void host_present_auto_4_3(int native_w, int native_h, int work_w, int work_h,
+                           int *cw, int *ch)
+{
+    HostPresentConfig cfg = { HOST_FILTER_NEAREST, HOST_ASPECT_4_3, HOST_FIT_AUTO };
+    int h = host_present_display_height(&cfg, native_w, native_h, native_h);
+    *cw = native_w * 2;
+    *ch = h * 2;
+    if (work_w <= 0 || work_h <= 0 || (*cw <= work_w && *ch <= work_h)) return;
+    int unit = work_w / 4 < work_h / 3 ? work_w / 4 : work_h / 3;
+    *cw = unit * 4;                 /* exactly 4:3, so there is no border */
+    *ch = unit * 3;
+    if (*cw < native_w || *ch < h) {
+        *cw = native_w;
+        *ch = h;
+    }
+}
+
 int host_present_rect(const HostPresentConfig *cfg, const HostPresentView *v,
                       HostPresentRect *r)
 {
@@ -69,6 +86,10 @@ int host_present_rect(const HostPresentConfig *cfg, const HostPresentView *v,
         while (k > 0 && mul_div_round((long long)fh * k, num, den) > ch) k--;
         /* A frame larger than the screen has always been cropped here. */
         if (k < 1 && original) k = 1;
+        /* No room for 2x in 4:3: 1x would be tiny, so use the whole screen. */
+        if (k == 1 && cfg->fit == HOST_FIT_AUTO && fw == v->native_w &&
+            fh == v->native_h && cfg->aspect == HOST_ASPECT_4_3)
+            k = 0;
         r->w = fw * k;
         r->h = mul_div_round((long long)fh * k, num, den);
     }

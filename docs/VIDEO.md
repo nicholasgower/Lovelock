@@ -474,7 +474,8 @@ shape of the whole picture.  A larger window therefore still adds workspace: a
 1920x1440 window shows a 960x525 canvas and fills completely.  Window sizes from
 `scale` use the corrected height, so 2x is 1280x960 instead of 1280x700.  With
 whole-number scaling the width is a whole multiple and the height follows the
-aspect.  A window too small for 1x shows the frame shrunk to fit.
+aspect.  Where 2x does not fit, as on a 1366x768 or 1600x900 screen, `auto` uses
+the largest 4:3 size for the window and in fullscreen instead of dropping to 1x.  A window too small for 1x shows the frame shrunk to fit.
 
 **Limits.**  Scanlines and mask need at least two screen pixels per game pixel
 and are off below that, where they would only cause moire.  There is no screen

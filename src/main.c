@@ -1260,10 +1260,44 @@ static int ui_scale_for_mode(int vw, int vh)
     }
 }
 
+/* 4:3 with automatic scale may use sizes between 1x and 2x. */
+static int ui_auto_4_3(void)
+{
+    return g_present_cfg.aspect == HOST_ASPECT_4_3 &&
+           g_host_scale_mode == HOST_SCALE_AUTO;
+}
+
+/* The largest client area of a normal window, or 0x0 if unknown. */
+static void ui_client_work_area(int *aw, int *ah)
+{
+    if (!ui_get_work_area(aw, ah)) {
+#ifdef SIMEARTH_USE_SDL2
+        SDL_Rect b;                 /* the window does not exist yet */
+        if (SDL_GetDisplayUsableBounds(0, &b) == 0) {
+            *aw = b.w;
+            *ah = b.h;
+        }
+#endif
+    }
+#ifdef _WIN32
+    RECT frame = { 0, 0, 0, 0 };
+    if (*aw > 0 && AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE)) {
+        *aw -= frame.right - frame.left;
+        *ah -= frame.bottom - frame.top;
+    }
+#endif
+}
+
 static void ui_target_client_size(int vw, int vh, int *cw, int *ch)
 {
     if (vw <= 0) vw = 640;
     if (vh <= 0) vh = 350;
+    if (ui_auto_4_3()) {
+        int aw = 0, ah = 0;
+        ui_client_work_area(&aw, &ah);
+        host_present_auto_4_3(vw, vh, aw, ah, cw, ch);
+        return;
+    }
     vh = host_present_display_height(&g_present_cfg, vw, vh, vh);
     int scale = ui_scale_for_mode(vw, vh);
     *cw = vw * scale;
@@ -1280,7 +1314,7 @@ static void ui_apply_virtual_for_client(int cw, int ch, int apply_running)
     video_get_native_size(&nw, &nh);
     g_ui_native_w = nw;
     g_ui_native_h = nh;
-    int base = ui_scale_for_mode(
+    int base = ui_auto_4_3() ? 2 : ui_scale_for_mode(
         nw, host_present_display_height(&g_present_cfg, nw, nh, nh));
     int vw = nw, vh = nh, phys = base > 2 ? 2 : base;
     if (base < 1) base = 1;
