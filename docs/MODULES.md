@@ -187,6 +187,7 @@ exercised by normal runs because host PSP command tail is empty.
 | `ivt_int08_vector` | data | `0000:0020` / `0x20` dword | Virtual IVT vector 8 (timer IRQ) | data |
 | `ivt_int09_vector` | data | `0000:0024` / `0x24` dword | Virtual IVT vector 9 (keyboard IRQ) | data |
 | `bda_tick_count` | data | `0040:046C` / `0x86C` dword | BIOS tick count updated by host tick source | data |
+| `crt_sprintf` | `fn_25F0A` | `2444:1ACA` / `0x25F0A` | Microsoft C sprintf for far strings. | `safe_hook` |
 
 **Host DOS/INT/port boundaries** (`runtime16.c`, all `safe_hook`):
 `recomp_enter`, `runtime_dispatch_builtin`, `int_handler`, `dos_int21_impl`,
@@ -250,6 +251,8 @@ embedded/blank placeholders, not authentic artwork), not full playthroughs.
 | `bda_keyboard_ring_buffer` | data | `0040:001E` / `0x41E` 0x20 | 16-word BDA key ring | data |
 | `bda_kbd_ring_bounds` | data | `0040:0080` / `0x480` 4 | Ring start/end offsets (0x1E/0x3E) | data |
 | `bda_shift_flags` | data | `0040:0417` / `0x817` byte | Shift/modifier flags updated by built-in old INT 09h | data |
+| `kbd_key_available` | `fn_1A28C` | `1A25:003C` / `0x1A28C` | Check for a waiting key through INT 16h AH=01h (or a pushed-back key at DGROUP:9BF8) without removing it. | `observe_only` |
+| `kbd_drain` | `fn_1AF6E` | `1A60:096E` / `0x1AF6E` | Read and discard keys until kbd_key_available returns 0. | `observe_only` |
 
 **Host input hooks** (`runtime16.c`, all `safe_hook`): `bios_int16_impl`,
 `mouse_int33_impl`, `mouse_poll_callbacks`, `keyboard_irq_poll`.  Host
@@ -310,6 +313,37 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_right_panel_button_2bd45` | `ovl00_2BD45` | GR.OVL 0, `0x2BD45` | Right-panel button handler | `observe_only` |
 | `ui_quit_command` | `fn_24ED8` | `2444:0A98` / `0x24ED8` | File → Quit wrapper (`AX=1` → `fn_24EE0` cleanup/exit) | `safe_hook` |
 | `ui_dialog_cleanup_arm` | `fn_24A26` | `2444:05E6` / `0x24A26` | Dialog cleanup arm reached in UI scripts | `internal_helper` |
+| `ui_event_loop` | `fn_04CA4` | `048D:03D4` / `0x04CA4` | Take queued UI events and dispatch them by the high byte of the target word to a window handler, ui_menu_command or ui_menu_title_click; then handle held arrow keys, edge scrolling, keys and per-window animation timers. | `observe_only` |
+| `ui_menu_command` | `fn_0BBB5` | `0BA9:0125` / `0x0BBB5` | Run a menu command through the jump table at 0BA9:0152. | `safe_hook` |
+| `ui_menu_marks_refresh` | `fn_0BA90` | `0BA9:0000` / `0x0BA90` | Rewrite the check marks for the Options, Speed and DataSound menus from the current settings. | `observe_only` |
+| `ui_menu_mark_set` | `fn_0CDC8` | `0BA9:1338` / `0x0CDC8` | Write the mark byte to the first character of the item string for a command. | `safe_hook` |
+| `ui_menu_mark_set_bool` | `fn_0C867` | `0BA9:0DD7` / `0x0C867` | Same as ui_menu_mark_set, with a boolean converted to 0x10 or 0x20. | `safe_hook` |
+| `ui_menu_title_click` | `fn_0CF97` | `0BA9:1507` / `0x0CF97` | Highlight a menu title, run ui_menu_track, and move between titles with the left and right arrow keys. | `observe_only` |
+| `ui_menu_track` | `fn_0D0F3` | `0BA9:1663` / `0x0D0F3` | Draw a drop-down list, track mouse and keys until a choice, restore the screen and post 0xFD00 + command. | `observe_only` |
+| `ui_event_post` | `fn_16CC7` | `1692:03A7` / `0x16CC7` | Append an event to the UI queue through fn_16D23, which adds shift state and time.  Dropped if the queue is full. | `safe_hook` |
+| `ui_events_pump` | `fn_1E2E9` | `1D56:0D89` / `0x1E2E9` | Move events from the queue to ui_current_event, add double-click bits and let ui_window_event_filter consume window-management events. | `observe_only` |
+| `ui_event_take` | `fn_1E40D` | `1D56:0EAD` / `0x1E40D` | Copy ui_current_event to the caller and clear the waiting flag. | `observe_only` |
+| `ui_window_event_filter` | `fn_1DBB2` | `1D56:0652` / `0x1DBB2` | Handle raise, close, move, resize, zoom, scrollbars, text selection, toggles and radio groups for ui_current_event. | `observe_only` |
+| `ui_object_ptr` | `fn_1B268` | `1B26:0008` / `0x1B268` | Look up an object record through ui_window_table and the window's offset list. | `safe_hook` |
+| `ui_window_open` | `fn_1B82E` | `1B26:05CE` / `0x1B82E` | Lay out a window, put it on top of ui_window_stack and draw it; bring it to front if already open. | `safe_hook` |
+| `ui_window_close` | `fn_1B9B4` | `1B26:0754` / `0x1B9B4` | Close an open window, remove it from ui_window_stack and redraw the windows below it. | `safe_hook` |
+| `ui_window_to_front` | `fn_1BC1F` | `1B26:09BF` / `0x1BC1F` | Bring a window to the front, opening it if needed, and redraw the parts that were covered. | `safe_hook` |
+| `ui_window_to_back` | `fn_1BDA0` | `1B26:0B40` / `0x1BDA0` | Send a window to the bottom of ui_window_stack and redraw its area. | `observe_only` |
+| `ui_window_draw` | `fn_1B6EE` | `1B26:048E` / `0x1B6EE` | Draw every visible object of a window, then the frame boxes, then its draw callback. | `observe_only` |
+| `ui_object_draw` | `fn_1CBBF` | `1C63:058F` / `0x1CBBF` | Draw one object according to its type byte at +0x21 (0..8). | `observe_only` |
+| `ui_text_max_line` | `fn_1EA87` | `1E46:0627` / `0x1EA87` | Return the largest valid first line of a text pane, or 0xFFFF when all lines fit. | `safe_hook` |
+| `ui_text_set_line` | `fn_1E6E3` | `1E46:0283` / `0x1E6E3` | Set a text pane's first visible line, redraw it and update linked scrollbars. | `observe_only` |
+| `ui_scrollbar_set_line` | `fn_1ED68` | `1ECC:00A8` / `0x1ED68` | Clamp and store a scrollbar position, redraw the thumb and scroll the linked text pane. | `safe_hook` |
+| `ui_menu_root_ptr` | data | `5169:A394` / `0x5BA24` dword far ptr | Far pointer to the loaded menu root (titles, then seven item lists). | data |
+| `ui_open_menu_index` | data | `5169:A3DA` / `0x5BA6A` word | Index of the open menu title, or 0xFFFF. | data |
+| `ui_window_table` | data | `4B2D:0800` / `0x4BAD0` table | 35 window records, stride 0x1D. | data |
+| `ui_window_stack` | data | `5169:992C` / `0x5AFBC` word array | Open window ids, topmost first, ended by 0x8000. | data |
+| `ui_current_event` | data | `4B2D:0C47` / `0x4BF17` structure | Current UI event (buttons, position, target word). | data |
+| `ui_event_queue_count` | data | `5169:A320` / `0x5B9B0` word | Number of queued UI events. | data |
+| `ui_line_height` | data | `5169:7FD4` / `0x59664` byte | Text line height in pixels (14 in Mode E). | data |
+| `ui_screen_size` | data | `5169:7FAA` / `0x5963A` word pair | Screen width and height in pixels (640, 350 in Mode E). | data |
+
+Window, object, event and menu layouts are in [GUEST_UI.md](GUEST_UI.md).
 
 Copy-protection runtime hook lives in `runtime16.c`:
 `copyprotect_autofill` is called from `recomp_enter` when entering
@@ -391,6 +425,15 @@ scalar/flag chunks (catalog `[[open_questions]]` `save_chunk_field_semantics`).
 | `game_timer_enable_flag` | data | `1692:0126` / `0x16A46` byte | Bit0 gates `0127/0129` increment | data |
 | `game_timer_tick_lo`, `game_timer_tick_hi` | data | `1692:0127` / `0129` words | Gated tick counter pair | data |
 | `game_timer_reentrancy` | data | `1692:0136` / `0x16A56` byte | Alternate-stack/reentrancy guard | data |
+| `main_loop` | `fn_0D850` | `0D85:0000` / `0x0D850` | Main loop: when a planet is running and not paused, run one simulation step (fn_0D93F), then call ui_event_loop until elapsed_ticks_due reports the next step. | `observe_only` |
+| `elapsed_ticks_due` | `fn_1AF13` | `1A60:0913` / `0x1AF13` | Return 1 and store the current game timer in *saved when at least delay ticks have passed (or the timer went backwards); otherwise return 0. | `safe_hook` |
+| `sim_periodic_step` | `ovl27_2F5D0` | `2F5D:0000` / `0x2F5D0` | Run the SIM.OVL periodic update helpers, using step mod 16 and the activity table at DGROUP:00AE to pick which layer scans run. | `observe_only` |
+| `sim_cell_chain_scan` | `ovl27_2FA98` | `2F5D:04C8` / `0x2FA98` | Clear bit 3 of the 128x64 word grid at 3B2D:76E1, then start sim_cell_chain_step on each active unvisited cell. | `observe_only` |
+| `sim_cell_chain_step` | `ovl27_2FE6E` | `2F5D:089E` / `0x2FE6E` | Mark a cell, follow one neighbor direction recursively, and merge low-5-bit elevations in the primary grid on unwind. | `safe_hook` |
+| `speed_mode` | data | `5169:0D32` / `0x523C2` word | Speed: 0 Fast, 1 Moderate, 2 Slow, 3 Pause; the host adds 4 Ultra Fast and 5 Uncapped. | data |
+| `sim_pause_flag` | data | `5169:0D23` / `0x523B3` byte | 1 while paused; main_loop skips simulation steps. | data |
+| `speed_delay_table` | data | `5169:1C72` / `0x53302` word array | Game timer ticks per simulation step, indexed by speed_mode: 3, 20, 50, 80, 200. | data |
+| `relative_date_flag` | data | `5169:1B54` / `0x531E4` byte | 1 for Relative Date, 0 for Absolute Date. | data |
 
 **Host simulation/timer hook:** `timer_irq_poll` (`runtime16.c`, `safe_hook`)
 dispatches guest INT 08h at 18.2 Hz from `recomp_enter`, guarded by
