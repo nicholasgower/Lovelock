@@ -54,6 +54,9 @@ extern int g_recomp_track_fn;
 
 /* video.c: scale an 80-byte-row count/offset to the live planar row stride. */
 uint16_t recomp_row_bytes(uint16_t n);
+/* runtime16.c: plane offset of scanline index2/2, from the guest's line table
+ * or computed for rows beyond it. */
+uint16_t recomp_row_start(CPU *cpu, uint16_t seg, uint16_t index2);
 
 /* Tail-jump trampoline: lifted guest jmps set a pending target and return so
  * the surrounding call site can run it in a loop instead of growing the host

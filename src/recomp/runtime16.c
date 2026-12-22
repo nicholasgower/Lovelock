@@ -2857,6 +2857,9 @@ static int g_mouse_range_set;
  * during graphics init; every window and cursor draw is clipped to it. */
 #define SCREEN_CLIP_RIGHT_OFF  0x9C6Eu
 #define SCREEN_CLIP_BOTTOM_OFF 0x9C70u
+/* Scanline -> plane offset table; the guest's fill patterns follow it. */
+#define LINE_TABLE_OFF  0x7FF4u
+#define LINE_TABLE_ROWS 480
 /* GLOBE.OVL caches its point list of plane offsets in rtglobe.dat: CRT file
  * handle (0 = create it) and "list written" flag. */
 #define GLOBE_LIST_FD_OFF     0x1E92u
@@ -2871,6 +2874,14 @@ void runtime_set_virtual_resolution(int w, int h)
     if (w == 0 || h == 0) { w = 0; h = 0; }
     g_virtual_w = w;
     g_virtual_h = h;
+}
+
+uint16_t recomp_row_start(CPU *cpu, uint16_t seg, uint16_t index2)
+{
+    int row = index2 >> 1;
+    if (row >= LINE_TABLE_ROWS && row < mem_read16(cpu, cpu->ss, 0x7FAC))
+        return (uint16_t)(row * mem_read16(cpu, cpu->ss, 0x7FAE));
+    return mem_read16(cpu, seg, (uint16_t)(LINE_TABLE_OFF + index2));
 }
 
 void runtime_get_virtual_resolution(int *w, int *h)
@@ -2915,8 +2926,8 @@ static void apply_virtual_resolution_to_ds(CPU *cpu, uint16_t ds)
     mem_write16(cpu, ds, 0x7FAC, (uint16_t)h);
     mem_write16(cpu, ds, 0x7FAE, (uint16_t)stride);
     uint16_t tabseg = mem_read16(cpu, ds, 0x7FA6);
-    for (int y = 0; y < h; y++)
-        mem_write16(cpu, tabseg, (uint16_t)(0x7FF4 + 2 * y),
+    for (int y = 0; y < h && y < LINE_TABLE_ROWS; y++)
+        mem_write16(cpu, tabseg, (uint16_t)(LINE_TABLE_OFF + 2 * y),
                     (uint16_t)(y * stride));
     /* The guest derives these bounds from the canvas size only at startup, so
      * a live resize has to refresh them or windows and the cursor stay

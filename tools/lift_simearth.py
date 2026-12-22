@@ -827,6 +827,14 @@ def patch_row_stride(name: str, body: str) -> str:
     return body
 
 
+# Every indexed read of the guest's scanline offset table goes through
+# recomp_row_start (runtime16.c): the table has room for 480 rows only, and a
+# taller canvas must not spill into the fill patterns stored behind it.
+LINE_TABLE_READS = 74
+_LINE_TABLE_RE = re.compile(
+    r"mem_read16\(cpu, (cpu->\w\w), \(uint16_t\)\((cpu->\w\w) \+ 0x7FF4\)\)")
+
+
 STRIDE_PATCHED = (set(STRIDE_ROW_STEPS) | set(STRIDE_TILE_ROW)
                   | set(STRIDE_MAP_BASE) | set(STRIDE_MAP_STEP)
                   | {STRIDE_GLOBE_CLIP})
@@ -1079,6 +1087,15 @@ def main():
         return impl.rstrip() + "\n" + wrapper
 
     stride_patched = set()
+    line_table_reads = 0
+    for i, body in enumerate(bodies):
+        bodies[i], n = _LINE_TABLE_RE.subn(
+            r"recomp_row_start(cpu, \1, \2)", body)
+        line_table_reads += n
+    if line_table_reads != LINE_TABLE_READS:
+        print(f"lift: expected {LINE_TABLE_READS} line-table reads, "
+              f"found {line_table_reads}", file=sys.stderr)
+        return 1
     bodies = [_wrap_body(b) for b in bodies]
     if stride_patched != STRIDE_PATCHED:
         print("lift: missing row-stride functions: "
