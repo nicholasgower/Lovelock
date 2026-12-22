@@ -478,6 +478,7 @@ Lovelock/
   CMakeLists.txt           host build (MSVC/CMake + generated lift sources)
   docs/
     ADDING_FEATURES.md     how to add a feature: layers, recipes, tests (start here)
+    GUEST_UI.md            guest windows, objects, events and menu commands
     ANATOMY.md             loader/memory/startup/overlay/INT/port map
     LIFT.md                lift driver, bugs fixed, dispatch-miss workflow
     DEBUGGING.md           dispatch-miss/root-cause vs corruption diagnostics

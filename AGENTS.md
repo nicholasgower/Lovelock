@@ -192,7 +192,8 @@ add status history or counts here; put details in the topic doc.
 | Any new feature | `docs/ADDING_FEATURES.md` |
 | Finding a guest function or global | `docs/MODULES.md`, `analysis/semantic_symbols.toml` |
 | Calling, overriding or reading guest code and memory | `docs/GUEST_ABI.md` |
-| Menus, speed and pacing | `docs/MENU_SPEED.md` |
+| Windows, objects, events and menu commands | `docs/GUEST_UI.md` |
+| Speed menu and pacing | `docs/MENU_SPEED.md` |
 | Input, interrupts, timers | `docs/IRQ.md` |
 | Opt-in features and hooks | `docs/ENHANCEMENTS.md` |
 | CLI, prefs, window, file dialogs | `docs/QOL.md` |

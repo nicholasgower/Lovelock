@@ -58,7 +58,8 @@ call, so compare the function name first and return quickly.
 1. Search [MODULES.md](MODULES.md) for the feature area, then
    `analysis/semantic_symbols.toml` for arguments, evidence and hook safety.
 2. Check the topic docs: [MENU_SPEED.md](MENU_SPEED.md) for menus and speed,
-   [GUEST_ABI.md](GUEST_ABI.md) section 2A for planet and UI state,
+   [GUEST_UI.md](GUEST_UI.md) for windows, objects, events and commands,
+   [GUEST_ABI.md](GUEST_ABI.md) section 2A for planet state,
    [IRQ.md](IRQ.md) for input and timers.
 3. If it is not documented, trace it:
 
@@ -127,6 +128,9 @@ Read [MENU_SPEED.md](MENU_SPEED.md) first; it documents the menu tables.
    that does nothing.
 5. Keep check marks right at `fn_0CDC8` and `fn_0C867`, which write them.
 
+To run an existing command from host code instead, post it as an event; see
+[GUEST_UI.md](GUEST_UI.md#5-events).
+
 Tests: `menu_titles` and `speed_dates` in `tools/playtest.py` show how to check
 row order and effect.  Moving rows also changes the click coordinates in
 `playtest.py` and `conformance.py`.
@@ -142,6 +146,8 @@ The Help wheel shows the full path:
    INT 16h keyboard poll.  Do not start guest drawing from an arbitrary
    function entry, because the guest may be in the middle of its own drawing.
 4. **Hit-test** against the guest's window stack so covered windows do not react.
+   [GUEST_UI.md](GUEST_UI.md) lists the window IDs, object types and which windows
+   have scrollbars.
 5. **Act** by calling the guest's own function ([4.6](#46-calling-a-guest-function)).
 
 Ignore input while the F9 overlay is open.  For keyboard shortcuts, check the
