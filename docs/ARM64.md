@@ -8,7 +8,7 @@ no ARM64 download yet; you build it yourself.
 |---|---|
 | Linux ARM64 | Builds with GCC or Zig.  Selftests pass on real hardware in CI; the full game passes headless tests under QEMU.  Window, sound and physical devices have not been tried. |
 | Windows ARM64 | Compiles and links with Zig (`aarch64-windows-gnu`).  Never run. |
-| macOS ARM64 | Compiles and links with Zig (`aarch64-macos`), headless only.  Never run. |
+| macOS ARM64 | Host code and `Lovelock.app` build with Apple Clang, and selftests pass, in CI.  The full program has only been linked with Zig (`aarch64-macos`), headless, and never run.  See [MACOS.md](MACOS.md). |
 | ARM64 release archives | Not built.  See [Packaging](#packaging). |
 
 ## Build on ARM64 Linux
@@ -94,4 +94,4 @@ ARM64 archives still need:
 
 For Windows with MSVC, `scripts/build.ps1` is x64 only and the MSVC ARM64
 tools are an extra Visual Studio component that has not been tried.  For macOS,
-SDL2, code signing and an app bundle are all still open.
+see [MACOS.md](MACOS.md); code signing and a bundled SDL2 are still open.

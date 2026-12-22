@@ -24,10 +24,22 @@
         "CMAKE_BUILD_TYPE": "Release",
         "SIMEARTH_USE_SDL2": "OFF"
       }
+    },
+    {
+      "name": "macos",
+      "displayName": "macOS (native, SDL2, Lovelock.app)",
+      "description": "Run on a Mac with the Xcode command line tools, CMake, Ninja and SDL2",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/macos",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "SIMEARTH_USE_SDL2": "ON"
+      }
     }
   ],
   "buildPresets": [
     { "name": "linux-arm64", "configurePreset": "linux-arm64" },
-    { "name": "linux-arm64-cross", "configurePreset": "linux-arm64-cross" }
+    { "name": "linux-arm64-cross", "configurePreset": "linux-arm64-cross" },
+    { "name": "macos", "configurePreset": "macos" }
   ]
 }

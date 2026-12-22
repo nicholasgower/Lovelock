@@ -516,6 +516,11 @@ handles dirty-planet prompts.
   `GetOpenFileNameW` (`OFN_OVERWRITEPROMPT`, `OFN_PATHMUSTEXIST`,
   `OFN_NOCHANGEDIR`, `*.pla` filter, `.pla` default extension).  The dialog is
   owned by the Lovelock window (Win32 GDI `HWND` or SDL2 window HWND).
+- **macOS (`Lovelock.app`):** `NSSavePanel` / `NSOpenPanel` from
+  `src/recomp/host/mac_app.m`.  The save panel suggests `.pla` and asks before
+  replacing a file; the open panel lists every file.  Without a desktop session
+  the in-game picker is used.  Tested outside the game only
+  ([MACOS.md](MACOS.md)).
 - **Linux/Unix:** tries `zenity --file-selection` (with `GTK_USE_PORTAL=1` in
   the child so GTK uses the session's XDG desktop portal when one is
   available), then `kdialog --getopenfilename/--getsavefilename`.  If neither

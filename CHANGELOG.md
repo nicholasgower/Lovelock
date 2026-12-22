@@ -11,6 +11,10 @@
   screenshot format is now on the page.  A sound mode given with `--sound` or
   `SIMEARTH_SOUND` is now shown and locked correctly.  Command line options,
   settings files and their precedence work as before.
+- **macOS app build (`docs/MACOS.md`, #71):** Lovelock now builds on a Mac as
+  `Lovelock.app`, with the macOS save and open panels for planets and its own
+  icon.  The build and game-free tests run on Apple Silicon, but the game itself
+  has not been run on a Mac yet.  You build it yourself; there is no download.
 - **ARM64 Linux builds (`docs/ARM64.md`, #72):** Lovelock builds and runs on
   ARM64 Linux, and saves and pictures match x64 exactly in the tested games.
   Fixes a sound queue ordering bug and slightly different sound samples on

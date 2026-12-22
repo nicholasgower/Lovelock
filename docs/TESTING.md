@@ -98,6 +98,7 @@ Latest results:
 | Atomic saves (`tools/save_atomic_test.py`) | 8 game-free C/Python validator parity cases (`--selftest-only`), then 9 lifted-writer cases: successful overwrite, short write, disk full, failed rename, new save on a full disk, host-dialog destination, kill mid-write, temp cleanup on the next start, and game dir unchanged |
 | Architecture fixture (`tools/arch_fixture_test.py`, issue #72) | 11 game-free digests of CPU helpers, video, PNG and audio match the recorded x64 values with GCC, MSVC and on ARM64 |
 | ARM64 emulation (`tools/arm64_emu_test.py`, issue #72) | Needs Zig and QEMU ([ARM64.md](ARM64.md)): smoke test and two playtests on ARM64 Linux, and two whole Mars games whose saves and final frames are byte-identical to x64 |
+| macOS app (`tools/macos_app_test.py`, issue #71) | Mac only, game-free: bundle contents, icon, linked libraries, `--version`/`--help`, start without game files from a folder and from `/`, and 24 save/open panel checks.  `--stub --modal` runs in CI job `macos` ([MACOS.md](MACOS.md)) |
 | Host file dialog adapter (`tools/file_dialog_test.py`) | 13 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to chosen path, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal, and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
 | Host options (`tools/host_options_test.py`) | 57/57 headless CLI/prefs/env/keymap/screenshot-format cases; before the PNG change, 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Window title and icon (`tools/host_title_test.py`, issue #45) | Game-free C checks with gcc and MSVC: fake-memory snapshots, date rules per timescale, scenario/speed text, static fallback, CP437, truncation, change detection; icon files match their generator; `--exe` checks the icon resource without starting the program |
@@ -602,6 +603,8 @@ only if host contention skipped a timed mouse event in the headless script.
   hardware and macOS remain untested.
 - **ARM64 Linux:** the `linux-arm64-cross` preset builds with Zig and passes
   headless tests under QEMU; see [ARM64.md](ARM64.md).
+- **macOS:** the `macos` preset builds `Lovelock.app`; hosted CI covers only the
+  game-free parts.  Mac owners can run the checks in [MACOS.md](MACOS.md).
 - **Windows interactive window:** Win32 GDI fallback and SDL2 frontend; headless
   BMP/scripted-input mode remains for tests.
 

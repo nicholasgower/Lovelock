@@ -175,7 +175,45 @@ if(SIMEARTH_USE_SDL2)
         message(STATUS "Lovelock: using SDL2 for window/input")
     else()
         message(STATUS "Lovelock: SDL2 not found; using Win32 GDI window or headless")
+        if(APPLE)
+            message(WARNING "Lovelock: without SDL2 this macOS build has no window. "
+                "Run 'brew install sdl2', or pass -DSIMEARTH_USE_SDL2=OFF for a headless build.")
+        endif()
     endif()
+endif()
+
+# macOS: Lovelock.app with AppKit file dialogs.  Headless builds stay a plain
+# program and need neither (docs/MACOS.md).
+if(APPLE AND _sdl_found)
+    enable_language(OBJC)
+    target_sources(Lovelock PRIVATE src/recomp/host/mac_app.m)
+    set_source_files_properties(src/recomp/host/mac_app.m PROPERTIES
+        COMPILE_OPTIONS "-fobjc-arc")
+    target_compile_definitions(Lovelock PRIVATE LOVELOCK_MAC_APP)
+    target_link_libraries(Lovelock PRIVATE
+        "-framework AppKit" "-framework UniformTypeIdentifiers")
+    set(LOVELOCK_MACOS_MIN "${CMAKE_OSX_DEPLOYMENT_TARGET}")
+    if(NOT LOVELOCK_MACOS_MIN)
+        set(LOVELOCK_MACOS_MIN 11.0)
+    endif()
+    set_target_properties(Lovelock PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist.in"
+        MACOSX_BUNDLE_BUNDLE_NAME Lovelock
+        MACOSX_BUNDLE_GUI_IDENTIFIER io.github.nicholasgower.lovelock
+        MACOSX_BUNDLE_ICON_FILE lovelock.icns
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+    find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    set(_icns "${CMAKE_CURRENT_BINARY_DIR}/lovelock.icns")
+    add_custom_command(OUTPUT "${_icns}"
+        COMMAND Python3::Interpreter
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/make_app_icon.py" --icns "${_icns}"
+        DEPENDS tools/make_app_icon.py
+        VERBATIM)
+    target_sources(Lovelock PRIVATE "${_icns}")
+    set_source_files_properties("${_icns}" PROPERTIES
+        MACOSX_PACKAGE_LOCATION Resources)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(Lovelock PRIVATE Threads::Threads)
