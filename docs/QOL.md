@@ -434,6 +434,14 @@ without options.
 9. Turn Remember window off, move the window, reopen: usual size and place.
 10. Repeat step 2 with `Display Mode: H` or `V` in a copy of `SIMEARTH.CFG`.
 11. On Linux/X11, repeat step 2 and watch for drift by the height of the title bar.
+    Also maximize the window, close it, reopen and restore it: the normal size is
+    back.
+12. Maximize the window, press F11 twice: it is maximized again and fills the
+    screen.
+13. On macOS, use the green button for full screen, close, reopen.  Known gap: SDL
+    does not report this kind of full screen, so its size is probably saved as the
+    normal one.  F11 is not affected.
+14. Reset all in F9, then press F11 and close: the next start is in fullscreen.
 
 ## Focus-loss input safety
 
