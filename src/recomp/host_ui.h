@@ -27,17 +27,20 @@ extern "C" {
 typedef HwRect HostUiRect;
 
 #define HOST_UI_PAGE_SETTINGS "settings"
+#define HOST_UI_PAGE_SHORTCUTS "shortcuts"      /* host/page_shortcuts.h */
 
 /* Row ids.  Settings use their HostUiSettingId; every tab lists its own
  * settings and then these actions, except that the test tone is only on the
- * Audio tab, above the others. */
+ * Audio tab, above the others.  The shortcuts row is there only when its page
+ * is registered. */
 #define HOST_UI_ROW_DASHBOARD HOST_UI_SET_COUNT
 #define HOST_UI_ROW_RESET_TAB (HOST_UI_SET_COUNT + 1)
 #define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 2)
 #define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 3)
 #define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 4)
 #define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 5)
-#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 6)
+#define HOST_UI_ROW_SHORTCUTS (HOST_UI_SET_COUNT + 6)   /* Input tab only */
+#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 7)
 /* HostUi.selected while the tab strip has the keyboard. */
 #define HOST_UI_ROW_TABS      HOST_UI_ROW_COUNT
 
@@ -56,6 +59,9 @@ typedef struct HostUiHost {
     void (*opened)(void *user);
     void (*closed)(void *user);
     void (*log)(void *user, const char *line);
+    /* The key that closes the overlay, for hints; "" if only Esc does.  NULL
+     * means F9. */
+    const char *(*close_key)(void *user, char *buf, size_t bufsz);
     /* Audio tab; both optional.  test_tone returns 0 if nothing can play. */
     int (*test_tone)(void *user);
     void (*meters)(void *user, AudioMeters *out);

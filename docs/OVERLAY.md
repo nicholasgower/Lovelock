@@ -16,8 +16,9 @@ Text uses the public IBM VGA 8x8, 8x14 and 8x16 fonts already embedded in
 
 With no overlay interaction (the default), the overlay is closed, draws
 nothing, logs nothing, and leaves all input, guest execution, snapshots and
-saves unchanged.  `F9` is the host-only open/close hotkey; it is swallowed
-before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
+saves unchanged.  `F9` is the default open/close key; like every
+[host shortcut](QOL.md#host-shortcuts) it is swallowed before guest keyboard
+translation.  Where this page says F9, it means the key you assigned.
 
 ## Hotkey and controls
 
@@ -29,8 +30,12 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
 - F9 was verified against the guest hotkey lookup table (`DS:9643` / linear
   `0x5ACD3` in the MZ image): it contains arrows/Home/End/PgUp/PgDn/Insert/
   Delete/Space/F1 (`0x3B`) and letter keys but **no F9 (`0x43`)** (and no F11/
-  F12); the per-scancode table `DS:95C3` is reset to unbound `0x80`.  F9 is
-  therefore a non-conflicting host shortcut.
+  F12).  F9 is therefore a non-conflicting host shortcut.
+- **Ctrl+Shift+F9** always opens the overlay, whatever is assigned.
+- **Keyboard shortcuts...** on the Input tab opens a page of its own
+  (`src/recomp/host/page_shortcuts.c`), described in
+  [QOL.md](QOL.md#host-shortcuts).  Esc returns to the settings.  The reset actions
+  here do not touch shortcuts.
 - **Tabs:** Display, Audio, Input, Saves, Enhancements and Advanced.  Tab and
   Shift+Tab switch between them from any row.  With arrow keys only, press Up
   from the first row to reach the tab strip, use Left/Right there, and press Down
@@ -57,12 +62,12 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   **OK**/**Cancel** buttons also work.
 - **Keyboard (restart and reset confirm):** default focus is **Cancel**; Left/Right/Tab/Shift+Tab
   switch buttons; Enter/Space confirms the focused button; Esc/F9 cancels.
-- A held key repeats for moving and changing values, but Enter, Space, Esc and F9
-  act once per press.
+- A held key repeats for moving and changing values, but Enter, Space, Esc and
+  the settings key act once per press.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
   list when the window is too small to show every row; at 640x350 and above all
   rows fit.  At 320x200 a tab with more than 7 rows scrolls (today
-  Display, Audio and Advanced).
+  Display, Audio, Input and Advanced).
 - **Mouse (list):** left-click a row to select it; clicking the left third of
   an editable numeric/enum/bool row decreases/toggles, the middle activates/
   toggles/cycles, the right third increases/toggles; clicking a text row opens
@@ -459,7 +464,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `mouse:x:y:btn:down` | button 0 (left) or 1 (right), pressed (1) or released (0) |
 | `move:x:y` | pointer movement |
 | `wheel:x:y:n` | n notches, positive = up |
-| `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F9` `INSERT` `DELETE` `HOME` `END` and arrows |
+| `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` and arrows |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
 | `shot:save` / `shot:copy` / `shot:reveal` | the F12, Ctrl+F12 and Shift+F12 screenshot actions (guest frame only, never the overlay) |
@@ -502,6 +507,8 @@ every C test it finds:
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
 | `tools/host_tests/settings_render_test.c` | 3719 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1462 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
+| `tools/host_tests/host_actions_test.c` | 668 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs
@@ -513,8 +520,8 @@ compares `--help`, the generated prefs file, messages, exit codes and merged
 values with `tools/golden/host_settings.json`, recorded before the settings moved
 into the table.
 
-With `--exe` the runner also boots the game headlessly: 13 settings, prefs,
-reset and restart cases, 7 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
+With `--exe` the runner also boots the game headlessly: 14 settings, prefs,
+reset and restart cases, 16 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
 SDL's invisible `dummy` video driver at scales 1x to 3x.  Each client case
 checks that frames before opening and after closing hold only exact scaled game
@@ -524,7 +531,8 @@ scripted clicks hit the widgets drawn there.
 The shortcut cases send `press:`/`down:`/`up:` events and compare the exact
 `[IRQ09]` make/break list the game received: none while a page is open, the
 usual ones when it is closed, and matched pairs when Ctrl or Alt is held across
-opening or closing.
+opening or closing.  They also check each default host shortcut, changing and
+reloading them, keys that stay held, a file from a newer version, and that `SIMEARTH_KEYS` skips them.
 
 ## Real-window manual verification checklist
 
@@ -582,6 +590,15 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
     image, several lines and accented text, and read the message each time.
     Hold Ctrl while pressing F9 and while closing; the game must not act as if
     Ctrl were stuck.  With the overlay closed, Ctrl shortcuts act as before.
+
+12. Host shortcuts, on Win32 GDI and SDL2: change fullscreen to another key, use
+    it, restart and use it again.  Try a key the game uses and one another function
+    has.  Switch windows while a new shortcut is awaited; the old one must stay.
+    On a non-US layout, check that the page shows the characters on your keys.
+    On Linux, type AltGr characters in the game with an Alt+letter shortcut assigned:
+    AltGr may arrive as plain Alt and trigger it.  With Esc and Caps Lock swapped,
+    the key that acts as Esc must cancel a capture.
+    Clear every settings key, then open the settings with Ctrl+Shift+F9.
 
 Not implemented / limitations: pasting into the game's own text fields,
 Ctrl+arrow word movement, undo, macOS Command-key shortcuts, non-ASCII text
