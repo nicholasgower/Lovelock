@@ -21,7 +21,12 @@ if (-not $vcvars) { Write-Output "no vcvars64.bat found; set VCVARS"; exit 1 }
 
 New-Item -ItemType Directory -Force build\obj, work | Out-Null
 $srcs = @("src\main.c", "src\recomp\cpu.c", "src\recomp\runtime16.c", "src\recomp\video.c", "src\recomp\audio.c", "src\recomp\enhancements.c", "src\recomp\file_dialog.c", "src\recomp\crash_report.c", "src\recomp\host_ui.c")
-$gen = Get-ChildItem "src\recomp\gen\recomp_*.c" -ErrorAction SilentlyContinue | ForEach-Object { $_.FullName }
+$srcs += Get-ChildItem "src\recomp\host\*.c" -ErrorAction SilentlyContinue | ForEach-Object { "src\recomp\host\" + $_.Name }
+# All objects share build\obj, so two sources with one file name would overwrite each other.
+$dup = $srcs | Split-Path -Leaf | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name }
+if ($dup) { Write-Output "BUILD FAILED: duplicate source file names: $($dup -join ', ')"; exit 1 }
+# Relative paths keep the cl command within cmd.exe's 8191-character limit.
+$gen = Get-ChildItem "src\recomp\gen\recomp_*.c" -ErrorAction SilentlyContinue | ForEach-Object { "src\recomp\gen\" + $_.Name }
 if (-not $gen) { Write-Output "no generated sources in src\recomp\gen; run py -3.14 tools\lift_simearth.py"; exit 1 }
 if (-not (Test-Path "src\recomp\gen\recomp_symbols.h") -or -not (Test-Path "src\recomp\gen\recomp_symbols.c")) {
     Write-Output "no generated symbol metadata (src\recomp\gen\recomp_symbols.h/.c); run py -3.14 tools\lift_simearth.py"

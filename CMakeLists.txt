@@ -57,7 +57,11 @@ set(RUNTIME_SOURCES
     src/recomp/host_ui.c
 )
 
-add_executable(Lovelock ${RUNTIME_SOURCES})
+# Host feature modules: every src/recomp/host/*.c is built automatically, here,
+# in scripts/build.ps1 and in the player build (src/setup/lovelock_setup.c).
+file(GLOB _host_c CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/host/*.c")
+
+add_executable(Lovelock ${RUNTIME_SOURCES} ${_host_c})
 
 target_compile_definitions(Lovelock PRIVATE
     RECOMP_MEM_HOOK

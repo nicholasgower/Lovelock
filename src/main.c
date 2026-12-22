@@ -15,6 +15,7 @@
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/host_ui.h"
+#include "recomp/host/screenshot.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -95,7 +96,11 @@ enum HostScaleMode {
 
 static enum HostScaleMode g_host_scale_mode = HOST_SCALE_AUTO;
 static int g_host_fullscreen_start = 0;
-static int g_ui_screenshot_req = 0;
+
+/* Host screenshot actions: F12, Ctrl+F12 and Shift+F12. */
+enum UiShotAction { UI_SHOT_NONE = 0, UI_SHOT_SAVE, UI_SHOT_COPY, UI_SHOT_REVEAL };
+static enum UiShotAction g_ui_screenshot_req = UI_SHOT_NONE;
+static ScreenshotFormat g_host_screenshot_format = SCREENSHOT_PNG;
 
 enum HostSoundMode {
     HOST_SOUND_AUTO = 0,   /* default: upgrade original Sound Mode I to AdLib A */
@@ -127,6 +132,8 @@ struct HostPrefs {
     int substitute_resources_set;
     char exe[1024];
     int exe_set;
+    ScreenshotFormat screenshot_format;
+    int screenshot_format_set;
 };
 
 struct HostCli {
@@ -155,6 +162,8 @@ struct HostCli {
     int prefs_set;
     char data_dir[1024];
     int data_dir_set;
+    ScreenshotFormat screenshot_format;
+    int screenshot_format_set;
 };
 
 static struct KeyMap g_host_keymap;
@@ -606,6 +615,7 @@ static const char host_default_prefs_text[] =
     "# sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none\n"
     "# substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)\n"
     "# enhance = guest-trace  # comma-separated features (docs/ENHANCEMENTS.md)\n"
+    "# screenshot_format = png # png | bmp (F12 files under work/)\n"
     "\n"
     "# game_dir = C:\\path\\to\\SimEarth  # used when --game-dir/SIMEARTH_DIR unset\n"
     "# exe = C:\\path\\to\\SIMEARTH.EXE    # override SIMEARTH.EXE (restart required)\n"
@@ -819,6 +829,10 @@ static int host_prefs_load(const char *path, struct HostPrefs *p)
                 snprintf(p->exe, sizeof p->exe, "%s", val);
                 p->exe_set = 1;
             }
+        } else if (host_str_eq_ci(key, "screenshot_format") ||
+                   host_str_eq_ci(key, "screenshot-format")) {
+            if (screenshot_parse_format(val, &p->screenshot_format) != 0) bad = 1;
+            else p->screenshot_format_set = 1;
         } else {
             fprintf(stderr, "error: %s:%d: unknown key '%s'\n",
                     path, lineno, key);
@@ -877,7 +891,15 @@ static void host_print_help(void)
         "  --fullscreen            start in borderless/desktop fullscreen\n"
         "  --windowed              start windowed (default)\n"
         "  Alt+Enter / F11         toggle host fullscreen (not sent to the guest)\n"
-        "  F12                     write work/screenshot_NNN.bmp (host only)\n"
+        "  F12                     write work/screenshot_<date>_<time>.png (host\n"
+        "                          only; the guest frame without the overlay)\n"
+        "  Ctrl+F12                copy the last screenshot to the clipboard\n"
+        "                          (Windows; other platforms print a message)\n"
+        "  Shift+F12               show the last screenshot in its folder\n"
+        "  --screenshot-format png|bmp\n"
+        "                          F12 file format (default png; env\n"
+        "                          SIMEARTH_SCREENSHOT_FORMAT, prefs\n"
+        "                          screenshot_format)\n"
         "  F9                      open/close the Lovelock settings overlay (host\n"
         "                          only; changes every host option below, saves\n"
         "                          to host prefs, marks CLI/env-fixed rows, and\n"
@@ -2083,7 +2105,8 @@ static int ui_check_host_restart(void)
  * the same HostUi state machine as real window input and work without a
  * window (SIMEARTH_HEADLESS=1). */
 #define UI_SCRIPT_MAX_EV 256
-enum UiScriptKind { UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE };
+enum UiScriptKind { UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE,
+                    UI_SCRIPT_SHOT };
 struct UiScriptEv {
     unsigned long ms;
     int kind;
@@ -2180,11 +2203,23 @@ static void ui_script_parse(void)
             memset(e, 0, sizeof *e);
             e->ms = ms; e->kind = UI_SCRIPT_MOUSE;
             e->x = x; e->y = y; e->button = b; e->down = d;
+        } else if (segn > 5 && strncmp(seg, "shot:", 5) == 0) {
+            static const char *const acts[] = { "save", "copy", "reveal" };
+            for (int a = 0; a < 3; a++) {
+                if (strlen(acts[a]) != segn - 5 ||
+                    strncmp(acts[a], seg + 5, segn - 5) != 0) continue;
+                struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+                memset(e, 0, sizeof *e);
+                e->ms = ms; e->kind = UI_SCRIPT_SHOT;
+                e->key = UI_SHOT_SAVE + a;
+            }
         }
     }
     if (g_ui_script_n > 0 && trace_enabled())
         trace_log("[UI] script_events=%d\n", g_ui_script_n);
 }
+
+static void ui_screenshot_action(enum UiShotAction action);
 
 static int host_ui_script_poll(void)
 {
@@ -2202,6 +2237,8 @@ static int host_ui_script_poll(void)
             host_ui_char_event(&g_host_ui, e->ch);
         else if (e->kind == UI_SCRIPT_MOUSE)
             host_ui_mouse_button(&g_host_ui, e->x, e->y, e->button, e->down);
+        else if (e->kind == UI_SCRIPT_SHOT)
+            ui_screenshot_action((enum UiShotAction)e->key);
         if (ui_check_host_restart()) return 1;
     }
     return 0;
@@ -2532,25 +2569,45 @@ int platform_next_wheel_event(int *x, int *y, int *delta)
     return 1;
 }
 
-/* Host-only F12 screenshot: writes the current guest framebuffer through the
- * existing video_snapshot() BMP path under work/, without touching or
- * replacing the game's own File -> Snapshot PCX menu. */
-static void ui_take_screenshot(void)
+/* Host-only screenshots.  UI_SHOT_SAVE renders the same guest frame as
+ * video_snapshot(), before the overlay and presentation scaling, and writes a
+ * new timestamped file under work/.  The game's own File -> Snapshot PCX menu
+ * and the scripted SIMEARTH_SNAP_* BMP files are separate and unchanged. */
+static void ui_screenshot_action(enum UiShotAction action)
 {
-    if (!g_cpu || !g_cpu->mem) return;
-    ensure_work_dir();
-    char path[256];
-    path[0] = '\0';
-    for (int n = 1; n < 1000; n++) {
-        snprintf(path, sizeof path, "work/screenshot_%03d.bmp", n);
-        FILE *f = fopen(path, "rb");
-        if (!f) break;
-        fclose(f);
-        path[0] = '\0';
+    char path[256], err[512];
+    int rc;
+    path[0] = err[0] = '\0';
+    if (action == UI_SHOT_SAVE) {
+        if (!g_cpu || !g_cpu->mem) return;
+        int w = 0, h = 0;
+        video_get_size(&w, &h);
+        if (w <= 0 || h <= 0 || w > 2048 || h > 2048) return;
+        uint8_t *rgb = (uint8_t *)malloc((size_t)w * (size_t)h * 3);
+        if (!rgb) return;
+        video_render_rgb(g_cpu, rgb);
+        ensure_work_dir();
+        rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
+                             rgb, w, h, path, sizeof path, err, sizeof err);
+        free(rgb);
+        if (rc == 0)
+            printf("[HOST] screenshot saved %s (%dx%d)\n", path, w, h);
+        else
+            fprintf(stderr, "[HOST] screenshot failed: %s\n", err);
+    } else {
+        /* Headless runs must never change the user's clipboard or desktop. */
+        ScreenshotProvider p = getenv("SIMEARTH_HEADLESS")
+            ? screenshot_null_provider("not available in headless mode")
+            : screenshot_desktop_provider(platform_main_window_handle());
+        int copy = action == UI_SHOT_COPY;
+        rc = copy ? screenshot_copy_last(&p, err, sizeof err)
+                  : screenshot_reveal_last(&p, err, sizeof err);
+        const char *what = copy ? "copy" : "reveal";
+        if (rc == 0) printf("[HOST] screenshot %s ok\n", what);
+        else fprintf(stderr, "[HOST] screenshot %s failed: %s\n", what, err);
     }
-    if (!path[0])
-        snprintf(path, sizeof path, "work/screenshot.bmp");
-    video_snapshot(g_cpu, path);
+    if (rc != 0) host_log_line("screenshot action failed: %s\n", err);
+    fflush(stdout);
 }
 
 /* ---- optional interactive window ------------------------------------- */
@@ -3103,7 +3160,9 @@ void platform_ui_poll(CPU *cpu)
                     if (!ev.key.repeat) sdl_toggle_fullscreen();
                     break;
                 } else if (sym == SDLK_F12) {
-                    if (!ev.key.repeat) g_ui_screenshot_req = 1;
+                    if (!ev.key.repeat)
+                        g_ui_screenshot_req = (mod & KMOD_CTRL) ? UI_SHOT_COPY :
+                            (mod & KMOD_SHIFT) ? UI_SHOT_REVEAL : UI_SHOT_SAVE;
                     break;
                 }
                 if (ev.key.repeat) break;
@@ -3262,8 +3321,9 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     if (g_ui_screenshot_req) {
-        g_ui_screenshot_req = 0;
-        ui_take_screenshot();
+        enum UiShotAction action = g_ui_screenshot_req;
+        g_ui_screenshot_req = UI_SHOT_NONE;
+        ui_screenshot_action(action);
     }
     if (ui_present_due()) sdl_present(cpu);
 }
@@ -3587,7 +3647,11 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 return 0;
             }
             if (wp == VK_F12) {
-                if (!repeat) g_ui_screenshot_req = 1;
+                if (!repeat)
+                    g_ui_screenshot_req =
+                        (GetKeyState(VK_CONTROL) & 0x8000) ? UI_SHOT_COPY :
+                        (GetKeyState(VK_SHIFT) & 0x8000) ? UI_SHOT_REVEAL :
+                        UI_SHOT_SAVE;
                 return 0;
             }
             if (repeat) return 0;
@@ -3933,8 +3997,9 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     if (g_ui_screenshot_req) {
-        g_ui_screenshot_req = 0;
-        ui_take_screenshot();
+        enum UiShotAction action = g_ui_screenshot_req;
+        g_ui_screenshot_req = UI_SHOT_NONE;
+        ui_screenshot_action(action);
     }
     if (ui_present_due()) ui_present(cpu);
 }
@@ -4372,7 +4437,7 @@ int main(int argc, char **argv)
         }
         if (!strcmp(arg, "--game-dir") || !strcmp(arg, "--exe") ||
             !strcmp(arg, "--scale") || !strcmp(arg, "--volume") ||
-            !strcmp(arg, "--sound") ||
+            !strcmp(arg, "--sound") || !strcmp(arg, "--screenshot-format") ||
             !strcmp(arg, "--keymap") || !strcmp(arg, "--enhance")) {
             if (i + 1 < argc) i++;
         }
@@ -4580,6 +4645,20 @@ int main(int argc, char **argv)
                 return 2;
             }
             cli.sound_set = 1;
+        } else if (host_opt_match(arg, "--screenshot-format", &iv)) {
+            if (!iv) {
+                if (i + 1 >= argc) {
+                    fprintf(stderr, "--screenshot-format requires a value\n");
+                    return 2;
+                }
+                iv = argv[++i];
+            }
+            if (screenshot_parse_format(iv, &cli.screenshot_format) != 0) {
+                fprintf(stderr, "invalid --screenshot-format value '%s' "
+                        "(expected png or bmp)\n", iv);
+                return 2;
+            }
+            cli.screenshot_format_set = 1;
         } else if (host_opt_match(arg, "--enhance", &iv)) {
             if (!iv) {
                 if (i + 1 >= argc) {
@@ -4807,6 +4886,23 @@ int main(int argc, char **argv)
         }
     }
     sim_set_config_sound_policy(sound_mode, sound_letter);
+    /* F12 file format: CLI > SIMEARTH_SCREENSHOT_FORMAT > prefs > png. */
+    const char *shot_src = "default";
+    const char *env_shot = getenv("SIMEARTH_SCREENSHOT_FORMAT");
+    if (cli.screenshot_format_set) {
+        g_host_screenshot_format = cli.screenshot_format;
+        shot_src = "cli";
+    } else if (env_shot && *env_shot) {
+        if (screenshot_parse_format(env_shot, &g_host_screenshot_format) != 0) {
+            fprintf(stderr, "invalid SIMEARTH_SCREENSHOT_FORMAT value '%s' "
+                    "(expected png or bmp)\n", env_shot);
+            return 2;
+        }
+        shot_src = "env";
+    } else if (prefs.screenshot_format_set) {
+        g_host_screenshot_format = prefs.screenshot_format;
+        shot_src = "prefs";
+    }
     g_host_scale_mode = scale_mode;
     g_host_fullscreen_start = fullscreen;
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
@@ -4880,6 +4976,8 @@ int main(int argc, char **argv)
                                                   sound_desc,
                                                   sizeof sound_desc);
         trace_log("[HOST] sound=%s\n", sound_name);
+        trace_log("[HOST] screenshot_format=%s source=%s\n",
+                  screenshot_format_name(g_host_screenshot_format), shot_src);
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }
