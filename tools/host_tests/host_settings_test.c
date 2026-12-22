@@ -302,6 +302,31 @@ static void test_window_state(void)
     memset(&hs, 0, sizeof hs);
     CHECK(host_settings_load_prefs(&hs, "s.ini") == 0);
     CHECK(same(hs.prefs[HOST_UI_SET_WINDOW_STATE].text, ""));
+    /* Neither does one of any length, and saving replaces it.  Other keys keep
+     * the error. */
+    static const int extra[] = { 1000, 1007, 1008, 1009, 1010, 1023, 1024, 5000 };
+    static char big[6000], text[6100];
+    for (int i = 0; i < 8; i++)
+        for (int end = 0; end < 2; end++) {
+            memset(big, 'x', sizeof big);
+            big[extra[i]] = '\0';
+            snprintf(text, sizeof text, "window_state = %s%s", big,
+                     end ? "" : "\nvolume = 5\n");
+            put("s.ini", text);
+            memset(&hs, 0, sizeof hs);
+            CHECKF(host_settings_load_prefs(&hs, "s.ini") == 0, "%d bytes load",
+                   extra[i]);
+            CHECK(hs.prefs[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_PREFS);
+            CHECK(end || hs.prefs[HOST_UI_SET_VOLUME].i == 5);
+            CHECK(host_prefs_update_file("s.ini", "window_state", "at=3,4", err,
+                                         sizeof err) == 0);
+            CHECK(same(get("s.ini"), end ? "window_state = at=3,4\n" :
+                                     "window_state = at=3,4\nvolume = 5\n"));
+        }
+    memset(big, 'x', sizeof big - 1);
+    snprintf(text, sizeof text, "exe = %s\n", big);
+    put("s.ini", text);
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == -1);
     remove("s.ini");
 }
 

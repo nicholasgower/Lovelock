@@ -716,6 +716,8 @@ static int prefs_value(HostSettings *hs, const char *path, int lineno,
     return 0;
 }
 
+static int ui_line_matches_key(const char *line, size_t len, const char *key);
+
 int host_settings_load_prefs(HostSettings *hs, const char *path)
 {
     if (!path || !*path) return 0;
@@ -734,9 +736,15 @@ int host_settings_load_prefs(HostSettings *hs, const char *path)
         lineno++;
         size_t len = strlen(line);
         if (len == sizeof(line) - 1 && line[len - 1] != '\n') {
-            fprintf(stderr, "error: %s:%d: line too long\n", path, lineno);
-            rc = -1;
-            break;
+            const char *key = g_settings[HOST_UI_SET_WINDOW_STATE].key;
+            if (!ui_line_matches_key(line, len, key)) {
+                fprintf(stderr, "error: %s:%d: line too long\n", path, lineno);
+                rc = -1;
+                break;
+            }
+            /* Damaged like any other bad value, which is no error. */
+            for (int c = 0; c != EOF && c != '\n'; ) c = fgetc(f);
+            snprintf(line, sizeof line, "%s =", key);
         }
         char *s = line;
         if (lineno == 1 && !strncmp(s, "\xEF\xBB\xBF", 3)) s += 3;
@@ -929,8 +937,8 @@ static void uibuf_append(struct UiBuf *b, const char *s, size_t n)
  * `save-backups` line would keep overriding the updated `save_backups`. */
 static int ui_line_matches_key(const char *line, size_t len, const char *key)
 {
-    if (len >= 1024) return 0;
     char buf[1024];
+    if (len >= sizeof buf) len = sizeof buf - 1;     /* the key is in front */
     memcpy(buf, line, len);
     buf[len] = '\0';
     size_t n = len;
