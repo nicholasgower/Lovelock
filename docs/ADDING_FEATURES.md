@@ -63,15 +63,18 @@ call, so compare the function name first and return quickly.
 3. If it is not documented, trace it:
 
    ```powershell
-   # headless run with tracing on and a memory dump at exit;
-   # output goes to work/debug/<name>/run
+   # headless run with tracing on; output goes to work/debug/<name>/run
    py -3.14 tools\debug_run.py --name <name> --seconds 10 --memdump `
      --mouse "ms:x:y:buttons;..." --keys "ms:hex;..."
    ```
 
    The script clears inherited `SIMEARTH_*` variables; pass extra ones with
-   `--env KEY=VALUE`.  Then read the function in `src/recomp/gen/`.  Each generated line carries the
-   original instruction as a comment.
+   `--env KEY=VALUE`.  `--memdump` writes the first 640 KB to `work/mem.bin`
+   only if the game exits cleanly, so end the script with File -> Quit.  A run
+   stopped by `--seconds` leaves just `work/dgroup.bin`.
+
+   Then read the function in `src/recomp/gen/`.  Each generated line carries
+   the original instruction as a comment.
 4. Record what you learned in `analysis/semantic_symbols.toml` with evidence.
    Mark anything you did not verify as `medium` or `low` confidence.
 
