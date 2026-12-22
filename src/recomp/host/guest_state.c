@@ -43,6 +43,21 @@ int guest_state_read(const uint8_t *mem, size_t mem_size, GuestState *out)
     return out->planet_loaded;
 }
 
+#define DGROUP_LINEAR (SIMEARTH_SYM_UI_WINDOW_STACK_SEGMENT * 16u)
+
+int guest_ui_idle(const uint8_t *mem, size_t mem_size)
+{
+    if (!mem || mem_size < GUEST_STATE_MIN_MEM) return 0;
+    const uint8_t *d = mem + DGROUP_LINEAR;
+    /* 1396 is a byte in the segment that C472 names. */
+    uint32_t file_cmd = (rd16(d, 0xC472) * 16u + 0x1396u) & 0xFFFFFu;
+    return !rd16(d, 0x10D4) &&                      /* fn_04CA4 is running */
+           file_cmd < GUEST_STATE_MIN_MEM && !mem[file_cmd] &&
+           !rd16(d, SIMEARTH_SYM_UI_EVENT_QUEUE_COUNT_OFFSET) &&
+           !d[0xA424] &&                            /* event taken, not read */
+           rd16(d, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET) == 0xFFFF;
+}
+
 int guest_state_equal(const GuestState *a, const GuestState *b)
 {
     return a->planet_loaded == b->planet_loaded &&

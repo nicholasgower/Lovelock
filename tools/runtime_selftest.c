@@ -39,6 +39,8 @@
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
 #include "recomp/file_dialog.h"
+#include "recomp/host/guest_command.h"
+#include "recomp/host/guest_state.h"
 #include "recomp/host/pla_file.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/ui_geometry.h"
@@ -2057,6 +2059,90 @@ static void wheel_service_int16(void)
     g_cpu.ax = (uint16_t)((saved_ax & 0xFF00u) | (g_cpu.ax & 0x00FFu));
 }
 
+/* ---- host commands and calls at the main loop (host/guest_command.h) ---- */
+#define HC_DGROUP 0x5169u
+#define HC_FILE_SEG 0x3000u
+
+static int g_hc_calls, g_hc_ok;
+
+static int hc_call(void *user, CPU *cpu)
+{
+    g_hc_calls++;
+    g_hc_ok = cpu == &g_cpu && cpu->ds == HC_DGROUP && !(cpu->flags & FLAG_DF) &&
+              cpu->sp == 0x1000;
+    /* The event loop as a dialog would run it: no other item may start. */
+    GuestCmdTicket inner = guest_command_submit_call(hc_call, user, 0, 0);
+    recomp_enter("fn_04CA4");
+    guest_command_cancel(inner);
+    cpu->ax = 1; cpu->ds = 0x1234; cpu->sp = 0x0F00; cpu->bp = 7;
+    return *(int *)user;
+}
+
+/* Enter fn_04CA4 the way segment seg calls it. */
+static void hc_enter(uint16_t seg)
+{
+    mem_write16(&g_cpu, g_cpu.ss, g_cpu.sp, 0xFFFF);
+    mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), seg);
+    recomp_enter("fn_04CA4");
+}
+
+static void test_host_commands(void)
+{
+    static int ok = 0;
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    reset_dispatch();
+    guest_command_reset();
+    g_cpu.es = 0;
+    g_cpu.ax = 0x000C;
+    call_int(0x33);
+    g_cpu.ax = 0xAAAA; g_cpu.bp = 0x3333; g_cpu.ds = HC_DGROUP;
+    g_cpu.ss = 0x8000; g_cpu.sp = 0x1000; g_cpu.flags = 0x0602;     /* DF set */
+    mem_write16(&g_cpu, HC_DGROUP, 0xC472, HC_FILE_SEG);
+    mem_write16(&g_cpu, HC_DGROUP, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET, 0xFFFF);
+    CHECK(guest_ui_idle(g_cpu.mem, MEM_SIZE));
+    CHECK(!guest_ui_idle(NULL, MEM_SIZE) && !guest_ui_idle(g_cpu.mem, 0x1000));
+
+    g_hc_calls = 0;
+    guest_command_submit_call(hc_call, &ok, 0, 0);
+    /* Each of these holds it back. */
+    hc_enter(0x048D);                       /* inside a simulation step */
+    g_cpu.ds = 0x2000;
+    hc_enter(0x0D85);
+    g_cpu.ds = HC_DGROUP;
+    static const struct { uint16_t seg, off, busy, idle; } block[] = {
+        { HC_DGROUP, 0x10D4, 1, 0 },
+        { HC_DGROUP, SIMEARTH_SYM_UI_EVENT_QUEUE_COUNT_OFFSET, 1, 0 },
+        { HC_DGROUP, 0xA424, 1, 0 },
+        { HC_DGROUP, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET, 0, 0xFFFF },
+        { HC_FILE_SEG, 0x1396, 2, 0 },
+    };
+    for (size_t i = 0; i < sizeof block / sizeof block[0]; i++) {
+        mem_write16(&g_cpu, block[i].seg, block[i].off, block[i].busy);
+        CHECK(!guest_ui_idle(g_cpu.mem, MEM_SIZE));
+        hc_enter(0x0D85);
+        mem_write16(&g_cpu, block[i].seg, block[i].off, block[i].idle);
+    }
+    CHECK(g_hc_calls == 0);
+
+    hc_enter(0x0D85);
+    CHECK(g_hc_calls == 1 && g_hc_ok && !guest_command_busy());
+    CHECK(g_cpu.ax == 0xAAAA && g_cpu.bp == 0x3333 && g_cpu.ds == HC_DGROUP &&
+          g_cpu.sp == 0x1000 && g_cpu.flags == 0x0602);
+
+    /* A menu command goes through ui_event_post(0xFD00 | n, 0, 0, 0, 0). */
+    reset_dispatch();
+    guest_command_submit(0x10, 0, 0);
+    hc_enter(0x0D85);
+    CHECK(g_disp_count == 1 && g_disp_seg == SIMEARTH_SYM_UI_EVENT_POST_SEGMENT &&
+          g_disp_off == SIMEARTH_SYM_UI_EVENT_POST_OFFSET);
+    CHECK(mem_read16(&g_cpu, 0x8000, (uint16_t)(g_disp_sp + 4)) == 0xFD10u);
+    CHECK(!(g_disp_flags & FLAG_DF) && g_cpu.sp == 0x1000 && g_cpu.flags == 0x0602);
+    guest_command_reset();
+}
+
 static void test_help_mousewheel(void)
 {
     CHECK(init_image("selftest.rom") == 0);
@@ -3831,6 +3917,7 @@ int main(void)
     test_atomic_saves();
     test_mouse_int33();
     test_help_mousewheel();
+    test_host_commands();
     test_window_drag();
     test_timer_ticks_and_int1a();
     test_timer_irq_catchup();

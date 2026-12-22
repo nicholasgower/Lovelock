@@ -99,9 +99,12 @@ calls by the far return `CS` placed on the guest stack (`SEG_0D85`).
   offset `0x0216` (`fn_0BCA6` continuation); for a `CX` below `0x63` that path
   is a no-op through the shared epilogue.
 - Speed action blocks (`0x50..0x53`): set `SI` to `0..3`, set `DGROUP:0D23`
-  to `1` only for mode 3 (Pause) else `0`, play sound id `0x1B57` via
-  `fn_05809` when toggling into/out of Pause, write `DGROUP:0D32 = SI`, then
+  to `1` only for mode 3 (Pause) else `0`, call `fn_05809` with `0x1B57`
+  when toggling into/out of Pause, write `DGROUP:0D32 = SI`, then
   refresh menu marks via `fn_0BA90`.
+  `0x1B57` is not a sound: it is an empty string for the message line, where
+  `fn_10A55` prints " Game Paused  " (`DGROUP:67FA`) instead while `0D23` is set.
+  Pausing makes no sound, however often it is repeated.
 - Relative/Absolute handlers set `DGROUP:1B54` to `1` (relative) or `0`
   (absolute), then refresh marks via `fn_0BA90`.
 - `fn_0BA90` (`0BA9:0000`, linear `0xBA90`) refreshes menu check marks.  For
@@ -202,6 +205,32 @@ Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] speed menu:
 Uncapped+Ultra Fast added` once when the root is rebuilt, and
 `[HOST] speed=uncapped` / `[HOST] speed=ultra-fast` when commands
 `0x50`/`0x51` are selected.
+
+## Speed control from the host
+
+`src/recomp/host/guest_speed.h` is behind the pause, slower, faster and turbo
+shortcuts ([QOL.md](QOL.md#host-shortcuts)), and is what any other feature must
+use to pause the game.  It never writes `0D32` or `0D23`: it submits the Speed
+menu command through `guest_command.h` ([GUEST_UI.md](GUEST_UI.md#running-a-menu-command-from-the-host)),
+so check marks, title and messages stay right.
+
+- **Pause owners.**  `guest_speed_pause(owner, hold)` holds a pause for the player,
+  an open overlay, lost focus or a minimized window.  The game resumes, at its
+  former speed, when nobody holds one.
+- **Priority:** a pause by any owner but the player, then turbo, then the player's
+  pause, then the running speed.  So turbo works from Pause and returns to it.
+- **The Speed menu wins.**  What the player picks there replaces the wanted speed and
+  ends turbo; releasing the turbo key later changes nothing.
+- **Order:** pausing goes ahead of queued commands and calls, resuming behind.
+- **Loading** a planet keeps `0D32` and `0D23`, so owners and turbo carry over.
+- A shortcut the game cannot take within 1.5 s, because a dialog is open, is dropped
+  with a message.  Turbo starts late if its key is still down, and its end is never
+  dropped.
+- Leaving Pause for Ultra Fast or Uncapped goes through Fast, whose handler clears
+  "Game Paused"; the host's own two rows skip it.
+
+Test: `speed_hotkeys` in `tools/playtest.py`, and
+`tools/host_tests/guest_speed_test.c`.
 
 ## Late-simulation guest stack overflow and stack-safe cell scan
 

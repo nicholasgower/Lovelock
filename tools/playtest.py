@@ -3451,6 +3451,90 @@ def scenario_speed_dates(args, verbose):
     return c, run
 
 
+def scenario_speed_hotkeys(args, verbose):
+    """Pause, faster, slower and hold-turbo shortcuts, sent as native keys.
+    Checks what turbo returns to, a menu choice made while it is held, a key
+    press during a dialog, loading while paused, and that the status text
+    stays out of guest frames."""
+    name = "speed_hotkeys"
+    # Enter dismisses event notices, which freeze the clock.  None while the
+    # Save and Load dialogs are open.
+    key_events = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    key_events += [(t, KEY_ENTER) for t in range(18050, 32000, 200)
+                   if not 28400 < t < 29600]     # the Speed menu is open
+    key_events += [(37600, "1474"), (38000, "1265"), (38400, "1f73"),
+                   (38800, "1474")]
+    mouse = new_world_flow_mouse(pause_ms=None)
+    # Speed -> Slow while turbo is held.
+    mouse.extend(slow_drag_events(28500, *SPEED_TITLE, *SPEED_ITEMS["slow"]))
+    mouse.append("29500:600:340:0")
+    mouse.extend(drag_events(34800, 10, 8, 50, 55))     # File -> Save Planet
+    mouse.extend(click_events(37000, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(39700, *SAVE_DIALOG_SAVE))
+    mouse.extend(click_events(41800, 308, 188))         # "Saved correctly"
+    mouse.extend(drag_events(43000, 10, 8, *FILE_LOAD))
+    mouse.extend(click_events(45600, *LOAD_DIALOG_ROW))
+    mouse.extend(click_events(46400, *LOAD_DIALOG_LOAD))
+    ui = [
+        (3200, "press:F5"),                             # no planet yet
+        (14000, "press:F5"), (14700, "snap:osd_on"), (16300, "snap:osd_off"),
+        (16700, "press:PAUSE"),
+        (17700, "press:F7"), (18700, "press:F6"), (19700, "press:F6"),
+        (20700, "down:F8"), (22200, "up:F8"),           # back to Moderate
+        (23200, "press:F5"),
+        (24200, "down:F8"), (25700, "up:F8"),           # back to Pause
+        (26700, "press:F5"),
+        (27700, "down:F8"), (30200, "up:F8"),           # the menu chose Slow
+        (31200, "press:F5"), (32400, "press:F7"),
+        (35900, "press:F5"),                            # Save dialog is open
+        (50000, "press:F5"),
+    ]
+    snaps = [(14700, "osd_on"), (16300, "osd_off"), (32200, "paused"),
+             (36800, "save_dialog"), (41600, "saved"), (45400, "load_dialog"),
+             (48000, "loaded1"), (49700, "loaded2"), (51800, "resumed")]
+    run = run_scenario(name, keys_script(key_events), mouse_script(mouse),
+                       snaps_script(snaps), 53, args.exe, args.game_dir,
+                       extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui)})
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    osd = re.findall(r'^\[HOST\] osd "(.*)"\r?$', run.text, re.M)
+    want = ["No planet is loaded", "Paused (Fast)", "Speed: Fast",
+            "Speed: Ultra Fast", "Speed: Fast", "Speed: Moderate",
+            "Turbo", "Speed: Moderate", "Paused (Moderate)",
+            "Turbo", "Paused (Moderate)", "Speed: Moderate",
+            "Turbo", "Speed: Slow", "Paused (Slow)", "Paused (Moderate)",
+            "Not available right now", "Speed: Moderate"]
+    c.need(osd == want, f"status texts {osd}, expected {want}")
+    # What the game itself reports.
+    modes = [t.rsplit(" - ", 1)[-1] for t in check_window_titles(c, run)[1:]]
+    modes = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+    c.note(f"speeds in the title: {modes}")
+    want = ["Fast", "Paused", "Fast", "Ultra Fast", "Fast", "Moderate",
+            "Uncapped", "Moderate", "Paused", "Uncapped", "Paused", "Moderate",
+            "Uncapped", "Slow", "Paused", "Moderate"]
+    c.need(modes == want, f"speeds {modes}, expected {want}")
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run.text)
+    c.need(len(posted) == run.text.count("[HOST] command delivered"),
+           "a posted command was not delivered")
+    c.note(f"commands: {' '.join(posted)}")
+    c.need((run.run_dir / "test.pla").is_file(), "planet was not saved")
+    c.need(bool(re.search(r"\[DOS\] open '[^']*TEST\.pla' mode=0 -> ok",
+                          run.text, re.I)), "planet was not loaded")
+    frames = {n: run.snap(n) for _, n in snaps}
+    if not c.need(all(frames.values()), "missing snapshot"):
+        return c, run
+    whole = (0, 0, 640, 350)
+    d = diff_pixels(frames["osd_on"], frames["osd_off"], whole)
+    c.need(d == 0, f"status text changed the guest frame ({d} pixels)")
+    shown = [(run.run_dir / "work" / f"ui_{n}.ppm").read_bytes()
+             for n in ("osd_on", "osd_off")]
+    c.need(shown[0] != shown[1], "status text was not drawn")
+    d = diff_pixels(frames["loaded1"], frames["loaded2"])
+    c.need(d == 0, f"a planet loaded while paused is running (diff {d})")
+    d = diff_pixels(frames["loaded2"], frames["resumed"])
+    c.need(d > 500, f"it did not resume (diff {d})")
+    return c, run
+
 def scenario_tool_palettes(args, verbose):
     """Open the terrain and disaster left-tool palettes on fresh paused
     worlds, select every palette entry, and verify the palette closes and the
@@ -5360,6 +5444,7 @@ SCENARIOS = {
     "graph_views": scenario_graph_views,
     "options_toggles": scenario_options_toggles,
     "speed_dates": scenario_speed_dates,
+    "speed_hotkeys": scenario_speed_hotkeys,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "air_sample": scenario_air_sample,
