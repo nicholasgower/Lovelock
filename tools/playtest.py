@@ -4113,7 +4113,8 @@ def scenario_uncapped_long_run(args, verbose):
     mouse = new_world_flow_mouse(pause_ms=None)
     mouse.extend(slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["uncapped"]))
     mouse.append("13900:600:340:0")
-    snaps = snaps_script([(12000, "base"), (40000, "mid"), (85000, "late")])
+    snaps = snaps_script([(12000, "base"), (40000, "mid"),
+                          (84250, "late1"), (86250, "late2"), (88250, "late3")])
     run = run_scenario(name, keys_script(keys), mouse_script(mouse), snaps, 90,
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
@@ -4140,13 +4141,19 @@ def scenario_uncapped_long_run(args, verbose):
                f"headroom={headroom}")
         c.need(headroom >= 256,
                f"guest main stack headroom too small ({headroom} bytes)")
-    late = run.snap("late")
-    c.need(late is not None, "missing late snapshot")
-    if late is not None:
-        year = read_title_year(late)
-        c.note(f"late title year OCR: {year}")
-        c.need(year is not None and year >= 5_000_000_000,
-               f"did not reach 5-billion-year failure regime (year {year})")
+    years = []
+    for label in ("late1", "late2", "late3"):
+        snap = run.snap(label)
+        if snap is not None:
+            year = read_title_year(snap)
+            if year is not None:
+                years.append(year)
+    c.need(bool(years), "no late snapshot had an OCR-readable title year "
+                        "(all missing or covered by a modal)")
+    best_year = max(years) if years else None
+    c.note(f"late title year OCR samples: {years} (best {best_year})")
+    c.need(best_year is not None and best_year >= 5_000_000_000,
+           f"did not reach 5-billion-year failure regime (best year {best_year})")
     return c, run
 
 
