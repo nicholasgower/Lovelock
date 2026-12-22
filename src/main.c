@@ -18,8 +18,10 @@
 #include "recomp/audio_mixer.h"
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/screenshot.h"
+#include "recomp/host/save_txn.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
@@ -180,6 +182,20 @@ static int g_restart_pending;
 static int g_restart_argc;
 static char **g_restart_argv;
 static char g_restart_cwd[1024];
+/* argv entries that are the --safe-mode option point here, so a restart can
+ * leave them out and keep an option value spelled the same. */
+static char g_safe_mode_arg[] = "--safe-mode";
+
+/* Restart game after a saved reset: the original argv without --safe-mode. */
+static void host_restart_leave_safe_mode(void)
+{
+    int n = 0;
+    for (int i = 0; i < g_restart_argc; i++)
+        if (g_restart_argv[i] != g_safe_mode_arg)
+            g_restart_argv[n++] = g_restart_argv[i];
+    g_restart_argv[n] = NULL;
+    g_restart_argc = n;
+}
 
 static int host_self_exe_path(char *out, size_t outsz)
 {
@@ -239,8 +255,16 @@ static int host_restart_spawn(char *err, size_t errsz)
     }
     fflush(NULL);
 #ifdef _WIN32
-    intptr_t rc = _spawnv(_P_NOWAIT, exe,
-                          (const char *const *)g_restart_argv);
+    char **quoted = (char **)calloc((size_t)g_restart_argc + 1, sizeof *quoted);
+    int ready = quoted != NULL;
+    for (int i = 0; ready && i < g_restart_argc; i++)
+        ready = (quoted[i] = host_quote_win_arg(g_restart_argv[i])) != NULL;
+    errno = ENOMEM;
+    intptr_t rc = ready ? _spawnv(_P_NOWAIT, exe, (const char *const *)quoted) : -1;
+    int spawn_errno = errno;
+    for (int i = 0; quoted && i < g_restart_argc; i++) free(quoted[i]);
+    free(quoted);
+    errno = spawn_errno;
     if (rc == -1) {
         if (err && errsz)
             snprintf(err, errsz, "cannot launch '%s': %s", exe, strerror(errno));
@@ -466,10 +490,8 @@ static void host_write_default_prefs(const char *path)
         *sep = '\0';
         (void)host_mkdir_p(parent);
     }
-    f = fopen(path, "wb");
-    if (!f) return;
-    host_settings_write_default_prefs(f);
-    fclose(f);
+    char err[1200];
+    (void)host_prefs_create_default(path, err, sizeof err);
 }
 
 extern void runtime_report(CPU *cpu);
@@ -4694,7 +4716,8 @@ int main(int argc, char **argv)
     memset(&cli, 0, sizeof cli);
 
     /* Early pass: help/version must exit 0 without needing game files, and
-     * --prefs must be known before loading the host prefs file.  Skip option
+     * --prefs and --safe-mode must be known before loading the host prefs file,
+     * which safe mode survives even if it is broken.  Skip option
      * values so e.g. "--game-dir --help" is not mistaken for --help. */
     int show_help = 0, show_version = 0;
     for (int i = 1; i < argc; i++) {
@@ -4702,6 +4725,11 @@ int main(int argc, char **argv)
         const char *iv = NULL;
         if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) { show_help = 1; continue; }
         if (!strcmp(arg, "--version") || !strcmp(arg, "-V")) { show_version = 1; continue; }
+        if (!strcmp(arg, g_safe_mode_arg)) {
+            hs->safe_mode = 1;
+            argv[i] = g_safe_mode_arg;
+            continue;
+        }
         if (host_opt_match(arg, "--prefs", &iv)) {
             if (iv) {
                 snprintf(cli.prefs_path, sizeof cli.prefs_path, "%s", iv);
@@ -4812,8 +4840,19 @@ int main(int argc, char **argv)
         char prefs_abs[1024];
         if (host_make_abs(prefs_path, prefs_abs, sizeof prefs_abs) == 0)
             snprintf(prefs_path, sizeof prefs_path, "%s", prefs_abs);
+        /* Remove temporary files of a crash while saving the settings. */
+        char dir[1024];
+        snprintf(dir, sizeof dir, "%s", prefs_path);
+        size_t n = strlen(dir);
+        while (n > 0 && dir[n - 1] != '/' && dir[n - 1] != '\\') n--;
+        dir[n] = '\0';
+        (void)save_txn_sweep_stale(n ? dir : ".");
     }
-    host_write_default_prefs(prefs_path);
+    if (hs->safe_mode)
+        fprintf(stderr, "safe mode: using neutral settings; press F9 in the game "
+                "to reset the saved ones\n");
+    else
+        host_write_default_prefs(prefs_path);
     if (host_settings_load_prefs(hs, prefs_path) != 0) return 2;
 
     /* Strict CLI pass: invalid options/values fail clearly before boot. */
@@ -4821,7 +4860,8 @@ int main(int argc, char **argv)
         const char *arg = argv[i];
         const char *iv = NULL;
         if (!strcmp(arg, "--help") || !strcmp(arg, "-h") ||
-            !strcmp(arg, "--version") || !strcmp(arg, "-V"))
+            !strcmp(arg, "--version") || !strcmp(arg, "-V") ||
+            arg == g_safe_mode_arg)
             continue;
         int parsed = host_settings_parse_arg(hs, argc, argv, &i);
         if (parsed < 0) return 2;
@@ -4922,6 +4962,9 @@ int main(int argc, char **argv)
                   scale_name, g_host_fullscreen_start,
                   ev ? ev : "unset", em ? em : "unset",
                   eb ? eb : "unset");
+        if (hs->safe_mode)
+            trace_log("[HOST] safe_mode=1 prefs_problems=%d\n",
+                      hs->prefs_problems);
         trace_log("[HOST] sound=%s\n", sound_name);
         trace_log("[HOST] screenshot_format=%s source=%s\n",
                   screenshot_format_name(g_host_screenshot_format),
@@ -4932,6 +4975,10 @@ int main(int argc, char **argv)
     host_log_line("Lovelock %s starting: game_dir=%s data_dir=%s\n",
                   SIMEARTH_VERSION, game_dir,
                   data_dir_set ? data_dir : "-");
+    if (hs->safe_mode)
+        host_log_line("Lovelock %s safe mode: %d problems in prefs=%s\n",
+                      SIMEARTH_VERSION, hs->prefs_problems,
+                      prefs_path[0] ? prefs_path : "-");
 
     char game_dir_abs[1024];
     if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
@@ -5001,14 +5048,15 @@ int main(int argc, char **argv)
                  "volume=%s mute=%s save_backups=%s\n"
                  "game_dir=%s\n"
                  "prefs=%s data_dir=%s\n"
-                 "keymap=%s",
+                 "keymap=%s%s",
                  scale_name, g_host_fullscreen_start, sound_name,
                  enhance[0] ? enhance : "(none)",
                  cv ? cv : "unset", cm ? cm : "unset", cb ? cb : "unset",
                  game_dir,
                  prefs_path[0] ? prefs_path : "(none)",
                  data_dir_set ? data_dir : "(cwd)",
-                 keymap_path ? keymap_path : "(none)");
+                 keymap_path ? keymap_path : "(none)",
+                 hs->safe_mode ? "\nsafe_mode=1" : "");
     }
     crash_report_configure(SIMEARTH_VERSION, crash_settings);
     crash_report_install();
@@ -5070,6 +5118,7 @@ int main(int argc, char **argv)
                                                     text, buf, sizeof buf),
                                 val[id].source);
         }
+        host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
         ui_clipboard_init();
     }
@@ -5141,6 +5190,7 @@ int main(int argc, char **argv)
                       SIMEARTH_VERSION);
         if (trace_enabled())
             trace_log("[UI] host_restart_spawn\n");
+        if (host_ui_safe_mode_done(&g_host_ui)) host_restart_leave_safe_mode();
         if (host_restart_spawn(restart_err, sizeof restart_err) == 0) {
             host_log_line("Lovelock %s restart spawned child process\n",
                           SIMEARTH_VERSION);

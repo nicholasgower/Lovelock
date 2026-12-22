@@ -136,6 +136,20 @@ static void test_hits(int i)
     host_ui_mouse_button(&g_ui, r.x + 1, r.y + 1, 0, 0);        /* release */
     CHECK(g_ui.s[HOST_UI_SET_SCALE].i == 1);
 
+    /* The reset dialog has three buttons that fit side by side. */
+    CHECK(settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL));
+    host_ui_key_event(&g_ui, HOST_UI_KEY_ENTER);
+    HostUiRect prev = { 0, 0, 0, 0 };
+    for (int k = 0; k < 3; k++) {
+        CHECK(host_ui_confirm_button_rect(&g_ui, k, &r));
+        CHECKF(inside(r, i) && prev.x + prev.w <= r.x, "%dx%d reset button %d",
+               g_size[i].w, g_size[i].h, k);
+        host_ui_mouse_move(&g_ui, r.x + r.w / 2, r.y + 1);
+        CHECK(g_ui.hover_button == k);
+        prev = r;
+    }
+    host_ui_key_event(&g_ui, HOST_UI_KEY_ESCAPE);
+
     /* Dialog buttons. */
     host_ui_key_event(&g_ui, HOST_UI_KEY_END);
     host_ui_key_event(&g_ui, HOST_UI_KEY_UP);

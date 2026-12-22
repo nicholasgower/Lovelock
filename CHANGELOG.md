@@ -4,6 +4,14 @@
 
 ### Added
 
+- **Safe mode (`docs/QOL.md`, #26):** if a setting keeps the game from starting
+  or makes it unusable, start it with `--safe-mode`.  It opens in a small window
+  with default settings and ignores the saved ones, even if the settings file is
+  damaged.  Press F9 there to reset them.  Resetting now asks whether to save the
+  reset or use it for this session only.
+- **Safer settings file and restart (#26):** a full disk or a crash while
+  settings are saved no longer loses the old file.  On Windows, **Restart game**
+  works when a folder or file name contains spaces.
 - **Sound mixer (`docs/AUDIO.md`, #65):** the Audio tab of the F9 settings now has
   a level for each kind of sound hardware, balance, mono, a limiter against
   distortion, live level bars and a test tone.  Changes fade in without clicks,
