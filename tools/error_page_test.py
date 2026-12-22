@@ -232,6 +232,14 @@ class Suite:
             c.page("game-exe-missing", 0, "choose_game_dir", boots=1)
             c.expect(f"game_dir = {self.game}" in c.prefs(), f"prefs {c.prefs()!r}")
             c.expect("exe =" not in c.prefs(), "old exe kept")
+        elif what == "launcher":
+            # The arguments of the setup program's --play.
+            data = c.dir / "data"
+            (data / "build" / "game").mkdir(parents=True)
+            c.run([f"--game-dir={data / 'build' / 'game'}", f"--data-dir={data}"],
+                  key, **good)
+            c.page("game-exe-missing", 0, "choose_game_dir", boots=1)
+            c.expect("[ERROR] note Setup made this copy" in c.text, "setup not named")
         elif what == "cancel":
             c.run(["--game-dir", str(empty)], key + ";key:ESC",
                   SIMEARTH_FILE_DIALOG_SCRIPT="cancel")
@@ -339,7 +347,7 @@ CASES = {
     "dismiss": ["key", "mouse", "close", "end"],
     "action": ["copy_and_open", "safe_mode", "safe_mode_keymap", "reset_display",
                "reset_display_locked"],
-    "choose": ["prefs", "cli", "env", "exe", "cancel", "wrong_folder", "incomplete",
+    "choose": ["prefs", "cli", "env", "exe", "launcher", "cancel", "wrong_folder", "incomplete",
                "prefs_in_game_dir"],
     "playing": ["save", "headless", "game_dir", "backup", "no_folder"],
 }

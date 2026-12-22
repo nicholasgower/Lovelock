@@ -84,7 +84,8 @@ wherever it was before.
 - **Choose game folder** checks the folder, saves it as `game_dir` in the prefs
   file and starts again.  It never searches for the game.  A folder from
   `--game-dir` or `SIMEARTH_DIR` is left out of that one restart, and the page
-  says that the shortcut or variable needs changing too.  A saved `exe` is
+  says that the shortcut or variable needs changing too.  When RecompLauncher
+  started the game, it says to run setup again instead.  A saved `exe` is
   removed, because it would be used instead of the chosen folder.
 - **Reset display** removes `scale` and `fullscreen` from the prefs file and
   starts again (`g_display_reset` in `main.c`).  It is not offered if one of them comes from the command line

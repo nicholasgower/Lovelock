@@ -4886,6 +4886,7 @@ static void *watchdog_thread(void *arg)
 /* ---- error page: actions, and showing it without the game --------------- */
 
 static int g_error_restart;             /* the page asked for a new process */
+static int g_error_from_setup;          /* playing the copy that setup made */
 
 static int scripted_ui(void)
 {
@@ -4920,7 +4921,12 @@ static unsigned error_page_actions(const char **note)
     *note = NULL;
     if (a & HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_GAME_DIR)) {
         HostUiSource dir = hs->value[HOST_UI_SET_GAME_DIR].source;
-        if (dir == HOST_UI_SRC_CLI || hs->cli[HOST_UI_SET_EXE].source)
+        if (g_error_from_setup)
+            *note = host_text("error.note_setup",
+                "Setup made this copy of the game.  Run setup again from the "
+                "launcher to repair it.  A folder chosen here works for this start "
+                "only.");
+        else if (dir == HOST_UI_SRC_CLI || hs->cli[HOST_UI_SET_EXE].source)
             *note = host_text("error.note_cli",
                 "The game folder was given on the command line.  A folder chosen "
                 "here works for this start; also change the shortcut or launcher "
@@ -5481,6 +5487,13 @@ int main(int argc, char **argv)
         return startup_error(2);
     }
     game_dir = game_dir_abs;
+    /* The setup program's --play always passes <data>/build/game. */
+    if (data_dir_set && val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_CLI) {
+        char copy[1100], copy_abs[1100];
+        snprintf(copy, sizeof copy, "%s/build/game", data_dir);
+        g_error_from_setup = host_make_abs(copy, copy_abs, sizeof copy_abs) == 0 &&
+                             !strcmp(copy_abs, game_dir);
+    }
 
     const char *exe_arg = val[HOST_UI_SET_EXE].source ?
         val[HOST_UI_SET_EXE].text : NULL;

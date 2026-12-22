@@ -301,6 +301,7 @@ int page_error_open(PageError *pe, unsigned actions, const char *note)
     pe->status_is_error = 0;
     say(pe, "[ERROR] page_open code=%s errors=%d", host_error_name(p->code),
         host_error_total());
+    if (note && *note) say(pe, "[ERROR] note %s", note);
     host_pages_open(pe->pages, HOST_PAGE_ERROR);
     host_pages_invalidate(pe->pages);
     return 0;
