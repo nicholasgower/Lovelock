@@ -593,6 +593,31 @@ class BootSuite:
                          + repr(r["prefs"].read_text(encoding="ascii")))
         self.check("overlay_reset_all_restart", fails)
 
+        # 11. Mouse wheel off and on again while Help is open: the same notch
+        # scrolls, does nothing, then scrolls from where Help was left.
+        script = ("4000:key:F9;4060:key:TAB;4120:key:TAB;4180:key:HOME;"
+                  "4240:key:ENTER;4300:key:ESC;"
+                  "5600:key:F9;5660:key:TAB;5720:key:TAB;5780:key:HOME;"
+                  "5840:key:ENTER;5900:key:ESC")
+        r = self.run("mouse_wheel_live", g, prefs_body="# c\n", ui_script=script,
+                     env_extra={"SIMEARTH_KEY_SCRIPT": "1500:1c0d",
+                                "SIMEARTH_WHEEL_SCRIPT":
+                                "3400:320:180:-1;4900:320:180:-1;6600:320:180:-1"},
+                     seconds=8)
+        text = r["text"]
+        fails = []
+        events = re.findall(r"\[UI\] apply id=(mouse_wheel value=\w+)|"
+                            r"\[INPUT\] (wheel) |\[HOST\] help wheel \S+ \S+ "
+                            r"line (\S+)/", text)
+        got = [next(filter(None, e)) for e in events]
+        want = ["wheel", "0->3", "mouse_wheel value=false", "wheel",
+                "mouse_wheel value=true", "wheel", "3->6"]
+        if got != want:
+            fails.append(f"events {got}, expected {want}")
+        if r["prefs"].read_text(encoding="ascii") != "# c\nmouse_wheel = true\n":
+            fails.append("prefs: " + repr(r["prefs"].read_text(encoding="ascii")))
+        self.check("mouse_wheel_live", fails)
+
     def run_shortcut_cases(self) -> None:
         """Key presses through ui_wndproc / the SDL event loop.  Any script
         makes the program use its in-memory clipboard, never the real one."""

@@ -20,6 +20,7 @@
 #include "recomp/host/screenshot.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
@@ -1457,7 +1458,7 @@ static struct SnapEv g_snap_ev[64];
 static int g_snap_ev_n;
 static int g_snap_ev_parsed;
 
-/* Host mouse-wheel events delivered to the guest UI (Help window scrolling).
+/* Host mouse-wheel events delivered to the guest UI (host/guest_wheel.c).
  * Real SDL2/Win32 wheel events and the headless SIMEARTH_WHEEL_SCRIPT test
  * timeline share this FIFO.  delta is in wheel notches (positive = wheel up,
  * i.e. scroll toward the start of the text). */
@@ -1469,10 +1470,12 @@ static int g_wheel_head, g_wheel_tail;
 static void ui_queue_wheel(int x, int y, int delta)
 {
     if (!delta) return;
+    int gw = 640, gh = 350;
+    video_get_size(&gw, &gh); /* larger than 640x350 on an expanded canvas */
+    if (x > gw - 1) x = gw - 1;
     if (x < 0) x = 0;
-    if (x > 639) x = 639;
+    if (y > gh - 1) y = gh - 1;
     if (y < 0) y = 0;
-    if (y > 349) y = 349;
     if (trace_enabled())
         trace_log("[INPUT] wheel %d,%d delta=%d\n", x, y, delta);
     int next = (g_wheel_tail + 1) % MAX_WHEEL_EV;
@@ -4584,6 +4587,14 @@ int host_apply_screenshot_format(const HostSettingValue *v, char *err,
     return 0;
 }
 
+int host_apply_mouse_wheel(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    guest_wheel_set_enabled(v->i);
+    return 0;
+}
+
 /* ---- watchdog / tick thread -------------------------------------------- */
 
 static void snap_script_poll(CPU *cpu)
@@ -4920,6 +4931,7 @@ int main(int argc, char **argv)
     g_host_screenshot_format = (ScreenshotFormat)val[HOST_UI_SET_SCREENSHOT_FORMAT].i;
     g_host_scale_mode = (enum HostScaleMode)val[HOST_UI_SET_SCALE].i;
     g_host_fullscreen_start = val[HOST_UI_SET_FULLSCREEN].i;
+    guest_wheel_set_enabled(val[HOST_UI_SET_MOUSE_WHEEL].i);
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
      * Scripted SIMEARTH_KEYS/SIMEARTH_KEY_SCRIPT AX words bypass this map. */
     keymap_init(&g_host_keymap);
@@ -4969,6 +4981,9 @@ int main(int argc, char **argv)
         trace_log("[HOST] screenshot_format=%s source=%s\n",
                   screenshot_format_name(g_host_screenshot_format),
                   host_ui_source_name(val[HOST_UI_SET_SCREENSHOT_FORMAT].source));
+        if (!guest_wheel_enabled())
+            trace_log("[HOST] mouse_wheel=off source=%s\n",
+                      host_ui_source_name(val[HOST_UI_SET_MOUSE_WHEEL].source));
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }

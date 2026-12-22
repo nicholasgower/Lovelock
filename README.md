@@ -311,6 +311,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MOUSE_QUEUE` | optional `1` to queue scripted `SIMEARTH_MOUSE_SCRIPT` state edges like real input (rapid-click tests) |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
 | `SIMEARTH_KEYMAP` | optional host real-key remap file `host = guest_AX` (overridden by `--keymap`; prefs `keymap` fallback; not applied to scripted keys) |
+| `SIMEARTH_MOUSE_WHEEL` | mouse wheel in game windows, on by default (`0` turns it off; CLI `--mouse-wheel`/`--no-mouse-wheel` overrides it, prefs `mouse_wheel` is the fallback) |
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |

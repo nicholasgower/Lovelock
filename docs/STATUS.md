@@ -17,10 +17,10 @@ link here from other documents.
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
 | Catalog functions | 212 (143 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
-| Catalog data entries | 103 | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 107 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 40 | `tools/playtest.py` |
+| Playtest scenarios | 41 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -154,9 +154,9 @@ link here from other documents.
   EGA limits.  Headless default remains 640x350; covered by the `virtual_*`
   playtests and both C selftests.  Real interactive resize/fullscreen has not
   been tested (`docs/QOL.md`).
-- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 60/60
+- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 61/61
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  7,615 game-free C checks + 25 headless boot cases (28 on SDL2) for the tabbed F9 settings
+  7,859 game-free C checks + 26 headless boot cases (29 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 412 recorded option cases.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
@@ -203,7 +203,7 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes the layer checks (1,166 game-free checks on Windows, 1,173 on Linux and macOS
+  `runtime_selftest` includes the layer checks (1,232 game-free checks on Windows, 1,239 on Linux and macOS
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 18 CLI/prefs/env + scripted off/on boot
@@ -244,7 +244,7 @@ link here from other documents.
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (1,166 on Windows, 1,173 on Linux/macOS, game-free
+  `run_runtime_selftest.py` (1,232 on Windows, 1,239 on Linux/macOS, game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (60 headless + 58 with `--window` on both builds, including real-window

@@ -375,6 +375,10 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_window_stack` | data | `5169:992C` / `0x5AFBC` word array | Open window ids, topmost first, ended by 0x8000. | data |
 | `ui_current_event` | data | `4B2D:0C47` / `0x4BF17` structure | Current UI event (buttons, position, target word). | data |
 | `ui_event_queue_count` | data | `5169:A320` / `0x5B9B0` word | Number of queued UI events. | data |
+| `ui_event_waiting_flag` | data | `5169:A424` / `0x5BAB4` byte | Nonzero while ui_current_event holds an event that has not been taken. | data |
+| `mouse_buttons_held` | data | `5169:CF60` / `0x5E5F0` byte | Mouse buttons held: bit 0 left, bit 1 right. | data |
+| `edit_compress_flag` | data | `5169:0D21` / `0x523B1` byte | Edit window map scale: 0 draws one map cell per tile, 1 (Compress Edit Screen) draws two cells per tile in each direction. | data |
+| `update_background_flag` | data | `5169:0D1E` / `0x523AE` byte | Options -> Update Background: windows that are not in front keep redrawing. | data |
 | `ui_line_height` | data | `5169:7FD4` / `0x59664` byte | Text line height in pixels (14 in Mode E). | data |
 | `text_font_ptr` | data | `5169:7FCE` / `0x5965E` far_ptr | Far pointer to the active glyph table, indexed by character code. | data |
 | `text_font_stride` | data | `5169:7FD2` / `0x59662` word | Bytes per glyph in the active table. | data |

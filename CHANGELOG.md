@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Mouse wheel in game windows (`docs/QOL.md`, #49):** the wheel zooms the Edit
+  map between the game's two scales and scrolls the Tutorial, Load and Save
+  lists as well as Help.  It also works on enlarged game areas.  Turn it off with
+  **Mouse wheel** on the Input tab of the F9 settings, `--no-mouse-wheel`,
+  `SIMEARTH_MOUSE_WHEEL=0` or prefs `mouse_wheel = off`.  Help no longer
+  scrolls by wheel while another window covers part of its text or scrollbar,
+  because the text was drawn over the window in front; click Help first.
 - **Safe mode (`docs/QOL.md`, #26):** if a setting keeps the game from starting
   or makes it unusable, start it with `--safe-mode`.  It opens in a small window
   with default settings and ignores the saved ones, even if the settings file is
