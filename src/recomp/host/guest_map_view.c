@@ -62,6 +62,26 @@ static int window_at(const uint8_t *mem, int px, int py)
     return -1;
 }
 
+int guest_map_view_layer(const uint8_t *mem, size_t size, GuestMapViewKind view,
+                         int *layer)
+{
+    static const int8_t edit[7] = {
+        GUEST_LAYER_NONE, GUEST_LAYER_AIR_TEMP, GUEST_LAYER_RAIN,
+        GUEST_LAYER_WIND, GUEST_LAYER_CURRENTS, GUEST_LAYER_SEA_TEMP,
+        GUEST_LAYER_DRIFT
+    };
+    if (!mem || size < VIEW_MIN_MEM) return 0;
+    if (view == GUEST_VIEW_EDIT) {
+        unsigned n = rd16(mem, SIMEARTH_SYM_MAP_LAYER_SELECTOR_WORD_LINEAR);
+        *layer = n < 7 ? edit[n] : GUEST_LAYER_NONE;
+        return 1;
+    }
+    unsigned n = rd16(mem, SIMEARTH_SYM_GRAPH_VIEW_INDEX_WORD_LINEAR);
+    if (view != GUEST_VIEW_MAP || n >= GUEST_LAYER_COUNT || n == 3) return 0;
+    *layer = (int)n;
+    return 1;
+}
+
 /* fn_0F8EA draws all 128x64 cells: 4 px wide from the area's left
  * edge rounded down to 8, and half a tile high. */
 static int map_cell(const uint8_t *mem, int px, int py, GuestMapHit *out)
@@ -73,22 +93,14 @@ static int map_cell(const uint8_t *mem, int px, int py, GuestMapHit *out)
         !inside(&r, px, py)) return 0;
     out->x = (px - (r.x0 & ~7)) / 4;
     out->y = (py - r.y0) / cell_h;
-    int layer = rd16(mem, SIMEARTH_SYM_GRAPH_VIEW_INDEX_WORD_LINEAR);
-    if (layer >= GUEST_LAYER_COUNT || layer == 3) return 0;
-    out->layer = layer;
     out->view = GUEST_VIEW_MAP;
-    return 1;
+    return guest_map_view_layer(mem, VIEW_MIN_MEM, out->view, &out->layer);
 }
 
 /* fn_06022: tiles from the canvas corner, wrapping horizontally.
  * Zoomed out, a tile stands for 2x2 cells and shows the even one. */
 static int edit_cell(const uint8_t *mem, int px, int py, GuestMapHit *out)
 {
-    static const int8_t layers[7] = {
-        GUEST_LAYER_NONE, GUEST_LAYER_AIR_TEMP, GUEST_LAYER_RAIN,
-        GUEST_LAYER_WIND, GUEST_LAYER_CURRENTS, GUEST_LAYER_SEA_TEMP,
-        GUEST_LAYER_DRIFT
-    };
     Rect r;
     int tw = rd16(mem, SIMEARTH_SYM_EDIT_TILE_WIDTH_WORD_LINEAR);
     int th = rd16(mem, SIMEARTH_SYM_EDIT_TILE_HEIGHT_WORD_LINEAR);
@@ -105,10 +117,8 @@ static int edit_cell(const uint8_t *mem, int px, int py, GuestMapHit *out)
         out->x = (ox + tx) & (GUEST_GRID_W - 1);
         out->y = oy + ty;
     }
-    unsigned d16 = rd16(mem, SIMEARTH_SYM_MAP_LAYER_SELECTOR_WORD_LINEAR);
-    out->layer = d16 < 7 ? layers[d16] : GUEST_LAYER_NONE;
     out->view = GUEST_VIEW_EDIT;
-    return 1;
+    return guest_map_view_layer(mem, VIEW_MIN_MEM, out->view, &out->layer);
 }
 
 int guest_map_view_hit(const uint8_t *mem, size_t size, int px, int py,

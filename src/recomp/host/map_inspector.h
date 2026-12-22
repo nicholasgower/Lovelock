@@ -5,6 +5,7 @@
 #ifndef MAP_INSPECTOR_H
 #define MAP_INSPECTOR_H
 
+#include "guest_state.h"
 #include "host_pages.h"
 #include "map_legend.h"
 
@@ -21,6 +22,7 @@ typedef struct MapInspector {
     MapInspectorMode mode;
     int have;                   /* hit..legend hold something to show */
     int on_map;                 /* the pointer is on a map now */
+    GuestState planet;          /* as of the last look, to notice a new one */
     GuestMapHit hit;
     GuestCell cell;
     int fields;
@@ -40,13 +42,14 @@ int map_inspector_init(MapInspector *mi, HostPages *pages);
 
 void map_inspector_set_mode(MapInspector *mi, MapInspectorMode mode);
 
-/* Look at the cell under a guest pointer position and redraw if anything shown
- * changed.  Does nothing while off.  Returns 1 when the content changed. */
+/* Look at the cell under a guest pointer position, or for a pinned panel off the
+ * map at the cell it holds, and redraw if anything shown changed.  Does nothing while off.  Returns 1 when the content changed. */
 int map_inspector_update(MapInspector *mi, const uint8_t *mem, size_t size,
                          int px, int py, int guest_w, int guest_h,
                          const uint8_t palette[48]);
 
-/* One line for logs and tests, e.g. "map 12,40 Life | Surface=Forest | ...". */
+/* One line for logs and tests, e.g. "map 12,40 Life | Surface=Forest | ...".
+ * Starts with "held " when a pinned panel keeps a cell the pointer has left. */
 void map_inspector_describe(const MapInspector *mi, char *out, size_t size);
 
 #endif

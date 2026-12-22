@@ -44,4 +44,9 @@ typedef struct GuestMapHit {
 int guest_map_view_hit(const uint8_t *mem, size_t size, int px, int py,
                        GuestMapHit *out);
 
+/* The layer a view shows now, wherever the pointer is.  Returns 0 and leaves
+ * *layer alone when the view has none that is known. */
+int guest_map_view_layer(const uint8_t *mem, size_t size, GuestMapViewKind view,
+                         int *layer);
+
 #endif

@@ -1,8 +1,6 @@
 /* Map-cell inspector HUD and panel; see map_inspector.h. */
 #include "map_inspector.h"
 
-#include "guest_state.h"
-
 #include <stdio.h>
 #include <string.h>
 
@@ -195,6 +193,14 @@ void map_inspector_set_mode(MapInspector *mi, MapInspectorMode mode)
     host_pages_invalidate(mi->pages);
 }
 
+/* The age never runs backwards on one planet.  A switch this misses shows the
+ * same cell of the new planet, because held cells are read again. */
+static int same_planet(const GuestState *a, const GuestState *b)
+{
+    return b->planet_loaded && a->scenario_id == b->scenario_id &&
+           !strcmp(a->planet_name, b->planet_name) && b->time_age >= a->time_age;
+}
+
 int map_inspector_update(MapInspector *mi, const uint8_t *mem, size_t size,
                          int px, int py, int guest_w, int guest_h,
                          const uint8_t palette[48])
@@ -213,15 +219,21 @@ int map_inspector_update(MapInspector *mi, const uint8_t *mem, size_t size,
 
     int changed = on_map != mi->on_map;
     mi->on_map = on_map;
-    if (!on_map && mi->have) {
-        /* The panel keeps the last cell, but not from another planet. */
-        GuestState state;
-        if (!guest_state_read(mem, size, &state)) {
-            mi->have = 0;
-            changed = 1;
-        }
+    GuestState planet;
+    guest_state_read(mem, size, &planet);
+    if (!on_map && mi->have && !same_planet(&mi->planet, &planet)) {
+        mi->have = 0;
+        changed = 1;
     }
-    if (on_map) {
+    mi->planet = planet;
+    int look = on_map;
+    if (!on_map && mi->have && mi->mode == MAP_INSPECTOR_PINNED) {
+        /* Keep the cell, but show its values and layer as they are now. */
+        hit = mi->hit;
+        guest_map_view_layer(mem, size, hit.view, &hit.layer);
+        look = guest_grid_cell(mem, size, hit.x, hit.y, &cell);
+    }
+    if (look) {
         /* Compare what would be drawn, so names, sea level and palette count. */
         MapField field[MAP_FIELDS_MAX];
         MapLegend legend;
@@ -253,12 +265,13 @@ int map_inspector_update(MapInspector *mi, const uint8_t *mem, size_t size,
 
 void map_inspector_describe(const MapInspector *mi, char *out, size_t size)
 {
-    if (!mi->have || !mi->on_map) {
+    int held = !mi->on_map && mi->mode == MAP_INSPECTOR_PINNED;
+    if (!mi->have || (!mi->on_map && !held)) {
         snprintf(out, size, "none");
         return;
     }
     size_t n = 0;
-    int w = snprintf(out, size, "%s %d,%d %s",
+    int w = snprintf(out, size, "%s%s %d,%d %s", held ? "held " : "",
                      mi->hit.view == GUEST_VIEW_MAP ? "map" : "edit",
                      mi->hit.x, mi->hit.y, mi->layer);
     for (int i = 0; w > 0 && (size_t)w < size - n && i < mi->fields; i++) {

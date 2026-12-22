@@ -587,6 +587,42 @@ static void test_page(void)
     host_pages_update(&pages, &s);
     CHECK(s.w == 1280 && mi.cell.x == 53 && mi.cell.y == 36);
     CHECK(!memcmp(g_copy, g_mem, MEM));     /* the guest never changed */
+    host_pages_set_client(&pages, 640, 350);
+
+    /* Held: the cell stays, its layer, legend and values stay current. */
+    update(&mi, 620, 30);
+    CHECK(!mi.on_map && mi.hit.layer == GUEST_LAYER_TERRAIN);
+    w16(SYM(GRAPH_VIEW_INDEX_WORD), GUEST_LAYER_AIR_TEMP);
+    frame = pages.frame;
+    CHECK(update(&mi, 620, 30) && !mi.on_map && mi.hit.layer == GUEST_LAYER_AIR_TEMP);
+    CHECK(!strcmp(mi.layer, "Layer6") && !strcmp(mi.legend.title, "Layer6") &&
+          mi.legend.row[0].pattern[0] == 0x88);
+    host_pages_update(&pages, &s);
+    CHECK(pages.frame == frame + 1);
+    CHECK(!update(&mi, 620, 30));
+    put_cell(53, 36, (4 << 5) | 14, 0xD4);
+    CHECK(update(&mi, 620, 30));
+    map_inspector_describe(&mi, line, sizeof line);
+    CHECK(strstr(line, "held map 53,36 Layer6 | Surface=Biome4") == line);
+    w16(SYM(GRAPH_VIEW_INDEX_WORD), 3);             /* no such layer */
+    CHECK(!update(&mi, 620, 30) && mi.hit.layer == GUEST_LAYER_AIR_TEMP);
+    w16(SYM(GRAPH_VIEW_INDEX_WORD), 0);
+
+    /* Time passes: keep.  Another scenario, name or an earlier age: drop. */
+    w16(SYM(SCENARIO_TIME_AGE), 50);
+    update(&mi, 620, 30);
+    CHECK(mi.have);
+    w16(SYM(SCENARIO_TIME_AGE), 49);
+    CHECK(update(&mi, 620, 30) && !mi.have);
+    update(&mi, 300, 200);
+    w16(SYM(SCENARIO_ID_WORD), 9);
+    CHECK(mi.have && update(&mi, 620, 30) && !mi.have);
+    update(&mi, 300, 200);
+    g_mem[SYM(PLANET_NAME_FIELD)] = 'X';
+    CHECK(mi.have && update(&mi, 620, 30) && !mi.have);
+    update(&mi, 300, 200);
+    update(&mi, 620, 30);
+    CHECK(mi.have);
     w16(SYM(SCENARIO_SELECTOR_WORD), 0);
     update(&mi, 300, 200);
     host_pages_update(&pages, &s);
