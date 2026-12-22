@@ -5,7 +5,11 @@
  * restart-required commit, comment-preserving prefs persistence, text edit
  * validation/cancel, keyboard + mouse navigation, headless RGB rendering,
  * restart confirmation decision, and modal states.  Built/run by
- * tools/host_ui_test.py (MSVC or gcc; no game files, no window).
+ * tools/host_ui_test.py (MSVC or gcc; no game files, no window).  Widget, page
+ * and scaled-rendering tests live in tools/host_tests/.
+ *
+ * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
+ * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  */
 #include "recomp/host_ui.h"
 #include <stdio.h>
