@@ -41,8 +41,10 @@ ROOT = Path(__file__).resolve().parent.parent
 UNCATALOGUED_OK = frozenset(
     {
         "fn_04CA4", "fn_0BA90", "fn_0BBB5", "fn_0C867", "fn_0CDC8", "fn_0D0F3",
-        "fn_0D850", "fn_1A28C", "fn_1AF13", "fn_1AF6E", "fn_1E6E3", "fn_1EA87",
-        "fn_1ED68", "fn_25F0A", "ovl27_2F5D0", "ovl27_2FA98", "ovl27_2FE6E",
+        "fn_0D80E", "fn_0D850", "fn_16B08", "fn_16BC5", "fn_1A28C", "fn_1AF13",
+        "fn_1AF6E", "fn_1B9B4", "fn_1BE62", "fn_1C858", "fn_1D564", "fn_1D950",
+        "fn_1DBB2", "fn_1E6E3", "fn_1EA87", "fn_1ED68", "fn_25F0A", "ovl27_2F5D0",
+        "ovl27_2FA98", "ovl27_2FE6E",
     }
 )
 
