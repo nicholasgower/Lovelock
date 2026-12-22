@@ -68,6 +68,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\crash_report_test.py
 py -3.14 tools\host_options_test.py
+py -3.14 tools\screenshot_test.py
 py -3.14 tools\enhancements_test.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
