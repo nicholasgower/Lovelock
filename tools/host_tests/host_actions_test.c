@@ -489,6 +489,14 @@ static void test_file(void)
     CHECK(file_has(FILE_NAME ".bad", "[default]\n") &&
           file_has(FILE_NAME, "turbo = F5\n"));
 
+    /* The damaged file may be gone by the time a change is saved. */
+    write_file("junk\n");
+    setup();
+    CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == -1);
+    remove(FILE_NAME);
+    CHECK(host_action_assign(TURBO, 0, key("F5"), g_err, sizeof g_err) == 0);
+    CHECK(file_has(FILE_NAME, "turbo = F5\n"));
+
     /* A file that is there but cannot be opened is kept too.  A directory
      * stands in for one that is locked. */
     remove(FILE_NAME);

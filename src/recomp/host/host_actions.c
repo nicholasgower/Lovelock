@@ -949,6 +949,16 @@ static int replace_file(const char *from, const char *to)
 #endif
 }
 
+/* Did the last replace_file() fail because there was nothing to move? */
+static int file_missing(void)
+{
+#ifdef _WIN32
+    return GetLastError() == ERROR_FILE_NOT_FOUND;
+#else
+    return errno == ENOENT;
+#endif
+}
+
 static int profiles_save(char *err, size_t errsz)
 {
     char temp[sizeof g_path + 8], bad[sizeof g_path + 8];
@@ -969,7 +979,7 @@ static int profiles_save(char *err, size_t errsz)
         ok = !ferror(f);
         if (fclose(f) != 0) ok = 0;
     }
-    if (ok && g_file_bad) ok = replace_file(g_path, bad) == 0;
+    if (ok && g_file_bad) ok = replace_file(g_path, bad) == 0 || file_missing();
     if (ok) ok = replace_file(temp, g_path) == 0;
     if (!ok) {
         remove(temp);
