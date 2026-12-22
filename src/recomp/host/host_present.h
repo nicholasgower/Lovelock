@@ -37,7 +37,8 @@ typedef enum HostFit {
     HOST_FIT_COUNT
 } HostFit;
 
-/* All zero is the original presentation. */
+/* All zero is the original presentation.  Only int-sized members: it is
+ * compared as a whole. */
 typedef struct HostPresentConfig {
     HostFilter filter;
     HostAspect aspect;
@@ -79,7 +80,7 @@ HostFilter host_present_next_filter(HostFilter f);
 
 /* Buffers and lookup tables of the software filters.  Zero-initialize. */
 typedef struct HostPresent {
-    HostFilter filter;          /* what the tables below were built for */
+    HostPresentConfig cfg;      /* what the tables below were built for */
     int sw, sh, dw, dh;
     uint8_t *src;               /* last frame, to find changed rows */
     uint8_t *dirty;             /* per source row */
@@ -98,8 +99,11 @@ typedef struct HostPresentImage {
     int y0, y1;                 /* rows changed since the last call; may be empty */
 } HostPresentImage;
 
+/* Whether these settings leave the pixels alone, so that nothing is filtered.
+ * A new setting that changes pixels must be tested here. */
+int host_present_is_neutral(const HostPresentConfig *cfg);
 /* Filter a frame (RGB24).  Returns 0 when the backend should scale the frame
- * itself with nearest sampling: for HOST_FILTER_NEAREST, or without memory. */
+ * itself with nearest sampling: for neutral settings, or without memory. */
 int host_present_filter(HostPresent *hp, const HostPresentConfig *cfg,
                         const HostPresentView *v, const uint8_t *rgb,
                         HostPresentImage *out);

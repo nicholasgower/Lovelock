@@ -183,7 +183,7 @@ static int scan_level(int y, int src, int dst)
 
 static void build_tables(HostPresent *hp)
 {
-    int crt = hp->filter == HOST_FILTER_CRT;
+    int crt = hp->cfg.filter == HOST_FILTER_CRT;
     int kx = hp->dw / hp->sw, ky = hp->dh / hp->sh;
     int scan = crt && ky >= 2;
     hp->mask = crt && kx >= 2;
@@ -278,16 +278,16 @@ void host_present_free(HostPresent *hp)
     memset(hp, 0, sizeof *hp);
 }
 
-/* Buffers and tables for this filter and size.  Returns 1 if they are new, 0
+/* Buffers and tables for these settings and sizes.  Returns 1 if they are new, 0
  * if they were already right, -1 without memory. */
-static int prepare(HostPresent *hp, HostFilter filter, int sw, int sh,
+static int prepare(HostPresent *hp, const HostPresentConfig *cfg, int sw, int sh,
                    int dw, int dh)
 {
-    if (hp->px && hp->filter == filter && hp->sw == sw && hp->sh == sh &&
+    if (hp->px && !memcmp(&hp->cfg, cfg, sizeof *cfg) && hp->sw == sw && hp->sh == sh &&
         hp->dw == dw && hp->dh == dh)
         return 0;
     host_present_free(hp);
-    hp->filter = filter;
+    hp->cfg = *cfg;
     hp->sw = sw; hp->sh = sh;
     hp->dw = dw; hp->dh = dh;
     hp->src = (uint8_t *)malloc((size_t)sw * (size_t)sh * 3);
@@ -307,17 +307,22 @@ static int prepare(HostPresent *hp, HostFilter filter, int sw, int sh,
     return 1;
 }
 
+int host_present_is_neutral(const HostPresentConfig *cfg)
+{
+    return cfg->filter == HOST_FILTER_NEAREST;
+}
+
 int host_present_filter(HostPresent *hp, const HostPresentConfig *cfg,
                         const HostPresentView *v, const uint8_t *rgb,
                         HostPresentImage *out)
 {
     memset(out, 0, sizeof *out);
-    if (cfg->filter == HOST_FILTER_NEAREST) {
+    if (host_present_is_neutral(cfg)) {
         if (hp->px) host_present_free(hp);
         return 0;
     }
     if (!host_present_rect(cfg, v, &out->rect)) return 0;
-    int all = prepare(hp, cfg->filter, v->frame_w, v->frame_h,
+    int all = prepare(hp, cfg, v->frame_w, v->frame_h,
                       out->rect.w, out->rect.h);
     if (all < 0) return 0;
 
@@ -349,7 +354,7 @@ unsigned long long host_present_rest_until(const HostPresentConfig *cfg,
                                            unsigned long long start,
                                            unsigned long long end)
 {
-    if (cfg->filter == HOST_FILTER_NEAREST || end < start) return 0;
+    if (host_present_is_neutral(cfg) || end < start) return 0;
     return end + (end - start);
 }
 
