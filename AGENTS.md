@@ -76,6 +76,8 @@ py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
 py -3.14 tools\file_dialog_test.py
+py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.5.0-Windows-x64 --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.5.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
 py -3.14 tools\conformance.py run --scenario all --check
 .\build\Lovelock.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
@@ -207,6 +209,26 @@ the official release is on `nicholasgower/Lovelock`.
   stage and Linux tarball/AppImage with lowercase dump on ext4 via
   `tools/builder_test.py` (35 checks each; Windows stage, tarball, unpacked
   AppImage; includes cleanup assertions).
+- **Graphical builder menu (`docs/BUILDER.md`):** the shipped `Lovelock`
+  bootstrap opens a 640x400 pixel-style window when started with no arguments
+  outside a terminal (`--gui` forces it); Windows is a GUI-subsystem exe
+  (`-Wl,--subsystem,windows`, no console flash; parent console/pipes attached
+  for CLI) using Win32 GDI + `SHBrowseForFolderW`; Linux links the bundled
+  static SDL2 and uses zenity/kdialog pickers (path fields stay editable).
+  The UI has SimEarth/data folder fields, live 10-file checklist, progress
+  bar, scrolling log pane, **Build Lovelock**, **Play Lovelock** (hides menu
+  while the game runs, restores it on exit; enabled immediately on later
+  launches) and **Quit**.  Defaults: `%LOCALAPPDATA%\Lovelock` /
+  `~/.local/share/Lovelock`; folders persisted in `%APPDATA%\Lovelock\builder.ini`
+  / `~/.config/Lovelock/builder.ini`; worker threads call the existing
+  `prepare()`/`play` path with hooked output (`logs/setup.log` still written)
+  and restore prepare env vars afterwards.  Test-only
+  `LOVELOCK_BUILDER_UI_SCRIPT` drives clicks/text/keys/pick/dump-state/snap;
+  `tools/builder_gui_test.py` passes 35 game-free checks on Windows / 37 on
+  Linux + full staged build/Play (57 Windows / 59 Linux WSL2 checks); hosted CI installs
+  `libsdl2-dev`, compiles the Linux bootstrap and runs the game-free checks.
+  Linux payload staging now also copies nested `src/recomp/platform/`
+  (`font8x8.h`) needed by the SDL2 crash window.
 - Lifts resident + overlay code: 1,565 functions (1,254 resident + 311
   overlay) across 21 chunks, 0 lift errors, 78 overlay thunks overridden, 3
   unresolved dynamic far stubs (never hit on tested paths), all observed
@@ -537,7 +559,7 @@ the official release is on `nicholasgower/Lovelock`.
   `docs/GUEST_ABI.md`, `docs/SAVE_FORMAT.md`, `docs/MENU_SPEED.md`,
   `docs/ENHANCEMENTS.md`,
   `docs/QOL.md`, `docs/CRASH.md`, `docs/OVERLAY.md`, `docs/AUDIO.md`, `docs/RELEASE.md`, `docs/VIDEO.md`,
-  `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
+  `docs/BUILDER.md`, `docs/IRQ.md`, README/CHANGELOG/LICENSE/NOTICE are current; `docs/RECON.md`
   is the initial first-look (some overlay questions there are superseded by
   ANATOMY.md); `docs/ROADMAP.md` has the plan and updated status summary.
 

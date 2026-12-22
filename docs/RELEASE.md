@@ -335,7 +335,8 @@ configuration with CMake using `zig cc -target x86_64-linux-musl` (or a musl
 cross compiler) and copy `libSDL2.a` and the public SDL/X11 headers into that
 directory.  The resulting player-built Linux executable is a static ELF
 (no dynamic libc or SDL dependency) and still loads X11/PulseAudio libraries
-at runtime via SDL's dynamic loaders.
+at runtime via SDL's dynamic loaders.  The same static bundle is linked into
+the Linux `Lovelock` bootstrap for the graphical builder menu.
 
 Verification for the bootstrap is `tools/builder_test.py --stage
 <staged release> --game-dir <SimEarth dir>`; it creates an all-lowercase dump,
@@ -343,6 +344,14 @@ tests paths with spaces, already-built reruns, kept-copy rebuilds, missing-file
 `wrong-input`, post-build scratch cleanup/no-PDB/compact data directory, and
 headless `--play` (watchdog exit 3).  It was also run on Linux against the
 extracted tarball and unpacked AppImage with a lowercase dump on ext4.
+`tools/builder_gui_test.py --exe <bootstrap> [--game-dir <dir>]` covers the
+graphical builder menu headlessly: 35 game-free checks on Windows / 37 on
+Linux (defaults, folder
+picker queue/cancel, live checklist, text edit/Tab focus, config persistence,
+BMP snapshots, `--help`, Linux no-args/no-TTY GUI trigger), plus the full
+worker-thread build + hidden-menu Play/restore flow on a staged release with a
+real game copy (57 checks on Windows, 59 on Linux).  The builder GUI is
+documented in [BUILDER.md](BUILDER.md).
 
 ## Versioning and tagging
 
@@ -408,6 +417,9 @@ extracted tarball and unpacked AppImage with a lowercase dump on ext4.
       or game files.
 - [ ] `tools\builder_test.py` passes on the staged Windows release and on the
       extracted Linux tarball/AppImage with an all-lowercase SimEarth dump.
+- [ ] `tools\builder_gui_test.py --exe <bootstrap> --game-dir <dir>` passes
+      headlessly on the staged Windows release and Linux tarball/AppImage
+      (game-free checks + graphical Build and Play/restore flow).
 - [ ] Build and package the source zip, check the `.sha256` and manifest, and
       inspect the zip listing for game data/generated files (the script also
       verifies this).
@@ -424,8 +436,10 @@ extracted tarball and unpacked AppImage with a lowercase dump on ext4.
   Python syntax (`py_compile tools/*.py`), PowerShell parser check on
   `scripts/*.ps1`, pcrecomp lift-table unit test, game-free video HAL selftest,
   runtime unit selftest, `save_format.py --selftest`, `check_symbols.py
-  --selftest`, `check_docs.py` + `--selftest`, pcrecomp `audit_repo.py .`, and
-  `package_release.ps1 --dry-run`.  It uses no game data, creates no lifted
+  --selftest`, `check_docs.py` + `--selftest`, graphical builder C compile +
+  `builder_gui_test.py` game-free headless UI checks (with `libsdl2-dev`),
+  pcrecomp `audit_repo.py .`, and `package_release.ps1 --dry-run`.  It uses no
+  game data, creates no lifted
   code (`src/recomp/gen` is absent, so full `check_symbols.py` catalog
   validation is not run there) and produces no binary; tools that need a built
   executable/game files (`enhancements_test.py`, `host_options_test.py`,

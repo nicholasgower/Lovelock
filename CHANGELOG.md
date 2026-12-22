@@ -1,5 +1,41 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Graphical builder menu (`docs/BUILDER.md`):** opening the shipped
+  `Lovelock` bootstrap outside a terminal with no arguments now opens a
+  640x400 pixel-style builder window instead of only printing CLI help.
+  Windows links the bootstrap as a GUI-subsystem executable
+  (`-Wl,--subsystem,windows`; no console flash, parent console attached for
+  CLI runs) and uses Win32 GDI plus `SHBrowseForFolderW`; Linux uses the
+  bundled static SDL2 and zenity/kdialog pickers (path fields remain editable
+  if no picker is installed).  The menu has an editable SimEarth folder field
+  with a live 10-file required-file checklist, an editable data folder
+  (per-user default, remembered alongside the game folder in `builder.ini`),
+  a progress bar, scrolling build log pane, **Build Lovelock**, **Play
+  Lovelock** (hides the menu while the game runs and restores it on exit) and
+  **Quit**.  `--gui` forces the menu from a terminal; `--prepare`/`--play`
+  and RecompLauncher behavior are unchanged.  Builds/play run on worker
+  threads through the existing `prepare()`/`play` code with output hooked
+  into the log pane while `logs/setup.log` still records everything; prepare
+  environment overrides are restored afterwards.  Test-only
+  `LOVELOCK_BUILDER_UI_SCRIPT` drives the real UI headlessly (click/text/key/
+  pick/wait/dump-state/snap/quit) and `tools/builder_gui_test.py` covers 35
+  game-free checks on Windows / 37 on Linux plus full staged build/Play flows
+  (57 Windows / 59 Linux checks).  Hosted CI installs `libsdl2-dev`, compiles
+  the Linux bootstrap and runs the game-free GUI selftest.
+
+### Fixed
+
+- **Linux builder payload nested headers:** `scripts/package_builder.py` now
+  copies nested `src/recomp/` files (including
+  `src/recomp/platform/font8x8.h`, required by the SDL2 `crash_report.c` error
+  window) into `payload/app/src/recomp` and includes them in
+  `payload_build_id`.  Previously only top-level files were copied, so Linux
+  `--prepare` player compilation failed at `crash_report.c`.
+
 ## 0.5.0 — 2026-12-21
 
 First minor release after 0.4.1: crash-hardening fixes, native crash window,

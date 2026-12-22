@@ -26,6 +26,15 @@ setup step copies them into a canonical uppercase layout under `{data}`).
   `Lovelock.exe --play "C:\path\to\LovelockData\build" --data="C:\path\to\LovelockData"`.
   The same shipped `Lovelock` bootstrap is always the program you start; the
   locally built program lives under `{data}/build`.
+- **Graphical builder menu:** double-clicking the extracted `Lovelock`
+  (opening it outside a terminal with no arguments) opens a 640x400
+  pixel-style builder window on Windows/Linux: pick your SimEarth DOS folder
+  (live 10-file required-file checklist), choose the data folder (defaults to
+  `%LOCALAPPDATA%\Lovelock` or `~/.local/share/Lovelock`), watch the progress
+  bar and build log, then press **Play Lovelock** to launch the built game.
+  The menu hides while the game runs and returns when it exits.  `--gui`
+  forces the menu from a terminal; CLI `--prepare`/`--play`/RecompLauncher
+  invocations are unchanged.  Details are in [docs/BUILDER.md](docs/BUILDER.md).
 - **From source:** see [Build and run](#build-and-run) below; this is the
   development path and writes the lifted program to `build/Lovelock(.exe)`.
 
@@ -372,6 +381,9 @@ py -3.14 scripts\package_builder.py --platform all
 py -3.14 tools\builder_test.py `
   --stage work\release_builder\Lovelock-v0.5.0-Windows-x64 `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
+py -3.14 tools\builder_gui_test.py `
+  --exe work\release_builder\Lovelock-v0.5.0-Windows-x64\Lovelock.exe `
+  --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 py -3.14 tools\check_recomplauncher.py --schema work\recomplauncher.schema.json
 ```
 
@@ -385,9 +397,14 @@ contain no lifted code and no game files.  After setup the build-only
 `src/.cache/tmp` scratch is removed while the built program, `ready.json` and
 the kept game copy remain.  `tools/builder_test.py` verifies a
 lowercase SimEarth dump, local setup, already-built reruns, kept-copy rebuilds,
-post-build cleanup and headless play on the staged release.  Sizes, payload
-component audit and the Rust/Zig/compiler-requirement decision are in
-[docs/SIZE.md](docs/SIZE.md).  GitHub
+post-build cleanup and headless play on the staged release.  The graphical
+builder menu (double-click/no-terminal launch, live checklist, progress/log,
+Play button hiding/restoring the menu, `--gui`) is covered headlessly by
+`tools/builder_gui_test.py` (35 game-free checks on Windows / 37 on Linux,
+57 Windows / 59 Linux checks with a real game copy on a staged release); see
+[docs/BUILDER.md](docs/BUILDER.md).
+Sizes, payload component audit and the Rust/Zig/compiler-requirement decision
+are in [docs/SIZE.md](docs/SIZE.md).  GitHub
 hosted CI (`repo-hygiene.yml`) runs game-free Python/PowerShell syntax,
 lift-table/video/runtime selftests, `check_symbols.py --selftest`,
 `save_format.py --selftest`, `check_docs.py` (+ `--selftest`), audit and a
@@ -439,6 +456,7 @@ Lovelock/
     CONFORMANCE.md         headless dosbox-automation reference comparisons
     VIDEO.md, IRQ.md       video HAL, alternate modes, IRQ/timer notes
     QOL.md                 host CLI/prefs, scaling/fullscreen, focus/F12 QOL
+    BUILDER.md             graphical builder menu (folder checklist/progress/Play, --gui, scripted test backend)
     AUDIO.md               sound-mode letters, ports, driver ISR audit
     MODULES.md             curated module/feature map, hook safety, open questions
     MENU_SPEED.md          Speed/date menu, command encoding, timer pacing, Ultra Fast
@@ -458,6 +476,7 @@ Lovelock/
     check_docs.py          lightweight current-state docs/test-count drift checks (+ --selftest)
     check_recomplauncher.py validate recomplauncher.json against the launcher schema
     builder_test.py        end-to-end setup/play bootstrap test (lowercase game dump, rebuild, headless play)
+    builder_gui_test.py    headless graphical builder UI/build/Play checks (game-free + real game staged)
     smoke_test.py          scripted headless boot/snapshot smoke test
     host_options_test.py   host CLI/prefs/env/keymap checks (+ --window real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace)
     host_ui_test.py        F9 settings overlay/prefs/restart headless C selftest + boot checks (docs/OVERLAY.md)
@@ -488,6 +507,9 @@ Lovelock/
   src/
     main.c                 host harness, scripted input, watchdog/snapshots
     setup/lovelock_setup.c shipped --prepare/--play bootstrap (no lifted code)
+    setup/builder_gui.c/.h graphical builder 640x400 pixel UI + scripted test backend
+    setup/builder_gui_win32.c  Win32 GDI window/input/folder picker/threads
+    setup/builder_gui_sdl.c    SDL2 window/input/zenity-kdialog pickers/pthreads
     recomp/cpu.c/.h        CPU state and 1 MB guest memory helpers
     recomp/runtime16.c/.h  DOS INT 21h, BIOS, mouse callbacks, overlays, I/O
     recomp/ui_geometry.h   pure window-client / guest-pixel mapping helpers

@@ -353,9 +353,14 @@ def copy_app_payload(app: Path) -> Path:
     cp("LICENSE", "LICENSE")
     cp("NOTICE", "NOTICE")
     cp("src/main.c", "src/main.c")
-    for p in sorted((ROOT / "src" / "recomp").iterdir()):
-        if p.is_file():
-            cp(f"src/recomp/{p.name}", f"src/recomp/{p.name}")
+    recomp_root = ROOT / "src" / "recomp"
+    for p in sorted(recomp_root.rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(recomp_root)
+        if rel.parts and rel.parts[0] == "gen":
+            continue
+        cp(f"src/recomp/{rel.as_posix()}", f"src/recomp/{rel.as_posix()}")
     pc = pcrecomp_dir()
     for name in ("analyze.py", "decode16.py"):
         dst = app / "vendor/pcrecomp/tools/disasm" / name
@@ -405,10 +410,14 @@ def payload_build_id(version: str, platform: str) -> str:
                  "analysis/semantic_symbols.toml", "analysis/lift_misses.txt",
                  "src/main.c"):
         h.update((ROOT / name).read_bytes())
-    for p in sorted((ROOT / "src" / "recomp").iterdir()):
-        if p.is_file():
-            h.update(p.name.encode())
-            h.update(p.read_bytes())
+    for p in sorted((ROOT / "src" / "recomp").rglob("*")):
+        if not p.is_file():
+            continue
+        rel = p.relative_to(ROOT / "src" / "recomp")
+        if rel.parts and rel.parts[0] == "gen":
+            continue
+        h.update(rel.as_posix().encode())
+        h.update(p.read_bytes())
     h.update(b"zig=0.15.1;python=3.12.16;SDL2=2.32.10;pcrecomp")
     return h.hexdigest()[:24]
 
@@ -470,14 +479,37 @@ def stage_common(stage: Path, version: str, platform: str, tools: dict[str, Path
     (payload / "BUILD_ID").write_text(payload_build_id(version, platform) + "\n", encoding="utf-8")
 
 
+SHARED_SETUP_SOURCES = (
+    "src/setup/lovelock_setup.c",
+    "src/setup/builder_gui.c",
+)
+
+
 def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, Path]) -> None:
-    zig = tools["zig_win"] if platform == "windows" else None
     if platform == "windows":
-        cmd = [zig, "cc", "-target", "x86_64-windows-gnu", "-O2", "-s", "-std=c11",
-               f'-DLOVELOCK_VERSION="{version}"', "-o", output, ROOT / "src/setup/lovelock_setup.c"]
+        platform_source = "src/setup/builder_gui_win32.c"
+        cmd = [tools["zig_win"], "cc", "-target", "x86_64-windows-gnu", "-O2", "-s", "-std=c11",
+               "-Wl,--subsystem,windows",
+               f'-DLOVELOCK_VERSION="{version}"',
+               *[ROOT / name for name in SHARED_SETUP_SOURCES],
+               ROOT / platform_source,
+               "-luser32", "-lgdi32", "-lshell32", "-lole32",
+               "-o", output]
     else:
+        sdl = TOOLS / "sdl-linux"
+        if not (sdl / "lib" / "libSDL2.a").is_file() or not (sdl / "include" / "SDL.h").is_file():
+            raise SystemExit(
+                "missing Linux SDL2 static bundle at work/release_tools/sdl-linux; "
+                "see docs/RELEASE.md for how to build it from pinned SDL2 2.32.10 sources")
+        platform_source = "src/setup/builder_gui_sdl.c"
         cmd = [tools["zig_win"], "cc", "-target", "x86_64-linux-musl", "-O2", "-s", "-std=c11",
-               f'-DLOVELOCK_VERSION="{version}"', "-o", output, ROOT / "src/setup/lovelock_setup.c"]
+               f'-DLOVELOCK_VERSION="{version}"', "-DLOVELOCK_GUI_SDL",
+               "-I", sdl / "include",
+               *[ROOT / name for name in SHARED_SETUP_SOURCES],
+               ROOT / platform_source,
+               sdl / "lib" / "libSDL2.a",
+               "-ldl", "-lm", "-lpthread",
+               "-o", output]
     output.parent.mkdir(parents=True, exist_ok=True)
     if output.exists():
         output.unlink()

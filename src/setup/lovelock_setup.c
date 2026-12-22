@@ -32,12 +32,15 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <direct.h>
+#include <io.h>
 #else
 #include <dirent.h>
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>
 #endif
+
+#include "builder.h"
 
 #ifndef LOVELOCK_VERSION
 #define LOVELOCK_VERSION "0.5.0"
@@ -48,19 +51,58 @@
 #define MAX_ARGS 512
 
 static FILE *g_setup_log;
+static BuilderOutputHook g_output_hook;
+static void *g_output_user;
+static char g_install_dir[PATHBUF];
+
+void builder_set_output_hook(BuilderOutputHook hook, void *user)
+{
+    g_output_hook = hook;
+    g_output_user = user;
+}
+
+static void emit_output(const char *data, size_t n)
+{
+    if (n == 0) return;
+    if (!g_output_hook) {
+        fwrite(data, 1, n, stdout);
+        fflush(stdout);
+    }
+    if (g_setup_log) {
+        fwrite(data, 1, n, g_setup_log);
+        fflush(g_setup_log);
+    }
+    if (g_output_hook) g_output_hook(data, n, g_output_user);
+}
 
 static void say(const char *fmt, ...)
 {
+    char buf[4096];
     va_list ap;
     va_start(ap, fmt);
-    vfprintf(stdout, fmt, ap);
+    int n = vsnprintf(buf, sizeof buf, fmt, ap);
     va_end(ap);
-    fflush(stdout);
-    if (g_setup_log) {
-        va_start(ap, fmt);
-        vfprintf(g_setup_log, fmt, ap);
-        va_end(ap);
-        fflush(g_setup_log);
+    if (n < 0) return;
+    size_t len = (size_t)n;
+    if (len >= sizeof buf) len = sizeof buf - 1;
+    emit_output(buf, len);
+}
+
+static void say_err(const char *fmt, ...)
+{
+    char buf[1024];
+    va_list ap;
+    va_start(ap, fmt);
+    int n = vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (n < 0) return;
+    size_t len = (size_t)n;
+    if (len >= sizeof buf) len = sizeof buf - 1;
+    if (g_output_hook) {
+        emit_output(buf, len);
+    } else {
+        fwrite(buf, 1, len, stderr);
+        fflush(stderr);
     }
 }
 
@@ -439,40 +481,194 @@ static const char *const k_required[] = {
     "SIMEARTH.CFG"
 };
 
-static int validate_game_dir(const char *dir, char *reason, size_t reasonsz)
+const char *const builder_required_files[BUILDER_REQUIRED_COUNT] = {
+    "SIMEARTH.EXE", "GR.OVL", "GLOBE.OVL", "MAP.OVL", "SIM.OVL",
+    "SHARED.DAT", "SHARED.NDX", "HCEGAIA.DAT", "HCEGAIA.NDX",
+    "SIMEARTH.CFG"
+};
+
+int builder_validate_game(const char *dir, unsigned *present_mask,
+                          char *reason, size_t reasonsz)
 {
+    unsigned mask = 0;
+    if (present_mask) *present_mask = 0;
+    if (reason && reasonsz) reason[0] = '\0';
+    if (!dir || !*dir) {
+        if (reason && reasonsz)
+            snprintf(reason, reasonsz, "No SimEarth folder selected.");
+        return -1;
+    }
+    char resolved[PATHBUF];
+    if (abs_path(dir, resolved, sizeof resolved) != 0 || !dir_exists(resolved)) {
+        if (reason && reasonsz)
+            snprintf(reason, reasonsz, "The selected SimEarth folder does not exist.");
+        return -1;
+    }
     for (size_t i = 0; i < sizeof k_required / sizeof k_required[0]; i++) {
         char actual[256], p[PATHBUF];
         uint64_t sz = 0;
-        if (find_game_file_ci(dir, k_required[i], actual, sizeof actual) != 0 ||
-            path_join(p, sizeof p, dir, actual) != 0 ||
-            !file_size_of(p, &sz) || sz == 0) {
-            snprintf(reason, reasonsz,
-                     "Missing required file %s in the SimEarth folder.", k_required[i]);
+        if (find_game_file_ci(resolved, k_required[i], actual, sizeof actual) == 0 &&
+            path_join(p, sizeof p, resolved, actual) == 0 &&
+            file_size_of(p, &sz) && sz > 0)
+            mask |= 1u << i;
+    }
+    if (present_mask) *present_mask = mask;
+    for (size_t i = 0; i < sizeof k_required / sizeof k_required[0]; i++) {
+        if (!(mask & (1u << i))) {
+            if (reason && reasonsz)
+                snprintf(reason, reasonsz,
+                         "Missing required file %s in the SimEarth folder.", k_required[i]);
             return -1;
         }
     }
     char exe_name[256], exe[PATHBUF];
     uint64_t exe_sz = 0;
-    if (find_game_file_ci(dir, "SIMEARTH.EXE", exe_name, sizeof exe_name) != 0 ||
-        path_join(exe, sizeof exe, dir, exe_name) != 0 ||
+    if (find_game_file_ci(resolved, "SIMEARTH.EXE", exe_name, sizeof exe_name) != 0 ||
+        path_join(exe, sizeof exe, resolved, exe_name) != 0 ||
         !file_size_of(exe, &exe_sz) || exe_sz < 0x5200) {
-        snprintf(reason, reasonsz, "SIMEARTH.EXE is too small to be the 1990 DOS release.");
+        if (reason && reasonsz)
+            snprintf(reason, reasonsz, "SIMEARTH.EXE is too small to be the 1990 DOS release.");
         return -1;
     }
     FILE *f = fopen(exe, "rb");
     if (!f) {
-        snprintf(reason, reasonsz, "Cannot read SIMEARTH.EXE.");
+        if (reason && reasonsz)
+            snprintf(reason, reasonsz, "Cannot read SIMEARTH.EXE.");
         return -1;
     }
     unsigned char mz[2] = {0, 0};
     size_t got = fread(mz, 1, 2, f);
     fclose(f);
     if (got != 2 || mz[0] != 'M' || mz[1] != 'Z') {
-        snprintf(reason, reasonsz, "SIMEARTH.EXE is not a DOS MZ executable.");
+        if (reason && reasonsz)
+            snprintf(reason, reasonsz, "SIMEARTH.EXE is not a DOS MZ executable.");
         return -1;
     }
     return 0;
+}
+
+static int validate_game_dir(const char *dir, char *reason, size_t reasonsz)
+{
+    return builder_validate_game(dir, NULL, reason, reasonsz);
+}
+
+int builder_abs_path(const char *path, char *out, size_t outsz)
+{
+    return abs_path(path, out, outsz);
+}
+
+int builder_dir_exists(const char *path)
+{
+    return dir_exists(path);
+}
+
+int builder_file_nonempty(const char *path)
+{
+    uint64_t sz = 0;
+    return file_size_of(path, &sz) && sz > 0;
+}
+
+int builder_make_dirs(const char *path)
+{
+    return mkdir_p(path);
+}
+
+const char *builder_default_data_dir(char *out, size_t outsz)
+{
+    const char *env = getenv("LOVELOCK_BUILDER_DATA");
+    if (env && *env) {
+        if (snprintf(out, outsz, "%s", env) >= (int)outsz) return NULL;
+        return out;
+    }
+#ifdef _WIN32
+    const char *base = getenv("LOCALAPPDATA");
+    if (!base || !*base) base = getenv("APPDATA");
+    if (base && *base) {
+        if (path_join(out, outsz, base, "Lovelock") == 0) return out;
+    }
+    const char *profile = getenv("USERPROFILE");
+    if (profile && *profile) {
+        char local[PATHBUF];
+        if (path_join(local, sizeof local, profile, "AppData/Local") == 0 &&
+            path_join(out, outsz, local, "Lovelock") == 0)
+            return out;
+    }
+#else
+    const char *xdg = getenv("XDG_DATA_HOME");
+    const char *home = getenv("HOME");
+    if (xdg && *xdg) {
+        if (path_join(out, outsz, xdg, "Lovelock") == 0) return out;
+    } else if (home && *home) {
+        char base[PATHBUF];
+        if (path_join(base, sizeof base, home, ".local/share") == 0 &&
+            path_join(out, outsz, base, "Lovelock") == 0)
+            return out;
+    }
+#endif
+    if (g_install_dir[0]) {
+        if (path_join(out, outsz, g_install_dir, "LovelockData") == 0) return out;
+    }
+    if (snprintf(out, outsz, "LovelockData") >= (int)outsz) return NULL;
+    return out;
+}
+
+const char *builder_config_path(char *out, size_t outsz)
+{
+    const char *env = getenv("LOVELOCK_BUILDER_CONFIG");
+    if (env && *env) {
+        if (snprintf(out, outsz, "%s", env) >= (int)outsz) return NULL;
+        return out;
+    }
+#ifdef _WIN32
+    const char *base = getenv("APPDATA");
+    if (!base || !*base) base = getenv("LOCALAPPDATA");
+    if (base && *base) {
+        char dir[PATHBUF];
+        if (path_join(dir, sizeof dir, base, "Lovelock") == 0 &&
+            path_join(out, outsz, dir, "builder.ini") == 0)
+            return out;
+    }
+#else
+    const char *xdg = getenv("XDG_CONFIG_HOME");
+    const char *home = getenv("HOME");
+    if (xdg && *xdg) {
+        char dir[PATHBUF];
+        if (path_join(dir, sizeof dir, xdg, "Lovelock") == 0 &&
+            path_join(out, outsz, dir, "builder.ini") == 0)
+            return out;
+    } else if (home && *home) {
+        char base[PATHBUF], dir[PATHBUF];
+        if (path_join(base, sizeof base, home, ".config") == 0 &&
+            path_join(dir, sizeof dir, base, "Lovelock") == 0 &&
+            path_join(out, outsz, dir, "builder.ini") == 0)
+            return out;
+    }
+#endif
+    if (g_install_dir[0]) {
+        if (path_join(out, outsz, g_install_dir, "builder.ini") == 0) return out;
+    }
+    return NULL;
+}
+
+int builder_build_ready(const char *data_dir, char *binary_out, size_t binary_sz)
+{
+    if (!data_dir || !*data_dir) return 0;
+    char data[PATHBUF], build[PATHBUF], binary[PATHBUF], marker[PATHBUF];
+    if (abs_path(data_dir, data, sizeof data) != 0 ||
+        path_join(build, sizeof build, data, "build") != 0)
+        return 0;
+#ifdef _WIN32
+    const char *binary_name = "Lovelock.exe";
+#else
+    const char *binary_name = "Lovelock";
+#endif
+    if (path_join(binary, sizeof binary, build, binary_name) != 0 ||
+        path_join(marker, sizeof marker, build, "ready.json") != 0)
+        return 0;
+    if (!builder_file_nonempty(binary) || !builder_file_nonempty(marker))
+        return 0;
+    if (binary_out && binary_sz) snprintf(binary_out, binary_sz, "%s", binary);
+    return 1;
 }
 
 static uint64_t fnv_update(uint64_t h, const void *data, size_t n)
@@ -572,11 +768,47 @@ static int marker_valid(const char *marker, const char *version,
 static int set_env(const char *name, const char *value)
 {
 #ifdef _WIN32
-    return _putenv_s(name, value) == 0 ? 0 : -1;
+    return _putenv_s(name, value ? value : "") == 0 ? 0 : -1;
 #else
     if (!value) return unsetenv(name) == 0 ? 0 : -1;
     return setenv(name, value, 1) == 0 ? 0 : -1;
 #endif
+}
+
+/* Save/restore the environment variables --prepare changes so a long-lived
+ * GUI session does not leak them into the launched game. */
+typedef struct BuildEnvSnap {
+    char *vals[11];
+} BuildEnvSnap;
+
+static const char *const k_build_env[] = {
+    "PCRECOMP_HOME", "PYTHONHOME", "PYTHONNOUSERSITE",
+    "PYTHONDONTWRITEBYTECODE", "PYTHONUTF8", "PYTHONPATH",
+    "ZIG_GLOBAL_CACHE_DIR", "ZIG_LOCAL_CACHE_DIR", "TMP", "TEMP", "TMPDIR"
+};
+
+static char *dup_str(const char *s)
+{
+    if (!s) return NULL;
+    size_t n = strlen(s) + 1;
+    char *p = (char *)malloc(n);
+    if (p) memcpy(p, s, n);
+    return p;
+}
+
+static void env_snap_save(BuildEnvSnap *snap)
+{
+    for (size_t i = 0; i < sizeof k_build_env / sizeof k_build_env[0]; i++)
+        snap->vals[i] = dup_str(getenv(k_build_env[i]));
+}
+
+static void env_snap_restore(BuildEnvSnap *snap)
+{
+    for (size_t i = 0; i < sizeof k_build_env / sizeof k_build_env[0]; i++) {
+        set_env(k_build_env[i], snap->vals[i]);
+        free(snap->vals[i]);
+        snap->vals[i] = NULL;
+    }
 }
 
 /* ---- child process runner with stdout/stderr tee into setup log ---- */
@@ -656,9 +888,7 @@ static int run_process(char *const argv[], int *exit_code)
     char buf[4096];
     DWORD got = 0;
     while (ReadFile(rd, buf, sizeof buf, &got, NULL) && got > 0) {
-        fwrite(buf, 1, got, stdout);
-        fflush(stdout);
-        if (g_setup_log) { fwrite(buf, 1, got, g_setup_log); fflush(g_setup_log); }
+        emit_output(buf, got);
     }
     CloseHandle(rd);
     WaitForSingleObject(pi.hProcess, INFINITE);
@@ -686,9 +916,7 @@ static int run_process(char *const argv[], int *exit_code)
     char buf[4096];
     ssize_t got;
     while ((got = read(fds[0], buf, sizeof buf)) > 0) {
-        fwrite(buf, 1, (size_t)got, stdout);
-        fflush(stdout);
-        if (g_setup_log) { fwrite(buf, 1, (size_t)got, g_setup_log); fflush(g_setup_log); }
+        emit_output(buf, (size_t)got);
     }
     close(fds[0]);
     int status = 0;
@@ -726,17 +954,23 @@ static void print_help(void)
            "Usage:\n"
            "  Lovelock --prepare --game=<SimEarth folder> --data=<data folder>\n"
            "  Lovelock --play <data>/build --data=<data folder> [game options]\n"
+           "  Lovelock --gui [--game=<SimEarth folder>] [--data=<data folder>]\n"
            "  Lovelock --help | --version\n"
            "\n"
            "The release ships build tools, not lifted game code.  --prepare\n"
            "lifts and compiles your own SimEarth DOS copy into the data folder;\n"
-           "--play starts that locally built program.\n",
+           "--play starts that locally built program.  Run with no arguments\n"
+           "outside a terminal (for example by double-clicking it) to open the\n"
+           "graphical builder menu; --gui forces that menu from a terminal.\n",
            LOVELOCK_VERSION);
 }
 
 typedef struct Options {
     int prepare;
     int play;
+    int gui;
+    int help;
+    int version;
     const char *game;
     const char *data;
     const char *play_dir;
@@ -750,11 +984,11 @@ static int parse_args(int argc, char **argv, Options *o)
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         if (!strcmp(a, "--help") || !strcmp(a, "-h")) {
-            print_help();
-            exit(0);
+            o->help = 1;
         } else if (!strcmp(a, "--version") || !strcmp(a, "-V")) {
-            printf("Lovelock %s\n", LOVELOCK_VERSION);
-            exit(0);
+            o->version = 1;
+        } else if (!strcmp(a, "--gui")) {
+            o->gui = 1;
         } else if (!strcmp(a, "--prepare")) {
             o->prepare = 1;
         } else if (!strcmp(a, "--play") || !strncmp(a, "--play=", 7)) {
@@ -783,26 +1017,27 @@ static int parse_args(int argc, char **argv, Options *o)
     return 0;
 }
 
-static int prepare(const Options *o, const char *install_dir, const char *argv0)
+static int prepare(const Options *o, const char *install_dir)
 {
     char data[PATHBUF];
     const char *raw_data = o->data;
     if (!raw_data || !*raw_data) raw_data = getenv("RECOMPLAUNCHER_DATA");
     if (!raw_data || !*raw_data) raw_data = getenv("LOVELOCK_DATA");
     if (!raw_data || !*raw_data) {
-        fprintf(stderr, "error: --data=<folder> or RECOMPLAUNCHER_DATA is required\n");
+        say_err("error: --data=<folder> or RECOMPLAUNCHER_DATA is required\n");
         return 1;
     }
     if (abs_path(raw_data, data, sizeof data) != 0) {
-        fprintf(stderr, "error: cannot resolve data folder '%s'\n", raw_data);
+        say_err("error: cannot resolve data folder '%s'\n", raw_data);
         return 1;
     }
     char logs_dir[PATHBUF], log_path[PATHBUF];
     if (mkdir_p(data) != 0 || path_join(logs_dir, sizeof logs_dir, data, "logs") != 0 ||
         mkdir_p(logs_dir) != 0 || path_join(log_path, sizeof log_path, logs_dir, "setup.log") != 0) {
-        fprintf(stderr, "error: cannot create data folder '%s'\n", data);
+        say_err("error: cannot create data folder '%s'\n", data);
         return 1;
     }
+    if (g_setup_log) fclose(g_setup_log);
     g_setup_log = fopen(log_path, "wb");
 
     char payload[PATHBUF], python[PATHBUF], zig[PATHBUF], app[PATHBUF];
@@ -1104,29 +1339,29 @@ static int prepare(const Options *o, const char *install_dir, const char *argv0)
     return 0;
 }
 
-static int play(const Options *o, const char *install_dir)
+static int play_run(const Options *o, int *exit_code)
 {
-    (void)install_dir;
+    *exit_code = 1;
     char data[PATHBUF];
     const char *raw_data = o->data;
     if (!raw_data || !*raw_data) raw_data = getenv("RECOMPLAUNCHER_DATA");
     if (!raw_data || !*raw_data) raw_data = getenv("LOVELOCK_DATA");
     if (!raw_data || !*raw_data) {
-        fprintf(stderr, "error: --data=<folder> or RECOMPLAUNCHER_DATA is required\n");
-        return 1;
+        say_err("error: --data=<folder> or RECOMPLAUNCHER_DATA is required\n");
+        return -1;
     }
     if (abs_path(raw_data, data, sizeof data) != 0) {
-        fprintf(stderr, "error: cannot resolve data folder '%s'\n", raw_data);
-        return 1;
+        say_err("error: cannot resolve data folder '%s'\n", raw_data);
+        return -1;
     }
     char build[PATHBUF];
     if (o->play_dir && *o->play_dir) {
         if (abs_path(o->play_dir, build, sizeof build) != 0) {
-            fprintf(stderr, "error: cannot resolve build folder '%s'\n", o->play_dir);
-            return 1;
+            say_err("error: cannot resolve build folder '%s'\n", o->play_dir);
+            return -1;
         }
     } else if (path_join(build, sizeof build, data, "build") != 0) {
-        return 1;
+        return -1;
     }
 #ifdef _WIN32
     const char *binary_name = "Lovelock.exe";
@@ -1138,10 +1373,10 @@ static int play(const Options *o, const char *install_dir)
     if (path_join(binary, sizeof binary, build, binary_name) != 0 ||
         path_join(marker, sizeof marker, build, "ready.json") != 0 ||
         path_join(game_dir, sizeof game_dir, build, "game") != 0 ||
-        path_join(prefs, sizeof prefs, data, "host.ini") != 0) return 1;
+        path_join(prefs, sizeof prefs, data, "host.ini") != 0) return -1;
     if (!file_size_of(binary, NULL) || !file_size_of(marker, NULL)) {
-        fprintf(stderr, "error: Lovelock has not been built in %s yet. Run setup first.\n", build);
-        return 1;
+        say_err("error: Lovelock has not been built in %s yet. Run setup first.\n", build);
+        return -1;
     }
     snprintf(game_arg, sizeof game_arg, "--game-dir=%s", game_dir);
     snprintf(prefs_arg, sizeof prefs_arg, "--prefs=%s", prefs);
@@ -1157,32 +1392,110 @@ static int play(const Options *o, const char *install_dir)
     pargv[pa] = NULL;
     int rc = 1;
     if (run_process(pargv, &rc) != 0) {
-        fprintf(stderr, "error: cannot start %s\n", binary);
+        say_err("error: cannot start %s\n", binary);
+        return -1;
+    }
+    *exit_code = rc;
+    return 0;
+}
+
+static int play(const Options *o)
+{
+    int ec = 1;
+    if (play_run(o, &ec) != 0) return 1;
+    return ec;
+}
+
+int builder_prepare_game(const char *game_dir, const char *data_dir)
+{
+    if (g_setup_log) { fclose(g_setup_log); g_setup_log = NULL; }
+    BuildEnvSnap snap;
+    env_snap_save(&snap);
+    Options o;
+    memset(&o, 0, sizeof o);
+    o.prepare = 1;
+    o.game = game_dir;
+    o.data = data_dir;
+    int rc = prepare(&o, g_install_dir);
+    env_snap_restore(&snap);
+    if (g_setup_log) { fclose(g_setup_log); g_setup_log = NULL; }
+    return rc;
+}
+
+int builder_play_game(const char *data_dir, int *exit_code)
+{
+    Options o;
+    memset(&o, 0, sizeof o);
+    o.play = 1;
+    o.data = data_dir;
+    int ec = 1;
+    if (play_run(&o, &ec) != 0) return -1;
+    if (exit_code) *exit_code = ec;
+    return 0;
+}
+
+int builder_has_terminal(void)
+{
+#ifdef _WIN32
+    HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
+    HANDLE err = GetStdHandle(STD_ERROR_HANDLE);
+    DWORD ot = (out && out != INVALID_HANDLE_VALUE) ? GetFileType(out) : FILE_TYPE_UNKNOWN;
+    DWORD et = (err && err != INVALID_HANDLE_VALUE) ? GetFileType(err) : FILE_TYPE_UNKNOWN;
+    if (ot == FILE_TYPE_PIPE || ot == FILE_TYPE_DISK ||
+        et == FILE_TYPE_PIPE || et == FILE_TYPE_DISK)
+        return 1;
+    if (AttachConsole(ATTACH_PARENT_PROCESS)) {
+        freopen("CONOUT$", "w", stdout);
+        freopen("CONOUT$", "w", stderr);
         return 1;
     }
-    return rc;
+    if (GetConsoleWindow() != NULL) return 1;
+    return 0;
+#else
+    return isatty(STDIN_FILENO) || isatty(STDOUT_FILENO) || isatty(STDERR_FILENO);
+#endif
 }
 
 int main(int argc, char **argv)
 {
+    int has_term = builder_has_terminal();
     Options o;
     parse_args(argc, argv, &o);
+    if (o.help) {
+        print_help();
+        return 0;
+    }
+    if (o.version) {
+        printf("Lovelock %s\n", LOVELOCK_VERSION);
+        return 0;
+    }
     char install[PATHBUF];
     if (exe_dir(argv[0], install, sizeof install) != 0) {
-        fprintf(stderr, "error: cannot locate the Lovelock installation folder\n");
+        say_err("error: cannot locate the Lovelock installation folder\n");
         return 1;
     }
+    if (snprintf(g_install_dir, sizeof g_install_dir, "%s", install) >=
+        (int)sizeof g_install_dir) {
+        say_err("error: installation path is too long\n");
+        return 1;
+    }
+    if (o.gui || (argc == 1 && !has_term)) {
+        if (o.prepare || o.play) {
+            say_err("error: use either --gui or --prepare/--play, not both\n");
+            return 2;
+        }
+        return builder_gui_run(o.game, o.data);
+    }
     if (o.prepare && o.play) {
-        fprintf(stderr, "error: use either --prepare or --play, not both\n");
+        say_err("error: use either --prepare or --play, not both\n");
         return 2;
     }
     int rc;
-    if (o.prepare) rc = prepare(&o, install, argv[0]);
-    else if (o.play) rc = play(&o, install);
+    if (o.prepare) rc = builder_prepare_game(o.game, o.data);
+    else if (o.play) rc = play(&o);
     else {
         print_help();
         rc = 0;
     }
-    if (g_setup_log) fclose(g_setup_log);
     return rc;
 }
