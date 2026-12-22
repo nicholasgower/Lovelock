@@ -78,6 +78,7 @@ py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
 py -3.14 tools\save_atomic_test.py
 py -3.14 tools\file_dialog_test.py
+py -3.14 tools\arch_fixture_test.py
 py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 --game-dir "<SimEarth dir>"
 py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
 py -3.14 tools\conformance.py run --scenario all --check

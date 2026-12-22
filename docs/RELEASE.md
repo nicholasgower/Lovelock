@@ -459,6 +459,8 @@ documented in [BUILDER.md](BUILDER.md).
   `save_backup_test.py`, `audio_test.py`, `mode_test.py`,
   `error_config_test.py`, `playtest.py`) run locally or in the self-hosted
   workflow.
+  A second job, `arm64`, runs the game-free selftests on an ARM64 runner.  Release
+  archives are x64 only; [ARM64.md](ARM64.md#packaging) lists what ARM64 ones need.
 - **Self-hosted `release-verify-selfhosted.yml`** (manual `workflow_dispatch`
   on `[self-hosted, windows]`): runs `scripts\verify_release.ps1` with a game
   directory on the runner supplied through the `game_dir` input or the runner's

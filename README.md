@@ -170,6 +170,7 @@ cmake --build build/wsl-nosdl -j 24
 GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
 python3 tools/smoke_test.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
 python3 tools/smoke_test.py --exe build/wsl-nosdl/Lovelock --game-dir "$GAME"
+# ARM64 Linux: use the linux-arm64 or linux-arm64-cross preset, see docs/ARM64.md
 # WSLg X11 interactive flow + WM_DELETE close + PulseAudio monitor capture
 # (screenshots/log/audio under work/linux_smoke/<scenario>/)
 python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
@@ -533,6 +534,8 @@ Lovelock/
     enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
     save_backup_test.py    automatic cwd .pla backup-before-overwrite checks
     save_atomic_test.py    failed/interrupted save checks + C/Python .pla validator parity
+    arch_fixture_test.py   CPU/video/PNG/audio digests that must match x64 on any host CPU
+    arm64_emu_test.py      ARM64 Linux build under QEMU, compared with x64 (docs/ARM64.md)
     playtest.py            parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         headless dosbox-automation reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
