@@ -40,6 +40,17 @@ int  audio_get_limiter(void);
 /* Master volume in percent.  Shortcuts change it with host_ui_step_setting(). */
 int  audio_get_master_volume(void);
 
+/* Why the output is silent.  It is silent while any source is set, and each
+ * source is set and cleared only by its owner, so they can overlap in any order.
+ * audio_set_master_mute() and audio_get_master_mute() (runtime16.h) are the
+ * USER source, the only one that is saved and shown as the Mute setting.
+ * Main thread only. */
+#define AUDIO_MUTE_USER      1u
+#define AUDIO_MUTE_FOCUS     2u     /* mute-focus: the window is not active */
+#define AUDIO_MUTE_MINIMIZED 4u     /* mute_minimized: the window is minimized */
+void audio_set_mute_source(unsigned source, int on);
+unsigned audio_mute_sources(void);  /* 0 = not muted */
+
 /* Play a 440 Hz tone for about a second through the master controls.  Returns
  * 0 if no audio device is open. */
 int  audio_play_test_tone(void);

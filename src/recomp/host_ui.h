@@ -65,6 +65,9 @@ typedef struct HostUiHost {
     /* Audio tab; both optional.  test_tone returns 0 if nothing can play. */
     int (*test_tone)(void *user);
     void (*meters)(void *user, AudioMeters *out);
+    /* AUDIO_MUTE_* now in force; optional.  Invalidate the pages when it
+     * changes. */
+    unsigned (*mute_sources)(void *user);
 } HostUiHost;
 
 typedef struct HostUiSettingState {

@@ -1815,6 +1815,12 @@ static void ui_host_ui_meters(void *user, AudioMeters *out)
     audio_get_meters(out);
 }
 
+static unsigned ui_host_ui_mute_sources(void *user)
+{
+    (void)user;
+    return audio_mute_sources();
+}
+
 static int ui_check_host_restart(void)
 {
     if (!host_ui_take_restart_request(&g_host_ui)) return g_restart_pending ? 1 : 0;
@@ -1923,7 +1929,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  * SIMEARTH_UI_SCRIPT="ms:key:F9;ms:char:41;ms:str:text;ms:mouse:x:y:btn:down;
  *                     ms:move:x:y;ms:wheel:x:y:notches;ms:snap:name;
  *                     ms:shot:save|copy|reveal;ms:clip:text;
- *                     ms:press|down|up:CTRL+V;..."
+ *                     ms:press|down|up:CTRL+V;
+ *                     ms:window:focus|blur|minimize|restore;..."
  * only read when explicitly set; default runs are untouched.  Events drive
  * the same HostUi state machine as real window input and work without a
  * window (SIMEARTH_HEADLESS=1).
@@ -1935,13 +1942,15 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  *
  * press/down/up go through the backend's own key handler (ui_wndproc or the
  * SDL event loop), so they also reach the guest when no page is open.  clip
- * fills the in-memory clipboard that replaces the real one in these runs. */
+ * fills the in-memory clipboard that replaces the real one in these runs.
+ * window goes through the backend's window event handler; no window changes. */
 #define UI_SCRIPT_MAX_EV 256
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
-    UI_SCRIPT_CLIP
+    UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW
 };
+enum UiWindowEvent { UI_WIN_FOCUS, UI_WIN_BLUR, UI_WIN_MINIMIZE, UI_WIN_RESTORE };
 struct UiScriptEv {
     unsigned long ms;
     int kind;
@@ -1956,6 +1965,7 @@ static int g_ui_script_i;
 static int g_ui_script_parsed;
 static void ui_client_snapshot(const char *name);
 static void ui_script_native_key(const char *name, int down);
+static void ui_script_window(enum UiWindowEvent event);
 
 static HostClipboardMemory g_script_clip;
 
@@ -2108,6 +2118,15 @@ static void ui_script_parse(void)
                 memset(e, 0, sizeof *e);
                 e->ms = ms; e->kind = UI_SCRIPT_SHOT;
                 e->key = UI_SHOT_SAVE + a;
+            }
+        } else if (segn > 7 && strncmp(seg, "window:", 7) == 0) {
+            static const char *const evs[] = { "focus", "blur", "minimize", "restore" };
+            for (int a = 0; a < 4; a++) {
+                if (strlen(evs[a]) != segn - 7 ||
+                    strncmp(evs[a], seg + 7, segn - 7) != 0) continue;
+                struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+                memset(e, 0, sizeof *e);
+                e->ms = ms; e->kind = UI_SCRIPT_WINDOW; e->key = a;
             }
         } else if ((segn > 5 && strncmp(seg, "move:", 5) == 0) ||
                    (segn > 6 && strncmp(seg, "wheel:", 6) == 0)) {
@@ -2266,6 +2285,8 @@ static int host_ui_script_poll(void)
             ui_client_snapshot(e->name);
         else if (e->kind == UI_SCRIPT_NATIVE)
             ui_script_native_key(e->name, e->down);
+        else if (e->kind == UI_SCRIPT_WINDOW)
+            ui_script_window((enum UiWindowEvent)e->key);
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
         if (ui_check_host_restart()) return 1;
@@ -2354,10 +2375,38 @@ static void ui_soft_snapshot(const char *name)
 }
 #endif
 
+static int g_window_minimized;      /* as last reported by the backend */
+static int g_mute_minimized;        /* setting mute_minimized */
+
+/* Call when a source other than the user may have changed. */
+static void ui_mute_sources_changed(unsigned before)
+{
+    unsigned now = audio_mute_sources();
+    if (now == before) return;
+    HostPages *pages = host_ui_pages(&g_host_ui);
+    if (pages) host_pages_invalidate(pages);    /* F9 shows the reason */
+    if (trace_enabled())
+        trace_log("[HOST] mute user=%d focus=%d minimized=%d\n",
+                  (now & AUDIO_MUTE_USER) != 0, (now & AUDIO_MUTE_FOCUS) != 0,
+                  (now & AUDIO_MUTE_MINIMIZED) != 0);
+}
+
+/* Backends report the state after every window event that could change it, so a
+ * missed or repeated event does no harm. */
+static void ui_set_minimized(int minimized)
+{
+    unsigned before = audio_mute_sources();
+    g_window_minimized = minimized;
+    audio_set_mute_source(AUDIO_MUTE_MINIMIZED,
+                          g_window_minimized && g_mute_minimized);
+    ui_mute_sources_changed(before);
+}
+
 /* Host window focus transition: always release held input on loss (default
  * behavior); additionally notify opt-in enhancements (e.g. mute-focus). */
 static void ui_focus_changed(int focused)
 {
+    unsigned mute_before = audio_mute_sources();
     if (!focused) {
         ui_release_all_input();
         host_actions_release_all();
@@ -2365,6 +2414,7 @@ static void ui_focus_changed(int focused)
         if (pages) host_pages_invalidate(pages);    /* a capture has ended */
     }
     if (g_cpu) enhancements_dispatch_focus(g_cpu, focused);
+    ui_mute_sources_changed(mute_before);
 }
 
 static uint16_t parse_key_token(const char *s, const char **endp)
@@ -3489,6 +3539,39 @@ static void ui_script_native_key(const char *name, int down)
     ui_pending_resolve();
 }
 
+static void sdl_window_event(Uint8 event, int minimized)
+{
+    ui_set_minimized(minimized);
+    if (event == SDL_WINDOWEVENT_FOCUS_LOST) {
+        ui_focus_changed(0);
+        g_sdl_alt_down = 0;
+        g_sdl_alt_pending = 0;
+        g_sdl_alt_forwarded = 0;
+    } else if (event == SDL_WINDOWEVENT_FOCUS_GAINED) {
+        ui_focus_changed(1);
+    } else if (event == SDL_WINDOWEVENT_SIZE_CHANGED ||
+               event == SDL_WINDOWEVENT_RESIZED) {
+        int ccw = 0, cch = 0;
+        if (ui_current_client_size(&ccw, &cch))
+            ui_apply_virtual_for_client(ccw, cch, 1);
+    }
+}
+
+static int sdl_minimized(void)
+{
+    return g_sdl_win && (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MINIMIZED) != 0;
+}
+
+static void ui_script_window(enum UiWindowEvent event)
+{
+    static const Uint8 sdl[] = {
+        SDL_WINDOWEVENT_FOCUS_GAINED, SDL_WINDOWEVENT_FOCUS_LOST,
+        SDL_WINDOWEVENT_MINIMIZED, SDL_WINDOWEVENT_RESTORED,
+    };
+    sdl_window_event(sdl[event], event == UI_WIN_MINIMIZE ||
+                     (event != UI_WIN_RESTORE && g_window_minimized));
+}
+
 void platform_ui_poll(CPU *cpu)
 {
 #ifdef __WIIU__
@@ -3515,19 +3598,7 @@ void platform_ui_poll(CPU *cpu)
                 sim_terminate(0);
                 return;
             case SDL_WINDOWEVENT:
-                if (ev.window.event == SDL_WINDOWEVENT_FOCUS_LOST) {
-                    ui_focus_changed(0);
-                    g_sdl_alt_down = 0;
-                    g_sdl_alt_pending = 0;
-                    g_sdl_alt_forwarded = 0;
-                } else if (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
-                    ui_focus_changed(1);
-                } else if (ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
-                           ev.window.event == SDL_WINDOWEVENT_RESIZED) {
-                    int ccw = 0, cch = 0;
-                    if (ui_current_client_size(&ccw, &cch))
-                        ui_apply_virtual_for_client(ccw, cch, 1);
-                }
+                sdl_window_event(ev.window.event, sdl_minimized());
                 break;
             case SDL_TEXTINPUT:
                 sdl_text_input(ev.text.text);
@@ -4142,6 +4213,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             break;
         case WM_ERASEBKGND:  return 1;
         case WM_SIZE:
+            ui_set_minimized(wp == SIZE_MINIMIZED);
             if (g_ui_active && wp != SIZE_MINIMIZED) {
                 int cw = LOWORD(lp), ch = HIWORD(lp);
                 if (cw > 0 && ch > 0)
@@ -4160,6 +4232,21 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return DefWindowProcA(hwnd, msg, wp, lp);
     }
     return DefWindowProcA(hwnd, msg, wp, lp);
+}
+
+/* Focus changes arrive as two messages, as from Windows. */
+static void ui_script_window(enum UiWindowEvent event)
+{
+    if (event == UI_WIN_FOCUS) {
+        ui_wndproc(g_ui_hwnd, WM_ACTIVATE, WA_ACTIVE, 0);
+        ui_wndproc(g_ui_hwnd, WM_SETFOCUS, 0, 0);
+    } else if (event == UI_WIN_BLUR) {
+        ui_wndproc(g_ui_hwnd, WM_ACTIVATE, WA_INACTIVE, 0);
+        ui_wndproc(g_ui_hwnd, WM_KILLFOCUS, 0, 0);
+    } else {
+        ui_wndproc(g_ui_hwnd, WM_SIZE,
+                   event == UI_WIN_MINIMIZE ? SIZE_MINIMIZED : SIZE_RESTORED, 0);
+    }
 }
 
 /* SIMEARTH_UI_SCRIPT press/down/up: hand ui_wndproc the messages Windows would
@@ -4534,6 +4621,11 @@ static void ui_script_native_key(const char *name, int down)
 {
     (void)name; (void)down;     /* no window backend in this build */
 }
+static void ui_script_window(enum UiWindowEvent event)
+{
+    if (event <= UI_WIN_BLUR) ui_focus_changed(event == UI_WIN_FOCUS);
+    else ui_set_minimized(event == UI_WIN_MINIMIZE);
+}
 void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
@@ -4777,6 +4869,15 @@ int host_apply_mute(const HostSettingValue *v, char *err, size_t errsz)
     (void)err;
     (void)errsz;
     audio_set_master_mute(v->i);
+    return 0;
+}
+
+int host_apply_mute_minimized(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_mute_minimized = v->i;
+    ui_set_minimized(g_window_minimized);
     return 0;
 }
 
@@ -5331,6 +5432,7 @@ int main(int argc, char **argv)
         crash_report_shutdown();
         return 1;
     }
+    g_mute_minimized = val[HOST_UI_SET_MUTE_MINIMIZED].i;
     platform_ui_init();
     audio_init();
     enhancements_dispatch_audio_init(&cpu);
@@ -5347,6 +5449,7 @@ int main(int argc, char **argv)
         hui.close_key = ui_close_key;
         hui.test_tone = ui_host_ui_test_tone;
         hui.meters = ui_host_ui_meters;
+        hui.mute_sources = ui_host_ui_mute_sources;
         host_ui_init(&g_host_ui, &hui);
         /* Safe mode neither reads nor writes the shortcuts file. */
         ui_actions_init(&cpu, hs->safe_mode ? "" : prefs_path);

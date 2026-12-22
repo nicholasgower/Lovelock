@@ -7,6 +7,7 @@
  */
 #include "enhancements.h"
 #include "runtime16.h"
+#include "audio_mixer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -92,7 +93,7 @@ static const EnhFeatureDesc g_features[] = {
     },
     {
         "mute-focus",
-        "mute host audio while the window is unfocused, restore on focus gain",
+        "mute host audio while the window is unfocused",
         feature_enable_mute_focus,
         feature_disable_mute_focus
     },
@@ -1040,7 +1041,6 @@ static int feature_enable_guest_trace(int owner)
 
 static int g_mf_focused = 1;
 static int g_mf_muted;
-static int g_mf_saved_mute;
 
 static int mute_focus_hook(void *user, CPU *cpu, const EnhEvent *ev)
 {
@@ -1050,17 +1050,16 @@ static int mute_focus_hook(void *user, CPU *cpu, const EnhEvent *ev)
     g_mf_focused = focused;
     if (!focused) {
         if (!g_mf_muted) {
-            g_mf_saved_mute = audio_get_master_mute();
             g_mf_muted = 1;
-            audio_set_master_mute(1);
+            audio_set_mute_source(AUDIO_MUTE_FOCUS, 1);
             enh_feature_log("[ENH] mute-focus focus=lost muted=1 saved=%d\n",
-                            g_mf_saved_mute);
+                            audio_get_master_mute());
         }
     } else if (g_mf_muted) {
         g_mf_muted = 0;
-        audio_set_master_mute(g_mf_saved_mute);
+        audio_set_mute_source(AUDIO_MUTE_FOCUS, 0);
         enh_feature_log("[ENH] mute-focus focus=gained muted=%d\n",
-                        g_mf_saved_mute);
+                        audio_mute_sources() != 0);
     }
     return ENH_HOOK_CONTINUE;
 }
@@ -1069,7 +1068,6 @@ static int feature_enable_mute_focus(int owner)
 {
     g_mf_focused = 1;
     g_mf_muted = 0;
-    g_mf_saved_mute = 0;
     EnhanceHookDesc desc;
     memset(&desc, 0, sizeof desc);
     desc.name = "mute-focus";
@@ -1083,7 +1081,7 @@ static void feature_disable_mute_focus(void)
 {
     if (g_mf_muted) {
         g_mf_muted = 0;
-        audio_set_master_mute(g_mf_saved_mute);
+        audio_set_mute_source(AUDIO_MUTE_FOCUS, 0);
     }
     g_mf_focused = 1;
 }
