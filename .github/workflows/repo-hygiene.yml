@@ -203,6 +203,8 @@ jobs:
   # Game-free macOS build and selftests on Apple Silicon (docs/MACOS.md).  The
   # app is linked with a stand-in for the lifted code; no game files are here.
   macos:
+    # macOS runners are scarce: skip the branch push that a pull request repeats.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 15
     env:

@@ -109,6 +109,7 @@ log has the path of your game folder in it.
 
 - Ctrl+F12 cannot copy a screenshot, because SDL2 only copies text.  F12 and
   Shift+F12 (show in Finder) are there.
+- Copy and paste in the settings overlay use Control, not Command.
 - The open panel lists every file, not only `.pla`.
 - Over SSH there is no desktop, so the game's own file window is used.
 - The app is not signed or notarized, does not include SDL2, and has no setup
@@ -122,5 +123,5 @@ and the Finder start folder.  The panels plug into the same provider as the
 Windows and Linux dialogs ([QOL.md](QOL.md)), so the game code is the same on
 every system.
 
-The CI job `macos` runs `tools/macos_app_test.py --stub --modal` and the
+The CI job `macos` (pull requests, `main` and manual runs) runs `tools/macos_app_test.py --stub --modal` and the
 game-free selftests.  GitHub's runners never receive game files or lifted code.
