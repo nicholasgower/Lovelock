@@ -267,7 +267,7 @@ and real input alike) consumes it through `ui_check_host_restart()`, sets
 3. The native executable path is resolved (`GetModuleFileNameA` on Windows,
    `/proc/self/exe` or `argv[0]` on POSIX) and started with the **original
    `argv[0..argc-1]`** (minus `--safe-mode` after a [saved reset](#safe-mode)) and inherited standard handles (`_spawnv(_P_NOWAIT, …)`
-   on Windows, `fork`+`execv` on POSIX).  The child therefore keeps
+   on Windows, with each argument quoted by `host/win_args.c`; `fork`+`execv` on POSIX).  The child therefore keeps
    RecompLauncher's forwarded arguments, `--data-dir`, `--prefs`, game dir and
    logging setup; it appends to the same `{data}/logs/lovelock.log`, writes
    `{data}/work/`, and uses `{data}/host.ini`.

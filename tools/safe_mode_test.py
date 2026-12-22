@@ -321,6 +321,31 @@ class Suite:
         self.done("normal_mode_reset_without_saving")
 
 
+    def restart_with_spaces(self) -> None:
+        """Every path has a space, and the data folder ends in a backslash."""
+        d = WORK / "with spaces"
+        shutil.rmtree(d, ignore_errors=True)
+        data = d / "my data"
+        data.mkdir(parents=True)
+        (d / "my host.ini").write_bytes(b"scale = 3\n")
+        exe = d / f"my {self.exe.name}"
+        shutil.copy2(self.exe, exe)
+        plain, self.exe = self.exe, exe
+        try:
+            r = self.start(d, ["--data-dir", str(data) + os.sep, "--volume", "30"],
+                           "my host.ini", script="300:key:F9;" + RESTART)
+        finally:
+            self.exe = plain
+        self.expect(r.rc == 0 and r.boots == 2, f"exit {r.rc}, {r.boots} boots")
+        self.expect("unknown option" not in r.text, "an argument was split")
+        self.expect(r.text.count("scale=3 fullscreen=0 volume=30") == 2,
+                    "the restarted game has other settings")
+        self.expect(sorted(p.name for p in d.iterdir()) ==
+                    sorted([exe.name, "my data", "my host.ini"]),
+                    "the restarted game used another folder")
+        self.done("restart_with_spaces")
+
+
 def snapshot(game: Path) -> dict[str, tuple[int, str]]:
     return {f.name: (f.stat().st_mtime_ns, hashlib.sha256(f.read_bytes()).hexdigest())
             for f in sorted(game.iterdir()) if f.is_file()}
@@ -349,6 +374,7 @@ def main() -> int:
     s.session_only()
     s.saved_reset()
     s.normal_session_reset()
+    s.restart_with_spaces()
     s.expect(snapshot(game) == before, "a file in the game folder changed")
     saves = [p for p in WORK.rglob("*") if p.suffix.lower() in (".pla", ".cfg")]
     s.expect(not saves, f"unexpected save or config files: {saves}")

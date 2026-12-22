@@ -20,6 +20,7 @@
 #include "recomp/host/save_txn.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
@@ -253,8 +254,16 @@ static int host_restart_spawn(char *err, size_t errsz)
     }
     fflush(NULL);
 #ifdef _WIN32
-    intptr_t rc = _spawnv(_P_NOWAIT, exe,
-                          (const char *const *)g_restart_argv);
+    char **quoted = (char **)calloc((size_t)g_restart_argc + 1, sizeof *quoted);
+    int ready = quoted != NULL;
+    for (int i = 0; ready && i < g_restart_argc; i++)
+        ready = (quoted[i] = host_quote_win_arg(g_restart_argv[i])) != NULL;
+    errno = ENOMEM;
+    intptr_t rc = ready ? _spawnv(_P_NOWAIT, exe, (const char *const *)quoted) : -1;
+    int spawn_errno = errno;
+    for (int i = 0; quoted && i < g_restart_argc; i++) free(quoted[i]);
+    free(quoted);
+    errno = spawn_errno;
     if (rc == -1) {
         if (err && errsz)
             snprintf(err, errsz, "cannot launch '%s': %s", exe, strerror(errno));
