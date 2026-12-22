@@ -2543,6 +2543,7 @@ def scenario_in_game_controls(args, verbose):
     # this the random world advances hundreds of millions of years during the
     # control sweep and can pop up evolution notices mid-sequence.
     mouse.extend(drag_events(12300, 375, 8, *SPEED_PAUSE))
+    mouse.append("13300:600:340:0")  # park cursor off the menu/cursor box
     actions = (
         [("data_" + n, x, y) for (n, x, y) in DATA_LAYER_BUTTONS]
         + [("clim_" + n, x, y) for (n, x, y) in CLIMATE_BUTTONS]

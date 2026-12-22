@@ -1,10 +1,10 @@
 # Release, verification and packaging
 
-Current project version: **0.4.1** (from `project(Lovelock VERSION 0.4.1)`
-in `CMakeLists.txt`, matched by the `## 0.4.1` heading in `CHANGELOG.md`).
-Existing historical tags are `v0.2.0`, `v0.2.1`, `v0.3.0` and `v0.4.0`
-(local); the public repository is `nicholasgower/Lovelock`, its official
-v0.4.0 release was the first Lovelock release, and v0.4.1 is the current patch
+Current project version: **0.5.0** (from `project(Lovelock VERSION 0.5.0)`
+in `CMakeLists.txt`, matched by the `## 0.5.0` heading in `CHANGELOG.md`).
+Existing historical tags are `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` and
+`v0.4.1`; the public repository is `nicholasgower/Lovelock`, its official
+v0.4.0 release was the first Lovelock release, and v0.5.0 is the current minor
 release.  Do not push a public tag or publish a release without maintainer
 approval.
 
@@ -355,40 +355,45 @@ extracted tarball and unpacked AppImage with a lowercase dump on ext4.
 
   ```powershell
   # Only after the release checklist passes and a maintainer approves release:
-  git tag -a v0.4.1 -m "Lovelock 0.4.1"
-  git push origin v0.4.1
+  git tag -a v0.5.0 -m "Lovelock 0.5.0"
+  git push origin v0.5.0
   ```
 
 - Keep `CMakeLists.txt`/`CHANGELOG.md` at the current release version while
   release-verification and CI tooling changes are integrated.
-- Historical tags `v0.3.0` and `v0.4.0` remain on their original commits;
-  the official v0.4.1 patch release is created on `nicholasgower/Lovelock`
+- Historical tags `v0.3.0`, `v0.4.0` and `v0.4.1` remain on their original
+  commits; the official v0.5.0 release is created on `nicholasgower/Lovelock`
   with the portable archives and source archive as assets.
 
 ## Release checklist
 
 - [ ] Version is aligned in `CMakeLists.txt` and `CHANGELOG.md` (currently
-      `0.4.1`); docs/STATUS known limitations are current.
+      `0.5.0`); docs/STATUS known limitations are current.
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
 - [ ] Game-free checks pass without game data or lifted code:
       `py -3.14 tools\save_format.py --selftest` (`100 table records, 40987
       bytes`), `py -3.14 tools\run_video_selftest.py` (176 checks),
-      `py -3.14 tools\run_runtime_selftest.py` (759 checks),
-      `py -3.14 tools\check_symbols.py --selftest` (19 cases),
+      `py -3.14 tools\run_runtime_selftest.py` (813 checks),
+      `py -3.14 tools\crash_triage.py --selftest` (12 cases),
+      `py -3.14 tools\debug_run.py --selftest` (17 cases),
+      `py -3.14 tools\inspect_miss.py --selftest` (8 cases),
+      `py -3.14 tools\check_symbols.py --selftest` (24 cases),
       `py -3.14 tools\check_docs.py` (`--selftest` too), and
       `py -3.14 C:\Users\steph\Documents\pcrecomp\tools\audit_repo.py .`
       reports `CLEAN`.  Hosted `repo-hygiene.yml` runs these plus Python/
-      PowerShell syntax, `test_lift_tables.py` and
+      PowerShell syntax, `test_lift_tables.py`, host UI selftest and
       `package_release.ps1 --dry-run`.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir>` passes (1,565-function
       lift, `check_symbols.py` catalog check, `check_docs.py`, Release build,
       audit, headless smoke) on a fresh clone or the worktree.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
-      (`save_format.py --selftest`, `test_lift_tables.py`, 176 video selftest
-      checks, 759 runtime selftest checks, 17 `enhancements_test.py` cases,
+      (`save_format.py --selftest`, crash triage/debug run/inspect miss
+      selftests, `test_lift_tables.py`, 176 video selftest
+      checks, 813 runtime selftest checks, 17 `enhancements_test.py` cases,
       53 headless `host_options_test.py` cases, 343+12 `host_ui_test.py`
-       overlay/restart checks, 19 live/88 offline
+       overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,
+      19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
       7 `save_backup_test.py` cases, 34-scenario `playtest.py`, and the
       headless 5-scenario `conformance.py --check` against dosbox-automation

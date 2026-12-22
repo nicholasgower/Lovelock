@@ -40,7 +40,7 @@
 #endif
 
 #ifndef LOVELOCK_VERSION
-#define LOVELOCK_VERSION "0.4.1"
+#define LOVELOCK_VERSION "0.5.0"
 #endif
 
 #define PATHBUF 2048
