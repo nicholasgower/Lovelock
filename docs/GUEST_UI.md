@@ -51,7 +51,8 @@ and stay in memory; opening one only sets a flag and puts it on the stack.
 
 The rectangle is only valid while the window is open.
 
-**Window stack:** words at `DGROUP:992C`, topmost first, ended by `0x8000`.
+**Window stack:** words at `DGROUP:992C`, topmost first, ended by `0x8000`.  Some
+code reads the segment from `DGROUP:C8A0`, so tests with fake memory must set it.
 Entries after the terminator are stale.
 
 | Function | Arguments | Effect |
@@ -171,7 +172,13 @@ scroll, so do not write it by accident.
 Five windows have a scrollbar and text pane: 11, 20 (Tutorial), 23 (Load), 24
 (Save) and 26 (Help).  `help_mousewheel()` in `src/recomp/runtime16.c` finds them
 by walking the objects: it looks for type 7, then follows `+26` to a type 8.  It
-currently accepts only Help.
+currently accepts only window 26 or a window titled "Help".
+
+The wheel is delivered when the guest polls INT 16h.  The Load and Save dialog
+loop does poll it, through `fn_1A28C`.  In normal play the host's native file
+dialog replaces windows 23 and 24, so they appear only with
+`SIMEARTH_FILE_DIALOGS=guest`, as a fallback, or in headless runs
+([QOL.md](QOL.md)).
 
 ## 5. Events
 
@@ -249,6 +256,12 @@ Command = `((menu_index - 1) << 4) | item_index`:
 
 The numbers above are what `fn_0BBB5` handles.  An unassigned command does
 nothing.
+
+Save Planet (`02`) and Save As (`03`) both end in `ovl24_2E747`, with a flag of 1
+and 0.  Neither saves silently: Save Planet still asks before overwriting, and
+both finish with a "Saved correctly" message.  With native dialogs on,
+`fd_handle_writer_entry()` clears the remembered path so the host dialog always
+opens.  A save without dialogs would have to change that and answer both prompts.
 
 ## 7. Reading this from host code
 
