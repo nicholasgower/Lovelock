@@ -143,6 +143,14 @@ static int key_is_modifier(uint16_t code)
            code == (EXT | 0x37) || code == (EXT | 0x5B) || code == (EXT | 0x5C);
 }
 
+/* Only keys with a name can be saved. */
+static int key_has_name(uint16_t code)
+{
+    for (size_t i = 0; i < sizeof g_keys / sizeof g_keys[0]; i++)
+        if (g_keys[i].code == code) return 1;
+    return key_f_number(code) != 0;
+}
+
 /* The game has no use for these with extra modifiers, so they match loosely. */
 static int key_is_loose(uint16_t code)
 {
@@ -334,6 +342,12 @@ static int binding_is_recovery(HostBinding b)
            (b.mods & need) == need;
 }
 
+static const char *unnamed_refusal(void)
+{
+    return host_text("shortcuts.refuse.unknown",
+                     "Lovelock cannot use this key as a shortcut.");
+}
+
 /* NULL if b can be used at all, else why not. */
 static const char *binding_refusal(HostBinding b)
 {
@@ -346,6 +360,7 @@ static const char *binding_refusal(HostBinding b)
     if (key_is_modifier(b.code))
         return host_text("shortcuts.refuse.modifier",
                          "This key cannot be used on its own.");
+    if (!key_has_name(b.code)) return unnamed_refusal();
     if ((b.mods & HOST_UI_MOD_ALT) && (b.code == 0x0F || b.code == host_key_f(4)))
         return host_text("shortcuts.refuse.system",
                          "The operating system uses this shortcut.");
@@ -812,7 +827,13 @@ static void capture_key(HostBinding b, int down, int repeat)
 {
     g_cap.mods = b.mods;
     /* The key that started the capture may still be down and repeating. */
-    if (!down || repeat || b.kind != HOST_BIND_KEY) return;
+    if (!down || repeat) return;
+    if (b.kind != HOST_BIND_KEY) {      /* SDL has no scan code for it */
+        if (g_cap.state != HOST_CAPTURE_LISTEN) return;
+        snprintf(g_cap.message, sizeof g_cap.message, "%s", unnamed_refusal());
+        g_cap.error = 1;
+        return;
+    }
     if (b.code == HOST_KEY_ESC) {
         host_capture_cancel();
         return;

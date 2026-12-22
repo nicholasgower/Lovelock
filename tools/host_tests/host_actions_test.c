@@ -365,6 +365,18 @@ static void test_capture(void)
     CHECK(c->state == HOST_CAPTURE_LISTEN && c->error && c->message[0]);
     CHECK(down("Ctrl+Shift+F9") && c->state == HOST_CAPTURE_LISTEN && c->error);
 
+    /* Volume Up on Win32, and a key SDL reports without a scan code. */
+    host_actions_key(host_bind_key(HOST_KEY_EXT | 0x30, 0), 1, 0);
+    CHECK(c->state == HOST_CAPTURE_LISTEN && c->error &&
+          strstr(c->message, "cannot use this key") != NULL);
+    CHECK(down("Ctrl+Shift+F9"));
+    host_actions_key(host_bind_key(0, 0), 1, 0);
+    CHECK(c->state == HOST_CAPTURE_LISTEN && c->error &&
+          strstr(c->message, "cannot use this key") != NULL);
+    CHECK(host_action_assign(TURBO, 0, host_bind_key(0x73, 0), g_err,
+                             sizeof g_err) == -1);
+    CHECK(bound(TURBO, "Ctrl+Shift+F5"));
+
     /* Another action has it: nothing changes until Enter. */
     CHECK(down("F11") && c->state == HOST_CAPTURE_ASK && !c->error);
     CHECK(c->conflict == HOST_CONFLICT_ACTION);
