@@ -2215,7 +2215,7 @@ entry_exit = "Called through thunk fn_2AA78."
 hook_safety = "observe_only"
 confidence = "medium"
 evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_020.c ovl27_2F5D0"]
-notes = "The meaning of each helper is still open; see issue #14."
+notes = "Helpers and open questions are listed in docs/SIMULATION.md."
 
 [[functions]]
 id = "sim_cell_chain_scan"
@@ -2808,6 +2808,620 @@ confidence = "high"
 evidence = ["docs/QOL.md", "src/recomp/gen/recomp_008.c fn_1D950"]
 notes = "window_drag_guest_enter treats it as the end of the ui_window_set_rect repaint."
 
+[[functions]]
+id = "sim_step"
+name = "sim_step"
+module = "simulation"
+linear = 0x0D93F
+segment = 0x0D85
+offset = 0x00EF
+overlay = -1
+lifted_name = "fn_0D93F"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs); no arguments."
+purpose = "Run one simulation step: increment sim_step_counter, run the notice selector, then dispatch on scenario_selector_word to one of five step functions."
+entry_exit = "Called once per step by main_loop; not called while paused or when no planet is loaded."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_003.c fn_0D93F"]
+notes = "Best place to observe a step boundary. Jump table at 0D85:011A."
+
+[[functions]]
+id = "sim_geologic_step"
+name = "sim_geologic_step"
+module = "simulation"
+linear = 0x2D9C0
+segment = 0x2D9C
+offset = 0x0000
+overlay = 18
+overlay_name = "SIM.OVL"
+lifted_name = "ovl18_2D9C0"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Step for selector 1: advance 7,500,000 years, then run one arm of a 20-step schedule."
+entry_exit = "Called by sim_step through thunk fn_2AB22."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl18_2D9C0"]
+notes = "Phase table at overlay offset 0033."
+
+[[functions]]
+id = "sim_evolution_step"
+name = "sim_evolution_step"
+module = "simulation"
+linear = 0x2D9C0
+segment = 0x2D9C
+offset = 0x0000
+overlay = 19
+overlay_name = "SIM.OVL"
+lifted_name = "ovl19_2D9C0"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Step for selector 2: advance 250,000 years, then run one arm of an 18-step schedule."
+entry_exit = "Called by sim_step through thunk fn_2AB36."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl19_2D9C0"]
+notes = "Phase table at overlay offset 0044."
+
+[[functions]]
+id = "sim_civilized_step"
+name = "sim_civilized_step"
+module = "simulation"
+linear = 0x2D9C0
+segment = 0x2D9C
+offset = 0x0000
+overlay = 20
+overlay_name = "SIM.OVL"
+lifted_name = "ovl20_2D9C0"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Step for selector 3: advance 10 years, sweep a quarter of the cells for civilization, and run a climate stage on odd steps of a 16-step schedule."
+entry_exit = "Called by sim_step through thunk fn_2AB54."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl20_2D9C0"]
+notes = "Phase table at overlay offset 0253."
+
+[[functions]]
+id = "sim_technology_step"
+name = "sim_technology_step"
+module = "simulation"
+linear = 0x2D9C0
+segment = 0x2D9C
+offset = 0x0000
+overlay = 21
+overlay_name = "SIM.OVL"
+lifted_name = "ovl21_2D9C0"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Step for selectors 4 and 6: advance a tenth of a year, sweep a quarter of the cells for civilization, and run a climate stage on even steps of a 16-step schedule."
+entry_exit = "Called by sim_step through thunk fn_2AB5E."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl21_2D9C0"]
+notes = "Phase table at overlay offset 0250. Mars and Venus use it from the start."
+
+[[functions]]
+id = "sim_daisyworld_step"
+name = "sim_daisyworld_step"
+module = "simulation"
+linear = 0x2D9C0
+segment = 0x2D9C
+offset = 0x0000
+overlay = 22
+overlay_name = "SIM.OVL"
+lifted_name = "ovl22_2D9C0"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Step for selector 5: advance 250,000 years, sweep a quarter of the cells, and update temperature on odd steps."
+entry_exit = "Called by sim_step through thunk fn_2AB68."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl22_2D9C0"]
+notes = "Phase table at overlay offset 003C."
+
+[[functions]]
+id = "climate_air_temperature_update"
+name = "climate_air_temperature_update"
+module = "simulation"
+linear = 0x3121C
+segment = 0x3121
+offset = 0x000C
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_3121C"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Recompute the air temperature layer (chunk 7) and store the mean air and sea temperatures."
+entry_exit = "Called by the evolution and civilized steps through thunk fn_2AB04."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_020.c ovl27_3121C"]
+notes = "Uses the 3B2D:ECE9 scratch layer. The means feed the Air and Sea Temperature graph rows."
+
+[[functions]]
+id = "climate_air_temperature_update_tech"
+name = "climate_air_temperature_update_tech"
+module = "simulation"
+linear = 0x31483
+segment = 0x3121
+offset = 0x0273
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_31483"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Technology-step version of climate_air_temperature_update, with an extra slow oscillation at DGROUP:05CA."
+entry_exit = "Called by sim_technology_step through thunk fn_2AAF0."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_020.c ovl27_31483"]
+notes = "Can run the UI mid-pass through sim_yield_to_ui."
+
+[[functions]]
+id = "climate_heat_transport_update"
+name = "climate_heat_transport_update"
+module = "simulation"
+linear = 0x3192F
+segment = 0x3121
+offset = 0x071F
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_3192F"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Move sea temperature (chunk 3) by 4 toward air temperature on ocean cells, zero it on land, then carry air temperature (chunk 7) along the air currents."
+entry_exit = "Called by the evolution, civilized and technology steps through thunk fn_2AB0E."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_020.c ovl27_3192F"]
+notes = "The step of 4 is a literal in the function body."
+
+[[functions]]
+id = "climate_air_currents_update"
+name = "climate_air_currents_update"
+module = "simulation"
+linear = 0x31AAA
+segment = 0x3121
+offset = 0x089A
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_31AAA"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Every second call, rebuild the air current directions (chunk 9) from neighboring air temperatures."
+entry_exit = "Called by every step except DaisyWorld through thunk fn_2AAFA."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_020.c ovl27_31AAA"]
+notes = "The call counter is 3B2D:ECDF. Can run the UI mid-pass through sim_yield_to_ui."
+
+[[functions]]
+id = "climate_ocean_currents_update"
+name = "climate_ocean_currents_update"
+module = "simulation"
+linear = 0x31C18
+segment = 0x3121
+offset = 0x0A08
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_31C18"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "When the terrain dirty flag (chunk 19) is set, rebuild the ocean current directions (chunk 4) from sea depth."
+entry_exit = "Called by every step except DaisyWorld through thunk fn_2AB18."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_020.c ovl27_31C18"]
+notes = "Can run the UI mid-pass through sim_yield_to_ui."
+
+[[functions]]
+id = "climate_rainfall_update"
+name = "climate_rainfall_update"
+module = "simulation"
+linear = 0x31F91
+segment = 0x3121
+offset = 0x0D81
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_31F91"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Recompute the rainfall layer (chunk 8) from sea temperature, air currents, land count and the rainfall parameter, and store its mean."
+entry_exit = "Called by the evolution, civilized and technology steps through thunk fn_2AAE6."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_020.c ovl27_31F91"]
+notes = "Scaling 3B2D:FCEB for this call scales rainfall; see docs/SIMULATION.md section 6. Can run the UI mid-pass through sim_yield_to_ui."
+
+[[functions]]
+id = "climate_latitude_bands_reset"
+name = "climate_latitude_bands_reset"
+module = "simulation"
+linear = 0x2DCE7
+segment = 0x2D9C
+offset = 0x0327
+overlay = 18
+overlay_name = "SIM.OVL"
+lifted_name = "ovl18_2DCE7"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs); no arguments."
+purpose = "Refill sea temperature, air temperature and rainfall with latitude bands from the parameters and planet age."
+entry_exit = "Called by sim_geologic_step at phase 17."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl18_2DCE7"]
+notes = "The geologic step uses this instead of the per-cell climate stages."
+
+[[functions]]
+id = "daisyworld_temperature_update"
+name = "daisyworld_temperature_update"
+module = "simulation"
+linear = 0x2E10A
+segment = 0x2D9C
+offset = 0x074A
+overlay = 22
+overlay_name = "SIM.OVL"
+lifted_name = "ovl22_2E10A"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs); no arguments."
+purpose = "Recompute air and sea temperature from latitude, planet age, the solar parameter and each cell's class."
+entry_exit = "Called by sim_daisyworld_step on odd steps."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl22_2E10A"]
+notes = "Also samples history."
+
+[[functions]]
+id = "evolution_cell_pass"
+name = "evolution_cell_pass"
+module = "simulation"
+linear = 0x2DB85
+segment = 0x2D9C
+offset = 0x01C5
+overlay = 19
+overlay_name = "SIM.OVL"
+lifted_name = "ovl19_2DB85"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs): [bp+6]=first row, [bp+8]=first column."
+purpose = "Visit every other row and column: classify the biome, update life, and count biomes and civilization classes."
+entry_exit = "Called by sim_evolution_step four times per nine steps."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl19_2DB85"]
+notes = "Can run the UI mid-pass through sim_yield_to_ui."
+
+[[functions]]
+id = "geologic_life_pass"
+name = "geologic_life_pass"
+module = "simulation"
+linear = 0x2DA75
+segment = 0x2D9C
+offset = 0x00B5
+overlay = 18
+overlay_name = "SIM.OVL"
+lifted_name = "ovl18_2DA75"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs): [bp+6]=0 or 1."
+purpose = "Update life on half of the cells; argument 1 also samples history. Before life exists, look for a place to start it."
+entry_exit = "Called by sim_geologic_step on odd phases 1 to 15."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl18_2DA75"]
+notes = "The rule that starts life is not fully decoded."
+
+[[functions]]
+id = "cell_biome_classify"
+name = "cell_biome_classify"
+module = "simulation"
+linear = 0x00BDE
+segment = 0x00BD
+offset = 0x000E
+overlay = -1
+lifted_name = "fn_00BDE"
+kind = "helper"
+calling_convention = "Far cdecl: [bp+6]=row, [bp+8]=column; returns the biome 0..7 in AX."
+purpose = "Pick a cell's biome from its air temperature, rainfall and height above sea level, or detect frozen ocean."
+entry_exit = "Called by evolution_cell_pass and sim_technology_step, which store the result in bits 5 to 7 of the primary grid word."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_00BDE"]
+notes = "Biome table at DGROUP:009C. Counts frozen ocean cells in chunk 30."
+
+[[functions]]
+id = "cell_life_update"
+name = "cell_life_update"
+module = "simulation"
+linear = 0x023CE
+segment = 0x023C
+offset = 0x000E
+overlay = -1
+lifted_name = "fn_023CE"
+kind = "simulation_update"
+calling_convention = "Far cdecl: [bp+6]=row, [bp+8]=column."
+purpose = "Update the life byte of one cell (chunk 2) and count its class in chunk 36."
+entry_exit = "Called by evolution_cell_pass and sim_technology_step."
+hook_safety = "safe_hook"
+confidence = "medium"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_023CE"]
+notes = "The rules for spread, mutation and death are not decoded."
+
+[[functions]]
+id = "cell_life_update_geologic"
+name = "cell_life_update_geologic"
+module = "simulation"
+linear = 0x0278B
+segment = 0x023C
+offset = 0x03CB
+overlay = -1
+lifted_name = "fn_0278B"
+kind = "simulation_update"
+calling_convention = "Far cdecl: [bp+6]=row, [bp+8]=column."
+purpose = "Geologic-step version of cell_life_update."
+entry_exit = "Called by geologic_life_pass."
+hook_safety = "safe_hook"
+confidence = "medium"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_0278B"]
+notes = "The rules are not decoded."
+
+[[functions]]
+id = "planet_history_update"
+name = "planet_history_update"
+module = "simulation"
+linear = 0x00000
+segment = 0x0000
+offset = 0x0000
+overlay = -1
+lifted_name = "fn_00000"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Update the atmosphere, sample every history graph row, and roll the per-class counters."
+entry_exit = "Called at the end of each schedule cycle by every step except DaisyWorld."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_00000"]
+notes = "Good point to read planet averages: they are complete here."
+
+[[functions]]
+id = "atmosphere_gas_update"
+name = "atmosphere_gas_update"
+module = "simulation"
+linear = 0x007E8
+segment = 0x0000
+offset = 0x07E8
+overlay = -1
+lifted_name = "fn_007E8"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs); no arguments."
+purpose = "Update the six gas amounts (chunk 49), their total (chunk 50) and the rainfall offset (chunk 34)."
+entry_exit = "Called by planet_history_update."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_007E8"]
+notes = "The order of the six gases is not confirmed."
+
+[[functions]]
+id = "ice_sea_level_offset_update"
+name = "ice_sea_level_offset_update"
+module = "simulation"
+linear = 0x00AFB
+segment = 0x0000
+offset = 0x0AFB
+overlay = -1
+lifted_name = "fn_00AFB"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs); no arguments."
+purpose = "Set the sea level offset (chunk 31) to +1, 0 or -1 from the frozen ocean count (chunk 30), then clear the count."
+entry_exit = "Called by planet_history_update."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_00AFB"]
+notes = "Fewer than 256 frozen cells raises the sea; more than 1024 lowers it."
+
+[[functions]]
+id = "map_event_start"
+name = "map_event_start"
+module = "simulation"
+linear = 0x00F08
+segment = 0x00F0
+offset = 0x0008
+overlay = -1
+lifted_name = "fn_00F08"
+kind = "simulation_update"
+calling_convention = "Far cdecl: [bp+6]=row, [bp+8]=column, [bp+0xA]=event type 0..15."
+purpose = "Start an event on a coarse cell when none is active there: store type*16+4 in chunk 6, apply its first effect and play its sound."
+entry_exit = "Called by the random event rolls, by running events and by the disaster tools."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_00F08"]
+notes = "Event type names are not confirmed."
+
+[[functions]]
+id = "map_events_update"
+name = "map_events_update"
+module = "simulation"
+linear = 0x0194F
+segment = 0x00F0
+offset = 0x0A4F
+overlay = -1
+lifted_name = "fn_0194F"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Advance every active map event in chunk 6: move or age it and apply its effect to terrain, life, rainfall, temperature or gases."
+entry_exit = "Called by main_loop on every unpaused pass, outside sim_step; also runs when no planet is loaded."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_0194F"]
+notes = "Clears and refills the 16 event counts at 3B2D:B6E6."
+
+[[functions]]
+id = "terraform_complete_check"
+name = "terraform_complete_check"
+module = "simulation"
+linear = 0x02311
+segment = 0x0205
+offset = 0x02C1
+overlay = -1
+lifted_name = "fn_02311"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs); no arguments."
+purpose = "On selector 6, switch to selector 3 or 4 once BioMass exceeds 25,000 and Population exceeds 1,000."
+entry_exit = "Called first by the notice selector on every step."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_02311"]
+notes = "Clears the scenario ID, so it is not repeated."
+
+[[functions]]
+id = "advisor_notice_show"
+name = "advisor_notice_show"
+module = "simulation"
+linear = 0x022D1
+segment = 0x0205
+offset = 0x0281
+overlay = -1
+lifted_name = "fn_022D1"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=notice index, 0 for none."
+purpose = "Show one notice from the far-pointer table at 3B2D:EBB1."
+entry_exit = "Called by the notice selector and by simulation stages."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_000.c fn_022D1"]
+notes = "Notice texts are listed in the game data, not here."
+
+[[functions]]
+id = "timescale_to_evolution"
+name = "timescale_to_evolution"
+module = "simulation"
+linear = 0x2E5FE
+segment = 0x2E55
+offset = 0x00AE
+overlay = 23
+overlay_name = "SIM.OVL"
+lifted_name = "ovl23_2E5FE"
+kind = "simulation_update"
+calling_convention = "Far cdecl: [bp+6]=row, [bp+8]=column of the triggering cell."
+purpose = "Set selector 2 and restart the step counter."
+entry_exit = "Called by sim_geologic_step when chunk 17 is set, and by the UI loop."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl23_2E5FE"]
+notes = "Seen at run time on a Random world."
+
+[[functions]]
+id = "timescale_to_civilized"
+name = "timescale_to_civilized"
+module = "simulation"
+linear = 0x2E720
+segment = 0x2E55
+offset = 0x01D0
+overlay = 23
+overlay_name = "SIM.OVL"
+lifted_name = "ovl23_2E720"
+kind = "simulation_update"
+calling_convention = "Far cdecl: [bp+6]=row, [bp+8]=column of the triggering cell."
+purpose = "Set selector 3, set Population to 1 and restart the step counter."
+entry_exit = "Called by sim_evolution_step when chunk 41 is set, and by the UI loop."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl23_2E720"]
+notes = "Read statically; not reached in the traces."
+
+[[functions]]
+id = "timescale_to_technology"
+name = "timescale_to_technology"
+module = "simulation"
+linear = 0x2E925
+segment = 0x2E55
+offset = 0x03D5
+overlay = 23
+overlay_name = "SIM.OVL"
+lifted_name = "ovl23_2E925"
+kind = "simulation_update"
+calling_convention = "Far cdecl: [bp+6]=row, [bp+8]=column of the triggering cell."
+purpose = "Set selector 4."
+entry_exit = "Called by scenario_cell_event_update through thunk fn_2AADC, and by the UI loop."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl23_2E925"]
+notes = "Read statically; not reached in the traces."
+
+[[functions]]
+id = "timescale_to_geologic"
+name = "timescale_to_geologic"
+module = "simulation"
+linear = 0x2E97A
+segment = 0x2E55
+offset = 0x042A
+overlay = 23
+overlay_name = "SIM.OVL"
+lifted_name = "ovl23_2E97A"
+kind = "simulation_update"
+calling_convention = "Far; no arguments."
+purpose = "Set selector 1 after an extinction and remove advanced life."
+entry_exit = "Called by sim_evolution_step at phases 9 and 17 when BioMass is low."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_019.c ovl23_2E97A"]
+notes = "Read statically; not reached in the traces."
+
+[[functions]]
+id = "fuel_reserve_update"
+name = "fuel_reserve_update"
+module = "simulation"
+linear = 0x2F6C6
+segment = 0x2F5D
+offset = 0x00F6
+overlay = 27
+overlay_name = "SIM.OVL"
+lifted_name = "ovl27_2F6C6"
+kind = "simulation_update"
+calling_convention = "Near-called far function (push cs); no arguments."
+purpose = "Add BioMass / 4 to the Fossils reserve and the land count to the Atomic reserve, then multiply both by 31/32."
+entry_exit = "Called by sim_periodic_step."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_020.c ovl27_2F6C6"]
+notes = "Not traced against displayed values."
+
+[[functions]]
+id = "omega_readout_refresh"
+name = "omega_readout_refresh"
+module = "simulation"
+linear = 0x055DD
+segment = 0x054B
+offset = 0x012D
+overlay = -1
+lifted_name = "fn_055DD"
+kind = "ui_helper"
+calling_convention = "Far; no arguments."
+purpose = "Redraw the available OMEGA energy text when its window is visible."
+entry_exit = "Called by main_loop once after every sim_step, after OMEGA regeneration."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_001.c fn_055DD"]
+notes = "Marks the end of a step; not called while paused or when no planet is loaded."
+
+[[functions]]
+id = "sim_yield_to_ui"
+name = "sim_yield_to_ui"
+module = "simulation"
+linear = 0x04C51
+segment = 0x048D
+offset = 0x0381
+overlay = -1
+lifted_name = "fn_04C51"
+kind = "helper"
+calling_convention = "Far cdecl: [bp+6]=progress code."
+purpose = "When at least 2 timer ticks have passed, run ui_event_loop in the middle of a simulation stage."
+entry_exit = "Called once per row by the long simulation passes."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SIMULATION.md", "src/recomp/gen/recomp_001.c fn_04C51"]
+notes = "The UI can change the map while a stage is running."
+
 [[data]]
 id = "overlay_thunk_table"
 name = "overlay_thunk_table"
@@ -3363,7 +3977,7 @@ size = 2
 purpose = "Scene/scenario selector word (save chunk 23): 1 in a Random World save and 6 in a built-in Mars save; set to literal 2/6 in fn_0BEF5 scenario branches, cleared by load reader before chunk read, and read by many map/UI/simulation dispatch functions."
 confidence = "medium"
 evidence = ["concrete saves: Random World 1, Mars 6", "src/recomp/gen/recomp_003.c fn_0BEF5 writes 0xABE literals 2/6 and selected scenario values", "src/recomp/gen/recomp_019.c ovl24_2E550 writes 0 before load", "src/recomp/gen/recomp_001.c fn_04CA4/fn_05CA7/fn_0A03B compare 0xABE against 1..5"]
-notes = "Value 6 is outside several tested 1..5 comparisons; full enum mapping for all built-in scenarios is not documented yet."
+notes = "Selects the step function: 1 geologic, 2 evolution, 3 civilized, 4 technology, 5 DaisyWorld, 6 Mars/Venus terraforming (uses the technology step); see docs/SIMULATION.md."
 
 [[data]]
 id = "world_dirty_flag"
@@ -3516,7 +4130,7 @@ stride = 1
 purpose = "64x32 coarse byte layer at 3B2D:4EC2 (save chunk 3), indexed (row>>1)*32+(col>>1); selected by DGROUP:0D16 mode 5 in MAP.OVL ovl25_2E977/fn_05CA7; filled with latitude-like bands and masked in ovl23_2EB49."
 confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md chunk 3 / map-layer table", "src/recomp/gen/recomp_019.c ovl25_2E977 case 5 and ovl25_2E9F3", "src/recomp/gen/recomp_019.c ovl23_2EB49 initialization loops"]
-notes = "Physical layer identity (e.g. temperature/rainfall/biome) is intentionally not asserted."
+notes = "Sea temperature layer: mean_sea_temperature is its mean and feeds the Sea Temperature graph row (docs/SIMULATION.md)."
 
 [[data]]
 id = "planet_coarse_grid_df08"
@@ -3532,7 +4146,7 @@ stride = 1
 purpose = "64x32 coarse byte layer at 3B2D:DF08 (save chunk 4), selected by DGROUP:0D16 mode 4; derived from planet_primary_cell_grid low-5-bit values minus DGROUP:0ACE sea-level threshold by ovl27_31C18 via 4B2D scratch and 0x800-byte copy."
 confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md chunk 4", "src/recomp/gen/recomp_020.c ovl27_31C18", "src/recomp/gen/recomp_019.c ovl25_2E977 case 4"]
-notes = "Observed zero in fresh early saves because the dirty flag B6E3 has not triggered a refresh; preserve bytes."
+notes = "Ocean currents layer: values 1..8 are directions, built from sea depth (docs/SIMULATION.md)."
 
 [[data]]
 id = "planet_coarse_grid_6ee1"
@@ -3548,7 +4162,7 @@ stride = 1
 purpose = "64x32 coarse byte layer at 3B2D:6EE1 (save chunk 5), selected by DGROUP:0D16 mode 6; renderer treats high nibble as mask and low nibble + 0x28 as color category; cleared by ovl23_2EB49 and written by map helpers."
 confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md chunk 5", "src/recomp/gen/recomp_019.c ovl25_2E977 case 6 (test si,0xF0 / low nibble + 0x28)", "src/recomp/gen/recomp_019.c ovl23_2EB49 clear loop"]
-notes = "Physical layer identity remains open."
+notes = "Continental drift layer: moved by the terrain passes in sim_periodic_step; identity follows the map layer menu (docs/SIMULATION.md)."
 
 [[data]]
 id = "planet_coarse_grid_b706"
@@ -3564,7 +4178,7 @@ stride = 1
 purpose = "64x32 coarse byte layer at 3B2D:B706 (save chunk 6), cleared by ovl23_2EB49 and read/written as per-cell state by map/tool helpers (fn_0194F, fn_023CE, renderer); not directly one of the D16 mode inputs."
 confidence = "medium"
 evidence = ["docs/SAVE_FORMAT.md chunk 6", "src/recomp/gen/recomp_019.c ovl23_2EB49 clear loop", "src/recomp/gen/recomp_000.c fn_0194F/fn_023CE writes"]
-notes = "Semantics unverified beyond structure/indexing."
+notes = "Map events layer: high nibble is the event type, low nibble its countdown; see map_event_start (docs/SIMULATION.md)."
 
 [[data]]
 id = "planet_coarse_grid_56c2"
@@ -3580,7 +4194,7 @@ stride = 1
 purpose = "64x32 coarse byte layer at 3B2D:56C2 (save chunk 7), selected by DGROUP:0D16 mode 1; renderer uses value>>5 (+0x20 if nonzero); ovl23_2EB49 fills latitude-like symmetric bands (and mirrored 0x56E1 half)."
 confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md chunk 7", "src/recomp/gen/recomp_019.c ovl25_2E977 case 1 and ovl23_2EB49 band fill", "concrete saves show pure latitude profiles"]
-notes = "Physical layer identity (e.g. temperature/rainfall) is not asserted; only geometry, band initialization and renderer mapping are verified."
+notes = "Air temperature layer: mean_air_temperature is its mean and feeds the Air Temperature graph row (docs/SIMULATION.md)."
 
 [[data]]
 id = "planet_coarse_grid_46c2"
@@ -3596,7 +4210,7 @@ stride = 1
 purpose = "64x32 coarse byte layer at 3B2D:46C2 (save chunk 8), selected by DGROUP:0D16 mode 2; renderer maps value (shift/add color offset); ovl23_2EB49 fills latitude-like bands and halves it over flagged terrain cells; tool helpers write 0xC8/shift it."
 confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md chunk 8", "src/recomp/gen/recomp_019.c ovl25_2E977 case 2 and ovl23_2EB49 band/masking loops", "src/recomp/gen/recomp_000.c fn_0194F writes 0xC8"]
-notes = "Physical layer identity remains open."
+notes = "Rainfall layer: mean_rainfall is its mean and feeds the Rainfall graph row (docs/SIMULATION.md)."
 
 [[data]]
 id = "planet_coarse_grid_f4eb"
@@ -3612,7 +4226,7 @@ stride = 1
 purpose = "64x32 coarse byte layer at 3B2D:F4EB (save chunk 9), selected by DGROUP:0D16 mode 3; renderer adds 0x27 when nonzero; cleared by ovl23_2EB49 and written by map climate/simulation helpers."
 confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md chunk 9", "src/recomp/gen/recomp_019.c ovl25_2E977 case 3", "src/recomp/gen/recomp_019.c ovl23_2EB49 clear loop (es:[bx-0xB15] = +0xF4EB)"]
-notes = "Physical layer identity remains open."
+notes = "Air currents layer: values are direction indexes, built from neighboring air temperatures (docs/SIMULATION.md)."
 
 [[data]]
 id = "map_layer_selector_word"
@@ -4076,6 +4690,104 @@ purpose = "Game timer ticks per simulation step, indexed by speed_mode: 3, 20, 5
 confidence = "high"
 evidence = ["docs/MENU_SPEED.md"]
 notes = "Entry 4 is unused by the original menu."
+
+[[data]]
+id = "sim_step_counter"
+name = "sim_step_counter"
+module = "simulation"
+kind = "word"
+linear = 0x52150
+segment = 0x5169
+offset = 0x0AC0
+size = 2
+purpose = "Simulation step counter (save chunk 24); each step function takes it modulo its schedule length."
+confidence = "high"
+evidence = ["docs/SIMULATION.md"]
+notes = "Set to 0xFFFF by the timescale switches so that the next step is phase 0."
+
+[[data]]
+id = "map_event_counts"
+name = "map_event_counts"
+module = "simulation"
+kind = "word_array"
+linear = 0x469B6
+segment = 0x3B2D
+offset = 0xB6E6
+size = 32
+purpose = "Number of active map events per type; rebuilt by map_events_update."
+confidence = "high"
+evidence = ["docs/SIMULATION.md"]
+notes = "Read by the notice selector. Event type names are not confirmed."
+
+[[data]]
+id = "mean_rainfall"
+name = "mean_rainfall"
+module = "simulation"
+kind = "dword"
+linear = 0x3B8C0
+segment = 0x3B2D
+offset = 0x05F0
+size = 4
+purpose = "Mean of the rainfall layer; feeds the Rainfall graph row."
+confidence = "high"
+evidence = ["docs/SIMULATION.md"]
+notes = "Not saved."
+
+[[data]]
+id = "mean_sea_temperature"
+name = "mean_sea_temperature"
+module = "simulation"
+kind = "dword"
+linear = 0x3B8C4
+segment = 0x3B2D
+offset = 0x05F4
+size = 4
+purpose = "Mean of the sea temperature layer; feeds the Sea Temperature graph row."
+confidence = "high"
+evidence = ["docs/SIMULATION.md"]
+notes = "Not saved."
+
+[[data]]
+id = "mean_air_temperature"
+name = "mean_air_temperature"
+module = "simulation"
+kind = "dword"
+linear = 0x3B8C8
+segment = 0x3B2D
+offset = 0x05F8
+size = 4
+purpose = "Mean of the air temperature layer; feeds the Air Temperature graph row."
+confidence = "high"
+evidence = ["docs/SIMULATION.md"]
+notes = "Not saved."
+
+[[data]]
+id = "rainfall_param"
+name = "rainfall_param"
+module = "simulation"
+kind = "word"
+linear = 0x4AFBB
+segment = 0x3B2D
+offset = 0xFCEB
+size = 2
+purpose = "Rainfall parameter (save chunk 74), copied from planet parameter word 14."
+confidence = "high"
+evidence = ["docs/SIMULATION.md"]
+notes = "0 turns rainfall off. Earth Modern uses 8."
+
+[[data]]
+id = "solar_param"
+name = "solar_param"
+module = "simulation"
+kind = "word"
+linear = 0x49FB3
+segment = 0x3B2D
+offset = 0xECE3
+size = 2
+purpose = "Heat input parameter (save chunk 70), copied from planet parameter word 10; higher values raise air and sea temperature."
+confidence = "high"
+evidence = ["docs/SIMULATION.md"]
+notes = "Named from its effect. 0 also turns rainfall off. Earth Modern uses 8."
 
 [[data]]
 id = "relative_date_flag"
