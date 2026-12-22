@@ -427,6 +427,9 @@ scalar/flag chunks (catalog `[[open_questions]]` `save_chunk_field_semantics`).
 
 ### 2.10 Simulation timer ticks and scenarios (`simulation`)
 
+The step order, phase schedules, state per stage and hook points are in
+[SIMULATION.md](SIMULATION.md).
+
 | Catalog id | Lifted symbol / data | Overlay / location | Role | Safety |
 |---|---|---|---|---|
 | `int08_timer_hook` | `fn_16F10` | `1692:05F0` / `0x16F10` | Game INT 08h timer tick: timer words, animation/simulation updates, chain old vector | `safe_hook` |
@@ -448,6 +451,46 @@ scalar/flag chunks (catalog `[[open_questions]]` `save_chunk_field_semantics`).
 | `sim_periodic_step` | `ovl27_2F5D0` | `2F5D:0000` / `0x2F5D0` | Run the SIM.OVL periodic update helpers, using step mod 16 and the activity table at DGROUP:00AE to pick which layer scans run. | `observe_only` |
 | `sim_cell_chain_scan` | `ovl27_2FA98` | `2F5D:04C8` / `0x2FA98` | Clear bit 3 of the 128x64 word grid at 3B2D:76E1, then start sim_cell_chain_step on each active unvisited cell. | `observe_only` |
 | `sim_cell_chain_step` | `ovl27_2FE6E` | `2F5D:089E` / `0x2FE6E` | Mark a cell, follow one neighbor direction recursively, and merge low-5-bit elevations in the primary grid on unwind. | `safe_hook` |
+| `sim_step` | `fn_0D93F` | `0D85:00EF` / `0x0D93F` | Run one simulation step: increment sim_step_counter, run the notice selector, then dispatch on scenario_selector_word to one of five step functions. | `safe_hook` |
+| `sim_geologic_step` | `ovl18_2D9C0` | `2D9C:0000` / `0x2D9C0` | Step for selector 1: advance 7,500,000 years, then run one arm of a 20-step schedule. | `safe_hook` |
+| `sim_evolution_step` | `ovl19_2D9C0` | `2D9C:0000` / `0x2D9C0` | Step for selector 2: advance 250,000 years, then run one arm of an 18-step schedule. | `safe_hook` |
+| `sim_civilized_step` | `ovl20_2D9C0` | `2D9C:0000` / `0x2D9C0` | Step for selector 3: advance 10 years, sweep a quarter of the cells for civilization, and run a climate stage on odd steps of a 16-step schedule. | `safe_hook` |
+| `sim_technology_step` | `ovl21_2D9C0` | `2D9C:0000` / `0x2D9C0` | Step for selectors 4 and 6: advance a tenth of a year, sweep a quarter of the cells for civilization, and run a climate stage on even steps of a 16-step schedule. | `safe_hook` |
+| `sim_daisyworld_step` | `ovl22_2D9C0` | `2D9C:0000` / `0x2D9C0` | Step for selector 5: advance 250,000 years, sweep a quarter of the cells, and update temperature on odd steps. | `safe_hook` |
+| `climate_air_temperature_update` | `ovl27_3121C` | `3121:000C` / `0x3121C` | Recompute the air temperature layer (chunk 7) and store the mean air and sea temperatures. | `observe_only` |
+| `climate_air_temperature_update_tech` | `ovl27_31483` | `3121:0273` / `0x31483` | Technology-step version of climate_air_temperature_update, with an extra slow oscillation at DGROUP:05CA. | `observe_only` |
+| `climate_heat_transport_update` | `ovl27_3192F` | `3121:071F` / `0x3192F` | Move sea temperature (chunk 3) by 4 toward air temperature on ocean cells, zero it on land, then carry air temperature (chunk 7) along the air currents. | `observe_only` |
+| `climate_air_currents_update` | `ovl27_31AAA` | `3121:089A` / `0x31AAA` | Every second call, rebuild the air current directions (chunk 9) from neighboring air temperatures. | `observe_only` |
+| `climate_ocean_currents_update` | `ovl27_31C18` | `3121:0A08` / `0x31C18` | When the terrain dirty flag (chunk 19) is set, rebuild the ocean current directions (chunk 4) from sea depth. | `observe_only` |
+| `climate_rainfall_update` | `ovl27_31F91` | `3121:0D81` / `0x31F91` | Recompute the rainfall layer (chunk 8) from sea temperature, air currents, land count and the rainfall parameter, and store its mean. | `safe_hook` |
+| `climate_latitude_bands_reset` | `ovl18_2DCE7` | `2D9C:0327` / `0x2DCE7` | Refill sea temperature, air temperature and rainfall with latitude bands from the parameters and planet age. | `observe_only` |
+| `daisyworld_temperature_update` | `ovl22_2E10A` | `2D9C:074A` / `0x2E10A` | Recompute air and sea temperature from latitude, planet age, the solar parameter and each cell's class. | `observe_only` |
+| `evolution_cell_pass` | `ovl19_2DB85` | `2D9C:01C5` / `0x2DB85` | Visit every other row and column: classify the biome, update life, and count biomes and civilization classes. | `observe_only` |
+| `geologic_life_pass` | `ovl18_2DA75` | `2D9C:00B5` / `0x2DA75` | Update life on half of the cells; argument 1 also samples history. Before life exists, look for a place to start it. | `observe_only` |
+| `cell_biome_classify` | `fn_00BDE` | `00BD:000E` / `0x00BDE` | Pick a cell's biome from its air temperature, rainfall and height above sea level, or detect frozen ocean. | `safe_hook` |
+| `cell_life_update` | `fn_023CE` | `023C:000E` / `0x023CE` | Update the life byte of one cell (chunk 2) and count its class in chunk 36. | `safe_hook` |
+| `cell_life_update_geologic` | `fn_0278B` | `023C:03CB` / `0x0278B` | Geologic-step version of cell_life_update. | `safe_hook` |
+| `planet_history_update` | `fn_00000` | `0000:0000` / `0x00000` | Update the atmosphere, sample every history graph row, and roll the per-class counters. | `safe_hook` |
+| `atmosphere_gas_update` | `fn_007E8` | `0000:07E8` / `0x007E8` | Update the six gas amounts (chunk 49), their total (chunk 50) and the rainfall offset (chunk 34). | `observe_only` |
+| `ice_sea_level_offset_update` | `fn_00AFB` | `0000:0AFB` / `0x00AFB` | Set the sea level offset (chunk 31) to +1, 0 or -1 from the frozen ocean count (chunk 30), then clear the count. | `observe_only` |
+| `map_event_start` | `fn_00F08` | `00F0:0008` / `0x00F08` | Start an event on a coarse cell when none is active there: store type*16+4 in chunk 6, apply its first effect and play its sound. | `safe_hook` |
+| `map_events_update` | `fn_0194F` | `00F0:0A4F` / `0x0194F` | Advance every active map event in chunk 6: move or age it and apply its effect to terrain, life, rainfall, temperature or gases. | `safe_hook` |
+| `terraform_complete_check` | `fn_02311` | `0205:02C1` / `0x02311` | On selector 6, switch to selector 3 or 4 once BioMass exceeds 25,000 and Population exceeds 1,000. | `observe_only` |
+| `advisor_notice_show` | `fn_022D1` | `0205:0281` / `0x022D1` | Show one notice from the far-pointer table at 3B2D:EBB1. | `safe_hook` |
+| `timescale_to_evolution` | `ovl23_2E5FE` | `2E55:00AE` / `0x2E5FE` | Set selector 2 and restart the step counter. | `safe_hook` |
+| `timescale_to_civilized` | `ovl23_2E720` | `2E55:01D0` / `0x2E720` | Set selector 3, set Population to 1 and restart the step counter. | `safe_hook` |
+| `timescale_to_technology` | `ovl23_2E925` | `2E55:03D5` / `0x2E925` | Set selector 4. | `safe_hook` |
+| `timescale_to_geologic` | `ovl23_2E97A` | `2E55:042A` / `0x2E97A` | Set selector 1 after an extinction and remove advanced life. | `safe_hook` |
+| `fuel_reserve_update` | `ovl27_2F6C6` | `2F5D:00F6` / `0x2F6C6` | Add BioMass / 4 to the Fossils reserve and the land count to the Atomic reserve, then multiply both by 31/32. | `observe_only` |
+| `omega_readout_refresh` | `fn_055DD` | `054B:012D` / `0x055DD` | Redraw the available OMEGA energy text when its window is visible. | `safe_hook` |
+| `sim_yield_to_ui` | `fn_04C51` | `048D:0381` / `0x04C51` | When at least 2 timer ticks have passed, run ui_event_loop in the middle of a simulation stage. | `observe_only` |
+| `sim_step_counter` | data | `5169:0AC0` / `0x52150` word | Simulation step counter (save chunk 24); each step function takes it modulo its schedule length. | data |
+| `map_event_counts` | data | `3B2D:B6E6` / `0x469B6` word_array | Number of active map events per type; rebuilt by map_events_update. | data |
+| `mean_rainfall` | data | `3B2D:05F0` / `0x3B8C0` dword | Mean of the rainfall layer; feeds the Rainfall graph row. | data |
+| `mean_sea_temperature` | data | `3B2D:05F4` / `0x3B8C4` dword | Mean of the sea temperature layer; feeds the Sea Temperature graph row. | data |
+| `mean_air_temperature` | data | `3B2D:05F8` / `0x3B8C8` dword | Mean of the air temperature layer; feeds the Air Temperature graph row. | data |
+| `rainfall_param` | data | `3B2D:FCEB` / `0x4AFBB` word | Rainfall parameter (save chunk 74), copied from planet parameter word 14. | data |
+| `solar_param` | data | `3B2D:ECE3` / `0x49FB3` word | Heat input parameter (save chunk 70), copied from planet parameter word 10; higher values raise air and sea temperature. | data |
 | `speed_mode` | data | `5169:0D32` / `0x523C2` word | Speed: 0 Fast, 1 Moderate, 2 Slow, 3 Pause; the host adds 4 Ultra Fast and 5 Uncapped. | data |
 | `sim_pause_flag` | data | `5169:0D23` / `0x523B3` byte | 1 while paused; main_loop skips simulation steps. | data |
 | `speed_delay_table` | data | `5169:1C72` / `0x53302` word array | Game timer ticks per simulation step, indexed by speed_mode: 3, 20, 50, 80, 200. | data |
@@ -541,13 +584,13 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `history_sample_shift` | `fn_0D9A2` | `0D9A:0002` / `0x0D9A2` | Shifts chunk99 row left, appends scaled/clamped sample, updates chunk98 count | `observe_only` |
 | `planet_primary_cell_grid` | data | `3B2D:06BD` (`0x3B98D`) 8192 words | Primary 128x64 per-cell word grid (chunk 1) | data |
 | `planet_cell_byte_grid` | data | `3B2D:BF08` (`0x471D8`) 8192 B | 128x64 per-cell byte grid (chunk 2) | data |
-| `planet_coarse_grid_4ec2` | data | `3B2D:4EC2` (`0x40192`) 2048 B | 64x32 coarse layer (chunk 3), D16 mode 5 | data |
-| `planet_coarse_grid_df08` | data | `3B2D:DF08` (`0x491D8`) 2048 B | 64x32 coarse derived terrain layer (chunk 4), D16 mode 4 | data |
-| `planet_coarse_grid_6ee1` | data | `3B2D:6EE1` (`0x421B1`) 2048 B | 64x32 coarse layer (chunk 5), D16 mode 6 | data |
-| `planet_coarse_grid_b706` | data | `3B2D:B706` (`0x469D6`) 2048 B | 64x32 coarse layer (chunk 6), map/tool helper state | data |
-| `planet_coarse_grid_56c2` | data | `3B2D:56C2` (`0x40992`) 2048 B | 64x32 coarse layered band grid (chunk 7), D16 mode 1 | data |
-| `planet_coarse_grid_46c2` | data | `3B2D:46C2` (`0x3F992`) 2048 B | 64x32 coarse layered band grid (chunk 8), D16 mode 2 | data |
-| `planet_coarse_grid_f4eb` | data | `3B2D:F4EB` (`0x4A7BB`) 2048 B | 64x32 coarse layer (chunk 9), D16 mode 3 | data |
+| `planet_coarse_grid_4ec2` | data | `3B2D:4EC2` (`0x40192`) 2048 B | 64x32 coarse layer (chunk 3): sea temperature, D16 mode 5 | data |
+| `planet_coarse_grid_df08` | data | `3B2D:DF08` (`0x491D8`) 2048 B | 64x32 coarse layer (chunk 4): ocean currents, D16 mode 4 | data |
+| `planet_coarse_grid_6ee1` | data | `3B2D:6EE1` (`0x421B1`) 2048 B | 64x32 coarse layer (chunk 5): continental drift, D16 mode 6 | data |
+| `planet_coarse_grid_b706` | data | `3B2D:B706` (`0x469D6`) 2048 B | 64x32 coarse layer (chunk 6): map events, map/tool helper state | data |
+| `planet_coarse_grid_56c2` | data | `3B2D:56C2` (`0x40992`) 2048 B | 64x32 coarse layer (chunk 7): air temperature, D16 mode 1 | data |
+| `planet_coarse_grid_46c2` | data | `3B2D:46C2` (`0x3F992`) 2048 B | 64x32 coarse layer (chunk 8): rainfall, D16 mode 2 | data |
+| `planet_coarse_grid_f4eb` | data | `3B2D:F4EB` (`0x4A7BB`) 2048 B | 64x32 coarse layer (chunk 9): air currents, D16 mode 3 | data |
 | `map_layer_selector_word` | data | `5169:0D16` (`0x523A6`) word | Current MAP.OVL coarse-layer mode 1..6 (runtime UI state) | data |
 | `map_hide_ocean_flag` | data | `5169:0D14` (`0x523A4`) word | Hide-ocean toggle (runtime UI state) | data |
 | `sea_level_word` | data | `5169:0ACE` (`0x5215E`) word | Sea-level/elevation threshold (chunk 39) | data |

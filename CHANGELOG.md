@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Simulation reference (`docs/SIMULATION.md`):** the order of one simulation
+  step for every timescale, phase schedules, the state each stage reads and
+  writes, safe hook points and a tested example that scales rainfall.  The
+  symbol catalog gains 33 functions and 7 data entries, and the coarse map
+  layers are now identified (air and sea temperature, rainfall, air and ocean
+  currents, continental drift, map events).
 - **Guest UI reference (`docs/GUEST_UI.md`):** window table and IDs, object
   records, scrolling text, events and menu commands.  The symbol catalog gains
   29 functions and 12 data entries, including every guest function that host

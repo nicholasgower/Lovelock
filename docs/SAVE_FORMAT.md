@@ -278,13 +278,13 @@ and seven 64x32 coarse byte layers:
 |----------|----------------|---------------|----------------------------|
 | 1 | `06BD..46BC` | 8192 words (16,384 B) | **Primary 128x64 per-cell grid**: word index `row * 64 + col` (`row` 0..127, `col` 0..63; wrapping masks `0x7F`/`0x3F` in `fn_00F8F`).  Low 5 bits carry a `1..30` elevation-like value in concrete saves; the high-byte bit 7 (`0x8000`) is toggled against the active sea-level threshold by `ovl27_2FF85`, while low-byte bits 5..7 (`0xE0`) and high-byte bits 0..5 (`0x3F`) are used as flags/category/level fields by map/scenario code (`ovl27_30C02`: bits 2..4 category, bits 0..1 level).  Reset/initialized by `ovl23_2EB49`. |
 | 2 | `BF08..DF07` | 8192 bytes | **128x64 per-cell byte grid**, same `row * 64 + col` indexing.  Cleared by `ovl23_2EB49`; read/written as per-cell flags/values by map/tool helpers (`fn_02311`, `fn_023CE`, `fn_0278B`) and terrain renderers.  The high nibble is recorded as chunk41 by `fn_02311`/`fn_023CE` and increments chunk60 counters via model overlays; exact per-byte semantics are **unclassified**. |
-| 3 | `4EC2..56C1` | 2048 bytes | **64x32 coarse layer**, index `(row >> 1) * 32 + (col >> 1)`.  Selected by `DGROUP:0D16 = 5` in MAP.OVL `ovl25_2E977`/`fn_05CA7`/`fn_06022`; filled with latitude-like symmetric bands by `ovl23_2EB49`, and updated from chunk7 values for flagged chunk1 cells during `ovl27_2FF85` sea-level recompute. |
-| 4 | `DF08..E707` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 4`.  Derived from chunk 1: `ovl27_31C18` reads chunk 1 low-5-bit values, subtracts `DGROUP:0ACE` (chunk 39), clamps/shifts, smooths through the runtime `4B2D:0000` scratch buffer and copies `0x800` bytes back to `3B2D:DF08` via `fn_26366` (guarded by `3B2D:B6E3` dirty flag, which `ovl27_31C18` tests and clears to 0). |
-| 5 | `6EE1..76E0` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 6`.  Cleared by `ovl23_2EB49`; renderer tests high nibble (`0xF0`) and maps low nibble `+ 0x28` to a color/tile category; written by map helpers (`ovl27_2F88C`..`2FD37`, `ovl23_2F314`, etc.). |
-| 6 | `B706..BF05` | 2048 bytes | **64x32 coarse layer**, cleared by `ovl23_2EB49`; read/written as per-cell state by map/tool helpers (`fn_0194F`, `fn_023CE`, etc.); not directly one of the `D16` switch inputs. |
-| 7 | `56C2..5EC1` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 1`.  `ovl23_2EB49` fills symmetric latitude-like bands (`col` and mirrored `31-col` at `0x56C2`/`0x56E1`); renderer uses `value >> 5` (`+ 0x20` if nonzero).  Concrete Random/Mars saves show pure latitude profiles; physical layer identity is **unclassified**. |
-| 8 | `46C2..4EC1` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 2`.  `ovl23_2EB49` fills latitude-like bands and halves values over terrain cells lacking the chunk-1 flag; tool helpers write `0xC8`/shift it; renderer derives a color/tile index.  Physical layer identity is **unclassified**. |
-| 9 | `F4EB..FCEA` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 3`.  Cleared by `ovl23_2EB49`; renderer adds `0x27` when nonzero; written by map climate/simulation helpers.  Physical layer identity is **unclassified**. |
+| 3 | `4EC2..56C1` | 2048 bytes | **64x32 coarse layer**, index `(row >> 1) * 32 + (col >> 1)`.  Selected by `DGROUP:0D16 = 5` in MAP.OVL `ovl25_2E977`/`fn_05CA7`/`fn_06022`; filled with latitude-like symmetric bands by `ovl23_2EB49`, and updated from chunk7 values for flagged chunk1 cells during `ovl27_2FF85` sea-level recompute.  Holds **sea temperature**. |
+| 4 | `DF08..E707` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 4`.  Derived from chunk 1: `ovl27_31C18` reads chunk 1 low-5-bit values, subtracts `DGROUP:0ACE` (chunk 39), clamps/shifts, smooths through the runtime `4B2D:0000` scratch buffer and copies `0x800` bytes back to `3B2D:DF08` via `fn_26366` (guarded by `3B2D:B6E3` dirty flag, which `ovl27_31C18` tests and clears to 0).  Holds **ocean current** directions 1..8. |
+| 5 | `6EE1..76E0` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 6`.  Cleared by `ovl23_2EB49`; renderer tests high nibble (`0xF0`) and maps low nibble `+ 0x28` to a color/tile category; written by map helpers (`ovl27_2F88C`..`2FD37`, `ovl23_2F314`, etc.).  Holds **continental drift**. |
+| 6 | `B706..BF05` | 2048 bytes | **64x32 coarse layer**, cleared by `ovl23_2EB49`; read/written as per-cell state by map/tool helpers (`fn_0194F`, `fn_023CE`, etc.); not directly one of the `D16` switch inputs.  Holds **map events**: type in the high nibble, countdown in the low nibble. |
+| 7 | `56C2..5EC1` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 1`.  `ovl23_2EB49` fills symmetric latitude-like bands (`col` and mirrored `31-col` at `0x56C2`/`0x56E1`); renderer uses `value >> 5` (`+ 0x20` if nonzero).  Holds **air temperature**. |
+| 8 | `46C2..4EC1` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 2`.  `ovl23_2EB49` fills latitude-like bands and halves values over terrain cells lacking the chunk-1 flag; tool helpers write `0xC8`/shift it; renderer derives a color/tile index.  Holds **rainfall**. |
+| 9 | `F4EB..FCEA` | 2048 bytes | **64x32 coarse layer**, `DGROUP:0D16 = 3`.  Cleared by `ovl23_2EB49`; renderer adds `0x27` when nonzero; written by map climate/simulation helpers.  Holds **air current** direction indexes. |
 
 `DGROUP:0D16` (`save_format.py` `MAP_LAYER_CHUNKS`) is the runtime map-layer
 selector: `1 -> chunk 7`, `2 -> chunk 8`, `3 -> chunk 9`, `4 -> chunk 4`,
@@ -417,8 +417,8 @@ computes:
   code paths: observed Random World = `1`, Aquarium = `2`, Stag Nation = `3`,
   Earth Cambrian = `2` (shares Aquarium ID), Earth Modern = `4`, DaisyWorld =
   `5`, Mars = `6`, Venus = `6` (shares Mars ID); setup branches write literals
-  2/6 and the load reader clears it to 0 before reading.  Not a simple unique
-  planet enum, so its complete per-branch meaning remains **partially open**.
+  2/6 and the load reader clears it to 0 before reading.  It selects the step
+  function for the current timescale; see [SIMULATION.md](SIMULATION.md).
 - **Chunk 12 (`3B2D:5EC6`, byte)** is the Earth-scenario flag set to 1 by Earth
   branches in `fn_0BEF5`/`fn_0C1B6`, cleared by new/load/tool setup, and tested
   by `ovl27_2F5D0`; concrete saves match only Earth Cambrian.
@@ -528,7 +528,8 @@ computes:
   exact meaning **open**.
 - **Chunk 24 (`5169:0AC0`, word)** is a simulation tick/iteration counter
   incremented by `fn_0D850`/`fn_0D93F` and reset to 0/-1 by scenario setup;
-  low bits are used by tools/events; exact phase/unit **open**.
+  each step function uses it modulo its schedule length
+  ([SIMULATION.md](SIMULATION.md)).
 - **Chunk 25 (`3B2D:FD22`, word)** and **chunk 47 (`3B2D:FD20`, word)** have
   no verified lifted access pattern and are all-zero in observed saves
   (**unclassified**).
@@ -558,8 +559,8 @@ computes:
 
 Still explicitly **unknown/open** (preserve byte-for-byte): the meanings of the
 header bytes `0x00`, `0x01`, `0x49`, `0x4A..0x7F`; individual chunk10
-parameter-word meanings/units; chunks 25 and 47; exact physical identities of
-coarse layers 3..9; exact per-cell bitfields in chunks 1/2; exact slot/class
+parameter-word meanings/units; chunks 25 and 47; exact per-cell bitfields in
+chunks 1/2; exact slot/class
 identities for chunks 36/37/49/50/58/59/60/61 and the 15 history categories'
 game-unit scales; units/identities of chunks 51/52/53 and 57; chunks
 33/34/35/41/44/48/62/84..88 feature names; flags 12-18/20-22/91/97; and

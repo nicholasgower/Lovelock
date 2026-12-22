@@ -16,8 +16,8 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 161 (112 resident + 49 overlay) | `analysis/semantic_symbols.toml` |
-| Catalog data entries | 91 | `analysis/semantic_symbols.toml` |
+| Catalog functions | 194 (125 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 98 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
 | Playtest scenarios | 39 | `tools/playtest.py` |
@@ -296,9 +296,9 @@ link here from other documents.
   (51..57), event tables/counters/flags (20..22, 36/37, 49/50, 58..62, 84..89),
   last-edit coordinates (41..46), PRNG state (chunk 11), graph view title table
   and Population/BioMass/land/status-slot tables are documented and validated.
-  Physical coarse-layer identities, chunks 25/47, header opaque bytes,
-  parameter units, many flag/counter identities and full climate/biology/civ/
-  UI state layouts remain unclassified.  Emitted symbol
+  The simulation step is mapped in `docs/SIMULATION.md`.  Chunks 25/47, header opaque bytes,
+  parameter units, many flag/counter identities and the life and civilization rules
+  remain unclassified.  Emitted symbol
   metadata (`recomp_symbols.h/.c`) and save-format/docs-reference drift checks
   in `tools/check_symbols.py` + `--selftest` are in place; the opt-in
   `enhancements.c/.h` hook layer and two pilot off-by-default enhancements

@@ -500,6 +500,7 @@ Lovelock/
     BUILDER.md             graphical builder menu (folder checklist/progress/Play, --gui, scripted test backend)
     AUDIO.md               sound-mode letters, ports, driver ISR audit
     MODULES.md             curated module/feature map, hook safety, open questions
+    SIMULATION.md          simulation step order, phase schedules, state and hook points
     MENU_SPEED.md          Speed/date menu, command encoding, timer pacing, Ultra Fast
     STATUS.md              current completion snapshot / open items
     RECON.md               initial binary recon and open questions
