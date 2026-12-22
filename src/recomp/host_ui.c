@@ -1104,7 +1104,7 @@ static void ui_build_help(const HostUi *ui, int row, char *out, size_t outsz)
              host_text("settings.when.live", "Changes apply at once.") :
              ui->s[row].pending_restart ?
              host_text("settings.when.pending", "Waiting for Restart game.") :
-             host_text("settings.when.restart", "Changes need Restart game."));
+             host_text("settings.when.restart", "Needs Restart game."));
     if (s->type == HOST_TYPE_PATH && ui->s[row].text[0]) {
         /* The row cuts long paths short. */
         size_t n = strlen(out);

@@ -55,7 +55,7 @@ HOST_SETTING_APPLY_LIST(DEFINE_APPLY_STUB)
 HOST_SETTING_VALIDATE_LIST(DEFINE_VALIDATE_STUB)
 
 #define CLEAR_STUB(name) memset(&name##_call, 0, sizeof name##_call);
-static void settings_stubs_reset(void)
+static inline void settings_stubs_reset(void)
 {
     HOST_SETTING_APPLY_LIST(CLEAR_STUB)
     HOST_SETTING_VALIDATE_LIST(CLEAR_STUB)
@@ -64,7 +64,7 @@ static void settings_stubs_reset(void)
 #ifdef SIMEARTH_HOST_UI_H
 /* Reach a row of the open settings page with the keyboard only.  Returns 0 if
  * that is impossible. */
-static int settings_goto(HostUi *ui, int row)
+static inline int settings_goto(HostUi *ui, int row)
 {
     const HostSetting *s = host_setting(row);
     for (int k = 0; s && ui->tab != (int)s->tab; k++) {

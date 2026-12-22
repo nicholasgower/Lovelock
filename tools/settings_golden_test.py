@@ -237,6 +237,8 @@ def normalize(text: str, run_dir: Path, game: str) -> list[str]:
         for form in {path, path.replace("\\", "/")}:
             text = text.replace(form, tag)
     text = re.sub(r"Lovelock \d+\.\d+\.\d+", "Lovelock <VERSION>", text)
+    # New enhancements are added often and are not part of the option handling.
+    text = re.sub(r"\(known: [^)]*\)", "(known: <NAMES>)", text)
     text = re.sub(r"(<(?:DIR|GAME)>)([^\s']*)",
                   lambda m: m[1] + m[2].replace("\\", "/"), text)
     return text.splitlines()
