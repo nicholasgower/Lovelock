@@ -6,6 +6,9 @@ bootstrap, and locally on Windows with the GUI-subsystem bootstrap):
   * default per-user data/config paths and saved-folder persistence;
   * native folder picker wiring through the test-only `pick:` queue;
   * live required-file checklist (all files, missing file) and button states;
+  * folder search (--detect and the Find panel): ranking, explanations, lowercase,
+    missing/truncated/false-positive folders, limits, no result, and that
+    nothing is chosen without confirmation; folder drop;
   * text editing, Tab focus order, Quit button and script auto-exit;
   * framebuffer BMP snapshots are 640x400 24-bit and change with UI state;
   * --help documents --gui; Linux no-args/no-TTY opens the GUI.
@@ -50,6 +53,44 @@ def make_fake_game(dst: Path, omit: str | None = None) -> None:
         else:
             data = (name + "\n").encode("ascii")
         (dst / low).write_bytes(data)
+
+
+# Plausible sizes, so the search does not call these fixtures truncated.
+DETECT_SIZES = dict(zip(REQUIRED, [
+    406000, 19000, 19700, 21700, 24500, 103000, 1516, 311000, 3620, 32]))
+
+
+def make_detect_game(dst: Path, *, lower: bool = False, omit: str = "",
+                     truncate: dict[str, int] | None = None,
+                     exe_magic: bytes = b"MZ") -> Path:
+    dst.mkdir(parents=True)
+    for name, size in DETECT_SIZES.items():
+        if name == omit:
+            continue
+        data = bytearray((truncate or {}).get(name, size))
+        if name == "SIMEARTH.EXE":
+            data[:2] = exe_magic
+        (dst / (name.lower() if lower else name)).write_bytes(data)
+    return dst
+
+
+def tree_state(root: Path) -> list[tuple[str, int, int]]:
+    return sorted((str(p.relative_to(root)), p.stat().st_size, p.stat().st_mtime_ns)
+                  for p in root.rglob("*"))
+
+
+def parse_detect(text: str) -> tuple[list[dict[str, str]], dict[str, str]]:
+    found: list[dict[str, str]] = []
+    summary: dict[str, str] = {}
+    for line in text.splitlines():
+        if line.startswith("candidate "):
+            _, _, status, files, path = line.split(" ", 4)
+            found.append({"status": status, "files": files, "path": path, "why": ""})
+        elif line.startswith("  ") and found:
+            found[-1]["why"] += line.strip() + "\n"
+        elif line.startswith("summary "):
+            summary = dict(kv.split("=", 1) for kv in line.split()[1:])
+    return found, summary
 
 
 def parse_state(path: Path) -> tuple[dict[str, str], list[str]]:
@@ -110,6 +151,7 @@ def main() -> int:
     for k in list(base_env):
         if (k.upper().startswith("LOVELOCK_BUILDER_") or
                 k.upper().startswith("SIMEARTH_") or
+                k.upper().startswith("LOVELOCK_DETECT_") or
                 k.upper().startswith("SDL_")):
             base_env.pop(k, None)
     base_env["SDL_VIDEODRIVER"] = "dummy"
@@ -218,8 +260,9 @@ def main() -> int:
         "key:tab", f"dump-state:{b / 't3.txt'}",
         "key:tab", f"dump-state:{b / 't4.txt'}",
         "key:tab", f"dump-state:{b / 't5.txt'}",
+        "key:tab", f"dump-state:{b / 't6.txt'}",
         "click:50:75", "key:end", "key:backspace",
-        f"dump-state:{b / 't6.txt'}",
+        f"dump-state:{b / 'edited.txt'}",
         "text:x", f"dump-state:{b / 't7.txt'}",
         "pick:", "click:564:78", f"dump-state:{b / 't8.txt'}",
         f"pick:{good_game}", "click:564:78",
@@ -233,10 +276,10 @@ def main() -> int:
     ok(Path(t0["game"]) == good_game and Path(t0["data"]) == custom_data,
        "saved folders reloaded", f"{t0['game']} / {t0['data']}")
     ok(t0["build_enabled"] == "1", "reloaded build enabled", str(t0))
-    focuses = [parse_state(b / f"t{i}.txt")[0]["focus"] for i in range(1, 6)]
-    ok(focuses == ["1", "2", "3", "4", "6"], "Tab focus order skips disabled Play",
+    focuses = [parse_state(b / f"t{i}.txt")[0]["focus"] for i in range(1, 7)]
+    ok(focuses == ["8", "1", "2", "3", "4", "6"], "Tab focus order skips disabled Play",
        str(focuses))
-    t6, _ = parse_state(b / "t6.txt")
+    t6, _ = parse_state(b / "edited.txt")
     ok(t6["game_ok"] == "0" and t6["build_enabled"] == "0",
        "backspace invalidates game path", str(t6))
     t7, _ = parse_state(b / "t7.txt")
@@ -266,6 +309,153 @@ def main() -> int:
         c0, _ = parse_state(c / "c0.txt")
         ok(c0["game_ok"] == "0" and c0["play_enabled"] == "0",
            "no-args GUI initial state", str(c0))
+
+    # ---- run F: --detect against fixture trees ---------------------------
+    fx = work / "find fixtures"
+    good = make_detect_game(fx / "Games" / "SimEarth")
+    low = make_detect_game(fx / "docs" / "emulators" / "dos" / "roms" / "simearth",
+                           lower=True)
+    cut = make_detect_game(fx / "Games" / "cut", truncate={"MAP.OVL": 100})
+    empty = make_detect_game(fx / "Games" / "empty", truncate={"SHARED.DAT": 0})
+    part = make_detect_game(fx / "Games" / "part", omit="GR.OVL")
+    notmz = make_detect_game(fx / "Games" / "notmz", exe_magic=b"XX")
+    deep = make_detect_game(fx / "a" / "b" / "c" / "d")
+    # False positives: a matching name, one shared file name, a folder
+    # called SIMEARTH.EXE.
+    (fx / "SimEarth manual").mkdir()
+    (fx / "SimEarth manual" / "readme.txt").write_text("not the game")
+    (fx / "other game").mkdir()
+    (fx / "other game" / "MAP.OVL").write_bytes(b"x" * 30000)
+    (fx / "dirs" / "SIMEARTH.EXE").mkdir(parents=True)
+    before = tree_state(fx)
+
+    def run_detect(roots: list[Path] | None, extra: dict[str, str] | None = None,
+                   cli: str = "--detect"):
+        env = dict(base_env)
+        if roots is not None:
+            env["LOVELOCK_DETECT_ROOTS"] = os.pathsep.join(map(str, roots))
+        env.update(extra or {})
+        p = subprocess.run([str(exe), cli], env=env, cwd=str(work), timeout=30,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        text = p.stdout.decode("utf-8", "replace")
+        return p.returncode, text, *parse_detect(text)
+
+    rc, out, found, summ = run_detect([fx])
+    by_path = {Path(c["path"]): c for c in found}
+    ok(rc == 0 and summ.get("ready") == "2" and summ.get("stopped") == "none",
+       "detect summary", out)
+    ok({Path(c["path"]) for c in found[:2]} == {good, low} and
+       all(c["status"] == "ready" and c["files"] == "10/10" for c in found[:2]),
+       "ready folders (uppercase, nested lowercase) rank first", out)
+    ok([c["status"] for c in found] == ["ready"] * 2 + ["suspect"] * 2 +
+       ["incomplete"] * 2, "suspect then incomplete folders follow", out)
+    ok(set(by_path) == {good, low, cut, empty, part, notmz},
+       "false positives and too-deep folders not listed", out)
+    ok("Looks truncated: MAP.OVL (100 bytes)" in by_path[cut]["why"],
+       "truncated file explained", out)
+    ok(by_path[empty]["files"] == "9/10" and
+       "Looks truncated: SHARED.DAT (0 bytes)" in by_path[empty]["why"],
+       "empty file explained", out)
+    ok("Missing: GR.OVL." in by_path[part]["why"], "missing file explained", out)
+    ok(by_path[notmz]["status"] == "suspect" and
+       "not a DOS MZ" in by_path[notmz]["why"],
+       "bootstrap validation decides what is ready", out)
+    ok("Nothing was selected" in out, "detect selects nothing", out)
+    ok(tree_state(fx) == before, "search leaves folders untouched")
+
+    rc, out, found, summ = run_detect(None)
+    ok(rc in (0, 1) and int(summ["ms"]) < 10000, "built-in locations are bounded", out)
+    home = work / "home"
+    homed = make_detect_game(home / "Downloads" / "SimEarth (1990)", lower=True)
+    rc, out, found, _ = run_detect(None, {"HOME": str(home), "USERPROFILE": str(home)})
+    ok(any(Path(c["path"]) == homed and c["status"] == "ready" for c in found),
+       "built-in Downloads location searched", out)
+    rc, out, found, _ = run_detect(None, {"SIMEARTH_DIR": str(deep)})
+    ok(any(Path(c["path"]) == deep and "SIMEARTH_DIR" in c["why"] for c in found),
+       "SIMEARTH_DIR hint searched", out)
+    rc, out, found, _ = run_detect(None, cli=f"--detect={fx / 'a' / 'b'}")
+    ok(rc == 0 and [Path(c["path"]) for c in found] == [deep],
+       "--detect=<folder> searches only that folder", out)
+    rc, out, _, _ = run_detect(None, cli=f"--detect={fx / 'nope'}")
+    ok(rc == 2 and "does not exist" in out, "--detect=<missing folder>", out)
+
+    nothing = work / "nothing here"
+    nothing.mkdir()
+    rc, out, found, summ = run_detect([nothing])
+    ok(rc == 1 and not found and "No SimEarth folder was found" in out and
+       "Browse" in out, "no result points to Browse", out)
+    for spec, stop in (("ms=0", "time"), ("folders=1", "folders"),
+                       ("entries=3", "entries")):
+        rc, out, found, summ = run_detect([fx], {"LOVELOCK_DETECT_LIMITS": spec})
+        ok(rc == 1 and not found and summ["stopped"] == stop,
+           f"search stops at its {stop} limit", out)
+
+    # ---- run G: Find panel and folder drop -------------------------------
+    g = work / "run g"
+    g.mkdir()
+    env_g = xdg_env(work / "cfg g", work / "data g")
+    env_g["LOVELOCK_DETECT_ROOTS"] = str(fx)
+    archive = work / "simearth.zip"
+    archive.write_bytes(b"PK")
+    script = ";".join([
+        "click:456:78", "wait-idle", f"dump-state:{g / 'found.txt'}",
+        f"snap:{g / 'found.bmp'}",
+        "key:enter", "click:100:362", f"dump-state:{g / 'unconfirmed.txt'}",
+        "key:down", f"dump-state:{g / 'selected.txt'}",
+        f"snap:{g / 'selected.bmp'}",
+        "key:escape", f"dump-state:{g / 'closed.txt'}",
+        "click:456:78", "wait-idle", "click:100:136", "click:100:362",
+        f"dump-state:{g / 'used.txt'}",
+        f"drop:{archive}", f"dump-state:{g / 'archive.txt'}",
+        f"drop:{good}", f"dump-state:{g / 'dropped.txt'}",
+        f"drop:{low / 'simearth.exe'}", f"dump-state:{g / 'dropexe.txt'}",
+        f"drop:{fx / 'a' / 'b'}", "wait-idle",
+        f"dump-state:{g / 'dropparent.txt'}",
+        "quit",
+    ])
+    rc, out = run_gui("g", script, env_g)
+    ok(rc == 0, "run G exit", out[-1000:])
+    st = {p.stem: parse_state(p)[0] for p in g.glob("*.txt")}
+    ok(st["found"]["find_open"] == "1" and st["found"]["find_count"] == "6",
+       "Find lists candidates", str(st["found"]))
+    for name in ("found", "unconfirmed", "selected", "closed"):
+        ok(st[name]["game"] == "", f"no folder chosen without confirmation ({name})",
+           str(st[name]))
+    ok(st["found"]["find_selected"] == "-1" and st["found"]["use_enabled"] == "0" and
+       st["selected"]["find_selected"] == "0" and st["selected"]["use_enabled"] == "1",
+       "Use needs a selection first", str(st["selected"]))
+    second = Path(st["found"]["find_1"].split("|", 2)[2])
+    ok(Path(st["used"]["game"]) == second and st["used"]["game_ok"] == "1" and
+       st["used"]["find_open"] == "0", "Use this folder fills the field",
+       str(st["used"]))
+    ok("extract it first" in st["archive"]["notice"] and
+       st["archive"]["game"] == st["used"]["game"], "dropped archive refused",
+       str(st["archive"]))
+    ok(Path(st["dropped"]["game"]) == good and st["dropped"]["game_ok"] == "1",
+       "dropped folder used", str(st["dropped"]))
+    ok(Path(st["dropexe"]["game"]) == low and st["dropexe"]["game_ok"] == "1",
+       "dropped SIMEARTH.EXE uses its folder", str(st["dropexe"]))
+    ok(st["dropparent"]["find_open"] == "1" and
+       st["dropparent"]["game"] == st["dropexe"]["game"] and
+       st["dropparent"]["find_count"] == "1",
+       "dropped outer folder offers the inner one", str(st["dropparent"]))
+    ok((g / "found.bmp").read_bytes() != (g / "selected.bmp").read_bytes(),
+       "panel shows the selection")
+
+    env_n = xdg_env(work / "cfg n", work / "data n")
+    env_n["LOVELOCK_DETECT_ROOTS"] = str(nothing)
+    script = ";".join([
+        "click:456:78", "wait-idle", f"dump-state:{g / 'none.txt'}",
+        f"snap:{g / 'none.bmp'}",
+        f"pick:{good}", "key:enter", f"dump-state:{g / 'picked.txt'}", "quit",
+    ])
+    rc, out = run_gui("n", script, env_n)
+    none, picked = (parse_state(g / f"{n}.txt")[0] for n in ("none", "picked"))
+    ok(rc == 0 and none["find_count"] == "0" and none["focus"] == "11",
+       "no result focuses Browse", str(none))
+    ok(Path(picked["game"]) == good and picked["find_open"] == "0",
+       "no result falls back to the folder picker", str(picked))
+    ok(tree_state(fx) == before, "Find and drop leave folders untouched")
 
     # ---- runs D/E: full build + play with a real game copy and payload ---
     if args.game_dir:
