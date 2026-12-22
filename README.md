@@ -62,7 +62,7 @@ remapping (`--keymap FILE`/`SIMEARTH_KEYMAP`/prefs `keymap`), and a separate
 host prefs file plus forwarded `--volume`/`--mute`/`--save-backups`
 preferences (default behavior remains the authentic 2x/1x windowed path; see
 [docs/QOL.md](docs/QOL.md)).  An in-game F9 **settings overlay**
-([docs/OVERLAY.md](docs/OVERLAY.md)) exposes every configurable host option,
+([docs/OVERLAY.md](docs/OVERLAY.md)) shows every host option in described tabs,
 persists changes to host prefs while marking CLI/env-locked rows, applies
 hot-swappable settings live, and confirms before a clean self-relaunch
 Restart game for restart-required options.  An opt-in, default-off extension/hook layer
@@ -340,6 +340,7 @@ py -3.14 tools\check_docs.py                # game-free docs drift checks (+ --s
 py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
+py -3.14 tools\settings_golden_test.py              # option help/messages/precedence vs recorded baseline (headless)
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
 py -3.14 tools\screenshot_test.py                   # F12 PNG/BMP files, names, clipboard fallback (headless)
 py -3.14 tools\host_title_test.py --exe build\Lovelock.exe # window title + icon (headless)
@@ -530,6 +531,7 @@ Lovelock/
     builder_gui_test.py    headless graphical builder UI/build/Play checks (game-free + real game staged)
     smoke_test.py          scripted headless boot/snapshot smoke test
     host_options_test.py   host CLI/prefs/env/keymap checks (+ --window real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace)
+    settings_golden_test.py recorded option help/messages/exit codes/precedence
     host_ui_test.py        F9 settings overlay/prefs/restart headless C selftest + boot checks (docs/OVERLAY.md)
     host_tests/            game-free C tests for overlay widgets/pages (run by host_ui_test.py)
     screenshot_test.py     PNG encoder/screenshot C selftest + headless boot checks

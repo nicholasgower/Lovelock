@@ -93,7 +93,7 @@ file layers consume the final values after merge.  `--keymap` > non-empty
 unset, while an explicitly given empty `--keymap` value fails.  `--sound` >
 non-empty `SIMEARTH_SOUND` > prefs `sound` > `auto`; invalid values fail with
 exit 2 before booting.  The F9 overlay shows the merged source per row
-(`[CLI]`/`[ENV]` locked, prefs/default editable) and persists edits to the
+(`[CLI]`/`[ENV]` locked, `[saved]` and defaults editable) and persists edits to the
 host prefs file using the same precedence on the next launch or restart.
 
 ## Host prefs file
@@ -393,7 +393,6 @@ message pump runs there.  It does nothing while the F9 overlay is open.
   `SIMEARTH_SCREENSHOT_FORMAT=bmp` or prefs `screenshot_format = bmp` selects
   24-bit BMP.  Precedence is CLI > environment > prefs > default.  An empty
   environment value counts as unset; an invalid value exits 2 before booting.
-  The option has no F9 overlay row yet.
 - **Clipboard:** Ctrl+F12 works in every Windows build, SDL2 included
   (`CF_DIB`).  SDL2 has no image clipboard on other platforms, so there it
   prints a message and leaves the clipboard unchanged.
@@ -670,12 +669,15 @@ and Alt+Enter/F11/F12 still swallowed with a keymap loaded), plus `--enhance`
 real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
+`tools/settings_golden_test.py` compares every option's help, messages, exit
+codes and precedence with a recorded baseline (412 cases).
+
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 3,001 game-free C checks
-(settings page, widgets, page registry and rendering at 11 client sizes) plus
-24 boot cases (27 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 5,426 game-free C checks
+(settings table and page, widgets, page registry and rendering at 11 client sizes) plus
+25 boot cases (28 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
-persistence, CLI lock, restart-required rows, text edit, restart cancel,
+persistence, CLI lock, restart-required rows, text edit, reset all, restart cancel,
 confirmed self-relaunch with `--data-dir`/logs/work/child prefs, and the
 composed window contents at 1x-3x and fullscreen sizes).  Real-window
 drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
