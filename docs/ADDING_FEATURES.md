@@ -263,7 +263,11 @@ states in `tools/runtime_selftest.c` and `tools/enhancements_test.py`.
 
 ## 5. New source files
 
-A new `.c` file has to be added to every build:
+Put a new host module in `src/recomp/host/`.  Every `.c` file there is built
+automatically by CMake, `build.ps1` and the player build.  Its file name must not
+match any other source file, because `build.ps1` puts all objects in one folder.
+
+A new `.c` file anywhere else has to be added to every build:
 
 - `CMakeLists.txt` (`RUNTIME_SOURCES`)
 - `scripts/build.ps1` (`$srcs`)

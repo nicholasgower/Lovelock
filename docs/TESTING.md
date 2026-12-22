@@ -41,6 +41,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\crash_report_test.py
 py -3.14 tools\host_options_test.py
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe
+py -3.14 tools\screenshot_test.py
 py -3.14 tools\enhancements_test.py
 py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
@@ -88,8 +89,9 @@ Latest results:
 | Error/config tests (`tools/error_config_test.py`) | 72 cases pass: config variants, host `[CFG]` token/size rejection, bad CLI/game dirs, missing/truncated EXE/OVL/DAT/NDX/WIN, read-only game-dir save isolation and guest-initiated delete isolation; original game dir hash unchanged |
 | Save backup tests (`tools/save_backup_test.py`) | 7 cases pass: fresh create has no backup; Save As OVERWRITE Yes backs up exact sentinel bytes to sortable/collision-safe `work/backups/alt_<timestamp>-<seq>.pla` while guest save stays 40,987 bytes; Load/read-only leaves save unchanged with no backup; `SIMEARTH_SAVE_BACKUPS=0` disables; `SIMEARTH_BACKUP_DIR` override works; unwritable backup dir warns but guest save completes; isolated + original game dirs unchanged |
 | Host file dialog adapter (`tools/file_dialog_test.py`) | 13 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to chosen path, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal, and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
-| Host options (`tools/host_options_test.py`) | 53/53 headless CLI/prefs/env/keymap cases + 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
+| Host options (`tools/host_options_test.py`) | 57/57 headless CLI/prefs/env/keymap/screenshot-format cases; before the PNG change, 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Host UI overlay (`tools/host_ui_test.py`, issue #4) | `host_ui selftest: OK (343 checks)` (game-free inventory/classes, source locks, comment-preserving prefs writer, headless 640x350/320x200 rendering, hot/restart-required commits, text edit, mouse/keyboard/restart decision) + 12 headless boot cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds (help, unchanged default, new `substitute_resources`/`exe` prefs keys/errors, F9 open/close, hot persistence+live apply, CLI lock, restart-required rows, text edit, restart cancel, confirmed `--data-dir` self-relaunch with parent exit 0/child prefs/logs/work); real-window checklist in `docs/OVERLAY.md` |
+| Screenshots (`tools/screenshot_test.py`) | 8/8 cases on MSVC Win32 GDI and MSYS2 SDL2 builds and on the Zig player build: 127 C checks; every PNG decoded with the Python stdlib (CRC, Adler-32, size) and equal to the `video_snapshot()` BMP in 10 display modes; names, same-second collisions, read-only directory, provider stub, real `CF_DIB` on a private window station; headless boots at 640x350 and 960x540, with the F9 overlay open, and in BMP format with the fallback messages.  `--selftest-only` is game-free and runs in hosted CI |
 | Docs drift (`tools/check_docs.py`) | game-free: `docs/STATUS.md` numbers and documented versions match their sources, Markdown links resolve, guest functions named in host code are catalogued; `--selftest` negative cases pass |
 | Conformance (`tools/conformance.py`, headless dosbox-automation 0.85.1) | all 5 scenarios captured via SDL-dummy REST API, recomp logs `issues=none`; scanline-aligned static chrome 99.85-99.95% (raw exact 97.59-98.33%; the aligned gate tolerates a +/-1-row Staging font/text baseline), gated at `--min-chrome` 98%; whole-frame exact ~71.4-97.9% (randomized map excluded) |
 | Repo audit | `CLEAN -- nothing tracked but our own work` |
@@ -1066,7 +1068,7 @@ Notes and limits from this Linux/WSLg follow-up:
 `tools/host_options_test.py` verifies the host CLI/prefs layer described in
 `docs/QOL.md` without changing guest code or `SIMEARTH.CFG`:
 
-- Headless/CLI (53 cases, no desktop needed): `--help`/`-h` and
+- Headless/CLI (57 cases, no desktop needed): `--help`/`-h` and
   `--version`/`-V` exit 0 without game files or booting; invalid
   `--scale`/`--volume`/`--keymap`/unknown/missing values and malformed host
   prefs exit 2 with a clear message before boot; existing
@@ -1127,7 +1129,7 @@ this intermediate worktree).  A full parallel `playtest.py` run in
 this worktree showed a pre-existing `options_toggles` checkbox-arrow failure
 (reproduced with the unmodified baseline `build/` executable) and two
 load-flaky scenarios that passed on rerun.  Limits: prefs file is read-only (no
-auto-save of window geometry/last dir), F12 writes BMP only (no PNG),
+auto-save of window geometry/last dir), F12 wrote BMP only at that date,
 mute-on-focus-loss is opt-in via `--enhance mute-focus` (default behavior
 unchanged); the Linux WSLg follow-up section above later re-ran the
 interactive window checks including the new host/prefs/keymap/enhancement

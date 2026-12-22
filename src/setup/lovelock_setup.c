@@ -451,6 +451,11 @@ static int is_gen_c(const char *name)
     return str_istarts(name, "recomp_") && str_iends(name, ".c");
 }
 
+static int is_c_file(const char *name)
+{
+    return str_iends(name, ".c");
+}
+
 static int is_any_file(const char *name)
 {
     (void)name;
@@ -1213,6 +1218,16 @@ static int prepare(const Options *o, const char *install_dir)
         say("error: the lifter did not produce generated C files.\n");
         return 1;
     }
+    /* Host feature modules are globbed, like the CMake and build.ps1 builds. */
+    char host_dir[PATHBUF];
+    static char host_names[MAX_FILES][256];  /* keep the GUI worker stack small */
+    if (path_join(host_dir, sizeof host_dir, src_root, "recomp/host") != 0) return 1;
+    int host_n = collect_files(host_dir, is_c_file, host_names, MAX_FILES);
+    if (host_n < 1 || host_n >= MAX_FILES || gen_n >= MAX_FILES ||
+        host_n + gen_n + 64 > MAX_ARGS) {
+        say("error: unexpected number of Lovelock source files.\n");
+        return 1;
+    }
 
     char temp_bin[PATHBUF];
     if (snprintf(temp_bin, sizeof temp_bin, "%s.tmp%s", binary,
@@ -1279,6 +1294,12 @@ static int prepare(const Options *o, const char *install_dir)
     zargv[za++] = src_file_dialog;
     zargv[za++] = src_crash;
     zargv[za++] = src_host_ui;
+    for (int i = 0; i < host_n; i++) {
+        char *p = (char *)malloc(PATHBUF);
+        if (!p) return 1;
+        if (path_join(p, PATHBUF, host_dir, host_names[i]) != 0) return 1;
+        zargv[za++] = p;
+    }
     for (int i = 0; i < gen_n; i++) {
         char *p = (char *)malloc(PATHBUF);
         if (!p) return 1;

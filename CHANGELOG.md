@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **PNG screenshots (`docs/QOL.md`, #44):** F12 now saves the guest frame to a
+  new `work/screenshot_<date>_<time>.png` and never overwrites a file.
+  Ctrl+F12 copies the last screenshot to the clipboard on Windows, and
+  Shift+F12 shows it in its folder.  `--screenshot-format bmp`,
+  `SIMEARTH_SCREENSHOT_FORMAT` or prefs `screenshot_format` keeps BMP files,
+  which now use the timestamped names too.  Scripted BMP snapshots and the
+  game's PCX snapshots are unchanged.
+
 ## 0.6.0 — 2026-12-22
 
 Minor release after 0.5.0: a graphical builder menu, a resizable game

@@ -152,10 +152,14 @@ link here from other documents.
   EGA limits.  Headless default remains 640x350; covered by the `virtual_*`
   playtests and both C selftests.  Real interactive resize/fullscreen has not
   been tested (`docs/QOL.md`).
-- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 53/53
-  headless + 58/58 `--window` on both builds; `tools/host_ui_test.py`
+- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 57/57
+  headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
   343 game-free C checks + 12 headless boot cases per build for the F9 settings
   overlay and confirmed self-relaunch Restart game (`docs/OVERLAY.md`).
+- **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
+  Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
+  `tools/screenshot_test.py` passes 127 game-free C checks and 8 cases on both
+  builds.  The hotkeys have not been tried in a real window yet.
 - **Audio:** Sound Mode I internal PC speaker is synthesized (winmm on Windows,
   SDL2 callback on non-Windows SDL2 builds, silent stub without SDL2) with
   ultrasonic PIT frequencies rendered as silence (no clamped 16 kHz rest
@@ -214,14 +218,14 @@ link here from other documents.
   `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),
   `audio_test.py` (19 live + 88 offline), `mode_test.py`,
   `run_video_selftest.py` (233 checks), `test_lift_tables.py`,
-  `enhancements_test.py` (17 cases), `check_symbols.py` (after lift;
+  `enhancements_test.py` (17 cases), `screenshot_test.py` (8 cases), `check_symbols.py` (after lift;
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
   `run_runtime_selftest.py` (947 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
-  (53 headless + 58 with `--window` on both builds, including real-window
+  (57 headless + 58 with `--window` on both builds, including real-window
   keymap/remap, mute-focus and guest-trace), `conformance.py` (5 headless
   dosbox-automation 0.85.1 scenarios, issues none, scanline-aligned static
   chrome 99.85-99.95% / raw exact 97.59-98.33% vs 98% gate),

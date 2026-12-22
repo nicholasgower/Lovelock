@@ -176,7 +176,8 @@ It is only read when set, drives the real `HostUi` state machine through
 `platform_ui_poll` even with `SIMEARTH_HEADLESS=1`, and is cleared before a
 restart so it does not replay in the child.  Key names: `UP`, `DOWN`, `LEFT`,
 `RIGHT`, `ENTER`/`RETURN`, `ESC`/`ESCAPE`, `BACKSPACE`/`BS`, `DELETE`/`DEL`,
-`TAB`, `SPACE`, `HOME`, `END`, `F9`.
+`TAB`, `SPACE`, `HOME`, `END`, `F9`.  `ms:shot:save`, `ms:shot:copy` and
+`ms:shot:reveal` run the F12, Ctrl+F12 and Shift+F12 screenshot actions.
 
 Run:
 

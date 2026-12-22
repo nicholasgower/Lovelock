@@ -49,6 +49,8 @@ overlay use (default) nothing is drawn or logged.
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
                         guest-trace, mute-focus, or none; env SIMEARTH_ENHANCE
 --no-enhance            disable all enhancements (overrides env/prefs)
+--screenshot-format png|bmp
+                        F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
@@ -69,7 +71,7 @@ error and exit code 2 **before** booting or touching the guest.  Existing
 2. existing environment variable (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`,
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
-   `SIMEARTH_KEYMAP`)
+   `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`)
 3. host prefs file
 4. built-in default
 
@@ -122,6 +124,7 @@ save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
+screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
 keymap = C:\path\to\keys.map     # optional host key remap file
@@ -367,16 +370,47 @@ with `mute-focus` enabled, `[ENH] mute-focus focus=lost|gained ...`.
 
 ## F12 host screenshot
 
-F12 is a host-only hotkey (the guest's INT 09 hotkey table uses arrows/
-Home/End/PgUp/PgDn/Insert/Delete/space/F1/letters and does not use F11/F12;
-Win32 F11/F12 are swallowed before guest translation, and SDL never mapped
-them).  Pressing F12 writes the current guest framebuffer via the existing
-`video_snapshot()` BMP writer to the next free `work/screenshot_NNN.bmp`
-(001..999, fallback `work/screenshot.bmp`) without opening the game's File ->
-Snapshot dialog or changing the guest video state.  It works during modal
-guest loops because the host message pump runs there.  Headless runs have no
-window/hotkey; `SIMEARTH_SNAP_MS`/`SIMEARTH_SNAP_SCRIPT` remain for automation.
-PNG output is not implemented (the existing snapshot API is BMP).
+| Key | Action |
+|---|---|
+| F12 | save a new screenshot under `work/` |
+| Ctrl+F12 | copy the last screenshot to the clipboard |
+| Shift+F12 | show the last screenshot in its folder |
+
+These keys are host-only and are never sent to the guest, whose INT 09 hotkey
+table does not use F11/F12.  F12 works during modal guest loops because the host
+message pump runs there.  It does nothing while the F9 overlay is open.
+
+- **Picture:** the guest frame from `video_render_rgb()`, the same source as
+  `video_snapshot()`.  It has the guest canvas size (640x350 by default, larger
+  when the window or fullscreen enlarges the canvas) and never contains the F9
+  overlay or window scaling.
+- **Name:** `work/screenshot_YYYYMMDD_HHMMSS.png` in local time.  Another
+  screenshot in the same second gets `_02`, `_03` and so on.  Files are created
+  exclusively, so an existing file is never overwritten.  With `--data-dir`,
+  `work/` is under the data directory.
+- **Format:** PNG by default.  `--screenshot-format bmp`,
+  `SIMEARTH_SCREENSHOT_FORMAT=bmp` or prefs `screenshot_format = bmp` selects
+  24-bit BMP.  Precedence is CLI > environment > prefs > default.  An empty
+  environment value counts as unset; an invalid value exits 2 before booting.
+  The option has no F9 overlay row yet.
+- **Clipboard:** Ctrl+F12 works in every Windows build, SDL2 included
+  (`CF_DIB`).  SDL2 has no image clipboard on other platforms, so there it
+  prints a message and leaves the clipboard unchanged.
+- **Folder:** Shift+F12 selects the file in File Explorer, or opens the folder
+  with `xdg-open` on Linux.
+- **Messages:** results are printed as `[HOST] screenshot ...`.  Failures, such
+  as an unwritable folder, also go to `logs/lovelock.log` when a data directory
+  is set.
+
+The game's own File -> Snapshot PCX output and the scripted
+`SIMEARTH_SNAP_MS`/`SIMEARTH_SNAP_SCRIPT` BMP files are separate and unchanged.
+Headless runs have no hotkeys and never touch the clipboard or desktop; tests use
+`SIMEARTH_UI_SCRIPT="ms:shot:save|copy|reveal"`.
+
+The code is `src/recomp/host/screenshot.c` and the reusable encoder
+`src/recomp/host/png_write.c`.  `tools/screenshot_test.py` covers both.  The
+hotkeys, a paste into another program and the folder window need a manual
+check on a real desktop.
 
 ## Mouse-wheel scrolling in Help windows
 

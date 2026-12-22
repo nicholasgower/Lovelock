@@ -55,7 +55,7 @@ desktop workspace grows and the cyan header stretches across the full top
 width (with EGA-plane limits falling back to a higher physical scale); live
 resizes migrate the existing framebuffer and font/UI cache.  Host-only QOL
 options add `--scale auto|1|2|3|fit`,
-`--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen toggling, F12 host BMP
+`--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen toggling, F12 host PNG
 screenshots under `work/`, focus-loss input release, layout-aware
 Win32/SDL2 keyboard text + physical scan translation, optional host key
 remapping (`--keymap FILE`/`SIMEARTH_KEYMAP`/prefs `keymap`), and a separate
@@ -271,8 +271,10 @@ Headless clean exits write `work/exit.bmp`.
   scripted AX words bypass the map.  Format and examples are in
   [docs/QOL.md](docs/QOL.md).
 - **Host-only shortcuts (never sent to the guest):** **Alt+Enter** or **F11**
-  toggles borderless/desktop fullscreen; **F12** writes a host BMP screenshot
-  to `work/screenshot_NNN.bmp` using the existing framebuffer snapshot path.
+  toggles borderless/desktop fullscreen; **F12** saves the
+  guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
+  the last screenshot to the clipboard (Windows) and **Shift+F12** shows it in
+  its folder.  `--screenshot-format bmp` keeps BMP files.
   The guest hotkey table uses F1/arrows/space/letters (not F11/F12), and the
   game's own File -> Snapshot PCX menu is unchanged.
 - **Extra speeds:** the Speed menu lists options fastest-first and adds two
@@ -312,6 +314,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_VIRTUAL_RES` | test override forcing the guest virtual UI canvas `WxH` on video mode set (modes 10h/12h; headless default stays native 640x350) |
 | `SIMEARTH_VIRTUAL_SCRIPT` | test-only timed virtual-canvas resizes `ms:WxH;...` applied at guest poll points (headless stand-in for live window resizing) |
 | `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `Lovelock/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
+| `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
@@ -337,6 +340,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
+py -3.14 tools\screenshot_test.py                   # F12 PNG/BMP files, names, clipboard fallback (headless)
 py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/prefs/env + off/on boot smoke
 py -3.14 tools\real_mouse_smoke.py                  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2 (5 scenarios)
@@ -522,6 +526,7 @@ Lovelock/
     smoke_test.py          scripted headless boot/snapshot smoke test
     host_options_test.py   host CLI/prefs/env/keymap checks (+ --window real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace)
     host_ui_test.py        F9 settings overlay/prefs/restart headless C selftest + boot checks (docs/OVERLAY.md)
+    screenshot_test.py     PNG encoder/screenshot C selftest + headless boot checks
     enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
     save_backup_test.py    automatic cwd .pla backup-before-overwrite checks
     playtest.py            parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
@@ -559,6 +564,7 @@ Lovelock/
     recomp/video.c         EGA planar framebuffer, registers, palette, BMP
     recomp/bios_font.h     embedded IBM VGA 8x8/8x14/8x16 ROM glyphs
     recomp/audio.c         speaker + OPL2/AY/SN76489 synth (winmm/SDL2/stub)
+    recomp/host/           host feature modules (built automatically): PNG encoder, screenshots
     recomp/gen/            generated lifted C + recomp_symbols.h/.c (gitignored; run the driver)
 ```
 
