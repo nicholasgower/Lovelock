@@ -111,6 +111,10 @@ jobs:
 
       - name: Save-format selftest
         run: python tools/save_format.py --selftest
+
+      - name: Save validator parity selftest (game-free)
+        run: python tools/save_atomic_test.py --selftest-only
+
       - name: Symbol metadata drift selftest
         run: python tools/check_symbols.py --selftest
 
