@@ -8,7 +8,7 @@
 #define ROW_H 10
 #define LABEL_COLS 10
 #define PANEL_COLS 30
-#define SWATCH_H 8
+#define ROW_H_MIN 8            /* in a view too low for the whole panel */
 
 /* ---- drawing ------------------------------------------------------------ */
 
@@ -21,10 +21,10 @@ static void draw_dot(HwCtx *c, const MapInspector *mi, int x, int y, int index)
 }
 
 static void draw_swatches(HwCtx *c, const MapInspector *mi, int x, int y, int w,
-                          const MapLegendRow *r)
+                          int h, const MapLegendRow *r)
 {
     for (int i = 0; i < r->count; i++, x += w) {
-        for (int dy = 0; dy < SWATCH_H; dy++) {
+        for (int dy = 0; dy < h; dy++) {
             for (int dx = 0; dx < w; dx++)
                 draw_dot(c, mi, x + dx, y + dy,
                          map_pattern_index(r->pattern[i], dx, dy));
@@ -50,6 +50,18 @@ static int hud_shows(const MapInspector *mi, const MapField *f)
            f->layer == GUEST_LAYER_TERRAIN;
 }
 
+/* The pointer in logical px: from the last pointer event, or worked out from
+ * the guest position when there was none since the view changed size. */
+static void pointer_pos(const MapInspector *mi, HwView v, int *x, int *y)
+{
+    *x = mi->vx;
+    *y = mi->vy;
+    if (mi->guest_w <= 0 || mi->guest_h <= 0 ||
+        (mi->view_known && mi->vw == v.w && mi->vh == v.h)) return;
+    *x = mi->px * v.w / mi->guest_w;
+    *y = mi->py * v.h / mi->guest_h;
+}
+
 static void render_pointer(const MapInspector *mi, HwCtx *c)
 {
     int cols = LABEL_COLS + (int)hw_text_cols(mi->layer), rows = 2;
@@ -60,11 +72,8 @@ static void render_pointer(const MapInspector *mi, HwCtx *c)
         rows++;
     }
     HwRect r = { 0, 0, cols * HW_FONT_W + 2 * PAD, rows * ROW_H + 2 * PAD - 2 };
-    int vx = mi->vx, vy = mi->vy;
-    if (!mi->view_known && mi->guest_w > 0 && mi->guest_h > 0) {
-        vx = mi->px * c->view.w / mi->guest_w;
-        vy = mi->py * c->view.h / mi->guest_h;
-    }
+    int vx, vy;
+    pointer_pos(mi, c->view, &vx, &vy);
     r.x = vx + 14;
     r.y = vy + 18;
     if (r.x + r.w > c->view.w) r.x = vx - 8 - r.w;
@@ -85,10 +94,14 @@ static void render_pointer(const MapInspector *mi, HwCtx *c)
                        mi->field[i].layer == mi->hit.layer);
 }
 
-static HwRect pinned_rect(const MapInspector *mi, HwView v)
+static HwRect pinned_rect(const MapInspector *mi, HwView v, int *row_h)
 {
-    HwRect r = { 0, 0, PANEL_COLS * HW_FONT_W + 2 * PAD,
-                 (2 + mi->fields + 1 + mi->legend.rows) * ROW_H + 2 * PAD + 6 };
+    int rows = 2 + mi->fields + mi->legend.rows, extra = 2 * PAD + 6;
+    *row_h = (v.h - 8 - extra) / rows;
+    if (*row_h > ROW_H) *row_h = ROW_H;
+    if (*row_h < ROW_H_MIN) *row_h = ROW_H_MIN;
+    HwRect r = { 0, 0, PANEL_COLS * HW_FONT_W + 2 * PAD, rows * *row_h + extra };
+    if (r.h > v.h) r.h = v.h;
     r.x = mi->left ? 4 : v.w - r.w - 4;
     r.y = v.h - r.h - 4;
     if (r.y < 0) r.y = 0;
@@ -97,18 +110,16 @@ static HwRect pinned_rect(const MapInspector *mi, HwView v)
 
 static void render_pinned(MapInspector *mi, HwCtx *c)
 {
-    HwRect r = pinned_rect(mi, c->view);
-    int vx = mi->vx, vy = mi->vy;
-    if (!mi->view_known && mi->guest_w > 0 && mi->guest_h > 0) {
-        vx = mi->px * c->view.w / mi->guest_w;
-        vy = mi->py * c->view.h / mi->guest_h;
-    }
+    int vx, vy, row_h;
+    HwRect r = pinned_rect(mi, c->view, &row_h);
+    pointer_pos(mi, c->view, &vx, &vy);
     /* Step aside when the pointer runs into the panel. */
     HwRect near_r = hw_rect_inset(r, -12, -12);
     if (hw_rect_contains(&near_r, vx, vy)) {
         mi->left = !mi->left;
-        r = pinned_rect(mi, c->view);
+        r = pinned_rect(mi, c->view, &row_h);
     }
+    int bottom = r.y + r.h - PAD;
 
     hw_panel(c, r);
     char cell[48];
@@ -116,21 +127,22 @@ static void render_pinned(MapInspector *mi, HwCtx *c)
              mi->hit.view == GUEST_VIEW_MAP ? "Map" : "Edit");
     int x = r.x + PAD, y = r.y + PAD;
     draw_field(c, x, y, "Cell", cell, PANEL_COLS, 0);
-    for (int i = 0; i < mi->fields; i++)
-        draw_field(c, x, y += ROW_H, mi->field[i].label, mi->field[i].value,
+    for (int i = 0; i < mi->fields && y + 2 * row_h <= bottom; i++)
+        draw_field(c, x, y += row_h, mi->field[i].label, mi->field[i].value,
                    PANEL_COLS, mi->field[i].layer == mi->hit.layer);
-    y += ROW_H + 4;
+    y += row_h + 4;
+    if (y + 2 + row_h > bottom) return;
     HwRect rule = { x, y - 2, r.w - 2 * PAD, 1 };
     hw_fill(c, rule, hw_color(c, HW_COL_PANEL_BORDER));
     y += 2;
     hw_text(c, x, y, HW_FONT_8, mi->legend.title, PANEL_COLS,
             hw_color(c, HW_COL_TITLE));
-    for (int i = 0; i < mi->legend.rows; i++) {
+    for (int i = 0; i < mi->legend.rows && y + 2 * row_h <= bottom; i++) {
         const MapLegendRow *row = &mi->legend.row[i];
         int w = row->count > 1 ? 6 : 16;
-        y += ROW_H;
-        draw_swatches(c, mi, x, y, w, row);
-        int iy = y + (ROW_H - 1 - row->icon_h) / 2;
+        y += row_h;
+        draw_swatches(c, mi, x, y, w, row_h - 2, row);
+        int iy = y + (row_h - 1 - row->icon_h) / 2;
         for (int i2 = 0; i2 < MAP_ICON_W * row->icon_h; i2++)
             draw_dot(c, mi, x + 4 + i2 % MAP_ICON_W, iy + i2 / MAP_ICON_W,
                      row->icon[i2]);
@@ -156,11 +168,13 @@ static void page_render(void *user, HwCtx *c)
 static int page_mouse(void *user, const HwMouse *m, HwView v)
 {
     MapInspector *mi = (MapInspector *)user;
-    (void)v;
-    if (!mi->view_known || m->x != mi->vx || m->y != mi->vy) {
+    if (!mi->view_known || m->x != mi->vx || m->y != mi->vy ||
+        v.w != mi->vw || v.h != mi->vh) {
         mi->view_known = 1;
         mi->vx = m->x;
         mi->vy = m->y;
+        mi->vw = v.w;
+        mi->vh = v.h;
         if (mi->have) host_pages_invalidate(mi->pages);
     }
     return HOST_UI_EVENT_IGNORED;

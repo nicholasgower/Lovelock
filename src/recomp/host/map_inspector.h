@@ -34,6 +34,7 @@ typedef struct MapInspector {
     int guest_w, guest_h;
     int view_known;             /* vx, vy came from a pointer event */
     int vx, vy;                 /* pointer in logical px */
+    int vw, vh;                 /* view size that vx, vy belong to */
     int left;                   /* pinned panel is in the left corner */
 } MapInspector;
 

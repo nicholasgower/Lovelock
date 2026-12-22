@@ -630,6 +630,38 @@ static void test_page(void)
     CHECK(!update(&mi, 620, 30) && mi.hit.layer == GUEST_LAYER_AIR_TEMP);
     w16(SYM(GRAPH_VIEW_INDEX_WORD), 0);
 
+    /* The longest legend fits a small window; a tiny one cuts it off. */
+    w16(SYM(GRAPH_VIEW_INDEX_WORD), GUEST_LAYER_EVENTS);
+    put_cell(53, 36, 0x0E00 | (4 << 5) | 14, 0xD4);     /* with a Pop row */
+    update(&mi, 620, 30);
+    CHECK(mi.fields == MAP_FIELDS_MAX && mi.legend.rows == 13);
+    static const int small[][2] = { { 480, 263 }, { 320, 200 }, { 200, 110 } };
+    for (int i = 0; i < 3; i++) {
+        host_pages_set_client(&pages, small[i][0], small[i][1]);
+        host_pages_update(&pages, &s);
+        CHECK(s.w == small[i][0] && opaque(&s, 0, 0, s.w, s.h) > 10000);
+        if (!i) {   /* text on the last legend row, and the border below it */
+            const uint32_t *row = &s.px[(263 - 4 - 5 - 6) * s.w];
+            int inks = 0;
+            int left = mi.left ? 4 : 480 - 4 - 250;
+            for (int x = left + 27; x < left + 240; x++) inks += row[x] != row[left + 240];
+            CHECK(inks > 5 && !opaque(&s, 0, 260, s.w, 263));
+        }
+    }
+
+    /* A resize moves the readout with the pointer before the next event. */
+    map_inspector_set_mode(&mi, MAP_INSPECTOR_POINTER);
+    host_pages_set_client(&pages, 640, 350);
+    host_pages_mouse(&pages, HW_MOUSE_MOVE, 300, 200, 0, 0);
+    update(&mi, 300, 200);
+    host_pages_set_client(&pages, 960, 525);
+    host_pages_update(&pages, &s);
+    CHECK(opaque(&s, 464, 318, 560, 340) > 1000 && !opaque(&s, 0, 0, 460, 525));
+    map_inspector_set_mode(&mi, MAP_INSPECTOR_PINNED);
+    host_pages_set_client(&pages, 640, 350);
+    w16(SYM(GRAPH_VIEW_INDEX_WORD), 0);
+    update(&mi, 300, 200);
+
     /* Time passes: keep.  Another scenario, name or an earlier age: drop. */
     w16(SYM(SCENARIO_TIME_AGE), 50);
     update(&mi, 620, 30);
