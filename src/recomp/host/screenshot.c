@@ -278,8 +278,9 @@ static int start_file_manager(const char *dir, const char *file, char *err,
         pid_t child = fork();
         if (child == 0) {
 #ifdef __APPLE__
-            if (file) execlp("open", "open", "-R", file, (char *)NULL);
-            else execlp("open", "open", dir, (char *)NULL);
+            /* -R only shows it in Finder; without it a folder named "x.app"
+             * would start as a program. */
+            execlp("open", "open", "-R", file ? file : dir, (char *)NULL);
 #else
             (void)file;
             execlp("xdg-open", "xdg-open", dir, (char *)NULL);
