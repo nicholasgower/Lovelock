@@ -49,7 +49,7 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
 - **Audio tab:** bars show live levels: left and right output on Volume (red
   after clipping), each synth on its own row, and how far the limiter is turning
   the sound down.  **Play test tone** plays one second of 440 Hz each time you
-  choose it.  It never plays when `SIMEARTH_UI_SCRIPT` is set.
+  choose it, or says why nothing would be heard.  It never plays when `SIMEARTH_UI_SCRIPT` is set.
 - **Keyboard (text edit):** printable ASCII is inserted at the caret; arrows,
   Home/End, Backspace and Delete edit; Enter validates/saves; Esc/F9 cancels
   the edit (keeps the previous value).  Selection and clipboard keys are in
@@ -59,7 +59,7 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   switch buttons; Enter/Space confirms the focused button; Esc/F9 cancels.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
   list when the window is too small to show every row; at 640x350 and above all
-  rows fit, and at 320x200 only the Audio tab scrolls.
+  rows fit.  At 320x200 a tab with more than 7 rows scrolls (today only Audio).
 - **Mouse (list):** left-click a row to select it; clicking the left third of
   an editable numeric/enum/bool row decreases/toggles, the middle activates/
   toggles/cycles, the right third increases/toggles; clicking a text row opens
@@ -407,11 +407,11 @@ every C test it finds:
 |------|--------|--------|
 | `tools/host_ui_test.c` | 338 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
 | `tools/host_tests/host_settings_test.c` | 1428 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
-| `tools/host_tests/settings_tabs_test.c` | 793 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
+| `tools/host_tests/settings_tabs_test.c` | 821 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
 | `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
-| `tools/host_tests/pages_test.c` | 118 | page stacking, input routing, modifiers, redraw caching |
+| `tools/host_tests/pages_test.c` | 119 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
-| `tools/host_tests/settings_render_test.c` | 3204 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 3264 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs

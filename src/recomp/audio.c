@@ -154,14 +154,6 @@ int audio_get_master_volume(void)
     return (int)(g_master_gain * 100.0f + 0.5f);
 }
 
-int audio_step_master_volume(int delta_percent)
-{
-    int v = clamp_int(audio_get_master_volume() +
-                      clamp_int(delta_percent, -100, 100), 0, 100);
-    audio_set_master_volume((float)v / 100.0f);
-    return v;
-}
-
 int audio_play_test_tone(void)
 {
     if (!g_audio_ready) return 0;
@@ -1391,7 +1383,8 @@ static double mix_ramp_next(MixRamp *r)
 }
 
 /* Peak limiter without look-ahead, so it adds no delay.  It turns down at once
- * when a peak passes the ceiling, holds for 20 ms and recovers over 0.2 s. */
+ * when a peak passes the ceiling, holds for 20 ms and then recovers with a
+ * time constant of 0.2 s (95% after 0.6 s). */
 #define MIX_LIMIT_CEILING 29204.0       /* -1 dBFS */
 #define MIX_LIMIT_HOLD    (AUDIO_SR / 50u)
 #define MIX_LIMIT_RELEASE (1.0 / (0.2 * AUDIO_SR))

@@ -635,7 +635,8 @@ test tone ------+
 - **Mono** sends the full mix to both sides and ignores balance.  Every synth is
   mono already, so it only makes a difference when balance is off centre.
 - **Limiter** keeps peaks at or below -1 dBFS (29,204).  It turns down at once,
-  holds for 20 ms and recovers over about 0.2 s.  It does not look ahead, so it
+  holds for 20 ms and then recovers with a time constant of 0.2 s, so it is about
+  95% back after 0.6 s.  It does not look ahead, so it
   adds no delay; the first peak of a sudden loud sound is flattened instead.
   Without it, a mix raised above full scale clips.
 - **Meters** (`audio_get_meters()`) report each source's peak, both output peaks,
@@ -643,8 +644,10 @@ test tone ------+
   them after each block; reading them cannot delay audio.
 - **Test tone** (`audio_play_test_tone()`) adds a one-second 440 Hz tone to the
   mix, so it follows master volume, mute, limiter and balance.
-- **Shortcuts** can use `audio_step_master_volume()` and
-  `audio_set_master_mute()`.  No keys are assigned yet.
+- **Shortcuts** must change volume and mute with `host_ui_step_setting()`
+  (`src/recomp/host_ui.h`), which does what Left and Right do on the F9 row: it
+  saves and applies the value and respects command line and environment locks.
+  No keys are assigned yet.
 
 ### What can be separated
 
@@ -663,8 +666,8 @@ mono, a stereo version would hand hooks the same samples twice, so the interface
 was not changed.  Two details follow:
 
 - The limiter runs before the hook, so a hook can exceed its ceiling.
-- After a mute, the hook sees `muted = 1` at once while the block may still be
-  fading out.
+- `muted` and `gain` are the new settings, not the current point of the 10 ms
+  fade.  Right after a change the hook sees them while the block is still fading.
 
 If a stereo source is ever added, give stereo hooks a new event instead of
 changing this one.

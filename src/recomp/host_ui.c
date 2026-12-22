@@ -125,6 +125,8 @@ static void ui_set_tab(HostUi *ui, int tab, int focus_strip)
     ui->hover_row = -1;
     ui->list.scroll.offset = 0;
     ui->list.scroll.dragging = 0;
+    memset(&ui->meters, 0, sizeof ui->meters);
+    ui->meters_live = ui->clip_hold = 0;
     ui_clear_status(ui);
     ui_log(ui, "[UI] tab id=%s", host_tab_name(tab));
 }
@@ -318,10 +320,10 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     return 0;
 }
 
-static int ui_adjust_selected(HostUi *ui, int delta)
+static int ui_adjust(HostUi *ui, int row, int delta)
 {
-    if (ui->selected < 0 || ui->selected >= HOST_UI_SET_COUNT) return 0;
-    HostUiSettingId id = (HostUiSettingId)ui->selected;
+    if (row < 0 || row >= HOST_UI_SET_COUNT) return 0;
+    HostUiSettingId id = (HostUiSettingId)row;
     const HostSetting *desc = host_setting((int)id);
     if (!desc) return 0;
     if (host_ui_setting_locked(ui, id)) {
@@ -362,6 +364,20 @@ static int ui_adjust_selected(HostUi *ui, int delta)
     if (ui_commit_state(ui, id, &cand, &changed) == 0 && changed)
         return HOST_UI_EVENT_CHANGED | HOST_UI_EVENT_HANDLED;
     return HOST_UI_EVENT_HANDLED;
+}
+
+static int ui_adjust_selected(HostUi *ui, int delta)
+{
+    return ui_adjust(ui, ui->selected, delta);
+}
+
+int host_ui_step_setting(HostUi *ui, HostUiSettingId id, int steps)
+{
+    if (!ui || !ui->initialized || !steps) return HOST_UI_EVENT_IGNORED;
+    ui_clear_status(ui);
+    int r = ui_adjust(ui, (int)id, steps);
+    host_pages_invalidate(&ui->pages);      /* F9 may be showing the row */
+    return r;
 }
 
 static int ui_start_edit(HostUi *ui, int setting)
@@ -598,6 +614,16 @@ static int ui_close_overlay(HostUi *ui)
 
 static int ui_test_tone(HostUi *ui)
 {
+    int muted = ui->s[HOST_UI_SET_MUTE].i;
+    if (muted || ui->s[HOST_UI_SET_VOLUME].i == 0) {
+        ui_status(ui, 1, "%s", muted ?
+                  host_text("settings.status.tone_muted",
+                            "Sound is muted; turn Mute off to hear the tone") :
+                  host_text("settings.status.tone_volume",
+                            "Volume is 0; turn it up to hear the tone"));
+        ui_log(ui, "[UI] test_tone played=0 reason=%s", muted ? "mute" : "volume");
+        return HOST_UI_EVENT_HANDLED;
+    }
     int ok = ui->host.test_tone && ui->host.test_tone(ui->host.user);
     if (ok)
         ui_status(ui, 0, "%s", host_text("settings.status.tone",
@@ -1136,10 +1162,18 @@ static void ui_build_help(const HostUi *ui, int row, char *out, size_t outsz)
 void host_ui_update_meters(HostUi *ui)
 {
     AudioMeters m;
-    if (!host_ui_is_open(ui) || !ui->host.meters ||
-        ui->mode != HOST_UI_MODE_LIST || ui->tab != HOST_TAB_AUDIO) return;
+    if (!ui || !ui->initialized || !ui->host.meters) return;
+    if (!host_pages_is_top(&ui->pages, HOST_UI_PAGE_SETTINGS) ||
+        ui->mode != HOST_UI_MODE_LIST || ui->tab != HOST_TAB_AUDIO) {
+        ui->meters_live = 0;
+        return;
+    }
     memset(&m, 0, sizeof m);
     ui->host.meters(ui->host.user, &m);
+    if (!ui->meters_live) {     /* clipping while nobody looked is old news */
+        ui->meters_live = 1;
+        ui->meters.clipped = m.clipped;
+    }
     int hold = m.clipped != ui->meters.clipped ? 20 :
                ui->clip_hold ? ui->clip_hold - 1 : 0;
     if (hold == ui->clip_hold && !memcmp(&m, &ui->meters, sizeof m)) return;

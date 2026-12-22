@@ -373,11 +373,22 @@ static void test_audio_tab(void)
     CHECK(g_tone_calls == 2 && !g_ui.status_is_error);
     CHECK(logged("[UI] test_tone played=0") && logged("[UI] test_tone played=1"));
 
+    /* It does not claim to play when nothing would be heard. */
+    set(HOST_UI_SET_VOLUME, "0", HOST_UI_SRC_PREFS);
+    click(r);
+    CHECK(g_tone_calls == 2 && g_ui.status_is_error && strstr(g_ui.status, "Volume is 0"));
+    set(HOST_UI_SET_MUTE, "true", HOST_UI_SRC_PREFS);
+    click(r);
+    CHECK(g_tone_calls == 2 && g_ui.status_is_error && strstr(g_ui.status, "muted"));
+    set(HOST_UI_SET_VOLUME, "100", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_MUTE, "false", HOST_UI_SRC_PREFS);
+
     /* Meters redraw when they move, only on this tab, only while open. */
+    g_levels.clipped = 3;                   /* before the first look */
     host_ui_update_meters(&g_ui);
     memset(a, 0x40, N);
     host_ui_render_rgb(&g_ui, a, W, H);
-    CHECK(!g_ui.pages.dirty);
+    CHECK(!g_ui.pages.dirty && !g_ui.clip_hold);
     host_ui_update_meters(&g_ui);
     CHECK(!g_ui.pages.dirty);
     static int *const level[] = {
@@ -408,6 +419,29 @@ static void test_audio_tab(void)
     host_ui_render_rgb(&g_ui, b, W, H);
     CHECK(memcmp(a, b, N) != 0);
 
+    /* A page on top stops the redraws; what clipped meanwhile is not news. */
+    static const HostPageDef cover = { .id = "cover", .layer = HOST_PAGE_MODAL };
+    CHECK(host_pages_register(host_ui_pages(&g_ui), &cover, NULL) == 0);
+    host_pages_open(&g_ui.pages, "cover");
+    CHECK(!host_pages_is_top(&g_ui.pages, "settings"));
+    host_ui_render_rgb(&g_ui, b, W, H);
+    g_levels.left = 20000;
+    g_levels.clipped = 9;
+    host_ui_update_meters(&g_ui);
+    CHECK(!g_ui.pages.dirty);
+    host_pages_close(&g_ui.pages, "cover");
+    host_ui_update_meters(&g_ui);
+    CHECK(g_ui.meters.left == 20000 && !g_ui.clip_hold);
+    g_levels.clipped = 10;
+    host_ui_update_meters(&g_ui);
+    CHECK(g_ui.clip_hold > 0);
+    key(HOST_UI_KEY_F9);
+    g_levels.clipped = 11;
+    key(HOST_UI_KEY_F9);
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    host_ui_update_meters(&g_ui);
+    CHECK(!g_ui.clip_hold);
+
     key(HOST_UI_KEY_TAB);
     host_ui_render_rgb(&g_ui, b, W, H);
     g_levels.left = 1;
@@ -416,6 +450,40 @@ static void test_audio_tab(void)
     key(HOST_UI_KEY_F9);
     host_ui_update_meters(&g_ui);
     CHECK(!host_ui_is_open(&g_ui));
+}
+
+/* Shortcuts change settings the way F9 does, open or closed. */
+static void test_step_setting(void)
+{
+    char buf[32];
+    open_ui("# x\n", 640, 350);
+    key(HOST_UI_KEY_F9);
+    CHECK(host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -2) & HOST_UI_EVENT_CHANGED);
+    CHECK(host_apply_volume_call.i == 90 && strstr(get(), "volume = 90\n"));
+    CHECK(!strcmp(host_ui_setting_value_text(&g_ui, HOST_UI_SET_VOLUME, buf,
+                                             sizeof buf), "90"));
+    CHECK(!host_ui_is_open(&g_ui) && strstr(g_ui.status, "90"));
+    CHECK(host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, 50) & HOST_UI_EVENT_CHANGED);
+    CHECK(host_apply_volume_call.i == 100);
+    CHECK(!(host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, 1) & HOST_UI_EVENT_CHANGED));
+    CHECK(host_ui_step_setting(&g_ui, HOST_UI_SET_MUTE, 1) & HOST_UI_EVENT_CHANGED);
+    CHECK(host_apply_mute_call.i == 1);
+
+    /* An open page shows the new value and keeps its selection. */
+    key(HOST_UI_KEY_F9);
+    settings_goto(&g_ui, HOST_UI_SET_LIMITER);
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -1);
+    CHECK(g_ui.pages.dirty && g_ui.selected == HOST_UI_SET_LIMITER);
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(host_apply_volume_call.i == 90);  /* F9 goes on from there */
+
+    set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_CLI);
+    int calls = host_apply_volume_call.count;
+    CHECK(!(host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, 1) & HOST_UI_EVENT_CHANGED));
+    CHECK(g_ui.status_is_error && host_apply_volume_call.count == calls);
+    CHECK(strstr(get(), "volume = 90\n") != NULL);
+    CHECK(!(host_ui_step_setting(&g_ui, HOST_UI_SET_COUNT, 1) & HOST_UI_EVENT_CHANGED));
 }
 
 /* The restart prompt is unchanged and separate from the reset one. */
@@ -469,6 +537,7 @@ int main(void)
     test_reset_failures();
     test_clipboard_on_every_tab();
     test_audio_tab();
+    test_step_setting();
     test_restart();
     test_drawing();
     remove(PREFS);

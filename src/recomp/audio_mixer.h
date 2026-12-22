@@ -37,10 +37,8 @@ int  audio_get_mono(void);
 void audio_set_limiter(int on);         /* hold peaks at -1 dBFS */
 int  audio_get_limiter(void);
 
-/* Master volume in percent, for shortcuts.  Step returns the new volume.
- * Neither saves the setting. */
+/* Master volume in percent.  Shortcuts change it with host_ui_step_setting(). */
 int  audio_get_master_volume(void);
-int  audio_step_master_volume(int delta_percent);
 
 /* Play a 440 Hz tone for about a second through the master controls.  Returns
  * 0 if no audio device is open. */

@@ -86,6 +86,7 @@ typedef struct HostUi {
     char status[256];
     int status_is_error;
     AudioMeters meters;         /* as last drawn */
+    int meters_live;            /* meters were showing at the last update */
     int clip_hold;              /* updates left to show clipping */
     unsigned long status_seq;
 } HostUi;
@@ -106,6 +107,14 @@ const char *host_ui_setting_persist_text(const HostUi *ui, HostUiSettingId id,
 const char *host_ui_setting_value_text(const HostUi *ui, HostUiSettingId id,
                                        char *buf, size_t bufsz);
 
+/* Change a setting from outside the settings page, e.g. with a shortcut: move
+ * it by steps of its own size (a bool toggles, a choice cycles) exactly as
+ * Left/Right on its row would.  That saves and applies it, keeps F9 in step and
+ * refuses a setting fixed by CLI or env.  Works with the overlay closed.
+ * Returns HOST_UI_EVENT_*, with CHANGED if the value moved; ui->status holds
+ * the message, and is an error if ui->status_is_error. */
+int host_ui_step_setting(HostUi *ui, HostUiSettingId id, int steps);
+
 /* Registry shared by all overlays; other pages register here after
  * host_ui_init().  NULL before that. */
 HostPages *host_ui_pages(HostUi *ui);
@@ -123,7 +132,7 @@ int host_ui_mouse_move(HostUi *ui, int x, int y);
 int host_ui_mouse_button(HostUi *ui, int x, int y, int button, int down);
 int host_ui_mouse_wheel(HostUi *ui, int x, int y, int notches);
 /* Read the level meters and redraw if they moved.  Call about 20 times a
- * second; does nothing unless the Audio tab is showing. */
+ * second; does nothing unless the Audio tab is showing with no page on top. */
 void host_ui_update_meters(HostUi *ui);
 void host_ui_set_client_size(HostUi *ui, int w, int h);
 

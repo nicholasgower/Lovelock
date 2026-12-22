@@ -391,15 +391,14 @@ static void test_tone(void)
     g_audio_ready = 0;
 }
 
-static void test_volume_step_env(void)
+static void test_volume_env(void)
 {
     AudioMeters mt;
     audio_offline_reset();
-    CHECK(audio_step_master_volume(-5) == 95 && audio_get_master_volume() == 95);
-    CHECK(audio_step_master_volume(50) == 100);
-    CHECK(audio_step_master_volume(-2000000000) == 0);
-    for (int i = 1; i <= 100; i++)
-        CHECKF(audio_step_master_volume(1) == i, "volume step %d", i);
+    for (int i = 0; i <= 100; i++) {
+        audio_set_master_volume((float)i / 100.0f);
+        CHECKF(audio_get_master_volume() == i, "volume %d", i);
+    }
 
     set_env("SIMEARTH_GAIN_SPEAKER", "150"); set_env("SIMEARTH_GAIN_ADLIB", "900");
     set_env("SIMEARTH_GAIN_COVOX", "junk"); set_env("SIMEARTH_GAIN_TANDY", "-3");
@@ -444,7 +443,7 @@ int main(void)
     test_mute_exact();
     test_hook();
     test_tone();
-    test_volume_step_env();
+    test_volume_env();
     return ht_finish("mixer_offline");
 }
 
