@@ -128,6 +128,32 @@ int host_present_map(const HostPresentConfig *cfg, const HostPresentView *v,
     return 1;
 }
 
+/* First and past-the-last output px of game px a..a+n-1. */
+static void unmap_span(int a, int n, int frame, int out, int *start, int *len)
+{
+    int x0 = (int)(((long long)a * out + frame - 1) / frame);
+    int x1 = (int)(((long long)(a + n) * out + frame - 1) / frame);
+    if (x0 > out - 1) x0 = out - 1;
+    *start = x0;
+    *len = x1 > x0 ? x1 - x0 : 1;
+}
+
+int host_present_unmap(const HostPresentConfig *cfg, const HostPresentView *v,
+                       const HostPresentRect *game, HostPresentRect *client)
+{
+    HostPresentRect r;
+    memset(client, 0, sizeof *client);
+    if (game->x < 0 || game->y < 0 || game->w < 1 || game->h < 1 ||
+        game->w > v->frame_w - game->x || game->h > v->frame_h - game->y ||
+        !host_present_rect(cfg, v, &r))
+        return 0;
+    unmap_span(game->x, game->w, v->frame_w, r.w, &client->x, &client->w);
+    unmap_span(game->y, game->h, v->frame_h, r.h, &client->y, &client->h);
+    client->x += r.x;
+    client->y += r.y;
+    return 1;
+}
+
 HostFilter host_present_next_filter(HostFilter f)
 {
     return (HostFilter)(((int)f + 1) % HOST_FILTER_COUNT);

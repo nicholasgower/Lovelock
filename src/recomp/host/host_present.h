@@ -61,6 +61,10 @@ int host_present_rect(const HostPresentConfig *cfg, const HostPresentView *v,
 /* Client px -> game px.  Points in the border give the nearest edge pixel. */
 int host_present_map(const HostPresentConfig *cfg, const HostPresentView *v,
                      int x, int y, int *gx, int *gy);
+/* The other way: the client px that map to a game px rectangle, for drawing
+ * something over it.  At least 1x1, also where the picture is shrunk. */
+int host_present_unmap(const HostPresentConfig *cfg, const HostPresentView *v,
+                       const HostPresentRect *game, HostPresentRect *client);
 
 /* Convert a height between square pixels and the chosen aspect.  The first
  * sizes the window; the second sizes the resizable canvas, so that a larger

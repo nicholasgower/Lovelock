@@ -179,6 +179,30 @@ static void test_geometry(void)
                 if (abs(x - gx) > tx || abs(y - gy) > ty) bad++;
             }
             CHECKF(!bad, "round trip %s: %d", at, bad);
+            /* host_present_unmap() gives exactly the pixels that map back. */
+            bad = 0;
+            for (int i = 0; i < 400; i++) {
+                HostPresentRect g = { i * 131 % v.frame_w, i * 71 % v.frame_h, 1, 1 };
+                HostPresentRect o;
+                int ax, ay, bx, by;
+                if (!host_present_unmap(&cfg, &v, &g, &o)) { bad++; continue; }
+                host_present_map(&cfg, &v, o.x, o.y, &ax, &ay);
+                host_present_map(&cfg, &v, o.x + o.w - 1, o.y + o.h - 1, &bx, &by);
+                if (r.w >= v.frame_w && (ax != g.x || bx != g.x)) bad++;
+                if (r.h >= v.frame_h && (ay != g.y || by != g.y)) bad++;
+                host_present_map(&cfg, &v, o.x - 1, o.y - 1, &ax, &ay);
+                host_present_map(&cfg, &v, o.x + o.w, o.y + o.h, &bx, &by);
+                if (r.w >= v.frame_w && ((g.x > 0 && ax != g.x - 1) ||
+                    (g.x < v.frame_w - 1 && bx != g.x + 1))) bad++;
+                if (r.h >= v.frame_h && ((g.y > 0 && ay != g.y - 1) ||
+                    (g.y < v.frame_h - 1 && by != g.y + 1))) bad++;
+                if (o.x < r.x || o.y < r.y || o.w < 1 || o.h < 1 ||
+                    o.x + o.w > r.x + r.w || o.y + o.h > r.y + r.h) bad++;
+            }
+            HostPresentRect whole = { 0, 0, v.frame_w, v.frame_h }, o;
+            CHECK(host_present_unmap(&cfg, &v, &whole, &o) &&
+                  !memcmp(&o, &r, sizeof r));
+            CHECKF(!bad, "unmap %s: %d", at, bad);
             int x0, y0, x1, y1;
             host_present_map(&cfg, &v, r.x - 5, r.y - 5, &x0, &y0);
             host_present_map(&cfg, &v, r.x + r.w + 5, r.y + r.h + 5, &x1, &y1);
@@ -330,6 +354,8 @@ static void test_sizes(void)
     CHECK(r.w == 1920 && r.h == 1440);
 
     HostPresentView none = { 0, 700, 640, 350, 640, 350, 0 };
+    HostPresentRect off = { 1919 / 2, 0, 2, 1 };
+    CHECK(!host_present_unmap(&cfg, &big, &off, &r) && r.w == 0);
     int gx = 5, gy = 6;
     CHECK(!host_present_rect(&cfg, &none, &r) && r.w == 0);
     CHECK(!host_present_map(&cfg, &none, 1, 1, &gx, &gy) && gx == 5 && gy == 6);

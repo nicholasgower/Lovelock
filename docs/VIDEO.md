@@ -458,7 +458,8 @@ The settings are `display_filter`, `display_aspect` and `display_scaling`
 `host_present_rect()` is the only place that computes the destination rectangle.
 Both backends draw with it and `host_present_map()` maps the mouse through it,
 so the two cannot disagree.  Points in the black border give the nearest edge
-pixel, as fullscreen always did.  The F9 overlay is composited afterwards at
+pixel, as fullscreen always did.  `host_present_unmap()` is the inverse: the window
+pixels that show a rectangle of game pixels.  The F9 overlay is composited afterwards at
 window resolution and is not filtered.
 
 **Order.**  (1) `video_render_rgb()`; (2) `host_present_filter()`: brightness
