@@ -728,6 +728,29 @@ class BootSuite:
             fails.append("the prefs file changed")
         self.check("rebind_shortcuts", fails)
 
+        # A key held after it was captured, or that opened or closed the
+        # overlay, repeats without doing anything else.
+        def hold(key: str) -> list[str]:
+            return [f"down:{key}", f"down:{key}", f"down:{key}", f"up:{key}"]
+
+        r2, fails = run("rebind_held", [
+            *open_page, "press:DOWN", "press:ENTER",
+            "down:CTRL", *hold("BACKSPACE"), "up:CTRL",
+            "press:UP", "press:ENTER", *hold("F10"),
+            *hold("F10"), *hold("F10"),
+            "press:CTRL+BACKSPACE", *hold("F10")], ["+1D", "-1D"])
+        ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
+        if ids != ["overlay", "fullscreen", "overlay"]:
+            fails.append(f"host actions {ids}")
+        saved2 = r2["dir"] / "prefs.shortcuts.ini"
+        text = saved2.read_text(encoding="ascii") if saved2.is_file() else ""
+        if ("fullscreen = Ctrl+Backspace, Alt+Enter\n" not in text or
+                "overlay = F10\n" not in text):
+            fails.append(f"saved {text!r}")
+        if (r2["text"].count("[UI] open"), r2["text"].count("[UI] close")) != (2, 1):
+            fails.append("a held key toggled the overlay more than once")
+        self.check("held_keys_act_once", fails)
+
         def again(name: str, events: list[str]) -> tuple[dict, list[str]]:
             r2 = self.run(name, [*g, "--prefs", str(r["prefs"])], env_extra=env,
                           seconds=4, ui_script=script(900, *events))

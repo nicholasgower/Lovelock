@@ -1360,18 +1360,25 @@ static int g_ui_key_taken;
  * otherwise only if a host shortcut or a HUD page took it. */
 static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
 {
+    static HostBinding spent;   /* last key a capture took */
     g_ui_key_taken = 1;
+    if (!repeat) spent.kind = HOST_BIND_NONE;
     if (host_capture()->state != HOST_CAPTURE_OFF) {
+        spent = b;
         host_actions_key(b, 1, repeat);
         host_pages_invalidate(host_ui_pages(&g_host_ui));
         return 1;
     }
+    /* Still held after the capture ended: the page must not see it. */
+    if (repeat && spent.kind == b.kind && spent.code == b.code &&
+        b.kind != HOST_BIND_NONE) return 1;
     if (host_ui_is_open(&g_host_ui)) {
         /* The overlay shortcut also closes, unless a page can use the key. */
         int i = host_actions_match(b);
         int toggle = i >= 0 && i == host_action_find(HOST_ACTION_OVERLAY) &&
                      !host_binding_types(b) &&
                      (key == HOST_UI_KEY_NONE || key == HOST_UI_KEY_F9);
+        if (toggle && repeat) return 1;     /* one press, one toggle */
         if (toggle) key = HOST_UI_KEY_F9;
         else if (key == HOST_UI_KEY_F9) key = HOST_UI_KEY_NONE;
         g_ui_key_taken = 0;
