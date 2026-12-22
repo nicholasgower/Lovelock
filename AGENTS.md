@@ -6,6 +6,9 @@ Statically recompile the DOS release of SimEarth (1990, Maxis) with the
 pcrecomp toolchain and run the lifted 16-bit code natively.  The full plan is
 in `docs/ROADMAP.md`.
 
+**Adding a feature?** Read `docs/ADDING_FEATURES.md` first: layer choice, files
+to edit, shipped examples and tests for each kind of feature.
+
 ## Paths on this machine
 
 | What | Path |
@@ -297,12 +300,12 @@ the official release is on `nicholasgower/Lovelock`.
   `SIMEARTH_SNAP_SCRIPT="ms:name;..."`, `SIMEARTH_SNAP_MS`,
   `SIMEARTH_TICK_BUDGET` (loop-poll budget override, default 8192),
   `SIMEARTH_WATCHDOG`, `SIMEARTH_TRACE`, `SIMEARTH_MEMDUMP`.
-- **Ultra Fast speed option:** the host runtime adds `Ultra Fast` at the top
+- **Uncapped / Ultra Fast speed options:** the host runtime adds both at the top
   of the loaded guest Speed submenu so speed options always display
-  fastest-first (Ultra Fast, Fast, Moderate, Slow, Pause; original
-  Fast..Absolute commands shifted by one and translated back, Ultra runs the
-  original separator no-op arm), keeps its check mark in sync, and sets speed
-  code 4 with main-loop delay pacing at 1.5 game-timer ticks per step
+  fastest-first (Uncapped, Ultra Fast, Fast, Moderate, Slow, Pause; original
+  Fast..Absolute commands shifted by two and translated back; both run the
+  original separator no-op arm), keeps check marks in sync, and sets speed
+  code 5 (Uncapped, no pacing) or 4 (Ultra Fast) with main-loop delay pacing at 1.5 game-timer ticks per step
   (alternating 1/2-tick gaps) vs Fast's 3 ticks (twice Fast), without changing
   guest audio/input timing.  Detailed reverse-engineering notes are in
   `docs/MENU_SPEED.md` (summary in `docs/MODULES.md`); `menu_titles` asserts
