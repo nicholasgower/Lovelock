@@ -82,6 +82,11 @@ void video_flush(CPU *cpu);
 void video_snapshot(CPU *cpu, const char *path);
 void video_render_rgb(CPU *cpu, uint8_t *rgb);
 void video_get_size(int *w, int *h);
+void video_read_indices(CPU *cpu, uint8_t *out);
+void video_write_index(CPU *cpu, int x, int y, uint8_t v);
+/* Nonzero while a live window drag is repainting: the host keeps showing the
+ * last complete frame instead of presenting a half-drawn one. */
+int  runtime_present_held(void);
 void audio_init(void);
 void audio_shutdown(void);
 void audio_set_speaker(int on, unsigned freq);

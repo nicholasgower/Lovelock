@@ -1098,6 +1098,102 @@ def scenario_help_wheel(args, verbose):
     return c, run
 
 
+def scenario_window_drag(args, verbose):
+    """Dragging a window by its title bar moves the whole window image with
+    the pointer, repaints what it uncovers, and drops to the same screen as
+    the original outline drag (SIMEARTH_WINDOW_DRAG=outline)."""
+    name = "window_drag"
+    dx, dy = 32, 16
+    map_rect = (87, 76, 601, 331)
+
+    def drag(t, a, b):
+        (x0, y0), (x1, y1) = a, b
+        return ([f"{t}:{x0}:{y0}:0", f"{t + 150}:{x0}:{y0}:1"] +
+                [f"{t + 200 + i * 50}:{x0 + (x1 - x0) * i // 10}:"
+                 f"{y0 + (y1 - y0) * i // 10}:1" for i in range(1, 11)] +
+                [f"{t + 2600}:{x1}:{y1}:0"])
+
+    # Snapshots sit well clear of the presses/releases around them: a loaded
+    # host can deliver either several hundred ms late.
+    mouse = new_world_flow_mouse()
+    mouse.extend(drag(15000, (300, 84), (300 + dx, 84 + dy)))   # map window
+    mouse.extend(slow_drag_events(19500, 70, 8, 80, 55))        # open Globe
+    mouse.extend(drag(21500, (300, 103), (560, 300)))           # off screen
+    mouse.extend(drag(26000, (560, 300), (300, 140)))           # and back
+    snaps = snaps_script([
+        (14000, "base"), (16500, "map_held"), (18700, "map_drop"),
+        (23000, "off_held"), (25200, "off_drop"),
+        (27500, "back_held"), (29700, "back_drop")])
+
+    def one(mode):
+        return run_scenario(f"{name}_{mode}", "", ";".join(mouse), snaps, 31,
+                            args.exe, args.game_dir,
+                            extra={"SIMEARTH_WINDOW_DRAG": mode})
+
+    if args.jobs > 1:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            live, outline = pool.map(one, ("live", "outline"))
+    else:
+        live, outline = one("live"), one("outline")
+
+    c = Checker(name, verbose)
+    common_boot_checks(c, live)
+    common_boot_checks(c, outline)
+    begins = re.findall(r"window drag begin id=(\d+) .*onscreen=(-?\d+),(-?\d+)",
+                        live.text)
+    ends = re.findall(r"window drag end (-?\d+),(-?\d+) -> (-?\d+),(-?\d+)",
+                      live.text)
+    c.note(f"live drags: {begins} {ends}")
+    c.need(len(begins) == 3 and len(ends) == 3,
+           f"expected 3 live drags, saw {len(begins)}/{len(ends)}")
+    c.need("window drag" not in outline.text,
+           "SIMEARTH_WINDOW_DRAG=outline still used live dragging")
+    if len(begins) == 3 and len(ends) == 3:
+        c.need(ends[0] == ("87", "76", str(87 + dx), str(76 + dy)),
+               f"map window moved to an unexpected position: {ends[0]}")
+        c.need(begins[2][1:] != ("0", "0"),
+               "off-screen Globe was not captured from an on-screen position")
+
+    names = ("base", "map_held", "map_drop", "off_held", "off_drop",
+             "back_held", "back_drop")
+    L = {n: live.snap(n) for n in names}
+    O = {n: outline.snap(n) for n in names}
+    if not c.need(all(L.values()) and all(O.values()),
+                  "missing window drag snapshot"):
+        return c, live
+
+    def shifted_diff(frames):
+        """Map-window pixels that did not travel with the drag."""
+        x0, y0, x1, y1 = map_rect
+        bad = 0
+        for y in range(y0, y1):
+            a = frames["base"].rows[y]
+            b = frames["map_held"].rows[y + dy]
+            bad += sum(a[x * 3:x * 3 + 3] != b[(x + dx) * 3:(x + dx) * 3 + 3]
+                       for x in range(x0, x1))
+        return bad
+
+    live_shift, outline_shift = shifted_diff(L), shifted_diff(O)
+    c.note(f"map pixels not following the pointer: live={live_shift} "
+           f"outline={outline_shift}")
+    # Only the two software-cursor images may differ in the live frame.
+    c.need(live_shift < 1500,
+           f"held window is not the full window image ({live_shift})")
+    c.need(outline_shift > 20000,
+           f"outline mode moved the window contents ({outline_shift})")
+    full = (0, 0, 640, 350)
+    held_drop = diff_pixels(L["map_held"], L["map_drop"], full)
+    c.note(f"live map held-vs-drop: {held_drop}")
+    c.need(held_drop < 1500,
+           f"held frame differs from the dropped window ({held_drop})")
+    for n in ("map_drop", "off_drop", "back_drop"):
+        d = diff_pixels(L[n], O[n], full)
+        c.note(f"{n} live-vs-outline: {d}")
+        # The Globe keeps spinning, so allow its animation phase to differ.
+        c.need(d < 5000, f"{n}: live drag left a different screen ({d})")
+    return c, live
+
+
 def scenario_view_icons(args, verbose):
     name = "view_icons"
     keys = keys_script([(1200, KEY_ENTER), (3000, KEY_ENTER)])
@@ -4737,6 +4833,7 @@ def scenario_climate_layers(args, verbose):
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
+    "window_drag": scenario_window_drag,
     "view_icons": scenario_view_icons,
     "left_controls": scenario_left_controls,
     "right_buttons": scenario_right_buttons,
