@@ -641,8 +641,9 @@ memory alloc/free/resize, find-first/next, exit).  File handles live in a host
 table (`5..39`); reads/writes copy through `cpu->mem` using `ds:dx`/`es:bx`
 (and route through `mem_write8` for DTA/keyboard buffers).  Read-only game
 resources resolve against cwd then `SIMEARTH_DIR` basename; writable opens and
-deletes resolve only to the cwd basename.  Unbuffered `FILE*` handles and
-close-all on termination preserve DOS-style saves without a guest close call.
+deletes resolve only to the cwd basename.  `FILE*` handles are unbuffered and
+all are closed on termination.  Planet saves are replaced atomically
+([SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes)).
 Unknown INT 21h functions log once under trace and return success/no-op.
 
 ## 5. Host observation and modification hooks

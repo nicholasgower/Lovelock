@@ -18,7 +18,7 @@ which tests to add.  The reference docs it links to hold the details.
 | Change the F9 overlay itself | [OVERLAY.md](OVERLAY.md) | `src/recomp/host_ui.c` |
 | Change audio output | [AUDIO.md](AUDIO.md), or an `audio.pcm` hook ([4.7](#47-opt-in-enhancement)) | `audio_set_pcm_hook` users |
 | Change video or a display mode | [VIDEO.md](VIDEO.md) | `src/recomp/video.c` |
-| Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py` |
+| Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py`, `src/recomp/host/pla_file.c` |
 | Change simulation rules | [SIMULATION.md](SIMULATION.md) section 6, then [4.5](#45-overriding-a-guest-function) | Rainfall example in [SIMULATION.md](SIMULATION.md#example-scale-rainfall) |
 
 ## 2. Pick the layer

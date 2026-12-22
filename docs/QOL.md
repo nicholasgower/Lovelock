@@ -543,10 +543,11 @@ handles dirty-planet prompts.
   (`INT 21h 3Dh` open, including the read-only fallback) fail so the writer
   takes its `INT 21h 3Ch` create path (`wb+`) directly; the host Save dialog
   already confirmed overwrite, so the guest `OVERWRITE` modal is not shown.
-  The create path backs up an existing chosen `.pla` before truncating
+  The save is written to a temporary file beside the chosen one and replaces
+  it only when complete, after backing up an existing `.pla`
   (`work/backups/` or `SIMEARTH_BACKUP_DIR`, `SIMEARTH_SAVE_BACKUPS=0`
-  disables) and logs the real destination.  Delete (`INT 21h 41h`) maps too,
-  so a failed write's incomplete-output cleanup targets the chosen file.  Load
+  disables).  A failed save leaves the chosen file unchanged; see
+  [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes).  Load
   aliases map `INT 21h 3Dh` read opens to the chosen file.  All unrelated
   guest paths keep the existing cwd-only write/delete policy and game-dir
   protection; a host-chosen path inside the original game directory is

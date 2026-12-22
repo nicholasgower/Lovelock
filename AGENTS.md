@@ -76,6 +76,7 @@ py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
+py -3.14 tools\save_atomic_test.py
 py -3.14 tools\file_dialog_test.py
 py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 --game-dir "<SimEarth dir>"
 py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
@@ -220,8 +221,8 @@ add status history or counts here; put details in the topic doc.
 - The guest stack is only about 4.8 KB (limit `DS:B652`).  The `[STACK]` line at
   exit reports headroom.
 - A guest-function override must pop the return address itself.
-- Saves rely on unbuffered writes and close-all on exit, because the game does
-  not close its save files.
+- The game closes a save only after the player dismisses `Saved correctly`, so
+  the host must finish the save on its last write, not on close.
 - Host settings live in the host prefs file, never in `SIMEARTH.CFG`.
   Precedence is CLI > environment > prefs > default.
 
@@ -276,9 +277,10 @@ add status history or counts here; put details in the topic doc.
   temporary copy with `75 0e` restored.
 - Save files: Save Planet writes a 128-byte header (chunk 0) plus 99 body
   table chunks (one zero-length, record 32) totaling 40,987 bytes through
-  `INT 21h` create/write but does not call close before returning, so DOS-style
-  unbuffered writes and close-all on termination are required (`fopen_unbuffered`,
-  `fh_close_all`).  Saved files resolve in the process cwd, never the game dir.
+  `INT 21h` create/write, shows `Saved correctly`, then closes.
+  `src/recomp/host/save_txn.c` sends those writes to a temp file and replaces the
+  old save on the final write, before that modal.  Saved files resolve in the
+  process cwd, never the game dir.
   Layout and PCX snapshot rules are in `docs/SAVE_FORMAT.md`; validate/inspect
   with `py -3.14 tools/save_format.py <file.pla> [--exe SIMEARTH.EXE]` or
   `--pcx`/`--selftest` (read-only).

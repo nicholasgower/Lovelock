@@ -355,6 +355,7 @@ py -3.14 tools\mode_test.py
 py -3.14 tools\mode_test.py --substitute   # explicit fallback IA resources (all modes)
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py   # automatic cwd .pla backup before overwrite
+py -3.14 tools\save_atomic_test.py   # failed or interrupted saves keep the old file
 py -3.14 tools\audio_test.py
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\conformance.py run --scenario all --check  # headless dosbox-automation, 98% scanline-aligned static-chrome gate
@@ -530,6 +531,7 @@ Lovelock/
     screenshot_test.py     PNG encoder/screenshot C selftest + headless boot checks
     enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
     save_backup_test.py    automatic cwd .pla backup-before-overwrite checks
+    save_atomic_test.py    failed/interrupted save checks + C/Python .pla validator parity
     playtest.py            parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         headless dosbox-automation reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite

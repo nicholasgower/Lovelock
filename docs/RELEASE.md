@@ -151,7 +151,8 @@ checkout and user-supplied game directory:
    overlay/restart boot cases; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
-   `save_backup_test.py` (7 cases), `playtest.py`, and the
+   `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
+   `playtest.py`, and the
    5-scenario headless `conformance.py run --scenario all --check` against
    dosbox-automation (SDL dummy + REST API; 98% scanline-aligned static-chrome
    gate — observed 99.85-99.95% — plus the deterministic Mars save
@@ -415,7 +416,8 @@ documented in [BUILDER.md](BUILDER.md).
        overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,
       19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
-      7 `save_backup_test.py` cases, `playtest.py`, and the
+      7 `save_backup_test.py` cases, 8+9 `save_atomic_test.py` cases,
+      `playtest.py`, and the
       headless 5-scenario `conformance.py --check` against dosbox-automation
       with the 98% scanline-aligned static-chrome gate — aligned 99.85-99.95%,
       raw exact 97.59-98.33% — plus Mars save differential/determinism).

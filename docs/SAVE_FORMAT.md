@@ -53,9 +53,11 @@ image) contains the dialogs and chunk loops; these entries are now curated in
   `fn_2578A(fd, src_off, src_seg, bytes)` (Microsoft C `fwrite` at
   `2444:134A`) for each record.  Short/failed writes take error paths
   (`OVERWRITE\n%s` at `DS:6F16` / delete incomplete output via `fn_26666`);
-  on success it clears the runtime dirty flag `DGROUP:138E`, closes the fd
-  and shows `Saved correctly` (`DS:6F54`/`DS:6F57`).  It returns `AX=1` on the
-  successful-save branch and `0` on cancel/error.
+  on success it clears the runtime dirty flag `DGROUP:138E`, shows the modal
+  `Saved correctly` box (`DS:6F54`/`DS:6F57`), and closes the fd only after the
+  player dismisses it.  It returns `AX=1` on the successful-save branch and `0`
+  on cancel/error.  See [Atomic host writes](#atomic-host-writes) for the traced
+  order.
 - **Save/load path and file-list helper — `save_load_path_dialog` /
   `ovl24_2E937`** (overlay 24, `2E55:03E7`): far buffer arg at `[bp+6:8]`,
   selector word at `[bp+0xA]` (0 from load, 1 from save).  Builds paths with
@@ -83,7 +85,8 @@ image) contains the dialogs and chunk loops; these entries are now curated in
   (`3Dh` open, `3Eh` close, `3Fh` read, `40h` write, `41h` delete via
   `fn_26666`/`2444:2226`, `3Ch` create).  `runtime16.c` implements these in the
   host file-handle table (`MAXFH 40`), with unbuffered host `FILE*` handles and
-  close-all on termination so the tail of the save is not lost.  Writes/deletes
+  close-all on termination.  Planet saves go through a temporary file (see
+  [Atomic host writes](#atomic-host-writes)).  Writes/deletes
   resolve only to the process cwd basename; read-only game resources may fall
   back to `SIMEARTH_DIR`, but user saves never touch the original game
   directory.  Observe `[DOS] create/open/write/delete` under `SIMEARTH_TRACE=1`.
@@ -101,16 +104,74 @@ image) contains the dialogs and chunk loops; these entries are now curated in
   `docs/QOL.md`).  The synthetic alias appears in guest DOS traces; the real
   destination appears in `[DIALOG]` and `[DOS] dialog`/backup lines.  Saved
   files remain standard 40,987-byte `.pla` files regardless of destination;
-  on the host-dialog path the guest create path maps to a truncating `wb+`
-  open (so overwriting a longer pre-existing file does not leave trailing
-  bytes), while the original guest-picker overwrite path still opens mode 2
-  (`r+b`) as described below.  PCX Snapshot remains on the guest dialog.
-- An existing file is opened for read/write (`mode=2`, host `"r+b"`), not
-  deleted; observed Save As OVERWRITE Yes replaces the 40,987 bytes in place.
-  The host runtime does not call `ftruncate` on that path, so external tools
-  should write exactly 40,987 bytes (and truncate any longer pre-existing file)
-  rather than relying on trailing bytes being removed.  The loader reads only
-  the table-defined chunks and does not validate trailing data.
+  on the host-dialog path the guest uses its create call, while the original
+  guest-picker overwrite path opens the existing file (mode 2) as described
+  below.  PCX Snapshot remains on the guest dialog.
+- The guest opens an existing file for read/write (`mode=2`) *before* it shows
+  `OVERWRITE`, and closes it again on No.  On Yes it writes all 40,987 bytes
+  from offset 0 without truncating.  The host publishes exactly 40,987 bytes, so
+  a longer old file leaves no trailing bytes.  The loader reads only the
+  table-defined chunks and does not validate trailing data.
+
+### Atomic host writes
+
+The lifted writer still produces every byte.  `src/recomp/host/save_txn.c` only
+changes where the DOS handle layer puts them, for `.pla` names and host-dialog
+save destinations.  Other files are written directly, as before.
+
+**Traced guest order** (Save As over an existing file, `SIMEARTH_TRACE=1` plus
+temporary logging of `40h`/`3Eh`): open mode 2, `OVERWRITE` prompt, 99 `40h`
+writes within about 50 ms, `Saved correctly` modal, Continue, `3Eh` close.  If
+the process ends while the modal is up, the close never happens.
+
+So the host does not wait for the close:
+
+1. The open or create makes `<name>.pla.<pid>-<n>.lvtmp` next to the
+   destination.  A read-only or missing-folder destination still fails the DOS
+   call, which leads to the guest's own error box.
+2. The write that completes 40,987 contiguous bytes flushes and syncs the temp
+   file, re-reads it to check size and signature, makes the normal backup, and
+   renames it over the destination.  All of this happens before the guest can
+   say `Saved correctly`.
+3. The later close, or close-all on termination, only releases the handle.  A
+   save that was never completed is discarded there.
+
+**Failures.**  Any failure removes the temp file, leaves the destination
+byte-identical, logs `[SAVE] failed '<path>': <reason>; previous file unchanged`
+and returns 0 bytes written.  The guest then shows its own disk error.  The host
+hides two guest behaviors that would otherwise lose data:
+
+- `fn_2578A` treats only a 0-byte or failed `40h` as an error.  A nonzero short
+  write would be reported as `Saved correctly`, so the host returns 0 instead.
+- After an error the guest closes the file and deletes it *by name*.  The host
+  ignores that one delete, because the name now refers to the previous save.
+
+**Killed or crashed mid-write.**  The destination is untouched and the `.lvtmp`
+file stays.  The next start removes leftovers in the data folder, and the next
+save removes leftovers in its destination folder.  Files whose process is still
+running are kept.  The guest file list never shows them.
+
+**Limits.**
+
+- The guest always words a failure as a disk error; the real reason is in the
+  `[SAVE]` log line.
+- The destination folder must allow creating files, even when overwriting.
+- If only the final rename fails, the backup made just before it remains.
+- The folder entry is synced on POSIX; Windows uses `MOVEFILE_WRITE_THROUGH`.
+  Network and sync folders may not honor either.
+- The Wii U port still writes saves in place (`SAVE_TXN_SUPPORTED`), because
+  replacing by rename is untested there.
+
+**Test hook.**  `SIMEARTH_SAVE_FAULT` injects one failure into every save:
+`temp` (temp file cannot be created), `short:N` (partial write at byte N),
+`full:N` (nothing written past byte N), `flush`, `publish` (rename fails) or
+`kill:N` (exit with code 9 at byte N).  It is for tests only.
+
+**Validator.**  `src/recomp/host/pla_file.c` applies the same errors as
+`tools/save_format.py` and reads the name, clock and scenario fields.
+`tools/save_atomic_test.py --selftest-only` compares the two.  Publishing does
+not reject an unterminated name, because the guest keeps its own terminator
+after the 22 saved bytes (`3B2D:FF53`).
 
 ## 2. 128-byte save header (chunk 0)
 
