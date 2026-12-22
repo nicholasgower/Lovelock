@@ -4580,6 +4580,57 @@ confidence = "high"
 evidence = ["src/recomp/gen/recomp_004.c fn_0F8EA", "docs/MAP_INSPECTOR.md"]
 
 [[functions]]
+id = "edit_view_draw"
+name = "edit_view_draw"
+module = "planet_state"
+linear = 0x0589F
+segment = 0x054B
+offset = 0x03EF
+overlay = -1
+lifted_name = "fn_0589F"
+kind = "renderer"
+calling_convention = "Far return."
+purpose = "Draws every Edit view tile: fn_05CA7 for each when edit_compress_flag is set, fn_06022 otherwise."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_001.c fn_0589F", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
+id = "edit_view_tile_draw_compressed"
+name = "edit_view_tile_draw_compressed"
+module = "planet_state"
+linear = 0x05CA7
+segment = 0x054B
+offset = 0x07F7
+overlay = -1
+lifted_name = "fn_05CA7"
+kind = "renderer"
+calling_convention = "Far return."
+purpose = "Draws one Edit view tile while the view is compressed; the tile stands for 2x2 cells."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_001.c fn_05CA7", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
+id = "map_tables_load"
+name = "map_tables_load"
+module = "planet_state"
+linear = 0x08913
+segment = 0x0862
+offset = 0x02F3
+overlay = -1
+lifted_name = "fn_08913"
+kind = "init"
+calling_convention = "Far return."
+purpose = "Prepares the Map window for the display mode: replaces color tables in mono modes and mode 6, and loads the event icons, 6 rows high in mode E and 8 in mode V."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_002.c fn_08913", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
 id = "edit_view_tiles_update"
 name = "edit_view_tiles_update"
 module = "planet_state"

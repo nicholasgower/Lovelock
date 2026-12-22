@@ -622,7 +622,10 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `map_layer_draw` | `fn_09CA6` | `0862:1686` / `0x09CA6` | Draws the Map window for the current layer | `observe_only` |
 | `map_event_icons_draw` | `fn_0928D` | `0862:0C6D` / `0x0928D` | Draws event icons over the Events layer | `observe_only` |
 | `map_tiles_draw` | `fn_0F8EA` | `0F51:03DA` / `0x0F8EA` | Copies map tiles to the screen | `observe_only` |
-| `edit_view_tiles_update` | `fn_06022` | `054B:0B72` / `0x06022` | Tile codes of the visible Edit view cells | `observe_only` |
+| `map_tables_load` | `fn_08913` | `0862:02F3` / `0x08913` | Color tables and event icons for the display mode | `observe_only` |
+| `edit_view_draw` | `fn_0589F` | `054B:03EF` / `0x0589F` | Draws the Edit view; picks the tile function by `edit_compress_flag` | `observe_only` |
+| `edit_view_tile_draw_compressed` | `fn_05CA7` | `054B:07F7` / `0x05CA7` | One Edit view tile standing for 2x2 cells | `observe_only` |
+| `edit_view_tiles_update` | `fn_06022` | `054B:0B72` / `0x06022` | One Edit view tile at normal scale | `observe_only` |
 | `cell_readout_draw` | `fn_077AE` | `068B:0EFE` / `0x077AE` | Inspect tool's cell popup: every cell value with its unit | `observe_only` |
 | `map_tile_height_word` | data | `5169:67E0` (`0x57E70`) 2 B | Map tile height in px | data |
 | `edit_view_origin_row_word` | data | `5169:0D2E` (`0x523BE`) 2 B | Edit view left edge, 0..127 | data |
