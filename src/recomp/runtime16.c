@@ -2020,6 +2020,7 @@ static void backup_pla_file(const char *src)
     }
     fprintf(stderr, "[DOS] backup '%s' -> '%s' (%llu bytes)\n",
             src, dest, total);
+    host_error_resolved(HOST_ERR_BACKUP, dir);
 }
 
 /* Called before a guest write-intent open or create.  `is_create` means the

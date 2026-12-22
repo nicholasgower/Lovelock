@@ -68,8 +68,26 @@ static void test_records(void)
     CHECK(!strcmp(host_error_primary()->cause, "save 7"));
     /* A relative path becomes absolute. */
     CHECK(strlen(host_error_primary()->path) > 2);
-    host_error_forget(HOST_ERR_SAVE);
-    CHECK(host_error_primary()->code == HOST_ERR_BACKUP);
+
+    /* Shown once: the same failure is not recorded again, not even while the
+     * page still shows it.  Another cause or folder is, and so is the same one
+     * after a save there has worked. */
+    host_error_mark_shown();
+    host_error_report(HOST_ERR_BACKUP, "b", "backup of another save");
+    CHECK(host_error_count() == 2 && host_error_total() == 2);
+    host_error_clear();
+    host_error_report(HOST_ERR_SAVE, "s", "save %d", 7);
+    host_error_report(HOST_ERR_BACKUP, "b", "backup");
+    CHECK(host_error_count() == 0 && host_error_total() == 0);
+    host_error_report(HOST_ERR_SAVE, "s", "save %d", 8);
+    host_error_report(HOST_ERR_SAVE, "s2", "save %d", 7);
+    host_error_report(HOST_ERR_BACKUP, "b2", "backup");
+    CHECK(host_error_count() == 3);
+    host_error_clear();
+    host_error_resolved(HOST_ERR_SAVE, "s");
+    host_error_report(HOST_ERR_BACKUP, "b", "backup");
+    host_error_report(HOST_ERR_SAVE, "s", "save %d", 7);
+    CHECK(host_error_count() == 1 && host_error_primary()->code == HOST_ERR_SAVE);
 
     /* The console tag goes, the sentence starts with a capital. */
     host_error_clear();

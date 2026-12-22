@@ -90,7 +90,8 @@ wherever it was before.
   and starts again.  It is not offered if one of them comes from the command line
   or environment, or in safe mode.
 - While playing, the page opens over the game, and the game's own message box
-  stays below it.  A failing backup folder is reported once per session.
+  stays below it.  The same failure of a save or backup folder is
+  shown once, and again only after writing there has worked in between.
 - Exit codes and console text are the same with and without the page.  A restart
   from the page exits with 0.  A wrong command line option is only reported on
   the console.

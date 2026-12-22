@@ -228,6 +228,20 @@ static void absolute(const char *path, char *out, size_t outsz)
     snprintf(out, outsz, "%s", path);
 }
 
+#define SHOWN_MAX 8
+static HostError g_shown[SHOWN_MAX];
+static int g_shown_next;
+
+static int was_shown(const HostError *e)
+{
+    for (int i = 0; i < SHOWN_MAX; i++)
+        if (g_shown[i].code == e->code && !strcmp(g_shown[i].path, e->path) &&
+            /* A backup's cause also names the save it was for. */
+            (e->code == HOST_ERR_BACKUP || !strcmp(g_shown[i].cause, e->cause)))
+            return 1;
+    return 0;
+}
+
 static void record(HostErrorCode code, const char *path, const char *text)
 {
     HostError e;
@@ -236,6 +250,7 @@ static void record(HostErrorCode code, const char *path, const char *text)
     e.code = code;
     absolute(path, e.path, sizeof e.path);
     host_error_to_utf8(text, e.cause, sizeof e.cause);
+    if (was_shown(&e)) return;
     for (int i = 0; i < g_n; i++)
         if (g_err[i].code == e.code && !strcmp(g_err[i].path, e.path) &&
             !strcmp(g_err[i].cause, e.cause)) return;
@@ -301,13 +316,23 @@ const HostError *host_error_primary(void)
 
 void host_error_clear(void) { g_n = g_total = 0; }
 
-void host_error_forget(HostErrorCode code)
+void host_error_mark_shown(void)
 {
-    int k = 0;
     for (int i = 0; i < g_n; i++)
-        if (g_err[i].code != code) g_err[k++] = g_err[i];
-    g_total -= g_n - k;
-    g_n = k;
+        if ((g_err[i].code == HOST_ERR_SAVE || g_err[i].code == HOST_ERR_BACKUP) &&
+            !was_shown(&g_err[i])) {
+            g_shown[g_shown_next] = g_err[i];
+            g_shown_next = (g_shown_next + 1) % SHOWN_MAX;
+        }
+}
+
+void host_error_resolved(HostErrorCode code, const char *path)
+{
+    char full[HOST_ERR_PATH_MAX];
+    absolute(path, full, sizeof full);
+    for (int i = 0; i < SHOWN_MAX; i++)
+        if (g_shown[i].code == code && !strcmp(g_shown[i].path, full))
+            g_shown[i].code = HOST_ERR_NONE;
 }
 
 HostErrorCode host_error_from_guest_output(int (*contains)(void *user,

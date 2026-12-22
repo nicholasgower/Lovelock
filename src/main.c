@@ -2182,24 +2182,17 @@ static void error_page_init(void)
  * game waits for input, on top of any message box of its own. */
 static void error_page_poll(void)
 {
-    static char last_backup[HOST_ERR_PATH_MAX];
     const HostError *e = host_error_primary();
     const char *script = getenv("SIMEARTH_UI_SCRIPT");
     if (!e || host_error_total() == g_error_seen || !g_error_page.pages) return;
     if (!g_ui_active && !(script && *script)) return;
-    /* Every save would fail the same way, so say it once. */
-    if (e->code == HOST_ERR_BACKUP) {
-        if (!strcmp(e->path, last_backup)) {
-            host_error_clear();
-            g_error_seen = 0;
-            return;
-        }
-        snprintf(last_backup, sizeof last_backup, "%s", e->path);
-    }
     const char *note = NULL;
     unsigned actions = error_page_actions(&note);
-    if (page_error_open(&g_error_page, actions, note) == 0)
+    /* A newer error while the page is open is added to it. */
+    if (page_error_open(&g_error_page, actions, note) == 0) {
         g_error_seen = host_error_total();
+        host_error_mark_shown();
+    }
 }
 
 static int host_ui_script_poll(void)
@@ -4903,7 +4896,8 @@ static int scripted_ui(void)
 static unsigned error_page_actions(const char **note)
 {
     const HostSettings *hs = &g_host_settings;
-    unsigned a = host_error_actions(host_error_primary()->code);
+    const HostError *e = host_error_primary();
+    unsigned a = e ? host_error_actions(e->code) : 0;
     int display_fixed = 0;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
         if (host_setting(id)->tab == HOST_TAB_DISPLAY &&
@@ -4946,7 +4940,7 @@ static int error_copy(void *window, char *msg, size_t msgsz)
         clip = host_clipboard_platform(window);
     }
     (void)error_page_actions(&note);
-    if (text && clip) {
+    if (text && clip && host_error_count()) {
         host_error_format_details(text, cap, SIMEARTH_VERSION, note);
         r = clip->set_text(clip->user, text, strlen(text));
     }

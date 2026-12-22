@@ -262,7 +262,8 @@ class Suite:
                "SIMEARTH_MOUSE_SCRIPT": saves.mouse_script(
                    saves.new_planet_mouse() +
                    saves.drag_events(12800, 10, 8, *saves.FILE_SAVE)),
-               "SIMEARTH_UI_SCRIPT": "18000:snap:page;18500:key:ESCAPE"}
+               "SIMEARTH_UI_SCRIPT":
+                   "18000:snap:page;18200:press:CTRL+C;18500:key:ESCAPE"}
         code = {"save": "save", "headless": "", "game_dir": "dialog-game-folder",
                 "backup": "backup", "no_folder": "save"}[what]
         if what in ("save", "headless"):
@@ -286,6 +287,7 @@ class Suite:
             print(f"NOTE {c.name}: the script never reached File > Save")
         if code:
             c.page(code, WATCHDOG, boots=1)
+            c.expect("action copy result=0" in c.text, "details not copied")
         else:
             c.expect(c.rc == WATCHDOG and "[SAVE] failed" in c.text, f"exit {c.rc}")
             c.expect("page_open" not in c.text, "a page was shown")

@@ -84,8 +84,11 @@ int host_error_total(void);             /* including dropped ones */
 const HostError *host_error_get(int i);
 const HostError *host_error_primary(void);      /* NULL when there is none */
 void host_error_clear(void);
-/* Forget recorded errors with this code, e.g. once a retry has worked. */
-void host_error_forget(HostErrorCode code);
+/* A failing autosave or backup folder fails again and again.  After
+ * mark_shown(), the same save or backup failure is no longer recorded, until
+ * resolved() says that writing there has worked. */
+void host_error_mark_shown(void);
+void host_error_resolved(HostErrorCode code, const char *path);
 
 /* Stable name for logs and copied details, e.g. "game-exe-missing". */
 const char *host_error_name(HostErrorCode code);
