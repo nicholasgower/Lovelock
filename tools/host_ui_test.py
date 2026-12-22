@@ -703,11 +703,14 @@ class BootSuite:
             fails.append("wrote a shortcuts file without a change")
         self.check("default_host_shortcuts", fails)
 
+        # The row is just above the four actions that end every tab.
+        open_page = ["press:F9", "press:TAB", "press:TAB", "press:END",
+                     *["press:UP"] * 4, "press:ENTER"]
+
         # Change two shortcuts on the Input tab and cancel a third, then use
         # them.  F11 and F9 are free now; Ctrl+Shift+F9 still opens settings.
         r, fails = run("rebind", [
-            "press:F9", "press:TAB", "press:TAB", "press:DOWN", "press:ENTER",
-            "press:DOWN", "press:ENTER", "press:F5", "press:UP", "press:ENTER",
+            *open_page, "press:DOWN", "press:ENTER", "press:F5", "press:UP", "press:ENTER",
             "press:F6", "press:ENTER", "press:T", "press:ESC", "press:ESC",
             "press:F6", "press:F5", "press:F11", "press:F9",
             "press:CTRL+SHIFT+F9", "press:ESC", "press:T"],

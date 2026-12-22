@@ -1019,19 +1019,19 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
 
 /* ---- settings page: rendering ------------------------------------------- */
 
-/* English texts of the action rows, indexed from HOST_UI_ROW_RESET_TAB. */
+/* English texts of the action rows. */
 static const struct { const char *key, *label, *note, *help; } g_actions[] = {
-    { "reset_tab", "Reset this tab", "",
+    [HOST_UI_ROW_RESET_TAB - HOST_UI_SET_COUNT] = { "reset_tab", "Reset this tab", "",
       "Go back to the defaults for every setting on this tab.  Settings fixed "
       "by the command line or environment stay as they are." },
-    { "reset_all", "Reset all settings", "",
+    [HOST_UI_ROW_RESET_ALL - HOST_UI_SET_COUNT] = { "reset_all", "Reset all settings", "",
       "Go back to the defaults on every tab.  Settings fixed by the command "
       "line or environment stay as they are." },
-    { "restart", "Restart game...", "discard unsaved progress",
+    [HOST_UI_ROW_RESTART - HOST_UI_SET_COUNT] = { "restart", "Restart game...", "discard unsaved progress",
       "Close the game and start it again with the saved settings.  Unsaved "
       "progress is lost." },
-    { "close", "Close overlay", "", "Go back to the game." },
-    { "shortcuts", "Keyboard shortcuts...", "",
+    [HOST_UI_ROW_CLOSE - HOST_UI_SET_COUNT] = { "close", "Close overlay", "", "Go back to the game." },
+    [HOST_UI_ROW_SHORTCUTS - HOST_UI_SET_COUNT] = { "shortcuts", "Keyboard shortcuts...", "",
       "Change the keys for fullscreen, screenshots and other Lovelock functions.  "
       "They have their own reset." },
 };

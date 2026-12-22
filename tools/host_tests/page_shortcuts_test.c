@@ -9,8 +9,8 @@
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
-#include "settings_stubs.h"
 #include "recomp/host_ui.h"
+#include "settings_stubs.h"
 #include "recomp/host/host_actions.h"
 #include "recomp/host/page_shortcuts.h"
 
@@ -89,12 +89,8 @@ static void click_button(int i)
 static void open_page(void)
 {
     ui_key(HOST_UI_KEY_F9);
-    ui_key(HOST_UI_KEY_TAB);
-    ui_key(HOST_UI_KEY_TAB);
-    HostUiRect r;
-    CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_SHORTCUTS, &r));
-    ui_key(HOST_UI_KEY_DOWN);
-    CHECK(g_ui.selected == HOST_UI_ROW_SHORTCUTS);
+    CHECK(settings_goto(&g_ui, HOST_UI_SET_KEYMAP));    /* the Input tab */
+    CHECK(settings_goto(&g_ui, HOST_UI_ROW_SHORTCUTS));
     ui_key(HOST_UI_KEY_ENTER);
     CHECK(is_open());
 }
@@ -106,8 +102,7 @@ static void test_settings_row(void)
     memset(&host, 0, sizeof host);
     host_ui_init(&g_ui, &host);
     ui_key(HOST_UI_KEY_F9);
-    ui_key(HOST_UI_KEY_TAB);
-    ui_key(HOST_UI_KEY_TAB);
+    CHECK(settings_goto(&g_ui, HOST_UI_SET_KEYMAP));
     CHECK(!host_ui_row_rect(&g_ui, HOST_UI_ROW_SHORTCUTS, &r));  /* no page */
 
     setup(NULL);
