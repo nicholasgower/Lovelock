@@ -105,6 +105,8 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
         for inc in includes:
             cmd += ["-I", str(inc)]
         cmd += src + ["-o", str(exe), "-lm"]
+        if os.name == "nt":
+            cmd.append("-lgdi32")
         if where_dir and where_dir not in env.get("PATH", "").split(os.pathsep):
             env["PATH"] = where_dir + os.pathsep + env.get("PATH", "")
         shown = " ".join(cmd)
@@ -113,7 +115,7 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
             raise SystemExit("MSVC vcvars64.bat not found (set VCVARS)")
         shown = ("cl /nologo /std:c11 /O2 /W3 /WX /D_CRT_SECURE_NO_WARNINGS "
                  + " ".join(f'/I "{inc}"' for inc in includes) + " "
-                 + " ".join(f'"{s}"' for s in src) + f' /Fe:"{exe}"')
+                 + " ".join(f'"{s}"' for s in src) + f' /Fe:"{exe}" gdi32.lib')
         bat = build_dir / "build.bat"
         bat.write_text(
             "@echo off\r\n"

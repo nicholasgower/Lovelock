@@ -710,6 +710,11 @@ These require a real desktop and are not run by agent tests:
    `zenity` and `kdialog` from `PATH` should log the unavailable fallback and
    show the original in-game DOS picker; verify Cancel, overwrite, missing
    file and Save backups as above.
+## Error page
+
+Startup, save, backup and file window errors show a page with the path, a remedy
+and buttons such as Choose game folder; see [CRASH.md](CRASH.md#error-page-issue-27).
+
 ## Crash reporting and error window
 
 Host faults and fatal guest outcomes are hosted inside a dedicated crash

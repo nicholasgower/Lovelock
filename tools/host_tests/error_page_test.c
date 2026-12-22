@@ -154,6 +154,7 @@ static void test_actions(void)
     g_answer = -1;
     run("key:COPY");
     CHECK(g_acts == 1 && g_last == HOST_ERR_ACT_COPY && g_page.status_is_error);
+    CHECK(g_page.focus == HOST_ERR_ACT_CLOSE);  /* a shortcut does not move it */
 
     g_answer = 1;                       /* done: the page closes */
     for (int a = 0; a < HOST_ERR_ACT_CLOSE; a++) {
@@ -163,8 +164,8 @@ static void test_actions(void)
         CHECK(page_error_button_rect(&g_page, hw_view_for_client(W, H, 0),
                                      (HostErrorAction)a, &r));
         snprintf(script, sizeof script, "click:%d:%d", r.x + 2, r.y + 2);
-        CHECKF(run(script) == PREBOOT_DONE && g_acts == 1 && g_last == a &&
-               g_page.result == a, "button %d", a);
+        CHECKF(run(script) == PREBOOT_DONE && g_acts == 1 &&
+               (int)g_last == a && (int)g_page.result == a, "button %d", a);
     }
     /* Hidden actions have no button and no shortcut. */
     HwRect r;

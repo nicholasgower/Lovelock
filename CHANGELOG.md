@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Error page (`docs/CRASH.md`, #27):** when the game cannot start, or a save,
+  backup, snapshot or file window fails, Lovelock now says what failed, names the
+  file or folder and tells you what to do.  Buttons copy the details, open the
+  folder, choose the game folder, start in safe mode or reset the display
+  settings, depending on the problem.  Console messages and exit codes are
+  unchanged, and runs without a window show nothing.
 - **Planet dashboard (`docs/OVERLAY.md`, #52):** F9 has a new Planet dashboard
   row that charts the history the game records, such as temperature, rainfall,
   population and biomass.  Read any sample with the pointer or arrow keys, and

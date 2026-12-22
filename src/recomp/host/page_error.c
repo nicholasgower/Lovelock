@@ -193,8 +193,11 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView v)
     layout(pe, v, &lo);
     add_items(pe, &lo, &it, storage);
     if (key == HOST_UI_KEY_C && hw_mods_ctrl(mods) &&
-        (pe->actions & HOST_ERR_BIT(HOST_ERR_ACT_COPY)))
-        return activate(pe, HOST_ERR_ACT_COPY);
+        (pe->actions & HOST_ERR_BIT(HOST_ERR_ACT_COPY))) {
+        int focus = pe->focus, r = activate(pe, HOST_ERR_ACT_COPY);
+        pe->focus = focus;      /* Enter still does what it did before */
+        return r;
+    }
     switch (key) {
     case HOST_UI_KEY_TAB: case HOST_UI_KEY_RIGHT:
         pe->focus = hw_items_focus_step(&it, pe->focus, 1);
