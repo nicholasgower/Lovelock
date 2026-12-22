@@ -149,8 +149,10 @@ Read [MENU_SPEED.md](MENU_SPEED.md) first; it documents the menu tables.
    that does nothing.
 5. Keep check marks right at `fn_0CDC8` and `fn_0C867`, which write them.
 
-To run an existing command from host code instead, post it as an event; see
-[GUEST_UI.md](GUEST_UI.md#5-events).
+To run an existing command from host code instead, use `guest_command_submit()`;
+see [GUEST_UI.md](GUEST_UI.md#running-a-menu-command-from-the-host).  To pause or
+change the speed, use `guest_speed.h`
+([MENU_SPEED.md](MENU_SPEED.md#speed-control-from-the-host)).
 
 Tests: `menu_titles` and `speed_dates` in `tools/playtest.py` show how to check
 row order and effect.  Moving rows also changes the click coordinates in
@@ -239,7 +241,8 @@ in [DEBUGGING.md](DEBUGGING.md) section 8.
 4. Call `recomp_dispatch()`, then `recomp_run_tail()`.
 5. Restore the saved `CPU`.
 
-Do this only from a safe point ([4.3](#43-mouse-or-keyboard-behavior)), and
+For anything longer than a redraw, let `guest_command_submit_call()` do steps 1, 2
+and 5 and pick the moment.  Otherwise do this only from a safe point ([4.3](#43-mouse-or-keyboard-behavior)), and
 block nested polling while it runs, as `mouse_wheel_poll()` does.  For an
 overlay function, make sure its overlay is loaded or go through its resident
 thunk.

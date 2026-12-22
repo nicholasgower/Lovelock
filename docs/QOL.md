@@ -237,6 +237,16 @@ id=...` for translated printable keys.
 | Save a screenshot | F12 |
 | Copy the last screenshot | Ctrl+F12 |
 | Show the last screenshot | Shift+F12 |
+| Pause or resume | F5, Pause |
+| Slower, faster | F6, F7 |
+| Turbo while held | F8 |
+
+**Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
+Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
+resume at.  Turbo runs Uncapped until you let go, then returns to the speed or pause
+from before.  A speed picked in the menu, or the pause key, ends turbo.  A short
+message in the corner shows the result; it is never in screenshots or saves.  The
+shortcuts need a planet, and do nothing while a game dialog is open.
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
 shortcuts...**.  Each function can have two shortcuts.
@@ -280,7 +290,7 @@ version = 1
 profile = default
 
 [default]
-fullscreen = F5, Alt+Enter
+fullscreen = F4, Alt+Enter
 screenshot = none
 ```
 

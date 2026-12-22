@@ -229,10 +229,31 @@ target word.  Modal dialogs run their own event loops.
 | `fn_1E40D(event_ptr)` | Copy the waiting event out.  Returns 0 if there is none |
 | `fn_16CC7(target, extra, mask, x, y)` | Post an event |
 
-To run a menu command from host code, post `0xFD00 | command` through
-`fn_16CC7` with the other arguments 0, as the menu code does.  The main loop then
-handles it at a safe point.  Speed commands go through the host's shifted
-numbering ([MENU_SPEED.md](MENU_SPEED.md)).
+### Running a menu command from the host
+
+Use `guest_command_submit()` in `src/recomp/host/guest_command.h`.  It posts
+`0xFD00 | command` through `fn_16CC7` with the other arguments 0, as the menu code
+does, and translates Speed commands to the host's shifted numbering
+([MENU_SPEED.md](MENU_SPEED.md)).  The returned ticket tells whether the command is
+pending, delivered, finished or rejected, and why.
+
+`guest_command_submit_call()` queues a host function in the same line, for calling
+guest routines directly.  The header lists what such a function may rely on.
+
+One item starts per pass of the main loop, at the entry of `fn_04CA4`, when:
+
+- the caller is the main loop (return segment `0D85`) and DS is DGROUP.
+  `fn_04C51` (`048D`) also calls `fn_04CA4`, in the middle of a simulation step;
+- `10D4` is 0: menus, dialogs, notices and window drags run nested with it set;
+- no event is queued (`A320`) or taken but unread (`A424`), no menu is open
+  (`A3DA`), and no File command is due (byte `1396` in the segment at `C472`);
+- no interrupt handler, input poll or queued call is active.
+
+`guest_ui_idle()` in `guest_state.h` tests the second and third points alone.
+
+A posted event is therefore first in the queue, and no dialog can take it.  File
+commands `01`, `02`, `03` and `07` only set `1396`; their dialog runs on the next
+pass, and the ticket is FINISHED after it has closed.
 
 ## 6. Menus
 
