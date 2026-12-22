@@ -12,6 +12,10 @@
 int export_dir_check(const char *dir, const char *game_dir,
                      char *err, size_t err_sz);
 
+/* The same, but creates a missing DIR first, once its parent has passed. */
+int export_dir_prepare(const char *dir, const char *game_dir,
+                       char *err, size_t err_sz);
+
 /* Write data to DIR/PREFIX_YYYYMMDD_HHMMSS[_NN].EXT.  The file is created
  * exclusively, and removed again if it cannot be written completely.  Returns 0
  * with the path in out_path, or -1 with a message in err. */

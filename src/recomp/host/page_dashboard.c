@@ -433,7 +433,8 @@ static void export_chart(Dashboard *d, int area)
     size_t len = 0;
     const char *why = empty_reason(d);
     if (why) { set_status(d, 1, why); return; }
-    if (export_dir_check(d->host.export_dir, d->host.game_dir, err, sizeof err) != 0) {
+    if (export_dir_prepare(d->host.export_dir, d->host.game_dir, err,
+                           sizeof err) != 0) {
         set_status(d, 1, err);
         if (d->host.log) {
             snprintf(line, sizeof line, "[UI] dashboard export refused: %s", err);

@@ -2477,8 +2477,7 @@ static void ui_screenshot_action(enum UiShotAction action)
         uint8_t *rgb = (uint8_t *)malloc((size_t)w * (size_t)h * 3);
         if (!rgb) return;
         video_render_rgb(g_cpu, rgb);
-        ensure_work_dir();
-        rc = export_dir_check("work", sim_runtime_game_dir(), err, sizeof err);
+        rc = export_dir_prepare("work", sim_runtime_game_dir(), err, sizeof err);
         if (rc == 0)
             rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
                                  rgb, w, h, path, sizeof path, err, sizeof err);

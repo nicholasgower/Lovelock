@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #ifdef _WIN32
+#include <direct.h>
 #include <io.h>
 #include <windows.h>
 #else
@@ -161,6 +162,34 @@ int export_dir_check(const char *dir, const char *game_dir,
         : host_text("export.dir_unknown",
                     "Not saved: could not check the output folder."));
     return -1;
+}
+
+int export_dir_prepare(const char *dir, const char *game_dir,
+                       char *err, size_t err_sz)
+{
+    struct stat st;
+    if (stat(dir, &st) != 0) {
+        char parent[1024];
+        int n = snprintf(parent, sizeof parent, "%s", dir);
+        if (n < 0 || (size_t)n >= sizeof parent) {
+            snprintf(err, err_sz, "output path is too long");
+            return -1;
+        }
+        char *slash = strrchr(parent, '/');
+        if (!slash) snprintf(parent, sizeof parent, ".");
+        else slash[slash == parent] = '\0';
+        if (export_dir_check(parent, game_dir, err, err_sz) != 0) return -1;
+#ifdef _WIN32
+        int rc = _mkdir(dir);
+#else
+        int rc = mkdir(dir, 0777);
+#endif
+        if (rc != 0 && errno != EEXIST) {
+            snprintf(err, err_sz, "cannot create %s: %s", dir, strerror(errno));
+            return -1;
+        }
+    }
+    return export_dir_check(dir, game_dir, err, err_sz);
 }
 
 int export_file_write(const char *dir, const char *prefix, const char *ext,

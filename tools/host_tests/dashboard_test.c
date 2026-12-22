@@ -563,10 +563,10 @@ static void test_export(void)
     CHECK(memcmp(g_copy, g_mem, MEM) == 0);
 
     /* Failures are reported and leave no file. */
-    g_d.host.export_dir = "no_such_dir";
+    g_d.host.export_dir = "no_such_dir/sub";
     dashboard_button_rect(v, DASHBOARD_CSV, &r);
     click(r);
-    CHECK(g_d.status_is_error && strstr(g_line, "failed") != NULL);
+    CHECK(g_d.status_is_error && strstr(g_line, "cannot create") != NULL);
     memset(g_d.shown, 0, sizeof g_d.shown);
     CHECK(dashboard_csv(&g_d) == NULL && dashboard_image(&g_d, &w, &h) == NULL);
     CHECK(export_file_write(".", "x", "csv", 0, "a", 1, out, 8, err,
@@ -651,6 +651,17 @@ static void test_game_folder(void)
         CHECK(strstr(g_line, "[UI] dashboard export refused: ") == g_line);
     }
     CHECK(g_logs == 2);
+    /* A missing folder is created, but never inside the game folder. */
+    CHECK(export_dir_prepare("tgame/new", "tgame", err, sizeof err) == -1);
+    CHECK(export_dir_prepare("tlink_in/new", "tgame", err, sizeof err) == -1);
+    CHECK(remove_dir("tgame/new") != 0);
+    CHECK(export_dir_prepare("tgame2/new", "tgame", err, sizeof err) == 0);
+    CHECK(remove_dir("tgame2/new") == 0);
+    g_d.host.export_dir = "tgame2/out";
+    dashboard_button_rect(host_pages_view(&g_pages), DASHBOARD_CSV, &r);
+    click(r);
+    const char *saved = strstr(g_line, "tgame2/out/dashboard_");
+    CHECK(saved && remove(saved) == 0 && remove_dir("tgame2/out") == 0);
     unlink_dir("tlink_in");
     unlink_dir("tlink_game");
     /* Removing only works while they are empty. */
