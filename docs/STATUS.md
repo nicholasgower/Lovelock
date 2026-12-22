@@ -154,11 +154,14 @@ link here from other documents.
   EGA limits.  Headless default remains 640x350; covered by the `virtual_*`
   playtests and both C selftests.  Real interactive resize/fullscreen has not
   been tested (`docs/QOL.md`).
-- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 58/58
+- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 61/61
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  5,670 game-free C checks + 26 headless boot cases (29 on SDL2) for the tabbed F9 settings
+  7,859 game-free C checks + 26 headless boot cases (29 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 412 recorded option cases.
+- **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
+  whatever the prefs file holds, and F9 can reset it.  `tools/safe_mode_test.py`
+  passes 26 headless cases on both builds.
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 8 cases on both
@@ -200,7 +203,7 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes the layer checks (1,173 game-free checks total
+  `runtime_selftest` includes the layer checks (1,232 game-free checks on Windows, 1,239 on Linux and macOS
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 18 CLI/prefs/env + scripted off/on boot
@@ -226,6 +229,9 @@ link here from other documents.
   smoke, two playtests and two whole-game comparisons under QEMU, with saves and
   frames identical to x64.  Game-free selftests run on a hosted ARM64 runner.
   No ARM64 archives, windowed run or physical device test yet.
+- **macOS (`docs/MACOS.md`):** `Lovelock.app` with native save and open panels
+  builds on a hosted Apple Silicon runner with a stand-in for the game code, and
+  the game-free selftests pass there.  The game has not been run on a Mac.
 - **Verification tools:** `smoke_test.py`, `playtest.py`,
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
@@ -238,10 +244,10 @@ link here from other documents.
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (1,173 game-free
+  `run_runtime_selftest.py` (1,232 on Windows, 1,239 on Linux/macOS, game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
-  (57 headless + 58 with `--window` on both builds, including real-window
+  (60 headless + 58 with `--window` on both builds, including real-window
   keymap/remap, mute-focus and guest-trace), `conformance.py` (5 headless
   dosbox-automation 0.85.1 scenarios, issues none, scanline-aligned static
   chrome 99.85-99.95% / raw exact 97.59-98.33% vs 98% gate),
@@ -255,8 +261,8 @@ link here from other documents.
 
 ## Still open / limitations
 
-- Physical Linux desktop/GPU/audio hardware validation and macOS runtime
-  validation (WSLg virtual X11/Wayland/PulseAudio and dummy drivers only;
+- Physical Linux desktop/GPU/audio hardware validation and running the
+  game on macOS (WSLg virtual X11/Wayland/PulseAudio and dummy drivers only;
   audible output not listened to).
 - Audio fidelity/verification for AdLib/Sound Blaster OPL2, Covox AY8930 and
   Tandy SN76489: deterministic synthesis with envelope/KSR/KSL/EG-type,

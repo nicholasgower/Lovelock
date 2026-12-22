@@ -32,6 +32,14 @@ overlay use (default) nothing is drawn or logged.
 --windowed              start windowed (default)
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
+--gain-speaker, --gain-adlib, --gain-covox, --gain-tandy 0..200
+                        level of each synth in percent; export
+                        SIMEARTH_GAIN_SPEAKER/_ADLIB/_COVOX/_TANDY
+--balance -100..100     left .. right; export SIMEARTH_BALANCE
+--mono / --no-mono      export SIMEARTH_MONO=1 / 0
+--limiter / --no-limiter
+                        export SIMEARTH_LIMITER=1 / 0 (all: docs/AUDIO.md
+                        section 7)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
 --sound MODE            guest sound system: auto (default: upgrade an
@@ -56,6 +64,7 @@ overlay use (default) nothing is drawn or logged.
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
+--safe-mode             start with neutral settings (see "Safe mode and recovery")
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
 F9                      open/close the Lovelock settings overlay (host-only;
@@ -124,6 +133,10 @@ scale = fit            # 1 | 2 | 3 | fit   (omit/auto = authentic default)
 fullscreen = false     # 1/0, true/false, yes/no, on/off
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
+gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
+balance = 0            # -100 left .. 100 right
+mono = off             # same sound on both sides
+limiter = off          # keep loud peaks from clipping
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
@@ -145,6 +158,66 @@ fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
 changed settings to this file (comments/unrelated keys preserved), while the
 rest of this layer does **not** auto-save `last game dir` or window geometry
 into the prefs file.
+
+## Safe mode and recovery
+
+If Lovelock no longer starts, or starts with a picture you cannot use, add
+`--safe-mode`:
+
+```powershell
+Lovelock.exe --safe-mode --game-dir "C:\path\to\SimEarth"
+```
+
+1. The game opens in a 1x window (640x350) with every setting at its default.
+2. Press **F9** and choose **Reset this tab** (Display is the first tab) or
+   **Reset all settings**.
+3. Choose **Save reset**, then **Restart game...**.  The game starts normally
+   again.
+
+With a RecompLauncher or standalone build, use
+`Lovelock --play <data>/build --data=<data> --safe-mode`, where `<data>` is the
+Lovelock data folder.  On macOS, quit the game first, then run
+`open build/macos/Lovelock.app --args --safe-mode` with the path of your app.  On
+Wii U there is no way to pass the option: delete the prefs file from the SD card
+instead ([location](WIIU.md#writable-data-layout)).
+
+What safe mode does:
+
+- It ignores the host prefs file and the environment variables of all settings,
+  so a damaged, unreadable or out-of-date file cannot stop it.  The first problem
+  found in the file is printed.
+- `game_dir`, `exe` and `SIMEARTH_DIR` still count, because the game cannot start
+  without its files.  If one of them is wrong, pass `--game-dir` or `--exe`.
+- Other command line options still apply, so you can try one setting at a time:
+  `--safe-mode --scale 2`.  A wrong option still exits with code 2.
+- It never changes or creates the prefs file unless you choose **Save reset**.
+  Changes made on the F9 page last until the game closes, and settings that need
+  a restart cannot be changed.
+- It does not touch `SIMEARTH.CFG`, the game folder or your saves.
+
+**Save reset** removes the saved values you asked to reset.  Lines that would
+still stop a normal start, such as an unknown key, a bad value or a missing keymap
+file, are kept as comments that begin with `# disabled by safe mode:`.  Everything
+else in the file stays.
+
+**Restart game** starts in safe mode again until a reset was saved, and normally
+afterwards.  If you reset only one tab, a bad value on another tab comes back; use
+**Reset all settings** then.
+
+If it still does not start:
+
+- *The reset could not be saved,* for example because the file is read-only: the
+  message gives the reason, and the game stays in safe mode.  Fix or delete
+  the prefs file by hand ([location](#host-prefs-file)), or use another one with
+  `--prefs FILE`.
+- *It works in safe mode but not after the reset:* check the `SIMEARTH_*`
+  environment variables.  Safe mode ignores them, but a normal start does not.
+- *The game reports a bad `Display Mode` or `Sound Mode`:* that is the game's own
+  configuration.  Set `Display Mode: E` and `Sound Mode: I` in `SIMEARTH.CFG`.
+  Lovelock never edits that file.
+
+`tools/safe_mode_test.py` (26 headless cases) covers all of this except how the
+window looks on a real desktop.
 
 ## Keyboard layout handling and host key remapping
 
@@ -526,6 +599,11 @@ handles dirty-planet prompts.
   `GetOpenFileNameW` (`OFN_OVERWRITEPROMPT`, `OFN_PATHMUSTEXIST`,
   `OFN_NOCHANGEDIR`, `*.pla` filter, `.pla` default extension).  The dialog is
   owned by the Lovelock window (Win32 GDI `HWND` or SDL2 window HWND).
+- **macOS (`Lovelock.app`):** `NSSavePanel` / `NSOpenPanel` from
+  `src/recomp/host/mac_app.m`.  The save panel suggests `.pla` and asks before
+  replacing a file; the open panel lists every file.  Without a desktop session
+  the in-game picker is used.  Tested outside the game only
+  ([MACOS.md](MACOS.md)).
 - **Linux/Unix:** tries `zenity --file-selection` (with `GTK_USE_PORTAL=1` in
   the child so GTK uses the session's XDG desktop portal when one is
   available), then `kdialog --getopenfilename/--getsavefilename`.  If neither
@@ -683,7 +761,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (412 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 5,670 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 7,859 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
 26 boot cases (29 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot

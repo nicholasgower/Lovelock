@@ -99,6 +99,9 @@ jobs:
           python tools/audio_fidelity.py --selftest
           python tools/audio_fidelity.py --check
 
+      - name: Audio mixer (game-free, silent)
+        run: python tools/audio_mixer_test.py --require-sdl
+
       - name: Screenshot and PNG selftest (game-free)
         run: python tools/screenshot_test.py --selftest-only
 
@@ -172,6 +175,7 @@ jobs:
           gcc -std=c11 -O2 -ffp-contract=off -DAUDIO_OFFLINE_TEST -I src -I src/recomp \
             tools/audio_unit.c src/recomp/audio.c -o /tmp/audio_unit
           /tmp/audio_unit
+          python tools/audio_mixer_test.py --require-sdl
 
       - name: Video HAL selftest
         run: python tools/run_video_selftest.py
@@ -199,3 +203,46 @@ jobs:
             -DRECOMP_MEM_HOOK -DRECOMP_TRACE -DRECOMP_IRQ -DSIMEARTH_USE_SDL2 -DSDL_MAIN_HANDLED \
             -I "$S" -I "$S/recomp" -I /tmp/stub -I /tmp/stub/recomp/gen $(pkg-config --cflags sdl2) \
             -c "$S/main.c" $(find "$S/recomp" -maxdepth 1 -name '*.c' ! -name dos_compat.c) "$S"/recomp/host/*.c
+
+  # Game-free macOS build and selftests on Apple Silicon (docs/MACOS.md).  The
+  # app is linked with a stand-in for the lifted code; no game files are here.
+  macos:
+    # macOS runners are scarce: skip the branch push that a pull request repeats.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 15
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install SDL2 and Ninja
+        run: |
+          test "$(uname -m)" = arm64
+          brew install --quiet sdl2 ninja
+
+      - name: Build Lovelock.app and check it
+        run: python tools/macos_app_test.py --stub --modal
+
+      - name: Architecture fixture matches x64
+        run: python tools/arch_fixture_test.py
+
+      - name: Video HAL selftest
+        run: python tools/run_video_selftest.py
+
+      - name: Runtime unit selftest
+        run: python tools/run_runtime_selftest.py
+
+      - name: Host UI, screenshot, title and save selftests
+        run: |
+          python tools/host_ui_test.py --selftest-only
+          python tools/screenshot_test.py --selftest-only
+          python tools/host_title_test.py
+          python tools/save_atomic_test.py --selftest-only
+          python tools/save_format.py --selftest

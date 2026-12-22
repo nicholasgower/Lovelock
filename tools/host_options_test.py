@@ -175,6 +175,8 @@ class Suite:
             ("volume_neg", ["--volume", "-1"], "invalid --volume"),
             ("volume_abc", ["--volume", "abc"], "invalid --volume"),
             ("volume_missing", ["--volume"], "--volume requires a value"),
+            ("gain_201", ["--gain-adlib", "201"], "invalid --gain-adlib"),
+            ("balance_neg_101", ["--balance", "-101"], "invalid --balance"),
             ("prefs_empty", ["--prefs", ""], "--prefs requires a file argument"),
             ("data_dir_missing", ["--data-dir"], "--data-dir requires a directory argument"),
             ("data_dir_empty", ["--data-dir="], "--data-dir requires a directory argument"),
@@ -592,6 +594,27 @@ class Suite:
                 ("12", "1", "1"):
             fails.append(f"CLI should override existing env: {h}")
         self.check("cli_over_env", fails, f"host={h}")
+
+        # Mixer: each level reaches audio_init().
+        prefs = ("gain_speaker = 50\ngain_adlib = 60\nbalance = -30\n"
+                 "mono = on\nlimiter = on\n")
+        env_mix = {"SIMEARTH_GAIN_ADLIB": "120", "SIMEARTH_BALANCE": "20",
+                   "SIMEARTH_MONO": "0"}
+        cli = ["--gain-adlib", "170", "--gain-tandy=0", "--balance", "-100",
+               "--no-limiter"]
+        fails = []
+        for name, args, body, extra, want in (
+                ("default", [], None, None, (100, 100, 100, 100, 0, 0, 0)),
+                ("prefs", [], prefs, None, (50, 60, 100, 100, -30, 1, 1)),
+                ("env", [], prefs, env_mix, (50, 120, 100, 100, 20, 0, 1)),
+                ("cli", cli, prefs, env_mix, (50, 170, 100, 0, -100, 0, 0))):
+            r = self.boot("mixer_" + name, gargs + args, prefs_body=body,
+                          env_extra=extra)
+            line = ("[AUDIO] mixer speaker=%d adlib=%d covox=%d tandy=%d "
+                    "balance=%d mono=%d limiter=%d" % want)
+            if line not in r["text"]:
+                fails.append(f"{name}: missing {line!r}")
+        self.check("mixer_precedence", fails)
 
         # screenshot_format: CLI > SIMEARTH_SCREENSHOT_FORMAT > prefs > png.
         var = "SIMEARTH_SCREENSHOT_FORMAT"

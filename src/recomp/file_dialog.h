@@ -3,8 +3,8 @@
  *
  * The guest MAP.OVL save/load flows call ovl24_2E937 for their DOS file
  * picker.  This host adapter replaces that picker with a native OS dialog
- * (Windows common dialogs, or zenity/kdialog on Linux), hands the guest a
- * synthetic DOS-safe filename, and maps that filename in the DOS file layer
+ * (Windows common dialogs, macOS panels, or zenity/kdialog on Linux), hands the
+ * guest a synthetic DOS-safe filename, and maps that filename in the DOS file layer
  * to the host-chosen path.  Guest serialization, save backups, error modals
  * and Cancel semantics stay in the lifted game code.
  *

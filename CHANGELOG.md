@@ -11,6 +11,20 @@
   `SIMEARTH_MOUSE_WHEEL=0` or prefs `mouse_wheel = off`.  Help no longer
   scrolls by wheel while another window covers part of its text or scrollbar,
   because the text was drawn over the window in front; click Help first.
+- **Safe mode (`docs/QOL.md`, #26):** if a setting keeps the game from starting
+  or makes it unusable, start it with `--safe-mode`.  It opens in a small window
+  with default settings and ignores the saved ones, even if the settings file is
+  damaged.  Press F9 there to reset them.  Resetting now asks whether to save the
+  reset or use it for this session only.
+- **Safer settings file and restart (#26):** a full disk or a crash while
+  settings are saved no longer loses the old file.  On Windows, **Restart game**
+  works when a folder or file name contains spaces.
+- **Sound mixer (`docs/AUDIO.md`, #65):** the Audio tab of the F9 settings now has
+  a level for each kind of sound hardware, balance, mono, a limiter against
+  distortion, live level bars and a test tone.  Changes fade in without clicks,
+  and each setting also has a command line option, an environment variable and a
+  prefs key.  Sound is now sent in stereo; with the default settings both sides
+  play exactly what they did before.
 - **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change
@@ -18,6 +32,10 @@
   screenshot format is now on the page.  A sound mode given with `--sound` or
   `SIMEARTH_SOUND` is now shown and locked correctly.  Command line options,
   settings files and their precedence work as before.
+- **macOS app build (`docs/MACOS.md`, #71):** Lovelock now builds on a Mac as
+  `Lovelock.app`, with the macOS save and open panels for planets and its own
+  icon.  The build and game-free tests run on Apple Silicon, but the game itself
+  has not been run on a Mac yet.  You build it yourself; there is no download.
 - **ARM64 Linux builds (`docs/ARM64.md`, #72):** Lovelock builds and runs on
   ARM64 Linux, and saves and pictures match x64 exactly in the tested games.
   Fixes a sound queue ordering bug and slightly different sound samples on

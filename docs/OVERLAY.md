@@ -36,8 +36,8 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   from the first row to reach the tab strip, use Left/Right there, and press Down
   to go back to the rows.  Or click a tab.  The page always opens on Display.
 - **Keyboard (rows):** Up/Down select, Home/End jump to the first/last row,
-  Left/Right change a value (choice previous/next, on/off, number -/+5), and
-  Enter/Space activate (next choice, on/off, +5, text edit, or the action).
+  Left/Right change a value (choice previous/next, on/off, number -/+5 or 10), and
+  Enter/Space activate (next choice, on/off, number up, text edit, or the action).
   Esc/F9 close.  Rows fixed by the command line or environment show a message
   and cannot be changed.
 - **Description box:** below the rows, for the row under the pointer or else the
@@ -46,16 +46,20 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   left out when the window is too small for it, such as 200x110.
 - **Actions on every tab:** Reset this tab, Reset all settings, Restart game…
   and Close overlay.
+- **Audio tab:** bars show live levels: left and right output on Volume (red
+  after clipping), each synth on its own row, and how far the limiter is turning
+  the sound down.  **Play test tone** plays one second of 440 Hz each time you
+  choose it, or says why nothing would be heard.  It never plays when `SIMEARTH_UI_SCRIPT` is set.
 - **Keyboard (text edit):** printable ASCII is inserted at the caret; arrows,
   Home/End, Backspace and Delete edit; Enter validates/saves; Esc/F9 cancels
   the edit (keeps the previous value).  Selection and clipboard keys are in
   [Text fields and the clipboard](#text-fields-and-the-clipboard).  Mouse
   **OK**/**Cancel** buttons also work.
-- **Keyboard (restart and reset confirm):** default focus is **Cancel**; Left/Right/Tab
+- **Keyboard (restart and reset confirm):** default focus is **Cancel**; Left/Right/Tab/Shift+Tab
   switch buttons; Enter/Space confirms the focused button; Esc/F9 cancels.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
-  list when the window is too small to show every row; at 320x200 and above all
-  rows fit.
+  list when the window is too small to show every row; at 640x350 and above all
+  rows fit.  At 320x200 a tab with more than 7 rows scrolls (today only Audio).
 - **Mouse (list):** left-click a row to select it; clicking the left third of
   an editable numeric/enum/bool row decreases/toggles, the middle activates/
   toggles/cycles, the right third increases/toggles; clicking a text row opens
@@ -130,6 +134,7 @@ value came from:
 | `[CLI]` / `[ENV]` | Given on the command line or in the environment.  Locked for this session; changes are refused so precedence is preserved. |
 | `[saved]` | From the prefs file. |
 | `[restart]` | Saved, but waiting for Restart game. |
+| `[session]` | In use until the game closes, but not what a normal start would use. |
 | none | The default. |
 
 | Tab | Prefs key | CLI option(s) | Precedence (source) | Classification | Justification / live path |
@@ -140,6 +145,13 @@ value came from:
 | Audio | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
 | Audio | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
+| Audio | `gain_speaker` | `--gain-speaker 0..200` | CLI > env `SIMEARTH_GAIN_SPEAKER` > prefs > default (`100`) | **Hot-swappable** | Level of one synth in percent; step ±10.  `audio_set_source_gain()` fades to it over 10 ms ([AUDIO.md](AUDIO.md#7-mixer)). |
+| Audio | `gain_adlib` | `--gain-adlib 0..200` | CLI > env `SIMEARTH_GAIN_ADLIB` > prefs > default (`100`) | **Hot-swappable** | As above. |
+| Audio | `gain_covox` | `--gain-covox 0..200` | CLI > env `SIMEARTH_GAIN_COVOX` > prefs > default (`100`) | **Hot-swappable** | As above. |
+| Audio | `gain_tandy` | `--gain-tandy 0..200` | CLI > env `SIMEARTH_GAIN_TANDY` > prefs > default (`100`) | **Hot-swappable** | As above. |
+| Audio | `balance` | `--balance -100..100` | CLI > env `SIMEARTH_BALANCE` > prefs > default (`0`) | **Hot-swappable** | `audio_set_balance()`; step ±10. |
+| Audio | `mono` | `--mono` / `--no-mono` | CLI > env `SIMEARTH_MONO` > prefs > default (`off`) | **Hot-swappable** | `audio_set_mono()`. |
+| Audio | `limiter` | `--limiter` / `--no-limiter` | CLI > env `SIMEARTH_LIMITER` > prefs > default (`off`) | **Hot-swappable** | `audio_set_limiter()`. |
 | Advanced | `substitute_resources` | `--substitute-resources` / `--no-substitute-resources` | CLI > env `SIMEARTH_SUBSTITUTE_RESOURCES` > prefs > default (`off`) | **Restart required** | Alternate-mode fallback resources are validated/prepared in a private temp dir during initial resource/mode loading; a restart gives a clean fallback state (also ensures `SIMEARTH_SUBSTITUTE_RESOURCES` is exported before boot). |
 | Enhancements | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
@@ -164,9 +176,14 @@ Excluded intentionally:
 ### Reset to defaults
 
 **Reset this tab** and **Reset all settings** ask first, with **Cancel** as the
-default button.  They remove the saved keys from the prefs file, including
-duplicates and alternative spellings, and keep every other line.  Live settings
-change at once; the others wait for Restart game.
+default button:
+
+- **Save reset** removes the saved keys from the prefs file, including duplicates
+  and alternative spellings, and keeps every other line.  Live settings change at
+  once; the others wait for Restart game.
+- **Don't save** changes the live settings until the game closes and leaves the
+  file alone.  Settings that need a restart keep their value, and the status line
+  says how many.
 
 - Rows fixed by the command line or environment are skipped, their saved values
   stay, and the status line says how many.
@@ -174,6 +191,21 @@ change at once; the others wait for Restart game.
   matters for `game_dir`: without it Lovelock looks in a built-in folder, and if
   that has no `SIMEARTH.EXE` the next start would fail.
 - When there is nothing to reset, no dialog opens.
+
+### Safe mode
+
+With `--safe-mode` ([QOL.md](QOL.md#safe-mode-and-recovery)) the title says so and
+the page shows the neutral values in use:
+
+- Changing a live setting affects this session only and writes nothing.
+- Settings that need a restart are locked.
+- The reset dialogs always open, even with nothing to reset, because **Save
+  reset** is the way out.  It then calls `host_prefs_repair()`, which comments out
+  any line a normal start would reject.
+- Once that has worked, Restart game leaves `--safe-mode` out of the new process.
+  The other arguments stay, including a value that happens to be spelled
+  `--safe-mode`.  If the file could not be repaired, the restart stays in safe
+  mode.
 
 ## Persistence and precedence
 
@@ -188,6 +220,14 @@ change at once; the others wait for Restart game.
   rejected.  The prefs path is the resolved host prefs path (never in the game
   directory, never `SIMEARTH.CFG`); a write failure keeps the old value/status
   error in the edit dialog.
+- Every write of the file, including the first default one, goes to
+  `<prefs>.<pid>-<n>.lvtmp` in the same folder and then replaces the original, so
+  a full disk or a crash cannot lose it.  The temporary file is removed on
+  failure, or at the next start after a crash.  The file is written in place, without
+  that protection, if it has hard links or is a link to a missing file, if the
+  folder takes no new files, and on Wii U.  Symbolic links are followed and stay
+  links.  A read-only file is never replaced.  `SIMEARTH_PREFS_FAULT=temp|write|publish`
+  makes a step fail in tests.
 - Values are written using the same syntax the prefs parser accepts
   (`true`/`false`, enum names, decimal volume, path/list text).  Empty text
   input on the optional path rows (`game_dir`, `exe`, `keymap`) removes that
@@ -238,8 +278,8 @@ and real input alike) consumes it through `ui_check_host_restart()`, sets
    resolution identical.
 3. The native executable path is resolved (`GetModuleFileNameA` on Windows,
    `/proc/self/exe` or `argv[0]` on POSIX) and started with the **original
-   `argv[0..argc-1]`** and inherited standard handles (`_spawnv(_P_NOWAIT, …)`
-   on Windows, `fork`+`execv` on POSIX).  The child therefore keeps
+   `argv[0..argc-1]`** (minus `--safe-mode` after a [saved reset](#safe-mode)) and inherited standard handles (`_spawnv(_P_NOWAIT, …)`
+   on Windows, with each argument quoted by `host/win_args.c`; `fork`+`execv` on POSIX).  The child therefore keeps
    RecompLauncher's forwarded arguments, `--data-dir`, `--prefs`, game dir and
    logging setup; it appends to the same `{data}/logs/lovelock.log`, writes
    `{data}/work/`, and uses `{data}/host.ini`.
@@ -395,13 +435,14 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_ui_test.c` | 320 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 946 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
-| `tools/host_tests/settings_tabs_test.c` | 589 | every tab, setting and action by keyboard alone and by mouse alone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
+| `tools/host_ui_test.c` | 341 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 1622 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 977 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
-| `tools/host_tests/pages_test.c` | 118 | page stacking, input routing, modifiers, redraw caching |
+| `tools/host_tests/pages_test.c` | 119 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
-| `tools/host_tests/settings_render_test.c` | 2399 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
+| `tools/host_tests/settings_render_test.c` | 3489 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs

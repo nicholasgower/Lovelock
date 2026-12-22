@@ -126,8 +126,8 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 
 ## Build and run
 
-Requirements: Windows or Linux (macOS should work through CMake + SDL2 but is
-untested), Python with capstone/unicorn for lifting (or pre-generated
+Requirements: Windows or Linux (macOS builds as `Lovelock.app`, but the game has
+not been run there yet; see [docs/MACOS.md](docs/MACOS.md)), Python with capstone/unicorn for lifting (or pre-generated
 `src/recomp/gen/`), the pcrecomp checkout, a C compiler, and the original
 SimEarth DOS files pointed to by `SIMEARTH_DIR` / `--game-dir` (default on
 Windows: `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth`).
@@ -152,7 +152,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 cmake -S . -B build/cmake
 cmake --build build/cmake --config Release -- /m
 
-# SDL2 + MinGW/MSYS2 build on Windows (also the intended Linux/macOS path)
+# SDL2 + MinGW/MSYS2 build on Windows (also the Linux path)
 $env:PATH = "C:\msys64\ucrt64\bin;$env:PATH"
 cmake -S . -B build/sdl -G Ninja ^
   -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe ^
@@ -171,6 +171,7 @@ GAME=/mnt/c/Users/steph/Documents/emulators/emulators/DOS/roms/SimEarth
 python3 tools/smoke_test.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
 python3 tools/smoke_test.py --exe build/wsl-nosdl/Lovelock --game-dir "$GAME"
 # ARM64 Linux: use the linux-arm64 or linux-arm64-cross preset, see docs/ARM64.md
+# macOS: use the macos preset, see docs/MACOS.md
 # WSLg X11 interactive flow + WM_DELETE close + PulseAudio monitor capture
 # (screenshots/log/audio under work/linux_smoke/<scenario>/)
 python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock --game-dir "$GAME"
@@ -303,6 +304,9 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
+| `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
+| `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
+| `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |
 | `SIMEARTH_SOUND` | guest sound system (`auto` default, `config`, `adlib`, `sb`, `pc`, `covox`, `tandy`, `none`; CLI `--sound` overrides) |
 | `SIMEARTH_MOUSE_QUEUE` | optional `1` to queue scripted `SIMEARTH_MOUSE_SCRIPT` state edges like real input (rapid-click tests) |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
@@ -327,7 +331,9 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand) |
 
 Host prefs format, precedence, window scaling/fullscreen and focus-loss details
-are in [docs/QOL.md](docs/QOL.md).  The CLI/prefs layer only parses, validates
+are in [docs/QOL.md](docs/QOL.md).  If a setting keeps the game from starting,
+run it with `--safe-mode`
+([recovery steps](docs/QOL.md#safe-mode-and-recovery)).  The CLI/prefs layer only parses, validates
 and forwards the SIMEARTH_* preferences before guest/audio/runtime init;
 audio volume/mute/sound selection and save-backup behavior live in the
 audio/file layers.
@@ -342,6 +348,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
 py -3.14 tools\settings_golden_test.py              # option help/messages/precedence vs recorded baseline (headless)
+py -3.14 tools\safe_mode_test.py                    # --safe-mode with broken prefs, saved and unsaved resets (headless)
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
 py -3.14 tools\screenshot_test.py                   # F12 PNG/BMP files, names, clipboard fallback (headless)
 py -3.14 tools\host_title_test.py --exe build\Lovelock.exe # window title + icon (headless)
@@ -361,6 +368,7 @@ py -3.14 tools\save_backup_test.py   # automatic cwd .pla backup before overwrit
 py -3.14 tools\save_atomic_test.py   # failed or interrupted saves keep the old file
 py -3.14 tools\audio_test.py
 py -3.14 tools\audio_fidelity.py     # synth accuracy vs DOSBox measurements
+py -3.14 tools\audio_mixer_test.py   # mixer and output backends, silent
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\conformance.py run --scenario all --check  # headless dosbox-automation, 98% scanline-aligned static-chrome gate
 ```
@@ -541,12 +549,14 @@ Lovelock/
     save_atomic_test.py    failed/interrupted save checks + C/Python .pla validator parity
     arch_fixture_test.py   CPU/video/PNG/audio digests that must match x64 on any host CPU
     arm64_emu_test.py      ARM64 Linux build under QEMU, compared with x64 (docs/ARM64.md)
+    macos_app_test.py      Lovelock.app bundle and file panel checks on a Mac (docs/MACOS.md)
     playtest.py            parallel scripted UI/gameplay/planets/modes/save/snapshot/IRQ/quit suite
     conformance.py         headless dosbox-automation reference capture/compare harness
     error_config_test.py   config/resource/read-only error edge-case suite
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
     audio_unit.c           deterministic offline synth buffer/WAV harness
     audio_fidelity.py      synthetic register traces measured against DOSBox (+ audio_render.c, audio_fidelity_ref.json)
+    audio_mixer_test.py    mixer checks offline and on silent winmm/SDL2 devices (+ audio_mixer_test.c)
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     run_runtime_selftest.py, runtime_selftest.c  DOS/BIOS/mouse/video/timer
                            runtime unit selftests (game-free, MSVC + gcc)

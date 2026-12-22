@@ -149,6 +149,7 @@ static void test_modal_stack(void)
     host_pages_open(&g_p, "b");
     host_pages_close(&g_p, "a");
     CHECK(host_pages_is_open(&g_p, "b") && host_pages_modal_open(&g_p));
+    CHECK(host_pages_is_top(&g_p, "b") && !host_pages_is_top(&g_p, "none"));
     host_pages_close(&g_p, "b");
     CHECK(strcmp(g_capture, "+-") == 0 && !host_pages_modal_open(&g_p));
 
