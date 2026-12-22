@@ -433,7 +433,10 @@ computes:
   32-word** history buffer with 64-byte row stride.  `fn_0D9A2`/`fn_0D850`
   shift row `di` left by one word (dropping the oldest sample), scale the new
   value using DGROUP tables `1D5C` (multipliers) and `1D80` (divisors), clamp
-  it to `0..0xEF`, and store it as the newest word.  Concrete saves contain
+  it to `0..0xEF`, and store it as the newest word.  All multipliers are 1; the
+  divisors by row are 9: 10, 10: 120, 11: 12, 12/13: 500, 14: 100, 15..17: 500,
+  others 1.  The graph plots indexes 1..31 above the count; chunk 98 keeps
+  falling below 0 once the row is full.  Concrete saves contain
   values 0..239 only in the expected sparse rows.
 - **Category labels -> row mapping**: the 15-word table at `DGROUP:1D34`
   equals `[15,16,17,4,6,7,9,10,11,12,13,14,1,2,3]` and maps graph categories

@@ -48,7 +48,7 @@ typedef struct Dashboard {
     int area;                   /* DashboardArea with the keyboard */
     int hover_row, hover_button;
     HwList list;
-    char status[320];
+    char status[360];
     int status_is_error;
 } Dashboard;
 

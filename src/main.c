@@ -19,6 +19,7 @@
 #include "recomp/host/screenshot.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/page_dashboard.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
@@ -1740,7 +1741,7 @@ static int ui_check_host_restart(void)
  * SIMEARTH_UI_SCRIPT="ms:key:F9;ms:char:41;ms:str:text;ms:mouse:x:y:btn:down;
  *                     ms:move:x:y;ms:wheel:x:y:notches;ms:snap:name;
  *                     ms:shot:save|copy|reveal;ms:clip:text;
- *                     ms:press|down|up:CTRL+V;..."
+ *                     ms:press|down|up:CTRL+V;ms:page:id;..."
  * only read when explicitly set; default runs are untouched.  Events drive
  * the same HostUi state machine as real window input and work without a
  * window (SIMEARTH_HEADLESS=1).
@@ -1757,7 +1758,7 @@ static int ui_check_host_restart(void)
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
-    UI_SCRIPT_CLIP
+    UI_SCRIPT_CLIP, UI_SCRIPT_PAGE
 };
 struct UiScriptEv {
     unsigned long ms;
@@ -1940,10 +1941,11 @@ static void ui_script_parse(void)
             memset(e, 0, sizeof *e);
             e->ms = ms; e->kind = wheel ? UI_SCRIPT_WHEEL : UI_SCRIPT_MOVE;
             e->x = x; e->y = y; e->down = d;
-        } else if (segn > 5 && strncmp(seg, "snap:", 5) == 0) {
+        } else if (segn > 5 && (strncmp(seg, "snap:", 5) == 0 ||
+                                strncmp(seg, "page:", 5) == 0)) {
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
-            e->ms = ms; e->kind = UI_SCRIPT_SNAP;
+            e->ms = ms; e->kind = seg[0] == 's' ? UI_SCRIPT_SNAP : UI_SCRIPT_PAGE;
             size_t o = 0;
             for (size_t i = 5; i < segn && o + 1 < sizeof e->name; i++)
                 if (isalnum((unsigned char)seg[i]) || seg[i] == '_')
@@ -1990,6 +1992,33 @@ static void ui_title_poll_headless(CPU *cpu)
     ui_title_poll(cpu);
 }
 
+/* ---- planet dashboard ---------------------------------------------------- */
+#define UI_DASHBOARD_POLL_MS 100ul
+
+static Dashboard g_dashboard;
+static unsigned long g_dashboard_next_ms;
+
+static void ui_dashboard_main_loop(CPU *cpu)
+{
+    unsigned long now = host_ms();
+    if (g_dashboard.sampled && (long)(now - g_dashboard_next_ms) < 0) return;
+    g_dashboard_next_ms = now + UI_DASHBOARD_POLL_MS;
+    dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
+}
+
+/* The hook exists only while the page is open. */
+static void ui_dashboard_active(void *user, int on)
+{
+    (void)user;
+    runtime_set_main_loop_hook(on ? ui_dashboard_main_loop : NULL);
+}
+
+static void ui_dashboard_init(void)
+{
+    DashboardHost host = { NULL, "work", ui_dashboard_active, ui_host_ui_log };
+    dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
+}
+
 static int host_ui_script_poll(void)
 {
     const char *spec = getenv("SIMEARTH_UI_SCRIPT");
@@ -2018,6 +2047,8 @@ static int host_ui_script_poll(void)
             ui_script_native_key(e->name, e->down);
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
+        else if (e->kind == UI_SCRIPT_PAGE)
+            host_pages_open(host_ui_pages(&g_host_ui), e->name);
         if (ui_check_host_restart()) return 1;
     }
     return 0;
@@ -5031,6 +5062,7 @@ int main(int argc, char **argv)
                                                     text, buf, sizeof buf),
                                 val[id].source);
         }
+        ui_dashboard_init();
         ui_headless_client_init();
         ui_clipboard_init();
     }

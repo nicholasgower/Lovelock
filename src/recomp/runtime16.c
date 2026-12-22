@@ -1063,6 +1063,9 @@ const char *runtime_current_fn(void) {
     if (d > RECOMP_FN_STACK_MAX) d = RECOMP_FN_STACK_MAX;
     return g_recomp_fn_stack[d - 1] ? g_recomp_fn_stack[d - 1] : "";
 }
+static void (*g_main_loop_hook)(CPU *cpu);
+void runtime_set_main_loop_hook(void (*hook)(CPU *cpu)) { g_main_loop_hook = hook; }
+
 int recomp_enter(const char *fn) {
     if (g_cpu) note_guest_sp(g_cpu);
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
@@ -1072,6 +1075,11 @@ int recomp_enter(const char *fn) {
         copyprotect_autofill(g_cpu);
     if (g_cpu) canvas_repaint_poll(g_cpu, fn);
     if (g_cpu) dialog_center_poll(g_cpu, fn);
+    /* main_loop polls its step timer (fn_1AF13) between steps; the same function
+     * called from inside a step has another return segment. */
+    if (g_main_loop_hook && g_cpu && !strcmp(fn, "fn_1AF13") &&
+        mem_read16(g_cpu, g_cpu->ss, (uint16_t)(g_cpu->sp + 2)) == ULTRA_MAIN_LOOP_SEG)
+        g_main_loop_hook(g_cpu);
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;

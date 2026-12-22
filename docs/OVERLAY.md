@@ -328,7 +328,7 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
   interactive widgets to an `HwItems` list in tab order;
   `hw_items_focus_step()` and `hw_items_hit()` skip disabled ones.
 - **Widgets.**  `hw_panel`, `hw_button`, `hw_tooltip`, `HwScroll`, `HwList`,
-  `hw_tabs_*` and `HwTextField`.  Bound any region with `hw_clip_push/pop`.
+  `hw_tabs_*`, `HwTextField` and the line chart in `host_chart.h`.  Bound any region with `hw_clip_push/pop`.
 - **Redraws.**  Pages redraw after input, open/close and size changes only.
   Call `host_pages_invalidate()` when something else changes, such as live data.
 - **Colors** come from the `HwTheme` table by role (`hw_color(c, HW_COL_...)`),
@@ -342,6 +342,51 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
 
 Every build picks up `src/recomp/host/*.c` automatically; see
 [ADDING_FEATURES.md](ADDING_FEATURES.md#5-new-source-files).
+
+## Planet dashboard
+
+`src/recomp/host/page_dashboard.c` (#52) charts the game's own graph history
+and exports it.  It only reads the game: it adds no samples, changes no state
+and never appears in saves.  While the page is closed it does no work.
+
+| Input | Action |
+|-------|--------|
+| Up/Down, Home/End, or a click on a row | choose a series |
+| Space/Enter, or the click | show or hide it |
+| Left/Right, or the pointer over the chart | read out an older sample |
+| Tab / Shift+Tab | move to Export CSV, Export PNG, Close |
+| Esc / F9 | close |
+
+**What is plotted.** The 15 categories of the game's History window, up to 31
+samples each, exactly as stored (0 to 239).  Stored samples are scaled and
+clamped by the game, so they are graph heights, not game values.  Where the
+source counter is known, the page and the CSV also give the range of counter
+values that produces the stored sample; at 239 only a lower bound is known.
+The game stores no date with a sample, so the x axis counts samples.
+
+| Series | Stored sample | Game value |
+|--------|---------------|------------|
+| Sea Temperature, Air Temperature, Rainfall | verified | exact map mean, 0..255 game scale |
+| Population | verified | range of 10, in millions |
+| BioMass | verified | range of 120, unit unknown |
+| Diversity | verified | range of 12, unit unknown |
+| Fossils, Atomic fuel | verified | range of 500, unit unknown |
+| Food | verified | range of 100, unit unknown |
+| CO2, O2, CH4 | verified | unknown: passes through an undecoded curve first |
+| War, Plague, Pollution | verified | unknown: a running average of undecoded inputs |
+| Rows 0, 5 and 8 | not shown | no category uses them |
+
+OMEGA energy has no history row, so only its current value is shown.  "Now"
+lines use the live counters, and exist only for counters stored in a save.
+
+**When it reads.** A step updates the rows one at a time and can run the UI in
+the middle.  The page therefore copies the history from
+`runtime_set_main_loop_hook()`, which runs between steps, at most 10 times a
+second.  If a game message is open it says it is waiting.  The chart, CSV and
+PNG all use the same copy.
+
+**Exports** go to `work/dashboard_<date>_<time>.csv` or `.png`, next to the
+screenshots.  An existing file is never replaced.
 
 ## Headless backend and tests
 
@@ -361,6 +406,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `mouse:x:y:btn:down` | button 0 (left) or 1 (right), pressed (1) or released (0) |
 | `move:x:y` | pointer movement |
 | `wheel:x:y:n` | n notches, positive = up |
+| `page:id` | open a registered page, such as `dashboard` |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F9` `INSERT` `DELETE` `HOME` `END` and arrows |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
@@ -397,10 +443,11 @@ every C test it finds:
 | `tools/host_ui_test.c` | 317 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
 | `tools/host_tests/host_settings_test.c` | 849 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
 | `tools/host_tests/settings_tabs_test.c` | 560 | every tab, setting and action by keyboard alone and by mouse alone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
-| `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
+| `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 118 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/settings_render_test.c` | 2284 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/dashboard_test.c` | 1246 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs

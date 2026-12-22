@@ -169,7 +169,7 @@ static void detail_text(const Dashboard *d, char *out, size_t n)
     }
     if (d->history.first >= GUEST_HISTORY_POINTS) return;
     k = snprintf(out, n, host_text("dashboard.detail",
-                                   "%s, %d samples ago: %d graph units\n"),
+                                   "%s, %d samples ago: %d units\n"),
                  in->name, NEWEST - p, d->history.stored[d->focus][p]);
     if (k < 0 || (size_t)k >= n) return;
     out += k;

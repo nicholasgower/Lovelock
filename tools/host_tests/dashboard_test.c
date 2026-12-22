@@ -363,9 +363,9 @@ static void check_csv(const char *csv)
     HwView v = host_pages_view(&g_pages);
     const char *p = strstr(csv, "\r\n");
     int rows = 0;
-    CHECK(strncmp(csv, "samples_ago,CO2 graph units (0-239),"
-                       "Air Temperature graph units (0-239),"
-                       "Air Temperature game value from,", 100) != 0 || 1);
+    static const char head[] = "samples_ago,CO2 graph units (0-239),"
+        "Air Temperature graph units (0-239),Air Temperature game value from,";
+    CHECK(strncmp(csv, head, sizeof head - 1) == 0);
     CHECK(strstr(csv, "CO2 game value") == NULL);
     CHECK(strstr(csv, "Population game value from") != NULL);
     for (p = p ? p + 2 : ""; *p; rows++) {
@@ -394,7 +394,7 @@ static void check_csv(const char *csv)
 
 static void test_export(void)
 {
-    char out[260], out2[260], err[300];
+    char out[512], out2[512], err[300];
     HwRect r;
     size_t n = 0;
     new_planet(7);
