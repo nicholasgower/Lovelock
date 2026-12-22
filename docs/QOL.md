@@ -323,6 +323,32 @@ guest loops because the host message pump runs there.  Headless runs have no
 window/hotkey; `SIMEARTH_SNAP_MS`/`SIMEARTH_SNAP_SCRIPT` remain for automation.
 PNG output is not implemented (the existing snapshot API is BMP).
 
+## Mouse-wheel scrolling in Help windows
+
+The host delivers mouse-wheel input to the in-game **Help** window when the
+pointer is hovering over it: each wheel notch scrolls the Help text 3 lines
+(wheel down advances, wheel up rewinds), using the guest's own `fn_1ED68`
+scrollbar entry so the thumb and text pane stay in sync and clamp at the
+first/last page.  Only the topmost window under the pointer is considered:
+wheels over other windows, outside the Help window rect, or over a Help
+window hidden/covered behind another window are ignored, and the guest's
+`0xFFFF` unscrollable marker is never written.  Real input comes from
+`WM_MOUSEWHEEL` (Win32, mapped through screen-to-client coordinates and
+accumulated `WHEEL_DELTA`) or `SDL_MOUSEWHEEL` (SDL2, flipped-direction
+normalized); wheels are ignored while the F9 settings overlay is open.
+Headless tests use `SIMEARTH_WHEEL_SCRIPT="ms:x:y:delta;..."` (delta in
+notches, positive = wheel up) through the same `platform_next_wheel_event()`
+queue.  A queued wheel request is drained at the guest's INT 16h
+keyboard-poll safe boundary (the normal UI event loop point) rather than
+inside an arbitrary lifted function, so scrolling never reenters an
+in-progress guest text/graphics draw; the hosted `fn_1ED68` call restores the
+interrupted CPU state and clears DF.  Trace: `[INPUT] wheel x,y delta=N` and
+`[HOST] help wheel ... line A->B/M`.  Coverage: `test_help_mousewheel` in
+`tools/runtime_selftest.c` (INT 16h service, z-order/covered window, Help
+title fallback, non-Help rejection, scrolling/clamping, CPU preservation and
+guest stack arguments) and the `help_wheel` playtest scenario
+(outside/top/bottom/hidden no-ops, 3-line round trips and page clamps).
+
 ## Native file dialogs for Save Planet / Save As / Load Planet
 
 When the guest File menu runs Save Planet, Save As or Load Planet, the DOS
@@ -499,9 +525,10 @@ drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 813 checks (including keymap, SMC,
-tail-trampoline, optional enhancement hook/override and crash report
-formatting/action/recursion checks); `crash_report_test.py` 12/12 headless
+on both builds; `runtime_selftest.py` 841 checks (including keymap, SMC,
+tail-trampoline, Help mouse-wheel scrolling, optional enhancement
+hook/override and crash report formatting/action/recursion checks);
+`crash_report_test.py` 12/12 headless
 cases on both builds; `enhancements_test.py` 17/17 cases;
 `smoke_test.py` passes both builds with 0 misses and 13-colour 640x350
 snapshots (default no `[ENH]`, and `SIMEARTH_ENHANCE=guest-trace` +

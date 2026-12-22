@@ -69,6 +69,8 @@ static void bios_builtin_service(CPU *cpu, int vec);
 static int  kbd_get_blocking(CPU *cpu);
 static void irq_invoke(CPU *cpu, int vec);
 static void runtime_service_polls(CPU *cpu, const char *source);
+static int  g_host_wheel_pending;
+static void mouse_wheel_poll(CPU *cpu);
 void int_handler(CPU *cpu, int vec);
 
 /* ---- copy-protection answer key ----------------------------------------
@@ -2940,6 +2942,11 @@ static void bios_int10_impl(CPU *cpu)
 static void bios_int16_impl(CPU *cpu)
 {
     uint16_t key;
+    /* Service a pending host wheel request at the guest's keyboard-poll
+     * point: this is the UI event loop's safe boundary, not inside an active
+     * text/graphics redraw where shared DGROUP draw state would be reentered. */
+    if (g_host_wheel_pending && !g_poll_in_progress && !g_in_irq_dispatch)
+        mouse_wheel_poll(cpu);
     enhancements_dispatch_bios_int16(cpu, ENH_PHASE_ENTER);
     if (cpu->ah == 0x01 || cpu->ah == 0x11) {
         /* Peek the BIOS keyboard ring; a peeked key stays until AH=00/10. */
@@ -3110,6 +3117,260 @@ static void mouse_poll_callbacks(CPU *cpu)
     recomp_run_tail(cpu);
     *cpu = saved;
     g_mouse_cb_busy = 0;
+}
+
+/* ---- mouse wheel scrolling over in-game Help windows -------------------
+ * SimEarth's UI library stores open windows in a topmost-first z-order
+ * stack (DGROUP:992C) and each window's objects in a resource block reached
+ * through the 35-entry window table at [C88A]:0800, stride 0x1D.  The Help
+ * window (id 26) has a vertical scrollbar object (type 7) linked through its
+ * +0x26 handle to a scrollable text pane (type 8).  Its current line is the
+ * scrollbar's +0x24 word; the linked text pane's +0x28 word is the byte
+ * offset of the first visible line.  Resident fn_1ED68(handle, line, redraw)
+ * clamps/stores a new line, redraws the thumb and updates the linked text
+ * pane via fn_1E6E3.  We call that same guest entry only when the topmost
+ * window under the host pointer is Help, so wheels over other windows or
+ * over a Help window hidden behind another window are ignored. */
+#define HELP_UI_DGROUP_SEG          0x5169u
+#define HELP_UI_WINDOW_SEG_PTR      0xC88Au
+#define HELP_UI_STACK_SEG_PTR       0xC8A0u
+#define HELP_UI_STACK_OFF           0x992Cu
+#define HELP_UI_STACK_MAX           64
+#define HELP_UI_SLOT_BASE           0x0800u
+#define HELP_UI_SLOT_STRIDE         0x1Du
+#define HELP_UI_MAX_WINDOWS         35
+#define HELP_UI_HELP_WINDOW_ID      26u
+#define HELP_UI_WINDOW_RECT_X       0x05u
+#define HELP_UI_WINDOW_RECT_Y       0x07u
+#define HELP_UI_WINDOW_RECT_X2      0x09u
+#define HELP_UI_WINDOW_RECT_Y2      0x0Bu
+#define HELP_UI_OBJ_TYPE_OFF        0x21u
+#define HELP_UI_OBJ_X               0x04u
+#define HELP_UI_OBJ_Y               0x06u
+#define HELP_UI_OBJ_X2              0x08u
+#define HELP_UI_OBJ_Y2              0x0Au
+#define HELP_UI_OBJ_TYPE_TEXT       8u
+#define HELP_UI_OBJ_TYPE_SCROLL     7u
+#define HELP_UI_OBJ_POS_OFF         0x24u
+#define HELP_UI_OBJ_LINK_OFF        0x26u
+#define HELP_UI_LINE_HEIGHT_OFF     0x7FD4u
+#define HELP_UI_SCROLL_FN_SEG       0x1ECCu
+#define HELP_UI_SCROLL_FN_OFF       0x00A8u /* resident fn_1ED68 */
+#define HELP_WHEEL_LINES_PER_NOTCH  3
+
+static int help_window_object(CPU *cpu, uint16_t win_seg, uint16_t rec_off,
+                              int idx, uint16_t *obj_seg, uint16_t *obj_off,
+                              int *obj_count)
+{
+    uint16_t base = mem_read16(cpu, win_seg, rec_off);
+    uint16_t seg = mem_read16(cpu, win_seg, (uint16_t)(rec_off + 2u));
+    int count;
+    if (!seg) return 0;
+    count = (int)mem_read16(cpu, seg, base);
+    if (count <= 0 || count > 64) return 0;
+    if (idx < 0 || idx >= count) return 0;
+    uint16_t rel = mem_read16(cpu, seg,
+                              (uint16_t)(base + 2u + (uint16_t)(idx * 2)));
+    if (obj_seg) *obj_seg = seg;
+    if (obj_off) *obj_off = (uint16_t)(base + rel);
+    if (obj_count) *obj_count = count;
+    return 1;
+}
+
+static int help_text_max_line(CPU *cpu, uint16_t obj_seg, uint16_t text_off,
+                              uint16_t *max_line)
+{
+    int line_h = (int)(int8_t)mem_read8(cpu, HELP_UI_DGROUP_SEG,
+                                         HELP_UI_LINE_HEIGHT_OFF);
+    int y = (int)mem_read16(cpu, obj_seg, (uint16_t)(text_off + HELP_UI_OBJ_Y));
+    int y2 = (int)mem_read16(cpu, obj_seg,
+                              (uint16_t)(text_off + HELP_UI_OBJ_Y2));
+    if (line_h <= 0 || y2 <= y) return 0;
+    int visible = (y2 - y) / line_h;
+    if (visible <= 0) return 0;
+    uint16_t slot_off = mem_read16(cpu, obj_seg,
+                                   (uint16_t)(text_off + 0x24u));
+    uint16_t slot_seg = mem_read16(cpu, obj_seg,
+                                   (uint16_t)(text_off + 0x26u));
+    if (!slot_seg) return 0;
+    uint16_t text_ptr_off = mem_read16(cpu, slot_seg, slot_off);
+    uint16_t text_ptr_seg = mem_read16(cpu, slot_seg,
+                                       (uint16_t)(slot_off + 2u));
+    if (!text_ptr_seg) return 0;
+    int lines = 0;
+    uint16_t p = text_ptr_off;
+    while (lines < 512) {
+        uint8_t c = mem_read8(cpu, text_ptr_seg, p);
+        if (!c) break;
+        int len = 0;
+        while (len < 1024 &&
+               mem_read8(cpu, text_ptr_seg, (uint16_t)(p + len)) != 0)
+            len++;
+        if (len >= 1024) return 0;
+        p = (uint16_t)(p + len + 1);
+        lines++;
+    }
+    if (lines <= 0) return 0;
+    if (lines <= visible) return 0; /* fn_1EA87 returns FFFF: no scrolling */
+    *max_line = (uint16_t)(lines - visible);
+    return 1;
+}
+
+static int help_window_title_is_help(CPU *cpu, uint16_t win_seg,
+                                     uint16_t rec_off)
+{
+    uint16_t seg = 0, off = 0;
+    int count = 0;
+    if (!help_window_object(cpu, win_seg, rec_off, 0, &seg, &off, &count))
+        return 0;
+    for (int idx = 0; idx < count; idx++) {
+        uint16_t s = 0, o = 0;
+        int n = 0;
+        if (!help_window_object(cpu, win_seg, rec_off, idx, &s, &o, &n))
+            continue;
+        if (mem_read8(cpu, s, (uint16_t)(o + HELP_UI_OBJ_TYPE_OFF)) != 5u)
+            continue; /* title-bar object string is inline at +0x24 */
+        char title[16];
+        int len = 0;
+        while (len < (int)sizeof(title) - 1) {
+            uint8_t c = mem_read8(cpu, s, (uint16_t)(o + 0x24u + len));
+            if (!c) break;
+            title[len++] = (char)c;
+        }
+        title[len] = '\0';
+        while (len > 0 && (title[len - 1] == ' ' || title[len - 1] == '\t'))
+            title[--len] = '\0';
+        int start = 0;
+        while (title[start] == ' ' || title[start] == '\t') start++;
+        const char *p = title + start;
+        if ((p[0] == 'H' || p[0] == 'h') &&
+            (p[1] == 'e' || p[1] == 'E') &&
+            (p[2] == 'l' || p[2] == 'L') &&
+            (p[3] == 'p' || p[3] == 'P') && p[4] == '\0')
+            return 1;
+    }
+    return 0;
+}
+
+static void help_scroll_call(CPU *cpu, uint16_t handle, uint16_t line)
+{
+    CPU saved = *cpu;
+    /* fn_1ED68 is a far-cdecl guest routine in the UI segment; DS must be
+     * DGROUP for its globals and the interrupted guest may have DF set
+     * mid-string operation, while C ABI code (text drawing loops) requires
+     * DF clear.  It returns through the 0xFFFF sentinel and may run normal
+     * guest calls, so save/restore the interrupted CPU. */
+    cpu->ds = HELP_UI_DGROUP_SEG;
+    cpu->flags &= ~FLAG_DF;
+    push16(cpu, 1);                  /* redraw */
+    push16(cpu, line);               /* new first visible line */
+    push16(cpu, handle);             /* window<<8 | scrollbar object index */
+    push16(cpu, HELP_UI_SCROLL_FN_SEG);
+    push16(cpu, 0xFFFF);
+    recomp_dispatch(cpu, HELP_UI_SCROLL_FN_SEG, HELP_UI_SCROLL_FN_OFF);
+    recomp_run_tail(cpu);
+    *cpu = saved;
+}
+
+static int help_mousewheel(CPU *cpu, int x, int y, int delta)
+{
+    if (!cpu || !cpu->mem || cpu->halted || !delta) return 0;
+    uint16_t win_seg = mem_read16(cpu, HELP_UI_DGROUP_SEG,
+                                  HELP_UI_WINDOW_SEG_PTR);
+    uint16_t stack_seg = mem_read16(cpu, HELP_UI_DGROUP_SEG,
+                                    HELP_UI_STACK_SEG_PTR);
+    if (!win_seg) return 0;
+    if (!stack_seg) stack_seg = HELP_UI_DGROUP_SEG;
+    uint16_t top_id = 0xFFFF;
+    for (int i = 0; i < HELP_UI_STACK_MAX; i++) {
+        uint16_t id = mem_read16(cpu, stack_seg,
+                                 (uint16_t)(HELP_UI_STACK_OFF + i * 2));
+        if (id == 0x8000u) break;
+        if (id >= HELP_UI_MAX_WINDOWS) continue;
+        uint16_t rec = (uint16_t)(HELP_UI_SLOT_BASE +
+                                  id * HELP_UI_SLOT_STRIDE);
+        int left = (int)mem_read16(cpu, win_seg,
+                                   (uint16_t)(rec + HELP_UI_WINDOW_RECT_X));
+        int top = (int)mem_read16(cpu, win_seg,
+                                  (uint16_t)(rec + HELP_UI_WINDOW_RECT_Y));
+        int right = (int)mem_read16(cpu, win_seg,
+                                    (uint16_t)(rec + HELP_UI_WINDOW_RECT_X2));
+        int bottom = (int)mem_read16(cpu, win_seg,
+                                     (uint16_t)(rec + HELP_UI_WINDOW_RECT_Y2));
+        if (x >= left && x < right && y >= top && y < bottom) {
+            top_id = id;
+            break;
+        }
+    }
+    if (top_id >= HELP_UI_MAX_WINDOWS) return 0;
+    uint16_t rec = (uint16_t)(HELP_UI_SLOT_BASE +
+                              top_id * HELP_UI_SLOT_STRIDE);
+    uint16_t obj_seg = 0, obj_off = 0;
+    int count = 0;
+    if (!help_window_object(cpu, win_seg, rec, 0, &obj_seg, &obj_off,
+                            &count)) return 0;
+    if (top_id != HELP_UI_HELP_WINDOW_ID &&
+        !help_window_title_is_help(cpu, win_seg, rec)) return 0;
+    for (int idx = 0; idx < count; idx++) {
+        uint16_t s = 0, o = 0;
+        int n = 0;
+        if (!help_window_object(cpu, win_seg, rec, idx, &s, &o, &n))
+            continue;
+        if (mem_read8(cpu, s, (uint16_t)(o + HELP_UI_OBJ_TYPE_OFF)) !=
+            HELP_UI_OBJ_TYPE_SCROLL) continue;
+        uint16_t link = mem_read16(cpu, s,
+                                   (uint16_t)(o + HELP_UI_OBJ_LINK_OFF));
+        if (link == 0xFFFFu || (link >> 8) != top_id) continue;
+        int tidx = link & 0xFF;
+        if (tidx == idx) continue;
+        uint16_t ts = 0, to = 0;
+        int tn = 0;
+        if (!help_window_object(cpu, win_seg, rec, tidx, &ts, &to, &tn))
+            continue;
+        if (mem_read8(cpu, ts, (uint16_t)(to + 0x21u)) !=
+            HELP_UI_OBJ_TYPE_TEXT) continue;
+        uint16_t max_line = 0;
+        if (!help_text_max_line(cpu, ts, to, &max_line)) continue;
+        int cur = (int)mem_read16(cpu, s, (uint16_t)(o + 0x24u));
+        long next = (long)cur -
+                    (long)delta * HELP_WHEEL_LINES_PER_NOTCH;
+        if (next < 0) next = 0;
+        if (next > (long)max_line) next = (long)max_line;
+        if (next == cur) return 0;
+        if (trace_enabled())
+            trace_log("[HOST] help wheel %d,%d delta=%d line %d->%d/%u\n",
+                      x, y, delta, cur, (int)next, (unsigned)max_line);
+        uint16_t handle = (uint16_t)((top_id << 8) | (uint16_t)idx);
+        help_scroll_call(cpu, handle, (uint16_t)next);
+        return 1;
+    }
+    return 0;
+}
+
+void runtime_wheel_notify(void)
+{
+    g_host_wheel_pending = 1;
+}
+
+static void mouse_wheel_poll(CPU *cpu)
+{
+    static int busy;
+    int x = 0, y = 0, delta = 0;
+    if (!g_host_wheel_pending || busy) return;
+    if (!cpu || !cpu->mem || cpu->halted) {
+        g_host_wheel_pending = 0;
+        return;
+    }
+    int saved_poll = g_poll_in_progress;
+    busy = 1;
+    g_poll_in_progress = 1; /* no nested IRQ/UI/input polls in hosted draw */
+    while (!cpu->halted && platform_next_wheel_event(&x, &y, &delta)) {
+        if (!delta) continue;
+        help_mousewheel(cpu, x, y, delta);
+    }
+    g_host_wheel_pending = 0;
+    g_poll_in_progress = saved_poll;
+    busy = 0;
 }
 
 static void mouse_int33_impl(CPU *cpu)

@@ -113,6 +113,10 @@ void video_poll(CPU *cpu);
 int  platform_next_key_event(uint16_t *ax);
 int  platform_wait_key(void);
 void platform_mouse(int *x, int *y, int *buttons);
+int  platform_next_wheel_event(int *x, int *y, int *delta);
+/* Host queue calls this after enqueueing a wheel event so runtime polls can
+ * skip platform_next_wheel_event() entirely while no wheel input is pending. */
+void runtime_wheel_notify(void);
 void platform_sleep_ms(unsigned ms);
 /* Host native file dialog support: release/restore input around a modal OS
  * dialog, and return the main window handle (HWND on Win32, NULL otherwise). */
