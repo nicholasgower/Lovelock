@@ -113,4 +113,5 @@ moved, scrolled and zoomed views and nine window sizes up to 3840x2160, every va
 that guest memory stays the same.  It also decodes a whole made-up planet both in
 C and through the layout in `tools/save_format.py`; `--save FILE` adds a real one.
 The `map_inspector` playtest switches the inspector on through F9 in a running
-game and compares what it reports with the planet it then saves.
+game, compares what it reports with the planet it then saves, and checks that
+turning the panel on changes the window picture but no pixel of the game's own.

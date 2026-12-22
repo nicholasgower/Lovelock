@@ -36,6 +36,7 @@ typedef struct MapInspector {
     int vx, vy;                 /* pointer in logical px */
     int vw, vh;                 /* view size that vx, vy belong to */
     int left;                   /* pinned panel is in the left corner */
+    HwRect box;                 /* last drawn box, in client px (for tests) */
 } MapInspector;
 
 /* Registers the page.  Returns 0, or -1 when the registry refuses it. */

@@ -4976,8 +4976,10 @@ def scenario_climate_layers(args, verbose):
 def scenario_map_inspector(args, verbose):
     """Point the map-cell inspector at the running game (issue #53): Map window
     at two places, two layers and the Edit view, then save the planet and compare
-    every reported cell with the .pla file.  A second run without the setting
-    must leave the same frames and no trace of the inspector."""
+    every reported cell with the .pla file.  While paused, the inspector is
+    switched on, off and on again: the guest frame must not change at all, and the
+    window picture must change only where the panel is."""
+    import host_ui_test
     import map_inspector_test
     import save_format
 
@@ -4999,8 +5001,8 @@ def scenario_map_inspector(args, verbose):
     # 88,92 and after the second drag at 101,80 (cells from x = 96).
     mouse.extend(drag_window(12000, 100, 298, 517, 84))
     mouse.append("13400:300:200:0")                     # Map 53,36
-    mouse.extend(click_events(14600, 104 + 29 * 6, 300))    # Air Temperature
-    mouse.append("16000:420:119:0")                     # Map 83,9
+    mouse.extend(click_events(16000, 104 + 29 * 6, 300))    # Air Temperature
+    mouse.append("17600:420:119:0")                     # Map 83,9
     mouse.extend(drag_window(19000, 517, 84, 530, 72))
     mouse.append("22000:300:201:0")                     # Map 51,40
     mouse.extend(click_events(23500, 300, 34))          # raise the Edit view
@@ -5009,34 +5011,33 @@ def scenario_map_inspector(args, verbose):
     mouse.extend(drag_events(27500, 10, 8, *FILE_SAVE))
     mouse.extend(click_events(29800, *SAVE_DIALOG_NAME))
     mouse.extend(click_events(32700, *SAVE_DIALOG_SAVE))
-    snaps = [(14200, "terrain"), (18600, "air"), (22900, "moved"), (25600, "edit")]
-    client = [(ms + 100, name) for ms, name in snaps]
-    merged = Checker("map_inspector", verbose)
+    snaps = [(14100, "on"), (14900, "off")]
 
-    def one(mode):
-        name = f"map_inspector_{mode}"
-        ui = [f"{ms}:snap:{n}" for ms, n in client]
-        if mode == "pinned":        # F9, Enhancements, Map inspector, two right
-            ui = [f"{11300 + 40 * i}:key:{k}" for i, k in enumerate(
-                ["F9", "TAB", "TAB", "TAB", "TAB", "DOWN", "RIGHT", "RIGHT", "ESC"])] + ui
-        extra = {"SIMEARTH_UI_CLIENT": "1280x700",
-                 "SIMEARTH_UI_SCRIPT": ";".join(ui),
-                 "SIMEARTH_PREFS": str(ROOT / "work" / "playtest" / name / "host.ini")}
-        run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
-                           36, args.exe, args.game_dir, extra=extra)
-        c = Checker(name, verbose)
-        common_boot_checks(c, run)
-        merged.failures.extend(f"{name}: {f}" for f in c.failures)
-        return run
+    def switch(ms, *steps):     # F9, Enhancements, Map inspector
+        return [f"{ms + 40 * i}:key:{k}" for i, k in enumerate(
+            ("F9", "TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC"))]
 
-    jobs = 2 if getattr(args, "jobs", 1) > 1 else 1
-    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        on, off = pool.map(one, ("pinned", "off"))
+    ui = switch(11300, "RIGHT", "RIGHT") + ["14100:snap:on"]
+    ui += switch(14300, "LEFT", "LEFT") + ["14900:snap:off"]
+    ui += switch(15100, "RIGHT", "RIGHT") + ["25600:snap:edit"]
+    name = "map_inspector"
+    extra = {"SIMEARTH_UI_CLIENT": "1280x700",
+             "SIMEARTH_UI_SCRIPT": ";".join(ui),
+             "SIMEARTH_PREFS": str(ROOT / "work" / "playtest" / name / "host.ini")}
+    on = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                      36, args.exe, args.game_dir, extra=extra)
+    c = Checker(name, verbose)
+    common_boot_checks(c, on)
 
-    c = merged
-    c.need("[HOST] inspector" not in off.text, "inspector ran while off")
-    c.need("[UI] apply id=map_inspector value=pinned" in on.text,
-           "F9 did not switch the inspector on")
+    # The log in parts: default, on, off, on.
+    parts = re.split(r"^\[UI\] apply id=map_inspector value=(\w+).*$", on.text, flags=re.M)
+    states = [v for v in parts[1::2]]
+    c.need([s for s in states if s != "pointer"] == ["pinned", "off", "pinned"],
+           f"F9 switched the inspector through {states}")
+    c.need("[HOST] inspector" not in parts[0], "inspector ran by default")
+    for state, text in zip(states, parts[2::2]):
+        if state == "off":
+            c.need("[HOST] inspector" not in text, "inspector ran while off")
     seen = re.findall(r"^\[HOST\] inspector (map|edit) (\d+),(\d+) ([^|]*?) \| (.*?)\r?$",
                       on.text, re.M)
     c.note(f"{len(seen)} inspector updates")
@@ -5045,6 +5046,8 @@ def scenario_map_inspector(args, verbose):
                ("map", 51, 40, "Air Temperature"), ("edit", 8, 4, "No data layer"))
     for want in targets:
         c.need(want in got, f"inspector never reported {want}")
+    c.need("[HOST] inspector held map 53,36 Air Temperature |" in on.text,
+           "the pinned panel did not follow the layer button")
 
     # The planet was paused by then, so the save holds the values shown.
     save_path = on.run_dir / "test.pla"
@@ -5067,15 +5070,32 @@ def scenario_map_inspector(args, verbose):
                    f"{key}: life {shown.get('Life')!r} but byte {r[3]}")
         c.note(f"{len(last)} cells match the save")
 
-    for name in ("terrain", "air", "moved", "edit"):
-        a, b = on.snap(name), off.snap(name)
-        if c.need(a and b, f"missing snapshot {name}"):
-            # Two runs do not pause on the same tick, so a map icon or two may
-            # differ.  The opaque panel would change most of its 11,760 pixels.
-            panel = (430, 20, 640, 76)
-            c.need(diff_pixels(a, b, panel) < 600,
-                   f"{name}: the inspector is in the guest frame")
-    return merged, on
+    # The panel's own rectangle, logged once the "on" picture was drawn.
+    m = re.search(r"\[UI\] snap work/ui_on\.ppm.*?"
+                  r"\[HOST\] inspector box (\d+),(\d+) (\d+)x(\d+)", on.text, re.S)
+    guest = on.snap("on"), on.snap("off")
+    client = [on.run_dir / "work" / f"ui_{n}.ppm" for n in ("on", "off")]
+    if c.need(m and all(guest) and all(p.is_file() for p in client),
+              "missing pictures with the inspector on and off"):
+        x, y, w, h = (int(v) for v in m.groups())
+        shown = [Frame(cw, ch, [px[i:i + cw * 3] for i in range(0, len(px), cw * 3)])
+                 for cw, ch, px in map(host_ui_test.read_ppm, client)]
+        inside = diff_pixels(*shown, (x, y, x + w, y + h))
+        total = diff_pixels(*shown, (0, 0, shown[0].w, shown[0].h))
+        c.need(inside > w * h // 2, f"panel not visible: {inside} of {w * h} px")
+        # The game blinks its pointer (at 300,200) while it redraws; nothing
+        # else may change.
+        k = shown[0].w // guest[0].w
+        arrow = (296, 196, 316, 216)
+        rest = total - inside - diff_pixels(*shown, tuple(k * v for v in arrow))
+        c.need(rest == 0, f"{rest} px changed outside the panel")
+        box = (x // k, y // k, (x + w) // k, (y + h) // k)
+        c.need(diff_pixels(*guest, box) == 0, "the panel is in the guest frame")
+        c.need(diff_pixels(*guest, (0, 0, guest[0].w, guest[0].h)) ==
+               diff_pixels(*guest, arrow),
+               "the inspector changed the guest frame")
+        c.note(f"panel {w}x{h} at {x},{y}: {inside} px in the window, 0 in the game")
+    return c, on
 
 
 def scenario_virtual_resize(args, verbose):

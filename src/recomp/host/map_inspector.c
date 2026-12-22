@@ -62,7 +62,14 @@ static void pointer_pos(const MapInspector *mi, HwView v, int *x, int *y)
     *y = mi->py * v.h / mi->guest_h;
 }
 
-static void render_pointer(const MapInspector *mi, HwCtx *c)
+static void draw_box(MapInspector *mi, HwCtx *c, HwRect r)
+{
+    int k = c->view.scale;
+    mi->box = (HwRect){ r.x * k, r.y * k, r.w * k, r.h * k };
+    hw_panel(c, r);
+}
+
+static void render_pointer(MapInspector *mi, HwCtx *c)
 {
     int cols = LABEL_COLS + (int)hw_text_cols(mi->layer), rows = 2;
     for (int i = 0; i < mi->fields; i++) {
@@ -81,7 +88,7 @@ static void render_pointer(const MapInspector *mi, HwCtx *c)
     if (r.x < 0) r.x = 0;
     if (r.y < 0) r.y = 0;
 
-    hw_panel(c, r);
+    draw_box(mi, c, r);
     char cell[32];
     snprintf(cell, sizeof cell, "%d, %d", mi->cell.x, mi->cell.y);
     int x = r.x + PAD, y = r.y + PAD;
@@ -121,7 +128,7 @@ static void render_pinned(MapInspector *mi, HwCtx *c)
     }
     int bottom = r.y + r.h - PAD;
 
-    hw_panel(c, r);
+    draw_box(mi, c, r);
     char cell[48];
     snprintf(cell, sizeof cell, "%d, %d (%s)", mi->cell.x, mi->cell.y,
              mi->hit.view == GUEST_VIEW_MAP ? "Map" : "Edit");

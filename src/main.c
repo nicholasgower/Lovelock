@@ -2002,6 +2002,12 @@ static void ui_inspector_poll(CPU *cpu)
         map_inspector_describe(&g_inspector, line, sizeof line);
         trace_log("[HOST] inspector %s\n", line);
     }
+    static HwRect logged;
+    if (trace_enabled() && memcmp(&logged, &g_inspector.box, sizeof logged)) {
+        logged = g_inspector.box;
+        trace_log("[HOST] inspector box %d,%d %dx%d\n", logged.x, logged.y,
+                  logged.w, logged.h);
+    }
 }
 
 static void ui_title_poll(CPU *cpu)
