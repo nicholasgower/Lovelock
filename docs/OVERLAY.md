@@ -406,8 +406,8 @@ every C test it finds:
 | `tools/host_tests/pages_test.c` | 118 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/settings_render_test.c` | 2284 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
-| `tools/host_tests/host_actions_test.c` | 572 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
-| `tools/host_tests/page_shortcuts_test.c` | 271 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
+| `tools/host_tests/host_actions_test.c` | 668 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs
@@ -420,7 +420,7 @@ values with `tools/golden/host_settings.json`, recorded before the settings move
 into the table.
 
 With `--exe` the runner also boots the game headlessly: 13 settings, prefs,
-reset and restart cases, 12 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
+reset and restart cases, 13 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
 SDL's invisible `dummy` video driver at scales 1x to 3x.  Each client case
 checks that frames before opening and after closing hold only exact scaled game
@@ -431,7 +431,7 @@ The shortcut cases send `press:`/`down:`/`up:` events and compare the exact
 `[IRQ09]` make/break list the game received: none while a page is open, the
 usual ones when it is closed, and matched pairs when Ctrl or Alt is held across
 opening or closing.  They also check each default host shortcut, changing and
-reloading them, a file from a newer version, and that `SIMEARTH_KEYS` skips them.
+reloading them, keys that stay held, a file from a newer version, and that `SIMEARTH_KEYS` skips them.
 
 ## Real-window manual verification checklist
 

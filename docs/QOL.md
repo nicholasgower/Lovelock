@@ -749,9 +749,9 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (412 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 6,269 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 6,366 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-30 boot cases (33 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+31 boot cases (34 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, CLI lock, restart-required rows, text edit, reset all, restart cancel,
 confirmed self-relaunch with `--data-dir`/logs/work/child prefs, and the
