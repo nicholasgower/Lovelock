@@ -60,7 +60,7 @@ static const HostUiSettingDesc g_settings[HOST_UI_SET_COUNT] = {
     {
         HOST_UI_SET_ENHANCE, "enhance", "Enhancements",
         "--enhance / --no-enhance", HOST_UI_TYPE_TEXT, 1, NULL, 0, 0, 0,
-        "Opt-in enhancement list (guest-trace, mute-focus); hooks set at boot"
+        "Opt-in enhancement list (guest-trace, mute-focus, reference-audio); hooks set at boot"
     },
     {
         HOST_UI_SET_GAME_DIR, "game_dir", "Game dir", "--game-dir",

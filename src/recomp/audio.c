@@ -29,8 +29,9 @@
  *     12-bit/16-bit tone periods, 9 duty cycles, 5-bit volume table, 17-bit
  *     LFSR noise with AY8930 taps, three 32-step envelope generators with
  *     AY8930 shapes/periods.  Expanded tone periods are one octave above
- *     compat for the same numeric period (hardware-verified AY8930 rule),
- *     matching SimEarth's shared note table against Tandy mode.  Noise
+ *     compat for the same numeric period.  That keeps SimEarth's shared note
+ *     table in tune with Tandy mode, but the factor is inferred from the game,
+ *     not confirmed on hardware (see docs/AUDIO.md section 6).  Noise
  *     AND/OR masks and I/O port synth are stored but not applied to audio.
  *   - SN76489: three 10-bit tone channels plus the noise channel with
  *     SN76489 15-bit taps (bit0^bit1, feedback bit14), white/periodic mode,
@@ -50,6 +51,12 @@
  * byte-identical; reentrant/recursive filling skips the hook and changing a
  * hook while a block is executing is rejected (-1).  enhancements.c registers
  * its bridge only when an ENH_EVENT_AUDIO_PCM hook exists.
+ *
+ * Reference synth: audio_set_reference_synth(1) (the opt-in `reference-audio`
+ * enhancement) replaces the approximations that measurably differ from DOSBox
+ * or the chip documentation.  Off, every code path below is the original one
+ * and output is byte-identical.  See docs/AUDIO.md section 6 and
+ * tools/audio_fidelity.py.
  */
 #include "runtime16.h"
 #include <stdio.h>
@@ -96,6 +103,19 @@ void audio_set_master_mute(int mute)
 int audio_get_master_mute(void)
 {
     return g_master_mute ? 1 : 0;
+}
+
+/* Nonzero selects the reference synth.  Set before audio starts. */
+static volatile int g_ref_synth;
+
+void audio_set_reference_synth(int on)
+{
+    g_ref_synth = on ? 1 : 0;
+}
+
+int audio_get_reference_synth(void)
+{
+    return g_ref_synth;
 }
 
 /* ---- opt-in PCM hook (audio.pcm enhancement boundary) ------------------ */
@@ -257,6 +277,8 @@ static double g_sin_tab[1024];
 static double g_opl_att_gain[1024];
 static double g_ay_gain[32];
 static double g_tandy_gain[16];
+static uint16_t g_opl_logsin[256];   /* -log2(sin) of a quarter wave, 8.8 fixed */
+static uint16_t g_opl_exp[256];      /* 2^(-i/256) as an 11-bit mantissa */
 
 static double poly_sin(double x)
 {
@@ -287,6 +309,22 @@ static void synth_tables_init(void)
     g_tandy_gain[0] = 1.0;
     for (int i = 1; i < 15; i++) g_tandy_gain[i] = g_tandy_gain[i - 1] * tandy_step;
     g_tandy_gain[15] = 0.0;
+    /* YM3812 log-sine and exponent tables, from their published formulas:
+     * round(-256*log2(sin((i+0.5)*pi/512))) and round(1024*2^(1-(i+1)/256)). */
+    double exp_step = 0.9972960560854701;  /* 2^(-1/256) */
+    double e = 2048.0;
+    for (int i = 0; i < 256; i++) {
+        e *= exp_step;
+        g_opl_exp[i] = (uint16_t)(e + 0.5);
+        double v = poly_sin(((double)i + 0.5) * AUDIO_PI / 512.0);
+        double lg = 0.0;
+        while (v < 1.0) { v *= 2.0; lg += 1.0; }
+        for (double bit = 0.5; bit > 1e-6; bit *= 0.5) {
+            v *= v;
+            if (v >= 2.0) { v *= 0.5; lg -= bit; }
+        }
+        g_opl_logsin[i] = (uint16_t)(lg * 256.0 + 0.5);
+    }
     g_tables_ready = 1;
 }
 
@@ -355,6 +393,8 @@ static uint64_t g_opl_env_fp;
 static uint32_t g_opl_env_counter;
 static double g_opl_am_phase, g_opl_pm_phase;
 
+static void opl_ref_key_on(int ch);
+
 static void opl_key_on(int ch)
 {
     OplChan *c = &g_opl_ch[ch];
@@ -362,11 +402,13 @@ static void opl_key_on(int ch)
     (void)slot0; (void)slot1;
     for (int o = 0; o < 2; o++) {
         c->op[o].phase = 0.0;
-        c->op[o].env_att = 1023;
+        /* The chip attacks from the current level; the default restarts. */
+        if (!g_ref_synth) c->op[o].env_att = 1023;
         c->op[o].stage = OPL_ATTACK;
     }
     c->prev_mod1 = 0.0;
     c->prev_mod2 = 0.0;
+    opl_ref_key_on(ch);
 }
 
 static void opl_key_off(int ch)
@@ -453,7 +495,10 @@ static void opl_clock_env(int ch, int opi, uint32_t env_counter)
         if (rate >= 62) {
             o->env_att = 0;
         } else if (inc > 0) {
-            o->env_att -= (((o->env_att + 1) * inc) >> 4);
+            /* The chip adds (~att * inc) >> 4, which rounds away from zero.
+             * Truncating instead stalls the attack a few steps short of full
+             * level, so the note never starts to decay. */
+            o->env_att -= ((o->env_att + 1) * inc + (g_ref_synth ? 15 : 0)) >> 4;
             if (o->env_att <= 0) o->env_att = 0;
         }
         if (o->env_att <= 0) o->stage = OPL_DECAY;
@@ -546,8 +591,100 @@ static double opl_op_step(int ch, int opi, double phase_mod)
     return s * g_opl_att_gain[att];
 }
 
+/* ---- reference OPL2 operator path ---- */
+
+static struct {
+    uint32_t phase[OPL_CHANNELS][2];    /* 19-bit phase accumulators */
+    int fb[OPL_CHANNELS][2];            /* last two modulator outputs */
+    uint32_t clock;                     /* chip samples, drives the LFOs */
+    double prev, cur, frac;             /* 49716 -> 44100 Hz interpolation */
+} g_oplr;
+
+static void opl_ref_key_on(int ch)
+{
+    g_oplr.phase[ch][0] = g_oplr.phase[ch][1] = 0;
+}
+
+/* One chip-rate operator sample, -4084..4084, from integer log/exp tables. */
+static int opl_ref_op(int ch, int opi, int mod)
+{
+    static const uint8_t mult2[16] = {  /* multiple * 2 */
+        1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 20, 24, 24, 30, 30
+    };
+    const uint8_t *r = g_opl_synth_regs;
+    const OplOp *o = &g_opl_ch[ch].op[opi];
+    int slot = g_opl_slot[ch][opi];
+    int fnum = r[0xA0 + ch] | ((r[0xB0 + ch] & 3) << 8);
+    int block = (r[0xB0 + ch] >> 2) & 7;
+    int f = fnum;
+    if (r[0x20 + slot] & 0x40) {
+        /* Vibrato: 8 steps of 1024 samples, up to fnum/128 (14 cents) deep. */
+        int pos = (g_oplr.clock >> 10) & 7;
+        int range = (pos & 3) ? (fnum >> 7) & 7 : 0;
+        if (pos & 1) range >>= 1;
+        if (!(r[0xBD] & 0x40)) range >>= 1;
+        f += (pos & 4) ? -range : range;
+    }
+    uint32_t step = ((((uint32_t)f << block) >> 1) * mult2[r[0x20 + slot] & 15]) >> 1;
+    int ph = (int)(g_oplr.phase[ch][opi] >> 9) + mod;
+    g_oplr.phase[ch][opi] = (g_oplr.phase[ch][opi] + step) & 0x7FFFFu;
+    if (o->stage == OPL_OFF || o->env_att >= 1023) return 0;
+
+    int att = o->env_att + ((r[0x40 + slot] & 0x3F) << 3) +
+              opl_ksl_atten_units(slot, block, fnum);
+    if (r[0x20 + slot] & 0x80) {
+        /* Tremolo: 210-step triangle, 64 samples each, 4.8 or 1 dB deep. */
+        int t = (int)((g_oplr.clock >> 6) % 210u);
+        if (t >= 105) t = 210 - t;
+        att += (t >> ((r[0xBD] & 0x80) ? 2 : 4)) << 1;
+    }
+    if (att > 1023) att = 1023;
+    int wave = (r[0x01] & 0x20) ? r[0xE0 + slot] & 3 : 0;
+    int neg = (ph & 0x200) != 0;
+    if ((wave == 1 && neg) || (wave == 3 && (ph & 0x100))) return 0;
+    if (wave) neg = 0;
+    int idx = (ph & 0x100) ? (~ph & 0xFF) : (ph & 0xFF);
+    int lg = g_opl_logsin[idx] + (att << 2);
+    int v = ((int)g_opl_exp[lg & 0xFF] << 1) >> (lg >> 8);
+    return neg ? -v : v;
+}
+
+static double opl_ref_chip_sample(void)
+{
+    int sum = 0;
+    opl_clock_chip_tick();
+    for (int ch = 0; ch < OPL_CHANNELS; ch++) {
+        const OplChan *c = &g_opl_ch[ch];
+        int *fb = g_oplr.fb[ch];
+        if (c->op[0].stage == OPL_OFF && c->op[1].stage == OPL_OFF) continue;
+        int fc = g_opl_synth_regs[0xC0 + ch];
+        int level = (fc >> 1) & 7;      /* each step doubles the feedback */
+        int fbmod = level ? (fb[0] + fb[1]) / (1 << (9 - level)) : 0;
+        int mod = opl_ref_op(ch, 0, fbmod);
+        fb[1] = fb[0];
+        fb[0] = mod;
+        /* Full modulator output shifts the carrier phase by four cycles. */
+        int car = opl_ref_op(ch, 1, (fc & 1) ? 0 : mod);
+        sum += (fc & 1) ? mod + car : car;
+    }
+    g_oplr.clock++;
+    return (double)sum * (OPL_AMP_DEFAULT / 4084.0);
+}
+
+static double opl_ref_next_sample(void)
+{
+    g_oplr.frac += OPL_CHIP_RATE / (double)AUDIO_SR;
+    while (g_oplr.frac >= 1.0) {
+        g_oplr.frac -= 1.0;
+        g_oplr.prev = g_oplr.cur;
+        g_oplr.cur = opl_ref_chip_sample();
+    }
+    return g_oplr.prev + (g_oplr.cur - g_oplr.prev) * g_oplr.frac;
+}
+
 static double opl_next_sample(void)
 {
+    if (g_ref_synth) return opl_ref_next_sample();
     g_opl_env_fp += OPL_ENV_FP_INC;
     while (g_opl_env_fp >= ((uint64_t)1 << 32)) {
         g_opl_env_fp -= ((uint64_t)1 << 32);
@@ -723,7 +860,7 @@ static unsigned ay_env_period(const AyChip *c, int ch, int expanded)
     return (unsigned)c->reg[0x12] | ((unsigned)c->reg[0x13] << 8);
 }
 
-static double ay_next_sample(void)
+static double ay_next_sample(double rate)
 {
     int active = g_covox_active;
     if (active < 0 || active >= 4) return 0.0;
@@ -737,14 +874,14 @@ static double ay_next_sample(void)
         unsigned ep = ay_env_period(c, e, expanded);
         if (ep == 0) ep = 1;
         double step_rate = AY_CLOCK / (8.0 * (double)ep);
-        ay_env_tick(&c->env[e], step_rate / (double)AUDIO_SR);
+        ay_env_tick(&c->env[e], step_rate / rate);
     }
 
     /* Noise LFSR (AY8930 17-bit, taps bit0 ^ bit2). */
     unsigned np = expanded ? (unsigned)(c->reg[0x06] ? c->reg[0x06] : 1)
                            : (unsigned)((c->reg[0x06] & 0x1F) ? (c->reg[0x06] & 0x1F) : 1);
     double noise_rate = AY_CLOCK / ((expanded ? 8.0 : 16.0) * (double)np);
-    c->noise_phase += noise_rate / (double)AUDIO_SR;
+    c->noise_phase += noise_rate / rate;
     int guard = 0;
     while (c->noise_phase >= 1.0 && guard++ < 64) {
         c->noise_phase -= 1.0;
@@ -773,7 +910,7 @@ static double ay_next_sample(void)
         }
         if (period == 0) period = 1;
         double freq = AY_CLOCK / ((expanded ? 8.0 : 16.0) * (double)period);
-        double ph = c->tone_phase[ch] + freq / (double)AUDIO_SR;
+        double ph = c->tone_phase[ch] + freq / rate;
         ph -= (double)(long long)ph;
         if (ph < 0.0) ph += 1.0;
         c->tone_phase[ch] = ph;
@@ -789,6 +926,11 @@ static double ay_next_sample(void)
         int env_enabled = (amp_reg & 0x20) != 0;
         int amp = env_enabled ? (expanded ? c->env[ch].volume : c->env[0].volume)
                               : (amp_reg & 0x1F);
+        if (g_ref_synth && !expanded) {
+            /* Compat mode: 4-bit volume, envelope flag in bit 4, 3 dB steps. */
+            amp = (amp_reg & 0x10) ? c->env[0].volume >> 1 : amp_reg & 0x0F;
+            if (amp) amp = 2 * amp + 1;
+        }
         double gain = g_ay_gain[amp & 31];
         if (gain <= 0.0) continue;
         if (tone_dis && noise_dis) continue;  /* both disabled: DC, inaudible */
@@ -827,6 +969,8 @@ static void tandy_apply_byte(uint8_t b)
             g_tandy.vol[reg >> 1] = (unsigned)data & 0x0F;
         } else if (reg == 6) {
             g_tandy.noise_ctrl = (unsigned)data & 0x07;
+            /* Writing the noise register also reloads the shift register. */
+            if (g_ref_synth) g_tandy.lfsr = 0x4000u;
         } else {
             int ch = reg >> 1;
             g_tandy.period[ch] = (g_tandy.period[ch] & 0x3F0u) | (unsigned)(data & 0x0F);
@@ -858,7 +1002,7 @@ static void tandy_noise_tick(unsigned ctrl)
     g_tandy.lfsr = lfsr;
 }
 
-static double tandy_next_sample(void)
+static double tandy_next_sample(double rate)
 {
     double sum = 0.0;
     for (int ch = 0; ch < 3; ch++) {
@@ -866,7 +1010,7 @@ static double tandy_next_sample(void)
         unsigned p = g_tandy.period[ch] & 0x3FFu;
         if (p == 0) p = 1024;
         double freq = TANDY_CLOCK / (32.0 * (double)p);
-        g_tandy.phase[ch] += freq / (double)AUDIO_SR;
+        g_tandy.phase[ch] += freq / rate;
         if (g_tandy.phase[ch] >= 1.0)
             g_tandy.phase[ch] -= (double)(long long)g_tandy.phase[ch];
         if (v >= 15 || freq > 20000.0) continue;
@@ -886,7 +1030,7 @@ static double tandy_next_sample(void)
             static const unsigned noise_period[3] = { 32u, 64u, 128u };
             shift_rate = TANDY_CLOCK / (16.0 * (double)noise_period[idx]);
         }
-        g_tandy.noise_phase += shift_rate / (double)AUDIO_SR;
+        g_tandy.noise_phase += shift_rate / rate;
         int guard = 0;
         while (g_tandy.noise_phase >= 1.0 && guard++ < 64) {
             g_tandy.noise_phase -= 1.0;
@@ -897,6 +1041,20 @@ static double tandy_next_sample(void)
         sum += n * g_tandy_gain[g_tandy.vol[3]];
     }
     return sum * TANDY_AMP_DEFAULT;
+}
+
+/* Both PSGs switch far above the output rate.  Averaging a few sub-samples
+ * keeps their square-wave harmonics from folding back as audible tones. */
+#define PSG_OVERSAMPLE 8
+
+static double psg_ref_next_sample(void)
+{
+    double sum = 0.0;
+    for (int i = 0; i < PSG_OVERSAMPLE; i++) {
+        sum += ay_next_sample((double)AUDIO_SR * PSG_OVERSAMPLE);
+        sum += tandy_next_sample((double)AUDIO_SR * PSG_OVERSAMPLE);
+    }
+    return sum / PSG_OVERSAMPLE;
 }
 
 /* ---- event drain / state reset ---------------------------------------- */
@@ -939,6 +1097,7 @@ void audio_offline_reset(void)
             g_opl_ch[ch].op[o].phase = 0.0;
         }
     }
+    memset(&g_oplr, 0, sizeof g_oplr);
     g_opl_env_fp = 0;
     g_opl_env_counter = 0;
     g_opl_am_phase = g_opl_pm_phase = 0.0;
@@ -1149,8 +1308,12 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
             g_phase = 0.0;
         }
         sample += opl_next_sample();
-        sample += ay_next_sample();
-        sample += tandy_next_sample();
+        if (g_ref_synth) {
+            sample += psg_ref_next_sample();
+        } else {
+            sample += ay_next_sample((double)AUDIO_SR);
+            sample += tandy_next_sample((double)AUDIO_SR);
+        }
         if (mute) sample = 0.0;
         else if (scale) sample *= gain;
         if (sample > 32767.0) sample = 32767.0;

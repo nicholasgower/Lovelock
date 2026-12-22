@@ -135,7 +135,8 @@ class Suite:
         if r["rc"] != 0:
             fails.append(f"--help exit {r['rc']} != 0")
         for needle in ("--enhance", "SIMEARTH_ENHANCE", "guest-trace",
-                       "mute-focus", "menu-es", "SIMEARTH_ENHANCE_TRACE",
+                       "mute-focus", "menu-es", "reference-audio",
+                       "SIMEARTH_ENHANCE_TRACE",
                        "docs/ENHANCEMENTS.md"):
             if needle not in r["text"]:
                 fails.append(f"--help missing {needle!r}")
@@ -305,6 +306,18 @@ class Suite:
         if "[ENH] mute-focus focus=" in r["text"]:
             fails.append("headless run produced a focus transition")
         self.check("enabled_mute_focus", fails)
+
+        # Reference synth: live AdLib run with the opt-in synth selected.
+        r = self.boot("reference_audio",
+                      gargs + ["--enhance", "reference-audio"], seconds=2)
+        fails = self.boot_error_fails(r["text"])
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        for s in ("[ENH] enabled features=reference-audio",
+                  "[ENH] reference-audio synth=reference"):
+            if s not in r["text"]:
+                fails.append(f"missing {s!r}")
+        self.check("enabled_reference_audio", fails)
 
         # Precedence: CLI --enhance > SIMEARTH_ENHANCE > prefs.
         r = self.boot("cli_over_env", gargs + ["--enhance", "mute-focus"],
