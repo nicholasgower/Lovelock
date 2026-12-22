@@ -1119,6 +1119,147 @@ def scenario_help_wheel(args, verbose):
     return c, run
 
 
+def scenario_wheel_windows(args, verbose):
+    """The wheel zooms the Edit map through Compress Edit Screen and scrolls
+    the Tutorial, Save and Load lists.  Repeated notches never toggle back,
+    windows without a wheel action ignore it, and clicks still work after."""
+    name = "wheel_windows"
+    c = Checker(name, verbose)
+
+    def many_saves(run_dir):
+        for i in range(20):
+            (run_dir / f"wheel{i:02d}.pla").write_bytes(b"")
+
+    def list_steps(run, win):
+        return [(int(a), int(b), int(m)) for a, b, m in re.findall(
+            rf"\[HOST\] list wheel win={win} \S+ delta=-?\d+ "
+            r"line (\d+)->(\d+)/(\d+)", run.text)]
+
+    edit = (64, 42, 416, 76)            # the strip above the Map window
+    whole = (66, 60, 414, 316)
+    tutorial = (240, 196, 624, 350)
+    files = (137, 156, 327, 302)
+
+    mouse = new_world_flow_mouse()
+    mouse.extend(click_events(15000, 300, 34))          # raise the Edit window
+    mouse.append("15400:620:30:0")
+    mouse.extend(click_events(20500, 520, 84))          # raise the Map window
+    mouse.append("20900:620:30:0")
+    mouse.extend(drag_events(21600, 70, 8, 95, 112))    # Windows -> Tutorial
+    mouse.append("22300:20:340:0")
+    mouse.extend(click_events(26000, 520, 84))          # Map over Tutorial
+    mouse.append("26400:20:340:0")
+    mouse.extend(drag_events(28000, 10, 8, *FILE_SAVE_AS))
+    mouse.append("29000:620:30:0")
+    mouse.extend(click_events(32500, *SAVE_AS_DIALOG_CANCEL))
+    wheels = wheel_script([
+        (13800, 200, 60, -1),                       # Edit, behind the Map
+        (16500, 200, 150, -1),                      # already zoomed out
+        (16700, 200, 150, 1), (16700, 200, 150, 1), (16700, 200, 150, 1),
+        (17800, 200, 150, -1), (17820, 200, 150, -1),
+        (19000, 200, 150, 1),
+        (20000, 40, 150, -1),                       # Edit tool panel
+        (21200, 300, 200, -1), (21250, 300, 200, 1),    # Map window
+        (23200, 400, 260, -1), (23700, 400, 260, -1),   # Tutorial
+        (24200, 400, 260, 2), (24700, 400, 260, -200),
+        (25200, 400, 260, 200),
+        (27000, 612, 260, -1),                      # Tutorial, overlapped
+        (30000, 200, 220, -1), (30500, 200, 220, -50),  # Save list
+        (31000, 200, 220, 50),
+    ])
+    snaps = snaps_script([
+        (13600, "near"), (14800, "far"), (16300, "far_front"),
+        (17600, "near_front"), (18800, "far_again"), (19900, "near_again"),
+        (20400, "panel"), (21150, "map"), (21500, "map_wheel"),
+        (23100, "tut0"), (23600, "tut3"), (24600, "tut_top"),
+        (25100, "tut_end"), (25800, "tut_back"),
+        (26900, "under"), (27500, "under_wheel"),
+        (29900, "save0"), (30400, "save3"), (30900, "save_end"),
+        (31400, "save_back"), (33500, "closed"),
+    ])
+    run = run_scenario(name, keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)]),
+                       mouse_script(mouse), snaps, 34, args.exe, args.game_dir,
+                       extra={"SIMEARTH_WHEEL_SCRIPT": wheels},
+                       prepare=many_saves)
+    common_boot_checks(c, run)
+    zooms = re.findall(r"\[HOST\] edit wheel \S+ delta=-?\d+ "
+                       r"compress (\d)->(\d)", run.text)
+    c.note(f"edit zoom steps: {zooms}")
+    c.need(zooms == [("0", "1"), ("1", "0"), ("0", "1"), ("1", "0")],
+           f"unexpected Edit zoom steps: {zooms}")
+    for win, label in ((20, "Tutorial"), (24, "Save")):
+        steps = list_steps(run, win)
+        c.note(f"{label} steps: {steps}")
+        end = steps[-1][2] if steps else 0
+        want = [(0, 3, end), (3, 6, end), (6, 0, end), (0, end, end),
+                (end, 0, end)] if win == 20 else \
+               [(0, 3, end), (3, end, end), (end, 0, end)]
+        c.need(end > 3 and steps == want,
+               f"unexpected {label} scroll steps: {steps}")
+
+    f = {n: run.snap(n) for n in (
+        "near", "far", "far_front", "near_front", "far_again", "near_again",
+        "panel", "map", "map_wheel", "tut0", "tut3", "tut_top", "tut_end",
+        "tut_back", "under", "under_wheel", "save0", "save3", "save_end", "save_back", "closed")}
+    missing = [n for n, v in f.items() if v is None]
+    c.need(not missing, "missing snapshot: " + ", ".join(missing))
+    if not missing:
+        for a, b, box, changed in (
+                ("near", "far", edit, True),
+                ("far_front", "near_front", whole, True),
+                ("far_front", "far_again", whole, False),
+                ("near_front", "near_again", whole, False),
+                ("near_again", "panel", whole, False),
+                ("near_again", "map", whole, True),
+                ("map", "map_wheel", whole, False),
+                ("tut0", "tut3", tutorial, True),
+                ("tut0", "tut_top", tutorial, False),
+                ("tut3", "tut_end", tutorial, True),
+                ("tut0", "tut_back", tutorial, False),
+                ("under", "under_wheel", (66, 60, 640, 350), False),
+                ("save0", "save3", files, True),
+                ("save3", "save_end", files, True),
+                ("save0", "save_back", files, False),
+                ("save_back", "closed", files, True)):
+            d = diff_pixels(f[a], f[b], box)
+            c.note(f"{a} -> {b}: {d} px")
+            c.need(d > 100 if changed else d < 60,
+                   f"{a} -> {b} should {'' if changed else 'not '}change ({d})")
+
+    # Load Planet on a 960x528 canvas, where dialogs move by 208 and 63 pixels
+    # (126 for the question), with the pointer below the native 350 rows.
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_LOAD))
+    mouse.extend(click_events(5600, DLG_CONTINUE[0] + 208,
+                              DLG_CONTINUE[1] + 126))
+    mouse.append("6000:620:30:0")
+    files = tuple(v + d for v, d in zip(files, (208, 63, 208, 63)))
+    load = run_scenario(
+        name + "_load", keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)]),
+        mouse_script(mouse),
+        snaps_script([(7400, "load0"), (8000, "load3"), (8600, "load_back")]),
+        10, args.exe, args.game_dir,
+        extra={"SIMEARTH_VIRTUAL_SCRIPT": "3000:960x528",
+               "SIMEARTH_WHEEL_SCRIPT": wheel_script(
+                   [(7600, 408, 360, -1), (8200, 408, 360, 1)])},
+        prepare=many_saves)
+    common_boot_checks(c, load)
+    steps = list_steps(load, 23)
+    c.note(f"Load steps: {steps}")
+    c.need(load.has_input("[INPUT] wheel 408,360 delta=-1"),
+           "wheel position was cut to the native 640x350 screen")
+    c.need([s[:2] for s in steps] == [(0, 3), (3, 0)],
+           f"unexpected Load scroll steps: {steps}")
+    f = [load.snap(n) for n in ("load0", "load3", "load_back")]
+    c.need(all(f), "missing Load snapshot")
+    if all(f):
+        moved, back = diff_pixels(f[0], f[1], files), diff_pixels(f[0], f[2], files)
+        c.note(f"Load list moved {moved} px, back {back} px")
+        c.need(moved > 100 and back < 60,
+               f"Load list did not scroll and return ({moved}, {back})")
+    return c, run
+
+
 def scenario_window_drag(args, verbose):
     """Dragging a window by its title bar moves the whole window image with
     the pointer, repaints what it uncovers, and drops to the same screen as
@@ -5333,6 +5474,7 @@ def scenario_virtual_dialogs(args, verbose):
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
+    "wheel_windows": scenario_wheel_windows,
     "window_drag": scenario_window_drag,
     "view_icons": scenario_view_icons,
     "left_controls": scenario_left_controls,

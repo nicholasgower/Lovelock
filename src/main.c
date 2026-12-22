@@ -1420,7 +1420,7 @@ static struct SnapEv g_snap_ev[64];
 static int g_snap_ev_n;
 static int g_snap_ev_parsed;
 
-/* Host mouse-wheel events delivered to the guest UI (Help window scrolling).
+/* Host mouse-wheel events delivered to the guest UI (host/guest_wheel.c).
  * Real SDL2/Win32 wheel events and the headless SIMEARTH_WHEEL_SCRIPT test
  * timeline share this FIFO.  delta is in wheel notches (positive = wheel up,
  * i.e. scroll toward the start of the text). */
@@ -1432,10 +1432,12 @@ static int g_wheel_head, g_wheel_tail;
 static void ui_queue_wheel(int x, int y, int delta)
 {
     if (!delta) return;
+    int gw = 640, gh = 350;
+    video_get_size(&gw, &gh); /* larger than 640x350 on an expanded canvas */
+    if (x > gw - 1) x = gw - 1;
     if (x < 0) x = 0;
-    if (x > 639) x = 639;
+    if (y > gh - 1) y = gh - 1;
     if (y < 0) y = 0;
-    if (y > 349) y = 349;
     if (trace_enabled())
         trace_log("[INPUT] wheel %d,%d delta=%d\n", x, y, delta);
     int next = (g_wheel_tail + 1) % MAX_WHEEL_EV;
