@@ -4892,6 +4892,14 @@ static int scripted_ui(void)
     return preboot_scripted() || (s && *s);
 }
 
+/* What Reset display removes: settings that can stop the window from opening or
+ * being usable.  Add new ones here; screenshot_format is not one of them. */
+static const HostUiSettingId g_display_reset[] = {
+    HOST_UI_SET_SCALE,
+    HOST_UI_SET_FULLSCREEN,
+};
+#define DISPLAY_RESET_N (sizeof g_display_reset / sizeof g_display_reset[0])
+
 /* The actions that can work in this run, and a hint about their limits. */
 static unsigned error_page_actions(const char **note)
 {
@@ -4899,9 +4907,9 @@ static unsigned error_page_actions(const char **note)
     const HostError *e = host_error_primary();
     unsigned a = e ? host_error_actions(e->code) : 0;
     int display_fixed = 0;
-    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
-        if (host_setting(id)->tab == HOST_TAB_DISPLAY &&
-            hs->value[id].source > HOST_UI_SRC_PREFS) display_fixed = 1;
+    for (size_t i = 0; i < DISPLAY_RESET_N; i++)
+        if (hs->value[g_display_reset[i]].source > HOST_UI_SRC_PREFS)
+            display_fixed = 1;
     if (hs->safe_mode)
         a &= ~(HOST_ERR_BIT(HOST_ERR_ACT_SAFE_MODE) |
                HOST_ERR_BIT(HOST_ERR_ACT_RESET_DISPLAY));
@@ -5010,9 +5018,9 @@ static int error_choose_game_dir(void *window, char *msg, size_t msgsz)
 static int error_reset_display(char *msg, size_t msgsz)
 {
     char err[1200] = "";
-    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
-        const HostSetting *set = host_setting(id);
-        if (set->tab != HOST_TAB_DISPLAY || !g_host_settings.saved[id]) continue;
+    for (size_t i = 0; i < DISPLAY_RESET_N; i++) {
+        const HostSetting *set = host_setting(g_display_reset[i]);
+        if (!g_host_settings.saved[g_display_reset[i]]) continue;
         if (host_prefs_remove_key(g_error_prefs, set->key, err, sizeof err) != 0) {
             host_error_to_utf8(err, msg, msgsz);
             return -1;

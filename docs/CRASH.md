@@ -86,8 +86,8 @@ wherever it was before.
   `--game-dir` or `SIMEARTH_DIR` is left out of that one restart, and the page
   says that the shortcut or variable needs changing too.  A saved `exe` is
   removed, because it would be used instead of the chosen folder.
-- **Reset display** removes the settings of the Display tab from the prefs file
-  and starts again.  It is not offered if one of them comes from the command line
+- **Reset display** removes `scale` and `fullscreen` from the prefs file and
+  starts again (`g_display_reset` in `main.c`).  It is not offered if one of them comes from the command line
   or environment, or in safe mode.
 - While playing, the page opens over the game, and the game's own message box
   stays below it.  The same failure of a save or backup folder is

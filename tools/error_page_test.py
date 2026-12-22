@@ -201,10 +201,11 @@ class Suite:
             c.expect("volume=40" in c.text, "another option was lost")
         elif what == "reset_display":
             c.run(args, BACK + "key:ENTER",
-                  "# mine\nscale = 3\nfullscreen = on\nvolume = 40\n",
-                  SIMEARTH_DISPLAY_FAULT="1")
+                  "# mine\nscale = 3\nfullscreen = on\nvolume = 40\n"
+                  "screenshot_format = bmp\n", SIMEARTH_DISPLAY_FAULT="1",
+                  SIMEARTH_SCREENSHOT_FORMAT="png")
             c.page("display", 0, "reset_display", boots=1)
-            c.expect(c.prefs() == "# mine\nvolume = 40\n", f"prefs {c.prefs()!r}")
+            c.expect(c.prefs() == "# mine\nvolume = 40\nscreenshot_format = bmp\n", f"prefs {c.prefs()!r}")
             c.expect("scale=1 fullscreen=0 volume=40" in c.text or
                      "scale=auto fullscreen=0 volume=40" in c.text, "values not reset")
         elif what == "reset_display_locked":
