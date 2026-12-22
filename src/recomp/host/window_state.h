@@ -128,6 +128,11 @@ typedef struct WindowTracker {
     int base_max, base_full;    /* -1 = whatever comes next */
     int armed_max, armed_full;
     int max_w, max_h;           /* client size while maximized */
+    /* X11 reports the new size before it says that the window is maximized.
+     * If the last look already had that size, this takes it back. */
+    int undo;
+    WinRect undo_client, undo_base;
+    int undo_have_base, undo_pos, undo_size;
     int mode_pending;           /* see window_tracker_mode_size() */
     int mode_client_w, mode_client_h, mode_native_w, mode_native_h;
 } WindowTracker;

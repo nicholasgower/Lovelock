@@ -321,10 +321,26 @@ void window_tracker_observe(WindowTracker *t, const WindowObservation *o)
     touch_flag(s->maximized, &t->base_max, &t->armed_max, &t->touched_max);
     if (!plausible_size(o->client.w, o->client.h)) return;
     if (o->maximized) {
+        if (t->undo && o->client.w == s->client.w &&
+            o->client.h == s->client.h) {
+            s->client = t->undo_client;
+            t->base_client = t->undo_base;
+            t->have_base = t->undo_have_base;
+            t->touched_pos = t->undo_pos;
+            t->touched_size = t->undo_size;
+        }
+        t->undo = 0;
         t->max_w = o->client.w;
         t->max_h = o->client.h;
         return;
     }
+    t->undo = t->have_client && (o->client.w != s->client.w ||
+                                 o->client.h != s->client.h);
+    t->undo_client = s->client;
+    t->undo_base = t->base_client;
+    t->undo_have_base = t->have_base;
+    t->undo_pos = t->touched_pos;
+    t->undo_size = t->touched_size;
     s->client = o->client;
     t->have_client = 1;
     if (o->settling || !t->have_base) {

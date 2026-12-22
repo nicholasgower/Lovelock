@@ -389,6 +389,13 @@ static void test_tracking(void)
     relaunch();
     CHECK(g_plan.maximized && is(g_plan.client, -2000, 0, 1600, 900));
 
+    /* X11: one look between the new size and the maximized state. */
+    observe(rect(-2000, 0, 1600, 900), 0, 0, 0, 0);
+    observe(rect(-2560, -169, 2560, 1409), 0, 0, 0, 0);
+    observe(rect(-2560, -169, 2560, 1409), 0, 0, 1, 0);
+    relaunch();
+    CHECK(g_plan.maximized && is(g_plan.client, -2000, 0, 1600, 900));
+
     /* Closed in fullscreen, also when minimized from it. */
     observe(rect(-2000, 0, 1600, 900), 0, 0, 0, 0);
     observe(g_mon[0].bounds, 0, 0, 0, 1);
@@ -627,6 +634,14 @@ static void test_forget(void)
     CHECK(!closed(&s));
     observe(g_mon[1].bounds, 1, 0, 0, 1);
     CHECK(closed(&s) && s.fullscreen);
+    /* Maximizing with X11's order of events chooses no size. */
+    setup();
+    session(0, -1);
+    window_tracker_forget(&g_track);
+    observe(g_plan.client, 1, 0, 0, 0);
+    observe(rect(0, TITLE, 1920, 1009), 1, 0, 0, 0);
+    observe(rect(0, TITLE, 1920, 1009), 1, 0, 1, 0);
+    CHECK(closed(&s) && s.maximized && is(s.client, 100, 80, 0, 0));
     /* Moving it afterwards is a new choice, but only of the place. */
     setup();
     session(0, -1);
