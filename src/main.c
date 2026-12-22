@@ -20,6 +20,7 @@
 #include "recomp/host/screenshot.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/host_present.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
@@ -605,6 +606,16 @@ static int g_ui_active;
 static uint8_t g_ui_rgb[UI_FB_MAX_PIXELS * 3];
 static int g_ui_native_w = 640, g_ui_native_h = 350;
 static int g_ui_virtual_w = 640, g_ui_virtual_h = 350;
+static HostPresentConfig g_present_cfg;     /* zero = original presentation */
+static HostPresent g_present;
+
+/* The current frame in a cw x ch client area, for drawing and for the mouse. */
+static HostPresentView ui_present_view(int cw, int ch, int fullscreen)
+{
+    HostPresentView v = { cw, ch, g_ui_w, g_ui_h, 0, 0, fullscreen };
+    video_get_native_size(&v.native_w, &v.native_h);
+    return v;
+}
 
 /* The interactive window opens at the active video mode's DOS-scale size
  * (default auto is the historic 2x integer scale when it fits the desktop work
@@ -1253,6 +1264,7 @@ static void ui_target_client_size(int vw, int vh, int *cw, int *ch)
 {
     if (vw <= 0) vw = 640;
     if (vh <= 0) vh = 350;
+    vh = host_present_display_height(&g_present_cfg, vw, vh, vh);
     int scale = ui_scale_for_mode(vw, vh);
     *cw = vw * scale;
     *ch = vh * scale;
@@ -1268,11 +1280,14 @@ static void ui_apply_virtual_for_client(int cw, int ch, int apply_running)
     video_get_native_size(&nw, &nh);
     g_ui_native_w = nw;
     g_ui_native_h = nh;
-    int base = ui_scale_for_mode(nw, nh);
+    int base = ui_scale_for_mode(
+        nw, host_present_display_height(&g_present_cfg, nw, nh, nh));
     int vw = nw, vh = nh, phys = base > 2 ? 2 : base;
     if (base < 1) base = 1;
     if (phys < 1) phys = 1;
-    (void)ui_virtual_res_for_client(cw, ch, base, nw, nh, &vw, &vh, &phys);
+    (void)ui_virtual_res_for_client(
+        cw, host_present_canvas_height(&g_present_cfg, nw, nh, ch), base,
+        nw, nh, &vw, &vh, &phys);
     if (vw != g_ui_virtual_w || vh != g_ui_virtual_h) {
         g_ui_virtual_w = vw;
         g_ui_virtual_h = vh;
@@ -2088,31 +2103,18 @@ static void ui_write_ppm(const char *name, const uint32_t *px, int w, int h)
 /* Software stand-in for the window compositor when there is no window. */
 static void ui_soft_snapshot(const char *name)
 {
-    int cw = g_ui_headless_w, ch = g_ui_headless_h, gw = 0, gh = 0;
+    int cw = g_ui_headless_w, ch = g_ui_headless_h;
     if (!g_cpu || !g_cpu->mem) return;
-    video_get_size(&gw, &gh);
-    if (gw <= 0 || gh <= 0 || gw > UI_VIRTUAL_MAX_W || gh > UI_VIRTUAL_MAX_H)
-        return;
+    video_get_size(&g_ui_w, &g_ui_h);
+    if (g_ui_w <= 0 || g_ui_h <= 0 ||
+        g_ui_w > UI_VIRTUAL_MAX_W || g_ui_h > UI_VIRTUAL_MAX_H) return;
     size_t n = (size_t)cw * (size_t)ch;
     uint8_t *rgb = (uint8_t *)calloc(n, 3);
     uint32_t *px = (uint32_t *)malloc(n * sizeof *px);
     if (rgb && px) {
-        int dw = cw, dh = ch, dx = 0, dy = 0;
-        if (g_ui_headless_full) {
-            int k = cw / gw < ch / gh ? cw / gw : ch / gh;
-            if (k < 1) k = 1;
-            dw = gw * k; dh = gh * k;
-            dx = (cw - dw) / 2; dy = (ch - dh) / 2;
-        }
+        HostPresentView v = ui_present_view(cw, ch, g_ui_headless_full);
         video_render_rgb(g_cpu, g_ui_rgb);
-        for (int y = 0; y < ch; y++)
-            for (int x = 0; x < cw; x++) {
-                if (x < dx || y < dy || x >= dx + dw || y >= dy + dh) continue;
-                int sx = (int)((long long)(x - dx) * gw / dw);
-                int sy = (int)((long long)(y - dy) * gh / dh);
-                memcpy(rgb + ((size_t)y * cw + x) * 3,
-                       g_ui_rgb + ((size_t)sy * gw + sx) * 3, 3);
-            }
+        host_present_compose(&g_present, &g_present_cfg, &v, g_ui_rgb, rgb);
         if (ui_overlay_update(cw, ch))
             hw_surface_composite_rgb24(&g_ovl_surface, rgb);
         for (size_t i = 0; i < n; i++)
@@ -2626,63 +2628,20 @@ static uint8_t sdl_fallback_ascii(SDL_Keycode sym, SDL_Scancode sc, Uint16 mod)
     return 0;
 }
 
-/* Largest integer scale of vw x vh that fits in rw x rh, centered.  Used for
- * fullscreen crisp pixel presentation; returns 0 when sizes are invalid. */
-static int sdl_fullscreen_rect(int rw, int rh, int vw, int vh,
-                               int *dx, int *dy, int *dw, int *dh, int *scale)
-{
-    if (rw <= 0 || rh <= 0 || vw <= 0 || vh <= 0) return 0;
-    int s = rw / vw;
-    int sy = rh / vh;
-    if (sy < s) s = sy;
-    if (s < 1) s = 1;
-    if (s > 16) s = 16;
-    *dw = vw * s;
-    *dh = vh * s;
-    *dx = (rw - *dw) / 2;
-    *dy = (rh - *dh) / 2;
-    *scale = s;
-    return 1;
-}
-
-/* Map a client point to the active virtual guest/overlay pixel grid
- * (fullscreen uses the centered integer presentation rectangle; windowed
- * stretches the client across the virtual canvas). */
+/* Map a window point to the active virtual guest pixel grid, through the
+ * rectangle the frame is drawn in. */
 static int sdl_map_mouse(int mx, int my, int *gx_out, int *gy_out)
 {
-    if (g_sdl_fullscreen && g_sdl_ren && g_ui_w > 0 && g_ui_h > 0) {
-        int ww = 1280, wh = 700, rw = 0, rh = 0;
-        if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
-        SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
-        if (ww <= 0) ww = rw > 0 ? rw : 1280;
-        if (wh <= 0) wh = rh > 0 ? rh : 700;
-        if (rw <= 0) rw = ww;
-        if (rh <= 0) rh = wh;
-        int px = mx * rw / ww, py = my * rh / wh;
-        int dx, dy, dw, dh, s;
-        if (sdl_fullscreen_rect(rw, rh, g_ui_w, g_ui_h,
-                                &dx, &dy, &dw, &dh, &s)) {
-            int gx = dw > 0 ? ((px - dx) * g_ui_w) / dw : 0;
-            int gy = dh > 0 ? ((py - dy) * g_ui_h) / dh : 0;
-            if (gx < 0) gx = 0;
-            if (gx >= g_ui_w) gx = g_ui_w - 1;
-            if (gy < 0) gy = 0;
-            if (gy >= g_ui_h) gy = g_ui_h - 1;
-            *gx_out = gx;
-            *gy_out = gy;
-            return 1;
-        }
-    }
-    int ww = 1280, wh = 700;
+    int ww = 0, wh = 0, rw = 0, rh = 0;
     if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
-    if (ww <= 0) ww = 1280;
-    if (wh <= 0) wh = 700;
-    int gx = 0, gy = 0;
-    if (!ui_map_client_point(mx, my, ww, wh, g_ui_w, g_ui_h, &gx, &gy))
-        return 0;
-    *gx_out = gx;
-    *gy_out = gy;
-    return 1;
+    if (g_sdl_ren) SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
+    if (ww <= 0) ww = rw > 0 ? rw : 1280;
+    if (wh <= 0) wh = rh > 0 ? rh : 700;
+    if (rw <= 0) rw = ww;
+    if (rh <= 0) rh = wh;
+    HostPresentView v = ui_present_view(rw, rh, g_sdl_fullscreen);
+    return host_present_map(&g_present_cfg, &v, mx * rw / ww, my * rh / wh,
+                            gx_out, gy_out);
 }
 
 static void sdl_update_mouse(int mx, int my, int button, int down)
@@ -2966,6 +2925,60 @@ static void sdl_draw_overlay(void)
 #endif
 }
 
+#ifndef __WIIU__
+static SDL_Texture *g_sdl_filter_tex;
+static int g_sdl_filter_w, g_sdl_filter_h;
+
+/* Draw the frame where the display settings put it.  A filtered image already
+ * has its final size; otherwise the renderer scales with nearest sampling. */
+static void sdl_draw_frame(void)
+{
+    int rw = 0, rh = 0;
+    HostPresentRect r;
+    HostPresentImage img;
+    SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
+    HostPresentView v = ui_present_view(rw, rh, g_sdl_fullscreen);
+    int filtered = host_present_filter(&g_present, &g_present_cfg, &v,
+                                       g_ui_rgb, &img);
+    if (g_sdl_filter_tex && (!filtered || g_sdl_filter_w != img.rect.w ||
+                             g_sdl_filter_h != img.rect.h)) {
+        SDL_DestroyTexture(g_sdl_filter_tex);
+        g_sdl_filter_tex = NULL;
+    }
+    if (filtered && !g_sdl_filter_tex) {
+        g_sdl_filter_tex = SDL_CreateTexture(g_sdl_ren,
+            SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+            img.rect.w, img.rect.h);
+        g_sdl_filter_w = img.rect.w;
+        g_sdl_filter_h = img.rect.h;
+        img.y0 = 0;
+        img.y1 = img.rect.h;
+    }
+    if (filtered && g_sdl_filter_tex) {
+        SDL_Rect dst = { img.rect.x, img.rect.y, img.rect.w, img.rect.h };
+        SDL_Rect rows = { 0, img.y0, img.rect.w, img.y1 - img.y0 };
+        if (rows.h > 0)
+            SDL_UpdateTexture(g_sdl_filter_tex, &rows,
+                              img.px + (size_t)img.y0 * img.rect.w,
+                              img.rect.w * 4);
+        SDL_RenderCopy(g_sdl_ren, g_sdl_filter_tex, NULL, &dst);
+        return;
+    }
+    size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
+    for (size_t i = 0; i < n; i++)
+        g_sdl_argb[i] = 0xFF000000u | ((uint32_t)g_ui_rgb[i * 3] << 16) |
+                        ((uint32_t)g_ui_rgb[i * 3 + 1] << 8) |
+                        g_ui_rgb[i * 3 + 2];
+    SDL_UpdateTexture(g_sdl_tex, NULL, g_sdl_argb, g_ui_w * 4);
+    if (host_present_rect(&g_present_cfg, &v, &r)) {
+        SDL_Rect dst = { r.x, r.y, r.w, r.h };
+        SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, &dst);
+    } else {
+        SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, NULL);
+    }
+}
+#endif
+
 static char g_sdl_snap[32];     /* pending SIMEARTH_UI_SCRIPT snapshot */
 
 static void ui_client_snapshot(const char *name)
@@ -3025,6 +3038,8 @@ static void sdl_present(CPU *cpu)
     g_wiiu_pointer_y = (int)(g_wiiu_stick_fy + 0.5f);
     wiiu_draw_pointer(g_ui_rgb, g_ui_w, g_ui_h);
 #endif
+    SDL_RenderClear(g_sdl_ren);
+#ifdef __WIIU__
     size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
     for (size_t i = 0; i < n; i++) {
         uint32_t r = g_ui_rgb[i * 3 + 0];
@@ -3033,8 +3048,6 @@ static void sdl_present(CPU *cpu)
         g_sdl_argb[i] = 0xFF000000u | (r << 16) | (g << 8) | b;
     }
     SDL_UpdateTexture(g_sdl_tex, NULL, g_sdl_argb, g_ui_w * 4);
-    SDL_RenderClear(g_sdl_ren);
-#ifdef __WIIU__
     {
         /* Keep the guest aspect ratio on both the TV (16:9 720p/1080p) and
          * the GamePad (16:9 854x480) by pillarboxing/letterboxing inside the
@@ -3052,21 +3065,7 @@ static void sdl_present(CPU *cpu)
         SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, &dst);
     }
 #else
-    if (g_sdl_fullscreen) {
-        int rw = 0, rh = 0;
-        SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
-        int dx, dy, dw, dh, s;
-        if (sdl_fullscreen_rect(rw, rh, g_ui_w, g_ui_h,
-                                &dx, &dy, &dw, &dh, &s)) {
-            SDL_Rect dst;
-            dst.x = dx; dst.y = dy; dst.w = dw; dst.h = dh;
-            SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, &dst);
-        } else {
-            SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, NULL);
-        }
-    } else {
-        SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, NULL);
-    }
+    sdl_draw_frame();
 #endif
     sdl_draw_overlay();
     if (g_sdl_snap[0]) sdl_take_snapshot();
@@ -3290,6 +3289,10 @@ void platform_ui_poll(CPU *cpu)
                 /* Texture contents are gone; the next present rebuilds it. */
                 if (g_sdl_ovl_tex) SDL_DestroyTexture(g_sdl_ovl_tex);
                 g_sdl_ovl_tex = NULL;
+#ifndef __WIIU__
+                if (g_sdl_filter_tex) SDL_DestroyTexture(g_sdl_filter_tex);
+                g_sdl_filter_tex = NULL;
+#endif
                 break;
             case SDL_KEYDOWN:
                 sdl_key_down(&ev.key);
@@ -3486,54 +3489,16 @@ static uint8_t win32_fallback_ascii(WPARAM wp)
     return 0;
 }
 
-static int win32_fullscreen_rect(int cw, int ch, int vw, int vh,
-                                 int *dx, int *dy, int *dw, int *dh, int *scale)
-{
-    if (cw <= 0 || ch <= 0 || vw <= 0 || vh <= 0) return 0;
-    int s = cw / vw;
-    int sy = ch / vh;
-    if (sy < s) s = sy;
-    if (s < 1) s = 1;
-    if (s > 16) s = 16;
-    *dw = vw * s;
-    *dh = vh * s;
-    *dx = (cw - *dw) / 2;
-    *dy = (ch - *dh) / 2;
-    *scale = s;
-    return 1;
-}
-
-/* Map a Win32 mouse lParam to the active virtual guest/overlay pixel grid
- * (fullscreen maps through the centered integer presentation rectangle). */
+/* Map a Win32 mouse lParam to the active virtual guest pixel grid, through the
+ * rectangle the frame is drawn in. */
 static int win32_map_mouse(HWND hwnd, LPARAM lp, int *gx_out, int *gy_out)
 {
-    if (!hwnd) return 0;
     RECT rc;
-    GetClientRect(hwnd, &rc);
-    int cw = rc.right - rc.left, chh = rc.bottom - rc.top;
-    if (cw <= 0 || chh <= 0) return 0;
-    int hx = (int)(short)LOWORD(lp), hy = (int)(short)HIWORD(lp);
-    if (g_win_fullscreen && g_ui_w > 0 && g_ui_h > 0) {
-        int dx, dy, dw, dh, s;
-        if (win32_fullscreen_rect(cw, chh, g_ui_w, g_ui_h,
-                                  &dx, &dy, &dw, &dh, &s)) {
-            int gx = dw > 0 ? ((hx - dx) * g_ui_w) / dw : 0;
-            int gy = dh > 0 ? ((hy - dy) * g_ui_h) / dh : 0;
-            if (gx < 0) gx = 0;
-            if (gx >= g_ui_w) gx = g_ui_w - 1;
-            if (gy < 0) gy = 0;
-            if (gy >= g_ui_h) gy = g_ui_h - 1;
-            *gx_out = gx;
-            *gy_out = gy;
-            return 1;
-        }
-    }
-    int gx = 0, gy = 0;
-    if (!ui_map_client_point(hx, hy, cw, chh, g_ui_w, g_ui_h, &gx, &gy))
-        return 0;
-    *gx_out = gx;
-    *gy_out = gy;
-    return 1;
+    if (!hwnd || !GetClientRect(hwnd, &rc)) return 0;
+    HostPresentView v = ui_present_view(rc.right - rc.left, rc.bottom - rc.top,
+                                        g_win_fullscreen);
+    return host_present_map(&g_present_cfg, &v, (short)LOWORD(lp),
+                            (short)HIWORD(lp), gx_out, gy_out);
 }
 
 static void ui_update_mouse(HWND hwnd, LPARAM lp, int set_button, int down)
@@ -4068,40 +4033,43 @@ static void win32_draw_overlay(HDC dst, int cw, int chh)
     GdiAlphaBlend(dst, 0, 0, cw, chh, g_win_ovl_dc, 0, 0, cw, chh, bf);
 }
 
-/* Scale g_ui_rgb into the backbuffer, then blend the overlay on top. */
+/* Put g_ui_rgb into the backbuffer where the display settings say, then blend
+ * the overlay on top. */
 static void win32_compose(int cw, int chh, int fullscreen)
 {
-    size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
-    for (size_t i = 0; i < n; i++) {
-        g_ui_bgr[i * 3 + 0] = g_ui_rgb[i * 3 + 2];
-        g_ui_bgr[i * 3 + 1] = g_ui_rgb[i * 3 + 1];
-        g_ui_bgr[i * 3 + 2] = g_ui_rgb[i * 3 + 0];
-    }
+    HDC mdc = g_win_memdc;
+    HostPresentView v = ui_present_view(cw, chh, fullscreen);
+    HostPresentRect r;
+    HostPresentImage img;
     BITMAPINFO bmi;
     memset(&bmi, 0, sizeof bmi);
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = g_ui_w;
-    bmi.bmiHeader.biHeight = -g_ui_h;
     bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 24;
     bmi.bmiHeader.biCompression = BI_RGB;
-    HDC mdc = g_win_memdc;
-    SetStretchBltMode(mdc, COLORONCOLOR);
-    if (fullscreen) {
-        int dx, dy, dw, dh, s;
-        RECT full;
-        full.left = 0; full.top = 0; full.right = cw; full.bottom = chh;
+    (void)host_present_rect(&g_present_cfg, &v, &r);
+    if (r.x > 0 || r.y > 0 || r.w < cw || r.h < chh) {
+        RECT full = { 0, 0, cw, chh };
         FillRect(mdc, &full, (HBRUSH)GetStockObject(BLACK_BRUSH));
-        if (win32_fullscreen_rect(cw, chh, g_ui_w, g_ui_h,
-                                  &dx, &dy, &dw, &dh, &s)) {
-            StretchDIBits(mdc, dx, dy, dw, dh,
-                          0, 0, g_ui_w, g_ui_h, g_ui_bgr, &bmi,
-                          DIB_RGB_COLORS, SRCCOPY);
-        }
-    } else {
-        StretchDIBits(mdc, 0, 0, cw, chh,
-                      0, 0, g_ui_w, g_ui_h, g_ui_bgr, &bmi,
+    }
+    SetStretchBltMode(mdc, COLORONCOLOR);
+    if (host_present_filter(&g_present, &g_present_cfg, &v, g_ui_rgb, &img)) {
+        bmi.bmiHeader.biWidth = r.w;
+        bmi.bmiHeader.biHeight = -r.h;
+        bmi.bmiHeader.biBitCount = 32;
+        StretchDIBits(mdc, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h, img.px, &bmi,
                       DIB_RGB_COLORS, SRCCOPY);
+    } else {
+        size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
+        for (size_t i = 0; i < n; i++) {
+            g_ui_bgr[i * 3 + 0] = g_ui_rgb[i * 3 + 2];
+            g_ui_bgr[i * 3 + 1] = g_ui_rgb[i * 3 + 1];
+            g_ui_bgr[i * 3 + 2] = g_ui_rgb[i * 3 + 0];
+        }
+        bmi.bmiHeader.biWidth = g_ui_w;
+        bmi.bmiHeader.biHeight = -g_ui_h;
+        bmi.bmiHeader.biBitCount = 24;
+        StretchDIBits(mdc, r.x, r.y, r.w, r.h, 0, 0, g_ui_w, g_ui_h, g_ui_bgr,
+                      &bmi, DIB_RGB_COLORS, SRCCOPY);
     }
     win32_draw_overlay(mdc, cw, chh);
 }
