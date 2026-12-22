@@ -147,8 +147,8 @@ checkout and user-supplied game directory:
    `run_runtime_selftest.py` (game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (18 cases),
    `host_options_test.py` (57 headless CLI/prefs/env/keymap cases),
-   `host_ui_test.py` (2,469 game-free C overlay checks + 17 headless
-   overlay/restart boot cases, 20 on SDL2; see `docs/OVERLAY.md`),
+   `host_ui_test.py` (3,001 game-free C overlay checks + 24 headless
+   overlay/restart boot cases, 27 on SDL2; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
    `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
@@ -412,7 +412,7 @@ documented in [BUILDER.md](BUILDER.md).
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
       selftests, `test_lift_tables.py`, 233 video selftest
       checks, the runtime selftest, 17 `enhancements_test.py` cases,
-      57 headless `host_options_test.py` cases, 8 `screenshot_test.py` cases, 2,469+17 `host_ui_test.py`
+      57 headless `host_options_test.py` cases, 8 `screenshot_test.py` cases, 3,001+24 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,
       19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,

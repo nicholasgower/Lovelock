@@ -15,6 +15,7 @@
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/host_ui.h"
+#include "recomp/host/host_clipboard.h"
 #include "recomp/host/screenshot.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/window_title.h"
@@ -1835,16 +1836,32 @@ static int ui_overlay_update(int w, int h)
 
 /* Route a key press.  Returns 1 when the guest must not see it: always while
  * a modal page is open and for F9, otherwise only if a HUD page took it. */
-static int ui_overlay_key(HostUiKey key, int repeat)
+static int ui_overlay_key(HostUiKey key, unsigned mods, int repeat)
 {
     int was_open = host_ui_is_open(&g_host_ui);
     if (was_open || key == HOST_UI_KEY_F9) {
         if (key != HOST_UI_KEY_NONE && (!repeat || was_open))
-            host_ui_key_event(&g_host_ui, key);
+            host_ui_key_event_mods(&g_host_ui, key, mods);
         return 1;
     }
-    return !repeat && host_ui_key_event(&g_host_ui, key) != HOST_UI_EVENT_IGNORED;
+    return !repeat &&
+           host_ui_key_event_mods(&g_host_ui, key, mods) != HOST_UI_EVENT_IGNORED;
 }
+
+#ifdef SIMEARTH_HAS_REAL_INPUT
+/* Letters of Ctrl shortcuts.  Without Ctrl they reach the overlay as text. */
+static HostUiKey ui_shortcut_letter(int upper, unsigned mods)
+{
+    if (!(mods & HOST_UI_MOD_CTRL)) return HOST_UI_KEY_NONE;
+    switch (upper) {
+        case 'A': return HOST_UI_KEY_A;
+        case 'C': return HOST_UI_KEY_C;
+        case 'V': return HOST_UI_KEY_V;
+        case 'X': return HOST_UI_KEY_X;
+        default: return HOST_UI_KEY_NONE;
+    }
+}
+#endif
 
 /* ---- platform input ---------------------------------------------------- */
 
@@ -2141,6 +2158,23 @@ static int ui_overlay_char(uint32_t cp)
 }
 #endif
 
+/* Forget half-finished host shortcuts.  Their key releases may go to an
+ * overlay or dialog, and a stale "Alt pending" would later press Alt in the
+ * guest with no release to follow. */
+static void ui_shortcut_state_reset(void)
+{
+#ifdef SIMEARTH_USE_SDL2
+    g_sdl_alt_down = 0;
+    g_sdl_alt_pending = 0;
+    g_sdl_alt_forwarded = 0;
+    g_sdl_shortcut_enter = 0;
+#elif defined(_WIN32)
+    g_win_alt_pending = 0;
+    g_win_alt_forwarded = 0;
+    g_win_shortcut_enter = 0;
+#endif
+}
+
 static void ui_release_all_input(void)
 {
     ui_pending_cancel();
@@ -2158,6 +2192,7 @@ static void ui_host_ui_opened(void *user)
     /* Capture input safely: release every guest-held key/button so opening
      * the overlay cannot leave stuck input; show the OS pointer while open. */
     ui_release_all_input();
+    ui_shortcut_state_reset();
     ui_cursor_overlay_mode(1);
 }
 
@@ -2189,7 +2224,8 @@ static int ui_check_host_restart(void)
 /* ---- scripted headless overlay input (tests) ----------------------------
  * SIMEARTH_UI_SCRIPT="ms:key:F9;ms:char:41;ms:str:text;ms:mouse:x:y:btn:down;
  *                     ms:move:x:y;ms:wheel:x:y:notches;ms:snap:name;
- *                     ms:shot:save|copy|reveal;..."
+ *                     ms:shot:save|copy|reveal;ms:clip:text;
+ *                     ms:press|down|up:CTRL+V;..."
  * only read when explicitly set; default runs are untouched.  Events drive
  * the same HostUi state machine as real window input and work without a
  * window (SIMEARTH_HEADLESS=1).
@@ -2197,11 +2233,16 @@ static int ui_check_host_restart(void)
  * Positions are client px of the overlay surface, never guest px.  Without a
  * window the client area is 640x350 at scale 1, or whatever
  * SIMEARTH_UI_CLIENT="WxH" or "WxH:full" (fullscreen geometry) says.  snap
- * writes the composed client area to work/ui_<name>.ppm. */
+ * writes the composed client area to work/ui_<name>.ppm.
+ *
+ * press/down/up go through the backend's own key handler (ui_wndproc or the
+ * SDL event loop), so they also reach the guest when no page is open.  clip
+ * fills the in-memory clipboard that replaces the real one in these runs. */
 #define UI_SCRIPT_MAX_EV 256
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
-    UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT
+    UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
+    UI_SCRIPT_CLIP
 };
 struct UiScriptEv {
     unsigned long ms;
@@ -2209,13 +2250,58 @@ struct UiScriptEv {
     int key;
     uint32_t ch;
     int x, y, button, down;
-    char name[32];
+    char name[64];
 };
 static struct UiScriptEv g_ui_script[UI_SCRIPT_MAX_EV];
 static int g_ui_script_n;
 static int g_ui_script_i;
 static int g_ui_script_parsed;
 static void ui_client_snapshot(const char *name);
+static void ui_script_native_key(const char *name, int down);
+
+static HostClipboardMemory g_script_clip;
+
+/* The real clipboard belongs to interactive windows only. */
+static void ui_clipboard_init(void)
+{
+    static HostClipboard memory;
+    const char *spec = getenv("SIMEARTH_UI_SCRIPT");
+    if (spec && *spec) {
+        memory = host_clipboard_memory(&g_script_clip);
+        host_clipboard_use(&memory);
+    } else if (g_ui_active) {
+        host_clipboard_use(host_clipboard_platform(platform_main_window_handle()));
+    }
+}
+
+static void ui_script_add_native(unsigned long ms, const char *name, size_t n,
+                                 int down)
+{
+    if (g_ui_script_n >= UI_SCRIPT_MAX_EV) return;
+    struct UiScriptEv *e = &g_ui_script[g_ui_script_n];
+    if (!n || n >= sizeof e->name) return;
+    memset(e, 0, sizeof *e);
+    e->ms = ms; e->kind = UI_SCRIPT_NATIVE; e->down = down;
+    for (size_t i = 0; i < n; i++)
+        e->name[i] = (char)toupper((unsigned char)name[i]);
+    g_ui_script_n++;
+}
+
+/* "CTRL+V": press left to right, release right to left. */
+static void ui_script_add_chord(unsigned long ms, const char *s, size_t n,
+                                int down, int up)
+{
+    if (down)
+        for (size_t a = 0, b; a < n; a = b + 1) {
+            for (b = a; b < n && s[b] != '+';) b++;
+            ui_script_add_native(ms, s + a, b - a, 1);
+        }
+    if (up)
+        for (size_t b = n, a; b > 0; b = a ? a - 1 : 0) {
+            for (a = b; a > 0 && s[a - 1] != '+';) a--;
+            ui_script_add_native(ms, s + a, b - a, 0);
+        }
+}
 
 static int ui_script_key_from_name(const char *name, size_t len, int *out)
 {
@@ -2302,6 +2388,19 @@ static void ui_script_parse(void)
             memset(e, 0, sizeof *e);
             e->ms = ms; e->kind = UI_SCRIPT_MOUSE;
             e->x = x; e->y = y; e->button = b; e->down = d;
+        } else if (segn > 6 && strncmp(seg, "press:", 6) == 0) {
+            ui_script_add_chord(ms, seg + 6, segn - 6, 1, 1);
+        } else if (segn > 5 && strncmp(seg, "down:", 5) == 0) {
+            ui_script_add_chord(ms, seg + 5, segn - 5, 1, 0);
+        } else if (segn > 3 && strncmp(seg, "up:", 3) == 0) {
+            ui_script_add_chord(ms, seg + 3, segn - 3, 0, 1);
+        } else if (segn >= 5 && strncmp(seg, "clip:", 5) == 0) {
+            struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+            memset(e, 0, sizeof *e);
+            e->ms = ms; e->kind = UI_SCRIPT_CLIP;
+            size_t n = segn - 5;
+            if (n >= sizeof e->name) n = sizeof e->name - 1;
+            memcpy(e->name, seg + 5, n);
         } else if (segn > 5 && strncmp(seg, "shot:", 5) == 0) {
             static const char *const acts[] = { "save", "copy", "reveal" };
             for (int a = 0; a < 3; a++) {
@@ -2400,6 +2499,10 @@ static int host_ui_script_poll(void)
             host_ui_mouse_wheel(&g_host_ui, e->x, e->y, e->down);
         else if (e->kind == UI_SCRIPT_SNAP)
             ui_client_snapshot(e->name);
+        else if (e->kind == UI_SCRIPT_NATIVE)
+            ui_script_native_key(e->name, e->down);
+        else if (e->kind == UI_SCRIPT_CLIP)
+            host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
         if (ui_check_host_restart()) return 1;
     }
     return 0;
@@ -3086,8 +3189,20 @@ static int sdl_overlay_mouse(HwMouseType type, int mx, int my, int button,
     return modal || taken != HOST_UI_EVENT_IGNORED;
 }
 
-static HostUiKey sdl_host_ui_key(SDL_Keycode sym)
+static unsigned sdl_host_ui_mods(Uint16 mod)
 {
+    return ((mod & KMOD_SHIFT) ? HOST_UI_MOD_SHIFT : 0) |
+           ((mod & KMOD_CTRL) ? HOST_UI_MOD_CTRL : 0) |
+           ((mod & (KMOD_ALT | KMOD_MODE)) ? HOST_UI_MOD_ALT : 0);
+}
+
+static HostUiKey sdl_host_ui_key(SDL_Keycode sym, SDL_Scancode sc,
+                                 unsigned mods)
+{
+    /* Layouts without Latin letters keep the shortcuts on the US positions. */
+    if (sym > 0x7F && !(sym & SDLK_SCANCODE_MASK) &&
+        sc >= SDL_SCANCODE_A && sc <= SDL_SCANCODE_Z)
+        sym = 'a' + (sc - SDL_SCANCODE_A);
     switch (sym) {
         case SDLK_UP: return HOST_UI_KEY_UP;
         case SDLK_DOWN: return HOST_UI_KEY_DOWN;
@@ -3098,8 +3213,11 @@ static HostUiKey sdl_host_ui_key(SDL_Keycode sym)
         case SDLK_BACKSPACE: return HOST_UI_KEY_BACKSPACE;
         case SDLK_DELETE: return HOST_UI_KEY_DELETE;
         case SDLK_TAB:
-            return (SDL_GetModState() & KMOD_SHIFT) ? HOST_UI_KEY_BACKTAB
-                                                    : HOST_UI_KEY_TAB;
+            return (mods & HOST_UI_MOD_SHIFT) ? HOST_UI_KEY_BACKTAB
+                                              : HOST_UI_KEY_TAB;
+        case SDLK_INSERT: return HOST_UI_KEY_INSERT;
+        case SDLK_a: case SDLK_c: case SDLK_v: case SDLK_x:
+            return ui_shortcut_letter('A' + (sym - SDLK_a), mods);
         case SDLK_PAGEUP: return HOST_UI_KEY_PAGE_UP;
         case SDLK_PAGEDOWN: return HOST_UI_KEY_PAGE_DOWN;
         case SDLK_SPACE: return HOST_UI_KEY_SPACE;
@@ -3420,6 +3538,173 @@ static void sdl_present(CPU *cpu)
     enhancements_dispatch_video_present(cpu, g_ui_w, g_ui_h);
 }
 
+/* Keyboard events, shared by the event loop and SIMEARTH_UI_SCRIPT. */
+static void sdl_text_input(const char *text)
+{
+#ifdef __WIIU__
+    /* Text returned by the Wii U software keyboard is a whole
+     * string (and may contain several characters). */
+    if (g_wiiu_swkbd_open) {
+        wiiu_inject_text(text);
+        return;
+    }
+#endif
+    if (host_ui_is_open(&g_host_ui)) {
+        const char *t = text;
+        for (uint32_t cp; (cp = hw_utf8_next(&t)) != 0;)
+            ui_overlay_char(cp);
+        return;
+    }
+    if (ui_overlay_char(keymap_utf8_first(text, strlen(text)))) return;
+    if (g_pending_key.active && !g_pending_key.made) {
+        size_t tn = strlen(text);
+        uint32_t cp = keymap_utf8_first(text, tn);
+        ui_pending_text(cp);
+    }
+}
+
+static void sdl_key_down(const SDL_KeyboardEvent *ev)
+{
+    SDL_Scancode sc = ev->keysym.scancode;
+    SDL_Keycode sym = ev->keysym.sym;
+    Uint8 mod = ev->keysym.mod;
+    unsigned hmods = sdl_host_ui_mods(ev->keysym.mod);
+    if (ui_overlay_key(sdl_host_ui_key(sym, sc, hmods), hmods,
+                       ev->repeat))
+        return;
+    if (sym == SDLK_LALT || sym == SDLK_RALT) {
+        if (!ev->repeat) {
+            g_sdl_alt_down = 1;
+            uint8_t scan = sdl_key_scan(sc, sym);
+            if (scan) {
+                uint16_t ax = keymap_apply(&g_host_keymap, scan,
+                                           (uint16_t)(scan << 8));
+                g_sdl_alt_id = sc ? ((uint32_t)sc | 0x10000u)
+                                  : ((uint32_t)scan | 0x20000u);
+                g_sdl_alt_ax = ax;
+                g_sdl_alt_pending = ax ? 1 : 0;
+                g_sdl_alt_forwarded = 0;
+            }
+        }
+        return;
+    }
+    if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
+        if ((mod & KMOD_ALT) ||
+            (SDL_GetModState() & KMOD_ALT) || g_sdl_alt_down) {
+            if (!ev->repeat) {
+                g_sdl_shortcut_enter = 1;
+                sdl_toggle_fullscreen();
+            }
+            return;
+        }
+    } else if (sym == SDLK_F11) {
+        if (!ev->repeat) sdl_toggle_fullscreen();
+        return;
+    } else if (sym == SDLK_F12) {
+        if (!ev->repeat)
+            g_ui_screenshot_req = (mod & KMOD_CTRL) ? UI_SHOT_COPY :
+                (mod & KMOD_SHIFT) ? UI_SHOT_REVEAL : UI_SHOT_SAVE;
+        return;
+    }
+    if (ev->repeat) return;
+    ui_pending_resolve();
+    if (g_sdl_alt_pending && !g_sdl_alt_forwarded) {
+        ui_guest_key_make_id(g_sdl_alt_id, g_sdl_alt_ax);
+        g_sdl_alt_forwarded = 1;
+        g_sdl_alt_pending = 0;
+    }
+    uint8_t scan = sdl_key_scan(sc, sym);
+    if (!scan) return;
+    uint32_t id = sc ? ((uint32_t)sc | 0x10000u)
+                     : ((uint32_t)scan | 0x20000u);
+    const struct KeyRemapEntry *r = keymap_find(&g_host_keymap,
+                                                scan);
+    if (r) {
+        if (trace_enabled())
+            trace_log("[HOST] keymap host=%02X ax=%04X\n",
+                      scan, r->guest_ax);
+        ui_guest_key_make_id(id, r->guest_ax);
+        return;
+    }
+    uint8_t fixed = 0;
+    if (sdl_immediate_ascii(sc, sym, &fixed)) {
+        ui_guest_key_make_id(id,
+            (uint16_t)(((unsigned)scan << 8) | fixed));
+        return;
+    }
+    uint8_t fallback = sdl_fallback_ascii(sym, sc, mod);
+    ui_pending_begin(id, scan, fallback);
+}
+
+static void sdl_key_up(const SDL_KeyboardEvent *ev)
+{
+    SDL_Scancode sc = ev->keysym.scancode;
+    SDL_Keycode sym = ev->keysym.sym;
+    if (host_ui_is_open(&g_host_ui) || sym == SDLK_F9) return;
+    if (sym == SDLK_LALT || sym == SDLK_RALT) {
+        if (g_sdl_alt_forwarded)
+            ui_guest_key_break_id(g_sdl_alt_id);
+        g_sdl_alt_down = 0;
+        g_sdl_alt_pending = 0;
+        g_sdl_alt_forwarded = 0;
+        return;
+    }
+    if ((sym == SDLK_RETURN || sym == SDLK_KP_ENTER) &&
+        g_sdl_shortcut_enter) {
+        g_sdl_shortcut_enter = 0;
+        return;
+    }
+    if (sym == SDLK_F11 || sym == SDLK_F12) return;
+    uint8_t scan = sdl_key_scan(sc, sym);
+    if (!scan) return;
+    uint32_t id = sc ? ((uint32_t)sc | 0x10000u)
+                     : ((uint32_t)scan | 0x20000u);
+    if (ui_pending_keyup(id)) return;
+    ui_guest_key_break_id(id);
+}
+
+/* SIMEARTH_UI_SCRIPT press/down/up: what the event loop does for one key.  Not
+ * SDL_PushEvent(): sdl2-compat crashes on pushed text events. */
+static void ui_script_native_key(const char *name, int down)
+{
+    static const struct { const char *name; SDL_Keycode sym; Uint16 mod; } keys[] = {
+        { "CTRL", SDLK_LCTRL, KMOD_LCTRL }, { "SHIFT", SDLK_LSHIFT, KMOD_LSHIFT },
+        { "ALT", SDLK_LALT, KMOD_LALT }, { "ENTER", SDLK_RETURN, 0 },
+        { "ESC", SDLK_ESCAPE, 0 }, { "BACKSPACE", SDLK_BACKSPACE, 0 },
+        { "TAB", SDLK_TAB, 0 }, { "SPACE", SDLK_SPACE, 0 }, { "F9", SDLK_F9, 0 },
+        { "LEFT", SDLK_LEFT, 0 }, { "RIGHT", SDLK_RIGHT, 0 },
+        { "UP", SDLK_UP, 0 }, { "DOWN", SDLK_DOWN, 0 },
+        { "HOME", SDLK_HOME, 0 }, { "END", SDLK_END, 0 },
+        { "INSERT", SDLK_INSERT, 0 }, { "DELETE", SDLK_DELETE, 0 },
+    };
+    static Uint8 held[SDL_NUM_SCANCODES];
+    static Uint16 mods;
+    SDL_Keycode sym = name[1] ? 0 : tolower((unsigned char)name[0]);
+    Uint16 mod = 0;
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+        if (!strcmp(name, keys[i].name)) { sym = keys[i].sym; mod = keys[i].mod; }
+    if (!sym) return;
+    mods = (Uint16)(down ? mods | mod : mods & ~mod);
+    if (trace_enabled())
+        trace_log("[UI] native %s %s\n", down ? "down" : "up", name);
+    SDL_KeyboardEvent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.type = down ? SDL_KEYDOWN : SDL_KEYUP;
+    ev.state = down ? SDL_PRESSED : SDL_RELEASED;
+    ev.keysym.sym = sym;
+    ev.keysym.scancode = SDL_GetScancodeFromKey(sym);
+    ev.keysym.mod = mods;
+    ev.repeat = down && held[ev.keysym.scancode];
+    held[ev.keysym.scancode] = down ? 1 : 0;
+    if (down) sdl_key_down(&ev);
+    else sdl_key_up(&ev);
+    if (down && sym >= 0x20 && sym < 0x7F && !(mods & (KMOD_CTRL | KMOD_ALT))) {
+        char text[2] = { (char)((mods & KMOD_SHIFT) ? toupper(sym) : sym), 0 };
+        sdl_text_input(text);
+    }
+    ui_pending_resolve();
+}
+
 void platform_ui_poll(CPU *cpu)
 {
 #ifdef __WIIU__
@@ -3462,28 +3747,7 @@ void platform_ui_poll(CPU *cpu)
                 }
                 break;
             case SDL_TEXTINPUT:
-#ifdef __WIIU__
-                /* Text returned by the Wii U software keyboard is a whole
-                 * string (and may contain several characters). */
-                if (g_wiiu_swkbd_open) {
-                    wiiu_inject_text(ev.text.text);
-                    break;
-                }
-#endif
-                if (host_ui_is_open(&g_host_ui)) {
-                    const char *t = ev.text.text;
-                    for (uint32_t cp; (cp = hw_utf8_next(&t)) != 0;)
-                        ui_overlay_char(cp);
-                    break;
-                }
-                if (ui_overlay_char(keymap_utf8_first(ev.text.text,
-                                                      strlen(ev.text.text))))
-                    break;
-                if (g_pending_key.active && !g_pending_key.made) {
-                    size_t tn = strlen(ev.text.text);
-                    uint32_t cp = keymap_utf8_first(ev.text.text, tn);
-                    ui_pending_text(cp);
-                }
+                sdl_text_input(ev.text.text);
                 break;
             case SDL_RENDER_TARGETS_RESET:
             case SDL_RENDER_DEVICE_RESET:
@@ -3491,101 +3755,12 @@ void platform_ui_poll(CPU *cpu)
                 if (g_sdl_ovl_tex) SDL_DestroyTexture(g_sdl_ovl_tex);
                 g_sdl_ovl_tex = NULL;
                 break;
-            case SDL_KEYDOWN: {
-                SDL_Scancode sc = ev.key.keysym.scancode;
-                SDL_Keycode sym = ev.key.keysym.sym;
-                Uint8 mod = ev.key.keysym.mod;
-                if (ui_overlay_key(sdl_host_ui_key(sym), ev.key.repeat)) break;
-                if (sym == SDLK_LALT || sym == SDLK_RALT) {
-                    if (!ev.key.repeat) {
-                        g_sdl_alt_down = 1;
-                        uint8_t scan = sdl_key_scan(sc, sym);
-                        if (scan) {
-                            uint16_t ax = keymap_apply(&g_host_keymap, scan,
-                                                       (uint16_t)(scan << 8));
-                            g_sdl_alt_id = sc ? ((uint32_t)sc | 0x10000u)
-                                              : ((uint32_t)scan | 0x20000u);
-                            g_sdl_alt_ax = ax;
-                            g_sdl_alt_pending = ax ? 1 : 0;
-                            g_sdl_alt_forwarded = 0;
-                        }
-                    }
-                    break;
-                }
-                if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
-                    if ((mod & KMOD_ALT) ||
-                        (SDL_GetModState() & KMOD_ALT) || g_sdl_alt_down) {
-                        if (!ev.key.repeat) {
-                            g_sdl_shortcut_enter = 1;
-                            sdl_toggle_fullscreen();
-                        }
-                        break;
-                    }
-                } else if (sym == SDLK_F11) {
-                    if (!ev.key.repeat) sdl_toggle_fullscreen();
-                    break;
-                } else if (sym == SDLK_F12) {
-                    if (!ev.key.repeat)
-                        g_ui_screenshot_req = (mod & KMOD_CTRL) ? UI_SHOT_COPY :
-                            (mod & KMOD_SHIFT) ? UI_SHOT_REVEAL : UI_SHOT_SAVE;
-                    break;
-                }
-                if (ev.key.repeat) break;
-                ui_pending_resolve();
-                if (g_sdl_alt_pending && !g_sdl_alt_forwarded) {
-                    ui_guest_key_make_id(g_sdl_alt_id, g_sdl_alt_ax);
-                    g_sdl_alt_forwarded = 1;
-                    g_sdl_alt_pending = 0;
-                }
-                uint8_t scan = sdl_key_scan(sc, sym);
-                if (!scan) break;
-                uint32_t id = sc ? ((uint32_t)sc | 0x10000u)
-                                 : ((uint32_t)scan | 0x20000u);
-                const struct KeyRemapEntry *r = keymap_find(&g_host_keymap,
-                                                            scan);
-                if (r) {
-                    if (trace_enabled())
-                        trace_log("[HOST] keymap host=%02X ax=%04X\n",
-                                  scan, r->guest_ax);
-                    ui_guest_key_make_id(id, r->guest_ax);
-                    break;
-                }
-                uint8_t fixed = 0;
-                if (sdl_immediate_ascii(sc, sym, &fixed)) {
-                    ui_guest_key_make_id(id,
-                        (uint16_t)(((unsigned)scan << 8) | fixed));
-                    break;
-                }
-                uint8_t fallback = sdl_fallback_ascii(sym, sc, mod);
-                ui_pending_begin(id, scan, fallback);
+            case SDL_KEYDOWN:
+                sdl_key_down(&ev.key);
                 break;
-            }
-            case SDL_KEYUP: {
-                SDL_Scancode sc = ev.key.keysym.scancode;
-                SDL_Keycode sym = ev.key.keysym.sym;
-                if (host_ui_is_open(&g_host_ui) || sym == SDLK_F9) break;
-                if (sym == SDLK_LALT || sym == SDLK_RALT) {
-                    if (g_sdl_alt_forwarded)
-                        ui_guest_key_break_id(g_sdl_alt_id);
-                    g_sdl_alt_down = 0;
-                    g_sdl_alt_pending = 0;
-                    g_sdl_alt_forwarded = 0;
-                    break;
-                }
-                if ((sym == SDLK_RETURN || sym == SDLK_KP_ENTER) &&
-                    g_sdl_shortcut_enter) {
-                    g_sdl_shortcut_enter = 0;
-                    break;
-                }
-                if (sym == SDLK_F11 || sym == SDLK_F12) break;
-                uint8_t scan = sdl_key_scan(sc, sym);
-                if (!scan) break;
-                uint32_t id = sc ? ((uint32_t)sc | 0x10000u)
-                                 : ((uint32_t)scan | 0x20000u);
-                if (ui_pending_keyup(id)) break;
-                ui_guest_key_break_id(id);
+            case SDL_KEYUP:
+                sdl_key_up(&ev.key);
                 break;
-            }
             case SDL_MOUSEMOTION:
                 if (sdl_overlay_mouse(HW_MOUSE_MOVE, ev.motion.x, ev.motion.y,
                                       0, 0))
@@ -3851,7 +4026,14 @@ static int win32_overlay_mouse(HWND hwnd, HwMouseType type, int x, int y,
     return own;
 }
 
-static HostUiKey win32_host_ui_key(WPARAM wp)
+static unsigned win32_host_ui_mods(void)
+{
+    return ((GetKeyState(VK_SHIFT) & 0x8000) ? HOST_UI_MOD_SHIFT : 0) |
+           ((GetKeyState(VK_CONTROL) & 0x8000) ? HOST_UI_MOD_CTRL : 0) |
+           ((GetKeyState(VK_MENU) & 0x8000) ? HOST_UI_MOD_ALT : 0);
+}
+
+static HostUiKey win32_host_ui_key(WPARAM wp, unsigned mods)
 {
     switch (wp) {
         case VK_UP: return HOST_UI_KEY_UP;
@@ -3863,8 +4045,11 @@ static HostUiKey win32_host_ui_key(WPARAM wp)
         case VK_BACK: return HOST_UI_KEY_BACKSPACE;
         case VK_DELETE: return HOST_UI_KEY_DELETE;
         case VK_TAB:
-            return (GetKeyState(VK_SHIFT) & 0x8000) ? HOST_UI_KEY_BACKTAB
-                                                    : HOST_UI_KEY_TAB;
+            return (mods & HOST_UI_MOD_SHIFT) ? HOST_UI_KEY_BACKTAB
+                                              : HOST_UI_KEY_TAB;
+        case VK_INSERT: return HOST_UI_KEY_INSERT;
+        case 'A': case 'C': case 'V': case 'X':
+            return ui_shortcut_letter((int)wp, mods);
         case VK_PRIOR: return HOST_UI_KEY_PAGE_UP;
         case VK_NEXT: return HOST_UI_KEY_PAGE_DOWN;
         case VK_SPACE: return HOST_UI_KEY_SPACE;
@@ -3993,7 +4178,9 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_SYSKEYDOWN: {
             int repeat = (lp & (1 << 30)) != 0;
             int is_alt = wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU;
-            if (ui_overlay_key(win32_host_ui_key(wp), repeat)) return 0;
+            unsigned hmods = win32_host_ui_mods();
+            if (ui_overlay_key(win32_host_ui_key(wp, hmods), hmods, repeat))
+                return 0;
             if (is_alt) {
                 if (!repeat) {
                     uint8_t scan = win32_event_scan(wp, lp);
@@ -4199,6 +4386,45 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return DefWindowProcA(hwnd, msg, wp, lp);
     }
     return DefWindowProcA(hwnd, msg, wp, lp);
+}
+
+/* SIMEARTH_UI_SCRIPT press/down/up: hand ui_wndproc the messages Windows would
+ * send.  The key state set here is private to this thread. */
+static void ui_script_native_key(const char *name, int down)
+{
+    static const struct { const char *name; UINT vk; int ext; } keys[] = {
+        { "CTRL", VK_CONTROL, 0 }, { "SHIFT", VK_SHIFT, 0 },
+        { "ALT", VK_MENU, 0 }, { "ENTER", VK_RETURN, 0 },
+        { "ESC", VK_ESCAPE, 0 }, { "BACKSPACE", VK_BACK, 0 },
+        { "TAB", VK_TAB, 0 }, { "SPACE", VK_SPACE, 0 }, { "F9", VK_F9, 0 },
+        { "LEFT", VK_LEFT, 1 }, { "RIGHT", VK_RIGHT, 1 }, { "UP", VK_UP, 1 },
+        { "DOWN", VK_DOWN, 1 }, { "HOME", VK_HOME, 1 }, { "END", VK_END, 1 },
+        { "INSERT", VK_INSERT, 1 }, { "DELETE", VK_DELETE, 1 },
+    };
+    static BYTE state[256];
+    UINT vk = name[1] ? 0 : (UINT)(unsigned char)name[0];
+    int ext = 0;
+    for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
+        if (!strcmp(name, keys[i].name)) { vk = keys[i].vk; ext = keys[i].ext; }
+    if (!vk) return;
+    int was = (state[vk] & 0x80) != 0;
+    state[vk] = down ? 0x80 : 0;
+    SetKeyboardState(state);
+    if (trace_enabled())
+        trace_log("[UI] native %s %s\n", down ? "down" : "up", name);
+    UINT scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
+    int sys = (state[VK_MENU] || vk == VK_MENU) && !state[VK_CONTROL];
+    DWORD lp = 1u | (scan << 16) | (ext ? 1u << 24 : 0) |
+               (state[VK_MENU] ? 1u << 29 : 0) |
+               (was ? 1u << 30 : 0) | (down ? 0 : 1u << 31);
+    ui_wndproc(g_ui_hwnd, down ? (sys ? WM_SYSKEYDOWN : WM_KEYDOWN)
+                               : (sys ? WM_SYSKEYUP : WM_KEYUP),
+               vk, (LPARAM)(LONG)lp);
+    WORD ch[2] = { 0, 0 };
+    if (down && ToAscii(vk, scan, state, ch, 0) == 1)
+        ui_wndproc(g_ui_hwnd, sys ? WM_SYSCHAR : WM_CHAR, ch[0] & 0xFF,
+                   (LPARAM)(LONG)lp);
+    ui_pending_resolve();
 }
 
 static void win32_free_backbuffer(void)
@@ -4525,6 +4751,10 @@ void platform_ui_init(void) {}
 static void ui_set_window_title(const char *utf8) { (void)utf8; }
 static void ui_cursor_overlay_mode(int overlay_open) { (void)overlay_open; }
 static void ui_client_snapshot(const char *name) { ui_soft_snapshot(name); }
+static void ui_script_native_key(const char *name, int down)
+{
+    (void)name; (void)down;     /* no window backend in this build */
+}
 void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
@@ -4544,15 +4774,8 @@ void platform_file_dialog_begin(void)
 #ifdef SIMEARTH_HAS_REAL_INPUT
     ui_release_all_input();
     ui_pending_cancel();
-#ifdef SIMEARTH_USE_SDL2
-    g_sdl_alt_down = 0;
-    g_sdl_alt_pending = 0;
-    g_sdl_alt_forwarded = 0;
-    g_sdl_shortcut_enter = 0;
-#elif defined(_WIN32)
-    g_win_alt_pending = 0;
-    g_win_alt_forwarded = 0;
-    g_win_shortcut_enter = 0;
+    ui_shortcut_state_reset();
+#if defined(_WIN32) && !defined(SIMEARTH_USE_SDL2)
     g_ui_file_dialog_modal = 1;
 #endif
 #endif
@@ -4563,19 +4786,13 @@ void platform_file_dialog_leave(void)
 #ifdef SIMEARTH_HAS_REAL_INPUT
     ui_release_all_input();
     ui_pending_cancel();
+    ui_shortcut_state_reset();
 #ifdef SIMEARTH_USE_SDL2
-    g_sdl_alt_down = 0;
-    g_sdl_alt_pending = 0;
-    g_sdl_alt_forwarded = 0;
-    g_sdl_shortcut_enter = 0;
     /* Drop key/text/mouse events produced while the external dialog had
      * focus; window/quit events remain queued for normal handling. */
     SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL);
 #elif defined(_WIN32)
     g_ui_file_dialog_modal = 0;
-    g_win_alt_pending = 0;
-    g_win_alt_forwarded = 0;
-    g_win_shortcut_enter = 0;
     if (g_ui_hwnd && g_ui_active) {
         SetForegroundWindow(g_ui_hwnd);
         SetFocus(g_ui_hwnd);
@@ -5674,6 +5891,7 @@ int main(int argc, char **argv)
         host_ui_set_initial(&g_host_ui, HOST_UI_SET_KEYMAP,
                             keymap_path ? keymap_path : "", keymap_src);
         ui_headless_client_init();
+        ui_clipboard_init();
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);

@@ -31,9 +31,11 @@ static void on_render(void *u, HwCtx *c)
     hw_fill(c, r, p->color);
     if (p->reopen) host_pages_invalidate(p->reopen);
 }
-static int on_key(void *u, HostUiKey k, HwView v)
+static unsigned g_mods;
+static int on_key(void *u, HostUiKey k, unsigned mods, HwView v)
 {
     (void)k; (void)v;
+    g_mods = mods;
     note((struct Page *)u, "key");
     return ((struct Page *)u)->take;
 }
@@ -117,14 +119,14 @@ static void test_registry(void)
 static void test_modal_stack(void)
 {
     setup();
-    CHECK(host_pages_key(&g_p, HOST_UI_KEY_UP) == HOST_UI_EVENT_IGNORED);
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_UP, 0) == HOST_UI_EVENT_IGNORED);
     CHECK(host_pages_open(&g_p, "a") & HOST_UI_EVENT_OPENED);
     CHECK(strcmp(a.log, "captured open ") == 0);        /* input freed first */
     CHECK(host_pages_open(&g_p, "a") == HOST_UI_EVENT_HANDLED);
     host_pages_open(&g_p, "b");
     CHECK(strcmp(g_capture, "+") == 0);
     a.log[0] = '\0';
-    host_pages_key(&g_p, HOST_UI_KEY_UP);
+    host_pages_key(&g_p, HOST_UI_KEY_UP, 0);
     host_pages_char(&g_p, 'x');
     host_pages_mouse(&g_p, HW_MOUSE_DOWN, 1, 1, 0, 0);
     host_pages_mouse(&g_p, HW_MOUSE_UP, 1, 1, 0, 0);
@@ -135,14 +137,14 @@ static void test_modal_stack(void)
 
     /* Whatever a page returns, a modal event never reaches the guest. */
     b.take = HOST_UI_EVENT_IGNORED;
-    CHECK(host_pages_key(&g_p, HOST_UI_KEY_UP) & HOST_UI_EVENT_HANDLED);
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_UP, 0) & HOST_UI_EVENT_HANDLED);
     CHECK(host_pages_char(&g_p, 'x') & HOST_UI_EVENT_HANDLED);
     CHECK(host_pages_mouse(&g_p, HW_MOUSE_UP, 1, 1, 1, 0) & HOST_UI_EVENT_HANDLED);
     /* An ignored Escape closes the page. */
-    CHECK(host_pages_key(&g_p, HOST_UI_KEY_ESCAPE) & HOST_UI_EVENT_CLOSED);
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_ESCAPE, 0) & HOST_UI_EVENT_CLOSED);
     CHECK(!host_pages_is_open(&g_p, "b") && host_pages_is_open(&g_p, "a"));
     CHECK(strcmp(g_capture, "+") == 0);
-    CHECK(!(host_pages_key(&g_p, HOST_UI_KEY_ESCAPE) & HOST_UI_EVENT_CLOSED));
+    CHECK(!(host_pages_key(&g_p, HOST_UI_KEY_ESCAPE, 0) & HOST_UI_EVENT_CLOSED));
     /* Closing from the middle keeps the rest. */
     host_pages_open(&g_p, "b");
     host_pages_close(&g_p, "a");
@@ -151,7 +153,7 @@ static void test_modal_stack(void)
     CHECK(strcmp(g_capture, "+-") == 0 && !host_pages_modal_open(&g_p));
 
     host_pages_open(&g_p, "bare");
-    CHECK(host_pages_key(&g_p, HOST_UI_KEY_F9) & HOST_UI_EVENT_CLOSED);
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_F9, 0) & HOST_UI_EVENT_CLOSED);
 }
 
 static void test_hud(void)
@@ -161,12 +163,12 @@ static void test_hud(void)
     CHECK(g_capture[0] == '\0' && !host_pages_modal_open(&g_p));
     CHECK(host_pages_visible(&g_p));
     /* Ignored events fall through to the guest. */
-    CHECK(host_pages_key(&g_p, HOST_UI_KEY_UP) == HOST_UI_EVENT_IGNORED);
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_UP, 0) == HOST_UI_EVENT_IGNORED);
     CHECK(host_pages_char(&g_p, 'x') == HOST_UI_EVENT_IGNORED);
     CHECK(host_pages_mouse(&g_p, HW_MOUSE_DOWN, 1, 1, 0, 0) == HOST_UI_EVENT_IGNORED);
     CHECK(host_pages_mouse(&g_p, HW_MOUSE_UP, 1, 1, 0, 0) == HOST_UI_EVENT_IGNORED);
     CHECK(strcmp(hud.log, "open key char down ") == 0); /* no orphan release */
-    CHECK(host_pages_key(&g_p, HOST_UI_KEY_ESCAPE) == HOST_UI_EVENT_IGNORED);
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_ESCAPE, 0) == HOST_UI_EVENT_IGNORED);
     CHECK(host_pages_is_open(&g_p, "hud"));
 
     /* A taken press also takes its release, wherever that lands. */
@@ -179,13 +181,35 @@ static void test_hud(void)
     host_pages_open(&g_p, "hud2");
     hud2.take = HOST_UI_EVENT_HANDLED;
     hud.log[0] = '\0';
-    CHECK(host_pages_key(&g_p, HOST_UI_KEY_UP) != 0 && hud.log[0] == '\0');
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_UP, 0) != 0 && hud.log[0] == '\0');
     /* A modal page takes over all input. */
     host_pages_open(&g_p, "a");
     hud2.log[0] = '\0';
-    host_pages_key(&g_p, HOST_UI_KEY_UP);
+    host_pages_key(&g_p, HOST_UI_KEY_UP, 0);
     host_pages_mouse(&g_p, HW_MOUSE_DOWN, 1, 1, 0, 0);
     CHECK(hud2.log[0] == '\0');
+}
+
+/* Shortcuts carry their modifiers, stop at a modal page, and otherwise go on
+ * to the guest. */
+static void test_modifiers(void)
+{
+    const unsigned ctrl = HOST_UI_MOD_CTRL;
+    setup();
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_V, ctrl) == HOST_UI_EVENT_IGNORED);
+    host_pages_open(&g_p, "hud");
+    g_mods = 99;
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_V, ctrl) == HOST_UI_EVENT_IGNORED);
+    CHECK(g_mods == ctrl);
+    host_pages_open(&g_p, "a");
+    a.take = HOST_UI_EVENT_IGNORED;
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_C, ctrl | HOST_UI_MOD_SHIFT) &
+          HOST_UI_EVENT_HANDLED);
+    CHECK(g_mods == (ctrl | HOST_UI_MOD_SHIFT));
+    host_pages_close(&g_p, "a");
+    CHECK(host_pages_key(&g_p, HOST_UI_KEY_C, ctrl) == HOST_UI_EVENT_IGNORED);
+    CHECK(hw_mods_ctrl(ctrl) && hw_mods_ctrl(ctrl | HOST_UI_MOD_SHIFT));
+    CHECK(!hw_mods_ctrl(ctrl | HOST_UI_MOD_ALT) && !hw_mods_ctrl(0));
 }
 
 static void test_render(void)
@@ -237,6 +261,7 @@ int main(void)
     test_registry();
     test_modal_stack();
     test_hud();
+    test_modifiers();
     test_render();
     return ht_finish("host_pages");
 }

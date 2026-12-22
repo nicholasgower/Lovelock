@@ -33,6 +33,13 @@
   full brightness.  It has been measured but not yet judged by ear, so the
   default sound is unchanged.
 
+- **Clipboard and selection in host text fields (`docs/OVERLAY.md`, #51):** text
+  boxes in the F9 overlay support Ctrl+A/C/X/V, Shift+arrows and mouse
+  selection.  Pasted text follows the same rules as typing, with a message when
+  something had to be left out.  These keys never reach the game while the
+  overlay is open.  Releasing Alt inside the overlay can no longer leave it stuck
+  in the game.
+
 ### Changed
 
 - **Safer saves (`docs/SAVE_FORMAT.md`, issue #35):** a planet save now replaces

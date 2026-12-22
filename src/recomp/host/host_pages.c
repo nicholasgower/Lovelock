@@ -121,14 +121,15 @@ void host_pages_set_theme(HostPages *p, const HwTheme *t)
 
 /* Offer an event to the HUD pages, topmost first.  A handler may open or
  * close pages, so stop as soon as one takes the event. */
-static int pages_hud_key(HostPages *p, HostUiKey key, uint32_t cp)
+static int pages_hud_key(HostPages *p, HostUiKey key, unsigned mods,
+                         uint32_t cp)
 {
     for (int i = p->stack_n - 1; i >= 0; i--) {
         int page = p->stack[i], r = HOST_UI_EVENT_IGNORED;
         const HostPageDef *d = p->page[page].def;
         if (key != HOST_UI_KEY_NONE) {
             if (d->key)
-                r = d->key(p->page[page].user, key, host_pages_view(p));
+                r = d->key(p->page[page].user, key, mods, host_pages_view(p));
         } else if (d->chr) {
             r = d->chr(p->page[page].user, cp);
         }
@@ -138,13 +139,13 @@ static int pages_hud_key(HostPages *p, HostUiKey key, uint32_t cp)
     return HOST_UI_EVENT_IGNORED;
 }
 
-int host_pages_key(HostPages *p, HostUiKey key)
+int host_pages_key(HostPages *p, HostUiKey key, unsigned mods)
 {
     if (key == HOST_UI_KEY_NONE) return HOST_UI_EVENT_IGNORED;
     int page = pages_top_modal(p);
-    if (page < 0) return pages_hud_key(p, key, 0);
+    if (page < 0) return pages_hud_key(p, key, mods, 0);
     const HostPageDef *d = p->page[page].def;
-    int r = d->key ? d->key(p->page[page].user, key, host_pages_view(p))
+    int r = d->key ? d->key(p->page[page].user, key, mods, host_pages_view(p))
                    : HOST_UI_EVENT_IGNORED;
     if (r == HOST_UI_EVENT_IGNORED &&
         (key == HOST_UI_KEY_ESCAPE || key == HOST_UI_KEY_F9))
@@ -157,7 +158,7 @@ int host_pages_char(HostPages *p, uint32_t cp)
 {
     if (!cp) return HOST_UI_EVENT_IGNORED;
     int page = pages_top_modal(p);
-    if (page < 0) return pages_hud_key(p, HOST_UI_KEY_NONE, cp);
+    if (page < 0) return pages_hud_key(p, HOST_UI_KEY_NONE, 0, cp);
     const HostPageDef *d = p->page[page].def;
     p->dirty = 1;
     return (d->chr ? d->chr(p->page[page].user, cp) : 0) |

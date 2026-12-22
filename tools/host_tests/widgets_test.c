@@ -417,18 +417,18 @@ static void test_field(void)
     hw_field_init(&f, buf, sizeof buf, 0);
     CHECK(f.len == 2 && f.cursor == 2);
     CHECK(hw_field_char(&f, 0xE9) && strcmp(buf, "ab\xC3\xA9") == 0);
-    CHECK(hw_field_key(&f, HOST_UI_KEY_LEFT) && f.cursor == 2);
+    CHECK(hw_field_key(&f, HOST_UI_KEY_LEFT, 0, NULL) && f.cursor == 2);
     CHECK(hw_field_char(&f, 'x') && strcmp(buf, "abx\xC3\xA9") == 0);
     CHECK(hw_field_char(&f, 'y') && hw_field_char(&f, 'z'));
     CHECK(f.len == 7 && !hw_field_char(&f, '!'));       /* full */
     CHECK(!hw_field_char(&f, '\n') && !hw_field_char(&f, 0x7F));
-    CHECK(hw_field_key(&f, HOST_UI_KEY_DELETE) && strcmp(buf, "abxyz") == 0);
-    CHECK(hw_field_key(&f, HOST_UI_KEY_HOME));
-    CHECK(hw_field_key(&f, HOST_UI_KEY_BACKSPACE) && f.len == 5);
-    CHECK(hw_field_key(&f, HOST_UI_KEY_DELETE) && strcmp(buf, "bxyz") == 0);
-    CHECK(hw_field_key(&f, HOST_UI_KEY_END) && f.cursor == 4);
-    CHECK(hw_field_key(&f, HOST_UI_KEY_BACKSPACE) && strcmp(buf, "bxy") == 0);
-    CHECK(!hw_field_key(&f, HOST_UI_KEY_ENTER));
+    CHECK(hw_field_key(&f, HOST_UI_KEY_DELETE, 0, NULL) && strcmp(buf, "abxyz") == 0);
+    CHECK(hw_field_key(&f, HOST_UI_KEY_HOME, 0, NULL));
+    CHECK(hw_field_key(&f, HOST_UI_KEY_BACKSPACE, 0, NULL) && f.len == 5);
+    CHECK(hw_field_key(&f, HOST_UI_KEY_DELETE, 0, NULL) && strcmp(buf, "bxyz") == 0);
+    CHECK(hw_field_key(&f, HOST_UI_KEY_END, 0, NULL) && f.cursor == 4);
+    CHECK(hw_field_key(&f, HOST_UI_KEY_BACKSPACE, 0, NULL) && strcmp(buf, "bxy") == 0);
+    CHECK(!hw_field_key(&f, HOST_UI_KEY_ENTER, 0, NULL));
     hw_field_init(&f, buf, sizeof buf, 1);
     CHECK(!hw_field_char(&f, 0xE9) && hw_field_char(&f, 'q'));
 
@@ -441,7 +441,7 @@ static void test_field(void)
     begin(&c, &s, view(100, 20, 1));
     hw_field_draw(&c, rect(0, 0, 100, 20), &f, HW_FOCUSED);
     CHECK(f.first_col == 40 - 11 + 1);
-    hw_field_key(&f, HOST_UI_KEY_HOME);
+    hw_field_key(&f, HOST_UI_KEY_HOME, 0, NULL);
     hw_field_draw(&c, rect(0, 0, 100, 20), &f, HW_FOCUSED);
     CHECK(f.first_col == 0);
     hw_surface_free(&s);

@@ -844,22 +844,79 @@ void hw_field_init(HwTextField *f, char *buf, size_t cap, int ascii_only)
     f->buf = buf;
     f->cap = cap;
     f->len = strlen(buf);
-    f->cursor = f->len;
+    f->cursor = f->anchor = f->len;
     f->ascii_only = ascii_only;
+}
+
+int hw_field_selection(const HwTextField *f, size_t *start, size_t *end)
+{
+    int back = f->anchor > f->cursor;
+    *start = back ? f->cursor : f->anchor;
+    *end = back ? f->anchor : f->cursor;
+    return *start != *end;
+}
+
+/* The one rule for what a field may hold.  U+FFFD stands for malformed input;
+ * U+2028/2029 are line breaks. */
+static int hw_field_accepts(const HwTextField *f, uint32_t cp)
+{
+    if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0) || cp > 0x10FFFF ||
+        (cp >= 0xD800 && cp <= 0xDFFF) || cp == 0xFFFD ||
+        cp == 0x2028 || cp == 0x2029) return 0;
+    return !f->ascii_only || cp < 0x7F;
+}
+
+/* Remove [from, to) and leave the caret there. */
+static void hw_field_erase(HwTextField *f, size_t from, size_t to)
+{
+    memmove(f->buf + from, f->buf + to, f->len - to + 1);
+    f->len -= to - from;
+    f->cursor = f->anchor = from;
+}
+
+int hw_field_insert(HwTextField *f, const char *text, size_t len)
+{
+    const char *p = text, *end = text + len, *stop = text;
+    size_t from, to, add = 0;
+    char enc[4];
+    hw_field_selection(f, &from, &to);
+    size_t room = f->cap - 1 - (f->len - (to - from));
+    f->note = HW_FIELD_NOTE_NONE;
+    /* Measure first, so a refused insert leaves the selection alone. */
+    while (p < end) {
+        if (!*p) { p++; f->note = HW_FIELD_NOTE_REJECTED; continue; }
+        uint32_t cp = hw_utf8_next(&p);
+        if (!hw_field_accepts(f, cp)) {
+            f->note = HW_FIELD_NOTE_REJECTED;
+            continue;
+        }
+        size_t n = (size_t)hw_utf8_encode(cp, enc, sizeof enc);
+        if (add + n > room) { f->note = HW_FIELD_NOTE_FULL; break; }
+        add += n;
+        stop = p;
+    }
+    if (!add) return 0;
+    hw_field_erase(f, from, to);
+    memmove(f->buf + from + add, f->buf + from, f->len - from + 1);
+    f->len += add;
+    for (p = text; p < stop;) {
+        if (!*p) { p++; continue; }
+        uint32_t cp = hw_utf8_next(&p);
+        if (hw_field_accepts(f, cp))
+            f->cursor += (size_t)hw_utf8_encode(cp, f->buf + f->cursor, 4);
+    }
+    f->anchor = f->cursor;
+    return 1;
 }
 
 int hw_field_char(HwTextField *f, uint32_t cp)
 {
-    char enc[4];
-    if (cp < 0x20 || (cp >= 0x7F && cp < 0xA0)) return 0;
-    if (f->ascii_only && cp > 0x7E) return 0;
-    int n = hw_utf8_encode(cp, enc, sizeof enc);
-    if (!n || f->len + (size_t)n + 1 > f->cap) return 0;
-    memmove(f->buf + f->cursor + n, f->buf + f->cursor, f->len - f->cursor + 1);
-    memcpy(f->buf + f->cursor, enc, (size_t)n);
-    f->len += (size_t)n;
-    f->cursor += (size_t)n;
-    return 1;
+    char enc[5];
+    if (cp < 0x20 || cp == 0x7F) return 0;      /* keys, not text */
+    int n = hw_utf8_encode(cp, enc, sizeof enc - 1);
+    enc[n] = '\0';
+    if (!n) f->note = HW_FIELD_NOTE_REJECTED;
+    return n && hw_field_insert(f, enc, (size_t)n);
 }
 
 static size_t hw_field_prev(const HwTextField *f)
@@ -878,21 +935,125 @@ static size_t hw_field_next(const HwTextField *f)
     return p;
 }
 
-int hw_field_key(HwTextField *f, HostUiKey key)
+static void hw_field_copy(HwTextField *f, const HostClipboard *clip, int cut)
 {
-    size_t from = f->cursor, to = f->cursor;
+    size_t from, to;
+    if (!hw_field_selection(f, &from, &to)) return;
+    if (!clip || clip->set_text(clip->user, f->buf + from, to - from) !=
+                 HOST_CLIP_OK) {
+        f->note = HW_FIELD_NOTE_CLIP_FAILED;    /* a failed cut keeps the text */
+        return;
+    }
+    if (cut) hw_field_erase(f, from, to);
+}
+
+static void hw_field_paste(HwTextField *f, const HostClipboard *clip)
+{
+    char *text = NULL;
+    size_t len = 0;
+    HostClipResult r = clip ? clip->get_text(clip->user, &text, &len)
+                            : HOST_CLIP_FAILED;
+    if (r == HOST_CLIP_OK && text) hw_field_insert(f, text, len);
+    else f->note = r == HOST_CLIP_EMPTY ? HW_FIELD_NOTE_CLIP_EMPTY
+                                        : HW_FIELD_NOTE_CLIP_FAILED;
+    free(text);
+}
+
+int hw_field_key(HwTextField *f, HostUiKey key, unsigned mods,
+                 const HostClipboard *clip)
+{
+    int ctrl = hw_mods_ctrl(mods), shift = (mods & HOST_UI_MOD_SHIFT) != 0;
+    int shift_only = shift && !(mods & (HOST_UI_MOD_CTRL | HOST_UI_MOD_ALT));
+    size_t from, to, at;
+    int sel = hw_field_selection(f, &from, &to);
+    f->note = HW_FIELD_NOTE_NONE;
     switch (key) {
-        case HOST_UI_KEY_LEFT: f->cursor = hw_field_prev(f); return 1;
-        case HOST_UI_KEY_RIGHT: f->cursor = hw_field_next(f); return 1;
-        case HOST_UI_KEY_HOME: f->cursor = 0; return 1;
-        case HOST_UI_KEY_END: f->cursor = f->len; return 1;
-        case HOST_UI_KEY_BACKSPACE: from = hw_field_prev(f); break;
-        case HOST_UI_KEY_DELETE: to = hw_field_next(f); break;
+        case HOST_UI_KEY_A:
+            if (!ctrl) return 0;
+            f->anchor = 0;
+            f->cursor = f->len;
+            return 1;
+        case HOST_UI_KEY_C:
+        case HOST_UI_KEY_X:
+            if (!ctrl) return 0;
+            hw_field_copy(f, clip, key == HOST_UI_KEY_X);
+            return 1;
+        case HOST_UI_KEY_V:
+            if (!ctrl) return 0;
+            hw_field_paste(f, clip);
+            return 1;
+        case HOST_UI_KEY_INSERT:
+            if (ctrl && !shift) hw_field_copy(f, clip, 0);
+            else if (shift_only) hw_field_paste(f, clip);
+            else return 0;
+            return 1;
+        case HOST_UI_KEY_BACKSPACE:
+            if (!sel) from = hw_field_prev(f);
+            hw_field_erase(f, from, to);
+            return 1;
+        case HOST_UI_KEY_DELETE:
+            if (sel && shift_only) {
+                hw_field_copy(f, clip, 1);
+                return 1;
+            }
+            if (!sel) to = hw_field_next(f);
+            hw_field_erase(f, from, to);
+            return 1;
+        /* Without Shift, Left and Right first collapse a selection. */
+        case HOST_UI_KEY_LEFT:
+            at = sel && !shift ? from : hw_field_prev(f);
+            break;
+        case HOST_UI_KEY_RIGHT:
+            at = sel && !shift ? to : hw_field_next(f);
+            break;
+        case HOST_UI_KEY_HOME: at = 0; break;
+        case HOST_UI_KEY_END: at = f->len; break;
         default: return 0;
     }
-    memmove(f->buf + from, f->buf + to, f->len - to + 1);
-    f->len -= to - from;
-    f->cursor = from;
+    f->cursor = at;
+    if (!shift) f->anchor = at;
+    return 1;
+}
+
+/* Text columns before byte offset at. */
+static int hw_field_col(const HwTextField *f, size_t at)
+{
+    int n = 0;
+    for (const char *p = f->buf; *p && (size_t)(p - f->buf) < at;)
+        if (hw_glyph_index(hw_utf8_next(&p)) != HW_GLYPH_NONE) n++;
+    return n;
+}
+
+/* First byte of text column col, or the end of the text. */
+static size_t hw_field_offset(const HwTextField *f, int col)
+{
+    const char *p = f->buf;
+    while (col > 0 && *p)
+        if (hw_glyph_index(hw_utf8_next(&p)) != HW_GLYPH_NONE) col--;
+    return (size_t)(p - f->buf);
+}
+
+static HwRect hw_field_inner(HwRect r) { return hw_rect_inset(r, 4, 1); }
+
+int hw_field_mouse(HwTextField *f, HwRect r, const HwMouse *m)
+{
+    int down = m->type == HW_MOUSE_DOWN && m->button == 0 &&
+               hw_rect_contains(&r, m->x, m->y);
+    if (m->type == HW_MOUSE_UP && m->button == 0 && f->dragging) {
+        f->dragging = 0;
+        return 1;
+    }
+    if (!down && !(m->type == HW_MOUSE_MOVE && f->dragging)) return 0;
+    /* Nearest gap between characters; past either edge the field scrolls. */
+    HwRect in = hw_field_inner(r);
+    int dx = hw_clamp(m->x - in.x, -HW_FONT_W, in.w + HW_FONT_W);
+    int col = f->first_col + (dx + HW_FONT_W + HW_FONT_W / 2) / HW_FONT_W - 1;
+    f->cursor = hw_field_offset(f, col);
+    if (down) {
+        f->anchor = f->cursor;
+        f->dragging = 1;
+        f->note = HW_FIELD_NOTE_NONE;
+    }
     return 1;
 }
 
@@ -902,28 +1063,28 @@ void hw_field_draw(HwCtx *c, HwRect r, HwTextField *f, unsigned flags)
     hw_frame(c, r, hw_color(c, (flags & HW_FOCUSED) ? HW_COL_FIELD_BORDER :
                             HW_COL_BUTTON_BORDER));
     HwFont font = hw_font_for_height(r.h - 4);
-    HwRect in = hw_rect_inset(r, 4, 1);
+    HwRect in = hw_field_inner(r);
     int cols = hw_max(1, in.w / HW_FONT_W);
-    int cur = 0, total = 0, skip;
-    const char *p = f->buf, *draw;
-    while (*p) {
-        const char *at = p;
-        if (hw_glyph_index(hw_utf8_next(&p)) == HW_GLYPH_NONE) continue;
-        if ((size_t)(at - f->buf) < f->cursor) cur++;
-        total++;
-    }
+    int cur = hw_field_col(f, f->cursor), total = hw_field_col(f, f->len);
+    int active = (flags & HW_FOCUSED) && !(flags & HW_DISABLED);
+    size_t from, to;
     /* Keep the caret (one extra cell at the end) in view. */
     if (cur < f->first_col) f->first_col = cur;
     if (cur > f->first_col + cols - 1) f->first_col = cur - cols + 1;
     f->first_col = hw_clamp(f->first_col, 0, hw_max(0, total + 1 - cols));
-    for (draw = f->buf, skip = f->first_col; skip > 0 && *draw;)
-        if (hw_glyph_index(hw_utf8_next(&draw)) != HW_GLYPH_NONE) skip--;
     int y = r.y + (r.h - (int)font) / 2;
     hw_clip_push(c, in);
-    hw_text_run(c, in.x, y, font, draw, NULL, cols,
+    if (hw_field_selection(f, &from, &to) && active) {
+        int a = hw_field_col(f, from), b = hw_field_col(f, to);
+        HwRect hl = { in.x + (a - f->first_col) * HW_FONT_W, y,
+                      (b - a) * HW_FONT_W, (int)font };
+        hw_fill(c, hl, hw_color(c, HW_COL_SELECTION));
+    }
+    hw_text_run(c, in.x, y, font, f->buf + hw_field_offset(f, f->first_col),
+                NULL, cols,
                 hw_color(c, (flags & HW_DISABLED) ? HW_COL_TEXT_DISABLED :
                          HW_COL_TEXT_SELECTED));
-    if ((flags & HW_FOCUSED) && !(flags & HW_DISABLED)) {
+    if (active) {
         HwRect caret = { in.x + (cur - f->first_col) * HW_FONT_W,
                          y + (int)font - 2, HW_FONT_W, 2 };
         hw_fill(c, caret, hw_color(c, HW_COL_CARET));

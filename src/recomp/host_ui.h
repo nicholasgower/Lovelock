@@ -156,6 +156,8 @@ HostPages *host_ui_pages(HostUi *ui);
  * Mouse positions are client px: pixels of the overlay surface, which covers
  * the window client area (docs/OVERLAY.md, "Coordinate spaces"). */
 int host_ui_key_event(HostUi *ui, HostUiKey key);
+/* With the held modifiers (HOST_UI_MOD_*); text field shortcuts need them. */
+int host_ui_key_event_mods(HostUi *ui, HostUiKey key, unsigned mods);
 int host_ui_char_event(HostUi *ui, uint32_t cp);
 int host_ui_mouse_move(HostUi *ui, int x, int y);
 int host_ui_mouse_button(HostUi *ui, int x, int y, int button, int down);

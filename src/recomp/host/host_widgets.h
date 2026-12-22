@@ -14,6 +14,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include "host_clipboard.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -39,8 +40,23 @@ typedef enum HostUiKey {
     HOST_UI_KEY_F9,
     HOST_UI_KEY_PAGE_UP,
     HOST_UI_KEY_PAGE_DOWN,
-    HOST_UI_KEY_BACKTAB         /* Shift+Tab */
+    HOST_UI_KEY_BACKTAB,        /* Shift+Tab */
+    HOST_UI_KEY_INSERT,
+    /* Letters used by shortcuts.  Sent only while Ctrl is held; plain letters
+     * arrive as characters. */
+    HOST_UI_KEY_A,
+    HOST_UI_KEY_C,
+    HOST_UI_KEY_V,
+    HOST_UI_KEY_X
 } HostUiKey;
+
+/* Modifiers held during a key press.  AltGr reports CTRL and ALT together, so
+ * test shortcuts with hw_mods_ctrl(). */
+#define HOST_UI_MOD_SHIFT 0x01u
+#define HOST_UI_MOD_CTRL  0x02u
+#define HOST_UI_MOD_ALT   0x04u
+#define hw_mods_ctrl(mods) \
+    (((mods) & (HOST_UI_MOD_CTRL | HOST_UI_MOD_ALT)) == HOST_UI_MOD_CTRL)
 
 /* Bitmask returned by every input handler. */
 typedef enum HostUiEventResult {
@@ -291,20 +307,47 @@ int hw_tabs_step(int active, int count, int dir);
 void hw_tabs_draw(HwCtx *c, HwRect strip, const char *const *labels, int count,
                   int active, int hover, unsigned flags);
 
-/* Single-line UTF-8 editor over caller storage. */
+/* What the last edit could not do, for inline feedback; host_text.h has the
+ * messages. */
+typedef enum HwFieldNote {
+    HW_FIELD_NOTE_NONE = 0,
+    HW_FIELD_NOTE_REJECTED,     /* unsupported characters were left out */
+    HW_FIELD_NOTE_FULL,         /* the rest did not fit */
+    HW_FIELD_NOTE_CLIP_EMPTY,
+    HW_FIELD_NOTE_CLIP_FAILED
+} HwFieldNote;
+
+/* Single-line UTF-8 editor over caller storage.  Typed and pasted text go
+ * through the same filter and length limit. */
 typedef struct HwTextField {
     char *buf;
     size_t cap;
     size_t len;                 /* bytes */
     size_t cursor;              /* byte offset on a code point boundary */
+    size_t anchor;              /* other end of the selection, or == cursor */
     int first_col;              /* horizontal scroll */
     int ascii_only;
+    int dragging;               /* mouse selection in progress */
+    HwFieldNote note;
 } HwTextField;
 
 void hw_field_init(HwTextField *f, char *buf, size_t cap, int ascii_only);
 /* Printable code points only.  Returns 1 if the text changed. */
 int hw_field_char(HwTextField *f, uint32_t cp);
-int hw_field_key(HwTextField *f, HostUiKey key);
+/* Replace the selection with as much of text as is allowed and fits.  text
+ * needs a terminator at text[len] and must not overlap the field.  Returns 1
+ * if the text changed; otherwise the selection is kept. */
+int hw_field_insert(HwTextField *f, const char *text, size_t len);
+/* Editing keys and shortcuts: Ctrl+A/C/X/V, Ctrl+Insert, Shift+Insert,
+ * Shift+Delete, and Shift with a movement key to select.  clip may be NULL.
+ * Returns 1 if consumed. */
+int hw_field_key(HwTextField *f, HostUiKey key, unsigned mods,
+                 const HostClipboard *clip);
+/* Click to place the caret, drag to select.  r is the rect given to
+ * hw_field_draw().  Returns 1 if consumed. */
+int hw_field_mouse(HwTextField *f, HwRect r, const HwMouse *m);
+/* Selected byte range; returns 0 when nothing is selected. */
+int hw_field_selection(const HwTextField *f, size_t *start, size_t *end);
 void hw_field_draw(HwCtx *c, HwRect r, HwTextField *f, unsigned flags);
 
 #ifdef __cplusplus
