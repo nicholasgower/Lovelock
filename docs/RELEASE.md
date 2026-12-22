@@ -143,7 +143,7 @@ checkout and user-supplied game directory:
 7. **Smoke** — `tools/smoke_test.py` (headless 640x350 EGA snapshot, zero
    misses/unhandled services, `SMOKE OK`).
 8. Optional **full headless tests** (`--full-tests`), in order:
-   `save_format.py --selftest` (game-free save/PCX table selftest), `test_lift_tables.py`, `run_video_selftest.py` (204 checks),
+   `save_format.py --selftest` (game-free save/PCX table selftest), `test_lift_tables.py`, `run_video_selftest.py` (233 checks),
    `run_runtime_selftest.py` (game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
    `host_options_test.py` (53 headless CLI/prefs/env/keymap cases),
@@ -378,7 +378,7 @@ documented in [BUILDER.md](BUILDER.md).
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
 - [ ] Game-free checks pass without game data or lifted code:
-      `py -3.14 tools\save_format.py --selftest`, `py -3.14 tools\run_video_selftest.py` (204 checks),
+      `py -3.14 tools\save_format.py --selftest`, `py -3.14 tools\run_video_selftest.py` (233 checks),
       `py -3.14 tools\run_runtime_selftest.py`,
       `py -3.14 tools\crash_triage.py --selftest` (12 cases),
       `py -3.14 tools\debug_run.py --selftest` (17 cases),
@@ -393,7 +393,7 @@ documented in [BUILDER.md](BUILDER.md).
       audit, headless smoke) on a fresh clone or the worktree.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
-      selftests, `test_lift_tables.py`, 204 video selftest
+      selftests, `test_lift_tables.py`, 233 video selftest
       checks, the runtime selftest, 17 `enhancements_test.py` cases,
       53 headless `host_options_test.py` cases, 343+12 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,

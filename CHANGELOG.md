@@ -40,9 +40,9 @@ movement, a Wii U build target, and new guides for working on the game.
   drag loop still decides snapping, limits and the final position, so the
   dropped layout is the same as before.  Resizing keeps the outline.
   `SIMEARTH_WINDOW_DRAG=outline` restores the original behavior.  Added the
-  `window_drag` playtest scenario, runtime selftest coverage (suite now 874
+  `window_drag` playtest scenario, runtime selftest coverage (suite now 947
   checks) and per-mode framebuffer index read/write checks in the video
-  selftest (now 204 checks).
+  selftest (now 233 checks).
 - **Graphical builder menu (`docs/BUILDER.md`):** opening the shipped
   `Lovelock` bootstrap outside a terminal with no arguments now opens a
   640x400 pixel-style builder window instead of only printing CLI help.
@@ -73,7 +73,7 @@ movement, a Wii U build target, and new guides for working on the game.
   windows, covered/hidden Help, or while the F9 settings overlay is open.
   Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
   scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
-  now 874 checks).
+  now 947 checks).
 - **Wii U / Aroma homebrew port (`docs/WIIU.md`):** added a native Wii U
   target built with devkitPro (devkitPPC + wut + `wiiu-sdl2`) and a
   one-command Aroma pipeline (`scripts/build_wiiu.ps1` /
