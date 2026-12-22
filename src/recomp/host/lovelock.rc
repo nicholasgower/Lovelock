@@ -1,0 +1,4 @@
+/* Win32 resources.  Built with src/recomp on the include path.  IDI_APPICON is
+ * the lowest icon id, so Explorer uses it for the executable too. */
+#include "host/resource.h"
+IDI_APPICON ICON "host/lovelock.ico"

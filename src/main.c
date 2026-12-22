@@ -16,6 +16,9 @@
 #include "recomp/keymap.h"
 #include "recomp/host_ui.h"
 #include "recomp/host/screenshot.h"
+#include "recomp/host/guest_state.h"
+#include "recomp/host/window_title.h"
+#include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -41,6 +44,7 @@
 #endif
 #include <SDL.h>
 #include <SDL_syswm.h>
+#include "recomp/host/app_icon.h"
 #endif
 #ifdef __WIIU__
 #include <whb/sdcard.h>
@@ -2221,6 +2225,40 @@ static void ui_script_parse(void)
 
 static void ui_screenshot_action(enum UiShotAction action);
 
+/* ---- window title -------------------------------------------------------
+ * The title follows documented guest state.  It is sampled a few times a second
+ * from the ordinary UI poll and the native call is made only when the visible
+ * text changes, so a running clock never causes per-frame title traffic. */
+#define UI_TITLE_POLL_MS 250ul
+
+static WindowTitle g_window_title;
+
+static void ui_set_window_title(const char *utf8);
+
+static void ui_title_poll(CPU *cpu)
+{
+    static unsigned long next_ms;
+    static int started;
+    unsigned long now = host_ms();
+    if (!cpu || (started && (long)(now - next_ms) < 0)) return;
+    started = 1;
+    next_ms = now + UI_TITLE_POLL_MS;
+    GuestState state;
+    guest_state_read(cpu->mem, MEM_SIZE, &state);
+    if (!window_title_update(&g_window_title, &state)) return;
+    ui_set_window_title(g_window_title.text);
+    if (trace_enabled())
+        trace_log("[HOST] title=\"%s\"\n", g_window_title.text);
+}
+
+/* No window is open.  Traced headless runs still log the title for tests. */
+static void ui_title_poll_headless(CPU *cpu)
+{
+    static unsigned skip;
+    if (!trace_enabled() || (skip++ & 15u)) return;
+    ui_title_poll(cpu);
+}
+
 static int host_ui_script_poll(void)
 {
     const char *spec = getenv("SIMEARTH_UI_SCRIPT");
@@ -2900,6 +2938,26 @@ static void ui_cursor_overlay_mode(int overlay_open)
     }
 }
 
+static void ui_set_window_title(const char *utf8)
+{
+    if (g_sdl_win) SDL_SetWindowTitle(g_sdl_win, utf8);
+}
+
+static void sdl_set_window_icon(void)
+{
+#ifndef __WIIU__
+    SDL_Surface *icon = SDL_CreateRGBSurfaceWithFormatFrom(
+        (void *)g_app_icon_argb, APP_ICON_SIZE, APP_ICON_SIZE, 32,
+        APP_ICON_SIZE * 4, SDL_PIXELFORMAT_ARGB8888);
+    if (icon) {
+        SDL_SetWindowIcon(g_sdl_win, icon);
+        SDL_FreeSurface(icon);
+    }
+    if (trace_enabled())
+        trace_log("[HOST] window icon=%s\n", icon ? "sdl2" : "missing");
+#endif
+}
+
 void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
@@ -2940,6 +2998,7 @@ void platform_ui_init(void)
         SDL_Quit();
         return;
     }
+    sdl_set_window_icon();
     g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
     if (!g_sdl_ren) {
@@ -3073,7 +3132,10 @@ void platform_ui_poll(CPU *cpu)
         sim_terminate(0);
         return;
     }
-    if (!g_ui_active) return;
+    if (!g_ui_active) {
+        ui_title_poll_headless(cpu);
+        return;
+    }
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
@@ -3325,7 +3387,10 @@ void platform_ui_poll(CPU *cpu)
         g_ui_screenshot_req = UI_SHOT_NONE;
         ui_screenshot_action(action);
     }
-    if (ui_present_due()) sdl_present(cpu);
+    if (ui_present_due()) {
+        sdl_present(cpu);
+        ui_title_poll(cpu);
+    }
 }
 #elif defined(_WIN32)
 static uint8_t win32_event_scan(WPARAM wp, LPARAM lp)
@@ -3936,6 +4001,36 @@ static void ui_present(CPU *cpu)
     enhancements_dispatch_video_present(cpu, g_ui_w, g_ui_h);
 }
 
+static void ui_set_window_title(const char *utf8)
+{
+    WCHAR wide[WINDOW_TITLE_MAX];
+    if (!g_ui_hwnd ||
+        !MultiByteToWideChar(CP_UTF8, 0, utf8, -1, wide, WINDOW_TITLE_MAX))
+        return;
+    /* The window class is ANSI, so SetWindowTextW() would convert the text to
+     * the system code page on the way in.  Storing it directly keeps accented
+     * planet names intact on every locale. */
+    DefWindowProcW(g_ui_hwnd, WM_SETTEXT, 0, (LPARAM)wide);
+}
+
+/* Title bar, taskbar and Alt-Tab icons from the executable's own resource. */
+static void ui_win32_set_icon(HINSTANCE inst)
+{
+    HICON big = (HICON)LoadImageA(inst, MAKEINTRESOURCEA(IDI_APPICON),
+                                  IMAGE_ICON, GetSystemMetrics(SM_CXICON),
+                                  GetSystemMetrics(SM_CYICON), 0);
+    HICON small_icon = (HICON)LoadImageA(inst, MAKEINTRESOURCEA(IDI_APPICON),
+                                         IMAGE_ICON,
+                                         GetSystemMetrics(SM_CXSMICON),
+                                         GetSystemMetrics(SM_CYSMICON), 0);
+    if (big) SendMessageA(g_ui_hwnd, WM_SETICON, ICON_BIG, (LPARAM)big);
+    if (small_icon)
+        SendMessageA(g_ui_hwnd, WM_SETICON, ICON_SMALL, (LPARAM)small_icon);
+    if (trace_enabled())
+        trace_log("[HOST] window icon=%s\n",
+                  big && small_icon ? "win32" : "missing");
+}
+
 void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
@@ -3961,6 +4056,7 @@ void platform_ui_init(void)
                               NULL, NULL, wc.hInstance, NULL);
     if (g_ui_hwnd) {
         g_ui_active = 1;
+        ui_win32_set_icon(wc.hInstance);
         ShowWindow(g_ui_hwnd, SW_SHOW);
         UpdateWindow(g_ui_hwnd);
         if (g_host_fullscreen_start) ui_win32_set_fullscreen(1);
@@ -3978,7 +4074,10 @@ void platform_ui_poll(CPU *cpu)
         sim_terminate(0);
         return;
     }
-    if (!g_ui_active) return;
+    if (!g_ui_active) {
+        ui_title_poll_headless(cpu);
+        return;
+    }
     MSG msg;
     while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
@@ -4001,17 +4100,24 @@ void platform_ui_poll(CPU *cpu)
         g_ui_screenshot_req = UI_SHOT_NONE;
         ui_screenshot_action(action);
     }
-    if (ui_present_due()) ui_present(cpu);
+    if (ui_present_due()) {
+        ui_present(cpu);
+        ui_title_poll(cpu);
+    }
 }
 #else
 void platform_ui_init(void) {}
+static void ui_set_window_title(const char *utf8) { (void)utf8; }
 static void ui_cursor_overlay_mode(int overlay_open) { (void)overlay_open; }
 void platform_ui_poll(CPU *cpu)
 {
-    (void)cpu;
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
-    if (host_ui_script_poll() || g_restart_pending) sim_terminate(0);
+    if (host_ui_script_poll() || g_restart_pending) {
+        sim_terminate(0);
+        return;
+    }
+    ui_title_poll_headless(cpu);
 }
 #endif
 

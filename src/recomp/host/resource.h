@@ -1,0 +1,4 @@
+#ifndef LOVELOCK_RESOURCE_H
+#define LOVELOCK_RESOURCE_H
+#define IDI_APPICON 1
+#endif
