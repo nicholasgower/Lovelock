@@ -150,16 +150,11 @@ static const char *empty_reason(const Dashboard *d)
 
 static void planet_line(const Dashboard *d, char *out, size_t n)
 {
-    char name[GUEST_PLANET_NAME_MAX * 3 + 1], clock[64];
     out[0] = '\0';
-    if (!d->sampled || !d->state.planet_loaded) return;
-    guest_cp437_to_utf8(d->state.planet_name, name, sizeof name);
-    guest_state_format_clock(&d->state, clock, sizeof clock);
-    const char *scenario = guest_scenario_name(d->state.scenario_id);
-    int k = snprintf(out, n, "%s, %s", name[0] ? name :
-                     scenario ? scenario : "?", clock);
-    if (k > 0 && (size_t)k < n && d->history.omega_budget != GUEST_OMEGA_NO_LIMIT)
-        snprintf(out + k, n - (size_t)k,
+    if (!d->sampled) return;
+    size_t k = guest_state_format_planet(&d->state, out, n);
+    if (k && d->history.omega_budget != GUEST_OMEGA_NO_LIMIT)
+        snprintf(out + k, n - k,
                  host_text("dashboard.omega", "   Energy used: %lu of %lu"),
                  (unsigned long)d->history.omega_used,
                  (unsigned long)d->history.omega_budget);

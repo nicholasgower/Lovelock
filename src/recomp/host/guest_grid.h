@@ -73,6 +73,9 @@ int guest_grid_life(const uint8_t *mem, size_t size, int x, int y,
 int guest_grid_coarse(const uint8_t *mem, size_t size, GuestCoarse layer,
                       int x, int y, uint8_t *out);
 
+/* Nonzero when two memory images hold the same grids and sea level. */
+int guest_grid_equal(const uint8_t *a, const uint8_t *b, size_t size);
+
 /* Everything about one cell.  Same return rule; *out is zeroed on failure. */
 int guest_grid_cell(const uint8_t *mem, size_t size, int x, int y,
                     GuestCell *out);
@@ -80,6 +83,9 @@ int guest_grid_cell(const uint8_t *mem, size_t size, int x, int y,
 /* Temperature byte (air or sea layer) to degrees C, as the game shows it.
  * scenario_id selects its Mars and Venus offsets. */
 int guest_grid_celsius(uint8_t value, uint16_t scenario_id);
+
+/* Meters between two elevation levels. */
+int guest_grid_level_meters(uint16_t scenario_id);
 
 /* Name from a guest table as CP437, or "" when the index is out of range or the
  * table does not hold readable text.  Returns the length. */

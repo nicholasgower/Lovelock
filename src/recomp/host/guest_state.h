@@ -60,6 +60,10 @@ int guest_state_read(const uint8_t *mem, size_t mem_size, GuestState *out);
 /* Nonzero when both snapshots hold the same values. */
 int guest_state_equal(const GuestState *a, const GuestState *b);
 
+/* Nonzero when b can be a later look at the planet in a: same scenario and name,
+ * and not younger.  The age never runs backwards on one planet. */
+int guest_state_same_planet(const GuestState *a, const GuestState *b);
+
 /* New Planet menu name for a scenario id, or NULL if unknown. */
 const char *guest_scenario_name(uint16_t scenario_id);
 
@@ -70,6 +74,10 @@ const char *guest_speed_name(uint16_t speed_mode);
  * scenario_time_update_format), e.g. "4.5 Billion Years" for Relative Date or
  * "4,500,001,990.0 Years" for Absolute Date.  Empty without a planet. */
 void guest_state_format_clock(const GuestState *s, char *out, size_t out_size);
+
+/* "<planet name>, <date>" in UTF-8, with the scenario name for an unnamed
+ * planet.  Empty without a planet.  Returns the length. */
+size_t guest_state_format_planet(const GuestState *s, char *out, size_t out_size);
 
 /* CP437 to UTF-8.  Control characters become spaces.  Never splits a UTF-8
  * sequence; returns the bytes written, excluding the NUL. */

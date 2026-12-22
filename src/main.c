@@ -24,6 +24,7 @@
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/page_dashboard.h"
+#include "recomp/host/page_mapview.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
@@ -2084,32 +2085,56 @@ static void ui_title_poll_headless(CPU *cpu)
     ui_title_poll(cpu);
 }
 
-/* ---- planet dashboard ---------------------------------------------------- */
-#define UI_DASHBOARD_POLL_MS 100ul
+/* ---- planet dashboard and map viewer ------------------------------------
+ * Both copy guest state between simulation steps, and only while open. */
+#define UI_SAMPLE_MS 100ul
 
 static Dashboard g_dashboard;
-static unsigned long g_dashboard_next_ms;
+static MapView g_mapview;
+
+/* 1 for the first sample after opening and then every UI_SAMPLE_MS. */
+static int ui_sample_due(int sampled, unsigned long *next_ms)
+{
+    unsigned long now = host_ms();
+    if (sampled && (long)(now - *next_ms) < 0) return 0;
+    *next_ms = now + UI_SAMPLE_MS;
+    return 1;
+}
 
 static void ui_dashboard_main_loop(CPU *cpu)
 {
-    unsigned long now = host_ms();
-    if (g_dashboard.sampled && (long)(now - g_dashboard_next_ms) < 0) return;
-    g_dashboard_next_ms = now + UI_DASHBOARD_POLL_MS;
-    dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
+    static unsigned long next_ms;
+    if (ui_sample_due(g_dashboard.sampled, &next_ms))
+        dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
 }
 
-/* The hook exists only while the page is open. */
+static void ui_mapview_main_loop(CPU *cpu)
+{
+    static unsigned long next_ms;
+    if (ui_sample_due(g_mapview.sampled, &next_ms))
+        mapview_sample(&g_mapview, cpu->mem, MEM_SIZE);
+}
+
 static void ui_dashboard_active(void *user, int on)
 {
     (void)user;
-    runtime_set_main_loop_hook(on ? ui_dashboard_main_loop : NULL);
+    runtime_set_main_loop_hook(ui_dashboard_main_loop, on);
 }
 
-static void ui_dashboard_init(void)
+static void ui_mapview_active(void *user, int on)
 {
-    DashboardHost host = { NULL, "work", sim_runtime_game_dir(),
+    (void)user;
+    runtime_set_main_loop_hook(ui_mapview_main_loop, on);
+}
+
+static void ui_views_init(void)
+{
+    DashboardHost dash = { NULL, "work", sim_runtime_game_dir(),
                            ui_dashboard_active, ui_host_ui_log };
-    dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
+    MapViewHost map = { NULL, "work", sim_runtime_game_dir(),
+                        ui_mapview_active, ui_host_ui_log };
+    dashboard_init(&g_dashboard, &dash, host_ui_pages(&g_host_ui));
+    mapview_init(&g_mapview, &map, host_ui_pages(&g_host_ui));
 }
 
 static int host_ui_script_poll(void)
@@ -5221,7 +5246,7 @@ int main(int argc, char **argv)
                                                     text, buf, sizeof buf),
                                 val[id].source);
         }
-        ui_dashboard_init();
+        ui_views_init();
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
         ui_clipboard_init();

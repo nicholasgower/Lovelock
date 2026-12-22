@@ -31,13 +31,14 @@ typedef HwRect HostUiRect;
 /* Row ids.  Settings use their HostUiSettingId; every tab lists its own
  * settings and then these actions, except that the test tone is only on the
  * Audio tab, above the others. */
-#define HOST_UI_ROW_DASHBOARD HOST_UI_SET_COUNT
-#define HOST_UI_ROW_RESET_TAB (HOST_UI_SET_COUNT + 1)
-#define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 2)
-#define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 3)
-#define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 4)
-#define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 5)
-#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 6)
+#define HOST_UI_ROW_MAPVIEW   HOST_UI_SET_COUNT
+#define HOST_UI_ROW_DASHBOARD (HOST_UI_SET_COUNT + 1)
+#define HOST_UI_ROW_RESET_TAB (HOST_UI_SET_COUNT + 2)
+#define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 3)
+#define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 4)
+#define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 5)
+#define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 6)
+#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 7)
 /* HostUi.selected while the tab strip has the keyboard. */
 #define HOST_UI_ROW_TABS      HOST_UI_ROW_COUNT
 

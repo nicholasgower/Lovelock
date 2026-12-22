@@ -140,7 +140,7 @@ static void test_classification(void)
         CHECK((int)d->tab == expect[i].tab);
         CHECK(d->restart_required == expect[i].restart);
     }
-    CHECK(HOST_UI_ROW_DASHBOARD == HOST_UI_SET_COUNT);
+    CHECK(HOST_UI_ROW_MAPVIEW == HOST_UI_SET_COUNT);
     CHECK(HOST_UI_ROW_COUNT == HOST_UI_SET_COUNT + 6);
 }
 

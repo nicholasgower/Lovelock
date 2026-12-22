@@ -17,6 +17,16 @@ static uint16_t rd16(const uint8_t *m, uint32_t at)
     return (uint16_t)(m[at] | (m[at + 1] << 8));
 }
 
+static const uint32_t g_coarse[GUEST_COARSE_COUNT] = {
+    SIMEARTH_SYM_PLANET_COARSE_GRID_4EC2_LINEAR,
+    SIMEARTH_SYM_PLANET_COARSE_GRID_DF08_LINEAR,
+    SIMEARTH_SYM_PLANET_COARSE_GRID_6EE1_LINEAR,
+    SIMEARTH_SYM_PLANET_COARSE_GRID_B706_LINEAR,
+    SIMEARTH_SYM_PLANET_COARSE_GRID_56C2_LINEAR,
+    SIMEARTH_SYM_PLANET_COARSE_GRID_46C2_LINEAR,
+    SIMEARTH_SYM_PLANET_COARSE_GRID_F4EB_LINEAR
+};
+
 static int grid_ok(const uint8_t *mem, size_t size, int x, int y)
 {
     return mem && size >= GRID_MIN_MEM && x >= 0 && x < GUEST_GRID_W &&
@@ -44,20 +54,24 @@ int guest_grid_life(const uint8_t *mem, size_t size, int x, int y,
 int guest_grid_coarse(const uint8_t *mem, size_t size, GuestCoarse layer,
                       int x, int y, uint8_t *out)
 {
-    static const uint32_t base[GUEST_COARSE_COUNT] = {
-        SIMEARTH_SYM_PLANET_COARSE_GRID_4EC2_LINEAR,
-        SIMEARTH_SYM_PLANET_COARSE_GRID_DF08_LINEAR,
-        SIMEARTH_SYM_PLANET_COARSE_GRID_6EE1_LINEAR,
-        SIMEARTH_SYM_PLANET_COARSE_GRID_B706_LINEAR,
-        SIMEARTH_SYM_PLANET_COARSE_GRID_56C2_LINEAR,
-        SIMEARTH_SYM_PLANET_COARSE_GRID_46C2_LINEAR,
-        SIMEARTH_SYM_PLANET_COARSE_GRID_F4EB_LINEAR
-    };
     if ((int)layer < 0 || layer >= GUEST_COARSE_COUNT ||
         !grid_ok(mem, size, x, y)) return 0;
-    *out = mem[base[layer] +
+    *out = mem[g_coarse[layer] +
                (uint32_t)((x >> 1) * (GUEST_GRID_H_CELLS / 2) + (y >> 1))];
     return 1;
+}
+
+int guest_grid_equal(const uint8_t *a, const uint8_t *b, size_t size)
+{
+    const uint32_t cells = GUEST_GRID_W * GUEST_GRID_H_CELLS;
+    if (!a || !b || size < GRID_MIN_MEM) return 0;
+#define SAME(at, bytes) (!memcmp(a + (at), b + (at), bytes))
+    for (int i = 0; i < GUEST_COARSE_COUNT; i++)
+        if (!SAME(g_coarse[i], cells / 4)) return 0;
+    return SAME(SIMEARTH_SYM_PLANET_PRIMARY_CELL_GRID_LINEAR, 2 * cells) &&
+           SAME(SIMEARTH_SYM_PLANET_CELL_BYTE_GRID_LINEAR, cells) &&
+           SAME(SIMEARTH_SYM_SEA_LEVEL_WORD_LINEAR, 2);
+#undef SAME
 }
 
 int guest_grid_cell(const uint8_t *mem, size_t size, int x, int y,
@@ -83,11 +97,16 @@ int guest_grid_cell(const uint8_t *mem, size_t size, int x, int y,
     else if (depth < 3)  out->surface = GUEST_SURFACE_SHELF;
     else if (depth < 6)  out->surface = GUEST_SURFACE_OCEAN;
     else                 out->surface = GUEST_SURFACE_DEEP_SEA;
-    int mars = rd16(mem, SIMEARTH_SYM_SCENARIO_ID_WORD_LINEAR) == SCENARIO_MARS;
-    out->meters = -depth * (mars ? 900 : 500);
+    out->meters = -depth * guest_grid_level_meters(
+                      rd16(mem, SIMEARTH_SYM_SCENARIO_ID_WORD_LINEAR));
     out->daisies = rd16(mem, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_LINEAR) ==
                    SELECTOR_DAISYWORLD;
     return 1;
+}
+
+int guest_grid_level_meters(uint16_t scenario_id)
+{
+    return scenario_id == SCENARIO_MARS ? 900 : 500;
 }
 
 int guest_grid_celsius(uint8_t value, uint16_t scenario_id)

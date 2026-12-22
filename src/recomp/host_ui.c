@@ -5,6 +5,7 @@
  */
 #include "host_ui.h"
 #include "host/page_dashboard.h"
+#include "host/page_mapview.h"
 #include "host/host_clipboard.h"
 #include "host/host_text.h"
 #include <stdio.h>
@@ -797,6 +798,8 @@ static int ui_activate_selected(HostUi *ui)
     }
     if (ui->selected == HOST_UI_ROW_CLOSE)
         return ui_close_overlay(ui);
+    if (ui->selected == HOST_UI_ROW_MAPVIEW)
+        return host_pages_open(&ui->pages, HOST_PAGE_MAPVIEW);
     if (ui->selected == HOST_UI_ROW_DASHBOARD)
         return host_pages_open(&ui->pages, HOST_PAGE_DASHBOARD);
     if (ui->selected < 0 || ui->selected >= HOST_UI_SET_COUNT)
@@ -1211,8 +1214,11 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
 
 /* ---- settings page: rendering ------------------------------------------- */
 
-/* English texts of the action rows, indexed from HOST_UI_ROW_DASHBOARD. */
+/* English texts of the action rows, indexed from HOST_UI_SET_COUNT. */
 static const struct { const char *key, *label, *note, *help; } g_actions[] = {
+    { "mapview", "Map viewer", "layers, zoom and export",
+      "Look at the planet's map layers in full window detail and save them as "
+      "PNG.  It only reads the game; edit in the game's own map." },
     { "dashboard", "Planet dashboard", "charts and export",
       "Chart the planet's recorded history and save it as CSV or PNG.  It only "
       "reads the game." },
