@@ -392,8 +392,8 @@ static void test_fields(void)
     n = map_cell_fields(g_mem, MEM, &c, f);
     CHECK(!strcmp(value(f, n, "Surface"), "Deep Sea"));
     CHECK(!strcmp(value(f, n, "Depth"), "4000 m"));
-    CHECK(!strcmp(value(f, n, "Sea heat"), "0 \xC2\xB0" "C"));
-    CHECK(!strcmp(value(f, n, "Current"), "NW"));
+    CHECK(!strcmp(value(f, n, "Sea heat"), "0 \xC2\xB0" "C (derived)"));
+    CHECK(!strcmp(value(f, n, "Current"), "NW (derived)"));
     CHECK(!strcmp(value(f, n, "Wind"), "calm"));
     CHECK(!strcmp(value(f, n, "Magma"), "stable"));
     CHECK(!strcmp(value(f, n, "Life"), "No Animals"));
@@ -457,12 +457,12 @@ static void test_legend(void)
     legend(GUEST_VIEW_MAP, GUEST_LAYER_AIR_TEMP, &l);
     CHECK(l.row[1].pattern[0] == 0x98 && !strcmp(l.row[1].text, "Land -17..46 \xC2\xB0" "C"));
     legend(GUEST_VIEW_MAP, GUEST_LAYER_SEA_TEMP, &l);
-    CHECK(l.row[0].pattern[0] == 0x88 && l.row[1].count == 11 &&
-          l.row[1].pattern[0] == 0x40 + 8 + 11);    /* the terrain ramp */
+    CHECK(l.row[0].pattern[0] == 0x88 && l.row[2].count == 11 &&
+          l.row[2].pattern[0] == 0x40 + 8 + 11);    /* the terrain ramp */
     w16(SYM(SCENARIO_SELECTOR_WORD), 1);
     w16(SYM(SCENARIO_TIME_AGE), 50);
     legend(GUEST_VIEW_MAP, GUEST_LAYER_SEA_TEMP, &l);
-    CHECK(l.row[1].pattern[0] == 0x40 + 3 + 11);
+    CHECK(l.row[2].pattern[0] == 0x40 + 3 + 11);
     reset();
     legend(GUEST_VIEW_MAP, GUEST_LAYER_RAIN, &l);
     CHECK(l.row[0].pattern[0] == 0xA8);
@@ -503,9 +503,13 @@ static void test_legend(void)
     legend(GUEST_VIEW_EDIT, GUEST_LAYER_NONE, &l);
     CHECK(l.rows == 0 && !strcmp(l.title, "No data layer"));
     legend(GUEST_VIEW_EDIT, GUEST_LAYER_WIND, &l);
-    CHECK(l.rows == 1);
+    CHECK(l.rows == 2);
     legend(GUEST_VIEW_MAP, GUEST_LAYER_WIND, &l);
-    CHECK(l.rows == 3);
+    CHECK(l.rows == 4);
+    legend(GUEST_VIEW_EDIT, GUEST_LAYER_SEA_TEMP, &l);
+    CHECK(l.rows == 2 && !strcmp(l.row[1].text, "Degrees are derived"));
+    legend(GUEST_VIEW_EDIT, GUEST_LAYER_CURRENTS, &l);
+    CHECK(l.rows == 2 && strstr(l.row[1].text, "derived"));
     g_mem[SYM(DISPLAY_MODE_CODE)] = 5;
     legend(GUEST_VIEW_MAP, GUEST_LAYER_RAIN, &l);
     CHECK(l.rows == 1 && !l.row[0].count);

@@ -121,18 +121,21 @@ int map_cell_fields(const uint8_t *mem, size_t size, const GuestCell *c,
     else
         snprintf(f->value, sizeof f->value, "stable");
 
-    /* The game keeps these two layers for sea only. */
+    /* The game keeps these two layers for sea only.  Its readout shows neither,
+     * so the scale and the direction names are taken over from air. */
     f = field(out, &n, GUEST_LAYER_SEA_TEMP, "Sea heat");
     v = c->coarse[GUEST_COARSE_SEA_TEMP];
     if (c->water)
-        snprintf(f->value, sizeof f->value, "%d \xC2\xB0" "C",
+        snprintf(f->value, sizeof f->value, "%d \xC2\xB0" "C (derived)",
                  guest_grid_celsius((uint8_t)v, id));
     else
         snprintf(f->value, sizeof f->value, "land");
     f = field(out, &n, GUEST_LAYER_CURRENTS, "Current");
     v = c->coarse[GUEST_COARSE_CURRENT];
-    snprintf(f->value, sizeof f->value, "%s",
-             !c->water ? "land" : v ? g_dirs[(v - 1) & 7] : "none");
+    if (c->water && v)
+        snprintf(f->value, sizeof f->value, "%s (derived)", g_dirs[(v - 1) & 7]);
+    else
+        snprintf(f->value, sizeof f->value, "%s", c->water ? "none" : "land");
 
     f = field(out, &n, GUEST_LAYER_LIFE, "Life");
     if (c->life)
@@ -256,6 +259,7 @@ static void legend_scale(MapLegend *l, int layer, uint16_t id, int map_window)
         snprintf(t, sizeof t, "Range %d to %d \xC2\xB0" "C",
                  guest_grid_celsius(0, id), guest_grid_celsius(255, id));
         legend_text(l, t);
+        if (layer == GUEST_LAYER_SEA_TEMP) legend_text(l, "Degrees are derived");
         break;
     case GUEST_LAYER_RAIN:
         legend_text(l, "Range 0.0 to 25.5 cm/yr");
@@ -266,10 +270,12 @@ static void legend_scale(MapLegend *l, int layer, uint16_t id, int map_window)
         break;
     case GUEST_LAYER_CURRENTS:
         legend_text(l, "Arrow: current direction");
+        legend_text(l, "Direction names are derived");
         if (map_window) legend_turned(l);
         break;
     case GUEST_LAYER_WIND:
-        legend_text(l, "Arrow: wind direction");
+        legend_text(l, "Arrow: wind, as the game");
+        legend_text(l, "names it (from or to: unknown)");
         if (map_window) legend_turned(l);
         break;
     default:
@@ -319,6 +325,7 @@ void map_legend_build(const uint8_t *mem, size_t size, const GuestMapHit *hit,
     case GUEST_LAYER_SEA_TEMP:
         snprintf(t, sizeof t, "%d to %d \xC2\xB0" "C", lo, hi);
         legend_ramp(mem, l, COL_TEMP, 16, t);
+        legend_text(l, "Degrees are derived");
         legend_land(mem, l, sea);
         break;
     case GUEST_LAYER_AIR_TEMP:

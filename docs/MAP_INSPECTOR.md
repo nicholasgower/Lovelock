@@ -39,12 +39,19 @@ tables; units and rules follow its cell readout, `cell_readout_draw`
 | Wind | chunk 9 | 0 calm, 1..8 = N clockwise to NW |
 | Rain | chunk 8 | `v / 10` cm/yr |
 | Magma | chunk 5 | High nibble 0 = stable, else cm/year; bits 0..2 = N clockwise |
-| Sea heat | chunk 3, water only | As Heat |
-| Current | chunk 4, water only | As Wind |
+| Sea heat | chunk 3, water only | As Heat; derived |
+| Current | chunk 4, water only | As Wind; derived |
 | Life | byte grid | 0 = No Animals, else class from the high nibble |
 | Sapients | primary bits 8..14 | Species and technology level, terraformer, Lightly Inhabited or No Sapients |
 | Pop | primary bits 8..12 | `(v & 3) * (v >> 2)` million, or Travelling |
 | Event | chunk 6 | Name from the high nibble |
+
+"Derived" values are marked in the panel.  The game's readout shows neither sea
+temperature nor currents.  Degrees come from the air formula, because both layers
+use the same color table and scale, and current directions from the wind codes.
+
+"Wind N" is the game's own label.  Whether it names where the wind comes from or
+where it goes is not known.
 
 Not shown, because the meaning is not known: the low nibble of the life byte
 (the readout uses it only to pick a picture) and bit 3 of the drift layer.
