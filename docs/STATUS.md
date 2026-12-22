@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 143 (96 resident + 47 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog functions | 150 (103 resident + 47 overlay) | `analysis/semantic_symbols.toml` |
 | Catalog data entries | 91 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 35 | `tools/playtest.py` |
+| Playtest scenarios | 36 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -177,7 +177,7 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes 131 layer checks (841 game-free checks total
+  `runtime_selftest` includes 131 layer checks (874 game-free checks total
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
@@ -205,12 +205,12 @@ link here from other documents.
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
   `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),
   `audio_test.py` (19 live + 88 offline), `mode_test.py`,
-  `run_video_selftest.py` (176 checks), `test_lift_tables.py`,
+  `run_video_selftest.py` (204 checks), `test_lift_tables.py`,
   `enhancements_test.py` (17 cases), `check_symbols.py` (after lift;
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (841 game-free
+  `run_runtime_selftest.py` (874 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (53 headless + 58 with `--window` on both builds, including real-window

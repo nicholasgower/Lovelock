@@ -251,6 +251,8 @@ embedded/blank placeholders, not authentic artwork), not full playthroughs.
 | `bda_keyboard_ring_buffer` | data | `0040:001E` / `0x41E` 0x20 | 16-word BDA key ring | data |
 | `bda_kbd_ring_bounds` | data | `0040:0080` / `0x480` 4 | Ring start/end offsets (0x1E/0x3E) | data |
 | `bda_shift_flags` | data | `0040:0417` / `0x817` byte | Shift/modifier flags updated by built-in old INT 09h | data |
+| `mouse_cursor_show` | `fn_16B08` | `1692:01E8` / `0x16B08` | Draw the software mouse cursor and increment the visible count at DGROUP:8571 when it was zero. | `safe_hook` |
+| `mouse_cursor_hide` | `fn_16BC5` | `1692:02A5` / `0x16BC5` | Undraw the software mouse cursor and decrement the visible count at DGROUP:8571; does nothing when it is already hidden. | `safe_hook` |
 | `kbd_key_available` | `fn_1A28C` | `1A25:003C` / `0x1A28C` | Check for a waiting key through INT 16h AH=01h (or a pushed-back key at DGROUP:9BF8) without removing it. | `observe_only` |
 | `kbd_drain` | `fn_1AF6E` | `1A60:096E` / `0x1AF6E` | Read and discard keys until kbd_key_available returns 0. | `observe_only` |
 
@@ -334,6 +336,11 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_text_max_line` | `fn_1EA87` | `1E46:0627` / `0x1EA87` | Return the largest valid first line of a text pane, or 0xFFFF when all lines fit. | `safe_hook` |
 | `ui_text_set_line` | `fn_1E6E3` | `1E46:0283` / `0x1E6E3` | Set a text pane's first visible line, redraw it and update linked scrollbars. | `observe_only` |
 | `ui_scrollbar_set_line` | `fn_1ED68` | `1ECC:00A8` / `0x1ED68` | Clamp and store a scrollbar position, redraw the thumb and scroll the linked text pane. | `safe_hook` |
+| `ui_events_flush` | `fn_0D80E` | `0BA9:1D7E` / `0x0D80E` | Take and discard queued UI events until the queue is empty. | `observe_only` |
+| `ui_window_set_rect` | `fn_1BE62` | `1B26:0C02` / `0x1BE62` | Apply a new rectangle to the top window, lay it out again, call the move or resize callback and repaint what changed. | `safe_hook` |
+| `ui_outline_draw` | `fn_1C858` | `1C63:0228` / `0x1C858` | XOR a rectangle outline as four lines through the far pointer at DGROUP:CF7C; a second call erases it. | `safe_hook` |
+| `ui_drag_track` | `fn_1D564` | `1D56:0004` / `0x1D564` | Track the pointer while the button is held, snapping and limiting the delta and moving an outline. | `observe_only` |
+| `ui_hover_update` | `fn_1D950` | `1D56:03F0` / `0x1D950` | Find the object of the top window under the pointer and pass its index to fn_1D8EC, which highlights it. | `observe_only` |
 | `ui_menu_root_ptr` | data | `5169:A394` / `0x5BA24` dword far ptr | Far pointer to the loaded menu root (titles, then seven item lists). | data |
 | `ui_open_menu_index` | data | `5169:A3DA` / `0x5BA6A` word | Index of the open menu title, or 0xFFFF. | data |
 | `ui_window_table` | data | `4B2D:0800` / `0x4BAD0` table | 35 window records, stride 0x1D. | data |

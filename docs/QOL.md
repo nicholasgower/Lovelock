@@ -5,8 +5,9 @@ unchanged recompiled SimEarth guest.  With **no CLI options and no host prefs
 file**, the host keeps the authentic 2x integer window scale when it fits the
 desktop work area (otherwise 1x), windowed, guest framebuffer pixels and BMP
 snapshots unchanged, and no guest environment changes; the only default
-runtime policy change is the `--sound auto` upgrade of the original
-`Sound Mode: I` to AdLib/OPL2 `A` (see `docs/AUDIO.md`).  `SIMEARTH.CFG`,
+runtime policy changes are the `--sound auto` upgrade of the original
+`Sound Mode: I` to AdLib/OPL2 `A` (see `docs/AUDIO.md`) and live window
+dragging (see below).  `SIMEARTH.CFG`,
 saves and the original game directory are never modified by this layer.
 
 An in-game **settings overlay** (host-only **F9**, see
@@ -348,6 +349,37 @@ interrupted CPU state and clears DF.  Trace: `[INPUT] wheel x,y delta=N` and
 title fallback, non-Help rejection, scrolling/clamping, CPU preservation and
 guest stack arguments) and the `help_wheel` playtest scenario
 (outside/top/bottom/hidden no-ops, 3-line round trips and page clamps).
+
+## Live window dragging
+
+Dragging an in-game window by its title bar moves the complete window image
+with the pointer; the original drew only an XOR outline until the button was
+released.  This is on by default.  Set `SIMEARTH_WINDOW_DRAG=outline` to
+restore the original outline.
+
+The guest's modal drag loop `fn_1D564` still runs, so its position snapping,
+screen limits, z-order and the single `fn_1BE62` commit on release are
+unchanged.  (A `fn_1BE62` move anchors at left/top; pass the unchanged
+right/bottom.)  The host only replaces what is drawn while the button is down:
+
+1. On entry it copies the window's pixels, then has the guest repaint the
+   desktop and the windows behind it (the same clip/redraw calls the guest
+   uses when closing a window) and copies that as the backdrop.
+2. Each outline draw (`fn_1C858`) is replaced by compositing the window image
+   over the backdrop at the new position.
+3. On release, host presentation is held until the guest has finished
+   repainting, so no half-drawn frame is shown.  The hold is capped at 500 ms.
+
+A window that is partly off screen is first drawn fully on screen (not
+presented) so its hidden part can be copied.  The window contents are a still
+image during the drag; the guest does not run the simulation inside this loop
+in the original either.  Resizing a window still shows the outline, because
+the guest lays out the resized contents only after release.
+
+Trace: `[HOST] window drag begin id=N rect=...` and
+`[HOST] window drag end x,y -> x,y`.  Coverage: `test_window_drag` in
+`tools/runtime_selftest.c`, `test_index_access` in `tools/video_selftest.c`
+and the `window_drag` playtest scenario, which compares live and outline runs.
 
 ## Native file dialogs for Save Planet / Save As / Load Planet
 

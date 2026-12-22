@@ -2682,6 +2682,132 @@ confidence = "high"
 evidence = ["docs/QOL.md", "src/recomp/gen/recomp_011.c fn_25F0A"]
 notes = "file_dialog.c observes it to learn the current planet file name."
 
+[[functions]]
+id = "ui_events_flush"
+name = "ui_events_flush"
+module = "newplanet_ui"
+linear = 0x0D80E
+segment = 0x0BA9
+offset = 0x1D7E
+overlay = -1
+lifted_name = "fn_0D80E"
+kind = "ui_helper"
+calling_convention = "Far; no arguments."
+purpose = "Take and discard queued UI events until the queue is empty."
+entry_exit = "Loops on fn_16CE2 (queue status) and fn_16CE6 (take one event)."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_003.c fn_0D80E"]
+notes = "First call ui_window_event_filter makes after a drag loop; window_drag_guest_enter uses it to detect the end of a drag."
+
+[[functions]]
+id = "mouse_cursor_show"
+name = "mouse_cursor_show"
+module = "input"
+linear = 0x16B08
+segment = 0x1692
+offset = 0x01E8
+overlay = -1
+lifted_name = "fn_16B08"
+kind = "input"
+calling_convention = "Far; no arguments; saves DI."
+purpose = "Draw the software mouse cursor and increment the visible count at DGROUP:8571 when it was zero."
+entry_exit = "Draws through fn_16B51."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_005.c fn_16B08"]
+notes = "Pair with mouse_cursor_hide around direct framebuffer access."
+
+[[functions]]
+id = "mouse_cursor_hide"
+name = "mouse_cursor_hide"
+module = "input"
+linear = 0x16BC5
+segment = 0x1692
+offset = 0x02A5
+overlay = -1
+lifted_name = "fn_16BC5"
+kind = "input"
+calling_convention = "Far; no arguments."
+purpose = "Undraw the software mouse cursor and decrement the visible count at DGROUP:8571; does nothing when it is already hidden."
+entry_exit = "Undraws through fn_16B51; a negative count is a fatal guest error."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_005.c fn_16BC5"]
+notes = "Pair with mouse_cursor_show."
+
+[[functions]]
+id = "ui_window_set_rect"
+name = "ui_window_set_rect"
+module = "newplanet_ui"
+linear = 0x1BE62
+segment = 0x1B26
+offset = 0x0C02
+overlay = -1
+lifted_name = "fn_1BE62"
+kind = "ui_command"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to a rectangle (left, top, right, bottom), [bp+0xA]=nonzero for a move, zero for a resize."
+purpose = "Apply a new rectangle to the top window, lay it out again, call the move or resize callback and repaint what changed."
+entry_exit = "No effect when no window is open."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_008.c fn_1BE62"]
+notes = "A move anchors at left/top, so pass the unchanged right/bottom."
+
+[[functions]]
+id = "ui_outline_draw"
+name = "ui_outline_draw"
+module = "newplanet_ui"
+linear = 0x1C858
+segment = 0x1C63
+offset = 0x0228
+overlay = -1
+lifted_name = "fn_1C858"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=left, [bp+8]=top, [bp+0xA]=right, [bp+0xC]=bottom."
+purpose = "XOR a rectangle outline as four lines through the far pointer at DGROUP:CF7C; a second call erases it."
+entry_exit = "Leaf drawing call."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_008.c fn_1C858"]
+notes = "window_drag_guest_enter replaces it with the full window image during a move."
+
+[[functions]]
+id = "ui_drag_track"
+name = "ui_drag_track"
+module = "newplanet_ui"
+linear = 0x1D564
+segment = 0x1D56
+offset = 0x0004
+overlay = -1
+lifted_name = "fn_1D564"
+kind = "ui_flow"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far pointer to the window rectangle, [bp+0xA]/[bp+0xC]=far pointer to the drag delta, [bp+0xE]=nonzero for a resize, [bp+0x10]/[bp+0x12]=minimum size, [bp+0x14]=packed x/y snap steps."
+purpose = "Track the pointer while the button is held, snapping and limiting the delta and moving an outline."
+entry_exit = "Modal loop called by ui_window_event_filter, which commits through ui_window_set_rect."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_008.c fn_1D564"]
+notes = "window_drag_guest_enter captures the window image at entry."
+
+[[functions]]
+id = "ui_hover_update"
+name = "ui_hover_update"
+module = "newplanet_ui"
+linear = 0x1D950
+segment = 0x1D56
+offset = 0x03F0
+overlay = -1
+lifted_name = "fn_1D950"
+kind = "ui_helper"
+calling_convention = "Far; no arguments."
+purpose = "Find the object of the top window under the pointer and pass its index to fn_1D8EC, which highlights it."
+entry_exit = "No effect when no window is open or no enabled object is hit."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/QOL.md", "src/recomp/gen/recomp_008.c fn_1D950"]
+notes = "window_drag_guest_enter treats it as the end of the ui_window_set_rect repaint."
+
 [[data]]
 id = "overlay_thunk_table"
 name = "overlay_thunk_table"
