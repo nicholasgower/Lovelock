@@ -4590,7 +4590,7 @@ overlay = -1
 lifted_name = "fn_06022"
 kind = "renderer"
 calling_convention = "Far return."
-purpose = "Works out the tile codes of the visible Edit view cells from the view origin, the zoom flag and the data layer; rows wrap at 128."
+purpose = "Draws one Edit view tile at normal scale from the view origin and the data layer; rows wrap at 128.  fn_0589F calls it for each tile while edit_compress_flag is 0, and fn_05CA7 otherwise."
 entry_exit = "Resident far function; returns retf."
 hook_safety = "observe_only"
 confidence = "high"
@@ -4943,17 +4943,18 @@ confidence = "high"
 evidence = ["src/recomp/gen fn_06022, fn_05CA7 and fn_077AE"]
 
 [[data]]
-id = "edit_view_compressed_flag"
-name = "edit_view_compressed_flag"
-module = "planet_state"
+id = "edit_compress_flag"
+name = "edit_compress_flag"
+module = "newplanet_ui"
 kind = "byte"
 linear = 0x523B1
 segment = 0x5169
 offset = 0x0D21
 size = 1
-purpose = "Nonzero while the Edit view is zoomed out: each tile steps by two primary cells."
+purpose = "Edit window map scale: 0 draws one map cell per tile, 1 (Compress Edit Screen) draws two cells per tile in each direction."
 confidence = "high"
-evidence = ["src/recomp/gen fn_06022 and fn_077AE"]
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_002.c fn_0BBB5 command 0x42 toggles it", "src/recomp/gen/recomp_001.c fn_0589F and fn_05AFD read it"]
+notes = "Change it only through menu command 0x42, which also realigns the view and updates the check mark."
 
 [[data]]
 id = "edit_tile_height_word"

@@ -627,7 +627,7 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `map_tile_height_word` | data | `5169:67E0` (`0x57E70`) 2 B | Map tile height in px | data |
 | `edit_view_origin_row_word` | data | `5169:0D2E` (`0x523BE`) 2 B | Edit view left edge, 0..127 | data |
 | `edit_view_origin_col_word` | data | `5169:0D30` (`0x523C0`) 2 B | Edit view top edge, 0..63 | data |
-| `edit_view_compressed_flag` | data | `5169:0D21` (`0x523B1`) 1 B | Edit view is zoomed out | data |
+| `edit_compress_flag` | data | `5169:0D21` / `0x523B1` byte | Edit window map scale: 0 draws one map cell per tile, 1 (Compress Edit Screen) draws two cells per tile in each direction. | data |
 | `edit_tile_height_word` | data | `5169:1388` (`0x52A18`) 2 B | Edit tile height in px | data |
 | `edit_tile_width_word` | data | `5169:138A` (`0x52A1A`) 2 B | Edit tile width in px | data |
 | `map_color_tables` | data | `5169:15EA` (`0x52C7A`) 498 B | Map window fill patterns | data |

@@ -1593,7 +1593,7 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     ("display_mode_code", "byte", 0x5B2F5, 0x5169, 0x9C65, 1),
     ("edit_tile_height_word", "word", 0x52A18, 0x5169, 0x1388, 2),
     ("edit_tile_width_word", "word", 0x52A1A, 0x5169, 0x138A, 2),
-    ("edit_view_compressed_flag", "byte", 0x523B1, 0x5169, 0x0D21, 1),
+    ("edit_compress_flag", "byte", 0x523B1, 0x5169, 0x0D21, 1),
     ("edit_view_origin_col_word", "word", 0x523C0, 0x5169, 0x0D30, 2),
     ("edit_view_origin_row_word", "word", 0x523BE, 0x5169, 0x0D2E, 2),
     ("life_class_name_table", "table", 0x3B914, 0x3B2D, 0x0644, 64),

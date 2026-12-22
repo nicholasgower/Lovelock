@@ -334,10 +334,10 @@ static void test_edit_view(void)
     CHECK(hit(180, 42 + 16 * 16, &h) && h.x == 127 && h.y == 63);
     CHECK(!hit(180, 42 + 16 * 17, &h));
     /* Zoomed out: two cells per tile. */
-    g_mem[SYM(EDIT_VIEW_COMPRESSED_FLAG)] = 1;
+    g_mem[SYM(EDIT_COMPRESS_FLAG)] = 1;
     w16(SYM(EDIT_VIEW_ORIGIN_COL_WORD), 9);
     CHECK(hit(200, 117, &h) && h.x == 8 && h.y == 16);
-    g_mem[SYM(EDIT_VIEW_COMPRESSED_FLAG)] = 0;
+    g_mem[SYM(EDIT_COMPRESS_FLAG)] = 0;
     for (int i = 0; i < 8; i++) {
         w16(SYM(MAP_LAYER_SELECTOR_WORD), (unsigned)i);
         CHECKF(hit(200, 117, &h) && h.layer == layer[i], "edit layer %d", i);

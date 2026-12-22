@@ -97,8 +97,9 @@ static int map_cell(const uint8_t *mem, int px, int py, GuestMapHit *out)
     return guest_map_view_layer(mem, VIEW_MIN_MEM, out->view, &out->layer);
 }
 
-/* fn_06022: tiles from the canvas corner, wrapping horizontally.
- * Zoomed out, a tile stands for 2x2 cells and shows the even one. */
+/* Tiles from the canvas corner, wrapping horizontally.  fn_0589F tests the
+ * compress flag and draws each tile with fn_06022 (one cell) or fn_05CA7 (2x2
+ * cells, showing the even one). */
 static int edit_cell(const uint8_t *mem, int px, int py, GuestMapHit *out)
 {
     Rect r;
@@ -110,7 +111,7 @@ static int edit_cell(const uint8_t *mem, int px, int py, GuestMapHit *out)
     int tx = (px - r.x0) / tw, ty = (py - r.y0) / th;
     int ox = rd16(mem, SIMEARTH_SYM_EDIT_VIEW_ORIGIN_ROW_WORD_LINEAR);
     int oy = rd16(mem, SIMEARTH_SYM_EDIT_VIEW_ORIGIN_COL_WORD_LINEAR);
-    if (mem[SIMEARTH_SYM_EDIT_VIEW_COMPRESSED_FLAG_LINEAR]) {
+    if (mem[SIMEARTH_SYM_EDIT_COMPRESS_FLAG_LINEAR]) {
         out->x = 2 * ((ox / 2 + tx) & (GUEST_GRID_W / 2 - 1));
         out->y = 2 * (oy / 2 + ty);
     } else {
