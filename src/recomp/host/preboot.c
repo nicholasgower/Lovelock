@@ -161,10 +161,15 @@ PrebootResult preboot_run_script(HostPages *p, const char *script, int w, int h)
 #if defined(PREBOOT_SDL)
 static SDL_Window *g_win;
 
-/* Start SDL video; the caller stops it.  0 without a display. */
+/* Start SDL video; the caller stops it.  0, with nothing started, without a
+ * display or with a driver that shows nothing. */
 static int video_start(void)
 {
-    return SDL_InitSubSystem(SDL_INIT_VIDEO) == 0;
+    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) return 0;
+    const char *driver = SDL_GetCurrentVideoDriver();
+    if (driver && strcmp(driver, "dummy") && strcmp(driver, "offscreen")) return 1;
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    return 0;
 }
 
 void *preboot_window_handle(void)
