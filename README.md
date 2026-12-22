@@ -304,6 +304,9 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
+| `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
+| `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
+| `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |
 | `SIMEARTH_SOUND` | guest sound system (`auto` default, `config`, `adlib`, `sb`, `pc`, `covox`, `tandy`, `none`; CLI `--sound` overrides) |
 | `SIMEARTH_MOUSE_QUEUE` | optional `1` to queue scripted `SIMEARTH_MOUSE_SCRIPT` state edges like real input (rapid-click tests) |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
@@ -361,6 +364,7 @@ py -3.14 tools\save_backup_test.py   # automatic cwd .pla backup before overwrit
 py -3.14 tools\save_atomic_test.py   # failed or interrupted saves keep the old file
 py -3.14 tools\audio_test.py
 py -3.14 tools\audio_fidelity.py     # synth accuracy vs DOSBox measurements
+py -3.14 tools\audio_mixer_test.py   # mixer and output backends, silent
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\conformance.py run --scenario all --check  # headless dosbox-automation, 98% scanline-aligned static-chrome gate
 ```
@@ -548,6 +552,7 @@ Lovelock/
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
     audio_unit.c           deterministic offline synth buffer/WAV harness
     audio_fidelity.py      synthetic register traces measured against DOSBox (+ audio_render.c, audio_fidelity_ref.json)
+    audio_mixer_test.py    mixer checks offline and on silent winmm/SDL2 devices (+ audio_mixer_test.c)
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     run_runtime_selftest.py, runtime_selftest.c  DOS/BIOS/mouse/video/timer
                            runtime unit selftests (game-free, MSVC + gcc)

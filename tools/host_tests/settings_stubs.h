@@ -67,7 +67,9 @@ static inline void settings_stubs_reset(void)
 static inline int settings_goto(HostUi *ui, int row)
 {
     const HostSetting *s = host_setting(row);
-    for (int k = 0; s && ui->tab != (int)s->tab; k++) {
+    int tab = s ? (int)s->tab :
+              row == HOST_UI_ROW_TEST_TONE ? HOST_TAB_AUDIO : ui->tab;
+    for (int k = 0; ui->tab != tab; k++) {
         if (k > HOST_TAB_COUNT) return 0;
         host_ui_key_event(ui, HOST_UI_KEY_TAB);
     }

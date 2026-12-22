@@ -99,6 +99,9 @@ jobs:
           python tools/audio_fidelity.py --selftest
           python tools/audio_fidelity.py --check
 
+      - name: Audio mixer (game-free, silent)
+        run: python tools/audio_mixer_test.py --require-sdl
+
       - name: Screenshot and PNG selftest (game-free)
         run: python tools/screenshot_test.py --selftest-only
 
@@ -172,6 +175,7 @@ jobs:
           gcc -std=c11 -O2 -ffp-contract=off -DAUDIO_OFFLINE_TEST -I src -I src/recomp \
             tools/audio_unit.c src/recomp/audio.c -o /tmp/audio_unit
           /tmp/audio_unit
+          python tools/audio_mixer_test.py --require-sdl
 
       - name: Video HAL selftest
         run: python tools/run_video_selftest.py

@@ -89,7 +89,8 @@ static int ui_tab_rows(int tab, int rows[HOST_UI_ROW_COUNT])
     int n = 0;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
         if ((int)host_setting(id)->tab == tab) rows[n++] = id;
-    for (int row = HOST_UI_SET_COUNT; row < HOST_UI_ROW_COUNT; row++)
+    if (tab == HOST_TAB_AUDIO) rows[n++] = HOST_UI_ROW_TEST_TONE;
+    for (int row = HOST_UI_SET_COUNT; row <= HOST_UI_ROW_CLOSE; row++)
         rows[n++] = row;
     return n;
 }
@@ -124,6 +125,8 @@ static void ui_set_tab(HostUi *ui, int tab, int focus_strip)
     ui->hover_row = -1;
     ui->list.scroll.offset = 0;
     ui->list.scroll.dragging = 0;
+    memset(&ui->meters, 0, sizeof ui->meters);
+    ui->meters_live = ui->clip_hold = 0;
     ui_clear_status(ui);
     ui_log(ui, "[UI] tab id=%s", host_tab_name(tab));
 }
@@ -317,10 +320,10 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     return 0;
 }
 
-static int ui_adjust_selected(HostUi *ui, int delta)
+static int ui_adjust(HostUi *ui, int row, int delta)
 {
-    if (ui->selected < 0 || ui->selected >= HOST_UI_SET_COUNT) return 0;
-    HostUiSettingId id = (HostUiSettingId)ui->selected;
+    if (row < 0 || row >= HOST_UI_SET_COUNT) return 0;
+    HostUiSettingId id = (HostUiSettingId)row;
     const HostSetting *desc = host_setting((int)id);
     if (!desc) return 0;
     if (host_ui_setting_locked(ui, id)) {
@@ -361,6 +364,20 @@ static int ui_adjust_selected(HostUi *ui, int delta)
     if (ui_commit_state(ui, id, &cand, &changed) == 0 && changed)
         return HOST_UI_EVENT_CHANGED | HOST_UI_EVENT_HANDLED;
     return HOST_UI_EVENT_HANDLED;
+}
+
+static int ui_adjust_selected(HostUi *ui, int delta)
+{
+    return ui_adjust(ui, ui->selected, delta);
+}
+
+int host_ui_step_setting(HostUi *ui, HostUiSettingId id, int steps)
+{
+    if (!ui || !ui->initialized || !steps) return HOST_UI_EVENT_IGNORED;
+    ui_clear_status(ui);
+    int r = ui_adjust(ui, (int)id, steps);
+    host_pages_invalidate(&ui->pages);      /* F9 may be showing the row */
+    return r;
 }
 
 static int ui_start_edit(HostUi *ui, int setting)
@@ -595,8 +612,32 @@ static int ui_close_overlay(HostUi *ui)
     return host_pages_close(&ui->pages, HOST_UI_PAGE_SETTINGS);
 }
 
+static int ui_test_tone(HostUi *ui)
+{
+    int muted = ui->s[HOST_UI_SET_MUTE].i;
+    if (muted || ui->s[HOST_UI_SET_VOLUME].i == 0) {
+        ui_status(ui, 1, "%s", muted ?
+                  host_text("settings.status.tone_muted",
+                            "Sound is muted; turn Mute off to hear the tone") :
+                  host_text("settings.status.tone_volume",
+                            "Volume is 0; turn it up to hear the tone"));
+        ui_log(ui, "[UI] test_tone played=0 reason=%s", muted ? "mute" : "volume");
+        return HOST_UI_EVENT_HANDLED;
+    }
+    int ok = ui->host.test_tone && ui->host.test_tone(ui->host.user);
+    if (ok)
+        ui_status(ui, 0, "%s", host_text("settings.status.tone",
+                                         "Playing a test tone"));
+    else
+        ui_status(ui, 1, "%s", host_text("settings.status.tone_none",
+                                         "No sound device is open"));
+    ui_log(ui, "[UI] test_tone played=%d", ok);
+    return HOST_UI_EVENT_HANDLED;
+}
+
 static int ui_activate_selected(HostUi *ui)
 {
+    if (ui->selected == HOST_UI_ROW_TEST_TONE) return ui_test_tone(ui);
     if (ui->selected == HOST_UI_ROW_RESET_TAB ||
         ui->selected == HOST_UI_ROW_RESET_ALL ||
         ui->selected == HOST_UI_ROW_RESTART) {
@@ -679,11 +720,13 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
     int help_h = compact ? 6 * 9 + 6 : 4 * 16 + 8;
     if (room - help_h < (max_rows < MIN_ROWS ? max_rows : MIN_ROWS) * ROW_H_MIN)
         help_h = 0;
-    int row_h = (room - help_h) / max_rows;
+    int rows_h = max_rows * ROW_H;
+    if (rows_h > room - help_h) rows_h = room - help_h;
+    /* Only a tab with many rows gets lower ones. */
+    int n = ui_tab_rows(ui->tab, rows_here);
+    int row_h = rows_h / n;
     if (row_h > ROW_H) row_h = ROW_H;
     if (row_h < ROW_H_MIN) row_h = ROW_H_MIN;   /* the list scrolls instead */
-    int rows_h = max_rows * row_h;
-    if (rows_h > room - help_h) rows_h = room - help_h;
 
     int ph = max_h - room + rows_h + help_h;
     HwRect p = { (v.w - pw) / 2, (v.h - ph) / 2, pw, ph };
@@ -693,7 +736,7 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
     HwRect tabs = { p.x + 8, p.y + top, p.w - 16, tab_h };
     lo->tabs = tabs;
     HwRect rows = { p.x + 8, tabs.y + tab_h + tab_gap, p.w - 16, rows_h };
-    hw_list_layout(list, rows, ui_tab_rows(ui->tab, rows_here), row_h);
+    hw_list_layout(list, rows, n, row_h);
     if (help_h) {
         HwRect help = { p.x + 8, rows.y + rows_h + 4, p.w - 16, help_h - 4 };
         lo->help = help;
@@ -1025,6 +1068,8 @@ static const struct { const char *key, *label, *note, *help; } g_actions[] = {
       "Close the game and start it again with the saved settings.  Unsaved "
       "progress is lost." },
     { "close", "Close overlay", "F9 / Esc", "Go back to the game." },
+    { "test_tone", "Play test tone", "",
+      "Plays one short tone, so you can check volume, balance and speakers." },
 };
 
 static const char *ui_action_text(int row, const char *part)
@@ -1112,6 +1157,70 @@ static void ui_build_help(const HostUi *ui, int row, char *out, size_t outsz)
     }
 }
 
+/* ---- level meters -------------------------------------------------------- */
+
+void host_ui_update_meters(HostUi *ui)
+{
+    AudioMeters m;
+    if (!ui || !ui->initialized || !ui->host.meters) return;
+    if (!host_pages_is_top(&ui->pages, HOST_UI_PAGE_SETTINGS) ||
+        ui->mode != HOST_UI_MODE_LIST || ui->tab != HOST_TAB_AUDIO) {
+        ui->meters_live = 0;
+        return;
+    }
+    memset(&m, 0, sizeof m);
+    ui->host.meters(ui->host.user, &m);
+    if (!ui->meters_live) {     /* clipping while nobody looked is old news */
+        ui->meters_live = 1;
+        ui->meters.clipped = m.clipped;
+    }
+    int hold = m.clipped != ui->meters.clipped ? 20 :
+               ui->clip_hold ? ui->clip_hold - 1 : 0;
+    if (hold == ui->clip_hold && !memcmp(&m, &ui->meters, sizeof m)) return;
+    ui->meters = m;
+    ui->clip_hold = hold;
+    host_pages_invalidate(&ui->pages);
+}
+
+/* Bar length for a peak: 6 dB per eighth of the width, full at 0 dBFS. */
+static int ui_level_px(int peak, int w)
+{
+    int eighths = 7;
+    if (peak > 32767) return w;
+    while (peak > 0 && peak < 16384 && eighths > 0) { peak *= 2; eighths--; }
+    if (peak < 16384) return 0;
+    return (eighths * 16384 + (peak - 16384)) * w / (8 * 16384);
+}
+
+/* The meter that belongs to a row, drawn in r. */
+static void ui_draw_meter(const HostUi *ui, HwCtx *c, int row, HwRect r)
+{
+    const AudioMeters *m = &ui->meters;
+    HwColor col = HW_COL_TEXT_OK;
+    int len[2], bars = 1;
+    if (row == HOST_UI_SET_VOLUME) {
+        bars = 2;
+        len[0] = ui_level_px(m->left, r.w);
+        len[1] = ui_level_px(m->right, r.w);
+        if (ui->clip_hold) col = HW_COL_TEXT_ERROR;
+    } else if (row >= HOST_UI_SET_GAIN_SPEAKER && row <= HOST_UI_SET_GAIN_TANDY) {
+        len[0] = ui_level_px(m->source[row - HOST_UI_SET_GAIN_SPEAKER], r.w);
+    } else if (row == HOST_UI_SET_LIMITER) {
+        /* An idle limiter, or one never polled, shows nothing. */
+        len[0] = m->limiter_percent > 0 ? (100 - m->limiter_percent) * r.w / 100 : 0;
+        col = HW_COL_TEXT_WARN;
+    } else {
+        return;
+    }
+    int h = (r.h - (bars - 1)) / bars;
+    for (int i = 0; i < bars; i++) {
+        HwRect bar = { r.x, r.y + i * (h + 1), r.w, h };
+        hw_fill(c, bar, hw_color(c, HW_COL_SCROLL_TRACK));
+        bar.w = len[i];
+        if (bar.w > 0) hw_fill(c, bar, hw_color(c, col));
+    }
+}
+
 static void ui_render_list(HostUi *ui, HwCtx *c)
 {
     struct UiListLayout lo;
@@ -1187,6 +1296,13 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         if (cols > 0)
             hw_text(c, r.x + r.w - 4 - cols * HW_FONT_W, ty, font, val,
                     value_cols, hw_color(c, vc));
+        if (ui->host.meters && !action) {
+            int left = r.x + 4 + (label_cols + 1) * HW_FONT_W;
+            int right = r.x + r.w - 4 - 6 * HW_FONT_W;  /* clear of "false" */
+            HwRect bar = { left, r.y + 3, right - left, r.h - 6 };
+            if (bar.w > 120) { bar.x = right - 120; bar.w = 120; }
+            if (bar.w >= 16 && bar.h >= 3) ui_draw_meter(ui, c, row, bar);
+        }
     }
     hw_clip_pop(c);
     hw_list_draw_scrollbar(c, &ui->list);

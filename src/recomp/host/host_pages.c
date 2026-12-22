@@ -89,6 +89,13 @@ int host_pages_is_open(const HostPages *p, const char *id)
 }
 
 int host_pages_modal_open(const HostPages *p) { return pages_top_modal(p) >= 0; }
+
+int host_pages_is_top(const HostPages *p, const char *id)
+{
+    int page = pages_find(p, id);
+    return page >= 0 && page == pages_top_modal(p);
+}
+
 int host_pages_visible(const HostPages *p) { return p->stack_n > 0; }
 
 void host_pages_set_client(HostPages *p, int w, int h)

@@ -680,16 +680,22 @@ class BootSuite:
             ["+14", "-14", "+38", "+14", "-14", "-38"])
         self.check("alt_held_while_opening", fails)
 
+    @staticmethod
+    def audio_row_h(view_h: int) -> int:
+        """15 rows share what the title, tabs, description and footer leave."""
+        return min(18, (view_h - 20 - 144) // 15)
+
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
         with a snapshot of each state.  Positions are client px."""
         cx = view_w // 2 * scale
-        top = (view_h - 270) // 2
+        top = 10            # the panel fills the height, less its margins
+        row_h = self.audio_row_h(view_h)
         tab_x = ((view_w - 560) // 2 + 8 + 74 + 28) * scale     # Audio
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
-        mute = (row0 + 1 * 18 + 8) * scale
-        restart = (row0 + 5 * 18 + 8) * scale
+        mute = (row0 + 1 * row_h + row_h // 2) * scale
+        restart = (row0 + 13 * row_h + row_h // 2) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
@@ -736,7 +742,7 @@ class BootSuite:
                 fails += [f"{snap}: {f}"
                           for f in pure_guest(img[snap], k, rect)]
             view = (size[0] // scale, size[1] // scale)
-            for snap, pw, ph in (("list", 560, 270), ("confirm", 420, 146)):
+            for snap, pw, ph in (("list", 560, view[1] - 20), ("confirm", 420, 146)):
                 x = (view[0] - pw) // 2 * scale
                 y = (view[1] - ph) // 2 * scale
                 # The border is scale px thick, at the expected client px.
