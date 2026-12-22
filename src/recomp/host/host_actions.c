@@ -1031,6 +1031,7 @@ int host_profiles_load(const char *path, char *err, size_t errsz)
     errno = 0;
     FILE *f = fopen(path, "rb");
     if (!f && errno != ENOENT) {
+        g_file_bad = 1;                 /* it may hold profiles: keep it */
         set_err(err, errsz, "cannot read %s: %s", path, strerror(errno));
         apply_profile();
         return -1;

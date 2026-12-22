@@ -10,6 +10,16 @@
 #include "recomp/host/host_actions.h"
 #include "recomp/host/host_widgets.h"
 #include "recomp/keymap.h"
+#ifdef _WIN32
+#include <direct.h>
+#define make_dir(p) _mkdir(p)
+#define remove_dir(p) _rmdir(p)
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#define make_dir(p) mkdir(p, 0777)
+#define remove_dir(p) rmdir(p)
+#endif
 
 #define SHIFT HOST_UI_MOD_SHIFT
 #define CTRL HOST_UI_MOD_CTRL
@@ -466,6 +476,17 @@ static void test_file(void)
     CHECK(host_action_assign(TURBO, 0, key("F5"), g_err, sizeof g_err) == 0);
     CHECK(file_has(FILE_NAME ".bad", "[default]\n") &&
           file_has(FILE_NAME, "turbo = F5\n"));
+
+    /* A file that is there but cannot be opened is kept too.  A directory
+     * stands in for one that is locked. */
+    remove(FILE_NAME);
+    remove(FILE_NAME ".bad");
+    CHECK(make_dir(FILE_NAME) == 0);
+    setup();
+    CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == -1);
+    CHECK(host_action_assign(TURBO, 0, key("F5"), g_err, sizeof g_err) == 0);
+    CHECK(file_has(FILE_NAME, "turbo = F5\n"));
+    CHECK(remove_dir(FILE_NAME ".bad") == 0);
 
     /* A failed save changes nothing. */
     setup();
