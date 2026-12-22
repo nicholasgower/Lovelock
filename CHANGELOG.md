@@ -16,6 +16,12 @@
   example `Lovelock - Mars, 12.4 Years - Fast`, and `Paused` while paused.  It
   is plain `Lovelock` until a planet is running.  The game window, `Lovelock.exe`
   and the AppImage have an original planet icon.
+- **Find your SimEarth folder (`docs/BUILDER.md`, #70):** **Find...** in the
+  builder lists likely SimEarth folders from common install locations, best
+  match first, and shows which files are missing or truncated.  Nothing is
+  chosen until you confirm it.  You can also drop the folder on the window, and
+  `Lovelock --detect` prints the same list in a terminal.  The search is
+  read-only and offline.
 
 ### Changed
 
