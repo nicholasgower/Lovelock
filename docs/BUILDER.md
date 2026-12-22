@@ -111,7 +111,8 @@ back focused-ready for the next Play.
 | `src/setup/builder_gui_sdl.c` | SDL2 window/renderer/input, zenity/kdialog folder pickers, pthreads, mutex, clock |
 
 The Windows bootstrap link adds `-Wl,--subsystem,windows` plus
-`-luser32 -lgdi32 -lshell32 -lole32`; the Linux bootstrap links the already
+`-luser32 -lgdi32 -lshell32 -lole32` and the prebuilt icon object
+([RELEASE.md](RELEASE.md#application-icon)); the Linux bootstrap links the already
 bundled `payload/sdl` static SDL2 (`-DLOVELOCK_GUI_SDL`).  Release staging
 also copies nested `src/recomp/platform/` headers into the setup payload;
 `payload/app/src/recomp/platform/font8x8.h` is needed by the Linux player's

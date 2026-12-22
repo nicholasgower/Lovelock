@@ -97,6 +97,9 @@ jobs:
       - name: Screenshot and PNG selftest (game-free)
         run: python tools/screenshot_test.py --selftest-only
 
+      - name: Window title and icon selftest (game-free)
+        run: python tools/host_title_test.py
+
       - name: Crash triage selftest (game-free)
         run: python tools/crash_triage.py --selftest
 

@@ -292,6 +292,22 @@ toolchain directories are present, and writes:
   `recomplauncher.json` and executable, `usr/bin/Lovelock` plus `usr/bin/payload`)
 - per-file `.sha256` sidecars and `Lovelock-v<version>-release-checksums.txt`.
 
+### Application icon
+
+`tools/make_app_icon.py` draws the icon and writes the tracked
+`src/recomp/host/lovelock.ico` and `app_icon.h`; run it again after changing the
+art (`--check` reports stale files).
+
+| Build | How the icon gets in |
+|---|---|
+| CMake on Windows (MSVC, MinGW) | `lovelock.rc` through the `RC` language |
+| `scripts/build.ps1` | `rc.exe`, then linked by `cl` |
+| Release `Lovelock.exe` and the game built on the player's PC | `package_builder.py` runs `zig rc` once and ships `payload/app/res/lovelock_icon.o`; both programs link it |
+| Linux archives | `SDL_SetWindowIcon` at run time; the AppImage also carries the PNG |
+
+The object is prebuilt because the trimmed Zig payload has no resource compiler.
+If it is missing, `--prepare` logs a note and builds without an icon.
+
 ### Payload trimming and measured sizes
 
 The bootstrap needs only the Python stdlib modules used by the lifter, one

@@ -228,6 +228,8 @@ int plat_init(const char *title, int hidden)
     wc.cbSize = sizeof wc;
     wc.lpfnWndProc = wnd_proc;
     wc.hInstance = inst;
+    /* Icon resource 1, linked by scripts/package_builder.py. */
+    wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(1));
     wc.hCursor = LoadCursorW(NULL, MAKEINTRESOURCEW(32512));
     wc.hbrBackground = (HBRUSH)GetStockObject(BLACK_BRUSH);
     wc.lpszClassName = L"LovelockBuilderWindow";

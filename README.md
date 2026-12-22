@@ -341,6 +341,7 @@ py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwa
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
 py -3.14 tools\screenshot_test.py                   # F12 PNG/BMP files, names, clipboard fallback (headless)
+py -3.14 tools\host_title_test.py --exe build\Lovelock.exe # window title + icon (headless)
 py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/prefs/env + off/on boot smoke
 py -3.14 tools\real_mouse_smoke.py                  # Windows interactive desktop, Win32/SDL2
 py -3.14 tools\real_window_smoke.py                 # Windows interactive desktop, Win32/SDL2 (5 scenarios)

@@ -286,7 +286,7 @@ coarse layers 3..9 and the remaining scalar/flag chunks are explicitly
 | `5169:6B5C` (`0x581EC`) 128 B | `save_header_template` | Chunk 0 header template; only `+0x02..+0x17` name is mutated. |
 | `5169:6BDC` (`0x5826C`) 100×8 B | `save_chunk_table` | Chunk descriptors `(off, seg, count, elem)`; terminator count=0 at `5169:6EFC`. |
 | `3B2D:FF3D` (`0x4B20D`) 22 B | `planet_name_field` | Planet name copied to/from header `+0x02`; loader clears byte `3B2D:FF53` after copying. |
-| `5169:0ABE` (`0x5214E`) word | `scenario_selector_word` | Scenario/scene selector (chunk 23): observed `1` in Random World and `6` in Mars; setup writes literals `2`/`6` in branches; loader clears it to 0 before reading the file. Full enum not established. |
+| `5169:0ABE` (`0x5214E`) word | `scenario_selector_word` | Scenario/scene selector (chunk 23): observed `1` in Random World and `6` in Mars; setup writes literals `2`/`6` in branches; loader clears it to 0 before reading the file. 0 means no game in progress; 1..6 pick the timescale ([SIMULATION.md](SIMULATION.md#2-step-functions)). |
 | `5169:138E` (`0x52A1E`) byte | `world_dirty_flag` | Unsaved-planet flag: checked before new-planet prompt, cleared after successful save/new-planet setup. Not saved in `.pla`. |
 | `5169:0CFC`/`0CF8` dwords | `scenario_time_age`, `scenario_time_fraction` | Chunks 94/93: whole scenario clock/age and fractional accumulator; `fn_03D4C` initializes from scenario args (e.g. arg1 3000/4200/4500, arg2 0x7C6=1990), `fn_03D96` adds delta with 1,000,000 rollover into chunk94 and formats date (`>10000` triggers planet-dead-of-old-age). |
 | `3B2D:FF26` word | `scenario_time_digit` | Chunk 92: 0..9 clock sub-digit reset 0 by `fn_03D4C`, incremented/wrapped by `fn_03D96` with carry into chunk93. |
@@ -310,6 +310,42 @@ coarse layers 3..9 and the remaining scalar/flag chunks are explicitly
 | `5169:0AB4` 5 words | `prng_state` | PRNG state mutated by `fn_06EA1` (chunk 11). |
 | `3B2D:05E4` dword | `population_counter` | Population status counter (chunk 54), printed by `fn_128C1`. |
 | `3B2D:05FC` dword | `biomass_counter` | BioMass status counter (chunk 56), printed by `fn_128C1`. |
+
+### Date text
+
+`fn_03D96` builds the title bar date from the clock fields.  With `age` =
+chunk 94, `years` = chunk 93 and `digit` = chunk 92, all divisions truncating:
+
+| `relative_date_flag` | Selector | Text |
+|---|---|---|
+| 0 | any | `age/1000,age%1000,years/1000,years%1000.digit Years`; the first group is left out when 0 |
+| 1 | 1 | `age/1000 . (age/100)%10 Billion Years` |
+| 1 | 2, 5 | `age%1000 . years/100000 Million Years` |
+| 1 | 3 | `years/1000 . (years/100)%10 Thousand Years` |
+| 1 | 4, 6 | `years%1000 . digit Years` |
+
+Evidence: the jump table at `03D4:01C4` (selectors 1..6), the format strings at
+`DGROUP:0E0A..0E2F` and the unit pointers at `DGROUP:0E44` (4 bytes per
+selector).  The geologic arm is the separately lifted `03D4:01D0`.
+
+### Host snapshot (`guest_state`)
+
+`guest_state_read()` in `src/recomp/host/guest_state.h` is the shared read-only
+view of this state for host features.  It reads guest RAM directly, so it runs
+no guest code and does not trigger memory hooks.
+
+| Field | Catalog id |
+|---|---|
+| `planet_loaded`, `timescale` | `scenario_selector_word` (loaded when 1..6) |
+| `planet_name` | `planet_name_field` (raw CP437) |
+| `scenario_id` | `scenario_id_word` |
+| `time_age`, `time_fraction`, `time_digit` | `scenario_time_age`, `scenario_time_fraction`, `scenario_time_digit` |
+| `relative_date` | `relative_date_flag` |
+| `speed_mode` | `speed_mode` |
+| `paused` | `sim_pause_flag` |
+
+A snapshot taken while Load Planet is still reading the file can mix old and new
+fields.  Poll again rather than acting on a single one.
 
 ### Planet parameter block and load-time derived mirrors
 

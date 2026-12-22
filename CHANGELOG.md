@@ -11,6 +11,11 @@
   `SIMEARTH_SCREENSHOT_FORMAT` or prefs `screenshot_format` keeps BMP files,
   which now use the timestamped names too.  Scripted BMP snapshots and the
   game's PCX snapshots are unchanged.
+- **Live window title and application icon (issue #45, `docs/QOL.md`):** the
+  title bar, taskbar and Alt-Tab show the planet, scenario, date and speed, for
+  example `Lovelock - Mars, 12.4 Years - Fast`, and `Paused` while paused.  It
+  is plain `Lovelock` until a planet is running.  The game window, `Lovelock.exe`
+  and the AppImage have an original planet icon.
 
 ## 0.6.0 — 2026-12-22
 

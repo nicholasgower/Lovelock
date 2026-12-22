@@ -130,6 +130,11 @@ if(WIIU)
     endif()
 else()
 if(WIN32)
+    # Executable, window, taskbar and Alt-Tab icon (tools/make_app_icon.py).
+    enable_language(RC)
+    target_sources(Lovelock PRIVATE src/recomp/host/lovelock.rc)
+    set_source_files_properties(src/recomp/host/lovelock.rc PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/host/lovelock.ico")
     target_link_libraries(Lovelock PRIVATE winmm user32 gdi32 comdlg32 shell32)
 endif()
 
