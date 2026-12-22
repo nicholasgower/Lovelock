@@ -483,9 +483,19 @@ static void test_legend(void)
     g_mem[SYM(MAP_EVENT_ICON_INDEX_TABLE) + 1] = 0xFF;
     g_mem[SYM(MAP_EVENT_ICON_INDEX_TABLE) + 2] = 11;
     legend(GUEST_VIEW_MAP, GUEST_LAYER_EVENTS, &l);
-    CHECK(l.rows == 13 && l.row[0].has_icon && l.row[0].icon[0] == 3 && l.row[0].icon[7] == 7);
+    CHECK(l.rows == 13 && l.row[0].icon_h == 6 && l.row[0].icon[0] == 3 && l.row[0].icon[7] == 7);
     CHECK(l.row[0].icon[8] == 8 && l.row[0].icon[15] == 1);
-    CHECK(!l.row[1].has_icon && !l.row[2].has_icon && !strcmp(l.row[1].text, "Event1"));
+    CHECK(!l.row[1].icon_h && !l.row[2].icon_h && !strcmp(l.row[1].text, "Event1"));
+    g_mem[SYM(DISPLAY_MODE_CODE)] = 8;              /* mode V: 8 rows */
+    g_mem[0x31000 + 2] = 8;
+    g_mem[0x31000 + 4 + 4 * 7 + 3] = 0x01;
+    legend(GUEST_VIEW_MAP, GUEST_LAYER_EVENTS, &l);
+    CHECK(l.row[0].icon_h == 8 && l.row[0].icon[7] == 7 && l.row[0].icon[63] == 1 &&
+          l.row[0].icon[62] == 0);
+    g_mem[0x31000 + 2] = 7;
+    legend(GUEST_VIEW_MAP, GUEST_LAYER_EVENTS, &l);
+    CHECK(!l.row[0].icon_h);
+    g_mem[SYM(DISPLAY_MODE_CODE)] = 0;
 
     /* Edit view: text only.  Other display modes: no color key. */
     legend(GUEST_VIEW_EDIT, GUEST_LAYER_RAIN, &l);

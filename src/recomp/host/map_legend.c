@@ -190,17 +190,19 @@ static int legend_ramp(const uint8_t *mem, MapLegend *l, int first, int count,
     return l->rows;
 }
 
-/* The bitmap the Map window draws for an event type (fn_0928D).  Returns 0 when
- * the type has none or the table looks wrong. */
+/* The bitmap the Map window draws for an event type (fn_0928D).  fn_08913 loads
+ * 6 rows in mode E and 8 in mode V.  Returns the rows, or 0 when the type has no
+ * icon or the table looks wrong. */
 static int event_icon(const uint8_t *mem, int type, uint8_t *out)
 {
     int i = (int8_t)mem[SIMEARTH_SYM_MAP_EVENT_ICON_INDEX_TABLE_LINEAR + type];
     if (i < 0 || i >= (int)SIMEARTH_SYM_MAP_EVENT_ICON_TABLE_SIZE / 4) return 0;
     uint32_t slot = SIMEARTH_SYM_MAP_EVENT_ICON_TABLE_LINEAR + 4u * (uint32_t)i;
     uint32_t at = (uint32_t)rd16(mem, slot + 2) * 16u + rd16(mem, slot);
-    if (at < 0x500 || at + 4u + 4u * MAP_ICON_H > LEGEND_MIN_MEM ||
-        rd16(mem, at) != MAP_ICON_W || rd16(mem, at + 2) != MAP_ICON_H) return 0;
-    for (int y = 0; y < MAP_ICON_H; y++) {
+    if (at < 0x500 || at + 4u + 4u * MAP_ICON_H_MAX > LEGEND_MIN_MEM) return 0;
+    int h = rd16(mem, at + 2);
+    if (rd16(mem, at) != MAP_ICON_W || (h != 6 && h != MAP_ICON_H_MAX)) return 0;
+    for (int y = 0; y < h; y++) {
         const uint8_t *row = mem + at + 4 + 4 * y;      /* plane 3 first */
         for (int x = 0; x < MAP_ICON_W; x++) {
             int c = 0;
@@ -208,7 +210,7 @@ static int event_icon(const uint8_t *mem, int type, uint8_t *out)
             *out++ = (uint8_t)c;
         }
     }
-    return 1;
+    return h;
 }
 
 /* The land ramp of the terrain layer slides with the planet's age while it is
@@ -310,7 +312,7 @@ void map_legend_build(const uint8_t *mem, size_t size, const GuestMapHit *hit,
         /* 13..15 repeat the names of earlier events. */
         for (int i = 0; i < 13; i++) {
             MapLegendRow *r = legend_row(mem, l, 0, 0);
-            r->has_icon = event_icon(mem, i, r->icon);
+            r->icon_h = event_icon(mem, i, r->icon);
             name_or(mem, size, GUEST_NAMES_EVENT, i, "Event", r->text);
         }
         break;

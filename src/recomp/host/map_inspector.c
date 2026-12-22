@@ -130,8 +130,9 @@ static void render_pinned(MapInspector *mi, HwCtx *c)
         int w = row->count > 1 ? 6 : 16;
         y += ROW_H;
         draw_swatches(c, mi, x, y, w, row);
-        for (int i2 = 0; row->has_icon && i2 < MAP_ICON_W * MAP_ICON_H; i2++)
-            draw_dot(c, mi, x + 4 + i2 % MAP_ICON_W, y + 1 + i2 / MAP_ICON_W,
+        int iy = y + (ROW_H - 1 - row->icon_h) / 2;
+        for (int i2 = 0; i2 < MAP_ICON_W * row->icon_h; i2++)
+            draw_dot(c, mi, x + 4 + i2 % MAP_ICON_W, iy + i2 / MAP_ICON_W,
                      row->icon[i2]);
         int tx = row->count ? x + row->count * w + 6
                             : mi->hit.layer == GUEST_LAYER_EVENTS ? x + 22 : x;

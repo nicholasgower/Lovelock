@@ -21,12 +21,12 @@ typedef struct MapField {
 
 /* One row: a run of fill patterns (low to high value) and what they mean. */
 #define MAP_ICON_W 8
-#define MAP_ICON_H 6
+#define MAP_ICON_H_MAX 8            /* 6 rows in mode E, 8 in mode V */
 
 typedef struct MapLegendRow {
     int count;                  /* 0 = text only, or an icon */
-    int has_icon;
-    uint8_t icon[MAP_ICON_W * MAP_ICON_H];  /* palette indexes */
+    int icon_h;                 /* icon rows, 0 = no icon */
+    uint8_t icon[MAP_ICON_W * MAP_ICON_H_MAX];  /* palette indexes */
     uint16_t pattern[MAP_LEGEND_SWATCHES];
     char text[MAP_TEXT_MAX];
 } MapLegendRow;
