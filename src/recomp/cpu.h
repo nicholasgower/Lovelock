@@ -20,6 +20,18 @@
 #include <stdint.h>
 #include <string.h>
 
+/* The x86 register unions below rely on little-endian aliasing (al/ah/ax/eax
+ * all name overlapping bytes of one register).  On a big-endian host (Wii U
+ * PowerPC) GCC's scalar_storage_order attribute preserves that exact memory
+ * layout while keeping every scalar access numerically correct. */
+#if defined(__BYTE_ORDER__) && defined(__ORDER_BIG_ENDIAN__) && \
+    (__BYTE_ORDER__ == __ORDER_BIG_ENDIAN__)
+#define RECOMP_HOST_BIG_ENDIAN 1
+#define RECOMP_CPU_LE_ORDER __attribute__((scalar_storage_order("little-endian")))
+#else
+#define RECOMP_CPU_LE_ORDER
+#endif
+
 /* ---------- Flag bits ---------- */
 #define FLAG_CF  0x0001  /* Carry */
 #define FLAG_PF  0x0004  /* Parity */
@@ -41,21 +53,23 @@
 
 /* ---------- CPU State ---------- */
 typedef struct CPU {
-    /* General-purpose registers (low byte, high byte, word access) */
-    union { struct { uint8_t al, ah; }; uint16_t ax; uint32_t eax; };
-    union { struct { uint8_t bl, bh; }; uint16_t bx; uint32_t ebx; };
-    union { struct { uint8_t cl, ch; }; uint16_t cx; uint32_t ecx; };
-    union { struct { uint8_t dl, dh; }; uint16_t dx; uint32_t edx; };
+    /* General-purpose registers (low byte, high byte, word access).  The
+     * storage-order attribute is a no-op on little-endian hosts and keeps
+     * these aliases byte-compatible on big-endian ones (Wii U). */
+    union RECOMP_CPU_LE_ORDER { struct { uint8_t al, ah; }; uint16_t ax; uint32_t eax; };
+    union RECOMP_CPU_LE_ORDER { struct { uint8_t bl, bh; }; uint16_t bx; uint32_t ebx; };
+    union RECOMP_CPU_LE_ORDER { struct { uint8_t cl, ch; }; uint16_t cx; uint32_t ecx; };
+    union RECOMP_CPU_LE_ORDER { struct { uint8_t dl, dh; }; uint16_t dx; uint32_t edx; };
 
     /* Index and pointer registers. A 386 running 16-bit code can use the
      * 32-bit forms with an operand-size prefix, and engines written for one
      * do -- the JAM/Wolf3D-family raycasters step ESI/EDI/EBP through their
      * column loops. Writing the 16-bit half leaves the top half alone, as on
      * the hardware. */
-    union { uint16_t si; uint32_t esi; };
-    union { uint16_t di; uint32_t edi; };
-    union { uint16_t bp; uint32_t ebp; };
-    union { uint16_t sp; uint32_t esp; };
+    union RECOMP_CPU_LE_ORDER { uint16_t si; uint32_t esi; };
+    union RECOMP_CPU_LE_ORDER { uint16_t di; uint32_t edi; };
+    union RECOMP_CPU_LE_ORDER { uint16_t bp; uint32_t ebp; };
+    union RECOMP_CPU_LE_ORDER { uint16_t sp; uint32_t esp; };
 
     /* Segment registers */
     uint16_t cs;

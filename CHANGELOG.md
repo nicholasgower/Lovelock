@@ -8,6 +8,30 @@ new crash-debugging helpers.
 
 ### Added
 
+- **Wii U / Aroma homebrew port (`docs/WIIU.md`):** added a native Wii U
+  target built with devkitPro (devkitPPC + wut + `wiiu-sdl2`) and a
+  one-command Aroma pipeline (`scripts/build_wiiu.ps1` /
+  `scripts/build_wiiu.sh`) that lifts as needed, stages user-supplied
+  SimEarth files under gitignored `work/wiiu/content`, builds
+  `Lovelock.rpx` + `Lovelock.wuhb` (embedded game content, generated
+  icon/TV/GamePad splash art), validates artifacts with
+  `tools/check_wiiu_build.py` and packages the Aroma SD layout
+  (`wiiu/apps/Lovelock/Lovelock.wuhb`) plus `Lovelock-WiiU-Aroma.zip`.
+  Runtime adaptations: big-endian-safe x86 register unions
+  (`scalar_storage_order`) and little-endian BMP headers, cooperative
+  tick/watchdog pumping instead of pthreads, WUT time base, no signal/tee
+  crash guard or native host file dialog on Wii U, `/vol/content` game
+  mount with writable `sd:/wiiu/apps/lovelock` data directory, aspect-fit
+  1280x720 TV/GamePad presentation, and GamePad input mapping where the
+  touchscreen is an absolute left-button mouse (tap and drag), right stick
+  moves a host-drawn pointer, ZR/ZL are left/right mouse buttons, face
+  buttons/D-pad emit guest keys, Plus toggles the settings overlay and Minus
+  opens the Wii U software keyboard.  Cemu 2.6 bring-up (temporary virtual
+  desktop, harness untracked) verified boot/rendering, touch menus and
+  press-drag-release, New Planet copy-protection Continue, and Plus overlay
+  open/close; physical hardware, right-stick/ZR/ZL/SWKBD/audio remain
+  unverified.
+
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
   `tools/debug_run.py` (isolated `work/debug/<name>/run` repro runner with

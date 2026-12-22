@@ -41,11 +41,16 @@
 #include <SDL.h>
 #include <SDL_syswm.h>
 #endif
+#ifdef __WIIU__
+#include <whb/sdcard.h>
+#endif
 
 void platform_sleep_ms(unsigned ms)
 {
 #ifdef _WIN32
     Sleep((DWORD)ms);
+#elif defined(__WIIU__)
+    SDL_Delay((Uint32)ms);
 #else
     usleep(ms * 1000u);
 #endif
@@ -409,6 +414,10 @@ static int host_self_exe_path(char *out, size_t outsz)
     DWORD n = GetModuleFileNameA(NULL, out, (DWORD)outsz);
     if (n == 0 || n >= (DWORD)outsz) return -1;
     return 0;
+#elif defined(__WIIU__)
+    /* Wii U title relaunch uses the ProcUI/title launch path, not exec. */
+    (void)out;
+    return -1;
 #else
     ssize_t n = readlink("/proc/self/exe", out, outsz - 1);
     if (n > 0) {
@@ -427,6 +436,12 @@ static int host_self_exe_path(char *out, size_t outsz)
 static int host_restart_spawn(char *err, size_t errsz)
 {
     if (err && errsz) err[0] = '\0';
+#ifdef __WIIU__
+    /* A WUHB/RPX cannot exec a replacement image; return to the Wii U menu
+     * (or leave SDL's ProcUI SDL_QUIT path) instead. */
+    if (err && errsz) snprintf(err, errsz, "restart is not supported on Wii U");
+    return -1;
+#endif
     if (!g_restart_argv || g_restart_argc <= 0 || !g_restart_argv[0]) {
         if (err && errsz) snprintf(err, errsz, "missing original argv");
         return -1;
@@ -453,6 +468,8 @@ static int host_restart_spawn(char *err, size_t errsz)
         return -1;
     }
     return 0;
+#elif defined(__WIIU__)
+    return -1;
 #else
     pid_t pid = fork();
     if (pid < 0) {
@@ -521,6 +538,14 @@ static int host_make_abs(const char *path, char *out, size_t outsz)
 #ifdef _WIN32
     return _fullpath(out, path, outsz) ? 0 : -1;
 #else
+#ifdef __WIIU__
+    /* Accept both POSIX mounts (/vol/...) and Cafe filesystem prefixes
+     * (fs:/vol/...) as absolute Wii U paths. */
+    if (path[0] == '/' || (path[0] && path[1] && path[2] == ':')) {
+        if (snprintf(out, outsz, "%s", path) >= (int)outsz) return -1;
+        return 0;
+    }
+#endif
     if (path[0] == '/') {
         if (snprintf(out, outsz, "%s", path) >= (int)outsz) return -1;
         return 0;
@@ -546,6 +571,8 @@ static void host_default_prefs_path(char *out, size_t outsz)
         snprintf(out, outsz, "%s\\.config\\lovelock\\host.ini", base);
         return;
     }
+#elif defined(__WIIU__)
+    snprintf(out, outsz, "/vol/external01/wiiu/apps/lovelock/host.ini");
 #else
     const char *xdg = getenv("XDG_CONFIG_HOME");
     if (xdg && *xdg) {
@@ -603,18 +630,48 @@ static int host_mkdir_p(const char *path)
         tmp[i] = '\0';
 #ifdef _WIN32
         int rc = _mkdir(tmp);
-#else
-        int rc = mkdir(tmp, 0777);
-#endif
         tmp[i] = save;
         if (rc != 0 && errno != EEXIST) return -1;
+#elif defined(__WIIU__)
+        /* Wii U's newlib can report EIO/ENOENT for mkdir() on an existing
+         * parent mount (/vol, /vol/external01, ...); the caller's write probe
+         * decides whether the target is actually usable. */
+        (void)mkdir(tmp, 0777);
+        tmp[i] = save;
+#else
+        int rc = mkdir(tmp, 0777);
+        tmp[i] = save;
+        if (rc != 0 && errno != EEXIST) return -1;
+#endif
     }
 #ifdef _WIN32
     int rc = _mkdir(tmp);
+    return (rc == 0 || errno == EEXIST) ? 0 : -1;
+#elif defined(__WIIU__)
+    (void)mkdir(tmp, 0777);
+    return 0;
 #else
     int rc = mkdir(tmp, 0777);
-#endif
     return (rc == 0 || errno == EEXIST) ? 0 : -1;
+#endif
+}
+
+/* Check that a directory exists (creating it) and accepts a small probe
+ * file.  Used by the Wii U default data-root probe. */
+static int host_dir_writable(const char *path)
+{
+    if (!path || !*path) return 0;
+    if (host_mkdir_p(path) != 0) return 0;
+    char probe[1200];
+    if (snprintf(probe, sizeof probe, "%s/.lovelock_write_test", path) >=
+        (int)sizeof probe)
+        return 0;
+    FILE *f = fopen(probe, "wb");
+    if (!f) return 0;
+    fputc('x', f);
+    fclose(f);
+    remove(probe);
+    return 1;
 }
 
 static char g_host_log_path[1200];
@@ -905,6 +962,9 @@ static int g_watchdog_secs = 0;   /* 0 = run until window close (unless env set)
 static unsigned long g_wall_start;
 static int g_snap_ms;
 static int g_snap_no;
+static int g_ui_w = 640, g_ui_h = 350;
+static void tick_pump_once(void);
+static void wiiu_watchdog_poll(void);
 
 #if defined(_WIN32) || defined(SIMEARTH_USE_SDL2)
 #define SIMEARTH_HAS_REAL_INPUT 1
@@ -926,10 +986,12 @@ static int g_ui_mouse_head, g_ui_mouse_tail;
 
 static void ui_mouse_raw(int mx, int my, int button, int down)
 {
+    int maxx = g_ui_w > 0 ? g_ui_w - 1 : 639;
+    int maxy = g_ui_h > 0 ? g_ui_h - 1 : 349;
     if (mx < 0) mx = 0;
-    if (mx > 639) mx = 639;
+    if (mx > maxx) mx = maxx;
     if (my < 0) my = 0;
-    if (my > 349) my = 349;
+    if (my > maxy) my = maxy;
     g_real_mouse_x = mx;
     g_real_mouse_y = my;
     g_real_mouse_seen = 1;
@@ -996,7 +1058,6 @@ static void ui_mouse_release_all(void)
 
 static int g_ui_active;
 static uint8_t g_ui_rgb[1024 * 1024 * 3];
-static int g_ui_w = 640, g_ui_h = 350;
 
 /* The interactive window follows the active video mode's native resolution:
  * default auto is the historic 2x integer scale when it fits the desktop work
@@ -1019,6 +1080,392 @@ static int g_sdl_alt_down;
 static int g_sdl_alt_pending, g_sdl_alt_forwarded;
 static uint32_t g_sdl_alt_id;
 static uint16_t g_sdl_alt_ax;
+
+/* Forward declarations for helpers defined later in the input section. */
+static HostUi g_host_ui;
+static void ui_guest_key_make_id(uint32_t id, uint16_t ax);
+static void ui_guest_key_break_id(uint32_t id);
+
+#ifdef __WIIU__
+/* ---- Wii U GamePad input / presentation --------------------------------
+ * The Wii U SDL2 port emits GamePad buttons/axes as SDL joystick events and
+ * the GamePad touchscreen as SDL finger events (normalized 0..1 over the
+ * 1280x720 touch surface; SDL only delivers them while the GamePad joystick
+ * is open).  We keep the guest's 640x350-era mouse/keyboard model untouched
+ * and translate:
+ *   touchscreen          -> absolute pointer + left mouse button (drag works)
+ *   right stick          -> relative pointer movement (drawn host cursor)
+ *   ZR / ZL              -> left / right mouse button
+ *   A/B/X/Y              -> Enter/Escape/Space/Backspace
+ *   D-pad                -> arrow keys
+ *   L / R                -> F1 (guest Help) / Tab
+ *   Plus                 -> host F9 settings/quit overlay
+ *   Minus                -> Wii U software keyboard (text input)
+ * A physical USB keyboard/mouse still works through the generic SDL path. */
+#define WIIU_WINDOW_W 1280
+#define WIIU_WINDOW_H 720
+#define WIIU_PAD_A 0
+#define WIIU_PAD_B 1
+#define WIIU_PAD_X 2
+#define WIIU_PAD_Y 3
+#define WIIU_PAD_L 6
+#define WIIU_PAD_R 7
+#define WIIU_PAD_ZL 8
+#define WIIU_PAD_ZR 9
+#define WIIU_PAD_PLUS 10
+#define WIIU_PAD_MINUS 11
+#define WIIU_PAD_LEFT 12
+#define WIIU_PAD_UP 13
+#define WIIU_PAD_RIGHT 14
+#define WIIU_PAD_DOWN 15
+
+static SDL_Joystick *g_wiiu_joy;
+static SDL_JoystickID g_wiiu_joy_instance = -1;
+static int g_wiiu_btn[32];
+static int g_wiiu_touch_down;
+static float g_wiiu_stick_fx = 320.0f, g_wiiu_stick_fy = 175.0f;
+static int g_wiiu_pointer_x = 320, g_wiiu_pointer_y = 175;
+static int g_wiiu_pointer_seen;
+static int g_wiiu_prev_left, g_wiiu_prev_right;
+static int g_wiiu_route_host;
+static int g_wiiu_swkbd_open;
+static int g_wiiu_dst_x, g_wiiu_dst_y, g_wiiu_dst_w, g_wiiu_dst_h;
+
+static void wiiu_fit_rect(int ow, int oh, int vw, int vh,
+                          int *dx, int *dy, int *dw, int *dh)
+{
+    if (ow <= 0) ow = WIIU_WINDOW_W;
+    if (oh <= 0) oh = WIIU_WINDOW_H;
+    if (vw <= 0) vw = 640;
+    if (vh <= 0) vh = 350;
+    int w, h;
+    if ((long long)vw * oh <= (long long)vh * ow) {
+        /* guest frame is narrower than output: height-limited */
+        h = oh;
+        w = (int)(((long long)vw * oh) / vh);
+    } else {
+        w = ow;
+        h = (int)(((long long)vh * ow) / vw);
+    }
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    *dw = w; *dh = h;
+    *dx = (ow - w) / 2;
+    *dy = (oh - h) / 2;
+}
+
+static void wiiu_pointer_clamp(void)
+{
+    float maxx = (float)(g_ui_w > 0 ? g_ui_w - 1 : 639);
+    float maxy = (float)(g_ui_h > 0 ? g_ui_h - 1 : 349);
+    if (g_wiiu_stick_fx < 0.0f) g_wiiu_stick_fx = 0.0f;
+    if (g_wiiu_stick_fx > maxx) g_wiiu_stick_fx = maxx;
+    if (g_wiiu_stick_fy < 0.0f) g_wiiu_stick_fy = 0.0f;
+    if (g_wiiu_stick_fy > maxy) g_wiiu_stick_fy = maxy;
+}
+
+static void wiiu_pointer_sync(void)
+{
+    if (!g_ui_active) return;
+    wiiu_pointer_clamp();
+    int gx = (int)(g_wiiu_stick_fx + 0.5f);
+    int gy = (int)(g_wiiu_stick_fy + 0.5f);
+    int want_left = (g_wiiu_touch_down || g_wiiu_btn[WIIU_PAD_ZR]) ? 1 : 0;
+    int want_right = g_wiiu_btn[WIIU_PAD_ZL] ? 1 : 0;
+    if (want_left || want_right) g_wiiu_pointer_seen = 1;
+    g_wiiu_pointer_x = gx;
+    g_wiiu_pointer_y = gy;
+    int host = host_ui_is_open(&g_host_ui) ? 1 : 0;
+    if (host != g_wiiu_route_host) {
+        /* Opening the overlay already released guest input in
+         * ui_host_ui_opened(); reset edge tracking for the new consumer. */
+        g_wiiu_route_host = host;
+        g_wiiu_prev_left = 0;
+        g_wiiu_prev_right = 0;
+    }
+    if (host) {
+        host_ui_mouse_move(&g_host_ui, gx, gy);
+        if (want_left != g_wiiu_prev_left)
+            host_ui_mouse_button(&g_host_ui, gx, gy, 0, want_left);
+        if (want_right != g_wiiu_prev_right)
+            host_ui_mouse_button(&g_host_ui, gx, gy, 1, want_right);
+    } else if (g_wiiu_pointer_seen) {
+        ui_mouse_raw(gx, gy, -1, 0);
+        if (want_left != g_wiiu_prev_left)
+            ui_mouse_raw(gx, gy, 0, want_left);
+        if (want_right != g_wiiu_prev_right)
+            ui_mouse_raw(gx, gy, 1, want_right);
+    }
+    g_wiiu_prev_left = want_left;
+    g_wiiu_prev_right = want_right;
+}
+
+static int wiiu_touch_to_guest(float nx, float ny, int *gx, int *gy)
+{
+    int ww = WIIU_WINDOW_W, wh = WIIU_WINDOW_H;
+    if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
+    if (ww <= 0) ww = WIIU_WINDOW_W;
+    if (wh <= 0) wh = WIIU_WINDOW_H;
+    float wx = nx * (float)ww;
+    float wy = ny * (float)wh;
+    int dx = g_wiiu_dst_x, dy = g_wiiu_dst_y;
+    int dw = g_wiiu_dst_w, dh = g_wiiu_dst_h;
+    if (dw <= 0 || dh <= 0) {
+        /* Before the first present, fit against the current frame size. */
+        wiiu_fit_rect(ww, wh, g_ui_w, g_ui_h, &dx, &dy, &dw, &dh);
+    }
+    float fx = (wx - (float)dx) * (float)g_ui_w / (float)dw;
+    float fy = (wy - (float)dy) * (float)g_ui_h / (float)dh;
+    if (fx < 0.0f) fx = 0.0f;
+    if (fx > (float)(g_ui_w > 0 ? g_ui_w - 1 : 639))
+        fx = (float)(g_ui_w > 0 ? g_ui_w - 1 : 639);
+    if (fy < 0.0f) fy = 0.0f;
+    if (fy > (float)(g_ui_h > 0 ? g_ui_h - 1 : 349))
+        fy = (float)(g_ui_h > 0 ? g_ui_h - 1 : 349);
+    *gx = (int)(fx + 0.5f);
+    *gy = (int)(fy + 0.5f);
+    return 1;
+}
+
+static void wiiu_draw_pointer(uint8_t *rgb, int w, int h)
+{
+    if (!rgb || !g_wiiu_pointer_seen || w <= 0 || h <= 0) return;
+    /* Classic 11x16 arrow pointer: black outline, white interior. */
+    static const char *const arrow[16] = {
+        "X..........",
+        "XX.........",
+        "XWX........",
+        "XWWX.......",
+        "XWWWX......",
+        "XWWWWX.....",
+        "XWWWWWX....",
+        "XWWWWWWX...",
+        "XWWWWWWWX..",
+        "XWWWWWWWWX.",
+        "XWWWWWXXXXX",
+        "XWWXWWX....",
+        "XWX.XWWX...",
+        "XX..XWWX...",
+        "X....XWWX..",
+        ".....XXX...",
+    };
+    int px = g_wiiu_pointer_x, py = g_wiiu_pointer_y;
+    for (int row = 0; row < 16; row++) {
+        for (int col = 0; col < 11; col++) {
+            char c = arrow[row][col];
+            if (c == '.') continue;
+            int x = px + col, y = py + row;
+            if (x < 0 || x >= w || y < 0 || y >= h) continue;
+            uint8_t *p = &rgb[((size_t)y * (size_t)w + (size_t)x) * 3];
+            uint8_t v = (c == 'W') ? 0xFF : 0x00;
+            p[0] = v; p[1] = v; p[2] = v;
+        }
+    }
+}
+
+static uint8_t wiiu_scan_for_ascii(uint8_t c)
+{
+    static const uint8_t scan_az[26] = {
+        0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,
+        0x32,0x31,0x18,0x19,0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,
+        0x15,0x2C
+    };
+    if (c >= 'a' && c <= 'z') return scan_az[c - 'a'];
+    if (c >= 'A' && c <= 'Z') return scan_az[c - 'A'];
+    if (c >= '0' && c <= '9')
+        return c == '0' ? 0x0B : (uint8_t)(0x02 + (c - '1'));
+    switch (c) {
+        case ' ': return 0x39;
+        case '\r': case '\n': return 0x1C;
+        case '\t': return 0x0F;
+        case '\b': return 0x0E;
+        case '!': return 0x02; case '@': return 0x03; case '#': return 0x04;
+        case '$': return 0x05; case '%': return 0x06; case '^': return 0x07;
+        case '&': return 0x08; case '*': return 0x09; case '(': return 0x0A;
+        case ')': return 0x0B;
+        case '-': case '_': return 0x0C;
+        case '=': case '+': return 0x0D;
+        case '[': case '{': return 0x1A;
+        case ']': case '}': return 0x1B;
+        case ';': case ':': return 0x27;
+        case '\'': case '"': return 0x28;
+        case '`': case '~': return 0x29;
+        case '\\': case '|': return 0x2B;
+        case ',': case '<': return 0x33;
+        case '.': case '>': return 0x34;
+        case '/': case '?': return 0x35;
+        default: return 0x39; /* best-effort scan for CP437 symbols */
+    }
+}
+
+/* Turn a UTF-8 string from the Wii U software keyboard into guest INT 09h
+ * make/break pairs (or feed the host overlay text editor when it is open). */
+static void wiiu_inject_text(const char *text)
+{
+    if (!text) return;
+    int host = host_ui_is_open(&g_host_ui) ? 1 : 0;
+    const unsigned char *p = (const unsigned char *)text;
+    unsigned seq = 0;
+    while (*p) {
+        uint32_t cp = 0;
+        unsigned char c = *p++;
+        if (c < 0x80) cp = c;
+        else if ((c & 0xE0) == 0xC0 && (p[0] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c & 0x1F) << 6) | (uint32_t)(p[0] & 0x3F);
+            p += 1;
+        } else if ((c & 0xF0) == 0xE0 && (p[0] & 0xC0) == 0x80 &&
+                   (p[1] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c & 0x0F) << 12) |
+                 ((uint32_t)(p[0] & 0x3F) << 6) | (uint32_t)(p[1] & 0x3F);
+            p += 2;
+        } else if ((c & 0xF8) == 0xF0 && (p[0] & 0xC0) == 0x80 &&
+                   (p[1] & 0xC0) == 0x80 && (p[2] & 0xC0) == 0x80) {
+            cp = ((uint32_t)(c & 0x07) << 18) |
+                 ((uint32_t)(p[0] & 0x3F) << 12) |
+                 ((uint32_t)(p[1] & 0x3F) << 6) | (uint32_t)(p[2] & 0x3F);
+            p += 3;
+        } else {
+            continue;
+        }
+        if (cp == '\r' || cp == '\n') cp = '\r';
+        if (host) {
+            host_ui_char_event(&g_host_ui, cp);
+        } else {
+            uint8_t ascii = keymap_unicode_to_dos(cp);
+            if (!ascii) continue;
+            uint8_t scan = wiiu_scan_for_ascii(ascii);
+            uint32_t id = 0x40000u | ((seq++ & 0xFFu) << 16) |
+                          ((uint32_t)scan << 8) | ascii;
+            ui_guest_key_make_id(id, (uint16_t)(((unsigned)scan << 8) | ascii));
+            ui_guest_key_break_id(id);
+        }
+    }
+}
+
+static void wiiu_swkbd_toggle(void)
+{
+    if (g_wiiu_swkbd_open) return;
+    g_wiiu_swkbd_open = 1;
+    if (trace_enabled()) trace_log("[WIIU] open software keyboard\n");
+    SDL_StartTextInput();
+}
+
+static uint16_t wiiu_pad_guest_ax(int b)
+{
+    switch (b) {
+        case WIIU_PAD_A: return 0x1C0D;
+        case WIIU_PAD_B: return 0x011B;
+        case WIIU_PAD_X: return 0x3920;
+        case WIIU_PAD_Y: return 0x0E08;
+        case WIIU_PAD_L: return 0x3B00;          /* F1 */
+        case WIIU_PAD_R: return 0x0F00;          /* Tab */
+        case WIIU_PAD_LEFT: return 0x4B00;
+        case WIIU_PAD_UP: return 0x4800;
+        case WIIU_PAD_RIGHT: return 0x4D00;
+        case WIIU_PAD_DOWN: return 0x5000;
+        default: return 0;
+    }
+}
+
+static HostUiKey wiiu_pad_host_key(int b)
+{
+    switch (b) {
+        case WIIU_PAD_A: return HOST_UI_KEY_ENTER;
+        case WIIU_PAD_B: return HOST_UI_KEY_ESCAPE;
+        case WIIU_PAD_X: return HOST_UI_KEY_SPACE;
+        case WIIU_PAD_Y: return HOST_UI_KEY_BACKSPACE;
+        case WIIU_PAD_L: return HOST_UI_KEY_HOME;
+        case WIIU_PAD_R: return HOST_UI_KEY_END;
+        case WIIU_PAD_LEFT: return HOST_UI_KEY_LEFT;
+        case WIIU_PAD_UP: return HOST_UI_KEY_UP;
+        case WIIU_PAD_RIGHT: return HOST_UI_KEY_RIGHT;
+        case WIIU_PAD_DOWN: return HOST_UI_KEY_DOWN;
+        default: return HOST_UI_KEY_NONE;
+    }
+}
+
+static void wiiu_gamepad_button(int b, int down)
+{
+    if (b < 0 || b >= 32) return;
+    int was = g_wiiu_btn[b] != 0;
+    if (was == (down != 0)) return;
+    g_wiiu_btn[b] = down ? 1 : 0;
+    if (trace_enabled())
+        trace_log("[WIIU] pad button %d %s\n", b, down ? "down" : "up");
+    /* ZL/ZR are mouse buttons. */
+    if (b == WIIU_PAD_ZL || b == WIIU_PAD_ZR) {
+        wiiu_pointer_sync();
+        return;
+    }
+    if (b == WIIU_PAD_PLUS) {
+        if (down) host_ui_key_event(&g_host_ui, HOST_UI_KEY_F9);
+        return;
+    }
+    if (b == WIIU_PAD_MINUS) {
+        if (down) wiiu_swkbd_toggle();
+        return;
+    }
+    if (host_ui_is_open(&g_host_ui)) {
+        if (!down) return;
+        HostUiKey hk = wiiu_pad_host_key(b);
+        if (hk != HOST_UI_KEY_NONE) host_ui_key_event(&g_host_ui, hk);
+        return;
+    }
+    uint16_t ax = wiiu_pad_guest_ax(b);
+    if (!ax) return;
+    uint32_t id = 0x30000u | (uint32_t)b;
+    if (down) ui_guest_key_make_id(id, ax);
+    else ui_guest_key_break_id(id);
+}
+
+static void wiiu_joystick_open(int device_index)
+{
+    if (g_wiiu_joy) return;
+    g_wiiu_joy = SDL_JoystickOpen(device_index);
+    if (!g_wiiu_joy) {
+        if (trace_enabled())
+            trace_log("[WIIU] joystick open %d failed: %s\n", device_index,
+                      SDL_GetError());
+        return;
+    }
+    g_wiiu_joy_instance = SDL_JoystickInstanceID(g_wiiu_joy);
+    const char *name = SDL_JoystickName(g_wiiu_joy);
+    if (trace_enabled())
+        trace_log("[WIIU] joystick %d opened: %s (instance %d)\n",
+                  device_index, name ? name : "?", (int)g_wiiu_joy_instance);
+    memset(g_wiiu_btn, 0, sizeof g_wiiu_btn);
+}
+
+static void wiiu_joystick_close_instance(SDL_JoystickID inst)
+{
+    if (g_wiiu_joy && g_wiiu_joy_instance == inst) {
+        SDL_JoystickClose(g_wiiu_joy);
+        g_wiiu_joy = NULL;
+        g_wiiu_joy_instance = -1;
+        memset(g_wiiu_btn, 0, sizeof g_wiiu_btn);
+        wiiu_pointer_sync();
+        /* If another pad is present, open it so touch events resume. */
+        int n = SDL_NumJoysticks();
+        if (n > 0) wiiu_joystick_open(0);
+    }
+}
+
+static void wiiu_pointer_stick_axis(int axis, Sint16 value)
+{
+    if (axis != 2 && axis != 3) return;
+    float v = (float)value / 32767.0f;
+    if (v > -0.18f && v < 0.18f) v = 0.0f;
+    if (v != 0.0f) {
+        float speed = 8.0f + 8.0f * (v < 0.0f ? -v : v);
+        float delta = (v < 0.0f ? -1.0f : 1.0f) * speed *
+                      ((v < 0.0f ? -v : v) - 0.18f) / 0.82f;
+        if (axis == 2) g_wiiu_stick_fx += delta;
+        else g_wiiu_stick_fy += delta;
+        g_wiiu_pointer_seen = 1;
+        wiiu_pointer_sync();
+    }
+}
+#endif /* __WIIU__ */
 #elif defined(_WIN32)
 static HWND g_ui_hwnd;
 static int g_ui_closed;
@@ -2122,6 +2569,12 @@ static HostUiKey sdl_host_ui_key(SDL_Keycode sym)
 static void sdl_set_fullscreen(int on)
 {
     if (!g_sdl_win) return;
+#ifdef __WIIU__
+    /* Wii U output is always fullscreen on TV + GamePad; aspect-fit is
+     * applied in sdl_present() rather than via SDL fullscreen flags. */
+    (void)on;
+    return;
+#endif
     on = on ? 1 : 0;
     if (g_sdl_fullscreen == on) return;
     g_sdl_fullscreen = on;
@@ -2165,6 +2618,12 @@ static void sdl_install_blank_cursor(void)
 static void ui_cursor_overlay_mode(int overlay_open)
 {
     if (!g_sdl_win) return;
+#ifdef __WIIU__
+    /* The Wii U host draws its own arrow pointer over the frame; SDL's Wii U
+     * backend has no OS cursor. */
+    (void)overlay_open;
+    return;
+#endif
     if (overlay_open) {
         if (g_sdl_arrow_cursor) SDL_SetCursor(g_sdl_arrow_cursor);
         else SDL_ShowCursor(SDL_ENABLE);
@@ -2183,16 +2642,32 @@ void platform_ui_init(void)
      * and scaled displays do not bilinearly blur/expand EGA output. */
     SetProcessDPIAware();
 #endif
+#ifdef __WIIU__
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK |
+                 SDL_INIT_GAMECONTROLLER) != 0) {
+        fprintf(stderr, "[SDL] init failed: %s\n", SDL_GetError());
+        return;
+    }
+    SDL_JoystickEventState(SDL_ENABLE);
+    SDL_GameControllerEventState(SDL_ENABLE);
+#else
     if (SDL_Init(SDL_INIT_VIDEO) != 0) {
         fprintf(stderr, "[SDL] init failed: %s\n", SDL_GetError());
         return;
     }
+#endif
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+#ifdef __WIIU__
+    int cw = WIIU_WINDOW_W, ch = WIIU_WINDOW_H;
+    Uint32 win_flags = SDL_WINDOW_SHOWN;
+#else
     int cw, ch;
     ui_target_client_size(640, 350, &cw, &ch);
+    Uint32 win_flags = SDL_WINDOW_RESIZABLE;
+#endif
     g_sdl_win = SDL_CreateWindow("Lovelock",
                                  SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                 cw, ch, SDL_WINDOW_RESIZABLE);
+                                 cw, ch, win_flags);
     if (!g_sdl_win) {
         fprintf(stderr, "[SDL] window failed: %s\n", SDL_GetError());
         SDL_Quit();
@@ -2207,10 +2682,25 @@ void platform_ui_init(void)
         return;
     }
     SDL_SetRenderDrawColor(g_sdl_ren, 0, 0, 0, 255);
+#ifdef __WIIU__
+    g_ui_active = 1;
+    /* Open the GamePad joystick immediately so SDL starts delivering touch
+     * events; hot-plug/add events below handle late detection too. */
+    {
+        int n = SDL_NumJoysticks();
+        if (trace_enabled())
+            trace_log("[WIIU] SDL init ok, joysticks=%d window=%dx%d\n",
+                      n, WIIU_WINDOW_W, WIIU_WINDOW_H);
+        if (n > 0) wiiu_joystick_open(0);
+    }
+    /* SDL_StartTextInput is intentionally NOT called here: on Wii U it opens
+     * the system software keyboard.  Minus opens it on demand. */
+#else
     SDL_StartTextInput();
     sdl_install_blank_cursor();
     g_ui_active = 1;
     if (g_host_fullscreen_start) sdl_set_fullscreen(1);
+#endif
 }
 
 static void sdl_present(CPU *cpu)
@@ -2221,11 +2711,13 @@ static void sdl_present(CPU *cpu)
     if (g_ui_w != g_ui_video_w || g_ui_h != g_ui_video_h) {
         g_ui_video_w = g_ui_w;
         g_ui_video_h = g_ui_h;
+#ifndef __WIIU__
         if (g_sdl_win && !g_sdl_fullscreen) {
             int cw, ch;
             ui_target_client_size(g_ui_w, g_ui_h, &cw, &ch);
             SDL_SetWindowSize(g_sdl_win, cw, ch);
         }
+#endif
     }
     if (!g_sdl_tex || g_sdl_tex_w != g_ui_w || g_sdl_tex_h != g_ui_h) {
         if (g_sdl_tex) SDL_DestroyTexture(g_sdl_tex);
@@ -2238,6 +2730,12 @@ static void sdl_present(CPU *cpu)
     host_ui_set_frame_size(&g_host_ui, g_ui_w, g_ui_h);
     video_render_rgb(cpu, g_ui_rgb);
     (void)host_ui_render_rgb(&g_host_ui, g_ui_rgb, g_ui_w, g_ui_h);
+#ifdef __WIIU__
+    wiiu_pointer_clamp();
+    g_wiiu_pointer_x = (int)(g_wiiu_stick_fx + 0.5f);
+    g_wiiu_pointer_y = (int)(g_wiiu_stick_fy + 0.5f);
+    wiiu_draw_pointer(g_ui_rgb, g_ui_w, g_ui_h);
+#endif
     size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
     for (size_t i = 0; i < n; i++) {
         uint32_t r = g_ui_rgb[i * 3 + 0];
@@ -2247,6 +2745,24 @@ static void sdl_present(CPU *cpu)
     }
     SDL_UpdateTexture(g_sdl_tex, NULL, g_sdl_argb, g_ui_w * 4);
     SDL_RenderClear(g_sdl_ren);
+#ifdef __WIIU__
+    {
+        /* Keep the guest aspect ratio on both the TV (16:9 720p/1080p) and
+         * the GamePad (16:9 854x480) by pillarboxing/letterboxing inside the
+         * 1280x720 window.  Touch input uses this exact destination rect. */
+        int ww = WIIU_WINDOW_W, wh = WIIU_WINDOW_H;
+        if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
+        wiiu_fit_rect(ww, wh, g_ui_w, g_ui_h,
+                      &g_wiiu_dst_x, &g_wiiu_dst_y,
+                      &g_wiiu_dst_w, &g_wiiu_dst_h);
+        SDL_Rect dst;
+        dst.x = g_wiiu_dst_x;
+        dst.y = g_wiiu_dst_y;
+        dst.w = g_wiiu_dst_w;
+        dst.h = g_wiiu_dst_h;
+        SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, &dst);
+    }
+#else
     if (g_sdl_fullscreen) {
         int rw = 0, rh = 0;
         SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
@@ -2262,12 +2778,19 @@ static void sdl_present(CPU *cpu)
     } else {
         SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, NULL);
     }
+#endif
     SDL_RenderPresent(g_sdl_ren);
     enhancements_dispatch_video_present(cpu, g_ui_w, g_ui_h);
 }
 
 void platform_ui_poll(CPU *cpu)
 {
+#ifdef __WIIU__
+    /* Wii U builds have no pthreads: the timer tick refresh and watchdog are
+     * pumped cooperatively from the runtime's regular UI poll points. */
+    tick_pump_once();
+    wiiu_watchdog_poll();
+#endif
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -2292,6 +2815,14 @@ void platform_ui_poll(CPU *cpu)
                 }
                 break;
             case SDL_TEXTINPUT:
+#ifdef __WIIU__
+                /* Text returned by the Wii U software keyboard is a whole
+                 * string (and may contain several characters). */
+                if (g_wiiu_swkbd_open) {
+                    wiiu_inject_text(ev.text.text);
+                    break;
+                }
+#endif
                 if (host_ui_is_open(&g_host_ui)) {
                     size_t tn = strlen(ev.text.text);
                     if (tn > 0) {
@@ -2434,9 +2965,58 @@ void platform_ui_poll(CPU *cpu)
                 }
                 break;
             }
+#ifdef __WIIU__
+            case SDL_FINGERDOWN:
+            case SDL_FINGERMOTION: {
+                if (ev.tfinger.fingerId != 0) break;
+                int gx = 0, gy = 0;
+                wiiu_touch_to_guest(ev.tfinger.x, ev.tfinger.y, &gx, &gy);
+                g_wiiu_stick_fx = (float)gx;
+                g_wiiu_stick_fy = (float)gy;
+                g_wiiu_pointer_seen = 1;
+                if (ev.type == SDL_FINGERDOWN) g_wiiu_touch_down = 1;
+                wiiu_pointer_sync();
+                break;
+            }
+            case SDL_FINGERUP:
+                if (ev.tfinger.fingerId == 0) {
+                    g_wiiu_touch_down = 0;
+                    wiiu_pointer_sync();
+                }
+                break;
+            case SDL_JOYDEVICEADDED:
+                wiiu_joystick_open(ev.jdevice.which);
+                break;
+            case SDL_JOYDEVICEREMOVED:
+                wiiu_joystick_close_instance(ev.jdevice.which);
+                break;
+            case SDL_JOYBUTTONDOWN:
+            case SDL_JOYBUTTONUP:
+                if (g_wiiu_joy && ev.jbutton.which == g_wiiu_joy_instance)
+                    wiiu_gamepad_button(ev.jbutton.button,
+                                        ev.type == SDL_JOYBUTTONDOWN);
+                break;
+            case SDL_JOYAXISMOTION:
+                if (g_wiiu_joy && ev.jaxis.which == g_wiiu_joy_instance)
+                    wiiu_pointer_stick_axis(ev.jaxis.axis, ev.jaxis.value);
+                break;
+            case SDL_SYSWMEVENT:
+                if (ev.syswm.msg && ev.syswm.msg->subsystem == SDL_SYSWM_WIIU) {
+                    unsigned we = ev.syswm.msg->msg.wiiu.event;
+                    if (we == SDL_WIIU_SYSWM_SWKBD_OK_FINISH_EVENT ||
+                        we == SDL_WIIU_SYSWM_SWKBD_CANCEL_EVENT) {
+                        g_wiiu_swkbd_open = 0;
+                        SDL_StopTextInput();
+                    }
+                }
+                break;
+#endif
             default: break;
         }
     }
+#ifdef __WIIU__
+    wiiu_pointer_sync();
+#endif
     ui_pending_resolve();
     if (ui_check_host_restart() || g_restart_pending) {
         sim_terminate(0);
@@ -3366,64 +3946,28 @@ static void snap_script_poll(CPU *cpu)
     }
 }
 
-#ifdef _WIN32
-static DWORD WINAPI tick_thread(LPVOID unused)
-#else
-static void *tick_thread(void *unused)
-#endif
+static void tick_pump_once(void)
 {
-    (void)unused;
-    for (;;) {
-#ifdef _WIN32
-        if (g_done) return 0;
-#else
-        if (g_done) return NULL;
-#endif
-        if (g_cpu && g_cpu->mem) {
-            unsigned long t = vga_ticks();
-            runtime_set_bda_ticks(g_cpu, t);
-            if (g_snap_ms > 0) {
-                unsigned long el = host_elapsed_ms();
-                static unsigned long last;
-                if (el - last >= (unsigned long)g_snap_ms && !g_done) {
-                    last = el;
-                    char path[256];
-                    snprintf(path, sizeof path, "work/snap_%03d.bmp", g_snap_no++);
-                    video_snapshot(g_cpu, path);
-                }
-            }
-            snap_script_poll(g_cpu);
+    if (g_done || !g_cpu || !g_cpu->mem) return;
+    unsigned long t = vga_ticks();
+    runtime_set_bda_ticks(g_cpu, t);
+    if (g_snap_ms > 0) {
+        unsigned long el = host_elapsed_ms();
+        static unsigned long last;
+        if (el - last >= (unsigned long)g_snap_ms) {
+            last = el;
+            char path[256];
+            snprintf(path, sizeof path, "work/snap_%03d.bmp", g_snap_no++);
+            video_snapshot(g_cpu, path);
         }
-        platform_sleep_ms(25);
     }
+    snap_script_poll(g_cpu);
 }
 
-#ifdef _WIN32
-static DWORD WINAPI watchdog_thread(LPVOID arg)
-#else
-static void *watchdog_thread(void *arg)
-#endif
+static void watchdog_fire(void)
 {
-    (void)arg;
-    int secs = g_watchdog_secs;
-#ifdef _WIN32
-    if (secs <= 0) {
-        while (!g_done) platform_sleep_ms(50);
-        return 0;
-    }
-#else
-    if (secs <= 0) {
-        while (!g_done) platform_sleep_ms(50);
-        return NULL;
-    }
-#endif
-    platform_sleep_ms((unsigned)secs * 1000u);
-#ifdef _WIN32
-    if (g_done) return 0;
-#else
-    if (g_done) return NULL;
-#endif
-    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting\n", secs);
+    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting\n",
+            g_watchdog_secs);
     if (g_cpu) {
         video_snapshot(g_cpu, "work/timeout.bmp");
         runtime_report(g_cpu);
@@ -3440,6 +3984,49 @@ static void *watchdog_thread(void *arg)
     crash_report_sync_console();
     sim_substitute_resources_cleanup();
     platform_exit_process(3);
+}
+
+#ifdef __WIIU__
+static void wiiu_watchdog_poll(void)
+{
+    if (g_done || g_watchdog_secs <= 0 || !g_cpu || g_cpu->halted) return;
+    if (host_ms() - g_wall_start >= (unsigned long)g_watchdog_secs * 1000ul)
+        watchdog_fire();
+}
+#endif
+
+#ifdef _WIN32
+static DWORD WINAPI tick_thread(LPVOID unused)
+#else
+static void *tick_thread(void *unused)
+#endif
+{
+    (void)unused;
+    for (;;) {
+#ifdef _WIN32
+        if (g_done) return 0;
+#else
+        if (g_done) return NULL;
+#endif
+        tick_pump_once();
+        platform_sleep_ms(25);
+    }
+}
+
+#ifdef _WIN32
+static DWORD WINAPI watchdog_thread(LPVOID arg)
+#else
+static void *watchdog_thread(void *arg)
+#endif
+{
+    (void)arg;
+    int secs = g_watchdog_secs;
+    if (secs <= 0) {
+        while (!g_done) platform_sleep_ms(50);
+    } else {
+        platform_sleep_ms((unsigned)secs * 1000u);
+        if (!g_done) watchdog_fire();
+    }
 #ifdef _WIN32
     return 0;
 #else
@@ -3449,6 +4036,11 @@ static void *watchdog_thread(void *arg)
 
 int main(int argc, char **argv)
 {
+#ifdef __WIIU__
+    /* The SD card is the only writable storage available to a WUHB homebrew
+     * app; mount it before any path probing. */
+    (void)WHBMountSdCard();
+#endif
     g_restart_argc = argc;
     g_restart_argv = argv;
     if (host_getcwd_buf(g_restart_cwd, sizeof g_restart_cwd) != 0)
@@ -3508,6 +4100,32 @@ int main(int argc, char **argv)
     char data_dir[1024];
     data_dir[0] = '\0';
     int data_dir_set = 0;
+#ifdef __WIIU__
+    /* Minimal Wii U layout: keep saves/prefs/work on the SD card (or the
+     * title's persistent save mount when no SD card is present).  A WUHB's
+     * /vol/content is read-only, so the process cwd must move to writable
+     * storage before boot; an explicit --data-dir/RECOMPLAUNCHER_DATA still
+     * wins. */
+    {
+        const char *env_data_wiiu = getenv("RECOMPLAUNCHER_DATA");
+        if (!env_data_wiiu || !*env_data_wiiu)
+            env_data_wiiu = getenv("LOVELOCK_DATA");
+        if (!env_data_wiiu || !*env_data_wiiu) {
+            static const char *const cands[] = {
+                "/vol/external01/wiiu/apps/lovelock",
+                "/vol/save",
+                "work/data",
+            };
+            for (size_t ci = 0; ci < sizeof cands / sizeof cands[0]; ci++) {
+                if (host_dir_writable(cands[ci])) {
+                    snprintf(data_dir, sizeof data_dir, "%s", cands[ci]);
+                    data_dir_set = 1;
+                    break;
+                }
+            }
+        }
+    }
+#endif
     if (cli.data_dir_set) {
         if (!cli.data_dir[0]) {
             fprintf(stderr, "--data-dir requires a directory argument\n");
@@ -3756,7 +4374,21 @@ int main(int argc, char **argv)
             game_dir = prefs.game_dir;
             game_dir_src = HOST_UI_SRC_PREFS;
         } else {
-#ifdef _WIN32
+#ifdef __WIIU__
+            /* WUHB content is mounted at /vol/content.  If this is a loose
+             * RPX launched from the SD card, fall back to the same app folder
+             * where writes (saves) are stored. */
+            game_dir = "/vol/content";
+            {
+                char probe[1200];
+                if (host_find_file_ci("/vol/content", "SIMEARTH.EXE",
+                                      probe, sizeof probe) != 0 &&
+                    host_find_file_ci("/vol/external01/wiiu/apps/lovelock",
+                                      "SIMEARTH.EXE", probe,
+                                      sizeof probe) == 0)
+                    game_dir = "/vol/external01/wiiu/apps/lovelock";
+            }
+#elif defined(_WIN32)
             game_dir = "C:\\Users\\steph\\Documents\\emulators\\emulators\\DOS\\roms\\SimEarth";
 #else
             game_dir = ".";
@@ -4018,6 +4650,10 @@ int main(int argc, char **argv)
         fprintf(stderr, "cannot enter data directory '%s'\n", data_dir);
         return 2;
     }
+#ifdef __WIIU__
+    host_log_line("Lovelock %s Wii U boot: data_dir=%s game_dir=%s\n",
+                  SIMEARTH_VERSION, data_dir_set ? data_dir : "(cwd)", game_dir);
+#endif
     const char *wd = getenv("SIMEARTH_WATCHDOG");
     if (wd) g_watchdog_secs = atoi(wd);
     const char *sm = getenv("SIMEARTH_SNAP_MS");
@@ -4139,6 +4775,9 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
     CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
+#elif defined(__WIIU__)
+    /* No pthreads on Wii U: tick_pump_once() and wiiu_watchdog_poll() run
+     * cooperatively from platform_ui_poll() on the main thread. */
 #else
     pthread_t th_tick, th_watch;
     pthread_create(&th_tick, NULL, tick_thread, NULL);

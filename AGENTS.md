@@ -531,6 +531,23 @@ the official release is on `nicholasgower/Lovelock`.
   RecompLauncher schema.  Physical
   identities of coarse layers, chunks 25/47, header opaque bytes, parameter
   units/flag semantics and deeper climate/biology/civ layouts remain open.
+- **Wii U / Aroma homebrew port (`docs/WIIU.md`):** native big-endian
+  PowerPC target built with devkitPro (devkitPPC + wut + `wiiu-sdl2`) via
+  `scripts/build_wiiu.ps1` / `scripts/build_wiiu.sh`; pipeline lifts if
+  needed, stages user game files under gitignored `work/wiiu/content`,
+  builds `Lovelock.rpx` + `Lovelock.wuhb` (generated icon/TV/DRC splash),
+  validates with `tools/check_wiiu_build.py` and packages
+  `out/wiiu/wiiu/apps/Lovelock/Lovelock.wuhb` + `Lovelock-WiiU-Aroma.zip`.
+  Big-endian register-union `scalar_storage_order`, LE BMP headers,
+  cooperative tick/watchdog pumping (no pthreads), WUT time base, no host
+  file dialog / signal crash guard on Wii U, `/vol/content` game mount +
+  `sd:/wiiu/apps/lovelock` writable data, 1280x720 aspect-fit TV+GamePad
+  presentation, GamePad touchscreen as absolute left-button mouse, right
+  stick pointer, ZR/ZL mouse buttons, face/D-pad keys, Plus settings
+  overlay, Minus Wii U software keyboard.  Cemu 2.6 virtual-desktop
+  bring-up verified boot/rendering, touch menus and press-drag-release,
+  New Planet copy-protection Continue and Plus overlay; physical hardware
+  and right-stick/ZR/ZL/SWKBD/audio remain unverified.
 - Docs: `docs/STATUS.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`,
   `docs/TESTING.md`, `docs/MODULES.md`, `docs/ANATOMY.md`, `docs/LIFT.md`,
   `docs/DEBUGGING.md` (dispatch-miss/stack-corruption diagnostics),

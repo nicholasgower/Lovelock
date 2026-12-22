@@ -37,7 +37,10 @@
 #include <windows.h>
 #include <commdlg.h>
 #include <direct.h>
-#else
+#elif defined(__WIIU__)
+#include <unistd.h>
+#include <sys/stat.h>
+#elif !defined(__WIIU__)
 #include <unistd.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -424,7 +427,7 @@ static FileDialogResult win_native_provider(void *user,
     }
     return FILE_DIALOG_RESULT_CHOSEN;
 }
-#else
+#elif !defined(__WIIU__)
 /* ---- Linux/Unix: zenity or kdialog subprocess fallback ------------------ */
 
 static int fd_find_tool(const char *name, char *out, size_t outsz)
@@ -592,6 +595,8 @@ static FileDialogResult posix_native_provider(void *user,
     fd_set_error("zenity/kdialog failed to run");
     return FILE_DIALOG_RESULT_UNAVAILABLE;
 }
+#else
+/* Wii U: no host file dialog; let the guest's own Save/Load picker run. */
 #endif
 
 static FileDialogResult fd_call_provider(const FileDialogRequest *req,
@@ -606,6 +611,11 @@ static FileDialogResult fd_call_provider(const FileDialogRequest *req,
     } else {
 #ifdef _WIN32
         r = win_native_provider(NULL, req, out, outsz);
+#elif defined(__WIIU__)
+        (void)out;
+        (void)outsz;
+        fd_set_error("host file dialog is unavailable on Wii U; using guest picker");
+        r = FILE_DIALOG_RESULT_UNAVAILABLE;
 #else
         r = posix_native_provider(NULL, req, out, outsz);
 #endif

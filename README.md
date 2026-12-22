@@ -108,6 +108,7 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 | Toolbox | pcrecomp checkout (`PCRECOMP_HOME` or `C:\Users\steph\Documents\pcrecomp`; clone https://github.com/sp00nznet/pcrecomp) |
 | Python for tools | `py -3.14` on Windows (capstone 5.0.7, unicorn 2.1.4; Python 3.10+ on Linux) |
 | Compiler | MSVC (`scripts\build.ps1` or CMake), gcc/clang + SDL2 for Unix-like hosts |
+| Wii U / Aroma | devkitPro `wiiu-dev` + `wiiu-sdl2` (devkitPPC/wut/SDL2) with MSYS2 CMake/Ninja; one-command pipeline `scripts\build_wiiu.ps1`; see [docs/WIIU.md](docs/WIIU.md) |
 
 ## Build and run
 
@@ -188,6 +189,31 @@ python3 tools/linux_window_smoke.py --exe build/wsl-sdl/Lovelock \
 .\build\Lovelock.exe --game-dir "C:\...\SimEarth" --enhance mute-focus
 # env/prefs equivalents: SIMEARTH_ENHANCE=guest-trace or host.ini `enhance = ...`
 ```
+
+### Wii U / Aroma homebrew
+
+Lovelock also cross-compiles as a native Wii U homebrew bundle (`.wuhb`)
+for the Aroma environment.  With devkitPro (`wiiu-dev`, `wiiu-sdl2`), MSYS2
+CMake/Ninja, Python lifting dependencies and your own SimEarth DOS files:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\build_wiiu.ps1 `
+  -GameDir "C:\path\to\SimEarth"
+# outputs: build/wiiu/Lovelock.rpx, build/wiiu/Lovelock.wuhb,
+#          out/wiiu/Lovelock-WiiU-Aroma.zip
+#          (Aroma SD layout: wiiu/apps/Lovelock/Lovelock.wuhb)
+```
+
+The pipeline lifts if needed, stages the user's game files under
+`work/wiiu/content` (gitignored; embedded read-only at `/vol/content`),
+cross-builds with devkitPPC/wut/SDL2, validates the RPX/WUHB/Aroma-zip with
+`tools/check_wiiu_build.py`, and writes writable saves/prefs/logs to
+`sd:/wiiu/apps/lovelock/`.  GamePad touchscreen input acts as an absolute
+mouse (tap/click and drag); the right stick moves the pointer, ZR/ZL are
+left/right mouse buttons, A/B/X/Y and the D-pad provide keyboard input,
+Plus opens the settings overlay and Minus opens the Wii U software keyboard.
+Full controls, layout, implementation notes and current Cemu/physical
+hardware status are in [docs/WIIU.md](docs/WIIU.md).
 
 `PCRECOMP_HOME` (or `PCRECOMP`) overrides the pcrecomp location for the lift
 driver.  The executable boots the lifted program from the MZ entry into an

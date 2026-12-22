@@ -540,13 +540,18 @@ int video_write_bmp(const char *path, const uint8_t *pixels_rgb, int w, int h)
     FILE *f = fopen(path, "wb");
     if (!f) return -1;
     uint8_t hdr[54];
+    uint32_t w32 = (uint32_t)w;
+    uint32_t h32 = (uint32_t)h;
     memset(hdr, 0, sizeof hdr);
     hdr[0] = 'B'; hdr[1] = 'M';
-    memcpy(&hdr[2], &size, 4);
+    /* BMP headers are little-endian regardless of host byte order. */
+    hdr[2] = (uint8_t)(size & 0xFF); hdr[3] = (uint8_t)((size >> 8) & 0xFF);
+    hdr[4] = (uint8_t)((size >> 16) & 0xFF); hdr[5] = (uint8_t)((size >> 24) & 0xFF);
     hdr[10] = 54; hdr[14] = 40;
-    memcpy(&hdr[18], &w, 4);
-    int32_t hh = h;
-    memcpy(&hdr[22], &hh, 4);
+    hdr[18] = (uint8_t)(w32 & 0xFF); hdr[19] = (uint8_t)((w32 >> 8) & 0xFF);
+    hdr[20] = (uint8_t)((w32 >> 16) & 0xFF); hdr[21] = (uint8_t)((w32 >> 24) & 0xFF);
+    hdr[22] = (uint8_t)(h32 & 0xFF); hdr[23] = (uint8_t)((h32 >> 8) & 0xFF);
+    hdr[24] = (uint8_t)((h32 >> 16) & 0xFF); hdr[25] = (uint8_t)((h32 >> 24) & 0xFF);
     hdr[26] = 1; hdr[28] = 24;
     fwrite(hdr, 1, sizeof hdr, f);
     uint8_t *row = (uint8_t *)malloc((size_t)w * 3 + pad);
