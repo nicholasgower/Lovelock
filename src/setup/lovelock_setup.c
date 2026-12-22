@@ -43,7 +43,7 @@
 #include "builder.h"
 
 #ifndef LOVELOCK_VERSION
-#define LOVELOCK_VERSION "0.5.0"
+#define LOVELOCK_VERSION "0.6.0"
 #endif
 
 #define PATHBUF 2048

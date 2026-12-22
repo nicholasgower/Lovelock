@@ -394,7 +394,7 @@ checks remain follow-up work.
 
 ### Release verification and packaging
 
-Version `0.5.0` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
+Version `0.6.0` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
 verification script for local checkouts with user-supplied game files:
 
 ```powershell
@@ -412,10 +412,10 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 # build portable setup/play archives for RecompLauncher (no lifted code)
 py -3.14 scripts\package_builder.py --platform all
 py -3.14 tools\builder_test.py `
-  --stage work\release_builder\Lovelock-v0.5.0-Windows-x64 `
+  --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 py -3.14 tools\builder_gui_test.py `
-  --exe work\release_builder\Lovelock-v0.5.0-Windows-x64\Lovelock.exe `
+  --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 py -3.14 tools\check_recomplauncher.py --schema work\recomplauncher.schema.json
 ```

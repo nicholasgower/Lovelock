@@ -46,8 +46,8 @@ py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\save_format.py --selftest
-py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.5.0-Windows-x64 --game-dir "<SimEarth dir>"
-py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.5.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
 py -3.14 tools\audio_test.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py

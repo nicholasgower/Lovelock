@@ -1,28 +1,39 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-22
+
+Minor release after 0.5.0: a graphical builder menu, a resizable game
+workspace, live window dragging, mouse-wheel Help scrolling, smoother cursor
+movement, a Wii U build target, and new guides for working on the game.
 
 ### Added
 
-- **Simulation reference (`docs/SIMULATION.md`):** the order of one simulation
-  step for every timescale, phase schedules, the state each stage reads and
-  writes, safe hook points and a tested example that scales rainfall.  The
-  symbol catalog gains 33 functions and 7 data entries, and the coarse map
-  layers are now identified (air and sea temperature, rainfall, air and ocean
-  currents, continental drift, map events).
-- **Guest UI reference (`docs/GUEST_UI.md`):** window table and IDs, object
-  records, scrolling text, events and menu commands.  The symbol catalog gains
-  29 functions and 12 data entries, including every guest function that host
-  code names.
-- **Feature guide (`docs/ADDING_FEATURES.md`):** explains which layer to use
-  and gives a recipe, shipped example and test list for host options, menu
-  items, input, dialogs, guest-function overrides and calls, opt-in
-  enhancements and playtests.  Also corrects stale polling, stub-count,
-  override and Speed menu descriptions in the existing docs.
-- **Docs checks:** `tools/check_docs.py` now also fails on broken Markdown
-  links and on guest functions named in host code but missing from the catalog.
-  Lift, catalog and playtest counts are kept in one table in `docs/STATUS.md`,
-  and `AGENTS.md` links to topic docs instead of repeating status history.
+- **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):**
+  resizing the host window now keeps the DOS-scale UI/header-button size and
+  expands the guest's virtual EGA canvas instead of zooming the whole game:
+  the cyan header stretches across the full top width, game windows stay at
+  their DOS pixel size/positions, and the extra right/bottom area becomes gray
+  desktop workspace.  The initial 1280x700 window still boots 640x350 (native
+  headless snapshots unchanged); larger clients/`--scale 3`/`fit`/fullscreen
+  grow the virtual canvas at the base 2x scale (1x when explicitly selected),
+  raising the integer physical scale only when EGA plane/line-table limits
+  would be exceeded.  Live resizes update DGROUP `7FAA`/`7FAC`/`7FAE` and the
+  line table, migrate the existing planar framebuffer to the new stride/height
+  (preserving pixels and extending header/workspace colors), relocate the
+  GR.OVL font/UI cache across the 64 KiB plane boundary, lift the MAP/GLOBE
+  blitters with the live row stride instead of a fixed 80 bytes, and normalize
+  INT33 mouse coordinates against the active virtual size.  The cursor and
+  windows can be moved into the expanded area, the tile-info popup draws and
+  clears correctly there, canvases taller than 480 rows no longer overwrite the
+  guest's fill patterns, and the guest repaints its desktop after each resize
+  so cropped windows and an open globe come back intact.  Title bars respond
+  along their whole length anywhere on the canvas, and dialogs open in its
+  middle.  Added game-free
+  `ui_virtual_res_for_client()`/mouse/INT10 virtual checks in
+  `tools/runtime_selftest.c`, virtual-canvas migration tests in
+  `tools/video_selftest.c`, the headless `virtual_resize`,
+  `virtual_workspace` and `virtual_dialogs` playtest scenarios, and test hooks
+  `SIMEARTH_VIRTUAL_RES`/`SIMEARTH_VIRTUAL_SCRIPT`.
 - **Live window dragging (`docs/QOL.md`):** dragging an in-game window by its
   title bar now moves the whole rendered window with the pointer, and
   repaints what it uncovers, instead of XORing an outline.  The guest's own
@@ -54,24 +65,15 @@
   game-free checks on Windows / 37 on Linux plus full staged build/Play flows
   (57 Windows / 59 Linux checks).  Hosted CI installs `libsdl2-dev`, compiles
   the Linux bootstrap and runs the game-free GUI selftest.
-
-### Fixed
-
-- **Linux builder payload nested headers:** `scripts/package_builder.py` now
-  copies nested `src/recomp/` files (including
-  `src/recomp/platform/font8x8.h`, required by the SDL2 `crash_report.c` error
-  window) into `payload/app/src/recomp` and includes them in
-  `payload_build_id`.  Previously only top-level files were copied, so Linux
-  `--prepare` player compilation failed at `crash_report.c`.
-
-## 0.5.0 — 2026-12-21
-
-First minor release after 0.4.1: crash-hardening fixes, native crash window,
-in-game settings overlay, native file dialogs, smaller portable packages, and
-new crash-debugging helpers.
-
-### Added
-
+- **Mouse-wheel scrolling over in-game Help (`docs/QOL.md`):** host mouse
+  wheel input (Win32 `WM_MOUSEWHEEL`, SDL2 `SDL_MOUSEWHEEL`) now scrolls the
+  topmost in-game Help window when the pointer hovers over it, 3 lines per
+  notch through the guest's own `fn_1ED68` scrollbar entry with first/last
+  page clamping, thumb/text synchronization and no scrolling over other
+  windows, covered/hidden Help, or while the F9 settings overlay is open.
+  Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
+  scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
+  now 874 checks).
 - **Wii U / Aroma homebrew port (`docs/WIIU.md`):** added a native Wii U
   target built with devkitPro (devkitPPC + wut + `wiiu-sdl2`) and a
   one-command Aroma pipeline (`scripts/build_wiiu.ps1` /
@@ -95,42 +97,48 @@ new crash-debugging helpers.
   press-drag-release, New Planet copy-protection Continue, and Plus overlay
   open/close; physical hardware, right-stick/ZR/ZL/SWKBD/audio remain
   unverified.
-- **Mouse-wheel scrolling over in-game Help (`docs/QOL.md`):** host mouse
-  wheel input (Win32 `WM_MOUSEWHEEL`, SDL2 `SDL_MOUSEWHEEL`) now scrolls the
-  topmost in-game Help window when the pointer hovers over it, 3 lines per
-  notch through the guest's own `fn_1ED68` scrollbar entry with first/last
-  page clamping, thumb/text synchronization and no scrolling over other
-  windows, covered/hidden Help, or while the F9 settings overlay is open.
-  Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
-  scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
-  now 874 checks).
+- **Simulation reference (`docs/SIMULATION.md`):** the order of one simulation
+  step for every timescale, phase schedules, the state each stage reads and
+  writes, safe hook points and a tested example that scales rainfall.  The
+  symbol catalog gains 33 functions and 7 data entries, and the coarse map
+  layers are now identified (air and sea temperature, rainfall, air and ocean
+  currents, continental drift, map events).
+- **Guest UI reference (`docs/GUEST_UI.md`):** window table and IDs, object
+  records, scrolling text, events and menu commands.  The symbol catalog gains
+  29 functions and 12 data entries, including every guest function that host
+  code names.
+- **Feature guide (`docs/ADDING_FEATURES.md`):** explains which layer to use
+  and gives a recipe, shipped example and test list for host options, menu
+  items, input, dialogs, guest-function overrides and calls, opt-in
+  enhancements and playtests.  Also corrects stale polling, stub-count,
+  override and Speed menu descriptions in the existing docs.
+- **Docs checks:** `tools/check_docs.py` now also fails on broken Markdown
+  links and on guest functions named in host code but missing from the catalog.
+  Lift, catalog and playtest counts are kept in one table in `docs/STATUS.md`,
+  and `AGENTS.md` links to topic docs instead of repeating status history.
 
-- **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):**
-  resizing the host window now keeps the DOS-scale UI/header-button size and
-  expands the guest's virtual EGA canvas instead of zooming the whole game:
-  the cyan header stretches across the full top width, game windows stay at
-  their DOS pixel size/positions, and the extra right/bottom area becomes gray
-  desktop workspace.  The initial 1280x700 window still boots 640x350 (native
-  headless snapshots unchanged); larger clients/`--scale 3`/`fit`/fullscreen
-  grow the virtual canvas at the base 2x scale (1x when explicitly selected),
-  raising the integer physical scale only when EGA plane/line-table limits
-  would be exceeded.  Live resizes update DGROUP `7FAA`/`7FAC`/`7FAE` and the
-  line table, migrate the existing planar framebuffer to the new stride/height
-  (preserving pixels and extending header/workspace colors), relocate the
-  GR.OVL font/UI cache across the 64 KiB plane boundary, lift the MAP/GLOBE
-  blitters with the live row stride instead of a fixed 80 bytes, and normalize
-  INT33 mouse coordinates against the active virtual size.  The cursor and
-  windows can be moved into the expanded area, the tile-info popup draws and
-  clears correctly there, canvases taller than 480 rows no longer overwrite the
-  guest's fill patterns, and the guest repaints its desktop after each resize
-  so cropped windows and an open globe come back intact.  Title bars respond
-  along their whole length anywhere on the canvas, and dialogs open in its
-  middle.  Added game-free
-  `ui_virtual_res_for_client()`/mouse/INT10 virtual checks in
-  `tools/runtime_selftest.c`, virtual-canvas migration tests in
-  `tools/video_selftest.c`, the headless `virtual_resize`,
-  `virtual_workspace` and `virtual_dialogs` playtest scenarios, and test hooks
-  `SIMEARTH_VIRTUAL_RES`/`SIMEARTH_VIRTUAL_SCRIPT`.
+### Fixed
+
+- **Mouse cursor lag:** host frame/cursor presentation now polls at the active
+  host display's refresh rate (SDL2 display mode query; Win32
+  `EnumDisplaySettings` for the window's monitor with `VREFRESH`/60 Hz fallback)
+  instead of a fixed 33 ms/30 Hz interval.  Deadlines advance by whole refresh
+  periods so the guest's software cursor stays in step with the host pointer.
+- **Linux builder payload nested headers:** `scripts/package_builder.py` now
+  copies nested `src/recomp/` files (including
+  `src/recomp/platform/font8x8.h`, required by the SDL2 `crash_report.c` error
+  window) into `payload/app/src/recomp` and includes them in
+  `payload_build_id`.  Previously only top-level files were copied, so Linux
+  `--prepare` player compilation failed at `crash_report.c`.
+
+## 0.5.0 — 2026-12-21
+
+First minor release after 0.4.1: crash-hardening fixes, native crash window,
+in-game settings overlay, native file dialogs, smaller portable packages, and
+new crash-debugging helpers.
+
+### Added
+
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
   `tools/debug_run.py` (isolated `work/debug/<name>/run` repro runner with
@@ -162,18 +170,12 @@ new crash-debugging helpers.
 
 ### Fixed
 
-- **Mouse cursor lag:** host frame/cursor presentation now polls at the active
-  host display's refresh rate (SDL2 display mode query; Win32
-  `EnumDisplaySettings` for the window's monitor with `VREFRESH`/60 Hz fallback)
-  instead of a fixed 33 ms/30 Hz interval.  Deadlines advance by whole refresh
-  periods so the guest's software cursor stays in step with the host pointer.
-
 - **Globe scroll crash (issue #2):** rapidly dragging inside the Globe window
   could hit the unlifted `ovl05_2C8A0` fallthrough at the end of `ovl05_2C6A9`,
   skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
   reported `R6000` stack overflow / `R6001` null pointer assignment with
   cascading garbage dispatch misses.  Promoted `5 2C8A0` in
-  `analysis/lift_misses.txt`; `tools/playtest.py` now has 36 parallel scenarios
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 34 parallel scenarios
   with a `globe_scroll` regression covering the rapid-drag path.
 
 ### Changed

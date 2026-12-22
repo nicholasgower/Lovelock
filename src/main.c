@@ -82,7 +82,7 @@ static void ensure_work_dir(void)
  * file in the game directory, and keep the default (no options/prefs) path
  * identical to the authentic 2x/1x windowed behavior. */
 #ifndef SIMEARTH_VERSION
-#define SIMEARTH_VERSION "0.5.0"
+#define SIMEARTH_VERSION "0.6.0"
 #endif
 
 enum HostScaleMode {
