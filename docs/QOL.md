@@ -281,7 +281,9 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   virtual geometry.  Shrinking crops back to the smaller canvas.  The cursor, window
   dragging and clipping follow the new size immediately, and the guest repaints
   its desktop as soon as its event loop is idle, so cropped windows come back
-  in full when the window grows again.
+  in full when the window grows again.  Dialogs open in the middle of the
+  enlarged canvas; resizing while one is open scales the picture until the
+  dialog closes, then the canvas changes size.
 - **Mouse mapping:** window client coordinates map to the active virtual guest
   pixel grid (`g_ui_w`/`g_ui_h`) in `src/main.c`, and `runtime16.c`
   `mouse_map_coords()` normalizes against the active video size into the
@@ -577,7 +579,7 @@ drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 899 checks (including keymap, SMC,
+on both builds; `runtime_selftest.py` 914 checks (including keymap, SMC,
 tail-trampoline, Help mouse-wheel scrolling, optional enhancement
 hook/override and crash report formatting/action/recursion checks);
 `crash_report_test.py` 12/12 headless

@@ -75,7 +75,7 @@ new crash-debugging helpers.
   windows, covered/hidden Help, or while the F9 settings overlay is open.
   Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
   scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
-  now 899 checks).
+  now 914 checks).
 
 - **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):**
   resizing the host window now keeps the DOS-scale UI/header-button size and
@@ -95,11 +95,13 @@ new crash-debugging helpers.
   windows can be moved into the expanded area, the tile-info popup draws and
   clears correctly there, canvases taller than 480 rows no longer overwrite the
   guest's fill patterns, and the guest repaints its desktop after each resize
-  so cropped windows and an open globe come back intact.  Added game-free
+  so cropped windows and an open globe come back intact.  Title bars respond
+  along their whole length anywhere on the canvas, and dialogs open in its
+  middle.  Added game-free
   `ui_virtual_res_for_client()`/mouse/INT10 virtual checks in
-  `tools/runtime_selftest.c` (899 checks), virtual-canvas migration tests in
-  `tools/video_selftest.c` (205 checks), the headless `virtual_resize`
-  and `virtual_workspace` playtest scenarios (37 scenarios total), and test hooks
+  `tools/runtime_selftest.c` (914 checks), virtual-canvas migration tests in
+  `tools/video_selftest.c` (205 checks), the headless `virtual_resize`,
+  `virtual_workspace` and `virtual_dialogs` playtest scenarios (38 scenarios total), and test hooks
   `SIMEARTH_VIRTUAL_RES`/`SIMEARTH_VIRTUAL_SCRIPT`.
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
@@ -127,7 +129,7 @@ new crash-debugging helpers.
   GUI, and clean `File -> Quit` exit 0 does not trigger it. Added the test-only
   `SIMEARTH_CRASH_TEST` fault-injection hook, `tools/crash_report_test.py`
   (12 headless cases), crash-report format/action/recursion checks in
-  `tools/runtime_selftest.c` (899 checks), and a manual real-window checklist
+  `tools/runtime_selftest.c` (914 checks), and a manual real-window checklist
   in `docs/CRASH.md`.
 
 ### Fixed
@@ -143,7 +145,7 @@ new crash-debugging helpers.
   skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
   reported `R6000` stack overflow / `R6001` null pointer assignment with
   cascading garbage dispatch misses.  Promoted `5 2C8A0` in
-  `analysis/lift_misses.txt`; `tools/playtest.py` now has 37 parallel scenarios
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 38 parallel scenarios
   with a `globe_scroll` regression covering the rapid-drag path.
 
 ### Changed

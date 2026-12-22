@@ -4976,6 +4976,121 @@ def scenario_virtual_workspace(args, verbose):
     return c, run
 
 
+def scenario_virtual_dialogs(args, verbose):
+    """Dialogs on an expanded canvas: they open in the middle with the same
+    pixels as the native ones, their buttons and text fields work there, a
+    resize waits for an open dialog, and a window can be grabbed anywhere on
+    its title bar past x=640."""
+    c = Checker("virtual_dialogs", verbose)
+    # Native frame of each dialog, and its offset when centered on 960x528.
+    protect = (100, 100, 453, 177), (208, 126)
+    planet = (105, 59, 568, 333), (144, 68)
+    scale = (158, 54, 404, 324), (200, 76)
+    intro = (103, 102, 513, 296), (176, 66)
+    save_as = (127, 32, 425, 313), (208, 92)
+
+    def flow(wide):
+        def at(point, dialog):
+            dx, dy = dialog[1] if wide else (0, 0)
+            return point[0] + dx, point[1] + dy
+        mouse = ["0:600:340:0"]
+        mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+        mouse.extend(click_events(5500, *at(DLG_CONTINUE, protect)))
+        mouse.extend(click_events(6300, *at(NEW_PLANET_EASY, planet)))
+        mouse.extend(click_events(7100, *at(NEW_PLANET_RANDOM, planet)))
+        mouse.extend(click_events(8400, *at(NEW_PLANET_GEOLOGIC, scale)))
+        mouse.extend(click_events(9300, *at(NEW_PLANET_BEGIN, scale)))
+        mouse.extend(click_events(10900, *at(NEW_PLANET_INTRO_DISMISS, intro)))
+        mouse.extend(drag_events(12800, 10, 8, *FILE_SAVE_AS))
+        mouse.extend(click_events(15000, *at(SAVE_AS_DIALOG_NAME, save_as)))
+        return mouse, at
+
+    def drag_path(t, x0, y0, x1, y1):
+        path = [f"{t}:{x0}:{y0}:0", f"{t + 150}:{x0}:{y0}:1"]
+        path += [f"{t + 200 + i * 60}:{x0 + (x1 - x0) * i // 8}:"
+                 f"{y0 + (y1 - y0) * i // 8}:1" for i in range(1, 9)]
+        return path + [f"{t + 900}:{x1}:{y1}:0"]
+
+    keys = keys_script([
+        (1200, KEY_ENTER), (2400, KEY_ENTER),
+        (15400, "1e61"), (15700, "266c"), (16000, "1474"),  # a l t
+    ])
+    dialogs = [(5300, "protect"), (6950, "planet"), (9100, "scale"),
+               (10700, "intro"), (16500, "typed")]
+    mouse, _ = flow(False)
+    native = run_scenario("virtual_dialogs_native", keys, mouse_script(mouse),
+                          snaps_script(dialogs), 18, args.exe, args.game_dir)
+    mouse, at = flow(True)
+    mouse.extend(click_events(16700, *at(SAVE_AS_DIALOG_SAVE, save_as)))
+    # The message box centers itself on the live canvas.
+    mouse.extend(click_events(18700, SAVED_OK_CONTINUE[0] + 160,
+                              SAVED_OK_CONTINUE[1] + 89))
+    mouse.extend(drag_events(19600, 10, 8, *FILE_SAVE_AS))
+    mouse.extend(click_events(22000, *at(SAVE_AS_DIALOG_CANCEL, save_as)))
+    mouse.extend(click_events(23800, 520, 84))           # raise the map
+    mouse.extend(drag_path(24400, 520, 84, 900, 250))
+    mouse.extend(drag_path(25800, 900, 250, 1000, 150))  # grab past x=640
+    run = run_scenario(
+        "virtual_dialogs", keys, mouse_script(mouse),
+        snaps_script(dialogs + [(21700, "held"), (23600, "applied"),
+                                (25600, "dragged"), (27400, "regrabbed")]),
+        29, args.exe, args.game_dir,
+        extra={"SIMEARTH_VIRTUAL_SCRIPT": "3000:960x528;21100:1200x436"})
+    common_boot_checks(c, native)
+    common_boot_checks(c, run)
+    names = [n for _, n in dialogs]
+    want = {n: (960, 528) for n in names + ["held"]}
+    want.update({n: (1200, 436) for n in ("applied", "dragged", "regrabbed")})
+    f = {n: run.snap(n) for n in want}
+    g = {n: native.snap(n) for n in names}
+    missing = [n for n in want if f[n] is None]
+    missing += [n + " (native)" for n in names if g[n] is None]
+    c.need(not missing, "missing snapshot: " + ", ".join(missing))
+    if missing:
+        return c, run
+    for n, size in want.items():
+        c.need((f[n].w, f[n].h) == size, f"{n} canvas is {f[n].w}x{f[n].h}")
+    if c.failures:
+        return c, run
+
+    def crop(frame, x0, y0, x1, y1):
+        return [frame.rows[y][x0 * 3:x1 * 3] for y in range(y0, y1)]
+
+    def differing(a, b):
+        return sum(ra[i:i + 3] != rb[i:i + 3]
+                   for ra, rb in zip(a, b) for i in range(0, len(ra), 3))
+
+    def not_gray(frame, x0, y0, x1, y1):
+        return sum(r[i:i + 3] != b"\xaa\xaa\xaa"
+                   for r in crop(frame, x0, y0, x1, y1)
+                   for i in range(0, len(r), 3))
+
+    # The question is random, so compare that dialog's border and button only.
+    checks = [("protect", protect, (360, 142, 453, 177)),
+              ("planet", planet, planet[0]), ("scale", scale, scale[0]),
+              ("intro", intro, intro[0]), ("typed", save_as, save_as[0])]
+    for n, (frame, (dx, dy)), (x0, y0, x1, y1) in checks:
+        cx, cy = (frame[0] + frame[2]) / 2 + dx, (frame[1] + frame[3]) / 2 + dy
+        c.need(abs(cx - 480) <= 8 and abs(cy - 264) <= 2,
+               f"{n} dialog is not centered ({cx},{cy})")
+        diff = differing(crop(g[n], x0, y0, x1, y1),
+                         crop(f[n], x0 + dx, y0 + dy, x1 + dx, y1 + dy))
+        c.note(f"{n}: native vs centered diff {diff}")
+        # The pointer may be resting on the control that was just clicked.
+        c.need(diff < 120, f"{n} dialog differs from the native one ({diff})")
+    alt = run.run_dir / "alt.pla"
+    size = alt.stat().st_size if alt.is_file() else -1
+    c.need(size == 40987, f"Save As dialog did not save alt.pla ({size})")
+    before = not_gray(f["dragged"], 984, 150, 1078, 240)
+    after = not_gray(f["regrabbed"], 984, 150, 1078, 240)
+    c.note(f"map window right of x=984: {before} -> {after}")
+    c.need(before == 0 and after > 5000,
+           f"title bar past x=640 did not drag ({before} -> {after})")
+    c.need("0 missed this run" in run.text,
+           "dispatch miss report was not zero")
+    return c, run
+
+
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
@@ -5014,6 +5129,7 @@ SCENARIOS = {
     "climate_layers": scenario_climate_layers,
     "virtual_resize": scenario_virtual_resize,
     "virtual_workspace": scenario_virtual_workspace,
+    "virtual_dialogs": scenario_virtual_dialogs,
 }
 
 

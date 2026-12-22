@@ -147,14 +147,14 @@ checkout and user-supplied game directory:
 8. Optional **full headless tests** (`--full-tests`), in order:
    `save_format.py --selftest` (game-free 100-record/40,987-byte save/PCX table
    selftest), `test_lift_tables.py`, `run_video_selftest.py` (205 checks),
-   `run_runtime_selftest.py` (899 game-free DOS/BIOS/mouse/video/timer/keymap/
+   `run_runtime_selftest.py` (914 game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
    `host_options_test.py` (53 headless CLI/prefs/env/keymap cases),
    `host_ui_test.py` (343 game-free C overlay checks + 12 headless
    overlay/restart boot cases; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
-   `save_backup_test.py` (7 cases), `playtest.py` (37 scenarios), and the
+   `save_backup_test.py` (7 cases), `playtest.py` (38 scenarios), and the
    5-scenario headless `conformance.py run --scenario all --check` against
    dosbox-automation (SDL dummy + REST API; 98% scanline-aligned static-chrome
    gate — observed 99.85-99.95% — plus the deterministic Mars save
@@ -383,7 +383,7 @@ documented in [BUILDER.md](BUILDER.md).
 - [ ] Game-free checks pass without game data or lifted code:
       `py -3.14 tools\save_format.py --selftest` (`100 table records, 40987
       bytes`), `py -3.14 tools\run_video_selftest.py` (205 checks),
-      `py -3.14 tools\run_runtime_selftest.py` (899 checks),
+      `py -3.14 tools\run_runtime_selftest.py` (914 checks),
       `py -3.14 tools\crash_triage.py --selftest` (12 cases),
       `py -3.14 tools\debug_run.py --selftest` (17 cases),
       `py -3.14 tools\inspect_miss.py --selftest` (8 cases),
@@ -399,12 +399,12 @@ documented in [BUILDER.md](BUILDER.md).
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
       selftests, `test_lift_tables.py`, 205 video selftest
-      checks, 899 runtime selftest checks, 17 `enhancements_test.py` cases,
+      checks, 914 runtime selftest checks, 17 `enhancements_test.py` cases,
       53 headless `host_options_test.py` cases, 343+12 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,
       19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
-      7 `save_backup_test.py` cases, 37-scenario `playtest.py`, and the
+      7 `save_backup_test.py` cases, 38-scenario `playtest.py`, and the
       headless 5-scenario `conformance.py --check` against dosbox-automation
       with the 98% scanline-aligned static-chrome gate — aligned 99.85-99.95%,
       raw exact 97.59-98.33% — plus Mars save differential/determinism).
@@ -453,7 +453,7 @@ documented in [BUILDER.md](BUILDER.md).
   `PCRECOMP_HOME`.  `check_symbols.py` and `check_docs.py` always run after the lift; optional
   inputs enable `--full-tests` (save-format selftest, lift-table test,
   video/runtime selftests, enhancements, host options headless, audio, mode,
-  error/config, save backups, 37-scenario playtest, headless 5-scenario
+  error/config, save backups, 38-scenario playtest, headless 5-scenario
   conformance `--check`), `--desktop-tests` (interactive real-window smokes)
   and `--package`; when packaging is enabled the workflow uploads only the
   source zip/checksum/manifest from `out/release/`.  It uses no secrets and

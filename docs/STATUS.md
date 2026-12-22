@@ -37,7 +37,7 @@ showed the "no-op" left controls are expected on the no-game screen).
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (37-scenario parallel playtest suite, all passing in
+- **UI / gameplay flows (38-scenario parallel playtest suite, all passing in
   ~100 s with 8 workers):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
@@ -132,8 +132,8 @@ showed the "no-op" left controls are expected on the no-game screen).
   across the full top width and adding gray workspace right/bottom; live
   resizes migrate framebuffer/cache and fall back to higher physical scale at
   EGA limits.  Headless default remains 640x350; covered by `virtual_resize`/
-  `virtual_workspace` playtests (37 scenarios), `video_selftest.c` (205 checks), `runtime_selftest.c`
-  (899 checks) and `ui_geometry.h`; real interactive resize/fullscreen still
+  `virtual_workspace` playtests (38 scenarios), `video_selftest.c` (205 checks), `runtime_selftest.c`
+  (914 checks) and `ui_geometry.h`; real interactive resize/fullscreen still
   has a manual desktop checklist note in `docs/QOL.md`.
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 53/53
   headless + 58/58 `--window` on both builds; `tools/host_ui_test.py`
@@ -168,7 +168,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes 131 layer checks (899 game-free checks total
+  `runtime_selftest` includes 131 layer checks (914 game-free checks total
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
@@ -190,7 +190,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   `mute-focus` (`saved=0/1`) and `guest-trace` (`qol`).  WSLg Xwayland has no
   WM/X input focus (synthetic FocusIn/FocusOut) and F11/`--fullscreen` drops
   the X connection, which is a WSLg/SDL no-WM limitation covered on Windows.
-- **Verification tools:** `smoke_test.py`, `playtest.py` (37 scenarios),
+- **Verification tools:** `smoke_test.py`, `playtest.py` (38 scenarios),
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
@@ -202,7 +202,7 @@ showed the "no-op" left controls are expected on the no-game screen).
   docs id/evidence checks), `check_docs.py` (current-state
   docs/test-count drift checks + `--selftest`), `save_format.py` (100 table records/40,987 bytes selftest); it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (899 game-free
+  `run_runtime_selftest.py` (914 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (53 headless + 58 with `--window` on both builds, including real-window

@@ -18,7 +18,7 @@ sequential).  The multi-run `save_as_edges`, `snapshot_edges` (7 subruns),
 `write_error_paths`, `model_views`, `graph_views`, `tool_palettes`,
 `climate_layers` and `planets` scenarios also run their subruns in parallel
 when `--jobs > 1`, as do `map_paint` (5 subruns) and `air_sample` subruns.
-On the 16-core/24-thread host all **37 scenarios** pass in **~100 s** with
+On the 16-core/24-thread host all **38 scenarios** pass in **~100 s** with
 `--jobs 8` (the original 15-scenario suite took 337 s at `--jobs 1`;
 `window_globe` adds the real Globe open/animate/close path, `int09_async`
 covers loop-back-edge keyboard IRQ delivery, `help_wheel` covers host
@@ -126,7 +126,7 @@ original reject-wrong-answer form.
 
 ## Scenario checklist and results
 
-Full suite: **37 scenarios, 0 failures** (~100 s with `--jobs 8`).  Every scenario checks the boot
+Full suite: **38 scenarios, 0 failures** (~100 s with `--jobs 8`).  Every scenario checks the boot
 banner, EGA mode 10h, overlay 0 load, PC-speaker init, no guest
 `run-time error`/`stack overflow`, no dispatch miss, no unhandled
 INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
@@ -170,6 +170,7 @@ INT 10h/16h/21h/33h or port I/O, and no `[chkstk] FAIL`.
 | `climate_layers` | Two parallel paused-world subruns: (a) random world - Heat select, Oceans add, Rainfall replace, Oceans remove, Rainfall toggle off, Biomes/Cities add/remove toggles; (b) Earth Modern scenario - Life, Cities, Events, Biomes, Oceans, Heat data layers and Life off, then Windows -> Report Technology status panel | Random: global data view raise diff 60,246, Heat 21,013, Oceans toggle 701, Rainfall replacement 21,464, Rainfall off 5,653 (exact restore of raised view), Biomes/Cities toggles 492 each with exact round-trip restore, 9/9 distinct states; Oceans add/remove leaves climate map pixels unchanged. Earth Modern: paused idle diff 0; global raise 63,654; Life 5,600 (map 4,276), Cities 2,312 (map 1,358), Events 533 (state/legend only), Biomes 27,889 (map 25,017), Oceans 91,142 (map 47,972), Heat 20,549 (map 18,846), Life off 9,239 (map 6,481); 9/9 distinct body states, 8/9 distinct map states; Technology Report (fn_128C1) opens diff 62,413, stable paused diff 0, OCR `Population: 385 million` in both snapshots; 0 misses/errors. | PASS |
 | `virtual_resize` | Headless virtual-canvas resize timeline `SIMEARTH_VIRTUAL_SCRIPT="3200:960x525;4700:640x350;6000:960x525"` after splash/Help dismissal; snapshots native/wide/shrunk/wide2 then File menu click + Escape | Sizes 640x350 -> 960x525 -> 640x350 -> 960x525; static UI/window chrome (header, left button panel, right map panel) diff 0 across native/wide and shrink/re-grow; wide new area pixels header `(85,255,255)` and workspace/bottom/right `(170,170,170)`; post-resize File menu opens (diff ~12k, 2,379 dark-blue text pixels) and closes cleanly (diff 0); 0 misses/errors/watchdog rc=3. | PASS |
 | `virtual_workspace` | Random planet, paused; tile-info popup native and at 960x528, map window dragged past x=640, shrink to 640x350, regrow, Windows -> Globe, resize to 1200x436 | Popup diff native vs expanded 0 and 0 pixels left behind; pointer and dragged window drawn in the expanded area; no stray or wrapped pixels; regrown window diff 0; globe has no empty scanlines at either stride; 0 misses. | PASS |
+| `virtual_dialogs` | New Planet and Save As dialogs at 640x350 and 960x528, resize to 1200x436 with Save As open, then drag the map by its title bar at x=900 | Dialogs centered and pixel-equal to native (pointer aside); `alt.pla` is 40,987 bytes; resize applies after Cancel; the map moves; 0 misses. | PASS |
 
 ## Save As / Snapshot edge paths (2026-12-18)
 
@@ -300,7 +301,7 @@ Added `model_views`, `window_views`, `history_graph`, `graph_views`,
 `options_toggles`, `speed_dates`, `tool_palettes`, `write_error_paths` and
 `long_simulation`, then `energy_controls`, `climate_layers`, `map_paint` and
 `air_sample` (and later `uncapped_long_run`, `globe_scroll`, `help_wheel`) to
-`tools/playtest.py` (37 scenarios total including `window_globe`,
+`tools/playtest.py` (38 scenarios total including `window_globe`,
 `int09_async`, and later `virtual_resize`), extending `write_error_paths`,
 `snapshot_edges` and `long_simulation`.  Each new/updated scenario was run at
 least twice via `--only ...` and in the full suite with 0 failures.  New

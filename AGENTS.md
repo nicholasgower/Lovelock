@@ -106,7 +106,7 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 37 scenarios
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 38 scenarios
 pass in ~100 s with 8 workers on this 16-core/24-thread host (337 s sequential
 for the original 15); `--only name1,name2 --verbose` runs a subset.
 
@@ -159,7 +159,7 @@ with a clear message when `--exe`/`--skip-lift` has no generated metadata),
 runs `tools/check_docs.py`, builds Release, audits, smoke-tests, and optionally
 runs full headless tests (save-format selftest, lift tables, video/runtime
 selftests, enhancements, host options headless, save backup, audio, mode,
-error/config, 37-scenario playtest, 5-scenario headless conformance `--check`
+error/config, 38-scenario playtest, 5-scenario headless conformance `--check`
 with the 98% scanline-aligned static-chrome gate), optional desktop tests
 (real-window smokes) and packaging; logs go to `work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
@@ -307,15 +307,17 @@ the official release is on `nicholasgower/Lovelock`.
   constants to `recomp_row_bytes()` and all 74 line-table reads to
   `recomp_row_start()` (exact counts, lift fails on drift); never write more
   than 480 line-table entries, fill patterns follow it.  The guest caches
-  size-derived state, so a resize refreshes the clip rect `9C6A..9C70` and the
-  INT 33h range at once and `canvas_repaint_poll()` rebuilds window regions,
-  the globe list and the desktop at the next idle `fn_04CA4` entry.  `ui_geometry.h` picks virtual size/base scale with
+  size-derived state, so a resize refreshes the clip rect `9C6A..9C70`,
+  the INT 33h range and click region `FF00` (list at `DS:9686`) at once and `canvas_repaint_poll()` rebuilds window regions,
+  the globe list and the desktop at the next idle `fn_04CA4` entry.
+  `dialog_center_poll()` centers screen-anchored dialogs on open (template
+  restored on close); resizes wait until such a dialog closes.  `ui_geometry.h` picks virtual size/base scale with
   EGA-limit scale promotion; `mouse_map_coords()` normalizes INT33 against
   active video size.  Headless runs stay native 640x350; test hooks
   `SIMEARTH_VIRTUAL_RES=WxH`/`SIMEARTH_VIRTUAL_SCRIPT="ms:WxH;..."` and the
-  headless `virtual_resize`/`virtual_workspace` playtests (37 scenarios) cover
+  headless `virtual_resize`/`virtual_workspace` playtests (38 scenarios) cover
   grow/shrink/re-grow, post-resize menu text and using the expanded area; geometry/video/runtime selftests now 205 video +
-  899 runtime checks.
+  914 runtime checks.
 - Scripted input: `SIMEARTH_KEYS` (`1c0d` etc), `SIMEARTH_KEY_PERIOD`,
   `SIMEARTH_KEY_SCRIPT="ms:key;..."`, `SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."`,
   `SIMEARTH_SNAP_SCRIPT="ms:name;..."`, `SIMEARTH_SNAP_MS`,
@@ -404,7 +406,7 @@ the official release is on `nicholasgower/Lovelock`.
   optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
   (host master mute on focus loss, restores prior user mute on gain).
   Covered by `tools/runtime_selftest.c` additions (117 layer checks; suite
-  total is now 899 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
+  total is now 914 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
   `tools/host_options_test.py --window` (mute-focus real focus-switch
   saved=0/1 restore, guest-trace boot/Enter/summary); default and enabled
   smoke pass on both builds.
@@ -450,11 +452,11 @@ the official release is on `nicholasgower/Lovelock`.
   `tools/crash_report_test.py` cover synthetic host faults (segv/abort/fpe/ill),
   recursion guard, R6000/R6001/guest-exit/fatal-validation reports and exit
   behavior headlessly; injected `CrashReportHooks` in `runtime_selftest.c`
-  cover report formatting and Copy/Open GitHub callbacks (suite 899 checks).
+  cover report formatting and Copy/Open GitHub callbacks (suite 914 checks).
   Visible-window/clipboard/browser behavior has a manual checklist in
   `docs/CRASH.md` (not agent-run).
 - Verification today: smoke passes 0 misses; audio_test 19 live + 88 offline
-  checks pass; playtest 35/37 scenarios pass ~100-116 s with 8 workers (new-game,
+  checks pass; playtest 38/38 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
   uncapped 5-billion-year stack-overflow regression, map paint, Air Sample,
   host mouse-wheel Help scrolling, keyboard/INT09 async, clean quit);
@@ -463,7 +465,7 @@ the official release is on `nicholasgower/Lovelock`.
   static-chrome gate (aligned 99.85-99.95%, raw exact 97.59-98.33%) and the
   Mars save differential/determinism checks (whole-frame exact ~71.4-97.9%
   because no-game map is randomized) via headless dosbox-automation 0.85.1;
-  video_selftest 205 checks; runtime_selftest 899 checks (DOS files/vectors/INT
+  video_selftest 205 checks; runtime_selftest 914 checks (DOS files/vectors/INT
   handlers/mouse/video routing/timer/PIT + generated symbol
   metadata/copy-protection + keymap + SMC + tail-jump trampoline, dynamic
   stack INT thunks + Help mouse-wheel scrolling + opt-in enhancement layer

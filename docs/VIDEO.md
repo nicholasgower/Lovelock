@@ -158,16 +158,25 @@ The HAL now tracks a display kind in addition to the BIOS mode byte:
   functions are recognized through the lifted-function stack
   (`g_recomp_track_fn`, enabled only while a virtual canvas is active).
   The guest also derives state from the canvas size once and keeps it, so a
-  live resize refreshes the screen clip rectangle (`9C6A..9C70`) and the INT
-  33h range at once, and `canvas_repaint_poll()` does the rest at the next idle
+  live resize refreshes the screen clip rectangle (`9C6A..9C70`), the INT 33h
+  range and the catch-all click region (id `FF00` in the list at `DS:9686`,
+  without which presses past x=640 are dropped) at once, and `canvas_repaint_poll()` does the rest at the next idle
   entry of the event loop `fn_04CA4` (`DS:10D4` = 0, so never inside a menu,
   drag or dialog): it hides the cursor, rebuilds the per-window clip regions
   (`fn_1989A`), recreates the globe's cached point list (`rtglobe.dat`),
   clears the workspace and calls the guest's full repaint (`fn_05258`).  `tools/video_selftest.c` covers the canvas migration and host
   geometry helpers/INT 33h mapping cover the rest; the headless
+  Dialog templates have fixed positions for a 640x350 screen, so
+  `dialog_center_poll()` moves a dialog (modal or without a title bar, and
+  anchored to the screen) to the middle of a larger canvas when `fn_1B82E`
+  opens it, and restores the template when `fn_1B9B4` closes it.  Movable
+  windows, including Help, keep their own positions.  A resize made while such
+  a dialog is open is applied after it closes; until then the host scales the
+  old canvas to the window.
   `virtual_resize` playtest exercises grow/shrink/re-grow plus a post-resize
   menu redraw, and `virtual_workspace` uses the expanded area (cursor, window
-  drag, tile-info popup, crop/regrow repaint, globe).
+  drag, tile-info popup, crop/regrow repaint, globe); `virtual_dialogs` covers
+  centered dialogs, a resize during a dialog and title bars past x=640.
 
 ## 3. Tests and commands
 

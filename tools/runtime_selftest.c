@@ -2179,6 +2179,82 @@ static void test_int10_video_and_ports(void)
         recomp_enter("fn_04CA4");
         CHECK(g_disp_count == 6);
     }
+    /* The guest's catch-all click region covers the live canvas; the other
+       regions keep their rectangles. */
+    {
+        mem_write16(&g_cpu, 0x5169, 0x9686, 0x03C4);
+        mem_write16(&g_cpu, 0x5169, 0x9688, 0x321C);
+        mem_write16(&g_cpu, 0x321C, 0x03C4, 2);
+        for (int i = 0; i < 2; i++) {
+            uint16_t e = (uint16_t)(0x03C6 + 18 * i);
+            mem_write16(&g_cpu, 0x321C, (uint16_t)(e + 4), 639);
+            mem_write16(&g_cpu, 0x321C, (uint16_t)(e + 6), 349);
+            mem_write16(&g_cpu, 0x321C, (uint16_t)(e + 12), i ? 0xFF00 : 0x0103);
+        }
+        runtime_set_virtual_resolution(960, 528);
+        runtime_apply_virtual_resolution(&g_cpu);
+        CHECK(mem_read16(&g_cpu, 0x321C, 0x03C6 + 4) == 639);
+        CHECK(mem_read16(&g_cpu, 0x321C, 0x03C6 + 6) == 349);
+        CHECK(mem_read16(&g_cpu, 0x321C, 0x03D8 + 4) == 959);
+        CHECK(mem_read16(&g_cpu, 0x321C, 0x03D8 + 6) == 527);
+        mem_write16(&g_cpu, 0x321C, 0x03C4, 0);
+    }
+    /* Dialogs open centered on a larger canvas, get their template position
+       back on close, and hold off resizes meanwhile.  Window 0 is movable. */
+    {
+        const uint16_t T = 0x3000, frame = 0x0010;
+        int w = 0, h = 0;
+        mem_write16(&g_cpu, 0x5169, 0xA400, 1);
+        mem_write16(&g_cpu, 0x4B2D, 0x6182, 2);
+        for (int i = 0; i < 2; i++) {
+            uint16_t win = (uint16_t)(0x0800 + 0x1D * i);
+            uint16_t off = (uint16_t)(0x0100 * i), e = (uint16_t)(off + frame);
+            mem_write16(&g_cpu, 0x4B2D, win, off);
+            mem_write16(&g_cpu, 0x4B2D, (uint16_t)(win + 2), T);
+            mem_write8(&g_cpu, 0x4B2D, (uint16_t)(win + 4), 0);
+            mem_write16(&g_cpu, T, (uint16_t)(off + 2), frame);
+            mem_write16(&g_cpu, T, (uint16_t)(e + 2), i ? 0x0102 : 0x0092);
+            mem_write16(&g_cpu, T, (uint16_t)(e + 0x14), 105);
+            mem_write16(&g_cpu, T, (uint16_t)(e + 0x16), 59);
+            mem_write16(&g_cpu, T, (uint16_t)(e + 0x18), 463);
+            mem_write16(&g_cpu, T, (uint16_t)(e + 0x1A), 274);
+            mem_write16(&g_cpu, T, (uint16_t)(e + 0x1C), 0x6464);
+            mem_write16(&g_cpu, T, (uint16_t)(e + 0x1E), 0x0100);
+        }
+        clear_cpu_regs();
+        g_cpu.ds = g_cpu.ss = 0x5169; g_cpu.sp = 0xE000;
+        mem_write16(&g_cpu, 0x5169, 0xE004, 0x0000);
+        recomp_enter("fn_1B82E");
+        CHECK(mem_read16(&g_cpu, T, 0x0024) == 105);
+        mem_write16(&g_cpu, 0x5169, 0xE004, 0x0102);
+        reset_dispatch();
+        recomp_enter("fn_1C09B");                    /* lookup before opening */
+        CHECK(g_disp_count == 1 && g_disp_seg == 0x1B26 && g_disp_off == 0xD1);
+        CHECK(g_cpu.sp == 0xE000);
+        CHECK(mem_read16(&g_cpu, T, 0x0124) == 105);
+        mem_write16(&g_cpu, 0x5169, 0xE004, 0x0100);
+        recomp_enter("fn_1B82E");
+        CHECK(mem_read16(&g_cpu, T, 0x0124) == 249);
+        CHECK(mem_read16(&g_cpu, T, 0x0126) == 127);
+        mem_write8(&g_cpu, 0x4B2D, 0x0821, 1);       /* window 1 is open */
+        runtime_set_virtual_resolution(800, 450);
+        runtime_apply_virtual_resolution(&g_cpu);
+        video_get_size(&w, &h);
+        CHECK(w == 960 && h == 528);
+        recomp_enter("fn_1B9B4");
+        CHECK(mem_read16(&g_cpu, T, 0x0124) == 105);
+        CHECK(mem_read16(&g_cpu, T, 0x0126) == 59);
+        mem_write8(&g_cpu, 0x4B2D, 0x0821, 0);
+        recomp_enter("fn_04CA4");                    /* idle: resize now */
+        video_get_size(&w, &h);
+        CHECK(w == 800 && h == 450);
+        /* A dialog the player dragged stays where it was left. */
+        recomp_enter("fn_1B82E");
+        mem_write16(&g_cpu, T, 0x0124, 40);
+        recomp_enter("fn_1B9B4");
+        CHECK(mem_read16(&g_cpu, T, 0x0124) == 40);
+        mem_write16(&g_cpu, 0x5169, 0xA400, 0);
+    }
     runtime_set_virtual_resolution(641, 350);
     int10_set_mode(0x10);
     {
