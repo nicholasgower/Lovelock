@@ -5,7 +5,7 @@
  * are exposed.  history_sample_shift (fn_0D9A2) stores
  *     clamp(counter / divisor, 0, 239)
  * so a stored sample is a graph height, not the counter itself.  The rules here
- * follow that writer and the native graph (fn_0DC66), which plots sample
+ * follow that writer and the native History window, which plots sample
  * indexes 1..31 above history_sample_count.  See docs/SAVE_FORMAT.md.
  *
  * Nothing here writes guest memory or runs guest code.  Rows are updated one by
