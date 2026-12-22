@@ -4,6 +4,11 @@
 
 ### Added
 
+- **PC speaker tone (`docs/AUDIO.md`, #67):** the Audio tab can soften the PC
+  speaker's harsh buzz with a gentle filter or a low-pass filter with its own
+  cutoff, and play a tone to preview it.  This only affects PC speaker mode
+  (`--sound pc`); the default sound setting plays AdLib.  The original sound stays
+  the default and is unchanged.
 - **Sound mixer (`docs/AUDIO.md`, #65):** the Audio tab of the F9 settings now has
   a level for each kind of sound hardware, balance, mono, a limiter against
   distortion, live level bars and a test tone.  Changes fade in without clicks,
