@@ -91,7 +91,7 @@ def build(compiler: str) -> Path:
     exe = WORK / "build" / ("screenshot_test.exe" if os.name == "nt" else "screenshot_test")
     src = [str(TOOLS / "screenshot_test.c")] + [
         str(ROOT / "src" / "recomp" / p)
-        for p in ("video.c", "host/png_write.c", "host/export_file.c",
+        for p in ("video.c", "host/png_write.c", "host/export_file.c", "host/host_text.c",
                   "host/screenshot.c")]
     inc = [str(ROOT / "src"), str(ROOT / "src" / "recomp")]
     gcc = find_gcc()

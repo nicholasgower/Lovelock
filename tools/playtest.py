@@ -3255,6 +3255,24 @@ def scenario_planet_dashboard(args, verbose):
         for name, values in loaded.items():
             c.need(full or values[:n] == saved[name],
                    f"{name} after loading: {values[:n]} != {saved[name]}")
+
+    # Run from inside a copy of the game folder: the page must refuse.
+    def inside_game(d):
+        for f in Path(args.game_dir).iterdir():
+            if f.is_file():
+                shutil.copyfile(f, d / f.name)
+        shutil.copyfile(save, d / "test.pla")
+
+    game = ROOT / "work" / "playtest" / "planet_dashboard_in_game"
+    run3 = run_scenario(game.name, keys, mouse_script(mouse), "", 11, args.exe,
+                        str(game).upper() if os.name == "nt" else str(game),
+                        extra={"SIMEARTH_UI_SCRIPT":
+                               ";".join(show(8300, "8900:key:ENTER"))},
+                        prepare=inside_game)
+    common_boot_checks(c, run3)
+    c.need("[UI] dashboard export refused: Not saved: the output is in the game "
+           "folder." in run3.text, "export into the game folder not refused")
+    c.need(not list(game.rglob("dashboard_*")), "exported into the game folder")
     return c, run
 
 
