@@ -1460,6 +1460,45 @@ static void test_ui_geometry(void)
     CHECK(cw == 640 && ch == 350);
     ui_target_client_size_for(640, 350, 0, 0, NULL, NULL);
 
+    /* Virtual canvas selection: normal 2x client keeps native 640x350,
+       larger windows expand the virtual canvas at the same base 2x scale,
+       explicit scale 1 keeps 1x, and oversized clients raise the physical
+       scale until the EGA plane/line-table limits fit. */
+    int vw = 0, vh = 0, scale = 0;
+    CHECK(ui_virtual_res_for_client(1280, 700, 2, 640, 350,
+                                    &vw, &vh, &scale) == 1);
+    CHECK(vw == 640 && vh == 350 && scale == 2);
+    CHECK(ui_virtual_res_for_client(1600, 900, 2, 640, 350,
+                                    &vw, &vh, &scale) == 1);
+    CHECK(vw == 800 && vh == 450 && scale == 2);
+    CHECK(ui_virtual_res_for_client(1300, 700, 2, 640, 350,
+                                    &vw, &vh, &scale) == 1);
+    CHECK(vw == 648 && vh == 350 && scale == 2);
+    CHECK(ui_virtual_res_for_client(1920, 1050, 3, 640, 350,
+                                    &vw, &vh, &scale) == 1);
+    CHECK(vw == 960 && vh == 525 && scale == 2);
+    CHECK(ui_virtual_res_for_client(960, 525, 1, 640, 350,
+                                    &vw, &vh, &scale) == 1);
+    CHECK(vw == 960 && vh == 525 && scale == 1);
+    CHECK(ui_virtual_res_for_client(1280, 700, 1, 640, 350,
+                                    &vw, &vh, &scale) == 1);
+    CHECK(vw == 640 && vh == 350 && scale == 2);
+    CHECK(ui_virtual_res_for_client(3840, 2160, 2, 640, 350,
+                                    &vw, &vh, &scale) == 1);
+    CHECK(vw == 960 && vh == 540 && scale == 4);
+    CHECK(ui_virtual_res_for_client(640, 350, 2, 640, 350,
+                                    &vw, &vh, &scale) == 0);
+    CHECK(vw == 640 && vh == 350 && scale == 2);
+    CHECK(ui_virtual_res_for_client(400, 200, 2, 640, 350,
+                                    &vw, &vh, &scale) == 0);
+    CHECK(vw == 640 && vh == 350 && scale == 2);
+    CHECK(ui_virtual_res_for_client(0, 0, 2, 640, 350,
+                                    &vw, &vh, &scale) == 0);
+    CHECK(vw == 640 && vh == 350 && scale == 2);
+    CHECK(ui_virtual_res_for_client(1600, 1000, 2, 720, 480,
+                                    &vw, &vh, &scale) == 1);
+    CHECK(vw == 800 && vh == 500 && scale == 2);
+
     gx = gy = -1;
     CHECK(ui_map_client_point(0, 0, 1280, 700, 640, 350, &gx, &gy) == 1);
     CHECK(gx == 0 && gy == 0);
@@ -1512,6 +1551,23 @@ static void test_mouse_int33(void)
     g_host_mx = 1000; g_host_my = 1000;
     mouse_call(0x0003, 0, 0, 0);
     CHECK(g_cpu.cx == 500 && g_cpu.dx == 250);
+
+    /* Expanded virtual canvas: the guest raises the INT 33 device range to
+       virtual width/height - 4; host virtual-pixel coordinates map 1:1
+       against the active video size instead of being divided by 640x350. */
+    CHECK(video_init() == 0);
+    video_set_mode(0x10);
+    video_set_custom_size(960, 525, 120);
+    mouse_call(0x0000, 0, 0, 0);
+    mouse_call(0x0007, 0, 0, 956);
+    mouse_call(0x0008, 0, 0, 521);
+    g_host_mx = 50; g_host_my = 29; g_host_mb = 0;
+    mouse_call(0x0003, 0, 0, 0);
+    CHECK(g_cpu.cx == 49 && g_cpu.dx == 28);
+    g_host_mx = 958; g_host_my = 524; g_host_mb = 0;
+    mouse_call(0x0003, 0, 0, 0);
+    CHECK(g_cpu.cx == 955 && g_cpu.dx == 521);
+    CHECK(video_init() == 0);
 
     /* Reset ranges again; motion counters (AX=0Bh) report deltas. */
     g_host_mx = 320; g_host_my = 175; g_host_mb = 0;
@@ -2038,6 +2094,39 @@ static void test_int10_video_and_ports(void)
     CHECK(lowmem_read8(&g_cpu, 0x449, &v) == 1 && v == 0x10);
     CHECK(lowmem_read8(&g_cpu, 0x44A, &v) == 1 && v == 80);
     CHECK(lowmem_read8(&g_cpu, 0x44B, &v) == 1 && v == 0);
+
+    /* Virtual UI canvas override writes DGROUP width/height/stride and the
+       line-offset table at VGA mode set; over-limit requests fall back to
+       native geometry. */
+    runtime_set_virtual_resolution(960, 525);
+    int10_set_mode(0x10);
+    {
+        int w = 0, h = 0;
+        video_get_size(&w, &h);
+        CHECK(w == 960 && h == 525);
+        runtime_get_virtual_resolution(&w, &h);
+        CHECK(w == 960 && h == 525);
+        CHECK(mem_read16(&g_cpu, 0x5169, 0x7FAA) == 960);
+        CHECK(mem_read16(&g_cpu, 0x5169, 0x7FAC) == 525);
+        CHECK(mem_read16(&g_cpu, 0x5169, 0x7FAE) == 120);
+        uint16_t tabseg = mem_read16(&g_cpu, 0x5169, 0x7FA6);
+        CHECK(mem_read16(&g_cpu, tabseg, (uint16_t)(0x7FF4 + 2 * 0)) == 0);
+        CHECK(mem_read16(&g_cpu, tabseg, (uint16_t)(0x7FF4 + 2 * 524)) ==
+              524 * 120);
+        CHECK(g_recomp_track_fn == 1);
+    }
+    runtime_set_virtual_resolution(641, 350);
+    int10_set_mode(0x10);
+    {
+        int w = 0, h = 0;
+        video_get_size(&w, &h);
+        CHECK(w == 640 && h == 350);
+        CHECK(mem_read16(&g_cpu, 0x5169, 0x7FAA) == 640);
+        CHECK(mem_read16(&g_cpu, 0x5169, 0x7FAE) == 80);
+        CHECK(g_recomp_track_fn == 0);
+    }
+    runtime_set_virtual_resolution(0, 0);
+    int10_set_mode(0x10);
 
     /* INT 10h AH=0Fh mode query, AH=12h EGA info, AH=1Ah display combo. */
     clear_cpu_regs();

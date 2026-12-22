@@ -106,7 +106,7 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 35 scenarios
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 36 scenarios
 pass in ~100 s with 8 workers on this 16-core/24-thread host (337 s sequential
 for the original 15); `--only name1,name2 --verbose` runs a subset.
 
@@ -159,7 +159,7 @@ with a clear message when `--exe`/`--skip-lift` has no generated metadata),
 runs `tools/check_docs.py`, builds Release, audits, smoke-tests, and optionally
 runs full headless tests (save-format selftest, lift tables, video/runtime
 selftests, enhancements, host options headless, save backup, audio, mode,
-error/config, 35-scenario playtest, 5-scenario headless conformance `--check`
+error/config, 36-scenario playtest, 5-scenario headless conformance `--check`
 with the 98% scanline-aligned static-chrome gate), optional desktop tests
 (real-window smokes) and packaging; logs go to `work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
@@ -292,6 +292,26 @@ the official release is on `nicholasgower/Lovelock`.
   `keyboard_events` + `int09_async` cover 20/44 guest-hook events, loop-tick
   delivery, BDA accounting and 0 misses; `tools/smoke_test.py` checks the
   guest hook line and EOI/stack consistency.
+- **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):**
+  interactive windows open at the DOS-scale size (default 1280x700 for mode E);
+  narrowing/stretching larger keeps the DOS UI/header-button size and expands
+  the guest virtual canvas instead of zooming: cyan header spans the full width,
+  gray workspace grows right/bottom, and windows keep their pixel positions.
+  Guest geometry globals `DS:7FAA` width, `7FAC` height, `7FAE` stride and line
+  table at `7FF4+2*y` (height <=650, plane `stride*height <=65536`, width
+  multiple of 8, stride <=255) are applied after INT 10h mode set and on live
+  resize via `runtime_apply_virtual_resolution()`; `video_set_custom_size()`
+  migrates the planar framebuffer in place and relocates the GR.OVL font/UI
+  cache (`ovl00_2C1D7`/`ovl00_2B3C1`/`ovl25_2F000`) across plane offset
+  `0xA000`/`+0x10000`; legacy 80-byte MAP/GLOBE blitters remap offsets using
+  lift-generated current-function tracking (`g_recomp_track_fn`, enabled only
+  for virtual canvases).  `ui_geometry.h` picks virtual size/base scale with
+  EGA-limit scale promotion; `mouse_map_coords()` normalizes INT33 against
+  active video size.  Headless runs stay native 640x350; test hooks
+  `SIMEARTH_VIRTUAL_RES=WxH`/`SIMEARTH_VIRTUAL_SCRIPT="ms:WxH;..."` and the
+  headless `virtual_resize` playtest (36 scenarios) cover grow/shrink/re-grow
+  plus post-resize menu text; geometry/video/runtime selftests now 205 video +
+  879 runtime checks.
 - Scripted input: `SIMEARTH_KEYS` (`1c0d` etc), `SIMEARTH_KEY_PERIOD`,
   `SIMEARTH_KEY_SCRIPT="ms:key;..."`, `SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..."`,
   `SIMEARTH_SNAP_SCRIPT="ms:name;..."`, `SIMEARTH_SNAP_MS`,
@@ -380,7 +400,7 @@ the official release is on `nicholasgower/Lovelock`.
   optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
   (host master mute on focus loss, restores prior user mute on gain).
   Covered by `tools/runtime_selftest.c` additions (117 layer checks; suite
-  total is now 841 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
+  total is now 879 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
   `tools/host_options_test.py --window` (mute-focus real focus-switch
   saved=0/1 restore, guest-trace boot/Enter/summary); default and enabled
   smoke pass on both builds.
@@ -426,11 +446,11 @@ the official release is on `nicholasgower/Lovelock`.
   `tools/crash_report_test.py` cover synthetic host faults (segv/abort/fpe/ill),
   recursion guard, R6000/R6001/guest-exit/fatal-validation reports and exit
   behavior headlessly; injected `CrashReportHooks` in `runtime_selftest.c`
-  cover report formatting and Copy/Open GitHub callbacks (suite 841 checks).
+  cover report formatting and Copy/Open GitHub callbacks (suite 879 checks).
   Visible-window/clipboard/browser behavior has a manual checklist in
   `docs/CRASH.md` (not agent-run).
 - Verification today: smoke passes 0 misses; audio_test 19 live + 88 offline
-  checks pass; playtest 35/35 scenarios pass ~100-116 s with 8 workers (new-game,
+  checks pass; playtest 35/36 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
   uncapped 5-billion-year stack-overflow regression, map paint, Air Sample,
   host mouse-wheel Help scrolling, keyboard/INT09 async, clean quit);
@@ -439,7 +459,7 @@ the official release is on `nicholasgower/Lovelock`.
   static-chrome gate (aligned 99.85-99.95%, raw exact 97.59-98.33%) and the
   Mars save differential/determinism checks (whole-frame exact ~71.4-97.9%
   because no-game map is randomized) via headless dosbox-automation 0.85.1;
-  video_selftest 176 checks; runtime_selftest 841 checks (DOS files/vectors/INT
+  video_selftest 205 checks; runtime_selftest 879 checks (DOS files/vectors/INT
   handlers/mouse/video routing/timer/PIT + generated symbol
   metadata/copy-protection + keymap + SMC + tail-jump trampoline, dynamic
   stack INT thunks + Help mouse-wheel scrolling + opt-in enhancement layer
@@ -611,6 +631,13 @@ the official release is on `nicholasgower/Lovelock`.
   `analysis/lift_report.txt`), rebuild, repeat until `0 missed this run`.
   Add permanent boot seeds to `analysis/lift_misses.txt`.
   Do not promote `0x3443F`/`0x0FF8A`/`0x000E0`-style bad targets.
+
+- `tools/lift_simearth.py` wraps each public lifted entry around a static
+  `<name>_impl` body with a `g_recomp_track_fn`-guarded current-function stack
+  bracket (used by `video.c` for legacy 80-byte MAP/GLOBE stride remapping and
+  cache relocation); `tools/check_symbols.py` strips the `_impl` suffix when
+  recovering generated function CS segments.  Keep that parser and wrapper in
+  sync if the generated shape changes.
 
 ## Key facts
 

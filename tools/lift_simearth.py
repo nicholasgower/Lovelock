@@ -964,6 +964,37 @@ def main():
             print(f"  ERROR: {msg}", file=sys.stderr)
         return 1
 
+    # Wrap every lifted entry in a thin current-function stack bracket so the
+    # host runtime can tell which guest function is executing even after a
+    # callee returns (used by video HAL helpers for legacy VGA memory layout).
+    def _wrap_body(body: str) -> str:
+        m = re.search(r'(?m)^(?:/\*[^\n]*\*/\n)?void (\w+)\(CPU \*cpu\)', body)
+        if not m:
+            return body
+        name = m.group(1)
+        sig = f"void {name}(CPU *cpu)"
+        pos = body.find(sig, m.start())
+        if pos < 0:
+            return body
+        impl = body[:pos] + body[pos:].replace(sig, f"static void {name}_impl(CPU *cpu)", 1)
+        wrapper = (
+            f"\nvoid {name}(CPU *cpu)\n{{\n"
+            f"    if (g_recomp_track_fn) {{\n"
+            f"        int recomp_depth = g_recomp_fn_depth;\n"
+            f"        if (recomp_depth < RECOMP_FN_STACK_MAX)\n"
+            f"            g_recomp_fn_stack[recomp_depth] = \"{name}\";\n"
+            f"        g_recomp_fn_depth = recomp_depth + 1;\n"
+            f"        {name}_impl(cpu);\n"
+            f"        g_recomp_fn_depth = recomp_depth;\n"
+            f"    }} else {{\n"
+            f"        {name}_impl(cpu);\n"
+            f"    }}\n"
+            f"}}"
+        )
+        return impl.rstrip() + "\n" + wrapper
+
+    bodies = [_wrap_body(b) for b in bodies]
+
     # Write chunks.
     for old in out_dir.glob("recomp_*.c"):
         old.unlink()

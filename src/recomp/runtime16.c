@@ -49,6 +49,7 @@
 #define OVL_COUNT_OFF SIMEARTH_SYM_OVERLAY_DESCRIPTOR_COUNT_OFFSET
 
 static CPU *g_cpu;
+static int g_virtual_w, g_virtual_h;
 static void fh_close_all(void);
 int g_sim_exit_active;
 int g_sim_exit_code;
@@ -715,6 +716,15 @@ static void idle_wait_throttle(CPU *cpu)
 }
 #endif
 
+const char *g_recomp_fn_stack[RECOMP_FN_STACK_MAX];
+int g_recomp_fn_depth;
+int g_recomp_track_fn;
+const char *runtime_current_fn(void) {
+    int d = g_recomp_fn_depth;
+    if (d <= 0) return "";
+    if (d > RECOMP_FN_STACK_MAX) d = RECOMP_FN_STACK_MAX;
+    return g_recomp_fn_stack[d - 1] ? g_recomp_fn_stack[d - 1] : "";
+}
 int recomp_enter(const char *fn) {
     if (g_cpu) note_guest_sp(g_cpu);
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
@@ -2835,6 +2845,74 @@ static void dos_int21_impl(CPU *cpu)
 
 static uint8_t g_video_mode = 0x03;
 
+void runtime_set_virtual_resolution(int w, int h)
+{
+    if (w < 0) w = 0;
+    if (h < 0) h = 0;
+    if (w == 0 || h == 0) { w = 0; h = 0; }
+    g_virtual_w = w;
+    g_virtual_h = h;
+}
+
+void runtime_get_virtual_resolution(int *w, int *h)
+{
+    if (w) *w = g_virtual_w;
+    if (h) *h = g_virtual_h;
+}
+
+/* Rebuild the guest's EGA geometry globals and line-offset table in the main
+ * DGROUP.  Called after every BIOS mode set and when the host expands or
+ * shrinks the virtual UI canvas for a resized window. */
+static void apply_virtual_resolution_to_ds(CPU *cpu, uint16_t ds)
+{
+    int w = g_virtual_w, h = g_virtual_h;
+    const char *s = getenv("SIMEARTH_VIRTUAL_RES");
+    if (s && *s) {
+        int ew = 0, eh = 0;
+        if (sscanf(s, "%dx%d", &ew, &eh) == 2) { w = ew; h = eh; }
+    }
+    int nw = 640, nh = 350;
+    video_get_native_size(&nw, &nh);
+    uint8_t mode = video_get_mode();
+    if (mode != 0x10 && mode != 0x12) return;
+    int use_virtual = 1;
+    int stride = w / 8;
+    if (w <= 0 || h <= 0 || (w == nw && h == nh)) {
+        use_virtual = 0;
+    } else if ((w & 7) != 0 || w < nw || h < nh ||
+               stride <= 0 || stride > 255 || w > 2040 || h > 650 ||
+               (long)stride * h > 65536L ||
+               (long)stride * (h - 1) >= 65536L) {
+        trace_log("[VIDEO] ignoring virtual UI %dx%d (native %dx%d) limits\n",
+                  w, h, nw, nh);
+        use_virtual = 0;
+    }
+    if (!use_virtual) {
+        w = nw; h = nh; stride = nw / 8;
+    }
+    g_recomp_track_fn = use_virtual;
+    video_set_custom_size(w, h, stride);
+    mem_write16(cpu, ds, 0x7FAA, (uint16_t)w);
+    mem_write16(cpu, ds, 0x7FAC, (uint16_t)h);
+    mem_write16(cpu, ds, 0x7FAE, (uint16_t)stride);
+    uint16_t tabseg = mem_read16(cpu, ds, 0x7FA6);
+    for (int y = 0; y < h; y++)
+        mem_write16(cpu, tabseg, (uint16_t)(0x7FF4 + 2 * y),
+                    (uint16_t)(y * stride));
+    trace_log("[VIDEO] %s UI %dx%d stride=%d (native %dx%d)\n",
+              use_virtual ? "virtual" : "native", w, h, stride, nw, nh);
+}
+
+static void virtual_resolution_override(CPU *cpu)
+{
+    if (cpu) apply_virtual_resolution_to_ds(cpu, GUEST_MAIN_STACK_SEG);
+}
+
+void runtime_apply_virtual_resolution(CPU *cpu)
+{
+    if (cpu) apply_virtual_resolution_to_ds(cpu, GUEST_MAIN_STACK_SEG);
+}
+
 static void bios_int10_impl(CPU *cpu)
 {
     uint8_t old_mode = g_video_mode;
@@ -2845,6 +2923,7 @@ static void bios_int10_impl(CPU *cpu)
             g_low[0x449] = cpu->al;
             g_low[0x44A] = (cpu->al == 0x13 || cpu->al == 0x0D) ? 40 : 80;
             video_set_mode(cpu->al);
+            virtual_resolution_override(cpu);
             enhancements_dispatch_video_mode(cpu, old_mode, cpu->al);
             trace_log("[INT10] set mode %02X\n", cpu->al);
             break;
@@ -3014,10 +3093,19 @@ static void menu_click_sticky_begin(CPU *cpu)
 
 static void mouse_map_coords(int hx, int hy, int *x, int *y)
 {
-    int bw = g_mx_max > 0 ? (g_mx_max + 1) : 640;
-    int bh = g_my_max > 0 ? (g_my_max + 1) : 350;
-    int xx = g_mx_min + (int)((long)hx * (bw - g_mx_min) / 640);
-    int yy = g_my_min + (int)((long)hy * (bh - g_my_min) / 350);
+    /* platform_mouse returns coordinates in the active guest framebuffer
+     * space (native 640x350, or the expanded virtual canvas when the window
+     * is enlarged), so normalize against the current video size rather than
+     * assuming 640x350.  The guest sets its INT 33 device range to the same
+     * virtual canvas width/height minus a 4-pixel margin. */
+    int gw = 640, gh = 350;
+    video_get_size(&gw, &gh);
+    if (gw <= 0) gw = 640;
+    if (gh <= 0) gh = 350;
+    int bw = g_mx_max > 0 ? (g_mx_max + 1) : gw;
+    int bh = g_my_max > 0 ? (g_my_max + 1) : gh;
+    int xx = g_mx_min + (int)((long)hx * (bw - g_mx_min) / gw);
+    int yy = g_my_min + (int)((long)hy * (bh - g_my_min) / gh);
     if (xx < g_mx_min) xx = g_mx_min;
     if (xx > g_mx_max) xx = g_mx_max;
     if (yy < g_my_min) yy = g_my_min;

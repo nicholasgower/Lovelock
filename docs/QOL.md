@@ -237,37 +237,78 @@ any duration therefore leaves the dropdown open; moving out of the bar while
 still held restores the real held state so press-drag-release item selection
 works unchanged.  Escape or clicking outside closes a sticky dropdown.
 
-## Window scaling and fullscreen
+## Window scaling, virtual workspace and fullscreen
 
-- Window sizes are `native_mode_size * integer_scale` in physical pixels
-  (DPI-aware on Win32 and SDL on Windows, preserving the existing sizing).  For
-  mode E 640x350: `1` = 640x350, `2` = 1280x700, `3` = 1920x1050, `fit` = the
-  largest integer scale fitting the work area (e.g. 3200x1750 on a 3840x2088
-  work area).  Alternate display modes V/e/M/m/H still resize from their own
-  native `video_get_size()`.
-- Explicit `1`/`2`/`3` are exact; `fit` uses the largest integer scale that fits
-  the usable work area (capped at 16; fallback 2x when bounds are unavailable).
-  Default `auto` keeps the original Win32 2x-if-fits-else-1x rule and elsewhere
-  stays 2x.
-- `--fullscreen` starts fullscreen; **Alt+Enter** and **F11** toggle it at runtime
-  and are swallowed by the host (never delivered to the guest; on Win32 the Alt
-  make is also deferred/dropped for pure Alt+Enter so no part of the shortcut
-  leaks, while guest Alt+letter chords still see Alt before the letter).
-- Win32 fullscreen saves the previous style/exstyle/window placement and uses a
-  borderless `WS_POPUP` window covering the current monitor (`rcMonitor`),
-  restoring the previous style/rect on exit.
-- SDL2 fullscreen uses `SDL_SetWindowFullscreen(SDL_WINDOW_FULLSCREEN_DESKTOP)`
-  and restores the scaled windowed size on exit.  Both backends present with
-  nearest-neighbor pixels and, in fullscreen, center the largest integer
-  multiple of the native framebuffer with black letterbox bars.  Windowed
-  rendering/resizing and mouse mapping retain the existing stretch mapping.
-- Fullscreen mouse mapping maps the pointer through the centered integer
-  presentation rectangle back to the existing 640x350 virtual guest grid, then
-  `runtime16.c` maps it to the guest mouse device bounds as before.  Mouse
-  mapping after toggling fullscreen and in alternate modes is preserved.
-- Guest framebuffer contents, `video_snapshot()` BMPs, and the game's
-  File -> Snapshot PCX path are untouched by host scaling/fullscreen.
-- The OS mouse pointer is hidden while it is over the game client area (Win32
+- **Initial DOS-scale presentation:** the interactive window opens at the
+  active video mode's native size times its base integer scale (DPI-aware on
+  Win32 and SDL on Windows, preserving the existing sizing).  For mode E
+  640x350: default `auto` is 2x when it fits the desktop work area else 1x
+  (`1` = 640x350, `2` = 1280x700, `3` = 1920x1050), and `fit` uses the largest
+  integer scale fitting the work area capped at 16.  Alternate display modes
+  V/e/M/m/H still open from their own native size.  Headless runs and default
+  startup keep the native 640x350 (or mode-native) guest framebuffer and BMP
+  snapshots unchanged.
+- **Resized windows expand the guest virtual EGA canvas, not the UI zoom:**
+  resizing the window (or starting larger via `--scale 3`, `--scale fit`,
+  `--fullscreen`, or on a large desktop) keeps the base UI scale (`2x` DOS
+  presentation when the configured base scale is 2 or higher, or explicit
+  `1x` when `--scale 1`/auto fallback selected it) and grows the virtual
+  canvas computed from the client size.  The cyan header bar is redrawn across
+  the full new top width, header buttons/menus/windows keep their DOS pixel
+  size and top-left positions, and the extra right/bottom area becomes the
+  gray desktop workspace (so more windows fit without magnifying text).
+  Examples: 1280x700 -> 640x350 native canvas; 1600x900 -> 800x450 virtual
+  canvas at 2x; `--scale 3` 1920x1050 -> 960x525 virtual canvas at 2x;
+  fullscreen 1920x1080 -> 960x540 at 2x.  Odd client sizes round the virtual
+  width down to a multiple of 8 pixels; windows smaller than native*base fall
+  back to the native 640x350 canvas stretched into the client.
+- **EGA limits:** the guest virtual canvas is constrained by the 4-plane
+  64 KiB EGA framebuffer (`stride * height <= 65536`, stride <= 255, width
+  multiple of 8 and <= 2040) and the DGROUP line-offset table (height <= 650).
+  If a client is so large that the base-scale virtual canvas exceeds those
+  limits, the integer physical scale is raised until the canvas fits (e.g.
+  3840x2160 -> 960x540 virtual canvas at 4x physical scale).
+- **Live resize behaviour:** `src/main.c` recomputes the virtual resolution on
+  every Win32 `WM_SIZE`, SDL2 size event, overlay scale/fullscreen change and
+  mode change, then updates the guest geometry globals (`DS:7FAA` width,
+  `DS:7FAC` height, `DS:7FAE` stride, line table at `7FF4 + 2*y`) through
+  `runtime_apply_virtual_resolution()`.  `src/recomp/video.c` migrates the
+  current planar framebuffer into the new stride/height in place (so existing
+  window pixels and open game windows stay put instead of shearing), fills the
+  newly exposed right/bottom area with the desktop gray/cyan header, and moves
+  the font/UI cache between plane offsets `0xA000..0xFFFF` and `+0x10000` when
+  the canvas crosses the 64 KiB boundary; subsequent guest drawing uses the new
+  virtual geometry.  Shrinking crops back to the smaller canvas.
+- **Mouse mapping:** window client coordinates map to the active virtual guest
+  pixel grid (`g_ui_w`/`g_ui_h`) in `src/main.c`, and `runtime16.c`
+  `mouse_map_coords()` normalizes against the active video size into the
+  guest's INT 33h device range (guest sets it to virtual width/height - 4), so
+  header buttons stay clickable at the same logical positions and far-workspace
+  clicks/globe drags map correctly.
+- **`--fullscreen` / Alt+Enter / F11:** `--fullscreen` starts fullscreen;
+  **Alt+Enter** and **F11** toggle it at runtime and are swallowed by the host
+  (never delivered to the guest; on Win32 the Alt make is also deferred/dropped
+  for pure Alt+Enter so no part of the shortcut leaks, while guest Alt+letter
+  chords still see Alt before the letter).  Win32 fullscreen saves the previous
+  style/exstyle/window placement and uses a borderless `WS_POPUP` window
+  covering the current monitor (`rcMonitor`), restoring the previous
+  style/rect on exit.  SDL2 fullscreen uses
+  `SDL_SetWindowFullscreen(SDL_WINDOW_FULLSCREEN_DESKTOP)` and restores the
+  scaled windowed size on exit.  Both backends present with nearest-neighbor
+  pixels and, in fullscreen, center the largest integer multiple of the active
+  virtual canvas with black letterbox bars; mouse mapping goes through that
+  centered rectangle to virtual guest pixels.  Windowed rendering maps the
+  client rectangle to virtual pixels (exact 2x/1x at integer sizes) and uses
+  nearest-neighbor presentation.
+- **Guest framebuffer/PCX snaps:** `File -> Snapshot` PCX output and headless
+  BMP snapshots still reflect the active guest canvas (640x350 default, or the
+  larger virtual dimensions while a window is enlarged); host scaling does not
+  modify guest framebuffer contents.
+- **Test hooks:** `SIMEARTH_VIRTUAL_RES=WxH` forces the virtual canvas on video
+  mode set (validation still falls back to native for invalid sizes);
+  `SIMEARTH_VIRTUAL_SCRIPT="ms:WxH;..."` applies timed virtual resizes on guest
+  poll points for headless coverage (used by the `virtual_resize` playtest).
+- **OS mouse pointer:** hidden while it is over the game client area (Win32
   `WM_SETCURSOR` on `HTCLIENT`; SDL2 transparent window cursor), because the
   guest draws its own software cursor in the framebuffer.  Window-frame and
   resize-border cursors keep their normal appearance.
@@ -278,6 +319,13 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   a stall) and mode/monitor changes are re-queried once per second, so the
   guest's software cursor updates in step with the display and does not trail
   the host pointer.
+- **Validation note:** agent sessions cannot drive visible windows per
+  repository rules; pure geometry tests (`ui_geometry.h` including
+  `ui_virtual_res_for_client`), `video_selftest.c` canvas migration checks,
+  `runtime_selftest.c` virtual-mode/INT 10h/INT 33h checks and the headless
+  `virtual_resize` playtest cover the feature.  Real interactive resize/
+  fullscreen behaviour should be rechecked with the manual desktop checklist
+  in this repository when run on a desktop.
 
 ## Focus-loss input safety
 
@@ -525,7 +573,7 @@ drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 841 checks (including keymap, SMC,
+on both builds; `runtime_selftest.py` 879 checks (including keymap, SMC,
 tail-trampoline, Help mouse-wheel scrolling, optional enhancement
 hook/override and crash report formatting/action/recursion checks);
 `crash_report_test.py` 12/12 headless

@@ -4734,6 +4734,134 @@ def scenario_climate_layers(args, verbose):
     return merged, results[0][1]
 
 
+def scenario_virtual_resize(args, verbose):
+    """Grow/shrink live virtual EGA canvas through SIMEARTH_VIRTUAL_SCRIPT
+    (headless stand-in for interactive window resizes): the initial frame
+    stays 640x350 DOS scale, larger clients expand the virtual canvas to
+    960x525 while keeping the top-left UI/window pixels unchanged, extend the
+    cyan header bar across the top and fill new workspace with desktop gray.
+    Shrinking back crops to 640x350, re-expanding preserves content, and a
+    menu opened after crossing the 64 KiB plane boundary still renders text
+    (relocated font/UI cache)."""
+    name = "virtual_resize"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER),
+                        (8100, KEY_ESC)])
+    mouse = ["0:600:340:0"]
+    mouse.extend(click_events(7100, 10, 8))
+    snaps = snaps_script([
+        (3000, "native"),
+        (4000, "wide"),
+        (5500, "shrunk"),
+        (6800, "wide2"),
+        (7800, "menu"),
+        (9000, "closed"),
+    ])
+    virtual = "3200:960x525;4700:640x350;6000:960x525"
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 10,
+                       args.exe, args.game_dir,
+                       extra={"SIMEARTH_VIRTUAL_SCRIPT": virtual})
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    c.need(run.has_input("mouse 10,8 buttons=1"),
+           "File menu click after resize was not delivered")
+
+    def px(frame, x, y):
+        row = frame.rows[y]
+        i = x * 3
+        return (row[i], row[i + 1], row[i + 2])
+
+    native = run.snap("native")
+    wide = run.snap("wide")
+    shrunk = run.snap("shrunk")
+    wide2 = run.snap("wide2")
+    menu = run.snap("menu")
+    closed = run.snap("closed")
+    frames = [("native", native), ("wide", wide), ("shrunk", shrunk),
+              ("wide2", wide2), ("menu", menu), ("closed", closed)]
+    c.need(all(f is not None for _, f in frames),
+           "missing virtual_resize snapshot: " +
+           ", ".join(n for n, f in frames if f is None))
+    if any(f is None for _, f in frames):
+        return c, run
+    sizes = [(n, f.w, f.h) for n, f in frames]
+    c.note("snapshot sizes: " + ", ".join(f"{n}={w}x{h}"
+                                          for n, w, h in sizes))
+    c.need(native.w == 640 and native.h == 350,
+           f"initial virtual canvas was not native 640x350 "
+           f"({native.w}x{native.h})")
+    c.need(wide.w == 960 and wide.h == 525,
+           f"expanded virtual canvas is not 960x525 ({wide.w}x{wide.h})")
+    c.need(shrunk.w == 640 and shrunk.h == 350,
+           f"shrunk virtual canvas is not native 640x350 "
+           f"({shrunk.w}x{shrunk.h})")
+    c.need(wide2.w == 960 and wide2.h == 525,
+           f"re-expanded virtual canvas is not 960x525 "
+           f"({wide2.w}x{wide2.h})")
+    # Existing UI/window pixels stay in place (same physical size/positions)
+    # while only the new right/bottom area becomes desktop workspace.  Compare
+    # static chrome boxes (header, left button panel, right map panel) because
+    # the centered "No Game in Progress" title line blinks over time.
+    def shared_diff(a, b, box):
+        x0, y0, x1, y1 = box
+        count = 0
+        for y in range(y0, min(y1, a.h, b.h)):
+            ra, rb = a.rows[y], b.rows[y]
+            for x in range(x0, min(x1, a.w, b.w)):
+                i = x * 3
+                if ra[i:i + 3] != rb[i:i + 3]:
+                    count += 1
+        return count
+
+    fixed_boxes = [(0, 0, 640, 18), (0, 18, 80, 290), (440, 60, 640, 290)]
+    d_keep = sum(shared_diff(native, wide, box) for box in fixed_boxes)
+    d_re = sum(shared_diff(wide, wide2, box) for box in fixed_boxes)
+    c.note(f"static UI/window chrome preserved diff native->wide {d_keep}, "
+           f"wide->wide2 {d_re}")
+    c.need(d_keep < 100,
+           f"expanding changed existing top-left UI chrome (diff {d_keep})")
+    c.need(d_re < 100,
+           f"shrink/re-expand changed existing top-left UI chrome "
+           f"(diff {d_re})")
+    # Cyan header stretches across the new full top width; new workspace is
+    # desktop gray.
+    hdr = px(wide, 900, 5)
+    wrk = px(wide, 900, 200)
+    bot = px(wide, 300, 500)
+    right = px(wide, 940, 450)
+    c.note(f"wide pixels header={hdr} workspace={wrk} bottom={bot} "
+           f"right={right}")
+    c.need(hdr == (85, 255, 255),
+           f"cyan header did not stretch to full width ({hdr})")
+    c.need(wrk == (170, 170, 170) and bot == (170, 170, 170) and
+           right == (170, 170, 170),
+           f"expanded workspace not desktop gray ({wrk}, {bot}, {right})")
+    c.need(px(wide, 10, 200) == px(native, 10, 200),
+           "existing left-side window pixel moved/changed on resize")
+    # Menu opened after resize draws readable dark-blue text from the
+    # relocated font cache over the new canvas; Escape restores the frame.
+    menu_diff = diff_pixels(wide2, menu, (0, 18, 140, 140))
+    closed_diff = (diff_pixels(wide2, closed, (0, 18, 140, 38)) +
+                   diff_pixels(wide2, closed, (0, 60, 140, 140)))
+    dark_blue = 0
+    for y in range(18, 140):
+        row = menu.rows[y]
+        for x in range(0, 130):
+            i = x * 3
+            if (row[i], row[i + 1], row[i + 2]) == (0, 0, 170):
+                dark_blue += 1
+    c.note(f"post-resize File menu diff {menu_diff}, dark-blue text pixels "
+           f"{dark_blue}, closed diff {closed_diff}")
+    c.need(menu_diff > 1000,
+           f"File menu did not open after virtual resize (diff {menu_diff})")
+    c.need(dark_blue > 500,
+           f"File menu text missing/garbled after virtual resize "
+           f"(dark-blue pixels {dark_blue})")
+    c.need(closed_diff < 500,
+           f"File menu did not close cleanly after virtual resize "
+           f"(diff {closed_diff})")
+    return c, run
+
+
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
@@ -4770,6 +4898,7 @@ SCENARIOS = {
     "uncapped_long_run": scenario_uncapped_long_run,
     "energy_controls": scenario_energy_controls,
     "climate_layers": scenario_climate_layers,
+    "virtual_resize": scenario_virtual_resize,
 }
 
 

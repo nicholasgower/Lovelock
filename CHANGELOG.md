@@ -75,8 +75,28 @@ new crash-debugging helpers.
   windows, covered/hidden Help, or while the F9 settings overlay is open.
   Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
   scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
-  now 841 checks).
+  now 879 checks).
 
+- **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):**
+  resizing the host window now keeps the DOS-scale UI/header-button size and
+  expands the guest's virtual EGA canvas instead of zooming the whole game:
+  the cyan header stretches across the full top width, game windows stay at
+  their DOS pixel size/positions, and the extra right/bottom area becomes gray
+  desktop workspace.  The initial 1280x700 window still boots 640x350 (native
+  headless snapshots unchanged); larger clients/`--scale 3`/`fit`/fullscreen
+  grow the virtual canvas at the base 2x scale (1x when explicitly selected),
+  raising the integer physical scale only when EGA plane/line-table limits
+  would be exceeded.  Live resizes update DGROUP `7FAA`/`7FAC`/`7FAE` and the
+  line table, migrate the existing planar framebuffer to the new stride/height
+  (preserving pixels and extending header/workspace colors), relocate the
+  GR.OVL font/UI cache across the 64 KiB plane boundary, remap legacy 80-byte
+  stride MAP/GLOBE blitters via lifted-function tracking, and normalize INT33
+  mouse coordinates against the active virtual size.  Added game-free
+  `ui_virtual_res_for_client()`/mouse/INT10 virtual checks in
+  `tools/runtime_selftest.c` (879 checks), virtual-canvas migration tests in
+  `tools/video_selftest.c` (205 checks), the headless `virtual_resize`
+  playtest scenario (36 scenarios total), and test hooks
+  `SIMEARTH_VIRTUAL_RES`/`SIMEARTH_VIRTUAL_SCRIPT`.
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
   `tools/debug_run.py` (isolated `work/debug/<name>/run` repro runner with
@@ -103,7 +123,7 @@ new crash-debugging helpers.
   GUI, and clean `File -> Quit` exit 0 does not trigger it. Added the test-only
   `SIMEARTH_CRASH_TEST` fault-injection hook, `tools/crash_report_test.py`
   (12 headless cases), crash-report format/action/recursion checks in
-  `tools/runtime_selftest.c` (813 checks), and a manual real-window checklist
+  `tools/runtime_selftest.c` (879 checks), and a manual real-window checklist
   in `docs/CRASH.md`.
 
 ### Fixed
@@ -119,7 +139,7 @@ new crash-debugging helpers.
   skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
   reported `R6000` stack overflow / `R6001` null pointer assignment with
   cascading garbage dispatch misses.  Promoted `5 2C8A0` in
-  `analysis/lift_misses.txt`; `tools/playtest.py` now has 35 parallel scenarios
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 36 parallel scenarios
   with a `globe_scroll` regression covering the rapid-drag path.
 
 ### Changed
