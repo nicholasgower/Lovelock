@@ -586,6 +586,7 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
     apprun = appdir / "AppRun"
     apprun.write_text('#!/bin/sh\nHERE=$(dirname "$(readlink -f "$0")")\nexec "$HERE/usr/bin/Lovelock" "$@"\n',
                       encoding="utf-8", newline="\n")
+    apprun.chmod(0o755)
     desktop = appdir / "lovelock.desktop"
     desktop.write_text("[Desktop Entry]\nType=Application\nName=Lovelock\nExec=Lovelock\n"
                        "Icon=lovelock\nCategories=Game;\nTerminal=false\n", encoding="utf-8", newline="\n")
