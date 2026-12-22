@@ -16,7 +16,7 @@ Optional --window checks (Windows interactive desktop, Win32 GDI or SDL2):
   * startup --scale 1/3/fit and default 2x client sizes;
   * --fullscreen startup and Alt+Enter / F11 toggle restore style/client size,
     with host shortcuts absent from the guest IRQ09 trace;
-  * F12 host-only BMP screenshot under work/;
+  * F12 host-only PNG screenshot under work/;
   * focus loss synthesizes a guest key-break and releases held mouse buttons;
   * real OS keyboard remap via --keymap and host prefs keymap (mapped make +
     matching break, focus-loss break for a held remapped key, late key-up
@@ -37,7 +37,6 @@ import ctypes.wintypes as wt
 import os
 import re
 import shutil
-import struct
 import subprocess
 import sys
 import time
@@ -91,29 +90,24 @@ def run_cli(exe: Path, args: list[str], cwd: Path, env: dict,
     return {"rc": p.returncode, "text": text, "args": args}
 
 
-def bmp_stats(path: Path) -> tuple[int, int, int, int] | None:
-    if not path.is_file():
+def wait_screenshot(work: Path, timeout: float = 4.0) -> Path | None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        for shot in work.glob("screenshot_*.png"):
+            return shot
+        time.sleep(0.08)
+    return None
+
+
+def png_stats(path: Path | None) -> tuple[int, int, int, int] | None:
+    """(width, height, colours, nonblack pixels) of an F12 PNG."""
+    if path is None:
         return None
-    raw = path.read_bytes()
-    if raw[:2] != b"BM" or len(raw) < 54:
-        return None
-    off = struct.unpack_from("<I", raw, 10)[0]
-    w, h = struct.unpack_from("<ii", raw, 18)
-    bpp = struct.unpack_from("<H", raw, 28)[0]
-    if bpp != 24 or w <= 0 or h <= 0:
-        return (w, h, 0, 0)
-    stride = (w * 3 + 3) // 4 * 4
-    colors = set()
-    nonblack = 0
-    for y in range(0, h, max(1, h // 50)):
-        row = off + (h - 1 - y) * stride
-        for x in range(0, w, max(1, w // 60)):
-            i = row + x * 3
-            b, g, r = raw[i], raw[i + 1], raw[i + 2]
-            colors.add((r, g, b))
-            if r or g or b:
-                nonblack += 1
-    return (w, h, len(colors), nonblack)
+    from screenshot_test import read_png
+    time.sleep(0.2)  # let the write finish
+    w, h, rgb = read_png(path)
+    pixels = list(zip(*[iter(rgb)] * 3))
+    return w, h, len(set(pixels)), sum(any(p) for p in pixels)
 
 
 class Suite:
@@ -153,7 +147,8 @@ class Suite:
              ["Usage: Lovelock", "--scale auto|1|2|3|fit", "--volume 0..100",
               "SIMEARTH_VOLUME", "SIMEARTH_MUTE", "SIMEARTH_SAVE_BACKUPS",
               "--keymap", "SIMEARTH_KEYMAP", "--prefs", "--data-dir",
-              "Alt+Enter", "F11", "F12"], False),
+              "Alt+Enter", "F11", "F12", "Ctrl+F12", "Shift+F12",
+              "--screenshot-format png|bmp"], False),
             ("help_short", ["-h"], ["Usage: Lovelock"], False),
             ("version", ["--version"], ["Lovelock 0.6.0"], False),
             ("version_short", ["-V"], ["Lovelock 0.6.0"], False),
@@ -185,6 +180,10 @@ class Suite:
             ("data_dir_empty", ["--data-dir="], "--data-dir requires a directory argument"),
             ("keymap_missing", ["--keymap"], "--keymap requires a file argument"),
             ("keymap_empty", ["--keymap="], "--keymap requires a file argument"),
+            ("shot_format_bad", ["--screenshot-format", "gif"],
+             "invalid --screenshot-format"),
+            ("shot_format_missing", ["--screenshot-format"],
+             "--screenshot-format requires a value"),
             ("unknown", ["--definitely-unknown"], "unknown option"),
             ("fullscreen_value", ["--fullscreen=1"], "unknown option"),
             ("game_dir_missing", ["--game-dir"],
@@ -212,6 +211,7 @@ class Suite:
             "bad_bool": ("mute = maybe\n", "invalid value"),
             "missing_eq": ("scale 2\n", "expected key = value"),
             "unknown_key": ("mystery = 1\n", "unknown key"),
+            "bad_shot_format": ("screenshot_format = gif\n", "invalid value"),
             "empty_keymap": ("keymap =\n", "invalid value for 'keymap'"),
         }
         for name, (body, needle) in cases.items():
@@ -250,6 +250,7 @@ class Suite:
             for needle in ("scale = fit", "fullscreen = false",
                            "volume = 70", "mute = off",
                            "save_backups = on", "enhance = guest-trace",
+                           "screenshot_format = png",
                            "game_dir =", "keymap ="):
                 if needle not in body:
                     fails.append(f"generated prefs missing {needle!r}")
@@ -591,6 +592,26 @@ class Suite:
                 ("12", "1", "1"):
             fails.append(f"CLI should override existing env: {h}")
         self.check("cli_over_env", fails, f"host={h}")
+
+        # screenshot_format: CLI > SIMEARTH_SCREENSHOT_FORMAT > prefs > png.
+        var = "SIMEARTH_SCREENSHOT_FORMAT"
+        fails = []
+        for name, args, prefs, env_value, want in (
+                ("default", [], None, None, "png source=default"),
+                ("prefs", [], "screenshot_format = BMP\n", None, "bmp source=prefs"),
+                ("env", [], "screenshot_format = bmp\n", "png", "png source=env"),
+                ("env_empty", [], "screenshot-format = bmp\n", "", "bmp source=prefs"),
+                ("cli", ["--screenshot-format=bmp"], "screenshot_format = png\n",
+                 "png", "bmp source=cli")):
+            r = self.boot("shot_" + name, gargs + args, prefs_body=prefs,
+                          env_extra=None if env_value is None else {var: env_value})
+            if f"[HOST] screenshot_format={want}" not in r["text"]:
+                fails.append(f"{name}: missing screenshot_format={want}")
+        r = self.boot("shot_env_bad", gargs, env_extra={var: "gif"})
+        if r["rc"] != 2 or f"invalid {var} value 'gif'" not in r["text"] or \
+                not self.no_boot(r["text"]):
+            fails.append(f"invalid {var} not rejected before boot (rc={r['rc']})")
+        self.check("screenshot_format_precedence", fails)
 
         # SIMEARTH_PREFS env path is loaded; explicit --prefs overrides it.
         d = self.new_dir("prefs_env_override")
@@ -999,19 +1020,16 @@ class Suite:
                 user32.keybd_event(0x7B, 0x58, 0, 0)       # VK_F12 down
                 time.sleep(0.06)
                 user32.keybd_event(0x7B, 0x58, 2, 0)       # up
-                shot = sess["dir"] / "work" / "screenshot_001.bmp"
-                deadline = time.monotonic() + 4.0
-                while time.monotonic() < deadline and not shot.is_file():
-                    time.sleep(0.08)
-                st = bmp_stats(shot)
+                shot = wait_screenshot(sess["dir"] / "work")
+                st = png_stats(shot)
                 if st is None:
-                    fails.append("F12 did not write work/screenshot_001.bmp")
+                    fails.append("F12 did not write work/screenshot_*.png")
                 elif st[0] != 640 or st[1] != 350 or st[2] < 8:
                     fails.append(f"F12 screenshot stats unexpected: {st}")
                 if "[IRQ09] make scan=58" in log_text(sess):
                     fails.append("F12 leaked to guest")
-                if "snapshot work/screenshot_001.bmp" not in log_text(sess):
-                    fails.append("F12 screenshot not logged via video_snapshot")
+                if "[HOST] screenshot saved work/" not in log_text(sess):
+                    fails.append("F12 screenshot not logged")
 
                 # Focus loss while key+mouse held: real OS focus switch to a
                 # temporary Tk window; synthetic break + mouse release.
@@ -1229,11 +1247,8 @@ class Suite:
                 user32.keybd_event(0x7B, 0x58, 0, 0)
                 time.sleep(0.06)
                 user32.keybd_event(0x7B, 0x58, 2, 0)
-                shot = sess["dir"] / "work" / "screenshot_001.bmp"
-                deadline = time.monotonic() + 4.0
-                while time.monotonic() < deadline and not shot.is_file():
-                    time.sleep(0.08)
-                st = bmp_stats(shot)
+                shot = wait_screenshot(sess["dir"] / "work")
+                st = png_stats(shot)
                 if st is None or st[0] != 640 or st[1] != 350 or st[2] < 8:
                     fails.append(f"F12 screenshot with keymap unexpected: {st}")
                 txt = log_text(sess)

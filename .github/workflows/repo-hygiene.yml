@@ -94,6 +94,9 @@ jobs:
       - name: Host UI overlay selftest (game-free)
         run: python tools/host_ui_test.py --selftest-only
 
+      - name: Screenshot and PNG selftest (game-free)
+        run: python tools/screenshot_test.py --selftest-only
+
       - name: Crash triage selftest (game-free)
         run: python tools/crash_triage.py --selftest
 

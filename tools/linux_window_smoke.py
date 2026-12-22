@@ -45,7 +45,7 @@ Scenarios (default runs all of them in this order):
   resize       Resize the X11 window (480x263 -> 960x525 -> 520x285), map XTEST
                clicks at each size through main/copy-protection modal/setup/Begin,
                include a zero-delay click edge regression, WM_DELETE close.
-  qol          Real X11 --prefs scale=1 window + F12 BMP screenshot; --keymap
+  qol          Real X11 --prefs scale=1 window + F12 PNG screenshot; --keymap
                remap + focus-loss held key/mouse release; --enhance mute-focus
                (unmuted and prior --mute) synthetic FocusIn/FocusOut traces; and
                --enhance guest-trace boot/Enter/summary.
@@ -583,31 +583,6 @@ def wait_until(predicate, timeout: float = 2.0, interval: float = 0.05) -> bool:
             return True
         time.sleep(interval)
     return bool(predicate())
-
-
-def bmp_stats(path: Path) -> tuple[int, int, int, int] | None:
-    if not path.is_file():
-        return None
-    raw = path.read_bytes()
-    if raw[:2] != b"BM" or len(raw) < 54:
-        return None
-    off = struct.unpack_from("<I", raw, 10)[0]
-    w, h = struct.unpack_from("<ii", raw, 18)
-    bpp = struct.unpack_from("<H", raw, 28)[0]
-    if bpp != 24 or w <= 0 or h <= 0:
-        return (w, h, 0, 0)
-    stride = (w * 3 + 3) // 4 * 4
-    colors = set()
-    nonblack = 0
-    for y in range(0, h, max(1, h // 50)):
-        row = off + (h - 1 - y) * stride
-        for x in range(0, w, max(1, w // 60)):
-            i = row + x * 3
-            b, g, r = raw[i], raw[i + 1], raw[i + 2]
-            colors.add((r, g, b))
-            if r or g or b:
-                nonblack += 1
-    return (w, h, len(colors), nonblack)
 
 
 class Result:
@@ -2142,9 +2117,8 @@ def scenario_qol(args, verbose: bool = False,
             result.need((g[2], g[3]) == (640, 350),
                         f"--prefs scale=1 window {g[2]}x{g[3]} != 640x350")
             win.key_tap("F12")
-            shot = sess.run_dir / "work" / "screenshot_001.bmp"
-            got = wait_until(lambda: shot.is_file(), timeout=4.0)
-            st = bmp_stats(shot) if got else None
+            from host_options_test import png_stats, wait_screenshot
+            st = png_stats(wait_screenshot(sess.run_dir / "work"))
             result.need(st is not None and st[0] == 640 and st[1] == 350 and
                         st[2] >= 4 and st[3] > 0,
                         f"F12 screenshot stats unexpected: {st}")
@@ -2153,8 +2127,8 @@ def scenario_qol(args, verbose: bool = False,
                         "F12 leaked to guest")
             result.need("[ENH]" not in txt,
                         "default-off qol prefs run emitted [ENH]")
-            result.need("snapshot work/screenshot_001.bmp" in txt,
-                        "F12 screenshot not logged via video_snapshot")
+            result.need("[HOST] screenshot saved work/" in txt,
+                        "F12 screenshot not logged")
             x.send_wm_delete(win.win)
             rc = sess.wait_exit(timeout=8.0)
             result.need(rc == 0,
