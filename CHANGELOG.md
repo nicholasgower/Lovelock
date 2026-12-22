@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Map inspector (`docs/MAP_INSPECTOR.md`, #53):** see what is in the map cell
+  under the pointer in the Map and Edit windows.  `pointer` shows the
+  coordinates and main values beside the pointer; `pinned` shows every known
+  value and a legend for the current layer in a corner.  Turn it on in F9 >
+  Enhancements, or with `--map-inspector`, `SIMEARTH_MAP_INSPECTOR` or prefs
+  `map_inspector`.  It is off by default, never changes the game, and stays out
+  of screenshots and saves.
 - **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change
