@@ -27,6 +27,13 @@
   `--enhance menu-es` shows the menu bar and the File and Options menus in
   Spanish, using the game's own menu layout, clicks and check marks.
 
+- **Clipboard and selection in host text fields (`docs/OVERLAY.md`, #51):** text
+  boxes in the F9 overlay support Ctrl+A/C/X/V, Shift+arrows and mouse
+  selection.  Pasted text follows the same rules as typing, with a message when
+  something had to be left out.  These keys never reach the game while the
+  overlay is open.  Releasing Alt inside the overlay can no longer leave it stuck
+  in the game.
+
 ### Changed
 
 - **Safer saves (`docs/SAVE_FORMAT.md`, issue #35):** a planet save now replaces
