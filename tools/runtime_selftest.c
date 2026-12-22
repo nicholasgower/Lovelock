@@ -3394,6 +3394,145 @@ static void test_enhancements_hook_layer(void)
     CHECK(enhancements_total_dispatches() == 0);
 }
 
+/* ---- menu-es prototype on a fake menu (docs/GUEST_TEXT.md) ------------- */
+#define ES_DG    0x5169u
+#define ES_SEG   0x6000u   /* fake menu resource */
+#define ES_STR   0x0400u
+#define ES_ITEMS 9u
+
+static const char *const g_es_lists[3][ES_ITEMS + 1] = {
+    { "File", "Windows", "Models", "Graphs", "Options", "Speed", "DataSound",
+      NULL },
+    { " New Planet", " Load Planet", " Save Planet", " Save As...", "--",
+      " Snapshot", "--", " Quit", NULL },
+    { " Goto Events", "\020Update Background", " Compress Edit Screen",
+      "\020Music", "\020Sound Effects", " Messages", "\020Autoscroll", "--",
+      " Save Options & Windows", NULL },
+};
+
+/* Root entries 0, 1 and 5 hold the lists above; 2 is an untranslated list. */
+static void es_setup_menu(void)
+{
+    static const unsigned root_index[3] = { 0, 1, 5 };
+    uint16_t str = ES_STR;
+    memset(g_cpu.mem + ES_SEG * 16u, 0, 0x1000);
+    memset(g_cpu.mem + 0xE0000u, 0, 0x1000);
+    for (unsigned l = 0; l < 3; l++) {
+        uint16_t table = (uint16_t)(0x0040u + l * 0x40u);
+        mem_write16(&g_cpu, ES_SEG, (uint16_t)(root_index[l] * 4u), table);
+        mem_write16(&g_cpu, ES_SEG, (uint16_t)(root_index[l] * 4u + 2u),
+                    ES_SEG);
+        for (unsigned i = 0; g_es_lists[l][i]; i++) {
+            int n = (int)strlen(g_es_lists[l][i]) + 1;
+            put_bytes(ES_SEG, str, g_es_lists[l][i], n);
+            mem_write16(&g_cpu, ES_SEG, (uint16_t)(table + i * 4u), str);
+            mem_write16(&g_cpu, ES_SEG, (uint16_t)(table + i * 4u + 2u),
+                        ES_SEG);
+            str = (uint16_t)(str + n);
+        }
+    }
+    mem_write16(&g_cpu, ES_DG, 0xA394, 0);
+    mem_write16(&g_cpu, ES_DG, 0xA396, ES_SEG);
+    mem_write16(&g_cpu, ES_DG, 0x7FCE, 0);
+    mem_write16(&g_cpu, ES_DG, 0x7FD0, 0xC100);
+    mem_write16(&g_cpu, ES_DG, 0x7FD2, 14);
+    mem_write8(&g_cpu, ES_DG, 0x7FD4, 14);
+    mem_write8(&g_cpu, ES_DG, 0x7FD6, 8);
+    mem_write16(&g_cpu, ES_DG, 0x7FAA, 640);
+}
+
+static const char *es_label(unsigned list, unsigned item)
+{
+    uint16_t table = (uint16_t)(0x0040u + list * 0x40u + item * 4u);
+    uint16_t off = mem_read16(&g_cpu, ES_SEG, table);
+    uint16_t seg = mem_read16(&g_cpu, ES_SEG, (uint16_t)(table + 2u));
+    return (const char *)g_cpu.mem + seg * 16u + off;
+}
+
+static void test_menu_es(void)
+{
+    static uint8_t before[0x1000];
+    const char *fn = SIMEARTH_SYM_UI_MENU_BAR_DRAW_LIFTED_NAME;
+    CPU saved;
+    CHECK(init_image("selftest.rom") == 0);
+    enhancements_reset();
+
+    /* Off: the hook point leaves the menu alone. */
+    es_setup_menu();
+    memcpy(before, g_cpu.mem + ES_SEG * 16u, sizeof before);
+    CHECK(enhancements_guest_enter(&g_cpu, fn) == 0);
+    CHECK(!memcmp(before, g_cpu.mem + ES_SEG * 16u, sizeof before));
+    CHECK(mem_read16(&g_cpu, 0xE000, 0x0100) == 0);
+
+    CHECK(enhancements_configure("menu_es") == 0);
+    CHECK(enhancements_hook_count() == 1);
+
+    /* No menu loaded yet. */
+    mem_write16(&g_cpu, ES_DG, 0xA396, 0);
+    CHECK(enhancements_guest_enter(&g_cpu, fn) == 0);
+    CHECK(!strcmp(es_label(0, 0), "File"));
+
+    /* A small-cell font, a non-ROM font, a narrow screen or an unexpected
+     * label each keep the whole menu English. */
+    for (int k = 0; k < 4; k++) {
+        es_setup_menu();
+        if (k == 0) mem_write8(&g_cpu, ES_DG, 0x7FD6, 4);
+        if (k == 1) mem_write16(&g_cpu, ES_DG, 0x7FD0, 0x7000);
+        if (k == 2) mem_write16(&g_cpu, ES_DG, 0x7FAA, 320);
+        if (k == 3) g_cpu.mem[ES_SEG * 16u + ES_STR] = 'P';
+        memcpy(before, g_cpu.mem + ES_SEG * 16u, sizeof before);
+        CHECK(enhancements_guest_enter(&g_cpu, fn) == 0);
+        CHECK(!memcmp(before, g_cpu.mem + ES_SEG * 16u, sizeof before));
+    }
+
+    /* Translated: registers untouched, body still runs, marks kept. */
+    es_setup_menu();
+    memcpy(before, g_cpu.mem + ES_SEG * 16u, sizeof before);
+    saved = g_cpu;
+    CHECK(enhancements_guest_enter(&g_cpu, fn) == 0);
+    CHECK(!memcmp(&saved, &g_cpu, sizeof saved));
+    CHECK(!strcmp(es_label(0, 0), "Archivo"));
+    CHECK(!strcmp(es_label(0, 3), "Gr\240ficos"));
+    CHECK(!strcmp(es_label(1, 0), " Nuevo planeta"));
+    CHECK(!strcmp(es_label(1, 4), "--"));
+    CHECK(!strcmp(es_label(1, 7), " Salir"));
+    CHECK(!strcmp(es_label(2, 3), "\020M\243sica"));
+    CHECK(!strcmp(es_label(2, 5), " Mensajes"));
+    /* The English strings themselves are not modified. */
+    CHECK(!memcmp(before + ES_STR, g_cpu.mem + ES_SEG * 16u + ES_STR,
+                  sizeof before - ES_STR));
+
+    /* Limits of the guest code that consumes these labels. */
+    for (unsigned l = 0; l < 3; l++) {
+        size_t widest = 0;
+        unsigned rows = 0;
+        for (unsigned i = 0; g_es_lists[l][i]; i++, rows++) {
+            const char *s = es_label(l, i);
+            size_t n = strlen(s);
+            if (n > widest) widest = n;
+            CHECK(strchr(s, '%') == NULL);          /* used as a format */
+            /* First-letter selection needs a typeable letter. */
+            if (l && s[1] != '-')
+                CHECK(s[1] >= 'A' && s[1] <= 'Z');
+        }
+        /* fn_0D0F3 builds all rows in a 500-byte stack buffer. */
+        if (l) CHECK(rows * (widest + 1u) <= 500u && widest <= 78u);
+    }
+
+    /* The desktop repaint calls the same function again: a guest mark write
+     * must survive and nothing may be translated twice. */
+    g_cpu.mem[(size_t)((const uint8_t *)es_label(2, 3) - g_cpu.mem)] = 0x20;
+    memcpy(before, g_cpu.mem + 0xE0000u, sizeof before);
+    CHECK(enhancements_guest_enter(&g_cpu, fn) == 0);
+    CHECK(!memcmp(before, g_cpu.mem + 0xE0000u, sizeof before));
+    CHECK(!strcmp(es_label(2, 3), " M\243sica"));
+    /* The host Speed menu table at E000:0000..00FF is not touched. */
+    for (unsigned i = 0; i < 0x100u; i++)
+        if (g_cpu.mem[0xE0000u + i]) { CHECK(!"scratch overlap"); break; }
+    enhancements_reset();
+    CHECK(!enhancements_enabled());
+}
+
 static void test_smc_exec8(void)
 {
     /* Synthetic code bytes at 9000:0100; recomp_smc_exec8 reads the current
@@ -3687,6 +3826,7 @@ int main(void)
     test_int10_video_and_ports();
     test_symbol_metadata_and_copyprotect();
     test_enhancements_hook_layer();
+    test_menu_es();
     test_crash_report();
     test_smc_exec8();
     test_tail_trampoline();

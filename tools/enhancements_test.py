@@ -135,7 +135,7 @@ class Suite:
         if r["rc"] != 0:
             fails.append(f"--help exit {r['rc']} != 0")
         for needle in ("--enhance", "SIMEARTH_ENHANCE", "guest-trace",
-                       "mute-focus", "SIMEARTH_ENHANCE_TRACE",
+                       "mute-focus", "menu-es", "SIMEARTH_ENHANCE_TRACE",
                        "docs/ENHANCEMENTS.md"):
             if needle not in r["text"]:
                 fails.append(f"--help missing {needle!r}")

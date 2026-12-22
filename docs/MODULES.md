@@ -343,6 +343,24 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_window_to_back` | `fn_1BDA0` | `1B26:0B40` / `0x1BDA0` | Send a window to the bottom of ui_window_stack and redraw its area. | `observe_only` |
 | `ui_window_draw` | `fn_1B6EE` | `1B26:048E` / `0x1B6EE` | Draw every visible object of a window, then the frame boxes, then its draw callback. | `observe_only` |
 | `ui_object_draw` | `fn_1CBBF` | `1C63:058F` / `0x1CBBF` | Draw one object according to its type byte at +0x21 (0..8). | `observe_only` |
+| `ui_menu_load` | `fn_0C770` | `0BA9:0CE0` / `0x0C770` | Load the menu resource, store ui_menu_root_ptr, turn stored offsets into far pointers, draw the menu bar and register one FE00+index pointer zone per title. | `observe_only` |
+| `ui_menu_bar_draw` | `fn_0CE0D` | `0BA9:137D` / `0x0CE0D` | Measure every menu title with strlen, compute the gap (1..3 columns), store title lengths and x positions, and draw the titles. | `safe_hook` |
+| `ui_button_text_draw` | `fn_0CBE7` | `0BA9:1157` / `0x0CBE7` | Draw a message-box button label with its border and register its pointer zone from strlen. | `observe_only` |
+| `text_draw` | `fn_177EC` | `1692:0ECC` / `0x177EC` | Lowest shared string draw: copy up to 79 characters, build a 1-bpp bitmap from the glyph table at text_font_ptr and blit it with fn_16962; stores the end position in DS:7F98/7F9A. | `observe_only` |
+| `text_draw_chars` | `fn_16985` | `1692:0065` / `0x16985` | Per-character string draw used by Display Mode codes 2 and 6; stops at the right screen edge. | `observe_only` |
+| `text_char_draw` | `fn_169EC` | `1692:00CC` / `0x169EC` | Draw one glyph through the driver vector at DS:CF94. | `observe_only` |
+| `text_draw_next` | `fn_169D2` | `1692:00B2` / `0x169D2` | Continue drawing at the position where the previous text_draw ended. | `observe_only` |
+| `text_printf_at` | `fn_17FC8` | `17AC:0508` / `0x17FC8` | Format into a 200-byte stack buffer with fn_25FBA and draw it with text_draw. | `observe_only` |
+| `ui_message_measure` | `fn_1A606` | `1A60:0006` / `0x1A606` | Measure message text split at 0x0A. | `observe_only` |
+| `ui_message_show` | `fn_1A836` | `1A60:0236` / `0x1A836` | Show a centred message box with a Continue button and restore the screen. | `observe_only` |
+| `ui_message_lines_draw` | `fn_1AA64` | `1A60:0464` / `0x1AA64` | Draw message text line by line, each centred in the box. | `observe_only` |
+| `ui_message_ask` | `fn_1AB70` | `1A60:0570` / `0x1AB70` | Show a centred question box with a row of buttons and wait for a click or key. | `observe_only` |
+| `ui_text_colors_set` | `fn_1C730` | `1C63:0100` / `0x1C730` | Set text foreground and background through the driver vector at DS:CF68, with a monochrome mapping for some modes. | `observe_only` |
+| `ui_text_measure` | `fn_1C798` | `1C63:0168` / `0x1C798` | Measure one line: strlen * character width by line height.  A leading 0x7D selects the 8x8 font for that string. | `observe_only` |
+| `ui_text_draw` | `fn_1C7F1` | `1C63:01C1` / `0x1C7F1` | Draw one line through text_printf_at, handling the 0x7D small-font prefix. | `observe_only` |
+| `ui_text_line_draw` | `fn_1CA28` | `1C63:03F8` / `0x1CA28` | Draw one text-pane line cut to the pane width and fill the rest with background.  Bit 0 of the first byte selects highlighted colors and is drawn as a space. | `observe_only` |
+| `ui_text_lines_draw` | `fn_1E5EC` | `1E46:018C` / `0x1E5EC` | Redraw a range of rows in a text pane. | `observe_only` |
+| `ui_status_row_draw` | `fn_1364F` | `1239:12BF` / `0x1364F` | Clear and draw one Report window row: picture, label, then value directly after it. | `observe_only` |
 | `ui_text_max_line` | `fn_1EA87` | `1E46:0627` / `0x1EA87` | Return the largest valid first line of a text pane, or 0xFFFF when all lines fit. | `safe_hook` |
 | `ui_text_set_line` | `fn_1E6E3` | `1E46:0283` / `0x1E6E3` | Set a text pane's first visible line, redraw it and update linked scrollbars. | `observe_only` |
 | `ui_scrollbar_set_line` | `fn_1ED68` | `1ECC:00A8` / `0x1ED68` | Clamp and store a scrollbar position, redraw the thumb and scroll the linked text pane. | `safe_hook` |
@@ -358,6 +376,11 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_current_event` | data | `4B2D:0C47` / `0x4BF17` structure | Current UI event (buttons, position, target word). | data |
 | `ui_event_queue_count` | data | `5169:A320` / `0x5B9B0` word | Number of queued UI events. | data |
 | `ui_line_height` | data | `5169:7FD4` / `0x59664` byte | Text line height in pixels (14 in Mode E). | data |
+| `text_font_ptr` | data | `5169:7FCE` / `0x5965E` far_ptr | Far pointer to the active glyph table, indexed by character code. | data |
+| `text_font_stride` | data | `5169:7FD2` / `0x59662` word | Bytes per glyph in the active table. | data |
+| `text_char_width` | data | `5169:7FD6` / `0x59666` byte | Character cell width in pixels (8, or 4 in small-font modes). | data |
+| `ui_menu_title_lengths` | data | `5169:CD3C` / `0x5E3CC` word_array | Length in characters of each menu title. | data |
+| `ui_menu_title_x` | data | `5169:CD50` / `0x5E3E0` word_array | Pixel x of each menu title. | data |
 | `ui_screen_size` | data | `5169:7FAA` / `0x5963A` word pair | Screen width and height in pixels (640, 350 in Mode E). | data |
 
 Window, object, event and menu layouts are in [GUEST_UI.md](GUEST_UI.md).

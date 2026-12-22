@@ -2775,6 +2775,323 @@ confidence = "high"
 evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1CBBF"]
 
 [[functions]]
+id = "ui_menu_load"
+name = "ui_menu_load"
+module = "newplanet_ui"
+linear = 0x0C770
+segment = 0x0BA9
+offset = 0x0CE0
+overlay = -1
+lifted_name = "fn_0C770"
+kind = "flow"
+calling_convention = "Far function: [bp+6]=menu resource ID."
+purpose = "Load the menu resource, store ui_menu_root_ptr, turn stored offsets into far pointers, draw the menu bar and register one FE00+index pointer zone per title."
+entry_exit = "Called once by fn_037E4 at startup."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_003.c fn_0C770 (calls ui_menu_bar_draw before reading ui_menu_title_lengths/ui_menu_title_x for the zones)"]
+
+[[functions]]
+id = "ui_menu_bar_draw"
+name = "ui_menu_bar_draw"
+module = "newplanet_ui"
+linear = 0x0CE0D
+segment = 0x0BA9
+offset = 0x137D
+overlay = -1
+lifted_name = "fn_0CE0D"
+kind = "render_helper"
+calling_convention = "Far function, no arguments; AX=0 when no menu is loaded, otherwise 1."
+purpose = "Measure every menu title with strlen, compute the gap (1..3 columns), store title lengths and x positions, and draw the titles."
+entry_exit = "Called by ui_menu_load and by the desktop repaint path through fn_0CDAC."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_003.c fn_0CE0D (writes DS:CD3C/CD50, draws through text_printf_at)"]
+notes = "The menu-es enhancement hooks this entry (docs/GUEST_TEXT.md)."
+
+[[functions]]
+id = "ui_button_text_draw"
+name = "ui_button_text_draw"
+module = "newplanet_ui"
+linear = 0x0CBE7
+segment = 0x0BA9
+offset = 0x1157
+overlay = -1
+lifted_name = "fn_0CBE7"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=x word (low byte columns, high byte extra pixels), [bp+8]=y word (low byte rows, high byte in 1/14 lines), [bp+0xA]/[bp+0xC]=far label, [bp+0xE]=event target."
+purpose = "Draw a message-box button label with its border and register its pointer zone from strlen."
+entry_exit = "Used by ui_message_show and ui_message_ask."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_003.c fn_0CBE7 (fn_177EC text call and fn_0CA00 zone call with the same rectangle)"]
+
+[[functions]]
+id = "text_draw"
+name = "text_draw"
+module = "newplanet_ui"
+linear = 0x177EC
+segment = 0x1692
+offset = 0x0ECC
+overlay = -1
+lifted_name = "fn_177EC"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=x, [bp+8]=y in pixels, [bp+0xA]/[bp+0xC]=far NUL-terminated string."
+purpose = "Lowest shared string draw: copy up to 79 characters, build a 1-bpp bitmap from the glyph table at text_font_ptr and blit it with fn_16962; stores the end position in DS:7F98/7F9A."
+entry_exit = "Display Mode codes 2 and 6 at DS:9C65 go to text_draw_chars instead."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_006.c fn_177EC (glyph address = 7FCE + character * 7FD2; dl compared with 0x50)"]
+notes = "No clipping, wrapping or control characters.  Every byte 1..255 is drawn as a glyph."
+
+[[functions]]
+id = "text_draw_chars"
+name = "text_draw_chars"
+module = "newplanet_ui"
+linear = 0x16985
+segment = 0x1692
+offset = 0x0065
+overlay = -1
+lifted_name = "fn_16985"
+kind = "render_helper"
+calling_convention = "Far cdecl, same arguments as text_draw."
+purpose = "Per-character string draw used by Display Mode codes 2 and 6; stops at the right screen edge."
+entry_exit = "Called by text_draw."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_005.c fn_16985 (calls fn_169EC per byte and compares with DS:7FAA)"]
+
+[[functions]]
+id = "text_char_draw"
+name = "text_char_draw"
+module = "newplanet_ui"
+linear = 0x169EC
+segment = 0x1692
+offset = 0x00CC
+overlay = -1
+lifted_name = "fn_169EC"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=x, [bp+8]=y, [bp+0xA]=character (low byte)."
+purpose = "Draw one glyph through the driver vector at DS:CF94."
+entry_exit = "Leaf wrapper around the display driver."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_005.c fn_169EC (computes 7FCE + character * 7FD2)"]
+
+[[functions]]
+id = "text_draw_next"
+name = "text_draw_next"
+module = "newplanet_ui"
+linear = 0x169D2
+segment = 0x1692
+offset = 0x00B2
+overlay = -1
+lifted_name = "fn_169D2"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far string."
+purpose = "Continue drawing at the position where the previous text_draw ended."
+entry_exit = "Used for label/value pairs in the Edit and Report windows."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_005.c fn_169D2 (pushes DS:7F9A/7F98 and calls fn_177EC)"]
+
+[[functions]]
+id = "text_printf_at"
+name = "text_printf_at"
+module = "newplanet_ui"
+linear = 0x17FC8
+segment = 0x17AC
+offset = 0x0508
+overlay = -1
+lifted_name = "fn_17FC8"
+kind = "render_helper"
+calling_convention = "Far cdecl varargs: [bp+6]=x, [bp+8]=y, [bp+0xA]/[bp+0xC]=far format string, [bp+0xE]...=arguments."
+purpose = "Format into a 200-byte stack buffer with fn_25FBA and draw it with text_draw."
+entry_exit = "Used for menu titles, menu rows, object text and the Report window."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_006.c fn_17FC8 (sub sp,0xC8; fn_25FBA then fn_177EC)"]
+notes = "Callers pass labels as the format, so a label must not contain a percent sign."
+
+[[functions]]
+id = "ui_message_measure"
+name = "ui_message_measure"
+module = "newplanet_ui"
+linear = 0x1A606
+segment = 0x1A60
+offset = 0x0006
+overlay = -1
+lifted_name = "fn_1A606"
+kind = "layout_helper"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far string; returns AX=longest line in characters, DX=line count."
+purpose = "Measure message text split at 0x0A."
+entry_exit = "Used by ui_message_show and ui_message_ask before centring the box."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_007.c fn_1A606 (fn_2619E search for 0x0A, fn_25BCE strlen, results in DS:CD32/CD34)"]
+notes = "Lines are not wrapped."
+
+[[functions]]
+id = "ui_message_show"
+name = "ui_message_show"
+module = "newplanet_ui"
+linear = 0x1A836
+segment = 0x1A60
+offset = 0x0236
+overlay = -1
+lifted_name = "fn_1A836"
+kind = "ui_flow"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far text, [bp+0xA]=style (0 waits, others time out)."
+purpose = "Show a centred message box with a Continue button and restore the screen."
+entry_exit = "Modal; reached through fn_1A80D and fn_1A821."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_007.c fn_1A836 (calls fn_1A606, fn_1A7A3, fn_1AA64, fn_0CBE7; label at DS:9C88/9C91)"]
+notes = "The Continue button position is truncated to whole columns."
+
+[[functions]]
+id = "ui_message_lines_draw"
+name = "ui_message_lines_draw"
+module = "newplanet_ui"
+linear = 0x1AA64
+segment = 0x1A60
+offset = 0x0464
+overlay = -1
+lifted_name = "fn_1AA64"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far box rectangle, [bp+0xA]=first text row, [bp+0xC]/[bp+0xE]=far text."
+purpose = "Draw message text line by line, each centred in the box."
+entry_exit = "Used by ui_message_show and ui_message_ask."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_007.c fn_1AA64 (fn_25BE6 copies each line to [bp-0x62] without a length check)"]
+notes = "The line buffer holds 80 bytes including the terminator."
+
+[[functions]]
+id = "ui_message_ask"
+name = "ui_message_ask"
+module = "newplanet_ui"
+linear = 0x1AB70
+segment = 0x1A60
+offset = 0x0570
+overlay = -1
+lifted_name = "fn_1AB70"
+kind = "ui_flow"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far text, [bp+0xA]=button set index; returns the chosen button."
+purpose = "Show a centred question box with a row of buttons and wait for a click or key."
+entry_exit = "Modal; used by New Planet, Save and Snapshot prompts."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_007.c fn_1AB70 (label table at DS:9CFE, counts at DS:9D12; keys compared with label bytes 0 and 1)"]
+notes = "Byte 0 of a button label is an alternate key and is not drawn."
+
+[[functions]]
+id = "ui_text_colors_set"
+name = "ui_text_colors_set"
+module = "newplanet_ui"
+linear = 0x1C730
+segment = 0x1C63
+offset = 0x0100
+overlay = -1
+lifted_name = "fn_1C730"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6] and [bp+8]=color bytes from a 6-byte style record."
+purpose = "Set text foreground and background through the driver vector at DS:CF68, with a monochrome mapping for some modes."
+entry_exit = "Called before object and pane text."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_008.c fn_1C730 (ends in call far [CF68])"]
+
+[[functions]]
+id = "ui_text_measure"
+name = "ui_text_measure"
+module = "newplanet_ui"
+linear = 0x1C798
+segment = 0x1C63
+offset = 0x0168
+overlay = -1
+lifted_name = "fn_1C798"
+kind = "layout_helper"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far string; returns AX=width and DX=height in pixels."
+purpose = "Measure one line: strlen * character width by line height.  A leading 0x7D selects the 8x8 font for that string."
+entry_exit = "Used by ui_object_draw to centre type 3 and 5 text."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_008.c fn_1C798 (reads DS:7FD6/7FD4; calls DS:CF6C and DS:CF70 around 0x7D strings)"]
+notes = "Font is fixed width, so there is no kerning or glyph table."
+
+[[functions]]
+id = "ui_text_draw"
+name = "ui_text_draw"
+module = "newplanet_ui"
+linear = 0x1C7F1
+segment = 0x1C63
+offset = 0x01C1
+overlay = -1
+lifted_name = "fn_1C7F1"
+kind = "render_helper"
+calling_convention = "Far cdecl varargs: [bp+6]=x, [bp+8]=y, [bp+0xA]/[bp+0xC]=far format string."
+purpose = "Draw one line through text_printf_at, handling the 0x7D small-font prefix."
+entry_exit = "Used by ui_object_draw and the graph windows."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_008.c fn_1C7F1 (same 0x7D test as fn_1C798, then fn_17FC8)"]
+notes = "Does not clip to the object rectangle."
+
+[[functions]]
+id = "ui_text_line_draw"
+name = "ui_text_line_draw"
+module = "newplanet_ui"
+linear = 0x1CA28
+segment = 0x1C63
+offset = 0x03F8
+overlay = -1
+lifted_name = "fn_1CA28"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=x, [bp+8]=y, [bp+0xA]=pane width in characters, [bp+0xC]/[bp+0xE]=far line, [bp+0x10]/[bp+0x12]=colors."
+purpose = "Draw one text-pane line cut to the pane width and fill the rest with background.  Bit 0 of the first byte selects highlighted colors and is drawn as a space."
+entry_exit = "Used by ui_object_draw type 8 and ui_text_lines_draw."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_008.c fn_1CA28 (fn_25BE6 copies width-1 characters to [bp-0x69])"]
+notes = "Cuts long lines; it never wraps them."
+
+[[functions]]
+id = "ui_text_lines_draw"
+name = "ui_text_lines_draw"
+module = "newplanet_ui"
+linear = 0x1E5EC
+segment = 0x1E46
+offset = 0x018C
+overlay = -1
+lifted_name = "fn_1E5EC"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]/[bp+8]=far object, [bp+0xA]=first row, [bp+0xC]=row count."
+purpose = "Redraw a range of rows in a text pane."
+entry_exit = "Called by ui_text_set_line."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_008.c fn_1E5EC (walks NUL-terminated lines with strlen and calls fn_1CA28)"]
+
+[[functions]]
+id = "ui_status_row_draw"
+name = "ui_status_row_draw"
+module = "newplanet_ui"
+linear = 0x1364F
+segment = 0x1239
+offset = 0x12BF
+overlay = -1
+lifted_name = "fn_1364F"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=y, [bp+8]=picture ID, [bp+0xA]/[bp+0xC]=far label, [bp+0xE]/[bp+0x10]=far value."
+purpose = "Clear and draw one Report window row: picture, label, then value directly after it."
+entry_exit = "Used by the Report window drawing code."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "src/recomp/gen/recomp_004.c fn_1364F (fn_177EC for the label, fn_169D2 for the value)"]
+notes = "A longer label moves the value to the right."
+
+[[functions]]
 id = "ui_text_max_line"
 name = "ui_text_max_line"
 module = "newplanet_ui"
@@ -5100,6 +5417,73 @@ purpose = "Text line height in pixels (14 in Mode E)."
 confidence = "high"
 evidence = ["docs/GUEST_UI.md"]
 notes = "Character width is the byte at 7FD6."
+
+[[data]]
+id = "text_font_ptr"
+name = "text_font_ptr"
+module = "newplanet_ui"
+kind = "far_ptr"
+linear = 0x5965E
+segment = 0x5169
+offset = 0x7FCE
+size = 4
+purpose = "Far pointer to the active glyph table, indexed by character code."
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "overlay drivers set it from INT 10h AX=1130h (ovl00_2BFDC, ovl00_2BFBA); read by fn_177EC and fn_169EC"]
+notes = "C100:0000 (ROM 8x14) in Mode E."
+
+[[data]]
+id = "text_font_stride"
+name = "text_font_stride"
+module = "newplanet_ui"
+kind = "word"
+linear = 0x59662
+segment = 0x5169
+offset = 0x7FD2
+size = 2
+purpose = "Bytes per glyph in the active table."
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "fn_177EC multiplies the character code by it"]
+notes = "14 in Mode E."
+
+[[data]]
+id = "text_char_width"
+name = "text_char_width"
+module = "newplanet_ui"
+kind = "byte"
+linear = 0x59666
+segment = 0x5169
+offset = 0x7FD6
+size = 1
+purpose = "Character cell width in pixels (8, or 4 in small-font modes)."
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "fn_177EC, fn_1C798, fn_0CE0D"]
+
+[[data]]
+id = "ui_menu_title_lengths"
+name = "ui_menu_title_lengths"
+module = "newplanet_ui"
+kind = "word_array"
+linear = 0x5E3CC
+segment = 0x5169
+offset = 0xCD3C
+size = 14
+purpose = "Length in characters of each menu title."
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "written by fn_0CE0D; read by fn_0C770 and fn_0D0F3"]
+
+[[data]]
+id = "ui_menu_title_x"
+name = "ui_menu_title_x"
+module = "newplanet_ui"
+kind = "word_array"
+linear = 0x5E3E0
+segment = 0x5169
+offset = 0xCD50
+size = 14
+purpose = "Pixel x of each menu title."
+confidence = "high"
+evidence = ["docs/GUEST_TEXT.md", "written by fn_0CE0D; read by fn_0C770, fn_0CF97 and fn_0D0F3"]
 
 [[data]]
 id = "ui_screen_size"
