@@ -713,6 +713,12 @@ static char *trim(char *s)
 static int prefs_problem(HostSettings *hs, const char *fmt, ...)
 {
     va_list ap;
+    if (!hs->problem[0]) {
+        va_start(ap, fmt);
+        vsnprintf(hs->problem, sizeof hs->problem, fmt, ap);
+        va_end(ap);
+        hs->problem[strcspn(hs->problem, "\r\n")] = '\0';
+    }
     if (!hs->safe_mode || !hs->prefs_problems) {
         if (hs->safe_mode) fputs("safe mode: ignored ", stderr);
         va_start(ap, fmt);
@@ -826,7 +832,8 @@ int host_env_set(const char *name, const char *value)
 }
 
 /* The rules match how audio.c and runtime16.c read the same variables. */
-static int env_value(const HostSetting *s, const char *text, HostSettingValue *v)
+static int env_value(HostSettings *hs, const HostSetting *s, const char *text,
+                     HostSettingValue *v)
 {
     v->source = HOST_UI_SRC_ENV;
     v->text = is_text(s) ? text : NULL;
@@ -847,8 +854,10 @@ static int env_value(const HostSetting *s, const char *text, HostSettingValue *v
     }
     if (host_setting_parse(s, text, &v->i) != 0) {
         char buf[256];
-        fprintf(stderr, "invalid %s value '%s' (expected %s)\n", s->env, text,
-                expected(s, buf, sizeof buf));
+        snprintf(hs->problem, sizeof hs->problem,
+                 "invalid %s value '%s' (expected %s)", s->env, text,
+                 expected(s, buf, sizeof buf));
+        fprintf(stderr, "%s\n", hs->problem);
         return -1;
     }
     return 0;
@@ -871,7 +880,7 @@ int host_settings_resolve(HostSettings *hs)
             (void)host_setting_parse(s, safe, &v->i);
             export_env = 1;     /* hide the user's variable from the runtime */
         } else if (env && (*env || (s->flags & HOST_SET_ENV_EMPTY))) {
-            if (env_value(s, env, v) != 0) return -1;
+            if (env_value(hs, s, env, v) != 0) return -1;
         } else if (hs->prefs[id].source) {
             *v = hs->prefs[id];
             export_env = !env;

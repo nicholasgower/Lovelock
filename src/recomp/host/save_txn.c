@@ -5,6 +5,7 @@
 #endif
 #endif
 #include "save_txn.h"
+#include "host_error.h"
 
 #if SAVE_TXN_SUPPORTED
 
@@ -160,6 +161,7 @@ static void txn_fail(SaveTxn *t, const char *why)
 {
     fprintf(stderr, "[SAVE] failed '%s': %s; previous file unchanged\n",
             t->dest, why);
+    host_error_report(HOST_ERR_SAVE, t->dest, "Cannot save '%s': %s", t->dest, why);
     t->failed = 1;
     drop_temp(t);
 }
