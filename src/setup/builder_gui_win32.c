@@ -7,6 +7,7 @@
  */
 #include <windows.h>
 #include <objbase.h>
+#include <shellapi.h>
 #include <shlobj.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -206,6 +207,22 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lpar
         push_event(&ev);
         return 0;
     }
+    case WM_DROPFILES: {
+        HDROP drop = (HDROP)wparam;
+        wchar_t wpath[BUILDER_PATH_MAX];
+        PlatEvent ev;
+        memset(&ev, 0, sizeof ev);
+        ev.type = PLAT_EV_DROP;
+        ev.path = (char *)calloc(1, BUILDER_PATH_MAX);
+        if (ev.path && DragQueryFileW(drop, 0, wpath, BUILDER_PATH_MAX) &&
+            wide_to_acp(wpath, ev.path, BUILDER_PATH_MAX) &&
+            (g_event_tail + 1) % WIN_EVENT_QUEUE != g_event_head)
+            push_event(&ev);
+        else
+            free(ev.path);
+        DragFinish(drop);
+        return 0;
+    }
     default:
         break;
     }
@@ -260,6 +277,7 @@ int plat_init(const char *title, int hidden)
                              NULL, NULL, inst, NULL);
     if (!g_hwnd) return -1;
     if (!g_hidden_mode) {
+        DragAcceptFiles(g_hwnd, TRUE);
         ShowWindow(g_hwnd, SW_SHOWNORMAL);
         UpdateWindow(g_hwnd);
     }

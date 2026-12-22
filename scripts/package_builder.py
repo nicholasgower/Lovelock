@@ -471,6 +471,7 @@ ICON_OBJECT = "app/res/lovelock_icon.o"
 SHARED_SETUP_SOURCES = (
     "src/setup/lovelock_setup.c",
     "src/setup/builder_gui.c",
+    "src/setup/install_detect.c",
 )
 
 
@@ -483,7 +484,7 @@ def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, 
                *[ROOT / name for name in SHARED_SETUP_SOURCES],
                ROOT / platform_source,
                output.parent / "payload" / ICON_OBJECT,
-               "-luser32", "-lgdi32", "-lshell32", "-lole32",
+               "-luser32", "-lgdi32", "-lshell32", "-lole32", "-ladvapi32",
                "-o", output]
     else:
         sdl = TOOLS / "sdl-linux"

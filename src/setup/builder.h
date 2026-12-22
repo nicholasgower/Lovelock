@@ -11,6 +11,8 @@
 
 #include <stddef.h>
 
+#include "install_detect.h"
+
 #ifndef LOVELOCK_VERSION
 #define LOVELOCK_VERSION "0.6.0"
 #endif
@@ -27,6 +29,11 @@ extern const char *const builder_required_files[BUILDER_REQUIRED_COUNT];
  * reason. */
 int builder_validate_game(const char *dir, unsigned *present_mask,
                           char *reason, size_t reasonsz);
+
+/* Search common locations (or just only_root) for SimEarth folders, checking
+ * complete ones with builder_validate_game().  Suggests only: the user picks. */
+int builder_detect_games(const char *only_root, volatile int *cancel,
+                         InstallDetectResult *out);
 
 /* Path/util helpers shared with the GUI. */
 int builder_abs_path(const char *path, char *out, size_t outsz);

@@ -11,7 +11,7 @@
  *
  * Test-only `LOVELOCK_BUILDER_UI_SCRIPT` drives the real UI state machine with
  * semicolon-separated commands (click/move/text/key/wait/wait-idle/wait-job/
- * pick/dump-state/snap/quit) without opening a visible window.
+ * pick/drop/dump-state/snap/quit) without opening a visible window.
  */
 #include <ctype.h>
 #include <stdarg.h>
@@ -73,14 +73,18 @@ static const uint32_t k_colors[COL_COUNT] = {
 enum {
     W_NONE = -1,
     W_GAME_FIELD = 0, W_GAME_BROWSE, W_DATA_FIELD, W_DATA_BROWSE,
-    W_BUILD, W_PLAY, W_QUIT, W_LOG, W_COUNT
+    W_BUILD, W_PLAY, W_QUIT, W_LOG,
+    W_FIND,                                     /* opens the search panel */
+    W_FIND_LIST, W_FIND_USE, W_FIND_BROWSE, W_FIND_CLOSE,
+    W_COUNT
 };
 
 typedef struct Rect {
     int x, y, w, h;
 } Rect;
 
-static const Rect k_game_field = {16, 66, 480, 24};
+static const Rect k_game_field = {16, 66, 392, 24};
+static const Rect k_game_find = {416, 66, 80, 24};
 static const Rect k_game_browse = {504, 66, 120, 24};
 static const Rect k_checklist = {16, 96, 608, 78};
 static const Rect k_data_field = {16, 208, 480, 24};
@@ -91,9 +95,19 @@ static const Rect k_build_btn = {16, 358, 160, 24};
 static const Rect k_play_btn = {188, 358, 160, 24};
 static const Rect k_quit_btn = {524, 358, 100, 24};
 
+/* Search panel, drawn over the main controls while open. */
+#define FIND_ROWS 5
+#define FIND_ROW_H 28
+static const Rect k_find_panel = {16, 38, 608, 346};
+static const Rect k_find_list = {28, 92, 584, FIND_ROWS * FIND_ROW_H + 4};
+static const Rect k_find_use = {28, 350, 180, 24};
+static const Rect k_find_browse = {220, 350, 120, 24};
+static const Rect k_find_close = {512, 350, 100, 24};
+
 static const int k_focus_order[] = {
-    W_GAME_FIELD, W_GAME_BROWSE, W_DATA_FIELD, W_DATA_BROWSE,
-    W_BUILD, W_PLAY, W_QUIT
+    W_GAME_FIELD, W_FIND, W_GAME_BROWSE, W_DATA_FIELD, W_DATA_BROWSE,
+    W_BUILD, W_PLAY, W_QUIT, W_FIND_LIST, W_FIND_USE, W_FIND_BROWSE,
+    W_FIND_CLOSE
 };
 
 typedef struct TextField {
@@ -152,8 +166,16 @@ static int g_redraw = 1;
 static SharedJob g_job;
 static PlatMutex g_lock;
 static PlatThread g_worker;
-static int g_worker_kind; /* 0 none, 1 build, 2 play while thread active */
+static int g_worker_kind; /* 0 none, 1 build, 2 play, 3 folder search */
 static int g_play_hidden;
+
+/* Folder search.  g_find belongs to the worker while g_worker_kind == 3. */
+static InstallDetectResult g_find;
+static char g_find_root[BUILDER_PATH_MAX]; /* dropped folder, or empty */
+static volatile int g_find_cancel;
+static int g_find_open;
+static int g_find_sel = -1; /* nothing is selected until the user does it */
+static int g_find_top;
 
 /* main-thread snapshots of shared job state */
 static int g_job_running;
@@ -169,7 +191,7 @@ static int g_ui_log_n;
 
 enum {
     SC_CLICK = 1, SC_MOVE, SC_TEXT, SC_KEY, SC_WAIT, SC_WAIT_IDLE,
-    SC_WAIT_JOB, SC_PICK, SC_DUMP_STATE, SC_SNAP, SC_QUIT
+    SC_WAIT_JOB, SC_PICK, SC_DROP, SC_DUMP_STATE, SC_SNAP, SC_QUIT
 };
 
 typedef struct ScriptCmd {
@@ -456,8 +478,17 @@ static void refresh_validation(void)
 
 static int widget_enabled(int id)
 {
+    if (g_worker_kind == 3) return id == W_FIND_CLOSE;
     if (g_worker_kind != 0) return 0;
+    if (g_find_open != (id >= W_FIND_LIST)) return 0;
     switch (id) {
+    case W_FIND_LIST:
+        return g_find.count > 0;
+    case W_FIND_USE:
+        return g_find_sel >= 0;
+    case W_FIND_BROWSE:
+    case W_FIND_CLOSE:
+    case W_FIND:
     case W_GAME_FIELD:
     case W_GAME_BROWSE:
     case W_DATA_FIELD:
@@ -484,6 +515,11 @@ static Rect widget_rect(int id)
     case W_PLAY: return k_play_btn;
     case W_QUIT: return k_quit_btn;
     case W_LOG: return k_log_panel;
+    case W_FIND: return k_game_find;
+    case W_FIND_LIST: return k_find_list;
+    case W_FIND_USE: return k_find_use;
+    case W_FIND_BROWSE: return k_find_browse;
+    case W_FIND_CLOSE: return k_find_close;
     default: {
         Rect r = {0, 0, 0, 0};
         return r;
@@ -499,9 +535,14 @@ static int rect_contains(Rect r, int x, int y)
 static int widget_at(int x, int y)
 {
     static const int ids[] = {
-        W_GAME_FIELD, W_GAME_BROWSE, W_DATA_FIELD, W_DATA_BROWSE,
+        W_GAME_FIELD, W_FIND, W_GAME_BROWSE, W_DATA_FIELD, W_DATA_BROWSE,
         W_BUILD, W_PLAY, W_QUIT
     };
+    if (g_find_open) {
+        for (int id = W_FIND_LIST; id <= W_FIND_CLOSE; id++)
+            if (rect_contains(widget_rect(id), x, y)) return id;
+        return W_NONE;
+    }
     for (size_t i = 0; i < sizeof ids / sizeof ids[0]; i++) {
         if (rect_contains(widget_rect(ids[i]), x, y)) return ids[i];
     }
@@ -706,7 +747,95 @@ static const char *idle_status_text(void)
     if (g_build_ready) return "Lovelock is already built. Press Play.";
     if (g_game_ok && !g_data_ok) return "Enter a data folder.";
     if (g_game_ok) return "Press Build Lovelock to lift and compile your copy.";
-    return "Choose your SimEarth DOS folder.";
+    return "Press Find to search common folders, or Browse, or drop a folder here.";
+}
+
+/* Long paths keep their end, which is the part that tells them apart. */
+static void fit_path(char *out, size_t outsz, const char *path, int cols)
+{
+    int n = (int)strlen(path);
+    if (n <= cols) copy_text(out, outsz, path);
+    else snprintf(out, outsz, "...%s", path + n - (cols - 3));
+}
+
+static uint32_t find_status_color(InstallStatus s)
+{
+    return s == INSTALL_READY ? k_colors[COL_GREEN]
+           : s == INSTALL_SUSPECT ? k_colors[COL_ACCENT] : k_colors[COL_RED];
+}
+
+/* Word-wrap s into at most max_lines lines. */
+static void draw_wrapped(int x, int y, const char *s, int cols, int max_lines,
+                         uint32_t color)
+{
+    for (int line = 0; line < max_lines && *s; line++) {
+        int n = (int)strlen(s);
+        if (n > cols) {
+            n = cols;
+            while (n > 0 && s[n] != ' ') n--;
+            if (n == 0) n = cols;
+        }
+        char buf[96];
+        snprintf(buf, sizeof buf, "%.*s", n, s);
+        fb_text(x, y + line * 10, buf, color);
+        s += n;
+        while (*s == ' ') s++;
+    }
+}
+
+static void render_find_panel(void)
+{
+    const Rect p = k_find_panel, l = k_find_list;
+    int searching = g_worker_kind == 3;
+    char line[128];
+    fb_fill(p.x, p.y, p.w, p.h, k_colors[COL_PANEL]);
+    fb_frame(p.x, p.y, p.w, p.h, k_colors[COL_BORDER]);
+    fb_text(28, 48, "FIND SIMEARTH FOLDERS", k_colors[COL_ACCENT]);
+    if (searching)
+        copy_text(line, sizeof line, "Searching local folders (a few seconds at most)...");
+    else if (!g_find.count)
+        copy_text(line, sizeof line, "No SimEarth folder found. Use Browse to pick it yourself.");
+    else
+        snprintf(line, sizeof line, "%d found, %d ready to build. Select one to see details.",
+                 g_find.count, g_find.ready);
+    fb_text(28, 62, line, k_colors[COL_TEXT]);
+    if (!searching && g_find.stop != INSTALL_STOP_NONE) {
+        snprintf(line, sizeof line, "Search stopped early (%s limit); some folders were not checked.",
+                 install_stop_name(g_find.stop));
+        fb_text(28, 76, line, k_colors[COL_DIM]);
+    } else {
+        fb_text(28, 76, "Files are only read. Network drives are skipped.", k_colors[COL_DIM]);
+    }
+
+    fb_fill(l.x, l.y, l.w, l.h, k_colors[COL_FIELD]);
+    fb_frame(l.x, l.y, l.w, l.h, g_focus == W_FIND_LIST ? k_colors[COL_ACCENT]
+                                                         : k_colors[COL_BORDER_DIM]);
+    if (searching) {
+        draw_button(k_find_close, W_FIND_CLOSE, "Cancel", 2);
+        return;
+    }
+    for (int i = 0; i < FIND_ROWS && g_find_top + i < g_find.count; i++) {
+        int idx = g_find_top + i;
+        const InstallCandidate *c = &g_find.items[idx];
+        int y = l.y + 2 + i * FIND_ROW_H;
+        char path[96];
+        if (idx == g_find_sel)
+            fb_fill(l.x + 2, y, l.w - 4, FIND_ROW_H, k_colors[COL_BTN_PRESS]);
+        fit_path(path, sizeof path, c->path, 70);
+        fb_text(l.x + 8, y + 4, path, k_colors[COL_TEXT]);
+        snprintf(line, sizeof line, "%s  %d/%d files  %s", install_status_name(c->status),
+                 c->found, INSTALL_DETECT_FILES, c->source);
+        fb_text_clip(l.x + 8, y + 16, line, find_status_color(c->status), l.x, l.w - 8);
+    }
+    if (g_find_sel >= 0) {
+        const InstallCandidate *c = &g_find.items[g_find_sel];
+        draw_wrapped(28, 246, c->path, 72, 3, k_colors[COL_TEXT]);
+        draw_wrapped(28, 280, c->reason, 72, 5, find_status_color(c->status));
+    }
+    fb_text(28, 336, "Nothing is chosen until you press Use this folder.", k_colors[COL_DIM]);
+    draw_button(k_find_use, W_FIND_USE, "Use this folder", 1);
+    draw_button(k_find_browse, W_FIND_BROWSE, "Browse...", 0);
+    draw_button(k_find_close, W_FIND_CLOSE, "Close", 2);
 }
 
 static void render_frame(void)
@@ -730,6 +859,7 @@ static void render_frame(void)
     fb_text(16, 54, "1. SIMEARTH DOS FOLDER", k_colors[COL_ACCENT]);
     draw_text_field(&g_game_field, k_game_field, W_GAME_FIELD,
                     "Path to the folder containing SIMEARTH.EXE");
+    draw_button(k_game_find, W_FIND, "Find...", 0);
     draw_button(k_game_browse, W_GAME_BROWSE, "Browse...", 0);
 
     fb_fill(k_checklist.x, k_checklist.y, k_checklist.w, k_checklist.h,
@@ -857,6 +987,7 @@ static void render_frame(void)
     const char *hint = "Tab: next control   Enter: activate   Esc: quit";
     fb_text((GUI_W - fb_text_width(hint, 1)) / 2, 390, hint,
             RGB(104, 124, 142));
+    if (g_find_open) render_find_panel();
 }
 
 /* ---- actions ----------------------------------------------------------- */
@@ -984,6 +1115,105 @@ static void ui_browse(int which)
     }
 }
 
+static void find_thread(void *arg)
+{
+    (void)arg;
+    builder_detect_games(g_find_root[0] ? g_find_root : NULL, &g_find_cancel,
+                         &g_find);
+    plat_mutex_lock(g_lock);
+    g_job.running = 0;
+    plat_mutex_unlock(g_lock);
+}
+
+/* Search common locations, or only inside root when it is not NULL. */
+static void start_find_job(const char *root)
+{
+    if (g_worker_kind != 0) return;
+    copy_text(g_find_root, sizeof g_find_root, root);
+    save_if_field_focus(g_focus);
+    g_find.count = 0;
+    g_find_cancel = 0;
+    g_find_sel = -1;
+    g_find_top = 0;
+    g_ui_notice[0] = '\0';
+    plat_mutex_lock(g_lock);
+    g_job.running = 1;
+    plat_mutex_unlock(g_lock);
+    g_worker_kind = 3;
+    g_worker = plat_thread_start(find_thread, NULL);
+    if (!g_worker) {
+        plat_mutex_lock(g_lock);
+        g_job.running = 0;
+        plat_mutex_unlock(g_lock);
+        g_worker_kind = 0;
+        copy_text(g_ui_notice, sizeof g_ui_notice,
+                  "Could not start the search. Use Browse instead.");
+        return;
+    }
+    g_find_open = 1;
+    g_focus = W_FIND_CLOSE;
+    g_pressed = W_NONE;
+}
+
+static void close_find(void)
+{
+    g_find_cancel = 1; /* harmless when no search is running */
+    g_find_open = 0;
+    g_find_sel = -1;
+    g_focus = W_GAME_FIELD;
+    g_redraw = 1;
+}
+
+static void find_select(int idx)
+{
+    if (idx < 0 || idx >= g_find.count) return;
+    g_find_sel = idx;
+    if (idx < g_find_top) g_find_top = idx;
+    if (idx >= g_find_top + FIND_ROWS) g_find_top = idx - FIND_ROWS + 1;
+    g_redraw = 1;
+}
+
+/* The user confirmed a candidate: same path as a Browse result, so the usual
+ * validation and checklist decide whether it can be built. */
+static void use_found_folder(void)
+{
+    if (g_find_sel < 0 || g_find_sel >= g_find.count) return;
+    InstallCandidate c = g_find.items[g_find_sel];
+    close_find();
+    apply_picked_folder(W_GAME_FIELD, c.path);
+    if (c.status != INSTALL_READY && c.truncated_mask)
+        copy_text(g_ui_notice, sizeof g_ui_notice,
+                  "Some files in this folder look truncated; the game may not start.");
+}
+
+static void handle_drop(const char *path)
+{
+    if (g_worker_kind != 0 || !path || !*path) return;
+    if (g_find_open) close_find();
+    char dir[BUILDER_PATH_MAX];
+    copy_text(dir, sizeof dir, path);
+    if (!builder_dir_exists(dir)) {
+        const char *name = path;
+        for (const char *p = path; *p; p++)
+            if (*p == '/' || *p == '\\') name = p + 1;
+        if (!gui_ieq(name, "SIMEARTH.EXE")) {
+            copy_text(g_ui_notice, sizeof g_ui_notice,
+                      "Drop a folder. If this is an archive, extract it first.");
+            g_redraw = 1;
+            return;
+        }
+        config_parent_dir(path, dir, sizeof dir);
+    }
+    unsigned mask = 0;
+    if (builder_validate_game(dir, &mask, NULL, 0) == 0 || (mask & 1u)) {
+        apply_picked_folder(W_GAME_FIELD, dir);
+        g_focus = W_GAME_FIELD;
+    } else {
+        start_find_job(dir); /* the game may be in a subfolder */
+    }
+    g_redraw = 1;
+}
+
 static void start_build_job(void)
 {
     if (g_validation_dirty) refresh_validation();
@@ -1092,6 +1322,20 @@ static void activate_widget(int id)
     case W_DATA_BROWSE:
         ui_browse(W_DATA_FIELD);
         break;
+    case W_FIND:
+        start_find_job(NULL);
+        break;
+    case W_FIND_LIST:
+    case W_FIND_USE:
+        use_found_folder();
+        break;
+    case W_FIND_BROWSE:
+        close_find();
+        ui_browse(W_GAME_FIELD);
+        break;
+    case W_FIND_CLOSE:
+        close_find();
+        break;
     case W_BUILD:
         start_build_job();
         break;
@@ -1156,6 +1400,12 @@ static void mouse_down_at(int x, int y)
         g_redraw = 1;
         return;
     }
+    if (id == W_FIND_LIST) {
+        if (!widget_enabled(id)) return;
+        g_focus = id;
+        find_select(g_find_top + (y - k_find_list.y - 2) / FIND_ROW_H);
+        return;
+    }
     if (id != W_NONE && id != W_LOG) {
         if (!widget_enabled(id)) return;
         set_focus(id);
@@ -1181,6 +1431,16 @@ static void handle_key(int key, int shift)
     if (key == PLAT_KEY_TAB) {
         cycle_focus(shift ? -1 : 1);
         g_redraw = 1;
+        return;
+    }
+    if (g_find_open && key == PLAT_KEY_ESCAPE) {
+        close_find();
+        return;
+    }
+    if (g_find_open && g_worker_kind == 0 &&
+        (key == PLAT_KEY_UP || key == PLAT_KEY_DOWN)) {
+        if (g_find_sel < 0) find_select(0);
+        else find_select(g_find_sel + (key == PLAT_KEY_UP ? -1 : 1));
         return;
     }
     if (key == PLAT_KEY_ESCAPE) {
@@ -1237,7 +1497,15 @@ static void handle_event(const PlatEvent *ev)
     case PLAT_EV_REDRAW:
         g_redraw = 1;
         break;
+    case PLAT_EV_DROP:
+        handle_drop(ev->path);
+        free(ev->path);
+        break;
     case PLAT_EV_QUIT:
+        if (g_worker_kind == 3) {
+            g_find_cancel = 1; /* the main loop exits once it has stopped */
+            g_quit_requested = 1;
+        }
         if (g_worker_kind == 0) {
             config_save();
             g_quit_requested = 1;
@@ -1253,6 +1521,15 @@ static void handle_event(const PlatEvent *ev)
         if (ev->button == 1) mouse_up_at(ev->x, ev->y);
         break;
     case PLAT_EV_WHEEL:
+        if (g_find_open) {
+            if (g_worker_kind != 0) break;
+            g_find_top -= ev->wheel;
+            if (g_find_top > g_find.count - FIND_ROWS)
+                g_find_top = g_find.count - FIND_ROWS;
+            if (g_find_top < 0) g_find_top = 0;
+            g_redraw = 1;
+            break;
+        }
         set_log_scroll(ev->wheel * 3);
         break;
     case PLAT_EV_KEY:
@@ -1289,6 +1566,11 @@ static void poll_worker_completion(void)
     g_worker = NULL;
     g_worker_kind = 0;
     sync_shared_state();
+    if (kind == 3) {
+        if (g_find_open) g_focus = g_find.count ? W_FIND_LIST : W_FIND_BROWSE;
+        g_redraw = 1;
+        return;
+    }
     g_last_job_kind = kind;
     g_last_job_result = g_job_result;
     g_has_job_result = 1;
@@ -1361,6 +1643,9 @@ static void script_add(const char *cmd)
         c->kind = SC_WAIT_JOB;
     } else if (gui_ieq(name, "pick")) {
         c->kind = SC_PICK;
+        c->arg = gui_strdup(arg);
+    } else if (gui_ieq(name, "drop")) {
+        c->kind = SC_DROP;
         c->arg = gui_strdup(arg);
     } else if (gui_ieq(name, "dump-state")) {
         c->kind = SC_DUMP_STATE;
@@ -1459,6 +1744,7 @@ static void dump_state_file(const char *path)
     const char *job = "idle";
     if (g_worker_kind == 1) job = "build";
     else if (g_worker_kind == 2) job = "play";
+    else if (g_worker_kind == 3) job = "find";
     fprintf(f, "game=%s\n", g_game_field.text);
     fprintf(f, "data=%s\n", g_data_field.text);
     fprintf(f, "game_ok=%d\n", g_game_ok);
@@ -1479,6 +1765,17 @@ static void dump_state_file(const char *path)
     fprintf(f, "focus=%d\n", g_focus);
     fprintf(f, "window_visible=%d\n", g_window_visible);
     fprintf(f, "log_count=%d\n", g_ui_log_n);
+    fprintf(f, "find_open=%d\n", g_find_open);
+    if (g_worker_kind != 3) {
+        fprintf(f, "find_count=%d\n", g_find.count);
+        fprintf(f, "find_selected=%d\n", g_find_sel);
+        fprintf(f, "find_stopped=%s\n", install_stop_name(g_find.stop));
+        fprintf(f, "use_enabled=%d\n", widget_enabled(W_FIND_USE));
+        for (int i = 0; i < g_find.count; i++)
+            fprintf(f, "find_%d=%s|%d|%s\n", i,
+                    install_status_name(g_find.items[i].status),
+                    g_find.items[i].found, g_find.items[i].path);
+    }
     fprintf(f, "---LOG---\n");
     for (int i = 0; i < g_ui_log_n; i++)
         fprintf(f, "%u:%s\n", (unsigned)g_ui_log[i].kind, g_ui_log[i].text);
@@ -1554,6 +1851,9 @@ static void script_tick(uint64_t now)
                 g_pending_pick_cancel = 0;
                 copy_text(g_pending_pick, sizeof g_pending_pick, c->arg);
             }
+            break;
+        case SC_DROP:
+            if (c->arg) handle_drop(c->arg);
             break;
         case SC_DUMP_STATE:
             if (c->arg && c->arg[0]) dump_state_file(c->arg);

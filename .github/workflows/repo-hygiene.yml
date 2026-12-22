@@ -43,9 +43,10 @@ jobs:
       - name: Bootstrap C syntax check
         run: |
           gcc -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -c src/setup/lovelock_setup.c -o /tmp/lovelock_setup.o
+          gcc -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -c src/setup/install_detect.c -o /tmp/install_detect.o
           gcc -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -DLOVELOCK_GUI_SDL $(pkg-config --cflags sdl2) -c src/setup/builder_gui.c -o /tmp/builder_gui.o
           gcc -std=c11 -Wall -Wextra -Wno-unused-parameter -Wno-format-truncation -DLOVELOCK_GUI_SDL $(pkg-config --cflags sdl2) -c src/setup/builder_gui_sdl.c -o /tmp/builder_gui_sdl.o
-          gcc -std=c11 -O2 -DLOVELOCK_GUI_SDL -I src/setup src/setup/lovelock_setup.c src/setup/builder_gui.c src/setup/builder_gui_sdl.c $(pkg-config --cflags --libs sdl2) -lpthread -lm -o /tmp/Lovelock_builder_gui
+          gcc -std=c11 -O2 -DLOVELOCK_GUI_SDL -I src/setup src/setup/lovelock_setup.c src/setup/builder_gui.c src/setup/install_detect.c src/setup/builder_gui_sdl.c $(pkg-config --cflags --libs sdl2) -lpthread -lm -o /tmp/Lovelock_builder_gui
 
       - name: Builder GUI headless selftest (game-free)
         run: python tools/builder_gui_test.py --exe /tmp/Lovelock_builder_gui --work /tmp/builder_gui_selftest

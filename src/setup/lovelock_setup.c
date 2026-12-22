@@ -557,6 +557,47 @@ static int validate_game_dir(const char *dir, char *reason, size_t reasonsz)
     return builder_validate_game(dir, NULL, reason, reasonsz);
 }
 
+int builder_detect_games(const char *only_root, volatile int *cancel,
+                         InstallDetectResult *out)
+{
+    InstallDetectOptions opt;
+    memset(&opt, 0, sizeof opt);
+    opt.program_dir = g_install_dir[0] ? g_install_dir : NULL;
+    opt.only_root = only_root;
+    opt.validate = builder_validate_game;
+    opt.cancel = cancel;
+    return install_detect_run(&opt, out);
+}
+
+/* --detect: print ranked candidates.  0 = at least one looks ready to build,
+ * 1 = none does, 2 = the folder to search does not exist. */
+static int detect(const char *only_root)
+{
+    static InstallDetectResult r;
+    if (only_root && !dir_exists(only_root)) {
+        say_err("error: folder to search does not exist: %s\n", only_root);
+        return 2;
+    }
+    builder_detect_games(only_root, NULL, &r);
+    for (int i = 0; i < r.count; i++) {
+        const InstallCandidate *c = &r.items[i];
+        say("candidate %d %s %d/%d %s\n", i + 1, install_status_name(c->status),
+            c->found, INSTALL_DETECT_FILES, c->path);
+        say("  %s\n", c->reason);
+        say("  Found under: %s\n", c->source);
+    }
+    say("summary candidates=%d ready=%d locations=%d folders=%d entries=%d "
+        "ms=%d stopped=%s\n", r.count, r.ready, r.locations, r.folders,
+        r.entries, r.elapsed_ms, install_stop_name(r.stop));
+    if (r.count)
+        say("Nothing was selected. Use one with: Lovelock --prepare "
+            "--game=<folder> --data=<data folder>\n");
+    else
+        say("No SimEarth folder was found. Pass yours with --game=<folder>, "
+            "or use Browse in the graphical builder.\n");
+    return r.ready ? 0 : 1;
+}
+
 int builder_abs_path(const char *path, char *out, size_t outsz)
 {
     return abs_path(path, out, outsz);
@@ -960,13 +1001,16 @@ static void print_help(void)
            "  Lovelock --prepare --game=<SimEarth folder> --data=<data folder>\n"
            "  Lovelock --play <data>/build --data=<data folder> [game options]\n"
            "  Lovelock --gui [--game=<SimEarth folder>] [--data=<data folder>]\n"
+           "  Lovelock --detect[=<folder>]\n"
            "  Lovelock --help | --version\n"
            "\n"
            "The release ships build tools, not lifted game code.  --prepare\n"
            "lifts and compiles your own SimEarth DOS copy into the data folder;\n"
            "--play starts that locally built program.  Run with no arguments\n"
            "outside a terminal (for example by double-clicking it) to open the\n"
-           "graphical builder menu; --gui forces that menu from a terminal.\n",
+           "graphical builder menu; --gui forces that menu from a terminal.\n"
+           "--detect lists likely SimEarth folders in common places (or only\n"
+           "inside <folder>).  It reads local folders and selects nothing.\n",
            LOVELOCK_VERSION);
 }
 
@@ -974,6 +1018,8 @@ typedef struct Options {
     int prepare;
     int play;
     int gui;
+    int detect;
+    const char *detect_root;
     int help;
     int version;
     const char *game;
@@ -994,6 +1040,11 @@ static int parse_args(int argc, char **argv, Options *o)
             o->version = 1;
         } else if (!strcmp(a, "--gui")) {
             o->gui = 1;
+        } else if (!strcmp(a, "--detect")) {
+            o->detect = 1;
+        } else if (!strncmp(a, "--detect=", 9)) {
+            o->detect = 1;
+            o->detect_root = a + 9;
         } else if (!strcmp(a, "--prepare")) {
             o->prepare = 1;
         } else if (!strcmp(a, "--play") || !strncmp(a, "--play=", 7)) {
@@ -1505,6 +1556,13 @@ int main(int argc, char **argv)
         (int)sizeof g_install_dir) {
         say_err("error: installation path is too long\n");
         return 1;
+    }
+    if (o.detect) {
+        if (o.gui || o.prepare || o.play) {
+            say_err("error: use --detect on its own\n");
+            return 2;
+        }
+        return detect(o.detect_root);
     }
     if (o.gui || (argc == 1 && !has_term)) {
         if (o.prepare || o.play) {

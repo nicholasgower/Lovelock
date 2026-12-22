@@ -23,7 +23,8 @@ enum PlatEventType {
     PLAT_EV_MOUSE_UP,
     PLAT_EV_WHEEL,
     PLAT_EV_KEY,
-    PLAT_EV_TEXT
+    PLAT_EV_TEXT,
+    PLAT_EV_DROP       /* a folder or file was dropped on the window */
 };
 
 enum PlatKey {
@@ -52,6 +53,7 @@ typedef struct PlatEvent {
     int shift, ctrl;
     unsigned char text[8]; /* PLAT_EV_TEXT raw bytes (ACP on Windows, UTF-8 on SDL) */
     int text_len;
+    char *path;        /* PLAT_EV_DROP: malloc'd, freed by the receiver */
 } PlatEvent;
 
 typedef void *PlatThread;

@@ -293,6 +293,18 @@ int plat_poll_event(PlatEvent *ev, int timeout_ms)
             }
             break;
         }
+        case SDL_DROPFILE:
+            if (sev.drop.file) {
+                size_t len = strlen(sev.drop.file) + 1;
+                out.type = PLAT_EV_DROP;
+                out.path = (char *)malloc(len);
+                if (out.path) {
+                    memcpy(out.path, sev.drop.file, len);
+                    produced = 1;
+                }
+                SDL_free(sev.drop.file);
+            }
+            break;
         default:
             break;
         }
