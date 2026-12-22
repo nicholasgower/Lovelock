@@ -72,6 +72,47 @@ target_include_directories(Lovelock PRIVATE
     src/recomp/gen
 )
 
+if(WIIU)
+    # Wii U cross build (devkitPro/devkitPPC + wut + SDL2 Wii U port).
+    # Invoke CMake through $DEVKITPRO/portlibs/wiiu/bin/powerpc-eabi-cmake,
+    # which selects the CafeOS toolchain (WiiU.cmake sets WIIU).
+    message(STATUS "Lovelock: Wii U target (devkitPro=${DEVKITPRO})")
+    target_include_directories(Lovelock PRIVATE
+        ${DEVKITPRO}/portlibs/wiiu/include
+        ${DEVKITPRO}/portlibs/wiiu/include/SDL2
+    )
+    target_link_directories(Lovelock PRIVATE
+        ${DEVKITPRO}/portlibs/wiiu/lib
+        ${DEVKITPRO}/portlibs/ppc/lib
+    )
+    target_compile_definitions(Lovelock PRIVATE SIMEARTH_USE_SDL2 SDL_MAIN_HANDLED)
+    target_compile_options(Lovelock PRIVATE -Wno-scalar-storage-order)
+    target_link_libraries(Lovelock PRIVATE SDL2 wut)
+
+    wut_create_rpx(Lovelock)
+
+    # Optional WUHB bundle: point SIMEARTH_WIIU_CONTENT at a directory with
+    # the user's SimEarth files staged (scripts/build_wiiu.ps1 does this under
+    # work/wiiu/content); the WUHB embeds them read-only at /vol/content.
+    set(SIMEARTH_WIIU_CONTENT "" CACHE PATH
+        "Staged content directory (SimEarth game files) embedded into Lovelock.wuhb")
+    if(SIMEARTH_WIIU_CONTENT AND EXISTS "${SIMEARTH_WIIU_CONTENT}")
+        set(_wiiu_assets "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/wiiu")
+        wut_create_wuhb(Lovelock_wuhb
+            TARGET Lovelock
+            OUTPUT "${CMAKE_BINARY_DIR}/Lovelock.wuhb"
+            CONTENT "${SIMEARTH_WIIU_CONTENT}"
+            NAME "Lovelock"
+            SHORTNAME "Lovelock"
+            AUTHOR "Lovelock contributors"
+            ICON "${_wiiu_assets}/icon.png"
+            TVSPLASH "${_wiiu_assets}/tv.png"
+            DRCSPLASH "${_wiiu_assets}/drc.png"
+        )
+    else()
+        message(STATUS "Lovelock: SIMEARTH_WIIU_CONTENT unset/missing; building Lovelock.rpx only")
+    endif()
+else()
 if(WIN32)
     target_link_libraries(Lovelock PRIVATE winmm user32 gdi32 comdlg32 shell32)
 endif()
@@ -113,6 +154,7 @@ if(SIMEARTH_USE_SDL2)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(Lovelock PRIVATE Threads::Threads)
+endif()
 
 # =============================================================================
 # Generated recompiled code
@@ -132,6 +174,10 @@ if(_gen_c)
     target_sources(Lovelock PRIVATE ${_gen_c})
     if(MSVC)
         set_source_files_properties(${_gen_c} PROPERTIES COMPILE_OPTIONS "/w")
+    elseif(WIIU)
+        # The lifted chunks are huge; -O1 keeps cross-compile time/RPX size
+        # reasonable on the 1.24 GHz Espresso while still optimizing.
+        set_source_files_properties(${_gen_c} PROPERTIES COMPILE_OPTIONS "-w;-O1")
     else()
         set_source_files_properties(${_gen_c} PROPERTIES COMPILE_OPTIONS "-w")
     endif()

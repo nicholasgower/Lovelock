@@ -35,6 +35,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
+#ifdef __WIIU__
+#include <coreinit/time.h>
+#endif
 
 #define PSP_SEG   0xFFF0   /* DOS load segment = PSP+0x10 wraps to 0 */
 #define ENV_SEG   0xF000   /* environment block above video memory */
@@ -839,6 +842,11 @@ unsigned long host_ms(void)
 #endif
 #ifdef _WIN32
     return (unsigned long)GetTickCount64();
+#elif defined(__WIIU__)
+    static int init;
+    static OSTime base;
+    if (!init) { base = OSGetSystemTime(); init = 1; }
+    return (unsigned long)OSTicksToMilliseconds(OSGetSystemTime() - base);
 #else
     struct timespec ts;
     if (timespec_get(&ts, TIME_UTC) == TIME_UTC)
@@ -871,6 +879,11 @@ static unsigned long long host_us(void)
     unsigned long long q = (unsigned long long)now.QuadPart / f;
     unsigned long long r = (unsigned long long)now.QuadPart % f;
     return q * 1000000ULL + (r * 1000000ULL) / f;
+#elif defined(__WIIU__)
+    static int init;
+    static OSTime base;
+    if (!init) { base = OSGetSystemTime(); init = 1; }
+    return (unsigned long long)OSTicksToMicroseconds(OSGetSystemTime() - base);
 #else
     struct timespec ts;
     if (clock_gettime(CLOCK_MONOTONIC, &ts) == 0) {

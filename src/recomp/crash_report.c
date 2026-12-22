@@ -41,6 +41,13 @@
 #include <fcntl.h>
 #include <io.h>
 #include <sys/stat.h>
+#elif defined(__WIIU__)
+/* Wii U newlib has file/stdio POSIX wrappers but no pthreads, fork, signals
+ * or alternate stacks; the Wii U branches below keep crash reporting to a
+ * report file + console output and skip all host fault interception. */
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 #else
 #include <fcntl.h>
 #include <pthread.h>
@@ -49,7 +56,7 @@
 #include <unistd.h>
 #endif
 
-#if defined(SIMEARTH_USE_SDL2) && !defined(_WIN32)
+#if defined(SIMEARTH_USE_SDL2) && !defined(_WIN32) && !defined(__WIIU__)
 #ifndef SDL_MAIN_HANDLED
 #define SDL_MAIN_HANDLED
 #endif
@@ -75,6 +82,11 @@ static void crash_sleep_ms(unsigned ms)
 
 static int crash_is_headless(void)
 {
+#ifdef __WIIU__
+    /* No desktop crash-report window/console tee on Wii U: always take the
+     * headless report-file + stderr path. */
+    return 1;
+#endif
     const char *h = getenv("SIMEARTH_HEADLESS");
     return h && *h;
 }
@@ -110,6 +122,9 @@ static void crash_detect_platform(void)
 #else
     snprintf(g_platform, sizeof g_platform, "Windows %s", arch);
 #endif
+#elif defined(__WIIU__)
+    snprintf(g_platform, sizeof g_platform, "Wii U (devkitPPC gcc %d.%d)",
+             __GNUC__, __GNUC_MINOR__);
 #else
     struct utsname u;
     if (uname(&u) == 0)
@@ -140,6 +155,13 @@ static void crash_locks_init(void)
 #define RING_UNLOCK() LeaveCriticalSection(&g_ring_lock)
 #define ECHO_LOCK()   EnterCriticalSection(&g_echo_lock)
 #define ECHO_UNLOCK() LeaveCriticalSection(&g_echo_lock)
+#elif defined(__WIIU__)
+/* Single-threaded guest execution and no console tee on Wii U. */
+static void crash_locks_init(void) {}
+#define RING_LOCK()   ((void)0)
+#define RING_UNLOCK() ((void)0)
+#define ECHO_LOCK()   ((void)0)
+#define ECHO_UNLOCK() ((void)0)
 #else
 static pthread_mutex_t g_ring_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_echo_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -234,7 +256,7 @@ static struct TeeArg g_tee_err_arg;
 #ifdef _WIN32
 static HANDLE g_tee_out_thread;
 static HANDLE g_tee_err_thread;
-#else
+#elif !defined(__WIIU__)
 static pthread_t g_tee_out_thread;
 static pthread_t g_tee_err_thread;
 #endif
@@ -306,7 +328,10 @@ static int tee_start(void)
     ring_reset();
     fflush(NULL);
 
-#ifdef _WIN32
+#if defined(__WIIU__)
+    /* No pipe/thread console tee on Wii U. */
+    return -1;
+#elif defined(_WIN32)
     int op[2] = { -1, -1 }, ep[2] = { -1, -1 };
     if (_pipe(op, 65536, _O_BINARY) != 0) return -1;
     if (_pipe(ep, 65536, _O_BINARY) != 0) {
@@ -429,7 +454,11 @@ static void tee_stop(void)
 {
     if (!g_tee_active) return;
     fflush(NULL);
-#ifdef _WIN32
+#if defined(__WIIU__)
+    g_tee_active = 0;
+    tee_reset_fds();
+    return;
+#elif defined(_WIN32)
     if (g_saved_out_fd >= 0) _dup2(g_saved_out_fd, 1);
     if (g_saved_err_fd >= 0) _dup2(g_saved_err_fd, 2);
     if (g_tee_out_thread) {
@@ -703,6 +732,15 @@ int crash_report_run_guarded(void (*fn)(void *), void *arg)
     }
     return 0;
 #endif
+}
+
+#elif defined(__WIIU__)
+
+int crash_report_run_guarded(void (*fn)(void *), void *arg)
+{
+    /* Wii U: no host signal/exception recovery; run the guest directly. */
+    if (fn) fn(arg);
+    return 0;
 }
 
 #else /* POSIX */
@@ -1115,7 +1153,7 @@ static int platform_copy_clipboard(const char *text)
     }
     CloseClipboard();
     return 0;
-#elif defined(SIMEARTH_USE_SDL2) && !defined(_WIN32)
+#elif defined(SIMEARTH_USE_SDL2) && !defined(_WIN32) && !defined(__WIIU__)
     if (!text) return -1;
     return SDL_SetClipboardText(text) == 0 ? 0 : -1;
 #else
@@ -1139,6 +1177,9 @@ static int platform_open_url(const char *url)
     HINSTANCE rc = ShellExecuteW(NULL, L"open", w, NULL, NULL, SW_SHOWNORMAL);
     free(w);
     return ((INT_PTR)rc > 32) ? 0 : -1;
+#elif defined(__WIIU__)
+    (void)url;
+    return -1;
 #elif defined(SIMEARTH_USE_SDL2) && !defined(_WIN32)
 #if SDL_VERSION_ATLEAST(2, 0, 14)
     if (!url) return -1;
@@ -1414,7 +1455,7 @@ static int show_platform_crash_ui(const char *report_text,
     return 0;
 }
 
-#elif defined(SIMEARTH_USE_SDL2) && !defined(_WIN32)
+#elif defined(SIMEARTH_USE_SDL2) && !defined(_WIN32) && !defined(__WIIU__)
 
 #define CRASH_SDL_W 960
 #define CRASH_SDL_H 640
@@ -1655,7 +1696,7 @@ static int crash_platform_ui_available(void)
 {
 #if defined(_WIN32)
     return 1;
-#elif defined(SIMEARTH_USE_SDL2) && !defined(_WIN32)
+#elif defined(SIMEARTH_USE_SDL2) && !defined(_WIN32) && !defined(__WIIU__)
     return 1;
 #else
     return 0;
@@ -1668,7 +1709,13 @@ static int crash_platform_ui_available(void)
 
 static int write_report_file(const char *path, const char *data, size_t len)
 {
-#ifdef _WIN32
+#ifdef __WIIU__
+    FILE *f = fopen(path, "wb");
+    if (!f) return -1;
+    size_t w = fwrite(data, 1, len, f);
+    fclose(f);
+    return w == len ? 0 : -1;
+#elif defined(_WIN32)
     int fd = _open(path, _O_WRONLY | _O_CREAT | _O_TRUNC | _O_BINARY,
                    _S_IREAD | _S_IWRITE);
     if (fd < 0) return -1;
@@ -1767,7 +1814,7 @@ static int crash_handle(const char *kind, const char *summary,
 #if defined(_WIN32)
         ui_shown = show_platform_crash_ui(g_report_text, CRASH_REPORT_FILE,
                                           g_github_url) == 0;
-#elif defined(SIMEARTH_USE_SDL2) && !defined(_WIN32)
+#elif defined(SIMEARTH_USE_SDL2) && !defined(_WIN32) && !defined(__WIIU__)
         ui_shown = sdl_show_platform_crash_ui(g_report_text, CRASH_REPORT_FILE,
                                               g_github_url) == 0;
 #endif
@@ -1855,7 +1902,7 @@ int crash_report_install(void)
     crash_locks_init();
 #ifdef _WIN32
     install_win_crt_handlers();
-#else
+#elif !defined(__WIIU__)
     install_posix_signal_handlers();
 #endif
     if (!g_tee_active) (void)tee_start();
