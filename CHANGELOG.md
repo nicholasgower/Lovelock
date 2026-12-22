@@ -4,6 +4,10 @@
 
 ### Added
 
+- **ARM64 Linux builds (`docs/ARM64.md`, #72):** Lovelock builds and runs on
+  ARM64 Linux, and saves and pictures match x64 exactly in the tested games.
+  Fixes a sound queue ordering bug and slightly different sound samples on
+  ARM64.  There is no ARM64 download yet.
 - **PNG screenshots (`docs/QOL.md`, #44):** F12 now saves the guest frame to a
   new `work/screenshot_<date>_<time>.png` and never overwrites a file.
   Ctrl+F12 copies the last screenshot to the clipboard on Windows, and

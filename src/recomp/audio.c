@@ -57,11 +57,17 @@
 #include <string.h>
 #include <stdint.h>
 
-#ifdef _MSC_VER
+/* Orders the event ring between the guest and audio threads.  x86 keeps loads
+ * and stores in order, so only the compiler must be held back there; ARM64
+ * reorders both and needs a real fence. */
+#if defined(_MSC_VER) && (defined(_M_ARM64) || defined(_M_ARM64EC))
+#include <intrin.h>
+#define AUD_BARRIER() __dmb(_ARM64_BARRIER_ISH)
+#elif defined(_MSC_VER)
 #include <intrin.h>
 #define AUD_BARRIER() _ReadWriteBarrier()
 #else
-#define AUD_BARRIER() __asm__ __volatile__("" ::: "memory")
+#define AUD_BARRIER() __atomic_thread_fence(__ATOMIC_ACQ_REL)
 #endif
 
 static volatile int g_speaker_on;
@@ -899,6 +905,7 @@ static void audio_drain_events(void)
 {
     unsigned t = g_ev_tail;
     while (t != g_ev_head) {
+        AUD_BARRIER();   /* read the entry only after seeing the new head */
         AudEvent e = g_evq[t];
         t = (t + 1u) & (AUD_EVQ_SIZE - 1u);
         if (e.kind == AUD_EV_OPL) {

@@ -108,7 +108,9 @@ static void crash_detect_platform(void)
     if (done) return;
     done = 1;
 #ifdef _WIN32
-#if defined(_WIN64) || defined(__x86_64__) || defined(_M_X64)
+#if defined(_M_ARM64) || defined(__aarch64__)
+    const char *arch = "arm64";
+#elif defined(_WIN64) || defined(__x86_64__) || defined(_M_X64)
     const char *arch = "x64";
 #else
     const char *arch = "x86";

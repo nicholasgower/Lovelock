@@ -351,7 +351,7 @@ def run_unit_checks(verbose: bool) -> tuple[int, int]:
             print("FAIL audio_unit build: no MSVC vcvars64.bat or gcc found")
             return 0, 1
         cp = subprocess.run(
-            [gcc, "-std=c11", "-O2", "-DAUDIO_OFFLINE_TEST",
+            [gcc, "-std=c11", "-O2", "-ffp-contract=off", "-DAUDIO_OFFLINE_TEST",
              "-I", "src", "-I", "src/recomp",
              "-o", str(exe), "tools/audio_unit.c", "src/recomp/audio.c"],
             cwd=str(ROOT), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)

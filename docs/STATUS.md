@@ -218,6 +218,10 @@ link here from other documents.
   `mute-focus` (`saved=0/1`) and `guest-trace` (`qol`).  WSLg Xwayland has no
   WM/X input focus (synthetic FocusIn/FocusOut) and F11/`--fullscreen` drops
   the X connection, which is a WSLg/SDL no-WM limitation covered on Windows.
+- **ARM64 Linux (`docs/ARM64.md`):** the full program builds and passes headless
+  smoke, two playtests and two whole-game comparisons under QEMU, with saves and
+  frames identical to x64.  Game-free selftests run on a hosted ARM64 runner.
+  No ARM64 archives, windowed run or physical device test yet.
 - **Verification tools:** `smoke_test.py`, `playtest.py`,
   `real_mouse_smoke.py`, `real_window_smoke.py`, `mode_window_smoke.py`
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
