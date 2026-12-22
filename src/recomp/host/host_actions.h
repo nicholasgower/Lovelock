@@ -69,7 +69,11 @@ int host_binding_parse(const char *text, HostBinding *out);
 /* ---- registry ----------------------------------------------------------- */
 
 #define HOST_ACTIONS_MAX 48
-#define HOST_ACTION_SLOTS 2             /* bindings per action */
+/* Keyboard bindings per action.  Another kind of device gets its own count, so
+ * a gamepad button never uses up a key.  In the file and in HostActionDef.def
+ * its bindings carry a prefix, "Pad:Start"; a build that does not know it skips
+ * it and keeps it when saving. */
+#define HOST_ACTION_SLOTS 2
 
 /* The action that opens the settings overlay.  Ctrl+Shift+F9 always triggers
  * it and cannot be assigned to anything else. */

@@ -284,8 +284,10 @@ fullscreen = F5, Alt+Enter
 screenshot = none
 ```
 
-A line Lovelock cannot use is reported at startup and that function keeps its
-default.  Lines for functions it does not know are kept.  If the whole file is
+A key Lovelock cannot use is reported at startup and skipped; if a line has no
+usable key, that function keeps its default.  Functions, keys and devices this
+version does not know, such as `Pad:Start` from a newer one, stay in the file until
+you reset the function.  If the whole file is
 damaged or from a newer version, the defaults apply and the file is left alone;
 the next change you make moves it to `host.shortcuts.ini.bad`.
 

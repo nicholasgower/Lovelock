@@ -179,6 +179,7 @@ static void test_register(void)
     static const HostActionDef upper = DEF("Turbo2", "F2");
     static const HostActionDef junk = DEF("junk", "F99");
     static const HostActionDef three = DEF("three", "F2, F3, F4");
+    static const HostActionDef pad = DEF("pad", "F2, Pad:Start");
     static const HostActionDef clash = DEF("clash", "F2, F11");
     static const HostActionDef taken = DEF("taken", "Ctrl+Shift+F9");
     setup();
@@ -186,6 +187,7 @@ static void test_register(void)
     CHECK(host_action_register(&upper, g_err, sizeof g_err) < 0);
     CHECK(host_action_register(&junk, g_err, sizeof g_err) < 0);
     CHECK(host_action_register(&three, g_err, sizeof g_err) < 0);
+    CHECK(host_action_register(&pad, g_err, sizeof g_err) < 0);
     CHECK(host_action_register(&clash, g_err, sizeof g_err) < 0);
     CHECK(strstr(g_err, "F11 belongs to 'fullscreen'") != NULL);
     CHECK(host_action_register(&taken, NULL, 0) < 0);
@@ -490,6 +492,32 @@ static void test_file(void)
     CHECK(bound(COPY, "F11") && bound(TURBO, "none"));
     CHECK(host_action_assign(TURBO, 0, key("F5"), g_err, sizeof g_err) == 0);
     CHECK(file_has(FILE_NAME, "future_thing = pad:A\n"));
+
+    /* Parts this build does not know are skipped one by one, take no slot and
+     * survive edits; only those that look like keys are reported. */
+    write_file("version = 1\n[default]\nfullscreen = Pad:Start, F1, Pad:X, F2\n"
+               "screenshot = Pad:Y\n");
+    setup();
+    CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == 0 && !g_err[0]);
+    CHECK(bound(FULL, "F1, F2") && bound(SHOT, "none"));
+    CHECK(host_action_assign(FULL, 1, key("F3"), g_err, sizeof g_err) == 0);
+    CHECK(file_has(FILE_NAME, "fullscreen = F1, F3, Pad:Start, Pad:X\n"));
+    /* Losing its last key to another action, and getting the defaults back. */
+    CHECK(host_action_assign(FULL, 1, key("none"), g_err, sizeof g_err) == 0);
+    CHECK(host_action_assign(TURBO, 0, key("F1"), g_err, sizeof g_err) == 0);
+    CHECK(file_has(FILE_NAME, "fullscreen = Pad:Start, Pad:X\n"));
+    CHECK(host_action_assign(FULL, 0, key("F11"), g_err, sizeof g_err) == 0);
+    CHECK(host_action_assign(FULL, 1, key("Alt+Enter"), g_err, sizeof g_err) == 0);
+    CHECK(file_has(FILE_NAME, "fullscreen = F11, Alt+Enter, Pad:Start, Pad:X\n"));
+    CHECK(host_action_reset(FULL, g_err, sizeof g_err) == 0);
+    CHECK(!file_has(FILE_NAME, "fullscreen"));
+
+    write_file("version = 1\n[default]\nfullscreen = F99, F1\n");
+    setup();
+    CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == 1);
+    CHECK(strstr(g_err, "fullscreen: cannot use 'F99'") && bound(FULL, "F1"));
+    CHECK(host_action_assign(FULL, 1, key("F2"), g_err, sizeof g_err) == 0);
+    CHECK(file_has(FILE_NAME, "fullscreen = F1, F2, F99\n"));
 
     write_file("version = 1\nprofile = gone\n[default]\nturbo = F5\n");
     setup();

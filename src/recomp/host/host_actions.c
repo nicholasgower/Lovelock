@@ -18,7 +18,7 @@
 #define MODS_ALL (HOST_UI_MOD_SHIFT | HOST_UI_MOD_CTRL | HOST_UI_MOD_ALT)
 #define EXT HOST_KEY_EXT
 
-enum { ENTRY_MAX = 64, ID_MAX = 32, KEYS_MAX = 80, HELD_MAX = 8 };
+enum { ENTRY_MAX = 64, ID_MAX = 32, KEYS_MAX = 160, HELD_MAX = 8 };
 
 /* A profile stores only what differs from the defaults, as text, so entries of
  * actions this build does not have survive a save. */
@@ -263,29 +263,44 @@ int host_binding_parse(const char *text, HostBinding *out)
     return 0;
 }
 
-/* "F11, Alt+Enter" to slots.  Returns 0, or -1 with the bad part in bad. */
+/* "F11, Alt+Enter" to slots.  Parts that mean nothing to this build go to rest
+ * (KEYS_MAX, may be NULL) so that a save can keep them.  Returns how many parts
+ * the user should hear about, with the first in bad.  "Pad:Start" is not one:
+ * a prefix with a colon is another kind of device, from a newer build. */
 static int bindings_parse(const char *text, HostBinding out[HOST_ACTION_SLOTS],
-                          char *bad, size_t badsz)
+                          char *rest, char *bad, size_t badsz)
 {
-    int n = 0;
+    int n = 0, skipped = 0;
+    size_t used = 0;
     memset(out, 0, sizeof out[0] * HOST_ACTION_SLOTS);
-    set_err(bad, badsz, "%s", text);
-    if (!*text) return 0;
+    if (rest) rest[0] = '\0';
     for (const char *s = text, *end; s; s = *end ? end + 1 : NULL) {
         char part[KEYS_MAX];
         HostBinding b;
         end = s + strcspn(s, ",");
         size_t len = (size_t)(end - s);
-        if (len >= sizeof part) return -1;
+        if (len >= sizeof part) len = sizeof part - 1;
         memcpy(part, s, len);
         part[len] = '\0';
-        set_err(bad, badsz, "%s", keymap_trim(part));
-        if (host_binding_parse(part, &b) != 0) return -1;
-        if (b.kind == HOST_BIND_NONE) continue;
-        if (n == HOST_ACTION_SLOTS) return -1;
-        out[n++] = b;
+        char *name = keymap_trim(part);
+        if (!*name) continue;
+        if (host_binding_parse(name, &b) == 0) {
+            if (b.kind == HOST_BIND_NONE) continue;
+            if (n < HOST_ACTION_SLOTS) {
+                out[n++] = b;
+                continue;
+            }
+        } else {
+            if (rest) {
+                snprintf(rest + used, KEYS_MAX - used, "%s%s", used ? ", " : "",
+                         name);
+                used = strlen(rest);
+            }
+            if (strchr(name, ':')) continue;
+        }
+        if (!skipped++) set_err(bad, badsz, "%s", name);
     }
-    return 0;
+    return skipped;
 }
 
 static void bindings_text(const HostBinding b[HOST_ACTION_SLOTS], int local,
@@ -324,6 +339,11 @@ static void profile_forget(Profile *p, const char *id)
     if (!e) return;
     p->n--;
     memmove(e, e + 1, (size_t)(&p->e[p->n] - e) * sizeof *e);
+}
+
+static void default_bindings(int i, HostBinding out[HOST_ACTION_SLOTS])
+{
+    bindings_parse(g_act[i].def->def, out, NULL, NULL, 0);
 }
 
 static int binding_owner(HostBinding b)
@@ -397,12 +417,13 @@ static void apply_profile(void)
         const Entry *e = profile_entry(active_profile(), g_act[i].def->id);
         by_default[i] = !e;
         if (!e) continue;
-        if (bindings_parse(e->keys, want, bad, sizeof bad) != 0) {
-            by_default[i] = 1;
+        int skipped = bindings_parse(e->keys, want, NULL, bad, sizeof bad);
+        if (skipped && want[0].kind == HOST_BIND_NONE) {
+            by_default[i] = 1;          /* nothing usable */
         } else {
             HostBinding lost = take_bindings(i, want);
-            if (lost.kind == HOST_BIND_NONE) continue;
-            host_binding_text(lost, bad, sizeof bad);
+            if (!skipped && lost.kind == HOST_BIND_NONE) continue;
+            if (!skipped) host_binding_text(lost, bad, sizeof bad);
         }
         if (!g_skipped[0])
             snprintf(g_skipped, sizeof g_skipped,
@@ -410,9 +431,10 @@ static void apply_profile(void)
                      e->id, bad);
     }
     for (int i = 0; i < g_act_n; i++)
-        if (by_default[i] &&
-            bindings_parse(g_act[i].def->def, want, NULL, 0) == 0)
+        if (by_default[i]) {
+            default_bindings(i, want);
             take_bindings(i, want);
+        }
 }
 
 void host_actions_init(const HostActionsEnv *env)
@@ -444,8 +466,8 @@ int host_action_register(const HostActionDef *def, char *err, size_t errsz)
         set_err(err, errsz, "too many actions for '%s'", id);
         return -1;
     }
-    char bad[48];
-    if (!def->def || bindings_parse(def->def, want, bad, sizeof bad) != 0) {
+    char bad[48], rest[KEYS_MAX] = "";
+    if (!def->def || bindings_parse(def->def, want, rest, NULL, 0) || rest[0]) {
         set_err(err, errsz, "action '%s': bad default", id);
         return -1;
     }
@@ -457,7 +479,7 @@ int host_action_register(const HostActionDef *def, char *err, size_t errsz)
             return -1;
         }
         for (int i = 0; i < g_act_n; i++) {
-            bindings_parse(g_act[i].def->def, other, NULL, 0);
+            default_bindings(i, other);
             for (int o = 0; o < HOST_ACTION_SLOTS; o++)
                 if (host_binding_equal(other[o], want[s])) {
                     set_err(err, errsz, "action '%s': %s belongs to '%s'", id,
@@ -513,8 +535,8 @@ const char *host_action_text(int index, char *buf, size_t bufsz)
 int host_action_is_default(int index)
 {
     HostBinding def[HOST_ACTION_SLOTS];
-    if (!host_action(index) ||
-        bindings_parse(g_act[index].def->def, def, NULL, 0) != 0) return 0;
+    if (!host_action(index)) return 0;
+    default_bindings(index, def);
     for (int s = 0; s < HOST_ACTION_SLOTS; s++)
         if (!host_binding_equal(def[s], g_act[index].bind[s])) return 0;
     return 1;
@@ -691,30 +713,40 @@ static int change_commit(char *err, size_t errsz)
     return 0;
 }
 
-/* Record an action's bindings; the defaults need no entry. */
+/* Record an action's bindings; the defaults need no entry.  Parts of the old
+ * entry that this build does not know stay. */
 static int store_bindings(int i, const HostBinding want[HOST_ACTION_SLOTS])
 {
     HostBinding tidy[HOST_ACTION_SLOTS], def[HOST_ACTION_SLOTS];
+    char rest[KEYS_MAX] = "", keys[KEYS_MAX] = "", text[2 * KEYS_MAX];
     Profile *p = active_profile();
     const char *id = g_act[i].def->id;
     int n = 0, is_def = 1;
     memset(tidy, 0, sizeof tidy);
     for (int s = 0; s < HOST_ACTION_SLOTS; s++)
         if (want[s].kind != HOST_BIND_NONE) tidy[n++] = want[s];
-    bindings_parse(g_act[i].def->def, def, NULL, 0);
+    default_bindings(i, def);
     for (int s = 0; s < HOST_ACTION_SLOTS; s++)
         if (!host_binding_equal(tidy[s], def[s])) is_def = 0;
-    if (is_def) {
+    Entry *e = profile_entry(p, id);
+    if (e) {
+        HostBinding old[HOST_ACTION_SLOTS];
+        bindings_parse(e->keys, old, rest, NULL, 0);
+    }
+    if (is_def && !rest[0]) {
         profile_forget(p, id);
         return 0;
     }
-    Entry *e = profile_entry(p, id);
+    if (n || !rest[0]) bindings_text(tidy, 0, keys, sizeof keys);
+    snprintf(text, sizeof text, "%s%s%s", keys, keys[0] && rest[0] ? ", " : "",
+             rest);
+    if (strlen(text) >= sizeof e->keys) return -1;
     if (!e) {
         if (p->n == ENTRY_MAX) return -1;
         e = &p->e[p->n++];
         snprintf(e->id, sizeof e->id, "%s", id);
     }
-    bindings_text(tidy, 0, e->keys, sizeof e->keys);
+    memcpy(e->keys, text, strlen(text) + 1);
     return 0;
 }
 
@@ -761,7 +793,7 @@ int host_action_reset(int action, char *err, size_t errsz)
     profile_forget(active_profile(), g_act[action].def->id);
     if (change_commit(err, errsz) != 0) return -1;
     if (host_action_is_default(action)) return 0;
-    bindings_parse(g_act[action].def->def, def, NULL, 0);
+    default_bindings(action, def);
     for (int s = 0; s < HOST_ACTION_SLOTS; s++) {
         int owner = binding_owner(def[s]);
         if (owner < 0 || owner == action) continue;
