@@ -389,6 +389,69 @@ static void test_energy_text(void)
     hw_surface_free(&s);
 }
 
+/* DaisyWorld samples rows 6, 10 and 11 only; the rest hold leftovers. */
+static void test_daisyworld(void)
+{
+    static const int on[] = { GUEST_HISTORY_AIR_TEMPERATURE, GUEST_HISTORY_BIOMASS,
+                              GUEST_HISTORY_DIVERSITY };
+    HwView v = { 640, 350, 1 };
+    int32_t lo, hi;
+    int x, y, w, h;
+    new_planet(0);
+    wr16(SELECTOR, 5);
+    wr32(POP, 1234);
+    for (int n = 0; n < 6; n++)
+        for (int k = 0; k < 3; k++)
+            native_sample(g_rows[on[k]], counter_at(on[k], n));
+    start(640, 350);
+    host_pages_open(&g_pages, HOST_PAGE_DASHBOARD);
+    CHECK(dashboard_sample(&g_d, g_mem, MEM) == 1 && g_d.history.first == 25);
+    for (int i = 0; i < 15; i++) {
+        int rec = i == on[0] || i == on[1] || i == on[2];
+        CHECKF(g_d.history.recorded[i] == rec && g_d.history.available[i] == rec,
+               "series %d recorded", i);
+        CHECK(guest_history_range(&g_d.history, i, 30, &lo, &hi) == rec);
+        if (!rec) CHECK(g_d.history.stored[i][30] == 0 && !g_d.history.has_now[i]);
+    }
+    /* The default choice still charts two series and leaves two out. */
+    CHECK(dashboard_point(&g_d, v, on[0], 30, &x, &y));
+    CHECK(dashboard_point(&g_d, v, on[1], 30, &x, &y));
+    CHECK(!dashboard_point(&g_d, v, GUEST_HISTORY_RAINFALL, 30, &x, &y));
+    CHECK(!dashboard_point(&g_d, v, GUEST_HISTORY_POPULATION, 30, &x, &y));
+
+    g_d.shown[GUEST_HISTORY_CO2] = 1;
+    char *csv = dashboard_csv(&g_d), want[128];
+    CHECK(csv && strstr(csv, "samples_ago,CO2 graph units (0-239),Air") == csv);
+    CHECK(csv && strstr(csv, ",Rainfall game value to,Population graph units"));
+    int air = g_d.history.stored[on[0]][30], bio = g_d.history.stored[on[1]][30];
+    snprintf(want, sizeof want, "\r\n0,,%d,%d,%d,,,,,,,%d,%d,%d\r\n", air, air, air,
+             bio, bio * 120, bio * 120 + 119);
+    CHECKF(csv && strstr(csv, want), "CSV row %s", want);
+    free(csv);
+    uint8_t *rgb = dashboard_image(&g_d, &w, &h);
+    CHECK(rgb != NULL);
+    free(rgb);
+
+    /* Only unrecorded series chosen: say so, and export nothing. */
+    memset(g_d.shown, 0, sizeof g_d.shown);
+    g_d.shown[GUEST_HISTORY_POPULATION] = 1;
+    CHECK(dashboard_csv(&g_d) == NULL && dashboard_image(&g_d, &w, &h) == NULL);
+    HwRect r;
+    dashboard_button_rect(host_pages_view(&g_pages), DASHBOARD_CSV, &r);
+    click(r);
+    CHECK(strstr(g_d.status, "does not record the series shown") != NULL);
+
+    /* Any other planet records everything. */
+    for (int sel = 1; sel <= 6; sel++) {
+        GuestHistory all;
+        if (sel == 5) continue;
+        new_planet(2);
+        wr16(SELECTOR, sel);
+        guest_history_read(g_mem, MEM, &all);
+        for (int i = 0; i < 15; i++) CHECK(all.recorded[i] && all.available[i]);
+    }
+}
+
 static char *slurp(const char *path, size_t *n)
 {
     FILE *f = fopen(path, "rb");
@@ -607,6 +670,7 @@ int main(void)
     test_page(1920, 1080);
     test_page(320, 200);
     test_energy_text();
+    test_daisyworld();
     test_export();
     test_game_folder();
     return ht_finish("dashboard");

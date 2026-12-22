@@ -377,6 +377,11 @@ The game stores no date with a sample, so the x axis counts samples.
 | War, Plague, Pollution | verified | unknown: a running average of undecoded inputs |
 | Rows 0, 5 and 8 | not shown | no category uses them |
 
+DaisyWorld records only Air Temperature, BioMass and Diversity
+(`daisyworld_temperature_update`).  The other series are greyed out there, marked
+"not recorded on this planet", left out of the chart and left empty in the CSV.
+Every other planet records all 15.
+
 OMEGA energy has no history row, so only its current value is shown.  "Now"
 lines use the live counters, and exist only for counters stored in a save.
 

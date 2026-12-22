@@ -54,7 +54,11 @@ typedef struct GuestHistoryInfo {
 typedef struct GuestHistory {
     int planet_loaded;
     int first;                  /* first recorded point; POINTS = none yet */
-    /* 0 when the row table or a sample is not what the game writes. */
+    /* 0 when this kind of planet never samples the row: DaisyWorld records only
+     * Air Temperature, BioMass and Diversity. */
+    uint8_t recorded[GUEST_HISTORY_SERIES];
+    /* 0 when not recorded, or when the row table or a sample is not what the
+     * game writes. */
     uint8_t available[GUEST_HISTORY_SERIES];
     /* Counter units per stored unit, or 0 if no range can be given. */
     uint16_t divisor[GUEST_HISTORY_SERIES];

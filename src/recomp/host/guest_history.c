@@ -55,6 +55,16 @@ const GuestHistoryInfo *guest_history_info(int series)
     return series >= 0 && series < GUEST_HISTORY_SERIES ? &g_info[series] : NULL;
 }
 
+/* DaisyWorld's step has its own writer (daisyworld_temperature_update) for rows
+ * 6, 10 and 11.  Every other step uses planet_history_update, which always
+ * writes all 15. */
+static int is_recorded(unsigned selector, int s)
+{
+    return selector != GUEST_TIMESCALE_DAISYWORLD ||
+           s == GUEST_HISTORY_AIR_TEMPERATURE || s == GUEST_HISTORY_BIOMASS ||
+           s == GUEST_HISTORY_DIVERSITY;
+}
+
 static void read_series(const uint8_t *mem, int s, GuestHistory *out)
 {
     const GuestHistoryInfo *in = &g_info[s];
@@ -98,8 +108,12 @@ int guest_history_read(const uint8_t *mem, size_t mem_size, GuestHistory *out)
     int count = (int16_t)rd16(mem, SIMEARTH_SYM_HISTORY_SAMPLE_COUNT_LINEAR);
     out->first = count < 0 ? 0
                : count > GUEST_HISTORY_POINTS ? GUEST_HISTORY_POINTS : count;
-    for (int s = 0; s < GUEST_HISTORY_SERIES; s++) read_series(mem, s, out);
+    for (int s = 0; s < GUEST_HISTORY_SERIES; s++) {
+        out->recorded[s] = (uint8_t)is_recorded(selector, s);
+        if (out->recorded[s]) read_series(mem, s, out);
+    }
     for (size_t i = 0; i < sizeof now / sizeof now[0]; i++) {
+        if (!out->recorded[now[i].series]) continue;
         out->has_now[now[i].series] = 1;
         out->now[now[i].series] = (int32_t)rd32(mem, now[i].at);
     }
@@ -112,6 +126,7 @@ int guest_history_equal(const GuestHistory *a, const GuestHistory *b)
 {
     return a->planet_loaded == b->planet_loaded && a->first == b->first &&
            a->omega_used == b->omega_used && a->omega_budget == b->omega_budget &&
+           !memcmp(a->recorded, b->recorded, sizeof a->recorded) &&
            !memcmp(a->available, b->available, sizeof a->available) &&
            !memcmp(a->divisor, b->divisor, sizeof a->divisor) &&
            !memcmp(a->stored, b->stored, sizeof a->stored) &&

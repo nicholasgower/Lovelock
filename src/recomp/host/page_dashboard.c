@@ -81,6 +81,12 @@ static int plotted(const Dashboard *d, int s)
            d->history.first < GUEST_HISTORY_POINTS;
 }
 
+/* The game keeps no history of this series on this kind of planet. */
+static int unrecorded(const Dashboard *d, int s)
+{
+    return d->sampled && d->history.planet_loaded && !d->history.recorded[s];
+}
+
 static int plotted_count(const Dashboard *d)
 {
     int n = 0;
@@ -132,6 +138,11 @@ static const char *empty_reason(const Dashboard *d)
         return host_text("dashboard.no_samples",
                          "The game has not recorded any graph samples yet.");
     if (!plotted_count(d))
+        for (int s = 0; s < GUEST_HISTORY_SERIES; s++)
+            if (d->shown[s] && unrecorded(d, s))
+                return host_text("dashboard.none_recorded",
+                                 "This planet does not record the series shown.");
+    if (!plotted_count(d))
         return host_text("dashboard.none_shown",
                          "No series is shown.  Turn one on in the list.");
     return NULL;
@@ -161,6 +172,11 @@ static void detail_text(const Dashboard *d, char *out, size_t n)
     int32_t lo = 0, hi = 0;
     out[0] = '\0';
     if (!d->sampled || !d->history.planet_loaded) return;
+    if (unrecorded(d, d->focus)) {
+        snprintf(out, n, host_text("dashboard.unrecorded",
+                                   "%s: not recorded on this planet."), in->name);
+        return;
+    }
     if (!d->history.available[d->focus]) {
         snprintf(out, n, host_text("dashboard.unavailable",
                                    "%s: the game's data is not as expected."),
@@ -298,9 +314,14 @@ static void page_render(void *user, HwCtx *c)
                   (d->area == i ? HW_FOCUSED : 0) |
                   (d->hover_button == i ? HW_HOVERED : 0) |
                   (i != DASHBOARD_CLOSE && why ? HW_DISABLED : 0));
-    hw_text(c, lo.status.x, lo.status.y, lo.font, d->status[0] ? d->status :
-            host_text("dashboard.hint", "Up/Down choose  Space show/hide  "
-                      "Left/Right read a sample  Tab buttons"),
+    const char *hint = host_text("dashboard.hint",
+                                 "Up/Down choose  Space show/hide  "
+                                 "Left/Right read a sample  Tab buttons");
+    if (unrecorded(d, d->focus) && !lo.detail.h) {      /* no room for details */
+        detail_text(d, text, sizeof text);
+        hint = text;
+    }
+    hw_text(c, lo.status.x, lo.status.y, lo.font, d->status[0] ? d->status : hint,
             lo.status.w / HW_FONT_W,
             hw_color(c, !d->status[0] ? HW_COL_TEXT_MUTED :
                      d->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
@@ -336,10 +357,12 @@ char *dashboard_csv(const Dashboard *d)
     /* Column names are data for other programs, so they are not translated. */
     put(&t, "samples_ago");
     for (int s = 0; s < GUEST_HISTORY_SERIES; s++) {
-        if (!plotted(d, s)) continue;
+        /* A chosen series this planet does not record keeps empty columns. */
+        int blank = d->shown[s] && unrecorded(d, s);
+        if (!plotted(d, s) && !blank) continue;
         const char *name = guest_history_info(s)->name;
         put(&t, ",%s graph units (0-239)", name);
-        if (d->history.divisor[s])
+        if (d->history.divisor[s] || (blank && guest_history_info(s)->counter_known))
             put(&t, ",%s game value from,%s game value to", name, name);
     }
     put(&t, "\r\n");
@@ -347,6 +370,8 @@ char *dashboard_csv(const Dashboard *d)
         put(&t, "%d", NEWEST - i);
         for (int s = 0; s < GUEST_HISTORY_SERIES; s++) {
             int32_t lo = 0, hi = 0;
+            if (d->shown[s] && unrecorded(d, s))
+                put(&t, guest_history_info(s)->counter_known ? ",,," : ",");
             if (!plotted(d, s)) continue;
             put(&t, ",%d", d->history.stored[s][i]);
             int kind = guest_history_range(&d->history, s, i, &lo, &hi);
