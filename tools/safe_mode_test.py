@@ -78,7 +78,11 @@ class Suite:
         if script:
             e["SIMEARTH_UI_SCRIPT"] = script
         e.update(env or {})
-        cmd = [str(self.exe), "--prefs", prefs_name]
+        cmd = [str(self.exe)]
+        if prefs_name:
+            cmd += ["--prefs", prefs_name]
+        else:
+            e["SIMEARTH_PREFS"] = ""
         if game_arg:
             cmd += ["--game-dir", str(self.game)]
         try:
@@ -200,6 +204,17 @@ class Suite:
         self.expect([p.name for p in (d / "prefs").iterdir()] == ["host.ini"],
                     "the leftover temporary file is still there")
         self.done("failed_write")
+
+    def no_prefs(self) -> None:
+        """An empty path turns the prefs file off, so nothing can come back."""
+        r = self.run("no_prefs", ["--safe-mode"], prefs_name="",
+                     script=RESET_ALL + SAVE + RESTART)
+        self.expect(r.rc == 0 and r.boots == 2, f"exit {r.rc}, {r.boots} boots")
+        self.expect(r.text.count("[HOST] safe_mode=1") == 1,
+                    "restart stayed in safe mode")
+        self.expect([p.name for p in r.folder.iterdir()] == ["work"],
+                    "a file was created")
+        self.done("no_prefs")
 
     def valid_prefs(self) -> None:
         """Good but unwanted settings, from the file and the environment."""
@@ -369,6 +384,7 @@ def main() -> int:
     s.unreadable()
     s.read_only()
     s.failed_write()
+    s.no_prefs()
     s.valid_prefs()
     s.game_files()
     s.session_only()

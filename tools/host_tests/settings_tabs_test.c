@@ -383,6 +383,11 @@ static void test_safe_mode(void)
     CHECK(host_ui_safe_mode_done(&g_ui) && !g_ui.status_is_error);
     CHECK(strcmp(get(), "# mine\nvolume = 40\n# disabled by safe mode: colour = red\n"
                         "sound = pc\ngame_dir = C:\\x\n") == 0);
+    CHECK(strstr(g_ui.status, "Still bad?  Reset all.") != NULL);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    confirm();
+    CHECK(host_ui_safe_mode_done(&g_ui) &&
+          strcmp(g_ui.status, "Reset saved.  Restart game now leaves safe mode.") == 0);
 
     /* Nothing saved at all: a saved reset is still the way out. */
     safe_sample("# x\n");
@@ -420,12 +425,12 @@ static void test_safe_mode(void)
     CHECK(host_ui_safe_mode_done(&g_ui) && g_ui.status_is_error);
     CHECK(strcmp(get(), "game_dir = C:\\x\n") == 0);
 
-    /* The file cannot be updated: say so and stay in safe mode. */
-    safe_sample(BAD);
+    /* No file in use (SIMEARTH_PREFS=""): nothing can come back. */
+    safe_sample("");
     g_ui.host.prefs_path = "";
     settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
-    confirm();
-    CHECK(!host_ui_safe_mode_done(&g_ui) && g_ui.status_is_error);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(host_ui_safe_mode_done(&g_ui) && !g_ui.status_is_error);
 }
 
 /* Caret, selection and clipboard keys work in every text row on every tab, and

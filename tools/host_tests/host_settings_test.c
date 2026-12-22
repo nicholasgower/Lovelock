@@ -403,7 +403,7 @@ static void test_safe_mode(void)
     FILE *f = fopen("s.ini", "rb");
     CHECK(f == NULL);
     if (f) fclose(f);
-    CHECK(host_prefs_repair("", err, sizeof err) == -1 && err[0]);
+    CHECK(host_prefs_repair("", err, sizeof err) == 0);
 
     /* NUL bytes, as in a UTF-16 file. */
     f = fopen("s.ini", "wb");

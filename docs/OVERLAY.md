@@ -424,11 +424,12 @@ every C test it finds:
 | Test | Checks | Covers |
 |------|--------|--------|
 | `tools/host_ui_test.c` | 317 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 928 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 654 | every tab, setting and action by keyboard alone and by mouse alone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/host_settings_test.c` | 946 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 687 | every tab, setting and action by keyboard alone and by mouse alone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 118 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
+| `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
 | `tools/host_tests/settings_render_test.c` | 2394 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and

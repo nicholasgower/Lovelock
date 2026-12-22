@@ -1201,10 +1201,7 @@ int host_prefs_repair(const char *path, char *err, size_t errsz)
     size_t len;
     int fixed = 0, lineno = 0;
     struct UiBuf out = {0};
-    if (!path || !*path) {
-        snprintf(err, errsz, "no host prefs file configured");
-        return -1;
-    }
+    if (!path || !*path) return 0;      /* no file in use */
     if (prefs_read_all(path, &src, &len, err, errsz) != 0) return -1;
     HostSettings *hs = (HostSettings *)calloc(1, sizeof *hs);
     if (!hs) {

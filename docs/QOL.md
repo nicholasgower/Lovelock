@@ -160,7 +160,10 @@ Lovelock.exe --safe-mode --game-dir "C:\path\to\SimEarth"
 
 With a RecompLauncher or standalone build, use
 `Lovelock --play <data>/build --data=<data> --safe-mode`, where `<data>` is the
-Lovelock data folder.
+Lovelock data folder.  On macOS, quit the game first, then run
+`open build/macos/Lovelock.app --args --safe-mode` with the path of your app.  On
+Wii U there is no way to pass the option: delete the prefs file from the SD card
+instead ([location](WIIU.md#writable-data-layout)).
 
 What safe mode does:
 
@@ -182,11 +185,13 @@ file, are kept as comments that begin with `# disabled by safe mode:`.  Everythi
 else in the file stays.
 
 **Restart game** starts in safe mode again until a reset was saved, and normally
-afterwards.
+afterwards.  If you reset only one tab, a bad value on another tab comes back; use
+**Reset all settings** then.
 
 If it still does not start:
 
-- *The reset could not be saved:* the message gives the reason.  Fix or delete
+- *The reset could not be saved,* for example because the file is read-only: the
+  message gives the reason, and the game stays in safe mode.  Fix or delete
   the prefs file by hand ([location](#host-prefs-file)), or use another one with
   `--prefs FILE`.
 - *It works in safe mode but not after the reset:* check the `SIMEARTH_*`
@@ -195,7 +200,7 @@ If it still does not start:
   configuration.  Set `Display Mode: E` and `Sound Mode: I` in `SIMEARTH.CFG`.
   Lovelock never edits that file.
 
-`tools/safe_mode_test.py` (22 headless cases) covers all of this except how the
+`tools/safe_mode_test.py` (26 headless cases) covers all of this except how the
 window looks on a real desktop.
 
 ## Keyboard layout handling and host key remapping
@@ -734,7 +739,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (412 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 5,709 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 5,773 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
 25 boot cases (28 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot

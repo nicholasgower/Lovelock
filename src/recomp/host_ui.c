@@ -552,12 +552,15 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
     ui_persist_text((int)id, &def, now, sizeof now);
     int differs = strcmp(was, now) != 0;
     err[0] = '\0';
-    if (!ui->host.prefs_path || !*ui->host.prefs_path) {
+    /* With no prefs file (SIMEARTH_PREFS=""), nothing is saved that could come
+     * back, so a reset in safe mode has only the live part to do. */
+    int no_file = !ui->host.prefs_path || !*ui->host.prefs_path;
+    if (no_file && !ui->safe_mode) {
         snprintf(err, errsz, "no host prefs file configured");
         return -1;
     }
     if ((s->validate && s->validate(NULL, err, errsz) != 0) ||
-        host_prefs_remove_key(ui->host.prefs_path, s->key, err, errsz) != 0)
+        (!no_file && host_prefs_remove_key(ui->host.prefs_path, s->key, err, errsz) != 0))
         return -1;
     if (differs && !s->restart_required &&
         ui_apply_live(ui, id, &def, err, errsz) != 0)
@@ -621,6 +624,15 @@ static int ui_reset_session(HostUi *ui)
     return HOST_UI_EVENT_HANDLED | (changed ? HOST_UI_EVENT_CHANGED : 0);
 }
 
+/* Does the prefs file still hold values that safe mode was ignoring? */
+static int ui_saved_elsewhere(const HostUi *ui)
+{
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        if (ui->s[id].source == HOST_UI_SRC_PREFS &&
+            !(host_setting(id)->flags & HOST_SET_SAFE_KEEP)) return 1;
+    return 0;
+}
+
 static int ui_confirm_reset(HostUi *ui)
 {
     int tab = ui_reset_tab(ui), changed = 0, locked = 0, failed = 0, restart = 0;
@@ -669,6 +681,10 @@ static int ui_confirm_reset(HostUi *ui)
     } else if (failed) {
         ui_status(ui, 1, host_text("settings.status.reset_failed",
                                    "%s kept: %s"), failed_label, first_err);
+    } else if (ui->safe_mode && ui_saved_elsewhere(ui)) {
+        /* A bad value on another tab would come back. */
+        ui_status(ui, 0, "%s", host_text("settings.status.reset_safe_tab",
+                  "Tab reset; Restart game leaves safe mode.  Still bad?  Reset all."));
     } else if (ui->safe_mode) {
         ui_status(ui, 0, "%s", host_text("settings.status.reset_safe",
                   "Reset saved.  Restart game now leaves safe mode."));
