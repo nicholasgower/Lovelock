@@ -9,6 +9,11 @@
   population and biomass.  Read any sample with the pointer or arrow keys, and
   export the chart as CSV or PNG to `work/`.  It only reads the game.  Exports
   and F12 screenshots are now refused inside the original game folder.
+- **Map viewer (`docs/MAP_VIEWER.md`, #54):** F9 has a new Map viewer row that
+  shows the planet's map layers in full window detail.  Zoom with the wheel, drag
+  to move, point at a cell to read it, and export a layer with its legend as PNG
+  to `work/`.  Every class has a pattern and a letter or arrow as well as a color.
+  It only reads the game; edit in the game's own map.
 - **Map inspector (`docs/MAP_INSPECTOR.md`, #53):** see what is in the map cell
   under the pointer in the Map and Edit windows.  `pointer` shows the
   coordinates and main values beside the pointer; `pinned` shows every known

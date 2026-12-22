@@ -44,7 +44,7 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   selected one.  It says what the setting does, where its value comes from, its
   default, and whether a change applies at once or needs Restart game.  It is
   left out when the window is too small for it, such as 200x110.
-- **Actions on every tab:** Planet dashboard ([below](#planet-dashboard)), Reset this tab, Reset all settings, Restart game…
+- **Actions on every tab:** Map viewer ([MAP_VIEWER.md](MAP_VIEWER.md)), Planet dashboard ([below](#planet-dashboard)), Reset this tab, Reset all settings, Restart game…
   and Close overlay.
 - **Audio tab:** bars show live levels: left and right output on Volume (red
   after clipping), each synth on its own row, and how far the limiter is turning
@@ -493,14 +493,15 @@ every C test it finds:
 | Test | Checks | Covers |
 |------|--------|--------|
 | `tools/host_ui_test.c` | 344 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 1667 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1015 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/host_settings_test.c` | 1742 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 1087 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 122 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 3719 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 3834 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1462 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
+| `tools/host_tests/mapview_test.c` | 5849 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs

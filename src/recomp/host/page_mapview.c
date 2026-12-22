@@ -94,7 +94,8 @@ static void layout(HwView v, Layout *lo)
     if (!lo->roomy) h = imin(h, w / 2);
     lo->map = rect(in.x + axis_w, top + axis_h, w, imax(1, h));
     int ry = lo->map.y + lo->map.h + 3;
-    lo->readout = rect(in.x, ry, axis_w + w, lo->status.y - 2 - ry);
+    int line = HW_FONT_8 + 1;           /* whole lines only */
+    lo->readout = rect(in.x, ry, axis_w + w, (lo->status.y - 2 - ry) / line * line);
 }
 
 /* ---- projection --------------------------------------------------------- */
@@ -102,9 +103,10 @@ static void layout(HwView v, Layout *lo)
 /* A map px offset, limited so that no more empty space shows than needed. */
 static int offset_px(int64_t cell, int64_t z, int cells, int px)
 {
-    int size = (int)(cells * z / ONE);
+    int size = (int)((cells * z + ONE - 1) / ONE);      /* as edge_px() */
     if (size <= px) return -((px - size) / 2);
-    int64_t at = cell * z / ((int64_t)ONE * ONE);
+    /* To the nearest px, so that a px turned into cells and back stays. */
+    int64_t one = (int64_t)ONE * ONE, at = (cell * z + one / 2) / one;
     return at < 0 ? 0 : at > size - px ? size - px : (int)at;
 }
 
@@ -340,7 +342,7 @@ static void draw_symbols(const MapClassGrid *g, HwSurface *s,
             if (k < 0 || y1 <= 0 || y0 >= p->h) continue;
             int mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
             if (g->cls[k].arrow)
-                draw_arrow(g, s, p, k, mx, my, imax(1, size / 6));
+                draw_arrow(g, s, p, k, mx, my, imax(1, size / 9));
             else if (size >= 10 * scale && block_is_whole(g, x, y, k))
                 draw_code(g, &c, k, mx, my);
         }
@@ -643,7 +645,9 @@ static void page_render(void *user, HwCtx *c)
                   (m->area == i ? HW_FOCUSED : 0) |
                   (m->hover_button == i ? HW_HOVERED : 0) | (off ? HW_DISABLED : 0));
     }
-    const char *line = m->area == MAPVIEW_MAP
+    const char *line = !lo.roomy
+        ? host_text("mapview.hint_small", "Tab next  +/- zoom  Esc close")
+        : m->area == MAPVIEW_MAP
         ? host_text("mapview.hint_map",
                     "Arrows choose a cell  PgUp/PgDn zoom  Home fit  Tab next")
         : host_text("mapview.hint",
@@ -787,7 +791,8 @@ static void zoom_at(MapView *m, HwView v, int steps, int x, int y)
     if (zoom == m->zoom) return;
     layout(v, &lo);
     MapProjection p = page_projection(m, v, &lo);
-    int px = (x - lo.map.x) * v.scale, py = (y - lo.map.y) * v.scale;
+    int px = (x - lo.map.x) * v.scale + v.scale / 2;
+    int py = (y - lo.map.y) * v.scale + v.scale / 2;
     int64_t cx = cell_fp(&p, px, p.ox), cy = cell_fp(&p, py, p.oy);
     m->zoom = zoom;
     p = page_projection(m, v, &lo);
@@ -796,17 +801,34 @@ static void zoom_at(MapView *m, HwView v, int steps, int x, int y)
     settle(m, v, &lo);
 }
 
+/* Scroll just enough to show the chosen cell. */
+static void show_cell(MapView *m, const MapProjection *p)
+{
+    int64_t w = cell_fp(p, p->w, 0), h = cell_fp(p, p->h, 0);
+    int64_t x = (int64_t)m->sel_x * ONE, y = (int64_t)m->sel_y * ONE;
+    if (x + ONE > m->left + w) m->left = x + ONE - w;
+    if (x < m->left) m->left = x;
+    if (y + ONE > m->top + h) m->top = y + ONE - h;
+    if (y < m->top) m->top = y;
+}
+
 /* By keyboard or button: around the chosen cell if it is in view, else around
  * the middle. */
 static void zoom_step(MapView *m, HwView v, int steps)
 {
     int x, y;
-    HwRect r = mapview_map_rect(v);
-    if (m->sel_x < 0 || !mapview_cell_pos(m, v, m->sel_x, m->sel_y, &x, &y)) {
-        x = r.x + r.w / 2;
-        y = r.y + r.h / 2;
+    Layout lo;
+    layout(v, &lo);
+    int cell = m->sel_x >= 0 && mapview_cell_pos(m, v, m->sel_x, m->sel_y, &x, &y);
+    if (!cell) {
+        x = lo.map.x + lo.map.w / 2;
+        y = lo.map.y + lo.map.h / 2;
     }
     zoom_at(m, v, steps, x, y);
+    if (cell) {
+        MapProjection p = page_projection(m, v, &lo);
+        show_cell(m, &p);
+    }
 }
 
 static void move_cell(MapView *m, HwView v, int dx, int dy)
@@ -822,12 +844,7 @@ static void move_cell(MapView *m, HwView v, int dx, int dy)
         m->sel_y = imax(0, imin(m->sel_y + dy, GUEST_GRID_H_CELLS - 1));
     }
     m->ptr_x = -1;              /* read the chosen cell, not the pointer's */
-    int64_t w = cell_fp(&p, p.w, 0), h = cell_fp(&p, p.h, 0);
-    int64_t x = (int64_t)m->sel_x * ONE, y = (int64_t)m->sel_y * ONE;
-    if (x + ONE > m->left + w) m->left = x + ONE - w;
-    if (x < m->left) m->left = x;
-    if (y + ONE > m->top + h) m->top = y + ONE - h;
-    if (y < m->top) m->top = y;
+    show_cell(m, &p);
 }
 
 static int activate(MapView *m, HwView v)
@@ -1081,8 +1098,8 @@ int mapview_cell_pos(const MapView *m, HwView v, int cx, int cy, int *x, int *y)
     Layout lo;
     layout(v, &lo);
     MapProjection p = page_projection(m, v, &lo);
-    int px = (edge_px(&p, cx, p.ox) + edge_px(&p, cx + 1, p.ox)) / 2;
-    int py = (edge_px(&p, cy, p.oy) + edge_px(&p, cy + 1, p.oy)) / 2;
+    int px = (edge_px(&p, cx, p.ox) + edge_px(&p, cx + 1, p.ox) - 1) / 2;
+    int py = (edge_px(&p, cy, p.oy) + edge_px(&p, cy + 1, p.oy) - 1) / 2;
     if (px < 0 || py < 0 || px >= p.w || py >= p.h) return 0;
     *x = lo.map.x + px / v.scale;
     *y = lo.map.y + py / v.scale;
