@@ -445,32 +445,33 @@ Tests: `tools/host_title_test.py` (game-free; `--exe` also checks the icon
 resource), and the `speed_dates` and `save_load_attempts` playtests.  How the
 title and icon look on a real desktop has not been checked.
 
-## Mouse-wheel scrolling in Help windows
+## Mouse wheel
 
-The host delivers mouse-wheel input to the in-game **Help** window when the
-pointer is hovering over it: each wheel notch scrolls the Help text 3 lines
-(wheel down advances, wheel up rewinds), using the guest's own `fn_1ED68`
-scrollbar entry so the thumb and text pane stay in sync and clamp at the
-first/last page.  Only the topmost window under the pointer is considered:
-wheels over other windows, outside the Help window rect, or over a Help
-window hidden/covered behind another window are ignored, and the guest's
-`0xFFFF` unscrollable marker is never written.  Real input comes from
-`WM_MOUSEWHEEL` (Win32, mapped through screen-to-client coordinates and
-accumulated `WHEEL_DELTA`) or `SDL_MOUSEWHEEL` (SDL2, flipped-direction
-normalized); while the F9 settings overlay is open, the wheel scrolls
-the overlay and never reaches the guest.
-Headless tests use `SIMEARTH_WHEEL_SCRIPT="ms:x:y:delta;..."` (delta in
-notches, positive = wheel up) through the same `platform_next_wheel_event()`
-queue.  A queued wheel request is drained at the guest's INT 16h
-keyboard-poll safe boundary (the normal UI event loop point) rather than
-inside an arbitrary lifted function, so scrolling never reenters an
-in-progress guest text/graphics draw; the hosted `fn_1ED68` call restores the
-interrupted CPU state and clears DF.  Trace: `[INPUT] wheel x,y delta=N` and
-`[HOST] help wheel ... line A->B/M`.  Coverage: `test_help_mousewheel` in
-`tools/runtime_selftest.c` (INT 16h service, z-order/covered window, Help
-title fallback, non-Help rejection, scrolling/clamping, CPU preservation and
-guest stack arguments) and the `help_wheel` playtest scenario
-(outside/top/bottom/hidden no-ops, 3-line round trips and page clamps).
+The wheel acts on the topmost game window under the pointer:
+
+- **Help, Tutorial and the game's own Load and Save lists** scroll 3 lines per
+  notch.  Tutorial, Load and Save scroll only while no other window overlaps them;
+  click one to bring it to the front.
+- **Edit window map:** wheel up zooms in and wheel down zooms out.  The game has
+  two map scales, and this is the same switch as Options -> Compress Edit Screen,
+  including its check mark and what Save Options & Windows stores.
+
+The wheel does nothing over other windows.  The Map and Globe have a single size.
+It is also ignored during a click or drag in the Edit window, and (except in Help)
+while a menu or a dialog in front blocks clicks.  While the F9 overlay is open, the
+wheel scrolls the overlay instead.
+
+It works through the game's own scrollbar routine and menu command, never by
+changing a scroll position or scale directly.  The research notes and the full list
+of windows are in [GUEST_UI.md](GUEST_UI.md#mouse-wheel-and-map-zoom); the code is
+`src/recomp/host/guest_wheel.c`.  Input comes from `WM_MOUSEWHEEL` or
+`SDL_MOUSEWHEEL`, or from `SIMEARTH_WHEEL_SCRIPT="ms:x:y:delta;..."` in headless
+tests (delta in notches, positive = up).
+
+Trace: `[INPUT] wheel x,y delta=N`, then `[HOST] help wheel`, `[HOST] list wheel` or
+`[HOST] edit wheel` when something happens.  Tests: `test_help_mousewheel` and
+`test_guest_wheel_*` in `tools/runtime_selftest.c`, and the `help_wheel` and
+`wheel_windows` playtests.  A real wheel in a real window has not been tested.
 
 ## Live window dragging
 

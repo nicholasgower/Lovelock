@@ -172,15 +172,45 @@ Use `fn_1ED68` to scroll.  A line of `0xFFFF` in a scrollbar means that it canno
 scroll, so do not write it by accident.
 
 Five windows have a scrollbar and text pane: 11, 20 (Tutorial), 23 (Load), 24
-(Save) and 26 (Help).  `help_mousewheel()` in `src/recomp/runtime16.c` finds them
-by walking the objects: it looks for type 7, then follows `+26` to a type 8.  It
-currently accepts only window 26 or a window titled "Help".
+(Save) and 26 (Help).  Walk the objects to find them: look for type 7, then follow
+`+26` to a type 8.  Window 11 (the event picture box, `fn_11FA4`) cannot scroll:
+its scrollbar is neither drawn nor clickable and links to no pane.
 
-The wheel is delivered when the guest polls INT 16h.  The Load and Save dialog
-loop does poll it, through `fn_1A28C`.  In normal play the host's native file
-dialog replaces windows 23 and 24, so they appear only with
-`SIMEARTH_FILE_DIALOGS=guest`, as a fallback, or in headless runs
-([QOL.md](QOL.md)).
+Scroll a pane only while its window is not overlapped from the front.  `fn_1E6E3`
+moves the text by copying screen pixels without clipping, so it paints over
+whatever covers the pane.  The guest never does this itself, because a click
+raises the window first.
+
+### Mouse wheel and map zoom
+
+The game has no wheel support.  `src/recomp/host/guest_wheel.c` adds it, and is
+called when the guest polls INT 16h.  The Load and Save dialog loop polls it too,
+through `fn_1A28C`.  In normal play the host's native file dialog replaces windows
+23 and 24, so they appear only with `SIMEARTH_FILE_DIALOGS=guest`, as a fallback,
+or in headless runs ([QOL.md](QOL.md)).
+
+The Edit map has two scales, held in `DGROUP:0D21`: 0 draws one map cell per tile,
+1 covers two cells per tile in each direction, so it shows about four times the
+area.  The only control for it is Options -> Compress Edit Screen, command `42`.
+`fn_0BBB5` toggles the flag, aligns the view to an even column, sets the check mark
+and calls `fn_05AFD`, which keeps the view inside the map and moves the view box on
+the Map window.  `fn_04CA4` then redraws the Edit map if it is in front or Update
+Background (`DGROUP:0D1E`) is on.  The zoom box in the Edit title bar only resizes
+the window.
+
+| Window | Wheel | Driven through |
+|---|---|---|
+| 26 Help, or a window titled "Help" | Scrolls 3 lines | `fn_1ED68` |
+| 20 Tutorial, 23 Load, 24 Save | Scrolls 3 lines, if not overlapped | `fn_1ED68` |
+| 0 Edit, over the map (object `17`) | Up zooms in, down zooms out, if in front or Update Background is on | event `FD42` through `fn_16CC7` |
+| 1 Map | Nothing: it always shows the whole 128x64 planet at one size | |
+| 9 Globe | Nothing: one size only.  Dragging turns it, and a double-click on it opens Edit | |
+| 11, and all others | Nothing: no working scrollbar and no zoom command | |
+
+Because command `42` is a toggle, it is posted only when the scale would really
+change, the event queue is empty and no button is held.  Except for Help, the wheel
+is also ignored while a menu is open or another window is modal.  No mouse button
+is ever simulated, so none can stick.
 
 ## 5. Events
 

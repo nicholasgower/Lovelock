@@ -510,6 +510,10 @@ The checks cover:
   and max-line clamping, outside/covered/top/bottom/short-text and non-Help
   no-ops, title-string fallback for a non-26 window, and draining multiple
   queued wheel events.
+- **Mouse wheel in other windows:** Tutorial, Load and Save scroll; window 11,
+  unlisted windows, unclickable scrollbars, overlapped windows, open menus and
+  modal windows do not; the Edit map posts command `42` once per scale change,
+  never while an event waits or a button is held; the off switch covers Help too.
 - **Live window dragging:** `fn_1D564` entry captures the window and restores
   the guest stack and window order; replaced `fn_1C858` draws move the whole
   window image and restore the backdrop pixel-exactly, including past the
