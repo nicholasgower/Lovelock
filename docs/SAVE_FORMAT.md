@@ -173,6 +173,24 @@ running are kept.  The guest file list never shows them.
 not reject an unterminated name, because the guest keeps its own terminator
 after the 22 saved bytes (`3B2D:FF53`).
 
+**Load check.**  `pla_load_check()` in the same file decides whether a save may be
+loaded.  It is separate, so the writer's own check does not become stricter.
+Callers read the file with `pla_file_read()`, check that buffer and load from it,
+so the file cannot change in between.  It refuses:
+
+| Problem | Why |
+|---|---|
+| Not exactly 40,987 bytes | The loader clears the running planet before it notices |
+| No `CITYMCRP` | Not a planet |
+| Selector (chunk 23) not 1..6 | The next step exits with "Bad timescale in DoGAIASim" |
+| Fraction (chunk 93) 1,000,000 or more, digit (chunk 92) above 9 | `fn_03D96` always leaves both below that |
+| Age (chunk 94) above 10,000 | The loader calls `fn_03D96`, which ends such a planet at once |
+
+It accepts a name that fills all 22 bytes.  The setup dialog (`fn_11D4E`) copies
+its text without a length check, and the loader clears `3B2D:FF53`, so the game
+can write such a save and load it again.  It also accepts unknown scenario ids,
+because their effect is not established.
+
 ## 2. 128-byte save header (chunk 0)
 
 Chunk 0 is the 128-byte region at `5169:6B5C` (linear `0x581EC`).  The header
