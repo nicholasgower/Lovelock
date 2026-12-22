@@ -5070,10 +5070,10 @@ def scenario_map_inspector(args, verbose):
     for name in ("terrain", "air", "moved", "edit"):
         a, b = on.snap(name), off.snap(name)
         if c.need(a and b, f"missing snapshot {name}"):
-            # Same planet and pause, but not the same tick, so only the chrome
-            # must match; the panel's area shows that it stays out of the frame.
+            # Two runs do not pause on the same tick, so a map icon or two may
+            # differ.  The opaque panel would change most of its 11,760 pixels.
             panel = (430, 20, 640, 76)
-            c.need(diff_pixels(a, b, panel) == 0,
+            c.need(diff_pixels(a, b, panel) < 600,
                    f"{name}: the inspector is in the guest frame")
     return merged, on
 

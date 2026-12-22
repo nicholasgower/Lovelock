@@ -9,6 +9,7 @@
 #include "host_tests/host_test.h"
 #include "host/map_inspector.h"
 #include "recomp_symbols.h"
+#include "ui_geometry.h"
 
 #define MEM 0xA0000u
 #define SYM(name) SIMEARTH_SYM_##name##_LINEAR
@@ -286,6 +287,31 @@ static void test_map_view(void)
     CHECK(!guest_map_view_hit(g_mem, 100, 1, 1, &h));
     for (int i = 0; i < 40; i++) w16(SYM(UI_WINDOW_STACK) + 2u * (uint32_t)i, 9999);
     CHECK(!hit(300, 200, &h));              /* no end marker */
+}
+
+/* Window pixel -> guest pixel -> cell, with the geometry both backends use:
+ * every cell, at the default, 1x, enlarged, shrunken and fullscreen sizes. */
+static void test_window_sizes(void)
+{
+    static const int size[][3] = {
+        { 1280, 700, 2 }, { 640, 350, 1 }, { 1920, 1050, 2 }, { 960, 525, 1 },
+        { 1000, 611, 1 }, { 480, 263, 2 }, { 1920, 1080, 2 }, { 2560, 1440, 2 },
+        { 3840, 2160, 2 }
+    };
+    for (size_t i = 0; i < sizeof size / sizeof size[0]; i++) {
+        int cw = size[i][0], ch = size[i][1], gw, gh, scale, bad = 0;
+        reset();
+        ui_virtual_res_for_client(cw, ch, size[i][2], 640, 350, &gw, &gh, &scale);
+        for (int c = 0; c < 128 * 64; c++) {
+            int x = c % 128, y = c / 128, px, py;
+            GuestMapHit h;
+            int mx = (2 * (88 + 4 * x + 2) + 1) * cw / (2 * gw);
+            int my = (2 * (92 + 3 * y + 1) + 1) * ch / (2 * gh);
+            if (!ui_map_client_point(mx, my, cw, ch, gw, gh, &px, &py) ||
+                !hit(px, py, &h) || h.x != x || h.y != y) bad++;
+        }
+        CHECKF(bad == 0, "%dx%d window: %d cells wrong", cw, ch, bad);
+    }
 }
 
 static void test_edit_view(void)
@@ -594,6 +620,7 @@ int main(int argc, char **argv)
     test_bounds();
     test_decode();
     test_map_view();
+    test_window_sizes();
     test_edit_view();
     test_fields();
     test_legend();

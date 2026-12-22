@@ -1588,6 +1588,27 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     ("speed_mode", "word", 0x523C2, 0x5169, 0x0D32, 2),
     ("sim_pause_flag", "byte", 0x523B3, 0x5169, 0x0D23, 1),
     ("relative_date_flag", "byte", 0x531E4, 0x5169, 0x1B54, 1),
+    # Read by the map-cell inspector in src/recomp/host/.
+    ("biome_name_table", "table", 0x4B1D2, 0x3B2D, 0xFF02, 32),
+    ("display_mode_code", "byte", 0x5B2F5, 0x5169, 0x9C65, 1),
+    ("edit_tile_height_word", "word", 0x52A18, 0x5169, 0x1388, 2),
+    ("edit_tile_width_word", "word", 0x52A1A, 0x5169, 0x138A, 2),
+    ("edit_view_compressed_flag", "byte", 0x523B1, 0x5169, 0x0D21, 1),
+    ("edit_view_origin_col_word", "word", 0x523C0, 0x5169, 0x0D30, 2),
+    ("edit_view_origin_row_word", "word", 0x523BE, 0x5169, 0x0D2E, 2),
+    ("life_class_name_table", "table", 0x3B914, 0x3B2D, 0x0644, 64),
+    ("map_color_tables", "table", 0x52C7A, 0x5169, 0x15EA, 498),
+    ("map_event_icon_index_table", "table", 0x53098, 0x5169, 0x1A08, 16),
+    ("map_event_icon_table", "table", 0x4D157, 0x4B2D, 0x1E87, 44),
+    ("map_event_name_table", "table", 0x4B152, 0x3B2D, 0xFE82, 64),
+    ("map_tile_height_word", "word", 0x57E70, 0x5169, 0x67E0, 2),
+    ("sapient_species_name_table", "table", 0x4B192, 0x3B2D, 0xFEC2, 64),
+    ("sapient_species_word", "word", 0x49F2F, 0x3B2D, 0xEC5F, 2),
+    ("tech_level_name_table", "table", 0x4B10E, 0x3B2D, 0xFE3E, 32),
+    ("terraformer_name_table", "table", 0x528C8, 0x5169, 0x1238, 32),
+    ("ui_open_menu_index", "word", 0x5BA6A, 0x5169, 0xA3DA, 2),
+    ("ui_window_stack", "word_array", 0x5AFBC, 0x5169, 0x992C, 64),
+    ("ui_window_table", "table", 0x4BAD0, 0x4B2D, 0x0800, 1015),
 )
 
 

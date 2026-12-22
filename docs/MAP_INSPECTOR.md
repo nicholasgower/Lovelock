@@ -102,7 +102,7 @@ under the pointer.
 | `src/recomp/host/map_inspector.c` | Overlay page and change detection |
 
 `tools/map_inspector_test.py` needs no game files.  It checks bounds, mapping for
-moved, scrolled, zoomed and resized windows, every value and legend, the page, and
+moved, scrolled and zoomed views and nine window sizes up to 3840x2160, every value and legend, the page, and
 that guest memory stays the same.  It also decodes a whole made-up planet both in
 C and through the layout in `tools/save_format.py`; `--save FILE` adds a real one.
 The `map_inspector` playtest switches the inspector on through F9 in a running
