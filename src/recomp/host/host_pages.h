@@ -74,6 +74,8 @@ int host_pages_open(HostPages *p, const char *id);
 int host_pages_close(HostPages *p, const char *id);
 int host_pages_is_open(const HostPages *p, const char *id);
 int host_pages_modal_open(const HostPages *p);
+/* The open modal page that gets the input, i.e. no other modal covers it. */
+int host_pages_is_top(const HostPages *p, const char *id);
 int host_pages_visible(const HostPages *p);
 
 /* Overlay size in client px, and the resulting logical view. */

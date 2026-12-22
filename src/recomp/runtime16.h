@@ -100,6 +100,8 @@ void video_snapshot(CPU *cpu, const char *path);
 void video_render_rgb(CPU *cpu, uint8_t *rgb);
 void video_get_size(int *w, int *h);
 void video_get_native_size(int *w, int *h);
+/* RGB of color indexes 0..15 as the current mode shows them. */
+void video_get_palette16(uint8_t rgb[48]);
 void runtime_set_virtual_resolution(int w, int h);
 void runtime_get_virtual_resolution(int *w, int *h);
 void runtime_apply_virtual_resolution(CPU *cpu);

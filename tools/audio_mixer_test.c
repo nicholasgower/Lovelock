@@ -1,0 +1,642 @@
+/*
+ * audio_mixer_test.c - mixer checks for src/recomp/audio.c (docs/AUDIO.md
+ * section 7).  Built and run by tools/audio_mixer_test.py in three variants:
+ *
+ *   AUDIO_OFFLINE_TEST   the mixer itself, rendered to memory
+ *   MIXER_TEST_WINMM     the winmm backend on a fake device in this file
+ *   MIXER_TEST_SDL       the SDL2 backend on SDL's "dummy" audio driver
+ *
+ * None of them can make a sound.
+ */
+#ifdef MIXER_TEST_WINMM
+#include <windows.h>
+#include <mmsystem.h>
+static MMRESULT fake_open(HWAVEOUT *wo, UINT id, const WAVEFORMATEX *wf,
+                          DWORD_PTR cb, DWORD_PTR inst, DWORD flags);
+static MMRESULT fake_write(HWAVEOUT wo, WAVEHDR *h, UINT size);
+static MMRESULT fake_ok(void);
+#define waveOutOpen fake_open
+#define waveOutWrite fake_write
+#define waveOutPrepareHeader(wo, h, n) fake_ok()
+#define waveOutUnprepareHeader(wo, h, n) fake_ok()
+#define waveOutReset(wo) fake_ok()
+#define waveOutClose(wo) fake_ok()
+#endif
+#ifdef MIXER_TEST_SDL
+#define SDL_MAIN_HANDLED
+#include <SDL.h>
+static SDL_AudioDeviceID test_sdl_open(const char *dev, int cap,
+                                       const SDL_AudioSpec *want,
+                                       SDL_AudioSpec *have, int allowed);
+#define SDL_OpenAudioDevice test_sdl_open
+#endif
+#include "recomp/audio.c"
+#include "host_test.h"
+
+int trace_enabled(void) { return 0; }
+void trace_log(const char *fmt, ...) { (void)fmt; }
+
+static void set_env(const char *name, const char *value)
+{
+#ifdef _WIN32
+    _putenv_s(name, value ? value : "");
+#else
+    if (value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+#define N 8192
+#define SETTLE 1024     /* longer than one block plus the 10 ms fade */
+static int16_t a[2 * N], b[2 * N], m[N];
+
+static int iabs(int v) { return v < 0 ? -v : v; }
+
+static int peak(const int16_t *p, int n, int stride)
+{
+    int v = 0;
+    for (int i = 0; i < n; i++)
+        if (iabs(p[i * stride]) > v) v = iabs(p[i * stride]);
+    return v;
+}
+
+static int max_step(const int16_t *p, int n, int stride)
+{
+    int v = 0;
+    for (int i = 1; i < n; i++) {
+        int d = iabs(p[i * stride] - p[(i - 1) * stride]);
+        if (d > v) v = d;
+    }
+    return v;
+}
+
+#ifdef AUDIO_OFFLINE_TEST
+static void opl(int reg, int val)
+{
+    audio_sound_port_out8(0x388, (uint8_t)reg);
+    audio_sound_port_out8(0x389, (uint8_t)val);
+}
+
+static void ay(int reg, int val)
+{
+    audio_sound_port_out8(0x220, (uint8_t)reg);
+    audio_sound_port_out8(0x221, (uint8_t)val);
+}
+
+/* Start a steady 440 Hz-ish note on one engine. */
+static void play(int src)
+{
+    switch (src) {
+    case AUDIO_SRC_SPEAKER: audio_set_speaker(1, 440); break;
+    case AUDIO_SRC_OPL2:
+        opl(0x20, 0x21); opl(0x23, 0x21); opl(0x40, 0x3F); opl(0x43, 0x00);
+        opl(0x60, 0xF0); opl(0x63, 0xF0); opl(0x80, 0x0F); opl(0x83, 0x0F);
+        opl(0xA0, 0x44); opl(0xB0, 0x32);
+        break;
+    case AUDIO_SRC_AY:
+        ay(0x0D, 0xA0); ay(7, 0xFE); ay(0, 508 & 255); ay(1, 508 >> 8); ay(8, 0x1F);
+        break;
+    default:
+        audio_sound_port_out8(0xC0, 0x80 | (254 & 15));
+        audio_sound_port_out8(0xC0, 254 >> 4);
+        audio_sound_port_out8(0xC0, 0x90);
+        break;
+    }
+}
+
+static void play_all(void)
+{
+    audio_offline_reset();
+    for (int s = 0; s < AUDIO_SRC_COUNT; s++) play(s);
+}
+
+static void test_unity(void)
+{
+    for (int ref = 0; ref < 2; ref++) {
+        audio_set_reference_synth(ref);
+        play_all();
+        audio_offline_render(m, N);
+        play_all();
+        audio_offline_render_stereo(a, N);
+        int diff = 0;
+        for (int i = 0; i < N; i++) diff += a[2 * i] != m[i] || a[2 * i + 1] != m[i];
+        CHECKF(peak(m, N, 1) > 8000, "ref=%d mix is not silent", ref);
+        CHECKF(diff == 0, "ref=%d both channels equal the mono mix (%d differ)", ref, diff);
+        /* The defaults, set explicitly, take the same path. */
+        play_all();
+        for (int s = 0; s < AUDIO_SRC_COUNT; s++) audio_set_source_gain(s, 100);
+        audio_set_balance(0);
+        audio_set_limiter(1);   /* below the ceiling the limiter is exact too */
+        audio_offline_render(b, N);
+        CHECKF(peak(m, N, 1) < 29204, "ref=%d mix stays below the ceiling", ref);
+        CHECKF(memcmp(m, b, N * 2) == 0, "ref=%d idle limiter changes nothing", ref);
+    }
+    audio_set_reference_synth(0);
+}
+
+static void test_source_gain(void)
+{
+    AudioMeters mt;
+    for (int s = 0; s < AUDIO_SRC_COUNT; s++) {
+        int full, half, twice;
+        audio_offline_reset(); play(s);
+        audio_offline_render(m, N); full = peak(m, N, 1);
+        audio_get_meters(&mt);
+        for (int o = 0; o < AUDIO_SRC_COUNT; o++)
+            CHECKF((mt.source[o] > 0) == (o == s), "only source %d meters (%d=%d)",
+                   s, o, mt.source[o]);
+        audio_offline_reset(); play(s); audio_set_source_gain(s, 50);
+        audio_offline_render(m, N); half = peak(m, N, 1);
+        audio_offline_reset(); play(s); audio_set_source_gain(s, 200);
+        audio_offline_render(m, N); twice = peak(m, N, 1);
+        CHECKF(iabs(half * 2 - full) <= 2, "source %d 50%%: %d of %d", s, half, full);
+        CHECKF(iabs(twice - full * 2) <= 2, "source %d 200%%: %d of %d", s, twice, full);
+        /* Silencing one source leaves the others exactly as they were. */
+        play_all(); audio_set_source_gain(s, 0);
+        audio_offline_render(a, N);
+        audio_offline_reset();
+        for (int o = 0; o < AUDIO_SRC_COUNT; o++) if (o != s) play(o);
+        audio_offline_render(b, N);
+        CHECKF(memcmp(a, b, N * 2) == 0, "source %d at 0%% is absent", s);
+        CHECK(audio_get_source_gain(s) == 100);
+    }
+    audio_set_source_gain(AUDIO_SRC_AY, 999);
+    CHECK(audio_get_source_gain(AUDIO_SRC_AY) == AUDIO_GAIN_MAX);
+    audio_set_source_gain(AUDIO_SRC_AY, -5);
+    CHECK(audio_get_source_gain(AUDIO_SRC_AY) == 0);
+    audio_set_source_gain((AudioSource)99, 5);
+    CHECK(audio_get_source_gain((AudioSource)99) == 0);
+}
+
+static void test_balance_mono(void)
+{
+    static const int bal[] = { -100, -50, -25, 0, 25, 50, 100 };
+    AudioMeters mt;
+    for (int k = 0; k < 7; k++) {
+        int v = bal[k];
+        int want_l = 4500 * (v > 0 ? 100 - v : 100) / 100;
+        int want_r = 4500 * (v < 0 ? 100 + v : 100) / 100;
+        audio_offline_reset(); play(AUDIO_SRC_SPEAKER); audio_set_balance(v);
+        audio_offline_render_stereo(a, N);
+        CHECKF(peak(a, N, 2) == want_l && peak(a + 1, N, 2) == want_r,
+               "balance %d: %d/%d", v, peak(a, N, 2), peak(a + 1, N, 2));
+        audio_get_meters(&mt);
+        CHECKF(mt.left == want_l && mt.right == want_r, "balance %d meters %d/%d",
+               v, mt.left, mt.right);
+        audio_set_mono(1);
+        audio_offline_render_stereo(a, SETTLE);
+        audio_offline_render_stereo(a, N);
+        int same = 1;
+        for (int i = 0; i < N; i++) same &= a[2 * i] == a[2 * i + 1];
+        CHECKF(same && peak(a, N, 2) == 4500, "mono at balance %d has the full mix", v);
+    }
+    audio_set_balance(-300); CHECK(audio_get_balance() == -100);
+    audio_set_balance(300); CHECK(audio_get_balance() == 100);
+}
+
+static void test_limiter(void)
+{
+    AudioMeters mt;
+    /* All engines at 200% is far beyond full scale. */
+    play_all();
+    for (int s = 0; s < AUDIO_SRC_COUNT; s++) audio_set_source_gain(s, 200);
+    audio_set_source_gain(AUDIO_SRC_SPEAKER, 200);
+    for (int c = 1; c < 9; c++) {   /* more OPL voices: a chord over full scale */
+        static const uint8_t slot[9] = { 0, 1, 2, 8, 9, 10, 16, 17, 18 };
+        opl(0x43 + slot[c], 0); opl(0x63 + slot[c], 0xF0); opl(0x83 + slot[c], 0x0F);
+        opl(0x23 + slot[c], 0x21); opl(0x40 + slot[c], 0x3F);
+        opl(0xA0 + c, 0x44 + c * 9); opl(0xB0 + c, 0x32);
+    }
+    audio_offline_render(m, N);
+    audio_get_meters(&mt);
+    CHECK(peak(m, N, 1) >= 32767);
+    CHECK(mt.clipped > 0 && mt.limiter_percent == 100);
+    unsigned clipped = mt.clipped;
+    audio_set_limiter(1);
+    audio_offline_render(m, SETTLE);
+    audio_get_meters(&mt);
+    clipped = mt.clipped;
+    int worst = 0;
+    for (int r = 0; r < 20; r++) {
+        audio_offline_render(m, N);
+        if (peak(m, N, 1) > worst) worst = peak(m, N, 1);
+    }
+    audio_get_meters(&mt);
+    CHECKF(worst <= 29204, "limiter ceiling: peak %d", worst);
+    CHECKF(worst > 27000, "limiter does not over-reduce: peak %d", worst);
+    CHECK(mt.clipped == clipped);
+    CHECK(mt.limiter_percent < 100);
+
+    /* A steady loud tone settles at a constant gain: it is turned down, not
+     * flattened, so the output is the input times one factor. */
+    audio_offline_reset(); play(AUDIO_SRC_OPL2);
+    opl(0x40, 0x3F); opl(0xC0, 1);
+    audio_offline_render(b, N);
+    double in = peak(b, N, 1);
+    g_mix.limit_gain = 1.0; g_mix.limit_hold = 0;
+    double lo = 9.0, hi = 0.0;
+    int over = 0;
+    for (int i = 0; i < 44100; i++) {
+        double x = b[i % 4096] * (60000.0 / in);
+        double g = mix_limit_gain(x);
+        over += mix_abs(x * g) > MIX_LIMIT_CEILING + 1e-6;
+        if (i > 22050) { if (g < lo) lo = g; if (g > hi) hi = g; }
+    }
+    CHECKF(over == 0, "%d samples over the ceiling", over);
+    CHECKF(hi - lo < 0.001, "steady tone gain varies %.5f..%.5f", lo, hi);
+    for (int i = 0; i < 3 * 44100; i++) mix_limit_gain(0.0);
+    CHECK(g_mix.limit_gain == 1.0);
+}
+
+/* Change one control while a steady level plays and look at the sample steps.
+ * A 20 Hz speaker square is constant for 1102 samples, so any step other than
+ * its own edges comes from the control. */
+static int quiet_change(void (*change)(void), int *before, int *after)
+{
+    audio_offline_reset();
+    audio_set_speaker(1, 20);
+    audio_offline_render_stereo(a, 64);
+    *before = a[127];
+    change();
+    audio_offline_render_stereo(a, 900);
+    *after = a[2 * 899 + 1];
+    int l = max_step(a, 900, 2), r = max_step(a + 1, 900, 2);
+    return l > r ? l : r;
+}
+
+static void ch_vol0(void) { audio_set_master_volume(0.0f); }
+static void ch_mute(void) { audio_set_master_mute(1); }
+static void ch_gain(void) { audio_set_source_gain(AUDIO_SRC_SPEAKER, 0); }
+static void ch_gain2(void) { audio_set_source_gain(AUDIO_SRC_SPEAKER, 200); }
+static void ch_left(void) { audio_set_balance(-100); }
+static void ch_limit(void) { audio_set_limiter(1); }
+
+static void test_ramps(void)
+{
+    static const struct { const char *name; void (*fn)(void); int end; } t[] = {
+        { "volume 0", ch_vol0, 0 }, { "mute", ch_mute, 0 },
+        { "source gain 0", ch_gain, 0 }, { "source gain 200", ch_gain2, 9000 },
+        { "balance left", ch_left, 0 }, { "limiter on", ch_limit, 4500 },
+    };
+    for (int i = 0; i < 6; i++) {
+        int before, after, step = quiet_change(t[i].fn, &before, &after);
+        CHECKF(before == 4500 && after == t[i].end, "%s: %d -> %d", t[i].name,
+               before, after);
+        CHECKF(step <= 12, "%s: largest step %d", t[i].name, step);
+    }
+    /* Changing the target every block, like a dragged slider, stays smooth. */
+    audio_offline_reset();
+    audio_set_speaker(1, 20);
+    int worst = 0;
+    audio_offline_render(m, 32);
+    for (int k = 0; k < 8; k++) {
+        audio_set_master_volume(k & 1 ? 1.0f : 0.2f);
+        audio_offline_render(m + 32 + k * 100, 100);
+    }
+    worst = max_step(m, 832, 1);
+    CHECKF(worst <= 12, "reversed fades: largest step %d", worst);
+    /* Limiter switching while it is working hard. */
+    audio_offline_reset();
+    audio_set_speaker(1, 20);
+    audio_set_source_gain(AUDIO_SRC_SPEAKER, 200);
+    g_mix.fresh = 1;
+    audio_set_limiter(1);
+    audio_offline_render(m, 32);
+    g_mix.limit_gain = 0.5; g_mix.limit_hold = 1000;
+    audio_set_limiter(0);
+    audio_offline_render(m, 900);
+    CHECKF(max_step(m, 900, 1) <= 12 && m[899] == 9000, "limiter off: step %d end %d",
+           max_step(m, 900, 1), m[899]);
+}
+
+static void test_mute_exact(void)
+{
+    play_all();
+    audio_offline_render(m, 512);
+    audio_set_master_mute(1);
+    audio_offline_render(m, SETTLE);
+    audio_offline_render(m, N);
+    CHECK(peak(m, N, 1) == 0);
+    /* A guest that keeps playing while muted resumes in step. */
+    audio_set_master_mute(0);
+    audio_offline_render(m, SETTLE);
+    audio_offline_render(a, N);
+    play_all();
+    audio_offline_render(m, 512 + SETTLE);
+    audio_offline_render(m, N);
+    audio_offline_render(m, SETTLE);
+    audio_offline_render(b, N);
+    CHECK(memcmp(a, b, N * 2) == 0);
+}
+
+static struct { unsigned calls, samples; int first; } g_hook;
+static void hook_fn(void *user, int16_t *pcm, unsigned samples, int muted, float gain)
+{
+    (void)user; (void)muted; (void)gain;
+    g_hook.calls++;
+    g_hook.samples += samples;
+    g_hook.first = pcm[0];
+    for (unsigned i = 0; i < samples; i++) pcm[i] = 1000;
+}
+
+static void test_hook(void)
+{
+    /* The hook still gets mono int16 before balance, and what it writes
+     * reaches both channels. */
+    audio_offline_reset(); play(AUDIO_SRC_SPEAKER);
+    audio_set_balance(50);
+    CHECK(audio_set_pcm_hook(hook_fn, NULL) == 0);
+    audio_offline_render_stereo(a, 1024);
+    CHECK(g_hook.calls == 2 && g_hook.samples == 1024);
+    CHECK(iabs(g_hook.first) == 4500);
+    CHECK(a[0] == 500 && a[1] == 1000);
+    audio_set_pcm_hook(NULL, NULL);
+}
+
+static void test_tone(void)
+{
+    audio_offline_reset();
+    CHECK(audio_play_test_tone() == 0);     /* no device */
+    audio_offline_render(m, N);
+    CHECK(peak(m, N, 1) == 0);
+    g_audio_ready = 1;
+    CHECK(audio_play_test_tone() == 1);
+    int total = 0, step = 0, top = 0, last = 0;
+    for (int k = 0; k < 7; k++) {
+        audio_offline_render(m, N);
+        for (int i = 0; i < N; i++) {
+            if (m[i]) last = k * N + i;
+            if (iabs(m[i] - total) > step) step = iabs(m[i] - total);
+            total = m[i];
+        }
+        if (peak(m, N, 1) > top) top = peak(m, N, 1);
+    }
+    CHECKF(top > 4400 && top <= 4500, "tone peak %d", top);
+    CHECKF(last > 43000 && last < 44100, "tone ends at %d", last);
+    CHECKF(step < 330, "tone has no click: step %d", step);
+    /* Asking again while it plays extends it without a jump. */
+    audio_play_test_tone();
+    audio_offline_render(m, 5000);
+    audio_play_test_tone();
+    audio_offline_render(m + 5000, 2000);
+    CHECKF(max_step(m, 7000, 1) < 330, "tone repeat: step %d", max_step(m, 7000, 1));
+    audio_offline_render(m, 4096);
+    audio_set_master_mute(1);
+    audio_offline_render(m, SETTLE);
+    audio_offline_render(m, N);
+    CHECK(peak(m, N, 1) == 0);
+    audio_offline_reset();
+    audio_offline_render(m, N);
+    CHECK(peak(m, N, 1) == 0);              /* reset drops a playing tone */
+    g_audio_ready = 0;
+}
+
+static void test_volume_env(void)
+{
+    AudioMeters mt;
+    audio_offline_reset();
+    for (int i = 0; i <= 100; i++) {
+        audio_set_master_volume((float)i / 100.0f);
+        CHECKF(audio_get_master_volume() == i, "volume %d", i);
+    }
+
+    set_env("SIMEARTH_GAIN_SPEAKER", "150"); set_env("SIMEARTH_GAIN_ADLIB", "900");
+    set_env("SIMEARTH_GAIN_COVOX", "junk"); set_env("SIMEARTH_GAIN_TANDY", "-3");
+    set_env("SIMEARTH_BALANCE", "-40"); set_env("SIMEARTH_MONO", "1");
+    set_env("SIMEARTH_LIMITER", "1");
+    audio_init();
+    CHECK(audio_get_source_gain(AUDIO_SRC_SPEAKER) == 150);
+    CHECK(audio_get_source_gain(AUDIO_SRC_OPL2) == 200);
+    CHECK(audio_get_source_gain(AUDIO_SRC_AY) == 100);
+    CHECK(audio_get_source_gain(AUDIO_SRC_TANDY) == 0);
+    CHECK(audio_get_balance() == -40 && audio_get_mono() && audio_get_limiter());
+    /* Startup values apply from the first sample, without a fade. */
+    audio_set_speaker(1, 440);
+    audio_offline_render(m, 64);
+    CHECK(m[0] == 6750);
+    set_env("SIMEARTH_GAIN_SPEAKER", NULL); set_env("SIMEARTH_GAIN_ADLIB", NULL);
+    set_env("SIMEARTH_GAIN_COVOX", NULL); set_env("SIMEARTH_GAIN_TANDY", NULL);
+    set_env("SIMEARTH_BALANCE", NULL); set_env("SIMEARTH_MONO", NULL);
+    set_env("SIMEARTH_LIMITER", NULL);
+    audio_init();
+    CHECK(audio_get_source_gain(AUDIO_SRC_TANDY) == 100 && !audio_get_limiter());
+
+    /* Meters fall back to zero after the sound stops. */
+    audio_set_speaker(1, 440);
+    audio_offline_render_stereo(a, N);
+    audio_set_speaker(0, 440);
+    audio_offline_render_stereo(a, 4096);
+    audio_get_meters(&mt);
+    CHECK(mt.source[0] > 0 && mt.source[0] < 4500 && mt.left == mt.right);
+    for (int k = 0; k < 20; k++) audio_offline_render_stereo(a, N);
+    audio_get_meters(&mt);
+    CHECK(mt.source[0] == 0 && mt.left == 0 && mt.right == 0);
+}
+
+int main(void)
+{
+    test_unity();
+    test_source_gain();
+    test_balance_mono();
+    test_limiter();
+    test_ramps();
+    test_mute_exact();
+    test_hook();
+    test_tone();
+    test_volume_env();
+    return ht_finish("mixer_offline");
+}
+
+#else /* a real backend on a silent device */
+
+#define CAP_FRAMES (SR_CAP * 4)
+#define SR_CAP 44100
+static int16_t g_cap[CAP_FRAMES * 2];
+static volatile unsigned g_cap_frames;
+static volatile int g_channels, g_underruns;
+
+static void capture(const void *data, unsigned bytes)
+{
+    unsigned n = bytes / 4, at = g_cap_frames;
+    if (at + n > CAP_FRAMES) return;
+    memcpy(g_cap + 2 * at, data, bytes);
+    AUD_BARRIER();
+    g_cap_frames = at + n;
+}
+
+#ifdef MIXER_TEST_WINMM
+/* Plays buffers in order at the real rate; reports a gap as an underrun. */
+static WAVEHDR *volatile g_q[64];
+static volatile LONG g_q_head, g_q_tail;
+static double g_q_end[64];      /* when each buffer ends, ms */
+static double g_free_at;        /* when the last queued buffer ends, ms */
+
+static double now_ms(void)
+{
+    LARGE_INTEGER c, f;
+    QueryPerformanceCounter(&c);
+    QueryPerformanceFrequency(&f);
+    return 1000.0 * (double)c.QuadPart / (double)f.QuadPart;
+}
+
+static DWORD WINAPI fake_device(LPVOID unused)
+{
+    /* Sleep(1) can take 16 ms, which would make this device late, not the
+     * backend. */
+    HANDLE timer = CreateWaitableTimerExW(NULL, NULL,
+                                          0x2 /* high resolution */, TIMER_ALL_ACCESS);
+    (void)unused;
+    for (;;) {
+        if (g_q_tail == g_q_head) { Sleep(1); continue; }
+        AUD_BARRIER();
+        WAVEHDR *h = g_q[g_q_tail & 63];
+        double t, end = g_q_end[g_q_tail & 63];
+        while ((t = now_ms()) < end) {
+            LARGE_INTEGER due;
+            due.QuadPart = -(LONGLONG)((end - t) * 10000.0) - 1;
+            if (!timer || !SetWaitableTimer(timer, &due, 0, NULL, NULL, FALSE))
+                Sleep(1);
+            else
+                WaitForSingleObject(timer, INFINITE);
+        }
+        AUD_BARRIER();
+        g_q_tail++;
+        h->dwFlags |= WHDR_DONE;
+    }
+    return 0;
+}
+
+static MMRESULT fake_ok(void) { return MMSYSERR_NOERROR; }
+
+static MMRESULT fake_open(HWAVEOUT *wo, UINT id, const WAVEFORMATEX *wf,
+                          DWORD_PTR cb, DWORD_PTR inst, DWORD flags)
+{
+    (void)id; (void)cb; (void)inst; (void)flags;
+    g_channels = wf->nBlockAlign == 4 && wf->nAvgBytesPerSec == 4 * SR_CAP ?
+                 wf->nChannels : -1;
+    *wo = (HWAVEOUT)(uintptr_t)1;
+    CloseHandle(CreateThread(NULL, 0, fake_device, NULL, 0, NULL));
+    return MMSYSERR_NOERROR;
+}
+
+static MMRESULT fake_write(HWAVEOUT wo, WAVEHDR *h, UINT size)
+{
+    (void)wo; (void)size;
+    double t = now_ms();
+    if (g_free_at && g_free_at < t) g_underruns++;
+    if (g_free_at < t) g_free_at = t;
+    g_free_at += 1000.0 * h->dwBufferLength / (4.0 * SR_CAP);
+    capture(h->lpData, h->dwBufferLength);
+    g_q[g_q_head & 63] = h;
+    g_q_end[g_q_head & 63] = g_free_at;
+    AUD_BARRIER();
+    g_q_head++;
+    return MMSYSERR_NOERROR;
+}
+
+static void nap(void) { Sleep(5); }
+#else
+static SDL_AudioCallback g_real_cb;
+
+/* The dummy driver asks for a block at the real rate.  Filling one must take
+ * less time than playing it, or a real device would run dry. */
+static void SDLCALL capture_cb(void *user, Uint8 *stream, int len)
+{
+    Uint64 t = SDL_GetPerformanceCounter();
+    g_real_cb(user, stream, len);
+    double ms = 1000.0 * (double)(SDL_GetPerformanceCounter() - t) /
+                (double)SDL_GetPerformanceFrequency();
+    if (ms > 1000.0 * len / (4.0 * SR_CAP)) g_underruns++;
+    capture(stream, (unsigned)len);
+}
+
+#undef SDL_OpenAudioDevice
+static SDL_AudioDeviceID test_sdl_open(const char *dev, int cap,
+                                       const SDL_AudioSpec *want,
+                                       SDL_AudioSpec *have, int allowed)
+{
+    SDL_AudioSpec w = *want;
+    const char *drv = SDL_GetCurrentAudioDriver();
+    if (!drv || strcmp(drv, "dummy") != 0) {
+        printf("FAIL refusing to open audio driver %s\n", drv ? drv : "(none)");
+        exit(1);
+    }
+    g_channels = want->channels;
+    g_real_cb = want->callback;
+    w.callback = capture_cb;
+    return SDL_OpenAudioDevice(dev, cap, &w, have, allowed);
+}
+
+static void nap(void) { SDL_Delay(5); }
+#endif
+
+/* Wait for more output; returns the frame it starts at. */
+static unsigned advance(unsigned frames)
+{
+    unsigned from = g_cap_frames;
+    for (int i = 0; i < 1000 && g_cap_frames < from + frames; i++) nap();
+    AUD_BARRIER();
+    return from;
+}
+
+int main(void)
+{
+#ifdef MIXER_TEST_SDL
+    SDL_SetMainReady();
+    SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+#endif
+    set_env("SIMEARTH_HEADLESS", NULL);
+    audio_init();
+    CHECK(g_audio_ready);
+    CHECK(g_channels == 2);
+    audio_set_speaker(1, 20);
+    advance(4096);
+    unsigned f = advance(8192);
+    int same = 1;
+    for (unsigned i = f; i < f + 8192; i++) same &= g_cap[2 * i] == g_cap[2 * i + 1];
+    CHECK(same && peak(g_cap + 2 * f, 8192, 2) == 4500);
+
+    /* Every control, live.  Edges of the 20 Hz square aside, no sample may
+     * step further than three fades at once do: 9000 / 441 each. */
+    f = g_cap_frames;
+    for (int k = 0; k < 24; k++) {
+        audio_set_balance(k % 3 * 100 - 100);
+        audio_set_source_gain(AUDIO_SRC_SPEAKER, k & 1 ? 40 : 200);
+        audio_set_master_volume(k & 2 ? 0.3f : 1.0f);
+        audio_set_mono(k & 4);
+        audio_set_limiter(k & 8);
+        audio_set_master_mute(k % 5 == 4);
+        advance(1500);
+    }
+    unsigned end = g_cap_frames;
+    int clicks = 0;
+    for (unsigned i = 2 * f + 2; i < 2 * end; i++) {
+        int now = g_cap[i], was = g_cap[i - 2];
+        if ((now ^ was) >= 0 && iabs(now - was) > 62) clicks++;
+    }
+    CHECKF(clicks == 0, "live changes: %d clicks in %u frames", clicks, end - f);
+
+    audio_set_mono(0); audio_set_balance(100); audio_set_master_mute(0);
+    audio_set_speaker(0, 20);
+    CHECK(audio_play_test_tone() == 1);
+    advance(4096);
+    f = advance(8192);
+    CHECK(peak(g_cap + 2 * f, 8192, 2) == 0 && peak(g_cap + 2 * f + 1, 8192, 2) > 1000);
+    advance(16384);
+    AudioMeters mt;
+    audio_get_meters(&mt);
+    CHECKF(mt.left < mt.right, "meters %d/%d", mt.left, mt.right);
+    /* A busy machine may delay a thread once; a slow mixer would fail often. */
+    CHECKF(g_underruns <= 2, "%d underruns in %u frames", g_underruns, g_cap_frames);
+    audio_shutdown();
+    CHECK(!g_audio_ready);
+    f = g_cap_frames;
+    for (int i = 0; i < 10; i++) nap();
+    CHECK(g_cap_frames == f);
+#ifdef MIXER_TEST_SDL
+    return ht_finish("mixer_sdl_dummy");
+#else
+    return ht_finish("mixer_winmm_fake");
+#endif
+}
+#endif
