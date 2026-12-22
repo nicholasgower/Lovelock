@@ -49,7 +49,7 @@ static void show(HostErrorCode code, unsigned actions)
 
 static PrebootResult run(const char *script)
 {
-    return preboot_run_script(&g_pages, script, W, H);
+    return preboot_run_script(&g_pages, &script, W, H);
 }
 
 static int has(void *user, const char *text) { return strstr((const char *)user, text) != NULL; }
@@ -246,6 +246,29 @@ static void set_env(const char *name, const char *value)
 #endif
 }
 
+static void count(void *user) { ++*(int *)user; }
+
+/* What a setup page needs: ticks, and one script for several pages. */
+static void test_page_host(void)
+{
+    const char *at = "tick;key:ESC;tick;tick;key:ENTER";
+    int ticks = 0;
+    preboot_set_tick(count, &ticks);
+    show(HOST_ERR_DISPLAY, ALL);
+    CHECK(preboot_run_script(&g_pages, &at, W, H) == PREBOOT_DONE && ticks == 1);
+    show(HOST_ERR_DISPLAY, ALL);
+    CHECK(preboot_run_script(&g_pages, &at, W, H) == PREBOOT_DONE && ticks == 3 && !*at);
+    preboot_set_tick(NULL, NULL);
+
+    set_env("SIMEARTH_PREBOOT_SCRIPT", "key:ESC;close");
+    show(HOST_ERR_DISPLAY, ALL);
+    CHECK(preboot_run(&g_pages, "t") == PREBOOT_DONE);
+    show(HOST_ERR_DISPLAY, ALL);
+    CHECK(preboot_run(&g_pages, "t") == PREBOOT_WINDOW_CLOSED);
+    CHECK(host_clipboard() == NULL);    /* put back */
+    set_env("SIMEARTH_PREBOOT_SCRIPT", "");
+}
+
 /* Only asks; nothing is opened. */
 static void test_automated(void)
 {
@@ -291,6 +314,7 @@ int main(void)
     test_dismissal();
     test_actions();
     test_layout();
+    test_page_host();
     test_automated();
     test_headless();
     page_error_free(&g_page);

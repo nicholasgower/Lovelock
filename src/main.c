@@ -4940,20 +4940,13 @@ static unsigned error_page_actions(const char **note)
     return a;
 }
 
-static int error_copy(void *window, char *msg, size_t msgsz)
+static int error_copy(char *msg, size_t msgsz)
 {
-    static HostClipboard memory;
     const char *note = NULL;
-    const HostClipboard *clip;
+    const HostClipboard *clip = host_clipboard();
     size_t cap = 65536;
     char *text = (char *)malloc(cap);
     HostClipResult r = HOST_CLIP_FAILED;
-    if (scripted_ui()) {
-        memory = host_clipboard_memory(&g_script_clip);
-        clip = &memory;
-    } else {
-        clip = host_clipboard_platform(window);
-    }
     (void)error_page_actions(&note);
     if (text && clip && host_error_count()) {
         host_error_format_details(text, cap, SIMEARTH_VERSION, note);
@@ -5062,7 +5055,7 @@ static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz
     (void)user;
     if (!window) window = platform_main_window_handle();
     switch (action) {
-    case HOST_ERR_ACT_COPY: return error_copy(window, msg, msgsz);
+    case HOST_ERR_ACT_COPY: return error_copy(msg, msgsz);
     case HOST_ERR_ACT_OPEN_FOLDER:
         return error_open_folder(window, e ? e->path : "", msg, msgsz);
     case HOST_ERR_ACT_CHOOSE_GAME_DIR:

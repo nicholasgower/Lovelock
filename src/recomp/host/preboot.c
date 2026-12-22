@@ -26,6 +26,7 @@
 
 #define VIEW_W 640              /* logical px */
 #define VIEW_H 350
+#define TICK_MS 50
 
 int preboot_scripted(void)
 {
@@ -47,6 +48,17 @@ static int automated(void)
         if ((s = getenv(names[i])) != NULL && *s) return 1;
     return 0;
 }
+
+static void (*g_tick)(void *user);
+static void *g_tick_user;
+
+void preboot_set_tick(void (*tick)(void *user), void *user)
+{
+    g_tick = tick;
+    g_tick_user = user;
+}
+
+static void tick(void) { if (g_tick) g_tick(g_tick_user); }
 
 int preboot_available(void)
 {
@@ -121,8 +133,9 @@ static void script_snap(HostPages *p, HwSurface *s, const char *name)
     fclose(f);
 }
 
-PrebootResult preboot_run_script(HostPages *p, const char *script, int w, int h)
+PrebootResult preboot_run_script(HostPages *p, const char **at, int w, int h)
 {
+    const char *script = *at;
     HwSurface s = { 0 };
     host_pages_set_client(p, w, h);
     while (host_pages_visible(p) && *script) {
@@ -148,10 +161,13 @@ PrebootResult preboot_run_script(HostPages *p, const char *script, int w, int h)
             host_pages_mouse(p, HW_MOUSE_WHEEL, x, y, 0, k);
         } else if (!strncmp(step, "snap:", 5)) {
             script_snap(p, &s, step + 5);
+        } else if (!strcmp(step, "tick")) {
+            tick();
         } else if (!strcmp(step, "close")) {
             break;
         }
     }
+    *at = script;
     hw_surface_free(&s);
     return host_pages_visible(p) ? close_all(p) : PREBOOT_DONE;
 }
@@ -284,6 +300,7 @@ static PrebootResult run_window(HostPages *p, const char *title)
     SDL_Texture *tex = NULL;
     HwSurface s = { 0 };
     int tw = 0, th = 0, closed = 0, drawn = 0, failed = 0;
+    Uint32 ticked = SDL_GetTicks();
     SDL_Cursor *arrow = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
     g_win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                              VIEW_W * k, VIEW_H * k,
@@ -301,6 +318,7 @@ static PrebootResult run_window(HostPages *p, const char *title)
         if (arrow) SDL_SetCursor(arrow);
         SDL_ShowCursor(SDL_ENABLE);
         SDL_StartTextInput();
+        host_clipboard_use(host_clipboard_platform(NULL));
         SDL_RaiseWindow(g_win);
     } else {
         failed = 1;
@@ -337,6 +355,10 @@ static PrebootResult run_window(HostPages *p, const char *title)
                 tex = NULL;
             }
             closed = sdl_event(p, ren, &ev);
+        }
+        if (!closed && SDL_GetTicks() - ticked >= TICK_MS) {
+            ticked = SDL_GetTicks();
+            tick();
         }
     }
     PrebootResult r = failed ? PREBOOT_UNAVAILABLE :
@@ -471,6 +493,7 @@ static LRESULT CALLBACK win_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     case WM_ERASEBKGND: return 1;
     case WM_SIZE: InvalidateRect(hwnd, NULL, FALSE); return 0;
     case WM_PAINT: win_paint(hwnd); return 0;
+    case WM_TIMER: tick(); return 0;
     case WM_CLOSE: g_closed = 1; return 0;
     default: return DefWindowProcW(hwnd, msg, wp, lp);
     }
@@ -506,6 +529,8 @@ static PrebootResult run_window(HostPages *p, const char *title)
         g_pages = NULL;
         return PREBOOT_UNAVAILABLE;
     }
+    host_clipboard_use(host_clipboard_platform(g_win));
+    SetTimer(g_win, 1, TICK_MS, NULL);
     ShowWindow(g_win, SW_SHOW);
     SetForegroundWindow(g_win);
     while (host_pages_visible(p) && !g_closed) {
@@ -537,11 +562,22 @@ static PrebootResult run_window(HostPages *p, const char *title)
 PrebootResult preboot_run(HostPages *pages, const char *title)
 {
     if (!host_pages_visible(pages)) return PREBOOT_DONE;
-    if (preboot_scripted())
-        return preboot_run_script(pages, getenv("SIMEARTH_PREBOOT_SCRIPT"),
-                                  VIEW_W, VIEW_H);
     if (!preboot_available()) return PREBOOT_UNAVAILABLE;
-    return run_window(pages, title);
+    const HostClipboard *before = host_clipboard();
+    PrebootResult r;
+    if (preboot_scripted()) {
+        static HostClipboardMemory memory;
+        static HostClipboard clip;
+        static const char *at;          /* the next page goes on from here */
+        if (!at) at = getenv("SIMEARTH_PREBOOT_SCRIPT");
+        clip = host_clipboard_memory(&memory);
+        host_clipboard_use(&clip);
+        r = preboot_run_script(pages, &at, VIEW_W, VIEW_H);
+    } else {
+        r = run_window(pages, title);
+    }
+    host_clipboard_use(before);
+    return r;
 }
 
 int preboot_message_box(const char *title, const char *text)
