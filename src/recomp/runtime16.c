@@ -73,6 +73,7 @@ static void runtime_service_polls(CPU *cpu, const char *source);
 static int  g_host_wheel_pending;
 static void mouse_wheel_poll(CPU *cpu);
 static void canvas_repaint_poll(CPU *cpu, const char *fn);
+static void dialog_center_poll(CPU *cpu, const char *fn);
 void int_handler(CPU *cpu, int vec);
 
 /* ---- copy-protection answer key ----------------------------------------
@@ -734,6 +735,7 @@ int recomp_enter(const char *fn) {
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
         copyprotect_autofill(g_cpu);
     if (g_cpu) canvas_repaint_poll(g_cpu, fn);
+    if (g_cpu) dialog_center_poll(g_cpu, fn);
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
@@ -2965,14 +2967,6 @@ static void apply_virtual_resolution_to_ds(CPU *cpu, uint16_t ds)
               use_virtual ? "virtual" : "native", w, h, stride, nw, nh);
 }
 
-/* A resize crops or exposes parts of windows that the guest believes are
- * already painted, so it has to repaint the whole desktop.  That is only safe
- * at the top of its event loop, not from whichever call polled the host. */
-static int g_canvas_repaint_pending;
-
-#define EVENT_LOOP_FN        "fn_04CA4"
-#define EVENT_LOOP_BUSY_OFF  0x10D4u  /* nonzero inside menus, drags, dialogs */
-
 static void guest_far_call(CPU *cpu, uint16_t seg, uint16_t off)
 {
     push16(cpu, cpu->cs);
@@ -2980,6 +2974,160 @@ static void guest_far_call(CPU *cpu, uint16_t seg, uint16_t off)
     recomp_dispatch(cpu, seg, off);
     recomp_run_tail(cpu);
 }
+
+/* ---- Centered dialogs ---------------------------------------------------
+ * Dialog templates carry fixed positions laid out around the middle of a
+ * 640x350 screen.  On a larger canvas a dialog is moved to the real middle
+ * when it opens, and its template is restored when it closes so the shift is
+ * neither accumulated nor saved with the window layout. */
+#define WINDOW_SEG          0x4B2Du
+#define WINDOW_TABLE_OFF    0x0800u  /* per window: far template pointer, ... */
+#define WINDOW_ENTRY_SIZE   0x1D
+#define WINDOW_STATE        4        /* bit 0: open */
+#define WINDOW_COUNT_OFF    0x6182u
+#define WINDOW_MAX          64
+#define WINDOWS_LOADED_OFF  0xA400u  /* DGROUP: templates are final */
+#define TEMPLATE_FLAGS      0x02
+#define TEMPLATE_RECT       0x14     /* left, top, right, bottom */
+#define TEMPLATE_ANCHORS    0x1C     /* one byte per edge */
+#define TFLAG_DRAGGABLE     0x0080u
+#define TFLAG_MODAL         0x0100u
+#define ANCHOR_SCREEN       0x64     /* edge is an absolute coordinate */
+
+typedef struct {
+    uint8_t moved;         /* the template currently holds x, y */
+    uint8_t rects_shifted; /* so do the resolved item rectangles */
+    int16_t x, y, home_x, home_y;
+} DialogShift;
+static DialogShift g_dialog_shift[WINDOW_MAX];
+
+/* Locate the frame item of a dialog's template.  Movable windows keep the
+ * position the player gave them, and palettes/popups anchored to something
+ * other than the screen are placed by the guest: neither is centered. */
+static int dialog_template(CPU *cpu, int id, uint16_t *seg, uint16_t *item)
+{
+    int n = mem_read16(cpu, WINDOW_SEG, WINDOW_COUNT_OFF);
+    if (id < 0 || id >= n || id >= WINDOW_MAX) return 0;
+    uint16_t w = (uint16_t)(WINDOW_TABLE_OFF + id * WINDOW_ENTRY_SIZE);
+    uint16_t off = mem_read16(cpu, WINDOW_SEG, w);
+    uint16_t s = mem_read16(cpu, WINDOW_SEG, (uint16_t)(w + 2));
+    if (!s) return 0;
+    uint16_t e = (uint16_t)(off + mem_read16(cpu, s, (uint16_t)(off + 2)));
+    uint16_t flags = mem_read16(cpu, s, (uint16_t)(e + TEMPLATE_FLAGS));
+    uint16_t a = (uint16_t)(e + TEMPLATE_ANCHORS);
+    if (!(flags & TFLAG_MODAL) && (flags & TFLAG_DRAGGABLE)) return 0;
+    if (mem_read8(cpu, s, a) != ANCHOR_SCREEN ||
+        mem_read8(cpu, s, (uint16_t)(a + 1)) != ANCHOR_SCREEN ||
+        mem_read8(cpu, s, (uint16_t)(a + 2)) != 0 ||   /* width */
+        mem_read8(cpu, s, (uint16_t)(a + 3)) != 1)     /* height */
+        return 0;
+    *seg = s;
+    *item = e;
+    return 1;
+}
+
+static int dialog_is_open(CPU *cpu, int id)
+{
+    return mem_read8(cpu, WINDOW_SEG,
+                     (uint16_t)(WINDOW_TABLE_OFF + id * WINDOW_ENTRY_SIZE +
+                                WINDOW_STATE)) & 1;
+}
+
+static int any_dialog_open(CPU *cpu)
+{
+    uint16_t seg, item;
+    if (!mem_read16(cpu, GUEST_MAIN_STACK_SEG, WINDOWS_LOADED_OFF)) return 0;
+    for (int id = 0; id < WINDOW_MAX; id++)
+        if (dialog_template(cpu, id, &seg, &item) && dialog_is_open(cpu, id))
+            return 1;
+    return 0;
+}
+
+/* Put a shifted template back unless the player dragged the dialog since. */
+static void dialog_restore(CPU *cpu, int id, uint16_t seg, uint16_t item)
+{
+    DialogShift *d = &g_dialog_shift[id];
+    uint16_t r = (uint16_t)(item + TEMPLATE_RECT);
+    if (d->moved && (int16_t)mem_read16(cpu, seg, r) == d->x &&
+        (int16_t)mem_read16(cpu, seg, (uint16_t)(r + 2)) == d->y) {
+        mem_write16(cpu, seg, r, (uint16_t)d->home_x);
+        mem_write16(cpu, seg, (uint16_t)(r + 2), (uint16_t)d->home_y);
+    }
+    d->moved = 0;
+}
+
+static void dialog_center(CPU *cpu, int id, uint16_t seg, uint16_t item)
+{
+    int nw = 640, nh = 350;
+    video_get_native_size(&nw, &nh);
+    int w = mem_read16(cpu, GUEST_MAIN_STACK_SEG, 0x7FAA);
+    int h = mem_read16(cpu, GUEST_MAIN_STACK_SEG, 0x7FAC);
+    if (w <= nw && h <= nh) return;
+    DialogShift *d = &g_dialog_shift[id];
+    uint16_t r = (uint16_t)(item + TEMPLATE_RECT);
+    d->home_x = (int16_t)mem_read16(cpu, seg, r);
+    d->home_y = (int16_t)mem_read16(cpu, seg, (uint16_t)(r + 2));
+    int x = (w - (int16_t)mem_read16(cpu, seg, (uint16_t)(r + 4))) / 2;
+    int y = (h - (int16_t)mem_read16(cpu, seg, (uint16_t)(r + 6))) / 2;
+    /* Keep the byte column and dither phase the dialog was drawn for. */
+    x += (d->home_x - x) & 7;
+    y += (d->home_y - y) & 1;
+    d->x = (int16_t)x;
+    d->y = (int16_t)y;
+    d->moved = 1;
+    d->rects_shifted = 1;
+    mem_write16(cpu, seg, r, (uint16_t)x);
+    mem_write16(cpu, seg, (uint16_t)(r + 2), (uint16_t)y);
+}
+
+/* The guest looks up item rectangles of some dialogs just before opening them
+ * (the copy-protection answer field), so those have to be centered already. */
+static void dialog_resolve_closed(CPU *cpu, int id, uint16_t seg, uint16_t item)
+{
+    DialogShift *d = &g_dialog_shift[id];
+    dialog_restore(cpu, id, seg, item);
+    int stale = d->rects_shifted;
+    d->rects_shifted = 0;
+    dialog_center(cpu, id, seg, item);
+    if (!d->moved && !stale) return;
+    CPU saved = *cpu;
+    push16(cpu, (uint16_t)id);
+    guest_far_call(cpu, 0x1B26, 0x00D1);   /* fn_1B331: resolve item rects */
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    dialog_restore(cpu, id, seg, item);
+}
+
+static void dialog_center_poll(CPU *cpu, const char *fn)
+{
+    int open = !strcmp(fn, "fn_1B82E");              /* open window */
+    int lookup = !strcmp(fn, "fn_1C09B");            /* get item rectangle */
+    if (!open && !lookup && strcmp(fn, "fn_1B9B4") != 0) return;  /* close */
+    if (!mem_read16(cpu, GUEST_MAIN_STACK_SEG, WINDOWS_LOADED_OFF)) return;
+    uint16_t arg = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+    int id = (lookup || (arg & 0xFF00)) ? arg >> 8 : arg;
+    uint16_t seg, item;
+    if (!dialog_template(cpu, id, &seg, &item)) return;
+    if ((open || lookup) && dialog_is_open(cpu, id)) return;
+    if (lookup) {
+        dialog_resolve_closed(cpu, id, seg, item);
+        return;
+    }
+    dialog_restore(cpu, id, seg, item);
+    if (open) dialog_center(cpu, id, seg, item);
+}
+
+/* A resize crops or exposes parts of windows that the guest believes are
+ * already painted, so it has to repaint the whole desktop.  That is only safe
+ * at the top of its event loop, not from whichever call polled the host. */
+static int g_canvas_repaint_pending;
+/* Resizes wait for an open dialog: it could not be moved, so a smaller canvas
+ * might put its buttons out of reach.  The host scales the old canvas. */
+static int g_canvas_resize_deferred;
+
+#define EVENT_LOOP_FN        "fn_04CA4"
+#define EVENT_LOOP_BUSY_OFF  0x10D4u  /* nonzero inside menus, drags, dialogs */
 
 /* Drop the globe's cached list so the next draw rebuilds it for the new row
  * stride.  The guest keeps the finished file open read-only, so it has to be
@@ -2997,10 +3145,14 @@ static void globe_list_invalidate(CPU *cpu)
 
 static void canvas_repaint_poll(CPU *cpu, const char *fn)
 {
-    if (!g_canvas_repaint_pending || strcmp(fn, EVENT_LOOP_FN) != 0) return;
+    if (!(g_canvas_repaint_pending || g_canvas_resize_deferred) ||
+        strcmp(fn, EVENT_LOOP_FN) != 0)
+        return;
     if (cpu->ds != GUEST_MAIN_STACK_SEG ||
         mem_read16(cpu, cpu->ds, EVENT_LOOP_BUSY_OFF) != 0)
         return;
+    if (g_canvas_resize_deferred) runtime_apply_virtual_resolution(cpu);
+    if (!g_canvas_repaint_pending) return;
     g_canvas_repaint_pending = 0;
     CPU saved = *cpu;
     guest_far_call(cpu, 0x1692, 0x02A5);   /* fn_16BC5: hide the cursor */
@@ -3027,6 +3179,8 @@ void runtime_apply_virtual_resolution(CPU *cpu)
 {
     if (!cpu) return;
     uint16_t ds = GUEST_MAIN_STACK_SEG;
+    g_canvas_resize_deferred = any_dialog_open(cpu);
+    if (g_canvas_resize_deferred) return;
     uint16_t old_w = mem_read16(cpu, ds, 0x7FAA);
     uint16_t old_h = mem_read16(cpu, ds, 0x7FAC);
     apply_virtual_resolution_to_ds(cpu, ds);
