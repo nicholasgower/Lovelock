@@ -83,6 +83,9 @@ typedef struct HostActionDef {
     const char *id;             /* unique and permanent: [a-z0-9_], saved */
     const char *label;          /* English; shown through host_text() */
     const char *def;            /* "F11, Alt+Enter"; "" = unbound */
+    /* Runs inside the input pump, which can be anywhere in the middle of guest
+     * code.  Only set a request and act on it at a safe point; never call guest
+     * code, change guest memory or block.  The same goes for release. */
     void (*press)(void *user);
     /* Optional.  Called exactly once per press: when the key goes up, or
      * earlier if the window loses focus or an overlay or dialog opens.  With
