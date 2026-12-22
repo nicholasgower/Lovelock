@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Planet dashboard (`docs/OVERLAY.md`, #52):** F9 has a new Planet dashboard
+  row that charts the history the game records, such as temperature, rainfall,
+  population and biomass.  Read any sample with the pointer or arrow keys, and
+  export the chart as CSV or PNG to `work/`.  It only reads the game.  Exports
+  and F12 screenshots are now refused inside the original game folder.
 - **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change
