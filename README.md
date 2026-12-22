@@ -29,11 +29,13 @@ setup step copies them into a canonical uppercase layout under `{data}`).
 - **Graphical builder menu:** double-clicking the extracted `Lovelock`
   (opening it outside a terminal with no arguments) opens a 640x400
   pixel-style builder window on Windows/Linux: pick your SimEarth DOS folder
-  (live 10-file required-file checklist), choose the data folder (defaults to
+  (live 10-file required-file checklist; **Find...** searches common folders,
+  or drop the folder on the window), choose the data folder (defaults to
   `%LOCALAPPDATA%\Lovelock` or `~/.local/share/Lovelock`), watch the progress
   bar and build log, then press **Play Lovelock** to launch the built game.
   The menu hides while the game runs and returns when it exits.  `--gui`
-  forces the menu from a terminal; CLI `--prepare`/`--play`/RecompLauncher
+  forces the menu from a terminal, and `--detect` lists likely SimEarth folders
+  without choosing one; CLI `--prepare`/`--play`/RecompLauncher
   invocations are unchanged.  Details are in [docs/BUILDER.md](docs/BUILDER.md).
 - **From source:** see [Build and run](#build-and-run) below; this is the
   development path and writes the lifted program to `build/Lovelock(.exe)`.
@@ -439,8 +441,8 @@ lowercase SimEarth dump, local setup, already-built reruns, kept-copy rebuilds,
 post-build cleanup and headless play on the staged release.  The graphical
 builder menu (double-click/no-terminal launch, live checklist, progress/log,
 Play button hiding/restoring the menu, `--gui`) is covered headlessly by
-`tools/builder_gui_test.py` (35 game-free checks on Windows / 37 on Linux,
-57 Windows / 59 Linux checks with a real game copy on a staged release); see
+`tools/builder_gui_test.py` (70 game-free checks on Windows / 72 on Linux,
+92 Windows / 94 Linux checks with a real game copy on a staged release); see
 [docs/BUILDER.md](docs/BUILDER.md).
 Sizes, payload component audit and the Rust/Zig/compiler-requirement decision
 are in [docs/SIZE.md](docs/SIZE.md).  GitHub
@@ -557,6 +559,7 @@ Lovelock/
   src/
     main.c                 host harness, scripted input, watchdog/snapshots
     setup/lovelock_setup.c shipped --prepare/--play bootstrap (no lifted code)
+    setup/install_detect.c/.h  read-only SimEarth folder search (Find..., --detect)
     setup/builder_gui.c/.h graphical builder 640x400 pixel UI + scripted test backend
     setup/builder_gui_win32.c  Win32 GDI window/input/folder picker/threads
     setup/builder_gui_sdl.c    SDL2 window/input/zenity-kdialog pickers/pthreads

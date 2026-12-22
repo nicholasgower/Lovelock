@@ -359,12 +359,12 @@ tests paths with spaces, already-built reruns, kept-copy rebuilds, missing-file
 headless `--play` (watchdog exit 3).  It was also run on Linux against the
 extracted tarball and unpacked AppImage with a lowercase dump on ext4.
 `tools/builder_gui_test.py --exe <bootstrap> [--game-dir <dir>]` covers the
-graphical builder menu headlessly: 35 game-free checks on Windows / 37 on
+graphical builder menu headlessly: 70 game-free checks on Windows / 72 on
 Linux (defaults, folder
-picker queue/cancel, live checklist, text edit/Tab focus, config persistence,
+picker queue/cancel, folder search and drop, live checklist, text edit/Tab focus, config persistence,
 BMP snapshots, `--help`, Linux no-args/no-TTY GUI trigger), plus the full
 worker-thread build + hidden-menu Play/restore flow on a staged release with a
-real game copy (57 checks on Windows, 59 on Linux).  The builder GUI is
+real game copy (92 checks on Windows, 94 on Linux).  The builder GUI is
 documented in [BUILDER.md](BUILDER.md).
 
 ## Versioning and tagging
