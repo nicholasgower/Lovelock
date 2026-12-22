@@ -116,6 +116,14 @@ static void test_values(void)
                                    sizeof buf), ""));
 }
 
+/* What the runtime should find in the environment for value i. */
+static const char *exported(const HostSetting *s, int i, char *buf, size_t n)
+{
+    if (s->type != HOST_TYPE_BOOL) return host_setting_format(s, i, NULL, buf, n);
+    snprintf(buf, n, "%d", i);
+    return buf;
+}
+
 /* Every combination of sources for one numeric setting of each kind. */
 static void test_precedence(void)
 {
@@ -129,6 +137,10 @@ static void test_precedence(void)
           -40, -100, 70, 0 },
         { HOST_UI_SET_MONO, "--no-mono", "1", "mono = on", 0, 1, 1, 0 },
         { HOST_UI_SET_LIMITER, "--limiter", "0", "limiter = on", 1, 0, 1, 0 },
+        { HOST_UI_SET_SPEAKER_TONE, "--speaker-tone=low-pass", "Softened",
+          "speaker-tone = low-pass", 2, 1, 2, 0 },
+        { HOST_UI_SET_SPEAKER_CUTOFF, "--speaker-cutoff=3000", "99999",
+          "speaker_cutoff = 500", 3000, 8000, 500, 2000 },
         { HOST_UI_SET_SAVE_BACKUPS, "--no-save-backups", "yes", "save-backups = 0",
           0, 1, 0, 1 },
         { HOST_UI_SET_SUBSTITUTE_RESOURCES, "--substitute-resources", "off",
@@ -175,9 +187,9 @@ static void test_precedence(void)
                 CHECKF(same(now, has_env ? t[k].env : NULL), "%s mask %d env kept",
                        s->key, mask);
             } else {
-                char num[16];
-                snprintf(num, sizeof num, "%d", want);
-                CHECKF(same(now, num), "%s mask %d exported", s->key, mask);
+                char text[16];
+                CHECKF(same(now, exported(s, want, text, sizeof text)),
+                       "%s mask %d exported", s->key, mask);
             }
         }
     }
@@ -220,7 +232,7 @@ static void test_text_sources(void)
 static void test_restore_env(void)
 {
     static HostSettings hs;
-    char err[64], longest[3000];
+    char err[64], text[16], longest[3000];
     memset(longest, '7', sizeof longest - 1);
     longest[sizeof longest - 1] = '\0';
     clear_env();
@@ -234,7 +246,8 @@ static void test_restore_env(void)
         HostSettingValue v = { 1, "x", HOST_UI_SRC_PREFS };
         CHECK(host_setting_apply(s, &v, err, sizeof err) == 0);
         if (s->flags & HOST_SET_EXPORT)
-            CHECKF(same(getenv(s->env), "1"), "%s: apply exports", s->key);
+            CHECKF(same(getenv(s->env), exported(s, 1, text, sizeof text)),
+                   "%s: apply exports", s->key);
     }
     CHECK(host_apply_volume_call.count == 1 && host_apply_volume_call.i == 1);
     host_settings_restore_env();

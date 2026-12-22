@@ -385,6 +385,17 @@ def ay_model(events, sr=48000):
     return out, sr
 
 
+# The PC speaker has no DOSBox reference; --baseline compares these too.
+SPEAKER = [("speaker", 440), *wait(200), ("speaker", 298295), *wait(30),
+           ("speaker", 1234), *wait(30), ("speaker", 5000), *wait(50),
+           ("speaker", 0), *wait(40), ("speaker", 20), *wait(120)]
+BASELINE_ONLY = {
+    "speaker": ("speaker", "tone", 0, SPEAKER),
+    "speaker_mixed": ("speaker", "tone", 0,
+                      opl_voice() + opl_key(1) + psg_tone(0, 254, 3) + SPEAKER),
+}
+
+
 # ---- host renderer -----------------------------------------------------------
 
 
@@ -428,8 +439,9 @@ def build(exe, audio_c):
 def render(exe, name, preset, *extra):
     trace = WORK / f"{name}.txt"
     trace.write_text("".join(
-        f"W {v}\n" if p == "wait" else f"P {p:X} {v:02X}\n"
-        for p, v in FIXTURES[name][3]), encoding="ascii")
+        f"W {v}\n" if p == "wait" else f"S {v}\n" if p == "speaker"
+        else f"P {p:X} {v:02X}\n"
+        for p, v in {**FIXTURES, **BASELINE_ONLY}[name][3]), encoding="ascii")
     raw = WORK / f"{name}_{exe.stem}_{preset}.raw"
     subprocess.run([str(exe), str(trace), str(raw), preset, *extra],
                    check=True)
@@ -723,15 +735,16 @@ def do_baseline(ref):
     if b"audio_set_reference_synth" in old.read_bytes():
         presets.append("reference")
     bad = 0
+    names = [*FIXTURES, *BASELINE_ONLY]
     for preset in presets:
-        for n in FIXTURES:
+        for n in names:
             want = render(a, n, preset)[1]
             for extra in ((), ("stereo",)):
                 if render(b, n, preset, *extra)[1] != want:
                     bad += 1
                     print(f"FAIL {n}: {preset} {'stereo' if extra else 'mono'} "
                           f"output differs from {ref}")
-    print(f"audio_fidelity baseline {ref}: {len(FIXTURES)} fixtures, "
+    print(f"audio_fidelity baseline {ref}: {len(names)} fixtures, "
           f"{'/'.join(presets)}, mono and both stereo channels, {bad} differ")
     return 1 if bad else 0
 

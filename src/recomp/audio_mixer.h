@@ -37,12 +37,31 @@ int  audio_get_mono(void);
 void audio_set_limiter(int on);         /* hold peaks at -1 dBFS */
 int  audio_get_limiter(void);
 
+/* Optional low-pass filter on the PC speaker sound, before its gain (docs/
+ * AUDIO.md section 8).  AUTHENTIC leaves every sample unchanged. */
+typedef enum AudioSpeakerTone {
+    AUDIO_SPEAKER_AUTHENTIC = 0,
+    AUDIO_SPEAKER_SOFTENED,         /* gentle: 6 dB per octave from 2 kHz */
+    AUDIO_SPEAKER_LOWPASS,          /* 12 dB per octave from the cutoff */
+    AUDIO_SPEAKER_TONE_COUNT
+} AudioSpeakerTone;
+#define AUDIO_CUTOFF_MIN     500    /* Hz */
+#define AUDIO_CUTOFF_MAX     8000
+#define AUDIO_CUTOFF_DEFAULT 2000
+void audio_set_speaker_tone(int tone);
+int  audio_get_speaker_tone(void);
+void audio_set_speaker_cutoff(int hz);  /* where LOWPASS is down 3 dB */
+int  audio_get_speaker_cutoff(void);
+
 /* Master volume in percent.  Shortcuts change it with host_ui_step_setting(). */
 int  audio_get_master_volume(void);
 
 /* Play a 440 Hz tone for about a second through the master controls.  Returns
  * 0 if no audio device is open. */
 int  audio_play_test_tone(void);
+/* The same with a square wave that also goes through the speaker tone and
+ * speaker gain, in any sound mode. */
+int  audio_play_speaker_tone(void);
 
 /* Peak levels are 0..32767 (sources can exceed that before the master stage)
  * and fall back over about 0.3 s. */

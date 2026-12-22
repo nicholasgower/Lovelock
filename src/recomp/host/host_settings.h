@@ -35,6 +35,8 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_BALANCE,
     HOST_UI_SET_MONO,
     HOST_UI_SET_LIMITER,
+    HOST_UI_SET_SPEAKER_TONE,
+    HOST_UI_SET_SPEAKER_CUTOFF,
     HOST_UI_SET_SUBSTITUTE_RESOURCES,
     HOST_UI_SET_ENHANCE,
     HOST_UI_SET_SCREENSHOT_FORMAT,
@@ -154,6 +156,8 @@ struct HostSetting {
     X(host_apply_balance) \
     X(host_apply_mono) \
     X(host_apply_limiter) \
+    X(host_apply_speaker_tone) \
+    X(host_apply_speaker_cutoff) \
     X(host_apply_screenshot_format)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \

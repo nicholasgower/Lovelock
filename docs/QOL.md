@@ -40,6 +40,12 @@ overlay use (default) nothing is drawn or logged.
 --limiter / --no-limiter
                         export SIMEARTH_LIMITER=1 / 0 (all: docs/AUDIO.md
                         section 7)
+--speaker-tone authentic|softened|low-pass
+                        soften the PC speaker (only with --sound pc or config
+                        and Sound Mode I); export SIMEARTH_SPEAKER_TONE
+--speaker-cutoff 500..8000
+                        cutoff in Hz for low-pass; export
+                        SIMEARTH_SPEAKER_CUTOFF (both: docs/AUDIO.md section 8)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
 --sound MODE            guest sound system: auto (default: upgrade an
@@ -133,6 +139,8 @@ gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tan
 balance = 0            # -100 left .. 100 right
 mono = off             # same sound on both sides
 limiter = off          # keep loud peaks from clipping
+speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode only)
+speaker_cutoff = 2000  # 500..8000 Hz, for low-pass
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)

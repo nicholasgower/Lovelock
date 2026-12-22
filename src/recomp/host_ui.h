@@ -29,14 +29,15 @@ typedef HwRect HostUiRect;
 #define HOST_UI_PAGE_SETTINGS "settings"
 
 /* Row ids.  Settings use their HostUiSettingId; every tab lists its own
- * settings and then these actions, except that the test tone is only on the
+ * settings and then these actions, except that the two tones are only on the
  * Audio tab, above the others. */
 #define HOST_UI_ROW_RESET_TAB HOST_UI_SET_COUNT
 #define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 1)
 #define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 2)
 #define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 3)
 #define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 4)
-#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 5)
+#define HOST_UI_ROW_SPEAKER_TONE (HOST_UI_SET_COUNT + 5)
+#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 6)
 /* HostUi.selected while the tab strip has the keyboard. */
 #define HOST_UI_ROW_TABS      HOST_UI_ROW_COUNT
 
@@ -54,8 +55,9 @@ typedef struct HostUiHost {
     void (*opened)(void *user);
     void (*closed)(void *user);
     void (*log)(void *user, const char *line);
-    /* Audio tab; both optional.  test_tone returns 0 if nothing can play. */
-    int (*test_tone)(void *user);
+    /* Audio tab; both optional.  test_tone plays the PC speaker tone if
+     * speaker is set; it returns 0 if nothing can play. */
+    int (*test_tone)(void *user, int speaker);
     void (*meters)(void *user, AudioMeters *out);
 } HostUiHost;
 

@@ -68,7 +68,8 @@ static inline int settings_goto(HostUi *ui, int row)
 {
     const HostSetting *s = host_setting(row);
     int tab = s ? (int)s->tab :
-              row == HOST_UI_ROW_TEST_TONE ? HOST_TAB_AUDIO : ui->tab;
+              row == HOST_UI_ROW_TEST_TONE ||
+              row == HOST_UI_ROW_SPEAKER_TONE ? HOST_TAB_AUDIO : ui->tab;
     for (int k = 0; ui->tab != tab; k++) {
         if (k > HOST_TAB_COUNT) return 0;
         host_ui_key_event(ui, HOST_UI_KEY_TAB);
