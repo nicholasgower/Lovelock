@@ -162,10 +162,31 @@ running are kept.  The guest file list never shows them.
 - The Wii U port still writes saves in place (`SAVE_TXN_SUPPORTED`), because
   replacing by rename is untested there.
 
+**Where a save may go.**  Every save, backup and dialog choice passes
+`save_path_check()` or `save_dir_prepare()` in `src/recomp/host/save_paths.c`.
+They refuse the original game folder, also through a link, a junction, a short
+name or another letter case, and refuse when they cannot tell.  A refused plain
+name fails the DOS call and logs `[SAVE] refused '<path>': <reason>`.  If
+Lovelock was started inside the game folder, its plain names and the default
+backup folder are still allowed, because they have no other place to go.
+
+**Path text.**  Host paths are UTF-8 and go through `src/recomp/host/host_path.c`,
+which calls the wide Windows API.  Names outside the system code page and full
+paths over 260 characters work for saves, loads chosen in the host dialog, and
+backups.  Text that is not valid UTF-8 is read in the system code page.  One path
+may be 4,095 bytes long; a longer one is refused, never cut.
+
+**Backups** (`src/recomp/host/save_backup.c`) are written the same way: a
+temporary name, a flush, then a rename that never replaces a file.  A crash can
+leave a `.lvtmp` file, which the next backup removes, but not a short `.pla`.
+`save_backup_make()` also reports the full path a backup came from.  Nothing
+stores that yet; the backup's name alone does not tell.
+
 **Test hook.**  `SIMEARTH_SAVE_FAULT` injects one failure into every save:
 `temp` (temp file cannot be created), `short:N` (partial write at byte N),
 `full:N` (nothing written past byte N), `flush`, `publish` (rename fails) or
-`kill:N` (exit with code 9 at byte N).  It is for tests only.
+`kill:N` (exit with code 9 at byte N).  `backup` makes the backup's copy fail half
+way and `backup-kill` exits there.  It is for tests only.
 
 **Validator.**  `src/recomp/host/pla_file.c` applies the same errors as
 `tools/save_format.py` and reads the name, clock and scenario fields.

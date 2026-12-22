@@ -98,6 +98,11 @@
   error message, and leftover temporary files are removed later.  Backups are
   now made when a save is replaced, so answering No to `OVERWRITE` no longer
   creates one.
+- **Saves with any file name (`docs/SAVE_FORMAT.md`):** saves, loads and backups
+  now work in folders and under names with letters from any language, and with
+  very long paths.  A backup cut off by a crash or a full disk no longer leaves
+  a damaged `.pla` file.  Links that lead into the original game folder are now
+  refused as well, and so is a `SIMEARTH_BACKUP_DIR` inside it.
 - **Sharper, scalable settings overlay (#40, `docs/OVERLAY.md`):** the F9
   overlay is now drawn at window resolution over the scaled game, with larger
   text, so it stays readable at every window size, in fullscreen and in

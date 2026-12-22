@@ -718,8 +718,9 @@ handles dirty-planet prompts.
   [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes).  Load
   aliases map `INT 21h 3Dh` read opens to the chosen file.  All unrelated
   guest paths keep the existing cwd-only write/delete policy and game-dir
-  protection; a host-chosen path inside the original game directory is
-  refused (`[DIALOG] refusing to use original game directory`) and falls back
+  protection; a host-chosen path inside the original game directory, also
+  through a link, is refused
+  (`[DIALOG] refusing to use original game directory`) and falls back
   to the guest picker.
 - **Cancel/errors:** Cancel returns cleanly with no file touched; a chosen
   missing load file or unwritable save destination follows the guest error
@@ -805,12 +806,13 @@ is covered by the manual checklist in [CRASH.md](CRASH.md).
 
 ## Tests and limitations
 
-`tools/file_dialog_test.py` covers 13 headless cases using the fake provider:
+`tools/file_dialog_test.py` covers 14 headless cases using the fake provider:
 Save Planet to a chosen path outside cwd, Save As to a chosen path, Load
 Planet from a chosen path, Save/Load Cancel, overwrite with backup,
 `SIMEARTH_SAVE_BACKUPS=0`, `SIMEARTH_BACKUP_DIR` override, invalid save
 destination, missing load file, guest-picker fallback (`guest` token),
-game-directory refusal and game-directory isolation.  Native dialog
+game-directory refusal, also through a link, and game-directory isolation.
+Native dialog
 appearance/behavior on real desktops remains manual-only (checklist above);
 the headless test does not open any visible dialog.
 
