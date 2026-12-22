@@ -1,80 +1,36 @@
 name: linux-window-proof
-# Temporary: shows whether the published v0.6.0 Linux package can open a window
-# and play sound.  Game-free.  Removed before the pull request.
+# Temporary: tries the package on many distributions.  Removed before the PR.
 on:
   push:
     branches: [agent/linux-player-window]
 permissions:
   contents: read
 jobs:
-  proof:
+  distros:
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    env:
-      SHA: da037f9c1eaccc29c63d6e971bbd186c0992eec29fa481145afcbd1ff5f69daa
-      URL: https://github.com/nicholasgower/Lovelock/releases/download/v0.6.0/Lovelock-v0.6.0-Linux-x64.tar.gz
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xvfb x11-utils x11-apps pulseaudio pulseaudio-utils imagemagick libsdl2-dev
-      - name: Download and verify the published package
-        run: |
-          mkdir -p /tmp/rel && cd /tmp/rel
-          curl -fsSL --retry 3 -O "$URL"
-          curl -fsSL --retry 3 -O "$URL.sha256"
-          sha256sum -c ./*.sha256
-          echo "$SHA  Lovelock-v0.6.0-Linux-x64.tar.gz" | sha256sum -c -
-          tar xzf ./*.tar.gz
-          file Lovelock-v0.6.0-Linux-x64/Lovelock
-      - name: Display and sound server
-        run: |
-          Xvfb :99 -screen 0 1600x1000x24 >/tmp/xvfb.log 2>&1 &
-          pulseaudio --start --exit-idle-time=-1 --load="module-null-sink sink_name=probe" || true
-          sleep 3
-          pactl set-default-sink probe
-          pactl info | grep -i 'default sink'
-          DISPLAY=:99 xdpyinfo | head -5
-          ls -l /usr/lib/x86_64-linux-gnu/libpulse.so* /usr/lib/x86_64-linux-gnu/libX11.so*
-      - name: Build the probe three ways
-        run: |
-          P=/tmp/rel/Lovelock-v0.6.0-Linux-x64/payload
-          mkdir -p /tmp/p && cd /tmp/p
-          "$P/zig/zig" cc -target x86_64-linux-musl -std=gnu11 -O1 -s -w -I "$P/sdl/include" \
-            "$GITHUB_WORKSPACE/tools/linux_sdl_probe.c" "$P/sdl/lib/libSDL2.a" -ldl -lm -lpthread -o probe-release
-          gcc -O1 $(pkg-config --cflags sdl2) "$GITHUB_WORKSPACE/tools/linux_sdl_probe.c" $(pkg-config --libs sdl2) -o probe-control
-          file probe-release probe-control
-      - name: "Probe: control (gcc, system SDL2)"
-        run: cd /tmp/p && DISPLAY=:99 ./probe-control
-      - name: "Probe: linked like the player build"
-        run: cd /tmp/p && set +e; DISPLAY=:99 ./probe-release; echo "exit $?"
-      - name: Library names the released SDL asks for
-        run: |
-          P=/tmp/rel/Lovelock-v0.6.0-Linux-x64/payload
-          strings -a /tmp/p/probe-release | grep -E '^lib(X|pulse).*\.so' | sort -u
-      - name: Published setup GUI under Xvfb
-        run: |
+        with: {persist-credentials: false}
+      - uses: actions/checkout@v4
+        with: {repository: sp00nznet/pcrecomp, path: pcrecomp, persist-credentials: false}
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - run: |
+          export PCRECOMP_HOME=$PWD/pcrecomp
+          python3 scripts/package_builder.py --platform linux
+          mkdir /tmp/unpacked; tar xzf out/release/*-Linux-x64.tar.gz -C /tmp/unpacked --strip-components=1
+          ls -l out/release; du -sb /tmp/unpacked /tmp/unpacked/payload/*
+      - run: |
           set +e
-          unset SDL_VIDEODRIVER SDL_AUDIODRIVER
-          export HOME=/tmp/home DISPLAY=:99; mkdir -p $HOME
-          cd /tmp/rel/Lovelock-v0.6.0-Linux-x64
-          for args in "--gui" ""; do
-            echo "== Lovelock $args"
-            setsid ./Lovelock $args </dev/null >/tmp/gui.log 2>&1 &
-            pid=$!; sleep 4
-            if kill -0 $pid 2>/dev/null; then echo "still running"; else wait $pid; echo "exited with $?"; fi
-            echo "-- output"; cat /tmp/gui.log
-            echo "-- windows"; xwininfo -root -tree | grep -i lovelock || echo "no Lovelock window"
-            kill $pid 2>/dev/null
-          done
-      - name: Control setup GUI (gcc, system SDL2)
-        run: |
-          export HOME=/tmp/home DISPLAY=:99
-          S="$GITHUB_WORKSPACE/src/setup"
-          gcc -std=c11 -O2 -w -DLOVELOCK_GUI_SDL $(pkg-config --cflags sdl2) "$S/lovelock_setup.c" "$S/builder_gui.c" "$S/builder_gui_sdl.c" $(pkg-config --libs sdl2) -lpthread -lm -o /tmp/p/gui-control
-          /tmp/p/gui-control --gui </dev/null >/tmp/gui2.log 2>&1 & sleep 4
-          cat /tmp/gui2.log
-          xwininfo -root -tree | grep -i lovelock
+          t() { img=$1; shift; echo "::group::$img"; docker run --rm -v /tmp/unpacked:/pkg:ro -v "$PWD/tools:/tools:ro" "$img" sh -c "( $* ) >/tmp/i.log 2>&1 || tail -20 /tmp/i.log; ldd --version 2>&1 | head -1; python3 /tools/linux_package_test.py --stage /pkg --work /tmp/work"; r=$?; echo "::endgroup::"; echo "RESULT $img exit $r"; }
+          DEB="apt-get update; DEBIAN_FRONTEND=noninteractive apt-get install -y python3 binutils xvfb x11-utils x11-apps pulseaudio pulseaudio-utils"
+          RPM="python3 binutils xorg-x11-server-Xvfb xorg-x11-utils xorg-x11-apps pulseaudio pulseaudio-utils alsa-lib libXcursor libXi libXrandr procps-ng"
+          t centos:7 "sed -i 's/^mirrorlist/#&/;s|^#baseurl=http://mirror.centos.org|baseurl=http://vault.centos.org|' /etc/yum.repos.d/*.repo; yum install -y $RPM"
+          t debian:12 "$DEB"
+          t debian:13 "$DEB"
+          t ubuntu:26.04 "$DEB"
+          t rockylinux:8 "dnf install -y dnf-plugins-core; dnf config-manager --set-enabled powertools; dnf install -y $RPM"
+          t fedora:latest "dnf install -y --allowerasing python3 binutils xorg-x11-server-Xvfb xwininfo xwd pulseaudio pulseaudio-utils alsa-lib libXext"
+          t archlinux:latest "pacman -Syu --noconfirm python binutils xorg-server-xvfb xorg-xwininfo xorg-xwd pulseaudio alsa-lib libxext"
+          t opensuse/tumbleweed "zypper -n in python3 binutils xorg-x11-server-Xvfb xwininfo xwd pulseaudio pulseaudio-utils libasound2 libXext6"
+          exit 0

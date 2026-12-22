@@ -11,9 +11,8 @@ Usage:
   py -3.14 scripts/package_builder.py --prepare-tools-only
   py -3.14 scripts/package_builder.py --version 0.6.0 --out out/release --force
 
-The Linux SDL2 static bundle is expected at
-  work/release_tools/extract/sdl-linux/{include,lib/libSDL2.a}
-built from the pinned SDL2 source; see docs/RELEASE.md.
+Linux archives also need CMake and Ninja: scripts/build_sdl_linux.py builds the
+static SDL2 they link (docs/RELEASE.md).
 """
 from __future__ import annotations
 
@@ -39,6 +38,13 @@ TOOLS = WORK / "release_tools"
 DOWNLOADS = TOOLS / "downloads"
 EXTRACT = TOOLS / "extract"
 STAGE = WORK / "release_builder"
+
+# The Linux programs use the player's glibc, because SDL2 has to dlopen the X11
+# and sound libraries and a static musl program cannot.  The number is the oldest
+# glibc they start on; the bundled Python needs 2.17 as well.  Must match the
+# target in src/setup/lovelock_setup.c.
+LINUX_TARGET = "x86_64-linux-gnu.2.17"
+SDL_MARKER = "BUNDLE_ID"
 
 PINNED = {
     "zig-windows.zip": {
@@ -98,16 +104,16 @@ PY_LINUX_DYNLOAD = frozenset({
 # Everything else in lib/ (other OS/arch libc headers, libc++, sanitizers,
 # docs, package sources, build-web) is omitted.  The target's libc headers
 # and compiler builtin headers are kept whole because Zig's own
-# sub-compilation of the bundled mingw CRT/winpthreads/musl sources includes
+# sub-compilation of the bundled mingw CRT/winpthreads/glibc start files includes
 # additional standard headers not visible in the project sources alone.
 ZIG_KEEP_LIB_DIRS = ("c", "compiler_rt", "include", "std")
 ZIG_KEEP_LIBC_DIRS = {
     "windows": ("mingw",),
-    "linux": ("musl",),
+    "linux": ("glibc",),
 }
 ZIG_KEEP_LIBC_INCLUDE_DIRS = {
     "windows": ("any-windows-any",),
-    "linux": ("any-linux-any", "generic-musl", "x86_64-linux-musl", "x86-linux-any"),
+    "linux": ("any-linux-any", "generic-glibc", "x86-linux-any", "x86-linux-gnu"),
 }
 
 
@@ -119,8 +125,8 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def fetch(name: str) -> Path:
-    info = PINNED[name]
+def fetch(name: str, info: dict[str, str] | None = None) -> Path:
+    info = info or PINNED[name]
     dest = DOWNLOADS / name
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     if not dest.is_file() or sha256_file(dest) != info["sha256"]:
@@ -199,28 +205,40 @@ def extract_linux_tar(src: Path, dest: Path) -> None:
                     shutil.copyfile(fallback, out)
 
 
-def ensure_tools() -> dict[str, Path]:
-    paths = {name: fetch(name) for name in PINNED}
-    EXTRACT.mkdir(parents=True, exist_ok=True)
-    zwin = EXTRACT / "zig-windows"
-    zlinux = EXTRACT / "zig-linux"
-    pywin = EXTRACT / "python-windows"
-    pylinux = EXTRACT / "python-linux"
-    if not zwin.is_dir():
-        extract_zip(paths["zig-windows.zip"], zwin)
-    if not pywin.is_dir():
-        extract_linux_tar(paths["python-windows.tar.gz"], pywin)
-    if not zlinux.is_dir():
-        extract_linux_tar(paths["zig-linux.tar.xz"], zlinux)
-    if not pylinux.is_dir():
-        extract_linux_tar(paths["python-linux.tar.gz"], pylinux)
-    return {
-        "zig_win": next(zwin.glob("zig-*/zig.exe")),
-        "zig_linux": next(zlinux.glob("zig-*/zig")),
-        "py_win": pywin / "python",
-        "py_linux": pylinux / "python",
-        "sdl2_src": paths["SDL2-2.32.10.tar.gz"],
+def ensure_tools(only: tuple[str, ...] = ()) -> dict[str, Path]:
+    """Download and unpack the pinned tools; `only` limits it by name prefix."""
+    unpacked = {
+        "zig_win": ("zig-windows.zip", "zig-windows", "zig-*/zig.exe"),
+        "zig_linux": ("zig-linux.tar.xz", "zig-linux", "zig-*/zig"),
+        "py_win": ("python-windows.tar.gz", "python-windows", "python"),
+        "py_linux": ("python-linux.tar.gz", "python-linux", "python"),
     }
+    EXTRACT.mkdir(parents=True, exist_ok=True)
+    tools = {}
+    for key, (archive, folder, inside) in unpacked.items():
+        if only and not key.startswith(only):
+            continue
+        src, dest = fetch(archive), EXTRACT / folder
+        if not dest.is_dir():
+            (extract_zip if archive.endswith(".zip") else extract_linux_tar)(src, dest)
+        tools[key] = next(dest.glob(inside))
+    if "zig_linux" in tools and os.name != "nt":
+        tools["zig_linux"].chmod(0o755)
+    if not only:
+        tools["sdl2_src"] = fetch("SDL2-2.32.10.tar.gz")
+        fetch("appimagetool-1.9.1-x86_64.AppImage")
+    return tools
+
+
+def host_zig(tools: dict[str, Path]) -> Path:
+    """The Zig that runs on this machine; it builds for every target."""
+    return tools["zig_win" if os.name == "nt" else "zig_linux"]
+
+
+def sdl_bundle() -> Path:
+    """The Linux SDL2, built if it is missing or from other inputs."""
+    import build_sdl_linux
+    return build_sdl_linux.build()
 
 
 def read_version() -> str:
@@ -420,6 +438,8 @@ def payload_build_id(version: str, platform: str) -> str:
         h.update(rel.as_posix().encode())
         h.update(p.read_bytes())
     h.update(b"zig=0.15.1;python=3.12.16;SDL2=2.32.10;pcrecomp")
+    if platform == "linux":
+        h.update((sdl_bundle() / SDL_MARKER).read_bytes())
     return h.hexdigest()[:24]
 
 
@@ -441,7 +461,7 @@ def build_icon_object(tools: dict[str, Path], output: Path) -> None:
     release carries the object and lovelock_setup.c only links it."""
     output.parent.mkdir(parents=True, exist_ok=True)
     recomp = ROOT / "src" / "recomp"
-    run([tools["zig_win"], "rc", "/:auto-includes", "none", "/:output-format", "coff",
+    run([host_zig(tools), "rc", "/:auto-includes", "none", "/:output-format", "coff",
          "/:target", "x86_64", "/i", recomp, "/fo", output, "--",
          recomp / "host" / "lovelock.rc"])
 
@@ -454,12 +474,7 @@ def stage_common(stage: Path, version: str, platform: str, tools: dict[str, Path
         build_icon_object(tools, payload / ICON_OBJECT)
     copy_pruned_python(tools, platform, payload / "python")
     if platform == "linux":
-        sdl = TOOLS / "sdl-linux"
-        if not (sdl / "lib" / "libSDL2.a").is_file() or not (sdl / "include" / "SDL.h").is_file():
-            raise SystemExit(
-                "missing Linux SDL2 static bundle at work/release_tools/sdl-linux; "
-                "see docs/RELEASE.md for how to build it from pinned SDL2 2.32.10 sources")
-        shutil.copytree(sdl, payload / "sdl", dirs_exist_ok=True)
+        shutil.copytree(sdl_bundle(), payload / "sdl", dirs_exist_ok=True)
     copy_pruned_zig(tools, platform, payload / "zig")
     write_licenses(payload, tools)
     (payload / "BUILD_ID").write_text(payload_build_id(version, platform) + "\n", encoding="utf-8")
@@ -477,7 +492,7 @@ SHARED_SETUP_SOURCES = (
 def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, Path]) -> None:
     if platform == "windows":
         platform_source = "src/setup/builder_gui_win32.c"
-        cmd = [tools["zig_win"], "cc", "-target", "x86_64-windows-gnu", "-O2", "-s", "-std=c11",
+        cmd = [host_zig(tools), "cc", "-target", "x86_64-windows-gnu", "-O2", "-s", "-std=c11",
                "-Wl,--subsystem,windows",
                f'-DLOVELOCK_VERSION="{version}"',
                *[ROOT / name for name in SHARED_SETUP_SOURCES],
@@ -486,13 +501,9 @@ def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, 
                "-luser32", "-lgdi32", "-lshell32", "-lole32",
                "-o", output]
     else:
-        sdl = TOOLS / "sdl-linux"
-        if not (sdl / "lib" / "libSDL2.a").is_file() or not (sdl / "include" / "SDL.h").is_file():
-            raise SystemExit(
-                "missing Linux SDL2 static bundle at work/release_tools/sdl-linux; "
-                "see docs/RELEASE.md for how to build it from pinned SDL2 2.32.10 sources")
+        sdl = sdl_bundle()
         platform_source = "src/setup/builder_gui_sdl.c"
-        cmd = [tools["zig_win"], "cc", "-target", "x86_64-linux-musl", "-O2", "-s", "-std=c11",
+        cmd = [host_zig(tools), "cc", "-target", LINUX_TARGET, "-O2", "-s", "-std=c11",
                f'-DLOVELOCK_VERSION="{version}"', "-DLOVELOCK_GUI_SDL",
                "-I", sdl / "include",
                *[ROOT / name for name in SHARED_SETUP_SOURCES],
@@ -524,6 +535,9 @@ def stage_linux(version: str, tools: dict[str, Path]) -> Path:
     stage.mkdir(parents=True)
     stage_common(stage, version, "linux", tools)
     build_bootstrap(version, "linux", stage / "Lovelock", tools)
+    if os.name != "nt":
+        for p, rel in iter_stage_files(stage):
+            p.chmod(0o755 if linux_executable(rel) else 0o644)
     shutil.copy2(ROOT / "recomplauncher.json", stage / "recomplauncher.json")
     return stage
 

@@ -1732,7 +1732,7 @@ void audio_init(void)
     audio_load_env();
     if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
-        trace_log("[AUDIO] SDL_InitSubSystem(audio) failed: %s\n", SDL_GetError());
+        fprintf(stderr, "warning: playing without sound: %s\n", SDL_GetError());
         return;
     }
     SDL_AudioSpec want, have;
@@ -1745,7 +1745,7 @@ void audio_init(void)
     want.callback = audio_sdl_callback;
     g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
     if (g_dev == 0) {
-        trace_log("[AUDIO] SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
+        fprintf(stderr, "warning: playing without sound: %s\n", SDL_GetError());
         SDL_QuitSubSystem(SDL_INIT_AUDIO);
         return;
     }

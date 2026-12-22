@@ -53,6 +53,7 @@
 #include <SDL.h>
 #include <SDL_syswm.h>
 #include "recomp/host/app_icon.h"
+#include "recomp/platform/sdl_video_start.h"
 #endif
 #ifdef __WIIU__
 #include <whb/sdcard.h>
@@ -502,6 +503,7 @@ static void guest_run_body(void *arg)
 
 static CPU *g_cpu;
 static volatile int g_done;
+static int g_ui_failed;            /* no window although one was wanted */
 static int g_watchdog_secs = 0;   /* 0 = run until window close (unless env set) */
 static unsigned long g_wall_start;
 static int g_snap_ms;
@@ -2853,6 +2855,13 @@ static void sdl_set_window_icon(void)
 #endif
 }
 
+static void sdl_no_window(const char *what)
+{
+    fprintf(stderr, "error: cannot open the Lovelock window (%s): %s\n%s\n",
+            what, SDL_GetError(), SDL_VIDEO_HELP);
+    g_ui_failed = 1;
+}
+
 void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
@@ -2871,8 +2880,8 @@ void platform_ui_init(void)
     SDL_JoystickEventState(SDL_ENABLE);
     SDL_GameControllerEventState(SDL_ENABLE);
 #else
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        fprintf(stderr, "[SDL] init failed: %s\n", SDL_GetError());
+    if (sdl_video_start() != 0) {
+        sdl_no_window("video");
         return;
     }
 #endif
@@ -2889,7 +2898,7 @@ void platform_ui_init(void)
                                  SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                                  cw, ch, win_flags);
     if (!g_sdl_win) {
-        fprintf(stderr, "[SDL] window failed: %s\n", SDL_GetError());
+        sdl_no_window("window");
         SDL_Quit();
         return;
     }
@@ -2897,7 +2906,7 @@ void platform_ui_init(void)
     g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
     if (!g_sdl_ren) {
-        fprintf(stderr, "[SDL] renderer failed: %s\n", SDL_GetError());
+        sdl_no_window("renderer");
         SDL_DestroyWindow(g_sdl_win); g_sdl_win = NULL;
         SDL_Quit();
         return;
@@ -5044,6 +5053,12 @@ int main(int argc, char **argv)
         return 1;
     }
     platform_ui_init();
+    if (g_ui_failed) {
+        /* Running on would play a game nobody can see or close. */
+        crash_report_shutdown();
+        host_log_line("Lovelock %s could not open a window\n", SIMEARTH_VERSION);
+        return 1;
+    }
     audio_init();
     enhancements_dispatch_audio_init(&cpu);
 

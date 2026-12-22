@@ -1248,7 +1248,9 @@ static int prepare(const Options *o, const char *install_dir)
     zargv[za++] = "x86_64-windows-gnu";
 #else
     zargv[za++] = "-target";
-    zargv[za++] = "x86_64-linux-musl";
+    /* Not musl: SDL2 opens the X11 and sound libraries with dlopen, which a
+     * static musl program cannot do.  Same as LINUX_TARGET in package_builder.py. */
+    zargv[za++] = "x86_64-linux-gnu.2.17";
 #endif
     zargv[za++] = "-std=gnu11";
     zargv[za++] = "-O1";
