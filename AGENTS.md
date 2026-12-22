@@ -106,7 +106,7 @@ Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
 headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 35 scenarios
+`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  All 36 scenarios
 pass in ~100 s with 8 workers on this 16-core/24-thread host (337 s sequential
 for the original 15); `--only name1,name2 --verbose` runs a subset.
 
@@ -159,7 +159,7 @@ with a clear message when `--exe`/`--skip-lift` has no generated metadata),
 runs `tools/check_docs.py`, builds Release, audits, smoke-tests, and optionally
 runs full headless tests (save-format selftest, lift tables, video/runtime
 selftests, enhancements, host options headless, save backup, audio, mode,
-error/config, 35-scenario playtest, 5-scenario headless conformance `--check`
+error/config, 36-scenario playtest, 5-scenario headless conformance `--check`
 with the 98% scanline-aligned static-chrome gate), optional desktop tests
 (real-window smokes) and packaging; logs go to `work/release/logs/`.  `package_release.ps1`
 creates a source-only zip + `.sha256` + manifest in `out/release` from a
@@ -331,6 +331,13 @@ the official release is on `nicholasgower/Lovelock`.
   input is layout-aware (physical scan + Unicode->CP437 text, deferred Alt)
   with optional `--keymap`/`SIMEARTH_KEYMAP`/prefs host key remapping.  Default
   behavior remains the authentic 2x/1x windowed path.
+- **Live window dragging (`docs/QOL.md`):** `window_drag_guest_enter()` in
+  `runtime16.c` keeps the guest's modal drag loop `fn_1D564` and `fn_1BE62`
+  commit but replaces the XOR outline draw `fn_1C858` with the captured window
+  image composited over a guest-repainted backdrop (`video_read_indices`/
+  `video_write_index`, all video modes).  Resizing keeps the outline;
+  `SIMEARTH_WINDOW_DRAG=outline` restores the original.  `fn_1BE62` moves
+  anchor at left/top: pass the unchanged right/bottom.
 - **In-game settings overlay / hard restart (issue #4, `docs/OVERLAY.md`):**
   host-owned `src/recomp/host_ui.c/.h` draws a dependency-free overlay using
   embedded BIOS 8x8 glyphs over the presented RGB frame (guest framebuffer/
@@ -380,7 +387,7 @@ the official release is on `nicholasgower/Lovelock`.
   optional `SIMEARTH_ENHANCE_GUEST` id/lifted-name list) and `mute-focus`
   (host master mute on focus loss, restores prior user mute on gain).
   Covered by `tools/runtime_selftest.c` additions (117 layer checks; suite
-  total is now 841 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
+  total is now 874 checks), `tools/enhancements_test.py` (17 cases), and real-window checks in
   `tools/host_options_test.py --window` (mute-focus real focus-switch
   saved=0/1 restore, guest-trace boot/Enter/summary); default and enabled
   smoke pass on both builds.
@@ -426,20 +433,20 @@ the official release is on `nicholasgower/Lovelock`.
   `tools/crash_report_test.py` cover synthetic host faults (segv/abort/fpe/ill),
   recursion guard, R6000/R6001/guest-exit/fatal-validation reports and exit
   behavior headlessly; injected `CrashReportHooks` in `runtime_selftest.c`
-  cover report formatting and Copy/Open GitHub callbacks (suite 841 checks).
+  cover report formatting and Copy/Open GitHub callbacks (suite 874 checks).
   Visible-window/clipboard/browser behavior has a manual checklist in
   `docs/CRASH.md` (not agent-run).
 - Verification today: smoke passes 0 misses; audio_test 19 live + 88 offline
-  checks pass; playtest 35/35 scenarios pass ~100-116 s with 8 workers (new-game,
+  checks pass; playtest 36/36 scenarios pass ~100-116 s with 8 workers (new-game,
   save/load, deeper windows/graphs/options/speed/palettes/write-errors/long-run,
   uncapped 5-billion-year stack-overflow regression, map paint, Air Sample,
-  host mouse-wheel Help scrolling, keyboard/INT09 async, clean quit);
+  host mouse-wheel Help scrolling, live window dragging, keyboard/INT09 async, clean quit);
   conformance all 5
   scenarios have `issues=none`, pass the 98% scanline-aligned `--check`
   static-chrome gate (aligned 99.85-99.95%, raw exact 97.59-98.33%) and the
   Mars save differential/determinism checks (whole-frame exact ~71.4-97.9%
   because no-game map is randomized) via headless dosbox-automation 0.85.1;
-  video_selftest 176 checks; runtime_selftest 841 checks (DOS files/vectors/INT
+  video_selftest 204 checks; runtime_selftest 874 checks (DOS files/vectors/INT
   handlers/mouse/video routing/timer/PIT + generated symbol
   metadata/copy-protection + keymap + SMC + tail-jump trampoline, dynamic
   stack INT thunks + Help mouse-wheel scrolling + opt-in enhancement layer

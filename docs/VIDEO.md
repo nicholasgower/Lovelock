@@ -177,12 +177,13 @@ py -3.14 tools\mode_window_smoke.py --exe build\sdl\Lovelock.exe
     mode-13h driver helpers).
 - `py -3.14 tools\smoke_test.py`: `exit=3`, `timeout.bmp 640x350 colours=13
   nonblack_samples~5398`, `SMOKE OK` — existing mode E path unchanged.
-- `py -3.14 tools\run_video_selftest.py`: `video_selftest: ok, 176 checks` —
+- `py -3.14 tools\run_video_selftest.py`: `video_selftest: ok, 204 checks` —
   covers planar mode 10h register operations (map mask, set/reset, write modes
   0/1/2, latches, rotate, bit mask, logic op, CRTC offset, attribute palette,
   DAC read/write), planar 0Dh/0Eh/0Fh/11h/12h geometry/pixels, VGA mode 13h
   linear memory/palette, Tandy mode 09h bank/nibble layout, Hercules ports and
-  720x348 bank layout, and CGA modes 04h/06h bank layout/palette selection.
+  720x348 bank layout, CGA modes 04h/06h bank layout/palette selection,
+  and `video_read_indices`/`video_write_index` round trips in seven modes.
 - `py -3.14 tools\mode_test.py` (default, original resources):
 
   ```

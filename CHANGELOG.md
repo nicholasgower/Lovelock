@@ -4,6 +4,15 @@
 
 ### Added
 
+- **Live window dragging (`docs/QOL.md`):** dragging an in-game window by its
+  title bar now moves the whole rendered window with the pointer, and
+  repaints what it uncovers, instead of XORing an outline.  The guest's own
+  drag loop still decides snapping, limits and the final position, so the
+  dropped layout is the same as before.  Resizing keeps the outline.
+  `SIMEARTH_WINDOW_DRAG=outline` restores the original behavior.  Added the
+  `window_drag` playtest scenario, runtime selftest coverage (suite now 874
+  checks) and per-mode framebuffer index read/write checks in the video
+  selftest (now 204 checks).
 - **Graphical builder menu (`docs/BUILDER.md`):** opening the shipped
   `Lovelock` bootstrap outside a terminal with no arguments now opens a
   640x400 pixel-style builder window instead of only printing CLI help.
@@ -75,7 +84,7 @@ new crash-debugging helpers.
   windows, covered/hidden Help, or while the F9 settings overlay is open.
   Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
   scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
-  now 841 checks).
+  now 874 checks).
 
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
@@ -119,7 +128,7 @@ new crash-debugging helpers.
   skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
   reported `R6000` stack overflow / `R6001` null pointer assignment with
   cascading garbage dispatch misses.  Promoted `5 2C8A0` in
-  `analysis/lift_misses.txt`; `tools/playtest.py` now has 35 parallel scenarios
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 36 parallel scenarios
   with a `globe_scroll` regression covering the rapid-drag path.
 
 ### Changed
