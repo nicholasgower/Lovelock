@@ -149,8 +149,20 @@ if ($needLift) {
 }
 
 # ---------------------------------------------------------------------------
-# 3. Stage user-supplied game content (work/ is gitignored)
+# 3. Generate artwork + stage user-supplied game content (work/ is gitignored)
 # ---------------------------------------------------------------------------
+$assetDir = Join-Path $root "work\wiiu\assets"
+$assetM = Convert-ToMsysPath $assetDir
+if ($RpxOnly) {
+    $assetM = ""
+} else {
+    Write-Step "Generating WUHB artwork in work\wiiu\assets"
+    $artScript = Join-Path $root "tools\make_wiiu_art.py"
+    if ($py) { & $py.Source -3.14 $artScript --out $assetDir }
+    else { & python $artScript --out $assetDir }
+    if ($LASTEXITCODE -ne 0) { throw "Wii U artwork generation failed." }
+}
+
 $contentM = $null
 if (-not $RpxOnly) {
     Write-Step "Staging user-supplied SimEarth files into $ContentDir"
@@ -197,6 +209,7 @@ $jobsVal = if ($Jobs -gt 0) { "$Jobs" } else { "" }
 $rpxOnlyFlag = if ($RpxOnly) { "1" } else { "0" }
 $bashCmd = "export SIMEARTH_WIIU_RPX_ONLY='$rpxOnlyFlag'; export JOBS='$jobsVal';"
 if ($contentM) { $bashCmd += " export SIMEARTH_WIIU_CONTENT='$contentM';" }
+if ($assetM) { $bashCmd += " export SIMEARTH_WIIU_ASSET_DIR='$assetM';" }
 $bashCmd += " '$shM' '$buildM'"
 $buildLog = Join-Path $root "work\wiiu\build.log"
 & (Join-Path $msys "usr\bin\bash.exe") -lc $bashCmd 2>&1 | Tee-Object -FilePath $buildLog

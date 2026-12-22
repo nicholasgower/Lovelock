@@ -97,7 +97,21 @@ if(WIIU)
     set(SIMEARTH_WIIU_CONTENT "" CACHE PATH
         "Staged content directory (SimEarth game files) embedded into Lovelock.wuhb")
     if(SIMEARTH_WIIU_CONTENT AND EXISTS "${SIMEARTH_WIIU_CONTENT}")
-        set(_wiiu_assets "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/wiiu")
+        set(SIMEARTH_WIIU_ASSET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/work/wiiu/assets"
+            CACHE PATH "Generated Wii U WUHB icon/TV/DRC PNG directory")
+        set(_wiiu_asset_args)
+        if(EXISTS "${SIMEARTH_WIIU_ASSET_DIR}/icon.png")
+            list(APPEND _wiiu_asset_args ICON "${SIMEARTH_WIIU_ASSET_DIR}/icon.png")
+        endif()
+        if(EXISTS "${SIMEARTH_WIIU_ASSET_DIR}/tv.png")
+            list(APPEND _wiiu_asset_args TVSPLASH "${SIMEARTH_WIIU_ASSET_DIR}/tv.png")
+        endif()
+        if(EXISTS "${SIMEARTH_WIIU_ASSET_DIR}/drc.png")
+            list(APPEND _wiiu_asset_args DRCSPLASH "${SIMEARTH_WIIU_ASSET_DIR}/drc.png")
+        endif()
+        if(NOT _wiiu_asset_args)
+            message(STATUS "Lovelock: WUHB icon/splash assets not found in ${SIMEARTH_WIIU_ASSET_DIR}; run tools/make_wiiu_art.py")
+        endif()
         wut_create_wuhb(Lovelock_wuhb
             TARGET Lovelock
             OUTPUT "${CMAKE_BINARY_DIR}/Lovelock.wuhb"
@@ -105,9 +119,7 @@ if(WIIU)
             NAME "Lovelock"
             SHORTNAME "Lovelock"
             AUTHOR "Lovelock contributors"
-            ICON "${_wiiu_assets}/icon.png"
-            TVSPLASH "${_wiiu_assets}/tv.png"
-            DRCSPLASH "${_wiiu_assets}/drc.png"
+            ${_wiiu_asset_args}
         )
     else()
         message(STATUS "Lovelock: SIMEARTH_WIIU_CONTENT unset/missing; building Lovelock.rpx only")

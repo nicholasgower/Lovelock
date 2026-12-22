@@ -95,11 +95,14 @@ SIMEARTH_WIIU_RPX_ONLY=1 scripts/build_wiiu.sh
 The MSYS2 shell script sets `DEVKITPRO`/`DEVKITPPC` and PATH itself and
 plain `cmake` can also be used directly with the devkitPro toolchain
 (`$DEVKITPRO/portlibs/wiiu/bin/powerpc-eabi-cmake -S . -B build/wiiu -G Ninja
--DCMAKE_BUILD_TYPE=Release -DSIMEARTH_WIIU_CONTENT=<dir>`).  CMake target
-`Lovelock` is built as an RPX automatically; the optional `Lovelock_wuhb`
-target is only created when `SIMEARTH_WIIU_CONTENT` points at an existing
-staged content directory.  The WUHB includes `src/platform/wiiu/{icon,tv,drc}.png`
-(project-generated art, not game assets).
+-DCMAKE_BUILD_TYPE=Release -DSIMEARTH_WIIU_CONTENT=<dir>
+-DSIMEARTH_WIIU_ASSET_DIR=<assets>`).  CMake target `Lovelock` is built as an
+RPX automatically; the optional `Lovelock_wuhb` target is only created when
+`SIMEARTH_WIIU_CONTENT` points at an existing staged content directory.
+WUHB icon/TV/DRC artwork is generated deterministically by
+`tools/make_wiiu_art.py` into `work/wiiu/assets/` (project-generated art, not
+game assets; never committed as binaries).  The WUHB still builds without
+them if no host Python is available, just without custom splash images.
 
 ### Validation without an emulator
 

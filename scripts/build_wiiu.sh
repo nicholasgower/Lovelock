@@ -27,6 +27,23 @@ fi
 BUILD_DIR="${1:-${WIIU_BUILD_DIR:-$ROOT/build/wiiu}}"
 CMAKE_ARGS=(-S "$ROOT" -B "$BUILD_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release)
 
+# Generate deterministic icon/TV/DRC art when absent (optional; the WUHB
+# still builds without splash images if no host Python is available).
+ASSET_DIR="${SIMEARTH_WIIU_ASSET_DIR:-$ROOT/work/wiiu/assets}"
+if [ ! -f "$ASSET_DIR/tv.png" ] || [ ! -f "$ASSET_DIR/icon.png" ] || [ ! -f "$ASSET_DIR/drc.png" ]; then
+    for pyc in python3 python py; do
+        if command -v "$pyc" >/dev/null 2>&1; then
+            if [ "$pyc" = "py" ]; then
+                "$pyc" -3 "$ROOT/tools/make_wiiu_art.py" --out "$ASSET_DIR" >/dev/null || true
+            else
+                "$pyc" "$ROOT/tools/make_wiiu_art.py" --out "$ASSET_DIR" >/dev/null || true
+            fi
+            break
+        fi
+    done
+fi
+CMAKE_ARGS+=("-DSIMEARTH_WIIU_ASSET_DIR=$ASSET_DIR")
+
 if [ "${SIMEARTH_WIIU_RPX_ONLY:-0}" != "1" ]; then
     CONTENT="${SIMEARTH_WIIU_CONTENT:-$ROOT/work/wiiu/content}"
     if [ -d "$CONTENT" ]; then
