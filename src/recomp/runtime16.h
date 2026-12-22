@@ -46,6 +46,17 @@ void dispatch_near(CPU *cpu, unsigned seg, unsigned off);
 void dispatch_far(CPU *cpu, unsigned seg, unsigned off);
 void recomp_dump_misses(const char *path);
 void recomp_debug_recent(const char *tag);
+const char *runtime_current_fn(void);
+#define RECOMP_FN_STACK_MAX 4096
+extern const char *g_recomp_fn_stack[RECOMP_FN_STACK_MAX];
+extern int g_recomp_fn_depth;
+extern int g_recomp_track_fn;
+
+/* video.c: scale an 80-byte-row count/offset to the live planar row stride. */
+uint16_t recomp_row_bytes(uint16_t n);
+/* runtime16.c: plane offset of scanline index2/2, from the guest's line table
+ * or computed for rows beyond it. */
+uint16_t recomp_row_start(CPU *cpu, uint16_t seg, uint16_t index2);
 
 /* Tail-jump trampoline: lifted guest jmps set a pending target and return so
  * the surrounding call site can run it in a loop instead of growing the host
@@ -74,6 +85,8 @@ void recomp_smc_exec8(CPU *cpu, uint16_t seg, uint16_t off);
 int  video_init(void);
 void video_shutdown(void);
 void video_set_mode(uint8_t mode);
+void video_set_custom_size(int w, int h, int stride);
+void video_clear_workspace(void);
 uint8_t video_get_mode(void);
 uint8_t video_port_in8(CPU *cpu, uint16_t port);
 void video_port_out8(CPU *cpu, uint16_t port, uint8_t val);
@@ -82,6 +95,10 @@ void video_flush(CPU *cpu);
 void video_snapshot(CPU *cpu, const char *path);
 void video_render_rgb(CPU *cpu, uint8_t *rgb);
 void video_get_size(int *w, int *h);
+void video_get_native_size(int *w, int *h);
+void runtime_set_virtual_resolution(int w, int h);
+void runtime_get_virtual_resolution(int *w, int *h);
+void runtime_apply_virtual_resolution(CPU *cpu);
 void video_read_indices(CPU *cpu, uint8_t *out);
 void video_write_index(CPU *cpu, int x, int y, uint8_t v);
 /* Nonzero while a live window drag is repainting: the host keeps showing the

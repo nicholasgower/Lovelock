@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 183 (116 resident + 67 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog functions | 194 (125 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
 | Catalog data entries | 98 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 36 | `tools/playtest.py` |
+| Playtest scenarios | 39 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -144,6 +144,14 @@ link here from other documents.
   `lcegaIA`/`monoIA`/`tdygaIA`, T/2 abort at the font loader, mono/Hercules stay
   blank with known missing-resource warnings.  Details and non-authentic
   fallback limits in `docs/VIDEO.md`.
+- **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):** resizing
+  the interactive window keeps the DOS-scale UI/header-button size and expands
+  the guest virtual EGA canvas instead of zooming, stretching the cyan header
+  across the full top width and adding gray workspace right/bottom; live
+  resizes migrate framebuffer/cache and fall back to higher physical scale at
+  EGA limits.  Headless default remains 640x350; covered by the `virtual_*`
+  playtests and both C selftests.  Real interactive resize/fullscreen has not
+  been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 53/53
   headless + 58/58 `--window` on both builds; `tools/host_ui_test.py`
   343 game-free C checks + 12 headless boot cases per build for the F9 settings

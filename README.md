@@ -49,7 +49,12 @@ Load Planet and clean DOS exit.  The host opens a live window sized to the
 active display mode's native resolution (2x integer scale, e.g. 1280x700 for
 EGA mode 10h) using SDL2 when available or a Win32 GDI window on MSVC builds,
 unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain
-for automated tests.  Host-only QOL options add `--scale auto|1|2|3|fit`,
+for automated tests.  Resizing that window larger keeps the DOS-sized header
+buttons/menus and instead expands SimEarth's virtual EGA canvas so the gray
+desktop workspace grows and the cyan header stretches across the full top
+width (with EGA-plane limits falling back to a higher physical scale); live
+resizes migrate the existing framebuffer and font/UI cache.  Host-only QOL
+options add `--scale auto|1|2|3|fit`,
 `--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen toggling, F12 host BMP
 screenshots under `work/`, focus-loss input release, layout-aware
 Win32/SDL2 keyboard text + physical scan translation, optional host key
@@ -304,6 +309,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
+| `SIMEARTH_VIRTUAL_RES` | test override forcing the guest virtual UI canvas `WxH` on video mode set (modes 10h/12h; headless default stays native 640x350) |
+| `SIMEARTH_VIRTUAL_SCRIPT` | test-only timed virtual-canvas resizes `ms:WxH;...` applied at guest poll points (headless stand-in for live window resizing) |
 | `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `Lovelock/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |

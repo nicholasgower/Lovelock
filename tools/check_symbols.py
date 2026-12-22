@@ -162,7 +162,12 @@ def parse_dispatch(gen_dir: Path) -> dict:
             stext,
         ):
             hex_cs = fm.group(2) or fm.group(3)
-            function_cs[fm.group(1)] = int(hex_cs, 16)
+            name = fm.group(1)
+            # lift_simearth wraps public entries around a static *_impl body;
+            # accept both the wrapped and legacy direct-body forms.
+            if name.endswith("_impl") and name[:-5] in protos:
+                name = name[:-5]
+            function_cs[name] = int(hex_cs, 16)
     return {
         "resident": resident,
         "overlay": overlay,

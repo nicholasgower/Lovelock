@@ -18,6 +18,7 @@ static int g_checks;
 
 int trace_enabled(void) { return 0; }
 void trace_log(const char *fmt, ...) { (void)fmt; }
+const char *runtime_current_fn(void) { return ""; }
 static uint8_t g_selftest_low[0x500];
 int lowmem_read8(CPU *cpu, uint32_t addr, uint8_t *out)
 {
@@ -289,6 +290,48 @@ static void test_planar_lores_and_mono(void)
     CHECK(px_is(7, 0, 170, 0, 0));
 }
 
+static void test_virtual_canvas_migration(void)
+{
+    reset_video();
+    video_set_mode(0x10);
+    /* Paint a recognizable desktop: light-cyan header rows 0..17, light-gray
+       workspace rows 18..349, and a white marker block at x=8..15, y=20. */
+    seq_write(2, 0x0F);
+    gc_write(5, 2);
+    gc_write(1, 0);
+    gc_write(0, 0);
+    gc_write(3, 0);
+    gc_write(8, 0xFF);
+    for (int y = 0; y < 350; y++)
+        for (int bx = 0; bx < 80; bx++)
+            vram_write((uint32_t)y * 80u + (uint32_t)bx, y < 18 ? 11 : 7);
+    vram_write(20u * 80u + 1u, 15);
+    render();
+    CHECK(px_is(10, 20, 255, 255, 255));
+
+    /* Grow to 960x525: old content keeps its position, new right/bottom is
+       filled with header cyan above row 18 and workspace gray below. */
+    video_set_custom_size(960, 525, 120);
+    size_is(960, 525);
+    render();
+    CHECK(px_is(10, 20, 255, 255, 255));
+    CHECK(px_is(500, 20, 170, 170, 170));
+    CHECK(px_is(700, 5, 85, 255, 255));
+    CHECK(px_is(700, 17, 85, 255, 255));
+    CHECK(px_is(700, 18, 170, 170, 170));
+    CHECK(px_is(700, 300, 170, 170, 170));
+    CHECK(px_is(500, 450, 170, 170, 170));
+    CHECK(px_is(959, 524, 170, 170, 170));
+
+    /* Shrink back to native: old top-left content is preserved. */
+    video_set_custom_size(640, 350, 80);
+    size_is(640, 350);
+    render();
+    CHECK(px_is(10, 20, 255, 255, 255));
+    CHECK(px_is(0, 0, 85, 255, 255));
+    CHECK(px_is(600, 300, 170, 170, 170));
+}
+
 static void test_vga_mode13(void)
 {
     reset_video();
@@ -459,6 +502,7 @@ int main(void)
 {
     test_planar_mode10();
     test_planar_lores_and_mono();
+    test_virtual_canvas_migration();
     test_vga_mode13();
     test_tandy();
     test_hercules();

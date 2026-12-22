@@ -105,6 +105,32 @@ new crash-debugging helpers.
   scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
   now 874 checks).
 
+- **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):**
+  resizing the host window now keeps the DOS-scale UI/header-button size and
+  expands the guest's virtual EGA canvas instead of zooming the whole game:
+  the cyan header stretches across the full top width, game windows stay at
+  their DOS pixel size/positions, and the extra right/bottom area becomes gray
+  desktop workspace.  The initial 1280x700 window still boots 640x350 (native
+  headless snapshots unchanged); larger clients/`--scale 3`/`fit`/fullscreen
+  grow the virtual canvas at the base 2x scale (1x when explicitly selected),
+  raising the integer physical scale only when EGA plane/line-table limits
+  would be exceeded.  Live resizes update DGROUP `7FAA`/`7FAC`/`7FAE` and the
+  line table, migrate the existing planar framebuffer to the new stride/height
+  (preserving pixels and extending header/workspace colors), relocate the
+  GR.OVL font/UI cache across the 64 KiB plane boundary, lift the MAP/GLOBE
+  blitters with the live row stride instead of a fixed 80 bytes, and normalize
+  INT33 mouse coordinates against the active virtual size.  The cursor and
+  windows can be moved into the expanded area, the tile-info popup draws and
+  clears correctly there, canvases taller than 480 rows no longer overwrite the
+  guest's fill patterns, and the guest repaints its desktop after each resize
+  so cropped windows and an open globe come back intact.  Title bars respond
+  along their whole length anywhere on the canvas, and dialogs open in its
+  middle.  Added game-free
+  `ui_virtual_res_for_client()`/mouse/INT10 virtual checks in
+  `tools/runtime_selftest.c`, virtual-canvas migration tests in
+  `tools/video_selftest.c`, the headless `virtual_resize`,
+  `virtual_workspace` and `virtual_dialogs` playtest scenarios, and test hooks
+  `SIMEARTH_VIRTUAL_RES`/`SIMEARTH_VIRTUAL_SCRIPT`.
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
   `tools/debug_run.py` (isolated `work/debug/<name>/run` repro runner with

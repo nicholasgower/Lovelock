@@ -47,8 +47,10 @@ static VideoKind g_kind = VID_TEXT;
 static uint8_t g_mode = 0x03;
 static int g_planar = 0;
 static int g_width = 640, g_height = 350, g_stride = 80;
+static int g_native_stride = 80;
+static int g_native_width = 640, g_native_height = 350;
 
-static uint8_t g_plane[4][0x10000];
+static uint8_t g_plane[4][0x20000];
 static uint8_t g_latch[4];
 static uint8_t g_seq_idx, g_gc_idx, g_crtc_idx;
 static uint8_t g_gc[0x10];
@@ -154,7 +156,8 @@ int video_init(void)
     g_mode = 0x03;
     g_planar = 0;
     g_chain4 = 1;
-    g_width = 640; g_height = 350; g_stride = 80;
+    g_width = 640; g_height = 350; g_stride = 80; g_native_stride = 80;
+    g_native_width = 640; g_native_height = 350;
     g_hgc_config = g_hgc_mode = 0;
     g_hgc_retrace = 0;
     return 0;
@@ -168,6 +171,7 @@ void video_set_mode(uint8_t mode)
     reset_planes();
     g_hgc_config = 0;
     g_hgc_mode = 0;
+    g_native_stride = 80;
     g_kind = VID_PLANAR;
     switch (mode) {
         case 0x04: /* CGA 320x200 4-colour */
@@ -185,7 +189,7 @@ void video_set_mode(uint8_t mode)
             break;
         case 0x0D: /* 320x200 16-colour EGA (Lores EGA) */
             g_kind = VID_PLANAR; g_planar = 1; g_chain4 = 0;
-            g_width = 320; g_height = 200; g_stride = 40;
+            g_width = 320; g_height = 200; g_stride = 40; g_native_stride = 40;
             break;
         case 0x0E: /* 640x200 16-colour EGA */
             g_kind = VID_PLANAR; g_planar = 1; g_chain4 = 0;
@@ -224,8 +228,134 @@ void video_set_mode(uint8_t mode)
             g_width = 640; g_height = 350; g_stride = 80;
             break;
     }
+    g_native_width = g_width;
+    g_native_height = g_height;
     trace_log("[VIDEO] mode %02X -> %dx%d %s\n", mode, g_width, g_height,
               kind_name());
+}
+
+static int cache_region_active_for(int stride, int height)
+{
+    return g_kind == VID_PLANAR && g_native_stride == 80 &&
+           (long)stride * height > 0xA000L;
+}
+
+/* Read one EGA pixel directly from a plane layout without touching latches. */
+static uint8_t planar_pixel_at(int x, int y, int stride)
+{
+    uint32_t off = (uint32_t)y * (uint32_t)stride + (uint32_t)(x >> 3);
+    uint8_t bit = (uint8_t)(0x80u >> (x & 7));
+    uint8_t color = 0;
+    for (int p = 0; p < 4; p++)
+        if (g_plane[p][off & 0xFFFFu] & bit) color |= (uint8_t)(1u << p);
+    return color;
+}
+
+/* Desktop chrome palette indices: light cyan header band, light gray
+ * workspace. */
+#define DESKTOP_HEADER_COLOR 11
+#define DESKTOP_GRAY_COLOR   7
+#define DESKTOP_HEADER_ROWS  18
+
+static int desktop_header_rows(int w, int h, int stride)
+{
+    int rows = 0;
+    while (rows < h && rows < 64 &&
+           planar_pixel_at(w - 1, rows, stride) == DESKTOP_HEADER_COLOR)
+        rows++;
+    return rows > 0 ? rows : DESKTOP_HEADER_ROWS;
+}
+
+/* Fill the workspace below the header band with the desktop gray, leaving the
+ * guest to repaint its windows on top. */
+void video_clear_workspace(void)
+{
+    if (g_kind != VID_PLANAR || !g_planar) return;
+    size_t start = (size_t)desktop_header_rows(g_width, g_height, g_stride) *
+                   (size_t)g_stride;
+    size_t end = (size_t)g_height * (size_t)g_stride;
+    if (start >= end) return;
+    for (int p = 0; p < 4; p++)
+        memset(g_plane[p] + start,
+               (DESKTOP_GRAY_COLOR >> p) & 1 ? 0xFF : 0x00, end - start);
+}
+
+/* Move an existing EGA UI frame to a new virtual stride/height in place.
+ * SimEarth's window toolkit only repaints dirty windows, so a live resize must
+ * carry the current desktop pixels over to the new row layout, fill newly
+ * exposed workspace with the desktop gray, extend the cyan header bar across
+ * the new top width, and preserve the relocated font/UI cache at plane offset
+ * 0xA000 when the canvas crosses the 64 KiB plane boundary. */
+static void migrate_planar_canvas(int old_w, int old_h, int old_stride,
+                                  int new_w, int new_h, int new_stride)
+{
+    if (old_w <= 0 || old_h <= 0 || old_stride <= 0) return;
+    if (old_w == new_w && old_h == new_h && old_stride == new_stride) return;
+    size_t old_bytes = (size_t)old_stride * (size_t)old_h;
+    int any = 0;
+    for (int p = 0; p < 4 && !any; p++)
+        for (size_t i = 0; i < old_bytes; i++)
+            if (g_plane[p][i]) { any = 1; break; }
+    if (!any) return;               /* mode reset / blank canvas: nothing to keep */
+    int old_cache = cache_region_active_for(old_stride, old_h);
+    int new_cache = cache_region_active_for(new_stride, new_h);
+    const uint8_t header = DESKTOP_HEADER_COLOR, gray = DESKTOP_GRAY_COLOR;
+    int header_h = desktop_header_rows(old_w, old_h, old_stride);
+    uint8_t *scratch = (uint8_t *)malloc(old_bytes ? old_bytes : 1);
+    if (!scratch) return;
+    for (int p = 0; p < 4; p++) {
+        uint8_t *plane = g_plane[p];
+        if (!old_cache && new_cache)
+            memcpy(plane + 0x1A000u, plane + 0xA000u, 0x6000u);
+        memcpy(scratch, plane, old_bytes);
+        memset(plane, 0, (size_t)new_stride * (size_t)new_h);
+        for (int y = 0; y < new_h; y++) {
+            uint8_t *dst = plane + (size_t)y * (size_t)new_stride;
+            int copy_bytes = 0;
+            if (y < old_h) {
+                copy_bytes = old_stride < new_stride ? old_stride : new_stride;
+                if (copy_bytes > 0)
+                    memcpy(dst, scratch + (size_t)y * (size_t)old_stride,
+                           (size_t)copy_bytes);
+            }
+            for (int bx = copy_bytes; bx < new_stride; bx++) {
+                int color = gray;
+                if (y < old_h && y < header_h && bx >= old_stride)
+                    color = header;
+                if (p == 0) color = color & 1;
+                else if (p == 1) color = (color >> 1) & 1;
+                else if (p == 2) color = (color >> 2) & 1;
+                else color = (color >> 3) & 1;
+                dst[bx] = color ? 0xFFu : 0x00u;
+            }
+        }
+        if (old_cache && !new_cache)
+            memcpy(plane + 0xA000u, plane + 0x1A000u, 0x6000u);
+    }
+    free(scratch);
+    trace_log("[VIDEO] remapped UI canvas %dx%d/%d -> %dx%d/%d "
+              "header_h=%d cache=%d->%d\n",
+              old_w, old_h, old_stride, new_w, new_h, new_stride,
+              header_h, old_cache, new_cache);
+}
+
+void video_set_custom_size(int w, int h, int stride)
+{
+    if (w <= 0 || h <= 0 || stride <= 0) return;
+    if (g_kind == VID_PLANAR && g_planar &&
+        (w != g_width || h != g_height || stride != g_stride))
+        migrate_planar_canvas(g_width, g_height, g_stride, w, h, stride);
+    g_width = w;
+    g_height = h;
+    g_stride = stride;
+    trace_log("[VIDEO] custom size -> %dx%d stride=%d %s\n", w, h, stride,
+              kind_name());
+}
+
+void video_get_native_size(int *w, int *h)
+{
+    if (w) *w = g_native_width;
+    if (h) *h = g_native_height;
 }
 
 uint8_t video_get_mode(void) { return g_mode; }
@@ -234,12 +364,12 @@ uint8_t video_get_mode(void) { return g_mode; }
 
 static uint8_t plane_read(int p, uint32_t off)
 {
-    return g_plane[p & 3][off & 0xFFFF];
+    return g_plane[p & 3][off & 0x1FFFF];
 }
 
 static void plane_write(int p, uint32_t off, uint8_t v)
 {
-    g_plane[p & 3][off & 0xFFFF] = v;
+    g_plane[p & 3][off & 0x1FFFF] = v;
 }
 
 static uint8_t apply_logop(uint8_t reg, uint8_t a, uint8_t b)
@@ -252,12 +382,42 @@ static uint8_t apply_logop(uint8_t reg, uint8_t a, uint8_t b)
     }
 }
 
+/* Convert a byte count or offset the guest computed for the original 80-byte
+ * row into the live row stride.  tools/lift_simearth.py routes the MAP/GLOBE
+ * blitters' hardcoded row constants through this; it is the identity whenever
+ * the canvas has its native width. */
+uint16_t recomp_row_bytes(uint16_t n)
+{
+    if (g_kind != VID_PLANAR || g_stride == 80 || g_native_stride != 80)
+        return n;
+    return (uint16_t)((n / 80u) * (uint32_t)g_stride + n % 80u);
+}
+
+static int cache_region_active(void)
+{
+    return cache_region_active_for(g_stride, g_height);
+}
+
+static int cache_write_fn(const char *fn)
+{
+    return fn && !strcmp(fn, "ovl00_2C1D7");
+}
+
+static int cache_read_fn(const char *fn)
+{
+    return fn && (!strcmp(fn, "ovl00_2B3C1") || !strcmp(fn, "ovl25_2F000"));
+}
+
 int recomp_mem_write8(CPU *cpu, uint32_t addr, uint8_t val)
 {
     if (lowmem_write8(cpu, addr, val)) return 1;
     if (addr < VGA_BASE || addr >= VGA_BASE + 0x10000u) return 0;
     if (!g_planar) return 0;                 /* chained: flat CPU memory */
-    uint32_t off = addr - VGA_BASE;
+    uint32_t raw = addr - VGA_BASE;
+    uint32_t off = raw;
+    if (cpu && cache_region_active() && raw >= 0xA000u && raw < 0x10000u &&
+        cache_write_fn(runtime_current_fn()))
+        off += 0x10000u;
     uint8_t mask = g_map_mask & 0x0F;
     uint8_t gc0 = g_gc[0], gc1 = g_gc[1], gc3 = g_gc[3], gc5 = g_gc[5] & 3, gc8 = g_gc[8];
     uint8_t rot = gc3 & 7;
@@ -289,7 +449,11 @@ int recomp_mem_read8(CPU *cpu, uint32_t addr, uint8_t *out)
     if (lowmem_read8(cpu, addr, out)) return 1;
     if (addr < VGA_BASE || addr >= VGA_BASE + 0x10000u) return 0;
     if (!g_planar) return 0;
-    uint32_t off = addr - VGA_BASE;
+    uint32_t raw = addr - VGA_BASE;
+    uint32_t off = raw;
+    if (cpu && cache_region_active() && raw >= 0xA000u && raw < 0x10000u &&
+        cache_read_fn(runtime_current_fn()))
+        off += 0x10000u;
     for (int p = 0; p < 4; p++) g_latch[p] = plane_read(p, off);
     *out = g_latch[g_read_plane & 3];
     return 1;

@@ -131,6 +131,53 @@ The HAL now tracks a display kind in addition to the BIOS mode byte:
   for a text mode set through INT 10h.  When Hercules ports enable graphics
   the reported size becomes 720x348 and `video_port_report()` shows
   `mode=03 kind=hercules`.
+- **Virtual UI canvas for window resizing (modes `10h`/`12h`):** the guest UI
+  geometry is driven by DGROUP `5169:7FAA` width, `7FAC` height, `7FAE`
+  stride (bytes/row) and the line-offset table pointed to by `7FA6` at
+  `7FF4 + 2*y`.  After every INT 10h mode set `runtime16.c` applies
+  `runtime_set_virtual_resolution()` through `video_set_custom_size()` and
+  rewrites those globals/table (width multiple of 8; stride <= 255;
+  `stride*height <= 65536`; height <= 650; width <= 2040).  The guest's line
+  table only has room for 480 rows, and its fill patterns are stored right
+  after it, so `runtime16.c` writes at most 480 entries and
+  `recomp_row_start()` computes taller rows; `tools/lift_simearth.py` routes
+  all 74 indexed table reads through it.  Host window resizes call
+  `runtime_apply_virtual_resolution()` at guest poll points; the initial
+  1280x700 default window keeps the native 640x350 canvas.  On a live size
+  change `video_set_custom_size()` migrates the current planar framebuffer to
+  the new stride/height (preserving existing UI pixels, filling newly exposed
+  right/bottom workspace with sampled desktop gray and extending the sampled
+  cyan header band across the new top width) and relocates the GR.OVL font/UI
+  cache between plane offsets `0xA000..0xFFFF` and `+0x10000` when the canvas
+  crosses the 64 KiB boundary (cache I/O functions `ovl00_2C1D7` write,
+  `ovl00_2B3C1`/`ovl25_2F000` read).  The MAP/GLOBE blitters
+  hardcode 80-byte rows; `patch_row_stride()` in `tools/lift_simearth.py`
+  rewrites those constants to `recomp_row_bytes()`, which scales them to the
+  live stride and returns them unchanged at the native width (site counts are
+  exact, so a changed lift fails instead of drawing garbage).  The cache
+  functions are recognized through the lifted-function stack
+  (`g_recomp_track_fn`, enabled only while a virtual canvas is active).
+  The guest also derives state from the canvas size once and keeps it, so a
+  live resize refreshes the screen clip rectangle (`9C6A..9C70`), the INT 33h
+  range and the catch-all click region (id `FF00` in the list at `DS:9686`,
+  without which presses past x=640 are dropped) at once, and `canvas_repaint_poll()` does the rest at the next idle
+  entry of the event loop `fn_04CA4` (`DS:10D4` = 0, so never inside a menu,
+  drag or dialog): it hides the cursor, rebuilds the per-window clip regions
+  (`fn_1989A`), recreates the globe's cached point list (`rtglobe.dat`),
+  clears the workspace and calls the guest's full repaint (`fn_05258`).
+  Dialog templates have fixed positions for a 640x350 screen, so
+  `dialog_center_poll()` moves a dialog (modal or without a title bar, and
+  anchored to the screen) to the middle of a larger canvas when `fn_1B82E`
+  opens it, and restores the template when `fn_1B9B4` closes it.  Movable
+  windows, including Help, keep their own positions.  A resize made while such
+  a dialog is open, or while a window is being dragged, is applied afterwards;
+  until then the host scales the old canvas to the window.
+  `tools/video_selftest.c` covers the canvas migration and
+  `tools/runtime_selftest.c` the geometry, click region and dialogs.  The
+  `virtual_resize` playtest exercises grow/shrink/re-grow plus a post-resize
+  menu redraw, and `virtual_workspace` uses the expanded area (cursor, window
+  drag, tile-info popup, crop/regrow repaint, globe); `virtual_dialogs` covers
+  centered dialogs, a resize during a dialog and title bars past x=640.
 
 ## 3. Tests and commands
 
@@ -274,13 +321,15 @@ with real OS keys and mouse input:
   no unhandled ports/INT calls/CRT errors/watchdog, and verifies the original
   game directory manifest is unchanged.
 
-Why the mouse mapping still uses the 640x350 virtual UI grid: after each mode
-sets its video mode the guest programs INT 33h device bounds to the native
-display extents (`E`/`M` 0..636 x 0..346, `V`/`m` 0..636 x 0..476, `e`
-0..316 x 0..196, `H` 0..716 x 0..344).  `src/recomp/runtime16.c`
-`mouse_map_coords()` scales the host 640x350 coordinate from `platform_mouse()`
-into those bounds, so the same logical click works in every mode.  Resizing
-the OS window only changes the physical-to-640x350 mapping in `main.c`.
+Why the mouse mapping uses the active video grid: after each mode sets its
+video mode the guest programs INT 33h device bounds to the active display
+extents (`E`/`M` 0..636 x 0..346, `V`/`m` 0..636 x 0..476, `e` 0..316 x
+0..196, `H` 0..716 x 0..344; when the window is enlarged the virtual canvas
+width/height minus 4).  `src/recomp/runtime16.c` `mouse_map_coords()` scales
+the host coordinate from `platform_mouse()` against `video_get_size()` into
+those bounds, so the same logical click works in every mode and in enlarged
+virtual workspaces.  Host resizing maps client pixels to virtual pixels in
+`main.c`; a window smaller than native*base still stretches the native canvas.
 
 Fixes found by this validation:
 

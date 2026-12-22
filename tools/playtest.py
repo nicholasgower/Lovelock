@@ -4830,6 +4830,363 @@ def scenario_climate_layers(args, verbose):
     return merged, results[0][1]
 
 
+def scenario_virtual_resize(args, verbose):
+    """Grow/shrink live virtual EGA canvas through SIMEARTH_VIRTUAL_SCRIPT
+    (headless stand-in for interactive window resizes): the initial frame
+    stays 640x350 DOS scale, larger clients expand the virtual canvas to
+    960x525 while keeping the top-left UI/window pixels unchanged, extend the
+    cyan header bar across the top and fill new workspace with desktop gray.
+    Shrinking back crops to 640x350, re-expanding preserves content, and a
+    menu opened after crossing the 64 KiB plane boundary still renders text
+    (relocated font/UI cache)."""
+    name = "virtual_resize"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER),
+                        (8100, KEY_ESC)])
+    mouse = ["0:600:340:0"]
+    mouse.extend(click_events(7100, 10, 8))
+    snaps = snaps_script([
+        (3000, "native"),
+        (4000, "wide"),
+        (5500, "shrunk"),
+        (6800, "wide2"),
+        (7800, "menu"),
+        (9000, "closed"),
+    ])
+    virtual = "3200:960x525;4700:640x350;6000:960x525"
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 10,
+                       args.exe, args.game_dir,
+                       extra={"SIMEARTH_VIRTUAL_SCRIPT": virtual})
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    c.need(run.has_input("mouse 10,8 buttons=1"),
+           "File menu click after resize was not delivered")
+
+    def px(frame, x, y):
+        row = frame.rows[y]
+        i = x * 3
+        return (row[i], row[i + 1], row[i + 2])
+
+    native = run.snap("native")
+    wide = run.snap("wide")
+    shrunk = run.snap("shrunk")
+    wide2 = run.snap("wide2")
+    menu = run.snap("menu")
+    closed = run.snap("closed")
+    frames = [("native", native), ("wide", wide), ("shrunk", shrunk),
+              ("wide2", wide2), ("menu", menu), ("closed", closed)]
+    c.need(all(f is not None for _, f in frames),
+           "missing virtual_resize snapshot: " +
+           ", ".join(n for n, f in frames if f is None))
+    if any(f is None for _, f in frames):
+        return c, run
+    sizes = [(n, f.w, f.h) for n, f in frames]
+    c.note("snapshot sizes: " + ", ".join(f"{n}={w}x{h}"
+                                          for n, w, h in sizes))
+    c.need(native.w == 640 and native.h == 350,
+           f"initial virtual canvas was not native 640x350 "
+           f"({native.w}x{native.h})")
+    c.need(wide.w == 960 and wide.h == 525,
+           f"expanded virtual canvas is not 960x525 ({wide.w}x{wide.h})")
+    c.need(shrunk.w == 640 and shrunk.h == 350,
+           f"shrunk virtual canvas is not native 640x350 "
+           f"({shrunk.w}x{shrunk.h})")
+    c.need(wide2.w == 960 and wide2.h == 525,
+           f"re-expanded virtual canvas is not 960x525 "
+           f"({wide2.w}x{wide2.h})")
+    # Existing UI/window pixels stay in place (same physical size/positions)
+    # while only the new right/bottom area becomes desktop workspace.  Compare
+    # static chrome boxes (header, left button panel, right map panel) because
+    # the centered "No Game in Progress" title line blinks over time.
+    def shared_diff(a, b, box):
+        x0, y0, x1, y1 = box
+        count = 0
+        for y in range(y0, min(y1, a.h, b.h)):
+            ra, rb = a.rows[y], b.rows[y]
+            for x in range(x0, min(x1, a.w, b.w)):
+                i = x * 3
+                if ra[i:i + 3] != rb[i:i + 3]:
+                    count += 1
+        return count
+
+    fixed_boxes = [(0, 0, 640, 18), (0, 18, 80, 290), (440, 60, 640, 290)]
+    d_keep = sum(shared_diff(native, wide, box) for box in fixed_boxes)
+    d_re = sum(shared_diff(wide, wide2, box) for box in fixed_boxes)
+    c.note(f"static UI/window chrome preserved diff native->wide {d_keep}, "
+           f"wide->wide2 {d_re}")
+    c.need(d_keep < 100,
+           f"expanding changed existing top-left UI chrome (diff {d_keep})")
+    c.need(d_re < 100,
+           f"shrink/re-expand changed existing top-left UI chrome "
+           f"(diff {d_re})")
+    # Cyan header stretches across the new full top width; new workspace is
+    # desktop gray.
+    hdr = px(wide, 900, 5)
+    wrk = px(wide, 900, 200)
+    bot = px(wide, 300, 500)
+    right = px(wide, 940, 450)
+    c.note(f"wide pixels header={hdr} workspace={wrk} bottom={bot} "
+           f"right={right}")
+    c.need(hdr == (85, 255, 255),
+           f"cyan header did not stretch to full width ({hdr})")
+    c.need(wrk == (170, 170, 170) and bot == (170, 170, 170) and
+           right == (170, 170, 170),
+           f"expanded workspace not desktop gray ({wrk}, {bot}, {right})")
+    c.need(px(wide, 10, 200) == px(native, 10, 200),
+           "existing left-side window pixel moved/changed on resize")
+    # Menu opened after resize draws readable dark-blue text from the
+    # relocated font cache over the new canvas; Escape restores the frame.
+    menu_diff = diff_pixels(wide2, menu, (0, 18, 140, 140))
+    closed_diff = (diff_pixels(wide2, closed, (0, 18, 140, 38)) +
+                   diff_pixels(wide2, closed, (0, 60, 140, 140)))
+    dark_blue = 0
+    for y in range(18, 140):
+        row = menu.rows[y]
+        for x in range(0, 130):
+            i = x * 3
+            if (row[i], row[i + 1], row[i + 2]) == (0, 0, 170):
+                dark_blue += 1
+    c.note(f"post-resize File menu diff {menu_diff}, dark-blue text pixels "
+           f"{dark_blue}, closed diff {closed_diff}")
+    c.need(menu_diff > 1000,
+           f"File menu did not open after virtual resize (diff {menu_diff})")
+    c.need(dark_blue > 500,
+           f"File menu text missing/garbled after virtual resize "
+           f"(dark-blue pixels {dark_blue})")
+    c.need(closed_diff < 500,
+           f"File menu did not close cleanly after virtual resize "
+           f"(diff {closed_diff})")
+    return c, run
+
+
+def scenario_virtual_workspace(args, verbose):
+    """Use the expanded workspace after a live resize (PR #12 follow-up): the
+    cursor and a dragged window draw there, the tile-info popup matches the
+    native one, a cropped window comes back after shrink/regrow, nothing wraps
+    around the edges, and an open globe follows the new row stride."""
+    name = "virtual_workspace"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    tile = (250, 150)
+
+    def drag_path(t, x0, y0, x1, y1):
+        path = [f"{t}:{x0}:{y0}:0", f"{t + 150}:{x0}:{y0}:1"]
+        path += [f"{t + 200 + i * 60}:{x0 + (x1 - x0) * i // 8}:"
+                 f"{y0 + (y1 - y0) * i // 8}:1" for i in range(1, 9)]
+        return path + [f"{t + 900}:{x1}:{y1}:0"]
+
+    mouse = new_world_flow_mouse()
+    mouse.extend(click_events(13800, 300, 34))          # raise the edit window
+    mouse.extend(click_events(14800, *tile, hold=900))  # tile info, native
+    mouse.extend(click_events(18000, *tile, hold=900))  # tile info, expanded
+    mouse.extend(click_events(20500, 520, 84))          # raise the map window
+    mouse.extend(drag_path(21000, 520, 84, 800, 300))   # map past x=640
+    mouse.append("22100:920:100:0")
+    mouse.append("24000:300:34:0")
+    mouse.extend(drag_events(26200, 70, 8, *WINDOWS_MENU_GLOBE))
+    mouse.append("26900:20:340:0")
+    snaps = snaps_script([
+        (16300, "popup_native"), (17300, "closed_native"),
+        (19500, "popup_wide"), (20300, "closed_wide"),
+        (22700, "moved"), (23700, "shrunk"), (25700, "regrown"),
+        (28300, "globe_wide"), (30300, "globe_resized"),
+    ])
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 31,
+                       args.exe, args.game_dir,
+                       extra={"SIMEARTH_VIRTUAL_SCRIPT":
+                              "17500:960x528;22900:640x350;24500:960x528;"
+                              "28600:1200x436"})
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    names = ("popup_native", "closed_native", "popup_wide", "closed_wide",
+             "moved", "shrunk", "regrown", "globe_wide", "globe_resized")
+    f = {n: run.snap(n) for n in names}
+    missing = [n for n in names if f[n] is None]
+    c.need(not missing, "missing snapshot: " + ", ".join(missing))
+    if missing:
+        return c, run
+    want = {"shrunk": (640, 350), "popup_native": (640, 350),
+            "closed_native": (640, 350), "globe_resized": (1200, 436)}
+    for n in names:
+        c.need((f[n].w, f[n].h) == want.get(n, (960, 528)),
+               f"{n} canvas is {f[n].w}x{f[n].h}")
+    if c.failures:
+        return c, run
+
+    def crop(frame, x0, y0, x1, y1):
+        return [frame.rows[y][x0 * 3:x1 * 3] for y in range(y0, y1)]
+
+    def differing(a, b):
+        return sum(ra[i:i + 3] != rb[i:i + 3]
+                   for ra, rb in zip(a, b) for i in range(0, len(ra), 3))
+
+    def not_gray(frame, x0, y0, x1, y1):
+        return sum(r[i:i + 3] != b"\xaa\xaa\xaa"
+                   for r in crop(frame, x0, y0, x1, y1)
+                   for i in range(0, len(r), 3))
+
+    # The popup is 351x178, anchored 9/6 pixels off the bottom-right corner.
+    def popup(frame):
+        return crop(frame, frame.w - 360, frame.h - 184,
+                    frame.w - 9, frame.h - 6)
+
+    opened = differing(popup(f["popup_native"]), popup(f["closed_native"]))
+    same = differing(popup(f["popup_native"]), popup(f["popup_wide"]))
+    left = not_gray(f["closed_wide"], 610, 20, 960, 528)
+    c.note(f"tile popup native diff {opened}, native vs expanded {same}, "
+           f"left behind {left}")
+    c.need(opened > 20000, f"native tile popup did not open ({opened})")
+    c.need(same < 100, f"expanded tile popup differs from native ({same})")
+    c.need(left == 0, f"tile popup left {left} pixels behind")
+    # Lower-left panel: a two-colour fill pattern stored behind the line table.
+    panel = differing(crop(f["closed_native"], 18, 298, 60, 326),
+                      crop(f["closed_wide"], 18, 298, 60, 326))
+    c.need(panel == 0, f"fill pattern changed on the tall canvas ({panel})")
+
+    # Map window dragged to 360..872 x 292..; pointer parked at 920,100.
+    window = not_gray(f["moved"], 640, 294, 878, 526)
+    pointer = not_gray(f["moved"], 912, 92, 944, 124)
+    stray = (not_gray(f["moved"], 884, 130, 960, 528) +
+             not_gray(f["moved"], 0, 334, 356, 528))
+    c.note(f"expanded area: window {window}, pointer {pointer}, stray {stray}")
+    c.need(window > 20000, f"dragged window missing past x=640 ({window})")
+    c.need(pointer > 30, f"pointer missing in expanded area ({pointer})")
+    c.need(stray == 0, f"{stray} stray pixels around the dragged window")
+    wrapped = (not_gray(f["shrunk"], 0, 20, 14, 350) +
+               not_gray(f["shrunk"], 0, 334, 356, 350))
+    c.need(wrapped == 0, f"cropped window wrapped to the left ({wrapped})")
+    regrown = differing(crop(f["moved"], 640, 310, 878, 526),
+                        crop(f["regrown"], 640, 310, 878, 526))
+    c.note(f"shrink wrap {wrapped}, regrown window diff {regrown}")
+    c.need(regrown < 3000,
+           f"cropped window was not repainted after regrow ({regrown})")
+
+    # Globe: solid terrain lines at both strides, nothing outside its window.
+    for n in ("globe_wide", "globe_resized"):
+        lines = crop(f[n], 260, 140, 400, 260)
+        empty = sum(not any(r) for r in lines)
+        out = not_gray(f[n], 890, 20, 960, 290)
+        c.note(f"{n}: empty lines {empty}/120, stray {out}")
+        c.need(empty < 12, f"{n}: globe has {empty}/120 empty lines")
+        c.need(out == 0, f"{n}: globe drew {out} pixels outside its window")
+    c.need("0 missed this run" in run.text,
+           "dispatch miss report was not zero")
+    return c, run
+
+
+def scenario_virtual_dialogs(args, verbose):
+    """Dialogs on an expanded canvas: they open in the middle with the same
+    pixels as the native ones, their buttons and text fields work there, a
+    resize waits for an open dialog, and a window can be grabbed anywhere on
+    its title bar past x=640."""
+    c = Checker("virtual_dialogs", verbose)
+    # Native frame of each dialog, and its offset when centered on 960x528.
+    protect = (100, 100, 453, 177), (208, 126)
+    planet = (105, 59, 568, 333), (144, 68)
+    scale = (158, 54, 404, 324), (200, 76)
+    intro = (103, 102, 513, 296), (176, 66)
+    save_as = (127, 32, 425, 313), (208, 92)
+
+    def flow(wide):
+        def at(point, dialog):
+            dx, dy = dialog[1] if wide else (0, 0)
+            return point[0] + dx, point[1] + dy
+        mouse = ["0:600:340:0"]
+        mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+        mouse.extend(click_events(5500, *at(DLG_CONTINUE, protect)))
+        mouse.extend(click_events(6300, *at(NEW_PLANET_EASY, planet)))
+        mouse.extend(click_events(7100, *at(NEW_PLANET_RANDOM, planet)))
+        mouse.extend(click_events(8400, *at(NEW_PLANET_GEOLOGIC, scale)))
+        mouse.extend(click_events(9300, *at(NEW_PLANET_BEGIN, scale)))
+        mouse.extend(click_events(10900, *at(NEW_PLANET_INTRO_DISMISS, intro)))
+        mouse.extend(drag_events(12800, 10, 8, *FILE_SAVE_AS))
+        mouse.extend(click_events(15000, *at(SAVE_AS_DIALOG_NAME, save_as)))
+        return mouse, at
+
+    def drag_path(t, x0, y0, x1, y1):
+        path = [f"{t}:{x0}:{y0}:0", f"{t + 150}:{x0}:{y0}:1"]
+        path += [f"{t + 200 + i * 60}:{x0 + (x1 - x0) * i // 8}:"
+                 f"{y0 + (y1 - y0) * i // 8}:1" for i in range(1, 9)]
+        return path + [f"{t + 900}:{x1}:{y1}:0"]
+
+    keys = keys_script([
+        (1200, KEY_ENTER), (2400, KEY_ENTER),
+        (15400, "1e61"), (15700, "266c"), (16000, "1474"),  # a l t
+    ])
+    dialogs = [(5300, "protect"), (6950, "planet"), (9100, "scale"),
+               (10700, "intro"), (16500, "typed")]
+    mouse, _ = flow(False)
+    native = run_scenario("virtual_dialogs_native", keys, mouse_script(mouse),
+                          snaps_script(dialogs), 18, args.exe, args.game_dir)
+    mouse, at = flow(True)
+    mouse.extend(click_events(16700, *at(SAVE_AS_DIALOG_SAVE, save_as)))
+    # The message box centers itself on the live canvas.
+    mouse.extend(click_events(18700, SAVED_OK_CONTINUE[0] + 160,
+                              SAVED_OK_CONTINUE[1] + 89))
+    mouse.extend(drag_events(19600, 10, 8, *FILE_SAVE_AS))
+    mouse.extend(click_events(22000, *at(SAVE_AS_DIALOG_CANCEL, save_as)))
+    mouse.extend(click_events(23800, 520, 84))           # raise the map
+    mouse.extend(drag_path(24400, 520, 84, 900, 250))
+    mouse.extend(drag_path(25800, 900, 250, 1000, 150))  # grab past x=640
+    run = run_scenario(
+        "virtual_dialogs", keys, mouse_script(mouse),
+        snaps_script(dialogs + [(21700, "held"), (23600, "applied"),
+                                (25600, "dragged"), (27400, "regrabbed")]),
+        29, args.exe, args.game_dir,
+        extra={"SIMEARTH_VIRTUAL_SCRIPT": "3000:960x528;21100:1200x436"})
+    common_boot_checks(c, native)
+    common_boot_checks(c, run)
+    names = [n for _, n in dialogs]
+    want = {n: (960, 528) for n in names + ["held"]}
+    want.update({n: (1200, 436) for n in ("applied", "dragged", "regrabbed")})
+    f = {n: run.snap(n) for n in want}
+    g = {n: native.snap(n) for n in names}
+    missing = [n for n in want if f[n] is None]
+    missing += [n + " (native)" for n in names if g[n] is None]
+    c.need(not missing, "missing snapshot: " + ", ".join(missing))
+    if missing:
+        return c, run
+    for n, size in want.items():
+        c.need((f[n].w, f[n].h) == size, f"{n} canvas is {f[n].w}x{f[n].h}")
+    if c.failures:
+        return c, run
+
+    def crop(frame, x0, y0, x1, y1):
+        return [frame.rows[y][x0 * 3:x1 * 3] for y in range(y0, y1)]
+
+    def differing(a, b):
+        return sum(ra[i:i + 3] != rb[i:i + 3]
+                   for ra, rb in zip(a, b) for i in range(0, len(ra), 3))
+
+    def not_gray(frame, x0, y0, x1, y1):
+        return sum(r[i:i + 3] != b"\xaa\xaa\xaa"
+                   for r in crop(frame, x0, y0, x1, y1)
+                   for i in range(0, len(r), 3))
+
+    # The question is random, so compare that dialog's border and button only.
+    checks = [("protect", protect, (360, 142, 453, 177)),
+              ("planet", planet, planet[0]), ("scale", scale, scale[0]),
+              ("intro", intro, intro[0]), ("typed", save_as, save_as[0])]
+    for n, (frame, (dx, dy)), (x0, y0, x1, y1) in checks:
+        cx, cy = (frame[0] + frame[2]) / 2 + dx, (frame[1] + frame[3]) / 2 + dy
+        c.need(abs(cx - 480) <= 8 and abs(cy - 264) <= 2,
+               f"{n} dialog is not centered ({cx},{cy})")
+        diff = differing(crop(g[n], x0, y0, x1, y1),
+                         crop(f[n], x0 + dx, y0 + dy, x1 + dx, y1 + dy))
+        c.note(f"{n}: native vs centered diff {diff}")
+        # The pointer may be resting on the control that was just clicked.
+        c.need(diff < 120, f"{n} dialog differs from the native one ({diff})")
+    alt = run.run_dir / "alt.pla"
+    size = alt.stat().st_size if alt.is_file() else -1
+    c.need(size == 40987, f"Save As dialog did not save alt.pla ({size})")
+    before = not_gray(f["dragged"], 984, 150, 1078, 240)
+    after = not_gray(f["regrabbed"], 984, 150, 1078, 240)
+    c.note(f"map window right of x=984: {before} -> {after}")
+    c.need(before == 0 and after > 5000,
+           f"title bar past x=640 did not drag ({before} -> {after})")
+    c.need("0 missed this run" in run.text,
+           "dispatch miss report was not zero")
+    return c, run
+
+
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
@@ -4867,6 +5224,9 @@ SCENARIOS = {
     "uncapped_long_run": scenario_uncapped_long_run,
     "energy_controls": scenario_energy_controls,
     "climate_layers": scenario_climate_layers,
+    "virtual_resize": scenario_virtual_resize,
+    "virtual_workspace": scenario_virtual_workspace,
+    "virtual_dialogs": scenario_virtual_dialogs,
 }
 
 

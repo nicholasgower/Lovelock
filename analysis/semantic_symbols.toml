@@ -2489,6 +2489,206 @@ evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1B82E"]
 notes = "Many callers omit the position words."
 
 [[functions]]
+id = "globe_point_list_refresh"
+name = "globe_point_list_refresh"
+module = "video"
+linear = 0x048DC
+segment = 0x048D
+offset = 0x000C
+overlay = -1
+lifted_name = "fn_048DC"
+kind = "render_helper"
+calling_convention = "Far cdecl: [bp+6]=lowest window-stack position to consider."
+purpose = "Rebuild the cached globe point list for the globe window rectangle, and update the related flag at DGROUP:8541."
+entry_exit = "Returns after calling globe_point_list_build when the globe window is open."
+hook_safety = "safe_hook"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_048DC"]
+notes = "The host calls it with 0 after a canvas resize."
+
+[[functions]]
+id = "ui_desktop_repaint"
+name = "ui_desktop_repaint"
+module = "newplanet_ui"
+linear = 0x05258
+segment = 0x048D
+offset = 0x0988
+overlay = -1
+lifted_name = "fn_05258"
+kind = "ui_command"
+calling_convention = "Far, no arguments."
+purpose = "Repaint every window inside the screen clip rectangle at DGROUP:9C6A."
+entry_exit = "Calls fn_1BBA5 with the clip rectangle and returns."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_05258"]
+notes = "Call it only from an idle event loop with the mouse cursor hidden."
+
+[[functions]]
+id = "globe_point_list_build"
+name = "globe_point_list_build"
+module = "video"
+linear = 0x0E38E
+segment = 0x0E08
+offset = 0x030E
+overlay = -1
+lifted_name = "fn_0E38E"
+kind = "render_helper"
+calling_convention = "Far cdecl: left, top, width and height words."
+purpose = "Create rtglobe.dat, the cached list of globe plane offsets, unless its file handle at DGROUP:1E92 is already set."
+entry_exit = "Leaves the file handle in DGROUP:1E92."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_0E38E"]
+notes = "The offsets depend on the row stride; clear 1E92 and 1F08 to force a rebuild."
+
+[[functions]]
+id = "mouse_driver_init"
+name = "mouse_driver_init"
+module = "input"
+linear = 0x16A7A
+segment = 0x1692
+offset = 0x015A
+overlay = -1
+lifted_name = "fn_16A7A"
+kind = "input"
+calling_convention = "Far, no arguments."
+purpose = "Reset the INT 33h driver and set its range to the canvas width and height (DGROUP:7FAA/7FAC) minus 4."
+entry_exit = "Stores the button count or 0 at DGROUP:8FAE."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_16A7A"]
+notes = "Runs once, so the host updates the range itself after a canvas resize."
+
+[[functions]]
+id = "video_graphics_init"
+name = "video_graphics_init"
+module = "video"
+linear = 0x17AC8
+segment = 0x17AC
+offset = 0x0008
+overlay = -1
+lifted_name = "fn_17AC8"
+kind = "display_driver"
+calling_convention = "Far; exact arguments not decoded."
+purpose = "Select the display driver and set the screen clip rectangle DGROUP:9C6A..9C70 from the canvas size."
+entry_exit = "Returns with the video mode set."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_17AC8"]
+notes = "Runs once at startup."
+
+[[functions]]
+id = "ui_clip_regions_rebuild"
+name = "ui_clip_regions_rebuild"
+module = "newplanet_ui"
+linear = 0x1989A
+segment = 0x194B
+offset = 0x03EA
+overlay = -1
+lifted_name = "fn_1989A"
+kind = "ui_helper"
+calling_convention = "Far, no arguments."
+purpose = "Rebuild the visible clip rectangles of every open window from the window stack at DGROUP:992C."
+entry_exit = "Region lists are updated in place."
+hook_safety = "safe_hook"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_1989A"]
+notes = "The host calls it after a canvas resize."
+
+[[functions]]
+id = "ui_window_layout"
+name = "ui_window_layout"
+module = "newplanet_ui"
+linear = 0x1B331
+segment = 0x1B26
+offset = 0x00D1
+overlay = -1
+lifted_name = "fn_1B331"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=window id (low or high byte)."
+purpose = "Resolve the anchors of every object in a window into screen rectangles."
+entry_exit = "Rectangles are written into the object records."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_1B331"]
+notes = "ui_window_open runs it; the host also runs it for closed centered dialogs."
+
+[[functions]]
+id = "ui_object_rect_get"
+name = "ui_object_rect_get"
+module = "newplanet_ui"
+linear = 0x1C09B
+segment = 0x1B26
+offset = 0x0E3B
+overlay = -1
+lifted_name = "fn_1C09B"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6]=object id (low byte) and window id (high byte), [bp+8]=far pointer to a 4-word result."
+purpose = "Copy the resolved screen rectangle of a window object to the caller."
+entry_exit = "Writes left, top, right and bottom."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_1C09B"]
+notes = "Copy protection calls it before opening its window."
+
+[[functions]]
+id = "crt_close"
+name = "crt_close"
+module = "system_dos"
+linear = 0x25426
+segment = 0x2444
+offset = 0x0FE6
+overlay = -1
+lifted_name = "fn_25426"
+kind = "crt_helper"
+calling_convention = "Far cdecl: [bp+6]=file handle."
+purpose = "Microsoft C close: INT 21h AH=3Eh, then clear the handle flags."
+entry_exit = "AX=0, or -1 with errno set."
+hook_safety = "safe_hook"
+confidence = "high"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of fn_25426"]
+notes = "The host uses it to close rtglobe.dat."
+
+[[functions]]
+id = "video_gr_tile_draw"
+name = "video_gr_tile_draw"
+module = "video"
+linear = 0x2B3C1
+segment = 0x2AD2
+offset = 0x06A1
+overlay = 0
+lifted_name = "ovl00_2B3C1"
+overlay_name = "GR.OVL"
+kind = "render_helper"
+calling_convention = "Overlay far cdecl: [bp+6]=x, [bp+8]=y; other arguments not decoded."
+purpose = "Draw a 16x16 tile from the off-screen cache, clipped to the rectangle list at DGROUP:9C7A."
+entry_exit = "Returns through the overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of ovl00_2B3C1"]
+notes = "video.c redirects its cache reads while an expanded canvas overlaps the cache."
+
+[[functions]]
+id = "video_gr_cache_write"
+name = "video_gr_cache_write"
+module = "video"
+linear = 0x2C1D7
+segment = 0x2AD2
+offset = 0x14B7
+overlay = 0
+lifted_name = "ovl00_2C1D7"
+overlay_name = "GR.OVL"
+kind = "render_helper"
+calling_convention = "Overlay far cdecl: [bp+6]=far source pointer, [bp+0xA]=plane offset, [bp+0xC]=count."
+purpose = "Copy planar image data into the off-screen cache in EGA memory."
+entry_exit = "Returns through the overlay far return."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["docs/VIDEO.md virtual UI canvas", "lifted body of ovl00_2C1D7"]
+notes = "video.c redirects its writes while an expanded canvas overlaps the cache."
+
+[[functions]]
 id = "ui_window_close"
 name = "ui_window_close"
 module = "newplanet_ui"

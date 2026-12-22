@@ -49,6 +49,7 @@
 #define OVL_COUNT_OFF SIMEARTH_SYM_OVERLAY_DESCRIPTOR_COUNT_OFFSET
 
 static CPU *g_cpu;
+static int g_virtual_w, g_virtual_h;
 static void fh_close_all(void);
 int g_sim_exit_active;
 int g_sim_exit_code;
@@ -71,6 +72,8 @@ static void irq_invoke(CPU *cpu, int vec);
 static void runtime_service_polls(CPU *cpu, const char *source);
 static int  g_host_wheel_pending;
 static void mouse_wheel_poll(CPU *cpu);
+static void canvas_repaint_poll(CPU *cpu, const char *fn);
+static void dialog_center_poll(CPU *cpu, const char *fn);
 void int_handler(CPU *cpu, int vec);
 
 /* ---- copy-protection answer key ----------------------------------------
@@ -1050,6 +1053,15 @@ static void idle_wait_throttle(CPU *cpu)
 }
 #endif
 
+const char *g_recomp_fn_stack[RECOMP_FN_STACK_MAX];
+int g_recomp_fn_depth;
+int g_recomp_track_fn;
+const char *runtime_current_fn(void) {
+    int d = g_recomp_fn_depth;
+    if (d <= 0) return "";
+    if (d > RECOMP_FN_STACK_MAX) d = RECOMP_FN_STACK_MAX;
+    return g_recomp_fn_stack[d - 1] ? g_recomp_fn_stack[d - 1] : "";
+}
 int recomp_enter(const char *fn) {
     if (g_cpu) note_guest_sp(g_cpu);
     if (g_cpu) runtime_service_polls(g_cpu, "enter");
@@ -1057,6 +1069,8 @@ int recomp_enter(const char *fn) {
         menu_click_sticky_begin(g_cpu);
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
         copyprotect_autofill(g_cpu);
+    if (g_cpu) canvas_repaint_poll(g_cpu, fn);
+    if (g_cpu) dialog_center_poll(g_cpu, fn);
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
@@ -3171,6 +3185,348 @@ static void dos_int21_impl(CPU *cpu)
 
 static uint8_t g_video_mode = 0x03;
 
+/* INT 33h device ranges (functions 7/8).  g_mouse_range_set is nonzero once
+ * the guest has programmed them after a driver reset. */
+static int g_mx_min, g_mx_max = 639, g_my_min, g_my_max = 199;
+static int g_mouse_range_set;
+
+/* DGROUP inclusive right/bottom of the guest's screen clip rectangle
+ * (9C6A left, 9C6C top, 9C6E right, 9C70 bottom).  fn_17AC8 fills it once
+ * during graphics init; every window and cursor draw is clipped to it. */
+#define SCREEN_CLIP_RIGHT_OFF  0x9C6Eu
+#define SCREEN_CLIP_BOTTOM_OFF 0x9C70u
+/* Scanline -> plane offset table; the guest's fill patterns follow it. */
+#define LINE_TABLE_OFF  0x7FF4u
+#define LINE_TABLE_ROWS 480
+/* GLOBE.OVL caches its point list of plane offsets in rtglobe.dat: CRT file
+ * handle (0 = create it) and "list written" flag. */
+#define GLOBE_LIST_FD_OFF     0x1E92u
+#define GLOBE_LIST_CACHED_OFF 0x1F08u
+/* Far pointer to the guest's list of clickable regions: a count word, then
+ * 18-byte entries holding left/top/right/bottom, a handler and an id (+0Ch). */
+#define MOUSE_REGIONS_PTR_OFF 0x9686u
+#define MOUSE_REGION_SIZE     18
+#define MOUSE_REGION_SCREEN   0xFF00u  /* catch-all that window drags rely on */
+/* Margin fn_16A7A leaves between the canvas size and the INT 33h maximum. */
+#define MOUSE_RANGE_MARGIN 4
+
+void runtime_set_virtual_resolution(int w, int h)
+{
+    if (w < 0) w = 0;
+    if (h < 0) h = 0;
+    if (w == 0 || h == 0) { w = 0; h = 0; }
+    g_virtual_w = w;
+    g_virtual_h = h;
+}
+
+uint16_t recomp_row_start(CPU *cpu, uint16_t seg, uint16_t index2)
+{
+    int row = index2 >> 1;
+    if (row >= LINE_TABLE_ROWS && row < mem_read16(cpu, cpu->ss, 0x7FAC))
+        return (uint16_t)(row * mem_read16(cpu, cpu->ss, 0x7FAE));
+    return mem_read16(cpu, seg, (uint16_t)(LINE_TABLE_OFF + index2));
+}
+
+void runtime_get_virtual_resolution(int *w, int *h)
+{
+    if (w) *w = g_virtual_w;
+    if (h) *h = g_virtual_h;
+}
+
+/* The catch-all region is registered once with the startup screen size, and a
+ * press outside every region is dropped: title bars beyond it would be dead. */
+static void mouse_screen_region_resize(CPU *cpu, uint16_t ds, int w, int h)
+{
+    uint16_t off = mem_read16(cpu, ds, MOUSE_REGIONS_PTR_OFF);
+    uint16_t seg = mem_read16(cpu, ds, MOUSE_REGIONS_PTR_OFF + 2);
+    if (!seg) return;
+    int n = mem_read8(cpu, seg, off);
+    for (int i = 0; i < n; i++) {
+        uint16_t e = (uint16_t)(off + 2 + i * MOUSE_REGION_SIZE);
+        if (mem_read16(cpu, seg, (uint16_t)(e + 12)) != MOUSE_REGION_SCREEN)
+            continue;
+        mem_write16(cpu, seg, (uint16_t)(e + 4), (uint16_t)(w - 1));
+        mem_write16(cpu, seg, (uint16_t)(e + 6), (uint16_t)(h - 1));
+    }
+}
+
+/* Rebuild the guest's EGA geometry globals and line-offset table in the main
+ * DGROUP.  Called after every BIOS mode set and when the host expands or
+ * shrinks the virtual UI canvas for a resized window. */
+static void apply_virtual_resolution_to_ds(CPU *cpu, uint16_t ds)
+{
+    int w = g_virtual_w, h = g_virtual_h;
+    const char *s = getenv("SIMEARTH_VIRTUAL_RES");
+    if (s && *s) {
+        int ew = 0, eh = 0;
+        if (sscanf(s, "%dx%d", &ew, &eh) == 2) { w = ew; h = eh; }
+    }
+    int nw = 640, nh = 350;
+    video_get_native_size(&nw, &nh);
+    uint8_t mode = video_get_mode();
+    if (mode != 0x10 && mode != 0x12) return;
+    int use_virtual = 1;
+    int stride = w / 8;
+    if (w <= 0 || h <= 0 || (w == nw && h == nh)) {
+        use_virtual = 0;
+    } else if ((w & 7) != 0 || w < nw || h < nh ||
+               stride <= 0 || stride > 255 || w > 2040 || h > 650 ||
+               (long)stride * h > 65536L ||
+               (long)stride * (h - 1) >= 65536L) {
+        trace_log("[VIDEO] ignoring virtual UI %dx%d (native %dx%d) limits\n",
+                  w, h, nw, nh);
+        use_virtual = 0;
+    }
+    if (!use_virtual) {
+        w = nw; h = nh; stride = nw / 8;
+    }
+    g_recomp_track_fn = use_virtual;
+    video_set_custom_size(w, h, stride);
+    mem_write16(cpu, ds, 0x7FAA, (uint16_t)w);
+    mem_write16(cpu, ds, 0x7FAC, (uint16_t)h);
+    mem_write16(cpu, ds, 0x7FAE, (uint16_t)stride);
+    uint16_t tabseg = mem_read16(cpu, ds, 0x7FA6);
+    for (int y = 0; y < h && y < LINE_TABLE_ROWS; y++)
+        mem_write16(cpu, tabseg, (uint16_t)(LINE_TABLE_OFF + 2 * y),
+                    (uint16_t)(y * stride));
+    /* The guest derives these bounds from the canvas size only at startup, so
+     * a live resize has to refresh them or windows and the cursor stay
+     * confined to the old area. */
+    mem_write16(cpu, ds, SCREEN_CLIP_RIGHT_OFF, (uint16_t)(w - 1));
+    mem_write16(cpu, ds, SCREEN_CLIP_BOTTOM_OFF, (uint16_t)(h - 1));
+    mouse_screen_region_resize(cpu, ds, w, h);
+    if (g_mouse_range_set) {
+        g_mx_max = w - MOUSE_RANGE_MARGIN;
+        g_my_max = h - MOUSE_RANGE_MARGIN;
+    }
+    trace_log("[VIDEO] %s UI %dx%d stride=%d (native %dx%d)\n",
+              use_virtual ? "virtual" : "native", w, h, stride, nw, nh);
+}
+
+static void guest_far_call(CPU *cpu, uint16_t seg, uint16_t off)
+{
+    push16(cpu, cpu->cs);
+    push16(cpu, 0xFFFF);
+    recomp_dispatch(cpu, seg, off);
+    recomp_run_tail(cpu);
+}
+
+/* ---- Centered dialogs ---------------------------------------------------
+ * Dialog templates carry fixed positions laid out around the middle of a
+ * 640x350 screen.  On a larger canvas a dialog is moved to the real middle
+ * when it opens, and its template is restored when it closes so the shift is
+ * neither accumulated nor saved with the window layout. */
+#define WINDOW_SEG          0x4B2Du
+#define WINDOW_TABLE_OFF    0x0800u  /* per window: far template pointer, ... */
+#define WINDOW_ENTRY_SIZE   0x1D
+#define WINDOW_STATE        4        /* bit 0: open */
+#define WINDOW_COUNT_OFF    0x6182u
+#define WINDOW_MAX          64
+#define WINDOWS_LOADED_OFF  0xA400u  /* DGROUP: templates are final */
+#define TEMPLATE_FLAGS      0x02
+#define TEMPLATE_RECT       0x14     /* left, top, right, bottom */
+#define TEMPLATE_ANCHORS    0x1C     /* one byte per edge */
+#define TFLAG_DRAGGABLE     0x0080u
+#define TFLAG_MODAL         0x0100u
+#define ANCHOR_SCREEN       0x64     /* edge is an absolute coordinate */
+
+typedef struct {
+    uint8_t moved;         /* the template currently holds x, y */
+    uint8_t rects_shifted; /* so do the resolved item rectangles */
+    int16_t x, y, home_x, home_y;
+} DialogShift;
+static DialogShift g_dialog_shift[WINDOW_MAX];
+
+/* Locate the frame item of a dialog's template.  Movable windows keep the
+ * position the player gave them, and palettes/popups anchored to something
+ * other than the screen are placed by the guest: neither is centered. */
+static int dialog_template(CPU *cpu, int id, uint16_t *seg, uint16_t *item)
+{
+    int n = mem_read16(cpu, WINDOW_SEG, WINDOW_COUNT_OFF);
+    if (id < 0 || id >= n || id >= WINDOW_MAX) return 0;
+    uint16_t w = (uint16_t)(WINDOW_TABLE_OFF + id * WINDOW_ENTRY_SIZE);
+    uint16_t off = mem_read16(cpu, WINDOW_SEG, w);
+    uint16_t s = mem_read16(cpu, WINDOW_SEG, (uint16_t)(w + 2));
+    if (!s) return 0;
+    uint16_t e = (uint16_t)(off + mem_read16(cpu, s, (uint16_t)(off + 2)));
+    uint16_t flags = mem_read16(cpu, s, (uint16_t)(e + TEMPLATE_FLAGS));
+    uint16_t a = (uint16_t)(e + TEMPLATE_ANCHORS);
+    if (!(flags & TFLAG_MODAL) && (flags & TFLAG_DRAGGABLE)) return 0;
+    if (mem_read8(cpu, s, a) != ANCHOR_SCREEN ||
+        mem_read8(cpu, s, (uint16_t)(a + 1)) != ANCHOR_SCREEN ||
+        mem_read8(cpu, s, (uint16_t)(a + 2)) != 0 ||   /* width */
+        mem_read8(cpu, s, (uint16_t)(a + 3)) != 1)     /* height */
+        return 0;
+    *seg = s;
+    *item = e;
+    return 1;
+}
+
+static int dialog_is_open(CPU *cpu, int id)
+{
+    return mem_read8(cpu, WINDOW_SEG,
+                     (uint16_t)(WINDOW_TABLE_OFF + id * WINDOW_ENTRY_SIZE +
+                                WINDOW_STATE)) & 1;
+}
+
+static int any_dialog_open(CPU *cpu)
+{
+    uint16_t seg, item;
+    if (!mem_read16(cpu, GUEST_MAIN_STACK_SEG, WINDOWS_LOADED_OFF)) return 0;
+    for (int id = 0; id < WINDOW_MAX; id++)
+        if (dialog_template(cpu, id, &seg, &item) && dialog_is_open(cpu, id))
+            return 1;
+    return 0;
+}
+
+/* Put a shifted template back unless the player dragged the dialog since. */
+static void dialog_restore(CPU *cpu, int id, uint16_t seg, uint16_t item)
+{
+    DialogShift *d = &g_dialog_shift[id];
+    uint16_t r = (uint16_t)(item + TEMPLATE_RECT);
+    if (d->moved && (int16_t)mem_read16(cpu, seg, r) == d->x &&
+        (int16_t)mem_read16(cpu, seg, (uint16_t)(r + 2)) == d->y) {
+        mem_write16(cpu, seg, r, (uint16_t)d->home_x);
+        mem_write16(cpu, seg, (uint16_t)(r + 2), (uint16_t)d->home_y);
+    }
+    d->moved = 0;
+}
+
+static void dialog_center(CPU *cpu, int id, uint16_t seg, uint16_t item)
+{
+    int nw = 640, nh = 350;
+    video_get_native_size(&nw, &nh);
+    int w = mem_read16(cpu, GUEST_MAIN_STACK_SEG, 0x7FAA);
+    int h = mem_read16(cpu, GUEST_MAIN_STACK_SEG, 0x7FAC);
+    if (w <= nw && h <= nh) return;
+    DialogShift *d = &g_dialog_shift[id];
+    uint16_t r = (uint16_t)(item + TEMPLATE_RECT);
+    d->home_x = (int16_t)mem_read16(cpu, seg, r);
+    d->home_y = (int16_t)mem_read16(cpu, seg, (uint16_t)(r + 2));
+    int x = (w - (int16_t)mem_read16(cpu, seg, (uint16_t)(r + 4))) / 2;
+    int y = (h - (int16_t)mem_read16(cpu, seg, (uint16_t)(r + 6))) / 2;
+    /* Keep the byte column and dither phase the dialog was drawn for. */
+    x += (d->home_x - x) & 7;
+    y += (d->home_y - y) & 1;
+    d->x = (int16_t)x;
+    d->y = (int16_t)y;
+    d->moved = 1;
+    d->rects_shifted = 1;
+    mem_write16(cpu, seg, r, (uint16_t)x);
+    mem_write16(cpu, seg, (uint16_t)(r + 2), (uint16_t)y);
+}
+
+/* The guest looks up item rectangles of some dialogs just before opening them
+ * (the copy-protection answer field), so those have to be centered already. */
+static void dialog_resolve_closed(CPU *cpu, int id, uint16_t seg, uint16_t item)
+{
+    DialogShift *d = &g_dialog_shift[id];
+    dialog_restore(cpu, id, seg, item);
+    int stale = d->rects_shifted;
+    d->rects_shifted = 0;
+    dialog_center(cpu, id, seg, item);
+    if (!d->moved && !stale) return;
+    CPU saved = *cpu;
+    push16(cpu, (uint16_t)id);
+    guest_far_call(cpu, 0x1B26, 0x00D1);   /* fn_1B331: resolve item rects */
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    dialog_restore(cpu, id, seg, item);
+}
+
+static void dialog_center_poll(CPU *cpu, const char *fn)
+{
+    int open = !strcmp(fn, "fn_1B82E");              /* open window */
+    int lookup = !strcmp(fn, "fn_1C09B");            /* get item rectangle */
+    if (!open && !lookup && strcmp(fn, "fn_1B9B4") != 0) return;  /* close */
+    if (!mem_read16(cpu, GUEST_MAIN_STACK_SEG, WINDOWS_LOADED_OFF)) return;
+    uint16_t arg = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+    int id = (lookup || (arg & 0xFF00)) ? arg >> 8 : arg;
+    uint16_t seg, item;
+    if (!dialog_template(cpu, id, &seg, &item)) return;
+    if ((open || lookup) && dialog_is_open(cpu, id)) return;
+    if (lookup) {
+        dialog_resolve_closed(cpu, id, seg, item);
+        return;
+    }
+    dialog_restore(cpu, id, seg, item);
+    if (open) dialog_center(cpu, id, seg, item);
+}
+
+/* A resize crops or exposes parts of windows that the guest believes are
+ * already painted, so it has to repaint the whole desktop.  That is only safe
+ * at the top of its event loop, not from whichever call polled the host. */
+static int g_canvas_repaint_pending;
+/* Resizes wait for an open dialog: it could not be moved, so a smaller canvas
+ * might put its buttons out of reach.  They also wait for a live window drag,
+ * whose buffers are sized for the current canvas.  Meanwhile the host scales
+ * the old canvas to the window. */
+static int g_canvas_resize_deferred;
+
+#define EVENT_LOOP_FN        "fn_04CA4"
+#define EVENT_LOOP_BUSY_OFF  0x10D4u  /* nonzero inside menus, drags, dialogs */
+
+/* Drop the globe's cached list so the next draw rebuilds it for the new row
+ * stride.  The guest keeps the finished file open read-only, so it has to be
+ * closed for fn_0E38E to create it again. */
+static void globe_list_invalidate(CPU *cpu)
+{
+    uint16_t fd = mem_read16(cpu, cpu->ds, GLOBE_LIST_FD_OFF);
+    if (!fd) return;
+    push16(cpu, fd);
+    guest_far_call(cpu, 0x2444, 0x0FE6);   /* fn_25426: CRT close */
+    (void)pop16(cpu);
+    mem_write16(cpu, cpu->ds, GLOBE_LIST_FD_OFF, 0);
+    mem_write16(cpu, cpu->ds, GLOBE_LIST_CACHED_OFF, 0);
+}
+
+static void canvas_repaint_poll(CPU *cpu, const char *fn)
+{
+    if (!(g_canvas_repaint_pending || g_canvas_resize_deferred) ||
+        strcmp(fn, EVENT_LOOP_FN) != 0)
+        return;
+    if (cpu->ds != GUEST_MAIN_STACK_SEG ||
+        mem_read16(cpu, cpu->ds, EVENT_LOOP_BUSY_OFF) != 0)
+        return;
+    if (g_canvas_resize_deferred) runtime_apply_virtual_resolution(cpu);
+    if (!g_canvas_repaint_pending) return;
+    g_canvas_repaint_pending = 0;
+    CPU saved = *cpu;
+    guest_far_call(cpu, 0x1692, 0x02A5);   /* fn_16BC5: hide the cursor */
+    guest_far_call(cpu, 0x194B, 0x03EA);   /* fn_1989A: window clip regions */
+    globe_list_invalidate(cpu);
+    push16(cpu, 0);
+    guest_far_call(cpu, 0x048D, 0x000C);   /* fn_048DC(0): globe point list */
+    (void)pop16(cpu);
+    video_clear_workspace();
+    guest_far_call(cpu, 0x048D, 0x0988);   /* fn_05258: repaint all windows */
+    guest_far_call(cpu, 0x1692, 0x01E8);   /* fn_16B08: show the cursor */
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    trace_log("[VIDEO] repainted desktop after canvas resize\n");
+}
+
+static void virtual_resolution_override(CPU *cpu)
+{
+    if (cpu) apply_virtual_resolution_to_ds(cpu, GUEST_MAIN_STACK_SEG);
+}
+
+void runtime_apply_virtual_resolution(CPU *cpu)
+{
+    if (!cpu) return;
+    uint16_t ds = GUEST_MAIN_STACK_SEG;
+    g_canvas_resize_deferred = g_drag.screen != NULL || any_dialog_open(cpu);
+    if (g_canvas_resize_deferred) return;
+    uint16_t old_w = mem_read16(cpu, ds, 0x7FAA);
+    uint16_t old_h = mem_read16(cpu, ds, 0x7FAC);
+    apply_virtual_resolution_to_ds(cpu, ds);
+    if (mem_read16(cpu, ds, 0x7FAA) != old_w ||
+        mem_read16(cpu, ds, 0x7FAC) != old_h)
+        g_canvas_repaint_pending = 1;
+}
+
 static void bios_int10_impl(CPU *cpu)
 {
     uint8_t old_mode = g_video_mode;
@@ -3181,6 +3537,7 @@ static void bios_int10_impl(CPU *cpu)
             g_low[0x449] = cpu->al;
             g_low[0x44A] = (cpu->al == 0x13 || cpu->al == 0x0D) ? 40 : 80;
             video_set_mode(cpu->al);
+            virtual_resolution_override(cpu);
             enhancements_dispatch_video_mode(cpu, old_mode, cpu->al);
             trace_log("[INT10] set mode %02X\n", cpu->al);
             break;
@@ -3315,7 +3672,6 @@ static void bios_int16_impl(CPU *cpu)
 
 /* Mouse: INT 33h.  State is in device units the game sets with functions 7/8;
  * platform_mouse gives host coordinates in the game's video pixels. */
-static int g_mx_min, g_mx_max = 639, g_my_min, g_my_max = 199;
 static int g_m_lastx, g_m_lasty;
 static int g_m_prev;
 static int g_m_press[2], g_m_rel[2];
@@ -3350,10 +3706,19 @@ static void menu_click_sticky_begin(CPU *cpu)
 
 static void mouse_map_coords(int hx, int hy, int *x, int *y)
 {
-    int bw = g_mx_max > 0 ? (g_mx_max + 1) : 640;
-    int bh = g_my_max > 0 ? (g_my_max + 1) : 350;
-    int xx = g_mx_min + (int)((long)hx * (bw - g_mx_min) / 640);
-    int yy = g_my_min + (int)((long)hy * (bh - g_my_min) / 350);
+    /* platform_mouse returns coordinates in the active guest framebuffer
+     * space (native 640x350, or the expanded virtual canvas when the window
+     * is enlarged), so normalize against the current video size rather than
+     * assuming 640x350.  The guest sets its INT 33 device range to the same
+     * virtual canvas width/height minus a 4-pixel margin. */
+    int gw = 640, gh = 350;
+    video_get_size(&gw, &gh);
+    if (gw <= 0) gw = 640;
+    if (gh <= 0) gh = 350;
+    int bw = g_mx_max > 0 ? (g_mx_max + 1) : gw;
+    int bh = g_my_max > 0 ? (g_my_max + 1) : gh;
+    int xx = g_mx_min + (int)((long)hx * (bw - g_mx_min) / gw);
+    int yy = g_my_min + (int)((long)hy * (bh - g_my_min) / gh);
     if (xx < g_mx_min) xx = g_mx_min;
     if (xx > g_mx_max) xx = g_mx_max;
     if (yy < g_my_min) yy = g_my_min;
@@ -3725,6 +4090,7 @@ static void mouse_int33_impl(CPU *cpu)
             cpu->bx = 2;
             g_mx_min = g_my_min = 0;
             g_mx_max = 639; g_my_max = 199;
+            g_mouse_range_set = 0;
             break;
         case 0x0001: case 0x0002: break;
         case 0x0003:
@@ -3745,10 +4111,12 @@ static void mouse_int33_impl(CPU *cpu)
         }
         case 0x0007:
             g_mx_min = cpu->cx; g_mx_max = cpu->dx;
+            g_mouse_range_set = 1;
             trace_log("[MOUSE] x range %d..%d\n", g_mx_min, g_mx_max);
             break;
         case 0x0008:
             g_my_min = cpu->cx; g_my_max = cpu->dx;
+            g_mouse_range_set = 1;
             trace_log("[MOUSE] y range %d..%d\n", g_my_min, g_my_max);
             break;
         case 0x000C:

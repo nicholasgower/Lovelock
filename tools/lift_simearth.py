@@ -750,6 +750,96 @@ def overlay_entries_for(ovl, thunks_for_arg, log):
     return entries, seg_base_of, seg_end_of
 
 
+# Guest code that addresses EGA/VGA planar memory with a hardcoded 80-byte row.
+# The host can widen the canvas, so these sites must follow the live row stride.
+# recomp_row_bytes(n) (video.c) returns n unchanged on a native-width canvas.
+# Counts are exact so a changed lift fails here instead of drawing garbage.
+STRIDE_ROW_STEPS = {  # [reg + k*0x50] row steps in the tile/point blitters
+    "ovl05_2C6A9": 12, "ovl11_2D583": 48, "ovl12_2D549": 31,
+    "ovl14_2D566": 40, "ovl17_2D588": 66,
+}
+STRIDE_TILE_ROW = (  # di += cl * 80, computed as cx*16 + cx*64
+    "ovl11_2D490", "ovl12_2D490", "ovl14_2D490", "ovl17_2D490")
+STRIDE_MAP_BASE = ("fn_0F8EA", "fn_0F909")  # row * 80 (or * 480/640) by shifts
+STRIDE_MAP_STEP = ("fn_0F542", "fn_0F707", "fn_0F8EA", "fn_0FC59")
+STRIDE_GLOBE_CLIP = "ovl05_2CE2F"  # offset / 80, plus an 80-column stack mask
+
+_ROW_STEP_RE = re.compile(
+    r"(\(cpu->di \+ )(0x(?:50|A0|F0|140|190|1E0|230))\)")
+
+
+def _patch_count(name: str, what: str, got: int, want: int) -> None:
+    if got != want:
+        raise ValueError(f"{name}: expected {want} {what}, found {got}")
+
+
+def patch_row_stride(name: str, body: str) -> str:
+    """Rewrite one lifted body's hardcoded 80-byte rows to the live stride."""
+    if name in STRIDE_ROW_STEPS:
+        body, n = _ROW_STEP_RE.subn(r"\1recomp_row_bytes(\2))", body)
+        _patch_count(name, "row steps", n, STRIDE_ROW_STEPS[name])
+    if name in STRIDE_TILE_ROW:
+        lines = body.split("\n")
+        adds = [i for i, l in enumerate(lines) if l.endswith("/* add di, cx */")]
+        _patch_count(name, "tile row adds", len(adds), 2)
+        lines.insert(adds[1] + 1,
+                     "    cpu->di = (uint16_t)(cpu->di - (cpu->cx >> 6) * 80 + "
+                     "recomp_row_bytes((uint16_t)((cpu->cx >> 6) * 80)));"
+                     " /* live row stride */")
+        body = "\n".join(lines)
+    if name in STRIDE_MAP_BASE:
+        # Each branch is "shl r,1; shl r,1; add r,r2; shl r,1 x4 ..; jmp".
+        out, tail, n = [], [], 0
+        for line in body.split("\n"):
+            m = re.search(r"/\* (.*?) \*/$", line)
+            op = m.group(1) if m else ""
+            if op.startswith("jmp "):
+                shifts = [o for o in tail if o.startswith("shl ")]
+                if len(shifts) >= 6:
+                    reg = shifts[-1][4:6]
+                    out.append(f"    cpu->{reg} = recomp_row_bytes(cpu->{reg});"
+                               " /* live row stride */")
+                    n += 1
+            if re.match(r"(shl|add) (di|ax), |mov bx, ax$", op):
+                tail.append(op)
+            else:
+                tail = []
+            out.append(line)
+        _patch_count(name, "row bases", n, 3)
+        body = "\n".join(out)
+    if name in STRIDE_MAP_STEP:
+        step = "mem_read16(cpu, cpu->ss, 0x67E2)"
+        _patch_count(name, "tile row steps", body.count(step), 2)
+        body = body.replace(step, f"recomp_row_bytes({step})")
+    if name == STRIDE_GLOBE_CLIP:
+        div = "cpu->cx = (uint16_t)(0x50);"
+        _patch_count(name, "stride divisors", body.count(div), 2)
+        body = body.replace(div, "cpu->cx = recomp_row_bytes(0x50);")
+        # One mask byte per column: move the 80-byte array below the other
+        # locals and give it 256 bytes, the widest stride the host allows.
+        for old, new, want in (("0x6A)", "0x170)", 5),
+                               ("cpu->ax = (uint16_t)(0x6E);",
+                                "cpu->ax = (uint16_t)(0x170);", 1),
+                               ("cpu->ax = (uint16_t)(0x50);",
+                                "cpu->ax = (uint16_t)(0x100);", 1)):
+            _patch_count(name, old, body.count(old), want)
+            body = body.replace(old, new)
+    return body
+
+
+# Every indexed read of the guest's scanline offset table goes through
+# recomp_row_start (runtime16.c): the table has room for 480 rows only, and a
+# taller canvas must not spill into the fill patterns stored behind it.
+LINE_TABLE_READS = 74
+_LINE_TABLE_RE = re.compile(
+    r"mem_read16\(cpu, (cpu->\w\w), \(uint16_t\)\((cpu->\w\w) \+ 0x7FF4\)\)")
+
+
+STRIDE_PATCHED = (set(STRIDE_ROW_STEPS) | set(STRIDE_TILE_ROW)
+                  | set(STRIDE_MAP_BASE) | set(STRIDE_MAP_STEP)
+                  | {STRIDE_GLOBE_CLIP})
+
+
 def main():
     global raw_exe
     ap = argparse.ArgumentParser()
@@ -962,6 +1052,55 @@ def main():
         print("lift: symbol metadata validation failed:", file=sys.stderr)
         for msg in sym_errors:
             print(f"  ERROR: {msg}", file=sys.stderr)
+        return 1
+
+    # Wrap every lifted entry in a thin current-function stack bracket so the
+    # host runtime can tell which guest function is executing even after a
+    # callee returns (used by video HAL helpers for legacy VGA memory layout).
+    def _wrap_body(body: str) -> str:
+        m = re.search(r'(?m)^(?:/\*[^\n]*\*/\n)?void (\w+)\(CPU \*cpu\)', body)
+        if not m:
+            return body
+        name = m.group(1)
+        if name in STRIDE_PATCHED:
+            body = patch_row_stride(name, body)
+            stride_patched.add(name)
+        sig = f"void {name}(CPU *cpu)"
+        pos = body.find(sig, m.start())
+        if pos < 0:
+            return body
+        impl = body[:pos] + body[pos:].replace(sig, f"static void {name}_impl(CPU *cpu)", 1)
+        wrapper = (
+            f"\nvoid {name}(CPU *cpu)\n{{\n"
+            f"    if (g_recomp_track_fn) {{\n"
+            f"        int recomp_depth = g_recomp_fn_depth;\n"
+            f"        if (recomp_depth < RECOMP_FN_STACK_MAX)\n"
+            f"            g_recomp_fn_stack[recomp_depth] = \"{name}\";\n"
+            f"        g_recomp_fn_depth = recomp_depth + 1;\n"
+            f"        {name}_impl(cpu);\n"
+            f"        g_recomp_fn_depth = recomp_depth;\n"
+            f"    }} else {{\n"
+            f"        {name}_impl(cpu);\n"
+            f"    }}\n"
+            f"}}"
+        )
+        return impl.rstrip() + "\n" + wrapper
+
+    stride_patched = set()
+    line_table_reads = 0
+    for i, body in enumerate(bodies):
+        bodies[i], n = _LINE_TABLE_RE.subn(
+            r"recomp_row_start(cpu, \1, \2)", body)
+        line_table_reads += n
+    if line_table_reads != LINE_TABLE_READS:
+        print(f"lift: expected {LINE_TABLE_READS} line-table reads, "
+              f"found {line_table_reads}", file=sys.stderr)
+        return 1
+    bodies = [_wrap_body(b) for b in bodies]
+    if stride_patched != STRIDE_PATCHED:
+        print("lift: missing row-stride functions: "
+              + ", ".join(sorted(STRIDE_PATCHED - stride_patched)),
+              file=sys.stderr)
         return 1
 
     # Write chunks.

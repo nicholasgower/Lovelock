@@ -516,7 +516,10 @@ The checks cover:
   query, EGA info, display combo, `AH=11h AL=30h` font pointers/heights/rows
   for modes 03/0D/10/12, runtime port routing into planar GC/map-mask memory
   hook pixels, XYZ retrace toggle, Hercules `3Bx` ports, and a 24-bit 640x350
-  BMP snapshot header/pixel check.  Planar register modes/ops remain covered
+  BMP snapshot header/pixel check.  Virtual UI canvas checks cover the DGROUP
+  geometry globals, the line table and rows past it, the clip and click regions,
+  INT 33h limits, the deferred repaint, centered dialogs and fallback to native
+  for invalid sizes.  Planar register modes/ops remain covered
   by `tools/run_video_selftest.py` (204 checks).
 - **Timer / PIT:** `vga_ticks` 18.2 Hz conversion with `SIMEARTH_TIME_SCALE`
   values `0/-5/abc/1/4/32/999` (clamped 1..32), 54/55 ms tick boundary,

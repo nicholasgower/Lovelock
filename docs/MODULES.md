@@ -208,6 +208,11 @@ covered in [TESTING.md](TESTING.md).
 | `video_gr_mono_2b24a` | `ovl01_2B24A` | GR.OVL 1, `0x2B24A` | Mono/Hercules draw wrapper | `observe_only` |
 | `video_gr_mono_2b4b2` | `ovl01_2B4B2` | GR.OVL 1, `0x2B4B2` | Mono/Hercules draw wrapper | `observe_only` |
 | `video_gr_tandy_driver` | `ovl03_2AD20` | GR.OVL 3, `2AD2:0000` / `0x2AD20` | Tandy mode 09h driver/row table (`tdygaIA`) | `observe_only` |
+| `globe_point_list_refresh` | `fn_048DC` | `048D:000C` / `0x048DC` | Rebuild the cached globe point list for the globe window rectangle, and update the related flag at DGROUP:8541. | `safe_hook` |
+| `globe_point_list_build` | `fn_0E38E` | `0E08:030E` / `0x0E38E` | Create rtglobe.dat, the cached list of globe plane offsets, unless its file handle at DGROUP:1E92 is already set. | `observe_only` |
+| `video_graphics_init` | `fn_17AC8` | `17AC:0008` / `0x17AC8` | Select the display driver and set the screen clip rectangle DGROUP:9C6A..9C70 from the canvas size. | `observe_only` |
+| `video_gr_tile_draw` | `ovl00_2B3C1` | GR.OVL 0, `2AD2:06A1` / `0x2B3C1` | Draw a 16x16 tile from the off-screen cache, clipped to the rectangle list at DGROUP:9C7A. | `observe_only` |
+| `video_gr_cache_write` | `ovl00_2C1D7` | GR.OVL 0, `2AD2:14B7` / `0x2C1D7` | Copy planar image data into the off-screen cache in EGA memory. | `observe_only` |
 | `video_map_default_2d490` | `ovl11_2D490` | MAP.OVL 11, `2D49:0000` / `0x2D490` | Default EGA mode-10 MAP driver entry | `observe_only` |
 | `video_map_default_2d583` | `ovl11_2D583` | MAP.OVL 11, `0x2D583` | Default EGA driver helper/tail target | `observe_only` |
 | `video_map_default_2d6fc` | `ovl11_2D6FC` | MAP.OVL 11, `0x2D6FC` | Default EGA driver companion target | `observe_only` |
@@ -253,6 +258,7 @@ embedded/blank placeholders, not authentic artwork), not full playthroughs.
 | `bda_shift_flags` | data | `0040:0417` / `0x817` byte | Shift/modifier flags updated by built-in old INT 09h | data |
 | `mouse_cursor_show` | `fn_16B08` | `1692:01E8` / `0x16B08` | Draw the software mouse cursor and increment the visible count at DGROUP:8571 when it was zero. | `safe_hook` |
 | `mouse_cursor_hide` | `fn_16BC5` | `1692:02A5` / `0x16BC5` | Undraw the software mouse cursor and decrement the visible count at DGROUP:8571; does nothing when it is already hidden. | `safe_hook` |
+| `mouse_driver_init` | `fn_16A7A` | `1692:015A` / `0x16A7A` | Reset the INT 33h driver and set its range to the canvas width and height (DGROUP:7FAA/7FAC) minus 4. | `observe_only` |
 | `kbd_key_available` | `fn_1A28C` | `1A25:003C` / `0x1A28C` | Check for a waiting key through INT 16h AH=01h (or a pushed-back key at DGROUP:9BF8) without removing it. | `observe_only` |
 | `kbd_drain` | `fn_1AF6E` | `1A60:096E` / `0x1AF6E` | Read and discard keys until kbd_key_available returns 0. | `observe_only` |
 
@@ -328,6 +334,10 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_window_event_filter` | `fn_1DBB2` | `1D56:0652` / `0x1DBB2` | Handle raise, close, move, resize, zoom, scrollbars, text selection, toggles and radio groups for ui_current_event. | `observe_only` |
 | `ui_object_ptr` | `fn_1B268` | `1B26:0008` / `0x1B268` | Look up an object record through ui_window_table and the window's offset list. | `safe_hook` |
 | `ui_window_open` | `fn_1B82E` | `1B26:05CE` / `0x1B82E` | Lay out a window, put it on top of ui_window_stack and draw it; bring it to front if already open. | `safe_hook` |
+| `ui_desktop_repaint` | `fn_05258` | `048D:0988` / `0x05258` | Repaint every window inside the screen clip rectangle at DGROUP:9C6A. | `safe_hook` |
+| `ui_clip_regions_rebuild` | `fn_1989A` | `194B:03EA` / `0x1989A` | Rebuild the visible clip rectangles of every open window from the window stack at DGROUP:992C. | `safe_hook` |
+| `ui_window_layout` | `fn_1B331` | `1B26:00D1` / `0x1B331` | Resolve the anchors of every object in a window into screen rectangles. | `safe_hook` |
+| `ui_object_rect_get` | `fn_1C09B` | `1B26:0E3B` / `0x1C09B` | Copy the resolved screen rectangle of a window object to the caller. | `safe_hook` |
 | `ui_window_close` | `fn_1B9B4` | `1B26:0754` / `0x1B9B4` | Close an open window, remove it from ui_window_stack and redraw the windows below it. | `safe_hook` |
 | `ui_window_to_front` | `fn_1BC1F` | `1B26:09BF` / `0x1BC1F` | Bring a window to the front, opening it if needed, and redraw the parts that were covered. | `safe_hook` |
 | `ui_window_to_back` | `fn_1BDA0` | `1B26:0B40` / `0x1BDA0` | Send a window to the bottom of ui_window_stack and redraw its area. | `observe_only` |
@@ -385,6 +395,7 @@ intro and menus are verified in [PLAYTEST.md](PLAYTEST.md) and
 | `dos_find_dta_wrapper` | `fn_26676` | `2444:2236` / `0x26676` | Find-first/next + DTA wrapper for `.PLA` listing | `observe_only` |
 | `cli_retf_helper`, `sti_retf_helper` | `fn_266B4` / `fn_266B6` | `2444:2274/2276` | Critical-section helpers promoted on snapshot path | `internal_helper` |
 | `port_out16_helper` | `fn_26756` | `2444:2316` / `0x26756` | Port-output helper promoted on snapshot path | `internal_helper` |
+| `crt_close` | `fn_25426` | `2444:0FE6` / `0x25426` | Microsoft C close: INT 21h AH=3Eh, then clear the handle flags. | `safe_hook` |
 
 **Verified save/snapshot contract** (`[save_format]` in catalog):
 
