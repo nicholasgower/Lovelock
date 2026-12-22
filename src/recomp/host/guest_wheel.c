@@ -152,15 +152,13 @@ static int dragging(CPU *cpu)
            (mem_read8(cpu, DGROUP, SIMEARTH_SYM_MOUSE_BUTTONS_HELD_OFFSET) & 3);
 }
 
-/* The guest itself would ignore a click here: a menu is open, or another
- * window is modal.  The question window is modal without having the flag: its
+/* The guest itself would ignore a click here: another window is modal.  The
+ * question window is modal without having the flag: its
  * text entry loop ends on any event, so a posted command would
  * submit the answer. */
 static int input_blocked(CPU *cpu, uint16_t win_seg, int win, int front)
 {
     uint16_t seg, off;
-    if (dg16(cpu, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET) != NO_OPEN_MENU)
-        return 1;
     if (front == win) return 0;
     if (front == WIN_QUESTION) return 1;
     return find_object(cpu, win_seg, front, 0, &seg, &off) &&
@@ -312,6 +310,9 @@ int guest_wheel(CPU *cpu, int x, int y, int delta)
     if (!g_enabled || !cpu || !cpu->mem || cpu->halted || !delta) return 0;
     uint16_t win_seg = dg16(cpu, WINDOW_SEG_PTR);
     if (!win_seg || dragging(cpu)) return 0;
+    /* Closing a menu puts back the pixels it covered. */
+    if (dg16(cpu, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET) != NO_OPEN_MENU)
+        return 0;
     int front;
     int win = window_at(cpu, win_seg, x, y, &front);
     if (win < 0) return 0;

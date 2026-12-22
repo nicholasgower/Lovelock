@@ -2009,6 +2009,7 @@ static void wheel_setup_help_memory(int nlines)
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xC88A, WHEEL_WIN_SEG);
     mem_write16(&g_cpu, WHEEL_DGROUP, 0xC8A0, WHEEL_DGROUP);
     mem_write8(&g_cpu, WHEEL_DGROUP, 0x7FD4, 14); /* line height */
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xA3DA, 0xFFFF); /* no open menu */
     mem_write16(&g_cpu, WHEEL_DGROUP, 0x9978, 0); /* no saved clip state */
     mem_write8(&g_cpu, WHEEL_DGROUP, 0xCF60, 0);  /* no button held */
     /* Window 26 (Help) rect covers (103,116)-(513,287). */
@@ -2289,6 +2290,9 @@ static void test_guest_wheel_lists(void)
     /* Switched off, even Help ignores the wheel and nothing stays queued. */
     wheel_setup_help_memory(27);
     CHECK(wheel_calls(320, 180, -1) == 1);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xA3DA, 1);   /* Help under a menu */
+    CHECK(wheel_calls(320, 180, -1) == 0);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xA3DA, 0xFFFF);
     guest_wheel_set_enabled(0);
     CHECK(!guest_wheel_enabled());
     CHECK(wheel_calls(320, 180, -1) == 0);

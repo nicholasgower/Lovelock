@@ -461,8 +461,8 @@ The wheel acts on the topmost game window under the pointer:
   including its check mark and what Save Options & Windows stores.
 
 The wheel does nothing over other windows.  The Map and Globe have a single size.
-It is also ignored during a click or while a window is being moved, and (except in Help)
-while a menu or a dialog in front blocks clicks.  While the F9 overlay is open, the
+It is also ignored during a click or while a window is being moved, while a menu is
+open, and (except in Help) while a dialog in front blocks clicks.  While the F9 overlay is open, the
 wheel scrolls the overlay instead.
 
 To turn all of this off, use **Mouse wheel** on the Input tab of the F9 settings,

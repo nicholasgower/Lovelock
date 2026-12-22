@@ -1300,24 +1300,32 @@ def scenario_wheel_windows(args, verbose):
            f"unexpected Help steps while covered and raised: {steps}")
 
     # Notches while Help is dragged, first with the button held, then with the
-    # move left running by a quick click.
+    # move left running by a quick click; last, with a menu open over Help.
     mouse = ["0:600:340:0", "3000:300:124:0", "3200:300:124:1",
              "3500:320:140:1", "4500:320:140:0", "5600:320:140:1",
              "5640:320:140:0", "6000:300:124:0", "7500:300:124:1",
-             "7700:300:124:0"]
+             "7700:300:124:0", "9000:70:8:0", "9200:70:8:1", "9400:80:40:1",
+             "11200:600:8:1", "11400:600:8:0", "11600:600:340:0"]
     busy = run_scenario(
         name + "_busy", keys_script([(1500, KEY_ENTER)]), mouse_script(mouse),
-        snaps_script([(9500, "end")]), 10, args.exe, args.game_dir,
+        snaps_script([(8900, "before"), (12200, "after")]), 13,
+        args.exe, args.game_dir,
         extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script(
-            [(t, 320, 200, -1) for t in (2500, 4000, 5000, 6800, 8500)])})
+            [(t, 320, 200, -1) for t in (2500, 4000, 5000, 6800, 8500, 10400)])})
     common_boot_checks(c, busy)
     events = re.findall(r"\[HOST\] (?:help wheel .* line (\d+->\d+)|"
                         r"window drag (begin|end))|\[INPUT\] (wheel) ", busy.text)
     events = ["".join(e) for e in events]
     c.note(f"wheel during window moves: {events}")
     c.need(events == ["wheel", "0->3", "begin", "wheel", "end", "wheel", "3->6",
-                      "begin", "wheel", "end", "wheel", "6->9"],
-           f"unexpected wheel steps around window moves: {events}")
+                      "begin", "wheel", "end", "wheel", "6->9", "wheel"],
+           f"unexpected wheel steps around moves and menus: {events}")
+    f = [busy.snap(n) for n in ("before", "after")]
+    c.need(all(f), "missing menu snapshot")
+    if all(f):
+        d = diff_pixels(f[0], f[1], (100, 134, 480, 284))
+        c.note(f"Help after a menu closed over it: {d} px changed")
+        c.need(d < 60, f"Help changed under the menu ({d})")
 
     # A notch over the exposed Edit map must not answer the open question.
     mouse = ["0:600:340:0"]

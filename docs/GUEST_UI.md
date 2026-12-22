@@ -208,9 +208,14 @@ the window.
 | 11, and all others | Nothing: no working scrollbar and no zoom command | |
 
 Because command `42` is a toggle, it is posted only when the scale would really
-change and the event queue is empty.  Except for Help, the wheel is ignored while a
-menu is open or another window is modal.  No mouse button is ever simulated, so none
-can stick.
+change and the event queue is empty.  Except for Help, the wheel is ignored while
+another window is modal.  No mouse button is ever simulated, so none can stick.
+
+It is ignored everywhere while a menu is open, because closing the menu puts back
+the pixels it covered.  The guest's message boxes (`fn_1A836`, `fn_1AB70`) do the
+same, but are not windows and leave no state to check: a notch over a text window
+behind one still scrolls it, and the part the box covered is then out of date until
+the next redraw.
 
 The wheel is also ignored while a button is held or a window is being moved or
 resized.  That loop, `fn_1D564`, can run with no button held: after a quick click it
