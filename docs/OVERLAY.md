@@ -494,6 +494,9 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
     it, restart and use it again.  Try a key the game uses and one another function
     has.  Switch windows while a new shortcut is awaited; the old one must stay.
     On a non-US layout, check that the page shows the characters on your keys.
+    On Linux, type AltGr characters in the game with an Alt+letter shortcut assigned:
+    AltGr may arrive as plain Alt and trigger it.  With Esc and Caps Lock swapped,
+    the key that acts as Esc must cancel a capture.
     Clear every settings key, then open the settings with Ctrl+Shift+F9.
 
 Not implemented / limitations: pasting into the game's own text fields,
