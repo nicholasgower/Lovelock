@@ -8,6 +8,9 @@
  * host-test-sources: src/recomp/host/host_settings.c
  * host-test-sources: src/recomp/host/host_widgets.c
  */
+#ifndef _WIN32
+#define _XOPEN_SOURCE 700       /* symlink, lstat */
+#endif
 #include "host_test.h"
 #include "recomp/host/host_settings.h"
 #include "recomp/host/host_widgets.h"
