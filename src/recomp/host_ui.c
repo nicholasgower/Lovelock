@@ -477,6 +477,19 @@ static int ui_reset_tab(const HostUi *ui)       /* -1 = all */
     return ui->confirm_row == HOST_UI_ROW_RESET_TAB ? ui->tab : -1;
 }
 
+/* A hidden row also stands for something this session would save when it ends,
+ * so a reset has to reach it even if nothing is saved yet. */
+static void ui_reset_unsaved(HostUi *ui, int tab)
+{
+    char err[256];
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = host_setting(id);
+        if ((s->flags & HOST_SET_HIDDEN) && (tab < 0 || (int)s->tab == tab) &&
+            ui->s[id].source == HOST_UI_SRC_DEFAULT)
+            (void)ui_apply_live(ui, (HostUiSettingId)id, &ui->s[id], err, sizeof err);
+    }
+}
+
 static void ui_open_confirm(HostUi *ui, int row)
 {
     ui->confirm_row = row;
@@ -484,6 +497,7 @@ static void ui_open_confirm(HostUi *ui, int row)
         int n, locked, hidden, tab = ui_reset_tab(ui);
         ui_reset_count(ui, tab, &n, &locked, &hidden);
         if (!n && !hidden) {
+            ui_reset_unsaved(ui, tab);
             if (locked)
                 ui_status(ui, 1, host_text("settings.status.reset_locked",
                           "Nothing to reset; %d fixed by CLI/env this session"),
@@ -523,7 +537,8 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
     if ((s->validate && s->validate(NULL, err, errsz) != 0) ||
         host_prefs_remove_key(ui->host.prefs_path, s->key, err, errsz) != 0)
         return -1;
-    if (differs && !s->restart_required &&
+    /* A hidden row is applied even if its saved text was empty. */
+    if ((differs || (s->flags & HOST_SET_HIDDEN)) && !s->restart_required &&
         ui_apply_live(ui, id, &def, err, errsz) != 0)
         return -1;
     def.pending_restart = s->restart_required &&
@@ -542,9 +557,12 @@ static int ui_confirm_reset(HostUi *ui)
     const char *failed_label = "";
     first_err[0] = '\0';
     ui->mode = HOST_UI_MODE_LIST;
+    int unsaved = 1;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         const HostSetting *s = host_setting(id);
         if (tab >= 0 && (int)s->tab != tab) continue;
+        if ((s->flags & HOST_SET_HIDDEN) && ui->s[id].source != HOST_UI_SRC_DEFAULT)
+            unsaved = 0;
         if (host_ui_setting_locked(ui, (HostUiSettingId)id)) {
             locked++;
             ui_log(ui, "[UI] locked id=%s source=%s", s->key,
@@ -563,6 +581,7 @@ static int ui_confirm_reset(HostUi *ui)
             }
         }
     }
+    if (unsaved) ui_reset_unsaved(ui, tab);     /* after the visible rows */
     ui_log(ui, "[UI] reset scope=%s changed=%d locked=%d failed=%d",
            tab < 0 ? "all" : host_tab_name(tab), changed, locked, failed);
     if (failed) {

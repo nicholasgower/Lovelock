@@ -887,6 +887,10 @@ class BootSuite:
         case("reset", [], f"{key}{saved}\n",
              [place + "0", "[UI] reset id=window_state", "client=1280x700"], 1,
              None, reset)
+        # The same on the first start, when nothing has been saved yet.
+        case("reset_first", [], "# x\n",
+             ["[UI] apply id=window_state", "client=1280x700"], 0, None,
+             reset.replace("key:ENTER;", "key:ENTER;", 1))
         # Fullscreen chosen while running comes back, and the normal size stays.
         case("fullscreen", [], f"{key}{saved}\n",
              [place + "0", "[HOST] fullscreen=1", place + "1"], 2,

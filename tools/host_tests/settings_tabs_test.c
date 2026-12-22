@@ -271,7 +271,28 @@ static void test_reset_hidden(void)
         CHECK(strcmp(g_ui.status, "Window position forgotten") == 0);
         CHECK(logged("changed=0 locked=0 failed=0"));
         CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_DEFAULT);
+        /* A second reset forgets what happened since the first. */
+        key(HOST_UI_KEY_ENTER);
+        CHECK(g_ui.mode == 0 && strstr(g_ui.status, "Already"));
+        CHECK(host_apply_window_state_call.count == 2);
     }
+    /* Nothing saved yet: alone, and together with a visible setting. */
+    open_ui("# x\n", 640, 350);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_ui.mode == 0 && host_apply_window_state_call.count == 1);
+    open_ui("scale = 3\n", 640, 350);
+    set(HOST_UI_SET_SCALE, "3", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(host_apply_window_state_call.count == 1);
+    CHECK(strcmp(g_ui.status, "Reset 1") == 0);
+    /* Another tab's reset has nothing to do with the window. */
+    set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(host_apply_window_state_call.count == 1);
 }
 
 /* With visible settings too, only those are counted. */
