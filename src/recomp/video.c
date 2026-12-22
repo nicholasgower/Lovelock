@@ -251,6 +251,35 @@ static uint8_t planar_pixel_at(int x, int y, int stride)
     return color;
 }
 
+/* Desktop chrome palette indices: light cyan header band, light gray
+ * workspace. */
+#define DESKTOP_HEADER_COLOR 11
+#define DESKTOP_GRAY_COLOR   7
+#define DESKTOP_HEADER_ROWS  18
+
+static int desktop_header_rows(int w, int h, int stride)
+{
+    int rows = 0;
+    while (rows < h && rows < 64 &&
+           planar_pixel_at(w - 1, rows, stride) == DESKTOP_HEADER_COLOR)
+        rows++;
+    return rows > 0 ? rows : DESKTOP_HEADER_ROWS;
+}
+
+/* Fill the workspace below the header band with the desktop gray, leaving the
+ * guest to repaint its windows on top. */
+void video_clear_workspace(void)
+{
+    if (g_kind != VID_PLANAR || !g_planar) return;
+    size_t start = (size_t)desktop_header_rows(g_width, g_height, g_stride) *
+                   (size_t)g_stride;
+    size_t end = (size_t)g_height * (size_t)g_stride;
+    if (start >= end) return;
+    for (int p = 0; p < 4; p++)
+        memset(g_plane[p] + start,
+               (DESKTOP_GRAY_COLOR >> p) & 1 ? 0xFF : 0x00, end - start);
+}
+
 /* Move an existing EGA UI frame to a new virtual stride/height in place.
  * SimEarth's window toolkit only repaints dirty windows, so a live resize must
  * carry the current desktop pixels over to the new row layout, fill newly
@@ -270,14 +299,8 @@ static void migrate_planar_canvas(int old_w, int old_h, int old_stride,
     if (!any) return;               /* mode reset / blank canvas: nothing to keep */
     int old_cache = cache_region_active_for(old_stride, old_h);
     int new_cache = cache_region_active_for(new_stride, new_h);
-    /* SimEarth's EGA desktop chrome uses palette index 11 (light cyan) for the
-     * full-width header band and index 7 (light gray) for the workspace. */
-    const uint8_t header = 11, gray = 7;
-    int header_h = 0;
-    while (header_h < old_h && header_h < 64 &&
-           planar_pixel_at(old_w - 1, header_h, old_stride) == header)
-        header_h++;
-    if (header_h <= 0) header_h = 18;
+    const uint8_t header = DESKTOP_HEADER_COLOR, gray = DESKTOP_GRAY_COLOR;
+    int header_h = desktop_header_rows(old_w, old_h, old_stride);
     uint8_t *scratch = (uint8_t *)malloc(old_bytes ? old_bytes : 1);
     if (!scratch) return;
     for (int p = 0; p < 4; p++) {

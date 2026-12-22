@@ -1,4 +1,4 @@
-﻿/*
+/*
  * runtime16.c - DOS/BIOS/mouse/timer/overlay runtime for SimEarth recomp.
  *
  * First-boot implementation modelled on pcrecomp's recomp16/DinoPark hosts:
@@ -72,6 +72,7 @@ static void irq_invoke(CPU *cpu, int vec);
 static void runtime_service_polls(CPU *cpu, const char *source);
 static int  g_host_wheel_pending;
 static void mouse_wheel_poll(CPU *cpu);
+static void canvas_repaint_poll(CPU *cpu, const char *fn);
 void int_handler(CPU *cpu, int vec);
 
 /* ---- copy-protection answer key ----------------------------------------
@@ -732,6 +733,7 @@ int recomp_enter(const char *fn) {
         menu_click_sticky_begin(g_cpu);
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
         copyprotect_autofill(g_cpu);
+    if (g_cpu) canvas_repaint_poll(g_cpu, fn);
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
@@ -2855,9 +2857,10 @@ static int g_mouse_range_set;
  * during graphics init; every window and cursor draw is clipped to it. */
 #define SCREEN_CLIP_RIGHT_OFF  0x9C6Eu
 #define SCREEN_CLIP_BOTTOM_OFF 0x9C70u
-/* DGROUP word holding the segment of the globe's row stride variable. */
-#define GLOBE_STRIDE_SEG_OFF 0xC5BAu
-#define GLOBE_STRIDE_OFF     0x5D22u
+/* GLOBE.OVL caches its point list of plane offsets in rtglobe.dat: CRT file
+ * handle (0 = create it) and "list written" flag. */
+#define GLOBE_LIST_FD_OFF     0x1E92u
+#define GLOBE_LIST_CACHED_OFF 0x1F08u
 /* Margin fn_16A1B leaves between the canvas size and the INT 33h maximum. */
 #define MOUSE_RANGE_MARGIN 4
 
@@ -2924,11 +2927,61 @@ static void apply_virtual_resolution_to_ds(CPU *cpu, uint16_t ds)
         g_mx_max = w - MOUSE_RANGE_MARGIN;
         g_my_max = h - MOUSE_RANGE_MARGIN;
     }
-    /* GLOBE.OVL's copy of the row stride, computed once by fn_0E20F. */
-    uint16_t globe_seg = mem_read16(cpu, ds, GLOBE_STRIDE_SEG_OFF);
-    if (globe_seg) mem_write16(cpu, globe_seg, GLOBE_STRIDE_OFF, (uint16_t)stride);
     trace_log("[VIDEO] %s UI %dx%d stride=%d (native %dx%d)\n",
               use_virtual ? "virtual" : "native", w, h, stride, nw, nh);
+}
+
+/* A resize crops or exposes parts of windows that the guest believes are
+ * already painted, so it has to repaint the whole desktop.  That is only safe
+ * at the top of its event loop, not from whichever call polled the host. */
+static int g_canvas_repaint_pending;
+
+#define EVENT_LOOP_FN        "fn_04CA4"
+#define EVENT_LOOP_BUSY_OFF  0x10D4u  /* nonzero inside menus, drags, dialogs */
+
+static void guest_far_call(CPU *cpu, uint16_t seg, uint16_t off)
+{
+    push16(cpu, cpu->cs);
+    push16(cpu, 0xFFFF);
+    recomp_dispatch(cpu, seg, off);
+    recomp_run_tail(cpu);
+}
+
+/* Drop the globe's cached list so the next draw rebuilds it for the new row
+ * stride.  The guest keeps the finished file open read-only, so it has to be
+ * closed for fn_0E38E to create it again. */
+static void globe_list_invalidate(CPU *cpu)
+{
+    uint16_t fd = mem_read16(cpu, cpu->ds, GLOBE_LIST_FD_OFF);
+    if (!fd) return;
+    push16(cpu, fd);
+    guest_far_call(cpu, 0x2444, 0x0FE6);   /* fn_25426: CRT close */
+    (void)pop16(cpu);
+    mem_write16(cpu, cpu->ds, GLOBE_LIST_FD_OFF, 0);
+    mem_write16(cpu, cpu->ds, GLOBE_LIST_CACHED_OFF, 0);
+}
+
+static void canvas_repaint_poll(CPU *cpu, const char *fn)
+{
+    if (!g_canvas_repaint_pending || strcmp(fn, EVENT_LOOP_FN) != 0) return;
+    if (cpu->ds != GUEST_MAIN_STACK_SEG ||
+        mem_read16(cpu, cpu->ds, EVENT_LOOP_BUSY_OFF) != 0)
+        return;
+    g_canvas_repaint_pending = 0;
+    CPU saved = *cpu;
+    guest_far_call(cpu, 0x1692, 0x02A5);   /* fn_16BC5: hide the cursor */
+    guest_far_call(cpu, 0x194B, 0x03EA);   /* fn_1989A: window clip regions */
+    globe_list_invalidate(cpu);
+    push16(cpu, 0);
+    guest_far_call(cpu, 0x048D, 0x000C);   /* fn_048DC(0): globe point list */
+    (void)pop16(cpu);
+    video_clear_workspace();
+    guest_far_call(cpu, 0x048D, 0x0988);   /* fn_05258: repaint all windows */
+    guest_far_call(cpu, 0x1692, 0x01E8);   /* fn_16B08: show the cursor */
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    trace_log("[VIDEO] repainted desktop after canvas resize\n");
 }
 
 static void virtual_resolution_override(CPU *cpu)
@@ -2938,7 +2991,14 @@ static void virtual_resolution_override(CPU *cpu)
 
 void runtime_apply_virtual_resolution(CPU *cpu)
 {
-    if (cpu) apply_virtual_resolution_to_ds(cpu, GUEST_MAIN_STACK_SEG);
+    if (!cpu) return;
+    uint16_t ds = GUEST_MAIN_STACK_SEG;
+    uint16_t old_w = mem_read16(cpu, ds, 0x7FAA);
+    uint16_t old_h = mem_read16(cpu, ds, 0x7FAC);
+    apply_virtual_resolution_to_ds(cpu, ds);
+    if (mem_read16(cpu, ds, 0x7FAA) != old_w ||
+        mem_read16(cpu, ds, 0x7FAC) != old_h)
+        g_canvas_repaint_pending = 1;
 }
 
 static void bios_int10_impl(CPU *cpu)

@@ -83,6 +83,7 @@ int  video_init(void);
 void video_shutdown(void);
 void video_set_mode(uint8_t mode);
 void video_set_custom_size(int w, int h, int stride);
+void video_clear_workspace(void);
 uint8_t video_get_mode(void);
 uint8_t video_port_in8(CPU *cpu, uint16_t port);
 void video_port_out8(CPU *cpu, uint16_t port, uint8_t val);
