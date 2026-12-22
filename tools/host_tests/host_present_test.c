@@ -359,11 +359,6 @@ static void test_sizes(void)
     int gx = 5, gy = 6;
     CHECK(!host_present_rect(&cfg, &none, &r) && r.w == 0);
     CHECK(!host_present_map(&cfg, &none, 1, 1, &gx, &gy) && gx == 5 && gy == 6);
-
-    HostFilter f = HOST_FILTER_NEAREST;
-    CHECK((f = host_present_next_filter(f)) == HOST_FILTER_SHARP);
-    CHECK((f = host_present_next_filter(f)) == HOST_FILTER_CRT);
-    CHECK(host_present_next_filter(f) == HOST_FILTER_NEAREST);
 }
 
 /* ---- filters ------------------------------------------------------------- */

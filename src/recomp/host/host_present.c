@@ -154,11 +154,6 @@ int host_present_unmap(const HostPresentConfig *cfg, const HostPresentView *v,
     return 1;
 }
 
-HostFilter host_present_next_filter(HostFilter f)
-{
-    return (HostFilter)(((int)f + 1) % HOST_FILTER_COUNT);
-}
-
 /* ---- filters ------------------------------------------------------------- */
 
 /* Which source pixels each of dst output pixels shows.  Each source pixel is

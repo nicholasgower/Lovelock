@@ -469,6 +469,11 @@ nearest, step 2 does nothing and the backend scales the frame itself exactly as
 before.  New colour work belongs before the horizontal pass, screen-space work
 after the vertical one.
 
+**Hotkeys.**  Change the filter with
+`host_ui_step_setting(ui, HOST_UI_SET_DISPLAY_FILTER, 1)`, never by writing
+`g_present_cfg`: that saves the choice, keeps F9 in step and respects a value
+fixed by the command line or environment.
+
 **4:3 and the resizable workspace.**  4:3 fixes the shape of a *pixel*, from the
 video mode's own size (640x350 gives pixels 1.37 times as tall as wide), not the
 shape of the whole picture.  A larger window therefore still adds workspace: a

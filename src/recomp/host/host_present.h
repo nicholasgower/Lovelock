@@ -39,6 +39,9 @@ typedef enum HostFit {
 
 /* All zero is the original presentation.  Only int-sized members: it is
  * compared as a whole. */
+/* Change it through the settings, e.g. host_ui_step_setting(ui,
+ * HOST_UI_SET_DISPLAY_FILTER, 1) for a hotkey, so that prefs, F9 and options
+ * fixed on the command line stay right. */
 typedef struct HostPresentConfig {
     HostFilter filter;
     HostAspect aspect;
@@ -79,8 +82,6 @@ int host_present_canvas_height(const HostPresentConfig *cfg,
  * is unknown and gives 2x. */
 void host_present_auto_4_3(int native_w, int native_h, int work_w, int work_h,
                            int *cw, int *ch);
-
-HostFilter host_present_next_filter(HostFilter f);
 
 /* Buffers and lookup tables of the software filters.  Zero-initialize. */
 typedef struct HostPresent {
