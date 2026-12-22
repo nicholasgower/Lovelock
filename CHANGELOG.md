@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Safe mode (`docs/QOL.md`, #26):** if a setting keeps the game from starting
+  or makes it unusable, start it with `--safe-mode`.  It opens in a small window
+  with default settings and ignores the saved ones, even if the settings file is
+  damaged.  Press F9 there to reset them.  Resetting now asks whether to save the
+  reset or use it for this session only.
 - **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change
