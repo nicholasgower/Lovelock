@@ -5014,11 +5014,14 @@ def scenario_map_inspector(args, verbose):
     merged = Checker("map_inspector", verbose)
 
     def one(mode):
+        name = f"map_inspector_{mode}"
+        ui = [f"{ms}:snap:{n}" for ms, n in client]
+        if mode == "pinned":        # F9, Enhancements, Map inspector, two right
+            ui = [f"{11300 + 40 * i}:key:{k}" for i, k in enumerate(
+                ["F9", "TAB", "TAB", "TAB", "TAB", "DOWN", "RIGHT", "RIGHT", "ESC"])] + ui
         extra = {"SIMEARTH_UI_CLIENT": "1280x700",
-                 "SIMEARTH_UI_SCRIPT": ";".join(f"{ms}:snap:{n}" for ms, n in client)}
-        if mode:
-            extra["SIMEARTH_MAP_INSPECTOR"] = mode
-        name = f"map_inspector_{mode or 'off'}"
+                 "SIMEARTH_UI_SCRIPT": ";".join(ui),
+                 "SIMEARTH_PREFS": str(ROOT / "work" / "playtest" / name / "host.ini")}
         run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
                            36, args.exe, args.game_dir, extra=extra)
         c = Checker(name, verbose)
@@ -5028,10 +5031,12 @@ def scenario_map_inspector(args, verbose):
 
     jobs = 2 if getattr(args, "jobs", 1) > 1 else 1
     with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-        on, off = pool.map(one, ("pinned", None))
+        on, off = pool.map(one, ("pinned", "off"))
 
     c = merged
     c.need("[HOST] inspector" not in off.text, "inspector ran while off")
+    c.need("[UI] apply id=map_inspector value=pinned" in on.text,
+           "F9 did not switch the inspector on")
     seen = re.findall(r"^\[HOST\] inspector (map|edit) (\d+),(\d+) ([^|]*?) \| (.*?)\r?$",
                       on.text, re.M)
     c.note(f"{len(seen)} inspector updates")

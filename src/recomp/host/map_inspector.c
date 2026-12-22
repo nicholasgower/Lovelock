@@ -181,14 +181,6 @@ int map_inspector_init(MapInspector *mi, HostPages *pages)
     return host_pages_register(pages, &g_page, mi);
 }
 
-int map_inspector_parse_mode(const char *text)
-{
-    static const char *const names[] = { "off", "pointer", "pinned" };
-    for (int i = 0; text && i < 3; i++)
-        if (!strcmp(text, names[i])) return i;
-    return -1;
-}
-
 void map_inspector_set_mode(MapInspector *mi, MapInspectorMode mode)
 {
     if (mi->mode == mode) return;

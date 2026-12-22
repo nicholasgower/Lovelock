@@ -930,7 +930,7 @@ ovl01 GR.OVL SMC sites: 27 (0x2B06B, 0x2B0B1, 0x2B0EF, 0x2B392, 0x2B399, 0x2B3BB
 ovl02 GR.OVL SMC sites: 7 (0x2B079, 0x2B363, 0x2B373, 0x2B393, 0x2B4AB, 0x2B4C4, 0x2B4F5)
 ovl03 GR.OVL SMC sites: 15 (0x2B222, 0x2B259, 0x2B283, 0x2B624, 0x2B640, 0x2B64E, 0x2B6AE, 0x2B6C9, 0x2B6D7, 0x2B8B4, 0x2B8DA, 0x2B8F5, 0x2B9AF, 0x2B9D8, 0x2B9F2)
 lifted resident=1254 overlay=311 total=1565
-symbols: 331 (212 functions + 119 data) in 11 modules -> recomp_symbols.h/.c
+symbols: 336 (217 functions + 119 data) in 11 modules -> recomp_symbols.h/.c
 chunks=21 overrides(thunks)=78 unresolved_stubs=3 lift_errors=0
 stubs:
   far_2444_1D40

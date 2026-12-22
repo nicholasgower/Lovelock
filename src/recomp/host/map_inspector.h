@@ -38,8 +38,6 @@ typedef struct MapInspector {
 /* Registers the page.  Returns 0, or -1 when the registry refuses it. */
 int map_inspector_init(MapInspector *mi, HostPages *pages);
 
-/* "off", "pointer" or "pinned"; -1 for anything else. */
-int map_inspector_parse_mode(const char *text);
 void map_inspector_set_mode(MapInspector *mi, MapInspectorMode mode);
 
 /* Look at the cell under a guest pointer position and redraw if anything shown

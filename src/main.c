@@ -1975,11 +1975,10 @@ static void ui_set_window_title(const char *utf8);
 
 static MapInspector g_inspector;
 
-static void ui_inspector_init(void)
+static void ui_inspector_init(int mode)
 {
     map_inspector_init(&g_inspector, host_ui_pages(&g_host_ui));
-    int mode = map_inspector_parse_mode(getenv("SIMEARTH_MAP_INSPECTOR"));
-    if (mode > 0) map_inspector_set_mode(&g_inspector, (MapInspectorMode)mode);
+    map_inspector_set_mode(&g_inspector, (MapInspectorMode)mode);
 }
 
 static void ui_inspector_poll(CPU *cpu)
@@ -4556,6 +4555,13 @@ int host_apply_mute(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    map_inspector_set_mode(&g_inspector, (MapInspectorMode)v->i);
+    return 0;
+}
+
 int host_apply_screenshot_format(const HostSettingValue *v, char *err,
                                  size_t errsz)
 {
@@ -5073,7 +5079,7 @@ int main(int argc, char **argv)
         }
         ui_headless_client_init();
         ui_clipboard_init();
-        ui_inspector_init();
+        ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);

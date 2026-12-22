@@ -50,6 +50,9 @@ overlay use (default) nothing is drawn or logged.
                         guest-trace, mute-focus, menu-es, reference-audio,
                         or none; env SIMEARTH_ENHANCE
 --no-enhance            disable all enhancements (overrides env/prefs)
+--map-inspector off|pointer|pinned
+                        show the map cell under the pointer (default off;
+                        see docs/MAP_INSPECTOR.md)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
@@ -72,7 +75,7 @@ error and exit code 2 **before** booting or touching the guest.  Existing
 2. existing environment variable (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`,
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
-   `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`)
+   `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MAP_INSPECTOR`)
 3. host prefs file
 4. built-in default
 
@@ -125,6 +128,7 @@ save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
+map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
@@ -675,10 +679,10 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (412 cases).
+codes and precedence with a recorded baseline (420 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 5,426 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 5,618 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
 25 boot cases (28 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot

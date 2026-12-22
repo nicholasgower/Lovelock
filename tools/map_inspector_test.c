@@ -497,9 +497,6 @@ static void test_page(void)
     put_cell(53, 36, (5 << 5) | 14, 0xD4);
     host_pages_init(&pages, NULL);
     CHECK(map_inspector_init(&mi, &pages) == 0);
-    CHECK(map_inspector_parse_mode("off") == 0 && map_inspector_parse_mode("pointer") == 1 &&
-          map_inspector_parse_mode("pinned") == 2 && map_inspector_parse_mode("on") == -1 &&
-          map_inspector_parse_mode(NULL) == -1);
 
     /* Off: nothing open, nothing drawn, nothing read. */
     CHECK(!update(&mi, 300, 200) && !mi.have);
