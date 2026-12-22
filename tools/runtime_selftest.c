@@ -229,8 +229,21 @@ static void reset_dispatch(void)
     g_timer_disp_count = 0;
 }
 
+/* Live window drag test: stand in for the guest redraw callback by painting
+ * the rectangle the dragged window was hiding. */
+static int g_disp_drag_paint;
+static int g_disp_drag_cursor_calls;
+
 int recomp_dispatch(CPU *cpu, unsigned seg, unsigned off)
 {
+    if (g_disp_drag_paint) {
+        if (seg == 0x1692 && (off == 0x02A5 || off == 0x01E8))
+            g_disp_drag_cursor_calls++;
+        if (seg == 0x1B26 && off == 0x048E)
+            for (int y = 100; y < 140; y++)
+                for (int x = 200; x < 264; x++)
+                    video_write_index(cpu, x, y, 3);
+    }
     g_disp_count++;
     g_disp_seg = seg;
     g_disp_off = off;
@@ -2022,6 +2035,141 @@ static void int10_set_mode(uint8_t mode)
     call_int(0x10);
 }
 
+/* ---- Live window dragging ---------------------------------------------- */
+#define DRAG_SW 640
+#define DRAG_SH 350
+static uint8_t g_drag_px[DRAG_SW * DRAG_SH];
+
+/* Push a guest far-call frame (args in C order) and enter `fn`. */
+static int drag_enter(const char *fn, int nargs, const uint16_t *args)
+{
+    g_cpu.ss = 0x8000;
+    g_cpu.sp = (uint16_t)(0x1000 - 4 - nargs * 2);
+    mem_write16(&g_cpu, g_cpu.ss, g_cpu.sp, 0x1234);
+    mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), 0x1000);
+    for (int i = 0; i < nargs; i++)
+        mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 4 + i * 2), args[i]);
+    return recomp_enter(fn);
+}
+
+static uint8_t drag_pattern(int wx, int wy)
+{
+    return (uint8_t)(8 + ((wx * 3 + wy * 5) & 7));
+}
+
+/* Pixels that differ from "window at x,y; colour 3 where it used to be;
+ * colour 1 elsewhere". */
+static int drag_bad_pixels(int x, int y)
+{
+    int bad = 0;
+    video_read_indices(&g_cpu, g_drag_px);
+    for (int py = 0; py < DRAG_SH; py++)
+        for (int px = 0; px < DRAG_SW; px++) {
+            int in_new = px >= x && px < x + 64 && py >= y && py < y + 40;
+            int in_old = px >= 200 && px < 264 && py >= 100 && py < 140;
+            uint8_t want = in_new ? drag_pattern(px - x, py - y) : in_old ? 3 : 1;
+            bad += g_drag_px[py * DRAG_SW + px] != want;
+        }
+    return bad;
+}
+
+static void drag_setup(uint16_t *loop_args, int resize)
+{
+    static const uint16_t rect[4] = { 200, 100, 264, 140 };
+    video_set_mode(0x10);
+    for (int y = 0; y < DRAG_SH; y++)
+        for (int x = 0; x < DRAG_SW; x++)
+            video_write_index(&g_cpu, x, y,
+                x >= 200 && x < 264 && y >= 100 && y < 140
+                    ? drag_pattern(x - 200, y - 100) : 1);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xC88A, WHEEL_WIN_SEG);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0xC8A0, WHEEL_DGROUP);
+    mem_write8(&g_cpu, WHEEL_DGROUP, 0x7FD4, 14);
+    mem_write8(&g_cpu, WHEEL_DGROUP, 0x8571, 1);     /* cursor visible */
+    wheel_set_rect(WHEEL_WIN_SEG, 9, 200, 100, 264, 140);
+    wheel_set_rect(WHEEL_WIN_SEG, 1, 87, 76, 601, 331);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992C, 9);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992E, 1);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x9930, 0x8000);
+    for (int i = 0; i < 4; i++)
+        mem_write16(&g_cpu, 0x7000, (uint16_t)(0x40 + i * 2), rect[i]);
+    loop_args[0] = 0x40; loop_args[1] = 0x7000;      /* rect far* */
+    loop_args[2] = 0x60; loop_args[3] = 0x7000;      /* delta far* */
+    loop_args[4] = (uint16_t)resize;
+    loop_args[5] = loop_args[6] = loop_args[7] = 0;
+}
+
+static void test_window_drag(void)
+{
+    uint16_t loop[8], pos[4] = { 240, 120, 304, 160 };
+    CHECK(init_image("selftest.rom") == 0);
+    CHECK(video_init() == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    reset_dispatch();
+    g_cpu.es = 0;
+    g_cpu.ax = 0x000C;
+    call_int(0x33);
+    g_disp_drag_paint = 1;
+    g_disp_drag_cursor_calls = 0;
+
+    /* The guest loop still runs; the window is unchanged on screen. */
+    drag_setup(loop, 0);
+    CHECK(drag_enter("fn_1D564", 8, loop) == 0);
+    CHECK(g_cpu.sp == 0x1000 - 4 - 16 && g_cpu.ss == 0x8000);
+    CHECK(drag_bad_pixels(200, 100) == 0);
+    CHECK(g_disp_drag_cursor_calls > 0);
+    CHECK(!runtime_present_held());
+    CHECK(mem_read16(&g_cpu, WHEEL_DGROUP, 0x992C) == 9);
+    CHECK(mem_read16(&g_cpu, WHEEL_DGROUP, 0x992E) == 1);
+    CHECK(mem_read16(&g_cpu, WHEEL_DGROUP, 0x9930) == 0x8000);
+
+    /* Outline draws are replaced: whole window moves, backdrop is restored. */
+    CHECK(drag_enter("fn_1C858", 4, pos) == 1);
+    CHECK(g_cpu.sp == 0x1000 - 8);                   /* far return popped */
+    CHECK(drag_bad_pixels(240, 120) == 0);
+    pos[0] = 600; pos[1] = 330;                      /* past the corner */
+    CHECK(drag_enter("fn_1C858", 4, pos) == 1);
+    CHECK(drag_bad_pixels(600, 330) == 0);
+    pos[0] = (uint16_t)-24; pos[1] = 90;             /* past the left edge */
+    CHECK(drag_enter("fn_1C858", 4, pos) == 1);
+    CHECK(drag_bad_pixels(-24, 90) == 0);
+
+    /* Button up: presentation is held until the guest commits the move. */
+    CHECK(drag_enter("fn_0D80E", 0, NULL) == 0);
+    CHECK(runtime_present_held());
+    CHECK(drag_enter("fn_1D950", 0, NULL) == 0);
+    CHECK(!runtime_present_held());
+    CHECK(drag_enter("fn_1C858", 4, pos) == 0);      /* drag is over */
+
+    /* Dropping where it started has no commit, so nothing is held. */
+    drag_setup(loop, 0);
+    CHECK(drag_enter("fn_1D564", 8, loop) == 0);
+    CHECK(drag_enter("fn_0D80E", 0, NULL) == 0);
+    CHECK(!runtime_present_held());
+
+    /* A commit that never arrives cannot freeze the display. */
+    drag_setup(loop, 0);
+    CHECK(drag_enter("fn_1D564", 8, loop) == 0);
+    pos[0] = 240; pos[1] = 120;
+    CHECK(drag_enter("fn_1C858", 4, pos) == 1);
+    CHECK(drag_enter("fn_0D80E", 0, NULL) == 0);
+    CHECK(runtime_present_held());
+    runtime_test_set_ms(1000501UL);
+    CHECK(!runtime_present_held());
+    CHECK(drag_enter("fn_1D950", 0, NULL) == 0);
+
+    /* Resizing keeps the guest's outline. */
+    drag_setup(loop, 1);
+    CHECK(drag_enter("fn_1D564", 8, loop) == 0);
+    CHECK(drag_enter("fn_1C858", 4, pos) == 0);
+
+    g_disp_drag_paint = 0;
+    mem_write8(&g_cpu, WHEEL_DGROUP, 0x8571, 0);
+    reset_dispatch();
+}
+
 static void test_int10_video_and_ports(void)
 {
     uint8_t v = 0;
@@ -3000,6 +3148,7 @@ int main(void)
     test_dos_files();
     test_mouse_int33();
     test_help_mousewheel();
+    test_window_drag();
     test_timer_ticks_and_int1a();
     test_timer_irq_catchup();
     test_pit_and_ports();
