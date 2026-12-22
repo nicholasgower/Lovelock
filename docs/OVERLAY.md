@@ -444,12 +444,12 @@ every C test it finds:
 |------|--------|--------|
 | `tools/host_ui_test.c` | 317 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
 | `tools/host_tests/host_settings_test.c` | 849 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
-| `tools/host_tests/settings_tabs_test.c` | 560 | every tab, setting and action by keyboard alone and by mouse alone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
+| `tools/host_tests/settings_tabs_test.c` | 569 | every tab, setting and action by keyboard alone and by mouse alone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 118 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
-| `tools/host_tests/settings_render_test.c` | 2284 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
-| `tools/host_tests/dashboard_test.c` | 1246 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
+| `tools/host_tests/settings_render_test.c` | 2399 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/dashboard_test.c` | 1281 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs
