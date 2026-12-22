@@ -123,6 +123,12 @@ static void test_precedence(void)
     t[] = {
         { HOST_UI_SET_VOLUME, "--volume=33", "22", "volume = 11", 33, 22, 11, 100 },
         { HOST_UI_SET_MUTE, "--mute", "0", "mute = on", 1, 0, 1, 0 },
+        { HOST_UI_SET_GAIN_ADLIB, "--gain-adlib=150", "900", "gain-adlib = 30",
+          150, 200, 30, 100 },
+        { HOST_UI_SET_BALANCE, "--balance=-40", "-900", "balance = 70",
+          -40, -100, 70, 0 },
+        { HOST_UI_SET_MONO, "--no-mono", "1", "mono = on", 0, 1, 1, 0 },
+        { HOST_UI_SET_LIMITER, "--limiter", "0", "limiter = on", 1, 0, 1, 0 },
         { HOST_UI_SET_SAVE_BACKUPS, "--no-save-backups", "yes", "save-backups = 0",
           0, 1, 0, 1 },
         { HOST_UI_SET_SUBSTITUTE_RESOURCES, "--substitute-resources", "off",

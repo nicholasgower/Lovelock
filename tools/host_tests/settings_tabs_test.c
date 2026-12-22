@@ -101,6 +101,7 @@ static void test_keyboard(void)
     /* Every setting and action can be reached. */
     for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
         CHECKF(settings_goto(&g_ui, row), "row %d reachable", row);
+    settings_goto(&g_ui, HOST_UI_ROW_CLOSE);
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
     key(HOST_UI_KEY_F9);
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
@@ -123,6 +124,10 @@ static void test_mouse(int w, int h)
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const HostSetting *s = host_setting(id);
             int here = (int)s->tab == tab;
+            /* The Audio tab scrolls in a small window. */
+            for (int k = 0; here && k < 9 && (!host_ui_row_rect(&g_ui, id, &r) ||
+                                              r.h < 9 * h / 200); k++)
+                host_ui_mouse_wheel(&g_ui, w / 2, h / 2, -1);
             CHECKF(host_ui_row_rect(&g_ui, id, &r) == here, "%s only on its tab",
                    s->key);
             if (!here) continue;
@@ -327,6 +332,92 @@ static void test_clipboard_on_every_tab(void)
     host_clipboard_memory_set(&mem, NULL, 0);
 }
 
+static AudioMeters g_levels;
+static int g_tone_calls, g_tone_ok;
+static void on_meters(void *user, AudioMeters *out) { (void)user; *out = g_levels; }
+static int on_tone(void *user) { (void)user; g_tone_calls++; return g_tone_ok; }
+
+static void test_audio_tab(void)
+{
+    enum { W = 640, H = 350, N = W * H * 3 };
+    static uint8_t a[N], b[N];
+    HostUiRect r;
+    memset(&g_levels, 0, sizeof g_levels);
+    g_levels.limiter_percent = 100;
+    g_tone_calls = 0;
+    open_ui("# x\n", W, H);
+    g_ui.host.meters = on_meters;
+    g_ui.host.test_tone = on_tone;
+
+    /* Live controls. */
+    settings_goto(&g_ui, HOST_UI_SET_GAIN_ADLIB);
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(host_apply_gain_adlib_call.i == 110 && !host_apply_gain_tandy_call.count);
+    settings_goto(&g_ui, HOST_UI_SET_BALANCE);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(host_apply_balance_call.i == -10 && strstr(get(), "balance = -10\n"));
+    settings_goto(&g_ui, HOST_UI_SET_LIMITER);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(host_apply_limiter_call.i == 1 && strstr(get(), "limiter = true\n"));
+
+    /* The tone plays once for each press and never otherwise. */
+    CHECK(g_tone_calls == 0);
+    CHECK(settings_goto(&g_ui, HOST_UI_ROW_TEST_TONE) && g_tone_calls == 0);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(g_tone_calls == 0);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_tone_calls == 1 && g_ui.status_is_error);
+    g_tone_ok = 1;
+    CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_TEST_TONE, &r));
+    click(r);
+    CHECK(g_tone_calls == 2 && !g_ui.status_is_error);
+    CHECK(logged("[UI] test_tone played=0") && logged("[UI] test_tone played=1"));
+
+    /* Meters redraw when they move, only on this tab, only while open. */
+    host_ui_update_meters(&g_ui);
+    memset(a, 0x40, N);
+    host_ui_render_rgb(&g_ui, a, W, H);
+    CHECK(!g_ui.pages.dirty);
+    host_ui_update_meters(&g_ui);
+    CHECK(!g_ui.pages.dirty);
+    static int *const level[] = {
+        &g_levels.source[0], &g_levels.source[1], &g_levels.source[2],
+        &g_levels.source[3], &g_levels.left, &g_levels.right,
+    };
+    for (int i = 0; i < 6; i++) {
+        *level[i] = 9000;
+        host_ui_update_meters(&g_ui);
+        CHECKF(g_ui.pages.dirty, "meter %d redraws", i);
+        memset(b, 0x40, N);
+        host_ui_render_rgb(&g_ui, b, W, H);
+        CHECKF(memcmp(a, b, N) != 0, "meter %d is drawn", i);
+        memcpy(a, b, N);
+    }
+    g_levels.clipped = 5;
+    host_ui_update_meters(&g_ui);
+    memset(b, 0x40, N);
+    host_ui_render_rgb(&g_ui, b, W, H);
+    CHECK(memcmp(a, b, N) != 0);
+    for (int i = 0; i < 21; i++) host_ui_update_meters(&g_ui);
+    memset(b, 0x40, N);
+    host_ui_render_rgb(&g_ui, b, W, H);
+    CHECK(memcmp(a, b, N) == 0);            /* the warning goes away */
+    g_levels.limiter_percent = 50;
+    host_ui_update_meters(&g_ui);
+    memset(b, 0x40, N);
+    host_ui_render_rgb(&g_ui, b, W, H);
+    CHECK(memcmp(a, b, N) != 0);
+
+    key(HOST_UI_KEY_TAB);
+    host_ui_render_rgb(&g_ui, b, W, H);
+    g_levels.left = 1;
+    host_ui_update_meters(&g_ui);
+    CHECK(!g_ui.pages.dirty);
+    key(HOST_UI_KEY_F9);
+    host_ui_update_meters(&g_ui);
+    CHECK(!host_ui_is_open(&g_ui));
+}
+
 /* The restart prompt is unchanged and separate from the reset one. */
 static void test_restart(void)
 {
@@ -377,6 +468,7 @@ int main(void)
     test_reset_locked();
     test_reset_failures();
     test_clipboard_on_every_tab();
+    test_audio_tab();
     test_restart();
     test_drawing();
     remove(PREFS);

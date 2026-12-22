@@ -609,7 +609,9 @@ timing are the same.
 
 `src/recomp/audio_mixer.h` lists the controls and `audio.c` implements them.
 The defaults leave every sample unchanged, and all controls work while the game
-plays.
+plays.  They are rows on the Audio tab of the F9 settings, where bars show the
+live levels ([OVERLAY.md](OVERLAY.md#settings)), and have command line options and
+prefs keys ([QOL.md](QOL.md)).
 
 ```
 speaker --gain--+
@@ -689,10 +691,11 @@ mono path and on both stereo channels.
 **Manual checks, not done yet.**  These need a person listening on Windows and
 Linux:
 
-1. Play the test tone: it is clean, starts and stops without a click, and comes
+1. Press F9, open Audio and choose Play test tone: it is clean, starts and stops without a click, and comes
    from both sides.
 2. Move balance fully left and right while the tone plays; then turn mono on.
 3. Drag volume and a source gain during music: no clicks or crackle.
 4. Set the active source to 200% with the limiter off and on, and judge whether
    the limiter pumps.
-5. Mute, unmute, and switch windows with `mute-focus` enabled.
+5. Watch the bars during music: they move with the sound and do not disturb it.
+6. Mute, unmute, and switch windows with `mute-focus` enabled.

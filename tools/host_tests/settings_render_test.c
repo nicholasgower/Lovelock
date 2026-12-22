@@ -170,16 +170,21 @@ static void test_scrolling(void)
     host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
     CHECK(host_ui_row_rect(&g_ui, 0, &r) == 1); /* reopens at the top */
 
-    /* No scrolling is needed at any supported mode size. */
+    /* No scrolling is needed at any supported mode size, except for the long
+     * Audio tab at 320x200. */
     for (int i = 0; i < tiny; i++) {
         start(i, "none.ini");
         host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
         for (int tab = 0; tab < HOST_TAB_COUNT; tab++) {
             CHECK(host_ui_tab_rect(&g_ui, tab, &r) == 1 && inside(r, i));
+            int scrolls = tab == HOST_TAB_AUDIO && g_size[i].h == 200;
             for (int row = 0; row < HOST_UI_ROW_COUNT; row++) {
                 const HostSetting *s = host_setting(row);
-                CHECK(host_ui_row_rect(&g_ui, row, &r) ==
-                      (!s || (int)s->tab == tab));
+                int here = s ? (int)s->tab == tab :
+                           row != HOST_UI_ROW_TEST_TONE || tab == HOST_TAB_AUDIO;
+                int seen = host_ui_row_rect(&g_ui, row, &r);
+                CHECKF(scrolls ? !seen || here : seen == here,
+                       "%dx%d tab %d row %d", g_size[i].w, g_size[i].h, tab, row);
             }
             host_ui_key_event(&g_ui, HOST_UI_KEY_TAB);
         }

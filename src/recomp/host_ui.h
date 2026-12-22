@@ -18,6 +18,7 @@
 #include <stdint.h>
 #include "host/host_pages.h"
 #include "host/host_settings.h"
+#include "audio_mixer.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -28,12 +29,14 @@ typedef HwRect HostUiRect;
 #define HOST_UI_PAGE_SETTINGS "settings"
 
 /* Row ids.  Settings use their HostUiSettingId; every tab lists its own
- * settings and then these actions. */
+ * settings and then these actions, except that the test tone is only on the
+ * Audio tab, above the others. */
 #define HOST_UI_ROW_RESET_TAB HOST_UI_SET_COUNT
 #define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 1)
 #define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 2)
 #define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 3)
-#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 4)
+#define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 4)
+#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 5)
 /* HostUi.selected while the tab strip has the keyboard. */
 #define HOST_UI_ROW_TABS      HOST_UI_ROW_COUNT
 
@@ -51,6 +54,9 @@ typedef struct HostUiHost {
     void (*opened)(void *user);
     void (*closed)(void *user);
     void (*log)(void *user, const char *line);
+    /* Audio tab; both optional.  test_tone returns 0 if nothing can play. */
+    int (*test_tone)(void *user);
+    void (*meters)(void *user, AudioMeters *out);
 } HostUiHost;
 
 typedef struct HostUiSettingState {
@@ -79,6 +85,8 @@ typedef struct HostUi {
     int restart_requested;
     char status[256];
     int status_is_error;
+    AudioMeters meters;         /* as last drawn */
+    int clip_hold;              /* updates left to show clipping */
     unsigned long status_seq;
 } HostUi;
 
@@ -114,6 +122,9 @@ int host_ui_char_event(HostUi *ui, uint32_t cp);
 int host_ui_mouse_move(HostUi *ui, int x, int y);
 int host_ui_mouse_button(HostUi *ui, int x, int y, int button, int down);
 int host_ui_mouse_wheel(HostUi *ui, int x, int y, int notches);
+/* Read the level meters and redraw if they moved.  Call about 20 times a
+ * second; does nothing unless the Audio tab is showing. */
+void host_ui_update_meters(HostUi *ui);
 void host_ui_set_client_size(HostUi *ui, int w, int h);
 
 /* Client px rects of the drawn controls, for tests and scripted input.  Return
