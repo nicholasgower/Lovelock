@@ -279,6 +279,7 @@ static PrebootResult run_window(HostPages *p, const char *title)
     SDL_Texture *tex = NULL;
     HwSurface s = { 0 };
     int tw = 0, th = 0, closed = 0, drawn = 0, failed = 0;
+    SDL_Cursor *arrow = SDL_CreateSystemCursor(SDL_SYSTEM_CURSOR_ARROW);
     g_win = SDL_CreateWindow(title, SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                              VIEW_W * k, VIEW_H * k,
                              SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI);
@@ -291,6 +292,8 @@ static PrebootResult run_window(HostPages *p, const char *title)
             APP_ICON_SIZE * 4, SDL_PIXELFORMAT_ARGB8888);
         if (icon) SDL_SetWindowIcon(g_win, icon);
         SDL_FreeSurface(icon);
+        /* The game leaves a blank pointer behind. */
+        if (arrow) SDL_SetCursor(arrow);
         SDL_ShowCursor(SDL_ENABLE);
         SDL_StartTextInput();
         SDL_RaiseWindow(g_win);
@@ -337,6 +340,7 @@ static PrebootResult run_window(HostPages *p, const char *title)
     if (tex) SDL_DestroyTexture(tex);
     if (ren) SDL_DestroyRenderer(ren);
     if (g_win) SDL_DestroyWindow(g_win);
+    if (arrow) SDL_FreeCursor(arrow);
     g_win = NULL;
     /* The game window must not see a quit meant for this one. */
     SDL_FlushEvents(SDL_FIRSTEVENT, SDL_LASTEVENT);
