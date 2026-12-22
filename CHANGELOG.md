@@ -17,6 +17,16 @@
   is plain `Lovelock` until a planet is running.  The game window, `Lovelock.exe`
   and the AppImage have an original planet icon.
 
+### Changed
+
+- **Safer saves (`docs/SAVE_FORMAT.md`, issue #35):** a planet save now replaces
+  the old file only once it is completely written and checked.  If the disk
+  fills up, the write fails or the game is closed or killed part-way, the
+  previous save stays exactly as it was.  Failed saves show the game's own
+  error message, and leftover temporary files are removed later.  Backups are
+  now made when a save is replaced, so answering No to `OVERWRITE` no longer
+  creates one.
+
 ## 0.6.0 — 2026-12-22
 
 Minor release after 0.5.0: a graphical builder menu, a resizable game

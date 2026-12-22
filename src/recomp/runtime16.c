@@ -15,6 +15,7 @@
 #include "recomp_symbols.h"
 #include "enhancements.h"
 #include "file_dialog.h"
+#include "host/save_txn.h"
 #include "pit_timer.h"
 #include "bda_kbd.h"
 #include "bios_font.h"
@@ -1363,8 +1364,9 @@ static FILE *fopen_unbuffered(const char *path, const char *mode)
 
 /* ---- automatic backups of existing .pla saves --------------------------
  *
- * Host QOL feature: before a guest write-intent open or truncating create
- * replaces an existing cwd .pla save, copy its prior bytes to
+ * Host QOL feature: just before an existing .pla save is replaced (see
+ * host/save_txn.h; before the guest open on ports without it), copy its prior
+ * bytes to
  * work/backups/<stem>_<timestamp>-<seq>.pla.  This never changes the
  * guest-visible file or its DOS return values; failures only log a warning.
  * SIMEARTH_SAVE_BACKUPS=0 disables backups, SIMEARTH_BACKUP_DIR overrides
@@ -2246,11 +2248,16 @@ static FILE *open_game_file(const char *name, const char *mode)
 
 #define MAXFH 40
 static FILE *g_fh[MAXFH];
+/* Set for .pla saves being written; g_fh[h] is NULL once the save has been
+ * published or has failed, while the guest still holds the handle. */
+static SaveTxn *g_fh_save[MAXFH];
+static char g_fh_save_name[MAXFH][512];  /* guest DOS name */
+static char g_failed_save_name[512];
 
 static int fh_alloc(FILE *f)
 {
     for (int i = 5; i < MAXFH; i++)
-        if (!g_fh[i]) { g_fh[i] = f; return i; }
+        if (!g_fh[i] && !g_fh_save[i]) { g_fh[i] = f; return i; }
     return -1;
 }
 
@@ -2260,12 +2267,66 @@ static FILE *fh_get(int h)
     return NULL;
 }
 
-static void fh_close(int h)
+/* Returns 0 when closing discarded an incomplete save. */
+static int fh_close(int h)
 {
-    if (h >= 5 && h < MAXFH && g_fh[h]) {
+    if (h < 5 || h >= MAXFH) return 1;
+    if (g_fh_save[h]) {
+        SaveTxnResult r = save_txn_end(g_fh_save[h]);
+        g_fh_save[h] = NULL;
+        g_fh[h] = NULL;
+        /* After a failed write the guest closes the file and then deletes it
+         * by name.  The previous save is still there, so remember to ignore
+         * that one delete. */
+        if (r == SAVE_TXN_FAILED)
+            snprintf(g_failed_save_name, sizeof g_failed_save_name, "%s",
+                     g_fh_save_name[h]);
+        return r != SAVE_TXN_INCOMPLETE;
+    }
+    if (g_fh[h]) {
         fclose(g_fh[h]);
         g_fh[h] = NULL;
     }
+    return 1;
+}
+
+static void backup_if_enabled(const char *dest)
+{
+    if (save_backups_enabled() && has_pla_extension(dest)) backup_pla_file(dest);
+}
+
+/* Route a guest create or write-intent open of a planet save through an
+ * atomic replacement.  Returns 0 when `name` is not a save target, so the
+ * caller uses the normal path; otherwise *out is the save, or NULL when the
+ * DOS call must fail.  Name resolution matches open_game_file(). */
+static int save_target_begin(const char *name, int is_create, SaveTxn **out)
+{
+    *out = NULL;
+    if (!SAVE_TXN_SUPPORTED) return 0;
+    int kind = 0;
+    char mapped[2048];
+    if (file_dialog_lookup_mapping(name, &kind, mapped, sizeof mapped)) {
+        /* Opening the save alias must keep failing; see open_game_file(). */
+        if (kind != FILE_DIALOG_KIND_SAVE || !is_create) return 0;
+        *out = save_txn_begin(mapped, 1, backup_if_enabled);
+    } else {
+        if (!has_pla_extension(name)) return 0;
+        char primary[600], fallback[600];
+        cwd_write_candidates(name, primary, sizeof primary,
+                             fallback, sizeof fallback);
+        if (primary[0] && parent_dir_exists(primary))
+            *out = save_txn_begin(primary, is_create, backup_if_enabled);
+        if (!*out && fallback[0] && strcmp(primary, fallback) != 0)
+            *out = save_txn_begin(fallback, is_create, backup_if_enabled);
+    }
+    g_failed_save_name[0] = 0;
+    return 1;
+}
+
+static void fh_attach_save(int h, SaveTxn *save, const char *name)
+{
+    g_fh_save[h] = save;
+    snprintf(g_fh_save_name[h], sizeof g_fh_save_name[h], "%s", name);
 }
 
 static void fh_close_all(void)
@@ -2711,6 +2772,7 @@ static int dos_wild_match(const char *pat, const char *name)
 static void dos_find_add_name(const char *name, unsigned long size)
 {
     if (g_find_count >= MAX_FIND) return;
+    if (save_txn_is_temp_name(name)) return;
     char up[64];
     int i = 0;
     for (; name[i] && i < (int)sizeof up - 1; i++)
@@ -2911,8 +2973,14 @@ static void dos_int21_impl(CPU *cpu)
         case 0x3C: {
             char name[512];
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
-            maybe_backup_pla_before_open(name, 1);
-            FILE *f = open_game_file(name, "wb+");
+            SaveTxn *save = NULL;
+            FILE *f;
+            if (save_target_begin(name, 1, &save)) {
+                f = save ? save_txn_file(save) : NULL;
+            } else {
+                maybe_backup_pla_before_open(name, 1);
+                f = open_game_file(name, "wb+");
+            }
             trace_log("[DOS] create '%s' -> %s\n", name, f ? "ok" : "fail");
             if (!f) {
                 dos_fail(cpu, 3);
@@ -2921,10 +2989,13 @@ static void dos_int21_impl(CPU *cpu)
             }
             int h = fh_alloc(f);
             if (h < 0) {
-                fclose(f); dos_fail(cpu, 4);
+                if (save) (void)save_txn_end(save);
+                else fclose(f);
+                dos_fail(cpu, 4);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_CREATE, name, 0, 0, -1, 0, 0);
                 break;
             }
+            if (save) fh_attach_save(h, save, name);
             cpu->ax = (uint16_t)h;
             dos_ok(cpu);
             enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_CREATE, name,
@@ -2936,8 +3007,14 @@ static void dos_int21_impl(CPU *cpu)
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
             int access = cpu->al & 3;
             const char *mode = access == 0 ? "rb" : "r+b";
-            if (access != 0) maybe_backup_pla_before_open(name, 0);
-            FILE *f = open_game_file(name, mode);
+            SaveTxn *save = NULL;
+            FILE *f;
+            if (access != 0 && save_target_begin(name, 0, &save)) {
+                f = save ? save_txn_file(save) : NULL;
+            } else {
+                if (access != 0) maybe_backup_pla_before_open(name, 0);
+                f = open_game_file(name, mode);
+            }
             if (!f && access == 2) {
                 /* The guest opens its read-only resource files with DOS
                    read/write access (mode 2), so allow a read-only fallback to
@@ -2964,10 +3041,13 @@ static void dos_int21_impl(CPU *cpu)
             }
             int h = fh_alloc(f);
             if (h < 0) {
-                fclose(f); dos_fail(cpu, 4);
+                if (save) (void)save_txn_end(save);
+                else fclose(f);
+                dos_fail(cpu, 4);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name, 0, 0, -1, 0, cpu->al);
                 break;
             }
+            if (save) fh_attach_save(h, save, name);
             cpu->ax = (uint16_t)h;
             dos_ok(cpu);
             enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name,
@@ -2976,10 +3056,16 @@ static void dos_int21_impl(CPU *cpu)
         }
         case 0x3E: {
             int h = cpu->bx;
-            fh_close(h);
-            dos_ok(cpu);
+            int is_save = h >= 5 && h < MAXFH && g_fh_save[h] != NULL;
+            int closed = fh_close(h);
+            if (is_save)
+                trace_log("[DOS] close save h=%d -> %s\n", h,
+                          closed ? "ok" : "incomplete");
+            if (closed) dos_ok(cpu);
+            else dos_fail(cpu, 5);
             enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_CLOSE, NULL,
-                                           (uint16_t)h, 0, 0, 1, 0);
+                                           (uint16_t)h, 0, closed ? 0 : -1,
+                                           closed, 0);
             break;
         }
         case 0x3F: {
@@ -3021,6 +3107,9 @@ static void dos_int21_impl(CPU *cpu)
                 }
                 fwrite(cpu->mem + a, 1, cnt, stdout);
                 put = (long)cnt;
+            } else if (h >= 5 && h < MAXFH && g_fh_save[h]) {
+                put = save_txn_write(g_fh_save[h], cpu->mem + a, cnt);
+                g_fh[h] = save_txn_file(g_fh_save[h]);
             } else if (f) {
                 put = (long)fwrite(cpu->mem + a, 1, cnt, f);
             }
@@ -3035,6 +3124,16 @@ static void dos_int21_impl(CPU *cpu)
         case 0x41: {
             char name[512];
             read_dos_string(cpu, cpu->ds, cpu->dx, name, sizeof name);
+            if (g_failed_save_name[0] && ascii_ieq(name, g_failed_save_name)) {
+                g_failed_save_name[0] = 0;
+                trace_recent("delete");
+                trace_log("[DOS] delete '%s' -> ignored after failed save\n",
+                          name);
+                dos_ok(cpu);
+                enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_DELETE, name,
+                                               0, 0, 0, 1, 0);
+                break;
+            }
             int map_kind = 0;
             char mapped[2048];
             if (file_dialog_lookup_mapping(name, &map_kind, mapped,
@@ -4605,6 +4704,7 @@ void port_out16(CPU *cpu, uint16_t port, uint16_t val)
 
 int sim_load_image(CPU *cpu, const char *path)
 {
+    (void)save_txn_sweep_stale(".");
     g_cpu = cpu;
     FILE *f = fopen(path, "rb");
     if (!f) { fprintf(stderr, "cannot open %s\n", path); return -1; }

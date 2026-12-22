@@ -105,8 +105,10 @@ link here from other documents.
   in `runtime16.c`; auto-fills the guest answer at the `fn_261CC` comparison,
   so empty Continue works on pre-patched and unmodified EXE copies.
 - **DOS file I/O + error handling:** create/open/read/write/seek/close/delete/
-  chdir/find-first/find-next; unbuffered writes and close-all-on-exit so saves
-  keep their tail bytes; writes/deletes stay in cwd and never touch the
+  chdir/find-first/find-next; unbuffered writes and close-all-on-exit; `.pla`
+  saves replace the old file only when complete
+  ([SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes)); writes/deletes stay in
+  cwd and never touch the
   original game directory; write-intent `AH=3Dh` opens never fall back into
   the game dir (read-only fallback only for plain `O_RDWR` resource opens);
   pre-boot validation rejects missing/truncated EXE/OVL/DAT/NDX with clear
@@ -194,7 +196,7 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes 131 layer checks (947 game-free checks total
+  `runtime_selftest` includes 131 layer checks (1,090 game-free checks total
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
@@ -221,13 +223,14 @@ link here from other documents.
   (6 default modes + opt-in `T,2`), `mode_test.py` (default + `--substitute`),
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
   `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),
+  `save_atomic_test.py` (8 validator + 9 fault cases),
   `audio_test.py` (19 live + 88 offline), `mode_test.py`,
   `run_video_selftest.py` (233 checks), `test_lift_tables.py`,
   `enhancements_test.py` (17 cases), `screenshot_test.py` (8 cases), `check_symbols.py` (after lift;
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (947 game-free
+  `run_runtime_selftest.py` (1,090 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (57 headless + 58 with `--window` on both builds, including real-window

@@ -97,6 +97,8 @@ def compile_gcc(gcc: str, gcc_dir: str | None, exe: Path,
         str(ROOT / "src" / "recomp" / "enhancements.c"),
         str(ROOT / "src" / "recomp" / "file_dialog.c"),
         str(ROOT / "src" / "recomp" / "crash_report.c"),
+        str(ROOT / "src" / "recomp" / "host" / "pla_file.c"),
+        str(ROOT / "src" / "recomp" / "host" / "save_txn.c"),
         str(gen_dir / symbol_metadata.SOURCE_NAME),
         "-o", str(exe),
     ]
@@ -128,6 +130,8 @@ def compile_msvc(vcvars: str, exe: Path, build_dir: Path,
         f'"{src / "recomp" / "enhancements.c"}" '
         f'"{src / "recomp" / "file_dialog.c"}" '
         f'"{src / "recomp" / "crash_report.c"}" '
+        f'"{src / "recomp" / "host" / "pla_file.c"}" '
+        f'"{src / "recomp" / "host" / "save_txn.c"}" '
         f'"{gen_dir / symbol_metadata.SOURCE_NAME}" '
         f'/Fe:"{exe}" /link comdlg32.lib'
         + (" user32.lib gdi32.lib shell32.lib" if os.name == "nt" else "")
@@ -201,6 +205,9 @@ def main() -> int:
     env.pop("SIMEARTH_TRACE", None)
     env.pop("SIMEARTH_TIME_SCALE", None)
     env.pop("SIMEARTH_ENHANCE", None)
+    for name in ("SIMEARTH_SAVE_FAULT", "SIMEARTH_SAVE_BACKUPS",
+                 "SIMEARTH_BACKUP_DIR"):
+        env.pop(name, None)
     env.pop("SIMEARTH_ENHANCE_TRACE", None)
     env.pop("SIMEARTH_ENHANCE_GUEST", None)
     env["RUNTIME_SELFTEST_GAME_DIR"] = str(game_dir)
