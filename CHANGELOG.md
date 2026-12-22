@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Change host shortcuts (`docs/QOL.md`, #47):** the Input tab of the F9 settings
+  has a Keyboard shortcuts page for fullscreen, screenshots and opening the
+  settings.  It warns before taking a key from another function or from the game,
+  and sets of shortcuts can be saved as profiles.  Ctrl+Shift+F9 always opens the
+  settings.  The default shortcuts are unchanged.
 - **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change
