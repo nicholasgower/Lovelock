@@ -98,7 +98,8 @@ typedef struct WindowRestorePlan {
 /* Precedence: CLI > (safe mode: defaults) > settings changed since the save >
  * remembered state > settings.  The result keeps the title bar and the whole
  * client area inside the work areas, except that a size asked for with --scale
- * is never reduced. */
+ * and the default size are never reduced: then only the title bar is sure to be
+ * visible. */
 void window_restore_decide(const WindowRestoreInput *in, WindowRestorePlan *plan);
 
 /* ---- while running ------------------------------------------------------- */

@@ -420,6 +420,48 @@ static void test_tracking(void)
     CHECK(is(g_plan.client, 100, 100, 1280, 700));
 }
 
+/* The default size may be a little too tall for the screen once the title bar is
+ * added.  It must not shrink from launch to launch. */
+static void test_default_size(void)
+{
+    static const struct { int sw, sh, w, h; const char *scale; } k[] = {
+        { 1366, 768, 1280, 700, "auto" },
+        { 1920, 1080, 1920, 1050, "3" },
+    };
+    for (int i = 0; i < 2; i++) {
+        WindowState s;
+        char text[WINDOW_STATE_TEXT_MAX];
+        setup();
+        g_mon[1].bounds = rect(0, 0, k[i].sw, k[i].sh);
+        g_mon[1].work = rect(0, 0, k[i].sw, k[i].sh - 40);
+        g_in.monitors = &g_mon[1];
+        g_in.monitor_count = 1;
+        g_in.default_w = k[i].w;
+        g_in.default_h = k[i].h;
+        g_in.set_scale = k[i].scale;
+        g_in.saved = NULL;
+        decide();
+        CHECK(!g_plan.placed);
+        g_plan.client = rect(0, 57, k[i].w, k[i].h);
+        for (int launch = 2; launch <= 3; launch++) {
+            window_tracker_init(&g_track, &g_plan);
+            observe(g_plan.client, 1, 0, 0, 0);
+            CHECK(window_tracker_state(&g_track, k[i].scale, 0, &s));
+            CHECK(window_state_format(&s, text, sizeof text));
+            CHECK(window_state_parse(text, &g_saved));
+            g_in.saved = &g_saved;
+            decide();
+            CHECKF(is(g_plan.client, 0, TITLE, k[i].w, k[i].h),
+                   "scale %s launch %d: %dx%d", k[i].scale, launch,
+                   g_plan.client.w, g_plan.client.h);
+        }
+        /* A size the player chose still shrinks to fit. */
+        g_saved.client.h++;
+        decide();
+        CHECK(on_screen());
+    }
+}
+
 /* Start a session with the given options, as a backend does: one look before
  * the window goes fullscreen, then the planned state. */
 static void session(int cli_scale, int cli_full)
@@ -642,6 +684,7 @@ int main(void)
     test_monitor_changes();
     test_overrides();
     test_tracking();
+    test_default_size();
     test_one_off();
     test_forget();
     test_mode_size();

@@ -221,7 +221,10 @@ static void place(const WindowRestoreInput *in, int keep_size,
         visible += overlap(in->monitors[i].work, outer);
     if (visible < (long long)outer.w * outer.h || most_overlapped(in, c) != mi) {
         WinRect w = m->work.w > 0 && m->work.h > 0 ? m->work : m->bounds;
-        if (!in->cli_scale) {
+        /* The first launch does not shrink the default size either, and a
+         * picture of 697 rows instead of 700 would look uneven. */
+        int by_default = c.w == in->default_w && c.h == in->default_h;
+        if (!in->cli_scale && !by_default) {
             c.w = clamp(c.w, 1, w.w);
             c.h = clamp(c.h, 1, w.h - title);
         }

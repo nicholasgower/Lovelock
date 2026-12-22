@@ -380,7 +380,8 @@ and if you change nothing the saved line is not touched.
 **Changed monitors.**  The window follows its monitor when displays are
 rearranged.  If the monitor is gone, it opens on the one it overlaps, else on the
 primary one.  The title bar and the whole picture are moved into the area without
-taskbars, and the window shrinks only if it does not fit.  A window across two
+taskbars, and a window you resized shrinks if it does not fit.  The default size
+never shrinks; then at least the title bar is visible.  A window across two
 monitors stays there if all of it is visible.
 
 **Size and the game's workspace.**  A restored size works like dragging the
