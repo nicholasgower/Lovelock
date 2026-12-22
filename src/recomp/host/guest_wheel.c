@@ -301,7 +301,8 @@ int guest_wheel(CPU *cpu, int x, int y, int delta)
     int win = window_at(cpu, win_seg, x, y, &front);
     if (win < 0) return 0;
     if (win == WIN_HELP || titled_help(cpu, win_seg, win))
-        return scroll_text(cpu, win_seg, win, 1, x, y, delta);
+        return !overlapped(cpu, win_seg, win) &&
+               scroll_text(cpu, win_seg, win, 1, x, y, delta);
     if (input_blocked(cpu, win_seg, win, front)) return 0;
     switch (win) {
         case WIN_TUTORIAL:

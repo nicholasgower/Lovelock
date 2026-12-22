@@ -1257,6 +1257,47 @@ def scenario_wheel_windows(args, verbose):
         c.note(f"Load list moved {moved} px, back {back} px")
         c.need(moved > 100 and back < 60,
                f"Load list did not scroll and return ({moved}, {back})")
+
+    # Help partly behind the Edit window, then brought back to the front.
+    mouse = ["0:600:340:0"]
+    mouse.extend(click_events(3000, 300, 34))           # raise Edit
+    mouse.append("3400:620:30:0")
+    mouse.extend(click_events(5400, 460, 124))          # raise Help
+    mouse.append("5800:620:30:0")
+    cover = run_scenario(
+        name + "_help", keys_script([(1500, KEY_ENTER)]), mouse_script(mouse),
+        snaps_script([(2800, "open"), (4200, "covered"),
+                      (5100, "covered_wheel"), (6500, "raised"),
+                      (7300, "scrolled")]),
+        8, args.exe, args.game_dir,
+        extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script(
+            [(4500, 460, 200, -1), (6700, 460, 200, -1)])})
+    common_boot_checks(c, cover)
+    steps = re.findall(r"\[HOST\] help wheel (\S+) delta=-1 line (\d+)->(\d+)",
+                       cover.text)
+    f = {n: cover.snap(n) for n in ("open", "covered", "covered_wheel",
+                                    "raised", "scrolled")}
+    c.need(all(f.values()), "missing covered Help snapshot")
+    if all(f.values()):
+        front, pane = (66, 60, 416, 316), (104, 132, 496, 286)
+        raised = diff_pixels(f["open"], f["covered"], front)
+        # The Edit map turns by itself without a planet, so look for the white
+        # background of Help text where Edit covers the pane.
+        before, painted = (
+            sum(f[n].rows[y][x * 3:x * 3 + 3] == b"\xff\xff\xff"
+                for y in range(132, 286) for x in range(104, 416))
+            for n in ("covered", "covered_wheel"))
+        same = diff_pixels(f["open"], f["raised"], pane)
+        moved = diff_pixels(f["raised"], f["scrolled"], pane)
+        c.note(f"covered Help: steps {steps}, Edit raised {raised} px, painted "
+               f"over {before} -> {painted} px, Help changed {same} px, scrolled {moved} px")
+        c.need(raised > 5000, f"Edit did not cover Help ({raised})")
+        c.need(before < 1000 and painted < 1000,
+               f"covered Help painted over Edit ({before} -> {painted})")
+        c.need(same < 60, f"covered Help did not stay at the top ({same})")
+        c.need(moved > 1000, f"raised Help did not scroll ({moved})")
+    c.need(steps == [("460,200", "0", "3")],
+           f"unexpected Help steps while covered and raised: {steps}")
     return c, run
 
 

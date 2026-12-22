@@ -2132,9 +2132,14 @@ static void test_help_mousewheel(void)
     queue_wheel(320, 180, -1);
     wheel_service_int16();
     CHECK(g_disp_count == 0);
-    /* If the pointer is over an exposed part not covered by window 1 the
-     * topmost window under the pointer is Help and it scrolls again. */
+    /* Partly covered: scrolling would paint over window 1, so the exposed
+     * part does not scroll either. */
     wheel_set_rect(WHEEL_WIN_SEG, 1, 400, 200, 600, 300);
+    queue_wheel(150, 130, -1);
+    wheel_service_int16();
+    CHECK(g_disp_count == 0);
+    /* A window in front that only touches Help's edge does not matter. */
+    wheel_set_rect(WHEEL_WIN_SEG, 1, 513, 116, 600, 300);
     queue_wheel(150, 130, -1);
     wheel_service_int16();
     CHECK(g_disp_count == 1);

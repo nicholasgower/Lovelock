@@ -200,7 +200,7 @@ the window.
 
 | Window | Wheel | Driven through |
 |---|---|---|
-| 26 Help, or a window titled "Help" | Scrolls 3 lines | `fn_1ED68` |
+| 26 Help, or a window titled "Help" | Scrolls 3 lines, if not overlapped | `fn_1ED68` |
 | 20 Tutorial, 23 Load, 24 Save | Scrolls 3 lines, if not overlapped | `fn_1ED68` |
 | 0 Edit, over the map (object `17`) | Up zooms in, down zooms out, if in front or Update Background is on | event `FD42` through `fn_16CC7` |
 | 1 Map | Nothing: it always shows the whole 128x64 planet at one size | |
