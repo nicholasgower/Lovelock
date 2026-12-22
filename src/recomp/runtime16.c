@@ -2845,6 +2845,19 @@ static void dos_int21_impl(CPU *cpu)
 
 static uint8_t g_video_mode = 0x03;
 
+/* INT 33h device ranges (functions 7/8).  g_mouse_range_set is nonzero once
+ * the guest has programmed them after a driver reset. */
+static int g_mx_min, g_mx_max = 639, g_my_min, g_my_max = 199;
+static int g_mouse_range_set;
+
+/* DGROUP inclusive right/bottom of the guest's screen clip rectangle
+ * (9C6A left, 9C6C top, 9C6E right, 9C70 bottom).  fn_17AC8 fills it once
+ * during graphics init; every window and cursor draw is clipped to it. */
+#define SCREEN_CLIP_RIGHT_OFF  0x9C6Eu
+#define SCREEN_CLIP_BOTTOM_OFF 0x9C70u
+/* Margin fn_16A1B leaves between the canvas size and the INT 33h maximum. */
+#define MOUSE_RANGE_MARGIN 4
+
 void runtime_set_virtual_resolution(int w, int h)
 {
     if (w < 0) w = 0;
@@ -2899,6 +2912,15 @@ static void apply_virtual_resolution_to_ds(CPU *cpu, uint16_t ds)
     for (int y = 0; y < h; y++)
         mem_write16(cpu, tabseg, (uint16_t)(0x7FF4 + 2 * y),
                     (uint16_t)(y * stride));
+    /* The guest derives these bounds from the canvas size only at startup, so
+     * a live resize has to refresh them or windows and the cursor stay
+     * confined to the old area. */
+    mem_write16(cpu, ds, SCREEN_CLIP_RIGHT_OFF, (uint16_t)(w - 1));
+    mem_write16(cpu, ds, SCREEN_CLIP_BOTTOM_OFF, (uint16_t)(h - 1));
+    if (g_mouse_range_set) {
+        g_mx_max = w - MOUSE_RANGE_MARGIN;
+        g_my_max = h - MOUSE_RANGE_MARGIN;
+    }
     trace_log("[VIDEO] %s UI %dx%d stride=%d (native %dx%d)\n",
               use_virtual ? "virtual" : "native", w, h, stride, nw, nh);
 }
@@ -3058,7 +3080,6 @@ static void bios_int16_impl(CPU *cpu)
 
 /* Mouse: INT 33h.  State is in device units the game sets with functions 7/8;
  * platform_mouse gives host coordinates in the game's video pixels. */
-static int g_mx_min, g_mx_max = 639, g_my_min, g_my_max = 199;
 static int g_m_lastx, g_m_lasty;
 static int g_m_prev;
 static int g_m_press[2], g_m_rel[2];
@@ -3477,6 +3498,7 @@ static void mouse_int33_impl(CPU *cpu)
             cpu->bx = 2;
             g_mx_min = g_my_min = 0;
             g_mx_max = 639; g_my_max = 199;
+            g_mouse_range_set = 0;
             break;
         case 0x0001: case 0x0002: break;
         case 0x0003:
@@ -3497,10 +3519,12 @@ static void mouse_int33_impl(CPU *cpu)
         }
         case 0x0007:
             g_mx_min = cpu->cx; g_mx_max = cpu->dx;
+            g_mouse_range_set = 1;
             trace_log("[MOUSE] x range %d..%d\n", g_mx_min, g_mx_max);
             break;
         case 0x0008:
             g_my_min = cpu->cx; g_my_max = cpu->dx;
+            g_mouse_range_set = 1;
             trace_log("[MOUSE] y range %d..%d\n", g_my_min, g_my_max);
             break;
         case 0x000C:
