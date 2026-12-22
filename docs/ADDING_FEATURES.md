@@ -16,6 +16,7 @@ which tests to add.  The reference docs it links to hold the details.
 | Run guest code from the host | [4.6](#46-calling-a-guest-function) | `help_scroll_call` |
 | Add an optional, off-by-default behavior | [4.7](#47-opt-in-enhancement) | `mute-focus` |
 | Change the F9 overlay itself | [OVERLAY.md](OVERLAY.md) | `src/recomp/host_ui.c` |
+| Add an overlay page or HUD | [OVERLAY.md](OVERLAY.md#building-an-overlay-page) | `src/recomp/host_ui.c` on `src/recomp/host/` |
 | Change audio output | [AUDIO.md](AUDIO.md), or an `audio.pcm` hook ([4.7](#47-opt-in-enhancement)) | `audio_set_pcm_hook` users |
 | Change video or a display mode | [VIDEO.md](VIDEO.md) | `src/recomp/video.c` |
 | Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py`, `src/recomp/host/pla_file.c` |
@@ -273,6 +274,7 @@ A new `.c` file anywhere else has to be added to every build:
 - `scripts/build.ps1` (`$srcs`)
 - `src/setup/lovelock_setup.c` (the compile list used on players' machines)
 - `tools/run_runtime_selftest.py`, if `runtime16.c` calls into it
+- the `host-test-sources:` comment of any `tools/host_tests/*_test.c` that links it
 
 Missing the third one breaks only release builds, so it is easy to overlook.
 

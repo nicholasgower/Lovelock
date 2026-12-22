@@ -528,6 +528,7 @@ Lovelock/
     smoke_test.py          scripted headless boot/snapshot smoke test
     host_options_test.py   host CLI/prefs/env/keymap checks (+ --window real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace)
     host_ui_test.py        F9 settings overlay/prefs/restart headless C selftest + boot checks (docs/OVERLAY.md)
+    host_tests/            game-free C tests for overlay widgets/pages (run by host_ui_test.py)
     screenshot_test.py     PNG encoder/screenshot C selftest + headless boot checks
     enhancements_test.py   opt-in hook layer CLI/prefs/env + off/on boot smoke checks
     save_backup_test.py    automatic cwd .pla backup-before-overwrite checks

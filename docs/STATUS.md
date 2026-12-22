@@ -156,8 +156,8 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 57/57
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  343 game-free C checks + 12 headless boot cases per build for the F9 settings
-  overlay and confirmed self-relaunch Restart game (`docs/OVERLAY.md`).
+  2,469 game-free C checks + 17 headless boot cases (20 on SDL2) for the F9 settings
+  overlay, its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`).
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 8 cases on both

@@ -1,9 +1,9 @@
 /*
- * host_ui.c - host-owned settings overlay, prefs writer and headless test
- * backend (issue #4).  See host_ui.h and docs/OVERLAY.md.
+ * host_ui.c - overlay root, F9 settings page, prefs writer and headless test
+ * backend (issues #4 and #40).  See host_ui.h and docs/OVERLAY.md.
  */
 #include "host_ui.h"
-#include "bios_font.h"
+#include "host/host_text.h"
 #include <ctype.h>
 #include <errno.h>
 #include <stdio.h>
@@ -255,7 +255,17 @@ static void ui_value_text_from_state(int id, const HostUiSettingState *st,
     }
 }
 
+/* Visible row label; the pass-through key is settings.<prefs key>. */
+static const char *ui_label(const HostUiSettingDesc *desc)
+{
+    char key[64];
+    snprintf(key, sizeof key, "settings.%s", desc->key);
+    return host_text(key, desc->label);
+}
+
 /* ---- initialization / value accessors ---------------------------------- */
+
+static void ui_pages_init(HostUi *ui);
 
 void host_ui_init(HostUi *ui, const HostUiHost *host)
 {
@@ -265,8 +275,9 @@ void host_ui_init(HostUi *ui, const HostUiHost *host)
     ui->mode = HOST_UI_MODE_LIST;
     ui->edit_setting = -1;
     ui->confirm_choice = HOST_UI_CONFIRM_CANCEL;
-    ui->frame_w = 640;
-    ui->frame_h = 350;
+    ui->hover_row = -1;
+    ui->hover_button = -1;
+    ui_pages_init(ui);
     ui->initialized = 1;
     /* Built-in defaults (mirroring main.c with no CLI/env/prefs). */
     host_ui_set_initial(ui, HOST_UI_SET_SCALE, "auto", HOST_UI_SRC_DEFAULT);
@@ -329,11 +340,6 @@ int host_ui_set_initial(HostUi *ui, HostUiSettingId id, const char *text,
     }
     ui->s[id] = st;
     return 0;
-}
-
-int host_ui_is_open(const HostUi *ui)
-{
-    return ui && ui->initialized && ui->open ? 1 : 0;
 }
 
 int host_ui_restart_needed(const HostUi *ui)
@@ -599,8 +605,9 @@ static void ui_locked_message(HostUi *ui, HostUiSettingId id)
     const HostUiSettingDesc *desc = host_ui_setting_desc((int)id);
     const char *src = host_ui_source_name(ui->s[id].source);
     if (desc) {
-        ui_status(ui, 1, "%s is fixed by %s this session",
-                  desc->label, ui->s[id].source == HOST_UI_SRC_CLI ? "CLI" : "env");
+        ui_status(ui, 1, host_text("settings.status.locked",
+                                   "%s is fixed by %s this session"),
+                  ui_label(desc), ui->s[id].source == HOST_UI_SRC_CLI ? "CLI" : "env");
         ui_log(ui, "[UI] locked id=%s source=%s", desc->key, src);
     }
 }
@@ -618,12 +625,14 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     if (ui->host.validate &&
         ui->host.validate(ui->host.user, id, persist, err, sizeof err) != 0) {
         if (!err[0]) snprintf(err, sizeof err, "invalid value");
-        ui_status(ui, 1, "%s: %s", desc->label, err);
+        ui_status(ui, 1, "%s: %s", ui_label(desc), err);
         ui_log(ui, "[UI] error id=%s value=%s: %s", desc->key, persist, err);
         return -1;
     }
     if (!ui->host.prefs_path || !*ui->host.prefs_path) {
-        ui_status(ui, 1, "%s: no host prefs file configured", desc->label);
+        ui_status(ui, 1, host_text("settings.status.no_prefs",
+                                   "%s: no host prefs file configured"),
+                  ui_label(desc));
         ui_log(ui, "[UI] error id=%s: no prefs file", desc->key);
         return -1;
     }
@@ -636,7 +645,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
                                err, sizeof err);
     if (wrc != 0) {
         if (!err[0]) snprintf(err, sizeof err, "cannot update prefs");
-        ui_status(ui, 1, "%s: %s", desc->label, err);
+        ui_status(ui, 1, "%s: %s", ui_label(desc), err);
         ui_log(ui, "[UI] error id=%s value=%s: %s", desc->key, persist, err);
         return -1;
     }
@@ -645,7 +654,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
         aerr[0] = '\0';
         if (ui->host.apply(ui->host.user, id, persist, aerr, sizeof aerr) != 0) {
             if (!aerr[0]) snprintf(aerr, sizeof aerr, "apply failed");
-            ui_status(ui, 1, "%s: %s", desc->label, aerr);
+            ui_status(ui, 1, "%s: %s", ui_label(desc), aerr);
             ui_log(ui, "[UI] error id=%s apply failed: %s", desc->key, aerr);
             return -1;
         }
@@ -655,17 +664,22 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     ui->s[id].pending_restart = desc->restart_required ? 1 : 0;
     if (changed) *changed = 1;
     if (clear_optional) {
-        ui_status(ui, 0, "Cleared %s (restart required)", desc->key);
+        ui_status(ui, 0, host_text("settings.status.cleared",
+                                   "Cleared %s (restart required)"), desc->key);
         ui_log(ui, "[UI] cleared %s source=prefs mode=restart-required",
                desc->key);
         ui_log(ui, "[UI] pending_restart id=%s value=", desc->key);
     } else if (desc->restart_required) {
-        ui_status(ui, 0, "Saved %s = %s (restart required)", desc->key, persist);
+        ui_status(ui, 0, host_text("settings.status.saved_restart",
+                                   "Saved %s = %s (restart required)"),
+                  desc->key, persist);
         ui_log(ui, "[UI] set %s=%s source=prefs mode=restart-required",
                desc->key, persist);
         ui_log(ui, "[UI] pending_restart id=%s value=%s", desc->key, persist);
     } else {
-        ui_status(ui, 0, "Saved %s = %s (applied)", desc->key, persist);
+        ui_status(ui, 0, host_text("settings.status.saved_live",
+                                   "Saved %s = %s (applied)"),
+                  desc->key, persist);
         ui_log(ui, "[UI] set %s=%s source=prefs mode=live",
                desc->key, persist);
     }
@@ -733,7 +747,9 @@ static int ui_start_edit(HostUi *ui, int setting)
         (ui_str_eq_ci(ui->edit_buf, "none") || ui_str_eq_ci(ui->edit_buf, "off") ||
          !strcmp(ui->edit_buf, "0")))
         ui->edit_buf[0] = '\0';
-    ui->edit_len = strlen(ui->edit_buf);
+    hw_field_init(&ui->field, ui->edit_buf, sizeof ui->edit_buf, 1);
+    ui->edit_len = ui->field.len;
+    ui->hover_button = -1;
     ui_clear_status(ui);
     ui_log(ui, "[UI] edit id=%s", desc->key);
     return 1;
@@ -750,7 +766,8 @@ static void ui_cancel_edit(HostUi *ui)
     ui->edit_buf[0] = '\0';
     ui->edit_len = 0;
     if (desc) {
-        ui_status(ui, 0, "Edit cancelled");
+        ui_status(ui, 0, "%s",
+              host_text("settings.status.edit_cancelled", "Edit cancelled"));
         ui_log(ui, "[UI] edit_cancel id=%s", desc->key);
     }
     if (setting >= 0 && setting < HOST_UI_SET_COUNT)
@@ -793,6 +810,7 @@ static void ui_open_confirm(HostUi *ui)
 {
     ui->mode = HOST_UI_MODE_CONFIRM;
     ui->confirm_choice = HOST_UI_CONFIRM_CANCEL;
+    ui->hover_button = -1;
     ui_clear_status(ui);
     ui_log(ui, "[UI] restart_confirm");
 }
@@ -801,7 +819,8 @@ static int ui_confirm_restart(HostUi *ui)
 {
     ui->restart_requested = 1;
     ui->mode = HOST_UI_MODE_LIST;
-    ui_status(ui, 0, "Restarting game...");
+    ui_status(ui, 0, "%s",
+              host_text("settings.status.restarting", "Restarting game..."));
     ui_log(ui, "[UI] restart_requested");
     return HOST_UI_EVENT_RESTART_REQUESTED | HOST_UI_EVENT_HANDLED;
 }
@@ -810,13 +829,16 @@ static int ui_cancel_confirm(HostUi *ui)
 {
     ui->mode = HOST_UI_MODE_LIST;
     ui->confirm_choice = HOST_UI_CONFIRM_CANCEL;
-    ui_status(ui, 0, "Restart cancelled");
+    ui_status(ui, 0, "%s",
+              host_text("settings.status.restart_cancelled", "Restart cancelled"));
     ui_log(ui, "[UI] restart_cancelled");
     return HOST_UI_EVENT_HANDLED;
 }
 
-static int ui_open_overlay(HostUi *ui);
-static int ui_close_overlay(HostUi *ui);
+static int ui_close_overlay(HostUi *ui)
+{
+    return host_pages_close(&ui->pages, HOST_UI_PAGE_SETTINGS);
+}
 
 static int ui_activate_selected(HostUi *ui)
 {
@@ -842,42 +864,175 @@ static int ui_activate_selected(HostUi *ui)
     return ui_adjust_selected(ui, 1);
 }
 
-static int ui_open_overlay(HostUi *ui)
+static void ui_page_open(void *user)
 {
-    if (!ui || !ui->initialized || ui->open) return HOST_UI_EVENT_HANDLED;
-    ui->open = 1;
+    HostUi *ui = (HostUi *)user;
     ui->mode = HOST_UI_MODE_LIST;
     ui->selected = 0;
+    ui->hover_row = -1;
+    ui->list.scroll.offset = 0;
+    ui->list.scroll.dragging = 0;
     ui->confirm_choice = HOST_UI_CONFIRM_CANCEL;
     ui->edit_setting = -1;
     ui_clear_status(ui);
-    if (ui->host.opened) ui->host.opened(ui->host.user);
     ui_log(ui, "[UI] open");
-    return HOST_UI_EVENT_OPENED | HOST_UI_EVENT_HANDLED;
 }
 
-static int ui_close_overlay(HostUi *ui)
+static void ui_page_close(void *user)
 {
-    if (!ui || !ui->initialized || !ui->open) return HOST_UI_EVENT_HANDLED;
-    ui->open = 0;
+    HostUi *ui = (HostUi *)user;
     ui->mode = HOST_UI_MODE_LIST;
     ui->edit_setting = -1;
     ui->edit_buf[0] = '\0';
     ui->edit_len = 0;
-    if (ui->host.closed) ui->host.closed(ui->host.user);
     ui_log(ui, "[UI] close");
-    return HOST_UI_EVENT_CLOSED | HOST_UI_EVENT_HANDLED;
 }
 
-/* ---- input handling ----------------------------------------------------- */
+/* ---- layout (logical px) ------------------------------------------------ */
 
-int host_ui_key_event(HostUi *ui, HostUiKey key)
+struct UiListLayout {
+    HwRect panel;
+    HwRect title;
+    HwRect footer;
+    HwFont font;                /* title and footer */
+};
+
+/* Small canvases (320x200-class) use tighter margins and the 8 px font. */
+static int ui_compact(HwView v) { return v.w < 380 || v.h < 240; }
+
+/* Lays the rows out in *list, keeping its scroll position. */
+static void ui_layout_list(HwView v, HwList *list, struct UiListLayout *lo)
 {
-    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
-    if (!ui->open) {
-        if (key == HOST_UI_KEY_F9) return ui_open_overlay(ui);
-        return HOST_UI_EVENT_IGNORED;
+    enum { ROW_H = 18, ROW_H_MIN = 10, TOP = 22, FOOT = 20, PAD = 8 };
+    int compact = ui_compact(v);
+    int margin = compact ? 4 : 10;
+    memset(lo, 0, sizeof *lo);
+    lo->font = compact ? HW_FONT_8 : HW_FONT_14;
+    int pw = v.w - 2 * margin;
+    if (pw > 560) pw = 560;
+    if (pw < 80) pw = 80;
+    int max_h = v.h - 2 * margin;
+    if (max_h < 60) max_h = 60;
+    int row_h = (max_h - TOP - FOOT - PAD) / HOST_UI_ROW_COUNT;
+    if (row_h > ROW_H) row_h = ROW_H;
+    if (row_h < ROW_H_MIN) row_h = ROW_H_MIN;   /* the list scrolls instead */
+    int rows_h = HOST_UI_ROW_COUNT * row_h;
+    if (rows_h > max_h - TOP - FOOT - PAD) rows_h = max_h - TOP - FOOT - PAD;
+    int ph = TOP + FOOT + PAD + rows_h;
+    HwRect p = { (v.w - pw) / 2, (v.h - ph) / 2, pw, ph };
+    lo->panel = p;
+    HwRect title = { p.x + 8, p.y + (compact ? 7 : 4), p.w - 16, (int)lo->font };
+    lo->title = title;
+    HwRect rows = { p.x + 8, p.y + TOP, p.w - 16, rows_h };
+    hw_list_layout(list, rows, HOST_UI_ROW_COUNT, row_h);
+    HwRect foot = { p.x + 8, p.y + p.h - (compact ? 14 : 18), p.w - 16,
+                    (int)lo->font };
+    lo->footer = foot;
+}
+
+struct UiModalLayout {
+    HwRect panel;
+    HwRect title;
+    HwRect line1, line2, hint;
+    HwRect input;
+    HwRect buttons[2];
+    HwFont font;
+};
+
+static void ui_layout_modal(HwView v, int mode, struct UiModalLayout *ml)
+{
+    int confirm = mode == HOST_UI_MODE_CONFIRM;
+    int compact = ui_compact(v);
+    int margin = compact ? 4 : 10;
+    memset(ml, 0, sizeof *ml);
+    ml->font = compact ? HW_FONT_8 : HW_FONT_14;
+    int pw = v.w - 2 * margin;
+    int max_w = confirm ? 420 : 520;
+    if (pw > max_w) pw = max_w;
+    if (pw < 100) pw = 100;
+    int ph = confirm ? 146 : 132;
+    if (ph > v.h - 2 * margin) ph = v.h - 2 * margin;
+    if (ph < 60) ph = 60;
+    HwRect p = { (v.w - pw) / 2, (v.h - ph) / 2, pw, ph };
+    ml->panel = p;
+    HwRect title = { p.x + 10, p.y + 9, p.w - 20, (int)ml->font };
+    ml->title = title;
+    int bw = (pw - 36) / 2;
+    if (bw > 120) bw = 120;
+    if (bw < 32) bw = 32;
+    int bh = 18;
+    int by = p.y + p.h - bh - 10;
+    HwRect left = { p.x + 12, by, bw, bh };
+    HwRect right = { p.x + p.w - 12 - bw, by, bw, bh };
+    ml->buttons[0] = left;
+    ml->buttons[1] = right;
+    int hint_y;
+    if (confirm) {
+        HwRect l1 = { p.x + 12, p.y + 32, p.w - 24, (int)ml->font };
+        ml->line1 = l1;
+        l1.y += 16;
+        ml->line2 = l1;
+        hint_y = p.y + 68;
+    } else {
+        HwRect in = { p.x + 10, p.y + 30, p.w - 20, 20 };
+        ml->input = in;
+        hint_y = p.y + 54;
     }
+    HwRect hint = { p.x + 12, hint_y, p.w - 24, by - 2 - hint_y };
+    if (hint.h < 0) hint.h = 0;
+    ml->hint = hint;
+}
+
+static void ui_to_client(HwView v, HwRect *r)
+{
+    r->x *= v.scale;
+    r->y *= v.scale;
+    r->w *= v.scale;
+    r->h *= v.scale;
+}
+
+int host_ui_row_rect(const HostUi *ui, int row, HostUiRect *out)
+{
+    if (!ui || !ui->initialized) return 0;
+    HwView v = host_pages_view(&ui->pages);
+    HwList list = ui->list;
+    struct UiListLayout lo;
+    HwRect r;
+    ui_layout_list(v, &list, &lo);
+    if (!hw_list_row(&list, row, &r)) return 0;
+    r = hw_rect_intersect(r, list.rect);
+    ui_to_client(v, &r);
+    if (out) *out = r;
+    return 1;
+}
+
+static int ui_modal_button(const HostUi *ui, int mode, int which,
+                           HostUiRect *out)
+{
+    if (!ui || !ui->initialized || !out || which < 0 || which > 1) return 0;
+    HwView v = host_pages_view(&ui->pages);
+    struct UiModalLayout ml;
+    ui_layout_modal(v, mode, &ml);
+    *out = ml.buttons[which];
+    ui_to_client(v, out);
+    return 1;
+}
+
+int host_ui_confirm_button_rect(const HostUi *ui, int which, HostUiRect *out)
+{
+    return ui_modal_button(ui, HOST_UI_MODE_CONFIRM, which, out);
+}
+
+int host_ui_edit_button_rect(const HostUi *ui, int which, HostUiRect *out)
+{
+    return ui_modal_button(ui, HOST_UI_MODE_EDIT, which, out);
+}
+
+/* ---- settings page: input ----------------------------------------------- */
+
+static int ui_page_key(void *user, HostUiKey key, HwView view)
+{
+    HostUi *ui = (HostUi *)user;
     if (ui->mode == HOST_UI_MODE_EDIT) {
         switch (key) {
             case HOST_UI_KEY_ESCAPE:
@@ -887,9 +1042,8 @@ int host_ui_key_event(HostUi *ui, HostUiKey key)
             case HOST_UI_KEY_ENTER:
                 return ui_commit_edit(ui);
             case HOST_UI_KEY_BACKSPACE:
-                if (ui->edit_len > 0) {
-                    ui->edit_buf[--ui->edit_len] = '\0';
-                }
+                hw_field_key(&ui->field, key);
+                ui->edit_len = ui->field.len;
                 return HOST_UI_EVENT_HANDLED;
             default:
                 return HOST_UI_EVENT_HANDLED;
@@ -900,6 +1054,7 @@ int host_ui_key_event(HostUi *ui, HostUiKey key)
             case HOST_UI_KEY_LEFT:
             case HOST_UI_KEY_RIGHT:
             case HOST_UI_KEY_TAB:
+            case HOST_UI_KEY_BACKTAB:
                 ui->confirm_choice = ui->confirm_choice == HOST_UI_CONFIRM_RESTART ?
                     HOST_UI_CONFIRM_CANCEL : HOST_UI_CONFIRM_RESTART;
                 return HOST_UI_EVENT_HANDLED;
@@ -915,22 +1070,14 @@ int host_ui_key_event(HostUi *ui, HostUiKey key)
                 return HOST_UI_EVENT_HANDLED;
         }
     }
+    struct UiListLayout lo;
+    ui_layout_list(view, &ui->list, &lo);
+    if (hw_list_key(&ui->list, &ui->selected, key))
+        return HOST_UI_EVENT_HANDLED;
     switch (key) {
         case HOST_UI_KEY_F9:
         case HOST_UI_KEY_ESCAPE:
             return ui_close_overlay(ui);
-        case HOST_UI_KEY_UP:
-            ui->selected = (ui->selected - 1 + HOST_UI_ROW_COUNT) % HOST_UI_ROW_COUNT;
-            return HOST_UI_EVENT_HANDLED;
-        case HOST_UI_KEY_DOWN:
-            ui->selected = (ui->selected + 1) % HOST_UI_ROW_COUNT;
-            return HOST_UI_EVENT_HANDLED;
-        case HOST_UI_KEY_HOME:
-            ui->selected = 0;
-            return HOST_UI_EVENT_HANDLED;
-        case HOST_UI_KEY_END:
-            ui->selected = HOST_UI_ROW_COUNT - 1;
-            return HOST_UI_EVENT_HANDLED;
         case HOST_UI_KEY_LEFT:
             return ui_adjust_selected(ui, -1);
         case HOST_UI_KEY_RIGHT:
@@ -943,553 +1090,319 @@ int host_ui_key_event(HostUi *ui, HostUiKey key)
     }
 }
 
-int host_ui_char_event(HostUi *ui, uint32_t cp)
+static int ui_page_char(void *user, uint32_t cp)
 {
-    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
-    if (!ui->open) return HOST_UI_EVENT_IGNORED;
+    HostUi *ui = (HostUi *)user;
     if (ui->mode == HOST_UI_MODE_EDIT) {
-        if (cp >= 0x20 && cp <= 0x7E &&
-            ui->edit_len + 1 < sizeof ui->edit_buf) {
-            ui->edit_buf[ui->edit_len++] = (char)cp;
-            ui->edit_buf[ui->edit_len] = '\0';
-        }
+        hw_field_char(&ui->field, cp);
+        ui->edit_len = ui->field.len;
     }
     return HOST_UI_EVENT_HANDLED;
 }
 
-/* ---- layout ------------------------------------------------------------- */
-
-struct UiListLayout {
-    HostUiRect panel;
-    HostUiRect title;
-    HostUiRect footer;
-    HostUiRect rows[HOST_UI_ROW_COUNT];
-    int row_h;
-};
-
-static void ui_compute_list_layout(int w, int h, struct UiListLayout *lo)
+static int ui_modal_mouse(HostUi *ui, const HwMouse *m, HwView view)
 {
-    if (w <= 0) w = 640;
-    if (h <= 0) h = 350;
-    memset(lo, 0, sizeof *lo);
-    int margin = (w < 380 || h < 240) ? 4 : 10;
-    int panel_w = w - 2 * margin;
-    if (panel_w > 560) panel_w = 560;
-    if (panel_w < 80) panel_w = 80;
-    int desired_row_h = 18;
-    int top_area = 22, footer_area = 20, pad = 8;
-    int max_panel_h = h - 2 * margin;
-    if (max_panel_h < 40) max_panel_h = 40;
-    int panel_h = top_area + footer_area + HOST_UI_ROW_COUNT * desired_row_h + pad;
-    if (panel_h > max_panel_h) {
-        int avail_rows = max_panel_h - top_area - footer_area - pad;
-        int rh = avail_rows / HOST_UI_ROW_COUNT;
-        if (rh < 8) rh = 8;
-        if (rh > desired_row_h) rh = desired_row_h;
-        panel_h = top_area + footer_area + HOST_UI_ROW_COUNT * rh + pad;
-        if (panel_h > max_panel_h) panel_h = max_panel_h;
-    }
-    int panel_x = (w - panel_w) / 2;
-    int panel_y = (h - panel_h) / 2;
-    lo->panel.x = panel_x; lo->panel.y = panel_y;
-    lo->panel.w = panel_w; lo->panel.h = panel_h;
-    lo->title.x = panel_x + 8; lo->title.y = panel_y + 7;
-    lo->title.w = panel_w - 16; lo->title.h = 10;
-    int row_y = panel_y + top_area;
-    int row_h = desired_row_h;
-    int avail = panel_y + panel_h - footer_area - row_y;
-    if (HOST_UI_ROW_COUNT > 0) {
-        row_h = avail / HOST_UI_ROW_COUNT;
-        if (row_h > desired_row_h) row_h = desired_row_h;
-        if (row_h < 8) row_h = 8;
-        if (row_h * HOST_UI_ROW_COUNT > avail && avail > 0)
-            row_h = avail / HOST_UI_ROW_COUNT;
-        if (row_h < 1) row_h = 1;
-    }
-    lo->row_h = row_h;
-    int row_x = panel_x + 8;
-    int row_w = panel_w - 16;
-    if (row_w < 8) row_w = 8;
-    for (int i = 0; i < HOST_UI_ROW_COUNT; i++) {
-        lo->rows[i].x = row_x;
-        lo->rows[i].y = row_y + i * row_h;
-        lo->rows[i].w = row_w;
-        lo->rows[i].h = row_h > 1 ? row_h - 1 : 1;
-    }
-    lo->footer.x = panel_x + 8;
-    lo->footer.y = panel_y + panel_h - footer_area + 2;
-    lo->footer.w = panel_w - 16;
-    lo->footer.h = 10;
-}
-
-struct UiModalLayout {
-    HostUiRect panel;
-    HostUiRect title;
-    HostUiRect line1, line2, hint;
-    HostUiRect input;
-    HostUiRect buttons[2];
-};
-
-static void ui_compute_modal_layout(int w, int h, int kind, struct UiModalLayout *ml)
-{
-    /* kind: 0 confirm, 1 edit */
-    if (w <= 0) w = 640;
-    if (h <= 0) h = 350;
-    memset(ml, 0, sizeof *ml);
-    int margin = (w < 380 || h < 240) ? 4 : 10;
-    int panel_w = w - 2 * margin;
-    if (kind == 0) {
-        if (panel_w > 420) panel_w = 420;
-    } else {
-        if (panel_w > 520) panel_w = 520;
-    }
-    if (panel_w < 100) panel_w = 100;
-    int panel_h = kind == 0 ? 146 : 132;
-    if (panel_h > h - 2 * margin) panel_h = h - 2 * margin;
-    if (panel_h < 60) panel_h = 60;
-    int px = (w - panel_w) / 2;
-    int py = (h - panel_h) / 2;
-    ml->panel.x = px; ml->panel.y = py;
-    ml->panel.w = panel_w; ml->panel.h = panel_h;
-    ml->title.x = px + 10; ml->title.y = py + 9;
-    ml->title.w = panel_w - 20; ml->title.h = 10;
-    int bw = (panel_w - 36) / 2;
-    if (bw > 120) bw = 120;
-    if (bw < 32) bw = 32;
-    int bh = 18;
-    if (bh > panel_h - 8) bh = panel_h - 8;
-    if (bh < 8) bh = 8;
-    int by = py + panel_h - bh - 10;
-    ml->buttons[0].x = px + 12; ml->buttons[0].y = by;
-    ml->buttons[0].w = bw; ml->buttons[0].h = bh;
-    ml->buttons[1].x = px + panel_w - 12 - bw; ml->buttons[1].y = by;
-    ml->buttons[1].w = bw; ml->buttons[1].h = bh;
-    if (kind == 0) {
-        ml->line1.x = px + 12; ml->line1.y = py + 32;
-        ml->line1.w = panel_w - 24; ml->line1.h = 10;
-        ml->line2.x = px + 12; ml->line2.y = py + 48;
-        ml->line2.w = panel_w - 24; ml->line2.h = 10;
-        ml->hint.x = px + 12; ml->hint.y = py + 68;
-        ml->hint.w = panel_w - 24; ml->hint.h = 10;
-    } else {
-        ml->input.x = px + 10; ml->input.y = py + 30;
-        ml->input.w = panel_w - 20; ml->input.h = 20;
-        ml->hint.x = px + 12; ml->hint.y = py + 56;
-        ml->hint.w = panel_w - 24; ml->hint.h = 10;
-    }
-}
-
-int host_ui_row_rect(const HostUi *ui, int row, HostUiRect *out)
-{
-    if (!ui || !ui->initialized || row < 0 || row >= HOST_UI_ROW_COUNT) return 0;
-    struct UiListLayout lo;
-    ui_compute_list_layout(ui->frame_w, ui->frame_h, &lo);
-    if (out) *out = lo.rows[row];
-    return 1;
-}
-
-static int ui_modal_rect(const HostUi *ui, int kind, int which, HostUiRect *out)
-{
-    if (!ui || !ui->initialized) return 0;
     struct UiModalLayout ml;
-    ui_compute_modal_layout(ui->frame_w, ui->frame_h, kind, &ml);
-    if (which == 0) *out = ml.buttons[0];
-    else if (which == 1) *out = ml.buttons[1];
-    else return 0;
-    return 1;
-}
-
-int host_ui_confirm_button_rect(const HostUi *ui, int which, HostUiRect *out)
-{
-    if (!out || (which != HOST_UI_CONFIRM_CANCEL &&
-                 which != HOST_UI_CONFIRM_RESTART)) return 0;
-    return ui_modal_rect(ui, 0, which, out);
-}
-
-int host_ui_edit_button_rect(const HostUi *ui, int which, HostUiRect *out)
-{
-    if (!out || (which != HOST_UI_EDIT_OK && which != HOST_UI_EDIT_CANCEL)) return 0;
-    return ui_modal_rect(ui, 1, which, out);
-}
-
-static int ui_rect_contains(const HostUiRect *r, int x, int y)
-{
-    return r && x >= r->x && y >= r->y && x < r->x + r->w && y < r->y + r->h;
-}
-
-void host_ui_set_frame_size(HostUi *ui, int w, int h)
-{
-    if (!ui || w <= 0 || h <= 0) return;
-    ui->frame_w = w;
-    ui->frame_h = h;
-}
-
-int host_ui_mouse_move(HostUi *ui, int x, int y)
-{
-    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
-    if (!ui->open) return HOST_UI_EVENT_IGNORED;
-    ui->mouse_x = x;
-    ui->mouse_y = y;
-    int hover = -1;
-    struct UiListLayout lo;
-    ui_compute_list_layout(ui->frame_w, ui->frame_h, &lo);
-    for (int i = 0; i < HOST_UI_ROW_COUNT; i++)
-        if (ui_rect_contains(&lo.rows[i], x, y)) { hover = i; break; }
-    ui->hover_row = hover;
-    return HOST_UI_EVENT_HANDLED;
-}
-
-int host_ui_mouse_button(HostUi *ui, int x, int y, int button, int down)
-{
-    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
-    if (!ui->open) return HOST_UI_EVENT_IGNORED;
-    ui->mouse_x = x;
-    ui->mouse_y = y;
-    if (button != 0 || !down) return HOST_UI_EVENT_HANDLED;
+    HwItem store[2];
+    HwItems items;
+    ui_layout_modal(view, ui->mode, &ml);
+    hw_items_init(&items, store, 2);
+    hw_items_add(&items, 0, ml.buttons[0], 0);
+    hw_items_add(&items, 1, ml.buttons[1], 0);
+    int hit = hw_items_hit(&items, m->x, m->y);
+    ui->hover_button = hit;
+    if (m->type != HW_MOUSE_DOWN || m->button != 0 || hit < 0)
+        return HOST_UI_EVENT_HANDLED;
     if (ui->mode == HOST_UI_MODE_EDIT) {
-        HostUiRect r;
-        if (host_ui_edit_button_rect(ui, HOST_UI_EDIT_OK, &r) &&
-            ui_rect_contains(&r, x, y))
-            return ui_commit_edit(ui);
-        if (host_ui_edit_button_rect(ui, HOST_UI_EDIT_CANCEL, &r) &&
-            ui_rect_contains(&r, x, y)) {
-            ui_cancel_edit(ui);
-            return HOST_UI_EVENT_HANDLED;
-        }
+        if (hit == HOST_UI_EDIT_OK) return ui_commit_edit(ui);
+        ui_cancel_edit(ui);
         return HOST_UI_EVENT_HANDLED;
     }
-    if (ui->mode == HOST_UI_MODE_CONFIRM) {
-        HostUiRect r;
-        if (host_ui_confirm_button_rect(ui, HOST_UI_CONFIRM_RESTART, &r) &&
-            ui_rect_contains(&r, x, y)) {
-            ui->confirm_choice = HOST_UI_CONFIRM_RESTART;
-            return ui_confirm_restart(ui);
-        }
-        if (host_ui_confirm_button_rect(ui, HOST_UI_CONFIRM_CANCEL, &r) &&
-            ui_rect_contains(&r, x, y))
-            return ui_cancel_confirm(ui);
-        return HOST_UI_EVENT_HANDLED;
+    if (hit == HOST_UI_CONFIRM_RESTART) {
+        ui->confirm_choice = HOST_UI_CONFIRM_RESTART;
+        return ui_confirm_restart(ui);
     }
+    return ui_cancel_confirm(ui);
+}
+
+static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
+{
+    HostUi *ui = (HostUi *)user;
+    if (ui->mode != HOST_UI_MODE_LIST) return ui_modal_mouse(ui, m, view);
     struct UiListLayout lo;
-    ui_compute_list_layout(ui->frame_w, ui->frame_h, &lo);
-    int row = -1;
-    for (int i = 0; i < HOST_UI_ROW_COUNT; i++)
-        if (ui_rect_contains(&lo.rows[i], x, y)) { row = i; break; }
-    if (row < 0) {
-        /* Clicking the title/footer area keeps the overlay open. */
-        if (ui_rect_contains(&lo.panel, x, y)) return HOST_UI_EVENT_HANDLED;
+    ui_layout_list(view, &ui->list, &lo);
+    int scrolled = hw_list_mouse(&ui->list, m);
+    int row = hw_list_hit(&ui->list, m->x, m->y);
+    ui->hover_row = row;
+    if (scrolled || m->type != HW_MOUSE_DOWN || m->button != 0 || row < 0)
         return HOST_UI_EVENT_HANDLED;
-    }
     ui->selected = row;
     if (row == HOST_UI_ROW_RESTART) {
         ui_open_confirm(ui);
         return HOST_UI_EVENT_HANDLED;
     }
-    if (row == HOST_UI_ROW_CLOSE)
-        return ui_close_overlay(ui);
-    HostUiSettingId id = (HostUiSettingId)row;
+    if (row == HOST_UI_ROW_CLOSE) return ui_close_overlay(ui);
     const HostUiSettingDesc *desc = host_ui_setting_desc(row);
     if (!desc) return HOST_UI_EVENT_HANDLED;
-    if (host_ui_setting_locked(ui, id)) {
-        ui_locked_message(ui, id);
+    if (host_ui_setting_locked(ui, (HostUiSettingId)row)) {
+        ui_locked_message(ui, (HostUiSettingId)row);
         return HOST_UI_EVENT_HANDLED;
     }
     if (desc->type == HOST_UI_TYPE_TEXT) {
         ui_start_edit(ui, row);
         return HOST_UI_EVENT_HANDLED;
     }
-    const HostUiRect *rr = &lo.rows[row];
-    int third = rr->w / 3;
-    int rel = x - rr->x;
-    int delta = 1;
-    if (rel < third) delta = -1;
-    else if (rel >= 2 * third && desc->type != HOST_UI_TYPE_BOOL) delta = 1;
-    if (desc->type == HOST_UI_TYPE_BOOL)
-        return ui_adjust_selected(ui, 1);
-    return ui_adjust_selected(ui, delta);
+    /* The left third steps back, the rest forward; booleans just toggle. */
+    HwRect r;
+    hw_list_row(&ui->list, row, &r);
+    int back = desc->type != HOST_UI_TYPE_BOOL && m->x - r.x < r.w / 3;
+    return ui_adjust_selected(ui, back ? -1 : 1);
 }
 
-/* ---- rendering ---------------------------------------------------------- */
-
-static void ui_blend_px(uint8_t *rgb, int w, int h, int x, int y,
-                        uint8_t r, uint8_t g, uint8_t b, int a)
-{
-    if (x < 0 || y < 0 || x >= w || y >= h) return;
-    size_t i = ((size_t)y * (size_t)w + (size_t)x) * 3;
-    if (a >= 255) {
-        rgb[i] = r; rgb[i + 1] = g; rgb[i + 2] = b;
-        return;
-    }
-    if (a <= 0) return;
-    int ia = 255 - a;
-    rgb[i]     = (uint8_t)((r * a + rgb[i] * ia) / 255);
-    rgb[i + 1] = (uint8_t)((g * a + rgb[i + 1] * ia) / 255);
-    rgb[i + 2] = (uint8_t)((b * a + rgb[i + 2] * ia) / 255);
-}
-
-static void ui_fill_rect(uint8_t *rgb, int w, int h, int x, int y, int rw, int rh,
-                         uint8_t r, uint8_t g, uint8_t b, int a)
-{
-    if (rw <= 0 || rh <= 0) return;
-    int x0 = x < 0 ? 0 : x;
-    int y0 = y < 0 ? 0 : y;
-    int x1 = x + rw; if (x1 > w) x1 = w;
-    int y1 = y + rh; if (y1 > h) y1 = h;
-    for (int yy = y0; yy < y1; yy++)
-        for (int xx = x0; xx < x1; xx++)
-            ui_blend_px(rgb, w, h, xx, yy, r, g, b, a);
-}
-
-static void ui_frame_rect(uint8_t *rgb, int w, int h, const HostUiRect *r,
-                          uint8_t cr, uint8_t cg, uint8_t cb)
-{
-    ui_fill_rect(rgb, w, h, r->x, r->y, r->w, 1, cr, cg, cb, 255);
-    ui_fill_rect(rgb, w, h, r->x, r->y + r->h - 1, r->w, 1, cr, cg, cb, 255);
-    ui_fill_rect(rgb, w, h, r->x, r->y, 1, r->h, cr, cg, cb, 255);
-    ui_fill_rect(rgb, w, h, r->x + r->w - 1, r->y, 1, r->h, cr, cg, cb, 255);
-}
-
-static void ui_draw_text(uint8_t *rgb, int w, int h, int x, int y,
-                         const char *text, int max_chars,
-                         uint8_t cr, uint8_t cg, uint8_t cb)
-{
-    if (!text) return;
-    int col = 0;
-    for (const unsigned char *p = (const unsigned char *)text;
-         *p && (max_chars < 0 || col < max_chars); p++, col++) {
-        unsigned ch = *p;
-        if (ch < 0x20 || ch > 0x7E) ch = '?';
-        const uint8_t *glyph = &bios_font_8x8[ch * 8];
-        int gx = x + col * 8;
-        if (gx + 8 <= 0 || gx >= w) continue;
-        for (int row = 0; row < 8; row++) {
-            uint8_t bits = glyph[row];
-            if (!bits) continue;
-            for (int bit = 0; bit < 8; bit++) {
-                if (bits & (0x80u >> bit))
-                    ui_blend_px(rgb, w, h, gx + bit, y + row,
-                                cr, cg, cb, 255);
-            }
-        }
-    }
-}
-
-static int ui_text_chars(const char *s)
-{
-    return s ? (int)strlen(s) : 0;
-}
+/* ---- settings page: rendering ------------------------------------------- */
 
 static void ui_build_label(const HostUi *ui, int row, char *out, size_t outsz)
 {
     out[0] = '\0';
     if (row == HOST_UI_ROW_RESTART) {
-        snprintf(out, outsz, "Restart game...");
+        snprintf(out, outsz, "%s",
+                 host_text("settings.restart", "Restart game..."));
         return;
     }
     if (row == HOST_UI_ROW_CLOSE) {
-        snprintf(out, outsz, "Close overlay");
+        snprintf(out, outsz, "%s",
+                 host_text("settings.close", "Close overlay"));
         return;
     }
     const HostUiSettingDesc *desc = host_ui_setting_desc(row);
     if (!desc) return;
     const char *tag = "";
-    if (ui->s[row].source == HOST_UI_SRC_CLI) tag = " [CLI]";
-    else if (ui->s[row].source == HOST_UI_SRC_ENV) tag = " [ENV]";
-    else if (ui->s[row].pending_restart) tag = " [restart]";
-    snprintf(out, outsz, "%s%s", desc->label, tag);
+    if (ui->s[row].source == HOST_UI_SRC_CLI)
+        tag = host_text("settings.tag.cli", " [CLI]");
+    else if (ui->s[row].source == HOST_UI_SRC_ENV)
+        tag = host_text("settings.tag.env", " [ENV]");
+    else if (ui->s[row].pending_restart)
+        tag = host_text("settings.tag.restart", " [restart]");
+    snprintf(out, outsz, "%s%s", ui_label(desc), tag);
 }
 
-static void ui_draw_panel(uint8_t *rgb, int w, int h, const HostUiRect *panel)
-{
-    ui_fill_rect(rgb, w, h, panel->x, panel->y, panel->w, panel->h,
-                 18, 22, 40, 244);
-    ui_frame_rect(rgb, w, h, panel, 120, 150, 210);
-}
-
-static void ui_render_list(HostUi *ui, uint8_t *rgb, int w, int h)
+static void ui_render_list(HostUi *ui, HwCtx *c)
 {
     struct UiListLayout lo;
-    ui_compute_list_layout(w, h, &lo);
-    ui_draw_panel(rgb, w, h, &lo.panel);
-    ui_draw_text(rgb, w, h, lo.title.x, lo.title.y, "Lovelock Settings", -1,
-                 255, 255, 255);
+    ui_layout_list(c->view, &ui->list, &lo);
+    hw_panel(c, lo.panel);
+    int title_cols = lo.title.w / HW_FONT_W;
+    int used = hw_text(c, lo.title.x, lo.title.y, lo.font,
+                       host_text("settings.title", "Lovelock Settings"),
+                       title_cols, hw_color(c, HW_COL_TITLE));
     if (host_ui_restart_needed(ui)) {
-        const char *msg = "restart needed";
-        int len = ui_text_chars(msg);
-        int tx = lo.title.x + lo.title.w - len * 8;
-        if (tx > lo.title.x + 16 * 8)
-            ui_draw_text(rgb, w, h, tx, lo.title.y, msg, -1, 255, 215, 90);
+        const char *msg = host_text("settings.restart_needed", "restart needed");
+        int cols = hw_text_cols(msg);
+        if (used + 1 + cols <= title_cols)
+            hw_text(c, lo.title.x + lo.title.w - cols * HW_FONT_W, lo.title.y,
+                    lo.font, msg, -1, hw_color(c, HW_COL_TEXT_WARN));
     }
 
     char labels[HOST_UI_ROW_COUNT][96];
-    int max_label = 0;
+    int label_cols = 8;
     for (int i = 0; i < HOST_UI_ROW_COUNT; i++) {
         ui_build_label(ui, i, labels[i], sizeof labels[i]);
-        int l = ui_text_chars(labels[i]);
-        if (l > max_label) max_label = l;
+        int n = hw_text_cols(labels[i]);
+        if (n > label_cols) label_cols = n;
     }
-    int row_w = lo.rows[0].w;
-    int total_cols = row_w / 8;
-    int label_cols = max_label;
+    HwRect row0 = { 0, 0, 0, 0 };
+    hw_list_row(&ui->list, 0, &row0);
+    int total = (row0.w - 8) / HW_FONT_W;
     if (label_cols > 32) label_cols = 32;
-    int max_by_width = total_cols * 6 / 10;
-    if (max_by_width < 8) max_by_width = 8;
-    if (label_cols > max_by_width) label_cols = max_by_width;
-    if (label_cols < 8) label_cols = 8;
-    int value_cols = total_cols - label_cols - 2;
-    if (value_cols < 4) value_cols = 4;
-    int value_right = lo.rows[0].x + row_w - 4;
-    int value_min_x = lo.rows[0].x + 4 + (label_cols + 1) * 8;
+    if (label_cols > total * 6 / 10) label_cols = total * 6 / 10;
+    int value_cols = total - label_cols - 1;
+    HwFont font = hw_font_for_height(ui->list.row_h - 1);
 
+    hw_clip_push(c, ui->list.rect);
     for (int i = 0; i < HOST_UI_ROW_COUNT; i++) {
-        const HostUiRect *r = &lo.rows[i];
-        int sel = (i == ui->selected);
-        int hover = (i == ui->hover_row && !sel);
-        if (sel) {
-            ui_fill_rect(rgb, w, h, r->x, r->y, r->w, r->h,
-                         45, 80, 150, 240);
-            ui_frame_rect(rgb, w, h, r, 150, 190, 250);
-        } else if (hover) {
-            ui_fill_rect(rgb, w, h, r->x, r->y, r->w, r->h,
-                         32, 46, 78, 180);
-        }
-        int ty = r->y + (r->h - 8) / 2;
-        if (ty < r->y) ty = r->y;
-        uint8_t lr = 215, lg = 225, lb = 240;
-        uint8_t vr = 180, vg = 225, vb = 255;
+        HwRect r;
+        if (!hw_list_row(&ui->list, i, &r)) continue;
+        int sel = i == ui->selected;
+        int locked = i < HOST_UI_SET_COUNT &&
+                     host_ui_setting_locked(ui, (HostUiSettingId)i);
+        hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) |
+                               (i == ui->hover_row ? HW_HOVERED : 0));
+        HwColor lc = HW_COL_TEXT, vc = HW_COL_TEXT_VALUE;
         if (i >= HOST_UI_SET_COUNT) {
-            lr = 160; lg = 235; lb = 255;
-            vr = 150; vg = 190; vb = 210;
-        } else if (ui->s[i].source == HOST_UI_SRC_CLI ||
-                   ui->s[i].source == HOST_UI_SRC_ENV) {
-            lr = 145; lg = 155; lb = 175;
-            vr = 145; vg = 155; vb = 175;
-        } else if (ui->s[i].pending_restart) {
-            vr = 255; vg = 210; vb = 90;
+            lc = HW_COL_TEXT_ACTION;
+            vc = HW_COL_TEXT_MUTED;
+        } else if (!locked && ui->s[i].pending_restart) {
+            vc = HW_COL_TEXT_WARN;
         }
-        if (sel) {
-            if (i < HOST_UI_SET_COUNT &&
-                (ui->s[i].source == HOST_UI_SRC_CLI ||
-                 ui->s[i].source == HOST_UI_SRC_ENV)) {
-                lr = 190; lg = 200; lb = 220;
-                vr = 190; vg = 200; vb = 220;
-            } else {
-                lr = 255; lg = 255; lb = 255;
-            }
-        }
-        ui_draw_text(rgb, w, h, r->x + 4, ty, labels[i], label_cols, lr, lg, lb);
+        if (sel) lc = HW_COL_TEXT_SELECTED;
+        if (sel && vc == HW_COL_TEXT_MUTED) vc = HW_COL_TEXT_SELECTED_DISABLED;
+        if (locked)
+            lc = vc = sel ? HW_COL_TEXT_SELECTED_DISABLED : HW_COL_TEXT_DISABLED;
+        int ty = r.y + (r.h - (int)font) / 2;
+        hw_text(c, r.x + 4, ty, font, labels[i], label_cols, hw_color(c, lc));
         char val[1024];
-        if (i == HOST_UI_ROW_RESTART) {
-            snprintf(val, sizeof val, "discard unsaved progress");
-        } else if (i == HOST_UI_ROW_CLOSE) {
-            snprintf(val, sizeof val, "F9 / Esc");
-        } else {
-            host_ui_setting_value_text(ui, (HostUiSettingId)i, val, sizeof val);
-        }
-        int vlen = ui_text_chars(val);
-        if (vlen > value_cols) vlen = value_cols;
-        int vx = value_right - vlen * 8;
-        if (vx < value_min_x) vx = value_min_x;
-        ui_draw_text(rgb, w, h, vx, ty, val, value_cols, vr, vg, vb);
-    }
-
-    if (ui->status[0]) {
-        if (ui->status_is_error)
-            ui_draw_text(rgb, w, h, lo.footer.x, lo.footer.y, ui->status,
-                         (lo.footer.w / 8), 255, 130, 130);
+        if (i == HOST_UI_ROW_RESTART)
+            snprintf(val, sizeof val, "%s",
+                     host_text("settings.restart.note",
+                               "discard unsaved progress"));
+        else if (i == HOST_UI_ROW_CLOSE)
+            snprintf(val, sizeof val, "%s",
+                     host_text("settings.close.note", "F9 / Esc"));
         else
-            ui_draw_text(rgb, w, h, lo.footer.x, lo.footer.y, ui->status,
-                         (lo.footer.w / 8), 130, 230, 150);
-    } else {
-        const char *hint = "Up/Down select  Left/Right change  Enter activate  F9/Esc close";
-        ui_draw_text(rgb, w, h, lo.footer.x, lo.footer.y, hint,
-                     (lo.footer.w / 8), 155, 170, 195);
+            host_ui_setting_value_text(ui, (HostUiSettingId)i, val, sizeof val);
+        int cols = hw_text_cols(val);
+        if (cols > value_cols) cols = value_cols;
+        if (cols > 0)
+            hw_text(c, r.x + r.w - 4 - cols * HW_FONT_W, ty, font, val,
+                    value_cols, hw_color(c, vc));
     }
+    hw_clip_pop(c);
+    hw_list_draw_scrollbar(c, &ui->list);
+
+    const char *foot = ui->status[0] ? ui->status :
+        host_text("settings.hint", "Up/Down select  Left/Right change  "
+                                   "Enter activate  F9/Esc close");
+    hw_text(c, lo.footer.x, lo.footer.y, lo.font, foot,
+            lo.footer.w / HW_FONT_W,
+            hw_color(c, !ui->status[0] ? HW_COL_TEXT_MUTED :
+                     ui->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
 }
 
-static void ui_render_confirm(HostUi *ui, uint8_t *rgb, int w, int h)
+static void ui_render_modal(HostUi *ui, HwCtx *c)
 {
     struct UiModalLayout ml;
-    ui_compute_modal_layout(w, h, 0, &ml);
-    ui_draw_panel(rgb, w, h, &ml.panel);
-    ui_draw_text(rgb, w, h, ml.title.x, ml.title.y, "Restart game?", -1,
-                 255, 255, 255);
-    ui_draw_text(rgb, w, h, ml.line1.x, ml.line1.y,
-                 "Unsaved progress will be lost.", (ml.line1.w / 8),
-                 255, 215, 120);
-    ui_draw_text(rgb, w, h, ml.line2.x, ml.line2.y,
-                 "Restart with saved settings?", (ml.line2.w / 8),
-                 220, 230, 245);
-    ui_draw_text(rgb, w, h, ml.hint.x, ml.hint.y,
-                 "Left/Right choose  Enter confirm  Esc cancel",
-                 (ml.hint.w / 8), 155, 170, 195);
-    static const char *const names[2] = { "Cancel", "Restart" };
-    for (int i = 0; i < 2; i++) {
-        const HostUiRect *b = &ml.buttons[i];
-        int selected = ((i == 0) == (ui->confirm_choice == HOST_UI_CONFIRM_CANCEL));
-        uint8_t fr = selected ? 180 : 95, fg = selected ? 220 : 115, fb = selected ? 255 : 150;
-        ui_fill_rect(rgb, w, h, b->x, b->y, b->w, b->h,
-                     45, 80, 150, selected ? 235 : 170);
-        ui_frame_rect(rgb, w, h, b, fr, fg, fb);
-        int len = ui_text_chars(names[i]);
-        int tx = b->x + (b->w - len * 8) / 2;
-        int ty = b->y + (b->h - 8) / 2;
-        ui_draw_text(rgb, w, h, tx, ty, names[i], -1, 255, 255, 255);
-    }
-}
-
-static void ui_render_edit(HostUi *ui, uint8_t *rgb, int w, int h)
-{
-    struct UiModalLayout ml;
-    ui_compute_modal_layout(w, h, 1, &ml);
-    ui_draw_panel(rgb, w, h, &ml.panel);
-    const HostUiSettingDesc *desc =
-        (ui->edit_setting >= 0 && ui->edit_setting < HOST_UI_SET_COUNT) ?
-        host_ui_setting_desc(ui->edit_setting) : NULL;
+    int confirm = ui->mode == HOST_UI_MODE_CONFIRM;
+    ui_layout_modal(c->view, ui->mode, &ml);
+    hw_panel(c, ml.panel);
+    const char *names[2];
+    const char *hint;
+    HwColor hint_col = HW_COL_TEXT_MUTED;
     char title[128];
-    snprintf(title, sizeof title, "Edit %s", desc ? desc->key : "value");
-    ui_draw_text(rgb, w, h, ml.title.x, ml.title.y, title, -1, 255, 255, 255);
-    ui_fill_rect(rgb, w, h, ml.input.x, ml.input.y, ml.input.w, ml.input.h,
-                 8, 10, 20, 255);
-    ui_frame_rect(rgb, w, h, &ml.input, 130, 170, 230);
-    int max_chars = (ml.input.w - 8) / 8;
-    if (max_chars < 1) max_chars = 1;
-    ui_draw_text(rgb, w, h, ml.input.x + 4, ml.input.y + (ml.input.h - 8) / 2,
-                 ui->edit_buf, max_chars - 1, 255, 255, 255);
-    int cur = (int)ui->edit_len;
-    if (cur > max_chars - 1) cur = max_chars - 1;
-    if (cur >= 0)
-        ui_draw_text(rgb, w, h, ml.input.x + 4 + cur * 8,
-                     ml.input.y + (ml.input.h - 8) / 2, "_", 1,
-                     180, 230, 255);
-    const char *hint = "Enter save  Esc cancel  Backspace delete  (ASCII)";
-    ui_draw_text(rgb, w, h, ml.hint.x, ml.hint.y, hint, (ml.hint.w / 8),
-                 155, 170, 195);
-    static const char *const names[2] = { "OK", "Cancel" };
-    for (int i = 0; i < 2; i++) {
-        const HostUiRect *b = &ml.buttons[i];
-        ui_fill_rect(rgb, w, h, b->x, b->y, b->w, b->h, 35, 55, 100, 220);
-        ui_frame_rect(rgb, w, h, b, 110, 140, 200);
-        int len = ui_text_chars(names[i]);
-        int tx = b->x + (b->w - len * 8) / 2;
-        int ty = b->y + (b->h - 8) / 2;
-        ui_draw_text(rgb, w, h, tx, ty, names[i], -1, 230, 240, 255);
+    int cols = ml.title.w / HW_FONT_W;
+    if (confirm) {
+        snprintf(title, sizeof title, "%s",
+                 host_text("settings.confirm.title", "Restart game?"));
+        hw_text(c, ml.line1.x, ml.line1.y, ml.font,
+                host_text("settings.confirm.warning",
+                          "Unsaved progress will be lost."),
+                ml.line1.w / HW_FONT_W, hw_color(c, HW_COL_TEXT_WARN));
+        hw_text(c, ml.line2.x, ml.line2.y, ml.font,
+                host_text("settings.confirm.question",
+                          "Restart with saved settings?"),
+                ml.line2.w / HW_FONT_W, hw_color(c, HW_COL_TEXT));
+        hint = host_text("settings.confirm.hint",
+                         "Left/Right choose  Enter confirm  Esc cancel");
+        names[0] = host_text("settings.confirm.cancel", "Cancel");
+        names[1] = host_text("settings.confirm.restart", "Restart");
+    } else {
+        const HostUiSettingDesc *desc = host_ui_setting_desc(ui->edit_setting);
+        snprintf(title, sizeof title, host_text("settings.edit.title", "Edit %s"),
+                 desc ? desc->key : "value");
+        hw_field_draw(c, ml.input, &ui->field, HW_FOCUSED);
+        hint = host_text("settings.edit.hint",
+                         "Enter save  Esc cancel  Backspace delete  (ASCII)");
+        if (ui->status[0] && ui->status_is_error) {
+            hint = ui->status;
+            hint_col = HW_COL_TEXT_ERROR;
+        }
+        names[0] = host_text("settings.edit.ok", "OK");
+        names[1] = host_text("settings.edit.cancel", "Cancel");
     }
+    hw_text(c, ml.title.x, ml.title.y, ml.font, title, cols,
+            hw_color(c, HW_COL_TITLE));
+    hw_text_box(c, ml.hint, ml.font, hint, 1, hw_color(c, hint_col));
+    for (int i = 0; i < 2; i++)
+        hw_button(c, ml.buttons[i], names[i],
+                  (confirm && i == ui->confirm_choice ? HW_FOCUSED : 0) |
+                  (i == ui->hover_button ? HW_HOVERED : 0));
+}
+
+static void ui_page_render(void *user, HwCtx *c)
+{
+    HostUi *ui = (HostUi *)user;
+    if (ui->mode == HOST_UI_MODE_LIST) ui_render_list(ui, c);
+    else ui_render_modal(ui, c);
+}
+
+static const HostPageDef g_settings_page = {
+    HOST_UI_PAGE_SETTINGS, HOST_PAGE_MODAL,
+    ui_page_open, ui_page_close, ui_page_render,
+    ui_page_key, ui_page_char, ui_page_mouse
+};
+
+/* ---- overlay entry points ----------------------------------------------- */
+
+static void ui_capture(void *user, int on)
+{
+    HostUi *ui = (HostUi *)user;
+    if (on && ui->host.opened) ui->host.opened(ui->host.user);
+    if (!on && ui->host.closed) ui->host.closed(ui->host.user);
+}
+
+static void ui_pages_init(HostUi *ui)
+{
+    HostPagesHost host = { ui, ui_capture };
+    host_pages_init(&ui->pages, &host);
+    host_pages_register(&ui->pages, &g_settings_page, ui);
+}
+
+HostPages *host_ui_pages(HostUi *ui)
+{
+    return ui && ui->initialized ? &ui->pages : NULL;
+}
+
+int host_ui_is_open(const HostUi *ui)
+{
+    return ui && ui->initialized && host_pages_modal_open(&ui->pages);
+}
+
+int host_ui_key_event(HostUi *ui, HostUiKey key)
+{
+    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
+    if (key == HOST_UI_KEY_F9 && !host_pages_modal_open(&ui->pages))
+        return host_pages_open(&ui->pages, HOST_UI_PAGE_SETTINGS);
+    return host_pages_key(&ui->pages, key);
+}
+
+int host_ui_char_event(HostUi *ui, uint32_t cp)
+{
+    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
+    return host_pages_char(&ui->pages, cp);
+}
+
+int host_ui_mouse_move(HostUi *ui, int x, int y)
+{
+    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
+    return host_pages_mouse(&ui->pages, HW_MOUSE_MOVE, x, y, 0, 0);
+}
+
+int host_ui_mouse_button(HostUi *ui, int x, int y, int button, int down)
+{
+    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
+    return host_pages_mouse(&ui->pages, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
+                            x, y, button, 0);
+}
+
+int host_ui_mouse_wheel(HostUi *ui, int x, int y, int notches)
+{
+    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
+    return host_pages_mouse(&ui->pages, HW_MOUSE_WHEEL, x, y, 0, notches);
+}
+
+void host_ui_set_client_size(HostUi *ui, int w, int h)
+{
+    if (ui && ui->initialized) host_pages_set_client(&ui->pages, w, h);
 }
 
 int host_ui_render_rgb(HostUi *ui, uint8_t *rgb, int w, int h)
 {
-    if (!ui || !ui->initialized || !rgb || w <= 0 || h <= 0 ||
-        w > 4096 || h > 4096) return 0;
-    ui->frame_w = w;
-    ui->frame_h = h;
-    if (!ui->open) return 0;
-    /* Dim the game frame, then draw the active overlay panel/modal. */
-    ui_fill_rect(rgb, w, h, 0, 0, w, h, 0, 0, 0, 140);
-    if (ui->mode == HOST_UI_MODE_EDIT) ui_render_edit(ui, rgb, w, h);
-    else if (ui->mode == HOST_UI_MODE_CONFIRM) ui_render_confirm(ui, rgb, w, h);
-    else ui_render_list(ui, rgb, w, h);
-    return 1;
+    if (!ui || !ui->initialized || !rgb || w <= 0 || h <= 0) return 0;
+    host_ui_set_client_size(ui, w, h);
+    HwSurface s = { NULL, 0, 0, 0 };
+    int drawn = host_pages_render(&ui->pages, &s);
+    if (drawn) hw_surface_composite_rgb24(&s, rgb);
+    hw_surface_free(&s);
+    return drawn;
 }
 
 /* ---- headless test backend ---------------------------------------------- */
@@ -1502,7 +1415,7 @@ void host_ui_headless_init(HostUiHeadless *hb, HostUi *ui,
     hb->rgb = rgb;
     hb->w = w;
     hb->h = h;
-    if (ui && w > 0 && h > 0) host_ui_set_frame_size(ui, w, h);
+    host_ui_set_client_size(ui, w, h);
 }
 
 int host_ui_headless_frame(HostUiHeadless *hb, const uint8_t *game_rgb)

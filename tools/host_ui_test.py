@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
-"""Headless tests for Lovelock issue #4 (settings overlay + restart).
+"""Headless tests for host overlays (issues #4 and #40).
 
 Game-free C unit tests (always):
-  * builds tools/host_ui_test.c + src/recomp/host_ui.c with gcc or MSVC and
-    runs the host_ui state-machine/classification/prefs-writer/render tests.
+  * builds and runs tools/host_ui_test.c plus every tools/host_tests/*_test.c
+    with gcc or MSVC.  Each file is its own program and names what it links:
+
+        /* host-test-sources: src/recomp/host/host_widgets.c ... */
+
+    (paths from the repository root; the comment may repeat).  Dropping a new
+    file into tools/host_tests/ is enough to run it here and in CI.
 
 Headless executable integration tests (when --exe and game files exist):
   * default boot unchanged (no [UI] output);
@@ -14,12 +19,15 @@ Headless executable integration tests (when --exe and game files exist):
     restart-required rows, text edit/commit, and restart confirm/cancel;
   * confirmed Restart game self-relaunches with --data-dir/original args,
     writes the new setting into data/host.ini, logs two runs under
-    data/logs/lovelock.log, keeps work/ under data-dir and parent exits 0.
+    data/logs/lovelock.log, keeps work/ under data-dir and parent exits 0;
+  * the composed client area at 1x-3x and fullscreen geometry: exact guest
+    pixels while closed, the panel and mouse hits where client px say.
 
 Run:
     py -3.14 tools/host_ui_test.py
     py -3.14 tools/host_ui_test.py --exe build\\sdl\\Lovelock.exe
     py -3.14 tools/host_ui_test.py --selftest-only
+    py -3.14 tools/host_ui_test.py --selftest-only --only widgets
 """
 from __future__ import annotations
 
@@ -42,72 +50,84 @@ DEFAULT_GAME = os.environ.get(
     r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth")
 
 
-def compile_selftest(compiler: str, verbose: bool) -> tuple[int, str, Path]:
-    base = ROOT / "work" / "host_ui_test"
-    build_dir = base / "build"
-    run_dir = base / "run"
-    if build_dir.exists():
-        shutil.rmtree(build_dir)
-    if run_dir.exists():
-        shutil.rmtree(run_dir)
+BASE = ROOT / "work" / "host_ui_test"
+SOURCES_RE = re.compile(r"host-test-sources:([^\n]*)")
+
+
+def discover_tests(only: str | None) -> list[Path]:
+    tests = [TOOLS / "host_ui_test.c",
+             *sorted((TOOLS / "host_tests").glob("*_test.c"))]
+    return [t for t in tests if not only or only in t.stem]
+
+
+def test_sources(test: Path) -> list[Path]:
+    names = " ".join(SOURCES_RE.findall(test.read_text(encoding="utf-8")))
+    names = names.replace("*/", " ").split()
+    if not names:
+        raise SystemExit(f"{test.name}: missing 'host-test-sources:' comment")
+    paths = [ROOT / n for n in names]
+    for p in paths:
+        if not p.is_file():
+            raise SystemExit(f"{test.name}: no such source {p}")
+    return [test, *paths]
+
+
+def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
+    """Build one test program; returns its path, or None on failure."""
+    build_dir = BASE / "build" / test.stem
+    shutil.rmtree(build_dir, ignore_errors=True)
     build_dir.mkdir(parents=True)
-    run_dir.mkdir(parents=True)
-    exe = build_dir / ("host_ui_test.exe" if os.name == "nt" else "host_ui_test")
+    exe = build_dir / (test.stem + (".exe" if os.name == "nt" else ""))
+    src = [str(p) for p in test_sources(test)]
+    includes = [ROOT / "src", ROOT / "src" / "recomp", TOOLS / "host_tests"]
     gcc_info = find_gcc()
     vcvars = find_vcvars() if os.name == "nt" else None
     choice = compiler
     if choice == "auto":
-        if gcc_info:
-            choice = "gcc"
-        elif vcvars:
-            choice = "msvc"
-        else:
+        if not gcc_info and not vcvars:
             raise SystemExit("no C compiler found (set CC or VCVARS / install gcc)")
-    src = [str(TOOLS / "host_ui_test.c"), str(ROOT / "src" / "recomp" / "host_ui.c")]
+        choice = "gcc" if gcc_info else "msvc"
+    env = os.environ.copy()
     if choice == "gcc":
         if not gcc_info:
             raise SystemExit("gcc not found (set CC or install MSYS2 ucrt64 gcc)")
-        where = gcc_info[0]
-        where_dir = gcc_info[1]
+        where, where_dir = gcc_info[0], gcc_info[1]
         cmd = [where, "-std=c11", "-O2", "-Wall", "-Wextra",
-               "-Wno-unused-parameter", "-I", str(ROOT / "src"),
-               "-I", str(ROOT / "src" / "recomp")] + src + ["-o", str(exe)]
-        env = os.environ.copy()
+               "-Wno-unused-parameter"]
+        for inc in includes:
+            cmd += ["-I", str(inc)]
+        cmd += src + ["-o", str(exe), "-lm"]
         if where_dir and where_dir not in env.get("PATH", "").split(os.pathsep):
             env["PATH"] = where_dir + os.pathsep + env.get("PATH", "")
-        if verbose:
-            print("+", " ".join(cmd))
-        p = subprocess.run(cmd, cwd=str(build_dir), env=env,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        out = decode(p.stdout)
-        rc = p.returncode
+        shown = " ".join(cmd)
     else:
         if not vcvars:
             raise SystemExit("MSVC vcvars64.bat not found (set VCVARS)")
-        cl = ("cl /nologo /std:c11 /O2 /W3 /WX /D_CRT_SECURE_NO_WARNINGS "
-              f'/I "{ROOT / "src"}" /I "{ROOT / "src" / "recomp"}" '
-              + " ".join(f'"{s}"' for s in src) +
-              f' /Fe:"{exe}"')
+        shown = ("cl /nologo /std:c11 /O2 /W3 /WX /D_CRT_SECURE_NO_WARNINGS "
+                 + " ".join(f'/I "{inc}"' for inc in includes) + " "
+                 + " ".join(f'"{s}"' for s in src) + f' /Fe:"{exe}"')
         bat = build_dir / "build.bat"
         bat.write_text(
             "@echo off\r\n"
             f'call "{vcvars}" >nul 2>&1\r\n'
             "if errorlevel 1 exit /b 1\r\n"
-            f"{cl}\r\n",
+            f"{shown}\r\n",
             encoding="ascii")
-        if verbose:
-            print("+", cl)
-        p = subprocess.run(["cmd", "/c", str(bat)], cwd=str(build_dir),
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        out = decode(p.stdout)
-        rc = p.returncode
-    if out.strip():
+        cmd = ["cmd", "/c", str(bat)]
+    if verbose:
+        print("+", shown)
+    p = subprocess.run(cmd, cwd=str(build_dir), env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    out = decode(p.stdout)
+    if out.strip() and (verbose or choice == "gcc" or p.returncode):
         print(out, end="" if out.endswith("\n") else "\n")
-    return rc, out, exe
+    return exe if p.returncode == 0 and exe.is_file() else None
 
 
-def run_c_selftest(exe: Path, verbose: bool) -> bool:
-    run_dir = ROOT / "work" / "host_ui_test" / "run"
+def run_test(exe: Path) -> bool:
+    run_dir = BASE / "run" / exe.stem
+    shutil.rmtree(run_dir, ignore_errors=True)
+    run_dir.mkdir(parents=True)
     env = os.environ.copy()
     for k in list(env):
         if k.upper().startswith("SIMEARTH_") or k.upper().startswith("SDL_"):
@@ -118,10 +138,82 @@ def run_c_selftest(exe: Path, verbose: bool) -> bool:
     if text.strip():
         print(text, end="" if text.endswith("\n") else "\n")
     if p.returncode != 0:
-        print(f"C host_ui selftest failed (exit {p.returncode})",
-              file=sys.stderr)
+        print(f"{exe.stem} failed (exit {p.returncode})", file=sys.stderr)
+    return p.returncode == 0
+
+
+def run_c_selftests(compiler: str, only: str | None, verbose: bool) -> bool:
+    tests = discover_tests(only)
+    if not tests:
+        print(f"no C test matches {only!r}", file=sys.stderr)
         return False
-    return True
+    ok = True
+    for test in tests:
+        exe = compile_test(test, compiler, verbose)
+        if exe is None:
+            print(f"host_ui_test: {test.name} did not compile", file=sys.stderr)
+            ok = False
+        elif not run_test(exe):
+            ok = False
+    return ok
+
+
+def read_ppm(path: Path) -> tuple[int, int, bytes]:
+    data = path.read_bytes()
+    parts = data.split(b"\n", 3)
+    if len(parts) != 4:
+        raise ValueError(f"truncated PPM {path}")
+    magic, size, _maxval, px = parts
+    w, h = (int(v) for v in size.split())
+    if magic != b"P6" or len(px) != w * h * 3:
+        raise ValueError(f"bad PPM {path}")
+    return w, h, px
+
+
+def colors(px: bytes) -> set[bytes]:
+    return {px[i:i + 3] for i in range(0, len(px), 3)}
+
+
+def pixel(img: tuple[int, int, bytes], x: int, y: int) -> bytes:
+    w, _h, px = img
+    return px[(y * w + x) * 3:(y * w + x) * 3 + 3]
+
+
+def pure_guest(img: tuple[int, int, bytes], scale: int,
+               rect: tuple[int, int, int, int]) -> list[str]:
+    """Check a frame with no overlay: exact scale x scale guest pixels from at
+    most the 16 EGA colors, black outside rect."""
+    w, h, px = img
+    x0, y0, rw, rh = rect
+    fails = []
+    row = w * 3
+    black = bytes(row)
+    for y in range(h):
+        line = px[y * row:(y + 1) * row]
+        if not y0 <= y < y0 + rh:
+            if line != black:
+                fails.append(f"letterbox row {y} is not black")
+                break
+            continue
+        if any(line[:x0 * 3]) or any(line[(x0 + rw) * 3:]):
+            fails.append(f"letterbox columns of row {y} are not black")
+            break
+        inner = line[x0 * 3:(x0 + rw) * 3]
+        top = y0 + (y - y0) // scale * scale
+        first = px[top * row + x0 * 3:top * row + (x0 + rw) * 3]
+        if inner != first or any(
+                inner[c::3 * scale] != inner[c + 3 * k::3 * scale]
+                for c in range(3) for k in range(1, scale)):
+            fails.append(f"row {y} is not an exact {scale}x guest row")
+            break
+    n = len(colors(px))
+    if not 2 <= n <= 17:
+        fails.append(f"{n} colors in a guest-only frame")
+    return fails
+
+
+PANEL_BORDER = bytes((0x78, 0x96, 0xD2))
+WHITE = b"\xff\xff\xff"
 
 
 class BootSuite:
@@ -160,8 +252,11 @@ class BootSuite:
         ucrt = Path(r"C:\msys64\ucrt64\bin")
         if ucrt.is_dir():
             env["PATH"] = str(ucrt) + os.pathsep + env.get("PATH", "")
-        if extra:
-            env.update(extra)
+        for k, v in (extra or {}).items():
+            if v is None:
+                env.pop(k, None)
+            else:
+                env[k] = v
         return env
 
     def run(self, name: str, args: list[str], *,
@@ -180,16 +275,19 @@ class BootSuite:
         env = self.env(extra, seconds=seconds)
         if timeout is None:
             timeout = seconds + 14
-        p = subprocess.run([str(self.exe)] + args, cwd=str(d), env=env,
-                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           timeout=timeout)
-        text = decode(p.stdout)
+        try:
+            p = subprocess.run([str(self.exe)] + args, cwd=str(d), env=env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               timeout=timeout)
+            rc, text = p.returncode, decode(p.stdout)
+        except subprocess.TimeoutExpired as exc:
+            rc, text = f"timeout after {timeout} s", decode(exc.stdout or b"")
         if self.verbose:
             for line in text.splitlines():
                 if any(tag in line for tag in
                        ("[UI]", "[HOST]", "booting", "watchdog", "error", "starting", "exiting")):
                     print("   ", line)
-        return {"rc": p.returncode, "text": text, "dir": d,
+        return {"rc": rc, "text": text, "dir": d,
                 "prefs": (d / "prefs.ini") if prefs_body is not None else None}
 
     def run_help(self) -> None:
@@ -456,6 +554,109 @@ class BootSuite:
         self.check("overlay_restart_apply_data_dir", fails)
 
 
+    def client_script(self, scale: int, view_w: int, view_h: int) -> str:
+        """Open F9, click Mute, open and cancel the restart dialog and close,
+        with a snapshot of each state.  Positions are client px."""
+        cx = view_w // 2 * scale
+        row0 = (view_h - 284) // 2 + 22
+        mute = (row0 + 3 * 18 + 8) * scale
+        restart = (row0 + 11 * 18 + 8) * scale
+        # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
+        cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
+        cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
+        return (f"600:snap:before;900:key:F9;1000:move:{cx}:{mute};"
+                f"1100:mouse:{cx}:{mute}:0:1;1150:mouse:{cx}:{mute}:0:0;"
+                f"1250:snap:list;1500:mouse:{cx}:{restart}:0:1;"
+                f"1550:mouse:{cx}:{restart}:0:0;1650:snap:confirm;"
+                f"1900:mouse:{cancel_x}:{cancel_y}:0:1;"
+                f"1950:mouse:{cancel_x}:{cancel_y}:0:0;"
+                f"2050:key:F9;2150:snap:after")
+
+    def check_client(self, name: str, r: dict, size: tuple[int, int],
+                     scale: int, guest: tuple[int, int, int]) -> None:
+        """guest = (guest px scale, x offset, y offset) in the client."""
+        text, fails = r["text"], []
+        if r["rc"] != 3:
+            fails.append(f"exit {r['rc']} != 3")
+        for needle in ("[UI] open", "[UI] set mute=true source=prefs mode=live",
+                       "[UI] restart_confirm", "[UI] restart_cancelled",
+                       "[UI] close"):
+            if needle not in text:
+                fails.append(f"missing trace {needle!r}")
+        if "[UI] restart_requested" in text:
+            fails.append("Cancel requested a restart")
+        img = {}
+        for snap in ("before", "list", "confirm", "after"):
+            path = r["dir"] / "work" / f"ui_{snap}.ppm"
+            if not path.is_file():
+                fails.append(f"missing snapshot {snap}")
+                continue
+            try:
+                img[snap] = read_ppm(path)
+            except ValueError as exc:
+                fails.append(str(exc))
+                continue
+            if img[snap][:2] != size:
+                fails.append(f"{snap} is {img[snap][:2]}, expected {size}")
+        if len(img) == 4 and not any("expected" in f for f in fails):
+            k, gx, gy = guest
+            rect = (gx, gy, size[0] - 2 * gx, size[1] - 2 * gy)
+            for snap in ("before", "after"):
+                fails += [f"{snap}: {f}"
+                          for f in pure_guest(img[snap], k, rect)]
+            view = (size[0] // scale, size[1] // scale)
+            for snap, pw, ph in (("list", 560, 284), ("confirm", 420, 146)):
+                x = (view[0] - pw) // 2 * scale
+                y = (view[1] - ph) // 2 * scale
+                # The border is scale px thick, at the expected client px.
+                for d in range(scale):
+                    if pixel(img[snap], x + 40 * scale, y + d) != PANEL_BORDER:
+                        fails.append(f"{snap}: panel border not at {x},{y + d}")
+                if pixel(img[snap], x + 40 * scale, y + scale) == PANEL_BORDER:
+                    fails.append(f"{snap}: border thicker than {scale} px")
+                if WHITE not in colors(img[snap][2]):
+                    fails.append(f"{snap}: no title text")
+        self.check(name, fails)
+
+    def run_client_cases(self) -> None:
+        """The backend compositor at several client areas."""
+        g = ["--game-dir", str(self.game)]
+        body = "mute = off\n"
+
+        # Without a window: GDI memory DCs in a Win32 build, the software
+        # stand-in elsewhere.
+        for label, spec, size, scale, guest in [
+            ("640x350", None, (640, 350), 1, (1, 0, 0)),
+            ("1280x700", "1280x700", (1280, 700), 2, (2, 0, 0)),
+            ("1920x1050", "1920x1050", (1920, 1050), 3, (3, 0, 0)),
+            ("fullscreen_1920x1080", "1920x1080:full", (1920, 1080), 3,
+             (3, 0, 15)),
+            ("fullscreen_2560x1440", "2560x1440:full", (2560, 1440), 4,
+             (4, 0, 20)),
+        ]:
+            env = {"SIMEARTH_UI_CLIENT": spec} if spec else {}
+            view = (size[0] // scale, size[1] // scale)
+            r = self.run("client_" + label, g, prefs_body=body, env_extra=env,
+                         ui_script=self.client_script(scale, *view), seconds=8)
+            self.check_client("client_" + label, r, size, scale, guest)
+
+        # An SDL2 build can also run its real window code on SDL's dummy video
+        # driver, which never shows anything.  Never do this with a Win32 build:
+        # it would ignore SDL_VIDEODRIVER and open a window.
+        if b"SDL2" not in self.exe.read_bytes():
+            print("SKIP sdl_dummy_*: not an SDL2 build")
+            return
+        env = {"SIMEARTH_HEADLESS": None, "SDL_VIDEODRIVER": "dummy",
+               "SDL_AUDIODRIVER": "dummy", "SIMEARTH_SOUND": "none"}
+        for k in (1, 2, 3):
+            size = (640 * k, 350 * k)
+            # Above 2x a larger window grows the guest canvas instead.
+            r = self.run(f"sdl_dummy_{k}x", g + ["--scale", str(k)],
+                         prefs_body=body, env_extra=env, seconds=8,
+                         ui_script=self.client_script(k, 640, 350))
+            self.check_client(f"sdl_dummy_{k}x", r, size, k, (min(k, 2), 0, 0))
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -466,17 +667,14 @@ def main() -> int:
                     default="auto")
     ap.add_argument("--selftest-only", action="store_true",
                     help="only compile/run the game-free C unit tests")
+    ap.add_argument("--only", help="run only C tests whose name contains this")
     ap.add_argument("--skip-selftest", action="store_true",
                     help="skip the game-free C unit tests")
     ap.add_argument("--verbose", action="store_true")
     args = ap.parse_args()
 
     if not args.skip_selftest:
-        rc, _out, exe = compile_selftest(args.compiler, args.verbose)
-        if rc != 0 or not exe.is_file():
-            print("host_ui_test: C selftest compile failed", file=sys.stderr)
-            return rc or 1
-        if not run_c_selftest(exe, args.verbose):
+        if not run_c_selftests(args.compiler, args.only, args.verbose):
             return 1
 
     if args.selftest_only:
@@ -495,6 +693,7 @@ def main() -> int:
     suite = BootSuite(exe, game, args.verbose)
     suite.run_help()
     suite.run_boot_cases()
+    suite.run_client_cases()
     if suite.failures:
         print(f"host_ui_test: FAILED ({suite.failures} failures across "
               f"{suite.cases} boot cases)", file=sys.stderr)

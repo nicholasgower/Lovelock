@@ -6,8 +6,11 @@ persists changes to the host prefs file, preserves the
 CLI > environment > prefs > default precedence, and includes a confirmed
 **Restart game** action for options that take effect only after a fresh guest
 boot.  No lifted/generated C is edited and no third-party UI library is
-linked: the overlay is implemented in `src/recomp/host_ui.h/.c` using the
-embedded public IBM VGA 8x8 BIOS font from `src/recomp/bios_font.h`.
+linked.  The settings page lives in `src/recomp/host_ui.h/.c`; the reusable
+widgets, page registry and text lookup it is built from live in
+`src/recomp/host/` (see [Building an overlay page](#building-an-overlay-page)).
+Text uses the public IBM VGA 8x8, 8x14 and 8x16 fonts already embedded in
+`src/recomp/bios_font.h`.
 
 With no overlay interaction (the default), the overlay is closed, draws
 nothing, logs nothing, and leaves all input, guest execution, snapshots and
@@ -36,6 +39,9 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   Delete is ignored.  Mouse **OK**/**Cancel** buttons also work.
 - **Keyboard (restart confirm):** default focus is **Cancel**; Left/Right/Tab
   switch buttons; Enter/Space confirms the focused button; Esc/F9 cancels.
+- PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
+  list when the window is too small to show every row; at 320x200 and above all
+  rows fit.
 - **Mouse (list):** left-click a row to select it; clicking the left third of
   an editable numeric/enum/bool row decreases/toggles, the middle activates/
   toggles/cycles, the right third increases/toggles; clicking a text row opens
@@ -159,51 +165,155 @@ merged output, parent exit 0, child boots with `[HOST] sound=config`, both
 `host.ini` and logs under the data dir, `work/exit.bmp` from the parent and
 child `work/timeout.bmp` under data dir, nothing written to the original cwd).
 
-## Headless backend and tests
+## Presentation and coordinate spaces
 
-`HostUi` is platform-independent: `host_ui_key_event()`,
-`host_ui_char_event()`, `host_ui_mouse_move()`, `host_ui_mouse_button()` and
-`host_ui_render_rgb(ui, rgb24, w, h)` contain the whole state machine and
-renderer.  `HostUiHeadless` (`host_ui_headless_*`) is the in-memory headless
-test backend (synthetic events + RGB24 game frame, no SDL/Win32 dependency).
-The real Win32/SDL2 backends only translate OS events, feed the same API, and
-call `host_ui_render_rgb` on the presentation copy after `video_render_rgb`
-(so guest framebuffer snapshots/saves stay untouched).
+The overlay is drawn on its own surface at window resolution and blended over
+the game image **after** the game has been scaled.  Its text therefore stays
+sharp at any window size, and guest snapshots, F12 screenshots and saves never
+contain it.  With no page open there is no surface, and the presented frame is
+byte-identical to a build without the overlay.
 
-Test-only scripted overlay input for headless executable runs:
-`SIMEARTH_UI_SCRIPT="ms:key:F9;ms:key:HOME;ms:key:RIGHT;ms:str:text;ms:key:ENTER;ms:char:41;ms:mouse:x:y:btn:down;..."`.
-It is only read when set, drives the real `HostUi` state machine through
-`platform_ui_poll` even with `SIMEARTH_HEADLESS=1`, and is cleared before a
-restart so it does not replay in the child.  Key names: `UP`, `DOWN`, `LEFT`,
-`RIGHT`, `ENTER`/`RETURN`, `ESC`/`ESCAPE`, `BACKSPACE`/`BS`, `DELETE`/`DEL`,
-`TAB`, `SPACE`, `HOME`, `END`, `F9`.  `ms:shot:save`, `ms:shot:copy` and
-`ms:shot:reveal` run the F12, Ctrl+F12 and Shift+F12 screenshot actions.
+| Space | Size | Used by |
+|-------|------|---------|
+| Guest px | the game's current mode (640x350, 320x200, or the grown canvas) | the game only |
+| Client px | the window client area, or the whole screen in fullscreen | the overlay surface, mouse input, `SIMEARTH_UI_SCRIPT` |
+| Logical px | client px divided by a whole-number scale | page layout, drawing and hit tests |
 
-Run:
+The scale is the largest whole number that leaves at least 640x350 logical px,
+and never less than 1: 1x at 640x350, 2x at 1280x700, 3x at 1920x1050 and
+1920x1080, 6x at 3840x2160.  It does not depend on the guest mode, so a
+320x200 mode in a large window still gets a full-size panel.
 
-```powershell
-py -3.14 tools/host_ui_test.py --exe build/Lovelock.exe
-py -3.14 tools/host_ui_test.py --exe build/sdl/Lovelock.exe
-py -3.14 tools/host_ui_test.py --selftest-only
-py -3.14 tools/host_ui_test.py --selftest-only --compiler msvc
+| Backend | How the surface is blended |
+|---------|----------------------------|
+| Win32 GDI | premultiplied 32-bit DIB section, `GdiAlphaBlend` into the existing backbuffer |
+| SDL2 | ARGB8888 streaming texture copied after the game texture |
+| Wii U (SDL2) | same code; the surface covers the game's destination rectangle, and the pointer is drawn on top while a page is open |
+
+The Wii U path shares the SDL2 presentation code but has not been built or run
+for this change.
+
+## Building an overlay page
+
+Add one file per page under `src/recomp/host/`.  Describe the page with a
+`HostPageDef`, register it on the shared registry, then open it by id:
+
+```c
+#include "host_pages.h"
+#include "host_text.h"
+
+static void hello_render(void *user, HwCtx *c)
+{
+    HwRect r = { (c->view.w - 240) / 2, 40, 240, 60 };
+    (void)user;
+    hw_panel(c, r);
+    hw_text_box(c, hw_rect_inset(r, 8, 8), HW_FONT_14,
+                host_text("hello.body", "Hello from a page."), 2,
+                hw_color(c, HW_COL_TEXT));
+}
+
+static const HostPageDef g_hello = {
+    .id = "hello", .layer = HOST_PAGE_MODAL, .render = hello_render,
+};
+
+/* after host_ui_init() */
+host_pages_register(host_ui_pages(&g_host_ui), &g_hello, NULL);
+host_pages_open(host_ui_pages(&g_host_ui), "hello");
 ```
 
-- Game-free C selftest (`tools/host_ui_test.c` + `src/recomp/host_ui.c`):
-  343 checks covering the 11-row inventory/classification, defaults and
-  sources/CLI+env locks, prefs update/removal writer (comments/duplicates/no
-  trailing newline/missing file/invalid values), headless rendering
-  determinism and closed-pass-through at 640x350 and 320x200, hot changes +
-  live apply + persistence, restart-required rows, text edit validation/
-  backspace/OK/Cancel/empty-path-clear/empty-enhance→`none`, keyboard and mouse
-  navigation, and restart confirm/cancel/mouse-button decision.
-- Headless executable integration (`tools/host_ui_test.py`): 12 boot cases on
-  both MSVC Win32 GDI and MSYS2 gcc SDL2 builds — help overlay markers,
-  unchanged default boot (no `[UI]`), new `substitute_resources`/`exe` prefs
-  keys + invalid values, overlay open/close, hot scale/volume/mute persistence
-  with comments preserved, CLI-locked volume, restart-required sound/
-  substitute_resources persistence (no live apply, no relaunch), enhance text
-  edit persist, restart cancel, and confirmed restart with `--data-dir` as
-  described above.
+- **Layers.**  `HOST_PAGE_MODAL` pages stack over a dimmed game and take every
+  key, character and mouse event.  An Escape or F9 the page ignores closes it.
+  `HOST_PAGE_HUD` pages are drawn without dimming; they see input only while no
+  modal page is open, and events they ignore go on to the game.  A HUD page that
+  takes a button press also gets its release.
+- **Guest input.**  Opening the first modal page releases held guest keys and
+  buttons and shows the OS pointer; closing the last one undoes it.  Pages do
+  not handle this themselves.
+- **Layout.**  Compute rectangles from `HwView` in one function that both
+  render and input use, so drawing and hit tests cannot disagree.  Add
+  interactive widgets to an `HwItems` list in tab order;
+  `hw_items_focus_step()` and `hw_items_hit()` skip disabled ones.
+- **Widgets.**  `hw_panel`, `hw_button`, `hw_tooltip`, `HwScroll`, `HwList`,
+  `hw_tabs_*` and `HwTextField`.  Bound any region with `hw_clip_push/pop`.
+- **Redraws.**  Pages redraw after input, open/close and size changes only.
+  Call `host_pages_invalidate()` when something else changes, such as live data.
+- **Colors** come from the `HwTheme` table by role (`hw_color(c, HW_COL_...)`),
+  never as literals.  A test holds the default theme's text to a 4.5:1 contrast
+  ratio.
+- **Text** is UTF-8.  Wrap every user-visible string in
+  `host_text("page.key", "English")`.  Characters CP437 has are drawn from the
+  BIOS fonts; accented Latin-1 letters it lacks fall back to the base letter;
+  anything else shows a hollow box.  Convert guest strings with
+  `hw_cp437_to_utf8()`.  There is no CJK font.
+
+Every build picks up `src/recomp/host/*.c` automatically; see
+[ADDING_FEATURES.md](ADDING_FEATURES.md#5-new-source-files).
+
+## Headless backend and tests
+
+`HostUi` and everything under `src/recomp/host/` are platform-independent.  The
+Win32 and SDL2 code only translates OS events, feeds the shared API client px,
+and blends the finished surface.  `host_ui_render_rgb(ui, rgb24, w, h)` and
+`HostUiHeadless` (`host_ui_headless_*`) do the same in memory for tests.
+
+### `SIMEARTH_UI_SCRIPT`
+
+Test-only scripted input, a `;`-separated list of `ms:event`:
+
+| Event | Meaning |
+|-------|---------|
+| `key:NAME` | `UP` `DOWN` `LEFT` `RIGHT` `ENTER`/`RETURN` `ESC`/`ESCAPE` `BACKSPACE`/`BS` `DELETE`/`DEL` `TAB` `BACKTAB` `SPACE` `HOME` `END` `PGUP` `PGDN` `F9` |
+| `char:41` / `str:text` | one character by hex code / literal text |
+| `mouse:x:y:btn:down` | button 0 (left) or 1 (right), pressed (1) or released (0) |
+| `move:x:y` | pointer movement |
+| `wheel:x:y:n` | n notches, positive = up |
+| `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
+| `shot:save` / `shot:copy` / `shot:reveal` | the F12, Ctrl+F12 and Shift+F12 screenshot actions (guest frame only, never the overlay) |
+
+**Positions are client px**: the pixel of the window client area (or screen, in
+fullscreen) that a real mouse would report, never guest px.  At 2x, the row
+drawn at logical (100, 50) is clicked at 200,100.
+
+With `SIMEARTH_HEADLESS=1` there is no window, so the client area is 640x350 at
+scale 1, where client, logical and guest px coincide.
+`SIMEARTH_UI_CLIENT=WxH` picks another size and `WxH:full` uses fullscreen
+geometry (the game at a whole-number scale, centered on black).  A snapshot from
+a Win32 build goes through the real GDI compositor using memory DCs.
+
+The script is read only when set and is cleared before a restart, so it does not
+replay in the child.
+
+### Running the tests
+
+```powershell
+py -3.14 tools/host_ui_test.py --selftest-only
+py -3.14 tools/host_ui_test.py --selftest-only --compiler msvc
+py -3.14 tools/host_ui_test.py --selftest-only --only widgets_test
+py -3.14 tools/host_ui_test.py --exe build/Lovelock.exe
+py -3.14 tools/host_ui_test.py --exe build/sdl/Lovelock.exe
+```
+
+`--selftest-only` needs no game files and runs in hosted CI.  It builds and runs
+every C test it finds:
+
+| Test | Checks | Covers |
+|------|--------|--------|
+| `tools/host_ui_test.c` | 343 | the settings page: inventory, source locks, prefs writer, editing, mouse and keyboard, restart decision |
+| `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
+| `tools/host_tests/pages_test.c` | 105 | page stacking, input routing, redraw caching |
+| `tools/host_tests/settings_render_test.c` | 1218 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+
+To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
+list the sources it links in a `host-test-sources:` comment.  Nothing else needs
+registering.
+
+With `--exe` the runner also boots the game headlessly: 12 settings, prefs and
+restart cases, then 5 client areas (640x350, 1280x700, 1920x1050 and two
+fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
+SDL's invisible `dummy` video driver at scales 1x to 3x.  Each client case
+checks that frames before opening and after closing hold only exact scaled game
+pixels, that the panel border sits on the expected client pixels, and that
+scripted clicks hit the widgets drawn there.
 
 ## Real-window manual verification checklist
 
@@ -243,16 +353,17 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
 8. Focus loss: hold a guest key/mouse button, open F9, alt-tab away and back;
    confirm no stuck input and overlay remains responsive; close then confirm
    guest keys/mouse work again.
-9. Resize/fullscreen while open: overlay panel re-centers/responds at 1x/2x/3x/
-   fit/fullscreen and in alternate modes (V/e/M/m/H/T/2); mouse hit-testing
-   matches drawn rows.
+9. Resize/fullscreen while open: the panel re-centers and its text stays sharp
+   at 1x/2x/3x/fit/fullscreen and in alternate modes (V/e/M/m/H/T/2); mouse
+   hit-testing matches drawn rows, including on a scaled (high-DPI) desktop.
+   Shrink the window until the list scrolls, then use the wheel and drag the
+   scrollbar thumb past the window edge.
 10. SDL2-specific: verify arrow cursor appears/disappears (transparent
     cursor restore), SDL_TEXTINPUT editing works for letters/digits/punctuation,
     and F9/F11/F12/Alt+Enter are swallowed only as host shortcuts while open.
 
-Not implemented / limitations: clipboard paste/copy helpers (not needed for
-ASCII path/list editing; SDL2/Win32 clipboard integration could be added
-later), non-ASCII text editing in overlay fields (ASCII printable only),
-mouse wheel scrolling (all rows fit 320x200+), physical Linux/macOS manual
-window verification, and live hot-apply for the restart-required rows listed
-above (they are intentionally configured via the confirmed restart).
+Not implemented / limitations: clipboard paste/copy helpers, non-ASCII text
+editing in the settings page (its fields accept printable ASCII only, although
+`HwTextField` supports UTF-8), CJK glyphs, physical Linux/macOS manual window
+verification, and live hot-apply for the restart-required rows listed above
+(they are intentionally configured via the confirmed restart).

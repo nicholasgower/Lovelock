@@ -457,7 +457,8 @@ window hidden/covered behind another window are ignored, and the guest's
 `0xFFFF` unscrollable marker is never written.  Real input comes from
 `WM_MOUSEWHEEL` (Win32, mapped through screen-to-client coordinates and
 accumulated `WHEEL_DELTA`) or `SDL_MOUSEWHEEL` (SDL2, flipped-direction
-normalized); wheels are ignored while the F9 settings overlay is open.
+normalized); while the F9 settings overlay is open, the wheel scrolls
+the overlay and never reaches the guest.
 Headless tests use `SIMEARTH_WHEEL_SCRIPT="ms:x:y:delta;..."` (delta in
 notches, positive = wheel up) through the same `platform_next_wheel_event()`
 queue.  A queued wheel request is drained at the guest's INT 16h
@@ -669,12 +670,13 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 343 game-free C checks
-(classification/source locks/prefs writer/headless renderer/state machine/
-restart decision) plus 12 boot cases on both MSVC Win32 GDI and MSYS2 gcc SDL2
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 2,469 game-free C checks
+(settings page, widgets, page registry and rendering at 11 client sizes) plus
+17 boot cases (20 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
-persistence, CLI lock, restart-required rows, text edit, restart cancel and
-confirmed self-relaunch with `--data-dir`/logs/work/child prefs).  Real-window
+persistence, CLI lock, restart-required rows, text edit, restart cancel,
+confirmed self-relaunch with `--data-dir`/logs/work/child prefs, and the
+composed window contents at 1x-3x and fullscreen sizes).  Real-window
 drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
