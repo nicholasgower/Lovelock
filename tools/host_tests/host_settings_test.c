@@ -130,6 +130,8 @@ static void test_precedence(void)
         { HOST_UI_SET_SOUND, "--sound=n", "tandy", "sound = pc", 7, 6, 4, 0 },
         { HOST_UI_SET_SCREENSHOT_FORMAT, "--screenshot-format=bmp", "PNG",
           "screenshot_format = bmp", 1, 0, 1, 0 },
+        { HOST_UI_SET_MOUSE_WHEEL, "--no-mouse-wheel", "yes", "mouse-wheel = off",
+          0, 1, 0, 1 },
         { HOST_UI_SET_SCALE, "--scale=3", NULL, "scale = 1", 3, 0, 1, 0 },
         { HOST_UI_SET_FULLSCREEN, "--windowed", NULL, "fullscreen = on", 0, 0, 1, 0 },
     };

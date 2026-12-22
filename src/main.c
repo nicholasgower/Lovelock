@@ -18,6 +18,7 @@
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/screenshot.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
@@ -4518,6 +4519,14 @@ int host_apply_screenshot_format(const HostSettingValue *v, char *err,
     return 0;
 }
 
+int host_apply_mouse_wheel(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    guest_wheel_set_enabled(v->i);
+    return 0;
+}
+
 /* ---- watchdog / tick thread -------------------------------------------- */
 
 static void snap_script_poll(CPU *cpu)
@@ -4833,6 +4842,7 @@ int main(int argc, char **argv)
     g_host_screenshot_format = (ScreenshotFormat)val[HOST_UI_SET_SCREENSHOT_FORMAT].i;
     g_host_scale_mode = (enum HostScaleMode)val[HOST_UI_SET_SCALE].i;
     g_host_fullscreen_start = val[HOST_UI_SET_FULLSCREEN].i;
+    guest_wheel_set_enabled(val[HOST_UI_SET_MOUSE_WHEEL].i);
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
      * Scripted SIMEARTH_KEYS/SIMEARTH_KEY_SCRIPT AX words bypass this map. */
     keymap_init(&g_host_keymap);
@@ -4879,6 +4889,9 @@ int main(int argc, char **argv)
         trace_log("[HOST] screenshot_format=%s source=%s\n",
                   screenshot_format_name(g_host_screenshot_format),
                   host_ui_source_name(val[HOST_UI_SET_SCREENSHOT_FORMAT].source));
+        if (!guest_wheel_enabled())
+            trace_log("[HOST] mouse_wheel=off source=%s\n",
+                      host_ui_source_name(val[HOST_UI_SET_MOUSE_WHEEL].source));
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }

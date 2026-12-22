@@ -44,6 +44,9 @@ overlay use (default) nothing is drawn or logged.
                         resources from a private temp dir when the real file
                         is missing/empty; not authentic artwork/fonts; see
                         docs/VIDEO.md)
+--mouse-wheel / --no-mouse-wheel
+                        wheel scrolling and Edit map zoom in game windows
+                        (default on; env SIMEARTH_MOUSE_WHEEL; see "Mouse wheel")
 --keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
                         and prefs keymap; see "Keyboard layout and remapping")
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
@@ -72,7 +75,7 @@ error and exit code 2 **before** booting or touching the guest.  Existing
 2. existing environment variable (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`,
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
-   `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`)
+   `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`)
 3. host prefs file
 4. built-in default
 
@@ -128,6 +131,7 @@ enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
+mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
 
@@ -450,8 +454,8 @@ title and icon look on a real desktop has not been checked.
 The wheel acts on the topmost game window under the pointer:
 
 - **Help, Tutorial and the game's own Load and Save lists** scroll 3 lines per
-  notch, but only while no other window overlaps them from the front;
-  click one to bring it to the front.
+  notch, but only while no other window overlaps them from the front.  Click one
+  to bring it to the front.
 - **Edit window map:** wheel up zooms in and wheel down zooms out.  The game has
   two map scales, and this is the same switch as Options -> Compress Edit Screen,
   including its check mark and what Save Options & Windows stores.
@@ -460,6 +464,10 @@ The wheel does nothing over other windows.  The Map and Globe have a single size
 It is also ignored during a click or drag in the Edit window, and (except in Help)
 while a menu or a dialog in front blocks clicks.  While the F9 overlay is open, the
 wheel scrolls the overlay instead.
+
+To turn all of this off, use **Mouse wheel** on the Input tab of the F9 settings,
+`--no-mouse-wheel`, `SIMEARTH_MOUSE_WHEEL=0` or prefs `mouse_wheel = off`.  The F9
+setting takes effect at once.
 
 It works through the game's own scrollbar routine and menu command, never by
 changing a scroll position or scale directly.  The research notes and the full list
@@ -471,7 +479,8 @@ tests (delta in notches, positive = up).
 Trace: `[INPUT] wheel x,y delta=N`, then `[HOST] help wheel`, `[HOST] list wheel` or
 `[HOST] edit wheel` when something happens.  Tests: `test_help_mousewheel` and
 `test_guest_wheel_*` in `tools/runtime_selftest.c`, and the `help_wheel` and
-`wheel_windows` playtests.  A real wheel in a real window has not been tested.
+`wheel_windows` playtests.  `tools/host_options_test.py` and
+`tools/host_ui_test.py` cover the setting.  A real wheel in a real window has not been tested.
 
 ## Live window dragging
 
@@ -674,11 +683,12 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (412 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 5,426 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 5,670 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-25 boot cases (28 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+26 boot cases (29 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
-persistence, CLI lock, restart-required rows, text edit, reset all, restart cancel,
+persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
+reset all, restart cancel,
 confirmed self-relaunch with `--data-dir`/logs/work/child prefs, and the
 composed window contents at 1x-3x and fullscreen sizes).  Real-window
 drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.

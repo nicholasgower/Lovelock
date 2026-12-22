@@ -208,6 +208,22 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# exe = C:\\path\\to\\SIMEARTH.EXE    # override SIMEARTH.EXE (restart required)\n",
         .validate = host_validate_exe,
     },
+    [HOST_UI_SET_MOUSE_WHEEL] = {
+        .key = "mouse_wheel", .label = "Mouse wheel",
+        .help = "Let the wheel scroll the game's text windows and file lists "
+                "and zoom the Edit map.  Off is like the original.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_MOUSE_WHEEL",
+        .cli_on = "--mouse-wheel", .cli_off = "--no-mouse-wheel",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --mouse-wheel / --no-mouse-wheel\n"
+        "                          wheel scrolling and Edit map zoom in game\n"
+        "                          windows (default on; env SIMEARTH_MOUSE_WHEEL)\n",
+        .prefs_line =
+        "# mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map\n",
+        .apply = host_apply_mouse_wheel,
+    },
     [HOST_UI_SET_KEYMAP] = {
         .key = "keymap", .label = "Keymap",
         .help = "File that maps keys on your keyboard to game keys.  Leave it "

@@ -109,7 +109,7 @@ static uint32_t fnv1a(const uint8_t *data, size_t n)
 
 static void test_classification(void)
 {
-    CHECK(HOST_UI_SET_COUNT == 12);
+    CHECK(HOST_UI_SET_COUNT == 13);
     static const struct { const char *key; int tab, restart; }
     expect[HOST_UI_SET_COUNT] = {
         { "scale", HOST_TAB_DISPLAY, 0 },
@@ -123,6 +123,7 @@ static void test_classification(void)
         { "screenshot_format", HOST_TAB_DISPLAY, 0 },
         { "game_dir", HOST_TAB_ADVANCED, 1 },
         { "exe", HOST_TAB_ADVANCED, 1 },
+        { "mouse_wheel", HOST_TAB_INPUT, 0 },
         { "keymap", HOST_TAB_INPUT, 1 },
     };
     for (int i = 0; i < HOST_UI_SET_COUNT; i++) {
