@@ -5225,6 +5225,131 @@ def scenario_climate_layers(args, verbose):
     return merged, results[0][1]
 
 
+def scenario_map_inspector(args, verbose):
+    """Point the map-cell inspector at the running game (issue #53): Map window
+    at two places, two layers and the Edit view, then save the planet and compare
+    every reported cell with the .pla file.  While paused, the inspector is
+    switched on, off and on again: the guest frame must not change at all, and the
+    window picture must change only where the panel is."""
+    import host_ui_test
+    import map_inspector_test
+    import save_format
+
+    def drag_window(t, x0, y0, x1, y1):
+        steps = [f"{t}:{x0}:{y0}:0", f"{t + 150}:{x0}:{y0}:1"]
+        steps += [f"{t + 200 + i * 60}:{x0 + (x1 - x0) * i // 8}:"
+                  f"{y0 + (y1 - y0) * i // 8}:1" for i in range(1, 9)]
+        return steps + [f"{t + 900}:{x1}:{y1}:0"]
+
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (8200, KEY_ENTER),
+                        (30600, "1474"), (31000, "1265"), (31400, "1f73"),
+                        (31800, "1474")])
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3200, 10, 8, *FILE_NEW_PLANET))
+    mouse.extend(click_events(5000, *DLG_CONTINUE))
+    mouse.extend(click_events(6100, 373, 158))          # Earth Modern
+    mouse.extend(slow_drag_events(10200, *SPEED_TITLE, *SPEED_ITEMS["pause"]))
+    # The game parks the Map window at the lower left; its area then starts at
+    # 88,92 and after the second drag at 101,80 (cells from x = 96).
+    mouse.extend(drag_window(12000, 100, 298, 517, 84))
+    mouse.append("13400:300:200:0")                     # Map 53,36
+    mouse.extend(click_events(16000, 104 + 29 * 6, 300))    # Air Temperature
+    mouse.append("17600:420:119:0")                     # Map 83,9
+    mouse.extend(drag_window(19000, 517, 84, 530, 72))
+    mouse.append("22000:300:201:0")                     # Map 51,40
+    mouse.extend(click_events(23500, 300, 34))          # raise the Edit view
+    mouse.append("24500:200:117:0")                     # Edit 8,4
+    mouse.append("26000:600:340:0")
+    mouse.extend(drag_events(27500, 10, 8, *FILE_SAVE))
+    mouse.extend(click_events(29800, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(32700, *SAVE_DIALOG_SAVE))
+    snaps = [(14100, "on"), (14900, "off")]
+
+    def switch(ms, *steps):     # F9, Enhancements, Map inspector
+        return [f"{ms + 40 * i}:key:{k}" for i, k in enumerate(
+            ("F9", "TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC"))]
+
+    ui = switch(11300, "RIGHT", "RIGHT") + ["14100:snap:on"]
+    ui += switch(14300, "LEFT", "LEFT") + ["14900:snap:off"]
+    ui += switch(15100, "RIGHT", "RIGHT") + ["25600:snap:edit"]
+    name = "map_inspector"
+    extra = {"SIMEARTH_UI_CLIENT": "1280x700",
+             "SIMEARTH_UI_SCRIPT": ";".join(ui),
+             "SIMEARTH_PREFS": str(ROOT / "work" / "playtest" / name / "host.ini")}
+    on = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                      36, args.exe, args.game_dir, extra=extra)
+    c = Checker(name, verbose)
+    common_boot_checks(c, on)
+
+    # The log in parts: default, on, off, on.
+    parts = re.split(r"^\[UI\] apply id=map_inspector value=(\w+).*$", on.text, flags=re.M)
+    states = [v for v in parts[1::2]]
+    c.need([s for s in states if s != "pointer"] == ["pinned", "off", "pinned"],
+           f"F9 switched the inspector through {states}")
+    c.need("[HOST] inspector" not in parts[0], "inspector ran by default")
+    for state, text in zip(states, parts[2::2]):
+        if state == "off":
+            c.need("[HOST] inspector" not in text, "inspector ran while off")
+    seen = re.findall(r"^\[HOST\] inspector (map|edit) (\d+),(\d+) ([^|]*?) \| (.*?)\r?$",
+                      on.text, re.M)
+    c.note(f"{len(seen)} inspector updates")
+    got = {(view, int(x), int(y), layer) for view, x, y, layer, _ in seen}
+    targets = (("map", 53, 36, "Terrain Map"), ("map", 83, 9, "Air Temperature"),
+               ("map", 51, 40, "Air Temperature"), ("edit", 8, 4, "No data layer"))
+    for want in targets:
+        c.need(want in got, f"inspector never reported {want}")
+    c.need("[HOST] inspector held map 53,36 Air Temperature |" in on.text,
+           "the pinned panel did not follow the layer button")
+
+    # The planet was paused by then, so the save holds the values shown.
+    save_path = on.run_dir / "test.pla"
+    data = save_path.read_bytes() if save_path.is_file() else b""
+    if c.need(len(data) == save_format.EXPECTED_SIZE, "planet was not saved"):
+        cells = {(r[0], r[1]): r for r in map_inspector_test.decode_save(data)}
+        last = {(v, int(x), int(y), layer): dict(f.split("=", 1) for f in text.split(" | "))
+                for v, x, y, layer, text in seen
+                if (v, int(x), int(y), layer) in targets}
+        for key, shown in last.items():
+            r = cells[key[1], key[2]]
+            air, rain, meters = r[8], r[9], r[11]
+            heat = int((air - 70) / 4)
+            want = {"Heat": f"{heat} \u00b0C", "Rain": f"{rain // 10}.{rain % 10} cm/yr",
+                    "Altitude" if meters > 0 else "Depth": f"{abs(meters)} m"}
+            for label, text in want.items():
+                c.need(shown.get(label) == text,
+                       f"{key}: {label} is {shown.get(label)!r}, save says {text!r}")
+            c.need((shown.get("Life") == "No Animals") == (r[3] == 0),
+                   f"{key}: life {shown.get('Life')!r} but byte {r[3]}")
+        c.note(f"{len(last)} cells match the save")
+
+    # The panel's own rectangle, logged once the "on" picture was drawn.
+    m = re.search(r"\[UI\] snap work/ui_on\.ppm.*?"
+                  r"\[HOST\] inspector box (\d+),(\d+) (\d+)x(\d+)", on.text, re.S)
+    guest = on.snap("on"), on.snap("off")
+    client = [on.run_dir / "work" / f"ui_{n}.ppm" for n in ("on", "off")]
+    if c.need(m and all(guest) and all(p.is_file() for p in client),
+              "missing pictures with the inspector on and off"):
+        x, y, w, h = (int(v) for v in m.groups())
+        shown = [Frame(cw, ch, [px[i:i + cw * 3] for i in range(0, len(px), cw * 3)])
+                 for cw, ch, px in map(host_ui_test.read_ppm, client)]
+        inside = diff_pixels(*shown, (x, y, x + w, y + h))
+        total = diff_pixels(*shown, (0, 0, shown[0].w, shown[0].h))
+        c.need(inside > w * h // 2, f"panel not visible: {inside} of {w * h} px")
+        # The game blinks its pointer (at 300,200) while it redraws; nothing
+        # else may change.
+        k = shown[0].w // guest[0].w
+        arrow = (296, 196, 316, 216)
+        rest = total - inside - diff_pixels(*shown, tuple(k * v for v in arrow))
+        c.need(rest == 0, f"{rest} px changed outside the panel")
+        box = (x // k, y // k, (x + w) // k, (y + h) // k)
+        c.need(diff_pixels(*guest, box) == 0, "the panel is in the guest frame")
+        c.need(diff_pixels(*guest, (0, 0, guest[0].w, guest[0].h)) ==
+               diff_pixels(*guest, arrow),
+               "the inspector changed the guest frame")
+        c.note(f"panel {w}x{h} at {x},{y}: {inside} px in the window, 0 in the game")
+    return c, on
+
+
 def scenario_virtual_resize(args, verbose):
     """Grow/shrink live virtual EGA canvas through SIMEARTH_VIRTUAL_SCRIPT
     (headless stand-in for interactive window resizes): the initial frame
@@ -5615,6 +5740,7 @@ SCENARIOS = {
     "speed_dates": scenario_speed_dates,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
+    "map_inspector": scenario_map_inspector,
     "air_sample": scenario_air_sample,
     "write_error_paths": scenario_write_error_paths,
     "long_simulation": scenario_long_simulation,

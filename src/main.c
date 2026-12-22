@@ -20,6 +20,7 @@
 #include "recomp/host/screenshot.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/win_args.h"
@@ -765,6 +766,10 @@ static void wiiu_pointer_sync(void)
         if (want_right != g_wiiu_prev_right)
             host_ui_mouse_button(&g_host_ui, ox, oy, 1, want_right);
     } else if (g_wiiu_pointer_seen) {
+        /* Pages over the game follow the stick too, as with SDL mouse events. */
+        int ox, oy;
+        wiiu_overlay_point(&ox, &oy);
+        host_ui_mouse_move(&g_host_ui, ox, oy);
         ui_mouse_raw(gx, gy, -1, 0);
         if (want_left != g_wiiu_prev_left)
             ui_mouse_raw(gx, gy, 0, want_left);
@@ -1431,6 +1436,7 @@ static uint16_t g_key_break_ax;
 static uint16_t g_raw_ev[MAX_RAW_EV];
 static int g_raw_head, g_raw_tail;
 static int g_mouse_x = 320, g_mouse_y = 175, g_mouse_b = 0;
+static int g_pointer_x = 320, g_pointer_y = 175;    /* last given to the guest */
 /* Scripted mouse timeline: SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..." */
 struct MouseEv { unsigned long ms; int x, y, buttons; };
 static struct MouseEv g_mouse_ev[MAX_MOUSE_EV];
@@ -2012,6 +2018,44 @@ static WindowTitle g_window_title;
 
 static void ui_set_window_title(const char *utf8);
 
+/* ---- map-cell inspector (docs/MAP_INSPECTOR.md) --------------------------
+ * Costs one comparison per poll while off.  While on it reads guest RAM at most
+ * 30 times a second and redraws only when the text or the pointer changed. */
+#define UI_INSPECTOR_POLL_MS 33ul
+
+static MapInspector g_inspector;
+
+static void ui_inspector_init(int mode)
+{
+    map_inspector_init(&g_inspector, host_ui_pages(&g_host_ui));
+    map_inspector_set_mode(&g_inspector, (MapInspectorMode)mode);
+}
+
+static void ui_inspector_poll(CPU *cpu)
+{
+    static unsigned long next_ms;
+    if (g_inspector.mode == MAP_INSPECTOR_OFF || !cpu) return;
+    unsigned long now = host_ms();
+    if (next_ms && (long)(now - next_ms) < 0) return;
+    next_ms = (now + UI_INSPECTOR_POLL_MS) | 1ul;
+    uint8_t palette[48];
+    int w, h;
+    video_get_palette16(palette);
+    video_get_size(&w, &h);
+    if (map_inspector_update(&g_inspector, cpu->mem, MEM_SIZE, g_pointer_x,
+                             g_pointer_y, w, h, palette) && trace_enabled()) {
+        char line[512];
+        map_inspector_describe(&g_inspector, line, sizeof line);
+        trace_log("[HOST] inspector %s\n", line);
+    }
+    static HwRect logged;
+    if (trace_enabled() && memcmp(&logged, &g_inspector.box, sizeof logged)) {
+        logged = g_inspector.box;
+        trace_log("[HOST] inspector box %d,%d %dx%d\n", logged.x, logged.y,
+                  logged.w, logged.h);
+    }
+}
+
 static void ui_title_poll(CPU *cpu)
 {
     static unsigned long next_ms;
@@ -2032,6 +2076,7 @@ static void ui_title_poll(CPU *cpu)
 static void ui_title_poll_headless(CPU *cpu)
 {
     static unsigned skip;
+    ui_inspector_poll(cpu);
     if (!trace_enabled() || (skip++ & 15u)) return;
     ui_title_poll(cpu);
 }
@@ -2454,6 +2499,8 @@ void platform_mouse(int *x, int *y, int *buttons)
             }
         }
     }
+    g_pointer_x = mx;
+    g_pointer_y = my;
     if (x) *x = mx;
     if (y) *y = my;
     if (buttons) *buttons = mb;
@@ -3419,6 +3466,7 @@ void platform_ui_poll(CPU *cpu)
     }
     if (ui_present_due()) {
         sdl_present(cpu);
+        ui_inspector_poll(cpu);
         ui_title_poll(cpu);
     }
 }
@@ -4304,6 +4352,7 @@ void platform_ui_poll(CPU *cpu)
     }
     if (ui_present_due()) {
         ui_present(cpu);
+        ui_inspector_poll(cpu);
         ui_title_poll(cpu);
     }
 }
@@ -4559,6 +4608,13 @@ int host_apply_mute(const HostSettingValue *v, char *err, size_t errsz)
     (void)err;
     (void)errsz;
     audio_set_master_mute(v->i);
+    return 0;
+}
+
+int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    map_inspector_set_mode(&g_inspector, (MapInspectorMode)v->i);
     return 0;
 }
 
@@ -5136,6 +5192,7 @@ int main(int argc, char **argv)
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
         ui_clipboard_init();
+        ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);

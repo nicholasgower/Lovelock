@@ -801,6 +801,12 @@ void video_get_size(int *w, int *h)
     if (h) *h = g_height;
 }
 
+void video_get_palette16(uint8_t rgb[48])
+{
+    for (int i = 0; i < 16; i++)
+        lookup_rgb(i, &rgb[3 * i], &rgb[3 * i + 1], &rgb[3 * i + 2]);
+}
+
 /* Fill a top-down RGB24 buffer with the current composed frame. */
 void video_render_rgb(CPU *cpu, uint8_t *rgb)
 {

@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Map inspector (`docs/MAP_INSPECTOR.md`, #53):** see what is in the map cell
+  under the pointer in the Map and Edit windows.  `pointer` shows the
+  coordinates and main values beside the pointer; `pinned` shows every known
+  value and a legend for the current layer in a corner.  Turn it on in F9 >
+  Enhancements, or with `--map-inspector`, `SIMEARTH_MAP_INSPECTOR` or prefs
+  `map_inspector`.  It is off by default, never changes the game, and stays out
+  of screenshots and saves.
 - **Mouse wheel in game windows (`docs/QOL.md`, #49):** the wheel zooms the Edit
   map between the game's two scales and scrolls the Tutorial, Load and Save
   lists as well as Help.  It also works on enlarged game areas.  Turn it off with

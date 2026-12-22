@@ -40,6 +40,11 @@ static const HostChoice g_screenshot_choices[] = {
     { "png", NULL }, { "bmp", NULL }, { NULL, NULL }
 };
 
+/* In MapInspectorMode order. */
+static const HostChoice g_inspector_choices[] = {
+    { "off", NULL }, { "pointer", NULL }, { "pinned", NULL }, { NULL, NULL }
+};
+
 static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     [HOST_UI_SET_SCALE] = {
         .key = "scale", .label = "Scale",
@@ -259,6 +264,23 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line =
         "# enhance = guest-trace  # comma-separated features (docs/ENHANCEMENTS.md)\n",
         .validate = host_validate_enhance,
+    },
+    [HOST_UI_SET_MAP_INSPECTOR] = {
+        .key = "map_inspector", .label = "Map inspector",
+        .help = "Show what is in the map cell under the pointer: next to it, "
+                "or in a pinned panel with every value and a legend.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_ENUM,
+        .def = "off", .choices = g_inspector_choices,
+        .env = "SIMEARTH_MAP_INSPECTOR",
+        .cli_value = "--map-inspector", .cli_needs = "a value",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --map-inspector off|pointer|pinned\n"
+        "                          show the map cell under the pointer (default\n"
+        "                          off; env SIMEARTH_MAP_INSPECTOR)\n",
+        .prefs_line =
+        "# map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)\n",
+        .apply = host_apply_map_inspector,
     },
     [HOST_UI_SET_SCREENSHOT_FORMAT] = {
         .key = "screenshot_format", .label = "Screenshots",

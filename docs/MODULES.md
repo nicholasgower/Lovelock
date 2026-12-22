@@ -623,6 +623,29 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `sea_level_word` | data | `5169:0ACE` (`0x5215E`) word | Sea-level/elevation threshold (chunk 39) | data |
 | `graph_view_index_word` | data | `5169:0D2C` (`0x523BC`) word | Current graph/view index 0..11 (runtime UI state) | data |
 | `graph_view_title_table` | data | `5169:19D6` (`0x53066`) 12x4 B | Far-pointer table of view titles (Terrain Map ... Life) | data |
+| `map_layer_draw` | `fn_09CA6` | `0862:1686` / `0x09CA6` | Draws the Map window for the current layer | `observe_only` |
+| `map_event_icons_draw` | `fn_0928D` | `0862:0C6D` / `0x0928D` | Draws event icons over the Events layer | `observe_only` |
+| `map_tiles_draw` | `fn_0F8EA` | `0F51:03DA` / `0x0F8EA` | Copies map tiles to the screen | `observe_only` |
+| `map_tables_load` | `fn_08913` | `0862:02F3` / `0x08913` | Color tables and event icons for the display mode | `observe_only` |
+| `edit_view_draw` | `fn_0589F` | `054B:03EF` / `0x0589F` | Draws the Edit view; picks the tile function by `edit_compress_flag` | `observe_only` |
+| `edit_view_tile_draw_compressed` | `fn_05CA7` | `054B:07F7` / `0x05CA7` | One Edit view tile standing for 2x2 cells | `observe_only` |
+| `edit_view_tiles_update` | `fn_06022` | `054B:0B72` / `0x06022` | One Edit view tile at normal scale | `observe_only` |
+| `cell_readout_draw` | `fn_077AE` | `068B:0EFE` / `0x077AE` | Inspect tool's cell popup: every cell value with its unit | `observe_only` |
+| `map_tile_height_word` | data | `5169:67E0` (`0x57E70`) 2 B | Map tile height in px | data |
+| `edit_view_origin_row_word` | data | `5169:0D2E` (`0x523BE`) 2 B | Edit view left edge, 0..127 | data |
+| `edit_view_origin_col_word` | data | `5169:0D30` (`0x523C0`) 2 B | Edit view top edge, 0..63 | data |
+| `edit_tile_height_word` | data | `5169:1388` (`0x52A18`) 2 B | Edit tile height in px | data |
+| `edit_tile_width_word` | data | `5169:138A` (`0x52A1A`) 2 B | Edit tile width in px | data |
+| `map_color_tables` | data | `5169:15EA` (`0x52C7A`) 498 B | Map window fill patterns | data |
+| `biome_name_table` | data | `3B2D:FF02` (`0x4B1D2`) 32 B | Biome names | data |
+| `life_class_name_table` | data | `3B2D:0644` (`0x3B914`) 64 B | Life class names | data |
+| `tech_level_name_table` | data | `3B2D:FE3E` (`0x4B10E`) 32 B | Technology level names | data |
+| `map_event_name_table` | data | `3B2D:FE82` (`0x4B152`) 64 B | Map event names | data |
+| `sapient_species_name_table` | data | `3B2D:FEC2` (`0x4B192`) 64 B | Singular life class names | data |
+| `sapient_species_word` | data | `3B2D:EC5F` (`0x49F2F`) 2 B | Life class of the sapient species | data |
+| `terraformer_name_table` | data | `5169:1238` (`0x528C8`) 32 B | Terraformer names | data |
+| `map_event_icon_index_table` | data | `5169:1A08` (`0x53098`) 16 B | Icon number per event type | data |
+| `map_event_icon_table` | data | `4B2D:1E87` (`0x4D157`) 44 B | Event icon bitmaps | data |
 | `prng_state` | data | `5169:0AB4` (`0x52144`) 5 words | PRNG state mutated by `fn_06EA1` (chunk 11) | data |
 | `population_counter` | data | `3B2D:05E4` (`0x3B8B4`) dword | Population status counter (chunk 54), printed by `fn_128C1` | data |
 | `biomass_counter` | data | `3B2D:05FC` (`0x3B8CC`) dword | BioMass status counter (chunk 56), printed by `fn_128C1` | data |

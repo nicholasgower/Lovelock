@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 212 (143 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
-| Catalog data entries | 107 | `analysis/semantic_symbols.toml` |
+| Catalog functions | 220 (151 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 122 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 41 | `tools/playtest.py` |
+| Playtest scenarios | 42 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -156,9 +156,9 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 61/61
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  7,859 game-free C checks + 26 headless boot cases (29 on SDL2) for the tabbed F9 settings
+  8,051 game-free C checks + 26 headless boot cases (29 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 412 recorded option cases.
+  `tools/settings_golden_test.py` matches 420 recorded option cases.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
   whatever the prefs file holds, and F9 can reset it.  `tools/safe_mode_test.py`
   passes 26 headless cases on both builds.
