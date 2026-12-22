@@ -1,10 +1,10 @@
 # Release, verification and packaging
 
-Current project version: **0.5.0** (from `project(Lovelock VERSION 0.5.0)`
-in `CMakeLists.txt`, matched by the `## 0.5.0` heading in `CHANGELOG.md`).
-Existing historical tags are `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0` and
-`v0.4.1`; the public repository is `nicholasgower/Lovelock`, its official
-v0.4.0 release was the first Lovelock release, and v0.5.0 is the current minor
+Current project version: **0.6.0** (from `project(Lovelock VERSION 0.6.0)`
+in `CMakeLists.txt`, matched by the `## 0.6.0` heading in `CHANGELOG.md`).
+Existing historical tags are `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0`,
+`v0.4.1` and `v0.5.0`; the public repository is `nicholasgower/Lovelock`, its official
+v0.4.0 release was the first Lovelock release, and v0.6.0 is the current minor
 release.  Do not push a public tag or publish a release without maintainer
 approval.
 
@@ -143,7 +143,7 @@ checkout and user-supplied game directory:
 7. **Smoke** — `tools/smoke_test.py` (headless 640x350 EGA snapshot, zero
    misses/unhandled services, `SMOKE OK`).
 8. Optional **full headless tests** (`--full-tests`), in order:
-   `save_format.py --selftest` (game-free save/PCX table selftest), `test_lift_tables.py`, `run_video_selftest.py` (204 checks),
+   `save_format.py --selftest` (game-free save/PCX table selftest), `test_lift_tables.py`, `run_video_selftest.py` (233 checks),
    `run_runtime_selftest.py` (game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (17 cases),
    `host_options_test.py` (53 headless CLI/prefs/env/keymap cases),
@@ -361,24 +361,24 @@ documented in [BUILDER.md](BUILDER.md).
 
   ```powershell
   # Only after the release checklist passes and a maintainer approves release:
-  git tag -a v0.5.0 -m "Lovelock 0.5.0"
-  git push origin v0.5.0
+  git tag -a v0.6.0 -m "Lovelock 0.6.0"
+  git push origin v0.6.0
   ```
 
 - Keep `CMakeLists.txt`/`CHANGELOG.md` at the current release version while
   release-verification and CI tooling changes are integrated.
-- Historical tags `v0.3.0`, `v0.4.0` and `v0.4.1` remain on their original
-  commits; the official v0.5.0 release is created on `nicholasgower/Lovelock`
+- Historical tags `v0.3.0` through `v0.5.0` remain on their original
+  commits; the official v0.6.0 release is created on `nicholasgower/Lovelock`
   with the portable archives and source archive as assets.
 
 ## Release checklist
 
 - [ ] Version is aligned in `CMakeLists.txt` and `CHANGELOG.md` (currently
-      `0.5.0`); docs/STATUS known limitations are current.
+      `0.6.0`); docs/STATUS known limitations are current.
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
 - [ ] Game-free checks pass without game data or lifted code:
-      `py -3.14 tools\save_format.py --selftest`, `py -3.14 tools\run_video_selftest.py` (204 checks),
+      `py -3.14 tools\save_format.py --selftest`, `py -3.14 tools\run_video_selftest.py` (233 checks),
       `py -3.14 tools\run_runtime_selftest.py`,
       `py -3.14 tools\crash_triage.py --selftest` (12 cases),
       `py -3.14 tools\debug_run.py --selftest` (17 cases),
@@ -393,7 +393,7 @@ documented in [BUILDER.md](BUILDER.md).
       audit, headless smoke) on a fresh clone or the worktree.
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
-      selftests, `test_lift_tables.py`, 204 video selftest
+      selftests, `test_lift_tables.py`, 233 video selftest
       checks, the runtime selftest, 17 `enhancements_test.py` cases,
       53 headless `host_options_test.py` cases, 343+12 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,

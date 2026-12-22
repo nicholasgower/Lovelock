@@ -7,7 +7,7 @@ machine, with no emulator and no DOSBox — and prove the lift is faithful.
 **Current position (2026-12-20):** Phase 0, 1 and 3 are complete; Phases 4, 5,
 6, 7 are substantially implemented for the EGA mode 10h core game.  The lifted
 game boots, plays through New Planet setup and a running simulation, saves/loads
-planets and exits cleanly through DOS.  Release `0.5.0` is prepared on `nicholasgower/Lovelock` with
+planets and exits cleanly through DOS.  Release `0.6.0` is prepared on `nicholasgower/Lovelock` with
 source and portable setup/play archives (on-device builder; no lifted code or
 game files); v0.4.0 was the first Lovelock release and historical tag `v0.3.0`
 remains on its original commit.  Remaining open items are physical Linux desktop/audio hardware and macOS
@@ -36,7 +36,7 @@ summary and docs/STATUS.md are current.)
 | 2 | Trusted function/segment catalog with code-vs-data boundary and overlay handling | partial (live closure + promoted misses work; catalog still analyzer-based) |
 | 3 | Project lift driver + first complete lift that compiles | done (tools/lift_simearth.py, 0 lift errors) |
 | 4 | DOS runtime, EGA video, input and (minimal) audio bring-up ? boots to menu and planet | done for mode E / Sound Mode I core flows; alternate display/audio modes partial |
-| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, scripted playtests, runtime selftest, video selftest 204 checks, 5 headless dosbox-automation conformance scenarios with issues=none and scanline-aligned 99.85-99.95% static chrome gated at 98%; broader manual QA and deterministic whole-frame/state samples remain |
+| 5 | Verification suite: difftest16, state/screen conformance against DOSBox, playtests | substantially complete: CPU selftest 217/217, difftest16 146/146, smoke, scripted playtests, runtime selftest, video selftest 233 checks, 5 headless dosbox-automation conformance scenarios with issues=none and scanline-aligned 99.85-99.95% static chrome gated at 98%; broader manual QA and deterministic whole-frame/state samples remain |
 | 6 | Polish, optional enhancements, ports, audit, docs, release | mostly done: CMake/MSVC/SDL2/Linux-WSL builds, all sound modes have deterministic synthesis (improving fidelity; still approximate), docs, LICENSE/NOTICE/CHANGELOG, audit clean; host QOL/keymap, WSLg interactive Save/Load/resize/QOL tests, Phase 6.1 semantic catalog, ABI/save contract with classified `.pla` chunks/mirrors/sea-level/history/clock/OMEGA/counters, lift symbol metadata, opt-in enhancement hook layer with two pilots and docs/test-count drift checks landed; explicit `--substitute-resources` fallback lets T/2 boot headlessly with non-authentic assets; physical Linux/macOS validation, authentic alternate-mode assets, deeper catalog/UI layouts and release push remain |
 | 7 | Ongoing upkeep: upstream generic fixes, keep docs and tests current | continuous; upstream computed-ret and difftest16 `_CODE_SEG` fixes done locally |
 
@@ -118,7 +118,7 @@ Delivered and verified (details/commands in `docs/STATUS.md`,
   ~71.4-97.9% due randomized no-game terrain (palette 14/14 shared, 100%
   Jaccard).
 - [x] Selftests/audit: pcrecomp CPU selftest 217/217; difftest16 entry slice
-  146/146 agree; `video_selftest` 204 checks; `runtime_selftest` (DOS file table/isolation, INT/vector handlers, mouse mapping, INT 10h/video
+  146/146 agree; `video_selftest` 233 checks; `runtime_selftest` (DOS file table/isolation, INT/vector handlers, mouse mapping, INT 10h/video
   routing, timer/time-scale/PIT, keymap, SMC, tail-jump trampoline,
   enhancement hooks, `audio.pcm` bridge) on MSVC + MSYS2 gcc; `test_lift_tables.py`
   jump-table/SMC/tail-rewrite checks; `save_format.py --selftest` 100 table
@@ -587,7 +587,7 @@ The goal is not "it shows a picture once"; it is "it behaves like the original."
   IVT/BDA/BIOS/INT 09/16/21/33/1A, mouse mapping + callback, INT 10h/video
   routing/BMP, `vga_ticks`/`SIMEARTH_TIME_SCALE`/catch-up/PIT, keymap/SMC/
   tail-trampoline/enhancement hooks); planar register ops remain in
-  `tools/run_video_selftest.py` (204 checks).
+  `tools/run_video_selftest.py` (233 checks).
 
 ### 5.3 Playtest matrix & manual QA
 
@@ -654,7 +654,7 @@ comparisons); Wolf3D/Epic Pinball/Civ (conformance checklists, e.g. 18/18,
   binaries (or build scripts), fresh-clone smoke test.  (CMake/MSVC/SDL2 build
   scripts, `verify_release.ps1`, `package_release.ps1`, `docs/RELEASE.md` and
   source and RecompLauncher-ready setup/play packages + verify scripts are in
-  place at version 0.5.0; the official v0.4.0, v0.4.1 and v0.5.0 releases are on
+  place at version 0.6.0; the official v0.4.0 through v0.6.0 releases are on
   `nicholasgower/Lovelock`, and the v1.0 gate remains open.)
 
 ### 6.1 Long-term: semantic documentation and optional enhancement framework (in progress; semantic catalog, module map, guest ABI/save contract, generated symbol metadata, opt-in hook layer and pilot enhancements landed)
@@ -852,7 +852,7 @@ audit is clean, docs let someone else reproduce the build and lift.
   gated at 98%, Mars save differential/determinism, playtests, runtime
   selftest); whole-frame threshold is still dominated by randomized
   map terrain and broader quantitative/alternate-mode QA remains.
-- [ ] **M7 — Release:** release 0.5.0 prepared on `nicholasgower/Lovelock` with source and
+- [ ] **M7 — Release:** release 0.6.0 prepared on `nicholasgower/Lovelock` with source and
   on-device-builder setup/play archives (version/CHANGELOG aligned, verify/package scripts + package,
   audit clean, docs current, audio I/A/B/C/T lightweight synthesis,
   WSLg/PulseAudio validation; tag not pushed/public); authentic alternate

@@ -46,8 +46,8 @@ py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\save_format.py --selftest
-py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.5.0-Windows-x64 --game-dir "<SimEarth dir>"
-py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.5.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
 py -3.14 tools\audio_test.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
@@ -79,8 +79,8 @@ Latest results:
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 default interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence); current Win32 GDI re-run passes all 6 in 51.5 s with runtime `--substitute-resources`, and opt-in `--only T,2` passes both new modes in 19.6 s on Win32 GDI (SDL2 T/2 not re-run): native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; details in `docs/VIDEO.md` |
 | Playtest (`tools/playtest.py`) | full suite, 0 failures in ~100 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 19 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly (I cases via explicit `--sound pc`); default-auto `Sound Mode: I` upgrades to AdLib/OPL2 A and dispatches `22C9:0596`; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 88 offline synthesis/scheduler checks (original 44 + 44 fidelity/PCM-hook checks: OPL2 envelope/waveform/TL/KSL/timer properties, AY8930 banking/duty/volume/envelope/noise, Tandy volume/noise/LFSR/period, speaker shape/frequency/ultrasonic-silence, and `audio.pcm` hook hash invariance/mutation/reentrancy; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
-| Video selftest | `video_selftest: ok, 204 checks` |
-| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 874 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, tail-jump trampoline direct/dynamic drain checks, dynamic stack `CD imm CB` INT thunk handling, Help mouse-wheel scrolling (z-order/covered window, title fallback, clamping, CPU preservation and guest stack arguments), Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus, guest-trace and `audio.pcm` bridge/buffer tests, plus crash report formatting, GitHub URL encoding/truncation, injected Copy/Open GitHub callbacks and recursion-guard checks |
+| Video selftest | `video_selftest: ok, 233 checks` |
+| Runtime unit selftest (`tools/run_runtime_selftest.py`) | `runtime_selftest: ok, 947 checks` with both MSVC `cl` and MSYS2 `gcc`; game-free sandbox under `work/runtime_selftest/` (emits catalog symbol metadata into the sandbox), synthetic game-dir fixtures unchanged; includes pure keymap.h checks, SMC 8-bit AND/OR/XOR/NOT/NEG dispatch/flag checks, tail-jump trampoline direct/dynamic drain checks, dynamic stack `CD imm CB` INT thunk handling, Help mouse-wheel scrolling (z-order/covered window, title fallback, clamping, CPU preservation and guest stack arguments), Phase 6.1 enhancement-layer default-off/on hooks, typed boundaries, generated-metadata guest observe/override, mute-focus, guest-trace and `audio.pcm` bridge/buffer tests, plus crash report formatting, GitHub URL encoding/truncation, injected Copy/Open GitHub callbacks and recursion-guard checks |
 | Enhancement layer (`tools/enhancements_test.py`) | 17/17 cases pass: help/CLI/prefs/env validation before boot, default-off boot no `[ENH]` + 640x350 snapshot, `guest-trace` named entries + `[ENH] fire` telemetry, `mute-focus` clean enable, CLI > env > prefs precedence, `--no-enhance`, custom `SIMEARTH_ENHANCE_GUEST` selection/bad-symbol rejection |
 | Save-format selftest (`tools/save_format.py --selftest`) | `selftest ok: 100 table records, 40987 bytes, save + PCX checks passed` (game-free, read-only; includes chunk 63..83 mirror-transform, sea-level formula/displayed-copy/range relation checks, grid/layout contract drift selftest and `--fields` verified chunk roles/relations/contracts) |
 | Semantic symbol check (`tools/check_symbols.py`) | after lift: all catalog entries validated against `src/recomp/gen` and the lift report; save-format/layout contract and docs references cross-checked; `--selftest` 24/24 drift cases pass |
@@ -520,7 +520,7 @@ The checks cover:
   geometry globals, the line table and rows past it, the clip and click regions,
   INT 33h limits, the deferred repaint, centered dialogs and fallback to native
   for invalid sizes.  Planar register modes/ops remain covered
-  by `tools/run_video_selftest.py` (204 checks).
+  by `tools/run_video_selftest.py` (233 checks).
 - **Timer / PIT:** `vga_ticks` 18.2 Hz conversion with `SIMEARTH_TIME_SCALE`
   values `0/-5/abc/1/4/32/999` (clamped 1..32), 54/55 ms tick boundary,
   `INT 1Ah` CX:DX split including high word, guest INT 08h catch-up capped at

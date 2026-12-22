@@ -185,7 +185,7 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes 131 layer checks (874 game-free checks total
+  `runtime_selftest` includes 131 layer checks (947 game-free checks total
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 17 CLI/prefs/env + scripted off/on boot
@@ -213,12 +213,12 @@ link here from other documents.
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
   `error_config_test.py` (72 cases), `save_backup_test.py` (7 cases),
   `audio_test.py` (19 live + 88 offline), `mode_test.py`,
-  `run_video_selftest.py` (204 checks), `test_lift_tables.py`,
+  `run_video_selftest.py` (233 checks), `test_lift_tables.py`,
   `enhancements_test.py` (17 cases), `check_symbols.py` (after lift;
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (874 game-free
+  `run_runtime_selftest.py` (947 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (53 headless + 58 with `--window` on both builds, including real-window
@@ -319,7 +319,7 @@ link here from other documents.
   `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
-  verification with user-supplied game files (version 0.5.0; official
-  Lovelock releases v0.4.0, v0.4.1 and v0.5.0 on `nicholasgower/Lovelock` with
+  verification with user-supplied game files (version 0.6.0; official
+  Lovelock releases v0.4.0 through v0.6.0 on `nicholasgower/Lovelock` with
   portable setup/play archives and source archive; historical local tags
   `v0.3.0` and `v0.4.0` remain on their original commits).

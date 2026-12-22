@@ -1,109 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-22
+
+Minor release after 0.5.0: a graphical builder menu, a resizable game
+workspace, live window dragging, mouse-wheel Help scrolling, smoother cursor
+movement, a Wii U build target, and new guides for working on the game.
 
 ### Added
-
-- **Simulation reference (`docs/SIMULATION.md`):** the order of one simulation
-  step for every timescale, phase schedules, the state each stage reads and
-  writes, safe hook points and a tested example that scales rainfall.  The
-  symbol catalog gains 33 functions and 7 data entries, and the coarse map
-  layers are now identified (air and sea temperature, rainfall, air and ocean
-  currents, continental drift, map events).
-- **Guest UI reference (`docs/GUEST_UI.md`):** window table and IDs, object
-  records, scrolling text, events and menu commands.  The symbol catalog gains
-  29 functions and 12 data entries, including every guest function that host
-  code names.
-- **Feature guide (`docs/ADDING_FEATURES.md`):** explains which layer to use
-  and gives a recipe, shipped example and test list for host options, menu
-  items, input, dialogs, guest-function overrides and calls, opt-in
-  enhancements and playtests.  Also corrects stale polling, stub-count,
-  override and Speed menu descriptions in the existing docs.
-- **Docs checks:** `tools/check_docs.py` now also fails on broken Markdown
-  links and on guest functions named in host code but missing from the catalog.
-  Lift, catalog and playtest counts are kept in one table in `docs/STATUS.md`,
-  and `AGENTS.md` links to topic docs instead of repeating status history.
-- **Live window dragging (`docs/QOL.md`):** dragging an in-game window by its
-  title bar now moves the whole rendered window with the pointer, and
-  repaints what it uncovers, instead of XORing an outline.  The guest's own
-  drag loop still decides snapping, limits and the final position, so the
-  dropped layout is the same as before.  Resizing keeps the outline.
-  `SIMEARTH_WINDOW_DRAG=outline` restores the original behavior.  Added the
-  `window_drag` playtest scenario, runtime selftest coverage (suite now 874
-  checks) and per-mode framebuffer index read/write checks in the video
-  selftest (now 204 checks).
-- **Graphical builder menu (`docs/BUILDER.md`):** opening the shipped
-  `Lovelock` bootstrap outside a terminal with no arguments now opens a
-  640x400 pixel-style builder window instead of only printing CLI help.
-  Windows links the bootstrap as a GUI-subsystem executable
-  (`-Wl,--subsystem,windows`; no console flash, parent console attached for
-  CLI runs) and uses Win32 GDI plus `SHBrowseForFolderW`; Linux uses the
-  bundled static SDL2 and zenity/kdialog pickers (path fields remain editable
-  if no picker is installed).  The menu has an editable SimEarth folder field
-  with a live 10-file required-file checklist, an editable data folder
-  (per-user default, remembered alongside the game folder in `builder.ini`),
-  a progress bar, scrolling build log pane, **Build Lovelock**, **Play
-  Lovelock** (hides the menu while the game runs and restores it on exit) and
-  **Quit**.  `--gui` forces the menu from a terminal; `--prepare`/`--play`
-  and RecompLauncher behavior are unchanged.  Builds/play run on worker
-  threads through the existing `prepare()`/`play` code with output hooked
-  into the log pane while `logs/setup.log` still records everything; prepare
-  environment overrides are restored afterwards.  Test-only
-  `LOVELOCK_BUILDER_UI_SCRIPT` drives the real UI headlessly (click/text/key/
-  pick/wait/dump-state/snap/quit) and `tools/builder_gui_test.py` covers 35
-  game-free checks on Windows / 37 on Linux plus full staged build/Play flows
-  (57 Windows / 59 Linux checks).  Hosted CI installs `libsdl2-dev`, compiles
-  the Linux bootstrap and runs the game-free GUI selftest.
-
-### Fixed
-
-- **Linux builder payload nested headers:** `scripts/package_builder.py` now
-  copies nested `src/recomp/` files (including
-  `src/recomp/platform/font8x8.h`, required by the SDL2 `crash_report.c` error
-  window) into `payload/app/src/recomp` and includes them in
-  `payload_build_id`.  Previously only top-level files were copied, so Linux
-  `--prepare` player compilation failed at `crash_report.c`.
-
-## 0.5.0 — 2026-12-21
-
-First minor release after 0.4.1: crash-hardening fixes, native crash window,
-in-game settings overlay, native file dialogs, smaller portable packages, and
-new crash-debugging helpers.
-
-### Added
-
-- **Wii U / Aroma homebrew port (`docs/WIIU.md`):** added a native Wii U
-  target built with devkitPro (devkitPPC + wut + `wiiu-sdl2`) and a
-  one-command Aroma pipeline (`scripts/build_wiiu.ps1` /
-  `scripts/build_wiiu.sh`) that lifts as needed, stages user-supplied
-  SimEarth files under gitignored `work/wiiu/content`, builds
-  `Lovelock.rpx` + `Lovelock.wuhb` (embedded game content, generated
-  icon/TV/GamePad splash art), validates artifacts with
-  `tools/check_wiiu_build.py` and packages the Aroma SD layout
-  (`wiiu/apps/Lovelock/Lovelock.wuhb`) plus `Lovelock-WiiU-Aroma.zip`.
-  Runtime adaptations: big-endian-safe x86 register unions
-  (`scalar_storage_order`) and little-endian BMP headers, cooperative
-  tick/watchdog pumping instead of pthreads, WUT time base, no signal/tee
-  crash guard or native host file dialog on Wii U, `/vol/content` game
-  mount with writable `sd:/wiiu/apps/lovelock` data directory, aspect-fit
-  1280x720 TV/GamePad presentation, and GamePad input mapping where the
-  touchscreen is an absolute left-button mouse (tap and drag), right stick
-  moves a host-drawn pointer, ZR/ZL are left/right mouse buttons, face
-  buttons/D-pad emit guest keys, Plus toggles the settings overlay and Minus
-  opens the Wii U software keyboard.  Cemu 2.6 bring-up (temporary virtual
-  desktop, harness untracked) verified boot/rendering, touch menus and
-  press-drag-release, New Planet copy-protection Continue, and Plus overlay
-  open/close; physical hardware, right-stick/ZR/ZL/SWKBD/audio remain
-  unverified.
-- **Mouse-wheel scrolling over in-game Help (`docs/QOL.md`):** host mouse
-  wheel input (Win32 `WM_MOUSEWHEEL`, SDL2 `SDL_MOUSEWHEEL`) now scrolls the
-  topmost in-game Help window when the pointer hovers over it, 3 lines per
-  notch through the guest's own `fn_1ED68` scrollbar entry with first/last
-  page clamping, thumb/text synchronization and no scrolling over other
-  windows, covered/hidden Help, or while the F9 settings overlay is open.
-  Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
-  scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
-  now 874 checks).
 
 - **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):**
   resizing the host window now keeps the DOS-scale UI/header-button size and
@@ -131,6 +34,111 @@ new crash-debugging helpers.
   `tools/video_selftest.c`, the headless `virtual_resize`,
   `virtual_workspace` and `virtual_dialogs` playtest scenarios, and test hooks
   `SIMEARTH_VIRTUAL_RES`/`SIMEARTH_VIRTUAL_SCRIPT`.
+- **Live window dragging (`docs/QOL.md`):** dragging an in-game window by its
+  title bar now moves the whole rendered window with the pointer, and
+  repaints what it uncovers, instead of XORing an outline.  The guest's own
+  drag loop still decides snapping, limits and the final position, so the
+  dropped layout is the same as before.  Resizing keeps the outline.
+  `SIMEARTH_WINDOW_DRAG=outline` restores the original behavior.  Added the
+  `window_drag` playtest scenario, runtime selftest coverage (suite now 947
+  checks) and per-mode framebuffer index read/write checks in the video
+  selftest (now 233 checks).
+- **Graphical builder menu (`docs/BUILDER.md`):** opening the shipped
+  `Lovelock` bootstrap outside a terminal with no arguments now opens a
+  640x400 pixel-style builder window instead of only printing CLI help.
+  Windows links the bootstrap as a GUI-subsystem executable
+  (`-Wl,--subsystem,windows`; no console flash, parent console attached for
+  CLI runs) and uses Win32 GDI plus `SHBrowseForFolderW`; Linux uses the
+  bundled static SDL2 and zenity/kdialog pickers (path fields remain editable
+  if no picker is installed).  The menu has an editable SimEarth folder field
+  with a live 10-file required-file checklist, an editable data folder
+  (per-user default, remembered alongside the game folder in `builder.ini`),
+  a progress bar, scrolling build log pane, **Build Lovelock**, **Play
+  Lovelock** (hides the menu while the game runs and restores it on exit) and
+  **Quit**.  `--gui` forces the menu from a terminal; `--prepare`/`--play`
+  and RecompLauncher behavior are unchanged.  Builds/play run on worker
+  threads through the existing `prepare()`/`play` code with output hooked
+  into the log pane while `logs/setup.log` still records everything; prepare
+  environment overrides are restored afterwards.  Test-only
+  `LOVELOCK_BUILDER_UI_SCRIPT` drives the real UI headlessly (click/text/key/
+  pick/wait/dump-state/snap/quit) and `tools/builder_gui_test.py` covers 35
+  game-free checks on Windows / 37 on Linux plus full staged build/Play flows
+  (57 Windows / 59 Linux checks).  Hosted CI installs `libsdl2-dev`, compiles
+  the Linux bootstrap and runs the game-free GUI selftest.
+- **Mouse-wheel scrolling over in-game Help (`docs/QOL.md`):** host mouse
+  wheel input (Win32 `WM_MOUSEWHEEL`, SDL2 `SDL_MOUSEWHEEL`) now scrolls the
+  topmost in-game Help window when the pointer hovers over it, 3 lines per
+  notch through the guest's own `fn_1ED68` scrollbar entry with first/last
+  page clamping, thumb/text synchronization and no scrolling over other
+  windows, covered/hidden Help, or while the F9 settings overlay is open.
+  Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
+  scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
+  now 947 checks).
+- **Wii U / Aroma homebrew port (`docs/WIIU.md`):** added a native Wii U
+  target built with devkitPro (devkitPPC + wut + `wiiu-sdl2`) and a
+  one-command Aroma pipeline (`scripts/build_wiiu.ps1` /
+  `scripts/build_wiiu.sh`) that lifts as needed, stages user-supplied
+  SimEarth files under gitignored `work/wiiu/content`, builds
+  `Lovelock.rpx` + `Lovelock.wuhb` (embedded game content, generated
+  icon/TV/GamePad splash art), validates artifacts with
+  `tools/check_wiiu_build.py` and packages the Aroma SD layout
+  (`wiiu/apps/Lovelock/Lovelock.wuhb`) plus `Lovelock-WiiU-Aroma.zip`.
+  Runtime adaptations: big-endian-safe x86 register unions
+  (`scalar_storage_order`) and little-endian BMP headers, cooperative
+  tick/watchdog pumping instead of pthreads, WUT time base, no signal/tee
+  crash guard or native host file dialog on Wii U, `/vol/content` game
+  mount with writable `sd:/wiiu/apps/lovelock` data directory, aspect-fit
+  1280x720 TV/GamePad presentation, and GamePad input mapping where the
+  touchscreen is an absolute left-button mouse (tap and drag), right stick
+  moves a host-drawn pointer, ZR/ZL are left/right mouse buttons, face
+  buttons/D-pad emit guest keys, Plus toggles the settings overlay and Minus
+  opens the Wii U software keyboard.  Cemu 2.6 bring-up (temporary virtual
+  desktop, harness untracked) verified boot/rendering, touch menus and
+  press-drag-release, New Planet copy-protection Continue, and Plus overlay
+  open/close; physical hardware, right-stick/ZR/ZL/SWKBD/audio remain
+  unverified.
+- **Simulation reference (`docs/SIMULATION.md`):** the order of one simulation
+  step for every timescale, phase schedules, the state each stage reads and
+  writes, safe hook points and a tested example that scales rainfall.  The
+  symbol catalog gains 33 functions and 7 data entries, and the coarse map
+  layers are now identified (air and sea temperature, rainfall, air and ocean
+  currents, continental drift, map events).
+- **Guest UI reference (`docs/GUEST_UI.md`):** window table and IDs, object
+  records, scrolling text, events and menu commands.  The symbol catalog gains
+  29 functions and 12 data entries, including every guest function that host
+  code names.
+- **Feature guide (`docs/ADDING_FEATURES.md`):** explains which layer to use
+  and gives a recipe, shipped example and test list for host options, menu
+  items, input, dialogs, guest-function overrides and calls, opt-in
+  enhancements and playtests.  Also corrects stale polling, stub-count,
+  override and Speed menu descriptions in the existing docs.
+- **Docs checks:** `tools/check_docs.py` now also fails on broken Markdown
+  links and on guest functions named in host code but missing from the catalog.
+  Lift, catalog and playtest counts are kept in one table in `docs/STATUS.md`,
+  and `AGENTS.md` links to topic docs instead of repeating status history.
+
+### Fixed
+
+- **Mouse cursor lag:** host frame/cursor presentation now polls at the active
+  host display's refresh rate (SDL2 display mode query; Win32
+  `EnumDisplaySettings` for the window's monitor with `VREFRESH`/60 Hz fallback)
+  instead of a fixed 33 ms/30 Hz interval.  Deadlines advance by whole refresh
+  periods so the guest's software cursor stays in step with the host pointer.
+- **Linux builder payload nested headers:** `scripts/package_builder.py` now
+  copies nested `src/recomp/` files (including
+  `src/recomp/platform/font8x8.h`, required by the SDL2 `crash_report.c` error
+  window) into `payload/app/src/recomp` and includes them in
+  `payload_build_id`.  Previously only top-level files were copied, so Linux
+  `--prepare` player compilation failed at `crash_report.c`.
+
+## 0.5.0 — 2026-12-21
+
+First minor release after 0.4.1: crash-hardening fixes, native crash window,
+in-game settings overlay, native file dialogs, smaller portable packages, and
+new crash-debugging helpers.
+
+### Added
+
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
   `tools/debug_run.py` (isolated `work/debug/<name>/run` repro runner with
@@ -162,18 +170,12 @@ new crash-debugging helpers.
 
 ### Fixed
 
-- **Mouse cursor lag:** host frame/cursor presentation now polls at the active
-  host display's refresh rate (SDL2 display mode query; Win32
-  `EnumDisplaySettings` for the window's monitor with `VREFRESH`/60 Hz fallback)
-  instead of a fixed 33 ms/30 Hz interval.  Deadlines advance by whole refresh
-  periods so the guest's software cursor stays in step with the host pointer.
-
 - **Globe scroll crash (issue #2):** rapidly dragging inside the Globe window
   could hit the unlifted `ovl05_2C8A0` fallthrough at the end of `ovl05_2C6A9`,
   skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
   reported `R6000` stack overflow / `R6001` null pointer assignment with
   cascading garbage dispatch misses.  Promoted `5 2C8A0` in
-  `analysis/lift_misses.txt`; `tools/playtest.py` now has 36 parallel scenarios
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 34 parallel scenarios
   with a `globe_scroll` regression covering the rapid-drag path.
 
 ### Changed

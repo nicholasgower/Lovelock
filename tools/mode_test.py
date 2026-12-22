@@ -133,6 +133,8 @@ def run_case(exe: Path, game: Path, letter: str, key: str, substitute: bool,
     env = os.environ.copy()
     env.update({
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
+        # Ignore the per-user host.ini (it may enable substitute resources).
+        "SIMEARTH_PREFS": str(d / "missing.ini"),
         "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "1000",
     })
     log = ROOT / "work" / "mode_tests" / f"log_{ord(letter):02X}.log"
@@ -257,6 +259,8 @@ def run_invalid(exe: Path, game: Path, letter: str, seconds: int):
     env = os.environ.copy()
     env.update({
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
+        # Ignore the per-user host.ini (it may enable substitute resources).
+        "SIMEARTH_PREFS": str(d / "missing.ini"),
         "SIMEARTH_WATCHDOG": str(seconds),
     })
     log = ROOT / "work" / "mode_tests" / f"log_invalid_{ord(letter):02X}.log"
