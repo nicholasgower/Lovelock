@@ -1373,6 +1373,16 @@ static int ui_current_client_size(int *cw, int *ch)
     return 0;
 }
 
+/* 4:3 pixels have another shape in another video mode, so the canvas has to be
+ * chosen again.  Square pixels keep the canvas the mode was set with. */
+static void ui_fullscreen_mode_changed(void)
+{
+    int cw, ch;
+    if (g_present_cfg.aspect == HOST_ASPECT_4_3 &&
+        ui_current_client_size(&cw, &ch))
+        ui_apply_virtual_for_client(cw, ch, 1);
+}
+
 static HostUi g_host_ui;
 static void ui_cursor_overlay_mode(int overlay_open);
 
@@ -3058,6 +3068,8 @@ static void sdl_present(CPU *cpu)
             ui_target_client_size(nw, nh, &cw, &ch);
             SDL_SetWindowSize(g_sdl_win, cw, ch);
             ui_apply_virtual_for_client(cw, ch, 1);
+        } else {
+            ui_fullscreen_mode_changed();
         }
     }
 #else
@@ -4152,6 +4164,8 @@ static void ui_present(CPU *cpu)
             int cw, ch;
             ui_target_client_size(nw, nh, &cw, &ch);
             ui_apply_virtual_for_client(cw, ch, 1);
+        } else {
+            ui_fullscreen_mode_changed();
         }
     }
     video_get_size(&g_ui_w, &g_ui_h);

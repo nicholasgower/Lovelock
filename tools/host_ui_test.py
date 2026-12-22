@@ -48,6 +48,8 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
+from mode_test import make_game_dir
+
 DEFAULT_GAME = os.environ.get(
     "SIMEARTH_DIR",
     r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth")
@@ -894,6 +896,19 @@ class BootSuite:
         if img and len(colors(img[2])) <= 17:
             fails.append("sharp filter was not applied live")
         self.check("display_sdl_live", fails)
+        # The game switches to 320x200 while fullscreen (1024x768 here): the
+        # canvas must be chosen again for that mode's pixels.
+        mode_dir = self.work / "display_mode_game"
+        make_game_dir(mode_dir, self.game, "e", True)
+        r = self.run("display_sdl_mode",
+                     ["--game-dir", str(mode_dir), "--substitute-resources",
+                      "--fullscreen", "--display-aspect=4:3"],
+                     prefs_body="# none\n", env_extra=env, ui_script="500:snap:a",
+                     seconds=4)
+        want = "virtual UI 512x320 physical=2 client=1024x768 native=320x200"
+        self.check("display_sdl_mode", [] if want in r["text"] else
+                   [f"missing {want!r}; have " + ", ".join(sorted(set(
+                       re.findall(r"virtual UI .*", r["text"]))))])
 
     def run_client_cases(self) -> None:
         """The backend compositor at several client areas."""
