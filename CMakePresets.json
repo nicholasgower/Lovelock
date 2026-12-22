@@ -1,0 +1,33 @@
+{
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 21, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "linux-arm64",
+      "displayName": "Linux ARM64 (native, SDL2)",
+      "description": "Run on an ARM64 Linux machine with GCC or Clang, Ninja and libsdl2-dev",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-arm64",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "SIMEARTH_USE_SDL2": "ON"
+      }
+    },
+    {
+      "name": "linux-arm64-cross",
+      "displayName": "Linux ARM64 (Zig cross build, headless)",
+      "description": "Static headless program for testing; needs Zig 0.15.1 and Ninja",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/linux-arm64-cross",
+      "toolchainFile": "${sourceDir}/cmake/zig-aarch64-linux-musl.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "SIMEARTH_USE_SDL2": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "linux-arm64", "configurePreset": "linux-arm64" },
+    { "name": "linux-arm64-cross", "configurePreset": "linux-arm64-cross" }
+  ]
+}
