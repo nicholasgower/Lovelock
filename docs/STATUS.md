@@ -160,6 +160,11 @@ link here from other documents.
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 8 cases on both
   builds.  The hotkeys have not been tried in a real window yet.
+- **Window title and icon (`docs/QOL.md`):** the title follows the planet,
+  scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
+  Windows and SDL2 builds carry an application icon.  Covered by
+  `tools/host_title_test.py` and the `speed_dates`/`save_load_attempts`
+  playtests.  Not yet looked at on a real desktop.
 - **Audio:** Sound Mode I internal PC speaker is synthesized (winmm on Windows,
   SDL2 callback on non-Windows SDL2 builds, silent stub without SDL2) with
   ultrasonic PIT frequencies rendered as silence (no clamped 16 kHz rest
