@@ -19,7 +19,11 @@
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/page_shortcuts.h"
 #include "recomp/host/screenshot.h"
+#include "recomp/host/guest_command.h"
+#include "recomp/host/guest_speed.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/host_osd.h"
+#include "recomp/host/host_text.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
@@ -1799,6 +1803,33 @@ static void ui_action_screenshot(void *user)
     g_ui_screenshot_req = *(const enum UiShotAction *)user;
 }
 
+/* Speed shortcuts only record a wish; the game's main loop acts on it
+ * (host/guest_speed.h). */
+static void ui_action_pause(void *user)
+{
+    (void)user;
+    guest_speed_toggle_pause(host_ms());
+}
+
+static const int g_ui_speed_dir[] = { 1, -1 };
+
+static void ui_action_speed(void *user)
+{
+    guest_speed_step(*(const int *)user, host_ms());
+}
+
+static void ui_action_turbo(void *user)
+{
+    (void)user;
+    guest_speed_turbo(1, host_ms());
+}
+
+static void ui_action_turbo_end(void *user)
+{
+    (void)user;
+    guest_speed_turbo(0, host_ms());
+}
+
 static const HostActionDef g_ui_actions[] = {
     { HOST_ACTION_OVERLAY, "Open or close settings", "F9",
       ui_action_overlay, NULL, NULL },
@@ -1810,7 +1841,69 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
+    { "pause", "Pause or resume", "F5, Pause", ui_action_pause, NULL, NULL },
+    { "speed_down", "Slower", "F6",
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[1] },
+    { "speed_up", "Faster", "F7",
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[0] },
+    { "turbo", "Turbo while held", "F8",
+      ui_action_turbo, ui_action_turbo_end, NULL },
 };
+
+/* Tell the player what a speed shortcut did. */
+static void ui_speed_notice(const GuestSpeedNotice *n)
+{
+    static const struct { const char *run, *run_en, *paused, *paused_en; }
+        text[] = {      /* by GUEST_SPEED_* */
+        { "osd.speed.fast", "Speed: Fast",
+          "osd.paused.fast", "Paused (Fast)" },
+        { "osd.speed.moderate", "Speed: Moderate",
+          "osd.paused.moderate", "Paused (Moderate)" },
+        { "osd.speed.slow", "Speed: Slow",
+          "osd.paused.slow", "Paused (Slow)" },
+        { "osd.paused", "Paused", "osd.paused", "Paused" },
+        { "osd.speed.ultra", "Speed: Ultra Fast",
+          "osd.paused.ultra", "Paused (Ultra Fast)" },
+        { "osd.speed.uncapped", "Speed: Uncapped",
+          "osd.paused.uncapped", "Paused (Uncapped)" },
+    };
+    const char *s;
+    unsigned long ms = HOST_OSD_BRIEF_MS;
+    switch (n->kind) {
+        case GUEST_SPEED_NOTICE_TURBO:
+            s = host_text("osd.turbo", "Turbo");
+            ms = 0;             /* until the key goes up */
+            break;
+        case GUEST_SPEED_NOTICE_NO_PLANET:
+            s = host_text("osd.no_planet", "No planet is loaded");
+            break;
+        case GUEST_SPEED_NOTICE_BUSY:
+            s = host_text("osd.busy", "Not available right now");
+            break;
+        case GUEST_SPEED_NOTICE_PAUSED:
+            s = host_text(text[n->speed].paused, text[n->speed].paused_en);
+            break;
+        default:
+            s = host_text(text[n->speed].run, text[n->speed].run_en);
+            break;
+    }
+    host_osd_show(s, ms, host_ms());
+    if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
+}
+
+/* Runs on every UI poll; does nothing until a shortcut was used. */
+static void ui_speed_poll(CPU *cpu)
+{
+    if (guest_speed_busy() && cpu) {
+        GuestState state;
+        GuestSpeedNotice n;
+        guest_state_read(cpu->mem, MEM_SIZE, &state);
+        guest_speed_expire(state.planet_loaded, host_ms());
+        if (guest_speed_take_notice(&n)) ui_speed_notice(&n);
+    }
+    if (guest_command_busy()) guest_command_expire(host_ms());
+    if (host_osd_text()[0]) host_osd_poll(host_ms());
+}
 
 static uint32_t ui_key_char(uint16_t code);
 
@@ -1863,6 +1956,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
             fprintf(stderr, "[HOST] shortcuts: %s\n", err);
     }
     host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
+    host_osd_init(host_ui_pages(&g_host_ui));
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
@@ -3379,6 +3473,7 @@ void platform_ui_poll(CPU *cpu)
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
@@ -4366,6 +4461,7 @@ void platform_ui_poll(CPU *cpu)
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
@@ -4416,6 +4512,7 @@ void platform_ui_poll(CPU *cpu)
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     ui_title_poll_headless(cpu);
 }
 #endif

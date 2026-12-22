@@ -15,6 +15,9 @@
 #include "recomp_symbols.h"
 #include "enhancements.h"
 #include "file_dialog.h"
+#include "host/guest_command.h"
+#include "host/guest_speed.h"
+#include "host/guest_state.h"
 #include "host/save_txn.h"
 #include "pit_timer.h"
 #include "bda_kbd.h"
@@ -73,6 +76,8 @@ static void irq_invoke(CPU *cpu, int vec);
 static void runtime_service_polls(CPU *cpu, const char *source);
 static int  g_host_wheel_pending;
 static void mouse_wheel_poll(CPU *cpu);
+static void host_command_point(CPU *cpu);
+static void host_command_menu(CPU *cpu);
 static void canvas_repaint_poll(CPU *cpu, const char *fn);
 static void dialog_center_poll(CPU *cpu, const char *fn);
 void int_handler(CPU *cpu, int vec);
@@ -514,6 +519,32 @@ static int ultra_guest_enter(CPU *cpu, const char *fn)
         return 1;                              /* skip lifted body */
     }
     return 0;
+}
+
+/* The number fn_0BBB5 expects for a guest_command.h command: the Speed rows
+ * are shifted once the host's own rows are in the menu. */
+static uint8_t speed_menu_number(CPU *cpu, unsigned command)
+{
+    ultra_patch_menu(cpu);
+    if (command == GUEST_CMD_SPEED_UNCAPPED) return UNCAPPED_COMMAND_ID;
+    if (command == GUEST_CMD_SPEED_ULTRA_FAST) return ULTRA_COMMAND_ID;
+    if (g_ultra_menu_patched && command >= GUEST_CMD_SPEED_FAST &&
+        command <= GUEST_CMD_ABSOLUTE_DATE)
+        return (uint8_t)(command + 2u);
+    return (uint8_t)command;
+}
+
+/* The speed a menu number selects, or -1. */
+static int speed_menu_mode(CPU *cpu, uint8_t number)
+{
+    ultra_patch_menu(cpu);
+    if (g_ultra_menu_patched) {
+        if (number == UNCAPPED_COMMAND_ID) return UNCAPPED_SPEED_CODE;
+        if (number == ULTRA_COMMAND_ID) return ULTRA_SPEED_CODE;
+        number = (uint8_t)(number - 2u);
+    }
+    return number >= GUEST_CMD_SPEED_FAST && number <= GUEST_CMD_SPEED_PAUSE
+               ? number - GUEST_CMD_SPEED_FAST : -1;
 }
 
 static void menu_click_sticky_begin(CPU *cpu);
@@ -1075,6 +1106,10 @@ int recomp_enter(const char *fn) {
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
+    if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME))
+        host_command_point(g_cpu);
+    if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME))
+        host_command_menu(g_cpu);
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
 #ifndef SIMEARTH_SELFTEST
     if (g_cpu && !strcmp(fn, "fn_1AF13")) idle_wait_throttle(g_cpu);
@@ -4171,6 +4206,84 @@ static void mouse_wheel_poll(CPU *cpu)
     g_host_wheel_pending = 0;
     g_poll_in_progress = saved_poll;
     busy = 0;
+}
+
+/* ---- menu commands and speed control from the host ----------------------
+ * See host/guest_command.h, host/guest_speed.h and docs/GUEST_UI.md. */
+#define UI_DGROUP            SIMEARTH_SYM_UI_WINDOW_STACK_SEGMENT
+#define UI_EVENT_WAITING     0xA424u    /* byte: taken off the queue, unread */
+#define UI_LOOP_ACTIVE       0x10D4u    /* word: fn_04CA4 is already running */
+#define UI_FILE_CMD_SEG_PTR  0xC472u
+#define UI_FILE_CMD          0x1396u    /* byte: File command due next pass */
+#define UI_NO_OPEN_MENU      0xFFFFu
+
+/* ui_event_post(0xFD00 | number, 0, 0, 0, 0), as the menu code does it. */
+static uint8_t host_command_post(void *user, unsigned command)
+{
+    CPU *cpu = (CPU *)user;
+    uint8_t number = speed_menu_number(cpu, command);
+    CPU saved = *cpu;
+    int saved_poll = g_poll_in_progress;
+    g_poll_in_progress = 1;     /* no input callback may post in between */
+    cpu->ds = UI_DGROUP;
+    cpu->flags &= ~FLAG_DF;
+    for (int i = 0; i < 4; i++) push16(cpu, 0);
+    push16(cpu, (uint16_t)(0xFD00u | number));
+    push16(cpu, SIMEARTH_SYM_UI_EVENT_POST_SEGMENT);
+    push16(cpu, 0xFFFF);
+    recomp_dispatch(cpu, SIMEARTH_SYM_UI_EVENT_POST_SEGMENT,
+                    SIMEARTH_SYM_UI_EVENT_POST_OFFSET);
+    recomp_run_tail(cpu);
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    g_poll_in_progress = saved_poll;
+    if (trace_enabled())
+        trace_log("[HOST] command %02X posted as %02X\n", command, number);
+    return number;
+}
+
+/* Entry of fn_04CA4.  Only the main loop's own call counts: simulation steps
+ * also run the event loop, in the middle of their work. */
+static void host_command_point(CPU *cpu)
+{
+    if (cpu->halted || g_poll_in_progress || g_in_irq_dispatch) return;
+    if (mem_read16(cpu, cpu->ss, cpu->sp) != 0xFFFF ||
+        mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2)) !=
+            SIMEARTH_SYM_MAIN_LOOP_SEGMENT ||
+        mem_read16(cpu, UI_DGROUP, UI_LOOP_ACTIVE)) return;
+    GuestState s;
+    guest_state_read(cpu->mem, MEM_SIZE, &s);
+    guest_speed_tick(s.planet_loaded,
+                     s.paused ? GUEST_SPEED_PAUSE : s.speed_mode);
+    if (!guest_command_busy()) return;
+    GuestCmdPort port;
+    port.user = cpu;
+    port.planet_loaded = s.planet_loaded;
+    port.idle =
+        !mem_read16(cpu, UI_DGROUP, SIMEARTH_SYM_UI_EVENT_QUEUE_COUNT_OFFSET) &&
+        !mem_read8(cpu, UI_DGROUP, UI_EVENT_WAITING) &&
+        !mem_read8(cpu, mem_read16(cpu, UI_DGROUP, UI_FILE_CMD_SEG_PTR),
+                   UI_FILE_CMD) &&
+        mem_read16(cpu, UI_DGROUP, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET) ==
+            UI_NO_OPEN_MENU;
+    port.post = host_command_post;
+    guest_command_pump(&port, host_ms());
+}
+
+/* Entry of fn_0BBB5, before the Speed numbers are translated back. */
+static void host_command_menu(CPU *cpu)
+{
+    uint16_t off = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
+    uint16_t seg = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 6));
+    uint8_t number = mem_read8(cpu, seg, (uint16_t)(off + 0x0C));
+    if (guest_command_entered(number)) {
+        if (trace_enabled())
+            trace_log("[HOST] command delivered %02X\n", number);
+        return;
+    }
+    int mode = speed_menu_mode(cpu, number);
+    if (mode >= 0) guest_speed_picked((uint16_t)mode);
 }
 
 static void mouse_int33_impl(CPU *cpu)
