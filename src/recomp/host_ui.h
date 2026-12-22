@@ -1,20 +1,21 @@
 /*
- * host_ui.h - host-owned settings overlay (issue #4).
+ * host_ui.h - host overlay root and the F9 settings page (issues #4, #40).
  *
- * A small, dependency-free host UI layer drawn over the guest framebuffer
- * (no SDL/Win32 headers needed here; main.c feeds it normalized input and
- * delegates backend-specific work through HostUiHost callbacks).  The same
- * state machine, renderer and prefs writer are exercised headlessly by
- * tools/host_ui_test.c / tools/host_ui_test.py.
+ * HostUi owns the page registry (host/host_pages.h) that every overlay shares,
+ * plus the settings page itself.  There are no SDL/Win32 dependencies: main.c
+ * feeds normalized input, composites the overlay surface after scaling the
+ * game, and does backend work through HostUiHost callbacks.  The same code is
+ * exercised headlessly by tools/host_ui_test.py.
  *
- * Default behavior is unchanged: the overlay is closed and nothing is drawn or
- * logged until the host hotkey (F9) or a scripted/headless test event opens it.
+ * With no overlay open nothing is drawn or logged.  F9, or a scripted test
+ * event, opens the settings page.
  */
 #ifndef SIMEARTH_HOST_UI_H
 #define SIMEARTH_HOST_UI_H
 
 #include <stddef.h>
 #include <stdint.h>
+#include "host/host_pages.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -68,36 +69,9 @@ typedef struct HostUiSettingDesc {
 int host_ui_setting_count(void);
 const HostUiSettingDesc *host_ui_setting_desc(int id);
 
-/* Normalized key events (main.c maps Win32/SDL2 keys to these). */
-typedef enum HostUiKey {
-    HOST_UI_KEY_NONE = 0,
-    HOST_UI_KEY_UP,
-    HOST_UI_KEY_DOWN,
-    HOST_UI_KEY_LEFT,
-    HOST_UI_KEY_RIGHT,
-    HOST_UI_KEY_ENTER,
-    HOST_UI_KEY_ESCAPE,
-    HOST_UI_KEY_BACKSPACE,
-    HOST_UI_KEY_DELETE,
-    HOST_UI_KEY_TAB,
-    HOST_UI_KEY_SPACE,
-    HOST_UI_KEY_HOME,
-    HOST_UI_KEY_END,
-    HOST_UI_KEY_F9
-} HostUiKey;
+typedef HwRect HostUiRect;
 
-typedef enum HostUiEventResult {
-    HOST_UI_EVENT_IGNORED = 0,
-    HOST_UI_EVENT_HANDLED = 1,
-    HOST_UI_EVENT_OPENED = 2,
-    HOST_UI_EVENT_CLOSED = 4,
-    HOST_UI_EVENT_CHANGED = 8,
-    HOST_UI_EVENT_RESTART_REQUESTED = 16
-} HostUiEventResult;
-
-typedef struct HostUiRect {
-    int x, y, w, h;
-} HostUiRect;
+#define HOST_UI_PAGE_SETTINGS "settings"
 
 /* Layout/action rows after the settings rows. */
 #define HOST_UI_ROW_RESTART HOST_UI_SET_COUNT
@@ -139,15 +113,16 @@ typedef struct HostUi {
     HostUiHost host;
     HostUiSettingState s[HOST_UI_SET_COUNT];
     int initialized;
-    int open;
     int mode;                   /* HostUiMode */
     int selected;               /* 0 .. HOST_UI_ROW_COUNT-1 */
     int confirm_choice;         /* HOST_UI_CONFIRM_CANCEL/RESTART */
     int edit_setting;           /* setting being text-edited */
     char edit_buf[1024];
-    size_t edit_len;
-    int mouse_x, mouse_y, hover_row;
-    int frame_w, frame_h;
+    size_t edit_len;            /* mirrors field.len */
+    HwTextField field;          /* edits edit_buf */
+    int hover_row, hover_button;        /* -1 = none */
+    HwList list;                /* setting rows and their scroll position */
+    HostPages pages;
     int restart_requested;
     char status[256];
     int status_is_error;
@@ -171,22 +146,30 @@ const char *host_ui_setting_value_text(const HostUi *ui, HostUiSettingId id,
                                        char *buf, size_t bufsz);
 const char *host_ui_source_name(HostUiSource src);
 
-/* Input events.  Key/mouse handlers return a HOST_UI_EVENT_* bitmask.
- * host_ui_mouse_button() only acts on button==0 and down!=0; all events are
- * reported handled while the overlay is open so backends can swallow them. */
+/* Registry shared by all overlays; other pages register here after
+ * host_ui_init().  NULL before that. */
+HostPages *host_ui_pages(HostUi *ui);
+
+/* Input events return a HOST_UI_EVENT_* bitmask.  While any modal page is open
+ * (host_ui_is_open) every event is reported handled so backends swallow it.
+ * With only HUD pages open an IGNORED event belongs to the guest.
+ * Mouse positions are client px: pixels of the overlay surface, which covers
+ * the window client area (docs/OVERLAY.md, "Coordinate spaces"). */
 int host_ui_key_event(HostUi *ui, HostUiKey key);
 int host_ui_char_event(HostUi *ui, uint32_t cp);
 int host_ui_mouse_move(HostUi *ui, int x, int y);
 int host_ui_mouse_button(HostUi *ui, int x, int y, int button, int down);
-void host_ui_set_frame_size(HostUi *ui, int w, int h);
+int host_ui_mouse_wheel(HostUi *ui, int x, int y, int notches);
+void host_ui_set_client_size(HostUi *ui, int w, int h);
 
-/* Hit-test helpers shared by the renderer and the headless test backend. */
+/* Client px rects of the drawn controls, for tests and scripted input.  Return
+ * 0 for an unknown control or a row that is scrolled out of view. */
 int host_ui_row_rect(const HostUi *ui, int row, HostUiRect *out);
 int host_ui_confirm_button_rect(const HostUi *ui, int which, HostUiRect *out);
 int host_ui_edit_button_rect(const HostUi *ui, int which, HostUiRect *out);
 
-/* Draw the overlay over a top-down RGB24 guest frame.  Updates ui->frame_w/h,
- * returns 1 when open and drawn, 0 when closed/untouched. */
+/* Composite the open pages over a top-down RGB24 client image and set the
+ * client size to w x h.  Returns 1 when drawn; 0 leaves rgb untouched. */
 int host_ui_render_rgb(HostUi *ui, uint8_t *rgb, int w, int h);
 
 /* Update one `key = value` entry in the host prefs file, preserving comments,
