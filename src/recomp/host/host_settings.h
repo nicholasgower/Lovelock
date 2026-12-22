@@ -28,6 +28,13 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_MUTE,
     HOST_UI_SET_SAVE_BACKUPS,
     HOST_UI_SET_SOUND,
+    HOST_UI_SET_GAIN_SPEAKER,
+    HOST_UI_SET_GAIN_ADLIB,
+    HOST_UI_SET_GAIN_COVOX,
+    HOST_UI_SET_GAIN_TANDY,
+    HOST_UI_SET_BALANCE,
+    HOST_UI_SET_MONO,
+    HOST_UI_SET_LIMITER,
     HOST_UI_SET_SUBSTITUTE_RESOURCES,
     HOST_UI_SET_ENHANCE,
     HOST_UI_SET_SCREENSHOT_FORMAT,
@@ -142,6 +149,13 @@ struct HostSetting {
     X(host_apply_fullscreen) \
     X(host_apply_volume) \
     X(host_apply_mute) \
+    X(host_apply_gain_speaker) \
+    X(host_apply_gain_adlib) \
+    X(host_apply_gain_covox) \
+    X(host_apply_gain_tandy) \
+    X(host_apply_balance) \
+    X(host_apply_mono) \
+    X(host_apply_limiter) \
     X(host_apply_screenshot_format)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \

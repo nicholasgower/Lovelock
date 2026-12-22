@@ -15,6 +15,7 @@
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/host_ui.h"
+#include "recomp/audio_mixer.h"
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/screenshot.h"
 #include "recomp/host/save_txn.h"
@@ -1368,6 +1369,11 @@ static int ui_overlay_update(int w, int h)
         return 0;
     }
     host_pages_set_client(pages, w, h);
+    static unsigned long meters_ms;
+    if (host_elapsed_ms() - meters_ms >= 50) {
+        meters_ms = host_elapsed_ms();
+        host_ui_update_meters(&g_host_ui);
+    }
     return host_pages_update(pages, &g_ovl_surface);
 }
 
@@ -1745,6 +1751,21 @@ static void ui_host_ui_log(void *user, const char *line)
     if (!line) return;
     if (trace_enabled()) trace_log("%s\n", line);
     host_log_line("%s\n", line);
+}
+
+/* Only a person pressing the button may make a sound: scripted runs may have
+ * a real sound device open. */
+static int ui_host_ui_test_tone(void *user)
+{
+    const char *script = getenv("SIMEARTH_UI_SCRIPT");
+    (void)user;
+    return script && *script ? 0 : audio_play_test_tone();
+}
+
+static void ui_host_ui_meters(void *user, AudioMeters *out)
+{
+    (void)user;
+    audio_get_meters(out);
 }
 
 static int ui_check_host_restart(void)
@@ -4538,6 +4559,22 @@ int host_apply_mute(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+#define HOST_APPLY_MIXER(name, call) \
+    int host_apply_##name(const HostSettingValue *v, char *err, size_t errsz) \
+    { \
+        (void)err; \
+        (void)errsz; \
+        call; \
+        return 0; \
+    }
+HOST_APPLY_MIXER(gain_speaker, audio_set_source_gain(AUDIO_SRC_SPEAKER, v->i))
+HOST_APPLY_MIXER(gain_adlib, audio_set_source_gain(AUDIO_SRC_OPL2, v->i))
+HOST_APPLY_MIXER(gain_covox, audio_set_source_gain(AUDIO_SRC_AY, v->i))
+HOST_APPLY_MIXER(gain_tandy, audio_set_source_gain(AUDIO_SRC_TANDY, v->i))
+HOST_APPLY_MIXER(balance, audio_set_balance(v->i))
+HOST_APPLY_MIXER(mono, audio_set_mono(v->i))
+HOST_APPLY_MIXER(limiter, audio_set_limiter(v->i))
+
 int host_apply_screenshot_format(const HostSettingValue *v, char *err,
                                  size_t errsz)
 {
@@ -5067,6 +5104,8 @@ int main(int argc, char **argv)
         hui.opened = ui_host_ui_opened;
         hui.closed = ui_host_ui_closed;
         hui.log = ui_host_ui_log;
+        hui.test_tone = ui_host_ui_test_tone;
+        hui.meters = ui_host_ui_meters;
         host_ui_init(&g_host_ui, &hui);
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const char *text = val[id].text;
