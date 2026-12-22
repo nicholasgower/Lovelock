@@ -2983,6 +2983,7 @@ static void sdl_draw_overlay(void)
 #ifndef __WIIU__
 static SDL_Texture *g_sdl_filter_tex;
 static int g_sdl_filter_w, g_sdl_filter_h;
+static int g_sdl_filter_failed;     /* no texture of that size: draw unfiltered */
 
 /* Draw the frame where the display settings put it.  A filtered image already
  * has its final size; otherwise the renderer scales with nearest sampling. */
@@ -2993,8 +2994,11 @@ static void sdl_draw_frame(void)
     HostPresentImage img;
     SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
     HostPresentView v = ui_present_view(rw, rh, g_sdl_fullscreen);
-    int filtered = host_present_filter(&g_present, &g_present_cfg, &v,
-                                       g_ui_rgb, &img);
+    if (host_present_rect(&g_present_cfg, &v, &r) &&
+        (r.w != g_sdl_filter_w || r.h != g_sdl_filter_h))
+        g_sdl_filter_failed = 0;
+    int filtered = !g_sdl_filter_failed &&
+        host_present_filter(&g_present, &g_present_cfg, &v, g_ui_rgb, &img);
     if (g_sdl_filter_tex && (!filtered || g_sdl_filter_w != img.rect.w ||
                              g_sdl_filter_h != img.rect.h)) {
         SDL_DestroyTexture(g_sdl_filter_tex);
@@ -3008,6 +3012,11 @@ static void sdl_draw_frame(void)
         g_sdl_filter_h = img.rect.h;
         img.y0 = 0;
         img.y1 = img.rect.h;
+        if (!g_sdl_filter_tex) {
+            g_sdl_filter_failed = 1;
+            fprintf(stderr, "[SDL] display filter off, no %dx%d texture: %s\n",
+                    img.rect.w, img.rect.h, SDL_GetError());
+        }
     }
     if (filtered && g_sdl_filter_tex) {
         SDL_Rect dst = { img.rect.x, img.rect.y, img.rect.w, img.rect.h };
