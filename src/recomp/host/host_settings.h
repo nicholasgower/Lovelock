@@ -232,6 +232,9 @@ int host_env_set(const char *name, const char *value);
  * Returns 0 on success, -1 with a message in err on failure. */
 int host_prefs_update_file(const char *path, const char *key, const char *value,
                            char *err, size_t errsz);
+/* Every function that writes the file replaces it in one step where the file
+ * system allows it, so a failed write leaves the old one intact. */
+int host_prefs_create_default(const char *path, char *err, size_t errsz);
 int host_prefs_remove_key(const char *path, const char *key,
                           char *err, size_t errsz);
 /* Turn every line that would stop a normal start into a comment.  Returns how

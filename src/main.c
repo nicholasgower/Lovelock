@@ -17,6 +17,7 @@
 #include "recomp/host_ui.h"
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/screenshot.h"
+#include "recomp/host/save_txn.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/resource.h"
@@ -479,10 +480,8 @@ static void host_write_default_prefs(const char *path)
         *sep = '\0';
         (void)host_mkdir_p(parent);
     }
-    f = fopen(path, "wb");
-    if (!f) return;
-    host_settings_write_default_prefs(f);
-    fclose(f);
+    char err[1200];
+    (void)host_prefs_create_default(path, err, sizeof err);
 }
 
 extern void runtime_report(CPU *cpu);
@@ -4795,6 +4794,13 @@ int main(int argc, char **argv)
         char prefs_abs[1024];
         if (host_make_abs(prefs_path, prefs_abs, sizeof prefs_abs) == 0)
             snprintf(prefs_path, sizeof prefs_path, "%s", prefs_abs);
+        /* Remove temporary files of a crash while saving the settings. */
+        char dir[1024];
+        snprintf(dir, sizeof dir, "%s", prefs_path);
+        size_t n = strlen(dir);
+        while (n > 0 && dir[n - 1] != '/' && dir[n - 1] != '\\') n--;
+        dir[n] = '\0';
+        (void)save_txn_sweep_stale(n ? dir : ".");
     }
     if (hs->safe_mode)
         fprintf(stderr, "safe mode: using neutral settings; press F9 in the game "

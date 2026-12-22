@@ -178,6 +178,29 @@ class Suite:
                     "stray files were left")
         self.done("read_only")
 
+    def failed_write(self) -> None:
+        """A full disk keeps the file; a crash leaves nothing after the next start."""
+        body = b"scale = 3\nvolume = 9\ncolour = red\n"
+        r = self.run("failed_write", ["--safe-mode"], prefs=body,
+                     script=RESET_ALL + SAVE + RESTART,
+                     env={"SIMEARTH_PREFS_FAULT": "write"})
+        self.expect(r.rc == 0 and r.text.count("[HOST] safe_mode=1") == 2,
+                    "restart left safe mode after a failed write")
+        self.expect((r.folder / "host.ini").read_bytes() == body, "prefs changed")
+        self.expect(not list(r.folder.glob("*.lvtmp")), "a temporary file was left")
+
+        d = WORK / "crashed_write"
+        shutil.rmtree(d, ignore_errors=True)
+        (d / "prefs").mkdir(parents=True)
+        gone = subprocess.Popen([sys.executable, "-c", ""])
+        gone.wait()
+        (d / "prefs" / f"host.ini.{gone.pid}-1.lvtmp").write_bytes(b"scale")
+        r = self.start(d, [], "prefs/host.ini")
+        self.expect(r.rc == WATCHDOG, f"exit {r.rc}")
+        self.expect([p.name for p in (d / "prefs").iterdir()] == ["host.ini"],
+                    "the leftover temporary file is still there")
+        self.done("failed_write")
+
     def valid_prefs(self) -> None:
         """Good but unwanted settings, from the file and the environment."""
         body = (b"fullscreen = on\nscale = 3\nvolume = 5\nmute = on\nsound = pc\n"
@@ -320,6 +343,7 @@ def main() -> int:
     s.bad_prefs()
     s.unreadable()
     s.read_only()
+    s.failed_write()
     s.valid_prefs()
     s.game_files()
     s.session_only()

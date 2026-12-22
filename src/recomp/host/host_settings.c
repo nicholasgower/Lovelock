@@ -4,7 +4,7 @@
  */
 #ifndef _WIN32
 #ifndef _XOPEN_SOURCE
-#define _XOPEN_SOURCE 700       /* setenv, unsetenv */
+#define _XOPEN_SOURCE 700       /* setenv, realpath, fchmod */
 #endif
 #endif
 #include "host_settings.h"
@@ -13,6 +13,16 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <io.h>
+#include <process.h>
+#define getpid _getpid
+#else
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 /* ---- the table ----------------------------------------------------------- */
 
@@ -887,29 +897,185 @@ static int prefs_read_all(const char *path, char **data, size_t *len,
     return 0;
 }
 
+/* The Wii U file system is not known to replace files by renaming, so that port
+ * writes in place, as save_txn.c does. */
+#ifdef __WIIU__
+#define PREFS_CAN_RENAME 0
+#else
+#define PREFS_CAN_RENAME 1
+#endif
+#define PREFS_PATH_MAX 4096
+
+/* Test only: SIMEARTH_PREFS_FAULT = temp | write | publish */
+static int prefs_fault(const char *kind)
+{
+    const char *s = getenv("SIMEARTH_PREFS_FAULT");
+    return s && !strcmp(s, kind);
+}
+
+#if PREFS_CAN_RENAME
+/* Find the file to replace: links are followed, so that they stay links.  old is
+ * the open file, or NULL if there is none.  Returns 0 if replacing would break a
+ * link, and the file must be written in place. */
+static int prefs_real_path(const char *path, FILE *old, char *out, size_t n)
+{
+    int len;
+#ifdef _WIN32
+    DWORD attr = GetFileAttributesA(path);
+    BY_HANDLE_FILE_INFORMATION info;
+    HANDLE h = old ? (HANDLE)_get_osfhandle(_fileno(old)) : NULL;
+    if (!old && attr != INVALID_FILE_ATTRIBUTES) return 0;  /* dangling link */
+    if (old && GetFileInformationByHandle(h, &info) && info.nNumberOfLinks > 1)
+        return 0;
+    if (old && attr != INVALID_FILE_ATTRIBUTES &&
+        (attr & FILE_ATTRIBUTE_REPARSE_POINT)) {
+        DWORD got = GetFinalPathNameByHandleA(h, out, (DWORD)n, 0);
+        return got && got + 64 < n && GetFileAttributesA(out) != INVALID_FILE_ATTRIBUTES;
+    }
+#else
+    struct stat st;
+    if (!old && lstat(path, &st) == 0) return 0;            /* dangling link */
+    if (old) {
+        if (fstat(fileno(old), &st) != 0 || !S_ISREG(st.st_mode) || st.st_nlink > 1)
+            return 0;
+        char *real = realpath(path, NULL);
+        len = real ? snprintf(out, n, "%s", real) : -1;
+        free(real);
+        return len >= 0 && (size_t)len + 64 < n;
+    }
+#endif
+    len = snprintf(out, n, "%s", path);
+    return len >= 0 && (size_t)len + 64 < n;
+}
+
+/* Rename temp over dest, which keeps its content if that fails. */
+static int prefs_publish(const char *temp, const char *dest)
+{
+    if (prefs_fault("publish")) { errno = EACCES; return 0; }
+#ifdef _WIN32
+    /* Scanners and sync clients briefly hold files open; retry for ~0.2 s. */
+    for (int i = 0; ; i++) {
+        if (MoveFileExA(temp, dest, MOVEFILE_REPLACE_EXISTING |
+                                    MOVEFILE_WRITE_THROUGH)) return 1;
+        DWORD e = GetLastError();
+        if (i == 10 || (e != ERROR_SHARING_VIOLATION && e != ERROR_ACCESS_DENIED)) {
+            errno = EACCES;
+            return 0;
+        }
+        Sleep(20);
+    }
+#else
+    return rename(temp, dest) == 0;
+#endif
+}
+#endif
+
+typedef void (*PrefsFill)(FILE *f, const void *arg);
+
+/* Write everything and close f.  Returns 1 if it all reached the disk. */
+static int prefs_fill(FILE *f, PrefsFill fill, const void *arg)
+{
+    errno = 0;
+    fill(f, arg);
+    int ok = !ferror(f) && fflush(f) == 0;
+#if PREFS_CAN_RENAME
+#ifdef _WIN32
+    ok = ok && _commit(_fileno(f)) == 0;
+#else
+    ok = ok && fsync(fileno(f)) == 0;
+#endif
+#endif
+    if (ok && prefs_fault("write")) { errno = ENOSPC; ok = 0; }
+    int e = errno;
+    if (fclose(f) != 0) { e = errno; ok = 0; }
+    errno = e;
+    return ok;
+}
+
+/* Every write of the prefs file.  The new content goes to a temporary file next
+ * to it, which then takes its place, so a full disk or a crash cannot lose the
+ * old one.  Two cases are written in place instead: a link that replacing would
+ * break, and a folder that takes no new files.  A temporary file left by a crash
+ * is removed by save_txn_sweep_stale(), which knows this kind of name. */
+static int prefs_replace(const char *path, PrefsFill fill, const void *arg,
+                         char *err, size_t errsz)
+{
+    FILE *f = NULL;
+    int ok = 0;
+#if PREFS_CAN_RENAME
+    static unsigned seq;
+    char dest[PREFS_PATH_MAX], temp[PREFS_PATH_MAX + 64];
+    errno = 0;
+    /* Renaming could replace a read-only file, so ask first. */
+    FILE *old = fopen(path, "r+b");
+    if (!old && errno != ENOENT) goto done;
+    int rename_it = prefs_real_path(path, old, dest, sizeof dest);
+#ifndef _WIN32
+    struct stat st;
+    int have_mode = old && fstat(fileno(old), &st) == 0;
+#endif
+    if (old) fclose(old);
+    if (rename_it) {
+        for (int tries = 0; tries < 100 && !f; tries++) {
+            snprintf(temp, sizeof temp, "%s.%ld-%u.lvtmp", dest, (long)getpid(), ++seq);
+            errno = 0;
+            if (prefs_fault("temp")) errno = EACCES;
+            else f = fopen(temp, "wbx");
+            if (!f && errno != EEXIST) break;
+        }
+        if (f) {
+#ifndef _WIN32
+            if (have_mode) (void)fchmod(fileno(f), st.st_mode & 0777);
+#endif
+            ok = prefs_fill(f, fill, arg) && prefs_publish(temp, dest);
+            if (!ok) {
+                int e = errno;
+                (void)remove(temp);
+                errno = e;
+            }
+            goto done;
+        }
+        if (errno != EACCES && errno != EPERM && errno != ENAMETOOLONG) goto done;
+    }
+#endif
+    errno = 0;
+    f = fopen(path, "wb");
+    ok = f && prefs_fill(f, fill, arg);
+#if PREFS_CAN_RENAME
+done:
+#endif
+    if (!ok)
+        snprintf(err, errsz, "cannot write prefs file '%s': %s", path,
+                 errno ? strerror(errno) : "write error");
+    return ok ? 0 : -1;
+}
+
+static void fill_buf(FILE *f, const void *arg)
+{
+    const struct UiBuf *b = (const struct UiBuf *)arg;
+    if (b->len) (void)fwrite(b->data, 1, b->len, f);
+}
+
+static void fill_default(FILE *f, const void *arg)
+{
+    (void)arg;
+    host_settings_write_default_prefs(f);
+}
+
+int host_prefs_create_default(const char *path, char *err, size_t errsz)
+{
+    return prefs_replace(path, fill_default, NULL, err, errsz);
+}
+
 /* Write b to path and free it. */
 static int prefs_write_all(const char *path, struct UiBuf *b, char *err,
                            size_t errsz)
 {
-    int ok = 0;
-    if (b->failed) {
-        snprintf(err, errsz, "out of memory updating prefs");
-        free(b->data);
-        return -1;
-    }
-    errno = 0;
-    FILE *f = fopen(path, "wb");
-    if (!f) {
-        snprintf(err, errsz, "cannot write prefs file '%s': %s", path,
-                 strerror(errno));
-    } else {
-        ok = (!b->len || fwrite(b->data, 1, b->len, f) == b->len) &&
-             fflush(f) == 0;
-        if (fclose(f) != 0) ok = 0;
-        if (!ok) snprintf(err, errsz, "cannot write prefs file '%s'", path);
-    }
+    int rc = -1;
+    if (b->failed) snprintf(err, errsz, "out of memory updating prefs");
+    else rc = prefs_replace(path, fill_buf, b, err, errsz);
     free(b->data);
-    return ok ? 0 : -1;
+    return rc;
 }
 
 static int host_prefs_rewrite(const char *path, const char *key,

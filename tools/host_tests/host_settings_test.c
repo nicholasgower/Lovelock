@@ -12,6 +12,12 @@
 #include "recomp/host/host_settings.h"
 #include "recomp/host/host_widgets.h"
 #include "settings_stubs.h"
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#else
+#include <windows.h>
+#endif
 
 static int same(const char *a, const char *b)
 {
@@ -410,6 +416,89 @@ static void test_safe_mode(void)
     remove("s.ini");
 }
 
+/* Is there a file ending in .lvtmp in the current folder? */
+static int stray_temp(void)
+{
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA("*.lvtmp", &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    FindClose(h);
+    return 1;
+#else
+    return system("ls *.lvtmp >/dev/null 2>&1") == 0;
+#endif
+}
+
+static int hard_link(const char *from, const char *to)
+{
+#ifdef _WIN32
+    return CreateHardLinkA(to, from, NULL) ? 0 : -1;
+#else
+    return link(from, to);
+#endif
+}
+
+/* A failed write keeps the old file, and nothing else stays behind. */
+static void test_prefs_replace(void)
+{
+    static const char OLD[] = "# mine\nvolume = 5\nbroken\n";
+    static const char *const fault[] = { "write", "publish" };
+    char err[256];
+    for (int k = 0; k < 2; k++) {
+        put("r.ini", OLD);
+        host_env_set("SIMEARTH_PREFS_FAULT", fault[k]);
+        err[0] = '\0';
+        CHECKF(host_prefs_update_file("r.ini", "volume", "7", err, sizeof err) == -1 &&
+               strstr(err, "cannot write prefs file 'r.ini'"), "%s: update", fault[k]);
+        CHECKF(host_prefs_remove_key("r.ini", "volume", err, sizeof err) == -1,
+               "%s: remove", fault[k]);
+        CHECKF(host_prefs_repair("r.ini", err, sizeof err) == -1, "%s: repair",
+               fault[k]);
+        CHECKF(same(get("r.ini"), OLD) && !stray_temp(), "%s: file kept", fault[k]);
+        remove("r.ini");
+        CHECKF(host_prefs_create_default("r.ini", err, sizeof err) == -1 &&
+               same(get("r.ini"), "") && !stray_temp(), "%s: default", fault[k]);
+        FILE *f = fopen("r.ini", "rb");
+        CHECKF(f == NULL, "%s: no partial file", fault[k]);
+        if (f) fclose(f);
+    }
+
+    /* No temporary file possible: write in place. */
+    put("r.ini", OLD);
+    host_env_set("SIMEARTH_PREFS_FAULT", "temp");
+    CHECK(host_prefs_update_file("r.ini", "volume", "7", err, sizeof err) == 0);
+    CHECK(same(get("r.ini"), "# mine\nvolume = 7\nbroken\n"));
+    host_env_set("SIMEARTH_PREFS_FAULT", NULL);
+
+    /* Links stay links. */
+    remove("hard.ini");
+    if (hard_link("r.ini", "hard.ini") == 0) {
+        CHECK(host_prefs_update_file("hard.ini", "volume", "8", err, sizeof err) == 0);
+        CHECK(same(get("r.ini"), "# mine\nvolume = 8\nbroken\n"));
+        remove("hard.ini");
+    }
+#ifndef _WIN32
+    struct stat st;
+    remove("soft.ini");
+    CHECK(symlink("r.ini", "soft.ini") == 0 && chmod("r.ini", 0640) == 0);
+    CHECK(host_prefs_update_file("soft.ini", "volume", "9", err, sizeof err) == 0);
+    CHECK(lstat("soft.ini", &st) == 0 && S_ISLNK(st.st_mode));
+    CHECK(same(get("r.ini"), "# mine\nvolume = 9\nbroken\n"));
+    CHECK(stat("r.ini", &st) == 0 && (st.st_mode & 0777) == 0640);
+    remove("r.ini");
+    CHECK(host_prefs_update_file("soft.ini", "volume", "3", err, sizeof err) == 0);
+    CHECK(lstat("soft.ini", &st) == 0 && S_ISLNK(st.st_mode));
+    CHECK(same(get("r.ini"), "volume = 3\n"));
+    remove("soft.ini");
+#endif
+    CHECK(!stray_temp());
+    remove("r.ini");
+    CHECK(host_prefs_create_default("r.ini", err, sizeof err) == 0 &&
+          strstr(get("r.ini"), "volume"));
+    remove("r.ini");
+}
+
 static void test_help(void)
 {
     FILE *f = fopen("help.txt", "wb");
@@ -437,6 +526,7 @@ int main(void)
     test_prefs_writer();
     test_default_prefs();
     test_safe_mode();
+    test_prefs_replace();
     test_help();
     remove("p.ini");
     remove("d.ini");

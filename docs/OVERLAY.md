@@ -208,6 +208,14 @@ the page shows the neutral values in use:
   rejected.  The prefs path is the resolved host prefs path (never in the game
   directory, never `SIMEARTH.CFG`); a write failure keeps the old value/status
   error in the edit dialog.
+- Every write of the file, including the first default one, goes to
+  `<prefs>.<pid>-<n>.lvtmp` in the same folder and then replaces the original, so
+  a full disk or a crash cannot lose it.  The temporary file is removed on
+  failure, or at the next start after a crash.  The file is written in place, without
+  that protection, if it has hard links or is a link to a missing file, if the
+  folder takes no new files, and on Wii U.  Symbolic links are followed and stay
+  links.  A read-only file is never replaced.  `SIMEARTH_PREFS_FAULT=temp|write|publish`
+  makes a step fail in tests.
 - Values are written using the same syntax the prefs parser accepts
   (`true`/`false`, enum names, decimal volume, path/list text).  Empty text
   input on the optional path rows (`game_dir`, `exe`, `keymap`) removes that
