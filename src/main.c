@@ -3428,6 +3428,7 @@ static void ui_script_native_key(const char *name, int down)
         { "UP", SDLK_UP, 0 }, { "DOWN", SDLK_DOWN, 0 },
         { "HOME", SDLK_HOME, 0 }, { "END", SDLK_END, 0 },
         { "INSERT", SDLK_INSERT, 0 }, { "DELETE", SDLK_DELETE, 0 },
+        { "PAUSE", SDLK_PAUSE, 0 },
     };
     static Uint8 held[SDL_NUM_SCANCODES];
     static Uint16 mods;
@@ -4144,6 +4145,7 @@ static void ui_script_native_key(const char *name, int down)
         { "LEFT", VK_LEFT, 1 }, { "RIGHT", VK_RIGHT, 1 }, { "UP", VK_UP, 1 },
         { "DOWN", VK_DOWN, 1 }, { "HOME", VK_HOME, 1 }, { "END", VK_END, 1 },
         { "INSERT", VK_INSERT, 1 }, { "DELETE", VK_DELETE, 1 },
+        { "PAUSE", VK_PAUSE, 0 },
     };
     static BYTE state[256];
     UINT vk = name[1] ? 0 : (UINT)(unsigned char)name[0];
