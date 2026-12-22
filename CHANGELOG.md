@@ -9,6 +9,9 @@
   with default settings and ignores the saved ones, even if the settings file is
   damaged.  Press F9 there to reset them.  Resetting now asks whether to save the
   reset or use it for this session only.
+- **Safer settings file and restart (#26):** a full disk or a crash while
+  settings are saved no longer loses the old file.  On Windows, **Restart game**
+  works when a folder or file name contains spaces.
 - **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change
