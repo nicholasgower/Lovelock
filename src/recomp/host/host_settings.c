@@ -19,6 +19,13 @@ static const HostChoice g_scale_choices[] = {
     { "auto", NULL }, { "1", NULL }, { "2", NULL }, { "3", NULL },
     { "fit", NULL }, { NULL, NULL }
 };
+/* The Wii U build always keeps square pixels and is not filtered. */
+#ifdef __WIIU__
+#define DISPLAY_HELP(text) "Has no effect on Wii U."
+#else
+#define DISPLAY_HELP(text) text
+#endif
+
 /* In the order of HostFilter, HostAspect and HostFit in host_present.h. */
 static const HostChoice g_display_filter_choices[] = {
     { "nearest", NULL }, { "sharp", NULL }, { "crt", NULL }, { NULL, NULL }
@@ -71,8 +78,9 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_DISPLAY_FILTER] = {
         .key = "display_filter", .label = "Filter",
-        .help = "Nearest shows exact pixels.  Sharp evens out odd window "
-                "sizes.  CRT adds scanlines and a colour mask.",
+        .help = DISPLAY_HELP(
+                "Nearest shows exact pixels.  Sharp evens out odd window "
+                "sizes.  CRT adds scanlines and a colour mask."),
         .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
         .def = "nearest", .choices = g_display_filter_choices,
         .env = "SIMEARTH_DISPLAY_FILTER",
@@ -88,8 +96,9 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_DISPLAY_ASPECT] = {
         .key = "display_aspect", .label = "Aspect",
-        .help = "Square pixels, pixels shaped as on a 4:3 monitor, or stretch "
-                "to fill.  4:3 makes the window taller.",
+        .help = DISPLAY_HELP(
+                "Square pixels, pixels shaped as on a 4:3 monitor, or stretch "
+                "to fill.  4:3 makes the window taller."),
         .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
         .def = "square", .choices = g_display_aspect_choices,
         .env = "SIMEARTH_DISPLAY_ASPECT",
@@ -105,8 +114,9 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_DISPLAY_SCALING] = {
         .key = "display_scaling", .label = "Scaling",
-        .help = "Auto fills a window, with whole-number sizes in fullscreen.  "
-                "Integer always uses those; fit is largest.  Not for stretch.",
+        .help = DISPLAY_HELP(
+                "Auto fills a window, with whole-number sizes in fullscreen.  "
+                "Integer always uses those; fit is largest.  Not for stretch."),
         .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
         .def = "auto", .choices = g_display_scaling_choices,
         .env = "SIMEARTH_DISPLAY_SCALING",
