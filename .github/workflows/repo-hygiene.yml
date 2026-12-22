@@ -108,6 +108,9 @@ jobs:
       - name: Window title and icon selftest (game-free)
         run: python tools/host_title_test.py
 
+      - name: Map-cell inspector selftest (game-free)
+        run: python tools/map_inspector_test.py
+
       - name: Crash triage selftest (game-free)
         run: python tools/crash_triage.py --selftest
 
@@ -188,6 +191,7 @@ jobs:
           python tools/host_ui_test.py --selftest-only
           python tools/screenshot_test.py --selftest-only
           python tools/host_title_test.py
+          python tools/map_inspector_test.py
           python tools/save_atomic_test.py --selftest-only
           python tools/save_format.py --selftest
 
@@ -244,5 +248,6 @@ jobs:
           python tools/host_ui_test.py --selftest-only
           python tools/screenshot_test.py --selftest-only
           python tools/host_title_test.py
+          python tools/map_inspector_test.py
           python tools/save_atomic_test.py --selftest-only
           python tools/save_format.py --selftest

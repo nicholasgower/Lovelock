@@ -109,7 +109,7 @@ static void test_hits(int i)
     remove("hits.ini");
     start(i, "hits.ini");
     host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
-    for (int row = 0; row < HOST_UI_ROW_COUNT; row++) {
+    for (int row = 0; row <= HOST_UI_ROW_CLOSE; row++) {
         /* Keyboard navigation brings any row into view. */
         CHECK(settings_goto(&g_ui, row));
         int seen = host_ui_row_rect(&g_ui, row, &r);
@@ -136,6 +136,20 @@ static void test_hits(int i)
     host_ui_mouse_button(&g_ui, r.x + 1, r.y + 1, 0, 0);        /* release */
     CHECK(g_ui.s[HOST_UI_SET_SCALE].i == 1);
 
+    /* The reset dialog has three buttons that fit side by side. */
+    CHECK(settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL));
+    host_ui_key_event(&g_ui, HOST_UI_KEY_ENTER);
+    HostUiRect prev = { 0, 0, 0, 0 };
+    for (int k = 0; k < 3; k++) {
+        CHECK(host_ui_confirm_button_rect(&g_ui, k, &r));
+        CHECKF(inside(r, i) && prev.x + prev.w <= r.x, "%dx%d reset button %d",
+               g_size[i].w, g_size[i].h, k);
+        host_ui_mouse_move(&g_ui, r.x + r.w / 2, r.y + 1);
+        CHECK(g_ui.hover_button == k);
+        prev = r;
+    }
+    host_ui_key_event(&g_ui, HOST_UI_KEY_ESCAPE);
+
     /* Dialog buttons. */
     host_ui_key_event(&g_ui, HOST_UI_KEY_END);
     host_ui_key_event(&g_ui, HOST_UI_KEY_UP);
@@ -157,6 +171,7 @@ static void test_hits(int i)
 static int row_on_tab(int row, int tab)
 {
     const HostSetting *s = host_setting(row);
+    if (row == HOST_UI_ROW_SHORTCUTS) return 0;     /* its page is not registered */
     return s ? (int)s->tab == tab :
            row != HOST_UI_ROW_TEST_TONE || tab == HOST_TAB_AUDIO;
 }

@@ -4,6 +4,7 @@
  * themselves are rows in host/host_settings.c.
  */
 #include "host_ui.h"
+#include "host/page_dashboard.h"
 #include "host/host_clipboard.h"
 #include "host/host_text.h"
 #include <stdio.h>
@@ -84,23 +85,27 @@ static const char *ui_tab_label(int tab)
 
 /* Row ids are setting ids followed by HOST_UI_ROW_*; a tab lists its own
  * settings and then every action. */
-static int ui_tab_rows(int tab, int rows[HOST_UI_ROW_COUNT])
+static int ui_tab_rows(const HostUi *ui, int tab, int rows[HOST_UI_ROW_COUNT])
 {
     int n = 0;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
         if ((int)host_setting(id)->tab == tab) rows[n++] = id;
     if (tab == HOST_TAB_AUDIO) rows[n++] = HOST_UI_ROW_TEST_TONE;
+    if (tab == HOST_TAB_INPUT)
+        for (int i = 0; i < ui->pages.count; i++)
+            if (!strcmp(ui->pages.page[i].def->id, HOST_UI_PAGE_SHORTCUTS))
+                rows[n++] = HOST_UI_ROW_SHORTCUTS;
     for (int row = HOST_UI_SET_COUNT; row <= HOST_UI_ROW_CLOSE; row++)
         rows[n++] = row;
     return n;
 }
 
 /* The panel keeps one size: that of the fullest tab. */
-static int ui_max_rows(void)
+static int ui_max_rows(const HostUi *ui)
 {
     int rows[HOST_UI_ROW_COUNT], most = 0;
     for (int tab = 0; tab < HOST_TAB_COUNT; tab++) {
-        int n = ui_tab_rows(tab, rows);
+        int n = ui_tab_rows(ui, tab, rows);
         if (n > most) most = n;
     }
     return most;
@@ -110,7 +115,7 @@ static int ui_max_rows(void)
 static int ui_row_pos(const HostUi *ui, int row)
 {
     int rows[HOST_UI_ROW_COUNT];
-    int n = ui_tab_rows(ui->tab, rows);
+    int n = ui_tab_rows(ui, ui->tab, rows);
     for (int i = 0; i < n; i++)
         if (rows[i] == row) return i;
     return -1;
@@ -120,7 +125,7 @@ static void ui_set_tab(HostUi *ui, int tab, int focus_strip)
 {
     int rows[HOST_UI_ROW_COUNT];
     ui->tab = tab;
-    ui_tab_rows(tab, rows);
+    ui_tab_rows(ui, tab, rows);
     ui->selected = focus_strip ? HOST_UI_ROW_TABS : rows[0];
     ui->hover_row = -1;
     ui->list.scroll.offset = 0;
@@ -176,6 +181,30 @@ int host_ui_set_initial(HostUi *ui, HostUiSettingId id, const char *text,
     st.source = source;
     ui->s[id] = st;
     return 0;
+}
+
+void host_ui_set_safe_mode(HostUi *ui, const HostSettings *hs)
+{
+    if (!ui || !ui->initialized || !hs || !hs->safe_mode) return;
+    ui->safe_mode = 1;
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        HostUiSettingState *st = &ui->s[id], def;
+        char now[1024], usual[1024];
+        if (st->source != HOST_UI_SRC_DEFAULT) continue;
+        ui_default_state(id, &def);
+        ui_persist_text(id, st, now, sizeof now);
+        ui_persist_text(id, &def, usual, sizeof usual);
+        /* A game file row holds its resolved path here, not its default. */
+        st->session = hs->saved[id] ||
+                      (!(host_setting(id)->flags & HOST_SET_SAFE_KEEP) &&
+                       strcmp(now, usual) != 0);
+        if (hs->saved[id]) st->source = HOST_UI_SRC_PREFS;
+    }
+}
+
+int host_ui_safe_mode_done(const HostUi *ui)
+{
+    return ui && ui->safe_mode_done;
 }
 
 int host_ui_restart_needed(const HostUi *ui)
@@ -234,6 +263,21 @@ static void ui_locked_message(HostUi *ui, HostUiSettingId id)
     }
 }
 
+/* 1, with a message, if this row cannot be changed now. */
+static int ui_refuse_change(HostUi *ui, HostUiSettingId id)
+{
+    const HostSetting *s = host_setting((int)id);
+    if (host_ui_setting_locked(ui, id)) {
+        ui_locked_message(ui, id);
+        return 1;
+    }
+    if (!ui->safe_mode || !s->restart_required) return 0;
+    ui_status(ui, 1, host_text("settings.status.safe_locked",
+                               "%s cannot change in safe mode"), ui_label(s));
+    ui_log(ui, "[UI] locked id=%s source=safe-mode", s->key);
+    return 1;
+}
+
 static int ui_apply_live(HostUi *ui, HostUiSettingId id,
                          const HostUiSettingState *st, char *err, size_t errsz)
 {
@@ -270,6 +314,22 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
         ui_log(ui, "[UI] error id=%s value=%s: %s", desc->key, persist, err);
         return -1;
     }
+    if (ui->safe_mode) {
+        if (ui_apply_live(ui, id, cand, err, sizeof err) != 0) {
+            ui_status(ui, 1, "%s: %s", ui_label(desc), err);
+            return -1;
+        }
+        HostUiSource source = ui->s[id].source;
+        ui->s[id] = *cand;
+        ui->s[id].source = source;
+        ui->s[id].session = 1;
+        if (changed) *changed = 1;
+        ui_status(ui, 0, host_text("settings.status.session",
+                                   "%s = %s for this session (safe mode)"),
+                  desc->key, persist);
+        ui_log(ui, "[UI] set %s=%s source=session mode=live", desc->key, persist);
+        return 0;
+    }
     if (!ui->host.prefs_path || !*ui->host.prefs_path) {
         ui_status(ui, 1, host_text("settings.status.no_prefs",
                                    "%s: no host prefs file configured"),
@@ -296,6 +356,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     ui->s[id] = *cand;
     ui->s[id].source = clear_optional ? HOST_UI_SRC_DEFAULT : HOST_UI_SRC_PREFS;
     ui->s[id].pending_restart = desc->restart_required ? 1 : 0;
+    ui->s[id].session = 0;
     if (changed) *changed = 1;
     if (clear_optional) {
         ui_status(ui, 0, host_text("settings.status.cleared",
@@ -326,10 +387,7 @@ static int ui_adjust(HostUi *ui, int row, int delta)
     HostUiSettingId id = (HostUiSettingId)row;
     const HostSetting *desc = host_setting((int)id);
     if (!desc) return 0;
-    if (host_ui_setting_locked(ui, id)) {
-        ui_locked_message(ui, id);
-        return HOST_UI_EVENT_HANDLED;
-    }
+    if (ui_refuse_change(ui, id)) return HOST_UI_EVENT_HANDLED;
     HostUiSettingState cand = ui->s[id];
     int changed_val = 0;
     switch (desc->type) {
@@ -464,7 +522,8 @@ static void ui_reset_count(const HostUi *ui, int tab, int *resettable,
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         if (tab >= 0 && (int)host_setting(id)->tab != tab) continue;
         if (host_ui_setting_locked(ui, (HostUiSettingId)id)) ++*locked;
-        else if (ui->s[id].source != HOST_UI_SRC_DEFAULT) ++*resettable;
+        else if (ui->s[id].source != HOST_UI_SRC_DEFAULT || ui->s[id].session)
+            ++*resettable;
     }
 }
 
@@ -479,7 +538,9 @@ static void ui_open_confirm(HostUi *ui, int row)
     if (row != HOST_UI_ROW_RESTART) {
         int n, locked, tab = ui_reset_tab(ui);
         ui_reset_count(ui, tab, &n, &locked);
-        if (!n) {
+        /* Safe mode always asks: the file may have lines no row stands for,
+         * and saving a reset is the way out. */
+        if (!n && !ui->safe_mode) {
             if (locked)
                 ui_status(ui, 1, host_text("settings.status.reset_locked",
                           "Nothing to reset; %d fixed by CLI/env this session"),
@@ -500,7 +561,8 @@ static void ui_open_confirm(HostUi *ui, int row)
                                             "[UI] reset_confirm");
 }
 
-/* Drop the saved value and go back to the default.  Returns 0 on success. */
+/* Drop the saved value and go back to the default.  Returns 0 on success, -1 if
+ * the saved value is still there, or -2 if only the live change failed. */
 static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
                             size_t errsz)
 {
@@ -512,16 +574,19 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
     ui_persist_text((int)id, &def, now, sizeof now);
     int differs = strcmp(was, now) != 0;
     err[0] = '\0';
-    if (!ui->host.prefs_path || !*ui->host.prefs_path) {
+    /* With no prefs file (SIMEARTH_PREFS=""), nothing is saved that could come
+     * back, so a reset in safe mode has only the live part to do. */
+    int no_file = !ui->host.prefs_path || !*ui->host.prefs_path;
+    if (no_file && !ui->safe_mode) {
         snprintf(err, errsz, "no host prefs file configured");
         return -1;
     }
     if ((s->validate && s->validate(NULL, err, errsz) != 0) ||
-        host_prefs_remove_key(ui->host.prefs_path, s->key, err, errsz) != 0)
+        (!no_file && host_prefs_remove_key(ui->host.prefs_path, s->key, err, errsz) != 0))
         return -1;
     if (differs && !s->restart_required &&
         ui_apply_live(ui, id, &def, err, errsz) != 0)
-        return -1;
+        return -2;
     def.pending_restart = s->restart_required &&
                           (differs || ui->s[id].pending_restart);
     ui->s[id] = def;
@@ -530,9 +595,70 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
     return 0;
 }
 
+/* Go back to the defaults without saving.  A default that needs a restart cannot
+ * be used that way, so those rows stay as they are. */
+static int ui_reset_session(HostUi *ui)
+{
+    int tab = ui_reset_tab(ui), changed = 0, waiting = 0, failed = 0;
+    char err[256], first_err[400];
+    ui->mode = HOST_UI_MODE_LIST;
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = host_setting(id);
+        HostUiSettingState def, *st = &ui->s[id];
+        char was[1024], now[1024];
+        if ((tab >= 0 && (int)s->tab != tab) ||
+            host_ui_setting_locked(ui, (HostUiSettingId)id))
+            continue;
+        ui_default_state(id, &def);
+        ui_persist_text(id, st, was, sizeof was);
+        ui_persist_text(id, &def, now, sizeof now);
+        if (s->restart_required) {
+            waiting += st->source == HOST_UI_SRC_PREFS && !st->session &&
+                       strcmp(was, now) != 0;
+            continue;
+        }
+        if (strcmp(was, now) == 0) continue;
+        if (ui_apply_live(ui, (HostUiSettingId)id, &def, err, sizeof err) != 0) {
+            if (!failed++)
+                snprintf(first_err, sizeof first_err, "%s: %s", ui_label(s), err);
+            continue;
+        }
+        def.source = st->source;
+        def.session = st->source == HOST_UI_SRC_PREFS;
+        *st = def;
+        changed++;
+        ui_log(ui, "[UI] reset id=%s value=%s mode=session", s->key, now);
+    }
+    ui_log(ui, "[UI] reset_session scope=%s changed=%d waiting=%d failed=%d",
+           tab < 0 ? "all" : host_tab_name(tab), changed, waiting, failed);
+    if (failed) {
+        ui_status(ui, 1, "%s", first_err);
+    } else {
+        char kept[64];
+        kept[0] = '\0';
+        if (waiting)
+            snprintf(kept, sizeof kept, host_text("settings.status.reset_waiting",
+                     "; %d need Save reset"), waiting);
+        ui_status(ui, 0, host_text("settings.status.reset_session",
+                                   "Reset %d for this session, not saved%s"),
+                  changed, kept);
+    }
+    return HOST_UI_EVENT_HANDLED | (changed ? HOST_UI_EVENT_CHANGED : 0);
+}
+
+/* Does the prefs file still hold values that safe mode was ignoring? */
+static int ui_saved_elsewhere(const HostUi *ui)
+{
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        if (ui->s[id].source == HOST_UI_SRC_PREFS &&
+            !(host_setting(id)->flags & HOST_SET_SAFE_KEEP)) return 1;
+    return 0;
+}
+
 static int ui_confirm_reset(HostUi *ui)
 {
     int tab = ui_reset_tab(ui), changed = 0, locked = 0, failed = 0, restart = 0;
+    int unsaved = 0;
     char err[256], first_err[256];
     const char *failed_label = "";
     first_err[0] = '\0';
@@ -544,24 +670,46 @@ static int ui_confirm_reset(HostUi *ui)
             locked++;
             ui_log(ui, "[UI] locked id=%s source=%s", s->key,
                    host_ui_source_name(ui->s[id].source));
-        } else if (ui->s[id].source != HOST_UI_SRC_DEFAULT) {
-            if (ui_reset_setting(ui, (HostUiSettingId)id, err, sizeof err) == 0) {
+        } else if (ui->s[id].source != HOST_UI_SRC_DEFAULT || ui->s[id].session) {
+            int rc = ui_reset_setting(ui, (HostUiSettingId)id, err, sizeof err);
+            if (rc == 0) {
                 changed++;
                 restart |= ui->s[id].pending_restart;
                 continue;
             }
             ui_log(ui, "[UI] error id=%s reset: %s", s->key, err);
-            if (!failed++) {
+            /* A game file may be kept on purpose, and safe mode runs with it. */
+            int kept = rc == -1 && !(s->flags & HOST_SET_SAFE_KEEP);
+            if (!failed++ || (kept && !unsaved)) {
                 failed_label = ui_label(s);
                 snprintf(first_err, sizeof first_err, "%s", err);
             }
+            unsaved += kept;
         }
     }
     ui_log(ui, "[UI] reset scope=%s changed=%d locked=%d failed=%d",
            tab < 0 ? "all" : host_tab_name(tab), changed, locked, failed);
-    if (failed) {
+    int repaired = 0;
+    if (ui->safe_mode) {
+        /* What is left must not stop the normal start that comes next. */
+        repaired = host_prefs_repair(ui->host.prefs_path, err, sizeof err);
+        ui->safe_mode_done = repaired >= 0 && !unsaved;
+        if (repaired < 0) ui_log(ui, "[UI] error repair: %s", err);
+        else if (unsaved) ui_log(ui, "[UI] safe_mode_kept unsaved=%d", unsaved);
+        else ui_log(ui, "[UI] safe_mode_done repaired=%d", repaired);
+    }
+    if (repaired < 0) {
+        ui_status(ui, 1, "%s", err);
+    } else if (failed) {
         ui_status(ui, 1, host_text("settings.status.reset_failed",
                                    "%s kept: %s"), failed_label, first_err);
+    } else if (ui->safe_mode && ui_saved_elsewhere(ui)) {
+        /* A bad value on another tab would come back. */
+        ui_status(ui, 0, "%s", host_text("settings.status.reset_safe_tab",
+                  "Tab reset; Restart game leaves safe mode.  Still bad?  Reset all."));
+    } else if (ui->safe_mode) {
+        ui_status(ui, 0, "%s", host_text("settings.status.reset_safe",
+                  "Reset saved.  Restart game now leaves safe mode."));
     } else {
         char kept[64];
         kept[0] = '\0';
@@ -587,8 +735,15 @@ static int ui_confirm_restart(HostUi *ui)
 
 static int ui_accept_confirm(HostUi *ui)
 {
-    return ui->confirm_row == HOST_UI_ROW_RESTART ? ui_confirm_restart(ui)
-                                                  : ui_confirm_reset(ui);
+    if (ui->confirm_row == HOST_UI_ROW_RESTART) return ui_confirm_restart(ui);
+    return ui->confirm_choice == HOST_UI_CONFIRM_SESSION ? ui_reset_session(ui)
+                                                         : ui_confirm_reset(ui);
+}
+
+/* Resetting can be saved or not; restarting has nothing to choose. */
+static int ui_confirm_buttons(const HostUi *ui)
+{
+    return ui->confirm_row == HOST_UI_ROW_RESTART ? 2 : 3;
 }
 
 static int ui_cancel_confirm(HostUi *ui)
@@ -644,17 +799,18 @@ static int ui_activate_selected(HostUi *ui)
         ui_open_confirm(ui, ui->selected);
         return HOST_UI_EVENT_HANDLED;
     }
+    if (ui->selected == HOST_UI_ROW_SHORTCUTS)
+        return host_pages_open(&ui->pages, HOST_UI_PAGE_SHORTCUTS);
     if (ui->selected == HOST_UI_ROW_CLOSE)
         return ui_close_overlay(ui);
+    if (ui->selected == HOST_UI_ROW_DASHBOARD)
+        return host_pages_open(&ui->pages, HOST_PAGE_DASHBOARD);
     if (ui->selected < 0 || ui->selected >= HOST_UI_SET_COUNT)
         return HOST_UI_EVENT_HANDLED;
     HostUiSettingId id = (HostUiSettingId)ui->selected;
     const HostSetting *desc = host_setting((int)id);
     if (!desc) return HOST_UI_EVENT_HANDLED;
-    if (host_ui_setting_locked(ui, id)) {
-        ui_locked_message(ui, id);
-        return HOST_UI_EVENT_HANDLED;
-    }
+    if (ui_refuse_change(ui, id)) return HOST_UI_EVENT_HANDLED;
     if (desc->type == HOST_TYPE_LIST || desc->type == HOST_TYPE_PATH) {
         ui_start_edit(ui, ui->selected);
         return HOST_UI_EVENT_HANDLED;
@@ -715,7 +871,7 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
     int max_h = v.h - 2 * margin;
     if (max_h < 60) max_h = 60;
 
-    int max_rows = ui_max_rows();
+    int max_rows = ui_max_rows(ui);
     int room = max_h - top - tab_h - tab_gap - FOOT - PAD;
     int help_h = compact ? 6 * 9 + 6 : 4 * 16 + 8;
     if (room - help_h < (max_rows < MIN_ROWS ? max_rows : MIN_ROWS) * ROW_H_MIN)
@@ -723,7 +879,7 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
     int rows_h = max_rows * ROW_H;
     if (rows_h > room - help_h) rows_h = room - help_h;
     /* Only a tab with many rows gets lower ones. */
-    int n = ui_tab_rows(ui->tab, rows_here);
+    int n = ui_tab_rows(ui, ui->tab, rows_here);
     int row_h = rows_h / n;
     if (row_h > ROW_H) row_h = ROW_H;
     if (row_h < ROW_H_MIN) row_h = ROW_H_MIN;   /* the list scrolls instead */
@@ -772,11 +928,12 @@ struct UiModalLayout {
     HwRect title;
     HwRect line1, line2, hint;
     HwRect input;
-    HwRect buttons[2];
+    HwRect buttons[3];
     HwFont font;
 };
 
-static void ui_layout_modal(HwView v, int mode, struct UiModalLayout *ml)
+static void ui_layout_modal(HwView v, int mode, int buttons,
+                            struct UiModalLayout *ml)
 {
     int confirm = mode == HOST_UI_MODE_CONFIRM;
     int compact = ui_compact(v);
@@ -794,15 +951,17 @@ static void ui_layout_modal(HwView v, int mode, struct UiModalLayout *ml)
     ml->panel = p;
     HwRect title = { p.x + 10, p.y + 9, p.w - 20, (int)ml->font };
     ml->title = title;
-    int bw = (pw - 36) / 2;
+    int bw = (pw - 12 * (buttons + 1)) / buttons;
     if (bw > 120) bw = 120;
-    if (bw < 32) bw = 32;
+    if (bw < 32) bw = buttons > 2 ? (pw - 16) / buttons : 32;
     int bh = 18;
     int by = p.y + p.h - bh - 10;
-    HwRect left = { p.x + 12, by, bw, bh };
-    HwRect right = { p.x + p.w - 12 - bw, by, bw, bh };
-    ml->buttons[0] = left;
-    ml->buttons[1] = right;
+    int side = p.w - 24 >= buttons * bw ? 12 : 4;
+    for (int i = 0; i < buttons; i++) {
+        HwRect b = { p.x + side + (p.w - 2 * side - bw) * i / (buttons - 1), by,
+                     bw, bh };
+        ml->buttons[i] = b;
+    }
     int hint_y;
     if (confirm) {
         HwRect l1 = { p.x + 12, p.y + 32, p.w - 24, (int)ml->font };
@@ -864,10 +1023,12 @@ int host_ui_tab_rect(const HostUi *ui, int tab, HostUiRect *out)
 static int ui_modal_button(const HostUi *ui, int mode, int which,
                            HostUiRect *out)
 {
-    if (!ui || !ui->initialized || !out || which < 0 || which > 1) return 0;
+    if (!ui || !ui->initialized || !out) return 0;
+    int buttons = mode == HOST_UI_MODE_CONFIRM ? ui_confirm_buttons(ui) : 2;
+    if (which < 0 || which >= buttons) return 0;
     HwView v = host_pages_view(&ui->pages);
     struct UiModalLayout ml;
-    ui_layout_modal(v, mode, &ml);
+    ui_layout_modal(v, mode, buttons, &ml);
     *out = ml.buttons[which];
     ui_to_client(v, out);
     return 1;
@@ -891,7 +1052,7 @@ static int ui_list_key(HostUi *ui, HostUiKey key, HwView view)
 {
     struct UiListLayout lo;
     int rows[HOST_UI_ROW_COUNT];
-    int n = ui_tab_rows(ui->tab, rows);
+    int n = ui_tab_rows(ui, ui->tab, rows);
     int strip = ui->selected == HOST_UI_ROW_TABS;
     ui_layout_list(ui, view, &ui->list, &lo);
     ui->hover_row = -1;                 /* describe the selected row again */
@@ -951,15 +1112,18 @@ static int ui_page_key(void *user, HostUiKey key, unsigned mods, HwView view)
     if (ui->mode == HOST_UI_MODE_CONFIRM) {
         switch (key) {
             case HOST_UI_KEY_LEFT:
+            case HOST_UI_KEY_BACKTAB:
+                ui->confirm_choice = hw_tabs_step(ui->confirm_choice,
+                                                  ui_confirm_buttons(ui), -1);
+                return HOST_UI_EVENT_HANDLED;
             case HOST_UI_KEY_RIGHT:
             case HOST_UI_KEY_TAB:
-            case HOST_UI_KEY_BACKTAB:
-                ui->confirm_choice = ui->confirm_choice == HOST_UI_CONFIRM_ACCEPT ?
-                    HOST_UI_CONFIRM_CANCEL : HOST_UI_CONFIRM_ACCEPT;
+                ui->confirm_choice = hw_tabs_step(ui->confirm_choice,
+                                                  ui_confirm_buttons(ui), 1);
                 return HOST_UI_EVENT_HANDLED;
             case HOST_UI_KEY_ENTER:
             case HOST_UI_KEY_SPACE:
-                if (ui->confirm_choice == HOST_UI_CONFIRM_ACCEPT)
+                if (ui->confirm_choice != HOST_UI_CONFIRM_CANCEL)
                     return ui_accept_confirm(ui);
                 return ui_cancel_confirm(ui);
             case HOST_UI_KEY_ESCAPE:
@@ -985,16 +1149,16 @@ static int ui_page_char(void *user, uint32_t cp)
 static int ui_modal_mouse(HostUi *ui, const HwMouse *m, HwView view)
 {
     struct UiModalLayout ml;
-    HwItem store[2];
+    HwItem store[3];
     HwItems items;
-    ui_layout_modal(view, ui->mode, &ml);
+    int buttons = ui->mode == HOST_UI_MODE_CONFIRM ? ui_confirm_buttons(ui) : 2;
+    ui_layout_modal(view, ui->mode, buttons, &ml);
     if (ui->mode == HOST_UI_MODE_EDIT && hw_field_mouse(&ui->field, ml.input, m)) {
         ui->hover_button = -1;
         return HOST_UI_EVENT_HANDLED;
     }
-    hw_items_init(&items, store, 2);
-    hw_items_add(&items, 0, ml.buttons[0], 0);
-    hw_items_add(&items, 1, ml.buttons[1], 0);
+    hw_items_init(&items, store, 3);
+    for (int i = 0; i < buttons; i++) hw_items_add(&items, i, ml.buttons[i], 0);
     int hit = hw_items_hit(&items, m->x, m->y);
     ui->hover_button = hit;
     if (m->type != HW_MOUSE_DOWN || m->button != 0 || hit < 0)
@@ -1004,8 +1168,8 @@ static int ui_modal_mouse(HostUi *ui, const HwMouse *m, HwView view)
         ui_cancel_edit(ui);
         return HOST_UI_EVENT_HANDLED;
     }
-    if (hit == HOST_UI_CONFIRM_ACCEPT) {
-        ui->confirm_choice = HOST_UI_CONFIRM_ACCEPT;
+    if (hit != HOST_UI_CONFIRM_CANCEL) {
+        ui->confirm_choice = hit;
         return ui_accept_confirm(ui);
     }
     return ui_cancel_confirm(ui);
@@ -1025,7 +1189,7 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
                     m->x, m->y) : -1;
     int scrolled = hw_list_mouse(&ui->list, m);
     int pos = hw_list_hit(&ui->list, m->x, m->y);
-    ui_tab_rows(ui->tab, rows);
+    ui_tab_rows(ui, ui->tab, rows);
     int row = pos < 0 ? -1 : rows[pos];
     ui->hover_row = row;
     if (scrolled || m->type != HW_MOUSE_DOWN || m->button != 0)
@@ -1039,10 +1203,7 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
     if (row >= HOST_UI_SET_COUNT) return ui_activate_selected(ui);
     const HostSetting *desc = host_setting(row);
     if (!desc) return HOST_UI_EVENT_HANDLED;
-    if (host_ui_setting_locked(ui, (HostUiSettingId)row)) {
-        ui_locked_message(ui, (HostUiSettingId)row);
-        return HOST_UI_EVENT_HANDLED;
-    }
+    if (ui_refuse_change(ui, (HostUiSettingId)row)) return HOST_UI_EVENT_HANDLED;
     if (desc->type == HOST_TYPE_LIST || desc->type == HOST_TYPE_PATH) {
         ui_start_edit(ui, row);
         return HOST_UI_EVENT_HANDLED;
@@ -1056,21 +1217,41 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
 
 /* ---- settings page: rendering ------------------------------------------- */
 
-/* English texts of the action rows, indexed from HOST_UI_ROW_RESET_TAB. */
+/* English texts of the action rows. */
+#define ACTION(row) [HOST_UI_ROW_##row - HOST_UI_SET_COUNT]
 static const struct { const char *key, *label, *note, *help; } g_actions[] = {
-    { "reset_tab", "Reset this tab", "",
-      "Go back to the defaults for every setting on this tab.  Settings fixed "
-      "by the command line or environment stay as they are." },
-    { "reset_all", "Reset all settings", "",
-      "Go back to the defaults on every tab.  Settings fixed by the command "
-      "line or environment stay as they are." },
-    { "restart", "Restart game...", "discard unsaved progress",
+    ACTION(DASHBOARD) = { "dashboard", "Planet dashboard", "charts and export",
+      "Chart the planet's recorded history and save it as CSV or PNG.  It only "
+      "reads the game." },
+    ACTION(RESET_TAB) = { "reset_tab", "Reset this tab", "",
+      "Go back to the defaults for this tab, saved or for this session only.  "
+      "Settings fixed by the command line or environment stay as they are." },
+    ACTION(RESET_ALL) = { "reset_all", "Reset all settings", "",
+      "Go back to the defaults on every tab, saved or for this session only.  "
+      "Settings fixed by the command line or environment stay as they are.  "
+      "Keyboard shortcuts have their own reset." },
+    ACTION(RESTART) = { "restart", "Restart game...", "discard unsaved progress",
       "Close the game and start it again with the saved settings.  Unsaved "
       "progress is lost." },
-    { "close", "Close overlay", "F9 / Esc", "Go back to the game." },
-    { "test_tone", "Play test tone", "",
+    /* The note is ui_close_keys(). */
+    ACTION(CLOSE) = { "close", "Close overlay", "", "Go back to the game." },
+    ACTION(TEST_TONE) = { "test_tone", "Play test tone", "",
       "Plays one short tone, so you can check volume, balance and speakers." },
+    ACTION(SHORTCUTS) = { "shortcuts", "Keyboard shortcuts...", "",
+      "Change the keys for fullscreen, screenshots and other Lovelock functions.  "
+      "They have their own reset." },
 };
+#undef ACTION
+
+/* "F9 / Esc", with the key that is in use now. */
+static const char *ui_close_keys(const HostUi *ui, const char *sep, char *buf,
+                                 size_t bufsz)
+{
+    char key[64] = "F9";
+    if (ui->host.close_key) ui->host.close_key(ui->host.user, key, sizeof key);
+    snprintf(buf, bufsz, "%s%sEsc", key, *key ? sep : "");
+    return buf;
+}
 
 static const char *ui_action_text(int row, const char *part)
 {
@@ -1093,6 +1274,8 @@ static void ui_build_label(const HostUi *ui, int row, char *out, size_t outsz)
         tag = host_text("settings.tag.cli", " [CLI]");
     else if (ui->s[row].source == HOST_UI_SRC_ENV)
         tag = host_text("settings.tag.env", " [ENV]");
+    else if (ui->s[row].session)
+        tag = host_text("settings.tag.session", " [session]");
     else if (ui->s[row].pending_restart)
         tag = host_text("settings.tag.restart", " [restart]");
     else if (ui->s[row].source == HOST_UI_SRC_PREFS)
@@ -1141,10 +1324,14 @@ static void ui_build_help(const HostUi *ui, int row, char *out, size_t outsz)
     ui_default_state(row, &def);
     ui_value_text(row, &def, def_text, sizeof def_text);
     snprintf(out, outsz, "%s\n%s  %s%s.  %s", help,
+             ui->s[row].session ?
+             host_text("settings.source.session", "This session only.") :
              ui->s[row].source == HOST_UI_SRC_PREFS ?
              host_text("settings.source.prefs", "From your settings file.") :
              host_text("settings.source.default", "Using the default."),
              host_text("settings.default_is", "Default: "), def_text,
+             ui->safe_mode && s->restart_required ?
+             host_text("settings.when.safe", "Fixed in safe mode.") :
              !s->restart_required ?
              host_text("settings.when.live", "Changes apply at once.") :
              ui->s[row].pending_restart ?
@@ -1225,11 +1412,14 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
 {
     struct UiListLayout lo;
     int rows[HOST_UI_ROW_COUNT];
-    int n = ui_tab_rows(ui->tab, rows);
+    int n = ui_tab_rows(ui, ui->tab, rows);
     ui_layout_list(ui, c->view, &ui->list, &lo);
     hw_panel(c, lo.panel);
     int title_cols = lo.title.w / HW_FONT_W;
     int used = hw_text(c, lo.title.x, lo.title.y, lo.font,
+                       ui->safe_mode ?
+                       host_text("settings.title.safe",
+                                 "Lovelock Settings (safe mode)") :
                        host_text("settings.title", "Lovelock Settings"),
                        title_cols, hw_color(c, HW_COL_TITLE));
     if (host_ui_restart_needed(ui)) {
@@ -1270,7 +1460,9 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         if (!hw_list_row(&ui->list, i, &r)) continue;
         int sel = row == ui->selected;
         int action = row >= HOST_UI_SET_COUNT;
-        int locked = !action && host_ui_setting_locked(ui, (HostUiSettingId)row);
+        int locked = !action &&
+            (host_ui_setting_locked(ui, (HostUiSettingId)row) ||
+             (ui->safe_mode && host_setting(row)->restart_required));
         hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) |
                                (row == ui->hover_row ? HW_HOVERED : 0));
         HwColor lc = HW_COL_TEXT, vc = HW_COL_TEXT_VALUE;
@@ -1287,7 +1479,9 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         int ty = r.y + (r.h - (int)font) / 2;
         hw_text(c, r.x + 4, ty, font, labels[i], label_cols, hw_color(c, lc));
         char val[1024];
-        if (action)
+        if (row == HOST_UI_ROW_CLOSE)
+            ui_close_keys(ui, " / ", val, sizeof val);
+        else if (action)
             snprintf(val, sizeof val, "%s", ui_action_text(row, ".note"));
         else
             host_ui_setting_value_text(ui, (HostUiSettingId)row, val, sizeof val);
@@ -1320,9 +1514,12 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         hw_clip_pop(c);
     }
 
-    const char *foot = ui->status[0] ? ui->status :
-        host_text("settings.hint", "Tab next tab  Up/Down select  "
-                                   "Left/Right change  F9/Esc close");
+    char hint[160], keys[80];
+    snprintf(hint, sizeof hint,
+             host_text("settings.hint", "Tab next tab  Up/Down select  "
+                                        "Left/Right change  %s close"),
+             ui_close_keys(ui, "/", keys, sizeof keys));
+    const char *foot = ui->status[0] ? ui->status : hint;
     hw_text(c, lo.footer.x, lo.footer.y, lo.font, foot,
             lo.footer.w / HW_FONT_W,
             hw_color(c, !ui->status[0] ? HW_COL_TEXT_MUTED :
@@ -1333,9 +1530,10 @@ static void ui_render_modal(HostUi *ui, HwCtx *c)
 {
     struct UiModalLayout ml;
     int confirm = ui->mode == HOST_UI_MODE_CONFIRM;
-    ui_layout_modal(c->view, ui->mode, &ml);
+    int buttons = confirm ? ui_confirm_buttons(ui) : 2;
+    ui_layout_modal(c->view, ui->mode, buttons, &ml);
     hw_panel(c, ml.panel);
-    const char *names[2];
+    const char *names[3];
     const char *hint;
     HwColor hint_col = HW_COL_TEXT_MUTED;
     char title[128];
@@ -1348,9 +1546,14 @@ static void ui_render_modal(HostUi *ui, HwCtx *c)
                      host_text("settings.confirm.title", "Restart game?"));
             warn = host_text("settings.confirm.warning",
                              "Unsaved progress will be lost.");
-            ask = host_text("settings.confirm.question",
-                            "Restart with saved settings?");
+            ask = ui->safe_mode && !ui->safe_mode_done ?
+                host_text("settings.confirm.question_safe",
+                          "Restart in safe mode again?") :
+                host_text("settings.confirm.question",
+                          "Restart with saved settings?");
             names[1] = host_text("settings.confirm.restart", "Restart");
+            hint = host_text("settings.confirm.hint",
+                             "Left/Right choose  Enter confirm  Esc cancel");
         } else {
             int n, locked, tab = ui_reset_tab(ui);
             ui_reset_count(ui, tab, &n, &locked);
@@ -1363,21 +1566,23 @@ static void ui_render_modal(HostUi *ui, HwCtx *c)
                          host_text("settings.confirm.reset_tab",
                                    "Reset %s settings?"), ui_tab_label(tab));
             warn = host_text("settings.confirm.reset_warning",
-                             "Saved values are removed for good.");
+                             "Saving removes old values for good.");
             snprintf(kept, sizeof kept, locked ?
                      host_text("settings.confirm.reset_kept",
                                "To reset: %d.  Fixed by CLI/env, kept: %d.") :
                      host_text("settings.confirm.reset_count", "To reset: %d."),
                      n, locked);
             ask = kept;
-            names[1] = host_text("settings.confirm.reset", "Reset");
+            names[1] = host_text("settings.confirm.reset_save", "Save reset");
+            names[2] = host_text("settings.confirm.reset_session", "Don't save");
+            hint = host_text("settings.confirm.reset_hint",
+                             "Don't save: only until the game closes.\n"
+                             "Left/Right choose  Enter confirm  Esc cancel");
         }
         hw_text(c, ml.line1.x, ml.line1.y, ml.font, warn,
                 ml.line1.w / HW_FONT_W, hw_color(c, HW_COL_TEXT_WARN));
         hw_text(c, ml.line2.x, ml.line2.y, ml.font, ask,
                 ml.line2.w / HW_FONT_W, hw_color(c, HW_COL_TEXT));
-        hint = host_text("settings.confirm.hint",
-                         "Left/Right choose  Enter confirm  Esc cancel");
         names[0] = host_text("settings.confirm.cancel", "Cancel");
     } else {
         const HostSetting *desc = host_setting(ui->edit_setting);
@@ -1400,7 +1605,7 @@ static void ui_render_modal(HostUi *ui, HwCtx *c)
     hw_text(c, ml.title.x, ml.title.y, ml.font, title, cols,
             hw_color(c, HW_COL_TITLE));
     hw_text_box(c, ml.hint, ml.font, hint, 1, hw_color(c, hint_col));
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < buttons; i++)
         hw_button(c, ml.buttons[i], names[i],
                   (confirm && i == ui->confirm_choice ? HW_FOCUSED : 0) |
                   (i == ui->hover_button ? HW_HOVERED : 0));

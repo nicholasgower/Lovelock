@@ -151,7 +151,7 @@ class Suite:
               "--display-filter nearest|sharp|crt",
               "--display-aspect square|4:3|stretch",
               "--display-scaling auto|integer|fit",
-              "--screenshot-format png|bmp"], False),
+              "--screenshot-format png|bmp", "--no-mouse-wheel"], False),
             ("help_short", ["-h"], ["Usage: Lovelock"], False),
             ("version", ["--version"], ["Lovelock 0.6.0"], False),
             ("version_short", ["-V"], ["Lovelock 0.6.0"], False),
@@ -262,6 +262,7 @@ class Suite:
                            "save_backups = on", "enhance = guest-trace",
                            "display_filter = nearest", "display_aspect = square",
                            "display_scaling = auto", "screenshot_format = png",
+                           "mouse_wheel = on",
                            "game_dir =", "keymap ="):
                 if needle not in body:
                     fails.append(f"generated prefs missing {needle!r}")
@@ -658,6 +659,27 @@ class Suite:
             if f"[HOST] {want}" not in r["text"]:
                 fails.append(f"missing {want}")
         self.check("display_precedence", fails)
+
+        # mouse_wheel: CLI > SIMEARTH_MOUSE_WHEEL > prefs > on.  Only "off" is
+        # traced; host_ui_test.py checks the effect in the game.
+        var = "SIMEARTH_MOUSE_WHEEL"
+        fails = []
+        for name, args, prefs, env_value, off in (
+                ("default", [], None, None, None),
+                ("prefs", [], "mouse_wheel = off\n", None, "prefs"),
+                ("env", [], "mouse_wheel = on\n", "0", "env"),
+                ("env_on", [], "mouse_wheel = off\n", "1", None),
+                ("cli", ["--no-mouse-wheel"], "mouse_wheel = on\n", "1", "cli"),
+                ("cli_on", ["--mouse-wheel"], "mouse_wheel = off\n", "0", None)):
+            r = self.boot("wheel_" + name, gargs + args, prefs_body=prefs,
+                          env_extra=None if env_value is None else {var: env_value})
+            got = re.findall(r"\[HOST\] mouse_wheel=off source=(\w+)", r["text"])
+            if r["host"] is None or got != ([off] if off else []):
+                fails.append(f"{name}: got {got}, expected off from {off}")
+        r = self.boot("wheel_env_bad", gargs, env_extra={var: "maybe"})
+        if r["rc"] != 2 or var not in r["text"] or not self.no_boot(r["text"]):
+            fails.append(f"invalid {var} not rejected before boot (rc={r['rc']})")
+        self.check("mouse_wheel_precedence", fails)
 
         # SIMEARTH_PREFS env path is loaded; explicit --prefs overrides it.
         d = self.new_dir("prefs_env_override")

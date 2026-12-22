@@ -279,7 +279,9 @@ Headless clean exits write `work/exit.bmp`.
   toggles borderless/desktop fullscreen; **F12** saves the
   guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
   the last screenshot to the clipboard (Windows) and **Shift+F12** shows it in
-  its folder.  `--screenshot-format bmp` keeps BMP files.
+  its folder.  `--screenshot-format bmp` keeps BMP files.  Change any of them, or
+  save sets of them as profiles, under F9 -> Input -> Keyboard shortcuts.
+  Ctrl+Shift+F9 always opens the settings.
   The guest hotkey table uses F1/arrows/space/letters (not F11/F12), and the
   game's own File -> Snapshot PCX menu is unchanged.
 - **Extra speeds:** the Speed menu lists options fastest-first and adds two
@@ -314,6 +316,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MOUSE_QUEUE` | optional `1` to queue scripted `SIMEARTH_MOUSE_SCRIPT` state edges like real input (rapid-click tests) |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
 | `SIMEARTH_KEYMAP` | optional host real-key remap file `host = guest_AX` (overridden by `--keymap`; prefs `keymap` fallback; not applied to scripted keys) |
+| `SIMEARTH_MOUSE_WHEEL` | mouse wheel in game windows, on by default (`0` turns it off; CLI `--mouse-wheel`/`--no-mouse-wheel` overrides it, prefs `mouse_wheel` is the fallback) |
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
@@ -324,6 +327,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `Lovelock/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`, or `none`); CLI `--enhance` overrides it |
+| `SIMEARTH_MAP_INSPECTOR` | `pointer` or `pinned` shows the map cell under the pointer (default `off`; [docs/MAP_INSPECTOR.md](docs/MAP_INSPECTOR.md)); CLI `--map-inspector` overrides it |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
@@ -333,7 +337,9 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand) |
 
 Host prefs format, precedence, window scaling/fullscreen and focus-loss details
-are in [docs/QOL.md](docs/QOL.md).  The CLI/prefs layer only parses, validates
+are in [docs/QOL.md](docs/QOL.md).  If a setting keeps the game from starting,
+run it with `--safe-mode`
+([recovery steps](docs/QOL.md#safe-mode-and-recovery)).  The CLI/prefs layer only parses, validates
 and forwards the SIMEARTH_* preferences before guest/audio/runtime init;
 audio volume/mute/sound selection and save-backup behavior live in the
 audio/file layers.
@@ -348,6 +354,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
 py -3.14 tools\settings_golden_test.py              # option help/messages/precedence vs recorded baseline (headless)
+py -3.14 tools\safe_mode_test.py                    # --safe-mode with broken prefs, saved and unsaved resets (headless)
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
 py -3.14 tools\screenshot_test.py                   # F12 PNG/BMP files, names, clipboard fallback (headless)
 py -3.14 tools\host_title_test.py --exe build\Lovelock.exe # window title + icon (headless)
