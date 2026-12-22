@@ -141,7 +141,7 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     [HOST_UI_SET_ENHANCE] = {
         .key = "enhance", .label = "Enhancements",
         .help = "Optional features by name, separated by commas: guest-trace, "
-                "mute-focus, menu-es.  None turns them all off.",
+                "mute-focus, menu-es, reference-audio.  None turns them all off.",
         .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_LIST,
         .restart_required = 1, .def = "", .max_text = 256, .empty_text = "none",
         .flags = HOST_SET_ENV_EMPTY, .env = "SIMEARTH_ENHANCE",
@@ -150,8 +150,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .section = HOST_HELP_ENHANCE,
         .usage =
         "  --enhance LIST          comma-separated features: guest-trace,\n"
-        "                          mute-focus, menu-es (or none; env\n"
-        "                          SIMEARTH_ENHANCE)\n"
+        "                          mute-focus, menu-es, reference-audio\n"
+        "                          (or none; env SIMEARTH_ENHANCE)\n"
         "  --no-enhance            disable enhancements (overrides env/prefs)\n",
         .prefs_line =
         "# enhance = guest-trace  # comma-separated features (docs/ENHANCEMENTS.md)\n",
