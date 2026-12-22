@@ -97,7 +97,15 @@ restores the prior host mute state on focus gain:
   focus switches are covered by `tools/host_options_test.py --window`; existing focus-loss
   input-release behavior in `src/main.c` is unchanged either way.
 
-Both features go through the same API below; no feature edits generated C.
+### `menu-es` (research prototype)
+
+Shows the menu bar and the File and Options menus in Spanish.  It hooks
+`ui_menu_bar_draw` and points 21 menu labels at translated strings before the
+guest lays the menu out.  If the font or any English label is not what it
+expects, it changes nothing and logs `[ENH] menu-es kept English (<reason>)`.
+See [GUEST_TEXT.md](GUEST_TEXT.md#6-the-menu-es-prototype).
+
+All features go through the same API below; no feature edits generated C.
 
 ### `audio.pcm` hooks (live mixed-PCM boundary)
 

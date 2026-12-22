@@ -59,6 +59,7 @@ static int g_trace_cached = -1;
 static int feature_enable_guest_trace(int owner);
 static int feature_enable_mute_focus(int owner);
 static void feature_disable_mute_focus(void);
+static int feature_enable_menu_es(int owner);
 static int enh_has_pcm_hooks(void);
 static void enh_sync_audio_pcm_hook(void);
 static void enhancements_pcm_bridge(void *user, int16_t *pcm, unsigned samples,
@@ -92,6 +93,12 @@ static const EnhFeatureDesc g_features[] = {
         "mute host audio while the window is unfocused, restore on focus gain",
         feature_enable_mute_focus,
         feature_disable_mute_focus
+    },
+    {
+        "menu-es",
+        "research prototype: Spanish menu bar, File and Options labels",
+        feature_enable_menu_es,
+        NULL
     },
 };
 static const unsigned g_feature_count =
@@ -1071,6 +1078,167 @@ static void feature_disable_mute_focus(void)
         audio_set_master_mute(g_mf_saved_mute);
     }
     g_mf_focused = 1;
+}
+
+/* ---- research prototype: menu-es --------------------------------------- *
+ * Spanish labels for the menu bar, File and Options (docs/GUEST_TEXT.md).
+ * The guest's menu loader calls ui_menu_bar_draw before it lays out titles,
+ * so repointing the labels there lets the guest measure, draw, hit-test and
+ * check-mark the translated text itself.  The English strings are not
+ * modified, and command numbers come from positions, not text. */
+
+#define MENU_ES_DGROUP      0x5169u
+#define MENU_ES_ROOT_PTR    0xA394u  /* ui_menu_root_ptr */
+#define MENU_ES_FONT_PTR    0x7FCEu  /* text_font_ptr */
+#define MENU_ES_FONT_STRIDE 0x7FD2u
+#define MENU_ES_LINE_H      0x7FD4u
+#define MENU_ES_CHAR_W      0x7FD6u
+#define MENU_ES_SCREEN_W    0x7FAAu
+/* Scratch RAM next to the host Speed menu table (E000:0000..0059). */
+#define MENU_ES_SCRATCH_SEG 0xE000u
+#define MENU_ES_SCRATCH_OFF 0x0100u
+#define MENU_ES_SCRATCH_END 0x0400u
+
+typedef struct MenuEsLabel {
+    uint8_t list;           /* menu root entry: 0 titles, 1 File, 5 Options */
+    uint8_t item;
+    const char *en;         /* expected text, without the check-mark byte */
+    const char *es;         /* CP437; no '%': the guest draws it as a format */
+} MenuEsLabel;
+
+static const MenuEsLabel g_menu_es[] = {
+    { 0, 0, "File",                   "Archivo" },
+    { 0, 1, "Windows",                "Ventanas" },
+    { 0, 2, "Models",                 "Modelos" },
+    { 0, 3, "Graphs",                 "Gr\240ficos" },
+    { 0, 4, "Options",                "Opciones" },
+    { 0, 5, "Speed",                  "Velocidad" },
+    { 0, 6, "DataSound",              "Sonido" },
+    { 1, 0, "New Planet",             "Nuevo planeta" },
+    { 1, 1, "Load Planet",            "Cargar planeta" },
+    { 1, 2, "Save Planet",            "Guardar planeta" },
+    { 1, 3, "Save As...",             "Guardar como..." },
+    { 1, 5, "Snapshot",               "Instant\240nea" },
+    { 1, 7, "Quit",                   "Salir" },
+    { 5, 0, "Goto Events",            "Ir a los eventos" },
+    { 5, 1, "Update Background",      "Actualizar en segundo plano" },
+    { 5, 2, "Compress Edit Screen",   "Comprimir pantalla de edici\242n" },
+    { 5, 3, "Music",                  "M\243sica" },
+    { 5, 4, "Sound Effects",          "Efectos de sonido" },
+    { 5, 5, "Messages",               "Mensajes" },
+    { 5, 6, "Autoscroll",             "Desplazamiento autom\240tico" },
+    { 5, 8, "Save Options & Windows", "Guardar opciones y ventanas" },
+};
+#define MENU_ES_COUNT ((unsigned)(sizeof g_menu_es / sizeof g_menu_es[0]))
+
+static int g_menu_es_reported;
+
+/* Address of the far pointer to one label. */
+static void menu_es_slot(CPU *cpu, const MenuEsLabel *l,
+                         uint16_t *seg, uint16_t *off)
+{
+    uint16_t ro = mem_read16(cpu, MENU_ES_DGROUP, MENU_ES_ROOT_PTR);
+    uint16_t rs = mem_read16(cpu, MENU_ES_DGROUP, MENU_ES_ROOT_PTR + 2u);
+    uint16_t lo = mem_read16(cpu, rs, (uint16_t)(ro + l->list * 4u));
+    *seg = mem_read16(cpu, rs, (uint16_t)(ro + l->list * 4u + 2u));
+    *off = (uint16_t)(lo + l->item * 4u);
+}
+
+static int menu_es_text_is(CPU *cpu, uint16_t seg, uint16_t off,
+                           const char *want)
+{
+    for (;; off++, want++) {
+        if (mem_read8(cpu, seg, off) != (uint8_t)*want) return 0;
+        if (!*want) return 1;
+    }
+}
+
+/* NULL when the labels can be replaced, otherwise why not. */
+static const char *menu_es_blocker(CPU *cpu)
+{
+    unsigned char_w = mem_read8(cpu, MENU_ES_DGROUP, MENU_ES_CHAR_W);
+    unsigned title_cols = 0, titles = 0;
+    /* Only the BIOS ROM fonts are known to be complete CP437 tables. */
+    if (char_w != 8u ||
+        mem_read16(cpu, MENU_ES_DGROUP, MENU_ES_FONT_PTR + 2u) < 0xC000u ||
+        mem_read16(cpu, MENU_ES_DGROUP, MENU_ES_FONT_STRIDE) !=
+            mem_read8(cpu, MENU_ES_DGROUP, MENU_ES_LINE_H))
+        return "font";
+    for (unsigned i = 0; i < MENU_ES_COUNT; i++) {
+        const MenuEsLabel *l = &g_menu_es[i];
+        uint16_t seg, off, ts, to;
+        menu_es_slot(cpu, l, &seg, &off);
+        to = mem_read16(cpu, seg, off);
+        ts = mem_read16(cpu, seg, (uint16_t)(off + 2u));
+        if (!menu_es_text_is(cpu, ts, (uint16_t)(to + (l->list ? 1u : 0u)),
+                             l->en))
+            return "labels";
+        if (l->list == 0) {
+            title_cols += (unsigned)strlen(l->es);
+            titles++;
+        }
+    }
+    /* The guest needs at least one column between titles. */
+    if (title_cols + titles - 1u >
+        mem_read16(cpu, MENU_ES_DGROUP, MENU_ES_SCREEN_W) / char_w)
+        return "width";
+    return NULL;
+}
+
+static int menu_es_hook(void *user, CPU *cpu, const EnhEvent *ev)
+{
+    uint16_t seg, off, out = MENU_ES_SCRATCH_OFF;
+    const char *why;
+    (void)user;
+    (void)ev;
+    if (!cpu || !cpu->mem) return ENH_HOOK_CONTINUE;
+    if (!mem_read16(cpu, MENU_ES_DGROUP, MENU_ES_ROOT_PTR) &&
+        !mem_read16(cpu, MENU_ES_DGROUP, MENU_ES_ROOT_PTR + 2u))
+        return ENH_HOOK_CONTINUE;           /* menu not loaded yet */
+    menu_es_slot(cpu, &g_menu_es[0], &seg, &off);
+    if (mem_read16(cpu, seg, (uint16_t)(off + 2u)) == MENU_ES_SCRATCH_SEG)
+        return ENH_HOOK_CONTINUE;           /* already translated */
+    why = menu_es_blocker(cpu);
+    if (why) {
+        if (!g_menu_es_reported)
+            enh_feature_log("[ENH] menu-es kept English (%s)\n", why);
+        g_menu_es_reported = 1;
+        return ENH_HOOK_CONTINUE;
+    }
+    for (unsigned i = 0; i < MENU_ES_COUNT; i++) {
+        const MenuEsLabel *l = &g_menu_es[i];
+        uint16_t start = out;
+        if (out + strlen(l->es) + 2u > MENU_ES_SCRATCH_END) break;
+        menu_es_slot(cpu, l, &seg, &off);
+        if (l->list) {
+            /* Carry the current check mark over. */
+            uint16_t to = mem_read16(cpu, seg, off);
+            uint16_t ts = mem_read16(cpu, seg, (uint16_t)(off + 2u));
+            mem_write8(cpu, MENU_ES_SCRATCH_SEG, out++,
+                       mem_read8(cpu, ts, to));
+        }
+        for (const char *p = l->es; ; p++) {
+            mem_write8(cpu, MENU_ES_SCRATCH_SEG, out++, (uint8_t)*p);
+            if (!*p) break;
+        }
+        mem_write16(cpu, seg, off, start);
+        mem_write16(cpu, seg, (uint16_t)(off + 2u), MENU_ES_SCRATCH_SEG);
+    }
+    enh_feature_log("[ENH] menu-es translated %u labels\n", MENU_ES_COUNT);
+    return ENH_HOOK_CONTINUE;
+}
+
+static int feature_enable_menu_es(int owner)
+{
+    g_menu_es_reported = 0;
+    EnhanceHookDesc desc;
+    memset(&desc, 0, sizeof desc);
+    desc.name = "menu-es";
+    desc.kind = ENH_EVENT_GUEST_FUNCTION;
+    desc.symbol = "ui_menu_bar_draw";
+    desc.fn = menu_es_hook;
+    desc.priority = 0;
+    return enh_register_owned(owner, &desc);
 }
 
 /* ---- report ------------------------------------------------------------- */

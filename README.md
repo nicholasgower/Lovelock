@@ -493,6 +493,7 @@ Lovelock/
   docs/
     ADDING_FEATURES.md     how to add a feature: layers, recipes, tests (start here)
     GUEST_UI.md            guest windows, objects, events and menu commands
+    GUEST_TEXT.md          guest text drawing, fonts and translation research
     ANATOMY.md             loader/memory/startup/overlay/INT/port map
     LIFT.md                lift driver, bugs fixed, dispatch-miss workflow
     DEBUGGING.md           dispatch-miss/root-cause vs corruption diagnostics

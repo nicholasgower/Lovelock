@@ -16,6 +16,12 @@
   example `Lovelock - Mars, 12.4 Years - Fast`, and `Paused` while paused.  It
   is plain `Lovelock` until a planet is running.  The game window, `Lovelock.exe`
   and the AppImage have an original planet icon.
+- **Guest text research (`docs/GUEST_TEXT.md`, issue #76):** a map of how the
+  game draws, measures and lays out its own text, with a comparison of ways to
+  translate it.  The semantic catalog gains 18 functions and 5 data entries.
+- **`menu-es` enhancement (research prototype, off by default):**
+  `--enhance menu-es` shows the menu bar and the File and Options menus in
+  Spanish, using the game's own menu layout, clicks and check marks.
 
 ### Changed
 

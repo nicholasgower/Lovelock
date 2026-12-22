@@ -1410,6 +1410,107 @@ def scenario_menu_titles(args, verbose):
     return c, run
 
 
+def bios_font_8x14() -> bytes:
+    """The ROM glyph table the guest draws with in Mode E."""
+    src = (ROOT / "src" / "recomp" / "bios_font.h").read_text(encoding="utf-8")
+    body = re.search(r"bios_font_8x14\[[^\]]*\]\s*=\s*\{(.*?)\}\s*;", src, re.S)
+    body = re.sub(r"/\*.*?\*/|//[^\n]*", "", body.group(1), flags=re.S)
+    return bytes(int(v, 0) for v in re.findall(r"0x[0-9A-Fa-f]+|\d+", body))
+
+
+def text_drawn_at(frame: Frame, text: str, x: int, y: int) -> bool:
+    """True when `text` (CP437) is drawn at x,y in one ink on one background."""
+    font = bios_font_8x14()
+    ink, paper = set(), set()
+    for col, ch in enumerate(text.encode("cp437")):
+        for r in range(14):
+            bits = font[ch * 14 + r]
+            row = frame.rows[y + r]
+            for b in range(8):
+                px = (x + col * 8 + b) * 3
+                (ink if bits & (0x80 >> b) else paper).add(bytes(row[px:px + 3]))
+    return len(ink) == 1 and len(paper) == 1 and ink != paper
+
+
+# Positions the guest itself computes for the Spanish labels: fn_0CE0D packs
+# titles with a 3-column gap; fn_0D0F3 centres each list under its title.
+MENU_ES_TITLES = [("Archivo", 0), ("Ventanas", 80), ("Modelos", 168),
+                  ("Gráficos", 248), ("Opciones", 336), ("Velocidad", 424),
+                  ("Sonido", 520)]
+MENU_ES_FILE = ["Nuevo planeta", "Cargar planeta", "Guardar planeta",
+                "Guardar como...", None, "Instantánea", None, "Salir"]
+MENU_ES_OPTIONS = ["Ir a los eventos", "Actualizar en segundo plano",
+                   "Comprimir pantalla de edición", "Música",
+                   "Efectos de sonido", "Mensajes",
+                   "Desplazamiento automático", None,
+                   "Guardar opciones y ventanas"]
+
+
+def scenario_menu_spanish(args, verbose):
+    """--enhance menu-es: Spanish menu bar, File and Options drawn, laid out,
+    clicked, check-marked and keyboard-selected by the guest's own menu code;
+    menus without a translation stay English."""
+    name = "menu_spanish"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER),
+                        (7600, KEY_ESC), (10600, KEY_ESC), (18600, KEY_ESC),
+                        (21000, "1f73"), (22500, KEY_ENTER)])
+    mouse = ["0:600:340:0"]
+    for t, x in ((6000, 10), (9000, 180), (17000, 346), (19800, 10)):
+        mouse += [f"{t}:{x}:8:0", f"{t + 200}:{x}:8:1", f"{t + 700}:{x}:8:0"]
+    # Opciones -> Música (row 3): press the title, drag, release.
+    mouse += ["12000:346:8:0", "12200:346:8:1", "13800:300:71:1",
+              "14600:300:71:0", "15200:600:340:0"]
+    mouse.sort(key=lambda ev: int(ev.split(":")[0]))
+    snaps = snaps_script([(5000, "base"), (7300, "file"), (8600, "closed"),
+                          (10300, "models"), (13000, "options"),
+                          (18300, "options2")])
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 27,
+                       args.exe, args.game_dir,
+                       extra={"SIMEARTH_ENHANCE": "menu-es"})
+    c = Checker(name, verbose)
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need("[ENH] menu-es translated 21 labels" in run.text,
+           "menu-es did not report its translation")
+    shots = {s: run.snap(s) for s in ("base", "file", "closed", "models",
+                                      "options", "options2")}
+    missing = [s for s, f in shots.items() if f is None]
+    c.need(not missing, f"missing snapshots {missing}")
+    if missing:
+        return c, run
+
+    for label, x in MENU_ES_TITLES:
+        c.need(text_drawn_at(shots["base"], label, x, 1),
+               f"title {label!r} not drawn at x={x}")
+
+    def rows(shot, labels, x, marks=None):
+        for i, label in enumerate(labels):
+            if label is None:
+                continue
+            mark = "\x10" if marks and i in marks else " "
+            c.need(text_drawn_at(shots[shot], label, x + 8, 22 + 14 * i),
+                   f"{shot}: row {i} {label!r} not drawn")
+            if marks is not None:
+                drawn = any(
+                    shots[shot].rows[22 + 14 * i + r][(x + b) * 3:(x + b) * 3 + 3]
+                    != shots[shot].rows[22 + 14 * i][x * 3:x * 3 + 3]
+                    for r in range(14) for b in range(8))
+                c.need(drawn == (mark == "\x10"),
+                       f"{shot}: row {i} {label!r} check mark is {drawn}")
+
+    rows("file", MENU_ES_FILE, 8)
+    rows("options", MENU_ES_OPTIONS, 256, {1, 3, 4, 5, 6})
+    rows("options2", MENU_ES_OPTIONS, 256, {1, 4, 5, 6})  # Música toggled off
+    c.need(diff_pixels(shots["base"], shots["closed"], (0, 60, 640, 350)) < 300,
+           "Escape did not close the translated File menu")
+    # Models is not translated: English items under the Spanish title.
+    c.need(any(text_drawn_at(shots["models"], "Geosphere", x, 22)
+               for x in range(120, 260, 8)),
+           "untranslated Models menu did not keep its English items")
+    c.need("terminated via DOS exit code 0" in run.text,
+           "S + Enter in the Archivo menu did not choose Salir")
+    return c, run
+
+
 def scenario_window_globe(args, verbose):
     """Windows -> Globe opens the animated Globe window with no dispatch
     misses, stays responsive, and closes back to the Terrain Map."""
@@ -5237,6 +5338,7 @@ SCENARIOS = {
     "left_controls": scenario_left_controls,
     "right_buttons": scenario_right_buttons,
     "menu_titles": scenario_menu_titles,
+    "menu_spanish": scenario_menu_spanish,
     "window_globe": scenario_window_globe,
     "globe_scroll": scenario_globe_scroll,
     "keyboard_events": scenario_keyboard_events,
