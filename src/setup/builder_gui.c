@@ -984,7 +984,9 @@ static void render_frame(void)
     draw_button(k_build_btn, W_BUILD, "Build Lovelock", 0);
     draw_button(k_play_btn, W_PLAY, "Play Lovelock", 1);
     draw_button(k_quit_btn, W_QUIT, "Quit", 2);
-    const char *hint = "Tab: next control   Enter: activate   Esc: quit";
+    const char *hint = g_find_open
+        ? "Up/Down: select   Tab: next control   Enter: activate   Esc: close"
+        : "Tab: next control   Enter: activate   Esc: quit";
     fb_text((GUI_W - fb_text_width(hint, 1)) / 2, 390, hint,
             RGB(104, 124, 142));
     if (g_find_open) render_find_panel();
