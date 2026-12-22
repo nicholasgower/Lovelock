@@ -9,6 +9,39 @@
   settings.  It warns before taking a key from another function or from the game,
   and sets of shortcuts can be saved as profiles.  Ctrl+Shift+F9 always opens the
   settings.  The default shortcuts are unchanged.
+- **Planet dashboard (`docs/OVERLAY.md`, #52):** F9 has a new Planet dashboard
+  row that charts the history the game records, such as temperature, rainfall,
+  population and biomass.  Read any sample with the pointer or arrow keys, and
+  export the chart as CSV or PNG to `work/`.  It only reads the game.  Exports
+  and F12 screenshots are now refused inside the original game folder.
+- **Map inspector (`docs/MAP_INSPECTOR.md`, #53):** see what is in the map cell
+  under the pointer in the Map and Edit windows.  `pointer` shows the
+  coordinates and main values beside the pointer; `pinned` shows every known
+  value and a legend for the current layer in a corner.  Turn it on in F9 >
+  Enhancements, or with `--map-inspector`, `SIMEARTH_MAP_INSPECTOR` or prefs
+  `map_inspector`.  It is off by default, never changes the game, and stays out
+  of screenshots and saves.
+- **Mouse wheel in game windows (`docs/QOL.md`, #49):** the wheel zooms the Edit
+  map between the game's two scales and scrolls the Tutorial, Load and Save
+  lists as well as Help.  It also works on enlarged game areas.  Turn it off with
+  **Mouse wheel** on the Input tab of the F9 settings, `--no-mouse-wheel`,
+  `SIMEARTH_MOUSE_WHEEL=0` or prefs `mouse_wheel = off`.  Help no longer
+  scrolls by wheel while another window covers part of its text or scrollbar,
+  because the text was drawn over the window in front; click Help first.
+- **Safe mode (`docs/QOL.md`, #26):** if a setting keeps the game from starting
+  or makes it unusable, start it with `--safe-mode`.  It opens in a small window
+  with default settings and ignores the saved ones, even if the settings file is
+  damaged.  Press F9 there to reset them.  Resetting now asks whether to save the
+  reset or use it for this session only.
+- **Safer settings file and restart (#26):** a full disk or a crash while
+  settings are saved no longer loses the old file.  On Windows, **Restart game**
+  works when a folder or file name contains spaces.
+- **Sound mixer (`docs/AUDIO.md`, #65):** the Audio tab of the F9 settings now has
+  a level for each kind of sound hardware, balance, mono, a limiter against
+  distortion, live level bars and a test tone.  Changes fade in without clicks,
+  and each setting also has a command line option, an environment variable and a
+  prefs key.  Sound is now sent in stereo; with the default settings both sides
+  play exactly what they did before.
 - **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change

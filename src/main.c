@@ -16,11 +16,18 @@
 #include "recomp/keymap.h"
 #include "recomp/host_ui.h"
 #include "recomp/host/host_actions.h"
+#include "recomp/audio_mixer.h"
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/page_shortcuts.h"
 #include "recomp/host/screenshot.h"
+#include "recomp/host/save_txn.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/map_inspector.h"
+#include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/page_dashboard.h"
+#include "recomp/host/export_file.h"
+#include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
@@ -181,6 +188,20 @@ static int g_restart_pending;
 static int g_restart_argc;
 static char **g_restart_argv;
 static char g_restart_cwd[1024];
+/* argv entries that are the --safe-mode option point here, so a restart can
+ * leave them out and keep an option value spelled the same. */
+static char g_safe_mode_arg[] = "--safe-mode";
+
+/* Restart game after a saved reset: the original argv without --safe-mode. */
+static void host_restart_leave_safe_mode(void)
+{
+    int n = 0;
+    for (int i = 0; i < g_restart_argc; i++)
+        if (g_restart_argv[i] != g_safe_mode_arg)
+            g_restart_argv[n++] = g_restart_argv[i];
+    g_restart_argv[n] = NULL;
+    g_restart_argc = n;
+}
 
 static int host_self_exe_path(char *out, size_t outsz)
 {
@@ -240,8 +261,16 @@ static int host_restart_spawn(char *err, size_t errsz)
     }
     fflush(NULL);
 #ifdef _WIN32
-    intptr_t rc = _spawnv(_P_NOWAIT, exe,
-                          (const char *const *)g_restart_argv);
+    char **quoted = (char **)calloc((size_t)g_restart_argc + 1, sizeof *quoted);
+    int ready = quoted != NULL;
+    for (int i = 0; ready && i < g_restart_argc; i++)
+        ready = (quoted[i] = host_quote_win_arg(g_restart_argv[i])) != NULL;
+    errno = ENOMEM;
+    intptr_t rc = ready ? _spawnv(_P_NOWAIT, exe, (const char *const *)quoted) : -1;
+    int spawn_errno = errno;
+    for (int i = 0; quoted && i < g_restart_argc; i++) free(quoted[i]);
+    free(quoted);
+    errno = spawn_errno;
     if (rc == -1) {
         if (err && errsz)
             snprintf(err, errsz, "cannot launch '%s': %s", exe, strerror(errno));
@@ -467,10 +496,8 @@ static void host_write_default_prefs(const char *path)
         *sep = '\0';
         (void)host_mkdir_p(parent);
     }
-    f = fopen(path, "wb");
-    if (!f) return;
-    host_settings_write_default_prefs(f);
-    fclose(f);
+    char err[1200];
+    (void)host_prefs_create_default(path, err, sizeof err);
 }
 
 extern void runtime_report(CPU *cpu);
@@ -742,6 +769,10 @@ static void wiiu_pointer_sync(void)
         if (want_right != g_wiiu_prev_right)
             host_ui_mouse_button(&g_host_ui, ox, oy, 1, want_right);
     } else if (g_wiiu_pointer_seen) {
+        /* Pages over the game follow the stick too, as with SDL mouse events. */
+        int ox, oy;
+        wiiu_overlay_point(&ox, &oy);
+        host_ui_mouse_move(&g_host_ui, ox, oy);
         ui_mouse_raw(gx, gy, -1, 0);
         if (want_left != g_wiiu_prev_left)
             ui_mouse_raw(gx, gy, 0, want_left);
@@ -1346,6 +1377,11 @@ static int ui_overlay_update(int w, int h)
         return 0;
     }
     host_pages_set_client(pages, w, h);
+    static unsigned long meters_ms;
+    if (host_elapsed_ms() - meters_ms >= 50) {
+        meters_ms = host_elapsed_ms();
+        host_ui_update_meters(&g_host_ui);
+    }
     return host_pages_update(pages, &g_ovl_surface);
 }
 
@@ -1378,11 +1414,11 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
         int toggle = i >= 0 && i == host_action_find(HOST_ACTION_OVERLAY) &&
                      !host_binding_types(b) &&
                      (key == HOST_UI_KEY_NONE || key == HOST_UI_KEY_F9);
-        if (toggle && repeat) return 1;     /* one press, one toggle */
         if (toggle) key = HOST_UI_KEY_F9;
         else if (key == HOST_UI_KEY_F9) key = HOST_UI_KEY_NONE;
         g_ui_key_taken = 0;
-        if (key != HOST_UI_KEY_NONE)
+        /* A held key moves and edits, but opens, confirms and closes once. */
+        if (key != HOST_UI_KEY_NONE && (!repeat || host_pages_key_repeats(key)))
             host_ui_key_event_mods(&g_host_ui, key, b.mods);
         return 1;
     }
@@ -1438,6 +1474,7 @@ static uint16_t g_key_break_ax;
 static uint16_t g_raw_ev[MAX_RAW_EV];
 static int g_raw_head, g_raw_tail;
 static int g_mouse_x = 320, g_mouse_y = 175, g_mouse_b = 0;
+static int g_pointer_x = 320, g_pointer_y = 175;    /* last given to the guest */
 /* Scripted mouse timeline: SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..." */
 struct MouseEv { unsigned long ms; int x, y, buttons; };
 static struct MouseEv g_mouse_ev[MAX_MOUSE_EV];
@@ -1465,7 +1502,7 @@ static struct SnapEv g_snap_ev[64];
 static int g_snap_ev_n;
 static int g_snap_ev_parsed;
 
-/* Host mouse-wheel events delivered to the guest UI (Help window scrolling).
+/* Host mouse-wheel events delivered to the guest UI (host/guest_wheel.c).
  * Real SDL2/Win32 wheel events and the headless SIMEARTH_WHEEL_SCRIPT test
  * timeline share this FIFO.  delta is in wheel notches (positive = wheel up,
  * i.e. scroll toward the start of the text). */
@@ -1477,10 +1514,12 @@ static int g_wheel_head, g_wheel_tail;
 static void ui_queue_wheel(int x, int y, int delta)
 {
     if (!delta) return;
+    int gw = 640, gh = 350;
+    video_get_size(&gw, &gh); /* larger than 640x350 on an expanded canvas */
+    if (x > gw - 1) x = gw - 1;
     if (x < 0) x = 0;
-    if (x > 639) x = 639;
+    if (y > gh - 1) y = gh - 1;
     if (y < 0) y = 0;
-    if (y > 349) y = 349;
     if (trace_enabled())
         trace_log("[INPUT] wheel %d,%d delta=%d\n", x, y, delta);
     int next = (g_wheel_tail + 1) % MAX_WHEEL_EV;
@@ -1759,6 +1798,21 @@ static void ui_host_ui_log(void *user, const char *line)
     if (!line) return;
     if (trace_enabled()) trace_log("%s\n", line);
     host_log_line("%s\n", line);
+}
+
+/* Only a person pressing the button may make a sound: scripted runs may have
+ * a real sound device open. */
+static int ui_host_ui_test_tone(void *user)
+{
+    const char *script = getenv("SIMEARTH_UI_SCRIPT");
+    (void)user;
+    return script && *script ? 0 : audio_play_test_tone();
+}
+
+static void ui_host_ui_meters(void *user, AudioMeters *out)
+{
+    (void)user;
+    audio_get_meters(out);
 }
 
 static int ui_check_host_restart(void)
@@ -2095,6 +2149,44 @@ static WindowTitle g_window_title;
 
 static void ui_set_window_title(const char *utf8);
 
+/* ---- map-cell inspector (docs/MAP_INSPECTOR.md) --------------------------
+ * Costs one comparison per poll while off.  While on it reads guest RAM at most
+ * 30 times a second and redraws only when the text or the pointer changed. */
+#define UI_INSPECTOR_POLL_MS 33ul
+
+static MapInspector g_inspector;
+
+static void ui_inspector_init(int mode)
+{
+    map_inspector_init(&g_inspector, host_ui_pages(&g_host_ui));
+    map_inspector_set_mode(&g_inspector, (MapInspectorMode)mode);
+}
+
+static void ui_inspector_poll(CPU *cpu)
+{
+    static unsigned long next_ms;
+    if (g_inspector.mode == MAP_INSPECTOR_OFF || !cpu) return;
+    unsigned long now = host_ms();
+    if (next_ms && (long)(now - next_ms) < 0) return;
+    next_ms = (now + UI_INSPECTOR_POLL_MS) | 1ul;
+    uint8_t palette[48];
+    int w, h;
+    video_get_palette16(palette);
+    video_get_size(&w, &h);
+    if (map_inspector_update(&g_inspector, cpu->mem, MEM_SIZE, g_pointer_x,
+                             g_pointer_y, w, h, palette) && trace_enabled()) {
+        char line[512];
+        map_inspector_describe(&g_inspector, line, sizeof line);
+        trace_log("[HOST] inspector %s\n", line);
+    }
+    static HwRect logged;
+    if (trace_enabled() && memcmp(&logged, &g_inspector.box, sizeof logged)) {
+        logged = g_inspector.box;
+        trace_log("[HOST] inspector box %d,%d %dx%d\n", logged.x, logged.y,
+                  logged.w, logged.h);
+    }
+}
+
 static void ui_title_poll(CPU *cpu)
 {
     static unsigned long next_ms;
@@ -2115,8 +2207,37 @@ static void ui_title_poll(CPU *cpu)
 static void ui_title_poll_headless(CPU *cpu)
 {
     static unsigned skip;
+    ui_inspector_poll(cpu);
     if (!trace_enabled() || (skip++ & 15u)) return;
     ui_title_poll(cpu);
+}
+
+/* ---- planet dashboard ---------------------------------------------------- */
+#define UI_DASHBOARD_POLL_MS 100ul
+
+static Dashboard g_dashboard;
+static unsigned long g_dashboard_next_ms;
+
+static void ui_dashboard_main_loop(CPU *cpu)
+{
+    unsigned long now = host_ms();
+    if (g_dashboard.sampled && (long)(now - g_dashboard_next_ms) < 0) return;
+    g_dashboard_next_ms = now + UI_DASHBOARD_POLL_MS;
+    dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
+}
+
+/* The hook exists only while the page is open. */
+static void ui_dashboard_active(void *user, int on)
+{
+    (void)user;
+    runtime_set_main_loop_hook(on ? ui_dashboard_main_loop : NULL);
+}
+
+static void ui_dashboard_init(void)
+{
+    DashboardHost host = { NULL, "work", sim_runtime_game_dir(),
+                           ui_dashboard_active, ui_host_ui_log };
+    dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
 }
 
 static int host_ui_script_poll(void)
@@ -2542,6 +2663,8 @@ void platform_mouse(int *x, int *y, int *buttons)
             }
         }
     }
+    g_pointer_x = mx;
+    g_pointer_y = my;
     if (x) *x = mx;
     if (y) *y = my;
     if (buttons) *buttons = mb;
@@ -2580,9 +2703,10 @@ static void ui_screenshot_action(enum UiShotAction action)
         uint8_t *rgb = (uint8_t *)malloc((size_t)w * (size_t)h * 3);
         if (!rgb) return;
         video_render_rgb(g_cpu, rgb);
-        ensure_work_dir();
-        rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
-                             rgb, w, h, path, sizeof path, err, sizeof err);
+        rc = export_dir_prepare("work", sim_runtime_game_dir(), err, sizeof err);
+        if (rc == 0)
+            rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
+                                 rgb, w, h, path, sizeof path, err, sizeof err);
         free(rgb);
         if (rc == 0)
             printf("[HOST] screenshot saved %s (%dx%d)\n", path, w, h);
@@ -3517,6 +3641,7 @@ void platform_ui_poll(CPU *cpu)
     }
     if (ui_present_due()) {
         sdl_present(cpu);
+        ui_inspector_poll(cpu);
         ui_title_poll(cpu);
     }
 }
@@ -4394,6 +4519,7 @@ void platform_ui_poll(CPU *cpu)
     }
     if (ui_present_due()) {
         ui_present(cpu);
+        ui_inspector_poll(cpu);
         ui_title_poll(cpu);
     }
 }
@@ -4654,12 +4780,43 @@ int host_apply_mute(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    map_inspector_set_mode(&g_inspector, (MapInspectorMode)v->i);
+    return 0;
+}
+
+#define HOST_APPLY_MIXER(name, call) \
+    int host_apply_##name(const HostSettingValue *v, char *err, size_t errsz) \
+    { \
+        (void)err; \
+        (void)errsz; \
+        call; \
+        return 0; \
+    }
+HOST_APPLY_MIXER(gain_speaker, audio_set_source_gain(AUDIO_SRC_SPEAKER, v->i))
+HOST_APPLY_MIXER(gain_adlib, audio_set_source_gain(AUDIO_SRC_OPL2, v->i))
+HOST_APPLY_MIXER(gain_covox, audio_set_source_gain(AUDIO_SRC_AY, v->i))
+HOST_APPLY_MIXER(gain_tandy, audio_set_source_gain(AUDIO_SRC_TANDY, v->i))
+HOST_APPLY_MIXER(balance, audio_set_balance(v->i))
+HOST_APPLY_MIXER(mono, audio_set_mono(v->i))
+HOST_APPLY_MIXER(limiter, audio_set_limiter(v->i))
+
 int host_apply_screenshot_format(const HostSettingValue *v, char *err,
                                  size_t errsz)
 {
     (void)err;
     (void)errsz;
     g_host_screenshot_format = (ScreenshotFormat)v->i;
+    return 0;
+}
+
+int host_apply_mouse_wheel(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    guest_wheel_set_enabled(v->i);
     return 0;
 }
 
@@ -4795,7 +4952,8 @@ int main(int argc, char **argv)
     memset(&cli, 0, sizeof cli);
 
     /* Early pass: help/version must exit 0 without needing game files, and
-     * --prefs must be known before loading the host prefs file.  Skip option
+     * --prefs and --safe-mode must be known before loading the host prefs file,
+     * which safe mode survives even if it is broken.  Skip option
      * values so e.g. "--game-dir --help" is not mistaken for --help. */
     int show_help = 0, show_version = 0;
     for (int i = 1; i < argc; i++) {
@@ -4803,6 +4961,11 @@ int main(int argc, char **argv)
         const char *iv = NULL;
         if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) { show_help = 1; continue; }
         if (!strcmp(arg, "--version") || !strcmp(arg, "-V")) { show_version = 1; continue; }
+        if (!strcmp(arg, g_safe_mode_arg)) {
+            hs->safe_mode = 1;
+            argv[i] = g_safe_mode_arg;
+            continue;
+        }
         if (host_opt_match(arg, "--prefs", &iv)) {
             if (iv) {
                 snprintf(cli.prefs_path, sizeof cli.prefs_path, "%s", iv);
@@ -4913,8 +5076,19 @@ int main(int argc, char **argv)
         char prefs_abs[1024];
         if (host_make_abs(prefs_path, prefs_abs, sizeof prefs_abs) == 0)
             snprintf(prefs_path, sizeof prefs_path, "%s", prefs_abs);
+        /* Remove temporary files of a crash while saving the settings. */
+        char dir[1024];
+        snprintf(dir, sizeof dir, "%s", prefs_path);
+        size_t n = strlen(dir);
+        while (n > 0 && dir[n - 1] != '/' && dir[n - 1] != '\\') n--;
+        dir[n] = '\0';
+        (void)save_txn_sweep_stale(n ? dir : ".");
     }
-    host_write_default_prefs(prefs_path);
+    if (hs->safe_mode)
+        fprintf(stderr, "safe mode: using neutral settings; press F9 in the game "
+                "to reset the saved ones\n");
+    else
+        host_write_default_prefs(prefs_path);
     if (host_settings_load_prefs(hs, prefs_path) != 0) return 2;
 
     /* Strict CLI pass: invalid options/values fail clearly before boot. */
@@ -4922,7 +5096,8 @@ int main(int argc, char **argv)
         const char *arg = argv[i];
         const char *iv = NULL;
         if (!strcmp(arg, "--help") || !strcmp(arg, "-h") ||
-            !strcmp(arg, "--version") || !strcmp(arg, "-V"))
+            !strcmp(arg, "--version") || !strcmp(arg, "-V") ||
+            arg == g_safe_mode_arg)
             continue;
         int parsed = host_settings_parse_arg(hs, argc, argv, &i);
         if (parsed < 0) return 2;
@@ -4981,6 +5156,7 @@ int main(int argc, char **argv)
     g_host_screenshot_format = (ScreenshotFormat)val[HOST_UI_SET_SCREENSHOT_FORMAT].i;
     g_host_scale_mode = (enum HostScaleMode)val[HOST_UI_SET_SCALE].i;
     g_host_fullscreen_start = val[HOST_UI_SET_FULLSCREEN].i;
+    guest_wheel_set_enabled(val[HOST_UI_SET_MOUSE_WHEEL].i);
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
      * Scripted SIMEARTH_KEYS/SIMEARTH_KEY_SCRIPT AX words bypass this map. */
     keymap_init(&g_host_keymap);
@@ -5023,16 +5199,26 @@ int main(int argc, char **argv)
                   scale_name, g_host_fullscreen_start,
                   ev ? ev : "unset", em ? em : "unset",
                   eb ? eb : "unset");
+        if (hs->safe_mode)
+            trace_log("[HOST] safe_mode=1 prefs_problems=%d\n",
+                      hs->prefs_problems);
         trace_log("[HOST] sound=%s\n", sound_name);
         trace_log("[HOST] screenshot_format=%s source=%s\n",
                   screenshot_format_name(g_host_screenshot_format),
                   host_ui_source_name(val[HOST_UI_SET_SCREENSHOT_FORMAT].source));
+        if (!guest_wheel_enabled())
+            trace_log("[HOST] mouse_wheel=off source=%s\n",
+                      host_ui_source_name(val[HOST_UI_SET_MOUSE_WHEEL].source));
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }
     host_log_line("Lovelock %s starting: game_dir=%s data_dir=%s\n",
                   SIMEARTH_VERSION, game_dir,
                   data_dir_set ? data_dir : "-");
+    if (hs->safe_mode)
+        host_log_line("Lovelock %s safe mode: %d problems in prefs=%s\n",
+                      SIMEARTH_VERSION, hs->prefs_problems,
+                      prefs_path[0] ? prefs_path : "-");
 
     char game_dir_abs[1024];
     if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
@@ -5102,14 +5288,15 @@ int main(int argc, char **argv)
                  "volume=%s mute=%s save_backups=%s\n"
                  "game_dir=%s\n"
                  "prefs=%s data_dir=%s\n"
-                 "keymap=%s",
+                 "keymap=%s%s",
                  scale_name, g_host_fullscreen_start, sound_name,
                  enhance[0] ? enhance : "(none)",
                  cv ? cv : "unset", cm ? cm : "unset", cb ? cb : "unset",
                  game_dir,
                  prefs_path[0] ? prefs_path : "(none)",
                  data_dir_set ? data_dir : "(cwd)",
-                 keymap_path ? keymap_path : "(none)");
+                 keymap_path ? keymap_path : "(none)",
+                 hs->safe_mode ? "\nsafe_mode=1" : "");
     }
     crash_report_configure(SIMEARTH_VERSION, crash_settings);
     crash_report_install();
@@ -5158,8 +5345,11 @@ int main(int argc, char **argv)
         hui.closed = ui_host_ui_closed;
         hui.log = ui_host_ui_log;
         hui.close_key = ui_close_key;
+        hui.test_tone = ui_host_ui_test_tone;
+        hui.meters = ui_host_ui_meters;
         host_ui_init(&g_host_ui, &hui);
-        ui_actions_init(&cpu, prefs_path);
+        /* Safe mode neither reads nor writes the shortcuts file. */
+        ui_actions_init(&cpu, hs->safe_mode ? "" : prefs_path);
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const char *text = val[id].text;
             char buf[1024];
@@ -5171,8 +5361,11 @@ int main(int argc, char **argv)
                                                     text, buf, sizeof buf),
                                 val[id].source);
         }
+        ui_dashboard_init();
+        host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
         ui_clipboard_init();
+        ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);
@@ -5242,6 +5435,7 @@ int main(int argc, char **argv)
                       SIMEARTH_VERSION);
         if (trace_enabled())
             trace_log("[UI] host_restart_spawn\n");
+        if (host_ui_safe_mode_done(&g_host_ui)) host_restart_leave_safe_mode();
         if (host_restart_spawn(restart_err, sizeof restart_err) == 0) {
             host_log_line("Lovelock %s restart spawned child process\n",
                           SIMEARTH_VERSION);

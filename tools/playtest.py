@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import csv
 import hashlib
 import os
 import re
@@ -38,6 +39,8 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+import save_format
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -301,6 +304,15 @@ def drag_events(t_ms: int, x0: int, y0: int, x1: int, y1: int,
         f"{t_ms + press_hold + drag_hold}:{x1}:{y1}:1",
         f"{t_ms + press_hold + drag_hold + release_hold}:{x1}:{y1}:0",
     ]
+
+
+def intro_retry_keys(click_ms: int):
+    """Enter presses that close the Dawn of Gaia intro if the click missed it.
+
+    A click that arrives while a slow host is still generating the planet is
+    lost, and the intro then waits forever.  Enter also closes the intro and
+    does nothing in a running simulation."""
+    return [(click_ms + 1200, KEY_ENTER), (click_ms + 2400, KEY_ENTER)]
 
 
 def new_world_flow_mouse(pause_ms=12300):
@@ -1119,6 +1131,238 @@ def scenario_help_wheel(args, verbose):
     return c, run
 
 
+def scenario_wheel_windows(args, verbose):
+    """The wheel zooms the Edit map through Compress Edit Screen and scrolls
+    the Tutorial, Save and Load lists.  Repeated notches never toggle back,
+    windows without a wheel action ignore it, and clicks still work after."""
+    name = "wheel_windows"
+    c = Checker(name, verbose)
+
+    def many_saves(run_dir):
+        for i in range(20):
+            (run_dir / f"wheel{i:02d}.pla").write_bytes(b"")
+
+    def list_steps(run, win):
+        return [(int(a), int(b), int(m)) for a, b, m in re.findall(
+            rf"\[HOST\] list wheel win={win} \S+ delta=-?\d+ "
+            r"line (\d+)->(\d+)/(\d+)", run.text)]
+
+    edit = (64, 42, 416, 76)            # the strip above the Map window
+    whole = (66, 60, 414, 316)
+    tutorial = (240, 196, 624, 350)
+    files = (137, 156, 327, 302)
+
+    mouse = new_world_flow_mouse()
+    mouse.extend(click_events(15000, 300, 34))          # raise the Edit window
+    mouse.append("15400:620:30:0")
+    mouse.extend(click_events(20500, 520, 84))          # raise the Map window
+    mouse.append("20900:620:30:0")
+    mouse.extend(drag_events(21600, 70, 8, 95, 112))    # Windows -> Tutorial
+    mouse.append("22300:20:340:0")
+    mouse.extend(click_events(26000, 520, 84))          # Map over Tutorial
+    mouse.append("26400:20:340:0")
+    mouse.extend(drag_events(28000, 10, 8, *FILE_SAVE_AS))
+    mouse.append("29000:620:30:0")
+    mouse.extend(click_events(32500, *SAVE_AS_DIALOG_CANCEL))
+    wheels = wheel_script([
+        (13800, 200, 60, -1),                       # Edit, behind the Map
+        (16500, 200, 150, -1),                      # already zoomed out
+        (16700, 200, 150, 1), (16700, 200, 150, 1), (16700, 200, 150, 1),
+        (17800, 200, 150, -1), (17820, 200, 150, -1),
+        (19000, 200, 150, 1),
+        (19400, 200, 150, -1), (19400, 200, 150, 1),    # there and back
+        (20000, 40, 150, -1),                       # Edit tool panel
+        (21200, 300, 200, -1), (21250, 300, 200, 1),    # Map window
+        (23200, 400, 260, -1), (23700, 400, 260, -1),   # Tutorial
+        (24200, 400, 260, 2), (24700, 400, 260, -200),
+        (25200, 400, 260, 200),
+        (27000, 612, 260, -1),                      # Tutorial, overlapped
+        (30000, 200, 220, -1), (30500, 200, 220, -50),  # Save list
+        (31000, 200, 220, 50),
+    ])
+    snaps = snaps_script([
+        (13600, "near"), (14800, "far"), (16300, "far_front"),
+        (17600, "near_front"), (18800, "far_again"), (19900, "near_again"),
+        (20400, "panel"), (21150, "map"), (21500, "map_wheel"),
+        (23100, "tut0"), (23600, "tut3"), (24600, "tut_top"),
+        (25100, "tut_end"), (25800, "tut_back"),
+        (26900, "under"), (27500, "under_wheel"),
+        (29900, "save0"), (30400, "save3"), (30900, "save_end"),
+        (31400, "save_back"), (33500, "closed"),
+    ])
+    run = run_scenario(name, keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)]),
+                       mouse_script(mouse), snaps, 34, args.exe, args.game_dir,
+                       extra={"SIMEARTH_WHEEL_SCRIPT": wheels},
+                       prepare=many_saves)
+    common_boot_checks(c, run)
+    zooms = re.findall(r"\[HOST\] edit wheel \S+ delta=-?\d+ "
+                       r"compress (\d)->(\d)", run.text)
+    c.note(f"edit zoom steps: {zooms}")
+    c.need(zooms == [("0", "1"), ("1", "0")] * 3,
+           f"unexpected Edit zoom steps: {zooms}")
+    for win, label in ((20, "Tutorial"), (24, "Save")):
+        steps = list_steps(run, win)
+        c.note(f"{label} steps: {steps}")
+        end = steps[-1][2] if steps else 0
+        want = [(0, 3, end), (3, 6, end), (6, 0, end), (0, end, end),
+                (end, 0, end)] if win == 20 else \
+               [(0, 3, end), (3, end, end), (end, 0, end)]
+        c.need(end > 3 and steps == want,
+               f"unexpected {label} scroll steps: {steps}")
+
+    f = {n: run.snap(n) for n in (
+        "near", "far", "far_front", "near_front", "far_again", "near_again",
+        "panel", "map", "map_wheel", "tut0", "tut3", "tut_top", "tut_end",
+        "tut_back", "under", "under_wheel", "save0", "save3", "save_end", "save_back", "closed")}
+    missing = [n for n, v in f.items() if v is None]
+    c.need(not missing, "missing snapshot: " + ", ".join(missing))
+    if not missing:
+        for a, b, box, changed in (
+                ("near", "far", edit, True),
+                ("far_front", "near_front", whole, True),
+                ("far_front", "far_again", whole, False),
+                ("near_front", "near_again", whole, False),
+                ("near_again", "panel", whole, False),
+                ("near_again", "map", whole, True),
+                ("map", "map_wheel", whole, False),
+                ("tut0", "tut3", tutorial, True),
+                ("tut0", "tut_top", tutorial, False),
+                ("tut3", "tut_end", tutorial, True),
+                ("tut0", "tut_back", tutorial, False),
+                ("under", "under_wheel", (66, 60, 640, 350), False),
+                ("save0", "save3", files, True),
+                ("save3", "save_end", files, True),
+                ("save0", "save_back", files, False),
+                ("save_back", "closed", files, True)):
+            d = diff_pixels(f[a], f[b], box)
+            c.note(f"{a} -> {b}: {d} px")
+            c.need(d > 100 if changed else d < 60,
+                   f"{a} -> {b} should {'' if changed else 'not '}change ({d})")
+
+    # Load Planet on a 960x528 canvas, where dialogs move by 208 and 63 pixels
+    # (126 for the question), with the pointer below the native 350 rows.
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_LOAD))
+    mouse.extend(click_events(5600, DLG_CONTINUE[0] + 208,
+                              DLG_CONTINUE[1] + 126))
+    mouse.append("6000:620:30:0")
+    files = tuple(v + d for v, d in zip(files, (208, 63, 208, 63)))
+    load = run_scenario(
+        name + "_load", keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)]),
+        mouse_script(mouse),
+        snaps_script([(7400, "load0"), (8000, "load3"), (8600, "load_back")]),
+        10, args.exe, args.game_dir,
+        extra={"SIMEARTH_VIRTUAL_SCRIPT": "3000:960x528",
+               "SIMEARTH_WHEEL_SCRIPT": wheel_script(
+                   [(7600, 408, 360, -1), (8200, 408, 360, 1)])},
+        prepare=many_saves)
+    common_boot_checks(c, load)
+    steps = list_steps(load, 23)
+    c.note(f"Load steps: {steps}")
+    c.need(load.has_input("[INPUT] wheel 408,360 delta=-1"),
+           "wheel position was cut to the native 640x350 screen")
+    c.need([s[:2] for s in steps] == [(0, 3), (3, 0)],
+           f"unexpected Load scroll steps: {steps}")
+    f = [load.snap(n) for n in ("load0", "load3", "load_back")]
+    c.need(all(f), "missing Load snapshot")
+    if all(f):
+        moved, back = diff_pixels(f[0], f[1], files), diff_pixels(f[0], f[2], files)
+        c.note(f"Load list moved {moved} px, back {back} px")
+        c.need(moved > 100 and back < 60,
+               f"Load list did not scroll and return ({moved}, {back})")
+
+    # Help partly behind the Edit window, then brought back to the front.
+    mouse = ["0:600:340:0"]
+    mouse.extend(click_events(3000, 300, 34))           # raise Edit
+    mouse.append("3400:620:30:0")
+    mouse.extend(click_events(5400, 460, 124))          # raise Help
+    mouse.append("5800:620:30:0")
+    cover = run_scenario(
+        name + "_help", keys_script([(1500, KEY_ENTER)]), mouse_script(mouse),
+        snaps_script([(2800, "open"), (4200, "covered"),
+                      (5100, "covered_wheel"), (6500, "raised"),
+                      (7300, "scrolled")]),
+        8, args.exe, args.game_dir,
+        extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script(
+            [(4500, 460, 200, -1), (6700, 460, 200, -1)])})
+    common_boot_checks(c, cover)
+    steps = re.findall(r"\[HOST\] help wheel (\S+) delta=-1 line (\d+)->(\d+)",
+                       cover.text)
+    f = {n: cover.snap(n) for n in ("open", "covered", "covered_wheel",
+                                    "raised", "scrolled")}
+    c.need(all(f.values()), "missing covered Help snapshot")
+    if all(f.values()):
+        front, pane = (66, 60, 416, 316), (104, 132, 496, 286)
+        raised = diff_pixels(f["open"], f["covered"], front)
+        # The Edit map turns by itself without a planet, so look for the white
+        # background of Help text where Edit covers the pane.
+        before, painted = (
+            sum(f[n].rows[y][x * 3:x * 3 + 3] == b"\xff\xff\xff"
+                for y in range(132, 286) for x in range(104, 416))
+            for n in ("covered", "covered_wheel"))
+        same = diff_pixels(f["open"], f["raised"], pane)
+        moved = diff_pixels(f["raised"], f["scrolled"], pane)
+        c.note(f"covered Help: steps {steps}, Edit raised {raised} px, painted "
+               f"over {before} -> {painted} px, Help changed {same} px, scrolled {moved} px")
+        c.need(raised > 5000, f"Edit did not cover Help ({raised})")
+        c.need(before < 1000 and painted < 1000,
+               f"covered Help painted over Edit ({before} -> {painted})")
+        c.need(same < 60, f"covered Help did not stay at the top ({same})")
+        c.need(moved > 1000, f"raised Help did not scroll ({moved})")
+    c.need(steps == [("460,200", "0", "3")],
+           f"unexpected Help steps while covered and raised: {steps}")
+
+    # Notches while Help is dragged, first with the button held, then with the
+    # move left running by a quick click; last, with a menu open over Help.
+    mouse = ["0:600:340:0", "3000:300:124:0", "3200:300:124:1",
+             "3500:320:140:1", "4500:320:140:0", "5600:320:140:1",
+             "5640:320:140:0", "6000:300:124:0", "7500:300:124:1",
+             "7700:300:124:0", "9000:70:8:0", "9200:70:8:1", "9400:80:40:1",
+             "11200:600:8:1", "11400:600:8:0", "11600:600:340:0"]
+    busy = run_scenario(
+        name + "_busy", keys_script([(1500, KEY_ENTER)]), mouse_script(mouse),
+        snaps_script([(8900, "before"), (12200, "after")]), 13,
+        args.exe, args.game_dir,
+        extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script(
+            [(t, 320, 200, -1) for t in (2500, 4000, 5000, 6800, 8500, 10400)])})
+    common_boot_checks(c, busy)
+    events = re.findall(r"\[HOST\] (?:help wheel .* line (\d+->\d+)|"
+                        r"window drag (begin|end))|\[INPUT\] (wheel) ", busy.text)
+    events = ["".join(e) for e in events]
+    c.note(f"wheel during window moves: {events}")
+    c.need(events == ["wheel", "0->3", "begin", "wheel", "end", "wheel", "3->6",
+                      "begin", "wheel", "end", "wheel", "6->9", "wheel"],
+           f"unexpected wheel steps around moves and menus: {events}")
+    f = [busy.snap(n) for n in ("before", "after")]
+    c.need(all(f), "missing menu snapshot")
+    if all(f):
+        d = diff_pixels(f[0], f[1], (100, 134, 480, 284))
+        c.note(f"Help after a menu closed over it: {d} px changed")
+        c.need(d < 60, f"Help changed under the menu ({d})")
+
+    # A notch over the exposed Edit map must not answer the open question.
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    mouse.append("4600:600:340:0")
+    mouse.extend(click_events(7400, *DLG_CONTINUE))
+    ask = run_scenario(
+        name + "_question", keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)]),
+        mouse_script(mouse), snaps_script([(5600, "ask"), (6900, "still")]),
+        9, args.exe, args.game_dir,
+        extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script([(6000, 200, 60, -1)])})
+    common_boot_checks(c, ask)
+    c.need(ask.has_input("[INPUT] wheel 200,60 delta=-1"), "no notch at the question")
+    c.need("[HOST] edit wheel" not in ask.text, "zoomed behind the question")
+    c.need("[COPYPROT]" in ask.text, "Continue did not answer the question")
+    f = [ask.snap(n) for n in ("ask", "still")]
+    c.need(all(f), "missing question snapshot")
+    if all(f):
+        d = diff_pixels(f[0], f[1], (100, 100, 453, 177))
+        c.note(f"question after a notch: {d} px changed")
+        c.need(d < 300, f"the notch closed the question ({d})")  # caret blinks
+    return c, run
+
+
 def scenario_window_drag(args, verbose):
     """Dragging a window by its title bar moves the whole window image with
     the pointer, repaints what it uncovers, and drops to the same screen as
@@ -1338,12 +1582,17 @@ def scenario_menu_titles(args, verbose):
     name = "menu_titles"
     key_list = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
     mouse = ["0:600:340:0"]
-    snaps = [(3400, "base")]
     t = 3800
-    # 3000ms spacing: the closed snapshot sits 1000ms after Escape so the
-    # guest menu-close redraw/animation has settled even when the host
-    # idle throttle paces the guest loop (~1kHz polls).
+    # With the Terrain Map on top, the guest (fn_04CA4) repaints it every 18
+    # timer ticks (~990ms), counted from the repaint that closes a menu.  The
+    # view rectangle is missing for part of each repaint (up to ~650 pixels),
+    # and snapshots are taken from another thread.  So sample the closed state
+    # at several points of that cycle and use the one closest to the base:
+    # a menu that stayed open covers all of them.  The base comes after an
+    # Enter that has the same effect, so it must match a second sample.
     spacing = 3000
+    closed_delays = (500, 750, 1250)
+    snaps = [(2400 + delay, f"base{delay}") for delay in closed_delays]
     # Click/press a title to open its dropdown; releasing the mouse must leave
     # it open (same sticky behavior as keyboard Space), and Escape closes it.
     for label, x, y in MENU_TITLES:
@@ -1357,7 +1606,8 @@ def scenario_menu_titles(args, verbose):
         ]
         snaps.append((t + 1500, label + "_released"))
         key_list.append((t + 1650, KEY_ESC))
-        snaps.append((t + 2650, label + "_closed"))
+        for delay in closed_delays:
+            snaps.append((t + 1650 + delay, f"{label}_closed{delay}"))
         t += spacing
     # After the Speed dropdown order snap above, select the new top
     # Uncapped item (press-drag-release from the Speed title) and verify
@@ -1369,23 +1619,26 @@ def scenario_menu_titles(args, verbose):
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
-    base = run.snap("base")
-    c.need(base is not None, "missing base snapshot")
+    bases = [run.snap(f"base{delay}") for delay in closed_delays]
+    base = next((a for i, a in enumerate(bases) for b in bases[i + 1:]
+                 if diff_pixels(a, b) == 0), None)
+    c.need(base is not None, "no two base snapshots match (missing or not settled)")
     hashes = []
     for label, x, y in MENU_TITLES:
         opened = run.snap(label)
         released = run.snap(label + "_released")
-        closed = run.snap(label + "_closed")
-        if base is None or opened is None or released is None or closed is None:
+        closed = [run.snap(f"{label}_closed{delay}") for delay in closed_delays]
+        if base is None or opened is None or released is None or None in closed:
             c.need(False, f"missing snapshots for menu {label}")
             continue
         d_open = diff_pixels(base, opened, (0, 60, 640, 350))
         d_stays = diff_pixels(base, released, (0, 60, 640, 350))
-        d_closed = diff_pixels(base, closed, (0, 60, 640, 350))
+        closed_diffs = [diff_pixels(base, f, (0, 60, 640, 350)) for f in closed]
+        d_closed = min(closed_diffs)
         hs = opened.region_hash((0, 60, 640, 350))
         hashes.append(hs)
         c.note(f"{label:8s} open_diff={d_open:6d} released_diff={d_stays:6d} "
-               f"closed_diff={d_closed:4d} hash={hs[:10]}")
+               f"closed_diffs={closed_diffs} hash={hs[:10]}")
         # Models/Graphs have compact dropdowns in no-game state (~2k/~1.1k
         # pixels in DOSBox); the other four are larger.  All must be visible,
         # stay visible after releasing the mouse, and close on Escape.
@@ -1393,7 +1646,7 @@ def scenario_menu_titles(args, verbose):
         c.need(d_stays > 800,
                f"releasing menu title {label} closed the dropdown (diff {d_stays})")
         c.need(d_closed < 300,
-               f"closing menu title {label} with Escape failed (diff {d_closed})")
+               f"closing menu title {label} with Escape failed (diffs {closed_diffs})")
         c.need(run.has_input(f"mouse {x},8 buttons=1"),
                f"mouse press on menu {label} not delivered")
     c.need(len(set(hashes)) == len(MENU_TITLES),
@@ -1745,7 +1998,8 @@ def scenario_file_actions(args, verbose):
     """Drive File -> New Planet through the copy-protection prompt to the
     random-planet setup, intro and running simulation."""
     name = "file_actions"
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)] +
+                       intro_retry_keys(10900))
     mouse = ["0:600:340:0"]
     mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
     mouse.extend(click_events(5500, *DLG_CONTINUE))
@@ -1761,10 +2015,10 @@ def scenario_file_actions(args, verbose):
         (7700, "dialog"),
         (9050, "geologic"),
         (10450, "intro"),
-        (12500, "sim1"),
-        (14500, "sim2"),
+        (14200, "sim1"),
+        (16200, "sim2"),
     ])
-    run = run_scenario(name, keys, mouse_script(mouse), snaps, 16,
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 18,
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
@@ -1857,7 +2111,8 @@ def scenario_planets(args, verbose):
 def scenario_game_modes(args, verbose):
     """Exercise Experimental toggle plus Average/Hard/Easy difficulty radios."""
     name = "game_modes"
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)] +
+                       intro_retry_keys(14000))
     mouse = ["0:600:340:0"]
     mouse.extend(drag_events(3200, 10, 8, *FILE_NEW_PLANET))
     mouse.extend(click_events(4600, *DLG_CONTINUE))
@@ -1877,10 +2132,10 @@ def scenario_game_modes(args, verbose):
         (9200, "easy"),
         (10600, "dialog"),
         (13500, "intro"),
-        (15800, "sim1"),
-        (17800, "sim2"),
+        (17300, "sim1"),
+        (19300, "sim2"),
     ])
-    run = run_scenario(name, keys, mouse_script(mouse), snaps, 19,
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 21,
                        args.exe, args.game_dir)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
@@ -3152,6 +3407,124 @@ def scenario_history_graph(args, verbose):
         c.note(f"History close diff {d_close}; closed vs base diff {d_base}")
         c.need(d_close > 5000, f"History window did not close (diff {d_close})")
         c.need(d_base < 4000, f"History close did not return to paused screen (diff {d_base})")
+    return c, run
+
+
+def read_dashboard_csv(path: Path) -> dict[str, list[int]]:
+    """Graph-unit columns of a dashboard CSV export, oldest sample first."""
+    with open(path, newline="", encoding="ascii") as f:
+        rows = list(csv.DictReader(f))
+    suffix = " graph units (0-239)"
+    out = {k[:-len(suffix)]: [int(r[k]) for r in rows]
+           for k in rows[0] if k.endswith(suffix)}
+    out["samples_ago"] = [int(r["samples_ago"]) for r in rows]
+    return out
+
+
+def scenario_planet_dashboard(args, verbose):
+    """The host dashboard charts the native graph history: it follows a running
+    planet, stays still while paused, and its CSV equals the history in the
+    planet saved next.  Then load that save and export again."""
+    def open_page(t):
+        # F9, then up from Close overlay to the Planet dashboard row.
+        return [f"{t + 20 * i}:key:{k}" for i, k in
+                enumerate(["F9", "END", "UP", "UP", "UP", "UP", "ENTER"])]
+
+    def show(t, *extra):
+        # Open, show CO2 and Sea Temperature too, then focus Export CSV.
+        return [*open_page(t),
+                f"{t + 200}:key:HOME", f"{t + 210}:key:SPACE",
+                f"{t + 220}:key:DOWN", f"{t + 230}:key:DOWN",
+                f"{t + 240}:key:DOWN", f"{t + 250}:key:SPACE",
+                f"{t + 260}:key:TAB", *extra]
+
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER),
+                        (24000, "1474"), (24400, "1265"),
+                        (24800, "1f73"), (25200, "1474")])
+    mouse = new_world_flow_mouse(pause_ms=17500)
+    mouse.extend(drag_events(21500, 10, 8, 50, 55))    # File -> Save Planet
+    mouse.extend(click_events(23400, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(26000, *SAVE_DIALOG_SAVE))
+    ui = show(13500, "14000:snap:live1", "16800:snap:live2", "17000:key:ESC",
+              "17100:key:ESC")
+    ui += [*open_page(18800), "19000:key:TAB",   # then time for a first sample
+           "19700:key:ENTER", "19800:snap:paused1", "20600:snap:paused2", "20700:key:ENTER",
+           "20800:key:TAB", "20900:key:ENTER", "21000:snap:exported",
+           "21200:key:ESC", "21300:key:ESC"]
+    run = run_scenario("planet_dashboard", keys, mouse_script(mouse), "", 28,
+                       args.exe, args.game_dir,
+                       extra={"SIMEARTH_UI_SCRIPT": ";".join(ui)})
+    c = Checker("planet_dashboard", verbose)
+    common_boot_checks(c, run)
+    work = run.run_dir / "work"
+    csvs = sorted(work.glob("dashboard_*.csv"))
+    pngs = sorted(work.glob("dashboard_*.png"))
+    shots = {}
+    for name in ("live1", "live2", "paused1", "paused2", "exported"):
+        p = work / f"ui_{name}.ppm"
+        shots[name] = p.read_bytes() if p.is_file() else None
+    c.need(all(shots.values()), "missing dashboard snapshots")
+    c.need(shots["live1"] != shots["live2"], "dashboard did not follow the game")
+    c.need(shots["paused1"] == shots["paused2"], "dashboard changed while paused")
+    c.need(len(csvs) == 2 and len(pngs) == 1,
+           f"exports: {len(csvs)} CSV, {len(pngs)} PNG")
+    save = run.run_dir / "test.pla"
+    if not c.need(save.is_file(), "planet was not saved") or len(csvs) != 2:
+        return c, run
+    c.need(csvs[0].read_bytes() == csvs[1].read_bytes(), "paused CSVs differ")
+    c.need(pngs[0].read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", "bad PNG export")
+    saved = save_format.history_samples(save.read_bytes())
+    shown = read_dashboard_csv(csvs[0])
+    ago = shown.pop("samples_ago")
+    n = len(ago)
+    c.note(f"{n} samples of {', '.join(shown)}")
+    c.note(f"Air Temperature {shown.get('Air Temperature')}")
+    c.need(len(shown) == 6, f"exported series: {sorted(shown)}")
+    c.need(n >= 3 and ago == list(range(n - 1, -1, -1)), f"sample column {ago}")
+    for name, values in shown.items():
+        c.need(values == saved[name], f"{name}: {values} != saved {saved[name]}")
+    c.need(any(shown["Air Temperature"]), "Air Temperature is all zero")
+
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_LOAD))
+    mouse.extend(click_events(5600, *DLG_CONTINUE))
+    mouse.extend(click_events(6600, *LOAD_DIALOG_ROW))
+    mouse.extend(click_events(7400, *LOAD_DIALOG_LOAD))
+    run2 = run_scenario("planet_dashboard_load", keys, mouse_script(mouse), "",
+                        11, args.exe, args.game_dir,
+                        extra={"SIMEARTH_UI_SCRIPT":
+                               ";".join(show(8300, "8900:key:ENTER"))},
+                        prepare=lambda d: shutil.copy2(save, d / "test.pla"))
+    common_boot_checks(c, run2)
+    csvs = sorted((run2.run_dir / "work").glob("dashboard_*.csv"))
+    if c.need(len(csvs) == 1, f"{len(csvs)} CSV exports after loading"):
+        loaded = read_dashboard_csv(csvs[0])
+        new = len(loaded.pop("samples_ago")) - n
+        full = n == 31
+        c.note(f"{new} new samples after loading")
+        c.need(new >= 0, "history was lost on load")
+        for name, values in loaded.items():
+            c.need(full or values[:n] == saved[name],
+                   f"{name} after loading: {values[:n]} != {saved[name]}")
+
+    # Run from inside a copy of the game folder: the page must refuse.
+    def inside_game(d):
+        for f in Path(args.game_dir).iterdir():
+            if f.is_file():
+                shutil.copyfile(f, d / f.name)
+        shutil.copyfile(save, d / "test.pla")
+
+    game = ROOT / "work" / "playtest" / "planet_dashboard_in_game"
+    run3 = run_scenario(game.name, keys, mouse_script(mouse), "", 11, args.exe,
+                        str(game).upper() if os.name == "nt" else str(game),
+                        extra={"SIMEARTH_UI_SCRIPT":
+                               ";".join(show(8300, "8900:key:ENTER"))},
+                        prepare=inside_game)
+    common_boot_checks(c, run3)
+    c.need("[UI] dashboard export refused: Not saved: output is in the game "
+           "folder." in run3.text, "export into the game folder not refused")
+    c.need(not list(game.rglob("dashboard_*")), "exported into the game folder")
     return c, run
 
 
@@ -4973,6 +5346,131 @@ def scenario_climate_layers(args, verbose):
     return merged, results[0][1]
 
 
+def scenario_map_inspector(args, verbose):
+    """Point the map-cell inspector at the running game (issue #53): Map window
+    at two places, two layers and the Edit view, then save the planet and compare
+    every reported cell with the .pla file.  While paused, the inspector is
+    switched on, off and on again: the guest frame must not change at all, and the
+    window picture must change only where the panel is."""
+    import host_ui_test
+    import map_inspector_test
+    import save_format
+
+    def drag_window(t, x0, y0, x1, y1):
+        steps = [f"{t}:{x0}:{y0}:0", f"{t + 150}:{x0}:{y0}:1"]
+        steps += [f"{t + 200 + i * 60}:{x0 + (x1 - x0) * i // 8}:"
+                  f"{y0 + (y1 - y0) * i // 8}:1" for i in range(1, 9)]
+        return steps + [f"{t + 900}:{x1}:{y1}:0"]
+
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (8200, KEY_ENTER),
+                        (30600, "1474"), (31000, "1265"), (31400, "1f73"),
+                        (31800, "1474")])
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3200, 10, 8, *FILE_NEW_PLANET))
+    mouse.extend(click_events(5000, *DLG_CONTINUE))
+    mouse.extend(click_events(6100, 373, 158))          # Earth Modern
+    mouse.extend(slow_drag_events(10200, *SPEED_TITLE, *SPEED_ITEMS["pause"]))
+    # The game parks the Map window at the lower left; its area then starts at
+    # 88,92 and after the second drag at 101,80 (cells from x = 96).
+    mouse.extend(drag_window(12000, 100, 298, 517, 84))
+    mouse.append("13400:300:200:0")                     # Map 53,36
+    mouse.extend(click_events(16000, 104 + 29 * 6, 300))    # Air Temperature
+    mouse.append("17600:420:119:0")                     # Map 83,9
+    mouse.extend(drag_window(19000, 517, 84, 530, 72))
+    mouse.append("22000:300:201:0")                     # Map 51,40
+    mouse.extend(click_events(23500, 300, 34))          # raise the Edit view
+    mouse.append("24500:200:117:0")                     # Edit 8,4
+    mouse.append("26000:600:340:0")
+    mouse.extend(drag_events(27500, 10, 8, *FILE_SAVE))
+    mouse.extend(click_events(29800, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(32700, *SAVE_DIALOG_SAVE))
+    snaps = [(14100, "on"), (14900, "off")]
+
+    def switch(ms, *steps):     # F9, Enhancements, Map inspector
+        return [f"{ms + 40 * i}:key:{k}" for i, k in enumerate(
+            ("F9", "TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC"))]
+
+    ui = switch(11300, "RIGHT", "RIGHT") + ["14100:snap:on"]
+    ui += switch(14300, "LEFT", "LEFT") + ["14900:snap:off"]
+    ui += switch(15100, "RIGHT", "RIGHT") + ["25600:snap:edit"]
+    name = "map_inspector"
+    extra = {"SIMEARTH_UI_CLIENT": "1280x700",
+             "SIMEARTH_UI_SCRIPT": ";".join(ui),
+             "SIMEARTH_PREFS": str(ROOT / "work" / "playtest" / name / "host.ini")}
+    on = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
+                      36, args.exe, args.game_dir, extra=extra)
+    c = Checker(name, verbose)
+    common_boot_checks(c, on)
+
+    # The log in parts: default, on, off, on.
+    parts = re.split(r"^\[UI\] apply id=map_inspector value=(\w+).*$", on.text, flags=re.M)
+    states = [v for v in parts[1::2]]
+    c.need([s for s in states if s != "pointer"] == ["pinned", "off", "pinned"],
+           f"F9 switched the inspector through {states}")
+    c.need("[HOST] inspector" not in parts[0], "inspector ran by default")
+    for state, text in zip(states, parts[2::2]):
+        if state == "off":
+            c.need("[HOST] inspector" not in text, "inspector ran while off")
+    seen = re.findall(r"^\[HOST\] inspector (map|edit) (\d+),(\d+) ([^|]*?) \| (.*?)\r?$",
+                      on.text, re.M)
+    c.note(f"{len(seen)} inspector updates")
+    got = {(view, int(x), int(y), layer) for view, x, y, layer, _ in seen}
+    targets = (("map", 53, 36, "Terrain Map"), ("map", 83, 9, "Air Temperature"),
+               ("map", 51, 40, "Air Temperature"), ("edit", 8, 4, "No data layer"))
+    for want in targets:
+        c.need(want in got, f"inspector never reported {want}")
+    c.need("[HOST] inspector held map 53,36 Air Temperature |" in on.text,
+           "the pinned panel did not follow the layer button")
+
+    # The planet was paused by then, so the save holds the values shown.
+    save_path = on.run_dir / "test.pla"
+    data = save_path.read_bytes() if save_path.is_file() else b""
+    if c.need(len(data) == save_format.EXPECTED_SIZE, "planet was not saved"):
+        cells = {(r[0], r[1]): r for r in map_inspector_test.decode_save(data)}
+        last = {(v, int(x), int(y), layer): dict(f.split("=", 1) for f in text.split(" | "))
+                for v, x, y, layer, text in seen
+                if (v, int(x), int(y), layer) in targets}
+        for key, shown in last.items():
+            r = cells[key[1], key[2]]
+            air, rain, meters = r[8], r[9], r[11]
+            heat = int((air - 70) / 4)
+            want = {"Heat": f"{heat} \u00b0C", "Rain": f"{rain // 10}.{rain % 10} cm/yr",
+                    "Altitude" if meters > 0 else "Depth": f"{abs(meters)} m"}
+            for label, text in want.items():
+                c.need(shown.get(label) == text,
+                       f"{key}: {label} is {shown.get(label)!r}, save says {text!r}")
+            c.need((shown.get("Life") == "No Animals") == (r[3] == 0),
+                   f"{key}: life {shown.get('Life')!r} but byte {r[3]}")
+        c.note(f"{len(last)} cells match the save")
+
+    # The panel's own rectangle, logged once the "on" picture was drawn.
+    m = re.search(r"\[UI\] snap work/ui_on\.ppm.*?"
+                  r"\[HOST\] inspector box (\d+),(\d+) (\d+)x(\d+)", on.text, re.S)
+    guest = on.snap("on"), on.snap("off")
+    client = [on.run_dir / "work" / f"ui_{n}.ppm" for n in ("on", "off")]
+    if c.need(m and all(guest) and all(p.is_file() for p in client),
+              "missing pictures with the inspector on and off"):
+        x, y, w, h = (int(v) for v in m.groups())
+        shown = [Frame(cw, ch, [px[i:i + cw * 3] for i in range(0, len(px), cw * 3)])
+                 for cw, ch, px in map(host_ui_test.read_ppm, client)]
+        inside = diff_pixels(*shown, (x, y, x + w, y + h))
+        total = diff_pixels(*shown, (0, 0, shown[0].w, shown[0].h))
+        c.need(inside > w * h // 2, f"panel not visible: {inside} of {w * h} px")
+        # The game blinks its pointer (at 300,200) while it redraws; nothing
+        # else may change.
+        k = shown[0].w // guest[0].w
+        arrow = (296, 196, 316, 216)
+        rest = total - inside - diff_pixels(*shown, tuple(k * v for v in arrow))
+        c.need(rest == 0, f"{rest} px changed outside the panel")
+        box = (x // k, y // k, (x + w) // k, (y + h) // k)
+        c.need(diff_pixels(*guest, box) == 0, "the panel is in the guest frame")
+        c.need(diff_pixels(*guest, (0, 0, guest[0].w, guest[0].h)) ==
+               diff_pixels(*guest, arrow),
+               "the inspector changed the guest frame")
+        c.note(f"panel {w}x{h} at {x},{y}: {inside} px in the window, 0 in the game")
+    return c, on
+
+
 def scenario_virtual_resize(args, verbose):
     """Grow/shrink live virtual EGA canvas through SIMEARTH_VIRTUAL_SCRIPT
     (headless stand-in for interactive window resizes): the initial frame
@@ -5333,6 +5831,7 @@ def scenario_virtual_dialogs(args, verbose):
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
+    "wheel_windows": scenario_wheel_windows,
     "window_drag": scenario_window_drag,
     "view_icons": scenario_view_icons,
     "left_controls": scenario_left_controls,
@@ -5357,11 +5856,13 @@ SCENARIOS = {
     "model_views": scenario_model_views,
     "window_views": scenario_window_views,
     "history_graph": scenario_history_graph,
+    "planet_dashboard": scenario_planet_dashboard,
     "graph_views": scenario_graph_views,
     "options_toggles": scenario_options_toggles,
     "speed_dates": scenario_speed_dates,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
+    "map_inspector": scenario_map_inspector,
     "air_sample": scenario_air_sample,
     "write_error_paths": scenario_write_error_paths,
     "long_simulation": scenario_long_simulation,

@@ -136,6 +136,20 @@ static void test_hits(int i)
     host_ui_mouse_button(&g_ui, r.x + 1, r.y + 1, 0, 0);        /* release */
     CHECK(g_ui.s[HOST_UI_SET_SCALE].i == 1);
 
+    /* The reset dialog has three buttons that fit side by side. */
+    CHECK(settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL));
+    host_ui_key_event(&g_ui, HOST_UI_KEY_ENTER);
+    HostUiRect prev = { 0, 0, 0, 0 };
+    for (int k = 0; k < 3; k++) {
+        CHECK(host_ui_confirm_button_rect(&g_ui, k, &r));
+        CHECKF(inside(r, i) && prev.x + prev.w <= r.x, "%dx%d reset button %d",
+               g_size[i].w, g_size[i].h, k);
+        host_ui_mouse_move(&g_ui, r.x + r.w / 2, r.y + 1);
+        CHECK(g_ui.hover_button == k);
+        prev = r;
+    }
+    host_ui_key_event(&g_ui, HOST_UI_KEY_ESCAPE);
+
     /* Dialog buttons. */
     host_ui_key_event(&g_ui, HOST_UI_KEY_END);
     host_ui_key_event(&g_ui, HOST_UI_KEY_UP);
@@ -154,6 +168,14 @@ static void test_hits(int i)
     remove("hits.ini");
 }
 
+static int row_on_tab(int row, int tab)
+{
+    const HostSetting *s = host_setting(row);
+    if (row == HOST_UI_ROW_SHORTCUTS) return 0;     /* its page is not registered */
+    return s ? (int)s->tab == tab :
+           row != HOST_UI_ROW_TEST_TONE || tab == HOST_TAB_AUDIO;
+}
+
 static void test_scrolling(void)
 {
     int tiny = SIZES - 1;
@@ -170,17 +192,24 @@ static void test_scrolling(void)
     host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
     CHECK(host_ui_row_rect(&g_ui, 0, &r) == 1); /* reopens at the top */
 
-    /* No scrolling is needed at any supported mode size. */
+    /* A tab scrolls only when it has more rows than fit: 7 at 320x200, 18 at
+     * 640x350 and above. */
     for (int i = 0; i < tiny; i++) {
         start(i, "none.ini");
         host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
         for (int tab = 0; tab < HOST_TAB_COUNT; tab++) {
             CHECK(host_ui_tab_rect(&g_ui, tab, &r) == 1 && inside(r, i));
-            for (int row = 0; row <= HOST_UI_ROW_CLOSE; row++) {
-                const HostSetting *s = host_setting(row);
-                CHECK(host_ui_row_rect(&g_ui, row, &r) ==
-                      (!s || (int)s->tab == tab));
+            int fit = g_size[i].h == 200 ? 7 : 18, n = 0, shown = 0;
+            for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
+                n += row_on_tab(row, tab);
+            for (int row = 0; row < HOST_UI_ROW_COUNT; row++) {
+                int seen = host_ui_row_rect(&g_ui, row, &r);
+                shown += seen;
+                CHECKF(!seen || row_on_tab(row, tab),
+                       "%dx%d tab %d row %d", g_size[i].w, g_size[i].h, tab, row);
             }
+            CHECKF(n <= fit ? shown == n : shown >= fit, "%dx%d tab %d: %d of %d",
+                   g_size[i].w, g_size[i].h, tab, shown, n);
             host_ui_key_event(&g_ui, HOST_UI_KEY_TAB);
         }
     }
