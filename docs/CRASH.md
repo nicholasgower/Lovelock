@@ -94,7 +94,8 @@ wherever it was before.
 - Exit codes and console text are the same with and without the page.  A restart
   from the page exits with 0.  A wrong command line option is only reported on
   the console.
-- If no window can be opened, the system's message box is used.  On Wii U, with
+- If no window can be opened, the system's message box is used.  Without a
+  display (Linux and macOS) the text goes to the console instead.  On Wii U, with
   `SIMEARTH_HEADLESS`, and with SDL's `dummy` or `offscreen` driver nothing is
   shown.
 

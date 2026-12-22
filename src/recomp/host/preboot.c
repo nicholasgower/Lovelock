@@ -145,6 +145,12 @@ PrebootResult preboot_run_script(HostPages *p, const char *script, int w, int h)
 #if defined(PREBOOT_SDL)
 static SDL_Window *g_win;
 
+/* Start SDL video; the caller stops it.  0 without a display. */
+static int video_start(void)
+{
+    return SDL_InitSubSystem(SDL_INIT_VIDEO) == 0;
+}
+
 void *preboot_window_handle(void)
 {
 #ifdef _WIN32
@@ -249,7 +255,7 @@ static PrebootResult run_window(HostPages *p, const char *title)
 #ifdef _WIN32
     SetProcessDPIAware();
 #endif
-    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) return PREBOOT_UNAVAILABLE;
+    if (!video_start()) return PREBOOT_UNAVAILABLE;
     SDL_Rect area = { 0, 0, VIEW_W, VIEW_H };
     (void)SDL_GetDisplayUsableBounds(0, &area);
     int k = area.w >= VIEW_W * 2 + 40 && area.h >= VIEW_H * 2 + 80 ? 2 : 1;
@@ -526,8 +532,12 @@ int preboot_message_box(const char *title, const char *text)
     free(w);
     return ok ? 0 : -1;
 #elif defined(PREBOOT_SDL)
-    return SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, NULL) == 0
-        ? 0 : -1;
+    /* Without a display SDL may start zenity, whose failure looks like an
+     * answer. */
+    if (!video_start()) return -1;
+    int rc = SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title, text, NULL);
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    return rc == 0 ? 0 : -1;
 #else
     (void)title; (void)text;
     return -1;

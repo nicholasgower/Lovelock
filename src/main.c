@@ -5069,6 +5069,7 @@ static int error_page_run(void)
         if (text) {
             host_error_format_details(text, 65536, SIMEARTH_VERSION, note);
             shown = preboot_message_box("Lovelock", text) == 0;
+            if (!shown) fprintf(stderr, "%s", text);
         }
         free(text);
     }
