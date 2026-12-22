@@ -44,6 +44,11 @@
  * blocking the lifted guest.  Mixing is additive and clamped; each engine is
  * kept quiet enough that one active sound mode cannot clip.
  *
+ * Signal path (audio_mixer.h, docs/AUDIO.md section 7): each engine has a
+ * gain, their sum gets master gain/mute, the optional limiter and int16
+ * conversion, then the audio.pcm hook.  All of that is mono.  Balance and mono
+ * only decide how much of the result each output channel gets.
+ *
  * Host audio.pcm hook: audio_set_pcm_hook() installs at most one opt-in PCM
  * processor/drain callback invoked once per mixed block after master gain/mute
  * and int16 conversion, before the backend consumes the buffer.  With no hook
@@ -59,6 +64,7 @@
  * tools/audio_fidelity.py.
  */
 #include "runtime16.h"
+#include "audio_mixer.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -75,6 +81,14 @@
 #define AUD_BARRIER() _ReadWriteBarrier()
 #else
 #define AUD_BARRIER() __atomic_thread_fence(__ATOMIC_ACQ_REL)
+#endif
+
+/* AUDIO_FORCE_SDL lets a test build the SDL2 backend on Windows. */
+#if defined(AUDIO_OFFLINE_TEST)
+#elif defined(_WIN32) && !defined(AUDIO_FORCE_SDL)
+#define AUDIO_BACKEND_WINMM
+#elif defined(SIMEARTH_USE_SDL2)
+#define AUDIO_BACKEND_SDL
 #endif
 
 static volatile int g_speaker_on;
@@ -103,6 +117,56 @@ void audio_set_master_mute(int mute)
 int audio_get_master_mute(void)
 {
     return g_master_mute ? 1 : 0;
+}
+
+/* Mixer controls.  The main thread writes them and the audio thread reads each
+ * one once per block.  Every value is an independent aligned int, so a read is
+ * never torn on x64 or ARM64 and no ordering between them is needed. */
+static volatile int g_mix_gain[AUDIO_SRC_COUNT] = { 100, 100, 100, 100 };
+static volatile int g_mix_balance, g_mix_mono, g_mix_limiter;
+static volatile int g_tone_requests;
+
+static int clamp_int(int v, int lo, int hi)
+{
+    return v < lo ? lo : v > hi ? hi : v;
+}
+
+void audio_set_source_gain(AudioSource src, int percent)
+{
+    if ((unsigned)src < AUDIO_SRC_COUNT)
+        g_mix_gain[src] = clamp_int(percent, 0, AUDIO_GAIN_MAX);
+}
+
+int audio_get_source_gain(AudioSource src)
+{
+    return (unsigned)src < AUDIO_SRC_COUNT ? g_mix_gain[src] : 0;
+}
+
+void audio_set_balance(int balance) { g_mix_balance = clamp_int(balance, -100, 100); }
+int  audio_get_balance(void) { return g_mix_balance; }
+void audio_set_mono(int on) { g_mix_mono = on ? 1 : 0; }
+int  audio_get_mono(void) { return g_mix_mono; }
+void audio_set_limiter(int on) { g_mix_limiter = on ? 1 : 0; }
+int  audio_get_limiter(void) { return g_mix_limiter; }
+
+int audio_get_master_volume(void)
+{
+    return (int)(g_master_gain * 100.0f + 0.5f);
+}
+
+int audio_step_master_volume(int delta_percent)
+{
+    int v = clamp_int(audio_get_master_volume() +
+                      clamp_int(delta_percent, -100, 100), 0, 100);
+    audio_set_master_volume((float)v / 100.0f);
+    return v;
+}
+
+int audio_play_test_tone(void)
+{
+    if (!g_audio_ready) return 0;
+    g_tone_requests++;
+    return 1;
 }
 
 /* Nonzero selects the reference synth.  Set before audio starts. */
@@ -169,37 +233,46 @@ int audio_set_pcm_hook(AudioPcmHookFn fn, void *user)
     return 0;
 }
 
-/* Parse SIMEARTH_VOLUME (0..100, clamped; default 100) and SIMEARTH_MUTE
- * (integer 0/1; default 0) once at audio init. */
-static void audio_load_master_env(void)
+/* An integer variable clamped to lo..hi; unset or malformed gives def. */
+static int audio_env_int(const char *name, int def, int lo, int hi)
 {
-    int volume = 100;
-    int mute = 0;
-    const char *s = getenv("SIMEARTH_VOLUME");
-    if (s) {
-        char *end = NULL;
-        long v = strtol(s, &end, 10);
-        if (end != s) {
-            while (*end == ' ' || *end == '\t') end++;
-            if (*end == '\0') {
-                if (v < 0) v = 0;
-                else if (v > 100) v = 100;
-                volume = (int)v;
-            }
-        }
-    }
-    s = getenv("SIMEARTH_MUTE");
-    if (s) {
-        char *end = NULL;
-        long v = strtol(s, &end, 10);
-        if (end != s) {
-            while (*end == ' ' || *end == '\t') end++;
-            if (*end == '\0') mute = v ? 1 : 0;
-        }
-    }
+    const char *s = getenv(name);
+    char *end = NULL;
+    long v = s ? strtol(s, &end, 10) : 0;
+    if (!s || end == s) return def;
+    while (*end == ' ' || *end == '\t') end++;
+    if (*end) return def;
+    return v < lo ? lo : v > hi ? hi : (int)v;
+}
+
+static int audio_env_flag(const char *name)
+{
+    return audio_env_int(name, 0, -1, 1) != 0;
+}
+
+/* Read the SIMEARTH_* audio variables once at audio init. */
+static void audio_load_env(void)
+{
+    static const char *const gain_env[AUDIO_SRC_COUNT] = {
+        "SIMEARTH_GAIN_SPEAKER", "SIMEARTH_GAIN_ADLIB",
+        "SIMEARTH_GAIN_COVOX", "SIMEARTH_GAIN_TANDY",
+    };
+    int volume = audio_env_int("SIMEARTH_VOLUME", 100, 0, 100);
+    int mute = audio_env_flag("SIMEARTH_MUTE");
     audio_set_master_volume((float)volume / 100.0f);
     audio_set_master_mute(mute);
     trace_log("[AUDIO] master volume=%d%% mute=%d\n", volume, mute);
+    for (int i = 0; i < AUDIO_SRC_COUNT; i++)
+        audio_set_source_gain((AudioSource)i,
+                              audio_env_int(gain_env[i], 100, 0, AUDIO_GAIN_MAX));
+    audio_set_balance(audio_env_int("SIMEARTH_BALANCE", 0, -100, 100));
+    audio_set_mono(audio_env_flag("SIMEARTH_MONO"));
+    audio_set_limiter(audio_env_flag("SIMEARTH_LIMITER"));
+    trace_log("[AUDIO] mixer speaker=%d adlib=%d covox=%d tandy=%d balance=%d "
+              "mono=%d limiter=%d\n", g_mix_gain[AUDIO_SRC_SPEAKER],
+              g_mix_gain[AUDIO_SRC_OPL2], g_mix_gain[AUDIO_SRC_AY],
+              g_mix_gain[AUDIO_SRC_TANDY], g_mix_balance, g_mix_mono,
+              g_mix_limiter);
 }
 
 /* ---- sound-card port models ------------------------------------------- */
@@ -270,7 +343,7 @@ static void audio_ev_push(uint8_t kind, uint8_t reg, uint8_t val)
 #define AUDIO_PI        3.14159265358979323846
 
 static double g_phase;
-static void audio_fill(int16_t *buf, unsigned nsamp);
+static void mix_reset(void);
 
 static int g_tables_ready;
 static double g_sin_tab[1024];
@@ -1047,13 +1120,21 @@ static double tandy_next_sample(double rate)
  * keeps their square-wave harmonics from folding back as audible tones. */
 #define PSG_OVERSAMPLE 8
 
-static double psg_ref_next_sample(void)
+/* Also returns each chip's own output for the meters. */
+static double psg_ref_next_sample(double ay_gain, double tandy_gain,
+                                  double *ay_out, double *tandy_out)
 {
-    double sum = 0.0;
+    double sum = 0.0, ay = 0.0, tandy = 0.0;
     for (int i = 0; i < PSG_OVERSAMPLE; i++) {
-        sum += ay_next_sample((double)AUDIO_SR * PSG_OVERSAMPLE);
-        sum += tandy_next_sample((double)AUDIO_SR * PSG_OVERSAMPLE);
+        double a = ay_next_sample((double)AUDIO_SR * PSG_OVERSAMPLE) * ay_gain;
+        double t = tandy_next_sample((double)AUDIO_SR * PSG_OVERSAMPLE) * tandy_gain;
+        sum += a;
+        sum += t;
+        ay += a;
+        tandy += t;
     }
+    *ay_out = ay / PSG_OVERSAMPLE;
+    *tandy_out = tandy / PSG_OVERSAMPLE;
     return sum / PSG_OVERSAMPLE;
 }
 
@@ -1120,11 +1201,7 @@ void audio_offline_reset(void)
     g_speaker_freq = 291;
     g_master_gain = 1.0f;
     g_master_mute = 0;
-}
-
-void audio_offline_render(int16_t *buf, unsigned nsamp)
-{
-    audio_fill(buf, nsamp);
+    mix_reset();
 }
 
 /* ---- port I/O models --------------------------------------------------- */
@@ -1288,8 +1365,130 @@ void audio_set_speaker(int on, unsigned freq)
     g_speaker_freq = freq;
 }
 
+/* A gain that moves to each new target in a straight 10 ms line. */
+#define MIX_RAMP_SAMPLES (AUDIO_SR / 100u)
+typedef struct { double value, target, step; unsigned left; } MixRamp;
+
+static void mix_ramp_to(MixRamp *r, double target, int now)
+{
+    if (now) {
+        r->value = r->target = target;
+        r->left = 0;
+    } else if (target != r->target) {
+        r->target = target;
+        r->step = (target - r->value) / MIX_RAMP_SAMPLES;
+        r->left = MIX_RAMP_SAMPLES;
+    }
+}
+
+static double mix_ramp_next(MixRamp *r)
+{
+    if (r->left) {
+        r->value += r->step;
+        if (--r->left == 0) r->value = r->target;
+    }
+    return r->value;
+}
+
+/* Peak limiter without look-ahead, so it adds no delay.  It turns down at once
+ * when a peak passes the ceiling, holds for 20 ms and recovers over 0.2 s. */
+#define MIX_LIMIT_CEILING 29204.0       /* -1 dBFS */
+#define MIX_LIMIT_HOLD    (AUDIO_SR / 50u)
+#define MIX_LIMIT_RELEASE (1.0 / (0.2 * AUDIO_SR))
+
+#define MIX_TONE_SAMPLES  AUDIO_SR
+#define MIX_TONE_HZ       440.0
+#define MIX_METER_FALL    (0.3 * AUDIO_SR)
+
+/* Audio thread only. */
+static struct {
+    int fresh, fresh_out;       /* take the first settings without a fade */
+    MixRamp gain[AUDIO_SRC_COUNT], master, limit, left, right;
+    double limit_gain;
+    unsigned limit_hold;
+    int tone_seen;
+    unsigned tone_left;
+    double tone_phase;
+    MixRamp tone;
+} g_mix;
+
+/* Written by the audio thread, read by anyone; independent ints as above. */
+static volatile int g_meter_src[AUDIO_SRC_COUNT], g_meter_out[2];
+static volatile int g_meter_limit = 100;
+static volatile unsigned g_meter_clipped;
+
+static void mix_reset(void)
+{
+    memset(&g_mix, 0, sizeof g_mix);
+    g_mix.fresh = g_mix.fresh_out = 1;
+    g_mix.limit_gain = 1.0;
+    g_mix.tone_seen = g_tone_requests;
+    for (int i = 0; i < AUDIO_SRC_COUNT; i++) {
+        g_mix_gain[i] = 100;
+        g_meter_src[i] = 0;
+    }
+    g_mix_balance = g_mix_mono = g_mix_limiter = 0;
+    g_meter_out[0] = g_meter_out[1] = 0;
+    g_meter_limit = 100;
+    g_meter_clipped = 0;
+}
+
+static double mix_abs(double v) { return v < 0.0 ? -v : v; }
+
+static void mix_peak(double *peak, double v)
+{
+    v = mix_abs(v);
+    if (v > *peak) *peak = v;
+}
+
+static int16_t mix_round(double v)
+{
+    return (int16_t)(v >= 0.0 ? v + 0.5 : v - 0.5);
+}
+
+static int mix_meter(int old, double peak, unsigned nsamp)
+{
+    double keep = 1.0 - (double)nsamp / MIX_METER_FALL;
+    int fallen = keep > 0.0 ? (int)(old * keep) : 0;
+    int now = (int)(peak + 0.5);
+    return now > fallen ? now : fallen;
+}
+
+/* The gain that keeps this sample at or below the ceiling. */
+static double mix_limit_gain(double sample)
+{
+    double mag = mix_abs(sample);
+    double need = mag > MIX_LIMIT_CEILING ? MIX_LIMIT_CEILING / mag : 1.0;
+    double g = g_mix.limit_gain;
+    if (need < 1.0 && need <= g) {
+        g = need;
+        g_mix.limit_hold = MIX_LIMIT_HOLD;
+    } else if (g_mix.limit_hold) {
+        g_mix.limit_hold--;
+    } else if (g < 1.0) {
+        g += (1.0 - g) * MIX_LIMIT_RELEASE;
+        if (g > 0.9999) g = 1.0;
+        if (g > need) g = need;
+    }
+    g_mix.limit_gain = g;
+    return g;
+}
+
+static double mix_tone_next(void)
+{
+    if (!g_mix.tone_left) return 0.0;
+    if (g_mix.tone_left == MIX_RAMP_SAMPLES) mix_ramp_to(&g_mix.tone, 0.0, 0);
+    g_mix.tone_left--;
+    double v = g_sin_tab[(int)(g_mix.tone_phase * 1024.0) & 1023];
+    g_mix.tone_phase += MIX_TONE_HZ / (double)AUDIO_SR;
+    if (g_mix.tone_phase >= 1.0) g_mix.tone_phase -= 1.0;
+    return v * mix_ramp_next(&g_mix.tone) * AUDIO_AMPLITUDE;
+}
+
+/* Render one mono block up to and including the audio.pcm hook. */
 static void audio_fill(int16_t *buf, unsigned nsamp)
 {
+    if (!nsamp) return;
     audio_drain_events();
     int on = g_speaker_on;
     unsigned freq = g_speaker_freq;
@@ -1297,8 +1496,28 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
     double step = (double)freq / (double)AUDIO_SR;
     int mute = g_master_mute;
     double gain = (double)g_master_gain;
-    int scale = !mute && gain != 1.0;
+    double peak[AUDIO_SRC_COUNT] = { 0.0 };
+    double limit_min = 1.0;
+    unsigned clipped = 0;
+
+    int fresh = g_mix.fresh;
+    g_mix.fresh = 0;
+    for (int s = 0; s < AUDIO_SRC_COUNT; s++)
+        mix_ramp_to(&g_mix.gain[s], g_mix_gain[s] / 100.0, fresh);
+    mix_ramp_to(&g_mix.master, mute ? 0.0 : gain, fresh);
+    mix_ramp_to(&g_mix.limit, g_mix_limiter ? 1.0 : 0.0, fresh);
+    int requests = g_tone_requests;
+    if (requests != g_mix.tone_seen) {
+        g_mix.tone_seen = requests;
+        if (!g_mix.tone_left) g_mix.tone_phase = 0.0;
+        g_mix.tone_left = MIX_TONE_SAMPLES;
+        mix_ramp_to(&g_mix.tone, 1.0, 0);
+    }
+
     for (unsigned i = 0; i < nsamp; i++) {
+        double src[AUDIO_SRC_COUNT], g[AUDIO_SRC_COUNT];
+        for (int s = 0; s < AUDIO_SRC_COUNT; s++)
+            g[s] = mix_ramp_next(&g_mix.gain[s]);
         double sample = 0.0;
         if (speaker_audible) {
             sample = (g_phase < 0.5) ? AUDIO_AMPLITUDE : -AUDIO_AMPLITUDE;
@@ -1307,30 +1526,98 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
         } else {
             g_phase = 0.0;
         }
-        sample += opl_next_sample();
+        /* Keep this order of additions: it decides the last bit. */
+        sample *= g[AUDIO_SRC_SPEAKER];
+        src[AUDIO_SRC_SPEAKER] = sample;
+        src[AUDIO_SRC_OPL2] = opl_next_sample() * g[AUDIO_SRC_OPL2];
+        sample += src[AUDIO_SRC_OPL2];
         if (g_ref_synth) {
-            sample += psg_ref_next_sample();
+            sample += psg_ref_next_sample(g[AUDIO_SRC_AY], g[AUDIO_SRC_TANDY],
+                                          &src[AUDIO_SRC_AY],
+                                          &src[AUDIO_SRC_TANDY]);
         } else {
-            sample += ay_next_sample((double)AUDIO_SR);
-            sample += tandy_next_sample((double)AUDIO_SR);
+            src[AUDIO_SRC_AY] = ay_next_sample((double)AUDIO_SR) * g[AUDIO_SRC_AY];
+            src[AUDIO_SRC_TANDY] = tandy_next_sample((double)AUDIO_SR) *
+                                   g[AUDIO_SRC_TANDY];
+            sample += src[AUDIO_SRC_AY];
+            sample += src[AUDIO_SRC_TANDY];
         }
-        if (mute) sample = 0.0;
-        else if (scale) sample *= gain;
-        if (sample > 32767.0) sample = 32767.0;
-        else if (sample < -32768.0) sample = -32768.0;
-        buf[i] = (int16_t)(sample >= 0.0 ? sample + 0.5 : sample - 0.5);
-    }
-    if (nsamp) {
-        AudPcmHook *hook = aud_ptr_load(&g_pcm_hook_active);
-        if (hook && hook->fn && !g_pcm_hook_busy) {
-            g_pcm_hook_busy = 1;
-            AUD_BARRIER();
-            hook->fn(hook->user, buf, nsamp, mute,
-                     (float)gain);
-            AUD_BARRIER();
-            g_pcm_hook_busy = 0;
+        for (int s = 0; s < AUDIO_SRC_COUNT; s++) mix_peak(&peak[s], src[s]);
+
+        sample += mix_tone_next();
+        sample *= mix_ramp_next(&g_mix.master);
+        double wet = mix_ramp_next(&g_mix.limit);
+        if (wet > 0.0) {
+            double lg = 1.0 + wet * (mix_limit_gain(sample) - 1.0);
+            if (lg < limit_min) limit_min = lg;
+            sample *= lg;
+        } else {
+            g_mix.limit_gain = 1.0;
+            g_mix.limit_hold = 0;
         }
+        if (sample > 32767.0) { sample = 32767.0; clipped++; }
+        else if (sample < -32768.0) { sample = -32768.0; clipped++; }
+        buf[i] = mix_round(sample);
     }
+
+    for (int s = 0; s < AUDIO_SRC_COUNT; s++)
+        g_meter_src[s] = mix_meter(g_meter_src[s], peak[s], nsamp);
+    g_meter_limit = (int)(limit_min * 100.0 + 0.5);
+    if (clipped) g_meter_clipped += clipped;
+
+    AudPcmHook *hook = aud_ptr_load(&g_pcm_hook_active);
+    if (hook && hook->fn && !g_pcm_hook_busy) {
+        g_pcm_hook_busy = 1;
+        AUD_BARRIER();
+        hook->fn(hook->user, buf, nsamp, mute, (float)gain);
+        AUD_BARRIER();
+        g_pcm_hook_busy = 0;
+    }
+}
+
+/* Render interleaved stereo.  Balance only turns one side down, so centre
+ * sends the mono mix to both sides unchanged and nothing can clip here. */
+static void audio_fill_stereo(int16_t *lr, unsigned frames)
+{
+    int16_t mono[AUDIO_NSAMP];
+    while (frames) {
+        unsigned n = frames < AUDIO_NSAMP ? frames : AUDIO_NSAMP;
+        double peak[2] = { 0.0, 0.0 };
+        audio_fill(mono, n);
+        int bal = g_mix_mono ? 0 : g_mix_balance;
+        mix_ramp_to(&g_mix.left, bal > 0 ? (100 - bal) / 100.0 : 1.0, g_mix.fresh_out);
+        mix_ramp_to(&g_mix.right, bal < 0 ? (100 + bal) / 100.0 : 1.0, g_mix.fresh_out);
+        g_mix.fresh_out = 0;
+        for (unsigned i = 0; i < n; i++) {
+            lr[2 * i] = mix_round(mono[i] * mix_ramp_next(&g_mix.left));
+            lr[2 * i + 1] = mix_round(mono[i] * mix_ramp_next(&g_mix.right));
+            mix_peak(&peak[0], lr[2 * i]);
+            mix_peak(&peak[1], lr[2 * i + 1]);
+        }
+        for (int c = 0; c < 2; c++)
+            g_meter_out[c] = mix_meter(g_meter_out[c], peak[c], n);
+        lr += 2 * n;
+        frames -= n;
+    }
+}
+
+void audio_get_meters(AudioMeters *out)
+{
+    for (int i = 0; i < AUDIO_SRC_COUNT; i++) out->source[i] = g_meter_src[i];
+    out->left = g_meter_out[0];
+    out->right = g_meter_out[1];
+    out->limiter_percent = g_meter_limit;
+    out->clipped = g_meter_clipped;
+}
+
+void audio_offline_render(int16_t *buf, unsigned nsamp)
+{
+    audio_fill(buf, nsamp);
+}
+
+void audio_offline_render_stereo(int16_t *lr, unsigned frames)
+{
+    audio_fill_stereo(lr, frames);
 }
 
 /* ---- platform audio backends ------------------------------------------ */
@@ -1339,10 +1626,10 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
 void audio_init(void)
 {
     audio_offline_reset();
-    audio_load_master_env();
+    audio_load_env();
 }
 void audio_shutdown(void) { }
-#elif defined(_WIN32)
+#elif defined(AUDIO_BACKEND_WINMM)
 #include <windows.h>
 #include <mmsystem.h>
 
@@ -1350,7 +1637,7 @@ void audio_shutdown(void) { }
 
 static HWAVEOUT g_wo;
 static WAVEHDR g_wh[AUDIO_NBUF];
-static int16_t g_abuf[AUDIO_NBUF][AUDIO_NSAMP];
+static int16_t g_abuf[AUDIO_NBUF][AUDIO_NSAMP * 2];
 static int g_busy[AUDIO_NBUF];
 static volatile int g_quit;
 static HANDLE g_thread;
@@ -1365,10 +1652,10 @@ static DWORD WINAPI audio_thread(LPVOID unused)
                 waveOutUnprepareHeader(g_wo, &g_wh[i], sizeof(WAVEHDR));
                 g_busy[i] = 0;
             }
-            audio_fill(g_abuf[i], AUDIO_NSAMP);
+            audio_fill_stereo(g_abuf[i], AUDIO_NSAMP);
             memset(&g_wh[i], 0, sizeof g_wh[i]);
             g_wh[i].lpData = (LPSTR)g_abuf[i];
-            g_wh[i].dwBufferLength = AUDIO_NSAMP * sizeof(int16_t);
+            g_wh[i].dwBufferLength = sizeof g_abuf[i];
             if (waveOutPrepareHeader(g_wo, &g_wh[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR)
                 continue;
             if (waveOutWrite(g_wo, &g_wh[i], sizeof(WAVEHDR)) == MMSYSERR_NOERROR)
@@ -1385,12 +1672,12 @@ void audio_init(void)
 {
     if (g_audio_ready) return;
     audio_offline_reset();
-    audio_load_master_env();
+    audio_load_env();
     if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
     WAVEFORMATEX wf;
     memset(&wf, 0, sizeof wf);
     wf.wFormatTag = WAVE_FORMAT_PCM;
-    wf.nChannels = 1;
+    wf.nChannels = 2;
     wf.nSamplesPerSec = AUDIO_SR;
     wf.wBitsPerSample = 16;
     wf.nBlockAlign = (WORD)(wf.nChannels * wf.wBitsPerSample / 8);
@@ -1428,7 +1715,7 @@ void audio_shutdown(void)
     }
     g_audio_ready = 0;
 }
-#elif defined(SIMEARTH_USE_SDL2)
+#elif defined(AUDIO_BACKEND_SDL)
 #ifndef SDL_MAIN_HANDLED
 #define SDL_MAIN_HANDLED
 #endif
@@ -1441,15 +1728,15 @@ static void SDLCALL audio_sdl_callback(void *userdata, Uint8 *stream, int len)
 {
     (void)userdata;
     if (len <= 0) return;
-    unsigned nsamp = (unsigned)len / (unsigned)sizeof(int16_t);
-    audio_fill((int16_t *)(void *)stream, nsamp);
+    unsigned frames = (unsigned)len / (unsigned)(2 * sizeof(int16_t));
+    audio_fill_stereo((int16_t *)(void *)stream, frames);
 }
 
 void audio_init(void)
 {
     if (g_audio_ready) return;
     audio_offline_reset();
-    audio_load_master_env();
+    audio_load_env();
     if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
     if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
         trace_log("[AUDIO] SDL_InitSubSystem(audio) failed: %s\n", SDL_GetError());
@@ -1460,7 +1747,7 @@ void audio_init(void)
     SDL_zero(have);
     want.freq = AUDIO_SR;
     want.format = AUDIO_S16SYS;
-    want.channels = 1;
+    want.channels = 2;
     want.samples = AUDIO_NSAMP;
     want.callback = audio_sdl_callback;
     g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
@@ -1495,7 +1782,7 @@ void audio_shutdown(void)
 void audio_init(void)
 {
     audio_offline_reset();
-    audio_load_master_env();
+    audio_load_env();
 }
 void audio_shutdown(void) { }
 #endif
@@ -1504,15 +1791,15 @@ void audio_report(void)
 {
     if (!trace_enabled()) return;
     fprintf(stderr, "[AUDIO] backend=%s",
-#ifdef _WIN32
+#if defined(AUDIO_BACKEND_WINMM)
             g_audio_backend_ok ? "winmm" : "silent"
-#elif defined(SIMEARTH_USE_SDL2)
+#elif defined(AUDIO_BACKEND_SDL)
             g_audio_backend_ok ? "sdl2" : "silent"
 #else
             "silent"
 #endif
     );
-#if defined(SIMEARTH_USE_SDL2) && !defined(_WIN32)
+#ifdef AUDIO_BACKEND_SDL
     if (g_audio_backend_ok && g_sdl_audio_driver[0])
         fprintf(stderr, " driver=%s", g_sdl_audio_driver);
 #endif

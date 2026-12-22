@@ -168,7 +168,7 @@ port write is also queued in a 4096-entry single-producer/single-consumer ring
 (an ordered event stream, not a shared register snapshot) so the real-time
 audio thread or offline renderer applies register changes without blocking the
 guest.  The synthesis engines are mixed additively into the existing 44.1 kHz
-mono int16 output stream and clamped; each mode's scale keeps a single active
+mono int16 mix and clamped (section 7 turns it into stereo); each mode's scale keeps a single active
 engine below full scale (the existing speaker square stays at amplitude 4500).
 
 - **AdLib/OPL2 (`0x388`/`0x389`)**: the status-port probe model now models
@@ -284,11 +284,13 @@ booting (exit 2).
 `src/recomp/audio.c` exposes `audio_set_master_volume(float)` (0..1, clamped)
 and `audio_set_master_mute(int)` (declared in `runtime16.h`).  The gain/mute
 is applied once per sample at the very end of `audio_fill()`, after the
-speaker + OPL2 + AY + Tandy mix and before int16 clamping/rounding, so it
+speaker + OPL2 + AY + Tandy mix and before the limiter and int16
+clamping/rounding, so it
 affects every backend (winmm waveOut, SDL2 callback, silent stub) and every
 sound mode uniformly.  Guest PIT/port/event timing and internal synth
 amplitudes are unchanged.  The default (gain 1.0, unmuted) is a bit-exact
-pass-through that skips the multiply; muting emits zeros.
+pass-through.  A change while sound plays fades over 10 ms, so muting reaches
+exact zeros after that fade (section 7).
 
 At `audio_init()` the host parses two environment variables:
 - `SIMEARTH_VOLUME`: integer 0..100, clamped to that range; unset/invalid
@@ -487,8 +489,7 @@ Results:
 - **Silent alternatives**: `Sound Mode: N` remains silent.  The default host
   sound policy is `auto` (original `Sound Mode: I` -> AdLib/OPL2 `A`); use
   `--sound config`/`SIMEARTH_SOUND=config` or `--sound pc` to enable the PC
-  speaker explicitly.  Host master volume/mute is env/API-only
-  (`SIMEARTH_VOLUME`/`SIMEARTH_MUTE`); no guest/menu UI volume control yet.
+  speaker explicitly.
   Sound Mode I behavior (PIT ch2/port 61 -> speaker square through
   winmm/SDL2/silent stub) is preserved when enabled.
 - The host does not currently forward guest command-line `/s` switches; only
@@ -603,3 +604,95 @@ timing are the same.
   chips are not modelled or compared.
 - **Live playback** through winmm, SDL2 or a real device is not part of these
   measurements.
+
+## 7. Mixer
+
+`src/recomp/audio_mixer.h` lists the controls and `audio.c` implements them.
+The defaults leave every sample unchanged, and all controls work while the game
+plays.
+
+```
+speaker --gain--+
+OPL2 -----gain--+
+AY8930 ---gain--+-- sum --> master volume --> limiter --> int16 --> audio.pcm --> balance --> left
+SN76489 --gain--+           and mute                      (mono)    hook          or mono --> right
+test tone ------+
+```
+
+| Control | Range (default) | Environment variable |
+|---|---|---|
+| Speaker, AdLib, Covox, Tandy gain | 0..200% (100) | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` |
+| Balance | -100 left .. 100 right (0) | `SIMEARTH_BALANCE` |
+| Mono | off/on (off) | `SIMEARTH_MONO` |
+| Limiter | off/on (off) | `SIMEARTH_LIMITER` |
+
+- **Gain changes** fade in a straight line over 10 ms, so they do not click.
+  Values set before audio starts apply from the first sample.
+- **Balance** turns one side down and never turns the other up.  Centre is full
+  level on both sides.
+- **Mono** sends the full mix to both sides and ignores balance.  Every synth is
+  mono already, so it only makes a difference when balance is off centre.
+- **Limiter** keeps peaks at or below -1 dBFS (29,204).  It turns down at once,
+  holds for 20 ms and recovers over about 0.2 s.  It does not look ahead, so it
+  adds no delay; the first peak of a sudden loud sound is flattened instead.
+  Without it, a mix raised above full scale clips.
+- **Meters** (`audio_get_meters()`) report each source's peak, both output peaks,
+  the limiter's gain and a count of clipped samples.  The audio thread stores
+  them after each block; reading them cannot delay audio.
+- **Test tone** (`audio_play_test_tone()`) adds a one-second 440 Hz tone to the
+  mix, so it follows master volume, mute, limiter and balance.
+- **Shortcuts** can use `audio_step_master_volume()` and
+  `audio_set_master_mute()`.  No keys are assigned yet.
+
+### What can be separated
+
+Each synth has its own gain.  Music and sound effects do not: the game plays both
+through the synth of the current sound mode, and the port writes that reach the
+host carry no such label.  Whether the driver keeps them on fixed channels has not
+been traced.  The game's own Options menu can turn Music or Sound
+Effects off.  Only one sound mode runs at a time, so usually one of the four gains
+matters; the others keep modes with different loudness balanced when you switch.
+
+### `audio.pcm` hooks stay mono
+
+Hooks receive the same mono int16 block as before, once per block of up to 512
+samples, and whatever they write reaches both sides.  Because every source is
+mono, a stereo version would hand hooks the same samples twice, so the interface
+was not changed.  Two details follow:
+
+- The limiter runs before the hook, so a hook can exceed its ceiling.
+- After a mute, the hook sees `muted = 1` at once while the block may still be
+  fading out.
+
+If a stereo source is ever added, give stereo hooks a new event instead of
+changing this one.
+
+### Threads
+
+The main thread writes each control as a separate aligned `int` and the audio
+thread reads it once per block; meters go the other way.  No value depends on
+another, so these need no fences on ARM64.  The event ring and hook pointer keep
+the fences described in [ARM64.md](ARM64.md).
+
+### Tests
+
+```powershell
+py -3.14 tools\audio_mixer_test.py                    # mixer and both backends, silent
+py -3.14 tools\audio_fidelity.py --baseline origin/main # unchanged default samples
+```
+
+`audio_mixer_test.py` renders the mixer to memory, runs the winmm backend on a
+fake device and the SDL2 backend on SDL's `dummy` driver, and fails on clicks or
+underruns.  `--baseline` compares the default and `reference-audio` synths, on the
+mono path and on both stereo channels.
+
+**Manual checks, not done yet.**  These need a person listening on Windows and
+Linux:
+
+1. Play the test tone: it is clean, starts and stops without a click, and comes
+   from both sides.
+2. Move balance fully left and right while the tone plays; then turn mono on.
+3. Drag volume and a source gain during music: no clicks or crackle.
+4. Set the active source to 200% with the limiter off and on, and judge whether
+   the limiter pumps.
+5. Mute, unmute, and switch windows with `mute-focus` enabled.
