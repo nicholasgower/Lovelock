@@ -1146,6 +1146,7 @@ static int ui_query_display_refresh_hz(void)
 static int g_ui_refresh_hz;
 static unsigned long long g_ui_refresh_checked_us;
 static unsigned long long g_ui_next_present_us;
+static unsigned long long g_ui_rest_until_us;   /* 0 without a filter */
 
 static int ui_display_refresh_hz(void)
 {
@@ -1171,6 +1172,7 @@ static int ui_present_due(void)
 {
     if (runtime_present_held()) return 0;
     unsigned long long now = host_us();
+    if (now < g_ui_rest_until_us) return 0;
     unsigned long long period = 1000000ULL / (unsigned long long)ui_display_refresh_hz();
     if (period < 1000ULL) period = 1000ULL;
     if (g_ui_next_present_us == 0 ||
@@ -3465,7 +3467,10 @@ void platform_ui_poll(CPU *cpu)
         ui_screenshot_action(action);
     }
     if (ui_present_due()) {
+        unsigned long long start = host_us();
         sdl_present(cpu);
+        g_ui_rest_until_us =
+            host_present_rest_until(&g_present_cfg, start, host_us());
         ui_title_poll(cpu);
     }
 }
@@ -4325,7 +4330,10 @@ void platform_ui_poll(CPU *cpu)
         ui_screenshot_action(action);
     }
     if (ui_present_due()) {
+        unsigned long long start = host_us();
         ui_present(cpu);
+        g_ui_rest_until_us =
+            host_present_rest_until(&g_present_cfg, start, host_us());
         ui_title_poll(cpu);
     }
 }

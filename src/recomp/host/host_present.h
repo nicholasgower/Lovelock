@@ -105,6 +105,13 @@ int host_present_filter(HostPresent *hp, const HostPresentConfig *cfg,
                         HostPresentImage *out);
 void host_present_free(HostPresent *hp);
 
+/* Earliest time for the next frame after one that took from start to end, in
+ * any unit.  Filtering shares the game's thread, so it gets at most half of the
+ * time.  0 (no limit) without a filter. */
+unsigned long long host_present_rest_until(const HostPresentConfig *cfg,
+                                           unsigned long long start,
+                                           unsigned long long end);
+
 /* The whole client area in software, as RGB24, for runs without a window. */
 void host_present_compose(HostPresent *hp, const HostPresentConfig *cfg,
                           const HostPresentView *v, const uint8_t *rgb,

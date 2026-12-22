@@ -345,6 +345,14 @@ int host_present_filter(HostPresent *hp, const HostPresentConfig *cfg,
     return 1;
 }
 
+unsigned long long host_present_rest_until(const HostPresentConfig *cfg,
+                                           unsigned long long start,
+                                           unsigned long long end)
+{
+    if (cfg->filter == HOST_FILTER_NEAREST || end < start) return 0;
+    return end + (end - start);
+}
+
 void host_present_compose(HostPresent *hp, const HostPresentConfig *cfg,
                           const HostPresentView *v, const uint8_t *rgb,
                           uint8_t *out)

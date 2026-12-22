@@ -398,6 +398,15 @@ static void test_filters(void)
     free(src);
 }
 
+static void test_rest(void)
+{
+    HostPresentConfig cfg = { HOST_FILTER_CRT, HOST_ASPECT_SQUARE, HOST_FIT_AUTO };
+    CHECK(host_present_rest_until(&cfg, 1000, 21000) == 41000);
+    CHECK(host_present_rest_until(&cfg, 1000, 1000) == 1000);
+    cfg.filter = HOST_FILTER_NEAREST;
+    CHECK(host_present_rest_until(&cfg, 1000, 21000) == 0);
+}
+
 /* Average brightness of a flat white picture, per output row. */
 static void test_crt_look(void)
 {
@@ -475,6 +484,7 @@ int main(int argc, char **argv)
     test_auto_4_3();
     test_sizes();
     test_filters();
+    test_rest();
     test_crt_look();
     return ht_finish("host_present");
 }

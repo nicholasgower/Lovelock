@@ -484,7 +484,8 @@ mouse (#46).  The Wii U build keeps its own aspect-correct rectangle and is not
 filtered.
 
 **Cost.**  Filters run on the CPU, on the same thread as the game.  Only output
-rows that show a changed game row are redone.  Measured with gcc -O2 on the
+rows that show a changed game row are redone, and after each filtered frame the
+game gets at least as much time as the frame took.  Measured with gcc -O2 on the
 development PC (`host_present_test --bench`), without the backend's own copy:
 
 | Canvas -> output | Sharp, every row | CRT, every row | Cursor-sized change |
