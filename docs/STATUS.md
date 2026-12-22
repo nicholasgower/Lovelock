@@ -156,7 +156,7 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 57/57
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  5,426 game-free C checks + 25 headless boot cases (28 on SDL2) for the tabbed F9 settings
+  6,269 game-free C checks + 30 headless boot cases (33 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 412 recorded option cases.
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,

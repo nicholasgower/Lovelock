@@ -109,7 +109,7 @@ static void test_hits(int i)
     remove("hits.ini");
     start(i, "hits.ini");
     host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
-    for (int row = 0; row < HOST_UI_ROW_COUNT; row++) {
+    for (int row = 0; row <= HOST_UI_ROW_CLOSE; row++) {
         /* Keyboard navigation brings any row into view. */
         CHECK(settings_goto(&g_ui, row));
         int seen = host_ui_row_rect(&g_ui, row, &r);
@@ -176,7 +176,7 @@ static void test_scrolling(void)
         host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
         for (int tab = 0; tab < HOST_TAB_COUNT; tab++) {
             CHECK(host_ui_tab_rect(&g_ui, tab, &r) == 1 && inside(r, i));
-            for (int row = 0; row < HOST_UI_ROW_COUNT; row++) {
+            for (int row = 0; row <= HOST_UI_ROW_CLOSE; row++) {
                 const HostSetting *s = host_setting(row);
                 CHECK(host_ui_row_rect(&g_ui, row, &r) ==
                       (!s || (int)s->tab == tab));

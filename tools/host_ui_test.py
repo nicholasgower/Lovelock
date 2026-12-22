@@ -699,7 +699,57 @@ class BootSuite:
             fails.append(f"host actions {ids}, expected {want}")
         if r["text"].count("[UI] close") != 1:
             fails.append("F9 did not close the overlay")
+        if (r["dir"] / "prefs.shortcuts.ini").exists():
+            fails.append("wrote a shortcuts file without a change")
         self.check("default_host_shortcuts", fails)
+
+        # Change two shortcuts on the Input tab and cancel a third, then use
+        # them.  F11 and F9 are free now; Ctrl+Shift+F9 still opens settings.
+        r, fails = run("rebind", [
+            "press:F9", "press:TAB", "press:TAB", "press:DOWN", "press:ENTER",
+            "press:DOWN", "press:ENTER", "press:F5", "press:UP", "press:ENTER",
+            "press:F6", "press:ENTER", "press:T", "press:ESC", "press:ESC",
+            "press:F6", "press:F5", "press:F11", "press:F9",
+            "press:CTRL+SHIFT+F9", "press:ESC", "press:T"],
+            ["+57", "-57", "+43", "-43", "+1D", "+2A", "-1D", "-2A",
+             "+14", "-14"])
+        ids = re.findall(r"\[HOST\] action id=(\w+)", r["text"])
+        if ids != ["overlay", "fullscreen", "overlay"]:
+            fails.append(f"host actions {ids}")
+        saved = r["dir"] / "prefs.shortcuts.ini"
+        text = saved.read_text(encoding="ascii") if saved.is_file() else ""
+        if not text.endswith("version = 1\nprofile = default\n\n[default]\n"
+                             "fullscreen = F5, Alt+Enter\noverlay = F6\n"):
+            fails.append(f"saved {text!r}")
+        if r["prefs"].read_text(encoding="ascii") != "# c\n":
+            fails.append("the prefs file changed")
+        self.check("rebind_shortcuts", fails)
+
+        def again(name: str, events: list[str]) -> tuple[dict, list[str]]:
+            r2 = self.run(name, [*g, "--prefs", str(r["prefs"])], env_extra=env,
+                          seconds=4, ui_script=script(900, *events))
+            return r2, re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
+
+        r2, ids = again("rebind_reload", ["press:F5", "press:F11", "press:F6",
+                                          "press:F6"])
+        fails = []
+        if ids != ["fullscreen", "overlay"] or "[UI] close" not in r2["text"]:
+            fails.append(f"host actions {ids}")
+        if guest_keys(r2["text"]) != ["+57", "-57"]:
+            fails.append(f"guest keys {guest_keys(r2['text'])}")
+        self.check("saved_shortcuts_after_restart", fails)
+
+        # A file from a newer version: say so, use the defaults, leave it alone.
+        saved.write_text("version = 9\n", encoding="ascii")
+        r2, ids = again("rebind_newer", ["press:F9", "press:F9", "press:F11"])
+        fails = []
+        if ids != ["overlay", "fullscreen"]:
+            fails.append(f"host actions {ids}")
+        if "written by a newer version" not in r2["text"]:
+            fails.append("no message about the file")
+        if saved.read_text(encoding="ascii") != "version = 9\n":
+            fails.append("the file changed")
+        self.check("newer_shortcuts_file", fails)
 
         # SIMEARTH_KEYS goes straight to the guest, host shortcut keys too.
         r = self.run("scripted_keys", g, seconds=4, env_extra={

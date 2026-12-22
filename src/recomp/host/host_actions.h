@@ -9,7 +9,7 @@
  *         .id = "pause", .label = "Pause or resume", .def = "F5",
  *         .press = pause_press,
  *     };
- *     host_action_register(&g_pause);
+ *     host_action_register(&g_pause, err, sizeof err);
  *
  * Both window backends feed every key to host_actions_key(), which runs before
  * the guest --keymap.  A key it takes never reaches the game.  Scripted guest

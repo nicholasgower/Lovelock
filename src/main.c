@@ -17,6 +17,7 @@
 #include "recomp/host_ui.h"
 #include "recomp/host/host_actions.h"
 #include "recomp/host/host_clipboard.h"
+#include "recomp/host/page_shortcuts.h"
 #include "recomp/host/screenshot.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/window_title.h"
@@ -1380,6 +1381,7 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
     }
     if (host_actions_key(b, 1, repeat)) return 1;
     g_ui_key_taken = 0;
+    if (key == HOST_UI_KEY_F9) return 0;    /* unassigned: an ordinary key */
     return !repeat && host_ui_key_event_mods(&g_host_ui, key, b.mods) !=
                       HOST_UI_EVENT_IGNORED;
 }
@@ -1799,7 +1801,7 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[0] },
     { "screenshot_copy", "Copy the last screenshot", "Ctrl+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
-    { "screenshot_reveal", "Show the last screenshot in its folder", "Shift+F12",
+    { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
 };
 
@@ -1810,10 +1812,33 @@ static void ui_actions_log(const char *line)
     if (trace_enabled()) trace_log("%s\n", line);
 }
 
-static void ui_actions_init(CPU *cpu)
+/* The overlay's shortcut as its close hint shows it. */
+static const char *ui_close_key(void *user, char *buf, size_t bufsz)
+{
+    int i = host_action_find(HOST_ACTION_OVERLAY);
+    (void)user;
+    buf[0] = '\0';
+    for (int s = 0; s < HOST_ACTION_SLOTS && !buf[0]; s++) {
+        HostBinding b = host_action_binding(i, s);
+        if (b.kind == HOST_BIND_KEY && !host_binding_types(b))
+            host_binding_label(b, buf, bufsz);
+    }
+    return buf;
+}
+
+/* host.ini keeps its shortcuts in host.shortcuts.ini. */
+static void ui_shortcuts_path(const char *prefs, char *out, size_t outsz)
+{
+    size_t n = strlen(prefs);
+    if (n > 4 && !strcmp(prefs + n - 4, ".ini")) n -= 4;
+    snprintf(out, outsz, "%.*s.shortcuts.ini", (int)n, prefs);
+}
+
+/* Needs host_ui_init() first. */
+static void ui_actions_init(CPU *cpu, const char *prefs_path)
 {
     HostActionsEnv env;
-    char err[160];
+    char err[1200], path[1100];
     memset(&env, 0, sizeof env);
     env.guest_hotkeys = cpu->mem + SIMEARTH_SYM_HOTKEY_LOOKUP_TABLE_LINEAR;
     env.guest_hotkey_n = HOST_GUEST_HOTKEYS;
@@ -1824,6 +1849,13 @@ static void ui_actions_init(CPU *cpu)
     for (size_t i = 0; i < sizeof g_ui_actions / sizeof g_ui_actions[0]; i++)
         if (host_action_register(&g_ui_actions[i], err, sizeof err) < 0)
             fprintf(stderr, "[HOST] shortcut: %s\n", err);
+    err[0] = '\0';
+    if (prefs_path[0]) {
+        ui_shortcuts_path(prefs_path, path, sizeof path);
+        if (host_profiles_load(path, err, sizeof err) != 0)
+            fprintf(stderr, "[HOST] shortcuts: %s\n", err);
+    }
+    host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
@@ -3148,7 +3180,6 @@ static void sdl_present(CPU *cpu)
     enhancements_dispatch_video_present(cpu, g_ui_w, g_ui_h);
 }
 
-/* Keyboard events, shared by the event loop and SIMEARTH_UI_SCRIPT. */
 /* The physical key of an event, with the modifiers held. */
 static HostBinding sdl_binding(const SDL_Keysym *k)
 {
@@ -3178,6 +3209,7 @@ static uint32_t ui_key_char(uint16_t code)
     return 0;
 }
 
+/* Keyboard events, shared by the event loop and SIMEARTH_UI_SCRIPT. */
 static void sdl_text_input(const char *text)
 {
 #ifdef __WIIU__
@@ -5114,8 +5146,9 @@ int main(int argc, char **argv)
         hui.opened = ui_host_ui_opened;
         hui.closed = ui_host_ui_closed;
         hui.log = ui_host_ui_log;
+        hui.close_key = ui_close_key;
         host_ui_init(&g_host_ui, &hui);
-        ui_actions_init(&cpu);
+        ui_actions_init(&cpu, prefs_path);
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const char *text = val[id].text;
             char buf[1024];

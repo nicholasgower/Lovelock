@@ -132,7 +132,7 @@ static void test_classification(void)
         CHECK(d->restart_required == expect[i].restart);
     }
     CHECK(HOST_UI_ROW_RESET_TAB == HOST_UI_SET_COUNT);
-    CHECK(HOST_UI_ROW_COUNT == HOST_UI_SET_COUNT + 4);
+    CHECK(HOST_UI_ROW_COUNT == HOST_UI_SET_COUNT + 5);
 }
 
 static void test_prefs_update_file(void)

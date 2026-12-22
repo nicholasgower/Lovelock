@@ -99,7 +99,7 @@ static void test_keyboard(void)
     CHECK(strcmp(get(), "# x\n") == 0);     /* moving around saves nothing */
 
     /* Every setting and action can be reached. */
-    for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
+    for (int row = 0; row <= HOST_UI_ROW_CLOSE; row++)
         CHECKF(settings_goto(&g_ui, row), "row %d reachable", row);
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
     key(HOST_UI_KEY_F9);

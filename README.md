@@ -276,7 +276,9 @@ Headless clean exits write `work/exit.bmp`.
   toggles borderless/desktop fullscreen; **F12** saves the
   guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
   the last screenshot to the clipboard (Windows) and **Shift+F12** shows it in
-  its folder.  `--screenshot-format bmp` keeps BMP files.
+  its folder.  `--screenshot-format bmp` keeps BMP files.  Change any of them, or
+  save sets of them as profiles, under F9 -> Input -> Keyboard shortcuts.
+  Ctrl+Shift+F9 always opens the settings.
   The guest hotkey table uses F1/arrows/space/letters (not F11/F12), and the
   game's own File -> Snapshot PCX menu is unchanged.
 - **Extra speeds:** the Speed menu lists options fastest-first and adds two
