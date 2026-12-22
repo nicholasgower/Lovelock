@@ -416,7 +416,7 @@ every C test it finds:
 | `tools/host_tests/pages_test.c` | 119 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/settings_render_test.c` | 3609 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
-| `tools/host_tests/host_present_test.c` | 21544 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
+| `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs
@@ -436,12 +436,13 @@ checks that frames before opening and after closing hold only exact scaled game
 pixels, that the panel border sits on the expected client pixels, and that
 scripted clicks hit the widgets drawn there.
 
-The display cases boot with other filter, aspect and scaling settings in 11
+The display cases boot with other filter, aspect and scaling settings in 12
 client areas, windowed and fullscreen.  Each checks where the picture is, how its
 pixels look, that native clicks near all corners reach the right game pixel, and
-that F12 still saves the plain 640x350 frame.  An SDL2 build adds two on the
+that F12 still saves the plain 640x350 frame.  An SDL2 build adds three on the
 `dummy` driver: opening at 4:3, and changing filter and aspect with F9, which
-must resize the window and save both settings.
+must resize the window and save both settings; and a video mode change in
+fullscreen.
 
 The shortcut cases send `press:`/`down:`/`up:` events and compare the exact
 `[IRQ09]` make/break list the game received: none while a page is open, the

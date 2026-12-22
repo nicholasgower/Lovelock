@@ -156,7 +156,7 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 65/65
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  29,592 game-free C checks + 36 headless boot cases (41 on SDL2) for the tabbed F9 settings
+  35,591 game-free C checks + 37 headless boot cases (43 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 454 recorded option cases.
 - **Display settings (`docs/VIDEO.md` section 6):** filter (nearest, sharp, CRT),
