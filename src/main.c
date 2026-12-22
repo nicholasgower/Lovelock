@@ -742,6 +742,10 @@ static void wiiu_pointer_sync(void)
         if (want_right != g_wiiu_prev_right)
             host_ui_mouse_button(&g_host_ui, ox, oy, 1, want_right);
     } else if (g_wiiu_pointer_seen) {
+        /* Pages over the game follow the stick too, as with SDL mouse events. */
+        int ox, oy;
+        wiiu_overlay_point(&ox, &oy);
+        host_ui_mouse_move(&g_host_ui, ox, oy);
         ui_mouse_raw(gx, gy, -1, 0);
         if (want_left != g_wiiu_prev_left)
             ui_mouse_raw(gx, gy, 0, want_left);
