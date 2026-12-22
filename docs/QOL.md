@@ -264,7 +264,7 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   back to the native 640x350 canvas stretched into the client.
 - **EGA limits:** the guest virtual canvas is constrained by the 4-plane
   64 KiB EGA framebuffer (`stride * height <= 65536`, stride <= 255, width
-  multiple of 8 and <= 2040) and the DGROUP line-offset table (height <= 650).
+  multiple of 8 and <= 2040) and a height limit of 650.
   If a client is so large that the base-scale virtual canvas exceeds those
   limits, the integer physical scale is raised until the canvas fits (e.g.
   3840x2160 -> 960x540 virtual canvas at 4x physical scale).
@@ -278,7 +278,10 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   newly exposed right/bottom area with the desktop gray/cyan header, and moves
   the font/UI cache between plane offsets `0xA000..0xFFFF` and `+0x10000` when
   the canvas crosses the 64 KiB boundary; subsequent guest drawing uses the new
-  virtual geometry.  Shrinking crops back to the smaller canvas.
+  virtual geometry.  Shrinking crops back to the smaller canvas.  The cursor, window
+  dragging and clipping follow the new size immediately, and the guest repaints
+  its desktop as soon as its event loop is idle, so cropped windows come back
+  in full when the window grows again.
 - **Mouse mapping:** window client coordinates map to the active virtual guest
   pixel grid (`g_ui_w`/`g_ui_h`) in `src/main.c`, and `runtime16.c`
   `mouse_map_coords()` normalizes against the active video size into the
@@ -307,7 +310,8 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
 - **Test hooks:** `SIMEARTH_VIRTUAL_RES=WxH` forces the virtual canvas on video
   mode set (validation still falls back to native for invalid sizes);
   `SIMEARTH_VIRTUAL_SCRIPT="ms:WxH;..."` applies timed virtual resizes on guest
-  poll points for headless coverage (used by the `virtual_resize` playtest).
+  poll points for headless coverage (used by the `virtual_resize` and
+  `virtual_workspace` playtests).
 - **OS mouse pointer:** hidden while it is over the game client area (Win32
   `WM_SETCURSOR` on `HTCLIENT`; SDL2 transparent window cursor), because the
   guest draws its own software cursor in the framebuffer.  Window-frame and
@@ -323,7 +327,7 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   repository rules; pure geometry tests (`ui_geometry.h` including
   `ui_virtual_res_for_client`), `video_selftest.c` canvas migration checks,
   `runtime_selftest.c` virtual-mode/INT 10h/INT 33h checks and the headless
-  `virtual_resize` playtest cover the feature.  Real interactive resize/
+  `virtual_resize`/`virtual_workspace` playtests cover the feature.  Real interactive resize/
   fullscreen behaviour should be rechecked with the manual desktop checklist
   in this repository when run on a desktop.
 
@@ -573,7 +577,7 @@ drawing/mouse/restart behavior is on the manual checklist in `OVERLAY.md`.
 
 Verified in the worktree (MSVC Release Win32 GDI and MSYS2 gcc + Ninja SDL2
 builds): `host_options_test.py` 53/53 headless cases + 58/58 with `--window`
-on both builds; `runtime_selftest.py` 879 checks (including keymap, SMC,
+on both builds; `runtime_selftest.py` 899 checks (including keymap, SMC,
 tail-trampoline, Help mouse-wheel scrolling, optional enhancement
 hook/override and crash report formatting/action/recursion checks);
 `crash_report_test.py` 12/12 headless

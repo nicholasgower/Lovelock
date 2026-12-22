@@ -75,7 +75,7 @@ new crash-debugging helpers.
   windows, covered/hidden Help, or while the F9 settings overlay is open.
   Added the headless `SIMEARTH_WHEEL_SCRIPT` timeline, `help_wheel` playtest
   scenario and `runtime_selftest` Help wheel/clamping/z-order checks (suite
-  now 879 checks).
+  now 899 checks).
 
 - **Resizable virtual EGA workspace (`docs/QOL.md`, `docs/VIDEO.md`):**
   resizing the host window now keeps the DOS-scale UI/header-button size and
@@ -89,13 +89,17 @@ new crash-debugging helpers.
   would be exceeded.  Live resizes update DGROUP `7FAA`/`7FAC`/`7FAE` and the
   line table, migrate the existing planar framebuffer to the new stride/height
   (preserving pixels and extending header/workspace colors), relocate the
-  GR.OVL font/UI cache across the 64 KiB plane boundary, remap legacy 80-byte
-  stride MAP/GLOBE blitters via lifted-function tracking, and normalize INT33
-  mouse coordinates against the active virtual size.  Added game-free
+  GR.OVL font/UI cache across the 64 KiB plane boundary, lift the MAP/GLOBE
+  blitters with the live row stride instead of a fixed 80 bytes, and normalize
+  INT33 mouse coordinates against the active virtual size.  The cursor and
+  windows can be moved into the expanded area, the tile-info popup draws and
+  clears correctly there, canvases taller than 480 rows no longer overwrite the
+  guest's fill patterns, and the guest repaints its desktop after each resize
+  so cropped windows and an open globe come back intact.  Added game-free
   `ui_virtual_res_for_client()`/mouse/INT10 virtual checks in
-  `tools/runtime_selftest.c` (879 checks), virtual-canvas migration tests in
+  `tools/runtime_selftest.c` (899 checks), virtual-canvas migration tests in
   `tools/video_selftest.c` (205 checks), the headless `virtual_resize`
-  playtest scenario (36 scenarios total), and test hooks
+  and `virtual_workspace` playtest scenarios (37 scenarios total), and test hooks
   `SIMEARTH_VIRTUAL_RES`/`SIMEARTH_VIRTUAL_SCRIPT`.
 - **Crash debugging helpers (`docs/DEBUGGING.md`):** added three headless
   tools with game-free `--selftest` modes and hosted-CI coverage:
@@ -123,7 +127,7 @@ new crash-debugging helpers.
   GUI, and clean `File -> Quit` exit 0 does not trigger it. Added the test-only
   `SIMEARTH_CRASH_TEST` fault-injection hook, `tools/crash_report_test.py`
   (12 headless cases), crash-report format/action/recursion checks in
-  `tools/runtime_selftest.c` (879 checks), and a manual real-window checklist
+  `tools/runtime_selftest.c` (899 checks), and a manual real-window checklist
   in `docs/CRASH.md`.
 
 ### Fixed
@@ -139,7 +143,7 @@ new crash-debugging helpers.
   skipping its `pop bp; retf` epilogue and corrupting BP/SP until the guest
   reported `R6000` stack overflow / `R6001` null pointer assignment with
   cascading garbage dispatch misses.  Promoted `5 2C8A0` in
-  `analysis/lift_misses.txt`; `tools/playtest.py` now has 36 parallel scenarios
+  `analysis/lift_misses.txt`; `tools/playtest.py` now has 37 parallel scenarios
   with a `globe_scroll` regression covering the rapid-drag path.
 
 ### Changed

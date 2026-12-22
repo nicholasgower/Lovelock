@@ -436,7 +436,7 @@ Results:
   synthesis/scheduler checks, 0 failures** (compiled `tools/audio_unit.c`
   against `audio.c` + `pit_timer.h` with `AUDIO_OFFLINE_TEST`); see section 3.
 - `py -3.14 tools/run_runtime_selftest.py` (gcc and `--compiler msvc`): `ok,
-  879 checks`; 10 new checks cover `audio.pcm` bridge install/unregister via
+  899 checks`; 10 new checks cover `audio.pcm` bridge install/unregister via
   `audio_set_pcm_hook`, callback invocation with `cpu == NULL`, writable
   in-place PCM mutation, legacy payload `pcm == NULL`, and per-event counter
   accounting (plus 4 dynamic stack INT thunk checks from alternate-mode work).

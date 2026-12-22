@@ -2111,9 +2111,73 @@ static void test_int10_video_and_ports(void)
         CHECK(mem_read16(&g_cpu, 0x5169, 0x7FAE) == 120);
         uint16_t tabseg = mem_read16(&g_cpu, 0x5169, 0x7FA6);
         CHECK(mem_read16(&g_cpu, tabseg, (uint16_t)(0x7FF4 + 2 * 0)) == 0);
-        CHECK(mem_read16(&g_cpu, tabseg, (uint16_t)(0x7FF4 + 2 * 524)) ==
-              524 * 120);
+        CHECK(mem_read16(&g_cpu, tabseg, (uint16_t)(0x7FF4 + 2 * 479)) ==
+              479 * 120);
         CHECK(g_recomp_track_fn == 1);
+        /* The guest's table ends at row 480 and fill patterns follow it, so
+           taller canvases compute the remaining rows instead. */
+        for (int i = 0; i < 64; i++)
+            mem_write16(&g_cpu, tabseg, (uint16_t)(0x7FF4 + 2 * (480 + i)),
+                        0xA55A);
+        runtime_set_virtual_resolution(960, 528);
+        runtime_apply_virtual_resolution(&g_cpu);
+        int intact = 1;
+        for (int i = 0; i < 64; i++)
+            if (mem_read16(&g_cpu, tabseg,
+                           (uint16_t)(0x7FF4 + 2 * (480 + i))) != 0xA55A)
+                intact = 0;
+        CHECK(intact);
+        g_cpu.ss = 0x5169;
+        CHECK(recomp_row_start(&g_cpu, tabseg, 2 * 479) == 479 * 120);
+        CHECK(recomp_row_start(&g_cpu, tabseg, 2 * 480) == 480 * 120);
+        CHECK(recomp_row_start(&g_cpu, tabseg, 2 * 527) == 527 * 120);
+        /* 80-byte-row constants scale to the live stride. */
+        CHECK(recomp_row_bytes(0x50) == 120);
+        CHECK(recomp_row_bytes(0x190) == 5 * 120);
+        CHECK(recomp_row_bytes(80 * 200 + 7) == 200 * 120 + 7);
+        /* The guest's screen clip follows the live canvas. */
+        CHECK(mem_read16(&g_cpu, 0x5169, 0x9C6E) == 959);
+        CHECK(mem_read16(&g_cpu, 0x5169, 0x9C70) == 527);
+    }
+    /* A live resize moves the INT 33h limits the guest programmed once. */
+    {
+        mouse_call(0x0000, 0, 0, 0);
+        mouse_call(0x0007, 0, 0, 636);
+        mouse_call(0x0008, 0, 0, 346);
+        runtime_set_virtual_resolution(800, 450);
+        runtime_apply_virtual_resolution(&g_cpu);
+        g_host_mx = 799; g_host_my = 449; g_host_mb = 0;
+        mouse_call(0x0003, 0, 0, 0);
+        CHECK(g_cpu.cx == 796 && g_cpu.dx == 446);
+        g_host_mx = 0; g_host_my = 0;
+        mouse_call(0x0000, 0, 0, 0);
+    }
+    /* The desktop repaint waits for the guest's idle event loop, runs once,
+       and recreates the globe's cached point list if there is one. */
+    {
+        clear_cpu_regs();
+        g_cpu.ds = g_cpu.ss = 0x5169; g_cpu.sp = 0xE000; g_cpu.ax = 0x1234;
+        mem_write16(&g_cpu, 0x5169, 0x1E92, 5);
+        mem_write16(&g_cpu, 0x5169, 0x1F08, 1);
+        reset_dispatch();
+        mem_write16(&g_cpu, 0x5169, 0x10D4, 1);
+        recomp_enter("fn_04CA4");
+        CHECK(g_disp_count == 0);
+        mem_write16(&g_cpu, 0x5169, 0x10D4, 0);
+        recomp_enter("fn_00000");
+        CHECK(g_disp_count == 0);
+        recomp_enter("fn_04CA4");
+        CHECK(g_disp_count == 6);
+        CHECK(g_disp_seg == 0x1692 && g_disp_off == 0x01E8);
+        CHECK(g_cpu.sp == 0xE000 && g_cpu.ax == 0x1234);
+        CHECK(mem_read16(&g_cpu, 0x5169, 0x1E92) == 0);
+        CHECK(mem_read16(&g_cpu, 0x5169, 0x1F08) == 0);
+        recomp_enter("fn_04CA4");
+        CHECK(g_disp_count == 6);
+        /* Re-applying the same size is not a resize. */
+        runtime_apply_virtual_resolution(&g_cpu);
+        recomp_enter("fn_04CA4");
+        CHECK(g_disp_count == 6);
     }
     runtime_set_virtual_resolution(641, 350);
     int10_set_mode(0x10);
@@ -2123,6 +2187,7 @@ static void test_int10_video_and_ports(void)
         CHECK(w == 640 && h == 350);
         CHECK(mem_read16(&g_cpu, 0x5169, 0x7FAA) == 640);
         CHECK(mem_read16(&g_cpu, 0x5169, 0x7FAE) == 80);
+        CHECK(recomp_row_bytes(0x50) == 80 && recomp_row_bytes(0x190) == 400);
         CHECK(g_recomp_track_fn == 0);
     }
     runtime_set_virtual_resolution(0, 0);

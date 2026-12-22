@@ -137,8 +137,11 @@ The HAL now tracks a display kind in addition to the BIOS mode byte:
   `7FF4 + 2*y`.  After every INT 10h mode set `runtime16.c` applies
   `runtime_set_virtual_resolution()` through `video_set_custom_size()` and
   rewrites those globals/table (width multiple of 8; stride <= 255;
-  `stride*height <= 65536`; height <= 650 because the line table ends before
-  DGROUP `8508`; width <= 2040).  Host window resizes call
+  `stride*height <= 65536`; height <= 650; width <= 2040).  The guest's line
+  table only has room for 480 rows, and its fill patterns are stored right
+  after it, so `runtime16.c` writes at most 480 entries and
+  `recomp_row_start()` computes taller rows; `tools/lift_simearth.py` routes
+  all 74 indexed table reads through it.  Host window resizes call
   `runtime_apply_virtual_resolution()` at guest poll points; the initial
   1280x700 default window keeps the native 640x350 canvas.  On a live size
   change `video_set_custom_size()` migrates the current planar framebuffer to
@@ -147,15 +150,24 @@ The HAL now tracks a display kind in addition to the BIOS mode byte:
   cyan header band across the new top width) and relocates the GR.OVL font/UI
   cache between plane offsets `0xA000..0xFFFF` and `+0x10000` when the canvas
   crosses the 64 KiB boundary (cache I/O functions `ovl00_2C1D7` write,
-  `ovl00_2B3C1`/`ovl25_2F000` read).  Legacy MAP/GLOBE planar blitters that
-  precompute 80-byte-stride offsets are translated by
-  `remap_globe_video_offset()` using the active lifted-function stack from
-  `tools/lift_simearth.py` wrappers (`g_recomp_track_fn` enables tracking only
-  while a virtual canvas is active so native/headless performance is
-  unchanged).  `tools/video_selftest.c` covers the canvas migration and host
+  `ovl00_2B3C1`/`ovl25_2F000` read).  The MAP/GLOBE blitters
+  hardcode 80-byte rows; `patch_row_stride()` in `tools/lift_simearth.py`
+  rewrites those constants to `recomp_row_bytes()`, which scales them to the
+  live stride and returns them unchanged at the native width (site counts are
+  exact, so a changed lift fails instead of drawing garbage).  The cache
+  functions are recognized through the lifted-function stack
+  (`g_recomp_track_fn`, enabled only while a virtual canvas is active).
+  The guest also derives state from the canvas size once and keeps it, so a
+  live resize refreshes the screen clip rectangle (`9C6A..9C70`) and the INT
+  33h range at once, and `canvas_repaint_poll()` does the rest at the next idle
+  entry of the event loop `fn_04CA4` (`DS:10D4` = 0, so never inside a menu,
+  drag or dialog): it hides the cursor, rebuilds the per-window clip regions
+  (`fn_1989A`), recreates the globe's cached point list (`rtglobe.dat`),
+  clears the workspace and calls the guest's full repaint (`fn_05258`).  `tools/video_selftest.c` covers the canvas migration and host
   geometry helpers/INT 33h mapping cover the rest; the headless
   `virtual_resize` playtest exercises grow/shrink/re-grow plus a post-resize
-  menu redraw.
+  menu redraw, and `virtual_workspace` uses the expanded area (cursor, window
+  drag, tile-info popup, crop/regrow repaint, globe).
 
 ## 3. Tests and commands
 

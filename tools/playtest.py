@@ -4862,6 +4862,120 @@ def scenario_virtual_resize(args, verbose):
     return c, run
 
 
+def scenario_virtual_workspace(args, verbose):
+    """Use the expanded workspace after a live resize (PR #12 follow-up): the
+    cursor and a dragged window draw there, the tile-info popup matches the
+    native one, a cropped window comes back after shrink/regrow, nothing wraps
+    around the edges, and an open globe follows the new row stride."""
+    name = "virtual_workspace"
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    tile = (250, 150)
+
+    def drag_path(t, x0, y0, x1, y1):
+        path = [f"{t}:{x0}:{y0}:0", f"{t + 150}:{x0}:{y0}:1"]
+        path += [f"{t + 200 + i * 60}:{x0 + (x1 - x0) * i // 8}:"
+                 f"{y0 + (y1 - y0) * i // 8}:1" for i in range(1, 9)]
+        return path + [f"{t + 900}:{x1}:{y1}:0"]
+
+    mouse = new_world_flow_mouse()
+    mouse.extend(click_events(13800, 300, 34))          # raise the edit window
+    mouse.extend(click_events(14800, *tile, hold=900))  # tile info, native
+    mouse.extend(click_events(18000, *tile, hold=900))  # tile info, expanded
+    mouse.extend(click_events(20500, 520, 84))          # raise the map window
+    mouse.extend(drag_path(21000, 520, 84, 800, 300))   # map past x=640
+    mouse.append("22100:920:100:0")
+    mouse.append("24000:300:34:0")
+    mouse.extend(drag_events(26200, 70, 8, *WINDOWS_MENU_GLOBE))
+    mouse.append("26900:20:340:0")
+    snaps = snaps_script([
+        (16300, "popup_native"), (17300, "closed_native"),
+        (19500, "popup_wide"), (20300, "closed_wide"),
+        (22700, "moved"), (23700, "shrunk"), (25700, "regrown"),
+        (28300, "globe_wide"), (30300, "globe_resized"),
+    ])
+    run = run_scenario(name, keys, mouse_script(mouse), snaps, 31,
+                       args.exe, args.game_dir,
+                       extra={"SIMEARTH_VIRTUAL_SCRIPT":
+                              "17500:960x528;22900:640x350;24500:960x528;"
+                              "28600:1200x436"})
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    names = ("popup_native", "closed_native", "popup_wide", "closed_wide",
+             "moved", "shrunk", "regrown", "globe_wide", "globe_resized")
+    f = {n: run.snap(n) for n in names}
+    missing = [n for n in names if f[n] is None]
+    c.need(not missing, "missing snapshot: " + ", ".join(missing))
+    if missing:
+        return c, run
+    want = {"shrunk": (640, 350), "popup_native": (640, 350),
+            "closed_native": (640, 350), "globe_resized": (1200, 436)}
+    for n in names:
+        c.need((f[n].w, f[n].h) == want.get(n, (960, 528)),
+               f"{n} canvas is {f[n].w}x{f[n].h}")
+    if c.failures:
+        return c, run
+
+    def crop(frame, x0, y0, x1, y1):
+        return [frame.rows[y][x0 * 3:x1 * 3] for y in range(y0, y1)]
+
+    def differing(a, b):
+        return sum(ra[i:i + 3] != rb[i:i + 3]
+                   for ra, rb in zip(a, b) for i in range(0, len(ra), 3))
+
+    def not_gray(frame, x0, y0, x1, y1):
+        return sum(r[i:i + 3] != b"\xaa\xaa\xaa"
+                   for r in crop(frame, x0, y0, x1, y1)
+                   for i in range(0, len(r), 3))
+
+    # The popup is 351x178, anchored 9/6 pixels off the bottom-right corner.
+    def popup(frame):
+        return crop(frame, frame.w - 360, frame.h - 184,
+                    frame.w - 9, frame.h - 6)
+
+    opened = differing(popup(f["popup_native"]), popup(f["closed_native"]))
+    same = differing(popup(f["popup_native"]), popup(f["popup_wide"]))
+    left = not_gray(f["closed_wide"], 610, 20, 960, 528)
+    c.note(f"tile popup native diff {opened}, native vs expanded {same}, "
+           f"left behind {left}")
+    c.need(opened > 20000, f"native tile popup did not open ({opened})")
+    c.need(same < 100, f"expanded tile popup differs from native ({same})")
+    c.need(left == 0, f"tile popup left {left} pixels behind")
+    # Lower-left panel: a two-colour fill pattern stored behind the line table.
+    panel = differing(crop(f["closed_native"], 18, 298, 60, 326),
+                      crop(f["closed_wide"], 18, 298, 60, 326))
+    c.need(panel == 0, f"fill pattern changed on the tall canvas ({panel})")
+
+    # Map window dragged to 360..872 x 292..; pointer parked at 920,100.
+    window = not_gray(f["moved"], 640, 294, 878, 526)
+    pointer = not_gray(f["moved"], 912, 92, 944, 124)
+    stray = (not_gray(f["moved"], 884, 130, 960, 528) +
+             not_gray(f["moved"], 0, 334, 356, 528))
+    c.note(f"expanded area: window {window}, pointer {pointer}, stray {stray}")
+    c.need(window > 20000, f"dragged window missing past x=640 ({window})")
+    c.need(pointer > 30, f"pointer missing in expanded area ({pointer})")
+    c.need(stray == 0, f"{stray} stray pixels around the dragged window")
+    wrapped = (not_gray(f["shrunk"], 0, 20, 14, 350) +
+               not_gray(f["shrunk"], 0, 334, 356, 350))
+    c.need(wrapped == 0, f"cropped window wrapped to the left ({wrapped})")
+    regrown = differing(crop(f["moved"], 640, 310, 878, 526),
+                        crop(f["regrown"], 640, 310, 878, 526))
+    c.note(f"shrink wrap {wrapped}, regrown window diff {regrown}")
+    c.need(regrown < 3000,
+           f"cropped window was not repainted after regrow ({regrown})")
+
+    # Globe: solid terrain lines at both strides, nothing outside its window.
+    for n in ("globe_wide", "globe_resized"):
+        lines = crop(f[n], 260, 140, 400, 260)
+        empty = sum(not any(r) for r in lines)
+        out = not_gray(f[n], 890, 20, 960, 290)
+        c.note(f"{n}: empty lines {empty}/120, stray {out}")
+        c.need(empty < 12, f"{n}: globe has {empty}/120 empty lines")
+        c.need(out == 0, f"{n}: globe drew {out} pixels outside its window")
+    c.need("0 missed this run" in run.text,
+           "dispatch miss report was not zero")
+    return c, run
+
+
 SCENARIOS = {
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
@@ -4899,6 +5013,7 @@ SCENARIOS = {
     "energy_controls": scenario_energy_controls,
     "climate_layers": scenario_climate_layers,
     "virtual_resize": scenario_virtual_resize,
+    "virtual_workspace": scenario_virtual_workspace,
 }
 
 
