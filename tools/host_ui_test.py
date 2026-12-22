@@ -626,7 +626,7 @@ class BootSuite:
 
         # Scan codes: 1D Ctrl, 1E A, 2D X, 2E C, 2F V, 38 Alt, 14 T, 2A Shift.
         r, fails = run("clipboard_edit", [
-            "press:F9", *["press:DOWN"] * 7, "press:ENTER",
+            "press:F9", *["press:TAB"] * 4, "press:ENTER",
             "clip:guest-tracex", "press:CTRL+V", "press:BACKSPACE",
             "press:CTRL+A", "press:CTRL+C", "press:CTRL+X", "press:CTRL+V",
             "press:ENTER", "press:ESC"], [])
@@ -636,7 +636,7 @@ class BootSuite:
 
         # Plain letters are typed once, and Ctrl+letter types nothing.
         r, fails = run("clipboard_type", [
-            "press:F9", *["press:DOWN"] * 7, "press:ENTER", "press:Z",
+            "press:F9", *["press:TAB"] * 4, "press:ENTER", "press:Z",
             "press:CTRL+V", "press:ENTER"], [])
         if "[UI] error id=enhance value=z:" not in r["text"]:
             fails.append("typed text is not exactly 'z'")

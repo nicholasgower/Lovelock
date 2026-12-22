@@ -4,10 +4,11 @@
  *
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
- * host-test-sources: src/recomp/host/host_settings.c
+ * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
 #include "recomp/host_ui.h"
+#include "recomp/host/host_clipboard.h"
 #include "settings_stubs.h"
 
 static HostUi g_ui;
@@ -276,6 +277,56 @@ static void test_reset_failures(void)
     CHECK(strcmp(g_ui.status, "Reset 2") == 0);
 }
 
+/* Caret, selection and clipboard keys work in every text row on every tab, and
+ * do nothing to rows, tabs or prefs outside a text field. */
+static void test_clipboard_on_every_tab(void)
+{
+    const unsigned ctrl = HOST_UI_MOD_CTRL, shift = HOST_UI_MOD_SHIFT;
+    static const HostUiKey letters[] = {
+        HOST_UI_KEY_A, HOST_UI_KEY_C, HOST_UI_KEY_X, HOST_UI_KEY_V,
+        HOST_UI_KEY_INSERT
+    };
+    HostClipboardMemory mem = { NULL, 0, 0, 0, 0 };
+    HostClipboard clip = host_clipboard_memory(&mem);
+    int fields = 0;
+    open_ui("# x\n", 640, 350);
+    host_clipboard_use(&clip);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = host_setting(id);
+        CHECK(settings_goto(&g_ui, id));
+        int tab = g_ui.tab, gets = mem.gets, sets = mem.sets;
+        for (size_t k = 0; k < sizeof letters / sizeof letters[0]; k++)
+            CHECK(host_ui_key_event_mods(&g_ui, letters[k], ctrl) ==
+                  HOST_UI_EVENT_HANDLED);
+        CHECKF(g_ui.mode == 0 && g_ui.selected == id && g_ui.tab == tab &&
+               g_ui.s[id].source == HOST_UI_SRC_DEFAULT && mem.gets == gets &&
+               mem.sets == sets, "%s: shortcuts do nothing in the list", s->key);
+        if (s->type != HOST_TYPE_LIST && s->type != HOST_TYPE_PATH) continue;
+        fields++;
+        key(HOST_UI_KEY_ENTER);
+        CHECK(g_ui.mode == 1);
+        host_clipboard_memory_set(&mem, "acd\n", 4);
+        host_ui_key_event_mods(&g_ui, HOST_UI_KEY_V, ctrl);
+        key(HOST_UI_KEY_HOME);
+        key(HOST_UI_KEY_RIGHT);
+        host_ui_char_event(&g_ui, 'b');
+        CHECKF(strcmp(g_ui.edit_buf, "abcd") == 0, "%s: paste and caret", s->key);
+        host_ui_key_event_mods(&g_ui, HOST_UI_KEY_END, shift);
+        host_ui_key_event_mods(&g_ui, HOST_UI_KEY_X, ctrl);
+        CHECKF(strcmp(g_ui.edit_buf, "ab") == 0 && mem.len == 2, "%s: cut", s->key);
+        host_ui_key_event_mods(&g_ui, HOST_UI_KEY_A, ctrl);
+        host_ui_key_event_mods(&g_ui, HOST_UI_KEY_INSERT, shift);
+        key(HOST_UI_KEY_TAB);
+        CHECKF(g_ui.mode == 1 && g_ui.tab == tab, "%s: Tab stays in the field", s->key);
+        CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+        CHECKF(strcmp(g_ui.s[id].text, "cd") == 0, "%s: saved", s->key);
+    }
+    CHECK(fields == 4);
+    CHECK(strstr(get(), "keymap = cd\n") && strstr(get(), "enhance = cd\n"));
+    host_clipboard_use(NULL);
+    host_clipboard_memory_set(&mem, NULL, 0);
+}
+
 /* The restart prompt is unchanged and separate from the reset one. */
 static void test_restart(void)
 {
@@ -325,6 +376,7 @@ int main(void)
     test_reset_tab();
     test_reset_locked();
     test_reset_failures();
+    test_clipboard_on_every_tab();
     test_restart();
     test_drawing();
     remove(PREFS);
