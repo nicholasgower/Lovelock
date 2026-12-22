@@ -2864,6 +2864,11 @@ static int g_mouse_range_set;
  * handle (0 = create it) and "list written" flag. */
 #define GLOBE_LIST_FD_OFF     0x1E92u
 #define GLOBE_LIST_CACHED_OFF 0x1F08u
+/* Far pointer to the guest's list of clickable regions: a count word, then
+ * 18-byte entries holding left/top/right/bottom, a handler and an id (+0Ch). */
+#define MOUSE_REGIONS_PTR_OFF 0x9686u
+#define MOUSE_REGION_SIZE     18
+#define MOUSE_REGION_SCREEN   0xFF00u  /* catch-all that window drags rely on */
 /* Margin fn_16A1B leaves between the canvas size and the INT 33h maximum. */
 #define MOUSE_RANGE_MARGIN 4
 
@@ -2888,6 +2893,23 @@ void runtime_get_virtual_resolution(int *w, int *h)
 {
     if (w) *w = g_virtual_w;
     if (h) *h = g_virtual_h;
+}
+
+/* The catch-all region is registered once with the startup screen size, and a
+ * press outside every region is dropped: title bars beyond it would be dead. */
+static void mouse_screen_region_resize(CPU *cpu, uint16_t ds, int w, int h)
+{
+    uint16_t off = mem_read16(cpu, ds, MOUSE_REGIONS_PTR_OFF);
+    uint16_t seg = mem_read16(cpu, ds, MOUSE_REGIONS_PTR_OFF + 2);
+    if (!seg) return;
+    int n = mem_read8(cpu, seg, off);
+    for (int i = 0; i < n; i++) {
+        uint16_t e = (uint16_t)(off + 2 + i * MOUSE_REGION_SIZE);
+        if (mem_read16(cpu, seg, (uint16_t)(e + 12)) != MOUSE_REGION_SCREEN)
+            continue;
+        mem_write16(cpu, seg, (uint16_t)(e + 4), (uint16_t)(w - 1));
+        mem_write16(cpu, seg, (uint16_t)(e + 6), (uint16_t)(h - 1));
+    }
 }
 
 /* Rebuild the guest's EGA geometry globals and line-offset table in the main
@@ -2934,6 +2956,7 @@ static void apply_virtual_resolution_to_ds(CPU *cpu, uint16_t ds)
      * confined to the old area. */
     mem_write16(cpu, ds, SCREEN_CLIP_RIGHT_OFF, (uint16_t)(w - 1));
     mem_write16(cpu, ds, SCREEN_CLIP_BOTTOM_OFF, (uint16_t)(h - 1));
+    mouse_screen_region_resize(cpu, ds, w, h);
     if (g_mouse_range_set) {
         g_mx_max = w - MOUSE_RANGE_MARGIN;
         g_my_max = h - MOUSE_RANGE_MARGIN;
