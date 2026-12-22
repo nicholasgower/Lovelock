@@ -1,4 +1,4 @@
-﻿/*
+/*
  * runtime16.h - host runtime surface for the lifted SimEarth DOS code.
  *
  * The lifted C calls these helpers for software interrupts, x86 port I/O,
@@ -51,6 +51,9 @@ const char *runtime_current_fn(void);
 extern const char *g_recomp_fn_stack[RECOMP_FN_STACK_MAX];
 extern int g_recomp_fn_depth;
 extern int g_recomp_track_fn;
+
+/* video.c: scale an 80-byte-row count/offset to the live planar row stride. */
+uint16_t recomp_row_bytes(uint16_t n);
 
 /* Tail-jump trampoline: lifted guest jmps set a pending target and return so
  * the surrounding call site can run it in a loop instead of growing the host

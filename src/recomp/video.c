@@ -359,36 +359,15 @@ static uint8_t apply_logop(uint8_t reg, uint8_t a, uint8_t b)
     }
 }
 
-static int legacy_stride_fn(const char *fn)
+/* Convert a byte count or offset the guest computed for the original 80-byte
+ * row into the live row stride.  tools/lift_simearth.py routes the MAP/GLOBE
+ * blitters' hardcoded row constants through this; it is the identity whenever
+ * the canvas has its native width. */
+uint16_t recomp_row_bytes(uint16_t n)
 {
-    static const char *const names[] = {
-        "ovl04_2C6A9", "ovl05_2C6A9", "ovl06_2C6AB", "ovl07_2C6A9",
-        "ovl08_2C6AB", "ovl09_2C6A9",
-        "ovl11_2D490", "ovl11_2D583",
-        "ovl12_2D490", "ovl12_2D549",
-        "ovl13_2D490", "ovl13_2D56D",
-        "ovl14_2D490", "ovl14_2D566",
-        "ovl17_2D490", "ovl17_2D588"
-    };
-    if (!fn) return 0;
-    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
-        if (!strcmp(fn, names[i])) return 1;
-    return 0;
-}
-
-static uint32_t remap_globe_video_offset(CPU *cpu, uint32_t off)
-{
-    if (!cpu || g_kind != VID_PLANAR || g_stride == 80 || g_native_stride != 80)
-        return off;
-    /* Legacy direct planar blitters (MAP/GLOBE overlays) precompute byte
-     * offsets for the original 640-pixel (80-byte) stride and write rows at
-     * hardcoded +0x50 steps.  Translate those byte offsets to the active
-     * virtual stride when the UI is wider than 640. */
-    if (!legacy_stride_fn(runtime_current_fn())) return off;
-    uint32_t row = off / 80u, col = off % 80u;
-    uint32_t mapped = row * (uint32_t)g_stride + col;
-    if (mapped >= 0x10000u) return off;
-    return mapped;
+    if (g_kind != VID_PLANAR || g_stride == 80 || g_native_stride != 80)
+        return n;
+    return (uint16_t)((n / 80u) * (uint32_t)g_stride + n % 80u);
 }
 
 static int cache_region_active(void)
@@ -412,7 +391,7 @@ int recomp_mem_write8(CPU *cpu, uint32_t addr, uint8_t val)
     if (addr < VGA_BASE || addr >= VGA_BASE + 0x10000u) return 0;
     if (!g_planar) return 0;                 /* chained: flat CPU memory */
     uint32_t raw = addr - VGA_BASE;
-    uint32_t off = remap_globe_video_offset(cpu, raw);
+    uint32_t off = raw;
     if (cpu && cache_region_active() && raw >= 0xA000u && raw < 0x10000u &&
         cache_write_fn(runtime_current_fn()))
         off += 0x10000u;
@@ -448,7 +427,7 @@ int recomp_mem_read8(CPU *cpu, uint32_t addr, uint8_t *out)
     if (addr < VGA_BASE || addr >= VGA_BASE + 0x10000u) return 0;
     if (!g_planar) return 0;
     uint32_t raw = addr - VGA_BASE;
-    uint32_t off = remap_globe_video_offset(cpu, raw);
+    uint32_t off = raw;
     if (cpu && cache_region_active() && raw >= 0xA000u && raw < 0x10000u &&
         cache_read_fn(runtime_current_fn()))
         off += 0x10000u;

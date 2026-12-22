@@ -2855,6 +2855,9 @@ static int g_mouse_range_set;
  * during graphics init; every window and cursor draw is clipped to it. */
 #define SCREEN_CLIP_RIGHT_OFF  0x9C6Eu
 #define SCREEN_CLIP_BOTTOM_OFF 0x9C70u
+/* DGROUP word holding the segment of the globe's row stride variable. */
+#define GLOBE_STRIDE_SEG_OFF 0xC5BAu
+#define GLOBE_STRIDE_OFF     0x5D22u
 /* Margin fn_16A1B leaves between the canvas size and the INT 33h maximum. */
 #define MOUSE_RANGE_MARGIN 4
 
@@ -2921,6 +2924,9 @@ static void apply_virtual_resolution_to_ds(CPU *cpu, uint16_t ds)
         g_mx_max = w - MOUSE_RANGE_MARGIN;
         g_my_max = h - MOUSE_RANGE_MARGIN;
     }
+    /* GLOBE.OVL's copy of the row stride, computed once by fn_0E20F. */
+    uint16_t globe_seg = mem_read16(cpu, ds, GLOBE_STRIDE_SEG_OFF);
+    if (globe_seg) mem_write16(cpu, globe_seg, GLOBE_STRIDE_OFF, (uint16_t)stride);
     trace_log("[VIDEO] %s UI %dx%d stride=%d (native %dx%d)\n",
               use_virtual ? "virtual" : "native", w, h, stride, nw, nh);
 }
