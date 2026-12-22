@@ -375,9 +375,8 @@ class BootSuite:
         # 4. Hot settings: scale/volume/mute persisted with comments preserved,
         # applied live in the current session.
         body = "# my settings\nvolume = 40\nscale = auto\n# comment stays\n"
-        script = ("300:key:F9;340:key:HOME;380:key:RIGHT;420:key:DOWN;"
-                  "460:key:DOWN;500:key:LEFT;540:key:DOWN;580:key:ENTER;"
-                  "640:key:ESC")
+        script = ("300:key:F9;340:key:HOME;380:key:RIGHT;420:key:TAB;"
+                  "500:key:LEFT;540:key:DOWN;580:key:ENTER;640:key:ESC")
         r = self.run("hot_persist", g, prefs_body=body, ui_script=script)
         text = r["text"]
         pf = r["prefs"].read_text(encoding="ascii")
@@ -405,9 +404,11 @@ class BootSuite:
 
         # 5. CLI-locked row cannot change effective value or prefs.
         body = "# empty\nscale = auto\n"
-        script = ("300:key:F9;340:key:HOME;380:key:DOWN;420:key:DOWN;"
-                  "460:key:LEFT;500:key:ENTER;560:key:ESC")
-        r = self.run("cli_locked", g + ["--volume", "42"],
+        # A forced sound system is traced as a Sound Mode letter; its row must
+        # still show it and be locked.
+        script = ("300:key:F9;340:key:TAB;460:key:LEFT;500:key:ENTER;"
+                  "530:key:DOWN;560:key:DOWN;590:key:RIGHT;640:key:ESC")
+        r = self.run("cli_locked", g + ["--volume", "42", "--sound", "pc"],
                      prefs_body=body, ui_script=script)
         text = r["text"]
         fails = []
@@ -415,6 +416,9 @@ class BootSuite:
             fails.append(f"exit {r['rc']} != 3")
         if "[UI] locked id=volume source=cli" not in text:
             fails.append("missing CLI lock trace")
+        if ("[UI] locked id=sound source=cli" not in text or
+                "[UI] set sound=" in text):
+            fails.append("CLI sound row was not locked")
         if "[UI] set volume=" in text:
             fails.append("CLI-locked volume was edited")
         if r["prefs"].read_text(encoding="ascii") != body:
@@ -425,9 +429,9 @@ class BootSuite:
 
         # 6. Restart-required rows persist but do not apply live.
         body = "# c\nsound = auto\n"
-        script = ("300:key:F9;340:key:HOME;380:key:DOWN;410:key:DOWN;"
-                  "440:key:DOWN;470:key:DOWN;500:key:DOWN;540:key:RIGHT;"
-                  "580:key:DOWN;620:key:ENTER;680:key:ESC")
+        script = ("300:key:F9;340:key:TAB;380:key:DOWN;410:key:DOWN;"
+                  "540:key:RIGHT;560:key:BACKTAB;590:key:BACKTAB;"
+                  "620:key:ENTER;680:key:ESC")
         r = self.run("restart_required", g, prefs_body=body, ui_script=script)
         text = r["text"]
         pf = r["prefs"].read_text(encoding="ascii")
@@ -453,9 +457,8 @@ class BootSuite:
 
         # 7. Text edit (enhance) with SIMEARTH_UI_SCRIPT str: and Enter commit.
         body = "# c\nenhance = none\n"
-        script = ("300:key:F9;340:key:HOME;"
-                  "370:key:DOWN;400:key:DOWN;430:key:DOWN;460:key:DOWN;"
-                  "490:key:DOWN;520:key:DOWN;550:key:DOWN;"
+        script = ("300:key:F9;"
+                  "370:key:TAB;400:key:TAB;430:key:TAB;460:key:TAB;"
                   "590:key:ENTER;640:str:guest-trace;700:key:ENTER;"
                   "760:key:ESC")
         r = self.run("text_edit", g, prefs_body=body, ui_script=script)
@@ -498,8 +501,7 @@ class BootSuite:
         dd_name = "data_root"
         d = self.new_dir("restart_apply")
         args = ["--game-dir", str(self.game), "--data-dir", dd_name]
-        script = ("300:key:F9;340:key:HOME;370:key:DOWN;400:key:DOWN;"
-                  "430:key:DOWN;460:key:DOWN;490:key:DOWN;"
+        script = ("300:key:F9;340:key:TAB;370:key:DOWN;400:key:DOWN;"
                   "530:key:RIGHT;580:key:END;620:key:UP;660:key:ENTER;"
                   "700:key:RIGHT;740:key:ENTER")
         env = self.env({"SIMEARTH_UI_SCRIPT": script}, seconds=2)
@@ -556,6 +558,40 @@ class BootSuite:
             fails.append("dispatch miss during restart run")
         self.check("overlay_restart_apply_data_dir", fails)
 
+        # 10. Reset all, then restart: locked rows stay, the prefs keys go, and
+        # the child starts from defaults instead of variables the parent set.
+        body = ("# mine\nscale = 3\nvolume = 40\nmute = off\n"
+                "save-backups = off\nscreenshot_format = bmp\nsound = config\n")
+        script = ("300:key:F9;340:key:END;380:key:UP;420:key:UP;460:key:ENTER;"
+                  "500:key:RIGHT;540:key:ENTER;600:key:DOWN;640:key:ENTER;"
+                  "680:key:RIGHT;720:key:ENTER")
+        r = self.run("reset_all", g, prefs_body=body, ui_script=script,
+                     env_extra={"SIMEARTH_MUTE": "1"}, timeout=18)
+        text = r["text"]
+        fails = []
+        if r["rc"] != 0:
+            fails.append(f"parent exit {r['rc']} != 0")
+        for needle in (
+            "[UI] reset_confirm",
+            "[UI] apply id=volume value=100",
+            "[UI] apply id=screenshot_format value=png",
+            "[UI] reset id=sound value=auto mode=restart-required",
+            "[UI] locked id=mute source=env",
+            "[UI] locked id=game_dir source=cli",
+            "[UI] reset scope=all changed=5 locked=2 failed=0",
+            "scale=3 fullscreen=0 volume=40 mute=1 save_backups=0",
+            "scale=auto fullscreen=0 volume=unset mute=1 save_backups=unset",
+            "[HOST] sound=config",
+            "[HOST] sound=auto",
+        ):
+            if needle not in text:
+                fails.append(f"missing trace {needle!r}")
+        if text.count("booting recompiled SimEarth") != 2:
+            fails.append("expected 2 boots")
+        if r["prefs"].read_text(encoding="ascii") != "# mine\nmute = off\n":
+            fails.append("prefs after reset: "
+                         + repr(r["prefs"].read_text(encoding="ascii")))
+        self.check("overlay_reset_all_restart", fails)
 
     def run_shortcut_cases(self) -> None:
         """Key presses through ui_wndproc / the SDL event loop.  Any script
@@ -591,7 +627,7 @@ class BootSuite:
 
         # Scan codes: 1D Ctrl, 1E A, 2D X, 2E C, 2F V, 38 Alt, 14 T, 2A Shift.
         r, fails = run("clipboard_edit", [
-            "press:F9", *["press:DOWN"] * 7, "press:ENTER",
+            "press:F9", *["press:TAB"] * 4, "press:ENTER",
             "clip:guest-tracex", "press:CTRL+V", "press:BACKSPACE",
             "press:CTRL+A", "press:CTRL+C", "press:CTRL+X", "press:CTRL+V",
             "press:ENTER", "press:ESC"], [])
@@ -601,7 +637,7 @@ class BootSuite:
 
         # Plain letters are typed once, and Ctrl+letter types nothing.
         r, fails = run("clipboard_type", [
-            "press:F9", *["press:DOWN"] * 7, "press:ENTER", "press:Z",
+            "press:F9", *["press:TAB"] * 4, "press:ENTER", "press:Z",
             "press:CTRL+V", "press:ENTER"], [])
         if "[UI] error id=enhance value=z:" not in r["text"]:
             fails.append("typed text is not exactly 'z'")
@@ -645,16 +681,20 @@ class BootSuite:
         self.check("alt_held_while_opening", fails)
 
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
-        """Open F9, click Mute, open and cancel the restart dialog and close,
+        """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
         with a snapshot of each state.  Positions are client px."""
         cx = view_w // 2 * scale
-        row0 = (view_h - 284) // 2 + 22
-        mute = (row0 + 3 * 18 + 8) * scale
-        restart = (row0 + 11 * 18 + 8) * scale
+        top = (view_h - 270) // 2
+        tab_x = ((view_w - 560) // 2 + 8 + 74 + 28) * scale     # Audio
+        tab_y = (top + 22 + 9) * scale
+        row0 = top + 44
+        mute = (row0 + 1 * 18 + 8) * scale
+        restart = (row0 + 5 * 18 + 8) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
-        return (f"600:snap:before;900:key:F9;1000:move:{cx}:{mute};"
+        return (f"600:snap:before;900:key:F9;950:mouse:{tab_x}:{tab_y}:0:1;"
+                f"970:mouse:{tab_x}:{tab_y}:0:0;1000:move:{cx}:{mute};"
                 f"1100:mouse:{cx}:{mute}:0:1;1150:mouse:{cx}:{mute}:0:0;"
                 f"1250:snap:list;1500:mouse:{cx}:{restart}:0:1;"
                 f"1550:mouse:{cx}:{restart}:0:0;1650:snap:confirm;"
@@ -668,7 +708,8 @@ class BootSuite:
         text, fails = r["text"], []
         if r["rc"] != 3:
             fails.append(f"exit {r['rc']} != 3")
-        for needle in ("[UI] open", "[UI] set mute=true source=prefs mode=live",
+        for needle in ("[UI] open", "[UI] tab id=audio",
+                       "[UI] set mute=true source=prefs mode=live",
                        "[UI] restart_confirm", "[UI] restart_cancelled",
                        "[UI] close"):
             if needle not in text:
@@ -695,7 +736,7 @@ class BootSuite:
                 fails += [f"{snap}: {f}"
                           for f in pure_guest(img[snap], k, rect)]
             view = (size[0] // scale, size[1] // scale)
-            for snap, pw, ph in (("list", 560, 284), ("confirm", 420, 146)):
+            for snap, pw, ph in (("list", 560, 270), ("confirm", 420, 146)):
                 x = (view[0] - pw) // 2 * scale
                 y = (view[1] - ph) // 2 * scale
                 # The border is scale px thick, at the expected client px.

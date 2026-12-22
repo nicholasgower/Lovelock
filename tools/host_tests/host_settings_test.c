@@ -1,0 +1,343 @@
+/*
+ * host_settings_test.c - the settings table: every row is complete, and
+ * parsing, precedence, export/restore and the prefs file follow from it.
+ *
+ * tools/settings_golden_test.py compares the same behavior of the finished
+ * program with a recorded baseline.
+ *
+ * host-test-sources: src/recomp/host/host_settings.c
+ * host-test-sources: src/recomp/host/host_widgets.c
+ */
+#include "host_test.h"
+#include "recomp/host/host_settings.h"
+#include "recomp/host/host_widgets.h"
+#include "settings_stubs.h"
+
+static int same(const char *a, const char *b)
+{
+    return a && b ? strcmp(a, b) == 0 : a == b;
+}
+
+static void put(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) exit(2);
+    fputs(text, f);
+    fclose(f);
+}
+
+static const char *get(const char *path)
+{
+    static char buf[16384];
+    FILE *f = fopen(path, "rb");
+    size_t n = f ? fread(buf, 1, sizeof buf - 1, f) : 0;
+    if (f) fclose(f);
+    buf[n] = '\0';
+    return buf;
+}
+
+static void clear_env(void)
+{
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        if (host_setting(id)->env) host_env_set(host_setting(id)->env, NULL);
+}
+
+static void test_table(void)
+{
+    int per_tab[HOST_TAB_COUNT] = { 0 };
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = host_setting(id);
+        int i = -99, text = s->type == HOST_TYPE_LIST || s->type == HOST_TYPE_PATH;
+        CHECKF(s->key && s->label && s->help && s->usage && s->prefs_line,
+               "setting %d has all its texts", id);
+        if (!s->key || !s->help || !s->usage || !s->prefs_line) continue;
+        CHECKF(host_setting_find(s->key) == id, "%s: key is unique", s->key);
+        CHECKF(s->def && host_setting_parse(s, s->def, &i) == 0 &&
+               (text || i != -99), "%s: default parses", s->key);
+        CHECKF(s->cli_value || (s->cli_on && s->cli_off), "%s: has options", s->key);
+        CHECKF(!s->cli_value || s->cli_needs, "%s: names its argument", s->key);
+        CHECKF(!s->cli_value || strstr(s->usage, s->cli_value), "%s in --help",
+               s->key);
+        CHECKF(!s->cli_off || strstr(s->usage, s->cli_off), "%s off in --help",
+               s->key);
+        CHECKF(!strncmp(s->prefs_line, "# ", 2) && strstr(s->prefs_line, s->key),
+               "%s: commented prefs line", s->key);
+        CHECKF(s->prefs_line[strlen(s->prefs_line) - 1] == '\n' &&
+               s->usage[strlen(s->usage) - 1] == '\n', "%s: lines end", s->key);
+        CHECKF((s->type == HOST_TYPE_ENUM) == (host_choice_count(s) >= 2),
+               "%s: choices", s->key);
+        CHECKF(s->type != HOST_TYPE_INT || (s->min < s->max && s->step > 0),
+               "%s: range", s->key);
+        CHECKF(!text || s->empty_text, "%s: text for empty", s->key);
+        CHECKF(!(s->flags & HOST_SET_EXPORT) || s->env, "%s: exports to env", s->key);
+        CHECKF(s->restart_required || s->apply || (s->flags & HOST_SET_EXPORT),
+               "%s: a live setting takes effect", s->key);
+        CHECKF(!s->restart_required || !s->apply, "%s: apply is reachable", s->key);
+        /* The description box holds four lines of 68 (six of 37 when small),
+         * of which one (two) say where the value comes from. */
+        CHECKF(hw_text_wrap_count(s->help, 68) <= 2, "%s: help fits", s->key);
+        CHECKF(hw_text_wrap_count(s->help, 37) <= 4, "%s: help fits small", s->key);
+        for (int k = id + 1; k < HOST_UI_SET_COUNT; k++) {
+            const HostSetting *o = host_setting(k);
+            CHECKF(!s->env || !same(s->env, o->env), "%s: env is unique", s->key);
+            CHECKF(!s->cli_value || !same(s->cli_value, o->cli_value),
+                   "%s: option is unique", s->key);
+        }
+        if (s->tab >= 0 && s->tab < HOST_TAB_COUNT) per_tab[s->tab]++;
+    }
+    for (int tab = 0; tab < HOST_TAB_COUNT; tab++) {
+        CHECKF(per_tab[tab] > 0, "tab %s is not empty", host_tab_name(tab));
+        CHECK(host_tab_label(tab)[0]);
+    }
+    CHECK(!host_setting(-1) && !host_setting(HOST_UI_SET_COUNT));
+    CHECK(host_setting_find("nope") == -1 && host_setting_find("") == -1);
+    CHECK(host_setting_find("SAVE-Backups") == HOST_UI_SET_SAVE_BACKUPS);
+    CHECK(host_setting_find("sound-mode") == HOST_UI_SET_SOUND);
+}
+
+static void test_values(void)
+{
+    char buf[64];
+    const HostSetting *snd = host_setting(HOST_UI_SET_SOUND);
+    const HostSetting *vol = host_setting(HOST_UI_SET_VOLUME);
+    const HostSetting *enh = host_setting(HOST_UI_SET_ENHANCE);
+    int i = 0;
+    CHECK(host_setting_parse(snd, "Sound-Blaster", &i) == 0 && i == 3);
+    CHECK(same(host_setting_format(snd, i, NULL, buf, sizeof buf), "sb"));
+    CHECK(host_setting_parse(snd, "sound", &i) == -1);
+    CHECK(host_setting_parse(snd, "soundblaster sound-blaster", &i) == -1);
+    CHECK(host_setting_parse(snd, "", &i) == -1);
+    CHECK(host_setting_parse(snd, NULL, &i) == -1);
+    CHECK(host_setting_parse(vol, "100", &i) == 0 && i == 100);
+    CHECK(host_setting_parse(vol, "101", &i) == -1);
+    CHECK(host_setting_parse(vol, "5 ", &i) == -1);
+    CHECK(same(host_setting_format(enh, 0, "", buf, sizeof buf), "none"));
+    CHECK(same(host_setting_format(host_setting(HOST_UI_SET_EXE), 0, NULL, buf,
+                                   sizeof buf), ""));
+}
+
+/* Every combination of sources for one numeric setting of each kind. */
+static void test_precedence(void)
+{
+    static const struct { int id; const char *cli, *env, *prefs; int c, e, p, d; }
+    t[] = {
+        { HOST_UI_SET_VOLUME, "--volume=33", "22", "volume = 11", 33, 22, 11, 100 },
+        { HOST_UI_SET_MUTE, "--mute", "0", "mute = on", 1, 0, 1, 0 },
+        { HOST_UI_SET_SAVE_BACKUPS, "--no-save-backups", "yes", "save-backups = 0",
+          0, 1, 0, 1 },
+        { HOST_UI_SET_SUBSTITUTE_RESOURCES, "--substitute-resources", "off",
+          "substitute_resources = on", 1, 0, 1, 0 },
+        { HOST_UI_SET_SOUND, "--sound=n", "tandy", "sound = pc", 7, 6, 4, 0 },
+        { HOST_UI_SET_SCREENSHOT_FORMAT, "--screenshot-format=bmp", "PNG",
+          "screenshot_format = bmp", 1, 0, 1, 0 },
+        { HOST_UI_SET_SCALE, "--scale=3", NULL, "scale = 1", 3, 0, 1, 0 },
+        { HOST_UI_SET_FULLSCREEN, "--windowed", NULL, "fullscreen = on", 0, 0, 1, 0 },
+    };
+    for (size_t k = 0; k < sizeof t / sizeof t[0]; k++) {
+        const HostSetting *s = host_setting(t[k].id);
+        for (int mask = 0; mask < 8; mask++) {
+            int has_cli = mask & 1, has_env = (mask & 2) && t[k].env;
+            int has_prefs = mask & 4;
+            static HostSettings hs;
+            memset(&hs, 0, sizeof hs);
+            clear_env();
+            put("p.ini", has_prefs ? t[k].prefs : "# nothing\n");
+            CHECK(host_settings_load_prefs(&hs, "p.ini") == 0);
+            char arg[64];
+            char *argv[2] = { (char *)"x", arg };
+            int at = 1;
+            snprintf(arg, sizeof arg, "%s", t[k].cli);
+            if (has_cli) CHECK(host_settings_parse_arg(&hs, 2, argv, &at) == 1);
+            if (has_env) host_env_set(s->env, t[k].env);
+            CHECK(host_settings_resolve(&hs) == 0);
+            const HostSettingValue *v = &hs.value[t[k].id];
+            int want = has_cli ? t[k].c : has_env ? t[k].e :
+                       has_prefs ? t[k].p : t[k].d;
+            CHECKF(v->i == want, "%s mask %d is %d, want %d", s->key, mask, v->i,
+                   want);
+            CHECKF(v->source == (has_cli ? HOST_UI_SRC_CLI : has_env ?
+                   HOST_UI_SRC_ENV : has_prefs ? HOST_UI_SRC_PREFS :
+                   HOST_UI_SRC_DEFAULT), "%s mask %d source", s->key, mask);
+
+            /* The runtime sees command line and prefs values; the user's own
+             * variable is left as it is. */
+            CHECK(host_settings_export_env(&hs) == 0);
+            if (!s->env) continue;
+            const char *now = getenv(s->env);
+            if (!(s->flags & HOST_SET_EXPORT) || !(has_cli || has_prefs || has_env) ||
+                (has_env && !has_cli)) {
+                CHECKF(same(now, has_env ? t[k].env : NULL), "%s mask %d env kept",
+                       s->key, mask);
+            } else {
+                char num[16];
+                snprintf(num, sizeof num, "%d", want);
+                CHECKF(same(now, num), "%s mask %d exported", s->key, mask);
+            }
+        }
+    }
+    clear_env();
+}
+
+static void test_text_sources(void)
+{
+    static HostSettings hs;
+    const char *env_enh = host_setting(HOST_UI_SET_ENHANCE)->env;
+    char *argv[4] = { (char *)"x", (char *)"--no-enhance", (char *)"--exe",
+                      (char *)"a b.exe" };
+    int at = 1;
+    memset(&hs, 0, sizeof hs);
+    put("p.ini", "enhance = guest-trace\nkeymap = k.map\ngame-dir = 'my dir'\n");
+    CHECK(host_settings_load_prefs(&hs, "p.ini") == 0);
+    CHECK(host_settings_resolve(&hs) == 0);
+    CHECK(same(hs.value[HOST_UI_SET_ENHANCE].text, "guest-trace"));
+    CHECK(same(hs.value[HOST_UI_SET_KEYMAP].text, "k.map"));
+    CHECK(same(hs.value[HOST_UI_SET_GAME_DIR].text, "my dir"));
+    CHECK(same(hs.value[HOST_UI_SET_EXE].text, ""));
+    CHECK(host_settings_parse_arg(&hs, 4, argv, &at) == 1 && at == 1);
+    at = 2;
+    CHECK(host_settings_parse_arg(&hs, 4, argv, &at) == 1 && at == 3);
+    CHECK(host_settings_resolve(&hs) == 0);
+    CHECK(same(hs.value[HOST_UI_SET_ENHANCE].text, "") &&
+          hs.value[HOST_UI_SET_ENHANCE].source == HOST_UI_SRC_CLI);
+    CHECK(same(hs.value[HOST_UI_SET_EXE].text, "a b.exe"));
+    (void)env_enh;
+
+    CHECK(host_settings_arg_takes_value("--volume"));
+    CHECK(!host_settings_arg_takes_value("--volume=3"));
+    CHECK(!host_settings_arg_takes_value("--mute"));
+    argv[1] = (char *)"--elsewhere";
+    at = 1;
+    CHECK(host_settings_parse_arg(&hs, 4, argv, &at) == 0 && at == 1);
+}
+
+/* Restart game must hand the child the user's own environment. */
+static void test_restore_env(void)
+{
+    static HostSettings hs;
+    char err[64], longest[3000];
+    memset(longest, '7', sizeof longest - 1);
+    longest[sizeof longest - 1] = '\0';
+    clear_env();
+    host_env_set("SIMEARTH_MUTE", "0");
+    host_env_set("SIMEARTH_VOLUME", longest);
+    host_env_set("SIMEARTH_SOUND", "pc");
+    host_settings_save_env();
+    memset(&hs, 0, sizeof hs);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = host_setting(id);
+        HostSettingValue v = { 1, "x", HOST_UI_SRC_PREFS };
+        CHECK(host_setting_apply(s, &v, err, sizeof err) == 0);
+        if (s->flags & HOST_SET_EXPORT)
+            CHECKF(same(getenv(s->env), "1"), "%s: apply exports", s->key);
+    }
+    CHECK(host_apply_volume_call.count == 1 && host_apply_volume_call.i == 1);
+    host_settings_restore_env();
+    CHECK(same(getenv("SIMEARTH_MUTE"), "0"));
+    CHECK(same(getenv("SIMEARTH_VOLUME"), longest));
+    CHECK(same(getenv("SIMEARTH_SOUND"), "pc"));
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = host_setting(id);
+        if ((s->flags & HOST_SET_EXPORT) && id != HOST_UI_SET_MUTE &&
+            id != HOST_UI_SET_VOLUME)
+            CHECKF(getenv(s->env) == NULL, "%s: unset again", s->key);
+    }
+    /* A failed apply exports nothing. */
+    host_apply_volume_call.fail = 1;
+    HostSettingValue v = { 5, NULL, HOST_UI_SRC_PREFS };
+    CHECK(host_setting_apply(host_setting(HOST_UI_SET_VOLUME), &v, err,
+                             sizeof err) == -1);
+    CHECK(same(getenv("SIMEARTH_VOLUME"), longest));
+    settings_stubs_reset();
+    clear_env();
+}
+
+static void test_prefs_writer(void)
+{
+    char err[256];
+    /* A later alternative spelling would otherwise still win. */
+    put("w.ini", "\xEF\xBB\xBFvolume = 5\r\n# note\r\nsave_backups = on\r\n"
+                 "colour = red\ncolour = blue\n\nSave-Backups = off\nvolume = 6");
+    CHECK(host_prefs_update_file("w.ini", "save_backups", "true", err, sizeof err) == 0);
+    CHECK(same(get("w.ini"), "\xEF\xBB\xBFvolume = 5\r\n# note\r\nsave_backups = true\n"
+                             "colour = red\ncolour = blue\n\nvolume = 6"));
+    CHECK(host_prefs_remove_key("w.ini", "volume", err, sizeof err) == 0);
+    CHECK(same(get("w.ini"), "\xEF\xBB\xBF# note\r\nsave_backups = true\n"
+                             "colour = red\ncolour = blue\n\n"));
+    /* A missing file: removing succeeds, updating creates it. */
+    remove("w.ini");
+    CHECK(host_prefs_remove_key("w.ini", "volume", err, sizeof err) == 0);
+    CHECK(host_prefs_update_file("w.ini", "volume", "9", err, sizeof err) == 0);
+    CHECK(same(get("w.ini"), "volume = 9\n"));
+    remove("w.ini");
+}
+
+/* The generated file changes nothing, and works with its comments removed. */
+static void test_default_prefs(void)
+{
+    static HostSettings hs;
+    static char plain[8192];
+    FILE *f = fopen("d.ini", "wb");
+    if (!f) exit(2);
+    host_settings_write_default_prefs(f);
+    fclose(f);
+    memset(&hs, 0, sizeof hs);
+    CHECK(host_settings_load_prefs(&hs, "d.ini") == 0);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        CHECK(hs.prefs[id].source == HOST_UI_SRC_DEFAULT);
+    size_t n = 0;
+    for (const char *p = get("d.ini"); *p; ) {
+        const char *end = strchr(p, '\n');
+        const char *hash = NULL;
+        int is_key = 0;
+        for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+            size_t k = strlen(host_setting(id)->key);
+            if (!strncmp(p, "# ", 2) && !strncmp(p + 2, host_setting(id)->key, k) &&
+                !strncmp(p + 2 + k, " = ", 3)) is_key = 1;
+        }
+        if (is_key) {
+            hash = strstr(p + 2, " #");
+            size_t len = (size_t)((hash && hash < end ? hash : end) - (p + 2));
+            memcpy(plain + n, p + 2, len);
+            n += len;
+            plain[n++] = '\n';
+        }
+        p = end + 1;
+    }
+    plain[n] = '\0';
+    put("d.ini", plain);
+    CHECK(host_settings_load_prefs(&hs, "d.ini") == 0);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        CHECKF(hs.prefs[id].source == HOST_UI_SRC_PREFS, "%s in the template",
+               host_setting(id)->key);
+}
+
+static void test_help(void)
+{
+    FILE *f = fopen("help.txt", "wb");
+    if (!f) exit(2);
+    host_settings_print_help(f, "1.2.3");
+    fclose(f);
+    const char *help = get("help.txt");
+    CHECK(!strncmp(help, "Lovelock 1.2.3\n\nUsage: ", 23));
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        CHECKF(strstr(help, host_setting(id)->usage) != NULL, "%s in --help",
+               host_setting(id)->key);
+    CHECK(strstr(help, "  --prefs FILE") && strstr(help, "  F9  ") &&
+          strstr(help, "Precedence: "));
+    remove("help.txt");
+}
+
+int main(void)
+{
+    test_table();
+    test_values();
+    test_precedence();
+    test_text_sources();
+    test_restore_env();
+    test_prefs_writer();
+    test_default_prefs();
+    test_help();
+    remove("p.ini");
+    remove("d.ini");
+    return ht_finish("host_settings");
+}

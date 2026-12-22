@@ -91,33 +91,46 @@ share addresses, so always keep the overlay number.
 
 ### 4.1 Host option
 
-Follow `save_backups` through each file:
+A setting is one row in `g_settings[]` in `src/recomp/host/host_settings.c`, plus
+a callback if changing it must do something at once.
 
-| Step | Where |
-|---|---|
-| Value and `_set` flag | `struct HostPrefs` and `struct HostCli` in `src/main.c` |
-| Prefs key | the prefs parser (`host_str_eq_ci(key, "save_backups")`) |
-| Default prefs file | the commented template near `"# save_backups = on"` |
-| `--help` text | `host_print_help()` |
-| CLI flag | the option loop in `main()`.  If the flag takes a value, also add it to the early `--help`/`--prefs` scan so its argument is skipped |
-| Precedence | the `*_effective` / `*_src` block: CLI > environment > prefs > default |
-| Runtime env variable | the `host_export_int_env()` block, if the runtime reads an env variable |
-| Restart safety | if you export an env variable: the `g_saved_env` size, a line in `host_save_original_env()`, and the hard-coded loop limit in `host_restore_original_env()` |
-| Overlay row | `HostUiSettingId` in `host_ui.h`, `g_settings[]` in `host_ui.c`, and the defaults set in `host_ui.c` |
-| Overlay initial value | the `host_ui_set_initial()` calls in `main()` |
-| Overlay validation | `host_ui_validate_cb()`, for text or path values |
-| Live change | `host_ui_apply_cb()`; otherwise set `restart_required` to 1 |
-| Launcher setting (optional) | `recomplauncher.json` |
+1. Add an id to `HostUiSettingId` in `host_settings.h`.  Its position decides the
+   order in the overlay tab, in `--help` and in the generated prefs file.
+2. Add the row.  Copy the closest one:
 
-Tests: extend `tools/host_options_test.py` (each precedence level the option
-supports; not every option has an environment variable) and
-`tools/host_ui_test.c` (the `HOST_UI_SET_COUNT` value, the `keys` and
-`expect_restart` arrays, and the apply call).  Document the option
-in [QOL.md](QOL.md) and its overlay row in [OVERLAY.md](OVERLAY.md).
+   | Like | Copy |
+   |---|---|
+   | On/off, applied live | `mute` |
+   | On/off, read by the runtime from the environment | `save_backups` |
+   | A choice of words | `screenshot_format` |
+   | A number | `volume` |
+   | Needs a restart | `substitute_resources` |
+   | A file or folder | `keymap` |
 
-The easiest step to miss is restart safety.  If an exported variable is not
-restored, **Restart game** sees it as a user-set environment value, which locks
-the row and overrides the saved preference.
+3. For a live setting, write `int host_apply_<name>(const HostSettingValue *v,
+   char *err, size_t errsz)` in `src/main.c`, name it in the row's `.apply`, and
+   add it to `HOST_SETTING_APPLY_LIST` in `host_settings.h`.  Use `.validate` and
+   `HOST_SETTING_VALIDATE_LIST` for a check that the type cannot express.
+4. If `main()` needs the value at startup, read
+   `val[HOST_UI_SET_<NAME>]` after `host_settings_export_env()`.
+5. Optional: add it to the launcher in `recomplauncher.json`.
+
+The row gives you the prefs key, command line option, environment variable,
+precedence, error messages, `--help` text, prefs template line, overlay row with
+its description, reset to default, and restart safety.  Restart safety means
+that a variable exported with `HOST_SET_EXPORT` is put back before **Restart
+game**, so the new process does not mistake it for one the user set.
+
+`tools/host_tests/host_settings_test.c` checks every row for missing texts,
+duplicate names, a default that parses, and a description that fits.  Then:
+
+- Add the key, tab and restart class to `expect[]` in `tools/host_ui_test.c`.
+- `tools/settings_golden_test.py` will fail on `help` and the generated prefs
+  file, which is expected.  Check that only your lines differ, then run it with
+  `--capture`.
+- Test the effect itself in `tools/host_options_test.py` or a playtest.
+- Describe the option in [QOL.md](QOL.md) and add its row to
+  [OVERLAY.md](OVERLAY.md#settings).
 
 ### 4.2 Menu item or command
 
@@ -237,7 +250,8 @@ thunk.
 2. Write the callback plus `feature_enable_*` and, if it holds state,
    `feature_disable_*` functions in `enhancements.c`.
 3. Add a row to `g_features[]`.  CLI, env, prefs and overlay selection then work
-   without further changes.
+   without further changes.  Also add its name to the `enhance` row's help texts in
+   `src/recomp/host/host_settings.c`.
 4. For guest functions, name a function in `analysis/semantic_symbols.toml`.
    Uncatalogued functions cannot be hooked by name.
 

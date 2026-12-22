@@ -303,6 +303,7 @@ $requiredRepoFiles = @(
     'tools\run_runtime_selftest.py',
     'tools\enhancements_test.py',
     'tools\host_options_test.py',
+    'tools\settings_golden_test.py',
     'tools\host_ui_test.py',
     'tools\screenshot_test.py',
     'tools\screenshot_test.c',
@@ -398,7 +399,7 @@ if ($opt.DryRun) {
     Write-Host "  - audit: $auditScript ."
     Write-Host "  - smoke: tools/smoke_test.py"
     if ($opt.FullTests) {
-        Write-Host "  - full tests: save_format_selftest, crash_triage_selftest, debug_run_selftest, inspect_miss_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, host_ui_test, screenshot_test, host_title_test, arch_fixture_test, audio_test, audio_fidelity, mode_test, error_config_test, save_backup_test, save_atomic_test, file_dialog_test, playtest, conformance (5 headless scenarios, --check scanline-aligned gate)"
+        Write-Host "  - full tests: save_format_selftest, crash_triage_selftest, debug_run_selftest, inspect_miss_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, settings_golden_test, host_ui_test, screenshot_test, host_title_test, arch_fixture_test, audio_test, audio_fidelity, mode_test, error_config_test, save_backup_test, save_atomic_test, file_dialog_test, playtest, conformance (5 headless scenarios, --check scanline-aligned gate)"
     }
     if ($opt.DesktopTests) {
         Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke (interactive desktop)"
@@ -607,6 +608,7 @@ if ($opt.FullTests) {
         @{ Name = 'runtime_selftest';     ArgList = @('tools/run_runtime_selftest.py') },
         @{ Name = 'enhancements_test';    ArgList = @('tools/enhancements_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'host_options_test';    ArgList = @('tools/host_options_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'settings_golden_test'; ArgList = @('tools/settings_golden_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'host_ui_test';         ArgList = @('tools/host_ui_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'screenshot_test';      ArgList = @('tools/screenshot_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'host_title_test';      ArgList = @('tools/host_title_test.py', '--exe', $ExePath) },

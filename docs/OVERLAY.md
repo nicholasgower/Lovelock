@@ -1,12 +1,14 @@
 # In-game settings overlay and hard restart (issue #4)
 
 Lovelock has a host-owned settings overlay drawn over the guest framebuffer.
-It exposes every host option that is configurable from the command line,
+It shows every host option in six tabs with a description of each,
 persists changes to the host prefs file, preserves the
 CLI > environment > prefs > default precedence, and includes a confirmed
 **Restart game** action for options that take effect only after a fresh guest
 boot.  No lifted/generated C is edited and no third-party UI library is
-linked.  The settings page lives in `src/recomp/host_ui.h/.c`; the reusable
+linked.  The settings are rows of one table in
+`src/recomp/host/host_settings.c`, and the page that shows them is
+`src/recomp/host_ui.h/.c`.  The reusable
 widgets, page registry and text lookup it is built from live in
 `src/recomp/host/` (see [Building an overlay page](#building-an-overlay-page)).
 Text uses the public IBM VGA 8x8, 8x14 and 8x16 fonts already embedded in
@@ -29,17 +31,27 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   Delete/Space/F1 (`0x3B`) and letter keys but **no F9 (`0x43`)** (and no F11/
   F12); the per-scancode table `DS:95C3` is reset to unbound `0x80`.  F9 is
   therefore a non-conflicting host shortcut.
-- **Keyboard (list):** Up/Down select rows (wrap), Home/End jump to first/
-  last row, Left/Right change a value (enum previous/next, bool toggle, int
-  -/+5 clamped 0..100), Enter/Space activate (enum next, bool toggle, int +5,
-  text edit, Restart game…, Close overlay), Esc/F9 close.  Locked CLI/env
-  rows show a status message and cannot be changed.
+- **Tabs:** Display, Audio, Input, Saves, Enhancements and Advanced.  Tab and
+  Shift+Tab switch between them from any row.  With arrow keys only, press Up
+  from the first row to reach the tab strip, use Left/Right there, and press Down
+  to go back to the rows.  Or click a tab.  The page always opens on Display.
+- **Keyboard (rows):** Up/Down select, Home/End jump to the first/last row,
+  Left/Right change a value (choice previous/next, on/off, number -/+5), and
+  Enter/Space activate (next choice, on/off, +5, text edit, or the action).
+  Esc/F9 close.  Rows fixed by the command line or environment show a message
+  and cannot be changed.
+- **Description box:** below the rows, for the row under the pointer or else the
+  selected one.  It says what the setting does, where its value comes from, its
+  default, and whether a change applies at once or needs Restart game.  It is
+  left out when the window is too small for it, such as 200x110.
+- **Actions on every tab:** Reset this tab, Reset all settings, Restart game…
+  and Close overlay.
 - **Keyboard (text edit):** printable ASCII is inserted at the caret; arrows,
   Home/End, Backspace and Delete edit; Enter validates/saves; Esc/F9 cancels
   the edit (keeps the previous value).  Selection and clipboard keys are in
   [Text fields and the clipboard](#text-fields-and-the-clipboard).  Mouse
   **OK**/**Cancel** buttons also work.
-- **Keyboard (restart confirm):** default focus is **Cancel**; Left/Right/Tab
+- **Keyboard (restart and reset confirm):** default focus is **Cancel**; Left/Right/Tab
   switch buttons; Enter/Space confirms the focused button; Esc/F9 cancels.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
   list when the window is too small to show every row; at 320x200 and above all
@@ -47,8 +59,8 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
 - **Mouse (list):** left-click a row to select it; clicking the left third of
   an editable numeric/enum/bool row decreases/toggles, the middle activates/
   toggles/cycles, the right third increases/toggles; clicking a text row opens
-  edit; clicking **Restart game…** opens the confirm dialog; clicking **Close
-  overlay** closes.  Restart confirm and edit dialogs have clickable buttons.
+  edit; clicking a reset action or **Restart game…** opens its confirm dialog;
+  clicking **Close overlay** closes.  All dialogs have clickable buttons.
 - Focus loss while open still releases guest input and runs the existing
   focus handlers; the overlay stays open.
 
@@ -101,29 +113,39 @@ any run with `SIMEARTH_UI_SCRIPT` uses an in-memory one, so tests cannot read or
 change the user's clipboard.  The crash window and Ctrl+F12 keep their own
 clipboard code.
 
-## Option inventory and classification
+## Settings
 
-`src/recomp/host_ui.c` owns the table (`host_ui_setting_desc()`, 11 rows).
-Every interactive setting is a `key = value` entry in the existing host prefs
-file (never `SIMEARTH.CFG`, never the game directory).  `HostUiSource`
-records where the session value came from.  Rows whose source is CLI or a
-pre-existing environment variable are displayed with `[CLI]`/`[ENV]` and are
-locked for the session; edits are refused with a trace/status message so
-precedence is preserved.  Prefs/default rows are editable and write prefs.
+`g_settings[]` in `src/recomp/host/host_settings.c` has one row per setting: key,
+type, default, option, environment variable, tab, texts and callbacks.  The prefs
+parser, command line, `--help`, generated prefs file, precedence, restart restore
+list and this page all read it.  To add one, see
+[ADDING_FEATURES.md](ADDING_FEATURES.md#41-host-option).
 
-| # | Prefs key | CLI option(s) | Precedence (source) | Classification | Justification / live path |
-|---|-----------|---------------|---------------------|----------------|---------------------------|
-| 0 | `scale` | `--scale auto\|1\|2\|3\|fit` | CLI > prefs > default (`auto`) | **Hot-swappable** | Updates `g_host_scale_mode`; resizes the window client immediately through `SDL_SetWindowSize` / `win32_apply_client_size` (fullscreen keeps its presentation until exited, then uses the new scale). |
-| 1 | `fullscreen` | `--fullscreen` / `--windowed` | CLI > prefs > default (`false`) | **Hot-swappable** | Calls the same backend toggle as F11/Alt+Enter (`sdl_set_fullscreen` / `ui_win32_set_fullscreen`). |
-| 2 | `volume` | `--volume 0..100` | CLI > env `SIMEARTH_VOLUME` > prefs > default (`100`) | **Hot-swappable** | `audio_set_master_volume(v/100)` at the final mixed-PCM boundary (no guest/PIT change) and updates `SIMEARTH_VOLUME`; step ±5. |
-| 3 | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
-| 4 | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
-| 5 | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
-| 6 | `substitute_resources` | `--substitute-resources` / `--no-substitute-resources` | CLI > env `SIMEARTH_SUBSTITUTE_RESOURCES` > prefs > default (`off`) | **Restart required** | Alternate-mode fallback resources are validated/prepared in a private temp dir during initial resource/mode loading; a restart gives a clean fallback state (also ensures `SIMEARTH_SUBSTITUTE_RESOURCES` is exported before boot). |
-| 7 | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
-| 8 | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > default built-in path | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
-| 9 | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
-| 10 | `keymap` | `--keymap FILE` | CLI > env `SIMEARTH_KEYMAP` > prefs > default (none) | **Restart required** | The remap file is validated and loaded into the host keymap at boot; validation parses the candidate with `keymap_load_file` before persisting. Clearing the text edit writes/removes the prefs key (`game_dir`/`exe`/`keymap` empty input = clear the prefs override back to default/auto/none; logging `[UI] cleared ...`). |
+Every setting is a `key = value` entry in the host prefs file (never
+`SIMEARTH.CFG`, never the game directory).  Each row is tagged with where its
+value came from:
+
+| Tag | Meaning |
+|---|---|
+| `[CLI]` / `[ENV]` | Given on the command line or in the environment.  Locked for this session; changes are refused so precedence is preserved. |
+| `[saved]` | From the prefs file. |
+| `[restart]` | Saved, but waiting for Restart game. |
+| none | The default. |
+
+| Tab | Prefs key | CLI option(s) | Precedence (source) | Classification | Justification / live path |
+|-----|-----------|---------------|---------------------|----------------|---------------------------|
+| Display | `scale` | `--scale auto\|1\|2\|3\|fit` | CLI > prefs > default (`auto`) | **Hot-swappable** | Updates `g_host_scale_mode`; resizes the window client immediately through `SDL_SetWindowSize` / `win32_apply_client_size` (fullscreen keeps its presentation until exited, then uses the new scale). |
+| Display | `fullscreen` | `--fullscreen` / `--windowed` | CLI > prefs > default (`false`) | **Hot-swappable** | Calls the same backend toggle as F11/Alt+Enter (`sdl_set_fullscreen` / `ui_win32_set_fullscreen`). |
+| Audio | `volume` | `--volume 0..100` | CLI > env `SIMEARTH_VOLUME` > prefs > default (`100`) | **Hot-swappable** | `audio_set_master_volume(v/100)` at the final mixed-PCM boundary (no guest/PIT change) and updates `SIMEARTH_VOLUME`; step ±5. |
+| Audio | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
+| Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
+| Audio | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
+| Advanced | `substitute_resources` | `--substitute-resources` / `--no-substitute-resources` | CLI > env `SIMEARTH_SUBSTITUTE_RESOURCES` > prefs > default (`off`) | **Restart required** | Alternate-mode fallback resources are validated/prepared in a private temp dir during initial resource/mode loading; a restart gives a clean fallback state (also ensures `SIMEARTH_SUBSTITUTE_RESOURCES` is exported before boot). |
+| Enhancements | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
+| Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
+| Advanced | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > default built-in path | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
+| Advanced | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
+| Input | `keymap` | `--keymap FILE` | CLI > env `SIMEARTH_KEYMAP` > prefs > default (none) | **Restart required** | The remap file is validated and loaded into the host keymap at boot; validation parses the candidate with `keymap_load_file` before persisting. Clearing the text edit writes/removes the prefs key (`game_dir`/`exe`/`keymap` empty input = clear the prefs override back to default/auto/none; logging `[UI] cleared ...`). |
 
 Excluded intentionally:
 
@@ -138,14 +160,29 @@ Excluded intentionally:
   settings rows.  `SIMEARTH_ENHANCE_TRACE` remains environment/prefs
   controlled outside the overlay.
 
+### Reset to defaults
+
+**Reset this tab** and **Reset all settings** ask first, with **Cancel** as the
+default button.  They remove the saved keys from the prefs file, including
+duplicates and alternative spellings, and keep every other line.  Live settings
+change at once; the others wait for Restart game.
+
+- Rows fixed by the command line or environment are skipped, their saved values
+  stay, and the status line says how many.
+- A default that could not work is refused and the saved value is kept.  This
+  matters for `game_dir`: without it Lovelock looks in a built-in folder, and if
+  that has no `SIMEARTH.EXE` the next start would fail.
+- When there is nothing to reset, no dialog opens.
+
 ## Persistence and precedence
 
 - Saving uses `host_prefs_update_file()` / `host_prefs_remove_key()` in
-  `src/recomp/host_ui.c`: reads the
-  existing prefs file, replaces active occurrences of the key (case-insensitive
-  key match; first occurrence position wins, later active duplicates dropped)
+  `src/recomp/host/host_settings.c`: reads the
+  existing prefs file, replaces active occurrences of the key (case-insensitive,
+  also under its other spellings such as `save-backups`; first occurrence position wins, later active duplicates dropped)
   or appends `key = value\n` when absent, and preserves comments, blank
-  lines, unrelated keys and line-ending style of untouched lines.  A missing
+  lines, unrelated keys, a UTF-8 byte order mark and the line endings of
+  untouched lines.  A missing
   file is created with just that key; invalid values containing CR/LF are
   rejected.  The prefs path is the resolved host prefs path (never in the game
   directory, never `SIMEARTH.CFG`); a write failure keeps the old value/status
@@ -191,11 +228,10 @@ and real input alike) consumes it through `ui_check_host_restart()`, sets
    close guest file handles, exit enhancements checkpoint, `g_done=1`
    (stops tick/watchdog work), `audio_shutdown()`, exit snapshot
    (`work/exit.bmp`), runtime/miss reports, `sim_substitute_resources_cleanup()`.
-2. At the end of `main`, `host_restart_spawn()` restores the four environment
-   variables Lovelock may have exported from CLI/prefs
-   (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`, `SIMEARTH_SAVE_BACKUPS`,
-   `SIMEARTH_SUBSTITUTE_RESOURCES`) to their saved pre-start values (unset if
-   originally unset), clears the one-shot test-only `SIMEARTH_UI_SCRIPT`, and
+2. At the end of `main`, `host_restart_spawn()` restores every environment
+   variable Lovelock may have exported from CLI/prefs to its value before the
+   start (unset if it was unset).  The list is every table row with
+   `HOST_SET_EXPORT`, so a new setting cannot be forgotten.  It then clears the one-shot test-only `SIMEARTH_UI_SCRIPT`, and
    switches to the original startup cwd.  This preserves CLI > env > prefs on
    the child and keeps relative launch arguments/`--data-dir`/`--prefs`
    resolution identical.
@@ -358,18 +394,26 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_ui_test.c` | 367 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_ui_test.c` | 317 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 849 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
+| `tools/host_tests/settings_tabs_test.c` | 560 | every tab, setting and action by keyboard alone and by mouse alone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
 | `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 118 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
-| `tools/host_tests/settings_render_test.c` | 1218 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 2284 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs
-registering.
+registering.  A test that links `host_settings.c` includes `settings_stubs.h` for
+the callbacks named in the table.
 
-With `--exe` the runner also boots the game headlessly: 12 settings, prefs and
-restart cases, 7 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
+`tools/settings_golden_test.py` runs the finished program in 412 ways and
+compares `--help`, the generated prefs file, messages, exit codes and merged
+values with `tools/golden/host_settings.json`, recorded before the settings moved
+into the table.
+
+With `--exe` the runner also boots the game headlessly: 13 settings, prefs,
+reset and restart cases, 7 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
 SDL's invisible `dummy` video driver at scales 1x to 3x.  Each client case
 checks that frames before opening and after closing hold only exact scaled game
@@ -395,12 +439,13 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
    arrow cursor visible; guest simulation continues behind it and guest
    keyboard/mouse input is paused (mouse movement/clicks/keys do not affect the
    game).
-3. Keyboard: navigate all 11 rows plus Restart game…/Close overlay with
+3. Keyboard: visit all six tabs with Tab/Shift+Tab and again with arrow keys
+   only, and read each description; check every row and action with
    arrows/Home/End; change scale (window resizes live), fullscreen (toggles
    and restores), volume/mute (audio changes live), save backups; confirm
    status line reports Saved/apply or restart required and title shows
    `restart needed` when applicable.
-4. Mouse: hover highlights, click row left/middle/right zones changes values,
+4. Mouse: click each tab; hover highlights and changes the description, click row left/middle/right zones changes values,
    click text row opens edit, type/Backspace/Enter saves, click OK/Cancel
    buttons, click Close overlay; verify clicks never reach the guest.
 5. Text edit: edit `enhance` (empty→`none`), `keymap`, `exe`, `game_dir`;
@@ -416,6 +461,8 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
    starts with original args/settings (e.g. changed restart-required `sound`
    now applied), logs/data dir preserved.  Repeat while in fullscreen and while
    a save/load path is open (progress discard is expected only after confirm).
+   Then try Reset this tab and Reset all settings, cancelled and confirmed,
+   with and without a `--volume 42` lock.
 8. Focus loss: hold a guest key/mouse button, open F9, alt-tab away and back;
    confirm no stuck input and overlay remains responsive; close then confirm
    guest keys/mouse work again.

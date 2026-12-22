@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
+  Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
+  a description that also says where its value comes from and whether a change
+  needs a restart.  You can reset one tab or everything to the defaults, and the
+  screenshot format is now on the page.  A sound mode given with `--sound` or
+  `SIMEARTH_SOUND` is now shown and locked correctly.  Command line options,
+  settings files and their precedence work as before.
 - **ARM64 Linux builds (`docs/ARM64.md`, #72):** Lovelock builds and runs on
   ARM64 Linux, and saves and pictures match x64 exactly in the tested games.
   Fixes a sound queue ordering bug and slightly different sound samples on
