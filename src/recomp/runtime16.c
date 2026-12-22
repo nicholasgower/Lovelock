@@ -160,7 +160,7 @@ static int tick_budget(void)
 }
 
 #ifndef SIMEARTH_SELFTEST
-static unsigned long long host_us(void); /* defined below with the host clocks */
+unsigned long long host_us(void);
 
 /* Rate limiter for the non-blocking INT16 AH=01/11 key check: guest wait
  * loops (splash/title key wait fn_1AF6E -> fn_1A28C, main-loop event poll
@@ -857,7 +857,7 @@ unsigned long host_elapsed_ms(void)
 }
 
 /* Monotonic host microseconds for PIT channel 0 tick scheduling. */
-static unsigned long long host_us(void)
+unsigned long long host_us(void)
 {
 #ifdef SIMEARTH_SELFTEST
     if (g_selftest_clock) return (unsigned long long)g_selftest_ms * 1000ULL;

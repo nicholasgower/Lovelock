@@ -271,6 +271,13 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   `WM_SETCURSOR` on `HTCLIENT`; SDL2 transparent window cursor), because the
   guest draws its own software cursor in the framebuffer.  Window-frame and
   resize-border cursors keep their normal appearance.
+- Frame/cursor presentation is paced to the active host display's refresh rate
+  (SDL2 `SDL_GetCurrentDisplayMode`, Win32 `EnumDisplaySettings` for the
+  window's monitor with a `VREFRESH`/60 Hz fallback) instead of a fixed
+  33 ms/30 Hz poll.  Deadlines advance in whole refresh periods (resyncing after
+  a stall) and mode/monitor changes are re-queried once per second, so the
+  guest's software cursor updates in step with the display and does not trail
+  the host pointer.
 
 ## Focus-loss input safety
 
