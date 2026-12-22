@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Sound mixer (`docs/AUDIO.md`, #65):** the Audio tab of the F9 settings now has
+  a level for each kind of sound hardware, balance, mono, a limiter against
+  distortion, live level bars and a test tone.  Changes fade in without clicks,
+  and each setting also has a command line option, an environment variable and a
+  prefs key.  Sound is now sent in stereo; with the default settings both sides
+  play exactly what they did before.
 - **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change
