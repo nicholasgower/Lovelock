@@ -457,15 +457,18 @@ static int ui_commit_edit(HostUi *ui)
     return (changed ? HOST_UI_EVENT_CHANGED : 0) | HOST_UI_EVENT_HANDLED;
 }
 
-/* What a reset of one tab, or of all (tab < 0), would touch. */
+/* What a reset of one tab, or of all (tab < 0), would touch.  Hidden rows are
+ * not counted, as the user cannot see them; *hidden says if one is saved. */
 static void ui_reset_count(const HostUi *ui, int tab, int *resettable,
-                           int *locked)
+                           int *locked, int *hidden)
 {
-    *resettable = *locked = 0;
+    *resettable = *locked = *hidden = 0;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         if (tab >= 0 && (int)host_setting(id)->tab != tab) continue;
         if (host_ui_setting_locked(ui, (HostUiSettingId)id)) ++*locked;
-        else if (ui->s[id].source != HOST_UI_SRC_DEFAULT) ++*resettable;
+        else if (ui->s[id].source == HOST_UI_SRC_DEFAULT) continue;
+        else if (host_setting(id)->flags & HOST_SET_HIDDEN) *hidden = 1;
+        else ++*resettable;
     }
 }
 
@@ -478,9 +481,9 @@ static void ui_open_confirm(HostUi *ui, int row)
 {
     ui->confirm_row = row;
     if (row != HOST_UI_ROW_RESTART) {
-        int n, locked, tab = ui_reset_tab(ui);
-        ui_reset_count(ui, tab, &n, &locked);
-        if (!n) {
+        int n, locked, hidden, tab = ui_reset_tab(ui);
+        ui_reset_count(ui, tab, &n, &locked, &hidden);
+        if (!n && !hidden) {
             if (locked)
                 ui_status(ui, 1, host_text("settings.status.reset_locked",
                           "Nothing to reset; %d fixed by CLI/env this session"),
@@ -534,6 +537,7 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
 static int ui_confirm_reset(HostUi *ui)
 {
     int tab = ui_reset_tab(ui), changed = 0, locked = 0, failed = 0, restart = 0;
+    int hidden = 0;
     char err[256], first_err[256];
     const char *failed_label = "";
     first_err[0] = '\0';
@@ -547,7 +551,8 @@ static int ui_confirm_reset(HostUi *ui)
                    host_ui_source_name(ui->s[id].source));
         } else if (ui->s[id].source != HOST_UI_SRC_DEFAULT) {
             if (ui_reset_setting(ui, (HostUiSettingId)id, err, sizeof err) == 0) {
-                changed++;
+                if (s->flags & HOST_SET_HIDDEN) hidden = 1;
+                else changed++;
                 restart |= ui->s[id].pending_restart;
                 continue;
             }
@@ -563,6 +568,9 @@ static int ui_confirm_reset(HostUi *ui)
     if (failed) {
         ui_status(ui, 1, host_text("settings.status.reset_failed",
                                    "%s kept: %s"), failed_label, first_err);
+    } else if (hidden && !changed) {
+        ui_status(ui, 0, "%s", host_text("settings.status.reset_window",
+                                         "Window position forgotten"));
     } else {
         char kept[64];
         kept[0] = '\0';
@@ -573,7 +581,8 @@ static int ui_confirm_reset(HostUi *ui)
                   changed, restart ? host_text("settings.status.reset_restart",
                                                " (restart required)") : "", kept);
     }
-    return HOST_UI_EVENT_HANDLED | (changed ? HOST_UI_EVENT_CHANGED : 0);
+    return HOST_UI_EVENT_HANDLED |
+           (changed || hidden ? HOST_UI_EVENT_CHANGED : 0);
 }
 
 static int ui_confirm_restart(HostUi *ui)
@@ -1353,8 +1362,8 @@ static void ui_render_modal(HostUi *ui, HwCtx *c)
                             "Restart with saved settings?");
             names[1] = host_text("settings.confirm.restart", "Restart");
         } else {
-            int n, locked, tab = ui_reset_tab(ui);
-            ui_reset_count(ui, tab, &n, &locked);
+            int n, locked, hidden, tab = ui_reset_tab(ui);
+            ui_reset_count(ui, tab, &n, &locked, &hidden);
             if (tab < 0)
                 snprintf(title, sizeof title, "%s",
                          host_text("settings.confirm.reset_all",
@@ -1370,7 +1379,8 @@ static void ui_render_modal(HostUi *ui, HwCtx *c)
                                "To reset: %d.  Fixed by CLI/env, kept: %d.") :
                      host_text("settings.confirm.reset_count", "To reset: %d."),
                      n, locked);
-            ask = kept;
+            ask = n ? kept : host_text("settings.confirm.reset_window",
+                                       "Forgets where the window was.");
             names[1] = host_text("settings.confirm.reset", "Reset");
         }
         hw_text(c, ml.line1.x, ml.line1.y, ml.font, warn,

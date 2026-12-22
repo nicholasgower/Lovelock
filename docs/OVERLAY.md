@@ -168,9 +168,9 @@ Excluded intentionally:
   context, not guest settings.  `--prefs` is displayed in the overlay's
   prefs path and `--data-dir` is preserved across Restart game.
 - The prefs key `window_state` is data that Lovelock writes on a clean close.  It
-  is in the settings table as a hidden row (`HOST_SET_HIDDEN`): not shown, but
-  cleared by **Reset all** and by the reset of the Display tab, and counted
-  there.  See
+  is in the settings table as a hidden row (`HOST_SET_HIDDEN`): not shown and not
+  in the reset counts, but cleared by **Reset all** and by the reset of the
+  Display tab.  See
   [QOL.md](QOL.md#remembered-window).
 - Environment-only `SIMEARTH_*` testing/automation variables (`SIMEARTH_KEYS`,
   `SIMEARTH_TRACE`, `SIMEARTH_WATCHDOG`, `SIMEARTH_UI_SCRIPT`, etc.) are not

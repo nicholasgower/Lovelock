@@ -267,8 +267,23 @@ static void test_reset_hidden(void)
         CHECK(logged("[UI] reset id=window_state value=none mode=live"));
         CHECK(strcmp(get(), "# mine\n") == 0);
         CHECK(host_apply_window_state_call.count == 1);
+        /* It is not in the numbers the user sees. */
+        CHECK(strcmp(g_ui.status, "Window position forgotten") == 0);
+        CHECK(logged("changed=0 locked=0 failed=0"));
         CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_DEFAULT);
     }
+}
+
+/* With visible settings too, only those are counted. */
+static void test_reset_hidden_count(void)
+{
+    open_ui("volume = 40\nscale = 3\nwindow_state = at=1,2\n", 640, 350);
+    set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_SCALE, "3", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_WINDOW_STATE, "at=1,2", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(strcmp(g_ui.status, "Reset 2") == 0 && strcmp(get(), "") == 0);
 }
 
 static void test_reset_failures(void)
@@ -556,6 +571,7 @@ int main(void)
     test_reset_tab();
     test_reset_locked();
     test_reset_hidden();
+    test_reset_hidden_count();
     test_reset_failures();
     test_clipboard_on_every_tab();
     test_audio_tab();
