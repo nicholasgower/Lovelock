@@ -26,6 +26,12 @@
   error message, and leftover temporary files are removed later.  Backups are
   now made when a save is replaced, so answering No to `OVERWRITE` no longer
   creates one.
+- **Sharper, scalable settings overlay (#40, `docs/OVERLAY.md`):** the F9
+  overlay is now drawn at window resolution over the scaled game, with larger
+  text, so it stays readable at every window size, in fullscreen and in
+  320x200 modes.  It also takes PageUp/PageDown, the mouse wheel and a
+  scrollbar when the window is too small for the whole list.  Underneath is a
+  new widget and page layer (`src/recomp/host/`) for future overlays.
 
 ## 0.6.0 — 2026-12-22
 
