@@ -109,11 +109,14 @@ static uint32_t fnv1a(const uint8_t *data, size_t n)
 
 static void test_classification(void)
 {
-    CHECK(HOST_UI_SET_COUNT == 19);
+    CHECK(HOST_UI_SET_COUNT == 22);
     static const struct { const char *key; int tab, restart; }
     expect[HOST_UI_SET_COUNT] = {
         { "scale", HOST_TAB_DISPLAY, 0 },
         { "fullscreen", HOST_TAB_DISPLAY, 0 },
+        { "display_filter", HOST_TAB_DISPLAY, 0 },
+        { "display_aspect", HOST_TAB_DISPLAY, 0 },
+        { "display_scaling", HOST_TAB_DISPLAY, 0 },
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
         { "save_backups", HOST_TAB_SAVES, 0 },

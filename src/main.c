@@ -1793,6 +1793,7 @@ static int ui_check_host_restart(void)
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
+    UI_SCRIPT_CLICK,
     UI_SCRIPT_CLIP
 };
 struct UiScriptEv {
@@ -1809,6 +1810,7 @@ static int g_ui_script_i;
 static int g_ui_script_parsed;
 static void ui_client_snapshot(const char *name);
 static void ui_script_native_key(const char *name, int down);
+static void ui_script_native_click(int x, int y);
 
 static HostClipboardMemory g_script_clip;
 
@@ -1963,18 +1965,22 @@ static void ui_script_parse(void)
                 e->key = UI_SHOT_SAVE + a;
             }
         } else if ((segn > 5 && strncmp(seg, "move:", 5) == 0) ||
+                   (segn > 6 && strncmp(seg, "click:", 6) == 0) ||
                    (segn > 6 && strncmp(seg, "wheel:", 6) == 0)) {
-            int wheel = seg[0] == 'w';
+            int wheel = seg[0] == 'w', click = seg[0] == 'c';
             char tmp[96];
             size_t n = segn < sizeof tmp ? segn : sizeof tmp - 1;
             memcpy(tmp, seg, n);
             tmp[n] = '\0';
             int x = 0, y = 0, d = 0;
             if (wheel ? sscanf(tmp, "wheel:%d:%d:%d", &x, &y, &d) != 3
-                      : sscanf(tmp, "move:%d:%d", &x, &y) != 2) continue;
+                      : sscanf(tmp, click ? "click:%d:%d" : "move:%d:%d",
+                               &x, &y) != 2) continue;
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
-            e->ms = ms; e->kind = wheel ? UI_SCRIPT_WHEEL : UI_SCRIPT_MOVE;
+            e->ms = ms;
+            e->kind = wheel ? UI_SCRIPT_WHEEL :
+                      click ? UI_SCRIPT_CLICK : UI_SCRIPT_MOVE;
             e->x = x; e->y = y; e->down = d;
         } else if (segn > 5 && strncmp(seg, "snap:", 5) == 0) {
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
@@ -2052,6 +2058,8 @@ static int host_ui_script_poll(void)
             ui_client_snapshot(e->name);
         else if (e->kind == UI_SCRIPT_NATIVE)
             ui_script_native_key(e->name, e->down);
+        else if (e->kind == UI_SCRIPT_CLICK)
+            ui_script_native_click(e->x, e->y);
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
         if (ui_check_host_restart()) return 1;
@@ -2635,11 +2643,12 @@ static int sdl_map_mouse(int mx, int my, int *gx_out, int *gy_out)
     int ww = 0, wh = 0, rw = 0, rh = 0;
     if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
     if (g_sdl_ren) SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
-    if (ww <= 0) ww = rw > 0 ? rw : 1280;
-    if (wh <= 0) wh = rh > 0 ? rh : 700;
+    if (ww <= 0) ww = rw > 0 ? rw : g_ui_headless_w;
+    if (wh <= 0) wh = rh > 0 ? rh : g_ui_headless_h;
     if (rw <= 0) rw = ww;
     if (rh <= 0) rh = wh;
-    HostPresentView v = ui_present_view(rw, rh, g_sdl_fullscreen);
+    HostPresentView v = ui_present_view(rw, rh, g_sdl_win ? g_sdl_fullscreen
+                                                          : g_ui_headless_full);
     return host_present_map(&g_present_cfg, &v, mx * rw / ww, my * rh / wh,
                             gx_out, gy_out);
 }
@@ -3198,6 +3207,30 @@ static void sdl_key_up(const SDL_KeyboardEvent *ev)
     ui_guest_key_break_id(id);
 }
 
+static void sdl_mouse_button(const SDL_MouseButtonEvent *ev)
+{
+    int b = ev->button == SDL_BUTTON_LEFT ? 0 :
+            ev->button == SDL_BUTTON_RIGHT ? 1 : -1;
+    int down = ev->state == SDL_PRESSED;
+    if (b >= 0 && !sdl_overlay_mouse(down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
+                                     ev->x, ev->y, b, 0))
+        sdl_update_mouse(ev->x, ev->y, b, down);
+}
+
+/* SIMEARTH_UI_SCRIPT click: a left click as the event loop sees it. */
+static void ui_script_native_click(int x, int y)
+{
+    SDL_MouseButtonEvent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.button = SDL_BUTTON_LEFT;
+    ev.x = x;
+    ev.y = y;
+    ev.state = SDL_PRESSED;
+    sdl_mouse_button(&ev);
+    ev.state = SDL_RELEASED;
+    sdl_mouse_button(&ev);
+}
+
 /* SIMEARTH_UI_SCRIPT press/down/up: what the event loop does for one key.  Not
  * SDL_PushEvent(): sdl2-compat crashes on pushed text events. */
 static void ui_script_native_key(const char *name, int down)
@@ -3307,19 +3340,9 @@ void platform_ui_poll(CPU *cpu)
                 sdl_update_mouse(ev.motion.x, ev.motion.y, -1, 0);
                 break;
             case SDL_MOUSEBUTTONDOWN:
-            case SDL_MOUSEBUTTONUP: {
-                int b = -1;
-                if (ev.button.button == SDL_BUTTON_LEFT) b = 0;
-                else if (ev.button.button == SDL_BUTTON_RIGHT) b = 1;
-                if (b >= 0 &&
-                    !sdl_overlay_mouse(ev.button.state == SDL_PRESSED ?
-                                       HW_MOUSE_DOWN : HW_MOUSE_UP,
-                                       ev.button.x, ev.button.y, b, 0)) {
-                    sdl_update_mouse(ev.button.x, ev.button.y, b,
-                                     ev.button.state == SDL_PRESSED);
-                }
+            case SDL_MOUSEBUTTONUP:
+                sdl_mouse_button(&ev.button);
                 break;
-            }
 #ifdef __WIIU__
             case SDL_FINGERDOWN:
             case SDL_FINGERMOTION: {
@@ -3493,10 +3516,11 @@ static uint8_t win32_fallback_ascii(WPARAM wp)
  * rectangle the frame is drawn in. */
 static int win32_map_mouse(HWND hwnd, LPARAM lp, int *gx_out, int *gy_out)
 {
-    RECT rc;
-    if (!hwnd || !GetClientRect(hwnd, &rc)) return 0;
+    RECT rc = { 0, 0, g_ui_headless_w, g_ui_headless_h };
+    if (hwnd && !GetClientRect(hwnd, &rc)) return 0;
     HostPresentView v = ui_present_view(rc.right - rc.left, rc.bottom - rc.top,
-                                        g_win_fullscreen);
+                                        hwnd ? g_win_fullscreen
+                                             : g_ui_headless_full);
     return host_present_map(&g_present_cfg, &v, (short)LOWORD(lp),
                             (short)HIWORD(lp), gx_out, gy_out);
 }
@@ -3889,6 +3913,13 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcA(hwnd, msg, wp, lp);
 }
 
+/* SIMEARTH_UI_SCRIPT click: a left click as ui_wndproc sees it. */
+static void ui_script_native_click(int x, int y)
+{
+    ui_wndproc(g_ui_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+    ui_wndproc(g_ui_hwnd, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+}
+
 /* SIMEARTH_UI_SCRIPT press/down/up: hand ui_wndproc the messages Windows would
  * send.  The key state set here is private to this thread. */
 static void ui_script_native_key(const char *name, int down)
@@ -4259,6 +4290,7 @@ static void ui_script_native_key(const char *name, int down)
 {
     (void)name; (void)down;     /* no window backend in this build */
 }
+static void ui_script_native_click(int x, int y) { (void)x; (void)y; }
 void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
@@ -4450,11 +4482,9 @@ int host_validate_enhance(const char *text, char *err, size_t errsz)
     return 0;
 }
 
-int host_apply_scale(const HostSettingValue *v, char *err, size_t errsz)
+/* Give a normal window the size that the scale and aspect settings ask for. */
+static void ui_refit_window(void)
 {
-    (void)err;
-    (void)errsz;
-    g_host_scale_mode = (enum HostScaleMode)v->i;
     int vw = g_ui_native_w, vh = g_ui_native_h;
     if (vw <= 0) vw = 640;
     if (vh <= 0) vh = 350;
@@ -4472,6 +4502,57 @@ int host_apply_scale(const HostSettingValue *v, char *err, size_t errsz)
         ui_target_client_size(vw, vh, &cw, &ch);
         ui_apply_virtual_for_client(cw, ch, 1);
     }
+#endif
+}
+
+int host_apply_scale(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_host_scale_mode = (enum HostScaleMode)v->i;
+    ui_refit_window();
+    return 0;
+}
+
+int host_apply_display_filter(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_present_cfg.filter = (HostFilter)v->i;
+    return 0;
+}
+
+int host_apply_display_scaling(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_present_cfg.fit = (HostFit)v->i;
+    return 0;
+}
+
+/* 4:3 needs a taller window.  A fullscreen or maximized one keeps its size and
+ * changes the game's canvas instead. */
+int host_apply_display_aspect(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+#ifndef __WIIU__                /* it always keeps square pixels */
+    int nw = g_ui_native_w, nh = g_ui_native_h, cw, ch, fixed = 0;
+    int before = host_present_display_height(&g_present_cfg, nw, nh, nh);
+    g_present_cfg.aspect = (HostAspect)v->i;
+    if (host_present_display_height(&g_present_cfg, nw, nh, nh) == before)
+        return 0;
+#ifdef SIMEARTH_USE_SDL2
+    fixed = g_sdl_fullscreen || (g_sdl_win &&
+        (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MAXIMIZED));
+#elif defined(_WIN32)
+    fixed = g_win_fullscreen || (g_ui_hwnd && IsZoomed(g_ui_hwnd));
+#endif
+    if (!fixed) ui_refit_window();
+    else if (ui_current_client_size(&cw, &ch))
+        ui_apply_virtual_for_client(cw, ch, 1);
+#else
+    (void)v;
 #endif
     return 0;
 }
@@ -4848,6 +4929,11 @@ int main(int argc, char **argv)
     g_host_screenshot_format = (ScreenshotFormat)val[HOST_UI_SET_SCREENSHOT_FORMAT].i;
     g_host_scale_mode = (enum HostScaleMode)val[HOST_UI_SET_SCALE].i;
     g_host_fullscreen_start = val[HOST_UI_SET_FULLSCREEN].i;
+#ifndef __WIIU__
+    g_present_cfg.filter = (HostFilter)val[HOST_UI_SET_DISPLAY_FILTER].i;
+    g_present_cfg.aspect = (HostAspect)val[HOST_UI_SET_DISPLAY_ASPECT].i;
+    g_present_cfg.fit = (HostFit)val[HOST_UI_SET_DISPLAY_SCALING].i;
+#endif
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
      * Scripted SIMEARTH_KEYS/SIMEARTH_KEY_SCRIPT AX words bypass this map. */
     keymap_init(&g_host_keymap);
@@ -4891,6 +4977,14 @@ int main(int argc, char **argv)
                   ev ? ev : "unset", em ? em : "unset",
                   eb ? eb : "unset");
         trace_log("[HOST] sound=%s\n", sound_name);
+        for (int id = HOST_UI_SET_DISPLAY_FILTER;
+             id <= HOST_UI_SET_DISPLAY_SCALING; id++) {
+            const HostSetting *s = host_setting(id);
+            if (val[id].source != HOST_UI_SRC_DEFAULT)
+                trace_log("[HOST] %s=%s source=%s\n", s->key,
+                          s->choices[val[id].i].name,
+                          host_ui_source_name(val[id].source));
+        }
         trace_log("[HOST] screenshot_format=%s source=%s\n",
                   screenshot_format_name(g_host_screenshot_format),
                   host_ui_source_name(val[HOST_UI_SET_SCREENSHOT_FORMAT].source));

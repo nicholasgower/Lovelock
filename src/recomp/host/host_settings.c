@@ -19,6 +19,16 @@ static const HostChoice g_scale_choices[] = {
     { "auto", NULL }, { "1", NULL }, { "2", NULL }, { "3", NULL },
     { "fit", NULL }, { NULL, NULL }
 };
+/* In the order of HostFilter, HostAspect and HostFit in host_present.h. */
+static const HostChoice g_display_filter_choices[] = {
+    { "nearest", NULL }, { "sharp", NULL }, { "crt", NULL }, { NULL, NULL }
+};
+static const HostChoice g_display_aspect_choices[] = {
+    { "square", NULL }, { "4:3", "4x3" }, { "stretch", NULL }, { NULL, NULL }
+};
+static const HostChoice g_display_scaling_choices[] = {
+    { "auto", NULL }, { "integer", NULL }, { "fit", NULL }, { NULL, NULL }
+};
 static const HostChoice g_sound_choices[] = {
     { "auto", "default" }, { "config", "cfg" }, { "adlib", "opl2 a" },
     { "sb", "soundblaster sound-blaster b" }, { "pc", "speaker i" },
@@ -56,9 +66,60 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "  --fullscreen            start in borderless/desktop fullscreen\n"
         "  --windowed              start windowed (default)\n",
         .prefs_line =
-        "# fullscreen = false     # true/false, on/off, 1/0\n"
-        "\n",
+        "# fullscreen = false     # true/false, on/off, 1/0\n",
         .apply = host_apply_fullscreen,
+    },
+    [HOST_UI_SET_DISPLAY_FILTER] = {
+        .key = "display_filter", .label = "Filter",
+        .help = "Nearest shows exact pixels.  Sharp evens out odd window "
+                "sizes.  CRT adds scanlines and a colour mask.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "nearest", .choices = g_display_filter_choices,
+        .env = "SIMEARTH_DISPLAY_FILTER",
+        .cli_value = "--display-filter", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --display-filter nearest|sharp|crt\n"
+        "                          how the picture is scaled (default nearest;\n"
+        "                          env SIMEARTH_DISPLAY_FILTER)\n",
+        .prefs_line =
+        "# display_filter = nearest # nearest | sharp | crt\n",
+        .apply = host_apply_display_filter,
+    },
+    [HOST_UI_SET_DISPLAY_ASPECT] = {
+        .key = "display_aspect", .label = "Aspect",
+        .help = "Square pixels, pixels shaped as on a 4:3 monitor, or stretch "
+                "to fill.  4:3 makes the window taller.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "square", .choices = g_display_aspect_choices,
+        .env = "SIMEARTH_DISPLAY_ASPECT",
+        .cli_value = "--display-aspect", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --display-aspect square|4:3|stretch\n"
+        "                          pixel shape (default square; env\n"
+        "                          SIMEARTH_DISPLAY_ASPECT)\n",
+        .prefs_line =
+        "# display_aspect = square # square | 4:3 | stretch\n",
+        .apply = host_apply_display_aspect,
+    },
+    [HOST_UI_SET_DISPLAY_SCALING] = {
+        .key = "display_scaling", .label = "Scaling",
+        .help = "Auto fills a window and uses whole-number sizes in "
+                "fullscreen.  Integer always does; fit fills the most space.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "auto", .choices = g_display_scaling_choices,
+        .env = "SIMEARTH_DISPLAY_SCALING",
+        .cli_value = "--display-scaling", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --display-scaling auto|integer|fit\n"
+        "                          picture size in the window (default auto;\n"
+        "                          env SIMEARTH_DISPLAY_SCALING)\n",
+        .prefs_line =
+        "# display_scaling = auto # auto | integer | fit\n"
+        "\n",
+        .apply = host_apply_display_scaling,
     },
     [HOST_UI_SET_VOLUME] = {
         .key = "volume", .label = "Volume",

@@ -136,6 +136,12 @@ static void test_precedence(void)
         { HOST_UI_SET_SOUND, "--sound=n", "tandy", "sound = pc", 7, 6, 4, 0 },
         { HOST_UI_SET_SCREENSHOT_FORMAT, "--screenshot-format=bmp", "PNG",
           "screenshot_format = bmp", 1, 0, 1, 0 },
+        { HOST_UI_SET_DISPLAY_FILTER, "--display-filter=crt", "Nearest",
+          "display_filter = sharp", 2, 0, 1, 0 },
+        { HOST_UI_SET_DISPLAY_ASPECT, "--display-aspect=stretch", "square",
+          "display-aspect = 4:3", 2, 0, 1, 0 },
+        { HOST_UI_SET_DISPLAY_SCALING, "--display-scaling=integer", "auto",
+          "display_scaling: fit", 1, 0, 2, 0 },
         { HOST_UI_SET_SCALE, "--scale=3", NULL, "scale = 1", 3, 0, 1, 0 },
         { HOST_UI_SET_FULLSCREEN, "--windowed", NULL, "fullscreen = on", 0, 0, 1, 0 },
     };
