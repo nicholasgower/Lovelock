@@ -624,6 +624,7 @@ static SDL_Cursor *g_sdl_arrow_cursor;
 static int g_sdl_tex_w, g_sdl_tex_h;
 static uint32_t g_sdl_argb[UI_FB_MAX_PIXELS];
 static int g_sdl_fullscreen;
+static int g_sdl_prev_maximized;     /* before fullscreen */
 static int g_sdl_shortcut_enter;
 static int g_sdl_alt_down;
 static int g_sdl_alt_pending, g_sdl_alt_forwarded;
@@ -2777,9 +2778,11 @@ static void sdl_set_fullscreen(int on)
     on = on ? 1 : 0;
     if (g_sdl_fullscreen == on) return;
     g_sdl_fullscreen = on;
+    if (on) g_sdl_prev_maximized =
+        (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MAXIMIZED) != 0;
     SDL_SetWindowFullscreen(g_sdl_win,
         on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-    if (!on) {
+    if (!on && !g_sdl_prev_maximized) {
         int cw, ch;
         ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
         window_place_normal_size(&cw, &ch);
