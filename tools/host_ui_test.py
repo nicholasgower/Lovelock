@@ -689,12 +689,12 @@ class BootSuite:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
         with a snapshot of each state.  Positions are client px."""
         cx = view_w // 2 * scale
-        top = (view_h - 270) // 2
+        top = (view_h - 288) // 2
         tab_x = ((view_w - 560) // 2 + 8 + 74 + 28) * scale     # Audio
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
         mute = (row0 + 1 * 18 + 8) * scale
-        restart = (row0 + 5 * 18 + 8) * scale
+        restart = (row0 + 6 * 18 + 8) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
@@ -741,7 +741,7 @@ class BootSuite:
                 fails += [f"{snap}: {f}"
                           for f in pure_guest(img[snap], k, rect)]
             view = (size[0] // scale, size[1] // scale)
-            for snap, pw, ph in (("list", 560, 270), ("confirm", 420, 146)):
+            for snap, pw, ph in (("list", 560, 288), ("confirm", 420, 146)):
                 x = (view[0] - pw) // 2 * scale
                 y = (view[1] - ph) // 2 * scale
                 # The border is scale px thick, at the expected client px.
