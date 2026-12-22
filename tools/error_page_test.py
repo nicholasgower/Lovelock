@@ -193,6 +193,12 @@ class Suite:
             c.page("prefs", 0, "safe_mode", boots=1)
             c.expect("[HOST] safe_mode=1" in c.text, "not in safe mode")
             c.expect(c.prefs() == "scale = 9\n", "prefs changed")
+        elif what == "safe_mode_keymap":
+            c.run(args + ["--keymap", "nowhere.map", "--volume", "40"],
+                  BACK + "key:ENTER")
+            c.page("keymap", 0, "safe_mode", boots=1)
+            c.expect("[HOST] keymap=- entries=0" in c.text, "keymap kept")
+            c.expect("volume=40" in c.text, "another option was lost")
         elif what == "reset_display":
             c.run(args, BACK + "key:ENTER",
                   "# mine\nscale = 3\nfullscreen = on\nvolume = 40\n",
@@ -319,7 +325,8 @@ CASES = {
                 "no_keymap", "bad_data_dir", "display"],
     "quiet": ["bad_prefs", "no_exe", "display", "bad_option"],
     "dismiss": ["key", "mouse", "close", "end"],
-    "action": ["copy_and_open", "safe_mode", "reset_display", "reset_display_locked"],
+    "action": ["copy_and_open", "safe_mode", "safe_mode_keymap", "reset_display",
+               "reset_display_locked"],
     "choose": ["prefs", "cli", "env", "exe", "cancel", "wrong_folder",
                "prefs_in_game_dir"],
     "playing": ["save", "headless", "game_dir", "backup", "no_folder"],
