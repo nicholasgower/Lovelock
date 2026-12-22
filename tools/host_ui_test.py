@@ -881,12 +881,22 @@ class BootSuite:
             (0, 0, 640, 480), env=env, args=["--scale", "1"],
             needles=("virtual UI 640x350 physical=1 client=640x480",))
         self.check("display_sdl_open", fails)
-        # Scale, fullscreen, filter, aspect: three rows down; Right = next.
-        keys = ["F9", "DOWN", "DOWN", "RIGHT", "DOWN", "RIGHT", "F9"]
+        # Rows of the Display tab, in the order of the setting ids.
+        host = ROOT / "src" / "recomp" / "host"
+        ids = re.findall(r"^    (HOST_UI_SET_\w+)", (host / "host_settings.h")
+                         .read_text("utf-8"), re.M)
+        tabs = dict(re.findall(r"^    \[(HOST_UI_SET_\w+)\] = \{.*?\.tab = (\w+)",
+                               (host / "host_settings.c").read_text("utf-8"), re.S | re.M))
+        rows = [i for i in ids if tabs.get(i) == "HOST_TAB_DISPLAY"]
+        first = rows.index("HOST_UI_SET_DISPLAY_FILTER")
+        second = rows.index("HOST_UI_SET_DISPLAY_ASPECT")
+        keys = (["F9"] + ["DOWN"] * first + ["RIGHT"] +     # Right = next value
+                (["DOWN"] if second > first else ["UP"]) * abs(second - first) +
+                ["RIGHT", "F9"])
         img, fails = self.display_case(
             "sdl_live", {}, (1280, 960), (0, 0, 1280, 960), env=env,
             args=["--scale", "2"], body="# mine\n",
-            extra="".join(f"{700 + 60 * i}:key:{k};" for i, k in enumerate(keys)),
+            extra="".join(f"{700 + 30 * i}:key:{k};" for i, k in enumerate(keys)),
             needles=("client=1280x700", "client=1280x960",
                      "[UI] set display_filter=sharp source=prefs mode=live",
                      "[UI] set display_aspect=4:3 source=prefs mode=live"))
