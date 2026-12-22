@@ -8,6 +8,9 @@
  * host-test-sources: src/recomp/host/page_dashboard.c
  * host-test-sources: src/recomp/host/export_file.c src/recomp/host/png_write.c
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "host_test.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/host_chart.h"

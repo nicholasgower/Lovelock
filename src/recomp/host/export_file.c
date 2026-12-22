@@ -1,4 +1,7 @@
 /* Timestamped export files; see export_file.h. */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #if defined(_WIN32) && (!defined(_WIN32_WINNT) || _WIN32_WINNT < 0x0602)
 #undef _WIN32_WINNT
 #define _WIN32_WINNT 0x0602     /* FileIdInfo */
