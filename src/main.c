@@ -2926,6 +2926,13 @@ void platform_ui_init(void)
     SDL_StartTextInput();
     sdl_install_blank_cursor();
     g_ui_active = 1;
+    /* An X11 window manager puts the frame, not the client area, at the place
+     * given to SDL_CreateWindow().  Once the window is shown SDL knows the
+     * frame's size and gets it right.  Elsewhere this changes nothing. */
+    if (plan->placed) {
+        SDL_PumpEvents();
+        SDL_SetWindowPosition(g_sdl_win, wx, wy);
+    }
     window_place_sample(g_sdl_win, 0, g_ui_native_w, g_ui_native_h);
     if (plan->maximized) SDL_MaximizeWindow(g_sdl_win);
     if (plan->fullscreen) sdl_set_fullscreen(1);
