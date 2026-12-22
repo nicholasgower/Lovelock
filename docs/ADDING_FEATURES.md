@@ -26,9 +26,12 @@ which tests to add.  The reference docs it links to hold the details.
 Use the first one that can do the job:
 
 1. **Host only** (`src/main.c`, `host_ui.c`, `audio.c`, `video.c`).  The feature
-   never touches guest registers or memory.  Examples: scaling, volume, F12.
+   does not change the game.  Examples: scaling, volume, F12.  A host option
+   may set one documented guest variable, but anything that must intercept guest
+   code belongs in layer 2 or 3.
 2. **Enhancement layer** (`src/recomp/enhancements.c`).  The feature is optional,
-   off by default, and fits an existing typed event.  See
+   off by default, and fits an existing typed event.  Turning it on needs a
+   restart; if it must switch live, make it a host option instead.  See
    [ENHANCEMENTS.md](ENHANCEMENTS.md).
 3. **Direct hook in `recomp_enter`** (`src/recomp/runtime16.c`).  The feature is
    always available and must intercept a named guest function.  Uncapped speed,
@@ -98,15 +101,17 @@ Follow `save_backups` through each file:
 | CLI flag | the option loop in `main()`.  If the flag takes a value, also add it to the early `--help`/`--prefs` scan so its argument is skipped |
 | Precedence | the `*_effective` / `*_src` block: CLI > environment > prefs > default |
 | Runtime env variable | the `host_export_int_env()` block, if the runtime reads an env variable |
-| Restart safety | `host_save_original_env()`, `host_restore_original_env()` and the `g_saved_env` size, if you export an env variable |
+| Restart safety | if you export an env variable: the `g_saved_env` size, a line in `host_save_original_env()`, and the hard-coded loop limit in `host_restore_original_env()` |
 | Overlay row | `HostUiSettingId` in `host_ui.h`, `g_settings[]` in `host_ui.c`, and the defaults set in `host_ui.c` |
 | Overlay initial value | the `host_ui_set_initial()` calls in `main()` |
 | Overlay validation | `host_ui_validate_cb()`, for text or path values |
 | Live change | `host_ui_apply_cb()`; otherwise set `restart_required` to 1 |
 | Launcher setting (optional) | `recomplauncher.json` |
 
-Tests: extend `tools/host_options_test.py` (all four precedence levels) and
-`tools/host_ui_test.c` (row order, value and apply call).  Document the option
+Tests: extend `tools/host_options_test.py` (each precedence level the option
+supports; not every option has an environment variable) and
+`tools/host_ui_test.c` (the `HOST_UI_SET_COUNT` value, the `keys` and
+`expect_restart` arrays, and the apply call).  Document the option
 in [QOL.md](QOL.md) and its overlay row in [OVERLAY.md](OVERLAY.md).
 
 The easiest step to miss is restart safety.  If an exported variable is not
@@ -120,10 +125,11 @@ Read [MENU_SPEED.md](MENU_SPEED.md) first; it documents the menu tables.
 1. Find the menu root through the far pointer at `DGROUP:A394`.  It lives on the
    guest heap, so never hardcode the address it points to.
 2. Build a new item pointer table and strings, then point the root entry at it.
-   `ultra_patch_menu()` uses `E000:0000..0058`; choose a different offset.
+   `ultra_patch_menu()` uses `E000:0000..0059`; choose a different offset.
 3. Commands are `((menu_index - 1) << 4) | item_index`, so inserting an item
-   shifts every command below it.  Translate shifted commands back to the
-   originals at `fn_0BBB5` entry.
+   shifts every command below it.  Appending at the end shifts nothing, so prefer
+   that.  If you must insert, translate shifted commands back to the originals at
+   `fn_0BBB5` entry.
 4. Handle the new command at `fn_0BBB5`, then rewrite the event to a command
    that does nothing.
 5. Keep check marks right at `fn_0CDC8` and `fn_0C867`, which write them.
@@ -154,9 +160,14 @@ Ignore input while the F9 overlay is open.  For keyboard shortcuts, check the
 guest hotkey tables in [IRQ.md](IRQ.md) and the host shortcuts in
 [QOL.md](QOL.md) for conflicts.  Implement both the Win32 and SDL2 backends.
 
+Window focus arrives through `ui_focus_changed()` in `src/main.c`.  One focus loss
+can be reported twice, so ignore repeats.  There is no scripted focus event for
+headless tests yet; a focus feature needs one added.
+
 Tests: `test_help_mousewheel` in `tools/runtime_selftest.c` builds fake window
 memory and needs no game files.  `help_wheel` in `tools/playtest.py` tests the
-real game.
+real game and matches the `[HOST] help wheel` trace text, so keep that text or
+update the test.
 
 ### 4.4 Replacing a guest dialog
 
