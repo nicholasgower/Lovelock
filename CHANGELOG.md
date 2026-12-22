@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Planet dashboard (`docs/OVERLAY.md`, #52):** F9 has a new Planet dashboard
+  row that charts the history the game records, such as temperature, rainfall,
+  population and biomass.  Read any sample with the pointer or arrow keys, and
+  export the chart as CSV or PNG to `work/`.  It only reads the game.  Exports
+  and F12 screenshots are now refused inside the original game folder.
 - **Map inspector (`docs/MAP_INSPECTOR.md`, #53):** see what is in the map cell
   under the pointer in the Map and Edit windows.  `pointer` shows the
   coordinates and main values beside the pointer; `pinned` shows every known

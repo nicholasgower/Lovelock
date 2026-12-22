@@ -46,6 +46,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
+import symbol_metadata  # noqa: E402
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
 DEFAULT_GAME = os.environ.get(
@@ -82,7 +83,11 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
     build_dir.mkdir(parents=True)
     exe = build_dir / (test.stem + (".exe" if os.name == "nt" else ""))
     src = [str(p) for p in test_sources(test)]
-    includes = [ROOT / "src", ROOT / "src" / "recomp", TOOLS / "host_tests"]
+    # Catalog constants for readers of guest state; needs no lift.
+    symbol_metadata.write_catalog_metadata(
+        ROOT / "analysis" / "semantic_symbols.toml", BASE / "gen", root=ROOT)
+    includes = [ROOT / "src", ROOT / "src" / "recomp", TOOLS / "host_tests",
+                BASE / "gen"]
     gcc_info = find_gcc()
     vcvars = find_vcvars() if os.name == "nt" else None
     choice = compiler
@@ -705,10 +710,23 @@ class BootSuite:
             ["+14", "-14", "+38", "+14", "-14", "-38"])
         self.check("alt_held_while_opening", fails)
 
+        # Held F9 opens once.  Held Up repeats, from Close past Restart to Reset
+        # all.  Held Enter opens that dialog and must not go on to cancel it.
+        r, fails = run("key_repeat", [
+            "down:F9", "down:F9", "down:F9", "up:F9", "press:END", "down:UP",
+            "down:UP", "up:UP", "press:DOWN", "down:ENTER", "down:ENTER",
+            "down:ENTER", "up:ENTER"], [])
+        for needle, want in (("[UI] open", 1), ("[UI] close", 0),
+                             ("[UI] restart_confirm", 1),
+                             ("[UI] restart_cancelled", 0)):
+            if r["text"].count(needle) != want:
+                fails.append(f"{r['text'].count(needle)}x {needle!r}, expected {want}")
+        self.check("held_keys_activate_once", fails)
+
     @staticmethod
     def audio_row_h(view_h: int) -> int:
-        """15 rows share what the title, tabs, description and footer leave."""
-        return min(18, (view_h - 20 - 144) // 15)
+        """16 rows share what the title, tabs, description and footer leave."""
+        return min(18, (view_h - 20 - 144) // 16)
 
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
@@ -720,7 +738,7 @@ class BootSuite:
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
         mute = (row0 + 1 * row_h + row_h // 2) * scale
-        restart = (row0 + 13 * row_h + row_h // 2) * scale
+        restart = (row0 + 14 * row_h + row_h // 2) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale

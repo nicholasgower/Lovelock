@@ -23,6 +23,8 @@
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/page_dashboard.h"
+#include "recomp/host/export_file.h"
 #include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
@@ -1389,7 +1391,8 @@ static int ui_overlay_key(HostUiKey key, unsigned mods, int repeat)
 {
     int was_open = host_ui_is_open(&g_host_ui);
     if (was_open || key == HOST_UI_KEY_F9) {
-        if (key != HOST_UI_KEY_NONE && (!repeat || was_open))
+        if (key != HOST_UI_KEY_NONE &&
+            (!repeat || (was_open && host_pages_key_repeats(key))))
             host_ui_key_event_mods(&g_host_ui, key, mods);
         return 1;
     }
@@ -2081,6 +2084,34 @@ static void ui_title_poll_headless(CPU *cpu)
     ui_title_poll(cpu);
 }
 
+/* ---- planet dashboard ---------------------------------------------------- */
+#define UI_DASHBOARD_POLL_MS 100ul
+
+static Dashboard g_dashboard;
+static unsigned long g_dashboard_next_ms;
+
+static void ui_dashboard_main_loop(CPU *cpu)
+{
+    unsigned long now = host_ms();
+    if (g_dashboard.sampled && (long)(now - g_dashboard_next_ms) < 0) return;
+    g_dashboard_next_ms = now + UI_DASHBOARD_POLL_MS;
+    dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
+}
+
+/* The hook exists only while the page is open. */
+static void ui_dashboard_active(void *user, int on)
+{
+    (void)user;
+    runtime_set_main_loop_hook(on ? ui_dashboard_main_loop : NULL);
+}
+
+static void ui_dashboard_init(void)
+{
+    DashboardHost host = { NULL, "work", sim_runtime_game_dir(),
+                           ui_dashboard_active, ui_host_ui_log };
+    dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
+}
+
 static int host_ui_script_poll(void)
 {
     const char *spec = getenv("SIMEARTH_UI_SCRIPT");
@@ -2539,9 +2570,10 @@ static void ui_screenshot_action(enum UiShotAction action)
         uint8_t *rgb = (uint8_t *)malloc((size_t)w * (size_t)h * 3);
         if (!rgb) return;
         video_render_rgb(g_cpu, rgb);
-        ensure_work_dir();
-        rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
-                             rgb, w, h, path, sizeof path, err, sizeof err);
+        rc = export_dir_prepare("work", sim_runtime_game_dir(), err, sizeof err);
+        if (rc == 0)
+            rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
+                                 rgb, w, h, path, sizeof path, err, sizeof err);
         free(rgb);
         if (rc == 0)
             printf("[HOST] screenshot saved %s (%dx%d)\n", path, w, h);
@@ -5189,6 +5221,7 @@ int main(int argc, char **argv)
                                                     text, buf, sizeof buf),
                                 val[id].source);
         }
+        ui_dashboard_init();
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
         ui_clipboard_init();

@@ -4,6 +4,7 @@
  * themselves are rows in host/host_settings.c.
  */
 #include "host_ui.h"
+#include "host/page_dashboard.h"
 #include "host/host_clipboard.h"
 #include "host/host_text.h"
 #include <stdio.h>
@@ -796,6 +797,8 @@ static int ui_activate_selected(HostUi *ui)
     }
     if (ui->selected == HOST_UI_ROW_CLOSE)
         return ui_close_overlay(ui);
+    if (ui->selected == HOST_UI_ROW_DASHBOARD)
+        return host_pages_open(&ui->pages, HOST_PAGE_DASHBOARD);
     if (ui->selected < 0 || ui->selected >= HOST_UI_SET_COUNT)
         return HOST_UI_EVENT_HANDLED;
     HostUiSettingId id = (HostUiSettingId)ui->selected;
@@ -1208,8 +1211,11 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
 
 /* ---- settings page: rendering ------------------------------------------- */
 
-/* English texts of the action rows, indexed from HOST_UI_ROW_RESET_TAB. */
+/* English texts of the action rows, indexed from HOST_UI_ROW_DASHBOARD. */
 static const struct { const char *key, *label, *note, *help; } g_actions[] = {
+    { "dashboard", "Planet dashboard", "charts and export",
+      "Chart the planet's recorded history and save it as CSV or PNG.  It only "
+      "reads the game." },
     { "reset_tab", "Reset this tab", "",
       "Go back to the defaults for this tab, saved or for this session only.  "
       "Settings fixed by the command line or environment stay as they are." },

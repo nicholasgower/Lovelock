@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 122 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 42 | `tools/playtest.py` |
+| Playtest scenarios | 43 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -156,7 +156,7 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 61/61
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  8,051 game-free C checks + 26 headless boot cases (29 on SDL2) for the tabbed F9 settings
+  9,648 game-free C checks + 27 headless boot cases (30 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 420 recorded option cases.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
@@ -164,7 +164,7 @@ link here from other documents.
   passes 26 headless cases on both builds.
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
-  `tools/screenshot_test.py` passes 127 game-free C checks and 8 cases on both
+  `tools/screenshot_test.py` passes 127 game-free C checks and 9 cases on both
   builds.  The hotkeys have not been tried in a real window yet.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;

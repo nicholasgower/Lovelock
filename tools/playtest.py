@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import csv
 import hashlib
 import os
 import re
@@ -38,6 +39,8 @@ import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
+
+import save_format
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -3407,6 +3410,124 @@ def scenario_history_graph(args, verbose):
     return c, run
 
 
+def read_dashboard_csv(path: Path) -> dict[str, list[int]]:
+    """Graph-unit columns of a dashboard CSV export, oldest sample first."""
+    with open(path, newline="", encoding="ascii") as f:
+        rows = list(csv.DictReader(f))
+    suffix = " graph units (0-239)"
+    out = {k[:-len(suffix)]: [int(r[k]) for r in rows]
+           for k in rows[0] if k.endswith(suffix)}
+    out["samples_ago"] = [int(r["samples_ago"]) for r in rows]
+    return out
+
+
+def scenario_planet_dashboard(args, verbose):
+    """The host dashboard charts the native graph history: it follows a running
+    planet, stays still while paused, and its CSV equals the history in the
+    planet saved next.  Then load that save and export again."""
+    def open_page(t):
+        # F9, then up from Close overlay to the Planet dashboard row.
+        return [f"{t + 20 * i}:key:{k}" for i, k in
+                enumerate(["F9", "END", "UP", "UP", "UP", "UP", "ENTER"])]
+
+    def show(t, *extra):
+        # Open, show CO2 and Sea Temperature too, then focus Export CSV.
+        return [*open_page(t),
+                f"{t + 200}:key:HOME", f"{t + 210}:key:SPACE",
+                f"{t + 220}:key:DOWN", f"{t + 230}:key:DOWN",
+                f"{t + 240}:key:DOWN", f"{t + 250}:key:SPACE",
+                f"{t + 260}:key:TAB", *extra]
+
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER),
+                        (24000, "1474"), (24400, "1265"),
+                        (24800, "1f73"), (25200, "1474")])
+    mouse = new_world_flow_mouse(pause_ms=17500)
+    mouse.extend(drag_events(21500, 10, 8, 50, 55))    # File -> Save Planet
+    mouse.extend(click_events(23400, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(26000, *SAVE_DIALOG_SAVE))
+    ui = show(13500, "14000:snap:live1", "16800:snap:live2", "17000:key:ESC",
+              "17100:key:ESC")
+    ui += [*open_page(18800), "19000:key:TAB",   # then time for a first sample
+           "19700:key:ENTER", "19800:snap:paused1", "20600:snap:paused2", "20700:key:ENTER",
+           "20800:key:TAB", "20900:key:ENTER", "21000:snap:exported",
+           "21200:key:ESC", "21300:key:ESC"]
+    run = run_scenario("planet_dashboard", keys, mouse_script(mouse), "", 28,
+                       args.exe, args.game_dir,
+                       extra={"SIMEARTH_UI_SCRIPT": ";".join(ui)})
+    c = Checker("planet_dashboard", verbose)
+    common_boot_checks(c, run)
+    work = run.run_dir / "work"
+    csvs = sorted(work.glob("dashboard_*.csv"))
+    pngs = sorted(work.glob("dashboard_*.png"))
+    shots = {}
+    for name in ("live1", "live2", "paused1", "paused2", "exported"):
+        p = work / f"ui_{name}.ppm"
+        shots[name] = p.read_bytes() if p.is_file() else None
+    c.need(all(shots.values()), "missing dashboard snapshots")
+    c.need(shots["live1"] != shots["live2"], "dashboard did not follow the game")
+    c.need(shots["paused1"] == shots["paused2"], "dashboard changed while paused")
+    c.need(len(csvs) == 2 and len(pngs) == 1,
+           f"exports: {len(csvs)} CSV, {len(pngs)} PNG")
+    save = run.run_dir / "test.pla"
+    if not c.need(save.is_file(), "planet was not saved") or len(csvs) != 2:
+        return c, run
+    c.need(csvs[0].read_bytes() == csvs[1].read_bytes(), "paused CSVs differ")
+    c.need(pngs[0].read_bytes()[:8] == b"\x89PNG\r\n\x1a\n", "bad PNG export")
+    saved = save_format.history_samples(save.read_bytes())
+    shown = read_dashboard_csv(csvs[0])
+    ago = shown.pop("samples_ago")
+    n = len(ago)
+    c.note(f"{n} samples of {', '.join(shown)}")
+    c.note(f"Air Temperature {shown.get('Air Temperature')}")
+    c.need(len(shown) == 6, f"exported series: {sorted(shown)}")
+    c.need(n >= 3 and ago == list(range(n - 1, -1, -1)), f"sample column {ago}")
+    for name, values in shown.items():
+        c.need(values == saved[name], f"{name}: {values} != saved {saved[name]}")
+    c.need(any(shown["Air Temperature"]), "Air Temperature is all zero")
+
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_LOAD))
+    mouse.extend(click_events(5600, *DLG_CONTINUE))
+    mouse.extend(click_events(6600, *LOAD_DIALOG_ROW))
+    mouse.extend(click_events(7400, *LOAD_DIALOG_LOAD))
+    run2 = run_scenario("planet_dashboard_load", keys, mouse_script(mouse), "",
+                        11, args.exe, args.game_dir,
+                        extra={"SIMEARTH_UI_SCRIPT":
+                               ";".join(show(8300, "8900:key:ENTER"))},
+                        prepare=lambda d: shutil.copy2(save, d / "test.pla"))
+    common_boot_checks(c, run2)
+    csvs = sorted((run2.run_dir / "work").glob("dashboard_*.csv"))
+    if c.need(len(csvs) == 1, f"{len(csvs)} CSV exports after loading"):
+        loaded = read_dashboard_csv(csvs[0])
+        new = len(loaded.pop("samples_ago")) - n
+        full = n == 31
+        c.note(f"{new} new samples after loading")
+        c.need(new >= 0, "history was lost on load")
+        for name, values in loaded.items():
+            c.need(full or values[:n] == saved[name],
+                   f"{name} after loading: {values[:n]} != {saved[name]}")
+
+    # Run from inside a copy of the game folder: the page must refuse.
+    def inside_game(d):
+        for f in Path(args.game_dir).iterdir():
+            if f.is_file():
+                shutil.copyfile(f, d / f.name)
+        shutil.copyfile(save, d / "test.pla")
+
+    game = ROOT / "work" / "playtest" / "planet_dashboard_in_game"
+    run3 = run_scenario(game.name, keys, mouse_script(mouse), "", 11, args.exe,
+                        str(game).upper() if os.name == "nt" else str(game),
+                        extra={"SIMEARTH_UI_SCRIPT":
+                               ";".join(show(8300, "8900:key:ENTER"))},
+                        prepare=inside_game)
+    common_boot_checks(c, run3)
+    c.need("[UI] dashboard export refused: Not saved: output is in the game "
+           "folder." in run3.text, "export into the game folder not refused")
+    c.need(not list(game.rglob("dashboard_*")), "exported into the game folder")
+    return c, run
+
+
 def scenario_graph_views(args, verbose):
     """Open each of the Graphs-menu Biomes/Life-Forms/Technology ratio graph
     windows in fresh paused worlds and check each renders a distinct stable
@@ -5735,6 +5856,7 @@ SCENARIOS = {
     "model_views": scenario_model_views,
     "window_views": scenario_window_views,
     "history_graph": scenario_history_graph,
+    "planet_dashboard": scenario_planet_dashboard,
     "graph_views": scenario_graph_views,
     "options_toggles": scenario_options_toggles,
     "speed_dates": scenario_speed_dates,

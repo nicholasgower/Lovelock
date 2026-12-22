@@ -146,6 +146,12 @@ static int pages_hud_key(HostPages *p, HostUiKey key, unsigned mods,
     return HOST_UI_EVENT_IGNORED;
 }
 
+int host_pages_key_repeats(HostUiKey key)
+{
+    return key != HOST_UI_KEY_ENTER && key != HOST_UI_KEY_SPACE &&
+           key != HOST_UI_KEY_ESCAPE && key != HOST_UI_KEY_F9;
+}
+
 int host_pages_key(HostPages *p, HostUiKey key, unsigned mods)
 {
     if (key == HOST_UI_KEY_NONE) return HOST_UI_EVENT_IGNORED;

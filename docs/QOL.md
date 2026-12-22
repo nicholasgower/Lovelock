@@ -470,7 +470,8 @@ message pump runs there.  It does nothing while the F9 overlay is open.
 - **Name:** `work/screenshot_YYYYMMDD_HHMMSS.png` in local time.  Another
   screenshot in the same second gets `_02`, `_03` and so on.  Files are created
   exclusively, so an existing file is never overwritten.  With `--data-dir`,
-  `work/` is under the data directory.
+  `work/` is under the data directory.  If `work/` is inside the original game
+  folder, nothing is written and a message says so.
 - **Format:** PNG by default.  `--screenshot-format bmp`,
   `SIMEARTH_SCREENSHOT_FORMAT=bmp` or prefs `screenshot_format = bmp` selects
   24-bit BMP.  Precedence is CLI > environment > prefs > default.  An empty
@@ -768,7 +769,7 @@ codes and precedence with a recorded baseline (420 cases).
 The F9 settings overlay and Restart game are covered headlessly by
 `tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 8,051 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-26 boot cases (29 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+27 boot cases (30 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

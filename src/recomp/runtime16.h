@@ -47,6 +47,10 @@ void dispatch_far(CPU *cpu, unsigned seg, unsigned off);
 void recomp_dump_misses(const char *path);
 void recomp_debug_recent(const char *tag);
 const char *runtime_current_fn(void);
+/* Called on every main_loop pass, paused or not, while no simulation step is
+ * running, so guest state is consistent.  NULL (the default) = off.  The
+ * callback must only read the guest. */
+void runtime_set_main_loop_hook(void (*hook)(CPU *cpu));
 #define RECOMP_FN_STACK_MAX 4096
 extern const char *g_recomp_fn_stack[RECOMP_FN_STACK_MAX];
 extern int g_recomp_fn_depth;

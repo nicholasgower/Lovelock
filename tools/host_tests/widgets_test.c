@@ -494,6 +494,10 @@ static void test_contrast(void)
         { HW_COL_TEXT_SELECTED, HW_COL_BUTTON_FOCUS },
         { HW_COL_TEXT_DISABLED, HW_COL_BUTTON_DISABLED },
         { HW_COL_TEXT_SELECTED, HW_COL_FIELD }, { HW_COL_TEXT, HW_COL_TOOLTIP },
+        { HW_COL_SERIES_1, HW_COL_PANEL }, { HW_COL_SERIES_2, HW_COL_PANEL },
+        { HW_COL_SERIES_3, HW_COL_PANEL }, { HW_COL_SERIES_4, HW_COL_PANEL },
+        { HW_COL_SERIES_5, HW_COL_PANEL }, { HW_COL_SERIES_6, HW_COL_PANEL },
+        { HW_COL_SERIES_7, HW_COL_PANEL }, { HW_COL_SERIES_8, HW_COL_PANEL },
     };
     const HwTheme *t = hw_theme_default();
     for (size_t i = 0; i < sizeof pair / sizeof pair[0]; i++) {
