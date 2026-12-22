@@ -34,9 +34,11 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   -/+5 clamped 0..100), Enter/Space activate (enum next, bool toggle, int +5,
   text edit, Restart game…, Close overlay), Esc/F9 close.  Locked CLI/env
   rows show a status message and cannot be changed.
-- **Keyboard (text edit):** printable ASCII appends; Backspace deletes;
-  Enter validates/saves; Esc/F9 cancels the edit (keeps the previous value).
-  Delete is ignored.  Mouse **OK**/**Cancel** buttons also work.
+- **Keyboard (text edit):** printable ASCII is inserted at the caret; arrows,
+  Home/End, Backspace and Delete edit; Enter validates/saves; Esc/F9 cancels
+  the edit (keeps the previous value).  Selection and clipboard keys are in
+  [Text fields and the clipboard](#text-fields-and-the-clipboard).  Mouse
+  **OK**/**Cancel** buttons also work.
 - **Keyboard (restart confirm):** default focus is **Cancel**; Left/Right/Tab
   switch buttons; Enter/Space confirms the focused button; Esc/F9 cancels.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
@@ -49,6 +51,55 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   overlay** closes.  Restart confirm and edit dialogs have clickable buttons.
 - Focus loss while open still releases guest input and runs the existing
   focus handlers; the overlay stays open.
+
+## Text fields and the clipboard
+
+Every host text field (`HwTextField`) has the same keys:
+
+| Key | Action |
+|-----|--------|
+| Ctrl+A | select all |
+| Ctrl+C, Ctrl+Insert | copy the selection |
+| Ctrl+X, Shift+Delete | cut the selection |
+| Ctrl+V, Shift+Insert | paste over the selection |
+| Shift+Left/Right/Home/End | extend the selection |
+| mouse click / drag | place the caret / select |
+
+Copy and cut do nothing without a selection.  If the clipboard refuses a cut,
+the text stays.  Ctrl+Alt is not a shortcut, because AltGr reports both and
+types letters on many keyboard layouts.
+
+**One rule for typed and pasted text.**  Both go through `hw_field_insert()`:
+
+- Control characters, NUL, tabs and line breaks (including U+2028/2029) are
+  left out.  A path copied with a trailing newline pastes cleanly; several lines
+  are joined.
+- Malformed UTF-8, unpaired surrogates and U+FFFD are left out.
+- A field marked ASCII-only leaves out everything else outside `0x20..0x7E`.
+  All fields of the settings page are.
+- Text stops at the field's size and never splits a character.
+- Enter then validates the result the same way however it was entered.
+
+If anything was left out or cut off, or the clipboard was empty or unavailable,
+the dialog says so in place of its hint until the next edit.
+
+**Unicode and CP437.**  Fields hold UTF-8 and the clipboard is exchanged as
+Unicode (`CF_UNICODETEXT` on Win32, UTF-8 through SDL2).  CP437 only limits how a
+character is drawn: one it lacks shows a base letter or a hollow box but is kept
+and copied intact.  Nothing is pasted into the game.  A future route to a guest
+field would have to convert with `keymap_unicode_to_dos()`.
+
+**The game never sees these keys.**  While a page is open every key press and
+release stops at the overlay.  With no page open, Ctrl+C and the rest reach the
+game as before.  Opening the overlay releases keys the game holds, and a
+modifier released or pressed inside it is not reported later.  If Ctrl is still
+down when the overlay closes, the game treats it as up until it is pressed again.
+
+**Providers** (`src/recomp/host/host_clipboard.h`).  `main.c` selects the
+desktop clipboard only when a real window is open.  Headless runs have none, and
+any run with `SIMEARTH_UI_SCRIPT` uses an in-memory one, so tests cannot read or
+change the user's clipboard.  The crash window and Ctrl+F12 keep their own
+clipboard code.
 
 ## Option inventory and classification
 
@@ -226,6 +277,13 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
   `HOST_PAGE_HUD` pages are drawn without dimming; they see input only while no
   modal page is open, and events they ignore go on to the game.  A HUD page that
   takes a button press also gets its release.
+- **Keys.**  `key` receives the held modifiers as `HOST_UI_MOD_*` bits.  Test
+  Ctrl shortcuts with `hw_mods_ctrl(mods)`.  A, C, V and X arrive as keys only
+  with Ctrl held; otherwise letters arrive through `chr`.
+- **Text fields.**  Pass unhandled keys to
+  `hw_field_key(&f, key, mods, host_clipboard())`, characters to
+  `hw_field_char()` and mouse events to `hw_field_mouse()`, and show
+  `host_text_field_note(&f)` when it is not empty.
 - **Guest input.**  Opening the first modal page releases held guest keys and
   buttons and shows the OS pointer; closing the last one undoes it.  Pages do
   not handle this themselves.
@@ -267,6 +325,8 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `mouse:x:y:btn:down` | button 0 (left) or 1 (right), pressed (1) or released (0) |
 | `move:x:y` | pointer movement |
 | `wheel:x:y:n` | n notches, positive = up |
+| `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F9` `INSERT` `DELETE` `HOME` `END` and arrows |
+| `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
 | `shot:save` / `shot:copy` / `shot:reveal` | the F12, Ctrl+F12 and Shift+F12 screenshot actions (guest frame only, never the overlay) |
 
@@ -298,9 +358,10 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_ui_test.c` | 343 | the settings page: inventory, source locks, prefs writer, editing, mouse and keyboard, restart decision |
+| `tools/host_ui_test.c` | 367 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
 | `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
-| `tools/host_tests/pages_test.c` | 105 | page stacking, input routing, redraw caching |
+| `tools/host_tests/pages_test.c` | 118 | page stacking, input routing, modifiers, redraw caching |
+| `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/settings_render_test.c` | 1218 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
@@ -308,12 +369,17 @@ list the sources it links in a `host-test-sources:` comment.  Nothing else needs
 registering.
 
 With `--exe` the runner also boots the game headlessly: 12 settings, prefs and
-restart cases, then 5 client areas (640x350, 1280x700, 1920x1050 and two
+restart cases, 7 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
 SDL's invisible `dummy` video driver at scales 1x to 3x.  Each client case
 checks that frames before opening and after closing hold only exact scaled game
 pixels, that the panel border sits on the expected client pixels, and that
 scripted clicks hit the widgets drawn there.
+
+The shortcut cases send `press:`/`down:`/`up:` events and compare the exact
+`[IRQ09]` make/break list the game received: none while a page is open, the
+usual ones when it is closed, and matched pairs when Ctrl or Alt is held across
+opening or closing.
 
 ## Real-window manual verification checklist
 
@@ -361,8 +427,16 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
 10. SDL2-specific: verify arrow cursor appears/disappears (transparent
     cursor restore), SDL_TEXTINPUT editing works for letters/digits/punctuation,
     and F9/F11/F12/Alt+Enter are swallowed only as host shortcuts while open.
+11. Clipboard, on Win32 GDI and SDL2.  Automated tests never touch the real
+    clipboard, so this is its only check: edit `keymap`, paste a path copied from
+    another program, select part of it with Shift+arrows and with the mouse, copy
+    and cut it, and paste it into another program.  Try an empty clipboard, an
+    image, several lines and accented text, and read the message each time.
+    Hold Ctrl while pressing F9 and while closing; the game must not act as if
+    Ctrl were stuck.  With the overlay closed, Ctrl shortcuts act as before.
 
-Not implemented / limitations: clipboard paste/copy helpers, non-ASCII text
+Not implemented / limitations: pasting into the game's own text fields,
+Ctrl+arrow word movement, undo, macOS Command-key shortcuts, non-ASCII text
 editing in the settings page (its fields accept printable ASCII only, although
 `HwTextField` supports UTF-8), CJK glyphs, physical Linux/macOS manual window
 verification, and live hot-apply for the restart-required rows listed above
