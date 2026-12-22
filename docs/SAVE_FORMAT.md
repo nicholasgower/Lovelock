@@ -173,6 +173,24 @@ running are kept.  The guest file list never shows them.
 not reject an unterminated name, because the guest keeps its own terminator
 after the 22 saved bytes (`3B2D:FF53`).
 
+**Load check.**  `pla_load_check()` in the same file decides whether a save may be
+loaded.  It is separate, so the writer's own check does not become stricter.
+Callers read the file with `pla_file_read()`, check that buffer and load from it,
+so the file cannot change in between.  It refuses:
+
+| Problem | Why |
+|---|---|
+| Not exactly 40,987 bytes | The loader clears the running planet before it notices |
+| No `CITYMCRP` | Not a planet |
+| Selector (chunk 23) not 1..6 | The next step exits with "Bad timescale in DoGAIASim" |
+| Fraction (chunk 93) 1,000,000 or more, digit (chunk 92) above 9 | `fn_03D96` always leaves both below that |
+| Age (chunk 94) above 10,000 | The loader calls `fn_03D96`, which ends such a planet at once |
+
+It accepts a name that fills all 22 bytes.  The setup dialog (`fn_11D4E`) copies
+its text without a length check, and the loader clears `3B2D:FF53`, so the game
+can write such a save and load it again.  It also accepts unknown scenario ids,
+because their effect is not established.
+
 ## 2. 128-byte save header (chunk 0)
 
 Chunk 0 is the 128-byte region at `5169:6B5C` (linear `0x581EC`).  The header
@@ -433,7 +451,10 @@ computes:
   32-word** history buffer with 64-byte row stride.  `fn_0D9A2`/`fn_0D850`
   shift row `di` left by one word (dropping the oldest sample), scale the new
   value using DGROUP tables `1D5C` (multipliers) and `1D80` (divisors), clamp
-  it to `0..0xEF`, and store it as the newest word.  Concrete saves contain
+  it to `0..0xEF`, and store it as the newest word.  All multipliers are 1; the
+  divisors by row are 9: 10, 10: 120, 11: 12, 12/13: 500, 14: 100, 15..17: 500,
+  others 1.  The graph plots indexes 1..31 above the count; chunk 98 keeps
+  falling below 0 once the row is full.  Concrete saves contain
   values 0..239 only in the expected sparse rows.
 - **Category labels -> row mapping**: the 15-word table at `DGROUP:1D34`
   equals `[15,16,17,4,6,7,9,10,11,12,13,14,1,2,3]` and maps graph categories
@@ -494,7 +515,7 @@ computes:
   counter: reset to 0 by new-planet setup (`fn_0BEF5`), increased by requested
   cost in `ovl26_2E626`, and regenerated/decayed in `fn_0D850`.
 - **Chunk 96 (`5169:0D04`, dword)** is the OMEGA energy budget/cap initialized
-  by `fn_0BEF5` branches to `0xFFFF` (`-1`/unlimited), `0x1388` (5000) or
+  by `fn_0BEF5` branches to `0xFFFFFFFF` (`-1`/unlimited), `0x1388` (5000) or
   `0x07D0` (2000).  `ovl26_2E626` compares the new chunk95 total against
   chunk96 and, if exceeded, refuses with `This action exceeds your energy
   budget. Please wait for more OMEGA energy to accumulate.`; otherwise it

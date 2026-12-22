@@ -146,6 +146,15 @@ static const HwTheme g_theme_default = { {
     0xFF7896D2u,    /* SCROLL_THUMB */
     0xFF26304Cu,    /* TOOLTIP */
     0xFF96BEFAu,    /* TOOLTIP_BORDER */
+    0xFF323C5Au,    /* CHART_GRID */
+    0xFFE69F00u,    /* SERIES_1..8: Okabe-Ito, lightened for a dark panel */
+    0xFF56B4E9u,
+    0xFF2FC79Au,
+    0xFFF0E442u,
+    0xFF7D9BFFu,
+    0xFFFF7F50u,
+    0xFFE08FC0u,
+    0xFFE6E6E6u,
 } };
 
 const HwTheme *hw_theme_default(void) { return &g_theme_default; }

@@ -74,6 +74,8 @@ int host_pages_open(HostPages *p, const char *id);
 int host_pages_close(HostPages *p, const char *id);
 int host_pages_is_open(const HostPages *p, const char *id);
 int host_pages_modal_open(const HostPages *p);
+/* The open modal page that gets the input, i.e. no other modal covers it. */
+int host_pages_is_top(const HostPages *p, const char *id);
 int host_pages_visible(const HostPages *p);
 
 /* Overlay size in client px, and the resulting logical view. */
@@ -85,6 +87,8 @@ void host_pages_set_theme(HostPages *p, const HwTheme *t);  /* NULL = default */
 /* Input.  Mouse positions are client px and become logical px for pages. */
 int host_pages_key(HostPages *p, HostUiKey key, unsigned mods); /* HOST_UI_MOD_* */
 int host_pages_char(HostPages *p, uint32_t cp);
+/* 0 for keys that activate or close something: a held key does that once. */
+int host_pages_key_repeats(HostUiKey key);
 int host_pages_mouse(HostPages *p, HwMouseType type, int client_x,
                      int client_y, int button, int wheel);
 

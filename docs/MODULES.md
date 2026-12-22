@@ -355,6 +355,8 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_message_show` | `fn_1A836` | `1A60:0236` / `0x1A836` | Show a centred message box with a Continue button and restore the screen. | `observe_only` |
 | `ui_message_lines_draw` | `fn_1AA64` | `1A60:0464` / `0x1AA64` | Draw message text line by line, each centred in the box. | `observe_only` |
 | `ui_message_ask` | `fn_1AB70` | `1A60:0570` / `0x1AB70` | Show a centred question box with a row of buttons and wait for a click or key. | `observe_only` |
+| `ui_message_error` | `fn_1A80D` | `1A60:020D` / `0x1A80D` | Modal error message with Continue. | `observe_only` |
+| `ui_message_notice` | `fn_1A821` | `1A60:0221` / `0x1A821` | Modal notice with Continue, such as `Saved correctly`. | `observe_only` |
 | `ui_text_colors_set` | `fn_1C730` | `1C63:0100` / `0x1C730` | Set text foreground and background through the driver vector at DS:CF68, with a monochrome mapping for some modes. | `observe_only` |
 | `ui_text_measure` | `fn_1C798` | `1C63:0168` / `0x1C798` | Measure one line: strlen * character width by line height.  A leading 0x7D selects the 8x8 font for that string. | `observe_only` |
 | `ui_text_draw` | `fn_1C7F1` | `1C63:01C1` / `0x1C7F1` | Draw one line through text_printf_at, handling the 0x7D small-font prefix. | `observe_only` |
@@ -375,6 +377,10 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_window_stack` | data | `5169:992C` / `0x5AFBC` word array | Open window ids, topmost first, ended by 0x8000. | data |
 | `ui_current_event` | data | `4B2D:0C47` / `0x4BF17` structure | Current UI event (buttons, position, target word). | data |
 | `ui_event_queue_count` | data | `5169:A320` / `0x5B9B0` word | Number of queued UI events. | data |
+| `ui_event_waiting_flag` | data | `5169:A424` / `0x5BAB4` byte | Nonzero while ui_current_event holds an event that has not been taken. | data |
+| `mouse_buttons_held` | data | `5169:CF60` / `0x5E5F0` byte | Mouse buttons held: bit 0 left, bit 1 right. | data |
+| `edit_compress_flag` | data | `5169:0D21` / `0x523B1` byte | Edit window map scale: 0 draws one map cell per tile, 1 (Compress Edit Screen) draws two cells per tile in each direction. | data |
+| `update_background_flag` | data | `5169:0D1E` / `0x523AE` byte | Options -> Update Background: windows that are not in front keep redrawing. | data |
 | `ui_line_height` | data | `5169:7FD4` / `0x59664` byte | Text line height in pixels (14 in Mode E). | data |
 | `text_font_ptr` | data | `5169:7FCE` / `0x5965E` far_ptr | Far pointer to the active glyph table, indexed by character code. | data |
 | `text_font_stride` | data | `5169:7FD2` / `0x59662` word | Bytes per glyph in the active table. | data |
@@ -403,6 +409,10 @@ intro and menus are verified in [PLAYTEST.md](PLAYTEST.md) and
 | `save_header_template` | data | `5169:6B5C` (`0x581EC`) 128 B | Chunk 0 save header template (name at `+0x02`, `CITYMCRP` at `+0x41`) | data |
 | `save_chunk_table` | data | `5169:6BDC` (`0x5826C`) 100×8 B | Fixed 100-record `(off, seg, count, elem)` save chunk table | data |
 | `save_planet_writer` | `ovl24_2E747` | MAP.OVL 24, `2E55:01F7` / `0x2E747` | Save writer: sums chunk table, copies 22-byte name to header, writes each slice via `fn_2578A`, clears dirty flag, shows `Saved correctly` | `observe_only` |
+| `crt_open` | `fn_254DA` | `2444:109A` / `0x254DA` | C library open; host saves and loads answer it from memory | `observe_only` |
+| `crt_read` | `fn_2568C` | `2444:124C` / `0x2568C` | C library read; the load reader needs the full count | `observe_only` |
+| `crt_write` | `fn_2578A` | `2444:134A` / `0x2578A` | C library write; the save writer checks only for -1 | `observe_only` |
+| `windows_refresh_all` | `fn_094B3` | `0862:0E93` / `0x094B3` | Refresh the open windows after a load or a new planet | `observe_only` |
 | `load_planet_reader` | `ovl24_2E550` | MAP.OVL 24, `2E55:0000` / `0x2E550` | Load reader: copy protection, `0x8000` open, reads table slices via `fn_2568C`, copies name back, calls `fn_159B9` | `observe_only` |
 | `save_load_path_dialog` | `ovl24_2E937` | MAP.OVL 24, `2E55:03E7` / `0x2E937` | Save/load filename/path and `File list` dialog helper (DS:6F67/6F69/6F6E/6F78, DS:7030) | `observe_only` |
 | `save_filename_normalize` | `ovl24_2F22A` | MAP.OVL 24, `2E55:0CDA` / `0x2F22A` | In-place filename normalize (spaces->`_`, max 8 then `.pla` from DS:7040) | `observe_only` |
@@ -619,6 +629,29 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `sea_level_word` | data | `5169:0ACE` (`0x5215E`) word | Sea-level/elevation threshold (chunk 39) | data |
 | `graph_view_index_word` | data | `5169:0D2C` (`0x523BC`) word | Current graph/view index 0..11 (runtime UI state) | data |
 | `graph_view_title_table` | data | `5169:19D6` (`0x53066`) 12x4 B | Far-pointer table of view titles (Terrain Map ... Life) | data |
+| `map_layer_draw` | `fn_09CA6` | `0862:1686` / `0x09CA6` | Draws the Map window for the current layer | `observe_only` |
+| `map_event_icons_draw` | `fn_0928D` | `0862:0C6D` / `0x0928D` | Draws event icons over the Events layer | `observe_only` |
+| `map_tiles_draw` | `fn_0F8EA` | `0F51:03DA` / `0x0F8EA` | Copies map tiles to the screen | `observe_only` |
+| `map_tables_load` | `fn_08913` | `0862:02F3` / `0x08913` | Color tables and event icons for the display mode | `observe_only` |
+| `edit_view_draw` | `fn_0589F` | `054B:03EF` / `0x0589F` | Draws the Edit view; picks the tile function by `edit_compress_flag` | `observe_only` |
+| `edit_view_tile_draw_compressed` | `fn_05CA7` | `054B:07F7` / `0x05CA7` | One Edit view tile standing for 2x2 cells | `observe_only` |
+| `edit_view_tiles_update` | `fn_06022` | `054B:0B72` / `0x06022` | One Edit view tile at normal scale | `observe_only` |
+| `cell_readout_draw` | `fn_077AE` | `068B:0EFE` / `0x077AE` | Inspect tool's cell popup: every cell value with its unit | `observe_only` |
+| `map_tile_height_word` | data | `5169:67E0` (`0x57E70`) 2 B | Map tile height in px | data |
+| `edit_view_origin_row_word` | data | `5169:0D2E` (`0x523BE`) 2 B | Edit view left edge, 0..127 | data |
+| `edit_view_origin_col_word` | data | `5169:0D30` (`0x523C0`) 2 B | Edit view top edge, 0..63 | data |
+| `edit_tile_height_word` | data | `5169:1388` (`0x52A18`) 2 B | Edit tile height in px | data |
+| `edit_tile_width_word` | data | `5169:138A` (`0x52A1A`) 2 B | Edit tile width in px | data |
+| `map_color_tables` | data | `5169:15EA` (`0x52C7A`) 498 B | Map window fill patterns | data |
+| `biome_name_table` | data | `3B2D:FF02` (`0x4B1D2`) 32 B | Biome names | data |
+| `life_class_name_table` | data | `3B2D:0644` (`0x3B914`) 64 B | Life class names | data |
+| `tech_level_name_table` | data | `3B2D:FE3E` (`0x4B10E`) 32 B | Technology level names | data |
+| `map_event_name_table` | data | `3B2D:FE82` (`0x4B152`) 64 B | Map event names | data |
+| `sapient_species_name_table` | data | `3B2D:FEC2` (`0x4B192`) 64 B | Singular life class names | data |
+| `sapient_species_word` | data | `3B2D:EC5F` (`0x49F2F`) 2 B | Life class of the sapient species | data |
+| `terraformer_name_table` | data | `5169:1238` (`0x528C8`) 32 B | Terraformer names | data |
+| `map_event_icon_index_table` | data | `5169:1A08` (`0x53098`) 16 B | Icon number per event type | data |
+| `map_event_icon_table` | data | `4B2D:1E87` (`0x4D157`) 44 B | Event icon bitmaps | data |
 | `prng_state` | data | `5169:0AB4` (`0x52144`) 5 words | PRNG state mutated by `fn_06EA1` (chunk 11) | data |
 | `population_counter` | data | `3B2D:05E4` (`0x3B8B4`) dword | Population status counter (chunk 54), printed by `fn_128C1` | data |
 | `biomass_counter` | data | `3B2D:05FC` (`0x3B8CC`) dword | BioMass status counter (chunk 56), printed by `fn_128C1` | data |
