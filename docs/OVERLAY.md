@@ -53,6 +53,8 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   **OK**/**Cancel** buttons also work.
 - **Keyboard (restart and reset confirm):** default focus is **Cancel**; Left/Right/Tab
   switch buttons; Enter/Space confirms the focused button; Esc/F9 cancels.
+- A held key repeats for moving and changing values, but Enter, Space, Esc and F9
+  act once per press.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
   list when the window is too small to show every row; at 320x200 and above all
   rows fit.

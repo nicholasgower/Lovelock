@@ -1357,7 +1357,8 @@ static int ui_overlay_key(HostUiKey key, unsigned mods, int repeat)
 {
     int was_open = host_ui_is_open(&g_host_ui);
     if (was_open || key == HOST_UI_KEY_F9) {
-        if (key != HOST_UI_KEY_NONE && (!repeat || was_open))
+        if (key != HOST_UI_KEY_NONE &&
+            (!repeat || (was_open && host_pages_key_repeats(key))))
             host_ui_key_event_mods(&g_host_ui, key, mods);
         return 1;
     }

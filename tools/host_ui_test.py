@@ -685,6 +685,19 @@ class BootSuite:
             ["+14", "-14", "+38", "+14", "-14", "-38"])
         self.check("alt_held_while_opening", fails)
 
+        # Held F9 opens once.  Held Up repeats, from Close past Restart to Reset
+        # all.  Held Enter opens that dialog and must not go on to cancel it.
+        r, fails = run("key_repeat", [
+            "down:F9", "down:F9", "down:F9", "up:F9", "press:END", "down:UP",
+            "down:UP", "up:UP", "press:DOWN", "down:ENTER", "down:ENTER",
+            "down:ENTER", "up:ENTER"], [])
+        for needle, want in (("[UI] open", 1), ("[UI] close", 0),
+                             ("[UI] restart_confirm", 1),
+                             ("[UI] restart_cancelled", 0)):
+            if r["text"].count(needle) != want:
+                fails.append(f"{r['text'].count(needle)}x {needle!r}, expected {want}")
+        self.check("held_keys_activate_once", fails)
+
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
         with a snapshot of each state.  Positions are client px."""
