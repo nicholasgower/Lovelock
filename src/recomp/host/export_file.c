@@ -150,8 +150,14 @@ int export_dir_check(const char *dir, const char *game_dir,
     int in = is_inside(dir, game_dir);
     if (in == 0) return 0;
     snprintf(err, err_sz, "%s", in > 0
+#ifdef __WIIU__
+        /* A loose RPX keeps its data where the game files are by default. */
+        ? host_text("export.in_game_dir_wiiu",
+                    "Not saved: output is in the game folder.  Set another game_dir.")
+#else
         ? host_text("export.in_game_dir",
-                    "Not saved: the output is in the game folder.  Use --data-dir.")
+                    "Not saved: output is in the game folder.  Use --data-dir.")
+#endif
         : host_text("export.dir_unknown",
                     "Not saved: could not check the output folder."));
     return -1;

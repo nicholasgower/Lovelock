@@ -646,7 +646,7 @@ static void test_game_folder(void)
         g_d.status[0] = 0;
         dashboard_button_rect(host_pages_view(&g_pages), a, &r);
         click(r);
-        CHECK(g_d.status_is_error && strstr(g_d.status, "in the game folder"));
+        CHECK(g_d.status_is_error && strstr(g_d.status, "output is in the game folder"));
         CHECK(strlen(g_d.status) * HW_FONT_W <= 608);
         CHECK(strstr(g_line, "[UI] dashboard export refused: ") == g_line);
     }

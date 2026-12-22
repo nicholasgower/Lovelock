@@ -3270,7 +3270,7 @@ def scenario_planet_dashboard(args, verbose):
                                ";".join(show(8300, "8900:key:ENTER"))},
                         prepare=inside_game)
     common_boot_checks(c, run3)
-    c.need("[UI] dashboard export refused: Not saved: the output is in the game "
+    c.need("[UI] dashboard export refused: Not saved: output is in the game "
            "folder." in run3.text, "export into the game folder not refused")
     c.need(not list(game.rglob("dashboard_*")), "exported into the game folder")
     return c, run

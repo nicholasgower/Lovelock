@@ -311,7 +311,7 @@ class Suite:
         text, work = self.boot(exe, game, "inside_game", "2000:shot:save",
                                inside_game=True)
         fails = [f"wrote {p.name}" for p in work.parent.rglob("screenshot_*")]
-        if "[HOST] screenshot failed: Not saved: the output is in the game folder." \
+        if "[HOST] screenshot failed: Not saved: output is in the game folder." \
                 not in text:
             fails.append("missing refusal message")
         self.check("boot_refused_in_game_folder", fails)
