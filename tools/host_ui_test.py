@@ -680,6 +680,39 @@ class BootSuite:
             ["+14", "-14", "+38", "+14", "-14", "-38"])
         self.check("alt_held_while_opening", fails)
 
+        # Default host shortcuts: one action per press, extra modifiers
+        # included, and nothing but a plain Ctrl or Shift for the guest.
+        r, fails = run("host_shortcuts", [
+            "press:F11", "press:ALT+ENTER", "press:CTRL+F11", "press:F12",
+            "press:CTRL+F12", "press:SHIFT+F12", "press:CTRL+SHIFT+F12",
+            "press:ALT+F12", "down:F11", "down:F11", "up:F11",
+            "press:CTRL+SHIFT+F9", "press:F11", "press:F9",
+            "press:ENTER", "press:ALT+T"],
+            ["+1D", "-1D", "+1D", "-1D", "+2A", "-2A",
+             "+1D", "+2A", "-2A", "-1D", "+1D", "+2A", "-1D", "-2A",
+             "+1C", "-1C", "+38", "+14", "-14", "-38"])
+        ids = re.findall(r"\[HOST\] action id=(\w+)", r["text"])
+        want = ["fullscreen"] * 3 + ["screenshot", "screenshot_copy",
+                "screenshot_reveal", "screenshot_copy", "screenshot",
+                "fullscreen", "overlay"]
+        if ids != want:
+            fails.append(f"host actions {ids}, expected {want}")
+        if r["text"].count("[UI] close") != 1:
+            fails.append("F9 did not close the overlay")
+        self.check("default_host_shortcuts", fails)
+
+        # SIMEARTH_KEYS goes straight to the guest, host shortcut keys too.
+        r = self.run("scripted_keys", g, seconds=4, env_extra={
+            **env, "SIMEARTH_KEYS": "4300 5700 5800",
+            "SIMEARTH_KEY_PERIOD": "400"})
+        fails = []
+        if "[HOST] action" in r["text"] or "[UI] open" in r["text"]:
+            fails.append("a scripted key ran a host action")
+        got = guest_keys(r["text"])
+        if got != ["+43", "-43", "+57", "-57", "+58", "-58"]:
+            fails.append(f"guest keys {got}")
+        self.check("scripted_keys_bypass_shortcuts", fails)
+
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
         with a snapshot of each state.  Positions are client px."""
