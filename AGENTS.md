@@ -178,12 +178,12 @@ syntax/lift-table/video/runtime selftests, bootstrap C compile, manifest
 schema check, `check_symbols.py --selftest`, `save_format.py --selftest`,
 `check_docs.py` (+ `--selftest`), audit and package dry run; full
 verification with game files is local or manual self-hosted workflow
-`release-verify-selfhosted.yml`.  Current CMake/CHANGELOG version is 0.4.1;
+`release-verify-selfhosted.yml`.  Current CMake/CHANGELOG version is 0.5.0;
 the official release is on `nicholasgower/Lovelock`.
 
 ## Current state
 
-- **Lovelock 0.4.1 / RecompLauncher:** project and executable renamed from
+- **Lovelock 0.5.0 / RecompLauncher:** project and executable renamed from
   SimEarthRecomp to Lovelock (`build/Lovelock.exe` on Windows, `build/Lovelock`
   elsewhere; game identifiers such as `SIMEARTH.EXE`/`SIMEARTH_DIR` unchanged).
   The shipped bootstrap `Lovelock` (no lifted code) implements `--prepare`
@@ -196,7 +196,7 @@ the official release is on `nicholasgower/Lovelock`.
   `scale = auto`, run logs, and case-insensitive game-directory file lookup for
   lowercase DOS dumps.  `recomplauncher.json` supplies Easy Setup/settings/
   saves/folders/actions and is copied into every release archive
-  (`Lovelock-v0.4.1-{Windows-x64.zip,Linux-x64.tar.gz,Linux-x64.AppImage}`)
+  (`Lovelock-v0.5.0-{Windows-x64.zip,Linux-x64.tar.gz,Linux-x64.AppImage}`)
   plus source zip; Linux archives include a static musl SDL2 bundle.  Release
   payloads are trimmed to the lifter Python stdlib closure and the two target
   Zig header/libc sets, bootstrap/player builds use `-s`, and `--prepare`

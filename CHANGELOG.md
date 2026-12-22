@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-21
+
+First minor release after 0.4.1: crash-hardening fixes, native crash window,
+in-game settings overlay, native file dialogs, smaller portable packages, and
+new crash-debugging helpers.
 
 ### Added
 
