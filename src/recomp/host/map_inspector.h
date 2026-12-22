@@ -35,6 +35,8 @@ typedef struct MapInspector {
     int view_known;             /* vx, vy came from a pointer event */
     int vx, vy;                 /* pointer in logical px */
     int vw, vh;                 /* view size that vx, vy belong to */
+    int client_known;           /* cx, cy were set by the owner */
+    int cx, cy;                 /* where px, py is drawn, in client px */
     int left;                   /* pinned panel is in the left corner */
     HwRect box;                 /* last drawn box, in client px (for tests) */
 } MapInspector;
@@ -43,6 +45,11 @@ typedef struct MapInspector {
 int map_inspector_init(MapInspector *mi, HostPages *pages);
 
 void map_inspector_set_mode(MapInspector *mi, MapInspectorMode mode);
+
+/* Where the guest pointer is drawn in the client area.  Used until the next
+ * pointer event, because the game does not always fill the window.  Without it
+ * the page assumes that it does. */
+void map_inspector_set_pointer(MapInspector *mi, int client_x, int client_y);
 
 /* Look at the cell under a guest pointer position, or for a pinned panel off the
  * map at the cell it holds, and redraw if anything shown changed.  Does nothing while off.  Returns 1 when the content changed. */

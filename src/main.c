@@ -2229,6 +2229,29 @@ static void ui_inspector_init(int mode)
     map_inspector_set_mode(&g_inspector, (MapInspectorMode)mode);
 }
 
+/* The game frame in the current window, or in the client area of a run without
+ * one. */
+#ifndef __WIIU__
+static HostPresentView ui_client_view(void)
+{
+    int w = g_ui_headless_w, h = g_ui_headless_h, full = g_ui_headless_full;
+#ifdef SIMEARTH_USE_SDL2
+    if (g_sdl_ren) {
+        SDL_GetRendererOutputSize(g_sdl_ren, &w, &h);
+        full = g_sdl_fullscreen;
+    }
+#elif defined(_WIN32)
+    if (g_ui_hwnd) {
+        ui_current_client_size(&w, &h);
+        full = g_win_fullscreen;
+    }
+#endif
+    HostPresentView v = ui_present_view(w, h, full);
+    video_get_size(&v.frame_w, &v.frame_h);
+    return v;
+}
+#endif
+
 static void ui_inspector_poll(CPU *cpu)
 {
     static unsigned long next_ms;
@@ -2240,6 +2263,12 @@ static void ui_inspector_poll(CPU *cpu)
     int w, h;
     video_get_palette16(palette);
     video_get_size(&w, &h);
+#ifndef __WIIU__                /* there the overlay covers just the game */
+    HostPresentView view = ui_client_view();
+    HostPresentRect at = { g_pointer_x, g_pointer_y, 1, 1 }, px;
+    if (host_present_unmap(&g_present_cfg, &view, &at, &px))
+        map_inspector_set_pointer(&g_inspector, px.x, px.y);
+#endif
     if (map_inspector_update(&g_inspector, cpu->mem, MEM_SIZE, g_pointer_x,
                              g_pointer_y, w, h, palette) && trace_enabled()) {
         char line[512];
