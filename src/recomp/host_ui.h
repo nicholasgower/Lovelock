@@ -39,7 +39,8 @@ typedef HwRect HostUiRect;
 
 /* Confirmation button ids for host_ui_confirm_button_rect(). */
 #define HOST_UI_CONFIRM_CANCEL 0
-#define HOST_UI_CONFIRM_ACCEPT 1        /* Restart or Reset */
+#define HOST_UI_CONFIRM_ACCEPT 1        /* Restart, or reset and save */
+#define HOST_UI_CONFIRM_SESSION 2       /* reset without saving */
 
 /* Text-edit button ids for host_ui_edit_button_rect(). */
 #define HOST_UI_EDIT_OK     0
@@ -58,6 +59,7 @@ typedef struct HostUiSettingState {
     char text[1024];            /* text settings (paths, enhancement list) */
     HostUiSource source;
     int pending_restart;
+    int session;                /* not what a normal start would use */
 } HostUiSettingState;
 
 typedef struct HostUi {
@@ -77,6 +79,8 @@ typedef struct HostUi {
     HwList list;                /* the tab's rows and their scroll position */
     HostPages pages;
     int restart_requested;
+    int safe_mode;              /* changes stay in this session */
+    int safe_mode_done;         /* a reset was saved: Restart leaves it */
     char status[256];
     int status_is_error;
     unsigned long status_seq;
@@ -86,6 +90,11 @@ void host_ui_init(HostUi *ui, const HostUiHost *host);
 /* Set an initial effective value/source from main.c's CLI/env/prefs merge. */
 int host_ui_set_initial(HostUi *ui, HostUiSettingId id, const char *text,
                         HostUiSource source);
+/* Call after the initial values when hs->safe_mode is set.  Until a reset is
+ * confirmed with Save, nothing on the page writes the prefs file. */
+void host_ui_set_safe_mode(HostUi *ui, const HostSettings *hs);
+/* 1 once Restart game should start normally. */
+int host_ui_safe_mode_done(const HostUi *ui);
 int host_ui_is_open(const HostUi *ui);
 int host_ui_restart_needed(const HostUi *ui);
 int host_ui_take_restart_request(HostUi *ui);
@@ -121,6 +130,7 @@ void host_ui_set_client_size(HostUi *ui, int w, int h);
  * view, or a tab that is off the strip. */
 int host_ui_tab_rect(const HostUi *ui, int tab, HostUiRect *out);
 int host_ui_row_rect(const HostUi *ui, int row, HostUiRect *out);
+/* For the open dialog; only reset dialogs have HOST_UI_CONFIRM_SESSION. */
 int host_ui_confirm_button_rect(const HostUi *ui, int which, HostUiRect *out);
 int host_ui_edit_button_rect(const HostUi *ui, int which, HostUiRect *out);
 

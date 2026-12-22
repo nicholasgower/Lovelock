@@ -19,7 +19,7 @@ an interactive path until a headless implementation exists.
 
 `tools/host_ui_test.py` (issue #4, see `docs/OVERLAY.md`) compiles/runs the
 game-free C selftests for `src/recomp/host_ui.c` and `src/recomp/host/` (every
-`tools/host_tests/*_test.c`, 5,426 checks in total) and 25 headless (28 on SDL2)
+`tools/host_tests/*_test.c`, 5,709 checks in total) and 25 headless (28 on SDL2)
 boot integration cases (scripted `SIMEARTH_UI_SCRIPT` events, prefs
 persistence, CLI locks, restart-required rows, confirmed self-relaunch with
 `--data-dir`, composed client-area snapshots) on both Windows builds; it is also wired into
@@ -42,6 +42,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\crash_report_test.py
 py -3.14 tools\host_options_test.py
 py -3.14 tools\settings_golden_test.py --exe build\Lovelock.exe
+py -3.14 tools\safe_mode_test.py --exe build\Lovelock.exe
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe
 py -3.14 tools\screenshot_test.py
 py -3.14 tools\host_title_test.py --exe build\Lovelock.exe
@@ -103,7 +104,8 @@ Latest results:
 | Host options (`tools/host_options_test.py`) | 57/57 headless CLI/prefs/env/keymap/screenshot-format cases; before the PNG change, 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Window title and icon (`tools/host_title_test.py`, issue #45) | Game-free C checks with gcc and MSVC: fake-memory snapshots, date rules per timescale, scenario/speed text, static fallback, CP437, truncation, change detection; icon files match their generator; `--exe` checks the icon resource without starting the program |
 | Host settings baseline (`tools/settings_golden_test.py`, issue #41) | 412/412 cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: `--help`, generated prefs file, messages, exit codes and precedence of every option equal the recording made before the options moved into one table |
-| Host UI overlay (`tools/host_ui_test.py`, issue #4) | `host_ui selftest: OK (317 checks)` (game-free inventory/classes, source locks, comment-preserving prefs writer, headless 640x350/320x200 rendering, hot/restart-required commits, text edit, mouse/keyboard/restart decision), `host_widgets: OK (803 checks)`, `host_pages: OK (118 checks)`, `host_clipboard: OK (495 checks)`, `settings_render: OK (2284 checks)`, `host_settings: OK (849 checks)`, `settings_tabs: OK (560 checks)` + 25 headless boot cases (28 on SDL2) on MSVC Win32 GDI and MSYS2 gcc SDL2 builds (help, unchanged default, new `substitute_resources`/`exe` prefs keys/errors, F9 open/close, hot persistence+live apply, CLI lock, restart-required rows, text edit, reset all with a locked row, restart cancel, confirmed `--data-dir` self-relaunch with parent exit 0/child prefs/logs/work, composed client area at 1x-3x and fullscreen sizes, SDL dummy-driver window at 1x-3x); real-window checklist in `docs/OVERLAY.md` |
+| Safe mode (`tools/safe_mode_test.py`, issue #26) | 22/22 headless cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: eight kinds of broken prefs file and an unreadable one stop a normal start and not safe mode; prefs bytes kept until a reset is saved; Restart game before and after that; game folder untouched |
+| Host UI overlay (`tools/host_ui_test.py`, issue #4) | `host_ui selftest: OK (317 checks)` (game-free inventory/classes, source locks, comment-preserving prefs writer, headless 640x350/320x200 rendering, hot/restart-required commits, text edit, mouse/keyboard/restart decision), `host_widgets: OK (803 checks)`, `host_pages: OK (118 checks)`, `host_clipboard: OK (495 checks)`, `settings_render: OK (2394 checks)`, `host_settings: OK (928 checks)`, `settings_tabs: OK (654 checks)` + 25 headless boot cases (28 on SDL2) on MSVC Win32 GDI and MSYS2 gcc SDL2 builds (help, unchanged default, new `substitute_resources`/`exe` prefs keys/errors, F9 open/close, hot persistence+live apply, CLI lock, restart-required rows, text edit, reset all with a locked row, restart cancel, confirmed `--data-dir` self-relaunch with parent exit 0/child prefs/logs/work, composed client area at 1x-3x and fullscreen sizes, SDL dummy-driver window at 1x-3x); real-window checklist in `docs/OVERLAY.md` |
 | Screenshots (`tools/screenshot_test.py`) | 8/8 cases on MSVC Win32 GDI and MSYS2 SDL2 builds and on the Zig player build: 127 C checks; every PNG decoded with the Python stdlib (CRC, Adler-32, size) and equal to the `video_snapshot()` BMP in 10 display modes; names, same-second collisions, read-only directory, provider stub, real `CF_DIB` on a private window station; headless boots at 640x350 and 960x540, with the F9 overlay open, and in BMP format with the fallback messages.  `--selftest-only` is game-free and runs in hosted CI |
 | Docs drift (`tools/check_docs.py`) | game-free: `docs/STATUS.md` numbers and documented versions match their sources, Markdown links resolve, guest functions named in host code are catalogued; `--selftest` negative cases pass |
 | Conformance (`tools/conformance.py`, headless dosbox-automation 0.85.1) | all 5 scenarios captured via SDL-dummy REST API, recomp logs `issues=none`; scanline-aligned static chrome 99.85-99.95% (raw exact 97.59-98.33%; the aligned gate tolerates a +/-1-row Staging font/text baseline), gated at `--min-chrome` 98%; whole-frame exact ~71.4-97.9% (randomized map excluded) |

@@ -277,6 +277,123 @@ static void test_reset_failures(void)
     CHECK(strcmp(g_ui.status, "Reset 2") == 0);
 }
 
+/* Don't save: live settings change now, the file keeps every byte. */
+static void test_reset_session(void)
+{
+    HostUiRect r;
+    sample();
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    key(HOST_UI_KEY_ENTER);
+    /* Right: Save reset, then Don't save, then Cancel again. */
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(g_ui.confirm_choice == HOST_UI_CONFIRM_ACCEPT);
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(g_ui.confirm_choice == HOST_UI_CONFIRM_SESSION);
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(g_ui.confirm_choice == HOST_UI_CONFIRM_CANCEL);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(g_ui.confirm_choice == HOST_UI_CONFIRM_SESSION);
+    CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    CHECK(strcmp(get(), SAMPLE) == 0);
+    CHECK(host_apply_scale_call.i == 0 && host_apply_volume_call.i == 100 &&
+          host_apply_mute_call.count == 1 && !host_ui_restart_needed(&g_ui));
+    CHECK(g_ui.s[HOST_UI_SET_SCALE].session && !g_ui.s[HOST_UI_SET_SOUND].session);
+    CHECK(g_ui.s[HOST_UI_SET_SOUND].i == 4);
+    CHECK(strcmp(g_ui.status, "Reset 3 for this session, not saved; "
+                              "2 need Save reset") == 0);
+
+    /* The saved values can still be reset for good, by mouse this time. */
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &r));
+    click(r);
+    CHECK(!strstr(get(), "volume") && strstr(get(), "scale = 3\n"));
+    CHECK(!g_ui.s[HOST_UI_SET_VOLUME].session && host_apply_volume_call.count == 1);
+
+    /* A new edit replaces the session value and is saved. */
+    settings_goto(&g_ui, HOST_UI_SET_SCALE);
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(strstr(get(), "scale = 1\n") && !g_ui.s[HOST_UI_SET_SCALE].session);
+
+    settings_goto(&g_ui, HOST_UI_ROW_RESTART);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(!host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_SESSION, &r));
+    key(HOST_UI_KEY_ESCAPE);
+}
+
+static void safe_sample(const char *prefs)
+{
+    static HostSettings hs;
+    memset(&hs, 0, sizeof hs);
+    hs.safe_mode = 1;
+    open_ui(prefs, 640, 350);
+    host_settings_load_prefs(&hs, PREFS);
+    host_settings_resolve(&hs);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        char buf[1024];
+        set(id, host_setting_format(host_setting(id), hs.value[id].i,
+                                    hs.value[id].text, buf, sizeof buf),
+            hs.value[id].source);
+    }
+    host_ui_set_safe_mode(&g_ui, &hs);
+}
+
+static void test_safe_mode(void)
+{
+    static const char BAD[] = "# mine\nscale = 9\nvolume = 40\ncolour = red\n"
+                              "sound = pc\ngame_dir = C:\\x\n";
+    safe_sample(BAD);
+    CHECK(g_ui.safe_mode && !host_ui_safe_mode_done(&g_ui));
+    CHECK(g_ui.s[HOST_UI_SET_SCALE].i == 1 && g_ui.s[HOST_UI_SET_SCALE].session);
+    CHECK(g_ui.s[HOST_UI_SET_VOLUME].i == 100 && g_ui.s[HOST_UI_SET_VOLUME].session);
+    CHECK(!g_ui.s[HOST_UI_SET_MUTE].session && !g_ui.s[HOST_UI_SET_GAME_DIR].session);
+    CHECK(!g_ui.s[HOST_UI_SET_ENHANCE].session);    /* "" and "none" */
+    CHECK(strcmp(g_ui.s[HOST_UI_SET_GAME_DIR].text, "C:\\x") == 0);
+
+    /* No edit of any row reaches the file. */
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = host_setting(id);
+        settings_goto(&g_ui, id);
+        int res = key(s->type == HOST_TYPE_INT ? HOST_UI_KEY_LEFT : HOST_UI_KEY_ENTER);
+        CHECKF(((res & HOST_UI_EVENT_CHANGED) != 0) == !s->restart_required,
+               "%s: only live settings change", s->key);
+        CHECKF(g_ui.mode == 0 && g_ui.s[id].session >= !s->restart_required,
+               "%s: for this session", s->key);
+    }
+    CHECK(strcmp(get(), BAD) == 0 && !host_ui_restart_needed(&g_ui));
+    CHECK(logged("[UI] locked id=sound source=safe-mode"));
+
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    key(HOST_UI_KEY_ENTER);
+    key(HOST_UI_KEY_LEFT);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(logged("[UI] reset_session scope=all") && strcmp(get(), BAD) == 0);
+    CHECK(!host_ui_safe_mode_done(&g_ui));
+
+    /* Saving one tab keeps the rest, but leaves a file that loads. */
+    settings_goto(&g_ui, HOST_UI_SET_SCALE);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    confirm();
+    CHECK(host_ui_safe_mode_done(&g_ui) && !g_ui.status_is_error);
+    CHECK(strcmp(get(), "# mine\nvolume = 40\n# disabled by safe mode: colour = red\n"
+                        "sound = pc\ngame_dir = C:\\x\n") == 0);
+
+    /* Nothing saved at all: a saved reset is still the way out. */
+    safe_sample("# x\n");
+    settings_goto(&g_ui, HOST_UI_SET_SAVE_BACKUPS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    confirm();
+    CHECK(host_ui_safe_mode_done(&g_ui) && strcmp(get(), "# x\n") == 0);
+
+    /* The file cannot be updated: say so and stay in safe mode. */
+    safe_sample(BAD);
+    g_ui.host.prefs_path = "";
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    confirm();
+    CHECK(!host_ui_safe_mode_done(&g_ui) && g_ui.status_is_error);
+}
+
 /* Caret, selection and clipboard keys work in every text row on every tab, and
  * do nothing to rows, tabs or prefs outside a text field. */
 static void test_clipboard_on_every_tab(void)
@@ -376,6 +493,8 @@ int main(void)
     test_reset_tab();
     test_reset_locked();
     test_reset_failures();
+    test_reset_session();
+    test_safe_mode();
     test_clipboard_on_every_tab();
     test_restart();
     test_drawing();

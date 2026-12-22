@@ -51,7 +51,7 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   the edit (keeps the previous value).  Selection and clipboard keys are in
   [Text fields and the clipboard](#text-fields-and-the-clipboard).  Mouse
   **OK**/**Cancel** buttons also work.
-- **Keyboard (restart and reset confirm):** default focus is **Cancel**; Left/Right/Tab
+- **Keyboard (restart and reset confirm):** default focus is **Cancel**; Left/Right/Tab/Shift+Tab
   switch buttons; Enter/Space confirms the focused button; Esc/F9 cancels.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
   list when the window is too small to show every row; at 320x200 and above all
@@ -130,6 +130,7 @@ value came from:
 | `[CLI]` / `[ENV]` | Given on the command line or in the environment.  Locked for this session; changes are refused so precedence is preserved. |
 | `[saved]` | From the prefs file. |
 | `[restart]` | Saved, but waiting for Restart game. |
+| `[session]` | In use until the game closes, but not what a normal start would use. |
 | none | The default. |
 
 | Tab | Prefs key | CLI option(s) | Precedence (source) | Classification | Justification / live path |
@@ -163,9 +164,14 @@ Excluded intentionally:
 ### Reset to defaults
 
 **Reset this tab** and **Reset all settings** ask first, with **Cancel** as the
-default button.  They remove the saved keys from the prefs file, including
-duplicates and alternative spellings, and keep every other line.  Live settings
-change at once; the others wait for Restart game.
+default button:
+
+- **Save reset** removes the saved keys from the prefs file, including duplicates
+  and alternative spellings, and keeps every other line.  Live settings change at
+  once; the others wait for Restart game.
+- **Don't save** changes the live settings until the game closes and leaves the
+  file alone.  Settings that need a restart keep their value, and the status line
+  says how many.
 
 - Rows fixed by the command line or environment are skipped, their saved values
   stay, and the status line says how many.
@@ -173,6 +179,21 @@ change at once; the others wait for Restart game.
   matters for `game_dir`: without it Lovelock looks in a built-in folder, and if
   that has no `SIMEARTH.EXE` the next start would fail.
 - When there is nothing to reset, no dialog opens.
+
+### Safe mode
+
+With `--safe-mode` ([QOL.md](QOL.md#safe-mode-and-recovery)) the title says so and
+the page shows the neutral values in use:
+
+- Changing a live setting affects this session only and writes nothing.
+- Settings that need a restart are locked.
+- The reset dialogs always open, even with nothing to reset, because **Save
+  reset** is the way out.  It then calls `host_prefs_repair()`, which comments out
+  any line a normal start would reject.
+- Once that has worked, Restart game leaves `--safe-mode` out of the new process.
+  The other arguments stay, including a value that happens to be spelled
+  `--safe-mode`.  If the file could not be repaired, the restart stays in safe
+  mode.
 
 ## Persistence and precedence
 
@@ -237,7 +258,7 @@ and real input alike) consumes it through `ui_check_host_restart()`, sets
    resolution identical.
 3. The native executable path is resolved (`GetModuleFileNameA` on Windows,
    `/proc/self/exe` or `argv[0]` on POSIX) and started with the **original
-   `argv[0..argc-1]`** and inherited standard handles (`_spawnv(_P_NOWAIT, …)`
+   `argv[0..argc-1]`** (minus `--safe-mode` after a [saved reset](#safe-mode)) and inherited standard handles (`_spawnv(_P_NOWAIT, …)`
    on Windows, `fork`+`execv` on POSIX).  The child therefore keeps
    RecompLauncher's forwarded arguments, `--data-dir`, `--prefs`, game dir and
    logging setup; it appends to the same `{data}/logs/lovelock.log`, writes
@@ -395,12 +416,12 @@ every C test it finds:
 | Test | Checks | Covers |
 |------|--------|--------|
 | `tools/host_ui_test.c` | 317 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 849 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
-| `tools/host_tests/settings_tabs_test.c` | 560 | every tab, setting and action by keyboard alone and by mouse alone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
+| `tools/host_tests/host_settings_test.c` | 928 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 654 | every tab, setting and action by keyboard alone and by mouse alone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 118 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
-| `tools/host_tests/settings_render_test.c` | 2284 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 2394 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs

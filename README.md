@@ -327,7 +327,9 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand) |
 
 Host prefs format, precedence, window scaling/fullscreen and focus-loss details
-are in [docs/QOL.md](docs/QOL.md).  The CLI/prefs layer only parses, validates
+are in [docs/QOL.md](docs/QOL.md).  If a setting keeps the game from starting,
+run it with `--safe-mode`
+([recovery steps](docs/QOL.md#safe-mode-and-recovery)).  The CLI/prefs layer only parses, validates
 and forwards the SIMEARTH_* preferences before guest/audio/runtime init;
 audio volume/mute/sound selection and save-backup behavior live in the
 audio/file layers.
@@ -342,6 +344,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
 py -3.14 tools\settings_golden_test.py              # option help/messages/precedence vs recorded baseline (headless)
+py -3.14 tools\safe_mode_test.py                    # --safe-mode with broken prefs, saved and unsaved resets (headless)
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
 py -3.14 tools\screenshot_test.py                   # F12 PNG/BMP files, names, clipboard fallback (headless)
 py -3.14 tools\host_title_test.py --exe build\Lovelock.exe # window title + icon (headless)

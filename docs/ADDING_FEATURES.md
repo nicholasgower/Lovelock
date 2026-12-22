@@ -111,6 +111,12 @@ a callback if changing it must do something at once.
    char *err, size_t errsz)` in `src/main.c`, name it in the row's `.apply`, and
    add it to `HOST_SETTING_APPLY_LIST` in `host_settings.h`.  Use `.validate` and
    `HOST_SETTING_VALIDATE_LIST` for a check that the type cannot express.
+   Under `--safe-mode` a row uses its `.def`, whatever the prefs file and
+   environment say, so most rows need nothing.  Set `.safe` if the default itself
+   could make the game unusable, as `scale` does.  Add the `HOST_SET_SAFE_KEEP`
+   flag only if the game cannot start without the user's value.  State kept
+   outside the table must check `g_host_settings.safe_mode` and neither read nor
+   write its file when it is set.
 4. If `main()` needs the value at startup, read
    `val[HOST_UI_SET_<NAME>]` after `host_settings_export_env()`.
 5. Optional: add it to the launcher in `recomplauncher.json`.
