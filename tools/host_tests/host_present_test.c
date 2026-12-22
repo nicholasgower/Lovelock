@@ -237,6 +237,42 @@ static void test_mouse_hits_drawn_pixel(void)
     free(src);
 }
 
+/* A canvas made for s screen pixels per game pixel is drawn at s. */
+static void test_whole_scale_kept(void)
+{
+    static const int width[] = { 1024, 1280, 1366, 1440, 1600, 1680, 1920, 2048,
+                                 2160, 2560, 2880, 3440, 3840, 5120 };
+    static const struct { HostFit fit; int full; } how[] = {
+        { HOST_FIT_AUTO, 1 }, { HOST_FIT_INTEGER, 0 }, { HOST_FIT_INTEGER, 1 },
+    };
+    for (int k = 0; k < 2 * N(how) * N(g_mode); k++) {
+        HostPresentConfig cfg = { HOST_FILTER_NEAREST, (HostAspect)(k % 2),
+                                  how[k / 2 % N(how)].fit };
+        int m = k / 2 / N(how), nw = g_mode[m].nw, nh = g_mode[m].nh, any = 0;
+        for (int i = 0; i < N(width); i++) {
+            int bad = 0, seen = 0, first = 0;
+            for (int h = 700; h <= 2200; h++)
+                for (int base = 1; base <= 2; base++) {
+                    HostPresentView v = { width[i], h, 0, 0, nw, nh,
+                                          how[k / 2 % N(how)].full };
+                    HostPresentRect r;
+                    int s;
+                    if (!ui_virtual_res_for_client(width[i],
+                            host_present_canvas_height(&cfg, nw, nh, h), base,
+                            nw, nh, &v.frame_w, &v.frame_h, &s)) continue;
+                    seen++;
+                    host_present_rect(&cfg, &v, &r);
+                    if (r.w != v.frame_w * s && !bad++) first = h;
+                }
+            CHECKF(!bad, "scale kept: aspect %d fit %d %dx%d mode in "
+                   "width %d: %d of %d wrong, first height %d", cfg.aspect,
+                   cfg.fit, nw, nh, width[i], bad, seen, first);
+            any += seen;
+        }
+        CHECK(any > 1000);
+    }
+}
+
 static void test_sizes(void)
 {
     static const int tall[] = { 480, 480, 240, 540 };
@@ -402,6 +438,7 @@ int main(int argc, char **argv)
     test_default_unchanged();
     test_geometry();
     test_mouse_hits_drawn_pixel();
+    test_whole_scale_kept();
     test_sizes();
     test_filters();
     test_crt_look();

@@ -44,7 +44,7 @@ int host_present_canvas_height(const HostPresentConfig *cfg,
 {
     long long num, den;
     pixel_shape(cfg, native_w, native_h, &num, &den);
-    return mul_div_round(h, den, num);
+    return (int)(h * den / num);    /* down: the canvas has to fit back in h */
 }
 
 int host_present_rect(const HostPresentConfig *cfg, const HostPresentView *v,
