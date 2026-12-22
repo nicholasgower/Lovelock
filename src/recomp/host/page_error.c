@@ -177,6 +177,7 @@ static int activate(PageError *pe, int a)
         say(pe, "[ERROR] action %s result=%d", g_act[a].name, rc);
         if (rc <= 0) {
             pe->status_is_error = rc < 0;
+            if (pe->status[0]) say(pe, "[ERROR] status %s", pe->status);
             return HOST_UI_EVENT_HANDLED;
         }
     }

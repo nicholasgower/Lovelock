@@ -26,6 +26,7 @@
 #include "recomp/host/window_title.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/export_file.h"
+#include "recomp/host/game_files.h"
 #include "recomp/host/host_error.h"
 #include "recomp/host/host_text.h"
 #include "recomp/host/page_error.h"
@@ -4971,6 +4972,23 @@ static int error_open_folder(void *window, const char *path, char *msg, size_t m
     return rc;
 }
 
+/* 0 if dir has every game file, else -1 with the missing ones in msg. */
+static int check_game_files(const char *dir, char *msg, size_t msgsz)
+{
+    static const char *const files[] = { LOVELOCK_GAME_FILES };
+    char found[1200];
+    size_t n = 0;
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
+        if (host_find_file_ci(dir, files[i], found, sizeof found) == 0) continue;
+        int k = snprintf(msg + n, msgsz - n, "%s%s",
+                         n ? ", " : host_text("error.missing_files", "Missing there: "),
+                         files[i]);
+        if (k < 0 || (size_t)k >= msgsz - n) return -1;
+        n += (size_t)k;
+    }
+    return n ? -1 : 0;
+}
+
 /* Returns 1 with the folder saved and the restart prepared. */
 static int error_choose_game_dir(void *window, char *msg, size_t msgsz)
 {
@@ -4993,6 +5011,7 @@ static int error_choose_game_dir(void *window, char *msg, size_t msgsz)
         host_error_to_utf8(err, msg, msgsz);
         return -1;
     }
+    if (check_game_files(dir, msg, msgsz) != 0) return -1;
     /* The game folder is never written to, and saving the choice would. */
     snprintf(prefs_dir, sizeof prefs_dir, "%s", g_error_prefs);
     size_t n = strlen(prefs_dir);

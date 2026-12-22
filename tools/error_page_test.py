@@ -243,6 +243,15 @@ class Suite:
             c.page("game-exe-missing", 1)
             c.expect("action choose_game_dir result=-1" in c.text, "accepted")
             c.expect(c.prefs() == "", "prefs changed")
+        elif what == "incomplete":
+            game = c.game(skip="SIM.OVL")
+            (game / "SHARED.NDX").unlink()
+            c.run(["--game-dir", str(empty)], key + ";snap:page;key:ESC",
+                  SIMEARTH_FILE_DIALOG_SCRIPT=f"folder:{game}")
+            c.page("game-exe-missing", 1)
+            c.expect("status Missing there: SIM.OVL, SHARED.NDX" in c.text,
+                     "missing files not named")
+            c.expect(c.prefs() == "", "prefs changed")
         elif what == "prefs_in_game_dir":
             game = c.game()
             (game / "host.ini").write_text("", encoding="ascii")
@@ -330,7 +339,7 @@ CASES = {
     "dismiss": ["key", "mouse", "close", "end"],
     "action": ["copy_and_open", "safe_mode", "safe_mode_keymap", "reset_display",
                "reset_display_locked"],
-    "choose": ["prefs", "cli", "env", "exe", "cancel", "wrong_folder",
+    "choose": ["prefs", "cli", "env", "exe", "cancel", "wrong_folder", "incomplete",
                "prefs_in_game_dir"],
     "playing": ["save", "headless", "game_dir", "backup", "no_folder"],
 }
