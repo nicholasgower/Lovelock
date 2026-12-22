@@ -446,6 +446,9 @@ in the window and how it is scaled.  It works on the RGB frame from
 screenshots and saves never see it.  `src/main.c` holds the current
 `HostPresentConfig`; all zero is the original presentation.
 
+The settings are `display_filter`, `display_aspect` and `display_scaling`
+([QOL.md](QOL.md)).
+
 | Field | Values |
 |---|---|
 | `filter` | `NEAREST` (default); `SHARP`: nearest, with blended pixel edges at uneven scales and exact pixels at whole-number ones; `CRT`: soft pixels, scanlines and a faint colour mask |
@@ -494,7 +497,9 @@ copy of the previous drawing and mouse code, pixel for pixel, for 4 video modes
 in 13 client sizes, windowed and fullscreen; checks every setting's rectangle,
 aspect and mouse round trip in the same sizes; and checks that the mouse hits the
 pixel drawn under it, that sharp is exact at whole-number scales, and that
-partial redraws equal full ones.
+partial redraws equal full ones.  `tools/host_ui_test.py` boots the game with
+other settings and checks the drawn client area and native clicks
+([OVERLAY.md](OVERLAY.md)).
 
 ### Manual visual checklist
 

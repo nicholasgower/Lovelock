@@ -154,11 +154,15 @@ link here from other documents.
   EGA limits.  Headless default remains 640x350; covered by the `virtual_*`
   playtests and both C selftests.  Real interactive resize/fullscreen has not
   been tested (`docs/QOL.md`).
-- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 60/60
+- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 65/65
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  7,268 game-free C checks + 25 headless boot cases (28 on SDL2) for the tabbed F9 settings
+  29,592 game-free C checks + 36 headless boot cases (41 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 412 recorded option cases.
+  `tools/settings_golden_test.py` matches 454 recorded option cases.
+- **Display settings (`docs/VIDEO.md` section 6):** filter (nearest, sharp, CRT),
+  aspect (square, 4:3, stretch) and scaling work windowed and fullscreen on both
+  builds, with tests of placement, pixels and clicks.  No one has looked at them in
+  a real window yet, and there is no screen curvature (#46).
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 8 cases on both
@@ -244,7 +248,7 @@ link here from other documents.
   `run_runtime_selftest.py` (1,166 on Windows, 1,173 on Linux/macOS, game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
-  (60 headless + 58 with `--window` on both builds, including real-window
+  (65 headless + 58 with `--window` on both builds, including real-window
   keymap/remap, mute-focus and guest-trace), `conformance.py` (5 headless
   dosbox-automation 0.85.1 scenarios, issues none, scanline-aligned static
   chrome 99.85-99.95% / raw exact 97.59-98.33% vs 98% gate),

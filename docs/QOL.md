@@ -30,6 +30,13 @@ overlay use (default) nothing is drawn or logged.
                         scale that fits, capped at 16)
 --fullscreen            start in borderless/desktop fullscreen
 --windowed              start windowed (default)
+--display-filter nearest|sharp|crt
+                        how the picture is scaled (default nearest); see
+                        "Filter, aspect and scaling"
+--display-aspect square|4:3|stretch
+                        pixel shape (default square)
+--display-scaling auto|integer|fit
+                        picture size in the window (default auto)
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --gain-speaker, --gain-adlib, --gain-covox, --gain-tandy 0..200
@@ -80,7 +87,9 @@ error and exit code 2 **before** booting or touching the guest.  Existing
 2. existing environment variable (`SIMEARTH_VOLUME`, `SIMEARTH_MUTE`,
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
-   `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`)
+   `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`,
+   `SIMEARTH_DISPLAY_FILTER`, `SIMEARTH_DISPLAY_ASPECT`,
+   `SIMEARTH_DISPLAY_SCALING`)
 3. host prefs file
 4. built-in default
 
@@ -127,6 +136,9 @@ Supported keys (case-insensitive, last duplicate wins):
 # Lovelock host settings (separate from SIMEARTH.CFG)
 scale = fit            # 1 | 2 | 3 | fit   (omit/auto = authentic default)
 fullscreen = false     # 1/0, true/false, yes/no, on/off
+display_filter = nearest # nearest | sharp | crt
+display_aspect = square # square | 4:3 | stretch
+display_scaling = auto # auto | integer | fit
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
@@ -253,6 +265,26 @@ mouse callbacks/INT 33h state while the click stays in that bar.  A click of
 any duration therefore leaves the dropdown open; moving out of the bar while
 still held restores the real held state so press-drag-release item selection
 works unchanged.  Escape or clicking outside closes a sticky dropdown.
+
+## Filter, aspect and scaling
+
+Three settings change how the finished picture is shown.  All are on the Display
+tab of the F9 settings and take effect at once.  The defaults look exactly like
+before they existed, and none of them changes saves, screenshots or snapshots.
+
+- **Filter** (`display_filter`): `nearest` shows exact, hard pixels.  `sharp`
+  keeps hard pixels but evens out their size when the window is not a whole
+  multiple of the game.  `crt` adds scanlines and a faint colour mask; it needs a
+  scale of at least 2x.  The screen is not curved.
+- **Aspect** (`display_aspect`): `square` is the default.  `4:3` makes pixels
+  taller, as on a monitor of the time, so a 2x window is 1280x960 instead of
+  1280x700.  `stretch` fills the window or screen whatever its shape.
+- **Scaling** (`display_scaling`): `auto` fills a window, and in fullscreen uses
+  the largest whole-number size.  `integer` uses whole-number sizes in a window
+  too.  `fit` uses the largest size that keeps the aspect.
+
+Unused space is black.  How it works, what it costs and a visual checklist are in
+[VIDEO.md](VIDEO.md) section 6.
 
 ## Window scaling, virtual workspace and fullscreen
 
@@ -687,7 +719,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (412 cases).
+codes and precedence with a recorded baseline (454 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
 `tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 7,268 game-free C checks
