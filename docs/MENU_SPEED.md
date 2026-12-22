@@ -132,7 +132,7 @@ All logic is host-side inside `recomp_enter`; no generated file is edited and
 the original `SIMEARTH.EXE`/resource files are untouched.
 
 1. **Menu relocation (`ultra_patch_menu`)**: lazily invoked at entry to
-   `fn_0BA90`, `fn_0BBB5` or `fn_0CDC8` once `DGROUP:A394` points to the
+   `fn_0BA90`, `fn_0BBB5`, `fn_0CDC8` or `fn_0C867` once `DGROUP:A394` points to the
    loaded menu root.  It reads root[6] (the Speed table), writes a new
    pointer table at `E000:0000` (`linear 0xE0000`) and `" Ultra Fast"` /
    `" Uncapped"` strings at `E000:0040` / `E000:0050`, then points root[6]

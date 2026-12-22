@@ -58,10 +58,10 @@ showed the "no-op" left controls are expected on the no-game screen).
   five Options toggle arrows + Compress Edit Screen + cwd `simearth.win` save
   (`options_toggles`), Relative/Absolute Date and Slow/Moderate/Fast/Pause
   progression with OCR'd title-clock year advances/freezes (`speed_dates`),
-  plus the host-added `Ultra Fast` Speed item (placed at the top so speed
-  options display fastest-first; `menu_titles` asserts the rendered
-  Ultra Fast, Fast, Moderate, Slow, Pause row order) advancing the
-  simulation at twice Fast's rate (~2x title-clock delta verified),
+  plus the host-added `Uncapped` and `Ultra Fast` Speed items (placed at the
+  top so speed options display fastest-first; `menu_titles` asserts the rendered
+  Uncapped, Ultra Fast, Fast, Moderate, Slow, Pause row order), with Ultra Fast
+  advancing at twice Fast's rate (~2x title-clock delta verified),
   all terrain/disaster palette rows plus Earthquake direction submenu
   (`tool_palettes`), Save As directory-collision and read-only-target error
   modals plus Snapshot directory-collision skip (`write_error_paths`),

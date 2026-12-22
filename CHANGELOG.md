@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Feature guide (`docs/ADDING_FEATURES.md`):** explains which layer to use
+  and gives a recipe, shipped example and test list for host options, menu
+  items, input, dialogs, guest-function overrides and calls, opt-in
+  enhancements and playtests.  Also corrects stale polling, stub-count,
+  override and Speed menu descriptions in the existing docs.
 - **Live window dragging (`docs/QOL.md`):** dragging an in-game window by its
   title bar now moves the whole rendered window with the pointer, and
   repaints what it uncovers, instead of XORing an outline.  The guest's own

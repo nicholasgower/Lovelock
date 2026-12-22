@@ -7,6 +7,8 @@ existing host hook points; the named hooks and pilot features are implemented
 in `src/recomp/enhancements.c/.h` (see [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 This document itself does **not** change runtime behavior or generated code.
 
+To add a feature, start with [ADDING_FEATURES.md](ADDING_FEATURES.md).
+
 Related docs: [ANATOMY.md](ANATOMY.md) (memory layout, startup, overlay format,
 interrupt/port surface), [LIFT.md](LIFT.md) (lift driver, dispatch misses,
 computed-ret), [DEBUGGING.md](DEBUGGING.md) (dispatch-miss/stack-corruption
@@ -539,7 +541,7 @@ default-off behavior and save output are unchanged.
 
 | Host symbol | File | Module | Purpose |
 |---|---|---|---|
-| `recomp_enter` | `src/recomp/runtime16.c` | system_dos | Per-lifted-function entry boundary; existing `fn_261CC` copy-protect hook, UI/keyboard/timer polls |
+| `recomp_enter` | `src/recomp/runtime16.c` | system_dos | Per-lifted-function entry boundary; UI/keyboard/timer polls, built-in guest hooks (menu, copy protection, file dialogs, speed, stack-safe scan), then enhancement hooks |
 | `overlay_load` | `src/recomp/runtime16.c` | overlay | Generated thunk target; loads/relocates `.OVL` section |
 | `runtime_dispatch_builtin` | `src/recomp/runtime16.c` | system_dos | Intercepts built-in old ROM vectors (`F000:E0xx`) during dispatch |
 | `int_handler` | `src/recomp/runtime16.c` | system_dos | Software `INT nn` dispatch (virtual IVT / built-ins) |
