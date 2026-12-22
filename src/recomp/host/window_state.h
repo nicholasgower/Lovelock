@@ -125,7 +125,8 @@ typedef struct WindowTracker {
     int touched_pos, touched_size, touched_max, touched_full;
     WinRect base_client, base_monitor;      /* before the player touched it */
     int have_base;
-    int base_max, base_full, armed_max, armed_full;
+    int base_max, base_full;    /* -1 = whatever comes next */
+    int armed_max, armed_full;
     int max_w, max_h;           /* client size while maximized */
     int mode_pending;           /* see window_tracker_mode_size() */
     int mode_client_w, mode_client_h, mode_native_w, mode_native_h;

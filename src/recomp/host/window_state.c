@@ -292,9 +292,10 @@ void window_tracker_init(WindowTracker *t, const WindowRestorePlan *plan)
 
 /* Startup passes through other states before it reaches the planned one, so a
  * change only counts once the planned value has been seen. */
-static void touch_flag(int now, int base, int *armed, int *touched)
+static void touch_flag(int now, int *base, int *armed, int *touched)
 {
-    if (now == base) *armed = 1;
+    if (*base < 0) *base = now;         /* after window_tracker_forget() */
+    if (now == *base) *armed = 1;
     else if (*armed) *touched = 1;
 }
 
@@ -302,7 +303,7 @@ void window_tracker_observe(WindowTracker *t, const WindowObservation *o)
 {
     WindowState *s = &t->state;
     s->fullscreen = o->fullscreen != 0;
-    touch_flag(s->fullscreen, t->base_full, &t->armed_full, &t->touched_full);
+    touch_flag(s->fullscreen, &t->base_full, &t->armed_full, &t->touched_full);
     if (o->native_w > 0 && o->native_h > 0) {
         s->native_w = o->native_w;
         s->native_h = o->native_h;
@@ -317,7 +318,7 @@ void window_tracker_observe(WindowTracker *t, const WindowObservation *o)
     }
     if (o->fullscreen) return;  /* keep what the window returns to */
     s->maximized = o->maximized != 0;
-    touch_flag(s->maximized, t->base_max, &t->armed_max, &t->touched_max);
+    touch_flag(s->maximized, &t->base_max, &t->armed_max, &t->touched_max);
     if (!plausible_size(o->client.w, o->client.h)) return;
     if (o->maximized) {
         t->max_w = o->client.w;
@@ -351,8 +352,9 @@ void window_tracker_forget(WindowTracker *t)
     t->have_keep = t->have_base = t->mode_pending = 0;
     t->one_off = t->one_off_scale = 1;
     t->touched_pos = t->touched_size = t->touched_max = t->touched_full = 0;
-    t->base_max = t->state.maximized;
-    t->base_full = t->state.fullscreen;
+    /* The reset itself may have just left fullscreen, so the last look at the
+     * window can be out of date: compare with the next one. */
+    t->base_max = t->base_full = -1;
     t->armed_max = t->armed_full = 0;
 }
 

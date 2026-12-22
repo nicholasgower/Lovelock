@@ -618,6 +618,15 @@ static void test_forget(void)
         observe(full ? g_mon[1].bounds : g_plan.client, 1, 0, 0, full);
         CHECKF(!closed(&s), "full %d: still nothing", full);
     }
+    /* The reset left fullscreen, and F11 brings it back. */
+    setup();
+    g_saved.fullscreen = 1;
+    session(0, -1);
+    window_tracker_forget(&g_track);
+    observe(g_plan.client, 1, 0, 0, 0);
+    CHECK(!closed(&s));
+    observe(g_mon[1].bounds, 1, 0, 0, 1);
+    CHECK(closed(&s) && s.fullscreen);
     /* Moving it afterwards is a new choice, but only of the place. */
     setup();
     session(0, -1);
