@@ -4,6 +4,11 @@
 
 ### Added
 
+- **Feature guide (`docs/ADDING_FEATURES.md`):** explains which layer to use
+  and gives a recipe, shipped example and test list for host options, menu
+  items, input, dialogs, guest-function overrides and calls, opt-in
+  enhancements and playtests.  Also corrects stale polling, stub-count,
+  override and Speed menu descriptions in the existing docs.
 - **Graphical builder menu (`docs/BUILDER.md`):** opening the shipped
   `Lovelock` bootstrap outside a terminal with no arguments now opens a
   640x400 pixel-style builder window instead of only printing CLI help.

@@ -270,10 +270,10 @@ Headless clean exits write `work/exit.bmp`.
   to `work/screenshot_NNN.bmp` using the existing framebuffer snapshot path.
   The guest hotkey table uses F1/arrows/space/letters (not F11/F12), and the
   game's own File -> Snapshot PCX menu is unchanged.
-- **Ultra Fast speed:** the Speed menu lists speed options fastest-first and
-  adds `Ultra Fast` at the top, above Fast, advancing the simulation at twice
-  Fast's rate (1.5 vs 3 timer ticks per simulation step) without changing
-  guest audio/input timing.
+- **Extra speeds:** the Speed menu lists options fastest-first and adds two
+  above Fast.  `Uncapped` runs the simulation as fast as the host allows, and
+  `Ultra Fast` runs it at twice Fast's rate (1.5 vs 3 timer ticks per step).
+  Neither changes guest audio/input timing.
 - **Focus loss:** losing window focus releases held guest mouse buttons and
   sends synthetic key-break edges for held host keys so input never sticks.
   Optional `--enhance mute-focus` also mutes host audio while unfocused and
@@ -465,6 +465,12 @@ artifact contents, the release checklist and hosted-CI limitations are in
   [docs/RECON.md](docs/RECON.md), [docs/ROADMAP.md](docs/ROADMAP.md) and
   [docs/STATUS.md](docs/STATUS.md).
 
+## Contributing a feature
+
+Start with [docs/ADDING_FEATURES.md](docs/ADDING_FEATURES.md).  It shows which
+layer to use, which files to edit, which shipped feature to copy and which tests
+to add.
+
 ## Layout
 
 ```
@@ -472,6 +478,7 @@ Lovelock/
   README.md, AGENTS.md, LICENSE, NOTICE, CHANGELOG.md, recomplauncher.json
   CMakeLists.txt           host build (MSVC/CMake + generated lift sources)
   docs/
+    ADDING_FEATURES.md     how to add a feature: layers, recipes, tests (start here)
     ANATOMY.md             loader/memory/startup/overlay/INT/port map
     LIFT.md                lift driver, bugs fixed, dispatch-miss workflow
     DEBUGGING.md           dispatch-miss/root-cause vs corruption diagnostics
