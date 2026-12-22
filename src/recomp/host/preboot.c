@@ -33,9 +33,25 @@ int preboot_scripted(void)
     return s && *s;
 }
 
+/* A run with a time limit or scripted input has nobody to close a window. */
+static int automated(void)
+{
+    static const char *const names[] = {
+        "SIMEARTH_UI_SCRIPT", "SIMEARTH_KEYS", "SIMEARTH_KEY_SCRIPT",
+        "SIMEARTH_MOUSE", "SIMEARTH_MOUSE_SCRIPT", "SIMEARTH_WHEEL_SCRIPT",
+        "SIMEARTH_VIRTUAL_SCRIPT", "SIMEARTH_FILE_DIALOG_SCRIPT",
+    };
+    const char *s = getenv("SIMEARTH_WATCHDOG");
+    if (s && atoi(s) > 0) return 1;
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+        if ((s = getenv(names[i])) != NULL && *s) return 1;
+    return 0;
+}
+
 int preboot_available(void)
 {
     if (preboot_scripted()) return 1;
+    if (automated()) return 0;
 #if defined(PREBOOT_SDL) || defined(PREBOOT_WIN32)
 #ifdef PREBOOT_SDL
     const char *driver = getenv("SDL_VIDEODRIVER");

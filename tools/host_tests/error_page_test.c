@@ -7,6 +7,9 @@
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #include "host_test.h"
 #include "recomp/host/page_error.h"
 #include "recomp/host/preboot.h"
@@ -215,6 +218,38 @@ static void test_layout(void)
     CHECK(g_page.scroll.offset > 0);
 }
 
+static void set_env(const char *name, const char *value)
+{
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    if (*value) setenv(name, value, 1);
+    else unsetenv(name);
+#endif
+}
+
+/* Only asks; nothing is opened. */
+static void test_automated(void)
+{
+    static const char *const vars[] = {
+        "SIMEARTH_WATCHDOG", "SIMEARTH_UI_SCRIPT", "SIMEARTH_KEYS",
+        "SIMEARTH_KEY_SCRIPT", "SIMEARTH_MOUSE_SCRIPT", "SIMEARTH_WHEEL_SCRIPT" };
+    int plain = preboot_available();
+#ifdef _WIN32
+    CHECK(plain);
+#endif
+    set_env("SIMEARTH_WATCHDOG", "0");          /* no limit */
+    CHECK(preboot_available() == plain);
+    for (size_t i = 0; i < sizeof vars / sizeof vars[0]; i++) {
+        set_env(vars[i], "5");
+        CHECKF(!preboot_available(), "%s stops the window", vars[i]);
+        set_env("SIMEARTH_PREBOOT_SCRIPT", "close");
+        CHECKF(preboot_available(), "a page script wins over %s", vars[i]);
+        set_env("SIMEARTH_PREBOOT_SCRIPT", "");
+        set_env(vars[i], "");
+    }
+}
+
 static void test_headless(void)
 {
 #ifdef _WIN32
@@ -238,6 +273,7 @@ int main(void)
     test_dismissal();
     test_actions();
     test_layout();
+    test_automated();
     test_headless();
     page_error_free(&g_page);
     return ht_finish("error_page_test");

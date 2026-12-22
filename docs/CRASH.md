@@ -96,7 +96,7 @@ wherever it was before.
   the console.
 - If no window can be opened, the system's message box is used.  Without a
   display (Linux and macOS) the text goes to the console instead.  On Wii U, with
-  `SIMEARTH_HEADLESS`, and with SDL's `dummy` or `offscreen` driver nothing is
+  `SIMEARTH_HEADLESS`, a watchdog or scripted input, and with SDL's `dummy` or `offscreen` driver nothing is
   shown.
 
 For code: record a failure with `host_error_print()` (prints the console line as

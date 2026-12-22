@@ -9,6 +9,7 @@
  * errors, so other startup pages can use it too.
  *
  * With SIMEARTH_HEADLESS or an SDL driver without a screen it refuses to run, so nothing opens or waits.
+ * The same goes for runs with a watchdog or scripted input.
  * SIMEARTH_PREBOOT_SCRIPT holds input for tests and replaces the window in
  * every kind of run.
  */
