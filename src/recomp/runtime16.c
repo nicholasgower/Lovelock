@@ -60,6 +60,7 @@ int g_sim_exit_code;
 static jmp_buf *g_exit_jmp;
 void sim_set_exit_jmp(jmp_buf *jb) { g_exit_jmp = jb; }
 void sim_terminate(int code) {
+    guest_command_close();
     g_sim_exit_code = code;
     fh_close_all();
     if (g_exit_jmp && !g_sim_exit_active) { g_sim_exit_active = 1; longjmp(*g_exit_jmp, 1); }
@@ -4211,16 +4212,10 @@ static void mouse_wheel_poll(CPU *cpu)
 /* ---- menu commands and speed control from the host ----------------------
  * See host/guest_command.h, host/guest_speed.h and docs/GUEST_UI.md. */
 #define UI_DGROUP            SIMEARTH_SYM_UI_WINDOW_STACK_SEGMENT
-#define UI_EVENT_WAITING     0xA424u    /* byte: taken off the queue, unread */
-#define UI_LOOP_ACTIVE       0x10D4u    /* word: fn_04CA4 is already running */
-#define UI_FILE_CMD_SEG_PTR  0xC472u
-#define UI_FILE_CMD          0x1396u    /* byte: File command due next pass */
-#define UI_NO_OPEN_MENU      0xFFFFu
 
 /* ui_event_post(0xFD00 | number, 0, 0, 0, 0), as the menu code does it. */
-static uint8_t host_command_post(void *user, unsigned command)
+static uint8_t host_command_post(CPU *cpu, unsigned command)
 {
-    CPU *cpu = (CPU *)user;
     uint8_t number = speed_menu_number(cpu, command);
     CPU saved = *cpu;
     int saved_poll = g_poll_in_progress;
@@ -4243,31 +4238,43 @@ static uint8_t host_command_post(void *user, unsigned command)
     return number;
 }
 
+static int g_host_call;         /* a queued host function is running */
+
+static int host_command_call(CPU *cpu, GuestCmdCall fn, void *user)
+{
+    CPU saved = *cpu;
+    if (trace_enabled()) trace_log("[HOST] call begin\n");
+    cpu->flags &= ~FLAG_DF;
+    g_host_call = 1;
+    int rc = fn(user, cpu);
+    g_host_call = 0;
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    if (trace_enabled()) trace_log("[HOST] call end rc=%d\n", rc);
+    return rc;
+}
+
 /* Entry of fn_04CA4.  Only the main loop's own call counts: simulation steps
  * also run the event loop, in the middle of their work. */
 static void host_command_point(CPU *cpu)
 {
-    if (cpu->halted || g_poll_in_progress || g_in_irq_dispatch) return;
-    if (mem_read16(cpu, cpu->ss, cpu->sp) != 0xFFFF ||
+    if (cpu->halted || g_poll_in_progress || g_in_irq_dispatch || g_host_call)
+        return;
+    if (cpu->ds != UI_DGROUP || mem_read16(cpu, cpu->ss, cpu->sp) != 0xFFFF ||
         mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2)) !=
-            SIMEARTH_SYM_MAIN_LOOP_SEGMENT ||
-        mem_read16(cpu, UI_DGROUP, UI_LOOP_ACTIVE)) return;
+            SIMEARTH_SYM_MAIN_LOOP_SEGMENT) return;
     GuestState s;
     guest_state_read(cpu->mem, MEM_SIZE, &s);
     guest_speed_tick(s.planet_loaded,
                      s.paused ? GUEST_SPEED_PAUSE : s.speed_mode);
     if (!guest_command_busy()) return;
     GuestCmdPort port;
-    port.user = cpu;
+    port.cpu = cpu;
     port.planet_loaded = s.planet_loaded;
-    port.idle =
-        !mem_read16(cpu, UI_DGROUP, SIMEARTH_SYM_UI_EVENT_QUEUE_COUNT_OFFSET) &&
-        !mem_read8(cpu, UI_DGROUP, UI_EVENT_WAITING) &&
-        !mem_read8(cpu, mem_read16(cpu, UI_DGROUP, UI_FILE_CMD_SEG_PTR),
-                   UI_FILE_CMD) &&
-        mem_read16(cpu, UI_DGROUP, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET) ==
-            UI_NO_OPEN_MENU;
+    port.idle = guest_ui_idle(cpu->mem, MEM_SIZE);
     port.post = host_command_post;
+    port.call = host_command_call;
     guest_command_pump(&port, host_ms());
 }
 

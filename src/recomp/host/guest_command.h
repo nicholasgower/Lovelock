@@ -1,6 +1,6 @@
 /*
- * guest_command.h - run the game's own menu commands from host code (issue
- * #28).  See docs/GUEST_UI.md, "Running a menu command from the host".
+ * guest_command.h - run the game's own menu commands, and host functions that
+ * call the game, when the game is ready for them (issue #28).  See docs/GUEST_UI.md, "Running a menu command from the host".
  *
  *     GuestCmdTicket t = guest_command_submit(GUEST_CMD_SAVE_PLANET,
  *                                             GUEST_CMD_NEEDS_PLANET, 2000);
@@ -12,6 +12,9 @@
  * the game's main loop is about to read its events and has nothing else to do,
  * so a dialog can never swallow one.  While a dialog, an event notice or a menu
  * is open, or before the main screen exists, commands stay PENDING.
+ *
+ * guest_command_submit_call() queues a host function in the same line, for work
+ * that calls guest routines directly.  So "pause, then save" runs in that order.
  *
  * Submit, query and cancel are safe anywhere on the main thread, including
  * inside a shortcut handler: they never touch the guest.
@@ -46,14 +49,16 @@ enum {
     GUEST_CMD_SPEED_UNCAPPED = 0x101
 };
 
-/* Identifies one submitted command; 0 is never valid. */
+struct CPU;
+
+/* Identifies one submitted command or call; 0 is never valid. */
 typedef uint32_t GuestCmdTicket;
 
 typedef enum GuestCmdState {
     GUEST_CMD_UNKNOWN = 0,  /* bad ticket, or finished long ago */
     GUEST_CMD_PENDING,      /* waiting for the main loop */
     GUEST_CMD_POSTED,       /* in the game's event queue */
-    GUEST_CMD_DELIVERED,    /* the game's menu handler has it */
+    GUEST_CMD_DELIVERED,    /* the menu handler has it, or the call is running */
     GUEST_CMD_FINISHED,     /* back in the main loop; any dialogs are closed */
     GUEST_CMD_REJECTED      /* will not run; see GuestCmdReason */
 } GuestCmdState;
@@ -63,13 +68,18 @@ typedef enum GuestCmdReason {
     GUEST_CMD_NO_PLANET,    /* GUEST_CMD_NEEDS_PLANET, and none is loaded */
     GUEST_CMD_TIMED_OUT,    /* still pending after max_wait_ms */
     GUEST_CMD_CANCELLED,
-    GUEST_CMD_LOST          /* the game dropped the event */
+    GUEST_CMD_LOST,         /* the game dropped the event */
+    GUEST_CMD_CLOSED,       /* the game is exiting or restarting */
+    GUEST_CMD_FAILED        /* FINISHED, but the call returned nonzero */
 } GuestCmdReason;
 
-/* FINISHED says that the command has run, not that it worked: the player may
- * have cancelled a save dialog.  Check the result itself where it matters. */
+/* For a menu command, FINISHED says that it has run, not that it worked: the
+ * player may have cancelled a save dialog, and the game does not tell.  A call
+ * reports its own success: FINISHED with GUEST_CMD_OK or GUEST_CMD_FAILED. */
 
 #define GUEST_CMD_NEEDS_PLANET 0x01u
+/* Ahead of everything queued without this flag. */
+#define GUEST_CMD_FIRST 0x02u
 
 #define GUEST_CMD_QUEUE_MAX 16
 
@@ -78,6 +88,29 @@ typedef enum GuestCmdReason {
  * can have. */
 GuestCmdTicket guest_command_submit(unsigned command, unsigned flags,
                                     unsigned long max_wait_ms);
+
+/* A host function run at the safe point.  Returns 0 for success.
+ *
+ * It may rely on:
+ *  - the main loop being between simulation steps, about to read events: no
+ *    menu, dialog, notice, drag, waiting event or due File command;
+ *  - DS = DGROUP, DF clear, and SS:SP a guest stack it can push arguments on;
+ *  - a planet being loaded, if GUEST_CMD_NEEDS_PLANET was given;
+ *  - every earlier item being FINISHED or REJECTED, its effects included;
+ *  - no interrupt handler, input poll or other queued call being active.
+ *
+ * It may call guest routines, dialogs included, and take as long as they do;
+ * input, timer and window keep running through the usual polls.  Guest registers
+ * are restored afterwards, guest memory is not.  It may submit more items, which
+ * run on later passes.  It must not assume which speed is set, or that it is
+ * paused.  Quitting or restarting inside it does not return to it. */
+typedef int (*GuestCmdCall)(void *user, struct CPU *cpu);
+
+/* Queue a call; otherwise like guest_command_submit().  user must stay valid
+ * until the ticket is FINISHED or REJECTED, so prefer static storage. */
+GuestCmdTicket guest_command_submit_call(GuestCmdCall fn, void *user,
+                                         unsigned flags,
+                                         unsigned long max_wait_ms);
 /* why may be NULL.  The newest GUEST_CMD_HISTORY tickets are remembered. */
 #define GUEST_CMD_HISTORY 32
 GuestCmdState guest_command_state(GuestCmdTicket t, GuestCmdReason *why);
@@ -87,17 +120,18 @@ int guest_command_cancel(GuestCmdTicket t);
 /* ---- driven by the runtime ---------------------------------------------- */
 
 typedef struct GuestCmdPort {
-    void *user;
+    struct CPU *cpu;
     int planet_loaded;
-    /* The game has no event waiting, no menu open and no File command due. */
-    int idle;
+    int idle;               /* see GuestCmdCall */
     /* Put the command in the game's event queue; returns the number its menu
      * handler will see. */
-    uint8_t (*post)(void *user, unsigned command);
+    uint8_t (*post)(struct CPU *cpu, unsigned command);
+    /* Run fn(user, cpu) with the promised guest state; returns its result. */
+    int (*call)(struct CPU *cpu, GuestCmdCall fn, void *user);
 } GuestCmdPort;
 
-/* The main loop is about to read events: settle the last command, post the
- * next one. */
+/* The main loop is about to read events: settle the last item, start the next
+ * one.  Does nothing inside a call. */
 void guest_command_pump(const GuestCmdPort *port, unsigned long now_ms);
 /* The menu handler was entered.  Returns the ticket if the command is ours, 0
  * if the player chose it. */
@@ -106,6 +140,10 @@ GuestCmdTicket guest_command_entered(uint8_t raw);
 void guest_command_expire(unsigned long now_ms);
 /* Nonzero while anything still has to be posted, delivered or settled. */
 int guest_command_busy(void);
+/* The game is exiting or restarting: reject everything, now and from now on.
+ * Queued calls are not run. */
+void guest_command_close(void);
+/* Back to the initial state; for tests. */
 void guest_command_reset(void);
 
 #ifdef __cplusplus

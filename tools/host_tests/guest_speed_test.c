@@ -19,9 +19,14 @@ static struct {
     unsigned long now;
 } game;
 
-static uint8_t post(void *user, unsigned command)
+static int call(struct CPU *cpu, GuestCmdCall fn, void *user)
 {
-    (void)user;
+    return fn(user, cpu);
+}
+
+static uint8_t post(struct CPU *cpu, unsigned command)
+{
+    (void)cpu;
     CHECK(game.queued < 0);
     game.queued = (int)command;
     game.posts++;
@@ -49,7 +54,7 @@ static void loop(int n)
         if (game.dialog) continue;
         guest_speed_tick(game.planet, game.mode);
         GuestCmdPort port = { NULL, game.planet,
-                              game.queued < 0 && !game.file_due, post };
+                              game.queued < 0 && !game.file_due, post, call };
         guest_command_pump(&port, game.now);
         game.file_due = 0;      /* the File dialog ran to its end */
         int c = game.queued;
@@ -186,6 +191,166 @@ static void test_queue(void)
     game.dialog = 0;
     loop(2);
     CHECK(guest_command_state(first, NULL) == GUEST_CMD_FINISHED);
+}
+
+/* ---- host calls --------------------------------------------------------- */
+
+static int g_calls;
+
+/* Notes the mode it saw; user is what to return. */
+static int saw_mode(void *user, struct CPU *cpu)
+{
+    (void)cpu;
+    char s[8];
+    snprintf(s, sizeof s, "m%d ", game.mode);
+    strcat(game.log, s);
+    g_calls++;
+    return *(int *)user;
+}
+
+/* Runs the event loop, as a dialog does, and submits another call. */
+static int nests(void *user, struct CPU *cpu)
+{
+    (void)cpu;
+    static int ok = 0;
+    GuestCmdPort port = { NULL, 1, 1, post, call };
+    int before = g_calls;
+    *(GuestCmdTicket *)user = guest_command_submit_call(saw_mode, &ok, 0, 0);
+    guest_command_pump(&port, game.now);
+    CHECK(g_calls == before);
+    return 0;
+}
+
+/* The game's load routine: clears the planet, then maybe reads a new one. */
+static int load(void *user, struct CPU *cpu)
+{
+    (void)cpu;
+    game.planet = 0;
+    game.planet = *(int *)user;
+    return !game.planet;
+}
+
+static int quits(void *user, struct CPU *cpu)
+{
+    (void)user; (void)cpu;
+    guest_command_close();
+    return 0;
+}
+
+static void test_calls(void)
+{
+    static int ok = 0, bad = 7;
+    GuestCmdReason why;
+    setup(GUEST_SPEED_FAST);
+    CHECK(guest_command_submit_call(NULL, NULL, 0, 0) == 0);
+
+    /* In line with menu commands, each after the one before took effect. */
+    GuestCmdTicket a = guest_command_submit_call(saw_mode, &ok, 0, 0);
+    guest_command_submit(GUEST_CMD_SPEED_PAUSE, 0, 0);
+    GuestCmdTicket b = guest_command_submit_call(saw_mode, &bad, 0, 0);
+    guest_command_submit(GUEST_CMD_SPEED_SLOW, 0, 0);
+    guest_command_submit_call(saw_mode, &ok, 0, 0);
+    loop(1);
+    CHECK(guest_command_state(a, &why) == GUEST_CMD_FINISHED && why == GUEST_CMD_OK);
+    CHECK(guest_command_state(b, NULL) == GUEST_CMD_PENDING);
+    loop(6);
+    CHECK(guest_command_state(b, &why) == GUEST_CMD_FINISHED &&
+          why == GUEST_CMD_FAILED);
+    CHECK(!strcmp(game.log, "m0 53 m3 52 m2 ") && !guest_command_busy());
+
+    /* The same through the pause owners, whichever is asked for first. */
+    for (int save_first = 0; save_first < 2; save_first++) {
+        setup(GUEST_SPEED_FAST);
+        if (save_first) guest_command_submit_call(saw_mode, &ok, 0, 0);
+        guest_speed_pause(GUEST_PAUSE_OVERLAY, 1);
+        if (!save_first) guest_command_submit_call(saw_mode, &ok, 0, 0);
+        loop(4);
+        guest_command_submit_call(saw_mode, &ok, 0, 0);
+        guest_speed_pause(GUEST_PAUSE_OVERLAY, 0);
+        loop(4);
+        CHECKF(!strcmp(game.log, "53 m3 m3 50 "), "%s", game.log);
+    }
+
+    /* Rules shared with commands. */
+    setup(GUEST_SPEED_FAST);
+    g_calls = 0;
+    game.dialog = 1;
+    a = guest_command_submit_call(saw_mode, &ok, 0, 50);
+    b = guest_command_submit_call(saw_mode, &ok, 0, 0);
+    loop(10);
+    CHECK(guest_command_state(a, &why) == GUEST_CMD_REJECTED &&
+          why == GUEST_CMD_TIMED_OUT);
+    CHECK(guest_command_cancel(b) == 0);
+    game.dialog = 0;
+    game.planet = 0;
+    a = guest_command_submit_call(saw_mode, &ok, GUEST_CMD_NEEDS_PLANET, 0);
+    loop(3);
+    CHECK(guest_command_state(a, &why) == GUEST_CMD_REJECTED &&
+          why == GUEST_CMD_NO_PLANET && g_calls == 0);
+
+    /* No nesting; what a call submits runs on a later pass. */
+    setup(GUEST_SPEED_FAST);
+    g_calls = 0;
+    GuestCmdTicket inner = 0;
+    a = guest_command_submit_call(nests, &inner, 0, 0);
+    loop(1);
+    CHECK(guest_command_state(a, NULL) == GUEST_CMD_FINISHED && g_calls == 0);
+    CHECK(guest_command_state(inner, NULL) == GUEST_CMD_PENDING);
+    loop(1);
+    CHECK(guest_command_state(inner, NULL) == GUEST_CMD_FINISHED && g_calls == 1);
+
+    /* Exit or restart, from a call and with work queued. */
+    g_calls = 0;
+    a = guest_command_submit_call(quits, NULL, 0, 0);
+    b = guest_command_submit_call(saw_mode, &ok, 0, 0);
+    loop(5);
+    CHECK(guest_command_state(a, &why) == GUEST_CMD_REJECTED && why == GUEST_CMD_CLOSED);
+    CHECK(guest_command_state(b, &why) == GUEST_CMD_REJECTED && why == GUEST_CMD_CLOSED);
+    CHECK(g_calls == 0 && !guest_command_busy());
+    CHECK(guest_command_submit_call(saw_mode, &ok, 0, 0) == 0 &&
+          guest_command_submit(0x10, 0, 0) == 0);
+}
+
+static void test_load(void)
+{
+    static int yes = 1, no = 0;
+    /* A load keeps the mode, so every pause and its release still work. */
+    for (int o = 0; o < GUEST_PAUSE_OWNERS; o++) {
+        setup(GUEST_SPEED_ULTRA_FAST);
+        guest_speed_pause((GuestPauseOwner)o, 1);
+        loop(3);
+        guest_command_submit_call(load, &yes, 0, 0);
+        loop(5);
+        CHECK(game.mode == GUEST_SPEED_PAUSE && game.posts == 1);
+        CHECK(guest_speed_pause_held((GuestPauseOwner)o));
+        guest_speed_pause((GuestPauseOwner)o, 0);
+        loop(5);
+        CHECK(game.mode == GUEST_SPEED_ULTRA_FAST);
+    }
+    /* Turbo, released before or after the load. */
+    for (int early = 0; early < 2; early++) {
+        setup(GUEST_SPEED_PAUSE);
+        guest_speed_turbo(1, game.now);
+        loop(5);
+        guest_command_submit_call(load, &yes, 0, 0);
+        if (early) guest_speed_turbo(0, game.now);
+        loop(5);
+        guest_speed_turbo(0, game.now);
+        loop(5);
+        CHECK(game.mode == GUEST_SPEED_PAUSE);
+    }
+    /* A failed load can lose the planet: the next one gets the right speed. */
+    setup(GUEST_SPEED_SLOW);
+    guest_speed_turbo(1, game.now);
+    loop(5);
+    guest_command_submit_call(load, &no, 0, 0);
+    loop(2);
+    guest_speed_turbo(0, game.now);
+    loop(5);
+    CHECK(game.mode == GUEST_SPEED_UNCAPPED);
+    guest_command_submit_call(load, &yes, 0, 0);
+    loop(5);
+    CHECK(game.mode == GUEST_SPEED_SLOW);
 }
 
 /* ---- speed -------------------------------------------------------------- */
@@ -465,6 +630,8 @@ static void test_unavailable(void)
 int main(void)
 {
     test_queue();
+    test_calls();
+    test_load();
     test_unused();
     test_pause_and_steps();
     test_turbo();

@@ -11,6 +11,10 @@
  * own pause, then the running speed.  So turbo works from Pause and returns to
  * it.
  *
+ * A pause runs before work already queued in guest_command.h, and a resume after
+ * it.  Loading a planet, by the player or a queued call, changes nothing here:
+ * the game keeps its speed and pause, and so do the owners.
+ *
  * Every function here is safe inside a shortcut handler.  Main thread only.
  */
 #ifndef LOVELOCK_GUEST_SPEED_H

@@ -191,7 +191,10 @@ void guest_speed_tick(int planet_loaded, uint16_t mode)
     if (mode == GUEST_SPEED_PAUSE && want >= GUEST_SPEED_ULTRA_FAST)
         want = GUEST_SPEED_FAST;
     g.ticket_mode = want;
-    g.ticket = guest_command_submit(command_for(want), GUEST_CMD_NEEDS_PLANET, 0);
+    /* Pausing goes ahead of queued work, so "pause, then save" saves a paused
+     * planet.  Resuming waits for it, so "save, then resume" does too. */
+    g.ticket = guest_command_submit(command_for(want), GUEST_CMD_NEEDS_PLANET |
+        (want == GUEST_SPEED_PAUSE ? GUEST_CMD_FIRST : 0), 0);
 }
 
 void guest_speed_expire(int planet_loaded, unsigned long now_ms)
