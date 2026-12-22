@@ -46,6 +46,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
+import symbol_metadata  # noqa: E402
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
 DEFAULT_GAME = os.environ.get(
@@ -82,7 +83,11 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
     build_dir.mkdir(parents=True)
     exe = build_dir / (test.stem + (".exe" if os.name == "nt" else ""))
     src = [str(p) for p in test_sources(test)]
-    includes = [ROOT / "src", ROOT / "src" / "recomp", TOOLS / "host_tests"]
+    # Catalog constants for readers of guest state; needs no lift.
+    symbol_metadata.write_catalog_metadata(
+        ROOT / "analysis" / "semantic_symbols.toml", BASE / "gen", root=ROOT)
+    includes = [ROOT / "src", ROOT / "src" / "recomp", TOOLS / "host_tests",
+                BASE / "gen"]
     gcc_info = find_gcc()
     vcvars = find_vcvars() if os.name == "nt" else None
     choice = compiler
