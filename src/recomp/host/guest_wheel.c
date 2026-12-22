@@ -37,6 +37,7 @@
 #define WIN_LOAD            23
 #define WIN_SAVE            24
 #define WIN_HELP            26
+#define WIN_QUESTION        30          /* number or word entry */
 #define EDIT_MAP_OBJECT     0x17        /* the tile area of the Edit window */
 
 #define CMD_COMPRESS_EDIT   0xFD42u     /* menu command 42 as an event target */
@@ -141,13 +142,17 @@ static int overlapped(CPU *cpu, uint16_t win_seg, int win)
 }
 
 /* The guest itself would ignore a click here: a menu is open, or another
- * window is modal. */
+ * window is modal.  The question window is modal without having the flag: its
+ * text entry loop ends on any event, so a posted command would
+ * submit the answer. */
 static int input_blocked(CPU *cpu, uint16_t win_seg, int win, int front)
 {
     uint16_t seg, off;
     if (dg16(cpu, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET) != NO_OPEN_MENU)
         return 1;
-    return front != win && find_object(cpu, win_seg, front, 0, &seg, &off) &&
+    if (front == win) return 0;
+    if (front == WIN_QUESTION) return 1;
+    return find_object(cpu, win_seg, front, 0, &seg, &off) &&
            (mem_read16(cpu, seg, (uint16_t)(off + OBJ_FLAGS)) & OBJ_MODAL);
 }
 

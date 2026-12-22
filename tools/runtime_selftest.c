@@ -2262,6 +2262,11 @@ static void test_guest_wheel_lists(void)
     mem_write16(&g_cpu, WHEEL_OBJ_SEG, 0x20 + 2, 0x0102);
     CHECK(wheel_calls(320, 180, -1) == 0);
     mem_write16(&g_cpu, WHEEL_OBJ_SEG, 0x20 + 2, 0);
+    /* The question window has no modal flag but still blocks. */
+    wheel_set_rect(WHEEL_WIN_SEG, 30, 520, 0, 600, 40);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992C, 30);
+    CHECK(wheel_calls(320, 180, -1) == 0);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992C, 25);
     /* A window overlapping it from the front would be painted over. */
     wheel_set_rect(WHEEL_WIN_SEG, 25, 500, 0, 600, 140);
     CHECK(wheel_calls(320, 180, -1) == 0);
@@ -2345,6 +2350,12 @@ static void test_guest_wheel_edit_zoom(void)
     mem_write8(&g_cpu, WHEEL_DGROUP, 0x0D1E, 1);
     CHECK(wheel_calls(200, 150, 1) == 1);
     CHECK(wheel_calls(410, 150, 1) == 0);           /* covered by the Map */
+    /* A command would end the text entry of the question window. */
+    wheel_set_rect(WHEEL_WIN_SEG, 30, 420, 76, 601, 331);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992C, 30);
+    CHECK(wheel_calls(200, 150, 1) == 0);
+    mem_write16(&g_cpu, WHEEL_DGROUP, 0x992C, 1);
+    CHECK(wheel_calls(200, 150, 1) == 1);
     guest_wheel_set_enabled(0);
     CHECK(wheel_calls(200, 150, 1) == 0);
     guest_wheel_set_enabled(1);

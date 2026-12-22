@@ -212,6 +212,12 @@ change, the event queue is empty and no button is held.  Except for Help, the wh
 is also ignored while a menu is open or another window is modal.  No mouse button
 is ever simulated, so none can stick.
 
+Window 30 counts as modal although its frame lacks the `0x0100` flag.  It is the
+copy-protection question, also used by `fn_0756B`, and its text entry loop
+`ovl28_2F64A` ends on any waiting event, so a posted command would submit the
+answer.  Of the other windows without that flag, 31 runs in the main loop, 33 (the
+snapshot progress box) never polls for input, and no code that opens 22 was found.
+
 ## 5. Events
 
 An event is 18 bytes.  The library keeps the current one at `4B2D:0C47`.

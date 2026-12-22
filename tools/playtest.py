@@ -1298,6 +1298,27 @@ def scenario_wheel_windows(args, verbose):
         c.need(moved > 1000, f"raised Help did not scroll ({moved})")
     c.need(steps == [("460,200", "0", "3")],
            f"unexpected Help steps while covered and raised: {steps}")
+
+    # A notch over the exposed Edit map must not answer the open question.
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    mouse.append("4600:600:340:0")
+    mouse.extend(click_events(7400, *DLG_CONTINUE))
+    ask = run_scenario(
+        name + "_question", keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)]),
+        mouse_script(mouse), snaps_script([(5600, "ask"), (6900, "still")]),
+        9, args.exe, args.game_dir,
+        extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script([(6000, 200, 60, -1)])})
+    common_boot_checks(c, ask)
+    c.need(ask.has_input("[INPUT] wheel 200,60 delta=-1"), "no notch at the question")
+    c.need("[HOST] edit wheel" not in ask.text, "zoomed behind the question")
+    c.need("[COPYPROT]" in ask.text, "Continue did not answer the question")
+    f = [ask.snap(n) for n in ("ask", "still")]
+    c.need(all(f), "missing question snapshot")
+    if all(f):
+        d = diff_pixels(f[0], f[1], (100, 100, 453, 177))
+        c.note(f"question after a notch: {d} px changed")
+        c.need(d < 300, f"the notch closed the question ({d})")  # caret blinks
     return c, run
 
 
