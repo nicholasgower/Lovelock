@@ -412,13 +412,13 @@ every C test it finds:
 | Test | Checks | Covers |
 |------|--------|--------|
 | `tools/host_ui_test.c` | 344 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 1579 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
-| `tools/host_tests/settings_tabs_test.c` | 881 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
+| `tools/host_tests/host_settings_test.c` | 1660 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
+| `tools/host_tests/settings_tabs_test.c` | 902 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
 | `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 119 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/settings_render_test.c` | 3439 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
-| `tools/host_tests/window_state_test.c` | 826 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
+| `tools/host_tests/window_state_test.c` | 857 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs
@@ -433,7 +433,7 @@ into the table.
 With `--exe` the runner also boots the game headlessly: 13 settings, prefs,
 reset and restart cases, 7 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
-SDL's invisible `dummy` video driver at scales 1x to 3x, and 12 that save and
+SDL's invisible `dummy` video driver at scales 1x to 3x, and 13 that save and
 restore the window there.  Two more cases check that a headless run ignores the
 remembered window.  Each client case
 checks that frames before opening and after closing hold only exact scaled game
