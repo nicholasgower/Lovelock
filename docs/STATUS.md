@@ -15,6 +15,22 @@ showed the "no-op" left controls are expected on the no-game screen).
   palette path).
   Overlay switch jump tables lift to internal `switch` arms
   (`tools/test_lift_tables.py` covers the driver fix).
+- **Graphical builder menu (`docs/BUILDER.md`):** the shipped `Lovelock`
+  bootstrap opened outside a terminal with no arguments now shows a 640x400
+  pixel-style builder window (Win32 GDI on Windows with a GUI-subsystem,
+  no-console-flash exe; bundled static SDL2 on Linux; `--gui` forces it from
+  a terminal).  It provides a SimEarth folder field + Browse + live 10-file
+  required-file checklist, editable data folder (per-user default, saved in
+  `builder.ini`), progress bar, scrolling build log pane, **Build Lovelock**,
+  **Play Lovelock** (menu hides while the game runs and returns when it
+  exits; enabled immediately when a build already exists) and **Quit**.
+  Builds/play use worker threads over the existing `prepare()`/`play` paths
+  with `logs/setup.log` still written and prepare env vars restored.
+  Test-only `LOVELOCK_BUILDER_UI_SCRIPT` + `tools/builder_gui_test.py` cover
+  35 game-free headless checks on Windows / 37 on Linux (hosted CI compiles
+  the Linux bootstrap with `libsdl2-dev`) and full staged build/Play flows (57
+  Windows / 59 Linux WSL2 checks).  Linux payload staging now also copies nested
+  `src/recomp/platform/font8x8.h` for the SDL2 crash window.
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
   validation/loading, EGA mode 10h planar video, keyboard/mouse callbacks,
   timer IRQ, animated splash, Help, menus, tabs and panels.
