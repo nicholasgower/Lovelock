@@ -452,6 +452,49 @@ static void test_daisyworld(void)
     }
 }
 
+/* Pixels do not depend on where the text wraps, so equal counts mean that every
+ * letter of the message is on screen. */
+static void check_message(const char *want, HwSurface *s)
+{
+    uint32_t warn = hw_theme_default()->color[HW_COL_TEXT_WARN];
+    HwView v = host_pages_view(&g_pages), big = { 640, 40, 1 };
+    HwSurface ref = { 0 };
+    HwRect r = { 0, 0, 640, 40 };
+    HwCtx c;
+    hw_surface_resize(&ref, 640, 40);
+    hw_ctx_init(&c, &ref, NULL, big);
+    hw_surface_clear(&ref, 0xFF000000u);
+    hw_text_box(&c, r, HW_FONT_8, want, 2, warn);
+    host_pages_render(&g_pages, s);
+    int all = count_px(ref.px, 640 * 40, warn) * v.scale * v.scale;
+    int seen = count_px(s->px, s->w * s->h, warn);
+    CHECKF(all > 0 && seen == all, "%dx%d: %d of %d px of \"%s\"", s->w, s->h,
+           seen, all, want);
+    hw_surface_free(&ref);
+}
+
+static void test_messages(int w, int h)
+{
+    HwSurface s = { 0 };
+    new_planet(0);
+    start(w, h);
+    host_pages_open(&g_pages, HOST_PAGE_DASHBOARD);
+    check_message("Waiting for the game.  Close any open game message.", &s);
+    dashboard_sample(&g_d, g_mem, MEM);
+    check_message("The game has not recorded any graph samples yet.", &s);
+    wr16(SELECTOR, 0);
+    dashboard_sample(&g_d, g_mem, MEM);
+    check_message("No planet is running.", &s);
+    new_planet(4);
+    wr16(SELECTOR, 5);
+    memset(g_d.shown, 0, sizeof g_d.shown);
+    dashboard_sample(&g_d, g_mem, MEM);
+    check_message("No series is shown.  Turn one on in the list.", &s);
+    g_d.shown[GUEST_HISTORY_FOOD] = 1;
+    check_message("This planet does not record the series shown.", &s);
+    hw_surface_free(&s);
+}
+
 static char *slurp(const char *path, size_t *n)
 {
     FILE *f = fopen(path, "rb");
@@ -691,6 +734,9 @@ int main(void)
     test_page(1280, 700);
     test_page(1920, 1080);
     test_page(320, 200);
+    test_messages(320, 200);
+    test_messages(640, 350);
+    test_messages(1280, 700);
     test_energy_text();
     test_daisyworld();
     test_export();
