@@ -40,6 +40,9 @@
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/host_gamepad.h"
 #include "recomp/host/host_pointer.h"
+#include "recomp/host/guest_windows.h"
+#include "recomp/host/guide_checklist.h"
+#include "recomp/host/guide_seen.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_dpi.h"
@@ -57,6 +60,7 @@
 #include "recomp/host/page_error.h"
 #include "recomp/host/page_setup.h"
 #include "recomp/host/save_import.h"
+#include "recomp/host/save_paths.h"
 #include "recomp/host/preboot.h"
 #include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
@@ -701,7 +705,7 @@ static HostPresentView ui_present_view(int cw, int ch, int fullscreen)
 
 #ifdef SIMEARTH_USE_SDL2
 static SDL_Window *g_sdl_win;
-static Uint32 g_sdl_win_ms;         /* SDL_GetTicks() when it opened */
+static unsigned long g_sdl_win_ms;  /* host_elapsed_ms() when it opened */
 static SDL_Renderer *g_sdl_ren;
 static SDL_Texture *g_sdl_tex;
 static SDL_Cursor *g_sdl_blank_cursor;
@@ -2274,6 +2278,75 @@ static void ui_speed_notice(const GuestSpeedNotice *n)
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
 }
 
+/* ---- guide (docs/GUIDE.md) ------------------------------------------------
+ * Only reads the game, between simulation steps, and only while it is on. */
+#define UI_GUIDE_MS 100ul
+
+static void ui_guide_main_loop(CPU *cpu)
+{
+    static unsigned long next_ms;
+    unsigned long now = host_ms();
+    if ((long)(now - next_ms) < 0) return;
+    next_ms = now + UI_GUIDE_MS;
+    GuideSample s;
+    guide_sample_read(cpu->mem, MEM_SIZE, &s);
+    s.user_pause = guest_speed_pause_held(GUEST_PAUSE_USER);
+    s.saves = save_service_player_saves();
+    unsigned did = guide_checklist_watch(&s);
+    for (int i = 0; i < GUIDE_STEPS && trace_enabled(); i++)
+        if (did >> i & 1)
+            trace_log("[HOST] guide done %s\n", guide_checklist_id((GuideStep)i));
+}
+
+static void ui_checklist_set(int on)
+{
+    guide_checklist_show(on);
+    runtime_set_main_loop_hook(ui_guide_main_loop, on);
+}
+
+/* The player's choice, from the panel or the Guide page.  A value fixed for this
+ * run cannot be saved, but it must not keep the panel on the picture. */
+static void ui_checklist_wish(int on)
+{
+    if (g_host_ui.s[HOST_UI_SET_CHECKLIST].i != on)
+        host_ui_step_setting(&g_host_ui, HOST_UI_SET_CHECKLIST, 1);
+    host_ui_clear_message(&g_host_ui);
+    if (guide_checklist_shown() != on) ui_checklist_set(on);
+}
+
+/* Every UI poll. */
+static void ui_guide_poll(CPU *cpu)
+{
+    static unsigned long next_ms;
+    if (guide_seen_take_change()) {
+        char text[GUIDE_SEEN_TEXT];     /* saving loads it again */
+        snprintf(text, sizeof text, "%s", guide_seen_text());
+        host_ui_set_text(&g_host_ui, HOST_UI_SET_GUIDE_SEEN, text);
+        host_ui_clear_message(&g_host_ui);
+    }
+    if (!guide_panel_wanted() || !cpu) return;
+    unsigned long now = host_ms();
+    if ((long)(now - next_ms) < 0) return;
+    next_ms = now + UI_GUIDE_MS / 2;
+    guide_panel_set_covered(guest_windows_dialog(cpu->mem, MEM_SIZE));
+    static HwRect logged;
+    HwRect r = { 0, 0, 0, 0 };
+    guide_panel_rect(&r);
+    if (trace_enabled() && memcmp(&r, &logged, sizeof r)) {
+        logged = r;
+        trace_log("[HOST] guide panel %d,%d %dx%d\n", r.x, r.y, r.w, r.h);
+    }
+}
+
+static void ui_guide_init(const char *seen, int checklist)
+{
+    guide_seen_load(seen);
+    if (guide_panel_init(host_ui_pages(&g_host_ui)) != 0 ||
+        guide_page_init(host_ui_pages(&g_host_ui)) != 0 ||
+        guide_checklist_init(ui_checklist_wish) != 0) return;
+    if (checklist) ui_checklist_set(1);
+}
+
 /* Runs on every UI poll; does nothing until a shortcut was used. */
 static void ui_speed_poll(CPU *cpu)
 {
@@ -2291,6 +2364,7 @@ static void ui_speed_poll(CPU *cpu)
     if (guest_command_busy()) guest_command_expire(host_ms());
     save_ui_poll(host_ms());
     host_hub_poll(host_ms());
+    ui_guide_poll(cpu);
     if (host_osd_text()[0]) host_osd_poll(host_ms());
 }
 
@@ -3127,6 +3201,16 @@ static void ui_mute_minimized_update(void)
     ui_mute_sources_changed(before);
 }
 
+static int g_pause_unfocused, g_pause_minimized;    /* settings of the same names */
+
+/* The window or a setting changed.  Like the overlay's, each pause is taken back
+ * only by its own reason (host/guest_speed.h). */
+static void ui_window_pause_update(void)
+{
+    guest_speed_pause(GUEST_PAUSE_FOCUS, !g_window.focused && g_pause_unfocused);
+    guest_speed_pause(GUEST_PAUSE_MINIMIZE, g_window.minimized && g_pause_minimized);
+}
+
 /* The one place that reacts to a new window state.  Backends may repeat a state;
  * everything below the first check runs once per real change. */
 static void ui_window_changed(int focused, int minimized)
@@ -3135,6 +3219,7 @@ static void ui_window_changed(int focused, int minimized)
     if (!focus && minimized == g_window.minimized) return;
     g_window.focused = focused;
     g_window.minimized = minimized;
+    ui_window_pause_update();
     ui_mute_minimized_update();
     if (focus && g_cpu) {
         unsigned before = audio_mute_sources();
@@ -4199,7 +4284,7 @@ void platform_ui_init(void)
         SDL_Quit();
         return;
     }
-    g_sdl_win_ms = SDL_GetTicks();
+    g_sdl_win_ms = host_elapsed_ms();
     sdl_set_window_icon();
     g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
@@ -4663,6 +4748,9 @@ static void ui_script_native_key(const char *name, int down)
     ev.state = down ? SDL_PRESSED : SDL_RELEASED;
     ev.keysym.sym = sym;
     ev.keysym.scancode = SDL_GetScancodeFromKey(sym);
+    /* Without a window SDL2 has no keymap yet; sdl2-compat always has one. */
+    if (ev.keysym.scancode == SDL_SCANCODE_UNKNOWN)
+        ev.keysym.scancode = SDL_GetScancodeFromName(SDL_GetKeyName(sym));
     ev.keysym.mod = mods;
     ev.repeat = down && held[ev.keysym.scancode];
     held[ev.keysym.scancode] = down ? 1 : 0;
@@ -4748,7 +4836,7 @@ static void sdl_check_start_focus(void)
 {
 #ifndef __WIIU__    /* always in front; SDL may not report focus there */
     static int done;
-    if (done || SDL_GetTicks() - g_sdl_win_ms < SDL_START_FOCUS_MS) return;
+    if (done || host_elapsed_ms() - g_sdl_win_ms < SDL_START_FOCUS_MS) return;
     done = 1;
     ui_focus_changed(!g_ui_script_unfocused &&
                      (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_INPUT_FOCUS) != 0);
@@ -6545,6 +6633,22 @@ int host_apply_pause_while_open(const HostSettingValue *v, char *err, size_t err
     return 0;
 }
 
+int host_apply_pause_unfocused(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_pause_unfocused = v->i;
+    ui_window_pause_update();
+    return 0;
+}
+
+int host_apply_pause_minimized(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_pause_minimized = v->i;
+    ui_window_pause_update();
+    return 0;
+}
+
 int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -6563,6 +6667,21 @@ int host_apply_event_toast(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
     g_event_toast = v->i;
+    return 0;
+}
+
+int host_apply_checklist(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    ui_checklist_set(v->i);
+    return 0;
+}
+
+int host_apply_guide_seen(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    guide_seen_load(v->text);
+    guide_panel_refresh();
     return 0;
 }
 
@@ -7034,6 +7153,27 @@ static int default_save_dir(const char *game_dir, char out[1024])
     return -1;
 }
 
+/* Where everything except the planets goes when a Save folder is set: "data" beside
+ * the settings file, because the current folder can differ from start to start and
+ * the Save folder can be synced.  If that is not possible, the current folder, and
+ * at last the Save folder itself. */
+static void own_data_dir(const char *game_dir, const char *saves, int create,
+                         char out[1024])
+{
+    if (g_error_prefs[0]) {
+        prefs_folder(out);
+        size_t n = strlen(out);
+        if (snprintf(out + n, 1024 - n, "%sdata",
+                     out[n - 1] == '/' || out[n - 1] == '\\' ? "" : "/") <
+                (int)(1024 - n) &&
+            !host_dir_in_game(out, game_dir) && (!create || host_dir_writable(out)))
+            return;
+    }
+    if (host_getcwd_buf(out, 1024) == 0 && !host_dir_in_game(out, game_dir) &&
+        (!create || host_dir_writable(out))) return;
+    snprintf(out, 1024, "%s", saves);
+}
+
 /* Why saves cannot go to dir, or NULL.  A missing folder is not made again: on a
  * drive that is not mounted, planets would then go somewhere else unnoticed. */
 static const char *save_dir_problem(const char *dir, const char *game_dir)
@@ -7333,7 +7473,7 @@ static int setup_check(void *user, const char *game, PageSetupFile *files, char 
                        size_t msgsz)
 {
     static const char *const names[] = { LOVELOCK_GAME_FILES };
-    const Setup *s = (const Setup *)user;
+    Setup *s = (Setup *)user;
     char dir[1024], found[1200], exe[1200];
     int missing = 0;
     if (setup_folder(game, dir, msg, msgsz) != 0) return 0;
@@ -7370,7 +7510,8 @@ static int setup_check(void *user, const char *game, PageSetupFile *files, char 
         for (int i = 0; i < PAGE_SETUP_FILES; i++)
             if (host_str_eq_ci(base, names[i])) files[i] = PAGE_SETUP_DAMAGED;
     }
-    if (!ok)
+    if (ok) snprintf(s->game, sizeof s->game, "%s", dir);
+    else
         snprintf(msg, msgsz, "%s", host_error_primary() ? host_error_primary()->cause :
                  SETUP_T("check_failed", "The files could not be checked."));
     host_error_clear();
@@ -7392,10 +7533,26 @@ static void setup_suggest_data(void *user, const char *game, char *out, size_t o
     host_error_to_utf8(folder, out, outsz);
 }
 
-static int setup_import(const char *saves, const char *data, int copy, SaveImport *r,
-                        char *msg, size_t msgsz)
+/* Copy the quick-saves of the data folder FROM_DIR to the data folder TO_DIR, or
+ * only count them.  Returns 0 if there are none.  UTF-8. */
+static int import_quick(const char *from_dir, const char *to_dir, int copy, SaveImport *q)
 {
     char from[HOST_PATH_MAX], to[HOST_PATH_MAX], native[HOST_PATH_MAX];
+    if (snprintf(from, sizeof from, "%s/work/quick", from_dir) >= (int)sizeof from ||
+        snprintf(to, sizeof to, "%s/work/quick", to_dir) >= (int)sizeof to ||
+        host_path_kind(from) != HOST_PATH_DIR || save_import(from, to, 0, q) != 0)
+        return 0;
+    if (copy && q->good) {
+        if (host_path_to_native(to, native, sizeof native)) (void)host_mkdir_p(native);
+        (void)save_import(from, to, 1, q);
+    }
+    return 1;
+}
+
+static int setup_import(const Setup *s, const char *saves, const char *data, int copy,
+                        SaveImport *r, char *msg, size_t msgsz)
+{
+    char own[1024], to[HOST_PATH_MAX], native[1024];
     SaveImport q;
     if (save_import(saves, data, copy, r) != 0) {
         snprintf(msg, msgsz, "%s",
@@ -7403,14 +7560,12 @@ static int setup_import(const char *saves, const char *data, int copy, SaveImpor
         return -1;
     }
     /* A folder Lovelock was used in also has quick-saves; they stay quick-saves. */
-    if (snprintf(from, sizeof from, "%s/work/quick", saves) >= (int)sizeof from ||
-        snprintf(to, sizeof to, "%s/work/quick", data) >= (int)sizeof to ||
-        host_path_kind(from) != HOST_PATH_DIR || save_import(from, to, 0, &q) != 0)
-        return 0;
-    if (copy && q.good) {
-        if (host_path_to_native(to, native, sizeof native)) (void)host_mkdir_p(native);
-        (void)save_import(from, to, 1, &q);
+    snprintf(to, sizeof to, "%s", data);
+    if (!s->data_fixed && host_path_to_native(data, native, sizeof native)) {
+        own_data_dir(s->game, native, copy, own);
+        host_error_to_utf8(own, to, sizeof to);
     }
+    if (!import_quick(saves, to, copy, &q)) return 0;
     r->good += q.good;
     r->exists += q.exists;
     r->damaged += q.damaged;
@@ -7456,6 +7611,7 @@ static void setup_only_saves(PageSetup *page, Setup *s, const char *game_dir)
     char found[2 * PAGE_SETUP_PATH] = "", first[HOST_PATH_MAX] = "";
     char text[PAGE_SETUP_PATH + 512], note[2 * PAGE_SETUP_PATH + 256] = "";
     s->only_saves = 1;
+    snprintf(s->game, sizeof s->game, "%s", game_dir);
     /* A settings file in the game folder is not written either. */
     s->session = check_prefs_outside(game_dir, why, sizeof why) != 0;
     host_error_to_utf8(game_dir, game, sizeof game);
@@ -7483,7 +7639,7 @@ static int setup_scan_saves(void *user, const char *saves, const char *data, cha
 {
     Setup *s = (Setup *)user;
     SaveImport r;
-    if (setup_import(saves, data, 0, &r, msg, msgsz) != 0) return 0;
+    if (setup_import(s, saves, data, 0, &r, msg, msgsz) != 0) return 0;
     snprintf(s->known, sizeof s->known, "%s", r.failed_names);
     s->known_n = r.failed;
     int n = snprintf(msg, msgsz, SETUP_T("saves_found", "Saves to copy: %d, from %s."),
@@ -7545,7 +7701,7 @@ static int setup_finish(void *user, const char *game, const char *data,
     }
     if (*saves) {
         SaveImport r;
-        if (setup_import(saves, data, 1, &r, msg, msgsz) != 0) return 0;
+        if (setup_import(s, saves, data, 1, &r, msg, msgsz) != 0) return 0;
         fprintf(stderr, "[SETUP] copied %d saves\n", r.good);
         s->copied += r.good;
         /* Say it once; what the page announced before is left out silently. */
@@ -7883,9 +8039,12 @@ int main(int argc, char **argv)
         char found[1200], exe_abs[1024];
         game_dir = host_builtin_game_dir();
 #ifndef __WIIU__
+        /* The current folder counts only if the game is there. */
+        if (game_dir && !(exe && host_path_kind(exe) == HOST_PATH_FILE) &&
+            host_find_file_ci(game_dir, "SIMEARTH.EXE", found, sizeof found) != 0)
+            game_dir = NULL;
         /* First start: nothing says where the game is. */
-        if (!game_dir || (!exe && host_find_file_ci(game_dir, "SIMEARTH.EXE", found,
-                                                    sizeof found) != 0)) {
+        if (!game_dir) {
             if (val[HOST_UI_SET_EXE].source != HOST_UI_SRC_CLI ||
                 host_make_abs(exe, exe_abs, sizeof exe_abs) != 0) exe = NULL;
             int rc = setup_run(exe ? exe_abs : NULL, data_dir_set ? data_dir : NULL, NULL);
@@ -7940,21 +8099,23 @@ int main(int argc, char **argv)
         }
     }
 #endif
-    /* A save folder from the prefs file moves saves, logs and work/, but does not
-     * change which prefs file is used. */
+    /* A save folder from the prefs file moves the planets only.  The rest must stay on
+     * this computer, because that folder can be synced (docs/CLOUD_SAVES.md). */
     static char save_notice[2 * HOST_PATH_MAX + 300];
+    const char *planet_dir = NULL;      /* NULL: with everything else */
+    static char saves_utf8[HOST_PATH_MAX], data_utf8[HOST_PATH_MAX];
     if (!data_dir_set && val[HOST_UI_SET_SAVE_DIR].source == HOST_UI_SRC_PREFS) {
         data_source = HOST_UI_SRC_PREFS;
         if (host_make_abs(val[HOST_UI_SET_SAVE_DIR].text, g_save_dir,
                           sizeof g_save_dir) != 0)
             snprintf(g_save_dir, sizeof g_save_dir, "%s", val[HOST_UI_SET_SAVE_DIR].text);
         snprintf(g_save_game, sizeof g_save_game, "%s", game_dir_abs);
-        snprintf(data_dir, sizeof data_dir, "%s", g_save_dir);
         const char *why = save_dir_problem(g_save_dir, game_dir_abs);
         char saved[HOST_PATH_MAX];
         host_error_to_utf8(g_save_dir, saved, sizeof saved);
-        if (why && hs->safe_mode && default_save_dir(game_dir_abs, data_dir) == 0 &&
-            host_dir_writable(data_dir)) {
+        if (!why || hs->safe_mode)
+            own_data_dir(game_dir_abs, why ? "" : g_save_dir, 1, data_dir);
+        if (why && data_dir[0]) {
             /* F9 then shows this folder, marked as for this session. */
             data_source = HOST_UI_SRC_DEFAULT;
             char used[HOST_PATH_MAX];
@@ -7970,8 +8131,30 @@ int main(int argc, char **argv)
         }
         if (data_dir_prepare(data_dir) != 0) return startup_error(2);
         data_dir_set = 1;
+        if (!why) {
+            if (!save_dir_set_player(saved)) return startup_error(2);
+            planet_dir = g_save_dir;
+            snprintf(saves_utf8, sizeof saves_utf8, "%s", saved);
+            host_error_to_utf8(data_dir, data_utf8, sizeof data_utf8);
+            /* The slots must not seem empty after this setting is first used: 0.7.0
+             * kept them in the Save folder, and without one they are in the current
+             * folder.  Bring them along once. */
+            char quick[HOST_PATH_MAX];
+            if (snprintf(quick, sizeof quick, "%s/work/quick", data_utf8) <
+                    (int)sizeof quick && host_path_kind(quick) == HOST_PATH_ABSENT) {
+                const char *from[2] = { saved, host_dir_in_game(".", game_dir_abs) ?
+                                               NULL : "." };
+                for (int i = 0; i < 2; i++) {
+                    SaveImport q;
+                    if (from[i] && import_quick(from[i], data_utf8, 1, &q) && q.good)
+                        fprintf(stderr, "copied %d quick-saves from '%s' to '%s'\n",
+                                q.good, from[i], data_utf8);
+                }
+            }
+        }
     }
-    hs->value[HOST_UI_SET_SAVE_DIR] = (HostSettingValue){ 0, data_dir, data_source };
+    hs->value[HOST_UI_SET_SAVE_DIR] =
+        (HostSettingValue){ 0, planet_dir ? planet_dir : data_dir, data_source };
 
     int sound = val[HOST_UI_SET_SOUND].i;
     sim_set_config_sound_policy(sound < HOST_SOUND_FORCE ? sound : HOST_SOUND_FORCE,
@@ -8030,6 +8213,8 @@ int main(int argc, char **argv)
                   scale_name, g_host_fullscreen_start,
                   ev ? ev : "unset", em ? em : "unset",
                   eb ? eb : "unset");
+        if (planet_dir)
+            trace_log("[HOST] save_dir=%s data_dir=%s\n", saves_utf8, data_utf8);
         if (hs->safe_mode)
             trace_log("[HOST] safe_mode=1 prefs_problems=%d\n",
                       hs->prefs_problems);
@@ -8051,9 +8236,9 @@ int main(int argc, char **argv)
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }
-    host_log_line("Lovelock %s starting: game_dir=%s data_dir=%s\n",
+    host_log_line("Lovelock %s starting: game_dir=%s data_dir=%s save_dir=%s\n",
                   SIMEARTH_VERSION, game_dir,
-                  data_dir_set ? data_dir : "-");
+                  data_dir_set ? data_dir : "-", planet_dir ? planet_dir : "-");
     if (hs->safe_mode)
         host_log_line("Lovelock %s safe mode: %d problems in prefs=%s\n",
                       SIMEARTH_VERSION, hs->prefs_problems,
@@ -8144,7 +8329,7 @@ int main(int argc, char **argv)
                  "scale=%s fullscreen=%d sound=%s enhance=%s\n"
                  "volume=%s mute=%s save_backups=%s\n"
                  "game_dir=%s\n"
-                 "prefs=%s data_dir=%s\n"
+                 "prefs=%s data_dir=%s%s%s\n"
                  "keymap=%s%s",
                  scale_name, g_host_fullscreen_start, sound_name,
                  enhance[0] ? enhance : "(none)",
@@ -8152,6 +8337,7 @@ int main(int argc, char **argv)
                  game_dir,
                  prefs_path[0] ? prefs_path : "(none)",
                  data_dir_set ? data_dir : "(cwd)",
+                 planet_dir ? " save_dir=" : "", planet_dir ? planet_dir : "",
                  keymap_path ? keymap_path : "(none)",
                  hs->safe_mode ? "\nsafe_mode=1" : "");
     }
@@ -8190,6 +8376,8 @@ int main(int argc, char **argv)
     }
     g_mute_minimized = val[HOST_UI_SET_MUTE_MINIMIZED].i;
     g_pause_while_open = val[HOST_UI_SET_PAUSE_WHILE_OPEN].i;
+    g_pause_unfocused = val[HOST_UI_SET_PAUSE_UNFOCUSED].i;
+    g_pause_minimized = val[HOST_UI_SET_PAUSE_MINIMIZED].i;
     host_window_place_init();
     if (getenv("SIMEARTH_DISPLAY_FAULT"))       /* tests only */
         host_error_print_native(HOST_ERR_DISPLAY, g_error_prefs,
@@ -8263,6 +8451,7 @@ int main(int argc, char **argv)
         ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
         event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
+        ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);

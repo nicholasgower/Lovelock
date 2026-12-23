@@ -192,6 +192,13 @@ windowed start in the game folder first
 there.  Only runs that cannot ask (headless, timed or scripted) may still use plain
 names and the default backup folder there, because they must not wait.
 
+**Which folder.**  A planet that the game names itself, in its own file window, goes to
+the Save folder (`save_dir`), or to the current folder without one.
+`cwd_write_candidates()` gives a planet exactly one place then: if the folder is gone,
+the DOS call fails and the running planet stays.  Other names, such as snapshots, stay
+in the current folder, which is the data folder.  The file window lists the same Save
+folder (`INT 21h 4Eh`, only used there).
+
 **Path text.**  Host paths are UTF-8 and go through `src/recomp/host/host_path.c`,
 which calls the wide Windows API.  Names outside the system code page and full
 paths over 260 characters work for saves, loads chosen in the host dialog, and
