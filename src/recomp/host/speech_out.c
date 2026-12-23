@@ -44,9 +44,10 @@ void speech_out_set(int on, int rate)
     SpeechOut out = log;
     if (on && speech_out_allowed()) {
         const SpeechEngine *e = speech_engine_system();
-        if (g.worker && speech_worker_failed(g.worker, NULL, 0)) {
+        /* Turning it on tries again; a new speed alone does not. */
+        if (!g.on && g.worker && speech_worker_failed(g.worker, NULL, 0)) {
             speech_worker_stop(g.worker, 0);
-            g.worker = NULL;            /* try again */
+            g.worker = NULL;
         }
         if (!g.worker && e) g.worker = speech_worker_start(e);
         if (g.worker) out = speech_worker_out(g.worker);

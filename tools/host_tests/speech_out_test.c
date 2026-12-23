@@ -222,11 +222,18 @@ static void test_gate(void)
     host_osd_hide();
     speech_out_poll(&p, 9000);
     CHECK(!host_osd_text()[0]);
+    /* Another speed does not start a voice that nothing is connected to. */
     e_fail_open = 0;
+    int opened = e_opened;
+    speech_out_set(1, 7);
+    speech_out_poll(&p, 9500);
+    nap(60);
+    CHECK(e_opened == opened && e_says == 0 && !host_osd_text()[0]);
     speech_out_set(0, 0);
-    speech_out_set(1, 0);
+    speech_out_set(1, 7);
     speech_out_poll(&p, 10000);
     WAIT_FOR(e_says == 1);
+    CHECK(e_rate == 7);
     speech_out_end();
 }
 
