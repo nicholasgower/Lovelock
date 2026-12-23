@@ -58,10 +58,14 @@ static const HostReferenceEntry g_entries[] = {
       "Start Lovelock with the option --safe-mode.  It then ignores your saved "
       "settings and shortcuts and uses the defaults, so a bad setting cannot "
       "stop it.\n\n"
+      "It still uses the game folder and game program you set.  If one is "
+      "wrong, add --game-dir and the right folder, or --exe and the right file. "
+      " That works for this start only.  To fix it for good, correct the line "
+      "game_dir or exe in Lovelock's settings file, host.ini.\n\n"
       "Press F9, choose Reset all settings and then Save reset.  After that, "
       "Restart game starts Lovelock normally.  Nothing is reset unless you "
       "choose Save reset, and your planets are never touched.",
-      "safe mode recovery repair broken crash reset problem", NULL,
+      "safe mode recovery repair broken crash reset problem folder", NULL,
       "docs/QOL.md, Safe mode and recovery (shortcuts have their defaults "
       "there, so F9 is always right)" },
     { "game_files", HOST_REF_LOVELOCK, "Your SimEarth files",
