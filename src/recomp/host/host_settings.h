@@ -24,6 +24,9 @@ extern "C" {
 typedef enum HostUiSettingId {
     HOST_UI_SET_SCALE = 0,
     HOST_UI_SET_FULLSCREEN,
+    HOST_UI_SET_DISPLAY_FILTER,
+    HOST_UI_SET_DISPLAY_ASPECT,
+    HOST_UI_SET_DISPLAY_SCALING,
     HOST_UI_SET_VOLUME,
     HOST_UI_SET_MUTE,
     HOST_UI_SET_SAVE_BACKUPS,
@@ -151,6 +154,9 @@ struct HostSetting {
 #define HOST_SETTING_APPLY_LIST(X) \
     X(host_apply_scale) \
     X(host_apply_fullscreen) \
+    X(host_apply_display_filter) \
+    X(host_apply_display_aspect) \
+    X(host_apply_display_scaling) \
     X(host_apply_volume) \
     X(host_apply_mute) \
     X(host_apply_gain_speaker) \

@@ -154,14 +154,18 @@ link here from other documents.
   EGA limits.  Headless default remains 640x350; covered by the `virtual_*`
   playtests and both C selftests.  Real interactive resize/fullscreen has not
   been tested (`docs/QOL.md`).
-- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 62/62
+- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  11,356 game-free C checks + 35 headless boot cases (38 on SDL2) for the tabbed F9 settings
+  39,739 game-free C checks + 47 headless boot cases (53 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 420 recorded option cases.
+  `tools/settings_golden_test.py` matches 462 recorded option cases.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
   whatever the prefs file holds, and F9 can reset it.  `tools/safe_mode_test.py`
   passes 27 headless cases on both builds.
+- **Display settings (`docs/VIDEO.md` section 6):** filter (nearest, sharp, CRT),
+  aspect (square, 4:3, stretch) and scaling work windowed and fullscreen on both
+  builds, with tests of placement, pixels and clicks.  No one has looked at them in
+  a real window yet, and there is no screen curvature (#46).
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 9 cases on both
@@ -251,7 +255,7 @@ link here from other documents.
   `run_runtime_selftest.py` (1,239 on Windows, 1,246 on Linux/macOS, game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
-  (60 headless + 58 with `--window` on both builds, including real-window
+  (67 headless + 58 with `--window` on both builds, including real-window
   keymap/remap, mute-focus and guest-trace), `conformance.py` (5 headless
   dosbox-automation 0.85.1 scenarios, issues none, scanline-aligned static
   chrome 99.85-99.95% / raw exact 97.59-98.33% vs 98% gate),

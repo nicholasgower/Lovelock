@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Display filters and aspect ratio (`docs/QOL.md`, #42):** the Display tab has
+  three new settings.  Filter offers exact pixels, a sharp filter for uneven
+  window sizes, and a CRT look with scanlines.  Aspect offers square pixels, 4:3
+  as on a monitor of the time, or stretch.  Scaling offers whole-number sizes or
+  the largest fit.  They apply at once, and clicks still land where you point.
+  The defaults look exactly as before, and saves and screenshots do not change.
 - **PC speaker tone (`docs/AUDIO.md`, #67):** the Audio tab can soften the PC
   speaker's harsh buzz with a gentle filter or a low-pass filter with its own
   cutoff, and play a tone to preview it.  This only affects PC speaker mode
