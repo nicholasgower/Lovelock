@@ -212,6 +212,7 @@ add status history or counts here; put details in the topic doc.
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
 | Saved planets page, listing and removing saves | `docs/SAVE_MANAGER.md` |
 | Autosaves, listing and cleaning up autosaves and backups | `docs/AUTOSAVE.md` |
+| Opening planets from outside, recent planets | `docs/OPEN_FILES.md` |
 | CPU use, benchmarks, hot code | `docs/PERFORMANCE.md` |
 | Crashes, dispatch misses, stack problems | `docs/DEBUGGING.md`, `docs/CRASH.md` |
 | Lift driver, overlays, binary layout | `docs/LIFT.md`, `docs/ANATOMY.md` |

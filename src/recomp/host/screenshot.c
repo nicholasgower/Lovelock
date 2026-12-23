@@ -214,7 +214,7 @@ static int desktop_reveal(void *user, const char *path, char *err, size_t err_sz
     wchar_t wide[HOST_PATH_MAX + 16];
     if (snprintf(args, sizeof args, "/select,\"%s\"", path) >= (int)sizeof args ||
         !host_text_wide(args, wide, HOST_PATH_MAX + 16)) {
-        snprintf(err, err_sz, "screenshot path is too long");
+        snprintf(err, err_sz, "the path is too long");
         return -1;
     }
     HINSTANCE rc = ShellExecuteW((HWND)user, L"open", L"explorer.exe", wide,
