@@ -23,9 +23,12 @@
 #include "recomp/host/screenshot.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/window_place.h"
+#include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/game_files.h"
@@ -67,6 +70,7 @@
 #include <SDL.h>
 #include <SDL_syswm.h>
 #include "recomp/host/app_icon.h"
+#include "recomp/platform/sdl_video_start.h"
 #endif
 #ifdef __WIIU__
 #include <whb/sdcard.h>
@@ -109,7 +113,7 @@ static void ensure_work_dir(void)
  * file in the game directory, and keep the default (no options/prefs) path
  * identical to the authentic 2x/1x windowed behavior. */
 #ifndef SIMEARTH_VERSION
-#define SIMEARTH_VERSION "0.6.0"
+#define SIMEARTH_VERSION "0.6.1"
 #endif
 
 /* Same order as the choices of the scale setting (host_settings.c). */
@@ -679,6 +683,16 @@ static int g_ui_active;
 static uint8_t g_ui_rgb[UI_FB_MAX_PIXELS * 3];
 static int g_ui_native_w = 640, g_ui_native_h = 350;
 static int g_ui_virtual_w = 640, g_ui_virtual_h = 350;
+static HostPresentConfig g_present_cfg;     /* zero = original presentation */
+static HostPresent g_present;
+
+/* The current frame in a cw x ch client area, for drawing and for the mouse. */
+static HostPresentView ui_present_view(int cw, int ch, int fullscreen)
+{
+    HostPresentView v = { cw, ch, g_ui_w, g_ui_h, 0, 0, fullscreen };
+    video_get_native_size(&v.native_w, &v.native_h);
+    return v;
+}
 
 /* The interactive window opens at the active video mode's DOS-scale size
  * (default auto is the historic 2x integer scale when it fits the desktop work
@@ -697,6 +711,7 @@ static SDL_Cursor *g_sdl_arrow_cursor;
 static int g_sdl_tex_w, g_sdl_tex_h;
 static uint32_t g_sdl_argb[UI_FB_MAX_PIXELS];
 static int g_sdl_fullscreen;
+static int g_sdl_prev_maximized;     /* before fullscreen */
 static int g_sdl_alt_down;
 static int g_sdl_alt_pending, g_sdl_alt_forwarded;
 static uint32_t g_sdl_alt_id;
@@ -1211,6 +1226,7 @@ static int ui_query_display_refresh_hz(void)
 static int g_ui_refresh_hz;
 static unsigned long long g_ui_refresh_checked_us;
 static unsigned long long g_ui_next_present_us;
+static unsigned long long g_ui_rest_until_us;   /* 0 without a filter */
 
 static int ui_display_refresh_hz(void)
 {
@@ -1236,6 +1252,7 @@ static int ui_present_due(void)
 {
     if (runtime_present_held()) return 0;
     unsigned long long now = host_us();
+    if (now < g_ui_rest_until_us) return 0;
     unsigned long long period = 1000000ULL / (unsigned long long)ui_display_refresh_hz();
     if (period < 1000ULL) period = 1000ULL;
     if (g_ui_next_present_us == 0 ||
@@ -1325,10 +1342,45 @@ static int ui_scale_for_mode(int vw, int vh)
     }
 }
 
+/* 4:3 with automatic scale may use sizes between 1x and 2x. */
+static int ui_auto_4_3(void)
+{
+    return g_present_cfg.aspect == HOST_ASPECT_4_3 &&
+           g_host_scale_mode == HOST_SCALE_AUTO;
+}
+
+/* The largest client area of a normal window, or 0x0 if unknown. */
+static void ui_client_work_area(int *aw, int *ah)
+{
+    if (!ui_get_work_area(aw, ah)) {
+#ifdef SIMEARTH_USE_SDL2
+        SDL_Rect b;                 /* the window does not exist yet */
+        if (SDL_GetDisplayUsableBounds(0, &b) == 0) {
+            *aw = b.w;
+            *ah = b.h;
+        }
+#endif
+    }
+#ifdef _WIN32
+    RECT frame = { 0, 0, 0, 0 };
+    if (*aw > 0 && AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE)) {
+        *aw -= frame.right - frame.left;
+        *ah -= frame.bottom - frame.top;
+    }
+#endif
+}
+
 static void ui_target_client_size(int vw, int vh, int *cw, int *ch)
 {
     if (vw <= 0) vw = 640;
     if (vh <= 0) vh = 350;
+    if (ui_auto_4_3()) {
+        int aw = 0, ah = 0;
+        ui_client_work_area(&aw, &ah);
+        host_present_auto_4_3(vw, vh, aw, ah, cw, ch);
+        return;
+    }
+    vh = host_present_display_height(&g_present_cfg, vw, vh, vh);
     int scale = ui_scale_for_mode(vw, vh);
     *cw = vw * scale;
     *ch = vh * scale;
@@ -1344,11 +1396,14 @@ static void ui_apply_virtual_for_client(int cw, int ch, int apply_running)
     video_get_native_size(&nw, &nh);
     g_ui_native_w = nw;
     g_ui_native_h = nh;
-    int base = ui_scale_for_mode(nw, nh);
+    int base = ui_auto_4_3() ? 2 : ui_scale_for_mode(
+        nw, host_present_display_height(&g_present_cfg, nw, nh, nh));
     int vw = nw, vh = nh, phys = base > 2 ? 2 : base;
     if (base < 1) base = 1;
     if (phys < 1) phys = 1;
-    (void)ui_virtual_res_for_client(cw, ch, base, nw, nh, &vw, &vh, &phys);
+    (void)ui_virtual_res_for_client(
+        cw, host_present_canvas_height(&g_present_cfg, nw, nh, ch), base,
+        nw, nh, &vw, &vh, &phys);
     if (vw != g_ui_virtual_w || vh != g_ui_virtual_h) {
         g_ui_virtual_w = vw;
         g_ui_virtual_h = vh;
@@ -1398,6 +1453,16 @@ static int ui_current_client_size(int *cw, int *ch)
     }
 #endif
     return 0;
+}
+
+/* 4:3 pixels have another shape in another video mode, so the canvas has to be
+ * chosen again.  Square pixels keep the canvas the mode was set with. */
+static void ui_fullscreen_mode_changed(void)
+{
+    int cw, ch;
+    if (g_present_cfg.aspect == HOST_ASPECT_4_3 &&
+        ui_current_client_size(&cw, &ch))
+        ui_apply_virtual_for_client(cw, ch, 1);
 }
 
 static HostUi g_host_ui;
@@ -1519,6 +1584,14 @@ static unsigned long g_key_break_ms;
 static uint16_t g_key_break_ax;
 static uint16_t g_raw_ev[MAX_RAW_EV];
 static int g_raw_head, g_raw_tail;
+/* Time for the SIMEARTH_*_SCRIPT timelines: wall time, or the script clock when
+ * SIMEARTH_SCRIPT_HOLDS is set (host/script_clock.h). */
+static ScriptClock g_script;
+static unsigned long script_ms(void)
+{
+    return g_script.count ? g_script.ms : host_elapsed_ms();
+}
+
 static int g_mouse_x = 320, g_mouse_y = 175, g_mouse_b = 0;
 static int g_pointer_x = 320, g_pointer_y = 175;    /* last given to the guest */
 /* Scripted mouse timeline: SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..." */
@@ -1612,7 +1685,7 @@ static void wheel_script_poll(void)
 {
     parse_wheel_script();
     if (g_wheel_script_i >= g_wheel_script_n) return;
-    unsigned long now = host_elapsed_ms();
+    unsigned long now = script_ms();
     while (g_wheel_script_i < g_wheel_script_n &&
            now >= g_wheel_script_ev[g_wheel_script_i].ms) {
         const struct WheelScriptEv *e =
@@ -1987,7 +2060,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
-    UI_SCRIPT_CLIP
+    UI_SCRIPT_CLICK,
+    UI_SCRIPT_CLIP, UI_SCRIPT_STALL
 };
 struct UiScriptEv {
     unsigned long ms;
@@ -2003,6 +2077,7 @@ static int g_ui_script_i;
 static int g_ui_script_parsed;
 static void ui_client_snapshot(const char *name);
 static void ui_script_native_key(const char *name, int down);
+static void ui_script_native_click(int x, int y);
 
 static HostClipboardMemory g_script_clip;
 
@@ -2146,6 +2221,10 @@ static void ui_script_parse(void)
             size_t n = segn - 5;
             if (n >= sizeof e->name) n = sizeof e->name - 1;
             memcpy(e->name, seg + 5, n);
+        } else if (segn > 6 && strncmp(seg, "stall:", 6) == 0) {
+            struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+            memset(e, 0, sizeof *e);
+            e->ms = ms; e->kind = UI_SCRIPT_STALL; e->key = atoi(seg + 6);
         } else if (segn > 5 && strncmp(seg, "shot:", 5) == 0) {
             static const char *const acts[] = { "save", "copy", "reveal" };
             for (int a = 0; a < 3; a++) {
@@ -2157,18 +2236,22 @@ static void ui_script_parse(void)
                 e->key = UI_SHOT_SAVE + a;
             }
         } else if ((segn > 5 && strncmp(seg, "move:", 5) == 0) ||
+                   (segn > 6 && strncmp(seg, "click:", 6) == 0) ||
                    (segn > 6 && strncmp(seg, "wheel:", 6) == 0)) {
-            int wheel = seg[0] == 'w';
+            int wheel = seg[0] == 'w', click = seg[0] == 'c';
             char tmp[96];
             size_t n = segn < sizeof tmp ? segn : sizeof tmp - 1;
             memcpy(tmp, seg, n);
             tmp[n] = '\0';
             int x = 0, y = 0, d = 0;
             if (wheel ? sscanf(tmp, "wheel:%d:%d:%d", &x, &y, &d) != 3
-                      : sscanf(tmp, "move:%d:%d", &x, &y) != 2) continue;
+                      : sscanf(tmp, click ? "click:%d:%d" : "move:%d:%d",
+                               &x, &y) != 2) continue;
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
-            e->ms = ms; e->kind = wheel ? UI_SCRIPT_WHEEL : UI_SCRIPT_MOVE;
+            e->ms = ms;
+            e->kind = wheel ? UI_SCRIPT_WHEEL :
+                      click ? UI_SCRIPT_CLICK : UI_SCRIPT_MOVE;
             e->x = x; e->y = y; e->down = d;
         } else if (segn > 5 && strncmp(seg, "snap:", 5) == 0) {
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
@@ -2209,6 +2292,29 @@ static void ui_inspector_init(int mode)
     map_inspector_set_mode(&g_inspector, (MapInspectorMode)mode);
 }
 
+/* The game frame in the current window, or in the client area of a run without
+ * one. */
+#ifndef __WIIU__
+static HostPresentView ui_client_view(void)
+{
+    int w = g_ui_headless_w, h = g_ui_headless_h, full = g_ui_headless_full;
+#ifdef SIMEARTH_USE_SDL2
+    if (g_sdl_ren) {
+        SDL_GetRendererOutputSize(g_sdl_ren, &w, &h);
+        full = g_sdl_fullscreen;
+    }
+#elif defined(_WIN32)
+    if (g_ui_hwnd) {
+        ui_current_client_size(&w, &h);
+        full = g_win_fullscreen;
+    }
+#endif
+    HostPresentView v = ui_present_view(w, h, full);
+    video_get_size(&v.frame_w, &v.frame_h);
+    return v;
+}
+#endif
+
 static void ui_inspector_poll(CPU *cpu)
 {
     static unsigned long next_ms;
@@ -2220,6 +2326,12 @@ static void ui_inspector_poll(CPU *cpu)
     int w, h;
     video_get_palette16(palette);
     video_get_size(&w, &h);
+#ifndef __WIIU__                /* there the overlay covers just the game */
+    HostPresentView view = ui_client_view();
+    HostPresentRect at = { g_pointer_x, g_pointer_y, 1, 1 }, px;
+    if (host_present_unmap(&g_present_cfg, &view, &at, &px))
+        map_inspector_set_pointer(&g_inspector, px.x, px.y);
+#endif
     if (map_inspector_update(&g_inspector, cpu->mem, MEM_SIZE, g_pointer_x,
                              g_pointer_y, w, h, palette) && trace_enabled()) {
         char line[512];
@@ -2326,13 +2438,51 @@ static void error_page_poll(void)
     }
 }
 
+/* ---- script holds (host/script_clock.h) ---------------------------------- */
+static void evidence_exit(int code);
+static void snap_script_poll(CPU *cpu, unsigned long late);
+
+/* Every UI poll while holds are in use. */
+static void script_clock_poll(void)
+{
+    unsigned long now = host_elapsed_ms();
+    script_clock_advance(&g_script, now);
+    /* Normally taken by script_hold_poll, when nothing is half drawn. */
+    snap_script_poll(g_cpu, 200);
+    if (script_clock_expired(&g_script, now)) {
+        fprintf(stderr, "[SCRIPT] hold %s never came true (%lums)\n",
+                g_script.hold[g_script.next].name, now - g_script.since);
+        evidence_exit(4);
+    }
+}
+
+/* INT 16h: the guest is asking for input, so no window is half drawn. */
+static void script_hold_poll(CPU *cpu)
+{
+    snap_script_poll(cpu, 0);
+    static int front = -2;
+    ScriptView v;
+    unsigned long held;
+    script_view_read(&v, cpu->mem, MEM_SIZE);
+    v.sampled = g_dashboard.sampled;
+    /* sim_step on the call stack: this poll is in the middle of a step. */
+    for (int i = 0; v.state.paused && i < g_recomp_fn_depth && i < RECOMP_FN_STACK_MAX; i++)
+        if (g_recomp_fn_stack[i] && !strcmp(g_recomp_fn_stack[i], "fn_0D93F"))
+            v.stepping = 1;
+    if (v.front_window != front && trace_enabled())
+        trace_log("[SCRIPT] window %d in front at %lu+%lu ms\n", v.front_window,
+                  g_script.ms, g_script.lag);
+    front = v.front_window;
+    const ScriptHold *h = script_clock_test(&g_script, &v, host_elapsed_ms(), &held);
+    if (h) fprintf(stderr, "[SCRIPT] hold %s %lums\n", h->name, held);
+}
+
 static int host_ui_script_poll(void)
 {
-    const char *spec = getenv("SIMEARTH_UI_SCRIPT");
-    if (!spec || !*spec) return 0;
+    if (g_script.count) script_clock_poll();
     ui_script_parse();
     if (g_ui_script_i >= g_ui_script_n) return 0;
-    unsigned long now = host_elapsed_ms();
+    unsigned long now = script_ms();
     while (g_ui_script_i < g_ui_script_n &&
            now >= g_ui_script[g_ui_script_i].ms) {
         const struct UiScriptEv *e = &g_ui_script[g_ui_script_i++];
@@ -2352,6 +2502,8 @@ static int host_ui_script_poll(void)
             ui_client_snapshot(e->name);
         else if (e->kind == UI_SCRIPT_NATIVE)
             ui_script_native_key(e->name, e->down);
+        else if (e->kind == UI_SCRIPT_CLICK)
+            ui_script_native_click(e->x, e->y);
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
         if (ui_check_host_restart()) return 1;
@@ -2403,31 +2555,18 @@ static void ui_write_ppm(const char *name, const uint32_t *px, int w, int h)
 /* Software stand-in for the window compositor when there is no window. */
 static void ui_soft_snapshot(const char *name)
 {
-    int cw = g_ui_headless_w, ch = g_ui_headless_h, gw = 0, gh = 0;
+    int cw = g_ui_headless_w, ch = g_ui_headless_h;
     if (!g_cpu || !g_cpu->mem) return;
-    video_get_size(&gw, &gh);
-    if (gw <= 0 || gh <= 0 || gw > UI_VIRTUAL_MAX_W || gh > UI_VIRTUAL_MAX_H)
-        return;
+    video_get_size(&g_ui_w, &g_ui_h);
+    if (g_ui_w <= 0 || g_ui_h <= 0 ||
+        g_ui_w > UI_VIRTUAL_MAX_W || g_ui_h > UI_VIRTUAL_MAX_H) return;
     size_t n = (size_t)cw * (size_t)ch;
     uint8_t *rgb = (uint8_t *)calloc(n, 3);
     uint32_t *px = (uint32_t *)malloc(n * sizeof *px);
     if (rgb && px) {
-        int dw = cw, dh = ch, dx = 0, dy = 0;
-        if (g_ui_headless_full) {
-            int k = cw / gw < ch / gh ? cw / gw : ch / gh;
-            if (k < 1) k = 1;
-            dw = gw * k; dh = gh * k;
-            dx = (cw - dw) / 2; dy = (ch - dh) / 2;
-        }
+        HostPresentView v = ui_present_view(cw, ch, g_ui_headless_full);
         video_render_rgb(g_cpu, g_ui_rgb);
-        for (int y = 0; y < ch; y++)
-            for (int x = 0; x < cw; x++) {
-                if (x < dx || y < dy || x >= dx + dw || y >= dy + dh) continue;
-                int sx = (int)((long long)(x - dx) * gw / dw);
-                int sy = (int)((long long)(y - dy) * gh / dh);
-                memcpy(rgb + ((size_t)y * cw + x) * 3,
-                       g_ui_rgb + ((size_t)sy * gw + sx) * 3, 3);
-            }
+        host_present_compose(&g_present, &g_present_cfg, &v, g_ui_rgb, rgb);
         if (ui_overlay_update(cw, ch))
             hw_surface_composite_rgb24(&g_ovl_surface, rgb);
         for (size_t i = 0; i < n; i++)
@@ -2542,7 +2681,7 @@ static void ui_virtual_script_poll(CPU *cpu)
 {
     parse_virtual_script();
     if (g_virtual_ev_n <= 0 || !cpu) return;
-    unsigned long now = host_elapsed_ms();
+    unsigned long now = script_ms();
     for (int i = 0; i < g_virtual_ev_n; i++) {
         if (!g_virtual_ev[i].done && now >= g_virtual_ev[i].ms) {
             g_virtual_ev[i].done = 1;
@@ -2640,13 +2779,15 @@ int platform_next_key_event(uint16_t *ax)
     }
     if (g_key_ev_n > 0) {
         if (g_key_ev_i >= g_key_ev_n) return 0;
+        now = script_ms();
         if (now < g_key_ev[g_key_ev_i].ms) return 0;
         uint16_t k = g_key_ev[g_key_ev_i].key;
         if (trace_enabled())
             trace_log("[INPUT] key %04X at %lu ms (script #%d)\n",
                       k, now, g_key_ev_i);
         g_key_ev_i++;
-        return emit_key_make(k, now, ax);
+        /* The break follows on wall time, so a hold never holds a key down. */
+        return emit_key_make(k, host_elapsed_ms(), ax);
     }
     if (g_key_i < g_key_n && now >= g_key_next_ms) {
         uint16_t k = g_keys[g_key_i++];
@@ -2694,7 +2835,7 @@ void platform_mouse(int *x, int *y, int *buttons)
     if (g_real_mouse_seen) scripted_mouse = 0;
 #endif
     if (g_mouse_ev_n > 0 && scripted_mouse) {
-        unsigned long now = host_elapsed_ms();
+        unsigned long now = script_ms();
         if (g_mouse_q_enabled < 0) {
             const char *qenv = getenv("SIMEARTH_MOUSE_QUEUE");
             g_mouse_q_enabled = (qenv && *qenv && strcmp(qenv, "0") != 0);
@@ -2949,63 +3090,21 @@ static uint8_t sdl_fallback_ascii(SDL_Keycode sym, SDL_Scancode sc, Uint16 mod)
     return 0;
 }
 
-/* Largest integer scale of vw x vh that fits in rw x rh, centered.  Used for
- * fullscreen crisp pixel presentation; returns 0 when sizes are invalid. */
-static int sdl_fullscreen_rect(int rw, int rh, int vw, int vh,
-                               int *dx, int *dy, int *dw, int *dh, int *scale)
-{
-    if (rw <= 0 || rh <= 0 || vw <= 0 || vh <= 0) return 0;
-    int s = rw / vw;
-    int sy = rh / vh;
-    if (sy < s) s = sy;
-    if (s < 1) s = 1;
-    if (s > 16) s = 16;
-    *dw = vw * s;
-    *dh = vh * s;
-    *dx = (rw - *dw) / 2;
-    *dy = (rh - *dh) / 2;
-    *scale = s;
-    return 1;
-}
-
-/* Map a client point to the active virtual guest/overlay pixel grid
- * (fullscreen uses the centered integer presentation rectangle; windowed
- * stretches the client across the virtual canvas). */
+/* Map a window point to the active virtual guest pixel grid, through the
+ * rectangle the frame is drawn in. */
 static int sdl_map_mouse(int mx, int my, int *gx_out, int *gy_out)
 {
-    if (g_sdl_fullscreen && g_sdl_ren && g_ui_w > 0 && g_ui_h > 0) {
-        int ww = 1280, wh = 700, rw = 0, rh = 0;
-        if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
-        SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
-        if (ww <= 0) ww = rw > 0 ? rw : 1280;
-        if (wh <= 0) wh = rh > 0 ? rh : 700;
-        if (rw <= 0) rw = ww;
-        if (rh <= 0) rh = wh;
-        int px = mx * rw / ww, py = my * rh / wh;
-        int dx, dy, dw, dh, s;
-        if (sdl_fullscreen_rect(rw, rh, g_ui_w, g_ui_h,
-                                &dx, &dy, &dw, &dh, &s)) {
-            int gx = dw > 0 ? ((px - dx) * g_ui_w) / dw : 0;
-            int gy = dh > 0 ? ((py - dy) * g_ui_h) / dh : 0;
-            if (gx < 0) gx = 0;
-            if (gx >= g_ui_w) gx = g_ui_w - 1;
-            if (gy < 0) gy = 0;
-            if (gy >= g_ui_h) gy = g_ui_h - 1;
-            *gx_out = gx;
-            *gy_out = gy;
-            return 1;
-        }
-    }
-    int ww = 1280, wh = 700;
+    int ww = 0, wh = 0, rw = 0, rh = 0;
     if (g_sdl_win) SDL_GetWindowSize(g_sdl_win, &ww, &wh);
-    if (ww <= 0) ww = 1280;
-    if (wh <= 0) wh = 700;
-    int gx = 0, gy = 0;
-    if (!ui_map_client_point(mx, my, ww, wh, g_ui_w, g_ui_h, &gx, &gy))
-        return 0;
-    *gx_out = gx;
-    *gy_out = gy;
-    return 1;
+    if (g_sdl_ren) SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
+    if (ww <= 0) ww = rw > 0 ? rw : g_ui_headless_w;
+    if (wh <= 0) wh = rh > 0 ? rh : g_ui_headless_h;
+    if (rw <= 0) rw = ww;
+    if (rh <= 0) rh = wh;
+    HostPresentView v = ui_present_view(rw, rh, g_sdl_win ? g_sdl_fullscreen
+                                                          : g_ui_headless_full);
+    return host_present_map(&g_present_cfg, &v, mx * rw / ww, my * rh / wh,
+                            gx_out, gy_out);
 }
 
 static void sdl_update_mouse(int mx, int my, int button, int down)
@@ -3099,11 +3198,14 @@ static void sdl_set_fullscreen(int on)
     on = on ? 1 : 0;
     if (g_sdl_fullscreen == on) return;
     g_sdl_fullscreen = on;
+    if (on) g_sdl_prev_maximized =
+        (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MAXIMIZED) != 0;
     SDL_SetWindowFullscreen(g_sdl_win,
         on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-    if (!on) {
+    if (!on && !g_sdl_prev_maximized) {
         int cw, ch;
         ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
+        window_place_normal_size(&cw, &ch);
         SDL_SetWindowSize(g_sdl_win, cw, ch);
     }
     SDL_PumpEvents();
@@ -3176,6 +3278,13 @@ static void sdl_set_window_icon(void)
 #endif
 }
 
+static void sdl_no_window(const char *what)
+{
+    host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+                     "error: cannot open the Lovelock window (%s): %s\n%s\n",
+                     what, SDL_GetError(), SDL_VIDEO_HELP);
+}
+
 void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
@@ -3195,13 +3304,13 @@ void platform_ui_init(void)
     SDL_JoystickEventState(SDL_ENABLE);
     SDL_GameControllerEventState(SDL_ENABLE);
 #else
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        host_error_print(HOST_ERR_DISPLAY, g_error_prefs, "[SDL] init failed: %s\n",
-                         SDL_GetError());
+    if (sdl_video_start() != 0) {
+        sdl_no_window("video");
         return;
     }
 #endif
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    int wx = SDL_WINDOWPOS_CENTERED, wy = SDL_WINDOWPOS_CENTERED;
 #ifdef __WIIU__
     int cw = WIIU_WINDOW_W, ch = WIIU_WINDOW_H;
     Uint32 win_flags = SDL_WINDOW_SHOWN;
@@ -3209,13 +3318,15 @@ void platform_ui_init(void)
     int cw, ch;
     ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
     Uint32 win_flags = SDL_WINDOW_RESIZABLE;
+    const WindowRestorePlan *plan = window_place_plan(cw, ch);
+    if (plan->placed) {
+        wx = plan->client.x; wy = plan->client.y;
+        cw = plan->client.w; ch = plan->client.h;
+    }
 #endif
-    g_sdl_win = SDL_CreateWindow("Lovelock",
-                                 SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                 cw, ch, win_flags);
+    g_sdl_win = SDL_CreateWindow("Lovelock", wx, wy, cw, ch, win_flags);
     if (!g_sdl_win) {
-        host_error_print(HOST_ERR_DISPLAY, g_error_prefs, "[SDL] window failed: %s\n",
-                         SDL_GetError());
+        sdl_no_window("window");
         SDL_Quit();
         return;
     }
@@ -3223,8 +3334,7 @@ void platform_ui_init(void)
     g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
     if (!g_sdl_ren) {
-        host_error_print(HOST_ERR_DISPLAY, g_error_prefs, "[SDL] renderer failed: %s\n",
-                         SDL_GetError());
+        sdl_no_window("renderer");
         SDL_DestroyWindow(g_sdl_win); g_sdl_win = NULL;
         SDL_Quit();
         return;
@@ -3247,7 +3357,16 @@ void platform_ui_init(void)
     SDL_StartTextInput();
     sdl_install_blank_cursor();
     g_ui_active = 1;
-    if (g_host_fullscreen_start) sdl_set_fullscreen(1);
+    /* An X11 window manager puts the frame, not the client area, at the place
+     * given to SDL_CreateWindow().  Once the window is shown SDL knows the
+     * frame's size and gets it right.  Elsewhere this changes nothing. */
+    if (plan->placed) {
+        SDL_PumpEvents();
+        SDL_SetWindowPosition(g_sdl_win, wx, wy);
+    }
+    window_place_sample(g_sdl_win, 0, g_ui_native_w, g_ui_native_h);
+    if (plan->maximized) SDL_MaximizeWindow(g_sdl_win);
+    if (plan->fullscreen) sdl_set_fullscreen(1);
     int ccw = 0, cch = 0;
     if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
     ui_apply_virtual_for_client(ccw, cch, 0);
@@ -3293,6 +3412,69 @@ static void sdl_draw_overlay(void)
 #endif
 }
 
+#ifndef __WIIU__
+static SDL_Texture *g_sdl_filter_tex;
+static int g_sdl_filter_w, g_sdl_filter_h;
+static int g_sdl_filter_failed;     /* no texture of that size: draw unfiltered */
+
+/* Draw the frame where the display settings put it.  A filtered image already
+ * has its final size; otherwise the renderer scales with nearest sampling. */
+static void sdl_draw_frame(void)
+{
+    int rw = 0, rh = 0;
+    HostPresentRect r;
+    HostPresentImage img;
+    SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
+    HostPresentView v = ui_present_view(rw, rh, g_sdl_fullscreen);
+    if (host_present_rect(&g_present_cfg, &v, &r) &&
+        (r.w != g_sdl_filter_w || r.h != g_sdl_filter_h))
+        g_sdl_filter_failed = 0;
+    int filtered = !g_sdl_filter_failed &&
+        host_present_filter(&g_present, &g_present_cfg, &v, g_ui_rgb, &img);
+    if (g_sdl_filter_tex && (!filtered || g_sdl_filter_w != img.rect.w ||
+                             g_sdl_filter_h != img.rect.h)) {
+        SDL_DestroyTexture(g_sdl_filter_tex);
+        g_sdl_filter_tex = NULL;
+    }
+    if (filtered && !g_sdl_filter_tex) {
+        g_sdl_filter_tex = SDL_CreateTexture(g_sdl_ren,
+            SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING,
+            img.rect.w, img.rect.h);
+        g_sdl_filter_w = img.rect.w;
+        g_sdl_filter_h = img.rect.h;
+        img.y0 = 0;
+        img.y1 = img.rect.h;
+        if (!g_sdl_filter_tex) {
+            g_sdl_filter_failed = 1;
+            fprintf(stderr, "[SDL] display filter off, no %dx%d texture: %s\n",
+                    img.rect.w, img.rect.h, SDL_GetError());
+        }
+    }
+    if (filtered && g_sdl_filter_tex) {
+        SDL_Rect dst = { img.rect.x, img.rect.y, img.rect.w, img.rect.h };
+        SDL_Rect rows = { 0, img.y0, img.rect.w, img.y1 - img.y0 };
+        if (rows.h > 0)
+            SDL_UpdateTexture(g_sdl_filter_tex, &rows,
+                              img.px + (size_t)img.y0 * img.rect.w,
+                              img.rect.w * 4);
+        SDL_RenderCopy(g_sdl_ren, g_sdl_filter_tex, NULL, &dst);
+        return;
+    }
+    size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
+    for (size_t i = 0; i < n; i++)
+        g_sdl_argb[i] = 0xFF000000u | ((uint32_t)g_ui_rgb[i * 3] << 16) |
+                        ((uint32_t)g_ui_rgb[i * 3 + 1] << 8) |
+                        g_ui_rgb[i * 3 + 2];
+    SDL_UpdateTexture(g_sdl_tex, NULL, g_sdl_argb, g_ui_w * 4);
+    if (host_present_rect(&g_present_cfg, &v, &r)) {
+        SDL_Rect dst = { r.x, r.y, r.w, r.h };
+        SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, &dst);
+    } else {
+        SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, NULL);
+    }
+}
+#endif
+
 static char g_sdl_snap[32];     /* pending SIMEARTH_UI_SCRIPT snapshot */
 
 static void ui_client_snapshot(const char *name)
@@ -3324,9 +3506,13 @@ static void sdl_present(CPU *cpu)
     if (nw != g_ui_native_w || nh != g_ui_native_h) {
         g_ui_native_w = nw;
         g_ui_native_h = nh;
-        if (g_sdl_win && !g_sdl_fullscreen) {
-            int cw, ch;
-            ui_target_client_size(nw, nh, &cw, &ch);
+        int cw, ch;
+        ui_target_client_size(nw, nh, &cw, &ch);
+        window_place_mode_size(nw, nh, &cw, &ch);
+        if (g_sdl_fullscreen) {
+            window_place_set_size(cw, ch, 0);
+            ui_fullscreen_mode_changed();
+        } else if (g_sdl_win) {
             SDL_SetWindowSize(g_sdl_win, cw, ch);
             ui_apply_virtual_for_client(cw, ch, 1);
         }
@@ -3352,6 +3538,8 @@ static void sdl_present(CPU *cpu)
     g_wiiu_pointer_y = (int)(g_wiiu_stick_fy + 0.5f);
     wiiu_draw_pointer(g_ui_rgb, g_ui_w, g_ui_h);
 #endif
+    SDL_RenderClear(g_sdl_ren);
+#ifdef __WIIU__
     size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
     for (size_t i = 0; i < n; i++) {
         uint32_t r = g_ui_rgb[i * 3 + 0];
@@ -3360,8 +3548,6 @@ static void sdl_present(CPU *cpu)
         g_sdl_argb[i] = 0xFF000000u | (r << 16) | (g << 8) | b;
     }
     SDL_UpdateTexture(g_sdl_tex, NULL, g_sdl_argb, g_ui_w * 4);
-    SDL_RenderClear(g_sdl_ren);
-#ifdef __WIIU__
     {
         /* Keep the guest aspect ratio on both the TV (16:9 720p/1080p) and
          * the GamePad (16:9 854x480) by pillarboxing/letterboxing inside the
@@ -3379,21 +3565,7 @@ static void sdl_present(CPU *cpu)
         SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, &dst);
     }
 #else
-    if (g_sdl_fullscreen) {
-        int rw = 0, rh = 0;
-        SDL_GetRendererOutputSize(g_sdl_ren, &rw, &rh);
-        int dx, dy, dw, dh, s;
-        if (sdl_fullscreen_rect(rw, rh, g_ui_w, g_ui_h,
-                                &dx, &dy, &dw, &dh, &s)) {
-            SDL_Rect dst;
-            dst.x = dx; dst.y = dy; dst.w = dw; dst.h = dh;
-            SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, &dst);
-        } else {
-            SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, NULL);
-        }
-    } else {
-        SDL_RenderCopy(g_sdl_ren, g_sdl_tex, NULL, NULL);
-    }
+    sdl_draw_frame();
 #endif
     sdl_draw_overlay();
     if (g_sdl_snap[0]) sdl_take_snapshot();
@@ -3535,6 +3707,30 @@ static void sdl_key_up(const SDL_KeyboardEvent *ev)
     ui_guest_key_break_id(id);
 }
 
+static void sdl_mouse_button(const SDL_MouseButtonEvent *ev)
+{
+    int b = ev->button == SDL_BUTTON_LEFT ? 0 :
+            ev->button == SDL_BUTTON_RIGHT ? 1 : -1;
+    int down = ev->state == SDL_PRESSED;
+    if (b >= 0 && !sdl_overlay_mouse(down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
+                                     ev->x, ev->y, b, 0))
+        sdl_update_mouse(ev->x, ev->y, b, down);
+}
+
+/* SIMEARTH_UI_SCRIPT click: a left click as the event loop sees it. */
+static void ui_script_native_click(int x, int y)
+{
+    SDL_MouseButtonEvent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.button = SDL_BUTTON_LEFT;
+    ev.x = x;
+    ev.y = y;
+    ev.state = SDL_PRESSED;
+    sdl_mouse_button(&ev);
+    ev.state = SDL_RELEASED;
+    sdl_mouse_button(&ev);
+}
+
 /* SIMEARTH_UI_SCRIPT press/down/up: what the event loop does for one key.  Not
  * SDL_PushEvent(): sdl2-compat crashes on pushed text events. */
 static void ui_script_native_key(const char *name, int down)
@@ -3602,6 +3798,8 @@ void platform_ui_poll(CPU *cpu)
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
             case SDL_QUIT:
+                window_place_sample(g_sdl_win, g_sdl_fullscreen, g_ui_native_w,
+                                    g_ui_native_h);
                 g_ui_active = 0;
                 sim_terminate(0);
                 return;
@@ -3628,6 +3826,10 @@ void platform_ui_poll(CPU *cpu)
                 /* Texture contents are gone; the next present rebuilds it. */
                 if (g_sdl_ovl_tex) SDL_DestroyTexture(g_sdl_ovl_tex);
                 g_sdl_ovl_tex = NULL;
+#ifndef __WIIU__
+                if (g_sdl_filter_tex) SDL_DestroyTexture(g_sdl_filter_tex);
+                g_sdl_filter_tex = NULL;
+#endif
                 break;
             case SDL_KEYDOWN:
                 sdl_key_down(&ev.key);
@@ -3642,19 +3844,9 @@ void platform_ui_poll(CPU *cpu)
                 sdl_update_mouse(ev.motion.x, ev.motion.y, -1, 0);
                 break;
             case SDL_MOUSEBUTTONDOWN:
-            case SDL_MOUSEBUTTONUP: {
-                int b = -1;
-                if (ev.button.button == SDL_BUTTON_LEFT) b = 0;
-                else if (ev.button.button == SDL_BUTTON_RIGHT) b = 1;
-                if (b >= 0 &&
-                    !sdl_overlay_mouse(ev.button.state == SDL_PRESSED ?
-                                       HW_MOUSE_DOWN : HW_MOUSE_UP,
-                                       ev.button.x, ev.button.y, b, 0)) {
-                    sdl_update_mouse(ev.button.x, ev.button.y, b,
-                                     ev.button.state == SDL_PRESSED);
-                }
+            case SDL_MOUSEBUTTONUP:
+                sdl_mouse_button(&ev.button);
                 break;
-            }
 #ifdef __WIIU__
             case SDL_FINGERDOWN:
             case SDL_FINGERMOTION: {
@@ -3731,7 +3923,12 @@ void platform_ui_poll(CPU *cpu)
         ui_screenshot_action(action);
     }
     if (ui_present_due()) {
+        unsigned long long start = host_us();
         sdl_present(cpu);
+        window_place_sample(g_sdl_win, g_sdl_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
+        g_ui_rest_until_us =
+            host_present_rest_until(&g_present_cfg, start, host_us());
         ui_inspector_poll(cpu);
         ui_title_poll(cpu);
     }
@@ -3806,14 +4003,26 @@ static int win32_immediate_ascii(WPARAM wp, uint8_t *ascii)
     }
 }
 
+/* Keys held by SIMEARTH_UI_SCRIPT.  Once a script presses a key, only these
+ * count: GetKeyState() can return what is held on the real keyboard, even in a
+ * run without a window. */
+static BYTE g_win_script_state[256];
+static int g_win_script_keys;
+
+static int win32_key_down(int vk)
+{
+    return g_win_script_keys ? (g_win_script_state[vk] & 0x80) != 0
+                             : (GetKeyState(vk) & 0x8000) != 0;
+}
+
 /* Fallback only when WM_CHAR/WM_SYSCHAR does not arrive for a key (e.g. a
  * dead key or synthetic keydown): produce the basic US/shift/caps letter or
  * digit so no printable key is silently dropped. */
 static uint8_t win32_fallback_ascii(WPARAM wp)
 {
     unsigned vk = (unsigned)wp;
-    int shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-    int caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
+    int shift = win32_key_down(VK_SHIFT);
+    int caps = !g_win_script_keys && (GetKeyState(VK_CAPITAL) & 1) != 0;
     if (vk >= 'A' && vk <= 'Z') {
         uint8_t c = (uint8_t)vk;
         if (!(shift ^ caps)) c = (uint8_t)(c - 'A' + 'a');
@@ -3825,54 +4034,17 @@ static uint8_t win32_fallback_ascii(WPARAM wp)
     return 0;
 }
 
-static int win32_fullscreen_rect(int cw, int ch, int vw, int vh,
-                                 int *dx, int *dy, int *dw, int *dh, int *scale)
-{
-    if (cw <= 0 || ch <= 0 || vw <= 0 || vh <= 0) return 0;
-    int s = cw / vw;
-    int sy = ch / vh;
-    if (sy < s) s = sy;
-    if (s < 1) s = 1;
-    if (s > 16) s = 16;
-    *dw = vw * s;
-    *dh = vh * s;
-    *dx = (cw - *dw) / 2;
-    *dy = (ch - *dh) / 2;
-    *scale = s;
-    return 1;
-}
-
-/* Map a Win32 mouse lParam to the active virtual guest/overlay pixel grid
- * (fullscreen maps through the centered integer presentation rectangle). */
+/* Map a Win32 mouse lParam to the active virtual guest pixel grid, through the
+ * rectangle the frame is drawn in. */
 static int win32_map_mouse(HWND hwnd, LPARAM lp, int *gx_out, int *gy_out)
 {
-    if (!hwnd) return 0;
-    RECT rc;
-    GetClientRect(hwnd, &rc);
-    int cw = rc.right - rc.left, chh = rc.bottom - rc.top;
-    if (cw <= 0 || chh <= 0) return 0;
-    int hx = (int)(short)LOWORD(lp), hy = (int)(short)HIWORD(lp);
-    if (g_win_fullscreen && g_ui_w > 0 && g_ui_h > 0) {
-        int dx, dy, dw, dh, s;
-        if (win32_fullscreen_rect(cw, chh, g_ui_w, g_ui_h,
-                                  &dx, &dy, &dw, &dh, &s)) {
-            int gx = dw > 0 ? ((hx - dx) * g_ui_w) / dw : 0;
-            int gy = dh > 0 ? ((hy - dy) * g_ui_h) / dh : 0;
-            if (gx < 0) gx = 0;
-            if (gx >= g_ui_w) gx = g_ui_w - 1;
-            if (gy < 0) gy = 0;
-            if (gy >= g_ui_h) gy = g_ui_h - 1;
-            *gx_out = gx;
-            *gy_out = gy;
-            return 1;
-        }
-    }
-    int gx = 0, gy = 0;
-    if (!ui_map_client_point(hx, hy, cw, chh, g_ui_w, g_ui_h, &gx, &gy))
-        return 0;
-    *gx_out = gx;
-    *gy_out = gy;
-    return 1;
+    RECT rc = { 0, 0, g_ui_headless_w, g_ui_headless_h };
+    if (hwnd && !GetClientRect(hwnd, &rc)) return 0;
+    HostPresentView v = ui_present_view(rc.right - rc.left, rc.bottom - rc.top,
+                                        hwnd ? g_win_fullscreen
+                                             : g_ui_headless_full);
+    return host_present_map(&g_present_cfg, &v, (short)LOWORD(lp),
+                            (short)HIWORD(lp), gx_out, gy_out);
 }
 
 static void ui_update_mouse(HWND hwnd, LPARAM lp, int set_button, int down)
@@ -3903,9 +4075,9 @@ static int win32_overlay_mouse(HWND hwnd, HwMouseType type, int x, int y,
 
 static unsigned win32_host_ui_mods(void)
 {
-    return ((GetKeyState(VK_SHIFT) & 0x8000) ? HOST_UI_MOD_SHIFT : 0) |
-           ((GetKeyState(VK_CONTROL) & 0x8000) ? HOST_UI_MOD_CTRL : 0) |
-           ((GetKeyState(VK_MENU) & 0x8000) ? HOST_UI_MOD_ALT : 0);
+    return (win32_key_down(VK_SHIFT) ? HOST_UI_MOD_SHIFT : 0) |
+           (win32_key_down(VK_CONTROL) ? HOST_UI_MOD_CTRL : 0) |
+           (win32_key_down(VK_MENU) ? HOST_UI_MOD_ALT : 0);
 }
 
 static HostUiKey win32_host_ui_key(WPARAM wp, unsigned mods)
@@ -3951,11 +4123,9 @@ static void ui_cursor_overlay_mode(int overlay_open)
     }
 }
 
-static void win32_apply_client_size(int vw, int vh)
+static void win32_apply_client_size(int cw, int ch)
 {
     if (!g_ui_hwnd || g_win_fullscreen) return;
-    int cw, ch;
-    ui_target_client_size(vw, vh, &cw, &ch);
     RECT wr = { 0, 0, cw, ch };
     DWORD style = (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE);
     DWORD exstyle = (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE);
@@ -4015,8 +4185,12 @@ static void ui_win32_set_fullscreen(int on)
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
         g_win_fullscreen = 0;
-        if (!g_win_prev_maximized)
-            win32_apply_client_size(g_ui_native_w, g_ui_native_h);
+        if (!g_win_prev_maximized) {
+            int cw, ch;
+            ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
+            window_place_normal_size(&cw, &ch);
+            win32_apply_client_size(cw, ch);
+        }
         SetWindowPos(g_ui_hwnd, NULL, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                      SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -4253,8 +4427,15 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     return DefWindowProcA(hwnd, msg, wp, lp);
 }
 
+/* SIMEARTH_UI_SCRIPT click: a left click as ui_wndproc sees it. */
+static void ui_script_native_click(int x, int y)
+{
+    ui_wndproc(g_ui_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+    ui_wndproc(g_ui_hwnd, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+}
+
 /* SIMEARTH_UI_SCRIPT press/down/up: hand ui_wndproc the messages Windows would
- * send.  The key state set here is private to this thread. */
+ * send. */
 static void ui_script_native_key(const char *name, int down)
 {
     static const struct { const char *name; UINT vk; int ext; } keys[] = {
@@ -4266,7 +4447,7 @@ static void ui_script_native_key(const char *name, int down)
         { "DOWN", VK_DOWN, 1 }, { "HOME", VK_HOME, 1 }, { "END", VK_END, 1 },
         { "INSERT", VK_INSERT, 1 }, { "DELETE", VK_DELETE, 1 },
     };
-    static BYTE state[256];
+    BYTE *state = g_win_script_state;
     UINT vk = name[1] ? 0 : (UINT)(unsigned char)name[0];
     int ext = 0;
     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
@@ -4276,7 +4457,7 @@ static void ui_script_native_key(const char *name, int down)
     if (!vk) return;
     int was = (state[vk] & 0x80) != 0;
     state[vk] = down ? 0x80 : 0;
-    SetKeyboardState(state);
+    g_win_script_keys = 1;
     if (trace_enabled())
         trace_log("[UI] native %s %s\n", down ? "down" : "up", name);
     UINT scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
@@ -4399,40 +4580,43 @@ static void win32_draw_overlay(HDC dst, int cw, int chh)
     GdiAlphaBlend(dst, 0, 0, cw, chh, g_win_ovl_dc, 0, 0, cw, chh, bf);
 }
 
-/* Scale g_ui_rgb into the backbuffer, then blend the overlay on top. */
+/* Put g_ui_rgb into the backbuffer where the display settings say, then blend
+ * the overlay on top. */
 static void win32_compose(int cw, int chh, int fullscreen)
 {
-    size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
-    for (size_t i = 0; i < n; i++) {
-        g_ui_bgr[i * 3 + 0] = g_ui_rgb[i * 3 + 2];
-        g_ui_bgr[i * 3 + 1] = g_ui_rgb[i * 3 + 1];
-        g_ui_bgr[i * 3 + 2] = g_ui_rgb[i * 3 + 0];
-    }
+    HDC mdc = g_win_memdc;
+    HostPresentView v = ui_present_view(cw, chh, fullscreen);
+    HostPresentRect r;
+    HostPresentImage img;
     BITMAPINFO bmi;
     memset(&bmi, 0, sizeof bmi);
     bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = g_ui_w;
-    bmi.bmiHeader.biHeight = -g_ui_h;
     bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 24;
     bmi.bmiHeader.biCompression = BI_RGB;
-    HDC mdc = g_win_memdc;
-    SetStretchBltMode(mdc, COLORONCOLOR);
-    if (fullscreen) {
-        int dx, dy, dw, dh, s;
-        RECT full;
-        full.left = 0; full.top = 0; full.right = cw; full.bottom = chh;
+    (void)host_present_rect(&g_present_cfg, &v, &r);
+    if (r.x > 0 || r.y > 0 || r.w < cw || r.h < chh) {
+        RECT full = { 0, 0, cw, chh };
         FillRect(mdc, &full, (HBRUSH)GetStockObject(BLACK_BRUSH));
-        if (win32_fullscreen_rect(cw, chh, g_ui_w, g_ui_h,
-                                  &dx, &dy, &dw, &dh, &s)) {
-            StretchDIBits(mdc, dx, dy, dw, dh,
-                          0, 0, g_ui_w, g_ui_h, g_ui_bgr, &bmi,
-                          DIB_RGB_COLORS, SRCCOPY);
-        }
-    } else {
-        StretchDIBits(mdc, 0, 0, cw, chh,
-                      0, 0, g_ui_w, g_ui_h, g_ui_bgr, &bmi,
+    }
+    SetStretchBltMode(mdc, COLORONCOLOR);
+    if (host_present_filter(&g_present, &g_present_cfg, &v, g_ui_rgb, &img)) {
+        bmi.bmiHeader.biWidth = r.w;
+        bmi.bmiHeader.biHeight = -r.h;
+        bmi.bmiHeader.biBitCount = 32;
+        StretchDIBits(mdc, r.x, r.y, r.w, r.h, 0, 0, r.w, r.h, img.px, &bmi,
                       DIB_RGB_COLORS, SRCCOPY);
+    } else {
+        size_t n = (size_t)g_ui_w * (size_t)g_ui_h;
+        for (size_t i = 0; i < n; i++) {
+            g_ui_bgr[i * 3 + 0] = g_ui_rgb[i * 3 + 2];
+            g_ui_bgr[i * 3 + 1] = g_ui_rgb[i * 3 + 1];
+            g_ui_bgr[i * 3 + 2] = g_ui_rgb[i * 3 + 0];
+        }
+        bmi.bmiHeader.biWidth = g_ui_w;
+        bmi.bmiHeader.biHeight = -g_ui_h;
+        bmi.bmiHeader.biBitCount = 24;
+        StretchDIBits(mdc, r.x, r.y, r.w, r.h, 0, 0, g_ui_w, g_ui_h, g_ui_bgr,
+                      &bmi, DIB_RGB_COLORS, SRCCOPY);
     }
     win32_draw_overlay(mdc, cw, chh);
 }
@@ -4445,10 +4629,14 @@ static void ui_present(CPU *cpu)
     if (nw != g_ui_native_w || nh != g_ui_native_h) {
         g_ui_native_w = nw;
         g_ui_native_h = nh;
-        if (!g_win_fullscreen) {
-            win32_apply_client_size(nw, nh);
-            int cw, ch;
-            ui_target_client_size(nw, nh, &cw, &ch);
+        int cw, ch;
+        ui_target_client_size(nw, nh, &cw, &ch);
+        window_place_mode_size(nw, nh, &cw, &ch);
+        if (g_win_fullscreen) {
+            window_place_set_size(cw, ch, 0);
+            ui_fullscreen_mode_changed();
+        } else {
+            win32_apply_client_size(cw, ch);
             ui_apply_virtual_for_client(cw, ch, 1);
         }
     }
@@ -4556,10 +4744,13 @@ void platform_ui_init(void)
     RegisterClassA(&wc);
     int cw, ch;
     ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
+    const WindowRestorePlan *plan = window_place_plan(cw, ch);
+    if (plan->placed) { cw = plan->client.w; ch = plan->client.h; }
     RECT r = { 0, 0, cw, ch };
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    g_ui_hwnd = CreateWindowA("LovelockWindow", "Lovelock",
-                              WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+    g_ui_hwnd = CreateWindowA("LovelockWindow", "Lovelock", WS_OVERLAPPEDWINDOW,
+                              plan->placed ? plan->client.x + r.left : CW_USEDEFAULT,
+                              plan->placed ? plan->client.y + r.top : CW_USEDEFAULT,
                               r.right - r.left, r.bottom - r.top,
                               NULL, NULL, wc.hInstance, NULL);
     if (g_ui_hwnd) {
@@ -4567,14 +4758,16 @@ void platform_ui_init(void)
         ui_win32_set_icon(wc.hInstance);
         ShowWindow(g_ui_hwnd, SW_SHOW);
         UpdateWindow(g_ui_hwnd);
-        if (g_host_fullscreen_start) ui_win32_set_fullscreen(1);
+        window_place_sample(g_ui_hwnd, 0, g_ui_native_w, g_ui_native_h);
+        if (plan->maximized) ShowWindow(g_ui_hwnd, SW_SHOWMAXIMIZED);
+        if (plan->fullscreen) ui_win32_set_fullscreen(1);
         int ccw = 0, cch = 0;
         if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
         ui_apply_virtual_for_client(ccw, cch, 0);
     } else {
-        host_error_report(HOST_ERR_DISPLAY, g_error_prefs,
-                          "Windows could not create the window (error %lu)",
-                          (unsigned long)GetLastError());
+        host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+                         "error: cannot open the Lovelock window: Windows error %lu\n",
+                         (unsigned long)GetLastError());
     }
 }
 
@@ -4602,6 +4795,8 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     if (g_ui_closed) {
+        window_place_sample(g_ui_hwnd, g_win_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
         g_ui_active = 0;
         g_ui_closed = 0;
         if (g_ui_hwnd) { DestroyWindow(g_ui_hwnd); g_ui_hwnd = NULL; }
@@ -4614,7 +4809,12 @@ void platform_ui_poll(CPU *cpu)
         ui_screenshot_action(action);
     }
     if (ui_present_due()) {
+        unsigned long long start = host_us();
         ui_present(cpu);
+        window_place_sample(g_ui_hwnd, g_win_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
+        g_ui_rest_until_us =
+            host_present_rest_until(&g_present_cfg, start, host_us());
         ui_inspector_poll(cpu);
         ui_title_poll(cpu);
     }
@@ -4630,6 +4830,7 @@ static void ui_script_native_key(const char *name, int down)
 {
     (void)name; (void)down;     /* no window backend in this build */
 }
+static void ui_script_native_click(int x, int y) { (void)x; (void)y; }
 void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
@@ -4822,28 +5023,81 @@ int host_validate_enhance(const char *text, char *err, size_t errsz)
     return 0;
 }
 
-int host_apply_scale(const HostSettingValue *v, char *err, size_t errsz)
+/* Give a normal window the size that the scale and aspect settings ask for. */
+static void ui_refit_window(void)
 {
-    (void)err;
-    (void)errsz;
-    g_host_scale_mode = (enum HostScaleMode)v->i;
     int vw = g_ui_native_w, vh = g_ui_native_h;
     if (vw <= 0) vw = 640;
     if (vh <= 0) vh = 350;
+    int cw, ch;
+    ui_target_client_size(vw, vh, &cw, &ch);
+    window_place_set_size(cw, ch, 1);
 #ifdef SIMEARTH_USE_SDL2
     if (g_sdl_win && !g_sdl_fullscreen) {
-        int cw, ch;
-        ui_target_client_size(vw, vh, &cw, &ch);
         SDL_SetWindowSize(g_sdl_win, cw, ch);
         ui_apply_virtual_for_client(cw, ch, 1);
     }
 #elif defined(_WIN32)
     if (g_ui_hwnd && !g_win_fullscreen) {
-        win32_apply_client_size(vw, vh);
-        int cw, ch;
-        ui_target_client_size(vw, vh, &cw, &ch);
+        win32_apply_client_size(cw, ch);
         ui_apply_virtual_for_client(cw, ch, 1);
     }
+#endif
+}
+
+int host_apply_scale(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_host_scale_mode = (enum HostScaleMode)v->i;
+    ui_refit_window();
+    return 0;
+}
+
+int host_apply_display_filter(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_present_cfg.filter = (HostFilter)v->i;
+    return 0;
+}
+
+int host_apply_display_scaling(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_present_cfg.fit = (HostFit)v->i;
+    return 0;
+}
+
+/* 4:3 needs a taller window.  A fullscreen or maximized one keeps its size and
+ * changes the game's canvas instead. */
+int host_apply_display_aspect(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+#ifndef __WIIU__                /* it always keeps square pixels */
+    int nw = g_ui_native_w, nh = g_ui_native_h, cw, ch, fixed = 0;
+    int before = host_present_display_height(&g_present_cfg, nw, nh, nh);
+    g_present_cfg.aspect = (HostAspect)v->i;
+    if (host_present_display_height(&g_present_cfg, nw, nh, nh) == before)
+        return 0;
+#ifdef SIMEARTH_USE_SDL2
+    fixed = g_sdl_fullscreen || (g_sdl_win &&
+        (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MAXIMIZED));
+#elif defined(_WIN32)
+    fixed = g_win_fullscreen || (g_ui_hwnd && IsZoomed(g_ui_hwnd));
+#endif
+    if (!fixed) {
+        ui_refit_window();
+        return 0;
+    }
+    ui_target_client_size(nw, nh, &cw, &ch);    /* for when it is normal again */
+    window_place_set_size(cw, ch, 1);
+    if (ui_current_client_size(&cw, &ch))
+        ui_apply_virtual_for_client(cw, ch, 1);
+#else
+    (void)v;
 #endif
     return 0;
 }
@@ -4859,6 +5113,97 @@ int host_apply_fullscreen(const HostSettingValue *v, char *err, size_t errsz)
     if (g_ui_hwnd) ui_win32_set_fullscreen(v->i);
 #endif
     return 0;
+}
+
+int host_apply_remember_window(const HostSettingValue *v, char *err,
+                               size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    window_place_set_remember(v->i);
+    return 0;
+}
+
+/* Only a reset gets here: the row is hidden. */
+int host_apply_window_state(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)v;
+    (void)err;
+    (void)errsz;
+    window_place_forget();
+    return 0;
+}
+
+/* A setting as saved or defaulted, not as fixed by the command line or the
+ * environment for this session.  now is its value in use. */
+static int host_setting_unforced(int id, int now)
+{
+    const HostSetting *s = host_setting(id);
+    if (g_host_settings.value[id].source < HOST_UI_SRC_ENV) return now;
+    if (g_host_settings.prefs[id].source) return g_host_settings.prefs[id].i;
+    (void)host_setting_parse(s, s->def, &now);
+    return now;
+}
+
+/* The settings that choose the window size, as saved with it: "auto,square". */
+static void host_window_size_settings(int scale, int aspect,
+                                      char out[WINDOW_SET_SIZE_MAX])
+{
+    char a[16], b[16];
+    snprintf(out, WINDOW_SET_SIZE_MAX, "%s,%s",
+        host_setting_format(host_setting(HOST_UI_SET_SCALE),
+            host_setting_unforced(HOST_UI_SET_SCALE, scale), NULL, a, sizeof a),
+        host_setting_format(host_setting(HOST_UI_SET_DISPLAY_ASPECT),
+            host_setting_unforced(HOST_UI_SET_DISPLAY_ASPECT, aspect), NULL,
+            b, sizeof b));
+}
+
+static void host_window_place_init(void)
+{
+    const HostSettingValue *v = g_host_settings.value;
+    const HostSettingValue *full = &v[HOST_UI_SET_FULLSCREEN];
+    static char size[WINDOW_SET_SIZE_MAX];
+    WindowPlaceConfig cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.saved = v[HOST_UI_SET_WINDOW_STATE].text;
+    cfg.remember = v[HOST_UI_SET_REMEMBER_WINDOW].i;
+    cfg.headless = getenv("SIMEARTH_HEADLESS") != NULL;
+    cfg.safe_mode = g_host_settings.safe_mode;  /* neither reads nor writes */
+    cfg.cli_size = v[HOST_UI_SET_SCALE].source >= HOST_UI_SRC_ENV ||
+                   v[HOST_UI_SET_DISPLAY_ASPECT].source >= HOST_UI_SRC_ENV;
+    cfg.cli_fullscreen = full->source >= HOST_UI_SRC_ENV ? full->i : -1;
+    host_window_size_settings(v[HOST_UI_SET_SCALE].i,
+                              v[HOST_UI_SET_DISPLAY_ASPECT].i, size);
+    cfg.set_size = size;
+    cfg.set_fullscreen = host_setting_unforced(HOST_UI_SET_FULLSCREEN, full->i);
+    window_place_init(&cfg);
+}
+
+/* After a clean close only; a failure costs nothing but the position. */
+static void host_window_place_save(const char *prefs_path)
+{
+    /* After "Don't save" the file must come back as it was. */
+    static const int rows[] = {
+        HOST_UI_SET_SCALE, HOST_UI_SET_FULLSCREEN, HOST_UI_SET_DISPLAY_ASPECT,
+        HOST_UI_SET_REMEMBER_WINDOW, HOST_UI_SET_WINDOW_STATE,
+    };
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
+        if (g_host_ui.s[rows[i]].session) return;
+    char size[WINDOW_SET_SIZE_MAX], text[WINDOW_STATE_TEXT_MAX], err[512];
+    host_window_size_settings(g_host_ui.s[HOST_UI_SET_SCALE].i,
+                              g_host_ui.s[HOST_UI_SET_DISPLAY_ASPECT].i, size);
+    if (!prefs_path[0] ||
+        !window_place_text(size,
+            host_setting_unforced(HOST_UI_SET_FULLSCREEN,
+                                  g_host_ui.s[HOST_UI_SET_FULLSCREEN].i),
+            text, sizeof text) ||
+        !strcmp(text, g_host_ui.s[HOST_UI_SET_WINDOW_STATE].text))
+        return;
+    int rc = host_prefs_update_file(prefs_path,
+        host_setting(HOST_UI_SET_WINDOW_STATE)->key, text, err, sizeof err);
+    if (rc != 0) host_log_line("window state not saved: %s\n", err);
+    if (trace_enabled())
+        trace_log("[HOST] window_state %s\n", rc == 0 ? text : err);
 }
 
 int host_apply_volume(const HostSettingValue *v, char *err, size_t errsz)
@@ -4921,13 +5266,14 @@ int host_apply_mouse_wheel(const HostSettingValue *v, char *err, size_t errsz)
 
 /* ---- watchdog / tick thread -------------------------------------------- */
 
-static void snap_script_poll(CPU *cpu)
+/* Take the snapshots that are due and at least `late` ms overdue. */
+static void snap_script_poll(CPU *cpu, unsigned long late)
 {
     parse_snap_script();
     if (g_snap_ev_n <= 0 || !cpu || !cpu->mem) return;
-    unsigned long now = host_elapsed_ms();
+    unsigned long now = script_ms();
     for (int i = 0; i < g_snap_ev_n; i++) {
-        if (!g_snap_ev[i].done && now >= g_snap_ev[i].ms) {
+        if (!g_snap_ev[i].done && now >= g_snap_ev[i].ms + late) {
             g_snap_ev[i].done = 1;
             char path[256];
             snprintf(path, sizeof path, "work/snap_%s.bmp", g_snap_ev[i].name);
@@ -4951,13 +5297,12 @@ static void tick_pump_once(void)
             video_snapshot(g_cpu, path);
         }
     }
-    snap_script_poll(g_cpu);
+    if (!g_script.count) snap_script_poll(g_cpu, 0);
 }
 
-static void watchdog_fire(void)
+/* Leave evidence of a wedged or finished test run, then exit. */
+static void evidence_exit(int code)
 {
-    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting\n",
-            g_watchdog_secs);
     if (g_cpu) {
         video_snapshot(g_cpu, "work/timeout.bmp");
         runtime_report(g_cpu);
@@ -4973,14 +5318,25 @@ static void watchdog_fire(void)
     fflush(stdout);
     crash_report_sync_console();
     sim_substitute_resources_cleanup();
-    platform_exit_process(3);
+    platform_exit_process(code);
+}
+
+static void watchdog_fire(void)
+{
+    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting\n",
+            g_watchdog_secs);
+    if (g_script.holding)
+        fprintf(stderr, "[SCRIPT] still waiting for hold %s\n",
+                g_script.hold[g_script.next].name);
+    evidence_exit(3);
 }
 
 #ifdef __WIIU__
 static void wiiu_watchdog_poll(void)
 {
     if (g_done || g_watchdog_secs <= 0 || !g_cpu || g_cpu->halted) return;
-    if (host_ms() - g_wall_start >= (unsigned long)g_watchdog_secs * 1000ul)
+    if (host_ms() - g_wall_start >=
+        (unsigned long)g_watchdog_secs * 1000ul + g_script.lag)
         watchdog_fire();
 }
 #endif
@@ -5014,7 +5370,13 @@ static void *watchdog_thread(void *arg)
     if (secs <= 0) {
         while (!g_done) platform_sleep_ms(50);
     } else {
+        unsigned long start = host_ms();
         platform_sleep_ms((unsigned)secs * 1000u);
+        /* Give back the time the script clock lost.  It only grows while the
+         * guest polls, so a hung run still ends. */
+        while (!g_done &&
+               host_ms() - start < (unsigned long)secs * 1000ul + g_script.lag)
+            platform_sleep_ms(20);
         if (!g_done) watchdog_fire();
     }
 #ifdef _WIN32
@@ -5040,6 +5402,10 @@ static int scripted_ui(void)
 static const HostUiSettingId g_display_reset[] = {
     HOST_UI_SET_SCALE,
     HOST_UI_SET_FULLSCREEN,
+    HOST_UI_SET_DISPLAY_FILTER,
+    HOST_UI_SET_DISPLAY_ASPECT,
+    HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_WINDOW_STATE,
 };
 #define DISPLAY_RESET_N (sizeof g_display_reset / sizeof g_display_reset[0])
 
@@ -5548,6 +5914,11 @@ int main(int argc, char **argv)
     g_host_screenshot_format = (ScreenshotFormat)val[HOST_UI_SET_SCREENSHOT_FORMAT].i;
     g_host_scale_mode = (enum HostScaleMode)val[HOST_UI_SET_SCALE].i;
     g_host_fullscreen_start = val[HOST_UI_SET_FULLSCREEN].i;
+#ifndef __WIIU__
+    g_present_cfg.filter = (HostFilter)val[HOST_UI_SET_DISPLAY_FILTER].i;
+    g_present_cfg.aspect = (HostAspect)val[HOST_UI_SET_DISPLAY_ASPECT].i;
+    g_present_cfg.fit = (HostFit)val[HOST_UI_SET_DISPLAY_SCALING].i;
+#endif
     guest_wheel_set_enabled(val[HOST_UI_SET_MOUSE_WHEEL].i);
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
      * Scripted SIMEARTH_KEYS/SIMEARTH_KEY_SCRIPT AX words bypass this map. */
@@ -5598,6 +5969,14 @@ int main(int argc, char **argv)
             trace_log("[HOST] safe_mode=1 prefs_problems=%d\n",
                       hs->prefs_problems);
         trace_log("[HOST] sound=%s\n", sound_name);
+        for (int id = HOST_UI_SET_DISPLAY_FILTER;
+             id <= HOST_UI_SET_DISPLAY_SCALING; id++) {
+            const HostSetting *s = host_setting(id);
+            if (val[id].source != HOST_UI_SRC_DEFAULT)
+                trace_log("[HOST] %s=%s source=%s\n", s->key,
+                          s->choices[val[id].i].name,
+                          host_ui_source_name(val[id].source));
+        }
         trace_log("[HOST] screenshot_format=%s source=%s\n",
                   screenshot_format_name(g_host_screenshot_format),
                   host_ui_source_name(val[HOST_UI_SET_SCREENSHOT_FORMAT].source));
@@ -5673,6 +6052,13 @@ int main(int argc, char **argv)
 #endif
     const char *wd = getenv("SIMEARTH_WATCHDOG");
     if (wd) g_watchdog_secs = atoi(wd);
+    char hold_err[160];
+    if (script_clock_parse(&g_script, getenv("SIMEARTH_SCRIPT_HOLDS"), hold_err,
+                           sizeof hold_err) < 0) {
+        fprintf(stderr, "%s\n", hold_err);
+        return 2;
+    }
+    if (g_script.count) runtime_set_input_poll_hook(script_hold_poll);
     const char *sm = getenv("SIMEARTH_SNAP_MS");
     if (sm) g_snap_ms = atoi(sm);
     parse_virtual_script();
@@ -5733,6 +6119,7 @@ int main(int argc, char **argv)
         crash_report_shutdown();
         return 1;
     }
+    host_window_place_init();
     if (getenv("SIMEARTH_DISPLAY_FAULT"))       /* tests only */
         host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
                          "[UI] window failed: SIMEARTH_DISPLAY_FAULT\n");
@@ -5744,6 +6131,7 @@ int main(int argc, char **argv)
         (void)error_page_run();
         sim_substitute_resources_cleanup();
         crash_report_shutdown();
+        host_log_line("Lovelock %s could not open a window\n", SIMEARTH_VERSION);
         return error_finish(1);
     }
     audio_init();
@@ -5835,6 +6223,7 @@ int main(int argc, char **argv)
     sim_substitute_resources_cleanup();
     int final_code = host_fault ? crash_report_fault_exit_code()
                                 : (g_sim_exit_code & 0xFF);
+    if (!host_fault && g_sim_exit_code == 0) host_window_place_save(prefs_path);
     if (host_fault) {
         final_code = crash_report_handle_host_fault();
     } else if (g_sim_exit_code != 0) {

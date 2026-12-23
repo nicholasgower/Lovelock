@@ -87,9 +87,10 @@ wherever it was before.
   says that the shortcut or variable needs changing too.  When RecompLauncher
   started the game, it says to run setup again instead.  A saved `exe` is
   removed, because it would be used instead of the chosen folder.
-- **Reset display** removes `scale` and `fullscreen` from the prefs file and
-  starts again (`g_display_reset` in `main.c`).  It is not offered if one of them comes from the command line
-  or environment, or in safe mode.
+- **Reset display** removes `scale`, `fullscreen`, `display_filter`,
+  `display_aspect`, `display_scaling` and the saved window place from the prefs
+  file and starts again (`g_display_reset` in `main.c`).  It is not offered if one
+  of them comes from the command line or environment, or in safe mode.
 - While playing, the page opens over the game, and the game's own message box
   stays below it.  The same failure of a save or backup folder is
   shown once, and again only after writing there has worked in between.

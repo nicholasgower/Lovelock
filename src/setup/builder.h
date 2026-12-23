@@ -12,7 +12,7 @@
 #include <stddef.h>
 
 #ifndef LOVELOCK_VERSION
-#define LOVELOCK_VERSION "0.6.0"
+#define LOVELOCK_VERSION "0.6.1"
 #endif
 
 #define BUILDER_PATH_MAX 2048
@@ -36,8 +36,10 @@ int builder_make_dirs(const char *path);
 const char *builder_default_data_dir(char *out, size_t outsz);
 const char *builder_config_path(char *out, size_t outsz);
 
-/* 1 when <data>/build/Lovelock(.exe) and ready.json exist. */
-int builder_build_ready(const char *data_dir, char *binary_out, size_t binary_sz);
+/* The program in <data>/build: BUILDER_OUTDATED means that another version or
+ * build of Lovelock made it, so it must be built again before playing. */
+enum { BUILDER_NOT_BUILT, BUILDER_READY, BUILDER_OUTDATED };
+int builder_build_state(const char *data_dir);
 
 /* Run the existing --prepare / --play logic in-process (used by the GUI).
  * Builder output is still written to logs; additionally, when an output hook

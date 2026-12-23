@@ -1,4 +1,7 @@
 /* preboot.c - see preboot.h. */
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700       /* unsetenv */
+#endif
 #include "preboot.h"
 
 #include <stdint.h>
@@ -12,6 +15,7 @@
 #define SDL_MAIN_HANDLED
 #endif
 #include <SDL.h>
+#include "../platform/sdl_video_start.h"
 #ifdef _WIN32
 #include <SDL_syswm.h>
 #endif
@@ -66,8 +70,7 @@ int preboot_available(void)
     if (automated()) return 0;
 #if defined(PREBOOT_SDL) || defined(PREBOOT_WIN32)
 #ifdef PREBOOT_SDL
-    const char *driver = getenv("SDL_VIDEODRIVER");
-    if (driver && (!strcmp(driver, "dummy") || !strcmp(driver, "offscreen")))
+    if (sdl_driver_is_blind(getenv("SDL_VIDEODRIVER")))
         return 0;       /* nobody could close the window */
 #endif
     return getenv("SIMEARTH_HEADLESS") == NULL;
@@ -181,9 +184,9 @@ static SDL_Window *g_win;
  * display or with a driver that shows nothing. */
 static int video_start(void)
 {
-    if (SDL_InitSubSystem(SDL_INIT_VIDEO) != 0) return 0;
-    const char *driver = SDL_GetCurrentVideoDriver();
-    if (driver && strcmp(driver, "dummy") && strcmp(driver, "offscreen")) return 1;
+    if (sdl_video_start() != 0) return 0;
+    /* SDL_VIDEODRIVER can be a list, such as "x11,dummy". */
+    if (!sdl_driver_is_blind(SDL_GetCurrentVideoDriver())) return 1;
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     return 0;
 }

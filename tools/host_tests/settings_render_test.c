@@ -110,6 +110,7 @@ static void test_hits(int i)
     start(i, "hits.ini");
     host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
     for (int row = 0; row <= HOST_UI_ROW_CLOSE; row++) {
+        if (row == HOST_UI_SET_WINDOW_STATE) continue;      /* hidden */
         /* Keyboard navigation brings any row into view. */
         CHECK(settings_goto(&g_ui, row));
         int seen = host_ui_row_rect(&g_ui, row, &r);
@@ -172,7 +173,7 @@ static int row_on_tab(int row, int tab)
 {
     const HostSetting *s = host_setting(row);
     if (row == HOST_UI_ROW_SHORTCUTS) return 0;     /* its page is not registered */
-    return s ? (int)s->tab == tab :
+    return s ? (int)s->tab == tab && !(s->flags & HOST_SET_HIDDEN) :
            (row != HOST_UI_ROW_TEST_TONE && row != HOST_UI_ROW_SPEAKER_TONE) ||
            tab == HOST_TAB_AUDIO;
 }

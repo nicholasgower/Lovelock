@@ -113,6 +113,10 @@ static void test_classification(void)
     expect[] = {
         { "scale", HOST_TAB_DISPLAY, 0 },
         { "fullscreen", HOST_TAB_DISPLAY, 0 },
+        { "remember_window", HOST_TAB_DISPLAY, 0 },
+        { "display_filter", HOST_TAB_DISPLAY, 0 },
+        { "display_aspect", HOST_TAB_DISPLAY, 0 },
+        { "display_scaling", HOST_TAB_DISPLAY, 0 },
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
         { "save_backups", HOST_TAB_SAVES, 0 },
@@ -134,6 +138,7 @@ static void test_classification(void)
         { "exe", HOST_TAB_ADVANCED, 1 },
         { "mouse_wheel", HOST_TAB_INPUT, 0 },
         { "keymap", HOST_TAB_INPUT, 1 },
+        { "window_state", HOST_TAB_DISPLAY, 0 },    /* hidden */
     };
     CHECK(sizeof expect / sizeof expect[0] == HOST_UI_SET_COUNT);
     for (int i = 0; i < HOST_UI_SET_COUNT; i++) {

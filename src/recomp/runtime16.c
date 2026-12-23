@@ -3783,9 +3783,13 @@ static void bios_int10_impl(CPU *cpu)
     enhancements_dispatch_bios_int10(cpu, ENH_PHASE_EXIT);
 }
 
+static void (*g_input_poll_hook)(CPU *cpu);
+void runtime_set_input_poll_hook(void (*hook)(CPU *cpu)) { g_input_poll_hook = hook; }
+
 static void bios_int16_impl(CPU *cpu)
 {
     uint16_t key;
+    if (g_input_poll_hook && !g_in_irq_dispatch) g_input_poll_hook(cpu);
     /* Service a pending host wheel request at the guest's keyboard-poll
      * point: this is the UI event loop's safe boundary, not inside an active
      * text/graphics redraw where shared DGROUP draw state would be reentered. */

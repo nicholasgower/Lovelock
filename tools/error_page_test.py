@@ -137,6 +137,11 @@ class Suite:
         elif what == "bad_prefs":
             c.run(["--game-dir", str(self.game)], prefs="scale = 9\n")
             c.page("prefs", 2)
+        elif what == "long_prefs_line":
+            c.run(["--game-dir", str(self.game)],
+                  prefs="volume = 40\nkeymap = " + "x" * 2000 + "\n")
+            c.page("prefs", 2)
+            c.expect(":2: line too long" in c.text, "line not named")
         elif what == "bad_env":
             c.run(["--game-dir", str(self.game)], SIMEARTH_MOUSE_WHEEL="perhaps",
                   SIMEARTH_ENHANCE="nope")
@@ -203,7 +208,9 @@ class Suite:
             c.expect("volume=40" in c.text, "another option was lost")
         elif what == "reset_display":
             c.run(args, BACK + "key:ENTER",
-                  "# mine\nscale = 3\nfullscreen = on\nvolume = 40\n"
+                  "# mine\nscale = 3\nfullscreen = on\ndisplay_filter = crt\n"
+                  "display_aspect = 4:3\ndisplay_scaling = fit\n"
+                  "window_state = at=1,2\nvolume = 40\n"
                   "screenshot_format = bmp\n", SIMEARTH_DISPLAY_FAULT="1",
                   SIMEARTH_SCREENSHOT_FORMAT="png")
             c.page("display", 0, "reset_display", boots=1)
@@ -343,7 +350,7 @@ def close_button(w: int, h: int, rgb: bytes) -> tuple[int, int]:
 
 CASES = {
     "startup": ["no_exe", "bad_exe", "no_overlay", "short_resource", "no_config",
-                "bad_display_mode", "long_config", "bad_prefs", "bad_env",
+                "bad_display_mode", "long_config", "bad_prefs", "long_prefs_line", "bad_env",
                 "no_keymap", "bad_data_dir", "display"],
     "quiet": ["bad_prefs", "no_exe", "display", "bad_option"],
     "dismiss": ["key", "mouse", "close", "end"],

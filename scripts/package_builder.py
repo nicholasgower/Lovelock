@@ -9,11 +9,10 @@ lifts and compiles their own SimEarth copy under {data}.
 Usage:
   py -3.14 scripts/package_builder.py [--platform windows|linux|all]
   py -3.14 scripts/package_builder.py --prepare-tools-only
-  py -3.14 scripts/package_builder.py --version 0.6.0 --out out/release --force
+  py -3.14 scripts/package_builder.py --version 0.6.1 --out out/release --force
 
-The Linux SDL2 static bundle is expected at
-  work/release_tools/extract/sdl-linux/{include,lib/libSDL2.a}
-built from the pinned SDL2 source; see docs/RELEASE.md.
+Linux archives also need CMake and Ninja: scripts/build_sdl_linux.py builds the
+static SDL2 they link (docs/RELEASE.md).
 """
 from __future__ import annotations
 
@@ -40,6 +39,13 @@ DOWNLOADS = TOOLS / "downloads"
 EXTRACT = TOOLS / "extract"
 STAGE = WORK / "release_builder"
 
+# The Linux programs use the player's glibc, because SDL2 has to dlopen the X11
+# and sound libraries and a static musl program cannot.  The number is the oldest
+# glibc they start on; the bundled Python needs 2.17 as well.  Must match the
+# target in src/setup/lovelock_setup.c.
+LINUX_TARGET = "x86_64-linux-gnu.2.17"
+SDL_MARKER = "BUNDLE_ID"
+
 PINNED = {
     "zig-windows.zip": {
         "url": "https://ziglang.org/download/0.15.1/zig-x86_64-windows-0.15.1.zip",
@@ -65,6 +71,28 @@ PINNED = {
         "url": "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage",
         "sha256": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
     },
+    # The program at the start of the AppImage.  Without --runtime-file,
+    # appimagetool downloads whatever is newest and does not check it.  When this
+    # changes, update scripts/appimage-runtime-licenses.txt.
+    "appimage-runtime-20251108-x86_64": {
+        "url": "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
+        "sha256": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+    },
+}
+APPIMAGE_RUNTIME = "appimage-runtime-20251108-x86_64"
+
+# The parts of pcrecomp that lift the game on the player's PC, with LF line ends:
+# upstream f7aa4db plus scripts/pcrecomp-computed-ret.patch.  Another version may
+# not work with tools/lift_simearth.py, and tests without the game cannot tell.
+PCRECOMP_FILES = {
+    "tools/disasm/analyze.py":
+        "b44e56f15971e0a8a452b43686aff0910548563e5978ff67bd0479b27dea8f5e",
+    "tools/disasm/decode16.py":
+        "32e768f0c2d4ee691260670569b3108ac03c21cb1d319bdd6c0e9a50a25b3cac",
+    "tools/lift/lift16.py":
+        "75dee337e361013cecd6a4fdfb866937d882514a69ac81e4c7f39f7e5dacc267",
+    "tools/lift/__init__.py":
+        "9c6ec1a46b475b2b3540a61486f978b52f37847dac89d437daa0bf1c0e811f7b",
 }
 
 # The setup bootstrap only needs the Python standard library modules below
@@ -98,16 +126,16 @@ PY_LINUX_DYNLOAD = frozenset({
 # Everything else in lib/ (other OS/arch libc headers, libc++, sanitizers,
 # docs, package sources, build-web) is omitted.  The target's libc headers
 # and compiler builtin headers are kept whole because Zig's own
-# sub-compilation of the bundled mingw CRT/winpthreads/musl sources includes
+# sub-compilation of the bundled mingw CRT/winpthreads/glibc start files includes
 # additional standard headers not visible in the project sources alone.
 ZIG_KEEP_LIB_DIRS = ("c", "compiler_rt", "include", "std")
 ZIG_KEEP_LIBC_DIRS = {
     "windows": ("mingw",),
-    "linux": ("musl",),
+    "linux": ("glibc",),
 }
 ZIG_KEEP_LIBC_INCLUDE_DIRS = {
     "windows": ("any-windows-any",),
-    "linux": ("any-linux-any", "generic-musl", "x86_64-linux-musl", "x86-linux-any"),
+    "linux": ("any-linux-any", "generic-glibc", "x86-linux-any", "x86-linux-gnu"),
 }
 
 
@@ -119,8 +147,8 @@ def sha256_file(path: Path) -> str:
     return h.hexdigest()
 
 
-def fetch(name: str) -> Path:
-    info = PINNED[name]
+def fetch(name: str, info: dict[str, str] | None = None) -> Path:
+    info = info or PINNED[name]
     dest = DOWNLOADS / name
     DOWNLOADS.mkdir(parents=True, exist_ok=True)
     if not dest.is_file() or sha256_file(dest) != info["sha256"]:
@@ -199,28 +227,48 @@ def extract_linux_tar(src: Path, dest: Path) -> None:
                     shutil.copyfile(fallback, out)
 
 
-def ensure_tools() -> dict[str, Path]:
-    paths = {name: fetch(name) for name in PINNED}
-    EXTRACT.mkdir(parents=True, exist_ok=True)
-    zwin = EXTRACT / "zig-windows"
-    zlinux = EXTRACT / "zig-linux"
-    pywin = EXTRACT / "python-windows"
-    pylinux = EXTRACT / "python-linux"
-    if not zwin.is_dir():
-        extract_zip(paths["zig-windows.zip"], zwin)
-    if not pywin.is_dir():
-        extract_linux_tar(paths["python-windows.tar.gz"], pywin)
-    if not zlinux.is_dir():
-        extract_linux_tar(paths["zig-linux.tar.xz"], zlinux)
-    if not pylinux.is_dir():
-        extract_linux_tar(paths["python-linux.tar.gz"], pylinux)
-    return {
-        "zig_win": next(zwin.glob("zig-*/zig.exe")),
-        "zig_linux": next(zlinux.glob("zig-*/zig")),
-        "py_win": pywin / "python",
-        "py_linux": pylinux / "python",
-        "sdl2_src": paths["SDL2-2.32.10.tar.gz"],
+HOST_ZIG = "zig_win" if os.name == "nt" else "zig_linux"
+
+
+def ensure_tools(only: tuple[str, ...] = (), platform: str = "all") -> dict[str, Path]:
+    """Download and unpack the pinned tools; `only` limits it by name.
+
+    Building only the Linux archives does not need the Windows tools, except the
+    Zig that runs here."""
+    unpacked = {
+        "zig_win": ("zig-windows.zip", "zig-windows", "zig-*/zig.exe"),
+        "zig_linux": ("zig-linux.tar.xz", "zig-linux", "zig-*/zig"),
+        "py_win": ("python-windows.tar.gz", "python-windows", "python"),
+        "py_linux": ("python-linux.tar.gz", "python-linux", "python"),
     }
+    EXTRACT.mkdir(parents=True, exist_ok=True)
+    tools = {}
+    for key, (archive, folder, inside) in unpacked.items():
+        if (only and key not in only) or (
+                platform == "linux" and key.endswith("_win") and key != HOST_ZIG):
+            continue
+        src, dest = fetch(archive), EXTRACT / folder
+        if not dest.is_dir():
+            (extract_zip if archive.endswith(".zip") else extract_linux_tar)(src, dest)
+        tools[key] = next(dest.glob(inside))
+    if "zig_linux" in tools and os.name != "nt":
+        tools["zig_linux"].chmod(0o755)
+    if not only:
+        tools["sdl2_src"] = fetch("SDL2-2.32.10.tar.gz")
+        fetch("appimagetool-1.9.1-x86_64.AppImage")
+        fetch(APPIMAGE_RUNTIME)
+    return tools
+
+
+def host_zig(tools: dict[str, Path]) -> Path:
+    """The Zig that runs on this machine; it builds for every target."""
+    return tools[HOST_ZIG]
+
+
+def sdl_bundle() -> Path:
+    """The Linux SDL2, built if it is missing or from other inputs."""
+    import build_sdl_linux
+    return build_sdl_linux.build()
 
 
 def read_version() -> str:
@@ -363,14 +411,12 @@ def copy_app_payload(app: Path) -> Path:
             continue
         cp(f"src/recomp/{rel.as_posix()}", f"src/recomp/{rel.as_posix()}")
     pc = pcrecomp_dir()
-    for name in ("analyze.py", "decode16.py"):
-        dst = app / "vendor/pcrecomp/tools/disasm" / name
+    for name, sha in PCRECOMP_FILES.items():
+        if hashlib.sha256((pc / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() != sha:
+            raise SystemExit(f"{pc / name} is not the pinned version; see PCRECOMP_FILES")
+        dst = app / "vendor/pcrecomp" / name
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(pc / "tools/disasm" / name, dst)
-    for name in ("lift16.py", "__init__.py"):
-        dst = app / "vendor/pcrecomp/tools/lift" / name
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(pc / "tools/lift" / name, dst)
+        shutil.copy2(pc / name, dst)
     if (pc / "LICENSE").is_file():
         shutil.copy2(pc / "LICENSE", app / "vendor/pcrecomp/LICENSE")
     return app
@@ -384,12 +430,17 @@ def write_licenses(payload: Path, tools: dict[str, Path]) -> None:
     pc = pcrecomp_dir()
     if (pc / "LICENSE").is_file():
         shutil.copy2(pc / "LICENSE", lic / "pcrecomp-LICENSE.txt")
-    for label, p in (("zig", tools["zig_win"]), ("zig-linux", tools["zig_linux"])):
-        zdir = p.parent
+    for label, key in (("zig", "zig_win"), ("zig-linux", "zig_linux")):
+        if key not in tools:
+            continue
+        zdir = tools[key].parent
         for f in sorted(zdir.glob("LICENSE*")):
             if f.is_file():
                 shutil.copy2(f, lic / f"{label}-{f.name}")
-    for label, p in (("python", tools["py_win"]), ("python-linux", tools["py_linux"])):
+    for label, key in (("python", "py_win"), ("python-linux", "py_linux")):
+        if key not in tools:
+            continue
+        p = tools[key]
         lic_files = sorted(p.glob("LICENSE*"))
         if not lic_files:
             lic_files = sorted(p.glob("lib/python*/LICENSE*"))
@@ -420,6 +471,8 @@ def payload_build_id(version: str, platform: str) -> str:
         h.update(rel.as_posix().encode())
         h.update(p.read_bytes())
     h.update(b"zig=0.15.1;python=3.12.16;SDL2=2.32.10;pcrecomp")
+    if platform == "linux":
+        h.update((sdl_bundle() / SDL_MARKER).read_bytes())
     return h.hexdigest()[:24]
 
 
@@ -441,7 +494,7 @@ def build_icon_object(tools: dict[str, Path], output: Path) -> None:
     release carries the object and lovelock_setup.c only links it."""
     output.parent.mkdir(parents=True, exist_ok=True)
     recomp = ROOT / "src" / "recomp"
-    run([tools["zig_win"], "rc", "/:auto-includes", "none", "/:output-format", "coff",
+    run([host_zig(tools), "rc", "/:auto-includes", "none", "/:output-format", "coff",
          "/:target", "x86_64", "/i", recomp, "/fo", output, "--",
          recomp / "host" / "lovelock.rc"])
 
@@ -454,12 +507,7 @@ def stage_common(stage: Path, version: str, platform: str, tools: dict[str, Path
         build_icon_object(tools, payload / ICON_OBJECT)
     copy_pruned_python(tools, platform, payload / "python")
     if platform == "linux":
-        sdl = TOOLS / "sdl-linux"
-        if not (sdl / "lib" / "libSDL2.a").is_file() or not (sdl / "include" / "SDL.h").is_file():
-            raise SystemExit(
-                "missing Linux SDL2 static bundle at work/release_tools/sdl-linux; "
-                "see docs/RELEASE.md for how to build it from pinned SDL2 2.32.10 sources")
-        shutil.copytree(sdl, payload / "sdl", dirs_exist_ok=True)
+        shutil.copytree(sdl_bundle(), payload / "sdl", dirs_exist_ok=True)
     copy_pruned_zig(tools, platform, payload / "zig")
     write_licenses(payload, tools)
     (payload / "BUILD_ID").write_text(payload_build_id(version, platform) + "\n", encoding="utf-8")
@@ -477,7 +525,7 @@ SHARED_SETUP_SOURCES = (
 def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, Path]) -> None:
     if platform == "windows":
         platform_source = "src/setup/builder_gui_win32.c"
-        cmd = [tools["zig_win"], "cc", "-target", "x86_64-windows-gnu", "-O2", "-s", "-std=c11",
+        cmd = [host_zig(tools), "cc", "-target", "x86_64-windows-gnu", "-O2", "-s", "-std=c11",
                "-Wl,--subsystem,windows",
                f'-DLOVELOCK_VERSION="{version}"',
                *[ROOT / name for name in SHARED_SETUP_SOURCES],
@@ -486,13 +534,9 @@ def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, 
                "-luser32", "-lgdi32", "-lshell32", "-lole32",
                "-o", output]
     else:
-        sdl = TOOLS / "sdl-linux"
-        if not (sdl / "lib" / "libSDL2.a").is_file() or not (sdl / "include" / "SDL.h").is_file():
-            raise SystemExit(
-                "missing Linux SDL2 static bundle at work/release_tools/sdl-linux; "
-                "see docs/RELEASE.md for how to build it from pinned SDL2 2.32.10 sources")
+        sdl = sdl_bundle()
         platform_source = "src/setup/builder_gui_sdl.c"
-        cmd = [tools["zig_win"], "cc", "-target", "x86_64-linux-musl", "-O2", "-s", "-std=c11",
+        cmd = [host_zig(tools), "cc", "-target", LINUX_TARGET, "-O2", "-s", "-std=c11",
                f'-DLOVELOCK_VERSION="{version}"', "-DLOVELOCK_GUI_SDL",
                "-I", sdl / "include",
                *[ROOT / name for name in SHARED_SETUP_SOURCES],
@@ -524,6 +568,9 @@ def stage_linux(version: str, tools: dict[str, Path]) -> Path:
     stage.mkdir(parents=True)
     stage_common(stage, version, "linux", tools)
     build_bootstrap(version, "linux", stage / "Lovelock", tools)
+    if os.name != "nt":
+        for p, rel in iter_stage_files(stage):
+            p.chmod(0o755 if linux_executable(rel) else 0o644)
     shutil.copy2(ROOT / "recomplauncher.json", stage / "recomplauncher.json")
     return stage
 
@@ -559,6 +606,19 @@ def write_linux_targz(stage: Path, out: Path, top: str) -> None:
                 tf.addfile(ti, f)
 
 
+# A system without glibc only says "Lovelock: not found", so explain it.
+APPRUN = """#!/bin/sh
+HERE=$(dirname "$(readlink -f "$0")")
+if [ ! -e /lib64/ld-linux-x86-64.so.2 ]; then
+    msg="Lovelock needs a Linux system with glibc 2.17 or newer. This system has no glibc in the usual place, for example because it is Alpine or NixOS."
+    echo "error: $msg" >&2
+    [ -t 2 ] || zenity --error --text="$msg" 2>/dev/null || kdialog --error "$msg" 2>/dev/null
+    exit 1
+fi
+exec "$HERE/usr/bin/Lovelock" "$@"
+"""
+
+
 def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) -> None:
     appdir = STAGE / "AppDir"
     if appdir.exists():
@@ -568,10 +628,12 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
     # Stage files under usr/bin (Lovelock finds payload next to itself).
     shutil.copy2(stage / "Lovelock", appdir / "usr" / "bin" / "Lovelock")
     shutil.copytree(stage / "payload", appdir / "usr" / "bin" / "payload")
+    shutil.copy2(ROOT / "scripts" / "appimage-runtime-licenses.txt",
+                 appdir / "usr" / "bin" / "payload" / "licenses" / "AppImage-runtime-LICENSES.txt")
     shutil.copy2(ROOT / "recomplauncher.json", appdir / "recomplauncher.json")
     apprun = appdir / "AppRun"
-    apprun.write_text('#!/bin/sh\nHERE=$(dirname "$(readlink -f "$0")")\nexec "$HERE/usr/bin/Lovelock" "$@"\n',
-                      encoding="utf-8", newline="\n")
+    apprun.write_text(APPRUN, encoding="utf-8", newline="\n")
+    apprun.chmod(0o755)
     desktop = appdir / "lovelock.desktop"
     desktop.write_text("[Desktop Entry]\nType=Application\nName=Lovelock\nExec=Lovelock\n"
                        "Icon=lovelock\nCategories=Game;\nTerminal=false\n", encoding="utf-8", newline="\n")
@@ -596,7 +658,9 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
             "cp \"$TOOL_WIN\" /tmp/appimagetool-lovelock.AppImage\n"
             "chmod +x /tmp/appimagetool-lovelock.AppImage\n"
             "rm -f \"$OUT\"\n"
-            "ARCH=x86_64 /tmp/appimagetool-lovelock.AppImage --appimage-extract-and-run \"$APPDIR\" \"$OUT\"\n",
+            "ARCH=x86_64 /tmp/appimagetool-lovelock.AppImage --appimage-extract-and-run "
+            f"--runtime-file '{wsl_root}/work/release_tools/downloads/{APPIMAGE_RUNTIME}' "
+            "\"$APPDIR\" \"$OUT\"\n",
             encoding="utf-8", newline="\n")
         # Re-write with LF only (Windows text mode can introduce CRLF if edited).
         script.write_bytes(script.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8"))
@@ -610,7 +674,8 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
         env = dict(os.environ, ARCH="x86_64")
         if out.exists():
             out.unlink()
-        subprocess.run([str(tool), "--appimage-extract-and-run", str(appdir), str(out)], check=True, env=env)
+        subprocess.run([str(tool), "--appimage-extract-and-run", "--runtime-file",
+                        str(DOWNLOADS / APPIMAGE_RUNTIME), str(appdir), str(out)], check=True, env=env)
 
 
 def verify_stage(stage: Path, platform: str) -> None:
@@ -655,7 +720,7 @@ def main() -> int:
     ap.add_argument("--prepare-tools-only", action="store_true")
     args = ap.parse_args()
 
-    tools = ensure_tools()
+    tools = ensure_tools(platform=args.platform)
     if args.prepare_tools_only:
         print("release tools ready")
         for k, v in tools.items():

@@ -84,12 +84,13 @@ static const char *ui_tab_label(int tab)
 /* ---- rows of the current tab -------------------------------------------- */
 
 /* Row ids are setting ids followed by HOST_UI_ROW_*; a tab lists its own
- * settings and then every action. */
+ * visible settings and then every action. */
 static int ui_tab_rows(const HostUi *ui, int tab, int rows[HOST_UI_ROW_COUNT])
 {
     int n = 0;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
-        if ((int)host_setting(id)->tab == tab) rows[n++] = id;
+        if ((int)host_setting(id)->tab == tab &&
+            !(host_setting(id)->flags & HOST_SET_HIDDEN)) rows[n++] = id;
     if (tab == HOST_TAB_AUDIO) {
         rows[n++] = HOST_UI_ROW_SPEAKER_TONE;
         rows[n++] = HOST_UI_ROW_TEST_TONE;
@@ -517,16 +518,19 @@ static int ui_commit_edit(HostUi *ui)
     return (changed ? HOST_UI_EVENT_CHANGED : 0) | HOST_UI_EVENT_HANDLED;
 }
 
-/* What a reset of one tab, or of all (tab < 0), would touch. */
+/* What a reset of one tab, or of all (tab < 0), would touch.  Hidden rows are
+ * not counted, as the user cannot see them; *hidden says if one is saved. */
 static void ui_reset_count(const HostUi *ui, int tab, int *resettable,
-                           int *locked)
+                           int *locked, int *hidden)
 {
-    *resettable = *locked = 0;
+    *resettable = *locked = *hidden = 0;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         if (tab >= 0 && (int)host_setting(id)->tab != tab) continue;
         if (host_ui_setting_locked(ui, (HostUiSettingId)id)) ++*locked;
-        else if (ui->s[id].source != HOST_UI_SRC_DEFAULT || ui->s[id].session)
-            ++*resettable;
+        else if (ui->s[id].source == HOST_UI_SRC_DEFAULT && !ui->s[id].session)
+            continue;
+        else if (host_setting(id)->flags & HOST_SET_HIDDEN) *hidden = 1;
+        else ++*resettable;
     }
 }
 
@@ -535,15 +539,29 @@ static int ui_reset_tab(const HostUi *ui)       /* -1 = all */
     return ui->confirm_row == HOST_UI_ROW_RESET_TAB ? ui->tab : -1;
 }
 
+/* A hidden row also stands for something this session would save when it ends,
+ * so a reset has to reach it even if nothing is saved yet. */
+static void ui_reset_unsaved(HostUi *ui, int tab)
+{
+    char err[256];
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = host_setting(id);
+        if ((s->flags & HOST_SET_HIDDEN) && (tab < 0 || (int)s->tab == tab) &&
+            ui->s[id].source == HOST_UI_SRC_DEFAULT)
+            (void)ui_apply_live(ui, (HostUiSettingId)id, &ui->s[id], err, sizeof err);
+    }
+}
+
 static void ui_open_confirm(HostUi *ui, int row)
 {
     ui->confirm_row = row;
     if (row != HOST_UI_ROW_RESTART) {
-        int n, locked, tab = ui_reset_tab(ui);
-        ui_reset_count(ui, tab, &n, &locked);
+        int n, locked, hidden, tab = ui_reset_tab(ui);
+        ui_reset_count(ui, tab, &n, &locked, &hidden);
         /* Safe mode always asks: the file may have lines no row stands for,
          * and saving a reset is the way out. */
-        if (!n && !ui->safe_mode) {
+        if (!n && !hidden && !ui->safe_mode) {
+            ui_reset_unsaved(ui, tab);
             if (locked)
                 ui_status(ui, 1, host_text("settings.status.reset_locked",
                           "Nothing to reset; %d fixed by CLI/env this session"),
@@ -587,7 +605,8 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
     if ((s->validate && s->validate(NULL, err, errsz) != 0) ||
         (!no_file && host_prefs_remove_key(ui->host.prefs_path, s->key, err, errsz) != 0))
         return -1;
-    if (differs && !s->restart_required &&
+    /* A hidden row is applied even if its saved text was empty. */
+    if ((differs || (s->flags & HOST_SET_HIDDEN)) && !s->restart_required &&
         ui_apply_live(ui, id, &def, err, errsz) != 0)
         return -2;
     def.pending_restart = s->restart_required &&
@@ -603,6 +622,7 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
 static int ui_reset_session(HostUi *ui)
 {
     int tab = ui_reset_tab(ui), changed = 0, waiting = 0, failed = 0;
+    int hidden = 0;
     char err[256], first_err[400];
     ui->mode = HOST_UI_MODE_LIST;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
@@ -620,7 +640,8 @@ static int ui_reset_session(HostUi *ui)
                        strcmp(was, now) != 0;
             continue;
         }
-        if (strcmp(was, now) == 0) continue;
+        int is_hidden = (s->flags & HOST_SET_HIDDEN) != 0;
+        if (strcmp(was, now) == 0 && !is_hidden) continue;
         if (ui_apply_live(ui, (HostUiSettingId)id, &def, err, sizeof err) != 0) {
             if (!failed++)
                 snprintf(first_err, sizeof first_err, "%s: %s", ui_label(s), err);
@@ -629,13 +650,17 @@ static int ui_reset_session(HostUi *ui)
         def.source = st->source;
         def.session = st->source == HOST_UI_SRC_PREFS;
         *st = def;
-        changed++;
+        if (is_hidden) hidden = 1;
+        else changed++;
         ui_log(ui, "[UI] reset id=%s value=%s mode=session", s->key, now);
     }
     ui_log(ui, "[UI] reset_session scope=%s changed=%d waiting=%d failed=%d",
            tab < 0 ? "all" : host_tab_name(tab), changed, waiting, failed);
     if (failed) {
         ui_status(ui, 1, "%s", first_err);
+    } else if (hidden && !changed && !waiting) {
+        ui_status(ui, 0, "%s", host_text("settings.status.reset_window_session",
+                  "Window position not used this session, but still saved"));
     } else {
         char kept[64];
         kept[0] = '\0';
@@ -646,7 +671,7 @@ static int ui_reset_session(HostUi *ui)
                                    "Reset %d for this session, not saved%s"),
                   changed, kept);
     }
-    return HOST_UI_EVENT_HANDLED | (changed ? HOST_UI_EVENT_CHANGED : 0);
+    return HOST_UI_EVENT_HANDLED | (changed || hidden ? HOST_UI_EVENT_CHANGED : 0);
 }
 
 /* Does the prefs file still hold values that safe mode was ignoring? */
@@ -661,14 +686,17 @@ static int ui_saved_elsewhere(const HostUi *ui)
 static int ui_confirm_reset(HostUi *ui)
 {
     int tab = ui_reset_tab(ui), changed = 0, locked = 0, failed = 0, restart = 0;
-    int unsaved = 0;
+    int unsaved = 0, hidden = 0;
     char err[256], first_err[256];
     const char *failed_label = "";
     first_err[0] = '\0';
     ui->mode = HOST_UI_MODE_LIST;
+    int forget = 1;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         const HostSetting *s = host_setting(id);
         if (tab >= 0 && (int)s->tab != tab) continue;
+        if ((s->flags & HOST_SET_HIDDEN) && ui->s[id].source != HOST_UI_SRC_DEFAULT)
+            forget = 0;
         if (host_ui_setting_locked(ui, (HostUiSettingId)id)) {
             locked++;
             ui_log(ui, "[UI] locked id=%s source=%s", s->key,
@@ -676,7 +704,8 @@ static int ui_confirm_reset(HostUi *ui)
         } else if (ui->s[id].source != HOST_UI_SRC_DEFAULT || ui->s[id].session) {
             int rc = ui_reset_setting(ui, (HostUiSettingId)id, err, sizeof err);
             if (rc == 0) {
-                changed++;
+                if (s->flags & HOST_SET_HIDDEN) hidden = 1;
+                else changed++;
                 restart |= ui->s[id].pending_restart;
                 continue;
             }
@@ -690,6 +719,7 @@ static int ui_confirm_reset(HostUi *ui)
             unsaved += kept;
         }
     }
+    if (forget) ui_reset_unsaved(ui, tab);     /* after the visible rows */
     ui_log(ui, "[UI] reset scope=%s changed=%d locked=%d failed=%d",
            tab < 0 ? "all" : host_tab_name(tab), changed, locked, failed);
     int repaired = 0;
@@ -713,6 +743,9 @@ static int ui_confirm_reset(HostUi *ui)
     } else if (ui->safe_mode) {
         ui_status(ui, 0, "%s", host_text("settings.status.reset_safe",
                   "Reset saved.  Restart game now leaves safe mode."));
+    } else if (hidden && !changed) {
+        ui_status(ui, 0, "%s", host_text("settings.status.reset_window",
+                                         "Window position forgotten"));
     } else {
         char kept[64];
         kept[0] = '\0';
@@ -723,7 +756,8 @@ static int ui_confirm_reset(HostUi *ui)
                   changed, restart ? host_text("settings.status.reset_restart",
                                                " (restart required)") : "", kept);
     }
-    return HOST_UI_EVENT_HANDLED | (changed ? HOST_UI_EVENT_CHANGED : 0);
+    return HOST_UI_EVENT_HANDLED |
+           (changed || hidden ? HOST_UI_EVENT_CHANGED : 0);
 }
 
 static int ui_confirm_restart(HostUi *ui)
@@ -1574,8 +1608,8 @@ static void ui_render_modal(HostUi *ui, HwCtx *c)
             hint = host_text("settings.confirm.hint",
                              "Left/Right choose  Enter confirm  Esc cancel");
         } else {
-            int n, locked, tab = ui_reset_tab(ui);
-            ui_reset_count(ui, tab, &n, &locked);
+            int n, locked, hidden, tab = ui_reset_tab(ui);
+            ui_reset_count(ui, tab, &n, &locked, &hidden);
             if (tab < 0)
                 snprintf(title, sizeof title, "%s",
                          host_text("settings.confirm.reset_all",
@@ -1591,7 +1625,9 @@ static void ui_render_modal(HostUi *ui, HwCtx *c)
                                "To reset: %d.  Fixed by CLI/env, kept: %d.") :
                      host_text("settings.confirm.reset_count", "To reset: %d."),
                      n, locked);
-            ask = kept;
+            ask = n || !hidden ? kept :
+                  host_text("settings.confirm.reset_window",
+                            "Forgets where the window was.");
             names[1] = host_text("settings.confirm.reset_save", "Save reset");
             names[2] = host_text("settings.confirm.reset_session", "Don't save");
             hint = host_text("settings.confirm.reset_hint",

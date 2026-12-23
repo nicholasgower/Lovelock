@@ -1,0 +1,56 @@
+/*
+ * window_place.h - connects the game window to window_state.h (issue #43).
+ *
+ * Looks up monitors and window rectangles for the backend this build uses and
+ * keeps the one restore plan and tracker.  All decisions are in window_state.c.
+ * In builds without a window, and when headless, nothing is restored or saved.
+ */
+#ifndef LOVELOCK_WINDOW_PLACE_H
+#define LOVELOCK_WINDOW_PLACE_H
+
+#include "window_state.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef struct WindowPlaceConfig {
+    const char *saved;          /* text of the window_state prefs key */
+    int remember, headless, safe_mode;
+    int cli_size;              /* scale or aspect fixed for this session */
+    int cli_fullscreen;         /* same: 0 or 1, else -1 */
+    const char *set_size;      /* the settings without one-off options */
+    int set_fullscreen;
+} WindowPlaceConfig;
+
+/* Once, before the window exists. */
+void window_place_init(const WindowPlaceConfig *cfg);
+/* Where to open the window.  SDL video must be initialized. */
+const WindowRestorePlan *window_place_plan(int default_w, int default_h);
+
+/* Look at the window (HWND or SDL_Window *): once before it is first maximized
+ * or made fullscreen, then with every presented frame and before closing. */
+void window_place_sample(void *window, int fullscreen, int native_w, int native_h);
+/* Call when the host resizes the window by itself, so that the new size is not
+ * taken for a choice of the player. */
+void window_place_host_resized(void);
+/* The window size for a new video mode or scale changed while fullscreen. */
+void window_place_set_size(int w, int h, int by_player);
+
+/* These replace the default client size *w x *h if a remembered one applies:
+ * when leaving fullscreen, and after a video mode change. */
+void window_place_normal_size(int *w, int *h);
+void window_place_mode_size(int native_w, int native_h, int *w, int *h);
+
+void window_place_set_remember(int on);
+/* The saved state was reset; see window_tracker_forget(). */
+void window_place_forget(void);
+/* The text to save on a clean close.  0 if the saved one should stay. */
+int window_place_text(const char *set_size, int set_fullscreen,
+                      char *out, size_t outsz);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* LOVELOCK_WINDOW_PLACE_H */
