@@ -11,6 +11,9 @@
   alongside **Pause while open**.  Also `--pause-unfocused` and `--pause-minimized`,
   `SIMEARTH_PAUSE_UNFOCUSED` and `SIMEARTH_PAUSE_MINIMIZED`, or prefs
   `pause_unfocused` and `pause_minimized`.
+- **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
+  try on your first planet, ticked off as you do them.  It never stops the game or
+  takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
 
 ### Changed
 

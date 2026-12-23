@@ -188,6 +188,9 @@ link here from other documents.
   their dates, by planet.  Covered by `tools/host_tests/events_test.c`,
   `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
   real desktop.
+- **Guide (`docs/GUIDE.md`):** F9 > Guide and an optional panel with a checklist for a
+  first planet.  Covered by `tools/host_tests/guide_test.c` and the `first_planet`
+  playtest.  Not yet looked at on a real desktop.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by

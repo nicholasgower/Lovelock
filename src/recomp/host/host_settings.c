@@ -568,6 +568,32 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# event_toast = off      # show new events for a moment\n",
         .apply = host_apply_event_toast,
     },
+    [HOST_UI_SET_CHECKLIST] = {
+        .key = "checklist", .label = "First planet checklist",
+        .help = "Show a small list of things to try on your first planet.  It "
+                "ticks them off as you play.  Also under Guide in the Lovelock "
+                "menu.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_CHECKLIST",
+        .cli_on = "--checklist", .cli_off = "--no-checklist",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --checklist / --no-checklist\n"
+        "                          show a checklist for a first planet (default\n"
+        "                          off; env SIMEARTH_CHECKLIST)\n",
+        .prefs_line =
+        "# checklist = off        # list of first things to try (docs/GUIDE.md)\n",
+        .apply = host_apply_checklist,
+    },
+    /* Written as the player gets on with the guide (guide_seen.h). */
+    [HOST_UI_SET_GUIDE_SEEN] = {
+        .key = "guide_seen", .label = "Guide progress",
+        .help = "What you have done in the guide.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_LIST, .def = "",
+        .empty_text = "none", .flags = HOST_SET_HIDDEN,
+        .section = HOST_HELP_ENHANCE, .usage = "", .prefs_line = "",
+        .apply = host_apply_guide_seen,
+    },
     [HOST_UI_SET_SCREENSHOT_FORMAT] = {
         .key = "screenshot_format", .label = "Screenshots",
         .help = "File type of F12 screenshots in the work folder.  The game's "

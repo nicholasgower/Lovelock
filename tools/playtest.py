@@ -4541,6 +4541,72 @@ def scenario_auto_pause(args, verbose):
     return c, run
 
 
+def scenario_first_planet(args, verbose):
+    """The first-planet checklist: each step is ticked off by really doing it, the
+    panel steps aside for menus and dialogs, its Close button turns the setting
+    off, and the game runs exactly as without it."""
+    import overlay_rows
+    name = "first_planet"
+    mouse = new_world_flow_mouse(pause_ms=13200)
+    mouse.extend(slow_click_events(15000, *EDIT_SOURCE_BUTTON))
+    mouse.extend(slow_click_events(16000, *TERRAIN_TOOL_ICON))
+    mouse.extend(slow_click_events(17000, *TERRAIN_ROCK_ROW))
+    mouse += ["18000:300:80:0", "18150:300:80:1", "18450:420:86:1", "18750:600:340:1",
+              "18950:600:340:0"]
+    mouse.extend(slow_drag_events(20000, *GRAPHS_TITLE, *GRAPH_AIR_SAMPLE))
+    mouse.append("20900:600:340:0")
+    mouse.extend(slow_drag_events(22000, 10, 8, *FILE_SAVE))
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (24000, KEY_ENTER)])
+    snaps = snaps_script([(12900, "start"), (19500, "painted"), (21500, "graph"),
+                          (25500, "end")])
+    ui = snaps_script([(4500, "snap:none"), (12900, "snap:planet"), (13450, "snap:menu"),
+                       (21500, "snap:graph"), (25500, "snap:done"),
+                       (25800, "mouse:390:123:0:1"), (25850, "mouse:390:123:0:0"),
+                       (26300, "snap:closed"),
+                       *((26400 + 20 * i, f"key:{k}") for i, k in
+                         enumerate(overlay_rows.menu_keys("guide"))),
+                       (26900, "snap:page")])
+
+    def go(tag, body):
+        return run_scenario(
+            f"{name}_{tag}", keys, mouse_script(mouse), snaps, 28, args.exe,
+            args.game_dir,
+            extra={"SIMEARTH_UI_SCRIPT": ui, "SIMEARTH_PREFS": "host.ini",
+                   "SIMEARTH_FILE_DIALOG_SCRIPT": "save:first.pla"},
+            prepare=lambda d: (d / "host.ini").write_text(body, encoding="utf-8"),
+            holds=[*NEW_WORLD_HOLDS, (13400, "menu-open"), (14500, "paused")])
+
+    run = go("on", "checklist = on\n")
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    done = re.findall(r"^\[HOST\] guide done (\S+)\r?$", run.text, re.M)
+    c.note(f"steps in order: {done}")
+    c.need(done == ["step.planet", "step.speed", "step.land", "step.graph", "step.save"],
+           f"steps {done}")
+    prefs = (run.run_dir / "host.ini").read_text(encoding="utf-8")
+    c.need(re.search(r"^checklist = (false|off)\r?$", prefs, re.M),
+           f"Close was not saved: {prefs!r}")
+    c.need("guide_seen = step.planet,step.speed,step.land,step.graph,step.save" in prefs,
+           f"progress was not saved: {prefs!r}")
+
+    off = go("off", "# nothing\n")
+    common_boot_checks(c, off)
+    c.need("guide" not in off.text, "the guide left output while off")
+    c.need((off.run_dir / "host.ini").read_text(encoding="utf-8") == "# nothing\n",
+           "the guide wrote settings while off")
+    for snap in ("start", "painted", "graph", "end"):
+        a, b = run.snap(snap), off.snap(snap)
+        c.need(a and b and a.rows == b.rows, f"game picture {snap} differs with the guide")
+
+    def shot(r, tag):
+        return (r.run_dir / "work" / f"ui_{tag}.ppm").read_bytes()
+    for tag in ("planet", "graph", "done"):
+        c.need(shot(run, tag) != shot(off, tag), f"no panel at {tag}")
+    for tag in ("menu", "closed"):
+        c.need(shot(run, tag) == shot(off, tag), f"panel still shown at {tag}")
+    return c, run
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -6979,6 +7045,7 @@ SCENARIOS = {
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "auto_pause": scenario_auto_pause,
+    "first_planet": scenario_first_planet,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

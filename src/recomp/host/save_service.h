@@ -132,6 +132,10 @@ int save_service_game_asks(const struct CPU *cpu);
  * would repeat what is already on disk. */
 int save_service_autosave_due(const struct CPU *cpu);
 
+/* How many times the player has saved, from the game's menus or through a
+ * request without SAVE_KEEP_UNSAVED.  Only good for noticing a change. */
+unsigned save_service_player_saves(void);
+
 /* The file the player last saved this planet to or loaded it from with the
  * game's menus, or "" if there is none or it is not known.  Quick slots and
  * other host loads do not count. */

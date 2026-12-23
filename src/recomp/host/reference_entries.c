@@ -20,7 +20,7 @@ static const HostReferenceEntry g_entries[] = {
     { "menu", HOST_REF_LOVELOCK, "The Lovelock menu",
       "This menu brings together what Lovelock adds and what you often need: "
       "pause, save, load, settings, this reference, the map viewer, the "
-      "dashboard, the event log, restart and quit.  Saving uses the game's own commands.  "
+      "dashboard, the event log, the guide for a first planet, restart and quit.  Saving uses the game's own commands.  "
       "Restart and Quit ask first if you would lose unsaved progress.\n\n"
       "Esc goes back one step, and the shortcut closes everything.  "
       "Ctrl+Shift+F9 always works too, even if you change the shortcut.\n\n"

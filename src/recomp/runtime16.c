@@ -3580,7 +3580,7 @@ static void dos_int21_impl(CPU *cpu)
             /* only touch the cwd copy; never delete from the game dir */
             int removed = base && *base && host_remove(base);
             trace_recent("delete");
-            trace_log("[DOS] delete '%s' (cwd '%s') -> %s\n", name, base,
+            trace_log("[DOS] delete '%s' (cwd '%s') -> %s\n", name, base ? base : "",
                       removed ? "ok" : "fail");
             if (!removed) dos_fail(cpu, 2);
             else dos_ok(cpu);
