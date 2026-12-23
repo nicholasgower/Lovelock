@@ -516,9 +516,13 @@ computes:
   paths.  Observed mapping: Random World/long-run = `4`, Aquarium = `5`, Stag
   Nation = `6`, Earth Cambrian = `7`, Earth Modern = `8`, Mars = `9`, Venus =
   `10`, DaisyWorld = `11`.
-- **Chunk 91 (`5169:0CF6`, word)** is the random-world selection flag copied
-  from the New Planet UI choice in `fn_0BEF5`; observed `1` for Random World
-  and the long run, `0` for built-in scenarios.  `fn_05603` tests it.
+- **Chunk 91 (`5169:0CF6`, word)** is the mode chosen in the New
+  Planet window, copied by `fn_0BEF5`: `0` Experimental (the default there), `1`
+  Easy, `2` Average, `3` Hard.  It sets the energy budget (chunk 96) to
+  unlimited, 5000, 2000 and 2000, for every planet.  Earth Modern gave 0, 1 and 2
+  with those budgets in live runs; 3 is from the code and the window's own text.
+  `fn_05603` tests for 0.  It was called a random-world flag before, because the
+  first saves of random worlds were all made in Easy.
 - **Chunk 94 (`5169:0CFC`, dword)** is the scenario clock whole-age/time
   counter initialized from scenario arg1 by `fn_03D4C` (e.g. Aquarium 3000,
   Earth Cambrian 4200, Earth Modern 4500), incremented when chunk93 rolls over.

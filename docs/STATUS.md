@@ -155,7 +155,7 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  52,517 game-free C checks + 56 headless boot cases (84 on SDL2) for the tabbed F9 settings
+  52,518 game-free C checks + 58 headless boot cases (86 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 462 recorded option cases.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
@@ -328,7 +328,7 @@ link here from other documents.
   primary/byte grids, seven 64x32 coarse layers with DGROUP:0D16 map-layer
   mapping, sea-level derivation (chunks 38/31/27/39/40) with displayed copy,
   18x32 history buffer/category mapping (98/99 + DGROUP:1D34), scenario
-  ID/clock/random flag (90..94), OMEGA energy (95/96), history-series counters
+  ID/clock/mode (90..94), OMEGA energy (95/96), history-series counters
   (51..57), event tables/counters/flags (20..22, 36/37, 49/50, 58..62, 84..89),
   last-edit coordinates (41..46), PRNG state (chunk 11), graph view title table
   and Population/BioMass/land/status-slot tables are documented and validated.
