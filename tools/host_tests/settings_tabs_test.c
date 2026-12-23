@@ -257,7 +257,8 @@ static void test_reset_locked(void)
     set(HOST_UI_SET_VOLUME, "7", HOST_UI_SRC_CLI);
     set(HOST_UI_SET_MUTE, "on", HOST_UI_SRC_ENV);
     settings_goto(&g_ui, HOST_UI_SET_SOUND);
-    /* The same by mouse. */
+    /* The same by mouse, at the end of a tab that scrolls. */
+    key(HOST_UI_KEY_END);
     CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_RESET_ALL, &r));
     click(r);
     CHECK(g_ui.mode == 2);
@@ -474,7 +475,9 @@ static void test_safe_mode(void)
         const HostSetting *s = host_setting(id);
         if (s->flags & HOST_SET_HIDDEN) continue;
         settings_goto(&g_ui, id);
-        int res = key(s->type == HOST_TYPE_INT ? HOST_UI_KEY_LEFT : HOST_UI_KEY_ENTER);
+        int res = s->type == HOST_TYPE_PATH && !s->restart_required ?
+                  host_ui_set_text(&g_ui, (HostUiSettingId)id, "x") :
+                  key(s->type == HOST_TYPE_INT ? HOST_UI_KEY_LEFT : HOST_UI_KEY_ENTER);
         CHECKF(((res & HOST_UI_EVENT_CHANGED) != 0) == !s->restart_required,
                "%s: only live settings change", s->key);
         CHECKF(g_ui.mode == 0 && g_ui.s[id].session >= !s->restart_required,
@@ -611,7 +614,7 @@ static void test_clipboard_on_every_tab(void)
         CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
         CHECKF(strcmp(g_ui.s[id].text, "cd") == 0, "%s: saved", s->key);
     }
-    CHECK(fields == 5);
+    CHECK(fields == 6);
     CHECK(strstr(get(), "keymap = cd\n") && strstr(get(), "enhance = cd\n"));
     host_clipboard_use(NULL);
     host_clipboard_memory_set(&mem, NULL, 0);

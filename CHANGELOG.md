@@ -17,6 +17,12 @@
   writes to the SimEarth folder.  The save folder is also a new setting: **Save
   folder** on the Saves tab of F9, or prefs `save_dir`.  Launchers, `--game-dir` and
   runs without a window work as before.
+- **Output device and latency (`docs/AUDIO.md` section 9, #66):** choose the sound
+  device under **Output device** on the Audio tab of the F9 settings, or with
+  `--audio-device`, `SIMEARTH_AUDIO_DEVICE` or prefs `audio_device`.  Changes apply
+  at once and notes keep playing.  If the device is unplugged, the system default
+  takes over until it is back.  **Latency** (`--audio-latency low|normal|high|very-high`)
+  sets how much sound is prepared ahead.  The defaults are as before.
 - **Quick-save and quick-load (`docs/QOL.md`, #31):** Ctrl+1, 2 and 3 save the
   planet to one of three slots, and Ctrl+Shift+1, 2 and 3 load it again.  If the
   planet has changed since your last save or load, Lovelock asks before it loads

@@ -801,3 +801,87 @@ measured by `audio_mixer_test.py`.  Only `authentic` is what the original played
    cutoff during music: no clicks, and each step is audible.
 3. Choose Play speaker tone with each tone, in PC speaker and in AdLib mode.
 4. Judge whether 2000 Hz is a good default cutoff.
+
+## 9. Output device and latency
+
+`src/recomp/audio_output.h` has the functions, at the end of `audio.c`.  They only
+close and open the output stream.  The synthesizers, mixer, volume and mute are left
+alone, so a held note goes on after a switch.  `audio_init()` resets all of those;
+never call it to change the device.
+
+| Control | Values (default) | Command line | Environment | Prefs |
+|---|---|---|---|---|
+| Output device | a device (system default) | `--audio-device NAME` | `SIMEARTH_AUDIO_DEVICE` | `audio_device` |
+| Latency | `low`, `normal`, `high`, `very-high` (`normal`) | `--audio-latency` | `SIMEARTH_AUDIO_LATENCY` | `audio_latency` |
+
+**Output device** on the Audio tab opens a page with the devices, what plays now
+(backend, driver, rate and buffer), a test tone and **Look again**.  The same facts go
+to the log as `[AUDIO] output ...` whenever they change.
+
+| Latency | Windows: blocks | Together | SDL: block |
+|---|---:|---:|---:|
+| `low` | 4 of 256 frames | 23 ms | 256 frames |
+| `normal` | 4 of 512 | 46 ms | 512 |
+| `high` | 8 of 512 | 93 ms | 1024 |
+| `very-high` | 16 of 512 | 186 ms | 2048 |
+
+The system adds its own delay.  With SDL the block is a request, and the driver
+decides how many it queues.
+
+What the game does is sampled once per 512 frames (12 ms) at most, whatever the
+latency; a PC speaker note that is shorter can be lost, as before.  Windows gets more
+latency from more blocks for that reason.  SDL can only use larger ones, so register
+writes and speaker changes carry their time, and each 512-frame part of a large block
+gets what was done up to its place in it.
+
+- **Sample rate:** there is no setting.  The synths, fades and filters work at 44,100
+  Hz, and Windows and SDL convert that to what the device uses.  Another rate would
+  add a resampler and no quality.
+- **Backends:** Windows plays through waveOut in both window builds, other systems
+  through SDL2.
+- **Saved text:** Windows saves the endpoint id and the name, and only the id counts,
+  so two equal devices stay apart.  A reinstalled driver can change the id; choose the
+  device again then.  SDL has names only, and may call a device
+  that was plugged in again `X (2)`: if no name is equal, the only device that is equal
+  without the number is used.  A name typed by hand must be complete;
+  `Name (#2)` is the second of two equal ones, as the page shows it.
+  Windows cuts names after 31 characters.
+- **Missing device:** the choice is kept, a warning is logged, and the system default
+  plays.  While a device is chosen, Lovelock looks every 2 s whether it is there.
+  One that cannot be opened is tried again after 1 s, then after twice as long each
+  time, up to 10 s.  One that opens and then fails is tried ever more rarely, up to
+  every 60 s, because each attempt interrupts the default.
+- **Lost stream:** four failed blocks in a row on Windows, 2 s without progress there (time
+  asleep does not count), or SDL reporting the device as stopped.  This also covers the system default.
+- **No stream:** `audio_output_service()` renders and discards the sound on the main
+  thread, so registers stay current and no events are lost.  It also keeps looking for
+  a device, up to every 10 s, even if there was none at the start.  With SDL these
+  attempts run on a thread of their own, because a driver may wait for a sound server.
+- **Headless runs** open and list no device, unless `SIMEARTH_AUDIO` is set.
+
+Only one reader may render at a time: the running stream, or the service while there
+is none.  If an old Windows audio thread does not end within 1 s, nothing new starts
+until it has.
+
+### Tests
+
+`audio_mixer_test.py` also runs `audio_output_test.c`: choosing, equal names, missing,
+unplugged, broken and returning devices, drivers that play one stream at a time, a
+hanging thread, and a switch in the middle of notes that must match an uninterrupted
+render sample by sample.  The winmm variant pulls a fake device while it plays; the
+SDL variant switches on the `dummy` driver.  `page_audio_test.c` covers the page.
+
+**Manual checks, not done yet.**  These need real devices on Windows and Linux:
+
+1. Choose each device during music: it moves there without a restart, the music goes
+   on, and Play test tone comes from the new device.
+2. Unplug the chosen USB or Bluetooth device: the default takes over within about
+   3 s.  Plug it in again: it is used again within about 3 s.
+3. The same with the page open: the list and "Now playing on" follow.
+4. With System default chosen, change the default in the system's sound settings: the
+   sound follows as it did before.
+5. Try each latency during music: `low` is clean on an idle PC, `very-high` is clean
+   on a busy one.
+6. Start with the chosen device unplugged, then plug it in.  The same with System
+   default and no device at all.
+7. Let the PC sleep and wake up: the sound returns.

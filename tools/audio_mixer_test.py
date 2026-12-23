@@ -3,7 +3,8 @@
 
 Builds tools/audio_mixer_test.c and runs it: the mixer offline, the winmm
 backend on a fake device (Windows only), and the SDL2 backend on SDL's dummy
-audio driver when SDL2 is installed.  Needs no game files and makes no sound.
+audio driver when SDL2 is installed.  tools/audio_output_test.c covers choosing
+and losing the output device (section 9).  Needs no game files and makes no sound.
 
     py -3.14 tools/audio_mixer_test.py
     python tools/audio_mixer_test.py --require-sdl     # fail if SDL2 is missing
@@ -46,7 +47,7 @@ def sdl_flags() -> list[str] | None:
 
 
 def build_and_run(name: str, defs: list[str], libs: list[str], msvc: Path | None,
-                  gcc: str | None) -> bool:
+                  gcc: str | None, source: str = SOURCE) -> bool:
     exe = WORK / (f"{name}_msvc" if msvc else name)
     if os.name == "nt":
         exe = exe.with_suffix(".exe")
@@ -62,14 +63,14 @@ def build_and_run(name: str, defs: list[str], libs: list[str], msvc: Path | None
             "cl /nologo /std:c11 /O2 /W3 /WX /D_CRT_SECURE_NO_WARNINGS "
             + " ".join(f"/D{d}" for d in defs) + " "
             + " ".join(f"/I {i}" for i in INCLUDES)
-            + f' "/Fe:{exe}" "/Fo:{exe.with_suffix(".obj")}" {SOURCE}\r\n',
+            + f' "/Fe:{exe}" "/Fo:{exe.with_suffix(".obj")}" {source}\r\n',
             encoding="ascii")
         cmd = ["cmd", "/c", str(bat)]
     else:
         cmd = [gcc, "-std=gnu11", "-O2", "-ffp-contract=off", "-Wall", "-Wextra",
                "-Werror", "-Wno-unused",
                *[f"-D{d}" for d in defs], *[f"-I{i}" for i in INCLUDES],
-               "-o", str(exe), SOURCE, *libs, "-lm"]
+               "-o", str(exe), source, *libs, "-lm"]
         env["PATH"] = str(Path(gcc).parent) + os.pathsep + env.get("PATH", "")
     cp = subprocess.run(cmd, cwd=ROOT, env=env, stdout=subprocess.PIPE,
                         stderr=subprocess.STDOUT)
@@ -97,6 +98,7 @@ def main() -> int:
     ok = True
     for msvc in ([vc] if vc else []) + ([None] if gcc else []):
         ok &= build_and_run("offline", ["AUDIO_OFFLINE_TEST"], [], msvc, gcc)
+        ok &= build_and_run("output", [], [], msvc, gcc, "tools/audio_output_test.c")
         if os.name == "nt":
             ok &= build_and_run("winmm", ["MIXER_TEST_WINMM"], [], msvc, gcc)
     sdl = sdl_flags() if gcc else None

@@ -315,6 +315,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
+| `SIMEARTH_AUDIO_DEVICE` | sound device by its full name (default: the system default); CLI `--audio-device` overrides it, prefs `audio_device` is the fallback |
+| `SIMEARTH_AUDIO_LATENCY` | `low`, `normal` (default), `high` or `very-high`; CLI `--audio-latency` overrides it, prefs `audio_latency` is the fallback |
 | `SIMEARTH_MUTE_MINIMIZED` | `1` silences the game while its window is minimized (default 0); CLI `--mute-minimized`/`--no-mute-minimized` overrides it, prefs `mute_minimized` is the fallback |
 | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
 | `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
@@ -571,7 +573,7 @@ Lovelock/
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
     audio_unit.c           deterministic offline synth buffer/WAV harness
     audio_fidelity.py      synthetic register traces measured against DOSBox (+ audio_render.c, audio_fidelity_ref.json)
-    audio_mixer_test.py    mixer checks offline and on silent winmm/SDL2 devices (+ audio_mixer_test.c)
+    audio_mixer_test.py    mixer checks offline and on silent winmm/SDL2 devices (+ audio_mixer_test.c, audio_output_test.c)
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     run_runtime_selftest.py, runtime_selftest.c  DOS/BIOS/mouse/video/timer
                            runtime unit selftests (game-free, MSVC + gcc)

@@ -4,6 +4,7 @@
  * themselves are rows in host/host_settings.c.
  */
 #include "host_ui.h"
+#include "audio_output.h"
 #include "host/page_dashboard.h"
 #include "host/page_mapview.h"
 #include "host/host_clipboard.h"
@@ -63,6 +64,8 @@ static void ui_value_text(int id, const HostUiSettingState *st,
         snprintf(buf, bufsz, "%s", st->i ? "on" : "off");
     else if (s->type == HOST_TYPE_PATH && !st->text[0])
         snprintf(buf, bufsz, "%s", s->empty_text);
+    else if (id == HOST_UI_SET_AUDIO_DEVICE)
+        snprintf(buf, bufsz, "%s", audio_output_text_name(st->text));
     else
         ui_persist_text(id, st, buf, bufsz);
 }
@@ -311,6 +314,9 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     if (changed) *changed = 0;
     char persist[1024];
     ui_persist_text((int)id, cand, persist, sizeof persist);
+    /* For messages: a device without its id. */
+    const char *shown = id == HOST_UI_SET_AUDIO_DEVICE ?
+                        audio_output_text_name(persist) : persist;
     char err[256];
     err[0] = '\0';
     if (desc->validate && desc->validate(persist, err, sizeof err) != 0) {
@@ -331,7 +337,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
         if (changed) *changed = 1;
         ui_status(ui, 0, host_text("settings.status.session",
                                    "%s = %s for this session (safe mode)"),
-                  desc->key, persist);
+                  desc->key, shown);
         ui_log(ui, "[UI] set %s=%s source=session mode=live", desc->key, persist);
         return 0;
     }
@@ -364,11 +370,15 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     ui->s[id].session = 0;
     if (changed) *changed = 1;
     if (clear_optional) {
-        ui_status(ui, 0, host_text("settings.status.cleared",
-                                   "Cleared %s (restart required)"), desc->key);
-        ui_log(ui, "[UI] cleared %s source=prefs mode=restart-required",
-               desc->key);
-        ui_log(ui, "[UI] pending_restart id=%s value=", desc->key);
+        int later = desc->restart_required;
+        ui_status(ui, 0, later ?
+                  host_text("settings.status.cleared",
+                            "Cleared %s (restart required)") :
+                  host_text("settings.status.cleared_live",
+                            "Cleared %s (applied)"), desc->key);
+        ui_log(ui, "[UI] cleared %s source=prefs mode=%s", desc->key,
+               later ? "restart-required" : "live");
+        if (later) ui_log(ui, "[UI] pending_restart id=%s value=", desc->key);
     } else if (desc->restart_required) {
         ui_status(ui, 0, host_text("settings.status.saved_restart",
                                    "Saved %s = %s (restart required)"),
@@ -379,7 +389,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     } else {
         ui_status(ui, 0, host_text("settings.status.saved_live",
                                    "Saved %s = %s (applied)"),
-                  desc->key, persist);
+                  desc->key, shown);
         ui_log(ui, "[UI] set %s=%s source=prefs mode=live",
                desc->key, persist);
     }
@@ -441,6 +451,37 @@ int host_ui_step_setting(HostUi *ui, HostUiSettingId id, int steps)
     int r = ui_adjust(ui, (int)id, steps);
     host_pages_invalidate(&ui->pages);      /* F9 may be showing the row */
     return r;
+}
+
+int host_ui_set_text(HostUi *ui, HostUiSettingId id, const char *text)
+{
+    const HostSetting *s = host_setting((int)id);
+    if (!ui || !ui->initialized || !s ||
+        (s->type != HOST_TYPE_LIST && s->type != HOST_TYPE_PATH))
+        return HOST_UI_EVENT_IGNORED;
+    ui_clear_status(ui);
+    int r = HOST_UI_EVENT_HANDLED, changed = 0;
+    if (!ui_refuse_change(ui, id)) {
+        HostUiSettingState cand = ui->s[id];
+        snprintf(cand.text, sizeof cand.text, "%s", text);
+        if (ui_commit_state(ui, id, &cand, &changed) == 0 && changed)
+            r |= HOST_UI_EVENT_CHANGED;
+    }
+    host_pages_invalidate(&ui->pages);
+    return r;
+}
+
+void host_ui_clear_message(HostUi *ui)
+{
+    ui_clear_status(ui);
+}
+
+/* Some settings have a page instead of a text field.  Returns 0 if this one
+ * does not, or if the page is not there. */
+static int ui_open_setting_page(HostUi *ui, int row)
+{
+    if (row != HOST_UI_SET_AUDIO_DEVICE) return 0;
+    return host_pages_open(&ui->pages, HOST_UI_PAGE_AUDIO) != HOST_UI_EVENT_IGNORED;
 }
 
 static int ui_start_edit(HostUi *ui, int setting)
@@ -867,6 +908,13 @@ static int ui_test_tone(HostUi *ui, int speaker)
     return HOST_UI_EVENT_HANDLED;
 }
 
+int host_ui_play_test_tone(HostUi *ui)
+{
+    int r = ui_test_tone(ui, 0);
+    host_pages_invalidate(&ui->pages);
+    return r;
+}
+
 static int ui_activate_selected(HostUi *ui)
 {
     if (ui->selected == HOST_UI_ROW_TEST_TONE) return ui_test_tone(ui, 0);
@@ -889,7 +937,7 @@ static int ui_activate_selected(HostUi *ui)
         return HOST_UI_EVENT_HANDLED;
     HostUiSettingId id = (HostUiSettingId)ui->selected;
     const HostSetting *desc = host_setting((int)id);
-    if (!desc) return HOST_UI_EVENT_HANDLED;
+    if (!desc || ui_open_setting_page(ui, (int)id)) return HOST_UI_EVENT_HANDLED;
     if (ui_refuse_change(ui, id)) return HOST_UI_EVENT_HANDLED;
     if (desc->type == HOST_TYPE_LIST || desc->type == HOST_TYPE_PATH) {
         ui_start_edit(ui, ui->selected);
@@ -1282,7 +1330,7 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
     ui->selected = row;
     if (row >= HOST_UI_SET_COUNT) return ui_activate_selected(ui);
     const HostSetting *desc = host_setting(row);
-    if (!desc) return HOST_UI_EVENT_HANDLED;
+    if (!desc || ui_open_setting_page(ui, row)) return HOST_UI_EVENT_HANDLED;
     if (ui_refuse_change(ui, (HostUiSettingId)row)) return HOST_UI_EVENT_HANDLED;
     if (desc->type == HOST_TYPE_LIST || desc->type == HOST_TYPE_PATH) {
         ui_start_edit(ui, row);
@@ -1430,7 +1478,8 @@ static void ui_build_help(const HostUi *ui, int row, char *out, size_t outsz)
     if (s->type == HOST_TYPE_PATH && ui->s[row].text[0]) {
         /* The row cuts long paths short. */
         size_t n = strlen(out);
-        snprintf(out + n, outsz - n, "\n%s", ui->s[row].text);
+        snprintf(out + n, outsz - n, "\n%s", row == HOST_UI_SET_AUDIO_DEVICE ?
+                 audio_output_text_name(ui->s[row].text) : ui->s[row].text);
     }
 }
 

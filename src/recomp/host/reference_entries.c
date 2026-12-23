@@ -259,6 +259,24 @@ static const HostReferenceEntry g_entries[] = {
       "change needs a restart.",
       "audio adlib blaster speaker covox tandy music", NULL,
       "docs/AUDIO.md; host_settings.c, sound" },
+    { "output_device", HOST_REF_PICTURE_SOUND, "Output device",
+      "Output device in the settings ({overlay}), on the Audio tab, chooses "
+      "which speakers or headphones Lovelock plays on.  It changes at once, and "
+      "Play test tone lets you hear where the sound goes.\n\n"
+      "If you unplug the chosen device, the system default takes over.  When it "
+      "is plugged in again, Lovelock goes back to it.\n\n"
+      "With System default, Lovelock plays where your system's sound settings "
+      "say.",
+      "speakers headphones headset usb bluetooth audio sound unplugged silent",
+      NULL,
+      "docs/AUDIO.md, section 9; page_audio.c" },
+    { "latency", HOST_REF_PICTURE_SOUND, "Latency and crackling",
+      "Latency in the settings ({overlay}), on the Audio tab, is how much sound "
+      "Lovelock prepares ahead.  If the sound crackles or has gaps, choose high "
+      "or very-high.  You then hear everything a little later.  Low reacts "
+      "sooner but needs a computer that is not busy.",
+      "audio sound delay lag buffer crackle stutter gaps", NULL,
+      "docs/AUDIO.md, section 9; host_settings.c, audio_latency" },
 
     /* ---- Playing SimEarth ----------------------------------------------- */
     { "new_planet", HOST_REF_PLAYING, "Starting a planet",

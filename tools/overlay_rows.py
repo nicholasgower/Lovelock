@@ -23,6 +23,16 @@ def ups_from_end(row: str) -> int:
     return len(rows) - 1 - rows.index(row)
 
 
+def downs(key: str, start_ms: int) -> str:
+    """UI script that goes from the first row of a tab to this setting, in steps
+    of 5 ms.  Ends with a semicolon."""
+    settings = (SRC / "host" / "host_settings.c").read_text(encoding="utf-8")
+    rows = re.findall(r'\.key = "(\w+)".*?\.tab = (\w+),', settings, re.S)
+    tab = dict(rows)[key]
+    n = [k for k, t in rows if t == tab].index(key)
+    return "".join(f"{start_ms + 5 * i}:key:DOWN;" for i in range(n))
+
+
 def audio_rows() -> int:
     """Rows of the Audio tab: its settings, the two tones and the actions."""
     settings = (SRC / "host" / "host_settings.c").read_text(encoding="utf-8")

@@ -15,12 +15,21 @@ static MMRESULT fake_open(HWAVEOUT *wo, UINT id, const WAVEFORMATEX *wf,
                           DWORD_PTR cb, DWORD_PTR inst, DWORD flags);
 static MMRESULT fake_write(HWAVEOUT wo, WAVEHDR *h, UINT size);
 static MMRESULT fake_ok(void);
+static MMRESULT fake_close(void);
+static UINT fake_count(void);
+static MMRESULT fake_caps(UINT_PTR id, WAVEOUTCAPSW *caps);
+static MMRESULT fake_message(HWAVEOUT wo, UINT msg, DWORD_PTR a, DWORD_PTR b);
+static DWORD fake_ticks(void);
+#define GetTickCount fake_ticks
+#define waveOutGetNumDevs fake_count
+#define waveOutGetDevCapsW(id, caps, n) fake_caps(id, caps)
+#define waveOutMessage fake_message
 #define waveOutOpen fake_open
 #define waveOutWrite fake_write
 #define waveOutPrepareHeader(wo, h, n) fake_ok()
 #define waveOutUnprepareHeader(wo, h, n) fake_ok()
 #define waveOutReset(wo) fake_ok()
-#define waveOutClose(wo) fake_ok()
+#define waveOutClose(wo) fake_close()
 #endif
 #ifdef MIXER_TEST_SDL
 #define SDL_MAIN_HANDLED
@@ -796,7 +805,7 @@ int main(void)
 
 #else /* a real backend on a silent device */
 
-#define CAP_FRAMES (SR_CAP * 4)
+#define CAP_FRAMES (SR_CAP * 24)
 #define SR_CAP 44100
 static int16_t g_cap[CAP_FRAMES * 2];
 static volatile unsigned g_cap_frames;
@@ -813,6 +822,7 @@ static void capture(const void *data, unsigned bytes)
 
 #ifdef MIXER_TEST_WINMM
 /* Plays buffers in order at the real rate; reports a gap as an underrun. */
+static volatile int g_frozen;   /* takes no more sound */
 static WAVEHDR *volatile g_q[64];
 static volatile LONG g_q_head, g_q_tail;
 static double g_q_end[64];      /* when each buffer ends, ms */
@@ -846,6 +856,7 @@ static DWORD WINAPI fake_device(LPVOID unused)
             else
                 WaitForSingleObject(timer, INFINITE);
         }
+        while (g_frozen) Sleep(1);
         AUD_BARRIER();
         g_q_tail++;
         h->dwFlags |= WHDR_DONE;
@@ -853,22 +864,62 @@ static DWORD WINAPI fake_device(LPVOID unused)
     return 0;
 }
 
+/* The PC slept: the clock is ahead, and the device may need a moment. */
+static volatile unsigned g_slept;
+static DWORD fake_ticks(void) { return (DWORD)GetTickCount64() + g_slept; }
+
 static MMRESULT fake_ok(void) { return MMSYSERR_NOERROR; }
+
+/* Two devices with one name.  The endpoint id of the second is g_pulled's. */
+static volatile int g_pulled, g_streams;
+static volatile UINT g_open_id;
+
+static MMRESULT fake_close(void) { g_streams--; return MMSYSERR_NOERROR; }
+static UINT fake_count(void) { return g_pulled ? 1 : 2; }
+
+static MMRESULT fake_caps(UINT_PTR id, WAVEOUTCAPSW *caps)
+{
+    if (id >= fake_count()) return MMSYSERR_BADDEVICEID;
+    memset(caps, 0, sizeof *caps);
+    wcscpy(caps->szPname, L"K\u00f6pfe");
+    return MMSYSERR_NOERROR;
+}
+
+static MMRESULT fake_message(HWAVEOUT wo, UINT msg, DWORD_PTR a, DWORD_PTR b)
+{
+    static const WCHAR *const ids[2] = { L"{0.0}.{one}", L"{0.0}.{two}" };
+    UINT_PTR i = (UINT_PTR)wo;
+    if (i >= fake_count()) return MMSYSERR_BADDEVICEID;
+    if (msg == WAVE_QUERY_ID_SIZE) {
+        *(ULONG *)a = (ULONG)((wcslen(ids[i]) + 1) * sizeof(WCHAR));
+        return MMSYSERR_NOERROR;
+    }
+    if (msg != WAVE_QUERY_ID || b < (wcslen(ids[i]) + 1) * sizeof(WCHAR))
+        return MMSYSERR_NOTSUPPORTED;
+    wcscpy((WCHAR *)a, ids[i]);
+    return MMSYSERR_NOERROR;
+}
 
 static MMRESULT fake_open(HWAVEOUT *wo, UINT id, const WAVEFORMATEX *wf,
                           DWORD_PTR cb, DWORD_PTR inst, DWORD flags)
 {
-    (void)id; (void)cb; (void)inst; (void)flags;
+    static int device_running;
+    (void)cb; (void)inst; (void)flags;
+    if (id != WAVE_MAPPER && id >= fake_count()) return MMSYSERR_BADDEVICEID;
+    g_open_id = id;
+    g_streams++;
     g_channels = wf->nBlockAlign == 4 && wf->nAvgBytesPerSec == 4 * SR_CAP ?
                  wf->nChannels : -1;
     *wo = (HWAVEOUT)(uintptr_t)1;
-    CloseHandle(CreateThread(NULL, 0, fake_device, NULL, 0, NULL));
+    if (!device_running) CloseHandle(CreateThread(NULL, 0, fake_device, NULL, 0, NULL));
+    device_running = 1;
     return MMSYSERR_NOERROR;
 }
 
 static MMRESULT fake_write(HWAVEOUT wo, WAVEHDR *h, UINT size)
 {
     (void)wo; (void)size;
+    if (g_pulled && g_open_id == 1) return MMSYSERR_NODRIVER;
     double t = now_ms();
     if (g_free_at && g_free_at < t) g_underruns++;
     if (g_free_at < t) g_free_at = t;
@@ -897,6 +948,9 @@ static void SDLCALL capture_cb(void *user, Uint8 *stream, int len)
     capture(stream, (unsigned)len);
 }
 
+static volatile int g_no_device;        /* opening takes a while and fails */
+static SDL_threadID g_main_thread;
+
 #undef SDL_OpenAudioDevice
 static SDL_AudioDeviceID test_sdl_open(const char *dev, int cap,
                                        const SDL_AudioSpec *want,
@@ -907,6 +961,10 @@ static SDL_AudioDeviceID test_sdl_open(const char *dev, int cap,
     if (!drv || strcmp(drv, "dummy") != 0) {
         printf("FAIL refusing to open audio driver %s\n", drv ? drv : "(none)");
         exit(1);
+    }
+    if (g_no_device) {
+        if (SDL_ThreadID() != g_main_thread) SDL_Delay(400);
+        return 0;
     }
     g_channels = want->channels;
     g_real_cb = want->callback;
@@ -1012,12 +1070,111 @@ int main(void)
     CHECKF(mt.left < mt.right, "meters %d/%d", mt.left, mt.right);
     /* A busy machine may delay a thread once; a slow mixer would fail often. */
     CHECKF(g_underruns <= 2, "%d underruns in %u frames", g_underruns, g_cap_frames);
+
+    /* Another device and another block size, live. */
+    AudioDevice dev[4];
+    AudioOutputStatus st;
+#ifdef MIXER_TEST_WINMM
+    static const char second[] = "{0.0}.{two} K\xC3\xB6pfe";
+    CHECK(audio_output_devices(dev, 4) == 2 && !strcmp(dev[1].id, second) &&
+          !strcmp(dev[1].name, "K\xC3\xB6pfe (#2)"));
+    CHECK(g_open_id == WAVE_MAPPER);
+    audio_output_set_device(second);
+    CHECK(g_open_id == 1 && g_streams == 1);
+    advance(4096);
+    /* Pulled: its writes fail, and the system default takes over. */
+    g_pulled = 1;
+    for (int i = 0; i < 1000 && g_open_id == 1; i++) { nap(); audio_output_service(); }
+    audio_output_status(&st);
+    CHECK(g_open_id == WAVE_MAPPER && g_streams == 1 && st.open && st.fallback);
+    advance(4096);
+    g_pulled = 0;
+    for (int i = 0; i < 1000 && g_open_id != 1; i++) { nap(); audio_output_service(); }
+    audio_output_status(&st);
+    CHECK(g_open_id == 1 && g_streams == 1 && !st.fallback);
+
+    /* Eight hours of sleep, and the device needs 0.3 s more: the same stream. */
+    unsigned changes = audio_output_changes();
+    g_frozen = 1;
+    Sleep(200);
+    g_slept += 8 * 3600000u;
+    for (int i = 0; i < 60; i++) { nap(); audio_output_service(); }
+    CHECK(!be_lost());
+    g_frozen = 0;
+    f = advance(4096);
+    CHECK(g_cap_frames >= f + 4096 && audio_output_changes() == changes);
+    /* A device that really stops is still noticed. */
+    g_frozen = 1;
+    for (int i = 0; i < 2000 && !be_lost(); i++) nap();
+    CHECK(be_lost());
+    g_frozen = 0;
+    for (int i = 0; i < 200 && be_lost(); i++) { nap(); audio_output_service(); }
+    CHECK(g_audio_ready && !be_lost());
+#else
+    /* The dummy driver has one device and plays one stream at a time. */
+    int n = audio_output_devices(dev, 4);
+    CHECKF(n == 1 && dev[0].name[0], "%d devices", n);
+    audio_output_set_device(dev[0].id);
+    audio_output_status(&st);
+    CHECK(st.open && !st.fallback && !strcmp(st.device, dev[0].name));
+    CHECK(!strcmp(st.backend, "sdl2 (dummy)"));
+    audio_output_set_device("not a device");
+    audio_output_status(&st);
+    CHECK(st.open && st.fallback && !st.device[0]);
+    CHECK(!be_lost());
+#endif
+    f = advance(4096);
+    CHECK(g_cap_frames >= f + 4096);
+    for (int k = 0; k < AUDIO_LATENCY_COUNT; k++) {
+        audio_output_set_latency(k);
+        audio_output_status(&st);
+        CHECK(st.open && st.frames == g_be_size[k].frames);
+        f = advance(8192);
+        CHECKF(g_cap_frames >= f + 8192, "latency %d plays", k);
+#ifdef MIXER_TEST_WINMM
+        /* All buffers but the ones being refilled are waiting; small ones, so
+         * that a short note is not lost between two. */
+        static const int queued[] = { 4, 4, 8, 16 };
+        int most = 0;
+        for (int i = 0; i < 20; i++) {
+            int q = 0;
+            for (int j = 0; j < AUDIO_NBUF; j++) q += g_busy[j];
+            if (q > most) most = q;
+            nap();
+        }
+        CHECKF(most == queued[k] && st.frames <= 512, "latency %d queues %d", k, most);
+#endif
+    }
+
     audio_shutdown();
     CHECK(!g_audio_ready);
     f = g_cap_frames;
     for (int i = 0; i < 10; i++) nap();
     CHECK(g_cap_frames == f);
 #ifdef MIXER_TEST_SDL
+    /* Nothing to play on at the start: it keeps looking, without waiting. */
+    g_main_thread = SDL_ThreadID();
+    g_no_device = 1;
+    audio_output_set_device("");
+    audio_init();
+    CHECK(!g_audio_ready);
+    unsigned slowest = 0, attempts = 0;
+    for (int i = 0; i < 500; i++) {
+        unsigned t0 = be_ms();
+        int was = g_out.opening;
+        audio_output_service();
+        attempts += g_out.opening && !was;
+        if (be_ms() - t0 > slowest) slowest = be_ms() - t0;
+        nap();
+    }
+    CHECKF(attempts >= 1 && slowest < 100, "%u attempts, %u ms", attempts, slowest);
+    g_no_device = 0;
+    g_cap_frames = 0;
+    for (int i = 0; i < 2400 && !g_audio_ready; i++) { nap(); audio_output_service(); }
+    CHECK(g_audio_ready);
+    f = advance(4096);
+    CHECK(g_cap_frames >= f + 4096);
+    audio_shutdown();
     return ht_finish("mixer_sdl_dummy");
 #else
     return ht_finish("mixer_winmm_fake");

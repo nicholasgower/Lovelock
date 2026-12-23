@@ -28,6 +28,7 @@ typedef HwRect HostUiRect;
 
 #define HOST_UI_PAGE_SETTINGS "settings"
 #define HOST_UI_PAGE_SHORTCUTS "shortcuts"      /* host/page_shortcuts.h */
+#define HOST_UI_PAGE_AUDIO "audio_output"       /* host/page_audio.h */
 
 /* Row ids.  Settings use their HostUiSettingId; every tab lists its own
  * settings and then these actions, except that the two tones are only on the
@@ -139,6 +140,13 @@ const char *host_ui_setting_value_text(const HostUi *ui, HostUiSettingId id,
  * Returns HOST_UI_EVENT_*, with CHANGED if the value moved; ui->status holds
  * the message, and is an error if ui->status_is_error. */
 int host_ui_step_setting(HostUi *ui, HostUiSettingId id, int steps);
+
+/* Save and apply the text of a list or path setting, as the row's text field
+ * would.  Returns HOST_UI_EVENT_* and sets ui->status like the above. */
+int host_ui_set_text(HostUi *ui, HostUiSettingId id, const char *text);
+/* The Play test tone row, for another page; the message goes to ui->status. */
+int host_ui_play_test_tone(HostUi *ui);
+void host_ui_clear_message(HostUi *ui);
 
 /* Registry shared by all overlays; other pages register here after
  * host_ui_init().  NULL before that. */
