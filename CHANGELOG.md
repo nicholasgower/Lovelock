@@ -107,6 +107,18 @@
 - **Reduce motion (`docs/QOL.md`, #64):** hides the moving sound meters and shows fewer
   messages, for longer.  On the Picture tab; by default it follows Windows, KDE or
   GTK.  The game itself does not change.
+- **Restore a backup (`docs/SAVE_MANAGER.md`, #36):** the Backups tab of that page shows
+  which file each backup came from, and when and why it was made.  Restore puts it back
+  or saves it as a new file, and loads it.  The file it replaces is backed up first.
+- **Old backups are cleaned up (`docs/AUTOSAVE.md`, #38):** Lovelock keeps the newest
+  100 backups of each planet file and everything from the last 7 days.  You can change
+  both on the Saves tab and set a limit for the space.  Your own saves, the newest good
+  backup and all backups from earlier versions are never removed.
+- **Recovery after a crash (`docs/RECOVERY.md`, #33):** if Lovelock crashed or was
+  killed, it offers the autosaves and backups that are newer than your last save, with
+  the date on the planet.  Nothing is loaded unless you agree, and no file is changed.
+  Turn it off with **Offer recovery** on the Saves tab, `--no-save-recovery`,
+  `SIMEARTH_SAVE_RECOVERY=0` or `save_recovery = off`.
 
 ### Changed
 

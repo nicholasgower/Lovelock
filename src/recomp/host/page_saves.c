@@ -6,6 +6,8 @@
 #include "host_path.h"
 #include "host_text.h"
 #include "map_palette.h"
+#include "save_paths.h"
+#include "save_restore.h"
 
 #include <ctype.h>
 #include <stdio.h>
@@ -39,7 +41,7 @@ static struct {
     char search[64];
     HwTextField find;
     SavesAsk ask;
-    int ask_accept, ask_hover;  /* focused button: 1 = do it */
+    int ask_focus, ask_hover;   /* 0 Cancel, 1 do it, 2 the other way */
     char name[128];
     HwTextField rename;
     int skip_space;             /* the space that pressed a button */
@@ -49,7 +51,7 @@ static struct {
 
 static void say(int is_error, const char *text)
 {
-    snprintf(g.message, sizeof g.message, "%s", text);
+    snprintf(g.message, sizeof g.message, "%.399s", text);
     g.is_error = is_error;
 }
 
@@ -108,8 +110,10 @@ static int compare_rows(const void *x, const void *y)
     }
     if (!d && g.sort != SORT_NEWEST)
         d = compare_text(host_path_base(a->path), host_path_base(b->path));
-    if (!d) d = (a->mtime < b->mtime) - (a->mtime > b->mtime);
+    if (!d) d = (a->when < b->when) - (a->when > b->when);
     if (!d) d = compare_text(a->path, b->path);
+    /* Backups made within a second: their names count on. */
+    if (g.sort == SORT_NEWEST && a->when == b->when && a->kind == SAVE_KIND_BACKUP) d = -d;
     return d ? d : (a->id > b->id) - (a->id < b->id);
 }
 
@@ -189,6 +193,7 @@ static const char *button_name(int area, int compact)
                       : host_text("saves.as_grid", "Grid");
     case SAVES_LOAD: return host_text("saves.load", "Load");
     case SAVES_COPY:
+        if (g.tab == SAVE_KIND_BACKUP) return host_text("saves.restore", "Restore");
         if (compact) return host_text("saves.copy_short", "Copy");
         return g.tab == SAVE_KIND_PLANET ?
             host_text("saves.duplicate", "Duplicate") :
@@ -234,8 +239,13 @@ static const char *empty_text(void)
     case SAVE_KIND_QUICK:
         return host_text("saves.no_quick", "There are no quick saves yet.");
     case SAVE_KIND_AUTOSAVE:
-        return host_text("saves.no_auto", "There are no autosaves.");
+        return host_text("saves.no_auto", "There are no autosaves yet.  To "
+                         "have some, turn on Autosave in the settings, on the Saves tab.");
     case SAVE_KIND_BACKUP:
+        if (!save_backup_enabled())
+            return host_text("saves.backups_off", "Save backups is off, so no backups are "
+                             "made.  To keep the old file when a save replaces it, turn "
+                             "it on in the settings, on the Saves tab.");
         return host_text("saves.no_backups", "There are no backups yet.  Lovelock makes "
                          "one when a save replaces a planet file.");
     default:
@@ -248,11 +258,61 @@ static const char *planet_name(const SaveEntry *e)
     return e->planet[0] ? e->planet : save_entry_scenario(e);
 }
 
+static void age_text(int64_t when, char *out, size_t n)
+{
+    long long min = ((long long)time(NULL) - when) / 60;
+    if (min < 1) snprintf(out, n, "%s", host_text("saves.age_now", "just now"));
+    else if (min < 120)
+        snprintf(out, n, host_text("saves.age_minutes", "%lld min ago"), min);
+    else if (min < 48 * 60)
+        snprintf(out, n, host_text("saves.age_hours", "%lld hours ago"), min / 60);
+    else
+        snprintf(out, n, host_text("saves.age_days", "%lld days ago"), min / (24 * 60));
+}
+
+/* Where a backup came from, when and why. */
+static void backup_text(const SaveEntry *e, int brief, char *out, size_t n)
+{
+    char label[300], date[32], age[40], dir[HOST_PATH_MAX];
+    save_entry_label(e, label, sizeof label);
+    file_date(e->when, date, sizeof date);
+    age_text(e->when, age, sizeof age);
+    if (brief) {
+        snprintf(out, n, "%s (%s)", date, age);
+        return;
+    }
+    if (!e->origin || !host_path_dir(e->origin, dir, sizeof dir))
+        snprintf(dir, sizeof dir, "%s", host_text("saves.not_known", "not known"));
+    snprintf(out, n, host_text("saves.backup_facts",
+             "Backup of %s\nMade %s\n%s, %lu KB\n%s\nFrom: %s"), label, date, age,
+             (unsigned long)((e->size + 1023) / 1024),
+             e->why == SAVE_BACKUP_SAVED ? host_text("saves.why_saved", "A save replaced it.") :
+             e->why == SAVE_BACKUP_RESTORED ? host_text("saves.why_restored",
+                                                        "Restoring replaced it.") :
+             host_text("saves.why_unknown", "Made by an older Lovelock."), dir);
+}
+
+/* How many backups there are of a planet. */
+static int backups_of(const SaveEntry *e)
+{
+    char full[HOST_PATH_MAX];
+    int n = 0;
+    if (!host_path_abs(e->path, full, sizeof full)) return 0;
+    for (int i = 0; i < save_catalog_count(); i++) {
+        const SaveEntry *b = save_catalog_at(i);
+        /* DOS names: the game may have written the same file in capitals. */
+        n += b->kind == SAVE_KIND_BACKUP && b->origin && !compare_text(b->origin, full);
+    }
+    return n;
+}
+
 /* What is known about a file.  Short texts keep to two lines. */
 static HwColor describe(const SaveEntry *e, int brief, char *out, size_t n)
 {
-    char clock[64], date[32], dir[HOST_PATH_MAX];
+    char clock[64], date[32], dir[HOST_PATH_MAX], more[HOST_PATH_MAX + 500];
+    int backup = e->kind == SAVE_KIND_BACKUP;
     file_date(e->mtime, date, sizeof date);
+    if (backup) backup_text(e, brief, more, sizeof more);
     save_entry_clock(e, clock, sizeof clock);
     if (!e->read) {
         snprintf(out, n, "%s", host_text("saves.reading", "Reading..."));
@@ -264,21 +324,33 @@ static HwColor describe(const SaveEntry *e, int brief, char *out, size_t n)
         return HW_COL_TEXT_MUTED;
     }
     if (e->errors) {
-        snprintf(out, n, "%s", save_entry_problem(e));
+        snprintf(out, n, "%s%s%s", save_entry_problem(e), backup ? "\n" : "",
+                 backup ? more : "");
         return HW_COL_TEXT_ERROR;
     }
     /* A planet can be named after its type. */
     const char *name = planet_name(e), *type = save_entry_scenario(e);
     int same = !strcmp(name, type);
     if (brief) {
-        snprintf(out, n, "%s%s%s\n%s", name, same ? "" : ", ", same ? "" : type, clock);
+        snprintf(out, n, "%s%s%s\n%s", name, same ? "" : ", ", same ? "" : type,
+                 backup ? more : clock);
         return HW_COL_TEXT;
     }
     if (!host_path_dir(e->path, dir, sizeof dir) || !strcmp(dir, "."))
         snprintf(dir, sizeof dir, "%s", host_text("saves.save_folder", "Save folder"));
-    int k = snprintf(out, n, "%s\n%s%s%s\n\n", name, same ? "" : type, same ? "" : "\n",
-                     clock);
+    int k = snprintf(out, n, "%s\n%s%s%s\n%s", name, same ? "" : type, same ? "" : "\n",
+                     clock, backup ? "" : "\n");
     if (k < 0 || (size_t)k >= n) return HW_COL_TEXT;
+    if (backup) {
+        snprintf(out + k, n - (size_t)k, "%s", more);
+        return HW_COL_TEXT;
+    }
+    int copies = e->kind == SAVE_KIND_PLANET ? backups_of(e) : 0;
+    if (copies) {
+        int m = snprintf(out + k, n - (size_t)k, host_text("saves.backup_count",
+                         "Backups: %d\n"), copies);
+        if (m > 0 && (size_t)m < n - (size_t)k) k += m;
+    }
     snprintf(out + k, n - (size_t)k, host_text("saves.file_facts",
              "File date: %s\nIn: %s%s"), date, dir,
              is_current(e) ? host_text("saves.playing", "\nYou are playing this file.")
@@ -330,7 +402,7 @@ static void layout(HwView v, Layout *lo)
     HwRect hint = { in.x, in.y + in.h - (int)lo->font, in.w, (int)lo->font };
     lo->hint = hint;
     int by = hint.y - gap - bar, n = SAVES_AREAS - FIRST_BUTTON;
-    int spare = in.w - (n - 1) * gap;
+    int between = compact ? 2 : gap, spare = in.w - (n - 1) * between;
     for (int a = FIRST_BUTTON; a < SAVES_AREAS; a++)
         spare -= hw_text_cols(button_name(a, compact)) * HW_FONT_W + 4;
     int extra = spare > 0 ? spare / n : 0;
@@ -340,7 +412,7 @@ static void layout(HwView v, Layout *lo)
         HwRect b = { x, by, hw_text_cols(button_name(a, compact)) * HW_FONT_W + 4 +
                      extra, bar };
         lo->area[a] = b;
-        x += b.w + gap;
+        x += b.w + between;
     }
 
     int top = y + bar + gap, room = by - gap - top;
@@ -396,7 +468,7 @@ static int entry_hit(int x, int y)
 }
 
 typedef struct AskLayout {
-    HwRect panel, title, body, field, button[2];    /* cancel, accept */
+    HwRect panel, title, body, field, button[3];    /* see g.ask_focus */
     HwFont font;
 } AskLayout;
 
@@ -404,11 +476,40 @@ static const char *ask_title(void)
 {
     return g.ask == SAVES_ASK_NAME ? host_text("saves.ask_name", "New name") :
            g.ask == SAVES_ASK_TRASH ? host_text("saves.ask_trash", "Move to trash?") :
+           g.ask == SAVES_ASK_RESTORE ? host_text("saves.ask_restore", "Restore and load?") :
                                       host_text("saves.ask_delete", "Delete for good?");
 }
 
-static const char *ask_accept(void)
+/* The file a backup came from, if Restore may put it back there. */
+static const char *restore_place(const SaveEntry *e)
 {
+    char why[300];
+    return e && e->origin && save_path_check(e->origin, g.host.game_dir, why, sizeof why)
+        ? e->origin : NULL;
+}
+
+/* Buttons from left to right. */
+static int ask_order(int out[3])
+{
+    int n = 0;
+    if (g.ask != SAVES_ASK_RESTORE || restore_place(selected())) out[n++] = 1;
+    if (g.ask == SAVES_ASK_RESTORE) out[n++] = 2;
+    out[n++] = 0;
+    return n;
+}
+
+static void ask_move(int dir)
+{
+    int order[3], n = ask_order(order), at = 0;
+    for (int i = 0; i < n; i++) if (order[i] == g.ask_focus) at = i;
+    g.ask_focus = order[(at + dir + n) % n];
+}
+
+static const char *ask_button(int which)
+{
+    if (which == 0) return host_text("saves.cancel", "Cancel");
+    if (which == 2) return host_text("saves.new_file", "New file");
+    if (g.ask == SAVES_ASK_RESTORE) return host_text("saves.put_back", "Put it back");
     return g.ask == SAVES_ASK_NAME ? host_text("saves.rename", "Rename") :
            g.ask == SAVES_ASK_TRASH ? host_text("saves.trash", "Move to trash") :
                                       host_text("saves.delete", "Delete");
@@ -430,6 +531,18 @@ static void ask_body(char *out, size_t n)
         snprintf(out, n, "%s", g.is_error && g.message[0] ? g.message :
                  *note ? note : host_text("saves.name_hint",
                  "The file stays in its folder and keeps its contents."));
+    } else if (g.ask == SAVES_ASK_RESTORE) {
+        const char *place = restore_place(e);
+        if (!place)
+            snprintf(out, n, "%s", host_text("saves.restore_new", "New file: a copy in "
+                     "your save folder.  Nothing is replaced."));
+        else
+            snprintf(out, n, host_text("saves.restore_body", "Put it back: %s\n%s\n"
+                     "New file: a copy in your save folder.  Nothing is replaced."), place,
+                     host_path_kind(place) == HOST_PATH_ABSENT ?
+                     host_text("saves.restore_gone", "There is no such file now.") :
+                     host_text("saves.restore_kept", "The file there now becomes a backup "
+                               "first."));
     } else if (g.ask == SAVES_ASK_TRASH) {
         snprintf(out, n, host_text("saves.trash_body", "%s%s"), label, playing);
     } else {
@@ -464,11 +577,13 @@ static void ask_layout(HwView v, AskLayout *lo)
     r.y += field;
     r.h = lines * line;
     lo->body = r;
-    int bw = small ? 112 : 128;
-    HwRect b = { p.x + w - pad - 2 * bw - 8, p.y + h - pad - bh, bw, bh };
-    lo->button[1] = b;
-    b.x += bw + 8;
-    lo->button[0] = b;
+    int order[3], n = ask_order(order), bw = small ? 112 : 128;
+    if (bw > (inner - 8 * (n - 1)) / n) bw = (inner - 8 * (n - 1)) / n;
+    HwRect b = { p.x + w - pad - n * bw - 8 * (n - 1), p.y + h - pad - bh, bw, bh };
+    for (int i = 0; i < n; i++) {
+        lo->button[order[i]] = b;
+        b.x += bw + 8;
+    }
 }
 
 /* ---- actions ------------------------------------------------------------- */
@@ -476,16 +591,16 @@ static void ask_layout(HwView v, AskLayout *lo)
 static void ask(SavesAsk what)
 {
     g.ask = what;
-    g.ask_accept = what == SAVES_ASK_NAME;
+    g.ask_focus = what == SAVES_ASK_NAME;
+    if (what == SAVES_ASK_RESTORE && !restore_place(selected())) g.ask_focus = 2;
     g.ask_hover = -1;
     host_pages_question(g.pages);
 }
 
-static int do_load(const SaveEntry *e)
+static int do_load(const char *from, const char *label)
 {
-    char label[300], path[HOST_PATH_MAX];
-    save_entry_label(e, label, sizeof label);
-    snprintf(path, sizeof path, "%s", e->path);
+    char path[HOST_PATH_MAX];
+    snprintf(path, sizeof path, "%s", from);
     log_file("load", path);
     /* Queued before a pause held for the pages ends, so that no time passes and
      * the question about unsaved progress stays honest. */
@@ -495,7 +610,8 @@ static int do_load(const SaveEntry *e)
 
 static void do_copy(const SaveEntry *e)
 {
-    char name[300], dir[HOST_PATH_MAX] = ".", path[HOST_PATH_MAX], err[400], text[400];
+    char name[300], dir[HOST_PATH_MAX], path[HOST_PATH_MAX], err[400], text[400];
+    if (!save_dir_path(SAVE_DIR_PLAYER, dir, sizeof dir)) return;
     if (e->kind == SAVE_KIND_PLANET) {
         snprintf(name, sizeof name, "%s", host_path_base(e->path));
         name[strlen(name) - 4] = '\0';                  /* always .pla */
@@ -520,6 +636,32 @@ static void do_copy(const SaveEntry *e)
     snprintf(text, sizeof text, host_text("saves.copied", "Copied to %s"),
              host_path_base(path));
     say(0, text);
+}
+
+static int do_restore(const SaveEntry *e, int as_new)
+{
+    char label[300], dir[HOST_PATH_MAX], path[HOST_PATH_MAX], err[HOST_PATH_MAX + 400];
+    const char *place = restore_place(e);
+    int ok;
+    save_entry_label(e, label, sizeof label);
+    if (as_new || !place) {
+        size_t n = strlen(label);
+        if (n > 4 && !compare_text(label + n - 4, ".pla")) label[n - 4] = '\0';
+        if (!save_dir_path(SAVE_DIR_PLAYER, dir, sizeof dir)) return HOST_UI_EVENT_HANDLED;
+        ok = save_file_copy(e->path, dir, label, g.host.game_dir, path, sizeof path, err,
+                            sizeof err);
+        snprintf(label, sizeof label, "%.299s", ok ? host_path_base(path) : "");
+    } else {
+        snprintf(path, sizeof path, "%s", place);
+        ok = save_restore(e->path, path, g.host.game_dir, err, sizeof err);
+    }
+    if (!ok) {
+        say(1, err);
+        rescan();
+        return HOST_UI_EVENT_HANDLED;
+    }
+    log_file("restored", path);
+    return do_load(path, label);
 }
 
 static void start_rename(const SaveEntry *e)
@@ -565,8 +707,15 @@ static int activate(int area)
     switch (area) {
     case SAVES_SORT: g.sort = (Sort)((g.sort + 1) % SORTS); rebuild(row); break;
     case SAVES_VIEW: g.grid = !g.grid; g.view.w = 0; break;
-    case SAVES_LOAD: return do_load(e);
-    case SAVES_COPY: do_copy(e); break;
+    case SAVES_LOAD: {
+        char label[300];
+        save_entry_label(e, label, sizeof label);
+        return do_load(e->path, label);
+    }
+    case SAVES_COPY:
+        if (e->kind == SAVE_KIND_BACKUP) ask(SAVES_ASK_RESTORE);
+        else do_copy(e);
+        break;
     case SAVES_RENAME: start_rename(e); break;
     case SAVES_TRASH: ask(SAVES_ASK_TRASH); break;
     case SAVES_REVEAL: do_reveal(e); break;
@@ -637,7 +786,8 @@ static void answer(int accept)
         return;
     }
     g.ask = SAVES_ASK_NOTHING;
-    remove_file(e, what == SAVES_ASK_DELETE);
+    if (what == SAVES_ASK_RESTORE) (void)do_restore(e, accept == 2);
+    else remove_file(e, what == SAVES_ASK_DELETE);
 }
 
 /* ---- input --------------------------------------------------------------- */
@@ -718,11 +868,13 @@ static int ask_key(HostUiKey key, unsigned mods)
         answer(0);
         return HOST_UI_EVENT_HANDLED;
     case HOST_UI_KEY_ENTER:
-        answer(g.ask_accept);
+        answer(g.ask_focus);
         return HOST_UI_EVENT_HANDLED;
-    case HOST_UI_KEY_TAB: case HOST_UI_KEY_BACKTAB:
-    case HOST_UI_KEY_UP: case HOST_UI_KEY_DOWN:
-        g.ask_accept = !g.ask_accept;
+    case HOST_UI_KEY_TAB: case HOST_UI_KEY_DOWN:
+        ask_move(1);
+        return HOST_UI_EVENT_HANDLED;
+    case HOST_UI_KEY_BACKTAB: case HOST_UI_KEY_UP:
+        ask_move(-1);
         return HOST_UI_EVENT_HANDLED;
     default: break;
     }
@@ -730,10 +882,10 @@ static int ask_key(HostUiKey key, unsigned mods)
         say(0, "");
         hw_field_key(&g.rename, key, mods, host_clipboard());
     } else if (key == HOST_UI_KEY_LEFT || key == HOST_UI_KEY_RIGHT) {
-        g.ask_accept = !g.ask_accept;
+        ask_move(key == HOST_UI_KEY_LEFT ? -1 : 1);
     } else if (key == HOST_UI_KEY_SPACE) {
         g.skip_space = 1;
-        answer(g.ask_accept);
+        answer(g.ask_focus);
     }
     return HOST_UI_EVENT_HANDLED;
 }
@@ -822,7 +974,7 @@ static int ask_mouse(const HwMouse *m, HwView view)
     if (g.ask == SAVES_ASK_NAME && hw_field_mouse(&g.rename, lo.field, m))
         return HOST_UI_EVENT_HANDLED;
     g.ask_hover = -1;
-    for (int i = 0; i < 2; i++)
+    for (int i = 0; i < 3; i++)
         if (hw_rect_contains(&lo.button[i], m->x, m->y)) g.ask_hover = i;
     if (m->type == HW_MOUSE_DOWN && m->button == 0 && g.ask_hover >= 0)
         answer(g.ask_hover);
@@ -896,7 +1048,7 @@ static void draw_row(HwCtx *c, const Layout *lo, const SaveEntry *e, HwRect r)
     int dc = cols >= 34 ? 16 : cols >= 24 ? 10 : 0;     /* without the time */
     HwColor col = bad ? HW_COL_TEXT_WARN : HW_COL_TEXT;
     save_entry_label(e, label, sizeof label);
-    file_date(e->mtime, date, sizeof date);
+    file_date(e->when, date, sizeof date);
     date[dc < (int)sizeof date ? dc : 0] = '\0';
     hw_list_draw_row(c, r, row_state(sel));
     hw_text(c, r.x + 3, y, lo->font, label, cols - dc - 1,
@@ -912,7 +1064,7 @@ static void draw_tile(HwCtx *c, const SaveEntry *e, HwRect r)
     char label[300], date[32];
     int sel = e->id == g.selected, bad = e->read && e->errors;
     save_entry_label(e, label, sizeof label);
-    file_date(e->mtime, date, sizeof date);
+    file_date(e->when, date, sizeof date);
     hw_list_draw_row(c, r, row_state(sel));
     draw_map(c, e, r.x + 4, r.y + 4);
     int low = g.tile_h != TILE_H, y = r.y + SAVE_MAP_H + (low ? 6 : 8);
@@ -940,17 +1092,16 @@ static void draw_ask(HwCtx *c)
     hw_text_box(c, lo.body, lo.font, body, 2,
                 hw_color(c, g.is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT));
     hw_clip_pop(c);
-    for (int i = 0; i < 2; i++)
-        hw_button(c, lo.button[i], i ? ask_accept() :
-                  host_text("saves.cancel", "Cancel"),
-                  (g.ask_accept == i ? HW_FOCUSED : 0) |
-                  (g.ask_hover == i ? HW_HOVERED : 0));
+    for (int i = 0; i < 3; i++)
+        if (lo.button[i].w)
+            hw_button(c, lo.button[i], ask_button(i), (g.ask_focus == i ? HW_FOCUSED : 0) |
+                      (g.ask_hover == i ? HW_HOVERED : 0));
 }
 
 static void page_render(void *user, HwCtx *c)
 {
     const char *names[SAVE_KINDS];
-    char text[HOST_PATH_MAX + 400];
+    char text[HOST_PATH_MAX + 1200];
     Layout lo;
     (void)user;
     layout(c->view, &lo);
@@ -1112,10 +1263,10 @@ int host_saves_area_rect(SavesArea area, HwRect *out)
     return to_client(lo.area[area], out);
 }
 
-int host_saves_answer_rect(int accept, HwRect *out)
+int host_saves_answer_rect(int which, HwRect *out)
 {
     AskLayout lo;
-    if (!g.ask) return 0;
+    if (!g.ask || which < 0 || which > 2) return 0;
     ask_layout(host_pages_view(g.pages), &lo);
-    return to_client(lo.button[accept != 0], out);
+    return to_client(lo.button[which], out);
 }

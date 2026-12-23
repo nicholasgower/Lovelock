@@ -99,6 +99,7 @@ static struct {
     char why[400];              /* SaveOutcome.why */
     const char *seen[2][16];    /* hooks that have fired, for the trace */
     unsigned saves;             /* save_service_player_saves() */
+    char saved[HOST_PATH_MAX];  /* save_service_player_saved() */
 } g;
 
 static void (*g_on_quit)(CPU *cpu);
@@ -186,8 +187,10 @@ static int run(void *user, CPU *cpu);
 static void finish(SaveResult result, unsigned file_errors, int planet_lost)
 {
     unsigned i = g.id % SAVE_HISTORY;
-    if (result == SAVE_OK && g.op == SAVE_OP_SAVE && !(g.flags & SAVE_KEEP_UNSAVED))
+    if (result == SAVE_OK && g.op == SAVE_OP_SAVE && !(g.flags & SAVE_KEEP_UNSAVED)) {
         g.saves++;
+        snprintf(g.saved, sizeof g.saved, "%s", g.path);
+    }
     g.done[i].id = g.id;
     g.done[i].out.result = result;
     g.done[i].out.file_errors = file_errors;
@@ -613,6 +616,7 @@ static void remember_file(CPU *cpu, int loaded)
 
 const char *save_service_current_file(void) { return g.file; }
 unsigned save_service_player_saves(void) { return g.saves; }
+const char *save_service_player_saved(void) { return g.saved; }
 
 SaveFileChange save_service_file_change(void)
 {
@@ -649,6 +653,7 @@ static void watch(CPU *cpu, const char *fn)
             g.player = g.any = progress_now(cpu);
             fired(1, fn);
             remember_file(cpu, 0);
+            memcpy(g.saved, g.file, sizeof g.saved);
         }
     } else if (!strcmp(fn, "fn_094B3")) {
         /* The reader clears the old planet, and after a good load the event

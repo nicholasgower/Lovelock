@@ -42,6 +42,7 @@
 #include "recomp/host/host_theme.h"
 #include "recomp/host/autosave.h"
 #include "recomp/host/host_speech.h"
+#include "recomp/host/save_retention.h"
 #include "recomp/host/save_service.h"
 #include "recomp/host/speech_out.h"
 #include "recomp/host/save_txn.h"
@@ -86,6 +87,8 @@
 #include "recomp/host/page_setup.h"
 #include "recomp/host/save_bundle.h"
 #include "recomp/host/save_import.h"
+#include "recomp/host/page_recover.h"
+#include "recomp/host/save_recover.h"
 #include "recomp/host/save_paths.h"
 #include "recomp/host/preboot.h"
 #include "recomp/host/win_args.h"
@@ -338,6 +341,9 @@ static int host_self_exe_path(char *out, size_t outsz)
 #endif
 }
 
+/* The copy that the restarted program loads: save_recover_name(). */
+static char g_restart_recover[300];
+
 /* Spawn the replacement process with original argv and startup cwd.  The
  * caller has already shut down guest/audio/resources and flushed output. */
 static int host_restart_spawn(char *err, size_t errsz)
@@ -364,6 +370,7 @@ static int host_restart_spawn(char *err, size_t errsz)
     (void)host_env_set("SIMEARTH_PREBOOT_SCRIPT_RESTART", NULL);
     (void)host_env_set("SIMEARTH_DISPLAY_FAULT", NULL);
     (void)host_env_set("SIMEARTH_SAVE_DIR_FAULT", NULL);
+    (void)host_env_set("SIMEARTH_RECOVER", g_restart_recover[0] ? g_restart_recover : NULL);
     if (g_restart_drop_game)
         (void)host_env_set(host_setting(HOST_UI_SET_GAME_DIR)->env, NULL);
     if (g_restart_cwd[0] && host_chdir(g_restart_cwd) != 0) {
@@ -2202,6 +2209,80 @@ static int ui_ask_save_name(const char *title, char *out, size_t n)
     return (int)file_dialog_ask_save(g_ui_cpu, title, out, n);
 }
 
+/* ---- recovery after a crash (docs/RECOVERY.md) --------------------------- */
+
+static char g_recover_path[HOST_PATH_MAX], g_recover_label[300];
+
+/* Note the player's saves, so that older copies are not offered. */
+static void recover_poll(void)
+{
+    static unsigned seen;
+    if (seen == save_service_player_saves()) return;
+    seen = save_service_player_saves();
+    save_session_saved(save_service_player_saved());
+}
+
+/* The game's main screen is ready. */
+static int recover_load(void *user, CPU *cpu)
+{
+    (void)user; (void)cpu;
+    return !save_ui_load(g_recover_path, g_recover_label);
+}
+
+int host_apply_save_recovery(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    if (v->i) (void)save_session_begin();
+    else save_session_end();
+    return 0;
+}
+
+/* The game starts now. */
+static void recover_start(int on)
+{
+    save_index_on_add(save_session_copy);
+    if (on) (void)save_session_begin();
+    if (g_recover_path[0]) (void)guest_command_submit_call(recover_load, NULL, 0, 0);
+}
+
+typedef enum RecoverAnswer {
+    RECOVER_NONE,               /* nothing to ask, or the player said not now */
+    RECOVER_YES,                /* out has the name of a copy */
+    RECOVER_CLOSED              /* the window was closed: ask again next time */
+} RecoverAnswer;
+
+/* Ask in a window of its own and wait.  Nothing is written but the notes. */
+static RecoverAnswer recover_ask(int here, char *out, size_t n)
+{
+    static HostPages pages;
+    static PageRecover page;
+    static SaveRecover found;
+    RecoverAnswer answer = RECOVER_NONE;
+    int forget = 1;
+    out[0] = '\0';
+    if (save_recover_find(&found, here) > 0) {
+        PrebootResult r = PREBOOT_UNAVAILABLE;
+        forget = 0;
+        host_pages_init(&pages, NULL);
+        if (preboot_available() &&
+            page_recover_open(&page, &found, &pages, ui_host_ui_log) == 0)
+            r = preboot_run(&pages, "Lovelock");
+        if (r == PREBOOT_UNAVAILABLE)
+            fprintf(stderr, "[RECOVER] this run cannot ask; the next start will\n");
+        else if (page.choice < 0)
+            answer = RECOVER_CLOSED;
+        else {
+            forget = 1;
+            if (page.choice == RECOVER_LOAD &&
+                save_recover_name(&found.list.items[page.selected], out, n))
+                answer = RECOVER_YES;
+        }
+    }
+    save_recover_free(&found, forget);
+    return answer;
+}
+
 static void ui_show_window(void);
 
 /* Returns 1 when it is time to end the game. */
@@ -2341,6 +2422,11 @@ static void ui_action_quick_load(void *user)
     save_ui_quick_load(*(const int *)user);
 }
 
+static void ui_action_clean_saves(void *user)
+{
+    (void)user;
+    save_retention_ask();
+}
 static void ui_action_undo(void *user) { (void)user; map_undo_request(0); }
 static void ui_action_redo(void *user) { (void)user; map_undo_request(1); }
 
@@ -2426,6 +2512,8 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_quick_load, NULL, (void *)&g_ui_slot[1], 0 },
     { "quick_load_3", "Quick-load slot 3", "Ctrl+Shift+3",
       ui_action_quick_load, NULL, (void *)&g_ui_slot[2], 0 },
+    { "clean_saves", "Remove old backups and autosaves", "",
+      ui_action_clean_saves, NULL, NULL, 0 },
     { "undo", "Undo a land edit", "Ctrl+Backspace",
       ui_action_undo, NULL, NULL, 0 },
     { "redo", "Redo a land edit", "Ctrl+Shift+Backspace",
@@ -2710,6 +2798,8 @@ static void ui_speed_poll(CPU *cpu)
     ui_undo_poll();
     save_ui_poll(host_ms());
     autosave_poll(cpu, host_ms());
+    save_retention_poll(host_ms());
+    recover_poll();
     host_hub_poll(host_ms());
     ui_guide_poll(cpu);
     host_saves_poll();
@@ -2891,7 +2981,7 @@ enum UiScriptKind {
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
     UI_SCRIPT_CLICK, UI_SCRIPT_BUTTON, UI_SCRIPT_MOTION,
     UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINPOS,
-    UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT, UI_SCRIPT_DROP, UI_SCRIPT_PAD
+    UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT, UI_SCRIPT_DROP, UI_SCRIPT_PAD, UI_SCRIPT_CRASH
 };
 enum UiWindowEvent { UI_WIN_FOCUS, UI_WIN_BLUR, UI_WIN_MINIMIZE, UI_WIN_RESTORE };
 struct UiScriptEv {
@@ -3096,6 +3186,11 @@ static void ui_script_parse(void)
                 e->ms = ms; e->kind = UI_SCRIPT_SHOT;
                 e->key = UI_SHOT_SAVE + a;
             }
+        } else if (segn > 6 && segn < 40 && strncmp(seg, "crash:", 6) == 0) {
+            struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+            memset(e, 0, sizeof *e);
+            e->ms = ms; e->kind = UI_SCRIPT_CRASH;
+            memcpy(e->name, seg + 6, segn - 6);
         } else if (segn > 4 && segn < 60 && strncmp(seg, "pad:", 4) == 0) {
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
@@ -3580,6 +3675,11 @@ static int host_ui_script_poll(void)
 #endif
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
+        else if (e->kind == UI_SCRIPT_CRASH) {
+            g_ui_script_i++;
+            if (!strcmp(e->name, "kill")) platform_exit_process(9);
+            crash_report_test_crash(e->name);
+        }
         else if (e->kind == UI_SCRIPT_DROP)
             ui_script_drop(e->name);
         else if (e->kind == UI_SCRIPT_PAD)
@@ -8064,6 +8164,7 @@ static void evidence_exit(int code)
     fflush(stdout);
     crash_report_sync_console();
     sim_substitute_resources_cleanup();
+    save_session_end();
     platform_exit_process(code);
 }
 
@@ -8672,6 +8773,15 @@ static int console_has(void *user, const char *text)
     return crash_report_console_contains(text);
 }
 
+static void hide_game_window(void)
+{
+#ifdef SIMEARTH_USE_SDL2
+    if (g_sdl_win) SDL_HideWindow(g_sdl_win);
+#elif defined(_WIN32)
+    if (g_ui_hwnd) ShowWindow(g_ui_hwnd, SW_HIDE);
+#endif
+}
+
 /* The original game explains a bad SIMEARTH.CFG on its text screen and stops. */
 static void record_guest_exit(const char *game_dir)
 {
@@ -8684,12 +8794,17 @@ static void record_guest_exit(const char *game_dir)
         host_find_file_ci(game_dir, "SIMEARTH.CFG", path, sizeof path) != 0)
         snprintf(path, sizeof path, "%s/SIMEARTH.CFG", game_dir);
     host_error_report_native(code, path, "SimEarth stopped: %s", line);
-    if (!preboot_available()) return;
-#ifdef SIMEARTH_USE_SDL2
-    if (g_sdl_win) SDL_HideWindow(g_sdl_win);
-#elif defined(_WIN32)
-    if (g_ui_hwnd) ShowWindow(g_ui_hwnd, SW_HIDE);
-#endif
+    if (preboot_available()) hide_game_window();
+}
+
+/* After a crash that has been reported: offer newer copies.  Recovering starts
+ * Lovelock again, because nothing in this process can be trusted. */
+static void recover_after_crash(void)
+{
+    if (!save_session_active()) return;
+    if (preboot_available()) hide_game_window();
+    if (recover_ask(1, g_restart_recover, sizeof g_restart_recover) == RECOVER_YES)
+        g_error_restart = 1;
 }
 
 /* ---- first-run setup ----------------------------------------------------- */
@@ -9797,6 +9912,21 @@ int main(int argc, char **argv)
         crash_report_shutdown();
         return 1;
     }
+    if (val[HOST_UI_SET_SAVE_RECOVERY].i) {
+        char name[300] = "";
+        const char *asked = getenv("SIMEARTH_RECOVER");     /* host_restart_spawn() */
+        if (asked && *asked) snprintf(name, sizeof name, "%s", asked);
+        else if (recover_ask(0, name, sizeof name) == RECOVER_CLOSED) {
+            sim_substitute_resources_cleanup();
+            crash_report_shutdown();
+            return 0;
+        }
+        if (name[0] && !save_recover_path(name, g_recover_path, sizeof g_recover_path,
+                                          g_recover_label, sizeof g_recover_label))
+            g_recover_path[0] = '\0';
+        if (g_recover_path[0]) open_request_cancel();   /* one planet, the chosen one */
+    }
+    (void)host_env_set("SIMEARTH_RECOVER", NULL);
     g_mute_minimized = val[HOST_UI_SET_MUTE_MINIMIZED].i;
     g_pause_while_open = val[HOST_UI_SET_PAUSE_WHILE_OPEN].i;
     g_pause_unfocused = val[HOST_UI_SET_PAUSE_UNFOCUSED].i;
@@ -9877,9 +10007,11 @@ int main(int argc, char **argv)
         ui_clipboard_init();
         ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
         autosave_start(val);
+        save_retention_start(val);
+        recover_start(val[HOST_UI_SET_SAVE_RECOVERY].i);
         recents_enable(val[HOST_UI_SET_RECENT_FILES].i);
-        /* A file named on the command line wins. */
-        int start = open_path[0] ? HOST_START_TITLE : val[HOST_UI_SET_START_WITH].i;
+        /* A file named on the command line or recovered after a crash wins. */
+        int start = open_path[0] || g_recover_path[0] ? HOST_START_TITLE : val[HOST_UI_SET_START_WITH].i;
         if (start == HOST_START_LAST) (void)open_request_resume();
         if (start == HOST_START_RECENT && recents_count())
             host_pages_open(host_ui_pages(&g_host_ui), HOST_PAGE_RECENTS);
@@ -9955,15 +10087,20 @@ int main(int argc, char **argv)
     sim_substitute_resources_cleanup();
     int final_code = host_fault ? crash_report_fault_exit_code()
                                 : (g_sim_exit_code & 0xFF);
-    if (!host_fault && g_sim_exit_code == 0) host_window_place_save(prefs_path);
+    if (!host_fault && g_sim_exit_code == 0) {
+        save_session_end();
+        host_window_place_save(prefs_path);
+    }
     if (host_fault) {
         final_code = crash_report_handle_host_fault();
+        recover_after_crash();
     } else if (g_sim_exit_code != 0) {
         char ckind[64], csum[256];
         crash_report_classify_guest_exit(g_sim_exit_code, ckind,
                                          sizeof ckind, csum, sizeof csum);
         record_guest_exit(game_dir);
         final_code = fatal_error(ckind, csum, g_sim_exit_code & 0xFF);
+        recover_after_crash();
     } else if (g_restart_pending) {
         char restart_err[512];
         restart_err[0] = '\0';

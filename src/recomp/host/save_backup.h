@@ -11,6 +11,7 @@
 #define LOVELOCK_SAVE_BACKUP_H
 
 #include "host_path.h"
+#include "save_index.h"
 
 #include <stdint.h>
 
@@ -28,9 +29,22 @@ int save_backup_enabled(void);
 
 /* Copy SRC into the backup folder, which must not be in GAME_DIR.  Returns 1
  * and fills REC (may be NULL), or 0 with a message.  SRC is only read, and a
- * failure leaves no file behind. */
+ * failure leaves no file behind.  A backup is also recorded in the folder's index
+ * (save_index.h). */
 int save_backup_make(const char *src, const char *game_dir,
                      SaveBackupRecord *rec, char *err, size_t err_n);
+
+/* The same for another reason than SAVE_BACKUP_SAVED. */
+int save_backup_make_for(SaveBackupWhy why, const char *src, const char *game_dir,
+                         SaveBackupRecord *rec, char *err, size_t err_n);
+
+/* Take the name of a backup or an autosave apart.  Returns 0 if it is not one.
+ * stem gets what comes before the date. */
+int save_backup_parse_name(const char *name, char *stem, size_t n, int64_t *utc);
+
+/* Backups made since the start, and the path of the last one or "". */
+unsigned save_backup_count(void);
+const char *save_backup_last(void);
 
 /* The time now as in a backup's name, "YYYYMMDD-HHMMSS-mmm" in local time, and in
  * seconds since 1970. */

@@ -42,6 +42,8 @@ int open_request_submit(const char *path, OpenFrom from)
     return 1;
 }
 
+void open_request_cancel(void) { g.wanted = 0; }
+
 int open_request_resume(void)
 {
     const char *path = recents_path(0);

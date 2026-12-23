@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 128 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 69 | `tools/playtest.py` |
+| Playtest scenarios | 72 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -211,13 +211,19 @@ link here from other documents.
   and `goals` playtests.  Not yet looked at on a real desktop.
 - **Saved planets (`docs/SAVE_MANAGER.md`, #34):** F9 > Saved planets lists saves, quick
   saves and backups with map previews, and loads, copies, renames or removes them.
-  Covered by two C tests and the `save_manager` playtest.  Import and export are on
-  a page of their own (`docs/SAVE_BUNDLES.md`, #39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
+  Backups show where they came from and can be put back (#36).  Covered by two C tests
+  and the `save_manager` and `backup_restore` playtests.  Import and export are on a
+  page of their own (`docs/SAVE_BUNDLES.md`, #39).  Not yet looked at on a real
+  desktop, and the Recycle Bin and macOS Trash calls
   have not been tried.
 - **Reading menus aloud (`docs/SPEECH.md`):** off by default; Lovelock's own pages and
   messages are read through SAPI or speech-dispatcher.  The game's picture is not
   accessible.  Covered by the `speech*_test.c` tests, a check for every overlay page and
   the `speech` playtest, all without sound.  Nobody has listened to the real voice yet.
+- **Recovery after a crash (`docs/RECOVERY.md`, #33):** offers autosaves and backups newer
+  than the last save, after the crash window or at the next start.  Covered by
+  `tools/host_tests/save_recover_test.c` and the `crash_recovery` playtest.  Not yet
+  looked at on a real desktop, where the page follows the crash window.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by

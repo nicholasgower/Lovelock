@@ -44,7 +44,7 @@ typedef enum SavesArea {
     SAVES_SORT,
     SAVES_VIEW,
     SAVES_LOAD,
-    SAVES_COPY,
+    SAVES_COPY,                 /* Restore in the Backups tab */
     SAVES_RENAME,
     SAVES_TRASH,
     SAVES_REVEAL,
@@ -57,7 +57,8 @@ typedef enum SavesAsk {
     SAVES_ASK_NOTHING = 0,
     SAVES_ASK_NAME,
     SAVES_ASK_TRASH,
-    SAVES_ASK_DELETE            /* no trash: delete for good? */
+    SAVES_ASK_DELETE,           /* no trash: delete for good? */
+    SAVES_ASK_RESTORE           /* where to? */
 } SavesAsk;
 
 /* Returns 0, or -1 like host_pages_register(). */
@@ -78,7 +79,8 @@ const char *host_saves_message(void);
 int host_saves_row_rect(int row, HwRect *out);
 int host_saves_tab_rect(SaveKind kind, HwRect *out);
 int host_saves_area_rect(SavesArea area, HwRect *out);
-int host_saves_answer_rect(int accept, HwRect *out);
+/* 0 Cancel, 1 the action, 2 Restore's New file. */
+int host_saves_answer_rect(int answer, HwRect *out);
 
 #ifdef __cplusplus
 }

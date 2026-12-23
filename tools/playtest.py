@@ -4604,6 +4604,335 @@ def scenario_lovelock_menu(args, verbose):
     return c, run
 
 
+def saves_page(t, *extra):
+    """UI script: F9 > Saved planets at t, then keys or script commands."""
+    import overlay_rows
+    keys = [*overlay_rows.menu_keys("saves"), *extra]
+    return [(t + 50 * i, k if ":" in k else f"key:{k}") for i, k in enumerate(keys)]
+
+
+def wait_for_text(run, text, count=1, seconds=60):
+    """The log of a run that started Lovelock again, once text is in it."""
+    end = time.time() + seconds
+    while True:
+        log = (run.run_dir / "run.log").read_bytes().decode("utf-8", errors="replace")
+        if log.count(text) >= count or time.time() > end:
+            return log
+        time.sleep(0.2)
+
+
+def scenario_crash_recovery(args, verbose):
+    """Offering copies after a crash (issue #33): an autosave after a crash and after
+    a kill, in the same run and at the next start; a backup after a save that was cut
+    short; nothing after a normal end, with the option off, or for damaged copies."""
+    c = Checker("crash_recovery", verbose)
+    enter = [(t, KEY_ENTER) for t in range(5400, 80000, 3000)]
+    load = [*saves_page(3000, "ENTER"), (4500, "press:CTRL+F6")]
+    auto = {"SIMEARTH_AUTOSAVE": "1", "SIMEARTH_AUTOSAVE_MINUTES": "1",
+            "SIMEARTH_AUTOSAVE_QUIT": "0"}
+
+    def sessions(run):
+        d = run.run_dir / "work" / "sessions"
+        return sorted(d.glob("*")) if d.is_dir() else []
+
+    def autosaves(run):
+        return sorted((run.run_dir / "work" / "autosaves").glob("*.pla"))
+
+    def again(name, before, seconds=8, options=(), **env):
+        """Start in what another run left behind."""
+        def seed(d):
+            shutil.copytree(before.run_dir, d, dirs_exist_ok=True)
+            (d / "run.log").unlink()
+            (d / "host.recents.txt").write_text(f"{d / 'mars.pla'}\n", encoding="utf-8")
+        return quick_run(f"crash_recovery_{name}", seconds, [], args,
+                         extra={"SIMEARTH_PREFS": "host.ini", **env},
+                         prepare=seed, planet=False, options=options)
+
+    # A planet to begin with, saved by the game.
+    first = quick_run("crash_recovery_planet", 16, [(13000, "press:Ctrl+1")], args)
+    common_boot_checks(c, first)
+    good = quick_slot(first, 1)
+    c.need(not sessions(first), "the watchdog left a session")
+
+    def seed(d):
+        (d / "mars.pla").write_bytes(good)
+
+    def ended(run):
+        """The log of a run that started again, once that one ended too."""
+        text = wait_for_text(run, "[watchdog]")
+        for _ in range(50):             # it prints that just before it cleans up
+            if not sessions(run):
+                break
+            time.sleep(0.1)
+        return text
+
+    def play(name, end, seconds=80, **env):
+        return quick_run(f"crash_recovery_{name}", seconds, [*load, *end], args,
+                         keys=enter, extra={**auto, **env}, prepare=seed, planet=False)
+
+    # 1. A crash after an autosave.  This run cannot ask, so the next one does, after
+    # one that cannot either.
+    crash = play("crash", [(75000, "crash:segv")])
+    common_boot_checks(c, crash, expect_rc=(139, 3221225477))
+    made = autosaves(crash)
+    if not c.need(len(made) == 1, f"autosaves {made}\n{crash.text[-600:]}"):
+        return c, crash
+    c.need("this run cannot ask" in crash.text and "copies to offer: 1" in crash.text,
+           "the crash was not noticed")
+    c.need(len(sessions(crash)) == 1, f"sessions {sessions(crash)}")
+    report = crash.run_dir / "work" / "crash_report.txt"
+    c.need(report.is_file() and b"host-fault" in report.read_bytes(), "no crash report")
+    data = made[0].read_bytes()
+    silent = again("silent", crash)
+    common_boot_checks(c, silent)
+    c.need("this run cannot ask" in silent.text and len(sessions(silent)) == 1 and
+           not service_results(silent), "a run without a window decided something")
+
+    def files(run):
+        return {p.relative_to(run.run_dir): p.read_bytes()
+                for p in run.run_dir.rglob("*.pla")}
+    was = files(crash)
+    yes = again("yes", silent, SIMEARTH_PREBOOT_SCRIPT="snap:recover;key:ENTER")
+    common_boot_checks(c, yes)
+    c.need("[RECOVER] page_open copies=1" in yes.text, "no question")
+    c.need(service_results(yes) == [("load", 0)], f"loads {service_results(yes)}")
+    c.need(osd_texts(yes) == ["Loaded: Random World (autosave) (Random World)"],
+           f"texts {osd_texts(yes)}")
+    c.need(files(yes) == was, "recovering changed planets")
+    c.need(not sessions(yes), f"sessions left {sessions(yes)}")
+    c.need((yes.run_dir / "work" / "ui_recover.ppm").is_file(), "no picture")
+
+    # A planet opened from outside or by Start with waits for the answer, and Recover
+    # replaces it.
+    for name, key, opt, want in (
+            ("open_yes", "ENTER", ("--open", "mars.pla"), "Random World (autosave)"),
+            ("open_no", "ESC", ("--open", "mars.pla"), "mars.pla"),
+            ("last_yes", "ENTER", ("--start-with", "last"), "Random World (autosave)"),
+            ("last_no", "ESC", ("--start-with", "last"), "mars.pla")):
+        r = again(name, crash, options=opt,
+                  SIMEARTH_PREBOOT_SCRIPT=f"key:{key}")
+        c.need(osd_texts(r) == [f"Loaded: {want} (Random World)"], f"{name}: {osd_texts(r)}")
+
+    # Not now is final; closing the window is not.
+    no = again("no", crash, SIMEARTH_PREBOOT_SCRIPT="key:ESC")
+    common_boot_checks(c, no)
+    c.need(not sessions(no) and files(no) == was and not service_results(no),
+           "Not now did something")
+    close = again("close", crash, SIMEARTH_PREBOOT_SCRIPT="close")
+    c.need(close.rc == 0 and "booting" not in close.text and len(sessions(close)) == 1,
+           f"closing: rc {close.rc}, sessions {sessions(close)}")
+
+    # Damaged and gone copies, and the option.
+    def broken(name, change, want, **env):
+        def seed(d):
+            shutil.copytree(crash.run_dir, d, dirs_exist_ok=True)
+            (d / "run.log").unlink()
+            change(d / "work" / "autosaves" / made[0].name)
+        r = quick_run(f"crash_recovery_{name}", 8, [], args, prepare=seed, planet=False,
+                      extra={"SIMEARTH_PREBOOT_SCRIPT": "key:ENTER", **env})
+        common_boot_checks(c, r)
+        c.need("page_open" not in r.text and not service_results(r), f"{name}: asked")
+        c.need(want in r.text, f"{name}: no {want!r}")
+        return r
+    r = broken("damaged", lambda p: p.write_bytes(data[:30000]), "[RECOVER] not offered")
+    c.need("incomplete" in r.text and not sessions(r), "damaged: reason or sessions")
+    broken("gone", lambda p: p.unlink(), "it is gone")
+    r = broken("off", lambda p: None, "booting", SIMEARTH_SAVE_RECOVERY="0")
+    c.need("[RECOVER]" not in r.text and len(sessions(r)) == 1, "off: not off")
+
+    # 2. The same run asks after the crash window and starts Lovelock again.
+    here = play("here", [(75000, "crash:segv")], SIMEARTH_PREBOOT_SCRIPT="key:ENTER")
+    c.need(here.rc == 0, f"exit code {here.rc} after recovering")
+    text = ended(here)
+    c.need(text.count("booting recompiled SimEarth") == 2, "Lovelock was not started again")
+    c.need(text.count("[RECOVER] page_open") == 1, "asked twice")
+    c.need(re.findall(r"\[SERVICE\] load '([^']*)' result=(\d+)", text)[1:] ==
+           [(f"work/autosaves/{autosaves(here)[0].name}", "0")], "not loaded")
+    c.need((here.run_dir / "work" / "crash_report.txt").is_file(), "no crash report")
+    c.need(not sessions(here), f"sessions left {sessions(here)}")
+
+    # 3. Killed, then nothing newer than the player's own save.
+    kill = play("kill", [(75000, "crash:kill")])
+    c.need(kill.rc == 9 and len(sessions(kill)) == 1, f"kill: rc {kill.rc}")
+    r = again("kill_yes", kill, SIMEARTH_PREBOOT_SCRIPT="key:ENTER")
+    c.need(service_results(r) == [("load", 0)], f"after a kill {service_results(r)}")
+    saved = play("saved", [(73000, "press:Ctrl+1"), (75000, "crash:kill")])
+    c.need(len(autosaves(saved)) == 1 and len(sessions(saved)) == 1, "saved: no autosave")
+    r = again("saved_no", saved, SIMEARTH_PREBOOT_SCRIPT="key:ENTER")
+    c.need("copies to offer: 0" in r.text and "page_open" not in r.text and
+           not sessions(r), "offered something older than the last save")
+
+    # 4. A normal end and Restart leave nothing to ask.
+    done = play("quit", [(75000, "quit")])
+    common_boot_checks(c, done, expect_rc=(0,))
+    c.need(len(autosaves(done)) == 1 and not sessions(done), "a session after Quit")
+    import overlay_rows
+    keys = [*overlay_rows.menu_keys("restart"), "TAB", "ENTER"]
+    back = play("restart", [(75000 + 100 * i, f"key:{k}") for i, k in enumerate(keys)],
+                SIMEARTH_PREBOOT_SCRIPT="key:ENTER")
+    text = ended(back)
+    c.need(text.count("booting recompiled SimEarth") == 2, "Restart game did not restart")
+    c.need(len(autosaves(back)) == 1 and "[RECOVER]" not in text and not sessions(back),
+           "took Restart game for a crash")
+
+    # Another Lovelock that is still running is not a crash.
+    held = []
+
+    def running(d):
+        shutil.copytree(crash.run_dir, d, dirs_exist_ok=True)
+        (d / "run.log").unlink()
+        held.append(open(next((d / "work" / "sessions").glob("*")), "r+b"))
+        if os.name != "nt":                 # on Windows, an open file is enough
+            import fcntl
+            fcntl.flock(held[0], fcntl.LOCK_EX)
+    r = quick_run("crash_recovery_running", 8, [], args, planet=False, prepare=running,
+                  extra={"SIMEARTH_PREBOOT_SCRIPT": "key:ENTER"})
+    held[0].close()
+    common_boot_checks(c, r)
+    c.need("[RECOVER]" not in r.text and len(sessions(r)) == 1,
+           "took a running Lovelock for a crash")
+
+    # 5. Killed while a quick save replaces the slot: the backup is offered, and the
+    # slot is as it was.
+    def slot(d):
+        seed(d)
+        (d / "work" / "quick").mkdir(parents=True)
+        (d / "work" / "quick" / "slot_1.pla").write_bytes(good)
+    cut = quick_run("crash_recovery_cut", 12, [*load, (6500, "press:Ctrl+1")], args,
+                    keys=enter[:2], extra={"SIMEARTH_SAVE_FAULT": "publish-kill"},
+                    prepare=slot, planet=False)
+    c.need(cut.rc == 9 and len(sessions(cut)) == 1 and quick_slot(cut, 1) == good,
+           f"cut: rc {cut.rc}, sessions {sessions(cut)}")
+    r = again("cut_yes", cut, SIMEARTH_PREBOOT_SCRIPT="snap:cut;key:ENTER")
+    c.need(service_results(r) == [("load", 0)] and "(backup)" in "".join(osd_texts(r)),
+           f"backup: {service_results(r)} {osd_texts(r)}")
+
+    # The overwrite finished, but its file is damaged when Lovelock starts again.
+    lost = quick_run("crash_recovery_lost", 12,
+                     [*load, (6500, "press:Ctrl+1"), (9000, "crash:kill")], args,
+                     keys=enter[:2], prepare=slot, planet=False)
+    c.need(quick_slot(lost, 1) != good, "lost: the slot was not replaced")
+    r = again("lost_fine", lost, SIMEARTH_PREBOOT_SCRIPT="key:ENTER")
+    c.need("copies to offer: 0" in r.text, "lost: offered a backup of a good save")
+    slot_file = lost.run_dir / "work" / "quick" / "slot_1.pla"
+    slot_file.write_bytes(slot_file.read_bytes()[:20000])
+    r = again("lost_yes", lost, SIMEARTH_PREBOOT_SCRIPT="snap:lost;key:ENTER")
+    c.need("is gone or damaged" in r.text and service_results(r) == [("load", 0)],
+           f"lost: {service_results(r)}")
+    return c, crash
+
+
+def scenario_backup_restore(args, verbose):
+    """F9 > Saved planets > Backups: put a backup that the game's save made back in
+    its place and load it, then load it as a new file.  Custom backup folder."""
+    c = Checker("backup_restore", verbose)
+    env = {"SIMEARTH_BACKUP_DIR": "my backups"}
+
+    # 1. The first quick save becomes a backup; restore it over the second one.
+    ui = [
+        (13000, "press:Ctrl+1"), (15000, "press:Ctrl+1"), (16000, "press:PAUSE"),
+        *saves_page(17000, "LEFT", "snap:backups", *["TAB"] * 6, "ENTER", "snap:restore",
+                    "LEFT", "LEFT", "ENTER"),
+        (19500, "snap:ask"), (19600, "key:TAB"), (19700, "key:ENTER"),
+        *saves_page(21500, "LEFT", "snap:after"), (22500, "key:F9"),
+    ]
+    run = quick_run("backup_restore", 24, ui, args, extra=env)
+    common_boot_checks(c, run)
+    did = re.findall(r"\[UI\] saves_(\w+) '([^'\n]*)'", run.text)
+    c.need([d[0] for d in did] == ["restored", "load"] and
+           all(p.replace("\\", "/").endswith("/work/quick/slot_1.pla") for _, p in did),
+           f"actions {did}")
+    loads = [r for op, r in service_results(run) if op == "load"]
+    c.need(loads == [4, 0], f"load results {loads}")        # 4: unsaved progress
+    folder = run.run_dir / "my backups"
+    index = folder / "saves.index"
+    rows = [x.split(" ", 4) for x in index.read_text(encoding="utf-8").splitlines()[1:]] \
+        if index.is_file() else []                  # date, size, reason, name, origin
+    c.need([r[2] for r in rows] == ["save", "restore"], f"index {rows}")
+    c.need(sorted(r[3] for r in rows) == sorted(p.name for p in folder.glob("*.pla")),
+           "the index does not match the backups")
+    c.need({p.name for p in folder.iterdir()} == {"saves.index", *(r[3] for r in rows)},
+           "other files in the backup folder")
+    if len(rows) != 2:
+        return c, run
+    first, second = ((folder / r[3]).read_bytes() for r in rows)
+    c.need(first != second, "both backups are the same planet")
+    c.need(quick_slot(run, 1) == first, "the slot is not what the backup holds")
+    c.need(not (run.run_dir / "work" / "backups").exists(), "used the default folder")
+
+    # 2. From the title screen: a backup without an index line, as a new file, beside
+    # a damaged one that is not offered.
+    def seed(d):
+        (d / "my backups").mkdir()
+        (d / "my backups" / "earth_20260102-030405-006-001.pla").write_bytes(first)
+        (d / "my backups" / "earth_20270102-030405-006-001.pla").write_bytes(first[:9000])
+    ui = saves_page(3000, "LEFT", *["TAB"] * 6, "ENTER", "snap:damaged", "DOWN",
+                    *["TAB"] * 6, "ENTER", "snap:new", "ENTER")
+    run2 = quick_run("backup_restore_new", 9, ui, args, extra=env, prepare=seed,
+                     planet=False)
+    common_boot_checks(c, run2)
+    c.need(re.findall(r"\[UI\] saves_(\w+) '([^'\n]*)'", run2.text) ==
+           [("restored", "earth.pla"), ("load", "earth.pla")], "new file: wrong actions")
+    c.need(service_results(run2) == [("load", 0)], f"loads {service_results(run2)}")
+    new = run2.run_dir / "earth.pla"
+    c.need(new.is_file() and new.read_bytes() == first, "earth.pla is not the backup")
+    return c, run
+
+
+def scenario_save_manager(args, verbose):
+    """F9 > Saved planets: files the game wrote itself are listed with what is in
+    them, copied, renamed, deleted and loaded through the game's own reader, with
+    the question about unsaved progress.  A damaged file cannot be loaded."""
+    c = Checker("save_manager", verbose)
+    page = saves_page
+
+    # 1. Two quick saves, so that the first one becomes a backup.  Copy the slot to
+    # the planets, rename the copy, load the backup, then delete the copy.
+    ui = [
+        (13000, "press:Ctrl+1"), (14000, "press:Ctrl+1"), (15000, "press:PAUSE"),
+        *page(16500, "RIGHT", "snap:quick", *["TAB"] * 6, "ENTER", "snap:copied",
+              "TAB", "ENTER", "str:My world", "snap:name", "ENTER", "snap:renamed"),
+        (18000, "key:F9"),
+        *page(18500, "RIGHT", "RIGHT", "RIGHT", "snap:backup", "ENTER"),
+        (20500, "snap:ask"), (20600, "key:TAB"), (20700, "key:ENTER"),
+        *page(22500, "DELETE", "snap:trash", "TAB", "ENTER", "snap:delete", "TAB",
+              "ENTER", "snap:deleted", "BACKTAB", *["TAB"] * 5, "ENTER", "snap:grid"),
+        (24000, "key:F9"),
+    ]
+    run = quick_run("save_manager", 26, ui, args)
+    common_boot_checks(c, run)
+    did = re.findall(r"\[UI\] saves_(\w+) '([^'\n]*)'", run.text)
+    backups = sorted((run.run_dir / "work" / "backups").glob("*.pla"))
+    c.need(len(backups) == 1, f"backups {backups}")
+    want = [("copied", "Random World.pla"), ("renamed", "My world.pla"),
+            ("load", f"work/backups/{backups[0].name if backups else ''}"),
+            ("deleted", "My world.pla")]
+    c.need(did == want, f"actions {did}, want {want}")
+    loads = [r for op, r in service_results(run) if op == "load"]
+    c.need(loads == [4, 0], f"load results {loads}")        # 4: unsaved progress
+    answers = re.findall(r"\[HOST\] load question: (\w+)", run.text)
+    c.need(answers == ["open", "load"], f"question {answers}")
+    c.need(len(quick_slot(run, 1)) == 40987, "the quick save changed")
+    c.need(not list(run.run_dir.glob("*.pla")), "the deleted copy is still there")
+    if not backups:
+        return c, run
+    good = backups[0].read_bytes()
+
+    # 2. From the title screen: a damaged file, then a good one.
+    def seed(d):
+        (d / "broken.pla").write_bytes(good[:30000])
+        os.utime(d / "broken.pla", (1.8e9, 1.8e9))
+        (d / "fine.pla").write_bytes(good)
+    ui = [*page(3000, "ENTER", "snap:broken"), *page(5000, "str:fine", "ENTER", "ENTER")]
+    ui.insert(-len(page(0, "", "", "")), (4500, "key:F9"))
+    run2 = quick_run("save_manager_title", 9, ui, args, prepare=seed, planet=False)
+    common_boot_checks(c, run2)
+    c.need(service_results(run2) == [("load", 0)], f"loads {service_results(run2)}")
+    c.need(osd_texts(run2) == ["Loaded: fine.pla (Random World)"], f"{osd_texts(run2)}")
+    c.need((run2.run_dir / "fine.pla").read_bytes() == good, "loading changed the file")
+    return c, run
+
+
 def scenario_auto_pause(args, verbose):
     """pause_unfocused and pause_minimized (issue #29): time stops while the window is
     away and goes on afterwards, but not if the player paused it; also when both
@@ -4806,64 +5135,6 @@ def scenario_save_bundle(args, verbose):
     c.need(got.is_file() and got.read_bytes() == data, "not the same bytes")
     loads = [r for op, r in service_results(run2) if op == "load"]
     c.need(loads == [0], f"load results {loads}")
-    return c, run
-
-
-def scenario_save_manager(args, verbose):
-    """F9 > Saved planets: files the game wrote itself are listed with what is in
-    them, copied, renamed, deleted and loaded through the game's own reader, with
-    the question about unsaved progress.  A damaged file cannot be loaded."""
-    import overlay_rows
-    c = Checker("save_manager", verbose)
-
-    def page(t, *extra):
-        keys = [*overlay_rows.menu_keys("saves"), *extra]
-        return [(t + 50 * i, k if ":" in k else f"key:{k}") for i, k in enumerate(keys)]
-
-    # 1. Two quick saves, so that the first one becomes a backup.  Copy the slot to
-    # the planets, rename the copy, load the backup, then delete the copy.
-    ui = [
-        (13000, "press:Ctrl+1"), (14000, "press:Ctrl+1"), (15000, "press:PAUSE"),
-        *page(16500, "RIGHT", "snap:quick", *["TAB"] * 6, "ENTER", "snap:copied",
-              "TAB", "ENTER", "str:My world", "snap:name", "ENTER", "snap:renamed"),
-        (18000, "key:F9"),
-        *page(18500, "RIGHT", "RIGHT", "RIGHT", "snap:backup", "ENTER"),
-        (20500, "snap:ask"), (20600, "key:TAB"), (20700, "key:ENTER"),
-        *page(22500, "DELETE", "snap:trash", "TAB", "ENTER", "snap:delete", "TAB",
-              "ENTER", "snap:deleted", "BACKTAB", *["TAB"] * 5, "ENTER", "snap:grid"),
-        (24000, "key:F9"),
-    ]
-    run = quick_run("save_manager", 26, ui, args)
-    common_boot_checks(c, run)
-    did = re.findall(r"\[UI\] saves_(\w+) '([^'\n]*)'", run.text)
-    backups = sorted((run.run_dir / "work" / "backups").glob("*.pla"))
-    c.need(len(backups) == 1, f"backups {backups}")
-    want = [("copied", "Random World.pla"), ("renamed", "My world.pla"),
-            ("load", f"work/backups/{backups[0].name if backups else ''}"),
-            ("deleted", "My world.pla")]
-    c.need(did == want, f"actions {did}, want {want}")
-    loads = [r for op, r in service_results(run) if op == "load"]
-    c.need(loads == [4, 0], f"load results {loads}")        # 4: unsaved progress
-    answers = re.findall(r"\[HOST\] load question: (\w+)", run.text)
-    c.need(answers == ["open", "load"], f"question {answers}")
-    c.need(len(quick_slot(run, 1)) == 40987, "the quick save changed")
-    c.need(not list(run.run_dir.glob("*.pla")), "the deleted copy is still there")
-    if not backups:
-        return c, run
-    good = backups[0].read_bytes()
-
-    # 2. From the title screen: a damaged file, then a good one.
-    def seed(d):
-        (d / "broken.pla").write_bytes(good[:30000])
-        os.utime(d / "broken.pla", (1.8e9, 1.8e9))
-        (d / "fine.pla").write_bytes(good)
-    ui = [*page(3000, "ENTER", "snap:broken"), *page(5000, "str:fine", "ENTER", "ENTER")]
-    ui.insert(-len(page(0, "", "", "")), (4500, "key:F9"))
-    run2 = quick_run("save_manager_title", 9, ui, args, prepare=seed, planet=False)
-    common_boot_checks(c, run2)
-    c.need(service_results(run2) == [("load", 0)], f"loads {service_results(run2)}")
-    c.need(osd_texts(run2) == ["Loaded: fine.pla (Random World)"], f"{osd_texts(run2)}")
-    c.need((run2.run_dir / "fine.pla").read_bytes() == good, "loading changed the file")
     return c, run
 
 
@@ -5326,8 +5597,10 @@ def scenario_autosaves(args, verbose):
     def seed(d):
         (d / "work" / "autosaves").mkdir(parents=True)
         (d / "work" / "autosaves" / old_name).write_bytes(good)
-        then = time.mktime((2020, 1, 1, 0, 0, 0, 0, 0, -1))
+        then = int(time.mktime((2020, 1, 1, 0, 0, 0, 0, 0, -1)))
         os.utime(d / "work" / "autosaves" / old_name, (then, then))
+        (d / "work" / "autosaves" / "saves.index").write_text(
+            f"lovelock-saves 1\n{then} {len(good)} - {old_name} \n", newline="\n")
 
     # 2. Paused: one autosave of what was not saved yet, then nothing to do.
     run = quick_run("autosaves_paused", 230, [(14000, "press:PAUSE"), (228000, "quit")],
@@ -5395,6 +5668,41 @@ def scenario_autosaves(args, verbose):
     c.need(not (run.run_dir / "work" / "autosaves").exists() and
            not service_results(run) and not osd_texts(run),
            "off: something was done")
+    return c, run
+
+
+def scenario_backup_retention(args, verbose):
+    """Old backups go after a new one, only those that Lovelock made, and with the
+    default settings none of a day's."""
+    c = Checker("backup_retention", verbose)
+    ui = [(t, "press:Ctrl+1") for t in range(14000, 19000, 900)]
+
+    def own(d):
+        (d / "work" / "backups").mkdir(parents=True)
+        (d / "work" / "backups" / "mine.pla").write_bytes(b"x")
+        (d / "slot_1.pla").write_bytes(b"y")
+
+    for name, extra, want in (
+            ("backup_retention_default", {}, 5),
+            ("backup_retention", {"SIMEARTH_BACKUP_KEEP": "2",
+                                  "SIMEARTH_BACKUP_DAYS": "0"}, 2)):
+        run = quick_run(name, 30, ui, args, extra=extra, prepare=own)
+        common_boot_checks(c, run)
+        c.need(service_results(run) == [("save", 0)] * 6,
+               f"{name}: saves {service_results(run)}")
+        d = run.run_dir / "work" / "backups"
+        left = sorted(p.name for p in d.glob("slot_1_*.pla"))
+        made = re.findall(r"\[SAVE\] backup '[^'\n]*' -> '[^'\n]*?([^'/\\\n]+)'", run.text)
+        c.need(len(made) == 5 and left == sorted(made)[-want:],
+               f"{name}: left {left} of {made}")
+        lines = (d / "saves.index").read_text(encoding="utf-8").splitlines()
+        c.need(lines[0] == "lovelock-saves 1" and
+               sorted(x.split()[3] for x in lines[1:]) == left, f"{name}: index {lines}")
+        c.need(run.text.count("[SAVE] cleaned up: 1 old removed") == 5 - want,
+               f"{name}: wrong reports")
+        c.need((d / "mine.pla").read_bytes() == b"x" and
+               (run.run_dir / "slot_1.pla").read_bytes() == b"y",
+               f"{name}: a file of the player was touched")
     return c, run
 
 
@@ -8491,8 +8799,11 @@ SCENARIOS = {
     "speed_digits": scenario_speed_digits,
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
-    "autosaves": scenario_autosaves,
     "save_manager": scenario_save_manager,
+    "backup_restore": scenario_backup_restore,
+    "crash_recovery": scenario_crash_recovery,
+    "autosaves": scenario_autosaves,
+    "backup_retention": scenario_backup_retention,
     "open_files": scenario_open_files,
     "start_with": scenario_start_with,
     "save_bundle": scenario_save_bundle,

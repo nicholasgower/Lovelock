@@ -3,8 +3,8 @@
  * (issue #34).  See docs/SAVE_MANAGER.md.
  *
  * Each kind of save has one source that lists its files.  The built-in sources
- * list the folders of save_paths.h.  A feature that keeps an index of its own,
- * such as autosaves (#30, #38), replaces the source of its kind:
+ * list the folders of save_paths.h, with what save_index.h knows about the files.
+ * A feature that keeps files elsewhere replaces the source of its kind:
  *
  *     static int list(void *user) {
  *         for (...) save_catalog_add(SAVE_KIND_AUTOSAVE, path);
@@ -19,6 +19,7 @@
 #define LOVELOCK_SAVE_CATALOG_H
 
 #include "pla_file.h"
+#include "save_backup.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -44,6 +45,10 @@ typedef struct SaveEntry {
     char    *path;
     uint64_t size;
     int64_t  mtime;             /* seconds since 1970 */
+    int64_t  when;              /* mtime, or when a copy was made */
+    char    *origin;            /* backups: full path of the copied file, or NULL
+                                 * if that was not written down */
+    SaveBackupWhy why;          /* backups */
     int      online_only;       /* not read, because that would download it */
     int      read;              /* the fields below are known */
     unsigned errors;            /* pla_load_check(); 0 = the game can load it */
@@ -89,10 +94,15 @@ int save_catalog_full(void);
 int save_entry_loadable(const SaveEntry *e);
 /* Why not, for the player; "" if it can or if that is not known yet. */
 const char *save_entry_problem(const SaveEntry *e);
-/* What the player calls it: "Slot 1", or the file name. */
+/* A quick save as "Slot 1", else the file name. */
+void save_file_label(const char *path, char *out, size_t n);
+/* What the player calls it: "Slot 1", or the file name.  For a backup, that of the
+ * file it is a copy of; for an autosave, the name without its date. */
 void save_entry_label(const SaveEntry *e, char *out, size_t n);
 /* The date in the game, as its title bar shows it.  "" if not readable. */
 void save_entry_clock(const SaveEntry *e, char *out, size_t n);
+/* The same for any planet that can be read. */
+void save_meta_clock(const PlaMeta *m, char *out, size_t n);
 /* The planet chosen in the New Planet window. */
 const char *save_entry_scenario(const SaveEntry *e);
 
