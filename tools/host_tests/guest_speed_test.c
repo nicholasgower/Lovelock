@@ -345,12 +345,16 @@ static void test_load(void)
     loop(5);
     guest_command_submit_call(load, &no, 0, 0);
     loop(2);
+    CHECK(noticed(GUEST_SPEED_NOTICE_TURBO, GUEST_SPEED_SLOW));
+    CHECK(guest_speed_turbo_on());
     guest_speed_turbo(0, game.now);
+    CHECK(!guest_speed_turbo_on());         /* its text goes at once */
     loop(5);
-    CHECK(game.mode == GUEST_SPEED_UNCAPPED);
+    CHECK(game.mode == GUEST_SPEED_UNCAPPED && quiet());
     guest_command_submit_call(load, &yes, 0, 0);
     loop(5);
     CHECK(game.mode == GUEST_SPEED_SLOW);
+    CHECK(noticed(GUEST_SPEED_NOTICE_SPEED, GUEST_SPEED_SLOW));
 }
 
 /* ---- speed -------------------------------------------------------------- */

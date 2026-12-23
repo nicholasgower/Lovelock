@@ -81,6 +81,15 @@ void guest_speed_step(int dir, unsigned long now_ms)
     if (!g.steps && !g.toggles) g.announce = 1;     /* cancelled out */
 }
 
+int guest_speed_turbo_on(void) { return g.turbo; }
+
+static void end_turbo(void)
+{
+    g.turbo = 0;
+    if (g.notice.kind == GUEST_SPEED_NOTICE_TURBO)
+        g.notice.kind = GUEST_SPEED_NOTICE_NONE;
+}
+
 void guest_speed_turbo(int on, unsigned long now_ms)
 {
     if (on) {
@@ -88,7 +97,7 @@ void guest_speed_turbo(int on, unsigned long now_ms)
         g.turbo = 1;
         g.turbo_seen = g.told_busy = 0;
     } else if (g.turbo) {
-        g.turbo = 0;
+        end_turbo();
         if (g.turbo_seen) g.announce = 1;
     }
 }
@@ -99,8 +108,8 @@ static void adopt(uint16_t mode)
     set_user_pause(mode == GUEST_SPEED_PAUSE);
     if (mode != GUEST_SPEED_PAUSE) g.run = mode;
     if (g.turbo) {
-        g.turbo = 0;
-        g.announce = 1;         /* replaces the turbo text */
+        end_turbo();
+        g.announce = 1;
     }
     if (g.ticket && guest_command_cancel(g.ticket) == 0) g.ticket = 0;
 }
@@ -118,7 +127,7 @@ static void apply_requests(void)
     for (; g.toggles > 0; g.toggles--) {
         /* Under turbo the game is running, so the key means "stop". */
         set_user_pause(g.turbo || !(g.owners & USER_BIT));
-        g.turbo = 0;
+        end_turbo();
         g.announce = 1;
     }
     if (g.steps) {
@@ -202,7 +211,8 @@ void guest_speed_expire(int planet_loaded, unsigned long now_ms)
     int waiting = g.toggles || g.steps || (g.turbo && !g.turbo_seen);
     if (!waiting) return;
     if (!planet_loaded) {
-        g.toggles = g.steps = g.turbo = 0;
+        g.toggles = g.steps = 0;
+        end_turbo();
         notice(GUEST_SPEED_NOTICE_NO_PLANET);
     } else if (now_ms - g.asked_ms >= GUEST_SPEED_WAIT_MS) {
         /* Turbo stays wanted: it can start while the key is still down. */

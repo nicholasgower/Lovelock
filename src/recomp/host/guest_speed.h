@@ -51,6 +51,8 @@ void guest_speed_step(int dir, unsigned long now_ms);
 /* Uncapped while on.  Turning it off restores the speed or pause from before.
  * Pausing or picking a speed in the menu ends it early. */
 void guest_speed_turbo(int on, unsigned long now_ms);
+/* Nonzero from the key press until turbo ends for any reason. */
+int guest_speed_turbo_on(void);
 
 /* ---- feedback ----------------------------------------------------------- */
 
@@ -58,7 +60,7 @@ typedef enum GuestSpeedNoticeKind {
     GUEST_SPEED_NOTICE_NONE = 0,
     GUEST_SPEED_NOTICE_SPEED,       /* running at speed */
     GUEST_SPEED_NOTICE_PAUSED,      /* speed = the one used after resuming */
-    GUEST_SPEED_NOTICE_TURBO,       /* stays true until the next notice */
+    GUEST_SPEED_NOTICE_TURBO,       /* true while guest_speed_turbo_on() */
     GUEST_SPEED_NOTICE_NO_PLANET,
     GUEST_SPEED_NOTICE_BUSY         /* a game dialog is in the way */
 } GuestSpeedNoticeKind;

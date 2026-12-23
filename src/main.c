@@ -1850,6 +1850,8 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_turbo, ui_action_turbo_end, NULL },
 };
 
+static int g_ui_turbo_text;     /* "Turbo" is on screen */
+
 /* Tell the player what a speed shortcut did. */
 static void ui_speed_notice(const GuestSpeedNotice *n)
 {
@@ -1888,6 +1890,7 @@ static void ui_speed_notice(const GuestSpeedNotice *n)
             break;
     }
     host_osd_show(s, ms, host_ms());
+    g_ui_turbo_text = n->kind == GUEST_SPEED_NOTICE_TURBO;
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
 }
 
@@ -1900,6 +1903,11 @@ static void ui_speed_poll(CPU *cpu)
         guest_state_read(cpu->mem, MEM_SIZE, &state);
         guest_speed_expire(state.planet_loaded, host_ms());
         if (guest_speed_take_notice(&n)) ui_speed_notice(&n);
+    }
+    /* The speed that follows may take a while to apply, or need a planet. */
+    if (g_ui_turbo_text && !guest_speed_turbo_on()) {
+        g_ui_turbo_text = 0;
+        host_osd_hide();
     }
     if (guest_command_busy()) guest_command_expire(host_ms());
     if (host_osd_text()[0]) host_osd_poll(host_ms());
