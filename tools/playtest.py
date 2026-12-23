@@ -3612,6 +3612,200 @@ def scenario_planet_dashboard(args, verbose):
     return c, run
 
 
+EVENT_LINE = re.compile(r'^\[HOST\] event (\d+) planet=(\d+) kind=(\d) id=(\w+) '
+                        r'date="([\d,]+\.\d) Years" text="(.*?)"\r?$', re.M)
+
+
+def logged_events(run: Run) -> list[dict]:
+    """New event log entries from the trace, oldest first."""
+    return [{"serial": int(s), "planet": int(p), "kind": int(k), "id": int(i, 16),
+             "year": float(d.replace(",", "")), "text": t}
+            for s, p, k, i, d, t in EVENT_LINE.findall(run.text)]
+
+
+def check_events(c: Checker, run: Run, boxes: bool) -> list[dict]:
+    """Dates fit the title clock.  With boxes, also compare the story entries with
+    the notice windows the game really showed, one by one."""
+    name, events = run.name, logged_events(run)
+    c.need([e["serial"] for e in events] == list(range(1, len(events) + 1)),
+           f"{name}: event numbers have gaps, or an entry has no date")
+    clock = [float(m.replace(",", "")) for m in
+             re.findall(r'^\[HOST\] title=".*?, ([\d,]+\.\d) Years', run.text, re.M)]
+    at = pos = 0
+    # Each entry lies between the clock before it and the next one after it.
+    for m in re.finditer(r'^\[HOST\] (?:title=".*?, ([\d,]+\.\d) Years|event (\d+) |'
+                         r'planet )', run.text, re.M):
+        if not m[1] and not m[2]:
+            at = 0
+        elif m[1]:
+            at, pos = float(m[1].replace(",", "")), pos + 1
+        elif at:
+            e = events[int(m[2]) - 1]
+            top = clock[pos] if pos < len(clock) and clock[pos] >= at else float("inf")
+            c.need(at <= e["year"] <= top,
+                   f"{name}: {e['text']!r} dated {e['year']}, clock {at} to {top}")
+    if boxes:
+        def window(e):
+            return 11 if e["id"] < 0x40 else 5 if e["id"] in (0x6A, 0xAE2) else \
+                8 if e["id"] == 0x510 else 10
+        want = [window(e) for e in events if e["kind"] == 0]
+        shown = [int(w) for w in re.findall(r"^\[SCRIPT\] window (\d+) in front", run.text,
+                                            re.M) if int(w) in (5, 8, 10, 11)]
+        c.need(want == shown, f"{name}: logged windows {want}, the game showed {shown}")
+    c.note(f"{name}: {len(events)} entries, {sum(e['kind'] == 0 for e in events)} stories")
+    return events
+
+
+def edited_save(data: bytes, words=(), cell=None) -> bytes:
+    """A copy of a saved planet with some chunk values and map cells changed.
+    words: (chunk, index, value)."""
+    out, offset = bytearray(data), []
+    for _, _, n, size in save_format.CHUNKS:
+        offset.append((offset[-1][0] + offset[-1][1] if offset else 0, n * size))
+    for chunk, i, value in words:
+        size = save_format.CHUNKS[chunk][3]
+        at = offset[chunk][0] + i * size
+        out[at:at + size] = value.to_bytes(size, "little")
+    for i in range(8192 if cell else 0):
+        at = offset[1][0] + 2 * i
+        old = int.from_bytes(out[at:at + 2], "little")
+        out[at:at + 2] = cell(old).to_bytes(2, "little")
+    return bytes(out)
+
+
+def scenario_event_log(args, verbose):
+    """The event log with real notices: a random planet from its first day at
+    Uncapped speed, then an edited Earth at Turbo and at Ultra Fast.  Every story
+    page and box must be there once, with the date of the game's clock.  The same
+    run without the log must leave the same memory and picture."""
+    import overlay_rows
+    c = Checker("event_log", verbose)
+    boot = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+
+    # 1. A whole planet.  Enter closes the notices, which stop the game.
+    keys = boot + [(t, KEY_ENTER) for t in range(14500, 58000, 300)]
+    mouse = new_world_flow_mouse(pause_ms=None)
+    mouse.extend(slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["uncapped"]))
+    mouse.append("13900:600:340:0")
+    run = run_scenario("event_log_life", keys_script(keys), mouse_script(mouse), "", 60,
+                       args.exe, args.game_dir, holds=NEW_WORLD_HOLDS)
+    common_boot_checks(c, run)
+    events = check_events(c, run, True)
+    texts = [e["text"] for e in events]
+    for once in ("THE DAWN OF GAIA", "LIFE HAS FORMED", "EVOLUTION TIME SCALE",
+                 "Prokaryotes have evolved.", "Eukaryotes have evolved."):
+        c.need(texts.count(once) == 1, f"{once!r} logged {texts.count(once)} times")
+    for some in ("Meteor", "Volcano", "Earthquake"):
+        c.need(some in texts, f"no {some}")
+
+    # 2. A planet to edit.
+    x, y = next(p[1:] for p in PLANET_CHOICES if p[0] == "earth_modern")
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    for t, spot in ((5500, DLG_CONTINUE), (6300, NEW_PLANET_EASY), (7100, (x, y)),
+                    (9300, NEW_PLANET_BEGIN), (10900, NEW_PLANET_INTRO_DISMISS)):
+        mouse.extend(click_events(t, *spot))
+    mouse.extend(drag_events(12800, 10, 8, 50, 55))
+    mouse.extend(click_events(15000, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(17700, *SAVE_DIALOG_SAVE))
+    typed = [(15600, "1474"), (16000, "1265"), (16400, "1f73"), (16800, "1474")]
+    run = run_scenario("event_log_save", keys_script(boot + typed), mouse_script(mouse),
+                       "", 22, args.exe, args.game_dir)
+    common_boot_checks(c, run)
+    save = run.run_dir / "test.pla"
+    if not c.need(save.is_file(), "planet was not saved"):
+        return c, run
+    earth = save.read_bytes()
+
+    def load(name, data, seconds, ui=(), extra=None, more_mouse=(), more_keys=(),
+             holds=()):
+        m = ["0:600:340:0"]
+        m.extend(drag_events(3600, 10, 8, *FILE_LOAD))
+        for t, spot in ((5600, DLG_CONTINUE), (6600, LOAD_DIALOG_ROW),
+                        (7400, LOAD_DIALOG_LOAD)):
+            m.extend(click_events(t, *spot))
+        r = run_scenario(name, keys_script(sorted(boot + list(more_keys))),
+                         mouse_script(m + list(more_mouse)), "", seconds, args.exe,
+                         args.game_dir,
+                         extra={"SIMEARTH_UI_SCRIPT": ";".join(ui), **(extra or {})},
+                         prepare=lambda d: (d / "test.pla").write_bytes(data),
+                         holds=holds)
+        common_boot_checks(c, r)
+        return r
+
+    # 3. Turbo.  Its cities reach the last level of technology: the exodus begins.
+    exodus = edited_save(earth, [(62, 1, 2000000)],
+                         lambda v: v | 0x1C00 if v >> 10 & 7 > 3 else v)
+    run = load("event_log_turbo", exodus, 40, ["8600:down:F10", "38000:up:F10"],
+               more_keys=[(t, KEY_ENTER) for t in range(8700, 39000, 300)],
+               holds=BOOT_HOLDS)
+    texts = [e["text"] for e in check_events(c, run, True)]
+    c.need('[HOST] osd "Turbo"' in run.text, "turbo did not start")
+    for once in ("THE EXODUS", "The planetary exodus is complete Your planet is declared "
+                 "a preserve and once again evolves naturally."):
+        c.need(texts.count(once) == 1, f"{once!r} logged {texts.count(once)} times")
+
+    # 4. Ultra Fast.  Atomic fuel runs out: a war, which the game shows only as an
+    # icon.  Then another planet, and the page.
+    war = edited_save(earth, [(52, 0, 100), (10, 34, 15)])
+    more = slow_drag_events(9000, *SPEED_TITLE, *SPEED_ITEMS["ultra"])
+    more += ["10400:600:340:0"]
+    enters = [(t, KEY_ENTER) for t in range(10500, 39000, 300)]
+    saving = drag_events(40000, 10, 8, *FILE_SAVE)
+    saving += click_events(43000, *SAVE_OVERWRITE_YES)
+    runs = [load(f"event_log_war_{n}", war, 47, extra=e, more_mouse=more + saving,
+                 more_keys=enters)
+            for n, e in (("on", {"SIMEARTH_EVENT_TOAST": "1"}),
+                         ("off", {"SIMEARTH_EVENT_LOG": "0"}))]
+    events = check_events(c, runs[0], False)
+    for text, kind in (("Nuclear War Erupts!", 2), ("Atomic Bomb", 3),
+                       ("ALERT: Atomic fuels are running out!", 1)):
+        found = [e for e in events if e["text"] == text]
+        c.need(found and all(e["kind"] == kind for e in found), f"no {text!r}")
+        c.need((f'[HOST] osd "{text}"' in runs[0].text) == (kind != 3),
+               f"wrong toast for {text!r}")
+    c.need([e["text"] for e in events].count("Nuclear War Erupts!") == 1,
+           "the war is not listed once")
+    c.need(not logged_events(runs[1]) and "[HOST] osd" not in runs[1].text,
+           "the log was not off")
+    saves = [{f.name: f.read_bytes() for f in r.run_dir.glob("*.[pP][lL][aA]")}
+             for r in runs]
+    c.note(f"saved {sorted(saves[0])}")
+    c.need(any(s != war for s in saves[0].values()), "the war planet was not saved")
+    c.need(saves[0] == saves[1], "the log changes the saved planet")
+    a, b = ([(r.run_dir / "work" / f).read_bytes() for f in ("dgroup.bin", "timeout.bmp")]
+            for r in runs)
+    c.need(a == b, "the log changes the game's data or picture")
+
+    # 5. The page, then a new planet in the same session.
+    def page(t, *extra):
+        return [f"{t + 20 * i}:key:{k}" for i, k in
+                enumerate([*overlay_rows.menu_keys("events"), *extra])]
+    more = more + drag_events(20000, 10, 8, *FILE_NEW_PLANET)
+    for t, spot in ((22700, NEW_PLANET_EASY), (23500, NEW_PLANET_RANDOM),
+                    (24700, NEW_PLANET_GEOLOGIC), (25700, NEW_PLANET_BEGIN)):
+        more += click_events(t, *spot)
+    ui = page(16000) + ["16800:snap:page", "16900:key:RIGHT", "16920:key:RIGHT",
+                        "16940:key:RIGHT", "17000:snap:wars", "17100:key:DELETE",
+                        "17200:snap:dismissed", "17300:key:ESC", "17400:key:ESC"]
+    ui += page(30000, "LEFT", "LEFT", "LEFT") + ["30800:snap:two", "30900:key:ESC", "31000:key:ESC"]
+    run = load("event_log_page", war, 32, ui, more_mouse=more,
+               more_keys=[t for t in enters if t[0] < 15500 or 27500 < t[0] < 29500])
+    events = check_events(c, run, False)
+    planets = {e["planet"] for e in events}
+    c.need(len(planets) == 2, f"entries of {len(planets)} planets, not 2")
+    c.need(all((e["year"] < 4e9) == (e["planet"] == max(planets)) for e in events),
+           "an entry is in the wrong planet's section")
+    shots = {}
+    for name in ("page", "wars", "dismissed", "two"):
+        f = run.run_dir / "work" / f"ui_{name}.ppm"
+        shots[name] = f.read_bytes() if f.is_file() else name
+    c.need(len(set(shots.values())) == 4 and all(isinstance(s, bytes) for s in
+                                                  shots.values()),
+           "the page did not change with its filter, Dismiss or a new planet")
+    return c, run
+
+
 def scenario_map_viewer(args, verbose):
     """The host map viewer follows a running planet and stays still while paused.
     Two exported layers must then match the planet saved next, cell by cell."""
@@ -6660,6 +6854,7 @@ SCENARIOS = {
     "window_views": scenario_window_views,
     "history_graph": scenario_history_graph,
     "planet_dashboard": scenario_planet_dashboard,
+    "event_log": scenario_event_log,
     "map_viewer": scenario_map_viewer,
     "graph_views": scenario_graph_views,
     "options_toggles": scenario_options_toggles,

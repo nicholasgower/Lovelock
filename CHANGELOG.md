@@ -4,6 +4,13 @@
 
 ### Added
 
+- **Event log (`docs/EVENT_LOG.md`, #55):** the F9 menu has an Event log that lists
+  what has happened on your planet, with dates: new life, new time scales, alerts,
+  wars and events on the map.  Filter it by kind, change the order and dismiss
+  entries.  It works when the game's Messages option is off, and something that keeps
+  happening is listed once with a count.  **Show new events** on the Enhancements tab,
+  off by default, also shows each new one for a moment.  It only reads the game, and
+  the list is cleared when you close Lovelock.
 - **Sharp picture on scaled monitors (`docs/QOL.md`, #73):** each monitor's own
   scaling is now used on Windows and macOS.  The window opens larger on a monitor
   at 150% or more, and keeps its apparent size when you move it to a monitor with
@@ -28,8 +35,8 @@
   takes over until it is back.  **Latency** (`--audio-latency low|normal|high|very-high`)
   sets how much sound is prepared ahead.  The defaults are as before.
 - **Lovelock menu (`docs/OVERLAY.md`, #25):** F9 now opens a menu with pause, save,
-  load, settings, the reference, the map viewer, the planet dashboard, restart and
-  quit.  Save runs the game's own command, and
+  load, settings, the reference, the map viewer, the planet dashboard, the event
+  log, restart and quit.  Save runs the game's own command, and
   Quit and Restart ask first if you would lose unsaved progress.  Esc goes back one step and F9
   closes everything.  **Ctrl+F9** opens the settings directly.
 - **Pause while open (`docs/OVERLAY.md`, #25):** turn it on with the **Pause while

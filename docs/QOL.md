@@ -94,6 +94,12 @@ overlay use (default) nothing is drawn or logged.
                         stop the planet's time while a Lovelock page is open
                         (default off; env SIMEARTH_PAUSE_WHILE_OPEN; see
                         docs/OVERLAY.md, "Menu")
+--event-log / --no-event-log
+                        list the game's notices with their dates (default on;
+                        env SIMEARTH_EVENT_LOG; see docs/EVENT_LOG.md)
+--event-toast / --no-event-toast
+                        show new events for a moment (default off; env
+                        SIMEARTH_EVENT_TOAST)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
@@ -125,7 +131,9 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
    `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
    `SIMEARTH_AUDIO_LATENCY`,
-   `SIMEARTH_PAUSE_WHILE_OPEN`)
+   `SIMEARTH_PAUSE_WHILE_OPEN`,
+   `SIMEARTH_EVENT_LOG`,
+   `SIMEARTH_EVENT_TOAST`)
 3. host prefs file
 4. built-in default
 
@@ -193,6 +201,8 @@ substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
 map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 pause_while_open = off # stop time while a Lovelock page is open
+event_log = on         # list the game's notices (docs/EVENT_LOG.md)
+event_toast = off      # show new events for a moment
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)

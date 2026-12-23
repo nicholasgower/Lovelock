@@ -22,6 +22,10 @@ int host_osd_init(HostPages *pages);
 /* Show UTF-8 text (copied) for ms, or until dropped or hidden when ms is 0.
  * Pass it through host_text() first. */
 void host_osd_show(const char *text, unsigned long ms, unsigned long now_ms);
+/* The same for a brief text that can wait.  Ask host_osd_busy() first. */
+void host_osd_show_minor(const char *text, unsigned long ms, unsigned long now_ms);
+/* 1 while a brief text from host_osd_show() has time left. */
+int host_osd_busy(unsigned long now_ms);
 void host_osd_hide(void);           /* both texts */
 /* End the lasting text; a brief one covering it stays for its time. */
 void host_osd_drop_lasting(void);

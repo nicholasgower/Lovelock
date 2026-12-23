@@ -83,6 +83,20 @@ int main(void)
     host_osd_drop_lasting();
     CHECK(!host_osd_text()[0] && !host_pages_visible(&g_p));
 
+    /* A minor text waits for a message, but not for its like or a lasting text. */
+    CHECK(!host_osd_busy(0));
+    host_osd_show("Not saved", 1000, t);
+    CHECK(host_osd_busy(t) && host_osd_busy(t + 999) && !host_osd_busy(t + 1000));
+    host_osd_show_minor("event", 1000, t + 1000);
+    CHECK(!strcmp(host_osd_text(), "event") && !host_osd_busy(t + 1001));
+    host_osd_show("Not saved", 1000, t + 1100);
+    CHECK(!strcmp(host_osd_text(), "Not saved") && host_osd_busy(t + 1101));
+    host_osd_hide();
+    CHECK(!host_osd_busy(t + 1101));
+    host_osd_show("Turbo", 0, t);
+    CHECK(!host_osd_busy(t));
+    host_osd_hide();
+
     /* Too long: cut at a character, drawn inside the view. */
     char big[400];
     big[0] = '\0';

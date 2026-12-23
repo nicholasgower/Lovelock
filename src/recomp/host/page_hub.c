@@ -51,6 +51,8 @@ static const HubEntry g_entries[] = {
       "and save them as PNG.", NULL, HUB_PAGE, "mapview", 0, 0 },
     { "dashboard", "Planet dashboard", "Chart the planet's recorded history and save "
       "it as CSV or PNG.", NULL, HUB_PAGE, "dashboard", 0, 0 },
+    { "events", "Event log", "Read what has happened on the planet, with dates.",
+      NULL, HUB_PAGE, "events", 0, 0 },
     { "restart", "Restart game...", "Close the game and start it again.  Asks first "
       "if you would lose progress.", NULL, HUB_RESTART, 0, 0, 0 },
     { "quit", "Quit...", "Leave SimEarth.  Asks first if you would lose progress.",

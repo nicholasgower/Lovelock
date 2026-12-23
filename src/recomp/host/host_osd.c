@@ -7,6 +7,7 @@
 static HostPages *g_pages;
 static char g_brief[128], g_lasting[128];
 static unsigned long g_since, g_ms;     /* of g_brief */
+static int g_minor;                     /* g_brief can be replaced by its like */
 
 const char *host_osd_text(void) { return g_brief[0] ? g_brief : g_lasting; }
 
@@ -57,11 +58,23 @@ void host_osd_show(const char *text, unsigned long ms, unsigned long now_ms)
     if (ms) {
         g_ms = ms;
         g_since = now_ms;
+        g_minor = 0;
     } else {
         g_brief[0] = '\0';
     }
     host_pages_open(g_pages, HOST_OSD_PAGE);
     host_pages_invalidate(g_pages);
+}
+
+void host_osd_show_minor(const char *text, unsigned long ms, unsigned long now_ms)
+{
+    host_osd_show(text, ms, now_ms);
+    g_minor = 1;
+}
+
+int host_osd_busy(unsigned long now_ms)
+{
+    return g_brief[0] && !g_minor && now_ms - g_since < g_ms;
 }
 
 static void clear(char *text)

@@ -93,7 +93,7 @@ millions of times per second.
 - No `getenv()`, allocation, formatting or string comparison there.  Cache
   configuration in a static.
 - A new hook that compares a guest function name must add it to `g_hooked_fns` in
-  `src/recomp/runtime16.c`.  `tools/check_hook_names.py` checks this in CI.
+  `src/recomp/runtime16.c`, or to `g_observed_fns` if it only reads.  `tools/check_hook_names.py` checks this in CI.
 - Do not force inlining in `cpu.h`.  With `__forceinline` on the memory helpers,
   MSVC was still compiling after nine minutes instead of finishing in about 30
   seconds, and players compile this code on their own machines.

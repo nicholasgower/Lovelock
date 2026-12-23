@@ -513,6 +513,11 @@ The step order, phase schedules, state per stage and hook points are in
 | `map_events_update` | `fn_0194F` | `00F0:0A4F` / `0x0194F` | Advance every active map event in chunk 6: move or age it and apply its effect to terrain, life, rainfall, temperature or gases. | `safe_hook` |
 | `terraform_complete_check` | `fn_02311` | `0205:02C1` / `0x02311` | On selector 6, switch to selector 3 or 4 once BioMass exceeds 25,000 and Population exceeds 1,000. | `observe_only` |
 | `advisor_notice_show` | `fn_022D1` | `0205:0281` / `0x022D1` | Show one notice from the far-pointer table at 3B2D:EBB1. | `safe_hook` |
+| `notice_picture_box` | `fn_11992` | `1199:0002` / `0x11992` | Show a picture with a name and a text, such as a life-form that has evolved. Does nothing while Messages (5169:1390) is off. | `safe_hook` |
+| `technology_advance_box` | `fn_11A4F` | `1199:00BF` / `0x11A4F` | Show the Technology Advances box. Does nothing while Messages (5169:1390) is off. | `safe_hook` |
+| `notice_text_box` | `fn_11C88` | `1199:02F8` / `0x11C88` | Show three lines of text, such as the collapse of a civilization. | `safe_hook` |
+| `story_page_show` | `fn_11FA4` | `1199:0614` / `0x11FA4` | Show a story page: the title is text n and the body texts n+1 to n+5 of the far pointer table at offset FD26 in the segment held at 5169:C78C. Ignores the Messages option. | `safe_hook` |
+| `war_box` | `fn_12152` | `1199:07C2` / `0x12152` | Show that a World War or Nuclear War begins or ends. Does nothing while Messages (5169:1390) is off. | `safe_hook` |
 | `timescale_to_evolution` | `ovl23_2E5FE` | `2E55:00AE` / `0x2E5FE` | Set selector 2 and restart the step counter. | `safe_hook` |
 | `timescale_to_civilized` | `ovl23_2E720` | `2E55:01D0` / `0x2E720` | Set selector 3, set Population to 1 and restart the step counter. | `safe_hook` |
 | `timescale_to_technology` | `ovl23_2E925` | `2E55:03D5` / `0x2E925` | Set selector 4. | `safe_hook` |
@@ -522,6 +527,7 @@ The step order, phase schedules, state per stage and hook points are in
 | `sim_yield_to_ui` | `fn_04C51` | `048D:0381` / `0x04C51` | When at least 2 timer ticks have passed, run ui_event_loop in the middle of a simulation stage. | `observe_only` |
 | `sim_step_counter` | data | `5169:0AC0` / `0x52150` word | Simulation step counter (save chunk 24); each step function takes it modulo its schedule length. | data |
 | `map_event_counts` | data | `3B2D:B6E6` / `0x469B6` word_array | Number of active map events per type; rebuilt by map_events_update. | data |
+| `map_event_names` | data | `3B2D:FE82` / `0x4B152` table | Far pointers to the names of map event types 0..15. | data |
 | `mean_rainfall` | data | `3B2D:05F0` / `0x3B8C0` dword | Mean of the rainfall layer; feeds the Rainfall graph row. | data |
 | `mean_sea_temperature` | data | `3B2D:05F4` / `0x3B8C4` dword | Mean of the sea temperature layer; feeds the Sea Temperature graph row. | data |
 | `mean_air_temperature` | data | `3B2D:05F8` / `0x3B8C8` dword | Mean of the air temperature layer; feeds the Air Temperature graph row. | data |

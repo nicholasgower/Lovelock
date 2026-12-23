@@ -503,6 +503,38 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# pause_while_open = off # stop time while a Lovelock page is open\n",
         .apply = host_apply_pause_while_open,
     },
+    [HOST_UI_SET_EVENT_LOG] = {
+        .key = "event_log", .label = "Event log",
+        .help = "Keep a list of what happens on the planet, with dates.  Read it "
+                "with Event log in the Lovelock menu.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_EVENT_LOG",
+        .cli_on = "--event-log", .cli_off = "--no-event-log",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --event-log / --no-event-log\n"
+        "                          list the game's notices with their dates\n"
+        "                          (default on; env SIMEARTH_EVENT_LOG)\n",
+        .prefs_line =
+        "# event_log = on         # list the game's notices (docs/EVENT_LOG.md)\n",
+        .apply = host_apply_event_log,
+    },
+    [HOST_UI_SET_EVENT_TOAST] = {
+        .key = "event_toast", .label = "Show new events",
+        .help = "Show each new story, alert or war for a moment at the edge of "
+                "the picture.  Needs the event log.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_EVENT_TOAST",
+        .cli_on = "--event-toast", .cli_off = "--no-event-toast",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --event-toast / --no-event-toast\n"
+        "                          show new events for a moment (default off;\n"
+        "                          env SIMEARTH_EVENT_TOAST)\n",
+        .prefs_line =
+        "# event_toast = off      # show new events for a moment\n",
+        .apply = host_apply_event_toast,
+    },
     [HOST_UI_SET_SCREENSHOT_FORMAT] = {
         .key = "screenshot_format", .label = "Screenshots",
         .help = "File type of F12 screenshots in the work folder.  The game's "
