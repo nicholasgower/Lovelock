@@ -209,6 +209,8 @@ value came from:
 | Audio | `volume` | `--volume 0..100` | CLI > env `SIMEARTH_VOLUME` > prefs > default (`100`) | **Hot-swappable** | `audio_set_master_volume(v/100)` at the final mixed-PCM boundary (no guest/PIT change) and updates `SIMEARTH_VOLUME`.  While a chosen output device plays, its own volume is shown and saved ([AUDIO.md](AUDIO.md#10-volume-of-each-output-device)); step ±5. |
 | Audio | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
 | Audio | `mute_minimized` | `--mute-minimized` / `--no-mute-minimized` | CLI > env `SIMEARTH_MUTE_MINIMIZED` > prefs > default (`off`) | **Hot-swappable** | Sets or clears its own [mute source](AUDIO.md#mute-sources) at once, also when the window is already minimized. |
+| Audio | `speech` | `--speech` / `--no-speech` | CLI > env `SIMEARTH_SPEECH` > prefs > default (`off`) | **Hot-swappable** | `speech_out_set()` starts or silences the voice that reads the pages ([SPEECH.md](SPEECH.md)). |
+| Audio | `speech_rate` | `--speech-rate -10..10` | CLI > env `SIMEARTH_SPEECH_RATE` > prefs > default (`0`) | **Hot-swappable** | Used from the next text on. |
 | Audio | `audio_device` | `--audio-device NAME` | CLI > env `SIMEARTH_AUDIO_DEVICE` > prefs > default (system default) | **Hot-swappable** | Opens the Output device page instead of a text field.  `audio_output_set_device()` reopens only the output stream ([AUDIO.md](AUDIO.md#9-output-device-and-latency)). |
 | Audio | `audio_latency` | `--audio-latency low\|normal\|high\|very-high` | CLI > env `SIMEARTH_AUDIO_LATENCY` > prefs > default (`normal`) | **Hot-swappable** | `audio_output_set_latency()` reopens the output stream with another block size. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
@@ -483,7 +485,8 @@ shortened list entry, can be excused by the test.  Set `LOVELOCK_LAYOUT_DUMP` to
 folder to get the pictures.  A test can replace the system's answer with
 `SIMEARTH_SYSTEM_LOOK=contrast,large`.
 
-Not covered: screen readers cannot read the pages, there is no reduced motion setting
+Not covered: screen readers cannot read the pages (Lovelock can [read them
+aloud](SPEECH.md) itself), there is no reduced motion setting
 (the pages do not animate), and the game's own windows keep their fonts and colors.
 
 **Manual check on a real desktop**, for the Win32 and SDL2 builds:
@@ -611,6 +614,10 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
   anything else shows a hollow box.  Convert guest strings with
   `hw_cp437_to_utf8()`.  There is no CJK font.
 
+- **Reading aloud.**  Pages made of these widgets are read aloud without extra code.
+  `render` then runs with `c->surface` NULL.  Each modal page needs a `SPEAKS()` check in
+  its test ([SPEECH.md](SPEECH.md#new-pages)).
+
 Every build picks up `src/recomp/host/*.c` automatically; see
 [ADDING_FEATURES.md](ADDING_FEATURES.md#5-new-source-files).
 
@@ -687,7 +694,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `wheel:x:y:n` | n notches, positive = up |
 | `click:x:y` | a left click through `ui_wndproc` or the SDL mouse handler; it reaches the game when no page is open |
 | `motion:dx:dy` | move a simulated system pointer by that much and send the event to the backend; it starts at the center.  Only without a window |
-| `button:x:y:1:1` | one press (last number 1) or release (0) of the left (0) or right (1) button, the same way as `click`; button -1 only moves the pointer |
+| `button:x:y:1:1` | one press (last number 1) or release (0) of the left (0), right (1), middle (2) or a side button (3 back, 4 forward), the same way as `click`; button -1 only moves the pointer.  Without a window, left and right do not reach Lovelock's pages; use `mouse` there |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
 | `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
 | `pad:connect` / `pad:down:A` / `pad:axis:LX:32767` ... | a gamepad; see [GAMEPAD.md](GAMEPAD.md#tests) |

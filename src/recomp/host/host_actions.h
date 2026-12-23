@@ -34,7 +34,8 @@ struct KeyMap;                  /* keymap.h */
 typedef enum HostBindKind {
     HOST_BIND_NONE = 0,
     HOST_BIND_KEY,              /* code = HOST_KEY_*, mods = HOST_UI_MOD_* */
-    HOST_BIND_PAD               /* code = HOST_PAD_* (host_gamepad.h) */
+    HOST_BIND_PAD,              /* code = HOST_PAD_* (host_gamepad.h) */
+    HOST_BIND_MOUSE             /* code = HOST_MOUSE_* */
 } HostBindKind;
 
 typedef struct HostBinding {
@@ -53,15 +54,20 @@ typedef struct HostBinding {
 #define HOST_KEY_F9     0x43u
 #define HOST_KEY_PAUSE  (HOST_KEY_EXT | 0x46u)
 
+/* Mouse buttons.  The left and right one belong to the game and the pages, so there
+ * is no binding for them. */
+enum { HOST_MOUSE_MIDDLE = 2, HOST_MOUSE_BACK, HOST_MOUSE_FORWARD };
+
 uint16_t host_key_f(int n);                 /* F1..F24 */
 uint16_t host_key_from_hid(unsigned usage); /* SDL_Scancode; 0 = unknown */
 HostBinding host_bind_key(uint16_t code, unsigned mods);
 HostBinding host_bind_pad(int button);      /* HOST_PAD_* */
+HostBinding host_bind_mouse(int button);    /* HOST_MOUSE_*; others give NONE */
 int host_binding_equal(HostBinding a, HostBinding b);
 /* Would this press type a character? */
 int host_binding_types(HostBinding b);
 
-/* "Ctrl+Shift+F12" or "Pad:Start"; "none" when unbound.  This is the saved
+/* "Ctrl+Shift+F12", "Mouse:Middle" or "Pad:Start"; "none" when unbound.  This is the saved
  * form. */
 const char *host_binding_text(HostBinding b, char *buf, size_t bufsz);
 /* The same, with the character the current keyboard layout prints. */
@@ -72,7 +78,7 @@ int host_binding_parse(const char *text, HostBinding *out);
 /* ---- registry ----------------------------------------------------------- */
 
 #define HOST_ACTIONS_MAX 48
-/* Bindings per action: two keys, then one gamepad button.  Each kind of device
+/* Bindings per action: two keys or mouse buttons, then one gamepad button.  Each kind of device
  * has its own slots, so a button never uses up a key.  In the file and in
  * HostActionDef.def everything but a key carries a prefix, "Pad:Start"; a build
  * that does not know a prefix skips the binding and keeps it when saving. */
@@ -142,7 +148,7 @@ int host_action_is_default(int index);
 
 /* ---- dispatch ----------------------------------------------------------- */
 
-/* Feed a key or gamepad button press or release, modifiers included.  b.mods holds the modifiers
+/* Feed a key, mouse button or gamepad button press or release, modifiers included.  b.mods holds the modifiers
  * down at that moment.  Returns 1 when nobody else may see the event. */
 int host_actions_key(HostBinding b, int down, int repeat);
 /* Release every held action and stop a running capture.  Call on focus loss

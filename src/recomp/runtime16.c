@@ -3301,6 +3301,11 @@ static void dos_int21_impl(CPU *cpu)
         case 0x02:
             trace_log("[DOS] char out '%c'\n", (char)cpu->dl);
             break;
+        case 0x06:              /* the game only beeps with it, in text fields */
+            if (cpu->dl == 0xFF) trace_log("[DOS] unhandled INT 21h AH=06 input\n");
+            else trace_log("[DOS] char out %02X\n", cpu->dl);
+            cpu->al = cpu->dl == 0xFF ? 0 : cpu->dl;
+            break;
         case 0x09: {
             char buf[1024];
             read_dos_string(cpu, cpu->ds, cpu->dx, buf, sizeof buf);
@@ -4266,6 +4271,22 @@ static void mouse_map_coords(int hx, int hy, int *x, int *y)
     if (yy < g_my_min) yy = g_my_min;
     if (yy > g_my_max) yy = g_my_max;
     *x = xx; *y = yy;
+}
+
+int runtime_key_pointer(int gx, int gy, int hx, int hy, int *x, int *y)
+{
+    int lx, ly, w = 640, h = 350;
+    mouse_map_coords(hx, hy, &lx, &ly);
+    if (lx != g_mouse_cb_lx || ly != g_mouse_cb_ly) return 0;   /* not told yet */
+    if (gx == lx && gy == ly) return 0;
+    video_get_size(&w, &h);
+    /* The smallest pixels that mouse_map_coords() turns into this place. */
+    int bw = (g_mx_max > 0 ? g_mx_max + 1 : w) - g_mx_min;
+    int bh = (g_my_max > 0 ? g_my_max + 1 : h) - g_my_min;
+    if (bw < 1 || bh < 1) return 0;
+    *x = ((gx - g_mx_min) * w + bw - 1) / bw;
+    *y = ((gy - g_my_min) * h + bh - 1) / bh;
+    return 1;
 }
 
 static void mouse_note_buttons(int hb)

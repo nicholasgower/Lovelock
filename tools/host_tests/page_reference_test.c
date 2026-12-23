@@ -10,8 +10,10 @@
  * host-test-sources: src/recomp/host/host_pointer.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host/host_actions.h"
 #include "recomp/host/page_reference.h"
@@ -356,6 +358,12 @@ static void test_render(void)
     hw_surface_free(&s);
 }
 
+static void test_speech(void)
+{
+    setup(640, 350);
+    SPEAKS(g_pages, HOST_PAGE_REFERENCE, "Reference|edit, empty|Type to search||Up/Down");
+}
+
 int main(void)
 {
     test_content();
@@ -366,5 +374,6 @@ int main(void)
     test_large();
     test_resize();
     test_render();
+    test_speech();
     return ht_finish("page_reference_test");
 }

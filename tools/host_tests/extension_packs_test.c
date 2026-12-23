@@ -9,12 +9,14 @@
  * host-test-sources: src/recomp/host/host_palette.c src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #ifndef _WIN32
 #define _DEFAULT_SOURCE         /* symlink() */
 #endif
 #include "host_test.h"
 #include "layout_audit.h"
+#include "speaks.h"
 #include "recomp/host/extension_packs.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/page_packs.h"
@@ -509,6 +511,7 @@ static void test_page(void)
     host_pages_open(host_ui_pages(&g_ui), HOST_PAGE_PACKS);
     draw(640, 350);
     looks();
+    SPEAKS(host_ui_pages(&g_ui), HOST_PAGE_PACKS, "Extension packs|There are no extension packs|and open this page again");
     CHECK(strstr(packs_page_detail(), "There are no extension packs") &&
           strstr(packs_page_detail(), packs_folder()));
     key(HOST_UI_KEY_ENTER); key(HOST_UI_KEY_DOWN); key(HOST_UI_KEY_TAB);
@@ -521,6 +524,7 @@ static void test_page(void)
     host_pages_open(host_ui_pages(&g_ui), HOST_PAGE_PACKS);
     CHECK(packs_page_selected() == 0 && strstr(packs_page_detail(), "newer Lovelock (7)"));
     looks();
+    SPEAKS(host_ui_pages(&g_ui), HOST_PAGE_PACKS, "Extension packs|broken, Too new|needs a newer Lovelock (7)|Enter on or off");
     key(HOST_UI_KEY_ENTER);             /* cannot be turned on */
     click(PACKS_SWITCH);
     CHECK(!strstr(prefs(), "extensions") && !packs_page_message()[0]);
@@ -566,6 +570,7 @@ static void test_page(void)
         key(HOST_UI_KEY_TAB);
     CHECK(packs_page_area() == PACKS_DETAIL);
     looks();
+    SPEAKS(host_ui_pages(&g_ui), HOST_PAGE_PACKS, "Extension packs|Details|Version 1.0 by Lovelock|A quiet evening|Shortcuts");
     key(HOST_UI_KEY_END);
     CHECK(packs_page_selected() == 1);
 

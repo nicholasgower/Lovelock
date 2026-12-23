@@ -143,6 +143,9 @@ static void draw_end_labels(HwCtx *ctx, const HwChart *c, HwRect plot)
 
 void hw_chart_draw(HwCtx *ctx, const HwChart *c)
 {
+    /* Its axis numbers mean nothing when read out; the list beside it does. */
+    const HwSay *say = ctx->say;
+    ctx->say = NULL;
     HwRect p = hw_chart_plot(c);
     uint32_t muted = hw_color(ctx, HW_COL_TEXT_MUTED);
     hw_clip_push(ctx, c->rect);
@@ -174,4 +177,5 @@ void hw_chart_draw(HwCtx *ctx, const HwChart *c)
         draw_end_labels(ctx, c, p);
     }
     hw_clip_pop(ctx);
+    ctx->say = say;
 }

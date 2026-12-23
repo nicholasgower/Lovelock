@@ -386,6 +386,17 @@ static const HostReferenceEntry g_entries[] = {
       "sound audio music effects loud quiet silent", NULL,
       "host_settings.c, volume and mute; docs/AUDIO.md, section 10; "
       "docs/GUEST_UI.md, Options menu" },
+    { "speech", HOST_REF_PICTURE_SOUND, "Reading menus aloud",
+      "Lovelock can read its own menus, settings, this reference, the guide and "
+      "its messages aloud.  Turn on Read menus aloud in the settings ({settings}), "
+      "on the Audio tab, or press {speech}.  Reading speed is below it.\n\n"
+      "Each step you take interrupts what is being read.  {speech_read} reads the "
+      "whole page again.\n\n"
+      "The picture of the game itself, with its windows and menus, cannot be read "
+      "aloud, and screen readers cannot read it either.\n\n"
+      "The voice comes from your system and needs no network.",
+      "voice speech speak blind accessibility screen reader narrator tts",
+      "speech speech_read", "docs/SPEECH.md" },
     { "auto_mute", HOST_REF_PICTURE_SOUND, "Silence in the background",
       "Lovelock can go silent by itself while you do something else.  Both ways "
       "are off at first.\n\n"

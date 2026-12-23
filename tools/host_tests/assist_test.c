@@ -7,9 +7,11 @@
  * host-test-sources: src/recomp/host/host_osd.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c
  */
 #include "host_test.h"
 #include "layout_audit.h"
+#include "speaks.h"
 #include "recomp/host/assist.h"
 #include "recomp/host/guest_assist.h"
 #include "recomp/host/host_osd.h"
@@ -70,6 +72,7 @@ static void test_values(void)
 static void test_keys(void)
 {
     setup(640, 350);
+    SPEAKS(&g_pages, HOST_PAGE_ASSIST, "Assists|Random disasters, Normal|Fewer lets one in four happen");
     key(HOST_UI_KEY_LEFT);                      /* wraps to the last value */
     CHECK(assist_get(ASSIST_DISASTERS) == ASSIST_DISASTERS_OFF);
     key(HOST_UI_KEY_RIGHT);

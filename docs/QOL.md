@@ -57,6 +57,9 @@ overlay use (default) nothing is drawn or logged.
 --mute-minimized / --no-mute-minimized
                         silence while the window is minimized (default off; env
                         SIMEARTH_MUTE_MINIMIZED; see docs/AUDIO.md, "Mute sources")
+--speech / --no-speech  read Lovelock's menus, help and messages aloud
+                        (default off; env SIMEARTH_SPEECH; see docs/SPEECH.md)
+--speech-rate -10..10   how fast it reads (default 0; env SIMEARTH_SPEECH_RATE)
 --audio-device NAME     sound device by its full name (default: the system
                         default; env SIMEARTH_AUDIO_DEVICE; see docs/AUDIO.md,
                         section 9)
@@ -292,6 +295,8 @@ reduce_motion = auto   # auto (as the system is set) | on | off
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 mute_minimized = off   # silence while the window is minimized
+speech = off           # read Lovelock's menus aloud (docs/SPEECH.md)
+speech_rate = 0        # -10..10
 audio_device = default # saved by the Output device page
 audio_latency = normal # low | normal | high | very-high
 gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
@@ -593,6 +598,8 @@ id=...` for translated printable keys.
 | Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
 | Undo, redo a land edit ([off by default](MAP_UNDO.md)) | Ctrl+Backspace, Ctrl+Shift+Backspace |
 | Left and right mouse button, Cancel, Edit and Map window | on a [gamepad](GAMEPAD.md) only |
+| [Read menus aloud](SPEECH.md) on or off | Ctrl+F10 |
+| Read this page again | Ctrl+Shift+F10 |
 | [Hold or let go of the left or right button](ACCESSIBILITY.md#mouse-buttons) | none |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
@@ -621,7 +628,8 @@ script never ask; `SIMEARTH_ASK_BEFORE_CLOSE=1` or `0` overrides that for tests.
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
 shortcuts...**.  Each function can have two shortcuts and one
-[gamepad](GAMEPAD.md#settings) button.
+[gamepad](GAMEPAD.md#settings) button.  A shortcut is a key or the middle or a side mouse
+button (`Mouse:Middle`, `Mouse:Back`, `Mouse:Forward`); by default no mouse button is used.
 
 | Key on that page | Does |
 |---|---|
@@ -641,9 +649,11 @@ The mouse works too: click a shortcut to change it, or use the buttons.
   U, D or X runs a command).  It also treats every key that types a character, plus
   Enter, Tab, Backspace and the like, as used by the game.  With a `--keymap`, it
   checks the key the game would receive.
-- **Not allowed:** Esc, Alt+Tab, Alt+F4, and modifier or lock keys on their own.
+- **Not allowed:** Esc, Alt+Tab, Alt+F4, the left and right mouse button, and modifier or lock keys on their own.
 - **Profiles** are named sets of shortcuts, eight at most.  Select the Profile row,
-  then Left/Right switches, Enter makes a copy under a new name, Delete deletes and
+  then Left/Right switches, Enter makes a copy under a new name or, with
+  the **Ready-made** button, a [ready-made one](ACCESSIBILITY.md#ready-made-profiles) for one hand, only a keyboard
+  or only a mouse, Delete deletes and
   Backspace resets all shortcuts in it.
 - **Extra modifiers.**  F9, F11, F12 and Enter also work with more modifiers held
   than the shortcut has, so Shift+F11 is F11, unless that is a shortcut of its own.  Other keys need an exact match.

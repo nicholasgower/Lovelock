@@ -12,15 +12,15 @@ link here from other documents.
 
 | Item | Value | Source |
 |---|---|---|
-| Lifted functions | 1,565 (1,254 resident + 311 overlay) | `analysis/lift_report.txt` |
+| Lifted functions | 1,566 (1,255 resident + 311 overlay) | `analysis/lift_report.txt` |
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
-| Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
+| Unresolved dynamic stubs | 2 | `analysis/lift_report.txt` |
 | Catalog functions | 240 (168 resident + 72 overlay) | `analysis/semantic_symbols.toml` |
 | Catalog data entries | 128 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 64 | `tools/playtest.py` |
+| Playtest scenarios | 69 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -214,6 +214,10 @@ link here from other documents.
   Covered by two C tests and the `save_manager` playtest.  Import and export are on
   a page of their own (`docs/SAVE_BUNDLES.md`, #39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
   have not been tried.
+- **Reading menus aloud (`docs/SPEECH.md`):** off by default; Lovelock's own pages and
+  messages are read through SAPI or speech-dispatcher.  The game's picture is not
+  accessible.  Covered by the `speech*_test.c` tests, a check for every overlay page and
+  the `speech` playtest, all without sound.  Nobody has listened to the real voice yet.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by

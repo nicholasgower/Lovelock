@@ -9,11 +9,13 @@
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/export_file.c
  * host-test-sources: src/recomp/host/host_path.c src/recomp/host/png_write.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host/map_palette.h"
 #include "recomp/host/page_mapview.h"
@@ -708,6 +710,19 @@ static void test_export(void)
     key(HOST_UI_KEY_ESCAPE);
 }
 
+static void test_speech(void)
+{
+    start(640, 350);
+    SPEAKS(&g_pages, HOST_PAGE_MAPVIEW, "Map viewer|Tab next");
+    /* The map has the keyboard: the whole cell, also where it covers the lists. */
+    new_planet();
+    mapview_sample(&g_m, g_mem, MEM);
+    for (int i = 0; i < MAPVIEW_AREAS && g_m.area != MAPVIEW_MAP; i++) key(HOST_UI_KEY_TAB);
+    CHECK(g_m.area == MAPVIEW_MAP);
+    key(HOST_UI_KEY_RIGHT);
+    SPEAKS(&g_pages, HOST_PAGE_MAPVIEW, "Map. Cell 64, 32: Depth|Surface: Shelf|Current: N");
+}
+
 int main(void)
 {
     static const char *const values[] = { ";  ", "Sapients", NULL };
@@ -722,5 +737,6 @@ int main(void)
     test_arrows();
     test_planets();
     test_export();
+    test_speech();
     return ht_finish("mapview");
 }
