@@ -6,6 +6,8 @@
  * host-test-sources: src/recomp/host/page_reference.c
  * host-test-sources: src/recomp/host/reference_entries.c
  * host-test-sources: src/recomp/host/host_actions.c
+ * host-test-sources: src/recomp/host/host_gamepad.c
+ * host-test-sources: src/recomp/host/host_pointer.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
  */

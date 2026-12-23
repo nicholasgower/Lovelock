@@ -42,13 +42,17 @@ MISSING = ["--game-dir", "missing"]
 
 VALUE_OPTIONS = ["--game-dir", "--exe", "--scale", "--volume", "--sound",
                  "--display-filter", "--display-aspect", "--display-scaling",
+                 "--crt-scanlines", "--gamma",
                  "--screenshot-format", "--keymap", "--enhance",
                  "--map-inspector", "--prefs", "--data-dir", "--autosave-minutes",
                  "--autosave-years", "--autosave-slots", "--backup-keep",
-                 "--backup-days", "--backup-max-mb"]
+                 "--backup-days", "--backup-max-mb",
+                 "--pointer-speed", "--pointer-size"]
 FLAGS = ["--fullscreen", "--windowed", "--mute", "--no-mute", "--save-backups",
          "--no-save-backups", "--substitute-resources",
-         "--no-substitute-resources", "--no-enhance"]
+         "--no-substitute-resources", "--no-enhance",
+         "--pointer-acceleration", "--no-pointer-acceleration",
+         "--pointer-halo", "--no-pointer-halo"]
 SOUNDS = ["auto", "default", "config", "cfg", "adlib", "opl2", "a", "sb",
           "soundblaster", "sound-blaster", "b", "pc", "speaker", "i", "covox",
           "ay", "ay8930", "c", "tandy", "sn76489", "t", "none", "silent", "n",
@@ -110,6 +114,10 @@ def build_cases() -> list[Case]:
         cases.append(Case(f"cli-volume/{v}", MISSING + ["--volume", v]))
         cases.append(Case(f"env-volume/{v}", MISSING, env={"SIMEARTH_VOLUME": v}))
         cases.append(Case(f"prefs-volume/{v}", MISSING, prefs=f"volume = {v}\n"))
+    for v in ["24", "25", "137", "400", "401"]:
+        cases.append(Case(f"cli-pointer_speed/{v}", MISSING + ["--pointer-speed", v]))
+        cases.append(Case(f"prefs-pointer_speed/{v}", MISSING,
+                          prefs=f"pointer_speed = {v}\n"))
     for v in ["auto", "1", "2", "3", "fit", "FIT", "Auto", "4", "1x", " 1"]:
         cases.append(Case(f"cli-scale/{v}", MISSING + ["--scale", v]))
         cases.append(Case(f"prefs-scale/{v}", MISSING, prefs=f"scale = {v}\n"))
@@ -144,6 +152,8 @@ def build_cases() -> list[Case]:
          {"SIMEARTH_DISPLAY_ASPECT": "square"}, ["--display-aspect", "stretch"]),
         ("display_scaling", "display_scaling = fit",
          {"SIMEARTH_DISPLAY_SCALING": "auto"}, ["--display-scaling", "integer"]),
+        ("crt_curvature", "crt_curvature = 10", {"SIMEARTH_CRT_CURVATURE": "20"},
+         ["--crt-curvature", "30"]),
         ("volume", "volume = 11", {"SIMEARTH_VOLUME": "22"}, ["--volume", "33"]),
         ("mute", "mute = on", {"SIMEARTH_MUTE": "0"}, ["--mute"]),
         ("save_backups", "save_backups = off", {"SIMEARTH_SAVE_BACKUPS": "yes"},
@@ -156,6 +166,14 @@ def build_cases() -> list[Case]:
         ("keymap", "keymap = prefs.map", {"SIMEARTH_KEYMAP": "env.map"},
          ["--keymap", "cli.map"]),
         ("exe", "exe = prefs.exe", None, ["--exe", "cli.exe"]),
+        ("pointer_speed", "pointer_speed = 50", {"SIMEARTH_POINTER_SPEED": "150"},
+         ["--pointer-speed", "200"]),
+        ("pointer_acceleration", "pointer_acceleration = on",
+         {"SIMEARTH_POINTER_ACCELERATION": "0"}, ["--pointer-acceleration"]),
+        ("pointer_halo", "pointer_halo = on", {"SIMEARTH_POINTER_HALO": "0"},
+         ["--pointer-halo"]),
+        ("pointer_size", "pointer_size = large", {"SIMEARTH_POINTER_SIZE": "huge"},
+         ["--pointer-size", "normal"]),
     ]
     for name, line, env, cli in layers:
         body = line + "\n"

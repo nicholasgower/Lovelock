@@ -2,7 +2,7 @@
  * guide_panel.h - the small panel that guide features show over the running game
  * (issue #22).
  *
- * There is one panel.  Each feature adds a source; the first source that has
+ * There is one panel.  Each feature adds a source; the last added that has
  * something to show gets it.  It is a HUD page: keys always go to the game, and
  * so do clicks outside the panel.  It steps aside while the game shows a menu or
  * a dialog, and the player can move it to another corner.
@@ -46,7 +46,7 @@ typedef struct GuideSource {
 } GuideSource;
 
 int guide_panel_init(HostPages *pages);
-/* The first added comes first.  The source is copied.  Returns 0 or -1. */
+/* The last added comes first.  The source is copied.  Returns 0 or -1. */
 int guide_panel_add(const GuideSource *source);
 /* Call when a source has something else to show. */
 void guide_panel_refresh(void);
@@ -59,6 +59,7 @@ int guide_panel_wanted(void);
  * the panel to the next corner. */
 int guide_panel_rect(HwRect *out);
 int guide_panel_button_rect(int i, HwRect *out);
+int guide_panel_whole(void);    /* no line and none of the body is left out */
 
 #ifdef __cplusplus
 }

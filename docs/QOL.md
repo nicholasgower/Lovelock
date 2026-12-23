@@ -41,6 +41,11 @@ overlay use (default) nothing is drawn or logged.
                         pixel shape (default square)
 --display-scaling auto|integer|fit
                         picture size in the window (default auto)
+--crt-scanlines, --crt-mask, --crt-softness, --crt-curvature, --crt-vignette 0..100
+                        parts of the crt filter (defaults 40, 20, 100, 0, 0);
+                        see "Tuning the picture"
+--brightness -50..50    percent above or below normal (default 0)
+--gamma -50..100        lighten or darken middle tones (default 0)
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --mute-minimized / --no-mute-minimized
@@ -84,6 +89,9 @@ overlay use (default) nothing is drawn or logged.
 --recent-files / --no-recent-files
                         list the planets saved or loaded last (default on;
                         env SIMEARTH_RECENT_FILES)
+--start-with title|last|recent
+                        load the last planet, or show the recent ones, once the
+                        title is closed (default title; env SIMEARTH_START_WITH)
 --sound MODE            guest sound system: auto (default: upgrade an
                         original Sound Mode I to AdLib/OPL2 A), config
                         (honor SIMEARTH.CFG verbatim), adlib, sb, pc,
@@ -97,6 +105,24 @@ overlay use (default) nothing is drawn or logged.
 --mouse-wheel / --no-mouse-wheel
                         wheel scrolling and Edit map zoom in game windows
                         (default on; env SIMEARTH_MOUSE_WHEEL; see "Mouse wheel")
+--pointer-speed 25..400 pointer speed in the game, in percent (default 100;
+                        env SIMEARTH_POINTER_SPEED; see "Pointer speed and
+                        visibility")
+--pointer-acceleration / --no-pointer-acceleration
+                        faster movements go further (default off; env
+                        SIMEARTH_POINTER_ACCELERATION)
+--pointer-halo / --no-pointer-halo
+                        ring around the game's pointer (default off; env
+                        SIMEARTH_POINTER_HALO)
+--pointer-size normal|large|huge
+                        size of the game's pointer (default normal; env
+                        SIMEARTH_POINTER_SIZE)
+--gamepad / --no-gamepad
+                        use connected gamepads (default on; env SIMEARTH_GAMEPAD;
+                        SDL2 builds only; see docs/GAMEPAD.md)
+--gamepad-speed 25..300 pointer speed in percent (env SIMEARTH_GAMEPAD_SPEED)
+--gamepad-deadzone 0..60
+                        stick deadzone in percent (env SIMEARTH_GAMEPAD_DEADZONE)
 --keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
                         and prefs keymap; see "Keyboard layout and remapping")
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
@@ -106,6 +132,9 @@ overlay use (default) nothing is drawn or logged.
 --map-inspector off|pointer|pinned
                         show the map cell under the pointer (default off;
                         see docs/MAP_INSPECTOR.md)
+--map-undo / --no-map-undo
+                        undo and redo land edits, experimental (default off;
+                        env SIMEARTH_MAP_UNDO; see docs/MAP_UNDO.md)
 --pause-while-open / --no-pause-while-open
                         stop the planet's time while a Lovelock page is open
                         (default off; env SIMEARTH_PAUSE_WHILE_OPEN; see
@@ -125,6 +154,9 @@ overlay use (default) nothing is drawn or logged.
 --checklist / --no-checklist
                         show a checklist for a first planet (default off; env
                         SIMEARTH_CHECKLIST; see docs/GUIDE.md)
+--screen-cards / --no-screen-cards
+                        explain each game window the first time (default off;
+                        env SIMEARTH_SCREEN_CARDS; see docs/GUIDE.md)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
@@ -152,15 +184,21 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
    `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
+   `SIMEARTH_POINTER_SPEED`, `SIMEARTH_POINTER_ACCELERATION`,
+   `SIMEARTH_POINTER_HALO`, `SIMEARTH_POINTER_SIZE`,
    `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
+   `SIMEARTH_CRT_SCANLINES`, `SIMEARTH_CRT_MASK`, `SIMEARTH_CRT_SOFTNESS`,
+   `SIMEARTH_CRT_CURVATURE`, `SIMEARTH_CRT_VIGNETTE`,
+   `SIMEARTH_BRIGHTNESS`, `SIMEARTH_GAMMA`,
    `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
    `SIMEARTH_AUDIO_LATENCY`,
    `SIMEARTH_PAUSE_WHILE_OPEN`, `SIMEARTH_PAUSE_UNFOCUSED`,
    `SIMEARTH_PAUSE_MINIMIZED`,
+   `SIMEARTH_MAP_UNDO`,
    `SIMEARTH_EVENT_LOG`,
-   `SIMEARTH_EVENT_TOAST`, `SIMEARTH_CHECKLIST`,
-   `SIMEARTH_OPEN_FILES`, `SIMEARTH_RECENT_FILES`)
+   `SIMEARTH_EVENT_TOAST`, `SIMEARTH_CHECKLIST`, `SIMEARTH_OPEN_FILES`,
+   `SIMEARTH_RECENT_FILES`, `SIMEARTH_START_WITH`, `SIMEARTH_SCREEN_CARDS`)
 3. host prefs file
 4. built-in default
 
@@ -211,6 +249,13 @@ remember_window = on   # reopen the window where it was closed
 display_filter = nearest # nearest | sharp | crt
 display_aspect = square # square | 4:3 | stretch
 display_scaling = auto # auto | integer | fit
+crt_scanlines = 40     # these five: 0..100, crt filter only
+crt_mask = 20
+crt_softness = 100
+crt_curvature = 0
+crt_vignette = 0
+brightness = 0         # -50..50 percent, any filter
+gamma = 0              # -50..100, any filter
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 mute_minimized = off   # silence while the window is minimized
@@ -226,6 +271,7 @@ save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 autosave = off         # also autosave_minutes, _years, _quit, _slots (docs/AUTOSAVE.md)
 open_files = on        # load dropped files and --open FILE (docs/OPEN_FILES.md)
 recent_files = on      # list planets saved or loaded last
+start_with = title     # title | last | recent planets (restart required)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
@@ -233,14 +279,23 @@ map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 pause_while_open = off # stop time while a Lovelock page is open
 pause_unfocused = off  # stop time while another window is active
 pause_minimized = off  # stop time while the window is minimized
+map_undo = off         # undo land edits, experimental (docs/MAP_UNDO.md)
 event_log = on         # list the game's notices (docs/EVENT_LOG.md)
 event_toast = off      # show new events for a moment
 checklist = off        # list of first things to try (docs/GUIDE.md)
+screen_cards = off     # explain each game window once (docs/GUIDE.md)
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
 save_dir = C:\path\to\saves       # folder for planets only; may be synced
 mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map
+pointer_speed = 100    # 25..400 percent of the system's speed
+pointer_acceleration = off # faster movements go further
+pointer_halo = off     # ring around the game's pointer
+pointer_size = normal  # normal | large | huge
+gamepad = on           # use connected gamepads (docs/GAMEPAD.md)
+gamepad_speed = 100    # 25..300 percent, pointer speed
+gamepad_deadzone = 20  # 0..60 percent of a stick's travel
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
 
@@ -494,6 +549,8 @@ id=...` for translated printable keys.
 | Turbo while held | F10 |
 | Quick-save to slot 1, 2, 3 | Ctrl+1, Ctrl+2, Ctrl+3 |
 | Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
+| Undo, redo a land edit ([off by default](MAP_UNDO.md)) | Ctrl+Backspace, Ctrl+Shift+Backspace |
+| Left and right mouse button, Cancel, Edit and Map window | on a [gamepad](GAMEPAD.md) only |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
@@ -520,11 +577,12 @@ File > Quit asks in the game's own way.  On macOS, Cmd+Q closes without asking. 
 script never ask; `SIMEARTH_ASK_BEFORE_CLOSE=1` or `0` overrides that for tests.
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
-shortcuts...**.  Each function can have two shortcuts.
+shortcuts...**.  Each function can have two shortcuts and one
+[gamepad](GAMEPAD.md#settings) button.
 
 | Key on that page | Does |
 |---|---|
-| Up/Down, Left/Right | choose a function and one of its two shortcuts |
+| Up/Down, Left/Right | choose a function and one of its shortcuts, or its gamepad button |
 | Enter | change it: press the new keys, or Esc to keep the old ones |
 | Delete | clear it |
 | Backspace | reset the function to its default |
@@ -568,7 +626,7 @@ screenshot = none
 
 A key Lovelock cannot use is reported at startup and skipped; if a line has no
 usable key, that function keeps its default.  Functions, keys and devices this
-version does not know, such as `Pad:Start` from a newer one, stay in the file until
+version does not know, such as ones from a newer one, stay in the file until
 you reset the function.  If the whole file is
 damaged or from a newer version, the defaults apply and the file is left alone;
 the next change you make moves it to `host.shortcuts.ini.bad`.
@@ -598,14 +656,14 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
 
 ## Filter, aspect and scaling
 
-Three settings change how the finished picture is shown.  All are on the Display
-tab of the settings (Ctrl+F9) and take effect at once.  The defaults look exactly like
+Three settings change how the finished picture is shown.  In the settings (Ctrl+F9)
+Filter is on the Picture tab and the others are on Display.  They take effect at once.  The defaults look exactly like
 before they existed, and none of them changes saves, screenshots or snapshots.
 
 - **Filter** (`display_filter`): `nearest` shows exact, hard pixels.  `sharp`
   keeps hard pixels but evens out their size when the window is not a whole
   multiple of the game.  `crt` adds scanlines and a faint colour mask; it needs a
-  scale of at least 2x.  The screen is not curved.
+  scale of at least 2x.  You can [tune it](#tuning-the-picture).
 - **Aspect** (`display_aspect`): `square` is the default.  `4:3` makes pixels
   taller, as on a monitor of the time, so a 2x window is 1280x960 instead of
   1280x700, or as large as the screen allows.  `stretch` fills the window or screen whatever its shape.
@@ -616,6 +674,27 @@ before they existed, and none of them changes saves, screenshots or snapshots.
 
 Unused space is black.  How it works, what it costs and a visual checklist are in
 [VIDEO.md](VIDEO.md) section 6.
+
+### Tuning the picture
+
+The Picture tab has seven more settings.  They change the picture at once, and the
+game is not dimmed behind that tab, so you can see what you do.  **Reset this tab** puts
+them back, and so does **Reset display** on the error page.
+
+| Setting | Values (default) | Effect |
+|---|---|---|
+| Scanlines (`crt_scanlines`) | 0 to 100 (40) | Dark lines between the rows; the rows get a little brighter to make up for it |
+| Colour mask (`crt_mask`) | 0 to 100 (20) | Red, green and blue stripes |
+| Softness (`crt_softness`) | 0 to 100 (100) | How much pixels blend into their neighbours |
+| Curvature (`crt_curvature`) | 0 to 100 (0) | A bent screen; clicks land on what you see under the pointer |
+| Dark edges (`crt_vignette`) | 0 to 100 (0) | Darker towards the edges |
+| Brightness (`brightness`) | -50 to 50 (0) | Percent above or below normal |
+| Gamma (`gamma`) | -50 to 100 (0) | Lightens or darkens middle tones; black and white stay |
+
+The first five need the `crt` filter, and 0 turns each of them off.  With all five at
+0, `crt` is the same as `sharp`.  Scanlines and mask also need a scale of at least 2x.
+Brightness and gamma work with every filter.  Lovelock's own pages do not change.
+Curvature is slow on very large windows ([cost](VIDEO.md#fine-controls)).
 
 ## Window scaling, virtual workspace and fullscreen
 
@@ -984,6 +1063,56 @@ Tests: `tools/host_title_test.py` (game-free; `--exe` also checks the icon
 resource), and the `speed_dates` and `save_load_attempts` playtests.  How the
 title and icon look on a real desktop has not been checked.
 
+## Pointer speed and visibility
+
+Four options on the Input tab of the settings (Ctrl+F9).  All work at once, and with
+their defaults Lovelock does not touch the pointer.
+
+| Setting | Effect |
+|---|---|
+| **Pointer speed** (`pointer_speed`) | 25 to 400 percent of your system's speed |
+| **Pointer accel.** (`pointer_acceleration`) | fast movements go up to twice as far; comes on top of your system's own acceleration |
+| **Pointer ring** (`pointer_halo`) | a white ring with black edges around the hot spot |
+| **Pointer size** (`pointer_size`) | `large` is twice and `huge` three times the game's own pointer |
+
+**Reset to defaults** in the settings resets them too.
+
+**Speed.**  The game's pointer always sits where the system pointer is.  Lovelock
+measures each movement of the system pointer inside the window, scales it, and puts
+the system pointer at the result.  So clicks land where you see the pointer, every
+edge can be reached and the pointer leaves the window as usual.  Fractions of a pixel
+are kept.  Nothing is scaled while Lovelock's own pages are open, without the focus
+or outside the window.  Where the system does not let a program move the pointer
+(expected on Wayland), Lovelock prints one line and the speed stays the system's own.
+
+**Ring and size.**  Lovelock reads the game's current pointer from its memory and
+draws the ring and the enlarged copy over the finished picture, so they follow every
+pointer shape, window size and filter.  They are not in the game's frame, F12
+screenshots or saves.  They disappear when the game hides its pointer and while a
+Lovelock page is open.  In video modes without 16 colours, and for a pointer that the game
+draws by another routine, only the ring is available.
+
+Code: `src/recomp/host/pointer_motion.c` (arithmetic) and `pointer_aid.c` (drawing),
+connected in `src/main.c` by `ui_pointer_scale()` and `ui_pointer_aid()`.  Where the
+game keeps its pointer is in [GUEST_UI.md](GUEST_UI.md#the-software-pointer).
+Trace: `[HOST] pointer x,y -> x,y` per scaled movement.  Tests:
+`pointer_motion_test.c`, `pointer_aid_test.c` and the `pointer_*` cases of
+`tools/host_ui_test.py`, which use a simulated system pointer.  Speed 200 was also
+checked once with real X11 pointer movement under Xvfb: every step was exactly doubled.
+
+### Manual visual checklist
+
+Not done yet; needs a real desktop, once with Win32 GDI and once with SDL2:
+
+1. Turn on **Pointer ring**.  It is easy to see on ocean, ice, desert, black space, a
+   white dialog and a menu bar, and does not flicker while the planet runs.
+2. With **Pointer size** `large` and `huge`, the tip stays on the spot that a click
+   hits, also at the right and bottom edges, in fullscreen and after resizing.
+3. At speeds 25, 50, 200 and 400 the pointer moves smoothly, reaches all edges and
+   can leave the window.  Dragging a game window and drawing in the Edit window work.
+4. Alt+Tab away and back, and to a second monitor with another scaling: no jump.
+5. F12 shows neither the ring nor the larger pointer.
+
 ## Mouse wheel
 
 The wheel acts on the topmost game window under the pointer:
@@ -1229,12 +1358,12 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (467 cases).
+codes and precedence with a recorded baseline (529 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 67,196 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 69,169 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-65 boot cases (108 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+70 boot cases (113 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

@@ -5,6 +5,7 @@
 #include "host_path.h"
 #include "host_settings.h"
 #include "host_text.h"
+#include "recents.h"
 #include "save_paths.h"
 #include "save_ui.h"
 #include "../runtime16.h"
@@ -25,6 +26,7 @@ static struct {
     int off, wanted;
     OpenFrom from;
     char path[HOST_PATH_MAX];
+    RecentState resume;         /* why the last planet was not asked for */
 } g;
 
 void open_request_enable(int on) { g.off = !on; }
@@ -36,7 +38,23 @@ int open_request_submit(const char *path, OpenFrom from)
     strcpy(g.path, path);
     g.from = from;
     g.wanted = 1;
+    if (from != OPEN_FROM_LIST) g.resume = RECENT_OK;
     return 1;
+}
+
+int open_request_resume(void)
+{
+    const char *path = recents_path(0);
+    RecentInfo r;
+    if (!path) return 0;
+    /* A file that is only online would hold up the start while it downloads. */
+    g.resume = recents_check(path, &r);
+    if (trace_enabled())
+        trace_log("[START] last '%s' state=%d planet=\"%s\" type=\"%s\" date=\"%s\"\n", path,
+                  (int)g.resume, r.planet, r.type, r.date);
+    if (g.resume == RECENT_OK) return open_request_submit(path, OPEN_FROM_LIST);
+    (void)open_request_submit(path, OPEN_FROM_LIST);
+    return 0;
 }
 
 static int is_pla(const char *path)
@@ -54,6 +72,13 @@ static int is_pla(const char *path)
 static const char *problem(const char *path)
 {
     char err[300];
+    if (g.resume) {
+        static char why[200];
+        snprintf(why, sizeof why, host_text("open.not_resumed", "%s.  To load another or "
+                 "remove it, see Recent planets in the Lovelock menu."),
+                 recents_state_text(g.resume));
+        return why;
+    }
     if (g.off && g.from != OPEN_FROM_LIST)
         return host_text("open.off", "Opening files is turned off in the settings, on "
                                      "the Saves tab.");
@@ -87,6 +112,7 @@ int open_request_poll(unsigned long now_ms)
     g.wanted = 0;
     if (!host_path_abs(g.path, full, sizeof full)) strcpy(full, g.path);
     const char *why = problem(full), *name = host_path_base(full);
+    g.resume = RECENT_OK;
     if (trace_enabled())
         trace_log("[OPEN] %s '%s' %s\n", from[g.from], full, why ? "refused" : "ok");
     if (!why) {

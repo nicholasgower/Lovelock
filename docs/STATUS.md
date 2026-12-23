@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 234 (165 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
-| Catalog data entries | 124 | `analysis/semantic_symbols.toml` |
+| Catalog functions | 240 (168 resident + 72 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 128 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 57 | `tools/playtest.py` |
+| Playtest scenarios | 62 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -155,9 +155,13 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  67,196 game-free C checks + 65 headless boot cases (108 on SDL2) for the tabbed Ctrl+F9 settings
+  69,169 game-free C checks + 70 headless boot cases (113 on SDL2) for the tabbed Ctrl+F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 467 recorded option cases.
+  `tools/settings_golden_test.py` matches 529 recorded option cases.
+- **Pointer options (`docs/QOL.md`, #50):** speed, acceleration, ring and size work on
+  both builds with a simulated system pointer (941 C checks, 5 boot cases).  Speed
+  also works with real X11 pointer movement under Xvfb.  Not yet tried on a real
+  desktop or on Wayland.
 - **Lovelock menu (`docs/OVERLAY.md`, #25):** F9 opens pause, save, load, settings,
   the guide pages, restart and quit; time can stop while it is open.  Covered by
   `tools/host_tests/page_hub_test.c`, two boot cases and the `lovelock_menu` playtest.
@@ -174,8 +178,9 @@ link here from other documents.
   passes 27 headless cases on both builds.
 - **Display settings (`docs/VIDEO.md` section 6):** filter (nearest, sharp, CRT),
   aspect (square, 4:3, stretch) and scaling work windowed and fullscreen on both
-  builds, with tests of placement, pixels and clicks.  No one has looked at them in
-  a real window yet, and there is no screen curvature (#46).
+  builds, with tests of placement, pixels and clicks.  Seven more settings tune the
+  CRT filter, brightness and gamma (#46).  No one has looked at any of them in a real
+  window yet.
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 9 cases on both
@@ -189,8 +194,9 @@ link here from other documents.
   `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
   real desktop.
 - **Guide (`docs/GUIDE.md`):** F9 > Guide and an optional panel with a checklist for a
-  first planet.  Covered by `tools/host_tests/guide_test.c` and the `first_planet`
-  playtest.  Not yet looked at on a real desktop.
+  first planet and cards that explain the game's windows.  Covered by
+  `tools/host_tests/guide_test.c` and the `first_planet` and `screen_cards` playtests.
+  Not yet looked at on a real desktop.
 - **Saved planets (`docs/SAVE_MANAGER.md`, #34):** F9 > Saved planets lists saves, quick
   saves and backups with map previews, and loads, copies, renames or removes them.
   Backups show where they came from and can be put back (#36).  Covered by two C tests

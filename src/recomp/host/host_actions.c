@@ -1,6 +1,7 @@
 /* host_actions.c - host shortcut registry, dispatch, rebinding and profiles.
  * See host_actions.h. */
 #include "host_actions.h"
+#include "host_gamepad.h"
 #include "host_text.h"
 #include "../keymap.h"
 
@@ -17,6 +18,7 @@
 
 #define MODS_ALL (HOST_UI_MOD_SHIFT | HOST_UI_MOD_CTRL | HOST_UI_MOD_ALT)
 #define EXT HOST_KEY_EXT
+#define PAD_PREFIX "Pad:"
 
 enum { ENTRY_MAX = 64, ID_MAX = 32, KEYS_MAX = 160, HELD_MAX = 8 };
 
@@ -38,7 +40,7 @@ typedef struct Action {
 static HostActionsEnv g_env;
 static Action g_act[HOST_ACTIONS_MAX];
 static int g_act_n;
-static struct { uint16_t code; int action; } g_held[HELD_MAX];
+static struct { uint8_t kind; uint16_t code; int action; } g_held[HELD_MAX];
 static int g_held_n;
 static HostCapture g_cap;
 static Profiles g_prof, g_undo;
@@ -183,6 +185,13 @@ HostBinding host_bind_key(uint16_t code, unsigned mods)
     return b;
 }
 
+HostBinding host_bind_pad(int button)
+{
+    HostBinding b = { HOST_BIND_PAD, 0, (uint16_t)button };
+    if (!host_pad_button_name((HostPadButton)button)) b.kind = HOST_BIND_NONE, b.code = 0;
+    return b;
+}
+
 int host_binding_equal(HostBinding a, HostBinding b)
 {
     return a.kind == b.kind &&
@@ -199,6 +208,11 @@ static const char *binding_format(HostBinding b, int local, char *buf,
 {
     char key[24];
     if (!bufsz) return "";
+    if (b.kind == HOST_BIND_PAD) {
+        snprintf(buf, bufsz, PAD_PREFIX "%s",
+                 host_pad_button_name((HostPadButton)b.code));
+        return buf;
+    }
     if (b.kind != HOST_BIND_KEY) {
         snprintf(buf, bufsz, "%s", local ? host_text("shortcuts.none", "none")
                                          : "none");
@@ -243,6 +257,13 @@ int host_binding_parse(const char *text, HostBinding *out)
     char *s = keymap_trim(buf);
     memset(out, 0, sizeof *out);
     if (same_text(s, "none")) return 0;
+    char *colon = strchr(s, ':');
+    if (colon) {
+        *colon = '\0';
+        if (!same_text(keymap_trim(s), "Pad")) return -1;
+        *out = host_bind_pad(host_pad_button_find(keymap_trim(colon + 1)));
+        return out->kind == HOST_BIND_PAD ? 0 : -1;
+    }
     for (char *plus; (plus = strchr(s, '+')) != NULL; s = plus + 1) {
         *plus = '\0';
         char *m = keymap_trim(s);
@@ -266,14 +287,41 @@ int host_binding_parse(const char *text, HostBinding *out)
     return 0;
 }
 
-/* "F11, Alt+Enter" to slots.  Parts that mean nothing to this build go to rest
- * (KEYS_MAX, may be NULL) so that a save can keep them.  Returns how many parts
- * the user should hear about, with the first in bad.  "Pad:Start" is not one:
- * a prefix with a colon is another kind of device, from a newer build. */
-static int bindings_parse(const char *text, HostBinding out[HOST_ACTION_SLOTS],
-                          char *rest, char *bad, size_t badsz)
+/* The slots of a kind of device are first..end - 1. */
+typedef struct Slots { int first, end; } Slots;
+
+static Slots kind_slots(int kind)
 {
-    int n = 0, skipped = 0;
+    Slots keys = { 0, HOST_ACTION_KEY_SLOTS };
+    Slots pad = { HOST_ACTION_PAD_SLOT, HOST_ACTION_SLOTS };
+    return kind == HOST_BIND_PAD ? pad : keys;
+}
+
+/* Put b in the first free slot of its kind.  0 if there is none. */
+static int slot_add(HostBinding bind[HOST_ACTION_SLOTS], HostBinding b)
+{
+    Slots k = kind_slots(b.kind);
+    for (int s = k.first; s < k.end; s++)
+        if (bind[s].kind == HOST_BIND_NONE) {
+            bind[s] = b;
+            return 1;
+        }
+    return 0;
+}
+
+/* The kinds of device a text says something about, also "none". */
+enum { SAYS_KEYS = 1, SAYS_PAD = 2 };
+
+/* "F11, Alt+Enter, Pad:Y" to slots.  Parts that mean nothing to this build go to
+ * rest (KEYS_MAX, may be NULL) so that a save can keep them.  *says gets SAYS_*
+ * (may be NULL).  Returns how many parts the user should hear about, with the
+ * first in bad.  "Wheel:Up" is not one: a prefix with a colon that is unknown
+ * here is another kind of device, from a newer build. */
+static int bindings_parse(const char *text, HostBinding out[HOST_ACTION_SLOTS],
+                          int *says, char *rest, char *bad, size_t badsz)
+{
+    int skipped = 0;
+    if (says) *says = 0;
     size_t used = 0;
     memset(out, 0, sizeof out[0] * HOST_ACTION_SLOTS);
     if (rest) rest[0] = '\0';
@@ -287,12 +335,13 @@ static int bindings_parse(const char *text, HostBinding out[HOST_ACTION_SLOTS],
         part[len] = '\0';
         char *name = keymap_trim(part);
         if (!*name) continue;
+        if (same_text(name, PAD_PREFIX "none")) {
+            if (says) *says |= SAYS_PAD;
+            continue;
+        }
         if (host_binding_parse(name, &b) == 0) {
-            if (b.kind == HOST_BIND_NONE) continue;
-            if (n < HOST_ACTION_SLOTS) {
-                out[n++] = b;
-                continue;
-            }
+            if (says) *says |= b.kind == HOST_BIND_PAD ? SAYS_PAD : SAYS_KEYS;
+            if (b.kind == HOST_BIND_NONE || slot_add(out, b)) continue;
         } else {
             if (rest) {
                 snprintf(rest + used, KEYS_MAX - used, "%s%s", used ? ", " : "",
@@ -344,8 +393,6 @@ static void profile_forget(Profile *p, const char *id)
     memmove(e, e + 1, (size_t)(&p->e[p->n] - e) * sizeof *e);
 }
 
-typedef char two_slots[HOST_ACTION_SLOTS == 2 ? 1 : -1];  /* registration */
-
 /* The --keymap entry that changes b, if any.  An entry covers both keys of a scan
  * code, such as the arrow and the keypad's 8, except that Pause only shares its
  * code with Scroll Lock here and has no name in a keymap. */
@@ -357,12 +404,13 @@ static const struct KeyRemapEntry *keymap_entry(HostBinding b)
 
 static void default_bindings(int i, HostBinding out[HOST_ACTION_SLOTS])
 {
-    bindings_parse(g_act[i].def->def, out, NULL, NULL, 0);
-    if (g_act[i].def->overrides_keymap) return;
-    int n = 0;
+    HostBinding all[HOST_ACTION_SLOTS];
+    bindings_parse(g_act[i].def->def, all, NULL, NULL, NULL, 0);
+    memset(out, 0, sizeof all);
     for (int s = 0; s < HOST_ACTION_SLOTS; s++)
-        if (!keymap_entry(out[s])) out[n++] = out[s];
-    memset(out + n, 0, sizeof out[0] * (size_t)(HOST_ACTION_SLOTS - n));
+        if (all[s].kind != HOST_BIND_NONE &&
+            (g_act[i].def->overrides_keymap || !keymap_entry(all[s])))
+            slot_add(out, all[s]);
 }
 
 static int guest_takes(HostBinding b);
@@ -393,6 +441,10 @@ static const char *unnamed_refusal(void)
 static const char *binding_refusal(HostBinding b)
 {
     if (b.kind == HOST_BIND_NONE) return NULL;
+    if (b.kind == HOST_BIND_PAD)
+        return b.code >= HOST_PAD_UP && b.code <= HOST_PAD_RIGHT ?
+            host_text("shortcuts.refuse.dpad",
+                      "The directional pad always moves the pointer.") : NULL;
     if (binding_is_recovery(b))
         return host_text("shortcuts.refuse.recovery",
                          "Ctrl+Shift+F9 always opens the Lovelock menu.");
@@ -408,16 +460,15 @@ static const char *binding_refusal(HostBinding b)
     return NULL;
 }
 
-/* Give action i the bindings in want that are free.  Returns the first one it
+/* Give action i the bindings in want that are free, besides those it has.  Returns the first one it
  * could not have, or a HOST_BIND_NONE binding. */
 static HostBinding take_bindings(int i, const HostBinding want[HOST_ACTION_SLOTS])
 {
     HostBinding lost = { HOST_BIND_NONE, 0, 0 };
-    int n = 0;
     for (int s = 0; s < HOST_ACTION_SLOTS; s++) {
         if (want[s].kind == HOST_BIND_NONE) continue;
         if (binding_owner(want[s]) < 0 && !binding_refusal(want[s]))
-            g_act[i].bind[n++] = want[s];
+            slot_add(g_act[i].bind, want[s]);
         else if (lost.kind == HOST_BIND_NONE)
             lost = want[s];
     }
@@ -430,32 +481,33 @@ static void apply_profile(void)
 {
     HostBinding want[HOST_ACTION_SLOTS];
     char bad[48];
-    int by_default[HOST_ACTIONS_MAX];
+    int says[HOST_ACTIONS_MAX];
     g_skipped[0] = '\0';
     for (int i = 0; i < g_act_n; i++)
         memset(g_act[i].bind, 0, sizeof g_act[i].bind);
     for (int i = 0; i < g_act_n; i++) {
         const Entry *e = profile_entry(active_profile(), g_act[i].def->id);
-        by_default[i] = !e;
+        says[i] = 0;
         if (!e) continue;
-        int skipped = bindings_parse(e->keys, want, NULL, bad, sizeof bad);
-        if (skipped && want[0].kind == HOST_BIND_NONE) {
-            by_default[i] = 1;          /* nothing usable */
-        } else {
-            HostBinding lost = take_bindings(i, want);
-            if (!skipped && lost.kind == HOST_BIND_NONE) continue;
-            if (!skipped) host_binding_text(lost, bad, sizeof bad);
-        }
+        int skipped = bindings_parse(e->keys, want, &says[i], NULL, bad, sizeof bad);
+        if (skipped && want[0].kind == HOST_BIND_NONE)
+            says[i] &= ~SAYS_KEYS;      /* nothing usable */
+        HostBinding lost = take_bindings(i, want);
+        if (!skipped && lost.kind == HOST_BIND_NONE) continue;
+        if (!skipped) host_binding_text(lost, bad, sizeof bad);
         if (!g_skipped[0])
             snprintf(g_skipped, sizeof g_skipped,
                      host_text("shortcuts.skipped", "%s: cannot use '%s'"),
                      e->id, bad);
     }
-    for (int i = 0; i < g_act_n; i++)
-        if (by_default[i]) {
-            default_bindings(i, want);
-            take_bindings(i, want);
-        }
+    /* An entry can be about the keys only, as those of older builds are. */
+    for (int i = 0; i < g_act_n; i++) {
+        default_bindings(i, want);
+        for (int s = 0; s < HOST_ACTION_SLOTS; s++)
+            if (says[i] & (s == HOST_ACTION_PAD_SLOT ? SAYS_PAD : SAYS_KEYS))
+                want[s].kind = HOST_BIND_NONE;
+        take_bindings(i, want);
+    }
 }
 
 void host_actions_init(const HostActionsEnv *env)
@@ -488,7 +540,7 @@ int host_action_register(const HostActionDef *def, char *err, size_t errsz)
         return -1;
     }
     char bad[48], rest[KEYS_MAX] = "";
-    if (!def->def || bindings_parse(def->def, want, rest, NULL, 0) || rest[0]) {
+    if (!def->def || bindings_parse(def->def, want, NULL, rest, NULL, 0) || rest[0]) {
         set_err(err, errsz, "action '%s': bad default", id);
         return -1;
     }
@@ -516,7 +568,7 @@ int host_action_register(const HostActionDef *def, char *err, size_t errsz)
         char name[48];
         if (want[s].kind != HOST_BIND_NONE &&
             !host_binding_equal(want[s], other[0]) &&
-            !host_binding_equal(want[s], other[1]))
+            !host_binding_equal(want[s], other[1]) && want[s].kind == HOST_BIND_KEY)
             log_line("[HOST] shortcut default %s of '%s' is left to the keymap",
                      host_binding_text(want[s], name, sizeof name), id);
         else if (guest_takes(want[s]))
@@ -728,10 +780,10 @@ static void release_held(int h)
     if (d->release && !action_held(action)) d->release(d->user);
 }
 
-static int held_index(uint16_t code)
+static int held_index(HostBinding b)
 {
     for (int i = 0; i < g_held_n; i++)
-        if (g_held[i].code == code) return i;
+        if (g_held[i].kind == b.kind && g_held[i].code == b.code) return i;
     return -1;
 }
 
@@ -743,8 +795,8 @@ int host_actions_key(HostBinding b, int down, int repeat)
         capture_key(b, down, repeat);
         return 1;
     }
-    if (b.kind != HOST_BIND_KEY) return 0;
-    int h = held_index(b.code);
+    if (b.kind == HOST_BIND_NONE) return 0;
+    int h = held_index(b);
     if (!down) {
         /* By key only: the modifiers may have been let go first. */
         if (h >= 0) release_held(h);
@@ -760,6 +812,7 @@ int host_actions_key(HostBinding b, int down, int repeat)
     int tracked = g_held_n < HELD_MAX;
     /* Note it first: press may open an overlay, which releases it again. */
     if (tracked) {
+        g_held[g_held_n].kind = b.kind;
         g_held[g_held_n].code = b.code;
         g_held[g_held_n++].action = i;
     }
@@ -802,27 +855,41 @@ static int change_commit(char *err, size_t errsz)
  * entry that this build does not know stay. */
 static int store_bindings(int i, const HostBinding want[HOST_ACTION_SLOTS])
 {
-    HostBinding tidy[HOST_ACTION_SLOTS], def[HOST_ACTION_SLOTS];
+    HostBinding tidy[HOST_ACTION_SLOTS], def[HOST_ACTION_SLOTS], one[HOST_ACTION_SLOTS];
     char rest[KEYS_MAX] = "", keys[KEYS_MAX] = "", text[2 * KEYS_MAX];
     Profile *p = active_profile();
     const char *id = g_act[i].def->id;
-    int n = 0, is_def = 1;
+    int keys_def = 1, pad_def, n;
     memset(tidy, 0, sizeof tidy);
     for (int s = 0; s < HOST_ACTION_SLOTS; s++)
-        if (want[s].kind != HOST_BIND_NONE) tidy[n++] = want[s];
+        if (want[s].kind != HOST_BIND_NONE) slot_add(tidy, want[s]);
     default_bindings(i, def);
-    for (int s = 0; s < HOST_ACTION_SLOTS; s++)
-        if (!host_binding_equal(tidy[s], def[s])) is_def = 0;
+    for (int s = 0; s < HOST_ACTION_KEY_SLOTS; s++)
+        if (!host_binding_equal(tidy[s], def[s])) keys_def = 0;
+    pad_def = host_binding_equal(tidy[HOST_ACTION_PAD_SLOT],
+                                 def[HOST_ACTION_PAD_SLOT]);
     Entry *e = profile_entry(p, id);
     if (e) {
         HostBinding old[HOST_ACTION_SLOTS];
-        bindings_parse(e->keys, old, rest, NULL, 0);
+        bindings_parse(e->keys, old, NULL, rest, NULL, 0);
     }
-    if (is_def && !rest[0]) {
+    if (keys_def && pad_def && !rest[0]) {
         profile_forget(p, id);
         return 0;
     }
-    if (n || !rest[0]) bindings_text(tidy, 0, keys, sizeof keys);
+    /* The keys always, because an older build takes no keys for "none".  The
+     * button only if it is not the default. */
+    memcpy(one, tidy, sizeof one);
+    one[HOST_ACTION_PAD_SLOT].kind = HOST_BIND_NONE;
+    bindings_text(one, 0, keys, sizeof keys);
+    n = (int)strlen(keys);
+    if (!pad_def) {
+        char pad[48];
+        host_binding_text(tidy[HOST_ACTION_PAD_SLOT], pad, sizeof pad);
+        snprintf(keys + n, sizeof keys - n, ", %s%s",
+                 tidy[HOST_ACTION_PAD_SLOT].kind == HOST_BIND_NONE ? PAD_PREFIX : "",
+                 pad);
+    }
     snprintf(text, sizeof text, "%s%s%s", keys, keys[0] && rest[0] ? ", " : "",
              rest);
     if (strlen(text) >= sizeof e->keys) return -1;
@@ -840,8 +907,11 @@ int host_action_assign(int action, int slot, HostBinding b,
 {
     HostBinding want[HOST_ACTION_SLOTS];
     const char *why = binding_refusal(b);
-    if (!host_action(action) || slot < 0 || slot >= HOST_ACTION_SLOTS || why) {
-        set_err(err, errsz, "%s", why ? why : "no such action");
+    Slots k = kind_slots(b.kind);
+    int fits = b.kind == HOST_BIND_NONE || (slot >= k.first && slot < k.end);
+    if (!host_action(action) || slot < 0 || slot >= HOST_ACTION_SLOTS || !fits ||
+        why) {
+        set_err(err, errsz, "%s", why ? why : "no such action or slot");
         return -1;
     }
     int owner = binding_owner(b), rc = 0;
@@ -954,13 +1024,34 @@ static void capture_key(HostBinding b, int down, int repeat)
     g_cap.mods = b.mods;
     /* The key that started the capture may still be down and repeating. */
     if (!down || repeat) return;
-    if (b.kind != HOST_BIND_KEY) {      /* SDL has no scan code for it */
+    int pad_slot = g_cap.slot == HOST_ACTION_PAD_SLOT;
+    if (g_cap.state == HOST_CAPTURE_ASK ? b.kind == HOST_BIND_PAD :
+        !pad_slot && b.kind == HOST_BIND_PAD) {
+        if (b.code == HOST_PAD_B) host_capture_cancel();
+        else if (g_cap.state == HOST_CAPTURE_ASK && b.code == HOST_PAD_A) capture_commit();
+        return;
+    }
+    if (pad_slot && b.kind != HOST_BIND_PAD && b.code != HOST_KEY_ESC &&
+        g_cap.state == HOST_CAPTURE_LISTEN) {
+        snprintf(g_cap.message, sizeof g_cap.message, "%s",
+                 host_text("shortcuts.refuse.not_pad",
+                           "Press a button on the gamepad, or Esc to cancel."));
+        g_cap.error = 1;
+        return;
+    }
+    /* It cannot be bound, so it is the way out for a player without a keyboard. */
+    if (pad_slot && b.code >= HOST_PAD_UP && b.code <= HOST_PAD_RIGHT &&
+        b.kind == HOST_BIND_PAD) {
+        host_capture_cancel();
+        return;
+    }
+    if (b.kind == HOST_BIND_NONE) {     /* SDL has no scan code for it */
         if (g_cap.state != HOST_CAPTURE_LISTEN) return;
         snprintf(g_cap.message, sizeof g_cap.message, "%s", unnamed_refusal());
         g_cap.error = 1;
         return;
     }
-    if (b.code == HOST_KEY_ESC) {
+    if (b.kind == HOST_BIND_KEY && b.code == HOST_KEY_ESC) {
         host_capture_cancel();
         return;
     }
@@ -970,7 +1061,8 @@ static void capture_key(HostBinding b, int down, int repeat)
     }
     g_cap.message[0] = '\0';
     g_cap.error = 0;
-    if (key_is_modifier(b.code) && b.mods) return;  /* start of a chord */
+    if (b.kind == HOST_BIND_KEY && key_is_modifier(b.code) && b.mods)
+        return;                                     /* start of a chord */
     HostConflict c = host_action_check(g_cap.action, b, NULL, g_cap.message,
                                        sizeof g_cap.message);
     if (c == HOST_CONFLICT_REFUSED) {

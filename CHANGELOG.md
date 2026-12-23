@@ -11,6 +11,14 @@
   100 backups of each planet file and everything from the last 7 days.  You can change
   both on the Saves tab and set a limit for the space.  Your own saves, the newest good
   backup and all backups from earlier versions are never removed.
+- **Gamepad support (`docs/GAMEPAD.md`, #48):** connect a gamepad and play, next to
+  the mouse and keyboard.  The left stick or directional pad moves the pointer, A
+  clicks, B cancels, the right stick scrolls the map, and Start opens the Lovelock
+  menu, which the gamepad can use too.  The buttons follow the SNES version, and you
+  can change them on the Keyboard shortcuts page.  The
+  pointer speed, stick deadzone and a switch are on the Input tab of the settings.
+  This needs an SDL2 build, such as the Linux release; the Windows release does not
+  have it yet.
 - **Pause when you look away (`docs/QOL.md`, #29):** turn on **Pause unfocused** or
   **Pause minimized** on the Enhancements tab to stop time while another window is
   active or while the game is minimized.  Coming back brings back the speed you had,
@@ -37,6 +45,31 @@
   is off until you turn it on, applies only to your user account, and can be undone.
   Lovelock asks first if you would lose unsaved progress.  Dropped files and the list
   can be turned off on the Saves tab of the settings.
+- **Go on where you stopped (`docs/OPEN_FILES.md`, #32):** set **Start with** on the
+  Saves tab to `last` to load your last planet at the start, or to `recent` to choose
+  from your recent planets.  The game still shows its title and asks its
+  copy-protection question.  Without this setting Lovelock starts as before.
+- **Explain new windows (`docs/GUIDE.md`, #24):** a small card says what a game window
+  is for the first time you open it.  Off by default; turn it on, or read the cards
+  again, under **Guide** in the F9 menu.
+- **Picture controls (`docs/QOL.md`, #46):** the settings have a new Picture tab.
+  Tune the CRT filter's scanlines, colour mask and softness, bend the screen, darken
+  its edges, and change brightness and gamma with any filter.  Changes show at once,
+  and the defaults look the same as before.
+- **Pointer speed and visibility (`docs/QOL.md`, #50):** the Input tab of the
+  settings has a pointer speed, an optional acceleration, a ring around the game's
+  pointer and a pointer two or three times as large.  The ring and the larger
+  pointer are not in screenshots.  All are off by default.
+- **Import and export (`docs/SAVE_BUNDLES.md`, #39):** F9 > Import and export puts planets,
+  and backups if you like, into one file for another computer or to share.  An import shows
+  what is in the file before it copies anything, and never replaces a planet unless you
+  choose that; the old one is backed up first.  Damaged or unsafe files are refused.  Also
+  on the command line with `--export-saves` and `--import-saves`.
+- **Undo for land edits, experimental (`docs/MAP_UNDO.md`, #56):** turn it on in F9 >
+  Settings > Enhancements.  Ctrl+Backspace then undoes painting, raising and lowering
+  land in the Edit window, and Ctrl+Shift+Backspace redoes it.  Pause first: land
+  that the planet has changed since is left alone.  Placing, moving and events
+  cannot be undone.  Off by default.
 
 ### Changed
 

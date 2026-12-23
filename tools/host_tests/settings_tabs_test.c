@@ -83,8 +83,8 @@ static void test_keyboard(void)
         CHECK(host_setting(g_ui.selected)->tab == (HostSettingTab)g_ui.tab);
     }
     key(HOST_UI_KEY_BACKTAB);
-    CHECK(g_ui.tab == HOST_TAB_ADVANCED);
-    CHECK(logged("[UI] tab id=audio") && logged("[UI] tab id=advanced"));
+    CHECK(g_ui.tab == HOST_TAB_PICTURE);
+    CHECK(logged("[UI] tab id=audio") && logged("[UI] tab id=picture"));
 
     /* Arrows alone: Up from the first row reaches the tab strip. */
     key(HOST_UI_KEY_UP);
@@ -92,16 +92,16 @@ static void test_keyboard(void)
     key(HOST_UI_KEY_RIGHT);
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_ROW_TABS);
     key(HOST_UI_KEY_LEFT);
-    CHECK(g_ui.tab == HOST_TAB_ADVANCED && g_ui.selected == HOST_UI_ROW_TABS);
+    CHECK(g_ui.tab == HOST_TAB_PICTURE && g_ui.selected == HOST_UI_ROW_TABS);
     key(HOST_UI_KEY_DOWN);
-    CHECK(g_ui.selected == HOST_UI_SET_SUBSTITUTE_RESOURCES);
+    CHECK(g_ui.selected == HOST_UI_SET_DISPLAY_FILTER);
     key(HOST_UI_KEY_UP);
     key(HOST_UI_KEY_UP);
     CHECK(g_ui.selected == HOST_UI_ROW_CLOSE);
     key(HOST_UI_KEY_DOWN);
     CHECK(g_ui.selected == HOST_UI_ROW_TABS);
     key(HOST_UI_KEY_ENTER);
-    CHECK(g_ui.selected == HOST_UI_SET_SUBSTITUTE_RESOURCES);
+    CHECK(g_ui.selected == HOST_UI_SET_DISPLAY_FILTER);
     CHECK(strcmp(get(), "# x\n") == 0);     /* moving around saves nothing */
 
     /* Every setting and action can be reached. */
@@ -114,6 +114,22 @@ static void test_keyboard(void)
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
     key(HOST_UI_KEY_F9);
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
+}
+
+/* The game is dimmed behind every tab but Picture, which changes its look. */
+static void test_undimmed(void)
+{
+    static uint8_t px[640 * 350 * 3];
+    open_ui("# x\n", 640, 350);
+    for (int tab = 0; tab <= HOST_TAB_COUNT; tab++) {
+        memset(px, 200, sizeof px);
+        CHECK(host_ui_render_rgb(&g_ui, px, 640, 350) == 1);
+        CHECKF((px[0] == 200) == (g_ui.tab == HOST_TAB_PICTURE), "tab %d dims", g_ui.tab);
+        key(HOST_UI_KEY_TAB);
+    }
+    settings_goto(&g_ui, HOST_UI_SET_GAMMA);
+    key(HOST_UI_KEY_F9);
+    CHECK(!host_ui_pages(&g_ui)->undimmed);
 }
 
 static int g_closed_page;
@@ -1110,6 +1126,7 @@ static void test_drawing(void)
 int main(void)
 {
     test_keyboard();
+    test_undimmed();
     test_menu();
     test_mouse(640, 350);
     test_mouse(320, 200);
