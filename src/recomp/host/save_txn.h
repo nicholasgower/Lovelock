@@ -40,8 +40,10 @@ typedef int (*SaveTxnBackupFn)(const char *dest);
 /* Start a save.  create=1 is a DOS create (dest may be absent); create=0 is a
  * DOS open for writing (dest must exist, and its bytes stay readable through
  * the handle).  Returns NULL with nothing changed when dest is not writable or
- * the temp file cannot be made. */
-SaveTxn *save_txn_begin(const char *dest, int create, SaveTxnBackupFn backup);
+ * the temp file cannot be made, and with errno EPERM when save_path_check()
+ * refuses dest because of game_dir, the original game folder. */
+SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
+                        SaveTxnBackupFn backup);
 
 /* Stream for reads and seeks; NULL once the save is published or failed. */
 FILE *save_txn_file(SaveTxn *t);

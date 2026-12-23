@@ -393,7 +393,7 @@ static int on_replace(const char *dest)
 
 static void save_over(const char *path)
 {
-    SaveTxn *t = save_txn_begin(path, 1, on_replace);
+    SaveTxn *t = save_txn_begin(path, "game", 1, on_replace);
     CHECKF(t != NULL, "cannot start a save to %s", path);
     if (!t) return;
     CHECK(save_txn_write(t, g_new, sizeof g_new) == (long)sizeof g_new);
@@ -426,11 +426,16 @@ static void test_saves(void)
 
     /* A caller that needs the backup, such as a restore, can stop the save. */
     CHECK(write_file("saves/keep.pla", g_old, sizeof g_old));
-    SaveTxn *t = save_txn_begin("saves/keep.pla", 1, no_backup);
+    SaveTxn *t = save_txn_begin("saves/keep.pla", "game", 1, no_backup);
     CHECK(t && save_txn_write(t, g_new, sizeof g_new) == 0);
     CHECK(t && save_txn_end(t) == SAVE_TXN_FAILED);
     CHECK(same_file("saves/keep.pla", g_old, sizeof g_old));
     CHECK(list("saves").count == 1 && host_remove("saves/keep.pla"));
+
+    /* No caller can start a save in the game folder. */
+    errno = 0;
+    CHECK(!save_txn_begin("link/a.pla", "game", 1, NULL) && errno == EPERM);
+    CHECK(list("game").count == 1);
 
     /* The longest name the disk takes leaves no room for a suffix. */
     memset(name, 'L', 251);

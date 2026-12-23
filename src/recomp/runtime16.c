@@ -2209,26 +2209,21 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
     if (file_dialog_lookup_mapping(name, &kind, mapped, sizeof mapped)) {
         /* Opening the save alias must keep failing; see open_game_file(). */
         if (kind != FILE_DIALOG_KIND_SAVE || !is_create) return 0;
-        *out = save_txn_begin(mapped, 1, backup_if_enabled);
+        *out = save_txn_begin(mapped, g_game_dir, 1, backup_if_enabled);
     } else {
         if (!has_pla_extension(name)) return 0;
         char primary[GUEST_PATH_UTF8], fallback[GUEST_PATH_UTF8];
         cwd_write_candidates(name, primary, sizeof primary,
                              fallback, sizeof fallback);
-        char err[200];
-        const char *bad = primary[0] && !save_path_check(primary, g_game_dir, err,
-                                                         sizeof err) ? primary
-                        : !save_path_check(fallback, g_game_dir, err, sizeof err)
-                              ? fallback : NULL;
-        if (bad) {
-            fprintf(stderr, "[SAVE] refused '%s': %s\n", bad, err);
-            g_failed_save_name[0] = 0;
-            return 1;
+        int refused = 0;
+        if (primary[0] && parent_dir_exists(primary)) {
+            *out = save_txn_begin(primary, g_game_dir, is_create,
+                                  backup_if_enabled);
+            refused = !*out && errno == EPERM;  /* do not save it elsewhere */
         }
-        if (primary[0] && parent_dir_exists(primary))
-            *out = save_txn_begin(primary, is_create, backup_if_enabled);
-        if (!*out && fallback[0] && strcmp(primary, fallback) != 0)
-            *out = save_txn_begin(fallback, is_create, backup_if_enabled);
+        if (!*out && !refused && fallback[0] && strcmp(primary, fallback) != 0)
+            *out = save_txn_begin(fallback, g_game_dir, is_create,
+                                  backup_if_enabled);
     }
     g_failed_save_name[0] = 0;
     return 1;

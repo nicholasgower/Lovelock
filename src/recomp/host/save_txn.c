@@ -111,8 +111,15 @@ static int copy_stream(FILE *in, FILE *out)
     return !ferror(in) && fseek(out, 0, SEEK_SET) == 0;
 }
 
-SaveTxn *save_txn_begin(const char *dest, int create, SaveTxnBackupFn backup)
+SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
+                        SaveTxnBackupFn backup)
 {
+    char why[200];
+    if (!save_path_check(dest, game_dir, why, sizeof why)) {
+        fprintf(stderr, "[SAVE] refused '%s': %s\n", dest, why);
+        errno = EPERM;
+        return NULL;
+    }
     HostPathKind kind = host_path_kind(dest);
     if (kind != HOST_PATH_FILE && !(kind == HOST_PATH_ABSENT && create)) return NULL;
 
@@ -307,8 +314,9 @@ int save_txn_sweep_stale(const char *dir)
 
 #else /* !SAVE_TXN_SUPPORTED */
 
-SaveTxn *save_txn_begin(const char *dest, int create, SaveTxnBackupFn backup)
-{ (void)dest; (void)create; (void)backup; return NULL; }
+SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
+                        SaveTxnBackupFn backup)
+{ (void)dest; (void)game_dir; (void)create; (void)backup; return NULL; }
 FILE *save_txn_file(SaveTxn *t) { (void)t; return NULL; }
 long save_txn_write(SaveTxn *t, const void *data, size_t n)
 { (void)t; (void)data; (void)n; return 0; }
