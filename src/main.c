@@ -3771,8 +3771,15 @@ static void ui_pointer_at(int *x, int *y)
     if (g_real_mouse_seen) {
         *x = g_real_mouse_x;
         *y = g_real_mouse_y;
+        if (*x != g_pointer_x || *y != g_pointer_y ||
+            g_ui_mouse_head != g_ui_mouse_tail) return;     /* on its way */
     }
 #endif
+    /* The game moves it itself for the arrow keys. */
+    if (!g_ui_cpu) return;
+    GuestCursor c;
+    guest_cursor_read(g_ui_cpu->mem, MEM_SIZE, 0, &c);
+    (void)runtime_key_pointer(c.x, c.y, g_pointer_x, g_pointer_y, x, y);
 }
 
 /* Give a pointer event at game pixel x, y to the pages drawn over the game.
@@ -4323,9 +4330,10 @@ void platform_mouse(int *x, int *y, int *buttons)
     parse_keys();
     if (host_ui_is_open(&g_host_ui)) {
         /* Guest mouse input is paused (neutral buttons) while the overlay is
-         * open; held transitions were released when the overlay opened. */
-        if (x) *x = g_mouse_x;
-        if (y) *y = g_mouse_y;
+         * open; held transitions were released when the overlay opened.  The
+         * pointer stays, also where the arrow keys have put it. */
+        if (x) *x = g_pointer_x;
+        if (y) *y = g_pointer_y;
         if (buttons) *buttons = 0;
         return;
     }
