@@ -9645,7 +9645,7 @@ int main(int argc, char **argv)
         /* Safe mode neither reads nor writes the shortcuts file. */
         ui_actions_init(&cpu, hs->safe_mode ? "" : prefs_path);
         ui_assist_init(val);
-    ui_pads_init(val);
+        ui_pads_init(val);
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const char *text = val[id].text;
             char buf[1024];
