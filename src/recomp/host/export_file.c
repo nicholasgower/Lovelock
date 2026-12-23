@@ -240,7 +240,7 @@ int export_dir_prepare(const char *dir, const char *game_dir,
     if (host_path_kind(dir) == HOST_PATH_ABSENT) {
         char parent[HOST_PATH_MAX];
         if (!host_path_dir(dir, parent, sizeof parent)) {
-            snprintf(err, err_sz, host_text("export.path_long", "output path is too long"));
+            snprintf(err, err_sz, "%s", host_text("export.path_long", "output path is too long"));
             return -1;
         }
         if (export_dir_check(parent, game_dir, err, err_sz) != 0) return -1;

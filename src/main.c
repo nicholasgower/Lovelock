@@ -7458,20 +7458,20 @@ int host_validate_game_dir(const char *text, char *err, size_t errsz)
         if (host_find_file_ci(host_builtin_game_dir(), "SIMEARTH.EXE", found,
                               sizeof found) == 0)
             return 0;
-        snprintf(err, errsz, host_text("settings.error.needed", "the game cannot start without it"));
+        snprintf(err, errsz, "%s", host_text("settings.error.needed", "the game cannot start without it"));
         return -1;
     }
     if (!*text) return 0;       /* clears the prefs key */
     if (host_resolve_checked(text, host_text("settings.path.game", "game directory"), resolved, err, errsz) != 0)
         return -1;
     if (host_find_file_ci(resolved, "SIMEARTH.EXE", found, sizeof found) != 0) {
-        snprintf(err, errsz, host_text("settings.error.no_exe", "no SIMEARTH.EXE in that directory"));
+        snprintf(err, errsz, "%s", host_text("settings.error.no_exe", "no SIMEARTH.EXE in that directory"));
         return -1;
     }
     host_next_dir(HOST_UI_SET_SAVE_DIR, "", saves);
     if (g_host_ui.s[HOST_UI_SET_SAVE_DIR].source != HOST_UI_SRC_DEFAULT && saves[0] &&
         host_dir_in_game(saves, resolved) > 0) {
-        snprintf(err, errsz, host_text("settings.error.saves_inside", "your save folder is in there; change Save folder first"));
+        snprintf(err, errsz, "%s", host_text("settings.error.saves_inside", "your save folder is in there; change Save folder first"));
         return -1;
     }
     return 0;
@@ -7481,23 +7481,23 @@ int host_validate_save_dir(const char *text, char *err, size_t errsz)
 {
     char resolved[1200], game[1200];
     if (!text) {        /* a reset; the planets would seem to be gone */
-        snprintf(err, errsz, host_text("settings.error.planets", "it has your planets"));
+        snprintf(err, errsz, "%s", host_text("settings.error.planets", "it has your planets"));
         return -1;
     }
     host_next_dir(HOST_UI_SET_GAME_DIR, sim_runtime_game_dir(), game);
     if (!*text) {       /* the folder Lovelock is started in */
         if (!host_dir_in_game(g_restart_cwd[0] ? g_restart_cwd : ".", game)) return 0;
-        snprintf(err, errsz, host_text("settings.error.needed_here", "needed, because Lovelock starts in the game folder"));
+        snprintf(err, errsz, "%s", host_text("settings.error.needed_here", "needed, because Lovelock starts in the game folder"));
         return -1;
     }
     if (host_resolve_checked(text, host_text("settings.path.saves", "save folder"), resolved, err, errsz) != 0)
         return -1;
     if (host_dir_in_game(resolved, game) > 0) {
-        snprintf(err, errsz, host_text("settings.error.outside", "use a folder outside the game folder"));
+        snprintf(err, errsz, "%s", host_text("settings.error.outside", "use a folder outside the game folder"));
         return -1;
     }
     if (!host_dir_writable(resolved)) {
-        snprintf(err, errsz, host_text("settings.error.folder", "cannot write to that folder"));
+        snprintf(err, errsz, "%s", host_text("settings.error.folder", "cannot write to that folder"));
         return -1;
     }
     return 0;
@@ -7511,7 +7511,7 @@ int host_validate_exe(const char *text, char *err, size_t errsz)
         return -1;
     FILE *f = fopen(resolved, "rb");
     if (!f) {
-        snprintf(err, errsz, host_text("settings.error.exe", "cannot read executable file"));
+        snprintf(err, errsz, "%s", host_text("settings.error.exe", "cannot read executable file"));
         return -1;
     }
     fclose(f);
@@ -7539,7 +7539,7 @@ int host_validate_enhance(const char *text, char *err, size_t errsz)
 {
     if (!text) return 0;
     if (strlen(text) >= host_setting(HOST_UI_SET_ENHANCE)->max_text) {
-        snprintf(err, errsz, host_text("settings.error.enhance", "enhancement list too long"));
+        snprintf(err, errsz, "%s", host_text("settings.error.enhance", "enhancement list too long"));
         return -1;
     }
     if (enhancements_check_spec(text) != 0) {

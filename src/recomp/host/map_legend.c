@@ -54,7 +54,7 @@ void map_layer_name(const uint8_t *mem, size_t size, int layer,
                     char out[MAP_TEXT_MAX])
 {
     if (layer == GUEST_LAYER_NONE)
-        snprintf(out, MAP_TEXT_MAX, host_text("map.no_layer", "No data layer"));
+        snprintf(out, MAP_TEXT_MAX, "%s", host_text("map.no_layer", "No data layer"));
     else
         map_name(mem, size, GUEST_NAMES_LAYER, layer, host_text("map.layer_n", "Layer"), out);
 }
@@ -130,7 +130,7 @@ int map_cell_fields(const uint8_t *mem, size_t size, const GuestCell *c,
         snprintf(f->value, sizeof f->value, host_text("map.drift_value", "%s %d cm/year"), map_direction_name(v),
                  v >> 4);
     else
-        snprintf(f->value, sizeof f->value, host_text("map.stable", "stable"));
+        snprintf(f->value, sizeof f->value, "%s", host_text("map.stable", "stable"));
 
     /* The game keeps these two layers for sea only.  Its readout shows neither,
      * so the scale and the direction names are taken over from air. */
@@ -140,7 +140,7 @@ int map_cell_fields(const uint8_t *mem, size_t size, const GuestCell *c,
         snprintf(f->value, sizeof f->value, host_text("map.degrees_derived", "%d \xC2\xB0" "C (derived)"),
                  guest_grid_celsius((uint8_t)v, id));
     else
-        snprintf(f->value, sizeof f->value, host_text("map.land", "land"));
+        snprintf(f->value, sizeof f->value, "%s", host_text("map.land", "land"));
     f = field(out, &n, GUEST_LAYER_CURRENTS, host_text("map.current", "Current"));
     v = c->coarse[GUEST_COARSE_CURRENT];
     if (c->water && v)
@@ -152,7 +152,7 @@ int map_cell_fields(const uint8_t *mem, size_t size, const GuestCell *c,
     if (c->life)
         map_name(mem, size, GUEST_NAMES_LIFE, c->life >> 4, host_text("map.class_n", "Class"), f->value);
     else
-        snprintf(f->value, sizeof f->value, host_text("map.no_animals", "No Animals"));
+        snprintf(f->value, sizeof f->value, "%s", host_text("map.no_animals", "No Animals"));
 
     f = field(out, &n, GUEST_LAYER_CIVILIZATION, host_text("map.sapients", "Sapients"));
     civ_text(mem, size, c, f->value);
@@ -162,7 +162,7 @@ int map_cell_fields(const uint8_t *mem, size_t size, const GuestCell *c,
             snprintf(f->value, sizeof f->value, host_text("map.millions", "%d million"),
                      (c->civ & 3) * (c->civ >> 2));
         else
-            snprintf(f->value, sizeof f->value, host_text("map.travelling", "Travelling"));
+            snprintf(f->value, sizeof f->value, "%s", host_text("map.travelling", "Travelling"));
     }
 
     f = field(out, &n, GUEST_LAYER_EVENTS, host_text("map.event", "Event"));
@@ -248,7 +248,7 @@ static void legend_land(const uint8_t *mem, MapLegend *l, int sea)
     for (int e = first; e < 32; e += 32 - first > 16 ? 2 : 1)
         r->pattern[r->count++] = rd16(mem, SIMEARTH_SYM_MAP_COLOR_TABLES_LINEAR +
                                            2u * (uint32_t)(k + e));
-    snprintf(r->text, sizeof r->text, host_text("map.key.land", "Land, low-high"));
+    snprintf(r->text, sizeof r->text, "%s", host_text("map.key.land", "Land, low-high"));
 }
 
 /* Codes run 1 = N clockwise to 8 = NW, which is what the Edit view and the

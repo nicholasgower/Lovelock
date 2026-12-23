@@ -304,7 +304,7 @@ static int ui_apply_live(HostUi *ui, HostUiSettingId id,
     HostSettingValue v = { st->i, st->text, HOST_UI_SRC_PREFS };
     err[0] = '\0';
     if (host_setting_apply(s, &v, err, errsz) != 0) {
-        if (!err[0]) snprintf(err, errsz, host_text("settings.error.apply", "apply failed"));
+        if (!err[0]) snprintf(err, errsz, "%s", host_text("settings.error.apply", "apply failed"));
         ui_log(ui, "[UI] error id=%s apply failed: %s", s->key, err);
         return -1;
     }
@@ -331,7 +331,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     char err[256];
     err[0] = '\0';
     if (desc->validate && desc->validate(persist, err, sizeof err) != 0) {
-        if (!err[0]) snprintf(err, sizeof err, host_text("settings.error.value", "invalid value"));
+        if (!err[0]) snprintf(err, sizeof err, "%s", host_text("settings.error.value", "invalid value"));
         ui_status(ui, 1, "%s: %s", ui_label(desc), err);
         ui_log(ui, "[UI] error id=%s value=%s: %s", desc->key, persist, err);
         return -1;
@@ -374,7 +374,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
                                      desc->key, own ? volumes : persist,
                                err, sizeof err);
     if (wrc != 0) {
-        if (!err[0]) snprintf(err, sizeof err, host_text("settings.error.prefs", "cannot update prefs"));
+        if (!err[0]) snprintf(err, sizeof err, "%s", host_text("settings.error.prefs", "cannot update prefs"));
         ui_status(ui, 1, "%s: %s", ui_label(desc), err);
         ui_log(ui, "[UI] error id=%s value=%s: %s", desc->key, persist, err);
         return -1;
@@ -703,7 +703,7 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
      * back, so a reset in safe mode has only the live part to do. */
     int no_file = !ui->host.prefs_path || !*ui->host.prefs_path;
     if (no_file && !ui->safe_mode) {
-        snprintf(err, errsz, host_text("settings.error.no_prefs", "no host prefs file configured"));
+        snprintf(err, errsz, "%s", host_text("settings.error.no_prefs", "no host prefs file configured"));
         return -1;
     }
     if ((s->validate && s->validate(NULL, err, errsz) != 0) ||

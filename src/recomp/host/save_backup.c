@@ -113,7 +113,7 @@ int save_backup_make_for(SaveBackupWhy made_for, const char *src, const char *ga
     int64_t utc;
     uint64_t size = 0;
     if (!save_dir_path(SAVE_DIR_BACKUPS, dir, sizeof dir)) {
-        snprintf(err, err_n, host_text("backup.path_long", "the backup folder's path is too long"));
+        snprintf(err, err_n, "%s", host_text("backup.path_long", "the backup folder's path is too long"));
         return 0;
     }
     char reason[HOST_PATH_MAX + 200];

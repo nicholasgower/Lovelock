@@ -105,7 +105,7 @@ int screenshot_save(const char *dir, ScreenshotFormat fmt, time_t when,
 {
     if (!rgb || w <= 0 || h <= 0 ||
         w > PNG_WRITE_MAX_DIM || h > PNG_WRITE_MAX_DIM) {
-        snprintf(err, err_sz, host_text("shot.no_frame", "no frame to capture"));
+        snprintf(err, err_sz, "%s", host_text("shot.no_frame", "no frame to capture"));
         return -1;
     }
     size_t bmp_len = 0, png_len = 0;
@@ -138,7 +138,7 @@ int screenshot_save(const char *dir, ScreenshotFormat fmt, time_t when,
 int screenshot_copy_last(const ScreenshotProvider *p, char *err, size_t err_sz)
 {
     if (!g_last_dib) {
-        snprintf(err, err_sz, host_text("shot.none", "no screenshot taken yet; press F12 first"));
+        snprintf(err, err_sz, "%s", host_text("shot.none", "no screenshot taken yet; press F12 first"));
         return -1;
     }
     return p->copy_dib(p->user, g_last_dib, g_last_dib_len, err, err_sz);
@@ -147,7 +147,7 @@ int screenshot_copy_last(const ScreenshotProvider *p, char *err, size_t err_sz)
 int screenshot_reveal_last(const ScreenshotProvider *p, char *err, size_t err_sz)
 {
     if (!g_last_path) {
-        snprintf(err, err_sz, host_text("shot.none", "no screenshot taken yet; press F12 first"));
+        snprintf(err, err_sz, "%s", host_text("shot.none", "no screenshot taken yet; press F12 first"));
         return -1;
     }
     return p->reveal(p->user, g_last_path, err, err_sz);
@@ -195,7 +195,7 @@ static int desktop_copy(void *user, const uint8_t *dib, size_t n,
         Sleep(10);
     if (!opened) {
         GlobalFree(mem);
-        snprintf(err, err_sz, host_text("shot.clip_busy", "the clipboard is in use by another program"));
+        snprintf(err, err_sz, "%s", host_text("shot.clip_busy", "the clipboard is in use by another program"));
         return -1;
     }
     int ok = EmptyClipboard() && SetClipboardData(CF_DIB, mem);
@@ -235,7 +235,7 @@ int desktop_open_folder(void *window, const char *dir, char *err, size_t err_sz)
     if (snprintf(path, sizeof path, "%s%s", dir,
                  n && (dir[n - 1] == '\\' || dir[n - 1] == '/') ? "" : "\\") >=
         (int)sizeof path || !host_text_wide(path, wide, HOST_PATH_MAX)) {
-        snprintf(err, err_sz, host_text("shot.folder_long", "folder path is too long"));
+        snprintf(err, err_sz, "%s", host_text("shot.folder_long", "folder path is too long"));
         return -1;
     }
     HINSTANCE rc = ShellExecuteW((HWND)window, L"open", wide, NULL, NULL,
@@ -252,7 +252,7 @@ static int desktop_copy(void *user, const uint8_t *dib, size_t n,
     (void)user; (void)dib; (void)n;
     /* SDL2 only has a text clipboard.  Leave its contents alone. */
     snprintf(err, err_sz,
-             host_text("shot.no_copy", "copying images is not supported on this platform; use the saved file"));
+             "%s", host_text("shot.no_copy", "copying images is not supported on this platform; use the saved file"));
     return -1;
 }
 
@@ -262,7 +262,7 @@ static int start_file_manager(const char *dir, const char *file, char *err,
 {
 #ifdef __WIIU__
     (void)dir; (void)file;
-    snprintf(err, err_sz, host_text("shot.no_open", "opening a folder is not supported on this platform"));
+    snprintf(err, err_sz, "%s", host_text("shot.no_open", "opening a folder is not supported on this platform"));
     return -1;
 #else
     /* Fork twice so the file manager is never left as our zombie.  The pipe
