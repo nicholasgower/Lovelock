@@ -267,6 +267,9 @@ const char *save_outcome_text(const SaveOutcome *o)
         case SAVE_FAIL_NOT_WRITABLE:
             return host_text("save.not_writable",
                              "Not saved: the file or folder is read-only.");
+        case SAVE_FAIL_NO_FOLDER:
+            return host_text("save.no_folder", "Not saved: the folder is missing. "
+                             "Is its drive connected?");
         case SAVE_FAIL_BACKUP:
             return host_text("save.backup_failed", "Not saved: the old save "
                              "could not be backed up, so it was kept.");
@@ -442,7 +445,11 @@ static int publish_file(void)
     SaveTxn *t = save_txn_begin(g.path, sim_runtime_game_dir(), 1,
                                 g.flags & SAVE_NO_BACKUP ? NULL : backup_old);
     if (!t) {
-        g.result = errno == EPERM ? SAVE_FAIL_REFUSED : SAVE_FAIL_NOT_WRITABLE;
+        char dir[HOST_PATH_MAX];
+        g.result = errno == EPERM ? SAVE_FAIL_REFUSED :
+                   host_path_dir(g.path, dir, sizeof dir) &&
+                   host_path_kind(dir) != HOST_PATH_DIR ? SAVE_FAIL_NO_FOLDER
+                                                        : SAVE_FAIL_NOT_WRITABLE;
         return 0;
     }
     (void)save_txn_write(t, g.data, PLA_FILE_SIZE);

@@ -75,9 +75,10 @@ typedef enum SaveResult {
     SAVE_FAIL_READ,             /* load: the file or the game's loader failed */
     SAVE_FAIL_OTHER_PLANET,     /* save: another planet came first */
     SAVE_FAIL_REFUSED,          /* save: the path is in the game folder */
-    SAVE_FAIL_NOT_WRITABLE,     /* save: read-only, or no such folder */
+    SAVE_FAIL_NOT_WRITABLE,     /* save: read-only */
     SAVE_FAIL_BACKUP,           /* save: the old file could not be backed up */
-    SAVE_FAIL_WRITE             /* save: disk full or similar; old file kept */
+    SAVE_FAIL_WRITE,            /* save: disk full or similar; old file kept */
+    SAVE_FAIL_NO_FOLDER         /* save: the folder is not there (any more) */
 } SaveResult;
 
 #define SAVE_PLANET_MAX 68      /* 22 CP437 characters */

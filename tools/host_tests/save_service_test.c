@@ -335,7 +335,7 @@ static void test_save(void)
           SAVE_FAIL_WRITE);
     putenv(off);
     CHECK(pla_file_check("a.pla", NULL) == 0);
-    CHECK(go(SAVE_OP_SAVE, "nowhere/a.pla", 0).result == SAVE_FAIL_NOT_WRITABLE);
+    CHECK(go(SAVE_OP_SAVE, "nowhere/a.pla", 0).result == SAVE_FAIL_NO_FOLDER);
     CHECK(host_error_total() == 0);         /* the caller tells the player */
     static char no_copy[] = "SIMEARTH_SAVE_FAULT=backup",
                 no_backups[] = "SIMEARTH_SAVE_BACKUPS=0",
