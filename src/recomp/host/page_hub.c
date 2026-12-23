@@ -59,6 +59,8 @@ static const HubEntry g_entries[] = {
       "it as CSV or PNG.", NULL, HUB_PAGE, "dashboard", 0, 0 },
     { "events", "Event log", "Read what has happened on the planet, with dates.",
       NULL, HUB_PAGE, "events", 0, 0 },
+    { "packs", "Extension packs", "Topics, shortcuts and picture settings made by other "
+      "players.", NULL, HUB_PAGE, "packs", 0, 0 },
     { "restart", "Restart game...", "Close the game and start it again.  Asks first "
       "if you would lose progress.", NULL, HUB_RESTART, 0, 0, 0 },
     { "quit", "Quit...", "Leave SimEarth.  Asks first if you would lose progress.",

@@ -64,6 +64,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_EVENT_TOAST,
     HOST_UI_SET_CHECKLIST,
     HOST_UI_SET_GUIDE_SEEN,     /* hidden */
+    HOST_UI_SET_EXTENSIONS,     /* hidden */
     HOST_UI_SET_SCREENSHOT_FORMAT,
     HOST_UI_SET_GAME_DIR,
     HOST_UI_SET_EXE,
@@ -216,6 +217,7 @@ struct HostSetting {
     X(host_apply_autosave_years) \
     X(host_apply_autosave_quit) \
     X(host_apply_autosave_slots) \
+    X(host_apply_extensions) \
     X(host_apply_window_state)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \

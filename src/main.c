@@ -42,6 +42,7 @@
 #include "recomp/host/guest_windows.h"
 #include "recomp/host/guide_checklist.h"
 #include "recomp/host/guide_seen.h"
+#include "recomp/host/page_packs.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_dpi.h"
@@ -2366,6 +2367,24 @@ static int ui_reveal(const char *path, char *err, size_t errsz)
         ? screenshot_desktop_provider(platform_main_window_handle())
         : screenshot_null_provider("not available in headless mode");
     return p.reveal(p.user, path, err, errsz);
+}
+
+static void ui_packs_log(const char *line)
+{
+    host_log_line("%s\n", line);
+    if (trace_enabled()) trace_log("%s\n", line);
+}
+
+/* The data folder is the current folder by now.  Needs the shortcuts. */
+static void ui_packs_init(const char *enabled)
+{
+    static char dir[HOST_PATH_MAX];
+    if (!host_path_abs("extensions", dir, sizeof dir)) return;
+    packs_init(dir, ui_packs_log);
+    packs_set_enabled(enabled);
+    packs_scan();
+    if (packs_page_register(&g_host_ui) != 0)
+        fprintf(stderr, "[HOST] cannot add the extension packs page\n");
 }
 
 /* Runs on every UI poll; does nothing until a shortcut was used. */
@@ -6554,6 +6573,13 @@ int host_apply_checklist(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_extensions(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    packs_set_enabled(v->text);
+    return 0;
+}
+
 int host_apply_guide_seen(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -8328,6 +8354,7 @@ int main(int argc, char **argv)
         event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
         ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i);
+        ui_packs_init(val[HOST_UI_SET_EXTENSIONS].text);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);
