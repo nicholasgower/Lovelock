@@ -277,7 +277,8 @@ static void test_capture(void)
 int main(void)
 {
     /* The help below the list says the same. */
-    static const char *const notes[] = { "discard uns", "(current f", NULL };
+    const char *const notes[] = {
+        host_text("settings.restart.note", "discard uns"), "(current f", NULL };
     la_data = notes;
     for (int i = 0; i < SIZES; i++) {
         test_closed_and_open(i);

@@ -102,7 +102,6 @@ int spd_set_voice_rate(Connection *c, int rate) { (void)c; g_rate = rate; return
 static void test_dead_service(const SpeechEngine *e)
 {
     int pair[2];
-    char err[200] = "";
     struct sigaction action;
     sigset_t mask;
     struct timespec nap = { 0, 5000000L };
@@ -115,9 +114,9 @@ static void test_dead_service(const SpeechEngine *e)
     if (!w) return;
     SpeechOut o = speech_worker_out(w);
     o.say(o.user, "anyone?", 1);
-    for (int i = 0; i < 1000 && !speech_worker_failed(w, err, sizeof err); i++)
+    for (int i = 0; i < 1000 && !speech_worker_failed(w); i++)
         nanosleep(&nap, NULL);
-    CHECKF(strstr(err, "stopped working") != NULL, "'%s'", err);
+    CHECK(speech_worker_failed(w) == SPEECH_STOPPED);
     CHECK(speech_worker_stop(w, 5000));
     CHECK(g_closed == closed + 1 && g_dead_writes >= 5);
     close(pair[0]);
@@ -128,11 +127,11 @@ static void test_dead_service(const SpeechEngine *e)
 
 int main(void)
 {
-    char err[200] = "";
+    SpeechTrouble why = SPEECH_FINE;
     const SpeechEngine *e = speech_engine_system();
 
     speech_engine_library("libno-such-speech.so");
-    CHECK(!e->open(err, sizeof err) && strstr(err, "not installed"));
+    CHECK(!e->open(&why) && why == SPEECH_NOT_INSTALLED);
     speech_engine_library(NULL);                /* this program */
     signal(SIGPIPE, SIG_DFL);                   /* Python starts it ignored */
     test_dead_service(e);
@@ -140,13 +139,13 @@ int main(void)
 
     /* Never over the network. */
     setenv("SPEECHD_ADDRESS", "inet_socket:example.org:6560", 1);
-    CHECK(!e->open(err, sizeof err) && strstr(err, "network") && !g_opened);
+    CHECK(!e->open(&why) && why == SPEECH_NETWORK && !g_opened);
     setenv("SPEECHD_ADDRESS", "unix_socket:/tmp/none", 1);
     g_refuse = 1;
-    CHECK(!e->open(err, sizeof err) && strstr(err, "does not start"));
+    CHECK(!e->open(&why) && why == SPEECH_NO_START);
     g_refuse = 0;
 
-    void *s = e->open(err, sizeof err);
+    void *s = e->open(&why);
     CHECK(s == &g_conn && g_notes == (SPD_ON_END | SPD_ON_CANCEL));
     if (!s) return ht_finish("speech_engine_test");
     CHECK(e->say(s, "hello", -4) == 1);

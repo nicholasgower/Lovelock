@@ -30,12 +30,30 @@ static const char *button_label(int i)
     return i == MOVE ? host_text("guide.move", "Move") : g.content.button[i];
 }
 
+/* Columns for the longest line and the row of buttons; at least COLS. */
+static int wanted_cols(void)
+{
+    const GuideContent *c = &g.content;
+    int cols = COLS, n = c->title ? hw_text_cols(c->title) : 0, row = -4;
+    if (n > cols) cols = n;
+    for (int i = 0; i < c->lines; i++) {
+        n = hw_text_cols(c->line[i].text) +
+            (c->line[i].mark == GUIDE_MARK_NONE ? 0 : MARK_COLS);
+        if (n > cols) cols = n;
+    }
+    for (int i = 0; i < BUTTONS; i++)
+        if (button_label(i)) row += hw_text_cols(button_label(i)) * HW_FONT_W + 14;
+    n = (row + HW_FONT_W - 1) / HW_FONT_W;
+    return n > cols ? n : cols;
+}
+
 static void layout(HwView v, Layout *lo)
 {
     const GuideContent *c = &g.content;
     memset(lo, 0, sizeof *lo);
     int cols = (v.w - 2 * (MARGIN + PAD)) / HW_FONT_W;
-    if (cols > COLS) cols = COLS;
+    int want = wanted_cols();
+    if (cols > want) cols = want;
     int w = cols * HW_FONT_W + 2 * PAD, max_h = v.h - MENU_BAR - 2 * MARGIN;
     int fixed = 2 * PAD + ROW_H + 4 + BUTTON_H;     /* title and buttons */
     int body_h = c->body ? hw_text_wrap_count(c->body, cols) * ROW_H + 4 : 0;

@@ -8,9 +8,12 @@
 #include <string.h>
 #include <time.h>
 
-#define RECOVER_HINT "Recover loads the marked copy and changes no file.  Use Save " \
-    "Planet As to keep it.  You can also find the copies later under Saved planets " \
-    "in the Lovelock menu."
+static const char *hint_text(void)
+{
+    return host_text("recover.hint", "Recover loads the marked copy and changes no file.  "
+                     "Use Save Planet As to keep it.  You can also find the copies later "
+                     "under Saved planets in the Lovelock menu.");
+}
 
 typedef struct Layout {
     HwRect panel, title, body, hint;
@@ -61,7 +64,7 @@ static void layout(PageRecover *p, HwView v, Layout *lo)
 
     body_text(p, text, sizeof text);
     int body_h = hw_text_wrap_count(text, lo->cols) * lh;
-    int hint_h = hw_text_wrap_count(host_text("recover.hint", RECOVER_HINT), lo->cols) * lh;
+    int hint_h = hw_text_wrap_count(hint_text(), lo->cols) * lh;
     int frame = 2 * pad_y + lh + body_h + hint_h + bh + 4 * gap;
     int rows = p->found->list.n, room = v.h - 2 * m - frame;
     if (room < (rows > 1 ? 2 : 1) * row) {      /* the copies matter more */
@@ -165,7 +168,7 @@ static void page_render(void *user, HwCtx *c)
     hw_clip_pop(c);
     hw_list_draw_scrollbar(c, &p->list);
     if (lo.hint.h)
-        hw_text_box(c, lo.hint, lo.font, host_text("recover.hint", RECOVER_HINT), 2,
+        hw_text_box(c, lo.hint, lo.font, hint_text(), 2,
                     hw_color(c, HW_COL_TEXT_MUTED));
     for (int a = 0; a < RECOVER_AREAS; a++)
         hw_button(c, lo.button[a], label(a), (p->focus == a ? HW_FOCUSED : 0) |

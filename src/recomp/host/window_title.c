@@ -1,4 +1,5 @@
 /* Window title text built from a guest state snapshot; see window_title.h. */
+#include "host_text.h"
 #include "window_title.h"
 
 #include <stdio.h>
@@ -18,7 +19,7 @@ static void title_name(const GuestState *s, char *out, size_t out_size)
     /* Name the scenario too, unless the planet name already says it. */
     const char *scenario = guest_scenario_name(s->scenario_id);
     if (n == 0 || (scenario && strncmp(scenario, out, n) == 0))
-        snprintf(out, out_size, "%s", scenario ? scenario : "Untitled planet");
+        snprintf(out, out_size, "%s", scenario ? scenario : host_text("title.untitled", "Untitled planet"));
     else if (scenario)
         snprintf(out + n, out_size - n, " (%s)", scenario);
 }

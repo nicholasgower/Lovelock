@@ -1,6 +1,7 @@
 /*
  * host_osd_test.c - brief status text: timing, drawing and input.
  *
+ * host-test-sources: src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_osd.c
  * host-test-sources: src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c

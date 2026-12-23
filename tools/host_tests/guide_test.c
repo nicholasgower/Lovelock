@@ -19,6 +19,7 @@
 #include "recomp/host/guide_checklist.h"
 #include "recomp/host/guide_goals.h"
 #include "recomp/host/guide_seen.h"
+#include "recomp/host/host_text.h"
 
 #include "recomp_symbols.h"
 
@@ -347,6 +348,14 @@ static int row_of(const char *label)
 
 static void key(HostUiKey k) { host_pages_key(&g_pages, k, 0); }
 
+/* Down to a row.  A title is never reached, so stop after one round. */
+static void go_to(int row)
+{
+    for (int i = guide_page_rows(); i > 0 && guide_page_selected() != row; i--)
+        key(HOST_UI_KEY_DOWN);
+    CHECKF(guide_page_selected() == row, "row %d cannot be chosen", row);
+}
+
 static void test_page(void)
 {
     HwRect r;
@@ -357,22 +366,22 @@ static void test_page(void)
     CHECK(guide_page_selected() == guide_page_rows() - 1);
     key(HOST_UI_KEY_HOME);
     CHECK(guide_page_selected() == 1);
-    int step = row_of("Start a planet");
-    while (guide_page_selected() != step) key(HOST_UI_KEY_DOWN);
+    int step = row_of(host_text("checklist.planet", "Start a planet"));
+    go_to(step);
     key(HOST_UI_KEY_ENTER);                     /* a step only explains itself */
     CHECK(g_wish == -1);
-    int show = row_of("Show the checklist over the game");
-    while (guide_page_selected() != show) key(HOST_UI_KEY_DOWN);
+    int show = row_of(host_text("checklist.page.show", "Show the checklist over the game"));
+    go_to(show);
     key(HOST_UI_KEY_ENTER);
     CHECK(g_wish == 1 && guide_checklist_shown());
-    CHECK(row_of("Hide the checklist") == show);
+    CHECK(row_of(host_text("checklist.page.hide", "Hide the checklist")) == show);
     key(HOST_UI_KEY_SPACE);
     CHECK(g_wish == 0 && !guide_checklist_shown());
     guide_seen_load("step.planet,other.thing");
-    int again = row_of("Start the checklist again");
+    int again = row_of(host_text("checklist.page.restart", "Start the checklist again"));
     CHECK(guide_page_row_rect(again, &r) && click(r));
     CHECK(!strcmp(guide_seen_text(), "other.thing") && g_wish == 1);
-    int title = row_of("Goals: Random World");
+    int title = row_of(host_text("goals.title", "Goals: Random World"));
     CHECK(guide_page_row_rect(title, &r) && click(r) && guide_page_selected() == again);
     key(HOST_UI_KEY_HOME);
     for (int k = 1; k < guide_page_rows(); k++) {
@@ -469,16 +478,16 @@ static void test_cards(void)
     /* Replay from the Guide page, also while cards are off and without a planet. */
     guide_checklist_show(0);
     host_pages_open(&g_pages, HOST_PAGE_GUIDE);
-    int globe = row_of("Globe");
-    while (guide_page_selected() != globe) key(HOST_UI_KEY_DOWN);
+    int globe = row_of(host_text("cards.globe", "Globe"));
+    go_to(globe);
     key(HOST_UI_KEY_ENTER);
     CHECK(g_replayed == 1 && !host_pages_modal_open(&g_pages));
     CHECK(guide_cards_current() == guide_cards_of_window(GUEST_WIN_GLOBE));
     CHECK(guide_panel_rect(&r) && !guide_panel_button_rect(1, &b));
     CHECK(guide_panel_button_rect(0, &b) && click(b) && !host_pages_visible(&g_pages));
     host_pages_open(&g_pages, HOST_PAGE_GUIDE);
-    int again = row_of("Explain every window again");
-    while (guide_page_selected() != again) key(HOST_UI_KEY_DOWN);
+    int again = row_of(host_text("cards.page.again", "Explain every window again"));
+    go_to(again);
     key(HOST_UI_KEY_ENTER);
     CHECK(g_cards_wish == 1 && !guide_seen_has("card.globe"));
     host_pages_close_all(&g_pages);
@@ -581,8 +590,8 @@ static void test_goals(void)
 
     /* Again from the Guide page. */
     host_pages_open(&g_pages, HOST_PAGE_GUIDE);
-    int again = row_of("Start the goals again");
-    while (guide_page_selected() != again) key(HOST_UI_KEY_DOWN);
+    int again = row_of(host_text("goals.page.restart", "Start the goals again"));
+    go_to(again);
     SPEAKS(&g_pages, HOST_PAGE_GUIDE, "Guide|Start the goals again");
     key(HOST_UI_KEY_ENTER);
     CHECK(g_goals_wish == 1 && guide_goals_shown() && !guide_seen_text()[0]);

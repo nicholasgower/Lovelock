@@ -43,7 +43,7 @@ def build_and_run(compiler: str) -> bool:
     exe = build / ("host_title_test.exe" if os.name == "nt" else "host_title_test")
     recomp = ROOT / "src" / "recomp"
     srcs = [TOOLS / "host_title_test.c", recomp / "host" / "guest_state.c",
-            recomp / "host" / "window_title.c"]
+            recomp / "host" / "window_title.c", recomp / "host" / "host_text.c"]
     incs = [recomp, build / "gen"]
     gcc = find_gcc()
     vcvars = find_vcvars() if os.name == "nt" else None

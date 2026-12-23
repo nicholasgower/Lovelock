@@ -49,7 +49,7 @@ static HMODULE g_ole;
 
 static FARPROC ole(const char *name) { return GetProcAddress(g_ole, name); }
 
-static void *sapi_open(char *err, size_t n)
+static void *sapi_open(SpeechTrouble *why)
 {
     Voice *v = NULL;
     if (!g_ole) g_ole = LoadLibraryExW(L"ole32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -64,7 +64,7 @@ static void *sapi_open(char *err, size_t n)
             if (uninit) uninit();
         }
     }
-    if (!v) snprintf(err, n, "Windows has no speech voice");
+    if (!v) *why = SPEECH_NO_VOICE;
     return v;
 }
 
@@ -161,21 +161,21 @@ static int load(void)
     return 1;
 }
 
-static void *spd_start(char *err, size_t n)
+static void *spd_start(SpeechTrouble *why)
 {
     /* The library can be told to use another computer.  Lovelock never does. */
     const char *where = getenv("SPEECHD_ADDRESS");
     if (where && !strncmp(where, "inet", 4)) {
-        snprintf(err, n, "speech-dispatcher is set to use the network");
+        *why = SPEECH_NETWORK;
         return NULL;
     }
     if (!load()) {
-        snprintf(err, n, "speech-dispatcher is not installed");
+        *why = SPEECH_NOT_INSTALLED;
         return NULL;
     }
     Connection *c = spd.open("lovelock", "main", NULL, SPD_THREADED);
     if (!c) {
-        snprintf(err, n, "speech-dispatcher does not start");
+        *why = SPEECH_NO_START;
         return NULL;
     }
     /* The library writes to its socket with write().  If the service has just died,

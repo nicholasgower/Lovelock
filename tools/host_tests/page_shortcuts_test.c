@@ -281,7 +281,8 @@ static void test_render(void)
             memset(now, 0x55, bytes);
             CHECK(host_ui_render_rgb(&g_ui, now, w, h));
             /* The text below the list has the whole name. */
-            static const char *const names[] = { "Save a s", "Toggle f", "Open or", NULL };
+            static const char *names[HOST_ACTIONS_MAX + 1];
+            for (int a = 0; a < host_action_count(); a++) names[a] = host_action_label(a);
             la_data = names;
             if (!i) layout_check(g_pages, "shortcuts");
             CHECKF(memcmp(now, was, bytes) != 0, "%dx%d: step %d looks the same",

@@ -184,6 +184,18 @@ static void tab_names(const char *out[SAVE_KINDS], int compact)
     out[SAVE_KIND_BACKUP] = host_text("saves.tab_backups", "Backups");
 }
 
+static const char *sort_name(int sort)
+{
+    return sort == SORT_NEWEST ? host_text("saves.newest", "Newest first") :
+           sort == SORT_FILE ? host_text("saves.by_file", "By file name") :
+                               host_text("saves.by_planet", "By planet");
+}
+
+static const char *view_name(int grid)
+{
+    return grid ? host_text("saves.as_list", "List") : host_text("saves.as_grid", "Grid");
+}
+
 /* These tabs have no use for Rename, so Clean up has its place: the row of buttons
  * is full in small windows. */
 static int can_clean(void)
@@ -194,16 +206,13 @@ static int can_clean(void)
 static const char *button_name(int area, int compact)
 {
     switch (area) {
-    case SAVES_SORT:
-        return g.sort == SORT_NEWEST ? host_text("saves.newest", "Newest first") :
-               g.sort == SORT_FILE ? host_text("saves.by_file", "By file name") :
-                                     host_text("saves.by_planet", "By planet");
-    case SAVES_VIEW:
-        return g.grid ? host_text("saves.as_list", "List")
-                      : host_text("saves.as_grid", "Grid");
+    case SAVES_SORT: return sort_name(g.sort);
+    case SAVES_VIEW: return view_name(g.grid);
     case SAVES_LOAD: return host_text("saves.load", "Load");
     case SAVES_COPY:
-        if (g.tab == SAVE_KIND_BACKUP) return host_text("saves.restore", "Restore");
+        if (g.tab == SAVE_KIND_BACKUP)
+            return compact ? host_text("saves.restore_short", "Restore")
+                           : host_text("saves.restore", "Restore");
         if (compact) return host_text("saves.copy_short", "Copy");
         return g.tab == SAVE_KIND_PLANET ?
             host_text("saves.duplicate", "Duplicate") :
@@ -402,6 +411,15 @@ static HwColor describe_in(const SaveEntry *e, int brief, int cols, int lines, c
         if (room <= cols) room = cols - 7;      /* after "From: " */
         col = describe(e, brief, cols, room, out, n);
     }
+    /* "From: " is longer in some languages. */
+    while (!brief && hw_text_wrap_count(out, cols) > lines && room > 12) {
+        if (room > cols - 7) room = cols - 7;
+        else room -= 2;
+        col = describe(e, brief, cols, room, out, n);
+    }
+    /* Still too long: the folder, in the last line, matters least. */
+    char *last = strrchr(out, '\n');
+    if (!brief && last && hw_text_wrap_count(out, cols) > lines) *last = '\0';
     return col;
 }
 
@@ -412,6 +430,7 @@ typedef struct Layout {
     HwRect area[SAVES_AREAS];           /* SAVES_SEARCH and up */
     HwFont font;
     int compact, brief;                 /* side is two lines below the list */
+    int short_names;                    /* of the buttons */
     int line;
 } Layout;
 
@@ -437,8 +456,13 @@ static void layout(HwView v, Layout *lo)
 
     int y = tabs.y + tabs.h + gap, x = in.x + in.w;
     for (int a = SAVES_VIEW; a >= SAVES_SORT; a--) {
-        /* "Newest first" is the longest name of the first one. */
-        int bw = (a == SAVES_SORT ? 12 : 4) * HW_FONT_W + (compact ? 6 : 16);
+        /* Wide enough for every name, so that they stay in place. */
+        int cols = 0;
+        for (int i = 0; i < (a == SAVES_SORT ? 3 : 2); i++) {
+            int n = hw_text_cols(a == SAVES_SORT ? sort_name(i) : view_name(i));
+            if (n > cols) cols = n;
+        }
+        int bw = cols * HW_FONT_W + (compact ? 6 : 16);
         HwRect b = { x - bw, y, bw, bar };
         lo->area[a] = b;
         x = b.x - gap;
@@ -449,15 +473,19 @@ static void layout(HwView v, Layout *lo)
     HwRect hint = { in.x, in.y + in.h - (int)lo->font, in.w, (int)lo->font };
     lo->hint = hint;
     int by = hint.y - gap - bar, n = SAVES_AREAS - FIRST_BUTTON;
-    int between = compact ? 2 : gap, spare = in.w - (n - 1) * between;
-    for (int a = FIRST_BUTTON; a < SAVES_AREAS; a++)
-        spare -= hw_text_cols(button_name(a, compact)) * HW_FONT_W + 4;
+    int between = compact ? 2 : gap, spare = 0;
+    for (lo->short_names = compact; ; lo->short_names = 1) {
+        spare = in.w - (n - 1) * between;
+        for (int a = FIRST_BUTTON; a < SAVES_AREAS; a++)
+            spare -= hw_text_cols(button_name(a, lo->short_names)) * HW_FONT_W + 4;
+        if (spare >= 0 || lo->short_names) break;
+    }
     int extra = spare > 0 ? spare / n : 0;
     if (extra > 20) extra = 20;
     x = in.x;
     for (int a = FIRST_BUTTON; a < SAVES_AREAS; a++) {
-        HwRect b = { x, by, hw_text_cols(button_name(a, compact)) * HW_FONT_W + 4 +
-                     extra, bar };
+        HwRect b = { x, by, hw_text_cols(button_name(a, lo->short_names)) * HW_FONT_W +
+                     4 + extra, bar };
         lo->area[a] = b;
         x += b.w + between;
     }
@@ -648,12 +676,21 @@ static void ask_layout(HwView v, AskLayout *lo)
     r.y += field;
     r.h = lines * line;
     lo->body = r;
-    int order[3], n = ask_order(order), bw = small ? 112 : 128;
+    int order[3], n = ask_order(order), bw = small ? 112 : 128, wide = 8 * (n - 1);
     if (bw > (inner - 8 * (n - 1)) / n) bw = (inner - 8 * (n - 1)) / n;
-    HwRect b = { p.x + w - pad - n * bw - 8 * (n - 1), p.y + h - pad - bh, bw, bh };
+    /* A long name gets more room, if need be from the others. */
     for (int i = 0; i < n; i++) {
+        int text = hw_text_cols(ask_button(order[i])) * HW_FONT_W + 4;
+        wide += text > bw ? text : bw;
+    }
+    if (wide > inner) bw = 0;
+    HwRect b = { p.x + w - pad, p.y + h - pad - bh, 0, bh };
+    for (int i = n - 1; i >= 0; i--) {
+        int text = hw_text_cols(ask_button(order[i])) * HW_FONT_W + 4;
+        b.w = text > bw ? text : bw;
+        b.x -= b.w;
         lo->button[order[i]] = b;
-        b.x += bw + 8;
+        b.x -= 8;
     }
 }
 
@@ -1348,7 +1385,7 @@ static void page_render(void *user, HwCtx *c)
     }
 
     for (int a = SAVES_SORT; a < SAVES_AREAS; a++)
-        hw_button(c, lo.area[a], button_name(a, lo.compact),
+        hw_button(c, lo.area[a], button_name(a, lo.short_names),
                   (g.area == a ? HW_FOCUSED : 0) | (g.hover == a ? HW_HOVERED : 0) |
                   (enabled(a) ? 0 : HW_DISABLED));
     const char *note = g.area == SAVES_SEARCH ? host_text_field_note(&g.find) : "";

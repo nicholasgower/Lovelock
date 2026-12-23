@@ -17,6 +17,10 @@ static int ht_checks, ht_failures;
 
 static void ht_check(int ok, const char *what, const char *file, int line)
 {
+    /* Runs in another language check the layout only (host_ui_test.py). */
+    static int layout_only = -1;
+    if (layout_only < 0) layout_only = getenv("LOVELOCK_LAYOUT_ONLY") != NULL;
+    if (layout_only && !strstr(file, "layout_audit.h")) return;
     ht_checks++;
     if (ok) return;
     ht_failures++;

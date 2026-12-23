@@ -64,6 +64,14 @@
 #define FD_MAX_MAPS 64
 #define FD_ERR_LEN (HOST_PATH_MAX + 300)
 
+static const char *fd_title_save(void) { return host_text("dialog.save", "Save Planet"); }
+static const char *fd_title_load(void) { return host_text("dialog.load", "Load Planet"); }
+static const char *fd_filter_planets(void)
+{
+    return host_text("dialog.planets", "SimEarth planet saves (*.pla)");
+}
+static const char *fd_filter_all(void) { return host_text("dialog.all", "All files (*.*)"); }
+
 typedef struct DialogMap {
     int used;
     int kind;
@@ -271,7 +279,7 @@ static FileDialogResult win_native_provider(void *user,
     (void)host_text_wide(req->default_path ? req->default_path : "",
                          wfile, sizeof wfile / sizeof wfile[0]);
     (void)host_text_wide(req->title ? req->title :
-                         (req->is_save ? "Save Planet" : "Load Planet"),
+                         (req->is_save ? fd_title_save() : fd_title_load()),
                          wtitle, sizeof wtitle / sizeof wtitle[0]);
     int have_dir = 0;
     if (req->initial_dir && *req->initial_dir) {
@@ -279,17 +287,14 @@ static FileDialogResult win_native_provider(void *user,
                              sizeof wdir / sizeof wdir[0]);
         have_dir = wdir[0] != 0;
     }
-    /* "label\0pattern\0All files\0*.*\0\0" */
-    static const wchar_t all[] = L"All files (*.*)\0*.*\0";
-    wchar_t filter[200], wext[16];
+    wchar_t filter[360] = L"", wext[16];    /* label, pattern, ..., each with its NUL */
+    const char *part[] = { req->filter_label, req->filter_pattern, fd_filter_all(), "*.*" };
     size_t fn = 0;
-    const char *part[2] = { req->filter_label ? req->filter_label : "", 
-                            req->filter_pattern ? req->filter_pattern : "" };
-    for (int i = 0; i < 2 && part[0][0]; i++) {
+    for (int i = part[0] && part[1] ? 0 : 2; i < 4; i++) {
         (void)host_text_wide(part[i], filter + fn, 80);
         fn += wcslen(filter + fn) + 1;
+        filter[fn] = 0;
     }
-    memcpy(filter + fn, all, sizeof all);
     (void)host_text_wide(req->ext ? req->ext + 1 : "pla", wext, 16);
     OPENFILENAMEW ofn;
     memset(&ofn, 0, sizeof ofn);
@@ -471,7 +476,7 @@ static FileDialogResult posix_native_provider(void *user,
                             : (req->initial_dir && *req->initial_dir)
                                   ? req->initial_dir : ".";
     if (have_zenity) {
-        char arg_title[300], arg_file[FD_PATH_MAX + 32], arg_filter[200];
+        char arg_title[300], arg_file[FD_PATH_MAX + 32], arg_filter[200], arg_all[160];
         char *argv[16];
         int ai = 0;
         argv[ai++] = zenity;
@@ -498,7 +503,8 @@ static FileDialogResult posix_native_provider(void *user,
             snprintf(arg_filter, sizeof arg_filter, "--file-filter=%s | %s",
                      req->filter_label, req->filter_pattern);
             argv[ai++] = arg_filter;
-            argv[ai++] = "--file-filter=All files | *";
+            snprintf(arg_all, sizeof arg_all, "--file-filter=%s | *", fd_filter_all());
+            argv[ai++] = arg_all;
         }
         argv[ai] = NULL;
         int code = 1;
@@ -845,8 +851,8 @@ FileDialogResult file_dialog_ask_save(CPU *cpu, const char *title, char *out,
     fd_planet_file_name(cpu, suggest, sizeof suggest);
     fd_in_save_folder(suggest, sizeof suggest);
     req.is_save = 1;
-    req.title = title ? title : "Save Planet";
-    req.filter_label = "SimEarth planet saves (*.pla)";
+    req.title = title ? title : fd_title_save();
+    req.filter_label = fd_filter_planets();
     req.filter_pattern = "*.pla";
     req.default_path = suggest;
     FileDialogResult r = fd_choose(&req, out, outsz);
@@ -860,8 +866,8 @@ static void fd_load_request(CPU *cpu, FileDialogRequest *req, char *dir,
 {
     fd_build_default_name(cpu, 0, dir, dirsz);
     memset(req, 0, sizeof *req);
-    req->title = "Load Planet";
-    req->filter_label = "SimEarth planet saves (*.pla)";
+    req->title = fd_title_load();
+    req->filter_label = fd_filter_planets();
     req->filter_pattern = "*.pla";
     req->initial_dir = dir[0] ? dir : NULL;
 }
@@ -934,7 +940,7 @@ static int fd_handle_picker(CPU *cpu)
     if (is_save) {
         fd_build_default_name(cpu, 1, default_buf, sizeof default_buf);
         req.is_save = 1;
-        req.title = "Save Planet";
+        req.title = fd_title_save();
         req.default_path = default_buf[0] ? default_buf : NULL;
         req.initial_dir = NULL;
     }
@@ -953,7 +959,8 @@ static int fd_handle_picker(CPU *cpu)
                          final_path, why);
             fprintf(stderr, "[DIALOG] %s\n", g_last_error);
             host_error_report(HOST_ERR_DIALOG_GAME_DIR, final_path,
-                              "'%s' is in your original game folder", final_path);
+                              host_text("dialog.in_game_dir",
+                              "'%s' is in your original game folder"), final_path);
             refused = 1;
             res = FILE_DIALOG_RESULT_ERROR;
         } else {
@@ -1004,8 +1011,10 @@ static int fd_handle_picker(CPU *cpu)
         if (!save_dir_path(SAVE_DIR_PLAYER, default_buf, sizeof default_buf))
             strcpy(default_buf, ".");
         if (!refused)       /* the folder that the game's own list shows */
-            host_error_report(HOST_ERR_DIALOG, default_buf, "The %s window failed: %s",
-                              kind_name, g_last_error[0] ? g_last_error : "error");
+            host_error_report(HOST_ERR_DIALOG, default_buf, is_save ?
+                              host_text("dialog.failed_save", "The save window failed: %s") :
+                              host_text("dialog.failed_load", "The load window failed: %s"),
+                              g_last_error[0] ? g_last_error : "error");
     }
     return 0;
 }

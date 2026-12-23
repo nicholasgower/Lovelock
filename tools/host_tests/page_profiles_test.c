@@ -159,8 +159,8 @@ static void test_page(void)
     key(HOST_UI_KEY_UP);
     key(HOST_UI_KEY_ENTER);
     /* The list may shorten these; the shortcuts page has them in full below it. */
-    static const char *const listed[] = { "Open or", "Toggle f", "Save a s", "Pause or",
-                                          "Alt+Ent", "Ctrl+Shift+B", NULL };
+    static const char *listed[HOST_ACTIONS_MAX + 3] = { "Alt+Ent", "Ctrl+Shift+B" };
+    for (int a = 0; a < host_action_count(); a++) listed[2 + a] = host_action_label(a);
     la_data = listed;
     layout_check(host_ui_pages(&g_ui), "name of a new profile");
     key(HOST_UI_KEY_TAB);           /* Create */

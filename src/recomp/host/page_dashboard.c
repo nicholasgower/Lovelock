@@ -112,9 +112,10 @@ static void build_chart(const Dashboard *d, HwRect rect, int cursor,
     c->ticks = g_ticks;
     c->tick_n = (int)(sizeof g_ticks / sizeof g_ticks[0]);
     int narrow = rect.w < 340;
-    c->y_title = narrow ? host_text("dashboard.y_axis.short", "Graph units") :
-                          host_text("dashboard.y_axis",
-                                    "Graph units, 0-239 as stored by the game");
+    c->y_title = hw_text_pick(host_text("dashboard.y_axis",
+                                        "Graph units, 0-239 as stored by the game"),
+                              host_text("dashboard.y_axis.short", "Graph units"),
+                              narrow ? 0 : rect.w / HW_FONT_W);
     c->x_left = narrow ? host_text("dashboard.x_oldest.short", "30 ago") :
                          host_text("dashboard.x_oldest", "30 samples ago");
     c->x_right = host_text("dashboard.x_newest", "newest");
@@ -282,10 +283,10 @@ static void draw_chart(const Dashboard *d, HwCtx *c, HwRect rect, int cursor)
 
 static void page_render(void *user, HwCtx *c)
 {
-    static const char *const keys[DASHBOARD_AREAS] = {
-        NULL, "dashboard.csv", "dashboard.png", "dashboard.close" };
-    static const char *const names[DASHBOARD_AREAS] = {
-        NULL, "Export CSV", "Export PNG", "Close" };
+    static const struct { const char *key, *name; } buttons[DASHBOARD_AREAS] = {
+        { NULL, NULL }, { "dashboard.csv", "Export CSV" },
+        { "dashboard.png", "Export PNG" }, { "dashboard.close", "Close" }
+    };
     Dashboard *d = (Dashboard *)user;
     Layout lo;
     char text[320];
@@ -311,13 +312,17 @@ static void page_render(void *user, HwCtx *c)
     draw_list(d, c, &lo);
 
     for (int i = DASHBOARD_CSV; i <= DASHBOARD_CLOSE; i++)
-        hw_button(c, lo.button[i], host_text(keys[i], names[i]),
+        hw_button(c, lo.button[i], host_text(buttons[i].key, buttons[i].name),
                   (d->area == i ? HW_FOCUSED : 0) |
                   (d->hover_button == i ? HW_HOVERED : 0) |
                   (i != DASHBOARD_CLOSE && why ? HW_DISABLED : 0));
     const char *hint = host_text("dashboard.hint",
                                  "Up/Down choose  Space show/hide  "
                                  "Left/Right read a sample  Tab buttons");
+    if (lo.font != HW_FONT_8)           /* one line */
+        hint = hw_text_pick(hint, host_text("dashboard.hint.short",
+                                            "Space show/hide  Left/Right read  Tab"),
+                            lo.status.w / HW_FONT_W);
     if (unrecorded(d, d->focus) && !lo.detail.h) {      /* no room for details */
         detail_text(d, text, sizeof text);
         hint = text;

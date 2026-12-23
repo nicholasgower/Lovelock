@@ -240,12 +240,12 @@ int export_dir_prepare(const char *dir, const char *game_dir,
     if (host_path_kind(dir) == HOST_PATH_ABSENT) {
         char parent[HOST_PATH_MAX];
         if (!host_path_dir(dir, parent, sizeof parent)) {
-            snprintf(err, err_sz, "output path is too long");
+            snprintf(err, err_sz, "%s", host_text("export.path_long", "output path is too long"));
             return -1;
         }
         if (export_dir_check(parent, game_dir, err, err_sz) != 0) return -1;
         if (!host_mkdir(dir) && errno != EEXIST) {
-            snprintf(err, err_sz, "cannot create %s: %s", dir, strerror(errno));
+            snprintf(err, err_sz, host_text("export.create", "cannot create %s: %s"), dir, strerror(errno));
             return -1;
         }
     }
@@ -269,25 +269,25 @@ int export_file_write(const char *dir, const char *prefix, const char *ext,
         int got = snprintf(out_path, out_path_sz, "%s/%s_%s%s.%s", dir, prefix,
                            stamp, seq, ext);
         if (got < 0 || (size_t)got >= out_path_sz) {
-            snprintf(err, err_sz, "%s path is too long", prefix);
+            snprintf(err, err_sz, host_text("export.name_long", "%s path is too long"), prefix);
             return -1;
         }
         errno = 0;
         f = host_fopen_new(out_path);
         if (!f && errno != EEXIST) {
-            snprintf(err, err_sz, "cannot create %s: %s", out_path,
+            snprintf(err, err_sz, host_text("export.create", "cannot create %s: %s"), out_path,
                      strerror(errno));
             return -1;
         }
     }
     if (!f) {
-        snprintf(err, err_sz, "too many files named like %s", out_path);
+        snprintf(err, err_sz, host_text("export.many", "too many files named like %s"), out_path);
         return -1;
     }
     int ok = fwrite(data, 1, len, f) == len;
     if (fclose(f) != 0) ok = 0;
     if (!ok) {
-        snprintf(err, err_sz, "cannot write %s: %s", out_path, strerror(errno));
+        snprintf(err, err_sz, host_text("export.write", "cannot write %s: %s"), out_path, strerror(errno));
         (void)host_remove(out_path);
         return -1;
     }

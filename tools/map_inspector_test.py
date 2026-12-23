@@ -50,7 +50,7 @@ def build(compiler: str) -> Path | None:
     srcs = [TOOLS / "map_inspector_test.c",
             *(recomp / "host" / f"{n}.c" for n in
               ("guest_grid", "guest_map_view", "map_legend", "map_inspector",
-               "guest_state", "host_pages", "host_widgets"))]
+               "guest_state", "host_pages", "host_text", "host_widgets"))]
     incs = [TOOLS, TOOLS / "host_tests", recomp, ROOT / "src", BUILD / "gen"]
     gcc = find_gcc()
     vcvars = find_vcvars() if os.name == "nt" else None

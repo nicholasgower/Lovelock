@@ -147,11 +147,10 @@ static void add_piece(Snap *s, const char *text)
     if (s->piece[s->pieces][0]) s->pieces++;
 }
 
-static void with_role(char *out, size_t cap, const char *name, const char *key,
-                      const char *role)
+static void with_role(char *out, size_t cap, const char *name, const char *role)
 {
     clean(name, out, cap);
-    join(out, cap, ", ", host_text(key, role));
+    join(out, cap, ", ", role);
 }
 
 static void add(void *user, HwSayKind kind, HwRect r, const char *text, unsigned flags)
@@ -185,14 +184,15 @@ static void add(void *user, HwSayKind kind, HwRect r, const char *text, unsigned
             break;
         case HW_SAY_BUTTON:
             if (!(flags & HW_FOCUSED)) break;
-            with_role(s->part[P_BUTTON], sizeof s->part[0], text, "speech.button",
-                      "button");
+            with_role(s->part[P_BUTTON], sizeof s->part[0], text,
+                      host_text("speech.button", "button"));
             if (flags & HW_DISABLED)
                 join(s->part[P_BUTTON], sizeof s->part[0], ", ",
                      host_text("speech.unavailable", "unavailable"));
             break;
         case HW_SAY_TAB:
-            with_role(s->part[P_TAB], sizeof s->part[0], text, "speech.tab", "tab");
+            with_role(s->part[P_TAB], sizeof s->part[0], text,
+                      host_text("speech.tab", "tab"));
             break;
         case HW_SAY_FIELD:
             if ((flags & HW_FOCUSED) && !(flags & HW_DISABLED))

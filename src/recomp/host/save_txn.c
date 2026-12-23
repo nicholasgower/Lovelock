@@ -104,7 +104,7 @@ static void txn_fail(SaveTxn *t, const char *why)
 {
     fprintf(stderr, "[SAVE] failed '%s': %s; previous file unchanged\n",
             t->dest, why);
-    host_error_report(HOST_ERR_SAVE, t->dest, "Cannot save '%s': %s", t->dest, why);
+    host_error_report(HOST_ERR_SAVE, t->dest, host_text("save.txn.cannot", "Cannot save '%s': %s"), t->dest, why);
     t->failed = 1;
     drop_temp(t);
 }
@@ -214,10 +214,10 @@ static void txn_publish(SaveTxn *t)
 #else
     int ok = ftruncate(fileno(t->f), (off_t)PLA_FILE_SIZE) == 0;
 #endif
-    if (!ok || !sync_stream(t->f)) { txn_fail(t, "cannot flush to disk"); return; }
+    if (!ok || !sync_stream(t->f)) { txn_fail(t, host_text("save.txn.flush", "cannot flush to disk")); return; }
     ok = fclose(t->f) == 0;
     t->f = NULL;
-    if (!ok) { txn_fail(t, "cannot close the temporary file"); return; }
+    if (!ok) { txn_fail(t, host_text("save.txn.close", "cannot close the temporary file")); return; }
 
     /* Re-read what reached the disk.  An unterminated name is allowed: the
      * guest keeps its own terminator after the 22 saved bytes. */
@@ -228,7 +228,7 @@ static void txn_publish(SaveTxn *t)
     /* If in doubt, try: a file that is there must not go without a backup. */
     if (t->backup && host_path_kind(t->dest) != HOST_PATH_ABSENT &&
         !t->backup(t->dest)) {
-        txn_fail(t, !save_online_only(t->dest) ? "the backup before it failed"
+        txn_fail(t, !save_online_only(t->dest) ? host_text("save.txn.backup", "the backup before it failed")
             : host_text("sync.no_backup", "the old version is stored online only and "
                         "could not be backed up, so it was kept.  Check the "
                         "connection and the sync program, or use another name"));
@@ -238,7 +238,7 @@ static void txn_publish(SaveTxn *t)
         char why[HOST_PATH_MAX + 200], text[HOST_PATH_MAX + 240];
         int err = errno;
         save_write_problem(t->dest, err, why, sizeof why);
-        snprintf(text, sizeof text, "cannot replace the destination: %s", why);
+        snprintf(text, sizeof text, host_text("save.txn.replace", "cannot replace the destination: %s"), why);
         txn_fail(t, text);
         errno = err;
         return;
@@ -255,7 +255,7 @@ long save_txn_write(SaveTxn *t, const void *data, size_t n)
     t->touched = 1;
     long pos = ftell(t->f);
     if (pos < 0 || fseek(t->f, pos, SEEK_SET) != 0) {
-        txn_fail(t, "cannot seek");
+        txn_fail(t, host_text("save.txn.seek", "cannot seek"));
         return 0;
     }
 
@@ -280,7 +280,7 @@ long save_txn_write(SaveTxn *t, const void *data, size_t n)
         int gone = host_path_dir(t->dest, dir, sizeof dir) &&
                    host_path_kind(dir) != HOST_PATH_DIR;
         if (gone) save_write_problem(t->dest, 0, why, sizeof why);
-        txn_fail(t, gone ? why : "short write (disk full?)");
+        txn_fail(t, gone ? why : host_text("save.txn.short", "short write (disk full?)"));
         return 0;
     }
     if ((size_t)pos <= t->covered && (size_t)pos + n > t->covered)
@@ -298,7 +298,7 @@ SaveTxnResult save_txn_end(SaveTxn *t)
                     : t->failed    ? SAVE_TXN_FAILED
                     : t->touched   ? SAVE_TXN_INCOMPLETE
                                    : SAVE_TXN_UNUSED;
-    if (r == SAVE_TXN_INCOMPLETE) txn_fail(t, "closed before the save was complete");
+    if (r == SAVE_TXN_INCOMPLETE) txn_fail(t, host_text("save.txn.early", "closed before the save was complete"));
     drop_temp(t);
     for (SaveTxn **p = &g_active; *p; p = &(*p)->next)
         if (*p == t) { *p = t->next; break; }

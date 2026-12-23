@@ -593,7 +593,8 @@ static int read_files(Reader *r, SaveBundle *b, Entry *e, uint32_t at)
 
 static int read_all(Reader *r, SaveBundle *b)
 {
-    static const char not_one[] = "This is not a bundle made by Lovelock.";
+    const char *not_one = host_text("bundle.not_one",
+                                    "This is not a bundle made by Lovelock.");
     Entry first;
     uint8_t sig[4];
     memset(&first, 0, sizeof first);
@@ -601,9 +602,9 @@ static int read_all(Reader *r, SaveBundle *b)
     /* Say what is wrong with a file that is something else altogether. */
     if (fread(sig, 1, 4, r->f) != 4 || get(sig, 4) != 0x04034B50u ||
         fseek(r->f, 0, SEEK_SET) != 0)
-        return problem(r->err, r->err_n, host_text("bundle.not_one", not_one));
+        return problem(r->err, r->err_n, not_one);
     if (!read_head(r, LIST_NAME, LIST_MAX - 1, &first))
-        return r->io ? 0 : problem(r->err, r->err_n, host_text("bundle.not_one", not_one));
+        return r->io ? 0 : problem(r->err, r->err_n, not_one);
     char *list = (char *)malloc((size_t)first.size + 1);
     if (!list) return problem(r->err, r->err_n, host_text("bundle.memory", "Out of memory."));
     int ok = bytes(r, list, first.size) && check_crc(r, &first, (const uint8_t *)list);

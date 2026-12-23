@@ -42,12 +42,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
+import host_text_catalog  # noqa: E402
 import overlay_rows  # noqa: E402
 import symbol_metadata  # noqa: E402
 import test_clock  # noqa: E402
@@ -63,6 +65,10 @@ DEFAULT_GAME = os.environ.get(
 
 BASE = ROOT / "work" / "host_ui_test"
 SOURCES_RE = re.compile(r"host-test-sources:([^\n]*)")
+
+
+# A test that hangs must not stop the whole run.
+TEST_SECONDS = 300
 
 
 def discover_tests(only: str | None) -> list[Path]:
@@ -187,8 +193,9 @@ def check_pages_speak() -> bool:
     return ids.keys() <= tested
 
 
-def run_test(exe: Path) -> bool:
-    run_dir = BASE / "run" / exe.stem
+def run_test(exe: Path, catalog: Path | None = None) -> bool:
+    """Run one test program.  With a catalog only the layout checks count."""
+    run_dir = BASE / "run" / (exe.stem + (f"_{catalog.stem}" if catalog else ""))
     shutil.rmtree(run_dir, ignore_errors=True)
     run_dir.mkdir(parents=True)
     env = os.environ.copy()
@@ -196,13 +203,28 @@ def run_test(exe: Path) -> bool:
         if k.upper().startswith("SIMEARTH_") or k.upper().startswith("SDL_"):
             env.pop(k, None)
     env["LOVELOCK_ACTION_IDS"] = " ".join(host_action_ids())
-    p = subprocess.run([str(exe)], cwd=str(run_dir), env=env,
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    if catalog:
+        env["SIMEARTH_LANGUAGE_FILE"] = str(catalog)
+        env["LOVELOCK_LAYOUT_ONLY"] = "normal" if catalog.stem == "pseudo" else "all"
+    began = time.monotonic()
+    try:
+        p = subprocess.run([str(exe)], cwd=str(run_dir), env=env, timeout=TEST_SECONDS,
+                           stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except subprocess.TimeoutExpired as exc:
+        print(decode(exc.stdout or b"")[-2000:])
+        print(f"{exe.stem} failed (still running after {TEST_SECONDS} s, probably an "
+              f"endless loop{f', {catalog.stem}' if catalog else ''})", file=sys.stderr)
+        return False
+    took = time.monotonic() - began
+    if took > TEST_SECONDS / 4:
+        print(f"{exe.stem}{f', {catalog.stem}' if catalog else ''}: slow, {took:.0f} s of "
+              f"at most {TEST_SECONDS}")
     text = decode(p.stdout)
-    if text.strip():
+    if text.strip() and (not catalog or p.returncode):
         print(text, end="" if text.endswith("\n") else "\n")
     if p.returncode != 0:
-        print(f"{exe.stem} failed (exit {p.returncode})", file=sys.stderr)
+        print(f"{exe.stem} failed (exit {p.returncode}{f', {catalog.stem}' if catalog else ''})",
+              file=sys.stderr)
     return p.returncode == 0
 
 
@@ -231,13 +253,19 @@ def run_c_selftests(compiler: str, only: str | None, verbose: bool) -> bool:
     for page in unaudited_pages():
         print(f"{page}: no test calls layout_check() for this page", file=sys.stderr)
         ok = False
+    BASE.mkdir(parents=True, exist_ok=True)
+    catalogs = [BASE / "pseudo.txt", *sorted(host_text_catalog.LANG.glob("*.txt"))]
+    host_text_catalog.write_pseudo(catalogs[0])
     for test in tests:
         exe = compile_test(test, compiler, verbose)
         if exe is None:
             print(f"host_ui_test: {test.name} did not compile", file=sys.stderr)
             ok = False
-        elif not run_test(exe):
-            ok = False
+        else:
+            ok = run_test(exe) and ok
+            if "layout_check(" in test.read_text(encoding="utf-8"):
+                for catalog in catalogs:
+                    ok = run_test(exe, catalog) and ok
     return ok
 
 
@@ -1759,6 +1787,44 @@ class BootSuite:
               "[UI] set ui_text_size=large source=prefs mode=live", both,
               "[UI] look high_contrast=1 large_text=0"])
 
+    def run_language_cases(self) -> None:
+        """Lovelock's language (#75): the setting, the system's, live, and what the
+        voice says.  The game's own picture never changes."""
+        def lang(name: str, script: str, wants: list[str], never: list[str] = [],
+                 body: str = "", args: list[str] = [], env: dict | None = None) -> Path:
+            r = self.run("lang_" + name, ["--game-dir", str(self.game), *args],
+                         prefs_body="speech = on\n" + body, ui_script=script,
+                         env_extra={"SIMEARTH_UI_CLIENT": "1280x700", **(env or {})},
+                         seconds=5)
+            said = "\n".join(x for x in r["text"].splitlines() if "[SPEECH] say" in x)
+            fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+            fails += [f"not said: {t!r}" for t in wants if t not in said]
+            fails += [f"said: {t!r}" for t in never if t in said]
+            after = r["dir"] / "work" / "ui_after.ppm"
+            if after.is_file():
+                fails += pure_guest(read_ppm(after), 2, (0, 0, 1280, 700))
+            self.check("lang_" + name, fails)
+            return r["dir"] / "work"
+
+        shot = "900:press:CTRL+F9;1000:snap:page"
+        english, german = ["Settings", ", tab"], ["Einstellungen", ", Seite"]
+        en = lang("default", shot, english, german)
+        de = lang("prefs", shot, german, english, body="language = de\n")
+        if (en / "ui_page.ppm").read_bytes() == (de / "ui_page.ppm").read_bytes():
+            self.check("lang_drawn", ["the page looks the same in German"])
+        system = {"SIMEARTH_SYSTEM_LANGUAGE": "de_AT.UTF-8"}
+        lang("system", shot, german, english, body="language = auto\n", env=system)
+        lang("default_not_system", shot, english, german, env=system)
+        lang("other_system", shot, english, german, body="language = auto\n",
+             env={"SIMEARTH_SYSTEM_LANGUAGE": "fr_FR.UTF-8"})
+        lang("cli_beats_prefs", shot, english, german, args=["--language", "en"],
+             body="language = de\n")
+        # Live: en, then de, then back to en.
+        lang("live", "900:press:CTRL+F9;" + overlay_rows.downs("language", 1000) +
+             "1200:key:RIGHT;1300:key:UP;1350:key:DOWN;1450:key:LEFT;1550:key:UP;"
+             "1650:press:CTRL+F9;1850:snap:after",
+             ["Language", "Sprache", "Menu text size", "Menüschrift"])
+
     def run_pointer_cases(self) -> None:
         """Pointer speed, ring and size (issue #50), with a simulated system
         pointer that the backend's own motion handler reads and sets."""
@@ -2157,6 +2223,7 @@ def main() -> int:
     suite.run_output_cases()
     suite.run_client_cases()
     suite.run_look_cases()
+    suite.run_language_cases()
     suite.run_pointer_cases()
     suite.run_window_cases()
     suite.run_display_cases()
