@@ -70,7 +70,15 @@ PINNED = {
         "url": "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage",
         "sha256": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
     },
+    # The program at the start of the AppImage.  Without --runtime-file,
+    # appimagetool downloads whatever is newest and does not check it.  When this
+    # changes, update scripts/appimage-runtime-licenses.txt.
+    "appimage-runtime-20251108-x86_64": {
+        "url": "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
+        "sha256": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+    },
 }
+APPIMAGE_RUNTIME = "appimage-runtime-20251108-x86_64"
 
 # The setup bootstrap only needs the Python standard library modules below
 # (direct, transitive and startup imports of the lifter).  Keep this list
@@ -226,6 +234,7 @@ def ensure_tools(only: tuple[str, ...] = ()) -> dict[str, Path]:
     if not only:
         tools["sdl2_src"] = fetch("SDL2-2.32.10.tar.gz")
         fetch("appimagetool-1.9.1-x86_64.AppImage")
+        fetch(APPIMAGE_RUNTIME)
     return tools
 
 
@@ -592,6 +601,8 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
     # Stage files under usr/bin (Lovelock finds payload next to itself).
     shutil.copy2(stage / "Lovelock", appdir / "usr" / "bin" / "Lovelock")
     shutil.copytree(stage / "payload", appdir / "usr" / "bin" / "payload")
+    shutil.copy2(ROOT / "scripts" / "appimage-runtime-licenses.txt",
+                 appdir / "usr" / "bin" / "payload" / "licenses" / "AppImage-runtime-LICENSES.txt")
     shutil.copy2(ROOT / "recomplauncher.json", appdir / "recomplauncher.json")
     apprun = appdir / "AppRun"
     apprun.write_text('#!/bin/sh\nHERE=$(dirname "$(readlink -f "$0")")\nexec "$HERE/usr/bin/Lovelock" "$@"\n',
@@ -621,7 +632,9 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
             "cp \"$TOOL_WIN\" /tmp/appimagetool-lovelock.AppImage\n"
             "chmod +x /tmp/appimagetool-lovelock.AppImage\n"
             "rm -f \"$OUT\"\n"
-            "ARCH=x86_64 /tmp/appimagetool-lovelock.AppImage --appimage-extract-and-run \"$APPDIR\" \"$OUT\"\n",
+            "ARCH=x86_64 /tmp/appimagetool-lovelock.AppImage --appimage-extract-and-run "
+            f"--runtime-file '{wsl_root}/work/release_tools/downloads/{APPIMAGE_RUNTIME}' "
+            "\"$APPDIR\" \"$OUT\"\n",
             encoding="utf-8", newline="\n")
         # Re-write with LF only (Windows text mode can introduce CRLF if edited).
         script.write_bytes(script.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8"))
@@ -635,7 +648,8 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
         env = dict(os.environ, ARCH="x86_64")
         if out.exists():
             out.unlink()
-        subprocess.run([str(tool), "--appimage-extract-and-run", str(appdir), str(out)], check=True, env=env)
+        subprocess.run([str(tool), "--appimage-extract-and-run", "--runtime-file",
+                        str(DOWNLOADS / APPIMAGE_RUNTIME), str(appdir), str(out)], check=True, env=env)
 
 
 def verify_stage(stage: Path, platform: str) -> None:

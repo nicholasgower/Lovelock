@@ -277,6 +277,7 @@ SHA-256-verified downloads:
 | Python standalone | CPython 3.12.16+20261215 (`windows-msvc`, `linux-gnu`, stripped) | astral-sh/python-build-standalone |
 | SDL2 source / static library | 2.32.10 | libsdl-org/SDL release |
 | appimagetool (packaging only) | 1.9.1 x86_64 | AppImage/appimagetool release |
+| AppImage runtime (start of the AppImage; [licenses](../scripts/appimage-runtime-licenses.txt)) | 20251108 x86_64 | AppImage/type2-runtime release |
 
 The script stages a trimmed `payload/{python,zig,app,licenses,BUILD_ID}` (plus
 `payload/sdl` on Linux), builds the stripped bootstrap with Zig for each target
