@@ -621,6 +621,10 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `mean_elevation_update` | `ovl27_300DE` | SIM.OVL 27, `0x300DE` | Recomputes chunk 27 cached mean low-5-bit elevation over 8192 cells with +/-1 hysteresis | `observe_only` |
 | `sea_level_recompute` | `ovl27_2FF85` | SIM.OVL 27, `0x2FF85` | Computes chunk39 from chunks38/31/27, copies chunk40, updates chunk1 flags/chunk3/chunk55/chunk19 | `observe_only` |
 | `omega_energy_spend` | `ovl26_2E626` | MAP.OVL 26, `0x2E626` | Adds cost to chunk95, compares chunk96 budget, refuses with energy-budget message or returns accepted | `observe_only` |
+| `edit_tool_stroke` | `ovl26_2E7CB` | MAP.OVL 26, `0x2E7CB` | One stroke with the selected Edit tool, button down to up; `map_undo.c` wraps it while undo is on ([MAP_UNDO.md](MAP_UNDO.md)) | `observe_only` |
+| `edit_raise_cell` | `ovl26_2E550` | MAP.OVL 26, `0x2E550` | Raises one cell one level and clears its life and biome | `observe_only` |
+| `edit_lower_cell` | `ovl26_2E5BB` | MAP.OVL 26, `0x2E5BB` | Lowers one cell one level and clears its life and biome | `observe_only` |
+| `edit_tool_select` | `fn_10A90` | `10A9:0000` / `0x10A90` | Selects an Edit tool, its item, icon and cost | `observe_only` |
 | `scenario_event_notice_select` | `fn_02052` | `0205:0002` / `0x02052` | Selects scenario event/notice index from chunk62/84..88 and counters | `observe_only` |
 | `scenario_time_update_format` | `fn_03D96` | `03D4:0056` / `0x03D96` | Advances chunk93/94 clock with 1,000,000 rollover and chunk92 digit; formats date / planet-dead-age message | `observe_only` |
 | `history_sample_shift` | `fn_0D9A2` | `0D9A:0002` / `0x0D9A2` | Shifts chunk99 row left, appends scaled/clamped sample, updates chunk98 count | `observe_only` |
@@ -643,6 +647,8 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `map_tiles_draw` | `fn_0F8EA` | `0F51:03DA` / `0x0F8EA` | Copies map tiles to the screen | `observe_only` |
 | `map_tables_load` | `fn_08913` | `0862:02F3` / `0x08913` | Color tables and event icons for the display mode | `observe_only` |
 | `edit_view_draw` | `fn_0589F` | `054B:03EF` / `0x0589F` | Draws the Edit view; picks the tile function by `edit_compress_flag` | `observe_only` |
+| `edit_window_redraw` | `fn_05845` | `054B:0395` / `0x05845` | Redraws the Edit map and the energy readout if the window is open | `observe_only` |
+| `map_window_redraw` | `fn_09F95` | `0862:1975` / `0x09F95` | Redraws the Map window's map and the globe if they are open | `observe_only` |
 | `edit_view_tile_draw_compressed` | `fn_05CA7` | `054B:07F7` / `0x05CA7` | One Edit view tile standing for 2x2 cells | `observe_only` |
 | `edit_view_tiles_update` | `fn_06022` | `054B:0B72` / `0x06022` | One Edit view tile at normal scale | `observe_only` |
 | `cell_readout_draw` | `fn_077AE` | `068B:0EFE` / `0x077AE` | Inspect tool's cell popup: every cell value with its unit | `observe_only` |
@@ -683,6 +689,10 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `scenario_time_age` | data | `5169:0CFC` (`0x5238C`) dword | Clock whole-age/time counter; >10000 triggers planet-dead-of-old-age (chunk 94) | data |
 | `omega_energy_used` | data | `5169:0D00` (`0x52390`) dword | OMEGA energy spent/accumulated counter (chunk 95) | data |
 | `omega_energy_budget` | data | `5169:0D04` (`0x52394`) dword | OMEGA energy budget/cap 0xFFFF/5000/2000 (chunk 96) | data |
+| `edit_tool_word` | data | `5169:138C` word | Selected Edit tool: 4 place, 5 altitude, 6 event, 7 move, 8 paint, 9 examine | data |
+| `edit_tool_item_word` | data | `5169:0D2A` word | What the tool places, starts or paints | data |
+| `edit_tool_icon_word` | data | `5169:0D1A` word | Tool icon; 8E raises, 8F lowers | data |
+| `edit_tool_cost_word` | data | `5169:0D18` word | Energy per stroke | data |
 | `history_sample_count` | data | `4B2D:1F2B` (`0x4D1FB`) word | Signed history sample count/window, at most 31 (chunk 98) | data |
 | `history_sample_buffer` | data | `3B2D:E731` (`0x49A01`) 576 words | 18x32 history sample buffer with row shift/scale (chunk 99) | data |
 | `history_category_rows` | data | `5169:1D34` (`0x533C4`) 15 words | Category->history row mapping table for graph labels | data |

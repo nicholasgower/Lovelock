@@ -207,6 +207,7 @@ add status history or counts here; put details in the topic doc.
 | Input, interrupts, timers | `docs/IRQ.md` |
 | Opt-in features and hooks | `docs/ENHANCEMENTS.md` |
 | CLI, prefs, window, file dialogs | `docs/QOL.md` |
+| Undo of land edits, the Edit tools | `docs/MAP_UNDO.md` |
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
