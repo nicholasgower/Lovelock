@@ -19,7 +19,7 @@ an interactive path until a headless implementation exists.
 
 `tools/host_ui_test.py` (issue #4, see `docs/OVERLAY.md`) compiles/runs the
 game-free C selftests for `src/recomp/host_ui.c` and `src/recomp/host/` (every
-`tools/host_tests/*_test.c`, 39,739 checks in total) and 47 headless (53 on SDL2)
+`tools/host_tests/*_test.c`, 39,785 checks in total) and 49 headless (55 on SDL2)
 boot integration cases (scripted `SIMEARTH_UI_SCRIPT` events, prefs
 persistence, CLI locks, restart-required rows, confirmed self-relaunch with
 `--data-dir`, composed client-area snapshots) on both Windows builds; it is also wired into
@@ -109,7 +109,7 @@ Latest results:
 | Window title and icon (`tools/host_title_test.py`, issue #45) | Game-free C checks with gcc and MSVC: fake-memory snapshots, date rules per timescale, scenario/speed text, static fallback, CP437, truncation, change detection; icon files match their generator; `--exe` checks the icon resource without starting the program |
 | Host settings baseline (`tools/settings_golden_test.py`, issue #41) | 462/462 cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: `--help`, generated prefs file, messages, exit codes and precedence of every option equal the recording made before the options moved into one table, extended for each option added since |
 | Safe mode (`tools/safe_mode_test.py`, issue #26) | 27/27 headless cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: eight kinds of broken prefs file and an unreadable one stop a normal start and not safe mode; prefs bytes kept until a reset is saved; Restart game before and after that; read-only file, failed write and no file at all; restart with spaces in every path; shortcuts file neither read nor written; game folder untouched |
-| Host UI overlay (`tools/host_ui_test.py`, issue #4) | `host_ui selftest: OK (359 checks)` (game-free inventory/classes, source locks, comment-preserving prefs writer, headless 640x350/320x200 rendering, hot/restart-required commits, text edit, mouse/keyboard/restart decision), `host_widgets: OK (811 checks)`, `dashboard: OK (1462 checks)`, `host_pages: OK (122 checks)`, `host_clipboard: OK (495 checks)`, `settings_render: OK (4359 checks)`, `host_settings: OK (2366 checks)`, `settings_tabs: OK (1269 checks)`, `win_args: OK (13 checks)`, `host_actions_test: OK (668 checks)`, `page_shortcuts_test: OK (272 checks)`, `host_present: OK (27543 checks)` + 47 headless boot cases (53 on SDL2) on MSVC Win32 GDI and MSYS2 gcc SDL2 builds (help, unchanged default, new `substitute_resources`/`exe` prefs keys/errors, F9 open/close, hot persistence+live apply, mouse wheel switched off and on while Help is open, CLI lock, restart-required rows, text edit, reset all with a locked row, restart cancel, confirmed `--data-dir` self-relaunch with parent exit 0/child prefs/logs/work, composed client area at 1x-3x and fullscreen sizes, SDL dummy-driver window at 1x-3x); real-window checklist in `docs/OVERLAY.md` |
+| Host UI overlay (`tools/host_ui_test.py`, issue #4) | `host_ui selftest: OK (359 checks)` (game-free inventory/classes, source locks, comment-preserving prefs writer, headless 640x350/320x200 rendering, hot/restart-required commits, text edit, mouse/keyboard/restart decision), `host_widgets: OK (811 checks)`, `dashboard: OK (1462 checks)`, `host_pages: OK (122 checks)`, `host_clipboard: OK (495 checks)`, `settings_render: OK (4359 checks)`, `host_settings: OK (2366 checks)`, `settings_tabs: OK (1269 checks)`, `win_args: OK (13 checks)`, `host_actions_test: OK (668 checks)`, `page_shortcuts_test: OK (272 checks)`, `host_present: OK (27543 checks)`, `script_clock: OK (46 checks)` + 49 headless boot cases (55 on SDL2) on MSVC Win32 GDI and MSYS2 gcc SDL2 builds (help, unchanged default, new `substitute_resources`/`exe` prefs keys/errors, F9 open/close, hot persistence+live apply, mouse wheel switched off and on while Help is open, CLI lock, restart-required rows, text edit, reset all with a locked row, restart cancel, confirmed `--data-dir` self-relaunch with parent exit 0/child prefs/logs/work, composed client area at 1x-3x and fullscreen sizes, SDL dummy-driver window at 1x-3x); real-window checklist in `docs/OVERLAY.md` |
 | Screenshots (`tools/screenshot_test.py`) | 9/9 cases on MSVC Win32 GDI and MSYS2 SDL2 builds: 127 C checks; every PNG decoded with the Python stdlib (CRC, Adler-32, size) and equal to the `video_snapshot()` BMP in 10 display modes; names, same-second collisions, read-only directory, provider stub, real `CF_DIB` on a private window station; headless boots at 640x350 and 960x540, with the F9 overlay open, in BMP format with the fallback messages, and refused inside the game folder.  `--selftest-only` is game-free and runs in hosted CI |
 | Docs drift (`tools/check_docs.py`) | game-free: `docs/STATUS.md` numbers and documented versions match their sources, Markdown links resolve, guest functions named in host code are catalogued; `--selftest` negative cases pass |
 | Conformance (`tools/conformance.py`, headless dosbox-automation 0.85.1) | all 5 scenarios captured via SDL-dummy REST API, recomp logs `issues=none`; scanline-aligned static chrome 99.85-99.95% (raw exact 97.59-98.33%; the aligned gate tolerates a +/-1-row Staging font/text baseline), gated at `--min-chrome` 98%; whole-frame exact ~71.4-97.9% (randomized map excluded) |
@@ -126,6 +126,59 @@ no dispatch miss / unhandled INT / port I/O / `[chkstk] FAIL` / guest
 `run-time error` or `stack overflow`, and a 640x350 BMP with >= 8 colours and
 nonblack pixels.  Exit code 3 is the watchdog's intentional exit; clean guest
 DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
+
+## Script holds
+
+`SIMEARTH_KEY_SCRIPT`, `SIMEARTH_MOUSE_SCRIPT`, `SIMEARTH_SNAP_SCRIPT`,
+`SIMEARTH_UI_SCRIPT`, `SIMEARTH_WHEEL_SCRIPT` and `SIMEARTH_VIRTUAL_SCRIPT` run at
+fixed times after start.  On a busy PC the game falls behind, and a click or a
+snapshot comes too early.  Holds make the script wait for the game:
+
+```
+SIMEARTH_SCRIPT_HOLDS="4900:window:30;13400:planet;18700:paused"
+```
+
+With at least one hold set, all these scripts share a script clock:
+
+- It stops just before a hold's time until the condition is true.  Events before
+  that time have run; events at that time wait.  The log then says
+  `[SCRIPT] hold planet 840ms`.
+- It moves at most 20 ms per poll.  After a stall, late events still arrive one
+  after another and not all in one poll.
+- A hold that is still false after 40 s ends the run with exit code 4 and
+  `[SCRIPT] hold planet never came true`.  The limit is above the 30 s that an
+  event notice can block the game.
+- The watchdog waits longer by the time the script clock lost.  If the game stops
+  polling, the watchdog fires as usual and names a hold that was still waiting.
+- The game's own clock keeps running during a hold.
+- `SIMEARTH_SNAP_SCRIPT` pictures are taken when the game next asks for input, or
+  after 200 ms, so they do not catch a window or the map's view box half drawn.
+
+Without the variable nothing changes: scripts use wall time, and each poll costs
+one extra comparison.  A bad entry stops the start with exit code 2.
+
+| Condition | True when |
+|---|---|
+| `planet` | a planet is running: its date changed twice since the hold began |
+| `paused` | Speed -> Pause is on and the last simulation step has finished |
+| `window:N` | guest window N is in front ([GUEST_UI.md](GUEST_UI.md#window-ids)): 7 title page, 26 Help and scenario intros, 1 Map, 30 copy-protection question, 6 New Planet, 12 planet name and time scale, 23 / 24 Load / Save |
+| `intro` | same as `window:11`: The Dawn of Gaia, also used by some event notices |
+| `menu-open`, `menu-closed` | a menu is open, or none is |
+| `sampled` | the open dashboard page has data |
+
+Conditions only read memory, and only when the game asks for keyboard input, so
+the window in question is completely drawn.  With `SIMEARTH_TRACE=1` the log also
+shows each change of the front window, with script time + time lost.
+
+In `tools/playtest.py`, pass `run_scenario(..., holds=[(4900, "window:30")])`.
+`common_boot_checks` fails unless every hold was reached and came true, and notes
+each one that took a second or more.  Hold for the state the next step needs, and
+keep checking the result itself: a hold shows that the script waited, not that
+the picture is right.  An event notice (window 10 or 11) takes the next click, so
+press Enter and hold for `window:1` first.
+
+To test this without loading the PC, add `stall:3000` to `SIMEARTH_UI_SCRIPT`: the
+main thread sleeps for 3 s.
 
 ## Covered gameplay / runtime paths
 
