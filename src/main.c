@@ -2377,8 +2377,9 @@ static void script_hold_poll(CPU *cpu)
     unsigned long held;
     script_view_read(&v, cpu->mem, MEM_SIZE);
     v.sampled = g_dashboard.sampled;
+    /* sim_step on the call stack: this poll is in the middle of a step. */
     for (int i = 0; v.state.paused && i < g_recomp_fn_depth && i < RECOMP_FN_STACK_MAX; i++)
-        if (g_recomp_fn_stack[i] && !strcmp(g_recomp_fn_stack[i], SIMEARTH_SYM_SIM_STEP_LIFTED_NAME))
+        if (g_recomp_fn_stack[i] && !strcmp(g_recomp_fn_stack[i], "fn_0D93F"))
             v.stepping = 1;
     if (v.front_window != front && trace_enabled())
         trace_log("[SCRIPT] window %d in front at %lu+%lu ms\n", v.front_window,
