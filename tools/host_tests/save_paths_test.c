@@ -17,7 +17,11 @@
 #include "recomp/host/save_paths.h"
 #include "recomp/host/save_txn.h"
 #include <errno.h>
+#include <time.h>
 #ifdef _WIN32
+#include <sys/utime.h>
+#define utimbuf _utimbuf
+#define utime _utime
 #include <windows.h>
 #include <direct.h>
 #include <process.h>
@@ -25,6 +29,7 @@
 #define rmdir _rmdir
 #else
 #include <sys/wait.h>
+#include <utime.h>
 #include <unistd.h>
 #endif
 
@@ -103,6 +108,18 @@ static Listing list(const char *dir)
     Listing l = { 0, 0, "" };
     (void)host_list_dir(dir, on_name, &l);
     return l;
+}
+
+/* Set the time of temporary files to two days ago. */
+static int age_temp(void *user, const char *name)
+{
+    char path[HOST_PATH_MAX];
+    struct utimbuf t;
+    if (!save_txn_is_temp_name(name)) return 0;
+    snprintf(path, sizeof path, "%s/%s", (const char *)user, name);
+    t.actime = t.modtime = time(NULL) - 2 * 24 * 60 * 60;
+    CHECK(utime(path, &t) == 0);
+    return 0;
 }
 
 static int remove_name(void *user, const char *name)
@@ -443,8 +460,8 @@ static void test_backups(const char *self)
     CHECK(!save_backup_make("saves/none.pla", "game", NULL, g_err, sizeof g_err));
     CHECK(list("kept").count == files);
 
-    /* A copy cut off by a crash never has a backup's name, and the next backup
-     * clears it away. */
+    /* A copy cut off by a crash never has a backup's name.  A backup made a day
+     * later clears it away. */
     set_env("SIMEARTH_SAVE_FAULT", "backup-kill");
 #ifdef _WIN32
     int rc = (int)_spawnl(_P_WAIT, self, "save_paths_test", "backup", NULL);
@@ -456,7 +473,10 @@ static void test_backups(const char *self)
 #endif
     set_env("SIMEARTH_SAVE_FAULT", NULL);
     CHECKF(rc == 9, "child ended with %d", rc);
-    CHECK(list("kept").count == files + 1 && list("kept").temps == 1);
+    Listing left = list("kept");
+    CHECK(left.count == files + 1 && left.temps == 1);
+    CHECK(save_txn_sweep_stale("kept") == 0);
+    (void)host_list_dir("kept", age_temp, "kept");
     CHECK(save_backup_make("saves/w.pla", "game", NULL, g_err, sizeof g_err));
     CHECK(list("kept").count == files + 1 && list("kept").temps == 0);
 

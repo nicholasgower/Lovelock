@@ -22,6 +22,7 @@
 #include "recomp/host/screenshot.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
+#include "recomp/host/host_path.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
@@ -5208,7 +5209,9 @@ int main(int argc, char **argv)
         size_t n = strlen(dir);
         while (n > 0 && dir[n - 1] != '/' && dir[n - 1] != '\\') n--;
         dir[n] = '\0';
-        (void)save_txn_sweep_stale(n ? dir : ".");
+        char dir_utf8[HOST_PATH_MAX];
+        if (host_path_from_native(n ? dir : ".", dir_utf8, sizeof dir_utf8))
+            (void)save_txn_sweep_stale(dir_utf8);
     }
     if (hs->safe_mode)
         fprintf(stderr, "safe mode: using neutral settings; press F9 in the game "
@@ -5387,6 +5390,13 @@ int main(int argc, char **argv)
                 (unsigned)(sizeof exe_path - 1));
         return 2;
     }
+    /* The runtime takes UTF-8; everything up to here is in the system code page. */
+    static char game_dir_utf8[HOST_PATH_MAX], exe_utf8[HOST_PATH_MAX];
+    if (!host_path_from_native(game_dir, game_dir_utf8, sizeof game_dir_utf8) ||
+        !host_path_from_native(exe_path, exe_utf8, sizeof exe_utf8)) {
+        fprintf(stderr, "cannot use the game directory '%s'\n", game_dir);
+        return 2;
+    }
     if (data_dir_set && host_chdir(data_dir) != 0) {
         fprintf(stderr, "cannot enter data directory '%s'\n", data_dir);
         return 2;
@@ -5436,9 +5446,9 @@ int main(int argc, char **argv)
         return 1;
     }
     ensure_work_dir();
-    sim_runtime_set_game_dir(game_dir);
+    sim_runtime_set_game_dir(game_dir_utf8);
     video_init();
-    if (sim_load_image(&cpu, exe_path) != 0) {
+    if (sim_load_image(&cpu, exe_utf8) != 0) {
         crash_report_handle_validation_failure("Failed to load SIMEARTH.EXE image");
         crash_report_shutdown();
         return 1;

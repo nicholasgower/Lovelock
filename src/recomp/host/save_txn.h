@@ -52,7 +52,8 @@ long save_txn_write(SaveTxn *t, const void *data, size_t n);
 /* Close and free.  Anything not published is discarded. */
 SaveTxnResult save_txn_end(SaveTxn *t);
 
-/* Remove temp files left in dir by processes that no longer exist. */
+/* Remove temp files over a day old, left in dir by processes that no longer
+ * exist. */
 int save_txn_sweep_stale(const char *dir);
 
 /* True for names made by save_txn_begin(). */

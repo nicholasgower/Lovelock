@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -184,7 +185,7 @@ class Suite:
         self.done("read_only")
 
     def failed_write(self) -> None:
-        """A full disk keeps the file; a crash leaves nothing after the next start."""
+        """A full disk keeps the file; a crash leaves nothing after a later start."""
         body = b"scale = 3\nvolume = 9\ncolour = red\n"
         r = self.run("failed_write", ["--safe-mode"], prefs=body,
                      script=RESET_ALL + SAVE + RESTART,
@@ -199,7 +200,10 @@ class Suite:
         (d / "prefs").mkdir(parents=True)
         gone = subprocess.Popen([sys.executable, "-c", ""])
         gone.wait()
-        (d / "prefs" / f"host.ini.{gone.pid}-1.lvtmp").write_bytes(b"scale")
+        left = d / "prefs" / f"host.ini.{gone.pid}-1.lvtmp"
+        left.write_bytes(b"scale")
+        two_days_ago = time.time() - 2 * 86400      # younger ones are kept
+        os.utime(left, (two_days_ago, two_days_ago))
         r = self.start(d, [], "prefs/host.ini")
         self.expect(r.rc == WATCHDOG, f"exit {r.rc}")
         self.expect([p.name for p in (d / "prefs").iterdir()] == ["host.ini"],

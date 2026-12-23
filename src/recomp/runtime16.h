@@ -156,7 +156,8 @@ void platform_file_dialog_begin(void);
 void platform_file_dialog_leave(void);
 void *platform_main_window_handle(void);
 
-/* image loading: load SIMEARTH.EXE image at linear 0 with relocations */
+/* image loading: load SIMEARTH.EXE image at linear 0 with relocations.
+ * Paths are UTF-8 (host/host_path.h). */
 int  sim_load_image(CPU *cpu, const char *path);
 int  sim_validate_resources(void);
 void sim_runtime_set_game_dir(const char *dir);
