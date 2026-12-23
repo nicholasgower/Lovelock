@@ -32,6 +32,7 @@
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
+#include "recomp/host/autosave.h"
 #include "recomp/host/save_service.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/host/save_ui.h"
@@ -2037,15 +2038,23 @@ static void ui_show_window(void);
 /* Returns 1 when it is time to end the game. */
 static int ui_leave_poll(void)
 {
+    static SaveUiLeave leaving;     /* decided; the last autosave may still run */
+    static int saved;
     SaveUiLeave how = g_leave_request;
     g_leave_request = (SaveUiLeave)0;
-    if (!how) {
+    if (how && !leaving) autosave_withdraw(host_ms());
+    if (leaving) {
+        how = leaving;
+    } else if (!how) {
         how = save_ui_leave_ready();
+        saved = how && save_ui_leave_saved();
     } else if (ui_asks_before_leaving() && !save_ui_may_leave(g_ui_cpu, how)) {
         ui_show_window();       /* a minimized window can be closed too */
         how = (SaveUiLeave)0;
     }
     if (!how) return 0;
+    leaving = how;
+    if (!autosave_leave(g_ui_cpu, saved, host_ms())) return 0;
     if (how == SAVE_UI_RESTART) g_restart_pending = 1;
     if (trace_enabled())
         trace_log("[HOST] leaving: %s\n", how == SAVE_UI_RESTART ? "restart" : "close");
@@ -2248,6 +2257,7 @@ static void ui_speed_poll(CPU *cpu)
     if (!guest_speed_turbo_on()) host_osd_drop_lasting();
     if (guest_command_busy()) guest_command_expire(host_ms());
     save_ui_poll(host_ms());
+    autosave_poll(cpu, host_ms());
     host_hub_poll(host_ms());
     if (host_osd_text()[0]) host_osd_poll(host_ms());
 }
@@ -7900,6 +7910,7 @@ int main(int argc, char **argv)
         ui_headless_client_init();
         ui_clipboard_init();
         ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
+        autosave_start(val);
         event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
     }

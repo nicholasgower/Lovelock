@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Autosaves (`docs/AUTOSAVE.md`, #30):** Lovelock can save your planet by itself:
+  every few minutes, after a number of years on the planet, and when you quit.  Turn
+  on **Autosave** on the Saves tab of the settings; it is off by default.  The newest
+  five for each planet name are kept in `work/autosaves`, apart from your own saves.
+  An autosave never interrupts you and waits while a menu or dialog is open.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.

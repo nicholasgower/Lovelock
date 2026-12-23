@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 233 (164 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog functions | 234 (165 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
 | Catalog data entries | 124 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 50 | `tools/playtest.py` |
+| Playtest scenarios | 51 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified

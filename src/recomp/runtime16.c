@@ -1163,6 +1163,7 @@ static const char *const g_hooked_fns[] = {
     /* save_service.c */
     "fn_03D4C", "fn_04CA4", "fn_094B3", "fn_1676C", "fn_1A80D", "fn_1A821",
     "fn_1AB70", "fn_25426", "fn_254DA", "fn_2568C", "fn_2578A", "fn_26666",
+    "fn_0C629",
     "fn_037C3", "fn_1C0D3", SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME,
     SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME,
 };

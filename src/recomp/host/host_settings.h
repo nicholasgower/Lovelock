@@ -36,6 +36,11 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_AUDIO_DEVICE,
     HOST_UI_SET_AUDIO_LATENCY,
     HOST_UI_SET_SAVE_BACKUPS,
+    HOST_UI_SET_AUTOSAVE,
+    HOST_UI_SET_AUTOSAVE_MINUTES,
+    HOST_UI_SET_AUTOSAVE_YEARS,
+    HOST_UI_SET_AUTOSAVE_QUIT,
+    HOST_UI_SET_AUTOSAVE_SLOTS,
     HOST_UI_SET_SAVE_DIR,
     HOST_UI_SET_SOUND,
     HOST_UI_SET_GAIN_SPEAKER,
@@ -164,7 +169,7 @@ struct HostSetting {
     int (*apply)(const HostSettingValue *v, char *err, size_t errsz);
 };
 
-/* Callbacks named in the table.  src/main.c defines them; game-free tests
+/* Callbacks named in the table.  src/main.c defines them, except autosave.c its own; game-free tests
  * define them all through tools/host_tests/settings_stubs.h. */
 #define HOST_SETTING_APPLY_LIST(X) \
     X(host_apply_scale) \
@@ -194,6 +199,11 @@ struct HostSetting {
     X(host_apply_pause_while_open) \
     X(host_apply_event_log) \
     X(host_apply_event_toast) \
+    X(host_apply_autosave) \
+    X(host_apply_autosave_minutes) \
+    X(host_apply_autosave_years) \
+    X(host_apply_autosave_quit) \
+    X(host_apply_autosave_slots) \
     X(host_apply_window_state)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \

@@ -23,7 +23,7 @@ That avoids almost every conflict.
 
 Backups of replaced saves go to `work/backups` in Lovelock's data folder, not
 beside your planets, so they are not uploaded.  `SIMEARTH_BACKUP_DIR` moves them.
-Quick saves, settings, logs and screenshots also stay in the data folder.  If you put
+Quick saves, autosaves, settings, logs and screenshots also stay in the data folder.  If you put
 the whole data folder into a synced folder, all of these are synced too.
 
 **The Save folder setting still moves more than planets.**  For now, choosing a Save

@@ -45,6 +45,7 @@ static struct {
     int focus, hover, choice;
     Leaving leaving;
     SaveUiLeave leave_how;
+    int leave_saved;
     const CPU *cpu;             /* while leaving */
     int save_first;             /* want_op came before the window was closed */
     SaveUiAskName ask_name;
@@ -430,6 +431,7 @@ int save_ui_may_leave(const CPU *cpu, SaveUiLeave how)
         drop(SAVE_OP_LOAD, g.label);
     g.cpu = cpu;
     g.leave_how = how;
+    g.leave_saved = 0;
     g.leaving = LEAVE_ASK;
     return 0;
 }
@@ -449,6 +451,8 @@ SaveUiLeave save_ui_leave_ready(void)
     g.leaving = STAY;
     return g.leave_how;
 }
+
+int save_ui_leave_saved(void) { return g.leave_saved; }
 
 /* Save to the planet's own file, or ask for one.  A file that somebody else has
  * changed may be a newer planet from another computer, so ask then too. */
@@ -555,6 +559,7 @@ void save_ui_poll(unsigned long now)
         return;
     }
     report(&o, now);
+    if (g.leaving && g.op == SAVE_OP_SAVE && o.result == SAVE_OK) g.leave_saved = 1;
     if (g.leaving == LEAVE_SAVING)
         g.leaving = o.result == SAVE_OK ? LEAVE_READY : STAY;
     else if (g.op == SAVE_OP_SAVE && o.result != SAVE_OK)
