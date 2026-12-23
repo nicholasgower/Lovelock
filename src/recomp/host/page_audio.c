@@ -230,7 +230,7 @@ static void build_now(char *out, size_t outsz)
                  host_text("audio_output.off", "This run plays no sound.") :
                  host_text("audio_output.none",
                            "No sound device is open.  Lovelock keeps looking for "
-                           "the chosen one."));
+                           "one."));
         return;
     }
     char ms[64];

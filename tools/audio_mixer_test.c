@@ -948,6 +948,9 @@ static void SDLCALL capture_cb(void *user, Uint8 *stream, int len)
     capture(stream, (unsigned)len);
 }
 
+static volatile int g_no_device;        /* opening takes a while and fails */
+static SDL_threadID g_main_thread;
+
 #undef SDL_OpenAudioDevice
 static SDL_AudioDeviceID test_sdl_open(const char *dev, int cap,
                                        const SDL_AudioSpec *want,
@@ -958,6 +961,10 @@ static SDL_AudioDeviceID test_sdl_open(const char *dev, int cap,
     if (!drv || strcmp(drv, "dummy") != 0) {
         printf("FAIL refusing to open audio driver %s\n", drv ? drv : "(none)");
         exit(1);
+    }
+    if (g_no_device) {
+        if (SDL_ThreadID() != g_main_thread) SDL_Delay(400);
+        return 0;
     }
     g_channels = want->channels;
     g_real_cb = want->callback;
@@ -1145,6 +1152,29 @@ int main(void)
     for (int i = 0; i < 10; i++) nap();
     CHECK(g_cap_frames == f);
 #ifdef MIXER_TEST_SDL
+    /* Nothing to play on at the start: it keeps looking, without waiting. */
+    g_main_thread = SDL_ThreadID();
+    g_no_device = 1;
+    audio_output_set_device("");
+    audio_init();
+    CHECK(!g_audio_ready);
+    unsigned slowest = 0, attempts = 0;
+    for (int i = 0; i < 500; i++) {
+        unsigned t0 = be_ms();
+        int was = g_out.opening;
+        audio_output_service();
+        attempts += g_out.opening && !was;
+        if (be_ms() - t0 > slowest) slowest = be_ms() - t0;
+        nap();
+    }
+    CHECKF(attempts >= 1 && slowest < 100, "%u attempts, %u ms", attempts, slowest);
+    g_no_device = 0;
+    g_cap_frames = 0;
+    for (int i = 0; i < 2400 && !g_audio_ready; i++) { nap(); audio_output_service(); }
+    CHECK(g_audio_ready);
+    f = advance(4096);
+    CHECK(g_cap_frames >= f + 4096);
+    audio_shutdown();
     return ht_finish("mixer_sdl_dummy");
 #else
     return ht_finish("mixer_winmm_fake");

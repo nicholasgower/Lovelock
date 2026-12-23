@@ -27,6 +27,8 @@ static struct {
     int broken[DEVS];           /* does not open */
     int one_at_a_time;          /* opening fails while something plays */
     int cannot_list, slow_stop;
+    int slow_open;              /* an attempt goes on for this many checks */
+    int try_dev, busy;
     int running;                /* device + 1, or 0 */
     int lost;
     unsigned frames;
@@ -43,6 +45,7 @@ static unsigned aud_now_us(void) { return g_us; }
 static int be_list(AudioDevice *out, int max)
 {
     int n = 0;
+    CHECKF(!t.busy, "used during an attempt");
     t.listed++;
     if (t.cannot_list) return -1;
     for (int d = DEV_A; d < DEVS && n < max; d++) {
@@ -58,6 +61,7 @@ static int be_list(AudioDevice *out, int max)
 static int be_open(const char *id, const BeSize *size, BeStream *s)
 {
     int dev = DEV_DEFAULT;
+    CHECKF(!t.busy, "used during an attempt");
     for (int d = DEV_A; id && d < DEVS; d++) {
         if (!strcmp(g_ids[d], id)) { dev = d; break; }
     }
@@ -72,6 +76,31 @@ static int be_open(const char *id, const BeSize *size, BeStream *s)
 }
 
 static void be_discard(BeStream *s) { (void)s; t.leaked--; }
+
+static int g_try_ok;
+static BeStream g_try_stream;
+
+static int be_try(const char *id, const BeSize *size, BeStream *s)
+{
+    CHECKF(!t.running, "only while nothing is open");
+    int ok = be_open(id, size, s);
+    if (!t.slow_open) return ok;
+    t.busy = t.slow_open;
+    g_try_ok = ok;
+    g_try_stream = *s;
+    return -1;
+}
+
+static int be_try_end(BeStream *s, int wait)
+{
+    CHECK(t.busy > 0);
+    if (wait) t.busy = 1;
+    if (--t.busy) return -1;
+    *s = g_try_stream;
+    return g_try_ok;
+}
+
+static int be_can_list(void) { return 1; }
 
 static void be_start(const BeStream *s)
 {
@@ -174,9 +203,46 @@ static void test_no_device(void)
     CHECK(playing() < 0 && t.opened == 1 && !status().open);
     CHECK(!strcmp(status().backend, "silent") && !audio_play_test_tone());
     wait_ms(60000);
-    CHECK(t.opened == 1);       /* as before: silent for good, unless asked */
+    CHECKF(t.opened >= 8 && t.opened <= 10, "%d attempts in 60 s", t.opened);
+    CHECK(!t.listed);
+    t.broken[DEV_DEFAULT] = 0;  /* plugged in at last */
+    unsigned changes = audio_output_changes();
+    wait_ms(11000);
+    CHECK(playing() == DEV_DEFAULT && audio_output_changes() != changes);
     audio_output_set_device(C_ID);
     CHECK(playing() == DEV_C && !status().fallback);
+
+    /* Attempts that take a while: the game goes on, and so does the pump. */
+    for (int change = 0; change < 3; change++) {
+        reset();
+        t.broken[DEV_DEFAULT] = 1;
+        audio_init();
+        t.slow_open = 200;
+        t.broken[DEV_DEFAULT] = 0;
+        wait_ms(1500);
+        CHECK(t.busy && playing() < 0 && !status().open);
+        audio_sound_port_out8(0xC0, 0x90);
+        wait_ms(20);
+        CHECK(g_ev_head == g_ev_tail);
+        AudioDevice d[4];
+        CHECK(audio_output_devices(d, 4) >= 0);
+        changes = audio_output_changes();
+        if (change == 1) audio_output_set_device(C_ID);
+        if (change == 2) audio_output_set_latency(AUDIO_LATENCY_HIGH);
+        CHECK(t.busy && playing() < 0);
+        wait_ms(3000);
+        CHECK(playing() == (change == 1 ? DEV_C : DEV_DEFAULT) && t.leaked == 1);
+        CHECK(t.frames == (change == 2 ? 1024u : 512u) && audio_output_changes() != changes);
+        CHECK(audio_output_devices(d, 4) == 3);
+    }
+    /* Closed in the middle of one: reset() checks that nothing is left open. */
+    reset();
+    t.broken[DEV_DEFAULT] = 1;
+    audio_init();
+    t.slow_open = 200;
+    t.broken[DEV_DEFAULT] = 0;
+    wait_ms(1500);
+    CHECK(t.busy && t.leaked == 1);
 
     /* Headless runs never touch a device. */
     reset();

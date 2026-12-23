@@ -1825,6 +1825,12 @@ static int  be_list(AudioDevice *out, int max);
 /* id NULL = system default.  Returns 1 if open. */
 static int  be_open(const char *id, const BeSize *size, BeStream *s);
 static void be_discard(BeStream *s);        /* close one that never started */
+/* be_open() for repeated attempts while nothing is open.  Must not hold up the
+ * game: returns -1 if it goes on by itself.  Then use no other be_*() except
+ * be_ms() until be_try_end() has returned 0 or 1; wait = at exit. */
+static int  be_try(const char *id, const BeSize *size, BeStream *s);
+static int  be_try_end(BeStream *s, int wait);
+static int  be_can_list(void);              /* without starting a driver first */
 static void be_start(const BeStream *s);
 /* Close the running stream.  Returns 0 if its thread did not end in time; call
  * again later.  force closes it anyway, for exit. */
@@ -1988,6 +1994,14 @@ static void be_discard(BeStream *s)
     waveOutClose(s->wo);
 }
 
+static int be_try(const char *id, const BeSize *size, BeStream *s)
+{
+    return waveOutGetNumDevs() ? be_open(id, size, s) : 0;
+}
+
+static int be_try_end(BeStream *s, int wait) { (void)s; (void)wait; return 0; }
+static int be_can_list(void) { return 1; }
+
 static void be_start(const BeStream *s)
 {
     g_wo = s->wo;
@@ -2082,7 +2096,7 @@ static int be_list(AudioDevice *out, int max)
     return n;
 }
 
-static int be_open(const char *id, const BeSize *size, BeStream *s)
+static int sdl_open(const char *id, const BeSize *size, BeStream *s)
 {
     SDL_AudioSpec want, have;
     SDL_zero(want);
@@ -2092,17 +2106,10 @@ static int be_open(const char *id, const BeSize *size, BeStream *s)
     want.channels = 2;
     want.samples = (Uint16)size->frames;
     want.callback = audio_sdl_callback;
-    for (;;) {
-        if (g_sdl_audio_on || SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
-            g_sdl_audio_on = 1;
-            s->dev = SDL_OpenAudioDevice(id, 0, &want, &have, 0);
-            if (s->dev != 0) break;
-            if (id || g_dev) return 0;      /* the default may still work */
-            SDL_QuitSubSystem(SDL_INIT_AUDIO);
-            g_sdl_audio_on = 0;
-        }
-        if (!sdl_drop_driver("SDL_AUDIODRIVER")) return 0;
-    }
+    if (!g_sdl_audio_on && SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return 0;
+    g_sdl_audio_on = 1;
+    s->dev = SDL_OpenAudioDevice(id, 0, &want, &have, 0);
+    if (s->dev == 0) return 0;
     const char *drv = SDL_GetCurrentAudioDriver();
     snprintf(g_sdl_audio_driver, sizeof g_sdl_audio_driver, "%s",
              drv && *drv ? drv : "unknown");
@@ -2111,10 +2118,65 @@ static int be_open(const char *id, const BeSize *size, BeStream *s)
     return 1;
 }
 
+static int be_open(const char *id, const BeSize *size, BeStream *s)
+{
+    while (!sdl_open(id, size, s)) {
+        if (id || g_dev) return 0;          /* the default may still work */
+        if (g_sdl_audio_on) SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        g_sdl_audio_on = 0;
+        if (!sdl_drop_driver("SDL_AUDIODRIVER")) return 0;
+    }
+    return 1;
+}
+
 static void be_discard(BeStream *s)
 {
     SDL_CloseAudioDevice(s->dev);
 }
+
+/* Starting a driver can mean waiting for a sound server, so a thread does it. */
+static struct {
+    SDL_Thread *thread;
+    SDL_atomic_t done;
+    char id[AUDIO_DEVICE_ID_MAX];
+    int named, ok;
+    BeSize size;
+    BeStream stream;
+} g_try;
+
+static int SDLCALL try_thread(void *unused)
+{
+    (void)unused;
+    if (!g_try.named && g_sdl_audio_on) {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);      /* another driver may work now */
+        g_sdl_audio_on = 0;
+    }
+    g_try.ok = sdl_open(g_try.named ? g_try.id : NULL, &g_try.size, &g_try.stream);
+    SDL_AtomicSet(&g_try.done, 1);
+    return 0;
+}
+
+static int be_try(const char *id, const BeSize *size, BeStream *s)
+{
+    g_try.named = id != NULL;
+    snprintf(g_try.id, sizeof g_try.id, "%s", id ? id : "");
+    g_try.size = *size;
+    SDL_AtomicSet(&g_try.done, 0);
+    g_try.thread = SDL_CreateThread(try_thread, "audio open", NULL);
+    (void)s;
+    return g_try.thread ? -1 : 0;
+}
+
+static int be_try_end(BeStream *s, int wait)
+{
+    for (int i = 0; wait && i < 100 && !SDL_AtomicGet(&g_try.done); i++) SDL_Delay(10);
+    if (!SDL_AtomicGet(&g_try.done)) return -1;
+    SDL_WaitThread(g_try.thread, NULL);
+    *s = g_try.stream;
+    return g_try.ok;
+}
+
+static int be_can_list(void) { return g_sdl_audio_on; }
 
 static void be_start(const BeStream *s)
 {
@@ -2166,7 +2228,9 @@ static struct {
     int started;                /* audio_init() ran and may use a device */
     int playing;                /* PLAY_*; only while g_audio_ready */
     int stopping;               /* an old stream has not ended yet */
-    int retry;                  /* keep trying to get some sound */
+    int opening;                /* be_try() goes on: 1 = default, 2 = chosen */
+    int redo;                   /* the settings changed meanwhile */
+    int asked;                  /* the list was asked for meanwhile */
     int missing;                /* that the device is missing was reported */
     int size;                   /* latency of the running stream */
     unsigned opened, checked, scanned, pumped;
@@ -2235,6 +2299,8 @@ static void out_unhold(int chosen)
     g_out.hold[chosen].delay = 0;
 }
 
+static int out_adopt(BeStream s, int chosen);
+
 static int out_open(int chosen)
 {
     BeStream s;
@@ -2244,6 +2310,12 @@ static int out_open(int chosen)
         out_hold(chosen, OUT_OPEN_MAX);
         return 0;
     }
+    return out_adopt(s, chosen);
+}
+
+/* Play a new stream instead of the old one. */
+static int out_adopt(BeStream s, int chosen)
+{
     if (g_audio_ready) {
         g_audio_ready = 0;
         if (!be_stop(0)) {      /* two streams must never render together */
@@ -2258,7 +2330,6 @@ static int out_open(int chosen)
     g_out.size = g_out.latency;
     g_out.opened = g_out.scanned = be_ms();
     g_out.hold[chosen].wait = 0;
-    g_out.retry = 1;
     g_out.changes++;
     g_audio_ready = 1;
     g_audio_backend_ok = 1;
@@ -2269,6 +2340,21 @@ static int out_open(int chosen)
 static int out_on_chosen(void)
 {
     return g_audio_ready && g_out.playing == PLAY_CHOSEN;
+}
+
+/* Once more, after it failed or was lost. */
+static void out_retry(int chosen)
+{
+    BeStream s;
+    if (g_audio_ready || !g_out.hold[chosen].delay) {
+        (void)out_open(chosen);
+        return;
+    }
+    memset(&s, 0, sizeof s);
+    int r = be_try(chosen ? g_out.found : NULL, &g_be_size[g_out.latency], &s);
+    if (r < 0) g_out.opening = 1 + chosen;
+    else if (r) (void)out_adopt(s, chosen);
+    else out_hold(chosen, OUT_OPEN_MAX);
 }
 
 static void out_close(void)
@@ -2318,7 +2404,8 @@ static void out_reopen(void)
     g_out.missing = 0;
     out_unhold(0);
     out_unhold(1);
-    if (g_out.stopping) return;             /* the service continues */
+    if (g_out.opening) g_out.redo = 1;
+    if (g_out.opening || g_out.stopping) return;    /* the service continues */
     int gone, present = g_out.device[0] ? out_present(&gone) : 0;
     /* Some drivers play one stream at a time, so if opening the new one fails,
      * try again with the old one closed. */
@@ -2359,6 +2446,23 @@ void audio_output_service(void)
     if (!g_audio_ready && !g_out.stopping) out_pump();
     unsigned now = be_ms();
     if (now - g_out.checked < OUT_CHECK_MS) return;
+    if (g_out.opening) {
+        BeStream s;
+        int chosen = g_out.opening == 2, r = be_try_end(&s, 0);
+        if (r < 0) return;
+        g_out.opening = 0;
+        if (g_out.asked) g_out.changes++;
+        g_out.asked = 0;
+        if (g_out.redo) {
+            g_out.redo = 0;
+            if (r) be_discard(&s);
+            out_reopen();
+        } else if (r) {
+            (void)out_adopt(s, chosen);
+        } else {
+            out_hold(chosen, OUT_OPEN_MAX);
+        }
+    }
     g_out.checked = now;
     if (g_out.stopping) {
         if (!be_stop(0)) return;
@@ -2383,7 +2487,8 @@ void audio_output_service(void)
         fprintf(stderr, "note: sound device '%s' is back\n",
                 audio_output_text_name(g_out.device));
     }
-    if (g_out.device[0] && (!g_audio_ready || now - g_out.scanned >= OUT_SCAN_MS)) {
+    if (g_out.device[0] && be_can_list() &&
+        (!g_audio_ready || now - g_out.scanned >= OUT_SCAN_MS)) {
         int gone, present = out_present(&gone);
         if (gone) {
             trace_log("[AUDIO] output unplugged\n");
@@ -2391,20 +2496,28 @@ void audio_output_service(void)
             if (g_out.stopping) return;
         }
         if (!out_on_chosen() && present && !out_held(1)) {
-            (void)out_open(1);
+            out_retry(1);
         }
-        if (g_out.stopping) return;
-        if (!g_audio_ready && g_out.retry && !out_held(0)) (void)out_open(0);
-        if (!g_out.stopping && !out_on_chosen())
+        if (g_out.stopping || g_out.opening) return;
+        if (!g_audio_ready && !out_held(0)) out_retry(0);
+        if (!g_out.stopping && !g_out.opening && !out_on_chosen())
             out_report_missing(present);
-    } else if (!g_audio_ready && g_out.retry && !out_held(0)) {
-        (void)out_open(0);
+    } else if (!g_audio_ready && !out_held(0)) {
+        out_retry(0);
     }
 }
 
 int audio_output_devices(AudioDevice *out, int max)
 {
+    static AudioDevice last[AUDIO_DEVICES_MAX];
+    static int last_n;
     if (!g_out.started) return -1;
+    if (g_out.opening) {
+        g_out.asked = 1;                    /* changes goes up when it is over */
+        int n = last_n < max ? last_n : max;
+        if (n > 0) memcpy(out, last, (size_t)n * sizeof *out);
+        return n;
+    }
     int n = be_list(out, max);
     /* Equal names get a number.  The id is not changed. */
     for (int i = 1; i < n; i++) {
@@ -2422,6 +2535,8 @@ int audio_output_devices(AudioDevice *out, int max)
                 memcpy(out[i].name + len, tail, (size_t)t + 1);
         }
     }
+    last_n = n < AUDIO_DEVICES_MAX ? n : AUDIO_DEVICES_MAX;
+    if (last_n > 0) memcpy(last, out, (size_t)last_n * sizeof *out);
     return n;
 }
 
@@ -2433,7 +2548,6 @@ void audio_init(void)
     if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
     g_out.started = 1;
     g_out.pumped = g_out.checked = be_ms();
-    g_out.retry = g_out.device[0] != 0;     /* no default device: stay silent */
     out_reopen();
     if (!g_audio_ready) {
 #ifdef AUDIO_BACKEND_SDL
@@ -2448,7 +2562,13 @@ void audio_shutdown(void)
 {
     if (!g_out.started) return;
     g_out.started = 0;
-    g_out.stopping = 0;
+    if (g_out.opening) {
+        BeStream s;
+        int r = be_try_end(&s, 1);
+        if (r < 0) return;                  /* it hangs: leave it alone */
+        if (r) be_discard(&s);
+    }
+    g_out.opening = g_out.redo = g_out.stopping = 0;
     g_audio_ready = 0;
     (void)be_stop(1);
 }

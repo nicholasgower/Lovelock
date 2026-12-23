@@ -847,13 +847,15 @@ gets what was done up to its place in it.
   Windows cuts names after 31 characters.
 - **Missing device:** the choice is kept, a warning is logged, and the system default
   plays.  While a device is chosen, Lovelock looks every 2 s whether it is there.
-  One that cannot be opened, or fails right away, is tried again every 10 s.
-- **Lost stream:** four failed blocks in a row on Windows, 2 s without progress, or
-  SDL reporting the device as stopped.  This also covers the system default.
-- **No stream:** after a loss, `audio_output_service()` renders and discards the sound
-  on the main thread, so registers stay current and no events are lost.  If the
-  default cannot be opened at the start, Lovelock stays silent until you choose a
-  device or latency, as before.
+  One that cannot be opened is tried again after 1 s, then after twice as long each
+  time, up to 10 s.  One that opens and then fails is tried ever more rarely, up to
+  every 60 s, because each attempt interrupts the default.
+- **Lost stream:** four failed blocks in a row on Windows, 2 s without progress there (time
+  asleep does not count), or SDL reporting the device as stopped.  This also covers the system default.
+- **No stream:** `audio_output_service()` renders and discards the sound on the main
+  thread, so registers stay current and no events are lost.  It also keeps looking for
+  a device, up to every 10 s, even if there was none at the start.  With SDL these
+  attempts run on a thread of their own, because a driver may wait for a sound server.
 - **Headless runs** open and list no device, unless `SIMEARTH_AUDIO` is set.
 
 Only one reader may render at a time: the running stream, or the service while there
@@ -879,5 +881,6 @@ SDL variant switches on the `dummy` driver.  `page_audio_test.c` covers the page
    sound follows as it did before.
 5. Try each latency during music: `low` is clean on an idle PC, `very-high` is clean
    on a busy one.
-6. Start with the chosen device unplugged, then plug it in.
+6. Start with the chosen device unplugged, then plug it in.  The same with System
+   default and no device at all.
 7. Let the PC sleep and wake up: the sound returns.
