@@ -111,6 +111,21 @@ static const HostReferenceEntry g_entries[] = {
       "continues from the moment it was saved.",
       "load open pla file continue resume", NULL,
       "docs/QOL.md, Native file dialogs; docs/PLAYTEST.md, load scenario" },
+    { "quick_saves", HOST_REF_SAVES, "Quick-save and quick-load",
+      "Save the planet to one of three slots, or load it again, without a file "
+      "window.  A message says when it is done, or why it did not work.\n\n"
+      "A quick-save replaces what was in the slot, after making a backup if "
+      "Save backups is on.  If the planet has changed since the last save or "
+      "load, Lovelock asks before a quick-load replaces it.\n\n"
+      "While one of the game's menus or windows waits for an answer, close it "
+      "first.\n\n"
+      "The slots are ordinary planet files in the folder work/quick, so Load "
+      "Planet can open them too.  After a quick-load, Save Planet asks for a "
+      "name.",
+      "quicksave quickload slot fast save load hotkey",
+      "quick_save_1 quick_save_2 quick_save_3 "
+      "quick_load_1 quick_load_2 quick_load_3",
+      "docs/SAVE_SERVICE.md; docs/QOL.md; save_ui.c" },
     { "backups", HOST_REF_SAVES, "Save backups",
       "When a save replaces a planet file, Lovelock first copies the old one to "
       "the backups folder inside its work folder.  To go back, load the copy.  If "
