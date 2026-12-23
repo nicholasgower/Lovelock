@@ -21,9 +21,9 @@ static char g_err[256];
 static void press(void *u) { (void)u; }
 
 static const HostActionDef g_defs[] = {
-    { "overlay", "Open or close settings", "F9", press, NULL, NULL },
-    { "fullscreen", "Toggle fullscreen", "F11, Alt+Enter", press, NULL, NULL },
-    { "screenshot", "Save a screenshot", "F12", press, NULL, NULL },
+    { "overlay", "Open or close settings", "F9", press, NULL, NULL, 0 },
+    { "fullscreen", "Toggle fullscreen", "F11, Alt+Enter", press, NULL, NULL, 0 },
+    { "screenshot", "Save a screenshot", "F12", press, NULL, NULL, 0 },
 };
 enum { FULL = 1, SHOT = 2 };
 

@@ -40,6 +40,9 @@
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
 #include "recomp/file_dialog.h"
+#include "recomp/host/guest_command.h"
+#include "recomp/host/guest_speed.h"
+#include "recomp/host/guest_state.h"
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/pla_file.h"
 #include "recomp/host/save_txn.h"
@@ -2075,6 +2078,251 @@ static void wheel_service_int16(void)
     g_cpu.ax = 0x0200; /* INT 16h get shift state: no keyboard ring effect */
     call_int(0x16);
     g_cpu.ax = (uint16_t)((saved_ax & 0xFF00u) | (g_cpu.ax & 0x00FFu));
+}
+
+/* ---- host commands and calls at the main loop (host/guest_command.h) ---- */
+#define HC_DGROUP 0x5169u
+#define HC_FILE_SEG 0x3000u
+
+static int g_hc_calls, g_hc_ok;
+
+static int hc_call(void *user, CPU *cpu)
+{
+    g_hc_calls++;
+    g_hc_ok = cpu == &g_cpu && cpu->ds == HC_DGROUP && !(cpu->flags & FLAG_DF) &&
+              cpu->sp == 0x1000 && mem_read16(cpu, HC_DGROUP, 0x10D4) == 1 &&
+              !guest_ui_idle(cpu->mem, MEM_SIZE);
+    /* The event loop as a dialog would run it: no other item may start. */
+    GuestCmdTicket inner = guest_command_submit_call(hc_call, user, 0, 0);
+    recomp_enter("fn_04CA4");
+    guest_command_cancel(inner);
+    cpu->ax = 1; cpu->ds = 0x1234; cpu->sp = 0x0F00; cpu->bp = 7;
+    return *(int *)user;
+}
+
+/* Enter a guest function as generated code does, which reaches a hook only if the
+ * function is in g_hooked_fns.  The first calls after a start all do. */
+static void hc_enter_site(const char *fn)
+{
+    unsigned char site = 0;
+    for (int i = 0; i < 140; i++) {
+        unsigned char plain = 0;
+        recomp_enter_site("fn_00000", &plain);
+    }
+    recomp_enter_site(fn, &site);
+}
+
+/* Enter fn_04CA4 the way segment seg calls it. */
+static void hc_enter(uint16_t seg)
+{
+    mem_write16(&g_cpu, g_cpu.ss, g_cpu.sp, 0xFFFF);
+    mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), seg);
+    hc_enter_site("fn_04CA4");
+}
+
+static void test_host_commands(void)
+{
+    static int ok = 0;
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);
+    clear_keys();
+    reset_dispatch();
+    guest_command_reset();
+    g_cpu.es = 0;
+    g_cpu.ax = 0x000C;
+    call_int(0x33);
+    g_cpu.ax = 0xAAAA; g_cpu.bp = 0x3333; g_cpu.ds = HC_DGROUP;
+    g_cpu.ss = 0x8000; g_cpu.sp = 0x1000; g_cpu.flags = 0x0602;     /* DF set */
+    mem_write16(&g_cpu, HC_DGROUP, 0xC472, HC_FILE_SEG);
+    mem_write16(&g_cpu, HC_DGROUP, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET, 0xFFFF);
+    CHECK(guest_ui_idle(g_cpu.mem, MEM_SIZE));
+    CHECK(!guest_ui_idle(NULL, MEM_SIZE) && !guest_ui_idle(g_cpu.mem, 0x1000));
+
+    g_hc_calls = 0;
+    guest_command_submit_call(hc_call, &ok, 0, 0);
+    /* Each of these holds it back. */
+    hc_enter(0x048D);                       /* inside a simulation step */
+    g_cpu.ds = 0x2000;
+    hc_enter(0x0D85);
+    g_cpu.ds = HC_DGROUP;
+    static const struct { uint16_t seg, off, busy, idle; } block[] = {
+        { HC_DGROUP, 0x10D4, 1, 0 },
+        { HC_DGROUP, SIMEARTH_SYM_UI_EVENT_QUEUE_COUNT_OFFSET, 1, 0 },
+        { HC_DGROUP, 0xA424, 1, 0 },
+        { HC_DGROUP, SIMEARTH_SYM_UI_OPEN_MENU_INDEX_OFFSET, 0, 0xFFFF },
+        { HC_FILE_SEG, 0x1396, 2, 0 },
+    };
+    for (size_t i = 0; i < sizeof block / sizeof block[0]; i++) {
+        mem_write16(&g_cpu, block[i].seg, block[i].off, block[i].busy);
+        CHECK(!guest_ui_idle(g_cpu.mem, MEM_SIZE));
+        hc_enter(0x0D85);
+        mem_write16(&g_cpu, block[i].seg, block[i].off, block[i].idle);
+    }
+    CHECK(g_hc_calls == 0);
+
+    hc_enter(0x0D85);
+    CHECK(g_hc_calls == 1 && g_hc_ok && !guest_command_busy());
+    CHECK(guest_ui_idle(g_cpu.mem, MEM_SIZE));
+    CHECK(g_cpu.ax == 0xAAAA && g_cpu.bp == 0x3333 && g_cpu.ds == HC_DGROUP &&
+          g_cpu.sp == 0x1000 && g_cpu.flags == 0x0602);
+
+    /* Work for a planet is dropped once File -> Load or New Planet replaces it,
+     * but not when other code calls the same functions. */
+    static const struct { const char *fn; uint16_t from, planet; int drops; }
+        entry[] = {
+        { "fn_037C3", SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT, 0, 1 },
+        { "fn_037C3", SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT, 1, 0 },
+        { "fn_037C3", 0x0357, 0, 0 },
+        { "fn_1C0D3", SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT, 1, 1 },
+        { "fn_1C0D3", 0x0862, 1, 0 },
+    };
+    for (size_t i = 0; i < sizeof entry / sizeof entry[0]; i++) {
+        uint16_t seg = SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_SEGMENT;
+        uint16_t off = SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET;
+        GuestCmdReason why;
+        GuestCmdTicket t = guest_command_submit_call(hc_call, &ok,
+                                                     GUEST_CMD_NEEDS_PLANET, 0);
+        mem_write16(&g_cpu, seg, off, entry[i].planet);
+        mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), entry[i].from);
+        hc_enter_site(entry[i].fn);
+        mem_write16(&g_cpu, seg, off, 1);
+        hc_enter(0x0D85);
+        CHECK(guest_command_state(t, &why) ==
+              (entry[i].drops ? GUEST_CMD_REJECTED : GUEST_CMD_FINISHED));
+        CHECK(!entry[i].drops || why == GUEST_CMD_OTHER_PLANET);
+        mem_write16(&g_cpu, seg, off, 0);
+        guest_command_reset();
+        guest_speed_reset();
+    }
+
+    /* A menu command goes through ui_event_post(0xFD00 | n, 0, 0, 0, 0). */
+    reset_dispatch();
+    GuestCmdTicket menu = guest_command_submit(0x10, 0, 0);
+    hc_enter(0x0D85);
+    CHECK(g_disp_count == 1 && g_disp_seg == SIMEARTH_SYM_UI_EVENT_POST_SEGMENT &&
+          g_disp_off == SIMEARTH_SYM_UI_EVENT_POST_OFFSET);
+    CHECK(mem_read16(&g_cpu, 0x8000, (uint16_t)(g_disp_sp + 4)) == 0xFD10u);
+    CHECK(!(g_disp_flags & FLAG_DF) && g_cpu.sp == 0x1000 && g_cpu.flags == 0x0602);
+    /* Its handler takes a far pointer to the event, with the number at +0Ch. */
+    CHECK(guest_command_state(menu, NULL) == GUEST_CMD_POSTED);
+    mem_write16(&g_cpu, 0x8000, 0x1004, 0x3000);
+    mem_write16(&g_cpu, 0x8000, 0x1006, HC_DGROUP);
+    mem_write8(&g_cpu, HC_DGROUP, 0x300C, 0x10);
+    hc_enter_site("fn_0BBB5");
+    CHECK(guest_command_state(menu, NULL) == GUEST_CMD_DELIVERED);
+    guest_command_reset();
+}
+
+/* ---- added Speed menu rows and step pacing (docs/MENU_SPEED.md) --------- */
+#define SP_ROOT_SEG 0x3100u
+#define SP_ITEMS_SEG 0x3110u
+
+/* A Speed menu of seven items, and menu_key_table entries around the digits. */
+static void speed_menu_setup(void)
+{
+    static const uint16_t keys[][2] = {
+        { 0x0842, 0xFE06 }, { '0', 0xFD53 }, { '1', 0xFD52 }, { '2', 0xFD51 },
+        { '3', 0xFD50 }, { 0x000E, 0xFD00 }, { 0x0015, 0xFD41 }, { 0, 0 }
+    };
+    CHECK(init_image("selftest.rom") == 0);
+    reset_dispatch();
+    g_cpu.ds = HC_DGROUP; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000;
+    mem_write16(&g_cpu, HC_DGROUP, 0xA394, 0);
+    mem_write16(&g_cpu, HC_DGROUP, 0xA396, SP_ROOT_SEG);
+    mem_write16(&g_cpu, SP_ROOT_SEG, 0x18, 0);
+    mem_write16(&g_cpu, SP_ROOT_SEG, 0x1A, SP_ITEMS_SEG);
+    for (uint16_t i = 0; i < 7; i++) {
+        mem_write16(&g_cpu, SP_ITEMS_SEG, (uint16_t)(i * 4), (uint16_t)(0x40 + i * 4));
+        mem_write16(&g_cpu, SP_ITEMS_SEG, (uint16_t)(i * 4 + 2), SP_ITEMS_SEG);
+    }
+    for (uint16_t i = 0; i < 8; i++)
+        for (uint16_t w = 0; w < 2; w++)
+            mem_write16(&g_cpu, HC_DGROUP, (uint16_t)(
+                SIMEARTH_SYM_MENU_KEY_TABLE_OFFSET + i * 4 + w * 2), keys[i][w]);
+}
+
+static uint16_t speed_key_target(int i)
+{
+    return mem_read16(&g_cpu, HC_DGROUP, (uint16_t)(
+        SIMEARTH_SYM_MENU_KEY_TABLE_OFFSET + i * 4 + 2));
+}
+
+/* Steps the main loop takes in ticks timer ticks.  delay is what the guest
+ * passes for the speed; gaps gets the ticks between steps, first ones first. */
+static int speed_steps(uint16_t mode, uint32_t delay, int ticks, int gaps[64])
+{
+    const uint16_t saved = 0x2000;
+    int steps = 0, last = 0;
+    uint32_t start = 0xFFF0;                    /* crosses a word boundary */
+    mem_write16(&g_cpu, HC_DGROUP, 0x0D32, mode);
+    mem_write16(&g_cpu, HC_DGROUP, saved, (uint16_t)start);
+    mem_write16(&g_cpu, HC_DGROUP, saved + 2, (uint16_t)(start >> 16));
+    for (int t = 1; t <= ticks; t++) {
+        uint32_t now = start + (uint32_t)t;
+        mem_write16(&g_cpu, 0x1692, 0x0127, (uint16_t)now);
+        mem_write16(&g_cpu, 0x1692, 0x0129, (uint16_t)(now >> 16));
+        for (int pass = 0; pass < 3; pass++) {  /* the loop spins in a tick */
+            g_cpu.sp = 0x1000;
+            mem_write16(&g_cpu, 0x8000, 0x1000, 0xFFFF);
+            mem_write16(&g_cpu, 0x8000, 0x1002, 0x0D85);
+            mem_write16(&g_cpu, 0x8000, 0x1004, saved);
+            mem_write16(&g_cpu, 0x8000, 0x1006, HC_DGROUP);
+            mem_write16(&g_cpu, 0x8000, 0x1008, (uint16_t)delay);
+            int due;
+            if (recomp_enter("fn_1AF13")) {
+                CHECK(g_cpu.sp == 0x1004);
+                due = g_cpu.ax;
+            } else {                            /* the game's own body */
+                uint32_t was = mem_read16(&g_cpu, HC_DGROUP, saved) |
+                    (uint32_t)mem_read16(&g_cpu, HC_DGROUP, saved + 2) << 16;
+                due = now >= was + delay;
+                if (due) {
+                    mem_write16(&g_cpu, HC_DGROUP, saved, (uint16_t)now);
+                    mem_write16(&g_cpu, HC_DGROUP, saved + 2, (uint16_t)(now >> 16));
+                }
+            }
+            if (!due) continue;
+            if (steps < 64) gaps[steps] = t - last;
+            last = t;
+            steps++;
+        }
+    }
+    return steps;
+}
+
+static void test_speed_menu(void)
+{
+    static const uint16_t want[] = { 0xFE06, 0xFD55, 0xFD54, 0xFD53, 0xFD52,
+                                     0xFD00, 0xFD41 };
+    int gaps[64];
+    speed_menu_setup();
+    recomp_enter("fn_0BA90");
+    CHECK(mem_read16(&g_cpu, SP_ROOT_SEG, 0x1A) == 0xE000);
+    for (int i = 0; i < 7; i++) CHECK(speed_key_target(i) == want[i]);
+    /* The game may load the menu again. */
+    mem_write16(&g_cpu, SP_ROOT_SEG, 0x18, 0);
+    mem_write16(&g_cpu, SP_ROOT_SEG, 0x1A, SP_ITEMS_SEG);
+    recomp_enter("fn_0BA90");
+    CHECK(mem_read16(&g_cpu, SP_ROOT_SEG, 0x1A) == 0xE000);
+    for (int i = 0; i < 7; i++) CHECK(speed_key_target(i) == want[i]);
+
+    /* Fast is left to the game, which passes 3.  Ultra Fast alternates between
+     * 1 and 2 ticks, so it takes twice as many steps. */
+    CHECK(speed_steps(GUEST_SPEED_FAST, 3, 60, gaps) == 20);
+    for (int i = 0; i < 20; i++) CHECK(gaps[i] == 3);
+    /* Selecting it restarts the pattern. */
+    mem_write16(&g_cpu, 0x8000, 0x1004, 0x3000);
+    mem_write16(&g_cpu, 0x8000, 0x1006, HC_DGROUP);
+    mem_write8(&g_cpu, HC_DGROUP, 0x300C, 0x51);
+    g_cpu.sp = 0x1000;
+    recomp_enter("fn_0BBB5");
+    CHECK(mem_read16(&g_cpu, HC_DGROUP, 0x0D32) == GUEST_SPEED_ULTRA_FAST);
+    CHECK(speed_steps(GUEST_SPEED_ULTRA_FAST, 3, 60, gaps) == 40);
+    for (int i = 0; i < 40; i++) CHECK(gaps[i] == 1 + i % 2);
+    CHECK(speed_steps(GUEST_SPEED_UNCAPPED, 3, 10, gaps) == 30);
+    guest_command_reset();
+    guest_speed_reset();
 }
 
 static void test_help_mousewheel(void)
@@ -4242,6 +4490,8 @@ int main(void)
     test_atomic_saves();
     test_mouse_int33();
     test_help_mousewheel();
+    test_host_commands();
+    test_speed_menu();
     test_guest_wheel_lists();
     test_guest_wheel_edit_zoom();
     test_window_drag();

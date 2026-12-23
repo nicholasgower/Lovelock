@@ -19,7 +19,7 @@ an interactive path until a headless implementation exists.
 
 `tools/host_ui_test.py` (issue #4, see `docs/OVERLAY.md`) compiles/runs the
 game-free C selftests for `src/recomp/host_ui.c` and `src/recomp/host/` (every
-`tools/host_tests/*_test.c`, 50,845 checks in total) and 56 headless (84 on SDL2)
+`tools/host_tests/*_test.c`, 51,653 checks in total) and 56 headless (84 on SDL2)
 boot integration cases (scripted `SIMEARTH_UI_SCRIPT` events, prefs
 persistence, CLI locks, restart-required rows, confirmed self-relaunch with
 `--data-dir`, composed client-area snapshots) on both Windows builds; it is also wired into
@@ -228,8 +228,7 @@ main thread sleeps for 3 s.
   categories, Graphs Biomes/Life-Forms/Technology, Options toggle arrows (29
   dark-blue arrow pixels -> 0 after the static-chrome fill fix) + Compress
   Edit Screen + cwd `simearth.win` save, Speed Relative/Absolute Date and
-  Slow/Moderate/Fast/Ultra-Fast/Pause progression (with OCR'd title-clock year
-  rate checks including Ultra Fast ~2x Fast), and rendered Speed menu row
+  Slow/Moderate/Fast/Ultra-Fast/Pause progression (with OCR'd title-clock years), and rendered Speed menu row
   order assertion (Ultra Fast, Fast, Moderate, Slow, Pause fastest-first),
   all terrain and direct disaster palette entries plus Earthquake direction
   submenu, Save As directory-collision and read-only target error modals,
