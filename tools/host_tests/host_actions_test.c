@@ -3,11 +3,14 @@
  * shortcuts file.
  *
  * host-test-sources: src/recomp/host/host_actions.c
+ * host-test-sources: src/recomp/host/host_gamepad.c
+ * host-test-sources: src/recomp/host/host_pointer.c
  * host-test-sources: src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_widgets.c
  */
 #include "host_test.h"
 #include "recomp/host/host_actions.h"
+#include "recomp/host/host_gamepad.h"
 #include "recomp/host/host_widgets.h"
 #include "recomp/keymap.h"
 #ifdef _WIN32
@@ -168,11 +171,12 @@ static void test_text(void)
 {
     static const char *const good[] = {
         "none", "F1", "F24", "Ctrl+Alt+Shift+F12", "Alt+Enter", "Ctrl+P",
-        "Shift+Comma", "PageUp", "Num5", "NumPlus", "Pause", "0"
+        "Shift+Comma", "PageUp", "Num5", "NumPlus", "Pause", "0", "Pad:Start",
+        "Pad:LT"
     };
     static const char *const bad[] = {
         "", "F0", "F25", "Ctrl+", "Ctrl", "Foo+A", "Ctrl+Ctrl+A", "AA", "+",
-        "pad:A"
+        "Pad:", "Pad:Q", "Pad:none", "Wheel:Up", "Ctrl+Pad:A"
     };
     char buf[48];
     HostBinding b;
@@ -211,7 +215,7 @@ static void test_register(void)
     static const HostActionDef upper = DEF("Turbo2", "F2");
     static const HostActionDef junk = DEF("junk", "F99");
     static const HostActionDef three = DEF("three", "F2, F3, F4");
-    static const HostActionDef pad = DEF("pad", "F2, Pad:Start");
+    static const HostActionDef pad = DEF("pad", "F2, Wheel:Up");
     static const HostActionDef clash = DEF("clash", "F2, F11");
     static const HostActionDef taken = DEF("taken", "Ctrl+Shift+F9");
     setup();
@@ -634,7 +638,7 @@ static void test_file(void)
     /* Hand edits: bad entries are skipped and named, the rest applies, and
      * actions this build does not know are kept. */
     write_file("\xEF\xBB\xBF# mine\r\nversion = 1\r\n\r\n[default]\r\n"
-               "screenshot = F99\r\nfuture_thing = pad:A\r\n"
+               "screenshot = F99\r\nfuture_thing = wheel:A\r\n"
                "turbo = F11\r\nscreenshot_copy = F11\r\n");
     setup();
     CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == 1);
@@ -643,24 +647,24 @@ static void test_file(void)
     /* Two actions with one key: the first registered keeps it. */
     CHECK(bound(COPY, "F11") && bound(TURBO, "none"));
     CHECK(host_action_assign(TURBO, 0, key("F5"), g_err, sizeof g_err) == 0);
-    CHECK(file_has(FILE_NAME, "future_thing = pad:A\n"));
+    CHECK(file_has(FILE_NAME, "future_thing = wheel:A\n"));
 
     /* Parts this build does not know are skipped one by one, take no slot and
      * survive edits; only those that look like keys are reported. */
-    write_file("version = 1\n[default]\nfullscreen = Pad:Start, F1, Pad:X, F2\n"
-               "screenshot = Pad:Y\n");
+    write_file("version = 1\n[default]\nfullscreen = Wheel:Up, F1, Wheel:X, F2\n"
+               "screenshot = none, Wheel:Y\n");
     setup();
     CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == 0 && !g_err[0]);
     CHECK(bound(FULL, "F1, F2") && bound(SHOT, "none"));
     CHECK(host_action_assign(FULL, 1, key("F3"), g_err, sizeof g_err) == 0);
-    CHECK(file_has(FILE_NAME, "fullscreen = F1, F3, Pad:Start, Pad:X\n"));
+    CHECK(file_has(FILE_NAME, "fullscreen = F1, F3, Wheel:Up, Wheel:X\n"));
     /* Losing its last key to another action, and getting the defaults back. */
     CHECK(host_action_assign(FULL, 1, key("none"), g_err, sizeof g_err) == 0);
     CHECK(host_action_assign(TURBO, 0, key("F1"), g_err, sizeof g_err) == 0);
-    CHECK(file_has(FILE_NAME, "fullscreen = Pad:Start, Pad:X\n"));
+    CHECK(file_has(FILE_NAME, "fullscreen = none, Wheel:Up, Wheel:X\n"));
     CHECK(host_action_assign(FULL, 0, key("F11"), g_err, sizeof g_err) == 0);
     CHECK(host_action_assign(FULL, 1, key("Alt+Enter"), g_err, sizeof g_err) == 0);
-    CHECK(file_has(FILE_NAME, "fullscreen = F11, Alt+Enter, Pad:Start, Pad:X\n"));
+    CHECK(file_has(FILE_NAME, "fullscreen = F11, Alt+Enter, Wheel:Up, Wheel:X\n"));
     CHECK(host_action_reset(FULL, g_err, sizeof g_err) == 0);
     CHECK(!file_has(FILE_NAME, "fullscreen"));
 
@@ -717,6 +721,90 @@ static void test_file(void)
     CHECK(bound(TURBO, "none"));
 }
 
+static int pad(HostPadButton b, int is_down)
+{
+    return host_actions_key(host_bind_pad(b), is_down, 0);
+}
+
+/* Gamepad buttons have a slot of their own. */
+static void test_gamepad(void)
+{
+    static const HostActionDef menu = DEF("menu", "F5, Pad:Start");
+    static const HostActionDef clash = DEF("clash", "Pad:Start");
+    static const HostActionDef two = DEF("two", "Pad:A, Pad:B");
+    static const HostActionDef dpad = DEF("dpad", "Pad:Up");
+    const HostCapture *c = host_capture();
+    remove(FILE_NAME);
+    setup();
+    int m = host_action_register(&menu, g_err, sizeof g_err);
+    CHECK(m == COUNT && bound(m, "F5, Pad:Start"));
+    CHECK(host_action_register(&clash, g_err, sizeof g_err) < 0);
+    CHECK(strstr(g_err, "Pad:Start belongs to 'menu'") != NULL);
+    CHECK(host_action_register(&two, NULL, 0) < 0);
+    CHECK(host_action_register(&dpad, NULL, 0) < 0);
+    CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == 0);
+
+    /* It does the same as the key, and the last one up releases. */
+    CHECK(pad(HOST_PAD_START, 1) && pad(HOST_PAD_START, 0));
+    CHECK(log_is("+menu -menu ") && !pad(HOST_PAD_A, 1));
+    CHECK(pad(HOST_PAD_START, 1) && down("F5") && pad(HOST_PAD_START, 0));
+    CHECK(log_is("+menu ") && up("F5") && log_is("-menu "));
+    /* Button 1 is not the key with scan code 1. */
+    CHECK(host_action_assign(TURBO, 2, host_bind_pad(HOST_PAD_A), g_err,
+                             sizeof g_err) == 0);
+    CHECK(pad(HOST_PAD_A, 1) && !up("Esc") && pad(HOST_PAD_A, 0));
+    CHECK(log_is("+turbo -turbo "));
+    CHECK(file_has(FILE_NAME, "turbo = none, Pad:A\n"));
+
+    /* Each slot takes its own kind. */
+    CHECK(host_action_assign(TURBO, 0, host_bind_pad(HOST_PAD_X), NULL, 0) == -1);
+    CHECK(host_action_assign(TURBO, 2, key("F6"), NULL, 0) == -1);
+    CHECK(host_action_check(TURBO, host_bind_pad(HOST_PAD_LEFT), NULL, NULL, 0) ==
+          HOST_CONFLICT_REFUSED);
+    CHECK(host_action_check(TURBO, host_bind_pad(HOST_PAD_START), NULL, NULL, 0) ==
+          HOST_CONFLICT_ACTION);
+    CHECK(host_action_check(TURBO, host_bind_pad(HOST_PAD_X), NULL, NULL, 0) ==
+          HOST_CONFLICT_NONE);
+
+    /* Capture for the gamepad slot. */
+    CHECK(host_capture_start(TURBO, 2) == 0);
+    CHECK(down("F7") && c->state == HOST_CAPTURE_LISTEN && c->error);
+    CHECK(pad(HOST_PAD_UP, 1) && c->state == HOST_CAPTURE_OFF && !c->saved);
+    host_capture_start(TURBO, 2);
+    CHECK(pad(HOST_PAD_B, 1) && c->saved && bound(TURBO, "Pad:B"));
+    host_capture_start(TURBO, 2);
+    CHECK(pad(HOST_PAD_START, 1) && c->state == HOST_CAPTURE_ASK);
+    CHECK(pad(HOST_PAD_B, 1) && c->state == HOST_CAPTURE_OFF && !c->saved);
+    CHECK(bound(m, "F5, Pad:Start") && bound(TURBO, "Pad:B"));
+    host_capture_start(TURBO, 2);
+    CHECK(pad(HOST_PAD_START, 1) && pad(HOST_PAD_X, 1) && pad(HOST_PAD_A, 1));
+    CHECK(c->saved && bound(m, "F5") && bound(TURBO, "Pad:Start"));
+    CHECK(file_has(FILE_NAME, "menu = F5, Pad:none\n"));
+    host_capture_start(TURBO, 2);
+    CHECK(down("Esc") && c->state == HOST_CAPTURE_OFF && !c->saved);
+    /* And for a key slot: only B does something, it cancels. */
+    host_capture_start(TURBO, 0);
+    CHECK(pad(HOST_PAD_X, 1) && c->state == HOST_CAPTURE_LISTEN);
+    CHECK(pad(HOST_PAD_B, 1) && c->state == HOST_CAPTURE_OFF);
+
+    /* Read back, and with the defaults again. */
+    setup();
+    host_action_register(&menu, NULL, 0);
+    CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == 0 && !g_err[0]);
+    CHECK(bound(m, "F5") && bound(TURBO, "Pad:Start"));
+    CHECK(!host_action_is_default(m));
+    CHECK(host_action_reset(TURBO, NULL, 0) == 0);
+    CHECK(host_action_reset(m, NULL, 0) == 0 && bound(m, "F5, Pad:Start"));
+
+    /* A file from before gamepads leaves the button its default, and one that
+     * names only a button leaves the keys. */
+    write_file("version = 1\n[default]\nmenu = F6\nscreenshot = Pad:Y\n");
+    setup();
+    host_action_register(&menu, NULL, 0);
+    CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == 0 && !g_err[0]);
+    CHECK(bound(m, "F6, Pad:Start") && bound(SHOT, "F12, Pad:Y"));
+}
+
 int main(void)
 {
     test_text();
@@ -728,5 +816,6 @@ int main(void)
     test_assign();
     test_capture();
     test_file();
+    test_gamepad();
     return ht_finish("host_actions_test");
 }

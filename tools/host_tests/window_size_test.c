@@ -15,7 +15,7 @@ static const int DPI[] = { 96, 120, 144, 168, 192, 288 };
 static WindowSizing on(enum HostScaleMode mode, HostAspect aspect, int dpi, int w,
                        int h)
 {
-    WindowSizing s = { mode, { HOST_FILTER_NEAREST, aspect, HOST_FIT_AUTO }, 640, 350,
+    WindowSizing s = { mode, { .aspect = aspect }, 640, 350,
                        dpi, 0, w, h, w - 16 * dpi / 96, h - 39 * dpi / 96, 1 };
     return s;
 }

@@ -148,6 +148,7 @@ FILE_SNAPSHOT = (50, 97)
 FILE_QUIT = (50, 122)
 # DOSBox reference: copy-protection question "Continue" button and New Planet
 # window choices.
+HELP_CLOSE_BOX = (111, 124)
 DLG_CONTINUE = (374, 153)
 NEW_PLANET_EASY = (199, 91)
 NEW_PLANET_RANDOM = (137, 160)
@@ -4491,7 +4492,9 @@ def scenario_crash_recovery(args, verbose):
         def seed(d):
             shutil.copytree(before.run_dir, d, dirs_exist_ok=True)
             (d / "run.log").unlink()
-        return quick_run(f"crash_recovery_{name}", seconds, [], args, extra=env,
+            (d / "host.recents.txt").write_text(f"{d / 'mars.pla'}\n", encoding="utf-8")
+        return quick_run(f"crash_recovery_{name}", seconds, [], args,
+                         extra={"SIMEARTH_PREFS": "host.ini", **env},
                          prepare=seed, planet=False, options=options)
 
     # A planet to begin with, saved by the game.
@@ -4502,6 +4505,15 @@ def scenario_crash_recovery(args, verbose):
 
     def seed(d):
         (d / "mars.pla").write_bytes(good)
+
+    def ended(run):
+        """The log of a run that started again, once that one ended too."""
+        text = wait_for_text(run, "[watchdog]")
+        for _ in range(50):             # it prints that just before it cleans up
+            if not sessions(run):
+                break
+            time.sleep(0.1)
+        return text
 
     def play(name, end, seconds=80, **env):
         return quick_run(f"crash_recovery_{name}", seconds, [*load, *end], args,
@@ -4539,10 +4551,14 @@ def scenario_crash_recovery(args, verbose):
     c.need(not sessions(yes), f"sessions left {sessions(yes)}")
     c.need((yes.run_dir / "work" / "ui_recover.ppm").is_file(), "no picture")
 
-    # A planet opened from outside waits for the answer, and Recover replaces it.
-    for name, key, want in (("open_yes", "ENTER", "Random World (autosave)"),
-                            ("open_no", "ESC", "mars.pla")):
-        r = again(name, crash, options=("--open", "mars.pla"),
+    # A planet opened from outside or by Start with waits for the answer, and Recover
+    # replaces it.
+    for name, key, opt, want in (
+            ("open_yes", "ENTER", ("--open", "mars.pla"), "Random World (autosave)"),
+            ("open_no", "ESC", ("--open", "mars.pla"), "mars.pla"),
+            ("last_yes", "ENTER", ("--start-with", "last"), "Random World (autosave)"),
+            ("last_no", "ESC", ("--start-with", "last"), "mars.pla")):
+        r = again(name, crash, options=opt,
                   SIMEARTH_PREBOOT_SCRIPT=f"key:{key}")
         c.need(osd_texts(r) == [f"Loaded: {want} (Random World)"], f"{name}: {osd_texts(r)}")
 
@@ -4576,7 +4592,7 @@ def scenario_crash_recovery(args, verbose):
     # 2. The same run asks after the crash window and starts Lovelock again.
     here = play("here", [(75000, "crash:segv")], SIMEARTH_PREBOOT_SCRIPT="key:ENTER")
     c.need(here.rc == 0, f"exit code {here.rc} after recovering")
-    text = wait_for_text(here, "[watchdog]")
+    text = ended(here)
     c.need(text.count("booting recompiled SimEarth") == 2, "Lovelock was not started again")
     c.need(text.count("[RECOVER] page_open") == 1, "asked twice")
     c.need(re.findall(r"\[SERVICE\] load '([^']*)' result=(\d+)", text)[1:] ==
@@ -4599,6 +4615,14 @@ def scenario_crash_recovery(args, verbose):
     done = play("quit", [(75000, "quit")])
     common_boot_checks(c, done, expect_rc=(0,))
     c.need(len(autosaves(done)) == 1 and not sessions(done), "a session after Quit")
+    import overlay_rows
+    keys = [*overlay_rows.menu_keys("restart"), "TAB", "ENTER"]
+    back = play("restart", [(75000 + 100 * i, f"key:{k}") for i, k in enumerate(keys)],
+                SIMEARTH_PREBOOT_SCRIPT="key:ENTER")
+    text = ended(back)
+    c.need(text.count("booting recompiled SimEarth") == 2, "Restart game did not restart")
+    c.need(len(autosaves(back)) == 1 and "[RECOVER]" not in text and not sessions(back),
+           "took Restart game for a crash")
 
     # Another Lovelock that is still running is not a crash.
     held = []
@@ -4913,6 +4937,111 @@ def scenario_first_planet(args, verbose):
     for tag in ("menu", "closed"):
         c.need(shot(run, tag) == shot(off, tag), f"panel still shown at {tag}")
     return c, run
+
+
+def scenario_save_bundle(args, verbose):
+    """A planet the game wrote goes into a bundle through the F9 page, comes out of it
+    in an empty folder with the same bytes, and the game loads it."""
+    import overlay_rows
+    c = Checker("save_bundle", verbose)
+
+    def keys(t, *names):
+        return [(t + 40 * i, f"key:{k}") for i, k in enumerate(names)]
+
+    ui = [*keys(13500, *overlay_rows.menu_keys("save")),
+          *keys(18000, *overlay_rows.menu_keys("bundle")),
+          (19300, "snap:export"), *keys(19400, "TAB", "TAB", "TAB", "ENTER"),
+          (20300, "snap:exported")]
+    run = run_scenario(
+        "save_bundle_export", keys_script([(t, KEY_ENTER) for t in (1200, 2400, 16500)]),
+        mouse_script(new_world_flow_mouse(pause_ms=None)), "", 22,
+        args.exe, args.game_dir,
+        extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui),
+               "SIMEARTH_FILE_DIALOG_SCRIPT": "save:gaia.pla;save:planets.zip"},
+        holds=[*NEW_WORLD_HOLDS, (13400, "planet")])
+    common_boot_checks(c, run)
+    saved, packed = run.run_dir / "gaia.pla", run.run_dir / "planets.zip"
+    c.need("[UI] bundle: Files exported: 1" in run.text, "nothing was exported")
+    if not c.need(saved.is_file() and packed.is_file(), "no planet or no bundle"):
+        return c, run
+    data = saved.read_bytes()
+
+    def prepare(d):
+        (d / "planets.zip").write_bytes(packed.read_bytes())
+
+    ui = [*keys(4000, *overlay_rows.menu_keys("bundle")),
+          *keys(5300, "TAB", "TAB", "ENTER"), (6200, "snap:import"), (6300, "key:ENTER"),
+          (7300, "snap:imported"), (7400, "key:F9"),
+          *keys(8500, *overlay_rows.menu_keys("load"))]
+    run2 = run_scenario(
+        "save_bundle_import", keys_script([(t, KEY_ENTER) for t in (1200, 2400)]),
+        mouse_script(["0:600:340:0"]), "", 14, args.exe, args.game_dir, prepare=prepare,
+        extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui),
+               "SIMEARTH_FILE_DIALOG_SCRIPT": "open:planets.zip;open:gaia.pla"})
+    common_boot_checks(c, run2)
+    c.need("[UI] bundle: Files imported: 1." in run2.text, "nothing was imported")
+    got = run2.run_dir / "gaia.pla"
+    c.need(got.is_file() and got.read_bytes() == data, "not the same bytes")
+    loads = [r for op, r in service_results(run2) if op == "load"]
+    c.need(loads == [0], f"load results {loads}")
+    return c, run
+
+
+def scenario_screen_cards(args, verbose):
+    """The cards that explain a game window: each comes up when the window is first
+    opened, never again in the next run, and the game runs as without them."""
+    name = "screen_cards"
+    mouse = new_world_flow_mouse(pause_ms=13200)
+    mouse.extend(slow_click_events(15000, *EDIT_SOURCE_BUTTON))
+    opens = [(GRAPHS_TITLE, GRAPH_AIR_SAMPLE), (GRAPHS_TITLE, GRAPH_ITEMS[0][1:]),
+             (GRAPHS_TITLE, GRAPH_ITEMS[2][1:]), (MODELS_TITLE, MODEL_ITEMS[0][1:]),
+             (WINDOWS_TITLE, HISTORY_ITEM), (WINDOWS_TITLE, WINDOW_VIEW_ITEMS[1][1:3]),
+             (WINDOWS_TITLE, WINDOWS_MENU_GLOBE)]
+    tags = ["edit", "air", "biomes", "technology", "models", "history", "report", "globe"]
+    for i, (title, item) in enumerate(opens):
+        mouse.extend(slow_drag_events(17000 + 2000 * i, *title, *item))
+        mouse.append(f"{17900 + 2000 * i}:600:340:0")
+    times = [16500 + 2000 * i for i in range(len(tags))]
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    snaps = snaps_script(list(zip(times, tags)))
+    ui = snaps_script([(t, f"snap:{tag}") for t, tag in zip(times, tags)])
+    seen = "card.edit,card.graphs,card.technology,card.models,card.history,card.report,card.globe"
+
+    def go(tag, body):
+        return run_scenario(
+            f"{name}_{tag}", keys, mouse_script(mouse), snaps, 32, args.exe,
+            args.game_dir,
+            extra={"SIMEARTH_UI_SCRIPT": ui, "SIMEARTH_PREFS": "host.ini"},
+            prepare=lambda d: (d / "host.ini").write_text(body, encoding="utf-8"),
+            holds=[*NEW_WORLD_HOLDS, (14500, "paused")])
+
+    def shown(r):
+        return re.findall(r"^\[HOST\] guide shows (\S+)\r?$", r.text, re.M)
+
+    def shot(r, tag):
+        return (r.run_dir / "work" / f"ui_{tag}.ppm").read_bytes()
+
+    c = Checker(name, verbose)
+    first = go("first", "screen_cards = on\n")
+    prefs = (first.run_dir / "host.ini").read_text(encoding="utf-8")
+    second = go("second", prefs)
+    off = go("off", "# nothing\n")
+    for r in (first, second, off):
+        common_boot_checks(c, r)
+    c.note(f"cards in order: {shown(first)}")
+    c.need(",".join(shown(first)) == seen, f"cards {shown(first)}")
+    c.need(f"guide_seen = {seen}" in prefs, f"cards were not saved as seen: {prefs!r}")
+    c.need(not shown(second), f"shown again in the next run: {shown(second)}")
+    c.need("guide" not in off.text, "the cards left output while off")
+    c.need((off.run_dir / "host.ini").read_text(encoding="utf-8") == "# nothing\n",
+           "the cards wrote settings while off")
+    for tag in tags:
+        a, b, d = first.snap(tag), second.snap(tag), off.snap(tag)
+        c.need(a and b and d and a.rows == d.rows and b.rows == d.rows,
+               f"game picture {tag} differs with cards")
+        c.need(shot(first, tag) != shot(off, tag), f"no card in the picture at {tag}")
+        c.need(shot(second, tag) == shot(off, tag), f"something shown again at {tag}")
+    return c, first
 
 
 def scenario_quick_slots(args, verbose):
@@ -5444,6 +5573,95 @@ def scenario_open_files(args, verbose):
     c.need("[OPEN] other_start" in run.text and
            "Loaded: mars.pla (Random World)" in osd_texts(run),
            f"not handed over: {osd_texts(run)}")
+    return c, run
+
+
+def scenario_start_with(args, verbose):
+    """Starting with the last planet or the list of recent ones; bad entries and the
+    default reach the title as usual."""
+    import overlay_rows
+    import save_format
+    c = Checker("start_with", verbose)
+    base = ROOT / "work" / "playtest"
+
+    def go(name, seconds, mode=None, prepare=None, ui=(), **more):
+        name = f"start_with_{name}"
+        env = {"SIMEARTH_PREFS": str(base / name / "host.ini"),
+               **({"SIMEARTH_START_WITH": mode} if mode else {}), **more.pop("env", {})}
+        run = quick_run(name, seconds, list(ui), args, prepare=prepare, extra=env, **more)
+        common_boot_checks(c, run)
+        return run
+
+    # A planet file, saved with the game's own Save Planet.  The next start with the
+    # same settings file would find it, so the list is copied along below.
+    run = go("save", 17, ui=[(13500 + 40 * i, f"key:{k}") for i, k in
+                             enumerate(overlay_rows.menu_keys("save"))],
+             keys=[(15300, KEY_ENTER)], env={"SIMEARTH_FILE_DIALOG_SCRIPT": "save:own.pla"})
+    own = run.run_dir / "own.pla"
+    if not c.need(own.is_file() and (run.run_dir / "host.recents.txt").is_file(),
+                  "no planet file to go on with"):
+        return c, run
+    planet = own.read_bytes()
+
+    def listed(*names, content=planet):
+        def prepare(d):
+            (d / "own.pla").write_bytes(content)
+            (d / "host.recents.txt").write_text(
+                "".join(f"{d / n}\n" for n in names), encoding="utf-8")
+        return prepare
+
+    title = dict(planet=False, mouse=click_events(5500, *DLG_CONTINUE))
+    loaded = "Loaded: own.pla (Random World)"
+
+    # 1. Last: through the title, Help and the copy-protection question.
+    run = go("last", 12, "last", listed("own.pla", "gone.pla"), **title)
+    c.need(osd_texts(run)[-1:] == [loaded], f"last: texts {osd_texts(run)}")
+    c.need(run.text.count("[COPYPROT]") == 1, "last: the question was skipped")
+    # What it says about the file is what tools/save_format.py reads.
+    at = {e["id"]: e for e in save_format._layout(save_format.CHUNKS)}
+
+    def number(where):
+        e = at[where["chunk"]]
+        return int.from_bytes(planet[e["file_offset"]:e["file_offset"] + e["size"]], "little")
+    info = {"id": number(save_format.SCENARIO_ID_WORD),
+            "age": number(save_format.SCENARIO_TIME_AGE),
+            "fraction": number(save_format.SCENARIO_TIME_FRACTION),
+            "digit": number(save_format.SCENARIO_TIME_DIGIT)}
+    want = f'{info["age"] * 1000000 + info["fraction"]:,}.{info["digit"]} Years'
+    shown = re.findall(r"\[START\] last .* state=0 .* type=\"(.*?)\" date=\"(.*?)\"", run.text)
+    c.need(shown == [("Random World", want)] and info["id"] == 4,
+           f"last: shown {shown}, in the file {info}")
+
+    # 2. The default, an empty list, a missing and a damaged planet: a normal start.
+    for name, mode, prepare, want in (
+            ("default", None, listed("own.pla"), None),
+            ("empty", "last", None, None),
+            ("empty_list", "recent", None, None),
+            ("missing", "last", listed("gone.pla", "own.pla"), "gone.pla: File not found."),
+            ("cut", "last", listed("own.pla", content=planet[:30000]),
+             "own.pla: Damaged or not a planet.")):
+        run = go(name, 14, mode, prepare)
+        texts = osd_texts(run)
+        c.need([want] == [t[:len(want)] for t in texts] if want else not texts,
+               f"{name}: texts {texts}")
+        c.need("[SERVICE] new planet" in run.text and not service_results(run),
+               f"{name}: the usual start did not work")
+
+    # 3. The list: remove a missing planet, then load the one below.
+    run = go("recent", 14, "recent", listed("gone.pla", "own.pla"),
+             ui=[(600, "snap:list"), (700, "key:DELETE"), (900, "key:ENTER")], **title)
+    c.need(osd_texts(run)[-1:] == [loaded], f"recent: texts {osd_texts(run)}")
+    left = (run.run_dir / "host.recents.txt").read_text(encoding="utf-8")
+    c.need("gone.pla" not in left and "own.pla" in left, f"recent: list {left!r}")
+    # Closed without a choice: the title.
+    run = go("recent_closed", 14, "recent", listed("own.pla"), ui=[(700, "key:ESC")])
+    c.need("[SERVICE] new planet" in run.text and not service_results(run),
+           "recent: closing the list did not lead to the title")
+
+    # 4. A file on the command line wins.
+    run = go("open", 12, "last", listed("gone.pla"), options=("--open", "own.pla"), **title)
+    c.need(osd_texts(run)[-1:] == [loaded] and "gone.pla:" not in run.text,
+           f"open: texts {osd_texts(run)}")
     return c, run
 
 
@@ -7120,6 +7338,189 @@ def scenario_climate_layers(args, verbose):
     return merged, results[0][1]
 
 
+ALTITUDE_TOOL = (52, 54)      # each click changes between raise and lower
+
+
+def changed_chunks(a: bytes, b: bytes) -> list[int]:
+    """Save chunks that differ between two .pla files."""
+    import save_format
+    return [i for i, c in enumerate(save_format._layout(save_format.CHUNKS))
+            if a[c["file_offset"]:c["file_offset"] + c["size"]] !=
+            b[c["file_offset"]:c["file_offset"] + c["size"]]]
+
+
+def scenario_map_undo(args, verbose):
+    """Undo and redo of land edits (docs/MAP_UNDO.md), in parallel runs.  Paused:
+    undoing every stroke gives back the exact save and picture, redoing gives the
+    edited ones.  On Earth Modern the same script with the option off gives the
+    same planet.  Running: only cells that nothing changed since are restored.
+    Placing something and loading a planet end the history."""
+    c = Checker("map_undo", verbose)
+    UNDO, REDO = "press:Ctrl+Backspace", "press:Ctrl+Shift+Backspace"
+
+    def stroke(t, x0, y0, x1, y1):
+        return [f"{t}:{x0}:{y0}:0", f"{t + 150}:{x0}:{y0}:1",
+                f"{t + 450}:{(x0 + x1) // 2}:{(y0 + y1) // 2}:1",
+                f"{t + 700}:{x1}:{y1}:1", f"{t + 900}:{x1}:{y1}:0",
+                f"{t + 1050}:600:340:0"]
+
+    def paint(t, x0, y0, x1, y1):       # forest; ends at t + 2250
+        return [*slow_click_events(t, *TERRAIN_TOOL_ICON), f"{t + 400}:600:340:0",
+                *slow_click_events(t + 700, 70, 175), f"{t + 1100}:600:340:0",
+                *stroke(t + 1200, x0, y0, x1, y1)]
+
+    def edits():
+        """Raise, lower and paint; the last ends at 21600."""
+        return [*slow_click_events(15600, *ALTITUDE_TOOL),
+                *stroke(16200, 150, 100, 200, 120),
+                *slow_click_events(17500, *ALTITUDE_TOOL),
+                *stroke(18000, 260, 180, 300, 200),
+                *paint(19300, 110, 90, 330, 96)]
+
+    def random_world(pause=True):
+        return [*new_world_flow_mouse(pause_ms=12300 if pause else None),
+                *slow_click_events(14000, *EDIT_SOURCE_BUTTON), "14500:600:340:0"]
+
+    def earth():
+        return ["0:600:340:0", *drag_events(3200, 10, 8, *FILE_NEW_PLANET),
+                *click_events(5000, *DLG_CONTINUE), *click_events(6100, 373, 158),
+                *slow_drag_events(10200, *SPEED_TITLE, *SPEED_ITEMS["pause"]),
+                *slow_click_events(14000, *EDIT_SOURCE_BUTTON), "14500:600:340:0"]
+
+    earth_holds = [*BOOT_HOLDS, (4900, "window:30"), (6000, "window:6"),
+                   (8100, "window:26"), (10100, "planet"), (11200, "paused")]
+    saves = [(15000, "press:Ctrl+1"), (22000, "press:Ctrl+2"),
+             (26500, "press:Ctrl+3")]
+    snaps = [(15400, "before"), (21900, "edited"), (26300, "last")]
+    undo4 = [(t, UNDO) for t in (23000, 23400, 23800, 24200)]
+    enter = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    # The same with another layer shown in the Edit window.
+    layers = {"heat": [(37, 208)], "rainfall": [(37, 220)],
+              "earth_biomes_life": [(37, 157), (37, 181)]}
+
+    def with_layers(name, buttons):
+        clicks = [e for i, at in enumerate(buttons)
+                  for e in slow_click_events(14600 + 350 * i, *at)]
+        on_earth = name.startswith("earth")
+        return ((earth() if on_earth else random_world()) + clicks +
+                ["15350:600:340:0"] + edits(),
+                [(15500, "press:Ctrl+1"), *saves[1:], *undo4], 28, 1,
+                [*enter, (8200, KEY_ENTER)] if on_earth else enter,
+                earth_holds if on_earth else NEW_WORLD_HOLDS)
+
+    # name: mouse, shortcuts, seconds, option, keys, holds
+    runs = {
+        **{name: with_layers(name, at) for name, at in layers.items()},
+        "undo": (random_world() + edits(), saves + undo4, 28, 1, enter,
+                 NEW_WORLD_HOLDS),
+        # Slot 1 now holds the edited planet.
+        "redo": (random_world() + edits(),
+                 [(22000, "press:Ctrl+1"), *[(t, UNDO) for t in (22600, 22900, 23200)],
+                  (23600, "press:Ctrl+2"),
+                  *[(t, REDO) for t in (24200, 24600, 25000, 25400)],
+                  (26500, "press:Ctrl+3")], 28, 1, enter, NEW_WORLD_HOLDS),
+        "earth_on": (earth() + edits(), saves + undo4, 28, 1,
+                     [*enter, (8200, KEY_ENTER)], earth_holds),
+        "earth_off": (earth() + edits(), saves + undo4, 28, 0,
+                      [*enter, (8200, KEY_ENTER)], earth_holds),
+        # The planet runs on for a while before the undo.
+        "running": (random_world(pause=False) + edits(),
+                    [(23000, UNDO), (23600, UNDO), (24200, UNDO)],
+                    27, 1, [*enter, *((t, KEY_ENTER) for t in      # story boxes
+                                      (22200, 22600, 23300, 23900))],
+                    NEW_WORLD_HOLDS),
+        # A paint stroke, then a hurricane; a paint stroke, then a load.
+        "cleared": (random_world() + paint(15600, 110, 90, 330, 96) +
+                    [*slow_click_events(18600, *TOOL_DISASTER_ICON),
+                     "19000:600:340:0", *slow_click_events(19400, 70, 78),
+                     "19800:600:340:0", *slow_click_events(20200, 200, 150),
+                     "20700:600:340:0"] + paint(23000, 110, 120, 330, 126),
+                    [(15000, "press:Ctrl+1"), (22000, UNDO), (25600, "press:Ctrl+2"),
+                     (26400, "press:Ctrl+Shift+1"), (27600, UNDO)],
+                    30, 1, enter, NEW_WORLD_HOLDS),
+    }
+
+    def go(item):
+        name, (mouse, ui, seconds, on, keys, holds) = item
+        return name, run_scenario(
+            f"map_undo_{name}", keys_script(keys), mouse_script(mouse),
+            snaps_script(snaps), seconds, args.exe, args.game_dir,
+            extra={"SIMEARTH_UI_SCRIPT": snaps_script(sorted(ui)),
+                   "SIMEARTH_MAP_UNDO": str(on)}, holds=holds)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, args.jobs)) as pool:
+        done = dict(pool.map(go, runs.items()))
+    told = {}
+    for name, run in done.items():
+        common_boot_checks(c, run)
+        told[name] = [t for t in osd_texts(run) if not t.startswith(("Saved", "Loaded"))]
+        c.note(f"{name}: {told[name]}")
+
+    def slots(name):
+        s = [quick_slot(done[name], i) for i in (1, 2, 3)]
+        c.need(all(len(x) == 40987 for x in s), f"{name}: a quick-save is missing")
+        return s
+
+    undone = ["Undone: Paint land", "Undone: Lower land", "Undone: Raise land"]
+    # Cells, random numbers, coast flag and energy; nothing else.
+    allowed = {1, 2, 11, 19, 95}
+    for name in ("undo", "earth_on", *layers):
+        base, edited, last = slots(name)
+        parts = set(changed_chunks(base, edited))
+        c.note(f"{name}: the strokes changed save chunks {sorted(parts)}")
+        c.need({1, 11, 95} <= parts <= allowed, f"{name}: strokes changed {parts}")
+        c.need(last == base, f"{name}: undo left chunks {changed_chunks(base, last)}")
+        c.need(told[name] == [*undone, "Nothing to undo"], f"{name}: {told[name]}")
+        before, after, end = (done[name].snap(n) for n in ("before", "edited", "last"))
+        if c.need(before and after and end, f"{name}: missing pictures"):
+            # Not the selected tool, nor the "Game Paused" text that any edit ends.
+            box = (85, 58, 640, 350)
+            c.need(diff_pixels(before, after, box) > 300, f"{name}: no edit to see")
+            c.need(diff_pixels(before, end, box) == 0,
+                   f"{name}: {diff_pixels(before, end, box)} px differ after undo")
+            c.need(read_omega_energy(end) == read_omega_energy(before),
+                   f"{name}: energy readout {read_omega_energy(end)}")
+
+    seen = [done[n].snap("before") for n in ("undo", "earth_on", *layers)]
+    if c.need(all(seen), "layers: missing pictures"):
+        for i, a in enumerate(seen):
+            for other in seen[i + 1:]:
+                c.need(diff_pixels(a, other, (85, 58, 640, 350)) > 300,
+                       "layers: two layers look the same")
+
+    edited, base, last = slots("redo")
+    c.need(base != edited and last == edited,
+           f"redo: chunks {changed_chunks(edited, last)} differ")
+    c.need(told["redo"] == [*undone, *(t.replace("Undone", "Redone")
+                                       for t in reversed(undone)), "Nothing to redo"],
+           f"redo: {told['redo']}")
+    after, end = done["redo"].snap("edited"), done["redo"].snap("last")
+    c.need(after and end and diff_pixels(after, end, (0, 20, 640, 350)) == 0,
+           "redo: the picture differs from the one after the edits")
+
+    on, off = slots("earth_on"), slots("earth_off")
+    c.need(on[:2] == off[:2], "the option changed what the strokes did: chunks "
+           f"{changed_chunks(on[1], off[1])}")
+    c.need(off[2] == off[1], "undo changed the planet while off")
+    c.need(set(told["earth_off"]) == {"Undo is off (settings, Enhancements)"},
+           f"off: {told['earth_off']}")
+    c.need(not re.search(r"\[HOST\] map (edit|undo|redo)", done["earth_off"].text),
+           "the option left traces while off")
+
+    cells = re.findall(r"\[HOST\] map undo cells=(\d+) of (\d+)", done["running"].text)
+    c.note(f"running: restored {cells}")
+    c.need(len(cells) == 3, f"running: {len(cells)} undos")
+    for (n, of), text in zip(cells, told["running"]):
+        want = "Undone:" if n == of else "Cannot undo:" if n == "0" else "Partly undone:"
+        c.need(text.startswith(want), f"running: {n} of {of} cells, but {text!r}")
+    c.need(any(n != of for n, of in cells), "running: the planet changed no cell")
+
+    c.need(told["cleared"] == ["Cannot undo placing, moving or events",
+                               "Nothing to undo: this is another planet"],
+           f"cleared: {told['cleared']}")
+    return c, done["undo"]
+
+
 def scenario_map_inspector(args, verbose):
     """Point the map-cell inspector at the running game (issue #53): Map window
     at two places, two layers and the Edit view, then save the planet and compare
@@ -7606,7 +8007,101 @@ def scenario_virtual_dialogs(args, verbose):
     return c, run
 
 
+def pad_script(steps, t):
+    """SIMEARTH_UI_SCRIPT, holds and end time for a gamepad, starting at t ms.
+    Steps: ("home",) puts the pointer in the top left corner, ("to", x, y) moves it
+    from there with the left stick, ("drag", x, y) does that with A down, ("press",
+    button), ("tilt", axis, value, ms), ("until", hold), ("wait", ms), ("snap",
+    name)."""
+    out, holds, at = [f"{t}:pad:connect"], [], [0, 0]
+    t += 100
+
+    def tilt(axis, value, ms):
+        nonlocal t
+        out.append(f"{t}:pad:axis:{axis}:{value}")
+        out.append(f"{t + ms}:pad:axis:{axis}:0")
+        t += ms + 60
+
+    def move(x, y):
+        for i, (axis, to) in enumerate((("LX", x), ("LY", y))):
+            if to != at[i]:         # 400 px per second at full tilt
+                tilt(axis, 32767 if to > at[i] else -32767,
+                     round(abs(to - at[i]) * 2.5))
+            at[i] = to
+
+    def button(name, down):
+        nonlocal t
+        out.append(f"{t}:pad:{'down' if down else 'up'}:{name}")
+        t += 150
+
+    for op, *a in steps:
+        if op == "home":
+            tilt("LX", -32767, 1800)
+            tilt("LY", -32767, 1000)
+            at = [0, 0]
+        elif op == "to":
+            move(*a)
+        elif op == "drag":
+            button("A", True)
+            move(*a)
+            button("A", False)
+        elif op == "press":
+            button(a[0], True)
+            button(a[0], False)
+        elif op == "tilt":
+            tilt(*a)
+        elif op == "until":
+            holds.append((t, a[0]))
+            t += 100
+        elif op == "wait":
+            t += a[0]
+        elif op == "snap":
+            out.append(f"{t}:snap:{a[0]}")
+            t += 60
+    return ";".join(out), holds, t
+
+
+def scenario_gamepad(args, verbose):
+    """Only a gamepad: from the title page through New Planet to a running planet,
+    then the Map and Edit windows, scrolling, pause and speed."""
+    name = "gamepad"
+
+    def click(at):
+        return [("to", *at), ("press", "A")]
+
+    steps = [
+        ("until", "window:7"), ("press", "A"), ("until", "window:26"),
+        ("home",), *click(HELP_CLOSE_BOX), ("until", "window:1"),
+        ("to", 10, 8), ("drag", *FILE_NEW_PLANET), ("until", "window:30"),
+        *click(DLG_CONTINUE), ("until", "window:6"),
+        *click(NEW_PLANET_EASY), *click(NEW_PLANET_RANDOM), ("until", "window:12"),
+        *click(NEW_PLANET_GEOLOGIC), *click(NEW_PLANET_BEGIN), ("until", "intro"),
+        *click(NEW_PLANET_INTRO_DISMISS), ("until", "planet"),
+        ("press", "RB"), ("until", "paused"),
+        ("press", "Y"), ("until", "window:0"), ("wait", 800), ("snap", "edit"),
+        ("tilt", "RX", 32767, 1500), ("wait", 800), ("snap", "scrolled"),
+        ("press", "Back"), ("until", "window:1"),
+        ("press", "Back"), ("until", "window:0"),
+        ("press", "LB"), ("until", "window:1"),
+        ("press", "RB"), ("until", "planet"), ("press", "RT"), ("wait", 800),
+        ("press", "LT"), ("wait", 800),
+    ]
+    script, holds, end = pad_script(steps, 600)
+    run = run_scenario(name, "", "", "", end // 1000 + 3, args.exe, args.game_dir,
+                       extra={"SIMEARTH_UI_SCRIPT": script}, holds=holds)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    want = ["Paused (Fast)", "Speed: Fast", "Speed: Ultra Fast", "Speed: Fast"]
+    c.need(osd_texts(run) == want, f"status texts {osd_texts(run)}, want {want}")
+    shots = [run.run_dir / "work" / f"ui_{s}.ppm" for s in ("edit", "scrolled")]
+    if c.need(all(p.is_file() for p in shots), "missing snapshots"):
+        c.need(shots[0].read_bytes() != shots[1].read_bytes(),
+               "the right stick did not scroll the map")
+    return c, run
+
+
 SCENARIOS = {
+    "gamepad": scenario_gamepad,
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
     "wheel_windows": scenario_wheel_windows,
@@ -7649,13 +8144,17 @@ SCENARIOS = {
     "autosaves": scenario_autosaves,
     "backup_retention": scenario_backup_retention,
     "open_files": scenario_open_files,
+    "start_with": scenario_start_with,
+    "save_bundle": scenario_save_bundle,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "auto_pause": scenario_auto_pause,
     "first_planet": scenario_first_planet,
+    "screen_cards": scenario_screen_cards,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,
+    "map_undo": scenario_map_undo,
     "air_sample": scenario_air_sample,
     "write_error_paths": scenario_write_error_paths,
     "long_simulation": scenario_long_simulation,

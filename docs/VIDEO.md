@@ -439,7 +439,7 @@ builds (~26 s each at `--time-scale 4`) with initial client 1280x700.
   Mono/Hercules glyph shapes, Tandy/mode-13h glyphs/tiles and the mode-13h
   palette are not authentic.
 
-## 6. Presentation: placement, filters and the mouse (issue #42)
+## 6. Presentation: placement, filters and the mouse (issues #42, #46)
 
 `src/recomp/host/host_present.c/.h` decides where the finished game frame goes
 in the window and how it is scaled.  It works on the RGB frame from
@@ -447,8 +447,8 @@ in the window and how it is scaled.  It works on the RGB frame from
 screenshots and saves never see it.  `src/main.c` holds the current
 `HostPresentConfig`; all zero is the original presentation.
 
-The settings are `display_filter`, `display_aspect` and `display_scaling`
-([QOL.md](QOL.md)).
+The settings are `display_filter`, `display_aspect`, `display_scaling` and the
+[fine controls](#fine-controls) ([QOL.md](QOL.md#filter-aspect-and-scaling)).
 
 | Field | Values |
 |---|---|
@@ -463,12 +463,14 @@ pixel, as fullscreen always did.  `host_present_unmap()` is the inverse: the win
 pixels that show a rectangle of game pixels; the map inspector uses it.  The F9 overlay is composited afterwards at
 window resolution and is not filtered.
 
-**Order.**  (1) `video_render_rgb()`; (2) `host_present_filter()`: brightness
-table, horizontal scaling and mask per source row, then vertical scaling and
-scanlines; (3) the backend draws the result unscaled; (4) the overlay.  For
-nearest, step 2 does nothing and the backend scales the frame itself exactly as
-before.  New colour work belongs before the horizontal pass, screen-space work
-after the vertical one.
+**Order.**  (1) `video_render_rgb()`; (2) `host_present_colors()`: brightness and
+gamma, in place on that frame, for every filter; (3) `host_present_filter()`:
+scanline compensation, horizontal scaling and mask per source row, then vertical
+scaling and scanlines; (4) the backend draws the result unscaled; (5) the overlay.  For
+nearest, step 3 does nothing and the backend scales the frame itself exactly as
+before.  Step 2 needs a new frame each time, or the colours would be
+changed twice.  New colour work belongs there, screen-space work after the vertical
+pass.
 
 **Hotkeys.**  Change the filter with
 `host_ui_step_setting(ui, HOST_UI_SET_DISPLAY_FILTER, 1)`, never by writing
@@ -485,10 +487,33 @@ aspect.  Where 2x does not fit, as on a 1366x768 or 1600x900 screen, `auto` uses
 the largest 4:3 size for the window and in fullscreen instead of dropping to 1x.  A window too small for 1x shows the frame shrunk to fit.
 
 **Limits.**  Scanlines and mask need at least two screen pixels per game pixel
-and are off below that, where they would only cause moire.  There is no screen
-curvature: it would need a per-pixel warp on the CPU and the inverse warp for the
-mouse (#46).  The Wii U build keeps its own aspect-correct rectangle and is not
-filtered.
+and are off below that, where they would only cause moire.  The Wii U build keeps
+its own aspect-correct rectangle and has no filters or fine controls.
+
+### Fine controls
+
+| Field | Range (default) | How |
+|---|---|---|
+| `scanlines` | 0..100 (40) | Darkest point of a row; rows get brighter by half of that, more would clip light grey |
+| `mask` | 0..100 (20) | Two of three channels lose up to 35% in each screen column |
+| `softness` | 0..100 (100) | Width of the horizontal blend between pixels: 100 = linear, 0 = as `SHARP` |
+| `curvature` | 0..100 (0) | See below |
+| `vignette` | 0..100 (0) | Up to half dark in the middle of an edge, a quarter left in the corners |
+| `brightness` | -50..50 (0) | Percent, after gamma |
+| `gamma` | -50..100 (0) | Output = input ^ (1 / (1 + gamma/100)) |
+
+The defaults give exactly the CRT look of 0.7.0, and the test keeps hashes of it.
+With the first five at 0, CRT gives the same pixels as `SHARP`, and as nearest at
+whole-number scales.  At 0, brightness and gamma do not touch the frame.  They keep
+the four EGA levels apart, except that light grey can reach white at high values.
+
+**Curvature.**  With u and v from -1 to 1 across the picture, the point (u, v) of the
+window shows the game at (u(1 + kv²), v(1 + ku²)), where k = curvature / 1000.  The
+middle of each edge stays in place, the corners move in, and what is outside the game
+is black.  `host_present_map()` uses the same functions as the drawing, and
+`host_present_unmap()` inverts them by iteration and returns the box around the bent
+rectangle.  Scanlines and mask stay straight; bent ones would beat against the pixels
+of the real screen.  It is all in integers, so every platform draws the same picture.
 
 **Cost.**  Filters run on the CPU, on the same thread as the game.  Only output
 rows that show a changed game row are redone, and after each filtered frame the
@@ -501,12 +526,27 @@ development PC (`host_present_test --bench`), without the backend's own copy:
 | 960x525 -> 1920x1080 | 2.9 ms | 7.7 ms | 0.2-0.4 ms |
 | 960x540 -> 3840x2160 | 4.8 ms | 16.1 ms | 0.2-0.5 ms |
 
+Of the fine controls, brightness and gamma cost 0.2 ms per frame at 640x350 and 0.6 ms at 960x540,
+at any window size, and nothing at 0.  Scanlines, mask, softness and vignette are part
+of the CRT times above.  Curvature handles every pixel by itself.  These were measured
+on the same PC while it was busy with other work, so plain CRT is listed again:
+
+| Canvas -> output | CRT, every row | Curved, every row | Curved, normal picture | Curved, cursor-sized change |
+|---|---|---|---|---|
+| 640x350 -> 1280x700 | 3.3 ms | 11 ms | 8 ms | 0.6 ms |
+| 960x525 -> 1920x1080 | 9.5 ms | 27 ms | 18 ms | 1.3 ms |
+| 960x540 -> 3840x2160 | 19 ms | 103 ms | 70 ms | 4 ms |
+
+A full redraw happens when the whole picture changes, for example when a map window is
+dragged.  At 4K with curvature that is about 15 frames a second, and because the
+game gets at least as much time, 7.  That is why curvature is off by default.
+
 **Tests.**  `tools/host_tests/host_present_test.c` compares the default with a
 copy of the previous drawing and mouse code, pixel for pixel, for 4 video modes
 in 13 client sizes, windowed and fullscreen; checks every setting's rectangle,
 aspect and mouse round trip in the same sizes; and checks that the mouse hits the
-pixel drawn under it, that sharp is exact at whole-number scales, and that
-partial redraws equal full ones.  `tools/host_ui_test.py` boots the game with
+pixel drawn under it, also on a curved screen, that sharp is exact at whole-number
+scales, that partial redraws equal full ones, and that neutral controls change nothing.  `tools/host_ui_test.py` boots the game with
 other settings and checks the drawn client area and native clicks
 ([OVERLAY.md](OVERLAY.md)).
 
@@ -526,3 +566,10 @@ Not run by agents.  On a desktop, with the Win32 and SDL2 builds:
    four corners: the click lands under the pointer.
 6. Move the mouse quickly with CRT at the largest window: the game does not slow
    down noticeably.
+7. On the Picture tab the game is not dimmed.  Move each control through its range:
+   the picture follows at once, and **Reset this tab** brings the first look back.
+8. CRT with curvature 50 and 100: straight lines bend smoothly without jagged steps,
+   the corners are black, and scanlines show no bands.  Repeat step 5.
+9. Gamma and brightness at both ends: menus, grey text and maps stay readable.
+10. Set all to other values, quit and start again: the picture is the same.  F12 still
+    saves the plain colours.

@@ -25,7 +25,8 @@ or a backup, and when it was made.  It comes
 | **Not now**, Esc | Nothing.  You are not asked again about that crash, but the copies stay under [Saved planets](SAVE_MANAGER.md) |
 | closing the window | Lovelock ends and asks again the next time |
 
-If you started Lovelock by opening a planet, it asks first.  **Recover** then loads the
+If Lovelock starts with a planet, because you opened one or because of **Start with**
+in the settings, it asks first.  **Recover** then loads the
 copy instead of that planet.
 
 Recovering writes no planet.  The copy, your own file and all backups stay as they are.

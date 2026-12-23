@@ -30,6 +30,7 @@ which tests to add.  The reference docs it links to hold the details.
 | List, copy, rename or remove save files | [SAVE_MANAGER.md](SAVE_MANAGER.md#code) | `src/recomp/host/save_catalog.h`, `save_files.h` |
 | List or clean up autosaves and backups | [AUTOSAVE.md](AUTOSAVE.md#listing-autosaves-and-backups) | `src/recomp/host/save_archive.h`, `save_retention.h` |
 | Notice a crash of an earlier run | [RECOVERY.md](RECOVERY.md#how-lovelock-knows) | `src/recomp/host/save_session.h` |
+| Put saves into one file, or take them out | [SAVE_BUNDLES.md](SAVE_BUNDLES.md) | `src/recomp/host/save_bundle.h` |
 | Change simulation rules | [SIMULATION.md](SIMULATION.md) section 6, then [4.5](#45-overriding-a-guest-function) | Rainfall example in [SIMULATION.md](SIMULATION.md#example-scale-rainfall) |
 
 ## 2. Pick the layer

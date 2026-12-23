@@ -60,7 +60,8 @@ desktop workspace grows and the cyan header stretches across the full top
 width (with EGA-plane limits falling back to a higher physical scale); live
 resizes migrate the existing framebuffer and font/UI cache.  Host-only QOL
 options add `--scale auto|1|2|3|fit`, display filters and a 4:3 aspect
-(`--display-filter`, `--display-aspect`, `--display-scaling`),
+(`--display-filter`, `--display-aspect`, `--display-scaling`) with fine CRT,
+brightness and gamma controls,
 `--fullscreen`/`--windowed`, Alt+Enter/F11 fullscreen toggling, F12 host PNG
 screenshots under `work/`, focus-loss input release, layout-aware
 Win32/SDL2 keyboard text + physical scan translation, optional host key
@@ -244,7 +245,8 @@ interactive framebuffer window scaled to the active video mode unless
 `SIMEARTH_HEADLESS=1` is set.  Host-only CLI/prefs options are documented in
 [docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
 `--display-filter nearest|sharp|crt`, `--display-aspect square|4:3|stretch`,
-`--display-scaling auto|integer|fit`,
+`--display-scaling auto|integer|fit`, `--crt-scanlines`, `--crt-mask`,
+`--crt-softness`, `--crt-curvature`, `--crt-vignette`, `--brightness`, `--gamma`,
 `--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
 `--sound MODE` (or `SIMEARTH_SOUND`/prefs `sound`), `--keymap FILE` (or
 `SIMEARTH_KEYMAP`/prefs `keymap`), and `--prefs FILE` (or
@@ -281,6 +283,10 @@ Headless clean exits write `work/exit.bmp`.
   physical host keys to guest AX words; host shortcuts remain untouched and
   scripted AX words bypass the map.  Format and examples are in
   [docs/QOL.md](docs/QOL.md).
+- **Gamepad (SDL2 builds):** the left stick or directional pad moves the pointer, A
+  and X are the mouse buttons, B cancels, the right stick scrolls the map and Start
+  opens the Lovelock menu.  Layout and settings are in
+  [docs/GAMEPAD.md](docs/GAMEPAD.md).
 - **Host-only shortcuts (never sent to the guest):** **Alt+Enter** or **F11**
   toggles borderless/desktop fullscreen; **F12** saves the
   guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
@@ -331,8 +337,11 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
 | `SIMEARTH_KEYMAP` | optional host real-key remap file `host = guest_AX` (overridden by `--keymap`; prefs `keymap` fallback; not applied to scripted keys) |
 | `SIMEARTH_MOUSE_WHEEL` | mouse wheel in game windows, on by default (`0` turns it off; CLI `--mouse-wheel`/`--no-mouse-wheel` overrides it, prefs `mouse_wheel` is the fallback) |
+| `SIMEARTH_POINTER_SPEED`, `SIMEARTH_POINTER_ACCELERATION` | pointer speed in percent, 25..400 (default 100), and `1` to move further on fast movements (default 0); see [docs/QOL.md](docs/QOL.md#pointer-speed-and-visibility) |
+| `SIMEARTH_POINTER_HALO`, `SIMEARTH_POINTER_SIZE` | `1` for a ring around the game's pointer (default 0); `normal` (default), `large` or `huge` pointer |
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
+| `SIMEARTH_GAMEPAD` | `0` ignores connected gamepads (default `1`; also `SIMEARTH_GAMEPAD_SPEED`, `SIMEARTH_GAMEPAD_DEADZONE`; [docs/GAMEPAD.md](docs/GAMEPAD.md)) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
@@ -342,9 +351,11 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_MAP_INSPECTOR` | `pointer` or `pinned` shows the map cell under the pointer (default `off`; [docs/MAP_INSPECTOR.md](docs/MAP_INSPECTOR.md)); CLI `--map-inspector` overrides it |
+| `SIMEARTH_MAP_UNDO` | `1` turns on undo and redo of land edits, experimental (default `0`; [docs/MAP_UNDO.md](docs/MAP_UNDO.md)); CLI `--map-undo` |
 | `SIMEARTH_EVENT_LOG` | `0` stops listing the game's notices in the event log (default `1`; [docs/EVENT_LOG.md](docs/EVENT_LOG.md)); CLI `--no-event-log` |
 | `SIMEARTH_EVENT_TOAST` | `1` shows each new event for a moment (default `0`); CLI `--event-toast` |
 | `SIMEARTH_CHECKLIST` | `1` shows a checklist for a first planet (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--checklist` |
+| `SIMEARTH_SCREEN_CARDS` | `1` explains each game window the first time it is opened (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--screen-cards` |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
@@ -353,6 +364,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_SAVE_BACKUPS` | host backups of existing cwd `.pla` saves before guest overwrite (default enabled; set to `0` to disable) |
 | `SIMEARTH_OPEN_FILES` | `0` refuses planets that are dropped on the window, opened from the desktop or named with `--open` (default `1`; [docs/OPEN_FILES.md](docs/OPEN_FILES.md)); CLI `--no-open-files` |
 | `SIMEARTH_RECENT_FILES` | `0` stops the list of recent planets (default `1`); CLI `--no-recent-files` |
+| `SIMEARTH_START_WITH` | `last` loads the planet saved or loaded last, `recent` shows the recent planets first (default `title`); CLI `--start-with` |
 | `SIMEARTH_INSTANCE` | tests: name under which a running game takes files from another start; empty = none |
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand; not inside the game folder) |
 
