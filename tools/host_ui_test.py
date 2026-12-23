@@ -1813,14 +1813,15 @@ class BootSuite:
         if (en / "ui_page.ppm").read_bytes() == (de / "ui_page.ppm").read_bytes():
             self.check("lang_drawn", ["the page looks the same in German"])
         system = {"SIMEARTH_SYSTEM_LANGUAGE": "de_AT.UTF-8"}
-        lang("system", shot, german, english, env=system)
-        lang("other_system", shot, english, german,
+        lang("system", shot, german, english, body="language = auto\n", env=system)
+        lang("default_not_system", shot, english, german, env=system)
+        lang("other_system", shot, english, german, body="language = auto\n",
              env={"SIMEARTH_SYSTEM_LANGUAGE": "fr_FR.UTF-8"})
-        lang("english_beats_system", shot, english, german, args=["--language", "en"],
-             env=system)
-        # Live: auto, then de, then back to auto.
+        lang("cli_beats_prefs", shot, english, german, args=["--language", "en"],
+             body="language = de\n")
+        # Live: en, then de, then back to en.
         lang("live", "900:press:CTRL+F9;" + overlay_rows.downs("language", 1000) +
-             "1200:key:LEFT;1300:key:UP;1350:key:DOWN;1450:key:RIGHT;1550:key:UP;"
+             "1200:key:RIGHT;1300:key:UP;1350:key:DOWN;1450:key:LEFT;1550:key:UP;"
              "1650:press:CTRL+F9;1850:snap:after",
              ["Language", "Sprache", "Menu text size", "Menüschrift"])
 

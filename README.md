@@ -359,7 +359,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
 | `SIMEARTH_UI_CONTRAST` | `high` draws Lovelock's own menus in high contrast (default `auto` follows a Windows contrast theme; [docs/OVERLAY.md](docs/OVERLAY.md#accessibility)); CLI `--ui-contrast` overrides it |
 | `SIMEARTH_UI_TEXT_SIZE` | `large` makes the text of Lovelock's own menus larger (default `auto` follows a Windows text size of 150% or more); CLI `--ui-text-size` overrides it |
-| `SIMEARTH_LANGUAGE` | Language of Lovelock's own menus and messages: `en` or `de` (default `auto` follows the system; [docs/LOCALIZATION.md](docs/LOCALIZATION.md)); CLI `--language` overrides it |
+| `SIMEARTH_LANGUAGE` | Language of Lovelock's own menus and messages: `en` (default), `de`, or `auto` for the system's; [docs/LOCALIZATION.md](docs/LOCALIZATION.md)); CLI `--language` overrides it |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_MAP_INSPECTOR` | `pointer` or `pinned` shows the map cell under the pointer (default `off`; [docs/MAP_INSPECTOR.md](docs/MAP_INSPECTOR.md)); CLI `--map-inspector` overrides it |
 | `SIMEARTH_MAP_UNDO` | `1` turns on undo and redo of land edits, experimental (default `0`; [docs/MAP_UNDO.md](docs/MAP_UNDO.md)); CLI `--map-undo` |

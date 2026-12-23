@@ -1137,16 +1137,16 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .help = "For Lovelock's own menus, not the game.  Auto follows your "
                 "system.  de is a machine translation, not checked yet.",
         .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
-        .def = "auto", .choices = g_language_choices,
+        .def = "en", .choices = g_language_choices,
         .env = "SIMEARTH_LANGUAGE",
         .cli_value = "--language", .cli_needs = "a value",
         .section = HOST_HELP_WINDOW,
         .usage =
         "  --language auto|en|de   language of Lovelock's own menus and messages\n"
-        "                          (default auto: the system's; env\n"
-        "                          SIMEARTH_LANGUAGE)\n",
+        "                          (default en; auto follows the system;\n"
+        "                          env SIMEARTH_LANGUAGE)\n",
         .prefs_line =
-        "# language = auto        # auto | en | de (Lovelock's own menus)\n"
+        "# language = en          # auto | en | de (Lovelock's own menus)\n"
         "\n",
         .apply = host_apply_language,
     },

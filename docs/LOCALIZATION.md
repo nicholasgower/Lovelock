@@ -16,9 +16,13 @@ For the game's menus see `menu-es` in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 **Language** on the Display tab, `--language`, `SIMEARTH_LANGUAGE` or `language` in the
 settings file.  It changes every open page at once.
 
-`auto`, the default, follows the system: the display language on Windows, and `LC_ALL`,
+The default is `en`.  It can become `auto` once a native speaker has reviewed a
+language.
+
+`auto` follows the system: the display language on Windows, and `LC_ALL`,
 `LC_MESSAGES` or `LANG` elsewhere.  A language without a catalog gets English, and so
-does a headless run.  Before the settings are read, first messages follow the system.
+does a headless run.  Messages before the settings are read are in English unless
+`--language` or `SIMEARTH_LANGUAGE` says otherwise.
 
 These stay in English in every language: option values (`auto`, `high`), file names,
 keys of settings, the console, logs, and the labels in copied error details, so that a

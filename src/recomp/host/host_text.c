@@ -173,7 +173,8 @@ void host_text_set_language(const char *setting)
 {
     char system[32];
     if (g_file.text) return;
-    if (!setting || !*setting || !strcmp(setting, "auto")) {
+    if (!setting) setting = "en";
+    if (!strcmp(setting, "auto")) {
         host_text_system_language(system, sizeof system);
         setting = system;
     }

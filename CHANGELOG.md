@@ -6,8 +6,8 @@
 
 - **Lovelock's menus in German (`docs/LOCALIZATION.md`, #75):** **Language** on the
   Display tab, `--language`, `SIMEARTH_LANGUAGE` or prefs `language` choose the language
-  of everything Lovelock itself shows or reads aloud.  By default it follows your
-  system.  The German is a machine translation that no native speaker has checked yet.
+  of everything Lovelock itself shows or reads aloud.  The default is
+  English; `auto` follows your system.  The German is a machine translation that no native speaker has checked yet.
   Text files make corrections and more languages easy.  The game stays in English.
 - **High contrast and large text for Lovelock's menus (`docs/OVERLAY.md`, #59):**
   **Menu contrast** and **Menu text size** on the Display tab change every page

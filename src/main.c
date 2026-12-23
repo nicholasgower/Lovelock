@@ -9382,6 +9382,7 @@ int main(int argc, char **argv)
      * which safe mode survives even if it is broken.  Skip option
      * values so e.g. "--game-dir --help" is not mistaken for --help. */
     int show_help = 0, show_version = 0;
+    const char *language = getenv("SIMEARTH_LANGUAGE");     /* for the first messages */
     for (int i = 1; i < argc; i++) {
         const char *arg = argv[i];
         const char *iv = NULL;
@@ -9400,6 +9401,11 @@ int main(int argc, char **argv)
                 snprintf(cli.prefs_path, sizeof cli.prefs_path, "%s", argv[++i]);
                 cli.prefs_set = 1;
             }
+            continue;
+        }
+        if (host_opt_match(arg, "--language", &iv)) {
+            if (iv) language = iv;
+            else if (i + 1 < argc) language = argv[++i];
             continue;
         }
         if (host_opt_match(arg, "--data-dir", &iv)) {
@@ -9453,7 +9459,7 @@ int main(int argc, char **argv)
         }
     }
 #endif
-    host_text_set_language("auto");     /* until the settings are read */
+    host_text_set_language(language);   /* until the settings are read */
     if (cli.data_dir_set) {
         if (!cli.data_dir[0]) {
             fprintf(stderr, "--data-dir requires a directory argument\n");

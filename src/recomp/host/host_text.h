@@ -23,7 +23,7 @@ extern "C" {
  * either argument. */
 const char *host_text(const char *key, const char *english);
 
-/* "auto" (the system's language), "en" or the code of a catalog.  Works at once:
+/* "auto" (the system's language), "en" or the code of a catalog; else English.  Works at once:
  * the pages ask for their text each time they are drawn. */
 void host_text_set_language(const char *setting);
 const char *host_text_language(void);           /* code in use */
