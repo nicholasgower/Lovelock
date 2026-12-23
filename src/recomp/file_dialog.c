@@ -29,6 +29,7 @@
 #include "keymap.h"
 #include "host/guest_state.h"
 #include "host/host_path.h"
+#include "host/host_text.h"
 #include "host/save_paths.h"
 #include "host/host_error.h"
 
@@ -110,26 +111,6 @@ static int fd_truthy_on(const char *s)
     if (!s) return 0;
     return !strcmp(s, "1") || !strcmp(s, "on") || !strcmp(s, "true") ||
            !strcmp(s, "yes") || !strcmp(s, "host") || !strcmp(s, "native");
-}
-
-static void fd_append_pla_if_missing(const char *path, char *out, size_t outsz)
-{
-    const char *base = host_path_base(path);
-    int has_dot = 0;
-    for (const char *p = base; *p; p++) {
-        if (*p == '.') { has_dot = 1; break; }
-    }
-    if (has_dot) {
-        snprintf(out, outsz, "%s", path);
-    } else {
-        size_t n = strlen(path);
-        if (n + 4 < outsz) {
-            memcpy(out, path, n);
-            memcpy(out + n, ".pla", 5);
-        } else {
-            snprintf(out, outsz, "%s", path);
-        }
-    }
 }
 
 /* The path, or just its file name if that is too long, in the guest's CP437. */
@@ -742,13 +723,30 @@ static int fd_is_synthetic(const char *name)
 /* A CP437 character takes up to three bytes in UTF-8. */
 #define PLANET_UTF8_MAX (GUEST_PLANET_NAME_MAX * 3 + 1)
 
+static void fd_planet_file_name(CPU *cpu, char *out, size_t outsz)
+{
+    char planet[PLANET_UTF8_MAX], name[PLANET_UTF8_MAX];
+    char raw[GUEST_PLANET_NAME_MAX + 1];
+    fd_guest_read(cpu, 0x3B2Du, 0xFF3Du, raw, sizeof raw);
+    guest_cp437_to_utf8(raw, planet, sizeof planet);
+    save_name_clean(planet, name, sizeof name);
+    snprintf(out, outsz, "%s%s", name[0] ? name : "SIMEARTH",
+             strchr(name, '.') ? "" : ".pla");
+}
+
 static void fd_build_default_name(CPU *cpu, int is_save, char *out,
                                   size_t outsz)
 {
     out[0] = 0;
     if (is_save) {
         if (g_last_save_path[0]) {
-            snprintf(out, outsz, "%s", g_last_save_path);
+            char dir[HOST_PATH_MAX];
+            /* Windows refuses to open the dialog at all in a folder that is gone,
+             * as on a drive that was pulled out.  Offer the name alone. */
+            int there = host_path_dir(g_last_save_path, dir, sizeof dir) &&
+                        host_path_kind(dir) == HOST_PATH_DIR;
+            snprintf(out, outsz, "%s", there ? g_last_save_path
+                                             : host_path_base(g_last_save_path));
             return;
         }
         if (g_prev_default_valid && g_prev_default[0] &&
@@ -756,13 +754,7 @@ static void fd_build_default_name(CPU *cpu, int is_save, char *out,
             snprintf(out, outsz, "%s", g_prev_default);
             return;
         }
-        char planet[PLANET_UTF8_MAX], name[PLANET_UTF8_MAX];
-        char raw[GUEST_PLANET_NAME_MAX + 1];
-        fd_guest_read(cpu, 0x3B2Du, 0xFF3Du, raw, sizeof raw);
-        guest_cp437_to_utf8(raw, planet, sizeof planet);
-        save_name_clean(planet, name, sizeof name);
-        snprintf(out, outsz, "%s%s", name[0] ? name : "SIMEARTH",
-                 strchr(name, '.') ? "" : ".pla");
+        fd_planet_file_name(cpu, out, outsz);
     } else {
         const char *last = g_last_load_path[0] ? g_last_load_path
                                                : g_last_save_path;
@@ -770,6 +762,96 @@ static void fd_build_default_name(CPU *cpu, int is_save, char *out,
             if (!host_path_dir(last, out, outsz)) out[0] = 0;
         }
     }
+}
+
+/* Show the dialog.  out gets an absolute path, for a save with an extension.
+ * The dialog asks before it replaces a file, but only for the name it returned.
+ * If adding ".pla" leads to another file, show it again with that name. */
+static FileDialogResult fd_choose(const FileDialogRequest *request, char *out,
+                                  size_t outsz)
+{
+    FileDialogRequest req = *request;
+    char chosen[FD_PATH_MAX], full[FD_PATH_MAX], again[FD_PATH_MAX], title[300];
+    g_last_error[0] = 0;
+    for (int tries = 0; tries < 20; tries++) {
+        chosen[0] = 0;
+        FileDialogResult r = fd_call_provider(&req, chosen, sizeof chosen);
+        if (r != FILE_DIALOG_RESULT_CHOSEN) return r;
+        if (!chosen[0]) {
+            fd_set_error("dialog returned an empty path");
+            return FILE_DIALOG_RESULT_ERROR;
+        }
+        if (!host_path_abs(chosen, full, sizeof full)) {
+            fd_set_error("cannot use '%s': %s", chosen, strerror(errno));
+            return FILE_DIALOG_RESULT_ERROR;
+        }
+        int add = req.is_save && !strchr(host_path_base(full), '.');
+        int n = snprintf(out, outsz, "%s%s", full, add ? ".pla" : "");
+        if (n < 0 || (size_t)n >= outsz) {
+            fd_set_error("cannot use '%s': the name is too long", chosen);
+            return FILE_DIALOG_RESULT_ERROR;
+        }
+        if (!add || host_path_kind(out) <= HOST_PATH_ABSENT)
+            return FILE_DIALOG_RESULT_CHOSEN;
+        trace_log("[DIALOG] '%s' exists; asking again\n", out);
+        snprintf(again, sizeof again, "%s", out);
+        snprintf(title, sizeof title, host_text("dialog.exists",
+                 "%.150s already exists. Save again to replace it."),
+                 host_path_base(again));
+        req.default_path = again;
+        req.title = title;
+    }
+    fd_set_error("the dialog kept returning a name without .pla");
+    return FILE_DIALOG_RESULT_ERROR;
+}
+
+FileDialogResult file_dialog_ask_save(CPU *cpu, const char *title, char *out,
+                                      size_t outsz)
+{
+    char suggest[FD_PATH_MAX];
+    FileDialogRequest req;
+    memset(&req, 0, sizeof req);
+    if (!file_dialog_enabled()) return FILE_DIALOG_RESULT_UNAVAILABLE;
+    fd_planet_file_name(cpu, suggest, sizeof suggest);
+    req.is_save = 1;
+    req.title = title ? title : "Save Planet";
+    req.filter_label = "SimEarth planet saves (*.pla)";
+    req.filter_pattern = "*.pla";
+    req.default_path = suggest;
+    FileDialogResult r = fd_choose(&req, out, outsz);
+    trace_log("[DIALOG] host save title='%s' suggest='%s' result=%d '%s'\n", req.title,
+              suggest, (int)r, r == FILE_DIALOG_RESULT_CHOSEN ? out : "");
+    return r;
+}
+
+static void fd_load_request(CPU *cpu, FileDialogRequest *req, char *dir,
+                            size_t dirsz)
+{
+    fd_build_default_name(cpu, 0, dir, dirsz);
+    memset(req, 0, sizeof *req);
+    req->title = "Load Planet";
+    req->filter_label = "SimEarth planet saves (*.pla)";
+    req->filter_pattern = "*.pla";
+    req->initial_dir = dir[0] ? dir : NULL;
+}
+
+FileDialogResult file_dialog_choose_planet(char *out, size_t outsz)
+{
+    char dir[FD_PATH_MAX], chosen[FD_PATH_MAX] = "";
+    FileDialogRequest req;
+    out[0] = 0;
+    g_last_error[0] = 0;
+    if (!file_dialog_enabled()) return FILE_DIALOG_RESULT_UNAVAILABLE;
+    fd_load_request(NULL, &req, dir, sizeof dir);
+    FileDialogResult r = fd_call_provider(&req, chosen, sizeof chosen);
+    if (r != FILE_DIALOG_RESULT_CHOSEN) return r;
+    if (!chosen[0] || !host_path_abs(chosen, out, outsz)) {
+        out[0] = 0;
+        fd_set_error("cannot use '%s'", chosen);
+        return FILE_DIALOG_RESULT_ERROR;
+    }
+    snprintf(g_last_load_path, sizeof g_last_load_path, "%s", out);
+    return r;
 }
 
 static int fd_handle_writer_entry(CPU *cpu)
@@ -799,72 +881,51 @@ static int fd_handle_picker(CPU *cpu)
     const char *kind_name = is_save ? "save" : "load";
 
     char default_buf[FD_PATH_MAX];
-    fd_build_default_name(cpu, is_save, default_buf, sizeof default_buf);
     FileDialogRequest req;
-    memset(&req, 0, sizeof req);
-    req.is_save = is_save;
-    req.title = is_save ? "Save Planet" : "Load Planet";
-    req.filter_label = "SimEarth planet saves (*.pla)";
-    req.filter_pattern = "*.pla";
+    fd_load_request(cpu, &req, default_buf, sizeof default_buf);
     if (is_save) {
+        fd_build_default_name(cpu, 1, default_buf, sizeof default_buf);
+        req.is_save = 1;
+        req.title = "Save Planet";
         req.default_path = default_buf[0] ? default_buf : NULL;
         req.initial_dir = NULL;
-    } else {
-        req.default_path = NULL;
-        req.initial_dir = default_buf[0] ? default_buf : NULL;
     }
 
-    char chosen[FD_PATH_MAX];
-    chosen[0] = 0;
-    g_last_error[0] = 0;
+    char final_path[FD_PATH_MAX], why[200] = "";
     int refused = 0;
-    FileDialogResult res = fd_call_provider(&req, chosen, sizeof chosen);
+    FileDialogResult res = fd_choose(&req, final_path, sizeof final_path);
 
     if (res == FILE_DIALOG_RESULT_CHOSEN) {
-        if (!chosen[0]) {
-            fd_set_error("dialog returned an empty path");
+        if (!save_path_check(final_path, sim_runtime_game_dir(), why,
+                             sizeof why) && errno != EPERM) {
+            fd_set_error("cannot use '%s': %s", final_path, why);
+            res = FILE_DIALOG_RESULT_ERROR;
+        } else if (why[0]) {
+            fd_set_error("refusing to use original game directory: %s (%s)",
+                         final_path, why);
+            fprintf(stderr, "[DIALOG] %s\n", g_last_error);
+            host_error_report(HOST_ERR_DIALOG_GAME_DIR, final_path,
+                              "'%s' is in your original game folder", final_path);
+            refused = 1;
             res = FILE_DIALOG_RESULT_ERROR;
         } else {
-            char norm[FD_PATH_MAX], final_path[FD_PATH_MAX], why[200] = "";
-            int fits = host_path_abs(chosen, norm, sizeof norm);
-            if (fits && is_save)
-                fd_append_pla_if_missing(norm, final_path, sizeof final_path);
-            else if (fits)
-                snprintf(final_path, sizeof final_path, "%s", norm);
-            if (!fits) {
-                fd_set_error("cannot use '%s': %s", chosen, strerror(errno));
-                res = FILE_DIALOG_RESULT_ERROR;
-            } else if (!save_path_check(final_path, sim_runtime_game_dir(), why,
-                                        sizeof why) && errno != EPERM) {
-                fd_set_error("cannot use '%s': %s", final_path, why);
-                res = FILE_DIALOG_RESULT_ERROR;
-            } else if (why[0]) {
-                fd_set_error("refusing to use original game directory: %s (%s)",
-                             final_path, why);
-                fprintf(stderr, "[DIALOG] %s\n", g_last_error);
-                host_error_report(HOST_ERR_DIALOG_GAME_DIR, final_path,
-                                  "'%s' is in your original game folder", final_path);
-                refused = 1;
+            char token[32];
+            if (!fd_make_token(kind, token, sizeof token)) {
+                fd_set_error("cannot allocate synthetic filename");
                 res = FILE_DIALOG_RESULT_ERROR;
             } else {
-                char token[32];
-                if (!fd_make_token(kind, token, sizeof token)) {
-                    fd_set_error("cannot allocate synthetic filename");
-                    res = FILE_DIALOG_RESULT_ERROR;
-                } else {
-                    fd_add_mapping(token, kind, final_path);
-                    fd_guest_write(cpu, buf_seg, buf_off, token, 32);
-                    if (is_save)
-                        snprintf(g_last_save_path, sizeof g_last_save_path,
-                                 "%s", final_path);
-                    else
-                        snprintf(g_last_load_path, sizeof g_last_load_path,
-                                 "%s", final_path);
-                    trace_log("[DIALOG] %s chosen '%s' -> guest alias '%s'\n",
-                              kind_name, final_path, token);
-                    g_prev_default_cleared = 0;
-                    return fd_skip_retf(cpu, 1);
-                }
+                fd_add_mapping(token, kind, final_path);
+                fd_guest_write(cpu, buf_seg, buf_off, token, 32);
+                if (is_save)
+                    snprintf(g_last_save_path, sizeof g_last_save_path,
+                             "%s", final_path);
+                else
+                    snprintf(g_last_load_path, sizeof g_last_load_path,
+                             "%s", final_path);
+                trace_log("[DIALOG] %s chosen '%s' -> guest alias '%s'\n",
+                          kind_name, final_path, token);
+                g_prev_default_cleared = 0;
+                return fd_skip_retf(cpu, 1);
             }
         }
     }

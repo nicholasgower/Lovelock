@@ -1,11 +1,12 @@
 /*
- * host_ui.c - overlay root, F9 settings page and headless test backend
+ * host_ui.c - overlay root, settings page and headless test backend
  * (issues #4, #40 and #41).  See host_ui.h and docs/OVERLAY.md.  The settings
  * themselves are rows in host/host_settings.c.
  */
 #include "host_ui.h"
-#include "host/page_dashboard.h"
-#include "host/page_mapview.h"
+#include "audio_output.h"
+#include "host/device_volumes.h"
+#include "host/page_hub.h"
 #include "host/host_clipboard.h"
 #include "host/host_text.h"
 #include <stdio.h>
@@ -63,6 +64,8 @@ static void ui_value_text(int id, const HostUiSettingState *st,
         snprintf(buf, bufsz, "%s", st->i ? "on" : "off");
     else if (s->type == HOST_TYPE_PATH && !st->text[0])
         snprintf(buf, bufsz, "%s", s->empty_text);
+    else if (id == HOST_UI_SET_AUDIO_DEVICE)
+        snprintf(buf, bufsz, "%s", audio_output_text_name(st->text));
     else
         ui_persist_text(id, st, buf, bufsz);
 }
@@ -156,6 +159,12 @@ static void ui_default_state(int id, HostUiSettingState *st)
         (void)host_setting_parse(s, s->def, &st->i);
 }
 
+static void ui_main_volume(HostUi *ui)
+{
+    ui->main_volume = ui->s[HOST_UI_SET_VOLUME].i;
+    ui->main_volume_source = ui->s[HOST_UI_SET_VOLUME].source;
+}
+
 void host_ui_init(HostUi *ui, const HostUiHost *host)
 {
     if (!ui) return;
@@ -171,6 +180,7 @@ void host_ui_init(HostUi *ui, const HostUiHost *host)
     ui->initialized = 1;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
         ui_default_state(id, &ui->s[id]);
+    ui_main_volume(ui);
 }
 
 int host_ui_set_initial(HostUi *ui, HostUiSettingId id, const char *text,
@@ -185,6 +195,7 @@ int host_ui_set_initial(HostUi *ui, HostUiSettingId id, const char *text,
         snprintf(st.text, sizeof st.text, "%s", text ? text : "");
     st.source = source;
     ui->s[id] = st;
+    if (id == HOST_UI_SET_VOLUME) ui_main_volume(ui);
     return 0;
 }
 
@@ -311,6 +322,9 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     if (changed) *changed = 0;
     char persist[1024];
     ui_persist_text((int)id, cand, persist, sizeof persist);
+    /* For messages: a device without its id. */
+    const char *shown = id == HOST_UI_SET_AUDIO_DEVICE ?
+                        audio_output_text_name(persist) : persist;
     char err[256];
     err[0] = '\0';
     if (desc->validate && desc->validate(persist, err, sizeof err) != 0) {
@@ -331,7 +345,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
         if (changed) *changed = 1;
         ui_status(ui, 0, host_text("settings.status.session",
                                    "%s = %s for this session (safe mode)"),
-                  desc->key, persist);
+                  desc->key, shown);
         ui_log(ui, "[UI] set %s=%s source=session mode=live", desc->key, persist);
         return 0;
     }
@@ -342,10 +356,19 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
         ui_log(ui, "[UI] error id=%s: no prefs file", desc->key);
         return -1;
     }
+    /* A chosen output device has its own volume; the main one stays. */
+    int own = id == HOST_UI_SET_VOLUME && ui->volume_device[0];
+    char volumes[DEVICE_VOLUMES_MAX];
+    HostUiSettingState *all = &ui->s[HOST_UI_SET_DEVICE_VOLUMES];
+    if (own && !device_volumes_set(all->text, ui->volume_device, cand->i, volumes,
+                                   sizeof volumes))
+        own = 0;
     int clear_optional = desc->type == HOST_TYPE_PATH && !persist[0];
     int wrc = clear_optional ?
         host_prefs_remove_key(ui->host.prefs_path, desc->key, err, sizeof err) :
-        host_prefs_update_file(ui->host.prefs_path, desc->key, persist,
+        host_prefs_update_file(ui->host.prefs_path,
+                               own ? host_setting(HOST_UI_SET_DEVICE_VOLUMES)->key :
+                                     desc->key, own ? volumes : persist,
                                err, sizeof err);
     if (wrc != 0) {
         if (!err[0]) snprintf(err, sizeof err, "cannot update prefs");
@@ -362,13 +385,30 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     ui->s[id].source = clear_optional ? HOST_UI_SRC_DEFAULT : HOST_UI_SRC_PREFS;
     ui->s[id].pending_restart = desc->restart_required ? 1 : 0;
     ui->s[id].session = 0;
+    if (own) {
+        snprintf(all->text, sizeof all->text, "%s", volumes);
+        all->source = HOST_UI_SRC_PREFS;
+        all->session = 0;
+    } else if (id == HOST_UI_SET_VOLUME) {
+        ui_main_volume(ui);
+    }
     if (changed) *changed = 1;
-    if (clear_optional) {
-        ui_status(ui, 0, host_text("settings.status.cleared",
-                                   "Cleared %s (restart required)"), desc->key);
-        ui_log(ui, "[UI] cleared %s source=prefs mode=restart-required",
-               desc->key);
-        ui_log(ui, "[UI] pending_restart id=%s value=", desc->key);
+    if (own) {
+        ui_status(ui, 0, host_text("settings.status.saved_device",
+                                   "Saved %s = %s for %s"), desc->key, persist,
+                  audio_output_text_name(ui->volume_device));
+        ui_log(ui, "[UI] set %s=%s source=prefs mode=live scope=device",
+               desc->key, persist);
+    } else if (clear_optional) {
+        int later = desc->restart_required;
+        ui_status(ui, 0, later ?
+                  host_text("settings.status.cleared",
+                            "Cleared %s (restart required)") :
+                  host_text("settings.status.cleared_live",
+                            "Cleared %s (applied)"), desc->key);
+        ui_log(ui, "[UI] cleared %s source=prefs mode=%s", desc->key,
+               later ? "restart-required" : "live");
+        if (later) ui_log(ui, "[UI] pending_restart id=%s value=", desc->key);
     } else if (desc->restart_required) {
         ui_status(ui, 0, host_text("settings.status.saved_restart",
                                    "Saved %s = %s (restart required)"),
@@ -379,7 +419,7 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     } else {
         ui_status(ui, 0, host_text("settings.status.saved_live",
                                    "Saved %s = %s (applied)"),
-                  desc->key, persist);
+                  desc->key, shown);
         ui_log(ui, "[UI] set %s=%s source=prefs mode=live",
                desc->key, persist);
     }
@@ -441,6 +481,59 @@ int host_ui_step_setting(HostUi *ui, HostUiSettingId id, int steps)
     int r = ui_adjust(ui, (int)id, steps);
     host_pages_invalidate(&ui->pages);      /* F9 may be showing the row */
     return r;
+}
+
+int host_ui_set_text(HostUi *ui, HostUiSettingId id, const char *text)
+{
+    const HostSetting *s = host_setting((int)id);
+    if (!ui || !ui->initialized || !s ||
+        (s->type != HOST_TYPE_LIST && s->type != HOST_TYPE_PATH))
+        return HOST_UI_EVENT_IGNORED;
+    ui_clear_status(ui);
+    int r = HOST_UI_EVENT_HANDLED, changed = 0;
+    if (!ui_refuse_change(ui, id)) {
+        HostUiSettingState cand = ui->s[id];
+        snprintf(cand.text, sizeof cand.text, "%s", text);
+        if (ui_commit_state(ui, id, &cand, &changed) == 0 && changed)
+            r |= HOST_UI_EVENT_CHANGED;
+    }
+    host_pages_invalidate(&ui->pages);
+    return r;
+}
+
+void host_ui_set_output_device(HostUi *ui, const char *device)
+{
+    if (!ui || !ui->initialized) return;
+    snprintf(ui->volume_device, sizeof ui->volume_device, "%s", device);
+    /* Safe mode uses nothing that was saved. */
+    if (ui->safe_mode || host_ui_setting_locked(ui, HOST_UI_SET_VOLUME)) return;
+    const HostUiSettingState *all = &ui->s[HOST_UI_SET_DEVICE_VOLUMES];
+    HostUiSettingState *st = &ui->s[HOST_UI_SET_VOLUME], next = *st;
+    next.i = ui->main_volume;
+    next.source = ui->main_volume_source;
+    /* After a reset for this session they are saved, but not in use. */
+    if (*device && !all->session &&
+        device_volumes_get(all->text, device, &next.i))
+        next.source = HOST_UI_SRC_PREFS;
+    char err[256];
+    if (next.i != st->i &&
+        ui_apply_live(ui, HOST_UI_SET_VOLUME, &next, err, sizeof err) != 0)
+        return;
+    *st = next;
+    host_pages_invalidate(&ui->pages);
+}
+
+void host_ui_clear_message(HostUi *ui)
+{
+    ui_clear_status(ui);
+}
+
+/* Some settings have a page instead of a text field.  Returns 0 if this one
+ * does not, or if the page is not there. */
+static int ui_open_setting_page(HostUi *ui, int row)
+{
+    if (row != HOST_UI_SET_AUDIO_DEVICE) return 0;
+    return host_pages_open(&ui->pages, HOST_UI_PAGE_AUDIO) != HOST_UI_EVENT_IGNORED;
 }
 
 static int ui_start_edit(HostUi *ui, int setting)
@@ -540,6 +633,7 @@ static int ui_reset_tab(const HostUi *ui)       /* -1 = all */
     return ui->confirm_row == HOST_UI_ROW_RESET_TAB ? ui->tab : -1;
 }
 
+static int ui_confirm_restart(HostUi *ui);
 /* A hidden row also stands for something this session would save when it ends,
  * so a reset has to reach it even if nothing is saved yet. */
 static void ui_reset_unsaved(HostUi *ui, int tab)
@@ -556,6 +650,11 @@ static void ui_reset_unsaved(HostUi *ui, int tab)
 static void ui_open_confirm(HostUi *ui, int row)
 {
     ui->confirm_row = row;
+    if (row == HOST_UI_ROW_RESTART && ui->host.asks_restart &&
+        ui->host.asks_restart(ui->host.user)) {
+        ui_confirm_restart(ui);
+        return;
+    }
     if (row != HOST_UI_ROW_RESTART) {
         int n, locked, hidden, tab = ui_reset_tab(ui);
         ui_reset_count(ui, tab, &n, &locked, &hidden);
@@ -576,6 +675,7 @@ static void ui_open_confirm(HostUi *ui, int row)
         }
     }
     ui->mode = HOST_UI_MODE_CONFIRM;
+    host_pages_question(&ui->pages);
     ui->confirm_choice = HOST_UI_CONFIRM_CANCEL;
     ui->hover_button = -1;
     ui_clear_status(ui);
@@ -615,6 +715,7 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
     ui->s[id] = def;
     ui_log(ui, "[UI] reset id=%s value=%s mode=%s", s->key, now,
            s->restart_required ? "restart-required" : "live");
+    if (id == HOST_UI_SET_VOLUME) ui_main_volume(ui);
     return 0;
 }
 
@@ -642,7 +743,9 @@ static int ui_reset_session(HostUi *ui)
             continue;
         }
         int is_hidden = (s->flags & HOST_SET_HIDDEN) != 0;
-        if (strcmp(was, now) == 0 && !is_hidden) continue;
+        /* A device's own volume can hide a main one that is not the default. */
+        int main_differs = id == HOST_UI_SET_VOLUME && ui->main_volume != def.i;
+        if (strcmp(was, now) == 0 && !is_hidden && !main_differs) continue;
         if (ui_apply_live(ui, (HostUiSettingId)id, &def, err, sizeof err) != 0) {
             if (!failed++)
                 snprintf(first_err, sizeof first_err, "%s: %s", ui_label(s), err);
@@ -650,8 +753,12 @@ static int ui_reset_session(HostUi *ui)
         }
         def.source = st->source;
         def.session = st->source == HOST_UI_SRC_PREFS;
+        /* Kept, so that a change of one device does not lose the others. */
+        if (id == HOST_UI_SET_DEVICE_VOLUMES)
+            snprintf(def.text, sizeof def.text, "%s", st->text);
         *st = def;
-        if (is_hidden) hidden = 1;
+        if (id == HOST_UI_SET_VOLUME) ui_main_volume(ui);
+        if (is_hidden) hidden = 1 + id;
         else changed++;
         ui_log(ui, "[UI] reset id=%s value=%s mode=session", s->key, now);
     }
@@ -660,7 +767,10 @@ static int ui_reset_session(HostUi *ui)
     if (failed) {
         ui_status(ui, 1, "%s", first_err);
     } else if (hidden && !changed && !waiting) {
-        ui_status(ui, 0, "%s", host_text("settings.status.reset_window_session",
+        ui_status(ui, 0, "%s", hidden == 1 + HOST_UI_SET_DEVICE_VOLUMES ?
+                  host_text("settings.status.reset_volumes_session",
+                  "Device volumes not used this session, but still saved") :
+                  host_text("settings.status.reset_window_session",
                   "Window position not used this session, but still saved"));
     } else {
         char kept[64];
@@ -705,7 +815,7 @@ static int ui_confirm_reset(HostUi *ui)
         } else if (ui->s[id].source != HOST_UI_SRC_DEFAULT || ui->s[id].session) {
             int rc = ui_reset_setting(ui, (HostUiSettingId)id, err, sizeof err);
             if (rc == 0) {
-                if (s->flags & HOST_SET_HIDDEN) hidden = 1;
+                if (s->flags & HOST_SET_HIDDEN) hidden = 1 + id;
                 else changed++;
                 restart |= ui->s[id].pending_restart;
                 continue;
@@ -745,8 +855,11 @@ static int ui_confirm_reset(HostUi *ui)
         ui_status(ui, 0, "%s", host_text("settings.status.reset_safe",
                   "Reset saved.  Restart game now leaves safe mode."));
     } else if (hidden && !changed) {
-        ui_status(ui, 0, "%s", host_text("settings.status.reset_window",
-                                         "Window position forgotten"));
+        ui_status(ui, 0, "%s", hidden == 1 + HOST_UI_SET_DEVICE_VOLUMES ?
+                  host_text("settings.status.reset_volumes",
+                            "Device volumes forgotten") :
+                  host_text("settings.status.reset_window",
+                            "Window position forgotten"));
     } else {
         char kept[64];
         kept[0] = '\0';
@@ -797,12 +910,8 @@ static int ui_cancel_confirm(HostUi *ui)
                   host_text("settings.status.reset_cancelled", "Reset cancelled"));
         ui_log(ui, "[UI] reset_cancelled");
     }
+    if (ui->confirm_only) host_pages_close(&ui->pages, HOST_UI_PAGE_SETTINGS);
     return HOST_UI_EVENT_HANDLED;
-}
-
-static int ui_close_overlay(HostUi *ui)
-{
-    return host_pages_close(&ui->pages, HOST_UI_PAGE_SETTINGS);
 }
 
 /* Why there is no sound although Mute is off, or 0. */
@@ -861,6 +970,13 @@ static int ui_test_tone(HostUi *ui, int speaker)
     return HOST_UI_EVENT_HANDLED;
 }
 
+int host_ui_play_test_tone(HostUi *ui)
+{
+    int r = ui_test_tone(ui, 0);
+    host_pages_invalidate(&ui->pages);
+    return r;
+}
+
 static int ui_activate_selected(HostUi *ui)
 {
     if (ui->selected == HOST_UI_ROW_TEST_TONE) return ui_test_tone(ui, 0);
@@ -874,16 +990,12 @@ static int ui_activate_selected(HostUi *ui)
     if (ui->selected == HOST_UI_ROW_SHORTCUTS)
         return host_pages_open(&ui->pages, HOST_UI_PAGE_SHORTCUTS);
     if (ui->selected == HOST_UI_ROW_CLOSE)
-        return ui_close_overlay(ui);
-    if (ui->selected == HOST_UI_ROW_MAPVIEW)
-        return host_pages_open(&ui->pages, HOST_PAGE_MAPVIEW);
-    if (ui->selected == HOST_UI_ROW_DASHBOARD)
-        return host_pages_open(&ui->pages, HOST_PAGE_DASHBOARD);
+        return host_pages_close_all(&ui->pages);
     if (ui->selected < 0 || ui->selected >= HOST_UI_SET_COUNT)
         return HOST_UI_EVENT_HANDLED;
     HostUiSettingId id = (HostUiSettingId)ui->selected;
     const HostSetting *desc = host_setting((int)id);
-    if (!desc) return HOST_UI_EVENT_HANDLED;
+    if (!desc || ui_open_setting_page(ui, (int)id)) return HOST_UI_EVENT_HANDLED;
     if (ui_refuse_change(ui, id)) return HOST_UI_EVENT_HANDLED;
     if (desc->type == HOST_TYPE_LIST || desc->type == HOST_TYPE_PATH) {
         ui_start_edit(ui, ui->selected);
@@ -899,6 +1011,7 @@ static void ui_page_open(void *user)
     ui->hover_tab = -1;
     ui->confirm_choice = HOST_UI_CONFIRM_CANCEL;
     ui->edit_setting = -1;
+    ui->confirm_only = 0;
     ui_log(ui, "[UI] open");
     ui_set_tab(ui, HOST_TAB_DISPLAY, 0);
 }
@@ -1153,7 +1266,7 @@ static int ui_list_key(HostUi *ui, HostUiKey key, HwView view)
     switch (key) {
         case HOST_UI_KEY_F9:
         case HOST_UI_KEY_ESCAPE:
-            return ui_close_overlay(ui);
+            return HOST_UI_EVENT_IGNORED;       /* the page stack closes */
         case HOST_UI_KEY_LEFT:
             return ui_adjust_selected(ui, -1);
         case HOST_UI_KEY_RIGHT:
@@ -1276,7 +1389,7 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
     ui->selected = row;
     if (row >= HOST_UI_SET_COUNT) return ui_activate_selected(ui);
     const HostSetting *desc = host_setting(row);
-    if (!desc) return HOST_UI_EVENT_HANDLED;
+    if (!desc || ui_open_setting_page(ui, row)) return HOST_UI_EVENT_HANDLED;
     if (ui_refuse_change(ui, (HostUiSettingId)row)) return HOST_UI_EVENT_HANDLED;
     if (desc->type == HOST_TYPE_LIST || desc->type == HOST_TYPE_PATH) {
         ui_start_edit(ui, row);
@@ -1294,12 +1407,6 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
 /* English texts of the action rows. */
 #define ACTION(row) [HOST_UI_ROW_##row - HOST_UI_SET_COUNT]
 static const struct { const char *key, *label, *note, *help; } g_actions[] = {
-    ACTION(MAPVIEW) = { "mapview", "Map viewer", "layers, zoom and export",
-      "Look at the planet's map layers in full window detail and save them as "
-      "PNG.  It only reads the game; edit in the game's own map." },
-    ACTION(DASHBOARD) = { "dashboard", "Planet dashboard", "charts and export",
-      "Chart the planet's recorded history and save it as CSV or PNG.  It only "
-      "reads the game." },
     ACTION(RESET_TAB) = { "reset_tab", "Reset this tab", "",
       "Go back to the defaults for this tab, saved or for this session only.  "
       "Settings fixed by the command line or environment stay as they are." },
@@ -1323,13 +1430,17 @@ static const struct { const char *key, *label, *note, *help; } g_actions[] = {
 };
 #undef ACTION
 
-/* "F9 / Esc", with the key that is in use now. */
+/* "F9 / Esc", with the key that is in use now; without Esc where that only goes
+ * back to the menu. */
 static const char *ui_close_keys(const HostUi *ui, const char *sep, char *buf,
                                  size_t bufsz)
 {
     char key[64] = "F9";
     if (ui->host.close_key) ui->host.close_key(ui->host.user, key, sizeof key);
-    snprintf(buf, bufsz, "%s%sEsc", key, *key ? sep : "");
+    if (*key && host_pages_is_open(&ui->pages, HOST_PAGE_HUB))
+        snprintf(buf, bufsz, "%s", key);
+    else
+        snprintf(buf, bufsz, "%s%sEsc", key, *key ? sep : "");
     return buf;
 }
 
@@ -1424,7 +1535,8 @@ static void ui_build_help(const HostUi *ui, int row, char *out, size_t outsz)
     if (s->type == HOST_TYPE_PATH && ui->s[row].text[0]) {
         /* The row cuts long paths short. */
         size_t n = strlen(out);
-        snprintf(out + n, outsz - n, "\n%s", ui->s[row].text);
+        snprintf(out + n, outsz - n, "\n%s", row == HOST_UI_SET_AUDIO_DEVICE ?
+                 audio_output_text_name(ui->s[row].text) : ui->s[row].text);
     }
 }
 
@@ -1754,8 +1866,19 @@ int host_ui_key_event_mods(HostUi *ui, HostUiKey key, unsigned mods)
 {
     if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
     if (key == HOST_UI_KEY_F9 && !host_pages_modal_open(&ui->pages))
-        return host_pages_open(&ui->pages, HOST_UI_PAGE_SETTINGS);
+        return host_pages_open(&ui->pages, host_pages_has(&ui->pages, HOST_PAGE_HUB) ?
+                               HOST_PAGE_HUB : HOST_UI_PAGE_SETTINGS);
     return host_pages_key(&ui->pages, key, mods);
+}
+
+int host_ui_ask_restart(HostUi *ui)
+{
+    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
+    int r = host_pages_open(&ui->pages, HOST_UI_PAGE_SETTINGS);
+    if (!(r & HOST_UI_EVENT_OPENED)) return r;
+    ui_open_confirm(ui, HOST_UI_ROW_RESTART);
+    ui->confirm_only = 1;
+    return r;
 }
 
 int host_ui_char_event(HostUi *ui, uint32_t cp)

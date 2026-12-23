@@ -2,7 +2,7 @@
  * save_txn.h - atomic replacement of .pla saves at the DOS file-handle layer.
  *
  * The guest writer (ovl24_2E747) keeps writing through INT 21h, but its bytes
- * go to "<dest>.<pid>-<n>.lvtmp" next to the destination.  The write that
+ * go to "~$<name>.<pid>-<n>.lvtmp" next to the destination.  The write that
  * completes the 40,987-byte image flushes, validates, backs up and renames it
  * over the destination before returning to the guest.  Publishing there,
  * rather than at INT 21h 3Eh, matters because the guest shows its modal
@@ -47,6 +47,9 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
 
 /* Stream for reads and seeks; NULL once the save is published or failed. */
 FILE *save_txn_file(SaveTxn *t);
+
+/* The file being replaced, with links followed. */
+const char *save_txn_dest(const SaveTxn *t);
 
 /* Write at the current position.  Returns n, or 0 after any failure: the guest
  * CRT treats 0 as "disk full" but silently accepts a nonzero short count. */

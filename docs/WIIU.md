@@ -22,7 +22,8 @@ Validated under Cemu 2.6 on Windows:
   **Continue** on the copy-protection prompt advances to New Planet setup
   (copy-protection auto-answer from the public fact table works);
 - **Plus** (sent through Cemu's keyboard-mapped GamePad profile) opens and
-  closes the host **Lovelock Settings** overlay (`F9` in the desktop build);
+  closes the host overlay (`F9` in the desktop build, which since #25 is the Lovelock
+  menu with the settings in it);
 - all writes (prefs, logs, `work/`, saves) landed in
   `sd:/wiiu/apps/lovelock/`, never `/vol/content`.
 
@@ -166,7 +167,7 @@ GamePad input onto it through SDL2's Wii U joystick/touch events:
 | **A / B / X / Y** | Enter / Escape / Space / Backspace |
 | **D-pad** | Arrow keys |
 | **L / R** | F1 (guest Help) / Tab |
-| **Plus** | Open/close the host **Lovelock Settings** overlay (same as desktop F9) |
+| **Plus** | Open/close the Lovelock menu with the settings (same as desktop F9) |
 | **Minus** | Open the Wii U software keyboard (SWKBD); entered text is converted to DOS CP437 and injected as guest key make/break events |
 
 In the settings overlay, touch/right-stick pointer and A/B/D-pad/L/R navigate

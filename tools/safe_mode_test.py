@@ -39,9 +39,9 @@ BOOT = "booting recompiled SimEarth"
 NEUTRAL = "scale=1 fullscreen=0 volume=100 mute=0 save_backups=1"
 WATCHDOG = 3        # exit code of a run that was still going
 
-# F9, then the bottom rows: Reset this tab, Reset all, Restart, Close.
-RESET_ALL = "300:key:F9;340:key:END;370:key:UP;400:key:UP;430:key:ENTER;"
-RESET_TAB = "300:key:F9;340:key:END;360:key:UP;380:key:UP;400:key:UP;430:key:ENTER;"
+# Ctrl+F9, then the bottom rows: Reset this tab, Reset all, Restart, Close.
+RESET_ALL = "300:press:CTRL+F9;340:key:END;370:key:UP;400:key:UP;430:key:ENTER;"
+RESET_TAB = "300:press:CTRL+F9;340:key:END;360:key:UP;380:key:UP;400:key:UP;430:key:ENTER;"
 SAVE = "460:key:RIGHT;490:key:ENTER;"
 SESSION = "460:key:LEFT;490:key:ENTER;"
 CANCEL = "490:key:ENTER;"
@@ -285,7 +285,7 @@ class Suite:
     def session_only(self) -> None:
         body = b"# mine\nscale = 3\nvolume = 9\ncolour = red\n"
         # Change Scale, reset without saving, restart: still safe mode.
-        script = ("300:key:F9;320:key:RIGHT;" + RESET_ALL.split(";", 1)[1] +
+        script = ("300:press:CTRL+F9;320:key:RIGHT;" + RESET_ALL.split(";", 1)[1] +
                   SESSION + RESTART)
         r = self.run("session", ["--safe-mode"], prefs=body, script=script)
         self.expect(r.rc == 0 and r.boots == 2, f"exit {r.rc}, {r.boots} boots")
@@ -307,9 +307,10 @@ class Suite:
 
     def shortcuts(self) -> None:
         """The shortcuts file is not read, and a change is not written to it."""
-        keys = ["press:F5", "press:F11", "press:F9", "press:TAB", "press:TAB",
+        keys = ["press:F5", "press:F11", "press:CTRL+F9", "press:TAB", "press:TAB",
                 "press:END", *["press:UP"] * overlay_rows.ups_from_end("SHORTCUTS"),
-                "press:ENTER", "press:DOWN", "press:ENTER", "press:CTRL+F5", "press:ESC", "press:ESC", "press:CTRL+F5"]
+                "press:ENTER", *["press:DOWN"] * overlay_rows.shortcut_downs("fullscreen"),
+                "press:ENTER", "press:CTRL+F5", "press:ESC", "press:ESC", "press:CTRL+F5"]
         script = ";".join(f"{300 + 60 * i}:{k}" for i, k in enumerate(keys))
         body = b"version = 1\nprofile = default\n\n[default]\nfullscreen = F5\n"
         for name, old in (("custom", body), ("broken", b"nonsense\n"), ("none", None)):
@@ -324,7 +325,7 @@ class Suite:
                            env={"SIMEARTH_WATCHDOG": "3"})
             self.expect(r.rc == WATCHDOG, f"{name}: exit {r.rc}")
             ids = re.findall(r"\[HOST\] action id=(\w+)", r.text)
-            self.expect(ids == ["fullscreen", "overlay", "fullscreen"],
+            self.expect(ids == ["fullscreen", "settings", "fullscreen"],
                         f"{name}: host actions {ids}")
             self.expect("[HOST] shortcuts:" not in r.text,
                         f"{name}: the file was read")
@@ -390,7 +391,7 @@ class Suite:
         plain, self.exe = self.exe, exe
         try:
             r = self.start(d, ["--data-dir", str(data) + os.sep, "--volume", "30"],
-                           "my host.ini", script="300:key:F9;" + RESTART)
+                           "my host.ini", script="300:press:CTRL+F9;" + RESTART)
         finally:
             self.exe = plain
         self.expect(r.rc == 0 and r.boots == 2, f"exit {r.rc}, {r.boots} boots")

@@ -58,9 +58,11 @@ int main(void)
     CHECK(pla_load_check(g_save, PLA_FILE_SIZE + 1, NULL) == PLA_ERR_SIZE);
     CHECK(pla_load_check(g_save, 0, NULL) == PLA_ERR_SIZE);
 
-    /* Another kind of file: say that, not that its size is odd. */
+    /* The game loads a planet without the signature, so it is not refused. */
     g_save[0x41] = 'X';
-    CHECK(load_check() == PLA_ERR_SIGNATURE);
+    CHECK(pla_validate(g_save, PLA_FILE_SIZE) == PLA_ERR_SIGNATURE);
+    CHECK(pla_load_check(g_save, PLA_FILE_SIZE, &m) == 0 && m.clock_age == 4500);
+    CHECK(!pla_read_meta(g_save, PLA_FILE_SIZE, &m) && m.clock_age == 0);
     CHECK(strcmp(pla_load_error_text(PLA_ERR_SIGNATURE | PLA_ERR_SIZE),
                  pla_load_error_text(PLA_ERR_SIGNATURE)) == 0);
 

@@ -67,7 +67,8 @@ Win32/SDL2 keyboard text + physical scan translation, optional host key
 remapping (`--keymap FILE`/`SIMEARTH_KEYMAP`/prefs `keymap`), and a separate
 host prefs file plus forwarded `--volume`/`--mute`/`--save-backups`
 preferences (default behavior remains the authentic 2x/1x windowed path; see
-[docs/QOL.md](docs/QOL.md)).  An in-game F9 **settings overlay**
+[docs/QOL.md](docs/QOL.md)).  **F9** opens a menu with pause, save,
+load, guide pages, restart and quit, and Ctrl+F9 the **settings overlay**
 ([docs/OVERLAY.md](docs/OVERLAY.md)) shows every host option in described tabs,
 persists changes to host prefs while marking CLI/env-locked rows, applies
 hot-swappable settings live, and confirms before a clean self-relaunch
@@ -122,7 +123,7 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 
 | What | Where |
 |------|-------|
-| Original game files | `SIMEARTH_DIR` (default documented path below; user-supplied, never committed) |
+| Original game files | `SIMEARTH_DIR` (user-supplied, never committed) |
 | Main binary | `SIMEARTH.EXE` — 406,346 bytes, 16-bit real-mode MZ, Microsoft C 1990 |
 | Overlay modules | `GR.OVL`, `GLOBE.OVL`, `MAP.OVL`, `SIM.OVL` — code overlays with a custom descriptor/relocation format |
 | Toolbox | pcrecomp checkout (`PCRECOMP_HOME` or `C:\Users\steph\Documents\pcrecomp`; clone https://github.com/sp00nznet/pcrecomp) |
@@ -135,8 +136,8 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 Requirements: Windows or Linux (macOS builds as `Lovelock.app`, but the game has
 not been run there yet; see [docs/MACOS.md](docs/MACOS.md)), Python with capstone/unicorn for lifting (or pre-generated
 `src/recomp/gen/`), the pcrecomp checkout, a C compiler, and the original
-SimEarth DOS files pointed to by `SIMEARTH_DIR` / `--game-dir` (default on
-Windows: `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth`).
+SimEarth DOS files.  Name their folder with `SIMEARTH_DIR` or `--game-dir`, or
+choose it in the [setup window](docs/QOL.md#first-run-setup) at the first start.
 On Linux install a compiler, CMake/Ninja, `pkg-config` and `libsdl2-dev` for
 the interactive SDL2 build (or `-DSIMEARTH_USE_SDL2=OFF` for a headless build
 with the silent audio stub); install `pulseaudio-utils` (`parec`/`pactl`) for
@@ -285,8 +286,8 @@ Headless clean exits write `work/exit.bmp`.
   guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
   the last screenshot to the clipboard (Windows) and **Shift+F12** shows it in
   its folder.  `--screenshot-format bmp` keeps BMP files.  Change any of them, or
-  save sets of them as profiles, under F9 -> Input -> Keyboard shortcuts.
-  Ctrl+Shift+F9 always opens the settings.
+  save sets of them as profiles, under Ctrl+F9 -> Input -> Keyboard shortcuts.
+  Ctrl+Shift+F9 always opens the Lovelock menu.
   The guest hotkey table uses F1/arrows/space/letters (not F11/F12), and the
   game's own File -> Snapshot PCX menu is unchanged.
 - **Extra speeds:** the Speed menu lists options fastest-first and adds two
@@ -305,7 +306,7 @@ Headless clean exits write `work/exit.bmp`.
 
 | Environment variable | Meaning |
 |----------------------|---------|
-| `SIMEARTH_DIR` / `--game-dir` | directory containing `SIMEARTH.EXE` and resource/overlay files (`--exe` overrides EXE path); filenames are matched case-insensitively |
+| `SIMEARTH_DIR` / `--game-dir` | directory containing `SIMEARTH.EXE` and resource/overlay files (`--exe` overrides EXE path); filenames are matched case-insensitively.  Without either, or `game_dir` in the prefs file, a [setup window](docs/QOL.md#first-run-setup) asks |
 | `--data-dir DIR` / `RECOMPLAUNCHER_DATA` | writable data root: cwd switches there before boot, prefs default to `DIR/host.ini`, `work/` and `DIR/logs/lovelock.log` live there; CLI `--data-dir` overrides the env var |
 | `SIMEARTH_WINDOW_DRAG` | `outline` restores the original outline-only window dragging (default: the whole window follows the pointer; see `docs/QOL.md`) |
 | `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 0 = wait for window close) |
@@ -315,7 +316,10 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
+| `SIMEARTH_AUDIO_DEVICE` | sound device by its full name (default: the system default); CLI `--audio-device` overrides it, prefs `audio_device` is the fallback |
+| `SIMEARTH_AUDIO_LATENCY` | `low`, `normal` (default), `high` or `very-high`; CLI `--audio-latency` overrides it, prefs `audio_latency` is the fallback |
 | `SIMEARTH_MUTE_MINIMIZED` | `1` silences the game while its window is minimized (default 0); CLI `--mute-minimized`/`--no-mute-minimized` overrides it, prefs `mute_minimized` is the fallback |
+| `SIMEARTH_PAUSE_WHILE_OPEN` | `1` stops the planet's time while a Lovelock page is open (default 0); CLI `--pause-while-open`/`--no-pause-while-open` overrides it, prefs `pause_while_open` is the fallback |
 | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
 | `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
 | `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |
@@ -336,6 +340,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_MAP_INSPECTOR` | `pointer` or `pinned` shows the map cell under the pointer (default `off`; [docs/MAP_INSPECTOR.md](docs/MAP_INSPECTOR.md)); CLI `--map-inspector` overrides it |
+| `SIMEARTH_EVENT_LOG` | `0` stops listing the game's notices in the event log (default `1`; [docs/EVENT_LOG.md](docs/EVENT_LOG.md)); CLI `--no-event-log` |
+| `SIMEARTH_EVENT_TOAST` | `1` shows each new event for a moment (default `0`); CLI `--event-toast` |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
@@ -363,7 +369,7 @@ py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwa
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
 py -3.14 tools\settings_golden_test.py              # option help/messages/precedence vs recorded baseline (headless)
 py -3.14 tools\safe_mode_test.py                    # --safe-mode with broken prefs, saved and unsaved resets (headless)
-py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
+py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 menu, settings + restart (headless)
 py -3.14 tools\screenshot_test.py                   # F12 PNG/BMP files, names, clipboard fallback (headless)
 py -3.14 tools\host_title_test.py --exe build\Lovelock.exe # window title + icon (headless)
 py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/prefs/env + off/on boot smoke
@@ -386,6 +392,9 @@ py -3.14 tools\audio_mixer_test.py   # mixer and output backends, silent
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\conformance.py run --scenario all --check  # headless dosbox-automation, 98% scanline-aligned static-chrome gate
 ```
+
+For planets in a OneDrive, Dropbox or similar folder, see
+[docs/CLOUD_SAVES.md](docs/CLOUD_SAVES.md).
 
 See `docs/PLAYTEST.md`, `docs/CONFORMANCE.md`, `docs/TESTING.md`,
 `docs/GUEST_ABI.md` and `docs/SAVE_FORMAT.md` for scenario details, runtime
@@ -426,7 +435,7 @@ checks remain follow-up work.
 
 ### Release verification and packaging
 
-Version `0.6.1` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
+Version `0.7.0` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
 verification script for local checkouts with user-supplied game files:
 
 ```powershell
@@ -444,10 +453,10 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 # build portable setup/play archives for RecompLauncher (no lifted code)
 py -3.14 scripts\package_builder.py --platform all
 py -3.14 tools\builder_test.py `
-  --stage work\release_builder\Lovelock-v0.6.1-Windows-x64 `
+  --stage work\release_builder\Lovelock-v0.7.0-Windows-x64 `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 py -3.14 tools\builder_gui_test.py `
-  --exe work\release_builder\Lovelock-v0.6.1-Windows-x64\Lovelock.exe `
+  --exe work\release_builder\Lovelock-v0.7.0-Windows-x64\Lovelock.exe `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 py -3.14 tools\check_recomplauncher.py --schema work\recomplauncher.schema.json
 ```
@@ -571,7 +580,7 @@ Lovelock/
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
     audio_unit.c           deterministic offline synth buffer/WAV harness
     audio_fidelity.py      synthetic register traces measured against DOSBox (+ audio_render.c, audio_fidelity_ref.json)
-    audio_mixer_test.py    mixer checks offline and on silent winmm/SDL2 devices (+ audio_mixer_test.c)
+    audio_mixer_test.py    mixer checks offline and on silent winmm/SDL2 devices (+ audio_mixer_test.c, audio_output_test.c)
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     run_runtime_selftest.py, runtime_selftest.c  DOS/BIOS/mouse/video/timer
                            runtime unit selftests (game-free, MSVC + gcc)

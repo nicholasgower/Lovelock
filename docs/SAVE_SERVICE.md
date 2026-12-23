@@ -106,7 +106,13 @@ not a new planet.  "Any" answers `save_service_autosave_due()`.
 
 `save_ui_load()` is the one way to load a file for the player.  It checks the
 file, asks if there is unsaved progress (Cancel is the default), and then loads.
-A damaged file is reported without asking.
+A damaged file is reported without asking.  Without a file window,
+`save_ui_load_in_game()` asks the same and opens the game's own Load Planet; if
+`138E` is set it leaves the question to the game.
+
+Extra bytes after the planet are ignored, as in the game's own Load.  If a sync
+program has left a second version beside the file, the note about it appears after
+the load ([CLOUD_SAVES.md](CLOUD_SAVES.md)).
 
 After a host load, `138E` is cleared and the remembered file name `4B2D:5D84` is
 emptied, so Save Planet asks for a name.  A save restores the name, and with
@@ -125,6 +131,34 @@ Known limits:
 - If the game's reader fails after it has opened the file, the planet is treated
   as lost: `0ABE` is set to 0 even if it looks valid, and the outcome says so.
   The checks make this unlikely; it was only seen in unit tests.
+
+### Leaving
+
+`save_ui_may_leave()` uses the same check when the window is closed or the game is
+restarted, and asks Save, Don't save or Cancel.  `main.c` ends the game when
+`save_ui_leave_ready()` says so, after the save is on disk.
+
+- `save_service_current_file()` is the file from the player's last save or load
+  through the host's file dialog.  A new planet and any load clear it at
+  once, before the new planet is ready.  Names typed
+  in the game's own picker are not known, so the Save dialog opens for those.
+- `save_service_file_change()` compares that file's size and date with those from
+  just before it was loaded, or after it was saved.  If they differ, or the file is
+  gone, a sync program may have brought a newer planet, so the Save dialog opens and
+  its title says why.  A change that keeps both within one second is not noticed.
+- Every page closes before the question, because a page would hide why a save failed.
+- Quit in the F9 menu asks this question too.  Where Lovelock cannot ask, such as on
+  the Wii U, it runs the game's own Quit instead.
+- SDL sends a window event before `SDL_QUIT` when the window is closed.  `SDL_QUIT`
+  alone is a signal or the system and ends the game at once.  Cmd+Q on macOS also
+  looks like that, so it does not ask.
+- Windows sends no `WM_CLOSE` when it shuts down.
+- Leaving cancels a load that still waits for the game.  A quick-save requested just
+  before finishes first; if it fails and nothing else is unsaved, the game stays open
+  to show why.  Unsaved progress is checked again before the question.
+- Alt+F4 is kept from the game.  Its key table has F4 (`DGROUP:1052`, `083E`) but not
+  the BIOS code for Alt+F4 (`6B00`), while the host would send it as F4.
+- Restart skips the settings page's own confirmation when this question follows.
 
 ## 5. What a load changes
 

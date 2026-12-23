@@ -36,6 +36,7 @@ import stat
 import struct
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -3493,10 +3494,11 @@ def scenario_planet_dashboard(args, verbose):
     """The host dashboard charts the native graph history: it follows a running
     planet, stays still while paused, and its CSV equals the history in the
     planet saved next.  Then load that save and export again."""
+    import overlay_rows
+
     def open_page(t):
-        # F9, then up from Close overlay to the Planet dashboard row.
-        return [f"{t + 20 * i}:key:{k}" for i, k in
-                enumerate(["F9", "END", "UP", "UP", "UP", "UP", "ENTER"])]
+        return [f"{t + 15 * i}:key:{k}" for i, k in
+                enumerate(overlay_rows.menu_keys("dashboard"))]
 
     def show(t, *extra):
         # Open, show CO2 and Sea Temperature too, then focus Export CSV.
@@ -3610,6 +3612,200 @@ def scenario_planet_dashboard(args, verbose):
     return c, run
 
 
+EVENT_LINE = re.compile(r'^\[HOST\] event (\d+) planet=(\d+) kind=(\d) id=(\w+) '
+                        r'date="([\d,]+\.\d) Years" text="(.*?)"\r?$', re.M)
+
+
+def logged_events(run: Run) -> list[dict]:
+    """New event log entries from the trace, oldest first."""
+    return [{"serial": int(s), "planet": int(p), "kind": int(k), "id": int(i, 16),
+             "year": float(d.replace(",", "")), "text": t}
+            for s, p, k, i, d, t in EVENT_LINE.findall(run.text)]
+
+
+def check_events(c: Checker, run: Run, boxes: bool) -> list[dict]:
+    """Dates fit the title clock.  With boxes, also compare the story entries with
+    the notice windows the game really showed, one by one."""
+    name, events = run.name, logged_events(run)
+    c.need([e["serial"] for e in events] == list(range(1, len(events) + 1)),
+           f"{name}: event numbers have gaps, or an entry has no date")
+    clock = [float(m.replace(",", "")) for m in
+             re.findall(r'^\[HOST\] title=".*?, ([\d,]+\.\d) Years', run.text, re.M)]
+    at = pos = 0
+    # Each entry lies between the clock before it and the next one after it.
+    for m in re.finditer(r'^\[HOST\] (?:title=".*?, ([\d,]+\.\d) Years|event (\d+) |'
+                         r'planet )', run.text, re.M):
+        if not m[1] and not m[2]:
+            at = 0
+        elif m[1]:
+            at, pos = float(m[1].replace(",", "")), pos + 1
+        elif at:
+            e = events[int(m[2]) - 1]
+            top = clock[pos] if pos < len(clock) and clock[pos] >= at else float("inf")
+            c.need(at <= e["year"] <= top,
+                   f"{name}: {e['text']!r} dated {e['year']}, clock {at} to {top}")
+    if boxes:
+        def window(e):
+            return 11 if e["id"] < 0x40 else 5 if e["id"] in (0x6A, 0xAE2) else \
+                8 if e["id"] == 0x510 else 10
+        want = [window(e) for e in events if e["kind"] == 0]
+        shown = [int(w) for w in re.findall(r"^\[SCRIPT\] window (\d+) in front", run.text,
+                                            re.M) if int(w) in (5, 8, 10, 11)]
+        c.need(want == shown, f"{name}: logged windows {want}, the game showed {shown}")
+    c.note(f"{name}: {len(events)} entries, {sum(e['kind'] == 0 for e in events)} stories")
+    return events
+
+
+def edited_save(data: bytes, words=(), cell=None) -> bytes:
+    """A copy of a saved planet with some chunk values and map cells changed.
+    words: (chunk, index, value)."""
+    out, offset = bytearray(data), []
+    for _, _, n, size in save_format.CHUNKS:
+        offset.append((offset[-1][0] + offset[-1][1] if offset else 0, n * size))
+    for chunk, i, value in words:
+        size = save_format.CHUNKS[chunk][3]
+        at = offset[chunk][0] + i * size
+        out[at:at + size] = value.to_bytes(size, "little")
+    for i in range(8192 if cell else 0):
+        at = offset[1][0] + 2 * i
+        old = int.from_bytes(out[at:at + 2], "little")
+        out[at:at + 2] = cell(old).to_bytes(2, "little")
+    return bytes(out)
+
+
+def scenario_event_log(args, verbose):
+    """The event log with real notices: a random planet from its first day at
+    Uncapped speed, then an edited Earth at Turbo and at Ultra Fast.  Every story
+    page and box must be there once, with the date of the game's clock.  The same
+    run without the log must leave the same memory and picture."""
+    import overlay_rows
+    c = Checker("event_log", verbose)
+    boot = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+
+    # 1. A whole planet.  Enter closes the notices, which stop the game.
+    keys = boot + [(t, KEY_ENTER) for t in range(14500, 58000, 300)]
+    mouse = new_world_flow_mouse(pause_ms=None)
+    mouse.extend(slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["uncapped"]))
+    mouse.append("13900:600:340:0")
+    run = run_scenario("event_log_life", keys_script(keys), mouse_script(mouse), "", 60,
+                       args.exe, args.game_dir, holds=NEW_WORLD_HOLDS)
+    common_boot_checks(c, run)
+    events = check_events(c, run, True)
+    texts = [e["text"] for e in events]
+    for once in ("THE DAWN OF GAIA", "LIFE HAS FORMED", "EVOLUTION TIME SCALE",
+                 "Prokaryotes have evolved.", "Eukaryotes have evolved."):
+        c.need(texts.count(once) == 1, f"{once!r} logged {texts.count(once)} times")
+    for some in ("Meteor", "Volcano", "Earthquake"):
+        c.need(some in texts, f"no {some}")
+
+    # 2. A planet to edit.
+    x, y = next(p[1:] for p in PLANET_CHOICES if p[0] == "earth_modern")
+    mouse = ["0:600:340:0"]
+    mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
+    for t, spot in ((5500, DLG_CONTINUE), (6300, NEW_PLANET_EASY), (7100, (x, y)),
+                    (9300, NEW_PLANET_BEGIN), (10900, NEW_PLANET_INTRO_DISMISS)):
+        mouse.extend(click_events(t, *spot))
+    mouse.extend(drag_events(12800, 10, 8, 50, 55))
+    mouse.extend(click_events(15000, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(17700, *SAVE_DIALOG_SAVE))
+    typed = [(15600, "1474"), (16000, "1265"), (16400, "1f73"), (16800, "1474")]
+    run = run_scenario("event_log_save", keys_script(boot + typed), mouse_script(mouse),
+                       "", 22, args.exe, args.game_dir)
+    common_boot_checks(c, run)
+    save = run.run_dir / "test.pla"
+    if not c.need(save.is_file(), "planet was not saved"):
+        return c, run
+    earth = save.read_bytes()
+
+    def load(name, data, seconds, ui=(), extra=None, more_mouse=(), more_keys=(),
+             holds=()):
+        m = ["0:600:340:0"]
+        m.extend(drag_events(3600, 10, 8, *FILE_LOAD))
+        for t, spot in ((5600, DLG_CONTINUE), (6600, LOAD_DIALOG_ROW),
+                        (7400, LOAD_DIALOG_LOAD)):
+            m.extend(click_events(t, *spot))
+        r = run_scenario(name, keys_script(sorted(boot + list(more_keys))),
+                         mouse_script(m + list(more_mouse)), "", seconds, args.exe,
+                         args.game_dir,
+                         extra={"SIMEARTH_UI_SCRIPT": ";".join(ui), **(extra or {})},
+                         prepare=lambda d: (d / "test.pla").write_bytes(data),
+                         holds=holds)
+        common_boot_checks(c, r)
+        return r
+
+    # 3. Turbo.  Its cities reach the last level of technology: the exodus begins.
+    exodus = edited_save(earth, [(62, 1, 2000000)],
+                         lambda v: v | 0x1C00 if v >> 10 & 7 > 3 else v)
+    run = load("event_log_turbo", exodus, 40, ["8600:down:F10", "38000:up:F10"],
+               more_keys=[(t, KEY_ENTER) for t in range(8700, 39000, 300)],
+               holds=BOOT_HOLDS)
+    texts = [e["text"] for e in check_events(c, run, True)]
+    c.need('[HOST] osd "Turbo"' in run.text, "turbo did not start")
+    for once in ("THE EXODUS", "The planetary exodus is complete Your planet is declared "
+                 "a preserve and once again evolves naturally."):
+        c.need(texts.count(once) == 1, f"{once!r} logged {texts.count(once)} times")
+
+    # 4. Ultra Fast.  Atomic fuel runs out: a war, which the game shows only as an
+    # icon.  Then another planet, and the page.
+    war = edited_save(earth, [(52, 0, 100), (10, 34, 15)])
+    more = slow_drag_events(9000, *SPEED_TITLE, *SPEED_ITEMS["ultra"])
+    more += ["10400:600:340:0"]
+    enters = [(t, KEY_ENTER) for t in range(10500, 39000, 300)]
+    saving = drag_events(40000, 10, 8, *FILE_SAVE)
+    saving += click_events(43000, *SAVE_OVERWRITE_YES)
+    runs = [load(f"event_log_war_{n}", war, 47, extra=e, more_mouse=more + saving,
+                 more_keys=enters)
+            for n, e in (("on", {"SIMEARTH_EVENT_TOAST": "1"}),
+                         ("off", {"SIMEARTH_EVENT_LOG": "0"}))]
+    events = check_events(c, runs[0], False)
+    for text, kind in (("Nuclear War Erupts!", 2), ("Atomic Bomb", 3),
+                       ("ALERT: Atomic fuels are running out!", 1)):
+        found = [e for e in events if e["text"] == text]
+        c.need(found and all(e["kind"] == kind for e in found), f"no {text!r}")
+        c.need((f'[HOST] osd "{text}"' in runs[0].text) == (kind != 3),
+               f"wrong toast for {text!r}")
+    c.need([e["text"] for e in events].count("Nuclear War Erupts!") == 1,
+           "the war is not listed once")
+    c.need(not logged_events(runs[1]) and "[HOST] osd" not in runs[1].text,
+           "the log was not off")
+    saves = [{f.name: f.read_bytes() for f in r.run_dir.glob("*.[pP][lL][aA]")}
+             for r in runs]
+    c.note(f"saved {sorted(saves[0])}")
+    c.need(any(s != war for s in saves[0].values()), "the war planet was not saved")
+    c.need(saves[0] == saves[1], "the log changes the saved planet")
+    a, b = ([(r.run_dir / "work" / f).read_bytes() for f in ("dgroup.bin", "timeout.bmp")]
+            for r in runs)
+    c.need(a == b, "the log changes the game's data or picture")
+
+    # 5. The page, then a new planet in the same session.
+    def page(t, *extra):
+        return [f"{t + 20 * i}:key:{k}" for i, k in
+                enumerate([*overlay_rows.menu_keys("events"), *extra])]
+    more = more + drag_events(20000, 10, 8, *FILE_NEW_PLANET)
+    for t, spot in ((22700, NEW_PLANET_EASY), (23500, NEW_PLANET_RANDOM),
+                    (24700, NEW_PLANET_GEOLOGIC), (25700, NEW_PLANET_BEGIN)):
+        more += click_events(t, *spot)
+    ui = page(16000) + ["16800:snap:page", "16900:key:RIGHT", "16920:key:RIGHT",
+                        "16940:key:RIGHT", "17000:snap:wars", "17100:key:DELETE",
+                        "17200:snap:dismissed", "17300:key:ESC", "17400:key:ESC"]
+    ui += page(30000, "LEFT", "LEFT", "LEFT") + ["30800:snap:two", "30900:key:ESC", "31000:key:ESC"]
+    run = load("event_log_page", war, 32, ui, more_mouse=more,
+               more_keys=[t for t in enters if t[0] < 15500 or 27500 < t[0] < 29500])
+    events = check_events(c, run, False)
+    planets = {e["planet"] for e in events}
+    c.need(len(planets) == 2, f"entries of {len(planets)} planets, not 2")
+    c.need(all((e["year"] < 4e9) == (e["planet"] == max(planets)) for e in events),
+           "an entry is in the wrong planet's section")
+    shots = {}
+    for name in ("page", "wars", "dismissed", "two"):
+        f = run.run_dir / "work" / f"ui_{name}.ppm"
+        shots[name] = f.read_bytes() if f.is_file() else name
+    c.need(len(set(shots.values())) == 4 and all(isinstance(s, bytes) for s in
+                                                  shots.values()),
+           "the page did not change with its filter, Dismiss or a new planet")
+    return c, run
+
+
 def scenario_map_viewer(args, verbose):
     """The host map viewer follows a running planet and stays still while paused.
     Two exported layers must then match the planet saved next, cell by cell."""
@@ -3618,10 +3814,8 @@ def scenario_map_viewer(args, verbose):
     from screenshot_test import read_png
 
     def open_page(t):
-        # F9, then up from Close overlay to the Map viewer row.
-        return [f"{t + 20 * i}:key:{k}" for i, k in
-                enumerate(["F9", "END", *["UP"] * overlay_rows.ups_from_end("MAPVIEW"),
-                           "ENTER"])]
+        return [f"{t + 15 * i}:key:{k}" for i, k in
+                enumerate(overlay_rows.menu_keys("mapview"))]
 
     def press(t, *names):
         return [f"{t + 20 * i}:key:{k}" for i, k in enumerate(names)]
@@ -4173,6 +4367,88 @@ def quick_run(name, seconds, ui, args, mouse=(), keys=(), snaps=(), prepare=None
         args.exe, args.game_dir, extra=env, prepare=prepare)
 
 
+def scenario_lovelock_menu(args, verbose):
+    """The F9 menu in a running game, with pause_while_open: time stops while it is
+    open, the player's speed and pause come back, and Save, Load (with the
+    unsaved-progress question) and Quit go through to the game."""
+    import overlay_rows
+    name = "lovelock_menu"
+
+    def menu(t, entry):
+        return [(t + 40 * i, f"key:{k}") for i, k in
+                enumerate(overlay_rows.menu_keys(entry))]
+
+    ui = [
+        (13000, "press:CTRL+F6"),                       # Moderate
+        (14000, "key:F9"), (14700, "snap:menu"), (15900, "key:F9"),
+        (17000, "press:PAUSE"),                         # the player's own pause
+        (17700, "key:F9"), (18000, "key:F9"),
+        # Unpaused and paused again in the menu, which holds its own pause.
+        (18300, "key:F9"), (18500, "press:PAUSE"), (18900, "press:PAUSE"),
+        (19200, "key:F9"),
+        *menu(20000, "save"), *menu(23500, "load"),
+        (25500, "press:PAUSE"),
+        *menu(27500, "load"), (29000, "snap:ask"), (29100, "key:TAB"),
+        (29200, "key:ENTER"),
+        *menu(31500, "quit"),
+    ]
+    snaps = [(14700, "menu1"), (15700, "menu2"), (17650, "user1"), (19500, "user2"),
+             (21800, "saved"), (25300, "loaded"), (33000, "quit")]
+    # Enter closes "Saved correctly" and, before a command, an event notice.
+    keys = [(t, KEY_ENTER) for t in (1200, 2400, 22500, 27300, 31300)]
+    mouse = new_world_flow_mouse(pause_ms=None) + click_events(33300, 408, 226)
+    run = run_scenario(
+        name, keys_script(keys), mouse_script(mouse), snaps_script(snaps), 38,
+        args.exe, args.game_dir,
+        extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui),
+               "SIMEARTH_PAUSE_WHILE_OPEN": "1",
+               "SIMEARTH_FILE_DIALOG_SCRIPT": "save:menu.pla;open:menu.pla;"
+                                              "open:menu.pla"},
+        holds=[*NEW_WORLD_HOLDS, (13900, "planet"), (14600, "paused"),
+               (16600, "planet"), (17600, "paused"), (26300, "planet")])
+    c = Checker(name, verbose)
+    common_boot_checks(c, run, expect_rc=(0,))
+    modes = [t.rsplit(" - ", 1)[-1] for t in check_window_titles(c, run)[1:]]
+    modes = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+    want = ["Fast", "Moderate", "Paused", "Moderate", "Paused", "Moderate"]
+    c.need(modes[:6] == want, f"speeds {modes}, expected {want}")
+    steps = snap_steps(run)
+    c.note(f"steps {steps}, speeds {modes}")
+    c.need(steps["menu1"] == steps["menu2"], "time passed while the menu was open")
+    c.need(steps["user1"] > steps["menu2"], "time did not go on afterwards")
+    c.need(steps["user1"] == steps["user2"],
+           "closing the menu ended the player's own pause")
+    told = re.findall(r'\[HOST\] osd "((?:Paused|Time runs)[^"]*)"', run.text)
+    c.need(told[:3] == ["Paused (Moderate)", "Time runs again when this menu closes.",
+                        "Paused (Moderate)"], f"told {told}")
+    save = run.run_dir / "menu.pla"
+    c.need(save.is_file() and save.stat().st_size == 40987, "no complete save file")
+    loads = [r for op, r in service_results(run) if op == "load"]
+    c.need(loads == [0, 4, 0], f"load results {loads}")     # 4: unsaved progress
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run.text)
+    c.need([p for p in posted if int(p, 16) < 8] == ["02", "07"],
+           f"menu commands {posted}")
+    pages = re.findall(r"\[UI\] (menu_\w+)", run.text)
+    c.need(pages == ["menu_open", "menu_close"] * 7, f"menu {pages}")
+
+    # Without a file window: the question first, then the game's own Load Planet.
+    ui = [*menu(13500, "load"), (14600, "key:ENTER"),
+          *menu(15500, "load"), (16600, "snap:ask"), (16700, "key:TAB"),
+          (16800, "key:ENTER")]
+    run2 = run_scenario(
+        name + "_no_window", keys_script([(t, KEY_ENTER) for t in (1200, 2400)]),
+        mouse_script(new_world_flow_mouse(pause_ms=None)),
+        snaps_script([(16500, "asking"), (18500, "picker")]), 20,
+        args.exe, args.game_dir, extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui)},
+        holds=[*NEW_WORLD_HOLDS, (13400, "planet")])
+    asked = re.findall(r"\[HOST\] load question: (\w+)", run2.text)
+    c.need(asked == ["open", "cancel", "open", "load"], f"load question {asked}")
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run2.text)
+    c.need([x for x in posted if int(x, 16) < 8] == ["01"],
+           f"without a file window: menu commands {posted}")
+    return c, run
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -4409,6 +4685,157 @@ def scenario_quick_slots(args, verbose):
             encoding="utf-8", errors="replace")))
     c.need(len(hooks) > 10 and hooks == seen,
            f"hooks that never fired: {sorted(hooks - seen)}")
+    return c, run
+
+
+def scenario_ask_before_close(args, verbose):
+    """Closing or restarting with unsaved progress: Save, Don't save, Cancel."""
+    c = Checker("ask_before_close", verbose)
+    ask = {"SIMEARTH_ASK_BEFORE_CLOSE": "1"}
+
+    def answers(run):
+        return re.findall(r"\[HOST\] leave question: (\w+)", run.text)
+
+    # 1. Cancel with Enter and Esc, cancel the Save dialog, restart from the
+    # settings without its own confirmation, then save under a new name.
+    ui = [(14000, "close"), (14400, "snap:leave"), (14600, "key:ENTER"),
+          (15000, "close"), (15400, "key:ESC"),
+          (15800, "close"), (16200, "key:TAB"), (16300, "key:ENTER"),
+          (17000, "press:CTRL+F9"), (17100, "key:END"), (17200, "key:UP"),
+          (17300, "key:ENTER"), (17900, "key:ESC"),
+          (18400, "close"), (18800, "key:TAB"), (18900, "key:ENTER")]
+    run = quick_run("ask_before_close", 24, ui, args, extra={
+        **ask, "SIMEARTH_FILE_DIALOG_SCRIPT": "cancel;save:kept"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    want = ["open", "cancel"] * 2 + ["open", "save", "open", "cancel",
+                                     "open", "save"]
+    c.need(answers(run) == want, f"answers {answers(run)}, want {want}")
+    c.need(osd_texts(run) == ["Not saved, so the game stays open."],
+           f"texts {osd_texts(run)}")
+    c.need("[UI] restart_requested" in run.text and
+           "[UI] restart_confirm" not in run.text, "restart asked twice")
+    c.need(run.text.count("booting recompiled") == 1, "Cancel still restarted")
+    c.need("suggest='Random World.pla'" in run.text, "planet name not suggested")
+    kept = run.run_dir / "kept.pla"
+    c.need(kept.is_file() and kept.stat().st_size == 40987, "kept.pla is missing")
+
+    # 2. A planet with a file: saved there without a dialog, and backed up.
+    mouse = drag_events(13500, 10, 8, *FILE_SAVE)
+    ui = [(19000, "close"), (19400, "key:TAB"), (19500, "key:ENTER")]
+    run = quick_run("ask_before_close_named", 24, ui, args, mouse,
+                    keys=[(15500, KEY_ENTER)],
+                    extra={**ask, "SIMEARTH_FILE_DIALOG_SCRIPT": "save:own.pla"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(answers(run) == ["open", "save"], f"named: answers {answers(run)}")
+    c.need("[DIALOG] host save" not in run.text, "asked for a known name")
+    c.need(service_results(run) == [("save", 0)], f"named: {service_results(run)}")
+    old = list((run.run_dir / "work" / "backups").glob("own_*.pla"))
+    own = run.run_dir / "own.pla"
+    c.need(len(old) == 1 and own.is_file() and
+           old[0].read_bytes() != own.read_bytes(), f"named: backups {old}")
+
+    # The same after a load, but another computer changed or removed the file: ask
+    # for a name and say why.  "load-pause" stops the game between opening the file
+    # and using it, so that the change comes at a known moment.
+    for name, words in (("changed", "was changed outside this game"),
+                        ("gone", "is no longer there")):
+        newer = b"a newer planet from another computer"
+        target = ROOT / "work" / "playtest" / f"ask_before_close_{name}"
+
+        def meddle(d, name=name):
+            def wait():
+                end = time.time() + 120
+                while time.time() < end:
+                    log = d / "run.log"
+                    if log.exists() and b"[LOAD] checked" in log.read_bytes():
+                        if name == "gone":
+                            (d / "own.pla").unlink()
+                        else:
+                            (d / "own.pla").write_bytes(newer)
+                        return
+                    time.sleep(0.05)
+            threading.Thread(target=wait, daemon=True).start()
+        mouse = (drag_events(13500, 10, 8, *FILE_SAVE) +
+                 drag_events(17000, 10, 8, *FILE_LOAD))
+        ui = [(22000, "close"), (22400, "key:TAB"), (22500, "key:ENTER")]
+        run = quick_run(target.name, 27, ui, args, mouse, keys=[(15500, KEY_ENTER)],
+                        prepare=meddle, extra={
+                            **ask, "SIMEARTH_SAVE_FAULT": "load-pause",
+                            "SIMEARTH_FILE_DIALOG_SCRIPT":
+                            "save:own.pla;open:own.pla;save:mine.pla"})
+        common_boot_checks(c, run, expect_rc=(0,))
+        own, mine = run.run_dir / "own.pla", run.run_dir / "mine.pla"
+        c.need(answers(run) == ["open", "save"], f"{name}: {answers(run)}")
+        c.need(f"host save title='own.pla {words}" in run.text, f"{name}: no reason")
+        c.need(mine.is_file() and mine.stat().st_size == 40987, f"{name}: not saved")
+        c.need(not own.exists() if name == "gone" else own.read_bytes() == newer,
+               f"{name}: own.pla was replaced")
+
+    # A name without .pla never replaces a .pla file unasked.
+    def mars(d):
+        (d / "mars.pla").write_bytes(b"old")
+    ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:ENTER")]
+    for name, script, rc in (("cancel", "save:mars;cancel", 3),
+                             ("replace", "save:mars;save:mars.pla", 0)):
+        run = quick_run(f"ask_before_close_{name}", 18, ui, args, prepare=mars,
+                        extra={**ask, "SIMEARTH_FILE_DIALOG_SCRIPT": script})
+        common_boot_checks(c, run, expect_rc=(rc,))
+        c.need("mars.pla' exists; asking again" in run.text, f"{name}: not asked")
+        size = (run.run_dir / "mars.pla").stat().st_size
+        c.need(size == (3 if rc else 40987), f"{name}: mars.pla has {size} bytes")
+
+    # 3. A full disk keeps the game open; the system may still end it while the
+    # question is up.
+    ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:ENTER"),
+          (16500, "close"), (17000, "quit")]
+    run = quick_run("ask_before_close_full", 22, ui, args, extra={
+        **ask, "SIMEARTH_FILE_DIALOG_SCRIPT": "save:kept.pla",
+        "SIMEARTH_SAVE_FAULT": "full:20000"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(answers(run) == ["open", "save", "open"], f"full: {answers(run)}")
+    c.need(osd_texts(run) == ["kept.pla: Not saved: the disk may be full. "
+                              "The old save is unchanged."],
+           f"full: texts {osd_texts(run)}")
+    c.need(not (run.run_dir / "kept.pla").exists(), "full: a file was left")
+
+    # From the F9 menu: a cancelled and a failed Save leave no page open that
+    # would cover the reason.  Quit asks the same.
+    import overlay_rows
+
+    def menu(t, entry):
+        return [(t + 40 * i, f"key:{k}") for i, k in
+                enumerate(overlay_rows.menu_keys(entry))]
+    save = ("key:TAB", "key:ENTER")
+    ui = [*menu(14000, "restart"), *zip((15400, 15500), save), (16300, "snap:cancel"),
+          *menu(17000, "restart"), *zip((18400, 18500), save), (19500, "snap:full"),
+          *menu(20500, "quit"), (21900, "key:ESC"), (22600, "quit")]
+    run = quick_run("ask_before_close_menu", 26, ui, args, extra={
+        **ask, "SIMEARTH_FILE_DIALOG_SCRIPT": "cancel;save:kept.pla",
+        "SIMEARTH_SAVE_FAULT": "full:20000"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(answers(run) == ["open", "save"] * 2 + ["open", "cancel"],
+           f"menu: {answers(run)}")
+    c.need(osd_texts(run) == ["Not saved, so the game stays open.",
+                              "kept.pla: Not saved: the disk may be full. "
+                              "The old save is unchanged."],
+           f"menu: texts {osd_texts(run)}")
+    pages = re.findall(r"\[UI\] (?:menu_)?(open|close)\b", run.text)
+    c.need(pages.count("open") == pages.count("close") == 5, f"menu: pages {pages}")
+    c.need(run.text.count("booting recompiled") == 1, "menu: restarted anyway")
+
+    # 4. Don't save; no planet; and a scripted run, which never asks.
+    ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:TAB"),
+          (14600, "key:ENTER")]
+    run = quick_run("ask_before_close_discard", 22, ui, args, extra=ask)
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(answers(run) == ["open", "discard"], f"discard: {answers(run)}")
+    c.need(not service_results(run), "discard: saved anyway")
+    run = quick_run("ask_before_close_title", 8, [(3500, "close")], args,
+                    extra=ask, planet=False)
+    c.need(run.rc == 0 and not answers(run), f"no planet: rc {run.rc}")
+    run = quick_run("ask_before_close_script", 22, [(14000, "close")], args)
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(not answers(run), "a scripted run was asked")
     return c, run
 
 
@@ -5974,9 +6401,10 @@ def scenario_map_inspector(args, verbose):
     mouse.extend(click_events(32700, *SAVE_DIALOG_SAVE))
     snaps = [(14100, "on"), (14900, "off")]
 
-    def switch(ms, *steps):     # F9, Enhancements, Map inspector
-        return [f"{ms + 40 * i}:key:{k}" for i, k in enumerate(
-            ("F9", "TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC"))]
+    def switch(ms, *steps):     # Ctrl+F9, Enhancements, Map inspector
+        return [f"{ms}:press:CTRL+F9", *(
+            f"{ms + 40 + 40 * i}:key:{k}" for i, k in enumerate(
+                ("TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC")))]
 
     ui = switch(11300, "RIGHT", "RIGHT") + ["14100:snap:on"]
     ui += switch(14300, "LEFT", "LEFT") + ["14900:snap:off"]
@@ -6448,6 +6876,7 @@ SCENARIOS = {
     "window_views": scenario_window_views,
     "history_graph": scenario_history_graph,
     "planet_dashboard": scenario_planet_dashboard,
+    "event_log": scenario_event_log,
     "map_viewer": scenario_map_viewer,
     "graph_views": scenario_graph_views,
     "options_toggles": scenario_options_toggles,
@@ -6455,6 +6884,8 @@ SCENARIOS = {
     "speed_digits": scenario_speed_digits,
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
+    "ask_before_close": scenario_ask_before_close,
+    "lovelock_menu": scenario_lovelock_menu,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

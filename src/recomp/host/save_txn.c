@@ -10,8 +10,10 @@
 #if SAVE_TXN_SUPPORTED
 
 #include "host_path.h"
+#include "host_text.h"
 #include "pla_file.h"
 #include "save_paths.h"
+#include "save_sync.h"
 
 #include <errno.h>
 #include <stdlib.h>
@@ -35,6 +37,7 @@ struct SaveTxn {
     size_t covered;      /* bytes written contiguously from offset 0 */
     size_t written;      /* total bytes accepted, for fault injection */
     int touched;
+    int no_signature;    /* the game wrote none: a planet loaded without one */
     int failed;
     int published;
     struct SaveTxn *next;
@@ -44,7 +47,7 @@ static SaveTxn *g_active;
 
 /* ---- test-only fault injection -----------------------------------------
  * SIMEARTH_SAVE_FAULT = temp | short:N | full:N | kill:N | flush | publish;
- * save_backup.c adds backup | backup-kill */
+ * save_backup.c adds backup | backup-kill, save_sync.c read | read-online */
 
 static int fault_is(const char *kind, size_t *limit)
 {
@@ -131,7 +134,7 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
     /* Probe the real file so a read-only save still fails the DOS open or
      * create, which is what brings up the guest's own error modal. */
     FILE *old = NULL;
-    if (kind != HOST_PATH_ABSENT && !(old = host_fopen(dest, "r+b")) &&
+    if (kind != HOST_PATH_ABSENT && !(old = host_fopen_wait(dest, "r+b")) &&
         !(kind == HOST_PATH_ERROR && errno == ENOENT && create)) {
         if (errno == EPERM) errno = EACCES;     /* EPERM is for a refusal */
         return NULL;
@@ -174,7 +177,7 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
         if (old && fstat(fileno(old), &st) == 0)
             (void)fchmod(fileno(t->f), st.st_mode & 0777);
 #endif
-        if (!create) ok = copy_stream(old, t->f);
+        if (!create) ok = !save_read_fault() && copy_stream(old, t->f);
     }
     if (old) fclose(old);
     if (!ok) {
@@ -196,6 +199,11 @@ FILE *save_txn_file(SaveTxn *t)
     return t->f;
 }
 
+const char *save_txn_dest(const SaveTxn *t)
+{
+    return t->dest;
+}
+
 static void txn_publish(SaveTxn *t)
 {
     /* A longer old file may have left trailing bytes in the copy. */
@@ -212,16 +220,25 @@ static void txn_publish(SaveTxn *t)
     /* Re-read what reached the disk.  An unterminated name is allowed: the
      * guest keeps its own terminator after the 22 saved bytes. */
     unsigned errors = pla_file_check(t->temp, NULL) & ~(unsigned)PLA_ERR_NAME;
+    if (t->no_signature) errors &= ~(unsigned)PLA_ERR_SIGNATURE;
     if (errors) { txn_fail(t, pla_error_text(errors)); return; }
 
     /* If in doubt, try: a file that is there must not go without a backup. */
     if (t->backup && host_path_kind(t->dest) != HOST_PATH_ABSENT &&
         !t->backup(t->dest)) {
-        txn_fail(t, "the backup before it failed");
+        txn_fail(t, !save_online_only(t->dest) ? "the backup before it failed"
+            : host_text("sync.no_backup", "the old version is stored online only and "
+                        "could not be backed up, so it was kept.  Check the "
+                        "connection and the sync program, or use another name"));
         return;
     }
     if (!replace_file(t->temp, t->dest)) {
-        txn_fail(t, "cannot replace the destination");
+        char why[HOST_PATH_MAX + 200], text[HOST_PATH_MAX + 240];
+        int err = errno;
+        save_write_problem(t->dest, err, why, sizeof why);
+        snprintf(text, sizeof text, "cannot replace the destination: %s", why);
+        txn_fail(t, text);
+        errno = err;
         return;
     }
     t->temp[0] = 0;
@@ -240,6 +257,10 @@ long save_txn_write(SaveTxn *t, const void *data, size_t n)
         return 0;
     }
 
+    if (pos == 0 && n >= PLA_HEADER_SIZE)       /* the game writes it in one go */
+        t->no_signature = (pla_validate((const uint8_t *)data, n) &
+                           PLA_ERR_SIGNATURE) != 0;
+
     size_t limit = 0, want = n;
     int kill_now = 0;
     if ((fault_is("short", &limit) || fault_is("kill", &limit)) &&
@@ -253,7 +274,11 @@ long save_txn_write(SaveTxn *t, const void *data, size_t n)
     if (kill_now) _exit(9);
     t->written += put;
     if (put != n) {
-        txn_fail(t, "short write (disk full?)");
+        char dir[HOST_PATH_MAX], why[HOST_PATH_MAX + 200];
+        int gone = host_path_dir(t->dest, dir, sizeof dir) &&
+                   host_path_kind(dir) != HOST_PATH_DIR;
+        if (gone) save_write_problem(t->dest, 0, why, sizeof why);
+        txn_fail(t, gone ? why : "short write (disk full?)");
         return 0;
     }
     if ((size_t)pos <= t->covered && (size_t)pos + n > t->covered)
@@ -331,6 +356,7 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
                         SaveTxnBackupFn backup)
 { (void)dest; (void)game_dir; (void)create; (void)backup; return NULL; }
 FILE *save_txn_file(SaveTxn *t) { (void)t; return NULL; }
+const char *save_txn_dest(const SaveTxn *t) { (void)t; return ""; }
 long save_txn_write(SaveTxn *t, const void *data, size_t n)
 { (void)t; (void)data; (void)n; return 0; }
 SaveTxnResult save_txn_end(SaveTxn *t) { (void)t; return SAVE_TXN_UNUSED; }

@@ -12,7 +12,7 @@
 #include <stddef.h>
 
 #ifndef LOVELOCK_VERSION
-#define LOVELOCK_VERSION "0.6.1"
+#define LOVELOCK_VERSION "0.7.0"
 #endif
 
 #define BUILDER_PATH_MAX 2048

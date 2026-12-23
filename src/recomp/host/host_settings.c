@@ -58,6 +58,11 @@ static const HostChoice g_speaker_tone_choices[] = {
     { "authentic", NULL }, { "softened", NULL }, { "low-pass", NULL },
     { NULL, NULL }
 };
+/* In AudioLatency order (audio_output.h). */
+static const HostChoice g_latency_choices[] = {
+    { "low", NULL }, { "normal", NULL }, { "high", NULL },
+    { "very-high", NULL }, { NULL, NULL }
+};
 static const HostChoice g_screenshot_choices[] = {
     { "png", NULL }, { "bmp", NULL }, { NULL, NULL }
 };
@@ -172,8 +177,9 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_VOLUME] = {
         .key = "volume", .label = "Volume",
-        .help = "Output volume, 0 to 100.  Music and Sound Effects are "
-                "separate switches in the game's own Options menu.",
+        .help = "0 to 100.  Each device chosen under Output device keeps its "
+                "own.  Music and Sound Effects are switches in the game's "
+                "Options menu.",
         .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
         .def = "100", .min = 0, .max = 100, .step = 5,
         .flags = HOST_SET_EXPORT,
@@ -213,6 +219,41 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# mute_minimized = off   # silence while the window is minimized\n",
         .apply = host_apply_mute_minimized,
     },
+    [HOST_UI_SET_AUDIO_DEVICE] = {
+        .key = "audio_device", .label = "Output device",
+        .help = "Where Lovelock plays its sound.  If the device is missing, the "
+                "system default takes over until it is back.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_PATH, .def = "",
+        .empty_text = "system default",
+        .env = "SIMEARTH_AUDIO_DEVICE",
+        .cli_value = "--audio-device", .cli_needs = "a device name",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --audio-device NAME     sound device by its full name, as listed in the\n"
+        "                          settings (Ctrl+F9).  Default: the system\n"
+        "                          default; env SIMEARTH_AUDIO_DEVICE\n",
+        .prefs_line =
+        "# audio_device = default\n",
+        .apply = host_apply_audio_device,
+    },
+    [HOST_UI_SET_AUDIO_LATENCY] = {
+        .key = "audio_latency", .label = "Latency",
+        .help = "How much sound is prepared ahead.  Low reacts sooner; choose "
+                "high or very-high if the sound crackles.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_ENUM,
+        .def = "normal", .choices = g_latency_choices,
+        .env = "SIMEARTH_AUDIO_LATENCY",
+        .cli_value = "--audio-latency", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --audio-latency low|normal|high|very-high\n"
+        "                          sound prepared ahead; raise it if the sound\n"
+        "                          crackles (default normal; env\n"
+        "                          SIMEARTH_AUDIO_LATENCY)\n",
+        .prefs_line =
+        "# audio_latency = normal # low | normal | high | very-high\n",
+        .apply = host_apply_audio_latency,
+    },
     [HOST_UI_SET_SAVE_BACKUPS] = {
         .key = "save_backups", .label = "Save backups",
         .help = "Copy an existing planet file to work/backups before a new "
@@ -226,6 +267,28 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "  --save-backups / --no-save-backups\n"
         "                          SIMEARTH_SAVE_BACKUPS=1 / 0\n",
         .prefs_line = "# save_backups = on      # -> SIMEARTH_SAVE_BACKUPS\n",
+    },
+    /* main() reads this one early, because --data-dir and the variable also
+     * decide where host.ini is; a folder named in that file cannot. */
+    [HOST_UI_SET_SAVE_DIR] = {
+        .key = "save_dir", .label = "Save folder",
+        .help = "For new saves, backups, screenshots and logs, all synced if the "
+                "folder is.  Existing files are not moved.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_PATH, .restart_required = 1,
+        .def = "", .empty_text = "(current folder)",
+        .flags = HOST_SET_SAFE_KEEP,
+        .env = "RECOMPLAUNCHER_DATA",
+        .cli_value = "--data-dir", .cli_needs = "a directory argument",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
+        "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
+        "                          process cwd is switched there before boot.\n"
+        "                          Prefs save_dir does the same, except that it\n"
+        "                          never changes which prefs file is used\n",
+        .prefs_line =
+        "# save_dir = C:\\path\\to\\saves  # folder for saves, backups, screenshots and logs\n",
+        .validate = host_validate_save_dir,
     },
     [HOST_UI_SET_SOUND] = {
         .key = "sound", .key_alias = "sound_mode", .label = "Sound",
@@ -424,6 +487,54 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)\n",
         .apply = host_apply_map_inspector,
     },
+    [HOST_UI_SET_PAUSE_WHILE_OPEN] = {
+        .key = "pause_while_open", .label = "Pause while open",
+        .help = "Stop the planet's time while the Lovelock menu or one of its "
+                "pages is open.  Closing them brings back the speed you had.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_PAUSE_WHILE_OPEN",
+        .cli_on = "--pause-while-open", .cli_off = "--no-pause-while-open",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --pause-while-open / --no-pause-while-open\n"
+        "                          stop the planet's time while a Lovelock page is\n"
+        "                          open (default off; env SIMEARTH_PAUSE_WHILE_OPEN)\n",
+        .prefs_line =
+        "# pause_while_open = off # stop time while a Lovelock page is open\n",
+        .apply = host_apply_pause_while_open,
+    },
+    [HOST_UI_SET_EVENT_LOG] = {
+        .key = "event_log", .label = "Event log",
+        .help = "Keep a list of what happens on the planet, with dates.  Read it "
+                "with Event log in the Lovelock menu.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_EVENT_LOG",
+        .cli_on = "--event-log", .cli_off = "--no-event-log",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --event-log / --no-event-log\n"
+        "                          list the game's notices with their dates\n"
+        "                          (default on; env SIMEARTH_EVENT_LOG)\n",
+        .prefs_line =
+        "# event_log = on         # list the game's notices (docs/EVENT_LOG.md)\n",
+        .apply = host_apply_event_log,
+    },
+    [HOST_UI_SET_EVENT_TOAST] = {
+        .key = "event_toast", .label = "Show new events",
+        .help = "Show each new story, alert or war for a moment at the edge of "
+                "the picture.  Needs the event log.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_EVENT_TOAST",
+        .cli_on = "--event-toast", .cli_off = "--no-event-toast",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --event-toast / --no-event-toast\n"
+        "                          show new events for a moment (default off;\n"
+        "                          env SIMEARTH_EVENT_TOAST)\n",
+        .prefs_line =
+        "# event_toast = off      # show new events for a moment\n",
+        .apply = host_apply_event_toast,
+    },
     [HOST_UI_SET_SCREENSHOT_FORMAT] = {
         .key = "screenshot_format", .label = "Screenshots",
         .help = "File type of F12 screenshots in the work folder.  The game's "
@@ -448,15 +559,15 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .help = "Folder with your original SimEarth files.  Lovelock only "
                 "reads it.",
         .tab = HOST_TAB_ADVANCED, .type = HOST_TYPE_PATH, .restart_required = 1,
-        .def = "", .empty_text = "(built-in)",
+        .def = "", .empty_text = "(not set)",
         .flags = HOST_SET_CLI_EMPTY | HOST_SET_SAFE_KEEP,
         .env = "SIMEARTH_DIR",
         .cli_value = "--game-dir", .cli_needs = "a directory argument",
         .section = HOST_HELP_GAME,
         .usage =
         "  --game-dir DIR          directory with SIMEARTH.EXE/.OVL/.DAT/.NDX/.WIN\n"
-        "                          (default: SIMEARTH_DIR, host prefs game_dir,\n"
-        "                          or the built-in local path)\n",
+        "                          (default: SIMEARTH_DIR, then host prefs\n"
+        "                          game_dir; without them a setup window asks)\n",
         .prefs_line =
         "# game_dir = C:\\path\\to\\SimEarth  # used when --game-dir/SIMEARTH_DIR unset\n",
         .validate = host_validate_game_dir,
@@ -509,6 +620,15 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# keymap = C:\\path\\to\\keys.map     # optional host key remap file\n",
         .validate = host_validate_keymap,
     },
+    /* Written when the volume changes on a chosen device (device_volumes.h). */
+    [HOST_UI_SET_DEVICE_VOLUMES] = {
+        .key = "device_volumes", .label = "Device volumes",
+        .help = "The volume of each output device.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_LIST, .def = "",
+        .empty_text = "none", .flags = HOST_SET_HIDDEN,
+        .section = HOST_HELP_AUDIO_SAVE, .usage = "", .prefs_line = "",
+        .apply = host_apply_device_volumes,
+    },
     /* Not checked here: a damaged value is ignored, not an error at startup
      * (host/window_state.h). */
     [HOST_UI_SET_WINDOW_STATE] = {
@@ -557,7 +677,10 @@ g_help_extra[] = {
     { HOST_HELP_WINDOW, -1,
       "  Ctrl+F2                 open/close the reference: help and glossary\n"
       "                          (host only)\n"
-      "  F9                      open/close the Lovelock settings overlay (host\n"
+      "  F9                      open/close the Lovelock menu: pause, save, load,\n"
+      "                          settings, reference, viewers, restart, quit\n"
+      "                          (host only)\n"
+      "  Ctrl+F9                 open/close the Lovelock settings overlay (host\n"
       "                          only; changes every host option below, saves\n"
       "                          to host prefs, marks CLI/env-fixed rows, and\n"
       "                          has a confirmed Restart game action)\n" },
@@ -566,10 +689,7 @@ g_help_extra[] = {
       "                          DATA_DIR/host.ini when --data-dir is set,\n"
       "                          or per-user Lovelock/host.ini; a missing\n"
       "                          file is generated with default settings;\n"
-      "                          never SIMEARTH.CFG or the game directory)\n"
-      "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
-      "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
-      "                          process cwd is switched there before boot\n" },
+      "                          never SIMEARTH.CFG or the game directory)\n" },
     { HOST_HELP_ENHANCE, -1,
       "  SIMEARTH_ENHANCE_TRACE=1\n"
       "                          log generic [ENH] hook-fire telemetry\n" },
@@ -601,7 +721,7 @@ void host_settings_print_help(FILE *out, const char *version)
           "                          Ignores the host prefs file and setting\n"
           "                          variables except for the game files; other\n"
           "                          options still apply.  Reset the saved\n"
-          "                          settings with F9 (docs/QOL.md)\n"
+          "                          settings with Ctrl+F9 (docs/QOL.md)\n"
           "  --help, -h              show this help and exit 0\n"
           "  --version, -V           show version and exit 0\n"
           "\n"
@@ -612,8 +732,8 @@ void host_settings_print_help(FILE *out, const char *version)
 void host_settings_write_default_prefs(FILE *out)
 {
     fputs("# Lovelock host preferences (generated with default settings)\n"
-          "# Separate from SIMEARTH.CFG; edit by hand, or press F9 in the game for\n"
-          "# the Lovelock settings overlay.  Values below are commented out so this\n"
+          "# Separate from SIMEARTH.CFG; edit by hand, or press Ctrl+F9 in the game\n"
+          "# for the Lovelock settings overlay.  Values below are commented out so this\n"
           "# default file keeps the built-in behavior unchanged.\n"
           "\n", out);
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
@@ -921,9 +1041,13 @@ static int ui_line_matches_key(const char *line, size_t len, const char *key);
 
 /* An overlong line is an error, except for data Lovelock saves by itself: that
  * is only damaged, and is ignored like any other bad value of it. */
-static int prefs_long_line_ok(const char *line, size_t len)
+static const char *prefs_long_line_ok(const char *line, size_t len)
 {
-    return ui_line_matches_key(line, len, g_settings[HOST_UI_SET_WINDOW_STATE].key);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        if ((g_settings[id].flags & HOST_SET_HIDDEN) &&
+            ui_line_matches_key(line, len, g_settings[id].key))
+            return g_settings[id].key;
+    return NULL;
 }
 
 #define PREFS_LINE_MAX 1024     /* with the newline and terminator */
@@ -971,14 +1095,13 @@ int host_settings_load_prefs(HostSettings *hs, const char *path)
         lineno++;
         size_t len = strlen(line);
         if (len == sizeof(line) - 1 && line[len - 1] != '\n') {
-            int ok = prefs_long_line_ok(line, len);
+            const char *ok = prefs_long_line_ok(line, len);
             if (!ok)
                 rc = prefs_problem(hs, "error: %s:%d: line too long\n", path, lineno);
             for (int c = 0; (ok || hs->safe_mode) && c != EOF && c != '\n'; )
                 c = fgetc(f);
             if (!ok) continue;
-            snprintf(line, sizeof line, "%s =",
-                     g_settings[HOST_UI_SET_WINDOW_STATE].key);
+            snprintf(line, sizeof line, "%s =", ok);
         }
         rc = prefs_line(hs, path, lineno, line);
     }

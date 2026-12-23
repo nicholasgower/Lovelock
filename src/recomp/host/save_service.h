@@ -75,9 +75,11 @@ typedef enum SaveResult {
     SAVE_FAIL_READ,             /* load: the file or the game's loader failed */
     SAVE_FAIL_OTHER_PLANET,     /* save: another planet came first */
     SAVE_FAIL_REFUSED,          /* save: the path is in the game folder */
-    SAVE_FAIL_NOT_WRITABLE,     /* save: read-only, or no such folder */
+    SAVE_FAIL_NOT_WRITABLE,     /* save: read-only */
     SAVE_FAIL_BACKUP,           /* save: the old file could not be backed up */
-    SAVE_FAIL_WRITE             /* save: disk full or similar; old file kept */
+    SAVE_FAIL_WRITE,            /* save: disk full or similar; old file kept */
+    SAVE_FAIL_BUSY,             /* another program has the file open */
+    SAVE_FAIL_NO_FOLDER         /* save: the folder is not there (any more) */
 } SaveResult;
 
 #define SAVE_PLANET_MAX 68      /* 22 CP437 characters */
@@ -89,6 +91,7 @@ typedef struct SaveOutcome {
     char planet[SAVE_PLANET_MAX];   /* name in the file, UTF-8; "" if unknown */
     int64_t time_utc;           /* save: when it was on disk; 0 = it is not */
     SaveBackupRecord backup;    /* save: of the replaced file; path "" = none */
+    char why[400];              /* read failure: the reason, or "" */
 } SaveOutcome;
 
 /* What went wrong, in one or two sentences for the player.  Never NULL; "" for
@@ -121,12 +124,34 @@ int save_service_busy(void);
  * since the player last saved or loaded it or it was started.  All saves and
  * loads count, from the game's menus too; those with SAVE_KEEP_UNSAVED do not. */
 int save_service_unsaved(const struct CPU *cpu);
+/* The game's own Load Planet asks about unsaved progress only after map edits
+ * (138E).  True if it will. */
+int save_service_game_asks(const struct CPU *cpu);
 
 /* Same question since the last save of any kind.  0 means that an autosave
  * would repeat what is already on disk. */
 int save_service_autosave_due(const struct CPU *cpu);
 
+/* The file the player last saved this planet to or loaded it from with the
+ * game's menus, or "" if there is none or it is not known.  Quick slots and
+ * other host loads do not count. */
+const char *save_service_current_file(void);
+
+/* Whether that file is no longer the one the player loaded or saved: another
+ * size or date, as when a sync program brought a version from another computer. */
+typedef enum SaveFileChange {
+    SAVE_FILE_SAME = 0, SAVE_FILE_CHANGED, SAVE_FILE_GONE
+} SaveFileChange;
+SaveFileChange save_service_file_change(void);
+
 /* ---- driven by the runtime ---------------------------------------------- */
+
+/* The game is about to read a planet from PATH.  Call before opening it: a file
+ * that changes after that then counts as changed. */
+void save_service_opening(const char *path);
+/* Record a note for the player if there seem to be two versions of this planet
+ * (save_sync.h). */
+void save_service_report_copies(const char *path);
 
 /* At every lifted function entry, before other hooks.  Returns nonzero when
  * the guest function must be skipped; AX and SP are then already set. */

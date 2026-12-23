@@ -307,9 +307,9 @@ The output is silent while any of these is set (`audio_mixer.h`):
 
 | Source | Set while | Turned on by |
 |---|---|---|
-| `AUDIO_MUTE_USER` | the user has muted the game | Mute in F9, `--mute`, `SIMEARTH_MUTE`, prefs `mute` |
+| `AUDIO_MUTE_USER` | the user has muted the game | Mute in the settings, `--mute`, `SIMEARTH_MUTE`, prefs `mute` |
 | `AUDIO_MUTE_FOCUS` | the window is not active | `--enhance mute-focus` |
-| `AUDIO_MUTE_MINIMIZED` | the window is minimized | Mute minimized in F9, `--mute-minimized`, `SIMEARTH_MUTE_MINIMIZED`, prefs `mute_minimized` |
+| `AUDIO_MUTE_MINIMIZED` | the window is minimized | Mute minimized in the settings, `--mute-minimized`, `SIMEARTH_MUTE_MINIMIZED`, prefs `mute_minimized` |
 
 - Each source has one owner, so events may arrive in any order or twice.  Turning a
   feature off clears its source.
@@ -600,7 +600,7 @@ modes A, C and T, before considering a new default.
 
 The default synth is unchanged.  Turn the option on with
 `--enhance reference-audio`, `SIMEARTH_ENHANCE=reference-audio`, prefs
-`enhance = reference-audio` or the F9 Enhancements row; it takes effect at the
+`enhance = reference-audio` or the Enhancements row of the settings; it takes effect at the
 next start.  It selects the synth only: the game's sound driver, events and
 timing are the same.
 
@@ -645,7 +645,7 @@ timing are the same.
 
 `src/recomp/audio_mixer.h` lists the controls and `audio.c` implements them.
 The defaults leave every sample unchanged, and all controls work while the game
-plays.  They are rows on the Audio tab of the F9 settings, where bars show the
+plays.  They are rows on the Audio tab of the settings (Ctrl+F9), where bars show the
 live levels ([OVERLAY.md](OVERLAY.md#settings)), and have command line options and
 prefs keys ([QOL.md](QOL.md)).
 
@@ -682,7 +682,7 @@ test tone -------------------+
   mix, so it follows master volume, mute, limiter and balance.
 - **Speaker tone** is a filter on the PC speaker only; see [section 8](#8-pc-speaker-tone).
 - **Shortcuts** must change volume and mute with `host_ui_step_setting()`
-  (`src/recomp/host_ui.h`), which does what Left and Right do on the F9 row: it
+  (`src/recomp/host_ui.h`), which does what Left and Right do on the settings row: it
   saves and applies the value and respects command line and environment locks.
   No keys are assigned yet.
 
@@ -731,7 +731,7 @@ mono path and on both stereo channels.
 **Manual checks, not done yet.**  These need a person listening on Windows and
 Linux:
 
-1. Press F9, open Audio and choose Play test tone: it is clean, starts and stops without a click, and comes
+1. Press Ctrl+F9, open Audio and choose Play test tone: it is clean, starts and stops without a click, and comes
    from both sides.
 2. Move balance fully left and right while the tone plays; then turn mono on.
 3. Drag volume and a source gain during music: no clicks or crackle.
@@ -742,7 +742,7 @@ Linux:
 7. Turn on Mute minimized and play music.  Minimize and restore with the title bar,
    the taskbar and Win+D: silent while minimized, back after restoring.  Repeat
    maximized, in fullscreen and with `mute-focus` on.
-8. With `mute-focus` on and F9 open on the Audio tab, click another window: the
+8. With `mute-focus` on and the settings open on the Audio tab, click another window: the
    Mute row says the game is silent because it is not active.
 9. With `mute-focus` on, start the game from a terminal with a delay and click
    another window first: if the game opens behind it, it is silent until clicked.
@@ -797,7 +797,133 @@ measured by `audio_mixer_test.py`.  Only `authentic` is what the original played
 
 1. Compare the `speaker_*.wav` files: softened and low-pass are less harsh, and the
    notes keep their pitch.
-2. Start with `--sound pc`, press F9, open Audio and change Speaker tone and Speaker
+2. Start with `--sound pc`, press Ctrl+F9, open Audio and change Speaker tone and Speaker
    cutoff during music: no clicks, and each step is audible.
 3. Choose Play speaker tone with each tone, in PC speaker and in AdLib mode.
 4. Judge whether 2000 Hz is a good default cutoff.
+
+## 9. Output device and latency
+
+`src/recomp/audio_output.h` has the functions, at the end of `audio.c`.  They only
+close and open the output stream.  The synthesizers, mixer, volume and mute are left
+alone, so a held note goes on after a switch.  `audio_init()` resets all of those;
+never call it to change the device.
+
+| Control | Values (default) | Command line | Environment | Prefs |
+|---|---|---|---|---|
+| Output device | a device (system default) | `--audio-device NAME` | `SIMEARTH_AUDIO_DEVICE` | `audio_device` |
+| Latency | `low`, `normal`, `high`, `very-high` (`normal`) | `--audio-latency` | `SIMEARTH_AUDIO_LATENCY` | `audio_latency` |
+
+**Output device** on the Audio tab opens a page with the devices, what plays now
+(backend, driver, rate and buffer), a test tone and **Look again**.  The same facts go
+to the log as `[AUDIO] output ...` whenever they change.
+
+| Latency | Windows: blocks | Together | SDL: block |
+|---|---:|---:|---:|
+| `low` | 4 of 256 frames | 23 ms | 256 frames |
+| `normal` | 4 of 512 | 46 ms | 512 |
+| `high` | 8 of 512 | 93 ms | 1024 |
+| `very-high` | 16 of 512 | 186 ms | 2048 |
+
+The system adds its own delay.  With SDL the block is a request, and the driver
+decides how many it queues.
+
+What the game does is sampled once per 512 frames (12 ms) at most, whatever the
+latency; a PC speaker note that is shorter can be lost, as before.  Windows gets more
+latency from more blocks for that reason.  SDL can only use larger ones, so register
+writes and speaker changes carry their time, and each 512-frame part of a large block
+gets what was done up to its place in it.
+
+- **Sample rate:** there is no setting.  The synths, fades and filters work at 44,100
+  Hz, and Windows and SDL convert that to what the device uses.  Another rate would
+  add a resampler and no quality.
+- **Backends:** Windows plays through waveOut in both window builds, other systems
+  through SDL2.
+- **Saved text:** Windows saves the endpoint id and the name, and only the id counts,
+  so two equal devices stay apart.  A reinstalled driver can change the id; choose the
+  device again then.  SDL has names only, and may call a device
+  that was plugged in again `X (2)`: if no name is equal, the only device that is equal
+  without the number is used.  A name typed by hand must be complete;
+  `Name (#2)` is the second of two equal ones, as the page shows it.
+  Windows cuts names after 31 characters.
+- **Missing device:** the choice is kept, a warning is logged, and the system default
+  plays.  While a device is chosen, Lovelock looks every 2 s whether it is there.
+  One that cannot be opened is tried again after 1 s, then after twice as long each
+  time, up to 10 s.  One that opens and then fails is tried ever more rarely, up to
+  every 60 s, because each attempt interrupts the default.
+- **Lost stream:** four failed blocks in a row on Windows, 2 s without progress there (time
+  asleep does not count), or SDL reporting the device as stopped.  This also covers the system default.
+- **No stream:** `audio_output_service()` renders and discards the sound on the main
+  thread, so registers stay current and no events are lost.  It also keeps looking for
+  a device, up to every 10 s, even if there was none at the start.  With SDL these
+  attempts run on a thread of their own, because a driver may wait for a sound server.
+- **Headless runs** open and list no device, unless `SIMEARTH_AUDIO` is set.
+
+Only one reader may render at a time: the running stream, or the service while there
+is none.  If an old Windows audio thread does not end within 1 s, nothing new starts
+until it has.
+
+### Tests
+
+`audio_mixer_test.py` also runs `audio_output_test.c`: choosing, equal names, missing,
+unplugged, broken and returning devices, drivers that play one stream at a time, a
+hanging thread, and a switch in the middle of notes that must match an uninterrupted
+render sample by sample.  The winmm variant pulls a fake device while it plays; the
+SDL variant switches on the `dummy` driver.  `page_audio_test.c` covers the page.
+
+**Manual checks, not done yet.**  These need real devices on Windows and Linux:
+
+1. Choose each device during music: it moves there without a restart, the music goes
+   on, and Play test tone comes from the new device.
+2. Unplug the chosen USB or Bluetooth device: the default takes over within about
+   3 s.  Plug it in again: it is used again within about 3 s.
+3. The same with the page open: the list and "Now playing on" follow.
+4. With System default chosen, change the default in the system's sound settings: the
+   sound follows as it did before.
+5. Try each latency during music: `low` is clean on an idle PC, `very-high` is clean
+   on a busy one.
+6. Start with the chosen device unplugged, then plug it in.  The same with System
+   default and no device at all.
+7. Let the PC sleep and wake up: the sound returns.
+
+## 10. Volume of each output device
+
+A device that was chosen under Output device can have a volume of its own.  It gets one
+when Volume is changed while that device plays, in the settings or with a shortcut.  Until then,
+and with the system default, the main volume (`volume`) counts.
+
+What is heard, in this order:
+
+1. `--volume` or `SIMEARTH_VOLUME`: for every device in this run.  Volume is then locked
+   in the settings, and nothing is saved.
+2. The volume of the device that plays, if it was chosen and has one.
+3. Prefs `volume`, else 100.
+
+If the chosen device is unplugged, the system default plays with the main volume, and
+the device gets its own back when it returns.  `audio_output_on_open()` sets the volume
+before the new stream plays, so no block is heard at the wrong one.  The settings row always
+shows the volume that is heard.
+
+They are saved as one hidden prefs line, only when a volume is changed:
+
+    device_volumes = 80 {0.0.0.00000000}.{2c1d...} | 45 USB Headset
+
+- **Key:** the endpoint id on Windows; with SDL the name that was chosen, even if SDL
+  calls the device `X (2)` now.  For a name without an entry, the only one that is equal
+  without such a number counts.  `%`, `|` and control characters are written as `%XX`.
+- **Damaged entries** are ignored and go when the line is written again.  The line stays
+  below 880 bytes, about 14 devices on Windows; the one changed longest ago goes first.
+- **Reset** of the Audio tab or of everything also forgets these volumes.
+- **Safe mode** neither uses nor changes them.
+- **Mute is not kept per device.**  Unplugging muted headphones must not turn the
+  speakers on.  [Mute sources](#mute-sources) do not depend on the device either, so none can
+  stick when one is lost.
+- **System default:** which device that is cannot be told, so all of them share the main
+  volume.  Choose a device by name to give it its own.
+- A reinstalled driver can change the endpoint id.  The main volume then counts again.
+
+Tests: `device_volumes_test.c` (the line), `settings_tabs_test.c` (F9, prefs, precedence,
+resets, safe mode) and `audio_output_test.c` (when it is set, with mute and unplugging).
+
+**Manual check, not done yet:** choose two real devices, give each a volume, switch,
+unplug one, and restart.

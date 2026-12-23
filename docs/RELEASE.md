@@ -1,10 +1,10 @@
 # Release, verification and packaging
 
-Current project version: **0.6.1** (from `project(Lovelock VERSION 0.6.1)`
-in `CMakeLists.txt`, matched by the `## 0.6.1` heading in `CHANGELOG.md`).
+Current project version: **0.7.0** (from `project(Lovelock VERSION 0.7.0)`
+in `CMakeLists.txt`, matched by the `## 0.7.0` heading in `CHANGELOG.md`).
 Existing historical tags are `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0`,
-`v0.4.1`, `v0.5.0` and `v0.6.0`; the public repository is `nicholasgower/Lovelock`, its official
-v0.4.0 release was the first Lovelock release, and v0.6.1 is the current patch
+`v0.4.1`, `v0.5.0`, `v0.6.0` and `v0.6.1`; the public repository is `nicholasgower/Lovelock`, its official
+v0.4.0 release was the first Lovelock release, and v0.7.0 is the current
 release.  Do not push a public tag or publish a release without maintainer
 approval.
 
@@ -147,9 +147,9 @@ checkout and user-supplied game directory:
    `run_runtime_selftest.py` (game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (18 cases),
    `host_options_test.py` (67 headless CLI/prefs/env/keymap cases),
-   `settings_golden_test.py` (462 cases), `safe_mode_test.py` (27 cases),
-   `host_ui_test.py` (58,384 game-free C overlay checks + 58 headless
-   overlay/restart boot cases, 99 on SDL2; see `docs/OVERLAY.md`),
+   `settings_golden_test.py` (467 cases), `safe_mode_test.py` (27 cases),
+   `host_ui_test.py` (67,196 game-free C overlay checks + 65 headless
+   overlay/restart boot cases, 108 on SDL2; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 91 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (74 cases),
    `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
@@ -410,20 +410,20 @@ documented in [BUILDER.md](BUILDER.md).
 
   ```powershell
   # Only after the release checklist passes and a maintainer approves release:
-  git tag -a v0.6.1 -m "Lovelock 0.6.1"
-  git push origin v0.6.1
+  git tag -a v0.7.0 -m "Lovelock 0.7.0"
+  git push origin v0.7.0
   ```
 
 - Keep `CMakeLists.txt`/`CHANGELOG.md` at the current release version while
   release-verification and CI tooling changes are integrated.
-- Historical tags `v0.3.0` through `v0.6.0` remain on their original
-  commits; the official v0.6.1 release is created on `nicholasgower/Lovelock`
+- Historical tags `v0.3.0` through `v0.6.1` remain on their original
+  commits; the official v0.7.0 release is created on `nicholasgower/Lovelock`
   with the portable archives and source archive as assets.
 
 ## Release checklist
 
 - [ ] Version is aligned in `CMakeLists.txt` and `CHANGELOG.md` (currently
-      `0.6.1`); docs/STATUS known limitations are current.
+      `0.7.0`); docs/STATUS known limitations are current.
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
 - [ ] Game-free checks pass without game data or lifted code:
@@ -443,8 +443,8 @@ documented in [BUILDER.md](BUILDER.md).
 - [ ] `scripts\verify_release.ps1 --game-dir <dir> --full-tests` passes
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
       selftests, `test_lift_tables.py`, 233 video selftest
-      checks, the runtime selftest, 17 `enhancements_test.py` cases,
-      67 headless `host_options_test.py` cases, 8 `screenshot_test.py` cases, 58,384+58 `host_ui_test.py`
+      checks, the runtime selftest, 18 `enhancements_test.py` cases,
+      67 headless `host_options_test.py` cases, 9 `screenshot_test.py` cases, 67,196+65 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 14 file-dialog cases,
       19 live/91 offline
       `audio_test.py` cases, `mode_test.py`, 74 `error_config_test.py` cases,

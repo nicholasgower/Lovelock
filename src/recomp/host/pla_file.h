@@ -10,6 +10,7 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define PLA_FILE_SIZE   40987u
 #define PLA_HEADER_SIZE 128u
@@ -63,9 +64,10 @@ int pla_read_meta(const uint8_t *data, size_t size, PlaMeta *meta);
 
 /* May the game load this?  Stricter than pla_validate() about values that
  * destroy the running planet or end the game.  It accepts a name without a NUL:
- * the game can write one, and its loader terminates it.  An odd scenario id is
+ * the game can write one, and its loader terminates it.  A missing signature is
+ * accepted as well, because the game's loader does not look at it.  An odd scenario id is
  * not refused either, because its effect is not known.  meta may be NULL; it is
- * filled like pla_read_meta(), so a refused save can still be described. */
+ * filled whenever the size is right, so a refused save can still be described. */
 unsigned pla_load_check(const uint8_t *data, size_t size, PlaMeta *meta);
 
 /* Read a whole file into memory, so that what was checked is also what gets
@@ -73,6 +75,9 @@ unsigned pla_load_check(const uint8_t *data, size_t size, PlaMeta *meta);
  * file that is too long is cut at PLA_FILE_SIZE + 1 bytes, which the checks above
  * refuse. */
 uint8_t *pla_file_read(const char *path, size_t *size);
+
+/* The same from an open file, which it closes.  After a failure errno is set. */
+uint8_t *pla_stream_read(FILE *f, size_t *size);
 
 /* Validate a file on disk.  meta may be NULL; it is zeroed when unreadable. */
 unsigned pla_file_check(const char *path, PlaMeta *meta);

@@ -28,10 +28,15 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_DISPLAY_FILTER,
     HOST_UI_SET_DISPLAY_ASPECT,
     HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_DEVICE_VOLUMES, /* hidden; before all that can reopen the sound
+                                   device, so a reset does not use them again */
     HOST_UI_SET_VOLUME,
     HOST_UI_SET_MUTE,
     HOST_UI_SET_MUTE_MINIMIZED,
+    HOST_UI_SET_AUDIO_DEVICE,
+    HOST_UI_SET_AUDIO_LATENCY,
     HOST_UI_SET_SAVE_BACKUPS,
+    HOST_UI_SET_SAVE_DIR,
     HOST_UI_SET_SOUND,
     HOST_UI_SET_GAIN_SPEAKER,
     HOST_UI_SET_GAIN_ADLIB,
@@ -45,6 +50,9 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_SUBSTITUTE_RESOURCES,
     HOST_UI_SET_ENHANCE,
     HOST_UI_SET_MAP_INSPECTOR,
+    HOST_UI_SET_PAUSE_WHILE_OPEN,
+    HOST_UI_SET_EVENT_LOG,
+    HOST_UI_SET_EVENT_TOAST,
     HOST_UI_SET_SCREENSHOT_FORMAT,
     HOST_UI_SET_GAME_DIR,
     HOST_UI_SET_EXE,
@@ -78,7 +86,7 @@ typedef enum HostSettingType {
     HOST_TYPE_ENUM,
     HOST_TYPE_INT,
     HOST_TYPE_LIST,     /* comma-separated names; empty is saved as empty_text */
-    HOST_TYPE_PATH      /* file or folder; empty removes the prefs key */
+    HOST_TYPE_PATH      /* file, folder or device; empty removes the prefs key */
 } HostSettingType;
 
 /* How the environment variable is read. */
@@ -168,6 +176,8 @@ struct HostSetting {
     X(host_apply_volume) \
     X(host_apply_mute) \
     X(host_apply_mute_minimized) \
+    X(host_apply_audio_device) \
+    X(host_apply_audio_latency) \
     X(host_apply_gain_speaker) \
     X(host_apply_gain_adlib) \
     X(host_apply_gain_covox) \
@@ -180,10 +190,15 @@ struct HostSetting {
     X(host_apply_screenshot_format) \
     X(host_apply_mouse_wheel) \
     X(host_apply_map_inspector) \
+    X(host_apply_device_volumes) \
+    X(host_apply_pause_while_open) \
+    X(host_apply_event_log) \
+    X(host_apply_event_toast) \
     X(host_apply_window_state)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \
     X(host_validate_game_dir) \
+    X(host_validate_save_dir) \
     X(host_validate_exe) \
     X(host_validate_keymap)
 

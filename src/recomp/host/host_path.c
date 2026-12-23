@@ -151,6 +151,8 @@ static int set_errno_from_win(void)
     case ERROR_ALREADY_EXISTS:
     case ERROR_FILE_EXISTS:    errno = EEXIST; break;
     case ERROR_DISK_FULL:      errno = ENOSPC; break;
+    case ERROR_SHARING_VIOLATION:
+    case ERROR_LOCK_VIOLATION: errno = EBUSY; break;
     default:                   errno = EACCES; break;
     }
     return 0;
@@ -205,7 +207,17 @@ FILE *host_fopen(const char *path, const char *mode)
     wchar_t w[HOST_PATH_MAX], m[16];
     if (!host_path_wide(path, w, HOST_PATH_MAX) || !host_text_wide(mode, m, 16))
         return NULL;
-    return _wfopen(w, m);
+    FILE *f = _wfopen(w, m);
+    if (!f && _doserrno == ERROR_SHARING_VIOLATION) errno = EBUSY;
+    return f;
+}
+
+FILE *host_fopen_wait(const char *path, const char *mode)
+{
+    FILE *f;
+    for (int i = 0; !(f = host_fopen(path, mode)) && errno == EBUSY && i < 10; i++)
+        Sleep(50);
+    return f;
 }
 
 /* Not fopen's "x": the player's C runtime may not know it. */
@@ -303,6 +315,15 @@ static int move_file(const char *from, const char *to, DWORD flags)
         DWORD err = GetLastError();
         if (i == 10 || (err != ERROR_SHARING_VIOLATION &&
                         err != ERROR_ACCESS_DENIED)) {
+            /* Replacing a file that somebody has open is reported as "access
+             * denied".  Ask again in a way that tells the two apart. */
+            HANDLE h = err != ERROR_ACCESS_DENIED ? INVALID_HANDLE_VALUE
+                : CreateFileW(b, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE |
+                              FILE_SHARE_DELETE, NULL, OPEN_EXISTING, 0, NULL);
+            if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+            else if (err == ERROR_ACCESS_DENIED &&
+                     GetLastError() == ERROR_SHARING_VIOLATION)
+                err = ERROR_SHARING_VIOLATION;
             SetLastError(err);
             return set_errno_from_win();
         }
@@ -403,6 +424,11 @@ int host_path_getenv(const char *name, char *out, size_t n)
 FILE *host_fopen(const char *path, const char *mode)
 {
     return fopen(path, mode);
+}
+
+FILE *host_fopen_wait(const char *path, const char *mode)
+{
+    return fopen(path, mode);       /* nobody can lock a file against this */
 }
 
 FILE *host_fopen_new(const char *path)

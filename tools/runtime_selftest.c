@@ -41,6 +41,7 @@
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
 #include "recomp/file_dialog.h"
+#include "recomp/host/event_log.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
 #include "recomp/host/guest_state.h"
@@ -1473,6 +1474,10 @@ static void make_pla(uint8_t *p, const char *name, uint8_t fill)
     memset(p + PLA_NAME_OFFSET, 0, PLA_NAME_LEN);
     memcpy(p + PLA_NAME_OFFSET, name, strlen(name));
     memcpy(p + 0x41, "CITYMCRP", 8);
+    /* A timescale and a clock that the game accepts, see pla_load_check(). */
+    p[39156] = 1;
+    p[39157] = 0;
+    memset(p + 39810, 0, 14);
 }
 
 static int file_equals(const char *path, const uint8_t *data, size_t n)
@@ -1617,12 +1622,46 @@ static void test_atomic_saves(void)
     CHECK(file_equals(disk, g_pla_old, size));
     CHECK(count_names(".", ".lvtmp") == 0);
 
-    /* A full-size image without the signature is refused. */
+    /* Reads come from the bytes that were checked, whatever happens to the file. */
+    CHECK(dos_open_file(dos, 0, &h) == 0);
+    {
+        FILE *f = fopen(disk, "wb");
+        CHECK(f && fclose(f) == 0);
+    }
+    CHECK(dos_read_file(h, 0x0210, 4) == 4 &&
+          !memcmp(g_mem + seg_off(0x2000, 0x0210), g_pla_old, 4));
+    CHECK(dos_close_file(h) == 0 && host_write_file(disk, g_pla_old, size));
+
+    /* The player's planet hides one of that name in the game folder. */
+    {
+        char other[1100];
+        snprintf(other, sizeof other, "%s/%s", sim_runtime_game_dir(), disk);
+        CHECK(host_write_file(other, g_pla_new, size));
+        for (int own = 1; own >= 0; own--) {
+            if (!own) CHECK(remove(disk) == 0);
+            CHECK(dos_open_file(dos, 0, &h) == 0);
+            CHECK(dos_read_file(h, 0x0210, 128) == 128 &&
+                  !memcmp(g_mem + seg_off(0x2000, 0x0210), own ? g_pla_old : g_pla_new, 128));
+            CHECK(dos_close_file(h) == 0);
+        }
+        CHECK(remove(other) == 0 && host_write_file(disk, g_pla_old, size));
+    }
+
+    /* An existing save that cannot be read is not "no such file". */
+    set_env("SIMEARTH_SAVE_FAULT", "read");
+    CHECK(dos_open_file(dos, 2, &h) != 0);
+    set_env("SIMEARTH_SAVE_FAULT", NULL);
+    CHECK(dos_open_file(dos, 2, &h) != 0);      /* the game opens it twice */
+    CHECK(dos_create_file(dos, &h) != 0 && file_equals(disk, g_pla_old, size));
+    CHECK(dos_open_file(dos, 2, &h) == 0 && dos_close_file(h) == 0);
+
+    /* A planet that was loaded without the signature can be saved and loaded. */
     g_pla_new[0x41] = 'X';
-    CHECK(dos_open_file(dos, 2, &h) == 0);
-    CHECK(save_bytes(h, g_pla_new, size) < size);
-    CHECK(dos_close_file(h) == 0);
-    CHECK(file_equals(disk, g_pla_old, size));
+    CHECK(dos_create_file("NOSIGN.PLA", &h) == 0);
+    CHECK(save_bytes(h, g_pla_new, size) == size && dos_close_file(h) == 0);
+    CHECK(file_equals("NOSIGN.PLA", g_pla_new, size));
+    CHECK(dos_open_file("NOSIGN.PLA", 0, &h) == 0 && dos_close_file(h) == 0);
+    CHECK(dos_delete_file("NOSIGN.PLA") == 0);
     g_pla_new[0x41] = 'C';
 
     /* Termination: part-way keeps the old save; complete but not closed (the
@@ -1790,6 +1829,17 @@ static void test_atomic_saves(void)
         CHECK(save_bytes(h, g_pla_old, size) == size && dos_close_file(h) == 0);
         CHECK(GetFileAttributesA(odd) != INVALID_FILE_ATTRIBUTES);
         CHECK(dos_open_file(odd, 0, &h) == 0 && dos_close_file(h) == 0);
+        /* The game would clear its planet before it noticed a file cut short.
+         * It never sees bytes after the end, as in old padded downloads. */
+        CHECK(host_write_file("CUT.PLA", g_pla_old, size - 1));
+        CHECK(dos_open_file("CUT.PLA", 0, &h) != 0);
+        FILE *more = fopen("CUT.PLA", "wb");
+        CHECK(more && fwrite(g_pla_old, 1, size, more) == (size_t)size &&
+              fputs("padding", more) >= 0 && fclose(more) == 0);
+        CHECK(dos_open_file("CUT.PLA", 0, &h) == 0);
+        CHECK(dos_read_file(h, 0x0210, 4) == 4 &&
+              memcmp(g_mem + seg_off(0x2000, 0x0210), g_pla_old, 4) == 0);
+        CHECK(dos_close_file(h) == 0 && remove("CUT.PLA") == 0);
         CHECK(dos_delete_file(odd) == 0);
         CHECK(GetFileAttributesA(odd) == INVALID_FILE_ATTRIBUTES);
         char dir[HOST_PATH_MAX];
@@ -2273,6 +2323,69 @@ static void test_host_commands(void)
     hc_enter_site("fn_0BBB5");
     CHECK(guest_command_state(menu, NULL) == GUEST_CMD_DELIVERED);
     guest_command_reset();
+}
+
+/* ---- event log hooks (docs/EVENT_LOG.md) --------------------------------- */
+
+/* Enter fn; the guest must not notice.  Returns the entries it added. */
+static int ev_enter(const char *fn, int first)
+{
+    static uint8_t mem[MEM_SIZE];
+    uint32_t before = event_log_latest();
+    unsigned char site = 0;
+    if (!first) hc_enter_site("fn_00000");      /* past the first 140 calls */
+    CPU cpu = g_cpu;
+    memcpy(mem, g_cpu.mem, MEM_SIZE);
+    recomp_enter_site(fn, &site);
+    CHECK(memcmp(mem, g_cpu.mem, MEM_SIZE) == 0);
+    CHECK(memcmp(&cpu, &g_cpu, sizeof cpu) == 0);
+    return (int)(event_log_latest() - before);
+}
+
+static void test_event_hooks(void)
+{
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    clear_keys();
+    reset_dispatch();
+    event_log_reset();
+    g_cpu.ds = HC_DGROUP; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000;
+    mem_write16(&g_cpu, HC_DGROUP, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET, 3);
+    mem_write16(&g_cpu, HC_DGROUP, 0xC228, 0x3B2D);
+    mem_write16(&g_cpu, 0x3B2D, 0xEBB1 + 3 * 4, 0x0100);
+    mem_write16(&g_cpu, 0x3B2D, 0xEBB1 + 3 * 4 + 2, 0x3000);
+    put_bytes(0x3000, 0x0100, "Too hot", 8);
+    mem_write16(&g_cpu, 0x8000, 0x1004, 3);     /* advisor notice 3 */
+
+    CHECK(ev_enter("fn_022D1", 1) == 0);        /* off */
+    CHECK(ev_enter("fn_022D1", 0) == 0);
+    event_log_enable(1);
+    CHECK(ev_enter("fn_022D1", 1) == 1);
+    const EventLogEntry *e = event_log_next(0);
+    CHECK(e && !strcmp(e->notice.text, "Too hot") && e->count == 1);
+    CHECK(ev_enter("fn_022D1", 0) == 0);
+    CHECK(e->count == 2);                       /* once for each call */
+
+    /* sim_step counts the steps and sees the war flags change. */
+    CHECK(ev_enter("fn_0D93F", 0) == 0);
+    mem_write8(&g_cpu, 0x3B2D, 0xEC6C, 1);
+    CHECK(ev_enter("fn_0D93F", 0) == 1);
+    CHECK(ev_enter("fn_0D93F", 0) == 0);
+    for (int i = 0; i < 32; i++) ev_enter("fn_0D93F", 0);
+    CHECK(ev_enter("fn_022D1", 0) == 1);
+
+    /* Another planet: a new section, whose war was already on. */
+    uint32_t planet = event_log_find(event_log_latest())->planet;
+    mem_write8(&g_cpu, 0x3B2D, 0xEC6C, 0);
+    mem_write16(&g_cpu, HC_DGROUP, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET, 0);
+    mem_write16(&g_cpu, 0x8000, 0x1002, SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT);
+    hc_enter_site("fn_037C3");
+    mem_write16(&g_cpu, HC_DGROUP, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET, 3);
+    mem_write8(&g_cpu, 0x3B2D, 0xEC6C, 1);
+    CHECK(ev_enter("fn_0D93F", 0) == 0);
+    CHECK(ev_enter("fn_022D1", 0) == 1);
+    CHECK(event_log_find(event_log_latest())->planet == planet + 1);
+    event_log_reset();
 }
 
 /* ---- added Speed menu rows and step pacing (docs/MENU_SPEED.md) --------- */
@@ -4589,6 +4702,7 @@ int main(void)
     test_mouse_int33();
     test_help_mousewheel();
     test_host_commands();
+    test_event_hooks();
     test_speed_menu();
     test_guest_wheel_lists();
     test_guest_wheel_edit_zoom();

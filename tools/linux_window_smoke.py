@@ -833,6 +833,7 @@ class Session:
             if key.upper().startswith("SIMEARTH_"):
                 env.pop(key, None)
         env.update({
+            "SIMEARTH_ASK_BEFORE_CLOSE": "0",   # nobody is there to answer
             "SIMEARTH_DIR": self.game_dir,
             "SIMEARTH_TRACE": "1",
             "SIMEARTH_PREFS": str(self.run_dir / "host.ini"),

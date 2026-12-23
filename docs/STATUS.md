@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 228 (159 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
-| Catalog data entries | 123 | `analysis/semantic_symbols.toml` |
+| Catalog functions | 233 (164 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 124 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 47 | `tools/playtest.py` |
+| Playtest scenarios | 50 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -155,9 +155,13 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  58,384 game-free C checks + 58 headless boot cases (99 on SDL2) for the tabbed F9 settings
+  67,196 game-free C checks + 65 headless boot cases (108 on SDL2) for the tabbed Ctrl+F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 462 recorded option cases.
+  `tools/settings_golden_test.py` matches 467 recorded option cases.
+- **Lovelock menu (`docs/OVERLAY.md`, #25):** F9 opens pause, save, load, settings,
+  the guide pages, restart and quit; time can stop while it is open.  Covered by
+  `tools/host_tests/page_hub_test.c`, two boot cases and the `lovelock_menu` playtest.
+  Not yet tried in a real window.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
   come back on the next start.  Covered by 970 C checks and, on SDL's dummy
   driver, 20 boot cases; not yet tried in a real window or on two monitors.
@@ -166,7 +170,7 @@ link here from other documents.
   cases with simulated scaling; not tried on real scaled monitors, and native
   Wayland is not validated.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
-  whatever the prefs file holds, and F9 can reset it.  `tools/safe_mode_test.py`
+  whatever the prefs file holds, and Ctrl+F9 can reset it.  `tools/safe_mode_test.py`
   passes 27 headless cases on both builds.
 - **Display settings (`docs/VIDEO.md` section 6):** filter (nearest, sharp, CRT),
   aspect (square, 4:3, stretch) and scaling work windowed and fullscreen on both
@@ -180,6 +184,10 @@ link here from other documents.
   window resolution with zoom, legend and PNG export.  Covered by
   `tools/host_tests/mapview_test.c` and the `map_viewer` playtest.  Not yet
   looked at on a real desktop.
+- **Event log (`docs/EVENT_LOG.md`):** F9 > Event log lists the game's notices with
+  their dates, by planet.  Covered by `tools/host_tests/events_test.c`,
+  `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
+  real desktop.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by
@@ -217,7 +225,7 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes the layer checks (1,626 game-free checks
+  `runtime_selftest` includes the layer checks (1,748 game-free checks
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 18 CLI/prefs/env + scripted off/on boot
@@ -254,11 +262,11 @@ link here from other documents.
   `save_atomic_test.py` (8 validator + 9 fault cases),
   `audio_test.py` (19 live + 91 offline), `mode_test.py`,
   `run_video_selftest.py` (233 checks), `test_lift_tables.py`,
-  `enhancements_test.py` (18 cases), `screenshot_test.py` (8 cases), `check_symbols.py` (after lift;
+  `enhancements_test.py` (18 cases), `screenshot_test.py` (9 cases), `check_symbols.py` (after lift;
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (1,626 game-free
+  `run_runtime_selftest.py` (1,748 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (67 headless + 58 with `--window` on both builds, including real-window
@@ -359,7 +367,7 @@ link here from other documents.
   `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
-  verification with user-supplied game files (version 0.6.1; official
-  Lovelock releases v0.4.0 through v0.6.1 on `nicholasgower/Lovelock` with
+  verification with user-supplied game files (version 0.7.0; official
+  Lovelock releases v0.4.0 through v0.7.0 on `nicholasgower/Lovelock` with
   portable setup/play archives and source archive; historical local tags
   `v0.3.0` and `v0.4.0` remain on their original commits).

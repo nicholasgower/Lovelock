@@ -44,7 +44,7 @@
 #include "../recomp/host/game_files.h"
 
 #ifndef LOVELOCK_VERSION
-#define LOVELOCK_VERSION "0.6.1"
+#define LOVELOCK_VERSION "0.7.0"
 #endif
 
 #define PATHBUF 2048

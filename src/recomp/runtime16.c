@@ -16,6 +16,7 @@
 #include "enhancements.h"
 #include "file_dialog.h"
 #include "host/export_file.h"
+#include "host/event_log.h"
 #include "host/guest_command.h"
 #include "host/guest_speed.h"
 #include "host/guest_state.h"
@@ -23,7 +24,9 @@
 #include "host/host_path.h"
 #include "host/save_backup.h"
 #include "host/save_paths.h"
+#include "host/pla_file.h"
 #include "host/save_service.h"
+#include "host/save_sync.h"
 #include "host/save_txn.h"
 #include "host/host_error.h"
 #include "pit_timer.h"
@@ -1147,6 +1150,9 @@ static void main_loop_hooks_run(CPU *cpu) {
         if (g_main_loop_hook[i]) g_main_loop_hook[i](cpu);
 }
 
+static void planet_name_keep(CPU *cpu);
+static void unopened_save_forget(void);
+
 /* Every guest function that a hook below compares by name.  A function missing
  * here never reaches its hook; tools/check_hook_names.py enforces the list. */
 static const char *const g_hooked_fns[] = {
@@ -1161,13 +1167,56 @@ static const char *const g_hooked_fns[] = {
     SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME,
 };
 
-enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED };
+/* Functions that are only looked at, by notice_enter().  Unlike those above they
+ * do not poll on entry, so the game runs exactly as without the hook. */
+static const char *const g_observed_fns[] = {
+    "fn_00F08", "fn_022D1", "fn_0D93F", "fn_11992", "fn_11A4F", "fn_11C88",
+    "fn_11FA4",
+};
+
+enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED, SITE_OBSERVED };
 
 static unsigned char classify_site(const char *fn)
 {
     for (size_t i = 0; i < sizeof g_hooked_fns / sizeof g_hooked_fns[0]; i++)
         if (!strcmp(fn, g_hooked_fns[i])) return SITE_HOOKED;
+    for (size_t i = 0; i < sizeof g_observed_fns / sizeof g_observed_fns[0]; i++)
+        if (!strcmp(fn, g_observed_fns[i])) return SITE_OBSERVED;
     return SITE_PLAIN;
+}
+
+/* Fill the event log.  Reads guest memory and nothing else. */
+static int g_notice_wars = -1;
+
+static void notice_add(const GuestNotice *n)
+{
+    if (event_log_add(n) && trace_enabled()) {
+        char date[64];
+        GuestState when = n->when;
+        when.relative_date = 0;
+        guest_state_format_clock(&when, date, sizeof date);
+        const EventLogEntry *e = event_log_find(event_log_latest());
+        trace_log("[HOST] event %u planet=%u kind=%d id=%X date=\"%s\" text=\"%s\"\n",
+                  (unsigned)e->serial, (unsigned)e->planet, (int)n->kind, n->id, date,
+                  n->text);
+    }
+}
+
+static void notice_enter(CPU *cpu, const char *fn)
+{
+    GuestNotice n;
+    if (!event_log_enabled()) {
+        g_notice_wars = -1;
+        return;
+    }
+    if (!strcmp(fn, "fn_0D93F")) {
+        GuestState now;
+        guest_state_read(cpu->mem, MEM_SIZE, &now);
+        event_log_step(&now);
+        while (guest_notice_war(cpu->mem, MEM_SIZE, &g_notice_wars, &n)) notice_add(&n);
+    } else if (guest_notice_decode(cpu->mem, MEM_SIZE, fn, cpu->ss, cpu->sp, &n)) {
+        notice_add(&n);
+    }
 }
 
 static int recomp_enter_hooks(const char *fn);
@@ -1199,6 +1248,7 @@ int recomp_enter_site(const char *fn, unsigned char *site)
         /* Hooked functions include the ones wait loops spin on. */
         if (--g_enter_budget <= 0 || *site == SITE_HOOKED) enter_poll();
     }
+    if (*site == SITE_OBSERVED && g_cpu) notice_enter(g_cpu, fn);
     if (*site == SITE_HOOKED || g_fn_pos < 140) return recomp_enter_hooks(fn);
     g_fn_ring[g_fn_pos++ % TRACE_RING] = fn;
     return g_cpu ? enhancements_guest_enter(g_cpu, fn) : 0;
@@ -1231,6 +1281,8 @@ static int recomp_enter_hooks(const char *fn)
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && save_service_guest_enter(g_cpu, fn)) return 1;
+    if (g_cpu && !strcmp(fn, "ovl24_2E937")) planet_name_keep(g_cpu);
+    if (!strcmp(fn, "ovl24_2E747")) unopened_save_forget();
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME))
         host_command_point(g_cpu);
@@ -2116,6 +2168,10 @@ static int backup_pla_file(const char *src, SaveBackupRecord *rec)
     char err[HOST_PATH_MAX + 300], dir[HOST_PATH_MAX];
     if (!save_dir_path(SAVE_DIR_BACKUPS, dir, sizeof dir)) dir[0] = 0;
     if (!save_backup_make(src, g_game_dir, rec, err, sizeof err)) {
+        if (save_online_only(src)) {            /* see backup_if_enabled() */
+            fprintf(stderr, "[DOS] no backup of '%s': %s\n", src, err);
+            return 0;
+        }
         fprintf(stderr, "[DOS] backup warning: '%s': %s; guest save continues\n",
                 src, err);
         host_error_report(HOST_ERR_BACKUP, dir, "No backup of '%s': %s",
@@ -2373,12 +2429,20 @@ static FILE *g_fh[MAXFH];
  * published or has failed, while the guest still holds the handle. */
 static SaveTxn *g_fh_save[MAXFH];
 static char g_fh_save_name[MAXFH][512];  /* guest DOS name */
+/* A planet being loaded: PLA_FILE_SIZE checked bytes instead of a file. */
+static struct { uint8_t *data; long pos; } g_fh_load[MAXFH];
 static char g_failed_save_name[512];
+/* The game takes a failed open for "no such file" and creates it without asking.
+ * It also opens a name from its own list twice.  So an existing save that could not
+ * be opened is remembered here until that create, and both fail for the same
+ * reason, even if the file has become free in between. */
+static char g_unopened_name[512], g_unopened_path[HOST_PATH_MAX];
+static char g_unopened_why[HOST_PATH_MAX + 200];
 
 static int fh_alloc(FILE *f)
 {
     for (int i = 5; i < MAXFH; i++)
-        if (!g_fh[i] && !g_fh_save[i]) { g_fh[i] = f; return i; }
+        if (!g_fh[i] && !g_fh_save[i] && !g_fh_load[i].data) { g_fh[i] = f; return i; }
     return -1;
 }
 
@@ -2386,6 +2450,11 @@ static FILE *fh_get(int h)
 {
     if (h >= 5 && h < MAXFH) return g_fh[h];
     return NULL;
+}
+
+static uint8_t *fh_load(int h)
+{
+    return h >= 5 && h < MAXFH ? g_fh_load[h].data : NULL;
 }
 
 /* Returns 0 when closing discarded an incomplete save. */
@@ -2404,6 +2473,8 @@ static int fh_close(int h)
                      g_fh_save_name[h]);
         return r != SAVE_TXN_INCOMPLETE;
     }
+    free(g_fh_load[h].data);
+    g_fh_load[h].data = NULL;
     if (g_fh[h]) {
         fclose(g_fh[h]);
         g_fh[h] = NULL;
@@ -2411,13 +2482,13 @@ static int fh_close(int h)
     return 1;
 }
 
-/* The player's own save goes on even without a backup. */
+/* The player's own save goes on even without a backup.  An online-only file is
+ * different: nobody on this computer has seen what it replaces. */
 static int backup_if_enabled(const char *dest)
 {
     SaveBackupRecord rec;
-    if (save_backup_enabled() && has_pla_extension(dest))
-        (void)backup_pla_file(dest, &rec);
-    return 1;
+    if (!save_backup_enabled() || !has_pla_extension(dest)) return 1;
+    return backup_pla_file(dest, &rec) || !save_online_only(dest);
 }
 
 /* Route a guest create or write-intent open of a planet save through an
@@ -2429,10 +2500,12 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
     *out = NULL;
     if (!SAVE_TXN_SUPPORTED) return 0;
     int kind = 0;
-    int refused = 0;
     char mapped[HOST_PATH_MAX];
     const char *tried = mapped;
-    char primary[GUEST_PATH_UTF8], fallback[GUEST_PATH_UTF8];
+    char where[2][GUEST_PATH_UTF8];
+    int unopened = ascii_ieq(name, g_unopened_name);
+    g_failed_save_name[0] = 0;
+    if (is_create) g_unopened_name[0] = 0;
     errno = 0;
     if (file_dialog_lookup_mapping(name, &kind, mapped, sizeof mapped)) {
         /* Opening the save alias must keep failing; see open_game_file(). */
@@ -2440,25 +2513,47 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
         *out = save_txn_begin(mapped, g_game_dir, 1, backup_if_enabled);
     } else {
         if (!has_pla_extension(name)) return 0;
-        cwd_write_candidates(name, primary, sizeof primary,
-                             fallback, sizeof fallback);
-        if (primary[0] && parent_dir_exists(primary)) {
-            *out = save_txn_begin(primary, g_game_dir, is_create,
-                                  backup_if_enabled);
-            refused = !*out && errno == EPERM;  /* do not save it elsewhere */
+        if (unopened && !is_create) return 1;
+        if (unopened) {
+            fprintf(stderr, "[SAVE] not replacing '%s', which could not be opened: "
+                    "%s\n", g_unopened_path, g_unopened_why);
+            host_error_report(HOST_ERR_SAVE, g_unopened_path, "Cannot write '%s': %s",
+                              g_unopened_path, g_unopened_why);
+            return 1;
         }
-        if (!*out && !refused && fallback[0] && strcmp(primary, fallback) != 0)
-            *out = save_txn_begin(fallback, g_game_dir, is_create,
-                                  backup_if_enabled);
-        tried = fallback[0] ? fallback : primary;
+        cwd_write_candidates(name, where[0], sizeof where[0],
+                             where[1], sizeof where[1]);
+        for (int i = 0; i < 2 && !*out; i++) {
+            if (!where[i][0] || (i == 0 ? !parent_dir_exists(where[0])
+                                        : !strcmp(where[0], where[1]))) continue;
+            tried = where[i];
+            errno = 0;
+            *out = save_txn_begin(tried, g_game_dir, is_create, backup_if_enabled);
+            int err = errno;
+            if (*out || err == EPERM) break;    /* refused: do not save elsewhere */
+            if (err != ENOENT && host_path_kind(tried) != HOST_PATH_ABSENT) {
+                if (!is_create) {
+                    snprintf(g_unopened_name, sizeof g_unopened_name, "%s", name);
+                    snprintf(g_unopened_path, sizeof g_unopened_path, "%s", tried);
+                    save_read_problem(tried, err, g_unopened_why,
+                                      sizeof g_unopened_why);
+                }
+                i = 2;
+            }
+            errno = err;
+        }
     }
     /* A failed open is only the game asking whether the file exists. */
-    if (is_create && !*out && errno != EPERM)   /* save_txn_begin() told why */
-        host_error_report(HOST_ERR_SAVE, tried, "Cannot write '%s'%s%s", tried,
-                          errno ? ": " : "", errno ? strerror(errno) : "");
-    g_failed_save_name[0] = 0;
+    if (is_create && !*out && errno != EPERM) { /* save_txn_begin() told why */
+        char why[HOST_PATH_MAX + 200];
+        save_write_problem(tried, errno, why, sizeof why);
+        host_error_report(HOST_ERR_SAVE, tried, "Cannot write '%s': %s", tried, why);
+    }
     return 1;
 }
+
+/* Every Save Planet and Save As starts afresh. */
+static void unopened_save_forget(void) { g_unopened_name[0] = 0; }
 
 /* File > Snapshot could not create its .pcx file. */
 static void report_snapshot_failure(const char *name)
@@ -2471,6 +2566,115 @@ static void report_snapshot_failure(const char *name)
     const char *path = fallback[0] ? fallback : primary;
     host_error_report(HOST_ERR_SNAPSHOT, path, "Cannot write '%s'%s%s", path,
                       err ? ": " : "", err ? strerror(err) : "");
+}
+
+/* The game clears the running planet before it reads the file, so a save that is
+ * cut short, or that a sync program cannot deliver, would cost the player both.
+ * Read and check all of it first.  The game then gets these bytes, because the
+ * file can change in the meantime.  Closes f.  Returns a buffer of PLA_FILE_SIZE
+ * bytes for free(), or NULL. */
+static uint8_t *check_planet_load(FILE *f, const char *path)
+{
+    char why[HOST_PATH_MAX + 200];
+    size_t n;
+    uint8_t *data = pla_stream_read(f, &n);
+    if (data && save_read_fault()) { free(data); data = NULL; }
+    if (!data) {
+        save_read_problem(path, errno, why, sizeof why);
+    } else {
+        /* The game never reads past the end; old downloads can be padded. */
+        unsigned bad = pla_load_check(data, n > PLA_FILE_SIZE ? PLA_FILE_SIZE : n, NULL);
+        if (!bad) {
+            const char *fault = getenv("SIMEARTH_SAVE_FAULT");
+            if (fault && !strcmp(fault, "load-pause")) {    /* tests only */
+                fprintf(stderr, "[LOAD] checked '%s'\n", path);
+#ifdef _WIN32
+                Sleep(1500);        /* real time, also on the virtual clock */
+#else
+                nanosleep(&(struct timespec){ 1, 500000000 }, NULL);
+#endif
+            }
+            return data;
+        }
+        snprintf(why, sizeof why, "%s", pla_load_error_text(bad));
+        free(data);
+    }
+    fprintf(stderr, "[LOAD] refused '%s': %s\n", path, why);
+    host_error_report(HOST_ERR_LOAD, path, "Cannot load '%s': %s", path, why);
+    return NULL;
+}
+
+/* The name that Save Planet reuses (docs/SAVE_SERVICE.md).  The game's loader puts
+ * the new one there before it opens the file, so after a refused load the old one
+ * has to come back: Save Planet would replace the refused file. */
+#define PLANET_FILE_NAME    (0x4B2D0u + 0x5D84u)
+static uint8_t g_planet_file_name[104];
+static int g_planet_file_name_kept;
+
+/* Entering the game's file window, the last stop before the name changes. */
+static void planet_name_keep(CPU *cpu)
+{
+    if (mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 8)) != 0) return; /* saving */
+    memcpy(g_planet_file_name, cpu->mem + PLANET_FILE_NAME, sizeof g_planet_file_name);
+    g_planet_file_name_kept = 1;
+}
+
+static void planet_name_settle(CPU *cpu, int loaded)
+{
+    if (!loaded && g_planet_file_name_kept)
+        memcpy(cpu->mem + PLANET_FILE_NAME, g_planet_file_name,
+               sizeof g_planet_file_name);
+    g_planet_file_name_kept = 0;
+}
+
+/* A planet from the game's own list: look where saves go before looking in the
+ * game folder, which can have another planet of that name.  path gets the file
+ * found or, after a failure, the one to blame. */
+static FILE *open_listed_planet(const char *name, char *path, size_t n)
+{
+    char where[2][GUEST_PATH_UTF8];
+    cwd_write_candidates(name, where[0], sizeof where[0], where[1], sizeof where[1]);
+    for (int i = 0; i < 2; i++) {
+        if (!where[i][0] || (i && !strcmp(where[0], where[1]))) continue;
+        snprintf(path, n, "%s", where[i]);
+        FILE *f = host_fopen_wait(path, "rb");
+        int err = errno;
+        if (f || host_path_kind(path) != HOST_PATH_ABSENT) {
+            errno = err;
+            return f;
+        }
+    }
+    FILE *f = open_game_dir_file_ci(where[1], "rb");
+    if (f) snprintf(path, n, "%s/%s", g_game_dir, where[1]);
+    else errno = ENOENT;
+    return f;
+}
+
+/* A planet opened for reading.  Returns 0 if NAME is something else. */
+static int load_target_open(CPU *cpu, const char *name, uint8_t **out)
+{
+    FILE *f = NULL;
+    *out = NULL;
+    int kind = 0;
+    char path[HOST_PATH_MAX];
+    int chosen = file_dialog_lookup_mapping(name, &kind, path, sizeof path);
+    if (chosen ? kind == FILE_DIALOG_KIND_SAVE : !has_pla_extension(name)) return 0;
+    if (chosen) save_service_opening(path);
+    f = chosen ? host_fopen_wait(path, "rb")
+               : open_listed_planet(name, path, sizeof path);
+    /* The game has its own words for a name that is not in its list. */
+    if (!f && (chosen || errno != ENOENT)) {
+        char why[HOST_PATH_MAX + 200];
+        save_read_problem(path, errno, why, sizeof why);
+        host_error_report(HOST_ERR_LOAD, path, "Cannot load '%s': %s", path, why);
+    }
+    if (f) *out = check_planet_load(f, path);
+    planet_name_settle(cpu, *out != NULL);
+    if (*out) {
+        host_error_resolved(HOST_ERR_LOAD, path);
+        save_service_report_copies(path);
+    }
+    return 1;
 }
 
 static void fh_attach_save(int h, SaveTxn *save, const char *name)
@@ -3187,12 +3391,14 @@ static void dos_int21_impl(CPU *cpu)
             int access = cpu->al & 3;
             const char *mode = access == 0 ? "rb" : "r+b";
             SaveTxn *save = NULL;
-            FILE *f;
+            uint8_t *planet = NULL;
+            FILE *f = NULL;
             if (access != 0 && save_target_begin(name, 0, &save)) {
                 f = save ? save_txn_file(save) : NULL;
             } else {
                 if (access != 0) maybe_backup_pla_before_open(name, 0);
-                f = open_game_file(name, mode);
+                if (access != 0 || !load_target_open(cpu, name, &planet))
+                    f = open_game_file(name, mode);
             }
             if (!f && access == 2) {
                 /* The guest opens its read-only resource files with DOS
@@ -3205,15 +3411,16 @@ static void dos_int21_impl(CPU *cpu)
                    to cwd save/snapshot outputs and likewise stay cwd-only. */
                 int plain = name[0] != 0 && name[1] != ':' &&
                             !strchr(name, '\\') && !strchr(name, '/') &&
-                            !strstr(name, "..");
+                            !strstr(name, "..") && !has_pla_extension(name);
                 if (plain) f = open_game_file(name, "rb");
             }
             trace_recent(ah==0x3C?"create":"open");
-            trace_log("[DOS] open '%s' mode=%d -> %s\n", name, cpu->al, f ? "ok" : "fail");
+            trace_log("[DOS] open '%s' mode=%d -> %s\n", name, cpu->al,
+                      f || planet ? "ok" : "fail");
 #ifdef RECOMP_TRACE
             if (trace_enabled() && strstr(name, "falloc")) recomp_trace_dump("falloc open");
 #endif
-            if (!f) {
+            if (!f && !planet) {
                 dos_fail(cpu, 2);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name, 0, 0, -1, 0, cpu->al);
                 break;
@@ -3221,12 +3428,15 @@ static void dos_int21_impl(CPU *cpu)
             int h = fh_alloc(f);
             if (h < 0) {
                 if (save) (void)save_txn_end(save);
-                else fclose(f);
+                else if (f) fclose(f);
+                free(planet);
                 dos_fail(cpu, 4);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name, 0, 0, -1, 0, cpu->al);
                 break;
             }
             if (save) fh_attach_save(h, save, name);
+            g_fh_load[h].data = planet;
+            g_fh_load[h].pos = 0;
             cpu->ax = (uint16_t)h;
             dos_ok(cpu);
             enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_OPEN, name,
@@ -3257,6 +3467,12 @@ static void dos_int21_impl(CPU *cpu)
                 int key = kbd_get_blocking(cpu);
                 if (a < MEM_SIZE) mem_write8(cpu, cpu->ds, (uint16_t)(cpu->dx), (uint8_t)key);
                 got = 1;
+            } else if (fh_load(h)) {
+                got = (long)PLA_FILE_SIZE - g_fh_load[h].pos;
+                if (got > (long)cnt) got = (long)cnt;
+                if (got < 0 || a + (uint32_t)got > MEM_SIZE) got = 0;
+                memcpy(cpu->mem + a, fh_load(h) + g_fh_load[h].pos, (size_t)got);
+                g_fh_load[h].pos += got;
             } else if (f) {
                 got = (long)fread(cpu->mem + a, 1, cnt, f);
             }
@@ -3292,7 +3508,10 @@ static void dos_int21_impl(CPU *cpu)
                 put = (long)cnt;
             } else if (h >= 5 && h < MAXFH && g_fh_save[h]) {
                 put = save_txn_write(g_fh_save[h], cpu->mem + a, cnt);
+                int writing = g_fh[h] != NULL;
                 g_fh[h] = save_txn_file(g_fh_save[h]);
+                if (writing && !g_fh[h] && put)     /* it is complete */
+                    save_service_report_copies(save_txn_dest(g_fh_save[h]));
             } else if (f) {
                 put = (long)fwrite(cpu->mem + a, 1, cnt, f);
             }
@@ -3351,7 +3570,8 @@ static void dos_int21_impl(CPU *cpu)
             int h = cpu->bx;
             FILE *f = fh_get(h);
             uint8_t whence_al = cpu->al;
-            if (!f) {
+            uint8_t *planet = fh_load(h);
+            if (!f && !planet) {
                 dos_fail(cpu, 6);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_SEEK, NULL,
                                                (uint16_t)h, 0, -1, 0, whence_al);
@@ -3359,13 +3579,16 @@ static void dos_int21_impl(CPU *cpu)
             }
             long off = (long)(int32_t)(((uint32_t)cpu->cx << 16) | cpu->dx);
             int whence = (whence_al == 0) ? SEEK_SET : (whence_al == 1) ? SEEK_CUR : SEEK_END;
-            if (fseek(f, off, whence) != 0) {
+            if (planet)
+                off += whence == SEEK_CUR ? g_fh_load[h].pos
+                     : whence == SEEK_END ? (long)PLA_FILE_SIZE : 0;
+            if (planet ? off < 0 : fseek(f, off, whence) != 0) {
                 dos_fail(cpu, 2);
                 enhancements_dispatch_dos_file(cpu, ENH_DOS_FILE_SEEK, NULL,
                                                (uint16_t)h, 0, -1, 0, whence_al);
                 break;
             }
-            long pos = ftell(f);
+            long pos = planet ? (g_fh_load[h].pos = off) : ftell(f);
             cpu->ax = (uint16_t)(pos & 0xFFFF);
             cpu->dx = (uint16_t)(((unsigned long)pos >> 16) & 0xFFFF);
             dos_ok(cpu);
@@ -4227,6 +4450,8 @@ static void host_command_planet(CPU *cpu, const char *fn)
                           SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET) != 0
              : from != SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT) return;
     guest_command_planet_changed();
+    event_log_new_planet();
+    g_notice_wars = -1;
     if (trace_enabled()) trace_log("[HOST] planet %s\n", load ? "load" : "start");
 }
 
@@ -4821,6 +5046,17 @@ int sim_load_image(CPU *cpu, const char *path)
             host_error_print(HOST_ERR_GAME_EXE_BAD, path, "bad MZ relocation entry %u\n", i); free(file); return -1;
         }
     }
+    /* The header says how long the file is: 512-byte pages, the last one partly
+       used.  Bytes after that are allowed. */
+    long pages = file[4] | (file[5] << 8), last = file[2] | (file[3] << 8);
+    long said = pages * 512 - (last && last < 512 ? 512 - last : 0);
+    if (sz < said) {
+        host_error_print(HOST_ERR_GAME_EXE_BAD, path,
+                         "%s is truncated (%ld bytes, its header says %ld)\n",
+                         path, sz, said);
+        free(file);
+        return -1;
+    }
     free(file);
 
     /* PSP + environment, like Dinopark's loader (image at linear 0, loadseg 0) */
@@ -5073,7 +5309,7 @@ static int config_file_valid(void)
     return 0;
 }
 
-int sim_validate_resources(void)
+static int check_resources(void)
 {
     overlays_parse();
     int failed = g_ovl_error;
@@ -5081,9 +5317,49 @@ int sim_validate_resources(void)
     if (validate_ndx_dat("SHARED.DAT", "SHARED.NDX", 1) != 0) failed = 1;
     if (config_uses_hcega() &&
         validate_ndx_dat("HCEGAIA.DAT", "HCEGAIA.NDX", 0) != 0) failed = 1;
-    if (failed) return -1;
+    return failed ? -1 : 0;
+}
+
+int sim_validate_resources(void)
+{
+    if (check_resources() != 0) return -1;
     sim_substitute_resources_init();
     return 0;
+}
+
+static void overlays_forget(void)
+{
+    for (int k = 0; k < 32; k++) {
+        /* Descriptors of one file share its buffer. */
+        for (int j = k + 1; j < 32; j++)
+            if (g_ovl_file[j] == g_ovl_file[k]) g_ovl_file[j] = NULL;
+        free(g_ovl_file[k]);
+        g_ovl_file[k] = NULL;
+        g_ovl_file_len[k] = 0;
+    }
+    memset(g_ovl, 0, sizeof g_ovl);
+    g_ovl_n = g_ovl_parsed = g_ovl_error = 0;
+}
+
+int sim_check_game_folder(const char *exe, const char *dir)
+{
+    char old_dir[sizeof g_game_dir];
+    CPU *old_cpu = g_cpu, cpu;
+    cpu_init(&cpu);
+    cpu.mem = (uint8_t *)calloc(1, MEM_SIZE);
+    if (!cpu.mem) return -1;
+    memcpy(old_dir, g_game_dir, sizeof old_dir);
+    sim_runtime_set_game_dir(dir);
+    overlays_forget();
+    int rc = sim_load_image(&cpu, exe);
+    /* The EXE lists the overlays, so without it only the rest can be checked. */
+    if (rc != 0) g_ovl_parsed = 1;
+    if (check_resources() != 0) rc = -1;
+    overlays_forget();
+    memcpy(g_game_dir, old_dir, sizeof old_dir);
+    g_cpu = old_cpu;
+    free(cpu.mem);
+    return rc;
 }
 
 void recomp_div0(const char *kind)

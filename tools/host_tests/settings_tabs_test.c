@@ -2,6 +2,7 @@
  * settings_tabs_test.c - F9 settings tabs: reaching everything by keyboard and
  * by mouse, and resetting to defaults around locked rows.
  *
+ * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
@@ -106,7 +107,8 @@ static void test_keyboard(void)
     /* Every setting and action can be reached. */
     for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
         if (row != HOST_UI_ROW_SHORTCUTS)     /* its page is not registered here */
-        CHECKF(settings_goto(&g_ui, row) == (row != HOST_UI_SET_WINDOW_STATE),
+        CHECKF(settings_goto(&g_ui, row) == (row != HOST_UI_SET_WINDOW_STATE &&
+                                                row != HOST_UI_SET_DEVICE_VOLUMES),
                "row %d reachable unless hidden", row);
     settings_goto(&g_ui, HOST_UI_ROW_CLOSE);
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
@@ -114,24 +116,73 @@ static void test_keyboard(void)
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
 }
 
-/* A page row opens its page above the settings; closing it returns. */
-static void test_page_row(int row, const char *id)
+static int g_closed_page;
+static void page_closed(void *u) { (void)u; g_closed_page++; }
+
+/* With a menu page registered F9 opens that, and the settings lie above it. */
+static void test_menu(void)
 {
-    HostPageDef page = { id, HOST_PAGE_MODAL, NULL, NULL, NULL, NULL, NULL, NULL };
+    static const HostPageDef menu = { .id = "hub", .layer = HOST_PAGE_MODAL,
+                                      .close = page_closed };
     HostUiRect r;
-    HostPages *pages;
     open_ui("# x\n", 640, 350);
-    pages = host_ui_pages(&g_ui);
-    CHECK(host_pages_register(pages, &page, NULL) == 0);
-    CHECK(settings_goto(&g_ui, row));
-    key(HOST_UI_KEY_ENTER);
-    CHECK(host_pages_is_open(pages, id));
+    HostPages *pages = host_ui_pages(&g_ui);
+    CHECK(host_pages_register(pages, &menu, NULL) == 0);
+    key(HOST_UI_KEY_F9);
+    CHECK(!host_ui_is_open(&g_ui));
+    key(HOST_UI_KEY_F9);
+    CHECK(host_pages_is_top(pages, "hub"));
+
+    host_pages_open(pages, HOST_UI_PAGE_SETTINGS);
     key(HOST_UI_KEY_ESCAPE);
-    CHECK(!host_pages_is_open(pages, id) && host_ui_is_open(&g_ui));
-    CHECK(g_ui.selected == row);
-    CHECK(host_ui_row_rect(&g_ui, row, &r));
+    CHECK(host_pages_is_top(pages, "hub"));
+    host_pages_open(pages, HOST_UI_PAGE_SETTINGS);
+    g_closed_page = 0;
+    key(HOST_UI_KEY_F9);
+    CHECK(!host_ui_is_open(&g_ui) && g_closed_page == 1);
+    key(HOST_UI_KEY_F9);
+    host_pages_open(pages, HOST_UI_PAGE_SETTINGS);
+    settings_goto(&g_ui, HOST_UI_ROW_CLOSE);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(!host_ui_is_open(&g_ui));
+
+    /* The restart question by itself: Cancel, Esc and F9 lead back. */
+    static const HostUiKey no[] = { HOST_UI_KEY_ENTER, HOST_UI_KEY_ESCAPE,
+                                    HOST_UI_KEY_F9 };
+    key(HOST_UI_KEY_F9);
+    for (int i = 0; i < 3; i++) {
+        CHECK(host_ui_ask_restart(&g_ui) & HOST_UI_EVENT_OPENED);
+        CHECK(host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &r));
+        key(no[i]);
+        CHECK(host_pages_is_top(pages, "hub") && !host_ui_take_restart_request(&g_ui));
+    }
+    host_ui_ask_restart(&g_ui);
+    host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &r);
     click(r);
-    CHECK(host_pages_is_open(pages, id));
+    CHECK(host_ui_take_restart_request(&g_ui));
+    /* The second press of a double-click does not answer the question, also when
+     * the clock wraps. */
+    host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &r);
+    key(HOST_UI_KEY_F9);
+    key(HOST_UI_KEY_F9);
+    host_pages_tick(pages, (unsigned long)-100);
+    host_ui_ask_restart(&g_ui);
+    click(r);
+    CHECK(!host_ui_take_restart_request(&g_ui) && host_ui_is_open(&g_ui));
+    host_pages_tick(pages, 299);
+    click(r);
+    CHECK(!host_ui_take_restart_request(&g_ui));
+    host_pages_tick(pages, 300);
+    click(r);
+    CHECK(host_ui_take_restart_request(&g_ui));
+    /* The settings are whole again afterwards. */
+    key(HOST_UI_KEY_F9);
+    key(HOST_UI_KEY_F9);
+    host_pages_open(pages, HOST_UI_PAGE_SETTINGS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESTART);
+    key(HOST_UI_KEY_ENTER);
+    key(HOST_UI_KEY_ESCAPE);
+    CHECK(host_pages_is_top(pages, HOST_UI_PAGE_SETTINGS));
     CHECK(strcmp(get(), "# x\n") == 0);
 }
 
@@ -257,7 +308,8 @@ static void test_reset_locked(void)
     set(HOST_UI_SET_VOLUME, "7", HOST_UI_SRC_CLI);
     set(HOST_UI_SET_MUTE, "on", HOST_UI_SRC_ENV);
     settings_goto(&g_ui, HOST_UI_SET_SOUND);
-    /* The same by mouse. */
+    /* The same by mouse, at the end of a tab that scrolls. */
+    key(HOST_UI_KEY_END);
     CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_RESET_ALL, &r));
     click(r);
     CHECK(g_ui.mode == 2);
@@ -457,6 +509,176 @@ static void safe_sample(const char *prefs)
     host_ui_set_safe_mode(&g_ui, &hs);
 }
 
+#define DEV_A "{0.0.1}.{aaaa} Headphones"
+#define DEV_B "{0.0.1}.{bbbb} Headphones"
+#define DV HOST_UI_SET_DEVICE_VOLUMES
+
+/* The device opens again, as it does when the latency changes. */
+static void reopen_a(void) { host_ui_set_output_device(&g_ui, DEV_A); }
+
+/* No old volume is left, on this device or for later. */
+static void test_device_volume_reset(void)
+{
+    HostUiSettingState *vol = &g_ui.s[HOST_UI_SET_VOLUME];
+    static const char SAVED[] = "volume = 40\naudio_latency = high\n"
+                                "device_volumes = 100 {0.0.1}.{aaaa}\n";
+    for (int k = 0; k < 8; k++) {
+        int save = k & 1, all = k & 2, own = k & 4 ? 80 : 100;
+        char text[64];
+        snprintf(text, sizeof text, "%d {0.0.1}.{aaaa}", own);
+        open_ui(SAVED, 640, 350);
+        set(DV, text, HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_AUDIO_LATENCY, "high", HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_AUDIO_DEVICE, DEV_A, HOST_UI_SRC_CLI);
+        host_ui_set_output_device(&g_ui, DEV_A);
+        CHECK(vol->i == own);
+        host_apply_audio_latency_call.then = reopen_a;
+        settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+        settings_goto(&g_ui, all ? HOST_UI_ROW_RESET_ALL : HOST_UI_ROW_RESET_TAB);
+        key(HOST_UI_KEY_ENTER);
+        key(save ? HOST_UI_KEY_RIGHT : HOST_UI_KEY_LEFT);
+        CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+        CHECK(host_apply_audio_latency_call.count == 1);
+        CHECKF(vol->i == 100 && host_apply_volume_call.i == 100, "case %d: volume %d", k,
+               vol->i);
+        CHECK(!strcmp(get(), save ? "" : SAVED));
+        host_ui_set_output_device(&g_ui, "");
+        CHECKF(vol->i == 100, "case %d: main volume %d", k, vol->i);
+        host_ui_set_output_device(&g_ui, DEV_A);
+        CHECKF(vol->i == 100, "case %d: again %d", k, vol->i);
+    }
+}
+
+/* The volume row, file and output all follow the device that plays. */
+static void test_device_volume(void)
+{
+    HostUiSettingState *vol = &g_ui.s[HOST_UI_SET_VOLUME];
+    struct SettingCall *out = &host_apply_volume_call;
+    open_ui("volume = 50\n", 640, 350);
+    set(HOST_UI_SET_VOLUME, "50", HOST_UI_SRC_PREFS);
+    host_ui_set_output_device(&g_ui, "");
+    CHECK(vol->i == 50 && !out->count);
+    /* A new device starts with the main volume and nothing is saved for it. */
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 50 && !out->count && !strcmp(get(), "volume = 50\n"));
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, 6);
+    CHECK(vol->i == 80 && out->i == 80);
+    CHECK(!strcmp(get(), "volume = 50\ndevice_volumes = 80 {0.0.1}.{aaaa}\n"));
+    CHECK(!strcmp(g_ui.status, "Saved volume = 80 for Headphones"));
+    host_ui_set_output_device(&g_ui, DEV_B);
+    CHECK(vol->i == 50 && out->i == 50);
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -10);
+    CHECK(vol->i == 0 && out->i == 0);
+    /* Unplugged, and back: no writing. */
+    char before[8192];
+    memcpy(before, get(), sizeof before);
+    host_ui_set_output_device(&g_ui, "");
+    CHECK(vol->i == 50 && out->i == 50);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 80 && out->i == 80);
+    host_ui_set_output_device(&g_ui, DEV_B);
+    CHECK(vol->i == 0 && out->i == 0 && !strcmp(get(), before));
+    /* With the default, the main volume changes and the devices keep theirs. */
+    host_ui_set_output_device(&g_ui, "");
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, 1);
+    CHECK(strstr(get(), "volume = 55\n") && strstr(get(), "80 {0.0.1}.{aaaa} | 0 {"));
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 80);
+
+    /* The next start. */
+    char saved[sizeof g_ui.s[DV].text];
+    memcpy(saved, g_ui.s[DV].text, sizeof saved);
+    open_ui("# x\n", 640, 350);
+    set(DV, saved, HOST_UI_SRC_PREFS);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 80 && vol->source == HOST_UI_SRC_PREFS && out->i == 80);
+    host_ui_set_output_device(&g_ui, "");
+    CHECK(vol->i == 100 && vol->source == HOST_UI_SRC_DEFAULT);
+
+    /* Fixed by CLI or env: for every device, and never saved. */
+    for (int src = HOST_UI_SRC_ENV; src <= HOST_UI_SRC_CLI; src++) {
+        open_ui("# x\n", 640, 350);
+        set(DV, saved, HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_VOLUME, "30", (HostUiSource)src);
+        host_ui_set_output_device(&g_ui, DEV_A);
+        host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, 1);
+        host_ui_set_output_device(&g_ui, DEV_B);
+        CHECK(vol->i == 30 && vol->source == (HostUiSource)src && !out->count);
+        CHECK(!strcmp(get(), "# x\n"));
+    }
+
+    /* A file that cannot be written: nothing changes. */
+    open_ui("# x\n", 640, 350);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    g_ui.host.prefs_path = "";
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -1);
+    CHECK(vol->i == 100 && g_ui.status_is_error && !g_ui.s[DV].text[0]);
+
+    /* More devices than fit: each can still be changed, and the oldest goes. */
+    open_ui("# x\n", 640, 350);
+    for (int i = 0; i < 40; i++) {
+        char id[80], want[80];
+        snprintf(id, sizeof id,
+                 "{0.0.0.00000000}.{00000000-0000-0000-0000-%012d} N", i);
+        snprintf(want, sizeof want, "%d {0.0.0.00000000}.{00000000-0000-0000-0000-%012d}\n",
+                 i & 1 ? 95 : 90, i);
+        host_ui_set_output_device(&g_ui, id);
+        host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, i & 1 ? -1 : -2);
+        CHECKF(!g_ui.status_is_error && strstr(get(), want), "device %d: %s", i,
+               g_ui.status);
+    }
+    CHECK(!strstr(get(), "-000000000000}") && strstr(get(), "-000000000030}"));
+
+    /* Reset: all of them. */
+    for (int here = 0; here < 2; here++) {
+        open_ui("device_volumes = 80 {0.0.1}.{aaaa}\nvolume = 40\n", 640, 350);
+        set(DV, "80 {0.0.1}.{aaaa}", HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+        host_ui_set_output_device(&g_ui, here ? DEV_A : DEV_B);
+        settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+        settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+        CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+        CHECK(!strcmp(get(), "") && vol->i == 100 && !strcmp(g_ui.status, "Reset 1"));
+        host_ui_set_output_device(&g_ui, "");
+        CHECK(vol->i == 100);
+        host_ui_set_output_device(&g_ui, DEV_A);
+        CHECK(vol->i == 100);
+    }
+    /* Only volumes of other devices. */
+    open_ui("device_volumes = 80 {0.0.1}.{aaaa}\n", 640, 350);
+    set(DV, "80 {0.0.1}.{aaaa}", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(!strcmp(get(), "") && !strcmp(g_ui.status, "Device volumes forgotten"));
+
+    /* Reset without saving, then one change: the other device is not lost. */
+    open_ui("device_volumes = 80 {0.0.1}.{aaaa} | 20 {0.0.1}.{bbbb}\n", 640, 350);
+    set(DV, "80 {0.0.1}.{aaaa} | 20 {0.0.1}.{bbbb}", HOST_UI_SRC_PREFS);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    key(HOST_UI_KEY_ENTER);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    CHECK(vol->i == 100 && strstr(get(), "80 {"));
+    host_ui_set_output_device(&g_ui, DEV_B);
+    CHECK(vol->i == 100);
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -2);
+    CHECK(!strcmp(get(), "device_volumes = 80 {0.0.1}.{aaaa} | 90 {0.0.1}.{bbbb}\n"));
+
+    /* Safe mode neither uses nor writes them. */
+    static const char SAVED[] = "volume = 40\ndevice_volumes = 80 {0.0.1}.{aaaa}\n";
+    safe_sample(SAVED);
+    host_ui_set_output_device(&g_ui, DEV_A);
+    CHECK(vol->i == 100);
+    host_ui_step_setting(&g_ui, HOST_UI_SET_VOLUME, -1);
+    CHECK(vol->i == 95 && !strcmp(get(), SAVED));
+    host_ui_set_output_device(&g_ui, "");
+    CHECK(vol->i == 95);
+}
+
 static void test_safe_mode(void)
 {
     static const char BAD[] = "# mine\nscale = 9\nvolume = 40\ncolour = red\n"
@@ -474,7 +696,9 @@ static void test_safe_mode(void)
         const HostSetting *s = host_setting(id);
         if (s->flags & HOST_SET_HIDDEN) continue;
         settings_goto(&g_ui, id);
-        int res = key(s->type == HOST_TYPE_INT ? HOST_UI_KEY_LEFT : HOST_UI_KEY_ENTER);
+        int res = s->type == HOST_TYPE_PATH && !s->restart_required ?
+                  host_ui_set_text(&g_ui, (HostUiSettingId)id, "x") :
+                  key(s->type == HOST_TYPE_INT ? HOST_UI_KEY_LEFT : HOST_UI_KEY_ENTER);
         CHECKF(((res & HOST_UI_EVENT_CHANGED) != 0) == !s->restart_required,
                "%s: only live settings change", s->key);
         CHECKF(g_ui.mode == 0 && g_ui.s[id].session >= !s->restart_required,
@@ -611,7 +835,7 @@ static void test_clipboard_on_every_tab(void)
         CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
         CHECKF(strcmp(g_ui.s[id].text, "cd") == 0, "%s: saved", s->key);
     }
-    CHECK(fields == 4);
+    CHECK(fields == 6);
     CHECK(strstr(get(), "keymap = cd\n") && strstr(get(), "enhance = cd\n"));
     host_clipboard_use(NULL);
     host_clipboard_memory_set(&mem, NULL, 0);
@@ -885,8 +1109,7 @@ static void test_drawing(void)
 int main(void)
 {
     test_keyboard();
-    test_page_row(HOST_UI_ROW_DASHBOARD, "dashboard");
-    test_page_row(HOST_UI_ROW_MAPVIEW, "mapview");
+    test_menu();
     test_mouse(640, 350);
     test_mouse(320, 200);
     test_mouse(1920, 1080);
@@ -897,6 +1120,8 @@ int main(void)
     test_reset_failures();
     test_reset_session();
     test_reset_session_hidden();
+    test_device_volume();
+    test_device_volume_reset();
     test_safe_mode();
     test_clipboard_on_every_tab();
     test_audio_tab();

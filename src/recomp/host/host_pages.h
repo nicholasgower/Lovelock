@@ -61,6 +61,9 @@ typedef struct HostPages {
     int last_x, last_y;         /* last modal pointer position, client px */
     unsigned held;              /* bit n: button n went down on a page */
     int held_x, held_y;         /* last pointer position, client px */
+    unsigned long now_ms;       /* host_pages_tick(); 0 = no clock */
+    unsigned long question_ms;
+    int question;               /* one opened at question_ms */
     int dirty;
     unsigned long frame;        /* bumps on every redraw */
 } HostPages;
@@ -74,6 +77,9 @@ int host_pages_register(HostPages *p, const HostPageDef *def, void *user);
  * HOST_UI_EVENT_HANDLED.  Unknown ids return HOST_UI_EVENT_IGNORED. */
 int host_pages_open(HostPages *p, const char *id);
 int host_pages_close(HostPages *p, const char *id);
+/* Close every modal page, topmost first; HUD pages stay. */
+int host_pages_close_all(HostPages *p);
+int host_pages_has(const HostPages *p, const char *id);     /* registered */
 int host_pages_is_open(const HostPages *p, const char *id);
 int host_pages_modal_open(const HostPages *p);
 /* The open modal page that gets the input, i.e. no other modal covers it. */
@@ -87,12 +93,24 @@ void host_pages_set_scale(HostPages *p, int forced);        /* 0 = auto */
 void host_pages_set_theme(HostPages *p, const HwTheme *t);  /* NULL = default */
 
 /* Input.  Mouse positions are client px and become logical px for pages. */
+/* Esc closes the top page and F9 every page, unless the top page returns HANDLED
+ * for them, as an open question does.  A page that closes itself on F9 takes the
+ * others with it. */
 int host_pages_key(HostPages *p, HostUiKey key, unsigned mods); /* HOST_UI_MOD_* */
 int host_pages_char(HostPages *p, uint32_t cp);
 /* 0 for keys that activate or close something: a held key does that once. */
 int host_pages_key_repeats(HostUiKey key);
 int host_pages_mouse(HostPages *p, HwMouseType type, int client_x,
                      int client_y, int button, int wheel);
+
+/* A question has just opened where the player clicked: ignore button presses for
+ * HOST_PAGES_QUESTION_MS, so that a double-click does not answer it.  Every page
+ * that asks something calls this when it does.  Without a clock nothing is
+ * ignored. */
+#define HOST_PAGES_QUESTION_MS 400ul
+void host_pages_question(HostPages *p);
+/* The time, from every UI poll. */
+void host_pages_tick(HostPages *p, unsigned long now_ms);
 
 /* Let go of buttons held on a page, where the pointer was last.  For backends
  * that lose the release: focus or mouse capture went elsewhere. */

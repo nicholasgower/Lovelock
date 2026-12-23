@@ -1,6 +1,5 @@
 /*
- * host_ui.h - host overlay root and the F9 settings page (issues #4, #40,
- * #41).
+ * host_ui.h - host overlay root and the settings page (issues #4, #40, #41).
  *
  * HostUi owns the page registry (host/host_pages.h) that every overlay shares,
  * plus the settings page itself.  There are no SDL/Win32 dependencies: main.c
@@ -9,7 +8,7 @@
  * exercised headlessly by tools/host_ui_test.py.
  *
  * With no overlay open nothing is drawn or logged.  F9, or a scripted test
- * event, opens the settings page.
+ * event, opens the menu (host/page_hub.h), or this page if there is no menu.
  */
 #ifndef SIMEARTH_HOST_UI_H
 #define SIMEARTH_HOST_UI_H
@@ -28,21 +27,20 @@ typedef HwRect HostUiRect;
 
 #define HOST_UI_PAGE_SETTINGS "settings"
 #define HOST_UI_PAGE_SHORTCUTS "shortcuts"      /* host/page_shortcuts.h */
+#define HOST_UI_PAGE_AUDIO "audio_output"       /* host/page_audio.h */
 
 /* Row ids.  Settings use their HostUiSettingId; every tab lists its own
  * settings and then these actions, except that the two tones are only on the
  * Audio tab, above the others.  The shortcuts row is there only when its page
  * is registered. */
-#define HOST_UI_ROW_MAPVIEW   HOST_UI_SET_COUNT
-#define HOST_UI_ROW_DASHBOARD (HOST_UI_SET_COUNT + 1)
-#define HOST_UI_ROW_RESET_TAB (HOST_UI_SET_COUNT + 2)
-#define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 3)
-#define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 4)
-#define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 5)
-#define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 6)
-#define HOST_UI_ROW_SHORTCUTS (HOST_UI_SET_COUNT + 7)   /* Input tab only */
-#define HOST_UI_ROW_SPEAKER_TONE (HOST_UI_SET_COUNT + 8)
-#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 9)
+#define HOST_UI_ROW_RESET_TAB HOST_UI_SET_COUNT
+#define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 1)
+#define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 2)
+#define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 3)
+#define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 4)
+#define HOST_UI_ROW_SHORTCUTS (HOST_UI_SET_COUNT + 5)   /* Input tab only */
+#define HOST_UI_ROW_SPEAKER_TONE (HOST_UI_SET_COUNT + 6)
+#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 7)
 /* HostUi.selected while the tab strip has the keyboard. */
 #define HOST_UI_ROW_TABS      HOST_UI_ROW_COUNT
 
@@ -64,6 +62,9 @@ typedef struct HostUiHost {
     /* The key that closes the overlay, for hints; "" if only Esc does.  NULL
      * means F9. */
     const char *(*close_key)(void *user, char *buf, size_t bufsz);
+    /* Optional.  Nonzero if the host will ask about unsaved progress itself
+     * after a restart request, so the page should not ask first. */
+    int (*asks_restart)(void *user);
     /* Audio tab; both optional.  test_tone plays the PC speaker tone if
      * speaker is set; it returns 0 if nothing can play. */
     int (*test_tone)(void *user, int speaker);
@@ -90,6 +91,7 @@ typedef struct HostUi {
     int selected;               /* row id, or HOST_UI_ROW_TABS */
     int confirm_row;            /* action row being confirmed */
     int confirm_choice;         /* HOST_UI_CONFIRM_CANCEL/ACCEPT */
+    int confirm_only;           /* host_ui_ask_restart(): no list behind it */
     int edit_setting;           /* setting being text-edited */
     char edit_buf[1024];
     size_t edit_len;            /* mirrors field.len */
@@ -97,6 +99,11 @@ typedef struct HostUi {
     int hover_row, hover_button, hover_tab;     /* -1 = none */
     HwList list;                /* the tab's rows and their scroll position */
     HostPages pages;
+    /* The volume without a device of its own, and the device that plays now ("" =
+     * the system default).  s[HOST_UI_SET_VOLUME] is what is heard. */
+    int main_volume;
+    HostUiSource main_volume_source;
+    char volume_device[400];
     int restart_requested;
     int safe_mode;              /* changes stay in this session */
     int safe_mode_done;         /* a reset was saved: Restart leaves it */
@@ -120,6 +127,8 @@ int host_ui_safe_mode_done(const HostUi *ui);
 int host_ui_is_open(const HostUi *ui);
 int host_ui_restart_needed(const HostUi *ui);
 int host_ui_take_restart_request(HostUi *ui);
+/* Ask as Restart game does.  Cancel goes back to the page that was open. */
+int host_ui_ask_restart(HostUi *ui);
 int host_ui_setting_locked(const HostUi *ui, HostUiSettingId id);
 
 /* Canonical persisted text (what gets written to host prefs), display text
@@ -136,6 +145,17 @@ const char *host_ui_setting_value_text(const HostUi *ui, HostUiSettingId id,
  * Returns HOST_UI_EVENT_*, with CHANGED if the value moved; ui->status holds
  * the message, and is an error if ui->status_is_error. */
 int host_ui_step_setting(HostUi *ui, HostUiSettingId id, int steps);
+
+/* Save and apply the text of a list or path setting, as the row's text field
+ * would.  Returns HOST_UI_EVENT_* and sets ui->status like the above. */
+int host_ui_set_text(HostUi *ui, HostUiSettingId id, const char *text);
+/* The output device that plays from now on, "" = the system default.  Uses its
+ * remembered volume, or else the main one, unless the volume is fixed by CLI or
+ * env.  Nothing is saved: that happens when the volume is changed. */
+void host_ui_set_output_device(HostUi *ui, const char *device);
+/* The Play test tone row, for another page; the message goes to ui->status. */
+int host_ui_play_test_tone(HostUi *ui);
+void host_ui_clear_message(HostUi *ui);
 
 /* Registry shared by all overlays; other pages register here after
  * host_ui_init().  NULL before that. */

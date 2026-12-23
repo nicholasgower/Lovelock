@@ -208,7 +208,9 @@ void guest_speed_tick(int planet_loaded, uint16_t mode)
     if (want == mode) {
         if (!g.announce) return;
         g.announce = 0;
-        notice(mode == GUEST_SPEED_PAUSE ? GUEST_SPEED_NOTICE_PAUSED :
+        notice(mode == GUEST_SPEED_PAUSE ?
+                   (g.owners & USER_BIT ? GUEST_SPEED_NOTICE_PAUSED :
+                                          GUEST_SPEED_NOTICE_HELD) :
                g.turbo ? GUEST_SPEED_NOTICE_TURBO : GUEST_SPEED_NOTICE_SPEED);
         return;
     }

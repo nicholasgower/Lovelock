@@ -9,7 +9,7 @@ lifts and compiles their own SimEarth copy under {data}.
 Usage:
   py -3.14 scripts/package_builder.py [--platform windows|linux|all]
   py -3.14 scripts/package_builder.py --prepare-tools-only
-  py -3.14 scripts/package_builder.py --version 0.6.1 --out out/release --force
+  py -3.14 scripts/package_builder.py --version 0.7.0 --out out/release --force
 
 Linux archives also need CMake and Ninja: scripts/build_sdl_linux.py builds the
 static SDL2 they link (docs/RELEASE.md).

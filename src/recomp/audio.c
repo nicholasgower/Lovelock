@@ -65,6 +65,7 @@
  */
 #include "runtime16.h"
 #include "audio_mixer.h"
+#include "audio_output.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,7 +85,7 @@
 #endif
 
 /* AUDIO_FORCE_SDL lets a test build the SDL2 backend on Windows. */
-#if defined(AUDIO_OFFLINE_TEST)
+#if defined(AUDIO_OFFLINE_TEST) || defined(AUDIO_TEST_BACKEND)
 #elif defined(_WIN32) && !defined(AUDIO_FORCE_SDL)
 #define AUDIO_BACKEND_WINMM
 #elif defined(SIMEARTH_USE_SDL2)
@@ -93,8 +94,8 @@
 
 static volatile int g_speaker_on;
 static volatile unsigned g_speaker_freq = 291;
-static int g_audio_ready;
-static int g_audio_backend_ok;   /* backend opened; kept after shutdown for reporting */
+static int g_audio_ready;         /* an output stream is running */
+static int g_audio_backend_ok;   /* one was opened; kept for reporting */
 
 /* Host-side master output gain/mute.  Applied only at the final mixed PCM
  * sample boundary (audio_fill); guest timing and synth amplitudes are
@@ -353,11 +354,17 @@ static unsigned long g_tandy_writes;
 /* ---- ordered register/byte event queue (single producer, single consumer) */
 
 enum { AUD_EV_OPL = 0, AUD_EV_AY0 = 1, AUD_EV_AY1 = 2, AUD_EV_AY2 = 3, AUD_EV_AY3 = 4, AUD_EV_TANDY = 5 };
-typedef struct { uint8_t kind, reg, val; } AudEvent;
+typedef struct {
+    uint8_t kind, reg, val;
+    unsigned at;                /* aud_now_us() */
+} AudEvent;
 #define AUD_EVQ_SIZE 4096u
 static AudEvent g_evq[AUD_EVQ_SIZE];
 static volatile unsigned g_ev_head, g_ev_tail;
 static volatile unsigned long g_ev_pushed, g_ev_dropped;
+
+/* Microseconds, wrapping around; 0 if this backend does not need them. */
+static unsigned aud_now_us(void);
 
 static void audio_ev_push(uint8_t kind, uint8_t reg, uint8_t val)
 {
@@ -370,6 +377,8 @@ static void audio_ev_push(uint8_t kind, uint8_t reg, uint8_t val)
     g_evq[h].kind = kind;
     g_evq[h].reg = reg;
     g_evq[h].val = val;
+    AUD_BARRIER();
+    g_evq[h].at = aud_now_us();
     AUD_BARRIER();
     g_ev_head = next;
     g_ev_pushed++;
@@ -1185,12 +1194,14 @@ static double psg_ref_next_sample(double ay_gain, double tandy_gain,
 
 /* ---- event drain / state reset ---------------------------------------- */
 
-static void audio_drain_events(void)
+/* Apply queued writes: all of them, or with a limit those made by then. */
+static void audio_drain_events(const unsigned *until)
 {
     unsigned t = g_ev_tail;
     while (t != g_ev_head) {
         AUD_BARRIER();   /* read the entry only after seeing the new head */
         AudEvent e = g_evq[t];
+        if (until && (int)(e.at - *until) > 0) break;
         t = (t + 1u) & (AUD_EVQ_SIZE - 1u);
         if (e.kind == AUD_EV_OPL) {
             opl_apply_reg(e.reg, e.val);
@@ -1398,6 +1409,11 @@ int audio_sound_port_out8(uint16_t port, uint8_t val)
     return 0;
 }
 
+/* Speaker changes with their times.  Same rules as the event ring. */
+#define SPK_LOG 256u
+static struct { unsigned at, freq; int on; } g_spk_log[SPK_LOG];
+static volatile unsigned g_spk_head, g_spk_tail;
+
 /* ---- output mixer ------------------------------------------------------ */
 
 void audio_set_speaker(int on, unsigned freq)
@@ -1406,8 +1422,40 @@ void audio_set_speaker(int on, unsigned freq)
     /* Keep the real PIT frequency; audio_fill gates ultrasonic values to
      * silence instead of clamping them down into the audible range. */
     if (freq > 1200000u) freq = 1200000u;
+    if (g_speaker_on == (on ? 1 : 0) && g_speaker_freq == freq) return;
     g_speaker_on = on ? 1 : 0;
     g_speaker_freq = freq;
+    unsigned h = g_spk_head, next = (h + 1u) & (SPK_LOG - 1u);
+    if (next == g_spk_tail) return;     /* only its exact time is lost */
+    g_spk_log[h].at = aud_now_us();
+    g_spk_log[h].on = on ? 1 : 0;
+    g_spk_log[h].freq = freq;
+    AUD_BARRIER();
+    g_spk_head = next;
+}
+
+/* The speaker as it was at a time, for blocks that are rendered in parts;
+ * without a time as it is now. */
+static void speaker_state(const unsigned *until, int *on, unsigned *freq)
+{
+    static int was_on;
+    static unsigned was_freq;
+    unsigned t = g_spk_tail, head = g_spk_head;
+    AUD_BARRIER();
+    if (!until) {
+        t = head;
+        was_on = g_speaker_on;
+        was_freq = g_speaker_freq;
+    }
+    while (t != head && (int)(g_spk_log[t].at - *until) <= 0) {
+        was_on = g_spk_log[t].on;
+        was_freq = g_spk_log[t].freq;
+        t = (t + 1u) & (SPK_LOG - 1u);
+    }
+    AUD_BARRIER();
+    g_spk_tail = t;
+    *on = was_on;
+    *freq = was_freq;
 }
 
 /* A gain that moves to each new target in a straight 10 ms line. */
@@ -1606,13 +1654,15 @@ static double speaker_filter_next(double x)
     return x + wet * (y - x);
 }
 
-/* Render one mono block up to and including the audio.pcm hook. */
-static void audio_fill(int16_t *buf, unsigned nsamp)
+/* Render one mono block up to and including the audio.pcm hook, with what the
+ * game did until then (NULL = until now). */
+static void audio_fill_until(int16_t *buf, unsigned nsamp, const unsigned *until)
 {
     if (!nsamp) return;
-    audio_drain_events();
-    int on = g_speaker_on;
-    unsigned freq = g_speaker_freq;
+    audio_drain_events(until);
+    int on;
+    unsigned freq;
+    speaker_state(until, &on, &freq);
     int speaker_audible = on && freq <= AUDIO_SPEAKER_MAX_HZ;
     double step = (double)freq / (double)AUDIO_SR;
     int mute = g_mute_sources != 0;
@@ -1694,15 +1744,27 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
     }
 }
 
+static void audio_fill(int16_t *buf, unsigned nsamp)
+{
+    audio_fill_until(buf, nsamp, NULL);
+}
+
 /* Render interleaved stereo.  Balance only turns one side down, so centre
- * sends the mono mix to both sides unchanged and nothing can clip here. */
-static void audio_fill_stereo(int16_t *lr, unsigned frames)
+ * sends the mono mix to both sides unchanged and nothing can clip here.
+ *
+ * The parts of a large block are rendered at once but stand for the time since
+ * the last one.  With `now` each part gets what the game did up to its place in
+ * that time, so a short note is neither lost nor stretched to the whole block.
+ * The last part takes everything, so nothing is ever left behind. */
+static void audio_fill_stereo_at(int16_t *lr, unsigned frames, const unsigned *now)
 {
     int16_t mono[AUDIO_NSAMP];
     while (frames) {
         unsigned n = frames < AUDIO_NSAMP ? frames : AUDIO_NSAMP;
         double peak[2] = { 0.0, 0.0 };
-        audio_fill(mono, n);
+        unsigned until = now ? *now - (unsigned)((uint64_t)(frames - n) * 1000000u /
+                                                 AUDIO_SR) : 0;
+        audio_fill_until(mono, n, now && frames > n ? &until : NULL);
         int bal = g_mix_mono ? 0 : g_mix_balance;
         mix_ramp_to(&g_mix.left, bal > 0 ? (100 - bal) / 100.0 : 1.0, g_mix.fresh_out);
         mix_ramp_to(&g_mix.right, bal < 0 ? (100 + bal) / 100.0 : 1.0, g_mix.fresh_out);
@@ -1718,6 +1780,11 @@ static void audio_fill_stereo(int16_t *lr, unsigned frames)
         lr += 2 * n;
         frames -= n;
     }
+}
+
+static void audio_fill_stereo(int16_t *lr, unsigned frames)
+{
+    audio_fill_stereo_at(lr, frames, NULL);
 }
 
 void audio_get_meters(AudioMeters *out)
@@ -1739,60 +1806,173 @@ void audio_offline_render_stereo(int16_t *lr, unsigned frames)
     audio_fill_stereo(lr, frames);
 }
 
-/* ---- platform audio backends ------------------------------------------ */
+/* ---- output backends --------------------------------------------------- */
 
-#ifdef AUDIO_OFFLINE_TEST
-void audio_init(void)
-{
-    audio_offline_reset();
-    audio_load_env();
-}
-void audio_shutdown(void) { }
+/* A backend opens a stream without playing it, so that a new device can be
+ * tried while the old one still plays.  Exactly one thing may call
+ * audio_fill_stereo() at a time: the running stream, or audio_output_service()
+ * while there is none. */
+#if defined(AUDIO_BACKEND_WINMM) || defined(AUDIO_BACKEND_SDL) || \
+    defined(AUDIO_TEST_BACKEND)
+#define AUDIO_HAS_OUTPUT
+typedef struct BeStream BeStream;
+/* By AudioLatency.  Buffers 0 = the driver decides. */
+typedef struct { unsigned frames, buffers; } BeSize;
+static const BeSize g_be_size[AUDIO_LATENCY_COUNT];
+static unsigned be_ms(void);
+/* As audio_output_devices(). */
+static int  be_list(AudioDevice *out, int max);
+/* id NULL = system default.  Returns 1 if open. */
+static int  be_open(const char *id, const BeSize *size, BeStream *s);
+static void be_discard(BeStream *s);        /* close one that never started */
+/* be_open() for repeated attempts while nothing is open.  Must not hold up the
+ * game: returns -1 if it goes on by itself.  Then use no other be_*() except
+ * be_ms() until be_try_end() has returned 0 or 1; wait = at exit. */
+static int  be_try(const char *id, const BeSize *size, BeStream *s);
+static int  be_try_end(BeStream *s, int wait);
+static int  be_can_list(void);              /* without starting a driver first */
+static void be_start(const BeStream *s);
+/* Close the running stream.  Returns 0 if its thread did not end in time; call
+ * again later.  force closes it anyway, for exit. */
+static int  be_stop(int force);
+static int  be_lost(void);                  /* it cannot play any more */
+#endif
+
+#ifndef AUDIO_HAS_OUTPUT
+static unsigned aud_now_us(void) { return 0; }
+#endif
+
+#if defined(AUDIO_TEST_BACKEND)
+/* tools/audio_output_test.c defines the functions. */
+#define BE_NAME "test"
+struct BeStream { int device; };
 #elif defined(AUDIO_BACKEND_WINMM)
 #include <windows.h>
 #include <mmsystem.h>
 
-#define AUDIO_NBUF      4
+#define BE_NAME "winmm"
+/* The game's sound is sampled once per buffer, so more latency means more
+ * buffers, not larger ones: those would swallow short speaker notes. */
+#define AUDIO_NBUF      16
+static const BeSize g_be_size[AUDIO_LATENCY_COUNT] = {
+    { 256, 4 }, { 512, 4 }, { 512, 8 }, { 512, AUDIO_NBUF },
+};
+#define AUDIO_FAILED_MAX 4      /* writes in a row: the device is gone */
+/* mmddk.h is not in every SDK. */
+#define WAVE_QUERY_ID      (0x0800 + 17)    /* DRV_QUERYFUNCTIONINSTANCEID */
+#define WAVE_QUERY_ID_SIZE (0x0800 + 18)
+#define AUDIO_STALL_MS  2000u     /* no progress for this long: the device is gone */
+#define AUDIO_PASS_MS   100u      /* the most that one pass of the thread counts */
+
+struct BeStream { HWAVEOUT wo; BeSize size; };
 
 static HWAVEOUT g_wo;
 static WAVEHDR g_wh[AUDIO_NBUF];
 static int16_t g_abuf[AUDIO_NBUF][AUDIO_NSAMP * 2];
 static int g_busy[AUDIO_NBUF];
-static volatile int g_quit;
+static BeSize g_size;
+static volatile int g_quit, g_lost;
 static HANDLE g_thread;
+
+static unsigned be_ms(void) { return (unsigned)GetTickCount(); }
+static unsigned aud_now_us(void) { return 0; }
 
 static DWORD WINAPI audio_thread(LPVOID unused)
 {
+    int failed = 0;
+    unsigned last = be_ms(), idle = 0;
     (void)unused;
     while (!g_quit) {
-        for (int i = 0; i < AUDIO_NBUF && !g_quit; i++) {
+        for (int i = 0; i < (int)g_size.buffers && !g_quit; i++) {
             if (g_busy[i] && !(g_wh[i].dwFlags & WHDR_DONE)) continue;
             if (g_busy[i]) {
                 waveOutUnprepareHeader(g_wo, &g_wh[i], sizeof(WAVEHDR));
                 g_busy[i] = 0;
             }
-            audio_fill_stereo(g_abuf[i], AUDIO_NSAMP);
+            idle = 0;
+            audio_fill_stereo(g_abuf[i], g_size.frames);
             memset(&g_wh[i], 0, sizeof g_wh[i]);
             g_wh[i].lpData = (LPSTR)g_abuf[i];
-            g_wh[i].dwBufferLength = sizeof g_abuf[i];
-            if (waveOutPrepareHeader(g_wo, &g_wh[i], sizeof(WAVEHDR)) != MMSYSERR_NOERROR)
-                continue;
-            if (waveOutWrite(g_wo, &g_wh[i], sizeof(WAVEHDR)) == MMSYSERR_NOERROR)
-                g_busy[i] = 1;
-            else
+            g_wh[i].dwBufferLength = g_size.frames * 2u * (DWORD)sizeof(int16_t);
+            if (waveOutPrepareHeader(g_wo, &g_wh[i], sizeof(WAVEHDR)) == MMSYSERR_NOERROR) {
+                if (waveOutWrite(g_wo, &g_wh[i], sizeof(WAVEHDR)) == MMSYSERR_NOERROR) {
+                    g_busy[i] = 1;
+                    failed = 0;
+                    continue;
+                }
                 waveOutUnprepareHeader(g_wo, &g_wh[i], sizeof(WAVEHDR));
+            }
+            if (++failed >= AUDIO_FAILED_MAX) {
+                g_lost = 1;
+                return 0;
+            }
+        }
+        /* What Windows does with the buffers of an unplugged device is not
+         * documented, so taking none for this long also counts as lost.  The
+         * clock goes on while the PC sleeps, and this thread does not: that
+         * must not look like a device that stopped. */
+        unsigned now = be_ms(), pass = now - last;
+        last = now;
+        idle += pass < AUDIO_PASS_MS ? pass : AUDIO_PASS_MS;
+        if (idle > AUDIO_STALL_MS) {
+            g_lost = 1;
+            return 0;
         }
         Sleep(2);
     }
     return 0;
 }
 
-void audio_init(void)
+static int utf8_from_wide(const WCHAR *w, char *out, int cap)
 {
-    if (g_audio_ready) return;
-    audio_offline_reset();
-    audio_load_env();
-    if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
+    int n = WideCharToMultiByte(CP_UTF8, 0, w, -1, out, cap, NULL, NULL);
+    if (n <= 0) out[0] = '\0';
+    return n > 0;
+}
+
+static int wave_device(UINT i, AudioDevice *d)
+{
+    WAVEOUTCAPSW caps;
+    WCHAR wid[200];
+    char id[AUDIO_DEVICE_ID_MAX - AUDIO_DEVICE_NAME_MAX];
+    ULONG size = 0;
+    HWAVEOUT dev = (HWAVEOUT)(UINT_PTR)i;
+    memset(d, 0, sizeof *d);
+    memset(wid, 0, sizeof wid);
+    if (waveOutGetDevCapsW(i, &caps, sizeof caps) != MMSYSERR_NOERROR ||
+        !utf8_from_wide(caps.szPname, d->name, sizeof d->name))
+        return 0;
+    if (waveOutMessage(dev, WAVE_QUERY_ID_SIZE, (DWORD_PTR)&size, 0) == MMSYSERR_NOERROR &&
+        size && size <= sizeof wid - sizeof wid[0] &&
+        waveOutMessage(dev, WAVE_QUERY_ID, (DWORD_PTR)wid, size) == MMSYSERR_NOERROR &&
+        wid[0] == L'{' && utf8_from_wide(wid, id, sizeof id))
+        snprintf(d->id, sizeof d->id, "%s %s", id, d->name);
+    else
+        snprintf(d->id, sizeof d->id, "%s", d->name);
+    return 1;
+}
+
+static int be_list(AudioDevice *out, int max)
+{
+    int n = 0;
+    UINT count = waveOutGetNumDevs();
+    for (UINT i = 0; i < count && n < max; i++)
+        if (wave_device(i, &out[n])) n++;
+    return n;
+}
+
+static int be_open(const char *id, const BeSize *size, BeStream *s)
+{
+    UINT dev = WAVE_MAPPER;
+    if (id) {
+        /* Device numbers move when something is plugged in: look it up now. */
+        UINT count = waveOutGetNumDevs(), i;
+        AudioDevice d;
+        for (i = 0; i < count; i++)
+            if (wave_device(i, &d) && audio_output_find(&d, 1, id) == 0) break;
+        if (i == count) return 0;
+        dev = i;
+    }
     WAVEFORMATEX wf;
     memset(&wf, 0, sizeof wf);
     wf.wFormatTag = WAVE_FORMAT_PCM;
@@ -1801,26 +1981,46 @@ void audio_init(void)
     wf.wBitsPerSample = 16;
     wf.nBlockAlign = (WORD)(wf.nChannels * wf.wBitsPerSample / 8);
     wf.nAvgBytesPerSec = wf.nSamplesPerSec * wf.nBlockAlign;
-    if (waveOutOpen(&g_wo, WAVE_MAPPER, &wf, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) {
-        trace_log("[AUDIO] waveOutOpen failed; running silently\n");
-        g_wo = NULL;
-        return;
-    }
-    g_audio_ready = 1;
-    g_audio_backend_ok = 1;
-    g_quit = 0;
-    memset(g_wh, 0, sizeof g_wh);
-    memset(g_busy, 0, sizeof g_busy);
-    g_phase = 0.0;
-    g_thread = CreateThread(NULL, 0, audio_thread, NULL, 0, NULL);
+    s->size = *size;
+    if (waveOutOpen(&s->wo, dev, &wf, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR)
+        return 1;
+    s->wo = NULL;
+    trace_log("[AUDIO] waveOutOpen failed\n");
+    return 0;
 }
 
-void audio_shutdown(void)
+static void be_discard(BeStream *s)
 {
-    if (!g_audio_ready) return;
-    g_quit = 1;
+    waveOutClose(s->wo);
+}
+
+static int be_try(const char *id, const BeSize *size, BeStream *s)
+{
+    return waveOutGetNumDevs() ? be_open(id, size, s) : 0;
+}
+
+static int be_try_end(BeStream *s, int wait) { (void)s; (void)wait; return 0; }
+static int be_can_list(void) { return 1; }
+
+static void be_start(const BeStream *s)
+{
+    g_wo = s->wo;
+    g_size = s->size;
+    g_quit = g_lost = 0;
+    memset(g_wh, 0, sizeof g_wh);
+    memset(g_busy, 0, sizeof g_busy);
+    g_thread = CreateThread(NULL, 0, audio_thread, NULL, 0, NULL);
+    if (!g_thread) g_lost = 1;
+}
+
+static int be_stop(int force)
+{
     if (g_thread) {
-        WaitForSingleObject(g_thread, 1000);
+        /* Only the first call waits. */
+        DWORD wait = g_quit ? 0 : 1000;
+        g_quit = 1;
+        if (WaitForSingleObject(g_thread, wait) != WAIT_OBJECT_0 && !force)
+            return 0;
         CloseHandle(g_thread);
         g_thread = NULL;
     }
@@ -1828,12 +2028,16 @@ void audio_shutdown(void)
         waveOutReset(g_wo);
         for (int i = 0; i < AUDIO_NBUF; i++) {
             if (g_busy[i]) waveOutUnprepareHeader(g_wo, &g_wh[i], sizeof(WAVEHDR));
+            g_busy[i] = 0;
         }
         waveOutClose(g_wo);
         g_wo = NULL;
     }
-    g_audio_ready = 0;
+    return 1;
 }
+
+static int be_lost(void) { return g_lost; }
+
 #elif defined(AUDIO_BACKEND_SDL)
 #ifndef SDL_MAIN_HANDLED
 #define SDL_MAIN_HANDLED
@@ -1841,15 +2045,503 @@ void audio_shutdown(void)
 #include <SDL.h>
 #include "platform/sdl_video_start.h"
 
+#define BE_NAME "sdl2"
+/* Only the block can be chosen; the driver decides how many it queues. */
+static const BeSize g_be_size[AUDIO_LATENCY_COUNT] = {
+    { 256, 0 }, { 512, 0 }, { 1024, 0 }, { 2048, 0 },
+};
+
+struct BeStream { SDL_AudioDeviceID dev; };
+
 static SDL_AudioDeviceID g_dev;
+static int g_sdl_audio_on;          /* the subsystem is started */
 static char g_sdl_audio_driver[32];
+
+static unsigned be_ms(void) { return (unsigned)SDL_GetTicks(); }
+
+static unsigned aud_now_us(void)
+{
+    static Uint64 hz;
+    if (!hz) hz = SDL_GetPerformanceFrequency();
+    Uint64 c = SDL_GetPerformanceCounter();
+    return (unsigned)(c / hz * 1000000u + c % hz * 1000000u / hz);
+}
 
 static void SDLCALL audio_sdl_callback(void *userdata, Uint8 *stream, int len)
 {
     (void)userdata;
     if (len <= 0) return;
     unsigned frames = (unsigned)len / (unsigned)(2 * sizeof(int16_t));
-    audio_fill_stereo((int16_t *)(void *)stream, frames);
+    unsigned now = aud_now_us();
+    audio_fill_stereo_at((int16_t *)(void *)stream, frames, &now);
+}
+
+static int be_list(AudioDevice *out, int max)
+{
+    if (!g_sdl_audio_on) {
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return -1;
+        g_sdl_audio_on = 1;
+    }
+    /* -1 if the driver only knows its default device. */
+    int count = SDL_GetNumAudioDevices(0), n = 0;
+    if (count < 0) return -1;
+    for (int i = 0; i < count && n < max; i++) {
+        const char *name = SDL_GetAudioDeviceName(i, 0);
+        if (!name || !*name) continue;
+        memset(&out[n], 0, sizeof out[n]);
+        snprintf(out[n].name, sizeof out[n].name, "%s", name);
+        snprintf(out[n].id, sizeof out[n].id, "%s", name);
+        n++;
+    }
+    return n;
+}
+
+static int sdl_open(const char *id, const BeSize *size, BeStream *s)
+{
+    SDL_AudioSpec want, have;
+    SDL_zero(want);
+    SDL_zero(have);
+    want.freq = AUDIO_SR;
+    want.format = AUDIO_S16SYS;
+    want.channels = 2;
+    want.samples = (Uint16)size->frames;
+    want.callback = audio_sdl_callback;
+    if (!g_sdl_audio_on && SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return 0;
+    g_sdl_audio_on = 1;
+    s->dev = SDL_OpenAudioDevice(id, 0, &want, &have, 0);
+    if (s->dev == 0) return 0;
+    const char *drv = SDL_GetCurrentAudioDriver();
+    snprintf(g_sdl_audio_driver, sizeof g_sdl_audio_driver, "%s",
+             drv && *drv ? drv : "unknown");
+    trace_log("[AUDIO] SDL audio opened driver=%s freq=%d channels=%u\n",
+              g_sdl_audio_driver, have.freq, (unsigned)have.channels);
+    return 1;
+}
+
+static int be_open(const char *id, const BeSize *size, BeStream *s)
+{
+    while (!sdl_open(id, size, s)) {
+        if (id || g_dev) return 0;          /* the default may still work */
+        if (g_sdl_audio_on) SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        g_sdl_audio_on = 0;
+        if (!sdl_drop_driver("SDL_AUDIODRIVER")) return 0;
+    }
+    return 1;
+}
+
+static void be_discard(BeStream *s)
+{
+    SDL_CloseAudioDevice(s->dev);
+}
+
+/* Starting a driver can mean waiting for a sound server, so a thread does it. */
+static struct {
+    SDL_Thread *thread;
+    SDL_atomic_t done;
+    char id[AUDIO_DEVICE_ID_MAX];
+    int named, ok;
+    BeSize size;
+    BeStream stream;
+} g_try;
+
+static int SDLCALL try_thread(void *unused)
+{
+    (void)unused;
+    if (!g_try.named && g_sdl_audio_on) {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);      /* another driver may work now */
+        g_sdl_audio_on = 0;
+    }
+    g_try.ok = sdl_open(g_try.named ? g_try.id : NULL, &g_try.size, &g_try.stream);
+    SDL_AtomicSet(&g_try.done, 1);
+    return 0;
+}
+
+static int be_try(const char *id, const BeSize *size, BeStream *s)
+{
+    g_try.named = id != NULL;
+    snprintf(g_try.id, sizeof g_try.id, "%s", id ? id : "");
+    g_try.size = *size;
+    SDL_AtomicSet(&g_try.done, 0);
+    g_try.thread = SDL_CreateThread(try_thread, "audio open", NULL);
+    (void)s;
+    return g_try.thread ? -1 : 0;
+}
+
+static int be_try_end(BeStream *s, int wait)
+{
+    for (int i = 0; wait && i < 100 && !SDL_AtomicGet(&g_try.done); i++) SDL_Delay(10);
+    if (!SDL_AtomicGet(&g_try.done)) return -1;
+    SDL_WaitThread(g_try.thread, NULL);
+    *s = g_try.stream;
+    return g_try.ok;
+}
+
+static int be_can_list(void) { return g_sdl_audio_on; }
+
+static void be_start(const BeStream *s)
+{
+    g_dev = s->dev;
+    SDL_PauseAudioDevice(g_dev, 0);
+}
+
+static int be_stop(int force)
+{
+    if (g_dev) {
+        SDL_PauseAudioDevice(g_dev, 1);
+        SDL_CloseAudioDevice(g_dev);        /* waits for the callback */
+        g_dev = 0;
+    }
+    if (force && g_sdl_audio_on) {
+        SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        g_sdl_audio_on = 0;
+    }
+    return 1;
+}
+
+/* SDL keeps calling back for a device that was unplugged. */
+static int be_lost(void)
+{
+    return SDL_GetAudioDeviceStatus(g_dev) == SDL_AUDIO_STOPPED;
+}
+#endif
+
+/* ---- choosing the output (audio_output.h) ------------------------------- */
+
+#define OUT_CHECK_MS   500u     /* is the stream still alive? */
+#define OUT_SCAN_MS    2000u    /* is the chosen device there?  Takes 1-2 ms */
+/* After a device failed, wait 1 s and then twice as long each time: up to 10 s if
+ * it does not open, up to 60 s if it opens and then fails, which costs a gap. */
+#define OUT_RETRY_MS   1000u
+#define OUT_OPEN_MAX   10000u
+#define OUT_PLAY_MAX   60000u
+#define OUT_STABLE_MS  5000u    /* playing this long, it counts as working */
+
+/* The device of the running stream.  OTHER: chosen before the last change. */
+enum { PLAY_OTHER = 0, PLAY_DEFAULT, PLAY_CHOSEN };
+
+/* The unsigned times wrap around; only differences are used. */
+static struct {
+    char device[AUDIO_DEVICE_ID_MAX];       /* "" = system default */
+    char found[AUDIO_DEVICE_ID_MAX];        /* its id in the last list */
+    char play[AUDIO_DEVICE_ID_MAX];         /* id of the device that plays */
+    int latency;
+    int started;                /* audio_init() ran and may use a device */
+    int playing;                /* PLAY_*; only while g_audio_ready */
+    int stopping;               /* an old stream has not ended yet */
+    int opening;                /* be_try() goes on: 1 = default, 2 = chosen */
+    int redo;                   /* the settings changed meanwhile */
+    int asked;                  /* the list was asked for meanwhile */
+    int missing;                /* that the device is missing was reported */
+    int size;                   /* latency of the running stream */
+    unsigned opened, checked, scanned, pumped;
+    struct { int wait; unsigned since, delay; } hold[2];    /* default, chosen */
+    unsigned changes;
+    void (*on_open)(const char *device);
+} g_out = { .latency = AUDIO_LATENCY_NORMAL };
+
+static int out_find(const AudioDevice *list, int n, const char *text)
+{
+    size_t len = audio_output_id_len(text);
+    for (int i = 0; i < n; i++) {
+        const AudioDevice *d = &list[i];
+        if (len ? audio_output_id_len(d->id) == len && !memcmp(d->id, text, len) :
+                  !strcmp(d->name, text) || !strcmp(d->id, text))
+            return i;
+    }
+    return -1;
+}
+
+int audio_output_find(const AudioDevice *list, int n, const char *text)
+{
+    int found = out_find(list, n, text);
+#ifndef AUDIO_BACKEND_WINMM
+    if (found >= 0 || audio_output_id_len(text)) return found;
+    size_t len = audio_output_base_len(text);
+    for (int i = 0; i < n; i++) {
+        if (audio_output_base_len(list[i].name) != len || memcmp(list[i].name, text, len))
+            continue;
+        if (found >= 0) return -1;      /* which of them is not known */
+        found = i;
+    }
+#endif
+    return found;
+}
+
+unsigned audio_output_changes(void) { return g_out.changes; }
+
+const char *audio_output_current(void)
+{
+    if (!g_audio_ready || g_out.playing != PLAY_CHOSEN) return "";
+    /* SDL may rename a device when it is plugged in again; the choice stays. */
+    return audio_output_id_len(g_out.play) ? g_out.play : g_out.device;
+}
+
+void audio_output_on_open(void (*fn)(const char *device)) { g_out.on_open = fn; }
+
+#ifdef AUDIO_HAS_OUTPUT
+static void out_hold(int chosen, unsigned max)
+{
+    unsigned delay = g_out.hold[chosen].delay * 2;
+    g_out.hold[chosen].delay = !delay ? OUT_RETRY_MS : delay < max ? delay : max;
+    g_out.hold[chosen].wait = 1;
+    g_out.hold[chosen].since = be_ms();
+}
+
+static void out_unhold(int chosen)
+{
+    g_out.hold[chosen].wait = 0;
+    g_out.hold[chosen].delay = 0;
+}
+
+static int out_adopt(BeStream s, int chosen);
+
+static int out_open(int chosen)
+{
+    BeStream s;
+    const char *id = chosen ? g_out.found : NULL;
+    memset(&s, 0, sizeof s);
+    if (!be_open(id, &g_be_size[g_out.latency], &s)) {
+        out_hold(chosen, OUT_OPEN_MAX);
+        return 0;
+    }
+    return out_adopt(s, chosen);
+}
+
+/* Play a new stream instead of the old one. */
+static int out_adopt(BeStream s, int chosen)
+{
+    if (g_audio_ready) {
+        g_audio_ready = 0;
+        if (!be_stop(0)) {      /* two streams must never render together */
+            g_out.stopping = 1;
+            g_out.changes++;
+            be_discard(&s);
+            return 0;
+        }
+    }
+    g_out.playing = chosen ? PLAY_CHOSEN : PLAY_DEFAULT;
+    memcpy(g_out.play, g_out.found, sizeof g_out.play);
+    g_out.size = g_out.latency;
+    g_out.opened = be_ms();
+    g_out.hold[chosen].wait = 0;
+    g_out.changes++;
+    g_audio_ready = 1;
+    g_audio_backend_ok = 1;
+    /* Before it plays, so the first block already has this device's volume. */
+    if (g_out.on_open) g_out.on_open(audio_output_current());
+    be_start(&s);
+    return 1;
+}
+
+static int out_on_chosen(void)
+{
+    return g_audio_ready && g_out.playing == PLAY_CHOSEN;
+}
+
+/* Once more, after it failed or was lost. */
+static void out_retry(int chosen)
+{
+    BeStream s;
+    if (g_audio_ready || !g_out.hold[chosen].delay) {
+        (void)out_open(chosen);
+        return;
+    }
+    memset(&s, 0, sizeof s);
+    int r = be_try(chosen ? g_out.found : NULL, &g_be_size[g_out.latency], &s);
+    if (r < 0) g_out.opening = 1 + chosen;
+    else if (r) (void)out_adopt(s, chosen);
+    else out_hold(chosen, OUT_OPEN_MAX);
+}
+
+static void out_close(void)
+{
+    if (!g_audio_ready) return;
+    g_audio_ready = 0;
+    g_out.stopping = !be_stop(0);
+    g_out.pumped = be_ms();
+    g_out.scanned = g_out.pumped - OUT_SCAN_MS;     /* look at once */
+    g_out.changes++;
+}
+
+/* As audio_output_devices(). */
+static int out_list(AudioDevice *out, int max)
+{
+    int n = be_list(out, max);
+    /* Equal names get a number.  The id is not changed. */
+    for (int i = 1; i < n; i++) {
+        int same = 1;
+        for (int k = 0; k < i; k++) {
+            size_t len = strlen(out[i].name);
+            same += !strncmp(out[k].name, out[i].name, len) &&
+                    (!out[k].name[len] || !strncmp(out[k].name + len, " (#", 3));
+        }
+        if (same > 1) {
+            char tail[16];
+            int t = snprintf(tail, sizeof tail, " (#%d)", same);
+            size_t len = strlen(out[i].name);
+            if (len + (size_t)t < sizeof out[i].name)
+                memcpy(out[i].name + len, tail, (size_t)t + 1);
+        }
+    }
+    return n;
+}
+
+/* 1 = the chosen device is there, 0 = not, -1 = the driver cannot tell.
+ * *gone: the one that plays is not there. */
+static int out_present(int *gone)
+{
+    static AudioDevice list[AUDIO_DEVICES_MAX];
+    int n = out_list(list, AUDIO_DEVICES_MAX);
+    g_out.scanned = be_ms();
+    int i = n < 0 ? -1 : audio_output_find(list, n, g_out.device);
+    *gone = n >= 0 && out_on_chosen() && out_find(list, n, g_out.play) < 0;
+    memcpy(g_out.found, i < 0 ? g_out.device : list[i].id, sizeof g_out.found);
+    return n < 0 ? -1 : i >= 0;
+}
+
+static int out_held(int chosen)
+{
+    if (g_out.hold[chosen].wait &&
+        be_ms() - g_out.hold[chosen].since >= g_out.hold[chosen].delay)
+        g_out.hold[chosen].wait = 0;
+    return g_out.hold[chosen].wait;
+}
+
+static void out_report_missing(int present)
+{
+    if (g_out.missing) return;
+    g_out.missing = 1;
+    fprintf(stderr, "warning: sound device '%s' %s; %s\n",
+            audio_output_text_name(g_out.device),
+            present ? "cannot be used" : "not found",
+            g_audio_ready ? "using the system default" : "playing without sound");
+}
+
+/* Open what is set now: the chosen device, else the default.  While something
+ * plays it goes on until the new stream is ready. */
+static void out_reopen(void)
+{
+    g_out.missing = 0;
+    out_unhold(0);
+    out_unhold(1);
+    if (g_out.opening) g_out.redo = 1;
+    if (g_out.opening || g_out.stopping) return;    /* the service continues */
+    int gone, present = g_out.device[0] ? out_present(&gone) : 0;
+    /* Some drivers play one stream at a time, so if opening the new one fails,
+     * try again with the old one closed. */
+    if (present && out_open(1)) return;
+    if (present && g_audio_ready) {
+        out_close();
+        if (!g_out.stopping && out_open(1)) return;
+    }
+    if (!g_out.stopping &&
+        !(g_audio_ready && g_out.playing == PLAY_DEFAULT &&
+          g_out.size == g_out.latency) &&
+        !out_open(0) && g_audio_ready) {
+        out_close();
+        if (!g_out.stopping) (void)out_open(0);
+    }
+    if (g_out.device[0] && !g_out.stopping) out_report_missing(present);
+}
+
+/* Render and drop what would have played, so that registers, envelopes and the
+ * event ring stay current.  After a long pause it only catches up a little. */
+static void out_pump(void)
+{
+    static int16_t drop[AUDIO_NSAMP * 2];
+    unsigned now = be_ms(), ms = now - g_out.pumped;
+    if (ms < 10) return;
+    g_out.pumped = now;
+    if (ms > 100) ms = 100;
+    for (unsigned left = ms * AUDIO_SR / 1000u; left; ) {
+        unsigned n = left < AUDIO_NSAMP ? left : AUDIO_NSAMP;
+        audio_fill_stereo(drop, n);
+        left -= n;
+    }
+}
+
+void audio_output_service(void)
+{
+    if (!g_out.started) return;
+    if (!g_audio_ready && !g_out.stopping) out_pump();
+    unsigned now = be_ms();
+    if (now - g_out.checked < OUT_CHECK_MS) return;
+    if (g_out.opening) {
+        BeStream s;
+        int chosen = g_out.opening == 2, r = be_try_end(&s, 0);
+        if (r < 0) return;
+        g_out.opening = 0;
+        if (g_out.asked) g_out.changes++;
+        g_out.asked = 0;
+        if (g_out.redo) {
+            g_out.redo = 0;
+            if (r) be_discard(&s);
+            out_reopen();
+        } else if (r) {
+            (void)out_adopt(s, chosen);
+        } else {
+            out_hold(chosen, OUT_OPEN_MAX);
+        }
+    }
+    g_out.checked = now;
+    if (g_out.stopping) {
+        if (!be_stop(0)) return;
+        g_out.stopping = 0;
+        g_out.pumped = now;
+        g_out.scanned = now - OUT_SCAN_MS;
+    }
+    if (g_audio_ready && be_lost()) {
+        int c = g_out.playing == PLAY_CHOSEN;
+        trace_log("[AUDIO] output lost chosen=%d after %u ms\n", c, now - g_out.opened);
+        /* One that fails right after it opened would do so again. */
+        if (now - g_out.opened < OUT_STABLE_MS) out_hold(c, OUT_PLAY_MAX);
+        else out_unhold(c);
+        out_close();
+        if (g_out.stopping) return;
+    }
+    if (g_audio_ready && now - g_out.opened >= OUT_STABLE_MS)
+        out_unhold(g_out.playing == PLAY_CHOSEN);
+    /* Only once it has worked for a while, so a device that keeps failing is
+     * reported once. */
+    if (g_out.missing && out_on_chosen() && now - g_out.opened >= OUT_STABLE_MS) {
+        g_out.missing = 0;
+        fprintf(stderr, "note: sound device '%s' is back\n",
+                audio_output_text_name(g_out.device));
+    }
+    if (g_out.device[0] && be_can_list() && now - g_out.scanned >= OUT_SCAN_MS) {
+        int gone, present = out_present(&gone);
+        if (gone) {
+            trace_log("[AUDIO] output unplugged\n");
+            out_close();
+            if (g_out.stopping) return;
+        }
+        if (!out_on_chosen() && present && !out_held(1)) {
+            out_retry(1);
+        }
+        if (g_out.stopping || g_out.opening) return;
+        if (!g_audio_ready && !out_held(0)) out_retry(0);
+        if (!g_out.stopping && !g_out.opening && !out_on_chosen())
+            out_report_missing(present);
+    } else if (!g_audio_ready && !out_held(0)) {
+        out_retry(0);
+    }
+}
+
+int audio_output_devices(AudioDevice *out, int max)
+{
+    static AudioDevice last[AUDIO_DEVICES_MAX];
+    static int last_n;
+    if (!g_out.started) return -1;
+    if (g_out.opening) {
+        g_out.asked = 1;                    /* changes goes up when it is over */
+        int n = last_n < max ? last_n : max;
+        if (n > 0) memcpy(out, last, (size_t)n * sizeof *out);
+        return n;
+    }
+    int n = out_list(out, max);
+    last_n = n < AUDIO_DEVICES_MAX ? n : AUDIO_DEVICES_MAX;
+    if (last_n > 0) memcpy(last, out, (size_t)last_n * sizeof *out);
+    return n;
 }
 
 void audio_init(void)
@@ -1858,48 +2550,40 @@ void audio_init(void)
     audio_offline_reset();
     audio_load_env();
     if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
-    SDL_AudioSpec want, have;
-    SDL_zero(want);
-    SDL_zero(have);
-    want.freq = AUDIO_SR;
-    want.format = AUDIO_S16SYS;
-    want.channels = 2;
-    want.samples = AUDIO_NSAMP;
-    want.callback = audio_sdl_callback;
-    for (;;) {
-        if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
-            g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-            if (g_dev != 0) break;
-            SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        }
-        if (!sdl_drop_driver("SDL_AUDIODRIVER")) {
-            fprintf(stderr, "warning: playing without sound: %s\n", SDL_GetError());
-            return;
-        }
+    g_out.started = 1;
+    g_out.pumped = g_out.checked = be_ms();
+    out_reopen();
+    if (!g_audio_ready) {
+#ifdef AUDIO_BACKEND_SDL
+        fprintf(stderr, "warning: playing without sound: %s\n", SDL_GetError());
+#else
+        trace_log("[AUDIO] no output device; running silently\n");
+#endif
     }
-    const char *drv = SDL_GetCurrentAudioDriver();
-    snprintf(g_sdl_audio_driver, sizeof g_sdl_audio_driver, "%s",
-             drv && *drv ? drv : "unknown");
-    trace_log("[AUDIO] SDL audio opened driver=%s freq=%d channels=%u\n",
-              g_sdl_audio_driver, have.freq, (unsigned)have.channels);
-    g_phase = 0.0;
-    g_audio_ready = 1;
-    g_audio_backend_ok = 1;
-    SDL_PauseAudioDevice(g_dev, 0);
 }
 
 void audio_shutdown(void)
 {
-    if (!g_audio_ready) return;
-    if (g_dev) {
-        SDL_PauseAudioDevice(g_dev, 1);
-        SDL_CloseAudioDevice(g_dev);
-        g_dev = 0;
+    if (!g_out.started) return;
+    g_out.started = 0;
+    if (g_out.opening) {
+        BeStream s;
+        int r = be_try_end(&s, 1);
+        if (r < 0) return;                  /* it hangs: leave it alone */
+        if (r) be_discard(&s);
     }
-    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    g_out.opening = g_out.redo = g_out.stopping = 0;
     g_audio_ready = 0;
+    (void)be_stop(1);
 }
 #else
+void audio_output_service(void) { }
+int audio_output_devices(AudioDevice *out, int max)
+{
+    (void)out; (void)max;
+    return -1;
+}
+
 void audio_init(void)
 {
     audio_offline_reset();
@@ -1907,6 +2591,54 @@ void audio_init(void)
 }
 void audio_shutdown(void) { }
 #endif
+
+void audio_output_set_device(const char *text)
+{
+    char next[AUDIO_DEVICE_ID_MAX];
+    if (!text || !strcmp(text, "default")) text = "";
+    snprintf(next, sizeof next, "%s", text);
+    if (!strcmp(next, g_out.device)) return;
+    memcpy(g_out.device, next, sizeof next);
+    if (g_out.playing == PLAY_CHOSEN) g_out.playing = PLAY_OTHER;
+    g_out.changes++;
+#ifdef AUDIO_HAS_OUTPUT
+    if (g_out.started) out_reopen();
+#endif
+}
+
+void audio_output_set_latency(int latency)
+{
+    latency = clamp_int(latency, 0, AUDIO_LATENCY_COUNT - 1);
+    if (latency == g_out.latency) return;
+    g_out.latency = latency;
+#ifdef AUDIO_HAS_OUTPUT
+    if (g_out.started) out_reopen();
+#endif
+}
+
+void audio_output_status(AudioOutputStatus *out)
+{
+    memset(out, 0, sizeof *out);
+    out->enabled = g_out.started;
+    out->open = g_audio_ready;
+    snprintf(out->backend, sizeof out->backend, "silent");
+    int chosen = g_audio_ready && g_out.playing == PLAY_CHOSEN;
+    out->fallback = g_out.device[0] && !chosen;
+    if (!g_audio_ready) return;
+#ifdef AUDIO_HAS_OUTPUT
+#ifdef AUDIO_BACKEND_SDL
+    snprintf(out->backend, sizeof out->backend, BE_NAME " (%s)", g_sdl_audio_driver);
+#else
+    snprintf(out->backend, sizeof out->backend, BE_NAME);
+#endif
+    out->rate = AUDIO_SR;
+    out->frames = g_be_size[g_out.size].frames;
+    out->buffers = g_be_size[g_out.size].buffers;
+#endif
+    if (chosen)
+        snprintf(out->device, sizeof out->device, "%s",
+                 audio_output_text_name(g_out.play));
+}
 
 void audio_report(void)
 {

@@ -8,6 +8,7 @@
  * tools/host_ui_test.py (MSVC or gcc; no game files, no window).  Widget, page
  * and scaled-rendering tests live in tools/host_tests/.
  *
+ * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
@@ -117,10 +118,14 @@ static void test_classification(void)
         { "display_filter", HOST_TAB_DISPLAY, 0 },
         { "display_aspect", HOST_TAB_DISPLAY, 0 },
         { "display_scaling", HOST_TAB_DISPLAY, 0 },
+        { "device_volumes", HOST_TAB_AUDIO, 0 },    /* hidden */
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
         { "mute_minimized", HOST_TAB_AUDIO, 0 },
+        { "audio_device", HOST_TAB_AUDIO, 0 },
+        { "audio_latency", HOST_TAB_AUDIO, 0 },
         { "save_backups", HOST_TAB_SAVES, 0 },
+        { "save_dir", HOST_TAB_SAVES, 1 },
         { "sound", HOST_TAB_AUDIO, 1 },
         { "gain_speaker", HOST_TAB_AUDIO, 0 },
         { "gain_adlib", HOST_TAB_AUDIO, 0 },
@@ -134,6 +139,9 @@ static void test_classification(void)
         { "substitute_resources", HOST_TAB_ADVANCED, 1 },
         { "enhance", HOST_TAB_ENHANCEMENTS, 1 },
         { "map_inspector", HOST_TAB_ENHANCEMENTS, 0 },
+        { "pause_while_open", HOST_TAB_ENHANCEMENTS, 0 },
+        { "event_log", HOST_TAB_ENHANCEMENTS, 0 },
+        { "event_toast", HOST_TAB_ENHANCEMENTS, 0 },
         { "screenshot_format", HOST_TAB_DISPLAY, 0 },
         { "game_dir", HOST_TAB_ADVANCED, 1 },
         { "exe", HOST_TAB_ADVANCED, 1 },
@@ -148,7 +156,7 @@ static void test_classification(void)
         CHECK((int)d->tab == expect[i].tab);
         CHECK(d->restart_required == expect[i].restart);
     }
-    CHECK(HOST_UI_ROW_MAPVIEW == HOST_UI_SET_COUNT);
+    CHECK(HOST_UI_ROW_RESET_TAB == HOST_UI_SET_COUNT);
     CHECK(HOST_UI_ROW_COUNT == HOST_UI_ROW_SPEAKER_TONE + 1);
 }
 

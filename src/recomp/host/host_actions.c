@@ -395,7 +395,7 @@ static const char *binding_refusal(HostBinding b)
     if (b.kind == HOST_BIND_NONE) return NULL;
     if (binding_is_recovery(b))
         return host_text("shortcuts.refuse.recovery",
-                         "Ctrl+Shift+F9 always opens these settings.");
+                         "Ctrl+Shift+F9 always opens the Lovelock menu.");
     if (b.code == HOST_KEY_ESC)
         return host_text("shortcuts.refuse.esc", "Esc is reserved for Cancel.");
     if (key_is_modifier(b.code))
