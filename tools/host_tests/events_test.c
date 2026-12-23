@@ -6,8 +6,10 @@
  * host-test-sources: src/recomp/host/guest_state.c src/recomp/host/page_events.c
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host/page_events.h"
 
@@ -528,6 +530,13 @@ static void test_page_live(void)
     host_pages_close(&g_pages, HOST_PAGE_EVENTS);
 }
 
+static void test_speech(void)
+{
+    sample();
+    open_page(640, 350);
+    SPEAKS(&g_pages, HOST_PAGE_EVENTS, "Event log|All, tab|THE EXODUS||Esc");
+}
+
 int main(void)
 {
     test_log();
@@ -542,6 +551,7 @@ int main(void)
         test_page_long_date(size[i][0], size[i][1]);
     }
     test_page_live();
+    test_speech();
     hw_surface_free(&g_surface);
     return ht_finish("events_test");
 }

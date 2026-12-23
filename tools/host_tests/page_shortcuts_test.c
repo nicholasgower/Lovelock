@@ -11,8 +11,10 @@
  * host-test-sources: src/recomp/host/host_pointer.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host_ui.h"
 #include "settings_stubs.h"
@@ -304,6 +306,17 @@ static void test_render(void)
     }
 }
 
+static void test_speech(void)
+{
+    setup(NULL);
+    open_page();
+    SPEAKS(g_pages, HOST_PAGE_SHORTCUTS, "Keyboard shortcuts|Open or close settings, first key, F9|Esc");
+    /* A button has the keyboard; the row stays marked but is not the focus. */
+    ui_key(HOST_UI_KEY_TAB);
+    SPEAKS(g_pages, HOST_PAGE_SHORTCUTS, "Keyboard shortcuts. |, button");
+    CHECK(!strstr(g_spoken, "first key"));
+}
+
 int main(void)
 {
     test_settings_row();
@@ -312,5 +325,6 @@ int main(void)
     test_profiles();
     test_gamepad();
     test_render();
+    test_speech();
     return ht_finish("page_shortcuts_test");
 }

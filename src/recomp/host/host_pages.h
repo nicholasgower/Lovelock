@@ -67,6 +67,7 @@ typedef struct HostPages {
     int question;               /* one opened at question_ms */
     int dirty;
     unsigned long frame;        /* bumps on every redraw */
+    unsigned long inputs;       /* bumps on every key, character and mouse event */
     const HwAudit *audit;       /* layout tests; NULL otherwise */
 } HostPages;
 
@@ -128,6 +129,11 @@ int host_pages_render(HostPages *p, HwSurface *s);
 /* Like render, but reuses the surface when nothing changed.  Compare p->frame
  * to know whether a backend copy must be refreshed. */
 int host_pages_update(HostPages *p, HwSurface *s);
+
+/* Let an open page describe itself to say without drawing anything.  id NULL is
+ * the modal page that gets the input.  Returns the page's id, or NULL if it is
+ * not open. */
+const char *host_pages_read(HostPages *p, const char *id, const HwSay *say);
 
 #ifdef __cplusplus
 }

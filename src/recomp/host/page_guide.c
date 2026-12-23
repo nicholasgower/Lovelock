@@ -164,6 +164,7 @@ static void page_render(void *user, HwCtx *c)
         int kind = row_get(i, &row), sel = i == g.row;
         int y = r.y + (r.h - (int)lo.font) / 2, n = (r.w - 8) / HW_FONT_W;
         if (kind < 0) {
+            hw_list_draw_row(c, r, 0);
             hw_text(c, r.x + 4, y, lo.font, row.label, n, hw_color(c, HW_COL_TITLE));
             continue;
         }

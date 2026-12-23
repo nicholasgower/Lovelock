@@ -16,6 +16,7 @@
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/host_ui.h"
+#include "recomp/host/guide_panel.h"
 #include "recomp/host/host_actions.h"
 #include "recomp/audio_mixer.h"
 #include "recomp/audio_output.h"
@@ -39,7 +40,9 @@
 #include "recomp/host/host_text.h"
 #include "recomp/host/host_theme.h"
 #include "recomp/host/autosave.h"
+#include "recomp/host/host_speech.h"
 #include "recomp/host/save_service.h"
+#include "recomp/host/speech_out.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/host/save_ui.h"
 #include "recomp/host/script_clock.h"
@@ -178,6 +181,8 @@ static int g_host_fullscreen_start = 0;
 enum UiShotAction { UI_SHOT_NONE = 0, UI_SHOT_SAVE, UI_SHOT_COPY, UI_SHOT_REVEAL };
 static enum UiShotAction g_ui_screenshot_req = UI_SHOT_NONE;
 #define UI_ACTION_REFERENCE "reference"     /* as in g_ui_actions */
+#define UI_ACTION_SPEECH "speech"
+#define UI_ACTION_SPEECH_READ "speech_read"
 #define UI_ACTION_SETTINGS "settings"
 static const char *g_ui_page_req;       /* page a shortcut wants to open */
 static ScreenshotFormat g_host_screenshot_format = SCREENSHOT_PNG;
@@ -1656,6 +1661,13 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
         /* The overlay shortcut also closes, unless a page can use the key. */
         int i = host_actions_match(b);
         HostPages *pages = host_ui_pages(&g_host_ui);
+        /* Reading aloud is for the pages. */
+        if (i >= 0 && key == HOST_UI_KEY_NONE && !host_binding_types(b) &&
+            (i == host_action_find(UI_ACTION_SPEECH) ||
+             i == host_action_find(UI_ACTION_SPEECH_READ))) {
+            host_actions_key(b, 1, repeat);
+            return 1;
+        }
         /* The menu shows shortcuts, so they work there. */
         if (i >= 0 && (key == HOST_UI_KEY_NONE || key == HOST_UI_KEY_F9) &&
             i != host_action_find(HOST_ACTION_OVERLAY) &&
@@ -2316,6 +2328,54 @@ static void ui_action_quick_load(void *user)
 static void ui_action_undo(void *user) { (void)user; map_undo_request(0); }
 static void ui_action_redo(void *user) { (void)user; map_undo_request(1); }
 
+/* ---- reading aloud (host/speech_out.h) ---------------------------------- */
+
+static int g_speech, g_speech_rate;     /* as the settings say now */
+static int g_speech_toggle;
+
+static void ui_speech_apply(void) { speech_out_set(g_speech, g_speech_rate); }
+
+/* For the pages shown without the game. */
+static void ui_speech_watch(HostPages *pages) { speech_out_poll(pages, host_ms()); }
+
+static void ui_speech_start(void)
+{
+    g_speech = g_host_settings.value[HOST_UI_SET_SPEECH].i;
+    g_speech_rate = g_host_settings.value[HOST_UI_SET_SPEECH_RATE].i;
+    preboot_set_watch(ui_speech_watch);
+    ui_speech_apply();
+}
+
+static void ui_speech_poll(HostPages *pages)
+{
+    if (g_speech_toggle) {
+        int want = !host_speech_on();
+        g_speech_toggle = 0;
+        if (g_speech != want) host_ui_step_setting(&g_host_ui, HOST_UI_SET_SPEECH, 1);
+        host_ui_clear_message(&g_host_ui);
+        if (g_speech != want) {         /* fixed by the command line: just for now */
+            g_speech = want;
+            ui_speech_apply();
+        }
+        host_osd_show(want ? host_text("speech.on", "Speech on") :
+                             host_text("speech.off", "Speech off"),
+                      HOST_OSD_BRIEF_MS, host_ms());
+    }
+    speech_out_poll(pages, host_ms());
+}
+
+static void ui_action_speech(void *user)
+{
+    (void)user;
+    g_speech_toggle = 1;
+}
+
+static void ui_action_speech_read(void *user)
+{
+    (void)user;
+    host_speech_read_all(host_ui_pages(&g_host_ui));
+}
+
 static const HostActionDef g_ui_actions[] = {
     { HOST_ACTION_OVERLAY, "Open or close the menu", "F9, Pad:Start",
       ui_action_overlay, NULL, NULL, 1 },
@@ -2367,6 +2427,10 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_game_key, ui_action_game_key_end, (void *)&g_ui_game_key[2], 0 },
     { "switch_view", "Switch Edit and Map", "Pad:Back",
       ui_action_switch_view, ui_action_switch_view_end, NULL, 0 },
+    { "speech", "Read menus aloud on or off", "Ctrl+F10",
+      ui_action_speech, NULL, NULL, 0 },
+    { "speech_read", "Read this page again", "Ctrl+Shift+F10",
+      ui_action_speech_read, NULL, NULL, 0 },
     { "hold_click", "Hold or let go of left button", "",
       ui_action_hold, NULL, (void *)&g_ui_button[0], 0 },
     { "hold_right_click", "Hold or let go of right button", "",
@@ -2636,6 +2700,7 @@ static void ui_speed_poll(CPU *cpu)
     bundle_page_poll();
     assist_page_poll(host_ms());
     if (host_osd_text()[0]) host_osd_poll(host_ms());
+    ui_speech_poll(pages);
 }
 
 /* ---- the F9 menu -------------------------------------------------------- */
@@ -7654,6 +7719,22 @@ int host_apply_event_toast(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_speech(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_speech = v->i;
+    ui_speech_apply();
+    return 0;
+}
+
+int host_apply_speech_rate(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_speech_rate = v->i;
+    ui_speech_apply();
+    return 0;
+}
+
 int host_apply_checklist(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -8459,8 +8540,11 @@ static int error_page_run(void)
     preboot_pages_init(&pages);
     unsigned actions = error_page_actions(&note);
     if (page_error_init(&page, &host, &pages) == 0 &&
-        page_error_open(&page, actions, note) == 0)
+        page_error_open(&page, actions, note) == 0) {
+        ui_speech_apply();              /* it ended with the game */
         shown = preboot_run(&pages, "Lovelock") != PREBOOT_UNAVAILABLE;
+        speech_out_end();
+    }
     if (!shown) {
         char *text = (char *)malloc(HOST_ERR_DETAILS_MAX);
         if (text) {
@@ -9272,6 +9356,7 @@ int main(int argc, char **argv)
         }
         (void)open_request_submit(open_path, OPEN_FROM_COMMAND_LINE);
     }
+    ui_speech_start();
 
     const char *game_dir = val[HOST_UI_SET_GAME_DIR].text;
     if (val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_DEFAULT) {
@@ -9735,6 +9820,7 @@ int main(int argc, char **argv)
                                data_dir_set ? data_dir : ".",
                                val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_PREFS ?
                                "" : game_dir);
+        host_speech_add_hud(GUIDE_PANEL_PAGE);
         event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
         map_undo_enable(val[HOST_UI_SET_MAP_UNDO].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
@@ -9778,6 +9864,7 @@ int main(int argc, char **argv)
     g_done = 1;
     open_handoff_close();       /* the restarted game wants the name */
     audio_shutdown();
+    speech_out_end();
 
     if (host_fault) {
         printf("lifted entry aborted by host fault: %s (%s) AX=%04X SP=%04X\n",

@@ -17,6 +17,12 @@
   can change them on the Keyboard shortcuts page.  The
   pointer speed, stick deadzone and a switch are on the Input tab of the settings.
   The Windows and Linux releases have it; a Windows build without SDL2 does not.
+- **Menus read aloud (`docs/SPEECH.md`, #60):** Lovelock can read its menu, settings,
+  reference, guide, saved planets and messages aloud with your system's voice.  Turn on
+  **Read menus aloud** on the Audio tab or press Ctrl+F10; Ctrl+Shift+F10 reads the page
+  again.  The game's own picture cannot be read.  Off by default; works offline on
+  Windows and, with speech-dispatcher, on Linux.  Also `--speech` and `--speech-rate`,
+  `SIMEARTH_SPEECH` and `SIMEARTH_SPEECH_RATE`, or prefs `speech` and `speech_rate`.
 - **Easier keys and clicks (`docs/ACCESSIBILITY.md`, #63):** new options on the Input
   tab help if you cannot hold keys or buttons, or press them quickly.  Shift, Ctrl and
   Alt can stay down for the next key, a mouse button can stay down until you click

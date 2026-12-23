@@ -1608,6 +1608,18 @@ static void ui_draw_meter(const HostUi *ui, HwCtx *c, int row, HwRect r)
     }
 }
 
+/* What kind of control a row is, for speech. */
+static const char *ui_role(int row)
+{
+    if (row >= HOST_UI_SET_COUNT) return host_text("speech.button", "button");
+    switch (host_setting(row)->type) {
+        case HOST_TYPE_BOOL: return host_text("speech.switch", "switch");
+        case HOST_TYPE_ENUM: return host_text("speech.choice", "choice");
+        case HOST_TYPE_INT:  return host_text("speech.number", "number");
+        default:             return host_text("speech.edit", "edit");
+    }
+}
+
 /* The game's 16 colors above those of the chosen set. */
 static void ui_draw_palette(const HostUi *ui, HwCtx *c, HwRect r)
 {
@@ -1690,7 +1702,7 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         int locked = !action &&
             (host_ui_setting_locked(ui, (HostUiSettingId)row) ||
              (ui->safe_mode && host_setting(row)->restart_required));
-        hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) |
+        hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) | (locked ? HW_DISABLED : 0) |
                                (row == ui->hover_row ? HW_HOVERED : 0));
         HwColor lc = HW_COL_TEXT, vc = HW_COL_TEXT_VALUE;
         if (action) {
@@ -1705,6 +1717,7 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
             lc = vc = sel ? HW_COL_TEXT_SELECTED_DISABLED : HW_COL_TEXT_DISABLED;
         int ty = r.y + (r.h - (int)font) / 2;
         hw_text(c, r.x + 4, ty, font, labels[i], label_cols, hw_color(c, lc));
+        hw_say(c, HW_SAY_DETAIL, ui_role(row));
         char val[1024];
         if (row == HOST_UI_ROW_CLOSE)
             ui_close_keys(ui, " / ", val, sizeof val);

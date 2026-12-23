@@ -85,7 +85,16 @@ void preboot_set_tick(void (*tick)(void *user), void *user)
     g_tick_user = user;
 }
 
-static void tick(void) { if (g_tick) g_tick(g_tick_user); }
+static void (*g_watch)(HostPages *pages);
+static HostPages *g_watched;
+
+void preboot_set_watch(void (*watch)(HostPages *pages)) { g_watch = watch; }
+
+static void tick(void)
+{
+    if (g_tick) g_tick(g_tick_user);
+    if (g_watch && g_watched) g_watch(g_watched);
+}
 
 static void (*g_drop)(void *user, const char *path);
 static void *g_drop_user;
@@ -639,6 +648,7 @@ static PrebootResult run_window(HostPages *p, const char *title)
 
 PrebootResult preboot_run(HostPages *pages, const char *title)
 {
+    g_watched = pages;
     if (!host_pages_visible(pages)) return PREBOOT_DONE;
     if (!preboot_available()) return PREBOOT_UNAVAILABLE;
     const HostClipboard *before = host_clipboard();

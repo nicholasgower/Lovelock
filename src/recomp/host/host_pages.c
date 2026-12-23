@@ -174,6 +174,7 @@ int host_pages_key_repeats(HostUiKey key)
 int host_pages_key(HostPages *p, HostUiKey key, unsigned mods)
 {
     if (key == HOST_UI_KEY_NONE) return HOST_UI_EVENT_IGNORED;
+    p->inputs++;
     int page = pages_top_modal(p);
     if (page < 0) return pages_hud_key(p, key, mods, 0);
     const HostPageDef *d = p->page[page].def;
@@ -191,6 +192,7 @@ int host_pages_key(HostPages *p, HostUiKey key, unsigned mods)
 int host_pages_char(HostPages *p, uint32_t cp)
 {
     if (!cp) return HOST_UI_EVENT_IGNORED;
+    p->inputs++;
     int page = pages_top_modal(p);
     if (page < 0) return pages_hud_key(p, HOST_UI_KEY_NONE, 0, cp);
     const HostPageDef *d = p->page[page].def;
@@ -220,6 +222,7 @@ static int pages_mouse(HostPages *p, HwMouseType type, int client_x,
             client_y == p->last_y) return HOST_UI_EVENT_HANDLED;
         p->last_x = client_x;
         p->last_y = client_y;
+        p->inputs++;
         p->dirty = 1;
         return (d->mouse ? d->mouse(p->page[page].user, &m, v) : 0) |
                HOST_UI_EVENT_HANDLED;
@@ -318,4 +321,18 @@ int host_pages_update(HostPages *p, HwSurface *s)
     if (!p->dirty && s->px && s->w == p->client_w && s->h == p->client_h)
         return 1;
     return host_pages_render(p, s);
+}
+
+const char *host_pages_read(HostPages *p, const char *id, const HwSay *say)
+{
+    int page = id ? pages_find(p, id) : pages_top_modal(p);
+    if (page < 0 || pages_stack_pos(p, page) < 0) return NULL;
+    const HostPageDef *d = p->page[page].def;
+    HwCtx ctx;
+    int dirty = p->dirty;
+    hw_ctx_init(&ctx, NULL, p->theme, host_pages_view(p));
+    ctx.say = say;
+    if (d->render) d->render(p->page[page].user, &ctx);
+    p->dirty = dirty;       /* the picture did not change */
+    return d->id;
 }

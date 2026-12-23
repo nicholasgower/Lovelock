@@ -329,6 +329,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
 | `SIMEARTH_AUDIO_DEVICE` | sound device by its full name (default: the system default); CLI `--audio-device` overrides it, prefs `audio_device` is the fallback |
+| `SIMEARTH_SPEECH` / `SIMEARTH_SPEECH_RATE` | read Lovelock's menus aloud (default off) and how fast, -10..10; CLI `--speech` / `--speech-rate` override them, prefs `speech` / `speech_rate` are the fallback ([docs/SPEECH.md](docs/SPEECH.md)) |
 | `SIMEARTH_AUDIO_LATENCY` | `low`, `normal` (default), `high` or `very-high`; CLI `--audio-latency` overrides it, prefs `audio_latency` is the fallback |
 | `SIMEARTH_MUTE_MINIMIZED` | `1` silences the game while its window is minimized (default 0); CLI `--mute-minimized`/`--no-mute-minimized` overrides it, prefs `mute_minimized` is the fallback |
 | `SIMEARTH_PAUSE_WHILE_OPEN` | `1` stops the planet's time while a Lovelock page is open (default 0); CLI `--pause-while-open`/`--no-pause-while-open` overrides it, prefs `pause_while_open` is the fallback |

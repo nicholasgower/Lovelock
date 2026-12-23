@@ -371,6 +371,8 @@ static void page_render(void *user, HwCtx *c)
     hw_clip_pop(c);
     if (packs_count()) hw_list_draw_scrollbar(c, &g.list);
 
+    if (g.area == PACKS_DETAIL)
+        hw_say(c, HW_SAY_FOCUS, host_text("packs.detail", "Details"));
     if (g.area == PACKS_DETAIL || (g.area == PACKS_LIST && !packs_count()))
         hw_focus_ring(c, lo.detail, hw_color(c, HW_COL_SELECTION_BORDER));
     else

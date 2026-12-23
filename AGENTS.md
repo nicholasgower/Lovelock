@@ -215,6 +215,7 @@ add status history or counts here; put details in the topic doc.
 | Undo of land edits, the Edit tools | `docs/MAP_UNDO.md` |
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
 | Gamepads | `docs/GAMEPAD.md` |
+| Reading pages and messages aloud | `docs/SPEECH.md` |
 | Extension packs | `docs/EXTENSION_PACKS.md` |
 | Sticky keys, held buttons, key repeat, double-click time | `docs/ACCESSIBILITY.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |

@@ -9,8 +9,10 @@
  * host-test-sources: src/recomp/host/guest_windows.c src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host/guest_windows.h"
 #include "recomp/host/guide_cards.h"
@@ -498,6 +500,13 @@ static void test_cards(void)
     }
 }
 
+static void test_speech(void)
+{
+    setup(640, 350);
+    host_pages_open(&g_pages, HOST_PAGE_GUIDE);
+    SPEAKS(&g_pages, HOST_PAGE_GUIDE, "Guide|Start a planet|New Planet|Enter");
+}
+
 /* ---- the goals -------------------------------------------------------------------- */
 
 static void w32(uint32_t at, uint32_t v)
@@ -574,6 +583,7 @@ static void test_goals(void)
     host_pages_open(&g_pages, HOST_PAGE_GUIDE);
     int again = row_of("Start the goals again");
     while (guide_page_selected() != again) key(HOST_UI_KEY_DOWN);
+    SPEAKS(&g_pages, HOST_PAGE_GUIDE, "Guide|Start the goals again");
     key(HOST_UI_KEY_ENTER);
     CHECK(g_goals_wish == 1 && guide_goals_shown() && !guide_seen_text()[0]);
     host_pages_close_all(&g_pages);
@@ -584,6 +594,7 @@ static void test_goals(void)
         { 1, 0, 0 }, { 1, 1000, 5000 }, { 2, 3700, 9000 } };
     for (int k = 0; k < 4; k++) {
         setup(size[k][0], size[k][1]);
+        host_speech_add_hud(GUIDE_PANEL_PAGE);
         guide_goals_show(1);
         for (int i = 0; i < GUIDE_GOALS; i++) {
             goals(at[i].scale, at[i].age, at[i].bio, 0);
@@ -591,6 +602,11 @@ static void test_goals(void)
             CHECKF(guide_panel_whole() && guide_panel_rect(&r) && drawn_outside(r) == 0,
                    "goal %d at %dx%d", i, size[k][0], size[k][1]);
             if (k == 1) layout_check(&g_pages, "goals, hint");
+            static const char *const said[GUIDE_GOALS] = {
+                "Goals: Random World|BioMass: 0 / 1000|Just let time run",
+                "Goals: Random World|Geologic time scale|Simple life",
+                "Goals: Random World|Population: 0 / 10|builds cities" };
+            speaks_text(&g_pages, GUIDE_PANEL_PAGE, said[i], "goal", __FILE__, __LINE__);
         }
     }
 }
@@ -605,6 +621,7 @@ int main(void)
     test_panel();
     test_page();
     test_cards();
+    test_speech();
     test_goals();
     hw_surface_free(&g_s);
     free(g_mem);

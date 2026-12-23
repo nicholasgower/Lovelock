@@ -10,11 +10,13 @@
  * host-test-sources: src/recomp/host/page_bundle.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #ifndef _WIN32
 #define _XOPEN_SOURCE 700
 #endif
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/page_bundle.h"
@@ -399,6 +401,7 @@ static void test_page(int w, int h)
     CHECK(host_pages_open(&g_pages, HOST_PAGE_BUNDLE) & HOST_UI_EVENT_OPENED);
     draw();
     CHECK(!bundle_page_importing() && bundle_page_items()->count == 2);
+    SPEAKS(&g_pages, HOST_PAGE_BUNDLE, "Import and export|marked, Earth.pla|Export puts|Enter: mark");
     for (int i = BUNDLE_OPTION; i < BUNDLE_AREAS; i++) {    /* all fit */
         HwView v = host_pages_view(&g_pages);
         CHECKF(bundle_page_button_rect(i, &r) && r.x >= 0 && r.y >= 0 &&
