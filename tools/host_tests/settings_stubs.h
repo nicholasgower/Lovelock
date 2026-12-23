@@ -18,6 +18,7 @@ struct SettingCall {
     char text[1024];            /* validate: last text */
     int resets;                 /* validate: calls with NULL */
     const char *reject;         /* validate: fail if text contains this */
+    void (*then)(void);         /* apply: called afterwards */
     int fail, fail_reset;       /* fail every call / every NULL call */
 };
 
@@ -34,6 +35,7 @@ static int setting_fail(char *err, size_t errsz)
         if (name##_call.fail) return setting_fail(err, errsz); \
         name##_call.count++; \
         name##_call.i = v->i; \
+        if (name##_call.then) name##_call.then(); \
         return 0; \
     }
 #define DEFINE_VALIDATE_STUB(name) \
