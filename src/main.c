@@ -262,8 +262,16 @@ static void host_restart_leave_safe_mode(void)
 static int g_restart_drop_game;
 
 /* Change the arguments of the restart: add --safe-mode first, where no option
- * can take it for its value, or leave out the count settings in ids. */
-static int host_restart_edit_args(int add_safe_mode, const HostUiSettingId *ids, int count)
+ * can take it for its value, or leave out settings. */
+enum { RESTART_DROP_GAME = 1, RESTART_DROP_KEYMAP = 2 };
+
+static int restart_drops(int what, int id)
+{
+    if (id == HOST_UI_SET_GAME_DIR || id == HOST_UI_SET_EXE) return what & RESTART_DROP_GAME;
+    return id == HOST_UI_SET_KEYMAP ? what & RESTART_DROP_KEYMAP : 0;
+}
+
+static int host_restart_edit_args(int add_safe_mode, int what)
 {
     char **v = (char **)calloc((size_t)g_restart_argc + 2, sizeof *v);
     int n = 0;
@@ -274,9 +282,9 @@ static int host_restart_edit_args(int add_safe_mode, const HostUiSettingId *ids,
         char *arg = g_restart_argv[i];
         const char *iv = NULL;
         int drop = 0;
-        for (int k = 0; k < count; k++)
-            if (host_setting(ids[k])->cli_value &&
-                host_opt_match(arg, host_setting(ids[k])->cli_value, &iv)) drop = 1;
+        for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+            if (restart_drops(what, id) && host_setting(id)->cli_value &&
+                host_opt_match(arg, host_setting(id)->cli_value, &iv)) drop = 1;
         int pair = i + 1 < g_restart_argc &&
             (host_settings_arg_takes_value(arg) || !strcmp(arg, "--prefs") ||
              !strcmp(arg, "--data-dir"));
@@ -288,9 +296,7 @@ static int host_restart_edit_args(int add_safe_mode, const HostUiSettingId *ids,
     }
     g_restart_argv = v;         /* kept until the process ends */
     g_restart_argc = n;
-    for (int k = 0; k < count; k++)
-        if (ids[k] == HOST_UI_SET_GAME_DIR || ids[k] == HOST_UI_SET_EXE)
-            g_restart_drop_game = 1;
+    if (what & RESTART_DROP_GAME) g_restart_drop_game = 1;
     return 0;
 }
 
@@ -8004,8 +8010,7 @@ static int error_choose_game_dir(void *window, char *msg, size_t msgsz)
         host_error_to_utf8(err, msg, msgsz);
         return -1;
     }
-    static const HostUiSettingId game[] = { HOST_UI_SET_GAME_DIR, HOST_UI_SET_EXE };
-    return host_restart_edit_args(0, game, 2) == 0 ? 1 : -1;
+    return host_restart_edit_args(0, RESTART_DROP_GAME) == 0 ? 1 : -1;
 }
 
 static int error_reset_display(char *msg, size_t msgsz)
@@ -8041,13 +8046,11 @@ static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz
                              "Choose the folder for saves"), g_save_game, msg, msgsz);
         break;
     case HOST_ERR_ACT_RETRY: rc = retry_save_dir(msg, msgsz); break;
-    case HOST_ERR_ACT_SAFE_MODE: {
+    case HOST_ERR_ACT_SAFE_MODE:
         /* The command line wins over safe mode, so the bad file must go. */
-        static const HostUiSettingId keymap = HOST_UI_SET_KEYMAP;
-        rc = host_restart_edit_args(1, &keymap, e && e->code == HOST_ERR_KEYMAP) == 0 ?
-             1 : -1;
+        rc = host_restart_edit_args(1, e && e->code == HOST_ERR_KEYMAP ?
+                                    RESTART_DROP_KEYMAP : 0) == 0 ? 1 : -1;
         break;
-    }
     case HOST_ERR_ACT_RESET_DISPLAY: rc = error_reset_display(msg, msgsz); break;
     default: break;
     }
