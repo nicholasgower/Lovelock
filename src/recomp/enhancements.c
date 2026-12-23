@@ -6,6 +6,7 @@
  * See docs/ENHANCEMENTS.md for the API, events, features and fidelity notes.
  */
 #include "enhancements.h"
+#include "log_line.h"
 #include "runtime16.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -237,7 +238,7 @@ static void enh_trace_log(const char *fmt, ...)
     if (!enhancements_trace_enabled()) return;
     va_list ap;
     va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
+    log_vprintf(fmt, ap);
     va_end(ap);
 }
 
@@ -245,7 +246,7 @@ static void enh_feature_log(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
+    log_vprintf(fmt, ap);
     va_end(ap);
 }
 

@@ -229,14 +229,6 @@ void map_inspector_set_pointer(MapInspector *mi, int client_x, int client_y)
     if (mi->have) host_pages_invalidate(mi->pages);
 }
 
-/* The age never runs backwards on one planet.  A switch this misses shows the
- * same cell of the new planet, because held cells are read again. */
-static int same_planet(const GuestState *a, const GuestState *b)
-{
-    return b->planet_loaded && a->scenario_id == b->scenario_id &&
-           !strcmp(a->planet_name, b->planet_name) && b->time_age >= a->time_age;
-}
-
 int map_inspector_update(MapInspector *mi, const uint8_t *mem, size_t size,
                          int px, int py, int guest_w, int guest_h,
                          const uint8_t palette[48])
@@ -257,7 +249,9 @@ int map_inspector_update(MapInspector *mi, const uint8_t *mem, size_t size,
     mi->on_map = on_map;
     GuestState planet;
     guest_state_read(mem, size, &planet);
-    if (!on_map && mi->have && !same_planet(&mi->planet, &planet)) {
+    /* A switch this misses shows the same cell of the new planet, because held
+     * cells are read again. */
+    if (!on_map && mi->have && !guest_state_same_planet(&mi->planet, &planet)) {
         mi->have = 0;
         changed = 1;
     }

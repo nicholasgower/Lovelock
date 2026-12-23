@@ -23,7 +23,11 @@
 #include "recomp/host/screenshot.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/save_txn.h"
+#include "recomp/host/guest_command.h"
+#include "recomp/host/guest_speed.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/host_osd.h"
+#include "recomp/host/host_text.h"
 #include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
@@ -31,10 +35,10 @@
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
+#include "recomp/host/page_mapview.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/game_files.h"
 #include "recomp/host/host_error.h"
-#include "recomp/host/host_text.h"
 #include "recomp/host/page_error.h"
 #include "recomp/host/preboot.h"
 #include "recomp/host/win_args.h"
@@ -79,6 +83,7 @@
 
 void platform_sleep_ms(unsigned ms)
 {
+    if (runtime_vclock_active()) { runtime_vclock_sleep(ms); return; }
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #elif defined(__WIIU__)
@@ -1245,6 +1250,19 @@ static int ui_display_refresh_hz(void)
     return g_ui_refresh_hz;
 }
 
+/* Asking the OS for window events costs about as much as thousands of guest
+ * instructions, and the guest polls far more often than a person can act. */
+#define UI_PUMP_INTERVAL_US 250ULL
+
+static int ui_pump_due(void)
+{
+    static unsigned long long last;
+    unsigned long long now = host_us();
+    if (last && now - last < UI_PUMP_INTERVAL_US) return 0;
+    last = now;
+    return 1;
+}
+
 /* Non-zero when the next display refresh interval has elapsed.  The deadline
  * advances by whole refresh periods so frames stay phase-locked to the display
  * rather than drifting with host_ms rounding and poll jitter; a long stall
@@ -1974,18 +1992,109 @@ static void ui_action_screenshot(void *user)
     g_ui_screenshot_req = *(const enum UiShotAction *)user;
 }
 
+/* Speed shortcuts only record a wish; the game's main loop acts on it
+ * (host/guest_speed.h). */
+static void ui_action_pause(void *user)
+{
+    (void)user;
+    guest_speed_toggle_pause(host_ms());
+}
+
+static const int g_ui_speed_dir[] = { 1, -1 };
+
+static void ui_action_speed(void *user)
+{
+    guest_speed_step(*(const int *)user, host_ms());
+}
+
+static void ui_action_turbo(void *user)
+{
+    (void)user;
+    guest_speed_turbo(1, host_ms());
+}
+
+static void ui_action_turbo_end(void *user)
+{
+    (void)user;
+    guest_speed_turbo(0, host_ms());
+}
+
 static const HostActionDef g_ui_actions[] = {
     { HOST_ACTION_OVERLAY, "Open or close settings", "F9",
-      ui_action_overlay, NULL, NULL },
+      ui_action_overlay, NULL, NULL, 1 },
     { "fullscreen", "Toggle fullscreen", "F11, Alt+Enter",
-      ui_action_fullscreen, NULL, NULL },
+      ui_action_fullscreen, NULL, NULL, 1 },
     { "screenshot", "Save a screenshot", "F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[0] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[0], 1 },
     { "screenshot_copy", "Copy the last screenshot", "Ctrl+F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[1], 1 },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[2], 1 },
+    { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL, 0 },
+    { "speed_down", "Slower", "Ctrl+F6",
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[1], 0 },
+    { "speed_up", "Faster", "Ctrl+F7",
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[0], 0 },
+    { "turbo", "Turbo while held", "F10",
+      ui_action_turbo, ui_action_turbo_end, NULL, 0 },
 };
+
+/* Tell the player what a speed shortcut did. */
+static void ui_speed_notice(const GuestSpeedNotice *n)
+{
+    static const struct { const char *run, *run_en, *paused, *paused_en; }
+        text[] = {      /* by GUEST_SPEED_* */
+        { "osd.speed.fast", "Speed: Fast",
+          "osd.paused.fast", "Paused (Fast)" },
+        { "osd.speed.moderate", "Speed: Moderate",
+          "osd.paused.moderate", "Paused (Moderate)" },
+        { "osd.speed.slow", "Speed: Slow",
+          "osd.paused.slow", "Paused (Slow)" },
+        { "osd.paused", "Paused", "osd.paused", "Paused" },
+        { "osd.speed.ultra", "Speed: Ultra Fast",
+          "osd.paused.ultra", "Paused (Ultra Fast)" },
+        { "osd.speed.uncapped", "Speed: Uncapped",
+          "osd.paused.uncapped", "Paused (Uncapped)" },
+    };
+    const char *s;
+    unsigned long ms = HOST_OSD_BRIEF_MS;
+    switch (n->kind) {
+        case GUEST_SPEED_NOTICE_TURBO:
+            s = host_text("osd.turbo", "Turbo");
+            ms = 0;             /* until the key goes up */
+            break;
+        case GUEST_SPEED_NOTICE_NO_PLANET:
+            s = host_text("osd.no_planet", "No planet is loaded");
+            break;
+        case GUEST_SPEED_NOTICE_BUSY:
+            s = host_text("osd.busy", "Not available right now");
+            break;
+        case GUEST_SPEED_NOTICE_PAUSED:
+            s = host_text(text[n->speed].paused, text[n->speed].paused_en);
+            break;
+        default:
+            s = host_text(text[n->speed].run, text[n->speed].run_en);
+            break;
+    }
+    host_osd_show(s, ms, host_ms());
+    if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
+}
+
+/* Runs on every UI poll; does nothing until a shortcut was used. */
+static void ui_speed_poll(CPU *cpu)
+{
+    if (guest_speed_busy() && cpu) {
+        GuestState state;
+        GuestSpeedNotice n;
+        guest_state_read(cpu->mem, MEM_SIZE, &state);
+        guest_speed_expire(state.planet_loaded, host_ms());
+        if (guest_speed_take_notice(&n)) ui_speed_notice(&n);
+    }
+    /* The speed that follows may take a while to apply, or need a planet. */
+    if (!guest_speed_turbo_on()) host_osd_drop_lasting();
+    if (guest_command_busy()) guest_command_expire(host_ms());
+    if (host_osd_text()[0]) host_osd_poll(host_ms());
+}
 
 static uint32_t ui_key_char(uint16_t code);
 
@@ -2024,6 +2133,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
     memset(&env, 0, sizeof env);
     env.guest_hotkeys = cpu->mem + SIMEARTH_SYM_HOTKEY_LOOKUP_TABLE_LINEAR;
     env.guest_hotkey_n = HOST_GUEST_HOTKEYS;
+    env.guest_menu_keys = cpu->mem + SIMEARTH_SYM_MENU_KEY_TABLE_LINEAR;
+    env.guest_menu_key_n = HOST_GUEST_MENU_KEYS;
     env.keymap = &g_host_keymap;
     env.key_char = ui_key_char;
     env.log = ui_actions_log;
@@ -2038,6 +2149,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
             fprintf(stderr, "[HOST] shortcuts: %s\n", err);
     }
     host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
+    host_osd_init(host_ui_pages(&g_host_ui));
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
@@ -2372,32 +2484,73 @@ static void ui_title_poll_headless(CPU *cpu)
     ui_title_poll(cpu);
 }
 
-/* ---- planet dashboard ---------------------------------------------------- */
-#define UI_DASHBOARD_POLL_MS 100ul
+/* ---- planet dashboard and map viewer ------------------------------------
+ * Both copy guest state between simulation steps, and only while open. */
+#define UI_SAMPLE_MS 100ul
 
 static Dashboard g_dashboard;
-static unsigned long g_dashboard_next_ms;
+static MapView g_mapview;
+
+/* 1 for the first sample after opening and then every UI_SAMPLE_MS. */
+static int ui_sample_due(int sampled, unsigned long *next_ms)
+{
+    unsigned long now = host_ms();
+    if (sampled && (long)(now - *next_ms) < 0) return 0;
+    *next_ms = now + UI_SAMPLE_MS;
+    return 1;
+}
 
 static void ui_dashboard_main_loop(CPU *cpu)
 {
-    unsigned long now = host_ms();
-    if (g_dashboard.sampled && (long)(now - g_dashboard_next_ms) < 0) return;
-    g_dashboard_next_ms = now + UI_DASHBOARD_POLL_MS;
-    dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
+    static unsigned long next_ms;
+    if (ui_sample_due(g_dashboard.sampled, &next_ms))
+        dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
 }
 
-/* The hook exists only while the page is open. */
+static unsigned long g_mapview_quiet_ms;    /* since the last step boundary */
+
+/* Every UI poll.  A game message runs its own loop, so no boundary comes.  A
+ * long gap between two polls is the computer's, not the game's. */
+static void ui_mapview_watch(void)
+{
+    static unsigned long last_ms;
+    unsigned long now = host_ms(), gap = now - last_ms;
+    last_ms = now;
+    if (!g_mapview.mem) return;
+    g_mapview_quiet_ms += gap < 100 ? gap : 100;
+    if (g_mapview_quiet_ms >= 1000) mapview_set_waiting(&g_mapview, 1);
+}
+
+static void ui_mapview_main_loop(CPU *cpu)
+{
+    static unsigned long next_ms;
+    g_mapview_quiet_ms = 0;
+    mapview_set_waiting(&g_mapview, 0);
+    if (ui_sample_due(g_mapview.sampled, &next_ms))
+        mapview_sample(&g_mapview, cpu->mem, MEM_SIZE);
+}
+
 static void ui_dashboard_active(void *user, int on)
 {
     (void)user;
-    runtime_set_main_loop_hook(on ? ui_dashboard_main_loop : NULL);
+    runtime_set_main_loop_hook(ui_dashboard_main_loop, on);
 }
 
-static void ui_dashboard_init(void)
+static void ui_mapview_active(void *user, int on)
 {
-    DashboardHost host = { NULL, "work", sim_runtime_game_dir(),
+    (void)user;
+    g_mapview_quiet_ms = 0;
+    runtime_set_main_loop_hook(ui_mapview_main_loop, on);
+}
+
+static void ui_views_init(void)
+{
+    DashboardHost dash = { NULL, "work", sim_runtime_game_dir(),
                            ui_dashboard_active, ui_host_ui_log };
-    dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
+    MapViewHost map = { NULL, "work", sim_runtime_game_dir(),
+                        ui_mapview_active, ui_host_ui_log };
+    dashboard_init(&g_dashboard, &dash, host_ui_pages(&g_host_ui));
+    mapview_init(&g_mapview, &map, host_ui_pages(&g_host_ui));
 }
 
 /* ---- error page over the running game ----------------------------------- */
@@ -2465,7 +2618,7 @@ static void script_hold_poll(CPU *cpu)
     ScriptView v;
     unsigned long held;
     script_view_read(&v, cpu->mem, MEM_SIZE);
-    v.sampled = g_dashboard.sampled;
+    v.sampled = g_dashboard.sampled || g_mapview.sampled;
     /* sim_step on the call stack: this poll is in the middle of a step. */
     for (int i = 0; v.state.paused && i < g_recomp_fn_depth && i < RECOMP_FN_STACK_MAX; i++)
         if (g_recomp_fn_stack[i] && !strcmp(g_recomp_fn_stack[i], "fn_0D93F"))
@@ -2480,6 +2633,10 @@ static void script_hold_poll(CPU *cpu)
 
 static int host_ui_script_poll(void)
 {
+    if (runtime_vclock_active()) {
+        tick_pump_once();       /* no tick thread: its timing would vary */
+        if (runtime_vclock_expired()) return 1;
+    }
     if (g_script.count) script_clock_poll();
     ui_script_parse();
     if (g_ui_script_i >= g_ui_script_n) return 0;
@@ -2588,7 +2745,10 @@ static void ui_focus_changed(int focused)
         ui_release_all_input();
         host_actions_release_all();
         HostPages *pages = host_ui_pages(&g_host_ui);
-        if (pages) host_pages_invalidate(pages);    /* a capture has ended */
+        if (pages) {
+            host_pages_release_buttons(pages);
+            host_pages_invalidate(pages);           /* a capture has ended */
+        }
     }
     if (g_cpu) enhancements_dispatch_focus(g_cpu, focused);
 }
@@ -3745,6 +3905,7 @@ static void ui_script_native_key(const char *name, int down)
         { "UP", SDLK_UP, 0 }, { "DOWN", SDLK_DOWN, 0 },
         { "HOME", SDLK_HOME, 0 }, { "END", SDLK_END, 0 },
         { "INSERT", SDLK_INSERT, 0 }, { "DELETE", SDLK_DELETE, 0 },
+        { "PAUSE", SDLK_PAUSE, 0 },
     };
     static Uint8 held[SDL_NUM_SCANCODES];
     static Uint16 mods;
@@ -3787,14 +3948,17 @@ void platform_ui_poll(CPU *cpu)
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
     error_page_poll();
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
     }
+    if (!ui_pump_due()) return;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
@@ -4363,16 +4527,22 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_RBUTTONUP: {
             int b = (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) ? 0 : 1;
             int down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN;
-            if (!down && GetCapture() == hwnd) ReleaseCapture();
-            if (win32_overlay_mouse(hwnd, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
-                                    (short)LOWORD(lp), (short)HIWORD(lp), b, 0))
-                return 0;
+            int own = win32_overlay_mouse(hwnd, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
+                                          (short)LOWORD(lp), (short)HIWORD(lp), b, 0);
+            /* Not while the other button still drags something. */
+            if (!down && !(wp & (MK_LBUTTON | MK_RBUTTON)) && GetCapture() == hwnd)
+                ReleaseCapture();
+            if (own) return 0;
             if (msg == WM_LBUTTONDOWN) ui_update_mouse(hwnd, lp, 0, 1);
             else if (msg == WM_LBUTTONUP) ui_update_mouse(hwnd, lp, 0, 0);
             else if (msg == WM_RBUTTONDOWN) ui_update_mouse(hwnd, lp, 1, 1);
             else ui_update_mouse(hwnd, lp, 1, 0);
             return 0;
         }
+        case WM_CAPTURECHANGED:         /* the button-up may go elsewhere */
+            if ((HWND)lp != hwnd)
+                host_pages_release_buttons(host_ui_pages(&g_host_ui));
+            return 0;
         case WM_MOUSEWHEEL: {
             int gx = 0, gy = 0;
             POINT pt;
@@ -4447,6 +4617,7 @@ static void ui_script_native_key(const char *name, int down)
         { "LEFT", VK_LEFT, 1 }, { "RIGHT", VK_RIGHT, 1 }, { "UP", VK_UP, 1 },
         { "DOWN", VK_DOWN, 1 }, { "HOME", VK_HOME, 1 }, { "END", VK_END, 1 },
         { "INSERT", VK_INSERT, 1 }, { "DELETE", VK_DELETE, 1 },
+        { "PAUSE", VK_PAUSE, 0 },
     };
     BYTE *state = g_win_script_state;
     UINT vk = name[1] ? 0 : (UINT)(unsigned char)name[0];
@@ -4462,7 +4633,8 @@ static void ui_script_native_key(const char *name, int down)
     if (trace_enabled())
         trace_log("[UI] native %s %s\n", down ? "down" : "up", name);
     UINT scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
-    int sys = (state[VK_MENU] || vk == VK_MENU) && !state[VK_CONTROL];
+    int sys = ((state[VK_MENU] || vk == VK_MENU) && !state[VK_CONTROL]) ||
+              vk == VK_F10;
     DWORD lp = 1u | (scan << 16) | (ext ? 1u << 24 : 0) |
                (state[VK_MENU] ? 1u << 29 : 0) |
                (was ? 1u << 30 : 0) | (down ? 0 : 1u << 31);
@@ -4777,14 +4949,17 @@ void platform_ui_poll(CPU *cpu)
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
     error_page_poll();
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
     }
+    if (!ui_pump_due()) return;
     MSG msg;
     while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
@@ -4837,10 +5012,12 @@ void platform_ui_poll(CPU *cpu)
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
     error_page_poll();
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     ui_title_poll_headless(cpu);
 }
 #endif
@@ -5279,6 +5456,10 @@ static void snap_script_poll(CPU *cpu, unsigned long late)
             char path[256];
             snprintf(path, sizeof path, "work/snap_%s.bmp", g_snap_ev[i].name);
             video_snapshot(cpu, path);
+            if (trace_enabled())
+                trace_log("[SNAP] %s step=%u\n", g_snap_ev[i].name,
+                          mem_read16(cpu, SIMEARTH_SYM_SIM_STEP_COUNTER_SEGMENT,
+                                     SIMEARTH_SYM_SIM_STEP_COUNTER_OFFSET));
         }
     }
 }
@@ -6090,6 +6271,7 @@ int main(int argc, char **argv)
     const char *sm = getenv("SIMEARTH_SNAP_MS");
     if (sm) g_snap_ms = atoi(sm);
     parse_virtual_script();
+    runtime_vclock_init();
 
     /* Crash reporting: bounded console tee + host fault guard + metadata.
      * Installed before guest image/resource validation so fatal validation
@@ -6191,7 +6373,7 @@ int main(int argc, char **argv)
                                                     text, buf, sizeof buf),
                                 val[id].source);
         }
-        ui_dashboard_init();
+        ui_views_init();
         error_page_init();
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
@@ -6207,15 +6389,19 @@ int main(int argc, char **argv)
     timeBeginPeriod(1);
 #endif
 #ifdef _WIN32
-    CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
-    CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
+    if (!runtime_vclock_active())
+        CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
+    if (!runtime_vclock_active())
+        CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
 #elif defined(__WIIU__)
     /* No pthreads on Wii U: tick_pump_once() and wiiu_watchdog_poll() run
      * cooperatively from platform_ui_poll() on the main thread. */
 #else
     pthread_t th_tick, th_watch;
-    pthread_create(&th_tick, NULL, tick_thread, NULL);
-    pthread_create(&th_watch, NULL, watchdog_thread, NULL);
+    if (!runtime_vclock_active())
+        pthread_create(&th_tick, NULL, tick_thread, NULL);
+    if (!runtime_vclock_active())
+        pthread_create(&th_watch, NULL, watchdog_thread, NULL);
 #endif
     g_wall_start = host_ms();
     enhancements_checkpoint(&cpu, "boot");

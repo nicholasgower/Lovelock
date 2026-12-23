@@ -151,10 +151,13 @@ static int key_has_name(uint16_t code)
     return key_f_number(code) != 0;
 }
 
-/* The game has no use for these with extra modifiers, so they match loosely. */
+/* These match with extra modifiers held.  F1 to F8 do not: the game opens its
+ * menus with F2 to F8 (menu_key_table), so Shift+F7 is not ours because F7 was
+ * assigned.  Neither does F10, which is held down for turbo. */
 static int key_is_loose(uint16_t code)
 {
-    return code == HOST_KEY_ENTER || key_f_number(code) != 0;
+    int f = key_f_number(code);
+    return code == HOST_KEY_ENTER || f == 9 || f > 10;
 }
 
 static int key_types(uint16_t code)
@@ -341,10 +344,28 @@ static void profile_forget(Profile *p, const char *id)
     memmove(e, e + 1, (size_t)(&p->e[p->n] - e) * sizeof *e);
 }
 
+typedef char two_slots[HOST_ACTION_SLOTS == 2 ? 1 : -1];  /* registration */
+
+/* The --keymap entry that changes b, if any.  An entry covers both keys of a scan
+ * code, such as the arrow and the keypad's 8, except that Pause only shares its
+ * code with Scroll Lock here and has no name in a keymap. */
+static const struct KeyRemapEntry *keymap_entry(HostBinding b)
+{
+    if (b.kind != HOST_BIND_KEY || b.code == HOST_KEY_PAUSE) return NULL;
+    return keymap_find(g_env.keymap, (uint8_t)(b.code & 0x7F));
+}
+
 static void default_bindings(int i, HostBinding out[HOST_ACTION_SLOTS])
 {
     bindings_parse(g_act[i].def->def, out, NULL, NULL, 0);
+    if (g_act[i].def->overrides_keymap) return;
+    int n = 0;
+    for (int s = 0; s < HOST_ACTION_SLOTS; s++)
+        if (!keymap_entry(out[s])) out[n++] = out[s];
+    memset(out + n, 0, sizeof out[0] * (size_t)(HOST_ACTION_SLOTS - n));
 }
+
+static int guest_takes(HostBinding b);
 
 static int binding_owner(HostBinding b)
 {
@@ -490,6 +511,18 @@ int host_action_register(const HostActionDef *def, char *err, size_t errsz)
     }
     g_act[g_act_n].def = def;
     g_act_n++;
+    default_bindings(g_act_n - 1, other);
+    for (int s = 0; s < HOST_ACTION_SLOTS; s++) {
+        char name[48];
+        if (want[s].kind != HOST_BIND_NONE &&
+            !host_binding_equal(want[s], other[0]) &&
+            !host_binding_equal(want[s], other[1]))
+            log_line("[HOST] shortcut default %s of '%s' is left to the keymap",
+                     host_binding_text(want[s], name, sizeof name), id);
+        else if (guest_takes(want[s]))
+            log_line("[HOST] shortcut default %s of '%s' is a key of the game",
+                     host_binding_text(want[s], name, sizeof name), id);
+    }
     apply_profile();
     return g_act_n - 1;
 }
@@ -563,6 +596,60 @@ static int guest_hotkey(uint8_t scan, unsigned mods)
     return 0;
 }
 
+/* The character a key types without modifiers, 0 if none. */
+static uint32_t key_plain_char(uint16_t code)
+{
+    uint32_t c = g_env.key_char ? g_env.key_char(code) : 0;
+    if (code == HOST_KEY_ENTER) return 0x0D;
+    if (code == 0x0E) return 0x08;
+    for (size_t i = 0; !c && i < sizeof g_keys / sizeof g_keys[0]; i++)
+        if (g_keys[i].code == code && !g_keys[i].name[1])
+            c = (unsigned char)g_keys[i].name[0];
+    return c >= 'a' && c <= 'z' ? c - ('a' - 'A') : c;
+}
+
+/* What key_get_ext would return for b, in the terms of menu_key_table: a
+ * character, or 0x800 | scan code for a key without one.  0 = neither. */
+static unsigned guest_key_code(HostBinding b)
+{
+    uint8_t scan = (uint8_t)(b.code & 0x7F);
+    const struct KeyRemapEntry *r = keymap_entry(b);
+    int ctrl = (b.mods & HOST_UI_MOD_CTRL) != 0;
+    int alt = (b.mods & HOST_UI_MOD_ALT) != 0;
+    if (r) return r->guest_ax & 0xFF ? r->guest_ax & 0xFFu
+                                     : 0x800u | r->guest_ax >> 8;
+    /* The BIOS gives F-keys other scan codes with a modifier. */
+    if (key_f_number(b.code)) return b.mods ? 0 : 0x800u | scan;
+    if (!key_types(b.code) && b.code != HOST_KEY_ENTER && b.code != 0x0E)
+        return 0;
+    uint32_t c = key_plain_char(b.code);
+    if (alt && !ctrl) return 0x800u | scan;
+    if (ctrl && !alt) return c >= 'A' && c <= 'Z' ? c - 'A' + 1 : 0;
+    return c < 0x100 ? c : 0;
+}
+
+/* The event loop looks each key up in menu_key_table: words key, target. */
+static int guest_menu_key(HostBinding b)
+{
+    unsigned code = guest_key_code(b);
+    const uint8_t *t = g_env.guest_menu_keys;
+    for (size_t i = 0; code && t && i < g_env.guest_menu_key_n; i++, t += 4) {
+        unsigned key = t[0] | (unsigned)t[1] << 8;
+        if (!key) break;
+        if (key == code) return 1;
+    }
+    return 0;
+}
+
+static int guest_takes(HostBinding b)
+{
+    uint8_t scan = (uint8_t)(b.code & 0x7F);
+    if (b.kind != HOST_BIND_KEY) return 0;
+    const struct KeyRemapEntry *r = keymap_entry(b);
+    if (r) scan = (uint8_t)(r->guest_ax >> 8);
+    return guest_hotkey(scan, b.mods) || guest_menu_key(b);
+}
+
 HostConflict host_action_check(int action, HostBinding b, int *other,
                                char *msg, size_t msgsz)
 {
@@ -583,9 +670,7 @@ HostConflict host_action_check(int action, HostBinding b, int *other,
         return HOST_CONFLICT_ACTION;
     }
     if (b.kind != HOST_BIND_KEY) return HOST_CONFLICT_NONE;
-    uint8_t scan = (uint8_t)(b.code & 0x7F);
-    scan = (uint8_t)(keymap_apply(g_env.keymap, scan, (uint16_t)(scan << 8)) >> 8);
-    if (guest_hotkey(scan, b.mods)) {
+    if (guest_takes(b)) {
         set_err(msg, msgsz, host_text("shortcuts.conflict.hotkey",
                 "%s is one of the game's own hotkeys and would stop working "
                 "there."), name);

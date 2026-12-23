@@ -28,7 +28,7 @@ typedef enum ScriptHoldKind {
     SCRIPT_HOLD_WINDOW,         /* window:N in front; intro is window:11 */
     SCRIPT_HOLD_MENU_OPEN,      /* a menu is open */
     SCRIPT_HOLD_MENU_CLOSED,    /* no menu is open */
-    SCRIPT_HOLD_SAMPLED         /* the open dashboard page has a sample */
+    SCRIPT_HOLD_SAMPLED         /* the open dashboard or map viewer has a sample */
 } ScriptHoldKind;
 
 typedef struct ScriptHold {

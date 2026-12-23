@@ -21,7 +21,7 @@ which tests to add.  The reference docs it links to hold the details.
 | Change audio output | [AUDIO.md](AUDIO.md), or an `audio.pcm` hook ([4.7](#47-opt-in-enhancement)) | `audio_set_pcm_hook` users |
 | Change scaling, aspect or a screen filter | [VIDEO.md](VIDEO.md) section 6 | `src/recomp/host/host_present.c` |
 | Change video or a display mode | [VIDEO.md](VIDEO.md) | `src/recomp/video.c` |
-| Read guest state consistently, between steps | `runtime_set_main_loop_hook()` in `runtime16.h` | `src/recomp/host/page_dashboard.c` |
+| Read guest state consistently, between steps | `runtime_set_main_loop_hook()` in `runtime16.h` | `src/recomp/host/page_dashboard.c`, `page_mapview.c` |
 | Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py`, `src/recomp/host/pla_file.c` |
 | Write a save, a copy of one, or a file the player names | [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes) | `src/recomp/host/save_paths.h`, `save_txn.h`, `save_backup.h`, `host_path.h` |
 | Change simulation rules | [SIMULATION.md](SIMULATION.md) section 6, then [4.5](#45-overriding-a-guest-function) | Rainfall example in [SIMULATION.md](SIMULATION.md#example-scale-rainfall) |
@@ -48,10 +48,10 @@ the next lift.
 ### What runs at a guest function entry
 
 Every lifted function starts with `RECOMP_ENTER("fn_XXXXX")`, which calls
-`recomp_enter()`.  In order, it:
+`recomp_enter_site()`.  In order, it:
 
-1. records the guest stack pointer and services timer, mouse, keyboard and
-   window polling;
+1. records the guest stack pointer and, every 16 calls and always for hooked
+   functions, services timer, mouse, keyboard and window polling;
 2. runs the observe-only hooks (sticky menu clicks, copy-protection answers);
 3. runs the hooks that may replace the body: `stack_safe_fe6e_enter`,
    `file_dialog_guest_enter`, then `ultra_guest_enter`;
@@ -59,7 +59,10 @@ Every lifted function starts with `RECOMP_ENTER("fn_XXXXX")`, which calls
 
 A step 3 hook that returns 1 ends the sequence, so an enhancement hook on that
 same function does not fire for that call.  This code runs on every guest
-call, so compare the function name first and return quickly.
+call, so compare the function name first and return quickly.  Add the name to
+`g_hooked_fns` in `runtime16.c`, or steps 2 and 3 are skipped for that function;
+`tools/check_hook_names.py` checks this.  See [PERFORMANCE.md](PERFORMANCE.md)
+for other rules about code that runs this often.
 
 ## 3. Find the guest function and state
 
@@ -162,8 +165,10 @@ Read [MENU_SPEED.md](MENU_SPEED.md) first; it documents the menu tables.
    that does nothing.
 5. Keep check marks right at `fn_0CDC8` and `fn_0C867`, which write them.
 
-To run an existing command from host code instead, post it as an event; see
-[GUEST_UI.md](GUEST_UI.md#5-events).
+To run an existing command from host code instead, use `guest_command_submit()`;
+see [GUEST_UI.md](GUEST_UI.md#running-a-menu-command-from-the-host).  To pause or
+change the speed, use `guest_speed.h`
+([MENU_SPEED.md](MENU_SPEED.md#speed-control-from-the-host)).
 
 Tests: `menu_titles` and `speed_dates` in `tools/playtest.py` show how to check
 row order and effect.  Moving rows also changes the click coordinates in
@@ -253,7 +258,8 @@ in [DEBUGGING.md](DEBUGGING.md) section 8.
 4. Call `recomp_dispatch()`, then `recomp_run_tail()`.
 5. Restore the saved `CPU`.
 
-Do this only from a safe point ([4.3](#43-mouse-or-keyboard-behavior)), and
+For anything longer than a redraw, let `guest_command_submit_call()` do steps 1, 2
+and 5 and pick the moment.  Otherwise do this only from a safe point ([4.3](#43-mouse-or-keyboard-behavior)), and
 block nested polling while it runs, as `mouse_wheel_poll()` does.  For an
 overlay function, make sure its overlay is loaded or go through its resident
 thunk.
@@ -298,15 +304,19 @@ Register an action; do not test for keys in the window code.
 static void pause_press(void *user) { ... }
 
 static const HostActionDef g_pause = {
-    .id = "pause", .label = "Pause or resume", .def = "F5",
+    .id = "pause", .label = "Pause or resume", .def = "Pause",
     .press = pause_press,
 };
 host_action_register(&g_pause, err, sizeof err);
 ```
 
 1. Pick a permanent `id`; it is what the player's shortcuts file stores.
-2. Pick a default, or `""` for none.  It must not be another action's default and
-   should not be a key the game uses ([QOL.md](QOL.md#host-shortcuts)).
+2. Pick a default, or `""` for none.  It must not be another action's default or
+   a key the game uses: `hotkey_lookup_table` (interrupt handler) and
+   `menu_key_table` (event loop, F2 to F8 among them).  `host_actions_test` checks
+   `g_ui_actions` against both.  Leave
+   `.overrides_keymap` at 0, so that the new default does not take a key from a
+   player's `--keymap`.
 3. Add it to `g_ui_actions` in `src/main.c`, or register it after
    `ui_actions_init()`.
 4. In `press` and `release` only set a request.  They run inside the input pump,
@@ -323,7 +333,7 @@ then work without further changes.  Actions do not run while the overlay is open
 except the one that closes it.  The API is `src/recomp/host/host_actions.h`.
 
 Tests: `run_shortcut_cases` in `tools/host_ui_test.py` presses keys with
-`press:F5` and checks the `[HOST] action id=` trace.  Add the default to the table in
+`press:F11` and checks the `[HOST] action id=` trace.  Add the default to the table in
 [QOL.md](QOL.md#host-shortcuts).
 
 ## 5. New source files

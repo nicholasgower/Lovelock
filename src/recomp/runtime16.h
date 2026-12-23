@@ -24,6 +24,12 @@ void mouse_int33(CPU *cpu);
  * The MZ image is loaded at segment 0 in this host, so the real low-memory
  * area overlaps image bytes; RECOMP_MEM_HOOK redirects guest data accesses
  * there to this backing store. */
+/* Virtual clock for repeatable benchmarks (tools/perf_bench.py). */
+void runtime_vclock_init(void);
+int  runtime_vclock_active(void);
+int  runtime_vclock_expired(void);
+void runtime_vclock_sleep(unsigned ms);
+
 int  lowmem_read8(CPU *cpu, uint32_t addr, uint8_t *out);
 int  lowmem_write8(CPU *cpu, uint32_t addr, uint8_t val);
 void runtime_set_bda_ticks(CPU *cpu, unsigned long ticks);
@@ -47,10 +53,13 @@ void dispatch_far(CPU *cpu, unsigned seg, unsigned off);
 void recomp_dump_misses(const char *path);
 void recomp_debug_recent(const char *tag);
 const char *runtime_current_fn(void);
-/* Called on every main_loop pass, paused or not, while no simulation step is
- * running, so guest state is consistent.  NULL (the default) = off.  The
- * callback must only read the guest. */
-void runtime_set_main_loop_hook(void (*hook)(CPU *cpu));
+/* Add (on = 1) or remove a function called on every main_loop pass, paused or
+ * not, while no simulation step is running, so guest state is consistent.  It
+ * must only read the guest.  Adding one twice or removing an unknown one does
+ * nothing.  Returns -1 when all slots are taken, else 0. */
+#define RUNTIME_MAIN_LOOP_HOOKS 8
+typedef void (*RuntimeMainLoopHook)(CPU *cpu);
+int runtime_set_main_loop_hook(RuntimeMainLoopHook hook, int on);
 /* Called when the guest polls or reads the keyboard (INT 16h), outside IRQ
  * handlers.  NULL (the default) = off.  The callback must only read the guest. */
 void runtime_set_input_poll_hook(void (*hook)(CPU *cpu));
