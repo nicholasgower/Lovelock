@@ -8,6 +8,9 @@
  * 54.9 ms lie between them (docs/GUEST_UI.md, "Double-clicks"). */
 #define GAME_DOUBLE_MS 340
 #define DOUBLE_DISTANCE 8       /* game pixels */
+/* From the added click to the real one.  The Globe drops what comes at once: it
+ * empties the event queue after each click. */
+#define DOUBLE_GAP_MS 120
 
 /* ---- modifiers ----------------------------------------------------------- */
 
@@ -98,6 +101,21 @@ static int unlock(InputAssist *a, int button, AssistEdge *out, int n)
     return n;
 }
 
+static int send_late(InputAssist *a, AssistEdge *out, int n)
+{
+    if (!a->late) return n;
+    n = edge(out, n, a->late - 1, 0, 1);
+    if (a->late_up) n = edge(out, n, a->late - 1, 0, 0);
+    a->late = a->late_up = 0;
+    return n;
+}
+
+int input_assist_button_due(InputAssist *a, unsigned long now_ms,
+                            AssistEdge out[ASSIST_EDGES_MAX])
+{
+    return (long)(now_ms - a->late_ms) < 0 ? 0 : send_late(a, out, 0);
+}
+
 static void lock(InputAssist *a, int source, int button)
 {
     a->locked[button] = source + 1;
@@ -132,6 +150,10 @@ int input_assist_button(InputAssist *a, int source, int button, int down,
     if (!down) {
         int held = (a->held[button] & bit) != 0;
         a->held[button] &= ~bit;
+        if (button == 0 && a->late == source + 1) {
+            a->late_up = 1;
+            return 0;
+        }
         if (a->swallow[button] & bit) {
             a->swallow[button] &= ~bit;
             return 0;
@@ -143,18 +165,21 @@ int input_assist_button(InputAssist *a, int source, int button, int down,
         }
         return edge(out, 0, source, button, 0);
     }
+    n = send_late(a, out, n);
     if (a->locked[button]) {    /* this click only lets go */
         a->swallow[button] |= bit;
         a->click_valid = 0;
-        return unlock(a, button, out, 0);
+        return unlock(a, button, out, n);
     }
     n = unlock(a, !button, out, n);
     if (button == 0 && a->cfg.double_click_ms &&
         slow_second_click(a, x, y, can_double, now_ms)) {
         n = edge(out, n, source, 0, 1);
         n = edge(out, n, source, 0, 0);
-    }
-    n = edge(out, n, source, button, 1);
+        a->late = source + 1;
+        a->late_ms = now_ms + DOUBLE_GAP_MS;
+    } else
+        n = edge(out, n, source, button, 1);
     a->held[button] |= bit;
     a->down_ms[button] = now_ms;
     if (button == 1 && a->cfg.toggle_right) {
@@ -167,15 +192,16 @@ int input_assist_button(InputAssist *a, int source, int button, int down,
 int input_assist_hold(InputAssist *a, int source, int button,
                       AssistEdge out[ASSIST_EDGES_MAX])
 {
-    if (a->locked[button]) return unlock(a, button, out, 0);
-    int n = unlock(a, !button, out, 0);
+    int n = send_late(a, out, 0);
+    if (a->locked[button]) return unlock(a, button, out, n);
+    n = unlock(a, !button, out, n);
     lock(a, source, button);
     return edge(out, n, source, button, 1);
 }
 
 int input_assist_mouse_off(InputAssist *a, AssistEdge out[ASSIST_EDGES_MAX])
 {
-    return unlock(a, 1, out, unlock(a, 0, out, 0));
+    return unlock(a, 1, out, unlock(a, 0, out, send_late(a, out, 0)));
 }
 
 /* ---- key repeat ---------------------------------------------------------- */

@@ -599,6 +599,7 @@ static void watchdog_poll(void);
 /* input_assist.c decides what becomes of a key or button; the ui_assist_*()
  * functions carry it out (docs/ACCESSIBILITY.md). */
 static InputAssist g_assist;
+static CPU *g_ui_cpu;           /* running guest, once the UI polls */
 
 #ifdef SIMEARTH_HAS_REAL_INPUT
 /* Real window mouse state.  Raw OS events update the current pointer
@@ -663,8 +664,6 @@ static void ui_mouse_edges(const AssistEdge *e, int n, int mx, int my)
     }
 }
 
-static int ui_assist_can_double(int x, int y);
-
 /* Movement (button -1) or a button of one source. */
 static void ui_mouse_from(int source, int mx, int my, int button, int down)
 {
@@ -672,7 +671,7 @@ static void ui_mouse_from(int source, int mx, int my, int button, int down)
     ui_mouse_edge(source, mx, my, -1, 0);
     if (button < 0) return;
     int can_double = down && g_assist.cfg.double_click_ms &&
-                     ui_assist_can_double(mx, my);
+                     guest_double_click_target(g_ui_cpu);
     ui_mouse_edges(e, input_assist_button(&g_assist, source, button, down, mx, my,
                                           can_double, host_ms(), e), mx, my);
 }
@@ -2107,7 +2106,6 @@ static void ui_host_ui_meters(void *user, AudioMeters *out)
 
 /* ---- leaving ------------------------------------------------------------- */
 
-static CPU *g_ui_cpu;
 static SaveUiLeave g_leave_request;
 
 /* A test, not a person. */
@@ -2711,7 +2709,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  * press/down/up go through the backend's own key handler (ui_wndproc or the
  * SDL event loop), so they also reach the guest when no page is open.  clip
  * fills the in-memory clipboard that replaces the real one in these runs.
- * button:x:y:btn:down is one mouse button event of the backend (client px).
+ * button:x:y:btn:down is one mouse event of the backend (client px); btn -1
+ * only moves.
  * window goes through the backend's window event handler; no window changes.
  * start-unfocused makes the SDL2 start check find no focus, because SDL's dummy
  * driver always gives it.
@@ -3885,22 +3884,6 @@ static void ui_pads_poll(void)
 
 /* ---- input assists: the parts that know the game and the player ----------- */
 
-#ifdef SIMEARTH_HAS_REAL_INPUT
-/* The windows that react to a double-click.  Elsewhere the extra click of
- * input_assist.c could do harm, such as paying for a tool in the Edit window. */
-static int ui_assist_can_double(int x, int y)
-{
-    switch (g_ui_cpu ? guest_window_at(g_ui_cpu, x, y) : -1) {
-        case 1: case 31:            /* Map and its popup */
-        case 9:                     /* Globe */
-        case 23: case 24: case 32:  /* Load, Save, Snapshot */
-            return 1;
-        default:
-            return 0;
-    }
-}
-#endif
-
 static void ui_assist_tell(void)
 {
     static const char *const key[] = { "Shift", "Ctrl", "Alt" };
@@ -3944,6 +3927,12 @@ static void ui_assist_poll(void)
 {
     uint16_t ax;
 #ifdef SIMEARTH_HAS_REAL_INPUT
+    if (g_assist.late) {
+        AssistEdge e[ASSIST_EDGES_MAX];
+        int x, y;
+        ui_pointer_at(&x, &y);
+        ui_mouse_edges(e, input_assist_button_due(&g_assist, host_ms(), e), x, y);
+    }
     if (g_assist.mod_release) ui_assist_flush(0);
 #endif
     if (input_assist_repeat_due(&g_assist, host_ms(), &ax) &&
@@ -3961,7 +3950,8 @@ static void ui_assist_config(const InputAssistConfig *cfg)
     AssistEdge e[ASSIST_EDGES_MAX];
     int x, y;
     if (cfg->toggle_right != g_assist.cfg.toggle_right ||
-        cfg->drag_lock_ms != g_assist.cfg.drag_lock_ms) {
+        cfg->drag_lock_ms != g_assist.cfg.drag_lock_ms ||
+        cfg->double_click_ms != g_assist.cfg.double_click_ms) {
         ui_pointer_at(&x, &y);
         ui_mouse_edges(e, input_assist_mouse_off(&g_assist, e), x, y);
     }
@@ -5354,6 +5344,10 @@ static void sdl_mouse_button(const SDL_MouseButtonEvent *ev)
 static void ui_script_native_button(int x, int y, int button, int down)
 {
     SDL_MouseButtonEvent ev;
+    if (button < 0) {
+        sdl_update_mouse(x, y, -1, 0);
+        return;
+    }
     memset(&ev, 0, sizeof ev);
     ev.button = button ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
     ev.x = x;
@@ -6424,7 +6418,8 @@ static void ui_script_native_motion(int x, int y)
 /* SIMEARTH_UI_SCRIPT click and button, as ui_wndproc sees them. */
 static void ui_script_native_button(int x, int y, int button, int down)
 {
-    if (button) ui_wndproc(g_ui_hwnd, down ? WM_RBUTTONDOWN : WM_RBUTTONUP,
+    if (button < 0) ui_wndproc(g_ui_hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
+    else if (button) ui_wndproc(g_ui_hwnd, down ? WM_RBUTTONDOWN : WM_RBUTTONUP,
                            down ? MK_RBUTTON : 0, MAKELPARAM(x, y));
     else ui_wndproc(g_ui_hwnd, down ? WM_LBUTTONDOWN : WM_LBUTTONUP,
                     down ? MK_LBUTTON : 0, MAKELPARAM(x, y));
@@ -7708,6 +7703,12 @@ static void ui_assist_init(const HostSettingValue *val)
     cfg.repeat_rate = val[HOST_UI_SET_KEY_REPEAT].i;
     cfg.repeat_delay_ms = val[HOST_UI_SET_KEY_REPEAT_DELAY].i;
     ui_assist_config(&cfg);
+    if (trace_enabled() && (cfg.sticky || cfg.toggle_right || cfg.drag_lock_ms ||
+                            cfg.double_click_ms || cfg.repeat_rate ||
+                            cfg.repeat_delay_ms != 500))
+        trace_log("[HOST] assists sticky=%d right=%d drag=%d double=%d repeat=%d/%d\n",
+                  cfg.sticky, cfg.toggle_right, cfg.drag_lock_ms,
+                  cfg.double_click_ms, cfg.repeat_rate, cfg.repeat_delay_ms);
 }
 
 static void ui_pads_init(const HostSettingValue *val)

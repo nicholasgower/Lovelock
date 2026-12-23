@@ -90,6 +90,7 @@ static void mouse(Game *g, int source, int button, int down, unsigned long ms)
 {
     AssistEdge e[ASSIST_EDGES_MAX];
     g->ms += ms;
+    edges(g, e, input_assist_button_due(&g->a, g->ms, e));
     edges(g, e, input_assist_button(&g->a, source, button, down, 100, 100,
                                     g->can_double, g->ms, e));
 }
@@ -98,6 +99,13 @@ static void click(Game *g, int button, unsigned long wait)
 {
     mouse(g, 0, button, 1, wait);
     mouse(g, 0, button, 0, 60);
+}
+
+static void later(Game *g, unsigned long ms)
+{
+    AssistEdge e[ASSIST_EDGES_MAX];
+    g->ms += ms;
+    edges(g, e, input_assist_button_due(&g->a, g->ms, e));
 }
 
 static void start(Game *g, InputAssistConfig cfg)
@@ -292,7 +300,32 @@ static void double_click_cases(void)
     start(&g, (InputAssistConfig){ .double_click_ms = 1500 });
     click(&g, 0, 0);
     click(&g, 0, 900);
-    SAW(g, "+L -L +L -L +L -L");                /* the last two are quick */
+    SAW(g, "+L -L +L -L");
+    later(&g, 30);
+    SAW(g, "");
+    later(&g, 60);                              /* the last two are quick */
+    SAW(g, "+L -L");
+    all_up(&g);
+    click(&g, 0, 5000);                         /* the second one starts a drag */
+    mouse(&g, 0, 0, 1, 900);
+    later(&g, 200);
+    SAW(g, "+L -L +L -L +L");
+    mouse(&g, 0, 0, 0, 500);
+    SAW(g, "-L");
+    click(&g, 0, 5000);                         /* something else comes first */
+    click(&g, 0, 900);
+    click(&g, 1, 10);
+    SAW(g, "+L -L +L -L +L -L +R -R");
+    click(&g, 0, 5000);                         /* focus lost before it is sent */
+    click(&g, 0, 900);
+    input_assist_reset(&g.a);
+    later(&g, 500);
+    SAW(g, "+L -L +L -L");
+    all_up(&g);
+    click(&g, 0, 5000);
+    click(&g, 0, 900);
+    later(&g, 200);
+    g.log[0] = '\0';
     click(&g, 0, 900);                          /* a third one is new */
     SAW(g, "+L -L");
     click(&g, 0, 200);                          /* quick enough by itself */

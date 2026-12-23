@@ -38,7 +38,7 @@ enum { ASSIST_KEY_OTHER = -1, ASSIST_KEY_IGNORED = -2 };
 
 /* ---- mouse --------------------------------------------------------------- */
 
-#define ASSIST_EDGES_MAX 5
+#define ASSIST_EDGES_MAX 6
 
 typedef struct AssistEdge { int source, button, down; } AssistEdge;
 
@@ -64,6 +64,8 @@ typedef struct InputAssist {    /* zero-initialize */
     unsigned long down_ms[2];
     int click_valid, click_x, click_y;
     unsigned long click_ms;
+    int late, late_up;          /* source + 1 of a press sent later; it is up again */
+    unsigned long late_ms;
 
     uint32_t repeat_id;         /* the held key, 0 = none */
     uint16_t repeat_ax;
@@ -86,15 +88,19 @@ unsigned input_assist_mods(const InputAssist *a);
 unsigned input_assist_take_release(InputAssist *a);
 
 /* A mouse button (0 left, 1 right) goes down or up at game pixel x, y.  source
- * tells devices apart (0..7).  can_double: a double-click means something here.
+ * tells devices apart (0..7).  can_double: the thing clicked last
+ * reacts to a double-click.  Elsewhere the extra click could do harm.
  * Fills out with what the game gets, in order, and returns how many. */
 int input_assist_button(InputAssist *a, int source, int button, int down,
                         int x, int y, int can_double, unsigned long now_ms,
                         AssistEdge out[ASSIST_EDGES_MAX]);
+/* The press that input_assist_button() held back, once it is due.  Ask often. */
+int input_assist_button_due(InputAssist *a, unsigned long now_ms,
+                            AssistEdge out[ASSIST_EDGES_MAX]);
 /* Hold a button without a finger on it, or let go. */
 int input_assist_hold(InputAssist *a, int source, int button,
                       AssistEdge out[ASSIST_EDGES_MAX]);
-/* Let go of every button held by this module. */
+/* Let go of every button held by this module, and send what it held back. */
 int input_assist_mouse_off(InputAssist *a, AssistEdge out[ASSIST_EDGES_MAX]);
 
 /* A key the game has got.  ax is its BIOS word, scan code in the high byte. */

@@ -9,9 +9,9 @@
  * with nested polling blocked.  Returns 1 if the guest was asked to act. */
 int guest_wheel(CPU *cpu, int x, int y, int delta);
 
-/* Topmost game window at x,y (docs/GUEST_UI.md, "Window IDs"), or -1: none, or a
- * menu is open.  Only reads. */
-int guest_window_at(CPU *cpu, int x, int y);
+/* Does the thing clicked last react to a double-click?  Only reads.  See
+ * docs/GUEST_UI.md, "Double-clicks". */
+int guest_double_click_target(CPU *cpu);
 
 /* On by default.  When off, guest_wheel() ignores every event. */
 void guest_wheel_set_enabled(int on);

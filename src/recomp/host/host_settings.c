@@ -1122,7 +1122,7 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_DOUBLE_CLICK] = {
         .key = "double_click", .label = "Double-click (ms)",
-        .help = "Longest time for a double-click on the Map, the Globe and in file "
+        .help = "Longest time for a double-click on Map icons, the Globe and in file "
                 "lists.  0 keeps the game's limit, a third of a second.",
         .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
         .def = "0", .min = 0, .max = 3000, .step = 100,
