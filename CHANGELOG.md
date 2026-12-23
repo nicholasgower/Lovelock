@@ -7,6 +7,9 @@
 - **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
   try on your first planet, ticked off as you do them.  It never stops the game or
   takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
+- **Explain new windows (`docs/GUIDE.md`, #24):** a small card says what a game window
+  is for the first time you open it.  Off by default; turn it on, or read the cards
+  again, under **Guide** in the F9 menu.
 
 ## 0.7.0 — 2026-12-22
 

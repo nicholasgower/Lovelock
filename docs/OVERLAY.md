@@ -227,6 +227,7 @@ value came from:
 | Enhancements | `event_log` | `--event-log` / `--no-event-log` | CLI > env `SIMEARTH_EVENT_LOG` > prefs > default (`on`) | **Hot-swappable** | Starts or stops recording; what is listed stays ([EVENT_LOG.md](EVENT_LOG.md)). |
 | Enhancements | `event_toast` | `--event-toast` / `--no-event-toast` | CLI > env `SIMEARTH_EVENT_TOAST` > prefs > default (`off`) | **Hot-swappable** | The next new entry is shown for a moment. |
 | Enhancements | `checklist` | `--checklist` / `--no-checklist` | CLI > env `SIMEARTH_CHECKLIST` > prefs > default (`off`) | **Hot-swappable** | Shows or hides the [guide panel](GUIDE.md). |
+| Enhancements | `screen_cards` | `--screen-cards` / `--no-screen-cards` | CLI > env `SIMEARTH_SCREEN_CARDS` > prefs > default (`off`) | **Hot-swappable** | The next window opened for the first time gets a [card](GUIDE.md#the-window-cards). |
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
 | Advanced | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > [first-run setup](QOL.md#first-run-setup) | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
 | Advanced | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
@@ -638,7 +639,7 @@ every C test it finds:
 | `tools/host_tests/settings_render_test.c` | 5459 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
-| `tools/host_tests/guide_test.c` | 470 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
+| `tools/host_tests/guide_test.c` | 771 | the guide: saved progress, the game's windows, what ticks off each step, when each card comes up, the panel at 6 sizes, the page by keyboard and mouse |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 813 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_hub_test.c` | 251 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |

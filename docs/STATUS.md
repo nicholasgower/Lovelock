@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 124 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 51 | `tools/playtest.py` |
+| Playtest scenarios | 52 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -189,8 +189,8 @@ link here from other documents.
   `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
   real desktop.
 - **Guide (`docs/GUIDE.md`):** F9 > Guide and an optional panel with a checklist for a
-  first planet.  Covered by `tools/host_tests/guide_test.c` and the `first_planet`
-  playtest.  Not yet looked at on a real desktop.
+  first planet and cards that explain the game's windows.  Covered by
+  `tools/host_tests/guide_test.c` and the `first_planet` and `screen_cards` playtests.  Not yet looked at on a real desktop.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by
