@@ -437,3 +437,91 @@ builds (~26 s each at `--time-scale 4`) with initial client 1280x700.
   but are not full gameplay with real `lcegaIA`/`monoIA`/`tdygaIA` assets.
   Mono/Hercules glyph shapes, Tandy/mode-13h glyphs/tiles and the mode-13h
   palette are not authentic.
+
+## 6. Presentation: placement, filters and the mouse (issue #42)
+
+`src/recomp/host/host_present.c/.h` decides where the finished game frame goes
+in the window and how it is scaled.  It works on the RGB frame from
+`video_render_rgb()`, so guest memory, the guest palette, BMP/PCX snapshots, F12
+screenshots and saves never see it.  `src/main.c` holds the current
+`HostPresentConfig`; all zero is the original presentation.
+
+The settings are `display_filter`, `display_aspect` and `display_scaling`
+([QOL.md](QOL.md)).
+
+| Field | Values |
+|---|---|
+| `filter` | `NEAREST` (default); `SHARP`: nearest, with blended pixel edges at uneven scales and exact pixels at whole-number ones; `CRT`: soft pixels, scanlines and a faint colour mask |
+| `aspect` | `SQUARE` (default): square game pixels; `4_3`: pixels shaped as on a 4:3 monitor; `STRETCH`: fill the window |
+| `fit` | `AUTO` (default): fill the window, or the largest whole-number scale in fullscreen; `INTEGER`: whole-number scale everywhere; `FULL`: the largest size that keeps the aspect |
+
+`host_present_rect()` is the only place that computes the destination rectangle.
+Both backends draw with it and `host_present_map()` maps the mouse through it,
+so the two cannot disagree.  Points in the black border give the nearest edge
+pixel, as fullscreen always did.  `host_present_unmap()` is the inverse: the window
+pixels that show a rectangle of game pixels; the map inspector uses it.  The F9 overlay is composited afterwards at
+window resolution and is not filtered.
+
+**Order.**  (1) `video_render_rgb()`; (2) `host_present_filter()`: brightness
+table, horizontal scaling and mask per source row, then vertical scaling and
+scanlines; (3) the backend draws the result unscaled; (4) the overlay.  For
+nearest, step 2 does nothing and the backend scales the frame itself exactly as
+before.  New colour work belongs before the horizontal pass, screen-space work
+after the vertical one.
+
+**Hotkeys.**  Change the filter with
+`host_ui_step_setting(ui, HOST_UI_SET_DISPLAY_FILTER, 1)`, never by writing
+`g_present_cfg`: that saves the choice, keeps F9 in step and respects a value
+fixed by the command line or environment.
+
+**4:3 and the resizable workspace.**  4:3 fixes the shape of a *pixel*, from the
+video mode's own size (640x350 gives pixels 1.37 times as tall as wide), not the
+shape of the whole picture.  A larger window therefore still adds workspace: a
+1920x1440 window shows a 960x525 canvas and fills completely.  Window sizes from
+`scale` use the corrected height, so 2x is 1280x960 instead of 1280x700.  With
+whole-number scaling the width is a whole multiple and the height follows the
+aspect.  Where 2x does not fit, as on a 1366x768 or 1600x900 screen, `auto` uses
+the largest 4:3 size for the window and in fullscreen instead of dropping to 1x.  A window too small for 1x shows the frame shrunk to fit.
+
+**Limits.**  Scanlines and mask need at least two screen pixels per game pixel
+and are off below that, where they would only cause moire.  There is no screen
+curvature: it would need a per-pixel warp on the CPU and the inverse warp for the
+mouse (#46).  The Wii U build keeps its own aspect-correct rectangle and is not
+filtered.
+
+**Cost.**  Filters run on the CPU, on the same thread as the game.  Only output
+rows that show a changed game row are redone, and after each filtered frame the
+game gets at least as much time as the frame took.  Measured with gcc -O2 on the
+development PC (`host_present_test --bench`), without the backend's own copy:
+
+| Canvas -> output | Sharp, every row | CRT, every row | Cursor-sized change |
+|---|---|---|---|
+| 640x350 -> 1280x700 | 0.7 ms | 2.0 ms | 0.1 ms |
+| 960x525 -> 1920x1080 | 2.9 ms | 7.7 ms | 0.2-0.4 ms |
+| 960x540 -> 3840x2160 | 4.8 ms | 16.1 ms | 0.2-0.5 ms |
+
+**Tests.**  `tools/host_tests/host_present_test.c` compares the default with a
+copy of the previous drawing and mouse code, pixel for pixel, for 4 video modes
+in 13 client sizes, windowed and fullscreen; checks every setting's rectangle,
+aspect and mouse round trip in the same sizes; and checks that the mouse hits the
+pixel drawn under it, that sharp is exact at whole-number scales, and that
+partial redraws equal full ones.  `tools/host_ui_test.py` boots the game with
+other settings and checks the drawn client area and native clicks
+([OVERLAY.md](OVERLAY.md)).
+
+### Manual visual checklist
+
+Not run by agents.  On a desktop, with the Win32 and SDL2 builds:
+
+1. Default settings: the picture looks as before, windowed, resized and
+   fullscreen.
+2. Sharp at an uneven size (drag the window): text has even strokes and no
+   shimmer while windows are dragged.
+3. CRT at 2x, 3x and fullscreen: even scanlines without moire bands; window
+   titles and grey text stay readable.
+4. 4:3 on a 16:9 screen: black bars left and right in fullscreen, and circles in
+   the title picture look round.
+5. In each case click the menu bar, a window's close box and a map tile near all
+   four corners: the click lands under the pointer.
+6. Move the mouse quickly with CRT at the largest window: the game does not slow
+   down noticeably.
