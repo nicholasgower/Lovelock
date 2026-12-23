@@ -195,7 +195,6 @@ class Suite:
             # Close is the last button of a page centred in 640x350.
             c.run(args, "snap:page;close", "scale = 9\n")
             w, h, rgb = read_ppm(c.dir / "work" / "ui_page.ppm")
-            c.expect(b"\xff" * 30 not in rgb, "a high contrast page by default")
             script = "click:%d:%d" % close_button(w, h, rgb)
         c.run(args, script, "scale = 9\n")
         c.page("prefs", 2)

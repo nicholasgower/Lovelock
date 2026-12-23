@@ -102,6 +102,12 @@ overlay use (default) nothing is drawn or logged.
                         SIMEARTH_EVENT_TOAST)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
+--ui-contrast auto|normal|high
+                        colors of Lovelock's own menus (default auto; env
+                        SIMEARTH_UI_CONTRAST; see docs/OVERLAY.md)
+--ui-text-size auto|normal|large
+                        text of Lovelock's own menus (default auto; env
+                        SIMEARTH_UI_TEXT_SIZE)
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
 --data-dir DIR          folder for saves, screenshots and logs (overrides
                         RECOMPLAUNCHER_DATA, LOVELOCK_DATA and prefs save_dir)
@@ -133,7 +139,9 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_AUDIO_LATENCY`,
    `SIMEARTH_PAUSE_WHILE_OPEN`,
    `SIMEARTH_EVENT_LOG`,
-   `SIMEARTH_EVENT_TOAST`)
+   `SIMEARTH_EVENT_TOAST`,
+   `SIMEARTH_UI_CONTRAST`,
+   `SIMEARTH_UI_TEXT_SIZE`)
 3. host prefs file
 4. built-in default
 
@@ -204,6 +212,8 @@ pause_while_open = off # stop time while a Lovelock page is open
 event_log = on         # list the game's notices (docs/EVENT_LOG.md)
 event_toast = off      # show new events for a moment
 screenshot_format = png # png | bmp (F12 files)
+ui_contrast = auto     # auto | normal | high (docs/OVERLAY.md, "Accessibility")
+ui_text_size = auto    # auto | normal | large
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
 save_dir = C:\path\to\saves       # folder for saves, screenshots and logs

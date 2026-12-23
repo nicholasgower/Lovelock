@@ -338,6 +338,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_VIRTUAL_SCRIPT` | test-only timed virtual-canvas resizes `ms:WxH;...` applied at guest poll points (headless stand-in for live window resizing) |
 | `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `Lovelock/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
+| `SIMEARTH_UI_CONTRAST` | `high` draws Lovelock's own menus in high contrast (default `auto` follows a Windows contrast theme; [docs/OVERLAY.md](docs/OVERLAY.md#accessibility)); CLI `--ui-contrast` overrides it |
+| `SIMEARTH_UI_TEXT_SIZE` | `large` makes the text of Lovelock's own menus larger (default `auto` follows a Windows text size of 150% or more); CLI `--ui-text-size` overrides it |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_MAP_INSPECTOR` | `pointer` or `pinned` shows the map cell under the pointer (default `off`; [docs/MAP_INSPECTOR.md](docs/MAP_INSPECTOR.md)); CLI `--map-inspector` overrides it |
 | `SIMEARTH_EVENT_LOG` | `0` stops listing the game's notices in the event log (default `1`; [docs/EVENT_LOG.md](docs/EVENT_LOG.md)); CLI `--no-event-log` |

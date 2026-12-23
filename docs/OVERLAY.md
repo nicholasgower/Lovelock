@@ -116,8 +116,7 @@ shortcut only if players need it often; its action id goes on the same line.
   the settings key act once per press.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
   list when the window is too small to show every row; at 640x350 every tab
-  except Audio fits.  At 320x200 a tab with more than 7 rows scrolls (today
-  Display, Audio, Input and Advanced).
+  except Audio fits.  At 320x200 a tab with more than 6 rows scrolls.
 - **Mouse (list):** left-click a row to select it; clicking the left third of
   an editable numeric/enum/bool row decreases/toggles, the middle activates/
   toggles/cycles, the right third increases/toggles; clicking a text row opens
@@ -227,6 +226,8 @@ value came from:
 | Enhancements | `event_log` | `--event-log` / `--no-event-log` | CLI > env `SIMEARTH_EVENT_LOG` > prefs > default (`on`) | **Hot-swappable** | Starts or stops recording; what is listed stays ([EVENT_LOG.md](EVENT_LOG.md)). |
 | Enhancements | `event_toast` | `--event-toast` / `--no-event-toast` | CLI > env `SIMEARTH_EVENT_TOAST` > prefs > default (`off`) | **Hot-swappable** | The next new entry is shown for a moment. |
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
+| Display | `ui_contrast` | `--ui-contrast auto\|normal\|high` | CLI > env `SIMEARTH_UI_CONTRAST` > prefs > default (`auto`) | **Hot-swappable** | Every page is drawn in the other colors at once ([Accessibility](#accessibility)). |
+| Display | `ui_text_size` | `--ui-text-size auto\|normal\|large` | CLI > env `SIMEARTH_UI_TEXT_SIZE` > prefs > default (`auto`) | **Hot-swappable** | Every page is laid out again at once ([Accessibility](#accessibility)). |
 | Advanced | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > [first-run setup](QOL.md#first-run-setup) | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
 | Advanced | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
 | Input | `mouse_wheel` | `--mouse-wheel` / `--no-mouse-wheel` | CLI > env `SIMEARTH_MOUSE_WHEEL` > prefs > default (`on`) | **Hot-swappable** | `guest_wheel_set_enabled()`; the next wheel notch follows it.  Does not affect scrolling in the overlay. |
@@ -402,6 +403,53 @@ and never less than 1: 1x at 640x350, 2x at 1280x700, 3x at 1920x1050 and
 The Wii U path shares the SDL2 presentation code but has not been built or run
 for this change.
 
+## Accessibility
+
+Two settings on the Display tab change the look of every page Lovelock draws, also
+the error page and first-run setup (#59).  The game's own picture, its saves,
+screenshots and the dashboard and map exports stay as they are.
+
+- **Menu contrast** (`ui_contrast`): `high` draws on black, with white borders and
+  yellow focus marks that are also thicker, so they do not depend on color.
+- **Menu text size** (`ui_text_size`): `large` uses the largest scale that leaves
+  320x175 pixels, at least twice the normal one in a window of 640x350 or more.  The
+  letters become twice as wide, but only about 1.4 times as high in most places,
+  because the pages change to their compact layout with a lower font.
+- **Auto**, the default of both, follows Windows: a contrast theme, or a text size
+  of 150% or more under Settings > Accessibility.  Lovelock looks again when its
+  window gets the focus.  On Linux, macOS and Wii U, auto is the normal look.
+
+Everything works without a mouse.  Tab and Shift+Tab go through a page's list and
+buttons, except in the settings, where they change the tab and the arrow keys reach
+every row.  Nothing has to be confirmed within a time.  The 0.4 seconds in which a
+new question ignores clicks do not apply to keys.
+
+Lowest contrast ratios, checked by `tools/host_tests/widgets_test.c`:
+
+| Theme | Text on its background | Borders and focus marks | WCAG 2.2 |
+|-------|------------------------|-------------------------|----------|
+| normal | 4.6:1 | 4.1:1 | AA (4.5:1 and 3:1) |
+| high | 7.1:1 | 9.3:1 | AAA for text (7:1) |
+
+`layout_check()` draws a page in each look at 640x350 and in the normal one at
+320x200.  It fails for text that is cut off, clipped, outside its panel, on top of
+other text or too low in contrast against the pixels behind it, and for a page that
+does not show its focus.  Text the page also shows in full elsewhere, such as a
+shortened list entry, can be excused by the test.  Set `LOVELOCK_LAYOUT_DUMP` to a
+folder to get the pictures.  A test can replace the system's answer with
+`SIMEARTH_SYSTEM_LOOK=contrast,large`.
+
+Not covered: screen readers cannot read the pages, there is no reduced motion setting
+(the pages do not animate), and the game's own windows keep their fonts and colors.
+
+**Manual check on a real desktop**, for the Win32 and SDL2 builds:
+
+1. Set both settings to `high` and `large`; open each page of the F9 menu and read it.
+2. Unplug the mouse and use every button of every page.
+3. With both on `auto`, turn a Windows contrast theme on and off while Lovelock
+   runs, and set the text size to 150%; the pages follow when you switch back.
+4. Repeat 1 in fullscreen and on a monitor at 200%.
+
 ## Reference page
 
 Ctrl+F2 opens a searchable reference to Lovelock and SimEarth, and closes it
@@ -503,8 +551,16 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
 - A drag always ends with a button-up.  If the window loses the focus or the mouse
   capture first, the backend sends one with `host_pages_release_buttons()`.
 - **Colors** come from the `HwTheme` table by role (`hw_color(c, HW_COL_...)`),
-  never as literals.  A test holds the default theme's text to a 4.5:1 contrast
-  ratio.
+  never as literals, so that a page also has a high contrast look.
+- **Sizes.**  Everything must fit a view of 320x175 (`HW_VIEW_MIN_W/H`), which large
+  text uses.  Give a small view `HW_FONT_8`, wrap hints and messages with
+  `hw_text_lines()`, and use `hw_button_row()` for buttons.
+- **Focus.**  Tab must reach every button, and the focused widget must show it.  The
+  widgets do that when they get `HW_FOCUSED` or `HW_SELECTED`; mark anything else
+  with `hw_focus_ring()`.  `hw_focus_key()` moves between one list and its buttons.
+- **Layout check.**  Call `layout_check()` from `tools/host_tests/layout_audit.h` in
+  the page's test, in each state the page can have.  `host_ui_test.py` fails for a
+  page without one.  See [Accessibility](#accessibility).
 - **Text** is UTF-8.  Wrap every user-visible string in
   `host_text("page.key", "English")`.  Characters CP437 has are drawn from the
   BIOS fonts; accented Latin-1 letters it lacks fall back to the base letter;
@@ -624,23 +680,24 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_tests/error_page_test.c` | 6045 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
+| `tools/host_tests/error_page_test.c` | 26,380 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
 | `tools/host_ui_test.c` | 390 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 3369 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1967 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
-| `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
+| `tools/host_tests/host_settings_test.c` | 3,569 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 2,043 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/widgets_test.c` | 897 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, the themes and their contrast |
+| `tools/host_tests/host_theme_test.c` | 40 | which look the settings and the system choose |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 5284 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
-| `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
-| `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
-| `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
+| `tools/host_tests/settings_render_test.c` | 102,751 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/dashboard_test.c` | 111,518 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
+| `tools/host_tests/events_test.c` | 80,844 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
+| `tools/host_tests/mapview_test.c` | 1,504,065 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 813 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
-| `tools/host_tests/page_hub_test.c` | 251 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |
-| `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
+| `tools/host_tests/page_hub_test.c` | 28,871 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |
+| `tools/host_tests/page_shortcuts_test.c` | 8,194 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/device_volumes_test.c` | 265 | the volume of each output device as one prefs line: names with special characters, SDL's numbers, damage, a full line |
-| `tools/host_tests/page_audio_test.c` | 115 | the Output device page by keyboard and mouse at 3 client sizes; missing, returning and many devices; the selection after a refresh; a locked setting |
+| `tools/host_tests/page_audio_test.c` | 11,676 | the Output device page by keyboard and mouse at 3 client sizes; missing, returning and many devices; the selection after a refresh; a locked setting |
 | `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
 | `tools/host_tests/save_sync_test.c` | 143 | names of conflict copies and names that are not, unfinished saves, files held open (Windows), reasons for the player |
