@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 222 (153 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog functions | 228 (159 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
 | Catalog data entries | 123 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 46 | `tools/playtest.py` |
+| Playtest scenarios | 47 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -155,7 +155,7 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  57,507 game-free C checks + 58 headless boot cases (99 on SDL2) for the tabbed F9 settings
+  58,384 game-free C checks + 58 headless boot cases (99 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 462 recorded option cases.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen

@@ -30,6 +30,7 @@
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
+#include "recomp/host/save_ui.h"
 #include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
@@ -2082,6 +2083,18 @@ static void ui_action_turbo_end(void *user)
     guest_speed_turbo(0, host_ms());
 }
 
+static const int g_ui_slot[SAVE_UI_SLOTS] = { 1, 2, 3 };
+
+static void ui_action_quick_save(void *user)
+{
+    save_ui_quick_save(*(const int *)user);
+}
+
+static void ui_action_quick_load(void *user)
+{
+    save_ui_quick_load(*(const int *)user);
+}
+
 static const HostActionDef g_ui_actions[] = {
     { HOST_ACTION_OVERLAY, "Open or close settings", "F9",
       ui_action_overlay, NULL, NULL, 1 },
@@ -2102,6 +2115,18 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_speed, NULL, (void *)&g_ui_speed_dir[0], 0 },
     { "turbo", "Turbo while held", "F10",
       ui_action_turbo, ui_action_turbo_end, NULL, 0 },
+    { "quick_save_1", "Quick-save to slot 1", "Ctrl+1",
+      ui_action_quick_save, NULL, (void *)&g_ui_slot[0], 0 },
+    { "quick_save_2", "Quick-save to slot 2", "Ctrl+2",
+      ui_action_quick_save, NULL, (void *)&g_ui_slot[1], 0 },
+    { "quick_save_3", "Quick-save to slot 3", "Ctrl+3",
+      ui_action_quick_save, NULL, (void *)&g_ui_slot[2], 0 },
+    { "quick_load_1", "Quick-load slot 1", "Ctrl+Shift+1",
+      ui_action_quick_load, NULL, (void *)&g_ui_slot[0], 0 },
+    { "quick_load_2", "Quick-load slot 2", "Ctrl+Shift+2",
+      ui_action_quick_load, NULL, (void *)&g_ui_slot[1], 0 },
+    { "quick_load_3", "Quick-load slot 3", "Ctrl+Shift+3",
+      ui_action_quick_load, NULL, (void *)&g_ui_slot[2], 0 },
 };
 
 /* Tell the player what a speed shortcut did. */
@@ -2158,6 +2183,7 @@ static void ui_speed_poll(CPU *cpu)
     /* The speed that follows may take a while to apply, or need a planet. */
     if (!guest_speed_turbo_on()) host_osd_drop_lasting();
     if (guest_command_busy()) guest_command_expire(host_ms());
+    save_ui_poll(host_ms());
     if (host_osd_text()[0]) host_osd_poll(host_ms());
 }
 
@@ -2220,6 +2246,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
         fprintf(stderr, "[HOST] reference: no topic describes shortcut '%s'\n",
                 missing);
     host_osd_init(host_ui_pages(&g_host_ui));
+    save_ui_init(host_ui_pages(&g_host_ui));
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
