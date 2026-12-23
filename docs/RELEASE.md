@@ -472,6 +472,9 @@ documented in [BUILDER.md](BUILDER.md).
   The job `linux-package` builds the Linux tarball and AppImage like a release,
   with a stand-in for the lifted code, and requires a real X11 window with the
   right picture and a tone in a real PulseAudio stream, also on Ubuntu 18.04.
+  It also upgrades an outdated build with the Build and Play buttons, checks the
+  contents with `tools/check_packages.py`, and keeps the archives as the artifact
+  `linux-packages`.
 - **Self-hosted `release-verify-selfhosted.yml`** (manual `workflow_dispatch`
   on `[self-hosted, windows]`): runs `scripts\verify_release.ps1` with a game
   directory on the runner supplied through the `game_dir` input or the runner's

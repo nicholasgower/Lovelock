@@ -535,6 +535,7 @@ Lovelock/
     real_mouse_smoke.py    interactive-window real-mouse regression test
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite
     mode_window_smoke.py   interactive display-mode window size/resize/input test
+    check_packages.py      no game files or lifted code in finished packages
     linux_package_test.py  Linux release: real X11 window and PulseAudio sound, game-free
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
                            host CLI/prefs/keymap/enhancement, Save/Load/resize,
