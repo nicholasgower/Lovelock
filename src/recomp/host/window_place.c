@@ -347,7 +347,9 @@ int window_place_points(void)
 #ifdef _WIN32
     return 0;
 #else
-    return 1;       /* also right on X11, where the scaling is always 96 */
+    /* Also right on X11, where the scaling is always 96.  A simulated scaling (tests)
+     * cannot change how many px SDL draws, so there it works as on Windows. */
+    return !g_forced_dpi && !g_sim_n;
 #endif
 }
 
