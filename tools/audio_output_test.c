@@ -286,6 +286,11 @@ static void test_choose(void)
     /* A name typed by hand; never part of one. */
     audio_output_set_device("Speakers");
     CHECK(playing() == DEV_C);
+    /* As the page shows the second of two equal ones. */
+    audio_output_set_device("Headphones (#2)");
+    CHECK(playing() == DEV_B && !status().fallback);
+    audio_output_set_device("Headphones (#3)");
+    CHECK(playing() == DEV_DEFAULT && status().fallback);
     audio_output_set_device("Speak");
     CHECK(playing() == DEV_DEFAULT && status().fallback);
     audio_output_set_device("");

@@ -2366,12 +2366,35 @@ static void out_close(void)
     g_out.changes++;
 }
 
+/* As audio_output_devices(). */
+static int out_list(AudioDevice *out, int max)
+{
+    int n = be_list(out, max);
+    /* Equal names get a number.  The id is not changed. */
+    for (int i = 1; i < n; i++) {
+        int same = 1;
+        for (int k = 0; k < i; k++) {
+            size_t len = strlen(out[i].name);
+            same += !strncmp(out[k].name, out[i].name, len) &&
+                    (!out[k].name[len] || !strncmp(out[k].name + len, " (#", 3));
+        }
+        if (same > 1) {
+            char tail[16];
+            int t = snprintf(tail, sizeof tail, " (#%d)", same);
+            size_t len = strlen(out[i].name);
+            if (len + (size_t)t < sizeof out[i].name)
+                memcpy(out[i].name + len, tail, (size_t)t + 1);
+        }
+    }
+    return n;
+}
+
 /* 1 = the chosen device is there, 0 = not, -1 = the driver cannot tell.
  * *gone: the one that plays is not there. */
 static int out_present(int *gone)
 {
     static AudioDevice list[AUDIO_DEVICES_MAX];
-    int n = be_list(list, AUDIO_DEVICES_MAX);
+    int n = out_list(list, AUDIO_DEVICES_MAX);
     g_out.scanned = be_ms();
     int i = n < 0 ? -1 : audio_output_find(list, n, g_out.device);
     *gone = n >= 0 && out_on_chosen() && out_find(list, n, g_out.play) < 0;
@@ -2518,23 +2541,7 @@ int audio_output_devices(AudioDevice *out, int max)
         if (n > 0) memcpy(out, last, (size_t)n * sizeof *out);
         return n;
     }
-    int n = be_list(out, max);
-    /* Equal names get a number.  The id is not changed. */
-    for (int i = 1; i < n; i++) {
-        int same = 1;
-        for (int k = 0; k < i; k++) {
-            size_t len = strlen(out[i].name);
-            same += !strncmp(out[k].name, out[i].name, len) &&
-                    (!out[k].name[len] || !strncmp(out[k].name + len, " (#", 3));
-        }
-        if (same > 1) {
-            char tail[16];
-            int t = snprintf(tail, sizeof tail, " (#%d)", same);
-            size_t len = strlen(out[i].name);
-            if (len + (size_t)t < sizeof out[i].name)
-                memcpy(out[i].name + len, tail, (size_t)t + 1);
-        }
-    }
+    int n = out_list(out, max);
     last_n = n < AUDIO_DEVICES_MAX ? n : AUDIO_DEVICES_MAX;
     if (last_n > 0) memcpy(last, out, (size_t)last_n * sizeof *out);
     return n;

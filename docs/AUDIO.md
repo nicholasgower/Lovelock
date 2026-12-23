@@ -843,7 +843,8 @@ gets what was done up to its place in it.
   so two equal devices stay apart.  A reinstalled driver can change the id; choose the
   device again then.  SDL has names only, and may call a device
   that was plugged in again `X (2)`: if no name is equal, the only device that is equal
-  without the number is used.  A name typed by hand must be complete.
+  without the number is used.  A name typed by hand must be complete;
+  `Name (#2)` is the second of two equal ones, as the page shows it.
   Windows cuts names after 31 characters.
 - **Missing device:** the choice is kept, a warning is logged, and the system default
   plays.  While a device is chosen, Lovelock looks every 2 s whether it is there.
