@@ -644,6 +644,7 @@ static int g_ui_virtual_w = 640, g_ui_virtual_h = 350;
 
 #ifdef SIMEARTH_USE_SDL2
 static SDL_Window *g_sdl_win;
+static Uint32 g_sdl_win_ms;         /* SDL_GetTicks() when it opened */
 static SDL_Renderer *g_sdl_ren;
 static SDL_Texture *g_sdl_tex;
 static SDL_Cursor *g_sdl_blank_cursor;
@@ -1931,7 +1932,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  *                     ms:move:x:y;ms:wheel:x:y:notches;ms:snap:name;
  *                     ms:shot:save|copy|reveal;ms:clip:text;
  *                     ms:press|down|up:CTRL+V;
- *                     ms:window:focus|blur|minimize|restore;..."
+ *                     ms:window:focus|blur|minimize|restore;
+ *                     0:window:start-unfocused;..."
  * only read when explicitly set; default runs are untouched.  Events drive
  * the same HostUi state machine as real window input and work without a
  * window (SIMEARTH_HEADLESS=1).
@@ -1944,7 +1946,9 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  * press/down/up go through the backend's own key handler (ui_wndproc or the
  * SDL event loop), so they also reach the guest when no page is open.  clip
  * fills the in-memory clipboard that replaces the real one in these runs.
- * window goes through the backend's window event handler; no window changes. */
+ * window goes through the backend's window event handler; no window changes.
+ * start-unfocused makes the SDL2 start check find no focus, because SDL's dummy
+ * driver always gives it. */
 #define UI_SCRIPT_MAX_EV 256
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
@@ -1964,6 +1968,7 @@ static struct UiScriptEv g_ui_script[UI_SCRIPT_MAX_EV];
 static int g_ui_script_n;
 static int g_ui_script_i;
 static int g_ui_script_parsed;
+static int g_ui_script_unfocused;   /* window:start-unfocused */
 static void ui_client_snapshot(const char *name);
 static void ui_script_native_key(const char *name, int down);
 static void ui_script_window(enum UiWindowEvent event);
@@ -2122,6 +2127,8 @@ static void ui_script_parse(void)
             }
         } else if (segn > 7 && strncmp(seg, "window:", 7) == 0) {
             static const char *const evs[] = { "focus", "blur", "minimize", "restore" };
+            if (segn == 22 && strncmp(seg + 7, "start-unfocused", 15) == 0)
+                g_ui_script_unfocused = 1;
             for (int a = 0; a < 4; a++) {
                 if (strlen(evs[a]) != segn - 7 ||
                     strncmp(evs[a], seg + 7, segn - 7) != 0) continue;
@@ -3200,6 +3207,7 @@ void platform_ui_init(void)
         SDL_Quit();
         return;
     }
+    g_sdl_win_ms = SDL_GetTicks();
     sdl_set_window_icon();
     g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
@@ -3582,6 +3590,24 @@ static int sdl_minimized(void)
     return g_sdl_win && (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MINIMIZED) != 0;
 }
 
+/* A window that opens without focus gets no event for it, so look once.  X11,
+ * Wayland and macOS give focus some time after the window opens. */
+#ifdef _WIN32
+#define SDL_START_FOCUS_MS 0
+#else
+#define SDL_START_FOCUS_MS 500
+#endif
+static void sdl_check_start_focus(void)
+{
+#ifndef __WIIU__    /* always in front; SDL may not report focus there */
+    static int done;
+    if (done || SDL_GetTicks() - g_sdl_win_ms < SDL_START_FOCUS_MS) return;
+    done = 1;
+    ui_focus_changed(!g_ui_script_unfocused &&
+                     (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_INPUT_FOCUS) != 0);
+#endif
+}
+
 static void ui_script_window(enum UiWindowEvent event)
 {
     static const Uint8 sdl[] = {
@@ -3717,6 +3743,7 @@ void platform_ui_poll(CPU *cpu)
             default: break;
         }
     }
+    sdl_check_start_focus();
 #ifdef __WIIU__
     wiiu_pointer_sync();
 #endif
@@ -4587,6 +4614,8 @@ void platform_ui_init(void)
         int ccw = 0, cch = 0;
         if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
         ui_apply_virtual_for_client(ccw, cch, 0);
+        /* No message arrives when the window opens behind another one. */
+        ui_focus_changed(GetForegroundWindow() == g_ui_hwnd);
     }
 }
 

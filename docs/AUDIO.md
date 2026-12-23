@@ -317,6 +317,9 @@ The output is silent while any of these is set (`audio_mixer.h`):
   is the reason for silence, the Mute row and its description say so, and the test
   tones refuse to play with that reason.
 - Window sources are never saved, so a crash cannot leave the game muted.
+- A window that opens without focus gets no event for it, so the game checks once:
+  at once on Windows, after 500 ms with SDL2 elsewhere.  Runs without a window count
+  as focused.
 - `audio_set_master_mute()` and `audio_get_master_mute()` are the user source only.
   `audio_mute_sources()` tells whether anything mutes the output.
 - **Limits:** the game knows only what the desktop reports.  Some Wayland desktops
@@ -731,6 +734,8 @@ Linux:
    maximized, in fullscreen and with `mute-focus` on.
 8. With `mute-focus` on and F9 open on the Audio tab, click another window: the
    Mute row says the game is silent because it is not active.
+9. With `mute-focus` on, start the game from a terminal with a delay and click
+   another window first: if the game opens behind it, it is silent until clicked.
 
 ## 8. PC speaker tone
 

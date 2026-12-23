@@ -121,6 +121,8 @@
   mute change made while the window was not active was lost when you came back, and
   unmuting then made sound at once.  Your choice is now kept, and the game stays
   silent until its window is active again.
+- **Sound from a game that starts behind another window (#69):** with `mute-focus`
+  on, it is now silent until you switch to it.
 
 ## 0.6.0 — 2026-12-22
 

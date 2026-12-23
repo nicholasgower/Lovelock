@@ -1038,6 +1038,31 @@ class BootSuite:
                          ui_script=self.client_script(k, 640, 350))
             self.check_client(f"sdl_dummy_{k}x", r, size, k, (min(k, 2), 0, 0))
 
+        # A game that starts behind another window is silent until it gets focus.
+        # SDL may also report focus changes of its own while the window opens, so
+        # only the last lines count.
+        for name, later, want in (
+                ("sdl_starts_unfocused", "", ["focus=lost muted=1 saved=0"]),
+                ("sdl_starts_unfocused_then_focus", ";2500:window:focus",
+                 ["focus=lost muted=1 saved=0", "focus=gained muted=0"])):
+            r = self.run(name, g + ["--enhance", "mute-focus"], prefs_body=body,
+                         env_extra=env, seconds=4,
+                         ui_script="0:window:start-unfocused" + later)
+            lines = re.findall(r"\[ENH\] mute-focus ([^\r\n]*)", r["text"])
+            self.check(name, [] if lines[-len(want):] == want and r["rc"] == 3
+                       else [f"exit {r['rc']}, {lines}"])
+        # The start check must agree with SDL when the window does have focus.
+        r = self.run("sdl_starts_focused", g + ["--enhance", "mute-focus"],
+                     prefs_body=body, env_extra=env, seconds=2)
+        lines = re.findall(r"\[ENH\] mute-focus focus=(\w+)", r["text"])
+        self.check("sdl_starts_focused",
+                   [] if lines[-1:] in ([], ["gained"]) and r["rc"] == 3
+                   else [f"exit {r['rc']}, {lines}"])
+        r = self.run("headless_starts_focused", g + ["--enhance", "mute-focus"],
+                     prefs_body=body, seconds=2)
+        self.check("headless_starts_focused",
+                   ["focus was reported"] if "[ENH] mute-focus" in r["text"] else [])
+
 
 # Rows of the Audio tab: its settings, two tones and the five common actions.
 AUDIO_ROWS = 7 + (ROOT / "src/recomp/host/host_settings.c").read_text(
