@@ -1,8 +1,9 @@
 # Gamepads
 
 A gamepad works as soon as it is connected, next to the mouse and keyboard.  This
-needs an SDL2 build: the Linux release, or a build from source with SDL2.  The Win32
-GDI build has no gamepad support and ignores the settings below.
+needs SDL2, which the Windows and Linux releases and default builds use.  A Windows
+build made with the Win32 GDI window instead (`scripts\build.ps1 -Gdi`) has no gamepad
+support and ignores the settings below.
 
 ## Default layout
 

@@ -243,7 +243,7 @@ class Suite:
             c.run(args, BACK + "key:ENTER",
                   "# mine\nscale = 3\nfullscreen = on\ndisplay_filter = crt\n"
                   "display_aspect = 4:3\ndisplay_scaling = fit\n"
-                  "crt_curvature = 100\nbrightness = -50\n"
+                  "palette = high-contrast\ncrt_curvature = 100\nbrightness = -50\n"
                   "window_state = at=1,2\nvolume = 40\n"
                   "screenshot_format = bmp\n", SIMEARTH_DISPLAY_FAULT="1",
                   SIMEARTH_SCREENSHOT_FORMAT="png")

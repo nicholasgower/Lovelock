@@ -1,6 +1,7 @@
 /*
  * settings_render_test.c - the F9 settings page at every presentation size.
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
@@ -9,6 +10,7 @@
  */
 #include "host_test.h"
 #include "layout_audit.h"
+#include "recomp/host/host_palette.h"
 #include "recomp/host_ui.h"
 #include "settings_stubs.h"
 
@@ -118,6 +120,11 @@ static void test_hits(int i)
         /* Keyboard navigation brings any row into view. */
         CHECK(settings_goto(&g_ui, row));
         if (!i) layout_check(&g_ui.pages, "settings row");
+        /* Its color boxes stay clear of every name. */
+        for (int k = 0; !i && row == HOST_UI_SET_PALETTE && k < HOST_PALETTE_COUNT; k++) {
+            layout_check(&g_ui.pages, "color set");
+            host_ui_key_event(&g_ui, HOST_UI_KEY_RIGHT);
+        }
         int seen = host_ui_row_rect(&g_ui, row, &r);
         CHECKF(seen && inside(r, i), "%dx%d row %d visible", g_size[i].w,
                g_size[i].h, row);

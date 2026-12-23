@@ -23,6 +23,7 @@ typedef struct LaText {
     char text[80];
     int cut;
     double contrast;
+    uint32_t color;
 } LaText;
 
 typedef struct LaState {
@@ -76,6 +77,7 @@ static void la_event(void *user, const HwCtx *c, HwAuditKind kind, HwRect r,
         t->r = r;
         t->clip = c->clip;
         t->cut = cut;
+        t->color = argb;
         t->contrast = 21;
         uint32_t color[16];
         int count[16], colors = 0;
@@ -105,6 +107,24 @@ static int la_scrolls(const LaText *t)
         if (la.scroll[i].y <= t->clip.y + 1 &&
             la.scroll[i].y + la.scroll[i].h >= t->clip.y + t->clip.h - 1) return 1;
     return 0;
+}
+
+/* Letters that something drawn later has covered. */
+static int la_covered(const HwSurface *s, int scale, const LaText *t)
+{
+    int n = 0, x = t->r.x;
+    HwRect v = hw_rect_intersect(t->r, t->clip);
+    if (v.w != t->r.w || v.h != t->r.h) return 0;
+    for (const char *p = t->text; *p && x + HW_FONT_W <= v.x + v.w; x += HW_FONT_W) {
+        if (hw_utf8_next(&p) == ' ') continue;
+        int seen = 0;
+        for (int y = v.y; y < v.y + v.h && !seen; y++)
+            for (int i = 0; i < HW_FONT_W && !seen; i++)
+                seen = s->px[(size_t)(y * scale) * (size_t)s->w +
+                             (size_t)((x + i) * scale)] == t->color;
+        n += !seen;
+    }
+    return n;
 }
 
 static void la_verify(const char *what, const char *look, int w, int h, double least)
@@ -159,6 +179,11 @@ static void layout_check(HostPages *p, const char *what)
         p->audit = &audit;
         CHECK(host_pages_render(p, &s) == 1);
         p->audit = NULL;
+        for (int k = 0; k < la.texts; k++) {
+            int n = la_covered(&s, host_pages_view(p).scale, &la.text[k]);
+            CHECKF(!n, "%s, %s %dx%d: %d letters covered in \"%s\"", what, c[i].look,
+                   c[i].w, c[i].h, n, la.text[k].text);
+        }
         la_verify(what, c[i].look, c[i].w, c[i].h, c[i].high ? 7.0 : 4.5);
         CHECKF(!modal || la.focus > 0, "%s, %s %dx%d: no focus shown", what,
                c[i].look, c[i].w, c[i].h);

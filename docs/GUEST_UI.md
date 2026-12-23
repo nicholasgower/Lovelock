@@ -296,6 +296,22 @@ target word.  Modal dialogs run their own event loops.
 | `fn_1E40D(event_ptr)` | Copy the waiting event out.  Returns 0 if there is none |
 | `fn_16CC7(target, extra, mask, x, y)` | Post an event |
 
+### Double-clicks
+
+`fn_1E2E9` marks a press as a double-click when the press before it had the same
+target and button and lies fewer than 6 ticks (0.33 s) back.  The limit is the byte
+`5169:A402`; `5169:A428` holds the target of the last press.
+
+| Target | Double-click |
+|---|---|
+| `0105`, `010B` to `0110`, `0115`, and `1F02`, `1F08` to `1F0D` in the popup | Map icon: opens the window that belongs to it, such as Gaia or a graph |
+| `0903` | Globe: opens Edit |
+| `1716`, `1816` | File list: loads the planet, or asks to overwrite it |
+
+`fn_0AE1A` and `fn_0AF46` also test for one on the map itself (`0103`), but two quick
+clicks there did nothing while paused.  The Globe empties the event queue after each
+click, so a second press must come after that, not right behind the first release.
+
 ### Running a menu command from the host
 
 Use `guest_command_submit()` in `src/recomp/host/guest_command.h`.  It posts

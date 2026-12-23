@@ -2,6 +2,7 @@
  * page_shortcuts_test.c - the overlay page that changes host shortcuts, opened
  * from the settings overlay and driven by keyboard and mouse.
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/page_shortcuts.c

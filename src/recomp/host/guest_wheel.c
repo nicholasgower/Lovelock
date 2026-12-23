@@ -46,6 +46,7 @@
 #define NO_OPEN_MENU        0xFFFFu
 #define EVENT_QUEUE_SIZE    0xA31Eu     /* DGROUP words: capacity in events */
 #define EVENT_QUEUE_READ    0xA324u     /* index of the oldest event */
+#define LAST_CLICK_TARGET   0xA428u     /* DGROUP word: target of the last press */
 #define EVENT_QUEUE_BASE    0xA32Cu     /* offset of the records */
 #define EVENT_STRIDE        0x10u
 #define EVENT_TARGET        0x0Cu
@@ -346,6 +347,16 @@ static int zoom_edit(CPU *cpu, uint16_t win_seg, int front,
     call_guest(cpu, SIMEARTH_SYM_UI_EVENT_POST_SEGMENT,
                SIMEARTH_SYM_UI_EVENT_POST_OFFSET, args, 5);
     return 1;
+}
+
+int guest_double_click_target(CPU *cpu)
+{
+    uint16_t t = cpu && cpu->mem ? dg16(cpu, LAST_CLICK_TARGET) : 0;
+    /* Icons below the Map, and the same ones in its popup */
+    return t == 0x0105 || (t >= 0x010B && t <= 0x0110) || t == 0x0115 ||
+           t == 0x1F02 || (t >= 0x1F08 && t <= 0x1F0D) ||
+           t == 0x0903 ||                       /* Globe */
+           t == 0x1716 || t == 0x1816;          /* file lists of Load and Save */
 }
 
 int guest_wheel(CPU *cpu, int x, int y, int delta)

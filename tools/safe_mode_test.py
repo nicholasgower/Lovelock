@@ -389,6 +389,8 @@ class Suite:
         (d / "my host.ini").write_bytes(b"scale = 3\n")
         exe = d / f"my {self.exe.name}"
         shutil.copy2(self.exe, exe)
+        # A development build needs the SDL2.dll next to the original.
+        os.environ["PATH"] = str(self.exe.resolve().parent) + os.pathsep + os.environ["PATH"]
         plain, self.exe = self.exe, exe
         try:
             r = self.start(d, ["--data-dir", str(data) + os.sep, "--volume", "30"],

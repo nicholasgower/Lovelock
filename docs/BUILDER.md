@@ -113,10 +113,14 @@ back focused-ready for the next Play.
 | `src/setup/builder_gui_win32.c` | Win32 GDI window/present/input, `SHBrowseForFolderW`, threads, mutex, clock |
 | `src/setup/builder_gui_sdl.c` | SDL2 window/renderer/input, zenity/kdialog folder pickers, pthreads, mutex, clock |
 
+The game that either program builds always uses the bundled `payload/sdl` static SDL2
+([RELEASE.md](RELEASE.md#windows-game-and-sdl2)); the setup window on Windows is still
+Win32 GDI.
+
 The Windows bootstrap link adds `-Wl,--subsystem,windows` plus
 `-luser32 -lgdi32 -lshell32 -lole32` and the prebuilt icon object
-([RELEASE.md](RELEASE.md#application-icon)); the Linux bootstrap links the already
-bundled `payload/sdl` static SDL2 (`-DLOVELOCK_GUI_SDL`), which loads the X11
+([RELEASE.md](RELEASE.md#application-icon)); the Linux bootstrap links the
+same `payload/sdl` (`-DLOVELOCK_GUI_SDL`), which loads the X11
 libraries at run time ([RELEASE.md](RELEASE.md#linux-programs-glibc-and-sdl2)).  If
 no window can be opened, the program says why and exits with status 1.  Release staging
 also copies nested `src/recomp/platform/` headers into the setup payload;

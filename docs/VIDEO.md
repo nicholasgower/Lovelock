@@ -439,7 +439,7 @@ builds (~26 s each at `--time-scale 4`) with initial client 1280x700.
   Mono/Hercules glyph shapes, Tandy/mode-13h glyphs/tiles and the mode-13h
   palette are not authentic.
 
-## 6. Presentation: placement, filters and the mouse (issues #42, #46)
+## 6. Presentation: placement, filters and the mouse (issues #42, #46, #61)
 
 `src/recomp/host/host_present.c/.h` decides where the finished game frame goes
 in the window and how it is scaled.  It works on the RGB frame from
@@ -463,8 +463,8 @@ pixel, as fullscreen always did.  `host_present_unmap()` is the inverse: the win
 pixels that show a rectangle of game pixels; the map inspector uses it.  The F9 overlay is composited afterwards at
 window resolution and is not filtered.
 
-**Order.**  (1) `video_render_rgb()`; (2) `host_present_colors()`: brightness and
-gamma, in place on that frame, for every filter; (3) `host_present_filter()`:
+**Order.**  (1) `video_render_rgb()`; (2) `host_present_colors()`: [color
+set](#color-sets), then brightness and gamma, in place on that frame, for every filter; (3) `host_present_filter()`:
 scanline compensation, horizontal scaling and mask per source row, then vertical
 scaling and scanlines; (4) the backend draws the result unscaled; (5) the overlay.  For
 nearest, step 3 does nothing and the backend scales the frame itself exactly as
@@ -515,6 +515,62 @@ is black.  `host_present_map()` uses the same functions as the drawing, and
 rectangle.  Scanlines and mask stay straight; bent ones would beat against the pixels
 of the real screen.  It is all in integers, so every platform draws the same picture.
 
+### Color sets
+
+`palette` replaces the 16 EGA colors of the finished frame with those of a set in
+`src/recomp/host/host_palette.c`.  A color that is not one of the 16 stays as it is.
+Off, the frame is not touched.  The guest palette never changes, so saves, BMP/PCX
+and F12 screenshots keep the game's colors.  The legend of the map inspector goes
+through the same step, so it matches the screen.
+
+| Color | Original | Protanopia | Deuteranopia | Tritanopia | High contrast |
+|---|---|---|---|---|---|
+| Black | `000000` | `000000` | `000000` | `000000` | `000000` |
+| Blue | `0000AA` | `250086` | `0800AC` | `0000AA` | `0000A7` |
+| Green | `00AA00` | `1C9800` | `00AA00` | `0D7F00` | `038A02` |
+| Cyan | `00AAAA` | `0797A5` | `16A2A3` | `019FA0` | `2FBFC0` |
+| Red | `AA0000` | `A90000` | `B71206` | `AA0000` | `650100` |
+| Magenta | `AA00AA` | `BC00A5` | `A5018D` | `842AB4` | `AA00AA` |
+| Brown | `AA5500` | `AD5805` | `692300` | `AB6014` | `7A3500` |
+| Light grey | `AAAAAA` | `B3B3B3` | `AEAEAE` | `AAAAAA` | `959595` |
+| Dark grey | `555555` | `4E4E4E` | `555555` | `525252` | `414141` |
+| Light blue | `5555FF` | `5D59FF` | `5655FF` | `9853FD` | `4A55FF` |
+| Light green | `55FF55` | `09CB23` | `01FA81` | `3DDD13` | `57FF55` |
+| Light cyan | `55FFFF` | `09E6FB` | `47FBFC` | `3AFFFF` | `56FFFE` |
+| Light red | `FF5555` | `FF5659` | `FC6782` | `FF414A` | `FF5555` |
+| Light magenta | `FF55FF` | `FF81FF` | `FF55FF` | `FE6CFF` | `FD51FC` |
+| Yellow | `FFFF55` | `FFFF55` | `FFFF2F` | `F2EB3D` | `FFFF55` |
+| White | `FFFFFF` | `FFFFFF` | `FFFFFF` | `FFFFFF` | `FFFFFF` |
+
+**How they were chosen.**  A search moved the colors as little as possible (hue by
+less than 20 degrees, so "red" in the game's help is still red) until all 120 pairs
+were clearly apart for a person who lacks that kind of cone.  Distances are CIEDE2000
+(Sharma, Wu and Dalal 2005); about 1 is just visible side by side.  What such a person
+sees comes from two published models in full strength, and the smaller distance
+counts: Brettel, Vienot and Mollon 1997, and for protanopia and deuteranopia also
+Machado, Oliveira and Fernandes 2009.  Sources are named in
+`tools/host_tests/host_palette_test.c`, which repeats the checks:
+
+| Seen with | Closest pair, original | Closest pair, set | Set, normal vision |
+|---|---|---|---|
+| Protanopia | 3.3 (light green, yellow) | 14.3 | 14.6 |
+| Deuteranopia | 6.7 (green, light red) | 14.3 | 15.5 |
+| Tritanopia | 4.0 (green, cyan) | 14.3 | 14.8 |
+
+The high contrast set raises the WCAG 2.2 ratio of the game's 14 main text and
+background pairs to at least 4.5, for example red on light grey from 3.3.  Disabled
+text, white titles on light grey and magenta on black reach 3.  It does not help with
+color blindness.  In the other three sets no text pair falls below 88% of its old
+ratio, or of 4.5 if it was higher.
+
+These are models, not people: nobody with color blindness has tried the sets yet.
+
+**Host pages.**  The map viewer and the charts do not rely on color, whatever the set.
+Every class of a map layer has its own pattern and a legend row with its name, and
+every chart line its own dashes, marker and label.  This is needed: with tritanopia
+two chart colors are only 1.5 apart.  The tests check that no two classes of a layer
+share a pattern and no two lines share both color and dashes.
+
 **Cost.**  Filters run on the CPU, on the same thread as the game.  Only output
 rows that show a changed game row are redone, and after each filtered frame the
 game gets at least as much time as the frame took.  Measured with gcc -O2 on the
@@ -527,7 +583,7 @@ development PC (`host_present_test --bench`), without the backend's own copy:
 | 960x540 -> 3840x2160 | 4.8 ms | 16.1 ms | 0.2-0.5 ms |
 
 Of the fine controls, brightness and gamma cost 0.2 ms per frame at 640x350 and 0.6 ms at 960x540,
-at any window size, and nothing at 0.  Scanlines, mask, softness and vignette are part
+at any window size, and nothing at 0.  A color set costs 0.7 and 1.6 ms, with or without them.  Scanlines, mask, softness and vignette are part
 of the CRT times above.  Curvature handles every pixel by itself.  These were measured
 on the same PC while it was busy with other work, so plain CRT is listed again:
 
@@ -571,5 +627,8 @@ Not run by agents.  On a desktop, with the Win32 and SDL2 builds:
 8. CRT with curvature 50 and 100: straight lines bend smoothly without jagged steps,
    the corners are black, and scanlines show no bands.  Repeat step 5.
 9. Gamma and brightness at both ends: menus, grey text and maps stay readable.
-10. Set all to other values, quit and start again: the picture is the same.  F12 still
+10. Each color set: the boxes in the Colours row show it, the game changes at once, and
+    `original` brings the old colors back.  Text stays readable in menus, the help and
+    the Terrain, Edit and Globe windows, and the map inspector's legend matches.
+11. Set all to other values, quit and start again: the picture is the same.  F12 still
     saves the plain colours.

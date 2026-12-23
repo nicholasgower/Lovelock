@@ -67,6 +67,12 @@ static inline void sdl_x11_keep_software(void)
 /* 0 when ready; otherwise -1 with the reason in SDL_GetError(). */
 static inline int sdl_video_start(void)
 {
+#ifdef _WIN32
+    /* As in the Win32 GDI window: the screen may turn off, and the click that
+     * brings the window to the front also counts in the game. */
+    SDL_SetHint(SDL_HINT_VIDEO_ALLOW_SCREENSAVER, "1");
+    SDL_SetHint(SDL_HINT_MOUSE_FOCUS_CLICKTHROUGH, "1");
+#endif
     if (SDL_Init(SDL_INIT_VIDEO) != 0 &&
         (!sdl_drop_driver("SDL_VIDEODRIVER") || SDL_Init(SDL_INIT_VIDEO) != 0))
         return -1;
