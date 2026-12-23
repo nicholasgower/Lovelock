@@ -157,7 +157,7 @@ link here from other documents.
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
   67,196 game-free C checks + 65 headless boot cases (108 on SDL2) for the tabbed Ctrl+F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 489 recorded option cases.
+  `tools/settings_golden_test.py` matches 513 recorded option cases.
 - **Lovelock menu (`docs/OVERLAY.md`, #25):** F9 opens pause, save, load, settings,
   the guide pages, restart and quit; time can stop while it is open.  Covered by
   `tools/host_tests/page_hub_test.c`, two boot cases and the `lovelock_menu` playtest.
