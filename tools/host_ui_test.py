@@ -1301,6 +1301,16 @@ class BootSuite:
             lines = re.findall(r"\[ENH\] mute-focus ([^\r\n]*)", r["text"])
             self.check(name, [] if lines[-len(want):] == want and r["rc"] == 3
                        else [f"exit {r['rc']}, {lines}"])
+        # Closing the window goes through the check for unsaved progress; the
+        # system ending the program does not.
+        for name, event, want in (("sdl_close_asks", "close", 1),
+                                  ("sdl_quit_ends", "quit", 0)):
+            r = self.run(name, g, prefs_body=body, seconds=6,
+                         env_extra={**env, "SIMEARTH_ASK_BEFORE_CLOSE": "1"},
+                         ui_script=f"2500:{event}")
+            got = r["text"].count("[HOST] leaving: close")
+            self.check(name, [] if got == want and r["rc"] == 0
+                       else [f"exit {r['rc']}, {got} checks, expected {want}"])
         # The start check must agree with SDL when the window does have focus.
         r = self.run("sdl_starts_focused", g + ["--enhance", "mute-focus"],
                      prefs_body=body, env_extra=env, seconds=2)
