@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import overlay_rows  # noqa: E402
 import test_clock  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -516,7 +517,7 @@ def pair(c: Case, what: str) -> None:
     elif what == "f9_save_dir":     # with the other change still waiting for a restart
         c.run(SIMEARTH_UI_SCRIPT=ui(
             *GAME_ROW, f"str:{game2}", "key:ENTER", "key:HOME",
-            *["key:BACKTAB"] * 2, "key:HOME", "key:DOWN", *EMPTIED, f"str:{mine}",
+            *["key:BACKTAB"] * 2, "key:HOME", *SAVE_DOWNS, *EMPTIED, f"str:{mine}",
             "key:ENTER"), SIMEARTH_WATCHDOG="5")
         c.says("[UI] set game_dir=", "[UI] error id=save_dir",
                "use a folder outside the game folder")
@@ -657,8 +658,9 @@ def ui(*steps: str) -> str:
 
 # From the settings: the Save folder and Game dir rows, open for editing and emptied.
 EMPTIED = ["key:ENTER", "press:CTRL+A", "key:BACKSPACE"]
-SAVE_ROW = ["key:TAB"] * 3 + ["key:DOWN", *EMPTIED]
-GAME_ROW = ["key:TAB"] * 5 + ["key:DOWN", *EMPTIED]
+SAVE_DOWNS = ["key:DOWN"] * overlay_rows.row_in_tab("save_dir")
+SAVE_ROW = ["key:TAB"] * 3 + [*SAVE_DOWNS, *EMPTIED]
+GAME_ROW = ["key:TAB"] * 5 + [*["key:DOWN"] * overlay_rows.row_in_tab("game_dir"), *EMPTIED]
 
 
 def f9(c: Case, what: str) -> None:
