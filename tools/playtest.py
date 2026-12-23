@@ -20,7 +20,7 @@ runs); exit code 0 would mean the guest performed a clean DOS termination.
 
 Run:
   py -3.14 tools/playtest.py
-  py -3.14 tools/playtest.py --jobs 8
+  py -3.14 tools/playtest.py --all
   py -3.14 tools/playtest.py --only view_icons,menu_titles --verbose
 """
 from __future__ import annotations
@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import save_format
+import test_clock
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -832,6 +833,7 @@ class Run:
     run_dir: Path
     seconds: float
     holds: int = 0
+    game_seconds: float = 0.0   # length on the game's clock
 
     def snap(self, name: str):
         path = self.run_dir / "work" / f"snap_{name}.bmp"
@@ -862,6 +864,9 @@ def remove_tree(path: Path):
     shutil.rmtree(path, onexc=onexc)
 
 
+HANG_SECONDS = 300      # allowance for slow hosts before a run is killed
+
+
 def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
                  prepare=None, holds=()):
     run_dir = ROOT / "work" / "playtest" / name
@@ -880,6 +885,7 @@ def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
         "SIMEARTH_MOUSE_SCRIPT": mouse,
         "SIMEARTH_SNAP_SCRIPT": snaps,
     })
+    env.update(test_clock.env())
     env.pop("SIMEARTH_SCRIPT_HOLDS", None)
     if holds:
         env["SIMEARTH_SCRIPT_HOLDS"] = holds_script(holds)
@@ -890,16 +896,21 @@ def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
     log_path = run_dir / "run.log"
     t0 = time.time()
     with open(log_path, "wb") as lf:
-        rc = subprocess.call([str(exe), "--game-dir", game_dir],
-                             cwd=str(run_dir), stdout=lf,
-                             stderr=subprocess.STDOUT, env=env)
+        try:
+            rc = subprocess.call([str(exe), "--game-dir", game_dir],
+                                 cwd=str(run_dir), stdout=lf,
+                                 stderr=subprocess.STDOUT, env=env,
+                                 timeout=seconds + HANG_SECONDS)
+        except subprocess.TimeoutExpired:
+            rc = -1     # hung without polling, so its own watchdog never ran
     elapsed = time.time() - t0
     raw = log_path.read_bytes()
     text = raw.decode("utf-16-le", errors="ignore") if raw[:2] == b"\xff\xfe" else raw.decode(
         "utf-8", errors="replace")
     if "booting recompiled SimEarth" not in text:
         text = raw.decode("latin-1", errors="replace")
-    return Run(name, rc, text, run_dir, elapsed, len(holds))
+    return Run(name, rc, text, run_dir, elapsed, len(holds),
+               max(elapsed, seconds))
 
 
 BAD_LOG_PATTERNS = [
@@ -978,8 +989,8 @@ def check_window_titles(c: Checker, run: Run) -> list[str]:
     c.need(not any("\\" in t or "/" in t for t in titles),
            "title contains a path separator")
     # Sampled at 4 Hz, so it can never track the frame rate.
-    c.need(len(titles) <= run.seconds * 4 + 2,
-           f"{len(titles)} title updates in {run.seconds:.1f}s")
+    c.need(len(titles) <= run.game_seconds * 4 + 2,
+           f"{len(titles)} title updates in {run.game_seconds:.1f}s")
     return titles
 
 
@@ -1987,7 +1998,9 @@ def scenario_int09_async(args, verbose):
     # scripted key edges are deterministically caught inside lifted loops.
     run = run_scenario(name, keys_script(key_list), "0:600:340:0", snaps, 8,
                        args.exe, args.game_dir,
-                       extra={"SIMEARTH_TICK_BUDGET": "1"})
+                       extra={"SIMEARTH_TICK_BUDGET": "1",
+                              # so a loop poll is a single iteration
+                              "SIMEARTH_VCLOCK_LOOP_NS": "1000"})
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     for ms, key in key_list:
@@ -6024,9 +6037,14 @@ SCENARIOS = {
 }
 
 
-def default_jobs() -> int:
+# Too slow for everyday runs: only with --all (release checks) or --only.
+RELEASE_ONLY = {"uncapped_long_run"}
+
+
+def default_jobs(real_time: bool) -> int:
+    # Real-time runs mostly sleep; virtual-clock runs keep a core busy.
     cpu = os.cpu_count() or 1
-    return max(1, min(8, cpu // 2))
+    return max(1, min(8 if real_time else 4, cpu // 2))
 
 
 def run_one_scenario(name, args):
@@ -6047,16 +6065,26 @@ def main() -> int:
         "SIMEARTH_DIR",
         r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"))
     ap.add_argument("--only", default="", help="comma-separated scenario names")
-    ap.add_argument("--jobs", type=int, default=default_jobs(),
-                    help="parallel scenario workers (default: min(8, cpu_count//2); 1 = sequential)")
+    ap.add_argument("--all", action="store_true",
+                    help="also run the release-only scenarios: "
+                         + ", ".join(sorted(RELEASE_ONLY)))
+    ap.add_argument("--jobs", type=int,
+                    help="parallel scenario workers (default: 4, or 8 with "
+                         "--real-time, at most cpu_count//2; 1 = sequential)")
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
-    args.jobs = max(1, args.jobs)
+    test_clock.configure(args)
+    args.jobs = max(1, args.jobs or default_jobs(args.real_time))
     args.exe = Path(args.exe)
     if not args.exe.is_file():
         print(f"FAIL: executable not found: {args.exe}")
         return 2
-    selected = [s.strip() for s in args.only.split(",") if s.strip()] or list(SCENARIOS)
+    selected = [s.strip() for s in args.only.split(",") if s.strip()]
+    skipped = []
+    if not selected:
+        skipped = [] if args.all else sorted(RELEASE_ONLY)
+        selected = [s for s in SCENARIOS if s not in skipped]
     for s in selected:
         if s not in SCENARIOS:
             print(f"FAIL: unknown scenario {s}")
@@ -6087,6 +6115,8 @@ def main() -> int:
             print("   RESULT: PASS")
     elapsed = time.time() - t0
     print(f"\n{len(selected)} scenario(s) in {elapsed:.1f}s; failures={failures_total}")
+    if skipped:
+        print(f"Not run (release only, use --all): {', '.join(skipped)}")
     if blockers_total:
         print("Known blockers:")
         for b in blockers_total:

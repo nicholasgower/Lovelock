@@ -45,6 +45,8 @@ import sys
 import time
 from pathlib import Path
 
+import test_clock
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GAME = r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
@@ -136,6 +138,7 @@ def run_case(exe: Path, game: Path, letter: str, key: str, substitute: bool,
         # Ignore the per-user host.ini (it may enable substitute resources).
         "SIMEARTH_PREFS": str(d / "missing.ini"),
         "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "1000",
+        **test_clock.env(),
     })
     log = ROOT / "work" / "mode_tests" / f"log_{ord(letter):02X}.log"
     cmd = [str(exe), "--game-dir", str(d)]
@@ -261,7 +264,7 @@ def run_invalid(exe: Path, game: Path, letter: str, seconds: int):
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
         # Ignore the per-user host.ini (it may enable substitute resources).
         "SIMEARTH_PREFS": str(d / "missing.ini"),
-        "SIMEARTH_WATCHDOG": str(seconds),
+        "SIMEARTH_WATCHDOG": str(seconds), **test_clock.env(),
     })
     log = ROOT / "work" / "mode_tests" / f"log_invalid_{ord(letter):02X}.log"
     with open(log, "wb") as lf:
@@ -275,6 +278,38 @@ def run_invalid(exe: Path, game: Path, letter: str, seconds: int):
     return ok, rc
 
 
+def run_stuck(exe: Path, game: Path, seconds: int) -> list[str]:
+    """Virtual clock: a guest loop that never polls still ends by watchdog.
+
+    Mode e without its artwork spins in one loop.  A huge loop budget keeps that
+    loop from polling, so virtual time stops and only the wall-clock backstop
+    can end the run."""
+    d = ROOT / "work" / "mode_tests" / "stuck"
+    make_game_dir(d, game, "e", False)
+    env = os.environ.copy()
+    env.update({
+        "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
+        "SIMEARTH_PREFS": str(d / "missing.ini"),
+        "SIMEARTH_WATCHDOG": str(seconds), **test_clock.env(),
+        "SIMEARTH_TICK_BUDGET": "100000000",
+    })
+    log = ROOT / "work" / "mode_tests" / "log_stuck.log"
+    with open(log, "wb") as lf:
+        try:
+            rc = subprocess.call([str(exe), "--game-dir", str(d)], cwd=str(d),
+                                 stdout=lf, stderr=subprocess.STDOUT, env=env,
+                                 timeout=60)
+        except subprocess.TimeoutExpired:
+            rc = "timeout"
+    text = read_log(log)
+    fails = [] if rc == 3 else [f"exit {rc}, expected watchdog 3"]
+    if "[watchdog] stuck: no poll for" not in text:
+        fails.append("missing stuck message")
+    if not (d / "work" / "timeout.bmp").is_file():
+        fails.append("no evidence snapshot")
+    return fails
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
@@ -286,7 +321,9 @@ def main() -> int:
                          "lcegaIA/monoIA/tdygaIA (not authentic artwork/fonts)")
     ap.add_argument("--only", help="comma-separated letters to run")
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
     exe = Path(args.exe)
     game = Path(args.game_dir)
     if not exe.is_file():
@@ -320,6 +357,12 @@ def main() -> int:
                   + f" {letter} (invalid): rc={rc} expected Bad Display Mode")
             if not ok:
                 failures += 1
+    if letters is None and not args.substitute and not args.real_time:
+        fails = run_stuck(exe, game, args.seconds)
+        failures += len(fails)
+        print(("FAIL" if fails else "PASS") + " guest loop without polls")
+        for f in fails:
+            print(f"  FAIL: {f}")
     if failures:
         print(f"mode_test: {failures} failure(s)")
         return 1

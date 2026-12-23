@@ -23,6 +23,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import test_clock
+
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT / "tools") not in sys.path:
     sys.path.insert(0, str(ROOT / "tools"))
@@ -79,7 +81,8 @@ class Suite:
         ucrt = Path(r"C:\msys64\ucrt64\bin")
         if ucrt.is_dir():
             e["PATH"] = str(ucrt) + os.pathsep + e.get("PATH", "")
-        e.update(SIMEARTH_HEADLESS="1", SIMEARTH_TRACE="1", SIMEARTH_WATCHDOG="1")
+        e.update(SIMEARTH_HEADLESS="1", SIMEARTH_TRACE="1", SIMEARTH_WATCHDOG="1",
+                 **test_clock.env())
         if script:
             e["SIMEARTH_UI_SCRIPT"] = script
         e.update(env or {})
@@ -408,7 +411,9 @@ def main() -> int:
         "Lovelock.exe" if os.name == "nt" else "Lovelock")))
     ap.add_argument("--game-dir", default=DEFAULT_GAME)
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
     exe, game = Path(args.exe).resolve(), Path(args.game_dir).resolve()
     if not exe.is_file() or not (game / "SIMEARTH.EXE").is_file():
         print(f"SKIP: need {exe} and {game / 'SIMEARTH.EXE'}")
