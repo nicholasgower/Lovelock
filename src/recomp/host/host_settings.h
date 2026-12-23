@@ -37,6 +37,8 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_AUDIO_LATENCY,
     HOST_UI_SET_SAVE_BACKUPS,
     HOST_UI_SET_SAVE_DIR,
+    HOST_UI_SET_OPEN_FILES,
+    HOST_UI_SET_RECENT_FILES,
     HOST_UI_SET_SOUND,
     HOST_UI_SET_GAIN_SPEAKER,
     HOST_UI_SET_GAIN_ADLIB,
@@ -192,6 +194,8 @@ struct HostSetting {
     X(host_apply_map_inspector) \
     X(host_apply_device_volumes) \
     X(host_apply_pause_while_open) \
+    X(host_apply_open_files) \
+    X(host_apply_recent_files) \
     X(host_apply_event_log) \
     X(host_apply_event_toast) \
     X(host_apply_window_state)
