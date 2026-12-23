@@ -31,6 +31,9 @@
 #include <string.h>
 
 #define VGA_BASE 0xA0000u
+#if defined(RECOMP_MEM_HOOK) && VGA_BASE < RECOMP_PLAIN_HI
+#error "cpu.h would bypass the video memory hook"
+#endif
 
 typedef enum {
     VID_TEXT = 0,

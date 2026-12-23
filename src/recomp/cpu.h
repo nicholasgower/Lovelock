@@ -138,44 +138,97 @@ int recomp_mem_read8(CPU *cpu, uint32_t addr, uint8_t *out);   /* 1 = handled */
 #endif
 
 /* ---------- Memory access ---------- */
+#ifdef RECOMP_MEM_HOOK
+/* Addresses the hooks never claim: everything between the emulated BIOS data
+ * area and the video window.  runtime16.c and video.c check these bounds.
+ * Nearly every access lands here, so it is tested inline and the hook call is
+ * kept out of line.  Do not force the inlining: the lifted files then take
+ * minutes to compile, and players compile them on their own machines. */
+#define RECOMP_PLAIN_LO 0x500u
+#define RECOMP_PLAIN_HI 0xA0000u
+
+#if defined(_MSC_VER)
+#define RECOMP_COLD static __declspec(noinline)
+#elif defined(__GNUC__)
+#define RECOMP_COLD static __attribute__((noinline, unused))
+#else
+#define RECOMP_COLD static
+#endif
+
+static inline int recomp_plain(uint32_t addr, uint32_t bytes)
+{
+    return addr - RECOMP_PLAIN_LO <= RECOMP_PLAIN_HI - RECOMP_PLAIN_LO - bytes;
+}
+
+RECOMP_COLD uint8_t mem_read8_hooked(CPU *cpu, uint32_t addr)
+{
+    uint8_t v;
+    if (recomp_mem_read8(cpu, addr, &v)) return v;
+    return cpu->mem[addr];
+}
+
+RECOMP_COLD void mem_write8_hooked(CPU *cpu, uint32_t addr, uint8_t val)
+{
+    if (!recomp_mem_write8(cpu, addr, val)) cpu->mem[addr] = val;
+}
+
+/* The second byte wraps within the segment, as on the 8086. */
+RECOMP_COLD uint16_t mem_read16_hooked(CPU *cpu, uint16_t seg, uint16_t off)
+{
+    uint8_t lo = mem_read8_hooked(cpu, seg_off(seg, off));
+    return (uint16_t)(lo | (mem_read8_hooked(cpu,
+                            seg_off(seg, (uint16_t)(off + 1))) << 8));
+}
+
+RECOMP_COLD void mem_write16_hooked(CPU *cpu, uint16_t seg, uint16_t off,
+                                    uint16_t val)
+{
+    mem_write8_hooked(cpu, seg_off(seg, off), (uint8_t)val);
+    mem_write8_hooked(cpu, seg_off(seg, (uint16_t)(off + 1)),
+                      (uint8_t)(val >> 8));
+}
+#endif
+
 static inline uint8_t mem_read8(CPU *cpu, uint16_t seg, uint16_t off)
 {
+    uint32_t addr = seg_off(seg, off);
 #ifdef RECOMP_MEM_HOOK
-    uint8_t v;
-    if (recomp_mem_read8(cpu, seg_off(seg, off), &v)) return v;
+    if (!recomp_plain(addr, 1)) return mem_read8_hooked(cpu, addr);
 #endif
-    return cpu->mem[seg_off(seg, off)];
+    return cpu->mem[addr];
 }
 
 static inline uint16_t mem_read16(CPU *cpu, uint16_t seg, uint16_t off)
 {
-#ifdef RECOMP_MEM_HOOK
-    return (uint16_t)mem_read8(cpu, seg, off) |
-           ((uint16_t)mem_read8(cpu, seg, (uint16_t)(off + 1)) << 8);
-#else
     uint32_t addr = seg_off(seg, off);
-    return (uint16_t)cpu->mem[addr] | ((uint16_t)cpu->mem[addr + 1] << 8);
+#ifdef RECOMP_MEM_HOOK
+    if (off == 0xFFFFu || !recomp_plain(addr, 2))
+        return mem_read16_hooked(cpu, seg, off);
 #endif
+    return (uint16_t)(cpu->mem[addr] | (cpu->mem[addr + 1] << 8));
 }
 
 static inline void mem_write8(CPU *cpu, uint16_t seg, uint16_t off, uint8_t val)
 {
+    uint32_t addr = seg_off(seg, off);
 #ifdef RECOMP_MEM_HOOK
-    if (recomp_mem_write8(cpu, seg_off(seg, off), val)) return;
+    if (!recomp_plain(addr, 1)) { mem_write8_hooked(cpu, addr, val); return; }
 #endif
-    cpu->mem[seg_off(seg, off)] = val;
+    cpu->mem[addr] = val;
 }
 
 static inline void mem_write16(CPU *cpu, uint16_t seg, uint16_t off, uint16_t val)
 {
-#ifdef RECOMP_MEM_HOOK
-    mem_write8(cpu, seg, off, (uint8_t)(val & 0xFF));
-    mem_write8(cpu, seg, (uint16_t)(off + 1), (uint8_t)(val >> 8));
-#else
     uint32_t addr = seg_off(seg, off);
-    cpu->mem[addr] = (uint8_t)(val & 0xFF);
-    cpu->mem[addr + 1] = (uint8_t)(val >> 8);
+#ifdef RECOMP_MEM_HOOK
+    if (off == 0xFFFFu || !recomp_plain(addr, 2)) {
+        mem_write16_hooked(cpu, seg, off, val);
+        return;
+    }
 #endif
+    uint8_t *p = cpu->mem + addr;
+    p[0] = (uint8_t)val;
+    p[1] = (uint8_t)(val >> 8);
 }
 
 /* 32-bit memory access from a 16-bit segment. A 386 in 16-bit code reads

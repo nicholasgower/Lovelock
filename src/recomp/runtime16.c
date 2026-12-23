@@ -2463,6 +2463,9 @@ static void fh_close_all(void)
 #define IVT_SEG           0xF000
 #define IVT_OFF_BASE      0xE000
 static uint8_t g_low[LOWMEM_SIZE];
+#if LOWMEM_SIZE > RECOMP_PLAIN_LO
+#error "cpu.h would bypass lowmem_read8/lowmem_write8"
+#endif
 
 int lowmem_read8(CPU *cpu, uint32_t addr, uint8_t *out)
 {
