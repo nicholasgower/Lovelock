@@ -57,10 +57,10 @@ unsigned pla_validate(const uint8_t *data, size_t size)
     return errors;
 }
 
-int pla_read_meta(const uint8_t *data, size_t size, PlaMeta *meta)
+static int read_fields(const uint8_t *data, size_t size, PlaMeta *meta)
 {
     memset(meta, 0, sizeof *meta);
-    if (pla_validate(data, size) & (PLA_ERR_SIZE | PLA_ERR_SIGNATURE)) return 0;
+    if (size != PLA_FILE_SIZE) return 0;
     memcpy(meta->name, data + PLA_NAME_OFFSET, PLA_NAME_LEN);
     meta->clock_age = le32(data + OFF_CLOCK_AGE);
     meta->clock_fraction = le32(data + OFF_CLOCK_FRACTION);
@@ -84,11 +84,20 @@ int pla_read_meta(const uint8_t *data, size_t size, PlaMeta *meta)
     return 1;
 }
 
+int pla_read_meta(const uint8_t *data, size_t size, PlaMeta *meta)
+{
+    if (!(pla_validate(data, size) & (PLA_ERR_SIZE | PLA_ERR_SIGNATURE)))
+        return read_fields(data, size, meta);
+    memset(meta, 0, sizeof *meta);
+    return 0;
+}
+
 unsigned pla_load_check(const uint8_t *data, size_t size, PlaMeta *meta)
 {
     PlaMeta m;
-    unsigned errors = pla_validate(data, size) & ~(unsigned)PLA_ERR_NAME;
-    if (pla_read_meta(data, size, &m)) {
+    unsigned errors = pla_validate(data, size) &
+                      ~(unsigned)(PLA_ERR_NAME | PLA_ERR_SIGNATURE);
+    if (read_fields(data, size, &m)) {
         if (m.scene_selector < 1 || m.scene_selector > TIMESCALE_LAST)
             errors |= PLA_ERR_TIMESCALE;
         if (m.clock_fraction >= CLOCK_FRACTION_END ||

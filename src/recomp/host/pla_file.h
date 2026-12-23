@@ -64,9 +64,10 @@ int pla_read_meta(const uint8_t *data, size_t size, PlaMeta *meta);
 
 /* May the game load this?  Stricter than pla_validate() about values that
  * destroy the running planet or end the game.  It accepts a name without a NUL:
- * the game can write one, and its loader terminates it.  An odd scenario id is
+ * the game can write one, and its loader terminates it.  A missing signature is
+ * accepted as well, because the game's loader does not look at it.  An odd scenario id is
  * not refused either, because its effect is not known.  meta may be NULL; it is
- * filled like pla_read_meta(), so a refused save can still be described. */
+ * filled whenever the size is right, so a refused save can still be described. */
 unsigned pla_load_check(const uint8_t *data, size_t size, PlaMeta *meta);
 
 /* Read a whole file into memory, so that what was checked is also what gets

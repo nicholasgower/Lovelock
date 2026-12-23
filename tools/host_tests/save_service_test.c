@@ -400,12 +400,11 @@ static void test_load(void)
         bad[] = {
         { 30000, -1, 0, SAVE_FAIL_BAD_FILE, PLA_ERR_SIZE },
         { 0, -1, 0, SAVE_FAIL_BAD_FILE, PLA_ERR_SIZE },
-        { PLA_FILE_SIZE, 0x41, 0, SAVE_FAIL_BAD_FILE, PLA_ERR_SIGNATURE },
         { PLA_FILE_SIZE, 39156, 99, SAVE_FAIL_BAD_FILE, PLA_ERR_TIMESCALE },
         { PLA_FILE_SIZE, 39156, 0, SAVE_FAIL_BAD_FILE, PLA_ERR_TIMESCALE },
     };
     step();
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 4; i++) {
         damage("a.pla", "bad.pla", bad[i].size, bad[i].at, bad[i].v);
         SaveOutcome o = go(SAVE_OP_LOAD, "bad.pla", SAVE_DISCARD_UNSAVED);
         CHECKF(o.result == bad[i].r && (o.file_errors & bad[i].e) &&

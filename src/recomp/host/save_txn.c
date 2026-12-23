@@ -37,6 +37,7 @@ struct SaveTxn {
     size_t covered;      /* bytes written contiguously from offset 0 */
     size_t written;      /* total bytes accepted, for fault injection */
     int touched;
+    int no_signature;    /* the game wrote none: a planet loaded without one */
     int failed;
     int published;
     struct SaveTxn *next;
@@ -219,6 +220,7 @@ static void txn_publish(SaveTxn *t)
     /* Re-read what reached the disk.  An unterminated name is allowed: the
      * guest keeps its own terminator after the 22 saved bytes. */
     unsigned errors = pla_file_check(t->temp, NULL) & ~(unsigned)PLA_ERR_NAME;
+    if (t->no_signature) errors &= ~(unsigned)PLA_ERR_SIGNATURE;
     if (errors) { txn_fail(t, pla_error_text(errors)); return; }
 
     /* If in doubt, try: a file that is there must not go without a backup. */
@@ -252,6 +254,10 @@ long save_txn_write(SaveTxn *t, const void *data, size_t n)
         txn_fail(t, "cannot seek");
         return 0;
     }
+
+    if (pos == 0 && n >= PLA_HEADER_SIZE)       /* the game writes it in one go */
+        t->no_signature = (pla_validate((const uint8_t *)data, n) &
+                           PLA_ERR_SIGNATURE) != 0;
 
     size_t limit = 0, want = n;
     int kill_now = 0;

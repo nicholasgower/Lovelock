@@ -1621,12 +1621,13 @@ static void test_atomic_saves(void)
     CHECK(file_equals(disk, g_pla_old, size));
     CHECK(count_names(".", ".lvtmp") == 0);
 
-    /* A full-size image without the signature is refused. */
+    /* A planet that was loaded without the signature can be saved and loaded. */
     g_pla_new[0x41] = 'X';
-    CHECK(dos_open_file(dos, 2, &h) == 0);
-    CHECK(save_bytes(h, g_pla_new, size) < size);
-    CHECK(dos_close_file(h) == 0);
-    CHECK(file_equals(disk, g_pla_old, size));
+    CHECK(dos_create_file("NOSIGN.PLA", &h) == 0);
+    CHECK(save_bytes(h, g_pla_new, size) == size && dos_close_file(h) == 0);
+    CHECK(file_equals("NOSIGN.PLA", g_pla_new, size));
+    CHECK(dos_open_file("NOSIGN.PLA", 0, &h) == 0 && dos_close_file(h) == 0);
+    CHECK(dos_delete_file("NOSIGN.PLA") == 0);
     g_pla_new[0x41] = 'C';
 
     /* Termination: part-way keeps the old save; complete but not closed (the
