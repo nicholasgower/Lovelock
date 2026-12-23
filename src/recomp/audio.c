@@ -100,7 +100,7 @@ static int g_audio_backend_ok;   /* backend opened; kept after shutdown for repo
  * sample boundary (audio_fill); guest timing and synth amplitudes are
  * untouched.  Defaults (1.0, unmuted) are a bit-exact pass-through. */
 static volatile float g_master_gain = 1.0f;
-static volatile int g_master_mute;
+static volatile unsigned g_mute_sources;     /* AUDIO_MUTE_*, 0 = not muted */
 
 void audio_set_master_volume(float gain)
 {
@@ -109,14 +109,24 @@ void audio_set_master_volume(float gain)
     g_master_gain = gain;
 }
 
+void audio_set_mute_source(unsigned source, int on)
+{
+    g_mute_sources = on ? g_mute_sources | source : g_mute_sources & ~source;
+}
+
+unsigned audio_mute_sources(void)
+{
+    return g_mute_sources;
+}
+
 void audio_set_master_mute(int mute)
 {
-    g_master_mute = mute ? 1 : 0;
+    audio_set_mute_source(AUDIO_MUTE_USER, mute);
 }
 
 int audio_get_master_mute(void)
 {
-    return g_master_mute ? 1 : 0;
+    return (g_mute_sources & AUDIO_MUTE_USER) != 0;
 }
 
 /* Mixer controls.  The main thread writes them and the audio thread reads each
@@ -1235,7 +1245,7 @@ void audio_offline_reset(void)
     g_speaker_on = 0;
     g_speaker_freq = 291;
     g_master_gain = 1.0f;
-    g_master_mute = 0;
+    audio_set_master_mute(0);   /* the other sources follow the window */
     mix_reset();
 }
 
@@ -1605,7 +1615,7 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
     unsigned freq = g_speaker_freq;
     int speaker_audible = on && freq <= AUDIO_SPEAKER_MAX_HZ;
     double step = (double)freq / (double)AUDIO_SR;
-    int mute = g_master_mute;
+    int mute = g_mute_sources != 0;
     double gain = (double)g_master_gain;
     double peak[AUDIO_SRC_COUNT] = { 0.0 };
     double limit_min = 1.0;

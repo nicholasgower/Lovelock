@@ -26,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import save_backup_test as saves  # noqa: E402  (menu positions and scripts)
+import test_clock
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "work" / "error_page_test"
@@ -66,6 +67,7 @@ class Case:
         ucrt = Path(r"C:\msys64\ucrt64\bin")
         if ucrt.is_dir():
             e["PATH"] = str(ucrt) + os.pathsep + e.get("PATH", "")
+        e.update(test_clock.env())
         e.update(SIMEARTH_HEADLESS="1", SIMEARTH_TRACE="1", SIMEARTH_WATCHDOG="1")
         if script:
             e["SIMEARTH_PREBOOT_SCRIPT"] = script
@@ -447,7 +449,9 @@ def main() -> int:
     ap.add_argument("--game-dir", default=DEFAULT_GAME)
     ap.add_argument("--only", default="", help="run cases whose name contains this")
     ap.add_argument("--jobs", type=int, default=4)
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
     exe, game = Path(args.exe).resolve(), Path(args.game_dir).resolve()
     if not exe.is_file() or not game.is_dir():
         print(f"missing {exe if not exe.is_file() else game}", file=sys.stderr)

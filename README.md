@@ -295,8 +295,8 @@ Headless clean exits write `work/exit.bmp`.
   Neither changes guest audio/input timing.
 - **Focus loss:** losing window focus releases held guest mouse buttons and
   sends synthetic key-break edges for held host keys so input never sticks.
-  Optional `--enhance mute-focus` also mutes host audio while unfocused and
-  restores the prior mute state on focus gain.
+  Optional `--enhance mute-focus` also mutes host audio while unfocused, and
+  `--mute-minimized` while the window is minimized.  Neither changes your own mute.
 - Copy-protection prompts from New Planet/Load Planet are auto-answered from
   the public planetary fact table; pressing Continue with nothing entered
   proceeds.
@@ -309,11 +309,13 @@ Headless clean exits write `work/exit.bmp`.
 | `--data-dir DIR` / `RECOMPLAUNCHER_DATA` | writable data root: cwd switches there before boot, prefs default to `DIR/host.ini`, `work/` and `DIR/logs/lovelock.log` live there; CLI `--data-dir` overrides the env var |
 | `SIMEARTH_WINDOW_DRAG` | `outline` restores the original outline-only window dragging (default: the whole window follows the pointer; see `docs/QOL.md`) |
 | `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 0 = wait for window close) |
+| `SIMEARTH_WATCHDOG_FROM` | `sound` or `video` (tests): start those seconds when the sound driver or graphics mode is ready; prints `boot stalled` and exits after 15 s without it; ignored on the virtual clock |
 | `SIMEARTH_HEADLESS` | set to 1 to disable the interactive window and run console/BMP only |
 | `SIMEARTH_AUDIO` | with `SIMEARTH_HEADLESS=1`, still initialize audio (`SDL_AUDIODRIVER=dummy` in tests) |
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
+| `SIMEARTH_MUTE_MINIMIZED` | `1` silences the game while its window is minimized (default 0); CLI `--mute-minimized`/`--no-mute-minimized` overrides it, prefs `mute_minimized` is the fallback |
 | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
 | `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
 | `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |

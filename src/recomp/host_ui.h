@@ -71,6 +71,9 @@ typedef struct HostUiHost {
      * speaker is set; it returns 0 if nothing can play. */
     int (*test_tone)(void *user, int speaker);
     void (*meters)(void *user, AudioMeters *out);
+    /* AUDIO_MUTE_* now in force; optional.  Invalidate the pages when it
+     * changes. */
+    unsigned (*mute_sources)(void *user);
 } HostUiHost;
 
 typedef struct HostUiSettingState {

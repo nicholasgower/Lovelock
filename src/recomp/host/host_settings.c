@@ -197,6 +197,22 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line = "# mute = off             # -> SIMEARTH_MUTE\n",
         .apply = host_apply_mute,
     },
+    [HOST_UI_SET_MUTE_MINIMIZED] = {
+        .key = "mute_minimized", .label = "Mute minimized",
+        .help = "Be silent while the window is minimized.  The Mute setting "
+                "itself does not change.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_MUTE_MINIMIZED",
+        .cli_on = "--mute-minimized", .cli_off = "--no-mute-minimized",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --mute-minimized / --no-mute-minimized\n"
+        "                          silence while the window is minimized (default\n"
+        "                          off; env SIMEARTH_MUTE_MINIMIZED)\n",
+        .prefs_line =
+        "# mute_minimized = off   # silence while the window is minimized\n",
+        .apply = host_apply_mute_minimized,
+    },
     [HOST_UI_SET_SAVE_BACKUPS] = {
         .key = "save_backups", .label = "Save backups",
         .help = "Copy an existing planet file to work/backups before a new "
