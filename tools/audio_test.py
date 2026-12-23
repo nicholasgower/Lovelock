@@ -26,6 +26,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import test_clock
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GAME = r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
@@ -187,8 +189,11 @@ def run_case(exe: Path, game: Path, sound: str, kind: str, isr: str | None,
     env.update({
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
         "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
+        **test_clock.env(),
         "SIMEARTH_VOLUME": "100", "SIMEARTH_MUTE": "0",
     })
+    if sound in "IN":       # both timer rates against the wall clock
+        env.update(test_clock.REAL_TIME)
     with open(log, "wb") as lf:
         extra = ["--sound", "pc"] if sound.upper() == "I" else []
         rc = subprocess.call([str(exe), "--game-dir", str(d)] + extra,
@@ -217,6 +222,7 @@ def run_scale_case(exe: Path, game: Path, sound: str, kind: str,
     env.update({
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
         "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
+        **test_clock.env(),
         "SIMEARTH_TIME_SCALE": str(time_scale),
         "SIMEARTH_VOLUME": "100", "SIMEARTH_MUTE": "0",
     })
@@ -247,6 +253,7 @@ def run_volume_case(exe: Path, game: Path, tag: str, volume: str, mute: str,
     env.update({
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
         "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
+        **test_clock.env(),
         "SIMEARTH_VOLUME": volume, "SIMEARTH_MUTE": mute,
         "SIMEARTH_GAIN_SPEAKER": "150", "SIMEARTH_GAIN_ADLIB": "999",
         "SIMEARTH_BALANCE": "-40", "SIMEARTH_MONO": "1",
@@ -280,7 +287,7 @@ def run_invalid(exe: Path, game: Path, sound: str, seconds: int, verbose: bool):
     env = os.environ.copy()
     env.update({
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
-        "SIMEARTH_WATCHDOG": str(seconds),
+        "SIMEARTH_WATCHDOG": str(seconds), **test_clock.env(),
     })
     with open(log, "wb") as lf:
         rc = subprocess.call([str(exe), "--game-dir", str(d)],
@@ -394,7 +401,9 @@ def main() -> int:
     ap.add_argument("--no-unit", action="store_true",
                     help="skip the offline synthesis unit checks")
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
 
     exe = Path(args.exe)
     game = Path(args.game_dir)
@@ -439,6 +448,7 @@ def main() -> int:
         env.update({
             "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
             "SIMEARTH_WATCHDOG": "2", "SIMEARTH_SNAP_MS": "800",
+            **test_clock.env(),
         })
         env.pop("SIMEARTH_SOUND", None)
         with open(log, "wb") as lf:

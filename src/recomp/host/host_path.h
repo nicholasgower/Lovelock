@@ -53,6 +53,10 @@ int host_path_is_rooted(const char *path);
 /* Text known to be in the system code page (argv, the ANSI API) to UTF-8. */
 int host_path_from_native(const char *native, char *out, size_t n);
 
+/* UTF-8 to the system code page, for the settings file and the C library.  0 with
+ * errno EILSEQ if it cannot hold the name. */
+int host_path_to_native(const char *path, char *out, size_t n);
+
 /* An environment variable holding a path.  0 if unset, empty or too long. */
 int host_path_getenv(const char *name, char *out, size_t n);
 

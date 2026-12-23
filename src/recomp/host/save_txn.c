@@ -5,6 +5,7 @@
 #endif
 #endif
 #include "save_txn.h"
+#include "host_error.h"
 
 #if SAVE_TXN_SUPPORTED
 
@@ -98,6 +99,7 @@ static void txn_fail(SaveTxn *t, const char *why)
 {
     fprintf(stderr, "[SAVE] failed '%s': %s; previous file unchanged\n",
             t->dest, why);
+    host_error_report(HOST_ERR_SAVE, t->dest, "Cannot save '%s': %s", t->dest, why);
     t->failed = 1;
     drop_temp(t);
 }
@@ -117,6 +119,8 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
     char why[200];
     if (!save_path_check(dest, game_dir, why, sizeof why)) {
         fprintf(stderr, "[SAVE] refused '%s': %s\n", dest, why);
+        /* A failed open is only the game asking whether the file exists. */
+        if (create) host_error_report(HOST_ERR_SAVE, dest, "%s", why);
         errno = EPERM;
         return NULL;
     }
@@ -128,7 +132,10 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
      * create, which is what brings up the guest's own error modal. */
     FILE *old = NULL;
     if (kind != HOST_PATH_ABSENT && !(old = host_fopen(dest, "r+b")) &&
-        !(kind == HOST_PATH_ERROR && errno == ENOENT && create)) return NULL;
+        !(kind == HOST_PATH_ERROR && errno == ENOENT && create)) {
+        if (errno == EPERM) errno = EACCES;     /* EPERM is for a refusal */
+        return NULL;
+    }
 
     SaveTxn *t = (SaveTxn *)calloc(1, sizeof *t);
     if (!t) { if (old) fclose(old); return NULL; }
@@ -171,10 +178,12 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
     }
     if (old) fclose(old);
     if (!ok) {
+        int e = errno == EPERM ? EACCES : errno;
         fprintf(stderr, "[SAVE] cannot prepare a temporary file for '%s' (%s)\n",
-                dest, strerror(errno));
+                dest, strerror(e));
         drop_temp(t);
         free(t);
+        errno = e;
         return NULL;
     }
     t->next = g_active;
@@ -217,6 +226,7 @@ static void txn_publish(SaveTxn *t)
     }
     t->temp[0] = 0;
     t->published = 1;
+    host_error_resolved(HOST_ERR_SAVE, t->dest);
     fprintf(stderr, "[SAVE] published '%s' (%u bytes)\n", t->dest, PLA_FILE_SIZE);
 }
 

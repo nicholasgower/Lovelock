@@ -65,6 +65,63 @@ not block: console output and exit codes are preserved, `work/crash_report.txt`
 is written, and a concise `[CRASH] ...` / `report written to ...` marker is
 printed to stderr.
 
+## Error page (issue #27)
+
+Problems with a known cause get an error page instead of the crash window.  It
+gives the cause, the path and a remedy.  The crash window is left for real
+crashes; one failure never shows both.  `work/crash_report.txt` is still written
+wherever it was before.
+
+| Problem | Buttons besides Copy details and Close |
+|---|---|
+| Missing or damaged `SIMEARTH.EXE`, `.OVL`, `.DAT`, `.NDX` or `SIMEARTH.CFG`; bad display or sound mode in it | Open folder, Choose game folder |
+| Bad line in the host prefs file, unusable keymap | Open folder, Start in safe mode |
+| Bad `SIMEARTH_*` variable | Start in safe mode |
+| Data folder cannot be used | Open folder |
+| No game window | Open folder, Start in safe mode, Reset display |
+| Failed save, snapshot, backup or file window; a file chosen in the game folder | Open folder |
+
+- **Choose game folder** checks the folder, saves it as `game_dir` in the prefs
+  file and starts again.  It never searches for the game.  A folder from
+  `--game-dir` or `SIMEARTH_DIR` is left out of that one restart, and the page
+  says that the shortcut or variable needs changing too.  When RecompLauncher
+  started the game, it says to run setup again instead.  A saved `exe` is
+  removed, because it would be used instead of the chosen folder.
+- **Reset display** removes `scale`, `fullscreen`, `display_filter`,
+  `display_aspect`, `display_scaling` and the saved window place from the prefs
+  file and starts again (`g_display_reset` in `main.c`).  It is not offered if one
+  of them comes from the command line or environment, or in safe mode.
+- While playing, the page opens over the game, and the game's own message box
+  stays below it.  The same failure of a save or backup folder is
+  shown once, and again only after writing there has worked in between.
+- Exit codes and console text are the same with and without the page.  A restart
+  from the page exits with 0.  A wrong command line option is only reported on
+  the console.
+- If the game window cannot be opened, Lovelock always exits with code 1, whether
+  or not a page could be shown, so it never runs on unseen.  Runs that ask for no
+  window (`SIMEARTH_HEADLESS`, SDL's `dummy` driver) are not affected.
+- If no window can be opened, the system's message box is used.  Without a
+  display (Linux and macOS) the text goes to the console instead.  On Wii U, with
+  `SIMEARTH_HEADLESS`, a watchdog or scripted input, and with SDL's `dummy` or `offscreen` driver nothing is
+  shown.
+
+For code: record a failure with `host_error_print()` (prints the console line as
+well) or `host_error_report()` from `host/host_error.h`.  Both take UTF-8; text
+from `argv`, the environment or the settings file goes to the `_native` versions.
+A refused save is `HOST_ERR_SAVE` and a missing backup `HOST_ERR_BACKUP`; "in your
+original game folder" is only said when that is certain.  Titles, remedies and
+buttons are in the table in `host_error.c`.  `host/preboot.h` shows any
+`HostPages` page in a window without the game.
+
+`tools/error_page_test.py` tests all of this without a window.
+`SIMEARTH_PREBOOT_SCRIPT` (steps in `host/preboot.h`) replaces the window before
+and after the game, `SIMEARTH_UI_SCRIPT` the one during it, and
+`SIMEARTH_DISPLAY_FAULT=1` pretends that the game window failed.
+
+Check by hand on a real desktop: start with an empty `--game-dir` and use each
+button, close the page with Esc, a click and the window's close button, and paste
+the copied details.
+
 ## Test-only fault injection
 
 `SIMEARTH_CRASH_TEST` is a test-only hook (no effect when unset) used by

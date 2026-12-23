@@ -11,24 +11,25 @@
 static HostPages g_p;
 static HwSurface g_s;
 
-/* Drawn pixels, and whether all lie in the top right corner. */
-static int drawn(int *corner)
+/* Drawn pixels, and whether all lie in the top middle. */
+static int drawn(int *middle)
 {
     int n = 0;
-    *corner = 1;
+    *middle = 1;
     if (!host_pages_render(&g_p, &g_s)) return 0;
     for (int y = 0; y < g_s.h; y++)
         for (int x = 0; x < g_s.w; x++)
             if (g_s.px[y * g_s.w + x] >> 24) {
                 n++;
-                if (x < g_s.w / 2 || y > g_s.h / 4) *corner = 0;
+                if (x < g_s.w / 5 || x > g_s.w * 4 / 5 || y > g_s.h / 4)
+                    *middle = 0;
             }
     return n;
 }
 
 int main(void)
 {
-    int corner;
+    int middle;
     host_osd_show("too early", 0, 0);
     CHECK(!host_osd_text()[0]);
     host_pages_init(&g_p, NULL);
@@ -39,7 +40,7 @@ int main(void)
     for (int i = 0; i < 4; i++) {
         host_pages_set_client(&g_p, size[i][0], size[i][1]);
         host_osd_show("Speed: Fast", 1000, 0xFFFFFF00ul);
-        CHECKF(drawn(&corner) > 100 && corner, "%dx%d", size[i][0], size[i][1]);
+        CHECKF(drawn(&middle) > 100 && middle, "%dx%d", size[i][0], size[i][1]);
     }
 
     /* Never takes input or counts as an open page that pauses the game. */
@@ -67,6 +68,21 @@ int main(void)
     CHECK(!host_pages_visible(&g_p));
     host_osd_hide();
 
+    /* A brief text covers a lasting one and then gives it back. */
+    host_osd_show("Turbo", 0, 0);
+    host_osd_show("busy", 100, 0);
+    CHECK(!strcmp(host_osd_text(), "busy"));
+    host_osd_poll(100);
+    CHECK(!strcmp(host_osd_text(), "Turbo") && host_pages_visible(&g_p));
+    host_osd_show("busy", 100, 200);
+    host_osd_drop_lasting();
+    CHECK(!strcmp(host_osd_text(), "busy"));
+    host_osd_poll(300);
+    CHECK(!host_osd_text()[0] && !host_pages_visible(&g_p));
+    host_osd_show("Turbo", 0, 0);
+    host_osd_drop_lasting();
+    CHECK(!host_osd_text()[0] && !host_pages_visible(&g_p));
+
     /* Too long: cut at a character, drawn inside the view. */
     char big[400];
     big[0] = '\0';
@@ -75,7 +91,7 @@ int main(void)
     size_t n = strlen(host_osd_text());
     CHECK(n > 100 && n % 2 == 0);
     host_pages_set_client(&g_p, 320, 200);
-    CHECK(drawn(&corner) > 100);
+    CHECK(drawn(&middle) > 100);
     hw_surface_free(&g_s);
     return ht_finish("host_osd_test");
 }

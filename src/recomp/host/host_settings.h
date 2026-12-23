@@ -24,6 +24,10 @@ extern "C" {
 typedef enum HostUiSettingId {
     HOST_UI_SET_SCALE = 0,
     HOST_UI_SET_FULLSCREEN,
+    HOST_UI_SET_REMEMBER_WINDOW,
+    HOST_UI_SET_DISPLAY_FILTER,
+    HOST_UI_SET_DISPLAY_ASPECT,
+    HOST_UI_SET_DISPLAY_SCALING,
     HOST_UI_SET_VOLUME,
     HOST_UI_SET_MUTE,
     HOST_UI_SET_SAVE_BACKUPS,
@@ -35,6 +39,8 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_BALANCE,
     HOST_UI_SET_MONO,
     HOST_UI_SET_LIMITER,
+    HOST_UI_SET_SPEAKER_TONE,
+    HOST_UI_SET_SPEAKER_CUTOFF,
     HOST_UI_SET_SUBSTITUTE_RESOURCES,
     HOST_UI_SET_ENHANCE,
     HOST_UI_SET_MAP_INSPECTOR,
@@ -43,6 +49,8 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_EXE,
     HOST_UI_SET_MOUSE_WHEEL,
     HOST_UI_SET_KEYMAP,
+    HOST_UI_SET_WINDOW_STATE,   /* hidden; last, so a reset clears it after
+                                   the settings that resize the window */
     HOST_UI_SET_COUNT
 } HostUiSettingId;
 
@@ -93,6 +101,9 @@ typedef enum HostHelpSection {
 #define HOST_SET_ENV_EMPTY  0x02u   /* an empty variable counts as set */
 #define HOST_SET_CLI_EMPTY  0x04u   /* main() reports an empty option value */
 #define HOST_SET_SAFE_KEEP  0x08u   /* safe mode still uses the user's value */
+#define HOST_SET_HIDDEN     0x10u   /* data Lovelock saves by itself: accepted in
+                                       the prefs file and cleared by a reset,
+                                       but no overlay row, option or --help */
 
 typedef struct HostChoice {
     const char *name;           /* canonical, shown and saved */
@@ -149,6 +160,10 @@ struct HostSetting {
 #define HOST_SETTING_APPLY_LIST(X) \
     X(host_apply_scale) \
     X(host_apply_fullscreen) \
+    X(host_apply_remember_window) \
+    X(host_apply_display_filter) \
+    X(host_apply_display_aspect) \
+    X(host_apply_display_scaling) \
     X(host_apply_volume) \
     X(host_apply_mute) \
     X(host_apply_gain_speaker) \
@@ -158,9 +173,12 @@ struct HostSetting {
     X(host_apply_balance) \
     X(host_apply_mono) \
     X(host_apply_limiter) \
+    X(host_apply_speaker_tone) \
+    X(host_apply_speaker_cutoff) \
     X(host_apply_screenshot_format) \
     X(host_apply_mouse_wheel) \
-    X(host_apply_map_inspector)
+    X(host_apply_map_inspector) \
+    X(host_apply_window_state)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \
     X(host_validate_game_dir) \
@@ -206,6 +224,8 @@ typedef struct HostSettings {
     int safe_mode;
     int prefs_problems;
     char prefs_text[HOST_UI_SET_COUNT][1024];
+    char problem[1400];         /* first error printed for the prefs file or
+                                 * environment, without newline; "" = none */
 } HostSettings;         /* zero-initialize */
 
 /* 1 if arg is an option whose value is the next argument. */

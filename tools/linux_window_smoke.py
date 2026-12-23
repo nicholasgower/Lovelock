@@ -836,6 +836,7 @@ class Session:
             "SIMEARTH_ASK_BEFORE_CLOSE": "0",   # nobody is there to answer
             "SIMEARTH_DIR": self.game_dir,
             "SIMEARTH_TRACE": "1",
+            "SIMEARTH_PREFS": str(self.run_dir / "host.ini"),
             "SIMEARTH_TIME_SCALE": str(max(1, self.time_scale)),
             "SIMEARTH_WATCHDOG": str(self.watchdog),
             "SDL_VIDEODRIVER": "x11",

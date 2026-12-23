@@ -25,6 +25,8 @@
 #ifndef LOVELOCK_SAVE_SERVICE_H
 #define LOVELOCK_SAVE_SERVICE_H
 
+#include "save_backup.h"
+
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -71,16 +73,22 @@ typedef enum SaveResult {
     SAVE_FAIL_NOT_FOUND,        /* load: no such file */
     SAVE_FAIL_BAD_FILE,         /* load: see SaveOutcome.file_errors */
     SAVE_FAIL_READ,             /* load: the file or the game's loader failed */
+    SAVE_FAIL_OTHER_PLANET,     /* save: another planet came first */
     SAVE_FAIL_REFUSED,          /* save: the path is in the game folder */
     SAVE_FAIL_NOT_WRITABLE,     /* save: read-only, or no such folder */
     SAVE_FAIL_BACKUP,           /* save: the old file could not be backed up */
     SAVE_FAIL_WRITE             /* save: disk full or similar; old file kept */
 } SaveResult;
 
+#define SAVE_PLANET_MAX 68      /* 22 CP437 characters */
+
 typedef struct SaveOutcome {
     SaveResult result;
     unsigned file_errors;       /* PLA_ERR_* (pla_file.h) */
     int planet_lost;            /* a failed load left no planet running */
+    char planet[SAVE_PLANET_MAX];   /* name in the file, UTF-8; "" if unknown */
+    int64_t time_utc;           /* save: when it was on disk; 0 = it is not */
+    SaveBackupRecord backup;    /* save: of the replaced file; path "" = none */
 } SaveOutcome;
 
 /* What went wrong, in one or two sentences for the player.  Never NULL; "" for
@@ -91,7 +99,9 @@ const char *save_outcome_text(const SaveOutcome *o);
 typedef uint32_t SaveTicket;
 
 /* Queue a request.  Returns 0, with nothing queued, when another request is
- * unfinished or the request is malformed (no path, path too long). */
+ * unfinished or the request is malformed (no path, path too long).  A save with
+ * SAVE_KEEP_UNSAVED that is still PENDING gives way to any request without it,
+ * and ends in SAVE_FAIL_CANCELLED. */
 SaveTicket save_service_request(const SaveRequest *req);
 
 /* out may be NULL and is filled only when DONE.  The newest SAVE_HISTORY

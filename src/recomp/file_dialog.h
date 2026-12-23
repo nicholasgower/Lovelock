@@ -26,6 +26,8 @@ enum {
 
 typedef struct FileDialogRequest {
     int is_save;
+    int folder;                 /* choose an existing folder instead of a file */
+    void *owner;                /* parent HWND on Windows; NULL = the game window */
     const char *title;
     const char *default_path;   /* suggested full path or filename (may be NULL) */
     const char *filter_label;
@@ -65,6 +67,13 @@ int file_dialog_lookup_mapping(const char *dos_name, int *kind,
 
 /* True when host file dialogs are active for this process. */
 int file_dialog_enabled(void);
+
+/* Let the player choose a folder.  SIMEARTH_FILE_DIALOG_SCRIPT answers with
+ * "folder:PATH"; without it this opens a native dialog, so do not call it in
+ * headless runs.  The path is UTF-8.  On anything but CHOSEN or CANCELLED, file_dialog_last_error()
+ * has the reason. */
+FileDialogResult file_dialog_choose_folder(const char *title, const char *initial,
+                                           void *owner, char *out, size_t outsz);
 
 /* Last host-side dialog error/refusal message (for diagnostics/tests). */
 const char *file_dialog_last_error(void);

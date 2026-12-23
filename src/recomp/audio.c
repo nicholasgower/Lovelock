@@ -44,8 +44,8 @@
  * blocking the lifted guest.  Mixing is additive and clamped; each engine is
  * kept quiet enough that one active sound mode cannot clip.
  *
- * Signal path (audio_mixer.h, docs/AUDIO.md section 7): each engine has a
- * gain, their sum gets master gain/mute, the optional limiter and int16
+ * Signal path (audio_mixer.h, docs/AUDIO.md sections 7 and 8): the speaker has
+ * an optional low-pass filter, each engine has a gain, their sum gets master gain/mute, the optional limiter and int16
  * conversion, then the audio.pcm hook.  All of that is mono.  Balance and mono
  * only decide how much of the result each output channel gets.
  *
@@ -124,7 +124,8 @@ int audio_get_master_mute(void)
  * never torn on x64 or ARM64 and no ordering between them is needed. */
 static volatile int g_mix_gain[AUDIO_SRC_COUNT] = { 100, 100, 100, 100 };
 static volatile int g_mix_balance, g_mix_mono, g_mix_limiter;
-static volatile int g_tone_requests;
+static volatile int g_mix_speaker_tone, g_mix_speaker_cutoff = AUDIO_CUTOFF_DEFAULT;
+static volatile int g_tone_requests, g_speaker_tone_requests;
 
 static int clamp_int(int v, int lo, int hi)
 {
@@ -149,6 +150,20 @@ int  audio_get_mono(void) { return g_mix_mono; }
 void audio_set_limiter(int on) { g_mix_limiter = on ? 1 : 0; }
 int  audio_get_limiter(void) { return g_mix_limiter; }
 
+void audio_set_speaker_tone(int tone)
+{
+    if (tone >= 0 && tone < AUDIO_SPEAKER_TONE_COUNT) g_mix_speaker_tone = tone;
+}
+
+int audio_get_speaker_tone(void) { return g_mix_speaker_tone; }
+
+void audio_set_speaker_cutoff(int hz)
+{
+    g_mix_speaker_cutoff = clamp_int(hz, AUDIO_CUTOFF_MIN, AUDIO_CUTOFF_MAX);
+}
+
+int audio_get_speaker_cutoff(void) { return g_mix_speaker_cutoff; }
+
 int audio_get_master_volume(void)
 {
     return (int)(g_master_gain * 100.0f + 0.5f);
@@ -158,6 +173,13 @@ int audio_play_test_tone(void)
 {
     if (!g_audio_ready) return 0;
     g_tone_requests++;
+    return 1;
+}
+
+int audio_play_speaker_tone(void)
+{
+    if (!g_audio_ready) return 0;
+    g_speaker_tone_requests++;
     return 1;
 }
 
@@ -242,6 +264,22 @@ static int audio_env_flag(const char *name)
     return audio_env_int(name, 0, -1, 1) != 0;
 }
 
+/* Values of SIMEARTH_SPEAKER_TONE, as in host_settings.c. */
+static const char *const g_speaker_tone_names[AUDIO_SPEAKER_TONE_COUNT] = {
+    "authentic", "softened", "low-pass",
+};
+
+static int audio_env_speaker_tone(void)
+{
+    const char *s = getenv("SIMEARTH_SPEAKER_TONE");
+    for (int i = 0; s && i < AUDIO_SPEAKER_TONE_COUNT; i++) {
+        const char *a = s, *b = g_speaker_tone_names[i];
+        while (*b && (*a == *b || *a + ('a' - 'A') == *b)) { a++; b++; }
+        if (!*a && !*b) return i;
+    }
+    return AUDIO_SPEAKER_AUTHENTIC;
+}
+
 /* Read the SIMEARTH_* audio variables once at audio init. */
 static void audio_load_env(void)
 {
@@ -265,6 +303,11 @@ static void audio_load_env(void)
               g_mix_gain[AUDIO_SRC_OPL2], g_mix_gain[AUDIO_SRC_AY],
               g_mix_gain[AUDIO_SRC_TANDY], g_mix_balance, g_mix_mono,
               g_mix_limiter);
+    audio_set_speaker_tone(audio_env_speaker_tone());
+    audio_set_speaker_cutoff(audio_env_int("SIMEARTH_SPEAKER_CUTOFF",
+        AUDIO_CUTOFF_DEFAULT, AUDIO_CUTOFF_MIN, AUDIO_CUTOFF_MAX));
+    trace_log("[AUDIO] speaker tone=%s cutoff=%d\n",
+              g_speaker_tone_names[g_mix_speaker_tone], g_mix_speaker_cutoff);
 }
 
 /* ---- sound-card port models ------------------------------------------- */
@@ -1389,6 +1432,14 @@ static double mix_ramp_next(MixRamp *r)
 #define MIX_LIMIT_HOLD    (AUDIO_SR / 50u)
 #define MIX_LIMIT_RELEASE (1.0 / (0.2 * AUDIO_SR))
 
+/* A test tone: its waveform's phase and a level that fades in and out. */
+typedef struct {
+    int seen;                   /* requests handled so far */
+    unsigned left;
+    double phase;
+    MixRamp level;
+} MixTone;
+
 #define MIX_TONE_SAMPLES  AUDIO_SR
 #define MIX_TONE_HZ       440.0
 #define MIX_METER_FALL    (0.3 * AUDIO_SR)
@@ -1399,10 +1450,11 @@ static struct {
     MixRamp gain[AUDIO_SRC_COUNT], master, limit, left, right;
     double limit_gain;
     unsigned limit_hold;
-    int tone_seen;
-    unsigned tone_left;
-    double tone_phase;
-    MixRamp tone;
+    MixTone tone, speaker_tone;
+    /* Speaker filter: two one-pole stages, their coefficients and how much of
+     * the filtered signal is used. */
+    MixRamp wet, coef[2];
+    double pole[2];
 } g_mix;
 
 /* Written by the audio thread, read by anyone; independent ints as above. */
@@ -1415,7 +1467,10 @@ static void mix_reset(void)
     memset(&g_mix, 0, sizeof g_mix);
     g_mix.fresh = g_mix.fresh_out = 1;
     g_mix.limit_gain = 1.0;
-    g_mix.tone_seen = g_tone_requests;
+    g_mix.tone.seen = g_tone_requests;
+    g_mix.speaker_tone.seen = g_speaker_tone_requests;
+    g_mix_speaker_tone = AUDIO_SPEAKER_AUTHENTIC;
+    g_mix_speaker_cutoff = AUDIO_CUTOFF_DEFAULT;
     for (int i = 0; i < AUDIO_SRC_COUNT; i++) {
         g_mix_gain[i] = 100;
         g_meter_src[i] = 0;
@@ -1467,15 +1522,78 @@ static double mix_limit_gain(double sample)
     return g;
 }
 
-static double mix_tone_next(void)
+/* Start or extend a tone that was asked for since the last block. */
+static void mix_tone_poll(MixTone *t, int requests)
 {
-    if (!g_mix.tone_left) return 0.0;
-    if (g_mix.tone_left == MIX_RAMP_SAMPLES) mix_ramp_to(&g_mix.tone, 0.0, 0);
-    g_mix.tone_left--;
-    double v = g_sin_tab[(int)(g_mix.tone_phase * 1024.0) & 1023];
-    g_mix.tone_phase += MIX_TONE_HZ / (double)AUDIO_SR;
-    if (g_mix.tone_phase >= 1.0) g_mix.tone_phase -= 1.0;
-    return v * mix_ramp_next(&g_mix.tone) * AUDIO_AMPLITUDE;
+    if (requests == t->seen) return;
+    t->seen = requests;
+    if (!t->left) t->phase = 0.0;
+    t->left = MIX_TONE_SAMPLES;
+    mix_ramp_to(&t->level, 1.0, 0);
+}
+
+static double mix_tone_next(MixTone *t, int square)
+{
+    if (!t->left) return 0.0;
+    if (t->left == MIX_RAMP_SAMPLES) mix_ramp_to(&t->level, 0.0, 0);
+    t->left--;
+    double v = square ? (t->phase < 0.5 ? 1.0 : -1.0)
+                      : g_sin_tab[(int)(t->phase * 1024.0) & 1023];
+    t->phase += MIX_TONE_HZ / (double)AUDIO_SR;
+    if (t->phase >= 1.0) t->phase -= 1.0;
+    return v * mix_ramp_next(&t->level) * AUDIO_AMPLITUDE;
+}
+
+/* ---- PC speaker filter ---- */
+
+#define SPEAKER_SOFT_HZ 2000
+
+/* The a in y += a * (x - y) that makes `stages` equal stages together 3 dB
+ * down at hz.  With b = 1 - cos(w) and k = g / (1 - g), where g is the power
+ * one stage passes at hz, it solves a^2 + 2kb*a - 2kb = 0. */
+static double speaker_coef(int hz, int stages)
+{
+    double s = poly_sin(AUDIO_PI * (double)hz / (double)AUDIO_SR);
+    double k = stages == 2 ? 2.414213562373095 : 1.0;
+    double kb = k * 2.0 * s * s;
+    double v = kb * kb + 2.0 * kb, r = 1.0;
+    for (int i = 0; i < 12; i++) r = 0.5 * (r + v / r);     /* sqrt(v) */
+    return r - kb;
+}
+
+/* Take this block's settings.  Softened uses one stage: with coefficient 1 the
+ * second one passes everything. */
+static void speaker_filter_update(int fresh)
+{
+    int tone = g_mix_speaker_tone;
+    if (tone != AUDIO_SPEAKER_AUTHENTIC) {
+        int now = fresh || (!g_mix.wet.left && g_mix.wet.value == 0.0);
+        int low = tone == AUDIO_SPEAKER_LOWPASS;
+        double a = low ? speaker_coef(g_mix_speaker_cutoff, 2)
+                       : speaker_coef(SPEAKER_SOFT_HZ, 1);
+        mix_ramp_to(&g_mix.coef[0], a, now);
+        mix_ramp_to(&g_mix.coef[1], low ? a : 1.0, now);
+    }
+    mix_ramp_to(&g_mix.wet, tone != AUDIO_SPEAKER_AUTHENTIC ? 1.0 : 0.0, fresh);
+}
+
+/* Each stage moves part of the way to its input, so the output never leaves
+ * the input's range, whatever the coefficients do meanwhile. */
+static double speaker_filter_next(double x)
+{
+    double wet = mix_ramp_next(&g_mix.wet), y = x;
+    if (wet <= 0.0) {
+        g_mix.pole[0] = g_mix.pole[1] = x;
+        return x;
+    }
+    for (int i = 0; i < 2; i++) {
+        double p = g_mix.pole[i];
+        p += mix_ramp_next(&g_mix.coef[i]) * (y - p);
+        /* End a decay before it gets denormal; also drops NaN. */
+        if (!(mix_abs(p) >= 1e-6)) p = 0.0;
+        g_mix.pole[i] = y = p;
+    }
+    return x + wet * (y - x);
 }
 
 /* Render one mono block up to and including the audio.pcm hook. */
@@ -1499,13 +1617,9 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
         mix_ramp_to(&g_mix.gain[s], g_mix_gain[s] / 100.0, fresh);
     mix_ramp_to(&g_mix.master, mute ? 0.0 : gain, fresh);
     mix_ramp_to(&g_mix.limit, g_mix_limiter ? 1.0 : 0.0, fresh);
-    int requests = g_tone_requests;
-    if (requests != g_mix.tone_seen) {
-        g_mix.tone_seen = requests;
-        if (!g_mix.tone_left) g_mix.tone_phase = 0.0;
-        g_mix.tone_left = MIX_TONE_SAMPLES;
-        mix_ramp_to(&g_mix.tone, 1.0, 0);
-    }
+    speaker_filter_update(fresh);
+    mix_tone_poll(&g_mix.tone, g_tone_requests);
+    mix_tone_poll(&g_mix.speaker_tone, g_speaker_tone_requests);
 
     for (unsigned i = 0; i < nsamp; i++) {
         double src[AUDIO_SRC_COUNT], g[AUDIO_SRC_COUNT];
@@ -1519,6 +1633,8 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
         } else {
             g_phase = 0.0;
         }
+        if (g_mix.speaker_tone.left) sample += mix_tone_next(&g_mix.speaker_tone, 1);
+        sample = speaker_filter_next(sample);
         /* Keep this order of additions: it decides the last bit. */
         sample *= g[AUDIO_SRC_SPEAKER];
         src[AUDIO_SRC_SPEAKER] = sample;
@@ -1537,7 +1653,7 @@ static void audio_fill(int16_t *buf, unsigned nsamp)
         }
         for (int s = 0; s < AUDIO_SRC_COUNT; s++) mix_peak(&peak[s], src[s]);
 
-        sample += mix_tone_next();
+        sample += mix_tone_next(&g_mix.tone, 0);
         sample *= mix_ramp_next(&g_mix.master);
         double wet = mix_ramp_next(&g_mix.limit);
         if (wet > 0.0) {
@@ -1713,6 +1829,7 @@ void audio_shutdown(void)
 #define SDL_MAIN_HANDLED
 #endif
 #include <SDL.h>
+#include "platform/sdl_video_start.h"
 
 static SDL_AudioDeviceID g_dev;
 static char g_sdl_audio_driver[32];
@@ -1731,10 +1848,6 @@ void audio_init(void)
     audio_offline_reset();
     audio_load_env();
     if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
-        trace_log("[AUDIO] SDL_InitSubSystem(audio) failed: %s\n", SDL_GetError());
-        return;
-    }
     SDL_AudioSpec want, have;
     SDL_zero(want);
     SDL_zero(have);
@@ -1743,11 +1856,16 @@ void audio_init(void)
     want.channels = 2;
     want.samples = AUDIO_NSAMP;
     want.callback = audio_sdl_callback;
-    g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (g_dev == 0) {
-        trace_log("[AUDIO] SDL_OpenAudioDevice failed: %s\n", SDL_GetError());
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        return;
+    for (;;) {
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+            g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+            if (g_dev != 0) break;
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        }
+        if (!sdl_drop_driver("SDL_AUDIODRIVER")) {
+            fprintf(stderr, "warning: playing without sound: %s\n", SDL_GetError());
+            return;
+        }
     }
     const char *drv = SDL_GetCurrentAudioDriver();
     snprintf(g_sdl_audio_driver, sizeof g_sdl_audio_driver, "%s",

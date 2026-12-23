@@ -305,6 +305,7 @@ $requiredRepoFiles = @(
     'tools\host_options_test.py',
     'tools\settings_golden_test.py',
     'tools\safe_mode_test.py',
+    'tools\error_page_test.py',
     'tools\host_ui_test.py',
     'tools\screenshot_test.py',
     'tools\screenshot_test.c',
@@ -401,7 +402,7 @@ if ($opt.DryRun) {
     Write-Host "  - audit: $auditScript ."
     Write-Host "  - smoke: tools/smoke_test.py"
     if ($opt.FullTests) {
-        Write-Host "  - full tests: save_format_selftest, crash_triage_selftest, debug_run_selftest, inspect_miss_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, settings_golden_test, safe_mode_test, host_ui_test, screenshot_test, host_title_test, arch_fixture_test, audio_test, audio_fidelity, audio_mixer_test, mode_test, error_config_test, save_backup_test, save_atomic_test, file_dialog_test, playtest, conformance (5 headless scenarios, --check scanline-aligned gate)"
+        Write-Host "  - full tests: save_format_selftest, crash_triage_selftest, debug_run_selftest, inspect_miss_selftest, test_lift_tables, video_selftest, runtime_selftest, enhancements_test, host_options_test, settings_golden_test, safe_mode_test, error_page_test, host_ui_test, screenshot_test, host_title_test, arch_fixture_test, audio_test, audio_fidelity, audio_mixer_test, mode_test, error_config_test, save_backup_test, save_atomic_test, file_dialog_test, playtest, conformance (5 headless scenarios, --check scanline-aligned gate)"
     }
     if ($opt.DesktopTests) {
         Write-Host "  - desktop tests: real_mouse_smoke, real_window_smoke (interactive desktop)"
@@ -612,6 +613,7 @@ if ($opt.FullTests) {
         @{ Name = 'host_options_test';    ArgList = @('tools/host_options_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'settings_golden_test'; ArgList = @('tools/settings_golden_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'safe_mode_test';       ArgList = @('tools/safe_mode_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'error_page_test';      ArgList = @('tools/error_page_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'host_ui_test';         ArgList = @('tools/host_ui_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'screenshot_test';      ArgList = @('tools/screenshot_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'host_title_test';      ArgList = @('tools/host_title_test.py', '--exe', $ExePath) },
@@ -624,7 +626,7 @@ if ($opt.FullTests) {
         @{ Name = 'save_backup_test';     ArgList = @('tools/save_backup_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'save_atomic_test';     ArgList = @('tools/save_atomic_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'file_dialog_test';     ArgList = @('tools/file_dialog_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
-        @{ Name = 'playtest';             ArgList = @('tools/playtest.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'playtest';             ArgList = @('tools/playtest.py', '--all', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'conformance';          ArgList = @('tools/conformance.py', 'run', '--scenario', 'all', '--check', '--recomp-exe', $ExePath, '--game-dir', $GameDir) }
     )
     foreach ($step in $fullSteps) {

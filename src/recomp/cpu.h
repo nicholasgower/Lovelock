@@ -138,44 +138,97 @@ int recomp_mem_read8(CPU *cpu, uint32_t addr, uint8_t *out);   /* 1 = handled */
 #endif
 
 /* ---------- Memory access ---------- */
+#ifdef RECOMP_MEM_HOOK
+/* Addresses the hooks never claim: everything between the emulated BIOS data
+ * area and the video window.  runtime16.c and video.c check these bounds.
+ * Nearly every access lands here, so it is tested inline and the hook call is
+ * kept out of line.  Do not force the inlining: the lifted files then take
+ * minutes to compile, and players compile them on their own machines. */
+#define RECOMP_PLAIN_LO 0x500u
+#define RECOMP_PLAIN_HI 0xA0000u
+
+#if defined(_MSC_VER)
+#define RECOMP_COLD static __declspec(noinline)
+#elif defined(__GNUC__)
+#define RECOMP_COLD static __attribute__((noinline, unused))
+#else
+#define RECOMP_COLD static
+#endif
+
+static inline int recomp_plain(uint32_t addr, uint32_t bytes)
+{
+    return addr - RECOMP_PLAIN_LO <= RECOMP_PLAIN_HI - RECOMP_PLAIN_LO - bytes;
+}
+
+RECOMP_COLD uint8_t mem_read8_hooked(CPU *cpu, uint32_t addr)
+{
+    uint8_t v;
+    if (recomp_mem_read8(cpu, addr, &v)) return v;
+    return cpu->mem[addr];
+}
+
+RECOMP_COLD void mem_write8_hooked(CPU *cpu, uint32_t addr, uint8_t val)
+{
+    if (!recomp_mem_write8(cpu, addr, val)) cpu->mem[addr] = val;
+}
+
+/* The second byte wraps within the segment, as on the 8086. */
+RECOMP_COLD uint16_t mem_read16_hooked(CPU *cpu, uint16_t seg, uint16_t off)
+{
+    uint8_t lo = mem_read8_hooked(cpu, seg_off(seg, off));
+    return (uint16_t)(lo | (mem_read8_hooked(cpu,
+                            seg_off(seg, (uint16_t)(off + 1))) << 8));
+}
+
+RECOMP_COLD void mem_write16_hooked(CPU *cpu, uint16_t seg, uint16_t off,
+                                    uint16_t val)
+{
+    mem_write8_hooked(cpu, seg_off(seg, off), (uint8_t)val);
+    mem_write8_hooked(cpu, seg_off(seg, (uint16_t)(off + 1)),
+                      (uint8_t)(val >> 8));
+}
+#endif
+
 static inline uint8_t mem_read8(CPU *cpu, uint16_t seg, uint16_t off)
 {
+    uint32_t addr = seg_off(seg, off);
 #ifdef RECOMP_MEM_HOOK
-    uint8_t v;
-    if (recomp_mem_read8(cpu, seg_off(seg, off), &v)) return v;
+    if (!recomp_plain(addr, 1)) return mem_read8_hooked(cpu, addr);
 #endif
-    return cpu->mem[seg_off(seg, off)];
+    return cpu->mem[addr];
 }
 
 static inline uint16_t mem_read16(CPU *cpu, uint16_t seg, uint16_t off)
 {
-#ifdef RECOMP_MEM_HOOK
-    return (uint16_t)mem_read8(cpu, seg, off) |
-           ((uint16_t)mem_read8(cpu, seg, (uint16_t)(off + 1)) << 8);
-#else
     uint32_t addr = seg_off(seg, off);
-    return (uint16_t)cpu->mem[addr] | ((uint16_t)cpu->mem[addr + 1] << 8);
+#ifdef RECOMP_MEM_HOOK
+    if (off == 0xFFFFu || !recomp_plain(addr, 2))
+        return mem_read16_hooked(cpu, seg, off);
 #endif
+    return (uint16_t)(cpu->mem[addr] | (cpu->mem[addr + 1] << 8));
 }
 
 static inline void mem_write8(CPU *cpu, uint16_t seg, uint16_t off, uint8_t val)
 {
+    uint32_t addr = seg_off(seg, off);
 #ifdef RECOMP_MEM_HOOK
-    if (recomp_mem_write8(cpu, seg_off(seg, off), val)) return;
+    if (!recomp_plain(addr, 1)) { mem_write8_hooked(cpu, addr, val); return; }
 #endif
-    cpu->mem[seg_off(seg, off)] = val;
+    cpu->mem[addr] = val;
 }
 
 static inline void mem_write16(CPU *cpu, uint16_t seg, uint16_t off, uint16_t val)
 {
-#ifdef RECOMP_MEM_HOOK
-    mem_write8(cpu, seg, off, (uint8_t)(val & 0xFF));
-    mem_write8(cpu, seg, (uint16_t)(off + 1), (uint8_t)(val >> 8));
-#else
     uint32_t addr = seg_off(seg, off);
-    cpu->mem[addr] = (uint8_t)(val & 0xFF);
-    cpu->mem[addr + 1] = (uint8_t)(val >> 8);
+#ifdef RECOMP_MEM_HOOK
+    if (off == 0xFFFFu || !recomp_plain(addr, 2)) {
+        mem_write16_hooked(cpu, seg, off, val);
+        return;
+    }
 #endif
+    uint8_t *p = cpu->mem + addr;
+    p[0] = (uint8_t)val;
+    p[1] = (uint8_t)(val >> 8);
 }
 
 /* 32-bit memory access from a 16-bit segment. A 386 in 16-bit code reads
@@ -263,77 +316,94 @@ static inline int parity8(uint8_t v)
     return (~v) & 1;
 }
 
+/* SF, ZF and PF of every 8-bit result.  Flags are computed for almost every
+ * guest instruction, so each helper builds the whole word and stores it once. */
+static const uint8_t recomp_szp8[256] = {
+    0x44, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x80, 0x84, 0x84, 0x80, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x84, 0x80, 0x80, 0x84,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84,
+};
+#define FLAGS_SZP   (FLAG_SF | FLAG_ZF | FLAG_PF)
+#define FLAGS_ARITH (FLAG_CF | FLAG_OF | FLAG_AF | FLAGS_SZP)
+
+static inline unsigned szp16_bits(uint16_t r)
+{
+    return (recomp_szp8[r & 0xFF] & FLAG_PF) | ((r >> 8) & FLAG_SF) |
+           ((unsigned)(r == 0) << 6);
+}
+
 /* Set SF, ZF, PF based on result (8-bit) */
 static inline void set_szp8(CPU *cpu, uint8_t result)
 {
-    cpu->flags &= ~(FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (result == 0)           cpu->flags |= FLAG_ZF;
-    if (result & 0x80)         cpu->flags |= FLAG_SF;
-    if (parity8(result))       cpu->flags |= FLAG_PF;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_SZP) | recomp_szp8[result]);
 }
 
 /* Set SF, ZF, PF based on result (16-bit) */
 static inline void set_szp16(CPU *cpu, uint16_t result)
 {
-    cpu->flags &= ~(FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (result == 0)             cpu->flags |= FLAG_ZF;
-    if (result & 0x8000)         cpu->flags |= FLAG_SF;
-    if (parity8(result & 0xFF))  cpu->flags |= FLAG_PF;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_SZP) | szp16_bits(result));
 }
+
+/* Carry is bit 8/16 of the wide result, auxiliary carry is bit 4 of a^b^r, and
+ * signed overflow is moved from the sign bit up to FLAG_OF (bit 11). */
 
 /* Full flags for ADD (8-bit) */
 static inline uint8_t flags_add8(CPU *cpu, uint8_t a, uint8_t b)
 {
-    uint16_t r = (uint16_t)a + b;
-    uint8_t result = (uint8_t)r;
-    cpu->flags &= ~(FLAG_CF | FLAG_OF | FLAG_AF | FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (r > 0xFF)                              cpu->flags |= FLAG_CF;
-    if (((a ^ b ^ 0x80) & (a ^ result)) & 0x80) cpu->flags |= FLAG_OF;  /* wrong */
-    /* Corrected OF: signed overflow when both operands same sign but result differs */
-    cpu->flags &= ~FLAG_OF;
-    if (((~(a ^ b)) & (a ^ result)) & 0x80)   cpu->flags |= FLAG_OF;
-    if ((a ^ b ^ result) & 0x10)               cpu->flags |= FLAG_AF;
-    set_szp8(cpu, result);
-    return result;
+    unsigned r = (unsigned)a + b;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_ARITH) | recomp_szp8[r & 0xFF] |
+                            ((r >> 8) & FLAG_CF) | ((a ^ b ^ r) & FLAG_AF) |
+                            (((a ^ r) & (b ^ r) & 0x80u) << 4));
+    return (uint8_t)r;
 }
 
 /* Full flags for ADD (16-bit) */
 static inline uint16_t flags_add16(CPU *cpu, uint16_t a, uint16_t b)
 {
     uint32_t r = (uint32_t)a + b;
-    uint16_t result = (uint16_t)r;
-    cpu->flags &= ~(FLAG_CF | FLAG_OF | FLAG_AF | FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (r > 0xFFFF)                                cpu->flags |= FLAG_CF;
-    if (((~(a ^ b)) & (a ^ result)) & 0x8000)     cpu->flags |= FLAG_OF;
-    if ((a ^ b ^ result) & 0x10)                   cpu->flags |= FLAG_AF;
-    set_szp16(cpu, result);
-    return result;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_ARITH) | szp16_bits((uint16_t)r) |
+                            ((r >> 16) & FLAG_CF) | ((a ^ b ^ r) & FLAG_AF) |
+                            (((a ^ r) & (b ^ r) & 0x8000u) >> 4));
+    return (uint16_t)r;
 }
 
 /* Full flags for SUB (8-bit) */
 static inline uint8_t flags_sub8(CPU *cpu, uint8_t a, uint8_t b)
 {
-    uint16_t r = (uint16_t)a - b;
-    uint8_t result = (uint8_t)r;
-    cpu->flags &= ~(FLAG_CF | FLAG_OF | FLAG_AF | FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (a < b)                                     cpu->flags |= FLAG_CF;
-    if (((a ^ b) & (a ^ result)) & 0x80)           cpu->flags |= FLAG_OF;
-    if ((a ^ b ^ result) & 0x10)                   cpu->flags |= FLAG_AF;
-    set_szp8(cpu, result);
-    return result;
+    unsigned r = (unsigned)a - b;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_ARITH) | recomp_szp8[r & 0xFF] |
+                            ((r >> 8) & FLAG_CF) | ((a ^ b ^ r) & FLAG_AF) |
+                            (((a ^ b) & (a ^ r) & 0x80u) << 4));
+    return (uint8_t)r;
 }
 
 /* Full flags for SUB (16-bit) */
 static inline uint16_t flags_sub16(CPU *cpu, uint16_t a, uint16_t b)
 {
     uint32_t r = (uint32_t)a - b;
-    uint16_t result = (uint16_t)r;
-    cpu->flags &= ~(FLAG_CF | FLAG_OF | FLAG_AF | FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (a < b)                                       cpu->flags |= FLAG_CF;
-    if (((a ^ b) & (a ^ result)) & 0x8000)           cpu->flags |= FLAG_OF;
-    if ((a ^ b ^ result) & 0x10)                     cpu->flags |= FLAG_AF;
-    set_szp16(cpu, result);
-    return result;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_ARITH) | szp16_bits((uint16_t)r) |
+                            ((r >> 16) & FLAG_CF) | ((a ^ b ^ r) & FLAG_AF) |
+                            (((a ^ b) & (a ^ r) & 0x8000u) >> 4));
+    return (uint16_t)r;
 }
 
 /* Flags-only CMP (doesn't store result) */
@@ -660,11 +730,17 @@ void recomp_tick(CPU *cpu);
  * the stack base it measures against. */
 #ifdef RECOMP_TRACE
 int recomp_enter(const char *fn);
+/* recomp_enter() for one call site.  *site remembers whether any host hook
+ * cares about this function, so the others skip every name comparison. */
+int recomp_enter_site(const char *fn, unsigned char *site);
 void recomp_trace_dump(const char *why);
 /* recomp_enter() returns nonzero only when an opt-in enhancement overrides
  * the named guest function (ENH_HOOK_SKIP_DEFAULT); default path returns 0
  * and the lifted body runs unchanged. */
-#define RECOMP_ENTER(name) do { if (recomp_enter(name)) return; } while (0)
+#define RECOMP_ENTER(name) do { \
+        static unsigned char recomp_site; \
+        if (recomp_enter_site(name, &recomp_site)) return; \
+    } while (0)
 #else
 #define RECOMP_ENTER(name) ((void)0)
 #endif

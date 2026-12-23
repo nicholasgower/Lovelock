@@ -1,10 +1,10 @@
 # Release, verification and packaging
 
-Current project version: **0.6.0** (from `project(Lovelock VERSION 0.6.0)`
-in `CMakeLists.txt`, matched by the `## 0.6.0` heading in `CHANGELOG.md`).
+Current project version: **0.6.1** (from `project(Lovelock VERSION 0.6.1)`
+in `CMakeLists.txt`, matched by the `## 0.6.1` heading in `CHANGELOG.md`).
 Existing historical tags are `v0.2.0`, `v0.2.1`, `v0.3.0`, `v0.4.0`,
-`v0.4.1` and `v0.5.0`; the public repository is `nicholasgower/Lovelock`, its official
-v0.4.0 release was the first Lovelock release, and v0.6.0 is the current minor
+`v0.4.1`, `v0.5.0` and `v0.6.0`; the public repository is `nicholasgower/Lovelock`, its official
+v0.4.0 release was the first Lovelock release, and v0.6.1 is the current patch
 release.  Do not push a public tag or publish a release without maintainer
 approval.
 
@@ -146,10 +146,10 @@ checkout and user-supplied game directory:
    `save_format.py --selftest` (game-free save/PCX table selftest), `test_lift_tables.py`, `run_video_selftest.py` (233 checks),
    `run_runtime_selftest.py` (game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (18 cases),
-   `host_options_test.py` (61 headless CLI/prefs/env/keymap cases),
-   `settings_golden_test.py` (420 cases), `safe_mode_test.py` (27 cases),
-   `host_ui_test.py` (10,731 game-free C overlay checks + 35 headless
-   overlay/restart boot cases, 38 on SDL2; see `docs/OVERLAY.md`),
+   `host_options_test.py` (67 headless CLI/prefs/env/keymap cases),
+   `settings_golden_test.py` (462 cases), `safe_mode_test.py` (27 cases),
+   `host_ui_test.py` (41,300 game-free C overlay checks + 51 headless
+   overlay/restart boot cases, 75 on SDL2; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (74 cases),
    `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
@@ -279,10 +279,17 @@ SHA-256-verified downloads:
 | Python standalone | CPython 3.12.16+20261215 (`windows-msvc`, `linux-gnu`, stripped) | astral-sh/python-build-standalone |
 | SDL2 source / static library | 2.32.10 | libsdl-org/SDL release |
 | appimagetool (packaging only) | 1.9.1 x86_64 | AppImage/appimagetool release |
+| AppImage runtime (start of the AppImage; [licenses](../scripts/appimage-runtime-licenses.txt)) | 20251108 x86_64 | AppImage/type2-runtime release |
+
+The lifter comes from pcrecomp commit `f7aa4db` plus
+`scripts/pcrecomp-computed-ret.patch`; the script stops if the files differ
+(`PCRECOMP_FILES`).  `tools/linux_package_test.py` replaces the lifter with a
+stand-in, but first has the packaged one translate a few synthetic bytes that need
+the patch.
 
 The script stages a trimmed `payload/{python,zig,app,licenses,BUILD_ID}` (plus
 `payload/sdl` on Linux), builds the stripped bootstrap with Zig for each target
-(`x86_64-windows-gnu` and static `x86_64-linux-musl`), verifies no generated
+(`x86_64-windows-gnu` and `x86_64-linux-gnu.2.17`), verifies no generated
 `recomp_*.c`, game files, `.pdb`, Python caches/packages or non-target Zig
 toolchain directories are present, and writes:
 
@@ -340,18 +347,42 @@ both the staged Windows payload and the extracted Linux tarball):
 Full audit, component breakdown and the Rust/Zig/compiler-requirement
 decision report are in [docs/SIZE.md](SIZE.md).
 
-**Linux SDL2 build prerequisite:** the script expects a static SDL2 bundle at
-`work/release_tools/sdl-linux/{include,lib/libSDL2.a}`.  It was built from the
-pinned SDL2 2.32.10 source with Zig targeting `x86_64-linux-musl`, X11 (shared
-loading) and PulseAudio (shared loading), and no ALSA/Wayland/OpenGL/Vulkan;
-X11 and PulseAudio development headers plus runtime `.so` files for
-soname detection came from Ubuntu packages.  On a Linux host, build the same
-configuration with CMake using `zig cc -target x86_64-linux-musl` (or a musl
-cross compiler) and copy `libSDL2.a` and the public SDL/X11 headers into that
-directory.  The resulting player-built Linux executable is a static ELF
-(no dynamic libc or SDL dependency) and still loads X11/PulseAudio libraries
-at runtime via SDL's dynamic loaders.  The same static bundle is linked into
-the Linux `Lovelock` bootstrap for the graphical builder menu.
+### Linux programs, glibc and SDL2
+
+The setup program and the game built on the player's PC are linked for
+`x86_64-linux-gnu.2.17`: they use the system's glibc, version 2.17 (2012) or
+newer, which the bundled Python needs as well.  SDL2 is linked in statically and
+opens these libraries when it starts:
+
+| Library | Needed for |
+|---|---|
+| `libX11.so.6`, `libXext.so.6` | A window.  On Wayland this goes through XWayland. |
+| `libXcursor`, `libXi`, `libXfixes`, `libXrandr`, `libXss` | Optional extras |
+| `libpulse.so.0` | Sound with PulseAudio or PipeWire |
+| `libasound.so.2` | Sound with ALSA, if there is no PulseAudio |
+
+Do not go back to `x86_64-linux-musl`.  A static musl program cannot open
+libraries at run time, so v0.6.0 and earlier packages had neither a window nor
+sound.  Distributions without glibc (Alpine) and without the usual loader path
+(NixOS) cannot run the package; its bundled Python never ran there either.
+
+`scripts/build_sdl_linux.py` builds the SDL2 bundle in
+`work/release_tools/sdl-linux` from the pinned SDL2 source and pinned Debian 10
+header packages, on Windows or Linux.  It needs CMake and Ninja.
+`package_builder.py` runs it when the bundle is missing or was built from other
+inputs.  It stops if SDL2 is configured without one of the libraries above, or
+with the `offscreen` driver, which makes a program without a display run on unseen.
+
+On Windows the AppImage step needs WSL.  On Linux, `package_builder.py --platform
+linux` builds both Linux archives directly, as the CI job `linux-package` does.
+
+Test both archives on Linux.  This needs no game files, and uses its own X and
+sound servers:
+
+```sh
+python3 tools/linux_package_test.py --stage <unpacked tarball>
+python3 tools/linux_package_test.py --appimage <file.AppImage>
+```
 
 Verification for the bootstrap is `tools/builder_test.py --stage
 <staged release> --game-dir <SimEarth dir>`; it creates an all-lowercase dump,
@@ -360,12 +391,12 @@ tests paths with spaces, already-built reruns, kept-copy rebuilds, missing-file
 headless `--play` (watchdog exit 3).  It was also run on Linux against the
 extracted tarball and unpacked AppImage with a lowercase dump on ext4.
 `tools/builder_gui_test.py --exe <bootstrap> [--game-dir <dir>]` covers the
-graphical builder menu headlessly: 35 game-free checks on Windows / 37 on
+graphical builder menu headlessly: 47 game-free checks on Windows / 49 on
 Linux (defaults, folder
 picker queue/cancel, live checklist, text edit/Tab focus, config persistence,
 BMP snapshots, `--help`, Linux no-args/no-TTY GUI trigger), plus the full
 worker-thread build + hidden-menu Play/restore flow on a staged release with a
-real game copy (57 checks on Windows, 59 on Linux).  The builder GUI is
+real game copy (69 checks on Windows, 71 on Linux).  The builder GUI is
 documented in [BUILDER.md](BUILDER.md).
 
 ## Versioning and tagging
@@ -379,20 +410,20 @@ documented in [BUILDER.md](BUILDER.md).
 
   ```powershell
   # Only after the release checklist passes and a maintainer approves release:
-  git tag -a v0.6.0 -m "Lovelock 0.6.0"
-  git push origin v0.6.0
+  git tag -a v0.6.1 -m "Lovelock 0.6.1"
+  git push origin v0.6.1
   ```
 
 - Keep `CMakeLists.txt`/`CHANGELOG.md` at the current release version while
   release-verification and CI tooling changes are integrated.
-- Historical tags `v0.3.0` through `v0.5.0` remain on their original
-  commits; the official v0.6.0 release is created on `nicholasgower/Lovelock`
+- Historical tags `v0.3.0` through `v0.6.0` remain on their original
+  commits; the official v0.6.1 release is created on `nicholasgower/Lovelock`
   with the portable archives and source archive as assets.
 
 ## Release checklist
 
 - [ ] Version is aligned in `CMakeLists.txt` and `CHANGELOG.md` (currently
-      `0.6.0`); docs/STATUS known limitations are current.
+      `0.6.1`); docs/STATUS known limitations are current.
 - [ ] `git status` is clean (no tracked game files, generated lift C, binaries,
       `work/`, build outputs or untracked release artifacts).
 - [ ] Game-free checks pass without game data or lifted code:
@@ -413,7 +444,7 @@ documented in [BUILDER.md](BUILDER.md).
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
       selftests, `test_lift_tables.py`, 233 video selftest
       checks, the runtime selftest, 17 `enhancements_test.py` cases,
-      61 headless `host_options_test.py` cases, 8 `screenshot_test.py` cases, 10,731+35 `host_ui_test.py`
+      67 headless `host_options_test.py` cases, 8 `screenshot_test.py` cases, 41,300+51 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,
       19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
@@ -431,6 +462,9 @@ documented in [BUILDER.md](BUILDER.md).
       or game files.
 - [ ] `tools\builder_test.py` passes on the staged Windows release and on the
       extracted Linux tarball/AppImage with an all-lowercase SimEarth dump.
+- [ ] `tools/linux_package_test.py` passes on the Linux tarball and AppImage (the
+      CI job `linux-package` runs it), and a person has opened the AppImage on a
+      Linux desktop, built the game, and seen and heard it.
 - [ ] `tools\builder_gui_test.py --exe <bootstrap> --game-dir <dir>` passes
       headlessly on the staged Windows release and Linux tarball/AppImage
       (game-free checks + graphical Build and Play/restore flow).
@@ -460,7 +494,13 @@ documented in [BUILDER.md](BUILDER.md).
   `save_backup_test.py`, `audio_test.py`, `mode_test.py`,
   `error_config_test.py`, `playtest.py`) run locally or in the self-hosted
   workflow.
-  A second job, `arm64`, runs the game-free selftests on an ARM64 runner.  Release
+  The job `linux-package` builds the Linux tarball and AppImage like a release,
+  with a stand-in for the lifted code, and requires a real X11 window with the
+  right picture and a tone in a real PulseAudio stream, also on Ubuntu 18.04.
+  It also upgrades an outdated build with the Build and Play buttons, checks the
+  contents with `tools/check_packages.py`, and keeps the archives as the artifact
+  `linux-packages`.
+  Another job, `arm64`, runs the game-free selftests on an ARM64 runner.  Release
   archives are x64 only; [ARM64.md](ARM64.md#packaging) lists what ARM64 ones need.
   A third job, `macos`, builds `Lovelock.app` with a stand-in for the lifted code
   and runs the game-free selftests on Apple Silicon ([MACOS.md](MACOS.md)).

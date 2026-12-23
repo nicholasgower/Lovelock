@@ -1,4 +1,4 @@
-﻿/*
+/*
  * runtime16.c - DOS/BIOS/mouse/timer/overlay runtime for SimEarth recomp.
  *
  * First-boot implementation modelled on pcrecomp's recomp16/DinoPark hosts:
@@ -25,7 +25,9 @@
 #include "host/save_paths.h"
 #include "host/save_service.h"
 #include "host/save_txn.h"
+#include "host/host_error.h"
 #include "pit_timer.h"
+#include "log_line.h"
 #include "bda_kbd.h"
 #include "bios_font.h"
 #include <stdio.h>
@@ -85,7 +87,9 @@ static int  g_host_wheel_pending;
 static void mouse_wheel_poll(CPU *cpu);
 static void host_command_point(CPU *cpu);
 static void host_command_menu(CPU *cpu);
+static void host_command_planet(CPU *cpu, const char *fn);
 static void canvas_repaint_poll(CPU *cpu, const char *fn);
+#define EVENT_LOOP_FN        "fn_04CA4"
 static void dialog_center_poll(CPU *cpu, const char *fn);
 void int_handler(CPU *cpu, int vec);
 
@@ -146,6 +150,8 @@ static void copyprotect_autofill(CPU *cpu)
 int g_recomp_tick_budget = RECOMP_TICK_BUDGET;
 static unsigned long g_tick_polls;
 static int g_poll_in_progress;
+static unsigned long long g_vclock_ns;
+static unsigned g_vclock_step, g_vclock_loop_step;
 static int g_in_irq_dispatch;
 static uint16_t g_guest_sp_min = 0xFFFFu;
 #define GUEST_MAIN_STACK_SEG 0x5169u
@@ -249,6 +255,7 @@ static void idle_rate_sleep(CPU *cpu)
 void recomp_tick(CPU *cpu)
 {
     g_recomp_tick_budget = tick_budget();
+    g_vclock_ns += g_vclock_loop_step;
     if (!cpu) cpu = g_cpu;
     if (!cpu || cpu->halted) return;
     note_guest_sp(cpu);
@@ -352,6 +359,22 @@ static void ultra_menu_refresh_checkmarks(CPU *cpu)
     }
 }
 
+/* menu_key_table holds raw Speed commands for the digits: 0 Pause, 1 Slow,
+ * 2 Moderate, 3 Fast.  They move down two rows with the menu.  Entries are
+ * recognized by key and original target, so doing this again is harmless. */
+static void ultra_patch_digit_keys(CPU *cpu)
+{
+    uint16_t at = SIMEARTH_SYM_MENU_KEY_TABLE_OFFSET;
+    for (unsigned i = 0; i < SIMEARTH_SYM_MENU_KEY_TABLE_SIZE / 4u; i++, at += 4) {
+        uint16_t key = mem_read16(cpu, ULTRA_DGROUP_SEG, at);
+        uint16_t target = mem_read16(cpu, ULTRA_DGROUP_SEG, (uint16_t)(at + 2u));
+        if (!key) break;
+        if (key >= '0' && key <= '3' && target == 0xFD53u - (key - '0'))
+            mem_write16(cpu, ULTRA_DGROUP_SEG, (uint16_t)(at + 2u),
+                        (uint16_t)(target + 2u));
+    }
+}
+
 static void ultra_patch_menu(CPU *cpu)
 {
     if (!cpu || !cpu->mem) return;
@@ -416,6 +439,7 @@ static void ultra_patch_menu(CPU *cpu)
     cpu->mem[root + 0x1Au] = (uint8_t)(ULTRA_SCRATCH_SEG & 0xFFu);
     cpu->mem[root + 0x1Bu] = (uint8_t)(ULTRA_SCRATCH_SEG >> 8);
     g_ultra_menu_patched = 1;
+    ultra_patch_digit_keys(cpu);
     ultra_menu_refresh_checkmarks(cpu);
     if (trace_enabled()) trace_log("[HOST] speed menu: Uncapped+Ultra Fast added\n");
 }
@@ -1101,12 +1125,98 @@ const char *runtime_current_fn(void) {
     if (d > RECOMP_FN_STACK_MAX) d = RECOMP_FN_STACK_MAX;
     return g_recomp_fn_stack[d - 1] ? g_recomp_fn_stack[d - 1] : "";
 }
-static void (*g_main_loop_hook)(CPU *cpu);
-void runtime_set_main_loop_hook(void (*hook)(CPU *cpu)) { g_main_loop_hook = hook; }
+static RuntimeMainLoopHook g_main_loop_hook[RUNTIME_MAIN_LOOP_HOOKS];
+static int g_main_loop_hooks;
+int runtime_set_main_loop_hook(RuntimeMainLoopHook hook, int on) {
+    int slot = -1;
+    for (int i = RUNTIME_MAIN_LOOP_HOOKS - 1; i >= 0; i--) {
+        if (g_main_loop_hook[i] == hook) {
+            if (!on) { g_main_loop_hook[i] = NULL; g_main_loop_hooks--; }
+            return 0;
+        }
+        if (!g_main_loop_hook[i]) slot = i;
+    }
+    if (!on) return 0;
+    if (slot < 0) return -1;
+    g_main_loop_hook[slot] = hook;
+    g_main_loop_hooks++;
+    return 0;
+}
+static void main_loop_hooks_run(CPU *cpu) {
+    for (int i = 0; i < RUNTIME_MAIN_LOOP_HOOKS; i++)
+        if (g_main_loop_hook[i]) g_main_loop_hook[i](cpu);
+}
 
-int recomp_enter(const char *fn) {
-    if (g_cpu) note_guest_sp(g_cpu);
-    if (g_cpu) runtime_service_polls(g_cpu, "enter");
+/* Every guest function that a hook below compares by name.  A function missing
+ * here never reaches its hook; tools/check_hook_names.py enforces the list. */
+static const char *const g_hooked_fns[] = {
+    "fn_0BA90", "fn_0BBB5", "fn_0C867", "fn_0CDC8", "fn_0D0F3", "fn_0D80E",
+    "fn_1AF13", "fn_1B82E", "fn_1B9B4", "fn_1C09B", "fn_1C858", "fn_1D564",
+    "fn_1D950", "fn_25F0A", "ovl24_2E747", "ovl24_2E937", "ovl27_2FE6E",
+    EVENT_LOOP_FN, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME,
+    /* save_service.c */
+    "fn_03D4C", "fn_04CA4", "fn_094B3", "fn_1676C", "fn_1A80D", "fn_1A821",
+    "fn_1AB70", "fn_25426", "fn_254DA", "fn_2568C", "fn_2578A", "fn_26666",
+    "fn_037C3", "fn_1C0D3", SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME,
+    SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME,
+};
+
+enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED };
+
+static unsigned char classify_site(const char *fn)
+{
+    for (size_t i = 0; i < sizeof g_hooked_fns / sizeof g_hooked_fns[0]; i++)
+        if (!strcmp(fn, g_hooked_fns[i])) return SITE_HOOKED;
+    return SITE_PLAIN;
+}
+
+static int recomp_enter_hooks(const char *fn);
+
+/* Guest calls between two interrupt/input polls.  Calls take well under a
+ * microsecond, so this delays an interrupt by microseconds but removes most of
+ * the polling cost.  SIMEARTH_ENTER_POLL=1 polls on every call. */
+#define ENTER_POLL_CALLS 16
+static int g_enter_budget;
+
+static void enter_poll(void)
+{
+    static int calls;
+    if (!calls) {
+        const char *s = getenv("SIMEARTH_ENTER_POLL");
+        calls = s ? atoi(s) : ENTER_POLL_CALLS;
+        if (calls < 1 || calls > 4096) calls = ENTER_POLL_CALLS;
+    }
+    g_enter_budget = calls;
+    runtime_service_polls(g_cpu, "enter");
+}
+
+int recomp_enter_site(const char *fn, unsigned char *site)
+{
+    g_vclock_ns += g_vclock_step;
+    if (*site == SITE_NEW) *site = classify_site(fn);
+    if (g_cpu) {
+        note_guest_sp(g_cpu);
+        /* Hooked functions include the ones wait loops spin on. */
+        if (--g_enter_budget <= 0 || *site == SITE_HOOKED) enter_poll();
+    }
+    if (*site == SITE_HOOKED || g_fn_pos < 140) return recomp_enter_hooks(fn);
+    g_fn_ring[g_fn_pos++ % TRACE_RING] = fn;
+    return g_cpu ? enhancements_guest_enter(g_cpu, fn) : 0;
+}
+
+/* Unlike a call site, a direct call always polls. */
+int recomp_enter(const char *fn)
+{
+    g_vclock_ns += g_vclock_step;
+    if (g_cpu) {
+        note_guest_sp(g_cpu);
+        enter_poll();
+    }
+    return recomp_enter_hooks(fn);
+}
+
+static int recomp_enter_hooks(const char *fn)
+{
     if (g_cpu && !strcmp(fn, "fn_0D0F3"))
         menu_click_sticky_begin(g_cpu);
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME))
@@ -1115,9 +1225,9 @@ int recomp_enter(const char *fn) {
     if (g_cpu) dialog_center_poll(g_cpu, fn);
     /* main_loop polls its step timer (fn_1AF13) between steps; the same function
      * called from inside a step has another return segment. */
-    if (g_main_loop_hook && g_cpu && !strcmp(fn, "fn_1AF13") &&
+    if (g_main_loop_hooks && g_cpu && !strcmp(fn, "fn_1AF13") &&
         mem_read16(g_cpu, g_cpu->ss, (uint16_t)(g_cpu->sp + 2)) == ULTRA_MAIN_LOOP_SEG)
-        g_main_loop_hook(g_cpu);
+        main_loop_hooks_run(g_cpu);
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && save_service_guest_enter(g_cpu, fn)) return 1;
@@ -1126,6 +1236,7 @@ int recomp_enter(const char *fn) {
         host_command_point(g_cpu);
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME))
         host_command_menu(g_cpu);
+    if (g_cpu) host_command_planet(g_cpu, fn);
     if (g_cpu && ultra_guest_enter(g_cpu, fn)) return 1;
 #ifndef SIMEARTH_SELFTEST
     if (g_cpu && !strcmp(fn, "fn_1AF13")) idle_wait_throttle(g_cpu);
@@ -1133,8 +1244,8 @@ int recomp_enter(const char *fn) {
     int skip_body = 0;
     if (g_cpu) skip_body = enhancements_guest_enter(g_cpu, fn);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
-        fprintf(stderr, "[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
-                g_fn_pos, fn, g_cpu->sp, g_cpu->ax, g_cpu->bx, g_cpu->ds, g_cpu->es);
+        log_printf("[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
+                   g_fn_pos, fn, g_cpu->sp, g_cpu->ax, g_cpu->bx, g_cpu->ds, g_cpu->es);
     }
     g_fn_ring[g_fn_pos++ % TRACE_RING] = fn;
     return skip_body;
@@ -1145,12 +1256,17 @@ static void trace_recent(const char *tag) {
     if (!trace_enabled()) return;
     unsigned n = g_fn_pos < TRACE_RING ? g_fn_pos : TRACE_RING;
     unsigned start = g_fn_pos < TRACE_RING ? 0 : g_fn_pos % TRACE_RING;
-    fprintf(stderr, "[recent] %s:", tag);
+    LogLine l;
+    l.n = 0;
+    log_line_add(&l, "[recent] ");
+    log_line_add(&l, tag);
+    log_line_add(&l, ":");
     for (unsigned i = 0; i < n && i < 24; i++) {
         unsigned k = (start + n - 24 + i) % TRACE_RING;
-        fprintf(stderr, " %s", g_fn_ring[k]);
+        log_line_add(&l, " ");
+        log_line_add(&l, g_fn_ring[k]);
     }
-    fprintf(stderr, "\n");
+    log_line_end(&l);
 }
 #else
 static void trace_recent(const char *tag) { (void)tag; }
@@ -1159,10 +1275,18 @@ static void trace_recent(const char *tag) { (void)tag; }
 void recomp_trace_dump(const char *why) {
     unsigned n = g_fn_pos < TRACE_RING ? g_fn_pos : TRACE_RING;
     unsigned start = g_fn_pos < TRACE_RING ? 0 : g_fn_pos % TRACE_RING;
-    fprintf(stderr, "[trace] %s: last %u lifted calls (oldest first):", why, n);
-    for (unsigned i = 0; i < n; i++)
-        fprintf(stderr, " %s", g_fn_ring[(start + i) % TRACE_RING]);
-    fprintf(stderr, "\n");
+    char count[64];
+    snprintf(count, sizeof count, ": last %u lifted calls (oldest first):", n);
+    LogLine l;
+    l.n = 0;
+    log_line_add(&l, "[trace] ");
+    log_line_add(&l, why);
+    log_line_add(&l, count);
+    for (unsigned i = 0; i < n; i++) {
+        log_line_add(&l, " ");
+        log_line_add(&l, g_fn_ring[(start + i) % TRACE_RING]);
+    }
+    log_line_end(&l);
 }
 void recomp_debug_recent(const char *tag)
 {
@@ -1170,13 +1294,18 @@ void recomp_debug_recent(const char *tag)
     if (!trace_enabled()) return;
     unsigned n = g_fn_pos < TRACE_RING ? g_fn_pos : TRACE_RING;
     unsigned start = g_fn_pos < TRACE_RING ? 0 : g_fn_pos % TRACE_RING;
-    fprintf(stderr, "[ctx] %s:", tag);
+    LogLine l;
+    l.n = 0;
+    log_line_add(&l, "[ctx] ");
+    log_line_add(&l, tag);
+    log_line_add(&l, ":");
     unsigned show = n < 16 ? n : 16;
     for (unsigned i = 0; i < show; i++) {
         unsigned k = (start + n - show + i) % TRACE_RING;
-        fprintf(stderr, " %s", g_fn_ring[k]);
+        log_line_add(&l, " ");
+        log_line_add(&l, g_fn_ring[k]);
     }
-    fprintf(stderr, "\n");
+    log_line_end(&l);
 #else
     (void)tag;
 #endif
@@ -1228,7 +1357,7 @@ void trace_log(const char *fmt, ...)
     if (!trace_enabled()) return;
     va_list ap;
     va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
+    log_vprintf(fmt, ap);
     va_end(ap);
 }
 
@@ -1239,8 +1368,52 @@ static unsigned long g_selftest_ms;
 static int g_selftest_clock;
 #endif
 
+/* Virtual clock for tools/perf_bench.py.  SIMEARTH_VCLOCK_NS=<n> replaces wall
+ * time with n nanoseconds per lifted function call or loop poll (plus every
+ * host sleep), so two builds given the same script do exactly the same guest
+ * work and can be compared byte for byte.  A loop poll stands for thousands of
+ * iterations; SIMEARTH_VCLOCK_LOOP_NS gives it its own cost, or a guest that
+ * waits in a loop without calls hardly moves time.  SIMEARTH_VCLOCK_END_MS
+ * stops the run at that virtual time.  Off (one predictable branch) unless requested. */
+static unsigned long long g_vclock_ns, g_vclock_end_ns;
+static unsigned g_vclock_step, g_vclock_loop_step;
+
+void runtime_vclock_init(void)
+{
+    const char *s = getenv("SIMEARTH_VCLOCK_NS");
+    const char *e = getenv("SIMEARTH_VCLOCK_END_MS");
+    int v = s ? atoi(s) : 0;
+    if (v <= 0 || v > 1000000) return;
+    g_vclock_step = g_vclock_loop_step = (unsigned)v;
+    s = getenv("SIMEARTH_VCLOCK_LOOP_NS");
+    v = s ? atoi(s) : 0;
+    if (v > 0 && v <= 1000000) g_vclock_loop_step = (unsigned)v;
+    g_vclock_ns = 1000000000ULL;
+    if (e && atoi(e) > 0)
+        g_vclock_end_ns = g_vclock_ns + (unsigned long long)atoi(e) * 1000000ULL;
+}
+
+int runtime_vclock_active(void) { return g_vclock_step != 0; }
+
+int runtime_vclock_expired(void)
+{
+    return g_vclock_end_ns && g_vclock_ns >= g_vclock_end_ns;
+}
+
+void runtime_vclock_sleep(unsigned ms)
+{
+    g_vclock_ns += (unsigned long long)ms * 1000000ULL;
+}
+
+/* Calendar time for the guest; fixed under the virtual clock. */
+static time_t guest_time(void)
+{
+    return g_vclock_step ? (time_t)662688000 : time(NULL);   /* 1991-01-01 */
+}
+
 unsigned long host_ms(void)
 {
+    if (g_vclock_step) return (unsigned long)(g_vclock_ns / 1000000ULL);
 #ifdef SIMEARTH_SELFTEST
     if (g_selftest_clock) return g_selftest_ms;
 #endif
@@ -1271,6 +1444,7 @@ unsigned long host_elapsed_ms(void)
 /* Monotonic host microseconds for PIT channel 0 tick scheduling. */
 unsigned long long host_us(void)
 {
+    if (g_vclock_step) return g_vclock_ns / 1000ULL;
 #ifdef SIMEARTH_SELFTEST
     if (g_selftest_clock) return (unsigned long long)g_selftest_ms * 1000ULL;
 #endif
@@ -1934,14 +2108,18 @@ static void cwd_write_candidates(const char *name, char *primary,
  * logged and the save goes on.  Returns 1 and fills rec if a backup was made. */
 static int backup_pla_file(const char *src, SaveBackupRecord *rec)
 {
-    char err[HOST_PATH_MAX + 300];
+    char err[HOST_PATH_MAX + 300], dir[HOST_PATH_MAX];
+    if (!save_dir_path(SAVE_DIR_BACKUPS, dir, sizeof dir)) dir[0] = 0;
     if (!save_backup_make(src, g_game_dir, rec, err, sizeof err)) {
         fprintf(stderr, "[DOS] backup warning: '%s': %s; guest save continues\n",
                 src, err);
+        host_error_report(HOST_ERR_BACKUP, dir, "No backup of '%s': %s",
+                          host_path_base(src), err);
         return 0;
     }
     fprintf(stderr, "[DOS] backup '%s' -> '%s' (%llu bytes)\n",
             src, rec->path, (unsigned long long)rec->size);
+    host_error_resolved(HOST_ERR_BACKUP, dir);
     return 1;
 }
 
@@ -2246,17 +2424,19 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
     *out = NULL;
     if (!SAVE_TXN_SUPPORTED) return 0;
     int kind = 0;
+    int refused = 0;
     char mapped[HOST_PATH_MAX];
+    const char *tried = mapped;
+    char primary[GUEST_PATH_UTF8], fallback[GUEST_PATH_UTF8];
+    errno = 0;
     if (file_dialog_lookup_mapping(name, &kind, mapped, sizeof mapped)) {
         /* Opening the save alias must keep failing; see open_game_file(). */
         if (kind != FILE_DIALOG_KIND_SAVE || !is_create) return 0;
         *out = save_txn_begin(mapped, g_game_dir, 1, backup_if_enabled);
     } else {
         if (!has_pla_extension(name)) return 0;
-        char primary[GUEST_PATH_UTF8], fallback[GUEST_PATH_UTF8];
         cwd_write_candidates(name, primary, sizeof primary,
                              fallback, sizeof fallback);
-        int refused = 0;
         if (primary[0] && parent_dir_exists(primary)) {
             *out = save_txn_begin(primary, g_game_dir, is_create,
                                   backup_if_enabled);
@@ -2265,9 +2445,27 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
         if (!*out && !refused && fallback[0] && strcmp(primary, fallback) != 0)
             *out = save_txn_begin(fallback, g_game_dir, is_create,
                                   backup_if_enabled);
+        tried = fallback[0] ? fallback : primary;
     }
+    /* A failed open is only the game asking whether the file exists. */
+    if (is_create && !*out && errno != EPERM)   /* save_txn_begin() told why */
+        host_error_report(HOST_ERR_SAVE, tried, "Cannot write '%s'%s%s", tried,
+                          errno ? ": " : "", errno ? strerror(errno) : "");
     g_failed_save_name[0] = 0;
     return 1;
+}
+
+/* File > Snapshot could not create its .pcx file. */
+static void report_snapshot_failure(const char *name)
+{
+    char primary[GUEST_PATH_UTF8], fallback[GUEST_PATH_UTF8];
+    size_t n = strlen(name);
+    int err = errno;
+    if (n < 4 || (strcmp(name + n - 4, ".pcx") && strcmp(name + n - 4, ".PCX"))) return;
+    cwd_write_candidates(name, primary, sizeof primary, fallback, sizeof fallback);
+    const char *path = fallback[0] ? fallback : primary;
+    host_error_report(HOST_ERR_SNAPSHOT, path, "Cannot write '%s'%s%s", path,
+                      err ? ": " : "", err ? strerror(err) : "");
 }
 
 static void fh_attach_save(int h, SaveTxn *save, const char *name)
@@ -2295,6 +2493,9 @@ static void fh_close_all(void)
 #define IVT_SEG           0xF000
 #define IVT_OFF_BASE      0xE000
 static uint8_t g_low[LOWMEM_SIZE];
+#if LOWMEM_SIZE > RECOMP_PLAIN_LO
+#error "cpu.h would bypass lowmem_read8/lowmem_write8"
+#endif
 
 int lowmem_read8(CPU *cpu, uint32_t addr, uint8_t *out)
 {
@@ -2490,6 +2691,12 @@ static int same_ovl_name(int a, int b)
            !strcmp(ovl_basename(g_ovl[a].name), ovl_basename(g_ovl[b].name));
 }
 
+/* Where a file of the original game belongs, for error messages. */
+static void game_file_path(const char *name, char *out, size_t outsz)
+{
+    snprintf(out, outsz, "%s%s%s", g_game_dir, g_game_dir[0] ? "/" : "", name);
+}
+
 static void overlays_parse(void)
 {
     if (g_ovl_parsed || !g_cpu || !g_cpu->mem) return;
@@ -2563,7 +2770,11 @@ static void overlays_parse(void)
             fclose(f);
         }
         if (!g_ovl_file[k]) {
-            fprintf(stderr, "[OVL] ERROR: missing overlay file '%s' in '%s'\n", base, g_game_dir);
+            char path[1024];
+            game_file_path(base, path, sizeof path);
+            host_error_print(HOST_ERR_GAME_FILE_MISSING, path,
+                             "[OVL] ERROR: missing overlay file '%s' in '%s'\n",
+                             base, g_game_dir);
             g_ovl_error = 1;
         }
     }
@@ -2589,8 +2800,11 @@ static void overlays_parse(void)
         long need = (long)max_end - 15;
         if (need < 0) need = 0;
         if (g_ovl_file_len[k] < need) {
-            fprintf(stderr, "[OVL] ERROR: overlay file '%s' is truncated (%ld bytes, need at least %ld)\n",
-                    ovl_basename(g_ovl[k].name), g_ovl_file_len[k], need);
+            char path[1024];
+            game_file_path(ovl_basename(g_ovl[k].name), path, sizeof path);
+            host_error_print(HOST_ERR_GAME_FILE_BAD, path,
+                             "[OVL] ERROR: overlay file '%s' is truncated (%ld bytes, need at least %ld)\n",
+                             ovl_basename(g_ovl[k].name), g_ovl_file_len[k], need);
             g_ovl_error = 1;
         }
     }
@@ -2904,7 +3118,7 @@ static void dos_int21_impl(CPU *cpu)
             break;
         }
         case 0x2A: {
-            time_t t = time(NULL);
+            time_t t = guest_time();
             struct tm *tm = localtime(&t);
             cpu->cx = (uint16_t)(tm->tm_year + 1900);
             cpu->dx = (uint16_t)(((tm->tm_mon + 1) << 8) | tm->tm_mday);
@@ -2912,7 +3126,7 @@ static void dos_int21_impl(CPU *cpu)
             break;
         }
         case 0x2C: {
-            time_t t = time(NULL);
+            time_t t = guest_time();
             struct tm *tm = localtime(&t);
             cpu->cx = (uint16_t)((tm->tm_hour << 8) | tm->tm_min);
             cpu->dx = (uint16_t)((tm->tm_sec << 8) | 0);
@@ -2936,7 +3150,9 @@ static void dos_int21_impl(CPU *cpu)
                 f = save ? save_txn_file(save) : NULL;
             } else {
                 maybe_backup_pla_before_open(name, 1);
+                errno = 0;
                 f = open_game_file(name, "wb+");
+                if (!f) report_snapshot_failure(name);
             }
             trace_log("[DOS] create '%s' -> %s\n", name, f ? "ok" : "fail");
             if (!f) {
@@ -3055,12 +3271,16 @@ static void dos_int21_impl(CPU *cpu)
             FILE *f = fh_get(h);
             if (h == 1 || h == 2) {
                 if (trace_enabled() && cnt < 300) {
-                    fprintf(stderr, "[DOS] write h=%d: ", h);
+                    LogLine l;
+                    l.n = 0;
+                    log_line_add(&l, h == 1 ? "[DOS] write h=1: " : "[DOS] write h=2: ");
                     for (unsigned i = 0; i < cnt; i++) {
                         uint8_t c = cpu->mem[a + i];
-                        fputc((c >= 32 || c == '\n' || c == '\r' || c == '\t') ? c : '.', stderr);
+                        int shown = c >= 32 || c == '\n' || c == '\r' || c == '\t';
+                        char s[2] = { shown ? (char)c : '.', 0 };
+                        log_line_add(&l, s);
                     }
-                    fprintf(stderr, "\n");
+                    log_line_end(&l);
                 }
                 fwrite(cpu->mem + a, 1, cnt, stdout);
                 put = (long)cnt;
@@ -3522,7 +3742,6 @@ static int g_canvas_repaint_pending;
  * the old canvas to the window. */
 static int g_canvas_resize_deferred;
 
-#define EVENT_LOOP_FN        "fn_04CA4"
 #define EVENT_LOOP_BUSY_OFF  0x10D4u  /* nonzero inside menus, drags, dialogs */
 
 /* Drop the globe's cached list so the next draw rebuilds it for the new row
@@ -3690,9 +3909,13 @@ static void bios_int10_impl(CPU *cpu)
     enhancements_dispatch_bios_int10(cpu, ENH_PHASE_EXIT);
 }
 
+static void (*g_input_poll_hook)(CPU *cpu);
+void runtime_set_input_poll_hook(void (*hook)(CPU *cpu)) { g_input_poll_hook = hook; }
+
 static void bios_int16_impl(CPU *cpu)
 {
     uint16_t key;
+    if (g_input_poll_hook && !g_in_irq_dispatch) g_input_poll_hook(cpu);
     /* Service a pending host wheel request at the guest's keyboard-poll
      * point: this is the UI event loop's safe boundary, not inside an active
      * text/graphics redraw where shared DGROUP draw state would be reentered. */
@@ -3909,6 +4132,7 @@ static void mouse_wheel_poll(CPU *cpu)
 /* ---- menu commands and speed control from the host ----------------------
  * See host/guest_command.h, host/guest_speed.h and docs/GUEST_UI.md. */
 #define UI_DGROUP            SIMEARTH_SYM_UI_WINDOW_STACK_SEGMENT
+#define UI_LOOP_ACTIVE       0x10D4u    /* word: fn_04CA4 is running */
 
 /* ui_event_post(0xFD00 | number, 0, 0, 0, 0), as the menu code does it. */
 static uint8_t host_command_post(CPU *cpu, unsigned command)
@@ -3942,9 +4166,13 @@ static int host_command_call(CPU *cpu, GuestCmdCall fn, void *user)
     CPU saved = *cpu;
     if (trace_enabled()) trace_log("[HOST] call begin\n");
     cpu->flags &= ~FLAG_DF;
+    /* As when the event loop itself runs a File command: it is 0 here, and a
+     * nested fn_04CA4 returns at once while it is set. */
+    mem_write16(cpu, UI_DGROUP, UI_LOOP_ACTIVE, 1);
     g_host_call = 1;
     int rc = fn(user, cpu);
     g_host_call = 0;
+    mem_write16(cpu, UI_DGROUP, UI_LOOP_ACTIVE, 0);
     int halted = cpu->halted;
     *cpu = saved;
     cpu->halted = halted;
@@ -3973,6 +4201,27 @@ static void host_command_point(CPU *cpu)
     port.post = host_command_post;
     port.call = host_command_call;
     guest_command_pump(&port, host_ms());
+}
+
+/* Another planet replaces the current one, so work queued for that is stale.
+ *  - File -> Load: ovl24_2E550 has cleared scenario_selector_word and calls
+ *    fn_037C3 before reading the file.  A read error after this point still leaves
+ *    a different planet.  Overlay 23 also calls it from this segment: at boot, which
+ *    is harmless without a planet, and for a running one, which the test skips.
+ *  - New Planet: fn_0BEF5 calls fn_1C0D3 once, after the player's last Cancel.
+ * planet_state_load_sync would miss read errors and also runs when the player
+ * edits model settings. */
+static void host_command_planet(CPU *cpu, const char *fn)
+{
+    int load = !strcmp(fn, "fn_037C3");
+    if (!load && strcmp(fn, "fn_1C0D3") != 0) return;
+    uint16_t from = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 2));
+    if (load ? from != SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT ||
+               mem_read16(cpu, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_SEGMENT,
+                          SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET) != 0
+             : from != SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT) return;
+    guest_command_planet_changed();
+    if (trace_enabled()) trace_log("[HOST] planet %s\n", load ? "load" : "start");
 }
 
 /* Entry of fn_0BBB5, before the Speed numbers are translated back. */
@@ -4524,29 +4773,38 @@ int sim_load_image(CPU *cpu, const char *path)
     (void)save_txn_sweep_stale(".");
     g_cpu = cpu;
     FILE *f = host_fopen(path, "rb");
-    if (!f) { fprintf(stderr, "cannot open %s\n", path); return -1; }
+    if (!f) {
+        host_error_print(errno == ENOENT ? HOST_ERR_GAME_EXE_MISSING
+                                         : HOST_ERR_GAME_EXE_BAD,
+                         path, "cannot open %s\n", path);
+        return -1;
+    }
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
     unsigned char *file = (unsigned char *)malloc((size_t)sz);
-    if (!file) { fclose(f); return -1; }
-    if (fread(file, 1, (size_t)sz, f) != (size_t)sz) { fclose(f); free(file); return -1; }
+    if (!file || fread(file, 1, (size_t)sz, f) != (size_t)sz) {
+        host_error_report(HOST_ERR_GAME_EXE_BAD, path, "Cannot read %s", path);
+        fclose(f);
+        free(file);
+        return -1;
+    }
     fclose(f);
     if (sz < 0x1C || file[0] != 'M' || file[1] != 'Z') {
-        fprintf(stderr, "not an MZ file\n"); free(file); return -1;
+        host_error_print(HOST_ERR_GAME_EXE_BAD, path, "not an MZ file\n"); free(file); return -1;
     }
     uint16_t reloc_cnt = (uint16_t)(file[6] | (file[7] << 8));
     uint16_t reloc_off = (uint16_t)(file[0x18] | (file[0x19] << 8));
     uint16_t hdr_para = (uint16_t)(file[8] | (file[9] << 8));
     unsigned long img_off = (unsigned long)hdr_para * 16;
-    if (img_off >= (unsigned long)sz) { fprintf(stderr, "bad MZ header\n"); free(file); return -1; }
+    if (img_off >= (unsigned long)sz) { host_error_print(HOST_ERR_GAME_EXE_BAD, path, "bad MZ header\n"); free(file); return -1; }
     long img_sz = sz - (long)img_off;
-    if (img_sz > MEM_SIZE) { fprintf(stderr, "image too large\n"); free(file); return -1; }
+    if (img_sz > MEM_SIZE) { host_error_print(HOST_ERR_GAME_EXE_BAD, path, "image too large\n"); free(file); return -1; }
     memcpy(cpu->mem, file + img_off, (size_t)img_sz);
     /* Load segment is 0, so every MZ relocation adds 0; validate the table
        range anyway so a malformed image is rejected like DOS would. */
     if ((unsigned long)reloc_off + (unsigned long)reloc_cnt * 4ul > img_off) {
-        fprintf(stderr, "bad MZ relocation table\n"); free(file); return -1;
+        host_error_print(HOST_ERR_GAME_EXE_BAD, path, "bad MZ relocation table\n"); free(file); return -1;
     }
     for (uint16_t i = 0; i < reloc_cnt; i++) {
         unsigned long ro = (unsigned long)reloc_off + (unsigned long)i * 4ul;
@@ -4554,7 +4812,7 @@ int sim_load_image(CPU *cpu, const char *path)
         uint16_t seg = (uint16_t)(file[ro + 2] | (file[ro + 3] << 8));
         unsigned long lin = (unsigned long)seg * 16ul + off;
         if (lin + 1 >= (unsigned long)img_sz) {
-            fprintf(stderr, "bad MZ relocation entry %u\n", i); free(file); return -1;
+            host_error_print(HOST_ERR_GAME_EXE_BAD, path, "bad MZ relocation entry %u\n", i); free(file); return -1;
         }
     }
     free(file);
@@ -4694,39 +4952,43 @@ static int validate_ndx_dat(const char *dat_name, const char *ndx_name,
     char dat_path[HOST_PATH_MAX + 64], ndx_path[HOST_PATH_MAX + 64];
     long dat_size = 0, ndx_size = 0;
     if (!find_game_data_file(dat_name, dat_path, sizeof dat_path, &dat_size)) {
-        fprintf(stderr, "[RES] ERROR: missing resource file '%s' in '%s'\n",
-                dat_name, g_game_dir);
+        game_file_path(dat_name, dat_path, sizeof dat_path);
+        host_error_print(HOST_ERR_GAME_FILE_MISSING, dat_path,
+                         "[RES] ERROR: missing resource file '%s' in '%s'\n",
+                         dat_name, g_game_dir);
         return -1;
     }
     if (dat_size <= 0) {
-        fprintf(stderr, "[RES] ERROR: resource data file '%s' is empty\n", dat_path);
+        host_error_print(HOST_ERR_GAME_FILE_BAD, dat_path, "[RES] ERROR: resource data file '%s' is empty\n", dat_path);
         return -1;
     }
     if (!find_game_data_file(ndx_name, ndx_path, sizeof ndx_path, &ndx_size)) {
-        fprintf(stderr, "[RES] ERROR: missing resource file '%s' in '%s'\n",
-                ndx_name, g_game_dir);
+        game_file_path(ndx_name, ndx_path, sizeof ndx_path);
+        host_error_print(HOST_ERR_GAME_FILE_MISSING, ndx_path,
+                         "[RES] ERROR: missing resource file '%s' in '%s'\n",
+                         ndx_name, g_game_dir);
         return -1;
     }
     if (ndx_size < 36 || ((ndx_size - 28) % 8) != 0) {
-        fprintf(stderr, "[RES] ERROR: index file '%s' is truncated or malformed (%ld bytes)\n",
+        host_error_print(HOST_ERR_GAME_FILE_BAD, ndx_path, "[RES] ERROR: index file '%s' is truncated or malformed (%ld bytes)\n",
                 ndx_path, ndx_size);
         return -1;
     }
     FILE *f = host_fopen(ndx_path, "rb");
     if (!f) {
-        fprintf(stderr, "[RES] ERROR: cannot open index file '%s'\n", ndx_path);
+        host_error_print(HOST_ERR_GAME_FILE_BAD, ndx_path, "[RES] ERROR: cannot open index file '%s'\n", ndx_path);
         return -1;
     }
     unsigned char *buf = (unsigned char *)malloc((size_t)ndx_size);
     if (!buf) {
         fclose(f);
-        fprintf(stderr, "[RES] ERROR: out of memory reading index file '%s'\n", ndx_path);
+        host_error_print(HOST_ERR_GAME_FILE_BAD, ndx_path, "[RES] ERROR: out of memory reading index file '%s'\n", ndx_path);
         return -1;
     }
     if (fread(buf, 1, (size_t)ndx_size, f) != (size_t)ndx_size) {
         fclose(f);
         free(buf);
-        fprintf(stderr, "[RES] ERROR: cannot read index file '%s'\n", ndx_path);
+        host_error_print(HOST_ERR_GAME_FILE_BAD, ndx_path, "[RES] ERROR: cannot read index file '%s'\n", ndx_path);
         return -1;
     }
     fclose(f);
@@ -4743,7 +5005,7 @@ static int validate_ndx_dat(const char *dat_name, const char *ndx_name,
     }
     free(buf);
     if ((unsigned long)dat_size <= max_off) {
-        fprintf(stderr, "[RES] ERROR: resource data file '%s' is truncated (%ld bytes, index requires at least %lu)\n",
+        host_error_print(HOST_ERR_GAME_FILE_BAD, dat_path, "[RES] ERROR: resource data file '%s' is truncated (%ld bytes, index requires at least %lu)\n",
                 dat_path, dat_size, max_off + 1UL);
         return -1;
     }
@@ -4782,7 +5044,7 @@ static int config_file_valid(void)
         size++;
         if (size > CFG_MAX_FILE_BYTES) {
             fclose(f);
-            fprintf(stderr,
+            host_error_print(HOST_ERR_CONFIG_BAD, path,
                     "[CFG] ERROR: configuration file '%s' is too large (more than %d bytes)\n",
                     path, CFG_MAX_FILE_BYTES);
             return -1;
@@ -4795,7 +5057,7 @@ static int config_file_valid(void)
         if (token == 0) token_start = size;
         if (++token > CFG_MAX_TOKEN_BYTES) {
             fclose(f);
-            fprintf(stderr,
+            host_error_print(HOST_ERR_CONFIG_BAD, path,
                     "[CFG] ERROR: configuration file '%s' has an overlong token at byte %ld (line %ld, max %d bytes)\n",
                     path, token_start, line, CFG_MAX_TOKEN_BYTES);
             return -1;

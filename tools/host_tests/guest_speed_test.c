@@ -179,9 +179,14 @@ static void test_queue(void)
     /* A full queue refuses; an old pending command survives the history. */
     game.dialog = 1;
     GuestCmdTicket first = guest_command_submit(0x10, 0, 0);
-    for (int i = 1; i < GUEST_CMD_QUEUE_MAX; i++)
+    for (int i = 2; i < GUEST_CMD_QUEUE_MAX; i++)
         CHECK(guest_command_submit(0x11, 0, 0) != 0);
     CHECK(guest_command_submit(0x11, 0, 0) == 0);
+    a = guest_command_submit(0x12, GUEST_CMD_FIRST, 0);
+    CHECK(a != 0 && guest_command_submit(0x12, GUEST_CMD_FIRST, 0) == 0);
+    game.dialog = 0;
+    loop(1);
+    CHECK(guest_command_state(a, NULL) == GUEST_CMD_DELIVERED);
     setup(GUEST_SPEED_FAST);
     game.dialog = 1;
     first = guest_command_submit(0x10, 0, 0);
@@ -225,7 +230,7 @@ static int nests(void *user, struct CPU *cpu)
 static int load(void *user, struct CPU *cpu)
 {
     (void)cpu;
-    game.planet = 0;
+    guest_command_planet_changed();
     game.planet = *(int *)user;
     return !game.planet;
 }
@@ -270,6 +275,13 @@ static void test_calls(void)
         loop(4);
         CHECKF(!strcmp(game.log, "53 m3 m3 50 "), "%s", game.log);
     }
+
+    /* Also with the queue full of calls. */
+    setup(GUEST_SPEED_FAST);
+    while (guest_command_submit_call(saw_mode, &ok, 0, 0)) {}
+    guest_speed_pause(GUEST_PAUSE_OVERLAY, 1);
+    loop(3);
+    CHECKF(!strncmp(game.log, "53 m3 ", 6), "%s", game.log);
 
     /* Rules shared with commands. */
     setup(GUEST_SPEED_FAST);
@@ -345,12 +357,70 @@ static void test_load(void)
     loop(5);
     guest_command_submit_call(load, &no, 0, 0);
     loop(2);
+    CHECK(noticed(GUEST_SPEED_NOTICE_TURBO, GUEST_SPEED_SLOW));
+    CHECK(guest_speed_turbo_on());
     guest_speed_turbo(0, game.now);
+    CHECK(!guest_speed_turbo_on());         /* its text goes at once */
     loop(5);
-    CHECK(game.mode == GUEST_SPEED_UNCAPPED);
+    CHECK(game.mode == GUEST_SPEED_UNCAPPED && quiet());
     guest_command_submit_call(load, &yes, 0, 0);
     loop(5);
     CHECK(game.mode == GUEST_SPEED_SLOW);
+    CHECK(noticed(GUEST_SPEED_NOTICE_SPEED, GUEST_SPEED_SLOW));
+}
+
+/* Work for a planet does not reach the next one. */
+static GuestCmdTicket g_in_load;
+
+static int load_and_submit(void *user, struct CPU *cpu)
+{
+    int rc = load(user, cpu);
+    static int ok = 0;
+    g_in_load = guest_command_submit_call(saw_mode, &ok, GUEST_CMD_NEEDS_PLANET, 0);
+    return rc;
+}
+
+static void test_other_planet(void)
+{
+    static int yes = 1, no = 0, ok = 0;
+    GuestCmdReason why;
+    setup(GUEST_SPEED_FAST);
+    GuestCmdTicket before = guest_command_submit_call(saw_mode, &ok,
+                                                      GUEST_CMD_NEEDS_PLANET, 0);
+    guest_command_submit_call(load_and_submit, &yes, 0, 0);
+    GuestCmdTicket save = guest_command_submit(GUEST_CMD_SAVE_PLANET,
+                                               GUEST_CMD_NEEDS_PLANET, 0);
+    GuestCmdTicket any = guest_command_submit(0x10, 0, 0);
+    loop(6);
+    CHECK(guest_command_state(before, NULL) == GUEST_CMD_FINISHED);
+    CHECK(guest_command_state(save, &why) == GUEST_CMD_REJECTED &&
+          why == GUEST_CMD_OTHER_PLANET);
+    CHECK(guest_command_state(any, NULL) == GUEST_CMD_FINISHED);
+    CHECK(guest_command_state(g_in_load, NULL) == GUEST_CMD_FINISHED);
+    CHECK(!strcmp(game.log, "m0 10 m0 "));
+
+    /* The player loads one while the item waits. */
+    game.dialog = 1;
+    save = guest_command_submit_call(saw_mode, &ok, GUEST_CMD_NEEDS_PLANET, 0);
+    loop(2);
+    guest_command_planet_changed();
+    game.dialog = 0;
+    loop(1);
+    CHECK(guest_command_state(save, &why) == GUEST_CMD_REJECTED &&
+          why == GUEST_CMD_OTHER_PLANET);
+    guest_command_submit_call(load, &no, 0, 0);
+    save = guest_command_submit_call(saw_mode, &ok, GUEST_CMD_NEEDS_PLANET, 0);
+    loop(2);
+    CHECK(guest_command_state(save, &why) == GUEST_CMD_REJECTED &&
+          why == GUEST_CMD_NO_PLANET);
+
+    /* A speed change is not lost: it is sent again. */
+    setup(GUEST_SPEED_FAST);
+    guest_command_submit_call(load, &yes, 0, 0);
+    guest_command_submit_call(saw_mode, &ok, 0, 0);
+    step(1);
+    loop(8);
+    CHECK(game.mode == GUEST_SPEED_ULTRA_FAST);
 }
 
 /* ---- speed -------------------------------------------------------------- */
@@ -474,6 +544,42 @@ static void test_turbo(void)
         CHECK(game.mode == GUEST_SPEED_PAUSE);
     }
 
+    /* Several presses before the game looks count in the order they came.
+     * P pause, + and - turbo: the mode with the key as left, then released. */
+    static const struct { const char *keys; int from_pause; uint16_t now, end; }
+        order[] = {
+        { "P+", 0, GUEST_SPEED_UNCAPPED, GUEST_SPEED_PAUSE },
+        { "+P", 0, GUEST_SPEED_PAUSE, GUEST_SPEED_PAUSE },
+        { "P+", 1, GUEST_SPEED_UNCAPPED, GUEST_SPEED_SLOW },
+        { "+P", 1, GUEST_SPEED_PAUSE, GUEST_SPEED_PAUSE },
+        { "+P-", 1, GUEST_SPEED_PAUSE, GUEST_SPEED_PAUSE },
+        { "+P-+", 0, GUEST_SPEED_UNCAPPED, GUEST_SPEED_PAUSE },
+        { "+PP", 0, GUEST_SPEED_SLOW, GUEST_SPEED_SLOW },
+    };
+    for (size_t i = 0; i < sizeof order / sizeof order[0]; i++) {
+        setup(GUEST_SPEED_SLOW);
+        if (order[i].from_pause) { toggle(); loop(5); }
+        for (const char *k = order[i].keys; *k; k++) {
+            if (*k == 'P') toggle();
+            else turbo(*k == '+');
+        }
+        loop(5);
+        CHECKF(game.mode == order[i].now, "%s: %d", order[i].keys, game.mode);
+        turbo(0);
+        loop(5);
+        CHECKF(game.mode == order[i].end, "%s end: %d", order[i].keys, game.mode);
+    }
+
+    /* A pause that is given up on leaves turbo running. */
+    setup(GUEST_SPEED_SLOW);
+    turbo(1); loop(5); quiet();
+    game.dialog = 1;
+    toggle(); loop(200);
+    CHECK(noticed(GUEST_SPEED_NOTICE_BUSY, GUEST_SPEED_SLOW));
+    game.dialog = 0;
+    loop(5);
+    CHECK(game.mode == GUEST_SPEED_UNCAPPED && guest_speed_turbo_on());
+
     /* A step during turbo changes what it returns to. */
     setup(GUEST_SPEED_SLOW);
     turbo(1); loop(5);
@@ -551,6 +657,21 @@ static void test_owners(void)
     guest_speed_pause(GUEST_PAUSE_FOCUS, 0);
     loop(5);
     CHECK(game.mode == GUEST_SPEED_MODERATE);
+
+    /* A host pause ends turbo for good, though the key is still down. */
+    for (uint16_t m = GUEST_SPEED_SLOW; m <= GUEST_SPEED_PAUSE; m++) {
+        setup(m);
+        turbo(1); loop(5); quiet();
+        guest_speed_pause(GUEST_PAUSE_OVERLAY, 1);
+        CHECK(!guest_speed_turbo_on());
+        loop(5);
+        CHECK(game.mode == GUEST_SPEED_PAUSE);
+        guest_speed_pause(GUEST_PAUSE_OVERLAY, 0);
+        loop(5);
+        CHECK(game.mode == m && quiet());
+        turbo(0); loop(5);
+        CHECK(game.mode == m && quiet());
+    }
 
     /* A host pause beats turbo and a new menu choice, and keeps the choice. */
     setup(GUEST_SPEED_FAST);
@@ -632,6 +753,7 @@ int main(void)
     test_queue();
     test_calls();
     test_load();
+    test_other_planet();
     test_unused();
     test_pause_and_steps();
     test_turbo();

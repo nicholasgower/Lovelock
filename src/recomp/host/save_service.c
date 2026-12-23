@@ -11,6 +11,8 @@
 #include "save_service.h"
 
 #include "guest_command.h"
+#include "guest_state.h"
+#include "host_error.h"
 #include "host_path.h"
 #include "host_text.h"
 #include "pla_file.h"
@@ -23,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* Guest addresses (analysis/semantic_symbols.toml, docs/SAVE_SERVICE.md). */
 #define DGROUP              0x5169u
@@ -52,6 +55,7 @@
 #define CS_EVENT_LOOP       0x048Du     /* fn_04CA4 */
 #define CS_FILE_MENU        0x0BA9u     /* fn_0BEF5: New Planet */
 #define CS_SAVE_LOAD        0x2E55u     /* the save and load overlay */
+#define CS_NEW_PLANET       0x2E55u     /* ovl23, same place: other planets */
 
 #define FAKE_NAME           "LOVELOCK.PLA"  /* seen by the guest only */
 #define FAKE_FD             0x7F
@@ -78,11 +82,17 @@ static struct {
     uint8_t *data;              /* the whole file */
     size_t pos;
     SaveResult result;          /* set by the file functions */
+    char planet[SAVE_PLANET_MAX];
+    int64_t time_utc;
+    SaveBackupRecord backup;
     struct { SaveTicket id; SaveOutcome out; } done[SAVE_HISTORY];
 
     Progress player, any;       /* since the player's save; since any save */
+    uint32_t planet_no;         /* changes with every new or loaded planet */
+    uint32_t asked_no;          /* the one the request was made for */
     int new_planet;             /* started; take both once it is set up */
     char file[HOST_PATH_MAX];   /* save_service_current_file() */
+    const char *seen[2][16];    /* hooks that have fired, for the trace */
 } g;
 
 /* ---- guest memory ------------------------------------------------------- */
@@ -159,6 +169,12 @@ static void finish(SaveResult result, unsigned file_errors, int planet_lost)
     g.done[i].out.result = result;
     g.done[i].out.file_errors = file_errors;
     g.done[i].out.planet_lost = planet_lost;
+    memcpy(g.done[i].out.planet, g.planet, sizeof g.planet);
+    g.done[i].out.time_utc = g.time_utc;
+    g.done[i].out.backup = g.backup;
+    g.planet[0] = 0;
+    g.time_utc = 0;
+    memset(&g.backup, 0, sizeof g.backup);
     g.id = 0;
     if (trace_enabled())
         trace_log("[SERVICE] %s '%s' result=%d errors=%u lost=%d\n",
@@ -175,12 +191,16 @@ static void settle(void)
     if (s == GUEST_CMD_PENDING) return;
     finish(why == GUEST_CMD_NO_PLANET ? SAVE_FAIL_NO_PLANET :
            why == GUEST_CMD_TIMED_OUT ? SAVE_FAIL_TIMED_OUT :
+           why == GUEST_CMD_OTHER_PLANET ? SAVE_FAIL_OTHER_PLANET :
                                         SAVE_FAIL_CANCELLED, 0, 0);
 }
 
 SaveTicket save_service_request(const SaveRequest *req)
 {
     settle();
+    if (g.id && req && (g.flags & SAVE_KEEP_UNSAVED) &&
+        !(req->flags & SAVE_KEEP_UNSAVED))
+        (void)save_service_cancel(g.id);        /* the player goes first */
     if (g.id || !req || !req->path || !req->path[0] ||
         strlen(req->path) >= sizeof g.path ||
         (req->op != SAVE_OP_SAVE && req->op != SAVE_OP_LOAD)) return 0;
@@ -194,6 +214,7 @@ SaveTicket save_service_request(const SaveRequest *req)
     g.cmd = cmd;
     g.op = req->op;
     g.flags = req->flags;
+    g.asked_no = g.planet_no;
     strcpy(g.path, req->path);
     return g.id;
 }
@@ -239,6 +260,9 @@ const char *save_outcome_text(const SaveOutcome *o)
             return host_text("save.not_found", "There is no save here.");
         case SAVE_FAIL_BAD_FILE:
             return pla_load_error_text(o->file_errors);
+        case SAVE_FAIL_OTHER_PLANET:
+            return host_text("save.other_planet", "Not saved: another planet was "
+                             "started or loaded first.");
         case SAVE_FAIL_REFUSED:
             return host_text("save.refused", "Not saved: Lovelock does not "
                              "write to the original game folder.");
@@ -297,6 +321,10 @@ static void do_save(CPU *cpu)
 {
     uint8_t *name = cpu->mem + at(NAME_SEG, NAME_OFF), old_name[NAME_SIZE];
     uint8_t *flag = cpu->mem + at(DGROUP, D_UNSAVED), old_flag = *flag;
+    if (g.asked_no != g.planet_no) {
+        finish(SAVE_FAIL_OTHER_PLANET, 0, 0);
+        return;
+    }
     g.data = (uint8_t *)malloc(PLA_FILE_SIZE);
     if (!g.data) {
         finish(SAVE_FAIL_WRITE, 0, 0);
@@ -310,6 +338,10 @@ static void do_save(CPU *cpu)
     memcpy(name, old_name, sizeof old_name);
     if (!ok || (g.flags & SAVE_KEEP_UNSAVED)) *flag = old_flag;
     if (ok) {
+        PlaMeta meta;
+        if (pla_read_meta(g.data, PLA_FILE_SIZE, &meta))
+            guest_cp437_to_utf8(meta.name, g.planet, sizeof g.planet);
+        g.time_utc = (int64_t)time(NULL);
         g.any = progress_now(cpu);
         if (!(g.flags & SAVE_KEEP_UNSAVED)) g.player = g.any;
     }
@@ -327,7 +359,9 @@ static void do_load(CPU *cpu)
         finish(errno == ENOENT ? SAVE_FAIL_NOT_FOUND : SAVE_FAIL_READ, 0, 0);
         return;
     }
-    unsigned errors = pla_load_check(g.data, size, NULL);
+    PlaMeta meta;
+    unsigned errors = pla_load_check(g.data, size, &meta);
+    guest_cp437_to_utf8(meta.name, g.planet, sizeof g.planet);
     if (errors) {
         finish(SAVE_FAIL_BAD_FILE, errors, 0);
         return;
@@ -349,6 +383,7 @@ static void do_load(CPU *cpu)
     name[0] = 0;
     g.file[0] = 0;
     *flag = 0;
+    g.planet_no++;
     if (ok) g.player = g.any = progress_now(cpu);
     else wr16(cpu, at(DGROUP, D_PLANET), 0);    /* do not run half a planet */
     finish(ok ? SAVE_OK : SAVE_FAIL_READ, 0, !ok);
@@ -367,6 +402,20 @@ static int run(void *user, CPU *cpu)
 
 /* ---- what the game sees during the call --------------------------------- */
 
+/* Log the first time each hook does something.  The quick_slots playtest fails
+ * when one never does, because a function missing from g_hooked_fns is silent. */
+static void fired(int watching, const char *fn)
+{
+    if (!trace_enabled()) return;
+    for (int i = 0; i < 16; i++) {
+        const char **s = &g.seen[watching][i];
+        if (*s && strcmp(*s, fn)) continue;
+        if (!*s) trace_log("[SERVICE] hook %s %s\n", watching ? "watch" : "answer", fn);
+        *s = fn;
+        return;
+    }
+}
+
 /* Return from a far function without running it. */
 static int skip(CPU *cpu, uint16_t ax)
 {
@@ -379,11 +428,10 @@ static int skip(CPU *cpu, uint16_t ax)
  * replace a file that could not be backed up. */
 static int backup_old(const char *path)
 {
-    static SaveBackupRecord rec;
     char err[HOST_PATH_MAX + 300];
     if (!save_backup_enabled()) return 1;
-    if (save_backup_make(path, sim_runtime_game_dir(), &rec, err, sizeof err)) {
-        fprintf(stderr, "[SAVE] backup '%s' -> '%s'\n", path, rec.path);
+    if (save_backup_make(path, sim_runtime_game_dir(), &g.backup, err, sizeof err)) {
+        fprintf(stderr, "[SAVE] backup '%s' -> '%s'\n", path, g.backup.path);
         return 1;
     }
     fprintf(stderr, "[SAVE] no backup of '%s': %s\n", path, err);
@@ -391,8 +439,7 @@ static int backup_old(const char *path)
     return 0;
 }
 
-/* Everything the game wanted to write is here: put it on disk. */
-static int publish(void)
+static int publish_file(void)
 {
     errno = 0;
     SaveTxn *t = save_txn_begin(g.path, sim_runtime_game_dir(), 1,
@@ -404,6 +451,16 @@ static int publish(void)
     (void)save_txn_write(t, g.data, PLA_FILE_SIZE);
     g.published = save_txn_end(t) == SAVE_TXN_PUBLISHED;
     return g.published;
+}
+
+/* Everything the game wanted to write is here: put it on disk.  Whoever asked
+ * for the save reports a failure, so the error page stays closed. */
+static int publish(void)
+{
+    host_error_mute(1);
+    int ok = publish_file();
+    host_error_mute(0);
+    return ok;
 }
 
 /* read or write(fd, far pointer, count).  The writer checks only for -1. */
@@ -477,21 +534,34 @@ static void watch(CPU *cpu, const char *fn)
     if (!strcmp(fn, "fn_1A821")) {
         if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu)) {
             g.player = g.any = progress_now(cpu);
+            fired(1, fn);
             remember_file(cpu);
         }
-    } else if (!strcmp(fn, "fn_094B3")) {       /* only after a good load */
+    } else if (!strcmp(fn, "fn_094B3")) {
+        /* The reader clears the old planet, and after a good load the event
+         * loop refreshes again. */
+        if (stack_word(cpu, 1) == CS_SAVE_LOAD || stack_word(cpu, 1) == CS_EVENT_LOOP)
+            g.planet_no++;
         if (stack_word(cpu, 1) == CS_EVENT_LOOP) {
             g.player = g.any = progress_now(cpu);
+            fired(1, fn);
             remember_file(cpu);
         }
     } else if (!strcmp(fn, "fn_03D4C")) {
-        if (stack_word(cpu, 1) == CS_FILE_MENU) g.new_planet = 1;
+        /* Every other caller is a planet entering a new age. */
+        uint16_t cs = stack_word(cpu, 1);
+        if (cs != CS_FILE_MENU && cs != CS_NEW_PLANET) return;
+        g.new_planet = 1;
+        g.planet_no++;
+        if (trace_enabled()) trace_log("[SERVICE] new planet\n");
+        fired(1, fn);
     } else if (g.new_planet && !strcmp(fn, "fn_04CA4")) {
         if (stack_word(cpu, 1) != CS_MAIN_LOOP || !planet_running(cpu)) return;
         g.new_planet = 0;
         g.file[0] = 0;
         g.player = progress_now(cpu);
         g.any.known = 0;                        /* nothing on disk yet */
+        fired(1, fn);
     }
 }
 
@@ -501,7 +571,9 @@ int save_service_guest_enter(CPU *cpu, const char *fn)
         if (fn[0] == 'f' && fn[3] <= '1') watch(cpu, fn);
         return 0;
     }
-    return stack_word(cpu, 1) == CS_SAVE_LOAD ? answer(cpu, fn) : 0;
+    if (stack_word(cpu, 1) != CS_SAVE_LOAD || !answer(cpu, fn)) return 0;
+    fired(0, fn);
+    return 1;
 }
 
 void save_service_reset(void)

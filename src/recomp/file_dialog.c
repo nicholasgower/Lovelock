@@ -30,6 +30,7 @@
 #include "host/guest_state.h"
 #include "host/host_path.h"
 #include "host/save_paths.h"
+#include "host/host_error.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,8 +39,13 @@
 #include <stdarg.h>
 #include <errno.h>
 #ifdef _WIN32
+#ifndef COBJMACROS
+#define COBJMACROS
+#endif
 #include <windows.h>
 #include <commdlg.h>
+#include <objbase.h>
+#include <shobjidl.h>
 #elif defined(__WIIU__)
 #include <unistd.h>
 #include <sys/stat.h>
@@ -55,7 +61,7 @@
 
 #define FD_PATH_MAX HOST_PATH_MAX
 #define FD_MAX_MAPS 64
-#define FD_ERR_LEN (FD_PATH_MAX + 300)
+#define FD_ERR_LEN (HOST_PATH_MAX + 300)
 
 typedef struct DialogMap {
     int used;
@@ -249,13 +255,16 @@ static FileDialogResult fake_provider(void *user, const FileDialogRequest *req,
     } else if (!strncmp(tok, "open:", 5)) {
         token_save = 0;
         path = tok + 5;
+    } else if (!strncmp(tok, "folder:", 7)) {
+        token_save = 2;
+        path = tok + 7;
     } else if (!strncmp(tok, "path:", 5)) {
         path = tok + 5;
     } else {
         fd_set_error("invalid dialog script token '%s'", tok);
         return FILE_DIALOG_RESULT_ERROR;
     }
-    if (token_save >= 0 && token_save != (req->is_save ? 1 : 0)) {
+    if (token_save >= 0 && token_save != (req->folder ? 2 : req->is_save ? 1 : 0)) {
         fd_set_error("dialog script kind mismatch for '%s'", tok);
         return FILE_DIALOG_RESULT_ERROR;
     }
@@ -323,6 +332,60 @@ static FileDialogResult win_native_provider(void *user,
         return FILE_DIALOG_RESULT_ERROR;
     }
     return FILE_DIALOG_RESULT_CHOSEN;
+}
+
+/* The Vista folder dialog.  ole32 is loaded here so that no build has to link
+ * it for this one button. */
+static FileDialogResult win_folder_provider(const FileDialogRequest *req,
+                                            char *out, size_t outsz)
+{
+    static const GUID clsid = { 0xDC1C5A9C, 0xE88A, 0x4DDE,
+        { 0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7 } };   /* FileOpenDialog */
+    static const GUID iid = { 0xD57C7288, 0xD4AD, 0x4768,
+        { 0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60 } };   /* IFileOpenDialog */
+    typedef HRESULT (WINAPI *InitFn)(void *, DWORD);
+    typedef void (WINAPI *UninitFn)(void);
+    typedef HRESULT (WINAPI *CreateFn)(const GUID *, void *, DWORD, const GUID *,
+                                       void **);
+    typedef void (WINAPI *FreeFn)(void *);
+    HMODULE ole = LoadLibraryExW(L"ole32.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    InitFn init = ole ? (InitFn)(void *)GetProcAddress(ole, "CoInitializeEx") : NULL;
+    UninitFn uninit = ole ? (UninitFn)(void *)GetProcAddress(ole, "CoUninitialize") : NULL;
+    CreateFn create = ole ? (CreateFn)(void *)GetProcAddress(ole, "CoCreateInstance") : NULL;
+    FreeFn release = ole ? (FreeFn)(void *)GetProcAddress(ole, "CoTaskMemFree") : NULL;
+    IFileOpenDialog *dlg = NULL;
+    IShellItem *item = NULL;
+    WCHAR *path = NULL, wtitle[256];
+    FileDialogResult r = FILE_DIALOG_RESULT_ERROR;
+    if (!init || !uninit || !create || !release) {
+        fd_set_error("the Windows folder dialog is not available");
+        return FILE_DIALOG_RESULT_ERROR;
+    }
+    HRESULT started = init(NULL, COINIT_APARTMENTTHREADED);
+    HRESULT hr = create(&clsid, NULL, CLSCTX_INPROC_SERVER, &iid, (void **)&dlg);
+    if (SUCCEEDED(hr)) {
+        DWORD opts = 0;
+        (void)host_text_wide(req->title, wtitle, 256);
+        (void)dlg->lpVtbl->GetOptions(dlg, &opts);
+        (void)dlg->lpVtbl->SetOptions(dlg, opts | FOS_PICKFOLDERS |
+                                      FOS_FORCEFILESYSTEM | FOS_NOCHANGEDIR);
+        (void)dlg->lpVtbl->SetTitle(dlg, wtitle);
+        hr = dlg->lpVtbl->Show(dlg, (HWND)req->owner);
+        if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) r = FILE_DIALOG_RESULT_CANCELLED;
+    }
+    if (SUCCEEDED(hr)) hr = dlg->lpVtbl->GetResult(dlg, &item);
+    if (SUCCEEDED(hr)) hr = item->lpVtbl->GetDisplayName(item, SIGDN_FILESYSPATH, &path);
+    if (SUCCEEDED(hr)) {
+        if (host_text_utf8(path, out, outsz)) r = FILE_DIALOG_RESULT_CHOSEN;
+        else fd_set_error("the folder name is too long");
+    } else if (r != FILE_DIALOG_RESULT_CANCELLED) {
+        fd_set_error("Windows folder dialog error 0x%08lX", (unsigned long)hr);
+    }
+    if (path) release(path);
+    if (item) item->lpVtbl->Release(item);
+    if (dlg) dlg->lpVtbl->Release(dlg);
+    if (SUCCEEDED(started)) uninit();
+    return r;
 }
 #elif !defined(__WIIU__) && !defined(LOVELOCK_MAC_APP)
 /* ---- Linux/Unix: zenity or kdialog subprocess fallback ------------------ */
@@ -422,6 +485,7 @@ static FileDialogResult posix_native_provider(void *user,
         int ai = 0;
         argv[ai++] = zenity;
         argv[ai++] = "--file-selection";
+        if (req->folder) argv[ai++] = "--directory";
         if (req->is_save) {
             argv[ai++] = "--save";
             argv[ai++] = "--confirm-overwrite";
@@ -439,8 +503,10 @@ static FileDialogResult posix_native_provider(void *user,
                      req->initial_dir);
             argv[ai++] = arg_file;
         }
-        argv[ai++] = "--file-filter=SimEarth planet saves (*.pla) | *.pla";
-        argv[ai++] = "--file-filter=All files | *";
+        if (!req->folder) {
+            argv[ai++] = "--file-filter=SimEarth planet saves (*.pla) | *.pla";
+            argv[ai++] = "--file-filter=All files | *";
+        }
         argv[ai] = NULL;
         int code = 1;
         out[0] = 0;
@@ -464,10 +530,11 @@ static FileDialogResult posix_native_provider(void *user,
         char *argv[16];
         int ai = 0;
         argv[ai++] = kdialog;
-        argv[ai++] = req->is_save ? "--getsavefilename" : "--getopenfilename";
+        argv[ai++] = req->folder ? "--getexistingdirectory" :
+                     req->is_save ? "--getsavefilename" : "--getopenfilename";
         snprintf(arg_start, sizeof arg_start, "%s", start);
         argv[ai++] = arg_start;
-        argv[ai++] = "SimEarth planet saves (*.pla)";
+        if (!req->folder) argv[ai++] = "SimEarth planet saves (*.pla)";
         if (req->title && *req->title) {
             argv[ai++] = "--title";
             snprintf(arg_title, sizeof arg_title, "%s", req->title);
@@ -508,7 +575,8 @@ static FileDialogResult fd_call_provider(const FileDialogRequest *req,
         r = fake_provider(NULL, req, out, outsz);
     } else {
 #ifdef _WIN32
-        r = win_native_provider(NULL, req, out, outsz);
+        r = req->folder ? win_folder_provider(req, out, outsz)
+                        : win_native_provider(NULL, req, out, outsz);
 #elif defined(__WIIU__)
         (void)out;
         (void)outsz;
@@ -526,6 +594,20 @@ static FileDialogResult fd_call_provider(const FileDialogRequest *req,
     }
     platform_file_dialog_leave();
     return r;
+}
+
+FileDialogResult file_dialog_choose_folder(const char *title, const char *initial,
+                                           void *owner, char *out, size_t outsz)
+{
+    FileDialogRequest req;
+    memset(&req, 0, sizeof req);
+    req.folder = 1;
+    req.title = title;
+    req.initial_dir = initial;
+    req.owner = owner ? owner : platform_main_window_handle();
+    g_last_error[0] = 0;
+    out[0] = 0;
+    return fd_call_provider(&req, out, outsz);
 }
 
 /* ---- synthetic DOS filename mapping ------------------------------------ */
@@ -764,6 +846,7 @@ static int fd_handle_picker(CPU *cpu)
     char chosen[FD_PATH_MAX];
     chosen[0] = 0;
     g_last_error[0] = 0;
+    int refused = 0;
     FileDialogResult res = fd_call_provider(&req, chosen, sizeof chosen);
 
     if (res == FILE_DIALOG_RESULT_CHOSEN) {
@@ -771,7 +854,7 @@ static int fd_handle_picker(CPU *cpu)
             fd_set_error("dialog returned an empty path");
             res = FILE_DIALOG_RESULT_ERROR;
         } else {
-            char norm[FD_PATH_MAX], final_path[FD_PATH_MAX], why[200];
+            char norm[FD_PATH_MAX], final_path[FD_PATH_MAX], why[200] = "";
             int fits = host_path_abs(chosen, norm, sizeof norm);
             if (fits && is_save)
                 fd_append_pla_if_missing(norm, final_path, sizeof final_path);
@@ -781,10 +864,16 @@ static int fd_handle_picker(CPU *cpu)
                 fd_set_error("cannot use '%s': %s", chosen, strerror(errno));
                 res = FILE_DIALOG_RESULT_ERROR;
             } else if (!save_path_check(final_path, sim_runtime_game_dir(), why,
-                                        sizeof why)) {
+                                        sizeof why) && errno != EPERM) {
+                fd_set_error("cannot use '%s': %s", final_path, why);
+                res = FILE_DIALOG_RESULT_ERROR;
+            } else if (why[0]) {
                 fd_set_error("refusing to use original game directory: %s (%s)",
                              final_path, why);
                 fprintf(stderr, "[DIALOG] %s\n", g_last_error);
+                host_error_report(HOST_ERR_DIALOG_GAME_DIR, final_path,
+                                  "'%s' is in your original game folder", final_path);
+                refused = 1;
                 res = FILE_DIALOG_RESULT_ERROR;
             } else {
                 char token[32];
@@ -832,6 +921,9 @@ static int fd_handle_picker(CPU *cpu)
     } else {
         fprintf(stderr, "[DIALOG] host %s dialog failed (%s); using guest picker\n",
                 kind_name, g_last_error[0] ? g_last_error : "error");
+        if (!refused)
+            host_error_report(HOST_ERR_DIALOG, ".", "The %s window failed: %s",
+                              kind_name, g_last_error[0] ? g_last_error : "error");
     }
     return 0;
 }

@@ -69,8 +69,8 @@ static NSSavePanel *mac_make_panel(const FileDialogRequest *req)
         /* No type filter: DOS saves often have another extension, and the game
          * reports files it cannot read. */
         NSOpenPanel *open = [NSOpenPanel openPanel];
-        open.canChooseFiles = YES;
-        open.canChooseDirectories = NO;
+        open.canChooseFiles = !req->folder;
+        open.canChooseDirectories = req->folder != 0;
         open.allowsMultipleSelection = NO;
         panel = open;
     }

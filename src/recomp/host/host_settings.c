@@ -30,11 +30,33 @@ static const HostChoice g_scale_choices[] = {
     { "auto", NULL }, { "1", NULL }, { "2", NULL }, { "3", NULL },
     { "fit", NULL }, { NULL, NULL }
 };
+/* The Wii U build always keeps square pixels and is not filtered. */
+#ifdef __WIIU__
+#define DISPLAY_HELP(text) "Has no effect on Wii U."
+#else
+#define DISPLAY_HELP(text) text
+#endif
+
+/* In the order of HostFilter, HostAspect and HostFit in host_present.h. */
+static const HostChoice g_display_filter_choices[] = {
+    { "nearest", NULL }, { "sharp", NULL }, { "crt", NULL }, { NULL, NULL }
+};
+static const HostChoice g_display_aspect_choices[] = {
+    { "square", NULL }, { "4:3", "4x3" }, { "stretch", NULL }, { NULL, NULL }
+};
+static const HostChoice g_display_scaling_choices[] = {
+    { "auto", NULL }, { "integer", NULL }, { "fit", NULL }, { NULL, NULL }
+};
 static const HostChoice g_sound_choices[] = {
     { "auto", "default" }, { "config", "cfg" }, { "adlib", "opl2 a" },
     { "sb", "soundblaster sound-blaster b" }, { "pc", "speaker i" },
     { "covox", "ay ay8930 c" }, { "tandy", "sn76489 t" },
     { "none", "silent n" }, { NULL, NULL }
+};
+/* audio.c reads the same names and AudioSpeakerTone has the same order. */
+static const HostChoice g_speaker_tone_choices[] = {
+    { "authentic", NULL }, { "softened", NULL }, { "low-pass", NULL },
+    { NULL, NULL }
 };
 static const HostChoice g_screenshot_choices[] = {
     { "png", NULL }, { "bmp", NULL }, { NULL, NULL }
@@ -64,7 +86,7 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     [HOST_UI_SET_FULLSCREEN] = {
         .key = "fullscreen", .label = "Fullscreen",
         .help = "Fill the screen without a window border.  F11 and Alt+Enter "
-                "switch it for this session only.",
+                "do not change this setting; see Remember window.",
         .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_BOOL, .def = "false",
         .cli_on = "--fullscreen", .cli_off = "--windowed",
         .section = HOST_HELP_WINDOW,
@@ -72,9 +94,81 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "  --fullscreen            start in borderless/desktop fullscreen\n"
         "  --windowed              start windowed (default)\n",
         .prefs_line =
-        "# fullscreen = false     # true/false, on/off, 1/0\n"
-        "\n",
+        "# fullscreen = false     # true/false, on/off, 1/0\n",
         .apply = host_apply_fullscreen,
+    },
+    [HOST_UI_SET_REMEMBER_WINDOW] = {
+        .key = "remember_window", .label = "Remember window",
+        .help = "Reopen the window where you closed it: monitor, place, size "
+                "and fullscreen.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_BOOL, .def = "true",
+        .cli_on = "--remember-window", .cli_off = "--no-remember-window",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --remember-window / --no-remember-window\n"
+        "                          reopen the window as it was closed (default\n"
+        "                          on; --scale, --display-aspect, --fullscreen\n"
+        "                          and --windowed win and are not remembered)\n",
+        .prefs_line =
+        "# remember_window = on   # reopen the window where it was closed\n"
+        "\n",
+        .apply = host_apply_remember_window,
+    },
+    [HOST_UI_SET_DISPLAY_FILTER] = {
+        .key = "display_filter", .label = "Filter",
+        .help = DISPLAY_HELP(
+                "Nearest shows exact pixels.  Sharp evens out odd window "
+                "sizes.  CRT adds scanlines and a colour mask."),
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "nearest", .choices = g_display_filter_choices,
+        .env = "SIMEARTH_DISPLAY_FILTER",
+        .cli_value = "--display-filter", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --display-filter nearest|sharp|crt\n"
+        "                          how the picture is scaled (default nearest;\n"
+        "                          env SIMEARTH_DISPLAY_FILTER)\n",
+        .prefs_line =
+        "# display_filter = nearest # nearest | sharp | crt\n",
+        .apply = host_apply_display_filter,
+    },
+    [HOST_UI_SET_DISPLAY_ASPECT] = {
+        .key = "display_aspect", .label = "Aspect",
+        .help = DISPLAY_HELP(
+                "Square pixels, pixels shaped as on a 4:3 monitor, or stretch "
+                "to fill.  4:3 makes the window taller."),
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "square", .choices = g_display_aspect_choices,
+        .env = "SIMEARTH_DISPLAY_ASPECT",
+        .cli_value = "--display-aspect", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --display-aspect square|4:3|stretch\n"
+        "                          pixel shape (default square; env\n"
+        "                          SIMEARTH_DISPLAY_ASPECT)\n",
+        .prefs_line =
+        "# display_aspect = square # square | 4:3 | stretch\n",
+        .apply = host_apply_display_aspect,
+    },
+    [HOST_UI_SET_DISPLAY_SCALING] = {
+        .key = "display_scaling", .label = "Scaling",
+        .help = DISPLAY_HELP(
+                "Auto fills a window, with whole-number sizes in fullscreen.  "
+                "Integer always uses those; fit is largest.  Not for stretch."),
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "auto", .choices = g_display_scaling_choices,
+        .env = "SIMEARTH_DISPLAY_SCALING",
+        .cli_value = "--display-scaling", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --display-scaling auto|integer|fit\n"
+        "                          picture size in the window (default auto;\n"
+        "                          no effect with --display-aspect stretch;\n"
+        "                          env SIMEARTH_DISPLAY_SCALING)\n",
+        .prefs_line =
+        "# display_scaling = auto # auto | integer | fit\n"
+        "\n",
+        .apply = host_apply_display_scaling,
     },
     [HOST_UI_SET_VOLUME] = {
         .key = "volume", .label = "Volume",
@@ -225,6 +319,38 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line = "# limiter = off          # -> SIMEARTH_LIMITER\n",
         .apply = host_apply_limiter,
     },
+    [HOST_UI_SET_SPEAKER_TONE] = {
+        .key = "speaker_tone", .label = "Speaker tone",
+        .help = "Only for PC speaker mode (Sound: pc).  Softened and low-pass "
+                "make its buzz less harsh but are not authentic.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_ENUM,
+        .def = "authentic", .choices = g_speaker_tone_choices,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_SPEAKER_TONE",
+        .cli_value = "--speaker-tone", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --speaker-tone authentic|softened|low-pass\n"
+        "                          SIMEARTH_SPEAKER_TONE=<name>; PC speaker\n"
+        "                          mode only (--sound pc)\n",
+        .prefs_line = "# speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode)\n",
+        .apply = host_apply_speaker_tone,
+    },
+    [HOST_UI_SET_SPEAKER_CUTOFF] = {
+        .key = "speaker_cutoff", .label = "Speaker cutoff",
+        .help = "Only for PC speaker mode with the low-pass tone.  Turns down "
+                "sound above this many Hz; lower is softer.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
+        .def = "2000", .min = 500, .max = 8000, .step = 500,
+        .flags = HOST_SET_EXPORT,
+        .env = "SIMEARTH_SPEAKER_CUTOFF", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--speaker-cutoff", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --speaker-cutoff 500..8000\n"
+                 "                          SIMEARTH_SPEAKER_CUTOFF=<Hz> (low-pass)\n",
+        .prefs_line = "# speaker_cutoff = 2000  # 500..8000 Hz for low-pass -> SIMEARTH_SPEAKER_CUTOFF\n",
+        .apply = host_apply_speaker_cutoff,
+    },
     [HOST_UI_SET_SUBSTITUTE_RESOURCES] = {
         .key = "substitute_resources", .label = "Extra resources",
         .help = "Use stand-in fonts and tiles when the files for another "
@@ -366,6 +492,16 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line =
         "# keymap = C:\\path\\to\\keys.map     # optional host key remap file\n",
         .validate = host_validate_keymap,
+    },
+    /* Not checked here: a damaged value is ignored, not an error at startup
+     * (host/window_state.h). */
+    [HOST_UI_SET_WINDOW_STATE] = {
+        .key = "window_state", .label = "Window state",
+        .help = "Where the window was when it was last closed.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_LIST, .def = "",
+        .empty_text = "none", .flags = HOST_SET_HIDDEN,
+        .section = HOST_HELP_WINDOW, .usage = "", .prefs_line = "",
+        .apply = host_apply_window_state,
     },
 };
 
@@ -713,6 +849,12 @@ static char *trim(char *s)
 static int prefs_problem(HostSettings *hs, const char *fmt, ...)
 {
     va_list ap;
+    if (!hs->problem[0]) {
+        va_start(ap, fmt);
+        vsnprintf(hs->problem, sizeof hs->problem, fmt, ap);
+        va_end(ap);
+        hs->problem[strcspn(hs->problem, "\r\n")] = '\0';
+    }
     if (!hs->safe_mode || !hs->prefs_problems) {
         if (hs->safe_mode) fputs("safe mode: ignored ", stderr);
         va_start(ap, fmt);
@@ -755,6 +897,15 @@ static int prefs_value(HostSettings *hs, const char *path, int lineno,
     }
     hs->prefs[id] = v;
     return 0;
+}
+
+static int ui_line_matches_key(const char *line, size_t len, const char *key);
+
+/* An overlong line is an error, except for data Lovelock saves by itself: that
+ * is only damaged, and is ignored like any other bad value of it. */
+static int prefs_long_line_ok(const char *line, size_t len)
+{
+    return ui_line_matches_key(line, len, g_settings[HOST_UI_SET_WINDOW_STATE].key);
 }
 
 #define PREFS_LINE_MAX 1024     /* with the newline and terminator */
@@ -802,9 +953,14 @@ int host_settings_load_prefs(HostSettings *hs, const char *path)
         lineno++;
         size_t len = strlen(line);
         if (len == sizeof(line) - 1 && line[len - 1] != '\n') {
-            rc = prefs_problem(hs, "error: %s:%d: line too long\n", path, lineno);
-            for (int c = 0; hs->safe_mode && c != EOF && c != '\n'; ) c = fgetc(f);
-            continue;
+            int ok = prefs_long_line_ok(line, len);
+            if (!ok)
+                rc = prefs_problem(hs, "error: %s:%d: line too long\n", path, lineno);
+            for (int c = 0; (ok || hs->safe_mode) && c != EOF && c != '\n'; )
+                c = fgetc(f);
+            if (!ok) continue;
+            snprintf(line, sizeof line, "%s =",
+                     g_settings[HOST_UI_SET_WINDOW_STATE].key);
         }
         rc = prefs_line(hs, path, lineno, line);
     }
@@ -826,7 +982,8 @@ int host_env_set(const char *name, const char *value)
 }
 
 /* The rules match how audio.c and runtime16.c read the same variables. */
-static int env_value(const HostSetting *s, const char *text, HostSettingValue *v)
+static int env_value(HostSettings *hs, const HostSetting *s, const char *text,
+                     HostSettingValue *v)
 {
     v->source = HOST_UI_SRC_ENV;
     v->text = is_text(s) ? text : NULL;
@@ -847,8 +1004,10 @@ static int env_value(const HostSetting *s, const char *text, HostSettingValue *v
     }
     if (host_setting_parse(s, text, &v->i) != 0) {
         char buf[256];
-        fprintf(stderr, "invalid %s value '%s' (expected %s)\n", s->env, text,
-                expected(s, buf, sizeof buf));
+        snprintf(hs->problem, sizeof hs->problem,
+                 "invalid %s value '%s' (expected %s)", s->env, text,
+                 expected(s, buf, sizeof buf));
+        fprintf(stderr, "%s\n", hs->problem);
         return -1;
     }
     return 0;
@@ -871,7 +1030,7 @@ int host_settings_resolve(HostSettings *hs)
             (void)host_setting_parse(s, safe, &v->i);
             export_env = 1;     /* hide the user's variable from the runtime */
         } else if (env && (*env || (s->flags & HOST_SET_ENV_EMPTY))) {
-            if (env_value(s, env, v) != 0) return -1;
+            if (env_value(hs, s, env, v) != 0) return -1;
         } else if (hs->prefs[id].source) {
             *v = hs->prefs[id];
             export_env = !env;
@@ -975,8 +1134,8 @@ static void uibuf_append(struct UiBuf *b, const char *s, size_t n)
  * `save-backups` line would keep overriding the updated `save_backups`. */
 static int ui_line_matches_key(const char *line, size_t len, const char *key)
 {
-    if (len >= 1024) return 0;
     char buf[1024];
+    if (len >= sizeof buf) len = sizeof buf - 1;     /* the key is in front */
     memcpy(buf, line, len);
     buf[len] = '\0';
     size_t n = len;
@@ -1306,7 +1465,7 @@ static int prefs_line_bad(HostSettings *hs, const char *path, int lineno,
     char buf[PREFS_LINE_MAX];
     int before = hs->prefs_problems;
     if (len >= sizeof buf || (len == sizeof buf - 1 && line[len - 1] != '\n'))
-        return 1;
+        return !prefs_long_line_ok(line, len);
     memcpy(buf, line, len);
     buf[len] = '\0';
     memset(hs->prefs, 0, sizeof hs->prefs);

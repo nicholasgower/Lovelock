@@ -58,6 +58,7 @@ def main() -> int:
     ap.add_argument("--game-dir", required=True, help="user SimEarth DOS folder")
     ap.add_argument("--work", default=str(ROOT / "work" / "builder_test"))
     ap.add_argument("--skip-play", action="store_true")
+    ap.add_argument("--old-stage", help="unpacked older release: also test upgrading from it")
     args = ap.parse_args()
 
     stage = Path(args.stage).resolve()
@@ -147,6 +148,39 @@ def main() -> int:
         ok((data / "logs" / "lovelock.log").is_file(), "run log under data")
         ok(not any((stage / "work").glob("*")) if (stage / "work").is_dir() else True,
            "no work files written into install")
+
+    if args.old_stage:
+        up = work / "upgraded data"
+        r = run([Path(args.old_stage).resolve() / exe.name, "--prepare", f"--game={lower}",
+                 f"--data={up}"])
+        ok(r.returncode == 0 and "progress 1 Built Lovelock" in r.stdout,
+           "older release builds", r.stdout[-1500:])
+        old_marker = (up / "build" / "ready.json").read_text()
+        save = up / "mine.pla"
+        save.write_bytes(b"a save")
+        old_program = (up / "build" / built.name).read_bytes()
+        r = run([exe, "--play", str(up / "build"), f"--data={up}"])
+        ok(r.returncode == 1 and "Run setup again" in r.stdout, "old build is not started",
+           f"{r.returncode} {r.stdout[-800:]}")
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("SIMEARTH_", "SDL_"))}
+        env.update({"SDL_VIDEODRIVER": "dummy", "SDL_AUDIODRIVER": "dummy",
+                    "SIMEARTH_HEADLESS": "1", "SIMEARTH_WATCHDOG": "1",
+                    "LOVELOCK_BUILDER_CONFIG": str(work / "upgrade.ini"),
+                    "LOVELOCK_BUILDER_UI_SCRIPT": ";".join([
+                        f"dump-state:{work / 'u0.txt'}", "click:96:370", "wait-idle",
+                        f"dump-state:{work / 'u1.txt'}", "click:268:370", "wait-job", "wait-idle",
+                        f"dump-state:{work / 'u2.txt'}", "quit"])})
+        r = run([exe, "--gui", f"--data={up}"], env=env)
+        states = [(work / f"u{i}.txt").read_text(errors="replace") for i in range(3)]
+        ok("play_enabled=0" in states[0] and "build_enabled=1" in states[0] and
+           "status=Lovelock was updated. Press Build." in states[0],
+           "window asks for a new build", states[0][:900])
+        ok("job_result=0" in states[1] and "play_enabled=1" in states[1],
+           "window rebuilds from the kept copy", states[1][-1500:])
+        ok("play_exit=3" in states[2], "window starts the new build", states[2][:900])
+        ok((up / "build" / "ready.json").read_text() != old_marker and
+           (up / "build" / built.name).read_bytes() != old_program, "program was replaced")
+        ok(save.read_bytes() == b"a save", "save kept")
 
     print(f"builder_test OK: {checks} checks")
     return 0

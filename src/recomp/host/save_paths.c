@@ -21,9 +21,11 @@
 
 /* ---- may I write here? -------------------------------------------------- */
 
-static int refuse(char *err, size_t n, const char *text)
+/* errno EPERM: in the game folder.  EINVAL: the name cannot be used. */
+static int refuse(char *err, size_t n, const char *text, int code)
 {
     snprintf(err, n, "%s", text);
+    errno = code;
     return 0;
 }
 
@@ -67,10 +69,10 @@ static int check_folder(char *dir, const char *game_dir, char *err, size_t n)
 #ifdef __WIIU__
         /* There is no dialog to choose a folder with. */
         return refuse(err, n, host_text("save.in_game_dir_wiiu",
-            "This is in the original game folder. Set another game_dir."));
+            "This is in your original game folder. Set another game_dir."), EPERM);
 #else
         return refuse(err, n, host_text("save.in_game_dir",
-            "This is in the original game folder. Choose another folder."));
+            "This is in your original game folder. Choose another folder."), EPERM);
 #endif
     if (!logged++)
         fprintf(stderr, "[SAVE] cannot check '%s' against the game folder '%s'; "
@@ -97,7 +99,7 @@ int save_path_check(const char *path, const char *game_dir,
         snprintf(file, sizeof file, "%s", path);    /* its own folder decides */
     if (!ok || !host_path_dir(file, dir, sizeof dir))
         return refuse(err, err_n, host_text("save.path_unusable",
-                                            "This file name cannot be used."));
+                                            "This file name cannot be used."), EINVAL);
     return check_folder(dir, game_dir, err, err_n);
 }
 
@@ -109,7 +111,7 @@ int save_dir_prepare(const char *dir, const char *game_dir,
     int len = snprintf(path, sizeof path, "%s", dir);
     if (len <= 0 || (size_t)len >= sizeof path)
         return refuse(err, err_n, host_text("save.path_unusable",
-                                            "This file name cannot be used."));
+                                            "This file name cannot be used."), EINVAL);
     memcpy(check, path, (size_t)len + 1);
     if (!free_choice && !check_folder(check, game_dir, err, err_n)) return 0;
     /* Before each step, check the folder it would be created in. */
@@ -132,7 +134,7 @@ int save_dir_prepare(const char *dir, const char *game_dir,
     }
     if (host_path_kind(dir) != HOST_PATH_DIR)
         return refuse(err, err_n, host_text("save.dir_missing",
-                                            "This folder cannot be created."));
+                                            "This folder cannot be created."), ENOENT);
     if (free_choice) return 1;
     memcpy(check, path, (size_t)len + 1);
     return check_folder(check, game_dir, err, err_n);

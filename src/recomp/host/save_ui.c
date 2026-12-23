@@ -31,7 +31,13 @@ typedef enum Leaving {
 
 static struct {
     HostPages *pages;
-    int want_save, want_load;   /* slot, from a shortcut */
+    SaveOp want_op;             /* from a shortcut; 0 = nothing */
+    int want_slot;
+    char note[96];              /* a request that was dropped */
+    int note_wanted, note_again;
+    int hint;                   /* a confirmed load may need the player */
+    unsigned long hint_at;
+    unsigned long note_until;
     SaveTicket ticket;
     SaveOp op;
     Question asking;            /* the question that is open */
@@ -41,6 +47,7 @@ static struct {
     SaveUiAskName ask_name;
     char path[HOST_PATH_MAX];
     char label[96];
+    char planet[SAVE_PLANET_MAX];   /* in the file; "" if not known yet */
 } g;
 
 /* ---- the question ------------------------------------------------------- */
@@ -68,6 +75,15 @@ static const char *button_text(int i)
                                     host_text("save.confirm_cancel", "Cancel");
     return i == LOAD_LOAD ? host_text("save.confirm_load", "Load")
                           : host_text("save.confirm_cancel", "Cancel");
+}
+
+/* "Slot 1 (Mars)" */
+static const char *target_text(void)
+{
+    static char s[200];
+    if (g.planet[0]) snprintf(s, sizeof s, "%s (%s)", g.label, g.planet);
+    else snprintf(s, sizeof s, "%s", g.label);
+    return s;
 }
 
 static const char *body_text(void)
@@ -112,7 +128,7 @@ static void page_open(void *user)
 static void page_render(void *user, HwCtx *c)
 {
     static const HwColor title = HW_COL_TITLE, text = HW_COL_TEXT;
-    char s[160];
+    char s[240];
     Layout lo;
     (void)user;
     layout(c->view, &lo);
@@ -122,7 +138,8 @@ static void page_render(void *user, HwCtx *c)
                  host_text("save.restart_title", "Save before restarting?") :
                  host_text("save.close_title", "Save before closing?"));
     else
-        snprintf(s, sizeof s, host_text("save.confirm_title", "Load %s?"), g.label);
+        snprintf(s, sizeof s, host_text("save.confirm_title", "Load %s?"),
+                 target_text());
     hw_text(c, lo.title.x, lo.title.y, lo.font, s, lo.title.w / HW_FONT_W,
             hw_color(c, title));
     hw_text_box(c, lo.body, lo.font, body_text(), 2, hw_color(c, text));
@@ -201,6 +218,9 @@ static void copy_text(char *out, size_t n, const char *s)
 
 static void show(const char *text, unsigned long ms, unsigned long now)
 {
+    /* Do not lose a note that was hardly on screen. */
+    if (text != g.note && g.note[0] && (long)(g.note_until - now) > 0)
+        g.note_again = 1;
     host_osd_show(text, ms, now);
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", text);
 }
@@ -214,7 +234,7 @@ static void report(const SaveOutcome *o, unsigned long now)
             if (g.leaving) return;
             snprintf(s, sizeof s, g.op == SAVE_OP_SAVE ?
                      host_text("save.saved", "Saved: %s") :
-                     host_text("save.loaded", "Loaded: %s"), g.label);
+                     host_text("save.loaded", "Loaded: %s"), target_text());
             show(s, HOST_OSD_BRIEF_MS, now);
             return;
         case SAVE_FAIL_CANCELLED:
@@ -243,17 +263,18 @@ static void report(const SaveOutcome *o, unsigned long now)
 
 static int unfinished(void)
 {
-    return g.ticket || g.asking || g.leaving || save_service_busy();
+    /* The service may have an autosave waiting; it gives way. */
+    return g.ticket || g.asking || g.leaving;
 }
 
-static int submit(SaveOp op, unsigned flags)
+static int submit(SaveOp op, unsigned flags, unsigned long max_wait_ms)
 {
     SaveRequest r;
     memset(&r, 0, sizeof r);
     r.op = op;
     r.flags = flags;
     r.path = g.path;
-    r.max_wait_ms = SAVE_UI_WAIT_MS;
+    r.max_wait_ms = max_wait_ms;
     g.op = op;
     g.ticket = save_service_request(&r);
     return g.ticket != 0;
@@ -264,12 +285,32 @@ static int set_target(const char *path, const char *label)
     if (!path || !*path || strlen(path) >= sizeof g.path) return 0;
     snprintf(g.path, sizeof g.path, "%s", path);
     copy_text(g.label, sizeof g.label, label ? label : "");
+    g.planet[0] = 0;
     return 1;
+}
+
+/* Another request is unfinished: drop this one, and say so. */
+static void drop(SaveOp op, const char *label)
+{
+    char name[40];
+    copy_text(name, sizeof name, label ? label : "");
+    snprintf(g.note, sizeof g.note, op == SAVE_OP_SAVE ?
+             host_text("save.busy_save", "%s: not saved, Lovelock is busy") :
+             host_text("save.busy_load", "%s: not loaded, Lovelock is busy"), name);
+    g.note_wanted = 1;
+}
+
+static void slot_label(int slot, char *out, size_t n)
+{
+    snprintf(out, n, host_text("save.slot", "Slot %d"), slot);
 }
 
 int save_ui_load(const char *path, const char *label)
 {
-    return !unfinished() && set_target(path, label) && submit(SAVE_OP_LOAD, 0);
+    if (!unfinished() && set_target(path, label) && submit(SAVE_OP_LOAD, 0, SAVE_UI_WAIT_MS))
+        return 1;
+    drop(SAVE_OP_LOAD, label);
+    return 0;
 }
 
 int save_ui_init(HostPages *pages)
@@ -280,20 +321,38 @@ int save_ui_init(HostPages *pages)
     return 0;
 }
 
-void save_ui_quick_save(int slot) { g.want_save = slot; }
-void save_ui_quick_load(int slot) { g.want_load = slot; }
+static void want(SaveOp op, int slot)
+{
+    char label[64];
+    if (slot < 1 || slot > SAVE_UI_SLOTS) return;
+    if (!g.want_op) {
+        g.want_op = op;
+        g.want_slot = slot;
+        return;
+    }
+    slot_label(slot, label, sizeof label);
+    drop(op, label);
+}
+
+void save_ui_quick_save(int slot) { want(SAVE_OP_SAVE, slot); }
+void save_ui_quick_load(int slot) { want(SAVE_OP_LOAD, slot); }
 
 static void quick(SaveOp op, int slot, unsigned long now)
 {
     char dir[HOST_PATH_MAX - 16], path[HOST_PATH_MAX], label[64], err[600];
-    if (slot < 1 || slot > SAVE_UI_SLOTS || unfinished()) return;
+    slot_label(slot, label, sizeof label);
+    if (unfinished()) {
+        drop(op, label);
+        return;
+    }
     if (!save_dir_path(SAVE_DIR_QUICK, dir, sizeof dir)) return;
     snprintf(path, sizeof path, "%s/slot_%d.pla", dir, slot);
-    snprintf(label, sizeof label, host_text("save.slot", "Slot %d"), slot);
     set_target(path, label);
     if (op == SAVE_OP_SAVE &&
         !save_dir_prepare(dir, sim_runtime_game_dir(), err, sizeof err)) {
-        SaveOutcome o = { SAVE_FAIL_NOT_WRITABLE, 0, 0 };
+        SaveOutcome o;
+        memset(&o, 0, sizeof o);
+        o.result = SAVE_FAIL_NOT_WRITABLE;
         fprintf(stderr, "[SAVE] quick slots: %s\n", err);
         if (!save_path_check(path, sim_runtime_game_dir(), err, sizeof err))
             o.result = SAVE_FAIL_REFUSED;
@@ -301,7 +360,7 @@ static void quick(SaveOp op, int slot, unsigned long now)
         report(&o, now);
         return;
     }
-    (void)submit(op, 0);
+    if (!submit(op, 0, SAVE_UI_WAIT_MS)) drop(op, label);
 }
 
 /* ---- leaving ------------------------------------------------------------ */
@@ -342,7 +401,7 @@ static void leave_save(unsigned long now)
         r = g.ask_name ? g.ask_name(path, sizeof path)
                        : FILE_DIALOG_RESULT_UNAVAILABLE;
     if (r == FILE_DIALOG_RESULT_CHOSEN && set_target(path, host_path_base(path)) &&
-        submit(SAVE_OP_SAVE, 0)) {
+        submit(SAVE_OP_SAVE, 0, SAVE_UI_WAIT_MS)) {
         g.leaving = LEAVE_SAVING;
         return;
     }
@@ -364,10 +423,14 @@ static void leave_answer(unsigned long now)
 void save_ui_poll(unsigned long now)
 {
     SaveOutcome o;
-    int save = g.want_save, load = g.want_load;
-    g.want_save = g.want_load = 0;
-    if (save) quick(SAVE_OP_SAVE, save, now);
-    else if (load) quick(SAVE_OP_LOAD, load, now);
+    SaveOp op = g.want_op;
+    g.want_op = (SaveOp)0;
+    if (op) quick(op, g.want_slot, now);
+    if (g.note_wanted || (g.note_again && !host_osd_text()[0])) {
+        g.note_until = g.note_wanted ? now + HOST_OSD_BRIEF_MS : now;
+        g.note_wanted = g.note_again = 0;
+        show(g.note, HOST_OSD_BRIEF_MS, now);
+    }
 
     if (g.leaving == LEAVE_ASK && g.asking == ASK_LOAD)
         host_pages_close(g.pages, SAVE_UI_PAGE);    /* as if cancelled */
@@ -380,7 +443,14 @@ void save_ui_poll(unsigned long now)
             int load = g.choice == LOAD_LOAD;
             if (trace_enabled())
                 trace_log("[HOST] load question: %s\n", load ? "load" : "cancel");
-            if (load) (void)submit(SAVE_OP_LOAD, SAVE_DISCARD_UNSAVED);
+            /* The player has decided, so wait as long as it takes: the game
+             * may be showing an event notice behind the question. */
+            if (load) {
+                if (!submit(SAVE_OP_LOAD, SAVE_DISCARD_UNSAVED, 0))
+                    drop(SAVE_OP_LOAD, g.label);
+                g.hint_at = now + SAVE_UI_WAIT_MS;
+                g.hint = g.ticket != 0;
+            }
         }
     }
     if (g.leaving == LEAVE_ASK && !g.ticket && !save_service_busy()) {
@@ -390,12 +460,19 @@ void save_ui_poll(unsigned long now)
     }
     if (!g.ticket) return;
     SaveState s = save_service_poll(g.ticket, &o);
+    if (s == SAVE_STATE_PENDING && g.hint && (long)(now - g.hint_at) >= 0) {
+        g.hint = 0;
+        show(host_text("save.load_waiting", "Close the game's message to go on "
+                       "loading."), ERROR_MS, now);
+    }
     if (s == SAVE_STATE_PENDING || s == SAVE_STATE_RUNNING) return;
+    g.hint = 0;
     g.ticket = 0;
     if (s != SAVE_STATE_DONE) {
         if (g.leaving == LEAVE_SAVING) g.leaving = STAY;
         return;
     }
+    memcpy(g.planet, o.planet, sizeof g.planet);
     if (o.result == SAVE_FAIL_UNSAVED && g.op == SAVE_OP_LOAD && g.pages) {
         if (!g.leaving) ask(ASK_LOAD);
         return;

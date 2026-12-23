@@ -4,7 +4,7 @@
  * host-test-sources: src/recomp/host/host_path.c src/recomp/host/save_paths.c
  * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_txn.c
  * host-test-sources: src/recomp/host/export_file.c src/recomp/host/pla_file.c
- * host-test-sources: src/recomp/host/host_text.c
+ * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_error.c
  */
 #ifndef _WIN32
 #define _XOPEN_SOURCE 700

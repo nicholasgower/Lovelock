@@ -41,6 +41,14 @@ typedef struct MapLegend {
 void map_layer_name(const uint8_t *mem, size_t size, int layer,
                     char out[MAP_TEXT_MAX]);
 
+/* A name from the game as UTF-8, or "<fallback> <index>" if it is not readable. */
+void map_name(const uint8_t *mem, size_t size, GuestNames table, int index,
+              const char *fallback, char out[MAP_TEXT_MAX]);
+
+/* 0 = N, clockwise to 7 = NW. */
+const char *map_direction_name(int direction);
+const char *map_water_name(GuestSurface surface);
+
 /* Known values of a cell, in a fixed order.  Returns the number of fields. */
 int map_cell_fields(const uint8_t *mem, size_t size, const GuestCell *cell,
                     MapField out[MAP_FIELDS_MAX]);

@@ -7,17 +7,19 @@
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/save_backup.c
  * host-test-sources: src/recomp/host/guest_command.c
+ * host-test-sources: src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/save_paths.c src/recomp/host/host_path.c
  * host-test-sources: src/recomp/host/export_file.c
  * host-test-sources: src/recomp/host/host_osd.c
  * host-test-sources: src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c
- * host-test-sources: src/recomp/host/host_text.c
+ * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_error.c
  */
 #include "host_test.h"
 #include "recomp/file_dialog.h"
 #include "recomp/runtime16.h"
 #include "recomp/host/guest_command.h"
+#include "recomp/host/host_error.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/pla_file.h"
@@ -192,6 +194,7 @@ static void pass(void)
 {
     g_now += 100;
     guest_command_expire(g_now);
+    host_osd_poll(g_now);
     save_ui_poll(g_now);
     if (guest.busy) return;
     enter(0x0D85, "fn_04CA4", 0, NULL);
@@ -204,7 +207,9 @@ static void step(void) { put16(DG(0x0AC0), get16(DG(0x0AC0)) + 1u); }
 static SaveOutcome go(SaveOp op, const char *path, unsigned flags)
 {
     SaveRequest r = { op, flags, path, 500 };
-    SaveOutcome o = { (SaveResult)99, 0, 0 };
+    SaveOutcome o;
+    memset(&o, 0, sizeof o);
+    o.result = (SaveResult)99;
     guest.prompts = guest.natives = guest.calls = 0;
     SaveTicket t = save_service_request(&r);
     CHECK(t != 0 && save_service_busy());
@@ -308,7 +313,11 @@ static void test_save(void)
     CHECK(pla_file_check("a.pla", NULL) == 0);
     CHECK(name_is("C:\\MINE.PLA") && !g_cpu.mem[DG(0x138E)]);
     CHECK(!save_service_unsaved(&g_cpu) && !save_service_autosave_due(&g_cpu));
-    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK && backups() == 1);
+    SaveOutcome out = go(SAVE_OP_SAVE, "a.pla", 0);
+    CHECK(out.result == SAVE_OK && backups() == 1 && out.time_utc > 1600000000);
+    CHECK(file_size(out.backup.path) == PLA_FILE_SIZE &&
+          out.backup.size == PLA_FILE_SIZE && strstr(out.backup.origin, "a.pla"));
+    CHECK(!strcmp(out.planet, "Testworld"));
     CHECK(go(SAVE_OP_SAVE, "a.pla", SAVE_NO_BACKUP).result == SAVE_OK &&
           backups() == 1);
 
@@ -333,6 +342,7 @@ static void test_save(void)
     putenv(off);
     CHECK(pla_file_check("a.pla", NULL) == 0);
     CHECK(go(SAVE_OP_SAVE, "nowhere/a.pla", 0).result == SAVE_FAIL_NOT_WRITABLE);
+    CHECK(host_error_total() == 0);         /* the caller tells the player */
     static char no_copy[] = "SIMEARTH_SAVE_FAULT=backup",
                 no_backups[] = "SIMEARTH_SAVE_BACKUPS=0",
                 with_backups[] = "SIMEARTH_SAVE_BACKUPS=";
@@ -437,6 +447,14 @@ static void test_queue(void)
     CHECK(t && save_service_cancel(t) == 0 && save_service_cancel(t) == -1);
     CHECK(save_service_poll(t, &o) == SAVE_STATE_DONE &&
           o.result == SAVE_FAIL_CANCELLED);
+    /* The player's request replaces a waiting autosave, not the reverse. */
+    SaveRequest autosave = { SAVE_OP_SAVE, SAVE_KEEP_UNSAVED, "auto.pla", 0 };
+    SaveTicket a = save_service_request(&autosave);
+    CHECK(a && !save_service_request(&autosave));
+    t = save_service_request(&r);
+    CHECK(t && save_service_poll(a, &o) == SAVE_STATE_DONE &&
+          o.result == SAVE_FAIL_CANCELLED);
+    CHECK(!save_service_request(&autosave) && save_service_cancel(t) == 0);
     guest.busy = 0;
     pass();
     CHECK(file_size("q.pla") < 0 && guest.calls == 0);
@@ -451,6 +469,39 @@ static void test_queue(void)
           o.result == SAVE_FAIL_CANCELLED && !save_service_request(&r));
 }
 
+/* A save asked for one planet never writes another. */
+static void test_other_planet(void)
+{
+    static const struct { uint16_t cs; const char *fn; SaveResult want; } ev[] = {
+        { 0x0BA9, "fn_03D4C", SAVE_FAIL_OTHER_PLANET },     /* New Planet */
+        { 0x2E55, "fn_03D4C", SAVE_FAIL_OTHER_PLANET },     /* Random World */
+        { 0x048D, "fn_094B3", SAVE_FAIL_OTHER_PLANET },     /* loaded */
+        { 0x2E55, "fn_094B3", SAVE_FAIL_OTHER_PLANET },     /* load failed */
+        { 0, NULL, SAVE_FAIL_OTHER_PLANET },                /* the queue saw it */
+        { 0x048D, "fn_03D4C", SAVE_OK },                    /* only a new age */
+    };
+    uint16_t v[4] = { 0, 0, 0, 0 };
+    SaveRequest r = { SAVE_OP_SAVE, 0, "a.pla", 0 };
+    SaveOutcome o;
+    memset(&o, 0, sizeof o);
+    setup();
+    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK);
+    for (int i = 0; i < 6; i++) {
+        PlaMeta m;
+        SaveTicket t = save_service_request(&r);
+        CHECK(t != 0);
+        memcpy(g_cpu.mem + DG(0x6B5C) + 2, "Otherworld", 11);
+        if (ev[i].fn) enter(ev[i].cs, ev[i].fn, 4, v);
+        else guest_command_planet_changed();
+        pass();
+        CHECKF(save_service_poll(t, &o) == SAVE_STATE_DONE && o.result == ev[i].want,
+               "event %d: result %d", i, o.result);
+        CHECK(pla_file_check("a.pla", &m) == 0 &&
+              !strcmp(m.name, o.result == SAVE_OK ? "Otherworld" : "Testworld"));
+    }
+    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK);  /* asked anew */
+}
+
 /* What the player does in the game itself. */
 static void test_player(void)
 {
@@ -461,6 +512,11 @@ static void test_player(void)
     CHECK(save_service_unsaved(&g_cpu));
     pass();                                 /* New Planet has finished */
     CHECK(!save_service_unsaved(&g_cpu) && save_service_autosave_due(&g_cpu));
+    step();
+    CHECK(save_service_unsaved(&g_cpu));
+    CHECK(!enter(0x2E55, "fn_03D4C", 4, v));    /* Random World and others */
+    pass();
+    CHECK(!save_service_unsaved(&g_cpu));
     step();
     CHECK(save_service_unsaved(&g_cpu));
     CHECK(!enter(0x048D, "fn_03D4C", 4, v));    /* a new age, not a new planet */
@@ -495,11 +551,11 @@ static void test_ui(void)
     CHECKF(!strcmp(osd(), "Slot 2: There is no save here."), "%s", osd());
     save_ui_quick_save(2);
     passes();
-    CHECK(!strcmp(osd(), "Saved: Slot 2"));
+    CHECK(!strcmp(osd(), "Saved: Slot 2 (Testworld)"));
     CHECK(file_size("work/quick/slot_2.pla") == PLA_FILE_SIZE);
     save_ui_quick_load(2);                  /* nothing to lose: no question */
     passes();
-    CHECK(!strcmp(osd(), "Loaded: Slot 2") && !host_pages_modal_open(&g_pages));
+    CHECK(!strcmp(osd(), "Loaded: Slot 2 (Testworld)") && !host_pages_modal_open(&g_pages));
 
     /* Not into the original game folder, even if the slots lead there. */
     uint16_t calls = (uint16_t)guest.calls;
@@ -531,7 +587,21 @@ static void test_ui(void)
     host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
     host_pages_key(&g_pages, HOST_UI_KEY_ENTER, 0);
     passes();
-    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: Slot 2"));
+    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: Slot 2 (Testworld)"));
+
+    /* A confirmed load waits for an event notice, however long. */
+    step();
+    save_ui_quick_load(2);
+    passes();
+    guest.busy = 1;
+    host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
+    host_pages_key(&g_pages, HOST_UI_KEY_ENTER, 0);
+    for (int i = 0; i < 20; i++) pass();
+    CHECK(strstr(osd(), "Close the game's message") && get16(DG(0x0AC0)) == 41);
+    for (int i = 0; i < 100; i++) pass();
+    guest.busy = 0;
+    passes();
+    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: Slot 2 (Testworld)"));
 
     /* Mouse, and any path through the shared entry point. */
     step();
@@ -540,7 +610,7 @@ static void test_ui(void)
     CHECK(save_ui_button(1, &r));
     host_pages_mouse(&g_pages, HW_MOUSE_DOWN, r.x + 4, r.y + 4, 0, 0);
     passes();
-    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: other.pla"));
+    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: other.pla (Testworld)"));
     CHECK(!save_ui_button(1, &r));
 
     /* A damaged file is reported without asking anything. */
@@ -568,7 +638,25 @@ static void test_ui(void)
     hw_surface_free(&s);
     host_pages_key(&g_pages, HOST_UI_KEY_ESCAPE, 0);
     passes();
+    /* A dropped request says so, now and again after the other one's result. */
+    save_ui_quick_save(2);
+    save_ui_quick_save(1);
+    pass();
+    CHECK(!strcmp(osd(), "Slot 1: not saved, Lovelock is busy"));
+    pass();
+    CHECK(!strncmp(osd(), "Saved: Slot 2", 13));
+    for (int i = 0; i < 17; i++) pass();
+    CHECK(!strcmp(osd(), "Slot 1: not saved, Lovelock is busy"));
+    for (int i = 0; i < 17; i++) pass();
+    CHECK(!osd()[0] && file_size("work/quick/slot_1.pla") < 0);
+
     guest.busy = 1;
+    save_ui_quick_load(2);
+    pass();
+    save_ui_quick_load(3);
+    pass();
+    CHECK(!strcmp(osd(), "Slot 3: not loaded, Lovelock is busy"));
+    for (int i = 0; i < 20; i++) pass();
     save_ui_quick_save(1);
     for (int i = 0; i < 20; i++) pass();
     CHECK(file_size("work/quick/slot_1.pla") < 0);
@@ -710,6 +798,7 @@ int main(void)
         test_save();
         test_load();
         test_queue();
+        test_other_planet();
         test_player();
         test_ui();
         test_leave();

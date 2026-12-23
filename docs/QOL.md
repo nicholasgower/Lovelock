@@ -30,6 +30,16 @@ overlay use (default) nothing is drawn or logged.
                         scale that fits, capped at 16)
 --fullscreen            start in borderless/desktop fullscreen
 --windowed              start windowed (default)
+--remember-window / --no-remember-window
+                        reopen the window as it was closed (default on; see
+                        "Remembered window")
+--display-filter nearest|sharp|crt
+                        how the picture is scaled (default nearest); see
+                        "Filter, aspect and scaling"
+--display-aspect square|4:3|stretch
+                        pixel shape (default square)
+--display-scaling auto|integer|fit
+                        picture size in the window (default auto)
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --gain-speaker, --gain-adlib, --gain-covox, --gain-tandy 0..200
@@ -40,6 +50,12 @@ overlay use (default) nothing is drawn or logged.
 --limiter / --no-limiter
                         export SIMEARTH_LIMITER=1 / 0 (all: docs/AUDIO.md
                         section 7)
+--speaker-tone authentic|softened|low-pass
+                        soften the PC speaker (only with --sound pc or config
+                        and Sound Mode I); export SIMEARTH_SPEAKER_TONE
+--speaker-cutoff 500..8000
+                        cutoff in Hz for low-pass; export
+                        SIMEARTH_SPEAKER_CUTOFF (both: docs/AUDIO.md section 8)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
 --sound MODE            guest sound system: auto (default: upgrade an
@@ -88,7 +104,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
    `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
-   `SIMEARTH_MAP_INSPECTOR`)
+   `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
+   `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`)
 3. host prefs file
 4. built-in default
 
@@ -135,12 +152,18 @@ Supported keys (case-insensitive, last duplicate wins):
 # Lovelock host settings (separate from SIMEARTH.CFG)
 scale = fit            # 1 | 2 | 3 | fit   (omit/auto = authentic default)
 fullscreen = false     # 1/0, true/false, yes/no, on/off
+remember_window = on   # reopen the window where it was closed
+display_filter = nearest # nearest | sharp | crt
+display_aspect = square # square | 4:3 | stretch
+display_scaling = auto # auto | integer | fit
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
 balance = 0            # -100 left .. 100 right
 mono = off             # same sound on both sides
 limiter = off          # keep loud peaks from clipping
+speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode only)
+speaker_cutoff = 2000  # 500..8000 Hz, for low-pass
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
@@ -160,9 +183,9 @@ quotes around values are handled.  The generated default file contains the
 supported keys commented out (including the F9 overlay note and new keys), so
 a first run still uses the built-in defaults unchanged.  `game_dir` is a safe
 fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
-changed settings to this file (comments/unrelated keys preserved), while the
-rest of this layer does **not** auto-save `last game dir` or window geometry
-into the prefs file.
+changed settings to this file (comments/unrelated keys preserved).  Apart from
+that, only the `window_state` line is written automatically (see
+[Remembered window](#remembered-window)); the last game folder is not.
 
 ## Safe mode and recovery
 
@@ -200,6 +223,8 @@ What safe mode does:
   a restart cannot be changed.
 - [Host shortcuts](#host-shortcuts) have their default keys.  The shortcuts file is
   neither read nor written, so changes to them also last until the game closes.
+- The [remembered window](#remembered-window) is neither used nor changed.  **Save
+  reset** for the Display tab or for everything also forgets it.
 - It does not touch `SIMEARTH.CFG`, the game folder or your saves.
 
 **Save reset** removes the saved values you asked to reset.  Lines that would
@@ -321,9 +346,9 @@ id=...` for translated printable keys.
 | Save a screenshot | F12 |
 | Copy the last screenshot | Ctrl+F12 |
 | Show the last screenshot | Shift+F12 |
-| Pause or resume | F5, Pause |
-| Slower, faster | F6, F7 |
-| Turbo while held | F8 |
+| Pause or resume | Pause |
+| Slower, faster | Ctrl+F6, Ctrl+F7 |
+| Turbo while held | F10 |
 | Quick-save to slot 1, 2, 3 | Ctrl+1, Ctrl+2, Ctrl+3 |
 | Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
 
@@ -331,7 +356,7 @@ id=...` for translated printable keys.
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
 resume at.  Turbo runs Uncapped until you let go, then returns to the speed or pause
 from before.  A speed picked in the menu, or the pause key, ends turbo.  A short
-message in the corner shows the result; it is never in screenshots or saves.  The
+message at the top shows the result; it is never in screenshots or saves.  The
 shortcuts need a planet, and do nothing while a game dialog is open.
 
 **Quick slots** save and load without the game's dialogs.  If you edited the planet
@@ -365,18 +390,19 @@ shortcuts...**.  Each function can have two shortcuts.
 The mouse works too: click a shortcut to change it, or use the buttons.
 
 - **Conflicts.**  Lovelock asks before it takes a key from another function or from
-  the game.  It knows the game's own hotkeys (arrows, Home, End, PageUp, PageDown,
-  keypad 5, Insert, Delete, Space, F1, Ctrl+P, Ctrl+A, Ctrl+Z, keypad + and -) by
-  reading its hotkey table, and treats every key that types a character, plus
+  the game.  It reads the game's two key tables: one for the pointer and view
+  (arrows, Home, End, PageUp, PageDown, keypad 5, Insert, Delete, Space, F1, Ctrl+P,
+  Ctrl+A, Ctrl+Z, keypad + and -) and one for menus (F2 to F8 and Alt with F, W, M, G,
+  O, S or D open a menu; 0 to 3 set the speed; Ctrl with N, S, L, E, M, O, G, H, R, T,
+  U, D or X runs a command).  It also treats every key that types a character, plus
   Enter, Tab, Backspace and the like, as used by the game.  With a `--keymap`, it
-  checks the key the game would receive.  Ctrl or Alt with a letter that is not on
-  this list gives no warning, although a game menu might use it.
+  checks the key the game would receive.
 - **Not allowed:** Esc, Alt+Tab, Alt+F4, and modifier or lock keys on their own.
 - **Profiles** are named sets of shortcuts, eight at most.  Select the Profile row,
   then Left/Right switches, Enter makes a copy under a new name, Delete deletes and
   Backspace resets all shortcuts in it.
-- **Extra modifiers.**  F-keys and Enter also work with more modifiers held than
-  the shortcut has, so Shift+F11 is F11.  Other keys need an exact match.
+- **Extra modifiers.**  F9, F11, F12 and Enter also work with more modifiers held
+  than the shortcut has, so Shift+F11 is F11.  Other keys need an exact match.
 - **Keyboard layouts.**  A shortcut belongs to the physical key.  The page shows the
   character your layout prints on it; the file uses the US name.
 
@@ -405,7 +431,9 @@ damaged or from a newer version, the defaults apply and the file is left alone;
 the next change you make moves it to `host.shortcuts.ini.bad`.
 
 Shortcuts and `--keymap` are separate: a shortcut is taken first, and the keymap
-only changes keys on their way to the game.  Scripted game input (`SIMEARTH_KEYS`,
+only changes keys on their way to the game.  Only the
+settings, fullscreen and screenshot defaults work that way.  For any other shortcut,
+a default key that your keymap changes stays with the keymap until you assign it.  Scripted game input (`SIMEARTH_KEYS`,
 `SIMEARTH_KEY_SCRIPT`) skips both.  With `SIMEARTH_TRACE=1` each use is logged as
 `[HOST] action id=<id>`.
 
@@ -424,6 +452,27 @@ mouse callbacks/INT 33h state while the click stays in that bar.  A click of
 any duration therefore leaves the dropdown open; moving out of the bar while
 still held restores the real held state so press-drag-release item selection
 works unchanged.  Escape or clicking outside closes a sticky dropdown.
+
+## Filter, aspect and scaling
+
+Three settings change how the finished picture is shown.  All are on the Display
+tab of the F9 settings and take effect at once.  The defaults look exactly like
+before they existed, and none of them changes saves, screenshots or snapshots.
+
+- **Filter** (`display_filter`): `nearest` shows exact, hard pixels.  `sharp`
+  keeps hard pixels but evens out their size when the window is not a whole
+  multiple of the game.  `crt` adds scanlines and a faint colour mask; it needs a
+  scale of at least 2x.  The screen is not curved.
+- **Aspect** (`display_aspect`): `square` is the default.  `4:3` makes pixels
+  taller, as on a monitor of the time, so a 2x window is 1280x960 instead of
+  1280x700, or as large as the screen allows.  `stretch` fills the window or screen whatever its shape.
+- **Scaling** (`display_scaling`): `auto` fills a window, and in fullscreen uses
+  the largest whole-number size.  `integer` uses whole-number sizes in a window
+  too.  `fit` uses the largest size that keeps the aspect.  It has no effect with
+  `stretch`.
+
+Unused space is black.  How it works, what it costs and a visual checklist are in
+[VIDEO.md](VIDEO.md) section 6.
 
 ## Window scaling, virtual workspace and fullscreen
 
@@ -487,7 +536,8 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   covering the current monitor (`rcMonitor`), restoring the previous
   style/rect on exit.  SDL2 fullscreen uses
   `SDL_SetWindowFullscreen(SDL_WINDOW_FULLSCREEN_DESKTOP)` and restores the
-  scaled windowed size on exit.  Both backends present with nearest-neighbor
+  scaled windowed size on exit.  While the window is remembered, leaving
+  fullscreen brings back the last window size instead.  Both backends present with nearest-neighbor
   pixels and, in fullscreen, center the largest integer multiple of the active
   virtual canvas with black letterbox bars; mouse mapping goes through that
   centered rectangle to virtual guest pixels.  Windowed rendering maps the
@@ -520,6 +570,96 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
   `virtual_resize`/`virtual_workspace` playtests cover the feature.  Real interactive resize/
   fullscreen behaviour should be rechecked with the manual desktop checklist
   in this repository when run on a desktop.
+
+## Remembered window
+
+On a clean close, Restart game included, Lovelock saves the window's monitor,
+position, size, and whether it was maximized or fullscreen.  The next start opens
+it the same way.  The first start is unchanged: default size, position chosen by
+the system.  Turn it off with **Display > Remember window** in F9,
+`remember_window = off` or `--no-remember-window`.
+
+**What wins**, highest first:
+
+1. `--scale`, `--display-aspect`, `--fullscreen` and `--windowed`.  The first two
+   keep the remembered position.
+2. A `scale`, `display_aspect` or `fullscreen` setting that changed since the state was saved, so
+   editing the prefs file or using a launcher still works.
+3. The remembered state.
+4. The `scale`, `display_aspect` and `fullscreen` settings.
+
+**One-off options are not remembered.**  In a session started with one of the
+options in step 1, only what you change yourself is saved, such as moving or
+resizing the window or pressing F11.  Everything else keeps its remembered value,
+and if you change nothing the saved line is not touched.
+
+**Changed monitors.**  The window follows its monitor when displays are
+rearranged.  If the monitor is gone, it opens on the one it overlaps, else on the
+primary one.  The title bar and the whole picture are moved into the area without
+taskbars, and a window you resized shrinks if it does not fit.  The default size
+never shrinks; then at least the title bar is visible.  A window across two
+monitors stays there if all of it is visible.
+
+**Size and the game's workspace.**  A restored size works like dragging the
+window to that size: a larger window gives the game a larger canvas (see
+[above](#window-scaling-virtual-workspace-and-fullscreen)), not larger pixels.
+
+Details:
+
+- The state is one prefs line, `window_state = at=... size=... name=...`, in
+  physical pixels of the client area.  It is separate from `scale` and
+  `fullscreen`, which keep their own values and `[saved]` tags.  A damaged line is
+  ignored and replaced on the next clean close.
+- To start over, use **Reset all** or the reset of the Display tab in F9.  After
+  that, the window is remembered again once you move or resize it, or at the next
+  clean close of a later session.  With **Don't save**, the saved state comes back
+  on the next start, and nothing from the current session replaces it.
+- The saved size is always that of the normal window, also when you close it
+  minimized, maximized or fullscreen.
+- Nothing is saved after a crash or a watchdog exit, without a prefs file, in
+  safe mode, or in headless runs.  The last two do not use the state either.
+- Resizes made by Lovelock itself are not taken for yours.  This includes any
+  change within one second of opening the window, a video mode change or a
+  fullscreen switch.
+- The monitor's scale factor is not saved (issue #73).  On Wayland programs cannot
+  place their windows, so only size and fullscreen can come back.
+- Code: decisions in `src/recomp/host/window_state.c` (no window-system
+  calls), Win32 and SDL2 lookups in
+  `src/recomp/host/window_place.c`.  A new feature that resizes the window calls
+  `window_place_host_resized()`.
+
+### Manual check on a real desktop
+
+Automated tests never open a window.  Run these on Win32 GDI and SDL2 with two
+monitors, ideally one left of the primary.  "Reopen" means close and start again
+without options.
+
+1. With a new prefs file the window has the usual size and place.
+2. Move and resize it, then reopen: same place and size, and no drift after five
+   more reopens.  Repeat for a window snapped to half the screen.
+3. Repeat on the left monitor, and with the window across both.
+4. Close it maximized, then minimized, then in fullscreen on the second monitor.
+   Each time reopen, and leave fullscreen or restore: the normal size is back.
+5. Close it on the second monitor, unplug or disable that monitor, reopen: all of
+   it is visible on the other one.  Repeat after lowering the resolution, and after
+   moving the taskbar to the top.
+6. Swap the monitors' arrangement in the system settings and reopen.
+7. Start with `--fullscreen`, close, reopen: a window as before.  Start with
+   `--fullscreen`, press F11, close, reopen: a window.  Start with `--scale 1`,
+   move it, close, reopen: the old size at the new place.
+8. Restart game from F9 reopens in the same place.  Repeat with Aspect set to 4:3,
+   and after changing Aspect while in fullscreen: the window has the 4:3 size.
+9. Turn Remember window off, move the window, reopen: usual size and place.
+10. Repeat step 2 with `Display Mode: H` or `V` in a copy of `SIMEARTH.CFG`.
+11. On Linux/X11, repeat step 2 and watch for drift by the height of the title bar.
+    Also maximize the window, close it, reopen and restore it: the normal size is
+    back.
+12. Maximize the window, press F11 twice: it is maximized again and fills the
+    screen.
+13. On macOS, use the green button for full screen, close, reopen.  Known gap: SDL
+    does not report this kind of full screen, so its size is probably saved as the
+    normal one.  F11 is not affected.
+14. Reset all in F9, then press F11 and close: the next start is in fullscreen.
 
 ## Focus-loss input safety
 
@@ -813,6 +953,11 @@ These require a real desktop and are not run by agent tests:
    `zenity` and `kdialog` from `PATH` should log the unavailable fallback and
    show the original in-game DOS picker; verify Cancel, overwrite, missing
    file and Save backups as above.
+## Error page
+
+Startup, save, backup and file window errors show a page with the path, a remedy
+and buttons such as Choose game folder; see [CRASH.md](CRASH.md#error-page-issue-27).
+
 ## Crash reporting and error window
 
 Host faults and fatal guest outcomes are hosted inside a dedicated crash
@@ -868,12 +1013,12 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (420 cases).
+codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 10,731 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 41,300 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-35 boot cases (38 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+51 boot cases (75 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

@@ -79,7 +79,8 @@ The safe point is `host_command_point` in `runtime16.c`: the entry of `fn_04CA4`
 from the main loop (`0D85`), with no event, menu or dialog in progress.  Seen: a
 request made during an open menu, the Save dialog, a notice or a window drag
 waits until that ends.  Quick slots give up after 1.5 seconds with "Not
-available right now".
+available right now".  A load that the player has confirmed waits without a limit,
+and says so if a message of the game is in the way.
 
 During the call `10D4` is 1 and `1396` holds the command number, as the game has
 them.  Both are put back afterwards, so it does not matter if the queue sets
@@ -96,7 +97,7 @@ and tenths are left out because redrawing advances them.
 |---|---|---|
 | Player saves | `fn_1A821` from `2E55` with the "Saved correctly" text | player and any |
 | Player loads | `fn_094B3` from `048D` | player and any |
-| New Planet | `fn_03D4C` from `0BA9`, taken at the next main-loop `fn_04CA4` | player; nothing is on disk yet |
+| New Planet | `fn_03D4C` from `0BA9`, or from overlay 23 in `2E55` (Random World and others), taken at the next main-loop `fn_04CA4` | player; nothing is on disk yet |
 | Host save or load | the call returned AX=1 | player and any |
 | Host save with `SAVE_KEEP_UNSAVED` | the call returned AX=1 | any only |
 
@@ -110,6 +111,10 @@ A damaged file is reported without asking.
 After a host load, `138E` is cleared and the remembered file name `4B2D:5D84` is
 emptied, so Save Planet asks for a name.  A save restores the name, and with
 `SAVE_KEEP_UNSAVED`, or after a failure, also the flag.
+
+A save also belongs to the planet it was asked for.  The service numbers planets,
+counting every new planet and every load, and refuses a save when the number has
+changed since the request.
 
 Known limits:
 

@@ -132,6 +132,9 @@ jobs:
       - name: Symbol metadata drift selftest
         run: python tools/check_symbols.py --selftest
 
+      - name: Host hook registration check
+        run: python tools/check_hook_names.py
+
       - name: Docs drift check
         run: |
           python tools/check_docs.py --selftest
@@ -208,11 +211,94 @@ jobs:
             -I "$S" -I "$S/recomp" -I /tmp/stub -I /tmp/stub/recomp/gen $(pkg-config --cflags sdl2) \
             -c "$S/main.c" $(find "$S/recomp" -maxdepth 1 -name '*.c' ! -name dos_compat.c) "$S"/recomp/host/*.c
 
+  # Builds the Linux archives like a release and opens real windows and sound
+  # streams with them (docs/RELEASE.md).  A stand-in replaces the lifted code, so
+  # there are no game files here.  The archives are kept as a workflow artifact
+  # after a check that they hold none either.
+  linux-package:
+    # Skip the branch push that a pull request repeats.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check out pcrecomp as released (PCRECOMP_FILES in package_builder.py)
+        uses: actions/checkout@v4
+        with:
+          repository: sp00nznet/pcrecomp
+          ref: f7aa4db1528c87ef63e4877f619307913e577944
+          path: pcrecomp
+          persist-credentials: false
+      - run: git -C pcrecomp apply "$GITHUB_WORKSPACE/scripts/pcrecomp-computed-ret.patch"
+
+      - name: Install a display server, a sound server and Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build xvfb x11-utils x11-apps xdotool pulseaudio pulseaudio-utils
+
+      - name: Cache pinned downloads (checksums are verified on use)
+        uses: actions/cache@v4
+        with:
+          path: work/release_tools/downloads
+          key: release-tools-${{ hashFiles('scripts/package_builder.py', 'scripts/build_sdl_linux.py') }}
+          restore-keys: release-tools-
+
+      - name: Build the Linux archives
+        env:
+          PCRECOMP_HOME: ${{ github.workspace }}/pcrecomp
+        run: |
+          python scripts/package_builder.py --platform linux
+          mkdir /tmp/unpacked
+          tar xzf out/release/*-Linux-x64.tar.gz -C /tmp/unpacked --strip-components=1
+
+      - name: Check that the archives hold no game files or lifted code
+        env:
+          PCRECOMP_HOME: ${{ github.workspace }}/pcrecomp
+        run: |
+          chmod +x out/release/*.AppImage
+          (cd /tmp && "$GITHUB_WORKSPACE"/out/release/*.AppImage --appimage-extract >/dev/null)
+          python tools/check_packages.py out/release/*.tar.gz /tmp/squashfs-root
+
+      - name: "Tarball: window, picture and sound"
+        run: python tools/linux_package_test.py --stage /tmp/unpacked
+
+      - name: "AppImage: window, picture and sound"
+        run: python tools/linux_package_test.py --appimage out/release/*.AppImage
+
+      - name: "Tarball on an old system (Ubuntu 18.04, glibc 2.27)"
+        run: |
+          docker run --rm -v /tmp/unpacked:/pkg:ro -v "$PWD/tools:/tools:ro" ubuntu:18.04 bash -ec '
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -qq -y python3 binutils xvfb x11-utils x11-apps xdotool \
+              pulseaudio pulseaudio-utils libasound2 >/dev/null
+            python3 /tools/linux_package_test.py --stage /pkg --work /tmp/work'
+
+      - name: The AppImage explains itself on a system without glibc
+        run: |
+          code=0
+          docker run --rm -v /tmp/squashfs-root:/app:ro alpine:3.21 /app/AppRun >/tmp/alpine.log 2>&1 || code=$?
+          cat /tmp/alpine.log
+          test "$code" = 1
+          grep -q "needs a Linux system with glibc" /tmp/alpine.log
+
+      - name: Keep the tested archives
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: out/release/
+          if-no-files-found: error
+
   # Game-free macOS build and selftests on Apple Silicon (docs/MACOS.md).  The
   # app is linked with a stand-in for the lifted code; no game files are here.
   macos:
-    # macOS runners are scarce: skip the branch push that a pull request repeats.
-    if: github.event_name != 'push' || github.ref == 'refs/heads/main'
+    # macOS runners are scarce, so pull requests do not wait for one.  To check a
+    # branch before merging, start this workflow by hand on it.
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: macos-15
     timeout-minutes: 15
     env:
