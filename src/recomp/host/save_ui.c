@@ -44,6 +44,7 @@ static struct {
     int focus, hover, choice;
     Leaving leaving;
     SaveUiLeave leave_how;
+    const CPU *cpu;             /* while leaving */
     SaveUiAskName ask_name;
     char path[HOST_PATH_MAX];
     char label[96];
@@ -374,6 +375,7 @@ int save_ui_may_leave(const CPU *cpu, SaveUiLeave how)
     /* A confirmed load can wait forever.  One that is running finishes. */
     if (g.ticket && g.op == SAVE_OP_LOAD && save_service_cancel(g.ticket) == 0)
         drop(SAVE_OP_LOAD, g.label);
+    g.cpu = cpu;
     g.leave_how = how;
     g.leaving = LEAVE_ASK;
     return 0;
@@ -457,9 +459,13 @@ void save_ui_poll(unsigned long now)
         }
     }
     if (g.leaving == LEAVE_ASK && !g.ticket && !save_service_busy()) {
-        host_pages_close(g.pages, "settings");      /* it would hide messages */
-        g.leaving = LEAVE_ASKING;
-        ask(ASK_LEAVE);
+        if (save_service_unsaved(g.cpu)) {
+            host_pages_close(g.pages, "settings");  /* it would hide messages */
+            g.leaving = LEAVE_ASKING;
+            ask(ASK_LEAVE);
+        } else {
+            g.leaving = LEAVE_READY;                /* saved meanwhile */
+        }
     }
     if (!g.ticket) return;
     SaveState s = save_service_poll(g.ticket, &o);

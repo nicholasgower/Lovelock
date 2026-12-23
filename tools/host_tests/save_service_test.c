@@ -825,6 +825,14 @@ static void test_leave(void)
         passes();
         CHECK(!save_service_busy() && get16(DG(0x0AC0)) == was);
     }
+
+    /* Nobody is asked once a quick-save has saved everything. */
+    step();
+    save_ui_quick_save(3);
+    save_ui_poll(g_now);
+    CHECK(save_service_busy() && save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 0);
+    passes();
+    CHECK(!host_pages_modal_open(&g_pages) && save_ui_leave_ready() == SAVE_UI_CLOSE);
 }
 
 int main(void)
