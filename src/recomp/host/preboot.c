@@ -3,6 +3,7 @@
 #define _XOPEN_SOURCE 700       /* unsetenv */
 #endif
 #include "preboot.h"
+#include "host_dpi.h"
 
 #include <stdint.h>
 #include <stdio.h>
@@ -26,11 +27,29 @@
 #ifdef _WIN32
 #include <windows.h>
 #include "resource.h"
+#include "../platform/win_dpi.h"
 #endif
 
 #define VIEW_W 640              /* logical px */
 #define VIEW_H 350
 #define TICK_MS 50
+
+#if defined(PREBOOT_SDL) || defined(PREBOOT_WIN32)
+/* Size of the window: px per logical px that leave some room around it. */
+static int window_scale(int work_w, int work_h, int dpi)
+{
+    int k = host_dpi_scale(2, dpi);
+    while (k > 1 && (work_w < VIEW_W * k + 40 || work_h < VIEW_H * k + 80)) k--;
+    return k;
+}
+#endif
+#ifdef _WIN32
+static HMONITOR primary_monitor(void)
+{
+    POINT at = { 0, 0 };
+    return MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY);
+}
+#endif
 
 int preboot_scripted(void)
 {
@@ -293,12 +312,16 @@ static int sdl_event(HostPages *p, SDL_Renderer *ren, const SDL_Event *ev)
 static PrebootResult run_window(HostPages *p, const char *title)
 {
 #ifdef _WIN32
-    SetProcessDPIAware();
+    win_dpi_aware();
 #endif
     if (!video_start()) return PREBOOT_UNAVAILABLE;
     SDL_Rect area = { 0, 0, VIEW_W, VIEW_H };
     (void)SDL_GetDisplayUsableBounds(0, &area);
-    int k = area.w >= VIEW_W * 2 + 40 && area.h >= VIEW_H * 2 + 80 ? 2 : 1;
+    int dpi = HOST_DPI_100;
+#ifdef _WIN32
+    dpi = win_dpi_of_monitor(primary_monitor());
+#endif
+    int k = window_scale(area.w, area.h, dpi);
     SDL_Renderer *ren = NULL;
     SDL_Texture *tex = NULL;
     HwSurface s = { 0 };
@@ -495,6 +518,12 @@ static LRESULT CALLBACK win_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
     case WM_ERASEBKGND: return 1;
     case WM_SIZE: InvalidateRect(hwnd, NULL, FALSE); return 0;
+    case WM_DPICHANGED: {   /* the page picks its own scale from the size */
+        const RECT *r = (const RECT *)lp;
+        SetWindowPos(hwnd, NULL, r->left, r->top, r->right - r->left,
+                     r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
     case WM_PAINT: win_paint(hwnd); return 0;
     case WM_TIMER: tick(); return 0;
     case WM_CLOSE: g_closed = 1; return 0;
@@ -508,7 +537,9 @@ static PrebootResult run_window(HostPages *p, const char *title)
     WCHAR wide[128];
     WNDCLASSW wc;
     RECT area = { 0, 0, VIEW_W, VIEW_H };
-    SetProcessDPIAware();
+    MONITORINFO mi;
+    win_dpi_aware();
+    int dpi = win_dpi_of_monitor(primary_monitor());
     memset(&wc, 0, sizeof wc);
     wc.lpfnWndProc = win_proc;
     wc.hInstance = inst;
@@ -517,11 +548,13 @@ static PrebootResult run_window(HostPages *p, const char *title)
     wc.hIcon = LoadIconW(inst, MAKEINTRESOURCEW(IDI_APPICON));
     RegisterClassW(&wc);        /* fails harmlessly the second time */
     if (!MultiByteToWideChar(CP_UTF8, 0, title, -1, wide, 128)) wide[0] = 0;
-    SystemParametersInfoW(SPI_GETWORKAREA, 0, &area, 0);
+    memset(&mi, 0, sizeof mi);
+    mi.cbSize = sizeof mi;
+    if (GetMonitorInfoW(primary_monitor(), &mi)) area = mi.rcWork;
     int aw = area.right - area.left, ah = area.bottom - area.top;
-    int k = aw >= VIEW_W * 2 + 40 && ah >= VIEW_H * 2 + 80 ? 2 : 1;
+    int k = window_scale(aw, ah, dpi);
     RECT r = { 0, 0, VIEW_W * k, VIEW_H * k };
-    AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
+    win_dpi_adjust(&r, WS_OVERLAPPEDWINDOW, 0, dpi);
     int w = r.right - r.left, h = r.bottom - r.top;
     g_pages = p;
     g_closed = 0;

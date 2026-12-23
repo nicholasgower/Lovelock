@@ -529,6 +529,8 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
 | `window:start-unfocused` | SDL2 windows, including SDL's `dummy` driver: act as if the window opened without focus.  The time is ignored |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
+| `dpi:n` | from now on every monitor has this scaling, 96 = 100% (needs a window, such as SDL's dummy driver) |
+| `winpos:x:y` | move the SDL window; with `SIMEARTH_UI_MONITORS` this can be to another simulated monitor |
 | `stall:ms` | sleep on the main thread, like a busy PC; see [TESTING.md](TESTING.md#script-holds) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
 | `shot:save` / `shot:copy` / `shot:reveal` | the F12, Ctrl+F12 and Shift+F12 screenshot actions (guest frame only, never the overlay) |
@@ -577,7 +579,9 @@ every C test it finds:
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
-| `tools/host_tests/window_state_test.c` | 873 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
+| `tools/host_tests/window_size_test.c` | 4,756 | window size for each `scale`, aspect and monitor scaling, and moves between them |
+| `tools/host_tests/window_state_test.c` | 970 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
+| `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |
 | `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
 | `tools/host_tests/log_line_test.c` | 30 | trace lines reach stderr in one write, at once and complete, also when long or from two threads |
 

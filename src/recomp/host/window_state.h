@@ -31,6 +31,8 @@ typedef struct WindowMonitor {
     WinRect bounds;
     WinRect work;               /* bounds without taskbars and docks */
     int primary;
+    int dpi;                    /* 0 = not known before the window is open */
+    int title_h;                /* 0 = WindowRestoreInput.title_h */
     char name[WINDOW_MONITOR_NAME_MAX];     /* window_monitor_set_name() */
 } WindowMonitor;
 
@@ -44,6 +46,8 @@ typedef struct WindowState {
     WinRect monitor;            /* bounds of the monitor it was on */
     char monitor_name[WINDOW_MONITOR_NAME_MAX];
     int native_w, native_h;     /* guest video mode the size was used with */
+    int dpi;                    /* scaling of the monitor for client.w and h;
+                                   0 = unknown (saved by an older version) */
     /* The settings at that time: scale and aspect, which choose the size, and
      * fullscreen.  A setting edited since then (by hand or by a launcher) wins
      * over the remembered value. */
@@ -56,10 +60,11 @@ void window_monitor_set_name(char out[WINDOW_MONITOR_NAME_MAX], const char *name
 
 /* One line of text, for example
  *   at=100,80 size=1280x700 max=0 full=0 screen=0,0,1920,1080 mode=640x350
- *   set=auto,square/0 name=DISPLAY1
+ *   set=auto,square/0 dpi=96 name=DISPLAY1
  * (without the line break).  Returns 1, or 0 if it does not fit. */
 int window_state_format(const WindowState *s, char *out, size_t outsz);
-/* Returns 1, or 0 with *s cleared when any part is missing or implausible. */
+/* Returns 1, or 0 with *s cleared when any part is missing or implausible.  Only
+ * dpi may be missing. */
 int window_state_parse(const char *text, WindowState *s);
 
 /* May this run read and write the saved state?  Not when headless, in safe
@@ -74,6 +79,7 @@ typedef struct WindowRestoreInput {
     int monitor_count;
     int title_h;                /* height of the title bar and top border */
     int default_w, default_h;   /* client size the settings ask for */
+    int scale, points;          /* for host_dpi_resize() */
     int remember, headless, safe_mode;
     int cli_size;              /* 1 = --scale or --display-aspect given */
     int cli_fullscreen;         /* 1 --fullscreen, 0 --windowed, -1 neither */
@@ -87,6 +93,7 @@ typedef struct WindowRestorePlan {
     int monitor;                /* index the window opens on, -1 if not placed */
     int sized;                  /* client has the remembered size, not the
                                    default one */
+    int dpi;                    /* what client.w and h are for, 0 = unknown */
     int maximized;
     int fullscreen;             /* always valid */
 
@@ -103,6 +110,8 @@ typedef struct WindowRestorePlan {
  * and the default size are never reduced: then only the title bar is sure to be
  * visible. */
 void window_restore_decide(const WindowRestoreInput *in, WindowRestorePlan *plan);
+/* The monitor a new window opens on: an index, or -1 without monitors. */
+int window_restore_monitor(const WindowRestoreInput *in);
 
 /* ---- while running ------------------------------------------------------- */
 
@@ -113,6 +122,7 @@ typedef struct WindowObservation {
     const char *monitor_name;
     int minimized, maximized, fullscreen;
     int native_w, native_h;
+    int dpi;                    /* scaling of the window now */
     int settling;               /* the host itself just opened or resized the
                                    window: not a choice of the player */
 } WindowObservation;
@@ -151,6 +161,8 @@ void window_tracker_set_size(WindowTracker *t, int w, int h, int by_player);
 /* The saved state was reset.  From here on only what the player changes is
  * saved, so that closing the window does not bring the old state back. */
 void window_tracker_forget(WindowTracker *t);
+/* The host resized the window (w x h now) because its scaling changed. */
+void window_tracker_set_dpi(WindowTracker *t, int w, int h, int dpi);
 /* State to save on a clean close.  Returns 0 to leave the saved one alone. */
 int window_tracker_state(const WindowTracker *t, const char *set_size,
                          int set_fullscreen, WindowState *out);

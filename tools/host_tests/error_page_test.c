@@ -5,7 +5,8 @@
  * host-test-sources: src/recomp/host/host_error.c src/recomp/host/page_error.c
  * host-test-sources: src/recomp/host/preboot.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
- * host-test-sources: src/recomp/host/host_clipboard.c src/recomp/host/host_path.c
+ * host-test-sources: src/recomp/host/host_clipboard.c src/recomp/host/host_dpi.c
+ * host-test-sources: src/recomp/host/host_path.c
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L

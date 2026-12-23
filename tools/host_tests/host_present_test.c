@@ -311,7 +311,7 @@ static void test_auto_4_3(void)
     };
     for (int i = 0; i < N(t); i++) {
         int cw, ch;
-        host_present_auto_4_3(640, 350, t[i].w, t[i].h, &cw, &ch);
+        host_present_auto_4_3(640, 350, t[i].w, t[i].h, 2, &cw, &ch);
         CHECKF(cw == t[i].cw && ch == t[i].ch, "window in %dx%d is %dx%d",
                t[i].w, t[i].h, cw, ch);
         /* The picture fills that window without a border. */
