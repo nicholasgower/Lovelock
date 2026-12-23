@@ -852,8 +852,9 @@ class BootSuite:
 
     @staticmethod
     def audio_row_h(view_h: int) -> int:
-        """16 rows share what the title, tabs, description and footer leave."""
-        return min(18, (view_h - 20 - 144) // 16)
+        """The rows share what the title, tabs, description and footer leave,
+        but get at least 10 px; then the list scrolls."""
+        return max(10, min(18, (view_h - 20 - 144) // AUDIO_ROWS))
 
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
@@ -865,7 +866,7 @@ class BootSuite:
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
         mute = (row0 + 1 * row_h + row_h // 2) * scale
-        restart = (row0 + 14 * row_h + row_h // 2) * scale
+        restart = (row0 + (AUDIO_ROWS - 2) * row_h + row_h // 2) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
@@ -962,6 +963,11 @@ class BootSuite:
                          prefs_body=body, env_extra=env, seconds=8,
                          ui_script=self.client_script(k, 640, 350))
             self.check_client(f"sdl_dummy_{k}x", r, size, k, (min(k, 2), 0, 0))
+
+
+# Rows of the Audio tab: its settings, two tones and the five common actions.
+AUDIO_ROWS = 7 + (ROOT / "src/recomp/host/host_settings.c").read_text(
+    encoding="utf-8").count(".tab = HOST_TAB_AUDIO,")
 
 
 def main() -> int:
