@@ -61,7 +61,6 @@
 static CPU *g_cpu;
 static int g_virtual_w, g_virtual_h;
 static void fh_close_all(void);
-static int backup_if_enabled(const char *dest);
 int g_sim_exit_active;
 int g_sim_exit_code;
 static jmp_buf *g_exit_jmp;
@@ -1379,7 +1378,6 @@ unsigned long sim_int_calls(int vec) { return g_int_calls[vec & 0xFF]; }
 
 void sim_runtime_set_game_dir(const char *dir)
 {
-    save_service_init(backup_if_enabled);
     if (!dir) return;
     snprintf(g_game_dir, sizeof g_game_dir, "%s", dir);
     export_root_remember(g_game_dir);

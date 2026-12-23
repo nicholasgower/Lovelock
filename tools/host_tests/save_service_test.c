@@ -5,6 +5,7 @@
  *
  * host-test-sources: src/recomp/host/save_service.c src/recomp/host/save_ui.c
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/pla_file.c
+ * host-test-sources: src/recomp/host/save_backup.c
  * host-test-sources: src/recomp/host/guest_command.c
  * host-test-sources: src/recomp/host/save_paths.c src/recomp/host/host_path.c
  * host-test-sources: src/recomp/host/export_file.c
@@ -18,6 +19,7 @@
 #include "recomp/runtime16.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/host_osd.h"
+#include "recomp/host/host_path.h"
 #include "recomp/host/pla_file.h"
 #include "recomp/host/save_paths.h"
 #include "recomp/host/save_service.h"
@@ -52,7 +54,7 @@ static struct {
     int busy;                   /* a dialog is open */
     int prompts, natives;       /* messages shown, file calls that hit DOS */
     int short_read;             /* the loader gives up after this many chunks */
-    int calls, backups;
+    int calls;
     int nested_request;         /* what a request inside the call returned */
 } guest;
 
@@ -214,8 +216,7 @@ static SaveOutcome go(SaveOp op, const char *path, unsigned flags)
     return o;
 }
 
-static int g_backup_ok = 1;
-static int backup(const char *path) { (void)path; guest.backups++; return g_backup_ok; }
+static int backups(void);
 
 static void set_name(const char *s) { strcpy((char *)g_cpu.mem + NAME, s); }
 static int name_is(const char *s) { return !strcmp((char *)g_cpu.mem + NAME, s); }
@@ -249,7 +250,6 @@ static void setup(void)
     strcpy((char *)mem + DG(0x6F54), "%s\nSaved correctly");
     guest_command_reset();
     save_service_reset();
-    save_service_init(backup);
 }
 
 static long file_size(const char *p)
@@ -275,6 +275,23 @@ static void damage(const char *from, const char *to, size_t size, long at, int v
     if (f) { fwrite(b, 1, size, f); fclose(f); }
 }
 
+static int g_backups;
+static int count_backup(void *user, const char *name)
+{
+    char path[300];
+    snprintf(path, sizeof path, "work/backups/%s", name);
+    if (user) remove(path);
+    g_backups++;
+    return 0;
+}
+
+static int backups(void)
+{
+    g_backups = 0;
+    (void)host_list_dir("work/backups", count_backup, NULL);
+    return g_backups;
+}
+
 static int mkdir_p(const char *dir)
 {
     char err[300];
@@ -287,13 +304,13 @@ static void test_save(void)
     set_name("C:\\MINE.PLA");
     g_cpu.mem[DG(0x138E)] = 1;
     CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK);
-    CHECK(file_size("a.pla") == PLA_FILE_SIZE && guest.backups == 0);
+    CHECK(file_size("a.pla") == PLA_FILE_SIZE && backups() == 0);
     CHECK(pla_file_check("a.pla", NULL) == 0);
     CHECK(name_is("C:\\MINE.PLA") && !g_cpu.mem[DG(0x138E)]);
     CHECK(!save_service_unsaved(&g_cpu) && !save_service_autosave_due(&g_cpu));
-    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK && guest.backups == 1);
+    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK && backups() == 1);
     CHECK(go(SAVE_OP_SAVE, "a.pla", SAVE_NO_BACKUP).result == SAVE_OK &&
-          guest.backups == 1);
+          backups() == 1);
 
     /* An autosave leaves everything of the player's alone. */
     step();
@@ -316,9 +333,16 @@ static void test_save(void)
     putenv(off);
     CHECK(pla_file_check("a.pla", NULL) == 0);
     CHECK(go(SAVE_OP_SAVE, "nowhere/a.pla", 0).result == SAVE_FAIL_NOT_WRITABLE);
-    g_backup_ok = 0;
+    static char no_copy[] = "SIMEARTH_SAVE_FAULT=backup",
+                no_backups[] = "SIMEARTH_SAVE_BACKUPS=0",
+                with_backups[] = "SIMEARTH_SAVE_BACKUPS=";
+    putenv(no_copy);
     CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_FAIL_BACKUP);
-    g_backup_ok = 1;
+    CHECK(pla_file_check("a.pla", NULL) == 0 && backups() == 1);
+    putenv(no_backups);
+    CHECK(go(SAVE_OP_SAVE, "auto.pla", SAVE_KEEP_UNSAVED).result == SAVE_OK);
+    putenv(with_backups);
+    putenv(off);
     CHECK(mkdir_p("game") && (g_game_dir = "game") != NULL);
     CHECK(go(SAVE_OP_SAVE, "game/a.pla", 0).result == SAVE_FAIL_REFUSED);
     CHECK(file_size("game/a.pla") < 0);
@@ -675,6 +699,7 @@ int main(void)
         "a.pla", "auto.pla", "bad.pla", "asked.pla", "own.pla", "work/quick/slot_1.pla",
         "work/quick/slot_2.pla", "work/quick/slot_3.pla" };
     for (int i = 0; i < 2; i++) {
+        (void)host_list_dir("work/backups", count_backup, &g_cpu);
         for (size_t f = 0; f < sizeof files / sizeof files[0]; f++) remove(files[f]);
         if (i) break;
         test_save();
@@ -684,6 +709,7 @@ int main(void)
         test_ui();
         test_leave();
     }
+    rmdir("work/backups");
     rmdir("work/quick");
     rmdir("work");
     save_service_reset();

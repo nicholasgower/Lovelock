@@ -34,6 +34,8 @@ functions when segment `2E55` calls them:
 So the game never touches the disk.  A save is written in one step through
 `save_txn` when its last byte arrives, before the game clears its unsaved flag.
 `save_txn_begin()` refuses the original game folder; the player is told so.
+If the old file cannot be backed up, a host save fails and keeps it.  The game's own
+Save goes on without a backup, as before.
 A load comes from a copy that was read and checked first, so a disk error or a
 file that changes meanwhile cannot leave half a planet.  The writer treats only
 -1 as a failure.
