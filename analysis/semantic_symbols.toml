@@ -2196,7 +2196,7 @@ entry_exit = "Called by load_planet_reader right after it clears scenario_select
 hook_safety = "observe_only"
 confidence = "medium"
 evidence = ["src/recomp/gen/recomp_000.c fn_037C3: loop bx 0..11 writing es:[si+6EC9]=1", "src/recomp/gen/recomp_019.c ovl24_2E550"]
-notes = "What the 12 words mean is not decoded.  With return CS 2E55 and scenario_selector_word 0 the caller is load_planet_reader; host_command_planet in runtime16.c uses that."
+notes = "What the 12 words mean is not decoded.  With return CS 2E55 and scenario_selector_word 0 the caller is load_planet_reader, or ovl23_2EB49 once at boot; host_command_planet in runtime16.c uses that."
 
 [[functions]]
 id = "ui_item_set_word"

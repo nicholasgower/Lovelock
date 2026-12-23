@@ -4092,8 +4092,8 @@ static void host_command_point(CPU *cpu)
 /* Another planet replaces the current one, so work queued for that is stale.
  *  - File -> Load: ovl24_2E550 has cleared scenario_selector_word and calls
  *    fn_037C3 before reading the file.  A read error after this point still leaves
- *    a different planet.  Overlay 23 also calls it from this segment, but only for
- *    a running planet.
+ *    a different planet.  Overlay 23 also calls it from this segment: at boot, which
+ *    is harmless without a planet, and for a running one, which the test skips.
  *  - New Planet: fn_0BEF5 calls fn_1C0D3 once, after the player's last Cancel.
  * planet_state_load_sync would miss read errors and also runs when the player
  * edits model settings. */
