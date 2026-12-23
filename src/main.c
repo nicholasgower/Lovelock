@@ -710,9 +710,20 @@ static int g_ui_virtual_w = 640, g_ui_virtual_h = 350;
 static HostPresentConfig g_present_cfg;     /* zero = original presentation */
 static HostPresent g_present;
 
+/* At a scaling such as 150% the window cannot always have the size asked for: 700 px
+ * are 466.67 desktop units, and 467 units are 701 px.  Leave that px black, or one
+ * line of the picture would be thicker than the others. */
+static int ui_whole_px(int px, int frame)
+{
+    int rounded = window_place_points() && window_place_dpi() % HOST_DPI_100 != 0;
+    return rounded && frame > 0 && px > frame && px % frame == 1 ? px - 1 : px;
+}
+
 /* The current frame in a cw x ch client area, for drawing and for the mouse. */
 static HostPresentView ui_present_view(int cw, int ch, int fullscreen)
 {
+    cw = ui_whole_px(cw, g_ui_w);
+    ch = ui_whole_px(ch, g_ui_h);
     HostPresentView v = { cw, ch, g_ui_w, g_ui_h, 0, 0, fullscreen };
     video_get_native_size(&v.native_w, &v.native_h);
     return v;
@@ -1380,6 +1391,13 @@ static WindowSizing ui_sizing_at(int dpi, WinRect area)
         s.room_w -= frame.right - frame.left;
         s.room_h -= frame.bottom - frame.top;
     }
+#else
+    /* Laptops at 200% are often too small for the size of that scaling.  At 100%,
+     * and so always on X11, the size stays what it was. */
+    if (s.points && s.dpi > HOST_DPI_100 && s.room_h > 0) {
+        s.limit = 1;
+        s.room_h -= host_dpi_to_px(HOST_TITLE_POINTS, s.dpi, s.points);
+    }
 #endif
     return s;
 }
@@ -1495,6 +1513,9 @@ static void ui_rescaled(const WindowSizing *now, const WindowSizing *next,
 static void ui_adopt_dpi(int dpi, const WindowMonitor *at, int *cw, int *ch)
 {
     WindowSizing now = ui_sizing(), next;
+    /* The window is on the new monitor already; its size was made for the old one. */
+    if (window_place_points() && g_ui_area.w > 0)
+        now = ui_sizing_at(window_place_dpi(), g_ui_area);
     window_place_set_dpi(dpi);
     if (at) g_ui_area = at->work;
     next = ui_sizing();
@@ -4701,6 +4722,9 @@ void platform_ui_init(void)
         SDL_PumpEvents();
         SDL_SetWindowPosition(g_sdl_win, wx, wy);
     }
+#ifndef _WIN32
+    ui_area_update(g_sdl_win);
+#endif
     /* macOS and Wayland tell the scaling only now. */
     int dpi = window_place_find_dpi(g_sdl_win, sdl_dpi_map().px_w);
     /* The size may be saved for another one, also if it is 100% now. */

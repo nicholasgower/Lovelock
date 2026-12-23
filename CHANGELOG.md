@@ -71,6 +71,10 @@
   folder and turn it on under **Extension packs** in the F9 menu, which shows what it
   holds first.  Packs are off until you turn them on.  They contain no programs and
   cannot change the game's rules or your saves.
+- **Native Wayland windows on Linux:** start Lovelock with `SDL_VIDEODRIVER=wayland`
+  for a sharp picture on scaled monitors.  It also works on Wayland systems without
+  XWayland now.  Please report how it does on your desktop: it has only been tested
+  without a screen.
 
 ### Changed
 
@@ -91,6 +95,8 @@
   `shared.ndx` and so on is accepted.  Setup called it damaged.
 - **First start on Linux and macOS:** setup no longer takes the current folder for
   your SimEarth folder when the settings file names an `exe` that is gone.
+- **Window larger than the screen:** on a scaled monitor on macOS or Wayland, the
+  first window now takes a smaller size if the usual one does not fit.
 
 ## 0.7.0 — 2026-12-22
 
