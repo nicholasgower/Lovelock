@@ -53,6 +53,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_PAUSE_WHILE_OPEN,
     HOST_UI_SET_PAUSE_UNFOCUSED,
     HOST_UI_SET_PAUSE_MINIMIZED,
+    HOST_UI_SET_MAP_UNDO,
     HOST_UI_SET_EVENT_LOG,
     HOST_UI_SET_EVENT_TOAST,
     HOST_UI_SET_CHECKLIST,
@@ -198,6 +199,7 @@ struct HostSetting {
     X(host_apply_pause_while_open) \
     X(host_apply_pause_unfocused) \
     X(host_apply_pause_minimized) \
+    X(host_apply_map_undo) \
     X(host_apply_event_log) \
     X(host_apply_event_toast) \
     X(host_apply_checklist) \

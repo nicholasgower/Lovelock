@@ -369,6 +369,17 @@ static const HostReferenceEntry g_entries[] = {
       "when that is the case and takes no energy.",
       "edit tools paint terrain place terraform", NULL,
       "docs/PLAYTEST.md, map_paint and tool_palettes" },
+    { "undo", HOST_REF_PLAYING, "Undoing land edits",
+      "Lovelock can take back painting, raising and lowering land in the Edit "
+      "window.  This is an experiment and off until you turn it on in the "
+      "settings ({settings}), on the Enhancements tab.\n\n"
+      "Each step is one stroke, from pressing the button to letting go, and you "
+      "get its energy back.  Pause the game before you edit.  While time runs, "
+      "the planet changes the same land, and undo leaves those spots alone.\n\n"
+      "Placing, moving and events cannot be undone.  Using one of them, loading "
+      "a planet or reaching a new time scale clears the list.",
+      "undo redo take back mistake paint raise lower revert", "undo redo",
+      "docs/MAP_UNDO.md" },
     { "disasters", HOST_REF_PLAYING, "Disasters",
       "The game starts random events on the map as time passes.  You can also "
       "cause trouble yourself: the tools of the Edit window offer hurricanes, "

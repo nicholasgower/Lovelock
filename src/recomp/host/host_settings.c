@@ -536,6 +536,23 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# pause_minimized = off  # stop time while the window is minimized\n",
         .apply = host_apply_pause_minimized,
     },
+    [HOST_UI_SET_MAP_UNDO] = {
+        .key = "map_undo", .label = "Undo (experimental)",
+        .help = "Ctrl+Backspace undoes painting, raising and lowering land in "
+                "Edit.  Add Shift to redo.  Not for placing, moving or events.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_MAP_UNDO",
+        .cli_on = "--map-undo", .cli_off = "--no-map-undo",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --map-undo / --no-map-undo\n"
+        "                          experimental: Ctrl+Backspace undoes a land\n"
+        "                          edit, with Shift it redoes it (default off;\n"
+        "                          env SIMEARTH_MAP_UNDO; docs/MAP_UNDO.md)\n",
+        .prefs_line =
+        "# map_undo = off         # undo land edits, experimental (docs/MAP_UNDO.md)\n",
+        .apply = host_apply_map_undo,
+    },
     [HOST_UI_SET_EVENT_LOG] = {
         .key = "event_log", .label = "Event log",
         .help = "Keep a list of what happens on the planet, with dates.  Read it "
