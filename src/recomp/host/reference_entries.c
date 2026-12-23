@@ -145,22 +145,24 @@ static const HostReferenceEntry g_entries[] = {
       "runtime16.c, check_planet_load" },
     { "save_folder", HOST_REF_SAVES, "Save folder",
       "Save folder in the settings ({settings}), on the Saves tab, is where "
-      "Lovelock keeps new planets, backups, quick saves, screenshots and logs.  "
-      "If a sync program watches that folder, it copies all of them.  A change "
-      "works after a restart.  Files you already have are not moved, so copy them yourself "
-      "if you want them there.\n\n"
+      "Lovelock keeps your planets.  It can be a folder that a sync program "
+      "watches.  A change works after a restart.  Planets you already have are "
+      "not moved, so copy them yourself if you want them there.\n\n"
+      "Backups, quick saves, screenshots and logs stay on this computer, in the "
+      "folder data beside Lovelock's settings file.\n\n"
       "The folder must exist, and it cannot be inside your SimEarth folder.  "
-      "If it is missing at the next start, Lovelock says so instead of saving "
-      "somewhere else.\n\n"
+      "If it is missing at the next start or when you save, Lovelock says so "
+      "instead of saving somewhere else, and your planet keeps running.\n\n"
       "Without a save folder, Lovelock uses the folder it was started in.  If "
       "that is your SimEarth folder, it asks for another one first.\n\n"
       "Reset all settings keeps this folder.",
       "directory location where planets data drive network save_dir", NULL,
-      "docs/QOL.md, First-run setup; host_settings.c, save_dir" },
+      "docs/CLOUD_SAVES.md; docs/QOL.md, First-run setup; host_settings.c, save_dir" },
     { "synced_folders", HOST_REF_SAVES, "Playing on two computers",
       "You can save planets in a folder that a program such as OneDrive, "
       "Dropbox, Nextcloud or Syncthing keeps the same on several computers.  "
-      "Choose it in the Save As window.  Before you change computers, save, quit "
+      "Choose it as Save folder in the settings ({settings}), or in the Save As "
+      "window.  Before you change computers, save, quit "
       "and wait until that program has finished.\n\n"
       "If a planet changed on both computers, the sync program keeps two files, "
       "one with a longer name.  Lovelock tells you when it notices this and never "

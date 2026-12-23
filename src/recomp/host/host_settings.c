@@ -272,8 +272,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
      * decide where host.ini is; a folder named in that file cannot. */
     [HOST_UI_SET_SAVE_DIR] = {
         .key = "save_dir", .label = "Save folder",
-        .help = "For new saves, backups, screenshots and logs, all synced if the "
-                "folder is.  Existing files are not moved.",
+        .help = "For your planets only; can be a synced folder.  Backups, quick "
+                "saves and logs stay here.  Existing files are not moved.",
         .tab = HOST_TAB_SAVES, .type = HOST_TYPE_PATH, .restart_required = 1,
         .def = "", .empty_text = "(current folder)",
         .flags = HOST_SET_SAFE_KEEP,
@@ -284,10 +284,10 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
         "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
         "                          process cwd is switched there before boot.\n"
-        "                          Prefs save_dir does the same, except that it\n"
-        "                          never changes which prefs file is used\n",
+        "                          Prefs save_dir moves only the planets and is\n"
+        "                          ignored when this is given\n",
         .prefs_line =
-        "# save_dir = C:\\path\\to\\saves  # folder for saves, backups, screenshots and logs\n",
+        "# save_dir = C:\\path\\to\\saves  # folder for planets only; may be synced\n",
         .validate = host_validate_save_dir,
     },
     [HOST_UI_SET_SOUND] = {

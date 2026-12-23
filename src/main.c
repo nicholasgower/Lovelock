@@ -55,6 +55,7 @@
 #include "recomp/host/page_error.h"
 #include "recomp/host/page_setup.h"
 #include "recomp/host/save_import.h"
+#include "recomp/host/save_paths.h"
 #include "recomp/host/preboot.h"
 #include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
@@ -6674,6 +6675,27 @@ static int default_save_dir(const char *game_dir, char out[1024])
     return -1;
 }
 
+/* Where everything except the planets goes when a Save folder is set: "data" beside
+ * the settings file, because the current folder can differ from start to start and
+ * the Save folder can be synced.  If that is not possible, the current folder, and
+ * at last the Save folder itself. */
+static void own_data_dir(const char *game_dir, const char *saves, int create,
+                         char out[1024])
+{
+    if (g_error_prefs[0]) {
+        prefs_folder(out);
+        size_t n = strlen(out);
+        if (snprintf(out + n, 1024 - n, "%sdata",
+                     out[n - 1] == '/' || out[n - 1] == '\\' ? "" : "/") <
+                (int)(1024 - n) &&
+            !host_dir_in_game(out, game_dir) && (!create || host_dir_writable(out)))
+            return;
+    }
+    if (host_getcwd_buf(out, 1024) == 0 && !host_dir_in_game(out, game_dir) &&
+        (!create || host_dir_writable(out))) return;
+    snprintf(out, 1024, "%s", saves);
+}
+
 /* Why saves cannot go to dir, or NULL.  A missing folder is not made again: on a
  * drive that is not mounted, planets would then go somewhere else unnoticed. */
 static const char *save_dir_problem(const char *dir, const char *game_dir)
@@ -6973,7 +6995,7 @@ static int setup_check(void *user, const char *game, PageSetupFile *files, char 
                        size_t msgsz)
 {
     static const char *const names[] = { LOVELOCK_GAME_FILES };
-    const Setup *s = (const Setup *)user;
+    Setup *s = (Setup *)user;
     char dir[1024], found[1200], exe[1200];
     int missing = 0;
     if (setup_folder(game, dir, msg, msgsz) != 0) return 0;
@@ -7010,7 +7032,8 @@ static int setup_check(void *user, const char *game, PageSetupFile *files, char 
         for (int i = 0; i < PAGE_SETUP_FILES; i++)
             if (host_str_eq_ci(base, names[i])) files[i] = PAGE_SETUP_DAMAGED;
     }
-    if (!ok)
+    if (ok) snprintf(s->game, sizeof s->game, "%s", dir);
+    else
         snprintf(msg, msgsz, "%s", host_error_primary() ? host_error_primary()->cause :
                  SETUP_T("check_failed", "The files could not be checked."));
     host_error_clear();
@@ -7032,10 +7055,26 @@ static void setup_suggest_data(void *user, const char *game, char *out, size_t o
     host_error_to_utf8(folder, out, outsz);
 }
 
-static int setup_import(const char *saves, const char *data, int copy, SaveImport *r,
-                        char *msg, size_t msgsz)
+/* Copy the quick-saves of the data folder FROM_DIR to the data folder TO_DIR, or
+ * only count them.  Returns 0 if there are none.  UTF-8. */
+static int import_quick(const char *from_dir, const char *to_dir, int copy, SaveImport *q)
 {
     char from[HOST_PATH_MAX], to[HOST_PATH_MAX], native[HOST_PATH_MAX];
+    if (snprintf(from, sizeof from, "%s/work/quick", from_dir) >= (int)sizeof from ||
+        snprintf(to, sizeof to, "%s/work/quick", to_dir) >= (int)sizeof to ||
+        host_path_kind(from) != HOST_PATH_DIR || save_import(from, to, 0, q) != 0)
+        return 0;
+    if (copy && q->good) {
+        if (host_path_to_native(to, native, sizeof native)) (void)host_mkdir_p(native);
+        (void)save_import(from, to, 1, q);
+    }
+    return 1;
+}
+
+static int setup_import(const Setup *s, const char *saves, const char *data, int copy,
+                        SaveImport *r, char *msg, size_t msgsz)
+{
+    char own[1024], to[HOST_PATH_MAX], native[1024];
     SaveImport q;
     if (save_import(saves, data, copy, r) != 0) {
         snprintf(msg, msgsz, "%s",
@@ -7043,14 +7082,12 @@ static int setup_import(const char *saves, const char *data, int copy, SaveImpor
         return -1;
     }
     /* A folder Lovelock was used in also has quick-saves; they stay quick-saves. */
-    if (snprintf(from, sizeof from, "%s/work/quick", saves) >= (int)sizeof from ||
-        snprintf(to, sizeof to, "%s/work/quick", data) >= (int)sizeof to ||
-        host_path_kind(from) != HOST_PATH_DIR || save_import(from, to, 0, &q) != 0)
-        return 0;
-    if (copy && q.good) {
-        if (host_path_to_native(to, native, sizeof native)) (void)host_mkdir_p(native);
-        (void)save_import(from, to, 1, &q);
+    snprintf(to, sizeof to, "%s", data);
+    if (!s->data_fixed && host_path_to_native(data, native, sizeof native)) {
+        own_data_dir(s->game, native, copy, own);
+        host_error_to_utf8(own, to, sizeof to);
     }
+    if (!import_quick(saves, to, copy, &q)) return 0;
     r->good += q.good;
     r->exists += q.exists;
     r->damaged += q.damaged;
@@ -7096,6 +7133,7 @@ static void setup_only_saves(PageSetup *page, Setup *s, const char *game_dir)
     char found[2 * PAGE_SETUP_PATH] = "", first[HOST_PATH_MAX] = "";
     char text[PAGE_SETUP_PATH + 512], note[2 * PAGE_SETUP_PATH + 256] = "";
     s->only_saves = 1;
+    snprintf(s->game, sizeof s->game, "%s", game_dir);
     /* A settings file in the game folder is not written either. */
     s->session = check_prefs_outside(game_dir, why, sizeof why) != 0;
     host_error_to_utf8(game_dir, game, sizeof game);
@@ -7123,7 +7161,7 @@ static int setup_scan_saves(void *user, const char *saves, const char *data, cha
 {
     Setup *s = (Setup *)user;
     SaveImport r;
-    if (setup_import(saves, data, 0, &r, msg, msgsz) != 0) return 0;
+    if (setup_import(s, saves, data, 0, &r, msg, msgsz) != 0) return 0;
     snprintf(s->known, sizeof s->known, "%s", r.failed_names);
     s->known_n = r.failed;
     int n = snprintf(msg, msgsz, SETUP_T("saves_found", "Saves to copy: %d, from %s."),
@@ -7185,7 +7223,7 @@ static int setup_finish(void *user, const char *game, const char *data,
     }
     if (*saves) {
         SaveImport r;
-        if (setup_import(saves, data, 1, &r, msg, msgsz) != 0) return 0;
+        if (setup_import(s, saves, data, 1, &r, msg, msgsz) != 0) return 0;
         fprintf(stderr, "[SETUP] copied %d saves\n", r.good);
         s->copied += r.good;
         /* Say it once; what the page announced before is left out silently. */
@@ -7580,21 +7618,23 @@ int main(int argc, char **argv)
         }
     }
 #endif
-    /* A save folder from the prefs file moves saves, logs and work/, but does not
-     * change which prefs file is used. */
+    /* A save folder from the prefs file moves the planets only.  The rest must stay on
+     * this computer, because that folder can be synced (docs/CLOUD_SAVES.md). */
     static char save_notice[2 * HOST_PATH_MAX + 300];
+    const char *planet_dir = NULL;      /* NULL: with everything else */
+    static char saves_utf8[HOST_PATH_MAX], data_utf8[HOST_PATH_MAX];
     if (!data_dir_set && val[HOST_UI_SET_SAVE_DIR].source == HOST_UI_SRC_PREFS) {
         data_source = HOST_UI_SRC_PREFS;
         if (host_make_abs(val[HOST_UI_SET_SAVE_DIR].text, g_save_dir,
                           sizeof g_save_dir) != 0)
             snprintf(g_save_dir, sizeof g_save_dir, "%s", val[HOST_UI_SET_SAVE_DIR].text);
         snprintf(g_save_game, sizeof g_save_game, "%s", game_dir_abs);
-        snprintf(data_dir, sizeof data_dir, "%s", g_save_dir);
         const char *why = save_dir_problem(g_save_dir, game_dir_abs);
         char saved[HOST_PATH_MAX];
         host_error_to_utf8(g_save_dir, saved, sizeof saved);
-        if (why && hs->safe_mode && default_save_dir(game_dir_abs, data_dir) == 0 &&
-            host_dir_writable(data_dir)) {
+        if (!why || hs->safe_mode)
+            own_data_dir(game_dir_abs, why ? "" : g_save_dir, 1, data_dir);
+        if (why && data_dir[0]) {
             /* F9 then shows this folder, marked as for this session. */
             data_source = HOST_UI_SRC_DEFAULT;
             char used[HOST_PATH_MAX];
@@ -7610,8 +7650,30 @@ int main(int argc, char **argv)
         }
         if (data_dir_prepare(data_dir) != 0) return startup_error(2);
         data_dir_set = 1;
+        if (!why) {
+            if (!save_dir_set_player(saved)) return startup_error(2);
+            planet_dir = g_save_dir;
+            snprintf(saves_utf8, sizeof saves_utf8, "%s", saved);
+            host_error_to_utf8(data_dir, data_utf8, sizeof data_utf8);
+            /* The slots must not seem empty after this setting is first used: 0.7.0
+             * kept them in the Save folder, and without one they are in the current
+             * folder.  Bring them along once. */
+            char quick[HOST_PATH_MAX];
+            if (snprintf(quick, sizeof quick, "%s/work/quick", data_utf8) <
+                    (int)sizeof quick && host_path_kind(quick) == HOST_PATH_ABSENT) {
+                const char *from[2] = { saved, host_dir_in_game(".", game_dir_abs) ?
+                                               NULL : "." };
+                for (int i = 0; i < 2; i++) {
+                    SaveImport q;
+                    if (from[i] && import_quick(from[i], data_utf8, 1, &q) && q.good)
+                        fprintf(stderr, "copied %d quick-saves from '%s' to '%s'\n",
+                                q.good, from[i], data_utf8);
+                }
+            }
+        }
     }
-    hs->value[HOST_UI_SET_SAVE_DIR] = (HostSettingValue){ 0, data_dir, data_source };
+    hs->value[HOST_UI_SET_SAVE_DIR] =
+        (HostSettingValue){ 0, planet_dir ? planet_dir : data_dir, data_source };
 
     int sound = val[HOST_UI_SET_SOUND].i;
     sim_set_config_sound_policy(sound < HOST_SOUND_FORCE ? sound : HOST_SOUND_FORCE,
@@ -7670,6 +7732,8 @@ int main(int argc, char **argv)
                   scale_name, g_host_fullscreen_start,
                   ev ? ev : "unset", em ? em : "unset",
                   eb ? eb : "unset");
+        if (planet_dir)
+            trace_log("[HOST] save_dir=%s data_dir=%s\n", saves_utf8, data_utf8);
         if (hs->safe_mode)
             trace_log("[HOST] safe_mode=1 prefs_problems=%d\n",
                       hs->prefs_problems);
@@ -7691,9 +7755,9 @@ int main(int argc, char **argv)
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }
-    host_log_line("Lovelock %s starting: game_dir=%s data_dir=%s\n",
+    host_log_line("Lovelock %s starting: game_dir=%s data_dir=%s save_dir=%s\n",
                   SIMEARTH_VERSION, game_dir,
-                  data_dir_set ? data_dir : "-");
+                  data_dir_set ? data_dir : "-", planet_dir ? planet_dir : "-");
     if (hs->safe_mode)
         host_log_line("Lovelock %s safe mode: %d problems in prefs=%s\n",
                       SIMEARTH_VERSION, hs->prefs_problems,
@@ -7784,7 +7848,7 @@ int main(int argc, char **argv)
                  "scale=%s fullscreen=%d sound=%s enhance=%s\n"
                  "volume=%s mute=%s save_backups=%s\n"
                  "game_dir=%s\n"
-                 "prefs=%s data_dir=%s\n"
+                 "prefs=%s data_dir=%s%s%s\n"
                  "keymap=%s%s",
                  scale_name, g_host_fullscreen_start, sound_name,
                  enhance[0] ? enhance : "(none)",
@@ -7792,6 +7856,7 @@ int main(int argc, char **argv)
                  game_dir,
                  prefs_path[0] ? prefs_path : "(none)",
                  data_dir_set ? data_dir : "(cwd)",
+                 planet_dir ? " save_dir=" : "", planet_dir ? planet_dir : "",
                  keymap_path ? keymap_path : "(none)",
                  hs->safe_mode ? "\nsafe_mode=1" : "");
     }

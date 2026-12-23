@@ -72,6 +72,8 @@ class Case:
             if f.is_file():
                 shutil.copyfile(f, self.game / (f.name.lower() if lower else f.name.upper()))
         self.skip: Path | None = None
+        # With a Save folder, everything but the planets is here.
+        self.own: Path | None = self.prefs.parent / "data"
         self.fails: list[str] = []
         self.text, self.rc = "", None
 
@@ -116,7 +118,8 @@ class Case:
         body = self.prefs.read_text(encoding=NATIVE) if self.prefs.is_file() else ""
         return dict(re.findall(r"^(\w+) = (.*)$", body, re.M))
 
-    def played(self, data: Path) -> None:
+    def played(self, data: Path | None = None) -> None:
+        data = data or self.own
         self.expect(self.rc == WATCHDOG and self.text.count(BOOT) == 1,
                     f"did not start the game: exit {self.rc}")
         self.expect((data / "logs" / "lovelock.log").is_file(), f"no log in {data}")
@@ -130,13 +133,20 @@ class Case:
         self.expect("[CRASH]" not in self.text and "page_open code" not in self.text,
                     "an error was reported")
 
-    def later(self, data: Path) -> None:
+    def planets(self, saves: Path) -> None:
+        """The game started with the planets, and nothing else, in saves."""
+        self.played()
+        self.says(f"save_dir={saves} data_dir={self.own}")
+        self.expect(saves == self.own or not (saves / "logs").exists() and
+                    not (saves / "work").exists(), f"more than planets in {saves}")
+
+    def later(self, saves: Path) -> None:
         """The next start, from another folder: no setup, same places."""
         self.cwd = self.dir / "elsewhere"
         self.cwd.mkdir(exist_ok=True)
-        shutil.rmtree(data / "logs")
+        shutil.rmtree(self.own / "logs")
         self.run()
-        self.played(data)
+        self.planets(saves)
         self.expect("[SETUP]" not in self.text, "setup came back")
         self.expect(not list(self.cwd.iterdir()), "files outside the save folder")
 
@@ -146,31 +156,33 @@ def first(c: Case, what: str) -> None:
         c.run("snap:empty;" + ENTER + "snap:chosen;" + ENTER + "snap:saves;" + ENTER,
               f"folder:{c.game}")
         c.says("[SETUP] page_open", "[SETUP] check usable=1", "[SETUP] page_close done=1")
-        c.played(c.cwd)
+        for n in ("empty", "chosen", "saves"):      # made before there is a data folder
+            c.expect((c.cwd / "work" / f"ui_{n}.ppm").is_file(), f"no picture {n}")
+        shutil.rmtree(c.cwd / "work")
+        c.planets(c.cwd)
         c.expect(c.saved() == {"game_dir": str(c.game), "save_dir": str(c.cwd)},
                  f"saved {c.saved()}")
-        for n in ("empty", "chosen", "saves"):
-            c.expect((c.cwd / "work" / f"ui_{n}.ppm").is_file(), f"no picture {n}")
         c.later(c.cwd)
     elif what == "type":
         # Shift the focus from Choose back to the field.
         c.run(f'key:BACKTAB;str:"{c.game}";' + ALL)
-        c.played(c.cwd)
+        c.planets(c.cwd)
         c.later(c.cwd)
     elif what == "no_prefs_file":
         c.run(ALL, f"folder:{c.game}", SIMEARTH_PREFS="")
-        c.played(c.cwd)
+        c.own = c.cwd
+        c.planets(c.cwd)
         c.expect(not c.prefs.exists(), "a settings file was made")
     elif what == "safe_mode":
         c.run(ALL, f"folder:{c.game}", ["--safe-mode"])
-        c.played(c.cwd)
+        c.planets(c.cwd)
         c.says("[HOST] safe_mode=1")
         c.later(c.cwd)
     elif what == "keeps_prefs":
         c.prefs.parent.mkdir()
         c.prefs.write_text("# mine\nvolume = 40\nexe = gone.exe\n", encoding="utf-8")
         c.run(ALL, f"folder:{c.game}")
-        c.played(c.cwd)
+        c.planets(c.cwd)
         c.says("volume=40")
         c.expect(c.prefs.read_text(encoding="utf-8").startswith("# mine\nvolume = 40\n") and
                  "exe" not in c.saved(), f"saved {c.saved()}")
@@ -227,13 +239,13 @@ def folder(c: Case, what: str) -> None:
         c.says("The settings file is in that folder")
     elif what == "lowercase":
         c.run(ALL, f"folder:{c.game}")
-        c.played(c.cwd)
+        c.planets(c.cwd)
         return
     c.left()
     if fix:
         fix()
         c.run(f"drop:{c.game};" + ENTER * 2)
-        c.played(c.cwd)
+        c.planets(c.cwd)
 
 
 def drop(c: Case, what: str) -> None:
@@ -242,7 +254,7 @@ def drop(c: Case, what: str) -> None:
     before = f"drop:{c.dir};" if what == "second_try" else ""
     c.run(before + f"drop:{dropped};" + ENTER * 2)
     c.says(f"[SETUP] drop {c.game}")
-    c.played(c.cwd)
+    c.planets(c.cwd)
     c.expect(c.saved().get("game_dir") == str(c.game), f"saved {c.saved()}")
     c.later(c.cwd)
 
@@ -257,7 +269,7 @@ def data(c: Case, what: str) -> None:
     begin = f"drop:{c.game};" + ENTER
     if what == "chosen":
         c.run(begin + pick + start, f"folder:{mine}")
-        c.played(mine)
+        c.planets(mine)
         c.expect(c.saved().get("save_dir") == str(mine), f"saved {c.saved()}")
         c.expect(not list(c.cwd.iterdir()), "files in the start folder")
         c.expect(c.prefs.is_file() and not (mine / "host.ini").exists(),
@@ -284,9 +296,9 @@ def data(c: Case, what: str) -> None:
             print("NOTE data/share: no administrative share here")
             return
         c.run(begin + pick + start, f"folder:{unc}")
-        c.played(mine)
+        c.planets(unc)
         c.expect(c.saved().get("save_dir") == str(unc), f"saved {c.saved()}")
-        c.later(mine)
+        c.later(unc)
     elif what in ("cli", "env"):
         args = ["--data-dir", str(mine)] if what == "cli" else None
         env = {"RECOMPLAUNCHER_DATA": str(mine)} if what == "env" else {}
@@ -302,19 +314,23 @@ def data(c: Case, what: str) -> None:
             (old / n).write_bytes(b)
         os.utime(old / "GAIA.PLA", (900000000, 900000000))
         (mine / "TAKEN.PLA").write_bytes(pla(9))
+        (old / "work" / "quick").mkdir(parents=True)
+        (old / "work" / "quick" / "slot_3.pla").write_bytes(pla(4))
         was = tree(old)
         go = "drop:" + str(old) + ";" + TAB * 4 + ENTER
         if what == "import_cancel":
             c.run(begin + copy + "close", f"folder:{old}")
-            c.says("[SETUP] saves=3")
+            c.says("[SETUP] saves=4")
             c.left()
             c.expect(len(list(mine.iterdir())) == 1, "saves were copied")
         else:
             c.run(begin + pick + go, f"folder:{mine}")
-            c.says("[SETUP] saves=2", "1 already there, 1 damaged")
-            c.played(mine)
+            c.says("[SETUP] saves=3", "1 already there, 1 damaged")
+            c.planets(mine)
             got = {p.name: p.read_bytes()[-1] for p in mine.glob("*") if p.is_file()}
             c.expect(got == {"GAIA.PLA": 1, "mars.pla": 2, "TAKEN.PLA": 9}, f"saves {got}")
+            c.expect((c.own / "work" / "quick" / "slot_3.pla").is_file(),
+                     "the quick-save is not with the quick-saves")
             c.expect(int((mine / "GAIA.PLA").stat().st_mtime) == 900000000, "date lost")
         c.expect(tree(old) == was, "the old saves changed")
     elif what in ("import_one", "import_fails", "import_fails_quit", "import_locked"):
@@ -350,10 +366,10 @@ def data(c: Case, what: str) -> None:
             c.says(f"setup was closed; saves already copied to '{c.cwd}': 2")
             c.expect(c.rc == 0 and BOOT not in c.text and not c.saved(), f"exit {c.rc}")
         else:
-            c.played(c.cwd)
+            c.planets(c.cwd)
     elif what == "game_moved":      # after setup: the error page, not setup
         c.run(begin + pick + start, f"folder:{mine}")
-        c.played(mine)
+        c.planets(mine)
         moved = c.game.rename(c.dir / "moved")
         c.game.mkdir()
         c.run("key:ESC")
@@ -386,7 +402,7 @@ def letters(c: Case, what: str) -> None:
         c.run(ENTER * 2 + pick + TAB + ENTER + TAB * 4 + ENTER,
               f"folder:{c.game};folder:{mine};folder:{old}")
         c.says(f"usable=1 missing=0 damaged=0 folder={c.game}", "[SETUP] saves=1")
-        c.played(mine)
+        c.planets(mine)
         c.expect(c.saved() == {"game_dir": str(c.game), "save_dir": str(mine)},
                  f"saved {c.saved()}")
         c.expect([p.name for p in mine.glob("*.pla")] == [f"{earth}.pla"], "not copied")
@@ -445,32 +461,30 @@ def lost(c: Case, what: str) -> None:
         env = {"SIMEARTH_SAVE_DIR_FAULT": "1"} if what == "retry" else {}
         c.run({"choose": choose, "retry": retry, "safe": safe}[what],
               f"folder:{new}" if what == "choose" else None, **env)
-        used = {"choose": new, "retry": bad, "safe": c.cwd}[what]
+        if what != "safe":
+            c.says(f"save_dir={new if what == 'choose' else bad} data_dir={c.own}")
         c.expect(c.rc == 0 and c.text.count(BOOT) == 1, f"exit {c.rc}")
-        c.expect((used / "logs" / "lovelock.log").is_file(), f"no log in {used}")
+        c.expect((c.own / "logs" / "lovelock.log").is_file(), "no log")
         if what == "choose":
             c.expect(c.saved() == {"game_dir": str(c.game), "save_dir": str(new)},
                      f"saved {c.saved()}")
             kept = False
             c.later(new)
-        c.expect(used == c.cwd or not list(c.dir.joinpath("start here").iterdir()),
+        c.expect(not list(c.dir.joinpath("start here").iterdir()),
                  "files in the start folder")
         c.expect(what == "retry" or not bad.exists(), "the lost folder was made again")
         c.expect(not kept or c.prefs.read_text(encoding="utf-8") == body, "prefs changed")
         return
     elif what in ("safe_page", "safe_in_game", "safe_good"):
-        used = c.cwd
-        if what == "safe_good":
-            used = bad
-        elif what == "safe_in_game":
+        if what == "safe_in_game":
             c.cwd = c.game
-            used = c.prefs.parent / "data"
         c.run(None, None, ["--safe-mode"], SIMEARTH_UI_SCRIPT="500:key:ESC")
-        c.played(used)
         if what == "safe_good":
+            c.planets(bad)
             c.expect("save-folder" not in c.text, "a warning without a reason")
         else:
-            c.says(f"planets are saved in '{used}'", "page_open code=save-folder-safe",
+            c.played()
+            c.says(f"planets are saved in '{c.own}'", "page_open code=save-folder-safe",
                    "page_close")
     if not what.startswith("safe"):
         c.expect(c.rc == 2 and BOOT not in c.text, f"exit {c.rc}")
@@ -599,7 +613,8 @@ def inside(c: Case, what: str) -> None:
         c.run(back * 3 + ENTER + TAB * 3 + ENTER, f"folder:{mine}", named)
         c.says("this is asked at every start")
         c.expect(c.saved() == {"volume": "40"}, f"saved {c.saved()}")
-        c.played(mine)
+        c.own = mine        # no other folder is known
+        c.planets(mine)
         return
     elif what in ("headless", "data_dir", "launcher"):      # never asked
         if what == "headless":
@@ -623,7 +638,7 @@ def inside(c: Case, what: str) -> None:
         return
     c.says(ask, "[SETUP] page_close done=1")
     if what not in ("error_page", "f9"):
-        c.played(used)
+        c.planets(used)
     c.expect(c.saved() == want, f"saved {c.saved()}")
     if what in ("cli", "error_page"):       # and never again
         c.cwd = cwd
@@ -656,7 +671,7 @@ def f9(c: Case, what: str) -> None:
         first = ["key:TAB"] * 3 if what == "reset_tab" else []
         c.run(SIMEARTH_UI_SCRIPT=ui(*first, "key:END", *ups, "key:ENTER", "key:RIGHT",
                                     "key:ENTER"))
-        c.played(mine)
+        c.planets(mine)
         c.says("[UI] error id=save_dir reset: it has your planets")
         c.expect(c.prefs.read_text(encoding="utf-8") ==
                  body + ("volume = 40\n" if what == "reset_tab" else ""),
