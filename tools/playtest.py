@@ -4604,6 +4604,51 @@ def scenario_first_planet(args, verbose):
         c.need(shot(run, tag) != shot(off, tag), f"no panel at {tag}")
     for tag in ("menu", "closed"):
         c.need(shot(run, tag) == shot(off, tag), f"panel still shown at {tag}")
+def scenario_save_bundle(args, verbose):
+    """A planet the game wrote goes into a bundle through the F9 page, comes out of it
+    in an empty folder with the same bytes, and the game loads it."""
+    import overlay_rows
+    c = Checker("save_bundle", verbose)
+
+    def keys(t, *names):
+        return [(t + 40 * i, f"key:{k}") for i, k in enumerate(names)]
+
+    ui = [*keys(13500, *overlay_rows.menu_keys("save")),
+          *keys(18000, *overlay_rows.menu_keys("bundle")),
+          (19300, "snap:export"), *keys(19400, "TAB", "TAB", "TAB", "ENTER"),
+          (20300, "snap:exported")]
+    run = run_scenario(
+        "save_bundle_export", keys_script([(t, KEY_ENTER) for t in (1200, 2400, 16500)]),
+        mouse_script(new_world_flow_mouse(pause_ms=None)), "", 22,
+        args.exe, args.game_dir,
+        extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui),
+               "SIMEARTH_FILE_DIALOG_SCRIPT": "save:gaia.pla;save:planets.zip"},
+        holds=[*NEW_WORLD_HOLDS, (13400, "planet")])
+    common_boot_checks(c, run)
+    saved, packed = run.run_dir / "gaia.pla", run.run_dir / "planets.zip"
+    c.need("[UI] bundle: Files exported: 1" in run.text, "nothing was exported")
+    if not c.need(saved.is_file() and packed.is_file(), "no planet or no bundle"):
+        return c, run
+    data = saved.read_bytes()
+
+    def prepare(d):
+        (d / "planets.zip").write_bytes(packed.read_bytes())
+
+    ui = [*keys(4000, *overlay_rows.menu_keys("bundle")),
+          *keys(5300, "TAB", "TAB", "ENTER"), (6200, "snap:import"), (6300, "key:ENTER"),
+          (7300, "snap:imported"), (7400, "key:F9"),
+          *keys(8500, *overlay_rows.menu_keys("load"))]
+    run2 = run_scenario(
+        "save_bundle_import", keys_script([(t, KEY_ENTER) for t in (1200, 2400)]),
+        mouse_script(["0:600:340:0"]), "", 14, args.exe, args.game_dir, prepare=prepare,
+        extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui),
+               "SIMEARTH_FILE_DIALOG_SCRIPT": "open:planets.zip;open:gaia.pla"})
+    common_boot_checks(c, run2)
+    c.need("[UI] bundle: Files imported: 1." in run2.text, "nothing was imported")
+    got = run2.run_dir / "gaia.pla"
+    c.need(got.is_file() and got.read_bytes() == data, "not the same bytes")
+    loads = [r for op, r in service_results(run2) if op == "load"]
+    c.need(loads == [0], f"load results {loads}")
     return c, run
 
 
@@ -7042,6 +7087,7 @@ SCENARIOS = {
     "speed_digits": scenario_speed_digits,
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
+    "save_bundle": scenario_save_bundle,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "auto_pause": scenario_auto_pause,
