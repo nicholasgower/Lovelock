@@ -52,6 +52,19 @@ static const HostReferenceEntry g_entries[] = {
       "keys keyboard rebind hotkey profile input menu", NULL,
       "docs/QOL.md, Host shortcuts; docs/OVERLAY.md, Reference page (table at "
       "DGROUP:1052, each key tried in a running game); docs/MENU_SPEED.md" },
+    { "gamepad", HOST_REF_LOVELOCK, "Playing with a gamepad",
+      "A gamepad works as soon as you connect it, next to the mouse and "
+      "keyboard.  The left stick and the directional pad move the pointer, and "
+      "the right stick scrolls the map.  A is the left mouse button: hold it to "
+      "open a game menu, point at a command and let go.  B cancels.\n\n"
+      "In Lovelock's own pages, the left stick or directional pad moves, A "
+      "chooses, B goes back, and LB and RB change tabs.\n\n"
+      "The settings ({settings}), on the Input tab, have the pointer speed, the "
+      "stick deadzone and a switch to turn gamepads off.  The buttons can be "
+      "changed there under Keyboard shortcuts, in the last column.",
+      "controller joystick steam deck xbox stick pointer mouse button",
+      "click right_click cancel edit_window map_window switch_view",
+      "docs/GAMEPAD.md" },
     { "keymap", HOST_REF_LOVELOCK, "Remapping game keys",
       "A keymap file makes a key on your keyboard act as another key in the "
       "game.  Choose the file in the settings ({settings}), on the Input tab.  "

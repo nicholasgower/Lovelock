@@ -618,6 +618,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `motion:dx:dy` | move a simulated system pointer by that much and send the event to the backend; it starts at the center.  Only without a window |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
 | `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
+| `pad:connect` / `pad:down:A` / `pad:axis:LX:32767` ... | a gamepad; see [GAMEPAD.md](GAMEPAD.md#tests) |
 | `window:start-unfocused` | SDL2 windows, including SDL's `dummy` driver: act as if the window opened without focus.  The time is ignored |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `dpi:n` | from now on every monitor has this scaling, 96 = 100% (needs a window, such as SDL's dummy driver) |

@@ -210,6 +210,7 @@ add status history or counts here; put details in the topic doc.
 | CLI, prefs, window, file dialogs | `docs/QOL.md` |
 | Undo of land edits, the Edit tools | `docs/MAP_UNDO.md` |
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
+| Gamepads | `docs/GAMEPAD.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
 | Autosaves, listing autosaves and backups | `docs/AUTOSAVE.md` |

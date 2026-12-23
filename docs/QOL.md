@@ -115,6 +115,12 @@ overlay use (default) nothing is drawn or logged.
 --pointer-size normal|large|huge
                         size of the game's pointer (default normal; env
                         SIMEARTH_POINTER_SIZE)
+--gamepad / --no-gamepad
+                        use connected gamepads (default on; env SIMEARTH_GAMEPAD;
+                        SDL2 builds only; see docs/GAMEPAD.md)
+--gamepad-speed 25..300 pointer speed in percent (env SIMEARTH_GAMEPAD_SPEED)
+--gamepad-deadzone 0..60
+                        stick deadzone in percent (env SIMEARTH_GAMEPAD_DEADZONE)
 --keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
                         and prefs keymap; see "Keyboard layout and remapping")
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
@@ -285,6 +291,9 @@ pointer_speed = 100    # 25..400 percent of the system's speed
 pointer_acceleration = off # faster movements go further
 pointer_halo = off     # ring around the game's pointer
 pointer_size = normal  # normal | large | huge
+gamepad = on           # use connected gamepads (docs/GAMEPAD.md)
+gamepad_speed = 100    # 25..300 percent, pointer speed
+gamepad_deadzone = 20  # 0..60 percent of a stick's travel
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
 
@@ -539,6 +548,7 @@ id=...` for translated printable keys.
 | Quick-save to slot 1, 2, 3 | Ctrl+1, Ctrl+2, Ctrl+3 |
 | Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
 | Undo, redo a land edit ([off by default](MAP_UNDO.md)) | Ctrl+Backspace, Ctrl+Shift+Backspace |
+| Left and right mouse button, Cancel, Edit and Map window | on a [gamepad](GAMEPAD.md) only |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
@@ -565,11 +575,12 @@ File > Quit asks in the game's own way.  On macOS, Cmd+Q closes without asking. 
 script never ask; `SIMEARTH_ASK_BEFORE_CLOSE=1` or `0` overrides that for tests.
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
-shortcuts...**.  Each function can have two shortcuts.
+shortcuts...**.  Each function can have two shortcuts and one
+[gamepad](GAMEPAD.md#settings) button.
 
 | Key on that page | Does |
 |---|---|
-| Up/Down, Left/Right | choose a function and one of its two shortcuts |
+| Up/Down, Left/Right | choose a function and one of its shortcuts, or its gamepad button |
 | Enter | change it: press the new keys, or Esc to keep the old ones |
 | Delete | clear it |
 | Backspace | reset the function to its default |
@@ -613,7 +624,7 @@ screenshot = none
 
 A key Lovelock cannot use is reported at startup and skipped; if a line has no
 usable key, that function keeps its default.  Functions, keys and devices this
-version does not know, such as `Pad:Start` from a newer one, stay in the file until
+version does not know, such as ones from a newer one, stay in the file until
 you reset the function.  If the whole file is
 damaged or from a newer version, the defaults apply and the file is left alone;
 the next change you make moves it to `host.shortcuts.ini.bad`.

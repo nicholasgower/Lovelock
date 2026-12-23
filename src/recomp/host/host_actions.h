@@ -33,8 +33,8 @@ struct KeyMap;                  /* keymap.h */
 
 typedef enum HostBindKind {
     HOST_BIND_NONE = 0,
-    HOST_BIND_KEY               /* code = HOST_KEY_*, mods = HOST_UI_MOD_* */
-    /* Other devices (gamepads, issue #48) add kinds here. */
+    HOST_BIND_KEY,              /* code = HOST_KEY_*, mods = HOST_UI_MOD_* */
+    HOST_BIND_PAD               /* code = HOST_PAD_* (host_gamepad.h) */
 } HostBindKind;
 
 typedef struct HostBinding {
@@ -56,11 +56,13 @@ typedef struct HostBinding {
 uint16_t host_key_f(int n);                 /* F1..F24 */
 uint16_t host_key_from_hid(unsigned usage); /* SDL_Scancode; 0 = unknown */
 HostBinding host_bind_key(uint16_t code, unsigned mods);
+HostBinding host_bind_pad(int button);      /* HOST_PAD_* */
 int host_binding_equal(HostBinding a, HostBinding b);
 /* Would this press type a character? */
 int host_binding_types(HostBinding b);
 
-/* "Ctrl+Shift+F12"; "none" when unbound.  This is the saved form. */
+/* "Ctrl+Shift+F12" or "Pad:Start"; "none" when unbound.  This is the saved
+ * form. */
 const char *host_binding_text(HostBinding b, char *buf, size_t bufsz);
 /* The same, with the character the current keyboard layout prints. */
 const char *host_binding_label(HostBinding b, char *buf, size_t bufsz);
@@ -70,11 +72,13 @@ int host_binding_parse(const char *text, HostBinding *out);
 /* ---- registry ----------------------------------------------------------- */
 
 #define HOST_ACTIONS_MAX 48
-/* Keyboard bindings per action.  Another kind of device gets its own count, so
- * a gamepad button never uses up a key.  In the file and in HostActionDef.def
- * its bindings carry a prefix, "Pad:Start"; a build that does not know it skips
- * it and keeps it when saving. */
-#define HOST_ACTION_SLOTS 2
+/* Bindings per action: two keys, then one gamepad button.  Each kind of device
+ * has its own slots, so a button never uses up a key.  In the file and in
+ * HostActionDef.def everything but a key carries a prefix, "Pad:Start"; a build
+ * that does not know a prefix skips the binding and keeps it when saving. */
+#define HOST_ACTION_KEY_SLOTS 2
+#define HOST_ACTION_PAD_SLOT 2
+#define HOST_ACTION_SLOTS 3
 
 /* The action that opens the F9 menu.  Ctrl+Shift+F9 always triggers
  * it and cannot be assigned to anything else. */
@@ -83,7 +87,7 @@ int host_binding_parse(const char *text, HostBinding *out);
 typedef struct HostActionDef {
     const char *id;             /* unique and permanent: [a-z0-9_], saved */
     const char *label;          /* English; shown through host_text() */
-    const char *def;            /* "F11, Alt+Enter"; "" = unbound */
+    const char *def;            /* "F11, Alt+Enter, Pad:Y"; "" = unbound */
     /* Runs inside the input pump, which can be anywhere in the middle of guest
      * code.  Only set a request and act on it at a safe point; never call guest
      * code, change guest memory or block.  The same goes for release. */
@@ -138,7 +142,7 @@ int host_action_is_default(int index);
 
 /* ---- dispatch ----------------------------------------------------------- */
 
-/* Feed a key press or release, modifiers included.  b.mods holds the modifiers
+/* Feed a key or gamepad button press or release, modifiers included.  b.mods holds the modifiers
  * down at that moment.  Returns 1 when nobody else may see the event. */
 int host_actions_key(HostBinding b, int down, int repeat);
 /* Release every held action and stop a running capture.  Call on focus loss
@@ -167,7 +171,8 @@ HostConflict host_action_check(int action, HostBinding b, int *other,
 /* Changes take effect at once and are saved if a file is loaded.  They return
  * 0, or -1 with a message in err and nothing changed. */
 
-/* Takes b away from an action that has it.  HOST_BIND_NONE clears the slot. */
+/* Takes b away from an action that has it.  HOST_BIND_NONE clears the slot.
+ * b must be of the slot's kind. */
 int host_action_assign(int action, int slot, HostBinding b,
                        char *err, size_t errsz);
 /* Back to the defaults.  Returns 1 with a message if a default stays with
@@ -178,7 +183,8 @@ int host_actions_reset_all(char *err, size_t errsz);
 typedef enum HostCaptureState {
     HOST_CAPTURE_OFF = 0,
     HOST_CAPTURE_LISTEN,        /* waiting for the new shortcut */
-    HOST_CAPTURE_ASK            /* it conflicts: Enter keeps it, Esc cancels */
+    HOST_CAPTURE_ASK            /* it conflicts: Enter or A keeps it, Esc or B
+                                   cancels */
 } HostCaptureState;
 
 typedef struct HostCapture {
@@ -192,7 +198,8 @@ typedef struct HostCapture {
     char message[200];          /* stays after the capture ends */
 } HostCapture;
 
-/* While a capture runs, host_actions_key() takes every key.  Nothing changes
+/* While a capture runs, host_actions_key() takes every key and button.  A key
+ * slot takes only keys, and the gamepad slot only buttons.  Nothing changes
  * until it succeeds, so cancelling keeps the old binding. */
 int host_capture_start(int action, int slot);   /* 0, or -1 */
 void host_capture_accept(void);

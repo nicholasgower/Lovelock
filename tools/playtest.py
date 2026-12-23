@@ -148,6 +148,7 @@ FILE_SNAPSHOT = (50, 97)
 FILE_QUIT = (50, 122)
 # DOSBox reference: copy-protection question "Continue" button and New Planet
 # window choices.
+HELP_CLOSE_BOX = (111, 124)
 DLG_CONTINUE = (374, 153)
 NEW_PLANET_EASY = (199, 91)
 NEW_PLANET_RANDOM = (137, 160)
@@ -7695,7 +7696,101 @@ def scenario_virtual_dialogs(args, verbose):
     return c, run
 
 
+def pad_script(steps, t):
+    """SIMEARTH_UI_SCRIPT, holds and end time for a gamepad, starting at t ms.
+    Steps: ("home",) puts the pointer in the top left corner, ("to", x, y) moves it
+    from there with the left stick, ("drag", x, y) does that with A down, ("press",
+    button), ("tilt", axis, value, ms), ("until", hold), ("wait", ms), ("snap",
+    name)."""
+    out, holds, at = [f"{t}:pad:connect"], [], [0, 0]
+    t += 100
+
+    def tilt(axis, value, ms):
+        nonlocal t
+        out.append(f"{t}:pad:axis:{axis}:{value}")
+        out.append(f"{t + ms}:pad:axis:{axis}:0")
+        t += ms + 60
+
+    def move(x, y):
+        for i, (axis, to) in enumerate((("LX", x), ("LY", y))):
+            if to != at[i]:         # 400 px per second at full tilt
+                tilt(axis, 32767 if to > at[i] else -32767,
+                     round(abs(to - at[i]) * 2.5))
+            at[i] = to
+
+    def button(name, down):
+        nonlocal t
+        out.append(f"{t}:pad:{'down' if down else 'up'}:{name}")
+        t += 150
+
+    for op, *a in steps:
+        if op == "home":
+            tilt("LX", -32767, 1800)
+            tilt("LY", -32767, 1000)
+            at = [0, 0]
+        elif op == "to":
+            move(*a)
+        elif op == "drag":
+            button("A", True)
+            move(*a)
+            button("A", False)
+        elif op == "press":
+            button(a[0], True)
+            button(a[0], False)
+        elif op == "tilt":
+            tilt(*a)
+        elif op == "until":
+            holds.append((t, a[0]))
+            t += 100
+        elif op == "wait":
+            t += a[0]
+        elif op == "snap":
+            out.append(f"{t}:snap:{a[0]}")
+            t += 60
+    return ";".join(out), holds, t
+
+
+def scenario_gamepad(args, verbose):
+    """Only a gamepad: from the title page through New Planet to a running planet,
+    then the Map and Edit windows, scrolling, pause and speed."""
+    name = "gamepad"
+
+    def click(at):
+        return [("to", *at), ("press", "A")]
+
+    steps = [
+        ("until", "window:7"), ("press", "A"), ("until", "window:26"),
+        ("home",), *click(HELP_CLOSE_BOX), ("until", "window:1"),
+        ("to", 10, 8), ("drag", *FILE_NEW_PLANET), ("until", "window:30"),
+        *click(DLG_CONTINUE), ("until", "window:6"),
+        *click(NEW_PLANET_EASY), *click(NEW_PLANET_RANDOM), ("until", "window:12"),
+        *click(NEW_PLANET_GEOLOGIC), *click(NEW_PLANET_BEGIN), ("until", "intro"),
+        *click(NEW_PLANET_INTRO_DISMISS), ("until", "planet"),
+        ("press", "RB"), ("until", "paused"),
+        ("press", "Y"), ("until", "window:0"), ("wait", 800), ("snap", "edit"),
+        ("tilt", "RX", 32767, 1500), ("wait", 800), ("snap", "scrolled"),
+        ("press", "Back"), ("until", "window:1"),
+        ("press", "Back"), ("until", "window:0"),
+        ("press", "LB"), ("until", "window:1"),
+        ("press", "RB"), ("until", "planet"), ("press", "RT"), ("wait", 800),
+        ("press", "LT"), ("wait", 800),
+    ]
+    script, holds, end = pad_script(steps, 600)
+    run = run_scenario(name, "", "", "", end // 1000 + 3, args.exe, args.game_dir,
+                       extra={"SIMEARTH_UI_SCRIPT": script}, holds=holds)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    want = ["Paused (Fast)", "Speed: Fast", "Speed: Ultra Fast", "Speed: Fast"]
+    c.need(osd_texts(run) == want, f"status texts {osd_texts(run)}, want {want}")
+    shots = [run.run_dir / "work" / f"ui_{s}.ppm" for s in ("edit", "scrolled")]
+    if c.need(all(p.is_file() for p in shots), "missing snapshots"):
+        c.need(shots[0].read_bytes() != shots[1].read_bytes(),
+               "the right stick did not scroll the map")
+    return c, run
+
+
 SCENARIOS = {
+    "gamepad": scenario_gamepad,
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
     "wheel_windows": scenario_wheel_windows,

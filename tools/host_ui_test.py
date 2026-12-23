@@ -312,6 +312,12 @@ class BootSuite:
         if ui_script is not None:
             extra["SIMEARTH_UI_SCRIPT"] = ui_script
         env = self.env(extra, seconds=seconds)
+        # Never open a real window: only an SDL build on the dummy driver may run
+        # without SIMEARTH_HEADLESS.
+        if not env.get("SIMEARTH_HEADLESS") and (
+                env.get("SDL_VIDEODRIVER") != "dummy" or
+                b"SDL_VIDEODRIVER" not in self.exe.read_bytes()):
+            raise SystemExit(f"{name}: this would open a window")
         if timeout is None:
             timeout = seconds + 14
         try:
@@ -654,6 +660,104 @@ class BootSuite:
         if r["prefs"].read_text(encoding="ascii") != "# c\nmouse_wheel = true\n":
             fails.append("prefs: " + repr(r["prefs"].read_text(encoding="ascii")))
         self.check("mouse_wheel_live", fails)
+
+    def run_gamepad_cases(self) -> None:
+        """A scripted gamepad, and in an SDL2 build also one that SDL makes up,
+        so that its events take the way of a real one."""
+        ways = [("", {})]
+        if b"SDL2" in self.exe.read_bytes():
+            ways.append(("_sdl", {"SIMEARTH_HEADLESS": None,
+                                  "SDL_VIDEODRIVER": "dummy",
+                                  "SDL_AUDIODRIVER": "dummy"}))
+        g = ["--game-dir", str(self.game)]
+        line = re.compile(
+            r"\[HOST\] mouse button (\d) (down|up) at |"
+            r"\[HOST\] (?:action id=(\w+)|focus-lost (release) mouse)|\[UI\] (menu_open|menu_close|open|close)\b|"
+            r"\[IRQ09\] (make|break) scan=([0-9A-F]{2})")
+
+        def events(text: str) -> list[str]:
+            out = []
+            for m in line.finditer(text):
+                if m[1]:
+                    out.append(f"{m[2]}{m[1]}")
+                elif m[6]:
+                    out.append(("+" if m[6] == "make" else "-") +
+                               f"{int(m[7], 16) & 0x7F:02X}")
+                else:
+                    out.append(m[3] or m[4] or m[5])
+            return out
+
+        def case(name: str, steps: list[str], want: list[str], args=(),
+                 body: str = "# c\n", shortcuts: str | None = None) -> None:
+            for way, env in ways:
+                script = ";".join(f"{900 + 80 * i}:{e}" for i, e in enumerate(steps))
+                r = self.run("gamepad_" + name + way, [*g, *args], prefs_body=body,
+                             env_extra={"SIMEARTH_SOUND": "none",
+                                        "SIMEARTH_SCRIPT_HOLDS": "850:window:7", **env},
+                             seconds=6, ui_script=script)
+                fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+                got = events(r["text"])
+                if got != want:
+                    fails.append(f"events {got}, expected {want}")
+                if way:
+                    n = r["text"].count("gamepad connected")
+                    on = "--no-gamepad" not in args
+                    if n != (steps.count("pad:connect") if on else 0):
+                        fails.append(f"SDL connected {n} gamepads")
+                saved = r["dir"] / "prefs.shortcuts.ini"
+                text = saved.read_text(encoding="ascii") if saved.is_file() else ""
+                if shortcuts is not None and not text.endswith(shortcuts):
+                    fails.append(f"shortcuts file {text!r}")
+                self.check("gamepad_" + name + way, fails)
+
+        a = ["click", "down0", "up0"]
+        case("buttons", ["pad:down:A", "pad:up:A", "pad:connect", "pad:down:A",
+                         "pad:up:A", "pad:down:X", "pad:up:X", "pad:down:B",
+                         "pad:up:B", "pad:axis:RX:32767", "pad:axis:RX:0"],
+             [*a, "right_click", "down1", "up1", "cancel", "+01", "-01", "+1D", "+4D",
+              "-4D", "-1D"])
+        # Unplugged while held, and plugged in again.
+        case("unplugged", ["pad:connect", "pad:down:A", "pad:down:B",
+                           "pad:axis:RY:-32767", "pad:disconnect", "window:focus",
+                           "pad:connect", "pad:down:A", "pad:up:A"],
+             ["click", "down0", "cancel", "+01", "+1D", "+48", "up0", "-01", "-48",
+              "-1D", *a])
+        # The focus goes while held: up at once, and nothing until pressed anew.
+        case("focus", ["pad:connect", "pad:down:A", "pad:axis:RY:32767",
+                       "window:blur", "window:focus", "pad:up:A",
+                       "pad:axis:RY:0", "pad:down:A", "pad:up:A"],
+             ["click", "down0", "+1D", "+50", "up0", "-50", "-1D", *a])
+        # Start opens the menu with A still down; A then chooses there and is not
+        # a click, B goes back, and Start closes everything.
+        menu = overlay_rows.menu_keys("settings")[1:-1]
+        case("menu", ["pad:connect", "pad:down:A", "pad:press:Start", "pad:up:A",
+                      *(f"pad:{d}:Down" for _ in menu for d in ("down", "up")),
+                      "pad:down:A", "pad:up:A", "pad:down:B", "pad:up:B",
+                      "pad:down:A", "pad:up:A", "pad:down:Start", "pad:up:Start",
+                      "pad:down:A", "pad:up:A"],
+             ["click", "down0", "overlay", "release", "menu_open", "open", "close",
+              "open", "close", "menu_close", *a])
+        # A mouse click and a key while the gamepad holds the button: the game
+        # sees one press, which ends when both have let go.
+        case("with_mouse", ["pad:connect", "pad:down:A", "click:100:100",
+                            "press:RIGHT", "pad:up:A", "click:100:100"],
+             ["click", "down0", "+4D", "-4D", "up0", "down0", "up0"])
+        # Give Edit window's button to Toggle fullscreen on the shortcuts page,
+        # with the gamepad (End has no button).  A run without a window logs the action
+        # and does nothing else.
+        case("rebind", ["pad:connect", "pad:press:Start",
+                        *["pad:press:Down"] * len(menu), "pad:press:A",
+                        "pad:press:RB", "pad:press:RB", "key:END",
+                        *["pad:press:Up"] * overlay_rows.ups_from_end("SHORTCUTS"),
+                        "pad:press:A",
+                        *["pad:press:Down"] * overlay_rows.shortcut_downs("fullscreen"),
+                        "pad:press:LB", "snap:page", "pad:press:A", "pad:press:Y",
+                        "pad:press:A", "pad:press:B", "pad:press:B", "pad:press:B",
+                        "pad:press:Y"],
+             ["overlay", "menu_open", "open", "close", "menu_close", "fullscreen"],
+             shortcuts="[default]\nedit_window = none, Pad:none\n"
+                       "fullscreen = F11, Alt+Enter, Pad:Y\n")
+        case("off", ["pad:connect", "pad:down:A", "pad:up:A"], [], ["--no-gamepad"])
 
     def run_shortcut_cases(self) -> None:
         """Key presses through ui_wndproc / the SDL event loop.  Any script
@@ -1778,6 +1882,7 @@ def main() -> int:
     suite.run_help()
     suite.run_boot_cases()
     suite.run_shortcut_cases()
+    suite.run_gamepad_cases()
     suite.run_mute_cases()
     suite.run_output_cases()
     suite.run_client_cases()

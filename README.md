@@ -283,6 +283,10 @@ Headless clean exits write `work/exit.bmp`.
   physical host keys to guest AX words; host shortcuts remain untouched and
   scripted AX words bypass the map.  Format and examples are in
   [docs/QOL.md](docs/QOL.md).
+- **Gamepad (SDL2 builds):** the left stick or directional pad moves the pointer, A
+  and X are the mouse buttons, B cancels, the right stick scrolls the map and Start
+  opens the Lovelock menu.  Layout and settings are in
+  [docs/GAMEPAD.md](docs/GAMEPAD.md).
 - **Host-only shortcuts (never sent to the guest):** **Alt+Enter** or **F11**
   toggles borderless/desktop fullscreen; **F12** saves the
   guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
@@ -337,6 +341,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_POINTER_HALO`, `SIMEARTH_POINTER_SIZE` | `1` for a ring around the game's pointer (default 0); `normal` (default), `large` or `huge` pointer |
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
+| `SIMEARTH_GAMEPAD` | `0` ignores connected gamepads (default `1`; also `SIMEARTH_GAMEPAD_SPEED`, `SIMEARTH_GAMEPAD_DEADZONE`; [docs/GAMEPAD.md](docs/GAMEPAD.md)) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
