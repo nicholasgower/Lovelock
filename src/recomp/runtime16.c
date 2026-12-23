@@ -2581,6 +2581,29 @@ static void planet_name_settle(CPU *cpu, int loaded)
     g_planet_file_name_kept = 0;
 }
 
+/* A planet from the game's own list: look where saves go before looking in the
+ * game folder, which can have another planet of that name.  path gets the file
+ * found or, after a failure, the one to blame. */
+static FILE *open_listed_planet(const char *name, char *path, size_t n)
+{
+    char where[2][GUEST_PATH_UTF8];
+    cwd_write_candidates(name, where[0], sizeof where[0], where[1], sizeof where[1]);
+    for (int i = 0; i < 2; i++) {
+        if (!where[i][0] || (i && !strcmp(where[0], where[1]))) continue;
+        snprintf(path, n, "%s", where[i]);
+        FILE *f = host_fopen(path, "rb");
+        int err = errno;
+        if (f || host_path_kind(path) != HOST_PATH_ABSENT) {
+            errno = err;
+            return f;
+        }
+    }
+    FILE *f = open_game_dir_file_ci(where[1], "rb");
+    if (f) snprintf(path, n, "%s/%s", g_game_dir, where[1]);
+    else errno = ENOENT;
+    return f;
+}
+
 /* A planet opened for reading.  Returns 0 if NAME is something else. */
 static int load_target_open(CPU *cpu, const char *name, uint8_t **out)
 {
@@ -2598,11 +2621,7 @@ static int load_target_open(CPU *cpu, const char *name, uint8_t **out)
             host_error_report(HOST_ERR_LOAD, path, "Cannot load '%s': %s", path, why);
         }
     } else {
-        char norm[GUEST_PATH_UTF8];
-        guest_path_utf8(name, norm, sizeof norm);
-        for (char *q = norm; *q; q++) if (*q == '\\') *q = '/';
-        snprintf(path, sizeof path, "%s", strip_dos_path(norm));
-        f = open_game_file(name, "rb");
+        f = open_listed_planet(name, path, sizeof path);
     }
     if (f) *out = check_planet_load(f, path);
     planet_name_settle(cpu, *out != NULL);
