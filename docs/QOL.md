@@ -882,7 +882,7 @@ codes and precedence with a recorded baseline (462 cases).
 The F9 settings overlay and Restart game are covered headlessly by
 `tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 39,739 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-35 boot cases (38 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+47 boot cases (53 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,
