@@ -700,12 +700,39 @@ static uint8_t compose_pixel(CPU *cpu, int x, int y)
     }
 }
 
+/* One scanline as colour indices.  Planar modes take eight pixels at a time:
+ * spread[b] holds the bits of a plane byte as eight 0/1 bytes. */
+static void compose_row(CPU *cpu, int y, uint8_t *out)
+{
+    static uint8_t spread[256][8];
+    static int ready;
+    int x = 0;
+    if (g_kind == VID_PLANAR) {
+        if (!ready) {
+            for (int b = 0; b < 256; b++)
+                for (int i = 0; i < 8; i++) spread[b][i] = (b >> (7 - i)) & 1;
+            ready = 1;
+        }
+        unsigned row = g_crtc[0x13] ? (unsigned)g_crtc[0x13] * 2 : (unsigned)g_stride;
+        unsigned start = ((unsigned)g_crtc[0x0C] << 8) | g_crtc[0x0D];
+        uint32_t off = start + (uint32_t)y * row;
+        for (; x + 8 <= g_width; x += 8, off++) {
+            uint64_t p0, p1, p2, p3;
+            memcpy(&p0, spread[g_plane[0][off & 0xFFFF]], 8);
+            memcpy(&p1, spread[g_plane[1][off & 0xFFFF]], 8);
+            memcpy(&p2, spread[g_plane[2][off & 0xFFFF]], 8);
+            memcpy(&p3, spread[g_plane[3][off & 0xFFFF]], 8);
+            p0 |= p1 << 1 | p2 << 2 | p3 << 3;
+            memcpy(out + x, &p0, 8);
+        }
+    }
+    for (; x < g_width; x++) out[x] = compose_pixel(cpu, x, y);
+}
+
 /* Copy the whole visible frame as colour indices (g_width * g_height bytes). */
 void video_read_indices(CPU *cpu, uint8_t *out)
 {
-    for (int y = 0; y < g_height; y++)
-        for (int x = 0; x < g_width; x++)
-            *out++ = compose_pixel(cpu, x, y);
+    for (int y = 0; y < g_height; y++, out += g_width) compose_row(cpu, y, out);
 }
 
 static void put_bits(CPU *cpu, uint32_t off, int shift, int bits, uint8_t v)
@@ -814,14 +841,17 @@ void video_get_palette16(uint8_t rgb[48])
 void video_render_rgb(CPU *cpu, uint8_t *rgb)
 {
     if (!cpu || !cpu->mem || !rgb) return;
+    static uint8_t idx[2048];
+    uint8_t pal[256][3];
     int w = g_width, h = g_height;
+    if (w > (int)sizeof idx) return;
+    for (int i = 0; i < 256; i++)
+        lookup_rgb(i, &pal[i][0], &pal[i][1], &pal[i][2]);
     for (int y = 0; y < h; y++) {
-        for (int x = 0; x < w; x++) {
-            uint8_t idx = compose_pixel(cpu, x, y);
-            uint8_t r, g, b;
-            lookup_rgb(idx, &r, &g, &b);
-            size_t k = ((size_t)y * w + x) * 3;
-            rgb[k + 0] = r; rgb[k + 1] = g; rgb[k + 2] = b;
+        compose_row(cpu, y, idx);
+        for (int x = 0; x < w; x++, rgb += 3) {
+            const uint8_t *c = pal[idx[x]];
+            rgb[0] = c[0]; rgb[1] = c[1]; rgb[2] = c[2];
         }
     }
 }
