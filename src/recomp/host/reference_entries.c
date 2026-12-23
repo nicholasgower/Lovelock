@@ -27,8 +27,9 @@ static const HostReferenceEntry g_entries[] = {
       "Time keeps running while the menu is open.  To stop it, turn on Pause "
       "while open in the settings ({settings}), on the Enhancements tab.  Closing "
       "the menu then brings back the speed you had, and a planet you paused "
-      "yourself stays paused.",
-      "F9 hub overlay pause resume guide open", HOST_ACTION_OVERLAY,
+      "yourself stays paused.  Pause unfocused and Pause minimized do the same "
+      "while you use another window or minimize this one.",
+      "F9 hub overlay pause resume guide open focus minimize", HOST_ACTION_OVERLAY,
       "docs/OVERLAY.md, Menu; page_hub.c" },
     { "settings", HOST_REF_LOVELOCK, "Lovelock settings",
       "Lovelock has its own settings, apart from the game's Options menu.  They "

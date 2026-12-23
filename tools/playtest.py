@@ -4449,6 +4449,95 @@ def scenario_lovelock_menu(args, verbose):
     return c, run
 
 
+def scenario_auto_pause(args, verbose):
+    """pause_unfocused and pause_minimized (issue #29): time stops while the window is
+    away and goes on afterwards, but not if the player paused it; also when both
+    reasons overlap and when a planet is loaded meanwhile."""
+    import overlay_rows
+    name = "auto_pause"
+    away = [
+        (14000, "window:blur"), (15900, "window:focus"),
+        # Both reasons: time goes on only after the last one has ended.
+        (17200, "window:blur"), (17300, "window:minimize"), (18000, "window:focus"),
+        (19200, "window:restore"),
+        # The player had paused before.
+        (20500, "press:PAUSE"), (21200, "window:blur"), (21300, "window:minimize"),
+        (21700, "window:restore"), (21800, "window:focus"), (23000, "press:PAUSE"),
+        # The player pauses while the window is minimized.
+        (24000, "window:minimize"), (24700, "press:PAUSE"), (25200, "window:restore"),
+        (26700, "press:PAUSE"),
+        # A planet is loaded while the window is in the background.
+        (28000, "window:blur"), (28700, "press:Ctrl+1"), (29400, "press:Ctrl+Shift+1"),
+        (31600, "window:focus"),
+    ]
+    snaps = [(14700, "blur1"), (15700, "blur2"), (17100, "back"),
+             (17900, "both1"), (19100, "both2"), (20400, "both_back"),
+             (21100, "user1"), (22800, "user2"), (23900, "user_back"),
+             (25100, "hand1"), (26500, "hand2"), (27800, "hand_back"),
+             (30600, "load1"), (31500, "load2"), (33500, "load_back")]
+    # Enter closes an event notice, which would stop time by itself.
+    keys = [(t, KEY_ENTER) for t in (1200, 2400, 16500, 19800, 23500, 27300, 32500, 33000)]
+    mouse = mouse_script(new_world_flow_mouse(pause_ms=None))
+
+    def play(run_name, ui, extra, holds=()):
+        extra = {"SIMEARTH_UI_SCRIPT": snaps_script([(13000, "press:CTRL+F6"), *ui]),
+                 **extra}
+        return run_scenario(run_name, keys_script(keys), mouse, snaps_script(snaps), 35,
+                            args.exe, args.game_dir, extra=extra,
+                            holds=[*NEW_WORLD_HOLDS, (13900, "planet"), *holds])
+
+    run = play(name, away, {"SIMEARTH_PAUSE_UNFOCUSED": "1", "SIMEARTH_PAUSE_MINIMIZED": "1"},
+               [(t, "paused") for t in (14600, 17850, 21050, 24600, 28600)])
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    titles = check_window_titles(c, run)[1:]
+    modes = [t.rsplit(" - ", 1)[-1] for t in titles]
+    modes = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+    steps = snap_steps(run)
+    c.note(f"steps {steps}, speeds {modes}, last title {titles[-1]!r}")
+    c.need(modes == ["Fast"] + ["Moderate", "Paused"] * 5 + ["Moderate"],
+           f"speeds {modes}")
+    if not c.need(len(steps) == len(snaps), "missing snapshots: the game never paused"):
+        return c, run
+    for a, b in (("blur1", "blur2"), ("both1", "both2"), ("user1", "user2"),
+                 ("hand1", "hand2"), ("load1", "load2")):
+        c.need(steps[a] == steps[b], f"time passed between {a} and {b}")
+    for a, b in (("blur2", "back"), ("both2", "both_back"), ("user2", "user_back"),
+                 ("hand2", "hand_back"), ("load2", "load_back")):
+        c.need(steps[b] > steps[a], f"time stood still between {a} and {b}")
+    c.need(service_results(run) == [("save", 0), ("load", 0)],
+           f"save and load {service_results(run)}")
+    # The game's own clock in its title bar, which stands still with the steps.
+    frames = {n: run.snap(n) for n in ("blur1", "blur2", "back")}
+    if c.need(all(frames.values()), "missing snapshot"):
+        bar = (0, 0, 640, 14)
+        c.need(diff_pixels(frames["blur1"], frames["blur2"], bar) == 0,
+               "the clock in the game moved")
+
+    # Turned on and off in the settings, from the keyboard, while minimized.
+    live = [(14000, "window:minimize"), (14200, "press:CTRL+F9"),
+            *[(14300 + 5 * i, "key:TAB") for i in range(4)],
+            *[(int(t), e) for t, e in (s.split(":", 1) for s in overlay_rows.downs(
+                "pause_minimized", 14350).rstrip(";").split(";"))],
+            (14500, "key:ENTER"), (16200, "key:ENTER"), (18000, "key:F9")]
+    run3 = play(name + "_live", live, {})
+    applied = re.findall(r"\[UI\] apply id=pause_minimized value=(\w+)", run3.text)
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run3.text)
+    c.need(applied == ["true", "false"] and posted == ["51", "53", "51"],
+           f"changed while minimized: applied {applied}, commands {posted}")
+
+    # Both settings off: the same window events change nothing.
+    ui = [e for e in away if e[1].startswith("window:")]
+    run2 = play(name + "_off", ui, {})
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run2.text)
+    c.need(posted == ["51"], f"commands with the settings off: {posted}")
+    steps = [n for _, n in sorted(snap_steps(run2).items(),
+                                  key=lambda kv: [s for _, s in snaps].index(kv[0]))]
+    c.need(all(a < b for a, b in zip(steps, steps[1:])),
+           f"time stopped with the settings off: {steps}")
+    return c, run
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -6886,6 +6975,7 @@ SCENARIOS = {
     "quick_slots": scenario_quick_slots,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
+    "auto_pause": scenario_auto_pause,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

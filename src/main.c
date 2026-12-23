@@ -3073,6 +3073,16 @@ static void ui_mute_minimized_update(void)
     ui_mute_sources_changed(before);
 }
 
+static int g_pause_unfocused, g_pause_minimized;    /* settings of the same names */
+
+/* The window or a setting changed.  Like the overlay's, each pause is taken back
+ * only by its own reason (host/guest_speed.h). */
+static void ui_window_pause_update(void)
+{
+    guest_speed_pause(GUEST_PAUSE_FOCUS, !g_window.focused && g_pause_unfocused);
+    guest_speed_pause(GUEST_PAUSE_MINIMIZE, g_window.minimized && g_pause_minimized);
+}
+
 /* The one place that reacts to a new window state.  Backends may repeat a state;
  * everything below the first check runs once per real change. */
 static void ui_window_changed(int focused, int minimized)
@@ -3081,6 +3091,7 @@ static void ui_window_changed(int focused, int minimized)
     if (!focus && minimized == g_window.minimized) return;
     g_window.focused = focused;
     g_window.minimized = minimized;
+    ui_window_pause_update();
     ui_mute_minimized_update();
     if (focus && g_cpu) {
         unsigned before = audio_mute_sources();
@@ -6227,6 +6238,22 @@ int host_apply_pause_while_open(const HostSettingValue *v, char *err, size_t err
     return 0;
 }
 
+int host_apply_pause_unfocused(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_pause_unfocused = v->i;
+    ui_window_pause_update();
+    return 0;
+}
+
+int host_apply_pause_minimized(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_pause_minimized = v->i;
+    ui_window_pause_update();
+    return 0;
+}
+
 int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -7830,6 +7857,8 @@ int main(int argc, char **argv)
     }
     g_mute_minimized = val[HOST_UI_SET_MUTE_MINIMIZED].i;
     g_pause_while_open = val[HOST_UI_SET_PAUSE_WHILE_OPEN].i;
+    g_pause_unfocused = val[HOST_UI_SET_PAUSE_UNFOCUSED].i;
+    g_pause_minimized = val[HOST_UI_SET_PAUSE_MINIMIZED].i;
     host_window_place_init();
     if (getenv("SIMEARTH_DISPLAY_FAULT"))       /* tests only */
         host_error_print_native(HOST_ERR_DISPLAY, g_error_prefs,

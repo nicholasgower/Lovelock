@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Pause when you look away (`docs/QOL.md`, #29):** turn on **Pause unfocused** or
+  **Pause minimized** on the Enhancements tab to stop time while another window is
+  active or while the game is minimized.  Coming back brings back the speed you had,
+  and a planet you paused yourself stays paused.  Both are off by default and work
+  alongside **Pause while open**.  Also `--pause-unfocused` and `--pause-minimized`,
+  `SIMEARTH_PAUSE_UNFOCUSED` and `SIMEARTH_PAUSE_MINIMIZED`, or prefs
+  `pause_unfocused` and `pause_minimized`.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.
