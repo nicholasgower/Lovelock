@@ -51,6 +51,7 @@ if str(TOOLS) not in sys.path:
 import overlay_rows  # noqa: E402
 import symbol_metadata  # noqa: E402
 import test_clock  # noqa: E402
+import test_settings  # noqa: F401  (keeps the player's settings out)
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
 from mode_test import make_game_dir

@@ -34,6 +34,7 @@ import run_runtime_selftest as toolchain  # noqa: E402
 import save_backup_test as flows  # noqa: E402
 import save_format  # noqa: E402
 import test_clock  # noqa: E402
+import test_settings  # noqa: F401  (keeps the player's settings out)
 
 SAVE_SIZE = save_format.EXPECTED_SIZE
 SAVE_ERROR_CONTINUE = (308, 188)
