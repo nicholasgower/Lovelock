@@ -16,7 +16,7 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 220 (151 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog functions | 222 (153 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
 | Catalog data entries | 123 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |

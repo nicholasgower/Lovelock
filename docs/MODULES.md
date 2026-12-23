@@ -323,6 +323,7 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_quit_command` | `fn_24ED8` | `2444:0A98` / `0x24ED8` | File → Quit wrapper (`AX=1` → `fn_24EE0` cleanup/exit) | `safe_hook` |
 | `ui_dialog_cleanup_arm` | `fn_24A26` | `2444:05E6` / `0x24A26` | Dialog cleanup arm reached in UI scripts | `internal_helper` |
 | `ui_event_loop` | `fn_04CA4` | `048D:03D4` / `0x04CA4` | Take queued UI events and dispatch them by the high byte of the target word to a window handler, ui_menu_command or ui_menu_title_click; then handle held arrow keys, edge scrolling, keys and per-window animation timers. | `observe_only` |
+| `ui_item_set_word` | `fn_1C0D3` | `1B26:0E73` / `0x1C0D3` | Store one word in the value list of a window item, if the index is inside the list. | `observe_only` |
 | `ui_menu_command` | `fn_0BBB5` | `0BA9:0125` / `0x0BBB5` | Run a menu command through the jump table at 0BA9:0152. | `safe_hook` |
 | `ui_menu_marks_refresh` | `fn_0BA90` | `0BA9:0000` / `0x0BA90` | Rewrite the check marks for the Options, Speed and DataSound menus from the current settings. | `observe_only` |
 | `ui_menu_mark_set` | `fn_0CDC8` | `0BA9:1338` / `0x0CDC8` | Write the mark byte to the first character of the item string for a command. | `safe_hook` |
@@ -475,6 +476,7 @@ The step order, phase schedules, state per stage and hook points are in
 | `game_timer_tick_lo`, `game_timer_tick_hi` | data | `1692:0127` / `0129` words | Gated tick counter pair | data |
 | `game_timer_reentrancy` | data | `1692:0136` / `0x16A56` byte | Alternate-stack/reentrancy guard | data |
 | `main_loop` | `fn_0D850` | `0D85:0000` / `0x0D850` | Main loop: when a planet is running and not paused, run one simulation step (fn_0D93F), then call ui_event_loop until elapsed_ticks_due reports the next step. | `observe_only` |
+| `sim_state_words_set` | `fn_037C3` | `0357:0253` / `0x037C3` | Set 12 words at 6EC9 in the segment named by DS:C408 to 1, for a new or changed simulation state. | `observe_only` |
 | `elapsed_ticks_due` | `fn_1AF13` | `1A60:0913` / `0x1AF13` | Return 1 and store the current game timer in *saved when at least delay ticks have passed (or the timer went backwards); otherwise return 0. | `safe_hook` |
 | `sim_periodic_step` | `ovl27_2F5D0` | `2F5D:0000` / `0x2F5D0` | Run the SIM.OVL periodic update helpers, using step mod 16 and the activity table at DGROUP:00AE to pick which layer scans run. | `observe_only` |
 | `sim_cell_chain_scan` | `ovl27_2FA98` | `2F5D:04C8` / `0x2FA98` | Clear bit 3 of the 128x64 word grid at 3B2D:76E1, then start sim_cell_chain_step on each active unvisited cell. | `observe_only` |

@@ -2181,6 +2181,42 @@ evidence = ["docs/MENU_SPEED.md", "src/recomp/gen/recomp_003.c fn_0D850"]
 notes = "Reads speed_mode and speed_delay_table for the wait; its return CS 0D85 identifies main-loop calls to fn_1AF13."
 
 [[functions]]
+id = "sim_state_words_set"
+name = "sim_state_words_set"
+module = "simulation"
+linear = 0x037C3
+segment = 0x0357
+offset = 0x0253
+overlay = -1
+lifted_name = "fn_037C3"
+kind = "sim_helper"
+calling_convention = "Far; no arguments; returns nothing."
+purpose = "Set 12 words at 6EC9 in the segment named by DS:C408 to 1, for a new or changed simulation state."
+entry_exit = "Called by load_planet_reader right after it clears scenario_selector_word, by fn_03557, fn_0357E and scenario_time_update_format, and by overlays 18 and 23."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["src/recomp/gen/recomp_000.c fn_037C3: loop bx 0..11 writing es:[si+6EC9]=1", "src/recomp/gen/recomp_019.c ovl24_2E550"]
+notes = "What the 12 words mean is not decoded.  With return CS 2E55 and scenario_selector_word 0 the caller is load_planet_reader; host_command_planet in runtime16.c uses that."
+
+[[functions]]
+id = "ui_item_set_word"
+name = "ui_item_set_word"
+module = "newplanet_ui"
+linear = 0x1C0D3
+segment = 0x1B26
+offset = 0x0E73
+overlay = -1
+lifted_name = "fn_1C0D3"
+kind = "ui_helper"
+calling_convention = "Far cdecl: [bp+6] item id, [bp+8] nonzero for the second list, [bp+0A] index, [bp+0C] value."
+purpose = "Store one word in the value list of a window item, if the index is inside the list."
+entry_exit = "Called by the window code, and once by new_planet_start_flow after the last point where the player can cancel."
+hook_safety = "observe_only"
+confidence = "medium"
+evidence = ["src/recomp/gen fn_1C0D3: item from fn_1B268, counts at +24h and +25h, value stored at +24h + 2 * slot", "src/recomp/gen/recomp_003.c fn_0BEF5 label 17C"]
+notes = "Return CS 0BA9 identifies the call from new_planet_start_flow; host_command_planet in runtime16.c uses that."
+
+[[functions]]
 id = "elapsed_ticks_due"
 name = "elapsed_ticks_due"
 module = "simulation"
