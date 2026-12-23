@@ -8194,7 +8194,10 @@ def scenario_profile_keyboard(args, verbose):
         ("until", "window:7"), ("press", "ENTER"), ("until", "window:26"),
         ("press", "ENTER"), ("until", "window:1"),
         ("press", "F2"), ("until", "menu-open"), ("press", "DOWN"), ("press", "ENTER"),
-        ("until", "window:30"), ("press", "ENTER"), ("until", "window:6"),
+        ("until", "window:30"),
+        # The question has a text field, which beeps for these.
+        ("press", "LEFT"), ("press", "RIGHT"),
+        ("press", "ENTER"), ("until", "window:6"),
         ("go", *NEW_PLANET_EASY), ("press", "SPACE"),
         ("go", *NEW_PLANET_RANDOM), ("press", "SPACE"), ("until", "window:12"),
         ("go", *NEW_PLANET_GEOLOGIC), ("press", "SPACE"),
@@ -8209,6 +8212,8 @@ def scenario_profile_keyboard(args, verbose):
         ("until", "window:1"), ("press", "PAUSE"), ("until", "planet"),
     ], {"ENTER", "F2", "DOWN", "UP", "LEFT", "RIGHT", "SPACE", "PAUSE", "CTRL", "SHIFT",
         "4", "5", "F9", "TAB", "ESC"})
+    beeps = run.text.count("[DOS] char out 07")
+    c.need(beeps == 2, f"{beeps} beeps in the text field, not 2")
     want = ["pause", "hold_click", "hold_click", "overlay", "right_click", "pause"]
     c.need(profile_actions(run) == want, f"actions {profile_actions(run)}")
     c.need(profile_pages(run) == ["menu_open", "open", "close", "menu_close"],
