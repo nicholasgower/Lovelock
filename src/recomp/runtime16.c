@@ -23,6 +23,7 @@
 #include "host/host_path.h"
 #include "host/save_backup.h"
 #include "host/save_paths.h"
+#include "host/save_service.h"
 #include "host/save_txn.h"
 #include "host/host_error.h"
 #include "pit_timer.h"
@@ -1153,6 +1154,9 @@ static const char *const g_hooked_fns[] = {
     "fn_1AF13", "fn_1B82E", "fn_1B9B4", "fn_1C09B", "fn_1C858", "fn_1D564",
     "fn_1D950", "fn_25F0A", "ovl24_2E747", "ovl24_2E937", "ovl27_2FE6E",
     EVENT_LOOP_FN, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME,
+    /* save_service.c */
+    "fn_03D4C", "fn_04CA4", "fn_094B3", "fn_1676C", "fn_1A80D", "fn_1A821",
+    "fn_1AB70", "fn_25426", "fn_254DA", "fn_2568C", "fn_2578A", "fn_26666",
     "fn_037C3", "fn_1C0D3", SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME,
     SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME,
 };
@@ -1226,6 +1230,7 @@ static int recomp_enter_hooks(const char *fn)
         main_loop_hooks_run(g_cpu);
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
+    if (g_cpu && save_service_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && !strcmp(fn, SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME))
         host_command_point(g_cpu);

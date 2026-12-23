@@ -96,6 +96,8 @@ void host_error_print_native(HostErrorCode code, const char *path,
 #define HOST_ERR_DETAILS_MAX \
     (HOST_ERROR_MAX * (HOST_PATH_MAX + HOST_ERR_CAUSE_MAX + 64) + 8192)
 int host_error_count(void);
+/* While on, nothing is recorded: the caller tells the player itself. */
+void host_error_mute(int on);
 int host_error_total(void);             /* including dropped ones */
 const HostError *host_error_get(int i);
 const HostError *host_error_primary(void);      /* NULL when there is none */

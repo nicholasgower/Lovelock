@@ -4137,6 +4137,281 @@ def scenario_speed_hotkeys(args, verbose):
            marked == "Moderate", f"the check mark is on {marked}: {marks}")
     return c, run
 
+# Where the simulation is.  The date's tenths (chunk 92, 39814) differ after any
+# load, also the game's own.
+def same_planet(a: bytes, b: bytes) -> bool:
+    return len(a) == len(b) == 40987 and \
+        a[:39814] + a[39816:] == b[:39814] + b[39816:]
+
+
+def quick_slot(run: Run, slot: int) -> bytes:
+    path = run.run_dir / "work" / "quick" / f"slot_{slot}.pla"
+    return path.read_bytes() if path.is_file() else b""
+
+
+def osd_texts(run: Run) -> list[str]:
+    return re.findall(r'^\[HOST\] osd "(.*)"\r?$', run.text, re.M)
+
+
+def service_results(run: Run) -> list[tuple[str, int]]:
+    return [(op, int(r)) for op, r in re.findall(
+        r"\[SERVICE\] (save|load) '.*' result=(\d+)", run.text)]
+
+
+SAVE_FAIL_READ = 7         # SaveResult in save_service.h
+
+
+def quick_run(name, seconds, ui, args, mouse=(), keys=(), snaps=(), prepare=None,
+              extra=None, planet=True):
+    """A run driven by quick-save and quick-load shortcuts."""
+    env = {"SIMEARTH_UI_SCRIPT": snaps_script(ui)}
+    env.update(extra or {})
+    base = new_world_flow_mouse(pause_ms=None) if planet else ["0:600:340:0"]
+    return run_scenario(
+        name, keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), *keys]),
+        mouse_script(base + list(mouse)), snaps_script(snaps), seconds,
+        args.exe, args.game_dir, extra=env, prepare=prepare)
+
+
+def scenario_quick_slots(args, verbose):
+    """Quick-save and quick-load: the state right after a load at each speed and
+    paused, the unsaved-progress question, busy moments, the player's own save,
+    bad files, a full disk, and loading from the title screen."""
+    c = Checker("quick_slots", verbose)
+
+    # 1. Paused: save, load without a question, save again.  Then edit the
+    # slot's contents by letting time pass, and answer the question.
+    ui = [
+        (13800, "press:Ctrl+1"), (14300, "press:Ctrl+Shift+1"),
+        (15600, "press:Ctrl+Shift+1"),
+        (16600, "press:Ctrl+2"), (18300, "press:Ctrl+Shift+1"), # time passed
+        (18700, "snap:ask"), (18800, "key:ENTER"),              # = Cancel
+        (19300, "press:Ctrl+Shift+1"), (19700, "press:Ctrl+3"), # ignored: open
+        (19900, "key:ESC"),
+        (20400, "press:Ctrl+Shift+1"), (20800, "key:TAB"), (21000, "key:ENTER"),
+    ]
+    run = quick_run("quick_slots", 24, ui, args,
+                    slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["pause"]) +
+                    slow_drag_events(17100, *SPEED_TITLE, *SPEED_ITEMS["fast"]),
+                    snaps=[(13700, "ready"), (15500, "before"), (16500, "after")])
+    common_boot_checks(c, run)
+    want = ["Saved: Slot 1 (Random World)", "Loaded: Slot 1 (Random World)", "Loaded: Slot 1 (Random World)", "Saved: Slot 2 (Random World)",
+            "Loaded: Slot 1 (Random World)"]
+    c.need(osd_texts(run) == want, f"status texts {osd_texts(run)}, want {want}")
+    want = [("save", 0), ("load", 0), ("load", 0), ("save", 0),
+            ("load", 4), ("load", 4), ("load", 4), ("load", 0)]
+    c.need(service_results(run) == want, f"results {service_results(run)}")
+    answers = re.findall(r"\[HOST\] load question: (\w+)", run.text)
+    c.need(answers == ["open", "cancel", "open", "cancel", "open", "load"],
+           f"question answers {answers}")
+    c.need(run.text.count("[SERVICE] new planet") == 1,
+           "a new Random World was not noticed")
+    one, two = quick_slot(run, 1), quick_slot(run, 2)
+    c.need(same_planet(one, two), "a planet changed by saving and loading it")
+    c.need(not quick_slot(run, 3), "saved while the question was open")
+    a, b = run.snap("before"), run.snap("after")
+    if c.need(bool(a and b), "missing snapshot"):
+        # Compare two loads: before the first one, the paused game may not have
+        # finished redrawing its maps.
+        d = diff_pixels(a, b, (0, 110, 640, 350))
+        c.need(d == 0, f"two loads of a paused planet look different ({d})")
+    if len(one) != 40987:
+        return c, run
+
+    def seed(d, slot=1, data=one):
+        (d / "work" / "quick").mkdir(parents=True, exist_ok=True)
+        (d / "work" / "quick" / f"slot_{slot}.pla").write_bytes(data)
+
+    # 2. Each running speed: load and save in the same pass of the main loop.
+    ui, mouse, order = [], [], ["Moderate", "Slow", "Fast", "Ultra Fast", "Uncapped"]
+    items = ("moderate", "slow", "fast", "ultra", "uncapped")
+    for i, item in enumerate(items):
+        t = 13000 + 4500 * i
+        mouse += slow_drag_events(t, *SPEED_TITLE, *SPEED_ITEMS[item])
+        ui += [(t + 1500, "press:Ctrl+Shift+1"), (t + 2900, "key:TAB"),
+               (t + 3000, "key:ENTER")]
+    # An Uncapped planet soon has an event to report; Enter closes the notice.
+    run = quick_run("quick_slots_speeds", 37, ui, args, mouse, prepare=seed,
+                    keys=[(t, KEY_ENTER) for t in range(32200, 36800, 400)])
+    common_boot_checks(c, run)
+    loads = [r for op, r in service_results(run)]
+    c.need(loads == [4, 0] * 5, f"loads at each speed {loads}")
+    # The speed named in the title after each load.
+    after = re.findall(r"\[SERVICE\] load '[^'\n]*' result=0.*?"
+                       r'\[HOST\] title="[^"]* - ([^"-]+)"', run.text, re.S)
+    c.need(after == order, f"speeds after loading {after}, want {order}")
+
+    # 3. Busy moments: an open menu, the Save dialog, a dragged window and the
+    # overlay.  Then the player's own save, which must still show its prompts.
+    mouse = click_events(13000, 10, 8)                          # File menu
+    mouse += click_events(16500, 600, 340)
+    mouse += ["17500:330:84:0", "17600:330:84:1", "17900:340:100:1",
+              "18200:350:120:1", "18900:350:120:0", "19000:600:340:0"]
+    mouse += drag_events(20500, 10, 8, *FILE_SAVE)
+    mouse += click_events(22700, *SAVE_DIALOG_NAME)
+    mouse += click_events(27200, *SAVE_DIALOG_SAVE)
+    ui = [(14000, "press:Ctrl+1"),                              # gives up
+          (18000, "press:Ctrl+2"),                              # waits
+          (19500, "key:F9"), (19700, "press:Ctrl+3"), (19900, "key:F9"),
+          (22300, "press:Ctrl+3"),                              # gives up
+          (29500, "press:Ctrl+3"),                              # "Saved" is up
+          (32500, "press:Ctrl+Shift+3"), (33500, "press:Ctrl+3")]
+    keys = [(25000, "1474"), (25400, "1265"), (25800, "1f73"), (26200, "1474"),
+            (31500, KEY_ENTER)]
+    run = quick_run("quick_slots_busy", 36, ui, args, mouse, keys,
+                    snaps=[(22200, "dialog"), (29300, "saved"), (32000, "closed")])
+    common_boot_checks(c, run)
+    want = ["Not available right now", "Saved: Slot 2 (Random World)", "Not available right now",
+            "Not available right now", "Slot 3: There is no save here.",
+            "Saved: Slot 3 (Random World)"]
+    c.need(osd_texts(run) == want, f"busy texts {osd_texts(run)}, want {want}")
+    own = run.run_dir / "test.pla"
+    c.need(own.is_file() and own.stat().st_size == 40987,
+           "the player's own save is missing")
+    a, b = run.snap("saved"), run.snap("closed")
+    if c.need(bool(a and b), "missing snapshot"):
+        d = diff_pixels(a, b, (200, 140, 440, 210))
+        c.need(d > 2000, f"no 'Saved correctly' box after the player's save ({d})")
+    # Loading a slot must not make it the file that Save Planet reuses.
+    c.need(not quick_slot(run, 1), "slot 1 was written")
+
+    # 4. Bad files and a full disk leave the running planet alone.
+    bad = bytearray(one)
+    bad[39156] = 99
+
+    def damaged(d):
+        seed(d, 1, one[:30000])
+        seed(d, 2, bytes(bad))
+        seed(d, 3, one)
+    ui = [(13500, "press:Ctrl+Shift+1"), (15000, "press:Ctrl+Shift+2"),
+          (16500, "press:Ctrl+3")]
+    run = quick_run("quick_slots_bad", 20, ui, args, prepare=damaged,
+                    extra={"SIMEARTH_SAVE_FAULT": "full:20000"})
+    common_boot_checks(c, run)
+    want = ["Slot 1: This save is incomplete or has extra data.",
+            "Slot 2: This save is damaged: its time scale is not valid.",
+            "Slot 3: Not saved: the disk may be full. The old save is unchanged."]
+    c.need(osd_texts(run) == want, f"error texts {osd_texts(run)}, want {want}")
+    c.need(quick_slot(run, 3) == one, "a failed save changed the old file")
+    c.need("load question" not in run.text, "asked before reporting a bad file")
+    titles = check_window_titles(c, run)
+    c.need(len(set(titles)) > 4, f"the planet stopped running: {titles[-3:]}")
+
+    # 5. From the title screen, then Save Planet must ask for a name.
+    run = quick_run("quick_slots_title", 13, [(2800, "press:Ctrl+2"), (4000, "press:Ctrl+Shift+1")], args,
+                    mouse=drag_events(8000, 10, 8, *FILE_SAVE), prepare=seed,
+                    planet=False, snaps=[(7500, "running"), (10500, "dialog")])
+    common_boot_checks(c, run)
+    c.need(osd_texts(run) == ["No planet is loaded",
+                              "Loaded: Slot 1 (Random World)"], f"texts {osd_texts(run)}")
+    c.need("[COPYPROT]" not in run.text, "the copy-protection question came up")
+    a, b = run.snap("running"), run.snap("dialog")
+    if c.need(bool(a and b), "missing snapshot"):
+        d = diff_pixels(a, b, (130, 40, 420, 310))
+        c.need(d > 20000, f"Save Planet did not ask for a name ({d})")
+    c.need(quick_slot(run, 1) == one, "Save Planet wrote to the slot")
+
+    # 6. Saves that must not happen, through the real program: no backup of the
+    # old file, a read-only file, a file that cannot be read, two at once.
+    def awkward(d):
+        seed(d, 1, one)
+        seed(d, 2, one)
+        (d / "work" / "quick" / "slot_2.pla").chmod(0o444)
+        (d / "work" / "quick" / "slot_3.pla").mkdir()
+    ui = [(13500, "press:Ctrl+1"), (15000, "press:Ctrl+2"),
+          (16500, "press:Ctrl+Shift+3"), (18000, "press:Ctrl+1"),
+          (18000, "press:Ctrl+3")]
+    run = quick_run("quick_slots_refused", 24, ui, args, prepare=awkward,
+                    extra={"SIMEARTH_SAVE_FAULT": "backup"})
+    (run.run_dir / "work" / "quick" / "slot_2.pla").chmod(0o666)
+    common_boot_checks(c, run)
+    kept = ("Slot 1: Not saved: the old save could not be backed up, so it was "
+            "kept.")
+    texts = osd_texts(run)
+    c.need(texts[:2] == [kept, "Slot 2: Not saved: the file or folder is "
+                         "read-only."] and
+           texts[2:3] and texts[2].startswith("Slot 3: ") and
+           sorted(texts[3:5]) == sorted([kept, "Slot 3: not saved, Lovelock is "
+                                         "busy"]), f"refused: texts {texts}")
+    c.need(service_results(run)[2:3] == [("load", SAVE_FAIL_READ)],
+           f"refused: results {service_results(run)}")
+    c.need(quick_slot(run, 1) == one and quick_slot(run, 2) == one,
+           "refused: an old slot changed")
+    c.need(not list((run.run_dir / "work" / "backups").glob("*")),
+           "refused: half a backup was left")
+
+    # 7. The slot folder leads into the game folder (a copy of it).
+    game = ROOT / "work" / "playtest" / "quick_slots_game_copy"
+    if game.exists():
+        remove_tree(game)
+    shutil.copytree(args.game_dir, game)
+    before = sorted(x.name for x in game.iterdir())
+    links = []
+
+    def linked(d):
+        link = d / "work" / "quick"
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(game)],
+                           check=True, stdout=subprocess.DEVNULL)
+        else:
+            link.symlink_to(game, target_is_directory=True)
+        links.append(link)
+    copy = argparse.Namespace(**{**vars(args), "game_dir": str(game)})
+    try:
+        run = quick_run("quick_slots_game", 16, [(13500, "press:Ctrl+1")], copy,
+                        prepare=linked)
+    finally:
+        for link in links:      # the link only, not what it leads to
+            os.rmdir(link) if os.name == "nt" else link.unlink()
+    common_boot_checks(c, run)
+    c.need(osd_texts(run) == ["Slot 1: Not saved: Lovelock does not write to the "
+                              "original game folder."], f"game: {osd_texts(run)}")
+    c.need(sorted(x.name for x in game.iterdir()) == before,
+           "game: something was written to the game folder")
+    remove_tree(game)
+
+    # 8. An edited planet, then the player's own Load.  A quick-save asked for
+    # just before it must not write the loaded planet into the slot.
+    def own_file(d):
+        seed(d, 1, one)
+        (d / "TEST.PLA").write_bytes(one)
+    mouse = slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["pause"])
+    mouse += slow_click_events(14000, *EDIT_SOURCE_BUTTON)
+    mouse += slow_click_events(15800, *TERRAIN_TOOL_ICON)
+    mouse += slow_click_events(16700, *TERRAIN_PALETTE_ROWS[0][1:])
+    mouse += ["17900:110:80:0", "18050:110:80:1", "18350:330:86:1",
+              "18650:600:340:1", "18850:600:340:0"]
+    mouse += drag_events(22500, 10, 8, *FILE_LOAD)
+    mouse += click_events(25000, *LOAD_DIALOG_ROW)
+    mouse += click_events(26000, *LOAD_DIALOG_LOAD)
+    ui = [(20000, "press:Ctrl+Shift+1"), (20600, "key:TAB"), (20700, "key:ENTER"),
+          (25900, "press:Ctrl+1")]
+    run = quick_run("quick_slots_own_load", 29, ui, args, mouse, prepare=own_file,
+                    snaps=[(19500, "edited"), (24800, "dialog"), (28000, "loaded")])
+    common_boot_checks(c, run)
+    want = ["Loaded: Slot 1 (Random World)", "Slot 1: Not saved: another planet "
+            "was started or loaded first."]
+    c.need(osd_texts(run) == want, f"own load: texts {osd_texts(run)}, want {want}")
+    c.need(quick_slot(run, 1) == one, "own load: the slot changed")
+
+    # Every guest function that save_service.c compares has done its work in one of
+    # these runs.  One missing from g_hooked_fns would be skipped in silence.
+    source = (ROOT / "src/recomp/host/save_service.c").read_text(encoding="utf-8")
+    hooks = {(kind, fn)
+             for kind, start in (("answer", "static int answer("),
+                                 ("watch", "static void watch("))
+             for fn in re.findall(r'strcmp\(fn, "(\w+)"\)', source[
+                 source.index(start):source.index("\n}\n", source.index(start))])}
+    seen = set()
+    for name in ("", "_speeds", "_busy", "_bad", "_title", "_refused", "_own_load"):
+        log = ROOT / "work" / "playtest" / f"quick_slots{name}" / "run.log"
+        seen |= set(re.findall(r"\[SERVICE\] hook (\w+) (\w+)", log.read_text(
+            encoding="utf-8", errors="replace")))
+    c.need(len(hooks) > 10 and hooks == seen,
+           f"hooks that never fired: {sorted(hooks - seen)}")
+    return c, run
+
+
 def scenario_tool_palettes(args, verbose):
     """Open the terrain and disaster left-tool palettes on fresh paused
     worlds, select every palette entry, and verify the palette closes and the
@@ -6179,6 +6454,7 @@ SCENARIOS = {
     "speed_dates": scenario_speed_dates,
     "speed_digits": scenario_speed_digits,
     "speed_hotkeys": scenario_speed_hotkeys,
+    "quick_slots": scenario_quick_slots,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

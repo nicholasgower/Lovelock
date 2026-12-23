@@ -8,7 +8,7 @@
 #include <string.h>
 
 static HostError g_err[HOST_ERROR_MAX];
-static int g_n, g_total;
+static int g_n, g_total, g_muted;
 
 /* ---- what each code means ------------------------------------------------ */
 
@@ -237,7 +237,7 @@ static void record(HostErrorCode code, const char *path, const char *text,
 {
     static HostError e;
     char utf8[HOST_PATH_MAX];
-    if (!valid(code)) return;
+    if (g_muted || !valid(code)) return;
     memset(&e, 0, sizeof e);
     e.code = code;
     if (native) {
@@ -311,6 +311,7 @@ FORWARD(host_error_print_native, print, 1)
 
 int host_error_count(void) { return g_n; }
 int host_error_total(void) { return g_total; }
+void host_error_mute(int on) { g_muted = on; }
 
 const HostError *host_error_get(int i)
 {
