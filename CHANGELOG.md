@@ -9,6 +9,12 @@
   A short message shows the result.  All four can be changed on the Keyboard
   shortcuts page, which now also warns about the game's menu keys, such as F2 to
   F8.  Nothing changes unless you use them.
+- **Remembered window (`docs/QOL.md`, #43):** Lovelock reopens its window on the
+  same monitor, at the same place and size, and maximized or fullscreen if it was.
+  If that monitor is gone, the window opens where you can see all of it.
+  `--scale`, `--display-aspect`, `--fullscreen` and `--windowed` still win and are
+  not remembered.  Turn it off with **Display > Remember window** in F9 or `--no-remember-window`; both
+  resets there also forget the saved place.
 - **Display filters and aspect ratio (`docs/QOL.md`, #42):** the Display tab has
   three new settings.  Filter offers exact pixels, a sharp filter for uneven
   window sizes, and a CRT look with scanlines.  Aspect offers square pixels, 4:3
@@ -124,8 +130,39 @@
 ### Fixed
 
 - **Speed keys 0 to 3:** the game's own keys select Pause, Slow, Moderate and Fast
-  again.  Since the Ultra Fast row was added they picked the wrong speed; in 0.6.0,
+  again.  Since the Ultra Fast row was added they picked the wrong speed; in 0.6,
   0 gave Moderate and 3 gave Uncapped.
+- **AppImage on systems without glibc:** on Alpine or NixOS the AppImage now says
+  what is missing instead of only "not found".
+
+## 0.6.1 — 2026-12-22
+
+Patch release for the Linux download.  There are no new features, and the game
+itself is unchanged on Windows.
+
+### Fixed
+
+- **Window and sound in the Linux download (`docs/RELEASE.md`):** the Linux
+  tarball and AppImage of 0.6.0 could not open a window or play sound: the setup
+  window never appeared, and a game built with them ran unseen and silent.
+  0.5.0 was built the same way, so its game should have the same fault, but that
+  was not tested.  Both programs now work on X11, or on Wayland through XWayland,
+  with PulseAudio, PipeWire's PulseAudio service or ALSA, on x64 systems with
+  glibc 2.17 or newer.  Without a display Lovelock stops and says why, and it
+  warns when it has no sound.
+- **Updates (`docs/BUILDER.md`):** after an update, the setup window said that
+  Lovelock was already built and started the program of the old version.  It now
+  asks you to press Build again, and `--play` stops with a message.  If your
+  SimEarth folder is gone, the copy from the last build is used.  This also
+  affected Windows.
+- **SDL driver settings on Linux:** if `SDL_VIDEODRIVER` or `SDL_AUDIODRIVER`
+  asks for a driver that Lovelock does not have, such as `wayland` or `pipewire`,
+  Lovelock now chooses another one and says so.
+
+### Changed
+
+- **AppImage runtime (`docs/RELEASE.md`):** the small program that opens the
+  AppImage is now a fixed, checked version, and its licenses are included.
 
 ## 0.6.0 — 2026-12-22
 
