@@ -3920,7 +3920,7 @@ def scenario_speed_hotkeys(args, verbose):
     if not c.need(all(frames.values()), "missing snapshot"):
         return c, run
     # Where the text is drawn; the game may still be printing "Game Paused".
-    corner = (440, 16, 640, 60)
+    corner = (230, 16, 410, 41)
     d = diff_pixels(frames["osd_on"], frames["osd_off"], corner)
     c.need(d == 0, f"status text changed the guest frame ({d} pixels)")
     shown = [(run.run_dir / "work" / f"ui_{n}.ppm").read_bytes()

@@ -8,7 +8,8 @@ static HostPages *g_pages;
 static char g_text[128];
 static unsigned long g_since, g_ms;     /* g_ms 0 = no time limit */
 
-/* Top right, below the game's menu bar. */
+/* Top middle, below the game's menu bar: the map inspector's panel can take
+ * either side from top to bottom. */
 static void osd_render(void *user, HwCtx *c)
 {
     enum { MARGIN = 8, PAD = 8, TOP = 22, H = 22 };
@@ -17,8 +18,8 @@ static void osd_render(void *user, HwCtx *c)
     (void)user;
     if (cols > max) cols = max;
     if (cols <= 0) return;
-    HwRect r = { c->view.w - MARGIN - 2 * PAD - cols * HW_FONT_W, TOP,
-                 cols * HW_FONT_W + 2 * PAD, H };
+    int w = cols * HW_FONT_W + 2 * PAD;
+    HwRect r = { (c->view.w - w) / 2, TOP, w, H };
     hw_panel(c, r);
     hw_text(c, r.x + PAD, r.y + (H - 14) / 2, HW_FONT_14, g_text, cols,
             hw_color(c, HW_COL_TEXT));

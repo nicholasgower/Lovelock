@@ -337,7 +337,7 @@ id=...` for translated printable keys.
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
 resume at.  Turbo runs Uncapped until you let go, then returns to the speed or pause
 from before.  A speed picked in the menu, or the pause key, ends turbo.  A short
-message in the corner shows the result; it is never in screenshots or saves.  The
+message at the top shows the result; it is never in screenshots or saves.  The
 shortcuts need a planet, and do nothing while a game dialog is open.
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
