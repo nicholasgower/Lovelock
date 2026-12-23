@@ -55,7 +55,7 @@ Before a save replaces a planet file, Lovelock copies the old one to `work/backu
 |---|---|---|---|---|
 | keep | `--backup-keep 0..1000` | `SIMEARTH_BACKUP_KEEP` | `backup_keep` | 100 backups of each planet file; 0 = all |
 | keep all for days | `--backup-days 0..365` | `SIMEARTH_BACKUP_DAYS` | `backup_days` | 7; younger backups always stay |
-| Space for copies (MB) | `--backup-max-mb 0..10000` | `SIMEARTH_BACKUP_MAX_MB` | `backup_max_mb` | 0 = no limit; for backups and autosaves together |
+| Limit on copies (MB) | `--backup-max-mb 0..10000` | `SIMEARTH_BACKUP_MAX_MB` | `backup_max_mb` | 0 = no limit; for backups and autosaves together |
 
 This happens after every new backup or autosave.  To do it at once, for example after
 changing a setting, give **Remove old backups and autosaves** a key on the Shortcuts

@@ -523,7 +523,7 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .apply = host_apply_backup_days,
     },
     [HOST_UI_SET_BACKUP_MAX_MB] = {
-        .key = "backup_max_mb", .label = "Space for copies (MB)",
+        .key = "backup_max_mb", .label = "Limit on copies (MB)",
         .help = "Most space for backups and autosaves.  The oldest go first, "
                 "never the newest good one.  0 = no limit.",
         .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
