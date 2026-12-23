@@ -559,7 +559,7 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_tests/error_page_test.c` | 3606 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
+| `tools/host_tests/error_page_test.c` | 3764 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
 | `tools/host_ui_test.c` | 369 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
 | `tools/host_tests/host_settings_test.c` | 2732 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
 | `tools/host_tests/settings_tabs_test.c` | 1480 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
@@ -574,7 +574,7 @@ every C test it finds:
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
-| `tools/host_tests/save_sync_test.c` | 138 | names of conflict copies and names that are not, unfinished saves, files held open (Windows), reasons for the player |
+| `tools/host_tests/save_sync_test.c` | 143 | names of conflict copies and names that are not, unfinished saves, files held open (Windows), reasons for the player |
 | `tools/host_tests/window_state_test.c` | 873 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
 | `tools/host_tests/log_line_test.c` | 30 | trace lines reach stderr in one write, at once and complete, also when long or from two threads |

@@ -130,7 +130,7 @@ So the host does not wait for the close:
    destination; most sync programs skip such names ([CLOUD_SAVES.md](CLOUD_SAVES.md)).  A read-only or missing-folder destination still fails the DOS
    call, which leads to the guest's own error box.
 2. The write that completes 40,987 contiguous bytes flushes and syncs the temp
-   file, re-reads it to check size and signature, makes the normal backup, and
+   file, re-reads it to check size and signature (unless the game wrote none), makes the normal backup, and
    renames it over the destination.  All of this happens before the guest can
    say `Saved correctly`.
 3. The later close, or close-all on termination, only releases the handle.  A
@@ -145,6 +145,15 @@ hides two guest behaviors that would otherwise lose data:
   write would be reported as `Saved correctly`, so the host returns 0 instead.
 - After an error the guest closes the file and deletes it *by name*.  The host
   ignores that one delete, because the name now refers to the previous save.
+
+**A save that is there but cannot be opened.**  The guest takes every failed open for
+"no such file" and creates the file without asking.  So the host remembers an
+existing `.pla` that failed a write-intent open, and the create of that name right
+after it fails for the same reason.
+
+**No backup.**  The player's save goes on when the old file cannot be backed up, and
+an error page says so.  Only an online-only file is kept instead, because nobody on
+this computer has seen what is in it.
 
 **Killed or crashed mid-write.**  The destination is untouched and the `.lvtmp`
 file stays.  A start removes leftovers in the data folder, and a save removes
@@ -196,8 +205,9 @@ stores that yet; the backup's name alone does not tell.
 `temp` (temp file cannot be created), `short:N` (partial write at byte N),
 `full:N` (nothing written past byte N), `flush`, `publish` (rename fails) or
 `kill:N` (exit with code 9 at byte N).  `backup` makes the backup's copy fail half
-way and `backup-kill` exits there.  `read` and `read-online` make a load fail,
-the second as for an online-only file.  It is for tests only.
+way and `backup-kill` exits there.  `read` and `read-online` make
+reading a planet fail, the second as for an online-only file.  `load-pause` waits
+1.5 s after a load was checked.  It is for tests only.
 
 **Validator.**  `src/recomp/host/pla_file.c` applies the same errors as
 `tools/save_format.py` and reads the name, clock and scenario fields.
@@ -211,18 +221,22 @@ Callers read the file with `pla_file_read()`, check that buffer and load from it
 so the file cannot change in between.  The game's own **Load** goes through
 `check_planet_load()` in `runtime16.c`.  It reads the whole file and applies the
 same rules before the guest gets the handle, except that bytes after the end are
-allowed there, because the game never reads them.  A refused load fails the DOS open
-and the running planet stays.  It refuses:
+allowed there, because the game never reads them.  A refused load fails the DOS open,
+the running planet stays, and the host restores the file name that **Save Planet**
+reuses (`4B2D:5D84`), because the guest has already replaced it.  The guest reads the
+checked bytes from memory, not the file.  A name from the game's own list is looked up
+where saves go first and only then in the game folder.  It refuses:
 
 | Problem | Why |
 |---|---|
 | Not exactly 40,987 bytes | The loader clears the running planet before it notices |
-| No `CITYMCRP` | Not a planet |
 | Selector (chunk 23) not 1..6 | The next step exits with "Bad timescale in DoGAIASim" |
 | Fraction (chunk 93) 1,000,000 or more, digit (chunk 92) above 9 | `fn_03D96` always leaves both below that |
 | Age (chunk 94) above 10,000 | The loader calls `fn_03D96`, which ends such a planet at once |
 
-It accepts a name that fills all 22 bytes.  The setup dialog (`fn_11D4E`) copies
+It accepts a missing `CITYMCRP`: the loader does not look at it, and the header it
+read is saved again, so such a planet can be saved too.  It accepts a name that fills
+all 22 bytes.  The setup dialog (`fn_11D4E`) copies
 its text without a length check, and the loader clears `3B2D:FF53`, so the game
 can write such a save and load it again.  It also accepts unknown scenario ids,
 because their effect is not established.

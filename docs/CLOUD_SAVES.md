@@ -48,7 +48,9 @@ OneDrive adds the name of a computer, which could also be part of a planet's nam
 So Lovelock mentions such a file only if the original is beside it, and only for
 this computer's name and for names like `DESKTOP-1A2B3C4`, `LAPTOP-1A2B3C4D` or
 `ANNA-PC`.  Copies named in some other languages, or by other programs, are not
-recognized.  They are still safe: they are files of their own.
+recognized.  They are still safe: they are files of their own.  If only the name
+suggests a copy, the message says so: it may be a planet of its own, so load it before
+you decide anything.
 
 If a save replaced the wrong version, the old one is in `work/backups`.
 
@@ -61,6 +63,7 @@ The planet you are playing stays in the game in all of these cases.
 | Another program is using the file | Lovelock waited half a second.  Wait a moment and save or load again, or use another name. |
 | Stored online only | The file could not be downloaded.  Check the connection and the sync program. |
 | The folder is not available | Connect the drive or start the sync program, or save to another folder. |
+| The old version could not be backed up | The file you are replacing is stored online only.  Lovelock keeps it.  Let it download first, or use another name. |
 | The save is incomplete | It has probably not arrived in full.  Wait for the sync to finish. |
 
 ## Temporary files
@@ -89,10 +92,11 @@ next saves to that folder.
 - `src/recomp/host/save_sync.c` recognizes the names above and words the problems.
   It reads names only, so listing a folder downloads nothing.
 - `check_planet_load()` in `runtime16.c` reads all of a file before the game sees
-  it, because the game clears the running planet first.
+  it, because the game clears the running planet first.  The game gets those bytes.
 - Autosaves, backups, lists and locks belong in the data folder: ask
   `save_dir_path()`, and never put them beside the player's saves.
-- `SIMEARTH_SAVE_FAULT=read` and `read-online` make a load fail, for tests.
+- `SIMEARTH_SAVE_FAULT=read` and `read-online` make every read of a planet fail,
+  `load-pause` waits 1.5 s between the check and the load, for tests.
 - The names come from the help pages of
   [Dropbox](https://help.dropbox.com/organize/conflicted-copy),
   [Nextcloud](https://docs.nextcloud.com/server/latest/user_manual/en/desktop/conflicts.html)

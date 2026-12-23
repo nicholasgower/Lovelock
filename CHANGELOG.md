@@ -27,6 +27,9 @@
 - **A failed load keeps your planet (#74):** a save that is cut short, damaged, in
   use, online only or on a missing drive is refused with a reason.  Before, the
   game cleared the running planet first.
+- **Fixes in the game's own file list (#74):** a save that exists but cannot be read
+  is no longer replaced without a question, and your planet is loaded even if the game
+  folder has one of the same name.
 - **Speed shortcuts (`docs/QOL.md`, #28):** Pause pauses and resumes, Ctrl+F6 and
   Ctrl+F7 go slower and faster, and holding F10 runs at Uncapped until you let go.
   A short message shows the result.  All four can be changed on the Keyboard
