@@ -225,6 +225,21 @@ static void test_lost(void)
     CHECK(host_pad_add(200) == -1 && host_pad_add(100) == 0);
 }
 
+/* Presses that begin and end between two ticks, in a menu. */
+static void test_short_press(void)
+{
+    setup();
+    run(20, 1);
+    for (int i = 0; i < 2; i++) {
+        host_pad_button(7, HOST_PAD_DOWN, 1);
+        host_pad_button(7, HOST_PAD_DOWN, 0);
+    }
+    host_pad_button(7, HOST_PAD_A, 1);
+    host_pad_button(7, HOST_PAD_A, 0);
+    run(1000, 1);
+    CHECK(log_is("+Down -Down +Down -Down +A -A "));
+}
+
 int main(void)
 {
     CHECK(host_pad_button_find("start") == HOST_PAD_START);
@@ -236,5 +251,6 @@ int main(void)
     test_game();
     test_menu();
     test_lost();
+    test_short_press();
     return ht_finish("host_gamepad_test");
 }

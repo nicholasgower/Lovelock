@@ -138,6 +138,8 @@ int host_pad_count(void)
     return n;
 }
 
+static void menu_press(HostPadButton b);
+
 void host_pad_button(int id, HostPadButton b, int down)
 {
     Pad *p = pad_find(id);
@@ -149,6 +151,7 @@ void host_pad_button(int id, HostPadButton b, int down)
         p->ignore &= ~BIT(b);
     }
     buttons_update();
+    if (down) menu_press(b);
 }
 
 void host_pad_axis(int id, HostPadAxis axis, int value)
@@ -224,14 +227,30 @@ static int repeat_due(Repeat *r, int code, unsigned long now)
     return 2;
 }
 
+static void menu_move(HostPadButton b, int repeat)
+{
+    g.out.button(g.out.user, b, 1, repeat);
+    g.out.button(g.out.user, b, 0, 0);
+}
+
+/* The directional pad acts at once in a menu: a short press can be over by the
+ * next tick, which then only repeats it. */
+static void menu_press(HostPadButton b)
+{
+    int dx, dy;
+    if (!g.menu || g.wait_left || !(BIT(b) & DIRECTIONS)) return;
+    dpad(&dx, &dy);
+    if (direction(dx, dy) != b) return;
+    g.nav.code = b;
+    g.nav.next = g.last_ms + REPEAT_FIRST_MS;
+    menu_move(b, 0);
+}
+
 static void menu_tick(unsigned long now, double lx, double ly, double rx, double ry)
 {
     HostPadButton b = direction(lx, ly);
     int due = repeat_due(&g.nav, b, now);
-    if (due) {
-        g.out.button(g.out.user, b, 1, due == 2);
-        g.out.button(g.out.user, b, 0, 0);
-    }
+    if (due) menu_move(b, due == 2);
     b = direction(rx, ry);
     if (!repeat_due(&g.scroll, b, now)) return;
     g.out.scroll(g.out.user, (b == HOST_PAD_RIGHT) - (b == HOST_PAD_LEFT),
