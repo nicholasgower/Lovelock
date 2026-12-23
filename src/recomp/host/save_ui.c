@@ -30,6 +30,7 @@ static struct {
     int focus, hover, accepted;
     char path[HOST_PATH_MAX];
     char label[96];
+    char planet[SAVE_PLANET_MAX];   /* in the file; "" if not known yet */
 } g;
 
 /* ---- the question ------------------------------------------------------- */
@@ -38,6 +39,15 @@ typedef struct Layout {
     HwRect panel, title, body, button[BUTTONS];
     HwFont font;
 } Layout;
+
+/* "Slot 1 (Mars)" */
+static const char *target_text(void)
+{
+    static char s[200];
+    if (g.planet[0]) snprintf(s, sizeof s, "%s (%s)", g.label, g.planet);
+    else snprintf(s, sizeof s, "%s", g.label);
+    return s;
+}
 
 static const char *body_text(void)
 {
@@ -79,12 +89,13 @@ static void page_open(void *user)
 static void page_render(void *user, HwCtx *c)
 {
     static const HwColor title = HW_COL_TITLE, text = HW_COL_TEXT;
-    char s[160];
+    char s[240];
     Layout lo;
     (void)user;
     layout(c->view, &lo);
     hw_panel(c, lo.panel);
-    snprintf(s, sizeof s, host_text("save.confirm_title", "Load %s?"), g.label);
+    snprintf(s, sizeof s, host_text("save.confirm_title", "Load %s?"),
+             target_text());
     hw_text(c, lo.title.x, lo.title.y, lo.font, s, lo.title.w / HW_FONT_W,
             hw_color(c, title));
     hw_text_box(c, lo.body, lo.font, body_text(), 2, hw_color(c, text));
@@ -179,7 +190,7 @@ static void report(const SaveOutcome *o, unsigned long now)
         case SAVE_OK:
             snprintf(s, sizeof s, g.op == SAVE_OP_SAVE ?
                      host_text("save.saved", "Saved: %s") :
-                     host_text("save.loaded", "Loaded: %s"), g.label);
+                     host_text("save.loaded", "Loaded: %s"), target_text());
             show(s, HOST_OSD_BRIEF_MS, now);
             return;
         case SAVE_FAIL_CANCELLED:
@@ -225,6 +236,7 @@ static int set_target(const char *path, const char *label)
     if (!path || !*path || strlen(path) >= sizeof g.path) return 0;
     snprintf(g.path, sizeof g.path, "%s", path);
     copy_text(g.label, sizeof g.label, label ? label : "");
+    g.planet[0] = 0;
     return 1;
 }
 
@@ -336,6 +348,7 @@ void save_ui_poll(unsigned long now)
     g.hint = 0;
     g.ticket = 0;
     if (s != SAVE_STATE_DONE) return;
+    memcpy(g.planet, o.planet, sizeof g.planet);
     if (o.result == SAVE_FAIL_UNSAVED && g.op == SAVE_OP_LOAD && g.pages) {
         g.asking = 1;
         host_pages_open(g.pages, SAVE_UI_PAGE);

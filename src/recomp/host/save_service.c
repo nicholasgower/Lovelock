@@ -11,6 +11,7 @@
 #include "save_service.h"
 
 #include "guest_command.h"
+#include "guest_state.h"
 #include "host_path.h"
 #include "host_text.h"
 #include "pla_file.h"
@@ -78,6 +79,7 @@ static struct {
     uint8_t *data;              /* the whole file */
     size_t pos;
     SaveResult result;          /* set by the file functions */
+    char planet[SAVE_PLANET_MAX];
     struct { SaveTicket id; SaveOutcome out; } done[SAVE_HISTORY];
 
     Progress player, any;       /* since the player's save; since any save */
@@ -158,6 +160,8 @@ static void finish(SaveResult result, unsigned file_errors, int planet_lost)
     g.done[i].out.result = result;
     g.done[i].out.file_errors = file_errors;
     g.done[i].out.planet_lost = planet_lost;
+    memcpy(g.done[i].out.planet, g.planet, sizeof g.planet);
+    g.planet[0] = 0;
     g.id = 0;
     if (trace_enabled())
         trace_log("[SERVICE] %s '%s' result=%d errors=%u lost=%d\n",
@@ -309,6 +313,9 @@ static void do_save(CPU *cpu)
     memcpy(name, old_name, sizeof old_name);
     if (!ok || (g.flags & SAVE_KEEP_UNSAVED)) *flag = old_flag;
     if (ok) {
+        PlaMeta meta;
+        if (pla_read_meta(g.data, PLA_FILE_SIZE, &meta))
+            guest_cp437_to_utf8(meta.name, g.planet, sizeof g.planet);
         g.any = progress_now(cpu);
         if (!(g.flags & SAVE_KEEP_UNSAVED)) g.player = g.any;
     }
@@ -326,7 +333,9 @@ static void do_load(CPU *cpu)
         finish(errno == ENOENT ? SAVE_FAIL_NOT_FOUND : SAVE_FAIL_READ, 0, 0);
         return;
     }
-    unsigned errors = pla_load_check(g.data, size, NULL);
+    PlaMeta meta;
+    unsigned errors = pla_load_check(g.data, size, &meta);
+    guest_cp437_to_utf8(meta.name, g.planet, sizeof g.planet);
     if (errors) {
         finish(SAVE_FAIL_BAD_FILE, errors, 0);
         return;

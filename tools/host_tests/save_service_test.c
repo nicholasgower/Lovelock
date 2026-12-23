@@ -7,6 +7,7 @@
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/save_backup.c
  * host-test-sources: src/recomp/host/guest_command.c
+ * host-test-sources: src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/save_paths.c src/recomp/host/host_path.c
  * host-test-sources: src/recomp/host/export_file.c
  * host-test-sources: src/recomp/host/host_osd.c
@@ -492,11 +493,11 @@ static void test_ui(void)
     CHECKF(!strcmp(osd(), "Slot 2: There is no save here."), "%s", osd());
     save_ui_quick_save(2);
     passes();
-    CHECK(!strcmp(osd(), "Saved: Slot 2"));
+    CHECK(!strcmp(osd(), "Saved: Slot 2 (Testworld)"));
     CHECK(file_size("work/quick/slot_2.pla") == PLA_FILE_SIZE);
     save_ui_quick_load(2);                  /* nothing to lose: no question */
     passes();
-    CHECK(!strcmp(osd(), "Loaded: Slot 2") && !host_pages_modal_open(&g_pages));
+    CHECK(!strcmp(osd(), "Loaded: Slot 2 (Testworld)") && !host_pages_modal_open(&g_pages));
 
     /* Not into the original game folder, even if the slots lead there. */
     uint16_t calls = (uint16_t)guest.calls;
@@ -528,7 +529,7 @@ static void test_ui(void)
     host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
     host_pages_key(&g_pages, HOST_UI_KEY_ENTER, 0);
     passes();
-    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: Slot 2"));
+    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: Slot 2 (Testworld)"));
 
     /* A confirmed load waits for an event notice, however long. */
     step();
@@ -542,7 +543,7 @@ static void test_ui(void)
     for (int i = 0; i < 100; i++) pass();
     guest.busy = 0;
     passes();
-    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: Slot 2"));
+    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: Slot 2 (Testworld)"));
 
     /* Mouse, and any path through the shared entry point. */
     step();
@@ -551,7 +552,7 @@ static void test_ui(void)
     CHECK(save_ui_button(1, &r));
     host_pages_mouse(&g_pages, HW_MOUSE_DOWN, r.x + 4, r.y + 4, 0, 0);
     passes();
-    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: other.pla"));
+    CHECK(get16(DG(0x0AC0)) == 40 && !strcmp(osd(), "Loaded: other.pla (Testworld)"));
     CHECK(!save_ui_button(1, &r));
 
     /* A damaged file is reported without asking anything. */

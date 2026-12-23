@@ -77,10 +77,13 @@ typedef enum SaveResult {
     SAVE_FAIL_WRITE             /* save: disk full or similar; old file kept */
 } SaveResult;
 
+#define SAVE_PLANET_MAX 68      /* 22 CP437 characters */
+
 typedef struct SaveOutcome {
     SaveResult result;
     unsigned file_errors;       /* PLA_ERR_* (pla_file.h) */
     int planet_lost;            /* a failed load left no planet running */
+    char planet[SAVE_PLANET_MAX];   /* name in the file, UTF-8; "" if unknown */
 } SaveOutcome;
 
 /* What went wrong, in one or two sentences for the player.  Never NULL; "" for
