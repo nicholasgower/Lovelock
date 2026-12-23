@@ -5738,12 +5738,12 @@ int main(int argc, char **argv)
     else
         platform_ui_init();
     if (host_error_count()) {
-        if (error_page_run()) {
-            sim_substitute_resources_cleanup();
-            crash_report_shutdown();
-            return error_finish(1);
-        }
-        host_error_clear();     /* nobody is watching: run without a window */
+        /* Always stop, even if no page could be shown: a game without its window
+         * would run on unseen.  Runs that want no window do not get here. */
+        (void)error_page_run();
+        sim_substitute_resources_cleanup();
+        crash_report_shutdown();
+        return error_finish(1);
     }
     audio_init();
     enhancements_dispatch_audio_init(&cpu);

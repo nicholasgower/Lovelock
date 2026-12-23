@@ -162,7 +162,9 @@ class Suite:
             c.expect(c.rc == 1 and "[CRASH] report written" in c.text, f"exit {c.rc}")
         elif what == "display":
             c.run(["--game-dir", str(self.game)], None, SIMEARTH_DISPLAY_FAULT="1")
-            c.expect(c.rc == WATCHDOG and BOOT in c.text, "did not go on without a window")
+            c.expect(c.rc == 1 and BOOT not in c.text,
+                     f"exit {c.rc}: ran on without its window")
+            c.expect("[UI] window failed" in c.text, "no reason on the console")
         elif what == "bad_option":
             c.run(["--no-such-option"])     # a typing error belongs on the console
             c.expect(c.rc == 2, f"exit {c.rc}")

@@ -96,6 +96,9 @@ wherever it was before.
 - Exit codes and console text are the same with and without the page.  A restart
   from the page exits with 0.  A wrong command line option is only reported on
   the console.
+- If the game window cannot be opened, Lovelock always exits with code 1, whether
+  or not a page could be shown, so it never runs on unseen.  Runs that ask for no
+  window (`SIMEARTH_HEADLESS`, SDL's `dummy` driver) are not affected.
 - If no window can be opened, the system's message box is used.  Without a
   display (Linux and macOS) the text goes to the console instead.  On Wii U, with
   `SIMEARTH_HEADLESS`, a watchdog or scripted input, and with SDL's `dummy` or `offscreen` driver nothing is
