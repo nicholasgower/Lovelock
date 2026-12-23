@@ -9,7 +9,7 @@
   window, see which files are missing or damaged, pick a folder for saves, and copy
   old saves if you like.  It remembers the choice in its settings file and never
   writes to the SimEarth folder.  The save folder is also a new setting: **Save
-  folder** on the Saves tab of F9, or prefs `data_dir`.  Launchers, `--game-dir` and
+  folder** on the Saves tab of F9, or prefs `save_dir`.  Launchers, `--game-dir` and
   runs without a window work as before.
 - **In-game reference (`docs/OVERLAY.md`, #23):** Ctrl+F2 opens a searchable page
   about Lovelock's shortcuts and settings, saving, display, sound and the main

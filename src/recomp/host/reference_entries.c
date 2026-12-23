@@ -64,6 +64,8 @@ static const HostReferenceEntry g_entries[] = {
       "wrong, Lovelock shows an error page, where Choose game folder corrects "
       "it.  You can also correct the lines game_dir and exe in Lovelock's "
       "settings file, host.ini.\n\n"
+      "Your save folder counts too.  If it cannot be used, safe mode saves in "
+      "another folder until you close the game, and tells you which.\n\n"
       "Press F9, choose Reset all settings and then Save reset.  After that, "
       "Restart game starts Lovelock normally.  Nothing is reset unless you "
       "choose Save reset, and your planets are never touched.",
@@ -78,6 +80,8 @@ static const HostReferenceEntry g_entries[] = {
       "Open folder shows the file or folder.\n"
       "Choose game folder lets you pick the folder with SimEarth, remembers it "
       "and starts again.\n"
+      "Choose another save folder and Try again appear when your save folder "
+      "cannot be used, for example because its drive is not connected.\n"
       "Start in safe mode starts again with default settings.\n"
       "Reset display puts the display settings back to their defaults and "
       "starts again.\n\n"
@@ -86,6 +90,17 @@ static const HostReferenceEntry g_entries[] = {
       "in another folder if needed.",
       "problem failed message missing damaged fix button copy details reset", NULL,
       "docs/CRASH.md, Error page; host_error.c" },
+    { "first_run", HOST_REF_LOVELOCK, "First-run setup",
+      "When Lovelock does not know where SimEarth is, it opens a setup window.  "
+      "Choose the folder with SIMEARTH.EXE or drop it on the window, and "
+      "Lovelock lists files that are missing or damaged.\n\n"
+      "Then pick a folder for your saves.  You can also copy planets you saved "
+      "before into it: choose their folder, or drop it or one .pla file on the "
+      "window.  No file is replaced, and the originals stay where they are.\n\n"
+      "Setup does not open again once a game folder is saved.  Change either "
+      "folder in the settings ({overlay}).",
+      "setup wizard start install folder import copy old saves drop", NULL,
+      "docs/QOL.md, First-run setup; page_setup.c; save_import.c" },
     { "game_files", HOST_REF_LOVELOCK, "Your SimEarth files",
       "Lovelock runs from your own copy of SimEarth.  It only reads those files "
       "and never changes them.  Planets, screenshots and settings are kept "
@@ -111,6 +126,17 @@ static const HostReferenceEntry g_entries[] = {
       "continues from the moment it was saved.",
       "load open pla file continue resume", NULL,
       "docs/QOL.md, Native file dialogs; docs/PLAYTEST.md, load scenario" },
+    { "save_folder", HOST_REF_SAVES, "Save folder",
+      "Save folder in the settings ({overlay}), on the Saves tab, is where "
+      "Lovelock keeps new planets, screenshots and logs.  It works after a "
+      "restart.  Files you already have are not moved, so copy them yourself "
+      "if you want them there.\n\n"
+      "The folder must exist, and it cannot be inside your SimEarth folder.  "
+      "If it is missing at the next start, Lovelock says so instead of saving "
+      "somewhere else.\n\n"
+      "Reset all settings keeps this folder.",
+      "directory location where planets data drive network save_dir", NULL,
+      "docs/QOL.md, First-run setup; host_settings.c, save_dir" },
     { "backups", HOST_REF_SAVES, "Save backups",
       "When a save replaces a planet file, Lovelock first copies the old one to "
       "the backups folder inside its work folder.  To go back, load the copy.  If "

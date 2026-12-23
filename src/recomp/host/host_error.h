@@ -24,7 +24,7 @@ extern "C" {
 typedef enum HostErrorCode {
     HOST_ERR_NONE = 0,
     HOST_ERR_DATA_DIR,          /* data folder cannot be created or entered */
-    HOST_ERR_SAVE_FOLDER,       /* the same, when it is data_dir in host.ini */
+    HOST_ERR_SAVE_FOLDER,       /* the same, when it is save_dir in host.ini */
     HOST_ERR_PREFS,             /* host.ini cannot be read or has a bad line */
     HOST_ERR_ENVIRONMENT,       /* bad SIMEARTH_* variable */
     HOST_ERR_KEYMAP,

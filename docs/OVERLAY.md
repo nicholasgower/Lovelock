@@ -159,7 +159,7 @@ value came from:
 | Audio | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
 | Audio | `mute_minimized` | `--mute-minimized` / `--no-mute-minimized` | CLI > env `SIMEARTH_MUTE_MINIMIZED` > prefs > default (`off`) | **Hot-swappable** | Sets or clears its own [mute source](AUDIO.md#mute-sources) at once, also when the window is already minimized. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
-| Saves | `data_dir` | `--data-dir DIR` | CLI > env `RECOMPLAUNCHER_DATA`, `LOVELOCK_DATA` > prefs > default (current folder) | **Restart required** | The process enters this folder before boot.  It must be writable and outside the game folder; existing files are not moved. |
+| Saves | `save_dir` | `--data-dir DIR` | CLI > env `RECOMPLAUNCHER_DATA`, `LOVELOCK_DATA` > prefs > default (current folder) | **Restart required** | The process enters this folder before boot.  It must be writable and outside the game folder; existing files are not moved. |
 | Audio | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
 | Audio | `gain_speaker` | `--gain-speaker 0..200` | CLI > env `SIMEARTH_GAIN_SPEAKER` > prefs > default (`100`) | **Hot-swappable** | Level of one synth in percent; step ±10.  `audio_set_source_gain()` fades to it over 10 ms ([AUDIO.md](AUDIO.md#7-mixer)). |
 | Audio | `gain_adlib` | `--gain-adlib 0..200` | CLI > env `SIMEARTH_GAIN_ADLIB` > prefs > default (`100`) | **Hot-swappable** | As above. |
@@ -211,7 +211,7 @@ default button:
   stay, and the status line says how many.
 - A default that could not work is refused and the saved value is kept.  This
   matters for `game_dir`: without it the next start would ask for the folder
-  again.  `data_dir` is kept too, because your planets would seem to be gone.  To
+  again.  `save_dir` is kept too, because your planets would seem to be gone.  To
   get that on purpose, clear the row instead.  The save folder cannot be cleared if
   Lovelock is started in the game folder, where planets would then be saved.
 - When there is nothing to reset, no dialog opens.

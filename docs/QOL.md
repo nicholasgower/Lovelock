@@ -87,7 +87,7 @@ overlay use (default) nothing is drawn or logged.
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
 --data-dir DIR          folder for saves, screenshots and logs (overrides
-                        RECOMPLAUNCHER_DATA, LOVELOCK_DATA and prefs data_dir)
+                        RECOMPLAUNCHER_DATA, LOVELOCK_DATA and prefs save_dir)
 --safe-mode             start with neutral settings (see "Safe mode and recovery")
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
@@ -179,7 +179,7 @@ map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
-data_dir = C:\path\to\saves       # folder for saves, screenshots and logs
+save_dir = C:\path\to\saves       # folder for saves, screenshots and logs
 mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
@@ -195,7 +195,7 @@ changed settings to this file (comments/unrelated keys preserved).  Apart from
 that, only the `window_state` line is written automatically (see
 [Remembered window](#remembered-window)); the last game folder is not.
 
-`data_dir` moves saves, screenshots, logs and `work/`.  Unlike `--data-dir` it
+`save_dir` moves saves, screenshots, logs and `work/`.  Unlike `--data-dir` it
 never changes which prefs file is used, because it is read from that file.  It
 must exist, be writable and be outside the game folder.  Otherwise Lovelock stops
 with exit code 2 and an [error page](CRASH.md#error-page-issue-27), where you can
@@ -216,7 +216,7 @@ When nothing says where SimEarth is, Lovelock asks in a window before it starts
    replaces a file and leaves the originals alone.  Files that cannot be copied are
    named and do not stop setup.
 
-**Start SimEarth** saves `game_dir` and `data_dir` in the prefs file and starts the
+**Start SimEarth** saves `game_dir` and `save_dir` in the prefs file and starts the
 game; later starts skip setup.  An `exe` line there is removed, because it could
 start a different copy.  Before that button nothing is saved or copied, and Quit,
 Escape or closing the window ends Lovelock with exit code 0.  Nothing is ever
@@ -266,7 +266,7 @@ What safe mode does:
   found in the file is printed.
 - `game_dir`, `exe` and `SIMEARTH_DIR` still count, because the game cannot start
   without its files.  If one of them is wrong, pass `--game-dir` or `--exe`.
-- `data_dir` counts too, so your planets are where you expect them.  If that folder
+- `save_dir` counts too, so your planets are where you expect them.  If that folder
   cannot be used, safe mode starts anyway.  A page over the game and the console
   name the folder it uses until you close the game: the one Lovelock was started
   in, or `data` beside the prefs file if that one is the game folder or cannot be

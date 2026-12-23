@@ -229,8 +229,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     /* main() reads this one early, because --data-dir and the variable also
      * decide where host.ini is; a folder named in that file cannot. */
-    [HOST_UI_SET_DATA_DIR] = {
-        .key = "data_dir", .label = "Save folder",
+    [HOST_UI_SET_SAVE_DIR] = {
+        .key = "save_dir", .label = "Save folder",
         .help = "Folder for new saves, screenshots and logs.  Existing files are "
                 "not moved.",
         .tab = HOST_TAB_SAVES, .type = HOST_TYPE_PATH, .restart_required = 1,
@@ -243,11 +243,11 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
         "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
         "                          process cwd is switched there before boot.\n"
-        "                          Prefs data_dir does the same, except that it\n"
+        "                          Prefs save_dir does the same, except that it\n"
         "                          never changes which prefs file is used\n",
         .prefs_line =
-        "# data_dir = C:\\path\\to\\saves  # folder for saves, screenshots and logs\n",
-        .validate = host_validate_data_dir,
+        "# save_dir = C:\\path\\to\\saves  # folder for saves, screenshots and logs\n",
+        .validate = host_validate_save_dir,
     },
     [HOST_UI_SET_SOUND] = {
         .key = "sound", .key_alias = "sound_mode", .label = "Sound",

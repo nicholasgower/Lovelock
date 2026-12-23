@@ -78,7 +78,7 @@ wherever it was before.
 | Bad line in the host prefs file, unusable keymap | Open folder, Start in safe mode |
 | Bad `SIMEARTH_*` variable | Start in safe mode |
 | Data folder from `--data-dir` or a variable cannot be used | Open folder |
-| Saved save folder (`data_dir`) cannot be used | Open folder, Choose another save folder, Try again, Start in safe mode |
+| Saved save folder (`save_dir`) cannot be used | Open folder, Choose another save folder, Try again, Start in safe mode |
 | In safe mode: planets are saved in another folder for now | Open folder |
 | No game window | Open folder, Start in safe mode, Reset display |
 | Failed save, snapshot, backup or file window; a file chosen in the game folder | Open folder |
@@ -91,7 +91,7 @@ wherever it was before.
   removed, because it would be used instead of the chosen folder.
   If your save folder is inside the chosen game folder, it asks for another one
   right away, and changes nothing unless you choose both.
-- **Choose another save folder** saves the folder as `data_dir` and starts again.
+- **Choose another save folder** saves the folder as `save_dir` and starts again.
   Planets in the old folder stay there.  **Try again** starts again once the old
   folder is back, for example after connecting its drive.  A missing save folder is
   never made again, because planets could then go to the wrong drive unnoticed.

@@ -5319,8 +5319,8 @@ int host_validate_game_dir(const char *text, char *err, size_t errsz)
         snprintf(err, errsz, "no SIMEARTH.EXE in that directory");
         return -1;
     }
-    host_next_dir(HOST_UI_SET_DATA_DIR, "", saves);
-    if (g_host_ui.s[HOST_UI_SET_DATA_DIR].source != HOST_UI_SRC_DEFAULT && saves[0] &&
+    host_next_dir(HOST_UI_SET_SAVE_DIR, "", saves);
+    if (g_host_ui.s[HOST_UI_SET_SAVE_DIR].source != HOST_UI_SRC_DEFAULT && saves[0] &&
         host_dir_in_game(saves, resolved) > 0) {
         snprintf(err, errsz, "your save folder is in there; change Save folder first");
         return -1;
@@ -5328,7 +5328,7 @@ int host_validate_game_dir(const char *text, char *err, size_t errsz)
     return 0;
 }
 
-int host_validate_data_dir(const char *text, char *err, size_t errsz)
+int host_validate_save_dir(const char *text, char *err, size_t errsz)
 {
     char resolved[1200], game[1200];
     if (!text) {        /* a reset; the planets would seem to be gone */
@@ -5872,7 +5872,7 @@ static unsigned error_page_actions(const char **note)
         char path[HOST_PATH_MAX];
         host_error_to_utf8(g_error_prefs, path, sizeof path);
         snprintf(set_in, sizeof set_in, "%s %s", host_text("error.note_save_folder",
-                 "The folder is set by data_dir in"), path);
+                 "The folder is set by save_dir in"), path);
         *note = set_in;
         /* With its drive gone, there is nothing near it to open. */
         if (host_error_folder(e->path, path, sizeof path) != 0 || !strcmp(path, "."))
@@ -5965,6 +5965,13 @@ static int check_prefs_outside(const char *dir, char *msg, size_t msgsz)
     if (!g_error_prefs[0]) return 0;
     prefs_folder(prefs_dir);
     int in = host_dir_where(prefs_dir, dir);
+    char folder[HOST_PATH_MAX];
+    if (!in && host_path_from_native(prefs_dir, folder, sizeof folder)) {
+        /* A file where that folder should be: nothing can be saved there. */
+        size_t n = strlen(folder);
+        if (n > 1 && (folder[n - 1] == '/' || folder[n - 1] == '\\')) folder[n - 1] = '\0';
+        if (host_path_kind(folder) == HOST_PATH_FILE) in = -2;
+    }
     if (!in) return 0;
     snprintf(msg, msgsz, "%s", in > 0
         ? host_text("error.prefs_in_game_dir",
@@ -6072,7 +6079,7 @@ static int choose_save_dir(void *window, const char *title, const char *game_dir
                  "Lovelock cannot write to that folder"));
         return -1;
     }
-    if (host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_DATA_DIR)->key,
+    if (host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_SAVE_DIR)->key,
                                dir, err, sizeof err) == 0) return 1;
     host_error_to_utf8(err, msg, msgsz);
     return -1;
@@ -6092,10 +6099,10 @@ static int check_save_dir_outside(void *window, const char *dir, char *msg,
                                   size_t msgsz)
 {
     const HostSettings *hs = &g_host_settings;
-    const HostSettingValue *v = &hs->value[HOST_UI_SET_DATA_DIR];
+    const HostSettingValue *v = &hs->value[HOST_UI_SET_SAVE_DIR];
     char saves[1200];
     int fixed = v->source > HOST_UI_SRC_PREFS;
-    if (!fixed) v = &hs->prefs[HOST_UI_SET_DATA_DIR];
+    if (!fixed) v = &hs->prefs[HOST_UI_SET_SAVE_DIR];
     if (!v->source || !*v->text || host_ui_resolve_rel(v->text, saves, sizeof saves) ||
         host_dir_in_game(saves, dir) <= 0) return 1;
     if (fixed) {
@@ -6374,7 +6381,7 @@ static void setup_suggest_data(void *user, const char *game, char *out, size_t o
 {
     char dir[1024], folder[1024], why[300];
     (void)user;
-    const HostSettingValue *saved = &g_host_settings.value[HOST_UI_SET_DATA_DIR];
+    const HostSettingValue *saved = &g_host_settings.value[HOST_UI_SET_SAVE_DIR];
     if (saved->source == HOST_UI_SRC_PREFS) {
         host_error_to_utf8(saved->text, out, outsz);
         return;
@@ -6419,7 +6426,7 @@ static int setup_save_prefs(const Setup *s, char *err, size_t errsz)
     (void)host_mkdir_p(dir);            /* safe mode makes no settings file */
     /* The game folder comes last: with it, setup counts as done. */
     if ((!s->data_fixed &&
-         host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_DATA_DIR)->key,
+         host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_SAVE_DIR)->key,
                                 s->data, err, errsz) != 0) ||
         /* An old EXE would be used instead of the one that was checked. */
         (hs->saved[HOST_UI_SET_EXE] &&
@@ -6550,7 +6557,7 @@ static int setup_run(const char *exe, const char *data_dir)
         return 0;
     }
     setup_use(HOST_UI_SET_GAME_DIR, s.game);
-    if (!s.data_fixed) setup_use(HOST_UI_SET_DATA_DIR, s.data);
+    if (!s.data_fixed) setup_use(HOST_UI_SET_SAVE_DIR, s.data);
     if (g_host_settings.value[HOST_UI_SET_EXE].source == HOST_UI_SRC_PREFS) {
         memset(&g_host_settings.prefs[HOST_UI_SET_EXE], 0, sizeof(HostSettingValue));
         g_host_settings.saved[HOST_UI_SET_EXE] = 0;
@@ -6817,11 +6824,11 @@ int main(int argc, char **argv)
     /* A save folder from the prefs file moves saves, logs and work/, but does not
      * change which prefs file is used. */
     static char save_notice[2 * HOST_PATH_MAX + 300];
-    if (!data_dir_set && val[HOST_UI_SET_DATA_DIR].source == HOST_UI_SRC_PREFS) {
+    if (!data_dir_set && val[HOST_UI_SET_SAVE_DIR].source == HOST_UI_SRC_PREFS) {
         data_source = HOST_UI_SRC_PREFS;
-        if (host_make_abs(val[HOST_UI_SET_DATA_DIR].text, g_save_dir,
+        if (host_make_abs(val[HOST_UI_SET_SAVE_DIR].text, g_save_dir,
                           sizeof g_save_dir) != 0)
-            snprintf(g_save_dir, sizeof g_save_dir, "%s", val[HOST_UI_SET_DATA_DIR].text);
+            snprintf(g_save_dir, sizeof g_save_dir, "%s", val[HOST_UI_SET_SAVE_DIR].text);
         snprintf(g_save_game, sizeof g_save_game, "%s", game_dir_abs);
         snprintf(data_dir, sizeof data_dir, "%s", g_save_dir);
         const char *why = save_dir_problem(g_save_dir, game_dir_abs);
@@ -6845,7 +6852,7 @@ int main(int argc, char **argv)
         if (data_dir_prepare(data_dir) != 0) return startup_error(2);
         data_dir_set = 1;
     }
-    hs->value[HOST_UI_SET_DATA_DIR] = (HostSettingValue){ 0, data_dir, data_source };
+    hs->value[HOST_UI_SET_SAVE_DIR] = (HostSettingValue){ 0, data_dir, data_source };
 
     int sound = val[HOST_UI_SET_SOUND].i;
     sim_set_config_sound_policy(sound < HOST_SOUND_FORCE ? sound : HOST_SOUND_FORCE,

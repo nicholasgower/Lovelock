@@ -167,15 +167,15 @@ def build_cases() -> list[Case]:
                               prefs=body, env=blank))
             cases.append(Case(f"precedence/{name}/all", MISSING + cli, prefs=body,
                               env=env))
-    # data_dir is also a prefs key; --data-dir and the variable win over it.
-    data = "data_dir = prefs_data\n"
+    # save_dir is also a prefs key; --data-dir and the variable win over it.
+    data = "save_dir = prefs_data\n"
     cases += [
-        Case("precedence/data_dir/prefs", MISSING, prefs=data),
-        Case("precedence/data_dir/env-prefs", MISSING, prefs=data,
+        Case("precedence/save_dir/prefs", MISSING, prefs=data),
+        Case("precedence/save_dir/env-prefs", MISSING, prefs=data,
              env={"RECOMPLAUNCHER_DATA": "env_data"}),
-        Case("precedence/data_dir/env2-prefs", MISSING, prefs=data,
+        Case("precedence/save_dir/env2-prefs", MISSING, prefs=data,
              env={"LOVELOCK_DATA": "env_data"}),
-        Case("precedence/data_dir/all", MISSING + ["--data-dir", "cli_data"],
+        Case("precedence/save_dir/all", MISSING + ["--data-dir", "cli_data"],
              prefs=data, env={"RECOMPLAUNCHER_DATA": "env_data"}),
     ]
     dirs = {"SIMEARTH_DIR": "env_dir"}

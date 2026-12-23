@@ -147,7 +147,7 @@ def first(c: Case, what: str) -> None:
               f"folder:{c.game}")
         c.says("[SETUP] page_open", "[SETUP] check usable=1", "[SETUP] page_close done=1")
         c.played(c.cwd)
-        c.expect(c.saved() == {"game_dir": str(c.game), "data_dir": str(c.cwd)},
+        c.expect(c.saved() == {"game_dir": str(c.game), "save_dir": str(c.cwd)},
                  f"saved {c.saved()}")
         for n in ("empty", "chosen", "saves"):
             c.expect((c.cwd / "work" / f"ui_{n}.ppm").is_file(), f"no picture {n}")
@@ -258,7 +258,7 @@ def data(c: Case, what: str) -> None:
     if what == "chosen":
         c.run(begin + pick + start, f"folder:{mine}")
         c.played(mine)
-        c.expect(c.saved().get("data_dir") == str(mine), f"saved {c.saved()}")
+        c.expect(c.saved().get("save_dir") == str(mine), f"saved {c.saved()}")
         c.expect(not list(c.cwd.iterdir()), "files in the start folder")
         c.expect(c.prefs.is_file() and not (mine / "host.ini").exists(),
                  "another settings file is used")
@@ -285,14 +285,14 @@ def data(c: Case, what: str) -> None:
             return
         c.run(begin + pick + start, f"folder:{unc}")
         c.played(mine)
-        c.expect(c.saved().get("data_dir") == str(unc), f"saved {c.saved()}")
+        c.expect(c.saved().get("save_dir") == str(unc), f"saved {c.saved()}")
         c.later(mine)
     elif what in ("cli", "env"):
         args = ["--data-dir", str(mine)] if what == "cli" else None
         env = {"RECOMPLAUNCHER_DATA": str(mine)} if what == "env" else {}
         c.run(begin + ENTER, None, args, **env)
         c.played(mine)
-        c.expect("data_dir" not in c.saved(), "a fixed folder was saved")
+        c.expect("save_dir" not in c.saved(), "a fixed folder was saved")
     elif what in ("import", "import_cancel"):
         old = c.dir / "old saves"
         (old / "sub").mkdir(parents=True)
@@ -364,7 +364,7 @@ def data(c: Case, what: str) -> None:
         c.says("page_open code=game-exe-missing")
         c.run("key:BACKTAB;key:ENTER", f"folder:{moved}")
         c.expect(BOOT in c.text and c.saved() == {"game_dir": str(moved),
-                                                  "data_dir": str(mine)},
+                                                  "save_dir": str(mine)},
                  f"not repaired: {c.saved()}")
     elif what == "fixed_in_game":
         inside = c.skip = c.game / "saves"
@@ -387,7 +387,7 @@ def letters(c: Case, what: str) -> None:
               f"folder:{c.game};folder:{mine};folder:{old}")
         c.says(f"usable=1 missing=0 damaged=0 folder={c.game}", "[SETUP] saves=1")
         c.played(mine)
-        c.expect(c.saved() == {"game_dir": str(c.game), "data_dir": str(mine)},
+        c.expect(c.saved() == {"game_dir": str(c.game), "save_dir": str(mine)},
                  f"saved {c.saved()}")
         c.expect([p.name for p in mine.glob("*.pla")] == [f"{earth}.pla"], "not copied")
         c.later(mine)
@@ -396,7 +396,7 @@ def letters(c: Case, what: str) -> None:
         c.says(f"the save folder '{mine}' cannot be used", "page_open code=save-folder")
         new = c.dir / f"new {jose}"
         c.run("key:BACKTAB;" * 3 + ENTER, f"folder:{new}")
-        c.expect(c.saved().get("data_dir") == str(new) and BOOT in c.text,
+        c.expect(c.saved().get("save_dir") == str(new) and BOOT in c.text,
                  f"saved {c.saved()}")
     elif what == "outside":         # the settings file cannot hold this name
         c.game = c.game.rename(c.dir / earth)
@@ -420,7 +420,7 @@ def lost(c: Case, what: str) -> None:
     elif what in ("retry", "safe_good"):
         bad.mkdir(parents=True)
     c.prefs.parent.mkdir()
-    body = f"game_dir = {c.game}\ndata_dir = {bad}\n"
+    body = f"game_dir = {c.game}\nsave_dir = {bad}\n"
     c.prefs.write_text(body, encoding="utf-8")
     kept = True
     if what == "headless":
@@ -429,7 +429,7 @@ def lost(c: Case, what: str) -> None:
         c.expect("page_open" not in c.text, "a page was shown")
     elif what in ("page", "in_game", "read_only"):
         c.run("key:ESC")
-        c.says("page_open code=save-folder", f"set by data_dir in {c.prefs}",
+        c.says("page_open code=save-folder", f"set by save_dir in {c.prefs}",
                "in the game folder" if what == "in_game" else "it does not exist")
     elif what == "retry_fails":
         c.run(retry + "key:ESC")
@@ -449,7 +449,7 @@ def lost(c: Case, what: str) -> None:
         c.expect(c.rc == 0 and c.text.count(BOOT) == 1, f"exit {c.rc}")
         c.expect((used / "logs" / "lovelock.log").is_file(), f"no log in {used}")
         if what == "choose":
-            c.expect(c.saved() == {"game_dir": str(c.game), "data_dir": str(new)},
+            c.expect(c.saved() == {"game_dir": str(c.game), "save_dir": str(new)},
                      f"saved {c.saved()}")
             kept = False
             c.later(new)
@@ -491,7 +491,7 @@ def pair(c: Case, what: str) -> None:
     prefs_dir = c.dir / "mine" if what == "f9_save_dir" else mine
     prefs_dir.mkdir(exist_ok=True)
     fixed = what == "page_fixed"
-    body = f"game_dir = {first}\n" + ("" if fixed else f"data_dir = {prefs_dir}\n")
+    body = f"game_dir = {first}\n" + ("" if fixed else f"save_dir = {prefs_dir}\n")
     c.prefs.write_text(body, encoding="utf-8")
     choose = "key:BACKTAB;key:ENTER;"
     if what == "f9_game_dir":
@@ -502,13 +502,13 @@ def pair(c: Case, what: str) -> None:
             *GAME_ROW, f"str:{game2}", "key:ENTER", "key:HOME",
             *["key:BACKTAB"] * 2, "key:HOME", "key:DOWN", *EMPTIED, f"str:{mine}",
             "key:ENTER"), SIMEARTH_WATCHDOG="5")
-        c.says("[UI] set game_dir=", "[UI] error id=data_dir",
+        c.says("[UI] set game_dir=", "[UI] error id=save_dir",
                "use a folder outside the game folder")
         body = body.replace(str(first), str(game2))
     elif what == "page":
         c.run(choose, f"folder:{game2};folder:{new}")
         c.expect(c.rc == 0 and c.text.count(BOOT) == 1, f"exit {c.rc}")
-        body = f"game_dir = {game2}\ndata_dir = {new}\n"
+        body = f"game_dir = {game2}\nsave_dir = {new}\n"
     elif what == "page_cancel":
         c.run(choose + "key:ESC", f"folder:{game2};cancel")
         c.says("Not changed: your save folder is in that game folder")
@@ -535,7 +535,7 @@ def f9(c: Case, what: str) -> None:
     mine = c.dir / "mine"
     mine.mkdir()
     c.prefs.parent.mkdir()
-    body = f"game_dir = {c.game}\ndata_dir = {mine}\n"
+    body = f"game_dir = {c.game}\nsave_dir = {mine}\n"
     c.prefs.write_text(body + "volume = 40\n", encoding="utf-8")
     if what in ("reset_all", "reset_tab"):
         ups = ["key:UP"] * (2 if what == "reset_all" else 3)
@@ -543,20 +543,20 @@ def f9(c: Case, what: str) -> None:
         c.run(SIMEARTH_UI_SCRIPT=ui(*first, "key:END", *ups, "key:ENTER", "key:RIGHT",
                                     "key:ENTER"))
         c.played(mine)
-        c.says("[UI] error id=data_dir reset: it has your planets")
+        c.says("[UI] error id=save_dir reset: it has your planets")
         c.expect(c.prefs.read_text(encoding="utf-8") ==
                  body + ("volume = 40\n" if what == "reset_tab" else ""),
                  f"saved {c.saved()}")
         c.later(mine)
     elif what == "clear":
         c.run(SIMEARTH_UI_SCRIPT=ui(*SAVE_ROW, "key:ENTER"))
-        c.says("[UI] cleared data_dir")
-        c.expect("data_dir" not in c.saved(), f"saved {c.saved()}")
+        c.says("[UI] cleared save_dir")
+        c.expect("save_dir" not in c.saved(), f"saved {c.saved()}")
     elif what == "clear_in_game":
         c.cwd = c.game
         c.run(SIMEARTH_UI_SCRIPT=ui(*SAVE_ROW, "key:ENTER"))
-        c.says("[UI] error id=data_dir", "Lovelock starts in the game folder")
-        c.expect(c.saved().get("data_dir") == str(mine), f"saved {c.saved()}")
+        c.says("[UI] error id=save_dir", "Lovelock starts in the game folder")
+        c.expect(c.saved().get("save_dir") == str(mine), f"saved {c.saved()}")
 
 
 def skipped(c: Case, what: str) -> None:
