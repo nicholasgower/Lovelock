@@ -434,6 +434,8 @@ static void page_render(void *user, HwCtx *c)
                   (off ? HW_DISABLED : 0));
     }
     hw_text(c, lo.hint.x, lo.hint.y, lo.font,
+            c->view.w < 380 ?
+            host_text("events.hint.short", "Left/Right filter  Del dismiss  Tab") :
             host_text("events.hint", "Left/Right filter  Del dismiss  Tab next  Esc"),
             lo.hint.w / HW_FONT_W, hw_color(c, HW_COL_TEXT_MUTED));
 }

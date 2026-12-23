@@ -37,7 +37,7 @@ typedef struct LaState {
 
 static LaState la;
 /* Text of the game or the player that a list may cut short, because the page also
- * shows it in full.  NULL-terminated beginnings, set by the test. */
+ * shows it in full.  NULL-terminated parts of it, set by the test. */
 static const char *const *la_data;
 
 static int la_covers(HwRect a, HwRect b)
@@ -114,9 +114,9 @@ static void la_verify(const char *what, const char *look, int w, int h, double l
         HwRect v = hw_rect_intersect(t->r, t->clip);
         int gone = v.w <= 0 || v.h <= 0, scrolls = la_scrolls(t);
         /* A path or another long value of the player's may end in "...". */
-        int data = strpbrk(t->text, "/\\") && !strstr(t->text, " / ");
+        int data = strchr(t->text, '\\') || t->text[0] == '/' || strstr(t->text, " /");
         for (int k = 0; la_data && la_data[k]; k++)
-            data |= !strncmp(t->text, la_data[k], strlen(la_data[k]));
+            data |= strstr(t->text, la_data[k]) != NULL;
         if (scrolls && gone) continue;
         /* A tab strip that is too long keeps the active tab in the middle. */
         if (la.sideways && la_covers(la.strip, t->clip) && la_covers(t->clip, la.strip))

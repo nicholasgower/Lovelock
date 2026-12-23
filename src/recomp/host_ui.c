@@ -1060,7 +1060,7 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
 
     int max_rows = ui_max_rows(ui);
     int room = max_h - top - tab_h - tab_gap - FOOT - PAD;
-    int help_h = compact ? 7 * 9 + 6 : 4 * 16 + 8;
+    int help_h = compact ? 7 * 9 + 4 : 4 * 16 + 8;
     if (room - help_h < (max_rows < min_rows ? max_rows : min_rows) * ROW_H_MIN)
         help_h = 0;
     int rows_h = max_rows * ROW_H;
@@ -1726,6 +1726,8 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
 
     char hint[160], keys[80];
     snprintf(hint, sizeof hint,
+             ui_compact(c->view) ?
+             host_text("settings.hint.short", "Tab tabs  Left/Right change  %s") :
              host_text("settings.hint", "Tab next tab  Up/Down select  "
                                         "Left/Right change  %s close"),
              ui_close_keys(ui, "/", keys, sizeof keys));

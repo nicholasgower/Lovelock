@@ -617,6 +617,13 @@ static void draw_legend(const MapView *m, HwCtx *c, const Layout *lo,
     hw_list_draw_scrollbar(c, l);
 }
 
+/* A small view has room for all values of a cell only in place of the lists, so
+ * it shows them there while the map has the keyboard. */
+static int reads_cell(const MapView *m, const Layout *lo)
+{
+    return !lo->roomy && m->area == MAPVIEW_MAP && !empty_reason(m);
+}
+
 static void page_render(void *user, HwCtx *c)
 {
     MapView *m = (MapView *)user;
@@ -631,6 +638,7 @@ static void page_render(void *user, HwCtx *c)
     hw_text_lines(c, lo.title, lo.font, text, 2, hw_color(c, HW_COL_TITLE));
 
     const char *why = empty_reason(m);
+    int reading = reads_cell(m, &lo);
     if (why) {
         hw_fill(c, lo.map, hw_color(c, HW_COL_FIELD));
         hw_text_box(c, hw_rect_inset(lo.map, 8, lo.map.h / 4), HW_FONT_8, why, 2,
@@ -643,14 +651,19 @@ static void page_render(void *user, HwCtx *c)
             snprintf(text, sizeof text, "%s", lo.roomy ? host_text("mapview.point",
                      "Point at the map or click a cell to read it.") :
                      host_text("mapview.point.short", "Point at a cell to read it."));
-        hw_text_lines(c, lo.readout, HW_FONT_8, text, 1, hw_color(c, HW_COL_TEXT));
+        HwRect r = lo.readout;
+        if (reading) {
+            r = lo.layers;
+            r.h = lo.legend.y + lo.legend.h - r.y;
+        }
+        hw_text_lines(c, r, HW_FONT_8, text, 1, hw_color(c, HW_COL_TEXT));
     }
     if (m->area == MAPVIEW_MAP)
         hw_focus_ring(c, lo.map, hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
     int rows = lists_layout(m, &lo, &layers, &legend, row);
-    if (m->sampled) draw_layers(m, c, &lo, &layers);
+    if (m->sampled && !reading) draw_layers(m, c, &lo, &layers);
     else if (m->area == MAPVIEW_LAYERS) hw_focus_ring(c, lo.layers, 0);
-    if (m->loaded) draw_legend(m, c, &lo, &legend, row);
+    if (m->loaded && !reading) draw_legend(m, c, &lo, &legend, row);
     else if (m->area == MAPVIEW_LEGEND) hw_focus_ring(c, lo.legend, 0);
 
     for (int i = MAPVIEW_ZOOM_IN; i <= MAPVIEW_CLOSE; i++) {
@@ -664,7 +677,9 @@ static void page_render(void *user, HwCtx *c)
     const char *line = m->waiting && m->sampled
         ? host_text("mapview.stale", "Waiting for the game; the map is not current.")
         : !lo.roomy
-        ? host_text("mapview.hint_small", "Tab next  +/- zoom  Esc close")
+        ? reading ?
+          host_text("mapview.hint_small_map", "Arrows choose a cell  Tab lists") :
+          host_text("mapview.hint_small", "Tab next  +/- zoom  Esc close")
         : m->area == MAPVIEW_MAP
         ? host_text("mapview.hint_map",
                     "Arrows choose a cell  PgUp/PgDn zoom  Home fit  Tab next")
@@ -1010,10 +1025,12 @@ static int page_mouse(void *user, const HwMouse *e, HwView v)
         drag_event(m, v, &lo, e);
         return HOST_UI_EVENT_HANDLED;
     }
-    if (hw_list_mouse(&m->layers, e) || hw_list_mouse(&m->legend, e))
+    int reading = reads_cell(m, &lo);
+    if (!reading && (hw_list_mouse(&m->layers, e) || hw_list_mouse(&m->legend, e)))
         return HOST_UI_EVENT_HANDLED;
-    m->hover_layer = m->sampled ? hw_list_hit(&m->layers, e->x, e->y) : -1;
-    m->hover_legend = hw_list_hit(&m->legend, e->x, e->y);
+    int list_x = lo.layers.x;
+    m->hover_layer = m->sampled && !reading ? hw_list_hit(&m->layers, e->x, e->y) : -1;
+    m->hover_legend = reading ? -1 : hw_list_hit(&m->legend, e->x, e->y);
     m->hover_button = -1;
     for (int i = MAPVIEW_ZOOM_IN; i <= MAPVIEW_CLOSE; i++)
         if (hw_rect_contains(&lo.button[i], e->x, e->y)) m->hover_button = i;
@@ -1024,7 +1041,9 @@ static int page_mouse(void *user, const HwMouse *e, HwView v)
         m->area = m->hover_button;
         return activate(m, v);
     }
-    if (m->hover_layer >= 0) {
+    if (reading && e->x >= list_x) {
+        m->area = MAPVIEW_LAYERS;               /* the lists are back */
+    } else if (m->hover_layer >= 0) {
         m->area = MAPVIEW_LAYERS;
         choose_layer(m, m->hover_layer);
     } else if (on_map) {
