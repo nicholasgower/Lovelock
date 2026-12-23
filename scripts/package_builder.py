@@ -227,8 +227,14 @@ def extract_linux_tar(src: Path, dest: Path) -> None:
                     shutil.copyfile(fallback, out)
 
 
-def ensure_tools(only: tuple[str, ...] = ()) -> dict[str, Path]:
-    """Download and unpack the pinned tools; `only` limits it by name prefix."""
+HOST_ZIG = "zig_win" if os.name == "nt" else "zig_linux"
+
+
+def ensure_tools(only: tuple[str, ...] = (), platform: str = "all") -> dict[str, Path]:
+    """Download and unpack the pinned tools; `only` limits it by name.
+
+    Building only the Linux archives does not need the Windows tools, except the
+    Zig that runs here."""
     unpacked = {
         "zig_win": ("zig-windows.zip", "zig-windows", "zig-*/zig.exe"),
         "zig_linux": ("zig-linux.tar.xz", "zig-linux", "zig-*/zig"),
@@ -238,7 +244,8 @@ def ensure_tools(only: tuple[str, ...] = ()) -> dict[str, Path]:
     EXTRACT.mkdir(parents=True, exist_ok=True)
     tools = {}
     for key, (archive, folder, inside) in unpacked.items():
-        if only and not key.startswith(only):
+        if (only and key not in only) or (
+                platform == "linux" and key.endswith("_win") and key != HOST_ZIG):
             continue
         src, dest = fetch(archive), EXTRACT / folder
         if not dest.is_dir():
@@ -255,7 +262,7 @@ def ensure_tools(only: tuple[str, ...] = ()) -> dict[str, Path]:
 
 def host_zig(tools: dict[str, Path]) -> Path:
     """The Zig that runs on this machine; it builds for every target."""
-    return tools["zig_win" if os.name == "nt" else "zig_linux"]
+    return tools[HOST_ZIG]
 
 
 def sdl_bundle() -> Path:
@@ -423,12 +430,17 @@ def write_licenses(payload: Path, tools: dict[str, Path]) -> None:
     pc = pcrecomp_dir()
     if (pc / "LICENSE").is_file():
         shutil.copy2(pc / "LICENSE", lic / "pcrecomp-LICENSE.txt")
-    for label, p in (("zig", tools["zig_win"]), ("zig-linux", tools["zig_linux"])):
-        zdir = p.parent
+    for label, key in (("zig", "zig_win"), ("zig-linux", "zig_linux")):
+        if key not in tools:
+            continue
+        zdir = tools[key].parent
         for f in sorted(zdir.glob("LICENSE*")):
             if f.is_file():
                 shutil.copy2(f, lic / f"{label}-{f.name}")
-    for label, p in (("python", tools["py_win"]), ("python-linux", tools["py_linux"])):
+    for label, key in (("python", "py_win"), ("python-linux", "py_linux")):
+        if key not in tools:
+            continue
+        p = tools[key]
         lic_files = sorted(p.glob("LICENSE*"))
         if not lic_files:
             lic_files = sorted(p.glob("lib/python*/LICENSE*"))
@@ -708,7 +720,7 @@ def main() -> int:
     ap.add_argument("--prepare-tools-only", action="store_true")
     args = ap.parse_args()
 
-    tools = ensure_tools()
+    tools = ensure_tools(platform=args.platform)
     if args.prepare_tools_only:
         print("release tools ready")
         for k, v in tools.items():

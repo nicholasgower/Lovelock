@@ -213,6 +213,8 @@ jobs:
   # there are no game files here.  The archives are kept as a workflow artifact
   # after a check that they hold none either.
   linux-package:
+    # Skip the branch push that a pull request repeats.
+    if: github.event_name != 'push' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/release/')
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

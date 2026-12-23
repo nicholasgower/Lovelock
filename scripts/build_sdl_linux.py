@@ -155,7 +155,7 @@ def build(force: bool = False) -> Path:
     if not force and marker.is_file() and marker.read_text().strip() == bundle_id():
         print(f"SDL2 for Linux is up to date: {out}")
         return out
-    zig = pb.host_zig(pb.ensure_tools(("zig",)))
+    zig = pb.host_zig(pb.ensure_tools((pb.HOST_ZIG,)))
     work = pb.TOOLS / "sdl-build-linux"
     for d in (work, out):
         if d.exists():
