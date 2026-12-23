@@ -159,6 +159,25 @@ For a new test that boots the game, add `**test_clock.env()` to its environment
 before the settings of the single run.  `test_clock.REAL_TIME` puts one run back
 on the wall clock.
 
+## Linux without a desktop
+
+The headless suites, playtests included, pass on Ubuntu 24.04 with its SDL2 2.30.
+In WSL, take the desktop away first.  WSLg shows Linux windows on the Windows desktop,
+and programs look for its `wayland-0` socket even when `WAYLAND_DISPLAY` is not set:
+
+```bash
+unset DISPLAY WAYLAND_DISPLAY PULSE_SERVER
+export XDG_RUNTIME_DIR=$(mktemp -d) XDG_CONFIG_HOME=$(mktemp -d)
+python3 tools/playtest.py --exe "$PWD/build/linux/Lovelock" --game-dir "$GAME" --jobs 4
+```
+
+An `XDG_CONFIG_HOME` of its own keeps the settings of another version out of the test.
+
+`SIMEARTH_UI_DPI` and `SIMEARTH_UI_MONITORS` simulate scaling as on Windows, where
+window sizes are pixels.  SDL's dummy driver cannot draw more pixels than the window
+has units, so points (macOS, Wayland) are covered only by `host_dpi_test.c` and
+`window_size_test.c`.
+
 ## Script holds
 
 `SIMEARTH_KEY_SCRIPT`, `SIMEARTH_MOUSE_SCRIPT`, `SIMEARTH_SNAP_SCRIPT`,
