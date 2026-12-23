@@ -556,6 +556,21 @@ static void test_owners(void)
     loop(5);
     CHECK(game.mode == GUEST_SPEED_MODERATE);
 
+    /* A host pause ends turbo for good, though the key is still down. */
+    for (uint16_t m = GUEST_SPEED_SLOW; m <= GUEST_SPEED_PAUSE; m++) {
+        setup(m);
+        turbo(1); loop(5); quiet();
+        guest_speed_pause(GUEST_PAUSE_OVERLAY, 1);
+        CHECK(!guest_speed_turbo_on());
+        loop(5);
+        CHECK(game.mode == GUEST_SPEED_PAUSE);
+        guest_speed_pause(GUEST_PAUSE_OVERLAY, 0);
+        loop(5);
+        CHECK(game.mode == m && quiet());
+        turbo(0); loop(5);
+        CHECK(game.mode == m && quiet());
+    }
+
     /* A host pause beats turbo and a new menu choice, and keeps the choice. */
     setup(GUEST_SPEED_FAST);
     guest_speed_pause(GUEST_PAUSE_MINIMIZE, 1);

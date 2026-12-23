@@ -9,7 +9,7 @@
  *
  * Priority: a host pause (any owner but USER), then turbo, then the player's
  * own pause, then the running speed.  So turbo works from Pause and returns to
- * it.
+ * it.  A host pause ends turbo, and turbo cannot start under one.
  *
  * A pause runs before work already queued in guest_command.h, and a resume after
  * it.  Loading a planet, by the player or a queued call, changes nothing here:
@@ -49,7 +49,7 @@ void guest_speed_toggle_pause(unsigned long now_ms);
  * paused this sets the speed used after resuming. */
 void guest_speed_step(int dir, unsigned long now_ms);
 /* Uncapped while on.  Turning it off restores the speed or pause from before.
- * Pausing or picking a speed in the menu ends it early. */
+ * Any pause, or picking a speed in the menu, ends it early. */
 void guest_speed_turbo(int on, unsigned long now_ms);
 /* Nonzero from the key press until turbo ends for any reason. */
 int guest_speed_turbo_on(void);

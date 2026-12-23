@@ -51,11 +51,26 @@ static void notice(GuestSpeedNoticeKind kind)
     g.notice.speed = g.run;
 }
 
+static void end_turbo(void)
+{
+    g.turbo = 0;
+    if (g.notice.kind == GUEST_SPEED_NOTICE_TURBO)
+        g.notice.kind = GUEST_SPEED_NOTICE_NONE;
+}
+
 void guest_speed_pause(GuestPauseOwner owner, int hold)
 {
     if ((unsigned)owner >= GUEST_PAUSE_OWNERS) return;
-    if (hold) g.owners |= 1u << owner;
-    else g.owners &= ~(1u << owner);
+    if (!hold) {
+        g.owners &= ~(1u << owner);
+        return;
+    }
+    g.owners |= 1u << owner;
+    /* Silently: whoever pauses the game has its own way to show it. */
+    if (owner != GUEST_PAUSE_USER && g.turbo) {
+        end_turbo();
+        g.announce = 0;
+    }
 }
 
 int guest_speed_pause_held(GuestPauseOwner owner)
@@ -83,16 +98,10 @@ void guest_speed_step(int dir, unsigned long now_ms)
 
 int guest_speed_turbo_on(void) { return g.turbo; }
 
-static void end_turbo(void)
-{
-    g.turbo = 0;
-    if (g.notice.kind == GUEST_SPEED_NOTICE_TURBO)
-        g.notice.kind = GUEST_SPEED_NOTICE_NONE;
-}
-
 void guest_speed_turbo(int on, unsigned long now_ms)
 {
     if (on) {
+        if (g.owners & ~USER_BIT) return;
         ask(now_ms);
         g.turbo = 1;
         g.turbo_seen = g.told_busy = 0;

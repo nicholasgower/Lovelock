@@ -218,7 +218,8 @@ so check marks, title and messages stay right.
   an open overlay, lost focus or a minimized window.  The game resumes, at its
   former speed, when nobody holds one.
 - **Priority:** a pause by any owner but the player, then turbo, then the player's
-  pause, then the running speed.  So turbo works from Pause and returns to it.
+  pause, then the running speed.  So turbo works from Pause and returns to it.  A
+  pause by any other owner ends turbo.
 - **The Speed menu wins.**  What the player picks there replaces the wanted speed and
   ends turbo; releasing the turbo key later changes nothing.
 - **Order:** pausing goes ahead of queued commands and calls, resuming behind.
