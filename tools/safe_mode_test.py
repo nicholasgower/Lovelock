@@ -24,6 +24,10 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT / "tools") not in sys.path:
+    sys.path.insert(0, str(ROOT / "tools"))
+import overlay_rows  # noqa: E402
+
 WORK = ROOT / "work" / "safe_mode_test"
 DEFAULT_GAME = os.environ.get(
     "SIMEARTH_DIR",
@@ -297,8 +301,8 @@ class Suite:
     def shortcuts(self) -> None:
         """The shortcuts file is not read, and a change is not written to it."""
         keys = ["press:F5", "press:F11", "press:F9", "press:TAB", "press:TAB",
-                "press:END", *["press:UP"] * 5, "press:ENTER", "press:DOWN",
-                "press:ENTER", "press:F6", "press:ESC", "press:ESC", "press:F6"]
+                "press:END", *["press:UP"] * overlay_rows.ups_from_end("SHORTCUTS"),
+                "press:ENTER", "press:DOWN", "press:ENTER", "press:F6", "press:ESC", "press:ESC", "press:F6"]
         script = ";".join(f"{300 + 60 * i}:{k}" for i, k in enumerate(keys))
         body = b"version = 1\nprofile = default\n\n[default]\nfullscreen = F5\n"
         for name, old in (("custom", body), ("broken", b"nonsense\n"), ("none", None)):

@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 220 (151 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
-| Catalog data entries | 122 | `analysis/semantic_symbols.toml` |
+| Catalog functions | 222 (153 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 123 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 43 | `tools/playtest.py` |
+| Playtest scenarios | 46 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -45,9 +45,9 @@ link here from other documents.
   Builds/play use worker threads over the existing `prepare()`/`play` paths
   with `logs/setup.log` still written and prepare env vars restored.
   Test-only `LOVELOCK_BUILDER_UI_SCRIPT` + `tools/builder_gui_test.py` cover
-  35 game-free headless checks on Windows / 37 on Linux (hosted CI compiles
-  the Linux bootstrap with `libsdl2-dev`) and full staged build/Play flows (57
-  Windows / 59 Linux WSL2 checks).  Linux payload staging now also copies nested
+  47 game-free headless checks on Windows / 49 on Linux (hosted CI compiles
+  the Linux bootstrap with `libsdl2-dev`) and full staged build/Play flows (69
+  Windows / 71 Linux WSL2 checks).  Linux payload staging now also copies nested
   `src/recomp/platform/font8x8.h` for the SDL2 crash window.
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
   validation/loading, EGA mode 10h planar video, keyboard/mouse callbacks,
@@ -156,9 +156,12 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  39,785 game-free C checks + 51 headless boot cases (57 on SDL2) for the tabbed F9 settings
+  41,300 game-free C checks + 51 headless boot cases (75 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 462 recorded option cases.
+- **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
+  come back on the next start.  Covered by 873 C checks and, on SDL's dummy
+  driver, 18 boot cases; not yet tried in a real window or on two monitors.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
   whatever the prefs file holds, and F9 can reset it.  `tools/safe_mode_test.py`
   passes 27 headless cases on both builds.
@@ -170,6 +173,10 @@ link here from other documents.
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 9 cases on both
   builds.  The hotkeys have not been tried in a real window yet.
+- **Map viewer (`docs/MAP_VIEWER.md`):** F9 > Map viewer shows the map layers at
+  window resolution with zoom, legend and PNG export.  Covered by
+  `tools/host_tests/mapview_test.c` and the `map_viewer` playtest.  Not yet
+  looked at on a real desktop.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by
@@ -349,7 +356,7 @@ link here from other documents.
   `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
-  verification with user-supplied game files (version 0.6.0; official
-  Lovelock releases v0.4.0 through v0.6.0 on `nicholasgower/Lovelock` with
+  verification with user-supplied game files (version 0.6.1; official
+  Lovelock releases v0.4.0 through v0.6.1 on `nicholasgower/Lovelock` with
   portable setup/play archives and source archive; historical local tags
   `v0.3.0` and `v0.4.0` remain on their original commits).

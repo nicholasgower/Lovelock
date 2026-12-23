@@ -12,6 +12,7 @@
 #include "recomp/runtime16.h"
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
+#include "recomp/file_dialog.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/host_ui.h"
@@ -22,15 +23,26 @@
 #include "recomp/host/page_shortcuts.h"
 #include "recomp/host/reference_entries.h"
 #include "recomp/host/screenshot.h"
-#include "recomp/host/save_txn.h"
+#include "recomp/host/guest_command.h"
+#include "recomp/host/guest_speed.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/host_osd.h"
+#include "recomp/host/host_text.h"
+#include "recomp/host/save_txn.h"
 #include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/window_place.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
+#include "recomp/host/page_mapview.h"
 #include "recomp/host/export_file.h"
+#include "recomp/host/game_files.h"
+#include "recomp/host/host_error.h"
+#include "recomp/host/host_text.h"
+#include "recomp/host/page_error.h"
+#include "recomp/host/preboot.h"
 #include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
@@ -65,6 +77,7 @@
 #include <SDL.h>
 #include <SDL_syswm.h>
 #include "recomp/host/app_icon.h"
+#include "recomp/platform/sdl_video_start.h"
 #endif
 #ifdef __WIIU__
 #include <whb/sdcard.h>
@@ -72,6 +85,7 @@
 
 void platform_sleep_ms(unsigned ms)
 {
+    if (runtime_vclock_active()) { runtime_vclock_sleep(ms); return; }
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #elif defined(__WIIU__)
@@ -107,7 +121,7 @@ static void ensure_work_dir(void)
  * file in the game directory, and keep the default (no options/prefs) path
  * identical to the authentic 2x/1x windowed behavior. */
 #ifndef SIMEARTH_VERSION
-#define SIMEARTH_VERSION "0.6.0"
+#define SIMEARTH_VERSION "0.6.1"
 #endif
 
 /* Same order as the choices of the scale setting (host_settings.c). */
@@ -209,6 +223,42 @@ static void host_restart_leave_safe_mode(void)
     g_restart_argc = n;
 }
 
+/* The restart must not see the game folder or EXE named outside the prefs. */
+static int g_restart_drop_game;
+
+/* Change the arguments of the restart: add --safe-mode first, where no option
+ * can take it for its value, or leave out settings (bit 1 << HostUiSettingId). */
+#define RESTART_DROP(id) (1ull << (id))
+#define RESTART_DROP_GAME (RESTART_DROP(HOST_UI_SET_GAME_DIR) | RESTART_DROP(HOST_UI_SET_EXE))
+static int host_restart_edit_args(int add_safe_mode, unsigned long long drop_ids)
+{
+    char **v = (char **)calloc((size_t)g_restart_argc + 2, sizeof *v);
+    int n = 0;
+    if (!v || g_restart_argc < 1) { free(v); return -1; }
+    v[n++] = g_restart_argv[0];
+    if (add_safe_mode) v[n++] = g_safe_mode_arg;
+    for (int i = 1; i < g_restart_argc; i++) {
+        char *arg = g_restart_argv[i];
+        const char *iv = NULL;
+        int drop = 0;
+        for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+            if ((drop_ids & RESTART_DROP(id)) && host_setting(id)->cli_value &&
+                host_opt_match(arg, host_setting(id)->cli_value, &iv)) drop = 1;
+        int pair = i + 1 < g_restart_argc &&
+            (host_settings_arg_takes_value(arg) || !strcmp(arg, "--prefs") ||
+             !strcmp(arg, "--data-dir"));
+        if (!drop) v[n++] = arg;
+        if (pair) {
+            i++;
+            if (!drop) v[n++] = g_restart_argv[i];
+        }
+    }
+    g_restart_argv = v;         /* kept until the process ends */
+    g_restart_argc = n;
+    if (drop_ids & RESTART_DROP_GAME) g_restart_drop_game = 1;
+    return 0;
+}
+
 static int host_self_exe_path(char *out, size_t outsz)
 {
     if (!out || outsz < 2) return -1;
@@ -254,6 +304,10 @@ static int host_restart_spawn(char *err, size_t errsz)
     host_settings_restore_env();
     /* Scripted overlay test input is one-shot across a restart. */
     (void)host_env_set("SIMEARTH_UI_SCRIPT", NULL);
+    (void)host_env_set("SIMEARTH_PREBOOT_SCRIPT", NULL);
+    (void)host_env_set("SIMEARTH_DISPLAY_FAULT", NULL);
+    if (g_restart_drop_game)
+        (void)host_env_set(host_setting(HOST_UI_SET_GAME_DIR)->env, NULL);
     if (g_restart_cwd[0] && host_chdir(g_restart_cwd) != 0) {
         if (err && errsz)
             snprintf(err, errsz, "cannot restore cwd '%s': %s",
@@ -667,6 +721,7 @@ static SDL_Cursor *g_sdl_arrow_cursor;
 static int g_sdl_tex_w, g_sdl_tex_h;
 static uint32_t g_sdl_argb[UI_FB_MAX_PIXELS];
 static int g_sdl_fullscreen;
+static int g_sdl_prev_maximized;     /* before fullscreen */
 static int g_sdl_alt_down;
 static int g_sdl_alt_pending, g_sdl_alt_forwarded;
 static uint32_t g_sdl_alt_id;
@@ -1197,6 +1252,19 @@ static int ui_display_refresh_hz(void)
         g_ui_refresh_checked_us = now;
     }
     return g_ui_refresh_hz;
+}
+
+/* Asking the OS for window events costs about as much as thousands of guest
+ * instructions, and the guest polls far more often than a person can act. */
+#define UI_PUMP_INTERVAL_US 250ULL
+
+static int ui_pump_due(void)
+{
+    static unsigned long long last;
+    unsigned long long now = host_us();
+    if (last && now - last < UI_PUMP_INTERVAL_US) return 0;
+    last = now;
+    return 1;
 }
 
 /* Non-zero when the next display refresh interval has elapsed.  The deadline
@@ -1949,20 +2017,111 @@ static void ui_action_screenshot(void *user)
     g_ui_screenshot_req = *(const enum UiShotAction *)user;
 }
 
+/* Speed shortcuts only record a wish; the game's main loop acts on it
+ * (host/guest_speed.h). */
+static void ui_action_pause(void *user)
+{
+    (void)user;
+    guest_speed_toggle_pause(host_ms());
+}
+
+static const int g_ui_speed_dir[] = { 1, -1 };
+
+static void ui_action_speed(void *user)
+{
+    guest_speed_step(*(const int *)user, host_ms());
+}
+
+static void ui_action_turbo(void *user)
+{
+    (void)user;
+    guest_speed_turbo(1, host_ms());
+}
+
+static void ui_action_turbo_end(void *user)
+{
+    (void)user;
+    guest_speed_turbo(0, host_ms());
+}
+
 static const HostActionDef g_ui_actions[] = {
     { HOST_ACTION_OVERLAY, "Open or close settings", "F9",
-      ui_action_overlay, NULL, NULL },
+      ui_action_overlay, NULL, NULL, 1 },
     { "fullscreen", "Toggle fullscreen", "F11, Alt+Enter",
-      ui_action_fullscreen, NULL, NULL },
+      ui_action_fullscreen, NULL, NULL, 1 },
     { "screenshot", "Save a screenshot", "F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[0] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[0], 1 },
     { "screenshot_copy", "Copy the last screenshot", "Ctrl+F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[1], 1 },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
-      ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
+      ui_action_screenshot, NULL, &g_ui_shot_actions[2], 1 },
     { UI_ACTION_REFERENCE, "Open or close the reference", "Ctrl+F2",
       ui_action_reference, NULL, NULL },
+    { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL, 0 },
+    { "speed_down", "Slower", "Ctrl+F6",
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[1], 0 },
+    { "speed_up", "Faster", "Ctrl+F7",
+      ui_action_speed, NULL, (void *)&g_ui_speed_dir[0], 0 },
+    { "turbo", "Turbo while held", "F10",
+      ui_action_turbo, ui_action_turbo_end, NULL, 0 },
 };
+
+/* Tell the player what a speed shortcut did. */
+static void ui_speed_notice(const GuestSpeedNotice *n)
+{
+    static const struct { const char *run, *run_en, *paused, *paused_en; }
+        text[] = {      /* by GUEST_SPEED_* */
+        { "osd.speed.fast", "Speed: Fast",
+          "osd.paused.fast", "Paused (Fast)" },
+        { "osd.speed.moderate", "Speed: Moderate",
+          "osd.paused.moderate", "Paused (Moderate)" },
+        { "osd.speed.slow", "Speed: Slow",
+          "osd.paused.slow", "Paused (Slow)" },
+        { "osd.paused", "Paused", "osd.paused", "Paused" },
+        { "osd.speed.ultra", "Speed: Ultra Fast",
+          "osd.paused.ultra", "Paused (Ultra Fast)" },
+        { "osd.speed.uncapped", "Speed: Uncapped",
+          "osd.paused.uncapped", "Paused (Uncapped)" },
+    };
+    const char *s;
+    unsigned long ms = HOST_OSD_BRIEF_MS;
+    switch (n->kind) {
+        case GUEST_SPEED_NOTICE_TURBO:
+            s = host_text("osd.turbo", "Turbo");
+            ms = 0;             /* until the key goes up */
+            break;
+        case GUEST_SPEED_NOTICE_NO_PLANET:
+            s = host_text("osd.no_planet", "No planet is loaded");
+            break;
+        case GUEST_SPEED_NOTICE_BUSY:
+            s = host_text("osd.busy", "Not available right now");
+            break;
+        case GUEST_SPEED_NOTICE_PAUSED:
+            s = host_text(text[n->speed].paused, text[n->speed].paused_en);
+            break;
+        default:
+            s = host_text(text[n->speed].run, text[n->speed].run_en);
+            break;
+    }
+    host_osd_show(s, ms, host_ms());
+    if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
+}
+
+/* Runs on every UI poll; does nothing until a shortcut was used. */
+static void ui_speed_poll(CPU *cpu)
+{
+    if (guest_speed_busy() && cpu) {
+        GuestState state;
+        GuestSpeedNotice n;
+        guest_state_read(cpu->mem, MEM_SIZE, &state);
+        guest_speed_expire(state.planet_loaded, host_ms());
+        if (guest_speed_take_notice(&n)) ui_speed_notice(&n);
+    }
+    /* The speed that follows may take a while to apply, or need a planet. */
+    if (!guest_speed_turbo_on()) host_osd_drop_lasting();
+    if (guest_command_busy()) guest_command_expire(host_ms());
+    if (host_osd_text()[0]) host_osd_poll(host_ms());
+}
 
 static uint32_t ui_key_char(uint16_t code);
 
@@ -2001,6 +2160,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
     memset(&env, 0, sizeof env);
     env.guest_hotkeys = cpu->mem + SIMEARTH_SYM_HOTKEY_LOOKUP_TABLE_LINEAR;
     env.guest_hotkey_n = HOST_GUEST_HOTKEYS;
+    env.guest_menu_keys = cpu->mem + SIMEARTH_SYM_MENU_KEY_TABLE_LINEAR;
+    env.guest_menu_key_n = HOST_GUEST_MENU_KEYS;
     env.keymap = &g_host_keymap;
     env.key_char = ui_key_char;
     env.log = ui_actions_log;
@@ -2020,6 +2181,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
     if (missing)
         fprintf(stderr, "[HOST] reference: no topic describes shortcut '%s'\n",
                 missing);
+    host_osd_init(host_ui_pages(&g_host_ui));
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
@@ -2354,32 +2516,112 @@ static void ui_title_poll_headless(CPU *cpu)
     ui_title_poll(cpu);
 }
 
-/* ---- planet dashboard ---------------------------------------------------- */
-#define UI_DASHBOARD_POLL_MS 100ul
+/* ---- planet dashboard and map viewer ------------------------------------
+ * Both copy guest state between simulation steps, and only while open. */
+#define UI_SAMPLE_MS 100ul
 
 static Dashboard g_dashboard;
-static unsigned long g_dashboard_next_ms;
+static MapView g_mapview;
+
+/* 1 for the first sample after opening and then every UI_SAMPLE_MS. */
+static int ui_sample_due(int sampled, unsigned long *next_ms)
+{
+    unsigned long now = host_ms();
+    if (sampled && (long)(now - *next_ms) < 0) return 0;
+    *next_ms = now + UI_SAMPLE_MS;
+    return 1;
+}
 
 static void ui_dashboard_main_loop(CPU *cpu)
 {
-    unsigned long now = host_ms();
-    if (g_dashboard.sampled && (long)(now - g_dashboard_next_ms) < 0) return;
-    g_dashboard_next_ms = now + UI_DASHBOARD_POLL_MS;
-    dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
+    static unsigned long next_ms;
+    if (ui_sample_due(g_dashboard.sampled, &next_ms))
+        dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
 }
 
-/* The hook exists only while the page is open. */
+static unsigned long g_mapview_quiet_ms;    /* since the last step boundary */
+
+/* Every UI poll.  A game message runs its own loop, so no boundary comes.  A
+ * long gap between two polls is the computer's, not the game's. */
+static void ui_mapview_watch(void)
+{
+    static unsigned long last_ms;
+    unsigned long now = host_ms(), gap = now - last_ms;
+    last_ms = now;
+    if (!g_mapview.mem) return;
+    g_mapview_quiet_ms += gap < 100 ? gap : 100;
+    if (g_mapview_quiet_ms >= 1000) mapview_set_waiting(&g_mapview, 1);
+}
+
+static void ui_mapview_main_loop(CPU *cpu)
+{
+    static unsigned long next_ms;
+    g_mapview_quiet_ms = 0;
+    mapview_set_waiting(&g_mapview, 0);
+    if (ui_sample_due(g_mapview.sampled, &next_ms))
+        mapview_sample(&g_mapview, cpu->mem, MEM_SIZE);
+}
+
 static void ui_dashboard_active(void *user, int on)
 {
     (void)user;
-    runtime_set_main_loop_hook(on ? ui_dashboard_main_loop : NULL);
+    runtime_set_main_loop_hook(ui_dashboard_main_loop, on);
 }
 
-static void ui_dashboard_init(void)
+static void ui_mapview_active(void *user, int on)
 {
-    DashboardHost host = { NULL, "work", sim_runtime_game_dir(),
+    (void)user;
+    g_mapview_quiet_ms = 0;
+    runtime_set_main_loop_hook(ui_mapview_main_loop, on);
+}
+
+static void ui_views_init(void)
+{
+    DashboardHost dash = { NULL, "work", sim_runtime_game_dir(),
                            ui_dashboard_active, ui_host_ui_log };
-    dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
+    MapViewHost map = { NULL, "work", sim_runtime_game_dir(),
+                        ui_mapview_active, ui_host_ui_log };
+    dashboard_init(&g_dashboard, &dash, host_ui_pages(&g_host_ui));
+    mapview_init(&g_mapview, &map, host_ui_pages(&g_host_ui));
+}
+
+/* ---- error page over the running game ----------------------------------- */
+
+static const char *g_error_prefs = "";      /* prefs file, or "" */
+static PageError g_error_page;
+static int g_error_seen;                    /* host_error_total() on the page */
+static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz);
+static unsigned error_page_actions(const char **note);
+
+static void error_page_closed(void *user)
+{
+    (void)user;
+    host_error_clear();
+    g_error_seen = 0;
+}
+
+static void error_page_init(void)
+{
+    PageErrorHost host = { NULL, error_act, error_page_closed, ui_host_ui_log };
+    (void)page_error_init(&g_error_page, &host, host_ui_pages(&g_host_ui));
+}
+
+/* Saves and dialogs only record what went wrong.  The page opens here, where the
+ * game waits for input, on top of any message box of its own. */
+static void error_page_poll(void)
+{
+    /* Runs at every guest function entry, so the usual case comes first. */
+    if (!host_error_total() || host_error_total() == g_error_seen ||
+        !g_error_page.pages) return;
+    const char *script = getenv("SIMEARTH_UI_SCRIPT");
+    if (!g_ui_active && !(script && *script)) return;
+    const char *note = NULL;
+    unsigned actions = error_page_actions(&note);
+    /* A newer error while the page is open is added to it. */
+    if (page_error_open(&g_error_page, actions, note) == 0) {
+        g_error_seen = host_error_total();
+        host_error_mark_shown();
+    }
 }
 
 /* ---- script holds (host/script_clock.h) ---------------------------------- */
@@ -2408,7 +2650,7 @@ static void script_hold_poll(CPU *cpu)
     ScriptView v;
     unsigned long held;
     script_view_read(&v, cpu->mem, MEM_SIZE);
-    v.sampled = g_dashboard.sampled;
+    v.sampled = g_dashboard.sampled || g_mapview.sampled;
     /* sim_step on the call stack: this poll is in the middle of a step. */
     for (int i = 0; v.state.paused && i < g_recomp_fn_depth && i < RECOMP_FN_STACK_MAX; i++)
         if (g_recomp_fn_stack[i] && !strcmp(g_recomp_fn_stack[i], "fn_0D93F"))
@@ -2423,6 +2665,10 @@ static void script_hold_poll(CPU *cpu)
 
 static int host_ui_script_poll(void)
 {
+    if (runtime_vclock_active()) {
+        tick_pump_once();       /* no tick thread: its timing would vary */
+        if (runtime_vclock_expired()) return 1;
+    }
     if (g_script.count) script_clock_poll();
     ui_script_parse();
     if (g_ui_script_i >= g_ui_script_n) return 0;
@@ -2531,7 +2777,10 @@ static void ui_focus_changed(int focused)
         ui_release_all_input();
         host_actions_release_all();
         HostPages *pages = host_ui_pages(&g_host_ui);
-        if (pages) host_pages_invalidate(pages);    /* a capture has ended */
+        if (pages) {
+            host_pages_release_buttons(pages);
+            host_pages_invalidate(pages);           /* a capture has ended */
+        }
     }
     if (g_cpu) enhancements_dispatch_focus(g_cpu, focused);
 }
@@ -3142,11 +3391,14 @@ static void sdl_set_fullscreen(int on)
     on = on ? 1 : 0;
     if (g_sdl_fullscreen == on) return;
     g_sdl_fullscreen = on;
+    if (on) g_sdl_prev_maximized =
+        (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MAXIMIZED) != 0;
     SDL_SetWindowFullscreen(g_sdl_win,
         on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-    if (!on) {
+    if (!on && !g_sdl_prev_maximized) {
         int cw, ch;
         ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
+        window_place_normal_size(&cw, &ch);
         SDL_SetWindowSize(g_sdl_win, cw, ch);
     }
     SDL_PumpEvents();
@@ -3219,6 +3471,13 @@ static void sdl_set_window_icon(void)
 #endif
 }
 
+static void sdl_no_window(const char *what)
+{
+    host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+                     "error: cannot open the Lovelock window (%s): %s\n%s\n",
+                     what, SDL_GetError(), SDL_VIDEO_HELP);
+}
+
 void platform_ui_init(void)
 {
     if (getenv("SIMEARTH_HEADLESS")) return;
@@ -3231,18 +3490,20 @@ void platform_ui_init(void)
 #ifdef __WIIU__
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK |
                  SDL_INIT_GAMECONTROLLER) != 0) {
-        fprintf(stderr, "[SDL] init failed: %s\n", SDL_GetError());
+        host_error_print(HOST_ERR_DISPLAY, g_error_prefs, "[SDL] init failed: %s\n",
+                         SDL_GetError());
         return;
     }
     SDL_JoystickEventState(SDL_ENABLE);
     SDL_GameControllerEventState(SDL_ENABLE);
 #else
-    if (SDL_Init(SDL_INIT_VIDEO) != 0) {
-        fprintf(stderr, "[SDL] init failed: %s\n", SDL_GetError());
+    if (sdl_video_start() != 0) {
+        sdl_no_window("video");
         return;
     }
 #endif
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    int wx = SDL_WINDOWPOS_CENTERED, wy = SDL_WINDOWPOS_CENTERED;
 #ifdef __WIIU__
     int cw = WIIU_WINDOW_W, ch = WIIU_WINDOW_H;
     Uint32 win_flags = SDL_WINDOW_SHOWN;
@@ -3250,12 +3511,15 @@ void platform_ui_init(void)
     int cw, ch;
     ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
     Uint32 win_flags = SDL_WINDOW_RESIZABLE;
+    const WindowRestorePlan *plan = window_place_plan(cw, ch);
+    if (plan->placed) {
+        wx = plan->client.x; wy = plan->client.y;
+        cw = plan->client.w; ch = plan->client.h;
+    }
 #endif
-    g_sdl_win = SDL_CreateWindow("Lovelock",
-                                 SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                 cw, ch, win_flags);
+    g_sdl_win = SDL_CreateWindow("Lovelock", wx, wy, cw, ch, win_flags);
     if (!g_sdl_win) {
-        fprintf(stderr, "[SDL] window failed: %s\n", SDL_GetError());
+        sdl_no_window("window");
         SDL_Quit();
         return;
     }
@@ -3263,7 +3527,7 @@ void platform_ui_init(void)
     g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
     if (!g_sdl_ren) {
-        fprintf(stderr, "[SDL] renderer failed: %s\n", SDL_GetError());
+        sdl_no_window("renderer");
         SDL_DestroyWindow(g_sdl_win); g_sdl_win = NULL;
         SDL_Quit();
         return;
@@ -3286,7 +3550,16 @@ void platform_ui_init(void)
     SDL_StartTextInput();
     sdl_install_blank_cursor();
     g_ui_active = 1;
-    if (g_host_fullscreen_start) sdl_set_fullscreen(1);
+    /* An X11 window manager puts the frame, not the client area, at the place
+     * given to SDL_CreateWindow().  Once the window is shown SDL knows the
+     * frame's size and gets it right.  Elsewhere this changes nothing. */
+    if (plan->placed) {
+        SDL_PumpEvents();
+        SDL_SetWindowPosition(g_sdl_win, wx, wy);
+    }
+    window_place_sample(g_sdl_win, 0, g_ui_native_w, g_ui_native_h);
+    if (plan->maximized) SDL_MaximizeWindow(g_sdl_win);
+    if (plan->fullscreen) sdl_set_fullscreen(1);
     int ccw = 0, cch = 0;
     if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
     ui_apply_virtual_for_client(ccw, cch, 0);
@@ -3426,13 +3699,15 @@ static void sdl_present(CPU *cpu)
     if (nw != g_ui_native_w || nh != g_ui_native_h) {
         g_ui_native_w = nw;
         g_ui_native_h = nh;
-        if (g_sdl_win && !g_sdl_fullscreen) {
-            int cw, ch;
-            ui_target_client_size(nw, nh, &cw, &ch);
+        int cw, ch;
+        ui_target_client_size(nw, nh, &cw, &ch);
+        window_place_mode_size(nw, nh, &cw, &ch);
+        if (g_sdl_fullscreen) {
+            window_place_set_size(cw, ch, 0);
+            ui_fullscreen_mode_changed();
+        } else if (g_sdl_win) {
             SDL_SetWindowSize(g_sdl_win, cw, ch);
             ui_apply_virtual_for_client(cw, ch, 1);
-        } else {
-            ui_fullscreen_mode_changed();
         }
     }
 #else
@@ -3662,6 +3937,7 @@ static void ui_script_native_key(const char *name, int down)
         { "UP", SDLK_UP, 0 }, { "DOWN", SDLK_DOWN, 0 },
         { "HOME", SDLK_HOME, 0 }, { "END", SDLK_END, 0 },
         { "INSERT", SDLK_INSERT, 0 }, { "DELETE", SDLK_DELETE, 0 },
+        { "PAUSE", SDLK_PAUSE, 0 },
     };
     static Uint8 held[SDL_NUM_SCANCODES];
     static Uint16 mods;
@@ -3703,18 +3979,24 @@ void platform_ui_poll(CPU *cpu)
 #endif
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
+    error_page_poll();
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
     }
+    if (!ui_pump_due()) return;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
             case SDL_QUIT:
+                window_place_sample(g_sdl_win, g_sdl_fullscreen, g_ui_native_w,
+                                    g_ui_native_h);
                 g_ui_active = 0;
                 sim_terminate(0);
                 return;
@@ -3840,6 +4122,8 @@ void platform_ui_poll(CPU *cpu)
     if (ui_present_due()) {
         unsigned long long start = host_us();
         sdl_present(cpu);
+        window_place_sample(g_sdl_win, g_sdl_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
         g_ui_rest_until_us =
             host_present_rest_until(&g_present_cfg, start, host_us());
         ui_inspector_poll(cpu);
@@ -4036,11 +4320,9 @@ static void ui_cursor_overlay_mode(int overlay_open)
     }
 }
 
-static void win32_apply_client_size(int vw, int vh)
+static void win32_apply_client_size(int cw, int ch)
 {
     if (!g_ui_hwnd || g_win_fullscreen) return;
-    int cw, ch;
-    ui_target_client_size(vw, vh, &cw, &ch);
     RECT wr = { 0, 0, cw, ch };
     DWORD style = (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE);
     DWORD exstyle = (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE);
@@ -4100,8 +4382,12 @@ static void ui_win32_set_fullscreen(int on)
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
         g_win_fullscreen = 0;
-        if (!g_win_prev_maximized)
-            win32_apply_client_size(g_ui_native_w, g_ui_native_h);
+        if (!g_win_prev_maximized) {
+            int cw, ch;
+            ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
+            window_place_normal_size(&cw, &ch);
+            win32_apply_client_size(cw, ch);
+        }
         SetWindowPos(g_ui_hwnd, NULL, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                      SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -4273,16 +4559,22 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_RBUTTONUP: {
             int b = (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) ? 0 : 1;
             int down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN;
-            if (!down && GetCapture() == hwnd) ReleaseCapture();
-            if (win32_overlay_mouse(hwnd, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
-                                    (short)LOWORD(lp), (short)HIWORD(lp), b, 0))
-                return 0;
+            int own = win32_overlay_mouse(hwnd, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
+                                          (short)LOWORD(lp), (short)HIWORD(lp), b, 0);
+            /* Not while the other button still drags something. */
+            if (!down && !(wp & (MK_LBUTTON | MK_RBUTTON)) && GetCapture() == hwnd)
+                ReleaseCapture();
+            if (own) return 0;
             if (msg == WM_LBUTTONDOWN) ui_update_mouse(hwnd, lp, 0, 1);
             else if (msg == WM_LBUTTONUP) ui_update_mouse(hwnd, lp, 0, 0);
             else if (msg == WM_RBUTTONDOWN) ui_update_mouse(hwnd, lp, 1, 1);
             else ui_update_mouse(hwnd, lp, 1, 0);
             return 0;
         }
+        case WM_CAPTURECHANGED:         /* the button-up may go elsewhere */
+            if ((HWND)lp != hwnd)
+                host_pages_release_buttons(host_ui_pages(&g_host_ui));
+            return 0;
         case WM_MOUSEWHEEL: {
             int gx = 0, gy = 0;
             POINT pt;
@@ -4357,6 +4649,7 @@ static void ui_script_native_key(const char *name, int down)
         { "LEFT", VK_LEFT, 1 }, { "RIGHT", VK_RIGHT, 1 }, { "UP", VK_UP, 1 },
         { "DOWN", VK_DOWN, 1 }, { "HOME", VK_HOME, 1 }, { "END", VK_END, 1 },
         { "INSERT", VK_INSERT, 1 }, { "DELETE", VK_DELETE, 1 },
+        { "PAUSE", VK_PAUSE, 0 },
     };
     BYTE *state = g_win_script_state;
     UINT vk = name[1] ? 0 : (UINT)(unsigned char)name[0];
@@ -4372,7 +4665,8 @@ static void ui_script_native_key(const char *name, int down)
     if (trace_enabled())
         trace_log("[UI] native %s %s\n", down ? "down" : "up", name);
     UINT scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
-    int sys = (state[VK_MENU] || vk == VK_MENU) && !state[VK_CONTROL];
+    int sys = ((state[VK_MENU] || vk == VK_MENU) && !state[VK_CONTROL]) ||
+              vk == VK_F10;
     DWORD lp = 1u | (scan << 16) | (ext ? 1u << 24 : 0) |
                (state[VK_MENU] ? 1u << 29 : 0) |
                (was ? 1u << 30 : 0) | (down ? 0 : 1u << 31);
@@ -4540,13 +4834,15 @@ static void ui_present(CPU *cpu)
     if (nw != g_ui_native_w || nh != g_ui_native_h) {
         g_ui_native_w = nw;
         g_ui_native_h = nh;
-        if (!g_win_fullscreen) {
-            win32_apply_client_size(nw, nh);
-            int cw, ch;
-            ui_target_client_size(nw, nh, &cw, &ch);
-            ui_apply_virtual_for_client(cw, ch, 1);
-        } else {
+        int cw, ch;
+        ui_target_client_size(nw, nh, &cw, &ch);
+        window_place_mode_size(nw, nh, &cw, &ch);
+        if (g_win_fullscreen) {
+            window_place_set_size(cw, ch, 0);
             ui_fullscreen_mode_changed();
+        } else {
+            win32_apply_client_size(cw, ch);
+            ui_apply_virtual_for_client(cw, ch, 1);
         }
     }
     video_get_size(&g_ui_w, &g_ui_h);
@@ -4653,10 +4949,13 @@ void platform_ui_init(void)
     RegisterClassA(&wc);
     int cw, ch;
     ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
+    const WindowRestorePlan *plan = window_place_plan(cw, ch);
+    if (plan->placed) { cw = plan->client.w; ch = plan->client.h; }
     RECT r = { 0, 0, cw, ch };
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    g_ui_hwnd = CreateWindowA("LovelockWindow", "Lovelock",
-                              WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+    g_ui_hwnd = CreateWindowA("LovelockWindow", "Lovelock", WS_OVERLAPPEDWINDOW,
+                              plan->placed ? plan->client.x + r.left : CW_USEDEFAULT,
+                              plan->placed ? plan->client.y + r.top : CW_USEDEFAULT,
                               r.right - r.left, r.bottom - r.top,
                               NULL, NULL, wc.hInstance, NULL);
     if (g_ui_hwnd) {
@@ -4664,10 +4963,16 @@ void platform_ui_init(void)
         ui_win32_set_icon(wc.hInstance);
         ShowWindow(g_ui_hwnd, SW_SHOW);
         UpdateWindow(g_ui_hwnd);
-        if (g_host_fullscreen_start) ui_win32_set_fullscreen(1);
+        window_place_sample(g_ui_hwnd, 0, g_ui_native_w, g_ui_native_h);
+        if (plan->maximized) ShowWindow(g_ui_hwnd, SW_SHOWMAXIMIZED);
+        if (plan->fullscreen) ui_win32_set_fullscreen(1);
         int ccw = 0, cch = 0;
         if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
         ui_apply_virtual_for_client(ccw, cch, 0);
+    } else {
+        host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+                         "error: cannot open the Lovelock window: Windows error %lu\n",
+                         (unsigned long)GetLastError());
     }
 }
 
@@ -4675,14 +4980,18 @@ void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
+    error_page_poll();
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
     }
+    if (!ui_pump_due()) return;
     MSG msg;
     while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
@@ -4694,6 +5003,8 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     if (g_ui_closed) {
+        window_place_sample(g_ui_hwnd, g_win_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
         g_ui_active = 0;
         g_ui_closed = 0;
         if (g_ui_hwnd) { DestroyWindow(g_ui_hwnd); g_ui_hwnd = NULL; }
@@ -4708,6 +5019,8 @@ void platform_ui_poll(CPU *cpu)
     if (ui_present_due()) {
         unsigned long long start = host_us();
         ui_present(cpu);
+        window_place_sample(g_ui_hwnd, g_win_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
         g_ui_rest_until_us =
             host_present_rest_until(&g_present_cfg, start, host_us());
         ui_inspector_poll(cpu);
@@ -4730,10 +5043,13 @@ void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
+    error_page_poll();
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
     }
+    ui_speed_poll(cpu);
     ui_title_poll_headless(cpu);
 }
 #endif
@@ -4923,18 +5239,17 @@ static void ui_refit_window(void)
     int vw = g_ui_native_w, vh = g_ui_native_h;
     if (vw <= 0) vw = 640;
     if (vh <= 0) vh = 350;
+    int cw, ch;
+    ui_target_client_size(vw, vh, &cw, &ch);
+    window_place_set_size(cw, ch, 1);
 #ifdef SIMEARTH_USE_SDL2
     if (g_sdl_win && !g_sdl_fullscreen) {
-        int cw, ch;
-        ui_target_client_size(vw, vh, &cw, &ch);
         SDL_SetWindowSize(g_sdl_win, cw, ch);
         ui_apply_virtual_for_client(cw, ch, 1);
     }
 #elif defined(_WIN32)
     if (g_ui_hwnd && !g_win_fullscreen) {
-        win32_apply_client_size(vw, vh);
-        int cw, ch;
-        ui_target_client_size(vw, vh, &cw, &ch);
+        win32_apply_client_size(cw, ch);
         ui_apply_virtual_for_client(cw, ch, 1);
     }
 #endif
@@ -4983,8 +5298,13 @@ int host_apply_display_aspect(const HostSettingValue *v, char *err, size_t errsz
 #elif defined(_WIN32)
     fixed = g_win_fullscreen || (g_ui_hwnd && IsZoomed(g_ui_hwnd));
 #endif
-    if (!fixed) ui_refit_window();
-    else if (ui_current_client_size(&cw, &ch))
+    if (!fixed) {
+        ui_refit_window();
+        return 0;
+    }
+    ui_target_client_size(nw, nh, &cw, &ch);    /* for when it is normal again */
+    window_place_set_size(cw, ch, 1);
+    if (ui_current_client_size(&cw, &ch))
         ui_apply_virtual_for_client(cw, ch, 1);
 #else
     (void)v;
@@ -5003,6 +5323,97 @@ int host_apply_fullscreen(const HostSettingValue *v, char *err, size_t errsz)
     if (g_ui_hwnd) ui_win32_set_fullscreen(v->i);
 #endif
     return 0;
+}
+
+int host_apply_remember_window(const HostSettingValue *v, char *err,
+                               size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    window_place_set_remember(v->i);
+    return 0;
+}
+
+/* Only a reset gets here: the row is hidden. */
+int host_apply_window_state(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)v;
+    (void)err;
+    (void)errsz;
+    window_place_forget();
+    return 0;
+}
+
+/* A setting as saved or defaulted, not as fixed by the command line or the
+ * environment for this session.  now is its value in use. */
+static int host_setting_unforced(int id, int now)
+{
+    const HostSetting *s = host_setting(id);
+    if (g_host_settings.value[id].source < HOST_UI_SRC_ENV) return now;
+    if (g_host_settings.prefs[id].source) return g_host_settings.prefs[id].i;
+    (void)host_setting_parse(s, s->def, &now);
+    return now;
+}
+
+/* The settings that choose the window size, as saved with it: "auto,square". */
+static void host_window_size_settings(int scale, int aspect,
+                                      char out[WINDOW_SET_SIZE_MAX])
+{
+    char a[16], b[16];
+    snprintf(out, WINDOW_SET_SIZE_MAX, "%s,%s",
+        host_setting_format(host_setting(HOST_UI_SET_SCALE),
+            host_setting_unforced(HOST_UI_SET_SCALE, scale), NULL, a, sizeof a),
+        host_setting_format(host_setting(HOST_UI_SET_DISPLAY_ASPECT),
+            host_setting_unforced(HOST_UI_SET_DISPLAY_ASPECT, aspect), NULL,
+            b, sizeof b));
+}
+
+static void host_window_place_init(void)
+{
+    const HostSettingValue *v = g_host_settings.value;
+    const HostSettingValue *full = &v[HOST_UI_SET_FULLSCREEN];
+    static char size[WINDOW_SET_SIZE_MAX];
+    WindowPlaceConfig cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.saved = v[HOST_UI_SET_WINDOW_STATE].text;
+    cfg.remember = v[HOST_UI_SET_REMEMBER_WINDOW].i;
+    cfg.headless = getenv("SIMEARTH_HEADLESS") != NULL;
+    cfg.safe_mode = g_host_settings.safe_mode;  /* neither reads nor writes */
+    cfg.cli_size = v[HOST_UI_SET_SCALE].source >= HOST_UI_SRC_ENV ||
+                   v[HOST_UI_SET_DISPLAY_ASPECT].source >= HOST_UI_SRC_ENV;
+    cfg.cli_fullscreen = full->source >= HOST_UI_SRC_ENV ? full->i : -1;
+    host_window_size_settings(v[HOST_UI_SET_SCALE].i,
+                              v[HOST_UI_SET_DISPLAY_ASPECT].i, size);
+    cfg.set_size = size;
+    cfg.set_fullscreen = host_setting_unforced(HOST_UI_SET_FULLSCREEN, full->i);
+    window_place_init(&cfg);
+}
+
+/* After a clean close only; a failure costs nothing but the position. */
+static void host_window_place_save(const char *prefs_path)
+{
+    /* After "Don't save" the file must come back as it was. */
+    static const int rows[] = {
+        HOST_UI_SET_SCALE, HOST_UI_SET_FULLSCREEN, HOST_UI_SET_DISPLAY_ASPECT,
+        HOST_UI_SET_REMEMBER_WINDOW, HOST_UI_SET_WINDOW_STATE,
+    };
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
+        if (g_host_ui.s[rows[i]].session) return;
+    char size[WINDOW_SET_SIZE_MAX], text[WINDOW_STATE_TEXT_MAX], err[512];
+    host_window_size_settings(g_host_ui.s[HOST_UI_SET_SCALE].i,
+                              g_host_ui.s[HOST_UI_SET_DISPLAY_ASPECT].i, size);
+    if (!prefs_path[0] ||
+        !window_place_text(size,
+            host_setting_unforced(HOST_UI_SET_FULLSCREEN,
+                                  g_host_ui.s[HOST_UI_SET_FULLSCREEN].i),
+            text, sizeof text) ||
+        !strcmp(text, g_host_ui.s[HOST_UI_SET_WINDOW_STATE].text))
+        return;
+    int rc = host_prefs_update_file(prefs_path,
+        host_setting(HOST_UI_SET_WINDOW_STATE)->key, text, err, sizeof err);
+    if (rc != 0) host_log_line("window state not saved: %s\n", err);
+    if (trace_enabled())
+        trace_log("[HOST] window_state %s\n", rc == 0 ? text : err);
 }
 
 int host_apply_volume(const HostSettingValue *v, char *err, size_t errsz)
@@ -5077,6 +5488,10 @@ static void snap_script_poll(CPU *cpu, unsigned long late)
             char path[256];
             snprintf(path, sizeof path, "work/snap_%s.bmp", g_snap_ev[i].name);
             video_snapshot(cpu, path);
+            if (trace_enabled())
+                trace_log("[SNAP] %s step=%u\n", g_snap_ev[i].name,
+                          mem_read16(cpu, SIMEARTH_SYM_SIM_STEP_COUNTER_SEGMENT,
+                                     SIMEARTH_SYM_SIM_STEP_COUNTER_OFFSET));
         }
     }
 }
@@ -5182,6 +5597,294 @@ static void *watchdog_thread(void *arg)
     return 0;
 #else
     return NULL;
+#endif
+}
+
+/* ---- error page: actions, and showing it without the game --------------- */
+
+static int g_error_restart;             /* the page asked for a new process */
+static int g_error_from_setup;          /* playing the copy that setup made */
+
+static int scripted_ui(void)
+{
+    const char *s = getenv("SIMEARTH_UI_SCRIPT");
+    return preboot_scripted() || (s && *s);
+}
+
+/* What Reset display removes: settings that can stop the window from opening or
+ * being usable.  Add new ones here; screenshot_format is not one of them. */
+static const HostUiSettingId g_display_reset[] = {
+    HOST_UI_SET_SCALE,
+    HOST_UI_SET_FULLSCREEN,
+    HOST_UI_SET_DISPLAY_FILTER,
+    HOST_UI_SET_DISPLAY_ASPECT,
+    HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_WINDOW_STATE,
+};
+#define DISPLAY_RESET_N (sizeof g_display_reset / sizeof g_display_reset[0])
+
+/* The actions that can work in this run, and a hint about their limits. */
+static unsigned error_page_actions(const char **note)
+{
+    const HostSettings *hs = &g_host_settings;
+    const HostError *e = host_error_primary();
+    unsigned a = e ? host_error_actions(e->code) : 0;
+    int display_fixed = 0;
+    for (size_t i = 0; i < DISPLAY_RESET_N; i++)
+        if (hs->value[g_display_reset[i]].source > HOST_UI_SRC_PREFS)
+            display_fixed = 1;
+    if (hs->safe_mode)
+        a &= ~(HOST_ERR_BIT(HOST_ERR_ACT_SAFE_MODE) |
+               HOST_ERR_BIT(HOST_ERR_ACT_RESET_DISPLAY));
+    if (!g_error_prefs[0] || display_fixed)
+        a &= ~HOST_ERR_BIT(HOST_ERR_ACT_RESET_DISPLAY);
+    if (!g_error_prefs[0]) a &= ~HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_GAME_DIR);
+    *note = NULL;
+    if (a & HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_GAME_DIR)) {
+        HostUiSource dir = hs->value[HOST_UI_SET_GAME_DIR].source;
+        if (g_error_from_setup)
+            *note = host_text("error.note_setup",
+                "Setup made this copy of the game.  Run setup again from the "
+                "launcher to repair it.  A folder chosen here works for this start "
+                "only.");
+        else if (dir == HOST_UI_SRC_CLI || hs->cli[HOST_UI_SET_EXE].source)
+            *note = host_text("error.note_cli",
+                "The game folder was given on the command line.  A folder chosen "
+                "here works for this start; also change the shortcut or launcher "
+                "that starts Lovelock.");
+        else if (dir == HOST_UI_SRC_ENV)
+            *note = host_text("error.note_env",
+                "The game folder comes from the SIMEARTH_DIR variable.  A folder "
+                "chosen here works for this start; also change or remove the "
+                "variable.");
+    }
+    return a;
+}
+
+static int error_copy(char *msg, size_t msgsz)
+{
+    const char *note = NULL;
+    const HostClipboard *clip = host_clipboard();
+    size_t cap = 65536;
+    char *text = (char *)malloc(cap);
+    HostClipResult r = HOST_CLIP_FAILED;
+    (void)error_page_actions(&note);
+    if (text && clip && host_error_count()) {
+        host_error_format_details(text, cap, SIMEARTH_VERSION, note);
+        r = clip->set_text(clip->user, text, strlen(text));
+    }
+    free(text);
+    snprintf(msg, msgsz, "%s", r == HOST_CLIP_OK
+             ? host_text("error.copied", "Details copied")
+             : host_text("error.copy_failed", "The clipboard cannot be used now"));
+    return r == HOST_CLIP_OK ? 0 : -1;
+}
+
+static int error_open_folder(void *window, const char *path, char *msg, size_t msgsz)
+{
+    char dir[HOST_ERR_PATH_MAX], line[HOST_ERR_PATH_MAX + 32], err[300] = "";
+    if (host_error_folder(path, dir, sizeof dir) != 0) return -1;
+    snprintf(line, sizeof line, "[ERROR] open_folder %s", dir);
+    ui_host_ui_log(NULL, line);
+    if (scripted_ui() || getenv("SIMEARTH_HEADLESS")) return 0;
+    int rc = desktop_open_folder(window, dir, err, sizeof err);
+    host_error_to_utf8(err, msg, msgsz);
+    return rc;
+}
+
+/* 0 if dir has every game file, else -1 with the missing ones in msg. */
+static int check_game_files(const char *dir, char *msg, size_t msgsz)
+{
+    static const char *const files[] = { LOVELOCK_GAME_FILES };
+    char found[1200];
+    size_t n = 0;
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
+        if (host_find_file_ci(dir, files[i], found, sizeof found) == 0) continue;
+        int k = snprintf(msg + n, msgsz - n, "%s%s",
+                         n ? ", " : host_text("error.missing_files", "Missing there: "),
+                         files[i]);
+        if (k < 0 || (size_t)k >= msgsz - n) return -1;
+        n += (size_t)k;
+    }
+    return n ? -1 : 0;
+}
+
+/* Returns 1 with the folder saved and the restart prepared. */
+static int error_choose_game_dir(void *window, char *msg, size_t msgsz)
+{
+    char dir[1024], prefs_dir[1024], err[1200] = "";
+    const HostSettings *hs = &g_host_settings;
+    if ((scripted_ui() || getenv("SIMEARTH_HEADLESS")) &&
+        !getenv("SIMEARTH_FILE_DIALOG_SCRIPT")) {
+        snprintf(msg, msgsz, "no desktop");
+        return -1;
+    }
+    FileDialogResult r = file_dialog_choose_folder(
+        host_text("error.choose_title", "Choose the folder with SIMEARTH.EXE"), NULL,
+        window, dir, sizeof dir);
+    if (r == FILE_DIALOG_RESULT_CANCELLED) return 0;
+    if (r != FILE_DIALOG_RESULT_CHOSEN) {
+        host_error_to_utf8(file_dialog_last_error(), msg, msgsz);
+        return -1;
+    }
+    if (host_validate_game_dir(dir, err, sizeof err) != 0) {
+        host_error_to_utf8(err, msg, msgsz);
+        return -1;
+    }
+    if (check_game_files(dir, msg, msgsz) != 0) return -1;
+    /* The game folder is never written to, and saving the choice would. */
+    snprintf(prefs_dir, sizeof prefs_dir, "%s", g_error_prefs);
+    size_t n = strlen(prefs_dir);
+    while (n > 0 && prefs_dir[n - 1] != '/' && prefs_dir[n - 1] != '\\') n--;
+    prefs_dir[n] = '\0';
+    if (export_dir_check(n ? prefs_dir : ".", dir, err, sizeof err) != 0) {
+        snprintf(msg, msgsz, "%s", host_text("error.prefs_in_game_dir",
+                 "The settings file is in that folder; start with --prefs FILE"));
+        return -1;
+    }
+    if (host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_GAME_DIR)->key,
+                               dir, err, sizeof err) != 0 ||
+        /* Another EXE would still be used instead of the one in the folder. */
+        (hs->saved[HOST_UI_SET_EXE] &&
+         host_prefs_remove_key(g_error_prefs, host_setting(HOST_UI_SET_EXE)->key,
+                               err, sizeof err) != 0)) {
+        host_error_to_utf8(err, msg, msgsz);
+        return -1;
+    }
+    return host_restart_edit_args(0, RESTART_DROP_GAME) == 0 ? 1 : -1;
+}
+
+static int error_reset_display(char *msg, size_t msgsz)
+{
+    char err[1200] = "";
+    for (size_t i = 0; i < DISPLAY_RESET_N; i++) {
+        const HostSetting *set = host_setting(g_display_reset[i]);
+        if (!g_host_settings.saved[g_display_reset[i]]) continue;
+        if (host_prefs_remove_key(g_error_prefs, set->key, err, sizeof err) != 0) {
+            host_error_to_utf8(err, msg, msgsz);
+            return -1;
+        }
+    }
+    return 1;
+}
+
+static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz)
+{
+    const HostError *e = host_error_primary();
+    void *window = preboot_window_handle();
+    int rc = -1;
+    (void)user;
+    if (!window) window = platform_main_window_handle();
+    switch (action) {
+    case HOST_ERR_ACT_COPY: return error_copy(msg, msgsz);
+    case HOST_ERR_ACT_OPEN_FOLDER:
+        return error_open_folder(window, e ? e->path : "", msg, msgsz);
+    case HOST_ERR_ACT_CHOOSE_GAME_DIR:
+        rc = error_choose_game_dir(window, msg, msgsz);
+        break;
+    case HOST_ERR_ACT_SAFE_MODE:
+        /* The command line wins over safe mode, so the bad file must go. */
+        rc = host_restart_edit_args(1, e && e->code == HOST_ERR_KEYMAP ?
+                                    RESTART_DROP(HOST_UI_SET_KEYMAP) : 0) == 0 ? 1 : -1;
+        break;
+    case HOST_ERR_ACT_RESET_DISPLAY: rc = error_reset_display(msg, msgsz); break;
+    default: break;
+    }
+    if (rc == 1) g_error_restart = 1;
+    return rc;
+}
+
+/* Show the recorded errors in a window of their own and wait.  Returns 1 if the
+ * player saw them, 0 if this run cannot show anything. */
+static int error_page_run(void)
+{
+    static HostPages pages;
+    static PageError page;
+    PageErrorHost host = { NULL, error_act, NULL, ui_host_ui_log };
+    const char *note = NULL;
+    int shown = 0;
+    if (!host_error_count() || !preboot_available()) return 0;
+    if (preboot_scripted()) ensure_work_dir();
+    host_pages_init(&pages, NULL);
+    unsigned actions = error_page_actions(&note);
+    if (page_error_init(&page, &host, &pages) == 0 &&
+        page_error_open(&page, actions, note) == 0)
+        shown = preboot_run(&pages, "Lovelock") != PREBOOT_UNAVAILABLE;
+    if (!shown) {
+        char *text = (char *)malloc(65536);
+        if (text) {
+            host_error_format_details(text, 65536, SIMEARTH_VERSION, note);
+            shown = preboot_message_box("Lovelock", text) == 0;
+            if (!shown) fprintf(stderr, "%s", text);
+        }
+        free(text);
+    }
+    page_error_free(&page);
+    host_error_clear();
+    return shown;
+}
+
+/* Start the new process if the page asked for one; else rc is the exit code. */
+static int error_finish(int rc)
+{
+    char err[512] = "";
+    if (!g_error_restart) return rc;
+    host_log_line("Lovelock %s restarting from the error page\n", SIMEARTH_VERSION);
+    if (host_restart_spawn(err, sizeof err) == 0) return 0;
+    fprintf(stderr, "error: restart failed: %s\n", err);
+    return rc;
+}
+
+/* A startup error that was already printed and recorded. */
+static int startup_error(int rc)
+{
+    (void)error_page_run();
+    return error_finish(rc);
+}
+
+static int error_show_hook(void *user, const char *report, const char *path,
+                           const char *url, int *action)
+{
+    (void)user; (void)report; (void)path; (void)url; (void)action;
+    return error_page_run() ? 0 : -1;
+}
+
+/* Write the crash report.  With a recorded error the error page replaces the
+ * crash window, so one failure never opens both. */
+static int fatal_error(const char *kind, const char *summary, int rc)
+{
+    CrashReportHooks hooks;
+    memset(&hooks, 0, sizeof hooks);
+    hooks.show = error_show_hook;
+    if (host_error_count() && preboot_available()) crash_report_set_hooks(&hooks);
+    rc = crash_report_handle_fatal(kind, summary, rc);
+    crash_report_set_hooks(NULL);
+    return rc;
+}
+
+static int console_has(void *user, const char *text)
+{
+    (void)user;
+    return crash_report_console_contains(text);
+}
+
+/* The original game explains a bad SIMEARTH.CFG on its text screen and stops. */
+static void record_guest_exit(const char *game_dir)
+{
+    char path[1100];
+    const char *line = NULL;
+    host_error_clear();         /* anything older did not stop the game */
+    HostErrorCode code = host_error_from_guest_output(console_has, NULL, &line);
+    if (code == HOST_ERR_NONE) return;
+    if (host_find_file_ci(".", "SIMEARTH.CFG", path, sizeof path) != 0 &&
+        host_find_file_ci(game_dir, "SIMEARTH.CFG", path, sizeof path) != 0)
+        snprintf(path, sizeof path, "%s/SIMEARTH.CFG", game_dir);
+    host_error_report(code, path, "SimEarth stopped: %s", line);
+    if (!preboot_available()) return;
+#ifdef SIMEARTH_USE_SDL2
+    if (g_sdl_win) SDL_HideWindow(g_sdl_win);
+#elif defined(_WIN32)
+    if (g_ui_hwnd) ShowWindow(g_ui_hwnd, SW_HIDE);
 #endif
 }
 
@@ -5298,8 +6001,8 @@ int main(int argc, char **argv)
         if (!env_data || !*env_data) env_data = getenv("LOVELOCK_DATA");
         if (env_data && *env_data) {
             if (strlen(env_data) >= sizeof data_dir) {
-                fprintf(stderr, "data directory path is too long\n");
-                return 2;
+                host_error_print(HOST_ERR_DATA_DIR, NULL, "data directory path is too long\n");
+                return startup_error(2);
             }
             snprintf(data_dir, sizeof data_dir, "%s", env_data);
             data_dir_set = 1;
@@ -5308,13 +6011,13 @@ int main(int argc, char **argv)
     if (data_dir_set) {
         char data_abs[1024];
         if (host_make_abs(data_dir, data_abs, sizeof data_abs) != 0) {
-            fprintf(stderr, "cannot resolve --data-dir '%s'\n", data_dir);
-            return 2;
+            host_error_print(HOST_ERR_DATA_DIR, data_dir, "cannot resolve --data-dir '%s'\n", data_dir);
+            return startup_error(2);
         }
         snprintf(data_dir, sizeof data_dir, "%s", data_abs);
         if (host_mkdir_p(data_dir) != 0) {
-            fprintf(stderr, "cannot create data directory '%s'\n", data_dir);
-            return 2;
+            host_error_print(HOST_ERR_DATA_DIR, data_dir, "cannot create data directory '%s'\n", data_dir);
+            return startup_error(2);
         }
         char logs_dir[1100];
         snprintf(logs_dir, sizeof logs_dir, "%s/logs", data_dir);
@@ -5349,7 +6052,13 @@ int main(int argc, char **argv)
                 "to reset the saved ones\n");
     else
         host_write_default_prefs(prefs_path);
-    if (host_settings_load_prefs(hs, prefs_path) != 0) return 2;
+    g_error_prefs = prefs_path;
+    if (host_settings_load_prefs(hs, prefs_path) != 0) {
+        const char *why = hs->problem;
+        if (!strncmp(why, "error: ", 7)) why += 7;
+        host_error_report(HOST_ERR_PREFS, prefs_path, "%s", why);
+        return startup_error(2);
+    }
 
     /* Strict CLI pass: invalid options/values fail clearly before boot. */
     for (int i = 1; i < argc; i++) {
@@ -5398,7 +6107,10 @@ int main(int argc, char **argv)
     }
     /* Merge before exporting: afterwards our own exports would look like
      * variables set by the user. */
-    if (host_settings_resolve(hs) != 0) return 2;
+    if (host_settings_resolve(hs) != 0) {
+        host_error_report(HOST_ERR_ENVIRONMENT, NULL, "%s", hs->problem);
+        return startup_error(2);
+    }
     if (host_settings_export_env(hs) != 0) return 2;
     const HostSettingValue *val = hs->value;
 
@@ -5406,8 +6118,8 @@ int main(int argc, char **argv)
     if (val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_DEFAULT)
         game_dir = host_builtin_game_dir();
     if (!game_dir || !*game_dir) {
-        fprintf(stderr, "game directory is empty; pass --game-dir <dir> or set SIMEARTH_DIR\n");
-        return 2;
+        host_error_print(HOST_ERR_GAME_EXE_MISSING, NULL, "game directory is empty; pass --game-dir <dir> or set SIMEARTH_DIR\n");
+        return startup_error(2);
     }
 
     int sound = val[HOST_UI_SET_SOUND].i;
@@ -5432,9 +6144,9 @@ int main(int argc, char **argv)
         km_err[0] = '\0';
         if (keymap_load_file(keymap_path, &g_host_keymap,
                              km_err, sizeof km_err) != 0) {
-            fprintf(stderr, "error: %s\n",
-                    km_err[0] ? km_err : "invalid keymap file");
-            return 2;
+            host_error_print(HOST_ERR_KEYMAP, keymap_path, "error: %s\n",
+                             km_err[0] ? km_err : "invalid keymap file");
+            return startup_error(2);
         }
     }
 
@@ -5448,7 +6160,10 @@ int main(int argc, char **argv)
     if (enhancements_configure(enhance) != 0) {
         fprintf(stderr, "invalid enhancement configuration: %s\n",
                 enhancements_last_error());
-        return 2;
+        if (val[HOST_UI_SET_ENHANCE].source == HOST_UI_SRC_ENV)
+            host_error_report(HOST_ERR_ENVIRONMENT, NULL, "SIMEARTH_ENHANCE: %s",
+                              enhancements_last_error());
+        return startup_error(2);
     }
     char scale_name[16], sound_buf[2];
     host_setting_format(host_setting(HOST_UI_SET_SCALE), g_host_scale_mode, NULL,
@@ -5495,18 +6210,25 @@ int main(int argc, char **argv)
 
     char game_dir_abs[1024];
     if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
-        fprintf(stderr, "cannot resolve game directory '%s'\n", game_dir);
-        return 2;
+        host_error_print(HOST_ERR_GAME_EXE_MISSING, game_dir, "cannot resolve game directory '%s'\n", game_dir);
+        return startup_error(2);
     }
     game_dir = game_dir_abs;
+    /* The setup program's --play always passes <data>/build/game. */
+    if (data_dir_set && val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_CLI) {
+        char copy[1100], copy_abs[1100];
+        snprintf(copy, sizeof copy, "%s/build/game", data_dir);
+        g_error_from_setup = host_make_abs(copy, copy_abs, sizeof copy_abs) == 0 &&
+                             !strcmp(copy_abs, game_dir);
+    }
 
     const char *exe_arg = val[HOST_UI_SET_EXE].source ?
         val[HOST_UI_SET_EXE].text : NULL;
     char exe_arg_abs[1024];
     if (exe_arg) {
         if (host_make_abs(exe_arg, exe_arg_abs, sizeof exe_arg_abs) != 0) {
-            fprintf(stderr, "cannot resolve executable path '%s'\n", exe_arg);
-            return 2;
+            host_error_print(HOST_ERR_GAME_EXE_MISSING, exe_arg, "cannot resolve executable path '%s'\n", exe_arg);
+            return startup_error(2);
         }
         exe_arg = exe_arg_abs;
     }
@@ -5530,13 +6252,13 @@ int main(int argc, char **argv)
         }
     }
     if (path_n < 0 || (size_t)path_n >= sizeof exe_path) {
-        fprintf(stderr, "game directory or executable path is too long (max %u chars)\n",
+        host_error_print(HOST_ERR_GAME_EXE_MISSING, NULL, "game directory or executable path is too long (max %u chars)\n",
                 (unsigned)(sizeof exe_path - 1));
-        return 2;
+        return startup_error(2);
     }
     if (data_dir_set && host_chdir(data_dir) != 0) {
-        fprintf(stderr, "cannot enter data directory '%s'\n", data_dir);
-        return 2;
+        host_error_print(HOST_ERR_DATA_DIR, data_dir, "cannot enter data directory '%s'\n", data_dir);
+        return startup_error(2);
     }
 #ifdef __WIIU__
     host_log_line("Lovelock %s Wii U boot: data_dir=%s game_dir=%s\n",
@@ -5554,6 +6276,7 @@ int main(int argc, char **argv)
     const char *sm = getenv("SIMEARTH_SNAP_MS");
     if (sm) g_snap_ms = atoi(sm);
     parse_virtual_script();
+    runtime_vclock_init();
 
     /* Crash reporting: bounded console tee + host fault guard + metadata.
      * Installed before guest image/resource validation so fatal validation
@@ -5593,14 +6316,14 @@ int main(int argc, char **argv)
     sim_runtime_set_game_dir(game_dir);
     video_init();
     if (sim_load_image(&cpu, exe_path) != 0) {
-        crash_report_handle_validation_failure("Failed to load SIMEARTH.EXE image");
+        int rc = fatal_error("runtime-validation", "Failed to load SIMEARTH.EXE image", 1);
         crash_report_shutdown();
-        return 1;
+        return error_finish(rc);
     }
     if (sim_validate_resources() != 0) {
-        crash_report_handle_validation_failure("Game resource validation failed");
+        int rc = fatal_error("runtime-validation", "Game resource validation failed", 1);
         crash_report_shutdown();
-        return 1;
+        return error_finish(rc);
     }
     if (crash_report_test_requested("fatal_validation")) {
         fprintf(stderr, "[RES] ERROR: synthetic fatal runtime validation failure\n");
@@ -5611,7 +6334,21 @@ int main(int argc, char **argv)
         crash_report_shutdown();
         return 1;
     }
-    platform_ui_init();
+    host_window_place_init();
+    if (getenv("SIMEARTH_DISPLAY_FAULT"))       /* tests only */
+        host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+                         "[UI] window failed: SIMEARTH_DISPLAY_FAULT\n");
+    else
+        platform_ui_init();
+    if (host_error_count()) {
+        /* Always stop, even if no page could be shown: a game without its window
+         * would run on unseen.  Runs that want no window do not get here. */
+        (void)error_page_run();
+        sim_substitute_resources_cleanup();
+        crash_report_shutdown();
+        host_log_line("Lovelock %s could not open a window\n", SIMEARTH_VERSION);
+        return error_finish(1);
+    }
     audio_init();
     enhancements_dispatch_audio_init(&cpu);
 
@@ -5641,7 +6378,8 @@ int main(int argc, char **argv)
                                                     text, buf, sizeof buf),
                                 val[id].source);
         }
-        ui_dashboard_init();
+        ui_views_init();
+        error_page_init();
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
         ui_clipboard_init();
@@ -5656,15 +6394,19 @@ int main(int argc, char **argv)
     timeBeginPeriod(1);
 #endif
 #ifdef _WIN32
-    CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
-    CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
+    if (!runtime_vclock_active())
+        CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
+    if (!runtime_vclock_active())
+        CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
 #elif defined(__WIIU__)
     /* No pthreads on Wii U: tick_pump_once() and wiiu_watchdog_poll() run
      * cooperatively from platform_ui_poll() on the main thread. */
 #else
     pthread_t th_tick, th_watch;
-    pthread_create(&th_tick, NULL, tick_thread, NULL);
-    pthread_create(&th_watch, NULL, watchdog_thread, NULL);
+    if (!runtime_vclock_active())
+        pthread_create(&th_tick, NULL, tick_thread, NULL);
+    if (!runtime_vclock_active())
+        pthread_create(&th_watch, NULL, watchdog_thread, NULL);
 #endif
     g_wall_start = host_ms();
     enhancements_checkpoint(&cpu, "boot");
@@ -5700,14 +6442,15 @@ int main(int argc, char **argv)
     sim_substitute_resources_cleanup();
     int final_code = host_fault ? crash_report_fault_exit_code()
                                 : (g_sim_exit_code & 0xFF);
+    if (!host_fault && g_sim_exit_code == 0) host_window_place_save(prefs_path);
     if (host_fault) {
         final_code = crash_report_handle_host_fault();
     } else if (g_sim_exit_code != 0) {
         char ckind[64], csum[256];
         crash_report_classify_guest_exit(g_sim_exit_code, ckind,
                                          sizeof ckind, csum, sizeof csum);
-        final_code = crash_report_handle_fatal(ckind, csum,
-                                               g_sim_exit_code & 0xFF);
+        record_guest_exit(game_dir);
+        final_code = fatal_error(ckind, csum, g_sim_exit_code & 0xFF);
     } else if (g_restart_pending) {
         char restart_err[512];
         restart_err[0] = '\0';
@@ -5729,6 +6472,7 @@ int main(int argc, char **argv)
         g_restart_pending = 0;
     }
     crash_report_shutdown();
+    final_code = error_finish(final_code);
     host_log_line("Lovelock %s exiting: code=%d\n", SIMEARTH_VERSION,
                   final_code & 0xFF);
 #ifdef _WIN32
