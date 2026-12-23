@@ -5248,7 +5248,8 @@ static void sdl_key_down_now(const SDL_KeyboardEvent *ev, int sticky)
             (uint16_t)(((unsigned)scan << 8) | fixed));
         return;
     }
-    if (sticky) {
+    if (sticky) {               /* its own text event finds nothing waiting */
+        ui_pending_resolve();
         ui_guest_key_make_id(id, (uint16_t)(((unsigned)scan << 8) |
                                             sdl_sticky_ascii(sym, sc, ev->keysym.mod)));
         return;
@@ -6199,7 +6200,8 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     (uint16_t)(((unsigned)scan << 8) | fixed));
                 return 0;
             }
-            if (input_assist_mods(&g_assist)) {
+            if (input_assist_mods(&g_assist)) {     /* WM_CHAR finds nothing */
+                ui_pending_resolve();
                 ui_guest_key_make_id(id, (uint16_t)(((unsigned)scan << 8) |
                                                     win32_sticky_ascii(wp, scan)));
                 return 0;
