@@ -127,6 +127,7 @@ static void test_classification(void)
         { "crt_vignette", HOST_TAB_PICTURE, 0 },
         { "brightness", HOST_TAB_PICTURE, 0 },
         { "gamma", HOST_TAB_PICTURE, 0 },
+        { "reduce_motion", HOST_TAB_PICTURE, 0 },
         { "device_volumes", HOST_TAB_AUDIO, 0 },    /* hidden */
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },

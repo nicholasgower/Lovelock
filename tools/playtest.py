@@ -3767,7 +3767,9 @@ def scenario_event_log(args, verbose):
     runs = [load(f"event_log_war_{n}", war, 47, extra=e, more_mouse=more + saving,
                  more_keys=enters)
             for n, e in (("on", {"SIMEARTH_EVENT_TOAST": "1"}),
-                         ("off", {"SIMEARTH_EVENT_LOG": "0"}))]
+                         ("off", {"SIMEARTH_EVENT_LOG": "0"}),
+                         ("calm", {"SIMEARTH_EVENT_TOAST": "1",
+                                   "SIMEARTH_REDUCE_MOTION": "on"}))]
     events = check_events(c, runs[0], False)
     for text, kind in (("Nuclear War Erupts!", 2), ("Atomic Bomb", 3),
                        ("ALERT: Atomic fuels are running out!", 1)):
@@ -3784,9 +3786,17 @@ def scenario_event_log(args, verbose):
     c.note(f"saved {sorted(saves[0])}")
     c.need(any(s != war for s in saves[0].values()), "the war planet was not saved")
     c.need(saves[0] == saves[1], "the log changes the saved planet")
-    a, b = ([(r.run_dir / "work" / f).read_bytes() for f in ("dgroup.bin", "timeout.bmp")]
-            for r in runs)
+    c.need(saves[0] == saves[2], "reduced motion changes the saved planet")
+    a, b, calm = ([(r.run_dir / "work" / f).read_bytes()
+                   for f in ("dgroup.bin", "timeout.bmp")] for r in runs)
     c.need(a == b, "the log changes the game's data or picture")
+    # Reduced motion (issue #64): at most one new event in 30 of the 47 seconds.
+    c.need(a == calm, "reduced motion changes the game's data or picture")
+    shown = [r.text.count('[HOST] osd "') for r in runs]
+    c.note(f"toasts {shown}")
+    c.need(shown[0] > 2 >= shown[2] > 0, f"toasts {shown}")
+    c.need([e["text"] for e in check_events(c, runs[2], False)] ==
+           [e["text"] for e in events], "reduced motion changes the log")
 
     # 5. The page, then a new planet in the same session.
     def page(t, *extra):

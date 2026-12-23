@@ -47,6 +47,10 @@ static const HostChoice g_palette_choices[] = {
     { "deuteranopia", "deutan" }, { "tritanopia", "tritan" },
     { "high-contrast", "contrast" }, { NULL, NULL }
 };
+/* In the order of HostMotion (host_motion.h). */
+static const HostChoice g_motion_choices[] = {
+    { "auto", NULL }, { "on", "true yes 1" }, { "off", "false no 0" }, { NULL, NULL }
+};
 static const HostChoice g_display_aspect_choices[] = {
     { "square", NULL }, { "4:3", "4x3" }, { "stretch", NULL }, { NULL, NULL }
 };
@@ -343,9 +347,27 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "  --gamma -50..100        lighten (+) or darken (-) middle tones\n"
         "                          (default 0; env SIMEARTH_GAMMA)\n",
         .prefs_line =
-        "# gamma = 0              # -50..100, any filter\n"
-        "\n",
+        "# gamma = 0              # -50..100, any filter\n",
         .apply = host_apply_gamma,
+    },
+    [HOST_UI_SET_REDUCE_MOTION] = {
+        .key = "reduce_motion", .label = "Reduce motion",
+        .help = "Fewer moving parts in Lovelock's own pages and messages.  Auto "
+                "follows Windows, KDE or GTK.  The game itself does not change.",
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_ENUM,
+        .def = "auto", .choices = g_motion_choices,
+        .env = "SIMEARTH_REDUCE_MOTION",
+        .cli_value = "--reduce-motion", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --reduce-motion auto|on|off\n"
+        "                          still sound meters and fewer messages (default\n"
+        "                          auto: as the system is set; env\n"
+        "                          SIMEARTH_REDUCE_MOTION)\n",
+        .prefs_line =
+        "# reduce_motion = auto   # auto (as the system is set) | on | off\n"
+        "\n",
+        .apply = host_apply_reduce_motion,
     },
     [HOST_UI_SET_VOLUME] = {
         .key = "volume", .label = "Volume",

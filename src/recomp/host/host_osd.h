@@ -16,6 +16,8 @@ extern "C" {
 
 #define HOST_OSD_PAGE "osd"
 #define HOST_OSD_BRIEF_MS 1500ul
+#define HOST_OSD_CALM_MS 4000ul
+#define HOST_OSD_CALM_GAP_MS 30000ul
 
 /* Returns 0, or -1 if the page cannot be registered. */
 int host_osd_init(HostPages *pages);
@@ -24,7 +26,11 @@ int host_osd_init(HostPages *pages);
 void host_osd_show(const char *text, unsigned long ms, unsigned long now_ms);
 /* The same for a brief text that can wait.  Ask host_osd_busy() first. */
 void host_osd_show_minor(const char *text, unsigned long ms, unsigned long now_ms);
-/* 1 while a brief text from host_osd_show() has time left. */
+/* Reduced motion (issue #64): a brief text stays for at least HOST_OSD_CALM_MS, and
+ * minor ones start at least HOST_OSD_CALM_GAP_MS apart.  Off at first. */
+void host_osd_set_calm(int on);
+/* 1 while a minor text has to wait: a brief text from host_osd_show() has time
+ * left or, if calm, the last minor one was a short time ago. */
 int host_osd_busy(unsigned long now_ms);
 void host_osd_hide(void);           /* both texts */
 /* End the lasting text; a brief one covering it stays for its time. */

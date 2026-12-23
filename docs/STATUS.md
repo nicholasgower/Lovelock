@@ -188,6 +188,9 @@ link here from other documents.
   CRT filter, brightness and gamma (#46), and four color sets help with color
   blindness or low contrast (#61); they are checked with models, not by people.  No one has looked at any of them in a real
   window yet.
+- **Reduced motion (`docs/QOL.md`, #64):** works, and follows the system on Windows, KDE
+  and GTK without GNOME.  The real system settings were not switched in a test, and
+  no one who needs it has tried it.
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 9 cases on both

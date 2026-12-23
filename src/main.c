@@ -35,6 +35,7 @@
 #include "recomp/host/pointer_aid.h"
 #include "recomp/host/pointer_motion.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/host_motion.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
 #include "recomp/host/host_theme.h"
@@ -3326,6 +3327,17 @@ static void ui_views_init(void)
     bundle_page_init(host_ui_pages(&g_host_ui), &bundle);
 #endif
     assist_page_init(host_ui_pages(&g_host_ui), ui_host_ui_log);
+}
+
+/* Setting reduce_motion.  Auto asks the system again each time it is set. */
+static void ui_motion_set(int setting)
+{
+    int on = host_motion_reduced(setting);
+    host_osd_set_calm(on);
+    host_ui_set_still(&g_host_ui, on);
+    if (trace_enabled())
+        trace_log("[HOST] reduced motion %s%s\n", on ? "on" : "off",
+                  setting == HOST_MOTION_AUTO ? " (system)" : "");
 }
 
 /* ---- event log (docs/EVENT_LOG.md) --------------------------------------- */
@@ -7715,6 +7727,7 @@ HOST_APPLY(crt_curvature, g_present_cfg.curvature = v->i)
 HOST_APPLY(crt_vignette, g_present_cfg.vignette = v->i)
 HOST_APPLY(brightness, g_present_cfg.brightness = v->i)
 HOST_APPLY(gamma, g_present_cfg.gamma = v->i)
+HOST_APPLY(reduce_motion, ui_motion_set(v->i))
 
 int host_apply_screenshot_format(const HostSettingValue *v, char *err,
                                  size_t errsz)
@@ -9484,7 +9497,7 @@ int main(int argc, char **argv)
                       hs->prefs_problems);
         trace_log("[HOST] sound=%s\n", sound_name);
         for (int id = HOST_UI_SET_DISPLAY_FILTER;
-             id <= HOST_UI_SET_GAMMA; id++) {
+             id <= HOST_UI_SET_REDUCE_MOTION; id++) {
             const HostSetting *s = host_setting(id);
             char now[16];
             if (val[id].source != HOST_UI_SRC_DEFAULT)
@@ -9738,6 +9751,7 @@ int main(int argc, char **argv)
         event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
         map_undo_enable(val[HOST_UI_SET_MAP_UNDO].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
+        ui_motion_set(val[HOST_UI_SET_REDUCE_MOTION].i);
         ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i,
                       val[HOST_UI_SET_SCREEN_CARDS].i, val[HOST_UI_SET_GOALS].i);
         ui_packs_init(val[HOST_UI_SET_EXTENSIONS].text);

@@ -356,6 +356,8 @@ static const HostReferenceEntry g_entries[] = {
       "original size; its scanlines, colours and curve can be tuned.\n\n"
       "Colours has sets for colour blindness and one with more contrast.  "
       "Brightness and Gamma work with every filter.\n\n"
+      "Reduce motion hides the moving sound meters and shows fewer messages, for "
+      "longer.  Auto follows Windows, KDE or GTK.\n\n"
       "Aspect: Square keeps pixels square.  4:3 makes them taller, as on "
       "monitors of the time.  Stretch fills all the space.\n\n"
       "Scaling: Integer uses only whole multiples, and Fit the largest picture "
@@ -364,7 +366,8 @@ static const HostReferenceEntry g_entries[] = {
       "the window.",
       "display filter aspect scaling crt scanlines sharp nearest 4:3 stretch "
       "integer fit black bars palette colour color blind protanopia "
-      "deuteranopia tritanopia contrast brightness gamma curvature vignette mask dark", NULL,
+      "deuteranopia tritanopia contrast brightness gamma curvature vignette mask dark "
+      "reduce motion animation accessibility", NULL,
       "docs/QOL.md, Filter, aspect and scaling" },
     { "screenshot", HOST_REF_PICTURE_SOUND, "Screenshots",
       "A screenshot saves the game's picture in Lovelock's work folder, with "

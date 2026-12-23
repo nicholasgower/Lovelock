@@ -8,6 +8,9 @@ static HostPages *g_pages;
 static char g_brief[128], g_lasting[128];
 static unsigned long g_since, g_ms;     /* of g_brief */
 static int g_minor;                     /* g_brief can be replaced by its like */
+static int g_calm;
+static int g_had_minor;                 /* g_minor_at is set */
+static unsigned long g_minor_at;
 
 const char *host_osd_text(void) { return g_brief[0] ? g_brief : g_lasting; }
 
@@ -37,6 +40,7 @@ static const HostPageDef g_page = {
 int host_osd_init(HostPages *pages)
 {
     g_brief[0] = g_lasting[0] = '\0';
+    g_calm = g_had_minor = 0;
     g_pages = pages && host_pages_register(pages, &g_page, NULL) == 0 ? pages
                                                                       : NULL;
     return g_pages ? 0 : -1;
@@ -58,7 +62,7 @@ void host_osd_show(const char *text, unsigned long ms, unsigned long now_ms)
         out[n] = '\0';
     }
     if (ms) {
-        g_ms = ms;
+        g_ms = g_calm && ms < HOST_OSD_CALM_MS ? HOST_OSD_CALM_MS : ms;
         g_since = now_ms;
         g_minor = 0;
     } else {
@@ -71,11 +75,15 @@ void host_osd_show(const char *text, unsigned long ms, unsigned long now_ms)
 void host_osd_show_minor(const char *text, unsigned long ms, unsigned long now_ms)
 {
     host_osd_show(text, ms, now_ms);
-    g_minor = 1;
+    g_minor = g_had_minor = 1;
+    g_minor_at = now_ms;
 }
+
+void host_osd_set_calm(int on) { g_calm = on; }
 
 int host_osd_busy(unsigned long now_ms)
 {
+    if (g_calm && g_had_minor && now_ms - g_minor_at < HOST_OSD_CALM_GAP_MS) return 1;
     return g_brief[0] && !g_minor && now_ms - g_since < g_ms;
 }
 
