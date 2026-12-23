@@ -51,13 +51,18 @@ static int hud_shows(const MapInspector *mi, const MapField *f)
 }
 
 /* The pointer in logical px: from the last pointer event, or worked out from
- * the guest position when there was none since the view changed size. */
+ * the owner's or the guest position when there was none since the view changed size. */
 static void pointer_pos(const MapInspector *mi, HwView v, int *x, int *y)
 {
     *x = mi->vx;
     *y = mi->vy;
     if (mi->guest_w <= 0 || mi->guest_h <= 0 ||
         (mi->view_known && mi->vw == v.w && mi->vh == v.h)) return;
+    if (mi->client_known) {
+        *x = mi->cx / v.scale;
+        *y = mi->cy / v.scale;
+        return;
+    }
     *x = mi->px * v.w / mi->guest_w;
     *y = mi->py * v.h / mi->guest_h;
 }
@@ -213,6 +218,15 @@ void map_inspector_set_mode(MapInspector *mi, MapInspectorMode mode)
     else
         host_pages_open(mi->pages, MAP_INSPECTOR_PAGE);
     host_pages_invalidate(mi->pages);
+}
+
+void map_inspector_set_pointer(MapInspector *mi, int client_x, int client_y)
+{
+    if (mi->client_known && client_x == mi->cx && client_y == mi->cy) return;
+    mi->client_known = 1;
+    mi->cx = client_x;
+    mi->cy = client_y;
+    if (mi->have) host_pages_invalidate(mi->pages);
 }
 
 /* The age never runs backwards on one planet.  A switch this misses shows the
