@@ -210,7 +210,9 @@ default button:
   stay, and the status line says how many.
 - A default that could not work is refused and the saved value is kept.  This
   matters for `game_dir`: without it the next start would ask for the folder
-  again.  To get that on purpose, clear the row instead.
+  again.  `data_dir` is kept too, because your planets would seem to be gone.  To
+  get that on purpose, clear the row instead.  The save folder cannot be cleared if
+  Lovelock is started in the game folder, where planets would then be saved.
 - When there is nothing to reset, no dialog opens.
 
 ### Safe mode

@@ -5107,7 +5107,7 @@ int host_validate_game_dir(const char *text, char *err, size_t errsz)
         if (host_find_file_ci(host_builtin_game_dir(), "SIMEARTH.EXE", found,
                               sizeof found) == 0)
             return 0;
-        snprintf(err, errsz, "kept, because the game cannot start without it");
+        snprintf(err, errsz, "the game cannot start without it");
         return -1;
     }
     if (!*text) return 0;       /* clears the prefs key */
@@ -5129,13 +5129,30 @@ static int host_dir_in_game(const char *dir, const char *game_dir)
            export_dir_check(near_dir, game_dir, err, sizeof err) != 0;
 }
 
+/* The folder the next start would use: what F9 shows, else otherwise. */
+static void host_next_dir(HostUiSettingId id, const char *otherwise, char out[1200])
+{
+    if (!g_host_ui.s[id].text[0] ||
+        host_ui_resolve_rel(g_host_ui.s[id].text, out, 1200) != 0)
+        snprintf(out, 1200, "%s", otherwise);
+}
+
 int host_validate_data_dir(const char *text, char *err, size_t errsz)
 {
-    char resolved[1200];
-    if (!text || !*text) return 0;      /* the current folder */
+    char resolved[1200], game[1200];
+    if (!text) {        /* a reset; the planets would seem to be gone */
+        snprintf(err, errsz, "it has your planets");
+        return -1;
+    }
+    host_next_dir(HOST_UI_SET_GAME_DIR, sim_runtime_game_dir(), game);
+    if (!*text) {       /* the folder Lovelock is started in */
+        if (!host_dir_in_game(g_restart_cwd[0] ? g_restart_cwd : ".", game)) return 0;
+        snprintf(err, errsz, "needed, because Lovelock starts in the game folder");
+        return -1;
+    }
     if (host_resolve_checked(text, "save folder", resolved, err, errsz) != 0)
         return -1;
-    if (host_dir_in_game(resolved, sim_runtime_game_dir())) {
+    if (host_dir_in_game(resolved, game)) {
         snprintf(err, errsz, "use a folder outside the game folder");
         return -1;
     }

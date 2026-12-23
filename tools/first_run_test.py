@@ -340,6 +340,46 @@ def data(c: Case, what: str) -> None:
         c.says("data directory")
 
 
+def ui(*steps: str) -> str:
+    """SIMEARTH_UI_SCRIPT for F9 and then these steps."""
+    return ";".join(f"{300 + 40 * i}:{s}" for i, s in enumerate(["key:F9", *steps]))
+
+
+# From F9: the Save folder and Game dir rows, open for editing and emptied.
+EMPTIED = ["key:ENTER", "press:CTRL+A", "key:BACKSPACE"]
+SAVE_ROW = ["key:TAB"] * 3 + ["key:DOWN", *EMPTIED]
+GAME_ROW = ["key:TAB"] * 5 + ["key:DOWN", *EMPTIED]
+
+
+def f9(c: Case, what: str) -> None:
+    """The save folder and the F9 page."""
+    mine = c.dir / "mine"
+    mine.mkdir()
+    c.prefs.parent.mkdir()
+    body = f"game_dir = {c.game}\ndata_dir = {mine}\n"
+    c.prefs.write_text(body + "volume = 40\n", encoding="utf-8")
+    if what in ("reset_all", "reset_tab"):
+        ups = ["key:UP"] * (2 if what == "reset_all" else 3)
+        first = ["key:TAB"] * 3 if what == "reset_tab" else []
+        c.run(SIMEARTH_UI_SCRIPT=ui(*first, "key:END", *ups, "key:ENTER", "key:RIGHT",
+                                    "key:ENTER"))
+        c.played(mine)
+        c.says("[UI] error id=data_dir reset: it has your planets")
+        c.expect(c.prefs.read_text(encoding="utf-8") ==
+                 body + ("volume = 40\n" if what == "reset_tab" else ""),
+                 f"saved {c.saved()}")
+        c.later(mine)
+    elif what == "clear":
+        c.run(SIMEARTH_UI_SCRIPT=ui(*SAVE_ROW, "key:ENTER"))
+        c.says("[UI] cleared data_dir")
+        c.expect("data_dir" not in c.saved(), f"saved {c.saved()}")
+    elif what == "clear_in_game":
+        c.cwd = c.game
+        c.run(SIMEARTH_UI_SCRIPT=ui(*SAVE_ROW, "key:ENTER"))
+        c.says("[UI] error id=data_dir", "Lovelock starts in the game folder")
+        c.expect(c.saved().get("data_dir") == str(mine), f"saved {c.saved()}")
+
+
 def skipped(c: Case, what: str) -> None:
     """Setup must not come up."""
     empty = c.dir / "empty"
@@ -384,6 +424,7 @@ CASES = {
     "drop": (drop, ["folder", "exe", "second_try"]),
     "data": (data, ["chosen", "in_game", "start_in_game", "unwritable", "share", "cli", "env",
                     "import", "import_cancel", "game_moved", "prefs_in_game", "prefs_lost"]),
+    "f9": (f9, ["reset_all", "reset_tab", "clear", "clear_in_game"]),
     "skipped": (skipped, ["headless", "bad_folder", "cli", "env", "launcher"]),
 }
 
