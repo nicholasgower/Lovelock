@@ -64,7 +64,7 @@ static void test_table(void)
         CHECKF(s->def && host_setting_parse(s, s->def, &i) == 0 &&
                (text || i != -99), "%s: default parses", s->key);
         int hidden = (s->flags & HOST_SET_HIDDEN) != 0;
-        CHECKF(hidden == (id == HOST_UI_SET_WINDOW_STATE), "%s: hidden", s->key);
+        CHECKF(hidden == (id == HOST_UI_SET_WINDOW_STATE || id == HOST_UI_SET_DEVICE_VOLUMES), "%s: hidden", s->key);
         CHECKF(!s->safe || host_setting_parse(s, s->safe, &i) == 0,
                "%s: safe value parses", s->key);
         CHECKF(hidden ? !s->cli_value && !s->cli_on && !s->cli_off && !s->env :
@@ -317,6 +317,7 @@ static void test_prefs_writer(void)
 static void test_window_state(void)
 {
     static HostSettings hs;
+    static char big_volumes[2000];
     char err[256];
     memset(&hs, 0, sizeof hs);
     put("s.ini", "volume = 5\nWindow_State = at=1,2 name=A = B\n");
@@ -334,6 +335,12 @@ static void test_window_state(void)
     memset(&hs, 0, sizeof hs);
     CHECK(host_settings_load_prefs(&hs, "s.ini") == 0);
     CHECK(same(hs.prefs[HOST_UI_SET_WINDOW_STATE].text, ""));
+    snprintf(big_volumes, sizeof big_volumes, "device_volumes = %01500d\nvolume = 5\n", 1);
+    put("s.ini", big_volumes);
+    memset(&hs, 0, sizeof hs);
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == 0);
+    CHECK(same(hs.prefs[HOST_UI_SET_DEVICE_VOLUMES].text, ""));
+    CHECK(hs.prefs[HOST_UI_SET_VOLUME].i == 5);
     /* Neither does one of any length, and saving replaces it.  Other keys keep
      * the error. */
     static const int extra[] = { 1000, 1007, 1008, 1009, 1010, 1023, 1024, 5000 };

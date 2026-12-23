@@ -101,6 +101,11 @@ typedef struct HostUi {
     int hover_row, hover_button, hover_tab;     /* -1 = none */
     HwList list;                /* the tab's rows and their scroll position */
     HostPages pages;
+    /* The volume without a device of its own, and the device that plays now ("" =
+     * the system default).  s[HOST_UI_SET_VOLUME] is what is heard. */
+    int main_volume;
+    HostUiSource main_volume_source;
+    char volume_device[400];
     int restart_requested;
     int safe_mode;              /* changes stay in this session */
     int safe_mode_done;         /* a reset was saved: Restart leaves it */
@@ -144,6 +149,10 @@ int host_ui_step_setting(HostUi *ui, HostUiSettingId id, int steps);
 /* Save and apply the text of a list or path setting, as the row's text field
  * would.  Returns HOST_UI_EVENT_* and sets ui->status like the above. */
 int host_ui_set_text(HostUi *ui, HostUiSettingId id, const char *text);
+/* The output device that plays from now on, "" = the system default.  Uses its
+ * remembered volume, or else the main one, unless the volume is fixed by CLI or
+ * env.  Nothing is saved: that happens when the volume is changed. */
+void host_ui_set_output_device(HostUi *ui, const char *device);
 /* The Play test tone row, for another page; the message goes to ui->status. */
 int host_ui_play_test_tone(HostUi *ui);
 void host_ui_clear_message(HostUi *ui);

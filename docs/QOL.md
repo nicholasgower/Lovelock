@@ -202,7 +202,9 @@ a first run still uses the built-in defaults unchanged.  `game_dir` is a safe
 fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
 changed settings to this file (comments/unrelated keys preserved).  Apart from
 that, only the `window_state` line is written automatically (see
-[Remembered window](#remembered-window)); the last game folder is not.
+[Remembered window](#remembered-window)); the last game folder is not.  Changing the
+volume of a chosen output device writes `device_volumes` instead of `volume`
+([AUDIO.md](AUDIO.md#10-volume-of-each-output-device)).
 
 `save_dir` moves saves, screenshots, logs and `work/`.  Unlike `--data-dir` it
 never changes which prefs file is used, because it is read from that file.  It

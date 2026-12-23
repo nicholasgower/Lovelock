@@ -68,6 +68,20 @@ static inline size_t audio_output_id_len(const char *text)
     return end ? (size_t)(end - text) : text[0] == '{' ? strlen(text) : 0;
 }
 
+/* Length of a name without the " (2)" that SDL adds to the second device of a
+ * name.  It also does so when the same device is plugged in again. */
+static inline size_t audio_output_base_len(const char *name)
+{
+    size_t len = strlen(name), i = len;
+    if (!i || name[--i] != ')') return len;
+    size_t end = i;
+    while (i && name[i - 1] >= '0' && name[i - 1] <= '9') i--;
+    if (i == end || i < 3 || name[i - 1] != '(' || name[i - 2] != ' ' ||
+        name[i] == '0' || (end - i == 1 && name[i] == '1'))
+        return len;
+    return i - 2;
+}
+
 /* The name in a saved text, for showing it. */
 static inline const char *audio_output_text_name(const char *text)
 {
@@ -78,6 +92,12 @@ static inline const char *audio_output_text_name(const char *text)
 void audio_output_status(AudioOutputStatus *out);
 /* Goes up whenever the status changes. */
 unsigned audio_output_changes(void);
+
+/* The chosen device if it is the one playing, as a text that stays the same when
+ * it is plugged in again; "" = the system default, or nothing open. */
+const char *audio_output_current(void);
+/* Called with that whenever a stream opens, before it plays. */
+void audio_output_on_open(void (*fn)(const char *device));
 
 /* Call often.  Notices a lost device, goes back to the chosen one when it
  * returns, and keeps the synthesizers in step while nothing is open. */

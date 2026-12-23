@@ -885,3 +885,45 @@ SDL variant switches on the `dummy` driver.  `page_audio_test.c` covers the page
 6. Start with the chosen device unplugged, then plug it in.  The same with System
    default and no device at all.
 7. Let the PC sleep and wake up: the sound returns.
+
+## 10. Volume of each output device
+
+A device that was chosen under Output device can have a volume of its own.  It gets one
+when Volume is changed while that device plays, in F9 or with a shortcut.  Until then,
+and with the system default, the main volume (`volume`) counts.
+
+What is heard, in this order:
+
+1. `--volume` or `SIMEARTH_VOLUME`: for every device in this run.  Volume is then locked
+   in F9, and nothing is saved.
+2. The volume of the device that plays, if it was chosen and has one.
+3. Prefs `volume`, else 100.
+
+If the chosen device is unplugged, the system default plays with the main volume, and
+the device gets its own back when it returns.  `audio_output_on_open()` sets the volume
+before the new stream plays, so no block is heard at the wrong one.  The F9 row always
+shows the volume that is heard.
+
+They are saved as one hidden prefs line, only when a volume is changed:
+
+    device_volumes = 80 {0.0.0.00000000}.{2c1d...} | 45 USB Headset
+
+- **Key:** the endpoint id on Windows; with SDL the name that was chosen, even if SDL
+  calls the device `X (2)` now.  For a name without an entry, the only one that is equal
+  without such a number counts.  `%`, `|` and control characters are written as `%XX`.
+- **Damaged entries** are ignored and go when the line is written again.  The line stays
+  below 960 bytes, about 15 devices on Windows; the one changed longest ago goes first.
+- **Reset** of the Audio tab or of everything also forgets these volumes.
+- **Safe mode** neither uses nor changes them.
+- **Mute is not kept per device.**  Unplugging muted headphones must not turn the
+  speakers on.  [Mute sources](#mute-sources) do not depend on the device either, so none can
+  stick when one is lost.
+- **System default:** which device that is cannot be told, so all of them share the main
+  volume.  Choose a device by name to give it its own.
+- A reinstalled driver can change the endpoint id.  The main volume then counts again.
+
+Tests: `device_volumes_test.c` (the line), `settings_tabs_test.c` (F9, prefs, precedence,
+resets, safe mode) and `audio_output_test.c` (when it is set, with mute and unplugging).
+
+**Manual check, not done yet:** choose two real devices, give each a volume, switch,
+unplug one, and restart.

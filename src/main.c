@@ -6078,6 +6078,18 @@ int host_apply_audio_latency(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+/* Used when a device opens; see host_ui_set_output_device(). */
+int host_apply_device_volumes(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)v; (void)err; (void)errsz;
+    return 0;
+}
+
+static void ui_output_opened(const char *device)
+{
+    host_ui_set_output_device(&g_host_ui, device);
+}
+
 int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -7606,6 +7618,8 @@ int main(int argc, char **argv)
             host_error_report(HOST_ERR_SAVE_FOLDER_SAFE, used, "%s.", save_notice);
         }
         host_ui_set_safe_mode(&g_host_ui, hs);
+        ui_output_opened(audio_output_current());
+        audio_output_on_open(ui_output_opened);
         ui_headless_client_init();
         ui_clipboard_init();
         ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);

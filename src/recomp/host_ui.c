@@ -5,6 +5,7 @@
  */
 #include "host_ui.h"
 #include "audio_output.h"
+#include "host/device_volumes.h"
 #include "host/page_dashboard.h"
 #include "host/page_mapview.h"
 #include "host/host_clipboard.h"
@@ -159,6 +160,12 @@ static void ui_default_state(int id, HostUiSettingState *st)
         (void)host_setting_parse(s, s->def, &st->i);
 }
 
+static void ui_main_volume(HostUi *ui)
+{
+    ui->main_volume = ui->s[HOST_UI_SET_VOLUME].i;
+    ui->main_volume_source = ui->s[HOST_UI_SET_VOLUME].source;
+}
+
 void host_ui_init(HostUi *ui, const HostUiHost *host)
 {
     if (!ui) return;
@@ -174,6 +181,7 @@ void host_ui_init(HostUi *ui, const HostUiHost *host)
     ui->initialized = 1;
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
         ui_default_state(id, &ui->s[id]);
+    ui_main_volume(ui);
 }
 
 int host_ui_set_initial(HostUi *ui, HostUiSettingId id, const char *text,
@@ -188,6 +196,7 @@ int host_ui_set_initial(HostUi *ui, HostUiSettingId id, const char *text,
         snprintf(st.text, sizeof st.text, "%s", text ? text : "");
     st.source = source;
     ui->s[id] = st;
+    if (id == HOST_UI_SET_VOLUME) ui_main_volume(ui);
     return 0;
 }
 
@@ -348,10 +357,19 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
         ui_log(ui, "[UI] error id=%s: no prefs file", desc->key);
         return -1;
     }
+    /* A chosen output device has its own volume; the main one stays. */
+    int own = id == HOST_UI_SET_VOLUME && ui->volume_device[0];
+    char volumes[DEVICE_VOLUMES_MAX];
+    HostUiSettingState *all = &ui->s[HOST_UI_SET_DEVICE_VOLUMES];
+    if (own && !device_volumes_set(all->text, ui->volume_device, cand->i, volumes,
+                                   sizeof volumes))
+        own = 0;
     int clear_optional = desc->type == HOST_TYPE_PATH && !persist[0];
     int wrc = clear_optional ?
         host_prefs_remove_key(ui->host.prefs_path, desc->key, err, sizeof err) :
-        host_prefs_update_file(ui->host.prefs_path, desc->key, persist,
+        host_prefs_update_file(ui->host.prefs_path,
+                               own ? host_setting(HOST_UI_SET_DEVICE_VOLUMES)->key :
+                                     desc->key, own ? volumes : persist,
                                err, sizeof err);
     if (wrc != 0) {
         if (!err[0]) snprintf(err, sizeof err, "cannot update prefs");
@@ -368,8 +386,21 @@ static int ui_commit_state(HostUi *ui, HostUiSettingId id,
     ui->s[id].source = clear_optional ? HOST_UI_SRC_DEFAULT : HOST_UI_SRC_PREFS;
     ui->s[id].pending_restart = desc->restart_required ? 1 : 0;
     ui->s[id].session = 0;
+    if (own) {
+        snprintf(all->text, sizeof all->text, "%s", volumes);
+        all->source = HOST_UI_SRC_PREFS;
+        all->session = 0;
+    } else if (id == HOST_UI_SET_VOLUME) {
+        ui_main_volume(ui);
+    }
     if (changed) *changed = 1;
-    if (clear_optional) {
+    if (own) {
+        ui_status(ui, 0, host_text("settings.status.saved_device",
+                                   "Saved %s = %s for %s"), desc->key, persist,
+                  audio_output_text_name(ui->volume_device));
+        ui_log(ui, "[UI] set %s=%s source=prefs mode=live scope=device",
+               desc->key, persist);
+    } else if (clear_optional) {
         int later = desc->restart_required;
         ui_status(ui, 0, later ?
                   host_text("settings.status.cleared",
@@ -469,6 +500,28 @@ int host_ui_set_text(HostUi *ui, HostUiSettingId id, const char *text)
     }
     host_pages_invalidate(&ui->pages);
     return r;
+}
+
+void host_ui_set_output_device(HostUi *ui, const char *device)
+{
+    if (!ui || !ui->initialized) return;
+    snprintf(ui->volume_device, sizeof ui->volume_device, "%s", device);
+    /* Safe mode uses nothing that was saved. */
+    if (ui->safe_mode || host_ui_setting_locked(ui, HOST_UI_SET_VOLUME)) return;
+    const HostUiSettingState *all = &ui->s[HOST_UI_SET_DEVICE_VOLUMES];
+    HostUiSettingState *st = &ui->s[HOST_UI_SET_VOLUME], next = *st;
+    next.i = ui->main_volume;
+    next.source = ui->main_volume_source;
+    /* After a reset for this session they are saved, but not in use. */
+    if (*device && !all->session &&
+        device_volumes_get(all->text, device, &next.i))
+        next.source = HOST_UI_SRC_PREFS;
+    char err[256];
+    if (next.i != st->i &&
+        ui_apply_live(ui, HOST_UI_SET_VOLUME, &next, err, sizeof err) != 0)
+        return;
+    *st = next;
+    host_pages_invalidate(&ui->pages);
 }
 
 void host_ui_clear_message(HostUi *ui)
@@ -662,6 +715,7 @@ static int ui_reset_setting(HostUi *ui, HostUiSettingId id, char *err,
     ui->s[id] = def;
     ui_log(ui, "[UI] reset id=%s value=%s mode=%s", s->key, now,
            s->restart_required ? "restart-required" : "live");
+    if (id == HOST_UI_SET_VOLUME) ui_main_volume(ui);
     return 0;
 }
 
@@ -697,8 +751,12 @@ static int ui_reset_session(HostUi *ui)
         }
         def.source = st->source;
         def.session = st->source == HOST_UI_SRC_PREFS;
+        /* Kept, so that a change of one device does not lose the others. */
+        if (id == HOST_UI_SET_DEVICE_VOLUMES)
+            snprintf(def.text, sizeof def.text, "%s", st->text);
         *st = def;
-        if (is_hidden) hidden = 1;
+        if (id == HOST_UI_SET_VOLUME) ui_main_volume(ui);
+        if (is_hidden) hidden = 1 + id;
         else changed++;
         ui_log(ui, "[UI] reset id=%s value=%s mode=session", s->key, now);
     }
@@ -707,7 +765,10 @@ static int ui_reset_session(HostUi *ui)
     if (failed) {
         ui_status(ui, 1, "%s", first_err);
     } else if (hidden && !changed && !waiting) {
-        ui_status(ui, 0, "%s", host_text("settings.status.reset_window_session",
+        ui_status(ui, 0, "%s", hidden == 1 + HOST_UI_SET_DEVICE_VOLUMES ?
+                  host_text("settings.status.reset_volumes_session",
+                  "Device volumes not used this session, but still saved") :
+                  host_text("settings.status.reset_window_session",
                   "Window position not used this session, but still saved"));
     } else {
         char kept[64];
@@ -752,7 +813,7 @@ static int ui_confirm_reset(HostUi *ui)
         } else if (ui->s[id].source != HOST_UI_SRC_DEFAULT || ui->s[id].session) {
             int rc = ui_reset_setting(ui, (HostUiSettingId)id, err, sizeof err);
             if (rc == 0) {
-                if (s->flags & HOST_SET_HIDDEN) hidden = 1;
+                if (s->flags & HOST_SET_HIDDEN) hidden = 1 + id;
                 else changed++;
                 restart |= ui->s[id].pending_restart;
                 continue;
@@ -792,8 +853,11 @@ static int ui_confirm_reset(HostUi *ui)
         ui_status(ui, 0, "%s", host_text("settings.status.reset_safe",
                   "Reset saved.  Restart game now leaves safe mode."));
     } else if (hidden && !changed) {
-        ui_status(ui, 0, "%s", host_text("settings.status.reset_window",
-                                         "Window position forgotten"));
+        ui_status(ui, 0, "%s", hidden == 1 + HOST_UI_SET_DEVICE_VOLUMES ?
+                  host_text("settings.status.reset_volumes",
+                            "Device volumes forgotten") :
+                  host_text("settings.status.reset_window",
+                            "Window position forgotten"));
     } else {
         char kept[64];
         kept[0] = '\0';

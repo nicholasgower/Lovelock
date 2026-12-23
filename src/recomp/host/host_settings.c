@@ -177,8 +177,9 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     },
     [HOST_UI_SET_VOLUME] = {
         .key = "volume", .label = "Volume",
-        .help = "Output volume, 0 to 100.  Music and Sound Effects are "
-                "separate switches in the game's own Options menu.",
+        .help = "0 to 100.  Each device chosen under Output device keeps its "
+                "own.  Music and Sound Effects are switches in the game's "
+                "Options menu.",
         .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_INT,
         .def = "100", .min = 0, .max = 100, .step = 5,
         .flags = HOST_SET_EXPORT,
@@ -570,6 +571,15 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line =
         "# keymap = C:\\path\\to\\keys.map     # optional host key remap file\n",
         .validate = host_validate_keymap,
+    },
+    /* Written when the volume changes on a chosen device (device_volumes.h). */
+    [HOST_UI_SET_DEVICE_VOLUMES] = {
+        .key = "device_volumes", .label = "Device volumes",
+        .help = "The volume of each output device.",
+        .tab = HOST_TAB_AUDIO, .type = HOST_TYPE_LIST, .def = "",
+        .empty_text = "none", .flags = HOST_SET_HIDDEN,
+        .section = HOST_HELP_AUDIO_SAVE, .usage = "", .prefs_line = "",
+        .apply = host_apply_device_volumes,
     },
     /* Not checked here: a damaged value is ignored, not an error at startup
      * (host/window_state.h). */
@@ -980,9 +990,13 @@ static int ui_line_matches_key(const char *line, size_t len, const char *key);
 
 /* An overlong line is an error, except for data Lovelock saves by itself: that
  * is only damaged, and is ignored like any other bad value of it. */
-static int prefs_long_line_ok(const char *line, size_t len)
+static const char *prefs_long_line_ok(const char *line, size_t len)
 {
-    return ui_line_matches_key(line, len, g_settings[HOST_UI_SET_WINDOW_STATE].key);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        if ((g_settings[id].flags & HOST_SET_HIDDEN) &&
+            ui_line_matches_key(line, len, g_settings[id].key))
+            return g_settings[id].key;
+    return NULL;
 }
 
 #define PREFS_LINE_MAX 1024     /* with the newline and terminator */
@@ -1030,14 +1044,13 @@ int host_settings_load_prefs(HostSettings *hs, const char *path)
         lineno++;
         size_t len = strlen(line);
         if (len == sizeof(line) - 1 && line[len - 1] != '\n') {
-            int ok = prefs_long_line_ok(line, len);
+            const char *ok = prefs_long_line_ok(line, len);
             if (!ok)
                 rc = prefs_problem(hs, "error: %s:%d: line too long\n", path, lineno);
             for (int c = 0; (ok || hs->safe_mode) && c != EOF && c != '\n'; )
                 c = fgetc(f);
             if (!ok) continue;
-            snprintf(line, sizeof line, "%s =",
-                     g_settings[HOST_UI_SET_WINDOW_STATE].key);
+            snprintf(line, sizeof line, "%s =", ok);
         }
         rc = prefs_line(hs, path, lineno, line);
     }
