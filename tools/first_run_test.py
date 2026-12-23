@@ -49,10 +49,11 @@ def pla(fill: int) -> bytes:
     return bytes(b)
 
 
-def tree(d: Path) -> dict[str, tuple[int, bytes]]:
+def tree(d: Path, skip: Path | None = None) -> dict[str, tuple[int, bytes]]:
+    """What is in d, except for a save folder skip that is there on purpose."""
     return {str(p.relative_to(d)): (p.stat().st_mtime_ns,
                                     p.read_bytes() if p.is_file() else b"")
-            for p in d.rglob("*")}
+            for p in d.rglob("*") if skip is None or not p.is_relative_to(skip)}
 
 
 class Case:
@@ -69,6 +70,7 @@ class Case:
         for f in source.iterdir():
             if f.is_file():
                 shutil.copyfile(f, self.game / (f.name.lower() if lower else f.name.upper()))
+        self.skip: Path | None = None
         self.fails: list[str] = []
         self.text, self.rc = "", None
 
@@ -87,7 +89,7 @@ class Case:
         if dialog is not None:
             e["SIMEARTH_FILE_DIALOG_SCRIPT"] = dialog
         e.update(env)
-        before = tree(self.game)
+        before = tree(self.game, self.skip)
         try:
             p = subprocess.run([str(self.exe), *(args or [])], cwd=self.cwd, env=e,
                                timeout=60, stdin=subprocess.DEVNULL,
@@ -99,7 +101,7 @@ class Case:
         self.text = out.decode("utf-8", "replace")
         with open(self.dir / "run.log", "a", encoding="utf-8") as f:
             f.write(self.text + "\n========\n")
-        self.expect(tree(self.game) == before, "the game folder changed")
+        self.expect(tree(self.game, self.skip) == before, "the game folder changed")
 
     def expect(self, cond: bool, what: str) -> None:
         if not cond:
@@ -329,15 +331,123 @@ def data(c: Case, what: str) -> None:
         c.expect(BOOT in c.text and c.saved() == {"game_dir": str(moved),
                                                   "data_dir": str(mine)},
                  f"not repaired: {c.saved()}")
-    elif what in ("prefs_in_game", "prefs_lost"):
-        # A folder named by hand in the settings file.
-        (c.dir / "file").write_text("x")
-        bad = c.game / "saves" if what == "prefs_in_game" else c.dir / "file" / "x"
-        c.prefs.parent.mkdir()
-        c.prefs.write_text(f"game_dir = {c.game}\ndata_dir = {bad}\n", encoding="utf-8")
+    elif what == "fixed_in_game":
+        inside = c.skip = c.game / "saves"
+        inside.mkdir()
+        c.run(begin + "close", None, ["--data-dir", str(inside)])
+        c.says("Saves go to a folder in there", "usable=0")
+        c.expect(c.rc == 0 and BOOT not in c.text and not c.saved(), f"exit {c.rc}")
+
+
+def lost(c: Case, what: str) -> None:
+    """The saved save folder cannot be used."""
+    back = "key:BACKTAB;"           # Close has the focus
+    safe, retry, choose = (back * n + ENTER for n in (1, 2, 3))
+    bad, new = c.dir / "drive" / "saves", c.dir / "new"
+    if what in ("in_game", "safe_in_game"):
+        bad = c.game / "saves"
+    elif what == "read_only":
+        c.dir.joinpath("drive").write_text("x")
+    elif what in ("retry", "safe_good"):
+        bad.mkdir(parents=True)
+    c.prefs.parent.mkdir()
+    body = f"game_dir = {c.game}\ndata_dir = {bad}\n"
+    c.prefs.write_text(body, encoding="utf-8")
+    kept = True
+    if what == "headless":
         c.run()
+        c.says(f"the save folder '{bad}' cannot be used")
+        c.expect("page_open" not in c.text, "a page was shown")
+    elif what in ("page", "in_game", "read_only"):
+        c.run("key:ESC")
+        c.says("page_open code=save-folder", f"set by data_dir in {c.prefs}",
+               "in the game folder" if what == "in_game" else "it does not exist")
+    elif what == "retry_fails":
+        c.run(retry + "key:ESC")
+        c.says("status Still not usable: it does not exist")
+    elif what == "choose_cancel":
+        c.run(choose + "key:ESC", "cancel")
+        c.says("action choose_save_dir result=0")
+    elif what == "choose_in_game":
+        c.run(choose + "key:ESC", f"folder:{c.game / 'x'}")
+        c.says("status That is in the game folder")
+    elif what in ("choose", "retry", "safe"):
+        # The page starts Lovelock again and exits with 0.
+        env = {"SIMEARTH_SAVE_DIR_FAULT": "1"} if what == "retry" else {}
+        c.run({"choose": choose, "retry": retry, "safe": safe}[what],
+              f"folder:{new}" if what == "choose" else None, **env)
+        used = {"choose": new, "retry": bad, "safe": c.cwd}[what]
+        c.expect(c.rc == 0 and c.text.count(BOOT) == 1, f"exit {c.rc}")
+        c.expect((used / "logs" / "lovelock.log").is_file(), f"no log in {used}")
+        if what == "choose":
+            c.expect(c.saved() == {"game_dir": str(c.game), "data_dir": str(new)},
+                     f"saved {c.saved()}")
+            kept = False
+            c.later(new)
+        c.expect(used == c.cwd or not list(c.dir.joinpath("start here").iterdir()),
+                 "files in the start folder")
+        c.expect(what == "retry" or not bad.exists(), "the lost folder was made again")
+        c.expect(not kept or c.prefs.read_text(encoding="utf-8") == body, "prefs changed")
+        return
+    elif what in ("safe_page", "safe_in_game", "safe_good"):
+        used = c.cwd
+        if what == "safe_good":
+            used = bad
+        elif what == "safe_in_game":
+            c.cwd = c.game
+            used = c.prefs.parent / "data"
+        c.run(None, None, ["--safe-mode"], SIMEARTH_UI_SCRIPT="500:key:ESC")
+        c.played(used)
+        if what == "safe_good":
+            c.expect("save-folder" not in c.text, "a warning without a reason")
+        else:
+            c.says(f"planets are saved in '{used}'", "page_open code=save-folder-safe",
+                   "page_close")
+    if not what.startswith("safe"):
         c.expect(c.rc == 2 and BOOT not in c.text, f"exit {c.rc}")
-        c.says("data directory")
+        c.expect(not list(c.cwd.iterdir()), "files in the start folder")
+    c.expect(what == "safe_good" or not bad.exists(), "the lost folder was made again")
+    c.expect(c.prefs.read_text(encoding="utf-8") == body, "prefs changed")
+
+
+def pair(c: Case, what: str) -> None:
+    """The game folder changes to one that has the save folder in it."""
+    game2, new = c.dir / "game two", c.dir / "new"
+    shutil.copytree(c.game, game2)
+    mine = game2 / "saves"
+    mine.mkdir()
+    before = tree(game2, mine)      # which starts as a good save folder
+    first = c.dir / "gone" if what.startswith("page") else c.game
+    c.prefs.parent.mkdir()
+    prefs_dir = c.dir / "mine" if what == "f9_save_dir" else mine
+    prefs_dir.mkdir(exist_ok=True)
+    fixed = what == "page_fixed"
+    body = f"game_dir = {first}\n" + ("" if fixed else f"data_dir = {prefs_dir}\n")
+    c.prefs.write_text(body, encoding="utf-8")
+    choose = "key:BACKTAB;key:ENTER;"
+    if what == "f9_game_dir":
+        c.run(SIMEARTH_UI_SCRIPT=ui(*GAME_ROW, f"str:{game2}", "key:ENTER"))
+        c.says("[UI] error id=game_dir", "your save folder is in there")
+    elif what == "f9_save_dir":     # with the other change still waiting for a restart
+        c.run(SIMEARTH_UI_SCRIPT=ui(
+            *GAME_ROW, f"str:{game2}", "key:ENTER", "key:HOME",
+            *["key:BACKTAB"] * 2, "key:HOME", "key:DOWN", *EMPTIED, f"str:{mine}",
+            "key:ENTER"), SIMEARTH_WATCHDOG="5")
+        c.says("[UI] set game_dir=", "[UI] error id=data_dir",
+               "use a folder outside the game folder")
+        body = body.replace(str(first), str(game2))
+    elif what == "page":
+        c.run(choose, f"folder:{game2};folder:{new}")
+        c.expect(c.rc == 0 and c.text.count(BOOT) == 1, f"exit {c.rc}")
+        body = f"game_dir = {game2}\ndata_dir = {new}\n"
+    elif what == "page_cancel":
+        c.run(choose + "key:ESC", f"folder:{game2};cancel")
+        c.says("Not changed: your save folder is in that game folder")
+    elif what == "page_fixed":
+        c.run(choose + "key:ESC", f"folder:{game2}", ["--data-dir", str(mine)])
+        c.says("Saves go to a folder in there")
+    c.expect(c.prefs.read_text(encoding="utf-8") == body, f"saved {c.saved()}")
+    c.expect(tree(game2, mine) == before, "the other game folder changed")
 
 
 def ui(*steps: str) -> str:
@@ -423,7 +533,11 @@ CASES = {
                         "lowercase"]),
     "drop": (drop, ["folder", "exe", "second_try"]),
     "data": (data, ["chosen", "in_game", "start_in_game", "unwritable", "share", "cli", "env",
-                    "import", "import_cancel", "game_moved", "prefs_in_game", "prefs_lost"]),
+                    "import", "import_cancel", "game_moved", "fixed_in_game"]),
+    "lost": (lost, ["headless", "page", "in_game", "read_only", "retry", "retry_fails",
+                    "choose", "choose_cancel", "choose_in_game", "safe", "safe_page",
+                    "safe_in_game", "safe_good"]),
+    "pair": (pair, ["f9_game_dir", "f9_save_dir", "page", "page_cancel", "page_fixed"]),
     "f9": (f9, ["reset_all", "reset_tab", "clear", "clear_in_game"]),
     "skipped": (skipped, ["headless", "bad_folder", "cli", "env", "launcher"]),
 }

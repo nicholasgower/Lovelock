@@ -191,8 +191,10 @@ that, only the `window_state` line is written automatically (see
 [Remembered window](#remembered-window)); the last game folder is not.
 
 `data_dir` moves saves, screenshots, logs and `work/`.  Unlike `--data-dir` it
-never changes which prefs file is used, because it is read from that file.  A
-folder inside the game folder is refused.
+never changes which prefs file is used, because it is read from that file.  It
+must exist, be writable and be outside the game folder.  Otherwise Lovelock stops
+with exit code 2 and an [error page](CRASH.md#error-page-issue-27), where you can
+choose another folder or try again.  It never saves somewhere else by itself.
 
 ## First-run setup
 
@@ -258,6 +260,11 @@ What safe mode does:
   found in the file is printed.
 - `game_dir`, `exe` and `SIMEARTH_DIR` still count, because the game cannot start
   without its files.  If one of them is wrong, pass `--game-dir` or `--exe`.
+- `data_dir` counts too, so your planets are where you expect them.  If that folder
+  cannot be used, safe mode starts anyway.  A page over the game and the console
+  name the folder it uses until you close the game: the one Lovelock was started
+  in, or `data` beside the prefs file if that one is the game folder or cannot be
+  written.  The setting stays as it is.
 - Other command line options still apply, so you can try one setting at a time:
   `--safe-mode --scale 2`.  A wrong option still exits with code 2.
 - It never changes or creates the prefs file unless you choose **Save reset**.

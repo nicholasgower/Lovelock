@@ -77,7 +77,9 @@ wherever it was before.
 | Missing or damaged `SIMEARTH.EXE`, `.OVL`, `.DAT`, `.NDX` or `SIMEARTH.CFG`; bad display or sound mode in it | Open folder, Choose game folder |
 | Bad line in the host prefs file, unusable keymap | Open folder, Start in safe mode |
 | Bad `SIMEARTH_*` variable | Start in safe mode |
-| Data folder cannot be used | Open folder |
+| Data folder from `--data-dir` or a variable cannot be used | Open folder |
+| Saved save folder (`data_dir`) cannot be used | Open folder, Choose another save folder, Try again, Start in safe mode |
+| In safe mode: planets are saved in another folder for now | Open folder |
 | No game window | Open folder, Start in safe mode, Reset display |
 | Failed save, snapshot, backup or file window; a file chosen in the game folder | Open folder |
 
@@ -87,6 +89,12 @@ wherever it was before.
   says that the shortcut or variable needs changing too.  When RecompLauncher
   started the game, it says to run setup again instead.  A saved `exe` is
   removed, because it would be used instead of the chosen folder.
+  If your save folder is inside the chosen game folder, it asks for another one
+  right away, and changes nothing unless you choose both.
+- **Choose another save folder** saves the folder as `data_dir` and starts again.
+  Planets in the old folder stay there.  **Try again** starts again once the old
+  folder is back, for example after connecting its drive.  A missing save folder is
+  never made again, because planets could then go to the wrong drive unnoticed.
 - **Reset display** removes `scale`, `fullscreen`, `display_filter`,
   `display_aspect`, `display_scaling` and the saved window place from the prefs
   file and starts again (`g_display_reset` in `main.c`).  It is not offered if one
@@ -115,6 +123,8 @@ buttons are in the table in `host_error.c`.  `host/preboot.h` (also used by
 `SIMEARTH_PREBOOT_SCRIPT` (steps in `host/preboot.h`) replaces the window before
 and after the game, `SIMEARTH_UI_SCRIPT` the one during it, and
 `SIMEARTH_DISPLAY_FAULT=1` pretends that the game window failed.
+`SIMEARTH_SAVE_DIR_FAULT=1` pretends that the save folder is missing until the page
+looks again.
 
 Check by hand on a real desktop: start with an empty `--game-dir` and use each
 button, close the page with Esc, a click and the window's close button, and paste

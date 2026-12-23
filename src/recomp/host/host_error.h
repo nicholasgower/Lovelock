@@ -22,6 +22,7 @@ extern "C" {
 typedef enum HostErrorCode {
     HOST_ERR_NONE = 0,
     HOST_ERR_DATA_DIR,          /* data folder cannot be created or entered */
+    HOST_ERR_SAVE_FOLDER,       /* the same, when it is data_dir in host.ini */
     HOST_ERR_PREFS,             /* host.ini cannot be read or has a bad line */
     HOST_ERR_ENVIRONMENT,       /* bad SIMEARTH_* variable */
     HOST_ERR_KEYMAP,
@@ -39,6 +40,7 @@ typedef enum HostErrorCode {
     HOST_ERR_DIALOG_GAME_DIR,   /* a file in the original game folder */
     HOST_ERR_DIALOG,
     HOST_ERR_BACKUP,            /* the save itself worked */
+    HOST_ERR_SAVE_FOLDER_SAFE,  /* safe mode saves somewhere else */
     HOST_ERR_COUNT
 } HostErrorCode;
 
@@ -47,6 +49,8 @@ typedef enum HostErrorAction {
     HOST_ERR_ACT_COPY = 0,
     HOST_ERR_ACT_OPEN_FOLDER,
     HOST_ERR_ACT_CHOOSE_GAME_DIR,
+    HOST_ERR_ACT_CHOOSE_SAVE_DIR,
+    HOST_ERR_ACT_RETRY,
     HOST_ERR_ACT_SAFE_MODE,
     HOST_ERR_ACT_RESET_DISPLAY,
     HOST_ERR_ACT_CLOSE,
