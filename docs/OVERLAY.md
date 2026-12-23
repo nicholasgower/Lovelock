@@ -483,7 +483,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `dpi:n` | from now on every monitor has this scaling, 96 = 100% (needs a window, such as SDL's dummy driver) |
-| `window:x:y` | move the SDL window; with `SIMEARTH_UI_MONITORS` this can be to another simulated monitor |
+| `winpos:x:y` | move the SDL window; with `SIMEARTH_UI_MONITORS` this can be to another simulated monitor |
 | `stall:ms` | sleep on the main thread, like a busy PC; see [TESTING.md](TESTING.md#script-holds) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
 | `shot:save` / `shot:copy` / `shot:reveal` | the F12, Ctrl+F12 and Shift+F12 screenshot actions (guest frame only, never the overlay) |

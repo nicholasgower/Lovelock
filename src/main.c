@@ -2205,7 +2205,7 @@ enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
     UI_SCRIPT_CLICK,
-    UI_SCRIPT_CLIP, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINDOW
+    UI_SCRIPT_CLIP, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINPOS
 };
 struct UiScriptEv {
     unsigned long ms;
@@ -2373,12 +2373,12 @@ static void ui_script_parse(void)
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
             e->ms = ms; e->kind = UI_SCRIPT_DPI; e->key = atoi(seg + 4);
-        } else if (segn > 7 && strncmp(seg, "window:", 7) == 0) {
+        } else if (segn > 7 && strncmp(seg, "winpos:", 7) == 0) {
             int x, y;
             if (sscanf(seg + 7, "%d:%d", &x, &y) == 2) {
                 struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
                 memset(e, 0, sizeof *e);
-                e->ms = ms; e->kind = UI_SCRIPT_WINDOW; e->x = x; e->y = y;
+                e->ms = ms; e->kind = UI_SCRIPT_WINPOS; e->x = x; e->y = y;
             }
         } else if (segn > 5 && strncmp(seg, "shot:", 5) == 0) {
             static const char *const acts[] = { "save", "copy", "reveal" };
@@ -2708,7 +2708,7 @@ static int host_ui_script_poll(void)
         else if (e->kind == UI_SCRIPT_DPI)
             window_place_force_dpi(e->key);
 #if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
-        else if (e->kind == UI_SCRIPT_WINDOW)
+        else if (e->kind == UI_SCRIPT_WINPOS)
             SDL_SetWindowPosition(g_sdl_win, e->x, e->y);
 #endif
         else if (e->kind == UI_SCRIPT_CLIP)

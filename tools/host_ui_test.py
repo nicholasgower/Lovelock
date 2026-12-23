@@ -1228,7 +1228,7 @@ class BootSuite:
         # Dropped with its center just left of the edge, where the grown window
         # would have its center on the right again; then back.
         case("drop_near_edge", "2880,0,1920,1080,96;0,0,2880,1800,144",
-             ["--scale", "2"], "900:window:3000:200;1500:window:2112:300;2100:window:2600:200",
+             ["--scale", "2"], "900:winpos:3000:200;1500:winpos:2112:300;2100:winpos:2600:200",
              ["dpi=144 client=1920x1050", "placed at 0,",   # opened on the left
               "dpi=96 client=1280x700", "moved to 3320,375",
               "dpi=144 client=1920x1050", "moved to 960,125",
