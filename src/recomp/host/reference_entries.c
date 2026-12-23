@@ -143,9 +143,10 @@ static const HostReferenceEntry g_entries[] = {
     { "quitting", HOST_REF_SAVES, "Quitting",
       "Choose Quit in the File menu.  If a planet is running, the game asks "
       "whether to save it, throw the changes away or keep playing.\n\n"
-      "If you close the window instead, Lovelock asks the same when there is "
+      "If you close the window instead, for example with Alt+F4, or restart from "
+      "the settings ({overlay}), Lovelock asks the same when there is "
       "unsaved progress.",
-      "exit close leave discard", NULL,
+      "exit close leave discard alt+f4 restart", NULL,
       "docs/PLAYTEST.md, clean quit; window 25 in docs/GUEST_UI.md; "
       "docs/SAVE_SERVICE.md, Leaving" },
 
