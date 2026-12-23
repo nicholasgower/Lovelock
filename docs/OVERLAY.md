@@ -530,7 +530,7 @@ every C test it finds:
 | `tools/host_tests/host_actions_test.c` | 668 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
-| `tools/host_tests/window_size_test.c` | 4,718 | window size for each `scale`, aspect and monitor scaling, and moves between them |
+| `tools/host_tests/window_size_test.c` | 4,725 | window size for each `scale`, aspect and monitor scaling, and moves between them |
 | `tools/host_tests/window_state_test.c` | 970 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |
 | `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |

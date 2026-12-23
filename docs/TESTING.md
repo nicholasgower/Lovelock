@@ -19,7 +19,7 @@ an interactive path until a headless implementation exists.
 
 `tools/host_ui_test.py` (issue #4, see `docs/OVERLAY.md`) compiles/runs the
 game-free C selftests for `src/recomp/host_ui.c` and `src/recomp/host/` (every
-`tools/host_tests/*_test.c`, 52,084 checks in total) and 51 headless (84 on SDL2)
+`tools/host_tests/*_test.c`, 56,809 checks in total) and 51 headless (88 on SDL2)
 boot integration cases (scripted `SIMEARTH_UI_SCRIPT` events, prefs
 persistence, CLI locks, restart-required rows, confirmed self-relaunch with
 `--data-dir`, composed client-area snapshots) on both Windows builds; it is also wired into

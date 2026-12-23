@@ -148,8 +148,8 @@ checkout and user-supplied game directory:
    SMC/tail/enhancement checks), `enhancements_test.py` (18 cases),
    `host_options_test.py` (67 headless CLI/prefs/env/keymap cases),
    `settings_golden_test.py` (462 cases), `safe_mode_test.py` (27 cases),
-   `host_ui_test.py` (52,084 game-free C overlay checks + 51 headless
-   overlay/restart boot cases, 84 on SDL2; see `docs/OVERLAY.md`),
+   `host_ui_test.py` (56,809 game-free C overlay checks + 51 headless
+   overlay/restart boot cases, 88 on SDL2; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
    `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
