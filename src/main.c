@@ -48,6 +48,7 @@
 #include "recomp/platform/win_dpi.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
+#include "recomp/host/page_bundle.h"
 #include "recomp/host/page_events.h"
 #include "recomp/host/page_mapview.h"
 #include "recomp/host/page_hub.h"
@@ -57,6 +58,7 @@
 #include "recomp/host/host_error.h"
 #include "recomp/host/page_error.h"
 #include "recomp/host/page_setup.h"
+#include "recomp/host/save_bundle.h"
 #include "recomp/host/save_import.h"
 #include "recomp/host/save_paths.h"
 #include "recomp/host/preboot.h"
@@ -2323,6 +2325,7 @@ static void ui_speed_poll(CPU *cpu)
     save_ui_poll(host_ms());
     host_hub_poll(host_ms());
     ui_guide_poll(cpu);
+    bundle_page_poll();
     if (host_osd_text()[0]) host_osd_poll(host_ms());
 }
 
@@ -2887,6 +2890,25 @@ static void ui_audio_poll(void)
     host_audio_page_refresh();
 }
 
+#ifndef __WIIU__        /* no file windows, and no other computer to share with */
+static int ui_bundle_choose(void *user, const char *suggest, char *out, size_t n,
+                            char *err, size_t err_n)
+{
+    (void)user;
+    FileDialogResult r = file_dialog_choose_bundle(suggest, out, n);
+    if (r == FILE_DIALOG_RESULT_CHOSEN) return 1;
+    if (r == FILE_DIALOG_RESULT_CANCELLED) return 0;
+    if (r == FILE_DIALOG_RESULT_UNAVAILABLE)
+        snprintf(err, err_n, "%s", host_text("bundle.no_window", "There is no file window "
+                 "on this system.  Start Lovelock with --export-saves FILE or "
+                 "--import-saves FILE instead."));
+    else
+        snprintf(err, err_n, host_text("bundle.window_failed", "The file window failed: %s"),
+                 file_dialog_last_error());
+    return -1;
+}
+#endif
+
 static void ui_views_init(void)
 {
     DashboardHost dash = { NULL, "work", sim_runtime_game_dir(),
@@ -2896,6 +2918,10 @@ static void ui_views_init(void)
     dashboard_init(&g_dashboard, &dash, host_ui_pages(&g_host_ui));
     mapview_init(&g_mapview, &map, host_ui_pages(&g_host_ui));
     events_page_init(host_ui_pages(&g_host_ui));
+#ifndef __WIIU__
+    BundleHost bundle = { NULL, sim_runtime_game_dir(), ui_bundle_choose, ui_host_ui_log };
+    bundle_page_init(host_ui_pages(&g_host_ui), &bundle);
+#endif
 }
 
 /* ---- event log (docs/EVENT_LOG.md) --------------------------------------- */
@@ -7469,6 +7495,95 @@ static int data_dir_prepare(char data_dir[1024])
     return 0;
 }
 
+/* ---- --export-saves and --import-saves (docs/SAVE_BUNDLES.md) ------------- */
+
+static SaveBundleCli g_bundle_cli;
+static const char *g_bundle_planets[SAVE_BUNDLE_MAX];
+
+/* Options are used up here, before the current folder can change.  Returns 1 for one
+ * of ours, 0 for another option, or -1 after a message. */
+static int bundle_arg(int argc, char **argv, int *i)
+{
+    static const char *const takes[] = { "--export-saves", "--import-saves", "--planet",
+                                         "--if-exists" };
+    static const char *const modes[] = { "keep-both", "skip", "replace" };
+    static char file[HOST_PATH_MAX];
+    SaveBundleCli *c = &g_bundle_cli;
+    const char *arg = argv[*i], *iv = NULL;
+    int k = 0;
+    if (!strcmp(arg, "--with-backups")) return c->with_backups = 1;
+    if (!strcmp(arg, "--dry-run")) return c->dry_run = 1;
+    while (k < 4 && !host_opt_match(arg, takes[k], &iv)) k++;
+    if (k == 4) return 0;
+    if (!iv && *i + 1 < argc) iv = argv[++*i];
+    if (!iv || !*iv) {
+        fprintf(stderr, "%s requires a value\n", takes[k]);
+        return -1;
+    }
+    char *utf8 = (char *)malloc(HOST_PATH_MAX);     /* kept until the program ends */
+    if (!utf8 || !host_path_from_native(iv, utf8, HOST_PATH_MAX)) {
+        fprintf(stderr, "%s: cannot use '%s'\n", takes[k], iv);
+        return -1;
+    }
+    if (k == 2) {
+        if (c->planets == SAVE_BUNDLE_MAX) {
+            fprintf(stderr, "--planet: at most %d\n", SAVE_BUNDLE_MAX);
+            return -1;
+        }
+        g_bundle_planets[c->planets++] = utf8;
+        return 1;
+    }
+    if (k == 3) {
+        for (int m = 0; m < SAVE_BUNDLE_CHOICES; m++)
+            if (!strcmp(iv, modes[m])) { c->taken = m; return 1; }
+        fprintf(stderr, "--if-exists: use keep-both, skip or replace, not '%s'\n", iv);
+        return -1;
+    }
+    if (c->export_to || c->import_from) {
+        fprintf(stderr, "use --export-saves or --import-saves once\n");
+        return -1;
+    }
+    if (!host_path_abs(utf8, file, sizeof file)) {
+        fprintf(stderr, "%s: cannot use '%s'\n", takes[k], iv);
+        return -1;
+    }
+    if (k == 0) c->export_to = file;
+    else c->import_from = file;
+    return 1;
+}
+
+/* Take our options out of argv.  Returns 1 if there are any, or -1 for bad ones. */
+static int bundle_args(int *argc, char **argv)
+{
+    SaveBundleCli *c = &g_bundle_cli;
+    int n = 1, any = 0;
+    c->taken = -1;
+    c->planet = g_bundle_planets;
+    for (int i = 1; i < *argc; i++) {
+        int from = i, mine = bundle_arg(*argc, argv, &i);
+        if (mine < 0) return -1;
+        any |= mine;
+        if (mine) continue;
+        argv[n++] = argv[from];
+        if ((host_settings_arg_takes_value(argv[from]) || !strcmp(argv[from], "--prefs") ||
+             !strcmp(argv[from], "--data-dir")) && i + 1 < *argc) argv[n++] = argv[++i];
+    }
+    *argc = n;
+    argv[n] = NULL;
+    if (!any) return 0;
+    if (!c->export_to && !c->import_from) {
+        fprintf(stderr, "error: this option needs --export-saves or --import-saves\n");
+        return -1;
+    }
+    if (c->export_to ? c->taken >= 0 : c->planets || c->with_backups) {
+        fprintf(stderr, "error: %s\n", c->export_to ?
+                "--if-exists is for --import-saves" :
+                "--planet and --with-backups are for --export-saves");
+        return -1;
+    }
+    return 1;
+}
+
 int main(int argc, char **argv)
 {
 #ifdef __WIIU__
@@ -7478,6 +7593,10 @@ int main(int argc, char **argv)
 #endif
 #ifdef LOVELOCK_MAC_APP
     (void)mac_app_enter_data_dir();
+#endif
+#ifndef __WIIU__
+    int bundle_only = bundle_args(&argc, argv);
+    if (bundle_only < 0) return 2;
 #endif
     g_restart_argc = argc;
     g_restart_argv = argv;
@@ -7795,6 +7914,18 @@ int main(int argc, char **argv)
     }
     hs->value[HOST_UI_SET_SAVE_DIR] =
         (HostSettingValue){ 0, planet_dir ? planet_dir : data_dir, data_source };
+
+#ifndef __WIIU__
+    if (bundle_only) {
+        char game[HOST_PATH_MAX];
+        host_error_to_utf8(game_dir_abs, game, sizeof game);
+        if (data_dir_set && host_chdir(data_dir) != 0) {
+            fprintf(stderr, "cannot enter data directory '%s'\n", data_dir);
+            return 1;
+        }
+        return save_bundle_cli(&g_bundle_cli, game);
+    }
+#endif
 
     int sound = val[HOST_UI_SET_SOUND].i;
     sim_set_config_sound_policy(sound < HOST_SOUND_FORCE ? sound : HOST_SOUND_FORCE,

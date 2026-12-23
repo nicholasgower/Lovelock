@@ -43,6 +43,8 @@ static const HubEntry g_entries[] = {
     { "save_as", "Save planet as...", "Save under another name, with the game's own "
       "Save As.", NULL, HUB_COMMAND, 0, GUEST_CMD_SAVE_AS, 1 },
     { "load", "Load planet...", "Choose a saved planet.", NULL, HUB_LOAD, 0, 0, 0 },
+    { "bundle", "Import and export", "Put planets into one file for another computer or "
+      "to share them, or copy planets from such a file.", NULL, HUB_PAGE, "bundle", 0, 0 },
     { "settings", "Settings", "Picture, sound, keys, saves and extras.", "settings",
       HUB_PAGE, "settings", 0, 0 },
     { "reference", "Reference", "Look up how Lovelock and SimEarth work.",

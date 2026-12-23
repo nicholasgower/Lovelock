@@ -8,9 +8,20 @@
 #ifndef LOVELOCK_SAVE_IMPORT_H
 #define LOVELOCK_SAVE_IMPORT_H
 
+#include <stddef.h>
+#include <stdint.h>
+
 #ifdef __cplusplus
 extern "C" {
 #endif
+
+/* Write a file that must not exist yet, with this date.  It appears under its name
+ * only when it is complete.  Returns 1, or 0 with nothing left behind and errno
+ * EEXIST if the name is taken. */
+int save_write_new(const char *path, const uint8_t *data, size_t size, int64_t when);
+
+/* Set the date of a file: it tells saves apart. */
+void save_set_time(const char *path, int64_t when);
 
 typedef struct SaveImport {
     int good;           /* copied, or would be */

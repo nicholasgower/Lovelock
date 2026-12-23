@@ -55,7 +55,8 @@ static NSSavePanel *mac_make_panel(const FileDialogRequest *req)
     NSSavePanel *panel;
     if (req->is_save) {
         panel = [NSSavePanel savePanel];
-        UTType *pla = [UTType typeWithFilenameExtension:@"pla"];
+        UTType *pla = [UTType typeWithFilenameExtension:
+                          mac_string(req->ext ? req->ext + 1 : "pla")];
         if (pla) panel.allowedContentTypes = @[ pla ];
         panel.allowsOtherFileTypes = YES;
         panel.extensionHidden = NO;

@@ -279,8 +279,18 @@ static FileDialogResult win_native_provider(void *user,
                              sizeof wdir / sizeof wdir[0]);
         have_dir = wdir[0] != 0;
     }
-    static const wchar_t filter[] =
-        L"SimEarth planet saves (*.pla)\0*.pla\0All files (*.*)\0*.*\0\0";
+    /* "label\0pattern\0All files\0*.*\0\0" */
+    static const wchar_t all[] = L"All files (*.*)\0*.*\0";
+    wchar_t filter[200], wext[16];
+    size_t fn = 0;
+    const char *part[2] = { req->filter_label ? req->filter_label : "", 
+                            req->filter_pattern ? req->filter_pattern : "" };
+    for (int i = 0; i < 2 && part[0][0]; i++) {
+        (void)host_text_wide(part[i], filter + fn, 80);
+        fn += wcslen(filter + fn) + 1;
+    }
+    memcpy(filter + fn, all, sizeof all);
+    (void)host_text_wide(req->ext ? req->ext + 1 : "pla", wext, 16);
     OPENFILENAMEW ofn;
     memset(&ofn, 0, sizeof ofn);
     ofn.lStructSize = sizeof ofn;
@@ -296,7 +306,7 @@ static FileDialogResult win_native_provider(void *user,
     BOOL ok;
     if (req->is_save) {
         ofn.Flags |= OFN_OVERWRITEPROMPT;
-        ofn.lpstrDefExt = L"pla";
+        ofn.lpstrDefExt = wext;
         ok = GetSaveFileNameW(&ofn);
     } else {
         ofn.Flags |= OFN_FILEMUSTEXIST;
@@ -461,7 +471,7 @@ static FileDialogResult posix_native_provider(void *user,
                             : (req->initial_dir && *req->initial_dir)
                                   ? req->initial_dir : ".";
     if (have_zenity) {
-        char arg_title[300], arg_file[FD_PATH_MAX + 32];
+        char arg_title[300], arg_file[FD_PATH_MAX + 32], arg_filter[200];
         char *argv[16];
         int ai = 0;
         argv[ai++] = zenity;
@@ -485,7 +495,9 @@ static FileDialogResult posix_native_provider(void *user,
             argv[ai++] = arg_file;
         }
         if (!req->folder) {
-            argv[ai++] = "--file-filter=SimEarth planet saves (*.pla) | *.pla";
+            snprintf(arg_filter, sizeof arg_filter, "--file-filter=%s | %s",
+                     req->filter_label, req->filter_pattern);
+            argv[ai++] = arg_filter;
             argv[ai++] = "--file-filter=All files | *";
         }
         argv[ai] = NULL;
@@ -507,7 +519,7 @@ static FileDialogResult posix_native_provider(void *user,
         }
     }
     if (have_kdialog) {
-        char arg_title[300], arg_start[FD_PATH_MAX + 32];
+        char arg_title[300], arg_start[FD_PATH_MAX + 32], arg_filter[200];
         char *argv[16];
         int ai = 0;
         argv[ai++] = kdialog;
@@ -515,7 +527,10 @@ static FileDialogResult posix_native_provider(void *user,
                      req->is_save ? "--getsavefilename" : "--getopenfilename";
         snprintf(arg_start, sizeof arg_start, "%s", start);
         argv[ai++] = arg_start;
-        if (!req->folder) argv[ai++] = "SimEarth planet saves (*.pla)";
+        if (!req->folder) {
+            snprintf(arg_filter, sizeof arg_filter, "%s", req->filter_label);
+            argv[ai++] = arg_filter;
+        }
         if (req->title && *req->title) {
             argv[ai++] = "--title";
             snprintf(arg_title, sizeof arg_title, "%s", req->title);
@@ -801,7 +816,7 @@ static FileDialogResult fd_choose(const FileDialogRequest *request, char *out,
             return FILE_DIALOG_RESULT_ERROR;
         }
         int add = req.is_save && !strchr(host_path_base(full), '.');
-        int n = snprintf(out, outsz, "%s%s", full, add ? ".pla" : "");
+        int n = snprintf(out, outsz, "%s%s", full, !add ? "" : req.ext ? req.ext : ".pla");
         if (n < 0 || (size_t)n >= outsz) {
             fd_set_error("cannot use '%s': the name is too long", chosen);
             return FILE_DIALOG_RESULT_ERROR;
@@ -816,7 +831,7 @@ static FileDialogResult fd_choose(const FileDialogRequest *request, char *out,
         req.default_path = again;
         req.title = title;
     }
-    fd_set_error("the dialog kept returning a name without .pla");
+    fd_set_error("the dialog kept returning a name without an extension");
     return FILE_DIALOG_RESULT_ERROR;
 }
 
@@ -868,6 +883,23 @@ FileDialogResult file_dialog_choose_planet(char *out, size_t outsz)
     }
     snprintf(g_last_load_path, sizeof g_last_load_path, "%s", out);
     return r;
+}
+
+FileDialogResult file_dialog_choose_bundle(const char *suggest, char *out, size_t outsz)
+{
+    FileDialogRequest req;
+    memset(&req, 0, sizeof req);
+    out[0] = 0;
+    g_last_error[0] = 0;
+    if (!file_dialog_enabled()) return FILE_DIALOG_RESULT_UNAVAILABLE;
+    req.is_save = suggest != NULL;
+    req.title = suggest ? host_text("bundle.dialog_export", "Export planets")
+                        : host_text("bundle.dialog_import", "Import planets");
+    req.filter_label = host_text("bundle.dialog_filter", "Lovelock bundles (*.zip)");
+    req.filter_pattern = "*.zip";
+    req.ext = ".zip";
+    req.default_path = suggest;
+    return fd_choose(&req, out, outsz);
 }
 
 static int fd_handle_writer_entry(CPU *cpu)

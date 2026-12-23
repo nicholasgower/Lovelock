@@ -175,6 +175,19 @@ static const HostReferenceEntry g_entries[] = {
       "cloud sync onedrive dropbox nextcloud syncthing conflict copy online "
       "version share", NULL,
       "docs/CLOUD_SAVES.md; save_sync.c" },
+    { "import_export", HOST_REF_SAVES, "Import and export",
+      "Import and export in the Lovelock menu puts planets into one file, called "
+      "a bundle, to take to another computer or to share.  Backups can go in "
+      "too.  Save the running planet first: a bundle holds planets as they were "
+      "last saved.\n\n"
+      "When you import a bundle, Lovelock checks it and shows what is in it "
+      "before it copies anything.  If you already have another planet with the "
+      "same name, both are kept unless you choose otherwise.  A planet that is "
+      "replaced goes to the backups first.\n\n"
+      "A damaged bundle is refused as a whole.  Do not unpack a bundle and pack "
+      "it again: Lovelock only reads the ones it made.",
+      "bundle zip move transfer share copy other computer export import", NULL,
+      "docs/SAVE_BUNDLES.md; save_bundle.c" },
     { "quick_saves", HOST_REF_SAVES, "Quick-save and quick-load",
       "Save the planet to one of three slots, or load it again, without a file "
       "window.  A message says when it is done, or why it did not work.\n\n"
