@@ -256,6 +256,20 @@ static void test_small(void)
     click(view().button);
     CHECK(!is_open());
 
+    /* A scroll bar held while the page closes is let go. */
+    host_pages_open(g_pages, HOST_PAGE_REFERENCE);
+    wheel(view().list, 50);
+    r = view().list;
+    host_pages_mouse(g_pages, HW_MOUSE_DOWN, r.x + r.w - 4, r.y + 4, 0, 0);
+    host_pages_close(g_pages, HOST_PAGE_REFERENCE);
+    host_pages_open(g_pages, HOST_PAGE_REFERENCE);
+    CHECK(host_reference_page_row(view().topic, &r));
+    HwRect first = r;
+    host_pages_mouse(g_pages, HW_MOUSE_MOVE, view().list.x + 20,
+                     view().list.y + view().list.h, 0, 0);
+    CHECK(host_reference_page_row(view().topic, &r) && r.y == first.y);
+    host_pages_close(g_pages, HOST_PAGE_REFERENCE);
+
     /* Typing while reading searches again. */
     host_pages_open(g_pages, HOST_PAGE_REFERENCE);
     key(HOST_UI_KEY_ENTER);

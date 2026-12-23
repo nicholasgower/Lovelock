@@ -134,6 +134,7 @@ static void page_open(void *user)
     g.hover_button = 0;
     g.query[0] = '\0';
     hw_field_init(&g.field, g.query, sizeof g.query, 0);
+    g.list.scroll.dragging = 0;
     refresh();                          /* keeps the topic read last */
     if (g.pages) {
         Layout lo;
