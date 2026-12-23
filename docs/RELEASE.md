@@ -151,7 +151,7 @@ checkout and user-supplied game directory:
    `host_ui_test.py` (10,731 game-free C overlay checks + 35 headless
    overlay/restart boot cases, 38 on SDL2; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
-   `mode_test.py`, `error_config_test.py` (72 cases),
+   `mode_test.py`, `error_config_test.py` (74 cases),
    `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
    `playtest.py`, and the
    5-scenario headless `conformance.py run --scenario all --check` against

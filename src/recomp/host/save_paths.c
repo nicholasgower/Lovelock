@@ -64,8 +64,14 @@ static int check_folder(char *dir, const char *game_dir, char *err, size_t n)
     if (in == 0) return 1;
     if (in < 0) in = named || export_dir_was_inside(dir, game_dir) > 0;
     if (in)
+#ifdef __WIIU__
+        /* There is no dialog to choose a folder with. */
+        return refuse(err, n, host_text("save.in_game_dir_wiiu",
+            "This is in the original game folder. Set another game_dir."));
+#else
         return refuse(err, n, host_text("save.in_game_dir",
             "This is in the original game folder. Choose another folder."));
+#endif
     if (!logged++)
         fprintf(stderr, "[SAVE] cannot check '%s' against the game folder '%s'; "
                 "saving anyway\n", dir, game_dir);

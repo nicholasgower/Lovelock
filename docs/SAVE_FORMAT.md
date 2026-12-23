@@ -161,9 +161,13 @@ checked.  Files whose process is still running here are kept.  The guest file li
 - The folder entry is synced on POSIX; Windows uses `MOVEFILE_WRITE_THROUGH`.
   Network and sync folders may not honor either.
 - The Wii U port still writes saves in place (`SAVE_TXN_SUPPORTED`), because
-  replacing by rename is untested there.
+  replacing by rename is untested there.  An interrupted save can lose the old
+  one, and the game folder check below covers only its backups.  Those are
+  written under a temporary name, but without a guaranteed flush, and leftover
+  temporary files stay.
 
-**Where a save may go.**  Every save, backup and dialog choice passes
+**Where a save may go.**  Except on the Wii U, every save, backup and dialog
+choice passes
 `save_path_check()` or `save_dir_prepare()` in `src/recomp/host/save_paths.c`.
 They refuse the original game folder, also through a link, a junction, a short
 name or another letter case.  `save_txn_begin()` makes the check itself, so no save
