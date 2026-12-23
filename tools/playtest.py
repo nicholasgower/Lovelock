@@ -42,6 +42,7 @@ import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
+import overlay_rows
 import save_format
 import test_clock
 import test_settings
@@ -8054,6 +8055,234 @@ def scenario_gamepad(args, verbose):
     return c, run
 
 
+def profile_script(steps, t=600):
+    """SIMEARTH_UI_SCRIPT, holds and end time, as from a real keyboard and mouse.
+    Steps: ("press", chord), ("chord", mod..., key) one key after the other, for sticky
+    modifiers, ("go", x, y) moves the game's pointer there with the arrow keys, ("click",
+    (x, y), button), ("pick", (x, y)) a click on a Lovelock page,
+    ("drag", from, to), ("menu", title, item) with drag lock, ("until", hold), ("wait", ms),
+    ("snap", name)."""
+    out, holds, at = [], [], [320, 175]
+
+    def ev(what, wait=100):
+        nonlocal t
+        out.append(f"{t}:{what}")
+        t += wait
+
+    def until(what):
+        nonlocal t
+        holds.append((t, what))
+        t += 100
+
+    def button(x, y, b, down, wait):
+        ev(f"button:{x}:{y}:{b}:{down}", wait)
+
+    for op, *a in steps:
+        if op == "press":
+            ev(f"press:{a[0]}", 200)
+        elif op == "chord":
+            for k in a:
+                ev(f"press:{k}", 200)
+        elif op == "go":
+            # Past it first, where the pointer is fast, and then back in small steps.
+            for i, (axis, more, less) in enumerate((("x", "RIGHT", "LEFT"),
+                                                    ("y", "DOWN", "UP"))):
+                ways = [(more, ">="), (less, "<=")]
+                for key, way in ways if a[i] >= at[i] else ways[::-1]:
+                    ev(f"down:{key}")
+                    holds.append((t, f"{axis}{way}{a[i]}"))
+                    ev(f"up:{key}")     # at once
+                at[i] = a[i]
+        elif op == "click":
+            (x, y), b = a[0], a[1] if len(a) > 1 else 0
+            button(x, y, b, 1, 100)
+            button(x, y, b, 0, 300)
+        elif op == "pick":      # without a window, "button" only reaches the game
+            for down in (1, 0):
+                ev(f"mouse:{a[0][0]}:{a[0][1]}:0:{down}", 150)
+        elif op == "drag":
+            (x, y), (x2, y2) = a
+            button(x, y, 0, 1, 200)
+            button(x2, y2, -1, 0, 200)
+            button(x2, y2, 0, 0, 300)
+        elif op == "menu":
+            (x, y), (x2, y2) = a
+            button(x, y, 0, 1, 700)
+            button(x, y, 0, 0, 400)
+            button(x2, y2, -1, 0, 300)
+            button(x2, y2, 0, 1, 100)
+            button(x2, y2, 0, 0, 300)
+        elif op == "until":
+            until(a[0])
+        elif op == "wait":
+            t += a[0]
+        elif op == "snap":
+            ev(f"snap:{a[0]}")
+    return ";".join(out), holds, t
+
+
+def run_profile(args, verbose, name, row, steps, may_use):
+    """Take ready-made profile number row, start again, and play steps with it.  may_use
+    has the keys, and "mouse" if there is one."""
+    pick = [("until", "window:7"),
+            *(("press", k) for k in overlay_rows.menu_keys("settings")),
+            ("press", "TAB"), ("press", "TAB"), ("press", "END"),
+            *[("press", "UP")] * overlay_rows.ups_from_end("SHORTCUTS"),
+            ("press", "ENTER"), ("press", "UP"), ("press", "ENTER"), ("press", "TAB"),
+            *[("press", "DOWN")] * row, ("snap", "profile"), ("press", "ENTER"),
+            ("press", "F9")]
+    script, holds, end = profile_script(pick)
+    first = run_scenario(name + "_setup", "", "", "", end // 1000 + 2, args.exe,
+                         args.game_dir, extra={"SIMEARTH_UI_SCRIPT": script}, holds=holds,
+                         options=("--prefs", "p.ini"))
+
+    def same_player(run_dir):
+        for f in ("p.ini", "p.shortcuts.ini"):
+            if (first.run_dir / f).is_file():
+                shutil.copy(first.run_dir / f, run_dir / f)
+
+    script, holds, end = profile_script(steps)
+    run = run_scenario(name, "", "", "", end // 1000 + 3, args.exe, args.game_dir,
+                       extra={"SIMEARTH_UI_SCRIPT": script}, holds=holds,
+                       prepare=same_player, options=("--prefs", "p.ini"))
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    used = {k for chord in re.findall(r":(?:press|down|up):([^;]+)", script)
+            for k in chord.split("+")}
+    if re.search(r":(?:button|mouse|click|motion):", script):
+        used.add("mouse")
+    c.need(used <= may_use, f"used {sorted(used - may_use)}")
+    return c, run
+
+
+# From the title page to a running planet, with clicks only.
+PROFILE_MOUSE_START = [
+    ("until", "window:7"), ("click", (320, 340)), ("until", "window:26"), ("wait", 500),
+    ("click", HELP_CLOSE_BOX), ("until", "window:1"),
+    ("menu", (10, 8), FILE_NEW_PLANET), ("until", "window:30"), ("wait", 500),
+    ("click", DLG_CONTINUE), ("until", "window:6"), ("wait", 500),
+    ("click", NEW_PLANET_EASY), ("click", NEW_PLANET_RANDOM), ("until", "window:12"),
+    ("wait", 500), ("click", NEW_PLANET_GEOLOGIC), ("click", NEW_PLANET_BEGIN),
+    ("until", "intro"), ("wait", 500), ("click", NEW_PLANET_INTRO_DISMISS),
+    ("until", "planet"),
+]
+# The same menus without drag lock: press, move, let go.
+PROFILE_DRAG_START = [("drag", *s[1:]) if s[0] == "menu" else s for s in PROFILE_MOUSE_START]
+
+
+def hub_row(entry):
+    """Where to click this entry of the Lovelock menu over the 640 x 350 game."""
+    return 200, 78 + 10 * (len(overlay_rows.menu_keys(entry)) - 2)
+
+
+SETTINGS_INPUT_TAB = (207, 41)
+
+
+def profile_pages(run):
+    return re.findall(r"\[UI\] (menu_open|menu_close|open|close|tab id=input)(?!\w)", run.text)
+
+
+def profile_actions(run):
+    return re.findall(r"\[HOST\] action id=(\w+)", run.text)
+
+
+def scenario_profile_keyboard(args, verbose):
+    """Only a keyboard, with the ready-made profile: New Planet, dragging the Map
+    window, the game's help and the Lovelock menu."""
+    c, run = run_profile(args, verbose, "profile_keyboard", 0, [
+        ("until", "window:7"), ("press", "ENTER"), ("until", "window:26"),
+        ("press", "ENTER"), ("until", "window:1"),
+        ("press", "F2"), ("until", "menu-open"), ("press", "DOWN"), ("press", "ENTER"),
+        ("until", "window:30"), ("press", "ENTER"), ("until", "window:6"),
+        ("go", *NEW_PLANET_EASY), ("press", "SPACE"),
+        ("go", *NEW_PLANET_RANDOM), ("press", "SPACE"), ("until", "window:12"),
+        ("go", *NEW_PLANET_GEOLOGIC), ("press", "SPACE"),
+        ("go", *NEW_PLANET_BEGIN), ("press", "SPACE"), ("until", "intro"),
+        ("press", "ENTER"), ("until", "planet"), ("press", "PAUSE"), ("until", "paused"),
+        ("go", 180, 84), ("wait", 2500), ("snap", "before"),
+        ("press", "CTRL+SHIFT+4"), ("go", 180, 124), ("press", "CTRL+SHIFT+4"),
+        ("wait", 2500), ("snap", "moved"),
+        *(("press", k) for k in overlay_rows.menu_keys("settings")),
+        ("press", "TAB"), ("press", "ESC"), ("press", "F9"),
+        ("go", 300, 200), ("press", "CTRL+5"), ("until", "window:26"), ("press", "ENTER"),
+        ("until", "window:1"), ("press", "PAUSE"), ("until", "planet"),
+    ], {"ENTER", "F2", "DOWN", "UP", "LEFT", "RIGHT", "SPACE", "PAUSE", "CTRL", "SHIFT",
+        "4", "5", "F9", "TAB", "ESC"})
+    want = ["pause", "hold_click", "hold_click", "overlay", "right_click", "pause"]
+    c.need(profile_actions(run) == want, f"actions {profile_actions(run)}")
+    c.need(profile_pages(run) == ["menu_open", "open", "close", "menu_close"],
+           f"pages {profile_pages(run)}")
+    shots = [run.run_dir / "work" / f"ui_{s}.ppm" for s in ("before", "moved")]
+    if c.need(all(p.is_file() for p in shots), "missing snapshots"):
+        a, b = (p.read_bytes()[-640 * 350 * 3:] for p in shots)
+        d = sum(a[i:i + 3] != b[i:i + 3] for i in range(0, len(a), 3))
+        c.note(f"{d} pixels changed by dragging")
+        c.need(d > 30000, f"the Map window did not move ({d} pixels changed)")
+    return c, run
+
+
+def scenario_profile_left_hand(args, verbose):
+    """The mouse and keys on the left of the keyboard, one after the other."""
+    c, run = run_profile(args, verbose, "profile_left_hand", 1, [
+        *PROFILE_DRAG_START, ("chord", "CTRL", "4"), ("until", "paused"),
+        ("chord", "CTRL", "F4"), ("chord", "CTRL", "F3"),
+        ("chord", "CTRL", "F5"), ("pick", hub_row("settings")),
+        ("pick", SETTINGS_INPUT_TAB), ("press", "ESC"), ("press", "ESC"),
+        ("chord", "CTRL", "SHIFT", "4"),
+        ("chord", "CTRL", "4"), ("until", "planet"),
+    ], {"CTRL", "SHIFT", "TAB", "ESC", "1", "2", "3", "4", "5", "F3", "F4", "F5", "mouse"})
+    want = ["pause", "speed_up", "speed_down", "overlay", "screenshot", "pause"]
+    c.need(profile_actions(run) == want, f"actions {profile_actions(run)}")
+    want = ["menu_open", "open", "tab id=input", "close", "menu_close"]
+    c.need(profile_pages(run) == want, f"pages {profile_pages(run)}")
+    return c, run
+
+
+def scenario_profile_right_hand(args, verbose):
+    """The mouse and keys on the right of the keyboard, one after the other."""
+    c, run = run_profile(args, verbose, "profile_right_hand", 2, [
+        *PROFILE_DRAG_START, ("press", "PAUSE"), ("until", "paused"),
+        ("chord", "CTRL", "6"), ("until", "window:0"),
+        ("chord", "CTRL", "8"), ("wait", 1500),
+        ("press", "F9"), ("pick", hub_row("settings")), ("pick", SETTINGS_INPUT_TAB),
+        ("press", "F9"),
+        ("chord", "CTRL", "F8"), ("press", "F9"),
+        ("press", "PAUSE"), ("until", "planet"),
+    ], {"CTRL", "SHIFT", "6", "7", "8", "9", "0", "F6", "F7", "F8", "F9", "F10", "F11",
+        "F12", "PAUSE", "ENTER", "BACKSPACE", "UP", "DOWN", "LEFT", "RIGHT", "mouse"})
+    want = ["pause", "edit_window", "quick_save_1", "overlay", "reference", "pause"]
+    c.need(profile_actions(run) == want, f"actions {profile_actions(run)}")
+    want = ["menu_open", "open", "tab id=input", "close", "menu_close"]
+    c.need(profile_pages(run) == want, f"pages {profile_pages(run)}")
+    c.need((run.run_dir / "work" / "quick" / "slot_1.pla").is_file(), "no quick-save")
+    return c, run
+
+
+def scenario_profile_mouse(args, verbose):
+    """Only a mouse: the game's menus by drag lock, its help, and the Lovelock menu with
+    the middle button."""
+    c, run = run_profile(args, verbose, "profile_mouse", 3, [
+        *PROFILE_MOUSE_START, ("menu", (375, 8), SPEED_PAUSE), ("until", "paused"),
+        ("click", (400, 150), 1), ("wait", 500), ("click", (400, 150), 1),
+        ("until", "window:26"), ("wait", 500), ("click", HELP_CLOSE_BOX),
+        ("until", "window:1"),
+        ("click", (320, 200), 2), ("pick", hub_row("settings")),
+        ("pick", SETTINGS_INPUT_TAB), ("click", (320, 200), 2), ("wait", 500),
+        ("click", (320, 200), 2), ("pick", hub_row("pause")), ("wait", 500),
+        ("click", (320, 200), 2), ("until", "planet"),
+    ], {"mouse"})
+    c.need(set(profile_actions(run)) == {"overlay"}, f"actions {profile_actions(run)}")
+    want = ["menu_open", "open", "tab id=input", "close", "menu_close",
+            "menu_open", "menu_close"]
+    c.need(profile_pages(run) == want, f"pages {profile_pages(run)}")
+    edges = re.findall(r"\[HOST\] mouse button (\d) (down|up) at", run.text)
+    for b in "01":
+        ways = [w for x, w in edges if x == b]
+        c.need(ways and ways == ["down", "up"] * (len(ways) // 2),
+               f"button {b} events are not pairs: {ways}")
+    return c, run
+
+
 def scenario_input_assists(args, verbose):
     """Input assists (issue #63) in the game: menus by drag lock, a slow
     double-click on a Map icon, and a right click that holds its button."""
@@ -8160,6 +8389,10 @@ def scenario_input_assists(args, verbose):
 SCENARIOS = {
     "gamepad": scenario_gamepad,
     "input_assists": scenario_input_assists,
+    "profile_keyboard": scenario_profile_keyboard,
+    "profile_left_hand": scenario_profile_left_hand,
+    "profile_right_hand": scenario_profile_right_hand,
+    "profile_mouse": scenario_profile_mouse,
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
     "wheel_windows": scenario_wheel_windows,
