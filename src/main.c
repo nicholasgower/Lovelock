@@ -1292,8 +1292,9 @@ static int ui_px(int desktop)
     return host_dpi_to_px(desktop, window_place_dpi(), window_place_points());
 }
 
-/* The work area that window sizes are chosen for.  It only changes together with
- * the scaling, so that dragging the window never changes the picture. */
+/* The work area that window sizes are chosen for.  It is looked up again when the
+ * scaling, the monitors or the settings change, but not while the window is dragged:
+ * that must not change the picture. */
 static WinRect g_ui_area;
 
 static void ui_area_update(void *window)
@@ -4742,6 +4743,9 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             break;
         case WM_ERASEBKGND:  return 1;
+        case WM_DISPLAYCHANGE:      /* another resolution or set of monitors */
+            if (g_ui_active) ui_area_update(hwnd);
+            break;
         case WM_GETDPISCALEDSIZE:
             if (win32_next_size((int)wp, (SIZE *)lp)) return TRUE;
             break;
@@ -5393,6 +5397,12 @@ static void ui_refit_window(void)
     if (vw <= 0) vw = 640;
     if (vh <= 0) vh = 350;
     int cw, ch;
+    /* The monitor or its work area may have changed since the last resize. */
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+    if (g_sdl_win) ui_area_update(g_sdl_win);
+#elif defined(_WIN32)
+    if (g_ui_hwnd) ui_area_update(g_ui_hwnd);
+#endif
     ui_target_client_size(vw, vh, &cw, &ch);
     window_place_set_size(cw, ch, 1);
 #ifdef SIMEARTH_USE_SDL2
