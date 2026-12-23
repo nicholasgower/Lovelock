@@ -1544,9 +1544,14 @@ class BootSuite:
              (320, 0, 1920, 1440), "curved"),
             ("crt_all_off", {"filter": "crt"}, "1280x700", (0, 0, 1280, 700), "exact"),
             ("gamma", {}, "1280x700", (0, 0, 1280, 700), "gamma"),
+            ("palette", {}, "1280x700", (0, 0, 1280, 700), "palette"),
         ]
         off = [f"--crt-{k}=0" for k in ("scanlines", "mask", "softness")]
-        extra = {"crt_all_off": off, "gamma": ["--gamma=50"]}
+        extra = {"crt_all_off": off, "gamma": ["--gamma=50"],
+                 "palette": ["--palette=deuteranopia"]}
+        table = (ROOT / "src/recomp/host/host_palette.c").read_text("utf-8")
+        sets = [{bytes.fromhex(v) for v in re.findall(r"0x(\w{6})", part)} for part in
+                re.findall(r"\n    \{ +/\*.*?\n    \}", table, re.S)]
         for name, opts, spec, rect, look in cases:
             w, h = (int(v) for v in spec.split(":")[0].split("x"))
             img, fails = self.display_case(name, opts, (w, h), rect,
@@ -1563,6 +1568,10 @@ class BootSuite:
                     levels = {v for c in colors(img[2]) for v in c}
                     if n > 17 or 170 in levels or 195 not in levels:
                         fails.append(f"{n} colors, levels {sorted(levels)}")
+                elif look == "palette":
+                    extra_colors = {bytes(c) for c in colors(img[2])} - sets[2]
+                    if len(sets) != 5 or extra_colors or n < 8:
+                        fails.append(f"{n} colors, not of the set: {extra_colors}")
                 elif look == "curved":
                     corners = [(x, y) for x in (rect[0], rect[0] + rect[2] - 1)
                                for y in (0, h - 1)]

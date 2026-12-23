@@ -1,6 +1,7 @@
 /*
  * host_dpi_test.c - monitor scaling (issue #73).
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/host_dpi.c src/recomp/host/host_present.c
  */
 #include "host_test.h"

@@ -2,11 +2,13 @@
  * settings_tabs_test.c - F9 settings tabs: reaching everything by keyboard and
  * by mouse, and resetting to defaults around locked rows.
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
  */
+#include "recomp/host/host_palette.h"
 #include "host_test.h"
 #include "recomp/host_ui.h"
 #include "recomp/host/host_clipboard.h"
@@ -114,6 +116,33 @@ static void test_keyboard(void)
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
     key(HOST_UI_KEY_F9);
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
+}
+
+/* The Colours row shows the game's 16 colors above those of the chosen set.  A
+ * 320x200 view has no room for them. */
+static void test_palette_preview(void)
+{
+    static uint8_t px[1280 * 700 * 3];
+    static const int size[][2] = { { 640, 350 }, { 1280, 700 } };
+    for (int k = 0; k < 2; k++)
+        for (int set = 0; set < HOST_PALETTE_COUNT; set++) {
+            int w = size[k][0], h = size[k][1], seen[2][16] = { { 0 } };
+            open_ui("# x\n", w, h);
+            settings_goto(&g_ui, HOST_UI_SET_PALETTE);
+            for (int i = 0; i < set; i++) key(HOST_UI_KEY_RIGHT);
+            CHECK(g_ui.s[HOST_UI_SET_PALETTE].i == set);
+            memset(px, 7, (size_t)w * h * 3);
+            CHECK(host_ui_render_rgb(&g_ui, px, w, h) == 1);
+            for (int i = 0; i < w * h; i++) {
+                uint32_t c = (uint32_t)px[3 * i] << 16 | px[3 * i + 1] << 8 | px[3 * i + 2];
+                for (int j = 0; j < 32; j++)
+                    seen[j / 16][j % 16] +=
+                        c == host_palette_colors(j < 16 ? 0 : set)[j % 16];
+            }
+            for (int j = 0; j < 32; j++)
+                CHECKF(seen[j / 16][j % 16] >= 6, "%dx%d set %d color %d: %d px", w, h,
+                       set, j, seen[j / 16][j % 16]);
+        }
 }
 
 /* The game is dimmed behind every tab but Picture, which changes its look. */
@@ -1127,6 +1156,7 @@ int main(void)
 {
     test_keyboard();
     test_undimmed();
+    test_palette_preview();
     test_menu();
     test_mouse(640, 350);
     test_mouse(320, 200);

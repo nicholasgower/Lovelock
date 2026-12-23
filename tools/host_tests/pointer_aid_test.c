@@ -1,6 +1,7 @@
 /*
  * pointer_aid_test.c - ring and larger pointer over the frame (issue #50).
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/pointer_aid.c src/recomp/host/host_present.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  */

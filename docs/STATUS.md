@@ -37,7 +37,7 @@ link here from other documents.
   bootstrap opened outside a terminal with no arguments now shows a 640x400
   pixel-style builder window (Win32 GDI on Windows with a GUI-subsystem,
   no-console-flash exe; bundled static SDL2 on Linux; `--gui` forces it from
-  a terminal).  It provides a SimEarth folder field + Browse + live 10-file
+  a terminal).  The game it builds uses the bundled static SDL2 on both.  It provides a SimEarth folder field + Browse + live 10-file
   required-file checklist, editable data folder (per-user default, saved in
   `builder.ini`), progress bar, scrolling build log pane, **Build Lovelock**,
   **Play Lovelock** (menu hides while the game runs and returns when it
@@ -157,7 +157,7 @@ link here from other documents.
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
   69,169 game-free C checks + 70 headless boot cases (113 on SDL2) for the tabbed Ctrl+F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 529 recorded option cases.
+  `tools/settings_golden_test.py` matches 589 recorded option cases.
 - **Pointer options (`docs/QOL.md`, #50):** speed, acceleration, ring and size work on
   both builds with a simulated system pointer (941 C checks, 5 boot cases).  Speed
   also works with real X11 pointer movement under Xvfb.  Not yet tried on a real
@@ -181,7 +181,8 @@ link here from other documents.
 - **Display settings (`docs/VIDEO.md` section 6):** filter (nearest, sharp, CRT),
   aspect (square, 4:3, stretch) and scaling work windowed and fullscreen on both
   builds, with tests of placement, pixels and clicks.  Seven more settings tune the
-  CRT filter, brightness and gamma (#46).  No one has looked at any of them in a real
+  CRT filter, brightness and gamma (#46), and four color sets help with color
+  blindness or low contrast (#61); they are checked with models, not by people.  No one has looked at any of them in a real
   window yet.
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.

@@ -59,6 +59,7 @@
 #include "recomp/host/host_dpi.h"
 #include "recomp/host/window_size.h"
 #include "recomp/platform/win_dpi.h"
+#include "recomp/platform/win_icon.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/page_bundle.h"
@@ -3139,6 +3140,8 @@ static void ui_inspector_poll(CPU *cpu)
     video_get_palette16(palette);
     video_get_size(&w, &h);
 #ifndef __WIIU__                /* there the overlay covers just the game */
+    /* The legend shows the colors that are on screen. */
+    host_present_colors(&g_present, &g_present_cfg, palette, 16, 1);
     HostPresentView view = ui_client_view();
     HostPresentRect at = { g_pointer_x, g_pointer_y, 1, 1 }, px;
     if (host_present_unmap(&g_present_cfg, &view, &at, &px))
@@ -4823,6 +4826,13 @@ static void ui_set_window_title(const char *utf8)
 
 static void sdl_set_window_icon(void)
 {
+#ifdef _WIN32
+    HWND win = (HWND)platform_main_window_handle();
+    if (win && win_set_icon(win)) {
+        if (trace_enabled()) trace_log("[HOST] window icon=win32\n");
+        return;
+    }
+#endif
 #ifndef __WIIU__
     SDL_Surface *icon = SDL_CreateRGBSurfaceWithFormatFrom(
         (void *)g_app_icon_argb, APP_ICON_SIZE, APP_ICON_SIZE, 32,
@@ -6886,24 +6896,6 @@ static void ui_set_window_title(const char *utf8)
     DefWindowProcW(g_ui_hwnd, WM_SETTEXT, 0, (LPARAM)wide);
 }
 
-/* Title bar, taskbar and Alt-Tab icons from the executable's own resource. */
-static void ui_win32_set_icon(HINSTANCE inst)
-{
-    HICON big = (HICON)LoadImageA(inst, MAKEINTRESOURCEA(IDI_APPICON),
-                                  IMAGE_ICON, GetSystemMetrics(SM_CXICON),
-                                  GetSystemMetrics(SM_CYICON), 0);
-    HICON small_icon = (HICON)LoadImageA(inst, MAKEINTRESOURCEA(IDI_APPICON),
-                                         IMAGE_ICON,
-                                         GetSystemMetrics(SM_CXSMICON),
-                                         GetSystemMetrics(SM_CYSMICON), 0);
-    if (big) SendMessageA(g_ui_hwnd, WM_SETICON, ICON_BIG, (LPARAM)big);
-    if (small_icon)
-        SendMessageA(g_ui_hwnd, WM_SETICON, ICON_SMALL, (LPARAM)small_icon);
-    if (trace_enabled())
-        trace_log("[HOST] window icon=%s\n",
-                  big && small_icon ? "win32" : "missing");
-}
-
 /* SIMEARTH_UI_SCRIPT snapshot through the real GDI compositor.  It needs only
  * memory DCs, so it also works without a window. */
 static void ui_client_snapshot(const char *name)
@@ -6985,7 +6977,9 @@ void platform_ui_init(void)
                              SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         g_ui_active = 1;
-        ui_win32_set_icon(wc.hInstance);
+        int icon = win_set_icon(g_ui_hwnd);
+        if (trace_enabled())
+            trace_log("[HOST] window icon=%s\n", icon ? "win32" : "missing");
         DragAcceptFiles(g_ui_hwnd, TRUE);
         ShowWindow(g_ui_hwnd, SW_SHOW);
         UpdateWindow(g_ui_hwnd);
@@ -7745,6 +7739,7 @@ HOST_APPLY(mono, audio_set_mono(v->i))
 HOST_APPLY(limiter, audio_set_limiter(v->i))
 HOST_APPLY(speaker_tone, audio_set_speaker_tone(v->i))
 HOST_APPLY(speaker_cutoff, audio_set_speaker_cutoff(v->i))
+HOST_APPLY(palette, g_present_cfg.palette = v->i)
 HOST_APPLY(crt_scanlines, g_present_cfg.scanlines = v->i)
 HOST_APPLY(crt_mask, g_present_cfg.mask = v->i)
 HOST_APPLY(crt_softness, g_present_cfg.softness = v->i)
@@ -8072,6 +8067,7 @@ static const HostUiSettingId g_display_reset[] = {
     HOST_UI_SET_DISPLAY_FILTER,
     HOST_UI_SET_DISPLAY_ASPECT,
     HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_PALETTE,
     HOST_UI_SET_CRT_SCANLINES,
     HOST_UI_SET_CRT_MASK,
     HOST_UI_SET_CRT_SOFTNESS,
@@ -9426,6 +9422,7 @@ int main(int argc, char **argv)
     g_present_cfg.filter = (HostFilter)val[HOST_UI_SET_DISPLAY_FILTER].i;
     g_present_cfg.aspect = (HostAspect)val[HOST_UI_SET_DISPLAY_ASPECT].i;
     g_present_cfg.fit = (HostFit)val[HOST_UI_SET_DISPLAY_SCALING].i;
+    g_present_cfg.palette = val[HOST_UI_SET_PALETTE].i;
     g_present_cfg.scanlines = val[HOST_UI_SET_CRT_SCANLINES].i;
     g_present_cfg.mask = val[HOST_UI_SET_CRT_MASK].i;
     g_present_cfg.softness = val[HOST_UI_SET_CRT_SOFTNESS].i;

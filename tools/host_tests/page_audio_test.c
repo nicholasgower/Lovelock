@@ -2,6 +2,7 @@
  * page_audio_test.c - the Output device page by keyboard and mouse, with a made
  * up device list.  The device logic itself is tested in audio_output_test.c.
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c

@@ -1,6 +1,8 @@
 # Build Lovelock with MSVC (x64 host; 16-bit guest is emulated).
-#   scripts\build.ps1 [-Release]
-param([switch]$Release)
+#   scripts\build.ps1 [-Release] [-Gdi] [-Sdl <SDL2 development folder>]
+# The default window is SDL2, from "py -3.14 scripts\get_sdl_windows.py".
+# -Gdi builds the Win32 GDI window instead, which has no gamepad support.
+param([switch]$Release, [switch]$Gdi, [string]$Sdl)
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
@@ -19,6 +21,18 @@ if (-not $vcvars) {
 }
 if (-not $vcvars) { Write-Output "no vcvars64.bat found; set VCVARS"; exit 1 }
 
+if (-not $Gdi) {
+    if (-not $Sdl) {
+        $Sdl = Get-ChildItem "work\release_tools\sdl-msvc" -Directory -ErrorAction SilentlyContinue |
+            Select-Object -First 1 | ForEach-Object { $_.FullName }
+    }
+    if (-not $Sdl -or -not (Test-Path "$Sdl\include\SDL.h") -or -not (Test-Path "$Sdl\lib\x64\SDL2.lib")) {
+        Write-Output "BUILD FAILED: SDL2 not found.  Get it with: py -3.14 scripts\get_sdl_windows.py"
+        Write-Output "Or build the Win32 GDI window, without gamepad support: scripts\build.ps1 -Gdi"
+        exit 1
+    }
+}
+
 New-Item -ItemType Directory -Force build\obj, work | Out-Null
 $srcs = @("src\main.c", "src\recomp\cpu.c", "src\recomp\runtime16.c", "src\recomp\video.c", "src\recomp\audio.c", "src\recomp\enhancements.c", "src\recomp\file_dialog.c", "src\recomp\crash_report.c", "src\recomp\host_ui.c")
 $srcs += Get-ChildItem "src\recomp\host\*.c" -ErrorAction SilentlyContinue | ForEach-Object { "src\recomp\host\" + $_.Name }
@@ -35,8 +49,13 @@ if (-not (Test-Path "src\recomp\gen\recomp_symbols.h") -or -not (Test-Path "src\
 $srcs += $gen
 $opt = if ($Release) { "/O2" } else { "/Od" }
 $opts = "/nologo /std:c11 /DRECOMP_MEM_HOOK /DRECOMP_TRACE /DRECOMP_IRQ $opt /W0 /wd4244 /wd4267 /wd4101 /wd4102 /wd4018 /wd4013 /wd4146 /wd4996 /I src /I src\recomp /I src\recomp\gen"
+$sdlLib = ""
+if (-not $Gdi) {
+    $opts += " /DSIMEARTH_USE_SDL2 /DSDL_MAIN_HANDLED /I `"$Sdl\include`""
+    $sdlLib = " `"$Sdl\lib\x64\SDL2.lib`""
+}
 $rc = "rc /nologo /I src\recomp /fo build\obj\lovelock.res src\recomp\host\lovelock.rc"
-$cl = "cl $opts " + ($srcs -join " ") + " build\obj\lovelock.res /Fe:build\Lovelock.exe /Fo:build\obj\ /MP /link user32.lib gdi32.lib winmm.lib comdlg32.lib shell32.lib"
+$cl = "cl $opts " + ($srcs -join " ") + " build\obj\lovelock.res /Fe:build\Lovelock.exe /Fo:build\obj\ /MP /link user32.lib gdi32.lib winmm.lib comdlg32.lib shell32.lib$sdlLib"
 Remove-Item build\Lovelock.exe -Force -ErrorAction SilentlyContinue
 if (Test-Path build\Lovelock.exe) {
     Write-Output "BUILD FAILED: build\Lovelock.exe is locked"
@@ -51,4 +70,5 @@ if (-not $ok) {
         Select-String -Pattern "error|fatal" | Select-Object -First 30
     exit 1
 }
-Write-Output "built build\Lovelock.exe"
+if (-not $Gdi) { Copy-Item "$Sdl\lib\x64\SDL2.dll" build -Force }
+Write-Output "built build\Lovelock.exe ($(if ($Gdi) { 'Win32 GDI' } else { 'SDL2' }) window)"
