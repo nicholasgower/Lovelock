@@ -1890,18 +1890,18 @@ static void cwd_write_candidates(const char *name, char *primary,
 
 /* Host QOL feature: keep the bytes of a .pla save that is about to be replaced
  * (host/save_backup.h).  It never changes what the guest sees; a failure is only
- * logged and the save goes on. */
-static void backup_pla_file(const char *src)
+ * logged and the save goes on.  Returns 1 and fills rec if a backup was made. */
+static int backup_pla_file(const char *src, SaveBackupRecord *rec)
 {
-    SaveBackupRecord rec;
     char err[HOST_PATH_MAX + 300];
-    if (!save_backup_make(src, g_game_dir, &rec, err, sizeof err)) {
+    if (!save_backup_make(src, g_game_dir, rec, err, sizeof err)) {
         fprintf(stderr, "[DOS] backup warning: '%s': %s; guest save continues\n",
                 src, err);
-        return;
+        return 0;
     }
     fprintf(stderr, "[DOS] backup '%s' -> '%s' (%llu bytes)\n",
-            src, rec.path, (unsigned long long)rec.size);
+            src, rec->path, (unsigned long long)rec->size);
+    return 1;
 }
 
 /* Called before a guest write-intent open or create.  `is_create` means the
@@ -1910,6 +1910,7 @@ static void backup_pla_file(const char *src)
 static void maybe_backup_pla_before_open(const char *name, int is_create)
 {
     if (!save_backup_enabled()) return;
+    SaveBackupRecord rec;
     {
         int map_kind = 0;
         char mapped[HOST_PATH_MAX];
@@ -1921,7 +1922,7 @@ static void maybe_backup_pla_before_open(const char *name, int is_create)
              * host destination once). */
             if (map_kind == FILE_DIALOG_KIND_SAVE && !is_create) return;
             if (file_exists_regular(mapped) && has_pla_extension(mapped))
-                backup_pla_file(mapped);
+                (void)backup_pla_file(mapped, &rec);
             return;
         }
     }
@@ -1942,7 +1943,7 @@ static void maybe_backup_pla_before_open(const char *name, int is_create)
         target = fallback;
     }
     if (!target || !has_pla_extension(target)) return;
-    backup_pla_file(target);
+    (void)backup_pla_file(target, &rec);
 }
 
 /* Read-only game files are usually uppercase on disk, while the DOS game
@@ -2186,9 +2187,13 @@ static int fh_close(int h)
     return 1;
 }
 
-static void backup_if_enabled(const char *dest)
+/* The player's own save goes on even without a backup. */
+static int backup_if_enabled(const char *dest)
 {
-    if (save_backup_enabled() && has_pla_extension(dest)) backup_pla_file(dest);
+    SaveBackupRecord rec;
+    if (save_backup_enabled() && has_pla_extension(dest))
+        (void)backup_pla_file(dest, &rec);
+    return 1;
 }
 
 /* Route a guest create or write-intent open of a planet save through an

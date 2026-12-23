@@ -196,7 +196,11 @@ static void txn_publish(SaveTxn *t)
     unsigned errors = pla_file_check(t->temp, NULL) & ~(unsigned)PLA_ERR_NAME;
     if (errors) { txn_fail(t, pla_error_text(errors)); return; }
 
-    if (t->backup && host_path_kind(t->dest) == HOST_PATH_FILE) t->backup(t->dest);
+    if (t->backup && host_path_kind(t->dest) == HOST_PATH_FILE &&
+        !t->backup(t->dest)) {
+        txn_fail(t, "the backup before it failed");
+        return;
+    }
     if (!replace_file(t->temp, t->dest)) {
         txn_fail(t, "cannot replace the destination");
         return;

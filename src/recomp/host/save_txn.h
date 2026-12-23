@@ -33,8 +33,9 @@ typedef enum {
     SAVE_TXN_INCOMPLETE  /* closed or terminated part-way through */
 } SaveTxnResult;
 
-/* Called with the destination just before an existing file is replaced. */
-typedef void (*SaveTxnBackupFn)(const char *dest);
+/* Called with the destination just before an existing file is replaced.  Return 1
+ * to go on, or 0 to give up: the save then fails and dest stays as it was. */
+typedef int (*SaveTxnBackupFn)(const char *dest);
 
 /* Start a save.  create=1 is a DOS create (dest may be absent); create=0 is a
  * DOS open for writing (dest must exist, and its bytes stay readable through

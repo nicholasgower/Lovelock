@@ -379,9 +379,16 @@ static void test_name_rules(void)
 
 static uint8_t g_old[PLA_FILE_SIZE], g_new[PLA_FILE_SIZE];
 
-static void on_replace(const char *dest)
+static int no_backup(const char *dest)
+{
+    (void)dest;
+    return 0;
+}
+
+static int on_replace(const char *dest)
 {
     CHECKF(save_backup_make(dest, "game", NULL, g_err, sizeof g_err), "%.200s", g_err);
+    return 1;
 }
 
 static void save_over(const char *path)
@@ -416,6 +423,14 @@ static void test_saves(void)
     snprintf(path, sizeof path, "kept/%s/%s", UNICODE_DIR, l.last);
     CHECK(same_file(path, g_old, sizeof g_old));
     empty_dir("kept/" UNICODE_DIR);
+
+    /* A caller that needs the backup, such as a restore, can stop the save. */
+    CHECK(write_file("saves/keep.pla", g_old, sizeof g_old));
+    SaveTxn *t = save_txn_begin("saves/keep.pla", 1, no_backup);
+    CHECK(t && save_txn_write(t, g_new, sizeof g_new) == 0);
+    CHECK(t && save_txn_end(t) == SAVE_TXN_FAILED);
+    CHECK(same_file("saves/keep.pla", g_old, sizeof g_old));
+    CHECK(list("saves").count == 1 && host_remove("saves/keep.pla"));
 
     /* The longest name the disk takes leaves no room for a suffix. */
     memset(name, 'L', 251);
