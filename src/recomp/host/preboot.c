@@ -30,6 +30,7 @@
 #include "resource.h"
 #include "win_drop.h"
 #include "../platform/win_dpi.h"
+#include "../platform/win_icon.h"
 #endif
 
 #define VIEW_W 640              /* logical px */
@@ -367,6 +368,10 @@ static PrebootResult run_window(HostPages *p, const char *title)
             APP_ICON_SIZE * 4, SDL_PIXELFORMAT_ARGB8888);
         if (icon) SDL_SetWindowIcon(g_win, icon);
         SDL_FreeSurface(icon);
+#ifdef _WIN32
+        HWND win = (HWND)preboot_window_handle();
+        if (win) win_set_icon(win);
+#endif
         /* The game leaves a blank pointer behind. */
         if (arrow) SDL_SetCursor(arrow);
         SDL_ShowCursor(SDL_ENABLE);
