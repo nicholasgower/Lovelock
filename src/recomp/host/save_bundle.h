@@ -94,7 +94,7 @@ typedef struct SaveBundleResult {
     int renamed, replaced;
     int same, left;                     /* not copied: already there; name taken */
     int failed;
-    char first[400];                    /* why the first one failed */
+    char first[420];                    /* why the first one failed */
 } SaveBundleResult;
 
 /* Copy one item to its folder and count it in r, which starts zeroed.  Does nothing

@@ -120,8 +120,8 @@ def round_trip(c: Case) -> None:
     c.expect(c.files("b") == mine, f"not the same files: {sorted(c.files('b'))}")
     c.expect((c.dir / "b" / "Earth.pla").stat().st_mtime == 1_700_000_000, "other date")
 
-    text = c.run("a", "--export-saves", "../one.zip", "--planet", "earth.pla"
-                 if os.name == "nt" else "Earth.pla", "--planet=MARS")
+    text = c.run("a", "--export-saves", "../one.zip", "--planet", "earth.PLA",
+                 "--planet=Mars")
     c.expect("exported 2 files" in text, text)
     c.run("a", "--export-saves", "../two.zip", "--planet", "../a/Earth.pla", rc=1)
     c.run("a", "--export-saves", "../two.zip", "--planet", "none", rc=1)

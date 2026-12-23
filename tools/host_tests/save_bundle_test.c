@@ -11,6 +11,9 @@
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
  */
+#ifndef _WIN32
+#define _XOPEN_SOURCE 700
+#endif
 #include "host_test.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/page_bundle.h"
@@ -69,7 +72,7 @@ static int remove_one(void *dir, const char *name)
 {
     char path[600];
     snprintf(path, sizeof path, "%s/%s", (const char *)dir, name);
-    (void)host_remove(path);
+    if (host_path_kind(path) != HOST_PATH_DIR) (void)host_remove(path);
     return 0;
 }
 static void empty(const char *dir) { (void)host_list_dir(dir, remove_one, (void *)dir); }

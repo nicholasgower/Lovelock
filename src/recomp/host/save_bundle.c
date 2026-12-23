@@ -790,28 +790,42 @@ void save_bundle_result_text(const SaveBundleResult *r, char *out, size_t n)
 
 /* ---- command line -------------------------------------------------------- */
 
+/* Leave only the planets named on the command line.  Upper and lower case count as
+ * the same, as in the game. */
+static int cli_choose(SaveBundle *b, const SaveBundleCli *c, const char *left_out)
+{
+    char name[SAVE_BUNDLE_NAME + 8];
+    for (int i = 0; i < b->count; i++) b->item[i].skip = 1;
+    for (int k = 0; k < c->planets; k++) {
+        const char *want = c->planet[k];
+        int found = 0;
+        snprintf(name, sizeof name, "%.100s%s", want, ends_pla(want) ? "" : ".pla");
+        for (int i = 0; i < b->count; i++)
+            if (same_name(b->item[i].name, name)) {
+                b->item[i].skip = 0;
+                found = 1;
+            }
+        if (found) continue;
+        fprintf(stderr, "export: there is no planet file '%s' in the save folder that can "
+                "be exported%s%s\n", shown(want), left_out[0] ? "; left out: " : "",
+                left_out);
+        return 0;
+    }
+    return 1;
+}
+
 static int cli_export(const SaveBundleCli *c, const char *game_dir)
 {
-    char err[600], dir[HOST_PATH_MAX], path[HOST_PATH_MAX];
+    char err[600];
     SaveBundle *b = save_bundle_new();
     int ok = b != NULL, bad = 0, n = 0;
     if (!ok) fprintf(stderr, "export: out of memory\n");
-    for (int i = 0; ok && i < c->planets; i++) {
-        const char *name = c->planet[i];
-        ok = folder_of(SAVE_BUNDLE_PLANET, dir, sizeof dir) &&
-             snprintf(path, sizeof path, "%s/%s%s", dir, name,
-                      ends_pla(name) ? "" : ".pla") < (int)sizeof path;
-        if (ok && strcmp(host_path_base(name), name)) {
-            snprintf(err, sizeof err, "%s: give the name of a planet file without a folder",
-                     shown(name));
-            ok = 0;
-        }
-        ok = ok && save_bundle_add(b, SAVE_BUNDLE_PLANET, path, err, sizeof err);
-        if (!ok) fprintf(stderr, "export: %s\n", err);
-    }
     for (int kind = 0; ok && kind <= (c->with_backups ? 1 : 0); kind++) {
-        if (kind == SAVE_BUNDLE_PLANET && c->planets) continue;
         int k = save_bundle_add_folder(b, (SaveBundleKind)kind, err, sizeof err);
+        if (kind == SAVE_BUNDLE_PLANET && c->planets) {
+            ok = cli_choose(b, c, err);
+            continue;
+        }
         if (k) fprintf(stderr, "export: left out %d %s: %s\n", k,
                        kind ? "backups" : "planets", err);
         bad += k;
@@ -820,8 +834,11 @@ static int cli_export(const SaveBundleCli *c, const char *game_dir)
         ok = save_bundle_write(b, c->export_to, game_dir, 0, err, sizeof err);
         if (!ok) fprintf(stderr, "export: %s\n", err);
     }
-    for (int i = 0; ok && i < b->count; i++, n++)
+    for (int i = 0; ok && i < b->count; i++) {
+        if (b->item[i].skip) continue;
         printf("%s%s\n", g_folder[b->item[i].kind], b->item[i].name);
+        n++;
+    }
     if (ok) printf("%s %d files%s\n", c->dry_run ? "would export" : "exported", n,
                    bad ? ", some were left out" : "");
     save_bundle_free(b);

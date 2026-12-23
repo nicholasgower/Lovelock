@@ -25,7 +25,7 @@ static struct {
     SaveBundleResult result;
     int area, hover, row;
     HwList list;
-    char message[600];
+    char message[720];
     int is_error;
 } g;
 
