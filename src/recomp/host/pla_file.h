@@ -39,7 +39,7 @@ typedef struct PlaMeta {
     uint32_t clock_fraction;         /* chunk 93: years, 0..999999 */
     uint16_t clock_digit;            /* chunk 92: tenths of a year, 0..9 */
     uint16_t scenario_id;            /* chunk 90: 4=Random ... 11=DaisyWorld */
-    uint16_t random_world;           /* chunk 91 */
+    uint16_t new_planet_mode;        /* chunk 91: 0 Experimental .. 3 Hard */
     uint16_t scene_selector;         /* chunk 23: timescale 1..6 */
     uint8_t  earth_scenario;         /* chunk 12 */
     int16_t  step_count;             /* chunk 24: simulation step counter */

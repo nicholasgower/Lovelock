@@ -262,7 +262,7 @@ counter (initialized from arg2, rollover `1,000,000` carries into chunk94), and
 chunk92 (`3B2D:FF26`) is the 0..9 sub-digit wrapping with carry into chunk93
 (`fn_03D96` advances/formats them).  Chunk90 (`5169:0CF4`) is the scenario ID
 word observed 4..11 for Random/Aquarium/Stag/Earth Cambrian/Earth Modern/Mars/
-Venus/Daisy, and chunk91 (`5169:0CF6`) is the Random-World selection flag 1/0.
+Venus/Daisy, and chunk91 (`5169:0CF6`) is the New Planet mode 0..3.
 Chunk95 (`5169:0D00`) is OMEGA energy spent/accumulated and chunk96
 (`5169:0D04`) is the budget cap (`0xFFFFFFFF`/5000/2000); `ovl26_2E626` adds cost
 and refuses above chunk96 with the energy-budget message, while `fn_0D850`
@@ -292,7 +292,7 @@ coarse layers 3..9 and the remaining scalar/flag chunks are explicitly
 | `3B2D:FF26` word | `scenario_time_digit` | Chunk 92: 0..9 clock sub-digit reset 0 by `fn_03D4C`, incremented/wrapped by `fn_03D96` with carry into chunk93. |
 | `3B2D:FF3B` word | (documented only) | Reset to `0xFFFF` by `fn_03D4C`; not in the save chunk table. |
 | `5169:0CF4` word | `scenario_id_word` | Chunk 90: scenario ID observed 4..11 (Random/Aquarium/Stag/Earth Cambrian/Earth Modern/Mars/Venus/Daisy); set from menu result in `fn_0BEF5`. |
-| `5169:0CF6` word | `random_world_flag` | Chunk 91: 1 for Random World/long run, 0 built-in scenarios; copied from New Planet UI choice in `fn_0BEF5`, tested by `fn_05603`. |
+| `5169:0CF6` word | `new_planet_mode` | Chunk 91: 0 Experimental, 1 Easy, 2 Average, 3 Hard; copied from the New Planet window in `fn_0BEF5`, tested by `fn_05603`. |
 | `5169:0ACC`/`0AD0` words | `sea_level_base_word`, `displayed_sea_level_word` | Chunks 38/40: signed sea-level base seed and active/displayed threshold (copied from chunk39 or 0xFFFF sentinel). |
 | `3B2D:46BE`/`B6E4` words | `sea_level_offset_word`, `sea_mean_elevation_word` | Chunks 31/27: signed sea-level offset and cached mean chunk1 elevation /8192. |
 | `3B2D:B6E3` byte | `terrain_layer_dirty_flag` | Chunk 19: coarse-layer dirty flag set by `ovl27_2FF85`/`ovl26_*` and cleared by `ovl27_31C18` refreshing chunk4. |

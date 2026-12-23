@@ -4,6 +4,10 @@
 
 ### Added
 
+- **In-game reference (`docs/OVERLAY.md`, #23):** Ctrl+F2 opens a searchable page
+  about Lovelock's shortcuts and settings, saving, display, sound and the main
+  ideas of SimEarth.  It shows the shortcuts you have set, and Ctrl+F2 or Esc
+  returns to the game.
 - **Mute when minimized (`docs/AUDIO.md`, #69):** turn on **Mute minimized** on the
   Audio tab of the F9 settings, or use `--mute-minimized`,
   `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
