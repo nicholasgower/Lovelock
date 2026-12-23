@@ -540,8 +540,10 @@ static void watch(CPU *cpu, const char *fn)
     } else if (!strcmp(fn, "fn_094B3")) {
         /* The reader clears the old planet, and after a good load the event
          * loop refreshes again. */
-        if (stack_word(cpu, 1) == CS_SAVE_LOAD || stack_word(cpu, 1) == CS_EVENT_LOOP)
+        if (stack_word(cpu, 1) == CS_SAVE_LOAD || stack_word(cpu, 1) == CS_EVENT_LOOP) {
             g.planet_no++;
+            g.file[0] = 0;                      /* the old planet's */
+        }
         if (stack_word(cpu, 1) == CS_EVENT_LOOP) {
             g.player = g.any = progress_now(cpu);
             fired(1, fn);
@@ -553,12 +555,12 @@ static void watch(CPU *cpu, const char *fn)
         if (cs != CS_FILE_MENU && cs != CS_NEW_PLANET) return;
         g.new_planet = 1;
         g.planet_no++;
+        g.file[0] = 0;              /* now, or closing could overwrite it */
         if (trace_enabled()) trace_log("[SERVICE] new planet\n");
         fired(1, fn);
     } else if (g.new_planet && !strcmp(fn, "fn_04CA4")) {
         if (stack_word(cpu, 1) != CS_MAIN_LOOP || !planet_running(cpu)) return;
         g.new_planet = 0;
-        g.file[0] = 0;
         g.player = progress_now(cpu);
         g.any.known = 0;                        /* nothing on disk yet */
         fired(1, fn);

@@ -770,6 +770,25 @@ static void test_leave(void)
     pass();
     CHECK(!strcmp(save_service_current_file(), ""));
 
+    /* Nor while the new planet is being set up, or after a load that failed. */
+    static const struct { uint16_t cs; const char *fn; } gone[] = {
+        { 0x0BA9, "fn_03D4C" }, { 0x2E55, "fn_094B3" } };
+    for (int i = 0; i < 2; i++) {
+        strcpy((char *)g_cpu.mem + 0x69000, "LVLKS001.PLA");
+        CHECK(native_save() == 1 && save_service_current_file()[0]);
+        remove("own.pla");
+        damage("asked.pla", "own.pla", 5000, -1, 0);
+        step();
+        enter(gone[i].cs, gone[i].fn, 4, v);
+        guest.busy = 1;                     /* fn_04CA4 has not run yet */
+        calls = g_dialog.calls;
+        g_dialog.result = FILE_DIALOG_RESULT_CANCELLED;
+        CHECK(!leave(SAVE_UI_CLOSE, "TE") && g_dialog.calls == calls + 1);
+        CHECK(file_size("own.pla") == 5000);
+        guest.busy = 0;
+        pass();
+    }
+
     /* It replaces an open load question. */
     step();
     CHECK(save_ui_load("asked.pla", "x"));
