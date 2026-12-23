@@ -116,6 +116,13 @@
   scrollbar when the window is too small for the whole list.  Underneath is a
   new widget and page layer (`src/recomp/host/`) for future overlays.
 
+### Fixed
+
+- **Crash report names the error (`docs/CRASH.md`):** a stack overflow in the game was
+  sometimes reported only as "exit code 255".
+- **Slow trace logs:** with `SIMEARTH_TRACE=1`, SDL2 builds on Windows start much
+  faster, because each log line is written in one go.
+
 ## 0.6.0 — 2026-12-22
 
 Minor release after 0.5.0: a graphical builder menu, a resizable game

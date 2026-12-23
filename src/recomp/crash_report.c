@@ -1859,6 +1859,7 @@ void crash_report_classify_guest_exit(int exit_code, char *kind,
                                       size_t kind_cap, char *summary,
                                       size_t summary_cap)
 {
+    crash_report_sync_console();    /* the last lines name the error */
     size_t len = ring_snapshot(g_console_snapshot,
                                sizeof g_console_snapshot, NULL, NULL);
     const char *k = "guest-exit";

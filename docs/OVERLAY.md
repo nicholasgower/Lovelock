@@ -517,9 +517,10 @@ every C test it finds:
 | `tools/host_tests/host_actions_test.c` | 668 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
+| `tools/host_tests/log_line_test.c` | 30 | trace lines reach stderr in one write, at once and complete, also when long or from two threads |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
-list the sources it links in a `host-test-sources:` comment.  Nothing else needs
+list the sources it links (or `none`) in a `host-test-sources:` comment.  Nothing else needs
 registering.  A test that links `host_settings.c` includes `settings_stubs.h` for
 the callbacks named in the table.
 

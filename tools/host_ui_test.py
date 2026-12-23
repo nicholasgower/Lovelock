@@ -71,7 +71,7 @@ def test_sources(test: Path) -> list[Path]:
     names = names.replace("*/", " ").split()
     if not names:
         raise SystemExit(f"{test.name}: missing 'host-test-sources:' comment")
-    paths = [ROOT / n for n in names]
+    paths = [ROOT / n for n in names if n != "none"]
     for p in paths:
         if not p.is_file():
             raise SystemExit(f"{test.name}: no such source {p}")
