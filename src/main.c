@@ -7526,9 +7526,12 @@ int main(int argc, char **argv)
         char found[1200], exe_abs[1024];
         game_dir = host_builtin_game_dir();
 #ifndef __WIIU__
+        /* The current folder counts only if the game is there. */
+        if (game_dir && !(exe && host_path_kind(exe) == HOST_PATH_FILE) &&
+            host_find_file_ci(game_dir, "SIMEARTH.EXE", found, sizeof found) != 0)
+            game_dir = NULL;
         /* First start: nothing says where the game is. */
-        if (!game_dir || (!exe && host_find_file_ci(game_dir, "SIMEARTH.EXE", found,
-                                                    sizeof found) != 0)) {
+        if (!game_dir) {
             if (val[HOST_UI_SET_EXE].source != HOST_UI_SRC_CLI ||
                 host_make_abs(exe, exe_abs, sizeof exe_abs) != 0) exe = NULL;
             int rc = setup_run(exe ? exe_abs : NULL, data_dir_set ? data_dir : NULL, NULL);
