@@ -301,6 +301,35 @@ The resolved settings are logged as `[AUDIO] master volume=<v>% mute=<m>`
 when tracing is enabled.  The `audio_offline_reset()` helper restores the
 default gain/mute so deterministic offline tests start from baseline.
 
+#### Mute sources
+
+The output is silent while any of these is set (`audio_mixer.h`):
+
+| Source | Set while | Turned on by |
+|---|---|---|
+| `AUDIO_MUTE_USER` | the user has muted the game | Mute in F9, `--mute`, `SIMEARTH_MUTE`, prefs `mute` |
+| `AUDIO_MUTE_FOCUS` | the window is not active | `--enhance mute-focus` |
+| `AUDIO_MUTE_MINIMIZED` | the window is minimized | Mute minimized in F9, `--mute-minimized`, `SIMEARTH_MUTE_MINIMIZED`, prefs `mute_minimized` |
+
+- Each source has one owner, so events may arrive in any order or twice.  Turning a
+  feature off clears its source.
+- Only the user's mute is saved or shown as the Mute setting.  When another source
+  is the reason for silence, the Mute row and its description say so, and the test
+  tones refuse to play with that reason.
+- Window sources are never saved, so a crash cannot leave the game muted.
+- A window that opens without focus gets no event for it, so the game checks once:
+  at once on Windows, after 500 ms with SDL2 elsewhere.  Runs without a window count
+  as focused.
+- `audio_set_master_mute()` and `audio_get_master_mute()` are the user source only.
+  `audio_mute_sources()` tells whether anything mutes the output.
+- **Limits:** the game knows only what the desktop reports.  Some Wayland desktops
+  may not tell a program that it was minimized; then `mute_minimized` does nothing.
+  Some X11 window managers report windows on another workspace as minimized, so the
+  game is silent there too.  Hiding the app with Cmd+H on macOS is probably not
+  reported as minimizing (not tested); `mute-focus` should cover it.  On Wii U the
+  setting may do nothing.  A window hidden behind others is not minimized.
+- Volume is the same for every output device; see issue #69.
+
 `audio_report()` keeps the existing
 `[AUDIO] backend=... speaker=... freq=...` line and adds the port summary and
 a synth-queue line when sound-card ports were touched:
@@ -369,7 +398,7 @@ fallback) and runs it.  The offline harness calls
 directly, checks sample buffers, and writes WAVs under
 `work/audio_tests/synth_*.wav` (`synth_speaker_i.wav`, `synth_opl2_ab.wav`,
 `synth_opl2_pure.wav`, `synth_ay_covox.wav`, `synth_ay_noise.wav`,
-`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It verifies **88 checks**:
+`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It verifies **91 checks**:
 the original 44 checks (25 core synthesis/scheduler checks for speaker I tone
 pitch/non-silence and off silence; mode N all-zero output; OPL2 non-silent FM
 tone/no clipping/key-off release/pure-carrier ~440 Hz pitch and deterministic
@@ -401,6 +430,13 @@ live suite also adds three 1-second Sound Mode I env cases validating the
 clamped `[AUDIO] master volume=...% mute=...` log line (250 -> 100, -5 -> 0,
 50+mute=1).  Use `--no-unit` to skip the offline harness or `--verbose` to
 show every offline PASS line.
+
+The live cases use the [virtual clock](TESTING.md#virtual-clock), except modes `I`
+and `N`, or all of them with `--real-time`.  On the wall clock the set time starts
+when the sound driver programs PIT channel 0 (in mode N, when the graphics mode is
+set), so a slow boot cannot cut it short, and only later timer calls count.  A game
+that is not ready after 15 s fails as `boot stalled`, with the last line it logged.
+Logs of failed cases are kept in `work/audio_tests/failed/`.  These runs open no audio device.
 
 Scale 1 vs 4 trace evidence (1 s headless Sound Mode I runs, `[disp]`
 counts): scale 1 sound ISR `22C9:0473` ~62 ticks and chained game hook
@@ -435,7 +471,7 @@ Results:
   modes log `[PIT] ch0 divisor=18432`, mode N keeps BIOS 18.2 Hz, and
   `[IRQ] timer_dispatches` matches the expected 64.73 Hz (or 18.21 Hz silent)
   rate (scale 1: ~127 dispatches/2 s, scale 4: ~4x), plus three
-  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` env clamp/mute cases.  Also **88 offline
+  `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` env clamp/mute cases.  Also **91 offline
   synthesis/scheduler checks, 0 failures** (compiled `tools/audio_unit.c`
   against `audio.c` + `pit_timer.h` with `AUDIO_OFFLINE_TEST`); see section 3.
 - `py -3.14 tools/run_runtime_selftest.py` (gcc and `--compiler msvc`): `ok,
@@ -703,6 +739,13 @@ Linux:
    the limiter pumps.
 5. Watch the bars during music: they move with the sound and do not disturb it.
 6. Mute, unmute, and switch windows with `mute-focus` enabled.
+7. Turn on Mute minimized and play music.  Minimize and restore with the title bar,
+   the taskbar and Win+D: silent while minimized, back after restoring.  Repeat
+   maximized, in fullscreen and with `mute-focus` on.
+8. With `mute-focus` on and F9 open on the Audio tab, click another window: the
+   Mute row says the game is silent because it is not active.
+9. With `mute-focus` on, start the game from a terminal with a delay and click
+   another window first: if the game opens behind it, it is silent until clicked.
 
 ## 8. PC speaker tone
 

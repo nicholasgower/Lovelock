@@ -421,7 +421,7 @@ class BootSuite:
         # A forced sound system is traced as a Sound Mode letter; its row must
         # still show it and be locked.
         script = ("300:key:F9;340:key:TAB;460:key:LEFT;500:key:ENTER;"
-                  "530:key:DOWN;560:key:DOWN;590:key:RIGHT;640:key:ESC")
+                  "530:key:DOWN;550:key:DOWN;570:key:DOWN;590:key:RIGHT;640:key:ESC")
         r = self.run("cli_locked", g + ["--volume", "42", "--sound", "pc"],
                      prefs_body=body, ui_script=script)
         text = r["text"]
@@ -443,7 +443,7 @@ class BootSuite:
 
         # 6. Restart-required rows persist but do not apply live.
         body = "# c\nsound = auto\n"
-        script = ("300:key:F9;340:key:TAB;380:key:DOWN;410:key:DOWN;"
+        script = ("300:key:F9;340:key:TAB;380:key:DOWN;410:key:DOWN;440:key:DOWN;"
                   "540:key:RIGHT;560:key:BACKTAB;590:key:BACKTAB;"
                   "620:key:ENTER;680:key:ESC")
         r = self.run("restart_required", g, prefs_body=body, ui_script=script)
@@ -515,7 +515,7 @@ class BootSuite:
         dd_name = "data_root"
         d = self.new_dir("restart_apply")
         args = ["--game-dir", str(self.game), "--data-dir", dd_name]
-        script = ("300:key:F9;340:key:TAB;370:key:DOWN;400:key:DOWN;"
+        script = ("300:key:F9;340:key:TAB;370:key:DOWN;400:key:DOWN;430:key:DOWN;"
                   "530:key:RIGHT;580:key:END;620:key:UP;660:key:ENTER;"
                   "700:key:RIGHT;740:key:ENTER")
         env = self.env({"SIMEARTH_UI_SCRIPT": script}, seconds=2)
@@ -963,6 +963,78 @@ class BootSuite:
                     fails.append(f"{snap}: no title text")
         self.check(name, fails)
 
+    def run_mute_cases(self) -> None:
+        """Focus and minimize events through ui_wndproc / the SDL event handler."""
+        g = ["--game-dir", str(self.game)]
+
+        def run(name: str, events: list[str], want: list[str], args: list[str],
+                body: str) -> tuple[dict, list[str]]:
+            script = ";".join(f"{900 + 60 * i}:{e}" for i, e in enumerate(events))
+            r = self.run(name, g + args, prefs_body=body, seconds=4, ui_script=script)
+            fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+            if f"[UI] script_events={len(events)}" not in r["text"]:
+                fails.append("not every event was accepted")
+            got = ["".join(m) for m in re.findall(
+                r"\[HOST\] mute user=(\d) focus=(\d) minimized=(\d)", r["text"])]
+            if got != want:
+                fails.append(f"user/focus/minimized {got}, expected {want}")
+            return r, fails
+
+        focus = ["--enhance", "mute-focus"]
+        on = "mute_minimized = on\n"
+        blur, back = "window:blur", "window:focus"
+        down, up = "window:minimize", "window:restore"
+        # Every order that ends active and restored, each event sent twice.
+        orders = [(blur, down, back, up), (blur, down, up, back),
+                  (down, blur, back, up), (down, blur, up, back)]
+        codes = {blur: (1, 1), back: (1, 0), down: (2, 1), up: (2, 0)}
+        events, want = [], []
+        for order in orders:
+            state = [0, 0, 0]
+            for e in order:
+                state[codes[e][0]] = codes[e][1]
+                events += [e, e]
+                want.append("".join(map(str, state)))
+        r, fails = run("mute_orders", events, want, focus, on)
+        self.check("mute_every_window_order", fails)
+
+        _, fails = run("mute_minimized_only", [blur, down, back, up], ["001", "000"],
+                       [], on)
+        self.check("mute_minimized_without_mute_focus", fails)
+
+        r, fails = run("mute_defaults", [blur, down, back, up], [], [], "# c\n")
+        if "[ENH]" in r["text"]:
+            fails.append("enhancement output by default")
+        self.check("window_events_default_inert", fails)
+
+        # Mute changed in F9 while unfocused: kept, saved, and never audible.
+        page = ["key:F9", "key:TAB", "key:DOWN"]
+        r, fails = run("mute_user_unfocused",
+                       [*page, "snap:active", blur, "snap:inactive", "key:ENTER", back,
+                        blur, "key:ENTER", back],
+                       ["010", "100", "110", "000"], focus, "# c\nmute = off\n")
+        lines = re.findall(r"\[ENH\] mute-focus ([^\r\n]*)", r["text"])
+        if lines != ["focus=lost muted=1 saved=0", "focus=gained muted=1",
+                     "focus=lost muted=1 saved=1", "focus=gained muted=0"]:
+            fails.append(f"mute-focus lines {lines}")
+        applied = re.findall(r"\[UI\] apply id=mute value=(\d)", r["text"])
+        if applied != ["1", "0"]:
+            fails.append(f"applied mute {applied}")
+        if r["prefs"].read_text(encoding="ascii") != "# c\nmute = false\n":
+            fails.append("prefs hold something other than the user's mute")
+        img = [r["dir"] / "work" / f"ui_{n}.ppm" for n in ("active", "inactive")]
+        if not all(p.is_file() for p in img) or img[0].read_bytes() == img[1].read_bytes():
+            fails.append("F9 does not show why it is silent")
+        self.check("mute_changed_while_unfocused", fails)
+
+        # The option itself works at once, also on a window that is minimized.
+        r, fails = run("mute_option_live",
+                       [*page, "key:DOWN", down, "key:ENTER", "key:ENTER", up,
+                        "key:ENTER", down, up], ["001", "000", "001", "000"], [], "# c\n")
+        if r["prefs"].read_text(encoding="ascii") != "# c\nmute_minimized = true\n":
+            fails.append("prefs do not hold mute_minimized = true")
+        self.check("mute_minimized_live", fails)
+
     def display_case(self, name: str, opts: dict[str, str], size: tuple[int, int],
                      rect: tuple[int, int, int, int], *, env: dict,
                      args: list[str] | None = None, extra: str = "",
@@ -1163,6 +1235,30 @@ class BootSuite:
                          prefs_body=body, env_extra=env, seconds=8,
                          ui_script=self.client_script(k, 640, 350))
             self.check_client(f"sdl_dummy_{k}x", r, size, k, (min(k, 2), 0, 0))
+        # A game that starts behind another window is silent until it gets focus.
+        # SDL may also report focus changes of its own while the window opens, so
+        # only the last lines count.
+        for name, later, want in (
+                ("sdl_starts_unfocused", "", ["focus=lost muted=1 saved=0"]),
+                ("sdl_starts_unfocused_then_focus", ";2500:window:focus",
+                 ["focus=lost muted=1 saved=0", "focus=gained muted=0"])):
+            r = self.run(name, g + ["--enhance", "mute-focus"], prefs_body=body,
+                         env_extra=env, seconds=4,
+                         ui_script="0:window:start-unfocused" + later)
+            lines = re.findall(r"\[ENH\] mute-focus ([^\r\n]*)", r["text"])
+            self.check(name, [] if lines[-len(want):] == want and r["rc"] == 3
+                       else [f"exit {r['rc']}, {lines}"])
+        # The start check must agree with SDL when the window does have focus.
+        r = self.run("sdl_starts_focused", g + ["--enhance", "mute-focus"],
+                     prefs_body=body, env_extra=env, seconds=2)
+        lines = re.findall(r"\[ENH\] mute-focus focus=(\w+)", r["text"])
+        self.check("sdl_starts_focused",
+                   [] if lines[-1:] in ([], ["gained"]) and r["rc"] == 3
+                   else [f"exit {r['rc']}, {lines}"])
+        r = self.run("headless_starts_focused", g + ["--enhance", "mute-focus"],
+                     prefs_body=body, seconds=2)
+        self.check("headless_starts_focused",
+                   ["focus was reported"] if "[ENH] mute-focus" in r["text"] else [])
 
     def run_dpi_cases(self) -> None:
         """Monitor scaling (#73) with real window code on SDL's dummy driver:
@@ -1402,6 +1498,7 @@ def main() -> int:
     suite.run_help()
     suite.run_boot_cases()
     suite.run_shortcut_cases()
+    suite.run_mute_cases()
     suite.run_client_cases()
     suite.run_window_cases()
     suite.run_display_cases()
