@@ -12,6 +12,8 @@ the game: the log changes no rule, timing, random number or save.
 **Show new events** also shows each new story, alert or war for 4 seconds in the
 status line at the edge of the picture.  Map events are left out, because there are
 too many.  Nothing is shown while a Lovelock page is open.
+An event waits until another message, such as a save error, has had its time; if
+several wait, only the newest is shown.
 
 The log works when **Options > Messages** is off.
 
