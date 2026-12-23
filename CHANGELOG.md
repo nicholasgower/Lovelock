@@ -132,6 +132,10 @@
 
 ### Fixed
 
+- **Crash report names the error (`docs/CRASH.md`):** a stack overflow in the game was
+  sometimes reported only as "exit code 255".
+- **Slow trace logs:** with `SIMEARTH_TRACE=1`, SDL2 builds on Windows start much
+  faster, because each log line is written in one go.
 - **AppImage on systems without glibc:** on Alpine or NixOS the AppImage now says
   what is missing instead of only "not found".
 

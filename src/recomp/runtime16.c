@@ -19,6 +19,7 @@
 #include "host/save_txn.h"
 #include "host/host_error.h"
 #include "pit_timer.h"
+#include "log_line.h"
 #include "bda_kbd.h"
 #include "bios_font.h"
 #include <stdio.h>
@@ -1158,8 +1159,8 @@ static int recomp_enter_hooks(const char *fn)
     int skip_body = 0;
     if (g_cpu) skip_body = enhancements_guest_enter(g_cpu, fn);
     if (trace_enabled() && g_fn_pos < 140 && g_cpu) {
-        fprintf(stderr, "[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
-                g_fn_pos, fn, g_cpu->sp, g_cpu->ax, g_cpu->bx, g_cpu->ds, g_cpu->es);
+        log_printf("[sp] %2u %s sp=%04X ax=%04X bx=%04X ds=%04X es=%04X\n",
+                   g_fn_pos, fn, g_cpu->sp, g_cpu->ax, g_cpu->bx, g_cpu->ds, g_cpu->es);
     }
     g_fn_ring[g_fn_pos++ % TRACE_RING] = fn;
     return skip_body;
@@ -1170,12 +1171,17 @@ static void trace_recent(const char *tag) {
     if (!trace_enabled()) return;
     unsigned n = g_fn_pos < TRACE_RING ? g_fn_pos : TRACE_RING;
     unsigned start = g_fn_pos < TRACE_RING ? 0 : g_fn_pos % TRACE_RING;
-    fprintf(stderr, "[recent] %s:", tag);
+    LogLine l;
+    l.n = 0;
+    log_line_add(&l, "[recent] ");
+    log_line_add(&l, tag);
+    log_line_add(&l, ":");
     for (unsigned i = 0; i < n && i < 24; i++) {
         unsigned k = (start + n - 24 + i) % TRACE_RING;
-        fprintf(stderr, " %s", g_fn_ring[k]);
+        log_line_add(&l, " ");
+        log_line_add(&l, g_fn_ring[k]);
     }
-    fprintf(stderr, "\n");
+    log_line_end(&l);
 }
 #else
 static void trace_recent(const char *tag) { (void)tag; }
@@ -1184,10 +1190,18 @@ static void trace_recent(const char *tag) { (void)tag; }
 void recomp_trace_dump(const char *why) {
     unsigned n = g_fn_pos < TRACE_RING ? g_fn_pos : TRACE_RING;
     unsigned start = g_fn_pos < TRACE_RING ? 0 : g_fn_pos % TRACE_RING;
-    fprintf(stderr, "[trace] %s: last %u lifted calls (oldest first):", why, n);
-    for (unsigned i = 0; i < n; i++)
-        fprintf(stderr, " %s", g_fn_ring[(start + i) % TRACE_RING]);
-    fprintf(stderr, "\n");
+    char count[64];
+    snprintf(count, sizeof count, ": last %u lifted calls (oldest first):", n);
+    LogLine l;
+    l.n = 0;
+    log_line_add(&l, "[trace] ");
+    log_line_add(&l, why);
+    log_line_add(&l, count);
+    for (unsigned i = 0; i < n; i++) {
+        log_line_add(&l, " ");
+        log_line_add(&l, g_fn_ring[(start + i) % TRACE_RING]);
+    }
+    log_line_end(&l);
 }
 void recomp_debug_recent(const char *tag)
 {
@@ -1195,13 +1209,18 @@ void recomp_debug_recent(const char *tag)
     if (!trace_enabled()) return;
     unsigned n = g_fn_pos < TRACE_RING ? g_fn_pos : TRACE_RING;
     unsigned start = g_fn_pos < TRACE_RING ? 0 : g_fn_pos % TRACE_RING;
-    fprintf(stderr, "[ctx] %s:", tag);
+    LogLine l;
+    l.n = 0;
+    log_line_add(&l, "[ctx] ");
+    log_line_add(&l, tag);
+    log_line_add(&l, ":");
     unsigned show = n < 16 ? n : 16;
     for (unsigned i = 0; i < show; i++) {
         unsigned k = (start + n - show + i) % TRACE_RING;
-        fprintf(stderr, " %s", g_fn_ring[k]);
+        log_line_add(&l, " ");
+        log_line_add(&l, g_fn_ring[k]);
     }
-    fprintf(stderr, "\n");
+    log_line_end(&l);
 #else
     (void)tag;
 #endif
@@ -1253,7 +1272,7 @@ void trace_log(const char *fmt, ...)
     if (!trace_enabled()) return;
     va_list ap;
     va_start(ap, fmt);
-    vfprintf(stderr, fmt, ap);
+    log_vprintf(fmt, ap);
     va_end(ap);
 }
 
@@ -3259,12 +3278,16 @@ static void dos_int21_impl(CPU *cpu)
             FILE *f = fh_get(h);
             if (h == 1 || h == 2) {
                 if (trace_enabled() && cnt < 300) {
-                    fprintf(stderr, "[DOS] write h=%d: ", h);
+                    LogLine l;
+                    l.n = 0;
+                    log_line_add(&l, h == 1 ? "[DOS] write h=1: " : "[DOS] write h=2: ");
                     for (unsigned i = 0; i < cnt; i++) {
                         uint8_t c = cpu->mem[a + i];
-                        fputc((c >= 32 || c == '\n' || c == '\r' || c == '\t') ? c : '.', stderr);
+                        int shown = c >= 32 || c == '\n' || c == '\r' || c == '\t';
+                        char s[2] = { shown ? (char)c : '.', 0 };
+                        log_line_add(&l, s);
                     }
-                    fprintf(stderr, "\n");
+                    log_line_end(&l);
                 }
                 fwrite(cpu->mem + a, 1, cnt, stdout);
                 put = (long)cnt;
