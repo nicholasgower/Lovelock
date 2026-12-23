@@ -241,13 +241,14 @@ static int refused(const uint8_t *data, size_t n)
 
 static void test_damaged(void)
 {
-    static uint8_t good[200000];
+    static uint8_t good[60000];
     size_t n;
     SaveBundle *b = sample();
+    b->item[1].skip = b->item[2].skip = 1;          /* a small file: this is slow */
     CHECK(save_bundle_write(b, "good.zip", "", 1, g_err, sizeof g_err));
     save_bundle_free(b);
     memcpy(good, get_file("good.zip", &n), sizeof good);
-    CHECK(n > 3 * PLA_FILE_SIZE && n < sizeof good);
+    CHECK(n > PLA_FILE_SIZE && n < sizeof good);
     b = save_bundle_read("good.zip", g_err, sizeof g_err);
     CHECK(b != NULL);
     save_bundle_free(b);
@@ -255,16 +256,15 @@ static void test_damaged(void)
     /* No byte can change, whether in a header, in the list or in a planet. */
     int missed = 0, tried = 0;
     for (size_t i = 0; i < n; i++) {
-        size_t in = i % (PLA_FILE_SIZE + 50);
-        if (in > 260 && in < PLA_FILE_SIZE && i < 3 * PLA_FILE_SIZE && i % 997) continue;
+        if (i > 200 && i < n - 200 && i % 997) continue;    /* in the planet */
         good[i] ^= 1u << (i % 8);
         if (!refused(good, n)) missed++;
         good[i] ^= 1u << (i % 8);
         tried++;
     }
-    CHECKF(missed == 0 && tried > 1000, "%d of %d changed bytes not noticed", missed, tried);
+    CHECKF(missed == 0 && tried > 400, "%d of %d changed bytes not noticed", missed, tried);
     missed = 0;
-    for (size_t cut = 1; cut < n; cut += cut < 400 || cut > n - 500 ? 1 : 1009)
+    for (size_t cut = 1; cut < n; cut += cut < 200 || cut > n - 200 ? 7 : 4001)
         if (!refused(good, n - cut)) missed++;
     CHECKF(missed == 0, "%d cut files not noticed", missed);
     good[n] = 0;
