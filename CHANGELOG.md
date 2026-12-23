@@ -34,6 +34,9 @@
   Saves tab to `last` to load your last planet at the start, or to `recent` to choose
   from your recent planets.  The game still shows its title and asks its
   copy-protection question.  Without this setting Lovelock starts as before.
+- **Explain new windows (`docs/GUIDE.md`, #24):** a small card says what a game window
+  is for the first time you open it.  Off by default; turn it on, or read the cards
+  again, under **Guide** in the F9 menu.
 
 ### Changed
 

@@ -189,8 +189,9 @@ link here from other documents.
   `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
   real desktop.
 - **Guide (`docs/GUIDE.md`):** F9 > Guide and an optional panel with a checklist for a
-  first planet.  Covered by `tools/host_tests/guide_test.c` and the `first_planet`
-  playtest.  Not yet looked at on a real desktop.
+  first planet and cards that explain the game's windows.  Covered by
+  `tools/host_tests/guide_test.c` and the `first_planet` and `screen_cards` playtests.
+  Not yet looked at on a real desktop.
 - **Saved planets (`docs/SAVE_MANAGER.md`, #34):** F9 > Saved planets lists saves, quick
   saves and backups with map previews, and loads, copies, renames or removes them.
   Covered by two C tests and the `save_manager` playtest.  Import and export are open

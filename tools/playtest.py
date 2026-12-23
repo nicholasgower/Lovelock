@@ -4667,6 +4667,63 @@ def scenario_save_manager(args, verbose):
     return c, run
 
 
+def scenario_screen_cards(args, verbose):
+    """The cards that explain a game window: each comes up when the window is first
+    opened, never again in the next run, and the game runs as without them."""
+    name = "screen_cards"
+    mouse = new_world_flow_mouse(pause_ms=13200)
+    mouse.extend(slow_click_events(15000, *EDIT_SOURCE_BUTTON))
+    opens = [(GRAPHS_TITLE, GRAPH_AIR_SAMPLE), (GRAPHS_TITLE, GRAPH_ITEMS[0][1:]),
+             (GRAPHS_TITLE, GRAPH_ITEMS[2][1:]), (MODELS_TITLE, MODEL_ITEMS[0][1:]),
+             (WINDOWS_TITLE, HISTORY_ITEM), (WINDOWS_TITLE, WINDOW_VIEW_ITEMS[1][1:3]),
+             (WINDOWS_TITLE, WINDOWS_MENU_GLOBE)]
+    tags = ["edit", "air", "biomes", "technology", "models", "history", "report", "globe"]
+    for i, (title, item) in enumerate(opens):
+        mouse.extend(slow_drag_events(17000 + 2000 * i, *title, *item))
+        mouse.append(f"{17900 + 2000 * i}:600:340:0")
+    times = [16500 + 2000 * i for i in range(len(tags))]
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    snaps = snaps_script(list(zip(times, tags)))
+    ui = snaps_script([(t, f"snap:{tag}") for t, tag in zip(times, tags)])
+    seen = "card.edit,card.graphs,card.technology,card.models,card.history,card.report,card.globe"
+
+    def go(tag, body):
+        return run_scenario(
+            f"{name}_{tag}", keys, mouse_script(mouse), snaps, 32, args.exe,
+            args.game_dir,
+            extra={"SIMEARTH_UI_SCRIPT": ui, "SIMEARTH_PREFS": "host.ini"},
+            prepare=lambda d: (d / "host.ini").write_text(body, encoding="utf-8"),
+            holds=[*NEW_WORLD_HOLDS, (14500, "paused")])
+
+    def shown(r):
+        return re.findall(r"^\[HOST\] guide shows (\S+)\r?$", r.text, re.M)
+
+    def shot(r, tag):
+        return (r.run_dir / "work" / f"ui_{tag}.ppm").read_bytes()
+
+    c = Checker(name, verbose)
+    first = go("first", "screen_cards = on\n")
+    prefs = (first.run_dir / "host.ini").read_text(encoding="utf-8")
+    second = go("second", prefs)
+    off = go("off", "# nothing\n")
+    for r in (first, second, off):
+        common_boot_checks(c, r)
+    c.note(f"cards in order: {shown(first)}")
+    c.need(",".join(shown(first)) == seen, f"cards {shown(first)}")
+    c.need(f"guide_seen = {seen}" in prefs, f"cards were not saved as seen: {prefs!r}")
+    c.need(not shown(second), f"shown again in the next run: {shown(second)}")
+    c.need("guide" not in off.text, "the cards left output while off")
+    c.need((off.run_dir / "host.ini").read_text(encoding="utf-8") == "# nothing\n",
+           "the cards wrote settings while off")
+    for tag in tags:
+        a, b, d = first.snap(tag), second.snap(tag), off.snap(tag)
+        c.need(a and b and d and a.rows == d.rows and b.rows == d.rows,
+               f"game picture {tag} differs with cards")
+        c.need(shot(first, tag) != shot(off, tag), f"no card in the picture at {tag}")
+        c.need(shot(second, tag) == shot(off, tag), f"something shown again at {tag}")
+    return c, first
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -7455,6 +7512,7 @@ SCENARIOS = {
     "lovelock_menu": scenario_lovelock_menu,
     "auto_pause": scenario_auto_pause,
     "first_planet": scenario_first_planet,
+    "screen_cards": scenario_screen_cards,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

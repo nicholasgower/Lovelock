@@ -734,6 +734,22 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# checklist = off        # list of first things to try (docs/GUIDE.md)\n",
         .apply = host_apply_checklist,
     },
+    [HOST_UI_SET_SCREEN_CARDS] = {
+        .key = "screen_cards", .label = "Explain new windows",
+        .help = "Show a card that says what a game window is for, the first "
+                "time you open it.  Also under Guide in the Lovelock menu.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_SCREEN_CARDS",
+        .cli_on = "--screen-cards", .cli_off = "--no-screen-cards",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --screen-cards / --no-screen-cards\n"
+        "                          explain each game window the first time (default\n"
+        "                          off; env SIMEARTH_SCREEN_CARDS)\n",
+        .prefs_line =
+        "# screen_cards = off     # explain each game window once (docs/GUIDE.md)\n",
+        .apply = host_apply_screen_cards,
+    },
     /* Written as the player gets on with the guide (guide_seen.h). */
     [HOST_UI_SET_GUIDE_SEEN] = {
         .key = "guide_seen", .label = "Guide progress",
