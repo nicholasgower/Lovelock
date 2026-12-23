@@ -10,6 +10,7 @@
 #if SAVE_TXN_SUPPORTED
 
 #include "host_path.h"
+#include "host_text.h"
 #include "pla_file.h"
 #include "save_paths.h"
 #include "save_sync.h"
@@ -45,7 +46,7 @@ static SaveTxn *g_active;
 
 /* ---- test-only fault injection -----------------------------------------
  * SIMEARTH_SAVE_FAULT = temp | short:N | full:N | kill:N | flush | publish;
- * save_backup.c adds backup | backup-kill */
+ * save_backup.c adds backup | backup-kill, save_sync.c read | read-online */
 
 static int fault_is(const char *kind, size_t *limit)
 {
@@ -175,7 +176,7 @@ SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
         if (old && fstat(fileno(old), &st) == 0)
             (void)fchmod(fileno(t->f), st.st_mode & 0777);
 #endif
-        if (!create) ok = copy_stream(old, t->f);
+        if (!create) ok = !save_read_fault() && copy_stream(old, t->f);
     }
     if (old) fclose(old);
     if (!ok) {
@@ -223,7 +224,10 @@ static void txn_publish(SaveTxn *t)
     /* If in doubt, try: a file that is there must not go without a backup. */
     if (t->backup && host_path_kind(t->dest) != HOST_PATH_ABSENT &&
         !t->backup(t->dest)) {
-        txn_fail(t, "the backup before it failed");
+        txn_fail(t, !save_online_only(t->dest) ? "the backup before it failed"
+            : host_text("sync.no_backup", "the old version is stored online only and "
+                        "could not be backed up, so it was kept.  Check the "
+                        "connection and the sync program, or use another name"));
         return;
     }
     if (!replace_file(t->temp, t->dest)) {

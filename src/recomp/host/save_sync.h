@@ -32,4 +32,11 @@ int save_copy_notice(const char *path, char *out, size_t n);
 void save_write_problem(const char *path, int err, char *out, size_t n);
 void save_read_problem(const char *path, int err, char *out, size_t n);
 
+/* Is PATH a file whose content is not on this computer? */
+int save_online_only(const char *path);
+
+/* Tests only: SIMEARTH_SAVE_FAULT=read or read-online makes every read of a
+ * planet fail, the second as for an online-only file.  Sets errno. */
+int save_read_fault(void);
+
 #endif /* LOVELOCK_SAVE_SYNC_H */

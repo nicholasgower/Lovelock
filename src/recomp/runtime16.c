@@ -2118,6 +2118,10 @@ static int backup_pla_file(const char *src, SaveBackupRecord *rec)
     char err[HOST_PATH_MAX + 300], dir[HOST_PATH_MAX];
     if (!save_dir_path(SAVE_DIR_BACKUPS, dir, sizeof dir)) dir[0] = 0;
     if (!save_backup_make(src, g_game_dir, rec, err, sizeof err)) {
+        if (save_online_only(src)) {            /* see backup_if_enabled() */
+            fprintf(stderr, "[DOS] no backup of '%s': %s\n", src, err);
+            return 0;
+        }
         fprintf(stderr, "[DOS] backup warning: '%s': %s; guest save continues\n",
                 src, err);
         host_error_report(HOST_ERR_BACKUP, dir, "No backup of '%s': %s",
@@ -2376,6 +2380,11 @@ static FILE *g_fh[MAXFH];
 static SaveTxn *g_fh_save[MAXFH];
 static char g_fh_save_name[MAXFH][512];  /* guest DOS name */
 static char g_failed_save_name[512];
+/* The game takes a failed open for "no such file" and creates it without asking.
+ * So an existing save that could not be opened is remembered here, and that
+ * create fails for the same reason. */
+static char g_unopened_name[512], g_unopened_path[HOST_PATH_MAX];
+static char g_unopened_why[HOST_PATH_MAX + 200];
 
 static int fh_alloc(FILE *f)
 {
@@ -2413,13 +2422,13 @@ static int fh_close(int h)
     return 1;
 }
 
-/* The player's own save goes on even without a backup. */
+/* The player's own save goes on even without a backup.  An online-only file is
+ * different: nobody on this computer has seen what it replaces. */
 static int backup_if_enabled(const char *dest)
 {
     SaveBackupRecord rec;
-    if (save_backup_enabled() && has_pla_extension(dest))
-        (void)backup_pla_file(dest, &rec);
-    return 1;
+    if (!save_backup_enabled() || !has_pla_extension(dest)) return 1;
+    return backup_pla_file(dest, &rec) || !save_online_only(dest);
 }
 
 /* Route a guest create or write-intent open of a planet save through an
@@ -2431,10 +2440,12 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
     *out = NULL;
     if (!SAVE_TXN_SUPPORTED) return 0;
     int kind = 0;
-    int refused = 0;
     char mapped[HOST_PATH_MAX];
     const char *tried = mapped;
-    char primary[GUEST_PATH_UTF8], fallback[GUEST_PATH_UTF8];
+    char where[2][GUEST_PATH_UTF8];
+    int unopened = !is_create ? 0 : ascii_ieq(name, g_unopened_name);
+    g_failed_save_name[0] = 0;
+    g_unopened_name[0] = 0;
     errno = 0;
     if (file_dialog_lookup_mapping(name, &kind, mapped, sizeof mapped)) {
         /* Opening the save alias must keep failing; see open_game_file(). */
@@ -2442,17 +2453,34 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
         *out = save_txn_begin(mapped, g_game_dir, 1, backup_if_enabled);
     } else {
         if (!has_pla_extension(name)) return 0;
-        cwd_write_candidates(name, primary, sizeof primary,
-                             fallback, sizeof fallback);
-        if (primary[0] && parent_dir_exists(primary)) {
-            *out = save_txn_begin(primary, g_game_dir, is_create,
-                                  backup_if_enabled);
-            refused = !*out && errno == EPERM;  /* do not save it elsewhere */
+        if (unopened) {
+            fprintf(stderr, "[SAVE] not replacing '%s', which could not be opened: "
+                    "%s\n", g_unopened_path, g_unopened_why);
+            host_error_report(HOST_ERR_SAVE, g_unopened_path, "Cannot write '%s': %s",
+                              g_unopened_path, g_unopened_why);
+            return 1;
         }
-        if (!*out && !refused && fallback[0] && strcmp(primary, fallback) != 0)
-            *out = save_txn_begin(fallback, g_game_dir, is_create,
-                                  backup_if_enabled);
-        tried = fallback[0] ? fallback : primary;
+        cwd_write_candidates(name, where[0], sizeof where[0],
+                             where[1], sizeof where[1]);
+        for (int i = 0; i < 2 && !*out; i++) {
+            if (!where[i][0] || (i == 0 ? !parent_dir_exists(where[0])
+                                        : !strcmp(where[0], where[1]))) continue;
+            tried = where[i];
+            errno = 0;
+            *out = save_txn_begin(tried, g_game_dir, is_create, backup_if_enabled);
+            int err = errno;
+            if (*out || err == EPERM) break;    /* refused: do not save elsewhere */
+            if (err != ENOENT && host_path_kind(tried) != HOST_PATH_ABSENT) {
+                if (!is_create) {
+                    snprintf(g_unopened_name, sizeof g_unopened_name, "%s", name);
+                    snprintf(g_unopened_path, sizeof g_unopened_path, "%s", tried);
+                    save_read_problem(tried, err, g_unopened_why,
+                                      sizeof g_unopened_why);
+                }
+                i = 2;
+            }
+            errno = err;
+        }
     }
     /* A failed open is only the game asking whether the file exists. */
     if (is_create && !*out && errno != EPERM) { /* save_txn_begin() told why */
@@ -2460,7 +2488,6 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
         save_write_problem(tried, errno, why, sizeof why);
         host_error_report(HOST_ERR_SAVE, tried, "Cannot write '%s': %s", tried, why);
     }
-    g_failed_save_name[0] = 0;
     return 1;
 }
 
@@ -3276,7 +3303,7 @@ static void dos_int21_impl(CPU *cpu)
                    to cwd save/snapshot outputs and likewise stay cwd-only. */
                 int plain = name[0] != 0 && name[1] != ':' &&
                             !strchr(name, '\\') && !strchr(name, '/') &&
-                            !strstr(name, "..");
+                            !strstr(name, "..") && !has_pla_extension(name);
                 if (plain) f = open_game_file(name, "rb");
             }
             trace_recent(ah==0x3C?"create":"open");

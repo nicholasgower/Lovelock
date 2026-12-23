@@ -218,12 +218,25 @@ void save_write_problem(const char *path, int err, char *out, size_t n)
     problem(path, err, out, n);
 }
 
-void save_read_problem(const char *path, int err, char *out, size_t n)
+int save_read_fault(void)
+{
+    const char *s = getenv("SIMEARTH_SAVE_FAULT");
+    if (!s || (strcmp(s, "read") && strcmp(s, "read-online"))) return 0;
+    errno = EIO;
+    return 1;
+}
+
+int save_online_only(const char *path)
 {
     HostStat st;
-    const char *fault = getenv("SIMEARTH_SAVE_FAULT");      /* tests only */
-    if (err != EBUSY && host_stat(path, &st) &&
-        (st.online_only || (fault && !strcmp(fault, "read-online"))))
+    const char *s = getenv("SIMEARTH_SAVE_FAULT");
+    return host_stat(path, &st) && st.kind == HOST_PATH_FILE &&
+           (st.online_only || (s && !strcmp(s, "read-online")));
+}
+
+void save_read_problem(const char *path, int err, char *out, size_t n)
+{
+    if (err != EBUSY && save_online_only(path))
         snprintf(out, n, "%s", host_text("sync.online_only", "the file is stored "
                  "online only and could not be downloaded.  Check the connection and "
                  "the sync program, or make the file available offline"));

@@ -113,8 +113,10 @@ int save_backup_make(const char *src, const char *game_dir,
         if (save_temp_name(dest, temp, sizeof temp)) out = host_fopen_new(temp);
     }
     int ok = out != NULL;
-    if (ok) ok = copy_all(in, out, &size) && host_fsync(out);
-    int e = errno, unread = ferror(in);
+    int unread = save_read_fault();
+    if (ok) ok = !unread && copy_all(in, out, &size) && host_fsync(out);
+    int e = errno;
+    if (ferror(in)) unread = 1;
     if (out && fclose(out) != 0 && ok) { ok = 0; e = errno; }
     fclose(in);
     if (ok) {
