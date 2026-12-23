@@ -659,9 +659,14 @@ static void test_leave(void)
     remove("own.pla");
     damage("asked.pla", "own.pla", 5000, -1, 0);
     step();
-    int calls = g_dialog.calls, backups = guest.backups;
+    int calls = g_dialog.calls, had = backups();
+    static char no_copy[] = "SIMEARTH_SAVE_FAULT=backup";
+    putenv(no_copy);
+    CHECK(!leave(SAVE_UI_CLOSE, "TE") && strstr(osd(), "could not be backed up"));
+    putenv(off);
+    CHECK(file_size("own.pla") == 5000 && backups() == had);
     CHECK(leave(SAVE_UI_CLOSE, "TE") == SAVE_UI_CLOSE);
-    CHECK(g_dialog.calls == calls && guest.backups == backups + 1);
+    CHECK(g_dialog.calls == calls && backups() == had + 1);
     CHECK(file_size("own.pla") == PLA_FILE_SIZE);
     /* A quick-load or a new planet has no file. */
     CHECK(save_ui_load("asked.pla", "x"));

@@ -348,7 +348,7 @@ first if you edited the planet or time has passed since you last saved or loaded
 **Save** writes to the file you last saved the planet to or loaded it from, after
 backing it up; without one, the Save dialog opens with the planet's name.  The game
 closes only once the save is complete.  **Cancel**, Enter and Esc keep playing.
-File > Quit asks in the game's own way.  Runs without a window or driven by an input
+File > Quit asks in the game's own way.  On macOS, Cmd+Q closes without asking.  Runs without a window or driven by an input
 script never ask; `SIMEARTH_ASK_BEFORE_CLOSE=1` or `0` overrides that for tests.
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
