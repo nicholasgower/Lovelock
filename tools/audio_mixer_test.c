@@ -19,6 +19,8 @@ static MMRESULT fake_close(void);
 static UINT fake_count(void);
 static MMRESULT fake_caps(UINT_PTR id, WAVEOUTCAPSW *caps);
 static MMRESULT fake_message(HWAVEOUT wo, UINT msg, DWORD_PTR a, DWORD_PTR b);
+static DWORD fake_ticks(void);
+#define GetTickCount fake_ticks
 #define waveOutGetNumDevs fake_count
 #define waveOutGetDevCapsW(id, caps, n) fake_caps(id, caps)
 #define waveOutMessage fake_message
@@ -803,7 +805,7 @@ int main(void)
 
 #else /* a real backend on a silent device */
 
-#define CAP_FRAMES (SR_CAP * 16)
+#define CAP_FRAMES (SR_CAP * 24)
 #define SR_CAP 44100
 static int16_t g_cap[CAP_FRAMES * 2];
 static volatile unsigned g_cap_frames;
@@ -820,6 +822,7 @@ static void capture(const void *data, unsigned bytes)
 
 #ifdef MIXER_TEST_WINMM
 /* Plays buffers in order at the real rate; reports a gap as an underrun. */
+static volatile int g_frozen;   /* takes no more sound */
 static WAVEHDR *volatile g_q[64];
 static volatile LONG g_q_head, g_q_tail;
 static double g_q_end[64];      /* when each buffer ends, ms */
@@ -853,12 +856,17 @@ static DWORD WINAPI fake_device(LPVOID unused)
             else
                 WaitForSingleObject(timer, INFINITE);
         }
+        while (g_frozen) Sleep(1);
         AUD_BARRIER();
         g_q_tail++;
         h->dwFlags |= WHDR_DONE;
     }
     return 0;
 }
+
+/* The PC slept: the clock is ahead, and the device may need a moment. */
+static volatile unsigned g_slept;
+static DWORD fake_ticks(void) { return (DWORD)GetTickCount64() + g_slept; }
 
 static MMRESULT fake_ok(void) { return MMSYSERR_NOERROR; }
 
@@ -1077,6 +1085,24 @@ int main(void)
     for (int i = 0; i < 1000 && g_open_id != 1; i++) { nap(); audio_output_service(); }
     audio_output_status(&st);
     CHECK(g_open_id == 1 && g_streams == 1 && !st.fallback);
+
+    /* Eight hours of sleep, and the device needs 0.3 s more: the same stream. */
+    unsigned changes = audio_output_changes();
+    g_frozen = 1;
+    Sleep(200);
+    g_slept += 8 * 3600000u;
+    for (int i = 0; i < 60; i++) { nap(); audio_output_service(); }
+    CHECK(!be_lost());
+    g_frozen = 0;
+    f = advance(4096);
+    CHECK(g_cap_frames >= f + 4096 && audio_output_changes() == changes);
+    /* A device that really stops is still noticed. */
+    g_frozen = 1;
+    for (int i = 0; i < 2000 && !be_lost(); i++) nap();
+    CHECK(be_lost());
+    g_frozen = 0;
+    for (int i = 0; i < 200 && be_lost(); i++) { nap(); audio_output_service(); }
+    CHECK(g_audio_ready && !be_lost());
 #else
     /* The dummy driver has one device and plays one stream at a time. */
     int n = audio_output_devices(dev, 4);

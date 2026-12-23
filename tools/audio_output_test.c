@@ -275,6 +275,18 @@ static void test_unplug(void)
     wait_ms(2600);
     CHECK(playing() == DEV_A);
 
+    /* After sleep the old stream is dead and the device takes a moment. */
+    reset();
+    audio_init();
+    wait_ms(60000);
+    t.ms += 8 * 3600000u;
+    t.lost = t.broken[DEV_DEFAULT] = 1;
+    wait_ms(800);
+    CHECK(playing() < 0);
+    t.broken[DEV_DEFAULT] = 0;
+    wait_ms(1500);
+    CHECK(playing() == DEV_DEFAULT);
+
     /* The default itself fails. */
     reset();
     audio_init();
@@ -294,7 +306,7 @@ static void test_unusable(void)
     CHECK(playing() == DEV_DEFAULT && status().fallback);
     int opened = t.opened;
     wait_ms(60000);
-    CHECKF(t.opened - opened >= 4 && t.opened - opened <= 6, "%d attempts in 60 s",
+    CHECKF(t.opened - opened >= 6 && t.opened - opened <= 9, "%d attempts in 60 s",
            t.opened - opened);
     CHECK(!t.stopped && playing() == DEV_DEFAULT);
     t.broken[DEV_A] = 0;
@@ -314,6 +326,18 @@ static void test_unusable(void)
     }
     CHECKF(reports == 1, "reported %d times", reports);
     CHECKF(t.opened - opened <= 14, "%d attempts in 60 s", t.opened - opened);
+    /* The longer it goes on, the rarer the attempts and their gaps. */
+    opened = t.opened;
+    for (int i = 0; i < 600; i++) {
+        if (playing() == DEV_A) t.lost = 1;
+        wait_ms(1000);
+    }
+    CHECKF(t.opened - opened >= 16 && t.opened - opened <= 22,
+           "%d attempts in 10 min", t.opened - opened);
+    /* Chosen again by hand: at once. */
+    audio_output_set_device("");
+    audio_output_set_device(A_ID);
+    CHECK(playing() == DEV_A);
 
     /* A driver that cannot list its devices may still open one by name. */
     reset();

@@ -1779,7 +1779,8 @@ struct BeStream { int device; };
 /* mmddk.h is not in every SDK. */
 #define WAVE_QUERY_ID      (0x0800 + 17)    /* DRV_QUERYFUNCTIONINSTANCEID */
 #define WAVE_QUERY_ID_SIZE (0x0800 + 18)
-#define AUDIO_STALL_MS  2000u
+#define AUDIO_STALL_MS  2000u     /* no progress for this long: the device is gone */
+#define AUDIO_PASS_MS   100u      /* the most that one pass of the thread counts */
 
 struct BeStream { HWAVEOUT wo; unsigned frames; };
 
@@ -1796,7 +1797,7 @@ static unsigned be_ms(void) { return (unsigned)GetTickCount(); }
 static DWORD WINAPI audio_thread(LPVOID unused)
 {
     int failed = 0;
-    unsigned alive = be_ms();
+    unsigned last = be_ms(), idle = 0;
     (void)unused;
     while (!g_quit) {
         for (int i = 0; i < AUDIO_NBUF && !g_quit; i++) {
@@ -1805,7 +1806,7 @@ static DWORD WINAPI audio_thread(LPVOID unused)
                 waveOutUnprepareHeader(g_wo, &g_wh[i], sizeof(WAVEHDR));
                 g_busy[i] = 0;
             }
-            alive = be_ms();
+            idle = 0;
             audio_fill_stereo(g_abuf[i], g_block);
             memset(&g_wh[i], 0, sizeof g_wh[i]);
             g_wh[i].lpData = (LPSTR)g_abuf[i];
@@ -1824,8 +1825,13 @@ static DWORD WINAPI audio_thread(LPVOID unused)
             }
         }
         /* What Windows does with the buffers of an unplugged device is not
-         * documented, so taking none for this long also counts as lost. */
-        if (be_ms() - alive > AUDIO_STALL_MS) {
+         * documented, so taking none for this long also counts as lost.  The
+         * clock goes on while the PC sleeps, and this thread does not: that
+         * must not look like a device that stopped. */
+        unsigned now = be_ms(), pass = now - last;
+        last = now;
+        idle += pass < AUDIO_PASS_MS ? pass : AUDIO_PASS_MS;
+        if (idle > AUDIO_STALL_MS) {
             g_lost = 1;
             return 0;
         }
@@ -2052,7 +2058,11 @@ static int be_lost(void)
 
 #define OUT_CHECK_MS   500u     /* is the stream still alive? */
 #define OUT_SCAN_MS    2000u    /* is the chosen device there?  Takes 1-2 ms */
-#define OUT_RETRY_MS   10000u   /* after a device failed to open or play */
+/* After a device failed, wait 1 s and then twice as long each time: up to 10 s if
+ * it does not open, up to 60 s if it opens and then fails, which costs a gap. */
+#define OUT_RETRY_MS   1000u
+#define OUT_OPEN_MAX   10000u
+#define OUT_PLAY_MAX   60000u
 #define OUT_STABLE_MS  5000u    /* playing this long, it counts as working */
 
 /* The device of the running stream.  OTHER: chosen before the last change. */
@@ -2069,7 +2079,7 @@ static struct {
     int missing;                /* that the device is missing was reported */
     unsigned frames;            /* of the running stream */
     unsigned opened, checked, scanned, pumped;
-    struct { int wait; unsigned since; } hold[2];   /* default, chosen */
+    struct { int wait; unsigned since, delay; } hold[2];    /* default, chosen */
     unsigned changes;
 } g_out = { .latency = AUDIO_LATENCY_NORMAL };
 
@@ -2086,6 +2096,20 @@ unsigned audio_output_changes(void) { return g_out.changes; }
 static const unsigned g_latency_frames[AUDIO_LATENCY_COUNT] = { 256, 512, 1024,
                                                                 AUDIO_NSAMP_MAX };
 
+static void out_hold(int chosen, unsigned max)
+{
+    unsigned delay = g_out.hold[chosen].delay * 2;
+    g_out.hold[chosen].delay = !delay ? OUT_RETRY_MS : delay < max ? delay : max;
+    g_out.hold[chosen].wait = 1;
+    g_out.hold[chosen].since = be_ms();
+}
+
+static void out_unhold(int chosen)
+{
+    g_out.hold[chosen].wait = 0;
+    g_out.hold[chosen].delay = 0;
+}
+
 static int out_open(int chosen)
 {
     BeStream s;
@@ -2093,8 +2117,7 @@ static int out_open(int chosen)
     unsigned frames = g_latency_frames[g_out.latency];
     memset(&s, 0, sizeof s);
     if (!be_open(id, frames, &s)) {
-        g_out.hold[chosen].wait = 1;
-        g_out.hold[chosen].since = be_ms();
+        out_hold(chosen, OUT_OPEN_MAX);
         return 0;
     }
     if (g_audio_ready) {
@@ -2146,7 +2169,7 @@ static int out_present(void)
 static int out_held(int chosen)
 {
     if (g_out.hold[chosen].wait &&
-        be_ms() - g_out.hold[chosen].since >= OUT_RETRY_MS)
+        be_ms() - g_out.hold[chosen].since >= g_out.hold[chosen].delay)
         g_out.hold[chosen].wait = 0;
     return g_out.hold[chosen].wait;
 }
@@ -2166,7 +2189,8 @@ static void out_report_missing(int present)
 static void out_reopen(void)
 {
     g_out.missing = 0;
-    g_out.hold[0].wait = g_out.hold[1].wait = 0;
+    out_unhold(0);
+    out_unhold(1);
     if (g_out.stopping) return;             /* the service continues */
     int present = g_out.device[0] ? out_present() : 0;
     /* Some drivers play one stream at a time, so if opening the new one fails,
@@ -2218,11 +2242,13 @@ void audio_output_service(void)
         int c = g_out.playing == PLAY_CHOSEN;
         trace_log("[AUDIO] output lost chosen=%d after %u ms\n", c, now - g_out.opened);
         /* One that fails right after it opened would do so again. */
-        g_out.hold[c].wait = now - g_out.opened < OUT_STABLE_MS;
-        g_out.hold[c].since = now;
+        if (now - g_out.opened < OUT_STABLE_MS) out_hold(c, OUT_PLAY_MAX);
+        else out_unhold(c);
         out_close();
         if (g_out.stopping) return;
     }
+    if (g_audio_ready && now - g_out.opened >= OUT_STABLE_MS)
+        out_unhold(g_out.playing == PLAY_CHOSEN);
     /* Only once it has worked for a while, so a device that keeps failing is
      * reported once. */
     if (g_out.missing && out_on_chosen() && now - g_out.opened >= OUT_STABLE_MS) {
