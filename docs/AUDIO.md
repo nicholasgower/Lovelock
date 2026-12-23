@@ -324,7 +324,10 @@ The output is silent while any of these is set (`audio_mixer.h`):
   `audio_mute_sources()` tells whether anything mutes the output.
 - **Limits:** the game knows only what the desktop reports.  Some Wayland desktops
   may not tell a program that it was minimized; then `mute_minimized` does nothing.
-  A window hidden behind others is not minimized.
+  Some X11 window managers report windows on another workspace as minimized, so the
+  game is silent there too.  Hiding the app with Cmd+H on macOS is probably not
+  reported as minimizing (not tested); `mute-focus` should cover it.  On Wii U the
+  setting may do nothing.  A window hidden behind others is not minimized.
 - Volume is the same for every output device; see issue #69.
 
 `audio_report()` keeps the existing
