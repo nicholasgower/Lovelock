@@ -894,6 +894,7 @@ BAD_LOG_PATTERNS = [
     (r"\[INT [0-9A-F]{2}\].*unhandled", "unhandled INT vector"),
     (r"\[PORT\] (?:in|out)", "unhandled port I/O"),
     (r"\[chkstk\] FAIL", "stack probe failure"),
+    (r"\[HOST\] shortcut default .* key of the game", "game key as shortcut"),
 ]
 
 
@@ -3457,10 +3458,11 @@ def scenario_speed_hotkeys(args, verbose):
     press during a dialog, loading while paused, and that the status text
     stays out of guest frames."""
     name = "speed_hotkeys"
-    # Enter dismisses event notices, which freeze the clock.  None while the
-    # Save and Load dialogs are open.
+    # Enter dismisses event notices, which freeze the clock.  It is also the
+    # game's Ctrl+M, which redraws the Map window, so not too often.  None while
+    # the Save and Load dialogs are open.
     key_events = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
-    key_events += [(t, KEY_ENTER) for t in range(18050, 32000, 200)
+    key_events += [(t, KEY_ENTER) for t in range(18050, 32000, 600)
                    if not 28400 < t < 29600]     # the Speed menu is open
     key_events += [(37600, "1474"), (38000, "1265"), (38400, "1f73"),
                    (38800, "1474")]
@@ -3476,24 +3478,26 @@ def scenario_speed_hotkeys(args, verbose):
     mouse.extend(click_events(45600, *LOAD_DIALOG_ROW))
     mouse.extend(click_events(46400, *LOAD_DIALOG_LOAD))
     ui = [
-        (3200, "press:F5"),                             # no planet yet
-        (14000, "press:F5"), (14700, "snap:osd_on"), (16300, "snap:osd_off"),
+        (3200, "press:PAUSE"),                             # no planet yet
+        (14000, "press:PAUSE"), (14700, "snap:osd_on"), (16300, "snap:osd_off"),
         (16700, "press:PAUSE"),
-        (17700, "press:F7"), (18700, "press:F6"), (19700, "press:F6"),
-        (20700, "down:F8"), (22200, "up:F8"),           # back to Moderate
-        (23200, "press:F5"),
-        (24200, "down:F8"), (25700, "up:F8"),           # back to Pause
-        (26700, "press:F5"),
-        (27700, "down:F8"), (30200, "up:F8"),           # the menu chose Slow
-        (31200, "press:F5"), (32400, "press:F7"),
-        (35900, "press:F5"),                            # Save dialog is open
-        (50000, "press:F5"),
+        (17700, "press:CTRL+F7"), (18700, "press:CTRL+F6"),
+        (19700, "press:CTRL+F6"),
+        (20700, "down:F10"), (22200, "up:F10"),           # back to Moderate
+        (23200, "press:PAUSE"),
+        (24200, "down:F10"), (25700, "up:F10"),           # back to Pause
+        (26700, "press:PAUSE"),
+        (27700, "down:F10"), (30200, "up:F10"),           # the menu chose Slow
+        (31200, "press:PAUSE"), (32400, "press:CTRL+F7"),
+        (35900, "press:PAUSE"),                            # Save dialog is open
+        (50000, "press:PAUSE"),
+        (52000, "press:F7"), (52600, "snap:menu"),      # still the game's own
     ]
     snaps = [(14700, "osd_on"), (16300, "osd_off"), (32200, "paused"),
              (36800, "save_dialog"), (41600, "saved"), (45400, "load_dialog"),
-             (48000, "loaded1"), (49700, "loaded2"), (51800, "resumed")]
+             (48000, "loaded1"), (49700, "loaded2"), (51800, "resumed"), (52600, "menu")]
     run = run_scenario(name, keys_script(key_events), mouse_script(mouse),
-                       snaps_script(snaps), 53, args.exe, args.game_dir,
+                       snaps_script(snaps), 54, args.exe, args.game_dir,
                        extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui)})
     c = Checker(name, verbose)
     common_boot_checks(c, run)
@@ -3523,8 +3527,9 @@ def scenario_speed_hotkeys(args, verbose):
     frames = {n: run.snap(n) for _, n in snaps}
     if not c.need(all(frames.values()), "missing snapshot"):
         return c, run
-    whole = (0, 0, 640, 350)
-    d = diff_pixels(frames["osd_on"], frames["osd_off"], whole)
+    # Where the text is drawn; the game may still be printing "Game Paused".
+    corner = (440, 16, 640, 60)
+    d = diff_pixels(frames["osd_on"], frames["osd_off"], corner)
     c.need(d == 0, f"status text changed the guest frame ({d} pixels)")
     shown = [(run.run_dir / "work" / f"ui_{n}.ppm").read_bytes()
              for n in ("osd_on", "osd_off")]
@@ -3533,6 +3538,8 @@ def scenario_speed_hotkeys(args, verbose):
     c.need(d == 0, f"a planet loaded while paused is running (diff {d})")
     d = diff_pixels(frames["loaded2"], frames["resumed"])
     c.need(d > 500, f"it did not resume (diff {d})")
+    order = read_speed_menu_order(frames["menu"])
+    c.need(order == SPEED_MENU_ORDER, f"F7 did not open the Speed menu: {order}")
     return c, run
 
 def scenario_tool_palettes(args, verbose):

@@ -237,9 +237,9 @@ id=...` for translated printable keys.
 | Save a screenshot | F12 |
 | Copy the last screenshot | Ctrl+F12 |
 | Show the last screenshot | Shift+F12 |
-| Pause or resume | F5, Pause |
-| Slower, faster | F6, F7 |
-| Turbo while held | F8 |
+| Pause or resume | Pause |
+| Slower, faster | Ctrl+F6, Ctrl+F7 |
+| Turbo while held | F10 |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
@@ -262,18 +262,19 @@ shortcuts...**.  Each function can have two shortcuts.
 The mouse works too: click a shortcut to change it, or use the buttons.
 
 - **Conflicts.**  Lovelock asks before it takes a key from another function or from
-  the game.  It knows the game's own hotkeys (arrows, Home, End, PageUp, PageDown,
-  keypad 5, Insert, Delete, Space, F1, Ctrl+P, Ctrl+A, Ctrl+Z, keypad + and -) by
-  reading its hotkey table, and treats every key that types a character, plus
+  the game.  It reads the game's two key tables: one for the pointer and view
+  (arrows, Home, End, PageUp, PageDown, keypad 5, Insert, Delete, Space, F1, Ctrl+P,
+  Ctrl+A, Ctrl+Z, keypad + and -) and one for menus (F2 to F8 and Alt with F, W, M, G,
+  O, S or D open a menu; 0 to 3 set the speed; Ctrl with N, S, L, E, M, O, G, H, R, T,
+  U, D or X runs a command).  It also treats every key that types a character, plus
   Enter, Tab, Backspace and the like, as used by the game.  With a `--keymap`, it
-  checks the key the game would receive.  Ctrl or Alt with a letter that is not on
-  this list gives no warning, although a game menu might use it.
+  checks the key the game would receive.
 - **Not allowed:** Esc, Alt+Tab, Alt+F4, and modifier or lock keys on their own.
 - **Profiles** are named sets of shortcuts, eight at most.  Select the Profile row,
   then Left/Right switches, Enter makes a copy under a new name, Delete deletes and
   Backspace resets all shortcuts in it.
-- **Extra modifiers.**  F-keys and Enter also work with more modifiers held than
-  the shortcut has, so Shift+F11 is F11.  Other keys need an exact match.
+- **Extra modifiers.**  F9, F11, F12 and Enter also work with more modifiers held
+  than the shortcut has, so Shift+F11 is F11.  Other keys need an exact match.
 - **Keyboard layouts.**  A shortcut belongs to the physical key.  The page shows the
   character your layout prints on it; the file uses the US name.
 

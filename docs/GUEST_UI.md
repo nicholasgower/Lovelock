@@ -255,6 +255,21 @@ A posted event is therefore first in the queue, and no dialog can take it.  File
 commands `01`, `02`, `03` and `07` only set `1396`; their dialog runs on the next
 pass, and the ticket is FINISHED after it has closed.
 
+**Keys.**  `fn_0526F` takes a key through `fn_1A304`, which returns the character, or
+`0x0800 | scan code` for a key without one.  It looks that up in the pairs of words at
+`DGROUP:1052` (`menu_key_table`) and posts the target beside it:
+
+| Keys | Target |
+|---|---|
+| Alt+F, W, M, G, O, S, D; F2 to F8 | `FE00`..`FE06`, the menu titles |
+| `0` `1` `2` `3` | `FD53`..`FD50`: Pause, Slow, Moderate, Fast |
+| Ctrl+N, S, L, X | `FD00` New, `FD02` Save, `FD01` Load, `FD07` Quit |
+| Ctrl+E, M, O, G, H, R, T | `FD10`..`FD16`, the Windows menu |
+| Ctrl+U, Ctrl+D | `FD41` Update Background, `FD61` play DataSound |
+
+The interrupt handler has its own table, `hotkey_lookup_table`
+([IRQ.md](IRQ.md)).  A host shortcut must avoid both.
+
 ## 6. Menus
 
 `DGROUP:A394` is a far pointer to the menu root: an array of far pointers.  Entry

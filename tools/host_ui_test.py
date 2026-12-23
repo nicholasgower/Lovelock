@@ -710,8 +710,8 @@ class BootSuite:
         # Change two shortcuts on the Input tab and cancel a third, then use
         # them.  F11 and F9 are free now; Ctrl+Shift+F9 still opens settings.
         r, fails = run("rebind", [
-            *open_page, "press:DOWN", "press:ENTER", "press:F5", "press:UP", "press:ENTER",
-            "press:F6", "press:ENTER", "press:T", "press:ESC", "press:ESC",
+            *open_page, "press:DOWN", "press:ENTER", "press:F5", "press:ENTER", "press:UP", "press:ENTER",
+            "press:F6", "press:ENTER", "press:ENTER", "press:T", "press:ESC", "press:ESC",
             "press:F6", "press:F5", "press:F11", "press:F9",
             "press:CTRL+SHIFT+F9", "press:ESC", "press:T"],
             ["+57", "-57", "+43", "-43", "+1D", "+2A", "-1D", "-2A",
@@ -736,16 +736,16 @@ class BootSuite:
         r2, fails = run("rebind_held", [
             *open_page, "press:DOWN", "press:ENTER",
             "down:CTRL", *hold("BACKSPACE"), "up:CTRL",
-            "press:UP", "press:ENTER", *hold("F10"),
-            *hold("F10"), *hold("F10"),
-            "press:CTRL+BACKSPACE", *hold("F10")], ["+1D", "-1D"])
+            "press:UP", "press:ENTER", *hold("F8"),
+            "press:ENTER", *hold("F8"), *hold("F8"),
+            "press:CTRL+BACKSPACE", *hold("F8")], ["+1D", "-1D"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
         if ids != ["overlay", "fullscreen", "overlay"]:
             fails.append(f"host actions {ids}")
         saved2 = r2["dir"] / "prefs.shortcuts.ini"
         text = saved2.read_text(encoding="ascii") if saved2.is_file() else ""
         if ("fullscreen = Ctrl+Backspace, Alt+Enter\n" not in text or
-                "overlay = F10\n" not in text):
+                "overlay = F8\n" not in text):
             fails.append(f"saved {text!r}")
         if (r2["text"].count("[UI] open"), r2["text"].count("[UI] close")) != (2, 1):
             fails.append("a held key toggled the overlay more than once")

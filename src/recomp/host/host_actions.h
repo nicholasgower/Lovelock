@@ -6,7 +6,7 @@
  *
  *     static void pause_press(void *user) { ... }
  *     static const HostActionDef g_pause = {
- *         .id = "pause", .label = "Pause or resume", .def = "F5",
+ *         .id = "pause", .label = "Pause or resume", .def = "Pause",
  *         .press = pause_press,
  *     };
  *     host_action_register(&g_pause, err, sizeof err);
@@ -100,6 +100,9 @@ typedef struct HostActionsEnv {     /* every member is optional */
     /* The guest's hotkey_lookup_table and the --keymap in use, for warnings. */
     const uint8_t *guest_hotkeys;
     size_t guest_hotkey_n;
+    /* The guest's menu_key_table: up to guest_menu_key_n pairs of words. */
+    const uint8_t *guest_menu_keys;
+    size_t guest_menu_key_n;
     const struct KeyMap *keymap;
     /* Character printed on a key in the current layout; 0 = unknown. */
     uint32_t (*key_char)(uint16_t code);
@@ -108,12 +111,15 @@ typedef struct HostActionsEnv {     /* every member is optional */
 
 /* Entries of hotkey_lookup_table that the guest's handler can match. */
 #define HOST_GUEST_HOTKEYS 18
+/* Entries of menu_key_table before its zero. */
+#define HOST_GUEST_MENU_KEYS 31
 
 /* Forget everything and start over. */
 void host_actions_init(const HostActionsEnv *env);
 /* def must outlive the registry.  Returns the action's index, or -1 with a
  * message in err (may be NULL): bad or duplicate id, invalid default, default
- * already used by another action, or no room. */
+ * already used by another action, or no room.  Logs a default that is a key of
+ * the game; playtests fail on that. */
 int host_action_register(const HostActionDef *def, char *err, size_t errsz);
 
 int host_action_count(void);
@@ -133,9 +139,9 @@ int host_actions_key(HostBinding b, int down, int repeat);
 /* Release every held action and stop a running capture.  Call on focus loss
  * and whenever an overlay or dialog takes the keyboard. */
 void host_actions_release_all(void);
-/* Which action a press would trigger, -1 if none.  An exact match wins.  F-keys
- * and Enter also match with extra modifiers held, because the game has no use
- * for those: Shift+F11 is F11. */
+/* Which action a press would trigger, -1 if none.  An exact match wins.  F9,
+ * F11 and up, and Enter also match with extra modifiers held: Shift+F11 is
+ * F11. */
 int host_actions_match(HostBinding b);
 
 /* ---- rebinding ---------------------------------------------------------- */

@@ -1841,12 +1841,12 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
-    { "pause", "Pause or resume", "F5, Pause", ui_action_pause, NULL, NULL },
-    { "speed_down", "Slower", "F6",
+    { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL },
+    { "speed_down", "Slower", "Ctrl+F6",
       ui_action_speed, NULL, (void *)&g_ui_speed_dir[1] },
-    { "speed_up", "Faster", "F7",
+    { "speed_up", "Faster", "Ctrl+F7",
       ui_action_speed, NULL, (void *)&g_ui_speed_dir[0] },
-    { "turbo", "Turbo while held", "F8",
+    { "turbo", "Turbo while held", "F10",
       ui_action_turbo, ui_action_turbo_end, NULL },
 };
 
@@ -1942,6 +1942,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
     memset(&env, 0, sizeof env);
     env.guest_hotkeys = cpu->mem + SIMEARTH_SYM_HOTKEY_LOOKUP_TABLE_LINEAR;
     env.guest_hotkey_n = HOST_GUEST_HOTKEYS;
+    env.guest_menu_keys = cpu->mem + SIMEARTH_SYM_MENU_KEY_TABLE_LINEAR;
+    env.guest_menu_key_n = HOST_GUEST_MENU_KEYS;
     env.keymap = &g_host_keymap;
     env.key_char = ui_key_char;
     env.log = ui_actions_log;
@@ -4161,7 +4163,8 @@ static void ui_script_native_key(const char *name, int down)
     if (trace_enabled())
         trace_log("[UI] native %s %s\n", down ? "down" : "up", name);
     UINT scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
-    int sys = (state[VK_MENU] || vk == VK_MENU) && !state[VK_CONTROL];
+    int sys = ((state[VK_MENU] || vk == VK_MENU) && !state[VK_CONTROL]) ||
+              vk == VK_F10;
     DWORD lp = 1u | (scan << 16) | (ext ? 1u << 24 : 0) |
                (state[VK_MENU] ? 1u << 29 : 0) |
                (was ? 1u << 30 : 0) | (down ? 0 : 1u << 31);

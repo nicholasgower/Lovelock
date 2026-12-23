@@ -17,7 +17,7 @@ link here from other documents.
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
 | Catalog functions | 212 (143 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
-| Catalog data entries | 103 | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 104 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
 | Playtest scenarios | 41 | `tools/playtest.py` |

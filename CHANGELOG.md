@@ -4,10 +4,11 @@
 
 ### Added
 
-- **Speed shortcuts (`docs/QOL.md`, #28):** F5 or Pause pauses and resumes, F6 and
-  F7 go slower and faster, and holding F8 runs at Uncapped until you let go.  A
-  short message shows the result.  All four can be changed on the Keyboard
-  shortcuts page, and nothing changes unless you use them.
+- **Speed shortcuts (`docs/QOL.md`, #28):** Pause pauses and resumes, Ctrl+F6 and
+  Ctrl+F7 go slower and faster, and holding F10 runs at Uncapped until you let go.
+  A short message shows the result.  All four can be changed on the Keyboard
+  shortcuts page, which now also warns about the game's menu keys, such as F2 to
+  F8.  Nothing changes unless you use them.
 - **Change host shortcuts (`docs/QOL.md`, #47):** the Input tab of the F9 settings
   has a Keyboard shortcuts page for fullscreen, screenshots and opening the
   settings.  It warns before taking a key from another function or from the game,

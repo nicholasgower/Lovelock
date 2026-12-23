@@ -287,15 +287,17 @@ Register an action; do not test for keys in the window code.
 static void pause_press(void *user) { ... }
 
 static const HostActionDef g_pause = {
-    .id = "pause", .label = "Pause or resume", .def = "F5",
+    .id = "pause", .label = "Pause or resume", .def = "Pause",
     .press = pause_press,
 };
 host_action_register(&g_pause, err, sizeof err);
 ```
 
 1. Pick a permanent `id`; it is what the player's shortcuts file stores.
-2. Pick a default, or `""` for none.  It must not be another action's default and
-   should not be a key the game uses ([QOL.md](QOL.md#host-shortcuts)).
+2. Pick a default, or `""` for none.  It must not be another action's default or
+   a key the game uses: `hotkey_lookup_table` (interrupt handler) and
+   `menu_key_table` (event loop, F2 to F8 among them).  `host_actions_test` checks
+   `g_ui_actions` against both.
 3. Add it to `g_ui_actions` in `src/main.c`, or register it after
    `ui_actions_init()`.
 4. In `press` and `release` only set a request.  They run inside the input pump,
@@ -312,7 +314,7 @@ then work without further changes.  Actions do not run while the overlay is open
 except the one that closes it.  The API is `src/recomp/host/host_actions.h`.
 
 Tests: `run_shortcut_cases` in `tools/host_ui_test.py` presses keys with
-`press:F5` and checks the `[HOST] action id=` trace.  Add the default to the table in
+`press:F11` and checks the `[HOST] action id=` trace.  Add the default to the table in
 [QOL.md](QOL.md#host-shortcuts).
 
 ## 5. New source files

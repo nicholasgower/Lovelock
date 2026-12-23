@@ -4252,6 +4252,20 @@ evidence = ["docs/IRQ.md section 3 INT 09h hook mentions table at DS:9643 and ju
 notes = "The table has no modifiers; the code does: arrows need Ctrl and Alt up, P/A/Z need Ctrl alone, keypad +/- need Shift and Alt up. The size field is left unset because the scan also reads the pad byte at DS:9655."
 
 [[data]]
+id = "menu_key_table"
+name = "menu_key_table"
+module = "input"
+kind = "table"
+linear = 0x526E2
+segment = 0x5169
+offset = 0x1052
+size = 0x80
+purpose = "Keys of the main event loop: 31 pairs of words, key and event target, then a zero.  Alt+F/W/M/G/O/S/D and F2..F8 open the menus (FE00..FE06), 0..3 select Pause, Slow, Moderate and Fast (FD53..FD50), and Ctrl+N/S/L/E/M/O/G/H/R/T/U/D/X run menu commands."
+confidence = "high"
+evidence = ["image bytes at linear 0x526E2 start 21 08 00 fe 11 08 01 fe", "048D:09DF fn_0526F: loop comparing the key with [bx+1052] until a zero, then ui_event_post([bx+1054], 0, 0, 0)", "key_get_ext fn_1A304 returns 0800 | scan code for a key without a character"]
+notes = "Ctrl+M is also Enter and Ctrl+H is also Backspace.  With Ctrl+Alt held, fn_0526F handles I, S, G and V before this table.  ultra_patch_menu adds 2 to the four Speed targets, because the host puts two rows above them."
+
+[[data]]
 id = "hotkey_jump_table"
 name = "hotkey_jump_table"
 module = "input"
