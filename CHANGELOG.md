@@ -14,6 +14,11 @@
 - **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
   try on your first planet, ticked off as you do them.  It never stops the game or
   takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
+- **Undo for land edits, experimental (`docs/MAP_UNDO.md`, #56):** turn it on in F9 >
+  Settings > Enhancements.  Ctrl+Backspace then undoes painting, raising and lowering
+  land in the Edit window, and Ctrl+Shift+Backspace redoes it.  Pause first: land
+  that the planet has changed since is left alone.  Placing, moving and events
+  cannot be undone.  Off by default.
 
 ### Changed
 

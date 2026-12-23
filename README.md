@@ -342,6 +342,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_MAP_INSPECTOR` | `pointer` or `pinned` shows the map cell under the pointer (default `off`; [docs/MAP_INSPECTOR.md](docs/MAP_INSPECTOR.md)); CLI `--map-inspector` overrides it |
+| `SIMEARTH_MAP_UNDO` | `1` turns on undo and redo of land edits, experimental (default `0`; [docs/MAP_UNDO.md](docs/MAP_UNDO.md)); CLI `--map-undo` |
 | `SIMEARTH_EVENT_LOG` | `0` stops listing the game's notices in the event log (default `1`; [docs/EVENT_LOG.md](docs/EVENT_LOG.md)); CLI `--no-event-log` |
 | `SIMEARTH_EVENT_TOAST` | `1` shows each new event for a moment (default `0`); CLI `--event-toast` |
 | `SIMEARTH_CHECKLIST` | `1` shows a checklist for a first planet (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--checklist` |
