@@ -424,11 +424,12 @@ computes:
 
 **History sample buffer (chunks 98/99 and `DGROUP:1D34`).**
 
-- **Chunk 98 (`4B2D:1F2B`, word)** is the history sample count/window:
+- **Chunk 98 (`4B2D:1F2B`, signed word)** is the history sample count/window:
   `fn_0D9A2` writes `31` when reset (`arg=0xFFFF`), decrements it whenever
   history row `0x0A` is sampled, and graph renderers
-  (`fn_0DC13`/`fn_0DC66`/`fn_0DD86`) use it to bound plotted samples (observed
-  values 7..31; valid range 0..31).
+  (`fn_0DC13`/`fn_0DC66`/`fn_0DD86`) use it to bound plotted samples.  It is at
+  most 31 and has no lower limit: after 31 samples it keeps falling below 0, and
+  the renderers compare it as signed (saves have values such as -9, -37 and -412).
 - **Chunk 99 (`3B2D:E731..EBB0`, 576 words = 1,152 bytes)** is an **18-row x
   32-word** history buffer with 64-byte row stride.  `fn_0D9A2`/`fn_0D850`
   shift row `di` left by one word (dropping the oldest sample), scale the new

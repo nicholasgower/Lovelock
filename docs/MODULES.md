@@ -671,7 +671,7 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `scenario_time_age` | data | `5169:0CFC` (`0x5238C`) dword | Clock whole-age/time counter; >10000 triggers planet-dead-of-old-age (chunk 94) | data |
 | `omega_energy_used` | data | `5169:0D00` (`0x52390`) dword | OMEGA energy spent/accumulated counter (chunk 95) | data |
 | `omega_energy_budget` | data | `5169:0D04` (`0x52394`) dword | OMEGA energy budget/cap 0xFFFF/5000/2000 (chunk 96) | data |
-| `history_sample_count` | data | `4B2D:1F2B` (`0x4D1FB`) word | History sample count/window 0..31 (chunk 98) | data |
+| `history_sample_count` | data | `4B2D:1F2B` (`0x4D1FB`) word | Signed history sample count/window, at most 31 (chunk 98) | data |
 | `history_sample_buffer` | data | `3B2D:E731` (`0x49A01`) 576 words | 18x32 history sample buffer with row shift/scale (chunk 99) | data |
 | `history_category_rows` | data | `5169:1D34` (`0x533C4`) 15 words | Category->history row mapping table for graph labels | data |
 
