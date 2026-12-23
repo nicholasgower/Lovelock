@@ -573,7 +573,7 @@ every C test it finds:
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
 | `tools/host_tests/settings_render_test.c` | 5109 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
-| `tools/host_tests/events_test.c` | 2321 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
+| `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 812 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |

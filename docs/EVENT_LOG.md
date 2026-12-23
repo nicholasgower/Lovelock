@@ -68,6 +68,7 @@ Not listed, because they could not be confirmed or would mislead:
   already on when the planet was loaded is not news.
 - **The End.**  The game shows this page again whenever it draws the clock of the
   planet that has ended.  Only the first is listed.
+- **Map events** are listed only while a planet is running, not after The End.
 - **Wars.**  The game shows a box only when enough people are affected, so the log
   watches the flags instead.
 - **Size.**  256 entries, in memory only.  When it is full, the oldest entry of the

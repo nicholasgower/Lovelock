@@ -294,6 +294,8 @@ static void test_decode(void)
     CHECK(!decode("fn_00F08", &n));
     g_mem[cell] = 0x50;                 /* over, only its type is left */
     CHECK(decode("fn_00F08", &n));
+    w16(DG + 0x0ABE, 0);                /* the planet has ended */
+    CHECK(!decode("fn_00F08", &n));
 }
 
 static void test_wars(void)

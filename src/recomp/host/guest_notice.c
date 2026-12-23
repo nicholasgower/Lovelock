@@ -121,6 +121,8 @@ int guest_notice_decode(const uint8_t *mem, size_t mem_size, const char *fn,
         out->id = arg(&g, 2);
         out->repeats = 1;
         if (at >= MIN_MEM || (mem[at] & 0x0F) || !map_event_known(out->id)) return 0;
+        /* Events still start on the map of a planet that has ended. */
+        if (!guest_state_read(mem, mem_size, &out->when)) return 0;
         add_string_at(&g, 0x3B2Du * 16u + 0xFE82u + out->id * 4u, text, n);
     } else if (!strcmp(fn, "fn_022D1")) {
         out->kind = GUEST_NOTICE_ALERT;
