@@ -650,60 +650,6 @@ const char *builder_config_path(char *out, size_t outsz)
     return NULL;
 }
 
-int builder_build_ready(const char *data_dir, char *binary_out, size_t binary_sz)
-{
-    if (!data_dir || !*data_dir) return 0;
-    char data[PATHBUF], build[PATHBUF], binary[PATHBUF], marker[PATHBUF];
-    if (abs_path(data_dir, data, sizeof data) != 0 ||
-        path_join(build, sizeof build, data, "build") != 0)
-        return 0;
-#ifdef _WIN32
-    const char *binary_name = "Lovelock.exe";
-#else
-    const char *binary_name = "Lovelock";
-#endif
-    if (path_join(binary, sizeof binary, build, binary_name) != 0 ||
-        path_join(marker, sizeof marker, build, "ready.json") != 0)
-        return 0;
-    if (!builder_file_nonempty(binary) || !builder_file_nonempty(marker))
-        return 0;
-    if (binary_out && binary_sz) snprintf(binary_out, binary_sz, "%s", binary);
-    return 1;
-}
-
-static uint64_t fnv_update(uint64_t h, const void *data, size_t n)
-{
-    const unsigned char *p = (const unsigned char *)data;
-    for (size_t i = 0; i < n; i++) {
-        h ^= p[i];
-        h *= 1099511628211ULL;
-    }
-    return h;
-}
-
-static int game_signature(const char *dir, char *out, size_t outsz)
-{
-    char names[MAX_FILES][256];
-    int n = collect_files(dir, is_game_file, names, MAX_FILES);
-    if (n < (int)(sizeof k_required / sizeof k_required[0])) return -1;
-    uint64_t h = 1469598103934665603ULL;
-    char buf[65536];
-    for (int i = 0; i < n; i++) {
-        h = fnv_update(h, names[i], strlen(names[i]) + 1);
-        char p[PATHBUF];
-        if (path_join(p, sizeof p, dir, names[i]) != 0) return -1;
-        FILE *f = fopen(p, "rb");
-        if (!f) return -1;
-        size_t got;
-        while ((got = fread(buf, 1, sizeof buf, f)) > 0)
-            h = fnv_update(h, buf, got);
-        if (ferror(f)) { fclose(f); return -1; }
-        fclose(f);
-    }
-    snprintf(out, outsz, "%016llx", (unsigned long long)h);
-    return 0;
-}
-
 static int read_text(const char *path, char *buf, size_t bufsz)
 {
     FILE *f = fopen(path, "rb");
@@ -752,17 +698,84 @@ static int marker_value(const char *text, const char *key, char *out, size_t out
     return -1;
 }
 
-static int marker_valid(const char *marker, const char *version,
-                        const char *build_id, const char *game_sig,
-                        const char *binary)
+/* The build id of this installation: it changes with every release. */
+static void current_build_id(char *out, size_t outsz)
 {
-    char text[1024], v[128], b[128], g[128];
+    char path[PATHBUF];
+    if (path_join(path, sizeof path, g_install_dir, "payload/BUILD_ID") != 0 ||
+        read_text(path, out, outsz) != 0 || !out[0])
+        snprintf(out, outsz, "%s", LOVELOCK_VERSION);
+}
+
+/* True when the built program came from this installation and, unless game_sig
+ * is NULL, from these game files. */
+static int marker_valid(const char *marker, const char *game_sig, const char *binary)
+{
+    char text[1024], v[256], id[256];
     if (read_text(marker, text, sizeof text) != 0) return 0;
-    if (marker_value(text, "version", v, sizeof v) != 0 || strcmp(v, version) != 0) return 0;
-    if (marker_value(text, "build_id", b, sizeof b) != 0 || strcmp(b, build_id) != 0) return 0;
-    if (marker_value(text, "game_signature", g, sizeof g) != 0 || strcmp(g, game_sig) != 0) return 0;
-    uint64_t sz = 0;
-    return file_size_of(binary, &sz) && sz > 0;
+    if (marker_value(text, "version", v, sizeof v) != 0 || strcmp(v, LOVELOCK_VERSION) != 0) return 0;
+    current_build_id(id, sizeof id);
+    if (marker_value(text, "build_id", v, sizeof v) != 0 || strcmp(v, id) != 0) return 0;
+    if (game_sig && (marker_value(text, "game_signature", v, sizeof v) != 0 ||
+                     strcmp(v, game_sig) != 0)) return 0;
+    return builder_file_nonempty(binary);
+}
+
+static int build_state(const char *build)
+{
+    char binary[PATHBUF], marker[PATHBUF];
+#ifdef _WIN32
+    const char *binary_name = "Lovelock.exe";
+#else
+    const char *binary_name = "Lovelock";
+#endif
+    if (path_join(binary, sizeof binary, build, binary_name) != 0 ||
+        path_join(marker, sizeof marker, build, "ready.json") != 0 ||
+        !builder_file_nonempty(binary) || !builder_file_nonempty(marker))
+        return BUILDER_NOT_BUILT;
+    return marker_valid(marker, NULL, binary) ? BUILDER_READY : BUILDER_OUTDATED;
+}
+
+int builder_build_state(const char *data_dir)
+{
+    char data[PATHBUF], build[PATHBUF];
+    if (!data_dir || !*data_dir || abs_path(data_dir, data, sizeof data) != 0 ||
+        path_join(build, sizeof build, data, "build") != 0)
+        return BUILDER_NOT_BUILT;
+    return build_state(build);
+}
+
+static uint64_t fnv_update(uint64_t h, const void *data, size_t n)
+{
+    const unsigned char *p = (const unsigned char *)data;
+    for (size_t i = 0; i < n; i++) {
+        h ^= p[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static int game_signature(const char *dir, char *out, size_t outsz)
+{
+    char names[MAX_FILES][256];
+    int n = collect_files(dir, is_game_file, names, MAX_FILES);
+    if (n < (int)(sizeof k_required / sizeof k_required[0])) return -1;
+    uint64_t h = 1469598103934665603ULL;
+    char buf[65536];
+    for (int i = 0; i < n; i++) {
+        h = fnv_update(h, names[i], strlen(names[i]) + 1);
+        char p[PATHBUF];
+        if (path_join(p, sizeof p, dir, names[i]) != 0) return -1;
+        FILE *f = fopen(p, "rb");
+        if (!f) return -1;
+        size_t got;
+        while ((got = fread(buf, 1, sizeof buf, f)) > 0)
+            h = fnv_update(h, buf, got);
+        if (ferror(f)) { fclose(f); return -1; }
+        fclose(f);
+    }
+    snprintf(out, outsz, "%016llx", (unsigned long long)h);
+    return 0;
 }
 
 static int set_env(const char *name, const char *value)
@@ -1060,13 +1073,8 @@ static int prepare(const Options *o, const char *install_dir)
         return 1;
     }
 
-    char build_id[256] = LOVELOCK_VERSION;
-    char bi_path[PATHBUF];
-    if (path_join(bi_path, sizeof bi_path, payload, "BUILD_ID") == 0) {
-        char tmp[256];
-        if (read_text(bi_path, tmp, sizeof tmp) == 0 && tmp[0])
-            snprintf(build_id, sizeof build_id, "%s", tmp);
-    }
+    char build_id[256];
+    current_build_id(build_id, sizeof build_id);
 
     char build[PATHBUF], game_copy[PATHBUF], src_root[PATHBUF];
     if (path_join(build, sizeof build, data, "build") != 0 ||
@@ -1140,7 +1148,7 @@ static int prepare(const Options *o, const char *install_dir)
         say("error: build path is too long\n");
         return 1;
     }
-    if (marker_valid(marker, LOVELOCK_VERSION, build_id, sig, binary)) {
+    if (marker_valid(marker, sig, binary)) {
         cleanup_build_scratch(build, binary);
         say("progress 1 Already built\n");
         return 0;
@@ -1370,14 +1378,17 @@ static int play_run(const Options *o, int *exit_code)
 #else
     const char *binary_name = "Lovelock";
 #endif
-    char binary[PATHBUF], marker[PATHBUF], game_dir[PATHBUF];
+    char binary[PATHBUF], game_dir[PATHBUF];
     char prefs[PATHBUF], game_arg[PATHBUF], prefs_arg[PATHBUF], data_arg[PATHBUF];
     if (path_join(binary, sizeof binary, build, binary_name) != 0 ||
-        path_join(marker, sizeof marker, build, "ready.json") != 0 ||
         path_join(game_dir, sizeof game_dir, build, "game") != 0 ||
         path_join(prefs, sizeof prefs, data, "host.ini") != 0) return -1;
-    if (!file_size_of(binary, NULL) || !file_size_of(marker, NULL)) {
-        say_err("error: Lovelock has not been built in %s yet. Run setup first.\n", build);
+    int state = build_state(build);
+    if (state != BUILDER_READY) {
+        if (state == BUILDER_OUTDATED)
+            say_err("error: Lovelock was updated. Run setup again.\n");
+        else
+            say_err("error: Lovelock has not been built in %s yet. Run setup first.\n", build);
         return -1;
     }
     snprintf(game_arg, sizeof game_arg, "--game-dir=%s", game_dir);

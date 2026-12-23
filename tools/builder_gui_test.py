@@ -267,6 +267,39 @@ def main() -> int:
         ok(c0["game_ok"] == "0" and c0["play_enabled"] == "0",
            "no-args GUI initial state", str(c0))
 
+    # ---- run U: a program built by another version must be built again -----
+    u = work / "run u"
+    env_u = xdg_env(work / "cfg u", work / "data u")
+    old_data = work / "old build"
+    make_fake_game(old_data / "build" / "game")
+    built_name = "Lovelock.exe" if os.name == "nt" else "Lovelock"
+    (old_data / "build" / built_name).write_bytes(b"old program")
+    marker = old_data / "build" / "ready.json"
+    u.mkdir()
+    version = subprocess.run([str(exe), "--version"], env=base_env, stdout=subprocess.PIPE
+                             ).stdout.decode().split()[-1]
+    id_file = exe.parent / "payload" / "BUILD_ID"
+    build_id = id_file.read_text().strip() if id_file.is_file() else version
+    for name, ver, ident, ready in (("current", version, build_id, "1"),
+                                    ("version", "0.6.0-old", build_id, "0"),
+                                    ("build id", version, "0123456789abcdef", "0")):
+        marker.write_bytes(f"version={ver}\nbuild_id={ident}\ngame_signature=x\n".encode())
+        state = u / f"{name}.txt"
+        rc, out = run_gui("u", f"dump-state:{state};quit", env_u,
+                          ["--gui", f"--data={old_data}", f"--game={work / 'gone'}"])
+        ok(rc == 0, f"outdated ({name}) exit", out[-500:])
+        st, _ = parse_state(state)
+        ok(st["play_enabled"] == ready, f"outdated ({name}): Play button", str(st))
+        if ready == "0":
+            ok(st["status"] == "Lovelock was updated. Press Build.",
+               f"outdated ({name}): message", st["status"])
+            ok(st["build_enabled"] == "1" and "kept from your last build" in st["game_msg"],
+               f"outdated ({name}): builds from the kept copy", str(st))
+            p = subprocess.run([str(exe), "--play", f"--data={old_data}"], env=base_env,
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+            ok(p.returncode == 1 and b"Run setup again" in p.stdout,
+               f"outdated ({name}): --play refuses", f"{p.returncode} {p.stdout!r}")
+
     # ---- runs D/E: full build + play with a real game copy and payload ---
     if args.game_dir:
         game_dir = Path(args.game_dir).resolve()

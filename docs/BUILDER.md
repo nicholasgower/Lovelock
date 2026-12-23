@@ -60,8 +60,11 @@ smaller screens.
   data folder is still written exactly as in CLI mode.
 - **Buttons:** **Build Lovelock** (enabled when the SimEarth folder is valid
   and the data folder is usable), **Play Lovelock** (enabled when
-  `<data>/build/Lovelock(.exe)` and `ready.json` exist; the menu shows
-  "already built, press Play" on later launches), and **Quit**.
+  `<data>/build/Lovelock(.exe)` was built by this version; the menu shows
+  "already built, press Play" on later launches), and **Quit**.  After an update
+  Play is off and the menu says "Lovelock was updated. Press Build."  If the
+  SimEarth folder is not set or gone, Build uses the copy in `<data>/build/game`.
+  `--play` refuses an outdated build too, with "Run setup again" and exit 1.
 
 Mouse and keyboard work throughout: click fields/buttons, wheel or
 PgUp/PgDn scrolls the log, Tab/Shift+Tab cycles enabled controls, arrows /
