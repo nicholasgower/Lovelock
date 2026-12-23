@@ -47,6 +47,23 @@ static const HostReferenceEntry g_entries[] = {
       "in the settings ({overlay}).  For example, mute-focus silences the game "
       "while you use another window.",
       "mods features extras mute-focus", NULL, "docs/ENHANCEMENTS.md" },
+    { "mouse_wheel", HOST_REF_LOVELOCK, "Mouse wheel",
+      "In the game, the wheel scrolls Help, the Tutorial and the game's own file "
+      "lists.  Over the map in the Edit window, wheel up zooms in and wheel down "
+      "zooms out.  It acts on the window under the pointer.\n\n"
+      "You can turn it off in the settings ({overlay}), on the Input tab.  It "
+      "still scrolls Lovelock's own pages.",
+      "scroll zoom mouse input edit", NULL, "docs/QOL.md, Mouse wheel" },
+    { "safe_mode", HOST_REF_LOVELOCK, "If Lovelock won't start",
+      "Start Lovelock with the option --safe-mode.  It then ignores your saved "
+      "settings and shortcuts and uses the defaults, so a bad setting cannot "
+      "stop it.\n\n"
+      "Press F9, choose Reset all settings and then Save reset.  After that, "
+      "Restart game starts Lovelock normally.  Nothing is reset unless you "
+      "choose Save reset, and your planets are never touched.",
+      "safe mode recovery repair broken crash reset problem", NULL,
+      "docs/QOL.md, Safe mode and recovery (shortcuts have their defaults "
+      "there, so F9 is always right)" },
     { "game_files", HOST_REF_LOVELOCK, "Your SimEarth files",
       "Lovelock runs from your own copy of SimEarth.  It only reads those files "
       "and never changes them.  Planets, screenshots and settings are kept "
@@ -124,6 +141,13 @@ static const HostReferenceEntry g_entries[] = {
       "Options menu.",
       "sound audio music effects loud quiet silent", NULL,
       "host_settings.c, volume and mute; docs/GUEST_UI.md, Options menu" },
+    { "sound_levels", HOST_REF_PICTURE_SOUND, "Sound levels",
+      "The Audio tab of the settings ({overlay}) has a level for each kind of "
+      "sound hardware.  Balance turns the left or right side down, and Mono "
+      "plays everything on both sides.  Limiter turns loud peaks down so that "
+      "they do not distort.",
+      "audio mixer gain balance mono limiter stereo", NULL,
+      "docs/AUDIO.md, section 7; host_settings.c" },
     { "sound_device", HOST_REF_PICTURE_SOUND, "Sound hardware",
       "SimEarth was made for several kinds of sound hardware, and each sounds "
       "different.  Sound in the settings ({overlay}) chooses which one Lovelock "
@@ -186,6 +210,14 @@ static const HostReferenceEntry g_entries[] = {
       "Some can be shown together.",
       "map view layer overlay buttons heat rain wind", NULL,
       "docs/PLAYTEST.md, in_game_controls and climate_layers" },
+    { "map_inspector", HOST_REF_PLAYING, "Map inspector",
+      "The map inspector tells you what is at the spot under the pointer in the "
+      "Map and Edit windows: the surface, its height, the weather, life and "
+      "more.  Choose pointer for a small box beside the pointer, or pinned for "
+      "a panel with every value and a color key.\n\n"
+      "It is off until you turn it on in the settings ({overlay}), on the "
+      "Enhancements tab.",
+      "cell tile info tooltip legend values", NULL, "docs/MAP_INSPECTOR.md" },
     { "globe", HOST_REF_PLAYING, "Globe",
       "Globe in the Windows menu shows the planet as a turning ball.",
       "sphere world window", NULL,
@@ -204,6 +236,15 @@ static const HostReferenceEntry g_entries[] = {
       "population, fuels, war and pollution.",
       "chart graph past trend co2 oxygen methane", NULL,
       "docs/SAVE_FORMAT.md, history buffer; docs/PLAYTEST.md, history_graph" },
+    { "dashboard", HOST_REF_PLAYING, "Planet dashboard",
+      "The dashboard draws the values of the History graph in one large chart.  "
+      "You can show several together and read out older points.  Export CSV and "
+      "Export PNG save them as a table or a picture in Lovelock's work "
+      "folder.\n\n"
+      "Open the settings ({overlay}) and choose Planet dashboard, which is on "
+      "every tab.",
+      "chart graph statistics export csv png history", NULL,
+      "docs/OVERLAY.md, Planet dashboard" },
     { "graphs", HOST_REF_PLAYING, "Graphs and report",
       "The Graphs menu compares what the planet is made of now: the gases in "
       "its air, its biomes, its kinds of life and its levels of technology.  "

@@ -1590,6 +1590,36 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     ("relative_date_flag", "byte", 0x531E4, 0x5169, 0x1B54, 1),
     # Read by src/main.c for shortcut conflict warnings.
     ("hotkey_lookup_table", "table", 0x5ACD3, 0x5169, 0x9643, 18),
+    # Read by the map-cell inspector in src/recomp/host/.
+    ("biome_name_table", "table", 0x4B1D2, 0x3B2D, 0xFF02, 32),
+    ("display_mode_code", "byte", 0x5B2F5, 0x5169, 0x9C65, 1),
+    ("edit_tile_height_word", "word", 0x52A18, 0x5169, 0x1388, 2),
+    ("edit_tile_width_word", "word", 0x52A1A, 0x5169, 0x138A, 2),
+    ("edit_compress_flag", "byte", 0x523B1, 0x5169, 0x0D21, 1),
+    ("edit_view_origin_col_word", "word", 0x523C0, 0x5169, 0x0D30, 2),
+    ("edit_view_origin_row_word", "word", 0x523BE, 0x5169, 0x0D2E, 2),
+    ("life_class_name_table", "table", 0x3B914, 0x3B2D, 0x0644, 64),
+    ("map_color_tables", "table", 0x52C7A, 0x5169, 0x15EA, 498),
+    ("map_event_icon_index_table", "table", 0x53098, 0x5169, 0x1A08, 16),
+    ("map_event_icon_table", "table", 0x4D157, 0x4B2D, 0x1E87, 44),
+    ("map_event_name_table", "table", 0x4B152, 0x3B2D, 0xFE82, 64),
+    ("map_tile_height_word", "word", 0x57E70, 0x5169, 0x67E0, 2),
+    ("sapient_species_name_table", "table", 0x4B192, 0x3B2D, 0xFEC2, 64),
+    ("sapient_species_word", "word", 0x49F2F, 0x3B2D, 0xEC5F, 2),
+    ("tech_level_name_table", "table", 0x4B10E, 0x3B2D, 0xFE3E, 32),
+    ("terraformer_name_table", "table", 0x528C8, 0x5169, 0x1238, 32),
+    ("ui_open_menu_index", "word", 0x5BA6A, 0x5169, 0xA3DA, 2),
+    ("ui_window_stack", "word_array", 0x5AFBC, 0x5169, 0x992C, 64),
+    ("ui_window_table", "table", 0x4BAD0, 0x4B2D, 0x0800, 1015),
+    # Read by src/recomp/host/guest_wheel.c, along with some of the above.  The
+    # first two are functions in the real catalog; only their addresses matter here.
+    ("ui_event_post", "word", 0x16CC7, 0x1692, 0x03A7, 2),
+    ("ui_scrollbar_set_line", "word", 0x1ED68, 0x1ECC, 0x00A8, 2),
+    ("ui_event_queue_count", "word", 0x5B9B0, 0x5169, 0xA320, 2),
+    ("ui_event_waiting_flag", "byte", 0x5BAB4, 0x5169, 0xA424, 1),
+    ("ui_line_height", "byte", 0x59664, 0x5169, 0x7FD4, 1),
+    ("mouse_buttons_held", "byte", 0x5E5F0, 0x5169, 0xCF60, 1),
+    ("update_background_flag", "byte", 0x523AE, 0x5169, 0x0D1E, 1),
 )
 
 

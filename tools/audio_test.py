@@ -248,6 +248,9 @@ def run_volume_case(exe: Path, game: Path, tag: str, volume: str, mute: str,
         "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
         "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
         "SIMEARTH_VOLUME": volume, "SIMEARTH_MUTE": mute,
+        "SIMEARTH_GAIN_SPEAKER": "150", "SIMEARTH_GAIN_ADLIB": "999",
+        "SIMEARTH_BALANCE": "-40", "SIMEARTH_MONO": "1",
+        "SIMEARTH_LIMITER": "1",
     })
     with open(log, "wb") as lf:
         rc = subprocess.call([str(exe), "--game-dir", str(d), "--sound", "pc"],
@@ -259,6 +262,9 @@ def run_volume_case(exe: Path, game: Path, tag: str, volume: str, mute: str,
     fails = [f for f in fails if f != "missing/default master volume log line"]
     if expected not in text:
         fails.append(f"missing expected log line '{expected}'")
+    if ("[AUDIO] mixer speaker=150 adlib=200 covox=100 tandy=100 balance=-40 "
+            "mono=1 limiter=1") not in text:
+        fails.append("missing expected mixer log line")
     if verbose or fails:
         for line in text.splitlines():
             if any(k in line for k in ("[AUDIO]", "[PIT] ch0", "unhandled")):
