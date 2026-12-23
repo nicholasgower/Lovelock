@@ -560,17 +560,17 @@ every C test it finds:
 | Test | Checks | Covers |
 |------|--------|--------|
 | `tools/host_tests/error_page_test.c` | 3290 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
-| `tools/host_ui_test.c` | 365 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 2649 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1426 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_ui_test.c` | 369 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 2732 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 1480 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
 | `tools/host_tests/settings_render_test.c` | 4764 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
-| `tools/host_tests/dashboard_test.c` | 1462 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
+| `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
-| `tools/host_tests/host_actions_test.c` | 805 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/host_actions_test.c` | 806 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
