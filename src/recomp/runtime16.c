@@ -2523,19 +2523,6 @@ static void report_snapshot_failure(const char *name)
                       err ? ": " : "", err ? strerror(err) : "");
 }
 
-/* Say so when a sync program has left two versions of the player's planet. */
-static void report_sync_copies(const char *path)
-{
-    char text[2300];
-    SaveCopyKind kind = save_copy_notice(path, text, sizeof text);
-    if (kind) {
-        fprintf(stderr, "[SAVE] %s\n", text);
-        host_error_report(kind == SAVE_COPY_CONFLICT ? HOST_ERR_SYNC_COPY
-                                                     : HOST_ERR_SYNC_MAYBE,
-                          path, "%s", text);
-    }
-}
-
 /* The game clears the running planet before it reads the file, so a save that is
  * cut short, or that a sync program cannot deliver, would cost the player both.
  * Read and check all of it first.  The game then gets these bytes, because the
@@ -2627,6 +2614,7 @@ static int load_target_open(CPU *cpu, const char *name, uint8_t **out)
     char path[HOST_PATH_MAX];
     int chosen = file_dialog_lookup_mapping(name, &kind, path, sizeof path);
     if (chosen ? kind == FILE_DIALOG_KIND_SAVE : !has_pla_extension(name)) return 0;
+    if (chosen) save_service_opening(path);
     f = chosen ? host_fopen_wait(path, "rb")
                : open_listed_planet(name, path, sizeof path);
     /* The game has its own words for a name that is not in its list. */
@@ -2639,7 +2627,7 @@ static int load_target_open(CPU *cpu, const char *name, uint8_t **out)
     planet_name_settle(cpu, *out != NULL);
     if (*out) {
         host_error_resolved(HOST_ERR_LOAD, path);
-        report_sync_copies(path);
+        save_service_report_copies(path);
     }
     return 1;
 }
@@ -3478,7 +3466,7 @@ static void dos_int21_impl(CPU *cpu)
                 int writing = g_fh[h] != NULL;
                 g_fh[h] = save_txn_file(g_fh_save[h]);
                 if (writing && !g_fh[h] && put)     /* it is complete */
-                    report_sync_copies(save_txn_dest(g_fh_save[h]));
+                    save_service_report_copies(save_txn_dest(g_fh_save[h]));
             } else if (f) {
                 put = (long)fwrite(cpu->mem + a, 1, cnt, f);
             }

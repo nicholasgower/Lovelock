@@ -408,14 +408,25 @@ static void ask(Question q)
         trace_log("[HOST] %s question: open\n", q == ASK_LOAD ? "load" : "leave");
 }
 
-/* Save to the planet's own file, or ask for one. */
+/* Save to the planet's own file, or ask for one.  A file that somebody else has
+ * changed may be a newer planet from another computer, so ask then too. */
 static void leave_save(unsigned long now)
 {
     static char path[HOST_PATH_MAX];
+    char title[300], name[128];
     int r = FILE_DIALOG_RESULT_CHOSEN;
+    SaveFileChange change = save_service_file_change();
     snprintf(path, sizeof path, "%s", save_service_current_file());
-    if (!path[0])
-        r = g.ask_name ? g.ask_name(path, sizeof path)
+    if (change) {
+        copy_text(name, sizeof name, host_path_base(path));
+        snprintf(title, sizeof title, change == SAVE_FILE_GONE ?
+                 host_text("save.file_gone", "%s is no longer there. Where should the "
+                           "planet be saved?") :
+                 host_text("save.file_changed", "%s was changed outside this game. "
+                           "Where should the planet be saved?"), name);
+    }
+    if (!path[0] || change)
+        r = g.ask_name ? g.ask_name(change ? title : NULL, path, sizeof path)
                        : FILE_DIALOG_RESULT_UNAVAILABLE;
     if (r == FILE_DIALOG_RESULT_CHOSEN && set_target(path, host_path_base(path)) &&
         submit(SAVE_OP_SAVE, 0, SAVE_UI_WAIT_MS)) {

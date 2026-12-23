@@ -434,6 +434,26 @@ static void test_load(void)
     }
     CHECK(go(SAVE_OP_LOAD, "missing.pla", 0).result == SAVE_FAIL_NOT_FOUND);
 
+    /* Bytes after the end do no harm, as in the game's own Load. */
+    damage("a.pla", "bad.pla", PLA_FILE_SIZE, -1, 0);
+    FILE *f = fopen("bad.pla", "ab");
+    CHECK(f && fputs("padding", f) >= 0 && fclose(f) == 0);
+    CHECK(go(SAVE_OP_LOAD, "bad.pla", SAVE_DISCARD_UNSAVED).result == SAVE_OK);
+
+    /* A sync program's second version, and a file that is only online. */
+    host_error_clear();
+    CHECK(rename("bad.pla", "a (conflicted copy 2024-03-01 093612).pla") == 0);
+    CHECK(go(SAVE_OP_LOAD, "a.pla", SAVE_DISCARD_UNSAVED).result == SAVE_OK);
+    CHECK(host_error_count() == 1 && host_error_get(0)->code == HOST_ERR_SYNC_COPY);
+    remove("a (conflicted copy 2024-03-01 093612).pla");
+    host_error_clear();
+    static char online[] = "SIMEARTH_SAVE_FAULT=read-online", none[] = "SIMEARTH_SAVE_FAULT=";
+    putenv(online);
+    SaveOutcome unread = go(SAVE_OP_LOAD, "a.pla", SAVE_DISCARD_UNSAVED);
+    putenv(none);
+    CHECK(unread.result == SAVE_FAIL_READ && !unread.planet_lost && guest.calls == 0);
+    CHECK(strstr(save_outcome_text(&unread), "online only"));
+
     /* If the game itself gives up half-way, the planet is not left running. */
     guest.short_read = 5;
     SaveOutcome o = go(SAVE_OP_LOAD, "a.pla", SAVE_DISCARD_UNSAVED);
@@ -676,10 +696,11 @@ static void test_ui(void)
     CHECK(file_size("work/quick/slot_1.pla") < 0);
 }
 
-static struct { int calls, result; const char *path; } g_dialog;
+static struct { int calls, result; const char *path; char title[300]; } g_dialog;
 
-static int ask_name(char *out, size_t n)
+static int ask_name(const char *title, char *out, size_t n)
 {
+    snprintf(g_dialog.title, sizeof g_dialog.title, "%s", title ? title : "");
     g_dialog.calls++;
     snprintf(out, n, "%s", g_dialog.path);
     return g_dialog.result;
@@ -757,11 +778,27 @@ static void test_leave(void)
 
     /* The planet's own file is used without asking, and backed up. */
     strcpy((char *)g_cpu.mem + 0x69000, "LVLKS001.PLA");
-    CHECK(native_save() == 1 && !strcmp(save_service_current_file(), "own.pla"));
-    remove("own.pla");
+    CHECK(!g_dialog.title[0]);
     damage("asked.pla", "own.pla", 5000, -1, 0);
+    CHECK(native_save() == 1 && !strcmp(save_service_current_file(), "own.pla"));
+    CHECK(save_service_file_change() == SAVE_FILE_SAME);
     step();
     int calls = g_dialog.calls, had = backups();
+    /* Unless somebody else changed or removed it: then ask, and say why. */
+    for (int i = 0; i < 2; i++) {
+        if (i) remove("own.pla");
+        else damage("asked.pla", "own.pla", 6000, -1, 0);
+        CHECK(save_service_file_change() == (i ? SAVE_FILE_GONE : SAVE_FILE_CHANGED));
+        g_dialog.result = FILE_DIALOG_RESULT_CANCELLED;
+        CHECK(!leave(SAVE_UI_CLOSE, "TE") && g_dialog.calls == ++calls);
+        CHECK(strstr(g_dialog.title, i ? "own.pla is no longer there"
+                                       : "own.pla was changed"));
+        CHECK(file_size("own.pla") == (i ? -1 : 6000) && backups() == had);
+    }
+    g_dialog.result = FILE_DIALOG_RESULT_CHOSEN;
+    damage("asked.pla", "own.pla", 5000, -1, 0);
+    CHECK(native_save() == 1);
+    step();
     static char no_copy[] = "SIMEARTH_SAVE_FAULT=backup";
     putenv(no_copy);
     CHECK(!leave(SAVE_UI_CLOSE, "TE") && strstr(osd(), "could not be backed up"));

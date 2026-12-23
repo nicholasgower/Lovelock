@@ -805,7 +805,8 @@ static FileDialogResult fd_choose(const FileDialogRequest *request, char *out,
     return FILE_DIALOG_RESULT_ERROR;
 }
 
-FileDialogResult file_dialog_ask_save(CPU *cpu, char *out, size_t outsz)
+FileDialogResult file_dialog_ask_save(CPU *cpu, const char *title, char *out,
+                                      size_t outsz)
 {
     char suggest[FD_PATH_MAX];
     FileDialogRequest req;
@@ -813,13 +814,13 @@ FileDialogResult file_dialog_ask_save(CPU *cpu, char *out, size_t outsz)
     if (!file_dialog_enabled()) return FILE_DIALOG_RESULT_UNAVAILABLE;
     fd_planet_file_name(cpu, suggest, sizeof suggest);
     req.is_save = 1;
-    req.title = "Save Planet";
+    req.title = title ? title : "Save Planet";
     req.filter_label = "SimEarth planet saves (*.pla)";
     req.filter_pattern = "*.pla";
     req.default_path = suggest;
     FileDialogResult r = fd_choose(&req, out, outsz);
-    trace_log("[DIALOG] host save suggest='%s' result=%d '%s'\n", suggest,
-              (int)r, r == FILE_DIALOG_RESULT_CHOSEN ? out : "");
+    trace_log("[DIALOG] host save title='%s' suggest='%s' result=%d '%s'\n", req.title,
+              suggest, (int)r, r == FILE_DIALOG_RESULT_CHOSEN ? out : "");
     return r;
 }
 

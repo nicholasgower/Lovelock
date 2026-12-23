@@ -37,7 +37,7 @@ its own layout and some have tabs of their own.
 | Load planet... | asks for a file, then loads it like a [quick-load](SAVE_SERVICE.md), with a question if progress is unsaved.  If the system has no file window, the game's own Load Planet opens, and the menu asks first |
 | Settings, Reference, Map viewer, Planet dashboard | open that page above the menu |
 | Restart game... | asks, then restarts Lovelock |
-| Quit... | the game's own Quit, which asks while a planet is running |
+| Quit... | leaves; asks first if there is unsaved progress ([SAVE_SERVICE.md](SAVE_SERVICE.md#leaving)) |
 
 - Up/Down, Tab/Shift+Tab, Home/End, Enter/Space, the pointer and the wheel work
   as in the settings.  The shortcuts shown beside entries also work in the menu.

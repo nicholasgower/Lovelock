@@ -90,6 +90,7 @@ typedef struct SaveOutcome {
     char planet[SAVE_PLANET_MAX];   /* name in the file, UTF-8; "" if unknown */
     int64_t time_utc;           /* save: when it was on disk; 0 = it is not */
     SaveBackupRecord backup;    /* save: of the replaced file; path "" = none */
+    char why[400];              /* read failure: the reason, or "" */
 } SaveOutcome;
 
 /* What went wrong, in one or two sentences for the player.  Never NULL; "" for
@@ -132,7 +133,21 @@ int save_service_autosave_due(const struct CPU *cpu);
  * other host loads do not count. */
 const char *save_service_current_file(void);
 
+/* Whether that file is no longer the one the player loaded or saved: another
+ * size or date, as when a sync program brought a version from another computer. */
+typedef enum SaveFileChange {
+    SAVE_FILE_SAME = 0, SAVE_FILE_CHANGED, SAVE_FILE_GONE
+} SaveFileChange;
+SaveFileChange save_service_file_change(void);
+
 /* ---- driven by the runtime ---------------------------------------------- */
+
+/* The game is about to read a planet from PATH.  Call before opening it: a file
+ * that changes after that then counts as changed. */
+void save_service_opening(const char *path);
+/* Record a note for the player if there seem to be two versions of this planet
+ * (save_sync.h). */
+void save_service_report_copies(const char *path);
 
 /* At every lifted function entry, before other hooks.  Returns nonzero when
  * the guest function must be skipped; AX and SP are then already set. */

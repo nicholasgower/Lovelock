@@ -56,9 +56,9 @@ void file_dialog_set_provider(FileDialogProviderFn fn, void *user);
  * has already been popped and AX set). */
 int file_dialog_guest_enter(CPU *cpu, const char *fn);
 
-/* Show the Save dialog for the host itself, suggesting the planet's name.  On
- * CHOSEN, out is an absolute UTF-8 path that has not been checked further. */
-FileDialogResult file_dialog_ask_save(CPU *cpu, char *out, size_t outsz);
+/* Show the Save dialog for the host itself, suggesting the planet's name.  title
+ * may be NULL.  On CHOSEN, out is an absolute UTF-8 path that has not been checked further. */
+FileDialogResult file_dialog_ask_save(CPU *cpu, const char *title, char *out, size_t outsz);
 
 /* Resolve a synthetic DOS filename handed to the guest by the dialog hook to
  * the host-chosen path.  Returns 1 on a match and fills kind/host_path. */

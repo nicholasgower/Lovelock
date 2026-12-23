@@ -40,8 +40,9 @@ void save_ui_quick_load(int slot);
  * by itself, or for exits that nobody is there to answer for. */
 typedef enum SaveUiLeave { SAVE_UI_CLOSE = 1, SAVE_UI_RESTART } SaveUiLeave;
 
-/* Shows the Save dialog and fills out with a path; FileDialogResult. */
-typedef int (*SaveUiAskName)(char *out, size_t n);
+/* Shows the Save dialog and fills out with a path; FileDialogResult.  title says
+ * why the planet's own file is not used, or is NULL. */
+typedef int (*SaveUiAskName)(const char *title, char *out, size_t n);
 void save_ui_set_ask_name(SaveUiAskName fn);
 
 /* Returns 1 to leave now, because nothing would be lost.  Otherwise returns 0,

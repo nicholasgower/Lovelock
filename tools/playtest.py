@@ -36,6 +36,7 @@ import stat
 import struct
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -4516,6 +4517,43 @@ def scenario_ask_before_close(args, verbose):
     own = run.run_dir / "own.pla"
     c.need(len(old) == 1 and own.is_file() and
            old[0].read_bytes() != own.read_bytes(), f"named: backups {old}")
+
+    # The same after a load, but another computer changed or removed the file: ask
+    # for a name and say why.  "load-pause" stops the game between opening the file
+    # and using it, so that the change comes at a known moment.
+    for name, words in (("changed", "was changed outside this game"),
+                        ("gone", "is no longer there")):
+        newer = b"a newer planet from another computer"
+        target = ROOT / "work" / "playtest" / f"ask_before_close_{name}"
+
+        def meddle(d, name=name):
+            def wait():
+                end = time.time() + 120
+                while time.time() < end:
+                    log = d / "run.log"
+                    if log.exists() and b"[LOAD] checked" in log.read_bytes():
+                        if name == "gone":
+                            (d / "own.pla").unlink()
+                        else:
+                            (d / "own.pla").write_bytes(newer)
+                        return
+                    time.sleep(0.05)
+            threading.Thread(target=wait, daemon=True).start()
+        mouse = (drag_events(13500, 10, 8, *FILE_SAVE) +
+                 drag_events(17000, 10, 8, *FILE_LOAD))
+        ui = [(22000, "close"), (22400, "key:TAB"), (22500, "key:ENTER")]
+        run = quick_run(target.name, 27, ui, args, mouse, keys=[(15500, KEY_ENTER)],
+                        prepare=meddle, extra={
+                            **ask, "SIMEARTH_SAVE_FAULT": "load-pause",
+                            "SIMEARTH_FILE_DIALOG_SCRIPT":
+                            "save:own.pla;open:own.pla;save:mine.pla"})
+        common_boot_checks(c, run, expect_rc=(0,))
+        own, mine = run.run_dir / "own.pla", run.run_dir / "mine.pla"
+        c.need(answers(run) == ["open", "save"], f"{name}: {answers(run)}")
+        c.need(f"host save title='own.pla {words}" in run.text, f"{name}: no reason")
+        c.need(mine.is_file() and mine.stat().st_size == 40987, f"{name}: not saved")
+        c.need(not own.exists() if name == "gone" else own.read_bytes() == newer,
+               f"{name}: own.pla was replaced")
 
     # A name without .pla never replaces a .pla file unasked.
     def mars(d):

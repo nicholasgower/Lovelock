@@ -107,6 +107,9 @@ not a new planet.  "Any" answers `save_service_autosave_due()`.
 `save_ui_load()` is the one way to load a file for the player.  It checks the
 file, asks if there is unsaved progress (Cancel is the default), and then loads.
 A damaged file is reported without asking.
+Extra bytes after the planet are ignored, as in the game's own Load.  If a sync
+program has left a second version beside the file, the note about it appears after
+the load ([CLOUD_SAVES.md](CLOUD_SAVES.md)).
 
 After a host load, `138E` is cleared and the remembered file name `4B2D:5D84` is
 emptied, so Save Planet asks for a name.  A save restores the name, and with
@@ -136,6 +139,13 @@ restarted, and asks Save, Don't save or Cancel.  `main.c` ends the game when
   through the host's file dialog.  A new planet and any load clear it at
   once, before the new planet is ready.  Names typed
   in the game's own picker are not known, so the Save dialog opens for those.
+- `save_service_file_change()` compares that file's size and date with those from
+  just before it was loaded, or after it was saved.  If they differ, or the file is
+  gone, a sync program may have brought a newer planet, so the Save dialog opens and
+  its title says why.  A change that keeps both within one second is not noticed.
+- Every page closes before the question, because a page would hide why a save failed.
+- Quit in the F9 menu asks this question too.  Where Lovelock cannot ask, such as on
+  the Wii U, it runs the game's own Quit instead.
 - SDL sends a window event before `SDL_QUIT` when the window is closed.  `SDL_QUIT`
   alone is a signal or the system and ends the game at once.  Cmd+Q on macOS also
   looks like that, so it does not ask.

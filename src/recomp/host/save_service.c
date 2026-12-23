@@ -17,6 +17,7 @@
 #include "host_text.h"
 #include "pla_file.h"
 #include "save_backup.h"
+#include "save_sync.h"
 #include "save_txn.h"
 #include "../file_dialog.h"
 #include "../runtime16.h"
@@ -92,6 +93,10 @@ static struct {
     uint32_t asked_no;          /* the one the request was made for */
     int new_planet;             /* started; take both once it is set up */
     char file[HOST_PATH_MAX];   /* save_service_current_file() */
+    HostStat file_stat;         /* of it, when it was loaded or saved */
+    char opening[HOST_PATH_MAX];
+    HostStat opening_stat;
+    char why[400];              /* SaveOutcome.why */
     const char *seen[2][16];    /* hooks that have fired, for the trace */
 } g;
 
@@ -172,6 +177,8 @@ static void finish(SaveResult result, unsigned file_errors, int planet_lost)
     memcpy(g.done[i].out.planet, g.planet, sizeof g.planet);
     g.done[i].out.time_utc = g.time_utc;
     g.done[i].out.backup = g.backup;
+    memcpy(g.done[i].out.why, g.why, sizeof g.why);
+    g.why[0] = 0;
     g.planet[0] = 0;
     g.time_utc = 0;
     memset(&g.backup, 0, sizeof g.backup);
@@ -280,6 +287,7 @@ const char *save_outcome_text(const SaveOutcome *o)
                              "Try again in a moment.");
         case SAVE_FAIL_READ: break;
     }
+    if (o->why[0]) return o->why;
     return o->planet_lost ? host_text("save.planet_lost", "Loading failed and "
                                       "the planet was lost.")
                           : pla_load_error_text(PLA_ERR_IO);
@@ -358,13 +366,18 @@ static void do_load(CPU *cpu)
     size_t size = 0;
     errno = 0;
     g.data = pla_file_read(g.path, &size);
+    if (g.data && save_read_fault()) { free(g.data); g.data = NULL; }
     if (!g.data) {
+        int err = errno;
+        if (err != ENOENT) save_read_problem(g.path, err, g.why, sizeof g.why);
+        errno = err;
         finish(errno == ENOENT ? SAVE_FAIL_NOT_FOUND :
                errno == EBUSY ? SAVE_FAIL_BUSY : SAVE_FAIL_READ, 0, 0);
         return;
     }
     PlaMeta meta;
-    unsigned errors = pla_load_check(g.data, size, &meta);
+    unsigned errors = pla_load_check(g.data, size > PLA_FILE_SIZE ? PLA_FILE_SIZE : size,
+                                     &meta);   /* old downloads can be padded */
     guest_cp437_to_utf8(meta.name, g.planet, sizeof g.planet);
     if (errors) {
         finish(SAVE_FAIL_BAD_FILE, errors, 0);
@@ -388,8 +401,10 @@ static void do_load(CPU *cpu)
     g.file[0] = 0;
     *flag = 0;
     g.planet_no++;
-    if (ok) g.player = g.any = progress_now(cpu);
-    else wr16(cpu, at(DGROUP, D_PLANET), 0);    /* do not run half a planet */
+    if (ok) {
+        g.player = g.any = progress_now(cpu);
+        save_service_report_copies(g.path);
+    } else wr16(cpu, at(DGROUP, D_PLANET), 0);    /* do not run half a planet */
     finish(ok ? SAVE_OK : SAVE_FAIL_READ, 0, !ok);
 }
 
@@ -525,15 +540,44 @@ static int is_saved_message(CPU *cpu)
 
 /* The game remembers the name the file dialog gave it, which stands for a host
  * path.  Names typed in the game's own picker are not resolved. */
-static void remember_file(CPU *cpu)
+static void remember_file(CPU *cpu, int loaded)
 {
     const char *name = (const char *)cpu->mem + at(NAME_SEG, NAME_OFF);
     if (!file_dialog_lookup_mapping(name, NULL, g.file, sizeof g.file))
         g.file[0] = 0;
+    if (loaded && g.file[0] && !strcmp(g.file, g.opening)) g.file_stat = g.opening_stat;
+    else if (g.file[0]) (void)host_stat(g.file, &g.file_stat);
+    g.opening[0] = 0;
     if (trace_enabled()) trace_log("[SERVICE] file '%s'\n", g.file);
 }
 
 const char *save_service_current_file(void) { return g.file; }
+
+SaveFileChange save_service_file_change(void)
+{
+    HostStat now;
+    if (!g.file[0]) return SAVE_FILE_SAME;
+    if (!host_stat(g.file, &now)) return SAVE_FILE_GONE;
+    return now.kind == g.file_stat.kind && now.size == g.file_stat.size &&
+           now.mtime == g.file_stat.mtime ? SAVE_FILE_SAME : SAVE_FILE_CHANGED;
+}
+
+void save_service_opening(const char *path)
+{
+    snprintf(g.opening, sizeof g.opening, "%s", path);
+    (void)host_stat(path, &g.opening_stat);
+}
+
+void save_service_report_copies(const char *path)
+{
+    char text[2300];
+    SaveCopyKind kind = save_copy_notice(path, text, sizeof text);
+    if (!kind) return;
+    fprintf(stderr, "[SAVE] %s\n", text);
+    host_error_report(kind == SAVE_COPY_CONFLICT ? HOST_ERR_SYNC_COPY
+                                                 : HOST_ERR_SYNC_MAYBE,
+                      path, "%s", text);
+}
 
 /* Follow the player's own saves, loads and new planets. */
 static void watch(CPU *cpu, const char *fn)
@@ -542,7 +586,7 @@ static void watch(CPU *cpu, const char *fn)
         if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu)) {
             g.player = g.any = progress_now(cpu);
             fired(1, fn);
-            remember_file(cpu);
+            remember_file(cpu, 0);
         }
     } else if (!strcmp(fn, "fn_094B3")) {
         /* The reader clears the old planet, and after a good load the event
@@ -554,7 +598,7 @@ static void watch(CPU *cpu, const char *fn)
         if (stack_word(cpu, 1) == CS_EVENT_LOOP) {
             g.player = g.any = progress_now(cpu);
             fired(1, fn);
-            remember_file(cpu);
+            remember_file(cpu, 1);
         }
     } else if (!strcmp(fn, "fn_03D4C")) {
         /* Every other caller is a planet entering a new age. */

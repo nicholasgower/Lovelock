@@ -2021,9 +2021,9 @@ static int ui_asks_restart(void *user)
     return ui_asks_before_leaving() && save_service_unsaved(g_ui_cpu);
 }
 
-static int ui_ask_save_name(char *out, size_t n)
+static int ui_ask_save_name(const char *title, char *out, size_t n)
 {
-    return (int)file_dialog_ask_save(g_ui_cpu, out, n);
+    return (int)file_dialog_ask_save(g_ui_cpu, title, out, n);
 }
 
 static void ui_show_window(void);

@@ -272,8 +272,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
      * decide where host.ini is; a folder named in that file cannot. */
     [HOST_UI_SET_SAVE_DIR] = {
         .key = "save_dir", .label = "Save folder",
-        .help = "Folder for new saves, screenshots and logs.  Existing files are "
-                "not moved.",
+        .help = "For new saves, backups, screenshots and logs, all synced if the "
+                "folder is.  Existing files are not moved.",
         .tab = HOST_TAB_SAVES, .type = HOST_TYPE_PATH, .restart_required = 1,
         .def = "", .empty_text = "(current folder)",
         .flags = HOST_SET_SAFE_KEEP,
@@ -287,7 +287,7 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "                          Prefs save_dir does the same, except that it\n"
         "                          never changes which prefs file is used\n",
         .prefs_line =
-        "# save_dir = C:\\path\\to\\saves  # folder for saves, screenshots and logs\n",
+        "# save_dir = C:\\path\\to\\saves  # folder for saves, backups, screenshots and logs\n",
         .validate = host_validate_save_dir,
     },
     [HOST_UI_SET_SOUND] = {

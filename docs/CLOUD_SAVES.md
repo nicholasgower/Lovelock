@@ -27,7 +27,7 @@ Quick saves, settings, logs and screenshots also stay in the data folder.  If yo
 the whole data folder into a synced folder, all of these are synced too.
 
 **The Save folder setting still moves more than planets.**  For now, choosing a Save
-folder in the settings (F9) or during setup also moves backups, quick saves,
+folder in the settings (Ctrl+F9) or during setup also moves backups, quick saves,
 screenshots and logs there.  If that folder is synced, they are synced too.  To sync
 planets only, leave the setting alone and pick the synced folder in **File > Save As**.
 A later version will move only planets.  Files that are already in the Save folder
@@ -58,6 +58,9 @@ this computer's name and for names like `DESKTOP-1A2B3C4`, `LAPTOP-1A2B3C4D` or
 recognized.  They are still safe: they are files of their own.  If only the name
 suggests a copy, the message says so: it may be a planet of its own, so load it before
 you decide anything.
+
+If you close the game and choose Save, but the file has changed since you loaded or
+saved it, Lovelock asks where to save instead of replacing it.
 
 If a save replaced the wrong version, the old one is in `work/backups`.
 

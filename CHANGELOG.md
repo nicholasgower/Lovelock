@@ -44,7 +44,8 @@
   can be changed on the Keyboard shortcuts page.
 - **Asks before closing (`docs/QOL.md`, #31):** closing the window or restarting
   with unsaved progress now asks: Save, Don't save or Cancel.  Save uses the
-  planet's own file, or opens the Save dialog if it has none.  If saving fails or
+  planet's own file.  It opens the Save dialog if there is none, or if another
+  program or computer has changed it.  If saving fails or
   you cancel it, the game stays open.
 - **In-game reference (`docs/OVERLAY.md`, #23):** Ctrl+F2 opens a searchable page
   about Lovelock's shortcuts and settings, saving, display, sound and the main

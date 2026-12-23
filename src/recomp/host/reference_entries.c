@@ -145,8 +145,9 @@ static const HostReferenceEntry g_entries[] = {
       "runtime16.c, check_planet_load" },
     { "save_folder", HOST_REF_SAVES, "Save folder",
       "Save folder in the settings ({settings}), on the Saves tab, is where "
-      "Lovelock keeps new planets, screenshots and logs.  It works after a "
-      "restart.  Files you already have are not moved, so copy them yourself "
+      "Lovelock keeps new planets, backups, quick saves, screenshots and logs.  "
+      "If a sync program watches that folder, it copies all of them.  A change "
+      "works after a restart.  Files you already have are not moved, so copy them yourself "
       "if you want them there.\n\n"
       "The folder must exist, and it cannot be inside your SimEarth folder.  "
       "If it is missing at the next start, Lovelock says so instead of saving "
