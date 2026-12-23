@@ -39,6 +39,8 @@ its own layout and some have tabs of their own.
 | [Saved planets](SAVE_MANAGER.md), Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md) | open that page above the menu |
 | [Import and export](SAVE_BUNDLES.md) | open that page above the menu |
 | Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md) | open that page above the menu |
+| [Saved planets](SAVE_MANAGER.md), Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md), [Extension packs](EXTENSION_PACKS.md) | open that page above the menu |
+| [Assists](ASSISTS.md) | opens the page of that name; needs a planet.  Names the assists that are on |
 | Restart game... | asks, then restarts Lovelock |
 | Quit... | leaves; asks first if there is unsaved progress ([SAVE_SERVICE.md](SAVE_SERVICE.md#leaving)) |
 
@@ -241,6 +243,7 @@ value came from:
 | Enhancements | `event_toast` | `--event-toast` / `--no-event-toast` | CLI > env `SIMEARTH_EVENT_TOAST` > prefs > default (`off`) | **Hot-swappable** | The next new entry is shown for a moment. |
 | Enhancements | `checklist` | `--checklist` / `--no-checklist` | CLI > env `SIMEARTH_CHECKLIST` > prefs > default (`off`) | **Hot-swappable** | Shows or hides the [guide panel](GUIDE.md). |
 | Enhancements | `screen_cards` | `--screen-cards` / `--no-screen-cards` | CLI > env `SIMEARTH_SCREEN_CARDS` > prefs > default (`off`) | **Hot-swappable** | The next window opened for the first time gets a [card](GUIDE.md#the-window-cards). |
+| Enhancements | `goals` | `--goals` / `--no-goals` | CLI > env `SIMEARTH_GOALS` > prefs > default (`off`) | **Hot-swappable** | Shows or hides the [goals](GUIDE.md#the-goals). |
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
 | Advanced | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > [first-run setup](QOL.md#first-run-setup) | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
 | Advanced | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
@@ -267,7 +270,7 @@ Excluded intentionally:
   overlay's prefs path and is preserved across Restart game, as is `--data-dir`.
 - The hidden prefs key `device_volumes` holds the volume of each output device.  It is
   written when Volume changes, and a reset of the Audio tab or of everything removes it.
-- The hidden prefs key `guide_seen` holds the player's progress in the [guide](GUIDE.md).
+- The hidden prefs key `guide_seen` holds the player's progress in the [guide](GUIDE.md), and `extensions` the [extension packs](EXTENSION_PACKS.md) that are on.
   A reset of the Enhancements tab or of everything removes it.
 - The prefs key `window_state` is data that Lovelock writes on a clean close.  It
   is in the settings table as a hidden row (`HOST_SET_HIDDEN`): not shown and not
@@ -657,22 +660,24 @@ every C test it finds:
 |------|--------|--------|
 | `tools/host_tests/error_page_test.c` | 6045 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
 | `tools/host_ui_test.c` | 396 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 3569 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 2043 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/host_settings_test.c` | 4689 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 2399 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 5629 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 6554 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
+| `tools/host_tests/extension_packs_test.c` | 694 | the sample pack; damaged, hostile and incompatible packs; links and limits; turning on and off; the page |
 | `tools/host_tests/guide_test.c` | 470 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
 | `tools/host_tests/save_catalog_test.c` | 92 | saved planets: listing, damaged files, previews equal to the map viewer; copy, rename, remove, trash; the game folder stays unchanged ([SAVE_MANAGER.md](SAVE_MANAGER.md)) |
 | `tools/host_tests/page_saves_test.c` | 1374 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |
 | `tools/host_tests/open_files_test.c` | 312 | recent planets and their page, open requests, `--open`, handing a file to another process, the desktop association against made-up targets |
+| `tools/host_tests/assist_test.c` | 140 | the [assists](ASSISTS.md) and their page by keyboard and mouse at 5 client sizes |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 813 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
-| `tools/host_tests/page_hub_test.c` | 251 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |
+| `tools/host_tests/page_hub_test.c` | 271 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/device_volumes_test.c` | 265 | the volume of each output device as one prefs line: names with special characters, SDL's numbers, damage, a full line |
 | `tools/host_tests/page_audio_test.c` | 115 | the Output device page by keyboard and mouse at 3 client sizes; missing, returning and many devices; the selection after a refresh; a locked setting |

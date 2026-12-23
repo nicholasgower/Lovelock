@@ -702,6 +702,29 @@ static int guest_takes(HostBinding b)
     return guest_hotkey(scan, b.mods) || guest_menu_key(b);
 }
 
+/* What the game loses if a host action has b. */
+static HostConflict guest_conflict(HostBinding b, char *msg, size_t msgsz)
+{
+    char name[48];
+    host_binding_label(b, name, sizeof name);
+    if (b.kind != HOST_BIND_KEY) return HOST_CONFLICT_NONE;
+    if (guest_takes(b)) {
+        set_err(msg, msgsz, host_text("shortcuts.conflict.hotkey",
+                "%s is one of the game's own hotkeys and would stop working "
+                "there."), name);
+        return HOST_CONFLICT_GUEST_HOTKEY;
+    }
+    if (host_binding_types(b) ||
+        (!key_f_number(b.code) &&
+         !(b.mods & (HOST_UI_MOD_CTRL | HOST_UI_MOD_ALT)))) {
+        set_err(msg, msgsz, host_text("shortcuts.conflict.typing",
+                "The game reads %s for typing or menus and would no longer see "
+                "it."), name);
+        return HOST_CONFLICT_GUEST_KEY;
+    }
+    return HOST_CONFLICT_NONE;
+}
+
 HostConflict host_action_check(int action, HostBinding b, int *other,
                                char *msg, size_t msgsz)
 {
@@ -721,22 +744,7 @@ HostConflict host_action_check(int action, HostBinding b, int *other,
                 "%s is already used for: %s."), name, host_action_label(owner));
         return HOST_CONFLICT_ACTION;
     }
-    if (b.kind != HOST_BIND_KEY) return HOST_CONFLICT_NONE;
-    if (guest_takes(b)) {
-        set_err(msg, msgsz, host_text("shortcuts.conflict.hotkey",
-                "%s is one of the game's own hotkeys and would stop working "
-                "there."), name);
-        return HOST_CONFLICT_GUEST_HOTKEY;
-    }
-    if (host_binding_types(b) ||
-        (!key_f_number(b.code) &&
-         !(b.mods & (HOST_UI_MOD_CTRL | HOST_UI_MOD_ALT)))) {
-        set_err(msg, msgsz, host_text("shortcuts.conflict.typing",
-                "The game reads %s for typing or menus and would no longer see "
-                "it."), name);
-        return HOST_CONFLICT_GUEST_KEY;
-    }
-    return HOST_CONFLICT_NONE;
+    return guest_conflict(b, msg, msgsz);
 }
 
 /* ---- dispatch ----------------------------------------------------------- */
@@ -1139,6 +1147,97 @@ int host_profile_create(const char *name, char *err, size_t errsz)
     *p = *active_profile();
     snprintf(p->name, sizeof p->name, "%s", name);
     g_prof.active = g_prof.n++;
+    return change_commit(err, errsz);
+}
+
+int host_profile_check(const char *name, const HostShortcut *list, int n, int *at,
+                       char *err, size_t errsz)
+{
+    HostBinding all[HOST_ACTIONS_MAX][HOST_ACTION_SLOTS];
+    char rest[KEYS_MAX], what[48];
+    *at = -1;
+    if (!profile_name_ok(name) || same_text(name, HOST_PROFILE_DEFAULT)) {
+        set_err(err, errsz, host_text("shortcuts.error.name",
+                "Use 1 to %d letters, digits, spaces, - or _."),
+                HOST_PROFILE_NAME_MAX);
+        return -1;
+    }
+    if (n < 1 || n > HOST_ACTIONS_MAX) {
+        set_err(err, errsz, "%s", host_text("shortcuts.error.count",
+                "There are no shortcuts, or too many."));
+        return -1;
+    }
+    for (int i = 0; i < n; i++) {
+        *at = i;
+        if (host_action_find(list[i].id) < 0) {
+            set_err(err, errsz, host_text("shortcuts.error.unknown_action",
+                    "This Lovelock has no function '%s'."), list[i].id);
+            return -1;
+        }
+        for (int k = 0; k < i; k++)
+            if (!strcmp(list[k].id, list[i].id)) {
+                set_err(err, errsz, host_text("shortcuts.error.twice",
+                        "'%s' is there twice."), list[i].id);
+                return -1;
+            }
+        what[0] = '\0';
+        if (strlen(list[i].keys) >= KEYS_MAX ||
+            bindings_parse(list[i].keys, all[i], NULL, rest, what, sizeof what) || rest[0]) {
+            set_err(err, errsz, host_text("shortcuts.error.keys",
+                    "Cannot use '%s' as a shortcut."), what[0] ? what : list[i].id);
+            return -1;
+        }
+        for (int s = 0; s < HOST_ACTION_SLOTS; s++) {
+            const char *why = binding_refusal(all[i][s]);
+            if (all[i][s].kind == HOST_BIND_NONE) continue;
+            if (why) {
+                set_err(err, errsz, "%s", why);
+                return -1;
+            }
+            if (guest_conflict(all[i][s], err, errsz) != HOST_CONFLICT_NONE) return -1;
+            for (int k = 0; k < i * HOST_ACTION_SLOTS + s; k++)
+                if (host_binding_equal(all[k / HOST_ACTION_SLOTS][k % HOST_ACTION_SLOTS],
+                                       all[i][s])) {
+                    host_binding_text(all[i][s], what, sizeof what);
+                    set_err(err, errsz, host_text("shortcuts.error.twice",
+                            "'%s' is there twice."), what);
+                    return -1;
+                }
+        }
+    }
+    *at = -1;
+    return 0;
+}
+
+int host_profile_add(const char *name, const HostShortcut *list, int n,
+                     char *err, size_t errsz)
+{
+    int at, i;
+    if (host_profile_check(name, list, n, &at, err, errsz) != 0) return -1;
+    if ((i = profile_find(&g_prof, name)) >= 0)
+        return host_profile_select(i, err, errsz) == 0 ? 1 : -1;
+    if (g_prof.n == HOST_PROFILES_MAX) {
+        set_err(err, errsz, host_text("shortcuts.error.profiles",
+                "There can be at most %d profiles."), HOST_PROFILES_MAX);
+        return -1;
+    }
+    change_begin();
+    Profile *p = &g_prof.p[g_prof.n];
+    memset(p, 0, sizeof *p);
+    snprintf(p->name, sizeof p->name, "%s", name);
+    g_prof.active = g_prof.n++;
+    apply_profile();                    /* start from the defaults */
+    for (i = 0; i < n; i++) {
+        HostBinding want[HOST_ACTION_SLOTS], def[HOST_ACTION_SLOTS];
+        int action = host_action_find(list[i].id), says;
+        bindings_parse(list[i].keys, want, &says, NULL, NULL, 0);
+        /* A list that only names keys leaves the gamepad alone, and the reverse. */
+        default_bindings(action, def);
+        for (int s = 0; s < HOST_ACTION_SLOTS; s++)
+            if (!(says & (s == HOST_ACTION_PAD_SLOT ? SAYS_PAD : SAYS_KEYS)))
+                want[s] = def[s];
+        (void)store_bindings(action, want);  /* it fits */
+    }
     return change_commit(err, errsz);
 }
 

@@ -510,6 +510,9 @@ def stage_common(stage: Path, version: str, platform: str, tools: dict[str, Path
         shutil.copytree(sdl_bundle(), payload / "sdl", dirs_exist_ok=True)
     copy_pruned_zig(tools, platform, payload / "zig")
     write_licenses(payload, tools)
+    if platform == "linux":
+        for f in (payload / "sdl").glob("*-LICENSES.txt"):
+            f.replace(payload / "licenses" / f.name)
     (payload / "BUILD_ID").write_text(payload_build_id(version, platform) + "\n", encoding="utf-8")
 
 

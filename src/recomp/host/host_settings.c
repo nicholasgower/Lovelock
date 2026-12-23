@@ -889,6 +889,20 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# screen_cards = off     # explain each game window once (docs/GUIDE.md)\n",
         .apply = host_apply_screen_cards,
     },
+    [HOST_UI_SET_GOALS] = {
+        .key = "goals", .label = "Guided goals",
+        .help = "Follow three goals on a Random World in a small panel.  The "
+                "game does not change.  Also under Guide in the Lovelock menu.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_GOALS", .cli_on = "--goals", .cli_off = "--no-goals",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --goals / --no-goals    follow three goals on a Random World (default off;\n"
+        "                          env SIMEARTH_GOALS)\n",
+        .prefs_line =
+        "# goals = off            # goals for a Random World (docs/GUIDE.md)\n",
+        .apply = host_apply_goals,
+    },
     /* Written as the player gets on with the guide (guide_seen.h). */
     [HOST_UI_SET_GUIDE_SEEN] = {
         .key = "guide_seen", .label = "Guide progress",
@@ -897,6 +911,15 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .empty_text = "none", .flags = HOST_SET_HIDDEN,
         .section = HOST_HELP_ENHANCE, .usage = "", .prefs_line = "",
         .apply = host_apply_guide_seen,
+    },
+    /* Written by the Extension packs page (extension_packs.h). */
+    [HOST_UI_SET_EXTENSIONS] = {
+        .key = "extensions", .label = "Extension packs",
+        .help = "The extension packs that are turned on.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_LIST, .def = "",
+        .empty_text = "none", .flags = HOST_SET_HIDDEN,
+        .section = HOST_HELP_ENHANCE, .usage = "", .prefs_line = "",
+        .apply = host_apply_extensions,
     },
     [HOST_UI_SET_SCREENSHOT_FORMAT] = {
         .key = "screenshot_format", .label = "Screenshots",

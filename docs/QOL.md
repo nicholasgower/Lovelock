@@ -155,6 +155,8 @@ overlay use (default) nothing is drawn or logged.
 --screen-cards / --no-screen-cards
                         explain each game window the first time (default off;
                         env SIMEARTH_SCREEN_CARDS; see docs/GUIDE.md)
+--goals / --no-goals    follow three goals on a Random World (default off; env
+                        SIMEARTH_GOALS; see docs/GUIDE.md)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
@@ -196,7 +198,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_MAP_UNDO`,
    `SIMEARTH_EVENT_LOG`,
    `SIMEARTH_EVENT_TOAST`, `SIMEARTH_CHECKLIST`, `SIMEARTH_OPEN_FILES`,
-   `SIMEARTH_RECENT_FILES`, `SIMEARTH_START_WITH`, `SIMEARTH_SCREEN_CARDS`)
+   `SIMEARTH_RECENT_FILES`, `SIMEARTH_START_WITH`, `SIMEARTH_SCREEN_CARDS`,
+   `SIMEARTH_GOALS`)
 3. host prefs file
 4. built-in default
 
@@ -282,6 +285,7 @@ event_log = on         # list the game's notices (docs/EVENT_LOG.md)
 event_toast = off      # show new events for a moment
 checklist = off        # list of first things to try (docs/GUIDE.md)
 screen_cards = off     # explain each game window once (docs/GUIDE.md)
+goals = off            # goals for a Random World (docs/GUIDE.md)
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
@@ -806,7 +810,7 @@ settings each game pixel gets more screen pixels, always a whole number:
 | 300% | 3 | 6 (3840x2100) | 9 |
 
 - `auto` takes a smaller number if the window would not fit, such as 2 on 1920x1200
-  at 150%; `fit` depends only on the free space.  Above 100% title bar and borders
+  at 150% on Windows.  At 100% on Linux and macOS it does not look; `fit` depends only on the free space.  Above 100% title bar and borders
   count too, and on Windows a first window opens completely inside the work area.
 - **Moving to a monitor with another scaling**, or changing the scaling while
   playing, resizes the window by the same steps.  The game's workspace stays the
@@ -818,9 +822,14 @@ settings each game pixel gets more screen pixels, always a whole number:
   later; older versions use one scaling for all monitors).  On macOS the picture is
   now drawn in Retina pixels instead of being enlarged by the system.  X11 has no
   scaling per monitor, so nothing changes there.
-- **Wayland:** the packaged Linux programs use X11 through XWayland.  A build with
-  your system's SDL2 and `SDL_VIDEODRIVER=wayland` draws in real pixels, but nobody
-  has tried that on a real desktop.
+- **Wayland:** the packaged Linux programs use X11 through XWayland if they can, where
+  the desktop may enlarge the picture and blur it.  Start them with
+  `SDL_VIDEODRIVER=wayland` for a native window, which has the screen's own pixels and
+  follows each monitor's scaling.  Without XWayland they open one by themselves.
+  It works in Sway and Weston tests without a screen, at 100, 125, 150 and 200%
+  ([TESTING.md](TESTING.md#native-wayland-without-a-desktop)); nobody has tried it on a
+  real desktop.  At 150% some compositors blur the rows slightly, because the window's
+  height cannot be a whole number of both pixels and desktop units.
 - Code: every conversion is in `src/recomp/host/host_dpi.c`, every
   window size in `window_size.c` next to it.  `SIMEARTH_UI_DPI=144`
   acts as if every monitor were at 150%, and
@@ -849,8 +858,13 @@ monitors with different scaling, such as 100% and 150%, on Win32 GDI and SDL2.
 6. On each monitor open F9 and the map viewer, use the wheel, and try the CRT and
    Sharp filters: sharp text, and the pointer matches.
 7. On macOS, move the window between a Retina and a normal monitor.
-8. On a Wayland desktop with a local build: resize, F11, clicks, typing, focus
-   changes and the file windows, at 100% and at a fractional scaling.
+8. On a Wayland desktop (GNOME and KDE differ), start the packaged game with
+   `SDL_VIDEODRIVER=wayland`, at 100% and at a fractional scaling.  Look for: a title
+   bar with its buttons; a sharp picture; smooth motion; resizing at the edges and by
+   snapping to half the screen; F11 there and back; the wheel or touchpad; typing with
+   your keyboard layout, also after Alt+Tab; copying a screenshot with Ctrl+F12; a file
+   window that opens in front of the game; dragging to a monitor with another scaling;
+   the right icon in the task bar; no change after the PC slept.
 
 ## Remembered window
 

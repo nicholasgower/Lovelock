@@ -2,12 +2,13 @@
  * map_undo_test.c - undo and redo of land edits against a stand-in for the
  * game's edit function, simulation step and main loop.
  *
- * host-test-sources: src/recomp/host/map_undo.c
+ * host-test-sources: src/recomp/host/map_undo.c src/recomp/host/assist.c
  * host-test-sources: src/recomp/host/guest_command.c
  * host-test-sources: src/recomp/host/host_text.c
  */
 #include "host_test.h"
 #include "recomp/runtime16.h"
+#include "recomp/host/assist.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/map_undo.h"
 
@@ -312,6 +313,22 @@ static void test_energy(void)
     CHECK(get16(ENERGY) == 150);
 }
 
+/* With the Free energy assist (assist.h) a redo costs nothing. */
+static void test_free_energy(void)
+{
+    setup(1);
+    stroke(PAINT, 11, 2);                       /* paid for */
+    CHECK(get16(ENERGY) == 150);
+    CHECK(says(press(0), "Undone") && get16(ENERGY) == 100);
+    assist_set(ASSIST_ENERGY, 1);
+    put16(ENERGY, 0);                           /* as the assist leaves it */
+    CHECK(says(press(1), "Redone") && get16(ENERGY) == 0);
+    CHECK(says(press(0), "Undone") && get16(ENERGY) == 0);
+    put16(BUDGET, 20);                          /* less than the stroke's cost */
+    CHECK(says(press(1), "Redone") && get16(ENERGY) == 0);
+    assist_all_off();
+}
+
 static void test_cleared(void)
 {
     setup(1);
@@ -372,6 +389,7 @@ int main(void)
     test_changed();
     test_time_passed();
     test_energy();
+    test_free_energy();
     test_cleared();
     test_bounded();
     map_undo_reset();
