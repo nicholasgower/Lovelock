@@ -937,8 +937,9 @@ handles dirty-planet prompts.
   [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes).  Load
   aliases map `INT 21h 3Dh` read opens to the chosen file.  All unrelated
   guest paths keep the existing cwd-only write/delete policy and game-dir
-  protection; a host-chosen path inside the original game directory is
-  refused (`[DIALOG] refusing to use original game directory`) and falls back
+  protection; a host-chosen path inside the original game directory, also
+  through a link, is refused
+  (`[DIALOG] refusing to use original game directory`) and falls back
   to the guest picker.
 - **Cancel/errors:** Cancel returns cleanly with no file touched; a chosen
   missing load file or unwritable save destination follows the guest error
@@ -1029,12 +1030,13 @@ is covered by the manual checklist in [CRASH.md](CRASH.md).
 
 ## Tests and limitations
 
-`tools/file_dialog_test.py` covers 13 headless cases using the fake provider:
+`tools/file_dialog_test.py` covers 14 headless cases using the fake provider:
 Save Planet to a chosen path outside cwd, Save As to a chosen path, Load
 Planet from a chosen path, Save/Load Cancel, overwrite with backup,
 `SIMEARTH_SAVE_BACKUPS=0`, `SIMEARTH_BACKUP_DIR` override, invalid save
 destination, missing load file, guest-picker fallback (`guest` token),
-game-directory refusal and game-directory isolation.  Native dialog
+game-directory refusal, also through a link, and game-directory isolation.
+Native dialog
 appearance/behavior on real desktops remains manual-only (checklist above);
 the headless test does not open any visible dialog.
 
@@ -1064,7 +1066,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 57,096 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 57,506 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
 56 boot cases (97 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot

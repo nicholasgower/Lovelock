@@ -45,7 +45,7 @@ ScreenshotProvider screenshot_desktop_provider(void *user);
 /* Refuses both operations with reason; never touches the desktop. */
 ScreenshotProvider screenshot_null_provider(const char *reason);
 
-/* Show a folder in the desktop's file manager.  Returns 0, or -1 with a message
+/* Show a folder (UTF-8) in the desktop's file manager.  Returns 0, or -1 with a message
  * in err.  window is the owner HWND on Windows, or NULL. */
 int desktop_open_folder(void *window, const char *dir, char *err, size_t err_sz);
 

@@ -6,7 +6,7 @@ fake provider via SIMEARTH_FILE_DIALOG_SCRIPT so no visible window/dialog is
 opened.  They cover:
   * Save Planet to a host-chosen path outside cwd (complete 40,987-byte save,
     Saved correctly modal Continue, no cwd .pla);
-  * Save As to a host-chosen path;
+  * Save As to a host-chosen path whose name no single code page holds;
   * Load Planet from a host-chosen path (copy protection + loaded planet);
   * Cancel for Save As and Load (no file touched, clean return);
   * Overwrite of an existing chosen file (host dialog owns confirmation;
@@ -14,7 +14,8 @@ opened.  They cover:
   * SIMEARTH_SAVE_BACKUPS=0 and SIMEARTH_BACKUP_DIR with mapped paths;
   * invalid save destination directory and missing load file (guest error
     modal, clean return, no crash);
-  * guest-picker fallback token ('guest') and game-directory refusal;
+  * guest-picker fallback token ('guest') and game-directory refusal, directly
+    and through a folder link;
   * original and isolated game directories remain byte-identical.
 """
 from __future__ import annotations
@@ -373,6 +374,7 @@ def check_refuse_game_dir(r: dict, game: Path):
 
 
 def main() -> int:
+    sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser()
     ap.add_argument("--exe", default=str(ROOT / "build" / "Lovelock.exe"))
     ap.add_argument("--game-dir", default=os.environ.get(
@@ -425,7 +427,7 @@ def main() -> int:
     chosen_root.mkdir()
     paths = {
         "save_planet": chosen_root / "save_planet.pla",
-        "save_as": chosen_root / "save_as.pla",
+        "save_as": chosen_root / "Z\u00fcrich \u5730\u7403" / "save_as \u0393\u03b7.pla",
         "overwrite": chosen_root / "overwrite" / "chosen.pla",
         "disabled": chosen_root / "disabled" / "chosen.pla",
         "override": chosen_root / "override" / "chosen.pla",
@@ -564,6 +566,22 @@ def main() -> int:
         {"SIMEARTH_FILE_DIALOG_SCRIPT": f"save:{refuse_path}"}, args.verbose)
     fails, info = check_refuse_game_dir(r, game)
     report("refuse_game_dir", fails, info)
+
+    link = work / "innocent"
+    if os.name == "nt":     # a junction needs no privilege
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(game)],
+                       check=True, stdout=subprocess.DEVNULL)
+    else:
+        link.symlink_to(game, target_is_directory=True)
+    r = run_case(
+        "refuse_game_dir_link", game, work, exe, save_keys(),
+        new_planet_mouse() + drag_events(12800, 10, 8, *FILE_SAVE),
+        16, None,
+        {"SIMEARTH_FILE_DIALOG_SCRIPT": f"save:{link / 'leaked.pla'}"},
+        args.verbose)
+    fails, info = check_refuse_game_dir(r, game)
+    report("refuse_game_dir_link", fails, info)
+    os.rmdir(link) if os.name == "nt" else link.unlink()
 
     # Game directories must be untouched.
     game_after = dir_snapshot(game)

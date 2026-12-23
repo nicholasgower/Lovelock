@@ -66,7 +66,7 @@ int file_dialog_enabled(void);
 
 /* Let the player choose a folder.  SIMEARTH_FILE_DIALOG_SCRIPT answers with
  * "folder:PATH"; without it this opens a native dialog, so do not call it in
- * headless runs.  On anything but CHOSEN or CANCELLED, file_dialog_last_error()
+ * headless runs.  The path is UTF-8.  On anything but CHOSEN or CANCELLED, file_dialog_last_error()
  * has the reason. */
 FileDialogResult file_dialog_choose_folder(const char *title, const char *initial,
                                            void *owner, char *out, size_t outsz);

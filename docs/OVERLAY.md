@@ -246,7 +246,7 @@ the page shows the neutral values in use:
 - Every write of the file, including the first default one, goes to
   `<prefs>.<pid>-<n>.lvtmp` in the same folder and then replaces the original, so
   a full disk or a crash cannot lose it.  The temporary file is removed on
-  failure, or at the next start after a crash.  The file is written in place, without
+  failure, or after a crash by a start at least a day later.  The file is written in place, without
   that protection, if it has hard links or is a link to a missing file, if the
   folder takes no new files, and on Wii U.  Symbolic links are followed and stay
   links.  A read-only file is never replaced.  `SIMEARTH_PREFS_FAULT=temp|write|publish`
@@ -519,7 +519,7 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_tests/error_page_test.c` | 3282 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
+| `tools/host_tests/error_page_test.c` | 3290 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
 | `tools/host_ui_test.c` | 369 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
 | `tools/host_tests/host_settings_test.c` | 2732 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
 | `tools/host_tests/settings_tabs_test.c` | 1480 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
@@ -528,7 +528,7 @@ every C test it finds:
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
 | `tools/host_tests/settings_render_test.c` | 4764 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
-| `tools/host_tests/dashboard_test.c` | 1462 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
+| `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 805 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |

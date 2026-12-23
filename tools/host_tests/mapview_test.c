@@ -7,7 +7,8 @@
  * host-test-sources: src/recomp/host/map_classes.c src/recomp/host/map_palette.c
  * host-test-sources: src/recomp/host/page_mapview.c src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_text.c
- * host-test-sources: src/recomp/host/export_file.c src/recomp/host/png_write.c
+ * host-test-sources: src/recomp/host/export_file.c
+ * host-test-sources: src/recomp/host/host_path.c src/recomp/host/png_write.c
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L

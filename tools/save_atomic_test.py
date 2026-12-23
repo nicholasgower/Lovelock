@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +37,10 @@ import test_clock  # noqa: E402
 
 SAVE_SIZE = save_format.EXPECTED_SIZE
 SAVE_ERROR_CONTINUE = (308, 188)
+# PlaMeta fields after the name, in the order pla_file_check.c prints them.
+META_CHUNKS = (94, 93, 92, 90, 91, 23, 12, 24, 27, 39, 51, 52, 53, 54, 55, 56,
+               95, 96, 98)
+NO_META = ["", *[0] * len(META_CHUNKS)]
 ERR_SIZE, ERR_SIGNATURE, ERR_NAME, ERR_IO = 1, 2, 4, 8
 OLD = b"SAVE-ATOMIC-TEST-PREVIOUS-SAVE\n" * 5
 
@@ -43,7 +48,9 @@ OLD = b"SAVE-ATOMIC-TEST-PREVIOUS-SAVE\n" * 5
 def build_checker(out_dir: Path) -> Path:
     exe = out_dir / ("pla_file_check.exe" if os.name == "nt" else "pla_file_check")
     srcs = [ROOT / "tools" / "pla_file_check.c",
-            ROOT / "src" / "recomp" / "host" / "pla_file.c"]
+            ROOT / "src" / "recomp" / "host" / "pla_file.c",
+            ROOT / "src" / "recomp" / "host" / "host_path.c",
+            ROOT / "src" / "recomp" / "host" / "host_text.c"]
     gcc = toolchain.find_gcc()
     if gcc:
         env = os.environ.copy()
@@ -75,7 +82,7 @@ def python_view(data: bytes) -> tuple[int, list]:
         else:
             errors |= ERR_SIZE
     if errors & (ERR_SIZE | ERR_SIGNATURE):
-        return errors, ["", 0, 0, 0, 0, 0, 0]
+        return errors, NO_META
     at = {c["id"]: c for c in save_format._layout(list(save_format.CHUNKS))}
 
     def value(chunk: int) -> int:
@@ -84,7 +91,7 @@ def python_view(data: bytes) -> tuple[int, list]:
             data[c["file_offset"]:c["file_offset"] + c["size"]], "little")
 
     name = data[2:24].split(b"\0")[0].decode("ascii")
-    return errors, [name] + [value(c) for c in (94, 93, 92, 90, 91, 23)]
+    return errors, [name] + [value(c) for c in META_CHUNKS]
 
 
 def selftest(work: Path) -> int:
@@ -116,7 +123,7 @@ def selftest(work: Path) -> int:
         cols = line.split("|")
         got = (int(cols[0]), [cols[1]] + [int(v) for v in cols[2:]])
         want = (python_view(files[name]) if name in files
-                else (ERR_IO, ["", 0, 0, 0, 0, 0, 0]))
+                else (ERR_IO, NO_META))
         ok = got == want
         failures += not ok
         print(f"{'PASS' if ok else 'FAIL'} validator_{name}: C={got}"
@@ -263,7 +270,7 @@ def run_game_cases(args) -> int:
     for job, (fails, _) in zip(jobs, results):
         report(job[0], fails)
 
-    # Next start in the same folder: the marked temp goes, the save stays.
+    # A start two days later: the marked temp goes, the save stays.
     killed_dir = results[-1][1]["run_dir"]
     kept = {p.name: p.read_bytes() for p in killed_dir.iterdir() if p.is_file()
             and p.suffix in (".pla", ".lvtmp")}
@@ -271,6 +278,8 @@ def run_game_cases(args) -> int:
     def restore(run_dir: Path):
         for name, data in kept.items():
             (run_dir / name).write_bytes(data)
+            two_days_ago = time.time() - 2 * 86400  # younger ones are kept
+            os.utime(run_dir / name, (two_days_ago, two_days_ago))
 
     r = flows.run_case("restart_cleans_temp", game, work, exe, "", ["0:600:340:0"],
                        4, restore, None, args.verbose)

@@ -6,6 +6,7 @@
  * host-test-sources: src/recomp/host/preboot.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c src/recomp/host/host_dpi.c
+ * host-test-sources: src/recomp/host/host_path.c
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
@@ -88,6 +89,34 @@ static void test_records(void)
     host_error_report(HOST_ERR_BACKUP, "b", "backup");
     host_error_report(HOST_ERR_SAVE, "s", "save %d", 7);
     CHECK(host_error_count() == 1 && host_error_primary()->code == HOST_ERR_SAVE);
+
+    /* Paths are UTF-8; native text is converted, even if it looks like UTF-8. */
+    host_error_clear();
+    host_error_report(HOST_ERR_SAVE, "\xE5\x9C\xB0/a", "in \xE5\x9C\xB0");
+    CHECK(strstr(host_error_get(0)->path, "\xE5\x9C\xB0") != NULL);
+    CHECK(!strcmp(host_error_get(0)->cause, "in \xE5\x9C\xB0"));
+#ifdef _WIN32
+    {
+        char want[16];
+        host_error_report_native(HOST_ERR_PREFS, "\xCD\xA8/a", "in \xCD\xA8");
+        CHECK(host_path_from_native("\xCD\xA8", want, sizeof want));
+        CHECK(strstr(host_error_get(1)->path, want) != NULL);
+        CHECK(!strcmp(host_error_get(1)->cause + 3, want));
+    }
+#endif
+    /* The longest path does not push the reason out. */
+    {
+        static char big[HOST_PATH_MAX], all[HOST_ERR_DETAILS_MAX];
+        memset(big, 'p', sizeof big - 1);
+        big[0] = '/';
+        host_error_clear();
+        for (int i = 0; i < HOST_ERROR_MAX; i++)
+            host_error_report(HOST_ERR_SAVE, big, "Cannot save '%s': reason %d", big, i);
+        CHECK(host_error_count() == HOST_ERROR_MAX);
+        CHECK(strstr(host_error_get(0)->cause, "': reason 0") != NULL);
+        host_error_format_details(all, sizeof all, "1.2", "The note");
+        CHECK(strstr(all, "': reason 15") != NULL && strstr(all, "The note") != NULL);
+    }
 
     /* The console tag goes, the sentence starts with a capital. */
     host_error_clear();

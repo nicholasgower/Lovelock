@@ -1,0 +1,35 @@
+/*
+ * save_backup.h - copies of a planet save made before it is replaced.
+ *
+ * A backup is "<stem>_<YYYYMMDD-HHMMSS-mmm>-<seq>.pla" in local time.  It is
+ * written under a temporary name and renamed when it is safely on disk, so a
+ * file with a backup's name is always complete.  On the Wii U it is renamed too,
+ * but nothing there guarantees that the bytes have reached the disk by then, and
+ * leftover temporary files are not removed.
+ */
+#ifndef LOVELOCK_SAVE_BACKUP_H
+#define LOVELOCK_SAVE_BACKUP_H
+
+#include "host_path.h"
+
+#include <stdint.h>
+
+/* Where a backup came from.  The file name cannot tell: it is shortened, and
+ * two folders can hold the same name. */
+typedef struct SaveBackupRecord {
+    char     origin[HOST_PATH_MAX];     /* absolute path of the copied save */
+    char     path[HOST_PATH_MAX];       /* the backup, as opened */
+    int64_t  time_utc;                  /* seconds since 1970 */
+    uint64_t size;
+} SaveBackupRecord;
+
+/* SIMEARTH_SAVE_BACKUPS; on unless it says 0, off, no or false. */
+int save_backup_enabled(void);
+
+/* Copy SRC into the backup folder, which must not be in GAME_DIR.  Returns 1
+ * and fills REC (may be NULL), or 0 with a message.  SRC is only read, and a
+ * failure leaves no file behind. */
+int save_backup_make(const char *src, const char *game_dir,
+                     SaveBackupRecord *rec, char *err, size_t err_n);
+
+#endif /* LOVELOCK_SAVE_BACKUP_H */

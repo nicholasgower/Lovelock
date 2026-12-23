@@ -21,6 +21,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import test_clock
@@ -191,7 +192,7 @@ class Suite:
         self.done("read_only")
 
     def failed_write(self) -> None:
-        """A full disk keeps the file; a crash leaves nothing after the next start."""
+        """A full disk keeps the file; a crash leaves nothing after a later start."""
         body = b"scale = 3\nvolume = 9\ncolour = red\n"
         r = self.run("failed_write", ["--safe-mode"], prefs=body,
                      script=RESET_ALL + SAVE + RESTART,
@@ -206,7 +207,10 @@ class Suite:
         (d / "prefs").mkdir(parents=True)
         gone = subprocess.Popen([sys.executable, "-c", ""])
         gone.wait()
-        (d / "prefs" / f"host.ini.{gone.pid}-1.lvtmp").write_bytes(b"scale")
+        left = d / "prefs" / f"host.ini.{gone.pid}-1.lvtmp"
+        left.write_bytes(b"scale")
+        two_days_ago = time.time() - 2 * 86400      # younger ones are kept
+        os.utime(left, (two_days_ago, two_days_ago))
         r = self.start(d, [], "prefs/host.ini")
         self.expect(r.rc == WATCHDOG, f"exit {r.rc}")
         self.expect([p.name for p in (d / "prefs").iterdir()] == ["host.ini"],
@@ -305,7 +309,7 @@ class Suite:
         """The shortcuts file is not read, and a change is not written to it."""
         keys = ["press:F5", "press:F11", "press:F9", "press:TAB", "press:TAB",
                 "press:END", *["press:UP"] * overlay_rows.ups_from_end("SHORTCUTS"),
-                "press:ENTER", "press:DOWN", "press:ENTER", "press:F6", "press:ESC", "press:ESC", "press:F6"]
+                "press:ENTER", "press:DOWN", "press:ENTER", "press:CTRL+F5", "press:ESC", "press:ESC", "press:CTRL+F5"]
         script = ";".join(f"{300 + 60 * i}:{k}" for i, k in enumerate(keys))
         body = b"version = 1\nprofile = default\n\n[default]\nfullscreen = F5\n"
         for name, old in (("custom", body), ("broken", b"nonsense\n"), ("none", None)):

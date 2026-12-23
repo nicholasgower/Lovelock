@@ -11,6 +11,8 @@
 #ifndef LOVELOCK_HOST_ERROR_H
 #define LOVELOCK_HOST_ERROR_H
 
+#include "host_path.h"
+
 #include <stddef.h>
 
 #ifdef __cplusplus
@@ -54,12 +56,13 @@ typedef enum HostErrorAction {
 } HostErrorAction;
 #define HOST_ERR_BIT(action) (1u << (action))
 
-#define HOST_ERR_PATH_MAX 2048
+/* A cause names a path of any length and still has room for the reason. */
+#define HOST_ERR_CAUSE_MAX (HOST_PATH_MAX + 512)
 
 typedef struct HostError {
     HostErrorCode code;
-    char path[HOST_ERR_PATH_MAX];   /* as given to the C library; may be "" */
-    char cause[1024];               /* UTF-8, one sentence or console line */
+    char path[HOST_PATH_MAX];       /* UTF-8, absolute; may be "" */
+    char cause[HOST_ERR_CAUSE_MAX]; /* UTF-8, one sentence or console line */
 } HostError;
 
 #if defined(__GNUC__)
@@ -68,9 +71,8 @@ typedef struct HostError {
 #define HOST_ERR_PRINTF(f, a)
 #endif
 
-/* Record an error.  path may be NULL; a relative one is made absolute.  Text in
- * the system code page is converted.  An exact repeat is dropped, as is anything
- * past the limit. */
+/* Record an error.  Path and text are UTF-8.  path may be NULL; a relative one is
+ * made absolute.  An exact repeat is dropped, as is anything past the limit. */
 void host_error_report(HostErrorCode code, const char *path, const char *fmt, ...)
     HOST_ERR_PRINTF(3, 4);
 /* Print the text to stderr exactly as given, and record it without its
@@ -78,7 +80,17 @@ void host_error_report(HostErrorCode code, const char *path, const char *fmt, ..
 void host_error_print(HostErrorCode code, const char *path, const char *fmt, ...)
     HOST_ERR_PRINTF(3, 4);
 
+/* The same for paths and text in the system code page, as argv, the environment
+ * and the settings file supply them.  The console line is not converted. */
+void host_error_report_native(HostErrorCode code, const char *path,
+                              const char *fmt, ...) HOST_ERR_PRINTF(3, 4);
+void host_error_print_native(HostErrorCode code, const char *path,
+                             const char *fmt, ...) HOST_ERR_PRINTF(3, 4);
+
 #define HOST_ERROR_MAX 16
+/* Enough for host_error_format_details() with every error at full length. */
+#define HOST_ERR_DETAILS_MAX \
+    (HOST_ERROR_MAX * (HOST_PATH_MAX + HOST_ERR_CAUSE_MAX + 64) + 8192)
 int host_error_count(void);
 int host_error_total(void);             /* including dropped ones */
 const HostError *host_error_get(int i);
@@ -108,7 +120,7 @@ HostErrorCode host_error_from_guest_output(int (*contains)(void *user,
 void host_error_format_details(char *out, size_t outsz, const char *version,
                                const char *note);
 
-/* A string in the encoding of file names as valid UTF-8 for display. */
+/* A string in the system code page as valid UTF-8 for display. */
 void host_error_to_utf8(const char *native, char *out, size_t outsz);
 /* The nearest existing folder at or above path ("." if there is none).
  * Returns 0, or -1 if it does not fit. */
