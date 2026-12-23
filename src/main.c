@@ -30,6 +30,7 @@
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
+#include "recomp/host/page_mapview.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/game_files.h"
 #include "recomp/host/host_error.h"
@@ -2385,32 +2386,73 @@ static void ui_title_poll_headless(CPU *cpu)
     ui_title_poll(cpu);
 }
 
-/* ---- planet dashboard ---------------------------------------------------- */
-#define UI_DASHBOARD_POLL_MS 100ul
+/* ---- planet dashboard and map viewer ------------------------------------
+ * Both copy guest state between simulation steps, and only while open. */
+#define UI_SAMPLE_MS 100ul
 
 static Dashboard g_dashboard;
-static unsigned long g_dashboard_next_ms;
+static MapView g_mapview;
+
+/* 1 for the first sample after opening and then every UI_SAMPLE_MS. */
+static int ui_sample_due(int sampled, unsigned long *next_ms)
+{
+    unsigned long now = host_ms();
+    if (sampled && (long)(now - *next_ms) < 0) return 0;
+    *next_ms = now + UI_SAMPLE_MS;
+    return 1;
+}
 
 static void ui_dashboard_main_loop(CPU *cpu)
 {
-    unsigned long now = host_ms();
-    if (g_dashboard.sampled && (long)(now - g_dashboard_next_ms) < 0) return;
-    g_dashboard_next_ms = now + UI_DASHBOARD_POLL_MS;
-    dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
+    static unsigned long next_ms;
+    if (ui_sample_due(g_dashboard.sampled, &next_ms))
+        dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
 }
 
-/* The hook exists only while the page is open. */
+static unsigned long g_mapview_quiet_ms;    /* since the last step boundary */
+
+/* Every UI poll.  A game message runs its own loop, so no boundary comes.  A
+ * long gap between two polls is the computer's, not the game's. */
+static void ui_mapview_watch(void)
+{
+    static unsigned long last_ms;
+    unsigned long now = host_ms(), gap = now - last_ms;
+    last_ms = now;
+    if (!g_mapview.mem) return;
+    g_mapview_quiet_ms += gap < 100 ? gap : 100;
+    if (g_mapview_quiet_ms >= 1000) mapview_set_waiting(&g_mapview, 1);
+}
+
+static void ui_mapview_main_loop(CPU *cpu)
+{
+    static unsigned long next_ms;
+    g_mapview_quiet_ms = 0;
+    mapview_set_waiting(&g_mapview, 0);
+    if (ui_sample_due(g_mapview.sampled, &next_ms))
+        mapview_sample(&g_mapview, cpu->mem, MEM_SIZE);
+}
+
 static void ui_dashboard_active(void *user, int on)
 {
     (void)user;
-    runtime_set_main_loop_hook(on ? ui_dashboard_main_loop : NULL);
+    runtime_set_main_loop_hook(ui_dashboard_main_loop, on);
 }
 
-static void ui_dashboard_init(void)
+static void ui_mapview_active(void *user, int on)
 {
-    DashboardHost host = { NULL, "work", sim_runtime_game_dir(),
+    (void)user;
+    g_mapview_quiet_ms = 0;
+    runtime_set_main_loop_hook(ui_mapview_main_loop, on);
+}
+
+static void ui_views_init(void)
+{
+    DashboardHost dash = { NULL, "work", sim_runtime_game_dir(),
                            ui_dashboard_active, ui_host_ui_log };
-    dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
+    MapViewHost map = { NULL, "work", sim_runtime_game_dir(),
+                        ui_mapview_active, ui_host_ui_log };
+    dashboard_init(&g_dashboard, &dash, host_ui_pages(&g_host_ui));
+    mapview_init(&g_mapview, &map, host_ui_pages(&g_host_ui));
 }
 
 /* ---- error page over the running game ----------------------------------- */
@@ -2478,7 +2520,7 @@ static void script_hold_poll(CPU *cpu)
     ScriptView v;
     unsigned long held;
     script_view_read(&v, cpu->mem, MEM_SIZE);
-    v.sampled = g_dashboard.sampled;
+    v.sampled = g_dashboard.sampled || g_mapview.sampled;
     /* sim_step on the call stack: this poll is in the middle of a step. */
     for (int i = 0; v.state.paused && i < g_recomp_fn_depth && i < RECOMP_FN_STACK_MAX; i++)
         if (g_recomp_fn_stack[i] && !strcmp(g_recomp_fn_stack[i], "fn_0D93F"))
@@ -2605,7 +2647,10 @@ static void ui_focus_changed(int focused)
         ui_release_all_input();
         host_actions_release_all();
         HostPages *pages = host_ui_pages(&g_host_ui);
-        if (pages) host_pages_invalidate(pages);    /* a capture has ended */
+        if (pages) {
+            host_pages_release_buttons(pages);
+            host_pages_invalidate(pages);           /* a capture has ended */
+        }
     }
     if (g_cpu) enhancements_dispatch_focus(g_cpu, focused);
 }
@@ -3804,6 +3849,7 @@ void platform_ui_poll(CPU *cpu)
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
     error_page_poll();
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -4381,16 +4427,22 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_RBUTTONUP: {
             int b = (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) ? 0 : 1;
             int down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN;
-            if (!down && GetCapture() == hwnd) ReleaseCapture();
-            if (win32_overlay_mouse(hwnd, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
-                                    (short)LOWORD(lp), (short)HIWORD(lp), b, 0))
-                return 0;
+            int own = win32_overlay_mouse(hwnd, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
+                                          (short)LOWORD(lp), (short)HIWORD(lp), b, 0);
+            /* Not while the other button still drags something. */
+            if (!down && !(wp & (MK_LBUTTON | MK_RBUTTON)) && GetCapture() == hwnd)
+                ReleaseCapture();
+            if (own) return 0;
             if (msg == WM_LBUTTONDOWN) ui_update_mouse(hwnd, lp, 0, 1);
             else if (msg == WM_LBUTTONUP) ui_update_mouse(hwnd, lp, 0, 0);
             else if (msg == WM_RBUTTONDOWN) ui_update_mouse(hwnd, lp, 1, 1);
             else ui_update_mouse(hwnd, lp, 1, 0);
             return 0;
         }
+        case WM_CAPTURECHANGED:         /* the button-up may go elsewhere */
+            if ((HWND)lp != hwnd)
+                host_pages_release_buttons(host_ui_pages(&g_host_ui));
+            return 0;
         case WM_MOUSEWHEEL: {
             int gx = 0, gy = 0;
             POINT pt;
@@ -4795,6 +4847,7 @@ void platform_ui_poll(CPU *cpu)
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
     error_page_poll();
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -4856,6 +4909,7 @@ void platform_ui_poll(CPU *cpu)
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
     error_page_poll();
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -6184,7 +6238,7 @@ int main(int argc, char **argv)
                                                     text, buf, sizeof buf),
                                 val[id].source);
         }
-        ui_dashboard_init();
+        ui_views_init();
         error_page_init();
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();

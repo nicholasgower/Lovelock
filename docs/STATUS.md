@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 122 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 43 | `tools/playtest.py` |
+| Playtest scenarios | 44 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -173,6 +173,10 @@ link here from other documents.
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 9 cases on both
   builds.  The hotkeys have not been tried in a real window yet.
+- **Map viewer (`docs/MAP_VIEWER.md`):** F9 > Map viewer shows the map layers at
+  window resolution with zoom, legend and PNG export.  Covered by
+  `tools/host_tests/mapview_test.c` and the `map_viewer` playtest.  Not yet
+  looked at on a real desktop.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by

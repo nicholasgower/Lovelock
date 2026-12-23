@@ -193,6 +193,32 @@ static void test_hud(void)
 
 /* Shortcuts carry their modifiers, stop at a modal page, and otherwise go on
  * to the guest. */
+/* A release that the backend never got: each held button goes up once, where
+ * the pointer was, on the page that has it. */
+static void test_lost_release(void)
+{
+    setup();
+    host_pages_open(&g_p, "a");
+    a.log[0] = 0;
+    host_pages_release_buttons(&g_p);
+    CHECK(!a.log[0]);
+    host_pages_mouse(&g_p, HW_MOUSE_DOWN, 10, 10, 0, 0);
+    host_pages_mouse(&g_p, HW_MOUSE_DOWN, 10, 10, 1, 0);
+    host_pages_mouse(&g_p, HW_MOUSE_UP, 10, 10, 1, 0);
+    host_pages_mouse(&g_p, HW_MOUSE_MOVE, 40, 30, 0, 0);
+    a.log[0] = 0;
+    host_pages_release_buttons(&g_p);
+    host_pages_release_buttons(&g_p);
+    CHECK(!strcmp(a.log, "up ") && a.last.button == 0 && a.last.x == 40 && a.last.y == 30);
+    host_pages_close(&g_p, "a");
+    host_pages_open(&g_p, "hud");
+    hud.take = HOST_UI_EVENT_HANDLED;
+    host_pages_mouse(&g_p, HW_MOUSE_DOWN, 5, 5, 0, 0);
+    hud.log[0] = 0;
+    host_pages_release_buttons(&g_p);
+    CHECK(!strcmp(hud.log, "up ") && !g_p.hud_grab[0]);
+}
+
 static void test_modifiers(void)
 {
     const unsigned ctrl = HOST_UI_MOD_CTRL;
@@ -268,6 +294,7 @@ int main(void)
     test_registry();
     test_modal_stack();
     test_hud();
+    test_lost_release();
     test_modifiers();
     test_render();
     return ht_finish("host_pages");
