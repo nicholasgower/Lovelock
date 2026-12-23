@@ -4480,7 +4480,9 @@ def scenario_auto_pause(args, verbose):
     mouse = mouse_script(new_world_flow_mouse(pause_ms=None))
 
     def play(run_name, ui, extra, holds=()):
-        extra = {"SIMEARTH_UI_SCRIPT": snaps_script([(13000, "press:CTRL+F6"), *ui]),
+        # Its own settings file: one run changes a setting, which is saved.
+        extra = {"SIMEARTH_PREFS": str(ROOT / "work" / "playtest" / run_name / "host.ini"),
+                 "SIMEARTH_UI_SCRIPT": snaps_script([(13000, "press:CTRL+F6"), *ui]),
                  **extra}
         return run_scenario(run_name, keys_script(keys), mouse, snaps_script(snaps), 35,
                             args.exe, args.game_dir, extra=extra,
