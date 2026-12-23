@@ -274,6 +274,16 @@ def data(c: Case, what: str) -> None:
         c.run(begin + pick + start + "close", f"folder:{c.dir / 'file' / 'saves'}")
         c.says("[SETUP] finish result=0", "cannot write to the folder")
         c.left()
+    elif what == "share":
+        # The same folder by its network name, if this account may use that.
+        unc = Path(rf"\\localhost\{str(mine)[0]}$" + str(mine)[2:])
+        if os.name != "nt" or not Path(str(unc.anchor)).is_dir():
+            print("NOTE data/share: no administrative share here")
+            return
+        c.run(begin + pick + start, f"folder:{unc}")
+        c.played(mine)
+        c.expect(c.saved().get("data_dir") == str(unc), f"saved {c.saved()}")
+        c.later(mine)
     elif what in ("cli", "env"):
         args = ["--data-dir", str(mine)] if what == "cli" else None
         env = {"RECOMPLAUNCHER_DATA": str(mine)} if what == "env" else {}
@@ -372,7 +382,7 @@ CASES = {
                         "short_data", "short_index", "config", "prefs_inside",
                         "lowercase"]),
     "drop": (drop, ["folder", "exe", "second_try"]),
-    "data": (data, ["chosen", "in_game", "start_in_game", "unwritable", "cli", "env",
+    "data": (data, ["chosen", "in_game", "start_in_game", "unwritable", "share", "cli", "env",
                     "import", "import_cancel", "game_moved", "prefs_in_game", "prefs_lost"]),
     "skipped": (skipped, ["headless", "bad_folder", "cli", "env", "launcher"]),
 }

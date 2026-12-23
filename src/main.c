@@ -37,6 +37,7 @@
 #include "recomp/host/page_mapview.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/game_files.h"
+#include "recomp/host/host_dirs.h"
 #include "recomp/host/host_error.h"
 #include "recomp/host/host_text.h"
 #include "recomp/host/page_error.h"
@@ -460,51 +461,6 @@ static void host_default_prefs_path(char *out, size_t outsz)
     /* No safe per-user location: read no prefs rather than touching cwd/game. */
 }
 
-static int host_mkdir_p(const char *path)
-{
-    if (!path || !*path) return 0;
-    char tmp[1024];
-    size_t n = strlen(path);
-    if (n >= sizeof tmp) return -1;
-    memcpy(tmp, path, n + 1);
-    while (n > 1 && (tmp[n - 1] == '/' || tmp[n - 1] == '\\'))
-        tmp[--n] = '\0';
-    for (size_t i = 1; i < n; i++) {
-        if (tmp[i] != '/' && tmp[i] != '\\') continue;
-#ifdef _WIN32
-        if (i == 2 && tmp[1] == ':') continue;   /* drive root C:\ */
-        if (i == 1 && tmp[0] == '\\' && tmp[1] == '\\') continue; /* UNC */
-#endif
-        char save = tmp[i];
-        tmp[i] = '\0';
-#ifdef _WIN32
-        int rc = _mkdir(tmp);
-        tmp[i] = save;
-        if (rc != 0 && errno != EEXIST) return -1;
-#elif defined(__WIIU__)
-        /* Wii U's newlib can report EIO/ENOENT for mkdir() on an existing
-         * parent mount (/vol, /vol/external01, ...); the caller's write probe
-         * decides whether the target is actually usable. */
-        (void)mkdir(tmp, 0777);
-        tmp[i] = save;
-#else
-        int rc = mkdir(tmp, 0777);
-        tmp[i] = save;
-        if (rc != 0 && errno != EEXIST) return -1;
-#endif
-    }
-#ifdef _WIN32
-    int rc = _mkdir(tmp);
-    return (rc == 0 || errno == EEXIST) ? 0 : -1;
-#elif defined(__WIIU__)
-    (void)mkdir(tmp, 0777);
-    return 0;
-#else
-    int rc = mkdir(tmp, 0777);
-    return (rc == 0 || errno == EEXIST) ? 0 : -1;
-#endif
-}
-
 /* Check that a directory exists (creating it) and accepts a small probe
  * file.  Used by the Wii U default data-root probe. */
 static int host_dir_writable(const char *path)
@@ -521,17 +477,6 @@ static int host_dir_writable(const char *path)
     fclose(f);
     remove(probe);
     return 1;
-}
-
-static int host_is_dir(const char *path)
-{
-#ifdef _WIN32
-    DWORD a = GetFileAttributesA(path);
-    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
-#else
-    struct stat st;
-    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
-#endif
 }
 
 static char g_host_log_path[1200];
