@@ -46,6 +46,7 @@ import time
 from pathlib import Path
 
 import test_clock
+import test_settings  # noqa: F401  (keeps the player's settings out)
 
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GAME = r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"

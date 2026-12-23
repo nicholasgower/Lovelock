@@ -159,6 +159,15 @@ For a new test that boots the game, add `**test_clock.env()` to its environment
 before the settings of the single run.  `test_clock.REAL_TIME` puts one run back
 on the wall clock.
 
+## The player's settings
+
+Without `--prefs` or `SIMEARTH_PREFS` the game uses `host.ini` in the user's settings
+folder.  Tests must never read or write that file: it is the player's, and a key that
+only one branch knows stops every other build.  Every script that starts the game
+imports `tools/test_settings.py`, which points `APPDATA` and `XDG_CONFIG_HOME` at an
+empty folder under `work/test_settings/` and removes it at the end.  `playtest.py`
+gives each run a folder of its own.  Starting `Lovelock.exe` by hand does not do this.
+
 ## Script holds
 
 `SIMEARTH_KEY_SCRIPT`, `SIMEARTH_MOUSE_SCRIPT`, `SIMEARTH_SNAP_SCRIPT`,

@@ -27,6 +27,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import save_backup_test as saves  # noqa: E402  (menu positions and scripts)
 import test_clock
+import test_settings  # noqa: F401  (keeps the player's settings out)
 
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "work" / "error_page_test"
