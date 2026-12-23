@@ -316,77 +316,94 @@ static inline int parity8(uint8_t v)
     return (~v) & 1;
 }
 
+/* SF, ZF and PF of every 8-bit result.  Flags are computed for almost every
+ * guest instruction, so each helper builds the whole word and stores it once. */
+static const uint8_t recomp_szp8[256] = {
+    0x44, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x00, 0x04, 0x04, 0x00,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x04, 0x00, 0x00, 0x04,
+    0x04, 0x00, 0x00, 0x04, 0x00, 0x04, 0x04, 0x00, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x80, 0x84, 0x84, 0x80, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x84, 0x80, 0x80, 0x84,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84, 0x80, 0x84, 0x84, 0x80, 0x80, 0x84, 0x84, 0x80,
+    0x84, 0x80, 0x80, 0x84,
+};
+#define FLAGS_SZP   (FLAG_SF | FLAG_ZF | FLAG_PF)
+#define FLAGS_ARITH (FLAG_CF | FLAG_OF | FLAG_AF | FLAGS_SZP)
+
+static inline unsigned szp16_bits(uint16_t r)
+{
+    return (recomp_szp8[r & 0xFF] & FLAG_PF) | ((r >> 8) & FLAG_SF) |
+           ((unsigned)(r == 0) << 6);
+}
+
 /* Set SF, ZF, PF based on result (8-bit) */
 static inline void set_szp8(CPU *cpu, uint8_t result)
 {
-    cpu->flags &= ~(FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (result == 0)           cpu->flags |= FLAG_ZF;
-    if (result & 0x80)         cpu->flags |= FLAG_SF;
-    if (parity8(result))       cpu->flags |= FLAG_PF;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_SZP) | recomp_szp8[result]);
 }
 
 /* Set SF, ZF, PF based on result (16-bit) */
 static inline void set_szp16(CPU *cpu, uint16_t result)
 {
-    cpu->flags &= ~(FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (result == 0)             cpu->flags |= FLAG_ZF;
-    if (result & 0x8000)         cpu->flags |= FLAG_SF;
-    if (parity8(result & 0xFF))  cpu->flags |= FLAG_PF;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_SZP) | szp16_bits(result));
 }
+
+/* Carry is bit 8/16 of the wide result, auxiliary carry is bit 4 of a^b^r, and
+ * signed overflow is moved from the sign bit up to FLAG_OF (bit 11). */
 
 /* Full flags for ADD (8-bit) */
 static inline uint8_t flags_add8(CPU *cpu, uint8_t a, uint8_t b)
 {
-    uint16_t r = (uint16_t)a + b;
-    uint8_t result = (uint8_t)r;
-    cpu->flags &= ~(FLAG_CF | FLAG_OF | FLAG_AF | FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (r > 0xFF)                              cpu->flags |= FLAG_CF;
-    if (((a ^ b ^ 0x80) & (a ^ result)) & 0x80) cpu->flags |= FLAG_OF;  /* wrong */
-    /* Corrected OF: signed overflow when both operands same sign but result differs */
-    cpu->flags &= ~FLAG_OF;
-    if (((~(a ^ b)) & (a ^ result)) & 0x80)   cpu->flags |= FLAG_OF;
-    if ((a ^ b ^ result) & 0x10)               cpu->flags |= FLAG_AF;
-    set_szp8(cpu, result);
-    return result;
+    unsigned r = (unsigned)a + b;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_ARITH) | recomp_szp8[r & 0xFF] |
+                            ((r >> 8) & FLAG_CF) | ((a ^ b ^ r) & FLAG_AF) |
+                            (((a ^ r) & (b ^ r) & 0x80u) << 4));
+    return (uint8_t)r;
 }
 
 /* Full flags for ADD (16-bit) */
 static inline uint16_t flags_add16(CPU *cpu, uint16_t a, uint16_t b)
 {
     uint32_t r = (uint32_t)a + b;
-    uint16_t result = (uint16_t)r;
-    cpu->flags &= ~(FLAG_CF | FLAG_OF | FLAG_AF | FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (r > 0xFFFF)                                cpu->flags |= FLAG_CF;
-    if (((~(a ^ b)) & (a ^ result)) & 0x8000)     cpu->flags |= FLAG_OF;
-    if ((a ^ b ^ result) & 0x10)                   cpu->flags |= FLAG_AF;
-    set_szp16(cpu, result);
-    return result;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_ARITH) | szp16_bits((uint16_t)r) |
+                            ((r >> 16) & FLAG_CF) | ((a ^ b ^ r) & FLAG_AF) |
+                            (((a ^ r) & (b ^ r) & 0x8000u) >> 4));
+    return (uint16_t)r;
 }
 
 /* Full flags for SUB (8-bit) */
 static inline uint8_t flags_sub8(CPU *cpu, uint8_t a, uint8_t b)
 {
-    uint16_t r = (uint16_t)a - b;
-    uint8_t result = (uint8_t)r;
-    cpu->flags &= ~(FLAG_CF | FLAG_OF | FLAG_AF | FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (a < b)                                     cpu->flags |= FLAG_CF;
-    if (((a ^ b) & (a ^ result)) & 0x80)           cpu->flags |= FLAG_OF;
-    if ((a ^ b ^ result) & 0x10)                   cpu->flags |= FLAG_AF;
-    set_szp8(cpu, result);
-    return result;
+    unsigned r = (unsigned)a - b;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_ARITH) | recomp_szp8[r & 0xFF] |
+                            ((r >> 8) & FLAG_CF) | ((a ^ b ^ r) & FLAG_AF) |
+                            (((a ^ b) & (a ^ r) & 0x80u) << 4));
+    return (uint8_t)r;
 }
 
 /* Full flags for SUB (16-bit) */
 static inline uint16_t flags_sub16(CPU *cpu, uint16_t a, uint16_t b)
 {
     uint32_t r = (uint32_t)a - b;
-    uint16_t result = (uint16_t)r;
-    cpu->flags &= ~(FLAG_CF | FLAG_OF | FLAG_AF | FLAG_SF | FLAG_ZF | FLAG_PF);
-    if (a < b)                                       cpu->flags |= FLAG_CF;
-    if (((a ^ b) & (a ^ result)) & 0x8000)           cpu->flags |= FLAG_OF;
-    if ((a ^ b ^ result) & 0x10)                     cpu->flags |= FLAG_AF;
-    set_szp16(cpu, result);
-    return result;
+    cpu->flags = (uint16_t)((cpu->flags & ~FLAGS_ARITH) | szp16_bits((uint16_t)r) |
+                            ((r >> 16) & FLAG_CF) | ((a ^ b ^ r) & FLAG_AF) |
+                            (((a ^ b) & (a ^ r) & 0x8000u) >> 4));
+    return (uint16_t)r;
 }
 
 /* Flags-only CMP (doesn't store result) */
