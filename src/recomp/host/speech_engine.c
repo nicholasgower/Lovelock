@@ -1,4 +1,7 @@
 /* speech_engine.c - see speech_engine.h. */
+#if defined(__linux__) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700       /* pthread_sigmask() */
+#endif
 #include "speech_engine.h"
 
 #include <stdio.h>
@@ -106,6 +109,7 @@ const SpeechEngine *speech_engine_system(void)
 #elif defined(__linux__)
 
 #include <dlfcn.h>
+#include <signal.h>
 #include <time.h>
 
 /* From libspeechd.h of version 2 of the library (since 0.8). */
@@ -174,6 +178,14 @@ static void *spd_start(char *err, size_t n)
         snprintf(err, n, "speech-dispatcher does not start");
         return NULL;
     }
+    /* The library writes to its socket with write().  If the service has just died,
+     * that raises SIGPIPE, which would end the game.  Only this thread blocks it, up
+     * to its end, and not before spd_open(): a service started there would inherit
+     * it. */
+    sigset_t pipe_only;
+    sigemptyset(&pipe_only);
+    sigaddset(&pipe_only, SIGPIPE);
+    pthread_sigmask(SIG_BLOCK, &pipe_only, NULL);
     c->end = c->cancel = on_done;
     g_notified = spd.notify(c, SPD_ON_END) == 0 && spd.notify(c, SPD_ON_CANCEL) == 0;
     return c;
