@@ -192,9 +192,13 @@ static const HostReferenceEntry g_entries[] = {
       "the backups folder inside its work folder.  To go back, load the copy.  If "
       "no copy can be made, an error page tells you, and the game still saves "
       "your planet.\n\n"
-      "You can turn this off in the settings ({settings}), on the Saves tab.",
-      "undo restore copy safety", NULL,
-      "docs/QOL.md; host_settings.c, save_backups; host_error.c, backup" },
+      "The newest 100 copies of each planet file are kept, and all from the last "
+      "7 days.  Older ones are removed, but never the newest copy that can be "
+      "loaded, and never your own saves.\n\n"
+      "You can change these limits or turn copies off in the settings "
+      "({settings}), on the Saves tab.",
+      "undo restore copy safety clean up remove space disk", NULL,
+      "docs/AUTOSAVE.md; host_settings.c, save_backups; host_error.c, backup" },
     { "autosaves", HOST_REF_SAVES, "Autosaves",
       "Lovelock can save the planet by itself every few minutes, after a number "
       "of years on the planet, and when you quit.  Turn on Autosave in the "

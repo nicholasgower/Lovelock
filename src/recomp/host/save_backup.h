@@ -28,9 +28,14 @@ int save_backup_enabled(void);
 
 /* Copy SRC into the backup folder, which must not be in GAME_DIR.  Returns 1
  * and fills REC (may be NULL), or 0 with a message.  SRC is only read, and a
- * failure leaves no file behind. */
+ * failure leaves no file behind.  A backup is also recorded in the folder's index
+ * (save_index.h). */
 int save_backup_make(const char *src, const char *game_dir,
                      SaveBackupRecord *rec, char *err, size_t err_n);
+
+/* Backups made since the start, and the path of the last one or "". */
+unsigned save_backup_count(void);
+const char *save_backup_last(void);
 
 /* The time now as in a backup's name, "YYYYMMDD-HHMMSS-mmm" in local time, and in
  * seconds since 1970. */

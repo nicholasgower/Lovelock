@@ -68,6 +68,8 @@ overlay use (default) nothing is drawn or logged.
                         SIMEARTH_SPEAKER_CUTOFF (both: docs/AUDIO.md section 8)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
+--backup-keep, --backup-days, --backup-max-mb
+                        when old backups are removed: docs/AUTOSAVE.md
 --autosave / --no-autosave
                         save the planet by itself to work/autosaves (default
                         off).  With --autosave-minutes, --autosave-years,

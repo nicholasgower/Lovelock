@@ -43,7 +43,8 @@ VALUE_OPTIONS = ["--game-dir", "--exe", "--scale", "--volume", "--sound",
                  "--display-filter", "--display-aspect", "--display-scaling",
                  "--screenshot-format", "--keymap", "--enhance",
                  "--map-inspector", "--prefs", "--data-dir", "--autosave-minutes",
-                 "--autosave-years", "--autosave-slots"]
+                 "--autosave-years", "--autosave-slots", "--backup-keep",
+                 "--backup-days", "--backup-max-mb"]
 FLAGS = ["--fullscreen", "--windowed", "--mute", "--no-mute", "--save-backups",
          "--no-save-backups", "--substitute-resources",
          "--no-substitute-resources", "--no-enhance"]

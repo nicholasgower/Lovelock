@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "save_backup.h"
+#include "save_index.h"
 #include "save_paths.h"
 #include "save_sync.h"
 #include "save_txn.h"
@@ -15,6 +16,9 @@
 #ifdef _WIN32
 #include <windows.h>
 #endif
+
+static unsigned g_made;
+static char g_last[HOST_PATH_MAX];
 
 #define TAIL_MAX 24     /* "-9999.pla" */
 
@@ -134,12 +138,20 @@ int save_backup_make(const char *src, const char *game_dir,
         }
         return 0;
     }
+    char origin[HOST_PATH_MAX];
+    if (!host_path_abs(src, origin, sizeof origin))
+        snprintf(origin, sizeof origin, "%s", src);
+    (void)save_index_add(dest, origin);
+    snprintf(g_last, sizeof g_last, "%s", dest);
+    g_made++;
     if (rec) {
-        if (!host_path_abs(src, rec->origin, sizeof rec->origin))
-            snprintf(rec->origin, sizeof rec->origin, "%s", src);
+        snprintf(rec->origin, sizeof rec->origin, "%s", origin);
         snprintf(rec->path, sizeof rec->path, "%s", dest);
         rec->time_utc = utc;
         rec->size = size;
     }
     return 1;
 }
+
+unsigned save_backup_count(void) { return g_made; }
+const char *save_backup_last(void) { return g_last; }

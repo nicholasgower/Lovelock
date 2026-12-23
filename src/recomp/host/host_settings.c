@@ -282,6 +282,53 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "                          SIMEARTH_SAVE_BACKUPS=1 / 0\n",
         .prefs_line = "# save_backups = on      # -> SIMEARTH_SAVE_BACKUPS\n",
     },
+    [HOST_UI_SET_BACKUP_KEEP] = {
+        .key = "backup_keep", .label = "  keep",
+        .help = "How many backups to keep of each planet file.  Older ones are "
+                "removed after a new backup.  0 keeps all.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
+        .def = "100", .min = 0, .max = 1000, .step = 10,
+        .env = "SIMEARTH_BACKUP_KEEP",
+        .cli_value = "--backup-keep", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --backup-keep 0..1000   backups kept of each planet file; 0 = all\n"
+        "                          (default 100; env SIMEARTH_BACKUP_KEEP)\n",
+        .prefs_line = "# backup_keep = 100      # 0..1000 of each planet file, 0 = all\n",
+        .apply = host_apply_backup_keep,
+    },
+    [HOST_UI_SET_BACKUP_DAYS] = {
+        .key = "backup_days", .label = "  keep all for days",
+        .help = "Backups younger than this are never removed, whatever the "
+                "limits say.  0 turns this off.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
+        .def = "7", .min = 0, .max = 365, .step = 1,
+        .env = "SIMEARTH_BACKUP_DAYS",
+        .cli_value = "--backup-days", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --backup-days 0..365    never remove a younger backup (default 7;\n"
+        "                          env SIMEARTH_BACKUP_DAYS)\n",
+        .prefs_line = "# backup_days = 7        # 0..365, younger backups always stay\n",
+        .apply = host_apply_backup_days,
+    },
+    [HOST_UI_SET_BACKUP_MAX_MB] = {
+        .key = "backup_max_mb", .label = "Space for copies (MB)",
+        .help = "Backups and autosaves together may use this much.  Then the "
+                "oldest are removed first, but never the newest good one of a "
+                "planet.  0 = no limit.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
+        .def = "0", .min = 0, .max = 10000, .step = 10,
+        .env = "SIMEARTH_BACKUP_MAX_MB",
+        .cli_value = "--backup-max-mb", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --backup-max-mb 0..10000\n"
+        "                          most space for backups and autosaves; 0 = no\n"
+        "                          limit (default 0; env SIMEARTH_BACKUP_MAX_MB)\n",
+        .prefs_line = "# backup_max_mb = 0      # 0..10000 with autosaves, 0 = no limit\n",
+        .apply = host_apply_backup_max_mb,
+    },
     [HOST_UI_SET_AUTOSAVE] = {
         .key = "autosave", .label = "Autosave",
         .help = AUTOSAVE_HELP(

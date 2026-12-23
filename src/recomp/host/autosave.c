@@ -5,9 +5,10 @@
 #include "host_osd.h"
 #include "host_path.h"
 #include "host_text.h"
-#include "save_archive.h"
 #include "save_backup.h"
+#include "save_index.h"
 #include "save_paths.h"
+#include "save_retention.h"
 #include "save_service.h"
 #include "save_txn.h"
 #include "../runtime16.h"
@@ -25,7 +26,7 @@ static const uint64_t g_years[] = {
 };
 
 static struct {
-    int on, minutes, years, quit, slots;    /* settings */
+    int on, minutes, years, quit;           /* settings */
     SaveTicket ticket;
     char path[HOST_PATH_MAX];               /* of the one in progress */
     int leaving;
@@ -133,8 +134,9 @@ static void finished(const SaveOutcome *o, const GuestState *s, unsigned long no
             return;
     }
     g.failing = 0;
-    int gone = save_archive_rotate(g.path, g.slots);
-    fprintf(stderr, "[SAVE] autosaved '%s'; %d old removed\n", g.path, gone);
+    fprintf(stderr, "[SAVE] autosaved '%s'\n", g.path);
+    (void)save_index_add(g.path, "");
+    save_retention_after(g.path);
     if (host_osd_busy(now)) return;
     const char *text = host_text("autosave.done", "Autosaved");
     host_osd_show_minor(text, HOST_OSD_BRIEF_MS, now);
@@ -236,7 +238,7 @@ static void set(int id, int i)
         case HOST_UI_SET_AUTOSAVE_MINUTES: g.minutes = i; break;
         case HOST_UI_SET_AUTOSAVE_YEARS: g.years = i; break;
         case HOST_UI_SET_AUTOSAVE_QUIT: g.quit = i; break;
-        case HOST_UI_SET_AUTOSAVE_SLOTS: g.slots = i; break;
+        case HOST_UI_SET_AUTOSAVE_SLOTS: save_retention_keep_autosaves(i); break;
         default: break;
     }
 }

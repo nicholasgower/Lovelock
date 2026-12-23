@@ -4741,8 +4741,10 @@ def scenario_autosaves(args, verbose):
     def seed(d):
         (d / "work" / "autosaves").mkdir(parents=True)
         (d / "work" / "autosaves" / old_name).write_bytes(good)
-        then = time.mktime((2020, 1, 1, 0, 0, 0, 0, 0, -1))
+        then = int(time.mktime((2020, 1, 1, 0, 0, 0, 0, 0, -1)))
         os.utime(d / "work" / "autosaves" / old_name, (then, then))
+        (d / "work" / "autosaves" / "saves.index").write_text(
+            f"lovelock-saves 1\n{then} {len(good)} {old_name} \n", newline="\n")
 
     # 2. Paused: one autosave of what was not saved yet, then nothing to do.
     run = quick_run("autosaves_paused", 230, [(14000, "press:PAUSE"), (228000, "quit")],
@@ -4810,6 +4812,41 @@ def scenario_autosaves(args, verbose):
     c.need(not (run.run_dir / "work" / "autosaves").exists() and
            not service_results(run) and not osd_texts(run),
            "off: something was done")
+    return c, run
+
+
+def scenario_backup_retention(args, verbose):
+    """Old backups go after a new one, only those that Lovelock made, and with the
+    default settings none of a day's."""
+    c = Checker("backup_retention", verbose)
+    ui = [(t, "press:Ctrl+1") for t in range(14000, 19000, 900)]
+
+    def own(d):
+        (d / "work" / "backups").mkdir(parents=True)
+        (d / "work" / "backups" / "mine.pla").write_bytes(b"x")
+        (d / "slot_1.pla").write_bytes(b"y")
+
+    for name, extra, want in (
+            ("backup_retention_default", {}, 5),
+            ("backup_retention", {"SIMEARTH_BACKUP_KEEP": "2",
+                                  "SIMEARTH_BACKUP_DAYS": "0"}, 2)):
+        run = quick_run(name, 30, ui, args, extra=extra, prepare=own)
+        common_boot_checks(c, run)
+        c.need(service_results(run) == [("save", 0)] * 6,
+               f"{name}: saves {service_results(run)}")
+        d = run.run_dir / "work" / "backups"
+        left = sorted(p.name for p in d.glob("slot_1_*.pla"))
+        made = re.findall(r"\[SAVE\] backup '[^'\n]*' -> '[^'\n]*?([^'/\\\n]+)'", run.text)
+        c.need(len(made) == 5 and left == sorted(made)[-want:],
+               f"{name}: left {left} of {made}")
+        lines = (d / "saves.index").read_text(encoding="utf-8").splitlines()
+        c.need(lines[0] == "lovelock-saves 1" and
+               sorted(x.split()[2] for x in lines[1:]) == left, f"{name}: index {lines}")
+        c.need(run.text.count("[SAVE] cleaned up: 1 old removed") == 5 - want,
+               f"{name}: wrong reports")
+        c.need((d / "mine.pla").read_bytes() == b"x" and
+               (run.run_dir / "slot_1.pla").read_bytes() == b"y",
+               f"{name}: a file of the player was touched")
     return c, run
 
 
@@ -7010,6 +7047,7 @@ SCENARIOS = {
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
     "autosaves": scenario_autosaves,
+    "backup_retention": scenario_backup_retention,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "tool_palettes": scenario_tool_palettes,
