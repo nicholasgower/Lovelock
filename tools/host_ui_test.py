@@ -1171,7 +1171,7 @@ class BootSuite:
         """Output device and latency.  Headless runs open no device, so choosing
         among real ones is left to audio_mixer_test.py."""
         g = ["--game-dir", str(self.game)]
-        script = ("900:key:F9;950:key:TAB;" + overlay_rows.downs("audio_device", 1000) +
+        script = ("900:press:CTRL+F9;950:key:TAB;" + overlay_rows.downs("audio_device", 1000) +
                   "1150:snap:row;1200:key:ENTER;1250:snap:page;1300:key:ENTER;"
                   "1350:key:ESC;1400:key:DOWN;1450:key:ENTER;1500:snap:latency;"
                   "1550:key:F9")

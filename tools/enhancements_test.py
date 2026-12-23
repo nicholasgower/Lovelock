@@ -190,10 +190,11 @@ class Suite:
                 fails.append("invalid prefs booted the game")
             self.check("prefs_" + name, fails)
 
-        # Invalid SIMEARTH_ENHANCE also fails before boot, without game files.
+        # Invalid SIMEARTH_ENHANCE also fails before boot.  Without a game folder
+        # that would be reported first.
         env3 = clean_env(extra={"SIMEARTH_ENHANCE": "not-a-feature"},
                          trace=False)
-        r = run_cli(self.exe, [] , d, env3)
+        r = run_cli(self.exe, ["--game-dir", str(self.game)], d, env3)
         fails = []
         if r["rc"] == 0:
             fails.append("exit 0, expected nonzero")
