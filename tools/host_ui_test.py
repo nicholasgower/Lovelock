@@ -732,6 +732,11 @@ class BootSuite:
                       "pad:down:A", "pad:up:A"],
              ["click", "down0", "overlay", "release", "menu_open", "open", "close",
               "open", "close", "menu_close", *a])
+        # A mouse click and a key while the gamepad holds the button: the game
+        # sees one press, which ends when both have let go.
+        case("with_mouse", ["pad:connect", "pad:down:A", "click:100:100",
+                            "press:RIGHT", "pad:up:A", "click:100:100"],
+             ["click", "down0", "+4D", "-4D", "up0", "down0", "up0"])
         case("off", ["pad:connect", "pad:down:A", "pad:up:A"], [], ["--no-gamepad"])
 
     def run_shortcut_cases(self) -> None:
