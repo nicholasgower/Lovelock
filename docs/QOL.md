@@ -458,8 +458,8 @@ Unused space is black.  How it works, what it costs and a visual checklist are i
 ## Window scaling, virtual workspace and fullscreen
 
 - **Initial DOS-scale presentation:** the interactive window opens at the
-  active video mode's native size times its base integer scale (DPI-aware on
-  Win32 and SDL on Windows, preserving the existing sizing).  For mode E
+  active video mode's native size times its base integer scale (sizes here are
+  for a monitor at 100%; see [Monitor scaling](#monitor-scaling)).  For mode E
   640x350: default `auto` is 2x when it fits the desktop work area else 1x
   (`1` = 640x350, `2` = 1280x700, `3` = 1920x1050), and `fit` uses the largest
   integer scale fitting the work area capped at 16.  Alternate display modes
@@ -552,6 +552,59 @@ Unused space is black.  How it works, what it costs and a visual checklist are i
   fullscreen behaviour should be rechecked with the manual desktop checklist
   in this repository when run on a desktop.
 
+## Monitor scaling
+
+`scale` counts pixels of a monitor at 100%.  With a higher scaling in the system
+settings each game pixel gets more screen pixels, always a whole number:
+
+| Monitor | `scale = 1` | `scale = 2` or `auto` | `scale = 3` |
+|---|---|---|---|
+| 100% | 1 | 2 (1280x700) | 3 |
+| 125% | 1 | 2 (1280x700) | 4 |
+| 150% | 1 | 3 (1920x1050) | 4 |
+| 175% | 2 | 3 (1920x1050) | 5 |
+| 200% | 2 | 4 (2560x1400) | 6 |
+| 300% | 3 | 6 (3840x2100) | 9 |
+
+- `auto` takes a smaller number if the window would not fit; `fit` depends only on
+  the free space.
+- **Moving to a monitor with another scaling**, or changing the scaling while
+  playing, resizes the window by the same steps.  The game's workspace stays the
+  same, and moving back gives the old size.  On Windows, a window you resized
+  shrinks if it would not fit.
+- F9 pages, the map viewer, filters, the pointer and the wheel all use the screen
+  pixels.  Screenshots (F12) show the game's own pixels and do not depend on it.
+- On Windows both builds are per-monitor aware (version 2, Windows 10 1703 or
+  later; older versions use one scaling for all monitors).  On macOS the picture is
+  now drawn in Retina pixels instead of being enlarged by the system.  X11 has no
+  scaling per monitor, so nothing changes there.
+- **Wayland:** the packaged Linux programs use X11 through XWayland.  A build with
+  your system's SDL2 and `SDL_VIDEODRIVER=wayland` draws in real pixels, but nobody
+  has tried that on a real desktop.
+- Code: every conversion is in `src/recomp/host/host_dpi.c`.  `SIMEARTH_UI_DPI=144`
+  acts as if every monitor were at 150%, for tests.
+
+### Manual check with scaled monitors
+
+Tests simulate the scaling; nobody has checked this on real monitors yet.  Use two
+monitors with different scaling, such as 100% and 150%, on Win32 GDI and SDL2.
+
+1. Start with a new prefs file on each monitor: the size matches the table, the
+   picture is sharp, and buttons react exactly where you click, in all four corners.
+2. Drag the window to the other monitor and back, slowly and also stopping halfway.
+   It changes size once, does not flicker between two sizes, and returns to the
+   old size.  Repeat with a window you resized, and with Win+Shift+Arrow.
+3. Repeat step 2 maximized and in fullscreen (F11), then leave fullscreen: the
+   window has its normal size for that monitor.
+4. Change the scaling in the system settings while the game runs.
+5. Close the window on one monitor, change that monitor's scaling, reopen: it looks
+   as large as before.
+6. On each monitor open F9 and the map viewer, use the wheel, and try the CRT and
+   Sharp filters: sharp text, and the pointer matches.
+7. On macOS, move the window between a Retina and a normal monitor.
+8. On a Wayland desktop with a local build: resize, F11, clicks, typing, focus
+   changes and the file windows, at 100% and at a fractional scaling.
+
 ## Remembered window
 
 On a clean close, Restart game included, Lovelock saves the window's monitor,
@@ -602,8 +655,11 @@ Details:
 - Resizes made by Lovelock itself are not taken for yours.  This includes any
   change within one second of opening the window, a video mode change or a
   fullscreen switch.
-- The monitor's scale factor is not saved (issue #73).  On Wayland programs cannot
-  place their windows, so only size and fullscreen can come back.
+- The monitor's scaling is saved with the size (`dpi=144`), and the size is
+  [converted](#monitor-scaling) if it is different at the next start.  A line from
+  an earlier version has no `dpi`; its size is used unchanged.
+- On Wayland programs cannot place their windows, so only size and fullscreen can
+  come back.
 - Code: decisions in `src/recomp/host/window_state.c` (no window-system
   calls), Win32 and SDL2 lookups in
   `src/recomp/host/window_place.c`.  A new feature that resizes the window calls
@@ -995,9 +1051,9 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 41,300 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 52,084 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-51 boot cases (75 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+51 boot cases (84 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

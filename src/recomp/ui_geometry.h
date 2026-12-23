@@ -42,17 +42,20 @@ static inline void ui_target_client_size_for(int vw, int vh,
  * physical scale is increased until it fits.  Window sizes smaller than the
  * native canvas fall back to the native virtual resolution (the host presents
  * it into the smaller client rectangle) so the UI never shrinks below DOS.
+ * The normal 2x is max_scale: more on a monitor with a higher scaling (see
+ * host_dpi.h).
  * Returns 1 when the returned virtual size was derived from the client size,
  * 0 for the native fallback. */
-static inline int ui_virtual_res_for_client(int cw, int ch, int base_scale,
-                                            int native_w, int native_h,
-                                            int *vw_out, int *vh_out,
-                                            int *scale_out)
+static inline int ui_virtual_res_for_client_max(int cw, int ch, int base_scale,
+                                                int max_scale,
+                                                int native_w, int native_h,
+                                                int *vw_out, int *vh_out,
+                                                int *scale_out)
 {
     if (native_w <= 0) native_w = 640;
     if (native_h <= 0) native_h = 350;
     if (base_scale < 1) base_scale = 1;
-    int start = base_scale > 2 ? 2 : base_scale;
+    int start = base_scale > max_scale ? max_scale : base_scale;
     if (cw <= 0 || ch <= 0) {
         if (vw_out) *vw_out = native_w;
         if (vh_out) *vh_out = native_h;
@@ -80,6 +83,15 @@ static inline int ui_virtual_res_for_client(int cw, int ch, int base_scale,
     if (vh_out) *vh_out = native_h;
     if (scale_out) *scale_out = start;
     return 0;
+}
+
+static inline int ui_virtual_res_for_client(int cw, int ch, int base_scale,
+                                            int native_w, int native_h,
+                                            int *vw_out, int *vh_out,
+                                            int *scale_out)
+{
+    return ui_virtual_res_for_client_max(cw, ch, base_scale, 2, native_w, native_h,
+                                         vw_out, vh_out, scale_out);
 }
 
 /* Window-client coordinates -> guest pixel coordinates.  The game's UI and

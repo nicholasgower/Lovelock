@@ -1,7 +1,7 @@
 /*
  * window_state_test.c - remembering and restoring the window (issue #43).
  *
- * host-test-sources: src/recomp/host/window_state.c
+ * host-test-sources: src/recomp/host/window_state.c src/recomp/host/host_dpi.c
  */
 #include "host_test.h"
 #include "recomp/host/window_state.h"
@@ -48,6 +48,7 @@ static void setup(void)
     g_in.title_h = TITLE;
     g_in.default_w = 1280;
     g_in.default_h = 700;
+    g_in.scale = 2;
     g_in.remember = 1;
     g_in.cli_fullscreen = -1;
     g_in.set_size = "auto,square";
@@ -726,6 +727,78 @@ static void test_canvas(void)
     }
 }
 
+/* Another scaling since the window was closed (issue #73). */
+static void test_dpi(void)
+{
+    static const struct { int saved, now, w, h; } t[] = {
+        { 96, 96, 1280, 700 }, { 96, 120, 1280, 700 }, { 96, 144, 1920, 1050 },
+        { 96, 192, 2560, 1400 }, { 144, 96, 853, 467 }, { 192, 144, 960, 525 },
+        { 0, 192, 1280, 700 },          /* saved by an older version */
+    };
+    WindowState s;
+    char text[WINDOW_STATE_TEXT_MAX];
+    for (int i = 0; i < (int)(sizeof t / sizeof t[0]); i++) {
+        setup();
+        for (int m = 0; m < 2; m++) {
+            g_mon[m].bounds = g_mon[m].work = rect(m ? 0 : -4000, 0, 4000, 2400);
+            g_mon[m].dpi = t[i].now;
+            g_mon[m].title_h = TITLE;
+        }
+        g_saved.client = rect(100, 80, 1280, 700);
+        g_saved.monitor = g_mon[1].bounds;
+        g_saved.dpi = t[i].saved;
+        CHECK(window_state_format(&g_saved, text, sizeof text));
+        CHECK((strstr(text, "dpi=") != NULL) == (t[i].saved > 0));
+        CHECK(window_state_parse(text, &g_saved) && g_saved.dpi == t[i].saved);
+        decide();
+        CHECKF(is(g_plan.client, 100, 80, t[i].w, t[i].h), "%d -> %d dpi: %dx%d",
+               t[i].saved, t[i].now, g_plan.client.w, g_plan.client.h);
+        CHECK(g_plan.sized && g_plan.dpi == t[i].now);
+        CHECK(window_restore_monitor(&g_in) == 1);
+        /* Closed again: saved with the scaling it was shown at. */
+        window_tracker_init(&g_track, &g_plan);
+        CHECK(g_track.state.dpi == t[i].now);
+        observe(g_plan.client, 1, 0, 0, 0);
+        CHECK(window_tracker_state(&g_track, "auto,square", 0, &s));
+        CHECK(s.dpi == t[i].now && s.client.w == t[i].w);
+        /* Moved to a monitor at 200% by the host. */
+        window_tracker_set_dpi(&g_track, 2000, 1000, 192);
+        CHECK(window_tracker_state(&g_track, "auto,square", 0, &s));
+        CHECK(s.dpi == 192 && s.client.w == 2000 && s.client.h == 1000);
+    }
+    /* A 1x window does not grow at 150%, as one game pixel stays one px. */
+    setup();
+    g_in.scale = 1;
+    g_saved.dpi = 96;
+    g_mon[1].dpi = 144;
+    decide();
+    CHECK(g_plan.client.w == 1600 && g_plan.client.h == 900);
+    /* Before a window exists, macOS and Wayland do not tell: size as saved. */
+    setup();
+    g_in.points = 1;
+    g_saved.dpi = 192;
+    decide();
+    CHECK(g_plan.client.w == 1600 && g_plan.dpi == 192);
+    /* With --scale the remembered size comes back with its own scaling. */
+    setup();
+    g_saved.dpi = 192;
+    g_mon[0].dpi = g_mon[1].dpi = 96;
+    session(1, -1);
+    observe(rect(300, 200, 1920, 1050), 1, 0, 0, 0);
+    CHECK(closed(&s) && s.client.w == 1600 && s.dpi == 192);
+    /* Nothing saved: the primary monitor. */
+    g_in.saved = NULL;
+    CHECK(window_restore_monitor(&g_in) == 1);
+    g_in.monitor_count = 0;
+    CHECK(window_restore_monitor(&g_in) == -1);
+    /* Damaged values are not used. */
+    static const char *const bad[] = { "dpi=0", "dpi=-96", "dpi=9999", "dpi=x", "dpi=" };
+    for (int i = 0; i < 5; i++) {
+        snprintf(text, sizeof text, "%s %s", bad[i], GOOD);
+        CHECKF(!window_state_parse(text, &s), "%s", bad[i]);
+    }
+}
+
 int main(void)
 {
     test_text();
@@ -738,5 +811,6 @@ int main(void)
     test_forget();
     test_mode_size();
     test_canvas();
+    test_dpi();
     return ht_finish("window_state");
 }

@@ -1164,13 +1164,35 @@ class BootSuite:
                          ui_script=self.client_script(k, 640, 350))
             self.check_client(f"sdl_dummy_{k}x", r, size, k, (min(k, 2), 0, 0))
 
+    def run_dpi_cases(self) -> None:
+        """Monitor scaling (#73) with real window code on SDL's dummy driver:
+        size, picture and clicks, opened at a scaling and changed while running."""
+        if b"SDL2" not in self.exe.read_bytes():
+            print("SKIP dpi_sdl_*: not an SDL2 build")
+            return
+        for name, start, later, px in (
+                ("100", 96, 0, 2), ("125", 120, 0, 2), ("150", 144, 0, 3),
+                ("200", 192, 0, 4), ("300", 288, 0, 6),
+                ("100_to_150", 96, 144, 3), ("200_to_100", 192, 96, 2)):
+            w, h = 640 * px, 350 * px
+            env = {"SIMEARTH_HEADLESS": None, "SDL_VIDEODRIVER": "dummy",
+                   "SDL_AUDIODRIVER": "dummy", "SIMEARTH_SOUND": "none",
+                   "SIMEARTH_UI_DPI": str(start)}
+            img, fails = self.display_case(
+                "dpi_" + name, {}, (w, h), (0, 0, w, h), env=env,
+                args=["--scale", "2"], extra=f"900:dpi:{later};" if later else "",
+                needles=(f"virtual UI 640x350 physical={px} client={w}x{h}",))
+            if img:
+                fails += pure_guest(img, px, (0, 0, w, h))
+            self.check("dpi_sdl_" + name, fails)
+
     def run_window_cases(self) -> None:
         """Remembering the window (#43): saved on a clean close, restored by
         the next start, which here is the child of Restart game."""
         g = ["--game-dir", str(self.game)]
         key = "window_state = "
         saved = ("at=40,60 size=800x500 max=0 full=0 screen=0,0,1024,768 "
-                 "mode=640x350 set=auto,square/0 name=")
+                 "mode=640x350 set=auto,square/0 dpi=96 name=")
 
         def restart(at: int) -> str:
             names = ("F9", "END", "UP", "ENTER", "RIGHT", "ENTER")
@@ -1240,6 +1262,15 @@ class BootSuite:
              ["client=1280x700"], 0, saved)
         case("offscreen", [], key + saved.replace("at=40,60", "at=9000,60") + "\n",
              ["window restore at=224,60 size=800x500"], 2, "at=224,60 size=800x500")
+        # Another scaling (#73): the size follows it; without one it stays.
+        small = saved.replace("800x500", "400x300")
+        env["SIMEARTH_UI_DPI"] = "192"
+        case("dpi", [], f"{key}{small}\n", ["window restore at=40,60 size=800x600"],
+             2, small.replace("400x300", "800x600").replace("dpi=96", "dpi=192"))
+        case("dpi_unknown", [], key + small.replace("dpi=96 ", "") + "\n",
+             ["window restore at=40,60 size=400x300"], 2,
+             small.replace("dpi=96", "dpi=192"))
+        del env["SIMEARTH_UI_DPI"]
         # One-off options win and leave the remembered state alone.
         case("one_off_fullscreen", ["--fullscreen"], f"{key}{saved}\n",
              [place + "1", "[HOST] fullscreen=1"], 2, saved)
@@ -1326,6 +1357,7 @@ def main() -> int:
     suite.run_client_cases()
     suite.run_window_cases()
     suite.run_display_cases()
+    suite.run_dpi_cases()
     if suite.failures:
         print(f"host_ui_test: FAILED ({suite.failures} failures across "
               f"{suite.cases} boot cases)", file=sys.stderr)

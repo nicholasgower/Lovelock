@@ -77,11 +77,12 @@ int host_present_display_height(const HostPresentConfig *cfg,
 int host_present_canvas_height(const HostPresentConfig *cfg,
                                int native_w, int native_h, int h);
 
-/* Client size of a 4:3 window with automatic scale: 2x, or on a smaller work
+/* Client size of a 4:3 window with automatic scale: scale x (2 on a monitor at
+ * 100%), or on a smaller work
  * area the largest 4:3 size that fits it, but at least 1x.  A work area of 0
- * is unknown and gives 2x. */
+ * is unknown and gives scale x. */
 void host_present_auto_4_3(int native_w, int native_h, int work_w, int work_h,
-                           int *cw, int *ch);
+                           int scale, int *cw, int *ch);
 
 /* Buffers and lookup tables of the software filters.  Zero-initialize. */
 typedef struct HostPresent {

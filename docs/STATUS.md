@@ -155,12 +155,16 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  41,300 game-free C checks + 51 headless boot cases (75 on SDL2) for the tabbed F9 settings
+  52,084 game-free C checks + 51 headless boot cases (84 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 462 recorded option cases.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
-  come back on the next start.  Covered by 873 C checks and, on SDL's dummy
-  driver, 18 boot cases; not yet tried in a real window or on two monitors.
+  come back on the next start.  Covered by 970 C checks and, on SDL's dummy
+  driver, 20 boot cases; not yet tried in a real window or on two monitors.
+- **Monitor scaling (`docs/QOL.md`):** per-monitor sizes, drawing and pointer on
+  Windows and macOS.  Covered by 590 C checks at 100 to 300% and 7 SDL2 boot
+  cases with simulated scaling; not tried on real scaled monitors, and native
+  Wayland is not validated.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
   whatever the prefs file holds, and F9 can reset it.  `tools/safe_mode_test.py`
   passes 27 headless cases on both builds.

@@ -17,6 +17,7 @@ extern "C" {
 typedef struct WindowPlaceConfig {
     const char *saved;          /* text of the window_state prefs key */
     int remember, headless, safe_mode;
+    int scale;                  /* see window_place_set_scale() */
     int cli_size;              /* scale or aspect fixed for this session */
     int cli_fullscreen;         /* same: 0 or 1, else -1 */
     const char *set_size;      /* the settings without one-off options */
@@ -25,6 +26,30 @@ typedef struct WindowPlaceConfig {
 
 /* Once, before the window exists. */
 void window_place_init(const WindowPlaceConfig *cfg);
+
+/* ---- monitor scaling (host_dpi.h) ---- */
+
+/* Sizes here are in desktop units.  Nonzero if those are points, not px. */
+int window_place_points(void);
+/* The scaling in use, 96 until something else was set. */
+int window_place_dpi(void);
+void window_place_set_dpi(int dpi);
+/* The scaling of the window now.  px_w is the width of its client area in px, or
+ * 0 if unknown.  With window = NULL: of the monitor it will open on. */
+int window_place_find_dpi(void *window, int px_w);
+/* Tests: act as if every monitor had this scaling (0 = stop). */
+void window_place_force_dpi(int dpi);
+/* The monitor of the window, or the one it will open on.  Where all monitors
+ * have one scaling, *sizing is the primary one, as in versions that did not know
+ * about scaling; else it is the same as *m.  Returns 0 if unknown. */
+int window_place_monitor(void *window, WindowMonitor *m, WindowMonitor *sizing);
+/* 1 for a window with scale setting 1, else 2. */
+void window_place_set_scale(int scale);
+/* The last normal size, converted to the scaling in use if converted is set. */
+int window_place_last_size(int *w, int *h, int converted);
+/* The host gave the window this size for the scaling in use. */
+void window_place_dpi_resized(int w, int h);
+
 /* Where to open the window.  SDL video must be initialized. */
 const WindowRestorePlan *window_place_plan(int default_w, int default_h);
 
