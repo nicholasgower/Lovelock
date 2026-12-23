@@ -430,6 +430,11 @@ static void test_player(void)
     CHECK(!save_service_unsaved(&g_cpu) && save_service_autosave_due(&g_cpu));
     step();
     CHECK(save_service_unsaved(&g_cpu));
+    CHECK(!enter(0x2E55, "fn_03D4C", 4, v));    /* Random World and others */
+    pass();
+    CHECK(!save_service_unsaved(&g_cpu));
+    step();
+    CHECK(save_service_unsaved(&g_cpu));
     CHECK(!enter(0x048D, "fn_03D4C", 4, v));    /* a new age, not a new planet */
     pass();
     CHECK(save_service_unsaved(&g_cpu));

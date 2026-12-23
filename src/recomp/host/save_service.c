@@ -50,6 +50,7 @@
 #define CS_EVENT_LOOP       0x048Du     /* fn_04CA4 */
 #define CS_FILE_MENU        0x0BA9u     /* fn_0BEF5: New Planet */
 #define CS_SAVE_LOAD        0x2E55u     /* the save and load overlay */
+#define CS_NEW_PLANET       0x2E55u     /* ovl23, same place: other planets */
 
 #define FAKE_NAME           "LOVELOCK.PLA"  /* seen by the guest only */
 #define FAKE_FD             0x7F
@@ -458,7 +459,11 @@ static void watch(CPU *cpu, const char *fn)
         if (stack_word(cpu, 1) == CS_EVENT_LOOP)
             g.player = g.any = progress_now(cpu);
     } else if (!strcmp(fn, "fn_03D4C")) {
-        if (stack_word(cpu, 1) == CS_FILE_MENU) g.new_planet = 1;
+        /* Every other caller is a planet entering a new age. */
+        uint16_t cs = stack_word(cpu, 1);
+        if (cs != CS_FILE_MENU && cs != CS_NEW_PLANET) return;
+        g.new_planet = 1;
+        if (trace_enabled()) trace_log("[SERVICE] new planet\n");
     } else if (g.new_planet && !strcmp(fn, "fn_04CA4")) {
         if (stack_word(cpu, 1) != CS_MAIN_LOOP || !planet_running(cpu)) return;
         g.new_planet = 0;

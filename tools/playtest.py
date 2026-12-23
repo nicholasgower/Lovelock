@@ -3972,6 +3972,8 @@ def scenario_quick_slots(args, verbose):
     answers = re.findall(r"\[HOST\] load question: (\w+)", run.text)
     c.need(answers == ["open", "cancel", "open", "cancel", "open", "load"],
            f"question answers {answers}")
+    c.need(run.text.count("[SERVICE] new planet") == 1,
+           "a new Random World was not noticed")
     one, two = quick_slot(run, 1), quick_slot(run, 2)
     c.need(same_planet(one, two), "a planet changed by saving and loading it")
     c.need(not quick_slot(run, 3), "saved while the question was open")

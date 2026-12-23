@@ -94,7 +94,7 @@ and tenths are left out because redrawing advances them.
 |---|---|---|
 | Player saves | `fn_1A821` from `2E55` with the "Saved correctly" text | player and any |
 | Player loads | `fn_094B3` from `048D` | player and any |
-| New Planet | `fn_03D4C` from `0BA9`, taken at the next main-loop `fn_04CA4` | player; nothing is on disk yet |
+| New Planet | `fn_03D4C` from `0BA9`, or from overlay 23 in `2E55` (Random World and others), taken at the next main-loop `fn_04CA4` | player; nothing is on disk yet |
 | Host save or load | the call returned AX=1 | player and any |
 | Host save with `SAVE_KEEP_UNSAVED` | the call returned AX=1 | any only |
 
