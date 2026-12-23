@@ -3086,9 +3086,12 @@ static void ui_theme_update(void)
     HostPages *pages = host_ui_pages(&g_host_ui);
     if (!pages || pages->theme == t) return;
     host_pages_set_theme(pages, t);
-    if (shown || t != hw_theme_default())
-        host_log_line("[UI] look high_contrast=%d large_text=%d\n", t->strong_focus,
-                      t->large_text);
+    if (shown || t != hw_theme_default()) {
+        char line[64];
+        snprintf(line, sizeof line, "[UI] look high_contrast=%d large_text=%d",
+                 t->strong_focus, t->large_text);
+        ui_host_ui_log(NULL, line);
+    }
     shown = t;
 }
 

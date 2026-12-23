@@ -195,9 +195,26 @@ class Suite:
             # Close is the last button of a page centred in 640x350.
             c.run(args, "snap:page;close", "scale = 9\n")
             w, h, rgb = read_ppm(c.dir / "work" / "ui_page.ppm")
+            c.expect(b"\xff" * 30 not in rgb, "a high contrast page by default")
             script = "click:%d:%d" % close_button(w, h, rgb)
         c.run(args, script, "scale = 9\n")
         c.page("prefs", 2)
+
+    def look(self, c: Case, what: str) -> None:
+        """The page follows the system's contrast and text size, and the settings
+        when those could be read."""
+        args, prefs, env = ["--game-dir", str(self.game)], "scale = 9\n", {}
+        if what == "system":
+            env = {"SIMEARTH_SYSTEM_LOOK": "contrast,large"}
+        else:
+            args = ["--game-dir", str(c.dir / "nothing")]
+            prefs = "ui_contrast = high\nui_text_size = large\n"
+        c.run(args, "snap:page;close", prefs, **env)
+        w, h, rgb = read_ppm(c.dir / "work" / "ui_page.ppm")
+        # A small view fills the window: a white border of two px, then black.
+        for y, want in ((0, b"\xff"), (1, b"\xff"), (2, b"\0"), (3, b"\0")):
+            row = rgb[(y * w + 8) * 3:(y * w + w - 8) * 3]
+            c.expect(row == want * len(row), f"row {y} of the page is not {want!r}")
 
     # -- actions ---------------------------------------------------------------
 
@@ -622,6 +639,7 @@ CASES = {
                 "no_keymap", "bad_data_dir", "display"],
     "quiet": ["bad_prefs", "no_exe", "display", "bad_option"],
     "dismiss": ["key", "mouse", "close", "end"],
+    "look": ["system", "prefs"],
     "action": ["copy_and_open", "safe_mode", "safe_mode_keymap", "reset_display",
                "reset_display_locked"],
     "choose": ["prefs", "cli", "env", "exe", "launcher", "cancel", "wrong_folder", "incomplete",

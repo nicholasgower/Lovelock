@@ -1380,6 +1380,66 @@ class BootSuite:
                    [f"missing {want!r}; have " + ", ".join(sorted(set(
                        re.findall(r"virtual UI .*", r["text"]))))])
 
+    def run_look_cases(self) -> None:
+        """Menu contrast and text size: from the settings, live, from the system
+        and never in the game's own picture."""
+        g = ["--game-dir", str(self.game)]
+
+        def border(img: tuple[int, int, bytes], scale: int) -> bytes | None:
+            """The color of the settings panel's top edge if it is where a view
+            of this scale has it."""
+            w, h, _px = img
+            v = (w // scale, h // scale)
+            small = v[0] < 380 or v[1] < 240
+            pw = min(560, v[0] - (8 if small else 20))
+            x, y = (v[0] - pw) // 2 * scale + 40 * scale, (4 if small else 10) * scale
+            edge = {pixel(img, x, y + d) for d in range(scale)}
+            inside = pixel(img, x, y + scale)
+            return edge.pop() if len(edge) == 1 and inside not in edge | {WHITE} else None
+
+        def look(name: str, script: str, wants: dict[str, tuple[int, bytes]],
+                 text: list[str], body: str = "# none\n", args: list[str] = [],
+                 env: dict | None = None) -> None:
+            r = self.run("look_" + name, g + args, prefs_body=body, ui_script=script,
+                         env_extra={"SIMEARTH_UI_CLIENT": "1280x700", **(env or {})},
+                         seconds=5)
+            fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+            for snap, (scale, color) in wants.items():
+                img = read_ppm(r["dir"] / "work" / f"ui_{snap}.ppm")
+                got = border(img, scale)
+                if got != color:
+                    fails.append(f"{snap}: panel edge {got} at {scale}x, wanted {color}")
+            for t in text:
+                if t not in r["text"]:
+                    fails.append(f"missing {t!r}")
+            if not text and "[UI] look " in r["text"]:
+                fails.append("the default look left a trace")
+            after = r["dir"] / "work" / "ui_after.ppm"
+            if after.is_file():
+                fails += pure_guest(read_ppm(after), 2, (0, 0, 1280, 700))
+            self.check("look_" + name, fails)
+
+        shot = "900:press:CTRL+F9;1000:snap:page"
+        look("default", shot, {"page": (2, PANEL_BORDER)}, [])
+        both = "[UI] look high_contrast=1 large_text=1"
+        look("prefs", shot, {"page": (4, WHITE)}, [both],
+             body="ui_contrast = high\nui_text_size = large\n")
+        look("system", shot, {"page": (4, WHITE)}, [both],
+             env={"SIMEARTH_SYSTEM_LOOK": "contrast,large"})
+        look("normal_beats_system", shot, {"page": (4, PANEL_BORDER)},
+             ["[UI] look high_contrast=0 large_text=1"],
+             args=["--ui-contrast", "normal"],
+             env={"SIMEARTH_SYSTEM_LOOK": "contrast,large"})
+        # Live, one after the other, and back; the game looks the same afterwards.
+        contrast = overlay_rows.downs("ui_contrast", 1000)
+        look("live", "900:press:CTRL+F9;" + contrast +
+             "1200:key:LEFT;1250:snap:high;1300:key:DOWN;1320:key:LEFT;1350:snap:both;"
+             "1400:key:RIGHT;1450:snap:contrast;1500:press:CTRL+F9;1700:snap:after",
+             {"high": (2, WHITE), "both": (4, WHITE), "contrast": (2, WHITE)},
+             ["[UI] set ui_contrast=high source=prefs mode=live",
+              "[UI] set ui_text_size=large source=prefs mode=live", both,
+              "[UI] look high_contrast=1 large_text=0"])
+
     def run_client_cases(self) -> None:
         """The backend compositor at several client areas."""
         g = ["--game-dir", str(self.game)]
@@ -1697,6 +1757,7 @@ def main() -> int:
     suite.run_mute_cases()
     suite.run_output_cases()
     suite.run_client_cases()
+    suite.run_look_cases()
     suite.run_window_cases()
     suite.run_display_cases()
     suite.run_dpi_cases()
