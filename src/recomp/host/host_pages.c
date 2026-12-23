@@ -74,6 +74,9 @@ int host_pages_close(HostPages *p, const char *id)
     int pos = pages_stack_pos(p, page);
     if (pos < 0) return HOST_UI_EVENT_HANDLED;
     p->stack_n--;
+    /* With no page left nobody sees the release of a press that closed the last
+     * one.  A grab kept here would take a later release from the guest. */
+    if (!p->stack_n) p->hud_grab[0] = p->hud_grab[1] = 0;
     for (int i = pos; i < p->stack_n; i++) p->stack[i] = p->stack[i + 1];
     p->dirty = 1;
     if (pages_is_modal(p, page) && pages_top_modal(p) < 0 && p->host.capture)
@@ -235,7 +238,7 @@ static int pages_mouse(HostPages *p, HwMouseType type, int client_x,
         const HostPageDef *d = p->page[page].def;
         int r = d->mouse ? d->mouse(p->page[page].user, &m, v) : 0;
         if (r != HOST_UI_EVENT_IGNORED) {
-            if (type == HW_MOUSE_DOWN && pages_top_modal(p) < 0)
+            if (type == HW_MOUSE_DOWN && p->stack_n && pages_top_modal(p) < 0)
                 p->hud_grab[b] = page + 1;
             p->dirty = 1;
             return r;

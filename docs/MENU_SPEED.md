@@ -220,8 +220,9 @@ menu command through `guest_command.h` ([GUEST_UI.md](GUEST_UI.md#running-a-menu
 so check marks, title and messages stay right.
 
 - **Pause owners.**  `guest_speed_pause(owner, hold)` holds a pause for the player,
-  an open overlay, lost focus or a minimized window.  The game resumes, at its
-  former speed, when nobody holds one.
+  an open overlay (`pause_while_open`), lost focus (`pause_unfocused`) or a
+  minimized window (`pause_minimized`).  The game resumes, at its former speed, when
+  nobody holds one.  `ui_window_pause_update()` in `src/main.c` holds the last two.
 - **Priority:** a pause by any owner but the player, then turbo, then the player's
   pause, then the running speed.  So turbo works from Pause and returns to it.  A
   pause by any other owner ends turbo.
@@ -235,7 +236,7 @@ so check marks, title and messages stay right.
 - Leaving Pause for Ultra Fast or Uncapped goes through Fast, whose handler clears
   "Game Paused"; the host's own two rows skip it.
 
-Test: `speed_hotkeys` in `tools/playtest.py`, and
+Test: `speed_hotkeys` and `auto_pause` in `tools/playtest.py`, and
 `tools/host_tests/guest_speed_test.c`.
 
 ## Late-simulation guest stack overflow and stack-safe cell scan

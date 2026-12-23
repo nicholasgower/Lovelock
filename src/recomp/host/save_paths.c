@@ -145,6 +145,28 @@ int save_dir_prepare(const char *dir, const char *game_dir,
 
 /* ---- locations ---------------------------------------------------------- */
 
+static char g_player_dir[HOST_PATH_MAX];
+
+int save_dir_set_player(const char *dir)
+{
+    size_t len = strlen(dir);
+    if (len >= sizeof g_player_dir) return 0;
+    memcpy(g_player_dir, dir, len + 1);
+    return 1;
+}
+
+int save_player_path(const char *name, char *out, size_t n)
+{
+    size_t len = strlen(g_player_dir);
+    int sep = len && g_player_dir[len - 1] != '/' && g_player_dir[len - 1] != '\\';
+#ifdef _WIN32
+    const char *slash = "\\";
+#else
+    const char *slash = "/";
+#endif
+    return snprintf(out, n, "%s%s%s", g_player_dir, sep ? slash : "", name) < (int)n;
+}
+
 int save_dir_path(SaveDirKind kind, char *out, size_t n)
 {
     static const char *const names[] = {
@@ -154,6 +176,8 @@ int save_dir_path(SaveDirKind kind, char *out, size_t n)
         const char *set = getenv("SIMEARTH_BACKUP_DIR");
         if (set && *set) return host_path_getenv("SIMEARTH_BACKUP_DIR", out, n);
     }
+    if (kind == SAVE_DIR_PLAYER && g_player_dir[0])
+        return snprintf(out, n, "%s", g_player_dir) < (int)n;
     return snprintf(out, n, "%s", names[kind]) < (int)n;
 }
 
