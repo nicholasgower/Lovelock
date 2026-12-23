@@ -33,10 +33,9 @@
 #include <process.h>
 #include <windows.h>
 #define getpid _getpid
-#define SEP "\\"
 #else
+#include <time.h>
 #include <unistd.h>
-#define SEP "/"
 #endif
 
 static const char *g_game_dir = "";
@@ -292,7 +291,8 @@ static void nap(int ms)
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #else
-    usleep((useconds_t)ms * 1000u);
+    struct timespec t = { 0, ms * 1000000L };
+    nanosleep(&t, NULL);
 #endif
 }
 

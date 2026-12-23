@@ -4709,25 +4709,28 @@ def scenario_open_files(args, verbose):
     def answers(run):
         return re.findall(r"\[HOST\] load question: (\w+)", run.text)
 
-    # 1. Drops on a running planet.  The slot supplies a real planet file; Lovelock's
-    # own copies can be opened but are not listed.
-    slot = "work/quick/slot_1.pla"
-    ui = [(13800, "press:Ctrl+1"), (15500, "drop:gone.pla"), (16500, "drop:notes.txt"),
-          (17500, "key:F9"), (17700, f"drop:{slot}"), (18600, "key:ENTER"),  # = Cancel
-          (19500, f"drop:{slot}"), (20400, "key:TAB"), (20500, "key:ENTER")]
-    # The oceans appear just then, and the load waits for that notice to be closed.
-    run = quick_run("open_files", 25, ui, args, extra=prefs("open_files"),
-                    keys=[(23000, KEY_ENTER)],
+    def menu(t, entry):
+        return [(t + 40 * i, f"key:{k}") for i, k in
+                enumerate(overlay_rows.menu_keys(entry))]
+
+    # 1. Drops on a running planet, first saved with the game's own Save Planet.
+    ui = [*menu(13500, "save"), (16000, "drop:gone.pla"), (17000, "drop:notes.txt"),
+          (18000, "key:F9"), (18200, "drop:own.pla"), (19100, "key:ENTER"),  # = Cancel
+          (20000, "drop:own.pla"), (20900, "key:TAB"), (21000, "key:ENTER")]
+    # Enter closes "Saved correctly" and the game's notice about the first oceans.
+    run = quick_run("open_files", 26, ui, args,
+                    extra=prefs("open_files", SIMEARTH_FILE_DIALOG_SCRIPT="save:own.pla"),
+                    keys=[(t, KEY_ENTER) for t in (15300, 22500, 24000)],
                     prepare=lambda d: (d / "notes.txt").write_text("x"))
     common_boot_checks(c, run)
-    texts = osd_texts(run)
-    c.need(texts == ["Saved: Slot 1 (Random World)", "gone.pla: This file is not there.",
+    texts = [x for x in osd_texts(run) if "game's message" not in x]
+    c.need(texts == ["gone.pla: This file is not there.",
                      "notes.txt: Lovelock opens only planet files (.pla).",
-                     "Close the game's message to go on loading.",
-                     "Loaded: slot_1.pla (Random World)"], f"drop texts {texts}")
+                     "Loaded: own.pla (Random World)"], f"drop texts {texts}")
     c.need(answers(run) == ["open", "cancel", "open", "load"], f"question {answers(run)}")
-    c.need(recents(run) == [], f"own copies are listed: {recents(run)}")
-    planet = quick_slot(run, 1)
+    c.need(recents(run) == ["own.pla"], f"recent planets {recents(run)}")
+    own = run.run_dir / "own.pla"
+    planet = own.read_bytes() if own.is_file() else b""
     if not c.need(len(planet) == 40987, "no planet file to go on with"):
         return c, run
 
@@ -4770,8 +4773,7 @@ def scenario_open_files(args, verbose):
         seed(d)
         (d / "host.recents.txt").write_text(f"{d / 'gone.pla'}\n{d / 'mars.pla'}\n",
                                             encoding="utf-8")
-    ui = [*[(13500 + 40 * i, f"key:{k}") for i, k in
-            enumerate(overlay_rows.menu_keys("recents"))],
+    ui = [*menu(13500, "recents"),
           (14300, "key:ENTER"), (14600, "snap:gone"), (14700, "key:DOWN"),
           (15000, "snap:recents"), (15100, "key:ENTER"),
           (16000, "key:TAB"), (16100, "key:ENTER")]
