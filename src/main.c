@@ -4215,6 +4215,11 @@ void platform_ui_poll(CPU *cpu)
                 g_ui_active = 0;
                 sim_terminate(0);
                 return;
+#ifndef __WIIU__
+            case SDL_DISPLAYEVENT:      /* another resolution or set of monitors */
+                if (g_sdl_win) ui_area_update(g_sdl_win);
+                break;
+#endif
             case SDL_WINDOWEVENT:
                 sdl_window_event(ev.window.event, sdl_minimized());
                 break;
