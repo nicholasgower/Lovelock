@@ -1640,6 +1640,10 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     ("main_loop", "word", 0x0D850, 0x0D85, 0x0000, 2),
     ("new_planet_start_flow", "word", 0x0BEF5, 0x0BA9, 0x0465, 2),
     ("load_planet_reader", "word", 0x2E550, 0x2E55, 0x0000, 2),
+    # Used by the assists in src/recomp/host/guest_assist.c; functions too.
+    ("map_event_start", "word", 0x00F08, 0x00F0, 0x0008, 2),
+    ("omega_readout_refresh", "word", 0x055DD, 0x054B, 0x012D, 2),
+    ("omega_energy_spend", "word", 0x2E626, 0x2E55, 0x00D6, 2),
     # Read by the map-cell inspector in src/recomp/host/.
     ("biome_name_table", "table", 0x4B1D2, 0x3B2D, 0xFF02, 32),
     ("display_mode_code", "byte", 0x5B2F5, 0x5169, 0x9C65, 1),

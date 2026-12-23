@@ -75,6 +75,23 @@
   land in the Edit window, and Ctrl+Shift+Backspace redoes it.  Pause first: land
   that the planet has changed since is left alone.  Placing, moving and events
   cannot be undone.  Off by default.
+- **Guided goals (`docs/GUIDE.md`, #58):** three goals for a Random World, from first
+  life to a growing civilization, with your progress and hints in a small panel.  The
+  game itself does not change.  Off by default; under **Guide** in the F9 menu.
+- **Extension packs (`docs/EXTENSION_PACKS.md`, #77):** share topics for the Reference,
+  shortcuts and picture settings as a folder.  Put a pack into `extensions` in your data
+  folder and turn it on under **Extension packs** in the F9 menu, which shows what it
+  holds first.  Packs are off until you turn them on.  They contain no programs and
+  cannot change the game's rules or your saves.
+- **Native Wayland windows on Linux:** start Lovelock with `SDL_VIDEODRIVER=wayland`
+  for a sharp picture on scaled monitors.  It also works on Wayland systems without
+  XWayland now.  Please report how it does on your desktop: it has only been tested
+  without a screen.
+- **Assists (`docs/ASSISTS.md`, #57):** the F9 menu has an Assists page that makes the
+  planet you are playing easier.  Have fewer random disasters or none, and get the
+  energy you spend straight back.  Both are off unless you turn them on.  The menu and
+  the window title show when one is on.  They end when you start or load a planet or
+  close Lovelock, and saves stay ordinary planet files.
 
 ### Changed
 
@@ -95,6 +112,8 @@
   `shared.ndx` and so on is accepted.  Setup called it damaged.
 - **First start on Linux and macOS:** setup no longer takes the current folder for
   your SimEarth folder when the settings file names an `exe` that is gone.
+- **Window larger than the screen:** on a scaled monitor on macOS or Wayland, the
+  first window now takes a smaller size if the usual one does not fit.
 
 ## 0.7.0 — 2026-12-22
 

@@ -22,6 +22,8 @@
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/page_reference.h"
 #include "recomp/host/page_shortcuts.h"
+#include "recomp/host/assist.h"
+#include "recomp/host/page_assist.h"
 #include "recomp/host/page_audio.h"
 #include "recomp/host/reference_entries.h"
 #include "recomp/host/screenshot.h"
@@ -48,7 +50,9 @@
 #include "recomp/host/guest_windows.h"
 #include "recomp/host/guide_cards.h"
 #include "recomp/host/guide_checklist.h"
+#include "recomp/host/guide_goals.h"
 #include "recomp/host/guide_seen.h"
+#include "recomp/host/page_packs.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_dpi.h"
@@ -715,9 +719,20 @@ static int g_ui_virtual_w = 640, g_ui_virtual_h = 350;
 static HostPresentConfig g_present_cfg;     /* zero = original presentation */
 static HostPresent g_present;
 
+/* At a scaling such as 150% the window cannot always have the size asked for: 700 px
+ * are 466.67 desktop units, and 467 units are 701 px.  Leave that px black, or one
+ * line of the picture would be thicker than the others. */
+static int ui_whole_px(int px, int frame)
+{
+    int rounded = window_place_points() && window_place_dpi() % HOST_DPI_100 != 0;
+    return rounded && frame > 0 && px > frame && px % frame == 1 ? px - 1 : px;
+}
+
 /* The current frame in a cw x ch client area, for drawing and for the mouse. */
 static HostPresentView ui_present_view(int cw, int ch, int fullscreen)
 {
+    cw = ui_whole_px(cw, g_ui_w);
+    ch = ui_whole_px(ch, g_ui_h);
     HostPresentView v = { cw, ch, g_ui_w, g_ui_h, 0, 0, fullscreen };
     video_get_native_size(&v.native_w, &v.native_h);
     return v;
@@ -1385,6 +1400,13 @@ static WindowSizing ui_sizing_at(int dpi, WinRect area)
         s.room_w -= frame.right - frame.left;
         s.room_h -= frame.bottom - frame.top;
     }
+#else
+    /* Laptops at 200% are often too small for the size of that scaling.  At 100%,
+     * and so always on X11, the size stays what it was. */
+    if (s.points && s.dpi > HOST_DPI_100 && s.room_h > 0) {
+        s.limit = 1;
+        s.room_h -= host_dpi_to_px(HOST_TITLE_POINTS, s.dpi, s.points);
+    }
 #endif
     return s;
 }
@@ -1500,6 +1522,9 @@ static void ui_rescaled(const WindowSizing *now, const WindowSizing *next,
 static void ui_adopt_dpi(int dpi, const WindowMonitor *at, int *cw, int *ch)
 {
     WindowSizing now = ui_sizing(), next;
+    /* The window is on the new monitor already; its size was made for the old one. */
+    if (window_place_points() && g_ui_area.w > 0)
+        now = ui_sizing_at(window_place_dpi(), g_ui_area);
     window_place_set_dpi(dpi);
     if (at) g_ui_area = at->work;
     next = ui_sizing();
@@ -2427,6 +2452,16 @@ static void ui_guide_main_loop(CPU *cpu)
     int front = s.state.planet_loaded ? guest_windows_front(cpu->mem, MEM_SIZE) : -1;
     const char *card = guide_cards_watch(front, guest_windows_dialog(cpu->mem, MEM_SIZE));
     if (card && trace_enabled()) trace_log("[HOST] guide shows %s\n", card);
+    if (guide_goals_shown()) {
+        GoalSample gs;
+        guide_goals_read(cpu->mem, MEM_SIZE, &gs);
+        unsigned got = guide_goals_watch(&gs);
+        for (int i = 0; i < GUIDE_GOALS && trace_enabled(); i++)
+            if (got >> i & 1)
+                trace_log("[HOST] guide goal %s age=%u biomass=%d population=%d\n",
+                          guide_goals_id((GuideGoal)i), (unsigned)gs.state.time_age,
+                          (int)gs.biomass, (int)gs.population);
+    }
     if (!guide_checklist_shown()) return;
     unsigned did = guide_checklist_watch(&s);
     for (int i = 0; i < GUIDE_STEPS && trace_enabled(); i++)
@@ -2437,7 +2472,8 @@ static void ui_guide_main_loop(CPU *cpu)
 static void ui_guide_hook(void)
 {
     runtime_set_main_loop_hook(ui_guide_main_loop,
-                               guide_checklist_shown() || guide_cards_shown());
+                               guide_checklist_shown() || guide_cards_shown() ||
+                               guide_goals_shown());
 }
 
 static void ui_checklist_set(int on)
@@ -2449,6 +2485,12 @@ static void ui_checklist_set(int on)
 static void ui_cards_set(int on)
 {
     guide_cards_show(on);
+    ui_guide_hook();
+}
+
+static void ui_goals_set(int on)
+{
+    guide_goals_show(on);
     ui_guide_hook();
 }
 
@@ -2470,6 +2512,12 @@ static void ui_cards_wish(int on)
 {
     ui_guide_wish(HOST_UI_SET_SCREEN_CARDS, on);
     if (guide_cards_shown() != on) ui_cards_set(on);
+}
+
+static void ui_goals_wish(int on)
+{
+    ui_guide_wish(HOST_UI_SET_GOALS, on);
+    if (guide_goals_shown() != on) ui_goals_set(on);
 }
 
 static void ui_cards_replay(void) { host_pages_close_all(host_ui_pages(&g_host_ui)); }
@@ -2498,14 +2546,16 @@ static void ui_guide_poll(CPU *cpu)
     }
 }
 
-static void ui_guide_init(const char *seen, int checklist, int cards)
+static void ui_guide_init(const char *seen, int checklist, int cards, int goals)
 {
     guide_seen_load(seen);
     if (guide_panel_init(host_ui_pages(&g_host_ui)) != 0 ||
         guide_page_init(host_ui_pages(&g_host_ui)) != 0 ||
         guide_checklist_init(ui_checklist_wish) != 0 ||
+        guide_goals_init(ui_goals_wish) != 0 ||
         guide_cards_init(ui_cards_wish, ui_cards_replay) != 0) return;
     if (cards) ui_cards_set(1);
+    if (goals) ui_goals_set(1);
     if (checklist) ui_checklist_set(1);
 }
 
@@ -2558,6 +2608,24 @@ static void ui_undo_poll(void)
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
 }
 
+static void ui_packs_log(const char *line)
+{
+    host_log_line("%s\n", line);
+    if (trace_enabled()) trace_log("%s\n", line);
+}
+
+/* The data folder is the current folder by now.  Needs the shortcuts. */
+static void ui_packs_init(const char *enabled)
+{
+    static char dir[HOST_PATH_MAX];
+    if (!host_path_abs("extensions", dir, sizeof dir)) return;
+    packs_init(dir, ui_packs_log);
+    packs_set_enabled(enabled);
+    packs_scan();
+    if (packs_page_register(&g_host_ui) != 0)
+        fprintf(stderr, "[HOST] cannot add the extension packs page\n");
+}
+
 /* Runs on every UI poll; does nothing until a shortcut was used. */
 static void ui_speed_poll(CPU *cpu)
 {
@@ -2583,6 +2651,7 @@ static void ui_speed_poll(CPU *cpu)
     ui_guide_poll(cpu);
     host_saves_poll();
     bundle_page_poll();
+    assist_page_poll(host_ms());
     if (host_osd_text()[0]) host_osd_poll(host_ms());
 }
 
@@ -3103,6 +3172,7 @@ static void ui_title_poll(CPU *cpu)
     next_ms = now + UI_TITLE_POLL_MS;
     GuestState state;
     guest_state_read(cpu->mem, MEM_SIZE, &state);
+    g_window_title.assisted = assist_active();
     if (!window_title_update(&g_window_title, &state)) return;
     ui_set_window_title(g_window_title.text);
     if (trace_enabled())
@@ -3271,6 +3341,7 @@ static void ui_views_init(void)
     BundleHost bundle = { NULL, sim_runtime_game_dir(), ui_bundle_choose, ui_host_ui_log };
     bundle_page_init(host_ui_pages(&g_host_ui), &bundle);
 #endif
+    assist_page_init(host_ui_pages(&g_host_ui), ui_host_ui_log);
 }
 
 /* ---- event log (docs/EVENT_LOG.md) --------------------------------------- */
@@ -4756,6 +4827,9 @@ void platform_ui_init(void)
         SDL_PumpEvents();
         SDL_SetWindowPosition(g_sdl_win, wx, wy);
     }
+#ifndef _WIN32
+    ui_area_update(g_sdl_win);
+#endif
     /* macOS and Wayland tell the scaling only now. */
     int dpi = window_place_find_dpi(g_sdl_win, sdl_dpi_map().px_w);
     /* The size may be saved for another one, also if it is 100% now. */
@@ -7366,6 +7440,20 @@ int host_apply_screen_cards(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_goals(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    ui_goals_set(v->i);
+    return 0;
+}
+
+int host_apply_extensions(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    packs_set_enabled(v->text);
+    return 0;
+}
+
 int host_apply_guide_seen(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -9385,7 +9473,8 @@ int main(int argc, char **argv)
         map_undo_enable(val[HOST_UI_SET_MAP_UNDO].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
         ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i,
-                      val[HOST_UI_SET_SCREEN_CARDS].i);
+                      val[HOST_UI_SET_SCREEN_CARDS].i, val[HOST_UI_SET_GOALS].i);
+        ui_packs_init(val[HOST_UI_SET_EXTENSIONS].text);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);

@@ -66,7 +66,10 @@ save of yours, so the order counts and not the clock.
 - Two that start at the same time do not both ask: the first one locks the old log.
 - If the folder is on a drive that cannot lock files, there is no log and no offer.  The
   console says so.  The same goes for the Wii U.
-- With **Offer recovery** off nothing is written or read.
+- The log has the file names of the copies and the path of each file you saved, nothing
+  else.  The empty `work/sessions` folder stays after a normal end.
+- With **Offer recovery** off nothing is written or read.  Safe mode ignores the
+  settings file, so there only the command line or the environment turns it off.
 - Runs that cannot show a page, as with `SIMEARTH_HEADLESS` or a watchdog, leave old
   logs for the next start.
 

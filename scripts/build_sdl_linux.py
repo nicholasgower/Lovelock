@@ -4,11 +4,11 @@
     py -3.14 scripts/build_sdl_linux.py [--force]
 
 Works on Windows and Linux; needs CMake and Ninja.  Everything else is pinned
-and checked: Zig and the SDL2 source (package_builder.py) and the X11, PulseAudio
-and ALSA headers below.  The result goes to work/release_tools/sdl-linux.
+and checked: Zig and the SDL2 source (package_builder.py) and the X11, Wayland,
+PulseAudio and ALSA headers below.  The result goes to work/release_tools/sdl-linux.
 
-SDL2 itself is static, but it opens libX11, libpulse and libasound with dlopen
-when the program starts.  That works only in a program that uses the player's
+SDL2 itself is static, but it opens libX11, libwayland-client, libpulse and
+libasound with dlopen when the program starts.  That works only in a program that uses the player's
 own glibc: dlopen in a static musl program always fails.  tools/
 linux_package_test.py checks the finished package with a real display and sound
 server.
@@ -54,6 +54,24 @@ HEADERS = {
         "6aa5973e00ac561ee1219983d78c40fa6341fe7e4ce25acc0b047e297f9a8095",
     "a/alsa-lib/libasound2-dev_1.1.8-1_amd64.deb":
         "efcae0522800ac0f32a72d7ac240375effde06473bb5aeabbe20d2d4057c185e",
+    "libx/libxkbcommon/libxkbcommon-dev_0.8.2-1_amd64.deb":
+        "5e783a19e60ebf94bfb2773612276b04f6ea0e9162284f620d2efade6b11693f",
+    # Debian 11.  Do not update: code made with Wayland 1.20 or later does not
+    # load on systems with an older libwayland-client.
+    "w/wayland/libwayland-dev_1.18.0-2~exp1.1_amd64.deb":
+        "3265bf05c0cea760d0e8f5fb5fc68b0f154911de23503e02232dfa59f6b6490c",
+    # Debian 12, the first one with libdecor.
+    "https://snapshot.debian.org/archive/debian/20230701T000000Z/pool/main/"
+    "libd/libdecor-0/libdecor-0-dev_0.1.1-2_amd64.deb":
+        "eba2a249cf553a50d00b293b18d2d618bf509e0675e24ab690129967b18a6481",
+}
+# wayland-scanner turns SDL's protocol files into C.  It has to run on this PC, so
+# it is built here, with the XML parser it needs.
+SCANNER_SOURCES = {
+    "w/wayland/wayland_1.18.0.orig.tar.gz":
+        "102d5556db1524a7737ab76e358b03e5b92a7718f1ac1520bf9686bfd09c8e4a",
+    "e/expat/expat_2.2.6.orig.tar.gz":
+        "574499cba22a599393e28d99ecfa1e7fc85be7d6651d543045244d5b561cb7ff",
 }
 # SDL's CMake files take the name to dlopen from the file name they find, so
 # each stand-in library is named exactly like the one players have installed.
@@ -70,6 +88,18 @@ LIBS = {
     "XSS_LIB": ("libXss.so.1", ()),
     "PULSE_LIB": ("libpulse.so.0", ()),
     "ASOUND_LIB": ("libasound.so.2", ()),
+    "WAYLAND_CLIENT_LIB": ("libwayland-client.so.0", ()),
+    "WAYLAND_EGL_LIB": ("libwayland-egl.so.1", ()),
+    "WAYLAND_CURSOR_LIB": ("libwayland-cursor.so.0", ()),
+    "XKBCOMMON_LIB": ("libxkbcommon.so.0", ()),
+    "DECOR_0_LIB": ("libdecor-0.so.0", ()),
+}
+# Answers for pkg-config, which Windows does not have: the question of SDL's
+# CMake files, word for word.
+PKG_CONFIG = {
+    "PKG_PULSEAUDIO": "libpulse>=0.9.15",
+    "PKG_WAYLAND": "wayland-client>=1.18;wayland-egl;wayland-cursor;egl;xkbcommon>=0.5.0",
+    "PKG_LIBDECOR": "libdecor-0",
 }
 OPTIONS = {
     "SDL_SHARED": "OFF", "SDL_STATIC": "ON", "SDL_STATIC_PIC": "ON",
@@ -80,8 +110,10 @@ OPTIONS = {
     # SDL falls back to its offscreen driver by itself, and then a program
     # without a display runs on unseen instead of reporting an error.
     "SDL_OFFSCREEN": "OFF",
-    "SDL_WAYLAND": "OFF", "SDL_KMSDRM": "OFF", "SDL_OPENGL": "OFF",
-    "SDL_OPENGLES": "OFF", "SDL_VULKAN": "OFF", "SDL_VIVANTE": "OFF",
+    # SDL2 can draw in a Wayland window only through EGL and OpenGL ES 2.
+    "SDL_WAYLAND": "ON", "SDL_WAYLAND_SHARED": "ON", "SDL_WAYLAND_LIBDECOR": "ON",
+    "SDL_WAYLAND_LIBDECOR_SHARED": "ON", "SDL_OPENGLES": "ON",
+    "SDL_KMSDRM": "OFF", "SDL_OPENGL": "OFF", "SDL_VULKAN": "OFF", "SDL_VIVANTE": "OFF",
     "SDL_RPI": "OFF", "SDL_DIRECTFB": "OFF", "SDL_PIPEWIRE": "OFF",
     "SDL_JACK": "OFF", "SDL_ESD": "OFF", "SDL_ARTS": "OFF", "SDL_NAS": "OFF",
     "SDL_SNDIO": "OFF", "SDL_FUSIONSOUND": "OFF", "SDL_OSS": "OFF",
@@ -99,10 +131,19 @@ REQUIRED = {
     "SDL_VIDEO_DRIVER_X11_DYNAMIC_XFIXES": '"libXfixes.so.3"',
     "SDL_VIDEO_DRIVER_X11_DYNAMIC_XRANDR": '"libXrandr.so.2"',
     "SDL_VIDEO_DRIVER_X11_DYNAMIC_XSS": '"libXss.so.1"',
+    "SDL_VIDEO_DRIVER_WAYLAND": "1",
+    "SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC": '"libwayland-client.so.0"',
+    "SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC_EGL": '"libwayland-egl.so.1"',
+    "SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC_CURSOR": '"libwayland-cursor.so.0"',
+    "SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC_XKBCOMMON": '"libxkbcommon.so.0"',
+    "SDL_VIDEO_DRIVER_WAYLAND_DYNAMIC_LIBDECOR": '"libdecor-0.so.0"',
+    "SDL_VIDEO_OPENGL_EGL": "1",
+    "SDL_VIDEO_RENDER_OGL_ES2": "1",
     "SDL_AUDIO_DRIVER_PULSEAUDIO_DYNAMIC": '"libpulse.so.0"',
     "SDL_AUDIO_DRIVER_ALSA_DYNAMIC": '"libasound.so.2"',
 }
 FORBIDDEN = ("SDL_VIDEO_DRIVER_OFFSCREEN",)
+WAYLAND_LICENSES = "Wayland-LICENSES.txt"
 SHIP_X11 = ("X.h", "Xlib.h", "Xatom.h", "Xfuncproto.h", "Xosdefs.h")
 SKIP_SDL = re.compile(r"SDL_(test|opengl|egl|vulkan|config_)")
 
@@ -116,7 +157,12 @@ def bundle_id() -> str:
     return h.hexdigest()
 
 
-def extract_headers(deb: Path, dest: Path) -> None:
+def fetch(path: str, sha: str) -> Path:
+    url = path if path.startswith("https:") else DEBIAN + path
+    return pb.fetch(path.rsplit("/", 1)[1], {"url": url, "sha256": sha})
+
+
+def extract_headers(deb: Path, dest: Path, licenses: dict[str, str]) -> None:
     """Copy usr/include from a .deb (an ar archive holding data.tar.xz)."""
     raw = deb.read_bytes()
     if raw[:8] != b"!<arch>\n":
@@ -132,6 +178,8 @@ def extract_headers(deb: Path, dest: Path) -> None:
         with tarfile.open(fileobj=io.BytesIO(body), mode="r:*") as tf:
             for m in tf:
                 parts = Path(m.name).parts
+                if m.isfile() and parts[-1] == "copyright":
+                    licenses[deb.name] = tf.extractfile(m).read().decode("utf-8")
                 if not m.isfile() or parts[:2] != ("usr", "include") or ".." in parts:
                     continue
                 out = dest.joinpath(*parts[2:])
@@ -139,6 +187,44 @@ def extract_headers(deb: Path, dest: Path) -> None:
                 out.write_bytes(tf.extractfile(m).read())
         return
     raise SystemExit(f"{deb.name} has no data archive")
+
+
+def build_scanner(zig: Path, inc: Path, work: Path) -> Path:
+    """wayland-scanner for the PC that runs this script."""
+    src = work / "scanner"
+    src.mkdir()
+    for path, sha in SCANNER_SOURCES.items():
+        pb.extract_linux_tar(fetch(path, sha), src / path.split("/")[1])
+    wayland = next((src / "wayland").glob("*/src"))
+    expat = next((src / "expat").glob("*/expat/lib"))
+    windows = sys.platform == "win32"
+    names = ["xmlparse.c", "xmlrole.c", "xmltok.c"] + ["loadlibrary.c"] * windows
+    exe = src / ("wayland-scanner.exe" if windows else "wayland-scanner")
+    # wayland-version.h comes from the header package.
+    pb.run([zig, "cc", "-O1", "-w", *(() if windows else ("-DHAVE_STRNDUP",)),
+            "-DXML_STATIC", "-DXML_POOR_ENTROPY", "-DHAVE_MEMMOVE",
+            "-DXML_CONTEXT_BYTES=1024", "-DXML_NS", "-DBYTEORDER=1234",
+            "-I", wayland, "-I", expat, "-I", inc,
+            wayland / "scanner.c", wayland / "wayland-util.c",
+            *[expat / n for n in names], "-o", exe])
+    return exe
+
+
+def write_wayland_licenses(out: Path, src: Path, packages: dict[str, str]) -> None:
+    """SDL's own licence does not cover the Wayland protocols and headers."""
+    parts = ["The SDL2 in the Linux programs contains code made from these files.\n"]
+    for xml in sorted((src / "wayland-protocols").glob("*.xml")):
+        text = xml.read_text(encoding="utf-8")
+        found = re.findall(r"<copyright>(.*?)</copyright>", text, re.S) or \
+            re.findall(r"<!--(.*?[Cc]opyright.*?)-->", text, re.S)
+        if not found:
+            raise SystemExit(f"{xml.name} has no copyright text")
+        body = "\n".join(line.strip() for line in found[0].strip().splitlines())
+        parts.append(f"==== {xml.name}\n\n{body}\n")
+    for name, text in packages.items():
+        if re.match(r"lib(wayland|xkbcommon|decor)", name):
+            parts.append(f"==== headers from {name}\n\n{text.strip()}\n")
+    out.write_text("\n".join(parts), encoding="utf-8", newline="\n")
 
 
 def check_config(text: str) -> None:
@@ -162,8 +248,10 @@ def build(force: bool = False) -> Path:
             shutil.rmtree(d)
     root, inc, lib = work / "root", work / "root" / "include", work / "root" / "lib"
     lib.mkdir(parents=True)
+    licenses: dict[str, str] = {}
     for path, sha in HEADERS.items():
-        extract_headers(pb.fetch(path.rsplit("/", 1)[1], {"url": DEBIAN + path, "sha256": sha}), inc)
+        extract_headers(fetch(path, sha), inc, licenses)
+    scanner = build_scanner(zig, inc, work)
     pb.extract_linux_tar(pb.fetch("SDL2-2.32.10.tar.gz"), work / "src")
     src = next((work / "src").glob("SDL2-*"))
 
@@ -177,11 +265,15 @@ def build(force: bool = False) -> Path:
     defs.update({
         "X_INCLUDEDIR": inc.as_posix(),
         "ALSA_INCLUDE_DIR": inc.as_posix(), "ALSA_LIBRARY": defs["ASOUND_LIB"],
-        # Answers for pkg-config, which Windows does not have.
-        "PKG_PULSEAUDIO_FOUND": "1", "__pkg_config_checked_PKG_PULSEAUDIO": "1",
-        "__pkg_config_arguments_PKG_PULSEAUDIO": "libpulse>=0.9.15",
-        "CMAKE_BUILD_TYPE": "Release", "CMAKE_C_FLAGS": f"-I{inc.as_posix()}",
+        "WAYLAND_SCANNER": scanner.as_posix(),
+        "CMAKE_BUILD_TYPE": "Release",
+        # libdecor.h is in a folder of its own; SDL brings the EGL and GLES headers.
+        "CMAKE_C_FLAGS": " ".join(f"-I{d.as_posix()}" for d in (
+            inc, inc / "libdecor-0", src / "src" / "video" / "khronos")),
     })
+    for name, question in PKG_CONFIG.items():
+        defs.update({f"{name}_FOUND": "1", f"__pkg_config_checked_{name}": "1",
+                     f"__pkg_config_arguments_{name}": question})
     z = zig.as_posix()
     toolchain = work / "toolchain.cmake"
     toolchain.write_text(f"""set(CMAKE_SYSTEM_NAME Linux)
@@ -216,6 +308,7 @@ set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
         shutil.copy2(h, out / "include" / h.name)
     for name in SHIP_X11:
         shutil.copy2(inc / "X11" / name, out / "include" / "X11" / name)
+    write_wayland_licenses(out / WAYLAND_LICENSES, src, licenses)
     marker.write_text(bundle_id() + "\n", encoding="utf-8", newline="\n")
     print(f"built {out} ({(out / 'lib' / 'libSDL2.a').stat().st_size} byte library)")
     return out

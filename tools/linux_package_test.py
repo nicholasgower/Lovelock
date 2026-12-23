@@ -11,8 +11,9 @@ bars and plays a 440 Hz tone.  Private Xvfb and PulseAudio servers are started,
 so nothing appears or sounds on this machine.  SDL's dummy drivers are never used:
 they hid that v0.6.0 could open neither a window nor a sound device.
 
-Needs Xvfb, xwininfo, xwd, xdotool, pulseaudio, pactl, parec and readelf.  Works with
-Python 3.6 so that it also runs inside old distributions.
+Needs Xvfb, xwininfo, xwd, xdotool, pulseaudio, pactl, parec and readelf.  With
+--wayland it also opens both windows natively in Weston, which draws into the same
+Xvfb; that needs weston and Mesa's EGL and GLES libraries.  Works with Python 3.6 so that it also runs inside old distributions.
 """
 import argparse
 import array
@@ -151,18 +152,21 @@ class Test:
             pass
         p.wait()
 
-    def servers(self):
+    def xserver(self, size="1600x1000"):
         rfd, wfd = os.pipe()
         # Without -noreset the server restarts whenever its last client leaves, and
         # refuses a program that connects just then (xwininfo runs while one starts).
-        self.start(["Xvfb", "-noreset", "-displayfd", wfd, "-screen", "0", "1600x1000x24",
+        self.start(["Xvfb", "-noreset", "-displayfd", wfd, "-screen", "0", size + "x24",
                     "-nolisten", "tcp"], "xvfb.log", pass_fds=(wfd,))
         os.close(wfd)
         number = os.read(rfd, 16).decode().strip()
         os.close(rfd)
         if not number:
-            raise SystemExit("Xvfb did not start:\n" + self.log("xvfb.log"))
+            raise SystemExit("Xvfb did not start:\n" + self.log("xvfb.log")[-600:])
         self.env["DISPLAY"] = ":" + number
+
+    def servers(self):
+        self.xserver()
         sock = self.work / "run" / "pulse.sock"
         self.start(["pulseaudio", "-n", "--daemonize=no", "--exit-idle-time=-1",
                     "--use-pid-file=no", "--disable-shm=yes",
@@ -265,14 +269,57 @@ def check_game(t, name, p, log):
     wid = t.window("^Lovelock$", p)
     if not t.check(name + ": the game window opens", wid is not None, t.log(log)[-1500:]):
         return
-    time.sleep(1)
-    n = len(t.colors(wid))
+    # SDL replaces its first window when the renderer needs another kind, so the one
+    # found above may be gone: look it up again for each picture.
+    end, n = time.time() + 10, 0
+    while n != 16 and time.time() < end and p.poll() is None:
+        time.sleep(1)
+        wid = t.window("^Lovelock$", p, 2)
+        t.bars = set(t.colors(wid)) if wid else set()
+        n = len(t.bars)
     t.check(name + ": it shows the 16 color bars", n == 16, "%d colors" % n)
     streams = output(["pactl", "list", "short", "sink-inputs"], t.env).strip()
     t.check(name + ": PulseAudio has a stream from the game", bool(streams), streams)
     peak, hz = t.recorded(3)
     t.check(name + ": the 440 Hz tone reaches the sound server",
             peak > 500 and 420 < hz < 460, "peak %d, %d Hz" % (peak, hz))
+
+
+def gl_loaded(t, program):
+    """Has a running program of this test opened the graphics driver?"""
+    for p in Path("/proc").glob("[0-9]*"):
+        try:
+            if os.readlink(str(p / "exe")) == str(program):
+                return "libEGL" in (p / "maps").read_text()
+        except OSError:
+            pass
+    return None
+
+
+def check_wayland(t, exe, built, play):
+    """Native windows: DISPLAY is not set, so XWayland cannot be what works."""
+    p = t.start(["weston", "--backend=x11-backend.so", "--renderer=pixman", "--no-config",
+                 "--socket=weston", "--idle-time=0", "--width=800", "--height=500"], "weston.log")
+    wid = t.window("^Weston", p)
+    if not t.check("Weston starts", wid is not None, t.log("weston.log")[-800:]):
+        return
+    time.sleep(2)
+    before = set(t.colors(wid))
+    env = {k: v for k, v in t.env.items() if k != "DISPLAY"}
+    env["WAYLAND_DISPLAY"] = "weston"
+    for name, cmd in (("setup window", [exe, "--gui"]), ("game", play)):
+        log = "wayland-%s.log" % name.split()[0]
+        q = t.start(cmd, log, env)
+        time.sleep(4)
+        seen = set(t.colors(wid))
+        shown = t.bars <= seen if name == "game" else len(seen - before) >= 3
+        t.check("native Wayland: the %s is drawn" % name, q.poll() is None and shown,
+                "%d new colors" % len(seen - before) if shown else t.log(log)[-1200:])
+        if name == "game":
+            t.check("native Wayland: the game draws with OpenGL ES", gl_loaded(t, built) is True)
+        t.stop(q)
+        time.sleep(1)
+    t.stop(p)
 
 
 def check_upgrade(t, exe, data, built):
@@ -325,7 +372,7 @@ def check_lifter(t, stage, python=None):
             "" if p.returncode == 0 else p.stdout.decode("utf-8", "replace")[-800:])
 
 
-def run(t, stage):
+def run(t, stage, wayland):
     exe, data = stage / "Lovelock", t.work / "data folder"
     built = data / "build" / "Lovelock"
     check_binary(t, "setup program", exe)
@@ -361,9 +408,12 @@ def run(t, stage):
     # Drivers this SDL2 does not have, which players may have set for other games.
     p = t.start(play, "play.log", dict(t.env, SDL_VIDEODRIVER="wayland", SDL_AUDIODRIVER="pipewire"))
     check_game(t, "--play with other SDL drivers set", p, "play.log")
+    t.check("on X11 the game draws without the graphics driver", gl_loaded(t, built) is False)
     t.stop(p)
     t.check("the game says that it chose other drivers", t.log("play.log").count("note: SDL_") == 2)
     check_no_display(t, "game", play)
+    if wayland:
+        check_wayland(t, exe, built, play)
 
     # ALSA alone, for systems without PulseAudio or PipeWire.
     (t.work / "home" / ".asoundrc").write_text("pcm.!default { type null }\n")
@@ -387,11 +437,13 @@ def main():
     src.add_argument("--stage", type=Path, help="unpacked release folder (not changed)")
     src.add_argument("--appimage", type=Path)
     ap.add_argument("--work", type=Path, default=ROOT / "work" / "linux_package_test")
+    ap.add_argument("--wayland", action="store_true", help="also test native Wayland windows")
     args = ap.parse_args()
     if not sys.platform.startswith("linux"):
         print("linux_package_test: Linux only", file=sys.stderr)
         return 2
-    missing = [c for c in ("Xvfb", "xwininfo", "xwd", "xdotool", "pulseaudio", "pactl", "parec", "readelf")
+    missing = [c for c in ("Xvfb", "xwininfo", "xwd", "xdotool", "pulseaudio", "pactl", "parec", "readelf") +
+               (("weston",) if args.wayland else ())
                if not shutil.which(c)]
     if missing:
         print("linux_package_test: missing " + ", ".join(missing), file=sys.stderr)
@@ -414,7 +466,7 @@ def main():
         else:
             stage = work / "install folder"
             shutil.copytree(str(args.stage), str(stage))
-        run(t, stage)
+        run(t, stage, args.wayland)
     finally:
         for p in reversed(t.procs):
             t.stop(p)
