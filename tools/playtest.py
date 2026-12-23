@@ -3929,6 +3929,9 @@ def service_results(run: Run) -> list[tuple[str, int]]:
         r"\[SERVICE\] (save|load) '.*' result=(\d+)", run.text)]
 
 
+SAVE_FAIL_READ = 7         # SaveResult in save_service.h
+
+
 def quick_run(name, seconds, ui, args, mouse=(), keys=(), snaps=(), prepare=None,
               extra=None, planet=True):
     """A run driven by quick-save and quick-load shortcuts."""
@@ -3951,20 +3954,20 @@ def scenario_quick_slots(args, verbose):
     # slot's contents by letting time pass, and answer the question.
     ui = [
         (13800, "press:Ctrl+1"), (14300, "press:Ctrl+Shift+1"),
-        (15100, "press:Ctrl+Shift+1"),
-        (15800, "press:Ctrl+2"), (17500, "press:Ctrl+Shift+1"), # time passed
-        (18000, "snap:ask"), (18100, "key:ENTER"),              # = Cancel
-        (18600, "press:Ctrl+Shift+1"), (19000, "press:Ctrl+3"), # ignored: open
-        (19200, "key:ESC"),
-        (19700, "press:Ctrl+Shift+1"), (20100, "key:TAB"), (20300, "key:ENTER"),
+        (15600, "press:Ctrl+Shift+1"),
+        (16600, "press:Ctrl+2"), (18300, "press:Ctrl+Shift+1"), # time passed
+        (18700, "snap:ask"), (18800, "key:ENTER"),              # = Cancel
+        (19300, "press:Ctrl+Shift+1"), (19700, "press:Ctrl+3"), # ignored: open
+        (19900, "key:ESC"),
+        (20400, "press:Ctrl+Shift+1"), (20800, "key:TAB"), (21000, "key:ENTER"),
     ]
-    run = quick_run("quick_slots", 22, ui, args,
+    run = quick_run("quick_slots", 24, ui, args,
                     slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["pause"]) +
-                    slow_drag_events(16300, *SPEED_TITLE, *SPEED_ITEMS["fast"]),
-                    snaps=[(13700, "ready"), (15000, "before"), (15700, "after")])
+                    slow_drag_events(17100, *SPEED_TITLE, *SPEED_ITEMS["fast"]),
+                    snaps=[(13700, "ready"), (15500, "before"), (16500, "after")])
     common_boot_checks(c, run)
-    want = ["Saved: Slot 1", "Loaded: Slot 1", "Loaded: Slot 1", "Saved: Slot 2",
-            "Loaded: Slot 1"]
+    want = ["Saved: Slot 1 (Random World)", "Loaded: Slot 1 (Random World)", "Loaded: Slot 1 (Random World)", "Saved: Slot 2 (Random World)",
+            "Loaded: Slot 1 (Random World)"]
     c.need(osd_texts(run) == want, f"status texts {osd_texts(run)}, want {want}")
     want = [("save", 0), ("load", 0), ("load", 0), ("save", 0),
             ("load", 4), ("load", 4), ("load", 4), ("load", 0)]
@@ -4000,7 +4003,7 @@ def scenario_quick_slots(args, verbose):
                (t + 3000, "key:ENTER")]
     # An Uncapped planet soon has an event to report; Enter closes the notice.
     run = quick_run("quick_slots_speeds", 37, ui, args, mouse, prepare=seed,
-                    keys=[(t, KEY_ENTER) for t in range(32200, 36800, 100)])
+                    keys=[(t, KEY_ENTER) for t in range(32200, 36800, 400)])
     common_boot_checks(c, run)
     loads = [r for op, r in service_results(run)]
     c.need(loads == [4, 0] * 5, f"loads at each speed {loads}")
@@ -4029,9 +4032,9 @@ def scenario_quick_slots(args, verbose):
     run = quick_run("quick_slots_busy", 36, ui, args, mouse, keys,
                     snaps=[(22200, "dialog"), (29300, "saved"), (32000, "closed")])
     common_boot_checks(c, run)
-    want = ["Not available right now", "Saved: Slot 2", "Not available right now",
+    want = ["Not available right now", "Saved: Slot 2 (Random World)", "Not available right now",
             "Not available right now", "Slot 3: There is no save here.",
-            "Saved: Slot 3"]
+            "Saved: Slot 3 (Random World)"]
     c.need(osd_texts(run) == want, f"busy texts {osd_texts(run)}, want {want}")
     own = run.run_dir / "test.pla"
     c.need(own.is_file() and own.stat().st_size == 40987,
@@ -4066,17 +4069,77 @@ def scenario_quick_slots(args, verbose):
     c.need(len(set(titles)) > 4, f"the planet stopped running: {titles[-3:]}")
 
     # 5. From the title screen, then Save Planet must ask for a name.
-    run = quick_run("quick_slots_title", 13, [(3200, "press:Ctrl+Shift+1")], args,
+    run = quick_run("quick_slots_title", 13, [(2800, "press:Ctrl+2"), (4000, "press:Ctrl+Shift+1")], args,
                     mouse=drag_events(8000, 10, 8, *FILE_SAVE), prepare=seed,
                     planet=False, snaps=[(7500, "running"), (10500, "dialog")])
     common_boot_checks(c, run)
-    c.need(osd_texts(run) == ["Loaded: Slot 1"], f"texts {osd_texts(run)}")
+    c.need(osd_texts(run) == ["No planet is loaded",
+                              "Loaded: Slot 1 (Random World)"], f"texts {osd_texts(run)}")
     c.need("[COPYPROT]" not in run.text, "the copy-protection question came up")
     a, b = run.snap("running"), run.snap("dialog")
     if c.need(bool(a and b), "missing snapshot"):
         d = diff_pixels(a, b, (130, 40, 420, 310))
         c.need(d > 20000, f"Save Planet did not ask for a name ({d})")
     c.need(quick_slot(run, 1) == one, "Save Planet wrote to the slot")
+
+    # 6. Saves that must not happen, through the real program: no backup of the
+    # old file, a read-only file, a file that cannot be read, two at once.
+    def awkward(d):
+        seed(d, 1, one)
+        seed(d, 2, one)
+        (d / "work" / "quick" / "slot_2.pla").chmod(0o444)
+        (d / "work" / "quick" / "slot_3.pla").mkdir()
+    ui = [(13500, "press:Ctrl+1"), (15000, "press:Ctrl+2"),
+          (16500, "press:Ctrl+Shift+3"), (18000, "press:Ctrl+1"),
+          (18000, "press:Ctrl+3")]
+    run = quick_run("quick_slots_refused", 24, ui, args, prepare=awkward,
+                    extra={"SIMEARTH_SAVE_FAULT": "backup"})
+    (run.run_dir / "work" / "quick" / "slot_2.pla").chmod(0o666)
+    common_boot_checks(c, run)
+    kept = ("Slot 1: Not saved: the old save could not be backed up, so it was "
+            "kept.")
+    texts = osd_texts(run)
+    c.need(texts[:2] == [kept, "Slot 2: Not saved: the file or folder is "
+                         "read-only."] and
+           texts[2:3] and texts[2].startswith("Slot 3: ") and
+           sorted(texts[3:5]) == sorted([kept, "Slot 3: not saved, Lovelock is "
+                                         "busy"]), f"refused: texts {texts}")
+    c.need(service_results(run)[2:3] == [("load", SAVE_FAIL_READ)],
+           f"refused: results {service_results(run)}")
+    c.need(quick_slot(run, 1) == one and quick_slot(run, 2) == one,
+           "refused: an old slot changed")
+    c.need(not list((run.run_dir / "work" / "backups").glob("*")),
+           "refused: half a backup was left")
+
+    # 7. The slot folder leads into the game folder (a copy of it).
+    game = ROOT / "work" / "playtest" / "quick_slots_game_copy"
+    if game.exists():
+        remove_tree(game)
+    shutil.copytree(args.game_dir, game)
+    before = sorted(x.name for x in game.iterdir())
+    links = []
+
+    def linked(d):
+        link = d / "work" / "quick"
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(game)],
+                           check=True, stdout=subprocess.DEVNULL)
+        else:
+            link.symlink_to(game, target_is_directory=True)
+        links.append(link)
+    copy = argparse.Namespace(**{**vars(args), "game_dir": str(game)})
+    try:
+        run = quick_run("quick_slots_game", 16, [(13500, "press:Ctrl+1")], copy,
+                        prepare=linked)
+    finally:
+        for link in links:      # the link only, not what it leads to
+            os.rmdir(link) if os.name == "nt" else link.unlink()
+    common_boot_checks(c, run)
+    c.need(osd_texts(run) == ["Slot 1: Not saved: Lovelock does not write to the "
+                              "original game folder."], f"game: {osd_texts(run)}")
+    c.need(sorted(x.name for x in game.iterdir()) == before,
+           "game: something was written to the game folder")
+    remove_tree(game)
     return c, run
 
 

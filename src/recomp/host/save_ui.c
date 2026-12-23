@@ -301,7 +301,9 @@ static void quick(SaveOp op, int slot, unsigned long now)
     set_target(path, label);
     if (op == SAVE_OP_SAVE &&
         !save_dir_prepare(dir, sim_runtime_game_dir(), err, sizeof err)) {
-        SaveOutcome o = { SAVE_FAIL_NOT_WRITABLE, 0, 0 };
+        SaveOutcome o;
+        memset(&o, 0, sizeof o);
+        o.result = SAVE_FAIL_NOT_WRITABLE;
         fprintf(stderr, "[SAVE] quick slots: %s\n", err);
         if (!save_path_check(path, sim_runtime_game_dir(), err, sizeof err))
             o.result = SAVE_FAIL_REFUSED;

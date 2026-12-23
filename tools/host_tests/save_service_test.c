@@ -197,7 +197,9 @@ static void step(void) { put16(DG(0x0AC0), get16(DG(0x0AC0)) + 1u); }
 static SaveOutcome go(SaveOp op, const char *path, unsigned flags)
 {
     SaveRequest r = { op, flags, path, 500 };
-    SaveOutcome o = { (SaveResult)99, 0, 0 };
+    SaveOutcome o;
+    memset(&o, 0, sizeof o);
+    o.result = (SaveResult)99;
     guest.prompts = guest.natives = guest.calls = 0;
     SaveTicket t = save_service_request(&r);
     CHECK(t != 0 && save_service_busy());
@@ -469,6 +471,7 @@ static void test_other_planet(void)
     uint16_t v[4] = { 0, 0, 0, 0 };
     SaveRequest r = { SAVE_OP_SAVE, 0, "a.pla", 0 };
     SaveOutcome o;
+    memset(&o, 0, sizeof o);
     setup();
     CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK);
     for (int i = 0; i < 5; i++) {
