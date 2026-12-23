@@ -457,6 +457,37 @@ static void test_page_mouse(int w, int h)
     CHECK(!is_open());
 }
 
+/* The first column of an entry's text, drawn with the planet `age` million years old. */
+static int first_digit(uint32_t age, uint32_t px[HW_FONT_W * 8])
+{
+    HwRect r;
+    int n = 0;
+    fresh();
+    GuestNotice e = notice(GUEST_NOTICE_STORY, 0x6A, 750007, "Mammals have evolved.");
+    e.when.time_age = age;
+    event_log_add(&e);
+    draw();
+    events_page_poll();
+    draw();
+    CHECK(events_page_row_rect(event_log_latest(), &r) && r.h >= 8);
+    for (int y = r.y + r.h / 2 - 4; y < r.y + r.h / 2 + 4; y++)
+        for (int x = r.x + 2; x < r.x + 2 + HW_FONT_W; x++)
+            px[n++] = g_surface.px[y * g_surface.w + x];
+    return n;
+}
+
+/* The longest date, "10,004,750,007.0", keeps its first digit. */
+static void test_page_long_date(int w, int h)
+{
+    uint32_t one[HW_FONT_W * 8], two[HW_FONT_W * 8];
+    fresh();
+    open_page(w, h);
+    int n = first_digit(10004, one);
+    CHECK(first_digit(20004, two) == n);
+    CHECKF(memcmp(one, two, sizeof one) != 0, "%dx%d first digit is cut off", w, h);
+    host_pages_close(&g_pages, HOST_PAGE_EVENTS);
+}
+
 /* The game goes on while the page is open. */
 static void test_page_live(void)
 {
@@ -498,6 +529,7 @@ int main(void)
     for (int i = 0; i < 4; i++) {
         test_page_keys(size[i][0], size[i][1]);
         test_page_mouse(size[i][0], size[i][1]);
+        test_page_long_date(size[i][0], size[i][1]);
     }
     test_page_live();
     hw_surface_free(&g_surface);

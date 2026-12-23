@@ -369,7 +369,7 @@ static void draw_row(HwCtx *c, const Layout *lo, const Row *row, HwRect r)
     hw_list_draw_row(c, r, sel ? HW_SELECTED : 0);
     date_text(e->notice.when, text, sizeof text);
     text[strcspn(text, " ")] = '\0';    /* the unit is below the list */
-    int w = 16;                         /* "4,500,001,990.6" */
+    int w = 17;                         /* "10,004,750,007.4" */
     hw_text(c, r.x + 2 + (w - 1 - hw_text_cols(text)) * HW_FONT_W, y, lo->font, text,
             w, hw_color(c, sel ? HW_COL_TEXT_SELECTED : HW_COL_TEXT_VALUE));
     char times[24] = "";
