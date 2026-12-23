@@ -11,8 +11,10 @@
  * host-test-sources: src/recomp/host/host_pointer.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
 #include "recomp/host/host_actions.h"
@@ -313,6 +315,12 @@ static void test_draw(void)
     hw_surface_free(&s);
 }
 
+static void test_speech(void)
+{
+    setup(1, 640, 350);
+    SPEAKS(&g_pages, HOST_PAGE_HUB, "Lovelock menu|Back to the game, F9|Esc");
+}
+
 int main(void)
 {
     test_entries();
@@ -321,5 +329,6 @@ int main(void)
     test_load();
     test_pause();
     test_draw();
+    test_speech();
     return ht_finish("page_hub");
 }

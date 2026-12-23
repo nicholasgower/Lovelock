@@ -114,6 +114,9 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
         cmd += src + ["-o", str(exe), "-lm"]
         if os.name == "nt":
             cmd.append("-lgdi32")
+        elif sys.platform.startswith("linux"):
+            # speech_engine_test.c looks its own functions up with dlsym().
+            cmd += ["-rdynamic", "-ldl", "-lpthread"]
         if where_dir and where_dir not in env.get("PATH", "").split(os.pathsep):
             env["PATH"] = where_dir + os.pathsep + env.get("PATH", "")
         shown = " ".join(cmd)
@@ -161,6 +164,29 @@ def host_action_ids() -> list[str]:
     return ids
 
 
+def check_pages_speak() -> bool:
+    """Every modal page needs a SPEAKS() check in a C test (host_tests/speaks.h),
+    so that a page speech cannot read does not go unnoticed."""
+    ids = {}
+    for p in (ROOT / "src").rglob("*.c"):
+        if "gen" in p.parts:
+            continue
+        text = re.sub(r"/\*.*?\*/", "", p.read_text(encoding="utf-8"), flags=re.S)
+        for body in re.findall(r"\bHostPageDef\s+\w+\s*=\s*\{(.*?)\};", text, re.S):
+            if "HOST_PAGE_HUD" not in body:
+                name = re.match(r'\s*(?:\.id\s*=\s*)?("?\w+"?)', body)[1]
+                ids[name] = p.name
+    if "HOST_PAGE_HUB" not in ids or "HOST_UI_PAGE_SETTINGS" not in ids:
+        raise RuntimeError(f"cannot find the overlay pages, only {ids}")
+    tested = {m for t in (TOOLS / "host_tests").glob("*_test.c")
+              for m in re.findall(r"\bSPEAKS\([^,]+,\s*(\"?\w+\"?)",
+                                  t.read_text(encoding="utf-8"))}
+    for name in sorted(ids.keys() - tested):
+        print(f"FAIL page {name} ({ids[name]}) has no SPEAKS() check in "
+              "tools/host_tests/ (docs/SPEECH.md)")
+    return ids.keys() <= tested
+
+
 def run_test(exe: Path) -> bool:
     run_dir = BASE / "run" / exe.stem
     shutil.rmtree(run_dir, ignore_errors=True)
@@ -185,7 +211,7 @@ def run_c_selftests(compiler: str, only: str | None, verbose: bool) -> bool:
     if not tests:
         print(f"no C test matches {only!r}", file=sys.stderr)
         return False
-    ok = True
+    ok = check_pages_speak()
     for test in tests:
         exe = compile_test(test, compiler, verbose)
         if exe is None:

@@ -9,11 +9,13 @@
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/export_file.c
  * host-test-sources: src/recomp/host/host_path.c src/recomp/host/png_write.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "host_test.h"
+#include "speaks.h"
 #include "recomp/host/map_palette.h"
 #include "recomp/host/page_mapview.h"
 #include "recomp_symbols.h"
@@ -693,6 +695,12 @@ static void test_export(void)
     key(HOST_UI_KEY_ESCAPE);
 }
 
+static void test_speech(void)
+{
+    start(640, 350);
+    SPEAKS(&g_pages, HOST_PAGE_MAPVIEW, "Map viewer|Tab next");
+}
+
 int main(void)
 {
     test_palette();
@@ -705,5 +713,6 @@ int main(void)
     test_arrows();
     test_planets();
     test_export();
+    test_speech();
     return ht_finish("mapview");
 }

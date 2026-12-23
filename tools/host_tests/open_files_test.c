@@ -13,11 +13,13 @@
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_osd.c
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c
  */
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
 #endif
 #include "host_test.h"
+#include "speaks.h"
 #include "settings_stubs.h"
 #include "recomp/host/file_assoc.h"
 #include "recomp/host/host_osd.h"
@@ -618,6 +620,7 @@ static void test_page(void)
     CHECK(recents_page_init(&g_pages, reveal) == 0);
     host_pages_open(&g_pages, HOST_PAGE_RECENTS);
     CHECK(!recents_page_button_rect(RECENTS_ASSOC, &r));    /* not available here */
+    SPEAKS(&g_pages, HOST_PAGE_RECENTS, "Recent planets|save or load|Enter open");
     key(HOST_UI_KEY_ENTER);                                 /* an empty list */
     key(HOST_UI_KEY_DELETE);
     CHECK(open_request_poll(1) == 0 && !recents_page_message()[0]);

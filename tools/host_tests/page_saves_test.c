@@ -8,8 +8,10 @@
  * host-test-sources: src/recomp/host/pla_file.c src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/map_palette.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "save_fixture.h"
+#include "speaks.h"
 #include "recomp/host/page_saves.h"
 
 static HostPages g_pages;
@@ -108,6 +110,7 @@ static void test_browse(void)
     CHECK(!strcmp(name(0), "alpha.pla") && !strcmp(name(2), "gamma.pla"));
     CHECK(!strcmp(chosen(), "alpha.pla"));
     draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Saved planets|Planets, tab|alpha.pla|Terra|Enter load");
 
     key(HOST_UI_KEY_UP);                                    /* wraps */
     CHECK(!strcmp(chosen(), "gamma.pla"));

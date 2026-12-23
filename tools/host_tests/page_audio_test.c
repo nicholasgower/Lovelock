@@ -7,8 +7,10 @@
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
  * host-test-sources: src/recomp/host/page_audio.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "recomp/host/page_audio.h"
 #include "recomp/audio_output.h"
 #include "settings_stubs.h"
@@ -89,6 +91,7 @@ static void open_page(const char *text, HostUiSource source, int w, int h)
     key(HOST_UI_KEY_ENTER);
     CHECK(host_pages_is_top(&g_ui.pages, HOST_UI_PAGE_AUDIO));
     draw(w, h);
+    SPEAKS(&g_ui.pages, HOST_UI_PAGE_AUDIO, "Output device|Now playing on|Enter use");
 }
 
 static int click(HwRect r)

@@ -15,11 +15,13 @@
  * host-test-sources: src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_error.c
+ * host-test-sources: src/recomp/host/host_speech.c
  */
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700       /* putenv */
 #endif
 #include "host_test.h"
+#include "speaks.h"
 #include "recomp/file_dialog.h"
 #include "recomp/runtime16.h"
 #include "recomp/host/autosave.h"
@@ -624,6 +626,7 @@ static void test_ui(void)
         save_ui_quick_load(2);
         passes();
         CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE));
+        SPEAKS(&g_pages, SAVE_UI_PAGE, "Load Slot 2|Cancel, button|unsaved progress");
         save_ui_quick_save(2);              /* not while it is open */
         passes();
         CHECK(!save_ui_load("work/quick/slot_2.pla", "x"));

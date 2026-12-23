@@ -9,8 +9,10 @@
  * host-test-sources: src/recomp/host/host_clipboard.c src/recomp/host/host_path.c
  * host-test-sources: src/recomp/host/save_paths.c src/recomp/host/export_file.c
  * host-test-sources: src/recomp/host/host_dpi.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "recomp/host/page_setup.h"
 #include "recomp/host/pla_file.h"
 #include "recomp/host/preboot.h"
@@ -432,6 +434,13 @@ static void test_import(void)
           strlen(r.failed_names) < sizeof r.failed_names);
 }
 
+static void test_speech(void)
+{
+    start("", NULL);
+    host_pages_set_client(&g_pages, W, H);
+    SPEAKS(&g_pages, HOST_PAGE_SETUP, "Set up Lovelock|Choose..., button|SimEarth for DOS|SIMEARTH_DIR");
+}
+
 int main(void)
 {
     test_flow();
@@ -443,5 +452,6 @@ int main(void)
     test_only_saves();
     test_layout();
     test_import();
+    test_speech();
     return ht_finish("page_setup_test");
 }

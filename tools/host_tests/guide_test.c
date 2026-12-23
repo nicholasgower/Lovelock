@@ -8,8 +8,10 @@
  * host-test-sources: src/recomp/host/guest_windows.c src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "recomp/host/guest_windows.h"
 #include "recomp/host/guide_cards.h"
 #include "recomp/host/guide_checklist.h"
@@ -477,6 +479,13 @@ static void test_cards(void)
     }
 }
 
+static void test_speech(void)
+{
+    setup(640, 350);
+    host_pages_open(&g_pages, HOST_PAGE_GUIDE);
+    SPEAKS(&g_pages, HOST_PAGE_GUIDE, "Guide|Start a planet|New Planet|Enter");
+}
+
 int main(void)
 {
     g_mem = (uint8_t *)calloc(1, MEM);
@@ -487,6 +496,7 @@ int main(void)
     test_panel();
     test_page();
     test_cards();
+    test_speech();
     hw_surface_free(&g_s);
     free(g_mem);
     return ht_finish("guide_test");

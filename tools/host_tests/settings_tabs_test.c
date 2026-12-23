@@ -6,8 +6,10 @@
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "recomp/host_ui.h"
 #include "recomp/host/host_clipboard.h"
 #include "settings_stubs.h"
@@ -1123,6 +1125,12 @@ static void test_drawing(void)
     CHECK(memcmp(a, b, N) != 0);
 }
 
+static void test_speech(void)
+{
+    open_ui("# x\n", 640, 350);
+    SPEAKS(&g_ui.pages, HOST_UI_PAGE_SETTINGS, "Lovelock Settings|Display, tab|Scale, choice, auto|Tab next tab");
+}
+
 int main(void)
 {
     test_keyboard();
@@ -1147,6 +1155,7 @@ int main(void)
     test_step_setting();
     test_restart();
     test_drawing();
+    test_speech();
     remove(PREFS);
     return ht_finish("settings_tabs");
 }
