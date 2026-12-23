@@ -61,6 +61,7 @@
 #define SDL_MAIN_HANDLED
 #endif
 #include <SDL.h>
+#include "platform/sdl_video_start.h"
 #include "platform/font8x8.h"
 #endif
 
@@ -1534,7 +1535,7 @@ static int sdl_show_platform_crash_ui(const char *report_text,
     (void)report_path;
     int sdl_was_init = SDL_WasInit(SDL_INIT_VIDEO) != 0;
     if (!sdl_was_init) {
-        if (SDL_Init(SDL_INIT_VIDEO) != 0) return -1;
+        if (sdl_video_start() != 0) return -1;
     }
     SDL_Window *win = SDL_CreateWindow("Lovelock - Crash Report",
         SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
@@ -1886,6 +1887,14 @@ void crash_report_classify_guest_exit(int exit_code, char *kind,
     }
     if (kind && kind_cap) snprintf(kind, kind_cap, "%s", k);
     if (summary && summary_cap) snprintf(summary, summary_cap, "%s", sum);
+}
+
+int crash_report_console_contains(const char *text)
+{
+    crash_report_sync_console();
+    size_t len = ring_snapshot(g_console_snapshot, sizeof g_console_snapshot,
+                               NULL, NULL);
+    return buffer_contains(g_console_snapshot, len, text);
 }
 
 const char *crash_report_last_report_path(void) { return CRASH_REPORT_FILE; }

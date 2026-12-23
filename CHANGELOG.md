@@ -4,6 +4,29 @@
 
 ### Added
 
+- **Error page (`docs/CRASH.md`, #27):** when the game cannot start, or a save,
+  backup, snapshot or file window fails, Lovelock now says what failed, names the
+  file or folder and tells you what to do.  Buttons copy the details, open the
+  folder, choose the game folder, start in safe mode or reset the display
+  settings, depending on the problem.  Console messages and exit codes are
+  unchanged, and runs without a window show nothing.
+- **Remembered window (`docs/QOL.md`, #43):** Lovelock reopens its window on the
+  same monitor, at the same place and size, and maximized or fullscreen if it was.
+  If that monitor is gone, the window opens where you can see all of it.
+  `--scale`, `--display-aspect`, `--fullscreen` and `--windowed` still win and are
+  not remembered.  Turn it off with **Display > Remember window** in F9 or `--no-remember-window`; both
+  resets there also forget the saved place.
+- **Display filters and aspect ratio (`docs/QOL.md`, #42):** the Display tab has
+  three new settings.  Filter offers exact pixels, a sharp filter for uneven
+  window sizes, and a CRT look with scanlines.  Aspect offers square pixels, 4:3
+  as on a monitor of the time, or stretch.  Scaling offers whole-number sizes or
+  the largest fit.  They apply at once, and clicks still land where you point.
+  The defaults look exactly as before, and saves and screenshots do not change.
+- **PC speaker tone (`docs/AUDIO.md`, #67):** the Audio tab can soften the PC
+  speaker's harsh buzz with a gentle filter or a low-pass filter with its own
+  cutoff, and play a tone to preview it.  This only affects PC speaker mode
+  (`--sound pc`); the default sound setting plays AdLib.  The original sound stays
+  the default and is unchanged.
 - **Change host shortcuts (`docs/QOL.md`, #47):** the Input tab of the F9 settings
   has a Keyboard shortcuts page for fullscreen, screenshots and opening the
   settings.  It warns before taking a key from another function or from the game,
@@ -109,6 +132,40 @@
   320x200 modes.  It also takes PageUp/PageDown, the mouse wheel and a
   scrollbar when the window is too small for the whole list.  Underneath is a
   new widget and page layer (`src/recomp/host/`) for future overlays.
+
+### Fixed
+
+- **AppImage on systems without glibc:** on Alpine or NixOS the AppImage now says
+  what is missing instead of only "not found".
+
+## 0.6.1 — 2026-12-22
+
+Patch release for the Linux download.  There are no new features, and the game
+itself is unchanged on Windows.
+
+### Fixed
+
+- **Window and sound in the Linux download (`docs/RELEASE.md`):** the Linux
+  tarball and AppImage of 0.6.0 could not open a window or play sound: the setup
+  window never appeared, and a game built with them ran unseen and silent.
+  0.5.0 was built the same way, so its game should have the same fault, but that
+  was not tested.  Both programs now work on X11, or on Wayland through XWayland,
+  with PulseAudio, PipeWire's PulseAudio service or ALSA, on x64 systems with
+  glibc 2.17 or newer.  Without a display Lovelock stops and says why, and it
+  warns when it has no sound.
+- **Updates (`docs/BUILDER.md`):** after an update, the setup window said that
+  Lovelock was already built and started the program of the old version.  It now
+  asks you to press Build again, and `--play` stops with a message.  If your
+  SimEarth folder is gone, the copy from the last build is used.  This also
+  affected Windows.
+- **SDL driver settings on Linux:** if `SDL_VIDEODRIVER` or `SDL_AUDIODRIVER`
+  asks for a driver that Lovelock does not have, such as `wayland` or `pipewire`,
+  Lovelock now chooses another one and says so.
+
+### Changed
+
+- **AppImage runtime (`docs/RELEASE.md`):** the small program that opens the
+  AppImage is now a fixed, checked version, and its licenses are included.
 
 ## 0.6.0 — 2026-12-22
 

@@ -86,9 +86,10 @@ ARM64 archives still need:
 
 1. pinned ARM64 Zig and Python downloads in `scripts/package_builder.py`, and
    the `aarch64` Zig libc headers in its keep list;
-2. a static `aarch64-linux-musl` build of SDL2;
+2. an `aarch64-linux-gnu` build of SDL2: `scripts/build_sdl_linux.py` is x64 only
+   (not musl, see [RELEASE.md](RELEASE.md#linux-programs-glibc-and-sdl2));
 3. a target chosen by CPU in `src/setup/lovelock_setup.c`, which always uses
-   `x86_64-windows-gnu` or `x86_64-linux-musl`, plus `-ffp-contract=off` there;
+   `x86_64-windows-gnu` or `x86_64-linux-gnu.2.17`, plus `-ffp-contract=off` there;
 4. an ARM64 AppImage tool, and an ARM64 icon object for Windows;
 5. a test on real ARM64 hardware with a window and sound.
 
