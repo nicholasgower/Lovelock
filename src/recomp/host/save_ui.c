@@ -371,6 +371,9 @@ int save_ui_may_leave(const CPU *cpu, SaveUiLeave how)
 {
     if (g.leaving) return 0;
     if (!g.pages || !save_service_unsaved(cpu)) return 1;
+    /* A confirmed load can wait forever.  One that is running finishes. */
+    if (g.ticket && g.op == SAVE_OP_LOAD && save_service_cancel(g.ticket) == 0)
+        drop(SAVE_OP_LOAD, g.label);
     g.leave_how = how;
     g.leaving = LEAVE_ASK;
     return 0;

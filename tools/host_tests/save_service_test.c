@@ -806,6 +806,25 @@ static void test_leave(void)
     host_pages_mouse(&g_pages, HW_MOUSE_DOWN, r.x + 4, r.y + 4, 0, 0);
     pass();
     CHECK(save_ui_leave_ready() == SAVE_UI_CLOSE && !save_ui_leave_ready());
+
+    /* And a confirmed load that still waits for the game. */
+    for (int i = 0; i < 2; i++) {
+        uint16_t was = get16(DG(0x0AC0));
+        CHECK(save_ui_load("asked.pla", "x"));
+        passes();
+        guest.busy = 1;
+        host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
+        host_pages_key(&g_pages, HOST_UI_KEY_ENTER, 0);
+        for (int k = 0; k < 20; k++) pass();
+        CHECK(save_service_busy());
+        CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_RESTART) == 0);
+        passes();
+        CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE) && save_ui_button(2, &r));
+        host_pages_key(&g_pages, HOST_UI_KEY_ESCAPE, 0);
+        guest.busy = 0;
+        passes();
+        CHECK(!save_service_busy() && get16(DG(0x0AC0)) == was);
+    }
 }
 
 int main(void)
