@@ -14,6 +14,11 @@
 - **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
   try on your first planet, ticked off as you do them.  It never stops the game or
   takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
+- **Import and export (`docs/SAVE_BUNDLES.md`, #39):** F9 > Import and export puts planets,
+  and backups if you like, into one file for another computer or to share.  An import shows
+  what is in the file before it copies anything, and never replaces a planet unless you
+  choose that; the old one is backed up first.  Damaged or unsafe files are refused.  Also
+  on the command line with `--export-saves` and `--import-saves`.
 
 ### Changed
 
@@ -34,11 +39,6 @@
   `shared.ndx` and so on is accepted.  Setup called it damaged.
 - **First start on Linux and macOS:** setup no longer takes the current folder for
   your SimEarth folder when the settings file names an `exe` that is gone.
-- **Import and export (`docs/SAVE_BUNDLES.md`, #39):** F9 > Import and export puts planets,
-  and backups if you like, into one file for another computer or to share.  An import shows
-  what is in the file before it copies anything, and never replaces a planet unless you
-  choose that; the old one is backed up first.  Damaged or unsafe files are refused.  Also
-  on the command line with `--export-saves` and `--import-saves`.
 
 ## 0.7.0 — 2026-12-22
 
