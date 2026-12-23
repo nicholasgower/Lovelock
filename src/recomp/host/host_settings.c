@@ -230,8 +230,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .section = HOST_HELP_AUDIO_SAVE,
         .usage =
         "  --audio-device NAME     sound device by its full name, as listed in the\n"
-        "                          F9 settings (default: the system default; env\n"
-        "                          SIMEARTH_AUDIO_DEVICE)\n",
+        "                          settings (Ctrl+F9).  Default: the system\n"
+        "                          default; env SIMEARTH_AUDIO_DEVICE\n",
         .prefs_line =
         "# audio_device = default\n",
         .apply = host_apply_audio_device,
@@ -487,6 +487,22 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)\n",
         .apply = host_apply_map_inspector,
     },
+    [HOST_UI_SET_PAUSE_WHILE_OPEN] = {
+        .key = "pause_while_open", .label = "Pause while open",
+        .help = "Stop the planet's time while the Lovelock menu or one of its "
+                "pages is open.  Closing them brings back the speed you had.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_PAUSE_WHILE_OPEN",
+        .cli_on = "--pause-while-open", .cli_off = "--no-pause-while-open",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --pause-while-open / --no-pause-while-open\n"
+        "                          stop the planet's time while a Lovelock page is\n"
+        "                          open (default off; env SIMEARTH_PAUSE_WHILE_OPEN)\n",
+        .prefs_line =
+        "# pause_while_open = off # stop time while a Lovelock page is open\n",
+        .apply = host_apply_pause_while_open,
+    },
     [HOST_UI_SET_SCREENSHOT_FORMAT] = {
         .key = "screenshot_format", .label = "Screenshots",
         .help = "File type of F12 screenshots in the work folder.  The game's "
@@ -629,7 +645,10 @@ g_help_extra[] = {
     { HOST_HELP_WINDOW, -1,
       "  Ctrl+F2                 open/close the reference: help and glossary\n"
       "                          (host only)\n"
-      "  F9                      open/close the Lovelock settings overlay (host\n"
+      "  F9                      open/close the Lovelock menu: pause, save, load,\n"
+      "                          settings, reference, viewers, restart, quit\n"
+      "                          (host only)\n"
+      "  Ctrl+F9                 open/close the Lovelock settings overlay (host\n"
       "                          only; changes every host option below, saves\n"
       "                          to host prefs, marks CLI/env-fixed rows, and\n"
       "                          has a confirmed Restart game action)\n" },
@@ -670,7 +689,7 @@ void host_settings_print_help(FILE *out, const char *version)
           "                          Ignores the host prefs file and setting\n"
           "                          variables except for the game files; other\n"
           "                          options still apply.  Reset the saved\n"
-          "                          settings with F9 (docs/QOL.md)\n"
+          "                          settings with Ctrl+F9 (docs/QOL.md)\n"
           "  --help, -h              show this help and exit 0\n"
           "  --version, -V           show version and exit 0\n"
           "\n"
@@ -681,8 +700,8 @@ void host_settings_print_help(FILE *out, const char *version)
 void host_settings_write_default_prefs(FILE *out)
 {
     fputs("# Lovelock host preferences (generated with default settings)\n"
-          "# Separate from SIMEARTH.CFG; edit by hand, or press F9 in the game for\n"
-          "# the Lovelock settings overlay.  Values below are commented out so this\n"
+          "# Separate from SIMEARTH.CFG; edit by hand, or press Ctrl+F9 in the game\n"
+          "# for the Lovelock settings overlay.  Values below are commented out so this\n"
           "# default file keeps the built-in behavior unchanged.\n"
           "\n", out);
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)

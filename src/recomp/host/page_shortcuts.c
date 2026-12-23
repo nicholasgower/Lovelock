@@ -440,8 +440,8 @@ static HwColor build_help(char *out, size_t outsz)
     if (!g.row) {
         snprintf(out, outsz, "%s", host_text("shortcuts.profile.help",
                  "A profile is a named set of shortcuts.  A new one starts as a "
-                 "copy of this one.  Ctrl+Shift+F9 opens the settings in every "
-                 "profile."));
+                 "copy of this one.  Ctrl+Shift+F9 opens the Lovelock menu in "
+                 "every profile."));
         return HW_COL_TEXT;
     }
     int i = g.row - 1;

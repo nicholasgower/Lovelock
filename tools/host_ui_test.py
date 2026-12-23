@@ -392,15 +392,16 @@ class BootSuite:
 
         # 3. Overlay open/close via F9/Esc, prefs untouched.
         body = "# c\nscale = auto\n"
-        script = "300:key:F9;450:key:ESC"
+        script = "300:key:F9;450:key:ESC;600:press:CTRL+F9;750:key:F9"
         r = self.run("open_close", g, prefs_body=body, ui_script=script)
         fails = []
         if r["rc"] != 3:
             fails.append(f"exit {r['rc']} != 3")
         if "booting recompiled SimEarth" not in r["text"]:
             fails.append("missing boot banner")
-        if "[UI] open" not in r["text"] or "[UI] close" not in r["text"]:
-            fails.append("missing [UI] open/close trace")
+        got = re.findall(r"\[UI\] (\w*(?:open|close))\b", r["text"])
+        if got != ["menu_open", "menu_close", "open", "close"]:
+            fails.append(f"pages opened and closed: {got}")
         if r["prefs"].read_text(encoding="ascii") != body:
             fails.append("open/close modified prefs")
         if re.search(r"\[disp\]\s+(?:ovl\d+\s+)?MISS", r["text"]):
@@ -410,7 +411,7 @@ class BootSuite:
         # 4. Hot settings: scale/volume/mute persisted with comments preserved,
         # applied live in the current session.
         body = "# my settings\nvolume = 40\nscale = auto\n# comment stays\n"
-        script = ("300:key:F9;340:key:HOME;380:key:RIGHT;420:key:TAB;"
+        script = ("300:press:CTRL+F9;340:key:HOME;380:key:RIGHT;420:key:TAB;"
                   "500:key:LEFT;540:key:DOWN;580:key:ENTER;640:key:ESC")
         r = self.run("hot_persist", g, prefs_body=body, ui_script=script)
         text = r["text"]
@@ -441,7 +442,7 @@ class BootSuite:
         body = "# empty\nscale = auto\n"
         # A forced sound system is traced as a Sound Mode letter; its row must
         # still show it and be locked.
-        script = ("300:key:F9;340:key:TAB;460:key:LEFT;500:key:ENTER;"
+        script = ("300:press:CTRL+F9;340:key:TAB;460:key:LEFT;500:key:ENTER;"
                   + overlay_rows.downs("sound", 530) + "590:key:RIGHT;640:key:ESC")
         r = self.run("cli_locked", g + ["--volume", "42", "--sound", "pc"],
                      prefs_body=body, ui_script=script)
@@ -464,7 +465,7 @@ class BootSuite:
 
         # 6. Restart-required rows persist but do not apply live.
         body = "# c\nsound = auto\n"
-        script = ("300:key:F9;340:key:TAB;" + overlay_rows.downs("sound", 380) +
+        script = ("300:press:CTRL+F9;340:key:TAB;" + overlay_rows.downs("sound", 380) +
                   "540:key:RIGHT;560:key:BACKTAB;590:key:BACKTAB;"
                   "620:key:ENTER;680:key:ESC")
         r = self.run("restart_required", g, prefs_body=body, ui_script=script)
@@ -492,7 +493,7 @@ class BootSuite:
 
         # 7. Text edit (enhance) with SIMEARTH_UI_SCRIPT str: and Enter commit.
         body = "# c\nenhance = none\n"
-        script = ("300:key:F9;"
+        script = ("300:press:CTRL+F9;"
                   "370:key:TAB;400:key:TAB;430:key:TAB;460:key:TAB;"
                   "590:key:ENTER;640:str:guest-trace;700:key:ENTER;"
                   "760:key:ESC")
@@ -513,7 +514,7 @@ class BootSuite:
         self.check("overlay_text_edit", fails)
 
         # 8. Restart confirmation Cancel (default) does not relaunch.
-        script = ("300:key:F9;340:key:END;380:key:UP;420:key:ENTER;"
+        script = ("300:press:CTRL+F9;340:key:END;380:key:UP;420:key:ENTER;"
                   "460:key:ENTER;520:key:ESC")
         r = self.run("restart_cancel", g, prefs_body="# c\nscale = auto\n",
                      ui_script=script)
@@ -536,7 +537,7 @@ class BootSuite:
         dd_name = "data_root"
         d = self.new_dir("restart_apply")
         args = ["--game-dir", str(self.game), "--data-dir", dd_name]
-        script = ("300:key:F9;340:key:TAB;" + overlay_rows.downs("sound", 370) +
+        script = ("300:press:CTRL+F9;340:key:TAB;" + overlay_rows.downs("sound", 370) +
                   "530:key:RIGHT;580:key:END;620:key:UP;660:key:ENTER;"
                   "700:key:RIGHT;740:key:ENTER")
         env = self.env({"SIMEARTH_UI_SCRIPT": script}, seconds=2)
@@ -597,7 +598,7 @@ class BootSuite:
         # the child starts from defaults instead of variables the parent set.
         body = ("# mine\nscale = 3\nvolume = 40\nmute = off\n"
                 "save-backups = off\nscreenshot_format = bmp\nsound = config\n")
-        script = ("300:key:F9;340:key:END;380:key:UP;420:key:UP;460:key:ENTER;"
+        script = ("300:press:CTRL+F9;340:key:END;380:key:UP;420:key:UP;460:key:ENTER;"
                   "500:key:RIGHT;540:key:ENTER;600:key:DOWN;640:key:ENTER;"
                   "680:key:RIGHT;720:key:ENTER")
         r = self.run("reset_all", g, prefs_body=body, ui_script=script,
@@ -630,9 +631,9 @@ class BootSuite:
 
         # 11. Mouse wheel off and on again while Help is open: the same notch
         # scrolls, does nothing, then scrolls from where Help was left.
-        script = ("4000:key:F9;4060:key:TAB;4120:key:TAB;4180:key:HOME;"
+        script = ("4000:press:CTRL+F9;4060:key:TAB;4120:key:TAB;4180:key:HOME;"
                   "4240:key:ENTER;4300:key:ESC;"
-                  "5600:key:F9;5660:key:TAB;5720:key:TAB;5780:key:HOME;"
+                  "5600:press:CTRL+F9;5660:key:TAB;5720:key:TAB;5780:key:HOME;"
                   "5840:key:ENTER;5900:key:ESC")
         r = self.run("mouse_wheel_live", g, prefs_body="# c\n", ui_script=script,
                      env_extra={"SIMEARTH_KEY_SCRIPT": "1500:1c0d",
@@ -702,19 +703,62 @@ class BootSuite:
             fails.append("the game saw F4")
         self.check("alt_f4", fails)
 
+        # Unlike Ctrl+F9, this gives the game no Ctrl press.
+        via_menu = [f"press:{k}" for k in overlay_rows.menu_keys("settings")]
+
         # Scan codes: 1D Ctrl, 1E A, 2D X, 2E C, 2F V, 38 Alt, 14 T, 2A Shift.
         r, fails = run("clipboard_edit", [
-            "press:F9", *["press:TAB"] * 4, "press:ENTER",
+            "press:CTRL+F9", *["press:TAB"] * 4, "press:ENTER",
             "clip:guest-tracex", "press:CTRL+V", "press:BACKSPACE",
             "press:CTRL+A", "press:CTRL+C", "press:CTRL+X", "press:CTRL+V",
-            "press:ENTER", "press:ESC"], [])
+            "press:ENTER", "press:ESC"], ["+1D", "-1D"])
         if r["prefs"].read_text(encoding="ascii") != "# c\nenhance = guest-trace\n":
             fails.append("pasted value not saved")
         self.check("clipboard_edit_no_guest_keys", fails)
 
+        # The menu: its shortcuts work in it, Esc goes back one step at a time,
+        # and F9 closes everything at once.
+        def pages(text: str) -> list[str]:
+            return re.findall(r"\[UI\] (menu_open|menu_close|open|close|restart_\w+)",
+                              text)
+
+        entry = overlay_rows.menu_keys
+        r, fails = run("menu", [
+            *(f"press:{k}" for k in entry("settings")), "press:T", "press:ESC",
+            "press:T", "press:CTRL+F9", "press:F9", "press:T",
+            *(f"press:{k}" for k in entry("restart")), "press:ENTER",
+            "press:CTRL+F2", "press:F9", "press:T"],
+            ["+14", "-14", "+14", "-14"])
+        want = ["menu_open", "open", "close", "open", "close", "menu_close",
+                "menu_open", "open", "restart_confirm", "restart_cancelled",
+                "close", "menu_close"]
+        if pages(r["text"]) != want:
+            fails.append(f"pages {pages(r['text'])}")
+        ids = re.findall(r"\[HOST\] action id=(\w+)", r["text"])
+        if ids != ["overlay", "settings", "overlay", "reference"]:
+            fails.append(f"host actions {ids}")
+        self.check("menu_pages", fails)
+
+        # No planet yet, and Help is in front: neither can be done, and the menu
+        # stays open.  Then the game's own Quit, once Help is closed.
+        r = self.run("menu_quit", g, env_extra={
+            **env, "SIMEARTH_KEY_SCRIPT": "4200:1c0d"}, seconds=8, ui_script=script(
+            1000, *(f"key:{k}" for k in entry("save")), "key:F9",
+            *(f"key:{k}" for k in entry("quit"))) + ";4000:key:F9;" + script(
+            5000, *(f"key:{k}" for k in entry("quit"))))
+        fails = []
+        if r["rc"] != 0:
+            fails.append(f"exit {r['rc']} != 0")
+        if pages(r["text"]) != ["menu_open", "menu_close"] * 3:
+            fails.append(f"pages {pages(r['text'])}")
+        said = re.findall(r"\[UI\] menu_message (\w+ \w+ \w+)", r["text"])
+        if said != ["No planet is", "The game is"]:
+            fails.append(f"messages {said}")
+        self.check("menu_quit", fails)
+
         # Plain letters are typed once, and Ctrl+letter types nothing.
         r, fails = run("clipboard_type", [
-            "press:F9", *["press:TAB"] * 4, "press:ENTER", "press:Z",
+            *via_menu, *["press:TAB"] * 4, "press:ENTER", "press:Z",
             "press:CTRL+V", "press:ENTER"], [])
         if "[UI] error id=enhance value=z:" not in r["text"]:
             fails.append("typed text is not exactly 'z'")
@@ -726,7 +770,7 @@ class BootSuite:
             ["+1D", "+2F", "-2F", "-1D", "+1D", "+2E", "-2E", "-1D",
              "+1D", "+2D", "-2D", "-1D", "+1D", "+1E", "-1E", "-1D",
              "+2A", "+14", "-14", "-2A"])
-        if "[UI] open" in r["text"]:
+        if "open" in "".join(re.findall(r"\[UI\] \w+", r["text"])):
             fails.append("a guest shortcut opened the overlay")
         self.check("shortcuts_reach_guest_when_closed", fails)
 
@@ -774,27 +818,31 @@ class BootSuite:
                 "fullscreen", "overlay"]
         if ids != want:
             fails.append(f"host actions {ids}, expected {want}")
-        if r["text"].count("[UI] close") != 1:
+        if r["text"].count("[UI] menu_close") != 1:
             fails.append("F9 did not close the overlay")
         if (r["dir"] / "prefs.shortcuts.ini").exists():
             fails.append("wrote a shortcuts file without a change")
         self.check("default_host_shortcuts", fails)
 
-        open_page = ["press:F9", "press:TAB", "press:TAB", "press:END",
+        open_page = ["press:CTRL+F9", "press:TAB", "press:TAB", "press:END",
                      *["press:UP"] * overlay_rows.ups_from_end("SHORTCUTS"),
                      "press:ENTER"]
 
+        # From the first shortcut, the menu's, to Toggle fullscreen.
+        to_fullscreen = ["press:DOWN"] * overlay_rows.shortcut_downs("fullscreen")
+
         # Change two shortcuts on the Input tab and cancel a third, then use
-        # them.  F11 and F9 are free now; Ctrl+Shift+F9 still opens settings.
+        # them.  F11 and F9 are free now; Ctrl+Shift+F9 still opens the menu.
         r, fails = run("rebind", [
-            *open_page, "press:DOWN", "press:ENTER", "press:F5", "press:ENTER", "press:UP", "press:ENTER",
+            *open_page, *to_fullscreen, "press:ENTER", "press:F5", "press:ENTER",
+            *["press:UP"] * len(to_fullscreen), "press:ENTER",
             "press:F6", "press:ENTER", "press:ENTER", "press:T", "press:ESC", "press:ESC",
             "press:F6", "press:F5", "press:F11", "press:F9",
             "press:CTRL+SHIFT+F9", "press:ESC", "press:T"],
-            ["+57", "-57", "+43", "-43", "+1D", "+2A", "-1D", "-2A",
+            ["+1D", "-1D", "+57", "-57", "+43", "-43", "+1D", "+2A", "-1D", "-2A",
              "+14", "-14"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r["text"])
-        if ids != ["overlay", "fullscreen", "overlay"]:
+        if ids != ["settings", "fullscreen", "overlay"]:
             fails.append(f"host actions {ids}")
         saved = r["dir"] / "prefs.shortcuts.ini"
         text = saved.read_text(encoding="ascii") if saved.is_file() else ""
@@ -811,20 +859,21 @@ class BootSuite:
             return [f"down:{key}", f"down:{key}", f"down:{key}", f"up:{key}"]
 
         r2, fails = run("rebind_held", [
-            *open_page, "press:DOWN", "press:ENTER",
+            *open_page, *to_fullscreen, "press:ENTER",
             "down:CTRL", *hold("BACKSPACE"), "up:CTRL",
-            "press:UP", "press:ENTER", *hold("F8"),
-            "press:ENTER", *hold("F8"), *hold("F8"),
-            "press:CTRL+BACKSPACE", *hold("F8")], ["+1D", "-1D"])
+            *["press:UP"] * len(to_fullscreen), "press:ENTER", *hold("F8"),
+            "press:ENTER", *hold("F8"),
+            "press:CTRL+BACKSPACE", *hold("F8")], ["+1D", "-1D", "+1D", "-1D"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
-        if ids != ["overlay", "fullscreen", "overlay"]:
+        if ids != ["settings", "fullscreen", "overlay"]:
             fails.append(f"host actions {ids}")
         saved2 = r2["dir"] / "prefs.shortcuts.ini"
         text = saved2.read_text(encoding="ascii") if saved2.is_file() else ""
         if ("fullscreen = Ctrl+Backspace, Alt+Enter\n" not in text or
                 "overlay = F8\n" not in text):
             fails.append(f"saved {text!r}")
-        if (r2["text"].count("[UI] open"), r2["text"].count("[UI] close")) != (2, 1):
+        if re.findall(r"\[UI\] (\w*(?:open|close))\b", r2["text"]) != \
+                ["open", "close", "menu_open"]:
             fails.append("a held key toggled the overlay more than once")
         self.check("held_keys_act_once", fails)
 
@@ -836,12 +885,12 @@ class BootSuite:
             "press:CTRL+F2", "press:T", "press:SPACE", "press:ENTER",
             "press:ESC", "press:CTRL+F2",
             "down:CTRL", *hold("F2"), "up:CTRL", "press:A", "press:ESC",
-            "press:T", "press:F9", "press:CTRL+F2", "press:ESC",
+            "press:T", "press:CTRL+F9", "press:CTRL+F2", "press:ESC",
             "press:F1", "press:F2"],
-            ["+1D", "-1D", "+1D", "-1D", "+14", "-14", "+3B", "-3B",
+            ["+1D", "-1D", "+1D", "-1D", "+14", "-14", "+1D", "-1D", "+3B", "-3B",
              "+3C", "-3C"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
-        if ids != ["reference", "reference", "overlay"]:
+        if ids != ["reference", "reference", "settings"]:
             fails.append(f"host actions {ids}")
         if "no topic describes" in r2["text"]:
             fails.append("a shortcut is missing from the reference")
@@ -851,14 +900,14 @@ class BootSuite:
         # first T still goes to the settings, and only the second to the game.
         r2, fails = run("esc_held", [
             *open_page, *hold("ESC"), "press:T", *hold("ESC"), "press:T"],
-            ["+14", "-14"])
+            ["+1D", "-1D", "+14", "-14"])
         if r2["text"].count("[UI] close") != 1:
             fails.append("held Esc did not close one level per press")
         self.check("held_esc_closes_one_level", fails)
 
         # Typing and Backspace do repeat: 3 letters more, then 5 fewer.
         r2, fails = run("text_held", [
-            "press:F9", *["press:TAB"] * 4, "press:ENTER",
+            *via_menu, *["press:TAB"] * 4, "press:ENTER",
             "clip:guest-tracexy", "press:CTRL+V", *hold("X"),
             *["down:BACKSPACE"] * 5, "up:BACKSPACE", "press:ENTER"], [])
         if r2["prefs"].read_text(encoding="ascii") != "# c\nenhance = guest-trace\n":
@@ -873,7 +922,7 @@ class BootSuite:
         r2, ids = again("rebind_reload", ["press:F5", "press:F11", "press:F6",
                                           "press:F6"])
         fails = []
-        if ids != ["fullscreen", "overlay"] or "[UI] close" not in r2["text"]:
+        if ids != ["fullscreen", "overlay"] or "[UI] menu_close" not in r2["text"]:
             fails.append(f"host actions {ids}")
         if guest_keys(r2["text"]) != ["+57", "-57"]:
             fails.append(f"guest keys {guest_keys(r2['text'])}")
@@ -932,7 +981,7 @@ class BootSuite:
             **env, "SIMEARTH_KEYS": "4300 5700 5800",
             "SIMEARTH_KEY_PERIOD": "400"})
         fails = []
-        if "[HOST] action" in r["text"] or "[UI] open" in r["text"]:
+        if "[HOST] action" in r["text"] or "open" in "".join(re.findall(r"\[UI\] \w+", r["text"])):
             fails.append("a scripted key ran a host action")
         got = guest_keys(r["text"])
         if got != ["+43", "-43", "+57", "-57", "+58", "-58"]:
@@ -942,10 +991,10 @@ class BootSuite:
         # Held F9 opens once.  Held Up repeats, from Close past Restart to Reset
         # all.  Held Enter opens that dialog and must not go on to cancel it.
         r, fails = run("key_repeat", [
-            "down:F9", "down:F9", "down:F9", "up:F9", "press:END", "down:UP",
-            "down:UP", "up:UP", "press:DOWN", "down:ENTER", "down:ENTER",
-            "down:ENTER", "up:ENTER"], [])
-        for needle, want in (("[UI] open", 1), ("[UI] close", 0),
+            "down:F9", "down:F9", "down:F9", "up:F9", *via_menu[1:], "press:END",
+            "down:UP", "down:UP", "up:UP", "press:DOWN", "down:ENTER",
+            "down:ENTER", "down:ENTER", "up:ENTER"], [])
+        for needle, want in (("[UI] menu_open", 1), ("[UI] menu_close", 0),
                              ("[UI] restart_confirm", 1),
                              ("[UI] restart_cancelled", 0)):
             if r["text"].count(needle) != want:
@@ -972,7 +1021,7 @@ class BootSuite:
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
-        return (f"600:snap:before;900:key:F9;950:mouse:{tab_x}:{tab_y}:0:1;"
+        return (f"600:snap:before;900:press:CTRL+F9;950:mouse:{tab_x}:{tab_y}:0:1;"
                 f"970:mouse:{tab_x}:{tab_y}:0:0;1000:move:{cx}:{mute};"
                 f"1100:mouse:{cx}:{mute}:0:1;1150:mouse:{cx}:{mute}:0:0;"
                 f"1250:snap:list;1400:key:END;1500:mouse:{cx}:{restart}:0:1;"
@@ -1037,7 +1086,8 @@ class BootSuite:
             script = ";".join(f"{900 + 60 * i}:{e}" for i, e in enumerate(events))
             r = self.run(name, g + args, prefs_body=body, seconds=4, ui_script=script)
             fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
-            if f"[UI] script_events={len(events)}" not in r["text"]:
+            count = len(events) + 3 * events.count("press:CTRL+F9")
+            if f"[UI] script_events={count}" not in r["text"]:
                 fails.append("not every event was accepted")
             got = ["".join(m) for m in re.findall(
                 r"\[HOST\] mute user=(\d) focus=(\d) minimized=(\d)", r["text"])]
@@ -1073,7 +1123,7 @@ class BootSuite:
         self.check("window_events_default_inert", fails)
 
         # Mute changed in F9 while unfocused: kept, saved, and never audible.
-        page = ["key:F9", "key:TAB", "key:DOWN"]
+        page = ["press:CTRL+F9", "key:TAB", "key:DOWN"]
         r, fails = run("mute_user_unfocused",
                        [*page, "snap:active", blur, "snap:inactive", "key:ENTER", back,
                         blur, "key:ENTER", back],
@@ -1264,13 +1314,13 @@ class BootSuite:
         rows = [i for i in ids if tabs.get(i) == "HOST_TAB_DISPLAY"]
         first = rows.index("HOST_UI_SET_DISPLAY_FILTER")
         second = rows.index("HOST_UI_SET_DISPLAY_ASPECT")
-        keys = (["F9"] + ["DOWN"] * first + ["RIGHT"] +     # Right = next value
+        keys = (["DOWN"] * first + ["RIGHT"] +     # Right = next value
                 (["DOWN"] if second > first else ["UP"]) * abs(second - first) +
                 ["RIGHT", "F9"])
         img, fails = self.display_case(
             "sdl_live", {}, (1280, 960), (0, 0, 1280, 960), env=env,
             args=["--scale", "2"], body="# mine\n",
-            extra="".join(f"{700 + 30 * i}:key:{k};" for i, k in enumerate(keys)),
+            extra="670:press:CTRL+F9;" + "".join(f"{700 + 30 * i}:key:{k};" for i, k in enumerate(keys)),
             needles=("client=1280x700", "client=1280x960",
                      "[UI] set display_filter=sharp source=prefs mode=live",
                      "[UI] set display_aspect=4:3 source=prefs mode=live"))
@@ -1445,8 +1495,9 @@ class BootSuite:
                  "mode=640x350 set=auto,square/0 dpi=96 name=")
 
         def restart(at: int) -> str:
-            names = ("F9", "END", "UP", "ENTER", "RIGHT", "ENTER")
-            return ";".join(f"{at + i * 40}:key:{n}" for i, n in enumerate(names))
+            names = ("END", "UP", "ENTER", "RIGHT", "ENTER")
+            return f"{at}:press:CTRL+F9;" + ";".join(
+                f"{at + 40 + i * 40}:key:{n}" for i, n in enumerate(names))
 
         def state(r: dict) -> str | None:
             lines = [x for x in r["prefs"].read_text(encoding="utf-8").splitlines()
@@ -1473,7 +1524,7 @@ class BootSuite:
         env = {"SIMEARTH_HEADLESS": None, "SDL_VIDEODRIVER": "dummy",
                "SDL_AUDIODRIVER": "dummy", "SIMEARTH_SOUND": "none"}
         # The Fullscreen row, then close the page.
-        toggle = "1600:key:F9;1640:key:DOWN;1680:key:ENTER;1720:key:F9;"
+        toggle = "1600:press:CTRL+F9;1640:key:DOWN;1680:key:ENTER;1720:key:F9;"
 
         def case(name: str, args: list[str], body: str, want: list[str],
                  restores: int, after: str | None, script: str = "") -> None:
@@ -1539,8 +1590,9 @@ class BootSuite:
         case("one_off_unsaved", ["--fullscreen"], "# x\n",
              ["[HOST] fullscreen=1"], 0, None)
         # Reset all forgets the window; closing it does not save it again.
-        reset = ";".join(f"{1600 + i * 40}:key:{n}" for i, n in enumerate(
-            ("F9", "END", "UP", "UP", "ENTER", "RIGHT", "ENTER", "F9"))) + ";"
+        reset = "1600:press:CTRL+F9;" + ";".join(
+            f"{1640 + i * 40}:key:{n}" for i, n in enumerate(("END", 
+             "UP", "UP", "ENTER", "RIGHT", "ENTER", "F9"))) + ";"
         case("reset", [], f"{key}{saved}\n",
              [place + "0", "[UI] reset id=window_state", "client=1280x700"], 1,
              None, reset)

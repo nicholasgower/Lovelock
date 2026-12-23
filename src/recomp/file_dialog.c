@@ -817,6 +817,36 @@ FileDialogResult file_dialog_ask_save(CPU *cpu, char *out, size_t outsz)
     return r;
 }
 
+static void fd_load_request(CPU *cpu, FileDialogRequest *req, char *dir,
+                            size_t dirsz)
+{
+    fd_build_default_name(cpu, 0, dir, dirsz);
+    memset(req, 0, sizeof *req);
+    req->title = "Load Planet";
+    req->filter_label = "SimEarth planet saves (*.pla)";
+    req->filter_pattern = "*.pla";
+    req->initial_dir = dir[0] ? dir : NULL;
+}
+
+FileDialogResult file_dialog_choose_planet(char *out, size_t outsz)
+{
+    char dir[FD_PATH_MAX], chosen[FD_PATH_MAX] = "";
+    FileDialogRequest req;
+    out[0] = 0;
+    g_last_error[0] = 0;
+    if (!file_dialog_enabled()) return FILE_DIALOG_RESULT_UNAVAILABLE;
+    fd_load_request(NULL, &req, dir, sizeof dir);
+    FileDialogResult r = fd_call_provider(&req, chosen, sizeof chosen);
+    if (r != FILE_DIALOG_RESULT_CHOSEN) return r;
+    if (!chosen[0] || !host_path_abs(chosen, out, outsz)) {
+        out[0] = 0;
+        fd_set_error("cannot use '%s'", chosen);
+        return FILE_DIALOG_RESULT_ERROR;
+    }
+    snprintf(g_last_load_path, sizeof g_last_load_path, "%s", out);
+    return r;
+}
+
 static int fd_handle_writer_entry(CPU *cpu)
 {
     uint16_t arg = mem_read16(cpu, cpu->ss, (uint16_t)(cpu->sp + 4));
@@ -844,19 +874,14 @@ static int fd_handle_picker(CPU *cpu)
     const char *kind_name = is_save ? "save" : "load";
 
     char default_buf[FD_PATH_MAX];
-    fd_build_default_name(cpu, is_save, default_buf, sizeof default_buf);
     FileDialogRequest req;
-    memset(&req, 0, sizeof req);
-    req.is_save = is_save;
-    req.title = is_save ? "Save Planet" : "Load Planet";
-    req.filter_label = "SimEarth planet saves (*.pla)";
-    req.filter_pattern = "*.pla";
+    fd_load_request(cpu, &req, default_buf, sizeof default_buf);
     if (is_save) {
+        fd_build_default_name(cpu, 1, default_buf, sizeof default_buf);
+        req.is_save = 1;
+        req.title = "Save Planet";
         req.default_path = default_buf[0] ? default_buf : NULL;
         req.initial_dir = NULL;
-    } else {
-        req.default_path = NULL;
-        req.initial_dir = default_buf[0] ? default_buf : NULL;
     }
 
     char final_path[FD_PATH_MAX], why[200] = "";

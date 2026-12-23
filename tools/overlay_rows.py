@@ -33,6 +33,22 @@ def downs(key: str, start_ms: int) -> str:
     return "".join(f"{start_ms + 5 * i}:key:DOWN;" for i in range(n))
 
 
+def menu_keys(entry: str) -> list[str]:
+    """Keys that open this F9 menu entry, from the game.  Needs every page to be
+    there, as in the real program."""
+    source = (SRC / "host" / "page_hub.c").read_text(encoding="utf-8")
+    table = source.split("g_entries[] = {", 1)[1].split("\n};", 1)[0]
+    ids = re.findall(r'^    \{ "(\w+)"', table, re.M)
+    return ["F9", *["DOWN"] * ids.index(entry), "ENTER"]
+
+
+def shortcut_downs(action: str) -> int:
+    """Presses of Down from the first row of Keyboard shortcuts to this one."""
+    source = (SRC.parent / "main.c").read_text(encoding="utf-8")
+    ids = re.findall(r'^    \{ (?:"(\w+)"|HOST_ACTION_OVERLAY), "', source, re.M)
+    return ids.index(action)
+
+
 def audio_rows() -> int:
     """Rows of the Audio tab: its settings, the two tones and the actions."""
     settings = (SRC / "host" / "host_settings.c").read_text(encoding="utf-8")

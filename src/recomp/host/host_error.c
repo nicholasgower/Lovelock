@@ -43,7 +43,7 @@ static const struct {
     [HOST_ERR_PREFS] = { "prefs",
         "error.prefs", "The settings file has a problem",
         "error.prefs_fix",
-        "Start in safe mode, press F9, choose Reset all settings and then Save "
+        "Start in safe mode, press Ctrl+F9, choose Reset all settings and then Save "
         "reset.  Or open the folder and correct the file in a text editor.",
         COPY | FOLDER | SAFE },
     [HOST_ERR_ENVIRONMENT] = { "environment",
@@ -54,8 +54,8 @@ static const struct {
     [HOST_ERR_KEYMAP] = { "keymap",
         "error.keymap", "The keymap file cannot be used",
         "error.keymap_fix",
-        "Correct the file, or choose another one or none in F9, Input, Keymap.  "
-        "Safe mode starts without it.",
+        "Correct the file, or choose another one or none in the settings (Ctrl+F9), "
+        "Input, Keymap.  Safe mode starts without it.",
         COPY | FOLDER | SAFE },
     [HOST_ERR_GAME_EXE_MISSING] = { "game-exe-missing",
         "error.exe_missing", "SimEarth was not found",

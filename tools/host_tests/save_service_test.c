@@ -789,6 +789,27 @@ static void test_leave(void)
         pass();
     }
 
+    /* No page may stay open: it would cover the reason why nothing was saved. */
+    static const HostPageDef menu = { .id = "menu", .layer = HOST_PAGE_MODAL },
+                             child = { .id = "child", .layer = HOST_PAGE_MODAL };
+    CHECK(host_pages_register(&g_pages, &menu, NULL) == 0 &&
+          host_pages_register(&g_pages, &child, NULL) == 0);
+    step();
+    for (int i = 0; i < 2; i++) {
+        host_pages_open(&g_pages, "menu");
+        host_pages_open(&g_pages, "child");
+        g_dialog.result = i ? FILE_DIALOG_RESULT_CHOSEN : FILE_DIALOG_RESULT_CANCELLED;
+        if (i) putenv(on);
+        CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_RESTART) == 0);
+        pass();
+        host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
+        host_pages_key(&g_pages, HOST_UI_KEY_ENTER, 0);
+        passes();
+        putenv(off);
+        CHECK(!host_pages_modal_open(&g_pages) && !save_ui_leave_ready());
+        CHECK(strstr(osd(), i ? "disk may be full" : "stays open"));
+    }
+
     /* It replaces an open load question. */
     step();
     CHECK(save_ui_load("asked.pla", "x"));

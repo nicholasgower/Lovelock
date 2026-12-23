@@ -48,6 +48,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_SUBSTITUTE_RESOURCES,
     HOST_UI_SET_ENHANCE,
     HOST_UI_SET_MAP_INSPECTOR,
+    HOST_UI_SET_PAUSE_WHILE_OPEN,
     HOST_UI_SET_SCREENSHOT_FORMAT,
     HOST_UI_SET_GAME_DIR,
     HOST_UI_SET_EXE,
@@ -187,6 +188,7 @@ struct HostSetting {
     X(host_apply_mouse_wheel) \
     X(host_apply_map_inspector) \
     X(host_apply_device_volumes) \
+    X(host_apply_pause_while_open) \
     X(host_apply_window_state)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \

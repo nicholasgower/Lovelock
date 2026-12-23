@@ -3493,10 +3493,11 @@ def scenario_planet_dashboard(args, verbose):
     """The host dashboard charts the native graph history: it follows a running
     planet, stays still while paused, and its CSV equals the history in the
     planet saved next.  Then load that save and export again."""
+    import overlay_rows
+
     def open_page(t):
-        # F9, then up from Close overlay to the Planet dashboard row.
-        return [f"{t + 20 * i}:key:{k}" for i, k in
-                enumerate(["F9", "END", "UP", "UP", "UP", "UP", "ENTER"])]
+        return [f"{t + 15 * i}:key:{k}" for i, k in
+                enumerate(overlay_rows.menu_keys("dashboard"))]
 
     def show(t, *extra):
         # Open, show CO2 and Sea Temperature too, then focus Export CSV.
@@ -3618,10 +3619,8 @@ def scenario_map_viewer(args, verbose):
     from screenshot_test import read_png
 
     def open_page(t):
-        # F9, then up from Close overlay to the Map viewer row.
-        return [f"{t + 20 * i}:key:{k}" for i, k in
-                enumerate(["F9", "END", *["UP"] * overlay_rows.ups_from_end("MAPVIEW"),
-                           "ENTER"])]
+        return [f"{t + 15 * i}:key:{k}" for i, k in
+                enumerate(overlay_rows.menu_keys("mapview"))]
 
     def press(t, *names):
         return [f"{t + 20 * i}:key:{k}" for i, k in enumerate(names)]
@@ -4173,6 +4172,66 @@ def quick_run(name, seconds, ui, args, mouse=(), keys=(), snaps=(), prepare=None
         args.exe, args.game_dir, extra=env, prepare=prepare)
 
 
+def scenario_lovelock_menu(args, verbose):
+    """The F9 menu in a running game, with pause_while_open: time stops while it is
+    open, the player's speed and pause come back, and Save, Load (with the
+    unsaved-progress question) and Quit go through to the game."""
+    import overlay_rows
+    name = "lovelock_menu"
+
+    def menu(t, entry):
+        return [(t + 40 * i, f"key:{k}") for i, k in
+                enumerate(overlay_rows.menu_keys(entry))]
+
+    ui = [
+        (13000, "press:CTRL+F6"),                       # Moderate
+        (14000, "key:F9"), (14700, "snap:menu"), (15900, "key:F9"),
+        (17000, "press:PAUSE"),                         # the player's own pause
+        (17700, "key:F9"), (18000, "key:F9"),
+        *menu(20000, "save"), *menu(23500, "load"),
+        (25500, "press:PAUSE"),
+        *menu(27500, "load"), (29000, "snap:ask"), (29100, "key:TAB"),
+        (29200, "key:ENTER"),
+        *menu(31500, "quit"),
+    ]
+    snaps = [(14700, "menu1"), (15700, "menu2"), (17650, "user1"), (19500, "user2"),
+             (21800, "saved"), (25300, "loaded"), (33000, "quit")]
+    # Enter closes "Saved correctly" and, before a command, an event notice.
+    keys = [(t, KEY_ENTER) for t in (1200, 2400, 22500, 27300, 31300)]
+    mouse = new_world_flow_mouse(pause_ms=None) + click_events(33300, 408, 226)
+    run = run_scenario(
+        name, keys_script(keys), mouse_script(mouse), snaps_script(snaps), 38,
+        args.exe, args.game_dir,
+        extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui),
+               "SIMEARTH_PAUSE_WHILE_OPEN": "1",
+               "SIMEARTH_FILE_DIALOG_SCRIPT": "save:menu.pla;open:menu.pla;"
+                                              "open:menu.pla"},
+        holds=[*NEW_WORLD_HOLDS, (13900, "planet"), (14600, "paused"),
+               (16600, "planet"), (17600, "paused"), (26300, "planet")])
+    c = Checker(name, verbose)
+    common_boot_checks(c, run, expect_rc=(0,))
+    modes = [t.rsplit(" - ", 1)[-1] for t in check_window_titles(c, run)[1:]]
+    modes = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+    want = ["Fast", "Moderate", "Paused", "Moderate", "Paused", "Moderate"]
+    c.need(modes[:6] == want, f"speeds {modes}, expected {want}")
+    steps = snap_steps(run)
+    c.note(f"steps {steps}, speeds {modes}")
+    c.need(steps["menu1"] == steps["menu2"], "time passed while the menu was open")
+    c.need(steps["user1"] > steps["menu2"], "time did not go on afterwards")
+    c.need(steps["user1"] == steps["user2"],
+           "closing the menu ended the player's own pause")
+    save = run.run_dir / "menu.pla"
+    c.need(save.is_file() and save.stat().st_size == 40987, "no complete save file")
+    loads = [r for op, r in service_results(run) if op == "load"]
+    c.need(loads == [0, 4, 0], f"load results {loads}")     # 4: unsaved progress
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run.text)
+    c.need([p for p in posted if int(p, 16) < 8] == ["02", "07"],
+           f"menu commands {posted}")
+    pages = re.findall(r"\[UI\] (menu_\w+)", run.text)
+    c.need(pages == ["menu_open", "menu_close"] * 6, f"menu {pages}")
+    return c, run
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -4425,7 +4484,7 @@ def scenario_ask_before_close(args, verbose):
     ui = [(14000, "close"), (14400, "snap:leave"), (14600, "key:ENTER"),
           (15000, "close"), (15400, "key:ESC"),
           (15800, "close"), (16200, "key:TAB"), (16300, "key:ENTER"),
-          (17000, "key:F9"), (17100, "key:END"), (17200, "key:UP"),
+          (17000, "press:CTRL+F9"), (17100, "key:END"), (17200, "key:UP"),
           (17300, "key:ENTER"), (17900, "key:ESC"),
           (18400, "close"), (18800, "key:TAB"), (18900, "key:ENTER")]
     run = quick_run("ask_before_close", 24, ui, args, extra={
@@ -4484,6 +4543,31 @@ def scenario_ask_before_close(args, verbose):
                               "The old save is unchanged."],
            f"full: texts {osd_texts(run)}")
     c.need(not (run.run_dir / "kept.pla").exists(), "full: a file was left")
+
+    # From the F9 menu: a cancelled and a failed Save leave no page open that
+    # would cover the reason.  Quit asks the same.
+    import overlay_rows
+
+    def menu(t, entry):
+        return [(t + 40 * i, f"key:{k}") for i, k in
+                enumerate(overlay_rows.menu_keys(entry))]
+    save = ("key:TAB", "key:ENTER")
+    ui = [*menu(14000, "restart"), *zip((15400, 15500), save), (16300, "snap:cancel"),
+          *menu(17000, "restart"), *zip((18400, 18500), save), (19500, "snap:full"),
+          *menu(20500, "quit"), (21900, "key:ESC"), (22600, "quit")]
+    run = quick_run("ask_before_close_menu", 26, ui, args, extra={
+        **ask, "SIMEARTH_FILE_DIALOG_SCRIPT": "cancel;save:kept.pla",
+        "SIMEARTH_SAVE_FAULT": "full:20000"})
+    common_boot_checks(c, run, expect_rc=(0,))
+    c.need(answers(run) == ["open", "save"] * 2 + ["open", "cancel"],
+           f"menu: {answers(run)}")
+    c.need(osd_texts(run) == ["Not saved, so the game stays open.",
+                              "kept.pla: Not saved: the disk may be full. "
+                              "The old save is unchanged."],
+           f"menu: texts {osd_texts(run)}")
+    pages = re.findall(r"\[UI\] (?:menu_)?(open|close)\b", run.text)
+    c.need(pages.count("open") == pages.count("close") == 5, f"menu: pages {pages}")
+    c.need(run.text.count("booting recompiled") == 1, "menu: restarted anyway")
 
     # 4. Don't save; no planet; and a scripted run, which never asks.
     ui = [(14000, "close"), (14400, "key:TAB"), (14500, "key:TAB"),
@@ -6063,9 +6147,10 @@ def scenario_map_inspector(args, verbose):
     mouse.extend(click_events(32700, *SAVE_DIALOG_SAVE))
     snaps = [(14100, "on"), (14900, "off")]
 
-    def switch(ms, *steps):     # F9, Enhancements, Map inspector
-        return [f"{ms + 40 * i}:key:{k}" for i, k in enumerate(
-            ("F9", "TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC"))]
+    def switch(ms, *steps):     # Ctrl+F9, Enhancements, Map inspector
+        return [f"{ms}:press:CTRL+F9", *(
+            f"{ms + 40 + 40 * i}:key:{k}" for i, k in enumerate(
+                ("TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC")))]
 
     ui = switch(11300, "RIGHT", "RIGHT") + ["14100:snap:on"]
     ui += switch(14300, "LEFT", "LEFT") + ["14900:snap:off"]
@@ -6545,6 +6630,7 @@ SCENARIOS = {
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
     "ask_before_close": scenario_ask_before_close,
+    "lovelock_menu": scenario_lovelock_menu,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

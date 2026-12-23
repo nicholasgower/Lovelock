@@ -67,7 +67,8 @@ Win32/SDL2 keyboard text + physical scan translation, optional host key
 remapping (`--keymap FILE`/`SIMEARTH_KEYMAP`/prefs `keymap`), and a separate
 host prefs file plus forwarded `--volume`/`--mute`/`--save-backups`
 preferences (default behavior remains the authentic 2x/1x windowed path; see
-[docs/QOL.md](docs/QOL.md)).  An in-game F9 **settings overlay**
+[docs/QOL.md](docs/QOL.md)).  **F9** opens a menu with pause, save,
+load, guide pages, restart and quit, and Ctrl+F9 the **settings overlay**
 ([docs/OVERLAY.md](docs/OVERLAY.md)) shows every host option in described tabs,
 persists changes to host prefs while marking CLI/env-locked rows, applies
 hot-swappable settings live, and confirms before a clean self-relaunch
@@ -285,8 +286,8 @@ Headless clean exits write `work/exit.bmp`.
   guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
   the last screenshot to the clipboard (Windows) and **Shift+F12** shows it in
   its folder.  `--screenshot-format bmp` keeps BMP files.  Change any of them, or
-  save sets of them as profiles, under F9 -> Input -> Keyboard shortcuts.
-  Ctrl+Shift+F9 always opens the settings.
+  save sets of them as profiles, under Ctrl+F9 -> Input -> Keyboard shortcuts.
+  Ctrl+Shift+F9 always opens the Lovelock menu.
   The guest hotkey table uses F1/arrows/space/letters (not F11/F12), and the
   game's own File -> Snapshot PCX menu is unchanged.
 - **Extra speeds:** the Speed menu lists options fastest-first and adds two
@@ -318,6 +319,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_AUDIO_DEVICE` | sound device by its full name (default: the system default); CLI `--audio-device` overrides it, prefs `audio_device` is the fallback |
 | `SIMEARTH_AUDIO_LATENCY` | `low`, `normal` (default), `high` or `very-high`; CLI `--audio-latency` overrides it, prefs `audio_latency` is the fallback |
 | `SIMEARTH_MUTE_MINIMIZED` | `1` silences the game while its window is minimized (default 0); CLI `--mute-minimized`/`--no-mute-minimized` overrides it, prefs `mute_minimized` is the fallback |
+| `SIMEARTH_PAUSE_WHILE_OPEN` | `1` stops the planet's time while a Lovelock page is open (default 0); CLI `--pause-while-open`/`--no-pause-while-open` overrides it, prefs `pause_while_open` is the fallback |
 | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
 | `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
 | `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |
@@ -365,7 +367,7 @@ py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwa
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
 py -3.14 tools\settings_golden_test.py              # option help/messages/precedence vs recorded baseline (headless)
 py -3.14 tools\safe_mode_test.py                    # --safe-mode with broken prefs, saved and unsaved resets (headless)
-py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
+py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 menu, settings + restart (headless)
 py -3.14 tools\screenshot_test.py                   # F12 PNG/BMP files, names, clipboard fallback (headless)
 py -3.14 tools\host_title_test.py --exe build\Lovelock.exe # window title + icon (headless)
 py -3.14 tools\enhancements_test.py                 # opt-in hook layer CLI/prefs/env + off/on boot smoke

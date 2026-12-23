@@ -388,7 +388,9 @@ int save_ui_may_leave(const CPU *cpu, SaveUiLeave how)
  * open, stay, so that the player can read why. */
 static void quick_save_failed(void)
 {
-    if (g.leaving == LEAVE_ASK && !save_service_unsaved(g.cpu)) g.leaving = STAY;
+    if (g.leaving != LEAVE_ASK || save_service_unsaved(g.cpu)) return;
+    g.leaving = STAY;
+    host_pages_close_all(g.pages);
 }
 
 SaveUiLeave save_ui_leave_ready(void)
@@ -472,7 +474,7 @@ void save_ui_poll(unsigned long now)
     }
     if (g.leaving == LEAVE_ASK && !g.ticket && !save_service_busy()) {
         if (save_service_unsaved(g.cpu)) {
-            host_pages_close(g.pages, "settings");  /* it would hide messages */
+            host_pages_close_all(g.pages);          /* they would hide messages */
             g.leaving = LEAVE_ASKING;
             ask(ASK_LEAVE);
         } else {

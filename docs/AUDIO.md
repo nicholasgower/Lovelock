@@ -307,9 +307,9 @@ The output is silent while any of these is set (`audio_mixer.h`):
 
 | Source | Set while | Turned on by |
 |---|---|---|
-| `AUDIO_MUTE_USER` | the user has muted the game | Mute in F9, `--mute`, `SIMEARTH_MUTE`, prefs `mute` |
+| `AUDIO_MUTE_USER` | the user has muted the game | Mute in the settings, `--mute`, `SIMEARTH_MUTE`, prefs `mute` |
 | `AUDIO_MUTE_FOCUS` | the window is not active | `--enhance mute-focus` |
-| `AUDIO_MUTE_MINIMIZED` | the window is minimized | Mute minimized in F9, `--mute-minimized`, `SIMEARTH_MUTE_MINIMIZED`, prefs `mute_minimized` |
+| `AUDIO_MUTE_MINIMIZED` | the window is minimized | Mute minimized in the settings, `--mute-minimized`, `SIMEARTH_MUTE_MINIMIZED`, prefs `mute_minimized` |
 
 - Each source has one owner, so events may arrive in any order or twice.  Turning a
   feature off clears its source.
@@ -600,7 +600,7 @@ modes A, C and T, before considering a new default.
 
 The default synth is unchanged.  Turn the option on with
 `--enhance reference-audio`, `SIMEARTH_ENHANCE=reference-audio`, prefs
-`enhance = reference-audio` or the F9 Enhancements row; it takes effect at the
+`enhance = reference-audio` or the Enhancements row of the settings; it takes effect at the
 next start.  It selects the synth only: the game's sound driver, events and
 timing are the same.
 
@@ -645,7 +645,7 @@ timing are the same.
 
 `src/recomp/audio_mixer.h` lists the controls and `audio.c` implements them.
 The defaults leave every sample unchanged, and all controls work while the game
-plays.  They are rows on the Audio tab of the F9 settings, where bars show the
+plays.  They are rows on the Audio tab of the settings (Ctrl+F9), where bars show the
 live levels ([OVERLAY.md](OVERLAY.md#settings)), and have command line options and
 prefs keys ([QOL.md](QOL.md)).
 
@@ -682,7 +682,7 @@ test tone -------------------+
   mix, so it follows master volume, mute, limiter and balance.
 - **Speaker tone** is a filter on the PC speaker only; see [section 8](#8-pc-speaker-tone).
 - **Shortcuts** must change volume and mute with `host_ui_step_setting()`
-  (`src/recomp/host_ui.h`), which does what Left and Right do on the F9 row: it
+  (`src/recomp/host_ui.h`), which does what Left and Right do on the settings row: it
   saves and applies the value and respects command line and environment locks.
   No keys are assigned yet.
 
@@ -731,7 +731,7 @@ mono path and on both stereo channels.
 **Manual checks, not done yet.**  These need a person listening on Windows and
 Linux:
 
-1. Press F9, open Audio and choose Play test tone: it is clean, starts and stops without a click, and comes
+1. Press Ctrl+F9, open Audio and choose Play test tone: it is clean, starts and stops without a click, and comes
    from both sides.
 2. Move balance fully left and right while the tone plays; then turn mono on.
 3. Drag volume and a source gain during music: no clicks or crackle.
@@ -742,7 +742,7 @@ Linux:
 7. Turn on Mute minimized and play music.  Minimize and restore with the title bar,
    the taskbar and Win+D: silent while minimized, back after restoring.  Repeat
    maximized, in fullscreen and with `mute-focus` on.
-8. With `mute-focus` on and F9 open on the Audio tab, click another window: the
+8. With `mute-focus` on and the settings open on the Audio tab, click another window: the
    Mute row says the game is silent because it is not active.
 9. With `mute-focus` on, start the game from a terminal with a delay and click
    another window first: if the game opens behind it, it is silent until clicked.
@@ -797,7 +797,7 @@ measured by `audio_mixer_test.py`.  Only `authentic` is what the original played
 
 1. Compare the `speaker_*.wav` files: softened and low-pass are less harsh, and the
    notes keep their pitch.
-2. Start with `--sound pc`, press F9, open Audio and change Speaker tone and Speaker
+2. Start with `--sound pc`, press Ctrl+F9, open Audio and change Speaker tone and Speaker
    cutoff during music: no clicks, and each step is audible.
 3. Choose Play speaker tone with each tone, in PC speaker and in AdLib mode.
 4. Judge whether 2000 Hz is a good default cutoff.
@@ -889,19 +889,19 @@ SDL variant switches on the `dummy` driver.  `page_audio_test.c` covers the page
 ## 10. Volume of each output device
 
 A device that was chosen under Output device can have a volume of its own.  It gets one
-when Volume is changed while that device plays, in F9 or with a shortcut.  Until then,
+when Volume is changed while that device plays, in the settings or with a shortcut.  Until then,
 and with the system default, the main volume (`volume`) counts.
 
 What is heard, in this order:
 
 1. `--volume` or `SIMEARTH_VOLUME`: for every device in this run.  Volume is then locked
-   in F9, and nothing is saved.
+   in the settings, and nothing is saved.
 2. The volume of the device that plays, if it was chosen and has one.
 3. Prefs `volume`, else 100.
 
 If the chosen device is unplugged, the system default plays with the main volume, and
 the device gets its own back when it returns.  `audio_output_on_open()` sets the volume
-before the new stream plays, so no block is heard at the wrong one.  The F9 row always
+before the new stream plays, so no block is heard at the wrong one.  The settings row always
 shows the volume that is heard.
 
 They are saved as one hidden prefs line, only when a volume is changed:

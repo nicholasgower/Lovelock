@@ -520,18 +520,18 @@ def pair(c: Case, what: str) -> None:
 
 
 def ui(*steps: str) -> str:
-    """SIMEARTH_UI_SCRIPT for F9 and then these steps."""
-    return ";".join(f"{300 + 40 * i}:{s}" for i, s in enumerate(["key:F9", *steps]))
+    """SIMEARTH_UI_SCRIPT for Ctrl+F9 and then these steps."""
+    return ";".join(f"{300 + 40 * i}:{s}" for i, s in enumerate(["press:CTRL+F9", *steps]))
 
 
-# From F9: the Save folder and Game dir rows, open for editing and emptied.
+# From the settings: the Save folder and Game dir rows, open for editing and emptied.
 EMPTIED = ["key:ENTER", "press:CTRL+A", "key:BACKSPACE"]
 SAVE_ROW = ["key:TAB"] * 3 + ["key:DOWN", *EMPTIED]
 GAME_ROW = ["key:TAB"] * 5 + ["key:DOWN", *EMPTIED]
 
 
 def f9(c: Case, what: str) -> None:
-    """The save folder and the F9 page."""
+    """The save folder and the settings page."""
     mine = c.dir / "mine"
     mine.mkdir()
     c.prefs.parent.mkdir()

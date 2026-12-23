@@ -1,4 +1,7 @@
-# In-game settings overlay and hard restart (issue #4)
+# In-game menu, settings overlay and hard restart (issues #4, #25)
+
+F9 opens the [Lovelock menu](#menu), which leads to every page.  Most of this
+document is about the settings, which Ctrl+F9 opens directly.
 
 Lovelock has a host-owned settings overlay drawn over the guest framebuffer.
 It shows every host option in six tabs with a description of each,
@@ -16,25 +19,67 @@ Text uses the public IBM VGA 8x8, 8x14 and 8x16 fonts already embedded in
 
 With no overlay interaction (the default), the overlay is closed, draws
 nothing, logs nothing, and leaves all input, guest execution, snapshots and
-saves unchanged.  `F9` is the default open/close key; like every
-[host shortcut](QOL.md#host-shortcuts) it is swallowed before guest keyboard
-translation.  Where this page says F9, it means the key you assigned.
+saves unchanged.  `F9` opens and closes the menu and `Ctrl+F9` the settings; like
+every [host shortcut](QOL.md#host-shortcuts) they are swallowed before guest
+keyboard translation.  Where this page says F9 or Ctrl+F9, it means the key you
+assigned.
+
+## Menu
+
+`src/recomp/host/page_hub.c` is one list, chosen over tabs because each page has
+its own layout and some have tabs of their own.
+
+| Entry | What it does |
+|---|---|
+| Back to the game | closes the menu |
+| Pause / Unpause the planet | the same as the Pause key; the menu stays open |
+| Save planet..., Save planet as... | the game's own Save Planet and Save As |
+| Load planet... | asks for a file, then loads it like a [quick-load](SAVE_SERVICE.md), with a question if progress is unsaved.  If the system has no file window, the game's own Load Planet opens, and the menu asks first |
+| Settings, Reference, Map viewer, Planet dashboard | open that page above the menu |
+| Restart game... | asks, then restarts Lovelock |
+| Quit... | the game's own Quit, which asks while a planet is running |
+
+- Up/Down, Tab/Shift+Tab, Home/End, Enter/Space, the pointer and the wheel work
+  as in the settings.  The shortcuts shown beside entries also work in the menu.
+- **Esc goes back one step**: from a page to the menu, and from the menu to the game.
+  **F9 closes everything.**  In a text field or a question, both cancel that first.
+- Save, Load and Quit run when the game's main loop is ready
+  ([GUEST_UI.md](GUEST_UI.md)).  If a message, menu or window of the game is in the
+  way for 1.5 seconds, the menu stays open and says so.  Leaving the menu cancels a
+  request that has not started.
+- The menu does not say that a planet was saved.  The game's own message does, and
+  only when it is true.
+
+**Pause while open.**  Normally time keeps running behind Lovelock's pages.  With
+`pause_while_open` on, the first page to open pauses the planet and the last one to
+close resumes it at the speed it had.  Every page counts, the load question and
+error page too.  A pause of the player's own stays, because each reason to pause is
+held separately (`GUEST_PAUSE_OVERLAY` in `guest_speed.h`).  After Save or Quit in the
+menu, time stands still until the game's dialogs are done.  Only the simulation
+stops: music, the window and the game's own redraws go on, as with Speed > Pause.
+
+**To link a page**, add one `HUB_PAGE` line to `g_entries` in `page_hub.c` with the
+page's id.  It appears once a page with that id is registered.  Give the page a
+shortcut only if players need it often; its action id goes on the same line.
 
 ## Hotkey and controls
 
-- **F9** opens/closes the overlay in the real Win32 GDI and SDL2 windows.
-  While open it captures keyboard and mouse input, releases any guest-held
+- **Ctrl+F9** opens the settings in the real Win32 GDI and SDL2 windows, also while the
+  menu is open.
+  While any page is open Lovelock captures keyboard and mouse input, releases any guest-held
   keys/buttons on open (`ui_release_all_input`), freezes guest keyboard/mouse
   delivery (paused input) and shows the OS arrow pointer so mouse navigation
   has a visible cursor.  Closing resumes normal guest input.
+- **Closing:** Ctrl+F9 or F9 closes everything.  Esc returns to the menu if you came
+  from there, else to the game.
 - F9 was verified against the guest hotkey lookup table (`DS:9643` / linear
   `0x5ACD3` in the MZ image): it contains arrows/Home/End/PgUp/PgDn/Insert/
   Delete/Space/F1 (`0x3B`) and letter keys but **no F9 (`0x43`)** (and no F11/
   F12).  F9 is therefore a non-conflicting host shortcut.
-- **Ctrl+Shift+F9** always opens the overlay, whatever is assigned.
+- **Ctrl+Shift+F9** always opens the menu, whatever is assigned.
 - **Keyboard shortcuts...** on the Input tab opens a page of its own
   (`src/recomp/host/page_shortcuts.c`), described in
-  [QOL.md](QOL.md#host-shortcuts).  Esc returns to the settings.  The reset actions
+  [QOL.md](QOL.md#host-shortcuts).  Esc returns to the settings and F9 to the game.  The reset actions
   here do not touch shortcuts.
 - **Output device** on the Audio tab opens a page of its own
   (`src/recomp/host/page_audio.c`).  Up/Down select, Enter or a click uses the
@@ -46,13 +91,13 @@ translation.  Where this page says F9, it means the key you assigned.
 - **Keyboard (rows):** Up/Down select, Home/End jump to the first/last row,
   Left/Right change a value (choice previous/next, on/off, number -/+5 or 10), and
   Enter/Space activate (next choice, on/off, number up, text edit, or the action).
-  Esc/F9 close.  Rows fixed by the command line or environment show a message
+  Rows fixed by the command line or environment show a message
   and cannot be changed.
 - **Description box:** below the rows, for the row under the pointer or else the
   selected one.  It says what the setting does, where its value comes from, its
   default, and whether a change applies at once or needs Restart game.  It is
   left out when the window is too small for it, such as 200x110.
-- **Actions on every tab:** Map viewer ([MAP_VIEWER.md](MAP_VIEWER.md)), Planet dashboard ([below](#planet-dashboard)), Reset this tab, Reset all settings, Restart game…
+- **Actions on every tab:** Reset this tab, Reset all settings, Restart game…
   and Close overlay.
 - **Audio tab:** bars show live levels: left and right output on Volume (red
   after clipping), each synth on its own row, and how far the limiter is turning
@@ -178,6 +223,7 @@ value came from:
 | Advanced | `substitute_resources` | `--substitute-resources` / `--no-substitute-resources` | CLI > env `SIMEARTH_SUBSTITUTE_RESOURCES` > prefs > default (`off`) | **Restart required** | Alternate-mode fallback resources are validated/prepared in a private temp dir during initial resource/mode loading; a restart gives a clean fallback state (also ensures `SIMEARTH_SUBSTITUTE_RESOURCES` is exported before boot). |
 | Enhancements | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
 | Enhancements | `map_inspector` | `--map-inspector off\|pointer\|pinned` | CLI > env `SIMEARTH_MAP_INSPECTOR` > prefs > default (`off`) | **Hot-swappable** | Opens or closes the inspector's HUD page ([MAP_INSPECTOR.md](MAP_INSPECTOR.md)). |
+| Enhancements | `pause_while_open` | `--pause-while-open` / `--no-pause-while-open` | CLI > env `SIMEARTH_PAUSE_WHILE_OPEN` > prefs > default (`off`) | **Hot-swappable** | Pauses the planet while a page is open ([Menu](#menu)) |
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
 | Advanced | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > [first-run setup](QOL.md#first-run-setup) | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
 | Advanced | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
@@ -423,7 +469,9 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
 ```
 
 - **Layers.**  `HOST_PAGE_MODAL` pages stack over a dimmed game and take every
-  key, character and mouse event.  An Escape or F9 the page ignores closes it.
+  key, character and mouse event.  If the page ignores Escape, it
+  closes; if it ignores F9, every page closes.  Return `HANDLED` to cancel something
+  first.
   `HOST_PAGE_HUD` pages are drawn without dimming; they see input only while no
   modal page is open, and events they ignore go on to the game.  A HUD page that
   takes a button press also gets its release.
@@ -464,7 +512,7 @@ Every build picks up `src/recomp/host/*.c` automatically; see
 `src/recomp/host/page_dashboard.c` (#52) charts the game's own graph history
 and exports it.  It only reads the game: it adds no samples, changes no state
 and never appears in saves.  While the page is closed it does no work.  Open it
-with F9, **Planet dashboard**; closing it returns to the settings.
+with F9, **Planet dashboard**; Esc returns to the menu.
 
 | Input | Action |
 |-------|--------|
@@ -472,7 +520,7 @@ with F9, **Planet dashboard**; closing it returns to the settings.
 | Space/Enter, or the click | show or hide it |
 | Left/Right, or the pointer over the chart | read out an older sample |
 | Tab / Shift+Tab | move to Export CSV, Export PNG, Close |
-| Esc / F9 | close |
+| Esc / F9 | back to the menu / to the game |
 
 **What is plotted.** The 15 categories of the game's History window, up to 31
 samples each, exactly as stored (0 to 239).  Stored samples are scaled and
@@ -580,7 +628,8 @@ every C test it finds:
 | `tools/host_tests/settings_render_test.c` | 5054 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
-| `tools/host_tests/host_actions_test.c` | 806 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/host_actions_test.c` | 813 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/page_hub_test.c` | 247 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/device_volumes_test.c` | 265 | the volume of each output device as one prefs line: names with special characters, SDL's numbers, damage, a full line |
 | `tools/host_tests/page_audio_test.c` | 115 | the Output device page by keyboard and mouse at 3 client sizes; missing, returning and many devices; the selection after a refresh; a locked setting |
@@ -603,7 +652,7 @@ values with `tools/golden/host_settings.json`, recorded before the settings move
 into the table and extended for each option added since.
 
 With `--exe` the runner also boots the game headlessly: 14 settings, prefs,
-reset and restart cases, 16 shortcut cases (below), 5 mute cases that send
+reset and restart cases, 18 shortcut and menu cases (below), 5 mute cases that send
 focus and minimize events in every order, then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
 SDL's invisible `dummy` video driver at scales 1x to 3x, 4 that check
@@ -618,7 +667,7 @@ The display cases boot with other filter, aspect and scaling settings in 12
 client areas, windowed and fullscreen.  Each checks where the picture is, how its
 pixels look, that native clicks near all corners reach the right game pixel, and
 that F12 still saves the plain 640x350 frame.  An SDL2 build adds three on the
-`dummy` driver: opening at 4:3, and changing filter and aspect with F9, which
+`dummy` driver: opening at 4:3, and changing filter and aspect in the settings, which
 must resize the window and save both settings; and a video mode change in
 fullscreen.
 
@@ -627,6 +676,12 @@ The shortcut cases send `press:`/`down:`/`up:` events and compare the exact
 usual ones when it is closed, and matched pairs when Ctrl or Alt is held across
 opening or closing.  They also check each default host shortcut, changing and
 reloading them, keys that stay held, a file from a newer version, and that `SIMEARTH_KEYS` skips them.
+
+In the menu cases, a run opens each kind of entry and checks which page is on top and
+which keys the game gets; another picks Save without a planet, Quit while Help is in
+the way, and Quit again, which must exit with code 0.  The `lovelock_menu` playtest
+covers a running planet: time stops and goes on, the player's pause stays, and Save,
+Load with its question and Quit go through.
 
 ## Real-window manual verification checklist
 
@@ -637,7 +692,9 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
 
 1. Launch normally with no options; confirm the game/splash behaves exactly as
    before, F9 is not delivered to the guest, and no `[UI]` output appears.
-2. Press F9 mid-game: confirm the dimmed, centered overlay drawn over the
+2. Press F9 mid-game and try each entry of the menu with the keyboard and the mouse:
+   Save must show the game's file window in front.  Then press Ctrl+F9: confirm the
+   dimmed, centered overlay drawn over the
    game frame, title/footer text legible, selected row highlighted, and the OS
    arrow cursor visible; guest simulation continues behind it and guest
    keyboard/mouse input is paused (mouse movement/clicks/keys do not affect the
@@ -658,7 +715,7 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
    rows show `[CLI]`/`[ENV]` and refuse edits with a status message; prefs file
    stays unchanged for locked rows.  Check prefs file comments/other keys are
    preserved after edits and that `SIMEARTH.CFG`/game dir are untouched.
-7. Restart: press F9, select Restart game…, verify modal text warns about
+7. Restart: press Ctrl+F9, select Restart game…, verify modal text warns about
    unsaved progress and default focus is Cancel; Enter/Esc cancels and resumes
    guest input; select Restart and confirm; parent exits cleanly, new window
    starts with original args/settings (e.g. changed restart-required `sound`
@@ -692,7 +749,7 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
     On Linux, type AltGr characters in the game with an Alt+letter shortcut assigned:
     AltGr may arrive as plain Alt and trigger it.  With Esc and Caps Lock swapped,
     the key that acts as Esc must cancel a capture.
-    Clear every settings key, then open the settings with Ctrl+Shift+F9.
+    Clear every menu key, then open the menu with Ctrl+Shift+F9.
 
 Not implemented / limitations: pasting into the game's own text fields,
 Ctrl+arrow word movement, undo, macOS Command-key shortcuts, non-ASCII text

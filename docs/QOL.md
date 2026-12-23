@@ -10,7 +10,8 @@ runtime policy changes are the `--sound auto` upgrade of the original
 dragging (see below).  `SIMEARTH.CFG`,
 saves and the original game directory are never modified by this layer.
 
-An in-game **settings overlay** (host-only **F9**, see
+**F9** opens the Lovelock menu: pause, save, load, settings, guide pages, restart and
+quit.  The **settings overlay** (in the menu, or **Ctrl+F9**; see
 [docs/OVERLAY.md](OVERLAY.md)) exposes every configurable option below as a
 menu row, persists changes to the host prefs file, marks/locks values fixed by
 CLI or environment for the session, applies hot-swappable changes live, and
@@ -89,6 +90,10 @@ overlay use (default) nothing is drawn or logged.
 --map-inspector off|pointer|pinned
                         show the map cell under the pointer (default off;
                         see docs/MAP_INSPECTOR.md)
+--pause-while-open / --no-pause-while-open
+                        stop the planet's time while a Lovelock page is open
+                        (default off; env SIMEARTH_PAUSE_WHILE_OPEN; see
+                        docs/OVERLAY.md, "Menu")
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
@@ -97,7 +102,8 @@ overlay use (default) nothing is drawn or logged.
 --safe-mode             start with neutral settings (see "Safe mode and recovery")
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
-F9                      open/close the Lovelock settings overlay (host-only;
+F9                      open/close the Lovelock menu (host-only)
+Ctrl+F9                 open/close the Lovelock settings overlay (host-only;
                         see docs/OVERLAY.md)
 ```
 
@@ -118,7 +124,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
    `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
-   `SIMEARTH_AUDIO_LATENCY`)
+   `SIMEARTH_AUDIO_LATENCY`,
+   `SIMEARTH_PAUSE_WHILE_OPEN`)
 3. host prefs file
 4. built-in default
 
@@ -138,7 +145,7 @@ file layers consume the final values after merge.  `--keymap` > non-empty
 `SIMEARTH_KEYMAP` > prefs `keymap`; an empty `SIMEARTH_KEYMAP` is treated as
 unset, while an explicitly given empty `--keymap` value fails.  `--sound` >
 non-empty `SIMEARTH_SOUND` > prefs `sound` > `auto`; invalid values fail with
-exit 2 before booting.  The F9 overlay shows the merged source per row
+exit 2 before booting.  The settings show the merged source per row
 (`[CLI]`/`[ENV]` locked, `[saved]` and defaults editable) and persists edits to the
 host prefs file using the same precedence on the next launch or restart.
 
@@ -185,6 +192,7 @@ sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)
 map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
+pause_while_open = off # stop time while a Lovelock page is open
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
@@ -197,7 +205,7 @@ keymap = C:\path\to\keys.map     # optional host key remap file
 (alongside the existing case-insensitive key aliases).  Blank lines and
 `#`/`;` comments are ignored; UTF-8 BOM, CRLF/LF and optional single/double
 quotes around values are handled.  The generated default file contains the
-supported keys commented out (including the F9 overlay note and new keys), so
+supported keys commented out (including a note about the settings overlay), so
 a first run still uses the built-in defaults unchanged.  `game_dir` is a safe
 fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
 changed settings to this file (comments/unrelated keys preserved).  Apart from
@@ -233,7 +241,7 @@ start a different copy.  Before that button nothing is saved or copied, and Quit
 Escape or closing the window ends Lovelock with exit code 0.  Nothing is ever
 written to the SimEarth folder, and Lovelock never searches your PC for it.
 
-To see setup again, clear **Game dir** on the Advanced tab of F9 and restart.
+To see setup again, clear **Game dir** on the Advanced tab of the settings (Ctrl+F9) and restart.
 
 Setup does not open when:
 
@@ -258,7 +266,7 @@ Lovelock.exe --safe-mode --game-dir "C:\path\to\SimEarth"
 ```
 
 1. The game opens in a 1x window (640x350) with every setting at its default.
-2. Press **F9** and choose **Reset this tab** (Display is the first tab) or
+2. Press **Ctrl+F9** and choose **Reset this tab** (Display is the first tab) or
    **Reset all settings**.
 3. Choose **Save reset**, then **Restart game...**.  The game starts normally
    again.
@@ -285,7 +293,7 @@ What safe mode does:
 - Other command line options still apply, so you can try one setting at a time:
   `--safe-mode --scale 2`.  A wrong option still exits with code 2.
 - It never changes or creates the prefs file unless you choose **Save reset**.
-  Changes made on the F9 page last until the game closes, and settings that need
+  Changes made in the settings last until the game closes, and settings that need
   a restart cannot be changed.
 - [Host shortcuts](#host-shortcuts) have their default keys.  The shortcuts file is
   neither read nor written, so changes to them also last until the game closes.
@@ -407,7 +415,8 @@ id=...` for translated printable keys.
 
 | Function | Default |
 |---|---|
-| Open or close settings | F9, and always Ctrl+Shift+F9 |
+| Open or close the [Lovelock menu](OVERLAY.md#menu) | F9, and always Ctrl+Shift+F9 |
+| Open or close settings | Ctrl+F9 |
 | Toggle fullscreen | F11, Alt+Enter |
 | Save a screenshot | F12 |
 | Copy the last screenshot | Ctrl+F12 |
@@ -452,7 +461,7 @@ shortcuts...**.  Each function can have two shortcuts.
 | Enter | change it: press the new keys, or Esc to keep the old ones |
 | Delete | clear it |
 | Backspace | reset the function to its default |
-| Esc, F9 | back to the settings |
+| Esc, F9 | back to the settings, or to the game |
 
 The mouse works too: click a shortcut to change it, or use the buttons.
 
@@ -469,11 +478,11 @@ The mouse works too: click a shortcut to change it, or use the buttons.
   then Left/Right switches, Enter makes a copy under a new name, Delete deletes and
   Backspace resets all shortcuts in it.
 - **Extra modifiers.**  F9, F11, F12 and Enter also work with more modifiers held
-  than the shortcut has, so Shift+F11 is F11.  Other keys need an exact match.
+  than the shortcut has, so Shift+F11 is F11, unless that is a shortcut of its own.  Other keys need an exact match.
 - **Keyboard layouts.**  A shortcut belongs to the physical key.  The page shows the
   character your layout prints on it; the file uses the US name.
 
-**If you lock yourself out:** Ctrl+Shift+F9 opens the settings in every profile
+**If you lock yourself out:** Ctrl+Shift+F9 opens the menu in every profile
 and cannot be given to anything else.  Deleting the shortcuts file also restores
 all defaults.
 
@@ -523,7 +532,7 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
 ## Filter, aspect and scaling
 
 Three settings change how the finished picture is shown.  All are on the Display
-tab of the F9 settings and take effect at once.  The defaults look exactly like
+tab of the settings (Ctrl+F9) and take effect at once.  The defaults look exactly like
 before they existed, and none of them changes saves, screenshots or snapshots.
 
 - **Filter** (`display_filter`): `nearest` shows exact, hard pixels.  `sharp`
@@ -704,7 +713,7 @@ monitors with different scaling, such as 100% and 150%, on Win32 GDI and SDL2.
 On a clean close, Restart game included, Lovelock saves the window's monitor,
 position, size, and whether it was maximized or fullscreen.  The next start opens
 it the same way.  The first start is unchanged: default size, position chosen by
-the system.  Turn it off with **Display > Remember window** in F9,
+the system.  Turn it off with **Display > Remember window** in the settings,
 `remember_window = off` or `--no-remember-window`.
 
 **What wins**, highest first:
@@ -738,7 +747,7 @@ Details:
   physical pixels of the client area.  It is separate from `scale` and
   `fullscreen`, which keep their own values and `[saved]` tags.  A damaged line is
   ignored and replaced on the next clean close.
-- To start over, use **Reset all** or the reset of the Display tab in F9.  After
+- To start over, use **Reset all** or the reset of the Display tab in the settings.  After
   that, the window is remembered again once you move or resize it, or at the next
   clean close of a later session.  With **Don't save**, the saved state comes back
   on the next start, and nothing from the current session replaces it.
@@ -778,7 +787,7 @@ without options.
 7. Start with `--fullscreen`, close, reopen: a window as before.  Start with
    `--fullscreen`, press F11, close, reopen: a window.  Start with `--scale 1`,
    move it, close, reopen: the old size at the new place.
-8. Restart game from F9 reopens in the same place.  Repeat with Aspect set to 4:3,
+8. Restart game from the F9 menu reopens in the same place.  Repeat with Aspect set to 4:3,
    and after changing Aspect while in fullscreen: the window has the 4:3 size.
 9. Turn Remember window off, move the window, reopen: usual size and place.
 10. Repeat step 2 with `Display Mode: H` or `V` in a copy of `SIMEARTH.CFG`.
@@ -790,7 +799,7 @@ without options.
 13. On macOS, use the green button for full screen, close, reopen.  Known gap: SDL
     does not report this kind of full screen, so its size is probably saved as the
     normal one.  F11 is not affected.
-14. Reset all in F9, then press F11 and close: the next start is in fullscreen.
+14. Reset all in the settings, then press F11 and close: the next start is in fullscreen.
 
 ## Focus-loss input safety
 
@@ -917,7 +926,7 @@ It is also ignored during a click or while a window is being moved, while a menu
 open, and (except in Help) while a dialog in front blocks clicks.  While the F9 overlay is open, the
 wheel scrolls the overlay instead.
 
-To turn all of this off, use **Mouse wheel** on the Input tab of the F9 settings,
+To turn all of this off, use **Mouse wheel** on the Input tab of the settings (Ctrl+F9),
 `--no-mouse-wheel`, `SIMEARTH_MOUSE_WHEEL=0` or prefs `mouse_wheel = off`.  The F9
 setting takes effect at once.
 

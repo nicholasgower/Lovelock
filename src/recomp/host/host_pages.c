@@ -82,6 +82,19 @@ int host_pages_close(HostPages *p, const char *id)
     return HOST_UI_EVENT_CLOSED | HOST_UI_EVENT_HANDLED;
 }
 
+int host_pages_close_all(HostPages *p)
+{
+    int r = HOST_UI_EVENT_HANDLED;
+    for (int page; (page = pages_top_modal(p)) >= 0; )
+        r |= host_pages_close(p, p->page[page].def->id);
+    return r;
+}
+
+int host_pages_has(const HostPages *p, const char *id)
+{
+    return pages_find(p, id) >= 0;
+}
+
 int host_pages_is_open(const HostPages *p, const char *id)
 {
     int page = pages_find(p, id);
@@ -163,6 +176,8 @@ int host_pages_key(HostPages *p, HostUiKey key, unsigned mods)
     if (r == HOST_UI_EVENT_IGNORED &&
         (key == HOST_UI_KEY_ESCAPE || key == HOST_UI_KEY_F9))
         r = host_pages_close(p, d->id);
+    if (key == HOST_UI_KEY_F9 && (r & HOST_UI_EVENT_CLOSED))
+        r |= host_pages_close_all(p);
     p->dirty = 1;
     return r | HOST_UI_EVENT_HANDLED;
 }

@@ -15,18 +15,27 @@
   window, see which files are missing or damaged, pick a folder for saves, and copy
   old saves if you like.  It remembers the choice in its settings file and never
   writes to the SimEarth folder.  The save folder is also a new setting: **Save
-  folder** on the Saves tab of F9, or prefs `save_dir`.  Launchers, `--game-dir` and
+  folder** on the Saves tab of the settings, or prefs `save_dir`.  Launchers, `--game-dir` and
   runs without a window work as before.
 - **Volume per output device (`docs/AUDIO.md` section 10, #69):** each device you
   choose under **Output device** remembers its own volume.  Change **Volume** while it
   plays; the system default and new devices use the main volume.  `--volume` and
   `SIMEARTH_VOLUME` still win for every device.  Mute stays one setting for all.
 - **Output device and latency (`docs/AUDIO.md` section 9, #66):** choose the sound
-  device under **Output device** on the Audio tab of the F9 settings, or with
+  device under **Output device** on the Audio tab of the settings, or with
   `--audio-device`, `SIMEARTH_AUDIO_DEVICE` or prefs `audio_device`.  Changes apply
   at once and notes keep playing.  If the device is unplugged, the system default
   takes over until it is back.  **Latency** (`--audio-latency low|normal|high|very-high`)
   sets how much sound is prepared ahead.  The defaults are as before.
+- **Lovelock menu (`docs/OVERLAY.md`, #25):** F9 now opens a menu with pause, save,
+  load, settings, the reference, the map viewer, the planet dashboard, restart and
+  quit.  Save runs the game's own command, and
+  Quit and Restart ask first if you would lose unsaved progress.  Esc goes back one step and F9
+  closes everything.  **Ctrl+F9** opens the settings directly.
+- **Pause while open (`docs/OVERLAY.md`, #25):** turn it on with the **Pause while
+  open** setting, `--pause-while-open`, `SIMEARTH_PAUSE_WHILE_OPEN` or prefs
+  `pause_while_open` to stop time while a Lovelock page is open.  Closing it brings
+  back the speed you had.  Off by default.
 - **Quick-save and quick-load (`docs/QOL.md`, #31):** Ctrl+1, 2 and 3 save the
   planet to one of three slots, and Ctrl+Shift+1, 2 and 3 load it again.  If the
   planet has changed since your last save or load, Lovelock asks before it loads
@@ -42,10 +51,10 @@
   ideas of SimEarth.  It shows the shortcuts you have set, and Ctrl+F2 or Esc
   returns to the game.
 - **Mute when minimized (`docs/AUDIO.md`, #69):** turn on **Mute minimized** on the
-  Audio tab of the F9 settings, or use `--mute-minimized`,
+  Audio tab of the settings, or use `--mute-minimized`,
   `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
-  window is minimized.  It is off by default and works alongside `mute-focus`.  F9
-  now says when the game is silent for a reason other than the Mute setting.
+  window is minimized.  It is off by default and works alongside `mute-focus`.  The
+  settings now say when the game is silent for a reason other than the Mute setting.
 - **Speed shortcuts (`docs/QOL.md`, #28):** Pause pauses and resumes, Ctrl+F6 and
   Ctrl+F7 go slower and faster, and holding F10 runs at Uncapped until you let go.
   A short message shows the result.  All four can be changed on the Keyboard
@@ -61,7 +70,7 @@
   same monitor, at the same place and size, and maximized or fullscreen if it was.
   If that monitor is gone, the window opens where you can see all of it.
   `--scale`, `--display-aspect`, `--fullscreen` and `--windowed` still win and are
-  not remembered.  Turn it off with **Display > Remember window** in F9 or `--no-remember-window`; both
+  not remembered.  Turn it off with **Display > Remember window** in the settings or `--no-remember-window`; both
   resets there also forget the saved place.
 - **Display filters and aspect ratio (`docs/QOL.md`, #42):** the Display tab has
   three new settings.  Filter offers exact pixels, a sharp filter for uneven
@@ -74,17 +83,17 @@
   cutoff, and play a tone to preview it.  This only affects PC speaker mode
   (`--sound pc`); the default sound setting plays AdLib.  The original sound stays
   the default and is unchanged.
-- **Change host shortcuts (`docs/QOL.md`, #47):** the Input tab of the F9 settings
+- **Change host shortcuts (`docs/QOL.md`, #47):** the Input tab of the settings
   has a Keyboard shortcuts page for fullscreen, screenshots and opening the
   settings.  It warns before taking a key from another function or from the game,
   and sets of shortcuts can be saved as profiles.  Ctrl+Shift+F9 always opens the
-  settings.  The default shortcuts are unchanged.
-- **Planet dashboard (`docs/OVERLAY.md`, #52):** F9 has a new Planet dashboard
-  row that charts the history the game records, such as temperature, rainfall,
+  menu.  The default shortcuts are unchanged.
+- **Planet dashboard (`docs/OVERLAY.md`, #52):** the F9 menu has a Planet
+  dashboard that charts the history the game records, such as temperature, rainfall,
   population and biomass.  Read any sample with the pointer or arrow keys, and
   export the chart as CSV or PNG to `work/`.  It only reads the game.  Exports
   and F12 screenshots are now refused inside the original game folder.
-- **Map viewer (`docs/MAP_VIEWER.md`, #54):** F9 has a new Map viewer row that
+- **Map viewer (`docs/MAP_VIEWER.md`, #54):** the F9 menu has a Map viewer that
   shows the planet's map layers in full window detail.  Zoom with the wheel, drag
   to move, point at a cell to read it, and export a layer with its legend as PNG
   to `work/`.  Zoomed in or exported, classes also have patterns and letters or arrows.
@@ -92,32 +101,32 @@
 - **Map inspector (`docs/MAP_INSPECTOR.md`, #53):** see what is in the map cell
   under the pointer in the Map and Edit windows.  `pointer` shows the
   coordinates and main values beside the pointer; `pinned` shows every known
-  value and a legend for the current layer in a corner.  Turn it on in F9 >
+  value and a legend for the current layer in a corner.  Turn it on in the settings >
   Enhancements, or with `--map-inspector`, `SIMEARTH_MAP_INSPECTOR` or prefs
   `map_inspector`.  It is off by default, never changes the game, and stays out
   of screenshots and saves.
 - **Mouse wheel in game windows (`docs/QOL.md`, #49):** the wheel zooms the Edit
   map between the game's two scales and scrolls the Tutorial, Load and Save
   lists as well as Help.  It also works on enlarged game areas.  Turn it off with
-  **Mouse wheel** on the Input tab of the F9 settings, `--no-mouse-wheel`,
+  **Mouse wheel** on the Input tab of the settings, `--no-mouse-wheel`,
   `SIMEARTH_MOUSE_WHEEL=0` or prefs `mouse_wheel = off`.  Help no longer
   scrolls by wheel while another window covers part of its text or scrollbar,
   because the text was drawn over the window in front; click Help first.
 - **Safe mode (`docs/QOL.md`, #26):** if a setting keeps the game from starting
   or makes it unusable, start it with `--safe-mode`.  It opens in a small window
   with default settings and ignores the saved ones, even if the settings file is
-  damaged.  Press F9 there to reset them.  Resetting now asks whether to save the
+  damaged.  Press Ctrl+F9 there to reset them.  Resetting now asks whether to save the
   reset or use it for this session only.
 - **Safer settings file and restart (#26):** a full disk or a crash while
   settings are saved no longer loses the old file.  On Windows, **Restart game**
   works when a folder or file name contains spaces.
-- **Sound mixer (`docs/AUDIO.md`, #65):** the Audio tab of the F9 settings now has
+- **Sound mixer (`docs/AUDIO.md`, #65):** the Audio tab of the settings now has
   a level for each kind of sound hardware, balance, mono, a limiter against
   distortion, live level bars and a test tone.  Changes fade in without clicks,
   and each setting also has a command line option, an environment variable and a
   prefs key.  Sound is now sent in stereo; with the default settings both sides
   play exactly what they did before.
-- **Settings tabs (`docs/OVERLAY.md`, #41):** the F9 settings are sorted into
+- **Settings tabs (`docs/OVERLAY.md`, #41):** the settings (Ctrl+F9) are sorted into
   Display, Audio, Input, Saves, Enhancements and Advanced tabs.  Each setting has
   a description that also says where its value comes from and whether a change
   needs a restart.  You can reset one tab or everything to the defaults, and the

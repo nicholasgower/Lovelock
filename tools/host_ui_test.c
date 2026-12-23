@@ -138,6 +138,7 @@ static void test_classification(void)
         { "substitute_resources", HOST_TAB_ADVANCED, 1 },
         { "enhance", HOST_TAB_ENHANCEMENTS, 1 },
         { "map_inspector", HOST_TAB_ENHANCEMENTS, 0 },
+        { "pause_while_open", HOST_TAB_ENHANCEMENTS, 0 },
         { "screenshot_format", HOST_TAB_DISPLAY, 0 },
         { "game_dir", HOST_TAB_ADVANCED, 1 },
         { "exe", HOST_TAB_ADVANCED, 1 },
@@ -153,7 +154,7 @@ static void test_classification(void)
         CHECK((int)d->tab == expect[i].tab);
         CHECK(d->restart_required == expect[i].restart);
     }
-    CHECK(HOST_UI_ROW_MAPVIEW == HOST_UI_SET_COUNT);
+    CHECK(HOST_UI_ROW_RESET_TAB == HOST_UI_SET_COUNT);
     CHECK(HOST_UI_ROW_COUNT == HOST_UI_ROW_SPEAKER_TONE + 1);
 }
 
