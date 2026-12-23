@@ -25,7 +25,7 @@ static const HostShortcut g_left[] = {
     { "screenshot", "Ctrl+Shift+4, F12" }, { "fullscreen", "Ctrl+Shift+5, F11" },
 };
 static const HostShortcut g_right[] = {
-    { "cancel", "Ctrl+F10" }, { "edit_window", "Ctrl+6" },
+    { "cancel", "Ctrl+F11" }, { "edit_window", "Ctrl+6" },
     { "reference", "Ctrl+F8, Ctrl+F2" },
     { "quick_save_1", "Ctrl+8, Ctrl+1" }, { "quick_save_2", "Ctrl+9, Ctrl+2" },
     { "quick_save_3", "Ctrl+0, Ctrl+3" },
@@ -45,10 +45,10 @@ static const ReadyProfile g_ready[] = {
       "for keyboards without Delete.",
       LIST(g_keyboard), { { HOST_UI_SET_COUNT, 0 } } },
     { "Left hand", "profiles.left",
-      "Every shortcut within reach of the left hand, for use with a mouse.",
+      "The main shortcuts within reach of the left hand, for use with a mouse.",
       LIST(g_left), { { HOST_UI_SET_STICKY_MODIFIERS, 1 } } },
     { "Right hand", "profiles.right",
-      "Every shortcut within reach of the right hand, for use with a mouse.",
+      "The main shortcuts within reach of the right hand, for use with a mouse.",
       LIST(g_right), { { HOST_UI_SET_STICKY_MODIFIERS, 1 } } },
     { "Mouse only", "profiles.mouse",
       "Play without a keyboard.  The middle button opens and closes the Lovelock menu, "
@@ -331,8 +331,10 @@ static void page_render(void *user, HwCtx *c)
     }
     hw_clip_pop(c);
     hw_frame(c, lo.detail, hw_color(c, HW_COL_PANEL_BORDER));
-    if (g.area == PROFILES_DETAIL)
+    if (g.area == PROFILES_DETAIL) {
         hw_focus_ring(c, lo.detail, hw_color(c, HW_COL_SELECTION_BORDER));
+        hw_say(c, HW_SAY_FOCUS, host_text("profiles.detail", "Details"));
+    }
     HwRect text = lo.body;
     text.y -= g.scroll.offset;
     text.h = g.scroll.content;

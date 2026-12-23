@@ -8,13 +8,15 @@
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
- * host-test-sources: src/recomp/host/host_palette.c
+ * host-test-sources: src/recomp/host/host_palette.c src/recomp/host/host_speech.c
+ * host-test-sources: src/recomp/host/host_osd.c
  */
 #include "host_test.h"
 #include "layout_audit.h"
 #include "recomp/host/page_profiles.h"
 #include "recomp/host/page_shortcuts.h"
 #include "settings_stubs.h"
+#include "speaks.h"
 
 #define PREFS "profiles.ini"
 #define SHORTCUTS "profiles.shortcuts.ini"
@@ -46,6 +48,8 @@ static const HostActionDef g_defs[] = {
     { "right_click", "Right mouse button", "Pad:X", press, NULL, NULL, 0 },
     { "cancel", "Cancel in the game", "Pad:B", press, NULL, NULL, 0 },
     { "edit_window", "Edit window", "Pad:Y", press, NULL, NULL, 0 },
+    { "speech", "Read menus aloud", "Ctrl+F10", press, NULL, NULL, 0 },
+    { "speech_read", "Read this page again", "Ctrl+Shift+F10", press, NULL, NULL, 0 },
     { "hold_click", "Hold left", "", press, NULL, NULL, 0 },
     { "hold_right_click", "Hold right", "", press, NULL, NULL, 0 },
 };
@@ -167,6 +171,8 @@ static void test_page(void)
     key(HOST_UI_KEY_ENTER);
     CHECK(is_open(HOST_PAGE_PROFILES));
     CHECK(strstr(profiles_page_detail(), "It changes no settings") != NULL);
+    SPEAKS(host_ui_pages(&g_ui), HOST_PAGE_PROFILES,
+           "Ready-made profiles|Keyboard only|It changes no settings|Enter use");
     key(HOST_UI_KEY_ESCAPE);
     CHECK(!is_open(HOST_PAGE_PROFILES) && is_open(HOST_PAGE_SHORTCUTS));
     CHECK(host_profile_count() == 1);
@@ -190,6 +196,7 @@ static void test_page(void)
           !strcmp(file_text(PREFS), "volume = 70\n"));
     click_button(PROFILES_USE);
     CHECK(strstr(profiles_page_message(), "'Mouse only' is in use") != NULL);
+    SPEAKS(host_ui_pages(&g_ui), HOST_PAGE_PROFILES, "Use this profile, button|'Mouse only' is in use");
     CHECK(on(HOST_UI_SET_DRAG_LOCK) == 500 && on(HOST_UI_SET_TOGGLE_RIGHT_CLICK) == 1 &&
           !on(HOST_UI_SET_STICKY_MODIFIERS));
     CHECKF(strstr(file_text(PREFS), "drag_lock = 500") &&

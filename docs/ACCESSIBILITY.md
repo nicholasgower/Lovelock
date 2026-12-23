@@ -65,7 +65,7 @@ settings it changes before you choose **Use this profile**.
 |---|---|---|
 | Keyboard only | Ctrl+4, Ctrl+5: left and right button; with Shift, hold it or let go | none |
 | Left hand | Ctrl+F5: Lovelock menu; Ctrl+4: pause; Ctrl+5: turbo; Ctrl+F3, Ctrl+F4: slower, faster; Ctrl+Tab, Ctrl+Shift+Tab: undo, redo; Ctrl+Shift+4: screenshot; Ctrl+Shift+5: fullscreen | Sticky modifiers |
-| Right hand | Ctrl+8, 9, 0: quick-save, with Shift quick-load; Ctrl+6: Edit window; Ctrl+F8: reference; Ctrl+F10: Cancel in the game | Sticky modifiers |
+| Right hand | Ctrl+8, 9, 0: quick-save, with Shift quick-load; Ctrl+6: Edit window; Ctrl+F8: reference; Ctrl+F11: Cancel in the game | Sticky modifiers |
 | Mouse only | Middle button: open and close the Lovelock menu | Toggle right click, Drag lock (500 ms) |
 
 Every other function keeps its default, and most of the usual keys above still work too.
