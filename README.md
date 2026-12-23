@@ -527,6 +527,7 @@ Lovelock/
     DEBUGGING.md           dispatch-miss/root-cause vs corruption diagnostics
     GUEST_ABI.md           lifted CPU/memory/calling conventions, runtime hooks
     SAVE_FORMAT.md         .pla header/chunks and .pcx snapshot format rules
+    SAVE_SERVICE.md        saving and loading without dialogs, and the quick slots
     TESTING.md             verification results and limits
     PLAYTEST.md            scripted playtest suite
     CONFORMANCE.md         headless dosbox-automation reference comparisons

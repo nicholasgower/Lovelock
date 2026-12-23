@@ -14,6 +14,12 @@
   at once and notes keep playing.  If the device is unplugged, the system default
   takes over until it is back.  **Latency** (`--audio-latency low|normal|high|very-high`)
   sets how much sound is prepared ahead.  The defaults are as before.
+- **Quick-save and quick-load (`docs/QOL.md`, #31):** Ctrl+1, 2 and 3 save the
+  planet to one of three slots, and Ctrl+Shift+1, 2 and 3 load it again.  If the
+  planet has changed since your last save or load, Lovelock asks before it loads
+  another.  Slots are ordinary `.pla` files in `work/quick/`.  A damaged slot or
+  a full disk gives a message and leaves the planet running.  All six shortcuts
+  can be changed on the Keyboard shortcuts page.
 - **In-game reference (`docs/OVERLAY.md`, #23):** Ctrl+F2 opens a searchable page
   about Lovelock's shortcuts and settings, saving, display, sound and the main
   ideas of SimEarth.  It shows the shortcuts you have set, and Ctrl+F2 or Esc
