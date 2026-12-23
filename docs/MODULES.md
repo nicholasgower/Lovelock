@@ -357,6 +357,8 @@ The four ISR lifted extents share tails to `0x23625`; dispatch is exact-entry.
 | `ui_message_show` | `fn_1A836` | `1A60:0236` / `0x1A836` | Show a centred message box with a Continue button and restore the screen. | `observe_only` |
 | `ui_message_lines_draw` | `fn_1AA64` | `1A60:0464` / `0x1AA64` | Draw message text line by line, each centred in the box. | `observe_only` |
 | `ui_message_ask` | `fn_1AB70` | `1A60:0570` / `0x1AB70` | Show a centred question box with a row of buttons and wait for a click or key. | `observe_only` |
+| `ui_message_error` | `fn_1A80D` | `1A60:020D` / `0x1A80D` | Modal error message with Continue. | `observe_only` |
+| `ui_message_notice` | `fn_1A821` | `1A60:0221` / `0x1A821` | Modal notice with Continue, such as `Saved correctly`. | `observe_only` |
 | `ui_text_colors_set` | `fn_1C730` | `1C63:0100` / `0x1C730` | Set text foreground and background through the driver vector at DS:CF68, with a monochrome mapping for some modes. | `observe_only` |
 | `ui_text_measure` | `fn_1C798` | `1C63:0168` / `0x1C798` | Measure one line: strlen * character width by line height.  A leading 0x7D selects the 8x8 font for that string. | `observe_only` |
 | `ui_text_draw` | `fn_1C7F1` | `1C63:01C1` / `0x1C7F1` | Draw one line through text_printf_at, handling the 0x7D small-font prefix. | `observe_only` |
@@ -409,6 +411,10 @@ intro and menus are verified in [PLAYTEST.md](PLAYTEST.md) and
 | `save_header_template` | data | `5169:6B5C` (`0x581EC`) 128 B | Chunk 0 save header template (name at `+0x02`, `CITYMCRP` at `+0x41`) | data |
 | `save_chunk_table` | data | `5169:6BDC` (`0x5826C`) 100×8 B | Fixed 100-record `(off, seg, count, elem)` save chunk table | data |
 | `save_planet_writer` | `ovl24_2E747` | MAP.OVL 24, `2E55:01F7` / `0x2E747` | Save writer: sums chunk table, copies 22-byte name to header, writes each slice via `fn_2578A`, clears dirty flag, shows `Saved correctly` | `observe_only` |
+| `crt_open` | `fn_254DA` | `2444:109A` / `0x254DA` | C library open; host saves and loads answer it from memory | `observe_only` |
+| `crt_read` | `fn_2568C` | `2444:124C` / `0x2568C` | C library read; the load reader needs the full count | `observe_only` |
+| `crt_write` | `fn_2578A` | `2444:134A` / `0x2578A` | C library write; the save writer checks only for -1 | `observe_only` |
+| `windows_refresh_all` | `fn_094B3` | `0862:0E93` / `0x094B3` | Refresh the open windows after a load or a new planet | `observe_only` |
 | `load_planet_reader` | `ovl24_2E550` | MAP.OVL 24, `2E55:0000` / `0x2E550` | Load reader: copy protection, `0x8000` open, reads table slices via `fn_2568C`, copies name back, calls `fn_159B9` | `observe_only` |
 | `save_load_path_dialog` | `ovl24_2E937` | MAP.OVL 24, `2E55:03E7` / `0x2E937` | Save/load filename/path and `File list` dialog helper (DS:6F67/6F69/6F6E/6F78, DS:7030) | `observe_only` |
 | `save_filename_normalize` | `ovl24_2F22A` | MAP.OVL 24, `2E55:0CDA` / `0x2F22A` | In-place filename normalize (spaces->`_`, max 8 then `.pla` from DS:7040) | `observe_only` |

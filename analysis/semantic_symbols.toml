@@ -4769,6 +4769,114 @@ evidence = ["docs/SAVE_FORMAT.md chunks 54/56 status counters", "docs/GUEST_ABI.
 notes = "Maps BioMass/Population fields with high confidence; other displayed counters (tech/quality/life) involve helper tables whose exact units remain open."
 
 [[functions]]
+id = "crt_open"
+name = "crt_open"
+module = "save_load_snapshot"
+linear = 0x254DA
+segment = 0x2444
+offset = 0x109A
+overlay = -1
+lifted_name = "fn_254DA"
+kind = "helper"
+calling_convention = 'Far cdecl: [bp+6]/[bp+8]=far file name, [bp+0xA]=mode (0x100 creates), [bp+0xC]=permissions; returns a handle or -1.'
+purpose = 'C library open.'
+entry_exit = 'Called by the save writer and load reader, and by resource loading.'
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_SERVICE.md", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 call sites"]
+notes = "Answered by save_service.c during a host-started save or load."
+
+[[functions]]
+id = "crt_read"
+name = "crt_read"
+module = "save_load_snapshot"
+linear = 0x2568C
+segment = 0x2444
+offset = 0x124C
+overlay = -1
+lifted_name = "fn_2568C"
+kind = "helper"
+calling_convention = 'Far cdecl: [bp+6]=handle, [bp+8]/[bp+0xA]=far buffer, [bp+0xC]=byte count; returns the bytes read or -1.'
+purpose = 'C library read.'
+entry_exit = 'The load reader calls it once per save chunk and requires the full count.'
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_SERVICE.md", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 call sites"]
+notes = "Answered by save_service.c during a host-started save or load."
+
+[[functions]]
+id = "crt_write"
+name = "crt_write"
+module = "save_load_snapshot"
+linear = 0x2578A
+segment = 0x2444
+offset = 0x134A
+overlay = -1
+lifted_name = "fn_2578A"
+kind = "helper"
+calling_convention = 'Far cdecl: [bp+6]=handle, [bp+8]/[bp+0xA]=far buffer, [bp+0xC]=byte count; returns the bytes written or -1.'
+purpose = 'C library write.'
+entry_exit = 'The save writer calls it once per save chunk and treats only -1 as a failure.'
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_SERVICE.md", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 call sites"]
+notes = "Answered by save_service.c during a host-started save or load."
+
+[[functions]]
+id = "ui_message_error"
+name = "ui_message_error"
+module = "newplanet_ui"
+linear = 0x1A80D
+segment = 0x1A60
+offset = 0x020D
+overlay = -1
+lifted_name = "fn_1A80D"
+kind = "helper"
+calling_convention = 'Far cdecl: [bp+6]/[bp+8]=far text; the caller ignores AX.'
+purpose = 'Show a modal error message, such as a failed save or load, and wait for Continue.'
+entry_exit = 'Modal.'
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_SERVICE.md", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 call sites"]
+notes = "Answered by save_service.c during a host-started save or load."
+
+[[functions]]
+id = "ui_message_notice"
+name = "ui_message_notice"
+module = "newplanet_ui"
+linear = 0x1A821
+segment = 0x1A60
+offset = 0x0221
+overlay = -1
+lifted_name = "fn_1A821"
+kind = "helper"
+calling_convention = 'Far cdecl: [bp+6]/[bp+8]=far text; the caller ignores AX.'
+purpose = 'Show a modal notice, such as "Saved correctly", and wait for Continue.'
+entry_exit = 'Modal.'
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_SERVICE.md", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 call sites"]
+notes = "Answered by save_service.c during a host-started save or load."
+
+[[functions]]
+id = "windows_refresh_all"
+name = "windows_refresh_all"
+module = "save_load_snapshot"
+linear = 0x094B3
+segment = 0x0862
+offset = 0x0E93
+overlay = -1
+lifted_name = "fn_094B3"
+kind = "helper"
+calling_convention = 'Far function without arguments (retf).'
+purpose = 'Refresh the open windows after a planet was loaded or started.'
+entry_exit = 'fn_04CA4 calls it after a Load that returned nonzero; New Planet and the load reader call it too.'
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["docs/SAVE_SERVICE.md", "src/recomp/gen/recomp_019.c ovl24_2E747/ovl24_2E550 call sites"]
+notes = "Answered by save_service.c during a host-started save or load."
+
+[[functions]]
 id = "scenario_grid_reset_2eb49"
 name = "scenario_grid_reset_2eb49"
 module = "planet_state"
