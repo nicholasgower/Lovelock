@@ -1889,6 +1889,14 @@ void crash_report_classify_guest_exit(int exit_code, char *kind,
     if (summary && summary_cap) snprintf(summary, summary_cap, "%s", sum);
 }
 
+int crash_report_console_contains(const char *text)
+{
+    crash_report_sync_console();
+    size_t len = ring_snapshot(g_console_snapshot, sizeof g_console_snapshot,
+                               NULL, NULL);
+    return buffer_contains(g_console_snapshot, len, text);
+}
+
 const char *crash_report_last_report_path(void) { return CRASH_REPORT_FILE; }
 const char *crash_report_last_report_text(void) { return g_report_text; }
 const char *crash_report_last_github_url(void) { return g_github_url; }

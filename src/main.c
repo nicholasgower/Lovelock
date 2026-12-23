@@ -12,6 +12,7 @@
 #include "recomp/runtime16.h"
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
+#include "recomp/file_dialog.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/host_ui.h"
@@ -30,6 +31,11 @@
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/export_file.h"
+#include "recomp/host/game_files.h"
+#include "recomp/host/host_error.h"
+#include "recomp/host/host_text.h"
+#include "recomp/host/page_error.h"
+#include "recomp/host/preboot.h"
 #include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
@@ -208,6 +214,42 @@ static void host_restart_leave_safe_mode(void)
     g_restart_argc = n;
 }
 
+/* The restart must not see the game folder or EXE named outside the prefs. */
+static int g_restart_drop_game;
+
+/* Change the arguments of the restart: add --safe-mode first, where no option
+ * can take it for its value, or leave out settings (bit 1 << HostUiSettingId). */
+#define RESTART_DROP(id) (1ull << (id))
+#define RESTART_DROP_GAME (RESTART_DROP(HOST_UI_SET_GAME_DIR) | RESTART_DROP(HOST_UI_SET_EXE))
+static int host_restart_edit_args(int add_safe_mode, unsigned long long drop_ids)
+{
+    char **v = (char **)calloc((size_t)g_restart_argc + 2, sizeof *v);
+    int n = 0;
+    if (!v || g_restart_argc < 1) { free(v); return -1; }
+    v[n++] = g_restart_argv[0];
+    if (add_safe_mode) v[n++] = g_safe_mode_arg;
+    for (int i = 1; i < g_restart_argc; i++) {
+        char *arg = g_restart_argv[i];
+        const char *iv = NULL;
+        int drop = 0;
+        for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+            if ((drop_ids & RESTART_DROP(id)) && host_setting(id)->cli_value &&
+                host_opt_match(arg, host_setting(id)->cli_value, &iv)) drop = 1;
+        int pair = i + 1 < g_restart_argc &&
+            (host_settings_arg_takes_value(arg) || !strcmp(arg, "--prefs") ||
+             !strcmp(arg, "--data-dir"));
+        if (!drop) v[n++] = arg;
+        if (pair) {
+            i++;
+            if (!drop) v[n++] = g_restart_argv[i];
+        }
+    }
+    g_restart_argv = v;         /* kept until the process ends */
+    g_restart_argc = n;
+    if (drop_ids & RESTART_DROP_GAME) g_restart_drop_game = 1;
+    return 0;
+}
+
 static int host_self_exe_path(char *out, size_t outsz)
 {
     if (!out || outsz < 2) return -1;
@@ -253,6 +295,10 @@ static int host_restart_spawn(char *err, size_t errsz)
     host_settings_restore_env();
     /* Scripted overlay test input is one-shot across a restart. */
     (void)host_env_set("SIMEARTH_UI_SCRIPT", NULL);
+    (void)host_env_set("SIMEARTH_PREBOOT_SCRIPT", NULL);
+    (void)host_env_set("SIMEARTH_DISPLAY_FAULT", NULL);
+    if (g_restart_drop_game)
+        (void)host_env_set(host_setting(HOST_UI_SET_GAME_DIR)->env, NULL);
     if (g_restart_cwd[0] && host_chdir(g_restart_cwd) != 0) {
         if (err && errsz)
             snprintf(err, errsz, "cannot restore cwd '%s': %s",
@@ -535,7 +581,6 @@ static void guest_run_body(void *arg)
 
 static CPU *g_cpu;
 static volatile int g_done;
-static int g_ui_failed;            /* no window although one was wanted */
 static int g_watchdog_secs = 0;   /* 0 = run until window close (unless env set) */
 static unsigned long g_wall_start;
 static int g_snap_ms;
@@ -2368,6 +2413,45 @@ static void ui_dashboard_init(void)
     dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
 }
 
+/* ---- error page over the running game ----------------------------------- */
+
+static const char *g_error_prefs = "";      /* prefs file, or "" */
+static PageError g_error_page;
+static int g_error_seen;                    /* host_error_total() on the page */
+static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz);
+static unsigned error_page_actions(const char **note);
+
+static void error_page_closed(void *user)
+{
+    (void)user;
+    host_error_clear();
+    g_error_seen = 0;
+}
+
+static void error_page_init(void)
+{
+    PageErrorHost host = { NULL, error_act, error_page_closed, ui_host_ui_log };
+    (void)page_error_init(&g_error_page, &host, host_ui_pages(&g_host_ui));
+}
+
+/* Saves and dialogs only record what went wrong.  The page opens here, where the
+ * game waits for input, on top of any message box of its own. */
+static void error_page_poll(void)
+{
+    /* Runs at every guest function entry, so the usual case comes first. */
+    if (!host_error_total() || host_error_total() == g_error_seen ||
+        !g_error_page.pages) return;
+    const char *script = getenv("SIMEARTH_UI_SCRIPT");
+    if (!g_ui_active && !(script && *script)) return;
+    const char *note = NULL;
+    unsigned actions = error_page_actions(&note);
+    /* A newer error while the page is open is added to it. */
+    if (page_error_open(&g_error_page, actions, note) == 0) {
+        g_error_seen = host_error_total();
+        host_error_mark_shown();
+    }
+}
+
 /* ---- script holds (host/script_clock.h) ---------------------------------- */
 static void evidence_exit(int code);
 static void snap_script_poll(CPU *cpu, unsigned long late);
@@ -3214,9 +3298,9 @@ static void sdl_set_window_icon(void)
 
 static void sdl_no_window(const char *what)
 {
-    fprintf(stderr, "error: cannot open the Lovelock window (%s): %s\n%s\n",
-            what, SDL_GetError(), SDL_VIDEO_HELP);
-    g_ui_failed = 1;
+    host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+                     "error: cannot open the Lovelock window (%s): %s\n%s\n",
+                     what, SDL_GetError(), SDL_VIDEO_HELP);
 }
 
 void platform_ui_init(void)
@@ -3231,7 +3315,8 @@ void platform_ui_init(void)
 #ifdef __WIIU__
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_JOYSTICK |
                  SDL_INIT_GAMECONTROLLER) != 0) {
-        fprintf(stderr, "[SDL] init failed: %s\n", SDL_GetError());
+        host_error_print(HOST_ERR_DISPLAY, g_error_prefs, "[SDL] init failed: %s\n",
+                         SDL_GetError());
         return;
     }
     SDL_JoystickEventState(SDL_ENABLE);
@@ -3718,6 +3803,7 @@ void platform_ui_poll(CPU *cpu)
 #endif
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
+    error_page_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -4697,6 +4783,10 @@ void platform_ui_init(void)
         int ccw = 0, cch = 0;
         if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
         ui_apply_virtual_for_client(ccw, cch, 0);
+    } else {
+        host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+                         "error: cannot open the Lovelock window: Windows error %lu\n",
+                         (unsigned long)GetLastError());
     }
 }
 
@@ -4704,6 +4794,7 @@ void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
+    error_page_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -4764,6 +4855,7 @@ void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
+    error_page_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -5314,6 +5406,294 @@ static void *watchdog_thread(void *arg)
 #endif
 }
 
+/* ---- error page: actions, and showing it without the game --------------- */
+
+static int g_error_restart;             /* the page asked for a new process */
+static int g_error_from_setup;          /* playing the copy that setup made */
+
+static int scripted_ui(void)
+{
+    const char *s = getenv("SIMEARTH_UI_SCRIPT");
+    return preboot_scripted() || (s && *s);
+}
+
+/* What Reset display removes: settings that can stop the window from opening or
+ * being usable.  Add new ones here; screenshot_format is not one of them. */
+static const HostUiSettingId g_display_reset[] = {
+    HOST_UI_SET_SCALE,
+    HOST_UI_SET_FULLSCREEN,
+    HOST_UI_SET_DISPLAY_FILTER,
+    HOST_UI_SET_DISPLAY_ASPECT,
+    HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_WINDOW_STATE,
+};
+#define DISPLAY_RESET_N (sizeof g_display_reset / sizeof g_display_reset[0])
+
+/* The actions that can work in this run, and a hint about their limits. */
+static unsigned error_page_actions(const char **note)
+{
+    const HostSettings *hs = &g_host_settings;
+    const HostError *e = host_error_primary();
+    unsigned a = e ? host_error_actions(e->code) : 0;
+    int display_fixed = 0;
+    for (size_t i = 0; i < DISPLAY_RESET_N; i++)
+        if (hs->value[g_display_reset[i]].source > HOST_UI_SRC_PREFS)
+            display_fixed = 1;
+    if (hs->safe_mode)
+        a &= ~(HOST_ERR_BIT(HOST_ERR_ACT_SAFE_MODE) |
+               HOST_ERR_BIT(HOST_ERR_ACT_RESET_DISPLAY));
+    if (!g_error_prefs[0] || display_fixed)
+        a &= ~HOST_ERR_BIT(HOST_ERR_ACT_RESET_DISPLAY);
+    if (!g_error_prefs[0]) a &= ~HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_GAME_DIR);
+    *note = NULL;
+    if (a & HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_GAME_DIR)) {
+        HostUiSource dir = hs->value[HOST_UI_SET_GAME_DIR].source;
+        if (g_error_from_setup)
+            *note = host_text("error.note_setup",
+                "Setup made this copy of the game.  Run setup again from the "
+                "launcher to repair it.  A folder chosen here works for this start "
+                "only.");
+        else if (dir == HOST_UI_SRC_CLI || hs->cli[HOST_UI_SET_EXE].source)
+            *note = host_text("error.note_cli",
+                "The game folder was given on the command line.  A folder chosen "
+                "here works for this start; also change the shortcut or launcher "
+                "that starts Lovelock.");
+        else if (dir == HOST_UI_SRC_ENV)
+            *note = host_text("error.note_env",
+                "The game folder comes from the SIMEARTH_DIR variable.  A folder "
+                "chosen here works for this start; also change or remove the "
+                "variable.");
+    }
+    return a;
+}
+
+static int error_copy(char *msg, size_t msgsz)
+{
+    const char *note = NULL;
+    const HostClipboard *clip = host_clipboard();
+    size_t cap = 65536;
+    char *text = (char *)malloc(cap);
+    HostClipResult r = HOST_CLIP_FAILED;
+    (void)error_page_actions(&note);
+    if (text && clip && host_error_count()) {
+        host_error_format_details(text, cap, SIMEARTH_VERSION, note);
+        r = clip->set_text(clip->user, text, strlen(text));
+    }
+    free(text);
+    snprintf(msg, msgsz, "%s", r == HOST_CLIP_OK
+             ? host_text("error.copied", "Details copied")
+             : host_text("error.copy_failed", "The clipboard cannot be used now"));
+    return r == HOST_CLIP_OK ? 0 : -1;
+}
+
+static int error_open_folder(void *window, const char *path, char *msg, size_t msgsz)
+{
+    char dir[HOST_ERR_PATH_MAX], line[HOST_ERR_PATH_MAX + 32], err[300] = "";
+    if (host_error_folder(path, dir, sizeof dir) != 0) return -1;
+    snprintf(line, sizeof line, "[ERROR] open_folder %s", dir);
+    ui_host_ui_log(NULL, line);
+    if (scripted_ui() || getenv("SIMEARTH_HEADLESS")) return 0;
+    int rc = desktop_open_folder(window, dir, err, sizeof err);
+    host_error_to_utf8(err, msg, msgsz);
+    return rc;
+}
+
+/* 0 if dir has every game file, else -1 with the missing ones in msg. */
+static int check_game_files(const char *dir, char *msg, size_t msgsz)
+{
+    static const char *const files[] = { LOVELOCK_GAME_FILES };
+    char found[1200];
+    size_t n = 0;
+    for (size_t i = 0; i < sizeof files / sizeof files[0]; i++) {
+        if (host_find_file_ci(dir, files[i], found, sizeof found) == 0) continue;
+        int k = snprintf(msg + n, msgsz - n, "%s%s",
+                         n ? ", " : host_text("error.missing_files", "Missing there: "),
+                         files[i]);
+        if (k < 0 || (size_t)k >= msgsz - n) return -1;
+        n += (size_t)k;
+    }
+    return n ? -1 : 0;
+}
+
+/* Returns 1 with the folder saved and the restart prepared. */
+static int error_choose_game_dir(void *window, char *msg, size_t msgsz)
+{
+    char dir[1024], prefs_dir[1024], err[1200] = "";
+    const HostSettings *hs = &g_host_settings;
+    if ((scripted_ui() || getenv("SIMEARTH_HEADLESS")) &&
+        !getenv("SIMEARTH_FILE_DIALOG_SCRIPT")) {
+        snprintf(msg, msgsz, "no desktop");
+        return -1;
+    }
+    FileDialogResult r = file_dialog_choose_folder(
+        host_text("error.choose_title", "Choose the folder with SIMEARTH.EXE"), NULL,
+        window, dir, sizeof dir);
+    if (r == FILE_DIALOG_RESULT_CANCELLED) return 0;
+    if (r != FILE_DIALOG_RESULT_CHOSEN) {
+        host_error_to_utf8(file_dialog_last_error(), msg, msgsz);
+        return -1;
+    }
+    if (host_validate_game_dir(dir, err, sizeof err) != 0) {
+        host_error_to_utf8(err, msg, msgsz);
+        return -1;
+    }
+    if (check_game_files(dir, msg, msgsz) != 0) return -1;
+    /* The game folder is never written to, and saving the choice would. */
+    snprintf(prefs_dir, sizeof prefs_dir, "%s", g_error_prefs);
+    size_t n = strlen(prefs_dir);
+    while (n > 0 && prefs_dir[n - 1] != '/' && prefs_dir[n - 1] != '\\') n--;
+    prefs_dir[n] = '\0';
+    if (export_dir_check(n ? prefs_dir : ".", dir, err, sizeof err) != 0) {
+        snprintf(msg, msgsz, "%s", host_text("error.prefs_in_game_dir",
+                 "The settings file is in that folder; start with --prefs FILE"));
+        return -1;
+    }
+    if (host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_GAME_DIR)->key,
+                               dir, err, sizeof err) != 0 ||
+        /* Another EXE would still be used instead of the one in the folder. */
+        (hs->saved[HOST_UI_SET_EXE] &&
+         host_prefs_remove_key(g_error_prefs, host_setting(HOST_UI_SET_EXE)->key,
+                               err, sizeof err) != 0)) {
+        host_error_to_utf8(err, msg, msgsz);
+        return -1;
+    }
+    return host_restart_edit_args(0, RESTART_DROP_GAME) == 0 ? 1 : -1;
+}
+
+static int error_reset_display(char *msg, size_t msgsz)
+{
+    char err[1200] = "";
+    for (size_t i = 0; i < DISPLAY_RESET_N; i++) {
+        const HostSetting *set = host_setting(g_display_reset[i]);
+        if (!g_host_settings.saved[g_display_reset[i]]) continue;
+        if (host_prefs_remove_key(g_error_prefs, set->key, err, sizeof err) != 0) {
+            host_error_to_utf8(err, msg, msgsz);
+            return -1;
+        }
+    }
+    return 1;
+}
+
+static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz)
+{
+    const HostError *e = host_error_primary();
+    void *window = preboot_window_handle();
+    int rc = -1;
+    (void)user;
+    if (!window) window = platform_main_window_handle();
+    switch (action) {
+    case HOST_ERR_ACT_COPY: return error_copy(msg, msgsz);
+    case HOST_ERR_ACT_OPEN_FOLDER:
+        return error_open_folder(window, e ? e->path : "", msg, msgsz);
+    case HOST_ERR_ACT_CHOOSE_GAME_DIR:
+        rc = error_choose_game_dir(window, msg, msgsz);
+        break;
+    case HOST_ERR_ACT_SAFE_MODE:
+        /* The command line wins over safe mode, so the bad file must go. */
+        rc = host_restart_edit_args(1, e && e->code == HOST_ERR_KEYMAP ?
+                                    RESTART_DROP(HOST_UI_SET_KEYMAP) : 0) == 0 ? 1 : -1;
+        break;
+    case HOST_ERR_ACT_RESET_DISPLAY: rc = error_reset_display(msg, msgsz); break;
+    default: break;
+    }
+    if (rc == 1) g_error_restart = 1;
+    return rc;
+}
+
+/* Show the recorded errors in a window of their own and wait.  Returns 1 if the
+ * player saw them, 0 if this run cannot show anything. */
+static int error_page_run(void)
+{
+    static HostPages pages;
+    static PageError page;
+    PageErrorHost host = { NULL, error_act, NULL, ui_host_ui_log };
+    const char *note = NULL;
+    int shown = 0;
+    if (!host_error_count() || !preboot_available()) return 0;
+    if (preboot_scripted()) ensure_work_dir();
+    host_pages_init(&pages, NULL);
+    unsigned actions = error_page_actions(&note);
+    if (page_error_init(&page, &host, &pages) == 0 &&
+        page_error_open(&page, actions, note) == 0)
+        shown = preboot_run(&pages, "Lovelock") != PREBOOT_UNAVAILABLE;
+    if (!shown) {
+        char *text = (char *)malloc(65536);
+        if (text) {
+            host_error_format_details(text, 65536, SIMEARTH_VERSION, note);
+            shown = preboot_message_box("Lovelock", text) == 0;
+            if (!shown) fprintf(stderr, "%s", text);
+        }
+        free(text);
+    }
+    page_error_free(&page);
+    host_error_clear();
+    return shown;
+}
+
+/* Start the new process if the page asked for one; else rc is the exit code. */
+static int error_finish(int rc)
+{
+    char err[512] = "";
+    if (!g_error_restart) return rc;
+    host_log_line("Lovelock %s restarting from the error page\n", SIMEARTH_VERSION);
+    if (host_restart_spawn(err, sizeof err) == 0) return 0;
+    fprintf(stderr, "error: restart failed: %s\n", err);
+    return rc;
+}
+
+/* A startup error that was already printed and recorded. */
+static int startup_error(int rc)
+{
+    (void)error_page_run();
+    return error_finish(rc);
+}
+
+static int error_show_hook(void *user, const char *report, const char *path,
+                           const char *url, int *action)
+{
+    (void)user; (void)report; (void)path; (void)url; (void)action;
+    return error_page_run() ? 0 : -1;
+}
+
+/* Write the crash report.  With a recorded error the error page replaces the
+ * crash window, so one failure never opens both. */
+static int fatal_error(const char *kind, const char *summary, int rc)
+{
+    CrashReportHooks hooks;
+    memset(&hooks, 0, sizeof hooks);
+    hooks.show = error_show_hook;
+    if (host_error_count() && preboot_available()) crash_report_set_hooks(&hooks);
+    rc = crash_report_handle_fatal(kind, summary, rc);
+    crash_report_set_hooks(NULL);
+    return rc;
+}
+
+static int console_has(void *user, const char *text)
+{
+    (void)user;
+    return crash_report_console_contains(text);
+}
+
+/* The original game explains a bad SIMEARTH.CFG on its text screen and stops. */
+static void record_guest_exit(const char *game_dir)
+{
+    char path[1100];
+    const char *line = NULL;
+    host_error_clear();         /* anything older did not stop the game */
+    HostErrorCode code = host_error_from_guest_output(console_has, NULL, &line);
+    if (code == HOST_ERR_NONE) return;
+    if (host_find_file_ci(".", "SIMEARTH.CFG", path, sizeof path) != 0 &&
+        host_find_file_ci(game_dir, "SIMEARTH.CFG", path, sizeof path) != 0)
+        snprintf(path, sizeof path, "%s/SIMEARTH.CFG", game_dir);
+    host_error_report(code, path, "SimEarth stopped: %s", line);
+    if (!preboot_available()) return;
+#ifdef SIMEARTH_USE_SDL2
+    if (g_sdl_win) SDL_HideWindow(g_sdl_win);
+#elif defined(_WIN32)
+    if (g_ui_hwnd) ShowWindow(g_ui_hwnd, SW_HIDE);
+#endif
+}
+
 int main(int argc, char **argv)
 {
 #ifdef __WIIU__
@@ -5427,8 +5807,8 @@ int main(int argc, char **argv)
         if (!env_data || !*env_data) env_data = getenv("LOVELOCK_DATA");
         if (env_data && *env_data) {
             if (strlen(env_data) >= sizeof data_dir) {
-                fprintf(stderr, "data directory path is too long\n");
-                return 2;
+                host_error_print(HOST_ERR_DATA_DIR, NULL, "data directory path is too long\n");
+                return startup_error(2);
             }
             snprintf(data_dir, sizeof data_dir, "%s", env_data);
             data_dir_set = 1;
@@ -5437,13 +5817,13 @@ int main(int argc, char **argv)
     if (data_dir_set) {
         char data_abs[1024];
         if (host_make_abs(data_dir, data_abs, sizeof data_abs) != 0) {
-            fprintf(stderr, "cannot resolve --data-dir '%s'\n", data_dir);
-            return 2;
+            host_error_print(HOST_ERR_DATA_DIR, data_dir, "cannot resolve --data-dir '%s'\n", data_dir);
+            return startup_error(2);
         }
         snprintf(data_dir, sizeof data_dir, "%s", data_abs);
         if (host_mkdir_p(data_dir) != 0) {
-            fprintf(stderr, "cannot create data directory '%s'\n", data_dir);
-            return 2;
+            host_error_print(HOST_ERR_DATA_DIR, data_dir, "cannot create data directory '%s'\n", data_dir);
+            return startup_error(2);
         }
         char logs_dir[1100];
         snprintf(logs_dir, sizeof logs_dir, "%s/logs", data_dir);
@@ -5478,7 +5858,13 @@ int main(int argc, char **argv)
                 "to reset the saved ones\n");
     else
         host_write_default_prefs(prefs_path);
-    if (host_settings_load_prefs(hs, prefs_path) != 0) return 2;
+    g_error_prefs = prefs_path;
+    if (host_settings_load_prefs(hs, prefs_path) != 0) {
+        const char *why = hs->problem;
+        if (!strncmp(why, "error: ", 7)) why += 7;
+        host_error_report(HOST_ERR_PREFS, prefs_path, "%s", why);
+        return startup_error(2);
+    }
 
     /* Strict CLI pass: invalid options/values fail clearly before boot. */
     for (int i = 1; i < argc; i++) {
@@ -5527,7 +5913,10 @@ int main(int argc, char **argv)
     }
     /* Merge before exporting: afterwards our own exports would look like
      * variables set by the user. */
-    if (host_settings_resolve(hs) != 0) return 2;
+    if (host_settings_resolve(hs) != 0) {
+        host_error_report(HOST_ERR_ENVIRONMENT, NULL, "%s", hs->problem);
+        return startup_error(2);
+    }
     if (host_settings_export_env(hs) != 0) return 2;
     const HostSettingValue *val = hs->value;
 
@@ -5535,8 +5924,8 @@ int main(int argc, char **argv)
     if (val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_DEFAULT)
         game_dir = host_builtin_game_dir();
     if (!game_dir || !*game_dir) {
-        fprintf(stderr, "game directory is empty; pass --game-dir <dir> or set SIMEARTH_DIR\n");
-        return 2;
+        host_error_print(HOST_ERR_GAME_EXE_MISSING, NULL, "game directory is empty; pass --game-dir <dir> or set SIMEARTH_DIR\n");
+        return startup_error(2);
     }
 
     int sound = val[HOST_UI_SET_SOUND].i;
@@ -5561,9 +5950,9 @@ int main(int argc, char **argv)
         km_err[0] = '\0';
         if (keymap_load_file(keymap_path, &g_host_keymap,
                              km_err, sizeof km_err) != 0) {
-            fprintf(stderr, "error: %s\n",
-                    km_err[0] ? km_err : "invalid keymap file");
-            return 2;
+            host_error_print(HOST_ERR_KEYMAP, keymap_path, "error: %s\n",
+                             km_err[0] ? km_err : "invalid keymap file");
+            return startup_error(2);
         }
     }
 
@@ -5577,7 +5966,10 @@ int main(int argc, char **argv)
     if (enhancements_configure(enhance) != 0) {
         fprintf(stderr, "invalid enhancement configuration: %s\n",
                 enhancements_last_error());
-        return 2;
+        if (val[HOST_UI_SET_ENHANCE].source == HOST_UI_SRC_ENV)
+            host_error_report(HOST_ERR_ENVIRONMENT, NULL, "SIMEARTH_ENHANCE: %s",
+                              enhancements_last_error());
+        return startup_error(2);
     }
     char scale_name[16], sound_buf[2];
     host_setting_format(host_setting(HOST_UI_SET_SCALE), g_host_scale_mode, NULL,
@@ -5624,18 +6016,25 @@ int main(int argc, char **argv)
 
     char game_dir_abs[1024];
     if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
-        fprintf(stderr, "cannot resolve game directory '%s'\n", game_dir);
-        return 2;
+        host_error_print(HOST_ERR_GAME_EXE_MISSING, game_dir, "cannot resolve game directory '%s'\n", game_dir);
+        return startup_error(2);
     }
     game_dir = game_dir_abs;
+    /* The setup program's --play always passes <data>/build/game. */
+    if (data_dir_set && val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_CLI) {
+        char copy[1100], copy_abs[1100];
+        snprintf(copy, sizeof copy, "%s/build/game", data_dir);
+        g_error_from_setup = host_make_abs(copy, copy_abs, sizeof copy_abs) == 0 &&
+                             !strcmp(copy_abs, game_dir);
+    }
 
     const char *exe_arg = val[HOST_UI_SET_EXE].source ?
         val[HOST_UI_SET_EXE].text : NULL;
     char exe_arg_abs[1024];
     if (exe_arg) {
         if (host_make_abs(exe_arg, exe_arg_abs, sizeof exe_arg_abs) != 0) {
-            fprintf(stderr, "cannot resolve executable path '%s'\n", exe_arg);
-            return 2;
+            host_error_print(HOST_ERR_GAME_EXE_MISSING, exe_arg, "cannot resolve executable path '%s'\n", exe_arg);
+            return startup_error(2);
         }
         exe_arg = exe_arg_abs;
     }
@@ -5659,13 +6058,13 @@ int main(int argc, char **argv)
         }
     }
     if (path_n < 0 || (size_t)path_n >= sizeof exe_path) {
-        fprintf(stderr, "game directory or executable path is too long (max %u chars)\n",
+        host_error_print(HOST_ERR_GAME_EXE_MISSING, NULL, "game directory or executable path is too long (max %u chars)\n",
                 (unsigned)(sizeof exe_path - 1));
-        return 2;
+        return startup_error(2);
     }
     if (data_dir_set && host_chdir(data_dir) != 0) {
-        fprintf(stderr, "cannot enter data directory '%s'\n", data_dir);
-        return 2;
+        host_error_print(HOST_ERR_DATA_DIR, data_dir, "cannot enter data directory '%s'\n", data_dir);
+        return startup_error(2);
     }
 #ifdef __WIIU__
     host_log_line("Lovelock %s Wii U boot: data_dir=%s game_dir=%s\n",
@@ -5723,14 +6122,14 @@ int main(int argc, char **argv)
     sim_runtime_set_game_dir(game_dir);
     video_init();
     if (sim_load_image(&cpu, exe_path) != 0) {
-        crash_report_handle_validation_failure("Failed to load SIMEARTH.EXE image");
+        int rc = fatal_error("runtime-validation", "Failed to load SIMEARTH.EXE image", 1);
         crash_report_shutdown();
-        return 1;
+        return error_finish(rc);
     }
     if (sim_validate_resources() != 0) {
-        crash_report_handle_validation_failure("Game resource validation failed");
+        int rc = fatal_error("runtime-validation", "Game resource validation failed", 1);
         crash_report_shutdown();
-        return 1;
+        return error_finish(rc);
     }
     if (crash_report_test_requested("fatal_validation")) {
         fprintf(stderr, "[RES] ERROR: synthetic fatal runtime validation failure\n");
@@ -5742,12 +6141,19 @@ int main(int argc, char **argv)
         return 1;
     }
     host_window_place_init();
-    platform_ui_init();
-    if (g_ui_failed) {
-        /* Running on would play a game nobody can see or close. */
+    if (getenv("SIMEARTH_DISPLAY_FAULT"))       /* tests only */
+        host_error_print(HOST_ERR_DISPLAY, g_error_prefs,
+                         "[UI] window failed: SIMEARTH_DISPLAY_FAULT\n");
+    else
+        platform_ui_init();
+    if (host_error_count()) {
+        /* Always stop, even if no page could be shown: a game without its window
+         * would run on unseen.  Runs that want no window do not get here. */
+        (void)error_page_run();
+        sim_substitute_resources_cleanup();
         crash_report_shutdown();
         host_log_line("Lovelock %s could not open a window\n", SIMEARTH_VERSION);
-        return 1;
+        return error_finish(1);
     }
     audio_init();
     enhancements_dispatch_audio_init(&cpu);
@@ -5779,6 +6185,7 @@ int main(int argc, char **argv)
                                 val[id].source);
         }
         ui_dashboard_init();
+        error_page_init();
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
         ui_clipboard_init();
@@ -5848,8 +6255,8 @@ int main(int argc, char **argv)
         char ckind[64], csum[256];
         crash_report_classify_guest_exit(g_sim_exit_code, ckind,
                                          sizeof ckind, csum, sizeof csum);
-        final_code = crash_report_handle_fatal(ckind, csum,
-                                               g_sim_exit_code & 0xFF);
+        record_guest_exit(game_dir);
+        final_code = fatal_error(ckind, csum, g_sim_exit_code & 0xFF);
     } else if (g_restart_pending) {
         char restart_err[512];
         restart_err[0] = '\0';
@@ -5871,6 +6278,7 @@ int main(int argc, char **argv)
         g_restart_pending = 0;
     }
     crash_report_shutdown();
+    final_code = error_finish(final_code);
     host_log_line("Lovelock %s exiting: code=%d\n", SIMEARTH_VERSION,
                   final_code & 0xFF);
 #ifdef _WIN32

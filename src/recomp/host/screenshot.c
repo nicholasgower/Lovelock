@@ -225,6 +225,25 @@ static int desktop_reveal(void *user, const char *path, char *err, size_t err_sz
              (int)(INT_PTR)rc);
     return -1;
 }
+
+int desktop_open_folder(void *window, const char *dir, char *err, size_t err_sz)
+{
+    char path[2100];
+    size_t n = strlen(dir);
+    /* The separator keeps "game" from starting "game.exe" beside it. */
+    if (snprintf(path, sizeof path, "%s%s", dir,
+                 n && (dir[n - 1] == '\\' || dir[n - 1] == '/') ? "" : "\\") >=
+        (int)sizeof path) {
+        snprintf(err, err_sz, "folder path is too long");
+        return -1;
+    }
+    HINSTANCE rc = ShellExecuteA((HWND)window, "open", path, NULL, NULL,
+                                 SW_SHOWNORMAL);
+    if ((INT_PTR)rc > 32) return 0;
+    snprintf(err, err_sz, "cannot open File Explorer (error %d)",
+             (int)(INT_PTR)rc);
+    return -1;
+}
 #else
 static int desktop_copy(void *user, const uint8_t *dib, size_t n,
                         char *err, size_t err_sz)
@@ -236,18 +255,15 @@ static int desktop_copy(void *user, const uint8_t *dib, size_t n,
     return -1;
 }
 
-static int desktop_reveal(void *user, const char *path, char *err, size_t err_sz)
+/* file, if not NULL, is selected where the desktop can do that. */
+static int start_file_manager(const char *dir, const char *file, char *err,
+                              size_t err_sz)
 {
-    (void)user;
 #ifdef __WIIU__
-    (void)path;
+    (void)dir; (void)file;
     snprintf(err, err_sz, "opening a folder is not supported on this platform");
     return -1;
 #else
-    char dir[PATH_MAX];
-    snprintf(dir, sizeof dir, "%s", path);
-    char *slash = strrchr(dir, '/');
-    if (slash && slash != dir) *slash = '\0';
     /* Fork twice so the file manager is never left as our zombie.  The pipe
      * closes on a successful exec and carries one byte on failure. */
     int fds[2];
@@ -262,8 +278,11 @@ static int desktop_reveal(void *user, const char *path, char *err, size_t err_sz
         pid_t child = fork();
         if (child == 0) {
 #ifdef __APPLE__
-            execlp("open", "open", "-R", path, (char *)NULL);
+            /* -R only shows it in Finder; without it a folder named "x.app"
+             * would start as a program. */
+            execlp("open", "open", "-R", file ? file : dir, (char *)NULL);
 #else
+            (void)file;
             execlp("xdg-open", "xdg-open", dir, (char *)NULL);
 #endif
             (void)!write(fds[1], "x", 1);
@@ -281,6 +300,22 @@ static int desktop_reveal(void *user, const char *path, char *err, size_t err_sz
     snprintf(err, err_sz, "cannot start a file manager for %s", dir);
     return -1;
 #endif
+}
+
+static int desktop_reveal(void *user, const char *path, char *err, size_t err_sz)
+{
+    char dir[PATH_MAX];
+    (void)user;
+    snprintf(dir, sizeof dir, "%s", path);
+    char *slash = strrchr(dir, '/');
+    if (slash && slash != dir) *slash = '\0';
+    return start_file_manager(dir, path, err, err_sz);
+}
+
+int desktop_open_folder(void *window, const char *dir, char *err, size_t err_sz)
+{
+    (void)window;
+    return start_file_manager(dir, NULL, err, err_sz);
 }
 #endif
 

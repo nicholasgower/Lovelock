@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Error page (`docs/CRASH.md`, #27):** when the game cannot start, or a save,
+  backup, snapshot or file window fails, Lovelock now says what failed, names the
+  file or folder and tells you what to do.  Buttons copy the details, open the
+  folder, choose the game folder, start in safe mode or reset the display
+  settings, depending on the problem.  Console messages and exit codes are
+  unchanged, and runs without a window show nothing.
 - **Remembered window (`docs/QOL.md`, #43):** Lovelock reopens its window on the
   same monitor, at the same place and size, and maximized or fullscreen if it was.
   If that monitor is gone, the window opens where you can see all of it.
