@@ -33,6 +33,7 @@ if str(ROOT / "tools") not in sys.path:
 import run_runtime_selftest as toolchain  # noqa: E402
 import save_backup_test as flows  # noqa: E402
 import save_format  # noqa: E402
+import test_clock  # noqa: E402
 
 SAVE_SIZE = save_format.EXPECTED_SIZE
 SAVE_ERROR_CONTINUE = (308, 188)
@@ -308,7 +309,9 @@ def main() -> int:
     ap.add_argument("--selftest-only", action="store_true",
                     help="game-free validator parity check only")
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
     rc = selftest(ROOT / "work" / "save_atomic_selftest")
     if args.selftest_only or rc:
         return rc

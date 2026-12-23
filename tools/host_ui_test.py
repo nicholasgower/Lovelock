@@ -50,6 +50,7 @@ if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 import overlay_rows  # noqa: E402
 import symbol_metadata  # noqa: E402
+import test_clock  # noqa: E402
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
 from mode_test import make_game_dir
@@ -264,6 +265,7 @@ class BootSuite:
         env["SIMEARTH_HEADLESS"] = "1"
         env["SIMEARTH_TRACE"] = "1"
         env["SIMEARTH_WATCHDOG"] = str(seconds)
+        env.update(test_clock.env())
         ucrt = Path(r"C:\msys64\ucrt64\bin")
         if ucrt.is_dir():
             env["PATH"] = str(ucrt) + os.pathsep + env.get("PATH", "")
@@ -1298,7 +1300,9 @@ def main() -> int:
     ap.add_argument("--skip-selftest", action="store_true",
                     help="skip the game-free C unit tests")
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
 
     if not args.skip_selftest:
         if not run_c_selftests(args.compiler, args.only, args.verbose):

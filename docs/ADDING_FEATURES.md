@@ -293,7 +293,10 @@ states in `tools/runtime_selftest.c` and `tools/enhancements_test.py`.
    py -3.14 tools\playtest.py --only <name> --verbose
    ```
 
-5. Run `py -3.14 tools\check_docs.py`; it tells you to update the scenario count
+5. Playtests run on a [virtual clock](TESTING.md#virtual-clock), so long waits in
+   a script are cheap; heavy simulation is not.  Add a scenario that takes more
+   than about 10 s to `RELEASE_ONLY`.
+6. Run `py -3.14 tools\check_docs.py`; it tells you to update the scenario count
    in the [STATUS.md](STATUS.md#current-numbers) numbers table.
 
 ### 4.9 Host shortcut

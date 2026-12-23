@@ -48,6 +48,8 @@ import sys
 import time
 from pathlib import Path
 
+import test_clock
+
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_GAME = r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 STD_CFG = b"Display Mode: E\r\nSound Mode: I\r\n"
@@ -222,6 +224,7 @@ class Suite:
             "SIMEARTH_HEADLESS": "1",
             "SIMEARTH_TRACE": "1",
             "SIMEARTH_WATCHDOG": str(secs),
+            **test_clock.env(),
         })
         if env_extra:
             env.update(env_extra)
@@ -910,7 +913,9 @@ def main() -> int:
                     help="comma-separated section/case substrings to run "
                          "(e.g. readonly, config/bad_sound, config)")
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
     exe = Path(args.exe)
     game = Path(args.game_dir)
     if not exe.is_file():
