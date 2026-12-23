@@ -26,6 +26,7 @@
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/window_place.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/export_file.h"
@@ -665,6 +666,7 @@ static SDL_Cursor *g_sdl_arrow_cursor;
 static int g_sdl_tex_w, g_sdl_tex_h;
 static uint32_t g_sdl_argb[UI_FB_MAX_PIXELS];
 static int g_sdl_fullscreen;
+static int g_sdl_prev_maximized;     /* before fullscreen */
 static int g_sdl_alt_down;
 static int g_sdl_alt_pending, g_sdl_alt_forwarded;
 static uint32_t g_sdl_alt_id;
@@ -3112,11 +3114,14 @@ static void sdl_set_fullscreen(int on)
     on = on ? 1 : 0;
     if (g_sdl_fullscreen == on) return;
     g_sdl_fullscreen = on;
+    if (on) g_sdl_prev_maximized =
+        (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MAXIMIZED) != 0;
     SDL_SetWindowFullscreen(g_sdl_win,
         on ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
-    if (!on) {
+    if (!on && !g_sdl_prev_maximized) {
         int cw, ch;
         ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
+        window_place_normal_size(&cw, &ch);
         SDL_SetWindowSize(g_sdl_win, cw, ch);
     }
     SDL_PumpEvents();
@@ -3220,6 +3225,7 @@ void platform_ui_init(void)
     }
 #endif
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "nearest");
+    int wx = SDL_WINDOWPOS_CENTERED, wy = SDL_WINDOWPOS_CENTERED;
 #ifdef __WIIU__
     int cw = WIIU_WINDOW_W, ch = WIIU_WINDOW_H;
     Uint32 win_flags = SDL_WINDOW_SHOWN;
@@ -3227,10 +3233,13 @@ void platform_ui_init(void)
     int cw, ch;
     ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
     Uint32 win_flags = SDL_WINDOW_RESIZABLE;
+    const WindowRestorePlan *plan = window_place_plan(cw, ch);
+    if (plan->placed) {
+        wx = plan->client.x; wy = plan->client.y;
+        cw = plan->client.w; ch = plan->client.h;
+    }
 #endif
-    g_sdl_win = SDL_CreateWindow("Lovelock",
-                                 SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-                                 cw, ch, win_flags);
+    g_sdl_win = SDL_CreateWindow("Lovelock", wx, wy, cw, ch, win_flags);
     if (!g_sdl_win) {
         sdl_no_window("window");
         SDL_Quit();
@@ -3263,7 +3272,16 @@ void platform_ui_init(void)
     SDL_StartTextInput();
     sdl_install_blank_cursor();
     g_ui_active = 1;
-    if (g_host_fullscreen_start) sdl_set_fullscreen(1);
+    /* An X11 window manager puts the frame, not the client area, at the place
+     * given to SDL_CreateWindow().  Once the window is shown SDL knows the
+     * frame's size and gets it right.  Elsewhere this changes nothing. */
+    if (plan->placed) {
+        SDL_PumpEvents();
+        SDL_SetWindowPosition(g_sdl_win, wx, wy);
+    }
+    window_place_sample(g_sdl_win, 0, g_ui_native_w, g_ui_native_h);
+    if (plan->maximized) SDL_MaximizeWindow(g_sdl_win);
+    if (plan->fullscreen) sdl_set_fullscreen(1);
     int ccw = 0, cch = 0;
     if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
     ui_apply_virtual_for_client(ccw, cch, 0);
@@ -3403,13 +3421,15 @@ static void sdl_present(CPU *cpu)
     if (nw != g_ui_native_w || nh != g_ui_native_h) {
         g_ui_native_w = nw;
         g_ui_native_h = nh;
-        if (g_sdl_win && !g_sdl_fullscreen) {
-            int cw, ch;
-            ui_target_client_size(nw, nh, &cw, &ch);
+        int cw, ch;
+        ui_target_client_size(nw, nh, &cw, &ch);
+        window_place_mode_size(nw, nh, &cw, &ch);
+        if (g_sdl_fullscreen) {
+            window_place_set_size(cw, ch, 0);
+            ui_fullscreen_mode_changed();
+        } else if (g_sdl_win) {
             SDL_SetWindowSize(g_sdl_win, cw, ch);
             ui_apply_virtual_for_client(cw, ch, 1);
-        } else {
-            ui_fullscreen_mode_changed();
         }
     }
 #else
@@ -3692,6 +3712,8 @@ void platform_ui_poll(CPU *cpu)
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
             case SDL_QUIT:
+                window_place_sample(g_sdl_win, g_sdl_fullscreen, g_ui_native_w,
+                                    g_ui_native_h);
                 g_ui_active = 0;
                 sim_terminate(0);
                 return;
@@ -3817,6 +3839,8 @@ void platform_ui_poll(CPU *cpu)
     if (ui_present_due()) {
         unsigned long long start = host_us();
         sdl_present(cpu);
+        window_place_sample(g_sdl_win, g_sdl_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
         g_ui_rest_until_us =
             host_present_rest_until(&g_present_cfg, start, host_us());
         ui_inspector_poll(cpu);
@@ -4013,11 +4037,9 @@ static void ui_cursor_overlay_mode(int overlay_open)
     }
 }
 
-static void win32_apply_client_size(int vw, int vh)
+static void win32_apply_client_size(int cw, int ch)
 {
     if (!g_ui_hwnd || g_win_fullscreen) return;
-    int cw, ch;
-    ui_target_client_size(vw, vh, &cw, &ch);
     RECT wr = { 0, 0, cw, ch };
     DWORD style = (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE);
     DWORD exstyle = (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE);
@@ -4077,8 +4099,12 @@ static void ui_win32_set_fullscreen(int on)
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
         }
         g_win_fullscreen = 0;
-        if (!g_win_prev_maximized)
-            win32_apply_client_size(g_ui_native_w, g_ui_native_h);
+        if (!g_win_prev_maximized) {
+            int cw, ch;
+            ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
+            window_place_normal_size(&cw, &ch);
+            win32_apply_client_size(cw, ch);
+        }
         SetWindowPos(g_ui_hwnd, NULL, 0, 0, 0, 0,
                      SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
                      SWP_NOACTIVATE | SWP_FRAMECHANGED);
@@ -4517,13 +4543,15 @@ static void ui_present(CPU *cpu)
     if (nw != g_ui_native_w || nh != g_ui_native_h) {
         g_ui_native_w = nw;
         g_ui_native_h = nh;
-        if (!g_win_fullscreen) {
-            win32_apply_client_size(nw, nh);
-            int cw, ch;
-            ui_target_client_size(nw, nh, &cw, &ch);
-            ui_apply_virtual_for_client(cw, ch, 1);
-        } else {
+        int cw, ch;
+        ui_target_client_size(nw, nh, &cw, &ch);
+        window_place_mode_size(nw, nh, &cw, &ch);
+        if (g_win_fullscreen) {
+            window_place_set_size(cw, ch, 0);
             ui_fullscreen_mode_changed();
+        } else {
+            win32_apply_client_size(cw, ch);
+            ui_apply_virtual_for_client(cw, ch, 1);
         }
     }
     video_get_size(&g_ui_w, &g_ui_h);
@@ -4630,10 +4658,13 @@ void platform_ui_init(void)
     RegisterClassA(&wc);
     int cw, ch;
     ui_target_client_size(g_ui_native_w, g_ui_native_h, &cw, &ch);
+    const WindowRestorePlan *plan = window_place_plan(cw, ch);
+    if (plan->placed) { cw = plan->client.w; ch = plan->client.h; }
     RECT r = { 0, 0, cw, ch };
     AdjustWindowRect(&r, WS_OVERLAPPEDWINDOW, FALSE);
-    g_ui_hwnd = CreateWindowA("LovelockWindow", "Lovelock",
-                              WS_OVERLAPPEDWINDOW, CW_USEDEFAULT, CW_USEDEFAULT,
+    g_ui_hwnd = CreateWindowA("LovelockWindow", "Lovelock", WS_OVERLAPPEDWINDOW,
+                              plan->placed ? plan->client.x + r.left : CW_USEDEFAULT,
+                              plan->placed ? plan->client.y + r.top : CW_USEDEFAULT,
                               r.right - r.left, r.bottom - r.top,
                               NULL, NULL, wc.hInstance, NULL);
     if (g_ui_hwnd) {
@@ -4641,7 +4672,9 @@ void platform_ui_init(void)
         ui_win32_set_icon(wc.hInstance);
         ShowWindow(g_ui_hwnd, SW_SHOW);
         UpdateWindow(g_ui_hwnd);
-        if (g_host_fullscreen_start) ui_win32_set_fullscreen(1);
+        window_place_sample(g_ui_hwnd, 0, g_ui_native_w, g_ui_native_h);
+        if (plan->maximized) ShowWindow(g_ui_hwnd, SW_SHOWMAXIMIZED);
+        if (plan->fullscreen) ui_win32_set_fullscreen(1);
         int ccw = 0, cch = 0;
         if (!ui_current_client_size(&ccw, &cch)) { ccw = cw; cch = ch; }
         ui_apply_virtual_for_client(ccw, cch, 0);
@@ -4671,6 +4704,8 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     if (g_ui_closed) {
+        window_place_sample(g_ui_hwnd, g_win_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
         g_ui_active = 0;
         g_ui_closed = 0;
         if (g_ui_hwnd) { DestroyWindow(g_ui_hwnd); g_ui_hwnd = NULL; }
@@ -4685,6 +4720,8 @@ void platform_ui_poll(CPU *cpu)
     if (ui_present_due()) {
         unsigned long long start = host_us();
         ui_present(cpu);
+        window_place_sample(g_ui_hwnd, g_win_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
         g_ui_rest_until_us =
             host_present_rest_until(&g_present_cfg, start, host_us());
         ui_inspector_poll(cpu);
@@ -4900,18 +4937,17 @@ static void ui_refit_window(void)
     int vw = g_ui_native_w, vh = g_ui_native_h;
     if (vw <= 0) vw = 640;
     if (vh <= 0) vh = 350;
+    int cw, ch;
+    ui_target_client_size(vw, vh, &cw, &ch);
+    window_place_set_size(cw, ch, 1);
 #ifdef SIMEARTH_USE_SDL2
     if (g_sdl_win && !g_sdl_fullscreen) {
-        int cw, ch;
-        ui_target_client_size(vw, vh, &cw, &ch);
         SDL_SetWindowSize(g_sdl_win, cw, ch);
         ui_apply_virtual_for_client(cw, ch, 1);
     }
 #elif defined(_WIN32)
     if (g_ui_hwnd && !g_win_fullscreen) {
-        win32_apply_client_size(vw, vh);
-        int cw, ch;
-        ui_target_client_size(vw, vh, &cw, &ch);
+        win32_apply_client_size(cw, ch);
         ui_apply_virtual_for_client(cw, ch, 1);
     }
 #endif
@@ -4960,8 +4996,13 @@ int host_apply_display_aspect(const HostSettingValue *v, char *err, size_t errsz
 #elif defined(_WIN32)
     fixed = g_win_fullscreen || (g_ui_hwnd && IsZoomed(g_ui_hwnd));
 #endif
-    if (!fixed) ui_refit_window();
-    else if (ui_current_client_size(&cw, &ch))
+    if (!fixed) {
+        ui_refit_window();
+        return 0;
+    }
+    ui_target_client_size(nw, nh, &cw, &ch);    /* for when it is normal again */
+    window_place_set_size(cw, ch, 1);
+    if (ui_current_client_size(&cw, &ch))
         ui_apply_virtual_for_client(cw, ch, 1);
 #else
     (void)v;
@@ -4980,6 +5021,97 @@ int host_apply_fullscreen(const HostSettingValue *v, char *err, size_t errsz)
     if (g_ui_hwnd) ui_win32_set_fullscreen(v->i);
 #endif
     return 0;
+}
+
+int host_apply_remember_window(const HostSettingValue *v, char *err,
+                               size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    window_place_set_remember(v->i);
+    return 0;
+}
+
+/* Only a reset gets here: the row is hidden. */
+int host_apply_window_state(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)v;
+    (void)err;
+    (void)errsz;
+    window_place_forget();
+    return 0;
+}
+
+/* A setting as saved or defaulted, not as fixed by the command line or the
+ * environment for this session.  now is its value in use. */
+static int host_setting_unforced(int id, int now)
+{
+    const HostSetting *s = host_setting(id);
+    if (g_host_settings.value[id].source < HOST_UI_SRC_ENV) return now;
+    if (g_host_settings.prefs[id].source) return g_host_settings.prefs[id].i;
+    (void)host_setting_parse(s, s->def, &now);
+    return now;
+}
+
+/* The settings that choose the window size, as saved with it: "auto,square". */
+static void host_window_size_settings(int scale, int aspect,
+                                      char out[WINDOW_SET_SIZE_MAX])
+{
+    char a[16], b[16];
+    snprintf(out, WINDOW_SET_SIZE_MAX, "%s,%s",
+        host_setting_format(host_setting(HOST_UI_SET_SCALE),
+            host_setting_unforced(HOST_UI_SET_SCALE, scale), NULL, a, sizeof a),
+        host_setting_format(host_setting(HOST_UI_SET_DISPLAY_ASPECT),
+            host_setting_unforced(HOST_UI_SET_DISPLAY_ASPECT, aspect), NULL,
+            b, sizeof b));
+}
+
+static void host_window_place_init(void)
+{
+    const HostSettingValue *v = g_host_settings.value;
+    const HostSettingValue *full = &v[HOST_UI_SET_FULLSCREEN];
+    static char size[WINDOW_SET_SIZE_MAX];
+    WindowPlaceConfig cfg;
+    memset(&cfg, 0, sizeof cfg);
+    cfg.saved = v[HOST_UI_SET_WINDOW_STATE].text;
+    cfg.remember = v[HOST_UI_SET_REMEMBER_WINDOW].i;
+    cfg.headless = getenv("SIMEARTH_HEADLESS") != NULL;
+    cfg.safe_mode = g_host_settings.safe_mode;  /* neither reads nor writes */
+    cfg.cli_size = v[HOST_UI_SET_SCALE].source >= HOST_UI_SRC_ENV ||
+                   v[HOST_UI_SET_DISPLAY_ASPECT].source >= HOST_UI_SRC_ENV;
+    cfg.cli_fullscreen = full->source >= HOST_UI_SRC_ENV ? full->i : -1;
+    host_window_size_settings(v[HOST_UI_SET_SCALE].i,
+                              v[HOST_UI_SET_DISPLAY_ASPECT].i, size);
+    cfg.set_size = size;
+    cfg.set_fullscreen = host_setting_unforced(HOST_UI_SET_FULLSCREEN, full->i);
+    window_place_init(&cfg);
+}
+
+/* After a clean close only; a failure costs nothing but the position. */
+static void host_window_place_save(const char *prefs_path)
+{
+    /* After "Don't save" the file must come back as it was. */
+    static const int rows[] = {
+        HOST_UI_SET_SCALE, HOST_UI_SET_FULLSCREEN, HOST_UI_SET_DISPLAY_ASPECT,
+        HOST_UI_SET_REMEMBER_WINDOW, HOST_UI_SET_WINDOW_STATE,
+    };
+    for (size_t i = 0; i < sizeof rows / sizeof rows[0]; i++)
+        if (g_host_ui.s[rows[i]].session) return;
+    char size[WINDOW_SET_SIZE_MAX], text[WINDOW_STATE_TEXT_MAX], err[512];
+    host_window_size_settings(g_host_ui.s[HOST_UI_SET_SCALE].i,
+                              g_host_ui.s[HOST_UI_SET_DISPLAY_ASPECT].i, size);
+    if (!prefs_path[0] ||
+        !window_place_text(size,
+            host_setting_unforced(HOST_UI_SET_FULLSCREEN,
+                                  g_host_ui.s[HOST_UI_SET_FULLSCREEN].i),
+            text, sizeof text) ||
+        !strcmp(text, g_host_ui.s[HOST_UI_SET_WINDOW_STATE].text))
+        return;
+    int rc = host_prefs_update_file(prefs_path,
+        host_setting(HOST_UI_SET_WINDOW_STATE)->key, text, err, sizeof err);
+    if (rc != 0) host_log_line("window state not saved: %s\n", err);
+    if (trace_enabled())
+        trace_log("[HOST] window_state %s\n", rc == 0 ? text : err);
 }
 
 int host_apply_volume(const HostSettingValue *v, char *err, size_t errsz)
@@ -5588,6 +5720,7 @@ int main(int argc, char **argv)
         crash_report_shutdown();
         return 1;
     }
+    host_window_place_init();
     platform_ui_init();
     if (g_ui_failed) {
         /* Running on would play a game nobody can see or close. */
@@ -5683,6 +5816,7 @@ int main(int argc, char **argv)
     sim_substitute_resources_cleanup();
     int final_code = host_fault ? crash_report_fault_exit_code()
                                 : (g_sim_exit_code & 0xFF);
+    if (!host_fault && g_sim_exit_code == 0) host_window_place_save(prefs_path);
     if (host_fault) {
         final_code = crash_report_handle_host_fault();
     } else if (g_sim_exit_code != 0) {

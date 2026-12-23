@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Remembered window (`docs/QOL.md`, #43):** Lovelock reopens its window on the
+  same monitor, at the same place and size, and maximized or fullscreen if it was.
+  If that monitor is gone, the window opens where you can see all of it.
+  `--scale`, `--display-aspect`, `--fullscreen` and `--windowed` still win and are
+  not remembered.  Turn it off with **Display > Remember window** in F9 or `--no-remember-window`; both
+  resets there also forget the saved place.
 - **Display filters and aspect ratio (`docs/QOL.md`, #42):** the Display tab has
   three new settings.  Filter offers exact pixels, a sharp filter for uneven
   window sizes, and a CRT look with scanlines.  Aspect offers square pixels, 4:3
