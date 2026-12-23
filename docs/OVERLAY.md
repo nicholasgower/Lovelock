@@ -4,7 +4,7 @@ F9 opens the [Lovelock menu](#menu), which leads to every page.  Most of this
 document is about the settings, which Ctrl+F9 opens directly.
 
 Lovelock has a host-owned settings overlay drawn over the guest framebuffer.
-It shows every host option in six tabs with a description of each,
+It shows every host option in seven tabs with a description of each,
 persists changes to the host prefs file, preserves the
 CLI > environment > prefs > default precedence, and includes a confirmed
 **Restart game** action for options that take effect only after a fresh guest
@@ -200,7 +200,6 @@ value came from:
 | Display | `scale` | `--scale auto\|1\|2\|3\|fit` | CLI > prefs > default (`auto`) | **Hot-swappable** | Updates `g_host_scale_mode`; resizes the window client immediately through `SDL_SetWindowSize` / `win32_apply_client_size` (fullscreen keeps its presentation until exited, then uses the new scale). |
 | Display | `fullscreen` | `--fullscreen` / `--windowed` | CLI > prefs > default (`false`) | **Hot-swappable** | Calls the same backend toggle as F11/Alt+Enter (`sdl_set_fullscreen` / `ui_win32_set_fullscreen`).  While the window is remembered, the last fullscreen state wins until this setting is changed. |
 | Display | `remember_window` | `--remember-window` / `--no-remember-window` | CLI > prefs > default (`true`) | **Hot-swappable** | Decides at the clean close whether the window state is saved, and at the next start whether it is used. |
-| Display | `display_filter` | `--display-filter nearest\|sharp\|crt` | CLI > env `SIMEARTH_DISPLAY_FILTER` > prefs > default (`nearest`) | **Hot-swappable** | The next frame is drawn with the new filter ([VIDEO.md](VIDEO.md) section 6). |
 | Display | `display_aspect` | `--display-aspect square\|4:3\|stretch` | CLI > env `SIMEARTH_DISPLAY_ASPECT` > prefs > default (`square`) | **Hot-swappable** | Resizes the window as `scale` does when switching to or from 4:3; a fullscreen or maximized window keeps its size and the game's canvas changes instead. |
 | Display | `display_scaling` | `--display-scaling auto\|integer\|fit` | CLI > env `SIMEARTH_DISPLAY_SCALING` > prefs > default (`auto`) | **Hot-swappable** | The next frame is placed with the new rule. |
 | Audio | `volume` | `--volume 0..100` | CLI > env `SIMEARTH_VOLUME` > prefs > default (`100`) | **Hot-swappable** | `audio_set_master_volume(v/100)` at the final mixed-PCM boundary (no guest/PIT change) and updates `SIMEARTH_VOLUME`.  While a chosen output device plays, its own volume is shown and saved ([AUDIO.md](AUDIO.md#10-volume-of-each-output-device)); step ±5. |
@@ -232,6 +231,14 @@ value came from:
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
 | Advanced | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > [first-run setup](QOL.md#first-run-setup) | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
 | Advanced | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
+| Picture | `display_filter` | `--display-filter nearest\|sharp\|crt` | CLI > env `SIMEARTH_DISPLAY_FILTER` > prefs > default (`nearest`) | **Hot-swappable** | The next frame is drawn with the new filter ([VIDEO.md](VIDEO.md) section 6). |
+| Picture | `crt_scanlines` | `--crt-scanlines 0..100` | CLI > env `SIMEARTH_CRT_SCANLINES` > prefs > default (`40`) | **Hot-swappable** | Tables are rebuilt and the next frame shows it.  Used by the CRT filter only, as are the next four. |
+| Picture | `crt_mask` | `--crt-mask 0..100` | CLI > env `SIMEARTH_CRT_MASK` > prefs > default (`20`) | **Hot-swappable** | As above. |
+| Picture | `crt_softness` | `--crt-softness 0..100` | CLI > env `SIMEARTH_CRT_SOFTNESS` > prefs > default (`100`) | **Hot-swappable** | As above. |
+| Picture | `crt_curvature` | `--crt-curvature 0..100` | CLI > env `SIMEARTH_CRT_CURVATURE` > prefs > default (`0`) | **Hot-swappable** | As above; the mouse follows the bent picture. |
+| Picture | `crt_vignette` | `--crt-vignette 0..100` | CLI > env `SIMEARTH_CRT_VIGNETTE` > prefs > default (`0`) | **Hot-swappable** | As above. |
+| Picture | `brightness` | `--brightness -50..50` | CLI > env `SIMEARTH_BRIGHTNESS` > prefs > default (`0`) | **Hot-swappable** | The next frame uses a new colour table, with any filter. |
+| Picture | `gamma` | `--gamma -50..100` | CLI > env `SIMEARTH_GAMMA` > prefs > default (`0`) | **Hot-swappable** | As above. |
 | Input | `mouse_wheel` | `--mouse-wheel` / `--no-mouse-wheel` | CLI > env `SIMEARTH_MOUSE_WHEEL` > prefs > default (`on`) | **Hot-swappable** | `guest_wheel_set_enabled()`; the next wheel notch follows it.  Does not affect scrolling in the overlay. |
 | Input | `keymap` | `--keymap FILE` | CLI > env `SIMEARTH_KEYMAP` > prefs > default (none) | **Restart required** | The remap file is validated and loaded into the host keymap at boot; validation parses the candidate with `keymap_load_file` before persisting. Clearing the text edit writes/removes the prefs key (`game_dir`/`exe`/`keymap` empty input = clear the prefs override back to default/auto/none; logging `[UI] cleared ...`). |
 
@@ -653,7 +660,7 @@ every C test it finds:
 | `tools/host_tests/window_size_test.c` | 4,756 | window size for each `scale`, aspect and monitor scaling, and moves between them |
 | `tools/host_tests/window_state_test.c` | 970 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |
-| `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
+| `tools/host_tests/host_present_test.c` | 30698 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
 | `tools/host_tests/log_line_test.c` | 30 | trace lines reach stderr in one write, at once and complete, also when long or from two threads |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
@@ -661,7 +668,7 @@ list the sources it links (or `none`) in a `host-test-sources:` comment.  Nothin
 registering.  A test that links `host_settings.c` includes `settings_stubs.h` for
 the callbacks named in the table.
 
-`tools/settings_golden_test.py` runs the finished program in 467 ways and
+`tools/settings_golden_test.py` runs the finished program in 489 ways and
 compares `--help`, the generated prefs file, messages, exit codes and merged
 values with `tools/golden/host_settings.json`, recorded before the settings moved
 into the table and extended for each option added since.
@@ -678,12 +685,12 @@ checks that frames before opening and after closing hold only exact scaled game
 pixels, that the panel border sits on the expected client pixels, and that
 scripted clicks hit the widgets drawn there.
 
-The display cases boot with other filter, aspect and scaling settings in 12
+The display cases boot with other filter, aspect, scaling, curvature and gamma settings in 15
 client areas, windowed and fullscreen.  Each checks where the picture is, how its
 pixels look, that native clicks near all corners reach the right game pixel, and
 that F12 still saves the plain 640x350 frame.  An SDL2 build adds three on the
-`dummy` driver: opening at 4:3, and changing filter and aspect in the settings, which
-must resize the window and save both settings; and a video mode change in
+`dummy` driver: opening at 4:3, and changing filter, aspect and gamma in the settings, which
+must resize the window and save them; and a video mode change in
 fullscreen.
 
 The shortcut cases send `press:`/`down:`/`up:` events and compare the exact
@@ -715,7 +722,7 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
    arrow cursor visible; guest simulation continues behind it and guest
    keyboard/mouse input is paused (mouse movement/clicks/keys do not affect the
    game).
-3. Keyboard: visit all six tabs with Tab/Shift+Tab and again with arrow keys
+3. Keyboard: visit all seven tabs with Tab/Shift+Tab and again with arrow keys
    only, and read each description; check every row and action with
    arrows/Home/End; change scale (window resizes live), fullscreen (toggles
    and restores), volume/mute (audio changes live), save backups; confirm

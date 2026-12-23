@@ -14,6 +14,10 @@
 - **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
   try on your first planet, ticked off as you do them.  It never stops the game or
   takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
+- **Picture controls (`docs/QOL.md`, #46):** the settings have a new Picture tab.
+  Tune the CRT filter's scanlines, colour mask and softness, bend the screen, darken
+  its edges, and change brightness and gamma with any filter.  Changes show at once,
+  and the defaults look the same as before.
 
 ### Changed
 
