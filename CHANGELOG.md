@@ -12,7 +12,7 @@
 - **Map viewer (`docs/MAP_VIEWER.md`, #54):** F9 has a new Map viewer row that
   shows the planet's map layers in full window detail.  Zoom with the wheel, drag
   to move, point at a cell to read it, and export a layer with its legend as PNG
-  to `work/`.  Every class has a pattern and a letter or arrow as well as a color.
+  to `work/`.  Zoomed in or exported, classes also have patterns and letters or arrows.
   It only reads the game; edit in the game's own map.
 - **Map inspector (`docs/MAP_INSPECTOR.md`, #53):** see what is in the map cell
   under the pointer in the Map and Edit windows.  `pointer` shows the

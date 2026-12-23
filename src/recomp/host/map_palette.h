@@ -1,7 +1,8 @@
 /* Colors and patterns of the map viewer, all in one table (issue #54).
  *
  * Each class of a layer has a color and a pattern, and no two classes of one
- * layer share a pattern, so a map can be read without telling colors apart.
+ * layer share a pattern, so where cells are large enough to show it, a map can
+ * be read without telling colors apart.
  * Ramps also get steadily lighter or darker.  Another palette (issue #61) only
  * needs other colors here. */
 #ifndef MAP_PALETTE_H

@@ -44,8 +44,11 @@ The game stores the last three rows on a 64x32 grid.  They are drawn as 2x2
 blocks and never smoothed, and the legend says so.  A coastline is added where
 the classes do not tell land from sea.
 
-Every class has a color, a pattern, and a letter or arrow, so no layer depends
-on color alone.  Letters appear once a block is large enough to hold one.  All
+Every class has a color, a pattern, and, except for "nothing here" classes, a
+letter or arrow.  Letters appear once a block is large enough to hold one.  With
+the whole planet in a small window, cells are only a few pixels wide: there is no
+room for letters, only part of a pattern fits, and you mostly see color.  Zoom in,
+point at a cell or export the layer to tell similar colors apart.  All
 colors and patterns are in one table, `src/recomp/host/map_palette.c`.  They are
 the viewer's own, not the game's.
 
