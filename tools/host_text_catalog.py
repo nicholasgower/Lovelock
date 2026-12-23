@@ -26,8 +26,8 @@ TOKEN = re.compile(
     r'//[^\n]*|/\*.*?\*/|"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|\w+|\s+|.', re.S)
 ESC = {"n": 10, "t": 9, "r": 13, "0": 0, "a": 7, "b": 8, "f": 12, "v": 11}
 # What a translation must keep: printf conversions in this order, and {names}.
-PRINTF = re.compile(r"%(?:%|[-+#0]*(?:\d+|\*)?(?:\.(?:\d+|\*))?(?:hh|h|ll|l|z|j|t)?"
-                    r"[diouxXeEfgGcspn])")
+# As in host_text.c: a space is a flag too.
+PRINTF = re.compile(r"%[ \-+#0-9.*hlzjt]*[diouxXeEfgGcspn%]")
 BRACES = re.compile(r"\{\w+\}")
 
 
@@ -282,9 +282,15 @@ class Catalog:
 
 def compatible(english: str, text: str) -> bool:
     """Like host_text_compatible() in C."""
-    return PRINTF.findall(english) == PRINTF.findall(text) and \
-        sorted(set(BRACES.findall(english))) == sorted(set(BRACES.findall(text))) and \
-        len(BRACES.findall(english)) == len(BRACES.findall(text))
+    a, b = PRINTF.findall(english), PRINTF.findall(text)
+    real = [x for x in a if " " not in x]
+    plain = "%" in english and not real         # "150% or more" cannot be a format
+    if a != b and not (plain and not b):
+        return False
+    if "%" in PRINTF.sub("", text) and not plain:
+        return False
+    a, b = BRACES.findall(english), BRACES.findall(text)
+    return set(a) == set(b) and len(a) == len(b)
 
 
 def drawable(c: str) -> bool:
@@ -377,7 +383,9 @@ s[] = { { "t.key", "Text" }, { "file.c", "not a text" == 1 } };
         c.text["k.a"] = text
         assert len(check(c, english)[0]) == 1, text
     assert len(Catalog('T("a.b", "x"\nT("a.b", "x")\nT("a.b", "y")\noops\n', "xx").errors) == 3
-    assert compatible("50% of {a} %d", "{a}: 50% von %d") and not compatible("{a}", "{b}")
+    assert compatible("50%% of {a} %d", "{a}: 50%% von %d") and not compatible("{a}", "{b}")
+    assert compatible("150% or more", "ab 150%") and not compatible("All", "100 % der")
+    assert not compatible("%s", "%s 100 % der") and not compatible("All", "Alle %")
     p = pseudo("Save %d of {all}...")
     assert compatible("Save %d of {all}...", p) and len(p) > 24 and "\u00e1" in p
     print("host_text_catalog selftest: OK")

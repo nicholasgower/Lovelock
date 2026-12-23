@@ -69,7 +69,15 @@ static void test_compatible(void)
         { "Saved %s", "%s gespeichert", 1 }, { "%s: %d", "%d: %s", 0 },
         { "Saved %s", "Gespeichert", 0 }, { "Saved", "%s", 0 },
         { "%ld", "%d", 0 }, { "%.150s", "%.150s!", 1 }, { "%%", "%%", 1 },
-        { "150% or more", "ab 150%", 1 }, { "50% of %d", "von %d 50%", 1 },
+        { "150% or more", "ab 150%", 1 },
+        /* A space is a flag: these would read an argument that is not there. */
+        { "All of it", "100 % der Karte", 0 }, { "All of it", "100 % von allem", 0 },
+        { "150% or more", "150 % der Karte", 0 }, { "Up to 5%", "Bis 5 % scharf", 0 },
+        { "%s: all", "%s: 100 % der Karte", 0 }, { "50% of %d", "von %d 50%", 0 },
+        { "%d%% done", "%d%% fertig", 1 }, { "%d%% done", "%d % fertig", 0 },
+        /* Neither may a format have a lone %, or one that this check does not know. */
+        { "All", "Alle %", 0 }, { "All", "%!", 0 }, { "%s", "%1$s", 0 }, { "All", "%I64d", 0 },
+        { "%d", "%d %", 0 }, { "All", "%", 0 }, { "", "%d", 0 },
         { "({pause}) now {x}", "jetzt {x} ({pause})", 1 }, { "{a}", "{b}", 0 },
         { "{a} %d", "%d {a}", 1 }, { "{a}", "{a} {a}", 0 }, { "", "", 1 },
     };
@@ -85,13 +93,14 @@ static void test_file(void)
     if (!f) return;
     fputs("// English: \"Load\"\r\nT(\"save.confirm_load\", \"L\xC3\xA4" "d \\\"%s\\\"\\n\\\\\")\r\n"
           "T(\"save.saved\", \"Bad %d\")\nT(\"broken, \"x\")\nT(\"empty.one\", \"\")\n"
-          "T(\"last.one\", \"end\")", f);
+          "T(\"a.format\", \"100 % der Karte\")\nT(\"last.one\", \"end\")", f);
     fclose(f);
     CHECK(host_text_load("missing.txt") == -1);
-    CHECK(host_text_load("test.txt") == 4);
+    CHECK(host_text_load("test.txt") == 5);
     CHECK(is(host_text_language(), "file"));
     CHECK(is(host_text("save.confirm_load", "Load %s"), "L\xC3\xA4" "d \"%s\"\n\\"));
     CHECK(is(host_text("save.saved", "Saved: %s"), "Saved: %s"));
+    CHECK(is(host_text("a.format", "The whole map"), "The whole map"));
     CHECK(is(host_text("empty.one", "One"), "One"));
     CHECK(is(host_text("last.one", "x"), "end"));
     host_text_set_language("en");           /* the file wins */

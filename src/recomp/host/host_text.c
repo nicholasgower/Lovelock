@@ -49,47 +49,66 @@ static Catalog *ready(Catalog *c)
     return c;
 }
 
-/* The next conversion or {name} from *p; its length, 0 at the end. */
-static size_t next_mark(const char **p, const char **mark)
+/* The next printf conversion from *p; its length, 0 at the end.  A space is a flag
+ * too: "100 % der" has "% d".  *stray counts every other % sign. */
+static size_t next_conversion(const char **p, const char **mark, int *stray)
 {
-    for (const char *s = *p; *s; s++) {
-        size_t n = 0;
-        if (*s == '%') {
-            n = 1 + strspn(s + 1, "-+#0123456789.*hlzjt");
-            n = s[n] && strchr("diouxXeEfgGcspn%", s[n]) ? n + 1 : 0;
-        } else if (*s == '{') {
-            const char *e = strchr(s, '}');
-            if (e) n = (size_t)(e - s) + 1;
-        }
-        if (n) {
+    const char *s = *p;
+    while ((s = strchr(s, '%')) != NULL) {
+        size_t n = 1 + strspn(s + 1, " -+#0123456789.*hlzjt");
+        if (s[n] && strchr("diouxXeEfgGcspn%", s[n])) {
             *mark = s;
-            *p = s + n;
-            return n;
+            *p = s + n + 1;
+            return n + 1;
         }
+        ++*stray;
+        s++;
     }
+    *p += strlen(*p);
     return 0;
 }
 
-/* Names may move around in a sentence, conversions may not: printf takes its
- * arguments in order. */
+/* The next {name}. */
+static size_t next_name(const char **p, const char **mark)
+{
+    const char *s = strchr(*p, '{'), *e = s ? strchr(s, '}') : NULL;
+    if (!e) return 0;
+    *mark = s;
+    *p = e + 1;
+    return (size_t)(e - s) + 1;
+}
+
+/* Conversions must be the same in the same order: printf takes its arguments in
+ * order.  An English text such as "150% or more" cannot be a format; its translation
+ * may have % signs, but no conversion.  Everywhere else each % must belong to a
+ * conversion of the English text, because the caller may use the text as a format. */
 int host_text_compatible(const char *english, const char *translation)
 {
-    const char *a = english, *b = translation, *ma, *mb;
+    const char *a = english, *b = translation, *ma = NULL, *mb = NULL;
     size_t na, nb;
-    int names = 0;
+    int same = 1, real = 0, plain = 0, found = 0, stray = 0;
     do {
-        while ((na = next_mark(&a, &ma)) != 0 && *ma == '{') {
-            char name[64];
-            if (na < sizeof name) {
-                memcpy(name, ma, na);
-                name[na] = '\0';
-                if (!strstr(translation, name)) return 0;
-            }
-            names++;
-        }
-        while ((nb = next_mark(&b, &mb)) != 0 && *mb == '{') names--;
-        if (na != nb || (na && memcmp(ma, mb, na))) return 0;
-    } while (na);
+        na = next_conversion(&a, &ma, &plain);
+        nb = next_conversion(&b, &mb, &stray);
+        if (na && memchr(ma, ' ', na)) plain++;
+        else if (na) real++;
+        found += nb != 0;
+        if (na != nb || (na && memcmp(ma, mb, na))) same = 0;
+    } while (na || nb);
+    if (real) plain = 0;
+    if (!same && !(plain && !found)) return 0;
+    if (stray && !plain) return 0;
+
+    /* Names may move around in a sentence. */
+    int names = 0;
+    for (a = english; (na = next_name(&a, &ma)) != 0; names++) {
+        char name[64];
+        if (na >= sizeof name) return 0;
+        memcpy(name, ma, na);
+        name[na] = '\0';
+        if (!strstr(translation, name)) return 0;
+    }
+    for (b = translation; next_name(&b, &mb); names--) {}
     return names == 0;
 }
 
