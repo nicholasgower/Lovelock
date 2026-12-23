@@ -190,6 +190,24 @@ static void test_missing(void)
     CHECK(key(HOST_UI_KEY_ENTER) == HOST_UI_EVENT_HANDLED);
     CHECK(!strcmp(prefs(), "# x\n"));
 
+    /* Another device appears above the selected one: Enter means the same one. */
+    device(0, B_ID);
+    g_devs = 1;
+    open_page("", HOST_UI_SRC_DEFAULT, 640, 350);
+    key(HOST_UI_KEY_DOWN);
+    device(0, A_ID);
+    device(1, B_ID);
+    g_devs = 2;
+    host_audio_page_refresh();
+    CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+    CHECK(strstr(prefs(), "audio_device = " B_ID "\n") != NULL);
+    /* Its device goes: back to the current choice, not to a neighbour. */
+    open_page("", HOST_UI_SRC_DEFAULT, 640, 350);
+    key(HOST_UI_KEY_END);
+    g_devs = 1;
+    host_audio_page_refresh();
+    CHECK(key(HOST_UI_KEY_ENTER) == HOST_UI_EVENT_HANDLED && !strcmp(prefs(), "# x\n"));
+
     /* A driver without a list, and no sound at all. */
     g_devs = -1;
     g_status.open = 0;

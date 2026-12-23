@@ -36,6 +36,9 @@ static int chosen_row(void)
 static void rescan(void)
 {
     const char *text = chosen_text();
+    char selected[AUDIO_DEVICE_ID_MAX] = "";
+    if (g.row > 0 && g.row <= g.count)
+        memcpy(selected, g.dev[g.row - 1].id, sizeof selected);
     int n = audio_output_devices(g.dev, AUDIO_DEVICES_MAX);
     g.listed = n >= 0;
     g.count = n > 0 ? n : 0;
@@ -48,7 +51,11 @@ static void rescan(void)
                  audio_output_text_name(text));
         g.missing = g.count++;
     }
-    if (g.row > g.count) g.row = g.count;
+    /* The selection stays on its device, wherever that is now. */
+    if (*selected) {
+        g.row = audio_output_find(g.dev, g.count, selected) + 1;
+        if (!g.row) g.row = chosen_row();
+    }
     audio_output_status(&g.out);
 }
 
