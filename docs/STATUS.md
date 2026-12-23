@@ -37,7 +37,7 @@ link here from other documents.
   bootstrap opened outside a terminal with no arguments now shows a 640x400
   pixel-style builder window (Win32 GDI on Windows with a GUI-subsystem,
   no-console-flash exe; bundled static SDL2 on Linux; `--gui` forces it from
-  a terminal).  It provides a SimEarth folder field + Browse + live 10-file
+  a terminal).  The game it builds uses the bundled static SDL2 on both.  It provides a SimEarth folder field + Browse + live 10-file
   required-file checklist, editable data folder (per-user default, saved in
   `builder.ini`), progress bar, scrolling build log pane, **Build Lovelock**,
   **Play Lovelock** (menu hides while the game runs and returns when it

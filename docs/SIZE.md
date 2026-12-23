@@ -135,6 +135,29 @@ headers a build uses.
 | AppImage | 69,327,352 B | 68,848,120 B |
 | Unpacked | 255,863,910 B | 253,644,489 B |
 
+### Windows game moved from GDI to SDL2 (2026-12-23)
+
+Needed for gamepads ([RELEASE.md](RELEASE.md#windows-game-and-sdl2)).  Both columns are
+the same source tree; "Before" leaves out `payload/sdl`.
+
+| Windows size | Before | After | Change |
+|---|---:|---:|---:|
+| Zip | 76,557,291 B | 77,652,194 B | +1,094,903 B (+1.4%) |
+| Unpacked | 294,846,753 B | 298,574,729 B | +3,727,976 B (+1.3%) |
+| Built `Lovelock.exe` | about 9.6 MB | 11,183,616 B | about +1.6 MB |
+
+The growth of the program was measured with a stand-in for the lifted code.  The
+released 0.7.0 zip was 76,419,303 B.
+
+| Way to ship SDL2 | Zipped | Beside the game |
+|---|---:|---|
+| Static library, 2.7 MB (**used**) | 838 kB | nothing |
+| Official `SDL2.dll` and its import library, 1.8 MB | 640 kB | `SDL2.dll`, 1.6 MB |
+
+Both need the same 0.25 MB of headers.  The DLL saves 0.2 MB, 0.3% of the download, but
+setup would have to copy, update and clean up a second file.  Without `-s` the static
+library would be 10.4 MB, because Zig adds debug data.
+
 ## Decision report: where to go next
 
 ### (a) Trim the current payload — DONE / recommended

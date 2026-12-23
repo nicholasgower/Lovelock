@@ -10,8 +10,7 @@
   menu, which the gamepad can use too.  The buttons follow the SNES version, and you
   can change them on the Keyboard shortcuts page.  The
   pointer speed, stick deadzone and a switch are on the Input tab of the settings.
-  This needs an SDL2 build, such as the Linux release; the Windows release does not
-  have it yet.
+  The Windows and Linux releases have it; a Windows build without SDL2 does not.
 - **Pause when you look away (`docs/QOL.md`, #29):** turn on **Pause unfocused** or
   **Pause minimized** on the Enhancements tab to stop time while another window is
   active or while the game is minimized.  Coming back brings back the speed you had,
@@ -67,7 +66,7 @@
 ### Changed
 
 - **SDL2 on Windows (`docs/QOL.md`, #48):** the Windows release now builds the game with
-  SDL2 instead of Win32 GDI, which gamepad support needs.  Lovelock asks you to build
+  SDL2 instead of Win32 GDI, so gamepads work.  Lovelock asks you to build
   again after the update; settings, saves and window place stay.  The download is 1.1 MB
   larger.  For developers: `scripts\build.ps1` and CMake now need SDL2
   (`scripts\get_sdl_windows.py`) and stop without it; `-Gdi` or
