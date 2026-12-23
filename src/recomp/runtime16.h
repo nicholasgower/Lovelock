@@ -47,6 +47,10 @@ void dispatch_far(CPU *cpu, unsigned seg, unsigned off);
 void recomp_dump_misses(const char *path);
 void recomp_debug_recent(const char *tag);
 const char *runtime_current_fn(void);
+/* Called on every main_loop pass, paused or not, while no simulation step is
+ * running, so guest state is consistent.  NULL (the default) = off.  The
+ * callback must only read the guest. */
+void runtime_set_main_loop_hook(void (*hook)(CPU *cpu));
 #define RECOMP_FN_STACK_MAX 4096
 extern const char *g_recomp_fn_stack[RECOMP_FN_STACK_MAX];
 extern int g_recomp_fn_depth;
@@ -96,6 +100,8 @@ void video_snapshot(CPU *cpu, const char *path);
 void video_render_rgb(CPU *cpu, uint8_t *rgb);
 void video_get_size(int *w, int *h);
 void video_get_native_size(int *w, int *h);
+/* RGB of color indexes 0..15 as the current mode shows them. */
+void video_get_palette16(uint8_t rgb[48]);
 void runtime_set_virtual_resolution(int w, int h);
 void runtime_get_virtual_resolution(int *w, int *h);
 void runtime_apply_virtual_resolution(CPU *cpu);

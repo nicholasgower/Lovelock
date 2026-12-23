@@ -148,7 +148,7 @@ class Suite:
               "SIMEARTH_VOLUME", "SIMEARTH_MUTE", "SIMEARTH_SAVE_BACKUPS",
               "--keymap", "SIMEARTH_KEYMAP", "--prefs", "--data-dir",
               "Alt+Enter", "F11", "F12", "Ctrl+F12", "Shift+F12",
-              "--screenshot-format png|bmp"], False),
+              "--screenshot-format png|bmp", "--no-mouse-wheel"], False),
             ("help_short", ["-h"], ["Usage: Lovelock"], False),
             ("version", ["--version"], ["Lovelock 0.6.0"], False),
             ("version_short", ["-V"], ["Lovelock 0.6.0"], False),
@@ -175,6 +175,8 @@ class Suite:
             ("volume_neg", ["--volume", "-1"], "invalid --volume"),
             ("volume_abc", ["--volume", "abc"], "invalid --volume"),
             ("volume_missing", ["--volume"], "--volume requires a value"),
+            ("gain_201", ["--gain-adlib", "201"], "invalid --gain-adlib"),
+            ("balance_neg_101", ["--balance", "-101"], "invalid --balance"),
             ("prefs_empty", ["--prefs", ""], "--prefs requires a file argument"),
             ("data_dir_missing", ["--data-dir"], "--data-dir requires a directory argument"),
             ("data_dir_empty", ["--data-dir="], "--data-dir requires a directory argument"),
@@ -250,7 +252,7 @@ class Suite:
             for needle in ("scale = fit", "fullscreen = false",
                            "volume = 70", "mute = off",
                            "save_backups = on", "enhance = guest-trace",
-                           "screenshot_format = png",
+                           "screenshot_format = png", "mouse_wheel = on",
                            "game_dir =", "keymap ="):
                 if needle not in body:
                     fails.append(f"generated prefs missing {needle!r}")
@@ -593,6 +595,44 @@ class Suite:
             fails.append(f"CLI should override existing env: {h}")
         self.check("cli_over_env", fails, f"host={h}")
 
+        # Mixer: each level reaches audio_init().
+        prefs = ("gain_speaker = 50\ngain_adlib = 60\nbalance = -30\n"
+                 "mono = on\nlimiter = on\n")
+        env_mix = {"SIMEARTH_GAIN_ADLIB": "120", "SIMEARTH_BALANCE": "20",
+                   "SIMEARTH_MONO": "0"}
+        cli = ["--gain-adlib", "170", "--gain-tandy=0", "--balance", "-100",
+               "--no-limiter"]
+        fails = []
+        for name, args, body, extra, want in (
+                ("default", [], None, None, (100, 100, 100, 100, 0, 0, 0)),
+                ("prefs", [], prefs, None, (50, 60, 100, 100, -30, 1, 1)),
+                ("env", [], prefs, env_mix, (50, 120, 100, 100, 20, 0, 1)),
+                ("cli", cli, prefs, env_mix, (50, 170, 100, 0, -100, 0, 0))):
+            r = self.boot("mixer_" + name, gargs + args, prefs_body=body,
+                          env_extra=extra)
+            line = ("[AUDIO] mixer speaker=%d adlib=%d covox=%d tandy=%d "
+                    "balance=%d mono=%d limiter=%d" % want)
+            if line not in r["text"]:
+                fails.append(f"{name}: missing {line!r}")
+        self.check("mixer_precedence", fails)
+
+        # Speaker tone: the same way to audio_init().
+        prefs = "speaker_tone = softened\nspeaker_cutoff = 1000\n"
+        env_tone = {"SIMEARTH_SPEAKER_TONE": "LOW-PASS",
+                    "SIMEARTH_SPEAKER_CUTOFF": "3000"}
+        cli = ["--speaker-tone", "authentic", "--speaker-cutoff=4000"]
+        fails = []
+        for name, args, body, extra, want in (
+                ("default", [], None, None, "authentic cutoff=2000"),
+                ("prefs", [], prefs, None, "softened cutoff=1000"),
+                ("env", [], prefs, env_tone, "low-pass cutoff=3000"),
+                ("cli", cli, prefs, env_tone, "authentic cutoff=4000")):
+            r = self.boot("tone_" + name, gargs + args, prefs_body=body,
+                          env_extra=extra)
+            if f"[AUDIO] speaker tone={want}" not in r["text"]:
+                fails.append(f"{name}: missing {want!r}")
+        self.check("speaker_tone_precedence", fails)
+
         # screenshot_format: CLI > SIMEARTH_SCREENSHOT_FORMAT > prefs > png.
         var = "SIMEARTH_SCREENSHOT_FORMAT"
         fails = []
@@ -612,6 +652,27 @@ class Suite:
                 not self.no_boot(r["text"]):
             fails.append(f"invalid {var} not rejected before boot (rc={r['rc']})")
         self.check("screenshot_format_precedence", fails)
+
+        # mouse_wheel: CLI > SIMEARTH_MOUSE_WHEEL > prefs > on.  Only "off" is
+        # traced; host_ui_test.py checks the effect in the game.
+        var = "SIMEARTH_MOUSE_WHEEL"
+        fails = []
+        for name, args, prefs, env_value, off in (
+                ("default", [], None, None, None),
+                ("prefs", [], "mouse_wheel = off\n", None, "prefs"),
+                ("env", [], "mouse_wheel = on\n", "0", "env"),
+                ("env_on", [], "mouse_wheel = off\n", "1", None),
+                ("cli", ["--no-mouse-wheel"], "mouse_wheel = on\n", "1", "cli"),
+                ("cli_on", ["--mouse-wheel"], "mouse_wheel = off\n", "0", None)):
+            r = self.boot("wheel_" + name, gargs + args, prefs_body=prefs,
+                          env_extra=None if env_value is None else {var: env_value})
+            got = re.findall(r"\[HOST\] mouse_wheel=off source=(\w+)", r["text"])
+            if r["host"] is None or got != ([off] if off else []):
+                fails.append(f"{name}: got {got}, expected off from {off}")
+        r = self.boot("wheel_env_bad", gargs, env_extra={var: "maybe"})
+        if r["rc"] != 2 or var not in r["text"] or not self.no_boot(r["text"]):
+            fails.append(f"invalid {var} not rejected before boot (rc={r['rc']})")
+        self.check("mouse_wheel_precedence", fails)
 
         # SIMEARTH_PREFS env path is loaded; explicit --prefs overrides it.
         d = self.new_dir("prefs_env_override")

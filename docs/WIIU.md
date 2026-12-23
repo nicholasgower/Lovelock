@@ -141,6 +141,12 @@ directory to writable storage before boot.  The default probe order is:
 2. `/vol/save` (title save mount);
 3. `work/data` (last-resort fallback if neither mount is writable).
 
+F12 screenshots and planet dashboard exports are refused when that folder also
+holds the game files, as it does for a loose RPX by default, because Lovelock
+never writes them into the game folder.  To use them, move the game files to a
+folder of their own and set `game_dir` to it in the settings file.  This has not
+been tested on a Wii U.
+
 On Aroma the first path is where `host.ini`, `logs/lovelock.log`, `work/`
 and guest save files (`*.pla`, snapshots, `simearth.win`) are written.  An
 explicit `--data-dir`/`RECOMPLAUNCHER_DATA` still overrides the default.

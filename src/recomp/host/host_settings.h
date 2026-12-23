@@ -28,11 +28,22 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_MUTE,
     HOST_UI_SET_SAVE_BACKUPS,
     HOST_UI_SET_SOUND,
+    HOST_UI_SET_GAIN_SPEAKER,
+    HOST_UI_SET_GAIN_ADLIB,
+    HOST_UI_SET_GAIN_COVOX,
+    HOST_UI_SET_GAIN_TANDY,
+    HOST_UI_SET_BALANCE,
+    HOST_UI_SET_MONO,
+    HOST_UI_SET_LIMITER,
+    HOST_UI_SET_SPEAKER_TONE,
+    HOST_UI_SET_SPEAKER_CUTOFF,
     HOST_UI_SET_SUBSTITUTE_RESOURCES,
     HOST_UI_SET_ENHANCE,
+    HOST_UI_SET_MAP_INSPECTOR,
     HOST_UI_SET_SCREENSHOT_FORMAT,
     HOST_UI_SET_GAME_DIR,
     HOST_UI_SET_EXE,
+    HOST_UI_SET_MOUSE_WHEEL,
     HOST_UI_SET_KEYMAP,
     HOST_UI_SET_COUNT
 } HostUiSettingId;
@@ -83,6 +94,7 @@ typedef enum HostHelpSection {
 #define HOST_SET_EXPORT     0x01u   /* runtime reads .env: write the value back */
 #define HOST_SET_ENV_EMPTY  0x02u   /* an empty variable counts as set */
 #define HOST_SET_CLI_EMPTY  0x04u   /* main() reports an empty option value */
+#define HOST_SET_SAFE_KEEP  0x08u   /* safe mode still uses the user's value */
 
 typedef struct HostChoice {
     const char *name;           /* canonical, shown and saved */
@@ -106,6 +118,7 @@ struct HostSetting {
     HostSettingType type;
     int restart_required;       /* 0 = apply is called on every change */
     const char *def;            /* default value */
+    const char *safe;           /* --safe-mode value; NULL = def */
     const HostChoice *choices;  /* HOST_TYPE_ENUM, ends with a NULL name */
     int min, max, step;         /* HOST_TYPE_INT */
     size_t max_text;            /* HOST_TYPE_LIST: buffer size of its user */
@@ -140,7 +153,18 @@ struct HostSetting {
     X(host_apply_fullscreen) \
     X(host_apply_volume) \
     X(host_apply_mute) \
-    X(host_apply_screenshot_format)
+    X(host_apply_gain_speaker) \
+    X(host_apply_gain_adlib) \
+    X(host_apply_gain_covox) \
+    X(host_apply_gain_tandy) \
+    X(host_apply_balance) \
+    X(host_apply_mono) \
+    X(host_apply_limiter) \
+    X(host_apply_speaker_tone) \
+    X(host_apply_speaker_cutoff) \
+    X(host_apply_screenshot_format) \
+    X(host_apply_mouse_wheel) \
+    X(host_apply_map_inspector)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \
     X(host_validate_game_dir) \
@@ -179,6 +203,12 @@ typedef struct HostSettings {
     HostSettingValue prefs[HOST_UI_SET_COUNT];
     HostSettingValue value[HOST_UI_SET_COUNT];  /* after host_settings_resolve */
     int export_env[HOST_UI_SET_COUNT];
+    int saved[HOST_UI_SET_COUNT];       /* the prefs file names this key */
+    /* --safe-mode, set before host_settings_load_prefs().  The prefs file and
+     * environment then count only for HOST_SET_SAFE_KEEP rows, and errors in
+     * the file are counted instead of fatal. */
+    int safe_mode;
+    int prefs_problems;
     char prefs_text[HOST_UI_SET_COUNT][1024];
 } HostSettings;         /* zero-initialize */
 
@@ -189,7 +219,8 @@ int host_opt_match(const char *arg, const char *name, const char **inline_val);
 /* Parse argv[*i], advancing *i past a separate value.  Returns 1 if it was a
  * setting, 0 if not, -1 after printing an error. */
 int host_settings_parse_arg(HostSettings *hs, int argc, char **argv, int *i);
-/* Returns 0 (also for a missing file), or -1 after printing an error. */
+/* Returns 0 (also for a missing file), or -1 after printing an error.  In safe
+ * mode it always returns 0 and prints only the first problem. */
 int host_settings_load_prefs(HostSettings *hs, const char *path);
 /* Fill value[] by precedence.  -1 after printing an error. */
 int host_settings_resolve(HostSettings *hs);
@@ -223,8 +254,14 @@ int host_env_set(const char *name, const char *value);
  * Returns 0 on success, -1 with a message in err on failure. */
 int host_prefs_update_file(const char *path, const char *key, const char *value,
                            char *err, size_t errsz);
+/* Every function that writes the file replaces it in one step where the file
+ * system allows it, so a failed write leaves the old one intact. */
+int host_prefs_create_default(const char *path, char *err, size_t errsz);
 int host_prefs_remove_key(const char *path, const char *key,
                           char *err, size_t errsz);
+/* Turn every line that would stop a normal start into a comment.  Returns how
+ * many there were (0 leaves the file untouched), or -1 with a message in err. */
+int host_prefs_repair(const char *path, char *err, size_t errsz);
 
 #ifdef __cplusplus
 }

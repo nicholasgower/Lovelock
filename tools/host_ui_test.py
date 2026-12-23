@@ -46,6 +46,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
+import symbol_metadata  # noqa: E402
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
 DEFAULT_GAME = os.environ.get(
@@ -82,7 +83,11 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
     build_dir.mkdir(parents=True)
     exe = build_dir / (test.stem + (".exe" if os.name == "nt" else ""))
     src = [str(p) for p in test_sources(test)]
-    includes = [ROOT / "src", ROOT / "src" / "recomp", TOOLS / "host_tests"]
+    # Catalog constants for readers of guest state; needs no lift.
+    symbol_metadata.write_catalog_metadata(
+        ROOT / "analysis" / "semantic_symbols.toml", BASE / "gen", root=ROOT)
+    includes = [ROOT / "src", ROOT / "src" / "recomp", TOOLS / "host_tests",
+                BASE / "gen"]
     gcc_info = find_gcc()
     vcvars = find_vcvars() if os.name == "nt" else None
     choice = compiler
@@ -593,6 +598,31 @@ class BootSuite:
                          + repr(r["prefs"].read_text(encoding="ascii")))
         self.check("overlay_reset_all_restart", fails)
 
+        # 11. Mouse wheel off and on again while Help is open: the same notch
+        # scrolls, does nothing, then scrolls from where Help was left.
+        script = ("4000:key:F9;4060:key:TAB;4120:key:TAB;4180:key:HOME;"
+                  "4240:key:ENTER;4300:key:ESC;"
+                  "5600:key:F9;5660:key:TAB;5720:key:TAB;5780:key:HOME;"
+                  "5840:key:ENTER;5900:key:ESC")
+        r = self.run("mouse_wheel_live", g, prefs_body="# c\n", ui_script=script,
+                     env_extra={"SIMEARTH_KEY_SCRIPT": "1500:1c0d",
+                                "SIMEARTH_WHEEL_SCRIPT":
+                                "3400:320:180:-1;4900:320:180:-1;6600:320:180:-1"},
+                     seconds=8)
+        text = r["text"]
+        fails = []
+        events = re.findall(r"\[UI\] apply id=(mouse_wheel value=\w+)|"
+                            r"\[INPUT\] (wheel) |\[HOST\] help wheel \S+ \S+ "
+                            r"line (\S+)/", text)
+        got = [next(filter(None, e)) for e in events]
+        want = ["wheel", "0->3", "mouse_wheel value=false", "wheel",
+                "mouse_wheel value=true", "wheel", "3->6"]
+        if got != want:
+            fails.append(f"events {got}, expected {want}")
+        if r["prefs"].read_text(encoding="ascii") != "# c\nmouse_wheel = true\n":
+            fails.append("prefs: " + repr(r["prefs"].read_text(encoding="ascii")))
+        self.check("mouse_wheel_live", fails)
+
     def run_shortcut_cases(self) -> None:
         """Key presses through ui_wndproc / the SDL event loop.  Any script
         makes the program use its in-memory clipboard, never the real one."""
@@ -703,9 +733,9 @@ class BootSuite:
             fails.append("wrote a shortcuts file without a change")
         self.check("default_host_shortcuts", fails)
 
-        # The row is just above the four actions that end every tab.
+        # The row is just above the five actions that end every tab.
         open_page = ["press:F9", "press:TAB", "press:TAB", "press:END",
-                     *["press:UP"] * 4, "press:ENTER"]
+                     *["press:UP"] * 5, "press:ENTER"]
 
         # Change two shortcuts on the Input tab and cancel a third, then use
         # them.  F11 and F9 are free now; Ctrl+Shift+F9 still opens settings.
@@ -751,6 +781,24 @@ class BootSuite:
             fails.append("a held key toggled the overlay more than once")
         self.check("held_keys_act_once", fails)
 
+        # Held Esc leaves the shortcuts page and not the settings under it: the
+        # first T still goes to the settings, and only the second to the game.
+        r2, fails = run("esc_held", [
+            *open_page, *hold("ESC"), "press:T", *hold("ESC"), "press:T"],
+            ["+14", "-14"])
+        if r2["text"].count("[UI] close") != 1:
+            fails.append("held Esc did not close one level per press")
+        self.check("held_esc_closes_one_level", fails)
+
+        # Typing and Backspace do repeat: 3 letters more, then 5 fewer.
+        r2, fails = run("text_held", [
+            "press:F9", *["press:TAB"] * 4, "press:ENTER",
+            "clip:guest-tracexy", "press:CTRL+V", *hold("X"),
+            *["down:BACKSPACE"] * 5, "up:BACKSPACE", "press:ENTER"], [])
+        if r2["prefs"].read_text(encoding="ascii") != "# c\nenhance = guest-trace\n":
+            fails.append("held keys did not repeat in a text field")
+        self.check("held_keys_repeat_in_text", fails)
+
         def again(name: str, events: list[str]) -> tuple[dict, list[str]]:
             r2 = self.run(name, [*g, "--prefs", str(r["prefs"])], env_extra=env,
                           seconds=4, ui_script=script(900, *events))
@@ -789,16 +837,36 @@ class BootSuite:
             fails.append(f"guest keys {got}")
         self.check("scripted_keys_bypass_shortcuts", fails)
 
+        # Held F9 opens once.  Held Up repeats, from Close past Restart to Reset
+        # all.  Held Enter opens that dialog and must not go on to cancel it.
+        r, fails = run("key_repeat", [
+            "down:F9", "down:F9", "down:F9", "up:F9", "press:END", "down:UP",
+            "down:UP", "up:UP", "press:DOWN", "down:ENTER", "down:ENTER",
+            "down:ENTER", "up:ENTER"], [])
+        for needle, want in (("[UI] open", 1), ("[UI] close", 0),
+                             ("[UI] restart_confirm", 1),
+                             ("[UI] restart_cancelled", 0)):
+            if r["text"].count(needle) != want:
+                fails.append(f"{r['text'].count(needle)}x {needle!r}, expected {want}")
+        self.check("held_keys_activate_once", fails)
+
+    @staticmethod
+    def audio_row_h(view_h: int) -> int:
+        """The rows share what the title, tabs, description and footer leave,
+        but get at least 10 px; then the list scrolls."""
+        return max(10, min(18, (view_h - 20 - 144) // AUDIO_ROWS))
+
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
         with a snapshot of each state.  Positions are client px."""
         cx = view_w // 2 * scale
-        top = (view_h - 270) // 2
+        top = 10            # the panel fills the height, less its margins
+        row_h = self.audio_row_h(view_h)
         tab_x = ((view_w - 560) // 2 + 8 + 74 + 28) * scale     # Audio
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
-        mute = (row0 + 1 * 18 + 8) * scale
-        restart = (row0 + 5 * 18 + 8) * scale
+        mute = (row0 + 1 * row_h + row_h // 2) * scale
+        restart = (row0 + (AUDIO_ROWS - 2) * row_h + row_h // 2) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
@@ -845,7 +913,7 @@ class BootSuite:
                 fails += [f"{snap}: {f}"
                           for f in pure_guest(img[snap], k, rect)]
             view = (size[0] // scale, size[1] // scale)
-            for snap, pw, ph in (("list", 560, 270), ("confirm", 420, 146)):
+            for snap, pw, ph in (("list", 560, view[1] - 20), ("confirm", 420, 146)):
                 x = (view[0] - pw) // 2 * scale
                 y = (view[1] - ph) // 2 * scale
                 # The border is scale px thick, at the expected client px.
@@ -895,6 +963,11 @@ class BootSuite:
                          prefs_body=body, env_extra=env, seconds=8,
                          ui_script=self.client_script(k, 640, 350))
             self.check_client(f"sdl_dummy_{k}x", r, size, k, (min(k, 2), 0, 0))
+
+
+# Rows of the Audio tab: its settings, two tones and the five common actions.
+AUDIO_ROWS = 7 + (ROOT / "src/recomp/host/host_settings.c").read_text(
+    encoding="utf-8").count(".tab = HOST_TAB_AUDIO,")
 
 
 def main() -> int:

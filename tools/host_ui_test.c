@@ -109,30 +109,41 @@ static uint32_t fnv1a(const uint8_t *data, size_t n)
 
 static void test_classification(void)
 {
-    CHECK(HOST_UI_SET_COUNT == 12);
     static const struct { const char *key; int tab, restart; }
-    expect[HOST_UI_SET_COUNT] = {
+    expect[] = {
         { "scale", HOST_TAB_DISPLAY, 0 },
         { "fullscreen", HOST_TAB_DISPLAY, 0 },
         { "volume", HOST_TAB_AUDIO, 0 },
         { "mute", HOST_TAB_AUDIO, 0 },
         { "save_backups", HOST_TAB_SAVES, 0 },
         { "sound", HOST_TAB_AUDIO, 1 },
+        { "gain_speaker", HOST_TAB_AUDIO, 0 },
+        { "gain_adlib", HOST_TAB_AUDIO, 0 },
+        { "gain_covox", HOST_TAB_AUDIO, 0 },
+        { "gain_tandy", HOST_TAB_AUDIO, 0 },
+        { "balance", HOST_TAB_AUDIO, 0 },
+        { "mono", HOST_TAB_AUDIO, 0 },
+        { "limiter", HOST_TAB_AUDIO, 0 },
+        { "speaker_tone", HOST_TAB_AUDIO, 0 },
+        { "speaker_cutoff", HOST_TAB_AUDIO, 0 },
         { "substitute_resources", HOST_TAB_ADVANCED, 1 },
         { "enhance", HOST_TAB_ENHANCEMENTS, 1 },
+        { "map_inspector", HOST_TAB_ENHANCEMENTS, 0 },
         { "screenshot_format", HOST_TAB_DISPLAY, 0 },
         { "game_dir", HOST_TAB_ADVANCED, 1 },
         { "exe", HOST_TAB_ADVANCED, 1 },
+        { "mouse_wheel", HOST_TAB_INPUT, 0 },
         { "keymap", HOST_TAB_INPUT, 1 },
     };
+    CHECK(sizeof expect / sizeof expect[0] == HOST_UI_SET_COUNT);
     for (int i = 0; i < HOST_UI_SET_COUNT; i++) {
         const HostSetting *d = host_setting(i);
         CHECK(strcmp(d->key, expect[i].key) == 0);
         CHECK((int)d->tab == expect[i].tab);
         CHECK(d->restart_required == expect[i].restart);
     }
-    CHECK(HOST_UI_ROW_RESET_TAB == HOST_UI_SET_COUNT);
-    CHECK(HOST_UI_ROW_COUNT == HOST_UI_SET_COUNT + 5);
+    CHECK(HOST_UI_ROW_DASHBOARD == HOST_UI_SET_COUNT);
+    CHECK(HOST_UI_ROW_COUNT == HOST_UI_ROW_SPEAKER_TONE + 1);
 }
 
 static void test_prefs_update_file(void)

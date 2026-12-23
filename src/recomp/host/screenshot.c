@@ -3,19 +3,17 @@
  * (see screenshot.h).
  */
 #include "screenshot.h"
+#include "export_file.h"
 #include "png_write.h"
 
 #include <ctype.h>
-#include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/stat.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <shellapi.h>
-#include <io.h>
 #else
 #include <limits.h>
 #include <unistd.h>
@@ -26,7 +24,6 @@
 
 #define DIB_HEADER 40u
 #define BMP_FILE_HEADER 14u
-#define MAX_SAME_SECOND 999
 
 static char *g_last_path;       /* absolute */
 static uint8_t *g_last_dib;
@@ -91,26 +88,6 @@ static uint8_t *build_bmp(const uint8_t *rgb, int w, int h, size_t *len)
     return b;
 }
 
-/* Create a file that must not exist yet.  fopen's "x" flag is not available
- * in every C runtime the player build can use. */
-static FILE *create_exclusive(const char *path)
-{
-#ifdef _WIN32
-    int fd = _open(path, _O_CREAT | _O_EXCL | _O_WRONLY | _O_BINARY,
-                   _S_IREAD | _S_IWRITE);
-    if (fd < 0) return NULL;
-    FILE *f = _fdopen(fd, "wb");
-    if (!f) _close(fd);
-#else
-    int fd = open(path, O_CREAT | O_EXCL | O_WRONLY, 0666);
-    if (fd < 0) return NULL;
-    FILE *f = fdopen(fd, "wb");
-    if (!f) close(fd);
-#endif
-    if (!f) remove(path);
-    return f;
-}
-
 static char *absolute_path(const char *path)
 {
 #ifdef _WIN32
@@ -142,43 +119,14 @@ int screenshot_save(const char *dir, ScreenshotFormat fmt, time_t when,
         return -1;
     }
 
-    char stamp[32] = "";
-    struct tm *tm = localtime(&when);
-    if (!tm || !strftime(stamp, sizeof stamp, "%Y%m%d_%H%M%S", tm))
-        snprintf(stamp, sizeof stamp, "unknown");
-
-    FILE *f = NULL;
-    for (int n = 1; n <= MAX_SAME_SECOND && !f; n++) {
-        char seq[16] = "";
-        if (n > 1) snprintf(seq, sizeof seq, "_%02d", n);
-        int len = snprintf(out_path, out_path_sz, "%s/screenshot_%s%s.%s",
-                           dir, stamp, seq, screenshot_format_name(fmt));
-        if (len < 0 || (size_t)len >= out_path_sz) {
-            snprintf(err, err_sz, "screenshot path is too long");
-            goto fail;
-        }
-        errno = 0;
-        f = create_exclusive(out_path);
-        if (!f && errno != EEXIST) {
-            snprintf(err, err_sz, "cannot create %s: %s", out_path,
-                     strerror(errno));
-            goto fail;
-        }
-    }
-    if (!f) {
-        snprintf(err, err_sz, "too many screenshots named %s", out_path);
-        goto fail;
-    }
-    const uint8_t *data = png ? png : bmp;
-    size_t data_len = png ? png_len : bmp_len;
-    int ok = fwrite(data, 1, data_len, f) == data_len;
-    if (fclose(f) != 0) ok = 0;
-    if (!ok) {
-        snprintf(err, err_sz, "cannot write %s: %s", out_path, strerror(errno));
-        remove(out_path);
-        goto fail;
-    }
+    int rc = export_file_write(dir, "screenshot", screenshot_format_name(fmt),
+                               when, png ? png : bmp, png ? png_len : bmp_len,
+                               out_path, out_path_sz, err, err_sz);
     free(png);
+    if (rc != 0) {
+        free(bmp);
+        return -1;
+    }
 
     free(g_last_path);
     free(g_last_dib);
@@ -187,11 +135,6 @@ int screenshot_save(const char *dir, ScreenshotFormat fmt, time_t when,
     g_last_dib = bmp;
     g_last_dib_len = bmp_len - BMP_FILE_HEADER;
     return 0;
-
-fail:
-    free(png);
-    free(bmp);
-    return -1;
 }
 
 int screenshot_copy_last(const ScreenshotProvider *p, char *err, size_t err_sz)

@@ -487,6 +487,18 @@ def check_derived_relations(data: bytes, layout: list[dict]) -> list[dict]:
     return out
 
 
+def history_samples(data: bytes) -> dict[str, list[int]]:
+    """Recorded graph samples of a save by category, oldest first (0..239).
+
+    Follows the native graph: indexes 1..31 above the signed chunk 98 count."""
+    by_id = {c["id"]: c["file_offset"] for c in _layout(list(CHUNKS))}
+    first = max(_s16(_u16le(data, by_id[HISTORY_SAMPLE_COUNT["chunk"]])) + 1, 1)
+    base = by_id[HISTORY_SAMPLE_BUFFER["chunk"]]
+    return {name: [_u16le(data, base + 2 * (row * HISTORY_SAMPLE_WORDS + i))
+                   for i in range(first, HISTORY_SAMPLE_WORDS)]
+            for name, row in zip(HISTORY_CATEGORY_NAMES, HISTORY_CATEGORY_ROWS_VALUE)}
+
+
 def _u16le(buf: bytes | bytearray, off: int) -> int:
     return int.from_bytes(buf[off:off + 2], "little")
 
@@ -865,6 +877,19 @@ def _selftest() -> int:
     # Derived mirror relations: synthetic parameter block + derived chunks.
     rel_save = bytearray(save)
     by_id = {c["id"]: c for c in layout}
+
+    # Graph history: Population is row 9; count 29 leaves indexes 30 and 31.
+    hist = bytearray(save)
+    c98, c99 = by_id[98]["file_offset"], by_id[99]["file_offset"]
+    hist[c98:c98 + 2] = (29).to_bytes(2, "little")
+    for i in range(32):
+        hist[c99 + 2 * (9 * 32 + i)] = 100 + i
+    assert history_samples(hist)["Population"] == [130, 131]
+    assert history_samples(hist)["War"] == [0, 0]
+    hist[c98:c98 + 2] = (0xFFFE).to_bytes(2, "little")
+    assert history_samples(hist)["Population"] == list(range(101, 132))
+    hist[c98:c98 + 2] = (31).to_bytes(2, "little")
+    assert history_samples(hist)["Population"] == []
     c10 = by_id[10]["file_offset"]
     c82 = by_id[82]["file_offset"]
     c83 = by_id[83]["file_offset"]

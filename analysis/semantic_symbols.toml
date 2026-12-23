@@ -3142,7 +3142,7 @@ entry_exit = "Calls ui_text_set_line when the pane is not already there."
 hook_safety = "safe_hook"
 confidence = "high"
 evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1ED68"]
-notes = "help_scroll_call uses this for the Help mouse wheel."
+notes = "src/recomp/host/guest_wheel.c uses this for the mouse wheel."
 
 [[functions]]
 id = "kbd_key_available"
@@ -4543,6 +4543,142 @@ evidence = ["docs/SAVE_FORMAT.md DGROUP:0D16 map-layer selection", "docs/GUEST_A
 notes = "Only the toggle/mapping contract is verified; the remaining UI command switch arms in fn_063DF are not all decoded."
 
 [[functions]]
+id = "map_layer_draw"
+name = "map_layer_draw"
+module = "planet_state"
+linear = 0x09CA6
+segment = 0x0862
+offset = 0x1686
+overlay = -1
+lifted_name = "fn_09CA6"
+kind = "renderer"
+calling_convention = "Takes no arguments; far return."
+purpose = "Draws the Map window for the layer in graph_view_index_word: picks land, sea and layer color tables plus a per-cell callback, and shifts the terrain land table by age/16 (at most 8) in Geologic time."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_002.c fn_09CA6", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
+id = "map_event_icons_draw"
+name = "map_event_icons_draw"
+module = "planet_state"
+linear = 0x0928D
+segment = 0x0862
+offset = 0x0C6D
+overlay = -1
+lifted_name = "fn_0928D"
+kind = "renderer"
+calling_convention = "Far pointer to the map area rectangle on the stack; far return."
+purpose = "Draws the icons of active events (low nibble not 0) over the Events layer."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_002.c fn_0928D", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
+id = "map_tiles_draw"
+name = "map_tiles_draw"
+module = "planet_state"
+linear = 0x0F8EA
+segment = 0x0F51
+offset = 0x03DA
+overlay = -1
+lifted_name = "fn_0F8EA"
+kind = "renderer"
+calling_convention = "Map area corner and a clip rectangle on the stack; far return."
+purpose = "Copies drawn map tiles to the screen: 8 px wide from the area x rounded down to 8, map_tile_height_word high, one per coarse cell."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_004.c fn_0F8EA", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
+id = "edit_view_draw"
+name = "edit_view_draw"
+module = "planet_state"
+linear = 0x0589F
+segment = 0x054B
+offset = 0x03EF
+overlay = -1
+lifted_name = "fn_0589F"
+kind = "renderer"
+calling_convention = "Far return."
+purpose = "Draws every Edit view tile: fn_05CA7 for each when edit_compress_flag is set, fn_06022 otherwise."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_001.c fn_0589F", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
+id = "edit_view_tile_draw_compressed"
+name = "edit_view_tile_draw_compressed"
+module = "planet_state"
+linear = 0x05CA7
+segment = 0x054B
+offset = 0x07F7
+overlay = -1
+lifted_name = "fn_05CA7"
+kind = "renderer"
+calling_convention = "Far return."
+purpose = "Draws one Edit view tile while the view is compressed; the tile stands for 2x2 cells."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_001.c fn_05CA7", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
+id = "map_tables_load"
+name = "map_tables_load"
+module = "planet_state"
+linear = 0x08913
+segment = 0x0862
+offset = 0x02F3
+overlay = -1
+lifted_name = "fn_08913"
+kind = "init"
+calling_convention = "Far return."
+purpose = "Prepares the Map window for the display mode: replaces color tables in mono modes and mode 6, and loads the event icons, 6 rows high in mode E and 8 in mode V."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_002.c fn_08913", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
+id = "edit_view_tiles_update"
+name = "edit_view_tiles_update"
+module = "planet_state"
+linear = 0x06022
+segment = 0x054B
+offset = 0x0B72
+overlay = -1
+lifted_name = "fn_06022"
+kind = "renderer"
+calling_convention = "Far return."
+purpose = "Draws one Edit view tile at normal scale from the view origin and the data layer; rows wrap at 128.  fn_0589F calls it for each tile while edit_compress_flag is 0, and fn_05CA7 otherwise."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_001.c fn_06022", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
+id = "cell_readout_draw"
+name = "cell_readout_draw"
+module = "planet_state"
+linear = 0x077AE
+segment = 0x068B
+offset = 0x0EFE
+overlay = -1
+lifted_name = "fn_077AE"
+kind = "renderer"
+calling_convention = "Row and column words on the stack; far return."
+purpose = "Cell information popup of the inspect tool: prints biome or sea depth, life class, city, event, heat, wind, rain, magma and altitude of one cell with their units, and follows the pointer."
+entry_exit = "Resident far function; returns retf."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_001.c fn_077AE", "docs/MAP_INSPECTOR.md"]
+
+[[functions]]
 id = "graph_view_title_setter"
 name = "graph_view_title_setter"
 module = "planet_state"
@@ -4830,6 +4966,231 @@ purpose = "12-entry far-pointer table (offset, segment=5169) of view titles cons
 confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md graph view titles", "SIMEARTH.EXE DGROUP:19D6..1A05 far pointers + strings at DGROUP:139E..142C", "src/recomp/gen/recomp_002.c fn_08888 (bx<<2 reads 0x19D6/0x19D8)"]
 notes = "Table is static in the EXE template; index 3 title string is empty in this revision."
+
+[[data]]
+id = "map_tile_height_word"
+name = "map_tile_height_word"
+module = "planet_state"
+kind = "word"
+linear = 0x57E70
+segment = 0x5169
+offset = 0x67E0
+size = 2
+purpose = "Height in guest px of one Map window tile, set per display mode (6 in mode E).  A tile is one coarse cell, 2x2 primary cells; its width is always 8."
+confidence = "high"
+evidence = ["src/recomp/gen fn_0F8EA, fn_0F542 and fn_0AE1A", "every map pixel of a mode E frame predicted from RAM"]
+
+[[data]]
+id = "edit_view_origin_row_word"
+name = "edit_view_origin_row_word"
+module = "planet_state"
+kind = "word"
+linear = 0x523BE
+segment = 0x5169
+offset = 0x0D2E
+size = 2
+purpose = "Primary row (0..127, horizontal) at the left edge of the Edit view."
+confidence = "high"
+evidence = ["src/recomp/gen fn_06022, fn_05CA7 and fn_077AE"]
+notes = "The Map window always shows the whole planet and has no origin."
+
+[[data]]
+id = "edit_view_origin_col_word"
+name = "edit_view_origin_col_word"
+module = "planet_state"
+kind = "word"
+linear = 0x523C0
+segment = 0x5169
+offset = 0x0D30
+size = 2
+purpose = "Primary column (0..63, vertical) at the top edge of the Edit view."
+confidence = "high"
+evidence = ["src/recomp/gen fn_06022, fn_05CA7 and fn_077AE"]
+
+[[data]]
+id = "edit_compress_flag"
+name = "edit_compress_flag"
+module = "newplanet_ui"
+kind = "byte"
+linear = 0x523B1
+segment = 0x5169
+offset = 0x0D21
+size = 1
+purpose = "Edit window map scale: 0 draws one map cell per tile, 1 (Compress Edit Screen) draws two cells per tile in each direction."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_002.c fn_0BBB5 command 0x42 toggles it", "src/recomp/gen/recomp_001.c fn_0589F and fn_05AFD read it"]
+notes = "Change it only through menu command 0x42, which also realigns the view and updates the check mark."
+
+[[data]]
+id = "edit_tile_height_word"
+name = "edit_tile_height_word"
+module = "planet_state"
+kind = "word"
+linear = 0x52A18
+segment = 0x5169
+offset = 0x1388
+size = 2
+purpose = "Edit view tile height in guest px (16 in mode E)."
+confidence = "high"
+evidence = ["src/recomp/gen fn_06022 and fn_077AE"]
+
+[[data]]
+id = "edit_tile_width_word"
+name = "edit_tile_width_word"
+module = "planet_state"
+kind = "word"
+linear = 0x52A1A
+segment = 0x5169
+offset = 0x138A
+size = 2
+purpose = "Edit view tile width in guest px (16 in mode E)."
+confidence = "high"
+evidence = ["src/recomp/gen fn_06022 and fn_077AE"]
+
+[[data]]
+id = "map_color_tables"
+name = "map_color_tables"
+module = "planet_state"
+kind = "table"
+linear = 0x52C7A
+segment = 0x5169
+offset = 0x15EA
+size = 498
+purpose = "Map window fill patterns, one word per value: base land 15EA, base sea 162A, terrain land 166A, terrain sea 16BA, temperature 16FA, rainfall 173A, events 177A, civilization 179A, biomes 17AC, daisies 17BC, life 17CC."
+confidence = "high"
+evidence = ["src/recomp/gen fn_09CA6 and the callbacks fn_09542..fn_09B95", "every map pixel of a mode E frame predicted from RAM"]
+notes = "Mode E pattern: low byte on even scanlines, high byte on odd; low nibble on even x.  Mono modes and mode 6 replace the tables at run time (fn_08913)."
+
+[[data]]
+id = "biome_name_table"
+name = "biome_name_table"
+module = "planet_state"
+kind = "table"
+linear = 0x4B1D2
+segment = 0x3B2D
+offset = 0xFF02
+size = 32
+count = 8
+stride = 4
+purpose = "Far pointers to the biome names, indexed by primary cell bits 5..7."
+confidence = "high"
+evidence = ["src/recomp/gen fn_077AE"]
+
+[[data]]
+id = "life_class_name_table"
+name = "life_class_name_table"
+module = "planet_state"
+kind = "table"
+linear = 0x3B914
+segment = 0x3B2D
+offset = 0x0644
+size = 64
+count = 16
+stride = 4
+purpose = "Far pointers to the life class names, indexed by the high nibble of the per-cell byte grid; a zero byte means No Animals."
+confidence = "high"
+evidence = ["src/recomp/gen fn_077AE"]
+
+[[data]]
+id = "tech_level_name_table"
+name = "tech_level_name_table"
+module = "planet_state"
+kind = "table"
+linear = 0x4B10E
+segment = 0x3B2D
+offset = 0xFE3E
+size = 32
+count = 8
+stride = 4
+purpose = "Far pointers to the technology level names, indexed by primary cell bits 10..12."
+confidence = "high"
+evidence = ["src/recomp/gen fn_077AE"]
+
+[[data]]
+id = "map_event_name_table"
+name = "map_event_name_table"
+module = "planet_state"
+kind = "table"
+linear = 0x4B152
+segment = 0x3B2D
+offset = 0xFE82
+size = 64
+count = 16
+stride = 4
+purpose = "Far pointers to the map event names, indexed by the high nibble of the event layer (chunk 6)."
+confidence = "high"
+evidence = ["src/recomp/gen fn_077AE"]
+
+[[data]]
+id = "sapient_species_name_table"
+name = "sapient_species_name_table"
+module = "planet_state"
+kind = "table"
+linear = 0x4B192
+segment = 0x3B2D
+offset = 0xFEC2
+size = 64
+count = 16
+stride = 4
+purpose = "Far pointers to the singular life class names, indexed by sapient_species_word for city names."
+confidence = "high"
+evidence = ["src/recomp/gen fn_077AE"]
+
+[[data]]
+id = "sapient_species_word"
+name = "sapient_species_word"
+module = "planet_state"
+kind = "word"
+linear = 0x49F2F
+segment = 0x3B2D
+offset = 0xEC5F
+size = 2
+purpose = "Life class index of the sapient species, used by the cell readout to name cities."
+confidence = "high"
+evidence = ["src/recomp/gen fn_077AE"]
+
+[[data]]
+id = "terraformer_name_table"
+name = "terraformer_name_table"
+module = "planet_state"
+kind = "table"
+linear = 0x528C8
+segment = 0x5169
+offset = 0x1238
+size = 32
+count = 8
+stride = 4
+purpose = "Far pointers to the terraformer names, indexed by primary cell bits 8..10 when bit 13 is set."
+confidence = "high"
+evidence = ["src/recomp/gen fn_077AE"]
+
+[[data]]
+id = "map_event_icon_index_table"
+name = "map_event_icon_index_table"
+module = "planet_state"
+kind = "table"
+linear = 0x53098
+segment = 0x5169
+offset = 0x1A08
+size = 16
+purpose = "Signed byte per event type: which map_event_icon_table bitmap the Map window draws for it, -1 for none."
+confidence = "high"
+evidence = ["src/recomp/gen fn_0928D"]
+
+[[data]]
+id = "map_event_icon_table"
+name = "map_event_icon_table"
+module = "planet_state"
+kind = "table"
+linear = 0x4D157
+segment = 0x4B2D
+offset = 0x1E87
+size = 44
+count = 11
+stride = 4
+purpose = "Far pointers to the Events layer icons: width word, height word, then four plane bytes per 8 px row, plane 3 first."
+confidence = "high"
+evidence = ["src/recomp/gen fn_0928D", "icon pixels compared with a mode E frame"]
 
 [[data]]
 id = "prng_state"
@@ -5417,6 +5778,48 @@ purpose = "Number of queued UI events."
 confidence = "high"
 evidence = ["docs/GUEST_UI.md"]
 notes = "Capacity at A31E, write index at A322, read index at A324, buffer pointer at A32C."
+
+[[data]]
+id = "ui_event_waiting_flag"
+name = "ui_event_waiting_flag"
+module = "newplanet_ui"
+kind = "byte"
+linear = 0x5BAB4
+segment = 0x5169
+offset = 0xA424
+size = 1
+purpose = "Nonzero while ui_current_event holds an event that has not been taken."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_008.c fn_1E2E9 increments it, fn_1E40D decrements it"]
+notes = "guest_wheel.c posts a command only while this and ui_event_queue_count are 0."
+
+[[data]]
+id = "mouse_buttons_held"
+name = "mouse_buttons_held"
+module = "newplanet_ui"
+kind = "byte"
+linear = 0x5E5F0
+segment = 0x5169
+offset = 0xCF60
+size = 1
+purpose = "Mouse buttons held: bit 0 left, bit 1 right."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/runtime16.c menu_click_sticky_begin"]
+notes = "Written by mouse_event_callback."
+
+[[data]]
+id = "update_background_flag"
+name = "update_background_flag"
+module = "newplanet_ui"
+kind = "byte"
+linear = 0x523AE
+segment = 0x5169
+offset = 0x0D1E
+size = 1
+purpose = "Options -> Update Background: windows that are not in front keep redrawing."
+confidence = "high"
+evidence = ["docs/GUEST_UI.md", "src/recomp/gen/recomp_002.c fn_0BBB5 command 0x41 toggles it", "src/recomp/gen/recomp_001.c fn_04CA4 redraw conditions"]
+notes = "1 in a dump of a new planet."
 
 [[data]]
 id = "ui_line_height"

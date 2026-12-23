@@ -306,10 +306,15 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
+| `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
+| `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
+| `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |
+| `SIMEARTH_SPEAKER_TONE`, `SIMEARTH_SPEAKER_CUTOFF` | `authentic` (default), `softened` or `low-pass`, and its cutoff in Hz, 500..8000 (default 2000); PC speaker mode only, see [docs/AUDIO.md](docs/AUDIO.md#8-pc-speaker-tone) |
 | `SIMEARTH_SOUND` | guest sound system (`auto` default, `config`, `adlib`, `sb`, `pc`, `covox`, `tandy`, `none`; CLI `--sound` overrides) |
 | `SIMEARTH_MOUSE_QUEUE` | optional `1` to queue scripted `SIMEARTH_MOUSE_SCRIPT` state edges like real input (rapid-click tests) |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
 | `SIMEARTH_KEYMAP` | optional host real-key remap file `host = guest_AX` (overridden by `--keymap`; prefs `keymap` fallback; not applied to scripted keys) |
+| `SIMEARTH_MOUSE_WHEEL` | mouse wheel in game windows, on by default (`0` turns it off; CLI `--mouse-wheel`/`--no-mouse-wheel` overrides it, prefs `mouse_wheel` is the fallback) |
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
@@ -320,6 +325,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `Lovelock/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`, or `none`); CLI `--enhance` overrides it |
+| `SIMEARTH_MAP_INSPECTOR` | `pointer` or `pinned` shows the map cell under the pointer (default `off`; [docs/MAP_INSPECTOR.md](docs/MAP_INSPECTOR.md)); CLI `--map-inspector` overrides it |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
@@ -329,7 +335,9 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand) |
 
 Host prefs format, precedence, window scaling/fullscreen and focus-loss details
-are in [docs/QOL.md](docs/QOL.md).  The CLI/prefs layer only parses, validates
+are in [docs/QOL.md](docs/QOL.md).  If a setting keeps the game from starting,
+run it with `--safe-mode`
+([recovery steps](docs/QOL.md#safe-mode-and-recovery)).  The CLI/prefs layer only parses, validates
 and forwards the SIMEARTH_* preferences before guest/audio/runtime init;
 audio volume/mute/sound selection and save-backup behavior live in the
 audio/file layers.
@@ -344,6 +352,7 @@ py -3.14 tools\smoke_test.py
 py -3.14 tools\host_options_test.py                 # CLI/prefs/env/keymap forwarding (headless)
 py -3.14 tools\host_options_test.py --window        # + real Win32/SDL2 scale/fullscreen/F12/focus/keymap/mute-focus/guest-trace
 py -3.14 tools\settings_golden_test.py              # option help/messages/precedence vs recorded baseline (headless)
+py -3.14 tools\safe_mode_test.py                    # --safe-mode with broken prefs, saved and unsaved resets (headless)
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe # F9 settings overlay + restart (headless)
 py -3.14 tools\screenshot_test.py                   # F12 PNG/BMP files, names, clipboard fallback (headless)
 py -3.14 tools\host_title_test.py --exe build\Lovelock.exe # window title + icon (headless)
@@ -363,6 +372,7 @@ py -3.14 tools\save_backup_test.py   # automatic cwd .pla backup before overwrit
 py -3.14 tools\save_atomic_test.py   # failed or interrupted saves keep the old file
 py -3.14 tools\audio_test.py
 py -3.14 tools\audio_fidelity.py     # synth accuracy vs DOSBox measurements
+py -3.14 tools\audio_mixer_test.py   # mixer and output backends, silent
 py -3.14 tools\save_format.py --selftest
 py -3.14 tools\conformance.py run --scenario all --check  # headless dosbox-automation, 98% scanline-aligned static-chrome gate
 ```
@@ -550,6 +560,7 @@ Lovelock/
     audio_test.py          sound-mode config/port/ISR + offline synth test suite
     audio_unit.c           deterministic offline synth buffer/WAV harness
     audio_fidelity.py      synthetic register traces measured against DOSBox (+ audio_render.c, audio_fidelity_ref.json)
+    audio_mixer_test.py    mixer checks offline and on silent winmm/SDL2 devices (+ audio_mixer_test.c)
     mode_test.py, run_video_selftest.py, video_selftest.c, recon.py
     run_runtime_selftest.py, runtime_selftest.c  DOS/BIOS/mouse/video/timer
                            runtime unit selftests (game-free, MSVC + gcc)

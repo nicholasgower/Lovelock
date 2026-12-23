@@ -141,6 +141,15 @@ typedef enum HwColor {
     HW_COL_SCROLL_THUMB,
     HW_COL_TOOLTIP,
     HW_COL_TOOLTIP_BORDER,
+    HW_COL_CHART_GRID,
+    HW_COL_SERIES_1,            /* chart lines (host_chart.h) */
+    HW_COL_SERIES_2,
+    HW_COL_SERIES_3,
+    HW_COL_SERIES_4,
+    HW_COL_SERIES_5,
+    HW_COL_SERIES_6,
+    HW_COL_SERIES_7,
+    HW_COL_SERIES_8,
     HW_COL_COUNT
 } HwColor;
 

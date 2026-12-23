@@ -118,9 +118,11 @@ No feature edits generated C.
 
 External hooks registered for `ENH_EVENT_AUDIO_PCM` are wired into the live
 mixed output path: `audio.c` exposes `audio_set_pcm_hook(fn, user)` and calls
-the installed hook once per rendered block after speaker/OPL2/AY/Tandy mixing,
-host master gain/mute and int16 conversion, before the backend consumes the
-buffer.  `EnhAudioEvent.pcm` points to the writable `int16_t` block (valid only
+the installed hook once per rendered block after the source gains,
+speaker/OPL2/AY/Tandy mixing, host master gain/mute, the limiter and int16
+conversion, in that order.
+The block is always mono: the host makes stereo from it afterwards, by applying
+balance ([AUDIO.md](AUDIO.md#7-mixer)).  `EnhAudioEvent.pcm` points to the writable `int16_t` block (valid only
 during the callback); the callback may observe or process it in place.  The
 enhancement layer installs its bridge only while at least one
 `ENH_EVENT_AUDIO_PCM` hook is registered and clears it otherwise, so

@@ -10,7 +10,8 @@ audio, music data or captured game traffic is used.
   --selftest   check the metrics themselves on generated signals (no compiler)
   --capture    replay the OPL2/SN76489 fixtures in headless dosbox-automation,
                record its mixer and rewrite tools/audio_fidelity_ref.json
-  --baseline REF   prove the default synth is byte-identical to audio.c at REF
+  --baseline REF   prove both synths are byte-identical to audio.c at REF, in
+                   mono and on both stereo channels
 
 References: OPL2 and SN76489 features come from dosbox-automation recordings.
 DOSBox has no AY8930, so that chip uses `ay_model`, a direct implementation of
@@ -384,13 +385,29 @@ def ay_model(events, sr=48000):
     return out, sr
 
 
+# The PC speaker has no DOSBox reference; --baseline compares these too.
+SPEAKER = [("speaker", 440), *wait(200), ("speaker", 298295), *wait(30),
+           ("speaker", 1234), *wait(30), ("speaker", 5000), *wait(50),
+           ("speaker", 0), *wait(40), ("speaker", 20), *wait(120)]
+BASELINE_ONLY = {
+    "speaker": ("speaker", "tone", 0, SPEAKER),
+    "speaker_mixed": ("speaker", "tone", 0,
+                      opl_voice() + opl_key(1) + psg_tone(0, 254, 3) + SPEAKER),
+}
+
+
 # ---- host renderer -----------------------------------------------------------
 
 
-def build(exe, audio_c, baseline=False):
+def build(exe, audio_c):
     exe.parent.mkdir(parents=True, exist_ok=True)
     inc = ["src", "src/recomp"]
-    defs = ["AUDIO_OFFLINE_TEST"] + (["AUDIO_RENDER_BASELINE"] if baseline else [])
+    text = Path(audio_c).read_text(encoding="utf-8")
+    defs = ["AUDIO_OFFLINE_TEST"]
+    if "audio_set_reference_synth" not in text:     # older baselines
+        defs.append("AUDIO_RENDER_NO_REFERENCE")
+    if "audio_offline_render_stereo" not in text:
+        defs.append("AUDIO_RENDER_NO_STEREO")
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from audio_test import find_vcvars
     vc = find_vcvars() if os.name == "nt" else None
@@ -419,13 +436,15 @@ def build(exe, audio_c, baseline=False):
                          + cp.stdout.decode("latin-1", "replace"))
 
 
-def render(exe, name, preset):
+def render(exe, name, preset, *extra):
     trace = WORK / f"{name}.txt"
     trace.write_text("".join(
-        f"W {v}\n" if p == "wait" else f"P {p:X} {v:02X}\n"
-        for p, v in FIXTURES[name][3]), encoding="ascii")
+        f"W {v}\n" if p == "wait" else f"S {v}\n" if p == "speaker"
+        else f"P {p:X} {v:02X}\n"
+        for p, v in {**FIXTURES, **BASELINE_ONLY}[name][3]), encoding="ascii")
     raw = WORK / f"{name}_{exe.stem}_{preset}.raw"
-    subprocess.run([str(exe), str(trace), str(raw), preset], check=True)
+    subprocess.run([str(exe), str(trace), str(raw), preset, *extra],
+                   check=True)
     data = raw.read_bytes()
     pcm = array.array("h", data)
     with wave.open(str(raw.with_suffix(".wav")), "wb") as w:
@@ -710,14 +729,23 @@ def do_baseline(ref):
         ["git", "show", f"{ref}:src/recomp/audio.c"], cwd=ROOT, check=True,
         stdout=subprocess.PIPE).stdout)
     a, b = WORK / "render_old.exe", WORK / "render_new.exe"
-    build(a, old, baseline=True)
+    build(a, old)
     build(b, ROOT / "src/recomp/audio.c")
-    bad = [n for n in FIXTURES
-           if render(a, n, "default")[1] != render(b, n, "default")[1]]
-    for n in bad:
-        print(f"FAIL {n}: default output differs from {ref}")
-    print(f"audio_fidelity baseline {ref}: {len(FIXTURES)} fixtures, "
-          f"{len(bad)} differ")
+    presets = ["default"]
+    if b"audio_set_reference_synth" in old.read_bytes():
+        presets.append("reference")
+    bad = 0
+    names = [*FIXTURES, *BASELINE_ONLY]
+    for preset in presets:
+        for n in names:
+            want = render(a, n, preset)[1]
+            for extra in ((), ("stereo",)):
+                if render(b, n, preset, *extra)[1] != want:
+                    bad += 1
+                    print(f"FAIL {n}: {preset} {'stereo' if extra else 'mono'} "
+                          f"output differs from {ref}")
+    print(f"audio_fidelity baseline {ref}: {len(names)} fixtures, "
+          f"{'/'.join(presets)}, mono and both stereo channels, {bad} differ")
     return 1 if bad else 0
 
 
