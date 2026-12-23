@@ -109,7 +109,7 @@ overlay use (default) nothing is drawn or logged.
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
---data-dir DIR          folder for saves, screenshots and logs (overrides
+--data-dir DIR          folder for everything Lovelock writes (overrides
                         RECOMPLAUNCHER_DATA, LOVELOCK_DATA and prefs save_dir)
 --safe-mode             start with neutral settings (see "Safe mode and recovery")
 --help, -h              print usage and exit 0 (no game files needed)
@@ -215,7 +215,7 @@ event_toast = off      # show new events for a moment
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
-save_dir = C:\path\to\saves       # folder for saves, screenshots and logs
+save_dir = C:\path\to\saves       # folder for planets only; may be synced
 mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
@@ -233,12 +233,14 @@ that, only the `window_state` line is written automatically (see
 volume of a chosen output device writes `device_volumes` instead of `volume`
 ([AUDIO.md](AUDIO.md#10-volume-of-each-output-device)).
 
-`save_dir` moves saves, screenshots, logs and `work/`.  Unlike `--data-dir` it
-never changes which prefs file is used, because it is read from that file.  It
+`save_dir` moves your planets only, so it can be a
+[synced folder](CLOUD_SAVES.md).  Quick-saves, backups, screenshots, logs and the rest
+of `work/` go to `data` beside the prefs file.  `--data-dir` moves everything and
+turns `save_dir` off.  The folder
 must exist, be writable and be outside the game folder.  Otherwise Lovelock stops
 with exit code 2 and an [error page](CRASH.md#error-page-issue-27), where you can
 choose another folder or try again.  It never saves somewhere else by itself.
-Without `save_dir`, all of this goes to the current folder, unless that is the
+Without `save_dir`, everything goes to the current folder, unless that is the
 [game folder](#started-in-the-game-folder).
 
 ## First-run setup
@@ -285,7 +287,7 @@ choice as `save_dir`, so it asks once; Quit ends Lovelock with exit code 0.
 
 - Planets and quick-saves that are already in the game folder stay there.  The page
   says where they are, and **Copy old saves** can copy them.  Quick-saves in
-  `work/quick` are copied to the same slots of the new folder.
+  `work/quick` are copied to the same slots in the data folder.
 - If the prefs file is in the game folder too, it is not written, and the page
   comes up at every start.
 - With `--data-dir`, `RECOMPLAUNCHER_DATA` or `LOVELOCK_DATA` it never opens.
@@ -328,9 +330,9 @@ What safe mode does:
   without its files.  If one of them is wrong, pass `--game-dir` or `--exe`.
 - `save_dir` counts too, so your planets are where you expect them.  If that folder
   cannot be used, safe mode starts anyway.  A page over the game and the console
-  name the folder it uses until you close the game: the one Lovelock was started
-  in, or `data` beside the prefs file if that one is the game folder or cannot be
-  written.  The setting stays as it is.
+  name the folder it uses until you close the game: `data` beside the prefs file, or
+  the one Lovelock was started in if that cannot be written.  The setting stays as it
+  is.
 - Other command line options still apply, so you can try one setting at a time:
   `--safe-mode --scale 2`.  A wrong option still exits with code 2.
 - It never changes or creates the prefs file unless you choose **Save reset**.

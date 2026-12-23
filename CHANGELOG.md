@@ -12,6 +12,15 @@
   `SIMEARTH_PAUSE_UNFOCUSED` and `SIMEARTH_PAUSE_MINIMIZED`, or prefs
   `pause_unfocused` and `pause_minimized`.
 
+### Changed
+
+- **Save folder holds only planets (`docs/CLOUD_SAVES.md`, #74):** the setting can now
+  be a synced folder.  Backups, quick saves, screenshots and logs stay on this computer,
+  in `data` beside the settings file.  Your quick saves are copied there at the next
+  start; older backups and screenshots stay where they are.  If the folder disappears
+  while you play, the save fails with a message and your planet goes on.  `--data-dir`
+  and launchers still move everything.
+
 ### Fixed
 
 - **Loading saves on Linux:** the game's own Load Planet list could not open a save
