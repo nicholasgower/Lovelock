@@ -139,7 +139,7 @@ int g_recomp_tick_budget = RECOMP_TICK_BUDGET;
 static unsigned long g_tick_polls;
 static int g_poll_in_progress;
 static unsigned long long g_vclock_ns;
-static unsigned g_vclock_step;
+static unsigned g_vclock_step, g_vclock_loop_step;
 static int g_in_irq_dispatch;
 static uint16_t g_guest_sp_min = 0xFFFFu;
 #define GUEST_MAIN_STACK_SEG 0x5169u
@@ -243,7 +243,7 @@ static void idle_rate_sleep(CPU *cpu)
 void recomp_tick(CPU *cpu)
 {
     g_recomp_tick_budget = tick_budget();
-    g_vclock_ns += g_vclock_step;
+    g_vclock_ns += g_vclock_loop_step;
     if (!cpu) cpu = g_cpu;
     if (!cpu || cpu->halted) return;
     note_guest_sp(cpu);
@@ -1305,10 +1305,12 @@ static int g_selftest_clock;
 /* Virtual clock for tools/perf_bench.py.  SIMEARTH_VCLOCK_NS=<n> replaces wall
  * time with n nanoseconds per lifted function call or loop poll (plus every
  * host sleep), so two builds given the same script do exactly the same guest
- * work and can be compared byte for byte.  SIMEARTH_VCLOCK_END_MS stops the run
- * at that virtual time.  Off (one predictable branch) unless requested. */
+ * work and can be compared byte for byte.  A loop poll stands for thousands of
+ * iterations; SIMEARTH_VCLOCK_LOOP_NS gives it its own cost, or a guest that
+ * waits in a loop without calls hardly moves time.  SIMEARTH_VCLOCK_END_MS
+ * stops the run at that virtual time.  Off (one predictable branch) unless requested. */
 static unsigned long long g_vclock_ns, g_vclock_end_ns;
-static unsigned g_vclock_step;
+static unsigned g_vclock_step, g_vclock_loop_step;
 
 void runtime_vclock_init(void)
 {
@@ -1316,7 +1318,10 @@ void runtime_vclock_init(void)
     const char *e = getenv("SIMEARTH_VCLOCK_END_MS");
     int v = s ? atoi(s) : 0;
     if (v <= 0 || v > 1000000) return;
-    g_vclock_step = (unsigned)v;
+    g_vclock_step = g_vclock_loop_step = (unsigned)v;
+    s = getenv("SIMEARTH_VCLOCK_LOOP_NS");
+    v = s ? atoi(s) : 0;
+    if (v > 0 && v <= 1000000) g_vclock_loop_step = (unsigned)v;
     g_vclock_ns = 1000000000ULL;
     if (e && atoi(e) > 0)
         g_vclock_end_ns = g_vclock_ns + (unsigned long long)atoi(e) * 1000000ULL;

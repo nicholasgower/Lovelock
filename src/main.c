@@ -77,9 +77,8 @@
 #include <whb/sdcard.h>
 #endif
 
-void platform_sleep_ms(unsigned ms)
+static void wall_sleep_ms(unsigned ms)
 {
-    if (runtime_vclock_active()) { runtime_vclock_sleep(ms); return; }
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #elif defined(__WIIU__)
@@ -87,6 +86,12 @@ void platform_sleep_ms(unsigned ms)
 #else
     usleep(ms * 1000u);
 #endif
+}
+
+void platform_sleep_ms(unsigned ms)
+{
+    if (runtime_vclock_active()) runtime_vclock_sleep(ms);
+    else wall_sleep_ms(ms);
 }
 
 static void platform_exit_process(int code)
@@ -588,7 +593,7 @@ static int g_snap_ms;
 static int g_snap_no;
 static int g_ui_w = 640, g_ui_h = 350;
 static void tick_pump_once(void);
-static void wiiu_watchdog_poll(void);
+static void watchdog_poll(void);
 
 #if defined(_WIN32) || defined(SIMEARTH_USE_SDL2)
 #define SIMEARTH_HAS_REAL_INPUT 1
@@ -2538,6 +2543,7 @@ static int host_ui_script_poll(void)
     if (runtime_vclock_active()) {
         tick_pump_once();       /* no tick thread: its timing would vary */
         if (runtime_vclock_expired()) return 1;
+        watchdog_poll();
     }
     if (g_script.count) script_clock_poll();
     ui_script_parse();
@@ -3844,7 +3850,7 @@ void platform_ui_poll(CPU *cpu)
     /* Wii U builds have no pthreads: the timer tick refresh and watchdog are
      * pumped cooperatively from the runtime's regular UI poll points. */
     tick_pump_once();
-    wiiu_watchdog_poll();
+    watchdog_poll();
 #endif
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
@@ -5405,15 +5411,18 @@ static void watchdog_fire(void)
     evidence_exit(3);
 }
 
-#ifdef __WIIU__
-static void wiiu_watchdog_poll(void)
+/* Watchdog without a thread: Wii U has none, and under the virtual clock time
+ * only moves on the main thread. */
+static volatile unsigned g_watchdog_polls;
+
+static void watchdog_poll(void)
 {
+    g_watchdog_polls++;
     if (g_done || g_watchdog_secs <= 0 || !g_cpu || g_cpu->halted) return;
     if (host_ms() - g_wall_start >=
         (unsigned long)g_watchdog_secs * 1000ul + g_script.lag)
         watchdog_fire();
 }
-#endif
 
 #ifdef _WIN32
 static DWORD WINAPI tick_thread(LPVOID unused)
@@ -5433,6 +5442,8 @@ static void *tick_thread(void *unused)
     }
 }
 
+#define VCLOCK_STUCK_MS 5000    /* wall time */
+
 #ifdef _WIN32
 static DWORD WINAPI watchdog_thread(LPVOID arg)
 #else
@@ -5441,7 +5452,21 @@ static void *watchdog_thread(void *arg)
 {
     (void)arg;
     int secs = g_watchdog_secs;
-    if (secs <= 0) {
+    if (runtime_vclock_active()) {
+        /* watchdog_poll() ends the run.  This only catches guest code that is
+         * stuck where nothing polls, so no virtual time limit is seen. */
+        unsigned seen = g_watchdog_polls, idle = 0;
+        while (secs > 0 && !g_done && idle < VCLOCK_STUCK_MS) {
+            wall_sleep_ms(50);
+            idle = seen == g_watchdog_polls ? idle + 50 : 0;
+            seen = g_watchdog_polls;
+        }
+        if (secs > 0 && !g_done) {
+            fprintf(stderr, "[watchdog] stuck: no poll for %d ms\n",
+                    VCLOCK_STUCK_MS);
+            watchdog_fire();
+        }
+    } else if (secs <= 0) {
         while (!g_done) platform_sleep_ms(50);
     } else {
         unsigned long start = host_ms();
@@ -6256,17 +6281,15 @@ int main(int argc, char **argv)
 #ifdef _WIN32
     if (!runtime_vclock_active())
         CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
-    if (!runtime_vclock_active())
-        CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
+    CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
 #elif defined(__WIIU__)
-    /* No pthreads on Wii U: tick_pump_once() and wiiu_watchdog_poll() run
+    /* No pthreads on Wii U: tick_pump_once() and watchdog_poll() run
      * cooperatively from platform_ui_poll() on the main thread. */
 #else
     pthread_t th_tick, th_watch;
     if (!runtime_vclock_active())
         pthread_create(&th_tick, NULL, tick_thread, NULL);
-    if (!runtime_vclock_active())
-        pthread_create(&th_watch, NULL, watchdog_thread, NULL);
+    pthread_create(&th_watch, NULL, watchdog_thread, NULL);
 #endif
     g_wall_start = host_ms();
     enhancements_checkpoint(&cpu, "boot");
