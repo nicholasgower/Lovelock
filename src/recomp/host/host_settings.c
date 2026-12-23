@@ -85,6 +85,20 @@ static const HostChoice g_inspector_choices[] = {
     { "off", NULL }, { "pointer", NULL }, { "pinned", NULL }, { NULL, NULL }
 };
 
+/* In the order of g_years in autosave.c. */
+static const HostChoice g_autosave_years_choices[] = {
+    { "off", "0 none" }, { "10", NULL }, { "100", NULL }, { "1000", "1k" },
+    { "10k", "10000" }, { "100k", "100000" }, { "1m", "1000000" },
+    { "10m", "10000000" }, { "100m", "100000000" }, { "1b", "1000000000" },
+    { NULL, NULL }
+};
+/* Saves are not written atomically there (save_txn.h). */
+#ifdef __WIIU__
+#define AUTOSAVE_HELP(text) "Has no effect on Wii U."
+#else
+#define AUTOSAVE_HELP(text) text
+#endif
+
 static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     [HOST_UI_SET_SCALE] = {
         .key = "scale", .label = "Scale",
@@ -281,12 +295,97 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "                          SIMEARTH_SAVE_BACKUPS=1 / 0\n",
         .prefs_line = "# save_backups = on      # -> SIMEARTH_SAVE_BACKUPS\n",
     },
+    [HOST_UI_SET_AUTOSAVE] = {
+        .key = "autosave", .label = "Autosave",
+        .help = AUTOSAVE_HELP(
+                "Save the planet by itself to work/autosaves.  Your own saves "
+                "are never touched.  The rows below say when."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_AUTOSAVE",
+        .cli_on = "--autosave", .cli_off = "--no-autosave",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave / --no-autosave\n"
+        "                          save the planet by itself to work/autosaves\n"
+        "                          (default off; env SIMEARTH_AUTOSAVE)\n",
+        .prefs_line =
+        "# autosave = off         # save by itself to work/autosaves (docs/AUTOSAVE.md)\n",
+        .apply = host_apply_autosave,
+    },
+    [HOST_UI_SET_AUTOSAVE_MINUTES] = {
+        .key = "autosave_minutes", .label = "  every minutes",
+        .help = AUTOSAVE_HELP(
+                "Autosave after this many minutes of play, if the planet has "
+                "changed.  0 turns this off.  Needs Autosave."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
+        .def = "10", .min = 0, .max = 120, .step = 5,
+        .env = "SIMEARTH_AUTOSAVE_MINUTES",
+        .cli_value = "--autosave-minutes", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave-minutes 0..120\n"
+        "                          minutes between autosaves; 0 = not by time\n"
+        "                          (default 10; env SIMEARTH_AUTOSAVE_MINUTES)\n",
+        .prefs_line = "# autosave_minutes = 10  # 0..120, 0 = not by time\n",
+        .apply = host_apply_autosave_minutes,
+    },
+    [HOST_UI_SET_AUTOSAVE_YEARS] = {
+        .key = "autosave_years", .label = "  every years",
+        .help = AUTOSAVE_HELP(
+                "Autosave after this many years on the planet, but at most once "
+                "a minute.  k, m and b are thousand, million and billion."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_ENUM,
+        .def = "off", .choices = g_autosave_years_choices,
+        .env = "SIMEARTH_AUTOSAVE_YEARS",
+        .cli_value = "--autosave-years", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave-years off|10|100|1000|10k|100k|1m|10m|100m|1b\n"
+        "                          years on the planet between autosaves, at most\n"
+        "                          one a minute (default off; env\n"
+        "                          SIMEARTH_AUTOSAVE_YEARS)\n",
+        .prefs_line =
+        "# autosave_years = off   # off | 10 | 100 | 1000 | 10k | 100k | 1m | 10m | 100m | 1b\n",
+        .apply = host_apply_autosave_years,
+    },
+    [HOST_UI_SET_AUTOSAVE_QUIT] = {
+        .key = "autosave_quit", .label = "  when quitting",
+        .help = AUTOSAVE_HELP(
+                "Autosave when you quit, close or restart, also if you choose "
+                "not to save.  Needs Autosave."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_AUTOSAVE_QUIT",
+        .cli_on = "--autosave-quit", .cli_off = "--no-autosave-quit",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave-quit / --no-autosave-quit\n"
+        "                          autosave when the game ends (default on, but\n"
+        "                          needs --autosave; env SIMEARTH_AUTOSAVE_QUIT)\n",
+        .prefs_line = "# autosave_quit = on     # also when the game ends\n",
+        .apply = host_apply_autosave_quit,
+    },
+    [HOST_UI_SET_AUTOSAVE_SLOTS] = {
+        .key = "autosave_slots", .label = "  keep",
+        .help = AUTOSAVE_HELP(
+                "How many autosaves to keep for each planet name.  A new one "
+                "removes the oldest."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
+        .def = "5", .min = 1, .max = 50, .step = 1,
+        .env = "SIMEARTH_AUTOSAVE_SLOTS",
+        .cli_value = "--autosave-slots", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave-slots 1..50  autosaves kept for each planet name (default 5;\n"
+        "                          env SIMEARTH_AUTOSAVE_SLOTS)\n",
+        .prefs_line = "# autosave_slots = 5     # 1..50 kept for each planet name\n",
+        .apply = host_apply_autosave_slots,
+    },
     /* main() reads this one early, because --data-dir and the variable also
      * decide where host.ini is; a folder named in that file cannot. */
     [HOST_UI_SET_SAVE_DIR] = {
         .key = "save_dir", .label = "Save folder",
-        .help = "For new saves, backups, screenshots and logs, all synced if the "
-                "folder is.  Existing files are not moved.",
+        .help = "For your planets only; can be a synced folder.  Backups, quick "
+                "saves and logs stay here.  Existing files are not moved.",
         .tab = HOST_TAB_SAVES, .type = HOST_TYPE_PATH, .restart_required = 1,
         .def = "", .empty_text = "(current folder)",
         .flags = HOST_SET_SAFE_KEEP,
@@ -297,11 +396,42 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
         "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
         "                          process cwd is switched there before boot.\n"
-        "                          Prefs save_dir does the same, except that it\n"
-        "                          never changes which prefs file is used\n",
+        "                          Prefs save_dir moves only the planets and is\n"
+        "                          ignored when this is given\n",
         .prefs_line =
-        "# save_dir = C:\\path\\to\\saves  # folder for saves, backups, screenshots and logs\n",
+        "# save_dir = C:\\path\\to\\saves  # folder for planets only; may be synced\n",
         .validate = host_validate_save_dir,
+    },
+    [HOST_UI_SET_OPEN_FILES] = {
+        .key = "open_files", .label = "Open planet files",
+        .help = "Load a .pla file that you drop on the window, open from your "
+                "desktop or name with --open.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_OPEN_FILES",
+        .cli_on = "--open-files", .cli_off = "--no-open-files",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --open-files / --no-open-files\n"
+        "                          load planets dropped on the window, opened\n"
+        "                          from the desktop or named with --open\n"
+        "                          (default on; env SIMEARTH_OPEN_FILES)\n",
+        .prefs_line = "# open_files = on        # load dropped files and --open FILE\n",
+        .apply = host_apply_open_files,
+    },
+    [HOST_UI_SET_RECENT_FILES] = {
+        .key = "recent_files", .label = "Recent planets",
+        .help = "Keep a list of the planets you saved or loaded last.  See Recent "
+                "planets in the Lovelock menu.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_RECENT_FILES",
+        .cli_on = "--recent-files", .cli_off = "--no-recent-files",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --recent-files / --no-recent-files\n"
+        "                          list the planets saved or loaded last\n"
+        "                          (default on; env SIMEARTH_RECENT_FILES)\n",
+        .prefs_line = "# recent_files = on      # list planets saved or loaded last\n",
+        .apply = host_apply_recent_files,
     },
     [HOST_UI_SET_SOUND] = {
         .key = "sound", .key_alias = "sound_mode", .label = "Sound",
@@ -516,6 +646,39 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# pause_while_open = off # stop time while a Lovelock page is open\n",
         .apply = host_apply_pause_while_open,
     },
+    [HOST_UI_SET_PAUSE_UNFOCUSED] = {
+        .key = "pause_unfocused", .label = "Pause unfocused",
+        .help = "Stop the planet's time while another window is active.  Coming "
+                "back brings back the speed you had.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_PAUSE_UNFOCUSED",
+        .cli_on = "--pause-unfocused", .cli_off = "--no-pause-unfocused",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --pause-unfocused / --no-pause-unfocused\n"
+        "                          stop the planet's time while another window is\n"
+        "                          active (default off; env SIMEARTH_PAUSE_UNFOCUSED)\n",
+        .prefs_line =
+        "# pause_unfocused = off  # stop time while another window is active\n",
+        .apply = host_apply_pause_unfocused,
+    },
+    [HOST_UI_SET_PAUSE_MINIMIZED] = {
+        .key = "pause_minimized", .label = "Pause minimized",
+        .help = "Stop the planet's time while the window is minimized.  Restoring "
+                "it brings back the speed you had.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_PAUSE_MINIMIZED",
+        .cli_on = "--pause-minimized", .cli_off = "--no-pause-minimized",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --pause-minimized / --no-pause-minimized\n"
+        "                          stop the planet's time while the window is\n"
+        "                          minimized (default off; env\n"
+        "                          SIMEARTH_PAUSE_MINIMIZED)\n",
+        .prefs_line =
+        "# pause_minimized = off  # stop time while the window is minimized\n",
+        .apply = host_apply_pause_minimized,
+    },
     [HOST_UI_SET_EVENT_LOG] = {
         .key = "event_log", .label = "Event log",
         .help = "Keep a list of what happens on the planet, with dates.  Read it "
@@ -547,6 +710,32 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line =
         "# event_toast = off      # show new events for a moment\n",
         .apply = host_apply_event_toast,
+    },
+    [HOST_UI_SET_CHECKLIST] = {
+        .key = "checklist", .label = "First planet checklist",
+        .help = "Show a small list of things to try on your first planet.  It "
+                "ticks them off as you play.  Also under Guide in the Lovelock "
+                "menu.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_CHECKLIST",
+        .cli_on = "--checklist", .cli_off = "--no-checklist",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --checklist / --no-checklist\n"
+        "                          show a checklist for a first planet (default\n"
+        "                          off; env SIMEARTH_CHECKLIST)\n",
+        .prefs_line =
+        "# checklist = off        # list of first things to try (docs/GUIDE.md)\n",
+        .apply = host_apply_checklist,
+    },
+    /* Written as the player gets on with the guide (guide_seen.h). */
+    [HOST_UI_SET_GUIDE_SEEN] = {
+        .key = "guide_seen", .label = "Guide progress",
+        .help = "What you have done in the guide.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_LIST, .def = "",
+        .empty_text = "none", .flags = HOST_SET_HIDDEN,
+        .section = HOST_HELP_ENHANCE, .usage = "", .prefs_line = "",
+        .apply = host_apply_guide_seen,
     },
     [HOST_UI_SET_SCREENSHOT_FORMAT] = {
         .key = "screenshot_format", .label = "Screenshots",
@@ -784,6 +973,8 @@ void host_settings_print_help(FILE *out, const char *version)
         fputs("\n", out);
     }
     fputs("Other:\n"
+          "  --open FILE             load this .pla file; if Lovelock is already\n"
+          "                          running, it does.  Just FILE works too\n"
           "  --safe-mode             start in a 1x window with default settings.\n"
           "                          Ignores the host prefs file and setting\n"
           "                          variables except for the game files; other\n"

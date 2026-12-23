@@ -1,7 +1,7 @@
 # Saving and loading without dialogs
 
 How `src/recomp/host/save_service.c` and `save_ui.c` work (issue #31).  They
-carry the quick slots, and are meant for autosaves (#30), resume (#32), the save
+carry the quick slots and autosaves, and are meant for resume (#32), the save
 manager (#34) and opening files (#37).  The interfaces are described in the two
 headers.
 
@@ -186,9 +186,16 @@ asking.  Quit always asks while a planet is running.
 at the first New Planet.  A load straight from the title screen meets it at 0.
 Seen: returning AX=1 from `fn_1676C` for a host load works.  The title screen
 closed and the planet ran.  `7C0C` stayed 0, so the player's first own New Planet
-or Load still asks.
+or Load still asks.  Files opened from outside ([OPEN_FILES.md](OPEN_FILES.md)) set
+`SAVE_ASK_PROTECTION`, which leaves the question to the player.
 
-## 7. Timing
+## 7. Timing and autosaves
+
+[Autosaves](AUTOSAVE.md) pass `SAVE_KEEP_UNSAVED | SAVE_NO_BACKUP`.  The game's own Quit
+is itself a File command, so no queued request could run before the game ends.
+`save_service_on_quit()` therefore reports the entry of `fn_0C629` from `048D`, and
+`save_service_save_now()` saves right there.  `fn_0C629` calls `fn_2ABC2` itself when the
+player chooses Yes, so the writer may run at this point.
 
 Measured with the prototype, which let the game write the file itself, on one
 Windows machine with an SSD.
@@ -206,9 +213,6 @@ move to a thread without changing the interface.
 
 ## 8. Not covered
 
-- **Autosave (#30)** should pass `SAVE_KEEP_UNSAVED | SAVE_NO_BACKUP`.  Saving on
-  quit needs its own hook before `fn_0C629`: Quit is itself a File command, so
-  the safe point is never reached.
 - **Wii U** has no `save_txn`, so save requests return 0.
 - **Not tried:** other display modes, Linux, macOS, a real audio device, and
   saves while a Tutorial or Help window is open.

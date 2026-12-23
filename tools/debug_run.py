@@ -33,6 +33,7 @@ TOOLS = Path(__file__).resolve().parent
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 from crash_triage import decode_log  # noqa: E402
+import test_settings  # noqa: F401  (keeps the player's settings out)
 
 DEFAULT_EXE = ROOT / "build" / "Lovelock.exe"
 DEFAULT_GAME = os.environ.get(

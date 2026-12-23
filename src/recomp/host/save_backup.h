@@ -32,4 +32,8 @@ int save_backup_enabled(void);
 int save_backup_make(const char *src, const char *game_dir,
                      SaveBackupRecord *rec, char *err, size_t err_n);
 
+/* The time now as in a backup's name, "YYYYMMDD-HHMMSS-mmm" in local time, and in
+ * seconds since 1970. */
+void save_backup_stamp(char *out, size_t n, int64_t *utc);
+
 #endif /* LOVELOCK_SAVE_BACKUP_H */

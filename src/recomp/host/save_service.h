@@ -47,7 +47,10 @@ enum {
     SAVE_NO_BACKUP = 0x02u,
     /* Load: throw away unsaved progress.  Without it, a load with unsaved
      * progress ends in SAVE_FAIL_UNSAVED and changes nothing. */
-    SAVE_DISCARD_UNSAVED = 0x04u
+    SAVE_DISCARD_UNSAVED = 0x04u,
+    /* Load: let the game ask its copy-protection question if it has not been
+     * answered yet, as its own Load Planet does.  Without it, it is skipped. */
+    SAVE_ASK_PROTECTION = 0x08u
 };
 
 typedef struct SaveRequest {
@@ -118,6 +121,13 @@ int save_service_cancel(SaveTicket t);
 /* Nonzero while a request is unfinished. */
 int save_service_busy(void);
 
+/* Save at once, from inside a guest call.  Only for a place where the game could
+ * itself run its save writer: see save_service_on_quit().  A waiting autosave
+ * gives way.  Returns 1 with the outcome, or 0 with nothing done if another
+ * request is unfinished or req is not a valid save. */
+int save_service_save_now(struct CPU *cpu, const SaveRequest *req,
+                          SaveOutcome *out);
+
 /* ---- unsaved progress --------------------------------------------------- */
 
 /* Nonzero if the running planet was edited, or simulated time has passed,
@@ -132,6 +142,13 @@ int save_service_game_asks(const struct CPU *cpu);
  * would repeat what is already on disk. */
 int save_service_autosave_due(const struct CPU *cpu);
 
+/* How many times the player has saved, from the game's menus or through a
+ * request without SAVE_KEEP_UNSAVED.  Only good for noticing a change. */
+unsigned save_service_player_saves(void);
+
+/* Changes with every planet that is started or loaded. */
+uint32_t save_service_planet(void);
+
 /* The file the player last saved this planet to or loaded it from with the
  * game's menus, or "" if there is none or it is not known.  Quick slots and
  * other host loads do not count. */
@@ -144,6 +161,10 @@ typedef enum SaveFileChange {
 } SaveFileChange;
 SaveFileChange save_service_file_change(void);
 
+/* Called with the path after the player saved to or loaded from a file, in the
+ * game's menus or through this service.  Autosaves do not count. */
+void save_service_on_file(void (*fn)(const char *path));
+
 /* ---- driven by the runtime ---------------------------------------------- */
 
 /* The game is about to read a planet from PATH.  Call before opening it: a file
@@ -152,6 +173,11 @@ void save_service_opening(const char *path);
 /* Record a note for the player if there seem to be two versions of this planet
  * (save_sync.h). */
 void save_service_report_copies(const char *path);
+
+/* fn is called when the game's own Quit begins, before it asks its question.
+ * Quit is a File command, so no queued request could still run; the game would
+ * call its save writer here itself.  NULL removes it. */
+void save_service_on_quit(void (*fn)(struct CPU *cpu));
 
 /* At every lifted function entry, before other hooks.  Returns nonzero when
  * the guest function must be skipped; AX and SP are then already set. */

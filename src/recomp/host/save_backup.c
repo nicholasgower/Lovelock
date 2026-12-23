@@ -39,7 +39,7 @@ int save_backup_enabled(void)
     return 1;
 }
 
-static void stamp_now(char *out, size_t n, int64_t *utc)
+void save_backup_stamp(char *out, size_t n, int64_t *utc)
 {
     unsigned ms;
 #ifdef _WIN32
@@ -104,7 +104,7 @@ int save_backup_make(const char *src, const char *game_dir,
     (void)save_txn_sweep_stale(dir);
 
     save_backup_stem(src, stem, sizeof stem);
-    stamp_now(stamp, sizeof stamp, &utc);
+    save_backup_stamp(stamp, sizeof stamp, &utc);
     unsigned seq = 1;
     FILE *out = NULL;
     int len = snprintf(dest, sizeof dest, "%s/%s_%s", dir, stem, stamp);

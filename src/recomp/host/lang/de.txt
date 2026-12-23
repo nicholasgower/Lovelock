@@ -42,6 +42,12 @@ T("action.speed_down", "Langsamer")
 T("action.speed_up", "Schneller")
 // English: "Turbo while held"
 T("action.turbo", "Turbo beim Halten")
+// English: "Your system did not allow this change."
+T("assoc.failed", "")
+// English: "SimEarth planet"
+T("assoc.type", "")
+// English: "Not available here."
+T("assoc.unavailable", "")
 // English: "Back"
 T("audio_output.back", "Zurück")
 // English: "%u ms blocks"
@@ -76,6 +82,10 @@ T("audio_output.title", "Ausgabegerät")
 T("audio_output.tone", "Testton")
 // English: "This sound driver cannot list its devices."
 T("audio_output.unlisted", "Dieser Audiotreiber kann seine Geräte nicht auflisten.")
+// English: "Autosaved"
+T("autosave.done", "")
+// English: "Autosave: %s"
+T("autosave.failed", "")
 // English: "the backup folder's path is too long"
 T("backup.path_long", "der Pfad des Sicherungsordners ist zu lang")
 // English: "cannot read it: %s"
@@ -84,6 +94,44 @@ T("backup.read", "nicht lesbar: %s")
 T("backup.use", "'%s' ist nicht verwendbar: %s")
 // English: "cannot write to '%s' (%s)"
 T("backup.write", "in '%s' lässt sich nicht schreiben (%s)")
+// English: "All done.  Now make the planet your own."
+T("checklist.all_done", "")
+// English: "Close"
+T("checklist.close", "")
+// English: "Open a graph or report"
+T("checklist.graph", "")
+// English: "Choose one in the Graphs menu, or History or Report in the Windows menu."
+T("checklist.graph.help", "")
+// English: "Hide"
+T("checklist.hide", "")
+// English: "Change the land"
+T("checklist.land", "")
+// English: "Open Windows > Edit, choose a tool on the left and use it on the map.  Most tools cost energy."
+T("checklist.land.help", "")
+// English: "Hide the checklist"
+T("checklist.page.hide", "")
+// English: "Start the checklist again"
+T("checklist.page.restart", "")
+// English: "Clear every tick.  Your planet does not change."
+T("checklist.page.restart.help", "")
+// English: "Show the checklist over the game"
+T("checklist.page.show", "")
+// English: "A small panel ticks off each step as you do it.  It never stops the game, and it steps aside for menus and dialogs."
+T("checklist.page.show.help", "")
+// English: "Start a planet"
+T("checklist.planet", "")
+// English: "Open File > New Planet and choose one, or load a planet you saved."
+T("checklist.planet.help", "")
+// English: "Save your planet"
+T("checklist.save", "")
+// English: "Choose File > Save Planet and give the file a name."
+T("checklist.save.help", "")
+// English: "Change the speed of time"
+T("checklist.speed", "")
+// English: "Choose another speed in the Speed menu, or pause the planet there."
+T("checklist.speed.help", "")
+// English: "Your first planet"
+T("checklist.title", "")
 // English: "Close"
 T("dashboard.close", "Schließen")
 // English: "Export CSV"
@@ -357,11 +405,11 @@ T("events.all", "Alle")
 // English: "Close"
 T("events.close", "Fertig")
 // English: "Dismiss"
-T("events.dismiss", "L?schen")
+T("events.dismiss", "Löschen")
 // English: "Dismiss all"
-T("events.dismiss_all", "Alle l?schen")
+T("events.dismiss_all", "Alle löschen")
 // English: "Left/Right filter  Del dismiss  Tab next  Esc"
-T("events.hint", "Links/Rechts Filter  Entf l?schen  Tab  Esc")
+T("events.hint", "Links/Rechts Filter  Entf löschen  Tab  Esc")
 // English: "Left/Right filter  Del dismiss  Tab"
 T("events.hint.short", "Links/Rechts Filter  Entf  Tab")
 // English: "Map"
@@ -414,6 +462,12 @@ T("field.full", "Das Feld ist voll; der Rest wurde abgeschnitten")
 T("field.rejected", "Zeilenumbrüche oder nicht unterstützte Zeichen ausgelassen")
 // English: "Left out characters this field cannot hold (plain ASCII, one line)"
 T("field.rejected_ascii", "Ausgelassen: Zeichen, die hier nicht gehen (nur ASCII, eine Zeile)")
+// English: "Enter: choose   Esc: back"
+T("guide.hint", "")
+// English: "Move"
+T("guide.move", "")
+// English: "Guide"
+T("guide.title", "")
 // English: "Back to the game"
 T("hub.back", "Zurück zum Spiel")
 // English: "Close this menu."
@@ -430,6 +484,10 @@ T("hub.dashboard.help", "Zeigt den aufgezeichneten Verlauf des Planeten als Graf
 T("hub.events", "Ereignisprotokoll")
 // English: "Read what has happened on the planet, with dates."
 T("hub.events.help", "Nachlesen, was wann auf dem Planeten geschehen ist.")
+// English: "Guide"
+T("hub.guide", "")
+// English: "Help for a first planet: a checklist of things to try."
+T("hub.guide.help", "")
 // English: "Enter: choose   Esc: back to the game"
 T("hub.hint", "Enter: wählen   Esc: zurück zum Spiel")
 // English: "Load planet..."
@@ -450,6 +508,10 @@ T("hub.pause.help", "Hält die Zeit an oder lässt sie weiterlaufen.  Menüs und
 T("hub.quit", "Beenden...")
 // English: "Leave SimEarth.  Asks first if you would lose progress."
 T("hub.quit.help", "SimEarth verlassen.  Fragt vorher, wenn Fortschritt verloren ginge.")
+// English: "Recent planets"
+T("hub.recents", "")
+// English: "Load a planet that you saved or loaded before."
+T("hub.recents.help", "")
 // English: "Reference"
 T("hub.reference", "Nachschlagewerk")
 // English: "Look up how Lovelock and SimEarth work."
@@ -466,6 +528,10 @@ T("hub.save.help", "Speichert mit Save Planet, dem Befehl des Spiels.")
 T("hub.save_as", "Planet speichern als...")
 // English: "Save under another name, with the game's own Save As."
 T("hub.save_as.help", "Speichert unter einem anderen Namen, mit Save As, dem Befehl des Spiels.")
+// English: "Saved planets"
+T("hub.saves", "")
+// English: "See what is in your saves, quick saves and backups.  Load, copy, rename or remove them."
+T("hub.saves.help", "")
 // English: "Settings"
 T("hub.settings", "Einstellungen")
 // English: "Picture, sound, keys, saves and extras."
@@ -677,11 +743,23 @@ T("mapview.terraformer", "Terraformer")
 // English: "Map viewer"
 T("mapview.title", "Kartenansicht")
 // English: "Waiting for the game.  Close any open game message."
-T("mapview.waiting", "Warten auf das Spiel.  Bitte seine Meldung schlie?en.")
+T("mapview.waiting", "Warten auf das Spiel.  Bitte seine Meldung schließen.")
 // English: "Zoom +"
 T("mapview.zoom_in", "Zoom +")
 // English: "Zoom -"
 T("mapview.zoom_out", "Zoom -")
+// English: "Files in the original game folder cannot be opened.  Copy it to another folder first."
+T("open.game_dir", "")
+// English: "This file is not there."
+T("open.missing", "")
+// English: "This is not a file."
+T("open.not_file", "")
+// English: "Opening files is turned off in the settings, on the Saves tab."
+T("open.off", "")
+// English: "Lovelock opens only planet files (.pla)."
+T("open.type", "")
+// English: "This file cannot be read now.  Is its drive connected?"
+T("open.unreadable", "")
 // English: "Not available right now"
 T("osd.busy", "Gerade nicht möglich")
 // English: "No planet is loaded"
@@ -710,10 +788,58 @@ T("osd.speed.ultra", "Tempo: Ultraschnell")
 T("osd.speed.uncapped", "Tempo: Unbegrenzt")
 // English: "Turbo"
 T("osd.turbo", "Turbo")
+// English: "Lovelock now opens .pla files from your desktop.  Press again to undo."
+T("recents.assoc_done", "")
+// English: "Open a planet by double-clicking its .pla file.  Only for your user account."
+T("recents.assoc_help", "")
+// English: "Open from desktop: off"
+T("recents.assoc_off", "")
+// English: "Open from desktop: on"
+T("recents.assoc_on", "")
+// English: "Your desktop starts another copy of Lovelock for .pla files.  Turn this on to use this one."
+T("recents.assoc_other", "")
+// English: "Lovelock no longer opens .pla files from your desktop."
+T("recents.assoc_undone", "")
+// English: "Clear"
+T("recents.clear", "")
+// English: "The list is empty now.  The files are still there."
+T("recents.cleared", "")
+// English: "Close"
+T("recents.close", "")
+// English: "Damaged or not a planet"
+T("recents.damaged", "")
+// English: "Folder"
+T("recents.folder", "")
+// English: "Enter open  Del remove  Tab next  Esc"
+T("recents.hint", "")
+// English: "File not found"
+T("recents.missing", "")
+// English: "Planets that you save or load appear here."
+T("recents.none", "")
+// English: "The list could not be saved."
+T("recents.not_saved", "")
+// English: "This list is turned off in the settings, on the Saves tab."
+T("recents.off", "")
+// English: "Only stored online"
+T("recents.online", "")
+// English: "Open"
+T("recents.open", "")
+// English: "Remove"
+T("recents.remove", "")
+// English: "Taken off the list.  The file was not changed."
+T("recents.removed", "")
+// English: "Recent planets"
+T("recents.title", "")
+// English: "Cannot be read now"
+T("recents.unreadable", "")
 // English: "Lovelock can go silent by itself while you do something else.  Both ways are off at first.\n\nMute minimized in the settings ({settings}), on the Audio tab, silences the game while its window is minimized.\n\nThe enhancement mute-focus silences it whenever another window is active.  Add it on the Enhancements tab; it needs a restart.\n\nThe sound comes back when you return, unless you muted the game yourself.  The Mute setting tells you why the game is silent."
 T("reference.auto_mute.body", "Lovelock kann von selbst stumm werden, während Sie etwas anderes tun.  Beide Wege sind anfangs aus.\n\nMinimiert stumm in den Einstellungen ({settings}), Seite Ton, macht das Spiel stumm, solange sein Fenster minimiert ist.\n\nDie Erweiterung mute-focus macht es stumm, sobald ein anderes Fenster aktiv ist.  Tragen Sie sie auf der Seite Extras ein; sie braucht einen Neustart.\n\nDer Ton kommt wieder, wenn Sie zurückkehren, außer Sie haben das Spiel selbst stumm geschaltet.  Die Einstellung Stumm sagt Ihnen, warum das Spiel stumm ist.")
 // English: "Silence in the background"
 T("reference.auto_mute.title", "Stille im Hintergrund")
+// English: "Lovelock can save the planet by itself every few minutes, after a number of years on the planet, and when you quit.  Turn on Autosave in the settings ({settings}), on the Saves tab.\n\nAutosaves go to the folder work/autosaves.  The newest few for each planet name are kept.  To go back, open one with Load Planet, then use Save As to give the planet a file of its own.\n\nAn autosave does not count as saving: your own file stays as it is, and Lovelock still asks about unsaved progress.  While a menu or a message of the game is open, the autosave waits."
+T("reference.autosaves.body", "")
+// English: "Autosaves"
+T("reference.autosaves.title", "")
 // English: "When a save replaces a planet file, Lovelock first copies the old one to the backups folder inside its work folder.  To go back, load the copy.  If no copy can be made, an error page tells you, and the game still saves your planet.\n\nYou can turn this off in the settings ({settings}), on the Saves tab."
 T("reference.backups.body", "Wenn ein Spielstand eine Planetendatei ersetzt, kopiert Lovelock die alte zuerst in den Ordner backups in seinem Ordner work.  Um zurückzugehen, laden Sie die Kopie.  Lässt sich keine Kopie anlegen, sagt es eine Fehlerseite, und das Spiel speichert Ihren Planeten trotzdem.\n\nSie können das in den Einstellungen ({settings}) auf der Seite Sichern ausschalten.")
 // English: "Save backups"
@@ -745,7 +871,7 @@ T("reference.civilization.title", "Zivilisation")
 // English: "Winds arise between warm and cool air and carry heat and moisture.  Sea currents depend on how deep the water is.  Some events at sea drift along with the currents."
 T("reference.currents.body", "Winde entstehen zwischen warmer und kühler Luft und tragen Wärme und Feuchtigkeit.  Meeresströmungen hängen davon ab, wie tief das Wasser ist.  Manche Ereignisse auf See treiben mit der Strömung.")
 // English: "Winds and sea currents"
-T("reference.currents.title", "Winde und Str?mungen")
+T("reference.currents.title", "Winde und Strömungen")
 // English: "DaisyWorld is a small experiment instead of a full planet.  Daisies grow on it while its temperature changes.  It has no rain, currents or civilization, so you can watch life and temperature on their own."
 T("reference.daisyworld.body", "DaisyWorld ist ein kleines Experiment statt eines ganzen Planeten.  Gänseblümchen wachsen darauf, während sich seine Temperatur ändert.  Es hat keinen Regen, keine Strömungen und keine Zivilisation, darum können Sie Leben und Temperatur für sich beobachten.")
 // English: "DaisyWorld"
@@ -783,7 +909,7 @@ T("reference.error_page.body", "Wenn das Spiel nicht starten kann oder ein Spiel
 // English: "Error pages"
 T("reference.error_page.title", "Fehlerseiten")
 // English: "The event log lists what has happened since you started or loaded the planet, with the date: new life, new time scales, alerts, wars and events on the map.  It also works when Messages is off.  Something that keeps happening is listed once, with how many times.\n\nOpen the Lovelock menu ({overlay}) and choose Event log.  Left and Right choose what is listed, and Dismiss takes an entry off the list without changing the planet.\n\nShow new events, in the settings ({settings}) on the Enhancements tab, also shows each new one for a moment while you play."
-T("reference.event_log.body", "Das Ereignisprotokoll listet mit Datum auf, was geschehen ist, seit Sie den Planeten begonnen oder geladen haben: neues Leben, neue Zeitmaßstäbe, Warnungen, Kriege und Ereignisse auf der Karte.  Es geht auch, wenn Messages aus ist.  Was sich wiederholt, steht einmal da, mit der Anzahl.\n\nÖffnen Sie das Lovelock-Menü ({overlay}) und wählen Sie Ereignisprotokoll.  Links und Rechts wählen, was in der Liste steht, und L?schen nimmt einen Eintrag heraus, ohne den Planeten zu ändern.\n\nEreignisse zeigen in den Einstellungen ({settings}), Seite Extras, zeigt jedes neue außerdem kurz beim Spielen.")
+T("reference.event_log.body", "Das Ereignisprotokoll listet mit Datum auf, was geschehen ist, seit Sie den Planeten begonnen oder geladen haben: neues Leben, neue Zeitmaßstäbe, Warnungen, Kriege und Ereignisse auf der Karte.  Es geht auch, wenn Messages aus ist.  Was sich wiederholt, steht einmal da, mit der Anzahl.\n\nÖffnen Sie das Lovelock-Menü ({overlay}) und wählen Sie Ereignisprotokoll.  Links und Rechts wählen, was in der Liste steht, und Löschen nimmt einen Eintrag heraus, ohne den Planeten zu ändern.\n\nEreignisse zeigen in den Einstellungen ({settings}), Seite Extras, zeigt jedes neue außerdem kurz beim Spielen.")
 // English: "Event log"
 T("reference.event_log.title", "Ereignisprotokoll")
 // English: "When Lovelock does not know where SimEarth is, it opens a setup window.  Choose the folder with SIMEARTH.EXE or drop it on the window, and Lovelock lists files that are missing or damaged.\n\nThen pick a folder for your saves.  You can also copy planets you saved before into it: choose their folder, or drop it or one .pla file on the window.  No file is replaced, and the originals stay where they are.\n\nSetup does not open again once a game folder is saved.  Change either folder in the settings ({settings})."
@@ -846,7 +972,8 @@ T("reference.map_inspector.title", "Kartenlupe")
 T("reference.map_viewer.body", "Die Kartenansicht zeigt eine Kartenebene auf einmal, so groß wie Ihr Fenster.  Öffnen Sie das Lovelock-Menü ({overlay}) und wählen Sie Kartenansicht.\n\nWählen Sie eine Ebene aus der Liste.  Das Mausrad zoomt, Ziehen bewegt die Karte, und wenn Sie auf eine Stelle zeigen, steht dort, was da ist.  Ganz zeigt wieder den ganzen Planeten, Raster ergänzt nummerierte Linien, und PNG-Export speichert die Ebene als Bild in Lovelocks Ordner work.\n\nSie zeigt den Planeten nur.  Um ihn zu verändern, benutzen Sie das Edit-Fenster des Spiels.  Die Farben sind die von Lovelock, nicht die des Spiels.")
 // English: "Map viewer"
 T("reference.map_viewer.title", "Kartenansicht")
-// English: "This menu brings together what Lovelock adds and what you often need: pause, save, load, settings, this reference, the map viewer, the dashboard, the event log, restart and quit.  Saving uses the game's own commands.  Restart and Quit ask first if you would lose unsaved progress.\n\nEsc goes back one step, and the shortcut closes everything.  Ctrl+Shift+F9 always works too, even if you change the shortcut.\n\nTime keeps running while the menu is open.  To stop it, turn on Pause while open in the settings ({settings}), on the Enhancements tab.  Closing the menu then brings back the speed you had, and a planet you paused yourself stays paused."
+// The English text has changed.  Check the translation and delete this line.
+// English: "This menu brings together what Lovelock adds and what you often need: pause, save, load, your saved and recent planets, settings, this reference, the map viewer, the dashboard, the event log, the guide for a first planet, restart and quit.  Saving uses the game's own commands.  Restart and Quit ask first if you would lose unsaved progress.\n\nEsc goes back one step, and the shortcut closes everything.  Ctrl+Shift+F9 always works too, even if you change the shortcut.\n\nTime keeps running while the menu is open.  To stop it, turn on Pause while open in the settings ({settings}), on the Enhancements tab.  Closing the menu then brings back the speed you had, and a planet you paused yourself stays paused.  Pause unfocused and Pause minimized do the same while you use another window or minimize this one."
 T("reference.menu.body", "Dieses Menü vereint, was Lovelock hinzufügt und was Sie oft brauchen: Pause, Speichern, Laden, Einstellungen, dieses Nachschlagewerk, Kartenansicht, Planetenübersicht, Ereignisprotokoll, Neustart und Beenden.  Gespeichert wird mit den Befehlen des Spiels.  Neustart und Beenden fragen vorher, wenn ungespeicherter Fortschritt verloren ginge.\n\nEsc geht einen Schritt zurück, und das Kürzel schließt alles.  Strg+Umschalt+F9 geht immer, auch wenn Sie das Kürzel ändern.\n\nDie Zeit läuft weiter, solange das Menü offen ist.  Um sie anzuhalten, schalten Sie in den Einstellungen ({settings}) unter Extras Im Menü Pause ein.  Beim Schließen kommt dann Ihr Tempo zurück, und ein Planet, den Sie selbst angehalten haben, bleibt angehalten.")
 // English: "The Lovelock menu"
 T("reference.menu.title", "Das Lovelock-Menü")
@@ -872,6 +999,10 @@ T("reference.no_shortcut", "kein Kürzel")
 T("reference.old_age.body", "Ein Planet kann 10.000 Millionen Jahre leben.  Danach stirbt er an Altersschwäche, und Sie müssen einen anderen beginnen oder laden.")
 // English: "The end of a planet"
 T("reference.old_age.title", "Das Ende eines Planeten")
+// English: "Drop a .pla file on the game window to load it.  You can also start Lovelock with --open and the file name.  If Lovelock is already running, the planet opens there.\n\nTo open planets by double-clicking them, choose Recent planets in the Lovelock menu ({overlay}) and turn on Open from desktop.  It changes only your user account.  Press the button again to undo it.\n\nLovelock checks the file, and asks first if you would lose unsaved progress.  Files in your original SimEarth folder are refused, so copy them somewhere else.  Open planet files in the settings ({settings}), on the Saves tab, turns all of this off."
+T("reference.open_files.body", "")
+// English: "Opening planet files"
+T("reference.open_files.title", "")
 // English: "Output device in the settings ({settings}), on the Audio tab, chooses which speakers or headphones Lovelock plays on.  It changes at once, and Play test tone lets you hear where the sound goes.\n\nIf you unplug the chosen device, the system default takes over.  When it is plugged in again, Lovelock goes back to it.\n\nWith System default, Lovelock plays where your system's sound settings say."
 T("reference.output_device.body", "Ausgabegerät in den Einstellungen ({settings}), Seite Ton, wählt, auf welchen Lautsprechern oder Kopfhörern Lovelock spielt.  Es wechselt sofort, und mit Testton spielen hören Sie, wo der Ton herauskommt.\n\nTrennen Sie das gewählte Gerät, springt der Systemstandard ein.  Ist es wieder verbunden, wechselt Lovelock zurück.\n\nMit Systemstandard spielt Lovelock dort, wo es die Toneinstellungen Ihres Systems sagen.")
 // English: "Output device"
@@ -906,6 +1037,10 @@ T("reference.quitting.title", "Beenden")
 T("reference.rainfall.body", "Warme Meere bringen Regen, und Winde tragen die Feuchtigkeit aufs Land.  Mehr Regen ändert die Biome, und das ändert wiederum die Temperatur.  Ein kleiner Anstoß kann darum später große Folgen haben.")
 // English: "Rainfall"
 T("reference.rainfall.title", "Regen")
+// English: "Recent planets in the Lovelock menu ({overlay}) lists the planets you saved or loaded last.  Choose one to load it, show its folder or take it off the list.  The files themselves are never changed or deleted here.\n\nQuick saves, autosaves and backups are not listed.  To stop the list, turn off Recent planets in the settings ({settings}), on the Saves tab."
+T("reference.recent_planets.body", "")
+// English: "Recent planets"
+T("reference.recent_planets.title", "")
 // English: "Type to search.  Up and Down choose a topic, and Enter moves to its text so you can scroll it.  The mouse and its wheel work too.\n\nEsc goes back one step.  The shortcut closes the page, unless you changed it to a key that types.\n\nKeys and clicks do not reach the game while the page is open, but its time keeps running.  To stop it, pause the game first ({pause})."
 T("reference.reference.body", "Tippen Sie, um zu suchen.  Hoch und Runter wählen ein Thema, und Enter wechselt in seinen Text, damit Sie ihn blättern können.  Maus und Mausrad gehen auch.\n\nEsc geht einen Schritt zurück.  Das Kürzel schließt die Seite, außer Sie haben es auf eine Taste gelegt, die Text schreibt.\n\nTasten und Klicks erreichen das Spiel nicht, solange die Seite offen ist, aber seine Zeit läuft weiter.  Um sie anzuhalten, machen Sie vorher Pause ({pause}).")
 // English: "Using this reference"
@@ -913,11 +1048,16 @@ T("reference.reference.title", "Dieses Nachschlagewerk")
 // English: "Start Lovelock with the option --safe-mode.  It then ignores your saved settings and shortcuts and uses the defaults, so a bad setting cannot stop it.\n\nIt still uses the game folder and game program you set.  If one is wrong, Lovelock shows an error page, where Choose game folder corrects it.  You can also correct the lines game_dir and exe in Lovelock's settings file, host.ini.\n\nYour save folder counts too.  If it cannot be used, safe mode saves in another folder until you close the game, and tells you which.\n\nPress Ctrl+F9, choose Reset all settings and then Save reset.  After that, Restart game starts Lovelock normally.  Nothing is reset unless you choose Save reset, and your planets are never touched."
 T("reference.safe_mode.body", "Starten Sie Lovelock mit der Option --safe-mode.  Es beachtet dann Ihre gespeicherten Einstellungen und Kürzel nicht und nimmt den Standard, damit keine falsche Einstellung es aufhält.\n\nIhren Spielordner und Ihr Spielprogramm verwendet es trotzdem.  Stimmt eines davon nicht, zeigt Lovelock eine Fehlerseite, auf der Spielordner wählen es berichtigt.  Sie können auch die Zeilen game_dir und exe in Lovelocks Einstellungsdatei host.ini berichtigen.\n\nAuch Ihr Speicherordner zählt.  Ist er nicht verwendbar, speichert der abgesicherte Modus bis zum Beenden in einem anderen Ordner und sagt Ihnen, in welchem.\n\nDrücken Sie Strg+F9, wählen Sie Alles zurücksetzen und dann Speichern.  Danach startet Neustart Lovelock wieder normal.  Ohne Speichern wird nichts zurückgesetzt, und Ihre Planeten bleiben immer unberührt.")
 // English: "If Lovelock won't start"
-T("reference.safe_mode.title", "Start schl?gt fehl")
-// English: "Save folder in the settings ({settings}), on the Saves tab, is where Lovelock keeps new planets, backups, quick saves, screenshots and logs.  If a sync program watches that folder, it copies all of them.  A change works after a restart.  Files you already have are not moved, so copy them yourself if you want them there.\n\nThe folder must exist, and it cannot be inside your SimEarth folder.  If it is missing at the next start, Lovelock says so instead of saving somewhere else.\n\nWithout a save folder, Lovelock uses the folder it was started in.  If that is your SimEarth folder, it asks for another one first.\n\nReset all settings keeps this folder."
+T("reference.safe_mode.title", "Start schlägt fehl")
+// The English text has changed.  Check the translation and delete this line.
+// English: "Save folder in the settings ({settings}), on the Saves tab, is where Lovelock keeps your planets.  It can be a folder that a sync program watches.  A change works after a restart.  Planets you already have are not moved, so copy them yourself if you want them there.\n\nBackups, quick saves, screenshots and logs stay on this computer, in the folder data beside Lovelock's settings file.\n\nThe folder must exist, and it cannot be inside your SimEarth folder.  If it is missing at the next start or when you save, Lovelock says so instead of saving somewhere else, and your planet keeps running.\n\nWithout a save folder, Lovelock uses the folder it was started in.  If that is your SimEarth folder, it asks for another one first.\n\nReset all settings keeps this folder."
 T("reference.save_folder.body", "Im Speicherordner aus den Einstellungen ({settings}), Seite Sichern, bewahrt Lovelock neue Planeten, Sicherungen, Schnellspeicher, Bildschirmfotos und Protokolle auf.  Überwacht ein Sync-Programm diesen Ordner, kopiert es sie alle.  Eine Änderung gilt nach einem Neustart.  Vorhandene Dateien ziehen nicht um; kopieren Sie sie selbst, wenn Sie sie dort haben wollen.\n\nDer Ordner muss existieren und darf nicht in Ihrem SimEarth-Ordner liegen.  Fehlt er beim nächsten Start, sagt Lovelock das, statt woanders zu speichern.\n\nOhne Speicherordner nimmt Lovelock den Ordner, in dem es gestartet wurde.  Ist das Ihr SimEarth-Ordner, fragt es vorher nach einem anderen.\n\nAlles zurücksetzen behält diesen Ordner.")
 // English: "Save folder"
 T("reference.save_folder.title", "Speicherordner")
+// English: "Saved planets in the Lovelock menu ({overlay}) lists your planets, quick saves and backups, each with a small map, its name, type and date.  Type to search, and press Enter to load.\n\nTab moves to the buttons that copy, rename or remove a file, or show it in its folder.  Nothing is ever replaced.  Removed files go to the trash if your system has one.  Otherwise Lovelock asks again before it deletes one for good.\n\nDamaged files are marked, and the page says what is wrong with them."
+T("reference.saved_planets.body", "")
+// English: "Saved planets page"
+T("reference.saved_planets.title", "")
 // English: "Choose Save Planet or Save As in the File menu.  Pick a folder and a name in the window that opens; if your system has no such window, the game's own one appears.\n\nPlanet files end in .pla.  The old file is replaced only once the new one is complete, so a failed save does not damage it.  If a save fails, an error page says why.\n\nFolder and file names can use letters from any language.  Lovelock does not save into the folder with your original game files, not even through a link to it."
 T("reference.saving.body", "Wählen Sie Save Planet oder Save As im Menü File.  Wählen Sie im Fenster, das sich öffnet, einen Ordner und einen Namen; hat Ihr System kein solches Fenster, erscheint das des Spiels.\n\nPlanetendateien enden auf .pla.  Die alte Datei wird erst ersetzt, wenn die neue vollständig ist, darum beschädigt ein Fehler sie nicht.  Schlägt das Speichern fehl, sagt eine Fehlerseite, warum.\n\nOrdner- und Dateinamen dürfen Buchstaben jeder Sprache enthalten.  Lovelock speichert nicht in den Ordner mit Ihren Original-Spieldateien, auch nicht über eine Verknüpfung dorthin.")
 // English: "Saving a planet"
@@ -960,7 +1100,8 @@ T("reference.sound_levels.title", "Tonpegel")
 T("reference.speed.body", "Das Menü Speed bestimmt, wie schnell die Zeit vergeht.  Fast, Moderate, Slow und Pause gehören zum Originalspiel.  Lovelock ergänzt Ultra Fast, etwa doppelt so schnell wie Fast, und Uncapped, das so schnell läuft, wie Ihr Computer kann.\n\nDie Kürzel oben gehen durch dieselben Tempi.  In der Pause wählen langsamer und schneller das Tempo, mit dem es weitergeht.  Turbo läuft mit Uncapped, solange Sie die Taste halten.  Eine kurze Meldung zeigt das Ergebnis.  Die Kürzel brauchen einen Planeten und tun nichts, solange das Spiel Sie etwas fragt.\n\nDie Tasten des Spiels gehen auch: 0 Pause, 1 langsam, 2 mittel, 3 schnell.")
 // English: "Game speed"
 T("reference.speed.title", "Spieltempo")
-// English: "You can save planets in a folder that a program such as OneDrive, Dropbox, Nextcloud or Syncthing keeps the same on several computers.  Choose it in the Save As window.  Before you change computers, save, quit and wait until that program has finished.\n\nIf a planet changed on both computers, the sync program keeps two files, one with a longer name.  Lovelock tells you when it notices this and never deletes or replaces the other file by itself.  Load both, keep the one you want and delete or rename the other in your file manager.\n\nIf a file is in use or only stored online, the planet you are playing stays in the game.  Try again once the sync program has finished.  Save backups stay in Lovelock's work folder."
+// The English text has changed.  Check the translation and delete this line.
+// English: "You can save planets in a folder that a program such as OneDrive, Dropbox, Nextcloud or Syncthing keeps the same on several computers.  Choose it as Save folder in the settings ({settings}), or in the Save As window.  Before you change computers, save, quit and wait until that program has finished.\n\nIf a planet changed on both computers, the sync program keeps two files, one with a longer name.  Lovelock tells you when it notices this and never deletes or replaces the other file by itself.  Load both, keep the one you want and delete or rename the other in your file manager.\n\nIf a file is in use or only stored online, the planet you are playing stays in the game.  Try again once the sync program has finished.  Save backups stay in Lovelock's work folder."
 T("reference.synced_folders.body", "Sie können Planeten in einem Ordner speichern, den ein Programm wie OneDrive, Dropbox, Nextcloud oder Syncthing auf mehreren Computern gleich hält.  Wählen Sie ihn im Fenster von Save As.  Bevor Sie den Computer wechseln, speichern Sie, beenden Sie und warten Sie, bis das Programm fertig ist.\n\nHat sich ein Planet auf beiden Computern geändert, behält das Sync-Programm zwei Dateien, eine mit längerem Namen.  Lovelock sagt Ihnen, wenn es das bemerkt, und löscht oder ersetzt die andere Datei nie von selbst.  Laden Sie beide, behalten Sie die gewünschte, und löschen Sie die andere im Dateimanager oder benennen Sie sie um.\n\nIst eine Datei in Gebrauch oder nur online vorhanden, bleibt Ihr Planet im Spiel.  Versuchen Sie es erneut, wenn das Sync-Programm fertig ist.  Sicherungen bleiben in Lovelocks Ordner work.")
 // English: "Playing on two computers"
 T("reference.synced_folders.title", "Auf zwei Computern spielen")
@@ -1086,6 +1227,142 @@ T("save.txn.short", "nicht alles geschrieben (Datenträger voll?)")
 T("save.unsaved", "Der jetzige Planet hat ungespeicherten Fortschritt.")
 // English: "Not saved: the disk may be full. The old save is unchanged."
 T("save.write_failed", "Nicht gespeichert: Der Datenträger ist vielleicht voll. Der alte Spielstand ist unverändert.")
+// English: "Grid"
+T("saves.as_grid", "")
+// English: "List"
+T("saves.as_list", "")
+// English: "Delete for good?"
+T("saves.ask_delete", "")
+// English: "New name"
+T("saves.ask_name", "")
+// English: "  You are playing this file.  The planet stays in the game until you leave it."
+T("saves.ask_playing", "")
+// English: "Move to trash?"
+T("saves.ask_trash", "")
+// English: "By file name"
+T("saves.by_file", "")
+// English: "By planet"
+T("saves.by_planet", "")
+// English: "Cancel"
+T("saves.cancel", "")
+// English: "Close"
+T("saves.close", "")
+// English: "Copied to %s"
+T("saves.copied", "")
+// English: "Not copied: the file is damaged."
+T("saves.copy_bad", "")
+// English: "Not copied: %s"
+T("saves.copy_failed", "")
+// English: "Copy"
+T("saves.copy_short", "")
+// English: "%d files"
+T("saves.count", "")
+// English: "%d, not all shown"
+T("saves.count_full", "")
+// English: "%d file"
+T("saves.count_one", "")
+// English: "damaged"
+T("saves.damaged", "")
+// English: "Delete"
+T("saves.delete", "")
+// English: "There is no trash for this file, so it cannot be brought back: %s%s"
+T("saves.delete_body", "")
+// English: "Not deleted: %s"
+T("saves.delete_failed", "")
+// English: "Deleted"
+T("saves.deleted", "")
+// English: "Duplicate"
+T("saves.duplicate", "")
+// English: "File date: %s\nIn: %s%s"
+T("saves.file_facts", "")
+// English: "This file is no longer there."
+T("saves.gone", "")
+// English: "Enter load  Left/Right kind  Tab next  Esc back"
+T("saves.hint", "")
+// English: "Enter load  Tab next  Esc back"
+T("saves.hint.short", "")
+// English: "Load"
+T("saves.load", "")
+// English: "The file stays in its folder and keeps its contents."
+T("saves.name_hint", "")
+// English: "Not renamed: there already is a file named %s.pla."
+T("saves.name_taken", "")
+// English: "Newest first"
+T("saves.newest", "")
+// English: "There are no autosaves."
+T("saves.no_auto", "")
+// English: "There are no backups yet.  Lovelock makes one when a save replaces a planet file."
+T("saves.no_backups", "")
+// English: "This folder cannot be opened right now.  Is its drive connected?"
+T("saves.no_folder", "")
+// English: "Nothing matches your search."
+T("saves.no_match", "")
+// English: "Type a name first."
+T("saves.no_name", "")
+// English: "There are no saved planets here yet."
+T("saves.no_planets", "")
+// English: "There are no quick saves yet."
+T("saves.no_quick", "")
+// English: "The folder cannot be shown on this system."
+T("saves.no_reveal", "")
+// English: "This is not a planet file."
+T("saves.not_file", "")
+// English: "Stored online only.  Loading it downloads it first."
+T("saves.online", "")
+// English: "Unknown planet type"
+T("saves.other_scenario", "")
+// English: "\nYou are playing this file."
+T("saves.playing", "")
+// English: "Reading..."
+T("saves.reading", "")
+// English: "Rename"
+T("saves.rename", "")
+// English: "Not renamed: %s"
+T("saves.rename_failed", "")
+// English: "Only your own planets can be renamed.  Copy it to Planets first."
+T("saves.rename_only", "")
+// English: "You are playing this file.  To rename it, use Save planet as..."
+T("saves.rename_playing", "")
+// English: "Renamed"
+T("saves.renamed", "")
+// English: "Show in folder"
+T("saves.reveal", "")
+// English: "Folder"
+T("saves.reveal_short", "")
+// English: "Save folder"
+T("saves.save_folder", "")
+// English: "Type to search"
+T("saves.search", "")
+// English: "Autosaves"
+T("saves.tab_auto", "")
+// English: "Auto"
+T("saves.tab_auto_short", "")
+// English: "Backups"
+T("saves.tab_backups", "")
+// English: "Planets"
+T("saves.tab_planets", "")
+// English: "Quick saves"
+T("saves.tab_quick", "")
+// English: "Quick"
+T("saves.tab_quick_short", "")
+// English: "Saved planets"
+T("saves.title", "")
+// English: "Copy to Planets"
+T("saves.to_planets", "")
+// English: "Move to trash"
+T("saves.trash", "")
+// English: "%s%s"
+T("saves.trash_body", "")
+// English: "Windows could not move it to the Recycle Bin (error %d)."
+T("saves.trash_failed", "")
+// English: "Not moved to the trash: %s."
+T("saves.trash_failed_why", "")
+// English: "Trash"
+T("saves.trash_short", "")
+// English: "Moved to the trash"
+T("saves.trashed", "")
+// English: "planet"
+T("saves.unnamed", "")
 // English: "Output device"
 T("settings.audio_device", "Ausgabegerät")
 // English: "Where Lovelock plays its sound.  If the device is missing, the system default takes over until it is back."
@@ -1094,10 +1371,24 @@ T("settings.audio_device.help", "Wo Lovelock seinen Ton spielt.  Fehlt das Gerä
 T("settings.audio_latency", "Latenz")
 // English: "How much sound is prepared ahead.  Low reacts sooner; choose high or very-high if the sound crackles."
 T("settings.audio_latency.help", "Wie viel Ton im Voraus bereitliegt.  Low reagiert schneller; nehmen Sie high oder very-high, wenn der Ton knackt.")
+// English: "Autosave"
+T("settings.autosave", "")
+// English: "  every minutes"
+T("settings.autosave_minutes", "")
+// English: "  when quitting"
+T("settings.autosave_quit", "")
+// English: "  keep"
+T("settings.autosave_slots", "")
+// English: "  every years"
+T("settings.autosave_years", "")
 // English: "Balance"
 T("settings.balance", "Balance")
 // English: "Turns one side down: -100 is left only, 0 is both, 100 is right only."
 T("settings.balance.help", "Macht eine Seite leiser: -100 ist nur links, 0 ist beide, 100 ist nur rechts.")
+// English: "First planet checklist"
+T("settings.checklist", "")
+// English: "Show a small list of things to try on your first planet.  It ticks them off as you play.  Also under Guide in the Lovelock menu."
+T("settings.checklist.help", "")
 // English: "Close overlay"
 T("settings.close", "Schließen")
 // English: "Go back to the game."
@@ -1125,7 +1416,7 @@ T("settings.confirm.reset_session", "Nur jetzt")
 // English: "Reset %s settings?"
 T("settings.confirm.reset_tab", "%s zurücksetzen?")
 // English: "Saving removes old values for good."
-T("settings.confirm.reset_warning", "Speichern l?scht die alten Werte.")
+T("settings.confirm.reset_warning", "Speichern löscht die alten Werte.")
 // English: "Forgets where the window was."
 T("settings.confirm.reset_window", "Vergisst, wo das Fenster war.")
 // English: "Restart"
@@ -1151,7 +1442,7 @@ T("settings.display_filter.help", "Nearest zeigt genaue Pixel.  Sharp gleicht kr
 // English: "Scaling"
 T("settings.display_scaling", "Skalierung")
 // English: "Auto fills a window, with whole-number sizes in fullscreen.  Integer always uses those; fit is largest.  Not for stretch."
-T("settings.display_scaling.help", "Auto f?llt das Fenster und nimmt im Vollbild ganze Vielfache.  Integer nimmt immer ganze Vielfache.  Fit beh?lt die Form des Bilds.")
+T("settings.display_scaling.help", "Auto füllt das Fenster und nimmt im Vollbild ganze Vielfache.  Integer nimmt immer ganze Vielfache.  Fit behält die Form des Bilds.")
 // English: "Cancel"
 T("settings.edit.cancel", "Abbrechen")
 // English: "Enter save  Esc cancel  Ctrl+A/C/X/V select all, copy, cut, paste  (ASCII)"
@@ -1232,6 +1523,10 @@ T("settings.gain_tandy.help", "Pegel von Musik und Effekten mit Tandy, in Prozen
 T("settings.game_dir", "Spielordner")
 // English: "Folder with your original SimEarth files.  Lovelock only reads it."
 T("settings.game_dir.help", "Ordner mit Ihren Originaldateien von SimEarth.  Lovelock liest ihn nur.")
+// English: "Guide progress"
+T("settings.guide_seen", "")
+// English: "What you have done in the guide."
+T("settings.guide_seen.help", "")
 // English: "Tab next tab  Up/Down select  Left/Right change  %s close"
 T("settings.hint", "Tab Seite  Hoch/Runter wählen  Links/Rechts ändern  %s zu")
 // English: "Tab tabs  Left/Right change  %s"
@@ -1243,7 +1538,7 @@ T("settings.keymap.help", "Datei, die Tasten Ihrer Tastatur auf Tasten des Spiel
 // English: "Language"
 T("settings.language", "Sprache")
 // English: "For Lovelock's own menus, not the game.  Auto follows your system.  de is a machine translation, not checked yet."
-T("settings.language.help", "F?r die Men?s von Lovelock, nicht das Spiel.  Auto folgt Ihrem System.  de ist maschinell ?bersetzt und ungepr?ft.")
+T("settings.language.help", "Für die Menüs von Lovelock, nicht das Spiel.  Auto folgt Ihrem System.  de ist maschinell übersetzt und ungeprüft.")
 // English: "Limiter"
 T("settings.limiter", "Begrenzer")
 // English: "Turns loud peaks down so they do not distort.  Its bar shows by how much; a red Volume bar means distortion."
@@ -1272,6 +1567,10 @@ T("settings.mute.minimized", " (stumm: minimiert)")
 T("settings.mute_minimized", "Minimiert stumm")
 // English: "Be silent while the window is minimized.  The Mute setting itself does not change."
 T("settings.mute_minimized.help", "Kein Ton, solange das Fenster minimiert ist.  Die Einstellung Stumm ändert sich dabei nicht.")
+// English: "Open planet files"
+T("settings.open_files", "")
+// English: "Load a .pla file that you drop on the window, open from your desktop or name with --open."
+T("settings.open_files.help", "")
 // English: "executable"
 T("settings.path.exe", "EXE-Datei")
 // English: "game directory"
@@ -1280,10 +1579,22 @@ T("settings.path.game", "Spielordner")
 T("settings.path.keymap", "Tastendatei")
 // English: "save folder"
 T("settings.path.saves", "Speicherordner")
+// English: "Pause minimized"
+T("settings.pause_minimized", "")
+// English: "Stop the planet's time while the window is minimized.  Restoring it brings back the speed you had."
+T("settings.pause_minimized.help", "")
+// English: "Pause unfocused"
+T("settings.pause_unfocused", "")
+// English: "Stop the planet's time while another window is active.  Coming back brings back the speed you had."
+T("settings.pause_unfocused.help", "")
 // English: "Pause while open"
 T("settings.pause_while_open", "Im Menü Pause")
 // English: "Stop the planet's time while the Lovelock menu or one of its pages is open.  Closing them brings back the speed you had."
 T("settings.pause_while_open.help", "Hält die Zeit des Planeten an, solange das Lovelock-Menü oder eine seiner Seiten offen ist.  Danach gilt wieder Ihr Tempo.")
+// English: "Recent planets"
+T("settings.recent_files", "")
+// English: "Keep a list of the planets you saved or loaded last.  See Recent planets in the Lovelock menu."
+T("settings.recent_files.help", "")
 // English: "Remember window"
 T("settings.remember_window", "Fenster merken")
 // English: "Reopen the window where you closed it: monitor, place, size and fullscreen."
@@ -1310,7 +1621,8 @@ T("settings.save_backups", "Sicherungen")
 T("settings.save_backups.help", "Kopiert eine vorhandene Planetendatei nach work/backups, bevor ein neuer Spielstand sie ersetzt.")
 // English: "Save folder"
 T("settings.save_dir", "Speicherordner")
-// English: "For new saves, backups, screenshots and logs, all synced if the folder is.  Existing files are not moved."
+// The English text has changed.  Check the translation and delete this line.
+// English: "For your planets only; can be a synced folder.  Backups, quick saves and logs stay here.  Existing files are not moved."
 T("settings.save_dir.help", "Für neue Spielstände, Sicherungen, Bilder und Protokolle; alle im Sync, wenn der Ordner es ist.  Alte Dateien bleiben, wo sie sind.")
 // English: "Scale"
 T("settings.scale", "Größe")
@@ -1510,7 +1822,8 @@ T("setup.data_unwritable", "Lovelock kann nicht in %s schreiben.  Wählen Sie ei
 T("setup.found", "da")
 // English: "SimEarth folder:"
 T("setup.game_is", "SimEarth-Ordner:")
-// English: "Folder for new saves, screenshots and logs:"
+// The English text has changed.  Check the translation and delete this line.
+// English: "Folder for your planets.  It can be a synced one:"
 T("setup.intro_data", "Ordner für neue Spielstände, Bildschirmfotos und Protokolle:")
 // English: "Choose the folder with your copy of SimEarth for DOS, or drop it on this window.  Lovelock only reads it."
 T("setup.intro_game", "Wählen Sie den Ordner mit Ihrer Kopie von SimEarth für DOS, oder ziehen Sie ihn auf dieses Fenster.  Lovelock liest ihn nur.")
@@ -1549,7 +1862,7 @@ T("setup.some_missing", "Fehlende Dateien: %d.  Kopieren Sie sie aus Ihrem Origi
 // English: "Start SimEarth"
 T("setup.start", "SimEarth starten")
 // English: "Set up Lovelock (2 of 2): saves"
-T("setup.title_data", "Einrichten (2 von 2): Spielst?nde")
+T("setup.title_data", "Einrichten (2 von 2): Spielstände")
 // English: "Set up Lovelock (1 of 2): your SimEarth folder"
 T("setup.title_game", "Lovelock einrichten (1 von 2): Ihr SimEarth-Ordner")
 // English: "Set up Lovelock (1 of 2): game folder"
@@ -1672,8 +1985,8 @@ T("shot.no_frame", "es ist kein Bild da")
 T("shot.no_open", "Ordner öffnen geht auf diesem System nicht")
 // English: "no screenshot taken yet; press F12 first"
 T("shot.none", "noch kein Bildschirmfoto; drücken Sie erst F12")
-// English: "screenshot path is too long"
-T("shot.path_long", "der Pfad des Bildschirmfotos ist zu lang")
+// English: "the path is too long"
+T("shot.path_long", "der Pfad ist zu lang")
 // English: "Windows refused the image (error %lu)"
 T("shot.refused", "Windows hat das Bild abgelehnt (Fehler %lu)")
 // English: "another program, such as a sync program, is using the file.  Wait a moment and try again"

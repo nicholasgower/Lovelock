@@ -67,7 +67,7 @@ static const char *label(const PageSetup *ps, int item)
 static const char *intro(const PageSetup *ps)
 {
     return ps->screen
-        ? T("intro_data", "Folder for new saves, screenshots and logs:")
+        ? T("intro_data", "Folder for your planets.  It can be a synced one:")
         : T("intro_game", "Choose the folder with your copy of SimEarth for DOS, or "
                           "drop it on this window.  Lovelock only reads it.");
 }

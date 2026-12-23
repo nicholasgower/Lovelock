@@ -210,6 +210,9 @@ add status history or counts here; put details in the topic doc.
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
+| Autosaves, listing autosaves and backups | `docs/AUTOSAVE.md` |
+| Saved planets page, listing and removing saves | `docs/SAVE_MANAGER.md` |
+| Opening planets from outside, recent planets | `docs/OPEN_FILES.md` |
 | CPU use, benchmarks, hot code | `docs/PERFORMANCE.md` |
 | Crashes, dispatch misses, stack problems | `docs/DEBUGGING.md`, `docs/CRASH.md` |
 | Lift driver, overlays, binary layout | `docs/LIFT.md`, `docs/ANATOMY.md` |
@@ -220,9 +223,12 @@ add status history or counts here; put details in the topic doc.
 
 ## Runtime contracts to preserve
 
-- Guest file writes and deletes stay in the cwd, except planets the player saves to
-  a folder of their choice, which may be a synced one (`docs/CLOUD_SAVES.md`).
-  Never touch the game directory.  Backups and autosaves stay out of that folder.
+- Guest file writes and deletes stay in the cwd (the data folder), except planets.
+  Those go to the Save folder setting (`save_dir`) or a folder picked in the file
+  window, either of which may be a synced one (`docs/CLOUD_SAVES.md`).  Get it from
+  `save_dir_path(SAVE_DIR_PLAYER)`; never create it or fall back to another folder.
+  Backups, autosaves, quick-saves, logs and `work/` stay out of it.
+  Never touch the game directory.
 - With no options set, behavior and saves stay authentic.  Enhancements are off
   by default and leave no output or state when off.
 - Guest code runs on one thread.  Interrupts and input are delivered at function

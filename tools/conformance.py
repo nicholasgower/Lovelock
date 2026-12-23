@@ -44,6 +44,7 @@ import urllib.error
 import urllib.request
 import zlib
 from pathlib import Path
+import test_settings  # noqa: F401  (keeps the player's settings out)
 
 ROOT = Path(__file__).resolve().parent.parent
 

@@ -1622,6 +1622,8 @@ _SYNTHETIC_EXTRA_DATA_SPECS = (
     ("history_sample_count", "word", 0x4D1FB, 0x4B2D, 0x1F2B, 2),
     ("history_sample_buffer", "array", 0x49A01, 0x3B2D, 0xE731, 1152),
     ("history_category_rows", "table", 0x533C4, 0x5169, 0x1D34, 30),
+    # Read by src/recomp/host/guide_checklist.c.
+    ("world_dirty_flag", "byte", 0x52A1E, 0x5169, 0x138E, 1),
     # Read by src/recomp/host/guest_state.c.
     ("planet_name_field", "string", 0x4B20D, 0x3B2D, 0xFF3D, 22),
     ("scenario_selector_word", "word", 0x5214E, 0x5169, 0x0ABE, 2),

@@ -28,6 +28,7 @@
 #include <windows.h>
 #include <shellapi.h>
 #include "resource.h"
+#include "win_drop.h"
 #include "../platform/win_dpi.h"
 #endif
 
@@ -501,13 +502,8 @@ static void win_paint(HWND hwnd)
 
 static void win_drop(HDROP drop)
 {
-    static WCHAR wide[DROP_MAX];
     static char path[DROP_MAX];
-    UINT n = DragQueryFileW(drop, 0, NULL, 0);
-    if (n && n < DROP_MAX && DragQueryFileW(drop, 0, wide, DROP_MAX) == n &&
-        WideCharToMultiByte(CP_UTF8, 0, wide, -1, path, DROP_MAX, NULL, NULL))
-        dropped(path);
-    DragFinish(drop);
+    if (win_drop_take(drop, path, sizeof path)) dropped(path);
 }
 
 static LRESULT CALLBACK win_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)

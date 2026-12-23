@@ -298,6 +298,7 @@ Headless clean exits write `work/exit.bmp`.
   sends synthetic key-break edges for held host keys so input never sticks.
   Optional `--enhance mute-focus` also mutes host audio while unfocused, and
   `--mute-minimized` while the window is minimized.  Neither changes your own mute.
+  `--pause-unfocused` and `--pause-minimized` stop the planet's time instead.
 - Copy-protection prompts from New Planet/Load Planet are auto-answered from
   the public planetary fact table; pressing Continue with nothing entered
   proceeds.
@@ -320,6 +321,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_AUDIO_LATENCY` | `low`, `normal` (default), `high` or `very-high`; CLI `--audio-latency` overrides it, prefs `audio_latency` is the fallback |
 | `SIMEARTH_MUTE_MINIMIZED` | `1` silences the game while its window is minimized (default 0); CLI `--mute-minimized`/`--no-mute-minimized` overrides it, prefs `mute_minimized` is the fallback |
 | `SIMEARTH_PAUSE_WHILE_OPEN` | `1` stops the planet's time while a Lovelock page is open (default 0); CLI `--pause-while-open`/`--no-pause-while-open` overrides it, prefs `pause_while_open` is the fallback |
+| `SIMEARTH_PAUSE_UNFOCUSED`, `SIMEARTH_PAUSE_MINIMIZED` | `1` stops the planet's time while another window is active, or while the window is minimized (default 0); CLI `--pause-unfocused`, `--pause-minimized` and their `--no-` forms override them, prefs `pause_unfocused` and `pause_minimized` are the fallback |
 | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
 | `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
 | `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |
@@ -344,12 +346,16 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MAP_INSPECTOR` | `pointer` or `pinned` shows the map cell under the pointer (default `off`; [docs/MAP_INSPECTOR.md](docs/MAP_INSPECTOR.md)); CLI `--map-inspector` overrides it |
 | `SIMEARTH_EVENT_LOG` | `0` stops listing the game's notices in the event log (default `1`; [docs/EVENT_LOG.md](docs/EVENT_LOG.md)); CLI `--no-event-log` |
 | `SIMEARTH_EVENT_TOAST` | `1` shows each new event for a moment (default `0`); CLI `--event-toast` |
+| `SIMEARTH_CHECKLIST` | `1` shows a checklist for a first planet (default `0`; [docs/GUIDE.md](docs/GUIDE.md)); CLI `--checklist` |
 | `SIMEARTH_ENHANCE_TRACE` | `1` logs generic `[ENH] fire hook=... event=...` telemetry (also enabled by `SIMEARTH_TRACE`); no output when enhancements are off |
 | `SIMEARTH_ENHANCE_GUEST` | with `guest-trace`, custom comma/space-separated curated catalog ids or lifted names to trace instead of the default lifecycle set |
 | `SIMEARTH_TRACE` | set to 1 for DOS/BIOS/port/dispatch/input trace output |
 | `SIMEARTH_MEMDUMP` | set to 1 to dump `work/mem.bin` on exit |
 | `SIMEARTH_SUBSTITUTE_RESOURCES` | `1`/`0` (default 0; CLI `--substitute-resources`/`--no-substitute-resources` overrides): serve fallback lcegaIA/monoIA/tdygaIA from a private temp dir when the original file is missing/empty (explicit non-authentic fallback; see `docs/VIDEO.md`) |
 | `SIMEARTH_SAVE_BACKUPS` | host backups of existing cwd `.pla` saves before guest overwrite (default enabled; set to `0` to disable) |
+| `SIMEARTH_OPEN_FILES` | `0` refuses planets that are dropped on the window, opened from the desktop or named with `--open` (default `1`; [docs/OPEN_FILES.md](docs/OPEN_FILES.md)); CLI `--no-open-files` |
+| `SIMEARTH_RECENT_FILES` | `0` stops the list of recent planets (default `1`); CLI `--no-recent-files` |
+| `SIMEARTH_INSTANCE` | tests: name under which a running game takes files from another start; empty = none |
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand; not inside the game folder) |
 
 Host prefs format, precedence, window scaling/fullscreen and focus-loss details
@@ -537,6 +543,7 @@ Lovelock/
     GUEST_ABI.md           lifted CPU/memory/calling conventions, runtime hooks
     SAVE_FORMAT.md         .pla header/chunks and .pcx snapshot format rules
     SAVE_SERVICE.md        saving and loading without dialogs, and the quick slots
+    OPEN_FILES.md          planets opened from outside the game, recent planets
     TESTING.md             verification results and limits
     PLAYTEST.md            scripted playtest suite
     CONFORMANCE.md         headless dosbox-automation reference comparisons

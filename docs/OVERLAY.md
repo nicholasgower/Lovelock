@@ -35,7 +35,8 @@ its own layout and some have tabs of their own.
 | Pause / Unpause the planet | the same as the Pause key; the menu stays open |
 | Save planet..., Save planet as... | the game's own Save Planet and Save As |
 | Load planet... | asks for a file, then loads it like a [quick-load](SAVE_SERVICE.md), with a question if progress is unsaved.  If the system has no file window, the game's own Load Planet opens after the same question.  After map edits only the game asks |
-| Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md) | open that page above the menu |
+| Recent planets | opens a list of the planets saved or loaded last ([OPEN_FILES.md](OPEN_FILES.md)) |
+| [Saved planets](SAVE_MANAGER.md), Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md) | open that page above the menu |
 | Restart game... | asks, then restarts Lovelock |
 | Quit... | leaves; asks first if there is unsaved progress ([SAVE_SERVICE.md](SAVE_SERVICE.md#leaving)) |
 
@@ -208,7 +209,14 @@ value came from:
 | Audio | `audio_device` | `--audio-device NAME` | CLI > env `SIMEARTH_AUDIO_DEVICE` > prefs > default (system default) | **Hot-swappable** | Opens the Output device page instead of a text field.  `audio_output_set_device()` reopens only the output stream ([AUDIO.md](AUDIO.md#9-output-device-and-latency)). |
 | Audio | `audio_latency` | `--audio-latency low\|normal\|high\|very-high` | CLI > env `SIMEARTH_AUDIO_LATENCY` > prefs > default (`normal`) | **Hot-swappable** | `audio_output_set_latency()` reopens the output stream with another block size. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
-| Saves | `save_dir` | `--data-dir DIR` | CLI > env `RECOMPLAUNCHER_DATA`, `LOVELOCK_DATA` > prefs > default (current folder) | **Restart required** | The process enters this folder before boot.  It must be writable and outside the game folder; existing files are not moved. |
+| Saves | `autosave` | `--autosave` / `--no-autosave` | CLI > env `SIMEARTH_AUTOSAVE` > prefs > default (`off`) | **Hot-swappable** | Starts or stops autosaves; the interval starts again ([AUTOSAVE.md](AUTOSAVE.md)). |
+| Saves | `autosave_minutes` | `--autosave-minutes 0..120` | CLI > env `SIMEARTH_AUTOSAVE_MINUTES` > prefs > default (`10`) | **Hot-swappable** | The running interval is compared with the new length.  Step 5. |
+| Saves | `autosave_years` | `--autosave-years off\|10\|...\|1b` | CLI > env `SIMEARTH_AUTOSAVE_YEARS` > prefs > default (`off`) | **Hot-swappable** | As above, in years on the planet. |
+| Saves | `autosave_quit` | `--autosave-quit` / `--no-autosave-quit` | CLI > env `SIMEARTH_AUTOSAVE_QUIT` > prefs > default (`on`) | **Hot-swappable** | Read when the game ends. |
+| Saves | `autosave_slots` | `--autosave-slots 1..50` | CLI > env `SIMEARTH_AUTOSAVE_SLOTS` > prefs > default (`5`) | **Hot-swappable** | The next autosave removes what is too many. |
+| Saves | `save_dir` | `--data-dir DIR` | CLI > env `RECOMPLAUNCHER_DATA`, `LOVELOCK_DATA` > prefs > default (current folder) | **Restart required** | For planets only (`save_dir_set_player()`); `--data-dir` and the variables move everything instead.  It must be writable and outside the game folder; existing files are not moved ([CLOUD_SAVES.md](CLOUD_SAVES.md)). |
+| Saves | `open_files` | `--open-files` / `--no-open-files` | CLI > env `SIMEARTH_OPEN_FILES` > prefs > default (`on`) | **Hot-swappable** | The next dropped file or file from another start is loaded or refused ([OPEN_FILES.md](OPEN_FILES.md)). |
+| Saves | `recent_files` | `--recent-files` / `--no-recent-files` | CLI > env `SIMEARTH_RECENT_FILES` > prefs > default (`on`) | **Hot-swappable** | Starts or stops adding planets; while off, the list reads as empty ([OPEN_FILES.md](OPEN_FILES.md)). |
 | Audio | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
 | Audio | `gain_speaker` | `--gain-speaker 0..200` | CLI > env `SIMEARTH_GAIN_SPEAKER` > prefs > default (`100`) | **Hot-swappable** | Level of one synth in percent; step ±10.  `audio_set_source_gain()` fades to it over 10 ms ([AUDIO.md](AUDIO.md#7-mixer)). |
 | Audio | `gain_adlib` | `--gain-adlib 0..200` | CLI > env `SIMEARTH_GAIN_ADLIB` > prefs > default (`100`) | **Hot-swappable** | As above. |
@@ -223,8 +231,11 @@ value came from:
 | Enhancements | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
 | Enhancements | `map_inspector` | `--map-inspector off\|pointer\|pinned` | CLI > env `SIMEARTH_MAP_INSPECTOR` > prefs > default (`off`) | **Hot-swappable** | Opens or closes the inspector's HUD page ([MAP_INSPECTOR.md](MAP_INSPECTOR.md)). |
 | Enhancements | `pause_while_open` | `--pause-while-open` / `--no-pause-while-open` | CLI > env `SIMEARTH_PAUSE_WHILE_OPEN` > prefs > default (`off`) | **Hot-swappable** | Pauses the planet while a page is open ([Menu](#menu)) |
+| Enhancements | `pause_unfocused` | `--pause-unfocused` / `--no-pause-unfocused` | CLI > env `SIMEARTH_PAUSE_UNFOCUSED` > prefs > default (`off`) | **Hot-swappable** | Pauses the planet while another window is active ([QOL.md](QOL.md#focus-loss-input-safety)) |
+| Enhancements | `pause_minimized` | `--pause-minimized` / `--no-pause-minimized` | CLI > env `SIMEARTH_PAUSE_MINIMIZED` > prefs > default (`off`) | **Hot-swappable** | As above, while the window is minimized; also at once if it already is |
 | Enhancements | `event_log` | `--event-log` / `--no-event-log` | CLI > env `SIMEARTH_EVENT_LOG` > prefs > default (`on`) | **Hot-swappable** | Starts or stops recording; what is listed stays ([EVENT_LOG.md](EVENT_LOG.md)). |
 | Enhancements | `event_toast` | `--event-toast` / `--no-event-toast` | CLI > env `SIMEARTH_EVENT_TOAST` > prefs > default (`off`) | **Hot-swappable** | The next new entry is shown for a moment. |
+| Enhancements | `checklist` | `--checklist` / `--no-checklist` | CLI > env `SIMEARTH_CHECKLIST` > prefs > default (`off`) | **Hot-swappable** | Shows or hides the [guide panel](GUIDE.md). |
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
 | Display | `ui_contrast` | `--ui-contrast auto\|normal\|high` | CLI > env `SIMEARTH_UI_CONTRAST` > prefs > default (`auto`) | **Hot-swappable** | Every page is drawn in the other colors at once ([Accessibility](#accessibility)). |
 | Display | `ui_text_size` | `--ui-text-size auto\|normal\|large` | CLI > env `SIMEARTH_UI_TEXT_SIZE` > prefs > default (`auto`) | **Hot-swappable** | Every page is laid out again at once ([Accessibility](#accessibility)). |
@@ -241,6 +252,8 @@ Excluded intentionally:
   overlay's prefs path and is preserved across Restart game, as is `--data-dir`.
 - The hidden prefs key `device_volumes` holds the volume of each output device.  It is
   written when Volume changes, and a reset of the Audio tab or of everything removes it.
+- The hidden prefs key `guide_seen` holds the player's progress in the [guide](GUIDE.md).
+  A reset of the Enhancements tab or of everything removes it.
 - The prefs key `window_state` is data that Lovelock writes on a clean close.  It
   is in the settings table as a hidden row (`HOST_SET_HIDDEN`): not shown and not
   in the reset counts, but cleared by **Reset all** and by the reset of the
@@ -682,16 +695,20 @@ every C test it finds:
 |------|--------|--------|
 | `tools/host_tests/error_page_test.c` | 26,380 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
 | `tools/host_ui_test.c` | 390 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 3,569 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 2,043 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/host_settings_test.c` | 4,812 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 2,449 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 897 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, the themes and their contrast |
 | `tools/host_tests/host_theme_test.c` | 40 | which look the settings and the system choose |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 102,751 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 132,296 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 111,518 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/events_test.c` | 80,844 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
+| `tools/host_tests/guide_test.c` | 6,507 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
+| `tools/host_tests/save_catalog_test.c` | 92 | saved planets: listing, damaged files, previews equal to the map viewer; copy, rename, remove, trash; the game folder stays unchanged ([SAVE_MANAGER.md](SAVE_MANAGER.md)) |
+| `tools/host_tests/page_saves_test.c` | 45,907 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |
+| `tools/host_tests/open_files_test.c` | 11,008 | recent planets and their page, open requests, `--open`, handing a file to another process, the desktop association against made-up targets |
 | `tools/host_tests/mapview_test.c` | 1,504,065 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 813 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_hub_test.c` | 28,871 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |
@@ -704,7 +721,7 @@ every C test it finds:
 | `tools/host_tests/window_size_test.c` | 4,756 | window size for each `scale`, aspect and monitor scaling, and moves between them |
 | `tools/host_tests/window_state_test.c` | 970 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |
-| `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
+| `tools/host_tests/host_present_test.c` | 27,543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
 | `tools/host_tests/log_line_test.c` | 30 | trace lines reach stderr in one write, at once and complete, also when long or from two threads |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and

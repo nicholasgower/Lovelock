@@ -52,6 +52,7 @@ import host_text_catalog  # noqa: E402
 import overlay_rows  # noqa: E402
 import symbol_metadata  # noqa: E402
 import test_clock  # noqa: E402
+import test_settings  # noqa: F401  (keeps the player's settings out)
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
 from mode_test import make_game_dir
@@ -777,11 +778,13 @@ class BootSuite:
         def click(t: int) -> str:
             return f"{t}:mouse:{x}:{y}:0:1;{t + 20}:mouse:{x}:{y}:0:0"
 
-        for name, last, want in (("double_click", 0, 0), ("slow_click", 2200, 1)):
+        opened = 1000 + 60 * len(entry("restart"))
+        for name, last, want in (("double_click", 0, 0),
+                                 ("slow_click", opened + 900, 1)):
             r = self.run("menu_restart_" + name, g, timeout=20, ui_script=script(
                 1000, *(f"key:{k}" for k in entry("restart"))) + ";" +
-                click(1000 + 60 * len(entry("restart"))) +
-                (";" + click(last) if last else ""), seconds=3)
+                click(opened) +
+                (";" + click(last) if last else ""), seconds=4)
             n = r["text"].count("[UI] restart_requested")
             self.check("menu_restart_" + name, [] if n == want and
                        "[UI] restart_confirm" in r["text"] else
@@ -1566,15 +1569,20 @@ class BootSuite:
                 fails.append(f"changes {got}, expected {want}")
             self.check("monitor_sdl_" + name, fails)
 
+        # Only Windows places a first window itself and makes an automatic size
+        # smaller (docs/QOL.md, "Monitor scaling"); elsewhere the system does.
+        windows = os.name == "nt"
+        placed = ["placed at 0,"] if windows else []
+
         # First window: 3x with title bar and borders does not fit 1920x1200 at
         # 150%, and the window opens inside the monitor.
-        case("first_fits", "0,0,1920,1200,144", [], "",
-             ["dpi=144", "placed at 0,"])
+        case("first_fits", "0,0,1920,1200,144", [], "", ["dpi=144"] + placed)
 
         # Both at 100%: the automatic size is for the monitor the window is on,
         # here a small second one, not for the primary one.
         case("small_second", "0,0,1920,1080,96;1920,0,1200,700,96", [], "",
-             ["window restore at=2000,100 size=640x350"],
+             ["window restore at=2000,100 size=640x350" if windows else
+              "window restore at=1920,40 size=1280x700"],
              "window_state = at=2000,100 size=800x500 max=0 full=0 "
              "screen=1920,0,1200,700 mode=640x350 set=2,square/0 dpi=96 name=SIM2\n")
 
@@ -1589,7 +1597,7 @@ class BootSuite:
         # would have its center on the right again; then back.
         case("drop_near_edge", "2880,0,1920,1080,96;0,0,2880,1800,144",
              ["--scale", "2"], "900:winpos:3000:200;1500:winpos:2112:300;2100:winpos:2600:200",
-             ["dpi=144 client=1920x1050", "placed at 0,",   # opened on the left
+             ["dpi=144 client=1920x1050", *placed,          # opened on the left
               "dpi=96 client=1280x700", "moved to 3320,375",
               "dpi=144 client=1920x1050", "moved to 960,125",
               "dpi=96 client=1280x700", "moved to 2920,375"])

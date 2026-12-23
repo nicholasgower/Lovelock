@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 import playtest as pt
+import test_settings  # noqa: F401  (keeps the player's settings out)
 
 ROOT = Path(__file__).resolve().parent.parent
 # Guest stack inside the dump: contents below the live SP are leftovers of

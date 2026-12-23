@@ -737,6 +737,16 @@ static int fd_is_synthetic(const char *name)
     return file_dialog_lookup_mapping(name, NULL, NULL, 0);
 }
 
+/* A plain name in the Save folder, if one is set and there. */
+static void fd_in_save_folder(char *path, size_t n)
+{
+    char dir[FD_PATH_MAX], full[FD_PATH_MAX];
+    if (host_path_base(path) == path && save_dir_path(SAVE_DIR_PLAYER, dir, sizeof dir) &&
+        strcmp(dir, ".") && host_path_kind(dir) == HOST_PATH_DIR &&
+        save_player_path(path, full, sizeof full) && strlen(full) < n)
+        strcpy(path, full);
+}
+
 /* A CP437 character takes up to three bytes in UTF-8. */
 #define PLANET_UTF8_MAX (GUEST_PLANET_NAME_MAX * 3 + 1)
 
@@ -769,14 +779,19 @@ static void fd_build_default_name(CPU *cpu, int is_save, char *out,
         if (g_prev_default_valid && g_prev_default[0] &&
             !fd_is_synthetic(g_prev_default)) {
             snprintf(out, outsz, "%s", g_prev_default);
+            fd_in_save_folder(out, outsz);
             return;
         }
         fd_planet_file_name(cpu, out, outsz);
+        fd_in_save_folder(out, outsz);
     } else {
         const char *last = g_last_load_path[0] ? g_last_load_path
                                                : g_last_save_path;
         if (last[0]) {
             if (!host_path_dir(last, out, outsz)) out[0] = 0;
+        } else if (!save_dir_path(SAVE_DIR_PLAYER, out, outsz) || !strcmp(out, ".") ||
+                   host_path_kind(out) != HOST_PATH_DIR) {
+            out[0] = 0;
         }
     }
 }
@@ -830,6 +845,7 @@ FileDialogResult file_dialog_ask_save(CPU *cpu, const char *title, char *out,
     memset(&req, 0, sizeof req);
     if (!file_dialog_enabled()) return FILE_DIALOG_RESULT_UNAVAILABLE;
     fd_planet_file_name(cpu, suggest, sizeof suggest);
+    fd_in_save_folder(suggest, sizeof suggest);
     req.is_save = 1;
     req.title = title ? title : fd_title_save();
     req.filter_label = fd_filter_planets();
@@ -971,10 +987,13 @@ static int fd_handle_picker(CPU *cpu)
     } else {
         fprintf(stderr, "[DIALOG] host %s dialog failed (%s); using guest picker\n",
                 kind_name, g_last_error[0] ? g_last_error : "error");
-        if (!refused)
-            host_error_report(HOST_ERR_DIALOG, ".", is_save ?
+        if (!save_dir_path(SAVE_DIR_PLAYER, default_buf, sizeof default_buf))
+            strcpy(default_buf, ".");
+        if (!refused)       /* the folder that the game's own list shows */
+            host_error_report(HOST_ERR_DIALOG, default_buf, is_save ?
                               host_text("dialog.failed_save", "The save window failed: %s") :
-                              host_text("dialog.failed_load", "The load window failed: %s"), g_last_error[0] ? g_last_error : "error");
+                              host_text("dialog.failed_load", "The load window failed: %s"),
+                              g_last_error[0] ? g_last_error : "error");
     }
     return 0;
 }

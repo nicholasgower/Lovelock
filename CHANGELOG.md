@@ -10,6 +10,52 @@
   unless you choose: a contrast theme, or a text size of 150% or more.  Tab now
   reaches the buttons of the sound device, shortcut and reference pages, and text
   that was cut off in small windows now fits.  The game itself looks the same.
+- **Pause when you look away (`docs/QOL.md`, #29):** turn on **Pause unfocused** or
+  **Pause minimized** on the Enhancements tab to stop time while another window is
+  active or while the game is minimized.  Coming back brings back the speed you had,
+  and a planet you paused yourself stays paused.  Both are off by default and work
+  alongside **Pause while open**.  Also `--pause-unfocused` and `--pause-minimized`,
+  `SIMEARTH_PAUSE_UNFOCUSED` and `SIMEARTH_PAUSE_MINIMIZED`, or prefs
+  `pause_unfocused` and `pause_minimized`.
+- **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
+  try on your first planet, ticked off as you do them.  It never stops the game or
+  takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
+- **Autosaves (`docs/AUTOSAVE.md`, #30):** Lovelock can save your planet by itself:
+  every few minutes, after a number of years on the planet, and when you quit.  Turn
+  on **Autosave** on the Saves tab of the settings; it is off by default.  The newest
+  five for each planet name are kept in `work/autosaves`, apart from your own saves.
+  An autosave never interrupts you and waits while a menu or dialog is open.
+- **Saved planets (`docs/SAVE_MANAGER.md`, #34):** the F9 menu has a page that lists
+  your planets, quick saves and backups with a small map, name, type and date.  Load,
+  copy, rename or remove them there.  Removed files go to the trash if your system has
+  one, and Lovelock always asks first.
+- **Open planets directly (`docs/OPEN_FILES.md`, #37):** drop a `.pla` file on the
+  window, or start Lovelock with `--open` and the file.  If Lovelock is already running,
+  the planet opens there.  **Recent planets** in the F9 menu lists the last ten planets
+  you saved or loaded, and can make your desktop open `.pla` files with Lovelock.  That
+  is off until you turn it on, applies only to your user account, and can be undone.
+  Lovelock asks first if you would lose unsaved progress.  Dropped files and the list
+  can be turned off on the Saves tab of the settings.
+
+### Changed
+
+- **Save folder holds only planets (`docs/CLOUD_SAVES.md`, #74):** the setting can now
+  be a synced folder.  Backups, quick saves, screenshots and logs stay on this computer,
+  in `data` beside the settings file.  Your quick saves are copied there at the next
+  start; older backups and screenshots stay where they are.  If the folder disappears
+  while you play, the save fails with a message and your planet goes on.  `--data-dir`
+  and launchers still move everything.
+
+### Fixed
+
+- **Loading saves on Linux:** the game's own Load Planet list could not open a save
+  with small letters in its name, such as `test.pla`.  If the game folder had a planet
+  of the same name, that one was loaded instead.  Saving under a name that exists in
+  other letters now replaces that file, as in DOS.
+- **SimEarth folders with small letters on Linux:** a folder with `simearth.exe`,
+  `shared.ndx` and so on is accepted.  Setup called it damaged.
+- **First start on Linux and macOS:** setup no longer takes the current folder for
+  your SimEarth folder when the settings file names an `exe` that is gone.
 
 ## 0.7.0 — 2026-12-22
 

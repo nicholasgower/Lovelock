@@ -35,7 +35,8 @@ int save_dir_prepare(const char *dir, const char *game_dir,
 /* ---- locations ---------------------------------------------------------- */
 
 typedef enum {
-    SAVE_DIR_PLAYER,        /* the player's own saves: the current folder */
+    SAVE_DIR_PLAYER,        /* the player's own saves: save_dir_set_player(), or
+                             * the current folder */
     SAVE_DIR_QUICK,         /* work/quick */
     SAVE_DIR_AUTOSAVES,     /* work/autosaves */
     /* Copies and autosaves stay on this computer: never put these beside the
@@ -45,6 +46,15 @@ typedef enum {
 
 /* Relative to the data folder unless the player gave a full path. */
 int save_dir_path(SaveDirKind kind, char *out, size_t n);
+
+/* The Save folder setting: an absolute path for SAVE_DIR_PLAYER, or "" for the
+ * current folder.  Nothing else moves.  Returns 0 if DIR is too long. */
+int save_dir_set_player(const char *dir);
+
+/* A file named NAME (no folder) among the player's own saves: NAME itself without
+ * a Save folder.  The folder can be missing; it is never made again, because a
+ * drive that is not connected would get a stand-in. */
+int save_player_path(const char *name, char *out, size_t n);
 
 /* ---- names -------------------------------------------------------------- */
 

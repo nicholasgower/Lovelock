@@ -1791,6 +1791,24 @@ evidence = ["src/recomp/gen/recomp_003.c fn_0BEF5 (calls fn_1676C/fn_1AB70/fn_11
 notes = "Generated body is long with a 7-way computed switch (cases 0x602..? jump table at 0BA9:0691); individual scenario-to-0ABE mapping beyond direct writes of 2 and 6 was not fully decoded."
 
 [[functions]]
+id = "quit_save_prompt"
+name = "quit_save_prompt"
+module = "newplanet_ui"
+linear = 0x0C629
+segment = 0x0BA9
+offset = 0x0B99
+overlay = -1
+lifted_name = "fn_0C629"
+kind = "ui_flow"
+calling_convention = "Resident far function (retf) at 0BA9:0B99; no stack args; 0x18-byte frame."
+purpose = "The File > Quit command: without a planet (5169:0ABE is 0) it goes straight on to end the game.  Otherwise it opens window 0x1900 (Save Changes) and tracks it: Yes calls the save writer through thunk fn_2ABC2 with 0 (Save As) and asks again if that returns 0, No goes on to quit, Cancel returns."
+entry_exit = "Called from the event loop fn_04CA4 (return segment 048D) for File command 7, never from inside a simulation step."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_003.c fn_0C629 (0ABE test, fn_1B82E(0x1900), fn_2ABC2 call)", "src/recomp/gen/recomp_001.c fn_04CA4 call", "docs/SAVE_SERVICE.md section 7", "tools/playtest.py autosaves (autosaves_quit saves at this entry)"]
+notes = "save_service.c saves the last autosave at entry.  The game calls its own save writer from inside this function, so the state allows it."
+
+[[functions]]
 id = "save_load_path_dialog"
 name = "save_load_path_dialog"
 module = "save_load_snapshot"
@@ -4663,7 +4681,7 @@ offset = 0x138E
 size = 1
 purpose = "Unsaved-planet / dirty-state flag at DGROUP:138E: tested by new_planet_start_flow fn_0BEF5 before prompting to save/discard, set to 0 before starting a scenario and cleared by save_planet_writer on successful save."
 confidence = "medium"
-evidence = ["src/recomp/gen/recomp_019.c ovl24_2E747 clears es:[0x138E] (ES=DS:C792=5169) after successful write", "src/recomp/gen/recomp_003.c fn_0BEF5 tests byte ds:[C56E]->es:[0x138E] and clears it before scenario setup", "src/recomp/gen/recomp_019.c ovl24_2E550 checks byte es:[0x138E] in copy-protection/unsaved prompt path"]
+evidence = ["src/recomp/gen/recomp_019.c ovl24_2E747 clears es:[0x138E] (ES=DS:C792=5169) after successful write", "src/recomp/gen/recomp_003.c fn_0BEF5 tests byte ds:[C56E]->es:[0x138E] and clears it before scenario setup", "src/recomp/gen/recomp_019.c ovl24_2E550 checks byte es:[0x138E] in copy-protection/unsaved prompt path", "every write of 1 is in overlay 26 (map tools): recomp_019.c and recomp_020.c", "playtest first_planet: goes from 0 to 1 when land is painted"]
 notes = "Not part of the .pla chunk table; runtime-only dirty state cleared on save/new-planet."
 
 [[functions]]

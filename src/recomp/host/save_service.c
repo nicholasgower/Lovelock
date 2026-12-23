@@ -98,7 +98,18 @@ static struct {
     HostStat opening_stat;
     char why[400];              /* SaveOutcome.why */
     const char *seen[2][16];    /* hooks that have fired, for the trace */
+    unsigned saves;             /* save_service_player_saves() */
 } g;
+
+static void (*g_on_quit)(CPU *cpu);
+static void (*g_on_file)(const char *path);
+
+void save_service_on_file(void (*fn)(const char *path)) { g_on_file = fn; }
+
+static void used_file(const char *path)
+{
+    if (g_on_file && path[0]) g_on_file(path);
+}
 
 /* ---- guest memory ------------------------------------------------------- */
 
@@ -175,6 +186,8 @@ static int run(void *user, CPU *cpu);
 static void finish(SaveResult result, unsigned file_errors, int planet_lost)
 {
     unsigned i = g.id % SAVE_HISTORY;
+    if (result == SAVE_OK && g.op == SAVE_OP_SAVE && !(g.flags & SAVE_KEEP_UNSAVED))
+        g.saves++;
     g.done[i].id = g.id;
     g.done[i].out.result = result;
     g.done[i].out.file_errors = file_errors;
@@ -254,6 +267,8 @@ int save_service_busy(void)
     settle();
     return g.id != 0;
 }
+
+uint32_t save_service_planet(void) { return g.planet_no; }
 
 const char *save_outcome_text(const SaveOutcome *o)
 {
@@ -362,7 +377,10 @@ static void do_save(CPU *cpu)
             guest_cp437_to_utf8(meta.name, g.planet, sizeof g.planet);
         g.time_utc = (int64_t)time(NULL);
         g.any = progress_now(cpu);
-        if (!(g.flags & SAVE_KEEP_UNSAVED)) g.player = g.any;
+        if (!(g.flags & SAVE_KEEP_UNSAVED)) {
+            g.player = g.any;
+            used_file(g.path);
+        }
     }
     finish(ok ? SAVE_OK : g.result, 0, 0);
 }
@@ -400,7 +418,9 @@ static void do_load(CPU *cpu)
              g.pos == PLA_FILE_SIZE;
     if (!ok && !g.opened) {                 /* the planet was not touched */
         memcpy(name, old_name, sizeof old_name);
-        finish(SAVE_FAIL_READ, 0, 0);
+        /* The game asked its question, and it was not answered. */
+        finish((g.flags & SAVE_ASK_PROTECTION) && !cpu->mem[at(DGROUP, D_ANSWERED)] ?
+               SAVE_FAIL_CANCELLED : SAVE_FAIL_READ, 0, 0);
         return;
     }
     /* No current file: Save Planet asks for a name, so it cannot overwrite the
@@ -412,6 +432,7 @@ static void do_load(CPU *cpu)
     if (ok) {
         g.player = g.any = progress_now(cpu);
         save_service_report_copies(g.path);
+        used_file(g.path);
     } else wr16(cpu, at(DGROUP, D_PLANET), 0);    /* do not run half a planet */
     finish(ok ? SAVE_OK : SAVE_FAIL_READ, 0, !ok);
 }
@@ -425,6 +446,31 @@ static int run(void *user, CPU *cpu)
     free(g.data);
     g.data = NULL;
     return g.done[id % SAVE_HISTORY].out.result != SAVE_OK;
+}
+
+int save_service_save_now(CPU *cpu, const SaveRequest *req, SaveOutcome *out)
+{
+    settle();
+    if (!SAVE_TXN_SUPPORTED || !req || req->op != SAVE_OP_SAVE || !req->path ||
+        !req->path[0] || strlen(req->path) >= sizeof g.path) return 0;
+    if (g.id && (!(g.flags & SAVE_KEEP_UNSAVED) || save_service_cancel(g.id) != 0))
+        return 0;
+    if (!++g.last_id) g.last_id = 1;
+    SaveTicket id = g.id = g.last_id;
+    g.op = SAVE_OP_SAVE;
+    g.flags = req->flags;
+    g.asked_no = g.planet_no;
+    strcpy(g.path, req->path);
+    CPU saved = *cpu;
+    cpu->ds = DGROUP;
+    cpu->flags &= ~FLAG_DF;
+    if (planet_running(cpu)) (void)run(NULL, cpu);
+    else finish(SAVE_FAIL_NO_PLANET, 0, 0);
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    if (out) *out = g.done[id % SAVE_HISTORY].out;
+    return 1;
 }
 
 /* ---- what the game sees during the call --------------------------------- */
@@ -534,7 +580,8 @@ static int answer(CPU *cpu, const char *fn)
         return skip(cpu, 0);
     if (!strcmp(fn, "fn_1AB70"))                /* 1: discard the changes */
         return skip(cpu, stack_word(cpu, 2) == D_UNSAVED_TEXT);
-    if (!strcmp(fn, "fn_1676C") && !cpu->mem[at(DGROUP, D_ANSWERED)])
+    if (!strcmp(fn, "fn_1676C") && !cpu->mem[at(DGROUP, D_ANSWERED)] &&
+        !(g.flags & SAVE_ASK_PROTECTION))
         return skip(cpu, 1);                    /* copy protection */
     return 0;
 }
@@ -561,9 +608,11 @@ static void remember_file(CPU *cpu, int loaded)
     else if (g.file[0]) (void)host_stat(g.file, &g.file_stat);
     g.opening[0] = 0;
     if (trace_enabled()) trace_log("[SERVICE] file '%s'\n", g.file);
+    used_file(g.file);
 }
 
 const char *save_service_current_file(void) { return g.file; }
+unsigned save_service_player_saves(void) { return g.saves; }
 
 SaveFileChange save_service_file_change(void)
 {
@@ -596,6 +645,7 @@ static void watch(CPU *cpu, const char *fn)
 {
     if (!strcmp(fn, "fn_1A821")) {
         if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu)) {
+            g.saves++;
             g.player = g.any = progress_now(cpu);
             fired(1, fn);
             remember_file(cpu, 0);
@@ -630,9 +680,13 @@ static void watch(CPU *cpu, const char *fn)
     }
 }
 
+void save_service_on_quit(void (*fn)(CPU *cpu)) { g_on_quit = fn; }
+
 int save_service_guest_enter(CPU *cpu, const char *fn)
 {
     if (!g.running) {
+        if (g_on_quit && !strcmp(fn, "fn_0C629") &&
+            stack_word(cpu, 1) == CS_EVENT_LOOP) g_on_quit(cpu);
         if (fn[0] == 'f' && fn[3] <= '1') watch(cpu, fn);
         return 0;
     }
