@@ -149,12 +149,14 @@ static void test_mouse(int w, int h)
             click(r);
         }
         CHECKF(g_ui.tab == tab, "%dx%d tab %d by mouse", w, h, tab);
+        host_ui_mouse_move(&g_ui, w / 2, h / 2);    /* lays out g_ui.list */
+        int full = (g_ui.list.row_h - 1) * host_pages_view(&g_ui.pages).scale;
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const HostSetting *s = host_setting(id);
             int here = (int)s->tab == tab;
             /* The Audio tab scrolls in a small window. */
             for (int k = 0; here && k < 9 && (!host_ui_row_rect(&g_ui, id, &r) ||
-                                              r.h < 9 * h / 200); k++)
+                                              r.h < full); k++)
                 host_ui_mouse_wheel(&g_ui, w / 2, h / 2, -1);
             CHECKF(host_ui_row_rect(&g_ui, id, &r) == here, "%s only on its tab",
                    s->key);
@@ -512,11 +514,17 @@ static void test_clipboard_on_every_tab(void)
 }
 
 static AudioMeters g_levels;
-static int g_tone_calls, g_tone_ok;
+static int g_tone_calls, g_tone_ok, g_tone_speaker;
 static void on_meters(void *user, AudioMeters *out) { (void)user; *out = g_levels; }
 static unsigned g_mute_sources;
 static unsigned on_mute(void *user) { (void)user; return g_mute_sources; }
-static int on_tone(void *user) { (void)user; g_tone_calls++; return g_tone_ok; }
+static int on_tone(void *user, int speaker)
+{
+    (void)user;
+    g_tone_calls++;
+    g_tone_speaker = speaker;
+    return g_tone_ok;
+}
 
 static void test_audio_tab(void)
 {
@@ -552,7 +560,7 @@ static void test_audio_tab(void)
     g_tone_ok = 1;
     CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_TEST_TONE, &r));
     click(r);
-    CHECK(g_tone_calls == 2 && !g_ui.status_is_error);
+    CHECK(g_tone_calls == 2 && !g_ui.status_is_error && !g_tone_speaker);
     CHECK(logged("[UI] test_tone played=0") && logged("[UI] test_tone played=1"));
 
     /* It does not claim to play when nothing would be heard. */
@@ -572,6 +580,29 @@ static void test_audio_tab(void)
     click(r);
     CHECK(g_tone_calls == 2 && g_ui.status_is_error && strstr(g_ui.status, "minimized"));
     g_mute_sources = 0;
+
+    /* Speaker tone and its preview. */
+    settings_goto(&g_ui, HOST_UI_SET_SPEAKER_TONE);
+    CHECK(g_ui.s[HOST_UI_SET_SPEAKER_TONE].i == 0);
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(host_apply_speaker_tone_call.i == 1 &&
+          strstr(get(), "speaker_tone = softened\n"));
+    key(HOST_UI_KEY_RIGHT);
+    CHECK(host_apply_speaker_tone_call.i == 2 &&
+          strstr(get(), "speaker_tone = low-pass\n"));
+    settings_goto(&g_ui, HOST_UI_SET_SPEAKER_CUTOFF);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(host_apply_speaker_cutoff_call.i == 1500 &&
+          strstr(get(), "speaker_cutoff = 1500\n"));
+    CHECK(settings_goto(&g_ui, HOST_UI_ROW_SPEAKER_TONE) && g_tone_calls == 2);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_tone_calls == 3 && g_tone_speaker == 1 && !g_ui.status_is_error);
+    CHECK(logged("[UI] speaker_tone played=1"));
+    set(HOST_UI_SET_GAIN_SPEAKER, "0", HOST_UI_SRC_PREFS);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_tone_calls == 3 && g_ui.status_is_error &&
+          strstr(g_ui.status, "Speaker level is 0"));
+    set(HOST_UI_SET_GAIN_SPEAKER, "100", HOST_UI_SRC_PREFS);
 
     /* Meters redraw when they move, only on this tab, only while open. */
     g_levels.clipped = 3;                   /* before the first look */

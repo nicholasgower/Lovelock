@@ -32,6 +32,9 @@ overlay use (default) nothing is drawn or logged.
 --windowed              start windowed (default)
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
+--mute-minimized / --no-mute-minimized
+                        silence while the window is minimized (default off; env
+                        SIMEARTH_MUTE_MINIMIZED; see docs/AUDIO.md, "Mute sources")
 --gain-speaker, --gain-adlib, --gain-covox, --gain-tandy 0..200
                         level of each synth in percent; export
                         SIMEARTH_GAIN_SPEAKER/_ADLIB/_COVOX/_TANDY
@@ -40,6 +43,12 @@ overlay use (default) nothing is drawn or logged.
 --limiter / --no-limiter
                         export SIMEARTH_LIMITER=1 / 0 (all: docs/AUDIO.md
                         section 7)
+--speaker-tone authentic|softened|low-pass
+                        soften the PC speaker (only with --sound pc or config
+                        and Sound Mode I); export SIMEARTH_SPEAKER_TONE
+--speaker-cutoff 500..8000
+                        cutoff in Hz for low-pass; export
+                        SIMEARTH_SPEAKER_CUTOFF (both: docs/AUDIO.md section 8)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
 --sound MODE            guest sound system: auto (default: upgrade an
@@ -88,7 +97,7 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_SAVE_BACKUPS`, `SIMEARTH_SOUND`,
    `SIMEARTH_SUBSTITUTE_RESOURCES`, `SIMEARTH_DIR`, `SIMEARTH_PREFS`,
    `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
-   `SIMEARTH_MAP_INSPECTOR`)
+   `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_MUTE_MINIMIZED`)
 3. host prefs file
 4. built-in default
 
@@ -137,10 +146,13 @@ scale = fit            # 1 | 2 | 3 | fit   (omit/auto = authentic default)
 fullscreen = false     # 1/0, true/false, yes/no, on/off
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
+mute_minimized = off   # silence while the window is minimized
 gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tandy
 balance = 0            # -100 left .. 100 right
 mono = off             # same sound on both sides
 limiter = off          # keep loud peaks from clipping
+speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode only)
+speaker_cutoff = 2000  # 500..8000 Hz, for low-pass
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
@@ -509,10 +521,10 @@ On Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)` and SDL2
   key.
 - Mute-on-focus-loss is available as the opt-in `mute-focus` enhancement
   (`--enhance mute-focus` / `SIMEARTH_ENHANCE=mute-focus` / prefs
-  `enhance = mute-focus`).  It uses the same focus-lost/focus-gained events,
-  saves the host master mute state on loss, mutes via
-  `audio_set_master_mute(1)` and restores the saved value on gain; the default
-  off path is unchanged.  See [ENHANCEMENTS.md](ENHANCEMENTS.md).
+  `enhance = mute-focus`).  It uses the same focus-lost/focus-gained events and
+  leaves the user's mute alone; the default off path is unchanged.  See
+  [ENHANCEMENTS.md](ENHANCEMENTS.md).  `mute_minimized` does the same for a
+  minimized window ([AUDIO.md](AUDIO.md#mute-sources)).
 
 Trace evidence (with `SIMEARTH_TRACE=1`): `[HOST] focus-lost release
 keys=N` (SDL2 may synthesize a key-up before `FOCUS_LOST`, so this host trace
@@ -840,9 +852,9 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (420 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 10,731 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 11,599 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
-35 boot cases (38 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
+40 boot cases (43 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot
 persistence, mouse wheel switched live, CLI lock, restart-required rows, text edit,
 reset all, restart cancel,

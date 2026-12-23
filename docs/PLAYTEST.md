@@ -538,7 +538,7 @@ under `--jobs > 1`):
   loader, and no mode is a full playthrough with authentic alternate-mode
   artwork or fonts.
 - Sound modes A/B/C/T have deterministic OPL2/AY8930/SN76489 synthesis with
-  envelope/banking/noise/LFSR models and 19 live + 88 offline checks pass,
+  envelope/banking/noise/LFSR models and 19 live + 91 offline checks pass,
   but remaining approximations (see `docs/AUDIO.md`), DOSBox/real-hardware
   fidelity, interactive listening and an in-game mixer UI remain
   unverified/open.

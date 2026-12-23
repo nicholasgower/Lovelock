@@ -4,6 +4,16 @@
 
 ### Added
 
+- **Mute when minimized (`docs/AUDIO.md`, #69):** turn on **Mute minimized** on the
+  Audio tab of the F9 settings, or use `--mute-minimized`,
+  `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
+  window is minimized.  It is off by default and works alongside `mute-focus`.  F9
+  now says when the game is silent for a reason other than the Mute setting.
+- **PC speaker tone (`docs/AUDIO.md`, #67):** the Audio tab can soften the PC
+  speaker's harsh buzz with a gentle filter or a low-pass filter with its own
+  cutoff, and play a tone to preview it.  This only affects PC speaker mode
+  (`--sound pc`); the default sound setting plays AdLib.  The original sound stays
+  the default and is unchanged.
 - **Change host shortcuts (`docs/QOL.md`, #47):** the Input tab of the F9 settings
   has a Keyboard shortcuts page for fullscreen, screenshots and opening the
   settings.  It warns before taking a key from another function or from the game,
@@ -104,6 +114,13 @@
   320x200 modes.  It also takes PageUp/PageDown, the mouse wheel and a
   scrollbar when the window is too small for the whole list.  Underneath is a
   new widget and page layer (`src/recomp/host/`) for future overlays.
+
+### Fixed
+
+- **Mute changed while another window is active (#69):** with `mute-focus` on, a
+  mute change made while the window was not active was lost when you came back, and
+  unmuting then made sound at once.  Your choice is now kept, and the game stays
+  silent until its window is active again.
 
 ## 0.6.0 — 2026-12-22
 

@@ -187,8 +187,12 @@ Ignore input while the F9 overlay is open.  For a keyboard shortcut use
 [4.9](#49-host-shortcut) instead.  Implement both the Win32 and SDL2 backends.
 
 Window focus arrives through `ui_focus_changed()` in `src/main.c`.  One focus loss
-can be reported twice, so ignore repeats.  There is no scripted focus event for
-headless tests yet; a focus feature needs one added.
+can be reported twice, so ignore repeats.  Minimizing and restoring arrive
+through `ui_set_minimized()`.  Headless tests send all four with
+`SIMEARTH_UI_SCRIPT` (`window:blur`, `focus`, `minimize`, `restore`).
+
+To silence the game for a new reason, add an `AUDIO_MUTE_*` source to
+`audio_mixer.h`; never change the user's mute ([AUDIO.md](AUDIO.md#mute-sources)).
 
 Tests: `test_help_mousewheel` and `test_guest_wheel_*` in
 `tools/runtime_selftest.c` build fake window memory and need no game files.

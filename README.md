@@ -287,8 +287,8 @@ Headless clean exits write `work/exit.bmp`.
   Neither changes guest audio/input timing.
 - **Focus loss:** losing window focus releases held guest mouse buttons and
   sends synthetic key-break edges for held host keys so input never sticks.
-  Optional `--enhance mute-focus` also mutes host audio while unfocused and
-  restores the prior mute state on focus gain.
+  Optional `--enhance mute-focus` also mutes host audio while unfocused, and
+  `--mute-minimized` while the window is minimized.  Neither changes your own mute.
 - Copy-protection prompts from New Planet/Load Planet are auto-answered from
   the public planetary fact table; pressing Continue with nothing entered
   proceeds.
@@ -306,9 +306,11 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TIME_SCALE` | optional integer guest BIOS/INT 08 timer accelerator for automated tests (1 = normal, 4 used by real-window tests; wall-clock scripted input is unchanged) |
 | `SIMEARTH_VOLUME` | host master output volume, integer 0..100 (clamped; default 100); scales final mixed PCM for all sound modes without changing guest audio |
 | `SIMEARTH_MUTE` | host master mute, `1` or `0` (default 0); overrides `SIMEARTH_VOLUME` |
+| `SIMEARTH_MUTE_MINIMIZED` | `1` silences the game while its window is minimized (default 0); CLI `--mute-minimized`/`--no-mute-minimized` overrides it, prefs `mute_minimized` is the fallback |
 | `SIMEARTH_GAIN_SPEAKER`, `_ADLIB`, `_COVOX`, `_TANDY` | volume of each synth, 0..200 percent (default 100) |
 | `SIMEARTH_BALANCE` | -100 (left) to 100 (right), default 0 |
 | `SIMEARTH_MONO`, `SIMEARTH_LIMITER` | `1` or `0` (default 0); see [docs/AUDIO.md](docs/AUDIO.md#7-mixer) |
+| `SIMEARTH_SPEAKER_TONE`, `SIMEARTH_SPEAKER_CUTOFF` | `authentic` (default), `softened` or `low-pass`, and its cutoff in Hz, 500..8000 (default 2000); PC speaker mode only, see [docs/AUDIO.md](docs/AUDIO.md#8-pc-speaker-tone) |
 | `SIMEARTH_SOUND` | guest sound system (`auto` default, `config`, `adlib`, `sb`, `pc`, `covox`, `tandy`, `none`; CLI `--sound` overrides) |
 | `SIMEARTH_MOUSE_QUEUE` | optional `1` to queue scripted `SIMEARTH_MOUSE_SCRIPT` state edges like real input (rapid-click tests) |
 | `SIMEARTH_KEYS` / `SIMEARTH_KEY_PERIOD` | periodic hex key list (delivered as INT 09h hardware key events, `1c0d` = Enter) and period ms (not remapped) |
