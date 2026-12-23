@@ -66,6 +66,12 @@
 
 ### Changed
 
+- **SDL2 on Windows (`docs/QOL.md`, #48):** the Windows release now builds the game with
+  SDL2 instead of Win32 GDI, which gamepad support needs.  Lovelock asks you to build
+  again after the update; settings, saves and window place stay.  The download is 1.1 MB
+  larger.  For developers: `scripts\build.ps1` and CMake now need SDL2
+  (`scripts\get_sdl_windows.py`) and stop without it; `-Gdi` or
+  `-DSIMEARTH_USE_SDL2=OFF` builds the old window, without gamepad support.
 - **Save folder holds only planets (`docs/CLOUD_SAVES.md`, #74):** the setting can now
   be a synced folder.  Backups, quick saves, screenshots and logs stay on this computer,
   in `data` beside the settings file.  Your quick saves are copied there at the next
