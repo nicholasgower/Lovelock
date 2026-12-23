@@ -19,7 +19,7 @@ static const HostReferenceEntry g_entries[] = {
       "help glossary search manual", "reference", "page_reference.c" },
     { "menu", HOST_REF_LOVELOCK, "The Lovelock menu",
       "This menu brings together what Lovelock adds and what you often need: "
-      "pause, save, load, settings, this reference, the map viewer, the "
+      "pause, save, load, recent planets, settings, this reference, the map viewer, the "
       "dashboard, the event log, restart and quit.  Saving uses the game's own commands.  "
       "Restart and Quit ask first if you would lose unsaved progress.\n\n"
       "Esc goes back one step, and the shortcut closes everything.  "
@@ -143,6 +143,27 @@ static const HostReferenceEntry g_entries[] = {
       "load open pla file continue resume damaged", NULL,
       "docs/QOL.md, Native file dialogs; docs/PLAYTEST.md, load scenario; "
       "runtime16.c, check_planet_load" },
+    { "open_files", HOST_REF_SAVES, "Opening planet files",
+      "Drop a .pla file on the game window to load it.  You can also start Lovelock "
+      "with --open and the file name.  If Lovelock is already running, the planet "
+      "opens there.\n\n"
+      "To open planets by double-clicking them, choose Recent planets in the Lovelock "
+      "menu ({overlay}) and turn on Open from desktop.  It changes only your user "
+      "account.  Press the button again to undo it.\n\n"
+      "Lovelock checks the file, and asks first if you would lose unsaved progress.  "
+      "Files in your original SimEarth folder are refused, so copy them somewhere else.  "
+      "Open planet files in the settings ({settings}), on the Saves tab, turns all of "
+      "this off.",
+      "drag drop double-click association command line explorer desktop start", NULL,
+      "docs/OPEN_FILES.md; open_request.c" },
+    { "recent_planets", HOST_REF_SAVES, "Recent planets",
+      "Recent planets in the Lovelock menu ({overlay}) lists the planets you saved or "
+      "loaded last.  Choose one to load it, show its folder or take it off the list.  "
+      "The files themselves are never changed or deleted here.\n\n"
+      "Quick saves, autosaves and backups are not listed.  To stop the list, turn off "
+      "Recent planets in the settings ({settings}), on the Saves tab.",
+      "history last list resume continue", NULL,
+      "docs/OPEN_FILES.md; recents.c" },
     { "save_folder", HOST_REF_SAVES, "Save folder",
       "Save folder in the settings ({settings}), on the Saves tab, is where "
       "Lovelock keeps new planets, backups, quick saves, screenshots and logs.  "
