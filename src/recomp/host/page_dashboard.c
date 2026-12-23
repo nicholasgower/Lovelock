@@ -486,6 +486,7 @@ static void page_close(void *user)
 {
     Dashboard *d = (Dashboard *)user;
     if (d->host.active) d->host.active(d->host.user, 0);
+    d->sampled = 0;
 }
 
 static int activate(Dashboard *d)
