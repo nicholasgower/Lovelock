@@ -413,7 +413,7 @@ documented in [BUILDER.md](BUILDER.md).
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
       selftests, `test_lift_tables.py`, 233 video selftest
       checks, the runtime selftest, 17 `enhancements_test.py` cases,
-      67 headless `host_options_test.py` cases, 8 `screenshot_test.py` cases, 39,785+47 `host_ui_test.py`
+      67 headless `host_options_test.py` cases, 8 `screenshot_test.py` cases, 39,785+49 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,
       19 live/88 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
