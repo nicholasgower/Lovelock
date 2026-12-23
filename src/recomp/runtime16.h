@@ -51,6 +51,9 @@ const char *runtime_current_fn(void);
  * running, so guest state is consistent.  NULL (the default) = off.  The
  * callback must only read the guest. */
 void runtime_set_main_loop_hook(void (*hook)(CPU *cpu));
+/* Called when the guest polls or reads the keyboard (INT 16h), outside IRQ
+ * handlers.  NULL (the default) = off.  The callback must only read the guest. */
+void runtime_set_input_poll_hook(void (*hook)(CPU *cpu));
 #define RECOMP_FN_STACK_MAX 4096
 extern const char *g_recomp_fn_stack[RECOMP_FN_STACK_MAX];
 extern int g_recomp_fn_depth;

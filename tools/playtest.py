@@ -306,13 +306,14 @@ def drag_events(t_ms: int, x0: int, y0: int, x1: int, y1: int,
     ]
 
 
-def intro_retry_keys(click_ms: int):
-    """Enter presses that close the Dawn of Gaia intro if the click missed it.
+# Script holds (docs/TESTING.md, "Script holds"): (ms, condition) pairs for
+# run_scenario(holds=...).  Script time stops at ms until the condition is true.
+# These cover the start: title page, Help, then the map after the two Enters.
+BOOT_HOLDS = [(1100, "window:7"), (2300, "window:26"), (3100, "window:1")]
 
-    A click that arrives while a slow host is still generating the planet is
-    lost, and the intro then waits forever.  Enter also closes the intro and
-    does nothing in a running simulation."""
-    return [(click_ms + 1200, KEY_ENTER), (click_ms + 2400, KEY_ENTER)]
+
+def holds_script(holds):
+    return ";".join(f"{t}:{name}" for t, name in sorted(holds, key=lambda h: h[0]))
 
 
 def new_world_flow_mouse(pause_ms=12300):
@@ -329,6 +330,17 @@ def new_world_flow_mouse(pause_ms=12300):
     if pause_ms is not None:
         mouse.extend(drag_events(pause_ms, 375, 8, *SPEED_PAUSE))
     return mouse
+
+
+# Holds that go with new_world_flow_mouse(), up to the running planet.
+NEW_WORLD_HOLDS = [*BOOT_HOLDS, (5400, "window:30"), (6200, "window:6"),
+                   (7600, "window:12"), (10800, "intro"), (12200, "planet")]
+
+
+def snap_steps(run: "Run"):
+    """sim_step_counter at each scripted snapshot."""
+    return {n: int(s) for n, s in
+            re.findall(r"^\[SNAP\] (\w+) step=(\d+)", run.text, re.M)}
 
 
 def keys_script(events):
@@ -830,6 +842,7 @@ class Run:
     text: str
     run_dir: Path
     seconds: float
+    holds: int = 0
 
     def snap(self, name: str):
         path = self.run_dir / "work" / f"snap_{name}.bmp"
@@ -861,7 +874,7 @@ def remove_tree(path: Path):
 
 
 def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
-                 prepare=None):
+                 prepare=None, holds=()):
     run_dir = ROOT / "work" / "playtest" / name
     if run_dir.exists():
         remove_tree(run_dir)
@@ -878,6 +891,9 @@ def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
         "SIMEARTH_MOUSE_SCRIPT": mouse,
         "SIMEARTH_SNAP_SCRIPT": snaps,
     })
+    env.pop("SIMEARTH_SCRIPT_HOLDS", None)
+    if holds:
+        env["SIMEARTH_SCRIPT_HOLDS"] = holds_script(holds)
     if extra:
         env.update(extra)
     for k in ("SIMEARTH_KEYS", "SIMEARTH_KEY_PERIOD"):
@@ -894,7 +910,7 @@ def run_scenario(name, keys, mouse, snaps, seconds, exe, game_dir, extra=None,
         "utf-8", errors="replace")
     if "booting recompiled SimEarth" not in text:
         text = raw.decode("latin-1", errors="replace")
-    return Run(name, rc, text, run_dir, elapsed)
+    return Run(name, rc, text, run_dir, elapsed, len(holds))
 
 
 BAD_LOG_PATTERNS = [
@@ -926,7 +942,21 @@ class Checker:
         self.notes.append(msg)
 
 
+def check_holds(c: Checker, run: Run):
+    """Every script hold must have been reached and come true."""
+    done = re.findall(r"^\[SCRIPT\] hold (\S+) (\d+)ms\r?$", run.text, re.M)
+    stuck = re.findall(r"^\[SCRIPT\] (?:hold \S+ never came true.*|still waiting.*)",
+                       run.text, re.M)
+    c.need(not stuck, f"{run.name}: {'; '.join(x.strip() for x in stuck)}")
+    c.need(len(done) == run.holds,
+           f"{run.name}: {len(done)} of {run.holds} script holds came true")
+    slow = [f"{name} {ms}ms" for name, ms in done if int(ms) >= 1000]
+    if slow:
+        c.note(f"{run.name} waited for " + ", ".join(slow))
+
+
 def common_boot_checks(c: Checker, run: Run, expect_rc=(3,), require_boot=True):
+    check_holds(c, run)
     c.need(run.rc in expect_rc, f"exit code {run.rc} not in {expect_rc}")
     if require_boot:
         c.need("booting recompiled SimEarth" in run.text, "missing boot banner")
@@ -1194,7 +1224,15 @@ def scenario_wheel_windows(args, verbose):
     run = run_scenario(name, keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)]),
                        mouse_script(mouse), snaps, 34, args.exe, args.game_dir,
                        extra={"SIMEARTH_WHEEL_SCRIPT": wheels},
-                       prepare=many_saves)
+                       prepare=many_saves,
+                       holds=[*BOOT_HOLDS, (5400, "window:30"), (6200, "window:6"),
+                              (7600, "window:12"), (10800, "intro"),
+                              (12200, "planet"), (12450, "menu-open"),
+                              (13500, "paused"), (16200, "window:0"),
+                              (21100, "window:1"), (21750, "menu-open"),
+                              (23000, "window:20"), (26800, "window:1"),
+                              (28150, "menu-open"), (29800, "window:24"),
+                              (33400, "window:1")])
     common_boot_checks(c, run)
     zooms = re.findall(r"\[HOST\] edit wheel \S+ delta=-?\d+ "
                        r"compress (\d)->(\d)", run.text)
@@ -1256,7 +1294,8 @@ def scenario_wheel_windows(args, verbose):
         extra={"SIMEARTH_VIRTUAL_SCRIPT": "3000:960x528",
                "SIMEARTH_WHEEL_SCRIPT": wheel_script(
                    [(7600, 408, 360, -1), (8200, 408, 360, 1)])},
-        prepare=many_saves)
+        prepare=many_saves,
+        holds=[*BOOT_HOLDS, (5500, "window:30"), (7300, "window:23")])
     common_boot_checks(c, load)
     steps = list_steps(load, 23)
     c.note(f"Load steps: {steps}")
@@ -1285,7 +1324,9 @@ def scenario_wheel_windows(args, verbose):
                       (7300, "scrolled")]),
         8, args.exe, args.game_dir,
         extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script(
-            [(4500, 460, 200, -1), (6700, 460, 200, -1)])})
+            [(4500, 460, 200, -1), (6700, 460, 200, -1)])},
+        holds=[(1400, "window:7"), (2700, "window:26"), (4100, "window:0"),
+               (6400, "window:26")])
     common_boot_checks(c, cover)
     steps = re.findall(r"\[HOST\] help wheel (\S+) delta=-1 line (\d+)->(\d+)",
                        cover.text)
@@ -1325,7 +1366,9 @@ def scenario_wheel_windows(args, verbose):
         snaps_script([(8900, "before"), (12200, "after")]), 13,
         args.exe, args.game_dir,
         extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script(
-            [(t, 320, 200, -1) for t in (2500, 4000, 5000, 6800, 8500, 10400)])})
+            [(t, 320, 200, -1) for t in (2500, 4000, 5000, 6800, 8500, 10400)])},
+        holds=[(1400, "window:7"), (2400, "window:26"), (9350, "menu-open"),
+               (12100, "menu-closed")])
     common_boot_checks(c, busy)
     events = re.findall(r"\[HOST\] (?:help wheel .* line (\d+->\d+)|"
                         r"window drag (begin|end))|\[INPUT\] (wheel) ", busy.text)
@@ -1350,7 +1393,8 @@ def scenario_wheel_windows(args, verbose):
         name + "_question", keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)]),
         mouse_script(mouse), snaps_script([(5600, "ask"), (6900, "still")]),
         9, args.exe, args.game_dir,
-        extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script([(6000, 200, 60, -1)])})
+        extra={"SIMEARTH_WHEEL_SCRIPT": wheel_script([(6000, 200, 60, -1)])},
+        holds=[*BOOT_HOLDS, (5500, "window:30"), (8500, "window:6")])
     common_boot_checks(c, ask)
     c.need(ask.has_input("[INPUT] wheel 200,60 delta=-1"), "no notch at the question")
     c.need("[HOST] edit wheel" not in ask.text, "zoomed behind the question")
@@ -1593,6 +1637,8 @@ def scenario_menu_titles(args, verbose):
     # Enter that has the same effect, so it must match a second sample.
     spacing = 3000
     closed_delays = (500, 750, 1250)
+    # Script time must not pass Help before the base snapshots at 2900.
+    holds = [*BOOT_HOLDS[:2], (2850, "window:1")]
     snaps = [(2400 + delay, f"base{delay}") for delay in closed_delays]
     # Click/press a title to open its dropdown; releasing the mouse must leave
     # it open (same sticky behavior as keyboard Space), and Escape closes it.
@@ -1601,12 +1647,14 @@ def scenario_menu_titles(args, verbose):
             f"{t}:{x}:{y}:0",
             f"{t + 100}:{x}:{y}:1",
         ]
+        holds.append((t + 700, "menu-open"))
         snaps.append((t + 750, label))
         mouse += [
             f"{t + 1000}:{x}:{y}:0",
         ]
         snaps.append((t + 1500, label + "_released"))
         key_list.append((t + 1650, KEY_ESC))
+        holds.append((t + 2100, "menu-closed"))
         for delay in closed_delays:
             snaps.append((t + 1650 + delay, f"{label}_closed{delay}"))
         t += spacing
@@ -1617,7 +1665,7 @@ def scenario_menu_titles(args, verbose):
     mouse.append(f"{t + 1400}:600:340:0")
     run = run_scenario(name, keys_script(key_list), mouse_script(mouse),
                        snaps_script(snaps), int(t / 1000) + 3,
-                       args.exe, args.game_dir)
+                       args.exe, args.game_dir, holds=holds)
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     bases = [run.snap(f"base{delay}") for delay in closed_delays]
@@ -1999,8 +2047,7 @@ def scenario_file_actions(args, verbose):
     """Drive File -> New Planet through the copy-protection prompt to the
     random-planet setup, intro and running simulation."""
     name = "file_actions"
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)] +
-                       intro_retry_keys(10900))
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
     mouse = ["0:600:340:0"]
     mouse.extend(drag_events(3600, 10, 8, *FILE_NEW_PLANET))
     mouse.extend(click_events(5500, *DLG_CONTINUE))
@@ -2020,7 +2067,10 @@ def scenario_file_actions(args, verbose):
         (16200, "sim2"),
     ])
     run = run_scenario(name, keys, mouse_script(mouse), snaps, 18,
-                       args.exe, args.game_dir)
+                       args.exe, args.game_dir,
+                       holds=[*BOOT_HOLDS, (4900, "window:30"), (6000, "window:6"),
+                              (7600, "window:12"), (10400, "intro"),
+                              (14100, "planet"), (16100, "planet")])
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     c.need(run.has_input("mouse 50,29 buttons=1"),
@@ -2112,8 +2162,7 @@ def scenario_planets(args, verbose):
 def scenario_game_modes(args, verbose):
     """Exercise Experimental toggle plus Average/Hard/Easy difficulty radios."""
     name = "game_modes"
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)] +
-                       intro_retry_keys(14000))
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
     mouse = ["0:600:340:0"]
     mouse.extend(drag_events(3200, 10, 8, *FILE_NEW_PLANET))
     mouse.extend(click_events(4600, *DLG_CONTINUE))
@@ -2137,7 +2186,10 @@ def scenario_game_modes(args, verbose):
         (19300, "sim2"),
     ])
     run = run_scenario(name, keys, mouse_script(mouse), snaps, 21,
-                       args.exe, args.game_dir)
+                       args.exe, args.game_dir,
+                       holds=[*BOOT_HOLDS, (4500, "window:30"), (5500, "window:6"),
+                              (10500, "window:12"), (13400, "intro"),
+                              (17200, "planet"), (19200, "planet")])
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     for label, x, y in [
@@ -3439,7 +3491,9 @@ def scenario_planet_dashboard(args, verbose):
                 f"{t + 240}:key:DOWN", f"{t + 250}:key:SPACE",
                 f"{t + 260}:key:TAB", *extra]
 
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER),
+    # An event notice blocks the game's main loop and takes the next click.
+    # Enter closes one and does nothing else; the window:1 hold checks that.
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (17200, KEY_ENTER),
                         (24000, "1474"), (24400, "1265"),
                         (24800, "1f73"), (25200, "1474")])
     mouse = new_world_flow_mouse(pause_ms=17500)
@@ -3454,7 +3508,14 @@ def scenario_planet_dashboard(args, verbose):
            "21200:key:ESC", "21300:key:ESC"]
     run = run_scenario("planet_dashboard", keys, mouse_script(mouse), "", 28,
                        args.exe, args.game_dir,
-                       extra={"SIMEARTH_UI_SCRIPT": ";".join(ui)})
+                       extra={"SIMEARTH_UI_SCRIPT": ";".join(ui)},
+                       holds=[*BOOT_HOLDS, (5400, "window:30"), (6200, "window:6"),
+                              (7600, "window:12"), (10800, "intro"),
+                              (13400, "planet"), (13900, "sampled"),
+                              (16700, "planet"), (17450, "window:1"), (17750, "menu-open"),
+                              (18700, "paused"),
+                              (19600, "sampled"), (21750, "menu-open"),
+                              (23300, "window:24")])
     c = Checker("planet_dashboard", verbose)
     common_boot_checks(c, run)
     work = run.run_dir / "work"
@@ -3487,17 +3548,21 @@ def scenario_planet_dashboard(args, verbose):
     c.need(any(shown["Air Temperature"]), "Air Temperature is all zero")
 
     # Export waits for the first sample, which needs a finished game step.
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)])
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (8800, KEY_ENTER),
+                        (9600, KEY_ENTER), (10300, KEY_ENTER)])
     mouse = ["0:600:340:0"]
     mouse.extend(drag_events(3600, 10, 8, *FILE_LOAD))
     mouse.extend(click_events(5600, *DLG_CONTINUE))
     mouse.extend(click_events(6600, *LOAD_DIALOG_ROW))
     mouse.extend(click_events(7400, *LOAD_DIALOG_LOAD))
+    load_holds = [*BOOT_HOLDS, (5500, "window:30"), (6500, "window:23"),
+                  (8200, "planet"), (10450, "window:1"), (12000, "sampled")]
     run2 = run_scenario("planet_dashboard_load", keys, mouse_script(mouse), "",
-                        11, args.exe, args.game_dir,
+                        14, args.exe, args.game_dir,
                         extra={"SIMEARTH_UI_SCRIPT":
-                               ";".join(show(8300, "9900:key:ENTER"))},
-                        prepare=lambda d: shutil.copy2(save, d / "test.pla"))
+                               ";".join(show(10500, "12100:key:ENTER"))},
+                        prepare=lambda d: shutil.copy2(save, d / "test.pla"),
+                        holds=load_holds)
     common_boot_checks(c, run2)
     csvs = sorted((run2.run_dir / "work").glob("dashboard_*.csv"))
     if c.need(len(csvs) == 1, f"{len(csvs)} CSV exports after loading"):
@@ -3518,11 +3583,11 @@ def scenario_planet_dashboard(args, verbose):
         shutil.copyfile(save, d / "test.pla")
 
     game = ROOT / "work" / "playtest" / "planet_dashboard_in_game"
-    run3 = run_scenario(game.name, keys, mouse_script(mouse), "", 11, args.exe,
+    run3 = run_scenario(game.name, keys, mouse_script(mouse), "", 14, args.exe,
                         str(game).upper() if os.name == "nt" else str(game),
                         extra={"SIMEARTH_UI_SCRIPT":
-                               ";".join(show(8300, "9900:key:ENTER"))},
-                        prepare=inside_game)
+                               ";".join(show(10500, "12100:key:ENTER"))},
+                        prepare=inside_game, holds=load_holds)
     common_boot_checks(c, run3)
     c.need("[UI] dashboard export refused: Not saved: output is in the game "
            "folder." in run3.text, "export into the game folder not refused")
@@ -3702,7 +3767,7 @@ def scenario_speed_dates(args, verbose):
     which a busy host stretches.  test_speed_menu in runtime_selftest.c checks
     the pacing with a fake timer."""
     name = "speed_dates"
-    key_events = [(1200, KEY_ENTER), (2400, KEY_ENTER)] + intro_retry_keys(10900)
+    key_events = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
     # Ultra Fast can reach event notices inside its measurement window; Enter
     # dismisses any such notice so the clock keeps advancing.
     key_events += [(t, KEY_ENTER) for t in range(34450, 36700, 100)]
@@ -3719,8 +3784,8 @@ def scenario_speed_dates(args, verbose):
     select_speed("slow", 15000)
     snaps += [(16600, "slow1"), (17900, "slow2")]
     select_speed("pause", 18500)
-    # Pausing in the menu lets the current step finish, as in the original, so
-    # give it time before the first of each pair.
+    # Pausing in the menu lets the current step finish, as in the original; the
+    # paused hold waits for that.
     snaps += [(20500, "paused1"), (21400, "paused2")]
     select_speed("absolute", 21900)
     select_speed("moderate", 23200)
@@ -3732,7 +3797,11 @@ def scenario_speed_dates(args, verbose):
     select_speed("ultra", 33700)
     snaps += [(35300, "ultra1"), (36600, "ultra2")]
     run = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
-                       41, args.exe, args.game_dir)
+                       41, args.exe, args.game_dir,
+                       holds=[*NEW_WORLD_HOLDS, (13100, "paused"),
+                              (16500, "planet"), (20400, "paused"),
+                              (24700, "planet"), (28600, "paused"),
+                              (31600, "planet"), (35200, "planet")])
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     for item in ("relative", "slow", "pause", "absolute", "moderate", "fast",
@@ -3788,8 +3857,7 @@ def scenario_speed_dates(args, verbose):
         c.need(d_slow_start > 0,
                f"Slow selection did not resume/update the simulation (diff {d_slow_start})")
         # The step counter decides, not the picture: a late redraw is fine.
-        steps = {n: int(s) for n, s in
-                 re.findall(r"^\[SNAP\] (\w+) step=(\d+)", run.text, re.M)}
+        steps = snap_steps(run)
         c.note(f"sim_step_counter at the snapshots: {steps}")
         for a, b in (("paused1", "paused2"), ("paused_b1", "paused_b2")):
             c.need(a in steps and steps[a] == steps.get(b),
@@ -3826,13 +3894,15 @@ def scenario_speed_dates(args, verbose):
 def scenario_speed_digits(args, verbose):
     """The game's own speed keys: 0 Pause, 1 Slow, 2 Moderate, 3 Fast."""
     name = "speed_digits"
-    keys = [(1200, KEY_ENTER), (2400, KEY_ENTER), *intro_retry_keys(10900),
-            (15000, "0b30"), (16500, "0231"), (18000, "0332"), (19500, "0433"),
-            (21000, "0b30")]
+    keys = [(1200, KEY_ENTER), (2400, KEY_ENTER), (15000, "0b30"), (16500, "0231"),
+            (18000, "0332"), (19500, "0433"), (21000, "0b30")]
     run = run_scenario(name, keys_script(keys),
                        mouse_script(new_world_flow_mouse(pause_ms=None)),
                        snaps_script([(14500, "base")]), 23, args.exe,
-                       args.game_dir)
+                       args.game_dir,
+                       holds=[*NEW_WORLD_HOLDS, (16400, "paused"),
+                              (17900, "planet"), (19400, "planet"),
+                              (20900, "planet"), (22000, "paused")])
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     modes = [t.rsplit(" - ", 1)[-1] for t in check_window_titles(c, run)[1:]]
@@ -3852,7 +3922,6 @@ def scenario_speed_hotkeys(args, verbose):
     # game's Ctrl+M, which redraws the Map window, so not too often.  None while
     # the Save and Load dialogs are open.
     key_events = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
-    key_events += intro_retry_keys(10900)
     key_events += [(t, KEY_ENTER) for t in range(18050, 32000, 600)
                    if not 28400 < t < 29600]     # the Speed menu is open
     key_events += [(37600, "1474"), (38000, "1265"), (38400, "1f73"),
@@ -3889,7 +3958,17 @@ def scenario_speed_hotkeys(args, verbose):
              (48000, "loaded1"), (49700, "loaded2"), (51800, "resumed"), (52600, "menu")]
     run = run_scenario(name, keys_script(key_events), mouse_script(mouse),
                        snaps_script(snaps), 54, args.exe, args.game_dir,
-                       extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui)})
+                       extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui)},
+                       holds=[*NEW_WORLD_HOLDS, (13900, "planet"),
+                              (14600, "paused"), (17600, "planet"),
+                              (18600, "planet"), (19600, "planet"),
+                              (20600, "planet"), (22100, "planet"),
+                              (23100, "planet"), (24100, "paused"),
+                              (25600, "planet"), (26600, "paused"),
+                              (27600, "planet"), (31100, "planet"),
+                              (32100, "paused"), (35800, "window:24"),
+                              (45300, "window:23"), (47900, "paused"),
+                              (51700, "planet"), (52500, "menu-open")])
     c = Checker(name, verbose)
     common_boot_checks(c, run)
     osd = re.findall(r'^\[HOST\] osd "(.*)"\r?$', run.text, re.M)
@@ -3928,9 +4007,9 @@ def scenario_speed_hotkeys(args, verbose):
     shown = [(run.run_dir / "work" / f"ui_{n}.ppm").read_bytes()
              for n in ("osd_on", "osd_off")]
     c.need(shown[0] != shown[1], "status text was not drawn")
-    years = [read_title_year(frames[n]) for n in ("loaded1", "loaded2")]
-    c.need(years[0] is not None and years[0] == years[1],
-           f"a planet loaded while paused is running: {years}")
+    steps = snap_steps(run)
+    c.need("loaded1" in steps and steps["loaded1"] == steps.get("loaded2"),
+           f"a planet loaded while paused is running: {steps}")
     d = diff_pixels(frames["loaded2"], frames["resumed"])
     c.need(d > 500, f"it did not resume (diff {d})")
     planets = re.findall(r"^\[HOST\] planet (\w+)", run.text, re.M)
@@ -5519,7 +5598,10 @@ def scenario_map_inspector(args, verbose):
              "SIMEARTH_UI_SCRIPT": ";".join(ui),
              "SIMEARTH_PREFS": str(ROOT / "work" / "playtest" / name / "host.ini")}
     on = run_scenario(name, keys, mouse_script(mouse), snaps_script(snaps),
-                      36, args.exe, args.game_dir, extra=extra)
+                      36, args.exe, args.game_dir, extra=extra,
+                      holds=[*BOOT_HOLDS, (4900, "window:30"), (6000, "window:6"),
+                             (8100, "window:26"), (10100, "planet"), (11200, "paused"),
+                             (29700, "window:24")])
     c = Checker(name, verbose)
     common_boot_checks(c, on)
 
