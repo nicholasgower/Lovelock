@@ -108,6 +108,8 @@
 
 ### Changed
 
+- **Much lower CPU use (`docs/PERFORMANCE.md`):** the same simulation work now takes
+  less than half the CPU time, with identical results.  Uncapped still uses a full core but simulates faster.
 - **Safer saves (`docs/SAVE_FORMAT.md`, issue #35):** a planet save now replaces
   the old file only once it is completely written and checked.  If the disk
   fills up, the write fails or the game is closed or killed part-way, the
