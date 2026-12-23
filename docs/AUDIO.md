@@ -614,11 +614,11 @@ live levels ([OVERLAY.md](OVERLAY.md#settings)), and have command line options a
 prefs keys ([QOL.md](QOL.md)).
 
 ```
-speaker --gain--+
-OPL2 -----gain--+
-AY8930 ---gain--+-- sum --> master volume --> limiter --> int16 --> audio.pcm --> balance --> left
-SN76489 --gain--+           and mute                      (mono)    hook          or mono --> right
-test tone ------+
+speaker --tone filter--gain--+
+OPL2 ------------------gain--+
+AY8930 ----------------gain--+-- sum --> master volume --> limiter --> int16 --> audio.pcm --> balance --> left
+SN76489 ---------------gain--+           and mute                      (mono)    hook          or mono --> right
+test tone -------------------+
 ```
 
 | Control | Range (default) | Environment variable |
@@ -644,6 +644,7 @@ test tone ------+
   them after each block; reading them cannot delay audio.
 - **Test tone** (`audio_play_test_tone()`) adds a one-second 440 Hz tone to the
   mix, so it follows master volume, mute, limiter and balance.
+- **Speaker tone** is a filter on the PC speaker only; see [section 8](#8-pc-speaker-tone).
 - **Shortcuts** must change volume and mute with `host_ui_step_setting()`
   (`src/recomp/host_ui.h`), which does what Left and Right do on the F9 row: it
   saves and applies the value and respects command line and environment locks.
@@ -702,3 +703,58 @@ Linux:
    the limiter pumps.
 5. Watch the bars during music: they move with the sound and do not disturb it.
 6. Mute, unmute, and switch windows with `mute-focus` enabled.
+
+## 8. PC speaker tone
+
+The PC speaker is a bare square wave, which is harsh on headphones.  An optional
+low-pass filter softens it.  It is off by default, and it only affects **PC speaker
+mode**: `--sound pc`, or `--sound config` with `Sound Mode: I`.  The default
+`--sound auto` plays AdLib instead, where the filter changes nothing.
+
+| Control | Values (default) | Environment variable |
+|---|---|---|
+| Speaker tone | `authentic`, `softened`, `low-pass` (`authentic`) | `SIMEARTH_SPEAKER_TONE` |
+| Speaker cutoff | 500..8000 Hz (2000), used by `low-pass` | `SIMEARTH_SPEAKER_CUTOFF` |
+
+| Tone | Filter | At 4 kHz | At 16 kHz | Power above 4 kHz |
+|---|---|---|---|---|
+| `authentic` | none; every sample is unchanged | 0 dB | 0 dB | same |
+| `softened` | one-pole, 3 dB down at 2 kHz | -6.9 dB | -16.2 dB | 10.6 to 11.5 dB lower |
+| `low-pass` at 500 Hz | two-pole, 3 dB down at the cutoff | -28.6 dB | -48.6 dB | 34.9 to 37.6 dB lower |
+| `low-pass` at 2000 Hz | as above | -8.4 dB | -25.1 dB | 13.6 to 15.5 dB lower |
+| `low-pass` at 8000 Hz | as above | -0.9 dB | -6.7 dB | 2.9 to 3.2 dB lower |
+
+The dB columns are calculated from the filter's equations.  At 44.1 kHz it falls
+less steeply towards 22 kHz than the analog filter of the same kind.
+The last column is the range over square waves of 220, 440, 1000 and 2000 Hz,
+measured by `audio_mixer_test.py`.  Only `authentic` is what the original played.
+
+- **Source:** `audio_set_speaker()`, the square wave, PIT and port handling and event
+  timing are untouched.  The filter works on the finished wave, before the speaker
+  gain, and the other synths never pass through it.
+- **Shape:** one or two one-pole stages.  Each moves part of the way towards its
+  input, so the filter cannot ring, overshoot or clip more than the raw wave.
+  Edges are rounded; notes start and stop when they did before.
+- **Trim:** there is no separate one.  Speaker level already sets the volume after the
+  filter.
+- **Live changes** fade over 10 ms, both between tones and when the cutoff moves.
+- **Silence:** a rest decays to exact zero, so no denormal numbers are left behind.
+  Each start clears the filter.
+- **Preview:** **Play speaker tone** on the Audio tab plays a one-second 440 Hz square
+  wave through the filter and the speaker level in any sound mode.  It follows the
+  rules of the test tone: nothing plays headless or in scripted runs.
+- **Limits:** the square wave is made at 44.1 kHz without oversampling, so high notes
+  contain some false tones.  The filter only lowers those above its cutoff.  A low
+  cutoff also makes high notes quieter.
+
+`audio_mixer_test.py` covers the filter offline and writes
+`work/audio_mixer/speaker_<tone>.wav` for listening.
+
+**Manual checks, not done yet.**  These need a person listening:
+
+1. Compare the `speaker_*.wav` files: softened and low-pass are less harsh, and the
+   notes keep their pitch.
+2. Start with `--sound pc`, press F9, open Audio and change Speaker tone and Speaker
+   cutoff during music: no clicks, and each step is audible.
+3. Choose Play speaker tone with each tone, in PC speaker and in AdLib mode.
+4. Judge whether 2000 Hz is a good default cutoff.

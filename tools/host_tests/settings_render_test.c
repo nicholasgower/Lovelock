@@ -174,7 +174,8 @@ static int row_on_tab(int row, int tab)
     const HostSetting *s = host_setting(row);
     if (row == HOST_UI_ROW_SHORTCUTS) return 0;     /* its page is not registered */
     return s ? (int)s->tab == tab && !(s->flags & HOST_SET_HIDDEN) :
-           row != HOST_UI_ROW_TEST_TONE || tab == HOST_TAB_AUDIO;
+           (row != HOST_UI_ROW_TEST_TONE && row != HOST_UI_ROW_SPEAKER_TONE) ||
+           tab == HOST_TAB_AUDIO;
 }
 
 static void test_scrolling(void)

@@ -50,6 +50,12 @@ overlay use (default) nothing is drawn or logged.
 --limiter / --no-limiter
                         export SIMEARTH_LIMITER=1 / 0 (all: docs/AUDIO.md
                         section 7)
+--speaker-tone authentic|softened|low-pass
+                        soften the PC speaker (only with --sound pc or config
+                        and Sound Mode I); export SIMEARTH_SPEAKER_TONE
+--speaker-cutoff 500..8000
+                        cutoff in Hz for low-pass; export
+                        SIMEARTH_SPEAKER_CUTOFF (both: docs/AUDIO.md section 8)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
 --sound MODE            guest sound system: auto (default: upgrade an
@@ -156,6 +162,8 @@ gain_adlib = 100       # 0..200 percent; also gain_speaker, gain_covox, gain_tan
 balance = 0            # -100 left .. 100 right
 mono = off             # same sound on both sides
 limiter = off          # keep loud peaks from clipping
+speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode only)
+speaker_cutoff = 2000  # 500..8000 Hz, for low-pass
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
@@ -969,7 +977,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 40,575 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 41,224 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
 49 boot cases (73 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot

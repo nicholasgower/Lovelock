@@ -91,7 +91,10 @@ static int ui_tab_rows(const HostUi *ui, int tab, int rows[HOST_UI_ROW_COUNT])
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
         if ((int)host_setting(id)->tab == tab &&
             !(host_setting(id)->flags & HOST_SET_HIDDEN)) rows[n++] = id;
-    if (tab == HOST_TAB_AUDIO) rows[n++] = HOST_UI_ROW_TEST_TONE;
+    if (tab == HOST_TAB_AUDIO) {
+        rows[n++] = HOST_UI_ROW_SPEAKER_TONE;
+        rows[n++] = HOST_UI_ROW_TEST_TONE;
+    }
     if (tab == HOST_TAB_INPUT)
         for (int i = 0; i < ui->pages.count; i++)
             if (!strcmp(ui->pages.page[i].def->id, HOST_UI_PAGE_SHORTCUTS))
@@ -801,32 +804,45 @@ static int ui_close_overlay(HostUi *ui)
     return host_pages_close(&ui->pages, HOST_UI_PAGE_SETTINGS);
 }
 
-static int ui_test_tone(HostUi *ui)
+static int ui_test_tone(HostUi *ui, int speaker)
 {
-    int muted = ui->s[HOST_UI_SET_MUTE].i;
-    if (muted || ui->s[HOST_UI_SET_VOLUME].i == 0) {
-        ui_status(ui, 1, "%s", muted ?
-                  host_text("settings.status.tone_muted",
-                            "Sound is muted; turn Mute off to hear the tone") :
-                  host_text("settings.status.tone_volume",
-                            "Volume is 0; turn it up to hear the tone"));
-        ui_log(ui, "[UI] test_tone played=0 reason=%s", muted ? "mute" : "volume");
+    const char *id = speaker ? "speaker_tone" : "test_tone";
+    const char *reason = NULL, *msg = "";
+    if (ui->s[HOST_UI_SET_MUTE].i) {
+        reason = "mute";
+        msg = host_text("settings.status.tone_muted",
+                        "Sound is muted; turn Mute off to hear the tone");
+    } else if (ui->s[HOST_UI_SET_VOLUME].i == 0) {
+        reason = "volume";
+        msg = host_text("settings.status.tone_volume",
+                        "Volume is 0; turn it up to hear the tone");
+    } else if (speaker && ui->s[HOST_UI_SET_GAIN_SPEAKER].i == 0) {
+        reason = "gain_speaker";
+        msg = host_text("settings.status.tone_speaker_level",
+                        "Speaker level is 0; turn it up to hear the tone");
+    }
+    if (reason) {
+        ui_status(ui, 1, "%s", msg);
+        ui_log(ui, "[UI] %s played=0 reason=%s", id, reason);
         return HOST_UI_EVENT_HANDLED;
     }
-    int ok = ui->host.test_tone && ui->host.test_tone(ui->host.user);
+    int ok = ui->host.test_tone && ui->host.test_tone(ui->host.user, speaker);
     if (ok)
-        ui_status(ui, 0, "%s", host_text("settings.status.tone",
-                                         "Playing a test tone"));
+        ui_status(ui, 0, "%s", speaker ?
+                  host_text("settings.status.speaker_tone",
+                            "Playing a PC speaker tone") :
+                  host_text("settings.status.tone", "Playing a test tone"));
     else
         ui_status(ui, 1, "%s", host_text("settings.status.tone_none",
                                          "No sound device is open"));
-    ui_log(ui, "[UI] test_tone played=%d", ok);
+    ui_log(ui, "[UI] %s played=%d", id, ok);
     return HOST_UI_EVENT_HANDLED;
 }
 
 static int ui_activate_selected(HostUi *ui)
 {
-    if (ui->selected == HOST_UI_ROW_TEST_TONE) return ui_test_tone(ui);
+    if (ui->selected == HOST_UI_ROW_TEST_TONE) return ui_test_tone(ui, 0);
+    if (ui->selected == HOST_UI_ROW_SPEAKER_TONE) return ui_test_tone(ui, 1);
     if (ui->selected == HOST_UI_ROW_RESET_TAB ||
         ui->selected == HOST_UI_ROW_RESET_ALL ||
         ui->selected == HOST_UI_ROW_RESTART) {
@@ -1271,6 +1287,9 @@ static const struct { const char *key, *label, *note, *help; } g_actions[] = {
     ACTION(CLOSE) = { "close", "Close overlay", "", "Go back to the game." },
     ACTION(TEST_TONE) = { "test_tone", "Play test tone", "",
       "Plays one short tone, so you can check volume, balance and speakers." },
+    ACTION(SPEAKER_TONE) = { "speaker_tone_test", "Play speaker tone", "",
+      "Plays a short buzz with the speaker tone and level set above, in any "
+      "sound mode.  The game itself only uses them in PC speaker mode." },
     ACTION(SHORTCUTS) = { "shortcuts", "Keyboard shortcuts...", "",
       "Change the keys for fullscreen, screenshots and other Lovelock functions.  "
       "They have their own reset." },
