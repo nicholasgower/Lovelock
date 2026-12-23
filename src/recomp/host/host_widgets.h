@@ -169,6 +169,24 @@ typedef struct HwView {
 int hw_auto_scale(int client_w, int client_h, int forced);
 HwView hw_view_for_client(int client_w, int client_h, int forced_scale);
 
+/* What a page shows, for speech (host_speech.h).  The widgets below report
+ * themselves while HwCtx.say is set, which costs a page nothing to write. */
+typedef enum HwSayKind {
+    HW_SAY_PANEL = 0,           /* what follows covers what came before */
+    HW_SAY_TEXT,
+    HW_SAY_ROW,                 /* the texts inside r belong to it */
+    HW_SAY_BUTTON,
+    HW_SAY_TAB,                 /* the active one */
+    HW_SAY_FIELD,
+    HW_SAY_DETAIL,              /* more about the last row: hw_say() */
+    HW_SAY_FOCUS                /* the keyboard is in a part without a widget */
+} HwSayKind;
+
+typedef struct HwSay {
+    void (*add)(void *user, HwSayKind kind, HwRect r, const char *text, unsigned flags);
+    void *user;
+} HwSay;
+
 #define HW_CLIP_DEPTH 16
 
 typedef struct HwCtx {
@@ -178,12 +196,18 @@ typedef struct HwCtx {
     HwRect clip;                /* logical px */
     HwRect clip_stack[HW_CLIP_DEPTH];
     int clip_n;
+    const HwSay *say;           /* NULL unless the page is being read */
 } HwCtx;
 
 void hw_ctx_init(HwCtx *c, HwSurface *s, const HwTheme *theme, HwView view);
 /* Intersect the clip region; every push needs a pop. */
 void hw_clip_push(HwCtx *c, HwRect r);
 void hw_clip_pop(HwCtx *c);
+
+/* Tell speech something that is only drawn, such as a ticked box: HW_SAY_DETAIL
+ * or HW_SAY_FOCUS.  HW_SAY_TEXT is for a text that the page draws line by line, with
+ * c->say NULL meanwhile.  Pass the text through host_text() first. */
+void hw_say(HwCtx *c, HwSayKind kind, const char *text);
 
 uint32_t hw_color(const HwCtx *c, HwColor id);
 void hw_fill(HwCtx *c, HwRect r, uint32_t argb);

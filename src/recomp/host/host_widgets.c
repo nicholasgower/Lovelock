@@ -192,6 +192,18 @@ void hw_ctx_init(HwCtx *c, HwSurface *s, const HwTheme *theme, HwView view)
     c->clip.h = view.h;
 }
 
+static void hw_tell(HwCtx *c, HwSayKind kind, HwRect r, const char *text,
+                    unsigned flags)
+{
+    if (c->say) c->say->add(c->say->user, kind, r, text ? text : "", flags);
+}
+
+void hw_say(HwCtx *c, HwSayKind kind, const char *text)
+{
+    HwRect none = { 0, 0, 0, 0 };
+    hw_tell(c, kind, none, text, 0);
+}
+
 void hw_clip_push(HwCtx *c, HwRect r)
 {
     /* Past the limit keep counting so pops stay balanced; the clip still
@@ -484,6 +496,8 @@ int hw_text(HwCtx *c, int x, int y, HwFont font, const char *utf8,
             int max_cols, uint32_t argb)
 {
     if (!utf8 || max_cols == 0) return 0;
+    HwRect at = { x, y, 0, (int)font };
+    hw_tell(c, HW_SAY_TEXT, at, utf8, 0);
     if (max_cols < 0 || hw_text_cols(utf8) <= max_cols)
         return hw_text_run(c, x, y, font, utf8, NULL, max_cols, argb);
     int n = hw_text_run(c, x, y, font, utf8, NULL, max_cols - 1, argb);
@@ -496,6 +510,7 @@ int hw_text_box(HwCtx *c, HwRect r, HwFont font, const char *utf8,
 {
     int step = (int)font + line_gap, n = 0;
     HwLine line;
+    hw_tell(c, HW_SAY_TEXT, r, utf8, 0);
     hw_clip_push(c, r);
     while (hw_text_next_line(&utf8, r.w / HW_FONT_W, &line)) {
         hw_text_run(c, r.x, r.y + n * step, font, line.start,
@@ -554,6 +569,7 @@ int hw_items_focus_step(const HwItems *it, int focus, int dir)
 
 void hw_panel(HwCtx *c, HwRect r)
 {
+    hw_tell(c, HW_SAY_PANEL, r, NULL, 0);
     hw_fill(c, r, hw_color(c, HW_COL_PANEL));
     hw_frame(c, r, hw_color(c, HW_COL_PANEL_BORDER));
 }
@@ -575,9 +591,13 @@ void hw_button(HwCtx *c, HwRect r, const char *label, unsigned flags)
     HwFont font = hw_font_for_height(r.h - 2);
     int max_cols = hw_max(1, (r.w - 4) / HW_FONT_W);
     int cols = hw_min(hw_text_cols(label), max_cols);
+    const HwSay *say = c->say;
+    hw_tell(c, HW_SAY_BUTTON, r, label, flags);
+    c->say = NULL;              /* its label is not a text of the page */
     hw_text(c, r.x + (r.w - cols * HW_FONT_W) / 2, r.y + (r.h - (int)font) / 2,
             font, label, max_cols,
             hw_color(c, dis ? HW_COL_TEXT_DISABLED : HW_COL_TEXT_SELECTED));
+    c->say = say;
 }
 
 static int hw_tooltip_cols(HwView view, int max_cols)
@@ -782,6 +802,7 @@ int hw_list_mouse(HwList *l, const HwMouse *m)
 
 void hw_list_draw_row(HwCtx *c, HwRect row, unsigned flags)
 {
+    hw_tell(c, HW_SAY_ROW, row, NULL, flags);
     if (flags & HW_SELECTED) {
         hw_fill(c, row, hw_color(c, HW_COL_SELECTION));
         hw_frame(c, row, hw_color(c, HW_COL_SELECTION_BORDER));
@@ -827,6 +848,10 @@ void hw_tabs_draw(HwCtx *c, HwRect strip, const char *const *labels, int count,
                   int active, int hover, unsigned flags)
 {
     HwFont font = hw_font_for_height(strip.h - 4);
+    const HwSay *say = c->say;
+    if (active >= 0 && active < count)
+        hw_tell(c, HW_SAY_TAB, strip, labels[active], flags);
+    c->say = NULL;
     for (int i = 0; i < count; i++) {
         HwRect r = hw_tab_rect(strip, labels, count, i);
         int on = i == active;
@@ -843,6 +868,7 @@ void hw_tabs_draw(HwCtx *c, HwRect strip, const char *const *labels, int count,
                 hw_max(0, (r.w - 8) / HW_FONT_W),
                 hw_color(c, on ? HW_COL_TEXT_SELECTED : HW_COL_TEXT));
     }
+    c->say = say;
 }
 
 /* ---- text field --------------------------------------------------------- */
@@ -1068,6 +1094,7 @@ int hw_field_mouse(HwTextField *f, HwRect r, const HwMouse *m)
 
 void hw_field_draw(HwCtx *c, HwRect r, HwTextField *f, unsigned flags)
 {
+    hw_tell(c, HW_SAY_FIELD, r, f->buf, flags);
     hw_fill(c, r, hw_color(c, HW_COL_FIELD));
     hw_frame(c, r, hw_color(c, (flags & HW_FOCUSED) ? HW_COL_FIELD_BORDER :
                             HW_COL_BUTTON_BORDER));

@@ -394,7 +394,7 @@ static void page_render(void *user, HwCtx *c)
         int sel = i == g.row, off = unavailable(e);
         HwFont f = hw_font_for_height(r.h);
         int y = r.y + (r.h - (int)f) / 2, n = (r.w - 8) / HW_FONT_W;
-        hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) |
+        hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) | (off ? HW_DISABLED : 0) |
                                (i == g.hover ? HW_HOVERED : 0));
         shortcut(e, key, sizeof key);
         int k = hw_text_cols(key);

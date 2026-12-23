@@ -140,6 +140,9 @@ static void page_render(void *user, HwCtx *c)
     const char *cur = pe->body ? pe->body : "";
     HwLine ln;
     int y = lo.body.y - s.offset;
+    const HwSay *say = c->say;
+    hw_say(c, HW_SAY_TEXT, cur);
+    c->say = NULL;
     while (hw_text_next_line(&cur, lo.cols, &ln)) {
         char text[1024];
         size_t n = ln.bytes < sizeof text - 1 ? ln.bytes : sizeof text - 1;
@@ -149,6 +152,7 @@ static void page_render(void *user, HwCtx *c)
             hw_text(c, lo.body.x, y, lo.font, text, lo.cols, hw_color(c, HW_COL_TEXT));
         y += line_h(&lo);
     }
+    c->say = say;
     hw_clip_pop(c);
     if (hw_scroll_needed(&s)) hw_scroll_draw(c, &s, lo.track);
 

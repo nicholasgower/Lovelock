@@ -276,6 +276,7 @@ static void draw_text(HwCtx *c, const Layout *lo)
     int y = lo->text.y + 4;
     hw_frame(c, lo->text, hw_color(c, g.reading ? HW_COL_SELECTION_BORDER :
                                                   HW_COL_PANEL_BORDER));
+    if (g.reading) hw_say(c, HW_SAY_FOCUS, host_text("reference.page.text", "Text"));
     if (t < 0) return;
     hw_text(c, r.x, y, lo->font, host_reference_title(t), cols,
             hw_color(c, HW_COL_TITLE));

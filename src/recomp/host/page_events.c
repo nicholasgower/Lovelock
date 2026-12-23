@@ -399,6 +399,8 @@ static void page_render(void *user, HwCtx *c)
 
     hw_frame(c, lo.detail, hw_color(c, g.area == EVENTS_DETAIL ?
                                     HW_COL_SELECTION_BORDER : HW_COL_PANEL_BORDER));
+    if (g.area == EVENTS_DETAIL)
+        hw_say(c, HW_SAY_FOCUS, host_text("events.detail", "Details"));
     const EventLogEntry *e = event_log_find(g.selected);
     if (!g.row_n) {
         hw_text_box(c, hw_rect_inset(lo.list, 4, 4), lo.font, empty_text(), lo.gap,

@@ -537,6 +537,8 @@ static void page_render(void *user, HwCtx *c)
                     col = sel ? HW_COL_TEXT_SELECTED_DISABLED : HW_COL_TEXT_MUTED;
                 }
                 if (sel && s == g.slot) {
+                    hw_say(c, HW_SAY_DETAIL, s ? host_text("shortcuts.second", "second key") :
+                                                 host_text("shortcuts.first", "first key"));
                     hw_fill(c, box, hw_color(c, HW_COL_FIELD));
                     hw_frame(c, box, hw_color(c, HW_COL_SELECTION_BORDER));
                     if (mode == MODE_LISTEN) snprintf(text, sizeof text, "...");

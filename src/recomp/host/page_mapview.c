@@ -372,6 +372,7 @@ static int draw_picture(const MapClassGrid *g, HwSurface *s, const MapProjection
 static void blit(HwCtx *c, HwRect r, const HwSurface *s)
 {
     HwSurface *d = c->surface;
+    if (!d) return;             /* the page is only being read */
     int x = r.x * c->view.scale, y = r.y * c->view.scale;
     int w = imin(s->w, d->w - x), h = imin(s->h, d->h - y);
     for (int i = 0; i < h && w > 0; i++)
@@ -590,6 +591,7 @@ static void draw_legend(const MapView *m, HwCtx *c, const Layout *lo,
     int focus = m->area == MAPVIEW_LEGEND;
     HwRect r;
     if (lo->legend.h <= 0) return;
+    if (focus) hw_say(c, HW_SAY_FOCUS, host_text("mapview.legend", "Legend"));
     if (focus)
         hw_text(c, lo->legend_title.x + 1, lo->legend_title.y, HW_FONT_8, ">", 1,
                 hw_color(c, HW_COL_TEXT_SELECTED));
@@ -631,6 +633,7 @@ static void page_render(void *user, HwCtx *c)
                      "Point at the map or click a cell to read it."));
         hw_text_box(c, lo.readout, HW_FONT_8, text, 1, hw_color(c, HW_COL_TEXT));
     }
+    if (m->area == MAPVIEW_MAP) hw_say(c, HW_SAY_FOCUS, host_text("mapview.map", "Map"));
     if (m->area == MAPVIEW_MAP)
         hw_frame(c, lo.map, hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
     int rows = lists_layout(m, &lo, &layers, &legend, row);
