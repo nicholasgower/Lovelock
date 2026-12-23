@@ -39,6 +39,7 @@ its own layout and some have tabs of their own.
 | [Saved planets](SAVE_MANAGER.md), Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md) | open that page above the menu |
 | [Import and export](SAVE_BUNDLES.md) | open that page above the menu |
 | Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md) | open that page above the menu |
+| [Saved planets](SAVE_MANAGER.md), Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md), [Extension packs](EXTENSION_PACKS.md) | open that page above the menu |
 | Restart game... | asks, then restarts Lovelock |
 | Quit... | leaves; asks first if there is unsaved progress ([SAVE_SERVICE.md](SAVE_SERVICE.md#leaving)) |
 
@@ -268,7 +269,7 @@ Excluded intentionally:
   overlay's prefs path and is preserved across Restart game, as is `--data-dir`.
 - The hidden prefs key `device_volumes` holds the volume of each output device.  It is
   written when Volume changes, and a reset of the Audio tab or of everything removes it.
-- The hidden prefs key `guide_seen` holds the player's progress in the [guide](GUIDE.md).
+- The hidden prefs key `guide_seen` holds the player's progress in the [guide](GUIDE.md), and `extensions` the [extension packs](EXTENSION_PACKS.md) that are on.
   A reset of the Enhancements tab or of everything removes it.
 - The prefs key `window_state` is data that Lovelock writes on a clean close.  It
   is in the settings table as a hidden row (`HOST_SET_HIDDEN`): not shown and not
@@ -658,15 +659,16 @@ every C test it finds:
 |------|--------|--------|
 | `tools/host_tests/error_page_test.c` | 6045 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
 | `tools/host_ui_test.c` | 396 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 3569 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 2043 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/host_settings_test.c` | 4689 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 2399 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 5629 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 6554 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
+| `tools/host_tests/extension_packs_test.c` | 694 | the sample pack; damaged, hostile and incompatible packs; links and limits; turning on and off; the page |
 | `tools/host_tests/guide_test.c` | 470 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
 | `tools/host_tests/save_catalog_test.c` | 92 | saved planets: listing, damaged files, previews equal to the map viewer; copy, rename, remove, trash; the game folder stays unchanged ([SAVE_MANAGER.md](SAVE_MANAGER.md)) |
 | `tools/host_tests/page_saves_test.c` | 1374 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |

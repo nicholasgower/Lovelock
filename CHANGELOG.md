@@ -66,6 +66,11 @@
 - **Guided goals (`docs/GUIDE.md`, #58):** three goals for a Random World, from first
   life to a growing civilization, with your progress and hints in a small panel.  The
   game itself does not change.  Off by default; under **Guide** in the F9 menu.
+- **Extension packs (`docs/EXTENSION_PACKS.md`, #77):** share topics for the Reference,
+  shortcuts and picture settings as a folder.  Put a pack into `extensions` in your data
+  folder and turn it on under **Extension packs** in the F9 menu, which shows what it
+  holds first.  Packs are off until you turn them on.  They contain no programs and
+  cannot change the game's rules or your saves.
 
 ### Changed
 

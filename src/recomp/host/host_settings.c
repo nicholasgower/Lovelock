@@ -912,6 +912,15 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .section = HOST_HELP_ENHANCE, .usage = "", .prefs_line = "",
         .apply = host_apply_guide_seen,
     },
+    /* Written by the Extension packs page (extension_packs.h). */
+    [HOST_UI_SET_EXTENSIONS] = {
+        .key = "extensions", .label = "Extension packs",
+        .help = "The extension packs that are turned on.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_LIST, .def = "",
+        .empty_text = "none", .flags = HOST_SET_HIDDEN,
+        .section = HOST_HELP_ENHANCE, .usage = "", .prefs_line = "",
+        .apply = host_apply_extensions,
+    },
     [HOST_UI_SET_SCREENSHOT_FORMAT] = {
         .key = "screenshot_format", .label = "Screenshots",
         .help = "File type of F12 screenshots in the work folder.  The game's "
