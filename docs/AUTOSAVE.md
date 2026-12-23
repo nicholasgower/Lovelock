@@ -22,7 +22,8 @@ The last four only matter while Autosave is on.  All take effect at once.
   planet a file of its own.
 - When a new autosave is safely on disk, the oldest one with the same planet name is
   removed, so that as many as **keep** says are left.  Two planets with the same name
-  share these places.
+  share these places.  An autosave that you loaded and then saved over is yours: it is
+  not counted and never removed.
 - "Autosaved" appears for a moment.  If an autosave fails, a message says why, once,
   and the game goes on.  Older autosaves stay.
 - Your own saves, the file name that Save Planet uses, and the question about unsaved

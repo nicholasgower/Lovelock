@@ -1110,9 +1110,13 @@ static void test_autosave(void)
     step();
     wait_ms(11 * MIN, 4);
     CHECK(autosaves() == 4);        /* three and Other */
+    /* An old one with a new date: the player saved over it. */
+    const char *own = "work/autosaves/St._Test_1_20200101-000000-000-002.pla";
+    put_file(own, "x");
     step();
     wait_ms(11 * MIN, 4);
-    CHECK(autosaves() == 4 && file_size("work/autosaves/St._Test_1.pla") == 12);
+    CHECK(autosaves() == 5 && file_size("work/autosaves/St._Test_1.pla") == 12);
+    CHECK(file_size(own) == 1);
     int other = 0;
     for (int i = 0; i < g_list.n; i++)
         if (!strcmp(g_list.items[i].group, "Other"))

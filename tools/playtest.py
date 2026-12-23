@@ -4741,6 +4741,8 @@ def scenario_autosaves(args, verbose):
     def seed(d):
         (d / "work" / "autosaves").mkdir(parents=True)
         (d / "work" / "autosaves" / old_name).write_bytes(good)
+        then = time.mktime((2020, 1, 1, 0, 0, 0, 0, 0, -1))
+        os.utime(d / "work" / "autosaves" / old_name, (then, then))
 
     # 2. Paused: one autosave of what was not saved yet, then nothing to do.
     run = quick_run("autosaves_paused", 230, [(14000, "press:PAUSE"), (228000, "quit")],

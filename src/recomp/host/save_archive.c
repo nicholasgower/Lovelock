@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 size_t save_archive_group_len(const char *name)
 {
@@ -129,6 +130,23 @@ void save_archive_free(SaveArchiveList *list)
     list->n = 0;
 }
 
+/* Is the file as old as its name says?  If not, the player has loaded it and
+ * saved over it, and it is theirs now. */
+static int as_written(const SaveArchiveItem *it)
+{
+    struct tm tm;
+    memset(&tm, 0, sizeof tm);
+    if (sscanf(it->name + strlen(it->group), "_%4d%2d%2d-%2d%2d%2d", &tm.tm_year,
+               &tm.tm_mon, &tm.tm_mday, &tm.tm_hour, &tm.tm_min, &tm.tm_sec) != 6)
+        return 0;
+    tm.tm_year -= 1900;
+    tm.tm_mon -= 1;
+    tm.tm_isdst = -1;
+    time_t t = mktime(&tm);
+    return t != (time_t)-1 && it->time_utc >= (int64_t)t - 120 &&
+           it->time_utc <= (int64_t)t + 120;
+}
+
 int save_archive_rotate(const char *fresh, int keep)
 {
     SaveArchiveList l;
@@ -139,7 +157,7 @@ int save_archive_rotate(const char *fresh, int keep)
     for (int i = 0; i < l.n; i++) {
         const SaveArchiveItem *it = &l.items[i];
         if (strlen(it->group) != group || memcmp(it->group, name, group) ||
-            !strcmp(it->name, name) || ++left <= keep) continue;
+            !strcmp(it->name, name) || !as_written(it) || ++left <= keep) continue;
         if (host_remove(it->path)) removed++;
         else fprintf(stderr, "[SAVE] cannot remove old autosave '%s'\n", it->path);
     }

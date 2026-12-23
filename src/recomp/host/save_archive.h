@@ -56,7 +56,8 @@ void save_archive_free(SaveArchiveList *list);
 size_t save_archive_group_len(const char *name);
 
 /* Remove the oldest autosaves of the group that FRESH belongs to, so that keep
- * (at least 1) are left.  FRESH, the autosave just written, always stays.
+ * (at least 1) are left.  FRESH, the autosave just written, always stays, and so
+ * does one that was changed since: the player saved over it.
  * Returns how many were removed. */
 int save_archive_rotate(const char *fresh, int keep);
 
