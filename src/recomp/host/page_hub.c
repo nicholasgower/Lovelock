@@ -133,6 +133,11 @@ static void say(int is_error, const char *text)
 {
     snprintf(g.message, sizeof g.message, "%s", text);
     g.is_error = is_error;
+    if (is_error && g.host.log) {
+        char line[sizeof g.message + 32];
+        snprintf(line, sizeof line, "[UI] menu_message %s", g.message);
+        g.host.log(g.host.user, line);
+    }
     host_pages_invalidate(g.pages);
 }
 

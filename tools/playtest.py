@@ -4172,6 +4172,66 @@ def quick_run(name, seconds, ui, args, mouse=(), keys=(), snaps=(), prepare=None
         args.exe, args.game_dir, extra=env, prepare=prepare)
 
 
+def scenario_lovelock_menu(args, verbose):
+    """The F9 menu in a running game, with pause_while_open: time stops while it is
+    open, the player's speed and pause come back, and Save, Load (with the
+    unsaved-progress question) and Quit go through to the game."""
+    import overlay_rows
+    name = "lovelock_menu"
+
+    def menu(t, entry):
+        return [(t + 40 * i, f"key:{k}") for i, k in
+                enumerate(overlay_rows.menu_keys(entry))]
+
+    ui = [
+        (13000, "press:CTRL+F6"),                       # Moderate
+        (14000, "key:F9"), (14700, "snap:menu"), (15900, "key:F9"),
+        (17000, "press:PAUSE"),                         # the player's own pause
+        (17700, "key:F9"), (18000, "key:F9"),
+        *menu(20000, "save"), *menu(23500, "load"),
+        (25500, "press:PAUSE"),
+        *menu(27500, "load"), (29000, "snap:ask"), (29100, "key:TAB"),
+        (29200, "key:ENTER"),
+        *menu(31500, "quit"),
+    ]
+    snaps = [(14700, "menu1"), (15700, "menu2"), (17650, "user1"), (19500, "user2"),
+             (21800, "saved"), (25300, "loaded"), (33000, "quit")]
+    # Enter closes "Saved correctly" and, before a command, an event notice.
+    keys = [(t, KEY_ENTER) for t in (1200, 2400, 22500, 27300, 31300)]
+    mouse = new_world_flow_mouse(pause_ms=None) + click_events(33300, 408, 226)
+    run = run_scenario(
+        name, keys_script(keys), mouse_script(mouse), snaps_script(snaps), 38,
+        args.exe, args.game_dir,
+        extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui),
+               "SIMEARTH_PAUSE_WHILE_OPEN": "1",
+               "SIMEARTH_FILE_DIALOG_SCRIPT": "save:menu.pla;open:menu.pla;"
+                                              "open:menu.pla"},
+        holds=[*NEW_WORLD_HOLDS, (13900, "planet"), (14600, "paused"),
+               (16600, "planet"), (17600, "paused"), (26300, "planet")])
+    c = Checker(name, verbose)
+    common_boot_checks(c, run, expect_rc=(0,))
+    modes = [t.rsplit(" - ", 1)[-1] for t in check_window_titles(c, run)[1:]]
+    modes = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+    want = ["Fast", "Moderate", "Paused", "Moderate", "Paused", "Moderate"]
+    c.need(modes[:6] == want, f"speeds {modes}, expected {want}")
+    steps = snap_steps(run)
+    c.note(f"steps {steps}, speeds {modes}")
+    c.need(steps["menu1"] == steps["menu2"], "time passed while the menu was open")
+    c.need(steps["user1"] > steps["menu2"], "time did not go on afterwards")
+    c.need(steps["user1"] == steps["user2"],
+           "closing the menu ended the player's own pause")
+    save = run.run_dir / "menu.pla"
+    c.need(save.is_file() and save.stat().st_size == 40987, "no complete save file")
+    loads = [r for op, r in service_results(run) if op == "load"]
+    c.need(loads == [0, 4, 0], f"load results {loads}")     # 4: unsaved progress
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run.text)
+    c.need([p for p in posted if int(p, 16) < 8] == ["02", "07"],
+           f"menu commands {posted}")
+    pages = re.findall(r"\[UI\] (menu_\w+)", run.text)
+    c.need(pages == ["menu_open", "menu_close"] * 6, f"menu {pages}")
+    return c, run
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -5974,8 +6034,9 @@ def scenario_map_inspector(args, verbose):
     snaps = [(14100, "on"), (14900, "off")]
 
     def switch(ms, *steps):     # Ctrl+F9, Enhancements, Map inspector
-        return [f"{ms + 40 * i}:key:{k}" for i, k in enumerate(
-            ("F9", "TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC"))]
+        return [f"{ms}:press:CTRL+F9", *(
+            f"{ms + 40 + 40 * i}:key:{k}" for i, k in enumerate(
+                ("TAB", "TAB", "TAB", "TAB", "DOWN", *steps, "ESC")))]
 
     ui = switch(11300, "RIGHT", "RIGHT") + ["14100:snap:on"]
     ui += switch(14300, "LEFT", "LEFT") + ["14900:snap:off"]
@@ -6454,6 +6515,7 @@ SCENARIOS = {
     "speed_digits": scenario_speed_digits,
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
+    "lovelock_menu": scenario_lovelock_menu,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

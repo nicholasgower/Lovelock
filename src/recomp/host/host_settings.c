@@ -573,7 +573,10 @@ g_help_extra[] = {
     { HOST_HELP_WINDOW, -1,
       "  Ctrl+F2                 open/close the reference: help and glossary\n"
       "                          (host only)\n"
-      "  F9                      open/close the Lovelock settings overlay (host\n"
+      "  F9                      open/close the Lovelock menu: pause, save, load,\n"
+      "                          settings, reference, viewers, restart, quit\n"
+      "                          (host only)\n"
+      "  Ctrl+F9                 open/close the Lovelock settings overlay (host\n"
       "                          only; changes every host option below, saves\n"
       "                          to host prefs, marks CLI/env-fixed rows, and\n"
       "                          has a confirmed Restart game action)\n" },
@@ -617,7 +620,7 @@ void host_settings_print_help(FILE *out, const char *version)
           "                          Ignores the host prefs file and setting\n"
           "                          variables except for the game files; other\n"
           "                          options still apply.  Reset the saved\n"
-          "                          settings with F9 (docs/QOL.md)\n"
+          "                          settings with Ctrl+F9 (docs/QOL.md)\n"
           "  --help, -h              show this help and exit 0\n"
           "  --version, -V           show version and exit 0\n"
           "\n"
@@ -628,8 +631,8 @@ void host_settings_print_help(FILE *out, const char *version)
 void host_settings_write_default_prefs(FILE *out)
 {
     fputs("# Lovelock host preferences (generated with default settings)\n"
-          "# Separate from SIMEARTH.CFG; edit by hand, or press F9 in the game for\n"
-          "# the Lovelock settings overlay.  Values below are commented out so this\n"
+          "# Separate from SIMEARTH.CFG; edit by hand, or press Ctrl+F9 in the game\n"
+          "# for the Lovelock settings overlay.  Values below are commented out so this\n"
           "# default file keeps the built-in behavior unchanged.\n"
           "\n", out);
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)

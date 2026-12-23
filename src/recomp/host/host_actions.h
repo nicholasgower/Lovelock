@@ -76,7 +76,7 @@ int host_binding_parse(const char *text, HostBinding *out);
  * it and keeps it when saving. */
 #define HOST_ACTION_SLOTS 2
 
-/* The action that opens the settings overlay.  Ctrl+Shift+F9 always triggers
+/* The action that opens the F9 menu.  Ctrl+Shift+F9 always triggers
  * it and cannot be assigned to anything else. */
 #define HOST_ACTION_OVERLAY "overlay"
 

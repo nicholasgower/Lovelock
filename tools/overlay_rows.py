@@ -32,6 +32,13 @@ def menu_keys(entry: str) -> list[str]:
     return ["F9", *["DOWN"] * ids.index(entry), "ENTER"]
 
 
+def shortcut_downs(action: str) -> int:
+    """Presses of Down from the first row of Keyboard shortcuts to this one."""
+    source = (SRC.parent / "main.c").read_text(encoding="utf-8")
+    ids = re.findall(r'^    \{ (?:"(\w+)"|HOST_ACTION_OVERLAY), "', source, re.M)
+    return ids.index(action)
+
+
 def audio_rows() -> int:
     """Rows of the Audio tab: its settings, the two tones and the actions."""
     settings = (SRC / "host" / "host_settings.c").read_text(encoding="utf-8")

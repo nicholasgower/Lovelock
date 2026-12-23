@@ -2,7 +2,7 @@
 
 The map viewer shows the planet's map layers at the resolution of the window,
 with zoom, a coordinate grid, a legend and PNG export.  Open it with F9, **Map
-viewer**; closing it returns to the settings.
+viewer**; Esc returns to the menu.
 
 **It only looks.**  To change the planet, close it and use the game's own Edit
 map and tools.  It never writes to the game, adds nothing to saves, and does no
@@ -18,7 +18,7 @@ work while closed.
 | `G` or Grid | grid lines and their numbers on or off |
 | Export PNG | save the layer |
 | Tab / Shift+Tab | layers, map, legend, buttons |
-| Esc / F9 | close |
+| Esc / F9 | back to the menu / to the game |
 
 It starts with the layer the game's Map window shows.  Loading another planet
 while it is open keeps the layer and resets the zoom and the chosen cell.

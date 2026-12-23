@@ -755,7 +755,7 @@ static void ui_guest_key_break_id(uint32_t id);
  *   A/B/X/Y              -> Enter/Escape/Space/Backspace
  *   D-pad                -> arrow keys
  *   L / R                -> F1 (guest Help) / Tab
- *   Plus                 -> host F9 settings/quit overlay
+ *   Plus                 -> host F9 menu
  *   Minus                -> Wii U software keyboard (text input)
  * A physical USB keyboard/mouse still works through the generic SDL path. */
 #define WIIU_WINDOW_W 1280
@@ -6399,8 +6399,8 @@ int main(int argc, char **argv)
             (void)save_txn_sweep_stale(dir_utf8);
     }
     if (hs->safe_mode)
-        fprintf(stderr, "safe mode: using neutral settings; press F9 in the game "
-                "to reset the saved ones\n");
+        fprintf(stderr, "safe mode: using neutral settings; press Ctrl+F9 in the "
+                "game to reset the saved ones\n");
     else
         host_write_default_prefs(prefs_path);
     g_error_prefs = prefs_path;

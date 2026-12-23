@@ -690,6 +690,9 @@ class BootSuite:
                 fails.append(f"guest keys {got}, expected {want}")
             return r, fails
 
+        # Unlike Ctrl+F9, this gives the game no Ctrl press.
+        via_menu = [f"press:{k}" for k in overlay_rows.menu_keys("settings")]
+
         # Scan codes: 1D Ctrl, 1E A, 2D X, 2E C, 2F V, 38 Alt, 14 T, 2A Shift.
         r, fails = run("clipboard_edit", [
             "press:CTRL+F9", *["press:TAB"] * 4, "press:ENTER",
@@ -726,26 +729,24 @@ class BootSuite:
         # No planet yet, and Help is in front: neither can be done, and the menu
         # stays open.  Then the game's own Quit, once Help is closed.
         r = self.run("menu_quit", g, env_extra={
-            **env, "SIMEARTH_KEY_SCRIPT": "3500:1c0d"}, seconds=8, ui_script=script(
+            **env, "SIMEARTH_KEY_SCRIPT": "4200:1c0d"}, seconds=8, ui_script=script(
             1000, *(f"key:{k}" for k in entry("save")), "key:F9",
-            *(f"key:{k}" for k in entry("quit")), "snap:wait") +
-            ";3000:snap:blocked;3100:key:F9;" + script(
-            4600, *(f"key:{k}" for k in entry("quit"))))
+            *(f"key:{k}" for k in entry("quit"))) + ";4000:key:F9;" + script(
+            5000, *(f"key:{k}" for k in entry("quit"))))
         fails = []
         if r["rc"] != 0:
             fails.append(f"exit {r['rc']} != 0")
         if pages(r["text"]) != ["menu_open", "menu_close"] * 3:
             fails.append(f"pages {pages(r['text'])}")
-        shots = [r["dir"] / "work" / f"ui_{n}.ppm" for n in ("wait", "blocked")]
-        if not all(p.is_file() for p in shots) or \
-                shots[0].read_bytes() == shots[1].read_bytes():
-            fails.append("the menu does not say that the game is busy")
+        said = re.findall(r"\[UI\] menu_message (\w+ \w+ \w+)", r["text"])
+        if said != ["No planet is", "The game is"]:
+            fails.append(f"messages {said}")
         self.check("menu_quit", fails)
 
         # Plain letters are typed once, and Ctrl+letter types nothing.
         r, fails = run("clipboard_type", [
-            "press:CTRL+F9", *["press:TAB"] * 4, "press:ENTER", "press:Z",
-            "press:CTRL+V", "press:ENTER"], ["+1D", "-1D"])
+            *via_menu, *["press:TAB"] * 4, "press:ENTER", "press:Z",
+            "press:CTRL+V", "press:ENTER"], [])
         if "[UI] error id=enhance value=z:" not in r["text"]:
             fails.append("typed text is not exactly 'z'")
         self.check("clipboard_empty_and_typing", fails)
@@ -815,9 +816,7 @@ class BootSuite:
                      "press:ENTER"]
 
         # From the first shortcut, the menu's, to Toggle fullscreen.
-        actions = re.findall(r'^    \{ (?:"(\w+)"|HOST_ACTION_OVERLAY), "',
-                             (ROOT / "src" / "main.c").read_text("utf-8"), re.M)
-        to_fullscreen = ["press:DOWN"] * actions.index("fullscreen")
+        to_fullscreen = ["press:DOWN"] * overlay_rows.shortcut_downs("fullscreen")
 
         # Change two shortcuts on the Input tab and cancel a third, then use
         # them.  F11 and F9 are free now; Ctrl+Shift+F9 still opens the menu.
@@ -850,7 +849,7 @@ class BootSuite:
             *open_page, *to_fullscreen, "press:ENTER",
             "down:CTRL", *hold("BACKSPACE"), "up:CTRL",
             *["press:UP"] * len(to_fullscreen), "press:ENTER", *hold("F8"),
-            "press:ENTER", *hold("F8"), *hold("F8"),
+            "press:ENTER", *hold("F8"),
             "press:CTRL+BACKSPACE", *hold("F8")], ["+1D", "-1D", "+1D", "-1D"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
         if ids != ["settings", "fullscreen", "overlay"]:
@@ -895,9 +894,9 @@ class BootSuite:
 
         # Typing and Backspace do repeat: 3 letters more, then 5 fewer.
         r2, fails = run("text_held", [
-            "press:CTRL+F9", *["press:TAB"] * 4, "press:ENTER",
+            *via_menu, *["press:TAB"] * 4, "press:ENTER",
             "clip:guest-tracexy", "press:CTRL+V", *hold("X"),
-            *["down:BACKSPACE"] * 5, "up:BACKSPACE", "press:ENTER"], ["+1D", "-1D"])
+            *["down:BACKSPACE"] * 5, "up:BACKSPACE", "press:ENTER"], [])
         if r2["prefs"].read_text(encoding="ascii") != "# c\nenhance = guest-trace\n":
             fails.append("held keys did not repeat in a text field")
         self.check("held_keys_repeat_in_text", fails)
@@ -976,13 +975,13 @@ class BootSuite:
             fails.append(f"guest keys {got}")
         self.check("scripted_keys_bypass_shortcuts", fails)
 
-        # Held Ctrl+F9 opens once.  Held Up repeats, from Close past Restart to Reset
+        # Held F9 opens once.  Held Up repeats, from Close past Restart to Reset
         # all.  Held Enter opens that dialog and must not go on to cancel it.
         r, fails = run("key_repeat", [
-            "down:CTRL", "down:F9", "down:F9", "down:F9", "up:F9", "up:CTRL",
-            "press:END", "down:UP", "down:UP", "up:UP", "press:DOWN", "down:ENTER",
-            "down:ENTER", "down:ENTER", "up:ENTER"], ["+1D", "-1D"])
-        for needle, want in (("[UI] open", 1), ("[UI] close", 0),
+            "down:F9", "down:F9", "down:F9", "up:F9", *via_menu[1:], "press:END",
+            "down:UP", "down:UP", "up:UP", "press:DOWN", "down:ENTER",
+            "down:ENTER", "down:ENTER", "up:ENTER"], [])
+        for needle, want in (("[UI] menu_open", 1), ("[UI] menu_close", 0),
                              ("[UI] restart_confirm", 1),
                              ("[UI] restart_cancelled", 0)):
             if r["text"].count(needle) != want:
@@ -1074,7 +1073,8 @@ class BootSuite:
             script = ";".join(f"{900 + 60 * i}:{e}" for i, e in enumerate(events))
             r = self.run(name, g + args, prefs_body=body, seconds=4, ui_script=script)
             fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
-            if f"[UI] script_events={len(events)}" not in r["text"]:
+            count = len(events) + 3 * events.count("press:CTRL+F9")
+            if f"[UI] script_events={count}" not in r["text"]:
                 fails.append("not every event was accepted")
             got = ["".join(m) for m in re.findall(
                 r"\[HOST\] mute user=(\d) focus=(\d) minimized=(\d)", r["text"])]

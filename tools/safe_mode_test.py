@@ -309,7 +309,8 @@ class Suite:
         """The shortcuts file is not read, and a change is not written to it."""
         keys = ["press:F5", "press:F11", "press:CTRL+F9", "press:TAB", "press:TAB",
                 "press:END", *["press:UP"] * overlay_rows.ups_from_end("SHORTCUTS"),
-                "press:ENTER", "press:DOWN", "press:DOWN", "press:ENTER", "press:CTRL+F5", "press:ESC", "press:ESC", "press:CTRL+F5"]
+                "press:ENTER", *["press:DOWN"] * overlay_rows.shortcut_downs("fullscreen"),
+                "press:ENTER", "press:CTRL+F5", "press:ESC", "press:ESC", "press:CTRL+F5"]
         script = ";".join(f"{300 + 60 * i}:{k}" for i, k in enumerate(keys))
         body = b"version = 1\nprofile = default\n\n[default]\nfullscreen = F5\n"
         for name, old in (("custom", body), ("broken", b"nonsense\n"), ("none", None)):
@@ -324,7 +325,7 @@ class Suite:
                            env={"SIMEARTH_WATCHDOG": "3"})
             self.expect(r.rc == WATCHDOG, f"{name}: exit {r.rc}")
             ids = re.findall(r"\[HOST\] action id=(\w+)", r.text)
-            self.expect(ids == ["fullscreen", "overlay", "fullscreen"],
+            self.expect(ids == ["fullscreen", "settings", "fullscreen"],
                         f"{name}: host actions {ids}")
             self.expect("[HOST] shortcuts:" not in r.text,
                         f"{name}: the file was read")

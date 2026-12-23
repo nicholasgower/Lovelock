@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 123 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 47 | `tools/playtest.py` |
+| Playtest scenarios | 48 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -155,14 +155,18 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  52,064 game-free C checks + 58 headless boot cases (86 on SDL2) for the tabbed F9 settings
+  53,199 game-free C checks + 60 headless boot cases (88 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 462 recorded option cases.
+- **Lovelock menu (`docs/OVERLAY.md`, #25):** F9 opens pause, save, load, settings,
+  the guide pages, restart and quit; time can stop while it is open.  Covered by
+  `tools/host_tests/page_hub_test.c`, two boot cases and the `lovelock_menu` playtest.
+  Not yet tried in a real window.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
   come back on the next start.  Covered by 873 C checks and, on SDL's dummy
   driver, 18 boot cases; not yet tried in a real window or on two monitors.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
-  whatever the prefs file holds, and F9 can reset it.  `tools/safe_mode_test.py`
+  whatever the prefs file holds, and Ctrl+F9 can reset it.  `tools/safe_mode_test.py`
   passes 27 headless cases on both builds.
 - **Display settings (`docs/VIDEO.md` section 6):** filter (nearest, sharp, CRT),
   aspect (square, 4:3, stretch) and scaling work windowed and fullscreen on both
