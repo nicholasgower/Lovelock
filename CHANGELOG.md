@@ -14,6 +14,11 @@
 - **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
   try on your first planet, ticked off as you do them.  It never stops the game or
   takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
+- **Assists (`docs/ASSISTS.md`, #57):** the F9 menu has an Assists page that makes the
+  planet you are playing easier.  Have fewer random disasters or none, and get the
+  energy you spend straight back.  Both are off unless you turn them on.  The menu and
+  the window title show when one is on.  They end when you start or load a planet or
+  close Lovelock, and saves stay ordinary planet files.
 
 ### Changed
 

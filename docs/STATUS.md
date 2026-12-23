@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 124 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 52 | `tools/playtest.py` |
+| Playtest scenarios | 53 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -184,6 +184,8 @@ link here from other documents.
   window resolution with zoom, legend and PNG export.  Covered by
   `tools/host_tests/mapview_test.c` and the `map_viewer` playtest.  Not yet
   looked at on a real desktop.
+- **Assists (`docs/ASSISTS.md`):** F9 > Assists: fewer or no random disasters, and
+  energy that comes back, for the planet being played.  Kept in memory only.
 - **Event log (`docs/EVENT_LOG.md`):** F9 > Event log lists the game's notices with
   their dates, by planet.  Covered by `tools/host_tests/events_test.c`,
   `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
