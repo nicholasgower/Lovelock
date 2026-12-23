@@ -34,7 +34,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 GOLDEN = ROOT / "tools" / "golden" / "host_settings.json"
 WORK = ROOT / "work" / "settings_golden"
-# The Windows fallback in src/main.c; hidden in the baseline.
+# Hidden in the baseline.
 BUILTIN = r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 DEFAULT_GAME = os.environ.get("SIMEARTH_DIR", BUILTIN)
 MISSING = ["--game-dir", "missing"]
@@ -70,7 +70,8 @@ def build_cases() -> list[Case]:
         Case("unknown/positional", ["game"]),
         Case("template", ["--bogus"]),
         Case("default", MISSING),
-        Case("default/builtin-dir", ["--exe", "missing.exe"]),
+        Case("default/no-game-dir", []),
+        Case("default/no-game-dir-exe", ["--exe", "missing.exe"]),
     ]
     for opt in VALUE_OPTIONS:
         cases += [
@@ -166,6 +167,17 @@ def build_cases() -> list[Case]:
                               prefs=body, env=blank))
             cases.append(Case(f"precedence/{name}/all", MISSING + cli, prefs=body,
                               env=env))
+    # data_dir is also a prefs key; --data-dir and the variable win over it.
+    data = "data_dir = prefs_data\n"
+    cases += [
+        Case("precedence/data_dir/prefs", MISSING, prefs=data),
+        Case("precedence/data_dir/env-prefs", MISSING, prefs=data,
+             env={"RECOMPLAUNCHER_DATA": "env_data"}),
+        Case("precedence/data_dir/env2-prefs", MISSING, prefs=data,
+             env={"LOVELOCK_DATA": "env_data"}),
+        Case("precedence/data_dir/all", MISSING + ["--data-dir", "cli_data"],
+             prefs=data, env={"RECOMPLAUNCHER_DATA": "env_data"}),
+    ]
     dirs = {"SIMEARTH_DIR": "env_dir"}
     cases += [
         Case("precedence/game_dir/prefs", [], prefs="game_dir = prefs_dir\n"),

@@ -5741,17 +5741,24 @@ static int check_game_files(const char *dir, char *msg, size_t msgsz)
     return n ? -1 : 0;
 }
 
+/* The folder of the settings file; it may not exist yet. */
+static void prefs_folder(char out[1024])
+{
+    snprintf(out, 1024, "%s", g_error_prefs);
+    size_t n = strlen(out);
+    while (n > 0 && out[n - 1] != '/' && out[n - 1] != '\\') n--;
+    out[n] = '\0';
+    if (!n) snprintf(out, 1024, ".");
+}
+
 /* The game folder is never written to, and saving a choice in a settings file
  * there would.  Returns 0 if the file is elsewhere, or -1 with msg. */
 static int check_prefs_outside(const char *dir, char *msg, size_t msgsz)
 {
-    char prefs_dir[1024], err[300] = "";
+    char prefs_dir[1024];
     if (!g_error_prefs[0]) return 0;
-    snprintf(prefs_dir, sizeof prefs_dir, "%s", g_error_prefs);
-    size_t n = strlen(prefs_dir);
-    while (n > 0 && prefs_dir[n - 1] != '/' && prefs_dir[n - 1] != '\\') n--;
-    prefs_dir[n] = '\0';
-    if (export_dir_check(n ? prefs_dir : ".", dir, err, sizeof err) == 0) return 0;
+    prefs_folder(prefs_dir);
+    if (!host_dir_in_game(prefs_dir, dir)) return 0;
     snprintf(msg, msgsz, "%s", host_text("error.prefs_in_game_dir",
              "The settings file is in that folder; start with --prefs FILE"));
     return -1;
@@ -6059,10 +6066,10 @@ static void setup_suggest_data(void *user, const char *game, char *out, size_t o
                    host_dir_in_game(cwd, dir) || !host_dir_writable(cwd)))
         cwd[0] = '\0';
     if (!cwd[0] && g_error_prefs[0]) {
-        snprintf(cwd, sizeof cwd, "%s", g_error_prefs);
+        prefs_folder(cwd);
         size_t n = strlen(cwd);
-        while (n > 0 && cwd[n - 1] != '/' && cwd[n - 1] != '\\') n--;
-        snprintf(cwd + n, sizeof cwd - n, "data");
+        snprintf(cwd + n, sizeof cwd - n, "%sdata",
+                 cwd[n - 1] == '/' || cwd[n - 1] == '\\' ? "" : "/");
     }
     host_error_to_utf8(cwd, out, outsz);
 }
@@ -6100,7 +6107,10 @@ static int setup_scan_saves(void *user, const char *saves, const char *data, cha
 static int setup_save_prefs(const Setup *s, char *err, size_t errsz)
 {
     const HostSettings *hs = &g_host_settings;
+    char dir[1024];
     if (!g_error_prefs[0]) return 0;    /* this start only */
+    prefs_folder(dir);
+    (void)host_mkdir_p(dir);            /* safe mode makes no settings file */
     /* The game folder comes last: with it, setup counts as done. */
     if ((!s->data_fixed &&
          host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_DATA_DIR)->key,
@@ -6484,7 +6494,8 @@ int main(int argc, char **argv)
      * change which prefs file is used. */
     if (!data_dir_set && val[HOST_UI_SET_DATA_DIR].source == HOST_UI_SRC_PREFS) {
         snprintf(data_dir, sizeof data_dir, "%s", val[HOST_UI_SET_DATA_DIR].text);
-        if (host_dir_in_game(data_dir, game_dir_abs)) {
+        /* A missing game folder has its own error, with a way to choose another. */
+        if (host_is_dir(game_dir_abs) && host_dir_in_game(data_dir, game_dir_abs)) {
             host_error_print(HOST_ERR_DATA_DIR, data_dir,
                              "data directory '%s' is in the game folder, which is never "
                              "written to\n", data_dir);

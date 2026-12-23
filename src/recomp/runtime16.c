@@ -4879,17 +4879,6 @@ int sim_load_image(CPU *cpu, const char *path)
     if (sz < 0x1C || file[0] != 'M' || file[1] != 'Z') {
         host_error_print(HOST_ERR_GAME_EXE_BAD, path, "not an MZ file\n"); free(file); return -1;
     }
-    /* The header says how long the file is: 512-byte pages, the last one partly
-       used.  Bytes after that are allowed. */
-    long pages = file[4] | (file[5] << 8), last = file[2] | (file[3] << 8);
-    long said = pages * 512 - (last && last < 512 ? 512 - last : 0);
-    if (sz < said) {
-        host_error_print(HOST_ERR_GAME_EXE_BAD, path,
-                         "%s is truncated (%ld bytes, its header says %ld)\n",
-                         path, sz, said);
-        free(file);
-        return -1;
-    }
     uint16_t reloc_cnt = (uint16_t)(file[6] | (file[7] << 8));
     uint16_t reloc_off = (uint16_t)(file[0x18] | (file[0x19] << 8));
     uint16_t hdr_para = (uint16_t)(file[8] | (file[9] << 8));
@@ -4911,6 +4900,17 @@ int sim_load_image(CPU *cpu, const char *path)
         if (lin + 1 >= (unsigned long)img_sz) {
             host_error_print(HOST_ERR_GAME_EXE_BAD, path, "bad MZ relocation entry %u\n", i); free(file); return -1;
         }
+    }
+    /* The header says how long the file is: 512-byte pages, the last one partly
+       used.  Bytes after that are allowed. */
+    long pages = file[4] | (file[5] << 8), last = file[2] | (file[3] << 8);
+    long said = pages * 512 - (last && last < 512 ? 512 - last : 0);
+    if (sz < said) {
+        host_error_print(HOST_ERR_GAME_EXE_BAD, path,
+                         "%s is truncated (%ld bytes, its header says %ld)\n",
+                         path, sz, said);
+        free(file);
+        return -1;
     }
     free(file);
 
@@ -5201,7 +5201,8 @@ int sim_check_game_folder(const char *exe, const char *dir)
     char old_dir[sizeof g_game_dir];
     CPU *old_cpu = g_cpu, cpu;
     cpu_init(&cpu);
-    if (cpu_alloc_mem(&cpu) != 0) return -1;
+    cpu.mem = (uint8_t *)calloc(1, MEM_SIZE);
+    if (!cpu.mem) return -1;
     memcpy(old_dir, g_game_dir, sizeof old_dir);
     sim_runtime_set_game_dir(dir);
     overlays_forget();
@@ -5212,7 +5213,7 @@ int sim_check_game_folder(const char *exe, const char *dir)
     overlays_forget();
     memcpy(g_game_dir, old_dir, sizeof old_dir);
     g_cpu = old_cpu;
-    cpu_free(&cpu);
+    free(cpu.mem);
     return rc;
 }
 

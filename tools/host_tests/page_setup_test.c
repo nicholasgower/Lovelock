@@ -315,6 +315,12 @@ static void test_layout(void)
             CHECK(g_page.screen == 1);
         }
     }
+    /* A very long path pushes no button into another. */
+    HwRect a, b;
+    HwView v = hw_view_for_client(W, H, 0);
+    memset(g_page.game, 'x', sizeof g_page.game - 1);
+    CHECK(page_setup_item_rect(&g_page, v, PAGE_SETUP_SAVES, &a) &&
+          page_setup_item_rect(&g_page, v, PAGE_SETUP_NEXT, &b) && a.y + a.h <= b.y);
     hw_surface_free(&s);
 }
 

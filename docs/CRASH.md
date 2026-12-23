@@ -107,7 +107,8 @@ wherever it was before.
 
 For code: record a failure with `host_error_print()` (prints the console line as
 well) or `host_error_report()` from `host/host_error.h`; titles, remedies and
-buttons are in the table in `host_error.c`.  `host/preboot.h` shows any
+buttons are in the table in `host_error.c`.  `host/preboot.h` (also used by
+[first-run setup](QOL.md#first-run-setup)) shows any
 `HostPages` page in a window without the game.
 
 `tools/error_page_test.py` tests all of this without a window.

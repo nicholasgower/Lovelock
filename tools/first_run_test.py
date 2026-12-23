@@ -24,6 +24,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import test_clock  # noqa: E402
+
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "work" / "first_run_test"
 DEFAULT_GAME = os.environ.get(
@@ -78,7 +81,7 @@ class Case:
         if ucrt.is_dir():
             e["PATH"] = str(ucrt) + os.pathsep + e.get("PATH", "")
         e.update(SIMEARTH_HEADLESS="1", SIMEARTH_TRACE="1", SIMEARTH_WATCHDOG="1",
-                 SIMEARTH_PREFS=str(self.prefs))
+                 SIMEARTH_PREFS=str(self.prefs), **test_clock.env())
         if script is not None:
             e["SIMEARTH_PREBOOT_SCRIPT"] = script
         if dialog is not None:
@@ -290,7 +293,7 @@ def data(c: Case, what: str) -> None:
         go = "drop:" + str(old) + ";" + TAB * 4 + ENTER
         if what == "import_cancel":
             c.run(begin + copy + "close", f"folder:{old}")
-            c.says("[SETUP] saves=4")
+            c.says("[SETUP] saves=3")
             c.left()
             c.expect(len(list(mine.iterdir())) == 1, "saves were copied")
         else:
@@ -301,6 +304,21 @@ def data(c: Case, what: str) -> None:
             c.expect(got == {"GAIA.PLA": 1, "mars.pla": 2, "TAKEN.PLA": 9}, f"saves {got}")
             c.expect(int((mine / "GAIA.PLA").stat().st_mtime) == 900000000, "date lost")
         c.expect(tree(old) == was, "the old saves changed")
+    elif what == "game_moved":      # after setup: the error page, not setup
+        c.run(begin + pick + start, f"folder:{mine}")
+        c.played(mine)
+        moved = c.game.rename(c.dir / "moved")
+        c.game.mkdir()
+        c.run("key:ESC")
+        c.expect(c.rc == 1 and "[SETUP]" not in c.text, f"exit {c.rc}")
+        c.says("page_open code=game-exe-missing")
+        c.game.rmdir()
+        c.run("key:ESC")
+        c.says("page_open code=game-exe-missing")
+        c.run("key:BACKTAB;key:ENTER", f"folder:{moved}")
+        c.expect(BOOT in c.text and c.saved() == {"game_dir": str(moved),
+                                                  "data_dir": str(mine)},
+                 f"not repaired: {c.saved()}")
     elif what in ("prefs_in_game", "prefs_lost"):
         # A folder named by hand in the settings file.
         (c.dir / "file").write_text("x")
@@ -355,7 +373,7 @@ CASES = {
                         "lowercase"]),
     "drop": (drop, ["folder", "exe", "second_try"]),
     "data": (data, ["chosen", "in_game", "start_in_game", "unwritable", "cli", "env",
-                    "import", "import_cancel", "prefs_in_game", "prefs_lost"]),
+                    "import", "import_cancel", "game_moved", "prefs_in_game", "prefs_lost"]),
     "skipped": (skipped, ["headless", "bad_folder", "cli", "env", "launcher"]),
 }
 
@@ -368,7 +386,9 @@ def main() -> int:
     ap.add_argument("--game-dir", default=DEFAULT_GAME)
     ap.add_argument("--only", default="", help="run cases whose name contains this")
     ap.add_argument("--jobs", type=int, default=4)
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
     exe, game = Path(args.exe).resolve(), Path(args.game_dir).resolve()
     if not exe.is_file() or not game.is_dir():
         print(f"missing {exe if not exe.is_file() else game}", file=sys.stderr)

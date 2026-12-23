@@ -44,6 +44,7 @@ py -3.14 tools\host_options_test.py
 py -3.14 tools\settings_golden_test.py --exe build\Lovelock.exe
 py -3.14 tools\safe_mode_test.py --exe build\Lovelock.exe
 py -3.14 tools\error_page_test.py --exe build\Lovelock.exe
+py -3.14 tools\first_run_test.py --exe build\Lovelock.exe
 py -3.14 tools\host_ui_test.py --exe build\Lovelock.exe
 py -3.14 tools\screenshot_test.py
 py -3.14 tools\host_title_test.py --exe build\Lovelock.exe
@@ -110,6 +111,7 @@ Latest results:
 | Map-cell inspector (`tools/map_inspector_test.py`, issue #53) | Game-free, gcc and MSVC: C checks for the grid decoder, pointer mapping, text, legends and page, then 8,192 cells compared with the `tools/save_format.py` layout; the live check is the `map_inspector` playtest |
 | Map viewer (`tools/host_tests/mapview_test.c`, issue #54) | Game-free, gcc and MSVC, run by `tools/host_ui_test.py`; the live check is the `map_viewer` playtest, which compares two exported layers with the saved planet ([MAP_VIEWER.md](MAP_VIEWER.md)) |
 | Window title and icon (`tools/host_title_test.py`, issue #45) | Game-free C checks with gcc and MSVC: fake-memory snapshots, date rules per timescale, scenario/speed text, static fallback, CP437, truncation, change detection; icon files match their generator; `--exe` checks the icon resource without starting the program |
+| First-run setup (`tools/first_run_test.py`, issue #21) | 41/41 headless cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: a first start by folder window, typing and dropping, leaving on either page, wrong, incomplete and damaged folders, the save folder, copying old saves, later starts without setup, and runs that must never see it; every copy of the game stays unchanged |
 | Error page (`tools/error_page_test.py`, issue #27) | 40/40 headless cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: thirteen startup errors, closing by key, mouse and window close, every button, save/backup/file window errors while playing, unchanged exit codes, nothing shown without a script; game folder untouched |
 | Host settings baseline (`tools/settings_golden_test.py`, issue #41) | 462/462 cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: `--help`, generated prefs file, messages, exit codes and precedence of every option equal the recording made before the options moved into one table, extended for each option added since |
 | Safe mode (`tools/safe_mode_test.py`, issue #26) | 27/27 headless cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: eight kinds of broken prefs file and an unreadable one stop a normal start and not safe mode; prefs bytes kept until a reset is saved; Restart game before and after that; read-only file, failed write and no file at all; restart with spaces in every path; shortcuts file neither read nor written; game folder untouched |

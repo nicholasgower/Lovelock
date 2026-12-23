@@ -72,6 +72,14 @@ static const char *intro(const PageSetup *ps)
                           "drop it on this window.  Lovelock only reads it.");
 }
 
+/* Below the save folder. */
+static void data_note(const PageSetup *ps, char out[PAGE_SETUP_PATH + 64])
+{
+    if (ps->data_fixed) snprintf(out, PAGE_SETUP_PATH + 64, "%s", ps->data_fixed);
+    else snprintf(out, PAGE_SETUP_PATH + 64, "%s %s", T("game_is", "SimEarth folder:"),
+                  ps->game);
+}
+
 static void layout(const PageSetup *ps, HwView v, Layout *lo)
 {
     memset(lo, 0, sizeof *lo);
@@ -113,7 +121,10 @@ static void layout(const PageSetup *ps, HwView v, Layout *lo)
         lo->note = (HwRect){ ix, y, iw, end > y ? end - y : 0 };
         return;
     }
-    int nh = (ps->data_fixed ? 1 : hw_text_wrap_count(ps->game, iw / HW_FONT_W - 16)) * lh;
+    char text[PAGE_SETUP_PATH + 64];
+    data_note(ps, text);
+    int nh = hw_text_wrap_count(text, iw / HW_FONT_W) * lh, most = end - y - bh - 3 * gap;
+    if (nh > most) nh = most > 0 ? most : 0;            /* a very long path */
     lo->note = (HwRect){ ix, y, iw, nh };
     y += nh + 2 * gap;
     lo->item[PAGE_SETUP_SAVES] = (HwRect){ ix, y, wide[PAGE_SETUP_SAVES], bh };
@@ -192,12 +203,12 @@ static void page_render(void *user, HwCtx *c)
         draw_files(ps, c, &lo);
         hw_text_box(c, lo.note, lo.font, ps->skip_hint, 2, hw_color(c, HW_COL_TEXT_MUTED));
     } else {
-        if (ps->data_fixed) snprintf(text, sizeof text, "%s", ps->data_fixed);
-        else snprintf(text, sizeof text, "%s %s", T("game_is", "SimEarth folder:"), ps->game);
+        data_note(ps, text);
         hw_text_box(c, lo.note, lo.font, text, 2, hw_color(c, HW_COL_TEXT_MUTED));
         hw_text_box(c, lo.text2, lo.font, ps->save_note[0] ? ps->save_note :
                     T("saves_help", "Optional: copy the .pla files of planets you saved "
-                      "before into the folder above.  The originals stay where they are."),
+                      "before into the folder above.  You can also drop their folder "
+                      "here.  The originals stay where they are."),
                     2, hw_color(c, ps->save_note[0] ? HW_COL_TEXT : HW_COL_TEXT_MUTED));
     }
     const char *note = ps->focus == PAGE_SETUP_FIELD ? host_text_field_note(&ps->field) : "";

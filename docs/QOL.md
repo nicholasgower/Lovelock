@@ -21,8 +21,8 @@ overlay use (default) nothing is drawn or logged.
 ## CLI options
 
 ```
---game-dir DIR          game directory (existing behavior; default SIMEARTH_DIR,
-                        then prefs game_dir, then built-in local path)
+--game-dir DIR          game directory (default SIMEARTH_DIR, then prefs
+                        game_dir; without them see "First-run setup")
 --exe FILE              override SIMEARTH.EXE (existing behavior; fallback
                         prefs exe, then auto SIMEARTH.EXE in game_dir)
 --scale 1|2|3|fit       host window integer scale (default: auto = 2x if it
@@ -83,6 +83,8 @@ overlay use (default) nothing is drawn or logged.
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
+--data-dir DIR          folder for saves, screenshots and logs (overrides
+                        RECOMPLAUNCHER_DATA, LOVELOCK_DATA and prefs data_dir)
 --safe-mode             start with neutral settings (see "Safe mode and recovery")
 --help, -h              print usage and exit 0 (no game files needed)
 --version, -V           print version and exit 0 (no game files needed)
@@ -172,6 +174,7 @@ map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 screenshot_format = png # png | bmp (F12 files)
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
+data_dir = C:\path\to\saves       # folder for saves, screenshots and logs
 mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
@@ -186,6 +189,45 @@ fallback; the overlay (`docs/OVERLAY.md`) is the explicit opt-in writer of
 changed settings to this file (comments/unrelated keys preserved).  Apart from
 that, only the `window_state` line is written automatically (see
 [Remembered window](#remembered-window)); the last game folder is not.
+
+`data_dir` moves saves, screenshots, logs and `work/`.  Unlike `--data-dir` it
+never changes which prefs file is used, because it is read from that file.  A
+folder inside the game folder is refused.
+
+## First-run setup
+
+When nothing says where SimEarth is, Lovelock asks in a window before it starts
+(`src/recomp/host/page_setup.c`):
+
+1. **Your SimEarth folder.**  Choose it, drop it (or `SIMEARTH.EXE`) on the
+   window, or type or paste its path.  The page lists the ten files the game needs
+   and says which are missing or damaged.  Next works once all of them pass the
+   same checks as at startup.
+2. **Saves.**  Lovelock suggests the current folder, or `data` beside the prefs
+   file if saves cannot go there.  **Copy old saves** copies the complete `.pla`
+   files of a folder you choose.  It never replaces a file and leaves the originals
+   alone.
+
+**Start SimEarth** saves `game_dir` and `data_dir` in the prefs file and starts the
+game; later starts skip setup.  An `exe` line there is removed, because it could
+start a different copy.  Before that button nothing is saved or copied, and Quit,
+Escape or closing the window ends Lovelock with exit code 0.  Nothing is ever
+written to the SimEarth folder, and Lovelock never searches your PC for it.
+
+To see setup again, clear **Game dir** on the Advanced tab of F9 and restart.
+
+Setup does not open when:
+
+- `--game-dir`, `SIMEARTH_DIR` or prefs `game_dir` names a folder.  If that folder
+  is wrong, the [error page](#error-page) opens instead.
+- Lovelock was started by RecompLauncher or the setup program's `--play`, which
+  always name the folder.
+- On Linux and macOS, the current folder has `SIMEARTH.EXE`.  It is used, as before.
+- The run is headless, has a watchdog or uses scripted input.  It then prints an
+  error and ends with exit code 1.
+
+Folder windows on Linux need zenity or kdialog; dropping and typing work without
+them.
 
 ## Safe mode and recovery
 
