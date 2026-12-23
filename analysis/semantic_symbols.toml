@@ -2106,6 +2106,112 @@ confidence = "high"
 evidence = ["docs/SAVE_FORMAT.md sea-level derivation and chunks 19/38/39/40/55", "src/recomp/gen/recomp_020.c ovl27_2FF85 (clamp 0..0x1F, 8192-cell loop, writes AD0/5A2/B6E3)", "tools/save_format.py derived relations verified on concrete saves"]
 
 [[functions]]
+id = "edit_tool_stroke"
+name = "edit_tool_stroke"
+module = "newplanet_ui"
+linear = 0x2E7CB
+segment = 0x2E55
+offset = 0x027B
+overlay = 26
+lifted_name = "ovl26_2E7CB"
+overlay_name = "MAP.OVL"
+kind = "ui_helper"
+calling_convention = "MAP.OVL overlay 26 far function (retf); [bp+6] = far pointer to the mouse event."
+purpose = "One stroke with the tool in edit_tool_word on the Edit map, from button down to button up: charges edit_tool_cost_word once, then changes the cell under the pointer until the button is released."
+entry_exit = "Reached only through thunk fn_2ABD6, from fn_063DF and (Shift or right button) fn_04CA4.  Loops through tail jumps to ovl26_2F12B and ovl26_2EA5A, so the call returns after the button is up.  No simulation step runs inside it."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl26_2E7CB, jump table 2E55:0BCF (tools 4..9)", "docs/MAP_UNDO.md", "tools/playtest.py map_undo compares saves around strokes"]
+notes = "map_undo.c runs the body itself while the map_undo setting is on, to compare the planet before and after it."
+
+[[functions]]
+id = "edit_raise_cell"
+name = "edit_raise_cell"
+module = "newplanet_ui"
+linear = 0x2E550
+segment = 0x2E55
+offset = 0x0000
+overlay = 26
+lifted_name = "ovl26_2E550"
+overlay_name = "MAP.OVL"
+kind = "ui_helper"
+calling_convention = "MAP.OVL overlay 26 near-called far function (retf); args row, col."
+purpose = "Raise one cell by one level (at most 31): clears its life byte, biome and civilization bits, and the water bit once it is above sea_level_word."
+entry_exit = "Called by edit_tool_stroke for altitude strokes, for a random cell near the pointer."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl26_2E550", "docs/MAP_UNDO.md"]
+
+[[functions]]
+id = "edit_lower_cell"
+name = "edit_lower_cell"
+module = "newplanet_ui"
+linear = 0x2E5BB
+segment = 0x2E55
+offset = 0x006B
+overlay = 26
+lifted_name = "ovl26_2E5BB"
+overlay_name = "MAP.OVL"
+kind = "ui_helper"
+calling_convention = "MAP.OVL overlay 26 near-called far function (retf); args row, col."
+purpose = "Lower one cell by one level (at least 2): clears its life byte, biome and civilization bits, and sets the water bit once it is at or below sea_level_word."
+entry_exit = "Called by edit_tool_stroke for altitude strokes, for a random cell near the pointer."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen/recomp_019.c ovl26_2E5BB", "docs/MAP_UNDO.md"]
+
+[[functions]]
+id = "edit_tool_select"
+name = "edit_tool_select"
+module = "newplanet_ui"
+linear = 0x10A90
+segment = 0x10A9
+offset = 0x0000
+overlay = -1
+lifted_name = "fn_10A90"
+kind = "ui_helper"
+calling_convention = "Far function (retf); [bp+6] = far pointer to the mouse event on Edit objects 4..9."
+purpose = "Select an Edit tool, with its palette where it has one: sets edit_tool_word, edit_tool_item_word, edit_tool_icon_word and edit_tool_cost_word.  Each click on the altitude tool changes between raise (icon 8E) and lower (8F)."
+entry_exit = "Called by fn_063DF."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen fn_10A90", "tools/playtest.py map_undo and map_paint"]
+
+[[functions]]
+id = "edit_window_redraw"
+name = "edit_window_redraw"
+module = "newplanet_ui"
+linear = 0x05845
+segment = 0x054B
+offset = 0x0395
+overlay = -1
+lifted_name = "fn_05845"
+kind = "renderer"
+calling_convention = "Far function (retf), no arguments."
+purpose = "Redraw the map area and the energy readout of the Edit window if it is open, clipped when other windows cover it."
+entry_exit = "Called by fn_04CA4 every 5 ticks from the event loop and after changes of the view."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen fn_05845 (tests 4B2D:0804, calls fn_0589F and fn_05603)", "docs/MAP_UNDO.md"]
+
+[[functions]]
+id = "map_window_redraw"
+name = "map_window_redraw"
+module = "newplanet_ui"
+linear = 0x09F95
+segment = 0x0862
+offset = 0x1975
+overlay = -1
+lifted_name = "fn_09F95"
+kind = "renderer"
+calling_convention = "Far function (retf), no arguments."
+purpose = "Redraw the Map window's map, and the globe, if they are open."
+entry_exit = "Called by fn_04CA4 every 18 ticks from the event loop and after changes of the view."
+hook_safety = "observe_only"
+confidence = "high"
+evidence = ["src/recomp/gen fn_09F95 (tests 4B2D:0821 and 0909)", "docs/MAP_UNDO.md"]
+
+[[functions]]
 id = "omega_energy_spend"
 name = "omega_energy_spend"
 module = "newplanet_ui"
@@ -5274,6 +5380,58 @@ size = 2
 purpose = "Primary column (0..63, vertical) at the top edge of the Edit view."
 confidence = "high"
 evidence = ["src/recomp/gen fn_06022, fn_05CA7 and fn_077AE"]
+
+[[data]]
+id = "edit_tool_word"
+name = "edit_tool_word"
+module = "newplanet_ui"
+kind = "word"
+linear = 0x52A1C
+segment = 0x5169
+offset = 0x138C
+size = 2
+purpose = "Selected Edit tool: 4 place, 5 raise or lower, 6 start an event, 7 move, 8 paint land, 9 examine."
+confidence = "high"
+evidence = ["src/recomp/gen fn_10A90 writes it, ovl26_2E7CB reads it", "docs/MAP_UNDO.md"]
+
+[[data]]
+id = "edit_tool_item_word"
+name = "edit_tool_item_word"
+module = "newplanet_ui"
+kind = "word"
+linear = 0x523BA
+segment = 0x5169
+offset = 0x0D2A
+size = 2
+purpose = "What the selected Edit tool places, starts or paints; for tool 8 the biome 0..7 that goes into bits 5..7 of the primary cell."
+confidence = "high"
+evidence = ["src/recomp/gen fn_10A90 writes it, ovl26_2E7CB reads it", "docs/MAP_UNDO.md"]
+
+[[data]]
+id = "edit_tool_icon_word"
+name = "edit_tool_icon_word"
+module = "newplanet_ui"
+kind = "word"
+linear = 0x523AA
+segment = 0x5169
+offset = 0x0D1A
+size = 2
+purpose = "Icon of the selected Edit tool.  For the altitude tool it also is the direction: 8E raises, 8F lowers."
+confidence = "high"
+evidence = ["src/recomp/gen fn_10A90 writes it, ovl26_2E7CB reads it", "docs/MAP_UNDO.md"]
+
+[[data]]
+id = "edit_tool_cost_word"
+name = "edit_tool_cost_word"
+module = "newplanet_ui"
+kind = "word"
+linear = 0x523A8
+segment = 0x5169
+offset = 0x0D18
+size = 2
+purpose = "Energy that one stroke of the selected Edit tool costs (50 to paint, raise or lower)."
+confidence = "high"
+evidence = ["src/recomp/gen fn_10A90 writes it, ovl26_2E7CB reads it", "docs/MAP_UNDO.md"]
 
 [[data]]
 id = "edit_compress_flag"

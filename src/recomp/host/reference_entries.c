@@ -20,7 +20,7 @@ static const HostReferenceEntry g_entries[] = {
     { "menu", HOST_REF_LOVELOCK, "The Lovelock menu",
       "This menu brings together what Lovelock adds and what you often need: "
       "pause, save, load, your saved and recent planets, settings, this reference, the map "
-      "viewer, the dashboard, the event log, the guide for a first planet, restart and quit.  Saving uses the game's own commands.  "
+      "viewer, the dashboard, the event log, the guide for a first planet, extension packs, restart and quit.  Saving uses the game's own commands.  "
       "Restart and Quit ask first if you would lose unsaved progress.\n\n"
       "Esc goes back one step, and the shortcut closes everything.  "
       "Ctrl+Shift+F9 always works too, even if you change the shortcut.\n\n"
@@ -52,11 +52,51 @@ static const HostReferenceEntry g_entries[] = {
       "keys keyboard rebind hotkey profile input menu", NULL,
       "docs/QOL.md, Host shortcuts; docs/OVERLAY.md, Reference page (table at "
       "DGROUP:1052, each key tried in a running game); docs/MENU_SPEED.md" },
+    { "gamepad", HOST_REF_LOVELOCK, "Playing with a gamepad",
+      "A gamepad works as soon as you connect it, next to the mouse and "
+      "keyboard.  The left stick and the directional pad move the pointer, and "
+      "the right stick scrolls the map.  A is the left mouse button: hold it to "
+      "open a game menu, point at a command and let go.  B cancels.\n\n"
+      "In Lovelock's own pages, the left stick or directional pad moves, A "
+      "chooses, B goes back, and LB and RB change tabs.\n\n"
+      "The settings ({settings}), on the Input tab, have the pointer speed, the "
+      "stick deadzone and a switch to turn gamepads off.  The buttons can be "
+      "changed there under Keyboard shortcuts, in the last column.",
+      "controller joystick steam deck xbox stick pointer mouse button",
+      "click right_click cancel edit_window map_window switch_view",
+      "docs/GAMEPAD.md" },
+    { "accessible_input", HOST_REF_LOVELOCK, "Easier keys and clicks",
+      "The settings ({settings}), on the Input tab, have help if you cannot hold "
+      "keys or buttons, or press them quickly.  All of it is off at first.\n\n"
+      "Sticky modifiers: press Shift, Ctrl or left Alt once for the next key or "
+      "click, twice to lock it, and once more to release it.\n\n"
+      "Toggle right click: one click holds the right button, and the next lets "
+      "go.  Drag lock does this for the left button once you have held it for "
+      "the time you set.\n\n"
+      "Double-click gives you more time for the second click.  Key repeat lets "
+      "a held key repeat in the game's text fields.\n\n"
+      "Two functions without a shortcut at first hold a mouse button or let it "
+      "go: \"Hold or let go of left button\" and the same for the right one.  "
+      "Give them a key under Keyboard shortcuts.",
+      "accessibility sticky toggle hold drag lock double-click repeat one hand "
+      "modifier shift ctrl alt", "hold_click hold_right_click",
+      "docs/ACCESSIBILITY.md" },
     { "keymap", HOST_REF_LOVELOCK, "Remapping game keys",
       "A keymap file makes a key on your keyboard act as another key in the "
       "game.  Choose the file in the settings ({settings}), on the Input tab.  "
       "Lovelock's own shortcuts are changed separately.",
       "keyboard layout input keys", NULL, "docs/QOL.md, Optional remap file" },
+    { "packs", HOST_REF_LOVELOCK, "Extension packs",
+      "A pack is a folder with extras made by other players: topics for this "
+      "reference, a set of shortcuts, or picture settings.  A pack cannot change the "
+      "game's rules or your saves.\n\n"
+      "Choose Extension packs in the Lovelock menu ({overlay}).  Every pack is off "
+      "until you turn it on, and also after its files have changed.  Its topics are "
+      "then at the end of this list.  Its shortcuts and picture are used only when "
+      "you choose the button for it, and are then yours: they stay when you turn the "
+      "pack off.",
+      "extensions addons mods share profile preset", NULL,
+      "docs/EXTENSION_PACKS.md; extension_packs.c" },
     { "enhancements", HOST_REF_LOVELOCK, "Enhancements",
       "Enhancements are optional extras.  They are all off until you name them "
       "in the settings ({settings}).  For example, mute-focus silences the game "
@@ -69,6 +109,15 @@ static const HostReferenceEntry g_entries[] = {
       "You can turn it off in the settings ({settings}), on the Input tab.  It "
       "still scrolls Lovelock's own pages.",
       "scroll zoom mouse input edit", NULL, "docs/QOL.md, Mouse wheel" },
+    { "pointer", HOST_REF_LOVELOCK, "Pointer speed and size",
+      "If the game's pointer is hard to see or to steer, open the settings "
+      "({settings}) and choose the Input tab.\n\n"
+      "Pointer speed is in percent of your system's speed.  Pointer accel. moves "
+      "the pointer further when you move the mouse fast.  Pointer ring draws a "
+      "ring around the pointer, and Pointer size makes it two or three times as "
+      "large.  Neither is in screenshots.",
+      "mouse cursor sensitivity acceleration halo ring large find input", NULL,
+      "docs/QOL.md, Pointer speed and visibility" },
     { "safe_mode", HOST_REF_LOVELOCK, "If Lovelock won't start",
       "Start Lovelock with the option --safe-mode.  It then ignores your saved "
       "settings and shortcuts and uses the defaults, so a bad setting cannot "
@@ -208,6 +257,19 @@ static const HostReferenceEntry g_entries[] = {
       "cloud sync onedrive dropbox nextcloud syncthing conflict copy online "
       "version share", NULL,
       "docs/CLOUD_SAVES.md; save_sync.c" },
+    { "import_export", HOST_REF_SAVES, "Import and export",
+      "Import and export in the Lovelock menu puts planets into one file, called "
+      "a bundle, to take to another computer or to share.  Backups can go in "
+      "too.  Save the running planet first: a bundle holds planets as they were "
+      "last saved.\n\n"
+      "When you import a bundle, Lovelock checks it and shows what is in it "
+      "before it copies anything.  If you already have another planet with the "
+      "same name, both are kept unless you choose otherwise.  A planet that is "
+      "replaced goes to the backups first.\n\n"
+      "A damaged bundle is refused as a whole.  Do not unpack a bundle and pack "
+      "it again: Lovelock only reads the ones it made.",
+      "bundle zip move transfer share copy other computer export import", NULL,
+      "docs/SAVE_BUNDLES.md; save_bundle.c" },
     { "quick_saves", HOST_REF_SAVES, "Quick-save and quick-load",
       "Save the planet to one of three slots, or load it again, without a file "
       "window.  A message says when it is done, or why it did not work.\n\n"
@@ -287,11 +349,15 @@ static const HostReferenceEntry g_entries[] = {
       "zoom resize larger small display scale fit", NULL,
       "docs/QOL.md, Window scaling, virtual workspace and fullscreen" },
     { "picture", HOST_REF_PICTURE_SOUND, "Picture shape and filter",
-      "Three settings on the Display tab ({settings}) change how the picture "
-      "looks in the window or on the full screen.\n\n"
+      "Settings on the Picture and Display tabs ({settings}) change how the "
+      "picture looks in the window or on the full screen.\n\n"
       "Filter: Nearest shows exact pixels.  Sharp evens out pixels at odd sizes. "
       " CRT looks like an old monitor and needs a picture at least twice the "
-      "original size.\n\n"
+      "original size; its scanlines, colours and curve can be tuned.\n\n"
+      "Colours has sets for colour blindness and one with more contrast.  "
+      "Brightness and Gamma work with every filter.\n\n"
+      "Reduce motion hides the moving sound meters and shows fewer messages, for "
+      "longer.  Auto follows Windows, KDE or GTK.\n\n"
       "Aspect: Square keeps pixels square.  4:3 makes them taller, as on "
       "monitors of the time.  Stretch fills all the space.\n\n"
       "Scaling: Integer uses only whole multiples, and Fit the largest picture "
@@ -299,7 +365,9 @@ static const HostReferenceEntry g_entries[] = {
       "fullscreen.  Unlike Scale: Fit, Scaling: Fit never changes the size of "
       "the window.",
       "display filter aspect scaling crt scanlines sharp nearest 4:3 stretch "
-      "integer fit black bars", NULL,
+      "integer fit black bars palette colour color blind protanopia "
+      "deuteranopia tritanopia contrast brightness gamma curvature vignette mask dark "
+      "reduce motion animation accessibility", NULL,
       "docs/QOL.md, Filter, aspect and scaling" },
     { "screenshot", HOST_REF_PICTURE_SOUND, "Screenshots",
       "A screenshot saves the game's picture in Lovelock's work folder, with "
@@ -318,6 +386,17 @@ static const HostReferenceEntry g_entries[] = {
       "sound audio music effects loud quiet silent", NULL,
       "host_settings.c, volume and mute; docs/AUDIO.md, section 10; "
       "docs/GUEST_UI.md, Options menu" },
+    { "speech", HOST_REF_PICTURE_SOUND, "Reading menus aloud",
+      "Lovelock can read its own menus, settings, this reference, the guide and "
+      "its messages aloud.  Turn on Read menus aloud in the settings ({settings}), "
+      "on the Audio tab, or press {speech}.  Reading speed is below it.\n\n"
+      "Each step you take interrupts what is being read.  {speech_read} reads the "
+      "whole page again.\n\n"
+      "The picture of the game itself, with its windows and menus, cannot be read "
+      "aloud, and screen readers cannot read it either.\n\n"
+      "The voice comes from your system and needs no network.",
+      "voice speech speak blind accessibility screen reader narrator tts",
+      "speech speech_read", "docs/SPEECH.md" },
     { "auto_mute", HOST_REF_PICTURE_SOUND, "Silence in the background",
       "Lovelock can go silent by itself while you do something else.  Both ways "
       "are off at first.\n\n"
@@ -414,6 +493,17 @@ static const HostReferenceEntry g_entries[] = {
       "when that is the case and takes no energy.",
       "edit tools paint terrain place terraform", NULL,
       "docs/PLAYTEST.md, map_paint and tool_palettes" },
+    { "undo", HOST_REF_PLAYING, "Undoing land edits",
+      "Lovelock can take back painting, raising and lowering land in the Edit "
+      "window.  This is an experiment and off until you turn it on in the "
+      "settings ({settings}), on the Enhancements tab.\n\n"
+      "Each step is one stroke, from pressing the button to letting go, and you "
+      "get its energy back.  Pause the game before you edit.  While time runs, "
+      "the planet changes the same land, and undo leaves those spots alone.\n\n"
+      "Placing, moving and events cannot be undone.  Using one of them, loading "
+      "a planet or reaching a new time scale clears the list.",
+      "undo redo take back mistake paint raise lower revert", "undo redo",
+      "docs/MAP_UNDO.md" },
     { "disasters", HOST_REF_PLAYING, "Disasters",
       "The game starts random events on the map as time passes.  You can also "
       "cause trouble yourself: the tools of the Edit window offer hurricanes, "
@@ -492,6 +582,14 @@ static const HostReferenceEntry g_entries[] = {
       "moment while you play.",
       "notification notice message history news alert war toast", NULL,
       "docs/EVENT_LOG.md" },
+    { "assists", HOST_REF_PLAYING, "Assists",
+      "Assists make the planet you are playing easier.  Open the Lovelock menu "
+      "({overlay}) and choose Assists.  Have fewer random disasters or none, or "
+      "get back at once the energy you spend.\n\n"
+      "The menu and the window title show when an assist is on.  Assists end when "
+      "you start or load a planet or close Lovelock, and are never saved.",
+      "assist sandbox easy easier cheat relax disasters energy unlimited help",
+      NULL, "docs/ASSISTS.md" },
     { "messages", HOST_REF_PLAYING, "Messages",
       "The game stops to tell you about important changes.  Press Enter to "
       "continue.  Messages in the Options menu turns them on or off.",
@@ -609,19 +707,34 @@ static const HostReferenceEntry g_entries[] = {
 };
 
 enum { ENTRIES = sizeof g_entries / sizeof g_entries[0] };
-typedef char entries_fit[ENTRIES <= HOST_REFERENCE_MAX ? 1 : -1];
+typedef char entries_fit[ENTRIES <= HOST_REFERENCE_OWN_MAX ? 1 : -1];
 
-int host_reference_count(void) { return ENTRIES; }
+static const HostReferenceEntry *g_extra;
+static int g_extra_n;
+static unsigned g_revision;
+
+void host_reference_set_extra(const HostReferenceEntry *list, int n)
+{
+    g_extra = list;
+    g_extra_n = !list || n < 0 ? 0 :
+                n > HOST_REFERENCE_EXTRA_MAX ? HOST_REFERENCE_EXTRA_MAX : n;
+    g_revision++;
+}
+
+unsigned host_reference_revision(void) { return g_revision; }
+
+int host_reference_count(void) { return ENTRIES + g_extra_n; }
 
 const HostReferenceEntry *host_reference_entry(int index)
 {
-    return index >= 0 && index < ENTRIES ? &g_entries[index] : NULL;
+    if (index < 0 || index >= host_reference_count()) return NULL;
+    return index < ENTRIES ? &g_entries[index] : &g_extra[index - ENTRIES];
 }
 
 int host_reference_find(const char *id)
 {
-    for (int i = 0; id && i < ENTRIES; i++)
-        if (!strcmp(g_entries[i].id, id)) return i;
+    for (int i = 0; id && i < host_reference_count(); i++)
+        if (!strcmp(host_reference_entry(i)->id, id)) return i;
     return -1;
 }
 
@@ -641,6 +754,8 @@ const char *host_reference_category(HostReferenceCategory c)
             return host_text("reference.category.planet", "Planet and climate");
         case HOST_REF_LIFE:
             return host_text("reference.category.life", "Life and civilization");
+        case HOST_REF_PACKS:
+            return host_text("reference.category.packs", "From extension packs");
         case HOST_REF_CATEGORIES:
             break;
     }
@@ -650,14 +765,15 @@ const char *host_reference_category(HostReferenceCategory c)
 static const char *entry_text(int index, const char *part, const char *english)
 {
     char key[80];
+    if (index >= ENTRIES) return english;
     snprintf(key, sizeof key, "reference.%s.%s", g_entries[index].id, part);
     return host_text(key, english);
 }
 
 const char *host_reference_title(int index)
 {
-    return index >= 0 && index < ENTRIES ?
-           entry_text(index, "title", g_entries[index].title) : "";
+    const HostReferenceEntry *e = host_reference_entry(index);
+    return e ? entry_text(index, "title", e->title) : "";
 }
 
 static void append(char *out, size_t outsz, size_t *n, const char *s, size_t len)
@@ -692,8 +808,9 @@ const char *host_reference_body(int index, char *out, size_t outsz)
     char buf[96];
     size_t n = 0;
     out[0] = '\0';
-    if (index < 0 || index >= ENTRIES) return out;
-    const char *list = g_entries[index].actions;
+    const HostReferenceEntry *e = host_reference_entry(index);
+    if (!e) return out;
+    const char *list = e->actions;
     int several = list && strchr(list, ' ');
     char id[40];
     int action;
@@ -708,7 +825,7 @@ const char *host_reference_body(int index, char *out, size_t outsz)
         append(out, outsz, &n, "\n", 1);
     }
     if (n) append(out, outsz, &n, "\n", 1);
-    const char *s = entry_text(index, "body", g_entries[index].body);
+    const char *s = entry_text(index, "body", e->body);
     while (*s) {
         size_t len = strcspn(s, "{");
         append(out, outsz, &n, s, len);
@@ -747,7 +864,7 @@ static int contains(const char *text, const char *word, size_t len)
 static int match(int index, const char *query)
 {
     char body[HOST_REFERENCE_BODY_MAX];
-    const HostReferenceEntry *e = &g_entries[index];
+    const HostReferenceEntry *e = host_reference_entry(index);
     const char *title = host_reference_title(index);
     int rank = 2;
     host_reference_body(index, body, sizeof body);
@@ -766,11 +883,11 @@ static int match(int index, const char *query)
 
 int host_reference_search(const char *query, int *out, int cap)
 {
-    unsigned char rank[ENTRIES];
-    int n = 0;
-    for (int i = 0; i < ENTRIES; i++) rank[i] = (unsigned char)match(i, query);
+    unsigned char rank[HOST_REFERENCE_MAX];
+    int n = 0, all = host_reference_count();
+    for (int i = 0; i < all; i++) rank[i] = (unsigned char)match(i, query);
     for (int want = 2; want > 0; want--)
-        for (int i = 0; i < ENTRIES; i++)
+        for (int i = 0; i < all; i++)
             if (rank[i] == want && n < cap) out[n++] = i;
     return n;
 }

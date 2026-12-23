@@ -39,6 +39,10 @@ int preboot_scripted(void);
  * redraw.  Scripts call it with the step "tick".  NULL = none. */
 void preboot_set_tick(void (*tick)(void *user), void *user);
 
+/* Call watch about as often with the pages being shown, also in scripts: for
+ * speech (speech_out.h).  NULL = none. */
+void preboot_set_watch(void (*watch)(HostPages *pages));
+
 /* Call drop with the UTF-8 path of a file or folder dropped on the window; of
  * several, only the first.  Same rules as for tick.  NULL = drops are refused. */
 void preboot_set_drop(void (*drop)(void *user, const char *path), void *user);

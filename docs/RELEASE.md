@@ -37,7 +37,7 @@ artifact families exist:
 - The **RecompLauncher archives** (`Lovelock-v<version>-Windows-x64.zip`,
   `Lovelock-v<version>-Linux-x64.tar.gz`, `Lovelock-v<version>-Linux-x64.AppImage`)
   contain the project-owned setup/play bootstrap (`Lovelock.exe`/`Lovelock`),
-  `recomplauncher.json`, pinned Python/Zig/(Linux) SDL2 build tools, and the
+  `recomplauncher.json`, pinned Python/Zig/SDL2 build tools, and the
   project's runtime/lift sources.  They contain no lifted game code and no
   game files.  On the player's PC the bootstrap copies their SimEarth dump
   (case-insensitively; all-uppercase and all-lowercase dumps are accepted) to
@@ -71,6 +71,9 @@ Prerequisites:
 - Windows with PowerShell 5.1+ and MSVC build tools (the `scripts\*.ps1`
   verification orchestration uses `scripts\build.ps1`), or Linux/WSL2 with
   CMake, Ninja, a C compiler and `libsdl2-dev` for manual CMake builds.
+- On Windows, SDL2 for MSVC: `py -3.14 scripts\get_sdl_windows.py` downloads the
+  pinned package once.  Without it the build stops and names the switch for the
+  Win32 GDI window (`-Gdi`, or `-DSIMEARTH_USE_SDL2=OFF` with CMake).
 - Python 3.10+; on this machine use `py -3.14` (capstone 5.0.7, unicorn 2.1.4
   are needed by the lift driver).
 - A separate [pcrecomp](https://github.com/sp00nznet/pcrecomp) checkout
@@ -95,6 +98,7 @@ powershell -ExecutionPolicy Bypass -File scripts\verify_release.ps1
 py -3.14 tools\lift_simearth.py --game-dir "C:\path\to\SimEarth"
 py -3.14 tools\check_symbols.py
 py -3.14 tools\check_docs.py
+py -3.14 scripts\get_sdl_windows.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py --game-dir "C:\path\to\SimEarth"
 py -3.14 tools\save_format.py --selftest
@@ -147,9 +151,9 @@ checkout and user-supplied game directory:
    `run_runtime_selftest.py` (game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (18 cases),
    `host_options_test.py` (67 headless CLI/prefs/env/keymap cases),
-   `settings_golden_test.py` (467 cases), `safe_mode_test.py` (27 cases),
-   `host_ui_test.py` (67,196 game-free C overlay checks + 65 headless
-   overlay/restart boot cases, 108 on SDL2; see `docs/OVERLAY.md`),
+   `settings_golden_test.py` (603 cases), `safe_mode_test.py` (27 cases),
+   `host_ui_test.py` (2,679,915 game-free C overlay checks + 105 headless
+   overlay/restart boot cases, 155 on SDL2; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 91 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (74 cases),
    `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
@@ -277,7 +281,8 @@ SHA-256-verified downloads:
 |---|---|---|
 | Zig | 0.15.1 (`x86_64-windows`, `x86_64-linux`) | ziglang.org download index |
 | Python standalone | CPython 3.12.16+20261215 (`windows-msvc`, `linux-gnu`, stripped) | astral-sh/python-build-standalone |
-| SDL2 source / static library | 2.32.10 | libsdl-org/SDL release |
+| SDL2 source / static library (Windows and Linux) | 2.32.10 | libsdl-org/SDL release |
+| SDL2 for MSVC development builds (not shipped) | 2.32.10 VC | libsdl-org/SDL release |
 | appimagetool (packaging only) | 1.9.1 x86_64 | AppImage/appimagetool release |
 | AppImage runtime (start of the AppImage; [licenses](../scripts/appimage-runtime-licenses.txt)) | 20251108 x86_64 | AppImage/type2-runtime release |
 
@@ -287,8 +292,7 @@ The lifter comes from pcrecomp commit `f7aa4db` plus
 stand-in, but first has the packaged one translate a few synthetic bytes that need
 the patch.
 
-The script stages a trimmed `payload/{python,zig,app,licenses,BUILD_ID}` (plus
-`payload/sdl` on Linux), builds the stripped bootstrap with Zig for each target
+The script stages a trimmed `payload/{python,zig,sdl,app,licenses,BUILD_ID}`, builds the stripped bootstrap with Zig for each target
 (`x86_64-windows-gnu` and `x86_64-linux-gnu.2.17`), verifies no generated
 `recomp_*.c`, game files, `.pdb`, Python caches/packages or non-target Zig
 toolchain directories are present, and writes:
@@ -347,6 +351,26 @@ both the staged Windows payload and the extracted Linux tarball):
 Full audit, component breakdown and the Rust/Zig/compiler-requirement
 decision report are in [docs/SIZE.md](SIZE.md).
 
+### Windows game and SDL2
+
+The game built on the player's PC links SDL2 statically, as on Linux; the setup window
+stays Win32 GDI and needs no SDL2.  `scripts/build_sdl_windows.py` builds the library in
+`work/release_tools/sdl-windows` from the same pinned source with the pinned Zig, on
+Windows or Linux.  It needs CMake and Ninja, and takes about ten minutes on Windows.
+`package_builder.py` runs it when the library is missing or was built from other inputs.
+
+- **Static, not `SDL2.dll`:** the build stays one program file.  There is no DLL to
+  copy, update or clean up, and none in the wrong place.  A DLL would make the download
+  0.2 MB smaller ([SIZE.md](SIZE.md#windows-game-moved-from-gdi-to-sdl2-2026-12-23)).
+- **Left out:** sound (Lovelock uses winmm), haptics, sensors, OpenGL and Vulkan.  The
+  script stops if Direct3D or one of the gamepad drivers is missing.
+- **License:** `payload/licenses/SDL2-LICENSE.txt`.
+- **Windows on ARM64** runs this x64 package through Windows' own emulation, so it gets
+  SDL2 too.  See [ARM64.md](ARM64.md) for native builds.
+
+Without game files, `tools/windows_backends_test.py --stage <staged release>` checks
+that the packaged sources link with SDL2 and with GDI, also on Linux.
+
 ### Linux programs, glibc and SDL2
 
 The setup program and the game built on the player's PC are linked for
@@ -356,10 +380,15 @@ opens these libraries when it starts:
 
 | Library | Needed for |
 |---|---|
-| `libX11.so.6`, `libXext.so.6` | A window.  On Wayland this goes through XWayland. |
+| `libX11.so.6`, `libXext.so.6` | A window on X11, or on Wayland through XWayland.  SDL2 tries this first. |
 | `libXcursor`, `libXi`, `libXfixes`, `libXrandr`, `libXss` | Optional extras |
+| `libwayland-client` (1.18 or newer), `libwayland-egl`, `libwayland-cursor`, `libxkbcommon`, `libEGL`, `libGLESv2` | A native Wayland window: without XWayland, or with `SDL_VIDEODRIVER=wayland` |
+| `libdecor-0` and one of its plugins | The title bar of a native window on desktops that leave it to the program, such as GNOME |
 | `libpulse.so.0` | Sound with PulseAudio or PipeWire |
 | `libasound.so.2` | Sound with ALSA, if there is no PulseAudio |
+
+SDL2 can draw in a Wayland window only through OpenGL ES.  On X11 the programs keep
+drawing without the graphics driver (`src/recomp/platform/sdl_video_start.h`).
 
 Do not go back to `x86_64-linux-musl`.  A static musl program cannot open
 libraries at run time, so v0.6.0 and earlier packages had neither a window nor
@@ -367,8 +396,11 @@ sound.  Distributions without glibc (Alpine) and without the usual loader path
 (NixOS) cannot run the package; its bundled Python never ran there either.
 
 `scripts/build_sdl_linux.py` builds the SDL2 bundle in
-`work/release_tools/sdl-linux` from the pinned SDL2 source and pinned Debian 10
-header packages, on Windows or Linux.  It needs CMake and Ninja.
+`work/release_tools/sdl-linux` from the pinned SDL2 source and pinned Debian
+header packages, on Windows or Linux.  It also builds `wayland-scanner`, which turns
+SDL's protocol files into C.  Keep the Wayland headers at 1.18: code made with 1.20 or
+later does not load on older systems.  The licences of the protocols and headers are
+collected in `licenses/Wayland-LICENSES.txt` of the package.  It needs CMake and Ninja.
 `package_builder.py` runs it when the bundle is missing or was built from other
 inputs.  It stops if SDL2 is configured without one of the libraries above, or
 with the `offscreen` driver, which makes a program without a display run on unseen.
@@ -383,6 +415,10 @@ sound servers:
 python3 tools/linux_package_test.py --stage <unpacked tarball>
 python3 tools/linux_package_test.py --appimage <file.AppImage>
 ```
+
+`--wayland` also opens both programs natively in Weston.  For input, scaling and
+monitors in a native window there is `tools/linux_wayland_test.py`, which needs the
+game ([TESTING.md](TESTING.md#native-wayland-without-a-desktop)).
 
 Verification for the bootstrap is `tools/builder_test.py --stage
 <staged release> --game-dir <SimEarth dir>`; it creates an all-lowercase dump,
@@ -444,7 +480,7 @@ documented in [BUILDER.md](BUILDER.md).
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
       selftests, `test_lift_tables.py`, 233 video selftest
       checks, the runtime selftest, 18 `enhancements_test.py` cases,
-      67 headless `host_options_test.py` cases, 9 `screenshot_test.py` cases, 67,196+65 `host_ui_test.py`
+      67 headless `host_options_test.py` cases, 9 `screenshot_test.py` cases, 69,169+70 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 14 file-dialog cases,
       19 live/91 offline
       `audio_test.py` cases, `mode_test.py`, 74 `error_config_test.py` cases,
@@ -494,7 +530,10 @@ documented in [BUILDER.md](BUILDER.md).
   `save_backup_test.py`, `audio_test.py`, `mode_test.py`,
   `error_config_test.py`, `playtest.py`) run locally or in the self-hosted
   workflow.
-  The job `linux-package` builds the Linux tarball and AppImage like a release,
+  The job `linux-package` also builds the Windows zip, checks its contents and links
+  both Windows window backends from it with a stand-in for the lifted code.  It cannot
+  start them.
+  It builds the Linux tarball and AppImage like a release,
   with a stand-in for the lifted code, and requires a real X11 window with the
   right picture and a tone in a real PulseAudio stream, also on Ubuntu 18.04.
   It also upgrades an outdated build with the Build and Play buttons, checks the

@@ -2,6 +2,8 @@
 #include "page_shortcuts.h"
 #include "host_actions.h"
 #include "host_clipboard.h"
+#include "host_gamepad.h"
+#include "page_profiles.h"
 #include "host_text.h"
 
 #include <stdio.h>
@@ -17,7 +19,7 @@ typedef enum Mode {
     MODE_NAME                   /* typing a profile name */
 } Mode;
 
-enum { BUTTONS = 4, SLOT_COLS_MAX = 19 };
+enum { BUTTONS = 4, SLOT_COLS_MAX = 17, PAD_COLS_MAX = 9 };
 
 static struct {
     HostPages *pages;
@@ -57,7 +59,7 @@ typedef struct Layout {
     HwRect panel, title, help, field, hint;
     HwRect button[BUTTONS];
     HwFont font;
-    int label_cols, slot_cols;
+    int label_cols, slot_cols, pad_cols;    /* columns of text */
 } Layout;
 
 static void layout(HwView v, HwList *list, Layout *lo)
@@ -69,7 +71,7 @@ static void layout(HwView v, HwList *list, Layout *lo)
     memset(lo, 0, sizeof *lo);
     lo->font = compact ? HW_FONT_8 : HW_FONT_14;
     int w = v.w - 2 * margin, max_h = v.h - 2 * margin;
-    if (w > 560) w = 560;
+    if (w > 620) w = 620;
     int rest = top + 6 + help_h + 4 + button_h + 4 + hint_h + 2;
     int rows = host_action_count() + 1;
     int row_h = (max_h - rest) / rows;
@@ -102,9 +104,12 @@ static void layout(HwView v, HwList *list, Layout *lo)
     HwRect r = { 0, 0, in.w, 0 };
     hw_list_row(list, 0, &r);
     int cols = (r.w - 8) / HW_FONT_W;
-    lo->slot_cols = cols * 3 / 10;
+    lo->slot_cols = cols * 5 / 20;
     if (lo->slot_cols > SLOT_COLS_MAX) lo->slot_cols = SLOT_COLS_MAX;
-    lo->label_cols = cols - 2 * (lo->slot_cols + 1);
+    lo->pad_cols = cols * 3 / 20;
+    if (lo->pad_cols > PAD_COLS_MAX) lo->pad_cols = PAD_COLS_MAX;
+    if (lo->pad_cols < 6) lo->pad_cols = 6;     /* its title */
+    lo->label_cols = cols - 2 * (lo->slot_cols + 1) - (lo->pad_cols + 1);
 }
 
 /* The part of a row that holds one binding, or the profile name. */
@@ -112,9 +117,18 @@ static int slot_rect(const HwList *l, const Layout *lo, int row, int slot,
                      HwRect *out)
 {
     int visible = hw_list_row(l, row, out);
-    int w = (lo->slot_cols + 1) * HW_FONT_W;
-    out->x += out->w - (row ? 2 - slot : 2) * w;
-    out->w = row ? w : 2 * w;
+    int key_w = (lo->slot_cols + 1) * HW_FONT_W, pad_w = (lo->pad_cols + 1) * HW_FONT_W;
+    int right = out->x + out->w;
+    if (!row) {
+        out->w = 2 * key_w + pad_w;
+        out->x = right - out->w;
+    } else if (slot == HOST_ACTION_PAD_SLOT) {
+        out->w = pad_w;
+        out->x = right - pad_w;
+    } else {
+        out->w = key_w;
+        out->x = right - pad_w - (HOST_ACTION_KEY_SLOTS - slot) * key_w;
+    }
     return visible;
 }
 
@@ -155,6 +169,8 @@ static const char *button_label(int i)
             break;
         case MODE_NAME:
             if (i == 0) return host_text("shortcuts.create", "Create");
+            if (i == 1 && host_pages_has(g.pages, HOST_PAGE_PROFILES))
+                return host_text("shortcuts.ready", "Ready-made");
             break;
         case MODE_ASK_DELETE:
             if (i == 0) return host_text("shortcuts.delete", "Delete");
@@ -261,6 +277,15 @@ static void do_accept(void)
     show_result(rc != 0, rc ? err : host_text("shortcuts.done", "Done"));
 }
 
+/* Instead of a name: the profiles that come with Lovelock. */
+static void do_ready(void)
+{
+    if (host_pages_open(g.pages, HOST_PAGE_PROFILES) == HOST_UI_EVENT_IGNORED) return;
+    g.mode = MODE_LIST;
+    g.focus = -1;
+    show_result(0, "");
+}
+
 static void do_cancel(void)
 {
     if (host_capture()->state != HOST_CAPTURE_OFF) {
@@ -319,6 +344,8 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
             (key == HOST_UI_KEY_ENTER && g.focus == 3)) {
             do_cancel();
             g.focus = -1;
+        } else if (key == HOST_UI_KEY_ENTER && page_mode() == MODE_NAME && g.focus == 1) {
+            do_ready();
         } else if (key == HOST_UI_KEY_ENTER) {
             do_accept();
             if (page_mode() == MODE_LIST) g.focus = -1;
@@ -348,9 +375,12 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
             return HOST_UI_EVENT_IGNORED;       /* closes the page */
         case HOST_UI_KEY_LEFT:
         case HOST_UI_KEY_RIGHT:
-            if (g.row) g.slot = !g.slot;
-            else do_switch_profile(key == HOST_UI_KEY_LEFT ? -1 : 1);
+        {
+            int dir = key == HOST_UI_KEY_LEFT ? -1 : 1;
+            if (g.row) g.slot = (g.slot + dir + HOST_ACTION_SLOTS) % HOST_ACTION_SLOTS;
+            else do_switch_profile(dir);
             break;
+        }
         case HOST_UI_KEY_SPACE:
             if (!g.row) break;          /* it would be typed into the name */
             /* fall through */
@@ -400,6 +430,7 @@ static int page_mouse(void *user, const HwMouse *m, HwView view)
         g.focus = -1;
         if (mode != MODE_LIST) {
             if (i == 0) do_accept();
+            else if (i == 1) do_ready();
             else do_cancel();
         } else {
             return do_button(i);
@@ -436,7 +467,12 @@ static HwColor build_help(char *out, size_t outsz)
     char keys[96];
     switch (page_mode()) {
         case MODE_LISTEN:
-            snprintf(out, outsz,
+            if (c->slot == HOST_ACTION_PAD_SLOT)
+                snprintf(out, outsz,
+                         host_text("shortcuts.listen_pad",
+                                   "Press the new gamepad button for: %s."),
+                         host_action_label(c->action));
+            else snprintf(out, outsz,
                      host_text("shortcuts.listen", "Press the new shortcut for: "
                                "%s.\n%s%s%s"),
                      host_action_label(c->action),
@@ -468,9 +504,9 @@ static HwColor build_help(char *out, size_t outsz)
     }
     if (!g.row) {
         snprintf(out, outsz, "%s", host_text("shortcuts.profile.help",
-                 "A profile is a named set of shortcuts.  A new one starts as a "
-                 "copy of this one.  Ctrl+Shift+F9 opens the Lovelock menu in "
-                 "every profile."));
+                 "A profile is a named set of shortcuts.  A new one is a "
+                 "copy of this one, or ready-made for one hand, a keyboard "
+                 "or a mouse.  Ctrl+Shift+F9 always opens the menu."));
         return HW_COL_TEXT;
     }
     int i = g.row - 1;
@@ -510,6 +546,12 @@ static void page_render(void *user, HwCtx *c)
             host_text("shortcuts.title", "Keyboard shortcuts"),
             lo.title.w / HW_FONT_W, hw_color(c, HW_COL_TITLE));
 
+    HwRect pad;
+    if (slot_rect(&g.list, &lo, 1, HOST_ACTION_PAD_SLOT, &pad) || g.list.scroll.offset)
+        hw_text(c, pad.x + 4, lo.title.y, lo.font,
+                host_text("shortcuts.gamepad", "Gamepad"), pad.w / HW_FONT_W,
+                hw_color(c, HW_COL_TEXT_MUTED));
+
     HwFont font = hw_font_for_height(g.list.row_h - 1);
     hw_clip_push(c, g.list.rect);
     for (int row = 0; row <= host_action_count(); row++) {
@@ -532,12 +574,19 @@ static void page_render(void *user, HwCtx *c)
                          host_profile_name(host_profile_active()));
             } else {
                 HostBinding b = host_action_binding(row - 1, s);
-                host_binding_label(b, text, sizeof text);
+                if (b.kind == HOST_BIND_PAD)    /* the column says the rest */
+                    snprintf(text, sizeof text, "%s",
+                             host_pad_button_name((HostPadButton)b.code));
+                else host_binding_label(b, text, sizeof text);
                 if (b.kind == HOST_BIND_NONE) {
                     snprintf(text, sizeof text, "-");
                     col = sel ? HW_COL_TEXT_SELECTED_DISABLED : HW_COL_TEXT_MUTED;
                 }
                 if (sel && s == g.slot) {
+                    hw_say(c, HW_SAY_DETAIL, s == HOST_ACTION_PAD_SLOT ?
+                                                 host_text("shortcuts.gamepad", "Gamepad") :
+                                             s ? host_text("shortcuts.second", "second key") :
+                                                 host_text("shortcuts.first", "first key"));
                     hw_fill(c, box, hw_color(c, HW_COL_FIELD));
                     if (g.focus < 0)
                         hw_focus_ring(c, box, hw_color(c, HW_COL_SELECTION_BORDER));
@@ -578,11 +627,13 @@ static void page_render(void *user, HwCtx *c)
         col = HW_COL_TEXT_WARN;
         if (!*hint) {
             hint = host_text("shortcuts.hint.name",
-                             "Name of the new profile  Enter create  Esc cancel");
+                             "Name of the new profile  Enter create  Tab buttons  Esc cancel");
             col = HW_COL_TEXT_MUTED;
         }
     } else if (mode == MODE_LISTEN) {
-        hint = host_text("shortcuts.hint.listen", "Esc cancel");
+        hint = cap->slot == HOST_ACTION_PAD_SLOT ?
+            host_text("shortcuts.hint.listen_pad", "Esc or directional pad cancel") :
+            host_text("shortcuts.hint.listen", "Esc cancel");
         col = HW_COL_TEXT_MUTED;
     } else if (mode != MODE_LIST) {
         hint = host_text("shortcuts.hint.ask", "Enter confirm  Esc cancel");

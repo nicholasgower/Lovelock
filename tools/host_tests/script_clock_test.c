@@ -25,6 +25,7 @@ static void parsing(void)
         "100", "100:", "0:planet", "x:planet", "100:Planet", "100:window:",
         "100:window:35", "100:window:3x", "200:planet;100:paused",
         "100:planet;oops", "100:a-name-longer-than-the-field",
+        "100:x>5", "100:z>=5", "100:x>=", "100:y<=-1", "100:x>=5a", "100:x==5",
     };
     CHECKF(script_clock_parse(&c, NULL, err, sizeof err) == 0, "unset");
     CHECKF(script_clock_parse(&c, "", err, sizeof err) == 0, "empty");
@@ -96,6 +97,11 @@ static void conditions(void)
     CHECKF(holds("sampled") == 1, "sampled");
     v.state.paused = 1;
     CHECKF(holds("paused") == 0, "paused needs a planet");
+    v.pointer_x = 200;
+    v.pointer_y = 90;
+    CHECKF(holds("x>=200") == 1 && holds("x<=200") == 1 && holds("x>=201") == 0 &&
+           holds("x<=199") == 0, "pointer x");
+    CHECKF(holds("y>=90") == 1 && holds("y<=89") == 0, "pointer y");
 
     memset(&v, 0, sizeof v);
     v.state.planet_loaded = 1;

@@ -1,6 +1,7 @@
 /*
  * window_size_test.c - window sizes and moves between monitors (issue #73).
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/window_size.c src/recomp/host/host_dpi.c src/recomp/host/host_present.c
  */
 #include "host_test.h"
@@ -15,7 +16,7 @@ static const int DPI[] = { 96, 120, 144, 168, 192, 288 };
 static WindowSizing on(enum HostScaleMode mode, HostAspect aspect, int dpi, int w,
                        int h)
 {
-    WindowSizing s = { mode, { HOST_FILTER_NEAREST, aspect, HOST_FIT_AUTO }, 640, 350,
+    WindowSizing s = { mode, { .aspect = aspect }, 640, 350,
                        dpi, 0, w, h, w - 16 * dpi / 96, h - 39 * dpi / 96, 1 };
     return s;
 }
@@ -57,6 +58,34 @@ static void test_default(void)
     s.limit = 0;
     window_size_default(&s, &w, &h);
     CHECK(w == 1280 && h == 700);
+    /* Wayland and macOS count in points: 2256x1504 at 200% has no room for 4x. */
+    static const struct { int dpi, w, h, k; } p[] = {
+        { 192, 2880, 1800, 4 }, { 192, 2256, 1504, 3 }, { 192, 1600, 1100, 2 },
+        { 144, 1920, 1200, 3 }, { 144, 1600, 1100, 2 }, { 120, 1600, 1100, 2 },
+    };
+    for (int i = 0; i < N(p); i++) {
+        s = on(HOST_SCALE_AUTO, HOST_ASPECT_SQUARE, p[i].dpi, p[i].w, p[i].h);
+        s.points = 1;
+        s.room_w = p[i].w;
+        s.room_h = p[i].h - host_dpi_to_px(HOST_TITLE_POINTS, p[i].dpi, 1);
+        window_size_default(&s, &w, &h);
+        CHECKF(w == host_dpi_from_px(640 * p[i].k, p[i].dpi, 1) &&
+               h == host_dpi_from_px(350 * p[i].k, p[i].dpi, 1),
+               "%dx%d at %d dpi: %dx%d points", p[i].w, p[i].h, p[i].dpi, w, h);
+    }
+}
+
+/* A window made to fit one monitor gets the full size of the next one, and back. */
+static void test_limited_move(void)
+{
+    WindowSizing a = on(HOST_SCALE_AUTO, HOST_ASPECT_SQUARE, 192, 1600, 1100);
+    WindowSizing b = on(HOST_SCALE_AUTO, HOST_ASPECT_SQUARE, 96, 1400, 900);
+    int w, h;
+    a.points = b.points = 1;
+    window_size_rescaled(&a, &b, 640, 350, 192, &w, &h);
+    CHECKF(w == 1280 && h == 700, "%dx%d", w, h);
+    window_size_rescaled(&b, &a, w, h, 96, &w, &h);
+    CHECKF(w == 640 && h == 350, "%dx%d", w, h);
 }
 
 /* On Windows the size is asked for twice: WM_GETDPISCALEDSIZE while the window
@@ -251,6 +280,7 @@ static void test_dpi_monitor(void)
 int main(void)
 {
     test_default();
+    test_limited_move();
     test_moves();
     test_details();
     test_dpi_changed();

@@ -402,6 +402,8 @@ static void page_render(void *user, HwCtx *c)
         hw_focus_ring(c, lo.detail, hw_color(c, HW_COL_SELECTION_BORDER));
     else
         hw_frame(c, lo.detail, hw_color(c, HW_COL_PANEL_BORDER));
+    if (g.area == EVENTS_DETAIL)
+        hw_say(c, HW_SAY_FOCUS, host_text("events.detail", "Details"));
     const EventLogEntry *e = event_log_find(g.selected);
     if (!g.row_n) {
         if (g.area == EVENTS_LIST) hw_focus_ring(c, lo.list, 0);

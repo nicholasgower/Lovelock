@@ -15,6 +15,9 @@
 extern "C" {
 #endif
 
+/* Room for a title bar where nobody tells its height (SDL2 outside Windows). */
+#define HOST_TITLE_POINTS 40
+
 /* Same order as the choices of the scale setting (host_settings.c). */
 enum HostScaleMode {
     HOST_SCALE_AUTO = 0,   /* default: 2x if it fits the work area, else 1x;
@@ -34,7 +37,8 @@ typedef struct WindowSizing {
     int work_w, work_h;         /* work area in px, 0 = unknown */
     int room_w, room_h;         /* the same without title bar and borders: the
                                    largest client area */
-    int limit;                  /* automatic and custom sizes must fit (Windows) */
+    int limit;                  /* automatic and custom sizes must fit (Windows, and
+                                   Wayland and macOS above 100%) */
 } WindowSizing;
 
 /* px per game pixel for a picture of w x h. */

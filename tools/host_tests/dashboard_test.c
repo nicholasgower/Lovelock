@@ -8,11 +8,13 @@
  * host-test-sources: src/recomp/host/page_dashboard.c
  * host-test-sources: src/recomp/host/export_file.c src/recomp/host/png_write.c
  * host-test-sources: src/recomp/host/host_path.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/host_chart.h"
@@ -735,6 +737,15 @@ static void test_game_folder(void)
     CHECK(remove_dir("tgame2") == 0);
 }
 
+static void test_speech(void)
+{
+    new_planet(12);
+    start(640, 350);
+    host_pages_open(&g_pages, HOST_PAGE_DASHBOARD);
+    CHECK(dashboard_sample(&g_d, g_mem, MEM) == 1);
+    SPEAKS(&g_pages, HOST_PAGE_DASHBOARD, "Planet dashboard|shown, Air|69|Up/Down");
+}
+
 int main(void)
 {
     g_mem = (uint8_t *)malloc(MEM);
@@ -753,5 +764,6 @@ int main(void)
     test_daisyworld();
     test_export();
     test_game_folder();
+    test_speech();
     return ht_finish("dashboard");
 }

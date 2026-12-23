@@ -2,13 +2,16 @@
  * page_audio_test.c - the Output device page by keyboard and mouse, with a made
  * up device list.  The device logic itself is tested in audio_output_test.c.
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
  * host-test-sources: src/recomp/host/page_audio.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host/page_audio.h"
 #include "recomp/audio_output.h"
@@ -91,6 +94,11 @@ static void open_page(const char *text, HostUiSource source, int w, int h)
     key(HOST_UI_KEY_ENTER);
     CHECK(host_pages_is_top(&g_ui.pages, HOST_UI_PAGE_AUDIO));
     draw(w, h);
+    SPEAKS(&g_ui.pages, HOST_UI_PAGE_AUDIO, "Output device|Now playing on|Enter use");
+    key(HOST_UI_KEY_TAB);                   /* a button has the keyboard, not the row */
+    SPEAKS(&g_ui.pages, HOST_UI_PAGE_AUDIO, "Output device. Play test tone, button");
+    CHECK(!strstr(g_spoken, "chosen, "));
+    key(HOST_UI_KEY_BACKTAB);
 }
 
 static int click(HwRect r)

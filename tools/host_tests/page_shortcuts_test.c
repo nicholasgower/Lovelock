@@ -2,14 +2,19 @@
  * page_shortcuts_test.c - the overlay page that changes host shortcuts, opened
  * from the settings overlay and driven by keyboard and mouse.
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/page_shortcuts.c
  * host-test-sources: src/recomp/host/host_actions.c
+ * host-test-sources: src/recomp/host/host_gamepad.c
+ * host-test-sources: src/recomp/host/host_pointer.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host_ui.h"
 #include "settings_stubs.h"
@@ -212,6 +217,43 @@ static void test_profiles(void)
     CHECK(host_profile_count() == 1 && host_profile_active() == 0);
 }
 
+static void test_gamepad(void)
+{
+    setup(NULL);
+    open_page();
+    ui_key(HOST_UI_KEY_DOWN);           /* fullscreen */
+    ui_key(HOST_UI_KEY_LEFT);           /* the gamepad button comes last */
+    ui_key(HOST_UI_KEY_ENTER);
+    CHECK(host_capture()->action == FULL &&
+          host_capture()->slot == HOST_ACTION_PAD_SLOT);
+    capture("F5");                      /* not a button: keep listening */
+    CHECK(host_capture()->state == HOST_CAPTURE_LISTEN && host_capture()->error);
+    capture("Pad:B");                   /* a button like any other here */
+    CHECK(bound(FULL, "F11, Alt+Enter, Pad:B"));
+
+    click_slot(SHOT + 1, HOST_ACTION_PAD_SLOT);
+    capture("Pad:B");                   /* in use: B keeps it, A moves it */
+    CHECK(host_capture()->state == HOST_CAPTURE_ASK);
+    capture("Pad:B");
+    CHECK(host_capture()->state == HOST_CAPTURE_OFF && bound(SHOT, "F12"));
+    click_slot(SHOT + 1, HOST_ACTION_PAD_SLOT);
+    capture("Pad:B");
+    capture("Pad:A");
+    CHECK(bound(SHOT, "F12, Pad:B") && bound(FULL, "F11, Alt+Enter"));
+
+    ui_key(HOST_UI_KEY_ENTER);          /* the way out without a keyboard */
+    capture("Pad:Down");
+    CHECK(host_capture()->state == HOST_CAPTURE_OFF && bound(SHOT, "F12, Pad:B"));
+    ui_key(HOST_UI_KEY_DELETE);
+    CHECK(bound(SHOT, "F12"));
+
+    click_slot(SHOT + 1, 0);            /* a button is no keyboard shortcut */
+    capture("Pad:X");
+    CHECK(host_capture()->state == HOST_CAPTURE_LISTEN);
+    capture("Pad:B");
+    CHECK(host_capture()->state == HOST_CAPTURE_OFF && bound(SHOT, "F12"));
+}
+
 /* Draw every state at small, normal and scaled sizes; the controls must lie in
  * the client, and each state must look different from the one before. */
 static void test_render(void)
@@ -265,12 +307,25 @@ static void test_render(void)
     }
 }
 
+static void test_speech(void)
+{
+    setup(NULL);
+    open_page();
+    SPEAKS(g_pages, HOST_PAGE_SHORTCUTS, "Keyboard shortcuts|Open or close settings, first key, F9|Esc");
+    /* A button has the keyboard; the row stays marked but is not the focus. */
+    ui_key(HOST_UI_KEY_TAB);
+    SPEAKS(g_pages, HOST_PAGE_SHORTCUTS, "Keyboard shortcuts. |, button");
+    CHECK(!strstr(g_spoken, "first key"));
+}
+
 int main(void)
 {
     test_settings_row();
     test_keyboard();
     test_mouse();
     test_profiles();
+    test_gamepad();
     test_render();
+    test_speech();
     return ht_finish("page_shortcuts_test");
 }

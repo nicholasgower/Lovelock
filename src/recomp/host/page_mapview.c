@@ -373,6 +373,7 @@ static int draw_picture(const MapClassGrid *g, HwSurface *s, const MapProjection
 static void blit(HwCtx *c, HwRect r, const HwSurface *s)
 {
     HwSurface *d = c->surface;
+    if (!d) return;             /* the page is only being read */
     int x = r.x * c->view.scale, y = r.y * c->view.scale;
     int w = imin(s->w, d->w - x), h = imin(s->h, d->h - y);
     for (int i = 0; i < h && w > 0; i++)
@@ -565,7 +566,10 @@ static void draw_map(MapView *m, HwCtx *c, const Layout *lo)
         m->pictures++;
     }
     blit(c, lo->map, &m->picture);
+    const HwSay *say = c->say;
+    c->say = NULL;                      /* the axes: numbers without a meaning */
     if (lo->roomy && m->show_grid) draw_axes(c, lo->map, &key.p);
+    c->say = say;
     int x, y;
     if (m->sel_x >= 0)
         draw_marker(c, lo, &key.p, m->sel_x, m->sel_y,
@@ -652,6 +656,9 @@ static void page_render(void *user, HwCtx *c)
                      "Point at the map or click a cell to read it.") :
                      host_text("mapview.point.short", "Point at a cell to read it."));
         const char *rest = text;
+        const HwSay *say = c->say;
+        hw_say(c, HW_SAY_TEXT, text);   /* in one piece, wherever it is drawn */
+        c->say = NULL;
         if (reading) {                  /* the last lines go below the map */
             HwRect r = lo.layers;
             HwLine line;
@@ -662,7 +669,14 @@ static void page_render(void *user, HwCtx *c)
             hw_text_lines(c, r, HW_FONT_8, first, 1, hw_color(c, HW_COL_TEXT));
         }
         hw_text_lines(c, lo.readout, HW_FONT_8, rest, 1, hw_color(c, HW_COL_TEXT));
+        c->say = say;
     }
+    if (m->area == MAPVIEW_MAP)
+        hw_say(c, HW_SAY_FOCUS, host_text("mapview.map", "Map"));
+    else if (m->area == MAPVIEW_LEGEND)
+        hw_say(c, HW_SAY_FOCUS, host_text("mapview.legend", "Legend"));
+    else if (m->area == MAPVIEW_LAYERS && (!m->sampled || reading))
+        hw_say(c, HW_SAY_FOCUS, host_text("mapview.layers", "Layers"));
     if (m->area == MAPVIEW_MAP)
         hw_focus_ring(c, lo.map, hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
     int rows = lists_layout(m, &lo, &layers, &legend, row);

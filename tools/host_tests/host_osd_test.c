@@ -103,6 +103,37 @@ int main(void)
     CHECK(!host_osd_busy(t));
     host_osd_hide();
 
+    /* Reduced motion: brief texts stay longer and events keep their distance.  No
+     * other text waits for an event.  t is close to a clock wrap. */
+    CHECK(!host_osd_event_waits(t));
+    host_osd_show_event("event", 1000, t);
+    CHECK(!host_osd_event_waits(t + 1));
+    host_osd_set_calm(1);
+    host_osd_show_event("event", 1000, t);
+    CHECK(host_osd_event_waits(t) && !host_osd_busy(t));
+    host_osd_poll(t + HOST_OSD_CALM_MS - 1);
+    CHECK(!strcmp(host_osd_text(), "event"));
+    host_osd_show("Not saved", 5000, t + HOST_OSD_CALM_MS - 1);     /* at once */
+    CHECK(!strcmp(host_osd_text(), "Not saved") && host_osd_busy(t + 5000));
+    host_osd_poll(t + 8998);
+    CHECK(!strcmp(host_osd_text(), "Not saved"));
+    host_osd_poll(t + 8999);
+    CHECK(!host_osd_text()[0]);
+    host_osd_show_minor("Autosaved", 1000, t + 9000);
+    CHECK(!strcmp(host_osd_text(), "Autosaved") && !host_osd_busy(t + 9001));
+    host_osd_poll(t + 9000 + HOST_OSD_CALM_MS);
+    CHECK(!host_osd_text()[0]);
+    CHECK(host_osd_event_waits(t + HOST_OSD_CALM_GAP_MS - 1) &&
+          !host_osd_event_waits(t + HOST_OSD_CALM_GAP_MS));
+    host_osd_show("Not saved", 5000, t + HOST_OSD_CALM_GAP_MS);
+    CHECK(host_osd_event_waits(t + HOST_OSD_CALM_GAP_MS + 4999));
+    host_osd_hide();
+    host_osd_set_calm(0);
+    CHECK(!host_osd_event_waits(t + 5000));
+    host_osd_show("two", 1000, t);
+    host_osd_poll(t + 1000);
+    CHECK(!host_osd_text()[0]);
+
     /* Too long: cut at a character, drawn inside the view. */
     char big[400];
     big[0] = '\0';

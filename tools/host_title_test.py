@@ -6,7 +6,8 @@ builds and runs tools/host_title_test.c (guest state snapshot, clock rules,
 CP437 names, truncation, change detection).
 
 With --exe on Windows it also checks, without starting the program, that the
-executable carries the icon resource.
+executable carries the icon resource, and that the window icons load in their own
+sizes.
 
     py -3.14 tools/host_title_test.py
     py -3.14 tools/host_title_test.py --compiler msvc
@@ -55,7 +56,8 @@ def build_and_run(compiler: str) -> bool:
         env["PATH"] = gcc[1] + os.pathsep + env.get("PATH", "")
         cmd = [gcc[0], "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror",
                *(a for i in incs for a in ("-I", str(i))),
-               *map(str, srcs), "-o", str(exe)]
+               *map(str, srcs), "-o", str(exe),
+               *(("-luser32", "-lgdi32") if os.name == "nt" else ())]
     else:
         if not vcvars:
             raise SystemExit("MSVC vcvars64.bat not found (set VCVARS)")
@@ -64,7 +66,7 @@ def build_and_run(compiler: str) -> bool:
             f'@echo off\ncall "{vcvars}" >nul 2>&1\nif errorlevel 1 exit /b 1\n'
             "cl /nologo /std:c11 /O2 /W3 /WX /D_CRT_SECURE_NO_WARNINGS "
             + " ".join(f'/I "{i}"' for i in incs) + " "
-            + " ".join(f'"{s}"' for s in srcs) + f' /Fe:"{exe}"\n',
+            + " ".join(f'"{s}"' for s in srcs) + f' /Fe:"{exe}" user32.lib gdi32.lib\n',
             encoding="ascii")
         cmd = ["cmd", "/c", str(bat)]
     p = subprocess.run(cmd, cwd=build, env=env, stdout=subprocess.PIPE,
@@ -133,6 +135,8 @@ def main() -> int:
         sizes = icon_sizes_in_exe(exe.resolve())
         good = sizes == list(make_app_icon.ICO_SIZES)
         print(f"{'PASS' if good else 'FAIL'} {exe}: icon sizes {sizes}")
+        test = ROOT / "work" / "host_title_test" / "host_title_test.exe"
+        good = good and subprocess.run([str(test), str(exe.resolve())]).returncode == 0
         ok = ok and good
     return 0 if ok else 1
 

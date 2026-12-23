@@ -5,6 +5,7 @@
  */
 #include "host_ui.h"
 #include "audio_output.h"
+#include "host/host_palette.h"
 #include "host/device_volumes.h"
 #include "host/page_hub.h"
 #include "host/host_clipboard.h"
@@ -133,6 +134,8 @@ static void ui_set_tab(HostUi *ui, int tab, int focus_strip)
 {
     int rows[HOST_UI_ROW_COUNT];
     ui->tab = tab;
+    /* That tab changes how the game looks. */
+    ui->pages.undimmed = tab == HOST_TAB_PICTURE;
     ui_tab_rows(ui, tab, rows);
     ui->selected = focus_strip ? HOST_UI_ROW_TABS : rows[0];
     ui->hover_row = -1;
@@ -1019,6 +1022,7 @@ static void ui_page_open(void *user)
 static void ui_page_close(void *user)
 {
     HostUi *ui = (HostUi *)user;
+    ui->pages.undimmed = 0;
     ui->mode = HOST_UI_MODE_LIST;
     ui->edit_setting = -1;
     ui->edit_buf[0] = '\0';
@@ -1533,6 +1537,9 @@ static void ui_build_help(const HostUi *ui, int row, char *out, size_t outsz)
     if (ui->s[row].source == HOST_UI_SRC_DEFAULT && !ui->s[row].session &&
         hw_text_cols(source) + 2 + hw_text_cols(state) > 68)       /* one line */
         snprintf(out, outsz, "%s\n%s", help, state);
+    else if (!s->restart_required && hw_text_cols(source) + 2 + hw_text_cols(state) > 68)
+        snprintf(out, outsz, "%s\n%s  %s%s", help, source,
+                 host_text("settings.default_is", "Default: "), def_text);
     else
         snprintf(out, outsz, "%s\n%s  %s", help, source, state);
     if (row == HOST_UI_SET_MUTE && ui_silent_source(ui)) {
@@ -1553,7 +1560,7 @@ void host_ui_update_meters(HostUi *ui)
 {
     AudioMeters m;
     if (!ui || !ui->initialized || !ui->host.meters) return;
-    if (!host_pages_is_top(&ui->pages, HOST_UI_PAGE_SETTINGS) ||
+    if (ui->still || !host_pages_is_top(&ui->pages, HOST_UI_PAGE_SETTINGS) ||
         ui->mode != HOST_UI_MODE_LIST || ui->tab != HOST_TAB_AUDIO) {
         ui->meters_live = 0;
         return;
@@ -1569,6 +1576,13 @@ void host_ui_update_meters(HostUi *ui)
     if (hold == ui->clip_hold && !memcmp(&m, &ui->meters, sizeof m)) return;
     ui->meters = m;
     ui->clip_hold = hold;
+    host_pages_invalidate(&ui->pages);
+}
+
+void host_ui_set_still(HostUi *ui, int on)
+{
+    if (ui->still == on) return;
+    ui->still = on;
     host_pages_invalidate(&ui->pages);
 }
 
@@ -1608,6 +1622,34 @@ static void ui_draw_meter(const HostUi *ui, HwCtx *c, int row, HwRect r)
         hw_fill(c, bar, hw_color(c, HW_COL_SCROLL_TRACK));
         bar.w = len[i];
         if (bar.w > 0) hw_fill(c, bar, hw_color(c, col));
+    }
+}
+
+/* What kind of control a row is, for speech. */
+static const char *ui_role(int row)
+{
+    if (row >= HOST_UI_SET_COUNT) return host_text("speech.button", "button");
+    switch (host_setting(row)->type) {
+        case HOST_TYPE_BOOL: return host_text("speech.switch", "switch");
+        case HOST_TYPE_ENUM: return host_text("speech.choice", "choice");
+        case HOST_TYPE_INT:  return host_text("speech.number", "number");
+        default:             return host_text("speech.edit", "edit");
+    }
+}
+
+/* The game's 16 colors above those of the chosen set. */
+static void ui_draw_palette(const HostUi *ui, HwCtx *c, HwRect r)
+{
+    const uint32_t *was = host_palette_colors(HOST_PALETTE_ORIGINAL);
+    const uint32_t *now = host_palette_colors(ui->s[HOST_UI_SET_PALETTE].i);
+    int w = r.w / 16 < 10 ? r.w / 16 : 10, h = r.h / 2;
+    if (w < 3 || h < 2) return;
+    for (int i = 0; i < 16; i++) {
+        HwRect box = { r.x + r.w - (16 - i) * w, r.y, w, h };
+        hw_fill(c, box, 0xFF000000u | was[i]);
+        box.y += h;
+        box.h = r.h - h;
+        hw_fill(c, box, 0xFF000000u | now[i]);
     }
 }
 
@@ -1677,7 +1719,7 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         int locked = !action &&
             (host_ui_setting_locked(ui, (HostUiSettingId)row) ||
              (ui->safe_mode && host_setting(row)->restart_required));
-        hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) |
+        hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) | (locked ? HW_DISABLED : 0) |
                                (row == ui->hover_row ? HW_HOVERED : 0));
         HwColor lc = HW_COL_TEXT, vc = HW_COL_TEXT_VALUE;
         if (action) {
@@ -1692,6 +1734,7 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
             lc = vc = sel ? HW_COL_TEXT_SELECTED_DISABLED : HW_COL_TEXT_DISABLED;
         int ty = r.y + (r.h - (int)font) / 2;
         hw_text(c, r.x + 4, ty, font, labels[i], label_cols, hw_color(c, lc));
+        hw_say(c, HW_SAY_DETAIL, ui_role(row));
         char val[1024];
         if (row == HOST_UI_ROW_CLOSE)
             ui_close_keys(ui, " / ", val, sizeof val);
@@ -1713,7 +1756,13 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         if (cols > 0)
             hw_text(c, r.x + r.w - 4 - cols * HW_FONT_W, ty, font, val,
                     value_cols, hw_color(c, vc));
-        if (ui->host.meters && !action) {
+        if (row == HOST_UI_SET_PALETTE) {
+            int left = r.x + 4 + (hw_text_cols(labels[i]) + 1) * HW_FONT_W;
+            HwRect bar = { left, r.y + 2,       /* clear of "high-contrast" */
+                           r.x + r.w - 4 - 14 * HW_FONT_W - left, r.h - 4 };
+            ui_draw_palette(ui, c, bar);
+        }
+        if (ui->host.meters && !ui->still && !action) {
             int left = r.x + 4 + (label_cols + 1) * HW_FONT_W;
             int right = r.x + r.w - 4 - 6 * HW_FONT_W;  /* clear of "false" */
             HwRect bar = { left, r.y + 3, right - left, r.h - 6 };

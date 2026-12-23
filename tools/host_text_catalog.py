@@ -170,11 +170,13 @@ def scan_tables(t: Texts, read) -> None:
 
     settings = "src/recomp/host/host_settings.c"
     for row in table(read(settings), "g_settings[HOST_UI_SET_COUNT]"):
-        row = [x for x in row if x[1] not in ("DISPLAY_HELP", "(")]
+        row = [x for x in row if not x[1].endswith("_HELP") and x[1] != "("]
         named = {row[i + 1][1]: row[i + 3][1] for i in range(len(row) - 3)
                  if row[i][1] == "." and row[i + 2][1] == "=" and row[i + 3][0] == "str"}
         where = f"{settings}:{row[0][2]}"
         t.add("settings." + named["key"], named["label"], where)
+        if not named.get("help"):
+            t.errors.append(f"{where}: cannot read the help of {named['key']}")
         t.add("settings." + named["key"] + ".help", named.get("help", ""), where)
     columns(settings, "g_tabs[HOST_TAB_COUNT]", "settings.tab.", {1: ""})
     columns("src/recomp/host_ui.c", "g_actions[]", "settings.", {1: "", 2: ".note", 3: ".help"})
@@ -191,7 +193,22 @@ def english_texts() -> Texts:
     for p in files:
         scan_calls(t, p.relative_to(ROOT).as_posix(), p.read_text(encoding="utf-8"))
     scan_tables(t, lambda name: (ROOT / name).read_text(encoding="utf-8"))
+    for p in files:
+        hidden_keys(t, p.relative_to(ROOT).as_posix(), p.read_text(encoding="utf-8"))
     return t
+
+
+def hidden_keys(t: Texts, path: str, source: str) -> None:
+    """Keys that reach host_text() through a helper, where no scan sees the text."""
+    areas = {k.split(".")[0] for k in t.english}
+    tk = tokens(source)
+    for i, (kind, value, line) in enumerate(tk):
+        if [x[1] for x in tk[i + 1:i + 3]] == [",", ""]:
+            continue        # a text that is empty on purpose
+        if kind == "str" and KEY.match(value) and value.split(".")[0] in areas and \
+                value not in t.english and not value.endswith((".h", ".txt", ".ini")):
+            t.errors.append(f"{path}:{line}: \"{value}\" is not in the catalog; call "
+                            "host_text() with the key and the text there")
 
 
 # ---- catalogs --------------------------------------------------------------
@@ -333,6 +350,8 @@ s[] = { { "t.key", "Text" }, { "file.c", "not a text" == 1 } };
     assert not t.errors, t.errors
     scan_calls(t, "b.c", 'host_text("a.one", "Other"); host_text("a.two", buf);')
     assert len(t.errors) == 2, t.errors
+    hidden_keys(t, "c.c", 'say("a.one"); say("a.hidden", "x"); f("a.h"); g("a.none", "");')
+    assert len(t.errors) == 3 and "a.hidden" in t.errors[2], t.errors
     rows = table('x T g[] = { { "a", F(1, 2), "b" }, { N, 0, "c" } };', "T g[]")
     assert [fields(r, {"N": "n"}) for r in rows] == [["a", None, "b"], ["n", None, "c"]]
 

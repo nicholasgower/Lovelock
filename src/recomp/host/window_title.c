@@ -40,7 +40,7 @@ static void copy_ellipsis(char *out, size_t out_size, const char *src)
     out[n + dots] = '\0';
 }
 
-void window_title_format(const GuestState *s, char *out, size_t out_size)
+void window_title_format(const GuestState *s, int assisted, char *out, size_t out_size)
 {
     if (!out || out_size == 0) return;
     if (!s || !s->planet_loaded) {
@@ -54,17 +54,19 @@ void window_title_format(const GuestState *s, char *out, size_t out_size)
     guest_state_format_clock(s, clock, sizeof clock);
     const char *speed = guest_speed_name(s->paused ? GUEST_SPEED_PAUSE
                                                    : s->speed_mode);
-    snprintf(full, sizeof full, WINDOW_TITLE_STATIC " - %s, %s%s%s",
-             name, clock, speed ? " - " : "", speed ? speed : "");
+    snprintf(full, sizeof full, WINDOW_TITLE_STATIC "%s - %s, %s%s%s",
+             assisted ? " (assisted)" : "", name, clock, speed ? " - " : "", speed ? speed : "");
     copy_ellipsis(out, out_size, full);
 }
 
 int window_title_update(WindowTitle *t, const GuestState *s)
 {
-    if (t->valid && guest_state_equal(&t->last, s)) return 0;
+    if (t->valid && t->assisted == t->last_assisted &&
+        guest_state_equal(&t->last, s)) return 0;
     char text[WINDOW_TITLE_MAX];
-    window_title_format(s, text, sizeof text);
+    window_title_format(s, t->assisted, text, sizeof text);
     t->last = *s;
+    t->last_assisted = t->assisted;
     if (t->valid && strcmp(text, t->text) == 0) return 0;
     t->valid = 1;
     memcpy(t->text, text, sizeof text);

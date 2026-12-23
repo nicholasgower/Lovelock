@@ -13,11 +13,13 @@
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_osd.c
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c
  */
 #ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
 #endif
 #include "host_test.h"
+#include "speaks.h"
 #include "settings_stubs.h"
 #include "recomp/host/file_assoc.h"
 #include "recomp/host/host_osd.h"
@@ -246,6 +248,34 @@ static void test_requests(void)
     ask("a.pla", OPEN_FROM_LIST, 0);
     CHECK(g_opened[0]);
     open_request_enable(1);
+}
+
+/* start_with = last */
+static void test_resume(void)
+{
+    static const struct { const char *file, *why; } t[] = {
+        { "a.pla", NULL }, { "gone.pla", "File not found" }, { "bad.pla", "Damaged" } };
+    recents_init("");
+    CHECK(!open_request_resume() && !open_request_poll(1));     /* an empty list */
+    for (int i = 0; i < 3; i++) {
+        recents_note(t[i].file);
+        g_opened[0] = 0;
+        host_osd_hide();
+        CHECK(open_request_resume() == !t[i].why);
+        CHECK(open_request_poll(1) == !!t[i].why);
+        CHECKF(t[i].why ? !g_opened[0] && strstr(host_osd_text(), t[i].why) &&
+                          strstr(host_osd_text(), t[i].file)
+                        : !strcmp(g_opened, full(t[i].file)), "%s: %.150s", t[i].file,
+               host_osd_text());
+        CHECK(open_request_poll(1) == 0);
+    }
+    /* A reason that was not shown yet does not stick to the next file. */
+    CHECK(!open_request_resume());
+    ask("a.pla", OPEN_FROM_DROP, 0);
+    CHECK(!strcmp(g_opened, full("a.pla")));
+    recents_enable(0);
+    CHECK(!open_request_resume() && !open_request_poll(1));
+    recents_enable(1);
 }
 
 static void test_arguments(void)
@@ -592,6 +622,7 @@ static void test_page(void)
     host_pages_open(&g_pages, HOST_PAGE_RECENTS);
     layout_check(&g_pages, "recent planets, none");
     CHECK(!recents_page_button_rect(RECENTS_ASSOC, &r));    /* not available here */
+    SPEAKS(&g_pages, HOST_PAGE_RECENTS, "Recent planets|save or load|Enter open");
     key(HOST_UI_KEY_ENTER);                                 /* an empty list */
     key(HOST_UI_KEY_DELETE);
     CHECK(open_request_poll(1) == 0 && !recents_page_message()[0]);
@@ -674,6 +705,7 @@ int main(int argc, char **argv)
     CHECK(host_osd_init(&g_pages) == 0);
     test_recents();
     test_requests();
+    test_resume();
     test_arguments();
     test_handoff(argv[0]);
     test_registry();

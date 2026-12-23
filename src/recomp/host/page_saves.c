@@ -177,16 +177,23 @@ static void tab_names(const char *out[SAVE_KINDS], int compact)
     out[SAVE_KIND_BACKUP] = host_text("saves.tab_backups", "Backups");
 }
 
+static const char *sort_name(int sort)
+{
+    return sort == SORT_NEWEST ? host_text("saves.newest", "Newest first") :
+           sort == SORT_FILE ? host_text("saves.by_file", "By file name") :
+                               host_text("saves.by_planet", "By planet");
+}
+
+static const char *view_name(int grid)
+{
+    return grid ? host_text("saves.as_list", "List") : host_text("saves.as_grid", "Grid");
+}
+
 static const char *button_name(int area, int compact)
 {
     switch (area) {
-    case SAVES_SORT:
-        return g.sort == SORT_NEWEST ? host_text("saves.newest", "Newest first") :
-               g.sort == SORT_FILE ? host_text("saves.by_file", "By file name") :
-                                     host_text("saves.by_planet", "By planet");
-    case SAVES_VIEW:
-        return g.grid ? host_text("saves.as_list", "List")
-                      : host_text("saves.as_grid", "Grid");
+    case SAVES_SORT: return sort_name(g.sort);
+    case SAVES_VIEW: return view_name(g.grid);
     case SAVES_LOAD: return host_text("saves.load", "Load");
     case SAVES_COPY:
         if (compact) return host_text("saves.copy_short", "Copy");
@@ -293,6 +300,7 @@ typedef struct Layout {
     HwRect area[SAVES_AREAS];           /* SAVES_SEARCH and up */
     HwFont font;
     int compact, brief;                 /* side is two lines below the list */
+    int short_names;                    /* of the buttons */
     int line;
 } Layout;
 
@@ -318,8 +326,13 @@ static void layout(HwView v, Layout *lo)
 
     int y = tabs.y + tabs.h + gap, x = in.x + in.w;
     for (int a = SAVES_VIEW; a >= SAVES_SORT; a--) {
-        /* "Newest first" is the longest name of the first one. */
-        int bw = (a == SAVES_SORT ? 12 : 4) * HW_FONT_W + (compact ? 6 : 16);
+        /* Wide enough for every name, so that they stay in place. */
+        int cols = 0;
+        for (int i = 0; i < (a == SAVES_SORT ? 3 : 2); i++) {
+            int n = hw_text_cols(a == SAVES_SORT ? sort_name(i) : view_name(i));
+            if (n > cols) cols = n;
+        }
+        int bw = cols * HW_FONT_W + (compact ? 6 : 16);
         HwRect b = { x - bw, y, bw, bar };
         lo->area[a] = b;
         x = b.x - gap;
@@ -330,15 +343,19 @@ static void layout(HwView v, Layout *lo)
     HwRect hint = { in.x, in.y + in.h - (int)lo->font, in.w, (int)lo->font };
     lo->hint = hint;
     int by = hint.y - gap - bar, n = SAVES_AREAS - FIRST_BUTTON;
-    int spare = in.w - (n - 1) * gap;
-    for (int a = FIRST_BUTTON; a < SAVES_AREAS; a++)
-        spare -= hw_text_cols(button_name(a, compact)) * HW_FONT_W + 4;
+    int spare = 0;
+    for (lo->short_names = compact; ; lo->short_names = 1) {
+        spare = in.w - (n - 1) * gap;
+        for (int a = FIRST_BUTTON; a < SAVES_AREAS; a++)
+            spare -= hw_text_cols(button_name(a, lo->short_names)) * HW_FONT_W + 4;
+        if (spare >= 0 || lo->short_names) break;
+    }
     int extra = spare > 0 ? spare / n : 0;
     if (extra > 20) extra = 20;
     x = in.x;
     for (int a = FIRST_BUTTON; a < SAVES_AREAS; a++) {
-        HwRect b = { x, by, hw_text_cols(button_name(a, compact)) * HW_FONT_W + 4 +
-                     extra, bar };
+        HwRect b = { x, by, hw_text_cols(button_name(a, lo->short_names)) * HW_FONT_W +
+                     4 + extra, bar };
         lo->area[a] = b;
         x += b.w + gap;
     }
@@ -464,7 +481,8 @@ static void ask_layout(HwView v, AskLayout *lo)
     r.y += field;
     r.h = lines * line;
     lo->body = r;
-    int bw = small ? 112 : 128;
+    int bw = small ? 112 : 128, accept = hw_text_cols(ask_accept()) * HW_FONT_W + 8;
+    if (accept > bw) bw = accept;
     HwRect b = { p.x + w - pad - 2 * bw - 8, p.y + h - pad - bh, bw, bh };
     lo->button[1] = b;
     b.x += bw + 8;
@@ -1020,7 +1038,7 @@ static void page_render(void *user, HwCtx *c)
     }
 
     for (int a = SAVES_SORT; a < SAVES_AREAS; a++)
-        hw_button(c, lo.area[a], button_name(a, lo.compact),
+        hw_button(c, lo.area[a], button_name(a, lo.short_names),
                   (g.area == a ? HW_FOCUSED : 0) | (g.hover == a ? HW_HOVERED : 0) |
                   (enabled(a) ? 0 : HW_DISABLED));
     const char *note = g.area == SAVES_SEARCH ? host_text_field_note(&g.find) : "";

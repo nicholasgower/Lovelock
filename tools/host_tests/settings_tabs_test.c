@@ -2,12 +2,16 @@
  * settings_tabs_test.c - F9 settings tabs: reaching everything by keyboard and
  * by mouse, and resetting to defaults around locked rows.
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
+#include "recomp/host/host_palette.h"
 #include "host_test.h"
+#include "speaks.h"
 #include "recomp/host_ui.h"
 #include "recomp/host/host_clipboard.h"
 #include "settings_stubs.h"
@@ -83,8 +87,8 @@ static void test_keyboard(void)
         CHECK(host_setting(g_ui.selected)->tab == (HostSettingTab)g_ui.tab);
     }
     key(HOST_UI_KEY_BACKTAB);
-    CHECK(g_ui.tab == HOST_TAB_ADVANCED);
-    CHECK(logged("[UI] tab id=audio") && logged("[UI] tab id=advanced"));
+    CHECK(g_ui.tab == HOST_TAB_PICTURE);
+    CHECK(logged("[UI] tab id=audio") && logged("[UI] tab id=picture"));
 
     /* Arrows alone: Up from the first row reaches the tab strip. */
     key(HOST_UI_KEY_UP);
@@ -92,16 +96,16 @@ static void test_keyboard(void)
     key(HOST_UI_KEY_RIGHT);
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_ROW_TABS);
     key(HOST_UI_KEY_LEFT);
-    CHECK(g_ui.tab == HOST_TAB_ADVANCED && g_ui.selected == HOST_UI_ROW_TABS);
+    CHECK(g_ui.tab == HOST_TAB_PICTURE && g_ui.selected == HOST_UI_ROW_TABS);
     key(HOST_UI_KEY_DOWN);
-    CHECK(g_ui.selected == HOST_UI_SET_SUBSTITUTE_RESOURCES);
+    CHECK(g_ui.selected == HOST_UI_SET_DISPLAY_FILTER);
     key(HOST_UI_KEY_UP);
     key(HOST_UI_KEY_UP);
     CHECK(g_ui.selected == HOST_UI_ROW_CLOSE);
     key(HOST_UI_KEY_DOWN);
     CHECK(g_ui.selected == HOST_UI_ROW_TABS);
     key(HOST_UI_KEY_ENTER);
-    CHECK(g_ui.selected == HOST_UI_SET_SUBSTITUTE_RESOURCES);
+    CHECK(g_ui.selected == HOST_UI_SET_DISPLAY_FILTER);
     CHECK(strcmp(get(), "# x\n") == 0);     /* moving around saves nothing */
 
     /* Every setting and action can be reached. */
@@ -114,6 +118,49 @@ static void test_keyboard(void)
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
     key(HOST_UI_KEY_F9);
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
+}
+
+/* The Colours row shows the game's 16 colors above those of the chosen set.  A
+ * 320x200 view has no room for them. */
+static void test_palette_preview(void)
+{
+    static uint8_t px[1280 * 700 * 3];
+    static const int size[][2] = { { 640, 350 }, { 1280, 700 } };
+    for (int k = 0; k < 2; k++)
+        for (int set = 0; set < HOST_PALETTE_COUNT; set++) {
+            int w = size[k][0], h = size[k][1], seen[2][16] = { { 0 } };
+            open_ui("# x\n", w, h);
+            settings_goto(&g_ui, HOST_UI_SET_PALETTE);
+            for (int i = 0; i < set; i++) key(HOST_UI_KEY_RIGHT);
+            CHECK(g_ui.s[HOST_UI_SET_PALETTE].i == set);
+            memset(px, 7, (size_t)w * h * 3);
+            CHECK(host_ui_render_rgb(&g_ui, px, w, h) == 1);
+            for (int i = 0; i < w * h; i++) {
+                uint32_t c = (uint32_t)px[3 * i] << 16 | px[3 * i + 1] << 8 | px[3 * i + 2];
+                for (int j = 0; j < 32; j++)
+                    seen[j / 16][j % 16] +=
+                        c == host_palette_colors(j < 16 ? 0 : set)[j % 16];
+            }
+            for (int j = 0; j < 32; j++)
+                CHECKF(seen[j / 16][j % 16] >= 6, "%dx%d set %d color %d: %d px", w, h,
+                       set, j, seen[j / 16][j % 16]);
+        }
+}
+
+/* The game is dimmed behind every tab but Picture, which changes its look. */
+static void test_undimmed(void)
+{
+    static uint8_t px[640 * 350 * 3];
+    open_ui("# x\n", 640, 350);
+    for (int tab = 0; tab <= HOST_TAB_COUNT; tab++) {
+        memset(px, 200, sizeof px);
+        CHECK(host_ui_render_rgb(&g_ui, px, 640, 350) == 1);
+        CHECKF((px[0] == 200) == (g_ui.tab == HOST_TAB_PICTURE), "tab %d dims", g_ui.tab);
+        key(HOST_UI_KEY_TAB);
+    }
+    settings_goto(&g_ui, HOST_UI_SET_GAMMA);
+    key(HOST_UI_KEY_F9);
+    CHECK(!host_ui_pages(&g_ui)->undimmed);
 }
 
 static int g_closed_page;
@@ -699,7 +746,8 @@ static void test_safe_mode(void)
         settings_goto(&g_ui, id);
         int res = s->type == HOST_TYPE_PATH && !s->restart_required ?
                   host_ui_set_text(&g_ui, (HostUiSettingId)id, "x") :
-                  key(s->type == HOST_TYPE_INT ? HOST_UI_KEY_LEFT : HOST_UI_KEY_ENTER);
+                  key(s->type != HOST_TYPE_INT || g_ui.s[id].i == s->min ?
+                      HOST_UI_KEY_ENTER : HOST_UI_KEY_LEFT);
         CHECKF(((res & HOST_UI_EVENT_CHANGED) != 0) == !s->restart_required,
                "%s: only live settings change", s->key);
         CHECKF(g_ui.mode == 0 && g_ui.s[id].session >= !s->restart_required,
@@ -969,6 +1017,27 @@ static void test_audio_tab(void)
     host_ui_render_rgb(&g_ui, b, W, H);
     CHECK(memcmp(a, b, N) != 0);
 
+    /* Reduced motion: no meters, and so nothing to redraw however loud it is. */
+    host_ui_set_still(&g_ui, 1);
+    CHECK(g_ui.pages.dirty);
+    memset(a, 0x40, N);
+    host_ui_render_rgb(&g_ui, a, W, H);
+    for (int i = 0; i < 30; i++) {
+        for (int j = 0; j < 6; j++) *level[j] = 1000 * (i + j);
+        g_levels.clipped++;
+        host_ui_update_meters(&g_ui);
+        CHECK(!g_ui.pages.dirty);
+    }
+    memset(b, 0x40, N);
+    host_ui_render_rgb(&g_ui, b, W, H);
+    CHECK(memcmp(a, b, N) == 0);
+    host_ui_set_still(&g_ui, 0);
+    host_ui_update_meters(&g_ui);
+    CHECK(g_ui.pages.dirty);
+    memset(b, 0x40, N);
+    host_ui_render_rgb(&g_ui, b, W, H);
+    CHECK(memcmp(a, b, N) != 0);
+
     /* A page on top stops the redraws; what clipped meanwhile is not news. */
     static const HostPageDef cover = { .id = "cover", .layer = HOST_PAGE_MODAL };
     CHECK(host_pages_register(host_ui_pages(&g_ui), &cover, NULL) == 0);
@@ -1107,9 +1176,19 @@ static void test_drawing(void)
     CHECK(memcmp(a, b, N) != 0);
 }
 
+static void test_speech(void)
+{
+    open_ui("# x\n", 640, 350);
+    SPEAKS(&g_ui.pages, HOST_UI_PAGE_SETTINGS, "Lovelock Settings|Display, tab|Scale, choice, auto|Using the default||Tab next tab");
+    CHECK(settings_goto(&g_ui, HOST_UI_SET_PALETTE));
+    SPEAKS(&g_ui.pages, HOST_UI_PAGE_SETTINGS, "Lovelock Settings|Picture, tab|Colours, choice, original|Sets for colour blindness");
+}
+
 int main(void)
 {
     test_keyboard();
+    test_undimmed();
+    test_palette_preview();
     test_menu();
     test_mouse(640, 350);
     test_mouse(320, 200);
@@ -1130,6 +1209,7 @@ int main(void)
     test_step_setting();
     test_restart();
     test_drawing();
+    test_speech();
     remove(PREFS);
     return ht_finish("settings_tabs");
 }

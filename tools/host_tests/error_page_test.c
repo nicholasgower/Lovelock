@@ -7,11 +7,13 @@
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_clipboard.c src/recomp/host/host_dpi.c
  * host-test-sources: src/recomp/host/host_path.c
+ * host-test-sources: src/recomp/host/host_speech.c src/recomp/host/host_osd.c
  */
 #if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
 #define _POSIX_C_SOURCE 200809L
 #endif
 #include "host_test.h"
+#include "speaks.h"
 #include "layout_audit.h"
 #include "recomp/host/page_error.h"
 #include "recomp/host/preboot.h"
@@ -338,6 +340,12 @@ static void test_headless(void)
     CHECK(preboot_message_box("t", "t") == -1);
 }
 
+static void test_speech(void)
+{
+    show(HOST_ERR_DISPLAY, ALL);
+    SPEAKS(&g_pages, HOST_PAGE_ERROR, "could not be opened|Close, button|It broke|update your graphics driver|Esc");
+}
+
 int main(void)
 {
     test_records();
@@ -347,6 +355,7 @@ int main(void)
     test_layout();
     test_page_host();
     test_automated();
+    test_speech();
     test_headless();
     page_error_free(&g_page);
     return ht_finish("error_page_test");

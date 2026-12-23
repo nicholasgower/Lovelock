@@ -1,13 +1,15 @@
 /*
- * host_present_test.c - placement, mouse mapping and filters (issue #42).
+ * host_present_test.c - placement, mouse mapping and filters (issues #42, #46).
  *
- * host-test-sources: src/recomp/host/host_present.c
+ * host-test-sources: src/recomp/host/host_palette.c
+ * host-test-sources: src/recomp/host/host_present.c src/recomp/host/host_settings.c
  *
  * "host_present_test.exe --bench" prints filter timings instead.
  */
 #include "host_test.h"
 #include "recomp/host/host_present.h"
 #include "recomp/ui_geometry.h"
+#include "settings_stubs.h"
 #include <time.h>
 
 /* The game's video modes, including the grown canvases of some windows. */
@@ -20,6 +22,27 @@ static const struct { int w, h; } g_client[] = {
     { 3440, 1440 }, { 1366, 768 }, { 960, 600 }, { 201, 113 },
 };
 #define N(a) ((int)(sizeof(a) / sizeof((a)[0])))
+
+static int def(int id)
+{
+    int i = 0;
+    CHECK(host_setting_parse(host_setting(id), host_setting(id)->def, &i) == 0);
+    return i;
+}
+
+/* A filter as it looks with every other setting at its default. */
+static HostPresentConfig look(HostFilter filter, HostAspect aspect, HostFit fit)
+{
+    HostPresentConfig cfg = { .filter = filter, .aspect = aspect, .fit = fit };
+    cfg.scanlines = def(HOST_UI_SET_CRT_SCANLINES);
+    cfg.mask = def(HOST_UI_SET_CRT_MASK);
+    cfg.softness = def(HOST_UI_SET_CRT_SOFTNESS);
+    cfg.curvature = def(HOST_UI_SET_CRT_CURVATURE);
+    cfg.vignette = def(HOST_UI_SET_CRT_VIGNETTE);
+    cfg.brightness = def(HOST_UI_SET_BRIGHTNESS);
+    cfg.gamma = def(HOST_UI_SET_GAMMA);
+    return cfg;
+}
 
 static uint8_t *frame(int w, int h, unsigned seed)
 {
@@ -127,11 +150,7 @@ static void test_default_unchanged(void)
 static void test_geometry(void)
 {
     for (int k = 0; k < HOST_FILTER_COUNT * HOST_ASPECT_COUNT * HOST_FIT_COUNT; k++) {
-        HostPresentConfig cfg = {
-            (HostFilter)(k % HOST_FILTER_COUNT),
-            (HostAspect)(k / HOST_FILTER_COUNT % HOST_ASPECT_COUNT),
-            (HostFit)(k / HOST_FILTER_COUNT / HOST_ASPECT_COUNT)
-        };
+        HostPresentConfig cfg = look((HostFilter)(k % HOST_FILTER_COUNT), (HostAspect)(k / HOST_FILTER_COUNT % HOST_ASPECT_COUNT), (HostFit)(k / HOST_FILTER_COUNT / HOST_ASPECT_COUNT));
         int plain = cfg.aspect == HOST_ASPECT_SQUARE && cfg.fit == HOST_FIT_AUTO;
         for (int m = 0; m < N(g_mode); m++)
         for (int c = 0; c < N(g_client); c++)
@@ -230,11 +249,8 @@ static void test_mouse_hits_drawn_pixel(void)
     for (int k = 0; k < 2 * HOST_ASPECT_COUNT * HOST_FIT_COUNT; k++)
         for (int c = 0; c < N(win); c++)
             for (int full = 0; full < 2; full++) {
-                HostPresentConfig cfg = {
-                    (HostFilter)(k % 2),        /* nearest and sharp */
-                    (HostAspect)(k / 2 % HOST_ASPECT_COUNT),
-                    (HostFit)(k / 2 / HOST_ASPECT_COUNT)
-                };
+                HostPresentConfig cfg = look((HostFilter)(k % 2), /* nearest and sharp */
+                    (HostAspect)(k / 2 % HOST_ASPECT_COUNT), (HostFit)(k / 2 / HOST_ASPECT_COUNT));
                 HostPresentView v = { win[c].w, win[c].h, fw, fh, fw, fh, full };
                 HostPresent hp = { 0 };
                 HostPresentRect r;
@@ -270,8 +286,7 @@ static void test_whole_scale_kept(void)
         { HOST_FIT_AUTO, 1 }, { HOST_FIT_INTEGER, 0 }, { HOST_FIT_INTEGER, 1 },
     };
     for (int k = 0; k < 2 * N(how) * N(g_mode); k++) {
-        HostPresentConfig cfg = { HOST_FILTER_NEAREST, (HostAspect)(k % 2),
-                                  how[k / 2 % N(how)].fit };
+        HostPresentConfig cfg = look(HOST_FILTER_NEAREST, (HostAspect)(k % 2), how[k / 2 % N(how)].fit);
         int m = k / 2 / N(how), nw = g_mode[m].nw, nh = g_mode[m].nh, any = 0;
         for (int i = 0; i < N(width); i++) {
             int bad = 0, seen = 0, first = 0;
@@ -300,7 +315,7 @@ static void test_whole_scale_kept(void)
 /* scale = auto with 4:3 on screens where 2x does not fit. */
 static void test_auto_4_3(void)
 {
-    HostPresentConfig cfg = { HOST_FILTER_NEAREST, HOST_ASPECT_4_3, HOST_FIT_AUTO };
+    HostPresentConfig cfg = look(HOST_FILTER_NEAREST, HOST_ASPECT_4_3, HOST_FIT_AUTO);
     static const struct { int w, h, cw, ch, fw, fh; } t[] = {
         /* work area or screen -> window client, fullscreen picture, 640x350 */
         { 1366, 768, 1024, 768, 1024, 768 }, { 1600, 900, 1200, 900, 1200, 900 },
@@ -333,7 +348,7 @@ static void test_auto_4_3(void)
 static void test_sizes(void)
 {
     static const int tall[] = { 480, 480, 240, 540 };
-    HostPresentConfig cfg = { HOST_FILTER_NEAREST, HOST_ASPECT_4_3, HOST_FIT_AUTO };
+    HostPresentConfig cfg = look(HOST_FILTER_NEAREST, HOST_ASPECT_4_3, HOST_FIT_AUTO);
     HostPresentRect r;
     for (int m = 0; m < N(g_mode); m++) {
         int nw = g_mode[m].nw, nh = g_mode[m].nh;
@@ -371,16 +386,28 @@ static void test_filters(void)
         { 64, 35 }, { 128, 70 }, { 192, 105 }, { 150, 81 }, { 128, 96 },
         { 40, 20 }, { 333, 111 }, { 1, 1 },
     };
+    /* Hashes of the same pictures made by the filters of 0.7.0. */
+    static const uint32_t was[2][N(dst)] = {
+        { 0x6BF746B5, 0x1BDCFB8D, 0x3D5C6CA5, 0x7EEFDD1F,
+          0xDA3CF2ED, 0x2A77C568, 0x4D8C43F8, 0x5D4277B0 },
+        { 0x6BF746B5, 0x6110949F, 0xF7765618, 0x8371DABF,
+          0x691284EE, 0x2A77C568, 0x49CEB099, 0x5D4277B0 },
+    };
     int w = 64, h = 35;
     uint8_t *src = frame(w, h, 99);
     for (int f = HOST_FILTER_SHARP; f < HOST_FILTER_COUNT; f++)
         for (int i = 0; i < N(dst); i++) {
-            HostPresentConfig cfg = { (HostFilter)f, HOST_ASPECT_STRETCH, HOST_FIT_AUTO };
+            HostPresentConfig cfg = look((HostFilter)f, HOST_ASPECT_STRETCH, HOST_FIT_AUTO);
             HostPresentView v = { dst[i].w, dst[i].h, w, h, w, h, 0 };
             HostPresent hp = { 0 }, fresh = { 0 };
             HostPresentImage img, other;
             CHECK(host_present_filter(&hp, &cfg, &v, src, &img));
             CHECK(img.y0 == 0 && img.y1 == dst[i].h);
+            uint32_t hash = 2166136261u;
+            for (int k = 0; k < dst[i].w * dst[i].h; k++)
+                hash = (hash ^ img.px[k]) * 16777619u;
+            CHECKF(hash == was[f - HOST_FILTER_SHARP][i],
+                   "filter %d %dx%d looks as in 0.7.0", f, dst[i].w, dst[i].h);
 
             if (f == HOST_FILTER_SHARP && dst[i].w % w == 0 && dst[i].h % h == 0) {
                 /* Whole-number scales are exact nearest pixels. */
@@ -421,11 +448,259 @@ static void test_filters(void)
 
 static void test_rest(void)
 {
-    HostPresentConfig cfg = { HOST_FILTER_CRT, HOST_ASPECT_SQUARE, HOST_FIT_AUTO };
+    HostPresentConfig cfg = look(HOST_FILTER_CRT, HOST_ASPECT_SQUARE, HOST_FIT_AUTO);
     CHECK(host_present_rest_until(&cfg, 1000, 21000) == 41000);
     CHECK(host_present_rest_until(&cfg, 1000, 1000) == 1000);
     cfg.filter = HOST_FILTER_NEAREST;
     CHECK(host_present_rest_until(&cfg, 1000, 21000) == 0);
+}
+
+/* ---- fine controls (#46) ------------------------------------------------- */
+
+static const struct { int w, h; } g_fine[] = {
+    { 64, 35 }, { 128, 70 }, { 192, 105 }, { 150, 81 }, { 128, 96 }, { 40, 20 },
+    { 333, 111 },
+};
+
+/* Everything off is the plain picture again, and brightness and gamma leave the
+ * frame alone at 0. */
+static void test_neutral(void)
+{
+    int w = 64, h = 35;
+    size_t n = (size_t)w * h * 3;
+    uint8_t *src = frame(w, h, 3), *copy = frame(w, h, 3);
+    HostPresent hp = { 0 }, other = { 0 };
+    HostPresentImage a, b;
+    HostPresentConfig off = { .filter = HOST_FILTER_CRT, .aspect = HOST_ASPECT_STRETCH };
+    HostPresentConfig sharp = off;
+    sharp.filter = HOST_FILTER_SHARP;
+    for (int i = 0; i < N(g_fine); i++) {
+        HostPresentView v = { g_fine[i].w, g_fine[i].h, w, h, w, h, 0 };
+        size_t px = (size_t)v.client_w * v.client_h;
+        CHECK(host_present_filter(&hp, &off, &v, src, &a));
+        CHECK(host_present_filter(&other, &sharp, &v, src, &b));
+        CHECKF(!memcmp(a.px, b.px, px * 4), "CRT with all at 0 is sharp %dx%d",
+               v.client_w, v.client_h);
+        if (v.client_w % w || v.client_h % h) continue;
+        /* Whole-number scale: byte for byte what nearest draws. */
+        HostPresentConfig plain = { .aspect = HOST_ASPECT_STRETCH };
+        uint8_t *x = (uint8_t *)malloc(px * 3), *y = (uint8_t *)malloc(px * 3);
+        if (!x || !y) exit(2);
+        host_present_compose(&hp, &off, &v, src, x);
+        host_present_compose(&hp, &plain, &v, src, y);
+        CHECKF(!memcmp(x, y, px * 3), "CRT with all at 0 is nearest %dx%d",
+               v.client_w, v.client_h);
+        free(x); free(y);
+    }
+    HostPresentConfig def_cfg = look(HOST_FILTER_NEAREST, HOST_ASPECT_SQUARE,
+                                     HOST_FIT_AUTO);
+    host_present_colors(&hp, &def_cfg, copy, w, h);
+    CHECK(!memcmp(src, copy, n));
+    /* Set and set back. */
+    def_cfg.gamma = 50;
+    host_present_colors(&hp, &def_cfg, copy, w, h);
+    CHECK(memcmp(src, copy, n) != 0);
+    memcpy(copy, src, n);
+    def_cfg.gamma = 0;
+    host_present_colors(&hp, &def_cfg, copy, w, h);
+    CHECK(!memcmp(src, copy, n));
+    /* The CRT controls do nothing with another filter. */
+    HostPresentConfig full = look(HOST_FILTER_SHARP, HOST_ASPECT_STRETCH, HOST_FIT_AUTO);
+    full.scanlines = full.mask = full.curvature = full.vignette = 100;
+    HostPresentView v = { 150, 81, w, h, w, h, 0 };
+    CHECK(host_present_filter(&hp, &full, &v, src, &a));
+    CHECK(host_present_filter(&other, &sharp, &v, src, &b));
+    CHECK(!memcmp(a.px, b.px, 150 * 81 * 4));
+    host_present_free(&hp); host_present_free(&other);
+    free(src); free(copy);
+}
+
+/* No filter moves by itself: the same frame again changes no row and no pixel. */
+static void test_still(void)
+{
+    int w = 64, h = 35;
+    uint8_t *src = frame(w, h, 3);
+    HostPresentConfig cfg = { .filter = HOST_FILTER_CRT, .aspect = HOST_ASPECT_STRETCH };
+    for (int curve = 0; curve <= 100; curve += 50) {
+        HostPresent hp = { 0 };
+        HostPresentImage a;
+        HostPresentView v = { 640, 350, w, h, w, h, 0 };
+        size_t n = 640u * 350 * 4;
+        void *first = malloc(n);
+        if (!first) exit(2);
+        cfg.scanlines = cfg.mask = cfg.softness = cfg.vignette = 100;
+        cfg.curvature = curve;
+        CHECK(host_present_filter(&hp, &cfg, &v, src, &a) && a.y1 > a.y0);
+        memcpy(first, a.px, n);
+        for (int i = 0; i < 50; i++) {
+            CHECK(host_present_filter(&hp, &cfg, &v, src, &a) && a.y1 <= a.y0);
+            CHECK(!memcmp(first, a.px, n));
+        }
+        free(first);
+        host_present_free(&hp);
+    }
+    free(src);
+}
+
+static void test_colors(void)
+{
+    HostPresent hp = { 0 };
+    static const struct { int bright, gamma, in, out; } t[] = {
+        { 50, 0, 100, 150 }, { -50, 0, 100, 50 }, { 50, 0, 200, 255 },
+        { 0, 100, 85, 147 }, { 0, -50, 85, 28 }, { 0, 100, 1, 16 },
+        { 0, 100, 255, 255 }, { -50, 100, 85, 74 }, { 50, 100, 0, 0 },
+    };
+    for (int i = 0; i < N(t); i++) {
+        HostPresentConfig cfg = { .brightness = t[i].bright, .gamma = t[i].gamma };
+        uint8_t px[3] = { (uint8_t)t[i].in, 0, 255 };
+        host_present_colors(&hp, &cfg, px, 1, 1);
+        CHECKF(px[0] == t[i].out && px[1] == 0, "brightness %d gamma %d: %d gives %d",
+               t[i].bright, t[i].gamma, t[i].in, px[0]);
+    }
+    /* No setting reorders levels or makes two EGA levels the same, so the picture
+     * stays readable at both ends. */
+    for (int b = -50; b <= 50; b += 5)
+        for (int g = -50; g <= 100; g += 10) {
+            HostPresentConfig cfg = { .brightness = b, .gamma = g };
+            uint8_t px[6] = { 0, 85, 170, 255, 0, 0 };
+            host_present_colors(&hp, &cfg, px, 2, 1);
+            CHECKF(px[0] == 0 && px[1] >= 14 && px[2] > px[1] && px[3] >= px[2] &&
+                   px[3] >= 127, "levels at %d/%d: %d %d %d", b, g, px[1], px[2], px[3]);
+        }
+}
+
+/* Each control changes the picture in its own direction. */
+static void test_crt_controls(void)
+{
+    int w = 32, h = 20, s = 4;
+    size_t n = (size_t)w * h * 3;
+    uint8_t *white = (uint8_t *)malloc(n);
+    if (!white) exit(2);
+    memset(white, 170, n);
+    HostPresentView v = { w * s, h * s, w, h, w, h, 0 };
+    for (int k = 0; k < 3; k++) {
+        int last = -1;
+        for (int set = 0; set <= 100; set += 5) {
+            HostPresentConfig cfg = { .filter = HOST_FILTER_CRT };
+            HostPresent hp = { 0 };
+            HostPresentImage img;
+            if (k == 0) cfg.scanlines = set;
+            if (k == 1) cfg.mask = set;
+            if (k == 2) cfg.vignette = set;
+            CHECK(host_present_filter(&hp, &cfg, &v, white, &img));
+            int cw = w * s, mid = (h / 2) * s * cw + cw / 2, seen;
+            if (k == 0) {               /* brightest and darkest row */
+                int lo = 999, hi = 0;
+                for (int y = 0; y < s; y++) {
+                    int c = chan(img.px[mid + y * cw], 1);
+                    if (c < lo) lo = c;
+                    if (c > hi) hi = c;
+                }
+                seen = hi - lo;
+            } else if (k == 1) {        /* red against green in a red column */
+                int x = 60;
+                seen = chan(img.px[mid - cw / 2 + x], 0) -
+                       chan(img.px[mid - cw / 2 + x], 1);
+            } else {                    /* middle against corner */
+                seen = chan(img.px[mid], 1) - chan(img.px[0], 1);
+            }
+            CHECKF(set ? seen > last : seen == 0, "control %d at %d: %d", k, set, seen);
+            last = seen;
+            host_present_free(&hp);
+        }
+        CHECKF(last > 40, "control %d has a visible range: %d", k, last);
+    }
+    free(white);
+}
+
+static void test_curvature(void)
+{
+    static const struct { int w, h; } win[] = {
+        { 200, 120 }, { 400, 240 }, { 437, 291 }, { 800, 480 }, { 700, 900 },
+        { 150, 90 },
+    };
+    int fw = 200, fh = 120;
+    uint8_t *src = (uint8_t *)malloc((size_t)fw * fh * 3);
+    HostPresentRect *box = (HostPresentRect *)malloc((size_t)fw * fh * sizeof *box);
+    if (!src || !box) exit(2);
+    for (int y = 0; y < fh; y++)
+        for (int x = 0; x < fw; x++) {
+            uint8_t *p = src + ((size_t)y * fw + x) * 3;
+            p[0] = (uint8_t)x; p[1] = (uint8_t)y; p[2] = 255;
+        }
+    for (int c = 0; c < N(win); c++)
+        for (int k = 10; k <= 100; k += 30)
+            for (int a = 0; a < HOST_ASPECT_COUNT; a++) {
+                HostPresentConfig cfg = { .filter = HOST_FILTER_CRT,
+                                          .aspect = (HostAspect)a, .curvature = k };
+                HostPresentView v = { win[c].w, win[c].h, fw, fh, fw, fh, a & 1 };
+                HostPresent hp = { 0 };
+                HostPresentImage img;
+                HostPresentRect r;
+                char at[64];
+                snprintf(at, sizeof at, "curve %d %dx%d aspect %d", k, win[c].w,
+                         win[c].h, a);
+                CHECK(host_present_filter(&hp, &cfg, &v, src, &img));
+                host_present_rect(&cfg, &v, &r);
+                for (int i = 0; i < fw * fh; i++) {
+                    HostPresentRect none = { 99999, 99999, -1, -1 };
+                    box[i] = none;
+                }
+                /* The mouse hits the pixel that is drawn under it. */
+                int bad = 0, black = 0;
+                int tol = r.w < fw || r.h < fh ? 2 : 1;
+                for (int y = 0; y < r.h; y++)
+                    for (int x = 0; x < r.w; x++) {
+                        uint32_t p = img.px[y * r.w + x];
+                        int gx, gy;
+                        host_present_map(&cfg, &v, r.x + x, r.y + y, &gx, &gy);
+                        if (gx < 0 || gy < 0 || gx >= fw || gy >= fh) { bad++; continue; }
+                        if (!(p & 255)) { black++; continue; }
+                        if (abs(gx - chan(p, 0)) > tol || abs(gy - chan(p, 1)) > tol)
+                            bad++;
+                        HostPresentRect *b = &box[gy * fw + gx];    /* x0 y0 x1 y1 */
+                        if (x < b->x) b->x = x;
+                        if (y < b->y) b->y = y;
+                        if (x > b->w) b->w = x;
+                        if (y > b->h) b->h = y;
+                    }
+                CHECKF(!bad, "%s: %d wrong", at, bad);
+                /* Only corners go black, and the middle of each edge does not. */
+                CHECKF(black > 0 && black < r.w * r.h / 8, "%s: %d black", at, black);
+                CHECK(!(img.px[0] & 255) && !(img.px[r.w * r.h - 1] & 255));
+                CHECK((img.px[r.w / 2] & 255) && (img.px[r.h / 2 * r.w] & 255) &&
+                      (img.px[(r.h - 1) * r.w + r.w / 2] & 255) &&
+                      (img.px[r.h / 2 * r.w + r.w - 1] & 255));
+                /* host_present_unmap() finds the pixels again. */
+                bad = 0;
+                for (int i = 0; i < fw * fh; i++) {
+                    HostPresentRect g = { i % fw, i / fw, 1, 1 }, o;
+                    if (!host_present_unmap(&cfg, &v, &g, &o)) { bad++; continue; }
+                    if (o.x < r.x || o.y < r.y || o.x + o.w > r.x + r.w ||
+                        o.y + o.h > r.y + r.h) bad++;
+                    if (box[i].w < 0) continue;     /* not on screen */
+                    if (abs(o.x - r.x - box[i].x) > 1 || abs(o.y - r.y - box[i].y) > 1 ||
+                        abs(o.x + o.w - 1 - r.x - box[i].w) > 1 ||
+                        abs(o.y + o.h - 1 - r.y - box[i].h) > 1) bad++;
+                }
+                CHECKF(!bad, "%s: %d boxes wrong", at, bad);
+                /* A small change redraws few rows and gives the full picture. */
+                HostPresent fresh = { 0 };
+                HostPresentImage part, all;
+                src[(50 * fw + 30) * 3] ^= 0xFF;
+                CHECK(host_present_filter(&hp, &cfg, &v, src, &part));
+                CHECK(host_present_filter(&fresh, &cfg, &v, src, &all));
+                CHECKF(!memcmp(part.px, all.px, (size_t)r.w * r.h * 4), "%s: partial",
+                       at);
+                CHECK(part.y1 > part.y0 && part.y1 - part.y0 < r.h / 4);
+                CHECK(host_present_filter(&hp, &cfg, &v, src, &part));
+                CHECK(part.y0 == part.y1);
+                src[(50 * fw + 30) * 3] ^= 0xFF;
+                host_present_free(&hp);
+                host_present_free(&fresh);
+            }
+    free(src);
+    free(box);
 }
 
 /* Average brightness of a flat white picture, per output row. */
@@ -434,7 +709,7 @@ static void test_crt_look(void)
     uint8_t white[16 * 10 * 3], black[16 * 10 * 3];
     memset(white, 255, sizeof white);
     memset(black, 0, sizeof black);
-    HostPresentConfig cfg = { HOST_FILTER_CRT, HOST_ASPECT_STRETCH, HOST_FIT_AUTO };
+    HostPresentConfig cfg = look(HOST_FILTER_CRT, HOST_ASPECT_STRETCH, HOST_FIT_AUTO);
     for (int s = 1; s <= 6; s++) {
         HostPresentView v = { 16 * s, 10 * s, 16, 10, 16, 10, 0 };
         HostPresent hp = { 0 };
@@ -460,37 +735,67 @@ static void test_crt_look(void)
 
 static double ms_since(clock_t t) { return (clock() - t) * 1000.0 / CLOCKS_PER_SEC; }
 
+/* The game frame with flat areas and text, unlike frame()'s noise. */
+static uint8_t *plain_frame(int w, int h, int seed)
+{
+    uint8_t *p = (uint8_t *)malloc((size_t)w * h * 3);
+    if (!p) exit(2);
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+            memset(p + ((size_t)y * w + x) * 3,
+                   (x / 24 + y / 14 + seed) % 4 == 0 && (x * 7 + y * 3) % 5 < 2 ? 0 : 170, 3);
+    return p;
+}
+
 static int bench(void)
 {
     static const struct { int fw, fh, w, h; } size[] = {
         { 640, 350, 1280, 700 }, { 960, 525, 1920, 1080 },
-        { 1280, 409, 3840, 1227 }, { 960, 540, 3840, 2160 },
-        { 2040, 257, 2040, 257 },
+        { 960, 540, 3840, 2160 },
     };
+    static const char *const name[] = { "nearest", "gamma", "sharp", "crt",
+                                        "crt all on" };
     for (int i = 0; i < N(size); i++)
-        for (int f = HOST_FILTER_SHARP; f < HOST_FILTER_COUNT; f++) {
-            HostPresentConfig cfg = { (HostFilter)f, HOST_ASPECT_STRETCH, HOST_FIT_AUTO };
+        for (int f = 0; f < N(name); f++) {
+            HostPresentConfig cfg = look(f < 2 ? HOST_FILTER_NEAREST : f == 2 ?
+                HOST_FILTER_SHARP : HOST_FILTER_CRT, HOST_ASPECT_STRETCH, HOST_FIT_AUTO);
             HostPresentView v = { size[i].w, size[i].h, size[i].fw, size[i].fh,
                                   size[i].fw, size[i].fh, 0 };
             HostPresent hp = { 0 };
             HostPresentImage img;
-            uint8_t *a = frame(v.frame_w, v.frame_h, 1);
-            uint8_t *b = frame(v.frame_w, v.frame_h, 2);
-            host_present_filter(&hp, &cfg, &v, a, &img);
-            clock_t t = clock();
-            for (int k = 0; k < 40; k++)
-                host_present_filter(&hp, &cfg, &v, k & 1 ? a : b, &img);
-            double full = ms_since(t) / 40;
-            t = clock();
-            for (int k = 0; k < 400; k++) {
-                for (int y = 100; y < 116; y++) a[(y * v.frame_w + 9) * 3] ^= 85;
-                host_present_filter(&hp, &cfg, &v, a, &img);
+            size_t n = (size_t)v.frame_w * v.frame_h * 3;
+            uint8_t *work = (uint8_t *)malloc(n);
+            double ms[3];
+            if (!work) exit(2);
+            if (f == 1) cfg.gamma = 20;
+            if (f == 4) cfg.curvature = cfg.vignette = 50;
+            for (int m = 0; m < 3; m++) {   /* noise, flat areas, cursor only */
+                uint8_t *src[2];
+                int runs = f < 2 ? 400 : m == 2 ? 200 : 30;
+                double copy = 0;
+                for (int k = 0; k < 2; k++)
+                    src[k] = m ? plain_frame(v.frame_w, v.frame_h, m == 2 ? 0 : k) :
+                                 frame(v.frame_w, v.frame_h, (unsigned)k + 1);
+                if (m == 2)
+                    for (int y = 100; y < 116; y++) src[1][(y * v.frame_w + 9) * 3] ^= 85;
+                for (int pass = 0; pass < 2; pass++) {
+                    clock_t t = clock();
+                    for (int k = 0; k < runs; k++) {
+                        memcpy(work, src[k & 1], n);
+                        if (!pass) continue;    /* time of the copy alone */
+                        host_present_colors(&hp, &cfg, work, v.frame_w, v.frame_h);
+                        host_present_filter(&hp, &cfg, &v, work, &img);
+                    }
+                    if (pass) ms[m] = (ms_since(t) - copy) / runs;
+                    else copy = ms_since(t);
+                }
+                free(src[0]); free(src[1]);
             }
-            printf("%s %dx%d -> %dx%d: all rows %.2f ms, cursor only %.2f ms\n",
-                   f == HOST_FILTER_CRT ? "crt  " : "sharp", v.frame_w, v.frame_h,
-                   v.client_w, v.client_h, full, ms_since(t) / 400);
+            printf("%-10s %dx%d -> %dx%d: noise %.2f ms, game-like %.2f ms, "
+                   "cursor %.2f ms\n", name[f], v.frame_w, v.frame_h, v.client_w,
+                   v.client_h, ms[0], ms[1], ms[2]);
             host_present_free(&hp);
-            free(a); free(b);
+            free(work);
         }
     return 0;
 }
@@ -507,5 +812,10 @@ int main(int argc, char **argv)
     test_filters();
     test_rest();
     test_crt_look();
+    test_neutral();
+    test_still();
+    test_colors();
+    test_crt_controls();
+    test_curvature();
     return ht_finish("host_present");
 }

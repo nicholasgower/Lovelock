@@ -30,12 +30,30 @@ static const char *button_label(int i)
     return i == MOVE ? host_text("guide.move", "Move") : g.content.button[i];
 }
 
+/* Columns for the longest line and the row of buttons; at least COLS. */
+static int wanted_cols(void)
+{
+    const GuideContent *c = &g.content;
+    int cols = COLS, n = c->title ? hw_text_cols(c->title) : 0, row = -4;
+    if (n > cols) cols = n;
+    for (int i = 0; i < c->lines; i++) {
+        n = hw_text_cols(c->line[i].text) +
+            (c->line[i].mark == GUIDE_MARK_NONE ? 0 : MARK_COLS);
+        if (n > cols) cols = n;
+    }
+    for (int i = 0; i < BUTTONS; i++)
+        if (button_label(i)) row += hw_text_cols(button_label(i)) * HW_FONT_W + 14;
+    n = (row + HW_FONT_W - 1) / HW_FONT_W;
+    return n > cols ? n : cols;
+}
+
 static void layout(HwView v, Layout *lo)
 {
     const GuideContent *c = &g.content;
     memset(lo, 0, sizeof *lo);
     int cols = (v.w - 2 * (MARGIN + PAD)) / HW_FONT_W;
-    if (cols > COLS) cols = COLS;
+    int want = wanted_cols();
+    if (cols > want) cols = want;
     int w = cols * HW_FONT_W + 2 * PAD, max_h = v.h - MENU_BAR - 2 * MARGIN;
     int fixed = 2 * PAD + ROW_H + 4 + BUTTON_H;     /* title and buttons */
     int body_h = c->body ? hw_text_wrap_count(c->body, cols) * ROW_H + 4 : 0;
@@ -186,7 +204,7 @@ int guide_panel_add(const GuideSource *source)
 void guide_panel_refresh(void)
 {
     g.showing = -1;
-    for (int i = 0; i < g.sources && g.showing < 0; i++) {
+    for (int i = g.sources - 1; i >= 0 && g.showing < 0; i--) {
         memset(&g.content, 0, sizeof g.content);
         if (g.source[i].content(g.source[i].user, &g.content)) g.showing = i;
     }
@@ -216,6 +234,21 @@ int guide_panel_rect(HwRect *out)
     if (!g.pages || !host_pages_is_open(g.pages, GUIDE_PANEL_PAGE)) return 0;
     layout(host_pages_view(g.pages), &lo);
     return to_client(lo.panel, out);
+}
+
+int guide_panel_whole(void)
+{
+    Layout lo;
+    HwRect r;
+    if (!guide_panel_rect(&r)) return 0;
+    layout(host_pages_view(g.pages), &lo);
+    int need = g.content.body ?
+        hw_text_wrap_count(g.content.body, lo.body.w / HW_FONT_W) * ROW_H : 0;
+    int right = 0;
+    for (int i = 0; i < GUIDE_PANEL_BUTTONS; i++)
+        if (lo.button[i].w) right = lo.button[i].x + lo.button[i].w;
+    return lo.lines == g.content.lines && lo.body.h >= need &&
+           right <= lo.button[MOVE].x;
 }
 
 int guide_panel_button_rect(int i, HwRect *out)

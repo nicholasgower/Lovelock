@@ -155,6 +155,8 @@ class Suite:
               "--display-filter nearest|sharp|crt",
               "--display-aspect square|4:3|stretch",
               "--display-scaling auto|integer|fit",
+              "--palette original|protanopia|", "--crt-scanlines 0..100", "--gamma -50..100",
+              "--reduce-motion auto|on|off",
               "--screenshot-format png|bmp", "--no-mouse-wheel"], False),
             ("help_short", ["-h"], ["Usage: Lovelock"], False),
             ("version", ["--version"], ["Lovelock 0.7.0"], False),
@@ -190,6 +192,10 @@ class Suite:
             ("keymap_missing", ["--keymap"], "--keymap requires a file argument"),
             ("keymap_empty", ["--keymap="], "--keymap requires a file argument"),
             ("filter_bad", ["--display-filter", "blur"], "invalid --display-filter"),
+            ("curvature_101", ["--crt-curvature", "101"], "invalid --crt-curvature"),
+            ("palette_bad", ["--palette", "sepia"], "invalid --palette"),
+            ("motion_bad", ["--reduce-motion", "maybe"], "invalid --reduce-motion"),
+            ("gamma_neg_51", ["--gamma=-51"], "invalid --gamma"),
             ("aspect_bad", ["--display-aspect", "16:9"], "invalid --display-aspect"),
             ("scaling_missing", ["--display-scaling"],
              "--display-scaling requires a value"),
@@ -670,13 +676,15 @@ class Suite:
         # Display settings, in the same order of precedence.
         fails = []
         prefs = ("display_filter = sharp\ndisplay_aspect = 4:3\n"
-                 "display_scaling = fit\n")
-        env = {"SIMEARTH_DISPLAY_FILTER": "crt", "SIMEARTH_DISPLAY_ASPECT": ""}
+                 "display_scaling = fit\ncrt_mask = 5\nbrightness = -20\n")
+        env = {"SIMEARTH_DISPLAY_FILTER": "crt", "SIMEARTH_DISPLAY_ASPECT": "",
+               "SIMEARTH_CRT_MASK": "90"}
         r = self.boot("display", gargs + ["--display-scaling=integer"],
                       prefs_body=prefs, env_extra=env)
         for want in ("display_filter=crt source=env",
                      "display_aspect=4:3 source=prefs",
-                     "display_scaling=integer source=cli"):
+                     "display_scaling=integer source=cli",
+                     "crt_mask=90 source=env", "brightness=-20 source=prefs"):
             if f"[HOST] {want}" not in r["text"]:
                 fails.append(f"missing {want}")
         self.check("display_precedence", fails)

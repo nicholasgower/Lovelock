@@ -1,7 +1,8 @@
 # Lovelock in other languages
 
 Lovelock's own text can be shown in other languages: the F9 menu, the settings, the
-error page, first-run setup, file dialogs and messages (#75).  The game itself stays
+error page, first-run setup, file dialogs, messages and what
+[the voice](SPEECH.md) says (#75).  The game itself stays
 in English, so names of its menus, buttons, scenarios, layers and species do too.
 For the game's menus see `menu-es` in [ENHANCEMENTS.md](ENHANCEMENTS.md).
 
@@ -21,7 +22,8 @@ does a headless run.  Before the settings are read, first messages follow the sy
 
 These stay in English in every language: option values (`auto`, `high`), file names,
 keys of settings, the console, logs, and the labels in copied error details, so that a
-report can be read by everyone.
+report can be read by everyone.  Names of ready-made shortcut profiles do too, because
+they are saved in your file, and so do topics of extension packs.
 
 ## The catalog
 
@@ -100,7 +102,7 @@ py -3.14 tools\host_ui_test.py --selftest-only  # layout in every language
 | Problem | Result |
 |---------|--------|
 | other placeholders than in English, spaces at the ends, a letter without a glyph, a key twice, a broken line | error |
-| `host_text()` without two literals, one key with two English texts | error |
+| `host_text()` without two literals, a key passed to another function, one key with two English texts | error |
 | missing or outdated translation, unused key | note; an error with `--strict` |
 
 The layout test runs every page test again with each catalog and with a pseudo language,

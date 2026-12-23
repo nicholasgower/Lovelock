@@ -249,6 +249,8 @@ static void draw_list(const Dashboard *d, HwCtx *c, const Layout *lo)
         if (d->shown[s]) hw_fill(c, hw_rect_inset(box, 2, 2), text);
         HwRect key = { box.x + 12, r.y, 17, r.h };
         hw_chart_key(c, key, s);
+        hw_say(c, HW_SAY_DETAIL, d->shown[s] ? host_text("dashboard.shown", "shown") :
+                                               host_text("dashboard.hidden", "hidden"));
         char val[8] = "-";
         if (d->sampled && d->history.available[s] &&
             d->history.first < GUEST_HISTORY_POINTS) {

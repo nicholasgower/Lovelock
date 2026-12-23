@@ -231,6 +231,24 @@ copy-protection question, also used by `fn_0756B`, and its text entry loop
 answer.  Of the other windows without that flag, 31 runs in the main loop, 33 (the
 snapshot progress box) never polls for input, and no code that opens 22 was found.
 
+### The software pointer
+
+The game draws its pointer into its own frame.  DGROUP (`5169`) holds:
+
+| Offset | Size | Meaning |
+|---|---|---|
+| `CF62`, `CF64` | words | x and y of the top-left pixel, which is also the hot spot |
+| `8571` | signed byte | above 0 while shown; the game hides it for a moment whenever it draws |
+| `8FA0`, `8FA4` | far pointers | mask and image drawn last, chosen by `fn_17693` |
+| `8FAF` | word | nonzero when the object under the pointer draws its own |
+
+`fn_16BF7` sets the normal shape (`8F98`, `8F9C`); `fn_17693` replaces it inside some
+regions.  Mask and image both start with width and height as words.  The mask has one
+bit per pixel, 1 where the screen shows through.  In the 16-colour modes the image holds each
+row four times, plane 3 first.  Decoded this way, it matched the pixels drawn on the
+title, a new planet and its map.  The shapes of other modes have not been decoded.  `guest_cursor_read()` in
+`src/recomp/host/pointer_aid.c` reads all this without writing.
+
 ## 5. Events
 
 An event is 18 bytes.  The library keeps the current one at `4B2D:0C47`.
@@ -277,6 +295,22 @@ target word.  Modal dialogs run their own event loops.
 | `fn_1E2E9()` | Process queued events.  Returns nonzero if one is waiting |
 | `fn_1E40D(event_ptr)` | Copy the waiting event out.  Returns 0 if there is none |
 | `fn_16CC7(target, extra, mask, x, y)` | Post an event |
+
+### Double-clicks
+
+`fn_1E2E9` marks a press as a double-click when the press before it had the same
+target and button and lies fewer than 6 ticks (0.33 s) back.  The limit is the byte
+`5169:A402`; `5169:A428` holds the target of the last press.
+
+| Target | Double-click |
+|---|---|
+| `0105`, `010B` to `0110`, `0115`, and `1F02`, `1F08` to `1F0D` in the popup | Map icon: opens the window that belongs to it, such as Gaia or a graph |
+| `0903` | Globe: opens Edit |
+| `1716`, `1816` | File list: loads the planet, or asks to overwrite it |
+
+`fn_0AE1A` and `fn_0AF46` also test for one on the map itself (`0103`), but two quick
+clicks there did nothing while paused.  The Globe empties the event queue after each
+click, so a second press must come after that, not right behind the first release.
 
 ### Running a menu command from the host
 
