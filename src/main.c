@@ -3074,8 +3074,6 @@ static void ui_mute_minimized_update(void)
     ui_mute_sources_changed(before);
 }
 
-/* The one place that reacts to a new window state.  Backends may repeat a state;
- * everything below the first check runs once per real change. */
 /* The look of Lovelock's own pages; "auto" follows the system. */
 static HostLook g_ui_contrast, g_ui_text_size;
 
@@ -3095,6 +3093,8 @@ static void ui_theme_update(void)
     shown = t;
 }
 
+/* The one place that reacts to a new window state.  Backends may repeat a state;
+ * everything below the first check runs once per real change. */
 static void ui_window_changed(int focused, int minimized)
 {
     int focus = focused != g_window.focused;
