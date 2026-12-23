@@ -233,6 +233,13 @@ static void test_unicode_and_long(void)
     CHECK(list(dirs[3]).count == 1 && host_remove(path));
     CHECK(list(dirs[3]).count == 0);
 
+    /* "Cannot tell" is not "absent".  No disk takes a name this long. */
+    CHECK(host_path_kind("none/a") == HOST_PATH_ABSENT);
+    CHECK(host_path_kind(UNICODE_DIR "/none") == HOST_PATH_ABSENT);
+    memset(path, 'e', 300);
+    path[300] = 0;
+    CHECK(host_path_kind(path) == HOST_PATH_ERROR);
+
     /* Over the limit: refused, never cut. */
     char *big = (char *)malloc(HOST_PATH_MAX + 100);
     if (big) {

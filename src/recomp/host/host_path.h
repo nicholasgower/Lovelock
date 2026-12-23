@@ -20,6 +20,7 @@
 #define HOST_PATH_MAX 4096
 
 typedef enum {
+    HOST_PATH_ERROR = -1,   /* could not tell, for example on a lost network drive */
     HOST_PATH_ABSENT,
     HOST_PATH_FILE,
     HOST_PATH_DIR,

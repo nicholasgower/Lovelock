@@ -480,5 +480,6 @@ int host_list_dir(const char *dir, int (*fn)(void *user, const char *name),
 HostPathKind host_path_kind(const char *path)
 {
     HostStat st;
-    return host_stat(path, &st) ? st.kind : HOST_PATH_ABSENT;
+    if (host_stat(path, &st)) return st.kind;
+    return errno == ENOENT || errno == ENOTDIR ? HOST_PATH_ABSENT : HOST_PATH_ERROR;
 }
