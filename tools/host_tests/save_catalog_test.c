@@ -3,6 +3,9 @@
  * them (issue #34).
  *
  * host-test-sources: src/recomp/host/save_catalog.c src/recomp/host/save_files.c
+ * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_restore.c
+ * host-test-sources: src/recomp/host/save_index.c
+ * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/host_error.c
  * host-test-sources: src/recomp/host/save_trash.c src/recomp/host/save_paths.c
  * host-test-sources: src/recomp/host/save_sync.c src/recomp/host/export_file.c
  * host-test-sources: src/recomp/host/host_path.c src/recomp/host/host_text.c
@@ -14,10 +17,13 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include "save_fixture.h"
+#include "recomp/host/save_paths.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/map_classes.h"
 #include "recomp/host/save_catalog.h"
+#include "recomp/host/save_backup.h"
 #include "recomp/host/save_files.h"
+#include "recomp/host/save_restore.h"
 #include "recomp_symbols.h"
 #ifdef _WIN32
 #include <direct.h>
@@ -138,6 +144,18 @@ static void test_list(void)
     save_catalog_scan("");
     CHECK(count(SAVE_KIND_BACKUP) == 0 && save_catalog_failed(SAVE_KIND_BACKUP));
     set_env("SIMEARTH_BACKUP_DIR", "");
+
+    /* A Save folder holds the planets only; without its drive, the page says so. */
+    host_mkdir("cloud");
+    CHECK(sf_write("cloud/far.pla", PLA_FILE_SIZE, 0));
+    CHECK(save_dir_set_player("cloud"));
+    save_catalog_scan("");
+    CHECK(count(SAVE_KIND_PLANET) == 1 && find(SAVE_KIND_PLANET, "far.pla") &&
+          count(SAVE_KIND_QUICK) > 0);
+    CHECK(save_dir_set_player("no_drive"));
+    save_catalog_scan("");
+    CHECK(save_catalog_failed(SAVE_KIND_PLANET) && !save_catalog_failed(SAVE_KIND_QUICK));
+    CHECK(save_dir_set_player(""));
 }
 
 static int g_lists;
@@ -336,6 +354,132 @@ static void test_desktop_trash(void)
 #endif
 }
 
+/* ---- backups ------------------------------------------------------------- */
+
+static const SaveEntry *entry_at(const char *path)
+{
+    for (int i = 0; i < save_catalog_count(); i++)
+        if (!strcmp(save_catalog_at(i)->path, path)) return save_catalog_at(i);
+    return NULL;
+}
+
+static void test_backup_facts(void)
+{
+    static SaveBackupRecord a, b, c;
+    char full[HOST_PATH_MAX], s[300];
+    int64_t when;
+    set_env("SIMEARTH_BACKUP_DIR", "kept");
+    sf_planet("Kept", 4500);
+    CHECK(sf_write("w \xC3\xA9.pla", PLA_FILE_SIZE, 0) && sf_write("work/quick/slot_3.pla", PLA_FILE_SIZE, 0));
+    CHECK(save_backup_make("w \xC3\xA9.pla", "game", &a, g_err, sizeof g_err));
+    CHECK(save_backup_make_for(SAVE_BACKUP_RESTORED, "w \xC3\xA9.pla", "game", &b, g_err,
+                               sizeof g_err));
+    CHECK(save_backup_make("work/quick/slot_3.pla", "game", &c, g_err, sizeof g_err));
+    /* One without an entry, one that is damaged, and a file of the player. */
+    CHECK(sf_write("kept/old_one_20200102-030405-006-001.pla", PLA_FILE_SIZE, 0));
+    CHECK(sf_write("kept/mine.pla", PLA_FILE_SIZE, 1700000000));
+    CHECK(sf_write("kept/bad_20200102-030405-006-001.pla", 500, 0));
+    save_catalog_scan("");
+    read_all();
+    const SaveEntry *e = entry_at(a.path);
+    CHECK(host_path_abs("w \xC3\xA9.pla", full, sizeof full));
+    CHECK(e && e->origin && !strcmp(e->origin, full) && e->why == SAVE_BACKUP_SAVED &&
+          e->when - a.time_utc <= 2 && a.time_utc - e->when <= 2 && save_entry_loadable(e));
+    save_entry_label(e, s, sizeof s);
+    CHECK(!strcmp(s, "w \xC3\xA9.pla"));          /* the real name, not "w__" */
+    e = entry_at(b.path);
+    CHECK(e && e->why == SAVE_BACKUP_RESTORED);
+    e = entry_at(c.path);
+    save_entry_label(e, s, sizeof s);
+    CHECK(!strcmp(s, "Slot 3"));
+    e = entry_at("kept/mine.pla");
+    CHECK(e && !e->origin && e->when == 1700000000);
+    e = entry_at("kept/old_one_20200102-030405-006-001.pla");
+    save_entry_label(e, s, sizeof s);
+    CHECK(!e->origin && !e->why && !strcmp(s, "old_one.pla"));
+    CHECK(e->when > 1577836800 && e->when < 1578096000);    /* 1 to 4 January 2020 */
+    e = entry_at("kept/bad_20200102-030405-006-001.pla");
+    CHECK(!save_entry_loadable(e) && save_entry_problem(e)[0]);
+    CHECK(!save_backup_parse_name("a_20200102-030405-006.pla", s, sizeof s, &when) &&
+          !save_backup_parse_name("_20200102-030405-006-001.pla", s, sizeof s, &when) &&
+          !save_backup_parse_name("a_20200102-030405-006-001.pla.x", s, sizeof s, &when));
+
+    /* Autosaves are named after their planet, with or without an entry. */
+    CHECK(sf_write("work/autosaves/Mars_20200102-030405-006-001.pla", PLA_FILE_SIZE, 0));
+    CHECK(sf_write("work/autosaves/Venus_20200102-030405-006-002.pla", PLA_FILE_SIZE,
+                   1700000000));
+    CHECK(save_index_add("work/autosaves/Venus_20200102-030405-006-002.pla", "",
+                         SAVE_BACKUP_UNKNOWN));
+    save_catalog_scan("");
+    e = entry_at("work/autosaves/Mars_20200102-030405-006-001.pla");
+    save_entry_label(e, s, sizeof s);
+    CHECK(!strcmp(s, "Mars") && !e->origin && e->when < 1578096000);
+    e = entry_at("work/autosaves/Venus_20200102-030405-006-002.pla");
+    save_entry_label(e, s, sizeof s);
+    CHECK(!strcmp(s, "Venus") && !e->origin && e->when == 1700000000);
+
+    /* The index cannot be written: the backup is made anyway. */
+    set_env("SIMEARTH_BACKUP_DIR", "kept2");
+    host_mkdir("kept2"); host_mkdir("kept2/" SAVE_INDEX_NAME);
+    CHECK(save_backup_make("a.pla", "game", &a, g_err, sizeof g_err) && sf_there(a.path));
+    save_catalog_scan("");
+    CHECK(count(SAVE_KIND_BACKUP) == 1 && !entry_at(a.path)->origin);
+    set_env("SIMEARTH_BACKUP_DIR", "");
+}
+
+static int restore(const char *from, const char *to)
+{
+    g_err[0] = '\0';
+    return save_restore(from, to, "game", g_err, sizeof g_err);
+}
+
+static void test_restore(void)
+{
+    set_env("SIMEARTH_BACKUP_DIR", "kept3");
+    set_env("SIMEARTH_SAVE_BACKUPS", "0");
+    sf_planet("Old", 1);
+    CHECK(sf_write("old.pla", PLA_FILE_SIZE, 0));
+    sf_planet("New", 2);
+    CHECK(sf_write("live.pla", PLA_FILE_SIZE, 0));
+
+    /* No backup can be made, so the only copy stays. */
+    set_env("SIMEARTH_SAVE_FAULT", "backup");
+    CHECK(!restore("old.pla", "live.pla") && strstr(g_err, "could not be backed up"));
+    CHECK(sf_same("live.pla", PLA_FILE_SIZE));
+    set_env("SIMEARTH_SAVE_FAULT", "publish");
+    CHECK(!restore("old.pla", "live.pla") && g_err[0] && sf_same("live.pla", PLA_FILE_SIZE));
+    set_env("SIMEARTH_SAVE_FAULT", "");
+    save_catalog_scan("");
+    int before = count(SAVE_KIND_BACKUP);
+
+    /* Backed up although the player has turned backups off. */
+    CHECKF(restore("old.pla", "live.pla"), "%.200s", g_err);
+    save_catalog_scan("");
+    CHECK(count(SAVE_KIND_BACKUP) == before + 1);
+    int found = 0;
+    for (int i = 0; i < save_catalog_count(); i++) {
+        const SaveEntry *e = save_catalog_at(i);
+        found += e->kind == SAVE_KIND_BACKUP && e->why == SAVE_BACKUP_RESTORED &&
+                 sf_same(e->path, PLA_FILE_SIZE);           /* "New" */
+    }
+    CHECK(found >= 1);
+    sf_planet("Old", 1);
+    CHECK(sf_same("live.pla", PLA_FILE_SIZE) && sf_same("old.pla", PLA_FILE_SIZE));
+
+    CHECK(restore("old.pla", "synced/gone.pla") && sf_same("synced/gone.pla", PLA_FILE_SIZE));
+    CHECK(!restore("old.pla", "no_folder/x.pla") && g_err[0]);
+    CHECK(!restore("none.pla", "live.pla") && g_err[0]);
+    CHECK(!restore("bad_scale.pla", "live.pla") && strstr(g_err, "time scale"));
+    CHECK(!restore("old.pla", "game/g.pla") && !restore("old.pla", "link/g.pla") &&
+          strstr(g_err, "game folder"));
+    CHECK(sf_same("live.pla", PLA_FILE_SIZE) && !sf_same("game/g.pla", PLA_FILE_SIZE));
+    leftovers = 0;
+    host_list_dir(".", see, NULL);
+    CHECK(leftovers == 0);
+    set_env("SIMEARTH_SAVE_BACKUPS", "");
+    set_env("SIMEARTH_BACKUP_DIR", "");
+}
+
 int main(void)
 {
     test_list();
@@ -346,6 +490,8 @@ int main(void)
     test_remove();
     test_game_folder();
     test_desktop_trash();
+    test_backup_facts();
+    test_restore();
     save_catalog_reset();
     return ht_finish("save_catalog");
 }

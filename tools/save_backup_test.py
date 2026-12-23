@@ -167,7 +167,7 @@ def backup_files(run_dir: Path, rel: str = "work/backups") -> list[Path]:
     d = run_dir / rel
     if not d.is_dir():
         return []
-    return sorted(p for p in d.rglob("*") if p.is_file())
+    return sorted(p for p in d.rglob("*") if p.is_file() and p.name != "saves.index")
 
 
 def common_checks(fails: list[str], r: dict):

@@ -29,6 +29,9 @@ int open_request_enabled(void);
  * inside an input handler.  Returns 0 if the path is too long. */
 int open_request_submit(const char *path, OpenFrom from);
 
+/* Forget what was asked for. */
+void open_request_cancel(void);
+
 /* Check the file and hand it over, or tell the player why not.  From the UI poll.
  * Returns 1 if there is such a message. */
 int open_request_poll(unsigned long now_ms);

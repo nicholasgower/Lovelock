@@ -82,10 +82,15 @@ overlay use (default) nothing is drawn or logged.
                         SIMEARTH_SPEAKER_CUTOFF (both: docs/AUDIO.md section 8)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
+--backup-keep, --backup-days, --backup-max-mb
+                        when old backups are removed: docs/AUTOSAVE.md
 --autosave / --no-autosave
                         save the planet by itself to work/autosaves (default
                         off).  With --autosave-minutes, --autosave-years,
                         --autosave-quit and --autosave-slots: docs/AUTOSAVE.md
+--save-recovery / --no-save-recovery
+                        after a crash, offer autosaves and backups newer than
+                        the last save (default on; docs/RECOVERY.md)
 --open FILE             load this .pla file, in a Lovelock that is already
                         running if there is one; just FILE.pla works too
                         (docs/OPEN_FILES.md)
@@ -309,6 +314,7 @@ speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode only
 speaker_cutoff = 2000  # 500..8000 Hz, for low-pass
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
 autosave = off         # also autosave_minutes, _years, _quit, _slots (docs/AUTOSAVE.md)
+save_recovery = on     # after a crash, offer newer copies (docs/RECOVERY.md)
 open_files = on        # load dropped files and --open FILE (docs/OPEN_FILES.md)
 recent_files = on      # list planets saved or loaded last
 start_with = title     # title | last | recent planets (restart required)

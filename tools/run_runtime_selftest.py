@@ -107,6 +107,7 @@ def compile_gcc(gcc: str, gcc_dir: str | None, exe: Path,
         str(ROOT / "src" / "recomp" / "host" / "map_undo.c"),
         str(ROOT / "src" / "recomp" / "host" / "host_path.c"),
         str(ROOT / "src" / "recomp" / "host" / "save_backup.c"),
+        str(ROOT / "src" / "recomp" / "host" / "save_index.c"),
         str(ROOT / "src" / "recomp" / "host" / "save_paths.c"),
         str(ROOT / "src" / "recomp" / "host" / "save_sync.c"),
         str(ROOT / "src" / "recomp" / "host" / "guest_command.c"),
@@ -157,6 +158,7 @@ def compile_msvc(vcvars: str, exe: Path, build_dir: Path,
         f'"{src / "recomp" / "host" / "map_undo.c"}" '
         f'"{src / "recomp" / "host" / "host_path.c"}" '
         f'"{src / "recomp" / "host" / "save_backup.c"}" '
+        f'"{src / "recomp" / "host" / "save_index.c"}" '
         f'"{src / "recomp" / "host" / "save_paths.c"}" '
         f'"{src / "recomp" / "host" / "save_sync.c"}" '
         f'"{src / "recomp" / "host" / "guest_command.c"}" '

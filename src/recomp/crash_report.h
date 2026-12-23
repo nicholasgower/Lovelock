@@ -110,6 +110,8 @@ const char *crash_report_last_github_url(void);
  * fatal_validation.  Used by headless tests; has no effect when unset. */
 int  crash_report_test_requested(const char *name);
 void crash_report_test_hook_guest(void);
+/* Crash now in one of these ways; for scripts that play first. */
+void crash_report_test_crash(const char *how);
 
 #ifdef __cplusplus
 }

@@ -46,7 +46,8 @@ struct SaveTxn {
 static SaveTxn *g_active;
 
 /* ---- test-only fault injection -----------------------------------------
- * SIMEARTH_SAVE_FAULT = temp | short:N | full:N | kill:N | flush | publish;
+ * SIMEARTH_SAVE_FAULT = temp | short:N | full:N | kill:N | flush | publish |
+ * publish-kill;
  * save_backup.c adds backup | backup-kill, save_sync.c read | read-online */
 
 static int fault_is(const char *kind, size_t *limit)
@@ -86,6 +87,7 @@ static int sync_stream(FILE *f)
 static int replace_file(const char *temp, const char *dest)
 {
     if (fault_is("publish", NULL)) { errno = EACCES; return 0; }
+    if (fault_is("publish-kill", NULL)) _exit(9);
     return host_replace(temp, dest);
 }
 

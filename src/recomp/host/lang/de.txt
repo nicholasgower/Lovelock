@@ -10,6 +10,8 @@
 
 // English: "Cancel in the game"
 T("action.cancel", "Im Spiel abbrechen")
+// English: "Remove old backups and autosaves"
+T("action.clean_saves", "Alte Kopien entfernen")
 // English: "Left mouse button"
 T("action.click", "Linke Maustaste")
 // English: "Edit window"
@@ -376,6 +378,12 @@ T("checklist.speed", "Das Tempo der Zeit ändern")
 T("checklist.speed.help", "Wählen Sie im Menü Speed ein anderes Tempo, oder halten Sie den Planeten dort an.")
 // English: "Your first planet"
 T("checklist.title", "Ihr erster Planet")
+// English: "Old saves removed: %d (%llu.%llu MB)"
+T("clean.done", "Alte Kopien entfernt: %d (%llu,%llu MB)")
+// English: "Old saves removed: %d.  %d could not be removed"
+T("clean.failed", "Alte Kopien entfernt: %d.  Nicht entfernbar: %d")
+// English: "No old saves to remove"
+T("clean.nothing", "Keine alten Kopien zu entfernen")
 // English: "Close"
 T("dashboard.close", "Schließen")
 // English: "Export CSV"
@@ -1318,6 +1326,32 @@ T("recents.removed", "Von der Liste genommen.  Die Datei blieb unverändert.")
 T("recents.title", "Letzte Planeten")
 // English: "Cannot be read now"
 T("recents.unreadable", "Gerade nicht lesbar")
+// English: "%s (autosave)"
+T("recover.autosave_of", "%s (automatisch)")
+// English: "%s (backup)"
+T("recover.backup_of", "%s (Sicherung)")
+// English: "%s.pla (backup)"
+T("recover.backup_of_pla", "%s.pla (Sicherung)")
+// English: "Lovelock did not close normally last time."
+T("recover.before", "Lovelock wurde beim letzten Mal nicht normal beendet.")
+// English: "SimEarth stopped because of an error."
+T("recover.here", "SimEarth hat wegen eines Fehlers angehalten.")
+// English: "Recover loads the marked copy and changes no file.  Use Save Planet As to keep it.  You can also find the copies later under Saved planets in the Lovelock menu."
+T("recover.hint", "Retten lädt die markierte Kopie und ändert keine Datei.  Behalten Sie sie mit Save Planet As.  Sie finden die Kopien auch später unter Gespeicherte Planeten im Lovelock-Menü.")
+// English: "Not now"
+T("recover.later", "Jetzt nicht")
+// English: "Recover"
+T("recover.load", "Retten")
+// English: "These copies of your planet were made after your last save:"
+T("recover.newer", "Diese Kopien Ihres Planeten sind neuer als Ihr letzter Spielstand:")
+// English: "Autosave from %s"
+T("recover.row_autosave", "Automatisch, %s")
+// English: "%s, backup %s"
+T("recover.row_backup", "%s, Sicherung %s")
+// English: "Your last save, %s, is missing or damaged.  These copies of your planet can be loaded:"
+T("recover.save_bad", "Ihr letzter Spielstand, %s, fehlt oder ist beschädigt.  Diese Kopien Ihres Planeten lassen sich laden:")
+// English: "Recover your planet?"
+T("recover.title", "Ihren Planeten retten?")
 // English: "The settings ({settings}), on the Input tab, have help if you cannot hold keys or buttons, or press them quickly.  All of it is off at first.\n\nSticky modifiers: press Shift, Ctrl or left Alt once for the next key or click, twice to lock it, and once more to release it.\n\nToggle right click: one click holds the right button, and the next lets go.  Drag lock does this for the left button once you have held it for the time you set.\n\nDouble-click gives you more time for the second click.  Key repeat lets a held key repeat in the game's text fields.\n\nTwo functions without a shortcut at first hold a mouse button or let it go: \"Hold or let go of left button\" and the same for the right one.  Give them a key under Keyboard shortcuts."
 T("reference.accessible_input.body", "Die Einstellungen ({settings}), Seite Eingabe, helfen, wenn Sie Tasten nicht halten oder nicht schnell drücken können.  Anfangs ist alles davon aus.\n\nEinrastfunktion: Drücken Sie Umschalt, Strg oder das linke Alt einmal für die nächste Taste oder den nächsten Klick, zweimal zum Einrasten und noch einmal zum Lösen.\n\nRechts halten: Ein Klick hält die rechte Maustaste, und der nächste lässt sie los.  Ziehhilfe tut das für die linke, sobald Sie sie so lange gehalten haben, wie Sie einstellen.\n\nDoppelklick gibt Ihnen mehr Zeit für den zweiten Klick.  Mit Wiederholung wiederholt sich eine gehaltene Taste in den Textfeldern des Spiels.\n\nZwei Funktionen, anfangs ohne Kürzel, halten eine Maustaste oder lassen sie los: \"Linke Taste halten/lösen\" und dasselbe für die rechte.  Geben Sie ihnen unter Tastenkürzel eine Taste.")
 // English: "Easier keys and clicks"
@@ -1330,12 +1364,12 @@ T("reference.assists.title", "Hilfen")
 T("reference.auto_mute.body", "Lovelock kann von selbst stumm werden, während Sie etwas anderes tun.  Beide Wege sind anfangs aus.\n\nMinimiert stumm in den Einstellungen ({settings}), Seite Ton, macht das Spiel stumm, solange sein Fenster minimiert ist.\n\nDie Erweiterung mute-focus macht es stumm, sobald ein anderes Fenster aktiv ist.  Tragen Sie sie auf der Seite Extras ein; sie braucht einen Neustart.\n\nDer Ton kommt wieder, wenn Sie zurückkehren, außer Sie haben das Spiel selbst stumm geschaltet.  Die Einstellung Stumm sagt Ihnen, warum das Spiel stumm ist.")
 // English: "Silence in the background"
 T("reference.auto_mute.title", "Stille im Hintergrund")
-// English: "Lovelock can save the planet by itself every few minutes, after a number of years on the planet, and when you quit.  Turn on Autosave in the settings ({settings}), on the Saves tab.\n\nAutosaves go to the folder work/autosaves.  The newest few for each planet name are kept.  To go back, open one with Load Planet, then use Save As to give the planet a file of its own.\n\nAn autosave does not count as saving: your own file stays as it is, and Lovelock still asks about unsaved progress.  While a menu or a message of the game is open, the autosave waits."
-T("reference.autosaves.body", "Lovelock kann den Planeten von selbst speichern: alle paar Minuten, nach einer Anzahl von Jahren auf dem Planeten und beim Beenden.  Schalten Sie Autom. Speichern in den Einstellungen ({settings}) ein, Seite Sichern.\n\nDie Dateien kommen in den Ordner work/autosaves.  Die neuesten paar zu jedem Planetennamen bleiben erhalten.  Um zurückzugehen, öffnen Sie eine mit Load Planet und geben Sie dem Planeten dann mit Save As eine eigene Datei.\n\nDas zählt nicht als Speichern: Ihre eigene Datei bleibt, wie sie ist, und Lovelock fragt weiter nach ungespeichertem Fortschritt.  Solange ein Menü oder eine Meldung des Spiels offen ist, wartet das automatische Speichern.")
+// English: "Lovelock can save the planet by itself every few minutes, after a number of years on the planet, and when you quit.  Turn on Autosave in the settings ({settings}), on the Saves tab.\n\nAutosaves go to the folder work/autosaves.  The newest few for each planet name are kept.  To go back, load one from the Autosaves tab of Saved planets in the Lovelock menu ({overlay}), then use Save As to give the planet a file of its own.\n\nAn autosave does not count as saving: your own file stays as it is, and Lovelock still asks about unsaved progress.  While a menu or a message of the game is open, the autosave waits."
+T("reference.autosaves.body", "Lovelock kann den Planeten von selbst speichern: alle paar Minuten, nach einer Anzahl von Jahren auf dem Planeten und beim Beenden.  Schalten Sie Autom. Speichern in den Einstellungen ({settings}), Seite Sichern, ein.\n\nDiese Spielstände kommen in den Ordner work/autosaves.  Die neuesten für jeden Planetennamen bleiben.  Um zurückzugehen, laden Sie einen von der Seite Automatisch unter Gespeicherte Planeten im Lovelock-Menü ({overlay}) und geben Sie dem Planeten dann mit Save As eine eigene Datei.\n\nAutomatisches Speichern zählt nicht als Speichern: Ihre eigene Datei bleibt, wie sie ist, und Lovelock fragt weiter nach ungespeichertem Fortschritt.  Solange ein Menü oder eine Meldung des Spiels offen ist, wartet es.")
 // English: "Autosaves"
 T("reference.autosaves.title", "Automatisch speichern")
-// English: "When a save replaces a planet file, Lovelock first copies the old one to the backups folder inside its work folder.  To go back, load the copy.  If no copy can be made, an error page tells you, and the game still saves your planet.\n\nYou can turn this off in the settings ({settings}), on the Saves tab."
-T("reference.backups.body", "Wenn ein Spielstand eine Planetendatei ersetzt, kopiert Lovelock die alte zuerst in den Ordner backups in seinem Ordner work.  Um zurückzugehen, laden Sie die Kopie.  Lässt sich keine Kopie anlegen, sagt es eine Fehlerseite, und das Spiel speichert Ihren Planeten trotzdem.\n\nSie können das in den Einstellungen ({settings}) auf der Seite Sichern ausschalten.")
+// English: "When a save replaces a planet file, Lovelock first copies the old one to the backups folder inside its work folder.  If no copy can be made, an error page tells you, and the game still saves your planet.\n\nTo go back, open Saved planets in the Lovelock menu ({overlay}), go to Backups and choose Restore.  You can put the backup back in its old place or make a new file of it.  A file that it replaces is backed up first.\n\nAll copies are kept, unless you set a limit in the settings ({settings}), on the Saves tab.  Then older ones are removed, but never the newest copy that can be loaded, and never your own saves.\n\nYou can also turn copies off there.  To clean up at once, give Remove old backups and autosaves a key on the Shortcuts page."
+T("reference.backups.body", "Wenn ein Spielstand eine Planetendatei ersetzt, kopiert Lovelock die alte zuerst in den Ordner backups in seinem Ordner work.  Lässt sich keine Kopie anlegen, sagt es eine Fehlerseite, und das Spiel speichert Ihren Planeten trotzdem.\n\nUm zurückzugehen, öffnen Sie Gespeicherte Planeten im Lovelock-Menü ({overlay}), gehen Sie zu Sicherungen und wählen Sie Zurückholen.  Die Sicherung kommt an ihren alten Platz oder in eine neue Datei.  Eine Datei, die sie ersetzt, wird erst gesichert.\n\nAlle Kopien bleiben, wenn Sie in den Einstellungen ({settings}), Seite Sichern, keine Grenze setzen.  Mit Grenze werden ältere entfernt, aber nie die neueste ladbare Kopie und nie Ihre eigenen Spielstände.\n\nDort können Sie Kopien auch ausschalten.  Um sofort aufzuräumen, geben Sie Alte Kopien entfernen auf der Seite Tastenkürzel eine Taste.")
 // English: "Save backups"
 T("reference.backups.title", "Sicherungen")
 // English: "Biomass is the amount of life on the planet.  Diversity describes its variety.  Both are in the History graph.  In the Evolution time scale, a planet with too little biomass can fall back to the Geologic one."
@@ -1554,6 +1588,10 @@ T("reference.rainfall.title", "Regen")
 T("reference.recent_planets.body", "Letzte Planeten im Lovelock-Menü ({overlay}) listet die Planeten auf, die Sie zuletzt gespeichert oder geladen haben.  Wählen Sie einen, um ihn zu laden, seinen Ordner zu zeigen oder ihn von der Liste zu nehmen.  Die Dateien selbst werden hier nie geändert oder gelöscht.\n\nSchnellspeicher, automatisch Gespeichertes und Sicherungen stehen nicht darin.  Um die Liste abzuschalten, schalten Sie Letzte Planeten in den Einstellungen ({settings}), Seite Sichern, aus.")
 // English: "Recent planets"
 T("reference.recent_planets.title", "Letzte Planeten")
+// English: "If Lovelock crashed or was ended from outside, it lists the autosaves and backups that are newer than your last save, right away or at the next start.  Choose Recover to load one, or Not now to go on without it.\n\nRecovering changes no file.  Use Save As to give the planet a file of its own.  The copies also stay in Saved planets in the Lovelock menu ({overlay}).\n\nThere is usually something to recover only if Autosave is on.  To turn the question off, use Offer recovery in the settings ({settings}), on the Saves tab."
+T("reference.recovery.body", "Ist Lovelock abgestürzt oder von außen beendet worden, listet es die automatischen Spielstände und Sicherungen auf, die neuer als Ihr letzter Spielstand sind, sofort oder beim nächsten Start.  Wählen Sie Retten, um eine Kopie zu laden, oder Jetzt nicht, um ohne sie weiterzumachen.\n\nDabei ändert sich keine Datei.  Geben Sie dem Planeten mit Save As eine eigene.  Die Kopien bleiben auch unter Gespeicherte Planeten im Lovelock-Menü ({overlay}).\n\nMeist gibt es nur etwas zu retten, wenn Autom. Speichern an ist.  Um die Frage abzuschalten, nehmen Sie Rettung anbieten in den Einstellungen ({settings}), Seite Sichern.")
+// English: "Recovery after a crash"
+T("reference.recovery.title", "Rettung nach einem Absturz")
 // English: "Type to search.  Up and Down choose a topic, and Enter moves to its text so you can scroll it.  The mouse and its wheel work too.\n\nEsc goes back one step.  The shortcut closes the page, unless you changed it to a key that types.\n\nKeys and clicks do not reach the game while the page is open, but its time keeps running.  To stop it, pause the game first ({pause})."
 T("reference.reference.body", "Tippen Sie, um zu suchen.  Hoch und Runter wählen ein Thema, und Enter wechselt in seinen Text, damit Sie ihn blättern können.  Maus und Mausrad gehen auch.\n\nEsc geht einen Schritt zurück.  Das Kürzel schließt die Seite, außer Sie haben es auf eine Taste gelegt, die Text schreibt.\n\nTasten und Klicks erreichen das Spiel nicht, solange die Seite offen ist, aber seine Zeit läuft weiter.  Um sie anzuhalten, machen Sie vorher Pause ({pause}).")
 // English: "Using this reference"
@@ -1566,8 +1604,8 @@ T("reference.safe_mode.title", "Start schlägt fehl")
 T("reference.save_folder.body", "Im Speicherordner aus den Einstellungen ({settings}), Seite Sichern, bewahrt Lovelock Ihre Planeten auf.  Ein Sync-Programm darf diesen Ordner überwachen.  Eine Änderung gilt nach einem Neustart.  Vorhandene Planeten ziehen nicht um; kopieren Sie sie selbst, wenn Sie sie dort haben wollen.\n\nSicherungen, Schnellspeicher, Bildschirmfotos und Protokolle bleiben auf diesem Computer, im Ordner data neben der Einstellungsdatei von Lovelock.\n\nDer Ordner muss existieren und darf nicht in Ihrem SimEarth-Ordner liegen.  Fehlt er beim nächsten Start oder beim Speichern, sagt Lovelock das, statt woanders zu speichern, und Ihr Planet läuft weiter.\n\nOhne Speicherordner nimmt Lovelock den Ordner, in dem es gestartet wurde.  Ist das Ihr SimEarth-Ordner, fragt es vorher nach einem anderen.\n\nAlles zurücksetzen behält diesen Ordner.")
 // English: "Save folder"
 T("reference.save_folder.title", "Speicherordner")
-// English: "Saved planets in the Lovelock menu ({overlay}) lists your planets, quick saves and backups, each with a small map, its name, type and date.  Type to search, and press Enter to load.\n\nTab moves to the buttons that copy, rename or remove a file, or show it in its folder.  Nothing is ever replaced.  Removed files go to the trash if your system has one.  Otherwise Lovelock asks again before it deletes one for good.\n\nDamaged files are marked, and the page says what is wrong with them."
-T("reference.saved_planets.body", "Gespeicherte Planeten im Lovelock-Menü ({overlay}) listet Ihre Planeten, Schnellspeicher und Sicherungen auf, jeweils mit kleiner Karte, Name, Art und Datum.  Tippen Sie, um zu suchen, und drücken Sie Enter zum Laden.\n\nTab führt zu den Knöpfen, die eine Datei kopieren, umbenennen, entfernen oder in ihrem Ordner zeigen.  Nichts wird je ersetzt.  Entfernte Dateien kommen in den Papierkorb, wenn Ihr System einen hat.  Sonst fragt Lovelock noch einmal, bevor es eine endgültig löscht.\n\nBeschädigte Dateien sind markiert, und die Seite sagt, was ihnen fehlt.")
+// English: "Saved planets in the Lovelock menu ({overlay}) lists your planets, quick saves and backups, each with a small map, its name, type and date.  Type to search, and press Enter to load.\n\nTab moves to the buttons that copy, rename or remove a file, or show it in its folder.  Copying and renaming never replace a file.  Removed files go to the trash if your system has one.  Otherwise Lovelock asks again before it deletes one for good.\n\nDamaged files are marked, and the page says what is wrong with them."
+T("reference.saved_planets.body", "Gespeicherte Planeten im Lovelock-Menü ({overlay}) listet Ihre Planeten, Schnellspeicher und Sicherungen auf, jeweils mit kleiner Karte, Name, Art und Datum.  Tippen Sie, um zu suchen, und drücken Sie Enter zum Laden.\n\nTab geht zu den Knöpfen, die eine Datei kopieren, umbenennen, entfernen oder in ihrem Ordner zeigen.  Kopieren und Umbenennen ersetzen nie eine Datei.  Entfernte Dateien kommen in den Müll, wenn Ihr System einen hat.  Sonst fragt Lovelock noch einmal, bevor es eine endgültig löscht.\n\nBeschädigte Dateien sind markiert, und die Seite sagt, was ihnen fehlt.")
 // English: "Saved planets page"
 T("reference.saved_planets.title", "Seite der Planeten")
 // English: "Choose Save Planet or Save As in the File menu.  Pick a folder and a name in the window that opens; if your system has no such window, the game's own one appears.\n\nPlanet files end in .pla.  The old file is replaced only once the new one is complete, so a failed save does not damage it.  If a save fails, an error page says why.\n\nFolder and file names can use letters from any language.  Lovelock does not save into the folder with your original game files, not even through a link to it."
@@ -1746,6 +1784,14 @@ T("save.txn.short", "nicht alles geschrieben (Datenträger voll?)")
 T("save.unsaved", "Der jetzige Planet hat ungespeicherten Fortschritt.")
 // English: "Not saved: the disk may be full. The old save is unchanged."
 T("save.write_failed", "Nicht gespeichert: Der Datenträger ist vielleicht voll. Der alte Spielstand ist unverändert.")
+// English: "%lld days ago"
+T("saves.age_days", "vor %lld Tagen")
+// English: "%lld hours ago"
+T("saves.age_hours", "vor %lld Stunden")
+// English: "%lld min ago"
+T("saves.age_minutes", "vor %lld Min.")
+// English: "just now"
+T("saves.age_now", "gerade eben")
 // English: "Grid"
 T("saves.as_grid", "Bild")
 // English: "List"
@@ -1756,8 +1802,16 @@ T("saves.ask_delete", "Endgültig löschen?")
 T("saves.ask_name", "Neuer Name")
 // English: "  You are playing this file.  The planet stays in the game until you leave it."
 T("saves.ask_playing", "  Diese Datei spielen Sie gerade.  Der Planet bleibt im Spiel, bis Sie ihn verlassen.")
+// English: "Restore and load?"
+T("saves.ask_restore", "Zurückholen und laden?")
 // English: "Move to trash?"
 T("saves.ask_trash", "In den Müll?")
+// English: "Backups: %d\n"
+T("saves.backup_count", "Sicherungen: %d\n")
+// English: "Backup of %s\nMade %s, %lu KB\n%s\nFrom: %s"
+T("saves.backup_facts", "Sicherung von %s\nAngelegt %s, %lu KB\n%s\nAus: %s")
+// English: "Save backups is off, so no backups are made.  To keep the old file when a save replaces it, turn it on in the settings, on the Saves tab."
+T("saves.backups_off", "Sicherungen sind ausgeschaltet, also entstehen keine.  Damit die alte Datei beim Ersetzen erhalten bleibt, schalten Sie sie in den Einstellungen ein, Seite Sichern.")
 // English: "By file name"
 T("saves.by_file", "Dateiname")
 // English: "By planet"
@@ -1806,10 +1860,12 @@ T("saves.load", "Laden")
 T("saves.name_hint", "Die Datei bleibt in ihrem Ordner und behält ihren Inhalt.")
 // English: "Not renamed: there already is a file named %s.pla."
 T("saves.name_taken", "Nicht umbenannt: Es gibt schon eine Datei %s.pla.")
+// English: "New file"
+T("saves.new_file", "Neue Datei")
 // English: "Newest first"
 T("saves.newest", "Neue zuerst")
-// English: "There are no autosaves."
-T("saves.no_auto", "Es gibt nichts automatisch Gespeichertes.")
+// English: "There are no autosaves yet.  To have some, turn on Autosave in the settings, on the Saves tab."
+T("saves.no_auto", "Es gibt noch nichts automatisch Gespeichertes.  Schalten Sie dafür Autom. Speichern in den Einstellungen ein, Seite Sichern.")
 // English: "There are no backups yet.  Lovelock makes one when a save replaces a planet file."
 T("saves.no_backups", "Es gibt noch keine Sicherungen.  Lovelock legt eine an, wenn eine Planetendatei ersetzt wird.")
 // English: "This folder cannot be opened right now.  Is its drive connected?"
@@ -1822,16 +1878,22 @@ T("saves.no_name", "Tippen Sie erst einen Namen.")
 T("saves.no_planets", "Hier gibt es noch keine gespeicherten Planeten.")
 // English: "There are no quick saves yet."
 T("saves.no_quick", "Es gibt noch keine Schnellspeicher.")
+// English: "this system cannot replace files safely.  Restore it as a new file."
+T("saves.no_restore", "Dieses System kann Dateien nicht sicher ersetzen.  Nehmen Sie eine neue Datei.")
 // English: "The folder cannot be shown on this system."
 T("saves.no_reveal", "Der Ordner lässt sich auf diesem System nicht zeigen.")
 // English: "This is not a planet file."
 T("saves.not_file", "Das ist keine Planetendatei.")
+// English: "not known"
+T("saves.not_known", "unbekannt")
 // English: "Stored online only.  Loading it downloads it first."
 T("saves.online", "Nur online gespeichert.  Beim Laden wird die Datei erst geholt.")
 // English: "Unknown planet type"
 T("saves.other_scenario", "Unbekannte Planetenart")
 // English: "\nYou are playing this file."
 T("saves.playing", "\nDiese Datei spielen Sie gerade.")
+// English: "Put it back"
+T("saves.put_back", "Ersetzen")
 // English: "Reading..."
 T("saves.reading", "Lesen...")
 // English: "Rename"
@@ -1844,6 +1906,22 @@ T("saves.rename_only", "Nur eigene Planeten bekommen einen neuen Namen.  Erst zu
 T("saves.rename_playing", "Diese Datei spielen Sie gerade.  Neuer Name: Planet speichern als...")
 // English: "Renamed"
 T("saves.renamed", "Umbenannt")
+// English: "Restore"
+T("saves.restore", "Zurückholen")
+// English: "Put it back: %s\n%s\nNew file: a copy in your save folder.  Nothing is replaced."
+T("saves.restore_body", "Ersetzen: %s\n%s\nNeue Datei: eine Kopie in Ihrem Speicherordner.  Nichts wird ersetzt.")
+// English: "Not restored: %s"
+T("saves.restore_failed", "Nicht zurückgeholt: %s")
+// English: "There is no such file now."
+T("saves.restore_gone", "Dort ist jetzt keine solche Datei.")
+// English: "The file there now becomes a backup first."
+T("saves.restore_kept", "Die jetzige Datei wird erst gesichert.")
+// English: "New file: a copy in your save folder.  Nothing is replaced."
+T("saves.restore_new", "Neue Datei: eine Kopie in Ihrem Speicherordner.  Nichts wird ersetzt.")
+// English: "the file there now could not be backed up (%s)."
+T("saves.restore_no_backup", "Die jetzige Datei ließ sich nicht sichern (%s).")
+// English: "Restore"
+T("saves.restore_short", "Holen")
 // English: "Show in folder"
 T("saves.reveal", "Ordner zeigen")
 // English: "Folder"
@@ -1882,6 +1960,12 @@ T("saves.trash_short", "Müll")
 T("saves.trashed", "In den Müll verschoben")
 // English: "planet"
 T("saves.unnamed", "Planet")
+// English: "Restoring replaced it."
+T("saves.why_restored", "Beim Zurückholen ersetzt.")
+// English: "A save replaced it."
+T("saves.why_saved", "Beim Speichern ersetzt.")
+// English: "Made by an older Lovelock."
+T("saves.why_unknown", "Von einem älteren Lovelock.")
 // English: "Output device"
 T("settings.audio_device", "Ausgabegerät")
 // English: "Where Lovelock plays its sound.  If the device is missing, the system default takes over until it is back."
@@ -1910,6 +1994,18 @@ T("settings.autosave_slots.help", "Wie viele automatische Spielstände je Planet
 T("settings.autosave_years", "  alle Jahre")
 // English: "Autosave after this many years on the planet, but at most once a minute.  k, m and b are thousand, million and billion."
 T("settings.autosave_years.help", "Speichert nach so vielen Jahren auf dem Planeten, höchstens einmal pro Minute.  k, m und b sind Tausend, Million und Milliarde.")
+// English: "  keep all for days"
+T("settings.backup_days", "  Schutz in Tagen")
+// English: "Backups younger than this are never removed, whatever the limits say.  0 turns this off."
+T("settings.backup_days.help", "Jüngere Sicherungen werden nie entfernt, egal, was die Grenzen sagen.  0 schaltet das aus.")
+// English: "  keep"
+T("settings.backup_keep", "  behalten")
+// English: "How many backups to keep of each planet file.  Older ones are removed after a new backup.  0 keeps all."
+T("settings.backup_keep.help", "Wie viele Sicherungen je Planetendatei bleiben.  Ältere werden nach einer neuen Sicherung entfernt.  0 behält alle.")
+// English: "Limit on copies (MB)"
+T("settings.backup_max_mb", "Kopien max. (MB)")
+// English: "Most space for backups and autosaves.  The oldest go first, never the newest good one.  0 = no limit."
+T("settings.backup_max_mb.help", "Höchster Platz für Sicherungen und automatische Spielstände.  Die ältesten gehen zuerst, nie die neueste gute.  0 = keine Grenze.")
 // English: "Balance"
 T("settings.balance", "Balance")
 // English: "Turns one side down: -100 is left only, 0 is both, 100 is right only."
@@ -2244,6 +2340,10 @@ T("settings.save_backups.help", "Kopiert eine vorhandene Planetendatei nach work
 T("settings.save_dir", "Speicherordner")
 // English: "For your planets only; can be a synced folder.  Backups, quick saves and logs stay here.  Existing files are not moved."
 T("settings.save_dir.help", "Nur für Ihre Planeten; darf ein Sync-Ordner sein.  Sicherungen, Schnellspeicher und Protokolle bleiben hier.  Altes bleibt, wo es ist.")
+// English: "Offer recovery"
+T("settings.save_recovery", "Rettung anbieten")
+// English: "After a crash, ask whether to load an autosave or backup newer than your last save.  No file is changed."
+T("settings.save_recovery.help", "Fragt nach einem Absturz, ob eine Kopie geladen werden soll, die neuer als Ihr letzter Spielstand ist.  Keine Datei ändert sich.")
 // English: "Scale"
 T("settings.scale", "Größe")
 // English: "Window size as a multiple of the game picture.  Auto uses 2x when it fits the screen; fit uses the largest size that does."

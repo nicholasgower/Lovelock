@@ -214,11 +214,15 @@ value came from:
 | Audio | `audio_device` | `--audio-device NAME` | CLI > env `SIMEARTH_AUDIO_DEVICE` > prefs > default (system default) | **Hot-swappable** | Opens the Output device page instead of a text field.  `audio_output_set_device()` reopens only the output stream ([AUDIO.md](AUDIO.md#9-output-device-and-latency)). |
 | Audio | `audio_latency` | `--audio-latency low\|normal\|high\|very-high` | CLI > env `SIMEARTH_AUDIO_LATENCY` > prefs > default (`normal`) | **Hot-swappable** | `audio_output_set_latency()` reopens the output stream with another block size. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
+| Saves | `backup_keep` | `--backup-keep 0..1000` | CLI > env `SIMEARTH_BACKUP_KEEP` > prefs > default (`0`) | **Hot-swappable** | Used at the next clean-up ([AUTOSAVE.md](AUTOSAVE.md#cleaning-up)).  Step 10. |
+| Saves | `backup_days` | `--backup-days 0..365` | CLI > env `SIMEARTH_BACKUP_DAYS` > prefs > default (`7`) | **Hot-swappable** | As above. |
+| Saves | `backup_max_mb` | `--backup-max-mb 0..10000` | CLI > env `SIMEARTH_BACKUP_MAX_MB` > prefs > default (`0`) | **Hot-swappable** | As above, for backups and autosaves together.  Step 10. |
 | Saves | `autosave` | `--autosave` / `--no-autosave` | CLI > env `SIMEARTH_AUTOSAVE` > prefs > default (`off`) | **Hot-swappable** | Starts or stops autosaves; the interval starts again ([AUTOSAVE.md](AUTOSAVE.md)). |
 | Saves | `autosave_minutes` | `--autosave-minutes 0..120` | CLI > env `SIMEARTH_AUTOSAVE_MINUTES` > prefs > default (`10`) | **Hot-swappable** | The running interval is compared with the new length.  Step 5. |
 | Saves | `autosave_years` | `--autosave-years off\|10\|...\|1b` | CLI > env `SIMEARTH_AUTOSAVE_YEARS` > prefs > default (`off`) | **Hot-swappable** | As above, in years on the planet. |
 | Saves | `autosave_quit` | `--autosave-quit` / `--no-autosave-quit` | CLI > env `SIMEARTH_AUTOSAVE_QUIT` > prefs > default (`on`) | **Hot-swappable** | Read when the game ends. |
 | Saves | `autosave_slots` | `--autosave-slots 1..50` | CLI > env `SIMEARTH_AUTOSAVE_SLOTS` > prefs > default (`5`) | **Hot-swappable** | The next autosave removes what is too many. |
+| Saves | `save_recovery` | `--save-recovery` / `--no-save-recovery` | CLI > env `SIMEARTH_SAVE_RECOVERY` > prefs > default (`on`) | **Hot-swappable** | Starts or removes the session log ([RECOVERY.md](RECOVERY.md)); the question itself comes at the next start. |
 | Saves | `save_dir` | `--data-dir DIR` | CLI > env `RECOMPLAUNCHER_DATA`, `LOVELOCK_DATA` > prefs > default (current folder) | **Restart required** | For planets only (`save_dir_set_player()`); `--data-dir` and the variables move everything instead.  It must be writable and outside the game folder; existing files are not moved ([CLOUD_SAVES.md](CLOUD_SAVES.md)). |
 | Saves | `open_files` | `--open-files` / `--no-open-files` | CLI > env `SIMEARTH_OPEN_FILES` > prefs > default (`on`) | **Hot-swappable** | The next dropped file or file from another start is loaded or refused ([OPEN_FILES.md](OPEN_FILES.md)). |
 | Saves | `recent_files` | `--recent-files` / `--no-recent-files` | CLI > env `SIMEARTH_RECENT_FILES` > prefs > default (`on`) | **Hot-swappable** | Starts or stops adding planets; while off, the list reads as empty ([OPEN_FILES.md](OPEN_FILES.md)). |
@@ -698,6 +702,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `button:x:y:1:1` | one press (last number 1) or release (0) of the left (0), right (1), middle (2) or a side button (3 back, 4 forward), the same way as `click`; button -1 only moves the pointer.  Without a window, left and right do not reach Lovelock's pages; use `mouse` there |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
 | `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
+| `crash:HOW` | crash now: `kill` ends the process, other words as in `SIMEARTH_CRASH_TEST` ([CRASH.md](CRASH.md)) |
 | `pad:connect` / `pad:down:A` / `pad:axis:LX:32767` ... | a gamepad; see [GAMEPAD.md](GAMEPAD.md#tests) |
 | `window:start-unfocused` | SDL2 windows, including SDL's `dummy` driver: act as if the window opened without focus.  The time is ignored |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
@@ -750,13 +755,14 @@ every C test it finds:
 | `tools/host_tests/extension_packs_test.c` | 14,941 | the sample pack; damaged, hostile and incompatible packs; links and limits; turning on and off; the page |
 | `tools/host_tests/guide_test.c` | 31,858 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
 | `tools/host_tests/save_catalog_test.c` | 92 | saved planets: listing, damaged files, previews equal to the map viewer; copy, rename, remove, trash; the game folder stays unchanged ([SAVE_MANAGER.md](SAVE_MANAGER.md)) |
-| `tools/host_tests/page_saves_test.c` | 48,435 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |
+| `tools/host_tests/page_saves_test.c` | 66,843 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |
 | `tools/host_tests/open_files_test.c` | 11,949 | recent planets and their page, open requests, `--open`, handing a file to another process, the desktop association against made-up targets |
 | `tools/host_tests/assist_test.c` | 3,256 | the [assists](ASSISTS.md) and their page by keyboard and mouse at 5 client sizes |
 | `tools/host_tests/mapview_test.c` | 1,561,838 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 895 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_hub_test.c` | 33,607 | the menu: entries, keys, mouse at 3 sizes, commands sent, refused and withdrawn, pause, messages, redraws |
 | `tools/host_tests/page_shortcuts_test.c` | 12,217 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
+| `tools/host_tests/save_recover_test.c` | 15,214 | recovery after a crash: the session log and its lock, which copies count, damaged and missing ones, the page at 5 client sizes, in every look and read aloud ([RECOVERY.md](RECOVERY.md)) |
 | `tools/host_tests/device_volumes_test.c` | 265 | the volume of each output device as one prefs line: names with special characters, SDL's numbers, damage, a full line |
 | `tools/host_tests/page_audio_test.c` | 12,781 | the Output device page by keyboard and mouse at 3 client sizes; missing, returning and many devices; the selection after a refresh; a locked setting |
 | `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
