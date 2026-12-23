@@ -346,15 +346,22 @@ static void profile_forget(Profile *p, const char *id)
 
 typedef char two_slots[HOST_ACTION_SLOTS == 2 ? 1 : -1];  /* registration */
 
+/* The --keymap entry that changes b, if any.  An entry covers both keys of a scan
+ * code, such as the arrow and the keypad's 8, except that Pause only shares its
+ * code with Scroll Lock here and has no name in a keymap. */
+static const struct KeyRemapEntry *keymap_entry(HostBinding b)
+{
+    if (b.kind != HOST_BIND_KEY || b.code == HOST_KEY_PAUSE) return NULL;
+    return keymap_find(g_env.keymap, (uint8_t)(b.code & 0x7F));
+}
+
 static void default_bindings(int i, HostBinding out[HOST_ACTION_SLOTS])
 {
     bindings_parse(g_act[i].def->def, out, NULL, NULL, 0);
     if (g_act[i].def->overrides_keymap) return;
     int n = 0;
     for (int s = 0; s < HOST_ACTION_SLOTS; s++)
-        if (out[s].kind != HOST_BIND_KEY ||
-            !keymap_find(g_env.keymap, (uint8_t)(out[s].code & 0x7F)))
-            out[n++] = out[s];
+        if (!keymap_entry(out[s])) out[n++] = out[s];
     memset(out + n, 0, sizeof out[0] * (size_t)(HOST_ACTION_SLOTS - n));
 }
 
@@ -606,7 +613,7 @@ static uint32_t key_plain_char(uint16_t code)
 static unsigned guest_key_code(HostBinding b)
 {
     uint8_t scan = (uint8_t)(b.code & 0x7F);
-    const struct KeyRemapEntry *r = keymap_find(g_env.keymap, scan);
+    const struct KeyRemapEntry *r = keymap_entry(b);
     int ctrl = (b.mods & HOST_UI_MOD_CTRL) != 0;
     int alt = (b.mods & HOST_UI_MOD_ALT) != 0;
     if (r) return r->guest_ax & 0xFF ? r->guest_ax & 0xFFu
@@ -638,7 +645,8 @@ static int guest_takes(HostBinding b)
 {
     uint8_t scan = (uint8_t)(b.code & 0x7F);
     if (b.kind != HOST_BIND_KEY) return 0;
-    scan = (uint8_t)(keymap_apply(g_env.keymap, scan, (uint16_t)(scan << 8)) >> 8);
+    const struct KeyRemapEntry *r = keymap_entry(b);
+    if (r) scan = (uint8_t)(r->guest_ax >> 8);
     return guest_hotkey(scan, b.mods) || guest_menu_key(b);
 }
 

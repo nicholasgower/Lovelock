@@ -462,6 +462,19 @@ static void test_keymap_first(void)
     CHECK(host_action_assign(i, 0, key("F10"), g_err, sizeof g_err) == 0);
     CHECK(host_actions_match(key("F10")) == i);
     CHECK(host_action_reset(i, g_err, sizeof g_err) == 0 && bound(i, "Ctrl+F6"));
+
+    /* An entry for UP covers the arrow key, one for SCROLLLOCK not Pause. */
+    static const HostActionDef keys[] = {
+        { "late_pause", "p", "Pause", on_press, on_release, (void *)"p", 0 },
+        { "late_up", "u", "Ctrl+Up", on_press, on_release, (void *)"u", 0 }
+    };
+    setup();
+    keymap_add(&g_map, 0x46, 0x1E61);           /* Scroll Lock -> a */
+    keymap_add(&g_map, 0x48, 0x1E61);           /* Up -> a */
+    i = host_action_register(&keys[0], g_err, sizeof g_err);
+    CHECK(i >= 0 && bound(i, "Pause"));
+    i = host_action_register(&keys[1], g_err, sizeof g_err);
+    CHECK(i >= 0 && host_action_binding(i, 0).kind == HOST_BIND_NONE);
 }
 
 static void test_assign(void)
