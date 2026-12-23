@@ -23,6 +23,8 @@
 #include "recomp/host/host_clipboard.h"
 #include "recomp/host/page_reference.h"
 #include "recomp/host/page_shortcuts.h"
+#include "recomp/host/assist.h"
+#include "recomp/host/page_assist.h"
 #include "recomp/host/page_audio.h"
 #include "recomp/host/reference_entries.h"
 #include "recomp/host/screenshot.h"
@@ -30,11 +32,13 @@
 #include "recomp/host/save_txn.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
+#include "recomp/host/input_assist.h"
 #include "recomp/host/pointer_aid.h"
 #include "recomp/host/pointer_motion.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
+#include "recomp/host/host_theme.h"
 #include "recomp/host/autosave.h"
 #include "recomp/host/host_speech.h"
 #include "recomp/host/save_service.h"
@@ -50,12 +54,15 @@
 #include "recomp/host/guest_windows.h"
 #include "recomp/host/guide_cards.h"
 #include "recomp/host/guide_checklist.h"
+#include "recomp/host/guide_goals.h"
 #include "recomp/host/guide_seen.h"
+#include "recomp/host/page_packs.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_dpi.h"
 #include "recomp/host/window_size.h"
 #include "recomp/platform/win_dpi.h"
+#include "recomp/platform/win_icon.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/page_bundle.h"
@@ -264,10 +271,16 @@ static void host_restart_leave_safe_mode(void)
 static int g_restart_drop_game;
 
 /* Change the arguments of the restart: add --safe-mode first, where no option
- * can take it for its value, or leave out settings (bit 1 << HostUiSettingId). */
-#define RESTART_DROP(id) (1ull << (id))
-#define RESTART_DROP_GAME (RESTART_DROP(HOST_UI_SET_GAME_DIR) | RESTART_DROP(HOST_UI_SET_EXE))
-static int host_restart_edit_args(int add_safe_mode, unsigned long long drop_ids)
+ * can take it for its value, or leave out settings. */
+enum { RESTART_DROP_GAME = 1, RESTART_DROP_KEYMAP = 2 };
+
+static int restart_drops(int what, int id)
+{
+    if (id == HOST_UI_SET_GAME_DIR || id == HOST_UI_SET_EXE) return what & RESTART_DROP_GAME;
+    return id == HOST_UI_SET_KEYMAP ? what & RESTART_DROP_KEYMAP : 0;
+}
+
+static int host_restart_edit_args(int add_safe_mode, int what)
 {
     char **v = (char **)calloc((size_t)g_restart_argc + 2, sizeof *v);
     int n = 0;
@@ -279,7 +292,7 @@ static int host_restart_edit_args(int add_safe_mode, unsigned long long drop_ids
         const char *iv = NULL;
         int drop = 0;
         for (int id = 0; id < HOST_UI_SET_COUNT; id++)
-            if ((drop_ids & RESTART_DROP(id)) && host_setting(id)->cli_value &&
+            if (restart_drops(what, id) && host_setting(id)->cli_value &&
                 host_opt_match(arg, host_setting(id)->cli_value, &iv)) drop = 1;
         int pair = i + 1 < g_restart_argc &&
             (host_settings_arg_takes_value(arg) || !strcmp(arg, "--prefs") ||
@@ -292,7 +305,7 @@ static int host_restart_edit_args(int add_safe_mode, unsigned long long drop_ids
     }
     g_restart_argv = v;         /* kept until the process ends */
     g_restart_argc = n;
-    if (drop_ids & RESTART_DROP_GAME) g_restart_drop_game = 1;
+    if (what & RESTART_DROP_GAME) g_restart_drop_game = 1;
     return 0;
 }
 
@@ -600,6 +613,11 @@ static void watchdog_poll(void);
 #define SIMEARTH_HAS_REAL_INPUT 1
 #endif
 
+/* input_assist.c decides what becomes of a key or button; the ui_assist_*()
+ * functions carry it out (docs/ACCESSIBILITY.md). */
+static InputAssist g_assist;
+static CPU *g_ui_cpu;           /* running guest, once the UI polls */
+
 #ifdef SIMEARTH_HAS_REAL_INPUT
 /* Real window mouse state.  Raw OS events update the current pointer
  * position/buttons, but button transitions are queued as state snapshots so a
@@ -610,14 +628,14 @@ struct UiMouseState { int x, y, buttons; };
 static int g_real_mouse_x = 320, g_real_mouse_y = 175;
 static int g_real_mouse_px = 320, g_real_mouse_py = 175, g_real_mouse_b;
 static int g_real_mouse_hw_b;       /* held by any of these: */
-enum { UI_MOUSE_REAL, UI_MOUSE_PAD, UI_MOUSE_SOURCES };
+enum { UI_MOUSE_REAL, UI_MOUSE_PAD, UI_MOUSE_HOLD, UI_MOUSE_SOURCES };
 static int g_mouse_held[UI_MOUSE_SOURCES];
 static int g_real_mouse_seen;
 static struct UiMouseState g_ui_mouse_ev[MAX_UI_MOUSE_EV];
 static int g_ui_mouse_head, g_ui_mouse_tail;
 
 /* A button is up once no source holds it. */
-static void ui_mouse_from(int source, int mx, int my, int button, int down)
+static void ui_mouse_edge(int source, int mx, int my, int button, int down)
 {
     int maxx = g_ui_w > 0 ? g_ui_w - 1 : 639;
     int maxy = g_ui_h > 0 ? g_ui_h - 1 : 349;
@@ -651,6 +669,28 @@ static void ui_mouse_from(int source, int mx, int my, int button, int down)
             }
         }
     }
+}
+
+static void ui_mouse_edges(const AssistEdge *e, int n, int mx, int my)
+{
+    for (int i = 0; i < n; i++) {
+        ui_mouse_edge(e[i].source, mx, my, e[i].button, e[i].down);
+        /* A click uses up a waiting modifier, as a key does. */
+        input_assist_key(&g_assist, ASSIST_KEY_OTHER,
+                         0xFFFFFF00u + (unsigned)e[i].button, e[i].down, 0);
+    }
+}
+
+/* Movement (button -1) or a button of one source. */
+static void ui_mouse_from(int source, int mx, int my, int button, int down)
+{
+    AssistEdge e[ASSIST_EDGES_MAX];
+    ui_mouse_edge(source, mx, my, -1, 0);
+    if (button < 0) return;
+    int can_double = down && g_assist.cfg.double_click_ms &&
+                     guest_double_click_target(g_ui_cpu);
+    ui_mouse_edges(e, input_assist_button(&g_assist, source, button, down, mx, my,
+                                          can_double, host_ms(), e), mx, my);
 }
 
 static void ui_mouse_raw(int mx, int my, int button, int down)
@@ -707,9 +747,20 @@ static int g_ui_virtual_w = 640, g_ui_virtual_h = 350;
 static HostPresentConfig g_present_cfg;     /* zero = original presentation */
 static HostPresent g_present;
 
+/* At a scaling such as 150% the window cannot always have the size asked for: 700 px
+ * are 466.67 desktop units, and 467 units are 701 px.  Leave that px black, or one
+ * line of the picture would be thicker than the others. */
+static int ui_whole_px(int px, int frame)
+{
+    int rounded = window_place_points() && window_place_dpi() % HOST_DPI_100 != 0;
+    return rounded && frame > 0 && px > frame && px % frame == 1 ? px - 1 : px;
+}
+
 /* The current frame in a cw x ch client area, for drawing and for the mouse. */
 static HostPresentView ui_present_view(int cw, int ch, int fullscreen)
 {
+    cw = ui_whole_px(cw, g_ui_w);
+    ch = ui_whole_px(ch, g_ui_h);
     HostPresentView v = { cw, ch, g_ui_w, g_ui_h, 0, 0, fullscreen };
     video_get_native_size(&v.native_w, &v.native_h);
     return v;
@@ -1179,6 +1230,8 @@ static int g_win_prev_maximized;
 static int g_win_alt_pending, g_win_alt_forwarded;
 static uint16_t g_win_alt_ax;
 static uint32_t g_win_alt_id;
+static struct { WPARAM wp; LPARAM lp; } g_win_mod_key[ASSIST_MODS];  /* pressed last */
+static int g_win_assist_done;       /* this key release has been through them */
 /* Offscreen backbuffer so the black letterbox fill and stretched image are
  * composed before a single BitBlt to the window (no visible clear flicker). */
 static HDC g_win_memdc;
@@ -1377,6 +1430,13 @@ static WindowSizing ui_sizing_at(int dpi, WinRect area)
         s.room_w -= frame.right - frame.left;
         s.room_h -= frame.bottom - frame.top;
     }
+#else
+    /* Laptops at 200% are often too small for the size of that scaling.  At 100%,
+     * and so always on X11, the size stays what it was. */
+    if (s.points && s.dpi > HOST_DPI_100 && s.room_h > 0) {
+        s.limit = 1;
+        s.room_h -= host_dpi_to_px(HOST_TITLE_POINTS, s.dpi, s.points);
+    }
 #endif
     return s;
 }
@@ -1492,6 +1552,9 @@ static void ui_rescaled(const WindowSizing *now, const WindowSizing *next,
 static void ui_adopt_dpi(int dpi, const WindowMonitor *at, int *cw, int *ch)
 {
     WindowSizing now = ui_sizing(), next;
+    /* The window is on the new monitor already; its size was made for the old one. */
+    if (window_place_points() && g_ui_area.w > 0)
+        now = ui_sizing_at(window_place_dpi(), g_ui_area);
     window_place_set_dpi(dpi);
     if (at) g_ui_area = at->work;
     next = ui_sizing();
@@ -1649,6 +1712,29 @@ static int ui_host_key_up(HostBinding b)
 {
     g_ui_key_taken = 0;
     return host_actions_key(b, 0, 0) || host_ui_is_open(&g_host_ui);
+}
+
+/* ---- input assists ------------------------------------------------------- */
+
+/* Release Shift, Ctrl or Alt (0..2) as if the key pressed last had gone up. */
+static void ui_native_mod_up(int mod);
+
+/* now: also while the game has not got every click yet. */
+static void ui_assist_flush(int now)
+{
+    if (!now && g_ui_mouse_head != g_ui_mouse_tail) return;
+    unsigned mods = input_assist_take_release(&g_assist);
+    for (int m = 0; m < ASSIST_MODS; m++)
+        if (mods >> m & 1) ui_native_mod_up(m);
+}
+
+/* The backends ask this first about each key.  mod is 0..2 or ASSIST_KEY_*, and id
+ * names the key.  Returns 1 when nobody else may see the event. */
+static int ui_assist_key(int mod, uint32_t id, int down, int repeat)
+{
+    if (host_ui_is_open(&g_host_ui)) return 0;
+    if (down) ui_assist_flush(1);
+    return input_assist_key(&g_assist, mod, id | 0x1000000u, down, repeat);
 }
 
 /* Letters of Ctrl shortcuts.  Without Ctrl they reach the overlay as text. */
@@ -1832,6 +1918,10 @@ struct HeldGuestKey { uint32_t id; uint16_t ax; };
 static struct HeldGuestKey g_held_guest_keys[MAX_HELD_GUEST_KEYS];
 static int g_held_guest_key_n;
 
+/* For keys the host presses by itself.  No real key has these ids, so both can be
+ * down. */
+#define UI_GAME_KEY_ID 0x50000u
+
 static void ui_guest_key_make_id(uint32_t id, uint16_t ax)
 {
     uint8_t scan = (uint8_t)(ax >> 8);
@@ -1846,6 +1936,8 @@ static void ui_guest_key_make_id(uint32_t id, uint16_t ax)
         g_held_guest_key_n++;
     }
     push_raw_event(ax);
+    if ((id & 0xF0000u) != UI_GAME_KEY_ID)
+        input_assist_repeat_down(&g_assist, id, ax, host_ms());
 }
 
 static void ui_guest_key_break_id(uint32_t id)
@@ -1856,6 +1948,7 @@ static void ui_guest_key_break_id(uint32_t id)
         if (g_held_guest_keys[i].id == id) { found = i; break; }
     }
     if (found < 0) return;  /* already released by focus-loss safety */
+    input_assist_repeat_up(&g_assist, id);
     uint8_t scan = (uint8_t)(g_held_guest_keys[found].ax >> 8);
     g_held_guest_keys[found] = g_held_guest_keys[--g_held_guest_key_n];
     if (scan && !(scan & 0x80))
@@ -1975,7 +2068,7 @@ static int ui_overlay_char(uint32_t cp)
 /* Forget half-finished host shortcuts.  Their key releases may go to an
  * overlay or dialog, and a stale "Alt pending" would later press Alt in the
  * guest with no release to follow. */
-static void ui_shortcut_state_reset(void)
+static void ui_alt_state_reset(void)
 {
 #ifdef SIMEARTH_USE_SDL2
     g_sdl_alt_down = 0;
@@ -1985,6 +2078,11 @@ static void ui_shortcut_state_reset(void)
     g_win_alt_pending = 0;
     g_win_alt_forwarded = 0;
 #endif
+}
+
+static void ui_shortcut_state_reset(void)
+{
+    ui_alt_state_reset();
     host_actions_release_all();
 }
 
@@ -1992,6 +2090,8 @@ static void ui_release_all_input(void)
 {
     ui_pending_cancel();
     ui_guest_keys_release_all();
+    if (input_assist_mods(&g_assist) & ASSIST_ALT) ui_alt_state_reset();
+    input_assist_reset(&g_assist);
 #ifdef SIMEARTH_HAS_REAL_INPUT
     ui_mouse_release_all();
 #endif
@@ -2051,7 +2151,6 @@ static void ui_host_ui_meters(void *user, AudioMeters *out)
 
 /* ---- leaving ------------------------------------------------------------- */
 
-static CPU *g_ui_cpu;
 static SaveUiLeave g_leave_request;
 
 /* A test, not a person. */
@@ -2203,6 +2302,7 @@ static void ui_action_turbo_end(void *user)
 /* Input for the game, defined with the other gamepad code below. */
 static void ui_action_click(void *user);
 static void ui_action_click_end(void *user);
+static void ui_action_hold(void *user);
 static void ui_action_game_key(void *user);
 static void ui_action_game_key_end(void *user);
 static void ui_action_switch_view(void *user);
@@ -2331,6 +2431,10 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_speech, NULL, NULL, 0 },
     { "speech_read", "Read this page again", "Ctrl+Shift+F10",
       ui_action_speech_read, NULL, NULL, 0 },
+    { "hold_click", "Hold or let go of left button", "",
+      ui_action_hold, NULL, (void *)&g_ui_button[0], 0 },
+    { "hold_right_click", "Hold or let go of right button", "",
+      ui_action_hold, NULL, (void *)&g_ui_button[1], 0 },
 };
 
 /* Tell the player what a speed shortcut did. */
@@ -2397,6 +2501,16 @@ static void ui_guide_main_loop(CPU *cpu)
     int front = s.state.planet_loaded ? guest_windows_front(cpu->mem, MEM_SIZE) : -1;
     const char *card = guide_cards_watch(front, guest_windows_dialog(cpu->mem, MEM_SIZE));
     if (card && trace_enabled()) trace_log("[HOST] guide shows %s\n", card);
+    if (guide_goals_shown()) {
+        GoalSample gs;
+        guide_goals_read(cpu->mem, MEM_SIZE, &gs);
+        unsigned got = guide_goals_watch(&gs);
+        for (int i = 0; i < GUIDE_GOALS && trace_enabled(); i++)
+            if (got >> i & 1)
+                trace_log("[HOST] guide goal %s age=%u biomass=%d population=%d\n",
+                          guide_goals_id((GuideGoal)i), (unsigned)gs.state.time_age,
+                          (int)gs.biomass, (int)gs.population);
+    }
     if (!guide_checklist_shown()) return;
     unsigned did = guide_checklist_watch(&s);
     for (int i = 0; i < GUIDE_STEPS && trace_enabled(); i++)
@@ -2407,7 +2521,8 @@ static void ui_guide_main_loop(CPU *cpu)
 static void ui_guide_hook(void)
 {
     runtime_set_main_loop_hook(ui_guide_main_loop,
-                               guide_checklist_shown() || guide_cards_shown());
+                               guide_checklist_shown() || guide_cards_shown() ||
+                               guide_goals_shown());
 }
 
 static void ui_checklist_set(int on)
@@ -2419,6 +2534,12 @@ static void ui_checklist_set(int on)
 static void ui_cards_set(int on)
 {
     guide_cards_show(on);
+    ui_guide_hook();
+}
+
+static void ui_goals_set(int on)
+{
+    guide_goals_show(on);
     ui_guide_hook();
 }
 
@@ -2440,6 +2561,12 @@ static void ui_cards_wish(int on)
 {
     ui_guide_wish(HOST_UI_SET_SCREEN_CARDS, on);
     if (guide_cards_shown() != on) ui_cards_set(on);
+}
+
+static void ui_goals_wish(int on)
+{
+    ui_guide_wish(HOST_UI_SET_GOALS, on);
+    if (guide_goals_shown() != on) ui_goals_set(on);
 }
 
 static void ui_cards_replay(void) { host_pages_close_all(host_ui_pages(&g_host_ui)); }
@@ -2468,14 +2595,16 @@ static void ui_guide_poll(CPU *cpu)
     }
 }
 
-static void ui_guide_init(const char *seen, int checklist, int cards)
+static void ui_guide_init(const char *seen, int checklist, int cards, int goals)
 {
     guide_seen_load(seen);
     if (guide_panel_init(host_ui_pages(&g_host_ui)) != 0 ||
         guide_page_init(host_ui_pages(&g_host_ui)) != 0 ||
         guide_checklist_init(ui_checklist_wish) != 0 ||
+        guide_goals_init(ui_goals_wish) != 0 ||
         guide_cards_init(ui_cards_wish, ui_cards_replay) != 0) return;
     if (cards) ui_cards_set(1);
+    if (goals) ui_goals_set(1);
     if (checklist) ui_checklist_set(1);
 }
 
@@ -2528,6 +2657,24 @@ static void ui_undo_poll(void)
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
 }
 
+static void ui_packs_log(const char *line)
+{
+    host_log_line("%s\n", line);
+    if (trace_enabled()) trace_log("%s\n", line);
+}
+
+/* The data folder is the current folder by now.  Needs the shortcuts. */
+static void ui_packs_init(const char *enabled)
+{
+    static char dir[HOST_PATH_MAX];
+    if (!host_path_abs("extensions", dir, sizeof dir)) return;
+    packs_init(dir, ui_packs_log);
+    packs_set_enabled(enabled);
+    packs_scan();
+    if (packs_page_register(&g_host_ui) != 0)
+        fprintf(stderr, "[HOST] cannot add the extension packs page\n");
+}
+
 /* Runs on every UI poll; does nothing until a shortcut was used. */
 static void ui_speed_poll(CPU *cpu)
 {
@@ -2551,6 +2698,7 @@ static void ui_speed_poll(CPU *cpu)
     ui_guide_poll(cpu);
     host_saves_poll();
     bundle_page_poll();
+    assist_page_poll(host_ms());
     if (host_osd_text()[0]) host_osd_poll(host_ms());
     ui_speech_poll(pages);
 }
@@ -2703,6 +2851,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  * press/down/up go through the backend's own key handler (ui_wndproc or the
  * SDL event loop), so they also reach the guest when no page is open.  clip
  * fills the in-memory clipboard that replaces the real one in these runs.
+ * button:x:y:btn:down is one mouse event of the backend (client px); btn -1
+ * only moves.
  * window goes through the backend's window event handler; no window changes.
  * start-unfocused makes the SDL2 start check find no focus, because SDL's dummy
  * driver always gives it.
@@ -2722,7 +2872,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
-    UI_SCRIPT_CLICK, UI_SCRIPT_MOTION,
+    UI_SCRIPT_CLICK, UI_SCRIPT_BUTTON, UI_SCRIPT_MOTION,
     UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINPOS,
     UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT, UI_SCRIPT_DROP, UI_SCRIPT_PAD
 };
@@ -2745,12 +2895,12 @@ static void ui_script_native_key(const char *name, int down);
 static void ui_script_close(int by_system);
 static void ui_script_drop(const char *path);
 static void ui_script_window(enum UiWindowEvent event);
-static void ui_script_native_click(int x, int y);
+static void ui_script_native_button(int x, int y, int button, int down);
 #ifndef __WIIU__
 static void ui_script_native_motion(int x, int y);
 #endif
 static void ui_script_motion(int dx, int dy);
-static void ui_script_click(int x, int y);
+static void ui_script_button(int x, int y, int button, int down);
 static void ui_pad_script(const char *what);
 
 static HostClipboardMemory g_script_clip;
@@ -2870,17 +3020,19 @@ static void ui_script_parse(void)
                 e->ms = ms; e->kind = UI_SCRIPT_CHAR;
                 e->ch = (uint32_t)(unsigned char)seg[i];
             }
-        } else if (segn > 6 && strncmp(seg, "mouse:", 6) == 0) {
+        } else if ((segn > 6 && strncmp(seg, "mouse:", 6) == 0) ||
+                   (segn > 7 && strncmp(seg, "button:", 7) == 0)) {
+            int native = seg[0] == 'b';
             char tmp[96];
-            size_t n = segn - 6;
+            size_t n = segn - 6 - (size_t)native;
             if (n >= sizeof tmp) n = sizeof tmp - 1;
-            memcpy(tmp, seg + 6, n);
+            memcpy(tmp, seg + 6 + native, n);
             tmp[n] = '\0';
             int x = 0, y = 0, b = 0, d = 0;
             if (sscanf(tmp, "%d:%d:%d:%d", &x, &y, &b, &d) != 4) continue;
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
-            e->ms = ms; e->kind = UI_SCRIPT_MOUSE;
+            e->ms = ms; e->kind = native ? UI_SCRIPT_BUTTON : UI_SCRIPT_MOUSE;
             e->x = x; e->y = y; e->button = b; e->down = d;
         } else if (segn > 6 && strncmp(seg, "press:", 6) == 0) {
             ui_script_add_chord(ms, seg + 6, segn - 6, 1, 1);
@@ -3038,6 +3190,8 @@ static void ui_inspector_poll(CPU *cpu)
     video_get_palette16(palette);
     video_get_size(&w, &h);
 #ifndef __WIIU__                /* there the overlay covers just the game */
+    /* The legend shows the colors that are on screen. */
+    host_present_colors(&g_present, &g_present_cfg, palette, 16, 1);
     HostPresentView view = ui_client_view();
     HostPresentRect at = { g_pointer_x, g_pointer_y, 1, 1 }, px;
     if (host_present_unmap(&g_present_cfg, &view, &at, &px))
@@ -3067,6 +3221,7 @@ static void ui_title_poll(CPU *cpu)
     next_ms = now + UI_TITLE_POLL_MS;
     GuestState state;
     guest_state_read(cpu->mem, MEM_SIZE, &state);
+    g_window_title.assisted = assist_active();
     if (!window_title_update(&g_window_title, &state)) return;
     ui_set_window_title(g_window_title.text);
     if (trace_enabled())
@@ -3235,6 +3390,7 @@ static void ui_views_init(void)
     BundleHost bundle = { NULL, sim_runtime_game_dir(), ui_bundle_choose, ui_host_ui_log };
     bundle_page_init(host_ui_pages(&g_host_ui), &bundle);
 #endif
+    assist_page_init(host_ui_pages(&g_host_ui), ui_host_ui_log);
 }
 
 /* ---- event log (docs/EVENT_LOG.md) --------------------------------------- */
@@ -3373,7 +3529,12 @@ static int host_ui_script_poll(void)
         else if (e->kind == UI_SCRIPT_WINDOW)
             ui_script_window((enum UiWindowEvent)e->key);
         else if (e->kind == UI_SCRIPT_CLICK)
-            ui_script_click(e->x, e->y);
+        {
+            ui_script_button(e->x, e->y, 0, 1);
+            ui_script_button(e->x, e->y, 0, 0);
+        }
+        else if (e->kind == UI_SCRIPT_BUTTON)
+            ui_script_button(e->x, e->y, e->button, e->down);
         else if (e->kind == UI_SCRIPT_MOTION)
             ui_script_motion(e->x, e->y);
         else if (e->kind == UI_SCRIPT_DPI)
@@ -3525,7 +3686,7 @@ static void ui_script_motion(int dx, int dy)
     ui_script_native_motion(g_pointer_sim_x, g_pointer_sim_y);
 }
 
-static void ui_script_click(int x, int y)
+static void ui_script_button(int x, int y, int button, int down)
 {
     if (!g_ui_active) {
         g_pointer_sim_on = 1;
@@ -3533,11 +3694,14 @@ static void ui_script_click(int x, int y)
         g_pointer_sim_y = y;
         pointer_motion_drop(&g_pointer_motion);
     }
-    ui_script_native_click(x, y);
+    ui_script_native_button(x, y, button, down);
 }
 #else
 static void ui_script_motion(int dx, int dy) { (void)dx; (void)dy; }
-static void ui_script_click(int x, int y) { ui_script_native_click(x, y); }
+static void ui_script_button(int x, int y, int button, int down)
+{
+    ui_script_native_button(x, y, button, down);
+}
 #endif
 
 #if defined(SIMEARTH_USE_SDL2) || !defined(_WIN32)
@@ -3597,6 +3761,25 @@ static void ui_mute_minimized_update(void)
     ui_mute_sources_changed(before);
 }
 
+/* The look of Lovelock's own pages; "auto" follows the system. */
+static HostLook g_ui_contrast, g_ui_text_size;
+
+static void ui_theme_update(void)
+{
+    static const HwTheme *shown;
+    const HwTheme *t = host_theme_for(g_ui_contrast, g_ui_text_size, host_theme_system());
+    HostPages *pages = host_ui_pages(&g_host_ui);
+    if (!pages || pages->theme == t) return;
+    host_pages_set_theme(pages, t);
+    if (shown || t != hw_theme_default()) {
+        char line[64];
+        snprintf(line, sizeof line, "[UI] look high_contrast=%d large_text=%d",
+                 t->strong_focus, t->large_text);
+        ui_host_ui_log(NULL, line);
+    }
+    shown = t;
+}
+
 static int g_pause_unfocused, g_pause_minimized;    /* settings of the same names */
 
 /* The window or a setting changed.  Like the overlay's, each pause is taken back
@@ -3615,6 +3798,7 @@ static void ui_window_changed(int focused, int minimized)
     if (!focus && minimized == g_window.minimized) return;
     g_window.focused = focused;
     g_window.minimized = minimized;
+    if (focus && focused) ui_theme_update();    /* back from the system's settings */
     ui_window_pause_update();
     ui_mute_minimized_update();
     if (focus && g_cpu) {
@@ -3722,8 +3906,19 @@ static void ui_action_click_end(void *user)
     ui_pointer_button(UI_MOUSE_PAD, *(const int *)user, 0);
 }
 
-/* No real key has these ids, so both can be down. */
-#define UI_GAME_KEY_ID 0x50000u
+/* Hold a mouse button, or let go, without keeping anything pressed. */
+static void ui_action_hold(void *user)
+{
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    AssistEdge e[ASSIST_EDGES_MAX];
+    int x, y;
+    ui_pointer_at(&x, &y);
+    ui_mouse_edges(e, input_assist_hold(&g_assist, UI_MOUSE_HOLD,
+                                        *(const int *)user, e), x, y);
+#else
+    (void)user;
+#endif
+}
 
 static void ui_action_game_key(void *user)
 {
@@ -3851,6 +4046,83 @@ static void ui_pads_poll(void)
 {
     if (host_pad_count())
         host_pads_tick(host_ms(), host_ui_is_open(&g_host_ui));
+}
+
+/* ---- input assists: the parts that know the game and the player ----------- */
+
+static void ui_assist_tell(void)
+{
+    static const char *const key[] = { "Shift", "Ctrl", "Alt" };
+    char text[80];
+    AssistNotice n = g_assist.notice;
+    const char *mod = key[g_assist.notice_mod >> 1 & 3 ? g_assist.notice_mod >> 1 : 0];
+    g_assist.notice = ASSIST_NOTICE_NONE;
+    switch (n) {
+        case ASSIST_NOTICE_LEFT_HELD:
+            snprintf(text, sizeof text, "%s",
+                     host_text("osd.hold.left", "Left button held"));
+            break;
+        case ASSIST_NOTICE_RIGHT_HELD:
+            snprintf(text, sizeof text, "%s",
+                     host_text("osd.hold.right", "Right button held"));
+            break;
+        case ASSIST_NOTICE_LET_GO:
+            snprintf(text, sizeof text, "%s",
+                     host_text("osd.hold.off", "Button released"));
+            break;
+        case ASSIST_NOTICE_NEXT_KEY:
+            snprintf(text, sizeof text, "%s: %s", mod,
+                     host_text("osd.sticky.next", "for the next key"));
+            break;
+        case ASSIST_NOTICE_LOCKED:
+            snprintf(text, sizeof text, "%s: %s", mod,
+                     host_text("osd.sticky.locked", "locked"));
+            break;
+        case ASSIST_NOTICE_OFF:
+            snprintf(text, sizeof text, "%s: %s", mod,
+                     host_text("osd.sticky.off", "released"));
+            break;
+        default: return;
+    }
+    host_osd_show(text, HOST_OSD_BRIEF_MS, host_ms());
+    if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", text);
+}
+
+/* Every UI poll. */
+static void ui_assist_poll(void)
+{
+    uint16_t ax;
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    if (g_assist.late) {
+        AssistEdge e[ASSIST_EDGES_MAX];
+        int x, y;
+        ui_pointer_at(&x, &y);
+        ui_mouse_edges(e, input_assist_button_due(&g_assist, host_ms(), e), x, y);
+    }
+    if (g_assist.mod_release) ui_assist_flush(0);
+#endif
+    if (input_assist_repeat_due(&g_assist, host_ms(), &ax) &&
+        g_raw_head == g_raw_tail) {
+        /* As a PC keyboard does: more presses, and one release at the end. */
+        push_raw_event(ax);
+        if (trace_enabled()) trace_log("[HOST] key repeat %04X\n", ax);
+    }
+    if (g_assist.notice) ui_assist_tell();
+}
+
+static void ui_assist_config(const InputAssistConfig *cfg)
+{
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    AssistEdge e[ASSIST_EDGES_MAX];
+    int x, y;
+    if (cfg->toggle_right != g_assist.cfg.toggle_right ||
+        cfg->drag_lock_ms != g_assist.cfg.drag_lock_ms ||
+        cfg->double_click_ms != g_assist.cfg.double_click_ms) {
+        ui_pointer_at(&x, &y);
+        ui_mouse_edges(e, input_assist_mouse_off(&g_assist, e), x, y);
+    }
+#endif
+    input_assist_config(&g_assist, cfg);
 }
 
 /* SIMEARTH_UI_SCRIPT pad:... */
@@ -4612,6 +4884,13 @@ static void ui_set_window_title(const char *utf8)
 
 static void sdl_set_window_icon(void)
 {
+#ifdef _WIN32
+    HWND win = (HWND)platform_main_window_handle();
+    if (win && win_set_icon(win)) {
+        if (trace_enabled()) trace_log("[HOST] window icon=win32\n");
+        return;
+    }
+#endif
 #ifndef __WIIU__
     SDL_Surface *icon = SDL_CreateRGBSurfaceWithFormatFrom(
         (void *)g_app_icon_argb, APP_ICON_SIZE, APP_ICON_SIZE, 32,
@@ -4715,6 +4994,9 @@ void platform_ui_init(void)
         SDL_PumpEvents();
         SDL_SetWindowPosition(g_sdl_win, wx, wy);
     }
+#ifndef _WIN32
+    ui_area_update(g_sdl_win);
+#endif
     /* macOS and Wayland tell the scaling only now. */
     int dpi = window_place_find_dpi(g_sdl_win, sdl_dpi_map().px_w);
     /* The size may be saved for another one, also if it is 100% now. */
@@ -5062,7 +5344,32 @@ static void sdl_text_input(const char *text)
     }
 }
 
-static void sdl_key_down(const SDL_KeyboardEvent *ev)
+static int sdl_assist_mod(SDL_Keycode sym)
+{
+    switch (sym) {
+        case SDLK_LSHIFT: case SDLK_RSHIFT: return 0;
+        case SDLK_LCTRL: case SDLK_RCTRL: return 1;
+        case SDLK_LALT: return 2;
+        case SDLK_RALT: case SDLK_MODE: case SDLK_LGUI: case SDLK_RGUI:
+        case SDLK_CAPSLOCK: case SDLK_NUMLOCKCLEAR: case SDLK_SCROLLLOCK:
+            return ASSIST_KEY_IGNORED;
+        default: return ASSIST_KEY_OTHER;
+    }
+}
+
+/* What a key types with a sticky modifier.  The system does not know about that
+ * modifier, so its text is no use; SDL only gives the character without Shift, and
+ * punctuation then follows the US layout. */
+static uint8_t sdl_sticky_ascii(SDL_Keycode sym, SDL_Scancode sc, Uint16 mod)
+{
+    static const char plain[] = "`-=[]\\;',./", shifted[] = "~_+{}|:\"<>?";
+    const char *p = sym > 0x20 && sym < 0x7F && (mod & KMOD_SHIFT)
+                    ? strchr(plain, (int)sym) : NULL;
+    return p ? (uint8_t)shifted[p - plain] : sdl_fallback_ascii(sym, sc, mod);
+}
+
+/* After the input assists.  sticky: some modifier is only down because of them. */
+static void sdl_key_down_now(const SDL_KeyboardEvent *ev, int sticky)
 {
     SDL_Scancode sc = ev->keysym.scancode;
     SDL_Keycode sym = ev->keysym.sym;
@@ -5117,11 +5424,34 @@ static void sdl_key_down(const SDL_KeyboardEvent *ev)
             (uint16_t)(((unsigned)scan << 8) | fixed));
         return;
     }
+    if (sticky) {               /* its own text event finds nothing waiting */
+        ui_pending_resolve();
+        ui_guest_key_make_id(id, (uint16_t)(((unsigned)scan << 8) |
+                                            sdl_sticky_ascii(sym, sc, ev->keysym.mod)));
+        return;
+    }
     uint8_t fallback = sdl_fallback_ascii(sym, sc, mod);
     ui_pending_begin(id, scan, fallback);
 }
 
-static void sdl_key_up(const SDL_KeyboardEvent *ev)
+static SDL_Keysym g_sdl_mod_key[ASSIST_MODS];   /* pressed last */
+
+static void sdl_key_down(const SDL_KeyboardEvent *ev)
+{
+    SDL_KeyboardEvent e = *ev;
+    int mod = sdl_assist_mod(ev->keysym.sym);
+    if (ui_assist_key(mod, ev->keysym.scancode ? (uint32_t)ev->keysym.scancode
+                                               : (uint32_t)ev->keysym.sym,
+                      1, ev->repeat)) return;
+    if (mod >= 0 && !ev->repeat) g_sdl_mod_key[mod] = ev->keysym;
+    unsigned sticky = input_assist_mods(&g_assist);
+    if (sticky & ASSIST_SHIFT) e.keysym.mod |= KMOD_LSHIFT;
+    if (sticky & ASSIST_CTRL) e.keysym.mod |= KMOD_LCTRL;
+    if (sticky & ASSIST_ALT) e.keysym.mod |= KMOD_LALT;
+    sdl_key_down_now(&e, sticky != 0);
+}
+
+static void sdl_key_up_now(const SDL_KeyboardEvent *ev)
 {
     SDL_Scancode sc = ev->keysym.scancode;
     SDL_Keycode sym = ev->keysym.sym;
@@ -5140,6 +5470,24 @@ static void sdl_key_up(const SDL_KeyboardEvent *ev)
                      : ((uint32_t)scan | 0x20000u);
     if (ui_pending_keyup(id)) return;
     ui_guest_key_break_id(id);
+}
+
+static void sdl_key_up(const SDL_KeyboardEvent *ev)
+{
+    if (!ui_assist_key(sdl_assist_mod(ev->keysym.sym),
+                       ev->keysym.scancode ? (uint32_t)ev->keysym.scancode
+                                           : (uint32_t)ev->keysym.sym, 0, 0))
+        sdl_key_up_now(ev);
+    ui_assist_flush(1);
+}
+
+static void ui_native_mod_up(int mod)
+{
+    SDL_KeyboardEvent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.type = SDL_KEYUP;
+    ev.keysym = g_sdl_mod_key[mod];
+    if (ev.keysym.sym) sdl_key_up_now(&ev);
 }
 
 static void sdl_mouse_motion(int x, int y)
@@ -5169,17 +5517,19 @@ static void sdl_mouse_button(const SDL_MouseButtonEvent *ev)
         sdl_update_mouse(x, y, b, down);
 }
 
-/* SIMEARTH_UI_SCRIPT click: a left click as the event loop sees it. */
-static void ui_script_native_click(int x, int y)
+/* SIMEARTH_UI_SCRIPT click and button, as the event loop sees them. */
+static void ui_script_native_button(int x, int y, int button, int down)
 {
     SDL_MouseButtonEvent ev;
+    if (button < 0) {
+        sdl_update_mouse(x, y, -1, 0);
+        return;
+    }
     memset(&ev, 0, sizeof ev);
-    ev.button = SDL_BUTTON_LEFT;
+    ev.button = button ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
     ev.x = x;
     ev.y = y;
-    ev.state = SDL_PRESSED;
-    sdl_mouse_button(&ev);
-    ev.state = SDL_RELEASED;
+    ev.state = down ? SDL_PRESSED : SDL_RELEASED;
     sdl_mouse_button(&ev);
 }
 
@@ -5355,6 +5705,7 @@ void platform_ui_poll(CPU *cpu)
     ui_mapview_watch();
     ui_events_poll();
     ui_pads_poll();
+    ui_assist_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -5602,6 +5953,9 @@ static int g_win_script_keys;
 
 static int win32_key_down(int vk)
 {
+    int mod = vk == VK_SHIFT ? ASSIST_SHIFT : vk == VK_CONTROL ? ASSIST_CTRL :
+              vk == VK_MENU ? ASSIST_ALT : 0;
+    if (input_assist_mods(&g_assist) & (unsigned)mod) return 1;
     return g_win_script_keys ? (g_win_script_state[vk] & 0x80) != 0
                              : (GetKeyState(vk) & 0x8000) != 0;
 }
@@ -5623,6 +5977,35 @@ static uint8_t win32_fallback_ascii(WPARAM wp)
     if (vk >= VK_NUMPAD0 && vk <= VK_NUMPAD9)
         return (uint8_t)('0' + (vk - VK_NUMPAD0));
     return 0;
+}
+
+/* What a key types with a sticky modifier, which Windows does not know about. */
+static uint8_t win32_sticky_ascii(WPARAM wp, uint8_t scan)
+{
+    BYTE state[256];
+    WCHAR ch[4] = { 0 };
+    unsigned sticky = input_assist_mods(&g_assist);
+    if (g_win_script_keys) memcpy(state, g_win_script_state, sizeof state);
+    else if (!GetKeyboardState(state)) memset(state, 0, sizeof state);
+    if (sticky & ASSIST_SHIFT) state[VK_SHIFT] |= 0x80;
+    if (sticky & ASSIST_CTRL) state[VK_CONTROL] |= 0x80;
+    if (sticky & ASSIST_ALT) state[VK_MENU] |= 0x80;
+    /* 4: leave a dead key typed before alone. */
+    if (ToUnicode((UINT)wp, scan, state, ch, 4, 4) == 1)
+        return keymap_unicode_to_dos(ch[0]);
+    return win32_fallback_ascii(wp);
+}
+
+static int win32_assist_mod(WPARAM wp, LPARAM lp)
+{
+    switch (wp) {
+        case VK_SHIFT: return 0;
+        case VK_CONTROL: return 1;
+        case VK_MENU: return lp & (1L << 24) ? ASSIST_KEY_IGNORED : 2;
+        case VK_LWIN: case VK_RWIN: case VK_CAPITAL: case VK_NUMLOCK:
+        case VK_SCROLL: return ASSIST_KEY_IGNORED;
+        default: return ASSIST_KEY_OTHER;
+    }
 }
 
 /* Map a Win32 mouse lParam to the active virtual guest pixel grid, through the
@@ -5947,6 +6330,13 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 if (!repeat) ui_wndproc(hwnd, WM_CLOSE, 0, 0);
                 return 0;
             }
+            int mod = win32_assist_mod(wp, lp);
+            if (ui_assist_key(mod, win32_event_id(wp, lp), 1, repeat)) return 0;
+            if (mod >= 0 && !repeat) {
+                g_win_mod_key[mod].wp = wp;
+                g_win_mod_key[mod].lp = lp;
+            }
+            hmods = win32_host_ui_mods();       /* a release may have been due */
             if (ui_host_key_down(win32_host_ui_key(wp, hmods),
                                  win32_binding(wp, lp), repeat))
                 return 0;
@@ -5986,11 +6376,27 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     (uint16_t)(((unsigned)scan << 8) | fixed));
                 return 0;
             }
+            if (input_assist_mods(&g_assist)) {     /* WM_CHAR finds nothing */
+                ui_pending_resolve();
+                ui_guest_key_make_id(id, (uint16_t)(((unsigned)scan << 8) |
+                                                    win32_sticky_ascii(wp, scan)));
+                return 0;
+            }
             ui_pending_begin(id, scan, win32_fallback_ascii(wp));
             return 0;
         }
         case WM_KEYUP:
         case WM_SYSKEYUP: {
+            if (!g_win_assist_done) {
+                if (!ui_assist_key(win32_assist_mod(wp, lp), win32_event_id(wp, lp),
+                                   0, 0)) {
+                    g_win_assist_done = 1;
+                    ui_wndproc(hwnd, msg, wp, lp);
+                    g_win_assist_done = 0;
+                }
+                ui_assist_flush(1);
+                return 0;
+            }
             if (ui_host_key_up(win32_binding(wp, lp))) return 0;
             int is_alt = wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU;
             if (is_alt) {
@@ -6187,11 +6593,24 @@ static void ui_script_native_motion(int x, int y)
     ui_wndproc(g_ui_hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
 }
 
-/* SIMEARTH_UI_SCRIPT click: a left click as ui_wndproc sees it. */
-static void ui_script_native_click(int x, int y)
+/* SIMEARTH_UI_SCRIPT click and button, as ui_wndproc sees them. */
+static void ui_script_native_button(int x, int y, int button, int down)
 {
-    ui_wndproc(g_ui_hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
-    ui_wndproc(g_ui_hwnd, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+    if (button < 0) ui_wndproc(g_ui_hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
+    else if (button) ui_wndproc(g_ui_hwnd, down ? WM_RBUTTONDOWN : WM_RBUTTONUP,
+                           down ? MK_RBUTTON : 0, MAKELPARAM(x, y));
+    else ui_wndproc(g_ui_hwnd, down ? WM_LBUTTONDOWN : WM_LBUTTONUP,
+                    down ? MK_LBUTTON : 0, MAKELPARAM(x, y));
+}
+
+static void ui_native_mod_up(int mod)
+{
+    int done = g_win_assist_done;
+    if (!g_win_mod_key[mod].wp) return;
+    g_win_assist_done = 1;
+    ui_wndproc(g_ui_hwnd, WM_KEYUP, g_win_mod_key[mod].wp,
+               g_win_mod_key[mod].lp | (LPARAM)(LONG)0xC0000000);
+    g_win_assist_done = done;
 }
 
 /* SIMEARTH_UI_SCRIPT press/down/up: hand ui_wndproc the messages Windows would
@@ -6510,24 +6929,6 @@ static void ui_set_window_title(const char *utf8)
     DefWindowProcW(g_ui_hwnd, WM_SETTEXT, 0, (LPARAM)wide);
 }
 
-/* Title bar, taskbar and Alt-Tab icons from the executable's own resource. */
-static void ui_win32_set_icon(HINSTANCE inst)
-{
-    HICON big = (HICON)LoadImageA(inst, MAKEINTRESOURCEA(IDI_APPICON),
-                                  IMAGE_ICON, GetSystemMetrics(SM_CXICON),
-                                  GetSystemMetrics(SM_CYICON), 0);
-    HICON small_icon = (HICON)LoadImageA(inst, MAKEINTRESOURCEA(IDI_APPICON),
-                                         IMAGE_ICON,
-                                         GetSystemMetrics(SM_CXSMICON),
-                                         GetSystemMetrics(SM_CYSMICON), 0);
-    if (big) SendMessageA(g_ui_hwnd, WM_SETICON, ICON_BIG, (LPARAM)big);
-    if (small_icon)
-        SendMessageA(g_ui_hwnd, WM_SETICON, ICON_SMALL, (LPARAM)small_icon);
-    if (trace_enabled())
-        trace_log("[HOST] window icon=%s\n",
-                  big && small_icon ? "win32" : "missing");
-}
-
 /* SIMEARTH_UI_SCRIPT snapshot through the real GDI compositor.  It needs only
  * memory DCs, so it also works without a window. */
 static void ui_client_snapshot(const char *name)
@@ -6609,7 +7010,9 @@ void platform_ui_init(void)
                              SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         g_ui_active = 1;
-        ui_win32_set_icon(wc.hInstance);
+        int icon = win_set_icon(g_ui_hwnd);
+        if (trace_enabled())
+            trace_log("[HOST] window icon=%s\n", icon ? "win32" : "missing");
         DragAcceptFiles(g_ui_hwnd, TRUE);
         ShowWindow(g_ui_hwnd, SW_SHOW);
         UpdateWindow(g_ui_hwnd);
@@ -6661,6 +7064,7 @@ void platform_ui_poll(CPU *cpu)
     ui_mapview_watch();
     ui_events_poll();
     ui_pads_poll();
+    ui_assist_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -6726,7 +7130,10 @@ static void ui_script_window(enum UiWindowEvent event)
     if (event <= UI_WIN_BLUR) ui_focus_changed(event == UI_WIN_FOCUS);
     else ui_set_minimized(event == UI_WIN_MINIMIZE);
 }
-static void ui_script_native_click(int x, int y) { (void)x; (void)y; }
+static void ui_script_native_button(int x, int y, int button, int down)
+{
+    (void)x; (void)y; (void)button; (void)down;
+}
 static void ui_script_native_motion(int x, int y) { ui_pointer_scale(&x, &y); }
 static int ui_pointer_get(int *x, int *y, int *w, int *h)
 {
@@ -6745,6 +7152,7 @@ void platform_ui_poll(CPU *cpu)
     ui_mapview_watch();
     ui_events_poll();
     ui_pads_poll();
+    ui_assist_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -7341,6 +7749,20 @@ int host_apply_screen_cards(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_goals(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    ui_goals_set(v->i);
+    return 0;
+}
+
+int host_apply_extensions(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    packs_set_enabled(v->text);
+    return 0;
+}
+
 int host_apply_guide_seen(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -7366,6 +7788,7 @@ HOST_APPLY(mono, audio_set_mono(v->i))
 HOST_APPLY(limiter, audio_set_limiter(v->i))
 HOST_APPLY(speaker_tone, audio_set_speaker_tone(v->i))
 HOST_APPLY(speaker_cutoff, audio_set_speaker_cutoff(v->i))
+HOST_APPLY(palette, g_present_cfg.palette = v->i)
 HOST_APPLY(crt_scanlines, g_present_cfg.scanlines = v->i)
 HOST_APPLY(crt_mask, g_present_cfg.mask = v->i)
 HOST_APPLY(crt_softness, g_present_cfg.softness = v->i)
@@ -7380,6 +7803,24 @@ int host_apply_screenshot_format(const HostSettingValue *v, char *err,
     (void)err;
     (void)errsz;
     g_host_screenshot_format = (ScreenshotFormat)v->i;
+    return 0;
+}
+
+int host_apply_ui_contrast(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_ui_contrast = (HostLook)v->i;
+    ui_theme_update();
+    return 0;
+}
+
+int host_apply_ui_text_size(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_ui_text_size = (HostLook)v->i;
+    ui_theme_update();
     return 0;
 }
 
@@ -7444,6 +7885,41 @@ int host_apply_gamepad_deadzone(const HostSettingValue *v, char *err, size_t err
     g_pad_deadzone = v->i;
     host_pads_config(g_pad_deadzone, g_pad_speed);
     return 0;
+}
+
+/* One option of g_assist.cfg each. */
+#define UI_ASSIST_APPLY(name, field) \
+    int host_apply_##name(const HostSettingValue *v, char *err, size_t errsz) \
+    { \
+        InputAssistConfig cfg = g_assist.cfg; \
+        (void)err; (void)errsz; \
+        cfg.field = v->i; \
+        ui_assist_config(&cfg); \
+        return 0; \
+    }
+UI_ASSIST_APPLY(sticky_modifiers, sticky)
+UI_ASSIST_APPLY(toggle_right_click, toggle_right)
+UI_ASSIST_APPLY(drag_lock, drag_lock_ms)
+UI_ASSIST_APPLY(double_click, double_click_ms)
+UI_ASSIST_APPLY(key_repeat, repeat_rate)
+UI_ASSIST_APPLY(key_repeat_delay, repeat_delay_ms)
+
+static void ui_assist_init(const HostSettingValue *val)
+{
+    InputAssistConfig cfg;
+    cfg.sticky = val[HOST_UI_SET_STICKY_MODIFIERS].i;
+    cfg.toggle_right = val[HOST_UI_SET_TOGGLE_RIGHT_CLICK].i;
+    cfg.drag_lock_ms = val[HOST_UI_SET_DRAG_LOCK].i;
+    cfg.double_click_ms = val[HOST_UI_SET_DOUBLE_CLICK].i;
+    cfg.repeat_rate = val[HOST_UI_SET_KEY_REPEAT].i;
+    cfg.repeat_delay_ms = val[HOST_UI_SET_KEY_REPEAT_DELAY].i;
+    ui_assist_config(&cfg);
+    if (trace_enabled() && (cfg.sticky || cfg.toggle_right || cfg.drag_lock_ms ||
+                            cfg.double_click_ms || cfg.repeat_rate ||
+                            cfg.repeat_delay_ms != 500))
+        trace_log("[HOST] assists sticky=%d right=%d drag=%d double=%d repeat=%d/%d\n",
+                  cfg.sticky, cfg.toggle_right, cfg.drag_lock_ms,
+                  cfg.double_click_ms, cfg.repeat_rate, cfg.repeat_delay_ms);
 }
 
 static void ui_pads_init(const HostSettingValue *val)
@@ -7658,6 +8134,7 @@ static const HostUiSettingId g_display_reset[] = {
     HOST_UI_SET_DISPLAY_FILTER,
     HOST_UI_SET_DISPLAY_ASPECT,
     HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_PALETTE,
     HOST_UI_SET_CRT_SCANLINES,
     HOST_UI_SET_CRT_MASK,
     HOST_UI_SET_CRT_SOFTNESS,
@@ -8023,7 +8500,7 @@ static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz
     case HOST_ERR_ACT_SAFE_MODE:
         /* The command line wins over safe mode, so the bad file must go. */
         rc = host_restart_edit_args(1, e && e->code == HOST_ERR_KEYMAP ?
-                                    RESTART_DROP(HOST_UI_SET_KEYMAP) : 0) == 0 ? 1 : -1;
+                                    RESTART_DROP_KEYMAP : 0) == 0 ? 1 : -1;
         break;
     case HOST_ERR_ACT_RESET_DISPLAY: rc = error_reset_display(msg, msgsz); break;
     default: break;
@@ -8039,6 +8516,16 @@ static void preboot_work_dir(void)
         ensure_work_dir();
 }
 
+/* A page before the game starts.  A setting that could not be read is "auto". */
+static void preboot_pages_init(HostPages *pages)
+{
+    const HostSettingValue *v = g_host_settings.value;
+    host_pages_init(pages, NULL);
+    host_pages_set_theme(pages, host_theme_for((HostLook)v[HOST_UI_SET_UI_CONTRAST].i,
+                                               (HostLook)v[HOST_UI_SET_UI_TEXT_SIZE].i,
+                                               host_theme_system()));
+}
+
 /* Show the recorded errors in a window of their own and wait.  Returns 1 if the
  * player saw them, 0 if this run cannot show anything. */
 static int error_page_run(void)
@@ -8050,7 +8537,7 @@ static int error_page_run(void)
     int shown = 0;
     if (!host_error_count() || !preboot_available()) return 0;
     preboot_work_dir();
-    host_pages_init(&pages, NULL);
+    preboot_pages_init(&pages);
     unsigned actions = error_page_actions(&note);
     if (page_error_init(&page, &host, &pages) == 0 &&
         page_error_open(&page, actions, note) == 0) {
@@ -8483,7 +8970,7 @@ static int setup_run(const char *exe, const char *data_dir, const char *only_for
         host_error_to_utf8(data_dir, data, sizeof data);
     }
     host_error_to_utf8(g_error_prefs, prefs, sizeof prefs);
-    host_pages_init(&pages, NULL);
+    preboot_pages_init(&pages);
     if (page_setup_init(&page, &host, &pages, prefs, data_dir ? data : NULL,
                         data_dir ? SETUP_T("data_fixed", "Set by --data-dir or the "
                                            "environment.") : NULL) != 0)
@@ -9016,6 +9503,7 @@ int main(int argc, char **argv)
     g_present_cfg.filter = (HostFilter)val[HOST_UI_SET_DISPLAY_FILTER].i;
     g_present_cfg.aspect = (HostAspect)val[HOST_UI_SET_DISPLAY_ASPECT].i;
     g_present_cfg.fit = (HostFit)val[HOST_UI_SET_DISPLAY_SCALING].i;
+    g_present_cfg.palette = val[HOST_UI_SET_PALETTE].i;
     g_present_cfg.scanlines = val[HOST_UI_SET_CRT_SCANLINES].i;
     g_present_cfg.mask = val[HOST_UI_SET_CRT_MASK].i;
     g_present_cfg.softness = val[HOST_UI_SET_CRT_SOFTNESS].i;
@@ -9285,8 +9773,12 @@ int main(int argc, char **argv)
         hui.meters = ui_host_ui_meters;
         hui.mute_sources = ui_host_ui_mute_sources;
         host_ui_init(&g_host_ui, &hui);
+        g_ui_contrast = (HostLook)val[HOST_UI_SET_UI_CONTRAST].i;
+        g_ui_text_size = (HostLook)val[HOST_UI_SET_UI_TEXT_SIZE].i;
+        ui_theme_update();
         /* Safe mode neither reads nor writes the shortcuts file. */
         ui_actions_init(&cpu, hs->safe_mode ? "" : prefs_path);
+        ui_assist_init(val);
         ui_pads_init(val);
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const char *text = val[id].text;
@@ -9333,7 +9825,8 @@ int main(int argc, char **argv)
         map_undo_enable(val[HOST_UI_SET_MAP_UNDO].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
         ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i,
-                      val[HOST_UI_SET_SCREEN_CARDS].i);
+                      val[HOST_UI_SET_SCREEN_CARDS].i, val[HOST_UI_SET_GOALS].i);
+        ui_packs_init(val[HOST_UI_SET_EXTENSIONS].text);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);

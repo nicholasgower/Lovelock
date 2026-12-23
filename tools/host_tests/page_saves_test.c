@@ -12,6 +12,7 @@
  */
 #include "save_fixture.h"
 #include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/host/page_saves.h"
 
 static HostPages g_pages;
@@ -62,7 +63,14 @@ static void click_area(SavesArea a)
     click(r);
 }
 
-static void draw(void) { CHECK(host_pages_render(&g_pages, &g_surface) == 1); }
+static void draw(void)
+{
+    /* Names of planets and files; the side panel wraps them. */
+    static const char *const data[] = { ".pla", "Slot ", NULL };
+    CHECK(host_pages_render(&g_pages, &g_surface) == 1);
+    la_data = data;
+    layout_check(&g_pages, "saved planets");
+}
 
 static void start(int w, int h)
 {

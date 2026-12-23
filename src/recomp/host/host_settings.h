@@ -28,6 +28,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_DISPLAY_FILTER,
     HOST_UI_SET_DISPLAY_ASPECT,
     HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_PALETTE,
     HOST_UI_SET_CRT_SCANLINES,
     HOST_UI_SET_CRT_MASK,
     HOST_UI_SET_CRT_SOFTNESS,
@@ -75,8 +76,12 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_EVENT_TOAST,
     HOST_UI_SET_CHECKLIST,
     HOST_UI_SET_SCREEN_CARDS,
+    HOST_UI_SET_GOALS,
     HOST_UI_SET_GUIDE_SEEN,     /* hidden */
+    HOST_UI_SET_EXTENSIONS,     /* hidden */
     HOST_UI_SET_SCREENSHOT_FORMAT,
+    HOST_UI_SET_UI_CONTRAST,
+    HOST_UI_SET_UI_TEXT_SIZE,
     HOST_UI_SET_GAME_DIR,
     HOST_UI_SET_EXE,
     HOST_UI_SET_MOUSE_WHEEL,
@@ -87,6 +92,12 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_GAMEPAD,
     HOST_UI_SET_GAMEPAD_SPEED,
     HOST_UI_SET_GAMEPAD_DEADZONE,
+    HOST_UI_SET_STICKY_MODIFIERS,
+    HOST_UI_SET_TOGGLE_RIGHT_CLICK,
+    HOST_UI_SET_DRAG_LOCK,
+    HOST_UI_SET_DOUBLE_CLICK,
+    HOST_UI_SET_KEY_REPEAT,
+    HOST_UI_SET_KEY_REPEAT_DELAY,
     HOST_UI_SET_KEYMAP,
     HOST_UI_SET_WINDOW_STATE,   /* hidden; last, so a reset clears it after
                                    the settings that resize the window */
@@ -207,6 +218,7 @@ struct HostSetting {
     X(host_apply_display_filter) \
     X(host_apply_display_aspect) \
     X(host_apply_display_scaling) \
+    X(host_apply_palette) \
     X(host_apply_crt_scanlines) \
     X(host_apply_crt_mask) \
     X(host_apply_crt_softness) \
@@ -229,6 +241,8 @@ struct HostSetting {
     X(host_apply_speaker_tone) \
     X(host_apply_speaker_cutoff) \
     X(host_apply_screenshot_format) \
+    X(host_apply_ui_contrast) \
+    X(host_apply_ui_text_size) \
     X(host_apply_mouse_wheel) \
     X(host_apply_pointer_speed) \
     X(host_apply_pointer_acceleration) \
@@ -237,6 +251,12 @@ struct HostSetting {
     X(host_apply_gamepad) \
     X(host_apply_gamepad_speed) \
     X(host_apply_gamepad_deadzone) \
+    X(host_apply_sticky_modifiers) \
+    X(host_apply_toggle_right_click) \
+    X(host_apply_drag_lock) \
+    X(host_apply_double_click) \
+    X(host_apply_key_repeat) \
+    X(host_apply_key_repeat_delay) \
     X(host_apply_map_inspector) \
     X(host_apply_device_volumes) \
     X(host_apply_pause_while_open) \
@@ -251,12 +271,14 @@ struct HostSetting {
     X(host_apply_speech_rate) \
     X(host_apply_checklist) \
     X(host_apply_screen_cards) \
+    X(host_apply_goals) \
     X(host_apply_guide_seen) \
     X(host_apply_autosave) \
     X(host_apply_autosave_minutes) \
     X(host_apply_autosave_years) \
     X(host_apply_autosave_quit) \
     X(host_apply_autosave_slots) \
+    X(host_apply_extensions) \
     X(host_apply_window_state)
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \

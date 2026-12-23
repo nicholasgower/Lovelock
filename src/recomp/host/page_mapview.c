@@ -63,7 +63,8 @@ static void layout(HwView v, Layout *lo)
     int lh = (int)lo->font + 2;
     lo->panel = lo->roomy ? hw_rect_inset(all, 8, 8) : all;
     HwRect in = hw_rect_inset(lo->panel, lo->roomy ? 8 : 4, lo->roomy ? 6 : 3);
-    lo->title = rect(in.x, in.y, in.w, lh);
+    int title_h = lo->roomy ? lh : 2 * lh, status_h = title_h;  /* wrapped */
+    lo->title = rect(in.x, in.y, in.w, title_h);
 
     /* Buttons share what the labels leave over, up to a comfortable width. */
     int cols = 0, count = MAPVIEW_CLOSE - MAPVIEW_ZOOM_IN + 1, gap = 3;
@@ -77,10 +78,10 @@ static void layout(HwView v, Layout *lo)
         lo->button[i] = rect(x, in.y + in.h - bh, w, bh);
         x += w + gap;
     }
-    lo->status = rect(in.x, in.y + in.h - bh - lh - 1, in.w, lh);
+    lo->status = rect(in.x, in.y + in.h - bh - status_h - 1, in.w, status_h);
 
-    int top = in.y + lh + 2, body = imax(0, lo->status.y - 2 - top);
-    int side = lo->roomy ? 208 : in.w * 11 / 25;
+    int top = in.y + title_h + 2, body = imax(0, lo->status.y - 2 - top);
+    int side = lo->roomy ? 208 : in.w * 12 / 25;
     int list = imin(map_layer_count() * ROW_H, body * 9 / 20);
     int sx = in.x + in.w - side;
     lo->layers = rect(sx, top, side, list);
@@ -404,26 +405,39 @@ static void draw_axes(HwCtx *c, HwRect map, const MapProjection *p)
 /* ---- legend ------------------------------------------------------------- */
 
 typedef struct LegendRow {
-    int cls;                    /* -1 = a line of the notes */
+    int cls;                    /* or one of these */
     HwLine line;
 } LegendRow;
 
-static int legend_rows(const MapView *m, int cols, LegendRow row[LEGEND_ROWS_MAX])
+enum { ROW_NOTE = -1, ROW_MORE = -2 };  /* ROW_MORE: the rest of a long label */
+#define LABEL_X 33
+
+static int legend_rows(const MapView *m, int w, LegendRow row[LEGEND_ROWS_MAX])
 {
     int n = 0;
     const char *notes = m->grid.notes;
-    for (int i = 0; i < m->grid.classes; i++)
-        if (m->grid.cls[i].listed) row[n++].cls = i;
-    while (n < LEGEND_ROWS_MAX && hw_text_next_line(&notes, cols, &row[n].line))
-        row[n++].cls = -1;
+    for (int i = 0; i < m->grid.classes; i++) {
+        const char *text = m->grid.cls[i].text;
+        if (!m->grid.cls[i].listed) continue;
+        for (int k = 0; n < LEGEND_ROWS_MAX &&
+             hw_text_next_line(&text, imax(4, (w - LABEL_X) / HW_FONT_W), &row[n].line); k++)
+            row[n++].cls = k ? ROW_MORE : i;
+    }
+    while (n < LEGEND_ROWS_MAX &&
+           hw_text_next_line(&notes, imax(8, (w - 4) / HW_FONT_W), &row[n].line))
+        row[n++].cls = ROW_NOTE;
     return n;
 }
 
 static void draw_legend_row(const MapView *m, HwCtx *c, HwRect r, const LegendRow *row)
 {
+    char text[MAP_NOTES_MAX];
+    snprintf(text, sizeof text, "%.*s", (int)row->line.bytes, row->line.start);
+    if (row->cls == ROW_MORE) {
+        hw_text(c, r.x + LABEL_X, r.y, HW_FONT_8, text, -1, hw_color(c, HW_COL_TEXT));
+        return;
+    }
     if (row->cls < 0) {
-        char text[MAP_NOTES_MAX];
-        snprintf(text, sizeof text, "%.*s", (int)row->line.bytes, row->line.start);
         hw_text(c, r.x + 2, r.y, HW_FONT_8, text, -1, hw_color(c, HW_COL_TEXT_MUTED));
         return;
     }
@@ -447,8 +461,7 @@ static void draw_legend_row(const MapView *m, HwCtx *c, HwRect r, const LegendRo
         HwRect dot = { r.x + 23 + i % 5, r.y + 1 + i / 5, 1, 1 };
         if (arrow_dot(k->arrow, i % 5, i / 5)) hw_fill(c, dot, value);
     }
-    hw_text(c, r.x + 33, r.y, HW_FONT_8, k->text, imax(0, r.w - 33) / HW_FONT_W,
-            hw_color(c, HW_COL_TEXT));
+    hw_text(c, r.x + LABEL_X, r.y, HW_FONT_8, text, -1, hw_color(c, HW_COL_TEXT));
 }
 
 /* ---- text --------------------------------------------------------------- */
@@ -510,11 +523,10 @@ static void readout_text(const MapView *m, int x, int y, char *out, size_t n)
 static int lists_layout(const MapView *m, const Layout *lo, HwList *layers,
                         HwList *legend, LegendRow row[LEGEND_ROWS_MAX])
 {
-    int cols = imax(8, (lo->legend.w - HW_SCROLLBAR_W - 4) / HW_FONT_W);
-    int rows = m->loaded ? legend_rows(m, cols, row) : 0;
+    int rows = m->loaded ? legend_rows(m, lo->legend.w - HW_SCROLLBAR_W, row) : 0;
     *layers = m->layers;
     *legend = m->legend;
-    hw_list_layout(layers, lo->layers, map_layer_count(), ROW_H);
+    hw_list_layout_at(layers, lo->layers, map_layer_count(), ROW_H, m->layer);
     hw_list_layout(legend, lo->legend, rows, ROW_H);
     return rows;
 }
@@ -554,7 +566,10 @@ static void draw_map(MapView *m, HwCtx *c, const Layout *lo)
         m->pictures++;
     }
     blit(c, lo->map, &m->picture);
+    const HwSay *say = c->say;
+    c->say = NULL;                      /* the axes: numbers without a meaning */
     if (lo->roomy && m->show_grid) draw_axes(c, lo->map, &key.p);
+    c->say = say;
     int x, y;
     if (m->sel_x >= 0)
         draw_marker(c, lo, &key.p, m->sel_x, m->sel_y,
@@ -571,7 +586,8 @@ static void draw_layers(const MapView *m, HwCtx *c, const Layout *lo, const HwLi
     for (int i = 0; i < map_layer_count(); i++) {
         if (!hw_list_row(l, i, &r)) continue;
         int on = i == m->layer;
-        hw_list_draw_row(c, r, (on ? HW_SELECTED : 0) |
+        hw_list_draw_row(c, r, (!on ? 0 : m->area == MAPVIEW_LAYERS ? HW_SELECTED :
+                                HW_SELECTED | HW_INACTIVE) |
                                (i == m->hover_layer ? HW_HOVERED : 0));
         /* An arrow shows which list has the keyboard. */
         if (on && m->area == MAPVIEW_LAYERS)
@@ -591,7 +607,7 @@ static void draw_legend(const MapView *m, HwCtx *c, const Layout *lo,
     int focus = m->area == MAPVIEW_LEGEND;
     HwRect r;
     if (lo->legend.h <= 0) return;
-    if (focus) hw_say(c, HW_SAY_FOCUS, host_text("mapview.legend", "Legend"));
+    if (focus) hw_focus_ring(c, hw_rect_inset(lo->legend, -2, -1), 0);
     if (focus)
         hw_text(c, lo->legend_title.x + 1, lo->legend_title.y, HW_FONT_8, ">", 1,
                 hw_color(c, HW_COL_TEXT_SELECTED));
@@ -605,6 +621,13 @@ static void draw_legend(const MapView *m, HwCtx *c, const Layout *lo,
     hw_list_draw_scrollbar(c, l);
 }
 
+/* A small view has room for all values of a cell only in place of the lists, so
+ * it shows them there while the map has the keyboard. */
+static int reads_cell(const MapView *m, const Layout *lo)
+{
+    return !lo->roomy && m->area == MAPVIEW_MAP && !empty_reason(m);
+}
+
 static void page_render(void *user, HwCtx *c)
 {
     MapView *m = (MapView *)user;
@@ -616,10 +639,10 @@ static void page_render(void *user, HwCtx *c)
     layout(c->view, &lo);
     hw_panel(c, lo.panel);
     title_text(m, text, sizeof text);
-    hw_text(c, lo.title.x, lo.title.y, lo.font, text, lo.title.w / HW_FONT_W,
-            hw_color(c, HW_COL_TITLE));
+    hw_text_lines(c, lo.title, lo.font, text, 2, hw_color(c, HW_COL_TITLE));
 
     const char *why = empty_reason(m);
+    int reading = reads_cell(m, &lo);
     if (why) {
         hw_fill(c, lo.map, hw_color(c, HW_COL_FIELD));
         hw_text_box(c, hw_rect_inset(lo.map, 8, lo.map.h / 4), HW_FONT_8, why, 2,
@@ -629,16 +652,38 @@ static void page_render(void *user, HwCtx *c)
         if (read_cell(m, c->view, &x, &y))
             readout_text(m, x, y, text, sizeof text);
         else
-            snprintf(text, sizeof text, "%s", host_text("mapview.point",
-                     "Point at the map or click a cell to read it."));
-        hw_text_box(c, lo.readout, HW_FONT_8, text, 1, hw_color(c, HW_COL_TEXT));
+            snprintf(text, sizeof text, "%s", lo.roomy ? host_text("mapview.point",
+                     "Point at the map or click a cell to read it.") :
+                     host_text("mapview.point.short", "Point at a cell to read it."));
+        const char *rest = text;
+        const HwSay *say = c->say;
+        hw_say(c, HW_SAY_TEXT, text);   /* in one piece, wherever it is drawn */
+        c->say = NULL;
+        if (reading) {                  /* the last lines go below the map */
+            HwRect r = lo.layers;
+            HwLine line;
+            r.h = (lo.legend.y + lo.legend.h - r.y) / 9 * 9;
+            for (int k = 0; k < r.h / 9; k++) hw_text_next_line(&rest, r.w / HW_FONT_W, &line);
+            char first[sizeof text];
+            snprintf(first, sizeof first, "%.*s", (int)(rest - text), text);
+            hw_text_lines(c, r, HW_FONT_8, first, 1, hw_color(c, HW_COL_TEXT));
+        }
+        hw_text_lines(c, lo.readout, HW_FONT_8, rest, 1, hw_color(c, HW_COL_TEXT));
+        c->say = say;
     }
-    if (m->area == MAPVIEW_MAP) hw_say(c, HW_SAY_FOCUS, host_text("mapview.map", "Map"));
     if (m->area == MAPVIEW_MAP)
-        hw_frame(c, lo.map, hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
+        hw_say(c, HW_SAY_FOCUS, host_text("mapview.map", "Map"));
+    else if (m->area == MAPVIEW_LEGEND)
+        hw_say(c, HW_SAY_FOCUS, host_text("mapview.legend", "Legend"));
+    else if (m->area == MAPVIEW_LAYERS && (!m->sampled || reading))
+        hw_say(c, HW_SAY_FOCUS, host_text("mapview.layers", "Layers"));
+    if (m->area == MAPVIEW_MAP)
+        hw_focus_ring(c, lo.map, hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
     int rows = lists_layout(m, &lo, &layers, &legend, row);
-    if (m->sampled) draw_layers(m, c, &lo, &layers);
-    if (m->loaded) draw_legend(m, c, &lo, &legend, row);
+    if (m->sampled && !reading) draw_layers(m, c, &lo, &layers);
+    else if (m->area == MAPVIEW_LAYERS) hw_focus_ring(c, lo.layers, 0);
+    if (m->loaded && !reading) draw_legend(m, c, &lo, &legend, row);
+    else if (m->area == MAPVIEW_LEGEND) hw_focus_ring(c, lo.legend, 0);
 
     for (int i = MAPVIEW_ZOOM_IN; i <= MAPVIEW_CLOSE; i++) {
         int off = i != MAPVIEW_CLOSE &&
@@ -651,7 +696,9 @@ static void page_render(void *user, HwCtx *c)
     const char *line = m->waiting && m->sampled
         ? host_text("mapview.stale", "Waiting for the game; the map is not current.")
         : !lo.roomy
-        ? host_text("mapview.hint_small", "Tab next  +/- zoom  Esc close")
+        ? reading ?
+          host_text("mapview.hint_small_map", "Arrows choose a cell  Tab lists") :
+          host_text("mapview.hint_small", "Tab next  +/- zoom  Esc close")
         : m->area == MAPVIEW_MAP
         ? host_text("mapview.hint_map",
                     "Arrows choose a cell  PgUp/PgDn zoom  Home fit  Tab next")
@@ -660,8 +707,7 @@ static void page_render(void *user, HwCtx *c)
     if (m->hover_legend >= 0 && m->hover_legend < rows &&
         row[m->hover_legend].cls >= 0)          /* the list may cut it short */
         line = m->grid.cls[row[m->hover_legend].cls].text;
-    hw_text(c, lo.status.x, lo.status.y, lo.font, m->status[0] ? m->status : line,
-            lo.status.w / HW_FONT_W,
+    hw_text_lines(c, lo.status, lo.font, m->status[0] ? m->status : line, 2,
             hw_color(c, !m->status[0] ? m->waiting ? HW_COL_TEXT_WARN : HW_COL_TEXT_MUTED :
                      m->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
 }
@@ -678,13 +724,12 @@ uint8_t *mapview_image(const MapView *m, int *w, int *h)
     char text[320];
     HwCtx c;
     if (!m->loaded) return NULL;
-    int rows = legend_rows(m, PNG_SIDE / HW_FONT_W, row);
+    int rows = legend_rows(m, PNG_SIDE, row);
     HwView v = { r.x + r.w + 12 + PNG_SIDE + 12, r.y + imax(r.h, rows * 12) + 12,
                  PNG_SCALE };
     *w = v.w * PNG_SCALE;
     *h = v.h * PNG_SCALE;
-    const HwTheme *theme = m->pages && m->pages->theme ? m->pages->theme
-                                                       : hw_theme_default();
+    const HwTheme *theme = hw_theme_default();          /* also in high contrast */
     MapProjection p = project(r.w * PNG_SCALE, r.h * PNG_SCALE, 0, 0, 0);
     uint8_t *rgb = (uint8_t *)calloc((size_t)*w * (size_t)*h, 3);
     if (!rgb || hw_surface_resize(&s, *w, *h) != 0 ||
@@ -999,10 +1044,12 @@ static int page_mouse(void *user, const HwMouse *e, HwView v)
         drag_event(m, v, &lo, e);
         return HOST_UI_EVENT_HANDLED;
     }
-    if (hw_list_mouse(&m->layers, e) || hw_list_mouse(&m->legend, e))
+    int reading = reads_cell(m, &lo);
+    if (!reading && (hw_list_mouse(&m->layers, e) || hw_list_mouse(&m->legend, e)))
         return HOST_UI_EVENT_HANDLED;
-    m->hover_layer = m->sampled ? hw_list_hit(&m->layers, e->x, e->y) : -1;
-    m->hover_legend = hw_list_hit(&m->legend, e->x, e->y);
+    int list_x = lo.layers.x;
+    m->hover_layer = m->sampled && !reading ? hw_list_hit(&m->layers, e->x, e->y) : -1;
+    m->hover_legend = reading ? -1 : hw_list_hit(&m->legend, e->x, e->y);
     m->hover_button = -1;
     for (int i = MAPVIEW_ZOOM_IN; i <= MAPVIEW_CLOSE; i++)
         if (hw_rect_contains(&lo.button[i], e->x, e->y)) m->hover_button = i;
@@ -1013,7 +1060,9 @@ static int page_mouse(void *user, const HwMouse *e, HwView v)
         m->area = m->hover_button;
         return activate(m, v);
     }
-    if (m->hover_layer >= 0) {
+    if (reading && e->x >= list_x) {
+        m->area = MAPVIEW_LAYERS;               /* the lists are back */
+    } else if (m->hover_layer >= 0) {
         m->area = MAPVIEW_LAYERS;
         choose_layer(m, m->hover_layer);
     } else if (on_map) {

@@ -3,10 +3,10 @@
  *
  * host-test-sources: src/recomp/host/host_widgets.c
  */
+#include "contrast.h"
 #include "host_test.h"
 #include "recomp/host/host_widgets.h"
 #include "recomp/bios_font.h"
-#include <math.h>
 
 static HwRect rect(int x, int y, int w, int h)
 {
@@ -464,17 +464,6 @@ static void test_tooltip(void)
     CHECK(r.w <= 60);
 }
 
-static double luminance(uint32_t c)
-{
-    static const double k[3] = { 0.0722, 0.7152, 0.2126 };
-    double l = 0;
-    for (int i = 0; i < 3; i++, c >>= 8) {
-        double v = (c & 0xFF) / 255.0;
-        l += k[i] * (v <= 0.03928 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4));
-    }
-    return l;
-}
-
 static void test_contrast(void)
 {
     /* WCAG AA for normal text: 4.5:1 on every background it appears on. */
@@ -499,14 +488,106 @@ static void test_contrast(void)
         { HW_COL_SERIES_5, HW_COL_PANEL }, { HW_COL_SERIES_6, HW_COL_PANEL },
         { HW_COL_SERIES_7, HW_COL_PANEL }, { HW_COL_SERIES_8, HW_COL_PANEL },
     };
-    const HwTheme *t = hw_theme_default();
-    for (size_t i = 0; i < sizeof pair / sizeof pair[0]; i++) {
-        double a = luminance(t->color[pair[i].text]);
-        double b = luminance(t->color[pair[i].back]);
-        double ratio = (a > b ? a + 0.05 : b + 0.05) / (a > b ? b + 0.05 : a + 0.05);
-        CHECKF(ratio >= 4.5, "contrast of text %d on %d is %.2f",
-               (int)pair[i].text, (int)pair[i].back, ratio);
+    /* AA for parts of a control: 3:1 for the marks that show where it is. */
+    static const struct { HwColor text, back; } mark[] = {
+        { HW_COL_PANEL_BORDER, HW_COL_PANEL }, { HW_COL_SELECTION_BORDER, HW_COL_PANEL },
+        { HW_COL_BUTTON_BORDER, HW_COL_PANEL }, { HW_COL_BUTTON_BORDER_FOCUS, HW_COL_PANEL },
+        { HW_COL_BUTTON_BORDER_FOCUS, HW_COL_BUTTON_FOCUS },
+        { HW_COL_SELECTION_BORDER, HW_COL_SELECTION },
+        { HW_COL_FIELD_BORDER, HW_COL_FIELD }, { HW_COL_CARET, HW_COL_FIELD },
+        { HW_COL_SCROLL_THUMB, HW_COL_SCROLL_TRACK }, { HW_COL_TOOLTIP_BORDER, HW_COL_PANEL },
+    };
+    for (int high = 0; high < 2; high++) {
+        const uint32_t *col = hw_theme(high, 0)->color;
+        CHECK(!memcmp(col, hw_theme(high, 1)->color, sizeof hw_theme(0, 0)->color));
+        for (size_t i = 0; i < sizeof pair / sizeof pair[0]; i++) {
+            double ratio = contrast(col[pair[i].text], col[pair[i].back]);
+            CHECKF(ratio >= (high ? 7.0 : 4.5), "theme %d: text %d on %d is %.2f",
+                   high, (int)pair[i].text, (int)pair[i].back, ratio);
+        }
+        for (size_t i = 0; i < sizeof mark / sizeof mark[0]; i++) {
+            double ratio = contrast(col[mark[i].text], col[mark[i].back]);
+            CHECKF(ratio >= 3.0, "theme %d: mark %d on %d is %.2f", high,
+                   (int)mark[i].text, (int)mark[i].back, ratio);
+        }
     }
+    CHECK(fabs(contrast(0xFF000000u, 0xFFFFFFFFu) - 21) < 0.01);
+}
+
+static void test_themes(void)
+{
+    CHECK(hw_theme_default() == hw_theme(0, 0) && hw_theme(5, 9) == hw_theme(1, 1));
+    CHECK(!hw_theme(0, 1)->strong_focus && hw_theme(1, 0)->strong_focus);
+    /* Large text is at least twice the normal size from 640x350 on, never smaller
+     * than normal, and always leaves the smallest view that pages are tested at. */
+    for (int w = 200; w < 4000; w += 37)
+        for (int h = 110; h < 2300; h += 41) {
+            HwView n = hw_view_for_theme(hw_theme(1, 0), w, h);
+            HwView v = hw_view_for_theme(hw_theme(0, 1), w, h);
+            HwView was = hw_view_for_client(w, h, 0);
+            int bad = memcmp(&n, &was, sizeof n) || v.scale < n.scale ||
+                      (w >= 640 && h >= 350 && v.scale < 32 && v.scale < 2 * n.scale) ||
+                      (v.scale > 1 && (v.w < HW_VIEW_MIN_W || v.h < HW_VIEW_MIN_H));
+            if (bad) CHECKF(0, "%dx%d: %d normal, %d large", w, h, n.scale, v.scale);
+        }
+}
+
+static void test_text_lines(void)
+{
+    HwSurface s = { 0 }, want = { 0 };
+    HwCtx c;
+    /* Fits: like hw_text().  Does not fit: the last line ends in an ellipsis. */
+    static const struct { const char *text; int lines; const char *row[2]; } t[] = {
+        { "one two", 1, { "one two" } },
+        { "one two three", 1, { "one two three" } },
+        { "one two three", 2, { "one two", "three" } },
+        { "one two three four", 2, { "one two", "three four" } },
+        { "a\nb\nc", 2, { "a", "b c" } },
+        { "", 2, { "" } },
+    };
+    for (size_t i = 0; i < sizeof t / sizeof t[0]; i++) {
+        begin(&c, &s, view(80, 40, 1));
+        hw_text_lines(&c, rect(4, 4, 72, t[i].lines * 10 - 2), HW_FONT_8, t[i].text, 2,
+                      0xFFFFFFFFu);
+        begin(&c, &want, view(80, 40, 1));
+        for (int k = 0; k < t[i].lines && t[i].row[k]; k++)
+            hw_text(&c, 4, 4 + 10 * k, HW_FONT_8, t[i].row[k], 9, 0xFFFFFFFFu);
+        CHECKF(!memcmp(s.px, want.px, 80 * 40 * sizeof *s.px), "lines of case %d", (int)i);
+    }
+    hw_surface_free(&s);
+    hw_surface_free(&want);
+}
+
+static void test_buttons_and_focus(void)
+{
+    HwRect r[3];
+    const char *even[] = { "One", "Two", "Three" }, *wide[] = { "Play test tone", NULL, "Back" };
+    hw_button_row(rect(10, 5, 300, 12), 6, even, 3, r);
+    CHECK(r[0].w == 96 && r[2].w == 96 && r[2].x == 10 + 2 * 102 && r[1].h == 12);
+    hw_button_row(rect(10, 5, 200, 12), 6, wide, 3, r);
+    CHECK(r[0].w >= 14 * 8 + 2 && r[2].w >= 4 * 8 + 2 && r[2].x + r[2].w <= 210);
+    CHECK(r[0].x + r[0].w < r[1].x && r[1].x + r[1].w < r[2].x);
+
+    int f = -1;
+    static const int round[] = { 0, 1, 2, -1 };
+    for (int i = 0; i < 4; i++) CHECK(hw_focus_key(&f, 3, HOST_UI_KEY_TAB) && f == round[i]);
+    CHECK(hw_focus_key(&f, 3, HOST_UI_KEY_BACKTAB) && f == 2);
+    CHECK(hw_focus_key(&f, 3, HOST_UI_KEY_RIGHT) && f == 2);
+    CHECK(hw_focus_key(&f, 3, HOST_UI_KEY_LEFT) && f == 1);
+    CHECK(!hw_focus_key(&f, 3, HOST_UI_KEY_DOWN));
+    f = -1;
+    CHECK(!hw_focus_key(&f, 3, HOST_UI_KEY_LEFT) && f == -1);
+
+    /* The selection comes back into view when the list gets smaller. */
+    HwList l;
+    memset(&l, 0, sizeof l);
+    hw_list_layout_at(&l, rect(0, 0, 50, 100), 20, 10, 9);
+    CHECK(l.scroll.offset == 0);
+    hw_list_layout_at(&l, rect(0, 0, 50, 40), 20, 10, 9);
+    CHECK(l.scroll.offset == 60);
+    hw_scroll_to(&l.scroll, 0);
+    hw_list_layout_at(&l, rect(0, 0, 50, 40), 20, 10, 9);       /* scrolled away */
+    CHECK(l.scroll.offset == 0);
 }
 
 int main(void)
@@ -522,5 +603,8 @@ int main(void)
     test_field();
     test_tooltip();
     test_contrast();
+    test_themes();
+    test_text_lines();
+    test_buttons_and_focus();
     return ht_finish("host_widgets");
 }

@@ -14,6 +14,7 @@
 #endif
 #include "host_test.h"
 #include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/host/page_error.h"
 #include "recomp/host/preboot.h"
 
@@ -255,6 +256,7 @@ static void test_layout(void)
             }
             host_pages_set_client(&g_pages, size[i][0], size[i][1]);
             CHECK(host_pages_render(&g_pages, &s) == 1);
+            if (!i) layout_check(&g_pages, "error");
         }
     hw_surface_free(&s);
 

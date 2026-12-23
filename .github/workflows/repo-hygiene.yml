@@ -236,16 +236,17 @@ jobs:
           persist-credentials: false
       - run: git -C pcrecomp apply "$GITHUB_WORKSPACE/scripts/pcrecomp-computed-ret.patch"
 
-      - name: Install a display server, a sound server and Ninja
+      - name: Install display servers, a sound server and Ninja
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build xvfb x11-utils x11-apps xdotool pulseaudio pulseaudio-utils
+          sudo apt-get install -y ninja-build xvfb x11-utils x11-apps xdotool pulseaudio pulseaudio-utils \
+            weston libegl1 libgles2 libgl1-mesa-dri
 
       - name: Cache pinned downloads (checksums are verified on use)
         uses: actions/cache@v4
         with:
           path: work/release_tools/downloads
-          key: release-tools-${{ hashFiles('scripts/package_builder.py', 'scripts/build_sdl_linux.py') }}
+          key: release-tools-${{ hashFiles('scripts/package_builder.py', 'scripts/build_sdl_*.py') }}
           restore-keys: release-tools-
 
       - name: Build the Linux archives
@@ -264,11 +265,21 @@ jobs:
           (cd /tmp && "$GITHUB_WORKSPACE"/out/release/*.AppImage --appimage-extract >/dev/null)
           python tools/check_packages.py out/release/*.tar.gz /tmp/squashfs-root
 
+      # Not started: this only shows that the package can be built and that the
+      # SDL2 and the Win32 GDI game both compile and link.
+      - name: Build the Windows package and link both of its window backends
+        env:
+          PCRECOMP_HOME: ${{ github.workspace }}/pcrecomp
+        run: |
+          python scripts/package_builder.py --platform windows --out work/windows-package
+          python tools/check_packages.py work/windows-package/*.zip
+          python tools/windows_backends_test.py --stage work/release_builder/*-Windows-x64
+
       - name: "Tarball: window, picture and sound"
-        run: python tools/linux_package_test.py --stage /tmp/unpacked
+        run: python tools/linux_package_test.py --wayland --stage /tmp/unpacked
 
       - name: "AppImage: window, picture and sound"
-        run: python tools/linux_package_test.py --appimage out/release/*.AppImage
+        run: python tools/linux_package_test.py --wayland --appimage out/release/*.AppImage
 
       - name: "Tarball on an old system (Ubuntu 18.04, glibc 2.27)"
         run: |

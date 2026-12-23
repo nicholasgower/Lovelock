@@ -14,6 +14,7 @@
  */
 #include "host_test.h"
 #include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/host/host_actions.h"
 #include "recomp/host/page_reference.h"
 #include "recomp/host/reference_entries.h"
@@ -108,7 +109,7 @@ static void test_content(void)
         }
     }
     for (int c = 0; c < HOST_REF_CATEGORIES; c++) {
-        CHECKF(seen[c], "category %d is empty", c);
+        CHECKF(seen[c] || c == HOST_REF_PACKS, "category %d is empty", c);
         CHECK(host_reference_category((HostReferenceCategory)c)[0]);
     }
     CHECK(host_reference_missing_action() == NULL);
@@ -347,8 +348,10 @@ static void test_render(void)
                    v.text.x + v.text.w <= w && v.text.y + v.text.h <= h,
                    "%dx%d: text of topic %d", w, h, t);
             if (t % 8 == 0) CHECK(host_pages_render(g_pages, &s) == 1);
+            if (!i) layout_check(g_pages, "reference");
             key(HOST_UI_KEY_ESCAPE);
             if (t % 8 == 0) CHECK(host_pages_render(g_pages, &s) == 1);
+            if (!i) layout_check(g_pages, "reference");
             key(HOST_UI_KEY_DOWN);
         }
     }
@@ -358,7 +361,7 @@ static void test_render(void)
 static void test_speech(void)
 {
     setup(640, 350);
-    SPEAKS(g_pages, HOST_PAGE_REFERENCE, "Reference|edit, empty|Type to search|Up/Down");
+    SPEAKS(g_pages, HOST_PAGE_REFERENCE, "Reference|edit, empty|Type to search||Up/Down");
 }
 
 int main(void)

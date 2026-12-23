@@ -49,7 +49,7 @@ static int title_height(int dpi)
 static int title_height(int dpi)
 {
     (void)dpi;
-    return 40;      /* SDL knows the real one only after the window is shown */
+    return HOST_TITLE_POINTS;   /* SDL knows the real one only after the window is shown */
 }
 #endif
 

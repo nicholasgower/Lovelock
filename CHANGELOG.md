@@ -4,20 +4,30 @@
 
 ### Added
 
+- **High contrast and large text for Lovelock's menus (`docs/OVERLAY.md`, #59):**
+  **Menu contrast** and **Menu text size** on the Display tab change every page
+  Lovelock draws, including the error page and first-run setup.  Both follow Windows
+  unless you choose: a contrast theme, or a text size of 150% or more.  Tab now
+  reaches the buttons of the sound device, shortcut and reference pages, and text
+  that was cut off in small windows now fits.  The game itself looks the same.
 - **Gamepad support (`docs/GAMEPAD.md`, #48):** connect a gamepad and play, next to
   the mouse and keyboard.  The left stick or directional pad moves the pointer, A
   clicks, B cancels, the right stick scrolls the map, and Start opens the Lovelock
   menu, which the gamepad can use too.  The buttons follow the SNES version, and you
   can change them on the Keyboard shortcuts page.  The
   pointer speed, stick deadzone and a switch are on the Input tab of the settings.
-  This needs an SDL2 build, such as the Linux release; the Windows release does not
-  have it yet.
+  The Windows and Linux releases have it; a Windows build without SDL2 does not.
 - **Menus read aloud (`docs/SPEECH.md`, #60):** Lovelock can read its menu, settings,
   reference, guide, saved planets and messages aloud with your system's voice.  Turn on
   **Read menus aloud** on the Audio tab or press Ctrl+F10; Ctrl+Shift+F10 reads the page
   again.  The game's own picture cannot be read.  Off by default; works offline on
   Windows and, with speech-dispatcher, on Linux.  Also `--speech` and `--speech-rate`,
   `SIMEARTH_SPEECH` and `SIMEARTH_SPEECH_RATE`, or prefs `speech` and `speech_rate`.
+- **Easier keys and clicks (`docs/ACCESSIBILITY.md`, #63):** new options on the Input
+  tab help if you cannot hold keys or buttons, or press them quickly.  Shift, Ctrl and
+  Alt can stay down for the next key, a mouse button can stay down until you click
+  again, you can have more time for a double-click, and a held key can repeat in the
+  game's text fields.  All of them are off by default.
 - **Pause when you look away (`docs/QOL.md`, #29):** turn on **Pause unfocused** or
   **Pause minimized** on the Enhancements tab to stop time while another window is
   active or while the game is minimized.  Coming back brings back the speed you had,
@@ -69,6 +79,26 @@
   land in the Edit window, and Ctrl+Shift+Backspace redoes it.  Pause first: land
   that the planet has changed since is left alone.  Placing, moving and events
   cannot be undone.  Off by default.
+- **Guided goals (`docs/GUIDE.md`, #58):** three goals for a Random World, from first
+  life to a growing civilization, with your progress and hints in a small panel.  The
+  game itself does not change.  Off by default; under **Guide** in the F9 menu.
+- **Extension packs (`docs/EXTENSION_PACKS.md`, #77):** share topics for the Reference,
+  shortcuts and picture settings as a folder.  Put a pack into `extensions` in your data
+  folder and turn it on under **Extension packs** in the F9 menu, which shows what it
+  holds first.  Packs are off until you turn them on.  They contain no programs and
+  cannot change the game's rules or your saves.
+- **Native Wayland windows on Linux:** start Lovelock with `SDL_VIDEODRIVER=wayland`
+  for a sharp picture on scaled monitors.  It also works on Wayland systems without
+  XWayland now.  Please report how it does on your desktop: it has only been tested
+  without a screen.
+- **Assists (`docs/ASSISTS.md`, #57):** the F9 menu has an Assists page that makes the
+  planet you are playing easier.  Have fewer random disasters or none, and get the
+  energy you spend straight back.  Both are off unless you turn them on.  The menu and
+  the window title show when one is on.  They end when you start or load a planet or
+  close Lovelock, and saves stay ordinary planet files.
+- **Colour sets (`docs/QOL.md`, #61):** **Colours** on the Picture tab changes the
+  game's 16 colours for protanopia, deuteranopia or tritanopia, or for more contrast.
+  Saves and screenshots keep the game's own colours.
 
 ### Changed
 
@@ -78,6 +108,12 @@
   start; older backups and screenshots stay where they are.  If the folder disappears
   while you play, the save fails with a message and your planet goes on.  `--data-dir`
   and launchers still move everything.
+- **SDL2 on Windows (`docs/QOL.md`, #48):** the Windows release now builds the game with
+  SDL2 instead of Win32 GDI, so gamepads work.  Lovelock asks you to build
+  again after the update; settings, saves and window place stay.  The download is 1.1 MB
+  larger.  For developers: `scripts\build.ps1` and CMake now need SDL2
+  (`scripts\get_sdl_windows.py`) and stop without it; `-Gdi` or
+  `-DSIMEARTH_USE_SDL2=OFF` builds the old window, without gamepad support.
 
 ### Fixed
 
@@ -89,6 +125,8 @@
   `shared.ndx` and so on is accepted.  Setup called it damaged.
 - **First start on Linux and macOS:** setup no longer takes the current folder for
   your SimEarth folder when the settings file names an `exe` that is gone.
+- **Window larger than the screen:** on a scaled monitor on macOS or Wayland, the
+  first window now takes a smaller size if the usual one does not fit.
 
 ## 0.7.0 — 2026-12-22
 

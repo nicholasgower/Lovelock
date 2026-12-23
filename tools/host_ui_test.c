@@ -8,6 +8,7 @@
  * tools/host_ui_test.py (MSVC or gcc; no game files, no window).  Widget, page
  * and scaled-rendering tests live in tools/host_tests/.
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
@@ -118,6 +119,7 @@ static void test_classification(void)
         { "display_filter", HOST_TAB_PICTURE, 0 },
         { "display_aspect", HOST_TAB_DISPLAY, 0 },
         { "display_scaling", HOST_TAB_DISPLAY, 0 },
+        { "palette", HOST_TAB_PICTURE, 0 },
         { "crt_scanlines", HOST_TAB_PICTURE, 0 },
         { "crt_mask", HOST_TAB_PICTURE, 0 },
         { "crt_softness", HOST_TAB_PICTURE, 0 },
@@ -164,8 +166,12 @@ static void test_classification(void)
         { "event_toast", HOST_TAB_ENHANCEMENTS, 0 },
         { "checklist", HOST_TAB_ENHANCEMENTS, 0 },
         { "screen_cards", HOST_TAB_ENHANCEMENTS, 0 },
+        { "goals", HOST_TAB_ENHANCEMENTS, 0 },
         { "guide_seen", HOST_TAB_ENHANCEMENTS, 0 },
+        { "extensions", HOST_TAB_ENHANCEMENTS, 0 },
         { "screenshot_format", HOST_TAB_DISPLAY, 0 },
+        { "ui_contrast", HOST_TAB_DISPLAY, 0 },
+        { "ui_text_size", HOST_TAB_DISPLAY, 0 },
         { "game_dir", HOST_TAB_ADVANCED, 1 },
         { "exe", HOST_TAB_ADVANCED, 1 },
         { "mouse_wheel", HOST_TAB_INPUT, 0 },
@@ -176,6 +182,12 @@ static void test_classification(void)
         { "gamepad", HOST_TAB_INPUT, 0 },
         { "gamepad_speed", HOST_TAB_INPUT, 0 },
         { "gamepad_deadzone", HOST_TAB_INPUT, 0 },
+        { "sticky_modifiers", HOST_TAB_INPUT, 0 },
+        { "toggle_right_click", HOST_TAB_INPUT, 0 },
+        { "drag_lock", HOST_TAB_INPUT, 0 },
+        { "double_click", HOST_TAB_INPUT, 0 },
+        { "key_repeat", HOST_TAB_INPUT, 0 },
+        { "key_repeat_delay", HOST_TAB_INPUT, 0 },
         { "keymap", HOST_TAB_INPUT, 1 },
         { "window_state", HOST_TAB_DISPLAY, 0 },    /* hidden */
     };

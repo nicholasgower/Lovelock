@@ -206,12 +206,31 @@ def run_test(exe: Path) -> bool:
     return p.returncode == 0
 
 
+def unaudited_pages() -> list[str]:
+    """Overlay pages without a layout check: tools/host_tests/layout_audit.h must
+    see every page (docs/OVERLAY.md, "Accessibility")."""
+    pages = [p for p in (ROOT / "src").rglob("*.c") if "gen" not in p.parts
+             and re.search(r"^static const HostPageDef ", p.read_text(encoding="utf-8"),
+                           re.M)]
+    tests = [*(TOOLS / "host_tests").glob("*_test.c"), TOOLS / "map_inspector_test.c"]
+    seen = "\n".join(t for t in (p.read_text(encoding="utf-8") for p in tests)
+                     if "layout_check(" in t)
+    # The inspector's test names its sources in map_inspector_test.py.
+    seen += "map_inspector.c" if "map_inspector.h" in seen else ""
+    if len(pages) < 13:
+        raise RuntimeError(f"cannot find the overlay pages, only {pages}")
+    return [str(p.relative_to(ROOT)) for p in pages if p.name not in seen]
+
+
 def run_c_selftests(compiler: str, only: str | None, verbose: bool) -> bool:
     tests = discover_tests(only)
     if not tests:
         print(f"no C test matches {only!r}", file=sys.stderr)
         return False
     ok = check_pages_speak()
+    for page in unaudited_pages():
+        print(f"{page}: no test calls layout_check() for this page", file=sys.stderr)
+        ok = False
     for test in tests:
         exe = compile_test(test, compiler, verbose)
         if exe is None:
@@ -777,7 +796,7 @@ class BootSuite:
                         *["pad:press:Up"] * overlay_rows.ups_from_end("SHORTCUTS"),
                         "pad:press:A",
                         *["pad:press:Down"] * overlay_rows.shortcut_downs("fullscreen"),
-                        "pad:press:LB", "snap:page", "pad:press:A", "pad:press:Y",
+                        "pad:press:Left", "snap:page", "pad:press:A", "pad:press:Y",
                         "pad:press:A", "pad:press:B", "pad:press:B", "pad:press:B",
                         "pad:press:Y"],
              ["overlay", "menu_open", "open", "close", "menu_close", "fullscreen"],
@@ -1227,6 +1246,135 @@ class BootSuite:
                     fails.append(f"{snap}: no title text")
         self.check(name, fails)
 
+    def run_assist_cases(self) -> None:
+        """Input assists (issue #63) through the backend's own key and mouse
+        handlers.  The game must get what ordinary input would give it."""
+        g = ["--game-dir", str(self.game)]
+        env = {"SIMEARTH_SOUND": "none", "SIMEARTH_SCRIPT_HOLDS": "850:window:7"}
+
+        def run(name: str, args: list[str], events: list, body: str = "# c\n"):
+            t, script = 900, []
+            for e in events:
+                if isinstance(e, int):
+                    t += e
+                else:
+                    script.append(f"{t}:{e}")
+                    t += 60
+            r = self.run(name, g + args, prefs_body=body, env_extra=env,
+                         seconds=t // 1000 + 3, ui_script=";".join(script))
+            r["keys"] = [("+" if kind == "make" else "-") + scan + ascii_
+                         for kind, scan, ascii_ in re.findall(
+                             r"\[IRQ09\] (make|break) scan=(\w+) ascii=(\w+)",
+                             r["text"])]
+            r["mouse"] = [("+" if way == "down" else "-") + "LR"[int(b)]
+                          for b, way in re.findall(
+                              r"\[HOST\] mouse button (\d) (down|up) at", r["text"])]
+            return r, [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+
+        sticky = ["--sticky-modifiers"]
+
+        # One key after the other gives the game the same as the chord.
+        for name, mods, key in (("ctrl", ["CTRL"], "K"), ("shift", ["SHIFT"], "K"),
+                                ("shift_digit", ["SHIFT"], "2"), ("alt", ["ALT"], "K"),
+                                ("ctrl_shift", ["CTRL", "SHIFT"], "K")):
+            plain, fails = run(f"chord_{name}", [], [
+                *(f"down:{m}" for m in mods), f"press:{key}",
+                *(f"up:{m}" for m in reversed(mods)), "press:K"])
+            r, more = run(f"sticky_{name}", sticky,
+                          [*(f"press:{m}" for m in mods), f"press:{key}", "press:K"])
+            fails += more
+            # In SDL builds the script types "2" with Shift; a keyboard types "@".
+            plain["keys"] = ["+0340" if k == "+0332" else k for k in plain["keys"]]
+            if len(plain["keys"]) != 2 * len(mods) + 4 or r["keys"] != plain["keys"]:
+                fails.append(f"sticky {r['keys']}, chord {plain['keys']}")
+            self.check(f"assist_sticky_{name}", fails)
+
+        # Locked until pressed again, and with a click instead of a key.
+        r, fails = run("sticky_lock", sticky, [
+            "press:SHIFT", "press:SHIFT", "press:K", "press:K", "press:SHIFT",
+            "press:K", "press:SHIFT", "click:320:340", 200, "press:K"])
+        got = [k for k in r["keys"] if k[0] == "+" or k[1:3] == "2A"]
+        want = ["+2A00", "+254B", "+254B", "-2A00", "+256B", "+2A00", "-2A00", "+256B"]
+        if got != want or r["mouse"] != ["+L", "-L"]:
+            fails.append(f"keys {got}, want {want}; mouse {r['mouse']}")
+        self.check("assist_sticky_lock_and_click", fails)
+
+        # Lovelock's shortcuts see it too; focus loss and pages let go.
+        for name, events, want in (
+                ("focus", ["press:CTRL", "window:blur", "window:focus", "press:K"],
+                 ["+1D00", "-1D00", "+256B", "-2500"]),
+                ("alt_focus", ["press:ALT", "window:blur", "window:focus", "press:K"],
+                 ["+256B", "-2500"]),
+                ("page", ["press:CTRL", "press:F9", "press:ESC", "press:K"],
+                 ["+1D00", "-1D00", "+256B", "-2500"])):
+            r, fails = run(f"sticky_{name}", sticky, events)
+            if r["keys"] != want:
+                fails.append(f"keys {r['keys']}, want {want}")
+            if name == "page" and "[UI] open" not in r["text"]:
+                fails.append("Ctrl, then F9 did not open the settings")
+            self.check(f"assist_sticky_{name}", fails)
+
+        def btn(b, down):
+            return f"button:320:340:{b}:{down}"
+
+        right = [btn(1, 1), btn(1, 0)]
+        left = [btn(0, 1), btn(0, 0)]
+        for name, args, events, want in (
+                ("off", [], [*right, *right, btn(0, 1), 900, btn(0, 0)],
+                 "+R -R +R -R +L -L"),
+                ("right", ["--toggle-right-click"], [*right, 500, *right, *left],
+                 "+R -R +L -L"),
+                ("right_focus", ["--toggle-right-click"],
+                 [*right, "window:blur", "window:focus", *right, *right], "+R +R -R"),
+                ("right_page", ["--toggle-right-click"],
+                 [*right, "press:F9", "press:F9", *right, *right], "+R +R -R"),
+                ("drag", ["--drag-lock", "500"],
+                 [*left, btn(0, 1), 600, btn(0, 0), 500, *left, *left],
+                 "+L -L +L -L +L -L")):
+            r, fails = run(f"mouse_{name}", args, events)
+            if " ".join(r["mouse"]) != want:
+                fails.append(f"mouse {r['mouse']}, want {want}")
+            if name.endswith(("focus", "page")) and \
+                    r["text"].count("focus-lost release mouse buttons=0x2") != 1:
+                fails.append("the held button was not released")
+            self.check(f"assist_mouse_{name}", fails)
+
+        # Repeats are presses only, with one release, as from a PC keyboard.
+        r, fails = run("repeat", ["--key-repeat", "10", "--key-repeat-delay", "300"],
+                       ["down:K", 900, "up:K", 500, "down:ENTER", 900, "up:ENTER"])
+        k = [x for x in r["keys"] if x[1:3] == "25"]
+        if not 5 <= len(k) <= 9 or k != ["+256B"] * (len(k) - 1) + ["-2500"]:
+            fails.append(f"K: {k}")
+        if r["keys"].count("+1C0D") != 1:
+            fails.append("Enter repeated")
+        self.check("assist_repeat", fails)
+        r, fails = run("repeat_off", [], ["down:K", 900, "up:K"])
+        if r["keys"] != ["+256B", "-2500"]:
+            fails.append(f"keys {r['keys']} by default")
+        self.check("assist_repeat_off", fails)
+
+        # Settings file, then environment, then command line; quiet by default.
+        body = ("sticky_modifiers = on\ntoggle_right_click = on\ndrag_lock = 400\n"
+                "double_click = 700\nkey_repeat = 5\nkey_repeat_delay = 300\n")
+        over = {"SIMEARTH_STICKY_MODIFIERS": "0", "SIMEARTH_DRAG_LOCK": "600",
+                "SIMEARTH_KEY_REPEAT": "10"}
+        cli = ["--drag-lock", "800", "--no-toggle-right-click",
+               "--double-click", "1100", "--key-repeat-delay", "600"]
+        fails = []
+        for args, prefs, extra, want in (
+                ([], "# c\n", {}, []),
+                ([], body, {}, ["sticky=1 right=1 drag=400 double=700 repeat=5/300"]),
+                ([], body, over,
+                 ["sticky=0 right=1 drag=600 double=700 repeat=10/300"]),
+                (cli, body, over,
+                 ["sticky=0 right=0 drag=800 double=1100 repeat=10/600"])):
+            r = self.run("assist_options", g + args, prefs_body=prefs,
+                         env_extra={**env, **extra}, seconds=1)
+            got = re.findall(r"\[HOST\] assists ([^\r\n]+)", r["text"])
+            if got != want:
+                fails.append(f"{got}, want {want}")
+        self.check("assist_options", fails)
+
     def run_mute_cases(self) -> None:
         """Focus and minimize events through ui_wndproc / the SDL event handler."""
         g = ["--game-dir", str(self.game)]
@@ -1432,9 +1580,14 @@ class BootSuite:
              (320, 0, 1920, 1440), "curved"),
             ("crt_all_off", {"filter": "crt"}, "1280x700", (0, 0, 1280, 700), "exact"),
             ("gamma", {}, "1280x700", (0, 0, 1280, 700), "gamma"),
+            ("palette", {}, "1280x700", (0, 0, 1280, 700), "palette"),
         ]
         off = [f"--crt-{k}=0" for k in ("scanlines", "mask", "softness")]
-        extra = {"crt_all_off": off, "gamma": ["--gamma=50"]}
+        extra = {"crt_all_off": off, "gamma": ["--gamma=50"],
+                 "palette": ["--palette=deuteranopia"]}
+        table = (ROOT / "src/recomp/host/host_palette.c").read_text("utf-8")
+        sets = [{bytes.fromhex(v) for v in re.findall(r"0x(\w{6})", part)} for part in
+                re.findall(r"\n    \{ +/\*.*?\n    \}", table, re.S)]
         for name, opts, spec, rect, look in cases:
             w, h = (int(v) for v in spec.split(":")[0].split("x"))
             img, fails = self.display_case(name, opts, (w, h), rect,
@@ -1451,6 +1604,10 @@ class BootSuite:
                     levels = {v for c in colors(img[2]) for v in c}
                     if n > 17 or 170 in levels or 195 not in levels:
                         fails.append(f"{n} colors, levels {sorted(levels)}")
+                elif look == "palette":
+                    extra_colors = {bytes(c) for c in colors(img[2])} - sets[2]
+                    if len(sets) != 5 or extra_colors or n < 8:
+                        fails.append(f"{n} colors, not of the set: {extra_colors}")
                 elif look == "curved":
                     corners = [(x, y) for x in (rect[0], rect[0] + rect[2] - 1)
                                for y in (0, h - 1)]
@@ -1515,6 +1672,66 @@ class BootSuite:
         self.check("display_sdl_mode", [] if want in r["text"] else
                    [f"missing {want!r}; have " + ", ".join(sorted(set(
                        re.findall(r"virtual UI .*", r["text"]))))])
+
+    def run_look_cases(self) -> None:
+        """Menu contrast and text size: from the settings, live, from the system
+        and never in the game's own picture."""
+        g = ["--game-dir", str(self.game)]
+
+        def border(img: tuple[int, int, bytes], scale: int) -> bytes | None:
+            """The color of the settings panel's top edge if it is where a view
+            of this scale has it."""
+            w, h, _px = img
+            v = (w // scale, h // scale)
+            small = v[0] < 380 or v[1] < 240
+            pw = min(560, v[0] - (8 if small else 20))
+            x, y = (v[0] - pw) // 2 * scale + 40 * scale, (4 if small else 10) * scale
+            edge = {pixel(img, x, y + d) for d in range(scale)}
+            inside = pixel(img, x, y + scale)
+            return edge.pop() if len(edge) == 1 and inside not in edge | {WHITE} else None
+
+        def look(name: str, script: str, wants: dict[str, tuple[int, bytes]],
+                 text: list[str], body: str = "# none\n", args: list[str] = [],
+                 env: dict | None = None) -> None:
+            r = self.run("look_" + name, g + args, prefs_body=body, ui_script=script,
+                         env_extra={"SIMEARTH_UI_CLIENT": "1280x700", **(env or {})},
+                         seconds=5)
+            fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+            for snap, (scale, color) in wants.items():
+                img = read_ppm(r["dir"] / "work" / f"ui_{snap}.ppm")
+                got = border(img, scale)
+                if got != color:
+                    fails.append(f"{snap}: panel edge {got} at {scale}x, wanted {color}")
+            for t in text:
+                if t not in r["text"]:
+                    fails.append(f"missing {t!r}")
+            if not text and "[UI] look " in r["text"]:
+                fails.append("the default look left a trace")
+            after = r["dir"] / "work" / "ui_after.ppm"
+            if after.is_file():
+                fails += pure_guest(read_ppm(after), 2, (0, 0, 1280, 700))
+            self.check("look_" + name, fails)
+
+        shot = "900:press:CTRL+F9;1000:snap:page"
+        look("default", shot, {"page": (2, PANEL_BORDER)}, [])
+        both = "[UI] look high_contrast=1 large_text=1"
+        look("prefs", shot, {"page": (4, WHITE)}, [both],
+             body="ui_contrast = high\nui_text_size = large\n")
+        look("system", shot, {"page": (4, WHITE)}, [both],
+             env={"SIMEARTH_SYSTEM_LOOK": "contrast,large"})
+        look("normal_beats_system", shot, {"page": (4, PANEL_BORDER)},
+             ["[UI] look high_contrast=0 large_text=1"],
+             args=["--ui-contrast", "normal"],
+             env={"SIMEARTH_SYSTEM_LOOK": "contrast,large"})
+        # Live, one after the other, and back; the game looks the same afterwards.
+        contrast = overlay_rows.downs("ui_contrast", 1000)
+        look("live", "900:press:CTRL+F9;" + contrast +
+             "1200:key:LEFT;1250:snap:high;1300:key:DOWN;1320:key:LEFT;1350:snap:both;"
+             "1400:key:RIGHT;1450:snap:contrast;1500:press:CTRL+F9;1700:snap:after",
+             {"high": (2, WHITE), "both": (4, WHITE), "contrast": (2, WHITE)},
+             ["[UI] set ui_contrast=high source=prefs mode=live",
+              "[UI] set ui_text_size=large source=prefs mode=live", both,
+              "[UI] look high_contrast=1 large_text=0"])
 
     def run_pointer_cases(self) -> None:
         """Pointer speed, ring and size (issue #50), with a simulated system
@@ -1909,9 +2126,11 @@ def main() -> int:
     suite.run_boot_cases()
     suite.run_shortcut_cases()
     suite.run_gamepad_cases()
+    suite.run_assist_cases()
     suite.run_mute_cases()
     suite.run_output_cases()
     suite.run_client_cases()
+    suite.run_look_cases()
     suite.run_pointer_cases()
     suite.run_window_cases()
     suite.run_display_cases()

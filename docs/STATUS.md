@@ -1,4 +1,4 @@
-# Lovelock — status snapshot
+# Lovelock â€” status snapshot
 
 Date: 2026-12-18.  Supersedes the earlier post-merge investigation notes; the
 old BDA shift-flag / click investigation is historical (DOSBox comparison
@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 128 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 61 | `tools/playtest.py` |
+| Playtest scenarios | 65 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -37,7 +37,7 @@ link here from other documents.
   bootstrap opened outside a terminal with no arguments now shows a 640x400
   pixel-style builder window (Win32 GDI on Windows with a GUI-subsystem,
   no-console-flash exe; bundled static SDL2 on Linux; `--gui` forces it from
-  a terminal).  It provides a SimEarth folder field + Browse + live 10-file
+  a terminal).  The game it builds uses the bundled static SDL2 on both.  It provides a SimEarth folder field + Browse + live 10-file
   required-file checklist, editable data folder (per-user default, saved in
   `builder.ini`), progress bar, scrolling build log pane, **Build Lovelock**,
   **Play Lovelock** (menu hides while the game runs and returns when it
@@ -155,9 +155,9 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  69,169 game-free C checks + 70 headless boot cases (113 on SDL2) for the tabbed Ctrl+F9 settings
+  2,673,546 game-free C checks + 70 headless boot cases (113 on SDL2) for the tabbed Ctrl+F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 529 recorded option cases.
+  `tools/settings_golden_test.py` matches 589 recorded option cases.
 - **Pointer options (`docs/QOL.md`, #50):** speed, acceleration, ring and size work on
   both builds with a simulated system pointer (941 C checks, 5 boot cases).  Speed
   also works with real X11 pointer movement under Xvfb.  Not yet tried on a real
@@ -166,20 +166,27 @@ link here from other documents.
   the guide pages, restart and quit; time can stop while it is open.  Covered by
   `tools/host_tests/page_hub_test.c`, two boot cases and the `lovelock_menu` playtest.
   Not yet tried in a real window.
+- **Accessible menus (`docs/OVERLAY.md`, #59):** a high contrast look and large text
+  for every page Lovelock draws, by setting or from Windows.  Every page's test
+  checks its layout, contrast and focus in each look.  Not yet looked at on a real
+  desktop, and screen readers cannot read the pages.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
   come back on the next start.  Covered by 970 C checks and, on SDL's dummy
   driver, 20 boot cases; not yet tried in a real window or on two monitors.
 - **Monitor scaling (`docs/QOL.md`):** per-monitor sizes, drawing and pointer on
   Windows and macOS.  Covered by 5,346 C checks at 100 to 300% and 11 SDL2 boot
-  cases with simulated scaling; not tried on real scaled monitors, and native
-  Wayland is not validated.
+  cases with simulated scaling; not tried on real scaled monitors.
+- **Native Wayland (`docs/QOL.md`):** the packaged Linux programs can open a native
+  window, but use XWayland first.  `tools/linux_wayland_test.py` passes in Sway and
+  Weston without a screen; not tried on a real desktop.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
   whatever the prefs file holds, and Ctrl+F9 can reset it.  `tools/safe_mode_test.py`
   passes 27 headless cases on both builds.
 - **Display settings (`docs/VIDEO.md` section 6):** filter (nearest, sharp, CRT),
   aspect (square, 4:3, stretch) and scaling work windowed and fullscreen on both
   builds, with tests of placement, pixels and clicks.  Seven more settings tune the
-  CRT filter, brightness and gamma (#46).  No one has looked at any of them in a real
+  CRT filter, brightness and gamma (#46), and four color sets help with color
+  blindness or low contrast (#61); they are checked with models, not by people.  No one has looked at any of them in a real
   window yet.
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
@@ -189,18 +196,20 @@ link here from other documents.
   window resolution with zoom, legend and PNG export.  Covered by
   `tools/host_tests/mapview_test.c` and the `map_viewer` playtest.  Not yet
   looked at on a real desktop.
+- **Assists (`docs/ASSISTS.md`):** F9 > Assists: fewer or no random disasters, and
+  energy that comes back, for the planet being played.  Kept in memory only.
 - **Event log (`docs/EVENT_LOG.md`):** F9 > Event log lists the game's notices with
   their dates, by planet.  Covered by `tools/host_tests/events_test.c`,
   `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
   real desktop.
 - **Guide (`docs/GUIDE.md`):** F9 > Guide and an optional panel with a checklist for a
-  first planet and cards that explain the game's windows.  Covered by
-  `tools/host_tests/guide_test.c` and the `first_planet` and `screen_cards` playtests.
-  Not yet looked at on a real desktop.
+  first planet, goals for a Random World and cards that explain the game's windows.
+  Covered by `tools/host_tests/guide_test.c` and the `first_planet`, `screen_cards`
+  and `goals` playtests.  Not yet looked at on a real desktop.
 - **Saved planets (`docs/SAVE_MANAGER.md`, #34):** F9 > Saved planets lists saves, quick
   saves and backups with map previews, and loads, copies, renames or removes them.
-  Covered by two C tests and the `save_manager` playtest.  Import and export are open
-  (#39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
+  Covered by two C tests and the `save_manager` playtest.  Import and export are on
+  a page of their own (`docs/SAVE_BUNDLES.md`, #39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
   have not been tried.
 - **Reading menus aloud (`docs/SPEECH.md`):** off by default; Lovelock's own pages and
   messages are read through SAPI or speech-dispatcher.  The game's picture is not

@@ -7,6 +7,7 @@
  *   map_inspector_test cells FILE   print every cell of a 640 KB memory image
  */
 #include "host_tests/host_test.h"
+#include "host_tests/layout_audit.h"
 #include "host/map_inspector.h"
 #include "recomp_symbols.h"
 #include "ui_geometry.h"
@@ -556,6 +557,7 @@ static void test_page(void)
     map_inspector_describe(&mi, line, sizeof line);
     CHECK(strstr(line, "map 53,36 Layer0 | Surface=Biome5 | Altitude=2000 m") == line);
     CHECK(host_pages_update(&pages, &s) == 1);
+    layout_check(&pages, "map inspector");
     CHECK(opaque(&s, 314, 218, 420, 240) > 1000 && !opaque(&s, 0, 0, 640, 200));
     /* Same cell and pointer: no redraw.  Moved in the cell: follow it. */
     unsigned long frame = pages.frame;
@@ -611,6 +613,8 @@ static void test_page(void)
     CHECK(!memcmp(g_copy, g_mem, MEM));     /* the guest never changed */
     host_pages_set_client(&pages, 640, 350);
 
+    layout_check(&pages, "pinned map inspector");
+
     /* Held: the cell stays, its layer, legend and values stay current. */
     update(&mi, 620, 30);
     CHECK(!mi.on_map && mi.hit.layer == GUEST_LAYER_TERRAIN);
@@ -635,6 +639,7 @@ static void test_page(void)
     put_cell(53, 36, 0x0E00 | (4 << 5) | 14, 0xD4);     /* with a Pop row */
     update(&mi, 620, 30);
     CHECK(mi.fields == MAP_FIELDS_MAX && mi.legend.rows == 13);
+    layout_check(&pages, "longest map legend");
     static const int small[][2] = { { 480, 263 }, { 320, 200 }, { 200, 110 } };
     for (int i = 0; i < 3; i++) {
         host_pages_set_client(&pages, small[i][0], small[i][1]);

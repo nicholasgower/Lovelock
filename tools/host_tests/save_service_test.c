@@ -22,6 +22,7 @@
 #endif
 #include "host_test.h"
 #include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/file_dialog.h"
 #include "recomp/runtime16.h"
 #include "recomp/host/autosave.h"
@@ -719,6 +720,7 @@ static void test_ui(void)
     for (int i = 0; i < 3; i++) {
         host_pages_set_client(&g_pages, size[i][0], size[i][1]);
         CHECK(host_pages_render(&g_pages, &s) == 1);
+        layout_check(&g_pages, "save question");
         for (int b = 0; b < 2; b++)
             CHECKF(save_ui_button(b, &r) && r.x >= 0 && r.y >= 0 &&
                    r.x + r.w <= size[i][0] && r.y + r.h <= size[i][1],

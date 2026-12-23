@@ -2,6 +2,7 @@
  * page_shortcuts_test.c - the overlay page that changes host shortcuts, opened
  * from the settings overlay and driven by keyboard and mouse.
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/device_volumes.c
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/page_shortcuts.c
@@ -14,6 +15,7 @@
  */
 #include "host_test.h"
 #include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/host_ui.h"
 #include "settings_stubs.h"
 #include "recomp/host/host_actions.h"
@@ -278,6 +280,10 @@ static void test_render(void)
             if (step == 6) ui_key(HOST_UI_KEY_ESCAPE), ui_key(HOST_UI_KEY_BACKSPACE);
             memset(now, 0x55, bytes);
             CHECK(host_ui_render_rgb(&g_ui, now, w, h));
+            /* The text below the list has the whole name. */
+            static const char *const names[] = { "Save a s", "Toggle f", "Open or", NULL };
+            la_data = names;
+            if (!i) layout_check(g_pages, "shortcuts");
             CHECKF(memcmp(now, was, bytes) != 0, "%dx%d: step %d looks the same",
                    w, h, step);
             memcpy(was, now, bytes);
@@ -305,6 +311,10 @@ static void test_speech(void)
     setup(NULL);
     open_page();
     SPEAKS(g_pages, HOST_PAGE_SHORTCUTS, "Keyboard shortcuts|Open or close settings, first key, F9|Esc");
+    /* A button has the keyboard; the row stays marked but is not the focus. */
+    ui_key(HOST_UI_KEY_TAB);
+    SPEAKS(g_pages, HOST_PAGE_SHORTCUTS, "Keyboard shortcuts. |, button");
+    CHECK(!strstr(g_spoken, "first key"));
 }
 
 int main(void)

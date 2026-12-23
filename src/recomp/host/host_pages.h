@@ -68,6 +68,7 @@ typedef struct HostPages {
     int dirty;
     unsigned long frame;        /* bumps on every redraw */
     unsigned long inputs;       /* bumps on every key, character and mouse event */
+    const HwAudit *audit;       /* layout tests; NULL otherwise */
 } HostPages;
 
 void host_pages_init(HostPages *p, const HostPagesHost *host);
@@ -92,7 +93,8 @@ int host_pages_visible(const HostPages *p);
 void host_pages_set_client(HostPages *p, int w, int h);
 HwView host_pages_view(const HostPages *p);
 void host_pages_set_scale(HostPages *p, int forced);        /* 0 = auto */
-void host_pages_set_theme(HostPages *p, const HwTheme *t);  /* NULL = default */
+/* Colors and text size of every page; NULL = the default look. */
+void host_pages_set_theme(HostPages *p, const HwTheme *t);
 
 /* Input.  Mouse positions are client px and become logical px for pages. */
 /* Esc closes the top page and F9 every page, unless the top page returns HANDLED

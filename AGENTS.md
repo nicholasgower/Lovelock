@@ -65,6 +65,7 @@ py -3.14 tools\check_hook_names.py
 py -3.14 tools\crash_triage.py --selftest
 py -3.14 tools\debug_run.py --selftest
 py -3.14 tools\inspect_miss.py --selftest
+py -3.14 scripts\get_sdl_windows.py          # once: pinned SDL2 for MSVC builds
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 py -3.14 tools\smoke_test.py
 py -3.14 tools\crash_report_test.py
@@ -119,8 +120,10 @@ suites that boot the game use a virtual clock, so waits cost no time;
 simulation overrides, pacing or the lifter.
 
 CMake also works: `cmake -S . -B build/cmake` then
-`cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator,
-Win32 GDI window).  SDL2 build with MSYS2 gcc + Ninja:
+`cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator).
+Windows builds use SDL2 and stop if it is missing.  For the Win32 GDI window (no
+gamepads) use `scripts\build.ps1 -Gdi` or `-DSIMEARTH_USE_SDL2=OFF`; keep both
+compiling.  Build with MSYS2 gcc + Ninja:
 `cmake -S . -B build/sdl -G Ninja -DCMAKE_C_COMPILER=C:/msys64/ucrt64/bin/gcc.exe -DCMAKE_PREFIX_PATH=C:/msys64/ucrt64 -DCMAKE_BUILD_TYPE=Release && cmake --build build/sdl`
 with `C:\msys64\ucrt64\bin` on PATH at run time; smoke with
 `py -3.14 tools\smoke_test.py --exe build\sdl\Lovelock.exe`.
@@ -207,11 +210,14 @@ add status history or counts here; put details in the topic doc.
 | Speed menu and pacing | `docs/MENU_SPEED.md` |
 | Input, interrupts, timers | `docs/IRQ.md` |
 | Opt-in features and hooks | `docs/ENHANCEMENTS.md` |
+| Assists (fewer disasters, free energy) | `docs/ASSISTS.md` |
 | CLI, prefs, window, file dialogs | `docs/QOL.md` |
 | Undo of land edits, the Edit tools | `docs/MAP_UNDO.md` |
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
 | Gamepads | `docs/GAMEPAD.md` |
 | Reading pages and messages aloud | `docs/SPEECH.md` |
+| Extension packs | `docs/EXTENSION_PACKS.md` |
+| Sticky keys, held buttons, key repeat, double-click time | `docs/ACCESSIBILITY.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
 | Autosaves, listing autosaves and backups | `docs/AUTOSAVE.md` |

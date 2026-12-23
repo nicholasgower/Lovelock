@@ -65,7 +65,7 @@ static const char *title(void)
     static char out[WINDOW_TITLE_MAX];
     GuestState s;
     guest_state_read(g_mem, MEM_BYTES, &s);
-    window_title_format(&s, out, sizeof out);
+    window_title_format(&s, 0, out, sizeof out);
     return out;
 }
 
@@ -154,7 +154,7 @@ static void test_title(void)
     CHECK_STR(title(), "Lovelock");
     put_planet("Earth", 7, 8, 4500, 1990, 0, 0, 0, 0);
     CHECK_STR(title(), "Lovelock");
-    CHECK(strcmp((window_title_format(NULL, (char *)g_mem, 64), (char *)g_mem),
+    CHECK(strcmp((window_title_format(NULL, 0, (char *)g_mem, 64), (char *)g_mem),
                  "Lovelock") == 0);
 
     static const char *const speeds[] = {
@@ -221,16 +221,16 @@ static void test_truncation(void)
     name[22] = '\0';
     put_planet(name, 1, 7, 0xFFFFFFFFul, 999999, 9, 0, 4, 0);
     guest_state_read(g_mem, MEM_BYTES, &s);
-    window_title_format(&s, full, sizeof full);
+    window_title_format(&s, 0, full, sizeof full);
     CHECK(strstr(full, "(Earth Cambrian)") != NULL);
     CHECK(strstr(full, "- Ultra Fast") != NULL);
     for (size_t cap = 1; cap <= strlen(full); cap++) {
         memset(out, 0x7E, sizeof out);
-        window_title_format(&s, out, cap);
+        window_title_format(&s, 0, out, cap);
         CHECK(strlen(out) < cap && valid_utf8(out) && out[cap] == 0x7E);
         if (cap > 4) CHECK(strcmp(out + strlen(out) - 3, "...") == 0);
     }
-    window_title_format(&s, out, 0);
+    window_title_format(&s, 0, out, 0);
 }
 
 static void test_update(void)
@@ -256,6 +256,15 @@ static void test_update(void)
     CHECK_STR(t.text, "Lovelock - Mars, 12.4 Years - Paused");
     s.time_digit = 5;
     CHECK(window_title_update(&t, &s) == 1);
+    /* An assist shows at once, and so does its end. */
+    t.assisted = 1;
+    CHECK(window_title_update(&t, &s) == 1);
+    CHECK_STR(t.text, "Lovelock (assisted) - Mars, 12.5 Years - Paused");
+    CHECK(window_title_update(&t, &s) == 0);
+    t.assisted = 0;
+    CHECK(window_title_update(&t, &s) == 1);
+    CHECK_STR(t.text, "Lovelock - Mars, 12.5 Years - Paused");
+    t.assisted = 1;
     s.timescale = 0;
     s.planet_loaded = 0;
     CHECK(window_title_update(&t, &s) == 1);
@@ -271,8 +280,41 @@ static void test_icon(void)
     CHECK(opaque > APP_ICON_SIZE * APP_ICON_SIZE / 2);
 }
 
-int main(void)
+#ifdef _WIN32
+#include "platform/win_icon.h"
+
+static int icon_width(HICON icon)
 {
+    ICONINFO info;
+    BITMAP bm = { 0 };
+    if (!icon || !GetIconInfo(icon, &info)) return 0;
+    GetObjectA(info.hbmMask, sizeof bm, &bm);
+    if (info.hbmColor) DeleteObject(info.hbmColor);
+    DeleteObject(info.hbmMask);
+    return (int)bm.bmWidth;
+}
+
+/* The icons that win_set_icon() loads, from a program that is not started. */
+static int check_icons(const char *exe)
+{
+    HMODULE mod = LoadLibraryExA(exe, NULL, 0x22);  /* datafile | image resource */
+    int big = icon_width(win_load_icon(mod, SM_CXICON, SM_CYICON));
+    int small_icon = icon_width(win_load_icon(mod, SM_CXSMICON, SM_CYSMICON));
+    int ok = mod && big == GetSystemMetrics(SM_CXICON) &&
+             small_icon == GetSystemMetrics(SM_CXSMICON);
+    printf("%s %s: window icons %d and %d px\n", ok ? "PASS" : "FAIL", exe, big,
+           small_icon);
+    return ok ? 0 : 1;
+}
+#endif
+
+int main(int argc, char **argv)
+{
+#ifdef _WIN32
+    if (argc == 2) return check_icons(argv[1]);
+#endif
+    (void)argc;
+    (void)argv;
     g_mem = (uint8_t *)calloc(1, MEM_BYTES);
     if (!g_mem) return 2;
     test_snapshot();

@@ -116,48 +116,102 @@ void hw_surface_premultiply(const HwSurface *s, uint32_t *dst)
 
 /* ---- theme -------------------------------------------------------------- */
 
-static const HwTheme g_theme_default = { {
-    0x8C000000u,    /* DIM */
-    0xF4121628u,    /* PANEL */
-    0xFF7896D2u,    /* PANEL_BORDER */
-    0xFFFFFFFFu,    /* TITLE */
-    0xFFD7E1F0u,    /* TEXT */
-    0xFF9BAAC3u,    /* TEXT_MUTED */
-    0xFF919BAFu,    /* TEXT_DISABLED */
-    0xFFB4E1FFu,    /* TEXT_VALUE */
-    0xFFA0EBFFu,    /* TEXT_ACTION */
-    0xFFFFD75Au,    /* TEXT_WARN */
-    0xFFFF8282u,    /* TEXT_ERROR */
-    0xFF82E696u,    /* TEXT_OK */
-    0xFFFFFFFFu,    /* TEXT_SELECTED */
-    0xFFBEC8DCu,    /* TEXT_SELECTED_DISABLED */
-    0xFF2D5096u,    /* SELECTION */
-    0xFF96BEFAu,    /* SELECTION_BORDER */
-    0xB4202E4Eu,    /* HOVER */
-    0xFF233764u,    /* BUTTON */
-    0xFF2D5096u,    /* BUTTON_FOCUS */
-    0xFF6E8CC8u,    /* BUTTON_BORDER */
-    0xFFB4DCFFu,    /* BUTTON_BORDER_FOCUS */
-    0xFF1A2036u,    /* BUTTON_DISABLED */
-    0xFF080A14u,    /* FIELD */
-    0xFF82AAE6u,    /* FIELD_BORDER */
-    0xFFB4E6FFu,    /* CARET */
-    0xFF0C1020u,    /* SCROLL_TRACK */
-    0xFF7896D2u,    /* SCROLL_THUMB */
-    0xFF26304Cu,    /* TOOLTIP */
-    0xFF96BEFAu,    /* TOOLTIP_BORDER */
-    0xFF323C5Au,    /* CHART_GRID */
-    0xFFE69F00u,    /* SERIES_1..8: Okabe-Ito, lightened for a dark panel */
-    0xFF56B4E9u,
-    0xFF2FC79Au,
-    0xFFF0E442u,
-    0xFF7D9BFFu,
-    0xFFFF7F50u,
-    0xFFE08FC0u,
-    0xFFE6E6E6u,
-} };
+#define HW_COLORS_DEFAULT { \
+    0x8C000000u,    /* DIM */                                              \
+    0xF4121628u,    /* PANEL */                                            \
+    0xFF7896D2u,    /* PANEL_BORDER */                                     \
+    0xFFFFFFFFu,    /* TITLE */                                            \
+    0xFFD7E1F0u,    /* TEXT */                                             \
+    0xFF9BAAC3u,    /* TEXT_MUTED */                                       \
+    0xFF919BAFu,    /* TEXT_DISABLED */                                    \
+    0xFFB4E1FFu,    /* TEXT_VALUE */                                       \
+    0xFFA0EBFFu,    /* TEXT_ACTION */                                      \
+    0xFFFFD75Au,    /* TEXT_WARN */                                        \
+    0xFFFF8282u,    /* TEXT_ERROR */                                       \
+    0xFF82E696u,    /* TEXT_OK */                                          \
+    0xFFFFFFFFu,    /* TEXT_SELECTED */                                    \
+    0xFFBEC8DCu,    /* TEXT_SELECTED_DISABLED */                           \
+    0xFF2D5096u,    /* SELECTION */                                        \
+    0xFF96BEFAu,    /* SELECTION_BORDER */                                 \
+    0xB4202E4Eu,    /* HOVER */                                            \
+    0xFF233764u,    /* BUTTON */                                           \
+    0xFF2D5096u,    /* BUTTON_FOCUS */                                     \
+    0xFF6E8CC8u,    /* BUTTON_BORDER */                                    \
+    0xFFB4DCFFu,    /* BUTTON_BORDER_FOCUS */                              \
+    0xFF1A2036u,    /* BUTTON_DISABLED */                                  \
+    0xFF080A14u,    /* FIELD */                                            \
+    0xFF82AAE6u,    /* FIELD_BORDER */                                     \
+    0xFFB4E6FFu,    /* CARET */                                            \
+    0xFF0C1020u,    /* SCROLL_TRACK */                                     \
+    0xFF7896D2u,    /* SCROLL_THUMB */                                     \
+    0xFF26304Cu,    /* TOOLTIP */                                          \
+    0xFF96BEFAu,    /* TOOLTIP_BORDER */                                   \
+    0xFF323C5Au,    /* CHART_GRID */                                       \
+    0xFFE69F00u,    /* SERIES_1..8: Okabe-Ito, lightened */                \
+    0xFF56B4E9u,                                                           \
+    0xFF2FC79Au,                                                           \
+    0xFFF0E442u,                                                           \
+    0xFF7D9BFFu,                                                           \
+    0xFFFF7F50u,                                                           \
+    0xFFE08FC0u,                                                           \
+    0xFFE6E6E6u,                                                           \
+}
 
-const HwTheme *hw_theme_default(void) { return &g_theme_default; }
+/* Every text color is at least 7:1 on every background it is drawn on, borders
+ * and focus marks at least 3:1; tools/host_tests/widgets_test.c checks both. */
+#define HW_COLORS_HIGH { \
+    0xD8000000u,    /* DIM */                                              \
+    0xFF000000u,    /* PANEL */                                            \
+    0xFFFFFFFFu,    /* PANEL_BORDER */                                     \
+    0xFFFFFFFFu,    /* TITLE */                                            \
+    0xFFFFFFFFu,    /* TEXT */                                             \
+    0xFFE0E0E0u,    /* TEXT_MUTED */                                       \
+    0xFFBEBEBEu,    /* TEXT_DISABLED */                                    \
+    0xFF9FE8FFu,    /* TEXT_VALUE */                                       \
+    0xFF9FE8FFu,    /* TEXT_ACTION */                                      \
+    0xFFFFE000u,    /* TEXT_WARN */                                        \
+    0xFFFFB0A8u,    /* TEXT_ERROR */                                       \
+    0xFF80FF90u,    /* TEXT_OK */                                          \
+    0xFFFFFFFFu,    /* TEXT_SELECTED */                                    \
+    0xFFD0D0D0u,    /* TEXT_SELECTED_DISABLED */                           \
+    0xFF00307Au,    /* SELECTION */                                        \
+    0xFFFFE000u,    /* SELECTION_BORDER */                                 \
+    0xFF303030u,    /* HOVER */                                            \
+    0xFF101010u,    /* BUTTON */                                           \
+    0xFF00307Au,    /* BUTTON_FOCUS */                                     \
+    0xFFFFFFFFu,    /* BUTTON_BORDER */                                    \
+    0xFFFFE000u,    /* BUTTON_BORDER_FOCUS */                              \
+    0xFF000000u,    /* BUTTON_DISABLED */                                  \
+    0xFF000000u,    /* FIELD */                                            \
+    0xFFFFE000u,    /* FIELD_BORDER */                                     \
+    0xFFFFE000u,    /* CARET */                                            \
+    0xFF202020u,    /* SCROLL_TRACK */                                     \
+    0xFFFFFFFFu,    /* SCROLL_THUMB */                                     \
+    0xFF000000u,    /* TOOLTIP */                                          \
+    0xFFFFFFFFu,    /* TOOLTIP_BORDER */                                   \
+    0xFF454545u,    /* CHART_GRID */                                       \
+    0xFFFFB000u,    /* SERIES_1..8: the same hues, lighter */              \
+    0xFF66CCFFu,                                                           \
+    0xFF40E0B0u,                                                           \
+    0xFFFFF150u,                                                           \
+    0xFFA9BCFFu,                                                           \
+    0xFFFF9A78u,                                                           \
+    0xFFFFA6D8u,                                                           \
+    0xFFFFFFFFu,                                                           \
+}
+
+/* [high contrast][large text] */
+static const HwTheme g_themes[2][2] = {
+    { { HW_COLORS_DEFAULT, 0, 0 }, { HW_COLORS_DEFAULT, 1, 0 } },
+    { { HW_COLORS_HIGH, 0, 1 }, { HW_COLORS_HIGH, 1, 1 } },
+};
+
+const HwTheme *hw_theme_default(void) { return &g_themes[0][0]; }
+
+const HwTheme *hw_theme(int high_contrast, int large_text)
+{
+    return &g_themes[high_contrast != 0][large_text != 0];
+}
 
 /* ---- view and context --------------------------------------------------- */
 
@@ -179,6 +233,18 @@ HwView hw_view_for_client(int client_w, int client_h, int forced_scale)
     v.scale = hw_auto_scale(client_w, client_h, forced_scale);
     v.w = hw_max(1, client_w / v.scale);
     v.h = hw_max(1, client_h / v.scale);
+    return v;
+}
+
+HwView hw_view_for_theme(const HwTheme *theme, int client_w, int client_h)
+{
+    HwView v = hw_view_for_client(client_w, client_h, 0);
+    int large = hw_min(client_w / HW_VIEW_MIN_W, client_h / HW_VIEW_MIN_H);
+    if (theme && theme->large_text && large > v.scale) {
+        v.scale = hw_min(large, 32);
+        v.w = client_w / v.scale;
+        v.h = client_h / v.scale;
+    }
     return v;
 }
 
@@ -223,6 +289,12 @@ void hw_clip_pop(HwCtx *c)
 uint32_t hw_color(const HwCtx *c, HwColor id)
 {
     return (unsigned)id < HW_COL_COUNT ? c->theme->color[id] : 0xFFFF00FFu;
+}
+
+static void hw_audit(HwCtx *c, HwAuditKind kind, HwRect r, const char *text,
+                     int bytes, int cut, uint32_t argb)
+{
+    if (c->audit) c->audit->event(c->audit->user, c, kind, r, text, bytes, cut, argb);
 }
 
 /* Fill in client px, already clipped to the surface. */
@@ -273,6 +345,7 @@ void hw_frame(HwCtx *c, HwRect r, uint32_t argb)
 void hw_dim(HwCtx *c)
 {
     if (!c->surface || !c->surface->px) return;
+    hw_audit(c, HW_AUDIT_PAGE, c->clip, "", 0, 0, 0);
     hw_fill_client(c->surface, 0, 0, c->surface->w, c->surface->h,
                    hw_color(c, HW_COL_DIM));
 }
@@ -495,7 +568,14 @@ static int hw_text_run(HwCtx *c, int x, int y, HwFont font, const char *p,
 int hw_text(HwCtx *c, int x, int y, HwFont font, const char *utf8,
             int max_cols, uint32_t argb)
 {
-    if (!utf8 || max_cols == 0) return 0;
+    if (!utf8 || (max_cols == 0 && !c->audit)) return 0;
+    if (c->audit) {
+        int want = hw_text_cols(utf8);
+        int cut = max_cols < 0 || want <= max_cols ? 0 : want - max_cols;
+        HwRect r = { x, y, (want - cut) * HW_FONT_W, (int)font };
+        if (want) hw_audit(c, HW_AUDIT_TEXT, r, utf8, (int)strlen(utf8), cut, argb);
+    }
+    if (max_cols == 0) return 0;
     HwRect at = { x, y, 0, (int)font };
     hw_tell(c, HW_SAY_TEXT, at, utf8, 0);
     if (max_cols < 0 || hw_text_cols(utf8) <= max_cols)
@@ -513,12 +593,38 @@ int hw_text_box(HwCtx *c, HwRect r, HwFont font, const char *utf8,
     hw_tell(c, HW_SAY_TEXT, r, utf8, 0);
     hw_clip_push(c, r);
     while (hw_text_next_line(&utf8, r.w / HW_FONT_W, &line)) {
+        HwRect at = { r.x, r.y + n * step, line.cols * HW_FONT_W, (int)font };
+        if (line.cols)
+            hw_audit(c, HW_AUDIT_TEXT, at, line.start, (int)line.bytes, 0, argb);
         hw_text_run(c, r.x, r.y + n * step, font, line.start,
                     line.start + line.bytes, line.cols, argb);
         n++;
     }
     hw_clip_pop(c);
     return n ? n * step - line_gap : 0;
+}
+
+void hw_text_lines(HwCtx *c, HwRect r, HwFont font, const char *utf8,
+                   int line_gap, uint32_t argb)
+{
+    int step = (int)font + line_gap, left = hw_max(1, (r.h + line_gap) / step);
+    int cols = r.w / HW_FONT_W;
+    HwLine line;
+    const HwSay *say = c->say;
+    hw_tell(c, HW_SAY_TEXT, r, utf8, 0);        /* all of it, also what is cut off */
+    c->say = NULL;
+    while (hw_text_next_line(&utf8, cols, &line)) {
+        char text[512];
+        size_t n = --left || !*utf8 ? line.bytes : strlen(line.start);
+        n = n < sizeof text ? n : sizeof text - 1;
+        memcpy(text, line.start, n);
+        text[n] = '\0';
+        for (size_t i = 0; i < n; i++) if (text[i] == '\n') text[i] = ' ';
+        hw_text(c, r.x, r.y, font, text, cols, argb);
+        r.y += step;
+        if (!left) break;
+    }
+    c->say = say;
 }
 
 /* ---- focus order and hit-testing ---------------------------------------- */
@@ -565,13 +671,57 @@ int hw_items_focus_step(const HwItems *it, int focus, int dir)
     return -1;
 }
 
+int hw_focus_key(int *focus, int n, HostUiKey key)
+{
+    int step = key == HOST_UI_KEY_TAB || key == HOST_UI_KEY_RIGHT ? 1 : -1;
+    if (key == HOST_UI_KEY_TAB || key == HOST_UI_KEY_BACKTAB)
+        *focus = (*focus + 1 + step + n + 1) % (n + 1) - 1;
+    else if (*focus >= 0 && (key == HOST_UI_KEY_LEFT || key == HOST_UI_KEY_RIGHT))
+        *focus = hw_clamp(*focus + step, 0, n - 1);
+    else
+        return 0;
+    return 1;
+}
+
+void hw_focus_ring(HwCtx *c, HwRect r, uint32_t argb)
+{
+    hw_audit(c, HW_AUDIT_FOCUS, r, "", 0, 0, 0);
+    if (c->theme->strong_focus) {
+        argb = hw_color(c, HW_COL_BUTTON_BORDER_FOCUS);
+        if (r.h >= 14) hw_frame(c, hw_rect_inset(r, 1, 1), argb);
+    }
+    if (argb) hw_frame(c, r, argb);
+}
+
 /* ---- widgets ------------------------------------------------------------ */
 
 void hw_panel(HwCtx *c, HwRect r)
 {
     hw_tell(c, HW_SAY_PANEL, r, NULL, 0);
+    hw_audit(c, HW_AUDIT_PANEL, r, "", 0, 0, 0);
     hw_fill(c, r, hw_color(c, HW_COL_PANEL));
     hw_frame(c, r, hw_color(c, HW_COL_PANEL_BORDER));
+}
+
+#define HW_BUTTON_EDGE 2        /* the border on both sides of a label */
+
+void hw_button_row(HwRect row, int gap, const char *const *labels, int n,
+                   HwRect *out)
+{
+    int even = (row.w - (n - 1) * gap) / n, spare = row.w - (n - 1) * gap, wide = 0;
+    for (int i = 0; i < n; i++) {
+        int w = (labels[i] ? hw_text_cols(labels[i]) : 0) * HW_FONT_W + HW_BUTTON_EDGE;
+        spare -= w;
+        wide |= w > even;
+    }
+    spare = hw_max(0, spare / n);
+    for (int i = 0, x = row.x; i < n; i++) {
+        int w = (labels[i] ? hw_text_cols(labels[i]) : 0) * HW_FONT_W +
+                HW_BUTTON_EDGE + spare;
+        HwRect r = { x, row.y, wide ? w : even, row.h };
+        out[i] = r;
+        x += r.w + gap;
+    }
 }
 
 void hw_button(HwCtx *c, HwRect r, const char *label, unsigned flags)
@@ -584,12 +734,15 @@ void hw_button(HwCtx *c, HwRect r, const char *label, unsigned flags)
         hw_fill(c, r, hw_color(c, HW_COL_HOVER));
     hw_frame(c, r, hw_color(c, foc ? HW_COL_BUTTON_BORDER_FOCUS :
                             HW_COL_BUTTON_BORDER));
+    if (foc) hw_audit(c, HW_AUDIT_FOCUS, r, "", 0, 0, 0);
+    if (dis && (flags & HW_FOCUSED))    /* the keyboard is still here */
+        hw_focus_ring(c, r, hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
     /* A second ring keeps focus visible without relying on color. */
-    if (foc && r.h >= 14)
+    if (foc && (r.h >= 14 || c->theme->strong_focus))
         hw_frame(c, hw_rect_inset(r, 1, 1),
                  hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
     HwFont font = hw_font_for_height(r.h - 2);
-    int max_cols = hw_max(1, (r.w - 4) / HW_FONT_W);
+    int max_cols = hw_max(1, (r.w - HW_BUTTON_EDGE) / HW_FONT_W);
     int cols = hw_min(hw_text_cols(label), max_cols);
     const HwSay *say = c->say;
     hw_tell(c, HW_SAY_BUTTON, r, label, flags);
@@ -630,6 +783,7 @@ void hw_tooltip(HwCtx *c, HwRect anchor, const char *utf8, int max_cols)
 {
     if (!utf8 || !*utf8) return;
     HwRect r = hw_tooltip_rect(c->view, anchor, utf8, max_cols);
+    hw_audit(c, HW_AUDIT_PANEL, r, "", 0, 0, 0);
     hw_fill(c, r, hw_color(c, HW_COL_TOOLTIP));
     hw_frame(c, r, hw_color(c, HW_COL_TOOLTIP_BORDER));
     hw_text_box(c, hw_rect_inset(r, 4, 3), HW_FONT_14, utf8, 0,
@@ -672,6 +826,7 @@ HwRect hw_scroll_thumb(const HwScroll *s, HwRect track)
 void hw_scroll_draw(HwCtx *c, const HwScroll *s, HwRect track)
 {
     if (!hw_scroll_needed(s)) return;
+    hw_audit(c, HW_AUDIT_SCROLL, track, "", 0, 0, 0);
     hw_fill(c, track, hw_color(c, HW_COL_SCROLL_TRACK));
     hw_fill(c, hw_rect_inset(hw_scroll_thumb(s, track), 1, 0),
             hw_color(c, HW_COL_SCROLL_THUMB));
@@ -749,6 +904,13 @@ static HwRect hw_list_track(const HwList *l)
     return t;
 }
 
+void hw_list_layout_at(HwList *l, HwRect rect, int count, int row_h, int selected)
+{
+    int same = l->rect.h == rect.h && l->row_h == row_h;
+    hw_list_layout(l, rect, count, row_h);
+    if (!same && selected >= 0) hw_list_show(l, selected);
+}
+
 int hw_list_row(const HwList *l, int row, HwRect *out)
 {
     if (row < 0 || row >= l->count) return 0;
@@ -805,7 +967,21 @@ void hw_list_draw_row(HwCtx *c, HwRect row, unsigned flags)
     hw_tell(c, HW_SAY_ROW, row, NULL, flags);
     if (flags & HW_SELECTED) {
         hw_fill(c, row, hw_color(c, HW_COL_SELECTION));
-        hw_frame(c, row, hw_color(c, HW_COL_SELECTION_BORDER));
+        /* Only the high contrast theme takes the border away: the others keep
+         * the look they had. */
+        if ((flags & HW_INACTIVE) && c->theme->strong_focus) return;
+        HwRect edge = row;
+        if (c->theme->strong_focus && row.h < 10) {     /* no line through the text */
+            edge.y--;
+            edge.h += 2;
+        }
+        hw_frame(c, edge, hw_color(c, HW_COL_SELECTION_BORDER));
+        if (flags & HW_INACTIVE) return;
+        hw_audit(c, HW_AUDIT_FOCUS, row, "", 0, 0, 0);
+        if (c->theme->strong_focus) {
+            HwRect bar = { row.x, row.y, 3, row.h };
+            hw_fill(c, bar, hw_color(c, HW_COL_SELECTION_BORDER));
+        }
     } else if (flags & HW_HOVERED) {
         hw_fill(c, row, hw_color(c, HW_COL_HOVER));
     }
@@ -848,6 +1024,9 @@ void hw_tabs_draw(HwCtx *c, HwRect strip, const char *const *labels, int count,
                   int active, int hover, unsigned flags)
 {
     HwFont font = hw_font_for_height(strip.h - 4);
+    HwRect end = hw_tab_rect(strip, labels, count, count - 1);
+    if (strip.x < c->clip.x || end.x + end.w > c->clip.x + c->clip.w)
+        hw_audit(c, HW_AUDIT_SCROLL, c->clip, "", 0, 1, 0);
     const HwSay *say = c->say;
     if (active >= 0 && active < count)
         hw_tell(c, HW_SAY_TAB, strip, labels[active], flags);
@@ -861,8 +1040,13 @@ void hw_tabs_draw(HwCtx *c, HwRect strip, const char *const *labels, int count,
         if (on) {
             HwRect bar = { r.x, r.y + r.h - 2, r.w, 2 };
             hw_fill(c, bar, hw_color(c, HW_COL_SELECTION_BORDER));
-            if (flags & HW_FOCUSED)
+            if (flags & HW_FOCUSED) {
+                hw_audit(c, HW_AUDIT_FOCUS, r, "", 0, 0, 0);
                 hw_frame(c, r, hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
+                if (c->theme->strong_focus)
+                    hw_frame(c, hw_rect_inset(r, 1, 1),
+                             hw_color(c, HW_COL_BUTTON_BORDER_FOCUS));
+            }
         }
         hw_text(c, r.x + 8, r.y + (r.h - (int)font) / 2, font, labels[i],
                 hw_max(0, (r.w - 8) / HW_FONT_W),
@@ -1098,6 +1282,7 @@ void hw_field_draw(HwCtx *c, HwRect r, HwTextField *f, unsigned flags)
     hw_fill(c, r, hw_color(c, HW_COL_FIELD));
     hw_frame(c, r, hw_color(c, (flags & HW_FOCUSED) ? HW_COL_FIELD_BORDER :
                             HW_COL_BUTTON_BORDER));
+    if (flags & HW_FOCUSED) hw_audit(c, HW_AUDIT_FOCUS, r, "", 0, 0, 0);
     HwFont font = hw_font_for_height(r.h - 4);
     HwRect in = hw_field_inner(r);
     int cols = hw_max(1, in.w / HW_FONT_W);

@@ -3660,6 +3660,13 @@ def check_events(c: Checker, run: Run, boxes: bool) -> list[dict]:
     return events
 
 
+def chunk_bytes(data: bytes, chunk: int) -> bytes:
+    """One chunk of a saved planet."""
+    size = [n * s for _, _, n, s in save_format.CHUNKS]
+    at = sum(size[:chunk])
+    return data[at:at + size[chunk]]
+
+
 def edited_save(data: bytes, words=(), cell=None) -> bytes:
     """A copy of a saved planet with some chunk values and map cells changed.
     words: (chunk, index, value)."""
@@ -4371,6 +4378,139 @@ def quick_run(name, seconds, ui, args, mouse=(), keys=(), snaps=(), prepare=None
         args.exe, args.game_dir, extra=env, prepare=prepare, options=options)
 
 
+def scenario_assists(args, verbose):
+    """The assists of the F9 menu, through the game's own state: fewer or no random
+    disasters, energy that comes back, ordinary saves, and nothing left behind by
+    switching them off or by another planet."""
+    import overlay_rows
+    c = Checker("assists", verbose)
+
+    def page(t, *keys):
+        """Open the page from the game, press keys on it and go back to the game."""
+        return [(t + 20 * i, f"key:{k}") for i, k in enumerate(
+            [*overlay_rows.menu_keys("assist"), *keys, "F9"])]
+
+    def energy(data):
+        return tuple(int.from_bytes(chunk_bytes(data, n), "little") for n in (95, 96))
+
+    # 1. The same young planet at Uncapped speed with each setting.  Enter closes
+    # the notices, which stop the game.
+    seen = {}
+    for mode, keys in (("normal", ("RIGHT", "LEFT")), ("fewer", ("RIGHT",)),
+                       ("off", ("LEFT",))):
+        run = quick_run(
+            f"assists_{mode}", 34, page(14000, *keys), args,
+            slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["uncapped"]) +
+            ["13900:600:340:0"],
+            keys=[(t, KEY_ENTER) for t in range(14900, 32000, 300)])
+        common_boot_checks(c, run)
+        text = run.text.split("[ASSIST] on: ")[-1]
+        done = re.findall(r"^\[ASSIST\] event type=(\d+) from=(\w+) (\w+)", text, re.M)
+        natural = re.findall(r"^\[HOST\] event .* kind=3 .*text=\"(.*)\"", text, re.M)
+        count = {w: sum(d[2] == w for d in done) for w in ("kept", "skipped")}
+        seen[mode] = count, natural
+        c.note(f"{mode}: {count}, on the map {len(natural)}")
+        c.need(not {d[1] for d in done} & {"2E55", "00F0"},
+               f"{mode}: stopped a tool or a running event")
+    c.need(not any(seen["normal"][0].values()) and len(seen["normal"][1]) > 20,
+           f"normal: {seen['normal']}")
+    kept, skipped = seen["fewer"][0].values()
+    c.need(kept > 3 and kept == (kept + skipped) // 4 and seen["fewer"][1],
+           f"fewer: kept {kept}, skipped {skipped}")
+    c.need(seen["off"][0]["skipped"] > 20 and not seen["off"][0]["kept"] and
+           not seen["off"][1], f"off: {seen['off']}")
+
+    # 2. Paused, with both on: a city costs 2000 of 5000, and comes back at once.
+    # A disaster tool still works.  Then both off: the city costs its price again.
+    mouse = ["0:600:340:0"]
+    mouse += drag_events(3600, 10, 8, *FILE_NEW_PLANET)
+    for t, spot in ((5500, DLG_CONTINUE), (6300, NEW_PLANET_EASY),
+                    (7100, NEW_PLANET_RANDOM), (8300, (260, 261)),
+                    (9300, NEW_PLANET_BEGIN), (10900, NEW_PLANET_INTRO_DISMISS)):
+        mouse += click_events(t, *spot)
+    mouse += drag_events(12300, 375, 8, *SPEED_PAUSE)
+    mouse += slow_click_events(14500, *EDIT_SOURCE_BUTTON)
+
+    def paint(t, icon, row, x, y):
+        out = slow_click_events(t, *icon) + [f"{t + 450}:600:340:0"]
+        out += slow_click_events(t + 900, *row) + [f"{t + 1350}:600:340:0"]
+        return out + [f"{t + 2100}:{x}:{y}:0", f"{t + 2250}:{x}:{y}:1",
+                      f"{t + 2550}:{x + 20}:{y + 4}:1", f"{t + 2850}:600:340:1",
+                      f"{t + 3050}:600:340:0"]
+    city, volcano = (155, 102), next(r[1:] for r in DISASTER_PALETTE_ROWS
+                                     if r[0] == "volcano")
+    mouse += paint(15800, (29, 54), city, 140, 120)
+    mouse += paint(20000, TOOL_DISASTER_ICON, volcano, 180, 180)
+    mouse += paint(25000, (29, 54), city, 240, 240)
+    ui = page(13600, "LEFT", "DOWN", "ENTER") + [(19400, "press:Ctrl+1")]
+    ui += page(24300, "DOWN", "DOWN", "ENTER") + [(28800, "press:Ctrl+2")]
+    run = run_scenario(
+        "assists_energy", keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER)]),
+        mouse_script(mouse), snaps_script([(15400, "start"), (19300, "free"),
+                                           (23500, "volcano"), (28700, "paid")]),
+        31, args.exe, args.game_dir, extra={"SIMEARTH_UI_SCRIPT": snaps_script(ui)})
+    common_boot_checks(c, run)
+    shown = {n: read_omega_energy(run.snap(n)) for n in
+             ("start", "free", "volcano", "paid")}
+    refunds = [int(n) for n in re.findall(r"\[ASSIST\] energy refunded=(\d+)", run.text)]
+    tools = re.findall(r'\[HOST\] event .* text="Volcano"', run.text)
+    c.note(f"energy {shown}, refunds {refunds}, volcanoes {len(tools)}")
+    c.need(shown == {"start": 5000, "free": 5000, "volcano": 5000, "paid": 3000},
+           f"energy shown {shown}")
+    c.need(2000 in refunds and len(refunds) > 1, f"refunds {refunds}")
+    c.need(tools, "the volcano tool did nothing")
+    a, b = quick_slot(run, 1), quick_slot(run, 2)
+    if c.need(len(a) == len(b) == 40987, "a quick save is missing"):
+        c.need(energy(a) == (0, 5000) and energy(b) == (2000, 5000),
+               f"saved energy {energy(a)} and {energy(b)}")
+        problems = save_format.validate_save(a)["errors"]
+        c.need(not problems, f"not an ordinary save: {problems}")
+
+    # 3. The menu, the title, and what ends the assists: a load and a new planet.
+    both = ("LEFT", "DOWN", "ENTER")
+    ui = [(12900, "key:F9"), (13100, "snap:menu_off"), (13200, "key:F9"),
+          *page(13400, *both), (14300, "key:F9"), (14500, "snap:menu_on"),
+          (14600, "key:F9"), (14800, "press:Ctrl+1"),
+          (16500, "press:Ctrl+Shift+1"), (16900, "key:TAB"), (17100, "key:ENTER"),
+          *page(24000, *both), (24600, "key:F9"),
+          *[(24620 + 20 * i, f"key:{k}") for i, k in
+            enumerate(overlay_rows.menu_keys("assist")[1:])],
+          (24950, "snap:page"), (24970, "key:F9")]
+    mouse = drag_events(26000, 10, 8, *FILE_NEW_PLANET)
+    for t, spot in ((28700, NEW_PLANET_EASY), (29500, NEW_PLANET_RANDOM),
+                    (30700, NEW_PLANET_GEOLOGIC), (31700, NEW_PLANET_BEGIN)):
+        mouse += click_events(t, *spot)
+    # Enter closes a notice that would keep the menu shut.
+    run = quick_run("assists_planets", 37, ui, args, mouse,
+                    keys=[(t, KEY_ENTER) for t in (23000, 25000, 25600)])
+    common_boot_checks(c, run)
+    shots = [(run.run_dir / "work" / f"ui_{n}.ppm") for n in ("menu_off", "menu_on")]
+    c.need(all(f.is_file() for f in shots) and
+           shots[0].read_bytes() != shots[1].read_bytes(), "the menu does not show it")
+    states = [t.startswith("Lovelock (assisted) - ") for t in check_window_titles(c, run)]
+    states = [s for i, s in enumerate(states) if i == 0 or s != states[i - 1]]
+    c.need(states == [False, True, False, True, False], f"assisted titles {states}")
+    c.need(run.text.count("[ASSIST] ended by another planet") == 2,
+           "another planet did not end the assists")
+    c.need(osd_texts(run).count("Loaded: Slot 1 (Random World)") == 1, "nothing loaded")
+
+    # 4. On and off again while paused leaves no trace: the planet then runs exactly
+    # like one whose player only moved about on the page.
+    last = []
+    for name, keys in (("touched", ("RIGHT", "RIGHT", "RIGHT")),
+                       ("looked", ("UP", "DOWN", "DOWN"))):
+        run = quick_run(
+            f"assists_{name}", 22, page(14000, *keys) + [(20000, "press:Ctrl+1")], args,
+            slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["pause"]) +
+            slow_drag_events(15000, *SPEED_TITLE, *SPEED_ITEMS["fast"]))
+        common_boot_checks(c, run)
+        last.append((quick_slot(run, 1), "[ASSIST] on: nothing" in run.text))
+    c.need([x[1] for x in last] == [True, False], "the page got the wrong keys")
+    c.need(len(last[0][0]) == 40987 and last[0][0] == last[1][0],
+           "switching an assist on and off changed the planet")
+    return c, run
+
+
 def scenario_lovelock_menu(args, verbose):
     """The F9 menu in a running game, with pause_while_open: time stops while it is
     open, the player's speed and pause come back, and Save, Load (with the
@@ -4771,6 +4911,70 @@ def scenario_screen_cards(args, verbose):
         c.need(shot(first, tag) != shot(off, tag), f"no card in the picture at {tag}")
         c.need(shot(second, tag) == shot(off, tag), f"something shown again at {tag}")
     return c, first
+
+
+def scenario_goals(args, verbose):
+    """The guided goals, played through on a Random World by letting time run at
+    Uncapped speed: each is reached by the game's own values, and the planet is the
+    same, byte for byte, as in a run without them."""
+    name = "goals"
+    end = 98
+    keys = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    keys += [(t, KEY_ENTER) for t in range(14500, 93000, 300)]     # closes notices
+    mouse = new_world_flow_mouse(pause_ms=None)
+    mouse.extend(slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["uncapped"]))
+    mouse.append("13900:600:340:0")
+    ui = snaps_script([(12000, "snap:start"), (92000, "press:PAUSE"),
+                       (94000, "press:Ctrl+1"), (97000, "snap:done")])
+
+    def go(tag, body):
+        return run_scenario(
+            f"{name}_{tag}", keys_script(keys), mouse_script(mouse), "", end, args.exe,
+            args.game_dir,
+            extra={"SIMEARTH_UI_SCRIPT": ui, "SIMEARTH_PREFS": "host.ini"},
+            prepare=lambda d: (d / "host.ini").write_text(body, encoding="utf-8"),
+            holds=NEW_WORLD_HOLDS)
+
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:
+        run, off = pool.map(lambda a: go(*a), [("on", "goals = on\n"), ("off", "# nothing\n")])
+    c = Checker(name, verbose)
+    for r in (run, off):
+        common_boot_checks(c, r)
+    got = re.findall(r"^\[HOST\] guide goal (\S+) age=(\d+) biomass=(\d+) population=(\d+)\r?$",
+                     run.text, re.M)
+    for g in got:
+        c.note("%s at %s million years, BioMass %s, Population %s" % g)
+    c.need([g[0] for g in got] ==
+           ["goal.random.life", "goal.random.evolution", "goal.random.civilization"],
+           f"goals {got}")
+    # The game's own notices tell the same story.
+    ages = {text: int(age.replace(",", "")) for age, text in re.findall(
+        r'^\[HOST\] event .* date="([\d,]+),\d{3},\d{3}\.\d Years" text="(LIFE HAS FORMED|'
+        r'EVOLUTION TIME SCALE|CIVILIZATION TIME SCALE)"', run.text, re.M)}
+    if len(got) == 3:
+        c.need(int(got[0][1]) > ages.get("LIFE HAS FORMED", 9999), "BioMass before life")
+        c.need(abs(int(got[1][1]) - ages.get("EVOLUTION TIME SCALE", -999)) <= 30,
+               f"Evolution at {got[1][1]}, but the game says {ages}")
+        c.need(int(got[0][2]) >= 1000 and int(got[2][3]) >= 10 and
+               int(got[2][1]) >= ages.get("CIVILIZATION TIME SCALE", 9999),
+               f"goals {got} do not fit the game: {ages}")
+    prefs = (run.run_dir / "host.ini").read_text(encoding="utf-8")
+    c.need("guide_seen = goal.random.life,goal.random.evolution,goal.random.civilization"
+           in prefs, f"goals were not saved: {prefs!r}")
+
+    def data(r, file):
+        return (r.run_dir / "work" / file).read_bytes()
+    for file in ("dgroup.bin", "timeout.bmp"):
+        c.need(data(run, file) == data(off, file), f"the goals changed {file}")
+    saves = [quick_slot(r, 1) for r in (run, off)]
+    c.need(len(saves[0]) == 40987, "the planet was not saved")
+    c.need(saves[0] == saves[1], "the goals changed the save")
+    c.need("guide" not in off.text, "the goals left output while off")
+    c.need((off.run_dir / "host.ini").read_text(encoding="utf-8") == "# nothing\n",
+           "the goals wrote settings while off")
+    for tag in ("start", "done"):
+        c.need(data(run, f"ui_{tag}.ppm") != data(off, f"ui_{tag}.ppm"), f"no panel at {tag}")
+    return c, run
 
 
 def scenario_speech(args, verbose):
@@ -5400,6 +5604,64 @@ def scenario_start_with(args, verbose):
     run = go("open", 12, "last", listed("gone.pla"), options=("--open", "own.pla"), **title)
     c.need(osd_texts(run)[-1:] == [loaded] and "gone.pla:" not in run.text,
            f"open: texts {osd_texts(run)}")
+    return c, run
+
+
+def scenario_extension_packs(args, verbose):
+    """The sample pack in the F9 menu, next to a broken one: turn it on, take over its
+    shortcuts and picture, and find all that again after a new start."""
+    import overlay_rows
+    c = Checker("extension_packs", verbose)
+    base = ROOT / "work" / "playtest"
+    sample = ROOT / "extras" / "extensions" / "evening"
+    files = ("host.ini", "host.shortcuts.ini")
+
+    def go(name, seconds, ui, prepare=None):
+        run = quick_run(name, seconds, ui, args, prepare=prepare,
+                        extra={"SIMEARTH_PREFS": str(base / name / "host.ini")})
+        common_boot_checks(c, run)
+        return run
+
+    def packs(d):
+        shutil.copytree(sample, d / "extensions" / "evening")
+        (d / "extensions" / "broken").mkdir()
+        (d / "extensions" / "broken" / "pack.ini").write_text(
+            "format = 1\nname = X\nversion = 1\nauthor = X\ncapabilities = guide\n"
+            "guide = ../../secret.txt\n")
+
+    keys = [*overlay_rows.menu_keys("packs"), "DOWN", "ENTER",  # evening: on
+            "LEFT", "LEFT", "ENTER", "LEFT", "ENTER"]           # picture, shortcuts
+    ui = [(13500 + 40 * i, f"key:{k}") for i, k in enumerate(keys)]
+    ui += [(14900, "snap:page"), (15000, "key:F9"), (15500, "press:Ctrl+F11")]
+    run = go("extension_packs", 18, ui, packs)
+    c.need("[PACK] 'broken' cannot be used: pack.ini, line 6:" in run.text,
+           "no reason for the broken pack")
+    c.need("[PACK] 'evening'" not in run.text.split("[UI]", 1)[0], "a new pack was not off")
+    ini = {f: (run.run_dir / f).read_text(encoding="utf-8")
+           if (run.run_dir / f).is_file() else "" for f in files}
+    lines = [x for x in ini["host.ini"].splitlines()
+             if x.startswith(("extensions", "display_"))]
+    c.need(len(lines) == 3 and "display_filter = crt" in lines and
+           "display_aspect = 4:3" in lines and
+           any(re.fullmatch(r"extensions = evening:[0-9a-f]{8}", x) for x in lines),
+           f"settings {lines}")
+    c.need("profile = Evening" in ini["host.shortcuts.ini"], "the profile is not in use")
+    saved = "Saved: Slot 1 (Random World)"
+    c.need(osd_texts(run) == [saved], f"the pack's shortcut: {osd_texts(run)}")
+
+    def again(d):
+        packs(d)
+        for f in files:
+            (d / f).write_text(ini[f], encoding="utf-8")
+    run = go("extension_packs_again", 17, [
+        (13500, "press:Ctrl+F2"), (13600, "str:sample"), (13900, "snap:topic"),
+        (14000, "key:F9"), (15000, "press:Ctrl+F11")], again)
+    c.need("[PACK] 'evening' is on" in run.text, "off after a new start")
+    c.need(osd_texts(run) == [saved], f"after a new start: {osd_texts(run)}")
+
+    run = go("extension_packs_none", 14, [])
+    c.need("[PACK]" not in run.text and not (run.run_dir / "extensions").exists(),
+           "something happened without packs")
     return c, run
 
 
@@ -7838,8 +8100,112 @@ def scenario_gamepad(args, verbose):
     return c, run
 
 
+def scenario_input_assists(args, verbose):
+    """Input assists (issue #63) in the game: menus by drag lock, a slow
+    double-click on a Map icon, and a right click that holds its button."""
+    name = "input_assists"
+    # The whole flow starts with real clicks, 900 ms apart where it matters.
+    t = 600
+    script, holds = [], []
+
+    def button(at, b, down, wait=150):
+        nonlocal t
+        script.append(f"{t}:button:{at[0]}:{at[1]}:{b}:{down}")
+        t += wait
+
+    def click(at, b=0, wait=150):
+        button(at, b, 1, 100)
+        button(at, b, 0, wait)
+
+    def until(what):
+        nonlocal t
+        holds.append((t, what))
+        t += 150
+
+    def menu(title, item):
+        """Press for 0.6 s and let go: the menu stays, a click picks the item."""
+        button(title, 0, 1, 600)
+        button(title, 0, 0, 600)
+        button(item, -1, 0, 300)
+        click(item, wait=300)
+
+    until("window:7")
+    click((320, 340))
+    until("window:26")
+    t += 500
+    click(HELP_CLOSE_BOX)
+    until("window:1")
+    menu((10, 8), FILE_NEW_PLANET)
+    until("window:30")
+    t += 500
+    click(DLG_CONTINUE)
+    until("window:6")
+    t += 500
+    click(NEW_PLANET_EASY)
+    t += 500
+    click(NEW_PLANET_RANDOM)
+    until("window:12")
+    t += 500
+    click(NEW_PLANET_GEOLOGIC)
+    t += 500
+    click(NEW_PLANET_BEGIN)
+    until("intro")
+    t += 500
+    click(NEW_PLANET_INTRO_DISMISS)
+    until("planet")
+    menu((375, 8), SPEED_PAUSE)
+    until("paused")
+    click((400, 150), 1, 900)               # holds the right button
+    click((400, 150), 1)
+    until("window:26")                      # the game's help
+    t += 500
+    click(HELP_CLOSE_BOX)
+    until("window:1")
+    click((104, 300), wait=900)             # too slow for the game by itself
+    click((104, 300))
+    until("window:28")
+    t += 500
+    menu((70, 8), WINDOWS_MENU_GLOBE)
+    until("window:9")
+    t += 500
+    click((320, 170), wait=900)
+    click((320, 170))
+    until("window:0")
+    menu((10, 8), FILE_SAVE_AS)
+    until("window:24")
+    t += 500
+    click(SAVE_AS_DIALOG_NAME)
+    for what, wait in (("down:K", 1250), ("up:K", 300), ("snap:typed", 300)):
+        script.append(f"{t}:{what}")
+        t += wait
+    run = run_scenario(name, "", "", "", t // 1000 + 3, args.exe, args.game_dir,
+                       extra={"SIMEARTH_UI_SCRIPT": ";".join(script),
+                              "SIMEARTH_TOGGLE_RIGHT_CLICK": "1",
+                              "SIMEARTH_DRAG_LOCK": "500",
+                              "SIMEARTH_DOUBLE_CLICK": "1500",
+                              "SIMEARTH_KEY_REPEAT": "5"}, holds=holds)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    edges = [(int(b), way) for b, way in
+             re.findall(r"\[HOST\] mouse button (\d) (down|up) at", run.text)]
+    for b in (0, 1):
+        ways = [w for x, w in edges if x == b]
+        c.need(ways and ways == ["down", "up"] * (len(ways) // 2),
+               f"button {b} events are not pairs: {ways}")
+    c.need([e for e in edges if e[0]] == [(1, "down"), (1, "up")],
+           "two right clicks must be one press and one release")
+    held = ["Left button held", "Button released"]
+    want = [*held, *held, "Right button held", "Button released", *held, *held]
+    got = osd_texts(run)
+    c.need(got == want, f"status texts {got}, want {want}")
+    repeats = run.text.count("[HOST] key repeat 256B")
+    c.need(3 <= repeats <= 5, f"{repeats} repeats of a key held for 1.25 s")
+    return c, run
+
+
 SCENARIOS = {
     "gamepad": scenario_gamepad,
+    "input_assists": scenario_input_assists,
     "title_main_help": scenario_title_main_help,
     "help_wheel": scenario_help_wheel,
     "wheel_windows": scenario_wheel_windows,
@@ -7881,12 +8247,15 @@ SCENARIOS = {
     "open_files": scenario_open_files,
     "start_with": scenario_start_with,
     "save_bundle": scenario_save_bundle,
+    "extension_packs": scenario_extension_packs,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "auto_pause": scenario_auto_pause,
     "first_planet": scenario_first_planet,
     "speech": scenario_speech,
     "screen_cards": scenario_screen_cards,
+    "goals": scenario_goals,
+    "assists": scenario_assists,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,

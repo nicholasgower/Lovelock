@@ -13,6 +13,7 @@
  */
 #include "host_test.h"
 #include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/host/page_setup.h"
 #include "recomp/host/pla_file.h"
 #include "recomp/host/preboot.h"
@@ -309,6 +310,7 @@ static void test_only_saves(void)
             host_pages_set_client(&g_pages, size[i][0], size[i][1]);
             host_pages_invalidate(&g_pages);
             CHECK(host_pages_render(&g_pages, &s));
+            if (!i) layout_check(&g_pages, "first-run setup");
         }
         if (leave) {
             KEYS(HOST_UI_KEY_ESCAPE);
@@ -338,6 +340,7 @@ static void test_layout(void)
             host_pages_set_client(&g_pages, size[i][0], size[i][1]);
             host_pages_invalidate(&g_pages);
             CHECK(host_pages_render(&g_pages, &s));
+            if (!i) layout_check(&g_pages, "first-run setup");
             for (int a = 0; a < PAGE_SETUP_ITEMS; a++) {
                 HwRect r, o;
                 if (!page_setup_item_rect(&g_page, v, (PageSetupItem)a, &r)) continue;

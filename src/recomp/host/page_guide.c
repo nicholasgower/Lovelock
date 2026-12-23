@@ -70,7 +70,8 @@ static void layout(HwView v, HwList *list, Layout *lo)
     lo->line = compact ? 9 : 16;
     int w = v.w - 2 * margin, max_h = v.h - 2 * margin, row_h = lo->line + 2;
     if (w > 460) w = 460;
-    int rest = 5 + 2 * lo->line + 3 * 4 + 4 * lo->line + 4;
+    int help_h = (compact ? 5 : 4) * lo->line;
+    int rest = 5 + 2 * lo->line + 3 * 4 + help_h + 4;
     int rows_h = rows * row_h;
     if (rows_h > max_h - rest) rows_h = max_h - rest;
     if (rows_h < row_h) rows_h = row_h;
@@ -81,9 +82,9 @@ static void layout(HwView v, HwList *list, Layout *lo)
     lo->title = r;
     r.y += lo->line + 4;
     r.h = rows_h;
-    hw_list_layout(list, r, rows, row_h);
+    hw_list_layout_at(list, r, rows, row_h, g.row);
     r.y += rows_h + 4;
-    r.h = 4 * lo->line;
+    r.h = help_h;
     lo->help = r;
     r.y += r.h + 4;
     r.h = lo->line;

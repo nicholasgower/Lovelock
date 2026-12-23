@@ -5,6 +5,7 @@
  */
 #include "host_ui.h"
 #include "audio_output.h"
+#include "host/host_palette.h"
 #include "host/device_volumes.h"
 #include "host/page_hub.h"
 #include "host/host_clipboard.h"
@@ -1047,9 +1048,9 @@ static int ui_compact(HwView v) { return v.w < 380 || v.h < 240; }
 static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
                            struct UiListLayout *lo)
 {
-    enum { ROW_H = 18, ROW_H_MIN = 10, FOOT = 20, PAD = 8, MIN_ROWS = 6 };
+    enum { ROW_H = 18, ROW_H_MIN = 10, FOOT = 20, PAD = 8 };
     int rows_here[HOST_UI_ROW_COUNT];
-    int compact = ui_compact(v);
+    int compact = ui_compact(v), min_rows = compact ? 4 : 6;
     int margin = compact ? 4 : 10;
     int top = compact ? 18 : 22;
     int tab_h = compact ? 12 : 18, tab_gap = compact ? 2 : 4;
@@ -1063,8 +1064,8 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
 
     int max_rows = ui_max_rows(ui);
     int room = max_h - top - tab_h - tab_gap - FOOT - PAD;
-    int help_h = compact ? 6 * 9 + 6 : 4 * 16 + 8;
-    if (room - help_h < (max_rows < MIN_ROWS ? max_rows : MIN_ROWS) * ROW_H_MIN)
+    int help_h = compact ? 7 * 9 + 4 : 4 * 16 + 8;
+    if (room - help_h < (max_rows < min_rows ? max_rows : min_rows) * ROW_H_MIN)
         help_h = 0;
     int rows_h = max_rows * ROW_H;
     if (rows_h > room - help_h) rows_h = room - help_h;
@@ -1082,7 +1083,7 @@ static void ui_layout_list(const HostUi *ui, HwView v, HwList *list,
     HwRect tabs = { p.x + 8, p.y + top, p.w - 16, tab_h };
     lo->tabs = tabs;
     HwRect rows = { p.x + 8, tabs.y + tab_h + tab_gap, p.w - 16, rows_h };
-    hw_list_layout(list, rows, n, row_h);
+    hw_list_layout_at(list, rows, n, row_h, ui_row_pos(ui, ui->selected));
     if (help_h) {
         HwRect help = { p.x + 8, rows.y + rows_h + 4, p.w - 16, help_h - 4 };
         lo->help = help;
@@ -1619,6 +1620,22 @@ static const char *ui_role(int row)
     }
 }
 
+/* The game's 16 colors above those of the chosen set. */
+static void ui_draw_palette(const HostUi *ui, HwCtx *c, HwRect r)
+{
+    const uint32_t *was = host_palette_colors(HOST_PALETTE_ORIGINAL);
+    const uint32_t *now = host_palette_colors(ui->s[HOST_UI_SET_PALETTE].i);
+    int w = r.w / 16 < 10 ? r.w / 16 : 10, h = r.h / 2;
+    if (w < 3 || h < 2) return;
+    for (int i = 0; i < 16; i++) {
+        HwRect box = { r.x + r.w - (16 - i) * w, r.y, w, h };
+        hw_fill(c, box, 0xFF000000u | was[i]);
+        box.y += h;
+        box.h = r.h - h;
+        hw_fill(c, box, 0xFF000000u | now[i]);
+    }
+}
+
 static void ui_render_list(HostUi *ui, HwCtx *c)
 {
     struct UiListLayout lo;
@@ -1660,7 +1677,18 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
     hw_list_row(&ui->list, 0, &row0);
     int total = (row0.w - 8) / HW_FONT_W;
     if (label_cols > 32) label_cols = 32;
-    if (label_cols > total * 6 / 10) label_cols = total * 6 / 10;
+    if (label_cols > total * 6 / 10) {      /* more only if the values are short */
+        int longest = 0;
+        for (int i = 0; i < n; i++) {
+            char val[1024];
+            if (rows[i] >= HOST_UI_SET_COUNT) continue;
+            host_ui_setting_value_text(ui, (HostUiSettingId)rows[i], val, sizeof val);
+            int cols = hw_text_cols(val);
+            if (cols > longest) longest = cols;
+        }
+        int room = total - 1 - longest, least = total * 6 / 10;
+        if (label_cols > room) label_cols = room > least ? room : least;
+    }
     int value_cols = total - label_cols - 1;
     HwFont font = hw_font_for_height(ui->list.row_h - 1);
 
@@ -1711,6 +1739,12 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         if (cols > 0)
             hw_text(c, r.x + r.w - 4 - cols * HW_FONT_W, ty, font, val,
                     value_cols, hw_color(c, vc));
+        if (row == HOST_UI_SET_PALETTE) {
+            int left = r.x + 4 + (hw_text_cols(labels[i]) + 1) * HW_FONT_W;
+            HwRect bar = { left, r.y + 2,       /* clear of "high-contrast" */
+                           r.x + r.w - 4 - 14 * HW_FONT_W - left, r.h - 4 };
+            ui_draw_palette(ui, c, bar);
+        }
         if (ui->host.meters && !action) {
             int left = r.x + 4 + (label_cols + 1) * HW_FONT_W;
             int right = r.x + r.w - 4 - 6 * HW_FONT_W;  /* clear of "false" */
@@ -1722,6 +1756,12 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
     hw_clip_pop(c);
     hw_list_draw_scrollbar(c, &ui->list);
 
+    /* A message that is too long for the last line takes the help's place. */
+    int foot_cols = lo.footer.w / HW_FONT_W;
+    int in_help = lo.help.h > 0 && lo.font == HW_FONT_8 &&
+                  hw_text_cols(ui->status) > foot_cols;
+    HwColor foot_col = !ui->status[0] ? HW_COL_TEXT_MUTED :
+                       ui->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK;
     if (lo.help.h > 0) {
         char help[640];
         HwRect line = { lo.help.x, lo.help.y, lo.help.w, 1 };
@@ -1729,22 +1769,21 @@ static void ui_render_list(HostUi *ui, HwCtx *c)
         hw_fill(c, line, hw_color(c, HW_COL_PANEL_BORDER));
         ui_build_help(ui, ui->hover_row >= 0 ? ui->hover_row : ui->selected,
                       help, sizeof help);
-        hw_clip_push(c, body);
-        hw_text_box(c, body, lo.font, help, lo.font == HW_FONT_8 ? 1 : 2,
-                    hw_color(c, HW_COL_TEXT));
-        hw_clip_pop(c);
+        hw_text_lines(c, body, lo.font, in_help ? ui->status : help,
+                      lo.font == HW_FONT_8 ? 1 : 2,
+                      hw_color(c, in_help ? foot_col : HW_COL_TEXT));
     }
 
     char hint[160], keys[80];
     snprintf(hint, sizeof hint,
+             ui_compact(c->view) ?
+             host_text("settings.hint.short", "Tab tabs  Left/Right change  %s") :
              host_text("settings.hint", "Tab next tab  Up/Down select  "
                                         "Left/Right change  %s close"),
              ui_close_keys(ui, "/", keys, sizeof keys));
-    const char *foot = ui->status[0] ? ui->status : hint;
+    const char *foot = ui->status[0] && !in_help ? ui->status : hint;
     hw_text(c, lo.footer.x, lo.footer.y, lo.font, foot,
-            lo.footer.w / HW_FONT_W,
-            hw_color(c, !ui->status[0] ? HW_COL_TEXT_MUTED :
-                     ui->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
+            foot_cols, hw_color(c, in_help ? HW_COL_TEXT_MUTED : foot_col));
 }
 
 static void ui_render_modal(HostUi *ui, HwCtx *c)

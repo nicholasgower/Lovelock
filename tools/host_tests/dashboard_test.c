@@ -15,6 +15,7 @@
 #endif
 #include "host_test.h"
 #include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/host_chart.h"
 #include "recomp/host/page_dashboard.h"
@@ -338,6 +339,7 @@ static void test_page(int w, int h)
     CHECK(g_d.area == DASHBOARD_CSV);
     host_pages_key(&g_pages, HOST_UI_KEY_BACKTAB, 0);
     host_pages_render(&g_pages, &s);
+    layout_check(&g_pages, "dashboard");
     CHECK(memcmp(g_copy, g_mem, MEM) == 0);         /* guest untouched */
 
     /* No planet: a message instead of a chart, and no export. */
@@ -469,6 +471,7 @@ static void check_message(const char *want, HwSurface *s)
     hw_surface_clear(&ref, 0xFF000000u);
     hw_text_box(&c, r, HW_FONT_8, want, 2, warn);
     host_pages_render(&g_pages, s);
+    layout_check(&g_pages, "dashboard message");
     int all = count_px(ref.px, 640 * 40, warn) * v.scale * v.scale;
     int seen = count_px(s->px, s->w * s->h, warn);
     CHECKF(all > 0 && seen == all, "%dx%d: %d of %d px of \"%s\"", s->w, s->h,
@@ -740,7 +743,7 @@ static void test_speech(void)
     start(640, 350);
     host_pages_open(&g_pages, HOST_PAGE_DASHBOARD);
     CHECK(dashboard_sample(&g_d, g_mem, MEM) == 1);
-    SPEAKS(&g_pages, HOST_PAGE_DASHBOARD, "Planet dashboard|shown, Air Temperature, 69|Up/Down");
+    SPEAKS(&g_pages, HOST_PAGE_DASHBOARD, "Planet dashboard|shown, Air|69|Up/Down");
 }
 
 int main(void)

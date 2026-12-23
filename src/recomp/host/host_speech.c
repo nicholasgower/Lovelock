@@ -157,7 +157,6 @@ static void with_role(char *out, size_t cap, const char *name, const char *key,
 static void add(void *user, HwSayKind kind, HwRect r, const char *text, unsigned flags)
 {
     Snap *s = (Snap *)user;
-    int focused = (flags & HW_FOCUSED) && !(flags & HW_DISABLED);
     switch (kind) {
         case HW_SAY_PANEL:
             memset(s, 0, sizeof *s);
@@ -168,7 +167,8 @@ static void add(void *user, HwSayKind kind, HwRect r, const char *text, unsigned
             if (!s->rows.h) s->rows = r;
             if (r.y < s->rows.y) { s->rows.h += s->rows.y - r.y; s->rows.y = r.y; }
             if (r.y + r.h > s->rows.y + s->rows.h) s->rows.h = r.y + r.h - s->rows.y;
-            s->row_on = (flags & (HW_SELECTED | HW_FOCUSED)) != 0;
+            /* Selected in a list without the focus: the focus is elsewhere. */
+            s->row_on = (flags & (HW_SELECTED | HW_FOCUSED)) && !(flags & HW_INACTIVE);
             if (s->row_on) {
                 s->pieces = 0;
                 if (flags & HW_DISABLED)
@@ -184,15 +184,18 @@ static void add(void *user, HwSayKind kind, HwRect r, const char *text, unsigned
             if (s->row_on) add_piece(s, text);
             break;
         case HW_SAY_BUTTON:
-            if (focused)
-                with_role(s->part[P_BUTTON], sizeof s->part[0], text,
-                          "speech.button", "button");
+            if (!(flags & HW_FOCUSED)) break;
+            with_role(s->part[P_BUTTON], sizeof s->part[0], text, "speech.button",
+                      "button");
+            if (flags & HW_DISABLED)
+                join(s->part[P_BUTTON], sizeof s->part[0], ", ",
+                     host_text("speech.unavailable", "unavailable"));
             break;
         case HW_SAY_TAB:
             with_role(s->part[P_TAB], sizeof s->part[0], text, "speech.tab", "tab");
             break;
         case HW_SAY_FIELD:
-            if (focused)
+            if ((flags & HW_FOCUSED) && !(flags & HW_DISABLED))
                 snprintf(s->part[P_FIELD], sizeof s->part[0], "%s", *text ? text :
                          host_text("speech.empty", "empty"));
             break;
@@ -335,6 +338,7 @@ static void compare(const Snap *was, const Snap *is, char *out, size_t cap)
     if (lost && !out[0]) say_main(is, out, cap);
     /* Entering a part to read it, such as the text of a topic, reads it. */
     int all = is->part[P_FOCUS][0] && strcmp(was->part[P_FOCUS], is->part[P_FOCUS]);
+    if (lost && !out[0]) all = 1;           /* back in an empty list */
     int moved = out[0] != 0;
     for (int i = 0; i < is->n; i++) {
         const char *s = is->text + is->off[i];

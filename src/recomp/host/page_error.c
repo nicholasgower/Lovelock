@@ -79,7 +79,11 @@ static void layout(const PageError *pe, HwView v, Layout *lo)
     lo->cols = (iw - HW_SCROLLBAR_W - 4) / HW_FONT_W;
     if (lo->cols < 1) lo->cols = 1;
     int want = hw_text_wrap_count(pe->body ? pe->body : "", lo->cols) * lh;
-    int frame = pad_y * 2 + (lh + 6) + (lh + 6) + buttons_h;
+    int title_h = lh;
+    if (!roomy && hw_text_wrap_count(host_error_title(pe->code), iw / HW_FONT_W) > 1)
+        title_h += lh;
+    int status_h = roomy ? lh : 2 * lh;
+    int frame = pad_y * 2 + (title_h + 6) + (status_h + 6) + buttons_h;
     int room = v.h - 2 * m - frame;
     int body_h = want < room ? want : room;
     if (body_h < 0) body_h = 0;
@@ -88,13 +92,13 @@ static void layout(const PageError *pe, HwView v, Layout *lo)
 
     int y = top + pad_y;
     lo->panel = (HwRect){ px, top, pw, ph };
-    lo->title = (HwRect){ ix, y, iw, lh };
-    y += lh + 6;
+    lo->title = (HwRect){ ix, y, iw, title_h };
+    y += title_h + 6;
     lo->body = (HwRect){ ix, y, iw - HW_SCROLLBAR_W - 4, body_h };
     lo->track = (HwRect){ ix + iw - HW_SCROLLBAR_W, y, HW_SCROLLBAR_W, body_h };
     y += body_h + 4;
-    lo->status = (HwRect){ ix, y, iw, lh };
-    y += lh + 2;
+    lo->status = (HwRect){ ix, y, iw, status_h };
+    y += status_h + 2;
     for (int a = 0; a < HOST_ERR_ACT_COUNT; a++) lo->button[a].y += y;
 }
 
@@ -131,8 +135,8 @@ static void page_render(void *user, HwCtx *c)
     Layout lo;
     layout(pe, c->view, &lo);
     hw_panel(c, lo.panel);
-    hw_text(c, lo.title.x, lo.title.y, lo.font, host_error_title(pe->code),
-            lo.title.w / HW_FONT_W, hw_color(c, HW_COL_TITLE));
+    hw_text_lines(c, lo.title, lo.font, host_error_title(pe->code), 2,
+                  hw_color(c, HW_COL_TITLE));
 
     HwScroll s = pe->scroll;
     set_scroll(pe, &lo, &s);
@@ -160,8 +164,7 @@ static void page_render(void *user, HwCtx *c)
         ? host_text("error.hint_scroll",
                     "Up/Down scroll   Tab choose a button   Esc close")
         : host_text("error.hint", "Tab choose a button   Esc close");
-    hw_text(c, lo.status.x, lo.status.y, lo.font, pe->status[0] ? pe->status : hint,
-            lo.status.w / HW_FONT_W,
+    hw_text_lines(c, lo.status, lo.font, pe->status[0] ? pe->status : hint, 2,
             hw_color(c, !pe->status[0] ? HW_COL_TEXT_MUTED :
                      pe->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
     for (int a = 0; a < HOST_ERR_ACT_COUNT; a++)

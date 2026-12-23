@@ -5,6 +5,7 @@
  * Everything per pixel is in integers, so every platform makes the same picture.
  */
 #include "host_present.h"
+#include "host_palette.h"
 #include "../ui_geometry.h"
 #include <stdlib.h>
 #include <string.h>
@@ -231,7 +232,7 @@ int host_present_unmap(const HostPresentConfig *cfg, const HostPresentView *v,
     return 1;
 }
 
-/* ---- brightness and gamma ------------------------------------------------- */
+/* ---- palette, brightness and gamma ------------------------------------------------- */
 
 static double power(double x, int n)
 {
@@ -256,15 +257,36 @@ static void build_colors(uint8_t t[256], int brightness, int gamma)
 void host_present_colors(HostPresent *hp, const HostPresentConfig *cfg,
                          uint8_t *rgb, int w, int h)
 {
-    if (!cfg->brightness && !cfg->gamma) return;
-    if (hp->color_brightness != cfg->brightness || hp->color_gamma != cfg->gamma) {
+    if (!cfg->brightness && !cfg->gamma && !cfg->palette) return;
+    if (hp->color_brightness != cfg->brightness || hp->color_gamma != cfg->gamma ||
+        hp->color_palette != cfg->palette) {
         build_colors(hp->color, cfg->brightness, cfg->gamma);
+        for (uint32_t k = 0; k < 64; k++)
+            hp->ega[k] = host_palette_map(cfg->palette, (k >> 4) * 0x550000 +
+                                          (k >> 2 & 3) * 0x5500 + (k & 3) * 0x55);
         hp->color_brightness = cfg->brightness;
         hp->color_gamma = cfg->gamma;
+        hp->color_palette = cfg->palette;
     }
     const uint8_t *t = hp->color;
     size_t n = (size_t)w * (size_t)h * 3;
-    for (size_t i = 0; i < n; i++) rgb[i] = t[rgb[i]];
+    if (!cfg->palette) {
+        for (size_t i = 0; i < n; i++) rgb[i] = t[rgb[i]];
+        return;
+    }
+    for (size_t i = 0; i < n; i += 3) {
+        uint8_t *p = rgb + i;
+        int r = p[0] >> 6, g = p[1] >> 6, b = p[2] >> 6;
+        if (r * 85 == p[0] && g * 85 == p[1] && b * 85 == p[2]) {
+            uint32_t c = hp->ega[r << 4 | g << 2 | b];
+            p[0] = (uint8_t)(c >> 16);
+            p[1] = (uint8_t)(c >> 8);
+            p[2] = (uint8_t)c;
+        }
+        p[0] = t[p[0]];
+        p[1] = t[p[1]];
+        p[2] = t[p[2]];
+    }
 }
 
 /* ---- filters ------------------------------------------------------------- */

@@ -58,15 +58,18 @@ off, no library is loaded and nothing is written to the log.
 ### New pages
 
 A page built from the shared widgets ([OVERLAY.md](OVERLAY.md#building-an-overlay-page))
-is read without extra code.  Two things to know:
+is read without extra code.  Three things to know:
 
 - Something that is only drawn, such as a tick mark or a frame around the active part,
   needs one `hw_say()` call.
+- A row that is selected while another part has the keyboard needs `HW_INACTIVE`.
+  Otherwise it is read as the focus.
 - `render` may run with `c->surface` NULL.  The drawing helpers allow that; code that
   writes pixels itself must check.
 
 Every modal page needs a `SPEAKS()` check in its C test (`tools/host_tests/speaks.h`).
-It fails if the page has no title or nothing to say, and `tools/host_ui_test.py` fails if
+It fails if the page has no title or nothing to say, in a small window, with large text
+or in high contrast, and `tools/host_ui_test.py` fails if
 a page has no such check.  At run time such a page is logged as `[SPEECH] page 'x' cannot
 be read`.
 

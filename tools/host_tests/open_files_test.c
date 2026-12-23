@@ -26,6 +26,7 @@
 #include "recomp/host/host_path.h"
 #include "recomp/host/open_handoff.h"
 #include "recomp/host/open_request.h"
+#include "layout_audit.h"
 #include "recomp/host/page_recents.h"
 #include "recomp/host/pla_file.h"
 #include "recomp/host/recents.h"
@@ -619,6 +620,7 @@ static void test_page(void)
     recents_init("");
     CHECK(recents_page_init(&g_pages, reveal) == 0);
     host_pages_open(&g_pages, HOST_PAGE_RECENTS);
+    layout_check(&g_pages, "recent planets, none");
     CHECK(!recents_page_button_rect(RECENTS_ASSOC, &r));    /* not available here */
     SPEAKS(&g_pages, HOST_PAGE_RECENTS, "Recent planets|save or load|Enter open");
     key(HOST_UI_KEY_ENTER);                                 /* an empty list */
@@ -633,6 +635,10 @@ static void test_page(void)
     file_assoc_use(&p);
     host_pages_open(&g_pages, HOST_PAGE_RECENTS);
     for (int i = 0; i < 5; i++) recents_page_poll();
+    for (int i = 0; i < RECENTS_AREAS; i++) {
+        layout_check(&g_pages, "recent planets");
+        key(HOST_UI_KEY_TAB);
+    }
     g_opened[0] = 0;
     key(HOST_UI_KEY_ENTER);
     CHECK(open_request_poll(1) == 0 && !strcmp(g_opened, full("a.pla")));
@@ -643,6 +649,7 @@ static void test_page(void)
         key(HOST_UI_KEY_ENTER);
         CHECKF(strstr(recents_page_message(), i == 1 ? "Damaged" : "not found"), "%s",
                recents_page_message());
+        layout_check(&g_pages, "recent planets, message");
         CHECK(open_request_poll(1) == 0 && !g_opened[0]);
         CHECK(host_pages_is_open(&g_pages, HOST_PAGE_RECENTS));
     }
@@ -663,6 +670,7 @@ static void test_page(void)
     g_assoc_fails = 0;
     click(RECENTS_ASSOC);
     CHECK(g_assoc == FILE_ASSOC_ON && strstr(recents_page_message(), "undo"));
+    layout_check(&g_pages, "recent planets, desktop");
     click(RECENTS_ASSOC);
     CHECK(g_assoc == FILE_ASSOC_OFF);
 
@@ -680,6 +688,7 @@ static void test_page(void)
     hw_surface_free(&s);
     click(RECENTS_CLEAR);
     CHECK(recents_count() == 0 && host_path_kind("a.pla") == HOST_PATH_FILE);
+    layout_check(&g_pages, "recent planets, cleared");
     key(HOST_UI_KEY_TAB);                       /* skips what has no use now */
     click(RECENTS_CLOSE);
     CHECK(!host_pages_modal_open(&g_pages));

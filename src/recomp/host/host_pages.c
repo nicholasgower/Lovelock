@@ -125,7 +125,9 @@ void host_pages_set_client(HostPages *p, int w, int h)
 
 HwView host_pages_view(const HostPages *p)
 {
-    return hw_view_for_client(p->client_w, p->client_h, p->forced_scale);
+    return p->forced_scale ?
+        hw_view_for_client(p->client_w, p->client_h, p->forced_scale) :
+        hw_view_for_theme(p->theme, p->client_w, p->client_h);
 }
 
 void host_pages_set_scale(HostPages *p, int forced)
@@ -137,6 +139,7 @@ void host_pages_set_scale(HostPages *p, int forced)
 void host_pages_set_theme(HostPages *p, const HwTheme *t)
 {
     p->theme = t ? t : hw_theme_default();
+    p->last_x = p->last_y = -1;     /* the same client px is another place now */
     p->dirty = 1;
 }
 
@@ -303,6 +306,7 @@ int host_pages_render(HostPages *p, HwSurface *s)
             if ((int)d->layer != layer) continue;
             HwCtx ctx;
             hw_ctx_init(&ctx, s, p->theme, host_pages_view(p));
+            ctx.audit = p->audit;
             if (page == top && !p->undimmed) hw_dim(&ctx);
             if (d->render) d->render(p->page[page].user, &ctx);
         }

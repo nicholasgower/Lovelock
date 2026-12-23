@@ -16,6 +16,7 @@
 #endif
 #include "host_test.h"
 #include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/host/map_palette.h"
 #include "recomp/host/page_mapview.h"
 #include "recomp_symbols.h"
@@ -341,6 +342,7 @@ static void test_page(int w, int h)
     HwView v = host_pages_view(&g_pages);
     CHECK(g_active == 1);
     host_pages_render(&g_pages, &s);                    /* "Waiting" */
+    layout_check(&g_pages, "map viewer waiting");
     CHECK(!g_m.picture.px);
     CHECK(mapview_sample(&g_m, g_mem, MEM) == 1);
 
@@ -370,6 +372,7 @@ static void test_page(int w, int h)
     CHECK(mapview_sample(&g_m, g_mem, MEM) == 1);
     host_pages_render(&g_pages, &s);
     CHECK(g_m.pictures == drawn + 1);
+    layout_check(&g_pages, "map viewer");
     new_planet();
     w16(SYM(SCENARIO_TIME_AGE), 50);
     mapview_sample(&g_m, g_mem, MEM);
@@ -384,6 +387,7 @@ static void test_page(int w, int h)
         mapview_set_waiting(&g_m, on);
         mouse(HW_MOUSE_MOVE, 0, 0, 0);
         host_pages_render(&g_pages, &s);
+        layout_check(&g_pages, "map viewer");
         for (int i = (bar.y - 18) * v.scale * s.w; i < bar.y * v.scale * s.w; i++)
             warn[on] += s.px[i] == hw_theme_default()->color[HW_COL_TEXT_WARN];
     }
@@ -465,6 +469,14 @@ static void test_page(int w, int h)
     for (int i = 0; i < MAPVIEW_AREAS; i++) {
         key(HOST_UI_KEY_TAB);
         host_pages_render(&g_pages, &s);
+        /* With the map in use, every value of the cell must be readable. */
+        const char *const *some = la_data;
+        if (g_m.area == MAPVIEW_MAP) {
+            CHECK(g_m.sel_x >= 0);
+            la_data = NULL;
+        }
+        layout_check(&g_pages, "map viewer");
+        la_data = some;
     }
     CHECK(g_m.area == area);
     w16(SYM(SCENARIO_TIME_AGE), 0);
@@ -495,6 +507,7 @@ static void test_sizes(void)
                 g_m.layer = n ? n - 1 : 1;
                 key(n ? HOST_UI_KEY_DOWN : HOST_UI_KEY_UP);
                 host_pages_render(&g_pages, &s);
+        layout_check(&g_pages, "map viewer");
                 CHECK(g_m.layer == n && g_m.picture.w == g_m.picture_key.p.w);
             }
         }
@@ -522,6 +535,7 @@ static void test_arrows(void)
         g_m.show_grid = 0;
         g_m.zoom = MAPVIEW_ZOOM_MAX;
         host_pages_render(&g_pages, &s);
+        layout_check(&g_pages, "map viewer");
         /* Block 0,0: the head end has more ink than the tail end. */
         const MapProjection *p = &g_m.picture_key.p;
         int size = (int)(2 * p->z / 65536), head = 0, tail = 0;
@@ -578,6 +592,7 @@ static void test_planets(void)
         }
         key(HOST_UI_KEY_TAB);
         host_pages_render(&g_pages, &s);
+        layout_check(&g_pages, "map viewer");
     }
     HwRect r;
     mapview_button_rect(host_pages_view(&g_pages), MAPVIEW_PNG, &r);
@@ -699,10 +714,19 @@ static void test_speech(void)
 {
     start(640, 350);
     SPEAKS(&g_pages, HOST_PAGE_MAPVIEW, "Map viewer|Tab next");
+    /* The map has the keyboard: the whole cell, also where it covers the lists. */
+    new_planet();
+    mapview_sample(&g_m, g_mem, MEM);
+    for (int i = 0; i < MAPVIEW_AREAS && g_m.area != MAPVIEW_MAP; i++) key(HOST_UI_KEY_TAB);
+    CHECK(g_m.area == MAPVIEW_MAP);
+    key(HOST_UI_KEY_RIGHT);
+    SPEAKS(&g_pages, HOST_PAGE_MAPVIEW, "Map. Cell 64, 32: Depth|Surface: Shelf|Current: N");
 }
 
 int main(void)
 {
+    static const char *const values[] = { ";  ", "Sapients", NULL };
+    la_data = values;           /* a short form of the cell beside the lists */
     test_palette();
     test_classes();
     test_page(320, 200);

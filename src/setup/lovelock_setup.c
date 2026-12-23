@@ -11,7 +11,7 @@
  * Release layout (relative to this executable's directory):
  *   payload/python/...      portable Python 3.12 runtime (stdlib only)
  *   payload/zig/...         pinned Zig compiler
- *   payload/sdl/...         Linux SDL2 headers/static library
+ *   payload/sdl/...         SDL2 headers/static library
  *   payload/app/...         project tools, catalog, docs/MODULES.md, runtime C
  *   payload/BUILD_ID        release build identifier (optional)
  */
@@ -1284,14 +1284,12 @@ static int prepare(const Options *o, const char *install_dir)
     zargv[za++] = "-I"; zargv[za++] = inc_src;
     zargv[za++] = "-I"; zargv[za++] = inc_recomp;
     zargv[za++] = "-I"; zargv[za++] = inc_gen;
-#ifndef _WIN32
     zargv[za++] = "-DSIMEARTH_USE_SDL2";
     zargv[za++] = "-DSDL_MAIN_HANDLED";
     char sdl_inc[PATHBUF], sdl_lib[PATHBUF];
     if (path_join(sdl_inc, sizeof sdl_inc, payload, "sdl/include") != 0 ||
         path_join(sdl_lib, sizeof sdl_lib, payload, "sdl/lib/libSDL2.a") != 0) return 1;
     zargv[za++] = "-I"; zargv[za++] = sdl_inc;
-#endif
     zargv[za++] = src_main;
     zargv[za++] = src_cpu;
     zargv[za++] = src_runtime;
@@ -1313,8 +1311,8 @@ static int prepare(const Options *o, const char *install_dir)
         if (path_join(p, PATHBUF, gen_dir, names[i]) != 0) return 1;
         zargv[za++] = p;
     }
-#ifndef _WIN32
     zargv[za++] = sdl_lib;
+#ifndef _WIN32
     zargv[za++] = "-ldl";
     zargv[za++] = "-lm";
     zargv[za++] = "-lpthread";
@@ -1330,6 +1328,15 @@ static int prepare(const Options *o, const char *install_dir)
     zargv[za++] = "-lwinmm";
     zargv[za++] = "-lcomdlg32";
     zargv[za++] = "-lshell32";
+    /* SDL2 (sdl2.pc of scripts/build_sdl_windows.py) */
+    zargv[za++] = "-limm32";
+    zargv[za++] = "-lole32";
+    zargv[za++] = "-loleaut32";
+    zargv[za++] = "-lversion";
+    zargv[za++] = "-luuid";
+    zargv[za++] = "-ladvapi32";
+    zargv[za++] = "-lsetupapi";
+    zargv[za++] = "-ldinput8";
 #endif
     zargv[za++] = "-o";
     zargv[za++] = temp_bin;

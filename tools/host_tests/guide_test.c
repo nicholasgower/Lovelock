@@ -4,7 +4,8 @@
  *
  * host-test-sources: src/recomp/host/guide_seen.c src/recomp/host/guide_panel.c
  * host-test-sources: src/recomp/host/guide_checklist.c src/recomp/host/page_guide.c
- * host-test-sources: src/recomp/host/guide_cards.c
+ * host-test-sources: src/recomp/host/guide_cards.c src/recomp/host/guide_goals.c
+ * host-test-sources: src/recomp/host/guest_history.c
  * host-test-sources: src/recomp/host/guest_windows.c src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
@@ -12,9 +13,11 @@
  */
 #include "host_test.h"
 #include "speaks.h"
+#include "layout_audit.h"
 #include "recomp/host/guest_windows.h"
 #include "recomp/host/guide_cards.h"
 #include "recomp/host/guide_checklist.h"
+#include "recomp/host/guide_goals.h"
 #include "recomp/host/guide_seen.h"
 
 #include "recomp_symbols.h"
@@ -119,7 +122,13 @@ static void wish(int on)
     guide_checklist_show(on);
 }
 
-static int g_cards_wish = -1, g_replayed;
+static int g_cards_wish = -1, g_replayed, g_goals_wish = -1;
+
+static void goals_wish(int on)
+{
+    g_goals_wish = on;
+    guide_goals_show(on);
+}
 
 static void cards_wish(int on)
 {
@@ -140,6 +149,7 @@ static void setup(int w, int h)
     host_pages_set_client(&g_pages, w, h);
     CHECK(guide_panel_init(&g_pages) == 0 && guide_page_init(&g_pages) == 0);
     CHECK(guide_checklist_init(wish) == 0);
+    CHECK(guide_goals_init(goals_wish) == 0);
     CHECK(guide_cards_init(cards_wish, replayed) == 0);
     guide_panel_set_covered(0);
     g_wish = -1;
@@ -311,6 +321,11 @@ static void test_panel(void)
 
     setup(640, 350);
     guide_checklist_show(1);
+    layout_check(&g_pages, "guide panel");
+    guide_seen_load("step.planet,step.speed,step.land,step.graph,step.save");
+    guide_panel_refresh();
+    layout_check(&g_pages, "guide panel, all done");
+    guide_seen_load("");
     guide_panel_set_covered(1);         /* the game shows a dialog */
     CHECK(!host_pages_visible(&g_pages) && guide_panel_wanted());
     CHECK(mouse(HW_MOUSE_DOWN, 500, 100) == HOST_UI_EVENT_IGNORED);
@@ -357,8 +372,13 @@ static void test_page(void)
     int again = row_of("Start the checklist again");
     CHECK(guide_page_row_rect(again, &r) && click(r));
     CHECK(!strcmp(guide_seen_text(), "other.thing") && g_wish == 1);
-    int title = row_of("What the game's windows are for");
+    int title = row_of("Goals: Random World");
     CHECK(guide_page_row_rect(title, &r) && click(r) && guide_page_selected() == again);
+    key(HOST_UI_KEY_HOME);
+    for (int k = 1; k < guide_page_rows(); k++) {
+        layout_check(&g_pages, guide_page_label(guide_page_selected()));
+        key(HOST_UI_KEY_DOWN);
+    }
     key(HOST_UI_KEY_ESCAPE);
     CHECK(!host_pages_is_open(&g_pages, HOST_PAGE_GUIDE));
 
@@ -377,7 +397,7 @@ static void test_page(void)
                    "%dx%d row %d is not visible", size[i][0], size[i][1], k);
             key(HOST_UI_KEY_DOWN);
         }
-        CHECK(titles == 1);
+        CHECK(titles == 2);
     }
 }
 
@@ -415,6 +435,7 @@ static void test_cards(void)
         CHECKF(id && !strcmp(id, want[i].id), "window %d: %s", want[i].window,
                id ? id : "no card");
         CHECK(guide_cards_current() >= 0 && guide_seen_has(want[i].id));
+        layout_check(&g_pages, want[i].id);
         CHECK(!look(want[i].window) && guide_cards_current() >= 0);     /* stays */
         if (i & 1) {
             CHECK(guide_panel_button_rect(0, &b) && click(b));  /* Got it */
@@ -486,6 +507,110 @@ static void test_speech(void)
     SPEAKS(&g_pages, HOST_PAGE_GUIDE, "Guide|Start a planet|New Planet|Enter");
 }
 
+/* ---- the goals -------------------------------------------------------------------- */
+
+static void w32(uint32_t at, uint32_t v)
+{
+    w16(at, v & 0xFFFF);
+    w16(at + 2, v >> 16);
+}
+
+/* One look at a planet in guest memory, as the glue does it. */
+static unsigned goals(int timescale, uint32_t age, uint32_t biomass, uint32_t population)
+{
+    GoalSample s;
+    w16(SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_LINEAR, (unsigned)timescale);
+    w32(SIMEARTH_SYM_SCENARIO_TIME_AGE_LINEAR, age);
+    w32(SIMEARTH_SYM_BIOMASS_COUNTER_LINEAR, biomass);
+    w32(SIMEARTH_SYM_POPULATION_COUNTER_LINEAR, population);
+    guide_goals_read(g_mem, MEM, &s);
+    CHECK(!s.state.planet_loaded == !timescale);
+    CHECK(!timescale || (s.biomass == (int32_t)biomass &&
+                         s.population == (int32_t)population));
+    return guide_goals_watch(&s);
+}
+
+#define GOT(goal) (1u << (goal))
+#define ALL_GOALS "goal.random.life,goal.random.evolution,goal.random.civilization"
+
+static void test_goals(void)
+{
+    HwRect b, r, r2;
+    memset(g_mem, 0, MEM);
+    w16(SIMEARTH_SYM_SCENARIO_ID_WORD_LINEAR, GUIDE_GOAL_SCENARIO);
+    setup(640, 350);
+    CHECK(!goals(1, 700, 5000, 0) && !guide_seen_text()[0] && !guide_panel_wanted());  /* off */
+    guide_goals_show(1);
+    CHECK(!goals(0, 0, 9, 9) && guide_panel_wanted());          /* no planet: what to do */
+    CHECK(!guide_panel_button_rect(1, &b));                     /* and no hint yet */
+    layout_check(&g_pages, "goals, no planet");
+    CHECK(!goals(1, 0, 0, 0) && !goals(1, 600, 0, 0));
+    CHECK(guide_panel_button_rect(1, &b) && guide_panel_rect(&r) && click(b));
+    CHECK(guide_panel_rect(&r2) && r2.h > r.h && guide_panel_whole());      /* the hint */
+    CHECK(guide_panel_button_rect(1, &b) && click(b));
+    CHECK(guide_panel_rect(&r2) && r2.h == r.h);
+    CHECK(!goals(1, 1552, GUIDE_GOAL_BIOMASS - 1, 0));
+    CHECK(goals(1, 1560, GUIDE_GOAL_BIOMASS, 0) == GOT(GUIDE_GOAL_LIFE));
+    CHECK(!goals(1, 1570, 8, 0) && guide_goals_done(GUIDE_GOAL_LIFE));
+    CHECK(goals(2, 3652, 8230, 0) == GOT(GUIDE_GOAL_EVOLUTION));
+    CHECK(!goals(2, 4000, 9000, 50));                           /* people but no time scale */
+    CHECK(!goals(3, 4374, 9000, GUIDE_GOAL_POPULATION - 1));
+    CHECK(!goals(2, 4374, 9028, 0));                            /* it collapsed */
+    CHECK(guide_goals_done(GUIDE_GOAL_EVOLUTION) && !guide_goals_done(GUIDE_GOAL_CIVILIZATION));
+
+    /* Another kind of planet has no goals and changes nothing. */
+    w16(SIMEARTH_SYM_SCENARIO_ID_WORD_LINEAR, 8);
+    CHECK(!goals(4, 4500, 9000, 5000) && !guide_panel_wanted());
+    CHECK(!goals(1, 4500, 0, 0) && guide_goals_done(GUIDE_GOAL_EVOLUTION));
+    /* A saved planet goes on where it was; a new one starts the goals again. */
+    w16(SIMEARTH_SYM_SCENARIO_ID_WORD_LINEAR, GUIDE_GOAL_SCENARIO);
+    CHECK(!goals(2, 4300, 9000, 0) && guide_goals_done(GUIDE_GOAL_EVOLUTION));
+    CHECK(guide_panel_wanted());
+    CHECK(!goals(1, 0, 0, 0) && !guide_seen_text()[0]);
+    /* A save further on: everything it has reached at once, in order. */
+    CHECK(goals(4, 5700, 9000, 300) == (GOT(GUIDE_GOAL_LIFE) | GOT(GUIDE_GOAL_EVOLUTION) |
+                                        GOT(GUIDE_GOAL_CIVILIZATION)));
+    CHECK(!strcmp(guide_seen_text(), ALL_GOALS));
+
+    /* The end: it stays until it is closed, also on a new planet. */
+    CHECK(guide_panel_wanted() && !guide_panel_button_rect(1, &b));
+    layout_check(&g_pages, "goals, the end");
+    CHECK(!goals(1, 0, 0, 0) && !strcmp(guide_seen_text(), ALL_GOALS));
+    CHECK(guide_panel_button_rect(0, &b) && click(b));
+    CHECK(g_goals_wish == 0 && !guide_goals_shown() && !guide_panel_wanted());
+
+    /* Again from the Guide page. */
+    host_pages_open(&g_pages, HOST_PAGE_GUIDE);
+    int again = row_of("Start the goals again");
+    while (guide_page_selected() != again) key(HOST_UI_KEY_DOWN);
+    SPEAKS(&g_pages, HOST_PAGE_GUIDE, "Guide|Start the goals again");
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_goals_wish == 1 && guide_goals_shown() && !guide_seen_text()[0]);
+    host_pages_close_all(&g_pages);
+
+    /* Whole with the longest hint in every picture size. */
+    static const int size[][2] = { { 320, 200 }, { 640, 350 }, { 720, 348 }, { 1920, 1080 } };
+    static const struct { int scale; uint32_t age, bio; } at[GUIDE_GOALS] = {
+        { 1, 0, 0 }, { 1, 1000, 5000 }, { 2, 3700, 9000 } };
+    for (int k = 0; k < 4; k++) {
+        setup(size[k][0], size[k][1]);
+        host_speech_add_hud(GUIDE_PANEL_PAGE);
+        guide_goals_show(1);
+        for (int i = 0; i < GUIDE_GOALS; i++) {
+            goals(at[i].scale, at[i].age, at[i].bio, 0);
+            CHECK(guide_panel_button_rect(1, &b) && click(b));
+            CHECKF(guide_panel_whole() && guide_panel_rect(&r) && drawn_outside(r) == 0,
+                   "goal %d at %dx%d", i, size[k][0], size[k][1]);
+            if (k == 1) layout_check(&g_pages, "goals, hint");
+            static const char *const said[GUIDE_GOALS] = {
+                "Goals: Random World|BioMass: 0 / 1000|Just let time run",
+                "Goals: Random World|Geologic time scale|Simple life",
+                "Goals: Random World|Population: 0 / 10|builds cities" };
+            speaks_text(&g_pages, GUIDE_PANEL_PAGE, said[i], "goal", __FILE__, __LINE__);
+        }
+    }
+}
+
 int main(void)
 {
     g_mem = (uint8_t *)calloc(1, MEM);
@@ -497,6 +622,7 @@ int main(void)
     test_page();
     test_cards();
     test_speech();
+    test_goals();
     hw_surface_free(&g_s);
     free(g_mem);
     return ht_finish("guide_test");
