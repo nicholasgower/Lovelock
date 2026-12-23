@@ -40,10 +40,10 @@ What setup actually invokes:
   `_datetime`, `_lzma`, `_opcode`, `_struct`, `math`, `zlib`; matching
   `_bz2.pyd`, `_lzma.pyd`, `zlib1.dll` on Windows).
 - Zig `cc` for exactly two targets: `x86_64-windows-gnu` (Windows player) and
-  `x86_64-linux-musl` (Linux player).  `zig cc` needs the compiler executable,
+  `x86_64-linux-gnu.2.17` (Linux player; musl until v0.6.0).  `zig cc` needs the compiler executable,
   `lib/std`, `lib/compiler_rt`, `lib/c`, compiler builtin headers
   (`lib/include`), the target libc headers, and (per target) the bundled mingw
-  or musl libc sources.  It does not need `lib/libcxx*`, `lib/libtsan`,
+  or glibc sources.  It does not need `lib/libcxx*`, `lib/libtsan`,
   `lib/libunwind`, `lib/compiler`, `lib/build-web`, docs, other OS libc
   headers, or libraries for other CPUs/OSes.  The target libc headers and
   compiler headers must stay whole: Zig sub-compiles its bundled mingw CRT
@@ -75,7 +75,7 @@ What setup actually invokes:
    - Windows: 348.6 MB -> 280.2 MB raw (lib 170.9 -> 103.6 MB); Linux:
      344.2 MB -> 210.8 MB raw (lib 170.9 -> 38.5 MB).
    - Keeps Zig executable, root lib files, `std`, `compiler_rt`, `include`,
-     `c`, mingw libc (Windows) or musl libc (Linux), and only that target's
+     `c`, mingw libc (Windows) or glibc (Linux), and only that target's
      libc headers; drops libcxx/libcxxabi/tsan/unwind/compiler/docs/build-web,
      all other OS/CPU libc headers and libs.
 3. **No debug symbols in shipped/bootstrap/player builds.**
@@ -122,6 +122,18 @@ Game-free checks run after the change: `py_compile`, `check_docs.py`,
 `check_docs.py --selftest`, `check_recomplauncher.py`,
 `save_format.py --selftest`, `check_symbols.py --selftest`,
 `run_runtime_selftest.py`.
+
+### Linux programs moved from musl to glibc (2026-12-22)
+
+Needed for a window and sound ([RELEASE.md](RELEASE.md#linux-programs-glibc-and-sdl2)).
+Zig's glibc files replace the musl ones, and the SDL2 bundle now ships only the
+headers a build uses.
+
+| Linux size | v0.6.0 | After (built on Linux) |
+|---|---:|---:|
+| tar.gz | 75,890,391 B | 75,425,546 B |
+| AppImage | 69,327,352 B | 68,848,120 B |
+| Unpacked | 255,863,910 B | 253,644,489 B |
 
 ## Decision report: where to go next
 

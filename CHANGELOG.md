@@ -9,6 +9,24 @@
   `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
   window is minimized.  It is off by default and works alongside `mute-focus`.  F9
   now says when the game is silent for a reason other than the Mute setting.
+- **Error page (`docs/CRASH.md`, #27):** when the game cannot start, or a save,
+  backup, snapshot or file window fails, Lovelock now says what failed, names the
+  file or folder and tells you what to do.  Buttons copy the details, open the
+  folder, choose the game folder, start in safe mode or reset the display
+  settings, depending on the problem.  Console messages and exit codes are
+  unchanged, and runs without a window show nothing.
+- **Remembered window (`docs/QOL.md`, #43):** Lovelock reopens its window on the
+  same monitor, at the same place and size, and maximized or fullscreen if it was.
+  If that monitor is gone, the window opens where you can see all of it.
+  `--scale`, `--display-aspect`, `--fullscreen` and `--windowed` still win and are
+  not remembered.  Turn it off with **Display > Remember window** in F9 or `--no-remember-window`; both
+  resets there also forget the saved place.
+- **Display filters and aspect ratio (`docs/QOL.md`, #42):** the Display tab has
+  three new settings.  Filter offers exact pixels, a sharp filter for uneven
+  window sizes, and a CRT look with scanlines.  Aspect offers square pixels, 4:3
+  as on a monitor of the time, or stretch.  Scaling offers whole-number sizes or
+  the largest fit.  They apply at once, and clicks still land where you point.
+  The defaults look exactly as before, and saves and screenshots do not change.
 - **PC speaker tone (`docs/AUDIO.md`, #67):** the Audio tab can soften the PC
   speaker's harsh buzz with a gentle filter or a low-pass filter with its own
   cutoff, and play a tone to preview it.  This only affects PC speaker mode
@@ -24,6 +42,11 @@
   population and biomass.  Read any sample with the pointer or arrow keys, and
   export the chart as CSV or PNG to `work/`.  It only reads the game.  Exports
   and F12 screenshots are now refused inside the original game folder.
+- **Map viewer (`docs/MAP_VIEWER.md`, #54):** F9 has a new Map viewer row that
+  shows the planet's map layers in full window detail.  Zoom with the wheel, drag
+  to move, point at a cell to read it, and export a layer with its legend as PNG
+  to `work/`.  Zoomed in or exported, classes also have patterns and letters or arrows.
+  It only reads the game; edit in the game's own map.
 - **Map inspector (`docs/MAP_INSPECTOR.md`, #53):** see what is in the map cell
   under the pointer in the Map and Edit windows.  `pointer` shows the
   coordinates and main values beside the pointer; `pinned` shows every known
@@ -101,6 +124,8 @@
 
 ### Changed
 
+- **Much lower CPU use (`docs/PERFORMANCE.md`):** the same simulation work now takes
+  less than half the CPU time, with identical results.  Uncapped still uses a full core but simulates faster.
 - **Safer saves (`docs/SAVE_FORMAT.md`, issue #35):** a planet save now replaces
   the old file only once it is completely written and checked.  If the disk
   fills up, the write fails or the game is closed or killed part-way, the
@@ -123,6 +148,41 @@
   silent until its window is active again.
 - **Sound from a game that starts behind another window (#69):** with `mute-focus`
   on, it is now silent until you switch to it.
+- **Crash report names the error (`docs/CRASH.md`):** a stack overflow in the game was
+  sometimes reported only as "exit code 255".
+- **Slow trace logs:** with `SIMEARTH_TRACE=1`, SDL2 builds on Windows start much
+  faster, because each log line is written in one go.
+- **AppImage on systems without glibc:** on Alpine or NixOS the AppImage now says
+  what is missing instead of only "not found".
+
+## 0.6.1 — 2026-12-22
+
+Patch release for the Linux download.  There are no new features, and the game
+itself is unchanged on Windows.
+
+### Fixed
+
+- **Window and sound in the Linux download (`docs/RELEASE.md`):** the Linux
+  tarball and AppImage of 0.6.0 could not open a window or play sound: the setup
+  window never appeared, and a game built with them ran unseen and silent.
+  0.5.0 was built the same way, so its game should have the same fault, but that
+  was not tested.  Both programs now work on X11, or on Wayland through XWayland,
+  with PulseAudio, PipeWire's PulseAudio service or ALSA, on x64 systems with
+  glibc 2.17 or newer.  Without a display Lovelock stops and says why, and it
+  warns when it has no sound.
+- **Updates (`docs/BUILDER.md`):** after an update, the setup window said that
+  Lovelock was already built and started the program of the old version.  It now
+  asks you to press Build again, and `--play` stops with a message.  If your
+  SimEarth folder is gone, the copy from the last build is used.  This also
+  affected Windows.
+- **SDL driver settings on Linux:** if `SDL_VIDEODRIVER` or `SDL_AUDIODRIVER`
+  asks for a driver that Lovelock does not have, such as `wayland` or `pipewire`,
+  Lovelock now chooses another one and says so.
+
+### Changed
+
+- **AppImage runtime (`docs/RELEASE.md`):** the small program that opens the
+  AppImage is now a fixed, checked version, and its licenses are included.
 
 ## 0.6.0 — 2026-12-22
 

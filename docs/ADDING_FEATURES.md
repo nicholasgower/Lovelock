@@ -19,8 +19,9 @@ which tests to add.  The reference docs it links to hold the details.
 | Change the F9 overlay itself | [OVERLAY.md](OVERLAY.md) | `src/recomp/host_ui.c` |
 | Add an overlay page or HUD | [OVERLAY.md](OVERLAY.md#building-an-overlay-page) | `src/recomp/host_ui.c` on `src/recomp/host/` |
 | Change audio output | [AUDIO.md](AUDIO.md), or an `audio.pcm` hook ([4.7](#47-opt-in-enhancement)) | `audio_set_pcm_hook` users |
+| Change scaling, aspect or a screen filter | [VIDEO.md](VIDEO.md) section 6 | `src/recomp/host/host_present.c` |
 | Change video or a display mode | [VIDEO.md](VIDEO.md) | `src/recomp/video.c` |
-| Read guest state consistently, between steps | `runtime_set_main_loop_hook()` in `runtime16.h` | `src/recomp/host/page_dashboard.c` |
+| Read guest state consistently, between steps | `runtime_set_main_loop_hook()` in `runtime16.h` | `src/recomp/host/page_dashboard.c`, `page_mapview.c` |
 | Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py`, `src/recomp/host/pla_file.c` |
 | Change simulation rules | [SIMULATION.md](SIMULATION.md) section 6, then [4.5](#45-overriding-a-guest-function) | Rainfall example in [SIMULATION.md](SIMULATION.md#example-scale-rainfall) |
 
@@ -46,10 +47,10 @@ the next lift.
 ### What runs at a guest function entry
 
 Every lifted function starts with `RECOMP_ENTER("fn_XXXXX")`, which calls
-`recomp_enter()`.  In order, it:
+`recomp_enter_site()`.  In order, it:
 
-1. records the guest stack pointer and services timer, mouse, keyboard and
-   window polling;
+1. records the guest stack pointer and, every 16 calls and always for hooked
+   functions, services timer, mouse, keyboard and window polling;
 2. runs the observe-only hooks (sticky menu clicks, copy-protection answers);
 3. runs the hooks that may replace the body: `stack_safe_fe6e_enter`,
    `file_dialog_guest_enter`, then `ultra_guest_enter`;
@@ -57,7 +58,10 @@ Every lifted function starts with `RECOMP_ENTER("fn_XXXXX")`, which calls
 
 A step 3 hook that returns 1 ends the sequence, so an enhancement hook on that
 same function does not fire for that call.  This code runs on every guest
-call, so compare the function name first and return quickly.
+call, so compare the function name first and return quickly.  Add the name to
+`g_hooked_fns` in `runtime16.c`, or steps 2 and 3 are skipped for that function;
+`tools/check_hook_names.py` checks this.  See [PERFORMANCE.md](PERFORMANCE.md)
+for other rules about code that runs this often.
 
 ## 3. Find the guest function and state
 

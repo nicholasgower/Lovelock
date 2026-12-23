@@ -3824,6 +3824,92 @@ static void test_menu_es(void)
     CHECK(!enhancements_enabled());
 }
 
+/* Flags as the 8086 manual defines them, one at a time. */
+static uint16_t reference_flags(unsigned a, unsigned b, int sub, int bits)
+{
+    unsigned mask = (1u << bits) - 1u, sign = 1u << (bits - 1);
+    unsigned r = (sub ? a - b : a + b) & mask;
+    int sa = (a & sign) != 0, sb = (b & sign) != 0, sr = (r & sign) != 0;
+    int ones = 0;
+    uint16_t f = 0;
+    for (int i = 0; i < 8; i++) ones += (r >> i) & 1;
+    if (sub ? a < b : a + b > mask) f |= FLAG_CF;
+    if (sub ? (sa != sb && sr != sa) : (sa == sb && sr != sa)) f |= FLAG_OF;
+    if (sub ? (a & 15) < (b & 15) : (a & 15) + (b & 15) > 15) f |= FLAG_AF;
+    if (!r) f |= FLAG_ZF;
+    if (sr) f |= FLAG_SF;
+    if (!(ones & 1)) f |= FLAG_PF;
+    return f;
+}
+
+static void test_arithmetic_flags(void)
+{
+    const uint16_t keep = FLAG_IF | FLAG_DF;    /* must survive */
+    unsigned bad = 0;
+    CPU c = g_cpu;
+    for (unsigned a = 0; a < 256; a++)
+        for (unsigned b = 0; b < 256; b++) {
+            c.flags = 0xFFFF;
+            bad += flags_add8(&c, (uint8_t)a, (uint8_t)b) != (uint8_t)(a + b);
+            bad += (c.flags & 0x0FFF & ~(FLAG_TF | 0x2A)) !=
+                   (reference_flags(a, b, 0, 8) | keep);
+            c.flags = keep;
+            bad += flags_sub8(&c, (uint8_t)a, (uint8_t)b) != (uint8_t)(a - b);
+            bad += c.flags != (reference_flags(a, b, 1, 8) | keep);
+        }
+    CHECK(bad == 0);
+    bad = 0;
+    for (unsigned a = 0; a < 65536; a += 251)
+        for (unsigned b = 0; b < 65536; b += 127)
+            for (int edge = 0; edge < 2; edge++) {
+                unsigned x = edge ? (a & 1 ? 0x7FFF : 0x8000) : a;
+                c.flags = keep;
+                bad += flags_add16(&c, (uint16_t)x, (uint16_t)b) != (uint16_t)(x + b);
+                bad += c.flags != (reference_flags(x, b, 0, 16) | keep);
+                c.flags = keep;
+                bad += flags_sub16(&c, (uint16_t)x, (uint16_t)b) != (uint16_t)(x - b);
+                bad += c.flags != (reference_flags(x, b, 1, 16) | keep);
+            }
+    CHECK(bad == 0);
+}
+
+/* The inline RAM path has to hand over to the hooks at exactly their bounds. */
+static void test_memory_hook_bounds(void)
+{
+    uint8_t v = 0;
+    CPU *c = &g_cpu;
+    uint8_t save_low = mem_read8(c, 0, 0x4FF), save_ram = g_mem[0x500];
+    mem_write16(c, 0, 0x4FF, 0xB1A7);
+    CHECK(lowmem_read8(c, 0x4FF, &v) && v == 0xA7);
+    CHECK(g_mem[0x500] == 0xB1);
+    CHECK(mem_read16(c, 0, 0x4FF) == 0xB1A7);
+    mem_write8(c, 0, 0x4FF, save_low);
+    g_mem[0x500] = save_ram;
+
+    /* A word at offset FFFF wraps to offset 0 of the same segment. */
+    uint8_t a = g_mem[0x8FFFF], b = g_mem[0x80000], d = g_mem[0x90000];
+    g_mem[0x90000] = 0x33;
+    mem_write16(c, 0x8000, 0xFFFF, 0x2211);
+    CHECK(g_mem[0x8FFFF] == 0x11 && g_mem[0x80000] == 0x22);
+    CHECK(g_mem[0x90000] == 0x33);
+    CHECK(mem_read16(c, 0x8000, 0xFFFF) == 0x2211);
+    g_mem[0x8FFFF] = a; g_mem[0x80000] = b; g_mem[0x90000] = d;
+
+    /* A word across 9FFFF/A0000 is half RAM, half EGA planes. */
+    uint8_t mode = video_get_mode(), flat = g_mem[0xA0000], last = g_mem[0x9FFFF];
+    video_set_mode(0x10);
+    g_mem[0xA0000] = 0x77;
+    mem_write16(c, 0x9000, 0xFFFF, 0);          /* wraps: must not touch EGA */
+    mem_write16(c, 0x9FFF, 0x000F, 0x5AC3);
+    CHECK(g_mem[0x9FFFF] == 0xC3);
+    CHECK(g_mem[0xA0000] == 0x77);
+    CHECK(mem_read8(c, 0xA000, 0) == 0x5A);
+    CHECK(mem_read16(c, 0x9FFF, 0x000F) == 0x5AC3);
+    g_mem[0xA0000] = flat;
+    g_mem[0x9FFFF] = last;
+    video_set_mode(mode);
+}
+
 static void test_smc_exec8(void)
 {
     /* Synthetic code bytes at 9000:0100; recomp_smc_exec8 reads the current
@@ -4083,6 +4169,52 @@ static void test_tail_trampoline(void)
     CHECK(g_cpu.tail_fn == NULL && g_cpu.tail_dispatch == 0);
 }
 
+static int g_loop_calls[RUNTIME_MAIN_LOOP_HOOKS + 1];
+#define LOOP_HOOK(n) static void loop_hook_##n(CPU *cpu) { (void)cpu; g_loop_calls[n]++; }
+LOOP_HOOK(0) LOOP_HOOK(1) LOOP_HOOK(2) LOOP_HOOK(3) LOOP_HOOK(4)
+LOOP_HOOK(5) LOOP_HOOK(6) LOOP_HOOK(7) LOOP_HOOK(8)
+
+/* Enter the step timer as main_loop does, or as code inside a step does. */
+static void enter_step_timer(int from_main_loop)
+{
+    mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2),
+                from_main_loop ? 0x0D85 : 0x1000);
+    recomp_enter("fn_1AF13");
+}
+
+/* Several views can watch the guest between steps, each on its own. */
+static void test_main_loop_hooks(void)
+{
+    static const RuntimeMainLoopHook hook[] = {
+        loop_hook_0, loop_hook_1, loop_hook_2, loop_hook_3, loop_hook_4,
+        loop_hook_5, loop_hook_6, loop_hook_7, loop_hook_8 };
+    const int n = RUNTIME_MAIN_LOOP_HOOKS;
+    CHECK((int)(sizeof hook / sizeof hook[0]) == n + 1);
+    uint16_t saved = mem_read16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2));
+    memset(g_loop_calls, 0, sizeof g_loop_calls);
+    CHECK(runtime_set_main_loop_hook(hook[0], 0) == 0);     /* not there: fine */
+    enter_step_timer(1);
+    CHECK(g_loop_calls[0] == 0);
+    CHECK(runtime_set_main_loop_hook(hook[0], 1) == 0);
+    CHECK(runtime_set_main_loop_hook(hook[0], 1) == 0);     /* still only once */
+    CHECK(runtime_set_main_loop_hook(hook[1], 1) == 0);
+    enter_step_timer(1);
+    enter_step_timer(0);
+    CHECK(g_loop_calls[0] == 1 && g_loop_calls[1] == 1);
+    CHECK(runtime_set_main_loop_hook(hook[0], 0) == 0);     /* the other stays */
+    enter_step_timer(1);
+    CHECK(g_loop_calls[0] == 1 && g_loop_calls[1] == 2);
+    for (int i = 0; i < n; i++) CHECK(runtime_set_main_loop_hook(hook[i], 1) == 0);
+    CHECK(runtime_set_main_loop_hook(hook[n], 1) == -1);
+    CHECK(runtime_set_main_loop_hook(hook[1], 1) == 0);     /* full, but known */
+    enter_step_timer(1);
+    CHECK(g_loop_calls[n - 1] == 1 && g_loop_calls[n] == 0 && g_loop_calls[1] == 3);
+    for (int i = 0; i <= n; i++) CHECK(runtime_set_main_loop_hook(hook[i], 0) == 0);
+    enter_step_timer(1);
+    CHECK(g_loop_calls[n - 1] == 1 && g_loop_calls[1] == 3);
+    mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), saved);
+}
+
 int main(void)
 {
     const char *mz_path = "selftest.rom";
@@ -4121,8 +4253,11 @@ int main(void)
     test_enhancements_hook_layer();
     test_menu_es();
     test_crash_report();
+    test_arithmetic_flags();
+    test_memory_hook_bounds();
     test_smc_exec8();
     test_tail_trampoline();
+    test_main_loop_hooks();
 
     {
         const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");

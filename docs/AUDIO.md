@@ -398,7 +398,7 @@ fallback) and runs it.  The offline harness calls
 directly, checks sample buffers, and writes WAVs under
 `work/audio_tests/synth_*.wav` (`synth_speaker_i.wav`, `synth_opl2_ab.wav`,
 `synth_opl2_pure.wav`, `synth_ay_covox.wav`, `synth_ay_noise.wav`,
-`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It verifies **88 checks**:
+`synth_tandy_t.wav`, `synth_tandy_noise.wav`).  It verifies **91 checks**:
 the original 44 checks (25 core synthesis/scheduler checks for speaker I tone
 pitch/non-silence and off silence; mode N all-zero output; OPL2 non-silent FM
 tone/no clipping/key-off release/pure-carrier ~440 Hz pitch and deterministic

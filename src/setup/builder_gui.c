@@ -133,6 +133,8 @@ static int g_game_ok;
 static char g_game_msg[256];
 static int g_data_ok;
 static int g_build_ready;
+static int g_build_outdated;
+static int g_use_kept;         /* build from the game copy in the data folder */
 static int g_validation_dirty = 1;
 
 static int g_focus = W_GAME_FIELD;
@@ -451,7 +453,21 @@ static void refresh_validation(void)
     char resolved[BUILDER_PATH_MAX];
     g_data_ok = g_data_field.text[0] &&
                 builder_abs_path(g_data_field.text, resolved, sizeof resolved) == 0;
-    g_build_ready = builder_build_ready(g_data_field.text, NULL, 0);
+    int state = builder_build_state(g_data_field.text);
+    g_build_ready = state == BUILDER_READY;
+    g_build_outdated = state == BUILDER_OUTDATED;
+
+    /* After an update the copy from the last build still works, even when the
+     * original folder is gone. */
+    char kept[BUILDER_PATH_MAX + 16];
+    snprintf(kept, sizeof kept, "%s/build/game", g_data_field.text);
+    g_use_kept = !g_game_ok && !g_build_ready && g_data_ok &&
+                 builder_validate_game(kept, &mask, reason, sizeof reason) == 0;
+    if (g_use_kept) {
+        g_game_mask = mask;
+        copy_text(g_game_msg, sizeof g_game_msg,
+                  "Using the game files kept from your last build.");
+    }
 }
 
 static int widget_enabled(int id)
@@ -465,7 +481,7 @@ static int widget_enabled(int id)
     case W_QUIT:
         return 1;
     case W_BUILD:
-        return g_game_ok && g_data_ok;
+        return (g_game_ok || g_use_kept) && g_data_ok;
     case W_PLAY:
         return g_build_ready;
     default:
@@ -704,8 +720,12 @@ static const char *idle_status_text(void)
     if (g_ui_notice[0]) return g_ui_notice;
     if (g_has_job_result && g_job_status[0]) return g_job_status;
     if (g_build_ready) return "Lovelock is already built. Press Play.";
+    if (g_build_outdated)
+        return g_game_ok || g_use_kept
+                   ? "Lovelock was updated. Press Build."
+                   : "Lovelock was updated. Choose your SimEarth folder, then press Build.";
     if (g_game_ok && !g_data_ok) return "Enter a data folder.";
-    if (g_game_ok) return "Press Build Lovelock to lift and compile your copy.";
+    if (g_game_ok || g_use_kept) return "Press Build Lovelock to lift and compile your copy.";
     return "Choose your SimEarth DOS folder.";
 }
 
@@ -748,7 +768,7 @@ static void render_frame(void)
         fb_text(x, y, line, found ? k_colors[COL_GREEN] : RGB(255, 124, 124));
     }
 
-    uint32_t msg_color = g_game_ok ? k_colors[COL_GREEN]
+    uint32_t msg_color = g_game_ok || g_use_kept ? k_colors[COL_GREEN]
                         : (!g_game_field.text[0] ? k_colors[COL_DIM]
                                                  : k_colors[COL_RED]);
     fb_text(16, 180, g_game_msg, msg_color);
@@ -988,7 +1008,7 @@ static void start_build_job(void)
 {
     if (g_validation_dirty) refresh_validation();
     if (g_worker_kind != 0) return;
-    if (!g_game_ok || !g_data_ok) return;
+    if ((!g_game_ok && !g_use_kept) || !g_data_ok) return;
     save_if_field_focus(g_focus);
     config_save();
     JobArg *arg = (JobArg *)calloc(1, sizeof *arg);
@@ -996,7 +1016,7 @@ static void start_build_job(void)
         copy_text(g_ui_notice, sizeof g_ui_notice, "Out of memory.");
         return;
     }
-    copy_text(arg->game, sizeof arg->game, g_game_field.text);
+    copy_text(arg->game, sizeof arg->game, g_use_kept ? "" : g_game_field.text);
     copy_text(arg->data, sizeof arg->data, g_data_field.text);
     plat_mutex_lock(g_lock);
     g_job.kind = 1;
@@ -1034,7 +1054,7 @@ static void start_play_job(void)
     if (g_validation_dirty) refresh_validation();
     if (g_worker_kind != 0) return;
     if (!g_build_ready) return;
-    if (!builder_build_ready(g_data_field.text, NULL, 0)) {
+    if (builder_build_state(g_data_field.text) != BUILDER_READY) {
         g_validation_dirty = 1;
         return;
     }

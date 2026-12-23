@@ -106,32 +106,32 @@ static void test_keyboard(void)
     /* Every setting and action can be reached. */
     for (int row = 0; row < HOST_UI_ROW_COUNT; row++)
         if (row != HOST_UI_ROW_SHORTCUTS)     /* its page is not registered here */
-        CHECKF(settings_goto(&g_ui, row), "row %d reachable", row);
+        CHECKF(settings_goto(&g_ui, row) == (row != HOST_UI_SET_WINDOW_STATE),
+               "row %d reachable unless hidden", row);
     settings_goto(&g_ui, HOST_UI_ROW_CLOSE);
     CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CLOSED);
     key(HOST_UI_KEY_F9);
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
 }
 
-/* The dashboard row opens that page above the settings; closing it returns. */
-static void test_dashboard_row(void)
+/* A page row opens its page above the settings; closing it returns. */
+static void test_page_row(int row, const char *id)
 {
-    static const HostPageDef page = { "dashboard", HOST_PAGE_MODAL,
-                                      NULL, NULL, NULL, NULL, NULL, NULL };
+    HostPageDef page = { id, HOST_PAGE_MODAL, NULL, NULL, NULL, NULL, NULL, NULL };
     HostUiRect r;
     HostPages *pages;
     open_ui("# x\n", 640, 350);
     pages = host_ui_pages(&g_ui);
     CHECK(host_pages_register(pages, &page, NULL) == 0);
-    CHECK(settings_goto(&g_ui, HOST_UI_ROW_DASHBOARD));
+    CHECK(settings_goto(&g_ui, row));
     key(HOST_UI_KEY_ENTER);
-    CHECK(host_pages_is_open(pages, "dashboard"));
+    CHECK(host_pages_is_open(pages, id));
     key(HOST_UI_KEY_ESCAPE);
-    CHECK(!host_pages_is_open(pages, "dashboard") && host_ui_is_open(&g_ui));
-    CHECK(g_ui.selected == HOST_UI_ROW_DASHBOARD);
-    CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_DASHBOARD, &r));
+    CHECK(!host_pages_is_open(pages, id) && host_ui_is_open(&g_ui));
+    CHECK(g_ui.selected == row);
+    CHECK(host_ui_row_rect(&g_ui, row, &r));
     click(r);
-    CHECK(host_pages_is_open(pages, "dashboard"));
+    CHECK(host_pages_is_open(pages, id));
     CHECK(strcmp(get(), "# x\n") == 0);
 }
 
@@ -153,7 +153,7 @@ static void test_mouse(int w, int h)
         int full = (g_ui.list.row_h - 1) * host_pages_view(&g_ui.pages).scale;
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const HostSetting *s = host_setting(id);
-            int here = (int)s->tab == tab;
+            int here = (int)s->tab == tab && !(s->flags & HOST_SET_HIDDEN);
             /* The Audio tab scrolls in a small window. */
             for (int k = 0; here && k < 9 && (!host_ui_row_rect(&g_ui, id, &r) ||
                                               r.h < full); k++)
@@ -281,6 +281,61 @@ static void test_reset_locked(void)
     CHECK(strstr(g_ui.status, "2 fixed by CLI/env"));
 }
 
+/* The remembered window has no row, but both resets clear it. */
+static void test_reset_hidden(void)
+{
+    HostUiRect r;
+    for (int all = 0; all < 2; all++) {
+        open_ui("# mine\nwindow_state = at=1,2\n", 640, 350);
+        set(HOST_UI_SET_WINDOW_STATE, "at=1,2", HOST_UI_SRC_PREFS);
+        CHECK(!host_ui_row_rect(&g_ui, HOST_UI_SET_WINDOW_STATE, &r));
+        settings_goto(&g_ui, all ? HOST_UI_ROW_RESET_ALL : HOST_UI_ROW_RESET_TAB);
+        key(HOST_UI_KEY_ENTER);
+        key(HOST_UI_KEY_RIGHT);
+        key(HOST_UI_KEY_ENTER);
+        CHECK(logged("[UI] reset id=window_state value=none mode=live"));
+        CHECK(strcmp(get(), "# mine\n") == 0);
+        CHECK(host_apply_window_state_call.count == 1);
+        /* It is not in the numbers the user sees. */
+        CHECK(strcmp(g_ui.status, "Window position forgotten") == 0);
+        CHECK(logged("changed=0 locked=0 failed=0"));
+        CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_DEFAULT);
+        /* A second reset forgets what happened since the first. */
+        key(HOST_UI_KEY_ENTER);
+        CHECK(g_ui.mode == 0 && strstr(g_ui.status, "Already"));
+        CHECK(host_apply_window_state_call.count == 2);
+    }
+    /* Nothing saved yet: alone, and together with a visible setting. */
+    open_ui("# x\n", 640, 350);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_ui.mode == 0 && host_apply_window_state_call.count == 1);
+    open_ui("scale = 3\n", 640, 350);
+    set(HOST_UI_SET_SCALE, "3", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(host_apply_window_state_call.count == 1);
+    CHECK(strcmp(g_ui.status, "Reset 1") == 0);
+    /* Another tab's reset has nothing to do with the window. */
+    set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(host_apply_window_state_call.count == 1);
+}
+
+/* With visible settings too, only those are counted. */
+static void test_reset_hidden_count(void)
+{
+    open_ui("volume = 40\nscale = 3\nwindow_state = at=1,2\n", 640, 350);
+    set(HOST_UI_SET_VOLUME, "40", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_SCALE, "3", HOST_UI_SRC_PREFS);
+    set(HOST_UI_SET_WINDOW_STATE, "at=1,2", HOST_UI_SRC_PREFS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+    CHECK(strcmp(g_ui.status, "Reset 2") == 0 && strcmp(get(), "") == 0);
+}
+
 static void test_reset_failures(void)
 {
     /* A default that cannot work, or cannot be applied, is not forced. */
@@ -357,6 +412,34 @@ static void test_reset_session(void)
     key(HOST_UI_KEY_ESCAPE);
 }
 
+/* Don't save, and the remembered window: used up for now, but kept in the file.
+ * main.c does not save the window while a session flag is set. */
+static void test_reset_session_hidden(void)
+{
+    static const char SAVED[] = "scale = 3\nwindow_state = at=1,2\n";
+    for (int only = 0; only < 2; only++) {
+        const char *text = only ? strchr(SAVED, '\n') + 1 : SAVED;
+        open_ui(text, 640, 350);
+        if (!only) set(HOST_UI_SET_SCALE, "3", HOST_UI_SRC_PREFS);
+        set(HOST_UI_SET_WINDOW_STATE, "at=1,2", HOST_UI_SRC_PREFS);
+        settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+        key(HOST_UI_KEY_ENTER);
+        key(HOST_UI_KEY_LEFT);
+        CHECK(g_ui.confirm_choice == HOST_UI_CONFIRM_SESSION);
+        CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
+        CHECK(strcmp(get(), text) == 0);
+        CHECK(host_apply_window_state_call.count == 1);
+        CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].session);
+        CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_PREFS);
+        CHECK(strstr(g_ui.status, only ? "still saved" :
+                                  "Reset 1 for this session, not saved"));
+        /* Saving the reset afterwards removes it. */
+        CHECK(confirm() & HOST_UI_EVENT_CHANGED);
+        CHECK(strcmp(get(), "") == 0);
+        CHECK(!g_ui.s[HOST_UI_SET_WINDOW_STATE].session);
+    }
+}
+
 static void safe_sample(const char *prefs)
 {
     static HostSettings hs;
@@ -389,6 +472,7 @@ static void test_safe_mode(void)
     /* No edit of any row reaches the file. */
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         const HostSetting *s = host_setting(id);
+        if (s->flags & HOST_SET_HIDDEN) continue;
         settings_goto(&g_ui, id);
         int res = key(s->type == HOST_TYPE_INT ? HOST_UI_KEY_LEFT : HOST_UI_KEY_ENTER);
         CHECKF(((res & HOST_UI_EVENT_CHANGED) != 0) == !s->restart_required,
@@ -418,6 +502,25 @@ static void test_safe_mode(void)
     confirm();
     CHECK(host_ui_safe_mode_done(&g_ui) &&
           strcmp(g_ui.status, "Reset saved.  Restart game now leaves safe mode.") == 0);
+
+    /* The remembered window: not used, kept by "Don't save", cleared by a saved
+     * reset of its tab but not of another one. */
+    static const char PLACE[] = "window_state = at=1,2\n";
+    safe_sample(PLACE);
+    CHECK(g_ui.s[HOST_UI_SET_WINDOW_STATE].session);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL);
+    key(HOST_UI_KEY_ENTER);
+    key(HOST_UI_KEY_LEFT);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(strcmp(get(), PLACE) == 0 && !host_ui_safe_mode_done(&g_ui));
+    settings_goto(&g_ui, HOST_UI_SET_VOLUME);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    confirm();
+    CHECK(strcmp(get(), PLACE) == 0);
+    settings_goto(&g_ui, HOST_UI_SET_SCALE);
+    settings_goto(&g_ui, HOST_UI_ROW_RESET_TAB);
+    confirm();
+    CHECK(strcmp(get(), "") == 0 && host_ui_safe_mode_done(&g_ui));
 
     /* Nothing saved at all: a saved reset is still the way out. */
     safe_sample("# x\n");
@@ -479,6 +582,7 @@ static void test_clipboard_on_every_tab(void)
     host_clipboard_use(&clip);
     for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
         const HostSetting *s = host_setting(id);
+        if (s->flags & HOST_SET_HIDDEN) continue;
         CHECK(settings_goto(&g_ui, id));
         int tab = g_ui.tab, gets = mem.gets, sets = mem.sets;
         for (size_t k = 0; k < sizeof letters / sizeof letters[0]; k++)
@@ -781,14 +885,18 @@ static void test_drawing(void)
 int main(void)
 {
     test_keyboard();
-    test_dashboard_row();
+    test_page_row(HOST_UI_ROW_DASHBOARD, "dashboard");
+    test_page_row(HOST_UI_ROW_MAPVIEW, "mapview");
     test_mouse(640, 350);
     test_mouse(320, 200);
     test_mouse(1920, 1080);
     test_reset_tab();
     test_reset_locked();
+    test_reset_hidden();
+    test_reset_hidden_count();
     test_reset_failures();
     test_reset_session();
+    test_reset_session_hidden();
     test_safe_mode();
     test_clipboard_on_every_tab();
     test_audio_tab();

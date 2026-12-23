@@ -33,15 +33,16 @@ typedef HwRect HostUiRect;
  * settings and then these actions, except that the two tones are only on the
  * Audio tab, above the others.  The shortcuts row is there only when its page
  * is registered. */
-#define HOST_UI_ROW_DASHBOARD HOST_UI_SET_COUNT
-#define HOST_UI_ROW_RESET_TAB (HOST_UI_SET_COUNT + 1)
-#define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 2)
-#define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 3)
-#define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 4)
-#define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 5)
-#define HOST_UI_ROW_SHORTCUTS (HOST_UI_SET_COUNT + 6)   /* Input tab only */
-#define HOST_UI_ROW_SPEAKER_TONE (HOST_UI_SET_COUNT + 7)
-#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 8)
+#define HOST_UI_ROW_MAPVIEW   HOST_UI_SET_COUNT
+#define HOST_UI_ROW_DASHBOARD (HOST_UI_SET_COUNT + 1)
+#define HOST_UI_ROW_RESET_TAB (HOST_UI_SET_COUNT + 2)
+#define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 3)
+#define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 4)
+#define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 5)
+#define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 6)
+#define HOST_UI_ROW_SHORTCUTS (HOST_UI_SET_COUNT + 7)   /* Input tab only */
+#define HOST_UI_ROW_SPEAKER_TONE (HOST_UI_SET_COUNT + 8)
+#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 9)
 /* HostUi.selected while the tab strip has the keyboard. */
 #define HOST_UI_ROW_TABS      HOST_UI_ROW_COUNT
 

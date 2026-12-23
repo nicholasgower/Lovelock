@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 122 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 43 | `tools/playtest.py` |
+| Playtest scenarios | 44 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -45,9 +45,9 @@ link here from other documents.
   Builds/play use worker threads over the existing `prepare()`/`play` paths
   with `logs/setup.log` still written and prepare env vars restored.
   Test-only `LOVELOCK_BUILDER_UI_SCRIPT` + `tools/builder_gui_test.py` cover
-  35 game-free headless checks on Windows / 37 on Linux (hosted CI compiles
-  the Linux bootstrap with `libsdl2-dev`) and full staged build/Play flows (57
-  Windows / 59 Linux WSL2 checks).  Linux payload staging now also copies nested
+  47 game-free headless checks on Windows / 49 on Linux (hosted CI compiles
+  the Linux bootstrap with `libsdl2-dev`) and full staged build/Play flows (69
+  Windows / 71 Linux WSL2 checks).  Linux payload staging now also copies nested
   `src/recomp/platform/font8x8.h` for the SDL2 crash window.
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
   validation/loading, EGA mode 10h planar video, keyboard/mouse callbacks,
@@ -154,18 +154,29 @@ link here from other documents.
   EGA limits.  Headless default remains 640x350; covered by the `virtual_*`
   playtests and both C selftests.  Real interactive resize/fullscreen has not
   been tested (`docs/QOL.md`).
-- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 62/62
+- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  11,599 game-free C checks + 40 headless boot cases (47 on SDL2) for the tabbed F9 settings
+  50,845 game-free C checks + 56 headless boot cases (84 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
-  `tools/settings_golden_test.py` matches 420 recorded option cases.
+  `tools/settings_golden_test.py` matches 462 recorded option cases.
+- **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
+  come back on the next start.  Covered by 873 C checks and, on SDL's dummy
+  driver, 18 boot cases; not yet tried in a real window or on two monitors.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
   whatever the prefs file holds, and F9 can reset it.  `tools/safe_mode_test.py`
   passes 27 headless cases on both builds.
+- **Display settings (`docs/VIDEO.md` section 6):** filter (nearest, sharp, CRT),
+  aspect (square, 4:3, stretch) and scaling work windowed and fullscreen on both
+  builds, with tests of placement, pixels and clicks.  No one has looked at them in
+  a real window yet, and there is no screen curvature (#46).
 - **Screenshots (`docs/QOL.md`):** F12 writes timestamped PNG (or BMP) files,
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 9 cases on both
   builds.  The hotkeys have not been tried in a real window yet.
+- **Map viewer (`docs/MAP_VIEWER.md`):** F9 > Map viewer shows the map layers at
+  window resolution with zoom, legend and PNG export.  Covered by
+  `tools/host_tests/mapview_test.c` and the `map_viewer` playtest.  Not yet
+  looked at on a real desktop.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by
@@ -203,7 +214,7 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes the layer checks (1,246 game-free checks on Windows, 1,253 on Linux and macOS
+  `runtime_selftest` includes the layer checks (1,288 game-free checks on Windows, 1,295 on Linux and macOS
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 18 CLI/prefs/env + scripted off/on boot
@@ -244,10 +255,10 @@ link here from other documents.
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (1,246 on Windows, 1,253 on Linux/macOS, game-free
+  `run_runtime_selftest.py` (1,288 on Windows, 1,295 on Linux/macOS, game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
-  (60 headless + 58 with `--window` on both builds, including real-window
+  (67 headless + 58 with `--window` on both builds, including real-window
   keymap/remap, mute-focus and guest-trace), `conformance.py` (5 headless
   dosbox-automation 0.85.1 scenarios, issues none, scanline-aligned static
   chrome 99.85-99.95% / raw exact 97.59-98.33% vs 98% gate),
@@ -345,7 +356,7 @@ link here from other documents.
   `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
-  verification with user-supplied game files (version 0.6.0; official
-  Lovelock releases v0.4.0 through v0.6.0 on `nicholasgower/Lovelock` with
+  verification with user-supplied game files (version 0.6.1; official
+  Lovelock releases v0.4.0 through v0.6.1 on `nicholasgower/Lovelock` with
   portable setup/play archives and source archive; historical local tags
   `v0.3.0` and `v0.4.0` remain on their original commits).

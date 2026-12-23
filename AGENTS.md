@@ -61,6 +61,7 @@ py -3.14 tools/lift_simearth.py
 py -3.14 tools\check_symbols.py
 py -3.14 tools\check_symbols.py --selftest
 py -3.14 tools\check_docs.py
+py -3.14 tools\check_hook_names.py
 py -3.14 tools\crash_triage.py --selftest
 py -3.14 tools\debug_run.py --selftest
 py -3.14 tools\inspect_miss.py --selftest
@@ -79,8 +80,8 @@ py -3.14 tools\save_backup_test.py
 py -3.14 tools\save_atomic_test.py
 py -3.14 tools\file_dialog_test.py
 py -3.14 tools\arch_fixture_test.py
-py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 --game-dir "<SimEarth dir>"
-py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.1-Windows-x64 --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.1-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
 py -3.14 tools\conformance.py run --scenario all --check
 .\build\Lovelock.exe --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 
@@ -182,7 +183,7 @@ syntax/lift-table/video/runtime selftests, bootstrap C compile, manifest
 schema check, `check_symbols.py --selftest`, `save_format.py --selftest`,
 `check_docs.py` (+ `--selftest`), audit and package dry run; full
 verification with game files is local or manual self-hosted workflow
-`release-verify-selfhosted.yml`.  Current CMake/CHANGELOG version is 0.6.0;
+`release-verify-selfhosted.yml`.  Current CMake/CHANGELOG version is 0.6.1;
 the official release is on `nicholasgower/Lovelock`.
 
 ## What to read
@@ -205,6 +206,7 @@ add status history or counts here; put details in the topic doc.
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
+| CPU use, benchmarks, hot code | `docs/PERFORMANCE.md` |
 | Crashes, dispatch misses, stack problems | `docs/DEBUGGING.md`, `docs/CRASH.md` |
 | Lift driver, overlays, binary layout | `docs/LIFT.md`, `docs/ANATOMY.md` |
 | Tests, playtests, DOSBox comparison | `docs/TESTING.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md` |
