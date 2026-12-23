@@ -651,7 +651,7 @@ every C test it finds:
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
 | `tools/host_tests/save_catalog_test.c` | 138 | saved planets: listing, damaged files, previews equal to the map viewer; copy, rename, remove, trash; where backups came from; restore; the game folder stays unchanged ([SAVE_MANAGER.md](SAVE_MANAGER.md)) |
-| `tools/host_tests/save_recover_test.c` | 194 | recovery after a crash: the session log and its lock, which copies count, damaged and missing ones, the page at 5 client sizes ([RECOVERY.md](RECOVERY.md)) |
+| `tools/host_tests/save_recover_test.c` | 196 | recovery after a crash: the session log and its lock, which copies count, damaged and missing ones, the page at 5 client sizes ([RECOVERY.md](RECOVERY.md)) |
 | `tools/host_tests/page_saves_test.c` | 1509 | the Saved planets page, with Restore, by keyboard and mouse at 6 client sizes, list and grid |
 | `tools/host_tests/guide_test.c` | 470 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |

@@ -18,6 +18,7 @@
 #include "save_fixture.h"
 #include "recomp/host/page_recover.h"
 #include "recomp/host/save_backup.h"
+#include "recomp/host/save_catalog.h"
 #include "recomp/host/save_paths.h"
 
 #define AUTO "work/autosaves/"
@@ -235,6 +236,10 @@ static void test_bad_copies(void)
     static const char *const bad[] = {
         "", "autosave/", "backup/" A1, "autosave/../../mars.pla", "mars.pla", A1
     };
+    save_file_label("work/quick/slot_2.pla", label, sizeof label);
+    CHECK(!strcmp(label, "Slot 2"));
+    save_file_label("elsewhere/slot_2.pla", label, sizeof label);
+    CHECK(!strcmp(label, "slot_2.pla"));
     for (int i = 0; i < 6; i++)
         CHECK(!save_recover_path(bad[i], path, sizeof path, label, sizeof label));
     CHECK(sf_write(AUTO A1, 9000, 0));

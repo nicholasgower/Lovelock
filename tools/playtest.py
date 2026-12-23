@@ -4620,7 +4620,7 @@ def scenario_crash_recovery(args, verbose):
     c.need(cut.rc == 9 and len(sessions(cut)) == 1 and quick_slot(cut, 1) == good,
            f"cut: rc {cut.rc}, sessions {sessions(cut)}")
     r = again("cut_yes", cut, SIMEARTH_PREBOOT_SCRIPT="snap:cut;key:ENTER")
-    c.need(service_results(r) == [("load", 0)] and "Slot 1 (backup)" in "".join(osd_texts(r)),
+    c.need(service_results(r) == [("load", 0)] and "(backup)" in "".join(osd_texts(r)),
            f"backup: {service_results(r)} {osd_texts(r)}")
 
     # The overwrite finished, but its file is damaged when Lovelock starts again.

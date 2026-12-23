@@ -1,4 +1,10 @@
 /* save_session.c - see save_session.h. */
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700       /* pread, O_CLOEXEC */
+#endif
+#if defined(__APPLE__) && !defined(_DARWIN_C_SOURCE)
+#define _DARWIN_C_SOURCE        /* flock */
+#endif
 #include "save_session.h"
 
 #include "save_paths.h"
