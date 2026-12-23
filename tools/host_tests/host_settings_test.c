@@ -63,18 +63,22 @@ static void test_table(void)
         CHECKF(host_setting_find(s->key) == id, "%s: key is unique", s->key);
         CHECKF(s->def && host_setting_parse(s, s->def, &i) == 0 &&
                (text || i != -99), "%s: default parses", s->key);
+        int hidden = (s->flags & HOST_SET_HIDDEN) != 0;
+        CHECKF(hidden == (id == HOST_UI_SET_WINDOW_STATE), "%s: hidden", s->key);
         CHECKF(!s->safe || host_setting_parse(s, s->safe, &i) == 0,
                "%s: safe value parses", s->key);
-        CHECKF(s->cli_value || (s->cli_on && s->cli_off), "%s: has options", s->key);
+        CHECKF(hidden ? !s->cli_value && !s->cli_on && !s->cli_off && !s->env :
+               s->cli_value || (s->cli_on && s->cli_off), "%s: has options", s->key);
         CHECKF(!s->cli_value || s->cli_needs, "%s: names its argument", s->key);
         CHECKF(!s->cli_value || strstr(s->usage, s->cli_value), "%s in --help",
                s->key);
         CHECKF(!s->cli_off || strstr(s->usage, s->cli_off), "%s off in --help",
                s->key);
-        CHECKF(!strncmp(s->prefs_line, "# ", 2) && strstr(s->prefs_line, s->key),
+        CHECKF(hidden ? !*s->prefs_line && !*s->usage :
+               !strncmp(s->prefs_line, "# ", 2) && strstr(s->prefs_line, s->key),
                "%s: commented prefs line", s->key);
-        CHECKF(s->prefs_line[strlen(s->prefs_line) - 1] == '\n' &&
-               s->usage[strlen(s->usage) - 1] == '\n', "%s: lines end", s->key);
+        CHECKF(hidden || (s->prefs_line[strlen(s->prefs_line) - 1] == '\n' &&
+               s->usage[strlen(s->usage) - 1] == '\n'), "%s: lines end", s->key);
         CHECKF((s->type == HOST_TYPE_ENUM) == (host_choice_count(s) >= 2),
                "%s: choices", s->key);
         CHECKF(s->type != HOST_TYPE_INT || (s->min < s->max && s->step > 0),
@@ -94,7 +98,7 @@ static void test_table(void)
             CHECKF(!s->cli_value || !same(s->cli_value, o->cli_value),
                    "%s: option is unique", s->key);
         }
-        if (s->tab >= 0 && s->tab < HOST_TAB_COUNT) per_tab[s->tab]++;
+        if (!hidden && s->tab >= 0 && s->tab < HOST_TAB_COUNT) per_tab[s->tab]++;
     }
     for (int tab = 0; tab < HOST_TAB_COUNT; tab++) {
         CHECKF(per_tab[tab] > 0, "tab %s is not empty", host_tab_name(tab));
@@ -309,6 +313,69 @@ static void test_prefs_writer(void)
     remove("w.ini");
 }
 
+/* window_state is no setting, and damage to it never stops the game. */
+static void test_window_state(void)
+{
+    static HostSettings hs;
+    char err[256];
+    memset(&hs, 0, sizeof hs);
+    put("s.ini", "volume = 5\nWindow_State = at=1,2 name=A = B\n");
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == 0);
+    CHECK(host_settings_resolve(&hs) == 0);
+    CHECK(same(hs.value[HOST_UI_SET_WINDOW_STATE].text, "at=1,2 name=A = B"));
+    CHECK(hs.value[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_PREFS);
+    CHECK(hs.value[HOST_UI_SET_SCALE].source == HOST_UI_SRC_DEFAULT);
+    CHECK(hs.value[HOST_UI_SET_FULLSCREEN].source == HOST_UI_SRC_DEFAULT);
+    CHECK(host_prefs_update_file("s.ini", "window_state", "at=3,4", err,
+                                 sizeof err) == 0);
+    CHECK(same(get("s.ini"), "volume = 5\nwindow_state = at=3,4\n"));
+    /* Damaged and empty values never stop a start. */
+    put("s.ini", "window_state = \x01 what\nwindow_state =\n");
+    memset(&hs, 0, sizeof hs);
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == 0);
+    CHECK(same(hs.prefs[HOST_UI_SET_WINDOW_STATE].text, ""));
+    /* Neither does one of any length, and saving replaces it.  Other keys keep
+     * the error. */
+    static const int extra[] = { 1000, 1007, 1008, 1009, 1010, 1023, 1024, 5000 };
+    static char big[6000], text[6100];
+    for (int i = 0; i < 8; i++)
+        for (int end = 0; end < 2; end++) {
+            memset(big, 'x', sizeof big);
+            big[extra[i]] = '\0';
+            snprintf(text, sizeof text, "window_state = %s%s", big,
+                     end ? "" : "\nvolume = 5\n");
+            put("s.ini", text);
+            memset(&hs, 0, sizeof hs);
+            CHECKF(host_settings_load_prefs(&hs, "s.ini") == 0, "%d bytes load",
+                   extra[i]);
+            CHECK(hs.prefs[HOST_UI_SET_WINDOW_STATE].source == HOST_UI_SRC_PREFS);
+            CHECK(end || hs.prefs[HOST_UI_SET_VOLUME].i == 5);
+            CHECK(host_prefs_update_file("s.ini", "window_state", "at=3,4", err,
+                                         sizeof err) == 0);
+            CHECK(same(get("s.ini"), end ? "window_state = at=3,4\n" :
+                                     "window_state = at=3,4\nvolume = 5\n"));
+        }
+    memset(big, 'x', sizeof big - 1);
+    big[sizeof big - 1] = '\0';
+    /* Safe mode does not use it, and its repair has nothing to do. */
+    snprintf(text, sizeof text, "window_state = %s\nvolume = 5\n", big);
+    put("s.ini", text);
+    memset(&hs, 0, sizeof hs);
+    hs.safe_mode = 1;
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == 0 && !hs.prefs_problems);
+    CHECK(hs.saved[HOST_UI_SET_WINDOW_STATE] && hs.saved[HOST_UI_SET_VOLUME]);
+    CHECK(host_prefs_repair("s.ini", err, sizeof err) == 0);
+    put("s.ini", "window_state = at=1,2\n");
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == 0);
+    CHECK(host_settings_resolve(&hs) == 0);
+    CHECK(same(hs.value[HOST_UI_SET_WINDOW_STATE].text, ""));
+    memset(&hs, 0, sizeof hs);
+    snprintf(text, sizeof text, "exe = %s\n", big);
+    put("s.ini", text);
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == -1);
+    remove("s.ini");
+}
+
 /* The generated file changes nothing, and works with its comments removed. */
 static void test_default_prefs(void)
 {
@@ -345,7 +412,8 @@ static void test_default_prefs(void)
     put("d.ini", plain);
     CHECK(host_settings_load_prefs(&hs, "d.ini") == 0);
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
-        CHECKF(hs.prefs[id].source == HOST_UI_SRC_PREFS, "%s in the template",
+        CHECKF((hs.prefs[id].source == HOST_UI_SRC_PREFS) ==
+               !(host_setting(id)->flags & HOST_SET_HIDDEN), "%s in the template",
                host_setting(id)->key);
 }
 
@@ -554,6 +622,7 @@ int main(void)
     test_text_sources();
     test_restore_env();
     test_prefs_writer();
+    test_window_state();
     test_default_prefs();
     test_safe_mode();
     test_prefs_replace();
