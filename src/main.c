@@ -22,6 +22,7 @@
 #include "recomp/host/screenshot.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
@@ -1536,6 +1537,14 @@ static unsigned long g_key_break_ms;
 static uint16_t g_key_break_ax;
 static uint16_t g_raw_ev[MAX_RAW_EV];
 static int g_raw_head, g_raw_tail;
+/* Time for the SIMEARTH_*_SCRIPT timelines: wall time, or the script clock when
+ * SIMEARTH_SCRIPT_HOLDS is set (host/script_clock.h). */
+static ScriptClock g_script;
+static unsigned long script_ms(void)
+{
+    return g_script.count ? g_script.ms : host_elapsed_ms();
+}
+
 static int g_mouse_x = 320, g_mouse_y = 175, g_mouse_b = 0;
 static int g_pointer_x = 320, g_pointer_y = 175;    /* last given to the guest */
 /* Scripted mouse timeline: SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..." */
@@ -1629,7 +1638,7 @@ static void wheel_script_poll(void)
 {
     parse_wheel_script();
     if (g_wheel_script_i >= g_wheel_script_n) return;
-    unsigned long now = host_elapsed_ms();
+    unsigned long now = script_ms();
     while (g_wheel_script_i < g_wheel_script_n &&
            now >= g_wheel_script_ev[g_wheel_script_i].ms) {
         const struct WheelScriptEv *e =
@@ -2005,7 +2014,7 @@ enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
     UI_SCRIPT_CLICK,
-    UI_SCRIPT_CLIP
+    UI_SCRIPT_CLIP, UI_SCRIPT_STALL
 };
 struct UiScriptEv {
     unsigned long ms;
@@ -2165,6 +2174,10 @@ static void ui_script_parse(void)
             size_t n = segn - 5;
             if (n >= sizeof e->name) n = sizeof e->name - 1;
             memcpy(e->name, seg + 5, n);
+        } else if (segn > 6 && strncmp(seg, "stall:", 6) == 0) {
+            struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+            memset(e, 0, sizeof *e);
+            e->ms = ms; e->kind = UI_SCRIPT_STALL; e->key = atoi(seg + 6);
         } else if (segn > 5 && strncmp(seg, "shot:", 5) == 0) {
             static const char *const acts[] = { "save", "copy", "reveal" };
             for (int a = 0; a < 3; a++) {
@@ -2339,13 +2352,51 @@ static void ui_dashboard_init(void)
     dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
 }
 
+/* ---- script holds (host/script_clock.h) ---------------------------------- */
+static void evidence_exit(int code);
+static void snap_script_poll(CPU *cpu, unsigned long late);
+
+/* Every UI poll while holds are in use. */
+static void script_clock_poll(void)
+{
+    unsigned long now = host_elapsed_ms();
+    script_clock_advance(&g_script, now);
+    /* Normally taken by script_hold_poll, when nothing is half drawn. */
+    snap_script_poll(g_cpu, 200);
+    if (script_clock_expired(&g_script, now)) {
+        fprintf(stderr, "[SCRIPT] hold %s never came true (%lums)\n",
+                g_script.hold[g_script.next].name, now - g_script.since);
+        evidence_exit(4);
+    }
+}
+
+/* INT 16h: the guest is asking for input, so no window is half drawn. */
+static void script_hold_poll(CPU *cpu)
+{
+    snap_script_poll(cpu, 0);
+    static int front = -2;
+    ScriptView v;
+    unsigned long held;
+    script_view_read(&v, cpu->mem, MEM_SIZE);
+    v.sampled = g_dashboard.sampled;
+    /* sim_step on the call stack: this poll is in the middle of a step. */
+    for (int i = 0; v.state.paused && i < g_recomp_fn_depth && i < RECOMP_FN_STACK_MAX; i++)
+        if (g_recomp_fn_stack[i] && !strcmp(g_recomp_fn_stack[i], "fn_0D93F"))
+            v.stepping = 1;
+    if (v.front_window != front && trace_enabled())
+        trace_log("[SCRIPT] window %d in front at %lu+%lu ms\n", v.front_window,
+                  g_script.ms, g_script.lag);
+    front = v.front_window;
+    const ScriptHold *h = script_clock_test(&g_script, &v, host_elapsed_ms(), &held);
+    if (h) fprintf(stderr, "[SCRIPT] hold %s %lums\n", h->name, held);
+}
+
 static int host_ui_script_poll(void)
 {
-    const char *spec = getenv("SIMEARTH_UI_SCRIPT");
-    if (!spec || !*spec) return 0;
+    if (g_script.count) script_clock_poll();
     ui_script_parse();
     if (g_ui_script_i >= g_ui_script_n) return 0;
-    unsigned long now = host_elapsed_ms();
+    unsigned long now = script_ms();
     while (g_ui_script_i < g_ui_script_n &&
            now >= g_ui_script[g_ui_script_i].ms) {
         const struct UiScriptEv *e = &g_ui_script[g_ui_script_i++];
@@ -2544,7 +2595,7 @@ static void ui_virtual_script_poll(CPU *cpu)
 {
     parse_virtual_script();
     if (g_virtual_ev_n <= 0 || !cpu) return;
-    unsigned long now = host_elapsed_ms();
+    unsigned long now = script_ms();
     for (int i = 0; i < g_virtual_ev_n; i++) {
         if (!g_virtual_ev[i].done && now >= g_virtual_ev[i].ms) {
             g_virtual_ev[i].done = 1;
@@ -2642,13 +2693,15 @@ int platform_next_key_event(uint16_t *ax)
     }
     if (g_key_ev_n > 0) {
         if (g_key_ev_i >= g_key_ev_n) return 0;
+        now = script_ms();
         if (now < g_key_ev[g_key_ev_i].ms) return 0;
         uint16_t k = g_key_ev[g_key_ev_i].key;
         if (trace_enabled())
             trace_log("[INPUT] key %04X at %lu ms (script #%d)\n",
                       k, now, g_key_ev_i);
         g_key_ev_i++;
-        return emit_key_make(k, now, ax);
+        /* The break follows on wall time, so a hold never holds a key down. */
+        return emit_key_make(k, host_elapsed_ms(), ax);
     }
     if (g_key_i < g_key_n && now >= g_key_next_ms) {
         uint16_t k = g_keys[g_key_i++];
@@ -2696,7 +2749,7 @@ void platform_mouse(int *x, int *y, int *buttons)
     if (g_real_mouse_seen) scripted_mouse = 0;
 #endif
     if (g_mouse_ev_n > 0 && scripted_mouse) {
-        unsigned long now = host_elapsed_ms();
+        unsigned long now = script_ms();
         if (g_mouse_q_enabled < 0) {
             const char *qenv = getenv("SIMEARTH_MOUSE_QUEUE");
             g_mouse_q_enabled = (qenv && *qenv && strcmp(qenv, "0") != 0);
@@ -3840,14 +3893,26 @@ static int win32_immediate_ascii(WPARAM wp, uint8_t *ascii)
     }
 }
 
+/* Keys held by SIMEARTH_UI_SCRIPT.  Once a script presses a key, only these
+ * count: GetKeyState() can return what is held on the real keyboard, even in a
+ * run without a window. */
+static BYTE g_win_script_state[256];
+static int g_win_script_keys;
+
+static int win32_key_down(int vk)
+{
+    return g_win_script_keys ? (g_win_script_state[vk] & 0x80) != 0
+                             : (GetKeyState(vk) & 0x8000) != 0;
+}
+
 /* Fallback only when WM_CHAR/WM_SYSCHAR does not arrive for a key (e.g. a
  * dead key or synthetic keydown): produce the basic US/shift/caps letter or
  * digit so no printable key is silently dropped. */
 static uint8_t win32_fallback_ascii(WPARAM wp)
 {
     unsigned vk = (unsigned)wp;
-    int shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-    int caps = (GetKeyState(VK_CAPITAL) & 1) != 0;
+    int shift = win32_key_down(VK_SHIFT);
+    int caps = !g_win_script_keys && (GetKeyState(VK_CAPITAL) & 1) != 0;
     if (vk >= 'A' && vk <= 'Z') {
         uint8_t c = (uint8_t)vk;
         if (!(shift ^ caps)) c = (uint8_t)(c - 'A' + 'a');
@@ -3900,9 +3965,9 @@ static int win32_overlay_mouse(HWND hwnd, HwMouseType type, int x, int y,
 
 static unsigned win32_host_ui_mods(void)
 {
-    return ((GetKeyState(VK_SHIFT) & 0x8000) ? HOST_UI_MOD_SHIFT : 0) |
-           ((GetKeyState(VK_CONTROL) & 0x8000) ? HOST_UI_MOD_CTRL : 0) |
-           ((GetKeyState(VK_MENU) & 0x8000) ? HOST_UI_MOD_ALT : 0);
+    return (win32_key_down(VK_SHIFT) ? HOST_UI_MOD_SHIFT : 0) |
+           (win32_key_down(VK_CONTROL) ? HOST_UI_MOD_CTRL : 0) |
+           (win32_key_down(VK_MENU) ? HOST_UI_MOD_ALT : 0);
 }
 
 static HostUiKey win32_host_ui_key(WPARAM wp, unsigned mods)
@@ -4258,7 +4323,7 @@ static void ui_script_native_click(int x, int y)
 }
 
 /* SIMEARTH_UI_SCRIPT press/down/up: hand ui_wndproc the messages Windows would
- * send.  The key state set here is private to this thread. */
+ * send. */
 static void ui_script_native_key(const char *name, int down)
 {
     static const struct { const char *name; UINT vk; int ext; } keys[] = {
@@ -4270,7 +4335,7 @@ static void ui_script_native_key(const char *name, int down)
         { "DOWN", VK_DOWN, 1 }, { "HOME", VK_HOME, 1 }, { "END", VK_END, 1 },
         { "INSERT", VK_INSERT, 1 }, { "DELETE", VK_DELETE, 1 },
     };
-    static BYTE state[256];
+    BYTE *state = g_win_script_state;
     UINT vk = name[1] ? 0 : (UINT)(unsigned char)name[0];
     int ext = 0;
     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
@@ -4280,7 +4345,7 @@ static void ui_script_native_key(const char *name, int down)
     if (!vk) return;
     int was = (state[vk] & 0x80) != 0;
     state[vk] = down ? 0x80 : 0;
-    SetKeyboardState(state);
+    g_win_script_keys = 1;
     if (trace_enabled())
         trace_log("[UI] native %s %s\n", down ? "down" : "up", name);
     UINT scan = MapVirtualKeyA(vk, MAPVK_VK_TO_VSC);
@@ -4977,13 +5042,14 @@ int host_apply_mouse_wheel(const HostSettingValue *v, char *err, size_t errsz)
 
 /* ---- watchdog / tick thread -------------------------------------------- */
 
-static void snap_script_poll(CPU *cpu)
+/* Take the snapshots that are due and at least `late` ms overdue. */
+static void snap_script_poll(CPU *cpu, unsigned long late)
 {
     parse_snap_script();
     if (g_snap_ev_n <= 0 || !cpu || !cpu->mem) return;
-    unsigned long now = host_elapsed_ms();
+    unsigned long now = script_ms();
     for (int i = 0; i < g_snap_ev_n; i++) {
-        if (!g_snap_ev[i].done && now >= g_snap_ev[i].ms) {
+        if (!g_snap_ev[i].done && now >= g_snap_ev[i].ms + late) {
             g_snap_ev[i].done = 1;
             char path[256];
             snprintf(path, sizeof path, "work/snap_%s.bmp", g_snap_ev[i].name);
@@ -5007,13 +5073,12 @@ static void tick_pump_once(void)
             video_snapshot(g_cpu, path);
         }
     }
-    snap_script_poll(g_cpu);
+    if (!g_script.count) snap_script_poll(g_cpu, 0);
 }
 
-static void watchdog_fire(void)
+/* Leave evidence of a wedged or finished test run, then exit. */
+static void evidence_exit(int code)
 {
-    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting\n",
-            g_watchdog_secs);
     if (g_cpu) {
         video_snapshot(g_cpu, "work/timeout.bmp");
         runtime_report(g_cpu);
@@ -5029,14 +5094,25 @@ static void watchdog_fire(void)
     fflush(stdout);
     crash_report_sync_console();
     sim_substitute_resources_cleanup();
-    platform_exit_process(3);
+    platform_exit_process(code);
+}
+
+static void watchdog_fire(void)
+{
+    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting\n",
+            g_watchdog_secs);
+    if (g_script.holding)
+        fprintf(stderr, "[SCRIPT] still waiting for hold %s\n",
+                g_script.hold[g_script.next].name);
+    evidence_exit(3);
 }
 
 #ifdef __WIIU__
 static void wiiu_watchdog_poll(void)
 {
     if (g_done || g_watchdog_secs <= 0 || !g_cpu || g_cpu->halted) return;
-    if (host_ms() - g_wall_start >= (unsigned long)g_watchdog_secs * 1000ul)
+    if (host_ms() - g_wall_start >=
+        (unsigned long)g_watchdog_secs * 1000ul + g_script.lag)
         watchdog_fire();
 }
 #endif
@@ -5070,7 +5146,13 @@ static void *watchdog_thread(void *arg)
     if (secs <= 0) {
         while (!g_done) platform_sleep_ms(50);
     } else {
+        unsigned long start = host_ms();
         platform_sleep_ms((unsigned)secs * 1000u);
+        /* Give back the time the script clock lost.  It only grows while the
+         * guest polls, so a hung run still ends. */
+        while (!g_done &&
+               host_ms() - start < (unsigned long)secs * 1000ul + g_script.lag)
+            platform_sleep_ms(20);
         if (!g_done) watchdog_fire();
     }
 #ifdef _WIN32
@@ -5439,6 +5521,13 @@ int main(int argc, char **argv)
 #endif
     const char *wd = getenv("SIMEARTH_WATCHDOG");
     if (wd) g_watchdog_secs = atoi(wd);
+    char hold_err[160];
+    if (script_clock_parse(&g_script, getenv("SIMEARTH_SCRIPT_HOLDS"), hold_err,
+                           sizeof hold_err) < 0) {
+        fprintf(stderr, "%s\n", hold_err);
+        return 2;
+    }
+    if (g_script.count) runtime_set_input_poll_hook(script_hold_poll);
     const char *sm = getenv("SIMEARTH_SNAP_MS");
     if (sm) g_snap_ms = atoi(sm);
     parse_virtual_script();
