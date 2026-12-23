@@ -238,7 +238,7 @@ class Suite:
                 prefs = ""
                 env["SIMEARTH_DIR"] = str(empty)
             elif what == "exe":
-                prefs = f"exe = {empty / 'other.exe'}\n"
+                prefs = f"game_dir = {self.game}\nexe = {empty / 'other.exe'}\n"
             c.run(args, key, prefs, **env)
             c.page("game-exe-missing", 0, "choose_game_dir", boots=1)
             c.expect(f"game_dir = {self.game}" in c.prefs(), f"prefs {c.prefs()!r}")

@@ -32,6 +32,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_MUTE,
     HOST_UI_SET_MUTE_MINIMIZED,
     HOST_UI_SET_SAVE_BACKUPS,
+    HOST_UI_SET_SAVE_DIR,
     HOST_UI_SET_SOUND,
     HOST_UI_SET_GAIN_SPEAKER,
     HOST_UI_SET_GAIN_ADLIB,
@@ -184,6 +185,7 @@ struct HostSetting {
 #define HOST_SETTING_VALIDATE_LIST(X) \
     X(host_validate_enhance) \
     X(host_validate_game_dir) \
+    X(host_validate_save_dir) \
     X(host_validate_exe) \
     X(host_validate_keymap)
 

@@ -227,6 +227,28 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "                          SIMEARTH_SAVE_BACKUPS=1 / 0\n",
         .prefs_line = "# save_backups = on      # -> SIMEARTH_SAVE_BACKUPS\n",
     },
+    /* main() reads this one early, because --data-dir and the variable also
+     * decide where host.ini is; a folder named in that file cannot. */
+    [HOST_UI_SET_SAVE_DIR] = {
+        .key = "save_dir", .label = "Save folder",
+        .help = "Folder for new saves, screenshots and logs.  Existing files are "
+                "not moved.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_PATH, .restart_required = 1,
+        .def = "", .empty_text = "(current folder)",
+        .flags = HOST_SET_SAFE_KEEP,
+        .env = "RECOMPLAUNCHER_DATA",
+        .cli_value = "--data-dir", .cli_needs = "a directory argument",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
+        "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
+        "                          process cwd is switched there before boot.\n"
+        "                          Prefs save_dir does the same, except that it\n"
+        "                          never changes which prefs file is used\n",
+        .prefs_line =
+        "# save_dir = C:\\path\\to\\saves  # folder for saves, screenshots and logs\n",
+        .validate = host_validate_save_dir,
+    },
     [HOST_UI_SET_SOUND] = {
         .key = "sound", .key_alias = "sound_mode", .label = "Sound",
         .help = "Sound hardware the game uses.  Config keeps the Sound Mode "
@@ -448,15 +470,15 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .help = "Folder with your original SimEarth files.  Lovelock only "
                 "reads it.",
         .tab = HOST_TAB_ADVANCED, .type = HOST_TYPE_PATH, .restart_required = 1,
-        .def = "", .empty_text = "(built-in)",
+        .def = "", .empty_text = "(not set)",
         .flags = HOST_SET_CLI_EMPTY | HOST_SET_SAFE_KEEP,
         .env = "SIMEARTH_DIR",
         .cli_value = "--game-dir", .cli_needs = "a directory argument",
         .section = HOST_HELP_GAME,
         .usage =
         "  --game-dir DIR          directory with SIMEARTH.EXE/.OVL/.DAT/.NDX/.WIN\n"
-        "                          (default: SIMEARTH_DIR, host prefs game_dir,\n"
-        "                          or the built-in local path)\n",
+        "                          (default: SIMEARTH_DIR, then host prefs\n"
+        "                          game_dir; without them a setup window asks)\n",
         .prefs_line =
         "# game_dir = C:\\path\\to\\SimEarth  # used when --game-dir/SIMEARTH_DIR unset\n",
         .validate = host_validate_game_dir,
@@ -566,10 +588,7 @@ g_help_extra[] = {
       "                          DATA_DIR/host.ini when --data-dir is set,\n"
       "                          or per-user Lovelock/host.ini; a missing\n"
       "                          file is generated with default settings;\n"
-      "                          never SIMEARTH.CFG or the game directory)\n"
-      "  --data-dir DIR          writable data root (saves, prefs, work/,\n"
-      "                          logs); overrides RECOMPLAUNCHER_DATA; the\n"
-      "                          process cwd is switched there before boot\n" },
+      "                          never SIMEARTH.CFG or the game directory)\n" },
     { HOST_HELP_ENHANCE, -1,
       "  SIMEARTH_ENHANCE_TRACE=1\n"
       "                          log generic [ENH] hook-fire telemetry\n" },

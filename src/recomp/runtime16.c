@@ -4821,6 +4821,17 @@ int sim_load_image(CPU *cpu, const char *path)
             host_error_print(HOST_ERR_GAME_EXE_BAD, path, "bad MZ relocation entry %u\n", i); free(file); return -1;
         }
     }
+    /* The header says how long the file is: 512-byte pages, the last one partly
+       used.  Bytes after that are allowed. */
+    long pages = file[4] | (file[5] << 8), last = file[2] | (file[3] << 8);
+    long said = pages * 512 - (last && last < 512 ? 512 - last : 0);
+    if (sz < said) {
+        host_error_print(HOST_ERR_GAME_EXE_BAD, path,
+                         "%s is truncated (%ld bytes, its header says %ld)\n",
+                         path, sz, said);
+        free(file);
+        return -1;
+    }
     free(file);
 
     /* PSP + environment, like Dinopark's loader (image at linear 0, loadseg 0) */
@@ -5073,7 +5084,7 @@ static int config_file_valid(void)
     return 0;
 }
 
-int sim_validate_resources(void)
+static int check_resources(void)
 {
     overlays_parse();
     int failed = g_ovl_error;
@@ -5081,9 +5092,49 @@ int sim_validate_resources(void)
     if (validate_ndx_dat("SHARED.DAT", "SHARED.NDX", 1) != 0) failed = 1;
     if (config_uses_hcega() &&
         validate_ndx_dat("HCEGAIA.DAT", "HCEGAIA.NDX", 0) != 0) failed = 1;
-    if (failed) return -1;
+    return failed ? -1 : 0;
+}
+
+int sim_validate_resources(void)
+{
+    if (check_resources() != 0) return -1;
     sim_substitute_resources_init();
     return 0;
+}
+
+static void overlays_forget(void)
+{
+    for (int k = 0; k < 32; k++) {
+        /* Descriptors of one file share its buffer. */
+        for (int j = k + 1; j < 32; j++)
+            if (g_ovl_file[j] == g_ovl_file[k]) g_ovl_file[j] = NULL;
+        free(g_ovl_file[k]);
+        g_ovl_file[k] = NULL;
+        g_ovl_file_len[k] = 0;
+    }
+    memset(g_ovl, 0, sizeof g_ovl);
+    g_ovl_n = g_ovl_parsed = g_ovl_error = 0;
+}
+
+int sim_check_game_folder(const char *exe, const char *dir)
+{
+    char old_dir[sizeof g_game_dir];
+    CPU *old_cpu = g_cpu, cpu;
+    cpu_init(&cpu);
+    cpu.mem = (uint8_t *)calloc(1, MEM_SIZE);
+    if (!cpu.mem) return -1;
+    memcpy(old_dir, g_game_dir, sizeof old_dir);
+    sim_runtime_set_game_dir(dir);
+    overlays_forget();
+    int rc = sim_load_image(&cpu, exe);
+    /* The EXE lists the overlays, so without it only the rest can be checked. */
+    if (rc != 0) g_ovl_parsed = 1;
+    if (check_resources() != 0) rc = -1;
+    overlays_forget();
+    memcpy(g_game_dir, old_dir, sizeof old_dir);
+    g_cpu = old_cpu;
+    free(cpu.mem);
+    return rc;
 }
 
 void recomp_div0(const char *kind)

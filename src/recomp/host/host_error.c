@@ -15,6 +15,8 @@ static int g_n, g_total, g_muted;
 #define COPY   HOST_ERR_BIT(HOST_ERR_ACT_COPY)
 #define FOLDER HOST_ERR_BIT(HOST_ERR_ACT_OPEN_FOLDER)
 #define CHOOSE HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_GAME_DIR)
+#define SAVES  HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_SAVE_DIR)
+#define RETRY  HOST_ERR_BIT(HOST_ERR_ACT_RETRY)
 #define SAFE   HOST_ERR_BIT(HOST_ERR_ACT_SAFE_MODE)
 #define RESET  HOST_ERR_BIT(HOST_ERR_ACT_RESET_DISPLAY)
 
@@ -31,6 +33,13 @@ static const struct {
         "Saves and logs go to this folder.  Check that the drive is connected and "
         "that you may write to it, or start with another folder: --data-dir FOLDER.",
         COPY | FOLDER },
+    [HOST_ERR_SAVE_FOLDER] = { "save-folder",
+        "error.save_folder", "Your save folder cannot be used",
+        "error.save_folder_fix",
+        "If it is on a drive that is not connected, connect it and choose Try "
+        "again.  Or choose another folder for new saves; planets in the old one stay "
+        "there.",
+        COPY | FOLDER | SAVES | RETRY | SAFE },
     [HOST_ERR_PREFS] = { "prefs",
         "error.prefs", "The settings file has a problem",
         "error.prefs_fix",
@@ -132,6 +141,12 @@ static const struct {
         "The game continues to save normally.  To get backups again, make this "
         "folder writable, free some disk space, or set SIMEARTH_BACKUP_DIR to "
         "another folder.",
+        COPY | FOLDER },
+    [HOST_ERR_SAVE_FOLDER_SAFE] = { "save-folder-safe",
+        "error.save_folder_safe", "Planets are saved in another folder for now",
+        "error.save_folder_safe_fix",
+        "The setting is unchanged.  Start without safe mode to use your save folder "
+        "again or to choose another one.",
         COPY | FOLDER },
 };
 

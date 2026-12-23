@@ -8,7 +8,8 @@
  * before the game starts and after it has stopped; it knows nothing about
  * errors, so other startup pages can use it too.
  *
- * With SIMEARTH_HEADLESS or an SDL driver without a screen it refuses to run, so nothing opens or waits.
+ * With SIMEARTH_HEADLESS or an SDL driver without a screen it refuses to run, so
+ * nothing opens or waits.
  * The same goes for runs with a watchdog or scripted input.
  * SIMEARTH_PREBOOT_SCRIPT holds input for tests and replaces the window in
  * every kind of run.
@@ -38,6 +39,10 @@ int preboot_scripted(void);
  * redraw.  Scripts call it with the step "tick".  NULL = none. */
 void preboot_set_tick(void (*tick)(void *user), void *user);
 
+/* Call drop with the UTF-8 path of a file or folder dropped on the window; of
+ * several, only the first.  Same rules as for tick.  NULL = drops are refused. */
+void preboot_set_drop(void (*drop)(void *user, const char *path), void *user);
+
 /* title is UTF-8.  Text fields use host_clipboard(), which is the desktop's
  * while a window is open and an in-memory one for scripts.  A later call goes on
  * with the rest of the script. */
@@ -59,6 +64,7 @@ int preboot_message_box(const char *title, const char *text);
  *   move:X:Y  click:X:Y  wheel:X:Y:N    client px
  *   snap:NAME       write work/ui_NAME.ppm
  *   tick            call the tick function
+ *   drop:PATH       drop a file or folder
  *   close           close the window
  * A script that ends with a page still open closes the window. */
 PrebootResult preboot_run_script(HostPages *pages, const char **script, int w, int h);

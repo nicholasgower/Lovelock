@@ -121,7 +121,7 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
             raise SystemExit("MSVC vcvars64.bat not found (set VCVARS)")
         shown = ("cl /nologo /std:c11 /O2 /W3 /WX /D_CRT_SECURE_NO_WARNINGS "
                  + " ".join(f'/I "{inc}"' for inc in includes) + " "
-                 + " ".join(f'"{s}"' for s in src) + f' /Fe:"{exe}" gdi32.lib')
+                 + " ".join(f'"{s}"' for s in src) + f' /Fe:"{exe}" gdi32.lib shell32.lib')
         bat = build_dir / "build.bat"
         bat.write_text(
             "@echo off\r\n"

@@ -10,6 +10,13 @@
   another scaling, instead of becoming blurry or tiny.  The game shows the same
   picture and every game pixel stays a whole number of screen pixels.  Nothing
   changes at 100%, and a window size saved by an earlier version is kept.
+- **First-run setup (`docs/QOL.md`, #21):** started without a game folder,
+  Lovelock now opens a setup window.  Choose your SimEarth folder or drop it on the
+  window, see which files are missing or damaged, pick a folder for saves, and copy
+  old saves if you like.  It remembers the choice in its settings file and never
+  writes to the SimEarth folder.  The save folder is also a new setting: **Save
+  folder** on the Saves tab of F9, or prefs `save_dir`.  Launchers, `--game-dir` and
+  runs without a window work as before.
 - **Quick-save and quick-load (`docs/QOL.md`, #31):** Ctrl+1, 2 and 3 save the
   planet to one of three slots, and Ctrl+Shift+1, 2 and 3 load it again.  If the
   planet has changed since your last save or load, Lovelock asks before it loads

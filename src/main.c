@@ -46,8 +46,11 @@
 #include "recomp/host/page_mapview.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/game_files.h"
+#include "recomp/host/host_dirs.h"
 #include "recomp/host/host_error.h"
 #include "recomp/host/page_error.h"
+#include "recomp/host/page_setup.h"
+#include "recomp/host/save_import.h"
 #include "recomp/host/preboot.h"
 #include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
@@ -308,6 +311,7 @@ static int host_restart_spawn(char *err, size_t errsz)
     (void)host_env_set("SIMEARTH_UI_SCRIPT", NULL);
     (void)host_env_set("SIMEARTH_PREBOOT_SCRIPT", NULL);
     (void)host_env_set("SIMEARTH_DISPLAY_FAULT", NULL);
+    (void)host_env_set("SIMEARTH_SAVE_DIR_FAULT", NULL);
     if (g_restart_drop_game)
         (void)host_env_set(host_setting(HOST_UI_SET_GAME_DIR)->env, NULL);
     if (g_restart_cwd[0] && host_chdir(g_restart_cwd) != 0) {
@@ -457,51 +461,6 @@ static void host_default_prefs_path(char *out, size_t outsz)
     }
 #endif
     /* No safe per-user location: read no prefs rather than touching cwd/game. */
-}
-
-static int host_mkdir_p(const char *path)
-{
-    if (!path || !*path) return 0;
-    char tmp[1024];
-    size_t n = strlen(path);
-    if (n >= sizeof tmp) return -1;
-    memcpy(tmp, path, n + 1);
-    while (n > 1 && (tmp[n - 1] == '/' || tmp[n - 1] == '\\'))
-        tmp[--n] = '\0';
-    for (size_t i = 1; i < n; i++) {
-        if (tmp[i] != '/' && tmp[i] != '\\') continue;
-#ifdef _WIN32
-        if (i == 2 && tmp[1] == ':') continue;   /* drive root C:\ */
-        if (i == 1 && tmp[0] == '\\' && tmp[1] == '\\') continue; /* UNC */
-#endif
-        char save = tmp[i];
-        tmp[i] = '\0';
-#ifdef _WIN32
-        int rc = _mkdir(tmp);
-        tmp[i] = save;
-        if (rc != 0 && errno != EEXIST) return -1;
-#elif defined(__WIIU__)
-        /* Wii U's newlib can report EIO/ENOENT for mkdir() on an existing
-         * parent mount (/vol, /vol/external01, ...); the caller's write probe
-         * decides whether the target is actually usable. */
-        (void)mkdir(tmp, 0777);
-        tmp[i] = save;
-#else
-        int rc = mkdir(tmp, 0777);
-        tmp[i] = save;
-        if (rc != 0 && errno != EEXIST) return -1;
-#endif
-    }
-#ifdef _WIN32
-    int rc = _mkdir(tmp);
-    return (rc == 0 || errno == EEXIST) ? 0 : -1;
-#elif defined(__WIIU__)
-    (void)mkdir(tmp, 0777);
-    return 0;
-#else
-    int rc = mkdir(tmp, 0777);
-    return (rc == 0 || errno == EEXIST) ? 0 : -1;
-#endif
 }
 
 /* Check that a directory exists (creating it) and accepts a small probe
@@ -5679,7 +5638,7 @@ void *platform_main_window_handle(void)
 #endif
 }
 
-/* The game folder when nothing names one. */
+/* The game folder when nothing names one, or NULL: then setup asks for it. */
 static const char *host_builtin_game_dir(void)
 {
 #ifdef __WIIU__
@@ -5694,7 +5653,7 @@ static const char *host_builtin_game_dir(void)
         return sd;
     return "/vol/content";
 #elif defined(_WIN32)
-    return "C:\\Users\\steph\\Documents\\emulators\\emulators\\DOS\\roms\\SimEarth";
+    return NULL;
 #else
     return ".";
 #endif
@@ -5738,15 +5697,44 @@ static int host_resolve_checked(const char *text, const char *what,
     return 0;
 }
 
+/* 1 if dir, which need not exist yet, is in the game folder, 0 if not, -1 if its
+ * drive is not there, or -2 if that cannot be told.  System code page. */
+static int host_dir_where(const char *dir, const char *game_dir)
+{
+    char dir8[HOST_PATH_MAX], game[HOST_PATH_MAX], near_dir[HOST_PATH_MAX];
+    if (!host_is_dir(game_dir)) return 0;
+    if (!host_path_from_native(dir, dir8, sizeof dir8) ||
+        !host_path_from_native(game_dir, game, sizeof game) ||
+        host_error_folder(dir8, near_dir, sizeof near_dir) != 0 ||
+        (!strcmp(near_dir, ".") && strcmp(dir, "."))) return -1;
+    int in = export_dir_is_inside(near_dir, game);
+    return in < 0 ? -2 : in;
+}
+
+/* The same for places to write to: 1 also if it cannot be told. */
+static int host_dir_in_game(const char *dir, const char *game_dir)
+{
+    int in = host_dir_where(dir, game_dir);
+    return in == -2 ? 1 : in;
+}
+
+/* The folder the next start would use: what F9 shows, else otherwise. */
+static void host_next_dir(HostUiSettingId id, const char *otherwise, char out[1200])
+{
+    if (!g_host_ui.s[id].text[0] ||
+        host_ui_resolve_rel(g_host_ui.s[id].text, out, 1200) != 0)
+        snprintf(out, 1200, "%s", otherwise);
+}
+
 int host_validate_game_dir(const char *text, char *err, size_t errsz)
 {
-    char resolved[1200], found[1200];
+    char resolved[1200], found[1200], saves[1200];
     if (!text) {
         /* Without this check a reset could leave a game that cannot start. */
         if (host_find_file_ci(host_builtin_game_dir(), "SIMEARTH.EXE", found,
                               sizeof found) == 0)
             return 0;
-        snprintf(err, errsz, "the built-in folder has no SIMEARTH.EXE");
+        snprintf(err, errsz, "the game cannot start without it");
         return -1;
     }
     if (!*text) return 0;       /* clears the prefs key */
@@ -5754,6 +5742,38 @@ int host_validate_game_dir(const char *text, char *err, size_t errsz)
         return -1;
     if (host_find_file_ci(resolved, "SIMEARTH.EXE", found, sizeof found) != 0) {
         snprintf(err, errsz, "no SIMEARTH.EXE in that directory");
+        return -1;
+    }
+    host_next_dir(HOST_UI_SET_SAVE_DIR, "", saves);
+    if (g_host_ui.s[HOST_UI_SET_SAVE_DIR].source != HOST_UI_SRC_DEFAULT && saves[0] &&
+        host_dir_in_game(saves, resolved) > 0) {
+        snprintf(err, errsz, "your save folder is in there; change Save folder first");
+        return -1;
+    }
+    return 0;
+}
+
+int host_validate_save_dir(const char *text, char *err, size_t errsz)
+{
+    char resolved[1200], game[1200];
+    if (!text) {        /* a reset; the planets would seem to be gone */
+        snprintf(err, errsz, "it has your planets");
+        return -1;
+    }
+    host_next_dir(HOST_UI_SET_GAME_DIR, sim_runtime_game_dir(), game);
+    if (!*text) {       /* the folder Lovelock is started in */
+        if (!host_dir_in_game(g_restart_cwd[0] ? g_restart_cwd : ".", game)) return 0;
+        snprintf(err, errsz, "needed, because Lovelock starts in the game folder");
+        return -1;
+    }
+    if (host_resolve_checked(text, "save folder", resolved, err, errsz) != 0)
+        return -1;
+    if (host_dir_in_game(resolved, game) > 0) {
+        snprintf(err, errsz, "use a folder outside the game folder");
+        return -1;
+    }
+    if (!host_dir_writable(resolved)) {
+        snprintf(err, errsz, "cannot write to that folder");
         return -1;
     }
     return 0;
@@ -6280,6 +6300,17 @@ static unsigned error_page_actions(const char **note)
         a &= ~HOST_ERR_BIT(HOST_ERR_ACT_RESET_DISPLAY);
     if (!g_error_prefs[0]) a &= ~HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_GAME_DIR);
     *note = NULL;
+    if (e && e->code == HOST_ERR_SAVE_FOLDER) {
+        static char set_in[HOST_PATH_MAX + 64];
+        char path[HOST_PATH_MAX];
+        host_error_to_utf8(g_error_prefs, path, sizeof path);
+        snprintf(set_in, sizeof set_in, "%s %s", host_text("error.note_save_folder",
+                 "The folder is set by save_dir in"), path);
+        *note = set_in;
+        /* With its drive gone, there is nothing near it to open. */
+        if (host_error_folder(e->path, path, sizeof path) != 0 || !strcmp(path, "."))
+            a &= ~HOST_ERR_BIT(HOST_ERR_ACT_OPEN_FOLDER);
+    }
     if (a & HOST_ERR_BIT(HOST_ERR_ACT_CHOOSE_GAME_DIR)) {
         HostUiSource dir = hs->value[HOST_UI_SET_GAME_DIR].source;
         if (g_error_from_setup)
@@ -6349,56 +6380,189 @@ static int check_game_files(const char *dir, char *msg, size_t msgsz)
     return n ? -1 : 0;
 }
 
-/* Returns 1 with the folder saved and the restart prepared. */
-static int error_choose_game_dir(void *window, char *msg, size_t msgsz)
+/* The folder of the settings file; it may not exist yet. */
+static void prefs_folder(char out[1024])
 {
-    char chosen[HOST_PATH_MAX], dir[1024], prefs_dir[1024], prefs_utf8[HOST_PATH_MAX];
-    char err[1200] = "";
-    const HostSettings *hs = &g_host_settings;
+    snprintf(out, 1024, "%s", g_error_prefs);
+    size_t n = strlen(out);
+    while (n > 0 && out[n - 1] != '/' && out[n - 1] != '\\') n--;
+    out[n] = '\0';
+    if (!n) snprintf(out, 1024, ".");
+}
+
+/* The game folder is never written to, and saving a choice in a settings file
+ * there would.  Returns 0 if the file is elsewhere, or -1 with msg. */
+static int check_prefs_outside(const char *dir, char *msg, size_t msgsz)
+{
+    char prefs_dir[1024];
+    if (!g_error_prefs[0]) return 0;
+    prefs_folder(prefs_dir);
+    int in = host_dir_where(prefs_dir, dir);
+    char folder[HOST_PATH_MAX];
+    if (!in && host_path_from_native(prefs_dir, folder, sizeof folder)) {
+        /* A file where that folder should be: nothing can be saved there. */
+        size_t n = strlen(folder);
+        if (n > 1 && (folder[n - 1] == '/' || folder[n - 1] == '\\')) folder[n - 1] = '\0';
+        if (host_path_kind(folder) == HOST_PATH_FILE) in = -2;
+    }
+    if (!in) return 0;
+    snprintf(msg, msgsz, "%s", in > 0
+        ? host_text("error.prefs_in_game_dir",
+                    "The settings file is in that folder; start with --prefs FILE")
+        : host_text("error.prefs_unknown",
+                    "Could not check the settings file's folder; start with "
+                    "--prefs FILE"));
+    return -1;
+}
+
+/* Ask for a folder.  Returns 1 with it, 0 if cancelled, or -1 with msg.  All of it
+ * is UTF-8. */
+static int pick_folder(void *window, const char *title, const char *from, char *out,
+                       size_t outsz, char *msg, size_t msgsz)
+{
     if ((scripted_ui() || getenv("SIMEARTH_HEADLESS")) &&
         !getenv("SIMEARTH_FILE_DIALOG_SCRIPT")) {
         snprintf(msg, msgsz, "no desktop");
         return -1;
     }
-    FileDialogResult r = file_dialog_choose_folder(
-        host_text("error.choose_title", "Choose the folder with SIMEARTH.EXE"), NULL,
-        window, chosen, sizeof chosen);
+    FileDialogResult r = file_dialog_choose_folder(title, from, window, out, outsz);
+    if (r == FILE_DIALOG_RESULT_CHOSEN) return 1;
     if (r == FILE_DIALOG_RESULT_CANCELLED) return 0;
-    if (r != FILE_DIALOG_RESULT_CHOSEN) {
-        snprintf(msg, msgsz, "%s", file_dialog_last_error());
+    snprintf(msg, msgsz, "%s", file_dialog_last_error());
+    return -1;
+}
+
+/* The settings file and most of start-up use the system code page.  Returns 0, or
+ * -1 with msg. */
+static int folder_native(const char *utf8, char *out, size_t outsz, char *msg,
+                         size_t msgsz)
+{
+    if (host_path_to_native(utf8, out, outsz)) return 0;
+    snprintf(msg, msgsz, "%s", errno == EILSEQ
+        ? host_text("error.folder_letters",
+                    "The folder name has characters that Lovelock cannot use; "
+                    "rename or move the folder")
+        : host_text("error.folder_long", "The folder's path is too long"));
+    return -1;
+}
+
+/* pick_folder() for a folder that goes into the settings file. */
+static int pick_native(void *window, const char *title, char dir[1024], char *msg,
+                       size_t msgsz)
+{
+    char chosen[HOST_PATH_MAX];
+    int rc = pick_folder(window, title, NULL, chosen, sizeof chosen, msg, msgsz);
+    return rc == 1 && folder_native(chosen, dir, 1024, msg, msgsz) != 0 ? -1 : rc;
+}
+
+/* Where saves go when no folder is set, or a set one cannot be used: the current
+ * folder, else "data" beside the settings file, but never the game folder.
+ * Returns 0, or -1 with "". */
+static int default_save_dir(const char *game_dir, char out[1024])
+{
+    if (host_getcwd_buf(out, 1024) == 0 && !host_dir_in_game(out, game_dir) &&
+        host_dir_writable(out)) return 0;
+    if (g_error_prefs[0]) {
+        prefs_folder(out);
+        size_t n = strlen(out);
+        snprintf(out + n, 1024 - n, "%sdata",
+                 out[n - 1] == '/' || out[n - 1] == '\\' ? "" : "/");
+        if (!host_dir_in_game(out, game_dir)) return 0;
+    }
+    out[0] = '\0';
+    return -1;
+}
+
+/* Why saves cannot go to dir, or NULL.  A missing folder is not made again: on a
+ * drive that is not mounted, planets would then go somewhere else unnoticed. */
+static const char *save_dir_problem(const char *dir, const char *game_dir)
+{
+    static int asked;
+    if (!asked++ && getenv("SIMEARTH_SAVE_DIR_FAULT"))      /* tests only */
+        return "SIMEARTH_SAVE_DIR_FAULT";
+    if (host_dir_in_game(dir, game_dir) > 0)
+        return host_text("error.save_dir_in_game",
+                         "it is in the game folder, which is never written to");
+    if (!host_is_dir(dir))
+        return host_text("error.save_dir_gone",
+                         "it does not exist, or its drive is not connected");
+    if (!host_dir_writable(dir))
+        return host_text("error.save_dir_read_only", "Lovelock cannot write to it");
+    return NULL;
+}
+
+/* The save folder and game folder of a HOST_ERR_SAVE_FOLDER. */
+static char g_save_dir[1024], g_save_game[1024];
+
+/* Ask for a save folder that works with game_dir, and save it.  Returns 1, 0 if
+ * cancelled, or -1 with msg. */
+static int choose_save_dir(void *window, const char *title, const char *game_dir,
+                           char *msg, size_t msgsz)
+{
+    char dir[1024], err[1200] = "";
+    int rc = pick_native(window, title, dir, msg, msgsz);
+    if (rc != 1) return rc;
+    if (host_dir_in_game(dir, game_dir) > 0) {
+        snprintf(msg, msgsz, "%s", host_text("error.choose_in_game",
+                 "That is in the game folder, which is never written to"));
         return -1;
     }
-    /* The settings file and the rest of start-up use the system code page. */
-    if (!host_path_to_native(chosen, dir, sizeof dir)) {
-        snprintf(msg, msgsz, "%s", errno == EILSEQ
-            ? host_text("error.folder_letters",
-                        "The folder name has characters that Lovelock cannot use; "
-                        "rename or move the folder")
-            : host_text("error.folder_long", "The folder's path is too long"));
+    if (!host_dir_writable(dir)) {
+        snprintf(msg, msgsz, "%s", host_text("error.choose_read_only",
+                 "Lovelock cannot write to that folder"));
         return -1;
     }
-    if (host_validate_game_dir(dir, err, sizeof err) != 0) {
-        host_error_to_utf8(err, msg, msgsz);
+    if (host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_SAVE_DIR)->key,
+                               dir, err, sizeof err) == 0) return 1;
+    host_error_to_utf8(err, msg, msgsz);
+    return -1;
+}
+
+static int retry_save_dir(char *msg, size_t msgsz)
+{
+    const char *why = save_dir_problem(g_save_dir, g_save_game);
+    if (!why) return 1;
+    snprintf(msg, msgsz, "%s: %s", host_text("error.still", "Still not usable"), why);
+    return -1;
+}
+
+/* A save folder in the new game folder has to change with it.  Returns 1 if all is
+ * well, 0 if the player cancelled, or -1; msg says why. */
+static int check_save_dir_outside(void *window, const char *dir, char *msg,
+                                  size_t msgsz)
+{
+    const HostSettings *hs = &g_host_settings;
+    const HostSettingValue *v = &hs->value[HOST_UI_SET_SAVE_DIR];
+    char saves[1200];
+    int fixed = v->source > HOST_UI_SRC_PREFS;
+    if (!fixed) v = &hs->prefs[HOST_UI_SET_SAVE_DIR];
+    if (!v->source || !*v->text || host_ui_resolve_rel(v->text, saves, sizeof saves) ||
+        host_dir_in_game(saves, dir) <= 0) return 1;
+    if (fixed) {
+        snprintf(msg, msgsz, "%s", host_text("error.saves_fixed_in_game",
+                 "Saves go to a folder in there; start with another --data-dir"));
         return -1;
     }
+    int rc = choose_save_dir(window, host_text("error.choose_saves_title",
+                             "Your save folder is in this game folder.  Choose another "
+                             "folder for saves"), dir, msg, msgsz);
+    if (!rc)
+        snprintf(msg, msgsz, "%s", host_text("error.saves_in_game",
+                 "Not changed: your save folder is in that game folder"));
+    return rc;
+}
+
+/* Returns 1 with the folder saved and the restart prepared. */
+static int error_choose_game_dir(void *window, char *msg, size_t msgsz)
+{
+    char dir[1024], err[1200] = "";
+    const HostSettings *hs = &g_host_settings;
+    int rc = pick_native(window, host_text("error.choose_title",
+                         "Choose the folder with SIMEARTH.EXE"), dir, msg, msgsz);
+    if (rc != 1) return rc;
     if (check_game_files(dir, msg, msgsz) != 0) return -1;
-    /* The game folder is never written to, and saving the choice would. */
-    snprintf(prefs_dir, sizeof prefs_dir, "%s", g_error_prefs);
-    size_t n = strlen(prefs_dir);
-    while (n > 0 && prefs_dir[n - 1] != '/' && prefs_dir[n - 1] != '\\') n--;
-    prefs_dir[n] = '\0';
-    int inside = host_path_from_native(n ? prefs_dir : ".", prefs_utf8,
-                                       sizeof prefs_utf8)
-                 ? export_dir_is_inside(prefs_utf8, chosen) : -1;
-    if (inside != 0) {
-        snprintf(msg, msgsz, "%s", inside > 0
-            ? host_text("error.prefs_in_game_dir",
-                        "The settings file is in that folder; start with --prefs FILE")
-            : host_text("error.prefs_unknown",
-                        "Could not check the settings file's folder; start with "
-                        "--prefs FILE"));
-        return -1;
-    }
+    if (check_prefs_outside(dir, msg, msgsz) != 0) return -1;
+    if ((rc = check_save_dir_outside(window, dir, msg, msgsz)) != 1) return rc;
     if (host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_GAME_DIR)->key,
                                dir, err, sizeof err) != 0 ||
         /* Another EXE would still be used instead of the one in the folder. */
@@ -6439,6 +6603,11 @@ static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz
     case HOST_ERR_ACT_CHOOSE_GAME_DIR:
         rc = error_choose_game_dir(window, msg, msgsz);
         break;
+    case HOST_ERR_ACT_CHOOSE_SAVE_DIR:
+        rc = choose_save_dir(window, host_text("error.choose_save_dir_title",
+                             "Choose the folder for saves"), g_save_game, msg, msgsz);
+        break;
+    case HOST_ERR_ACT_RETRY: rc = retry_save_dir(msg, msgsz); break;
     case HOST_ERR_ACT_SAFE_MODE:
         /* The command line wins over safe mode, so the bad file must go. */
         rc = host_restart_edit_args(1, e && e->code == HOST_ERR_KEYMAP ?
@@ -6451,6 +6620,13 @@ static int error_act(void *user, HostErrorAction action, char *msg, size_t msgsz
     return rc;
 }
 
+/* Snapshots of a scripted page go to work/. */
+static void preboot_work_dir(void)
+{
+    if (preboot_scripted() && strstr(getenv("SIMEARTH_PREBOOT_SCRIPT"), "snap:"))
+        ensure_work_dir();
+}
+
 /* Show the recorded errors in a window of their own and wait.  Returns 1 if the
  * player saw them, 0 if this run cannot show anything. */
 static int error_page_run(void)
@@ -6461,7 +6637,7 @@ static int error_page_run(void)
     const char *note = NULL;
     int shown = 0;
     if (!host_error_count() || !preboot_available()) return 0;
-    if (preboot_scripted()) ensure_work_dir();
+    preboot_work_dir();
     host_pages_init(&pages, NULL);
     unsigned actions = error_page_actions(&note);
     if (page_error_init(&page, &host, &pages) == 0 &&
@@ -6545,6 +6721,305 @@ static void record_guest_exit(const char *game_dir)
 #endif
 }
 
+/* ---- first-run setup ----------------------------------------------------- */
+
+#define SETUP_T(key, english) host_text("setup." key, english)
+
+/* An absolute native path: a typed one may be relative. */
+static int setup_folder(const char *utf8, char out[1024], char *msg, size_t msgsz)
+{
+    char native[1024];
+    if (folder_native(utf8, native, sizeof native, msg, msgsz) != 0) return -1;
+    if (host_make_abs(native, out, 1024) == 0) return 0;
+    snprintf(msg, msgsz, "%s", SETUP_T("not_found", "This folder does not exist."));
+    return -1;
+}
+
+typedef struct Setup {
+    char game[1024], data[1024];        /* the result, native and absolute */
+    const char *exe;                    /* --exe, or NULL */
+    int data_fixed;
+    char known[80];                     /* saves the player knows cannot be copied */
+    int known_n;
+    int copied, tried;                  /* saves so far; settings may be written */
+} Setup;
+
+static int setup_choose(void *user, PageSetupFolder what, const char *initial,
+                        char *out, size_t outsz, char *msg, size_t msgsz)
+{
+    char from[HOST_PATH_MAX];
+    const char *title =
+        what == PAGE_SETUP_PICK_GAME
+            ? host_text("error.choose_title", "Choose the folder with SIMEARTH.EXE") :
+        what == PAGE_SETUP_PICK_DATA
+            ? SETUP_T("choose_data", "Choose the folder for saves")
+            : SETUP_T("choose_saves", "Choose the folder with your old saves");
+    (void)user;
+    if (!*initial || host_error_folder(initial, from, sizeof from) != 0) from[0] = '\0';
+    return pick_folder(preboot_window_handle(), title, from[0] ? from : NULL, out, outsz,
+                       msg, msgsz);
+}
+
+/* The startup checks decide; this only says which file each problem is about. */
+static int setup_check(void *user, const char *game, PageSetupFile *files, char *msg,
+                       size_t msgsz)
+{
+    static const char *const names[] = { LOVELOCK_GAME_FILES };
+    const Setup *s = (const Setup *)user;
+    char dir[1024], found[1200], exe[1200];
+    int missing = 0;
+    if (setup_folder(game, dir, msg, msgsz) != 0) return 0;
+    if (strlen(dir) > 500) {            /* the runtime's limit, with a file name */
+        snprintf(msg, msgsz, "%s", SETUP_T("too_long", "The folder's path is too long."));
+        return 0;
+    }
+    if (!host_is_dir(dir)) {
+        snprintf(msg, msgsz, "%s", SETUP_T("not_found", "This folder does not exist."));
+        return 0;
+    }
+    for (int i = 0; i < PAGE_SETUP_FILES; i++) {
+        int ok = host_find_file_ci(dir, names[i], found, sizeof found) == 0;
+        files[i] = ok ? PAGE_SETUP_FOUND : PAGE_SETUP_MISSING;
+        missing += !ok;
+        if (i == 0 && ok) snprintf(exe, sizeof exe, "%s", found);
+    }
+    if (missing || check_prefs_outside(dir, msg, msgsz) != 0) return 0;
+    if (s->data_fixed && host_dir_in_game(s->data, dir) > 0) {
+        snprintf(msg, msgsz, "%s", host_text("error.saves_fixed_in_game",
+                 "Saves go to a folder in there; start with another --data-dir"));
+        return 0;
+    }
+    host_error_clear();
+    char dir8[HOST_PATH_MAX], exe8[HOST_PATH_MAX];
+    int ok = host_path_from_native(dir, dir8, sizeof dir8) &&
+             host_path_from_native(s->exe ? s->exe : exe, exe8, sizeof exe8) &&
+             sim_check_game_folder(exe8, dir8) == 0;
+    for (int e = 0; e < host_error_count(); e++) {
+        const HostError *err = host_error_get(e);
+        const char *base = err->path;
+        for (const char *p = base; *p; p++)
+            if (*p == '/' || *p == '\\') base = p + 1;
+        for (int i = 0; i < PAGE_SETUP_FILES; i++)
+            if (host_str_eq_ci(base, names[i])) files[i] = PAGE_SETUP_DAMAGED;
+    }
+    if (!ok)
+        snprintf(msg, msgsz, "%s", host_error_primary() ? host_error_primary()->cause :
+                 SETUP_T("check_failed", "The files could not be checked."));
+    host_error_clear();
+    return ok;
+}
+
+/* The saved folder, else the same one as without setup. */
+static void setup_suggest_data(void *user, const char *game, char *out, size_t outsz)
+{
+    char dir[1024], folder[1024], why[300];
+    (void)user;
+    const HostSettingValue *saved = &g_host_settings.value[HOST_UI_SET_SAVE_DIR];
+    if (saved->source == HOST_UI_SRC_PREFS) {
+        host_error_to_utf8(saved->text, out, outsz);
+        return;
+    }
+    if (setup_folder(game, dir, why, sizeof why) != 0 ||
+        default_save_dir(dir, folder) != 0) folder[0] = '\0';
+    host_error_to_utf8(folder, out, outsz);
+}
+
+static int setup_import(const char *saves, const char *data, int copy, SaveImport *r,
+                        char *msg, size_t msgsz)
+{
+    if (save_import(saves, data, copy, r) == 0) return 0;
+    snprintf(msg, msgsz, "%s", SETUP_T("saves_unreadable", "This folder cannot be read."));
+    return -1;
+}
+
+static int setup_scan_saves(void *user, const char *saves, const char *data, char *msg,
+                            size_t msgsz)
+{
+    Setup *s = (Setup *)user;
+    SaveImport r;
+    if (setup_import(saves, data, 0, &r, msg, msgsz) != 0) return 0;
+    snprintf(s->known, sizeof s->known, "%s", r.failed_names);
+    s->known_n = r.failed;
+    int n = snprintf(msg, msgsz, SETUP_T("saves_found", "Saves to copy: %d, from %s."),
+                     r.good, saves);
+    if (r.example[0] && n > 0 && (size_t)n < msgsz)
+        snprintf(msg + n, msgsz - (size_t)n,
+                 SETUP_T("saves_skipped", "  Skipped: %d already there, %d damaged or "
+                                          "unreadable (such as %s)."),
+                 r.exists, r.damaged + r.failed, r.example);
+    return r.good;
+}
+
+static int setup_save_prefs(const Setup *s, char *err, size_t errsz)
+{
+    const HostSettings *hs = &g_host_settings;
+    char dir[1024];
+    if (!g_error_prefs[0]) return 0;    /* this start only */
+    prefs_folder(dir);
+    (void)host_mkdir_p(dir);            /* safe mode makes no settings file */
+    /* The game folder comes last: with it, setup counts as done. */
+    if ((!s->data_fixed &&
+         host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_SAVE_DIR)->key,
+                                s->data, err, errsz) != 0) ||
+        /* An old EXE would be used instead of the one that was checked. */
+        (hs->saved[HOST_UI_SET_EXE] &&
+         host_prefs_remove_key(g_error_prefs, host_setting(HOST_UI_SET_EXE)->key, err,
+                               errsz) != 0))
+        return -1;
+    return host_prefs_update_file(g_error_prefs, host_setting(HOST_UI_SET_GAME_DIR)->key,
+                                  s->game, err, errsz);
+}
+
+static int setup_finish(void *user, const char *game, const char *data,
+                        const char *saves, char *msg, size_t msgsz)
+{
+    Setup *s = (Setup *)user;
+    char err[1200] = "";
+    if (setup_folder(game, s->game, msg, msgsz) != 0) return 0;
+    if (!s->data_fixed) {
+        if (!*data) {
+            snprintf(msg, msgsz, "%s", SETUP_T("no_data", "Choose a folder for saves."));
+            return 0;
+        }
+        if (setup_folder(data, s->data, msg, msgsz) != 0) return 0;
+        if (host_dir_in_game(s->data, s->game) > 0) {
+            snprintf(msg, msgsz, "%s", SETUP_T("data_in_game",
+                     "Lovelock keeps your SimEarth folder unchanged.  Choose another "
+                     "folder for saves."));
+            return 0;
+        }
+        if (!host_dir_writable(s->data)) {
+            snprintf(msg, msgsz, "%s", SETUP_T("data_unwritable",
+                     "Lovelock cannot write to the folder for saves.  Choose another."));
+            return 0;
+        }
+    }
+    if (*saves) {
+        SaveImport r;
+        if (setup_import(saves, data, 1, &r, msg, msgsz) != 0) return 0;
+        fprintf(stderr, "[SETUP] copied %d saves\n", r.good);
+        s->copied += r.good;
+        /* Say it once; what the page announced before is left out silently. */
+        if (r.failed != s->known_n || strcmp(r.failed_names, s->known)) {
+            snprintf(s->known, sizeof s->known, "%s", r.failed_names);
+            s->known_n = r.failed;
+            if (r.failed) {
+                snprintf(msg, msgsz, SETUP_T("copy_failed",
+                         "Not copied: %s.  Press Start SimEarth again to go on without."),
+                         r.failed_names);
+                return 0;
+            }
+        }
+    }
+    s->tried = 1;
+    if (setup_save_prefs(s, err, sizeof err) != 0) {
+        host_error_to_utf8(err, msg, msgsz);
+        return 0;
+    }
+    return 1;
+}
+
+/* A dropped file stands for its folder, so SIMEARTH.EXE works too.  Only a save
+ * on the page for saves stands for itself. */
+static void setup_drop(void *user, const char *path)
+{
+    char folder[PAGE_SETUP_PATH + 8];
+    snprintf(folder, sizeof folder, "%s", path);
+    size_t len = strlen(path);
+    int save = ((PageSetup *)user)->screen && len > 4 &&
+               host_str_eq_ci(path + len - 4, ".pla");
+    if (!save && host_path_kind(path) != HOST_PATH_DIR) {
+        size_t n = strlen(folder);
+        while (n > 0 && folder[n - 1] != '/' && folder[n - 1] != '\\') n--;
+        if (n > 1 && folder[n - 2] != ':') n--;         /* keep "/" and "C:\" */
+        folder[n] = '\0';
+    }
+    page_setup_drop((PageSetup *)user, folder);
+}
+
+/* Use what setup chose as if it had been in the settings file. */
+static void setup_use(HostUiSettingId id, const char *text)
+{
+    HostSettings *hs = &g_host_settings;
+    snprintf(hs->prefs_text[id], sizeof hs->prefs_text[id], "%s", text);
+    hs->saved[id] = g_error_prefs[0] != 0;
+    hs->prefs[id] = (HostSettingValue){ 0, hs->prefs_text[id], HOST_UI_SRC_PREFS };
+    hs->value[id] = hs->prefs[id];
+}
+
+/* Ask for the game folder.  data_dir is the save folder if the command line or
+ * environment fixed it, else NULL.  Returns 1 with the settings changed, 0 if the
+ * player left, -1 if this run cannot ask. */
+static int setup_run(const char *exe, const char *data_dir)
+{
+    static HostPages pages;
+    static PageSetup page;
+    static Setup s;
+    PageSetupHost host = { &s, setup_choose, setup_check, setup_suggest_data,
+                           setup_scan_saves, setup_finish, ui_host_ui_log };
+    char prefs[HOST_PATH_MAX], data[HOST_PATH_MAX] = "";
+    if (!preboot_available()) return -1;
+    preboot_work_dir();
+    memset(&s, 0, sizeof s);
+    s.exe = exe;
+    s.data_fixed = data_dir != NULL;
+    if (data_dir) {
+        snprintf(s.data, sizeof s.data, "%s", data_dir);
+        host_error_to_utf8(data_dir, data, sizeof data);
+    }
+    host_error_to_utf8(g_error_prefs, prefs, sizeof prefs);
+    host_pages_init(&pages, NULL);
+    if (page_setup_init(&page, &host, &pages, prefs, data_dir ? data : NULL,
+                        data_dir ? SETUP_T("data_fixed", "Set by --data-dir or the "
+                                           "environment.") : NULL) != 0)
+        return -1;
+    page_setup_open(&page);
+    preboot_set_tick(page_setup_tick, &page);
+    preboot_set_drop(setup_drop, &page);
+    PrebootResult r = preboot_run(&pages, "Lovelock");
+    preboot_set_tick(NULL, NULL);
+    preboot_set_drop(NULL, NULL);
+    if (r == PREBOOT_UNAVAILABLE) return -1;
+    if (!page.done) {
+        if (s.copied)
+            fprintf(stderr, "setup was closed; saves already copied to '%s': %d\n",
+                    s.data, s.copied);
+        else
+            fprintf(stderr, "setup was closed; %s\n",
+                    s.tried ? "not all settings were saved" : "nothing was changed");
+        return 0;
+    }
+    setup_use(HOST_UI_SET_GAME_DIR, s.game);
+    if (!s.data_fixed) setup_use(HOST_UI_SET_SAVE_DIR, s.data);
+    if (g_host_settings.value[HOST_UI_SET_EXE].source == HOST_UI_SRC_PREFS) {
+        memset(&g_host_settings.prefs[HOST_UI_SET_EXE], 0, sizeof(HostSettingValue));
+        g_host_settings.saved[HOST_UI_SET_EXE] = 0;
+        g_host_settings.value[HOST_UI_SET_EXE] = (HostSettingValue){ 0, "",
+                                                      HOST_UI_SRC_DEFAULT };
+    }
+    return 1;
+}
+
+/* Make data_dir absolute, create it and start its log.  Returns 0, or -1 with the
+ * error recorded. */
+static int data_dir_prepare(char data_dir[1024])
+{
+    char data_abs[1024], logs_dir[1100];
+    if (host_make_abs(data_dir, data_abs, sizeof data_abs) != 0) {
+        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot resolve --data-dir '%s'\n", data_dir);
+        return -1;
+    }
+    snprintf(data_dir, 1024, "%s", data_abs);
+    if (host_mkdir_p(data_dir) != 0) {
+        host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot create data directory '%s'\n", data_dir);
+        return -1;
+    }
+    snprintf(logs_dir, sizeof logs_dir, "%s/logs", data_dir);
+    (void)host_mkdir_p(logs_dir);
+    snprintf(g_host_log_path, sizeof g_host_log_path, "%s/lovelock.log", logs_dir);
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
 #ifdef __WIIU__
@@ -6620,6 +7095,7 @@ int main(int argc, char **argv)
     char data_dir[1024];
     data_dir[0] = '\0';
     int data_dir_set = 0;
+    HostUiSource data_source = HOST_UI_SRC_DEFAULT;
 #ifdef __WIIU__
     /* Minimal Wii U layout: keep saves/prefs/work on the SD card (or the
      * title's persistent save mount when no SD card is present).  A WUHB's
@@ -6653,6 +7129,7 @@ int main(int argc, char **argv)
         }
         snprintf(data_dir, sizeof data_dir, "%s", cli.data_dir);
         data_dir_set = 1;
+        data_source = HOST_UI_SRC_CLI;
     } else {
         const char *env_data = getenv("RECOMPLAUNCHER_DATA");
         if (!env_data || !*env_data) env_data = getenv("LOVELOCK_DATA");
@@ -6663,24 +7140,10 @@ int main(int argc, char **argv)
             }
             snprintf(data_dir, sizeof data_dir, "%s", env_data);
             data_dir_set = 1;
+            data_source = HOST_UI_SRC_ENV;
         }
     }
-    if (data_dir_set) {
-        char data_abs[1024];
-        if (host_make_abs(data_dir, data_abs, sizeof data_abs) != 0) {
-            host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot resolve --data-dir '%s'\n", data_dir);
-            return startup_error(2);
-        }
-        snprintf(data_dir, sizeof data_dir, "%s", data_abs);
-        if (host_mkdir_p(data_dir) != 0) {
-            host_error_print_native(HOST_ERR_DATA_DIR, data_dir, "cannot create data directory '%s'\n", data_dir);
-            return startup_error(2);
-        }
-        char logs_dir[1100];
-        snprintf(logs_dir, sizeof logs_dir, "%s/logs", data_dir);
-        (void)host_mkdir_p(logs_dir);
-        snprintf(g_host_log_path, sizeof g_host_log_path, "%s/lovelock.log", logs_dir);
-    }
+    if (data_dir_set && data_dir_prepare(data_dir) != 0) return startup_error(2);
 
     char prefs_path[1024];
     prefs_path[0] = '\0';
@@ -6742,18 +7205,6 @@ int main(int argc, char **argv)
                 fprintf(stderr, "--prefs requires a file argument\n");
                 return 2;
             }
-        } else if (host_opt_match(arg, "--data-dir", &iv)) {
-            if (!iv) {
-                if (i + 1 >= argc) {
-                    fprintf(stderr, "--data-dir requires a directory argument\n");
-                    return 2;
-                }
-                iv = argv[++i];
-            }
-            if (!*iv) {
-                fprintf(stderr, "--data-dir requires a directory argument\n");
-                return 2;
-            }
         } else {
             fprintf(stderr, "error: unknown option '%s' (try --help)\n", arg);
             return 2;
@@ -6774,12 +7225,67 @@ int main(int argc, char **argv)
     const HostSettingValue *val = hs->value;
 
     const char *game_dir = val[HOST_UI_SET_GAME_DIR].text;
-    if (val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_DEFAULT)
+    if (val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_DEFAULT) {
+        const char *exe = val[HOST_UI_SET_EXE].source ? val[HOST_UI_SET_EXE].text : NULL;
+        char found[1200], exe_abs[1024];
         game_dir = host_builtin_game_dir();
+#ifndef __WIIU__
+        /* First start: nothing says where the game is. */
+        if (!game_dir || (!exe && host_find_file_ci(game_dir, "SIMEARTH.EXE", found,
+                                                    sizeof found) != 0)) {
+            if (val[HOST_UI_SET_EXE].source != HOST_UI_SRC_CLI ||
+                host_make_abs(exe, exe_abs, sizeof exe_abs) != 0) exe = NULL;
+            int rc = setup_run(exe ? exe_abs : NULL, data_dir_set ? data_dir : NULL);
+            if (rc == 0) return 0;
+            if (rc == 1) game_dir = val[HOST_UI_SET_GAME_DIR].text;
+        }
+#else
+        (void)exe; (void)found; (void)exe_abs;
+#endif
+    }
     if (!game_dir || !*game_dir) {
-        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, NULL, "game directory is empty; pass --game-dir <dir> or set SIMEARTH_DIR\n");
+        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, NULL,
+                         "no game folder is set; use --game-dir <dir>, SIMEARTH_DIR or "
+                         "game_dir in the host prefs file\n");
+        return startup_error(1);
+    }
+    char game_dir_abs[1024];
+    if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
+        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, game_dir, "cannot resolve game directory '%s'\n", game_dir);
         return startup_error(2);
     }
+    /* A save folder from the prefs file moves saves, logs and work/, but does not
+     * change which prefs file is used. */
+    static char save_notice[2 * HOST_PATH_MAX + 300];
+    if (!data_dir_set && val[HOST_UI_SET_SAVE_DIR].source == HOST_UI_SRC_PREFS) {
+        data_source = HOST_UI_SRC_PREFS;
+        if (host_make_abs(val[HOST_UI_SET_SAVE_DIR].text, g_save_dir,
+                          sizeof g_save_dir) != 0)
+            snprintf(g_save_dir, sizeof g_save_dir, "%s", val[HOST_UI_SET_SAVE_DIR].text);
+        snprintf(g_save_game, sizeof g_save_game, "%s", game_dir_abs);
+        snprintf(data_dir, sizeof data_dir, "%s", g_save_dir);
+        const char *why = save_dir_problem(g_save_dir, game_dir_abs);
+        char saved[HOST_PATH_MAX];
+        host_error_to_utf8(g_save_dir, saved, sizeof saved);
+        if (why && hs->safe_mode && default_save_dir(game_dir_abs, data_dir) == 0 &&
+            host_dir_writable(data_dir)) {
+            /* F9 then shows this folder, marked as for this session. */
+            data_source = HOST_UI_SRC_DEFAULT;
+            char used[HOST_PATH_MAX];
+            host_error_to_utf8(data_dir, used, sizeof used);
+            snprintf(save_notice, sizeof save_notice,
+                     "the save folder '%s' cannot be used: %s.  Until you close the "
+                     "game, planets are saved in '%s'", saved, why, used);
+            fprintf(stderr, "safe mode: %s\n", save_notice);
+        } else if (why) {
+            host_error_print(HOST_ERR_SAVE_FOLDER, saved,
+                             "the save folder '%s' cannot be used: %s\n", saved, why);
+            return startup_error(2);
+        }
+        if (data_dir_prepare(data_dir) != 0) return startup_error(2);
+        data_dir_set = 1;
+    }
+    hs->value[HOST_UI_SET_SAVE_DIR] = (HostSettingValue){ 0, data_dir, data_source };
 
     int sound = val[HOST_UI_SET_SOUND].i;
     sim_set_config_sound_policy(sound < HOST_SOUND_FORCE ? sound : HOST_SOUND_FORCE,
@@ -6867,11 +7373,6 @@ int main(int argc, char **argv)
                       SIMEARTH_VERSION, hs->prefs_problems,
                       prefs_path[0] ? prefs_path : "-");
 
-    char game_dir_abs[1024];
-    if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
-        host_error_print_native(HOST_ERR_GAME_EXE_MISSING, game_dir, "cannot resolve game directory '%s'\n", game_dir);
-        return startup_error(2);
-    }
     game_dir = game_dir_abs;
     /* The setup program's --play always passes <data>/build/game. */
     if (data_dir_set && val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_CLI) {
@@ -7050,6 +7551,13 @@ int main(int argc, char **argv)
         }
         ui_views_init();
         error_page_init();
+        const char *script = getenv("SIMEARTH_UI_SCRIPT");
+        if (save_notice[0] && (g_ui_active || (script && *script))) {
+            save_notice[0] = 'T';       /* a sentence of its own here */
+            char used[HOST_PATH_MAX];
+            host_error_to_utf8(data_dir, used, sizeof used);
+            host_error_report(HOST_ERR_SAVE_FOLDER_SAFE, used, "%s.", save_notice);
+        }
         host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
         ui_clipboard_init();

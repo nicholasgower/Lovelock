@@ -122,7 +122,7 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 
 | What | Where |
 |------|-------|
-| Original game files | `SIMEARTH_DIR` (default documented path below; user-supplied, never committed) |
+| Original game files | `SIMEARTH_DIR` (user-supplied, never committed) |
 | Main binary | `SIMEARTH.EXE` — 406,346 bytes, 16-bit real-mode MZ, Microsoft C 1990 |
 | Overlay modules | `GR.OVL`, `GLOBE.OVL`, `MAP.OVL`, `SIM.OVL` — code overlays with a custom descriptor/relocation format |
 | Toolbox | pcrecomp checkout (`PCRECOMP_HOME` or `C:\Users\steph\Documents\pcrecomp`; clone https://github.com/sp00nznet/pcrecomp) |
@@ -135,8 +135,8 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 Requirements: Windows or Linux (macOS builds as `Lovelock.app`, but the game has
 not been run there yet; see [docs/MACOS.md](docs/MACOS.md)), Python with capstone/unicorn for lifting (or pre-generated
 `src/recomp/gen/`), the pcrecomp checkout, a C compiler, and the original
-SimEarth DOS files pointed to by `SIMEARTH_DIR` / `--game-dir` (default on
-Windows: `C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth`).
+SimEarth DOS files.  Name their folder with `SIMEARTH_DIR` or `--game-dir`, or
+choose it in the [setup window](docs/QOL.md#first-run-setup) at the first start.
 On Linux install a compiler, CMake/Ninja, `pkg-config` and `libsdl2-dev` for
 the interactive SDL2 build (or `-DSIMEARTH_USE_SDL2=OFF` for a headless build
 with the silent audio stub); install `pulseaudio-utils` (`parec`/`pactl`) for
@@ -305,7 +305,7 @@ Headless clean exits write `work/exit.bmp`.
 
 | Environment variable | Meaning |
 |----------------------|---------|
-| `SIMEARTH_DIR` / `--game-dir` | directory containing `SIMEARTH.EXE` and resource/overlay files (`--exe` overrides EXE path); filenames are matched case-insensitively |
+| `SIMEARTH_DIR` / `--game-dir` | directory containing `SIMEARTH.EXE` and resource/overlay files (`--exe` overrides EXE path); filenames are matched case-insensitively.  Without either, or `game_dir` in the prefs file, a [setup window](docs/QOL.md#first-run-setup) asks |
 | `--data-dir DIR` / `RECOMPLAUNCHER_DATA` | writable data root: cwd switches there before boot, prefs default to `DIR/host.ini`, `work/` and `DIR/logs/lovelock.log` live there; CLI `--data-dir` overrides the env var |
 | `SIMEARTH_WINDOW_DRAG` | `outline` restores the original outline-only window dragging (default: the whole window follows the pointer; see `docs/QOL.md`) |
 | `SIMEARTH_WATCHDOG` | seconds before watchdog snapshot/exit (default 0 = wait for window close) |

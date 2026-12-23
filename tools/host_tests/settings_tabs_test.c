@@ -611,7 +611,7 @@ static void test_clipboard_on_every_tab(void)
         CHECK(key(HOST_UI_KEY_ENTER) & HOST_UI_EVENT_CHANGED);
         CHECKF(strcmp(g_ui.s[id].text, "cd") == 0, "%s: saved", s->key);
     }
-    CHECK(fields == 4);
+    CHECK(fields == 5);
     CHECK(strstr(get(), "keymap = cd\n") && strstr(get(), "enhance = cd\n"));
     host_clipboard_use(NULL);
     host_clipboard_memory_set(&mem, NULL, 0);
