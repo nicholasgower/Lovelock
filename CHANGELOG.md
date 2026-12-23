@@ -37,6 +37,10 @@
 - **Explain new windows (`docs/GUIDE.md`, #24):** a small card says what a game window
   is for the first time you open it.  Off by default; turn it on, or read the cards
   again, under **Guide** in the F9 menu.
+- **Picture controls (`docs/QOL.md`, #46):** the settings have a new Picture tab.
+  Tune the CRT filter's scanlines, colour mask and softness, bend the screen, darken
+  its edges, and change brightness and gamma with any filter.  Changes show at once,
+  and the defaults look the same as before.
 
 ### Changed
 

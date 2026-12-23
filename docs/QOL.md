@@ -41,6 +41,11 @@ overlay use (default) nothing is drawn or logged.
                         pixel shape (default square)
 --display-scaling auto|integer|fit
                         picture size in the window (default auto)
+--crt-scanlines, --crt-mask, --crt-softness, --crt-curvature, --crt-vignette 0..100
+                        parts of the crt filter (defaults 40, 20, 100, 0, 0);
+                        see "Tuning the picture"
+--brightness -50..50    percent above or below normal (default 0)
+--gamma -50..100        lighten or darken middle tones (default 0)
 --volume 0..100         export SIMEARTH_VOLUME=<n> before runtime/audio init
 --mute / --no-mute      export SIMEARTH_MUTE=1 / 0
 --mute-minimized / --no-mute-minimized
@@ -158,6 +163,9 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_KEYMAP`, `SIMEARTH_SCREENSHOT_FORMAT`, `SIMEARTH_MOUSE_WHEEL`,
    `SIMEARTH_MAP_INSPECTOR`, `SIMEARTH_DISPLAY_FILTER`,
    `SIMEARTH_DISPLAY_ASPECT`, `SIMEARTH_DISPLAY_SCALING`,
+   `SIMEARTH_CRT_SCANLINES`, `SIMEARTH_CRT_MASK`, `SIMEARTH_CRT_SOFTNESS`,
+   `SIMEARTH_CRT_CURVATURE`, `SIMEARTH_CRT_VIGNETTE`,
+   `SIMEARTH_BRIGHTNESS`, `SIMEARTH_GAMMA`,
    `SIMEARTH_MUTE_MINIMIZED`, `SIMEARTH_AUDIO_DEVICE`,
    `SIMEARTH_AUDIO_LATENCY`,
    `SIMEARTH_PAUSE_WHILE_OPEN`, `SIMEARTH_PAUSE_UNFOCUSED`,
@@ -215,6 +223,13 @@ remember_window = on   # reopen the window where it was closed
 display_filter = nearest # nearest | sharp | crt
 display_aspect = square # square | 4:3 | stretch
 display_scaling = auto # auto | integer | fit
+crt_scanlines = 40     # these five: 0..100, crt filter only
+crt_mask = 20
+crt_softness = 100
+crt_curvature = 0
+crt_vignette = 0
+brightness = 0         # -50..50 percent, any filter
+gamma = 0              # -50..100, any filter
 volume = 70            # 0..100 -> SIMEARTH_VOLUME
 mute = off             # -> SIMEARTH_MUTE
 mute_minimized = off   # silence while the window is minimized
@@ -604,14 +619,14 @@ works unchanged.  Escape or clicking outside closes a sticky dropdown.
 
 ## Filter, aspect and scaling
 
-Three settings change how the finished picture is shown.  All are on the Display
-tab of the settings (Ctrl+F9) and take effect at once.  The defaults look exactly like
+Three settings change how the finished picture is shown.  In the settings (Ctrl+F9)
+Filter is on the Picture tab and the others are on Display.  They take effect at once.  The defaults look exactly like
 before they existed, and none of them changes saves, screenshots or snapshots.
 
 - **Filter** (`display_filter`): `nearest` shows exact, hard pixels.  `sharp`
   keeps hard pixels but evens out their size when the window is not a whole
   multiple of the game.  `crt` adds scanlines and a faint colour mask; it needs a
-  scale of at least 2x.  The screen is not curved.
+  scale of at least 2x.  You can [tune it](#tuning-the-picture).
 - **Aspect** (`display_aspect`): `square` is the default.  `4:3` makes pixels
   taller, as on a monitor of the time, so a 2x window is 1280x960 instead of
   1280x700, or as large as the screen allows.  `stretch` fills the window or screen whatever its shape.
@@ -622,6 +637,27 @@ before they existed, and none of them changes saves, screenshots or snapshots.
 
 Unused space is black.  How it works, what it costs and a visual checklist are in
 [VIDEO.md](VIDEO.md) section 6.
+
+### Tuning the picture
+
+The Picture tab has seven more settings.  They change the picture at once, and the
+game is not dimmed behind that tab, so you can see what you do.  **Reset this tab** puts
+them back, and so does **Reset display** on the error page.
+
+| Setting | Values (default) | Effect |
+|---|---|---|
+| Scanlines (`crt_scanlines`) | 0 to 100 (40) | Dark lines between the rows; the rows get a little brighter to make up for it |
+| Colour mask (`crt_mask`) | 0 to 100 (20) | Red, green and blue stripes |
+| Softness (`crt_softness`) | 0 to 100 (100) | How much pixels blend into their neighbours |
+| Curvature (`crt_curvature`) | 0 to 100 (0) | A bent screen; clicks land on what you see under the pointer |
+| Dark edges (`crt_vignette`) | 0 to 100 (0) | Darker towards the edges |
+| Brightness (`brightness`) | -50 to 50 (0) | Percent above or below normal |
+| Gamma (`gamma`) | -50 to 100 (0) | Lightens or darkens middle tones; black and white stay |
+
+The first five need the `crt` filter, and 0 turns each of them off.  With all five at
+0, `crt` is the same as `sharp`.  Scanlines and mask also need a scale of at least 2x.
+Brightness and gamma work with every filter.  Lovelock's own pages do not change.
+Curvature is slow on very large windows ([cost](VIDEO.md#fine-controls)).
 
 ## Window scaling, virtual workspace and fullscreen
 
@@ -1235,7 +1271,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 [ENHANCEMENTS.md](ENHANCEMENTS.md)).
 
 `tools/settings_golden_test.py` compares every option's help, messages, exit
-codes and precedence with a recorded baseline (467 cases).
+codes and precedence with a recorded baseline (489 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
 `tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 67,196 game-free C checks

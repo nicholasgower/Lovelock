@@ -2,7 +2,7 @@
  * host_present.c - placement, mouse mapping and software filters.
  * See host_present.h.
  *
- * All arithmetic is in integers, so every platform makes the same picture.
+ * Everything per pixel is in integers, so every platform makes the same picture.
  */
 #include "host_present.h"
 #include "../ui_geometry.h"
@@ -50,7 +50,7 @@ int host_present_canvas_height(const HostPresentConfig *cfg,
 void host_present_auto_4_3(int native_w, int native_h, int work_w, int work_h,
                            int scale, int *cw, int *ch)
 {
-    HostPresentConfig cfg = { HOST_FILTER_NEAREST, HOST_ASPECT_4_3, HOST_FIT_AUTO };
+    HostPresentConfig cfg = { .aspect = HOST_ASPECT_4_3 };
     int h = host_present_display_height(&cfg, native_w, native_h, native_h);
     *cw = native_w * scale;
     *ch = h * scale;
@@ -115,11 +115,56 @@ static int clamp(int v, int lo, int hi)
     return v < lo ? lo : v > hi ? hi : v;
 }
 
+/* Curved screen.  With u and v from -1 to 1 across the picture, the output point
+ * (u, v) shows the game at (u (1 + k v^2), v (1 + k u^2)): the middle of each edge
+ * stays where it is and the corners move in.  Drawing and the mouse use the same
+ * three functions, so they cannot disagree. */
+#define ONE (1 << 20)           /* 1.0 for u and v; bends have 16 bits */
+
+static int curve(const HostPresentConfig *cfg)      /* k; at most 0.1 */
+{
+    return cfg->filter == HOST_FILTER_CRT ? cfg->curvature * 65536 / 1000 : 0;
+}
+
+static int axis_pos(int p, int out)                 /* centre of output px p */
+{
+    return (int)((2LL * p + 1) * ONE / out - ONE);
+}
+
+static int axis_bend(int k, int u)                  /* 1 + k u^2 */
+{
+    return 65536 + (int)(((long long)u * u >> 20) * k >> 20);
+}
+
+/* Game position in 1/65536 px. */
+static int bent(int u, int bend, int src)
+{
+    return (int)((((long long)u * bend >> 16) + ONE) * src >> 5);
+}
+
+/* The output point that shows the game at (*u, *v). */
+static void unbend(int k, int *u, int *v)
+{
+    long long gu = *u * 65536LL, gv = *v * 65536LL;
+    for (int i = 0; i < 12; i++) {
+        *u = (int)(gu / axis_bend(k, *v));
+        *v = (int)(gv / axis_bend(k, *u));
+    }
+}
+
 int host_present_map(const HostPresentConfig *cfg, const HostPresentView *v,
                      int x, int y, int *gx, int *gy)
 {
     HostPresentRect r;
+    int k = curve(cfg);
     if (!host_present_rect(cfg, v, &r)) return 0;
+    if (k) {
+        int px = axis_pos(clamp(x - r.x, 0, r.w - 1), r.w);
+        int py = axis_pos(clamp(y - r.y, 0, r.h - 1), r.h);
+        *gx = clamp(bent(px, axis_bend(k, py), v->frame_w) >> 16, 0, v->frame_w - 1);
+        *gy = clamp(bent(py, axis_bend(k, px), v->frame_h) >> 16, 0, v->frame_h - 1);
+        return 1;
+    }
     if (!ui_map_client_point(x - r.x, y - r.y, r.w, r.h,
                              v->frame_w, v->frame_h, gx, gy))
         return 0;
@@ -138,6 +183,33 @@ static void unmap_span(int a, int n, int frame, int out, int *start, int *len)
     *len = x1 > x0 ? x1 - x0 : 1;
 }
 
+/* The box around game px a..b-1 on a curved screen.  Its sides are arcs, so look
+ * at the corners and where the box crosses the middle of the picture. */
+static void unmap_curved(int k, const HostPresentRect *g, int fw, int fh,
+                         const HostPresentRect *r, HostPresentRect *out)
+{
+    int us[3] = { (int)(2LL * g->x * ONE / fw - ONE),
+                  (int)(2LL * (g->x + g->w) * ONE / fw - ONE), 0 };
+    int vs[3] = { (int)(2LL * g->y * ONE / fh - ONE),
+                  (int)(2LL * (g->y + g->h) * ONE / fh - ONE), 0 };
+    int nu = us[0] < 0 && us[1] > 0 ? 3 : 2, nv = vs[0] < 0 && vs[1] > 0 ? 3 : 2;
+    int x0 = r->w, x1 = 0, y0 = r->h, y1 = 0;
+    for (int i = 0; i < nu * nv; i++) {
+        int u = us[i % nu], v = vs[i / nu];
+        unbend(k, &u, &v);
+        int x = (int)(((long long)(u + ONE) * r->w + ONE) >> 21);
+        int y = (int)(((long long)(v + ONE) * r->h + ONE) >> 21);
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+    }
+    out->x = clamp(x0, 0, r->w - 1);
+    out->y = clamp(y0, 0, r->h - 1);
+    out->w = clamp(x1 - out->x, 1, r->w - out->x);
+    out->h = clamp(y1 - out->y, 1, r->h - out->y);
+}
+
 int host_present_unmap(const HostPresentConfig *cfg, const HostPresentView *v,
                        const HostPresentRect *game, HostPresentRect *client)
 {
@@ -147,31 +219,72 @@ int host_present_unmap(const HostPresentConfig *cfg, const HostPresentView *v,
         game->w > v->frame_w - game->x || game->h > v->frame_h - game->y ||
         !host_present_rect(cfg, v, &r))
         return 0;
-    unmap_span(game->x, game->w, v->frame_w, r.w, &client->x, &client->w);
-    unmap_span(game->y, game->h, v->frame_h, r.h, &client->y, &client->h);
+    int k = curve(cfg);
+    if (k) {
+        unmap_curved(k, game, v->frame_w, v->frame_h, &r, client);
+    } else {
+        unmap_span(game->x, game->w, v->frame_w, r.w, &client->x, &client->w);
+        unmap_span(game->y, game->h, v->frame_h, r.h, &client->y, &client->h);
+    }
     client->x += r.x;
     client->y += r.y;
     return 1;
 }
 
+/* ---- brightness and gamma ------------------------------------------------- */
+
+static double power(double x, int n)
+{
+    double p = 1;
+    while (n-- > 0) p *= x;
+    return p;
+}
+
+/* 255 (c / 255)^(1 / gamma), then brightness.  Found by comparing whole powers,
+ * which needs no math library and is the same everywhere. */
+static void build_colors(uint8_t t[256], int brightness, int gamma)
+{
+    int o = 0;
+    t[0] = 0;
+    for (int c = 1; c < 256; c++) {
+        double want = power(c / 255.0, 100);
+        while (o < 255 && power((o + 0.5) / 255, 100 + gamma) < want) o++;
+        t[c] = (uint8_t)clamp((o * (100 + brightness) + 50) / 100, 0, 255);
+    }
+}
+
+void host_present_colors(HostPresent *hp, const HostPresentConfig *cfg,
+                         uint8_t *rgb, int w, int h)
+{
+    if (!cfg->brightness && !cfg->gamma) return;
+    if (hp->color_brightness != cfg->brightness || hp->color_gamma != cfg->gamma) {
+        build_colors(hp->color, cfg->brightness, cfg->gamma);
+        hp->color_brightness = cfg->brightness;
+        hp->color_gamma = cfg->gamma;
+    }
+    const uint8_t *t = hp->color;
+    size_t n = (size_t)w * (size_t)h * 3;
+    for (size_t i = 0; i < n; i++) rgb[i] = t[rgb[i]];
+}
+
 /* ---- filters ------------------------------------------------------------- */
 
 /* Which source pixels each of dst output pixels shows.  Each source pixel is
- * flat over its middle and blends into the next over 1/sharp of its width:
- * sharp = 1 is plain linear filtering, and at a whole-number scale equal to
- * sharp nothing blends at all. */
+ * flat over its middle and blends into the next over 100/sharp of its width:
+ * sharp = 100 is plain linear filtering, and at a whole-number scale equal to
+ * sharp / 100 nothing blends at all. */
 static void build_taps(struct HostPresentTap *t, int src, int dst, int sharp)
 {
     long long half = dst, one = 2LL * dst;
     for (int x = 0; x < dst; x++) {
         long long pos = (2LL * x + 1) * src;    /* pixel centre, in 1/one */
         int i = (int)(pos / one);
-        long long off = (pos % one - half) * sharp, flat = half * (sharp - 1);
+        long long off = (pos % one - half) * sharp, flat = half * (sharp - 100);
         int w = 0;
         if (off > flat) {
-            w = (int)((off - flat) * 256 / one);
+            w = (int)((off - flat) * 256 / (100 * one));
         } else if (off < -flat) {
-            w = 256 - (int)((-off - flat) * 256 / one);
+            w = 256 - (int)((-off - flat) * 256 / (100 * one));
             i--;
         }
         if (i < 0) { i = 0; w = 0; }
@@ -182,16 +295,15 @@ static void build_taps(struct HostPresentTap *t, int src, int dst, int sharp)
     }
 }
 
-/* CRT look.  Both patterns need at least two screen pixels per game pixel;
- * below that they would only add moire.  GAIN makes up for some of the lost light;
- * more would clip light grey into white and wash out window titles. */
-#define CRT_SCAN 80             /* darkening between lines, of 256 */
-#define CRT_MASK 238            /* the two dimmed channels, of 256 */
-#define CRT_GAIN 296            /* of 256 */
+/* CRT look.  Scanlines and mask need at least two screen pixels per game pixel;
+ * below that they would only add moire.  A stronger scanline setting also makes
+ * the picture brighter, to give back some of the lost light; more than this would
+ * clip light grey into white and wash out window titles. */
+static int scan_dark(const HostPresentConfig *cfg) { return cfg->scanlines * 2; }
 
 /* Average darkening over one output row.  The dark line is centred at 3/4 of
  * the game row, so that a 2x picture gets one bright and one dark row. */
-static int scan_level(int y, int src, int dst)
+static int scan_level(int dark, int y, int src, int dst)
 {
     long long sum = 0;
     for (int k = 0; k < 16; k++) {
@@ -199,22 +311,56 @@ static int scan_level(int y, int src, int dst)
         int d = (int)((pos + 768) % 1024) - 512;
         sum += 1024 - d * d / 256;
     }
-    return 256 - (int)(sum * CRT_SCAN / (16 * 1024));
+    return 256 - (int)(sum * dark / (16 * 1024));
+}
+
+/* Darkening towards the edges, of 256: half at most, and in the corners twice. */
+static int edge_level(int vignette, int p, int out)
+{
+    long long u = axis_pos(p, out), u2 = u * u >> 20;
+    return 256 - (int)((u2 * u2 >> 20) * vignette * 128 / 100 >> 20);
+}
+
+/* Curved screen: weight of the next game pixel, by position between the two. */
+static void build_mix(uint16_t t[256], int sharp)
+{
+    for (int f = 0; f < 256; f++)
+        t[f] = (uint16_t)clamp(128 + (f - 128) * sharp / 100, 0, 256);
 }
 
 static void build_tables(HostPresent *hp)
 {
-    int crt = hp->cfg.filter == HOST_FILTER_CRT;
+    const HostPresentConfig *cfg = &hp->cfg;
+    int crt = cfg->filter == HOST_FILTER_CRT;
     int kx = hp->dw / hp->sw, ky = hp->dh / hp->sh;
-    int scan = crt && ky >= 2;
-    hp->mask = crt && kx >= 2;
-    build_taps(hp->col, hp->sw, hp->dw, crt ? 1 : kx > 1 ? kx : 1);
-    build_taps(hp->row, hp->sh, hp->dh, ky > 1 ? ky : 1);
-    for (int y = 0; y < hp->dh; y++)
-        hp->scan[y] = (uint16_t)(scan ? scan_level(y, hp->sh, hp->dh) : 256);
-    for (int c = 0; c < 256; c++) {
-        int g = scan ? c * CRT_GAIN / 256 : c;
-        hp->gain[c] = (uint8_t)(g > 255 ? 255 : g);
+    int dark = crt && ky >= 2 ? scan_dark(cfg) : 0;
+    int mask = 256 - (crt && kx >= 2 ? cfg->mask * 9 / 10 : 0);
+    int vignette = crt ? cfg->vignette : 0;
+    if (kx < 1) kx = 1;
+    if (ky < 1) ky = 1;
+    int sharp_x = 100 + (kx - 1) * (crt ? 100 - cfg->softness : 100);
+    build_taps(hp->col, hp->sw, hp->dw, sharp_x);
+    build_taps(hp->row, hp->sh, hp->dh, ky * 100);
+    for (int y = 0; y < hp->dh; y++) {
+        int level = dark ? scan_level(dark, y, hp->sh, hp->dh) : 256;
+        hp->scan[y] = (uint16_t)(level * edge_level(vignette, y, hp->dh) >> 8);
+    }
+    for (int x = 0; x < hp->dw; x++) {
+        int level = edge_level(vignette, x, hp->dw);
+        for (int c = 0; c < 3; c++)
+            hp->tint[x][c] = (uint16_t)(level * (c == x % 3 ? 256 : mask) >> 8);
+    }
+    hp->tinted = mask != 256 || vignette;
+    for (int c = 0; c < 256; c++)
+        hp->gain[c] = (uint8_t)clamp(c * (256 + dark / 2) / 256, 0, 255);
+
+    int k = curve(cfg);
+    if (!k) return;
+    build_mix(hp->mix_x, sharp_x);
+    build_mix(hp->mix_y, ky * 100);
+    for (int x = 0; x < hp->dw; x++) {
+        hp->col_pos[x] = axis_pos(x, hp->dw);
+        hp->col_bend[x] = axis_bend(k, hp->col_pos[x]);
     }
 }
 
@@ -227,14 +373,15 @@ static uint32_t mix(uint32_t a, uint32_t b, uint32_t w)
     return 0xFF000000u | (rb & 0xFF00FF) | (g & 0x00FF00);
 }
 
+static uint32_t tinted(uint32_t c, const uint16_t m[3])
+{
+    return 0xFF000000u | (((c >> 16 & 255) * m[0] >> 8) << 16) |
+           (((c >> 8 & 255) * m[1] >> 8) << 8) | ((c & 255) * m[2] >> 8);
+}
+
 /* One source row at full output width, from the two-row cache. */
 static const uint32_t *scaled_line(HostPresent *hp, int r)
 {
-    static const uint16_t dim[3][3] = {
-        { 256, CRT_MASK, CRT_MASK },
-        { CRT_MASK, 256, CRT_MASK },
-        { CRT_MASK, CRT_MASK, 256 },
-    };
     int slot = r & 1;
     uint32_t *out = hp->line[slot];
     if (hp->line_row[slot] == r) return out;
@@ -252,16 +399,48 @@ static const uint32_t *scaled_line(HostPresent *hp, int r)
                        gain[p[5]], (uint32_t)t.w);
         out[x] = c;
     }
-    if (hp->mask)
-        for (int x = 0; x < hp->dw; x++) {
-            const uint16_t *m = dim[x % 3];
-            uint32_t c = out[x];
-            out[x] = 0xFF000000u |
-                     (((c >> 16 & 255) * m[0] >> 8) << 16) |
-                     (((c >> 8 & 255) * m[1] >> 8) << 8) |
-                     ((c & 255) * m[2] >> 8);
-        }
+    if (hp->tinted)
+        for (int x = 0; x < hp->dw; x++) out[x] = tinted(out[x], hp->tint[x]);
     return out;
+}
+
+/* The game rows that output row y of a curved screen shows. */
+static void curved_rows(const HostPresent *hp, int y, int *first, int *last)
+{
+    int v = axis_pos(y, hp->dh);
+    int a = bent(v, 65536, hp->sh), b = bent(v, hp->col_bend[0], hp->sh);
+    *first = clamp(((a < b ? a : b) - 32768) >> 16, 0, hp->sh - 1);
+    *last = clamp((((a < b ? b : a) - 32768) >> 16) + 1, 0, hp->sh - 1);
+}
+
+/* Scanlines and mask stay straight: bent ones would beat against the screen's own
+ * pixels and make bands. */
+static void render_curved_row(HostPresent *hp, int y)
+{
+    uint32_t *out = hp->px + (size_t)y * hp->dw;
+    int v = axis_pos(y, hp->dh), bend = axis_bend(curve(&hp->cfg), v);
+    int sw = hp->sw, sh = hp->sh, stride = sw + 1;
+    int most_x = (sw - 1) << 16, most_y = (sh - 1) << 16;
+    uint32_t level = hp->scan[y];
+    for (int x = 0; x < hp->dw; x++) {
+        int gx = bent(hp->col_pos[x], bend, sw), gy = bent(v, hp->col_bend[x], sh);
+        if ((unsigned)gx >= (unsigned)sw << 16 || (unsigned)gy >= (unsigned)sh << 16) {
+            out[x] = 0xFF000000u;
+            continue;
+        }
+        gx = clamp(gx - 32768, 0, most_x);
+        gy = clamp(gy - 32768, 0, most_y);
+        const uint32_t *p = hp->flat + (size_t)(gy >> 16) * stride + (gx >> 16);
+        const uint32_t *q = p + stride;
+        uint32_t wx = hp->mix_x[gx >> 8 & 255], wy = hp->mix_y[gy >> 8 & 255];
+        /* Most of the picture is areas of one colour. */
+        uint32_t a = p[0] == p[1] ? p[0] : mix(p[0], p[1], wx);
+        uint32_t b = q[0] == q[1] ? q[0] : mix(q[0], q[1], wx);
+        uint32_t c = a == b ? a : mix(a, b, wy);
+        if (hp->tinted) c = tinted(c, hp->tint[x]);
+        out[x] = 0xFF000000u | ((c & 0xFF00FF) * level >> 8 & 0xFF00FF) |
+                 ((c & 0x00FF00) * level >> 8 & 0x00FF00);
+    }
 }
 
 static void render_row(HostPresent *hp, int y)
@@ -296,6 +475,10 @@ void host_present_free(HostPresent *hp)
     free(hp->col);
     free(hp->row);
     free(hp->scan);
+    free(hp->tint);
+    free(hp->flat);
+    free(hp->col_pos);
+    free(hp->col_bend);
     memset(hp, 0, sizeof *hp);
 }
 
@@ -319,8 +502,17 @@ static int prepare(HostPresent *hp, const HostPresentConfig *cfg, int sw, int sh
     hp->col = (struct HostPresentTap *)malloc((size_t)dw * sizeof *hp->col);
     hp->row = (struct HostPresentTap *)malloc((size_t)dh * sizeof *hp->row);
     hp->scan = (uint16_t *)malloc((size_t)dh * sizeof *hp->scan);
+    hp->tint = (uint16_t (*)[3])malloc((size_t)dw * sizeof *hp->tint);
+    int curved = curve(cfg) != 0;
+    if (curved) {
+        hp->flat = (uint32_t *)calloc((size_t)(sw + 1) * (size_t)(sh + 1),
+                                      sizeof *hp->flat);
+        hp->col_pos = (int *)malloc((size_t)dw * sizeof *hp->col_pos);
+        hp->col_bend = (int *)malloc((size_t)dw * sizeof *hp->col_bend);
+    }
     if (!hp->src || !hp->dirty || !hp->px || !hp->line[0] || !hp->line[1] ||
-        !hp->col || !hp->row || !hp->scan) {
+        !hp->col || !hp->row || !hp->scan || !hp->tint ||
+        (curved && (!hp->flat || !hp->col_pos || !hp->col_bend))) {
         host_present_free(hp);
         return -1;
     }
@@ -328,17 +520,12 @@ static int prepare(HostPresent *hp, const HostPresentConfig *cfg, int sw, int sh
     return 1;
 }
 
-int host_present_is_neutral(const HostPresentConfig *cfg)
-{
-    return cfg->filter == HOST_FILTER_NEAREST;
-}
-
 int host_present_filter(HostPresent *hp, const HostPresentConfig *cfg,
                         const HostPresentView *v, const uint8_t *rgb,
                         HostPresentImage *out)
 {
     memset(out, 0, sizeof *out);
-    if (host_present_is_neutral(cfg)) {
+    if (cfg->filter == HOST_FILTER_NEAREST) {
         if (hp->px) host_present_free(hp);
         return 0;
     }
@@ -354,16 +541,30 @@ int host_present_filter(HostPresent *hp, const HostPresentConfig *cfg,
         uint8_t *old = hp->src + r * stride;
         const uint8_t *now = rgb + r * stride;
         hp->dirty[r] = (uint8_t)(all || memcmp(old, now, stride) != 0);
-        if (hp->dirty[r]) memcpy(old, now, stride);
+        if (!hp->dirty[r]) continue;
+        memcpy(old, now, stride);
+        if (!hp->flat) continue;
+        uint32_t *flat = hp->flat + (size_t)r * (hp->sw + 1);
+        for (int x = 0; x < hp->sw; x++, now += 3)
+            flat[x] = 0xFF000000u | (uint32_t)hp->gain[now[0]] << 16 |
+                      (uint32_t)hp->gain[now[1]] << 8 | hp->gain[now[2]];
     }
     hp->line_row[0] = hp->line_row[1] = -1;
 
     out->px = hp->px;
     out->y0 = hp->dh;
     for (int y = 0; y < hp->dh; y++) {
-        const struct HostPresentTap t = hp->row[y];
-        if (!hp->dirty[t.i] && !(t.w && hp->dirty[t.i + 1])) continue;
-        render_row(hp, y);
+        if (hp->flat) {
+            int first, last, changed = 0;
+            curved_rows(hp, y, &first, &last);
+            while (first <= last) changed |= hp->dirty[first++];
+            if (!changed) continue;
+            render_curved_row(hp, y);
+        } else {
+            const struct HostPresentTap t = hp->row[y];
+            if (!hp->dirty[t.i] && !(t.w && hp->dirty[t.i + 1])) continue;
+            render_row(hp, y);
+        }
         if (y < out->y0) out->y0 = y;
         out->y1 = y + 1;
     }
@@ -375,7 +576,7 @@ unsigned long long host_present_rest_until(const HostPresentConfig *cfg,
                                            unsigned long long start,
                                            unsigned long long end)
 {
-    if (host_present_is_neutral(cfg) || end < start) return 0;
+    if (cfg->filter == HOST_FILTER_NEAREST || end < start) return 0;
     return end + (end - start);
 }
 
