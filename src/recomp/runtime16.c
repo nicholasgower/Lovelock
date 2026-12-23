@@ -1306,9 +1306,14 @@ static void pit0_set_divisor(unsigned divisor)
     unsigned old = g_pit0.divisor;
     pit_timer_set_divisor(&g_pit0, divisor, host_us(), (unsigned)time_scale());
     if (g_pit0.divisor != old && trace_enabled()) {
-        trace_log("[PIT] ch0 divisor=%u rate=%.2f Hz\n", g_pit0.divisor,
-                  PIT0_BASE_HZ / (double)g_pit0.divisor);
+        trace_log("[PIT] ch0 divisor=%u rate=%.2f Hz at %lu ms\n", g_pit0.divisor,
+                  PIT0_BASE_HZ / (double)g_pit0.divisor, host_elapsed_ms());
     }
+}
+
+unsigned runtime_pit0_divisor(void)
+{
+    return g_pit0_ready ? g_pit0.divisor : 65536u;
 }
 
 #ifdef SIMEARTH_SELFTEST
@@ -4799,6 +4804,11 @@ void catz_div0(const char *kind)
 
 /* memory hooks are in video.c; the default fallback flat write/read path in
    cpu.h is used for all non-VGA addresses when RECOMP_MEM_HOOK is defined. */
+
+unsigned long runtime_timer_dispatches(void)
+{
+    return g_timer_dispatches;
+}
 
 /* dump helpers used by main/watchdog */
 void runtime_report(CPU *cpu)

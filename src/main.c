@@ -5009,8 +5009,8 @@ static void tick_pump_once(void)
 
 static void watchdog_fire(void)
 {
-    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting\n",
-            g_watchdog_secs);
+    fprintf(stderr, "[watchdog] %ds elapsed - boot still running, exiting at %lu ms\n",
+            g_watchdog_secs, host_elapsed_ms());
     if (g_cpu) {
         video_snapshot(g_cpu, "work/timeout.bmp");
         runtime_report(g_cpu);
@@ -5056,6 +5056,35 @@ static void *tick_thread(void *unused)
     }
 }
 
+/* SIMEARTH_WATCHDOG_FROM=sound|video (tests): start counting when the sound driver
+ * has set the timer or the game has set a graphics mode, so a slow boot does not
+ * shorten the measured time.  A boot that takes too long is reported as such. */
+#ifndef __WIIU__
+#define WATCHDOG_BOOT_MS 15000
+static void watchdog_wait_boot(void)
+{
+    const char *from = getenv("SIMEARTH_WATCHDOG_FROM");
+    int sound = from && !strcmp(from, "sound");
+    if (!sound && !(from && !strcmp(from, "video"))) return;
+    unsigned long start = host_ms();
+    while (!g_done) {
+        uint8_t mode = video_get_mode();
+        if (sound ? runtime_pit0_divisor() != 65536u : mode > 3 && mode != 7) {
+            fprintf(stderr, "[watchdog] %s ready at %lu ms timer_dispatches=%lu\n",
+                    from, host_elapsed_ms(), runtime_timer_dispatches());
+            return;
+        }
+        if (host_ms() - start >= WATCHDOG_BOOT_MS) {
+            fprintf(stderr, "[watchdog] boot stalled: %s not ready after %d ms\n",
+                    from, WATCHDOG_BOOT_MS);
+            g_watchdog_secs = 0;
+            watchdog_fire();
+        }
+        platform_sleep_ms(2);
+    }
+}
+#endif
+
 #ifdef _WIN32
 static DWORD WINAPI watchdog_thread(LPVOID arg)
 #else
@@ -5067,6 +5096,9 @@ static void *watchdog_thread(void *arg)
     if (secs <= 0) {
         while (!g_done) platform_sleep_ms(50);
     } else {
+#ifndef __WIIU__
+        watchdog_wait_boot();
+#endif
         platform_sleep_ms((unsigned)secs * 1000u);
         if (!g_done) watchdog_fire();
     }

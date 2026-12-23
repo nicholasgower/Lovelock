@@ -174,6 +174,8 @@ unsigned long host_ms(void);
 unsigned long long host_us(void);
 unsigned long vga_ticks(void);
 unsigned long host_elapsed_ms(void);
+unsigned runtime_pit0_divisor(void);            /* 65536 until a driver sets it */
+unsigned long runtime_timer_dispatches(void);   /* INT 08h calls so far */
 int  trace_enabled(void);
 void trace_log(const char *fmt, ...);
 #ifdef SIMEARTH_SELFTEST
