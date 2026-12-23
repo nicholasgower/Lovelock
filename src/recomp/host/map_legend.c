@@ -89,7 +89,7 @@ static void civ_text(const uint8_t *mem, size_t size, const GuestCell *c,
     } else {
         int species = rd16(mem, SIMEARTH_SYM_SAPIENT_SPECIES_WORD_LINEAR);
         map_name(mem, size, GUEST_NAMES_SPECIES, species, host_text("map.species_n", "Species"), a);
-        map_name(mem, size, GUEST_NAMES_TECH, c->civ >> 2, "Tech", b);
+        map_name(mem, size, GUEST_NAMES_TECH, c->civ >> 2, host_text("map.tech_n", "Tech"), b);
         snprintf(out, MAP_TEXT_MAX, "%.24s, %.24s", a, b);
     }
 }
@@ -106,7 +106,7 @@ int map_cell_fields(const uint8_t *mem, size_t size, const GuestCell *c,
     else if (c->biome && c->daisies)
         snprintf(f->value, sizeof f->value, "Daisies");
     else
-        map_name(mem, size, GUEST_NAMES_BIOME, c->biome, "Biome", f->value);
+        map_name(mem, size, GUEST_NAMES_BIOME, c->biome, host_text("map.biome_n", "Biome"), f->value);
 
     f = field(out, &n, GUEST_LAYER_TERRAIN, c->meters > 0 ? host_text("map.altitude", "Altitude") : host_text("map.depth", "Depth"));
     snprintf(f->value, sizeof f->value, host_text("map.meters", "%d m"),
@@ -146,11 +146,11 @@ int map_cell_fields(const uint8_t *mem, size_t size, const GuestCell *c,
     if (c->water && v)
         snprintf(f->value, sizeof f->value, host_text("map.derived", "%s (derived)"), map_direction_name(v - 1));
     else
-        snprintf(f->value, sizeof f->value, "%s", c->water ? "none" : host_text("map.land", "land"));
+        snprintf(f->value, sizeof f->value, "%s", c->water ? host_text("map.no_current", "none") : host_text("map.land", "land"));
 
     f = field(out, &n, GUEST_LAYER_LIFE, host_text("map.life", "Life"));
     if (c->life)
-        map_name(mem, size, GUEST_NAMES_LIFE, c->life >> 4, "Class", f->value);
+        map_name(mem, size, GUEST_NAMES_LIFE, c->life >> 4, host_text("map.class_n", "Class"), f->value);
     else
         snprintf(f->value, sizeof f->value, host_text("map.no_animals", "No Animals"));
 
@@ -165,12 +165,12 @@ int map_cell_fields(const uint8_t *mem, size_t size, const GuestCell *c,
             snprintf(f->value, sizeof f->value, host_text("map.travelling", "Travelling"));
     }
 
-    f = field(out, &n, GUEST_LAYER_EVENTS, "Event");
+    f = field(out, &n, GUEST_LAYER_EVENTS, host_text("map.event", "Event"));
     v = c->coarse[GUEST_COARSE_EVENT];
     if (v)
-        map_name(mem, size, GUEST_NAMES_EVENT, v >> 4, "Event", f->value);
+        map_name(mem, size, GUEST_NAMES_EVENT, v >> 4, host_text("map.event", "Event"), f->value);
     else
-        snprintf(f->value, sizeof f->value, "none");
+        snprintf(f->value, sizeof f->value, "%s", host_text("map.no_event", "none"));
     return n;
 }
 
@@ -330,7 +330,7 @@ void map_legend_build(const uint8_t *mem, size_t size, const GuestMapHit *hit,
         for (int i = 0; i < 13; i++) {
             MapLegendRow *r = legend_row(mem, l, 0, 0);
             r->icon_h = event_icon(mem, i, r->icon);
-            map_name(mem, size, GUEST_NAMES_EVENT, i, "Event", r->text);
+            map_name(mem, size, GUEST_NAMES_EVENT, i, host_text("map.event", "Event"), r->text);
         }
         break;
     case GUEST_LAYER_SEA_TEMP:
@@ -352,7 +352,7 @@ void map_legend_build(const uint8_t *mem, size_t size, const GuestMapHit *hit,
     case GUEST_LAYER_CIVILIZATION:
         for (int i = 1; i < 8; i++) {
             MapLegendRow *r = legend_row(mem, l, COL_CIV + i - 1, 1);
-            map_name(mem, size, GUEST_NAMES_TECH, i, "Tech", r->text);
+            map_name(mem, size, GUEST_NAMES_TECH, i, host_text("map.tech_n", "Tech"), r->text);
         }
         legend_ramp(mem, l, COL_CIV + 16, 1, "Terraformer");
         break;
@@ -364,23 +364,23 @@ void map_legend_build(const uint8_t *mem, size_t size, const GuestMapHit *hit,
         }
         for (int i = 1; i < 8; i++) {
             MapLegendRow *r = legend_row(mem, l, COL_BIOME + i, 1);
-            map_name(mem, size, GUEST_NAMES_BIOME, i, "Biome", r->text);
+            map_name(mem, size, GUEST_NAMES_BIOME, i, host_text("map.biome_n", "Biome"), r->text);
         }
         break;
     case GUEST_LAYER_LIFE:
         if (sel == GUEST_TIMESCALE_GEOLOGIC) {
             /* The game colors by bits 2..4, enough for the first two classes. */
-            map_name(mem, size, GUEST_NAMES_LIFE, 0, "Class", t);
+            map_name(mem, size, GUEST_NAMES_LIFE, 0, host_text("map.class_n", "Class"), t);
             legend_ramp(mem, l, COL_LIFE, 3, t);
-            map_name(mem, size, GUEST_NAMES_LIFE, 1, "Class", t);
+            map_name(mem, size, GUEST_NAMES_LIFE, 1, host_text("map.class_n", "Class"), t);
             legend_ramp(mem, l, COL_LIFE + 3, 4, t);
             legend_text(l, host_text("map.key.later", "Later life reuses these"));
             break;
         }
         for (int i = 0; i < 8; i++) {
             MapLegendRow *r = legend_row(mem, l, COL_LIFE + i, 1);
-            map_name(mem, size, GUEST_NAMES_LIFE, 2 * i, "Class", a);
-            map_name(mem, size, GUEST_NAMES_LIFE, 2 * i + 1, "Class", b);
+            map_name(mem, size, GUEST_NAMES_LIFE, 2 * i, host_text("map.class_n", "Class"), a);
+            map_name(mem, size, GUEST_NAMES_LIFE, 2 * i + 1, host_text("map.class_n", "Class"), b);
             snprintf(r->text, sizeof r->text, "%.28s, %.28s", a, b);
         }
         break;

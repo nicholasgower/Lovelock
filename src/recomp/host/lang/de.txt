@@ -870,8 +870,12 @@ T("hub.unpause", "Planet weiterlaufen lassen")
 T("hub.waiting", "Warten auf das Spiel...")
 // English: "Altitude"
 T("map.altitude", "Höhe")
+// English: "Biome"
+T("map.biome_n", "Biom")
 // English: "calm"
 T("map.calm", "still")
+// English: "Class"
+T("map.class_n", "Klasse")
 // English: "Current"
 T("map.current", "Strömung")
 // English: "Deep Sea"
@@ -900,6 +904,8 @@ T("map.dir.sw", "SW")
 T("map.dir.w", "W")
 // English: "%s %d cm/year"
 T("map.drift_value", "%s %d cm/J.")
+// English: "Event"
+T("map.event", "Ereignis")
 // English: "Heat"
 T("map.heat", "Wärme")
 // English: "Arrow: current direction"
@@ -958,6 +964,10 @@ T("map.meters", "%d m")
 T("map.millions", "%d Millionen")
 // English: "No Animals"
 T("map.no_animals", "Keine Tiere")
+// English: "none"
+T("map.no_current", "keine")
+// English: "none"
+T("map.no_event", "keins")
 // English: "No data layer"
 T("map.no_layer", "Keine Datenebene")
 // English: "No Sapients"
@@ -982,6 +992,8 @@ T("map.species_n", "Art")
 T("map.stable", "ruhend")
 // English: "Surface"
 T("map.surface", "Boden")
+// English: "Tech"
+T("map.tech_n", "Technik")
 // English: "Travelling"
 T("map.travelling", "Auf Reisen")
 // English: "Wind"
