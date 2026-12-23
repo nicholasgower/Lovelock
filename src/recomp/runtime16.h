@@ -128,6 +128,7 @@ void audio_set_speaker(int on, unsigned freq);
 /* Host-side master output gain (0..1) and mute; takes effect at the final
  * mixed PCM boundary without touching guest/PIT/synth state. */
 void audio_set_master_volume(float gain);
+/* The user's own mute; audio_mixer.h has the other reasons for silence. */
 void audio_set_master_mute(int mute);
 int  audio_get_master_mute(void);
 /* Opt-in reference synth (docs/AUDIO.md section 6); off keeps the default
@@ -185,6 +186,8 @@ unsigned long host_ms(void);
 unsigned long long host_us(void);
 unsigned long vga_ticks(void);
 unsigned long host_elapsed_ms(void);
+unsigned runtime_pit0_divisor(void);            /* 65536 until a driver sets it */
+unsigned long runtime_timer_dispatches(void);   /* INT 08h calls so far */
 int  trace_enabled(void);
 void trace_log(const char *fmt, ...);
 #ifdef SIMEARTH_SELFTEST

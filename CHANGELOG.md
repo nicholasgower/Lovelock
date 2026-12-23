@@ -13,6 +13,11 @@
   A short message shows the result.  All four can be changed on the Keyboard
   shortcuts page, which now also warns about the game's menu keys, such as F2 to
   F8.  Nothing changes unless you use them.
+- **Mute when minimized (`docs/AUDIO.md`, #69):** turn on **Mute minimized** on the
+  Audio tab of the F9 settings, or use `--mute-minimized`,
+  `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
+  window is minimized.  It is off by default and works alongside `mute-focus`.  F9
+  now says when the game is silent for a reason other than the Mute setting.
 - **Error page (`docs/CRASH.md`, #27):** when the game cannot start, or a save,
   backup, snapshot or file window fails, Lovelock now says what failed, names the
   file or folder and tells you what to do.  Buttons copy the details, open the
@@ -149,6 +154,12 @@
 - **Speed keys 0 to 3:** the game's own keys select Pause, Slow, Moderate and Fast
   again.  Since the Ultra Fast row was added they picked the wrong speed; in 0.6,
   0 gave Moderate and 3 gave Uncapped.
+- **Mute changed while another window is active (#69):** with `mute-focus` on, a
+  mute change made while the window was not active was lost when you came back, and
+  unmuting then made sound at once.  Your choice is now kept, and the game stays
+  silent until its window is active again.
+- **Sound from a game that starts behind another window (#69):** with `mute-focus`
+  on, it is now silent until you switch to it.
 - **Crash report names the error (`docs/CRASH.md`):** a stack overflow in the game was
   sometimes reported only as "exit code 255".
 - **Slow trace logs:** with `SIMEARTH_TRACE=1`, SDL2 builds on Windows start much

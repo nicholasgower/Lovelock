@@ -9,6 +9,7 @@
  * files for inspection.
  */
 #include "runtime16.h"
+#include "audio_mixer.h"
 #include "pit_timer.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -621,6 +622,48 @@ int main(int argc, char **argv)
     set_env("SIMEARTH_VOLUME", NULL);
     set_env("SIMEARTH_MUTE", NULL);
     audio_offline_reset();
+
+    /* 7c2. Mute sources (#69): all orders of six on/off events, repeats
+     * included, checked against three independent flags. */
+    {
+        static const unsigned srcs[] = { AUDIO_MUTE_USER, AUDIO_MUTE_FOCUS,
+                                         AUDIO_MUTE_MINIMIZED };
+        int bad = 0, silent_bad = 0;
+        for (int seq = 0; seq < 6 * 6 * 6 * 6 * 6 * 6; seq++) {
+            int on[3] = { 0, 0, 0 };
+            for (int k = 0; k < 3; k++) audio_set_mute_source(srcs[k], 0);
+            for (int k = 0, s = seq; k < 6; k++, s /= 6) {
+                int which = s % 6 / 2;
+                on[which] = s % 2;
+                if (which) audio_set_mute_source(srcs[which], on[which]);
+                else audio_set_master_mute(on[which]);
+                unsigned want = (on[0] ? AUDIO_MUTE_USER : 0) |
+                                (on[1] ? AUDIO_MUTE_FOCUS : 0) |
+                                (on[2] ? AUDIO_MUTE_MINIMIZED : 0);
+                if (audio_mute_sources() != want ||
+                    audio_get_master_mute() != on[0]) bad++;
+            }
+        }
+        check(bad == 0, "mute sources end right in any order", "wrong mute state");
+        for (unsigned m = 0; m < 8; m++) {
+            audio_offline_reset();
+            for (int k = 0; k < 3; k++)
+                audio_set_mute_source(srcs[k], (m & srcs[k]) != 0);
+            audio_set_speaker(1, 440);
+            audio_offline_render(g_buf, SR / 2);
+            Feat f = analyze(g_buf, SR / 2);
+            if (m ? f.peak != 0.0 : f.hash != spk.hash) silent_bad++;
+        }
+        check(silent_bad == 0, "any mute source silences the output, none keeps it",
+              "output does not match the mute sources");
+        /* The window can be minimized before the audio starts. */
+        audio_set_master_mute(1);
+        audio_init();
+        check(audio_mute_sources() == (AUDIO_MUTE_FOCUS | AUDIO_MUTE_MINIMIZED),
+              "audio init resets only the user's mute", "window sources lost");
+        for (int k = 0; k < 3; k++) audio_set_mute_source(srcs[k], 0);
+        audio_offline_reset();
+    }
 
     /* 7d. Fidelity: waveform shapes, envelopes, filters, timers, PSG chips. */
     audio_offline_reset();

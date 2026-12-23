@@ -148,9 +148,9 @@ checkout and user-supplied game directory:
    SMC/tail/enhancement checks), `enhancements_test.py` (18 cases),
    `host_options_test.py` (67 headless CLI/prefs/env/keymap cases),
    `settings_golden_test.py` (462 cases), `safe_mode_test.py` (27 cases),
-   `host_ui_test.py` (41,300 game-free C overlay checks + 51 headless
-   overlay/restart boot cases, 75 on SDL2; see `docs/OVERLAY.md`),
-   `audio_test.py` (19 live cases + 88 offline synthesis/scheduler checks),
+   `host_ui_test.py` (50,845 game-free C overlay checks + 56 headless
+   overlay/restart boot cases, 84 on SDL2; see `docs/OVERLAY.md`),
+   `audio_test.py` (19 live cases + 91 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (72 cases),
    `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
    `playtest.py`, and the
@@ -444,9 +444,9 @@ documented in [BUILDER.md](BUILDER.md).
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
       selftests, `test_lift_tables.py`, 233 video selftest
       checks, the runtime selftest, 17 `enhancements_test.py` cases,
-      67 headless `host_options_test.py` cases, 8 `screenshot_test.py` cases, 41,300+51 `host_ui_test.py`
+      67 headless `host_options_test.py` cases, 8 `screenshot_test.py` cases, 50,845+56 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 13 file-dialog cases,
-      19 live/88 offline
+      19 live/91 offline
       `audio_test.py` cases, `mode_test.py`, 72 `error_config_test.py` cases,
       7 `save_backup_test.py` cases, 8+9 `save_atomic_test.py` cases,
       `playtest.py`, and the
@@ -547,7 +547,7 @@ runner that owns a legal copy of the game.
   interactive coverage passes for the default E/V/e/M/m/H list on Win32/SDL2
   and opt-in Tandy/mode-13h T/2 on Win32 GDI (SDL2 T/2 not re-run).
 - Sound Modes A/B/C/T have deterministic OPL2/AY8930/SN76489 synthesis
-  (offline and live port/ISR checks pass, 19 live/88 offline checks); rhythm
+  (offline and live port/ISR checks pass, 19 live/91 offline checks); rhythm
   mode, AY noise masks/IO, exact DAC/analog timing, DOSBox/real-hardware
   comparison and interactive listening remain unverified; host volume/mute is
   env/API-only (no in-game mixer UI).

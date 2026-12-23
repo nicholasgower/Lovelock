@@ -149,11 +149,14 @@ static void test_mouse(int w, int h)
             click(r);
         }
         CHECKF(g_ui.tab == tab, "%dx%d tab %d by mouse", w, h, tab);
+        host_ui_mouse_move(&g_ui, w / 2, h / 2);    /* lays out g_ui.list */
+        int full = (g_ui.list.row_h - 1) * host_pages_view(&g_ui.pages).scale;
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const HostSetting *s = host_setting(id);
             int here = (int)s->tab == tab && !(s->flags & HOST_SET_HIDDEN);
             /* The Audio tab scrolls in a small window. */
-            for (int k = 0; here && k < 9 && !host_ui_row_rect(&g_ui, id, &r); k++)
+            for (int k = 0; here && k < 9 && (!host_ui_row_rect(&g_ui, id, &r) ||
+                                              r.h < full); k++)
                 host_ui_mouse_wheel(&g_ui, w / 2, h / 2, -1);
             CHECKF(host_ui_row_rect(&g_ui, id, &r) == here, "%s only on its tab",
                    s->key);
@@ -617,6 +620,8 @@ static void test_clipboard_on_every_tab(void)
 static AudioMeters g_levels;
 static int g_tone_calls, g_tone_ok, g_tone_speaker;
 static void on_meters(void *user, AudioMeters *out) { (void)user; *out = g_levels; }
+static unsigned g_mute_sources;
+static unsigned on_mute(void *user) { (void)user; return g_mute_sources; }
 static int on_tone(void *user, int speaker)
 {
     (void)user;
@@ -636,6 +641,7 @@ static void test_audio_tab(void)
     open_ui("# x\n", W, H);
     g_ui.host.meters = on_meters;
     g_ui.host.test_tone = on_tone;
+    g_ui.host.mute_sources = on_mute;
 
     /* Live controls. */
     settings_goto(&g_ui, HOST_UI_SET_GAIN_ADLIB);
@@ -670,6 +676,14 @@ static void test_audio_tab(void)
     CHECK(g_tone_calls == 2 && g_ui.status_is_error && strstr(g_ui.status, "muted"));
     set(HOST_UI_SET_VOLUME, "100", HOST_UI_SRC_PREFS);
     set(HOST_UI_SET_MUTE, "false", HOST_UI_SRC_PREFS);
+    g_mute_sources = AUDIO_MUTE_FOCUS;
+    click(r);
+    CHECK(g_tone_calls == 2 && g_ui.status_is_error && strstr(g_ui.status, "not active"));
+    CHECK(logged("[UI] test_tone played=0 reason=focus"));
+    g_mute_sources |= AUDIO_MUTE_MINIMIZED;
+    click(r);
+    CHECK(g_tone_calls == 2 && g_ui.status_is_error && strstr(g_ui.status, "minimized"));
+    g_mute_sources = 0;
 
     /* Speaker tone and its preview. */
     settings_goto(&g_ui, HOST_UI_SET_SPEAKER_TONE);
@@ -761,6 +775,37 @@ static void test_audio_tab(void)
     key(HOST_UI_KEY_F9);
     host_ui_update_meters(&g_ui);
     CHECK(!host_ui_is_open(&g_ui));
+}
+
+/* The Mute row says why there is no sound, but only while Mute itself is off. */
+static void test_silent_note(void)
+{
+    enum { W = 640, H = 350, N = W * H * 3 };
+    static uint8_t img[5][N];
+    static const struct { unsigned sources; const char *mute; } look[5] = {
+        { 0, "false" }, { AUDIO_MUTE_FOCUS, "false" },
+        { AUDIO_MUTE_FOCUS | AUDIO_MUTE_MINIMIZED, "false" },
+        { AUDIO_MUTE_USER, "true" },
+        { AUDIO_MUTE_USER | AUDIO_MUTE_FOCUS | AUDIO_MUTE_MINIMIZED, "true" },
+    };
+    open_ui("# x\n", W, H);
+    g_ui.host.mute_sources = on_mute;
+    settings_goto(&g_ui, HOST_UI_SET_MUTE);
+    for (int i = 0; i < 5; i++) {
+        char buf[32];
+        g_mute_sources = look[i].sources;
+        set(HOST_UI_SET_MUTE, look[i].mute, HOST_UI_SRC_PREFS);
+        host_pages_invalidate(&g_ui.pages);
+        memset(img[i], 0x40, N);
+        host_ui_render_rgb(&g_ui, img[i], W, H);
+        CHECK(!strcmp(host_ui_setting_persist_text(&g_ui, HOST_UI_SET_MUTE, buf,
+                                                   sizeof buf), look[i].mute));
+    }
+    CHECK(memcmp(img[0], img[1], N) != 0);
+    CHECK(memcmp(img[1], img[2], N) != 0);
+    CHECK(memcmp(img[3], img[4], N) == 0);
+    CHECK(strcmp(get(), "# x\n") == 0);
+    g_mute_sources = 0;
 }
 
 /* Shortcuts change settings the way F9 does, open or closed. */
@@ -855,6 +900,7 @@ int main(void)
     test_safe_mode();
     test_clipboard_on_every_tab();
     test_audio_tab();
+    test_silent_note();
     test_step_setting();
     test_restart();
     test_drawing();
