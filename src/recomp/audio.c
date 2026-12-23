@@ -1963,7 +1963,7 @@ static int be_open(const char *id, const BeSize *size, BeStream *s)
         UINT count = waveOutGetNumDevs(), i;
         AudioDevice d;
         for (i = 0; i < count; i++)
-            if (wave_device(i, &d) && audio_output_matches(&d, id)) break;
+            if (wave_device(i, &d) && audio_output_find(&d, 1, id) == 0) break;
         if (i == count) return 0;
         dev = i;
     }
@@ -2160,6 +2160,8 @@ enum { PLAY_OTHER = 0, PLAY_DEFAULT, PLAY_CHOSEN };
 /* The unsigned times wrap around; only differences are used. */
 static struct {
     char device[AUDIO_DEVICE_ID_MAX];       /* "" = system default */
+    char found[AUDIO_DEVICE_ID_MAX];        /* its id in the last list */
+    char play[AUDIO_DEVICE_ID_MAX];         /* id of the device that plays */
     int latency;
     int started;                /* audio_init() ran and may use a device */
     int playing;                /* PLAY_*; only while g_audio_ready */
@@ -2172,11 +2174,48 @@ static struct {
     unsigned changes;
 } g_out = { .latency = AUDIO_LATENCY_NORMAL };
 
-int audio_output_matches(const AudioDevice *d, const char *text)
+static int out_find(const AudioDevice *list, int n, const char *text)
 {
-    size_t n = audio_output_id_len(text);
-    if (n) return audio_output_id_len(d->id) == n && !memcmp(d->id, text, n);
-    return !strcmp(d->name, text) || !strcmp(d->id, text);
+    size_t len = audio_output_id_len(text);
+    for (int i = 0; i < n; i++) {
+        const AudioDevice *d = &list[i];
+        if (len ? audio_output_id_len(d->id) == len && !memcmp(d->id, text, len) :
+                  !strcmp(d->name, text) || !strcmp(d->id, text))
+            return i;
+    }
+    return -1;
+}
+
+#ifndef AUDIO_BACKEND_WINMM
+/* Length of a name without the " (2)" that SDL adds to the second device of a
+ * name.  It also does so when the same device is plugged in again. */
+static size_t out_base_len(const char *name)
+{
+    size_t len = strlen(name), i = len;
+    if (!i || name[--i] != ')') return len;
+    size_t end = i;
+    while (i && name[i - 1] >= '0' && name[i - 1] <= '9') i--;
+    if (i == end || i < 3 || name[i - 1] != '(' || name[i - 2] != ' ' ||
+        name[i] == '0' || (end - i == 1 && name[i] == '1'))
+        return len;
+    return i - 2;
+}
+#endif
+
+int audio_output_find(const AudioDevice *list, int n, const char *text)
+{
+    int found = out_find(list, n, text);
+#ifndef AUDIO_BACKEND_WINMM
+    if (found >= 0 || audio_output_id_len(text)) return found;
+    size_t len = out_base_len(text);
+    for (int i = 0; i < n; i++) {
+        if (out_base_len(list[i].name) != len || memcmp(list[i].name, text, len))
+            continue;
+        if (found >= 0) return -1;      /* which of them is not known */
+        found = i;
+    }
+#endif
+    return found;
 }
 
 unsigned audio_output_changes(void) { return g_out.changes; }
@@ -2199,7 +2238,7 @@ static void out_unhold(int chosen)
 static int out_open(int chosen)
 {
     BeStream s;
-    const char *id = chosen ? g_out.device : NULL;
+    const char *id = chosen ? g_out.found : NULL;
     memset(&s, 0, sizeof s);
     if (!be_open(id, &g_be_size[g_out.latency], &s)) {
         out_hold(chosen, OUT_OPEN_MAX);
@@ -2215,6 +2254,7 @@ static int out_open(int chosen)
         }
     }
     g_out.playing = chosen ? PLAY_CHOSEN : PLAY_DEFAULT;
+    memcpy(g_out.play, g_out.found, sizeof g_out.play);
     g_out.size = g_out.latency;
     g_out.opened = g_out.scanned = be_ms();
     g_out.hold[chosen].wait = 0;
@@ -2240,15 +2280,17 @@ static void out_close(void)
     g_out.changes++;
 }
 
-/* 1 = the chosen device is there, 0 = not, -1 = the driver cannot tell. */
-static int out_present(void)
+/* 1 = the chosen device is there, 0 = not, -1 = the driver cannot tell.
+ * *gone: the one that plays is not there. */
+static int out_present(int *gone)
 {
     static AudioDevice list[AUDIO_DEVICES_MAX];
     int n = be_list(list, AUDIO_DEVICES_MAX);
     g_out.scanned = be_ms();
-    for (int i = 0; i < n; i++)
-        if (audio_output_matches(&list[i], g_out.device)) return 1;
-    return n < 0 ? -1 : 0;
+    int i = n < 0 ? -1 : audio_output_find(list, n, g_out.device);
+    *gone = n >= 0 && out_on_chosen() && out_find(list, n, g_out.play) < 0;
+    memcpy(g_out.found, i < 0 ? g_out.device : list[i].id, sizeof g_out.found);
+    return n < 0 ? -1 : i >= 0;
 }
 
 static int out_held(int chosen)
@@ -2277,7 +2319,7 @@ static void out_reopen(void)
     out_unhold(0);
     out_unhold(1);
     if (g_out.stopping) return;             /* the service continues */
-    int present = g_out.device[0] ? out_present() : 0;
+    int gone, present = g_out.device[0] ? out_present(&gone) : 0;
     /* Some drivers play one stream at a time, so if opening the new one fails,
      * try again with the old one closed. */
     if (present && out_open(1)) return;
@@ -2342,12 +2384,13 @@ void audio_output_service(void)
                 audio_output_text_name(g_out.device));
     }
     if (g_out.device[0] && (!g_audio_ready || now - g_out.scanned >= OUT_SCAN_MS)) {
-        int present = out_present();
-        if (out_on_chosen() && !present) {
+        int gone, present = out_present(&gone);
+        if (gone) {
             trace_log("[AUDIO] output unplugged\n");
             out_close();
             if (g_out.stopping) return;
-        } else if (!out_on_chosen() && present && !out_held(1)) {
+        }
+        if (!out_on_chosen() && present && !out_held(1)) {
             (void)out_open(1);
         }
         if (g_out.stopping) return;
@@ -2470,7 +2513,7 @@ void audio_output_status(AudioOutputStatus *out)
 #endif
     if (chosen)
         snprintf(out->device, sizeof out->device, "%s",
-                 audio_output_text_name(g_out.device));
+                 audio_output_text_name(g_out.play));
 }
 
 void audio_report(void)

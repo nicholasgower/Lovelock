@@ -57,8 +57,10 @@ void audio_output_set_latency(int latency);
 /* Look for devices.  Returns how many were stored, or -1 if this run or driver
  * cannot list them. */
 int  audio_output_devices(AudioDevice *out, int max);
-/* 1 if text (as above) means this device. */
-int  audio_output_matches(const AudioDevice *d, const char *text);
+/* Which of these devices text (as above) means, or -1.  SDL calls a device that
+ * is plugged in again "X (2)", so if no name is equal, the only one that is
+ * equal without such a number counts. */
+int  audio_output_find(const AudioDevice *list, int n, const char *text);
 /* Length of the endpoint id a saved text starts with, or 0. */
 static inline size_t audio_output_id_len(const char *text)
 {

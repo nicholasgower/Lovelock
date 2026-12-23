@@ -29,22 +29,18 @@ static int chosen_row(void)
 {
     const char *text = chosen_text();
     if (!*text) return 0;
-    for (int i = 0; i < g.count; i++)
-        if (i == g.missing || audio_output_matches(&g.dev[i], text)) return i + 1;
-    return 0;
+    return g.missing >= 0 ? g.missing + 1 : audio_output_find(g.dev, g.count, text) + 1;
 }
 
 /* Read the devices and the state of the output. */
 static void rescan(void)
 {
     const char *text = chosen_text();
-    int n = audio_output_devices(g.dev, AUDIO_DEVICES_MAX), found = 0;
+    int n = audio_output_devices(g.dev, AUDIO_DEVICES_MAX);
     g.listed = n >= 0;
     g.count = n > 0 ? n : 0;
     g.missing = -1;
-    for (int i = 0; i < g.count; i++)
-        if (*text && audio_output_matches(&g.dev[i], text)) found = 1;
-    if (*text && !found) {
+    if (*text && audio_output_find(g.dev, g.count, text) < 0) {
         AudioDevice *d = &g.dev[g.count];
         memset(d, 0, sizeof *d);
         snprintf(d->id, sizeof d->id, "%.*s", (int)sizeof d->id - 1, text);

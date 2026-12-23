@@ -20,7 +20,7 @@ void trace_log(const char *fmt, ...) { (void)fmt; }
 
 /* ---- the backend ---- */
 enum { DEV_DEFAULT = 0, DEV_A, DEV_B, DEV_C, DEVS };
-static const char *const g_ids[DEVS] = { "", A_ID, B_ID, C_ID };
+static const char *g_ids[DEVS] = { "", A_ID, B_ID, C_ID };
 static struct {
     unsigned ms;
     int there[DEVS];            /* listed; the default is never listed */
@@ -59,11 +59,7 @@ static int be_open(const char *id, const BeSize *size, BeStream *s)
 {
     int dev = DEV_DEFAULT;
     for (int d = DEV_A; id && d < DEVS; d++) {
-        AudioDevice x;
-        memset(&x, 0, sizeof x);
-        snprintf(x.id, sizeof x.id, "%s", g_ids[d]);
-        snprintf(x.name, sizeof x.name, "%s", audio_output_text_name(g_ids[d]));
-        if (audio_output_matches(&x, id)) { dev = d; break; }
+        if (!strcmp(g_ids[d], id)) { dev = d; break; }
     }
     t.opened++;
     if ((id && !dev) || t.broken[dev] || (dev && !t.there[dev] && !t.cannot_list) ||
@@ -215,7 +211,7 @@ static void test_choose(void)
     /* Equal names can be told apart, and saved ids do not change. */
     CHECK(audio_output_devices(d, 8) == 3);
     CHECK(!strcmp(d[0].name, "Headphones") && !strcmp(d[1].name, "Headphones (#2)"));
-    CHECK(!strcmp(d[1].id, B_ID) && !audio_output_matches(&d[0], B_ID));
+    CHECK(!strcmp(d[1].id, B_ID) && audio_output_find(d, 3, B_ID) == 1);
     CHECK(audio_output_devices(d, 1) == 1);
 
     /* An id counts, whatever name was saved with it. */
@@ -299,6 +295,56 @@ static void test_unplug(void)
     t.lost = 1;
     wait_ms(600);
     CHECK(playing() == DEV_DEFAULT && t.opened == 2 && t.stopped == 1);
+}
+
+/* SDL numbers a device that is plugged in again. */
+static void test_renamed(void)
+{
+    static const char *const plain[] = { "X (1)", "X (02)", "X(2)", "X (2) ", "X ()",
+                                         "(2)", " (2)x", "X (2", "" };
+    for (size_t i = 0; i < sizeof plain / sizeof plain[0]; i++)
+        CHECKF(out_base_len(plain[i]) == strlen(plain[i]), "'%s'", plain[i]);
+    CHECK(out_base_len("X (2)") == 1 && out_base_len("X (12)") == 1);
+
+    static const char *const was[] = { "USB", "USB (2)", "USB (3)" };
+    for (int s = 0; s < 3; s++) {
+        reset();
+        g_ids[DEV_C] = was[s];
+        audio_output_set_device(was[s]);
+        audio_init();
+        wait_ms(6000);
+        CHECK(playing() == DEV_C);
+        t.there[DEV_C] = 0;
+        wait_ms(3000);
+        CHECK(playing() == DEV_DEFAULT);
+        g_ids[DEV_C] = s == 1 ? "USB" : "USB (2)";
+        t.there[DEV_C] = 1;
+        wait_ms(3000);
+        CHECK(playing() == DEV_C && !status().fallback);
+        CHECK(!strcmp(status().device, g_ids[DEV_C]));  /* its name now */
+        int opened = t.opened;
+        /* A second one appears: what plays stays. */
+        g_ids[DEV_A] = s == 1 ? "USB (2)" : "USB";
+        wait_ms(20000);
+        CHECK(playing() == DEV_C && t.opened == opened);
+        g_ids[DEV_A] = A_ID;
+        /* Replaced between two looks at the list. */
+        g_ids[DEV_C] = "USB (4)";
+        wait_ms(3000);
+        CHECK(playing() == DEV_C && !strcmp(status().device, "USB (4)"));
+    }
+
+    /* Two candidates: not known which, so neither. */
+    reset();
+    g_ids[DEV_A] = "USB (2)";
+    g_ids[DEV_C] = "USB (3)";
+    audio_output_set_device("USB");
+    audio_init();
+    CHECK(playing() == DEV_DEFAULT && status().fallback);
+    audio_output_set_device("USB (3)");
+    CHECK(playing() == DEV_C);
+    g_ids[DEV_A] = A_ID;
+    g_ids[DEV_C] = C_ID;
 }
 
 /* Listed but unusable: no tight loop of attempts, no gaps in the default. */
@@ -522,6 +568,7 @@ int main(void)
     test_no_device();
     test_choose();
     test_unplug();
+    test_renamed();
     test_unusable();
     test_one_at_a_time();
     test_latency();

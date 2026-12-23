@@ -27,9 +27,11 @@ int audio_output_devices(AudioDevice *out, int max)
     for (int i = 0; i < g_devs && i < max; i++) out[i] = g_dev[i];
     return g_devs;
 }
-int audio_output_matches(const AudioDevice *d, const char *text)
+int audio_output_find(const AudioDevice *list, int n, const char *text)
 {
-    return !strcmp(d->id, text) || !strcmp(d->name, text);
+    for (int i = 0; i < n; i++)
+        if (!strcmp(list[i].id, text) || !strcmp(list[i].name, text)) return i;
+    return -1;
 }
 void audio_output_status(AudioOutputStatus *out) { *out = g_status; }
 
