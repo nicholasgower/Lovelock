@@ -16,6 +16,7 @@
 #include "enhancements.h"
 #include "file_dialog.h"
 #include "host/export_file.h"
+#include "host/event_log.h"
 #include "host/guest_command.h"
 #include "host/guest_speed.h"
 #include "host/guest_state.h"
@@ -1161,13 +1162,43 @@ static const char *const g_hooked_fns[] = {
     SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME,
 };
 
-enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED };
+/* Functions that are only looked at, by notice_enter().  Unlike those above they
+ * do not poll on entry, so the game runs exactly as without the hook. */
+static const char *const g_observed_fns[] = {
+    "fn_00F08", "fn_022D1", "fn_0D93F", "fn_11992", "fn_11A4F", "fn_11C88",
+    "fn_11FA4", "fn_12152",
+};
+
+enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED, SITE_OBSERVED };
 
 static unsigned char classify_site(const char *fn)
 {
     for (size_t i = 0; i < sizeof g_hooked_fns / sizeof g_hooked_fns[0]; i++)
         if (!strcmp(fn, g_hooked_fns[i])) return SITE_HOOKED;
+    for (size_t i = 0; i < sizeof g_observed_fns / sizeof g_observed_fns[0]; i++)
+        if (!strcmp(fn, g_observed_fns[i])) return SITE_OBSERVED;
     return SITE_PLAIN;
+}
+
+/* Fill the event log.  Reads guest memory and nothing else. */
+static void notice_enter(CPU *cpu, const char *fn)
+{
+    GuestNotice n;
+    if (!event_log_enabled()) return;
+    if (!strcmp(fn, "fn_0D93F")) {
+        event_log_step();
+        return;
+    }
+    if (!guest_notice_decode(cpu->mem, MEM_SIZE, fn, cpu->ss, cpu->sp, &n)) return;
+    int added = event_log_add(&n);
+    if (added && trace_enabled()) {
+        char date[64];
+        GuestState when = n.when;
+        when.relative_date = 0;
+        guest_state_format_clock(&when, date, sizeof date);
+        trace_log("[HOST] event %u kind=%d id=%X date=\"%s\" text=\"%s\"\n",
+                  (unsigned)event_log_latest(), (int)n.kind, n.id, date, n.text);
+    }
 }
 
 static int recomp_enter_hooks(const char *fn);
@@ -1199,6 +1230,7 @@ int recomp_enter_site(const char *fn, unsigned char *site)
         /* Hooked functions include the ones wait loops spin on. */
         if (--g_enter_budget <= 0 || *site == SITE_HOOKED) enter_poll();
     }
+    if (*site == SITE_OBSERVED && g_cpu) notice_enter(g_cpu, fn);
     if (*site == SITE_HOOKED || g_fn_pos < 140) return recomp_enter_hooks(fn);
     g_fn_ring[g_fn_pos++ % TRACE_RING] = fn;
     return g_cpu ? enhancements_guest_enter(g_cpu, fn) : 0;
@@ -4227,6 +4259,7 @@ static void host_command_planet(CPU *cpu, const char *fn)
                           SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET) != 0
              : from != SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT) return;
     guest_command_planet_changed();
+    event_log_new_planet();
     if (trace_enabled()) trace_log("[HOST] planet %s\n", load ? "load" : "start");
 }
 
