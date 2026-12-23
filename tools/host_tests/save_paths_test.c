@@ -174,6 +174,32 @@ static void test_names(void)
     CHECK(!host_path_abs("", abs, sizeof abs) && !host_path_is_rooted("a/b"));
 }
 
+static void test_match_case(void)
+{
+    char p[64] = "Mixed/TEST.PLA";
+    CHECK(host_mkdir("Mixed") && write_file("Mixed/test.pla", "x", 1));
+    host_path_match_case(p);
+    if (host_path_kind("mixed") == HOST_PATH_DIR) {     /* Windows, macOS */
+        CHECK(strcmp(p, "Mixed/TEST.PLA") == 0);
+    } else {
+        CHECK(strcmp(p, "Mixed/test.pla") == 0);
+        CHECK(write_file("Mixed/Test.pla", "y", 1));
+        strcpy(p, "Mixed/TEST.PLA");            /* two: the first by name */
+        host_path_match_case(p);
+        CHECK(strcmp(p, "Mixed/Test.pla") == 0);
+        strcpy(p, "Mixed/test.pla");            /* an exact name wins */
+        host_path_match_case(p);
+        CHECK(strcmp(p, "Mixed/test.pla") == 0);
+    }
+    strcpy(p, "Mixed/other.pla");
+    host_path_match_case(p);
+    CHECK(strcmp(p, "Mixed/other.pla") == 0);
+    p[0] = 0;
+    host_path_match_case(p);
+    CHECK(!p[0]);
+    empty_dir("Mixed");
+}
+
 static void test_unicode_and_long(void)
 {
     char abs[HOST_PATH_MAX], real[HOST_PATH_MAX];
@@ -581,6 +607,7 @@ int main(int argc, char **argv)
         return save_backup_make("saves/w.pla", "game", NULL, g_err, sizeof g_err);
     CHECK(host_path_abs(argv[0], self, sizeof self));
     test_names();
+    test_match_case();
     test_unicode_and_long();
     test_where();
     test_name_rules();

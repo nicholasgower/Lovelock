@@ -38,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -6912,7 +6913,12 @@ def default_jobs(real_time: bool) -> int:
 
 
 def run_one_scenario(name, args):
-    res = SCENARIOS[name](args, args.verbose)
+    try:
+        res = SCENARIOS[name](args, args.verbose)
+    except Exception:   # one broken scenario must not hide the results of the others
+        c = Checker(name, args.verbose)
+        c.failures.append("stopped by an exception\n" + traceback.format_exc())
+        res = c, Run(name, -1, "", ROOT / "work" / "playtest" / name, 0.0)
     if len(res) == 3:
         c, run, blocked = res
     else:

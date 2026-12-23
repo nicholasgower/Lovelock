@@ -685,7 +685,7 @@ static HostPresentView ui_present_view(int cw, int ch, int fullscreen)
 
 #ifdef SIMEARTH_USE_SDL2
 static SDL_Window *g_sdl_win;
-static Uint32 g_sdl_win_ms;         /* SDL_GetTicks() when it opened */
+static unsigned long g_sdl_win_ms;  /* host_elapsed_ms() when it opened */
 static SDL_Renderer *g_sdl_ren;
 static SDL_Texture *g_sdl_tex;
 static SDL_Cursor *g_sdl_blank_cursor;
@@ -3890,7 +3890,7 @@ void platform_ui_init(void)
         SDL_Quit();
         return;
     }
-    g_sdl_win_ms = SDL_GetTicks();
+    g_sdl_win_ms = host_elapsed_ms();
     sdl_set_window_icon();
     g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, SDL_RENDERER_ACCELERATED);
     if (!g_sdl_ren) g_sdl_ren = SDL_CreateRenderer(g_sdl_win, -1, 0);
@@ -4354,6 +4354,9 @@ static void ui_script_native_key(const char *name, int down)
     ev.state = down ? SDL_PRESSED : SDL_RELEASED;
     ev.keysym.sym = sym;
     ev.keysym.scancode = SDL_GetScancodeFromKey(sym);
+    /* Without a window SDL2 has no keymap yet; sdl2-compat always has one. */
+    if (ev.keysym.scancode == SDL_SCANCODE_UNKNOWN)
+        ev.keysym.scancode = SDL_GetScancodeFromName(SDL_GetKeyName(sym));
     ev.keysym.mod = mods;
     ev.repeat = down && held[ev.keysym.scancode];
     held[ev.keysym.scancode] = down ? 1 : 0;
@@ -4439,7 +4442,7 @@ static void sdl_check_start_focus(void)
 {
 #ifndef __WIIU__    /* always in front; SDL may not report focus there */
     static int done;
-    if (done || SDL_GetTicks() - g_sdl_win_ms < SDL_START_FOCUS_MS) return;
+    if (done || host_elapsed_ms() - g_sdl_win_ms < SDL_START_FOCUS_MS) return;
     done = 1;
     ui_focus_changed(!g_ui_script_unfocused &&
                      (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_INPUT_FOCUS) != 0);
@@ -7523,9 +7526,12 @@ int main(int argc, char **argv)
         char found[1200], exe_abs[1024];
         game_dir = host_builtin_game_dir();
 #ifndef __WIIU__
+        /* The current folder counts only if the game is there. */
+        if (game_dir && !(exe && host_path_kind(exe) == HOST_PATH_FILE) &&
+            host_find_file_ci(game_dir, "SIMEARTH.EXE", found, sizeof found) != 0)
+            game_dir = NULL;
         /* First start: nothing says where the game is. */
-        if (!game_dir || (!exe && host_find_file_ci(game_dir, "SIMEARTH.EXE", found,
-                                                    sizeof found) != 0)) {
+        if (!game_dir) {
             if (val[HOST_UI_SET_EXE].source != HOST_UI_SRC_CLI ||
                 host_make_abs(exe, exe_abs, sizeof exe_abs) != 0) exe = NULL;
             int rc = setup_run(exe ? exe_abs : NULL, data_dir_set ? data_dir : NULL, NULL);

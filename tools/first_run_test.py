@@ -270,7 +270,9 @@ def data(c: Case, what: str) -> None:
         c.left()
     elif what == "start_in_game":
         c.cwd = c.game          # Lovelock was put next to the game
-        c.run(begin + ENTER)
+        # Elsewhere the current folder is known to be the game's, so only the
+        # second page opens.
+        c.run(begin + ENTER if os.name == "nt" else ENTER)
         c.played(c.prefs.parent / "data")
     elif what == "unwritable":
         (c.dir / "file").write_text("x")
@@ -680,7 +682,7 @@ def skipped(c: Case, what: str) -> None:
     if what == "headless":
         c.run()
         c.expect(c.rc == 1, f"exit {c.rc}")
-        c.says("SIMEARTH.EXE" if os.name != "nt" else "no game folder is set")
+        c.says("no game folder is set")
     elif what == "bad_folder":      # belongs to the error page
         c.run("key:ESC", None, ["--game-dir", str(empty)])
         c.expect(c.rc == 1, f"exit {c.rc}")

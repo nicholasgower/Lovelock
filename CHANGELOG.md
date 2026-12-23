@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- **Loading saves on Linux:** the game's own Load Planet list could not open a save
+  with small letters in its name, such as `test.pla`.  If the game folder had a planet
+  of the same name, that one was loaded instead.  Saving under a name that exists in
+  other letters now replaces that file, as in DOS.
+- **SimEarth folders with small letters on Linux:** a folder with `simearth.exe`,
+  `shared.ndx` and so on is accepted.  Setup called it damaged.
+- **First start on Linux and macOS:** setup no longer takes the current folder for
+  your SimEarth folder when the settings file names an `exe` that is gone.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.

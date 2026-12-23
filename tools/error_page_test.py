@@ -341,7 +341,8 @@ class Suite:
         code, cause, fault = {
             "save_online": ("save", "is stored online only", "read-online"),
             "save_released": ("save", "another program, such as a sync program", ""),
-            "save_unread": ("save", "Cannot write 'a.pla': ", "read"),
+            "save_unread": ("save", "Cannot write '%s': " %
+                            ("a.pla" if os.name == "nt" else "A.PLA"), "read"),
             "load_refused": ("load", "is stored online only", "read-online"),
             "load_held": ("load", "another program, such as a sync program", ""),
             "load_changed": ("", "", "load-pause"),
