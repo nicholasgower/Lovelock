@@ -15,6 +15,7 @@ static struct {
     AudioOutputStatus out;
     int row;                    /* 0 = system default, n + 1 = dev[n] */
     int hover_button;
+    int focus;                  /* button with the keyboard, or -1 = the list */
     HwList list;
 } g;
 
@@ -61,6 +62,18 @@ static void rescan(void)
 
 /* ---- layout (logical px) ------------------------------------------------ */
 
+static const char *button_label(int i)
+{
+    switch (i) {
+        case HOST_AUDIO_BUTTON_TONE:
+            return host_text("audio_output.tone", "Play test tone");
+        case HOST_AUDIO_BUTTON_RESCAN:
+            return host_text("audio_output.rescan", "Look again");
+        default:
+            return host_text("audio_output.back", "Back");
+    }
+}
+
 typedef struct Layout {
     HwRect panel, title, now, help, hint;
     HwRect button[HOST_AUDIO_BUTTONS];
@@ -73,11 +86,12 @@ static void layout(HwView v, HwList *list, Layout *lo)
     int margin = compact ? 4 : 10, line = compact ? 9 : 16;
     int top = compact ? 18 : 24, button_h = compact ? 12 : 18;
     int now_h = 2 * line, help_h = 3 * line;
+    int hint_h = compact ? 2 * line : line;     /* a small view wraps it */
     memset(lo, 0, sizeof *lo);
     lo->font = compact ? HW_FONT_8 : HW_FONT_14;
     int w = v.w - 2 * margin, max_h = v.h - 2 * margin;
     if (w > 560) w = 560;
-    int rest = top + 6 + now_h + 4 + help_h + 4 + button_h + 4 + line + 2;
+    int rest = top + 6 + now_h + 4 + help_h + 4 + button_h + 4 + hint_h + 2;
     int rows = g.count + 1, row_h = compact ? 10 : 18;
     int rows_h = rows * row_h;
     if (rows_h > max_h - rest) rows_h = max_h - rest;
@@ -88,7 +102,7 @@ static void layout(HwView v, HwList *list, Layout *lo)
     lo->panel = p;
     lo->title = in;
     HwRect rect = { in.x, p.y + top, in.w, rows_h };
-    hw_list_layout(list, rect, rows, row_h);
+    hw_list_layout_at(list, rect, rows, row_h, g.row);
     in.y = rect.y + rows_h + 6;
     in.h = now_h;
     lo->now = in;
@@ -96,13 +110,12 @@ static void layout(HwView v, HwList *list, Layout *lo)
     in.h = help_h;
     lo->help = in;
     in.y += help_h + 4;
-    int bw = (in.w - (HOST_AUDIO_BUTTONS - 1) * 6) / HOST_AUDIO_BUTTONS;
-    for (int i = 0; i < HOST_AUDIO_BUTTONS; i++) {
-        HwRect b = { in.x + i * (bw + 6), in.y, bw, button_h };
-        lo->button[i] = b;
-    }
+    in.h = button_h;
+    const char *labels[HOST_AUDIO_BUTTONS];
+    for (int i = 0; i < HOST_AUDIO_BUTTONS; i++) labels[i] = button_label(i);
+    hw_button_row(in, 6, labels, HOST_AUDIO_BUTTONS, lo->button);
     in.y += button_h + 4;
-    in.h = (int)lo->font;
+    in.h = hint_h - line + (int)lo->font;
     lo->hint = in;
 }
 
@@ -165,7 +178,7 @@ static void page_open(void *user)
     host_ui_clear_message(g.ui);
     rescan();
     g.row = chosen_row();
-    g.hover_button = -1;
+    g.hover_button = g.focus = -1;
     g.list.scroll.offset = 0;
     g.list.scroll.dragging = 0;
 }
@@ -181,7 +194,9 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
     (void)user; (void)mods;
     Layout lo;
     layout(view, &g.list, &lo);
+    if (hw_focus_key(&g.focus, HOST_AUDIO_BUTTONS, key)) return HOST_UI_EVENT_HANDLED;
     if (hw_list_key(&g.list, &g.row, key)) {
+        g.focus = -1;
         host_ui_clear_message(g.ui);
         return HOST_UI_EVENT_HANDLED;
     }
@@ -191,7 +206,7 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
             return HOST_UI_EVENT_IGNORED;       /* closes the page */
         case HOST_UI_KEY_ENTER:
         case HOST_UI_KEY_SPACE:
-            return do_choose();
+            return g.focus >= 0 ? do_button(g.focus) : do_choose();
         default:
             return HOST_UI_EVENT_HANDLED;
     }
@@ -214,11 +229,12 @@ static int page_mouse(void *user, const HwMouse *m, HwView view)
     g.hover_button = -1;
     for (int i = 0; i < HOST_AUDIO_BUTTONS; i++)
         if (hw_rect_contains(&lo.button[i], m->x, m->y)) g.hover_button = i;
-    if (press && g.hover_button >= 0) return do_button(g.hover_button);
+    if (press && g.hover_button >= 0) return do_button(g.focus = g.hover_button);
     if (hw_list_mouse(&g.list, m) || !press) return HOST_UI_EVENT_HANDLED;
     int row = hw_list_hit(&g.list, m->x, m->y);
     if (row < 0) return HOST_UI_EVENT_HANDLED;
     g.row = row;
+    g.focus = -1;
     return do_choose();
 }
 
@@ -294,7 +310,7 @@ static void page_render(void *user, HwCtx *c)
         HwRect r;
         if (!hw_list_row(&g.list, row, &r)) continue;
         int sel = row == g.row, gone = row && row - 1 == g.missing;
-        hw_list_draw_row(c, r, sel ? HW_SELECTED : 0);
+        hw_list_draw_row(c, r, sel ? HW_SELECTED | (g.focus < 0 ? 0 : HW_INACTIVE) : 0);
         snprintf(text, sizeof text, "%s %s%s", row == chosen ? "(*)" : "( )",
                  row_name(row),
                  gone ? host_text("audio_output.gone", " (not connected)") : "");
@@ -320,19 +336,16 @@ static void page_render(void *user, HwCtx *c)
     hw_text_box(c, lo.help, lo.font, help, gap, hw_color(c, col));
     hw_clip_pop(c);
 
-    static const char *const key[HOST_AUDIO_BUTTONS] = {
-        "audio_output.tone", "audio_output.rescan", "audio_output.back" };
-    static const char *const label[HOST_AUDIO_BUTTONS] = {
-        "Play test tone", "Look again", "Back" };
     for (int i = 0; i < HOST_AUDIO_BUTTONS; i++)
-        hw_button(c, lo.button[i], host_text(key[i], label[i]),
-                  i == g.hover_button ? HW_HOVERED : 0);
+        hw_button(c, lo.button[i], button_label(i),
+                  (i == g.hover_button ? HW_HOVERED : 0) |
+                  (i == g.focus ? HW_FOCUSED : 0));
 
     const char *msg = g.ui->status;
-    hw_text(c, lo.hint.x, lo.hint.y, lo.font, *msg ? msg :
+    hw_text_lines(c, lo.hint, lo.font, *msg ? msg :
             host_text("audio_output.hint",
                       "Enter use  T test tone  R look again  Esc back"),
-            lo.hint.w / HW_FONT_W,
+            gap,
             hw_color(c, !*msg ? HW_COL_TEXT_MUTED : g.ui->status_is_error ?
                      HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
 }

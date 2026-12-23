@@ -13,6 +13,7 @@
  * host-test-sources: src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/assist.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
@@ -305,14 +306,17 @@ static void test_draw(void)
         for (int planet = 0; planet < 2; planet++) {
             setup(planet, size[i][0], size[i][1]);
             CHECK(host_pages_render(&g_pages, &s) == 1);
+            layout_check(&g_pages, "menu");
             choose("save");
             if (planet) poll(5000);
             CHECK(host_hub_message()[0]);
             CHECK(host_pages_render(&g_pages, &s) == 1);
+            layout_check(&g_pages, "menu");
             g_state.paused = 1;
             guest_speed_pause(GUEST_PAUSE_OVERLAY, 1);
             poll(300);
             CHECK(host_pages_render(&g_pages, &s) == 1);
+            layout_check(&g_pages, "menu");
             guest_speed_pause(GUEST_PAUSE_OVERLAY, 0);
         }
     hw_surface_free(&s);

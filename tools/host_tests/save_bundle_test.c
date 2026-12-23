@@ -15,6 +15,7 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/page_bundle.h"
 #include "recomp/host/save_import.h"
@@ -364,7 +365,13 @@ static int choose(void *user, const char *suggest, char *out, size_t n, char *er
 
 static void log_line(void *user, const char *line) { (void)user; (void)line; g_logged++; }
 static void key(HostUiKey k) { host_pages_key(&g_pages, k, 0); }
-static void draw(void) { CHECK(host_pages_render(&g_pages, &g_surface) == 1); }
+static void draw(void)
+{
+    static const char *const names[] = { ".pla", NULL };
+    CHECK(host_pages_render(&g_pages, &g_surface) == 1);
+    la_data = names;
+    layout_check(&g_pages, "import and export");
+}
 static void polls(int n) { while (n--) { bundle_page_poll(); draw(); } }
 static int is_open(void) { return host_pages_is_open(&g_pages, HOST_PAGE_BUNDLE); }
 

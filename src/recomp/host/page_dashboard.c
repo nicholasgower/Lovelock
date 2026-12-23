@@ -36,8 +36,9 @@ static void layout(HwView v, Layout *lo)
     HwRect row = { in.x, in.y, in.w, lh };
     lo->title = row;
     row.y += lh;
+    if (!roomy) row.h += lh;            /* wrapped */
     lo->sub = row;
-    int top = row.y + lh + 2;
+    int top = row.y + row.h + 2;
 
     int bh = lh + 4, bw = (in.w - 8) / 3;
     if (bw > 120) bw = 120;
@@ -45,7 +46,7 @@ static void layout(HwView v, Layout *lo)
         HwRect b = { in.x + (i - 1) * (bw + 4), in.y + in.h - bh, bw, bh };
         lo->button[i] = b;
     }
-    HwRect st = { in.x, in.y + in.h - bh - lh - 1, in.w, lh };
+    HwRect st = { in.x, in.y + in.h - bh - row.h - 1, in.w, row.h };
     lo->status = st;
 
     int body = st.y - 2 - top;
@@ -69,7 +70,7 @@ static void layout(HwView v, Layout *lo)
 static HwList list_layout(const Dashboard *d, const Layout *lo)
 {
     HwList l = d->list;
-    hw_list_layout(&l, lo->list, GUEST_HISTORY_SERIES, (int)lo->font + 1);
+    hw_list_layout_at(&l, lo->list, GUEST_HISTORY_SERIES, (int)lo->font + 1, d->focus);
     return l;
 }
 
@@ -110,9 +111,12 @@ static void build_chart(const Dashboard *d, HwRect rect, int cursor,
     c->y_max = GUEST_HISTORY_MAX;
     c->ticks = g_ticks;
     c->tick_n = (int)(sizeof g_ticks / sizeof g_ticks[0]);
-    c->y_title = host_text("dashboard.y_axis",
-                           "Graph units, 0-239 as stored by the game");
-    c->x_left = host_text("dashboard.x_oldest", "30 samples ago");
+    int narrow = rect.w < 340;
+    c->y_title = narrow ? host_text("dashboard.y_axis.short", "Graph units") :
+                          host_text("dashboard.y_axis",
+                                    "Graph units, 0-239 as stored by the game");
+    c->x_left = narrow ? host_text("dashboard.x_oldest.short", "30 ago") :
+                         host_text("dashboard.x_oldest", "30 samples ago");
     c->x_right = host_text("dashboard.x_newest", "newest");
     c->series = series;
     c->focus = -1;
@@ -289,13 +293,13 @@ static void page_render(void *user, HwCtx *c)
             host_text("dashboard.title", "Planet dashboard"),
             lo.title.w / HW_FONT_W, hw_color(c, HW_COL_TITLE));
     planet_line(d, text, sizeof text);
-    hw_text(c, lo.sub.x, lo.sub.y, lo.font, text, lo.sub.w / HW_FONT_W,
-            hw_color(c, HW_COL_TEXT_VALUE));
+    hw_text_lines(c, lo.sub, lo.font, text, 2, hw_color(c, HW_COL_TEXT_VALUE));
 
     const char *why = empty_reason(d);
     draw_chart(d, c, lo.chart, d->cursor);
     if (why) {
-        HwRect r = hw_rect_inset(lo.chart, 40, lo.chart.h / 3);
+        HwRect r = hw_rect_inset(lo.chart, lo.detail.h ? 40 : 32,
+                                 lo.chart.h / (lo.detail.h ? 3 : 5));
         hw_text_box(c, r, HW_FONT_8, why, 2, hw_color(c, HW_COL_TEXT_WARN));
     }
     if (lo.detail.h) {
@@ -316,8 +320,7 @@ static void page_render(void *user, HwCtx *c)
         detail_text(d, text, sizeof text);
         hint = text;
     }
-    hw_text(c, lo.status.x, lo.status.y, lo.font, d->status[0] ? d->status : hint,
-            lo.status.w / HW_FONT_W,
+    hw_text_lines(c, lo.status, lo.font, d->status[0] ? d->status : hint, 2,
             hw_color(c, !d->status[0] ? HW_COL_TEXT_MUTED :
                      d->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
 }
@@ -392,7 +395,7 @@ uint8_t *dashboard_image(const Dashboard *d, int *w, int *h)
         free(rgb);
         return NULL;
     }
-    hw_ctx_init(&c, &s, d->pages ? d->pages->theme : NULL, v);
+    hw_ctx_init(&c, &s, hw_theme_default(), v);     /* also in high contrast */
     hw_surface_clear(&s, hw_color(&c, HW_COL_PANEL) | 0xFF000000u);
     planet_line(d, text, sizeof text);
     hw_text(&c, 12, 10, HW_FONT_16, text, (PNG_W - 24) / HW_FONT_W,

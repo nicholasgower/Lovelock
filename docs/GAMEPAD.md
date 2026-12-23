@@ -1,8 +1,9 @@
 # Gamepads
 
 A gamepad works as soon as it is connected, next to the mouse and keyboard.  This
-needs an SDL2 build: the Linux release, or a build from source with SDL2.  The Win32
-GDI build has no gamepad support and ignores the settings below.
+needs SDL2, which the Windows and Linux releases and default builds use.  A Windows
+build made with the Win32 GDI window instead (`scripts\build.ps1 -Gdi`) has no gamepad
+support and ignores the settings below.
 
 ## Default layout
 
@@ -67,7 +68,8 @@ gamepad can do all of it:
 | Gamepad on that page | Does |
 |---|---|
 | Up, down | Choose a function |
-| LB, RB | Choose one of its two keys or its button |
+| Left, right | Choose one of its two keys or its button |
+| LB, RB | Go to the buttons below the list and back |
 | A | Change it: press the new button.  The directional pad cancels |
 | X, Y | Clear it; reset the function |
 | A or B, when asked about a button in use | Move it here, or keep it |

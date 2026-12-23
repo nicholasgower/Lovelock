@@ -200,6 +200,25 @@ class Suite:
         c.run(args, script, "scale = 9\n")
         c.page("prefs", 2)
 
+    def look(self, c: Case, what: str) -> None:
+        """The page follows the system's contrast and text size, and the settings
+        when those could be read."""
+        args, prefs, env = ["--game-dir", str(self.game)], "scale = 9\n", {}
+        if what == "system":
+            env = {"SIMEARTH_SYSTEM_LOOK": "contrast,large"}
+        else:
+            args = ["--game-dir", str(c.dir / "nothing")]
+            prefs = "ui_contrast = high\nui_text_size = large\n"
+        c.run(args, "snap:page;close", prefs, **env)
+        w, h, rgb = read_ppm(c.dir / "work" / "ui_page.ppm")
+        # The panel's top edge is white and two px high, on black.
+        wide = w * 3 // 4
+        edges = [y for y in range(h) if b"\xff" * wide * 3 in rgb[y * w * 3:(y + 1) * w * 3]]
+        c.expect(len(edges) >= 2 and edges[1] == edges[0] + 1,
+                 f"no white border: rows {edges[:4]}")
+        x, y = w // 2, edges[0] + 2 if edges else 0
+        c.expect(rgb[(y * w + x) * 3:(y * w + x + 1) * 3] == bytes(3), "not on black")
+
     # -- actions ---------------------------------------------------------------
 
     def action(self, c: Case, what: str) -> None:
@@ -224,7 +243,7 @@ class Suite:
             c.run(args, BACK + "key:ENTER",
                   "# mine\nscale = 3\nfullscreen = on\ndisplay_filter = crt\n"
                   "display_aspect = 4:3\ndisplay_scaling = fit\n"
-                  "crt_curvature = 100\nbrightness = -50\n"
+                  "palette = high-contrast\ncrt_curvature = 100\nbrightness = -50\n"
                   "window_state = at=1,2\nvolume = 40\n"
                   "screenshot_format = bmp\n", SIMEARTH_DISPLAY_FAULT="1",
                   SIMEARTH_SCREENSHOT_FORMAT="png")
@@ -746,6 +765,7 @@ CASES = {
                 "no_keymap", "bad_data_dir", "display"],
     "quiet": ["bad_prefs", "no_exe", "display", "bad_option"],
     "dismiss": ["key", "mouse", "close", "end"],
+    "look": ["system", "prefs"],
     "action": ["copy_and_open", "safe_mode", "safe_mode_keymap", "reset_display",
                "reset_display_locked"],
     "choose": ["prefs", "cli", "env", "exe", "launcher", "cancel", "wrong_folder", "incomplete",

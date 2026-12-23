@@ -52,7 +52,7 @@ auto-answer from public planetary facts), all eight built-in scenario planets,
 Experimental/Average/Hard/Easy toggles, simulation startup, Save Planet,
 Load Planet and clean DOS exit.  The host opens a live window sized to the
 active display mode's native resolution (2x integer scale, e.g. 1280x700 for
-EGA mode 10h) using SDL2 when available or a Win32 GDI window on MSVC builds,
+EGA mode 10h) using SDL2, or Win32 GDI in Windows builds made without SDL2,
 unless `SIMEARTH_HEADLESS=1` is set; BMP snapshots and scripted input remain
 for automated tests.  Resizing that window larger keeps the DOS-sized header
 buttons/menus and instead expands SimEarth's virtual EGA canvas so the gray
@@ -129,7 +129,7 @@ actions remain follow-up work; see `docs/STATUS.md` and `docs/VIDEO.md`.
 | Overlay modules | `GR.OVL`, `GLOBE.OVL`, `MAP.OVL`, `SIM.OVL` — code overlays with a custom descriptor/relocation format |
 | Toolbox | pcrecomp checkout (`PCRECOMP_HOME` or `C:\Users\steph\Documents\pcrecomp`; clone https://github.com/sp00nznet/pcrecomp) |
 | Python for tools | `py -3.14` on Windows (capstone 5.0.7, unicorn 2.1.4; Python 3.10+ on Linux) |
-| Compiler | MSVC (`scripts\build.ps1` or CMake), gcc/clang + SDL2 for Unix-like hosts |
+| Compiler | MSVC (`scripts\build.ps1` or CMake) or MinGW gcc on Windows, gcc/clang for Unix-like hosts; all with SDL2 |
 | Wii U / Aroma | devkitPro `wiiu-dev` + `wiiu-sdl2` (devkitPPC/wut/SDL2) with MSYS2 CMake/Ninja; one-command pipeline `scripts\build_wiiu.ps1`; see [docs/WIIU.md](docs/WIIU.md) |
 
 ## Build and run
@@ -153,10 +153,12 @@ and its loopback REST API, without opening a window.
 #    also emits validated semantic symbol metadata recomp_symbols.h/.c)
 py -3.14 tools/lift_simearth.py
 
-# 2. Build (MSVC build script; add -Release for /O2)
+# 2. Build (MSVC build script; add -Release for /O2).  Get the pinned SDL2 once.
+#    -Gdi builds the Win32 GDI window instead: no SDL2, but no gamepads either.
+py -3.14 scripts\get_sdl_windows.py
 powershell -ExecutionPolicy Bypass -File scripts\build.ps1 -Release
 
-# or CMake / Visual Studio generator (Win32 GDI window if SDL2 not found)
+# or CMake / Visual Studio generator (-DSIMEARTH_USE_SDL2=OFF: Win32 GDI window)
 cmake -S . -B build/cmake
 cmake --build build/cmake --config Release -- /m
 
@@ -245,7 +247,7 @@ interactive framebuffer window scaled to the active video mode unless
 `SIMEARTH_HEADLESS=1` is set.  Host-only CLI/prefs options are documented in
 [docs/QOL.md](docs/QOL.md): `--scale 1|2|3|fit`, `--fullscreen`/`--windowed`,
 `--display-filter nearest|sharp|crt`, `--display-aspect square|4:3|stretch`,
-`--display-scaling auto|integer|fit`, `--crt-scanlines`, `--crt-mask`,
+`--display-scaling auto|integer|fit`, `--palette NAME`, `--crt-scanlines`, `--crt-mask`,
 `--crt-softness`, `--crt-curvature`, `--crt-vignette`, `--brightness`, `--gamma`,
 `--volume 0..100`, `--mute`/`--no-mute`, `--save-backups`/`--no-save-backups`,
 `--sound MODE` (or `SIMEARTH_SOUND`/prefs `sound`), `--keymap FILE` (or
@@ -287,6 +289,9 @@ Headless clean exits write `work/exit.bmp`.
   and X are the mouse buttons, B cancels, the right stick scrolls the map and Start
   opens the Lovelock menu.  Layout and settings are in
   [docs/GAMEPAD.md](docs/GAMEPAD.md).
+- **Easier keys and clicks (off by default):** Shift, Ctrl and Alt that stay down for
+  the next key, mouse buttons you do not have to hold, more time for double-clicks,
+  and key repeat.  See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md).
 - **Host-only shortcuts (never sent to the guest):** **Alt+Enter** or **F11**
   toggles borderless/desktop fullscreen; **F12** saves the
   guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
@@ -342,6 +347,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
 | `SIMEARTH_GAMEPAD` | `0` ignores connected gamepads (default `1`; also `SIMEARTH_GAMEPAD_SPEED`, `SIMEARTH_GAMEPAD_DEADZONE`; [docs/GAMEPAD.md](docs/GAMEPAD.md)) |
+| `SIMEARTH_STICKY_MODIFIERS` | `1` keeps Shift, Ctrl and Alt down for the next key (default `0`; also `SIMEARTH_TOGGLE_RIGHT_CLICK`, `SIMEARTH_DRAG_LOCK`, `SIMEARTH_DOUBLE_CLICK`, `SIMEARTH_KEY_REPEAT`, `SIMEARTH_KEY_REPEAT_DELAY`; [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |
@@ -349,6 +355,8 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_VIRTUAL_SCRIPT` | test-only timed virtual-canvas resizes `ms:WxH;...` applied at guest poll points (headless stand-in for live window resizing) |
 | `SIMEARTH_PREFS` | host prefs file path (overridden by `--prefs`; default per-user `Lovelock/host.ini`; a missing resolved file is generated with a default commented template; never `SIMEARTH.CFG` or game dir) |
 | `SIMEARTH_SCREENSHOT_FORMAT` | F12 file format, `png` (default) or `bmp`; CLI `--screenshot-format` overrides it, prefs `screenshot_format` is the fallback |
+| `SIMEARTH_UI_CONTRAST` | `high` draws Lovelock's own menus in high contrast (default `auto` follows a Windows contrast theme; [docs/OVERLAY.md](docs/OVERLAY.md#accessibility)); CLI `--ui-contrast` overrides it |
+| `SIMEARTH_UI_TEXT_SIZE` | `large` makes the text of Lovelock's own menus larger (default `auto` follows a Windows text size of 150% or more); CLI `--ui-text-size` overrides it |
 | `SIMEARTH_ENHANCE` | opt-in enhancement feature list (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`, or `none`); CLI `--enhance` overrides it |
 | `SIMEARTH_MAP_INSPECTOR` | `pointer` or `pinned` shows the map cell under the pointer (default `off`; [docs/MAP_INSPECTOR.md](docs/MAP_INSPECTOR.md)); CLI `--map-inspector` overrides it |
 | `SIMEARTH_MAP_UNDO` | `1` turns on undo and redo of land edits, experimental (default `0`; [docs/MAP_UNDO.md](docs/MAP_UNDO.md)); CLI `--map-undo` |
@@ -611,6 +619,7 @@ Lovelock/
     check_packages.py      no game files or lifted code in finished packages
     linux_package_test.py  Linux release: real X11 window and PulseAudio sound, game-free
     linux_wayland_test.py  native Wayland window: scaling, input, monitors, title bar
+    windows_backends_test.py  links the SDL2 and GDI game from a Windows package (CI)
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
                            host CLI/prefs/keymap/enhancement, Save/Load/resize,
                            mute-focus/guest-trace + PulseAudio monitor PC-speaker
@@ -621,7 +630,9 @@ Lovelock/
     build.ps1              MSVC command-line build (Release optional)
     verify_release.ps1     lift/check_symbols/build/audit/smoke (+full/desktop tests/package) gate
     package_release.ps1    clean source-only release zip + sha256 + manifest
+    get_sdl_windows.py     pinned SDL2 for MSVC development builds
     build_sdl_linux.py     static SDL2 for the Linux release (docs/RELEASE.md)
+    build_sdl_windows.py   static SDL2 for the Windows release (docs/RELEASE.md)
     package_builder.py     pinned-toolchain Windows/Linux/AppImage setup+play release builder
   src/
     main.c                 host harness, scripted input, watchdog/snapshots

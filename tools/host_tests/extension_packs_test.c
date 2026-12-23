@@ -6,7 +6,7 @@
  * host-test-sources: src/recomp/host/reference_entries.c src/recomp/host/host_actions.c
  * host-test-sources: src/recomp/host/host_gamepad.c src/recomp/host/host_pointer.c
  * host-test-sources: src/recomp/host/device_volumes.c src/recomp/host/host_path.c
- * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
+ * host-test-sources: src/recomp/host/host_palette.c src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
  */
@@ -14,6 +14,7 @@
 #define _DEFAULT_SOURCE         /* symlink() */
 #endif
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/extension_packs.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/page_packs.h"
@@ -478,12 +479,14 @@ static void draw(int w, int h)
     static uint8_t rgb[1280 * 720 * 3];
     CHECK(host_ui_render_rgb(&g_ui, rgb, w, h) == 1);
 }
+static void looks(void) { layout_check(host_ui_pages(&g_ui), "extension packs"); }
 static void click(int area)
 {
     HwRect r;
     CHECK(packs_page_button_rect(area, &r));
     host_ui_mouse_button(&g_ui, r.x + r.w / 2, r.y + r.h / 2, 0, 1);
     host_ui_mouse_button(&g_ui, r.x + r.w / 2, r.y + r.h / 2, 0, 0);
+    looks();
 }
 
 static void test_page(void)
@@ -505,6 +508,7 @@ static void test_page(void)
     clean();
     host_pages_open(host_ui_pages(&g_ui), HOST_PAGE_PACKS);
     draw(640, 350);
+    looks();
     CHECK(strstr(packs_page_detail(), "There are no extension packs") &&
           strstr(packs_page_detail(), packs_folder()));
     key(HOST_UI_KEY_ENTER); key(HOST_UI_KEY_DOWN); key(HOST_UI_KEY_TAB);
@@ -516,6 +520,7 @@ static void test_page(void)
     put("broken", "pack.ini", "format = 7\n");
     host_pages_open(host_ui_pages(&g_ui), HOST_PAGE_PACKS);
     CHECK(packs_page_selected() == 0 && strstr(packs_page_detail(), "newer Lovelock (7)"));
+    looks();
     key(HOST_UI_KEY_ENTER);             /* cannot be turned on */
     click(PACKS_SWITCH);
     CHECK(!strstr(prefs(), "extensions") && !packs_page_message()[0]);
@@ -560,6 +565,7 @@ static void test_page(void)
     for (int i = 0; i < PACKS_AREAS && packs_page_area() != PACKS_DETAIL; i++)
         key(HOST_UI_KEY_TAB);
     CHECK(packs_page_area() == PACKS_DETAIL);
+    looks();
     key(HOST_UI_KEY_END);
     CHECK(packs_page_selected() == 1);
 

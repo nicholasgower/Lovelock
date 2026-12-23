@@ -17,6 +17,7 @@
 #define FIRST_BUTTON SAVES_LOAD
 #define TILE_W (SAVE_MAP_W + 12)
 #define TILE_H (SAVE_MAP_H + 32)
+#define TILE_LOW_H (SAVE_MAP_H + 18)     /* without the date, for a low view */
 #define SIDE_W (SAVE_MAP_W + 104)
 
 typedef enum Sort { SORT_NEWEST = 0, SORT_FILE, SORT_PLANET, SORTS } Sort;
@@ -33,7 +34,7 @@ static struct {
     uint32_t selected;          /* SaveEntry.id, or 0 */
     int area, hover, hover_tab;
     HwList list;                /* a row holds cols entries */
-    int cols;
+    int cols, tile_h;
     HwView view;                /* last laid out */
     char search[64];
     HwTextField find;
@@ -349,6 +350,10 @@ static void layout(HwView v, Layout *lo)
         side.h = 2 * lo->line;
         list.h -= side.h + gap;
         side.y = list.y + list.h + gap;
+        if (g.grid && list.h < TILE_LOW_H && !g.message[0]) {
+            list.h += side.h + gap;     /* room for a whole tile instead */
+            side.h = 0;
+        }
     } else {
         side.w = SIDE_W;
         side.x = in.x + in.w - side.w;
@@ -359,8 +364,9 @@ static void layout(HwView v, Layout *lo)
     lo->side = side;
     g.cols = g.grid ? (list.w - HW_SCROLLBAR_W) / TILE_W : 1;
     if (g.cols < 1) g.cols = 1;
+    g.tile_h = list.h < TILE_H ? TILE_LOW_H : TILE_H;
     hw_list_layout(&g.list, list, (g.rows + g.cols - 1) / g.cols,
-                   g.grid ? TILE_H : lo->line + (compact ? 1 : 2));
+                   g.grid ? g.tile_h : lo->line + (compact ? 1 : 2));
     if (v.w != g.view.w || v.h != g.view.h) {
         g.view = v;
         show_selected();
@@ -374,7 +380,7 @@ static int entry_rect(int i, HwRect *out)
     if (g.grid) {
         out->x += i % g.cols * TILE_W;
         out->w = TILE_W - 4;
-        out->h = TILE_H - 4;
+        out->h = g.tile_h - (g.tile_h == TILE_H ? 4 : 2);
     }
     return visible;
 }
@@ -520,8 +526,8 @@ static void start_rename(const SaveEntry *e)
 {
     if (is_current(e)) {
         /* Save Planet would bring the old name back. */
-        say(1, host_text("saves.rename_playing", "You are playing this file.  Use Save "
-                         "planet as... to give it another name."));
+        say(1, host_text("saves.rename_playing", "You are playing this file.  To rename "
+                         "it, use Save planet as..."));
         return;
     }
     const char *base = host_path_base(e->path);
@@ -877,6 +883,11 @@ static void draw_map(HwCtx *c, const SaveEntry *e, int x, int y)
     }
 }
 
+static unsigned row_state(int sel)
+{
+    return !sel ? 0 : HW_SELECTED | (g.area == SAVES_LIST ? 0 : HW_INACTIVE);
+}
+
 static void draw_row(HwCtx *c, const Layout *lo, const SaveEntry *e, HwRect r)
 {
     char label[300], date[32];
@@ -887,7 +898,7 @@ static void draw_row(HwCtx *c, const Layout *lo, const SaveEntry *e, HwRect r)
     save_entry_label(e, label, sizeof label);
     file_date(e->mtime, date, sizeof date);
     date[dc < (int)sizeof date ? dc : 0] = '\0';
-    hw_list_draw_row(c, r, sel ? HW_SELECTED : 0);
+    hw_list_draw_row(c, r, row_state(sel));
     hw_text(c, r.x + 3, y, lo->font, label, cols - dc - 1,
             hw_color(c, sel ? HW_COL_TEXT_SELECTED : col));
     hw_text(c, r.x + 3 + (cols - dc) * HW_FONT_W, y, lo->font,
@@ -902,11 +913,12 @@ static void draw_tile(HwCtx *c, const SaveEntry *e, HwRect r)
     int sel = e->id == g.selected, bad = e->read && e->errors;
     save_entry_label(e, label, sizeof label);
     file_date(e->mtime, date, sizeof date);
-    hw_list_draw_row(c, r, sel ? HW_SELECTED : 0);
+    hw_list_draw_row(c, r, row_state(sel));
     draw_map(c, e, r.x + 4, r.y + 4);
-    int y = r.y + SAVE_MAP_H + 8;
+    int low = g.tile_h != TILE_H, y = r.y + SAVE_MAP_H + (low ? 6 : 8);
     hw_text(c, r.x + 4, y, HW_FONT_8, label, SAVE_MAP_W / HW_FONT_W,
             hw_color(c, sel ? HW_COL_TEXT_SELECTED : bad ? HW_COL_TEXT_WARN : HW_COL_TEXT));
+    if (low) return;
     hw_text(c, r.x + 4, y + 9, HW_FONT_8,
             bad ? host_text("saves.damaged", "damaged") : date, SAVE_MAP_W / HW_FONT_W,
             hw_color(c, sel ? HW_COL_TEXT_SELECTED : bad ? HW_COL_TEXT_WARN :
@@ -970,6 +982,8 @@ static void page_render(void *user, HwCtx *c)
         hw_text_box(c, hw_rect_inset(lo.list, 4, 4), lo.font, empty_text(), 2,
                     hw_color(c, HW_COL_TEXT_MUTED));
         hw_clip_pop(c);
+        if (g.area == SAVES_LIST)
+            hw_focus_ring(c, lo.list, hw_color(c, HW_COL_SELECTION_BORDER));
     } else {
         hw_clip_push(c, lo.list);
         for (int i = 0; i < g.rows; i++) {
@@ -982,7 +996,15 @@ static void page_render(void *user, HwCtx *c)
         hw_list_draw_scrollbar(c, &g.list);
     }
 
-    if (e) {
+    int hint_cols = lo.hint.w / HW_FONT_W;
+    int message = g.message[0] && !g.ask;
+    HwColor said = g.is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK;
+    if (message && lo.brief && hw_text_cols(g.message) > hint_cols) {
+        hw_clip_push(c, lo.side);           /* needs both of its lines */
+        hw_text_box(c, lo.side, lo.font, g.message, 2, hw_color(c, said));
+        hw_clip_pop(c);
+        message = 0;
+    } else if (e) {
         HwRect r = lo.side;
         HwColor col = describe(e, lo.brief, text, sizeof text);
         hw_clip_push(c, r);
@@ -1002,11 +1024,12 @@ static void page_render(void *user, HwCtx *c)
                   (g.area == a ? HW_FOCUSED : 0) | (g.hover == a ? HW_HOVERED : 0) |
                   (enabled(a) ? 0 : HW_DISABLED));
     const char *note = g.area == SAVES_SEARCH ? host_text_field_note(&g.find) : "";
-    int message = g.message[0] && !g.ask;
     hw_text(c, lo.hint.x, lo.hint.y, lo.font, message ? g.message : *note ? note :
+            lo.compact ?
+            host_text("saves.hint.short", "Enter load  Tab next  Esc back") :
             host_text("saves.hint", "Enter load  Left/Right kind  Tab next  Esc back"),
-            lo.hint.w / HW_FONT_W,
-            hw_color(c, message ? (g.is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK) :
+            hint_cols,
+            hw_color(c, message ? said :
                         *note ? HW_COL_TEXT_WARN : HW_COL_TEXT_MUTED));
     if (g.ask) draw_ask(c);
 }

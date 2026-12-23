@@ -87,14 +87,18 @@ static void build_detail(void)
     add(host_text("packs.folder", "Folder: %s"), p->id);
 }
 
-static const char *button_name(int area)
+static const char *button_name(int area, int compact)
 {
     const Pack *p = packs_get(g.row);
     switch (area) {
     case PACKS_SWITCH: return p && p->on ? host_text("packs.turn_off", "Turn off")
                                          : host_text("packs.turn_on", "Turn on");
-    case PACKS_SHORTCUTS: return host_text("packs.use_shortcuts", "Use shortcuts");
-    case PACKS_PICTURE: return host_text("packs.use_picture", "Use picture");
+    case PACKS_SHORTCUTS:
+        return compact ? host_text("packs.use_shortcuts.short", "Shortcuts")
+                       : host_text("packs.use_shortcuts", "Use shortcuts");
+    case PACKS_PICTURE:
+        return compact ? host_text("packs.use_picture.short", "Picture")
+                       : host_text("packs.use_picture", "Use picture");
     case PACKS_CLOSE: return host_text("packs.close", "Close");
     default: return "";
     }
@@ -118,7 +122,7 @@ typedef struct Layout {
     HwRect panel, title, list, detail, body, track, message, hint;
     HwRect button[PACKS_AREAS];
     HwFont font;
-    int gap;
+    int gap, compact;
 } Layout;
 
 static void layout(HwView v, Layout *lo)
@@ -140,18 +144,14 @@ static void layout(HwView v, Layout *lo)
     lo->title = t;
     lo->hint = hint;
 
-    int by = hint.y - 4 - bar, extra = in.w;
-    for (int i = PACKS_SWITCH; i < PACKS_AREAS; i++)
-        extra -= hw_text_cols(button_name(i)) * HW_FONT_W + 4;
-    extra /= PACKS_AREAS - PACKS_SWITCH;
-    if (extra > 24) extra = 24;
-    if (extra < 0) extra = 0;
-    for (int i = PACKS_SWITCH, x = in.x; i < PACKS_AREAS; i++) {
-        HwRect b = { x, by, hw_text_cols(button_name(i)) * HW_FONT_W + extra, bar };
-        lo->button[i] = b;
-        x += b.w + 4;
-    }
-    int mh = 2 * (line + lo->gap);
+    int by = hint.y - 4 - bar;
+    const char *names[PACKS_AREAS];
+    for (int i = PACKS_SWITCH; i < PACKS_AREAS; i++) names[i] = button_name(i, compact);
+    HwRect buttons = { in.x, by, in.w, bar };
+    hw_button_row(buttons, 4, names + PACKS_SWITCH, PACKS_AREAS - PACKS_SWITCH,
+                  lo->button + PACKS_SWITCH);
+    lo->compact = compact;
+    int mh = (compact ? 3 : 2) * (line + lo->gap);
     HwRect m = { in.x, by - 4 - mh, in.w, mh };
     lo->message = m;
 
@@ -344,7 +344,9 @@ static void draw_row(HwCtx *c, const Layout *lo, int i, HwRect r)
     int sel = i == g.row, y = r.y + (r.h - (int)lo->font) / 2;
     int cols = (r.w - 8) / HW_FONT_W, k = hw_text_cols(right);
     if (k > cols / 2) k = cols / 2;
-    hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) | (i == g.hover ? HW_HOVERED : 0));
+    hw_list_draw_row(c, r, (!sel ? 0 : HW_SELECTED |
+                               (g.area == PACKS_LIST ? 0 : HW_INACTIVE)) |
+                           (i == g.hover ? HW_HOVERED : 0));
     hw_text(c, r.x + 4, y, lo->font, p->state == PACK_OK ? p->name : p->id, cols - k - 1,
             hw_color(c, sel ? HW_COL_TEXT_SELECTED : HW_COL_TEXT));
     hw_text(c, r.x + 4 + (cols - k) * HW_FONT_W, y, lo->font, right, k,
@@ -369,8 +371,10 @@ static void page_render(void *user, HwCtx *c)
     hw_clip_pop(c);
     if (packs_count()) hw_list_draw_scrollbar(c, &g.list);
 
-    hw_frame(c, lo.detail, hw_color(c, g.area == PACKS_DETAIL ? HW_COL_SELECTION_BORDER
-                                                              : HW_COL_PANEL_BORDER));
+    if (g.area == PACKS_DETAIL || (g.area == PACKS_LIST && !packs_count()))
+        hw_focus_ring(c, lo.detail, hw_color(c, HW_COL_SELECTION_BORDER));
+    else
+        hw_frame(c, lo.detail, hw_color(c, HW_COL_PANEL_BORDER));
     HwRect text = lo.body;
     text.y -= g.scroll.offset;
     text.h = g.scroll.content;
@@ -386,7 +390,7 @@ static void page_render(void *user, HwCtx *c)
                 hw_color(c, g.is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
     hw_clip_pop(c);
     for (int i = PACKS_SWITCH; i < PACKS_AREAS; i++)
-        hw_button(c, lo.button[i], button_name(i),
+        hw_button(c, lo.button[i], button_name(i, lo.compact),
                   (g.area == i ? HW_FOCUSED : 0) | (g.hover_button == i ? HW_HOVERED : 0) |
                   (usable(i) ? 0 : HW_DISABLED));
     hw_text(c, lo.hint.x, lo.hint.y, lo.font,

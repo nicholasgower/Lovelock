@@ -8,6 +8,7 @@
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/page_events.h"
 
 /* ---- helpers ------------------------------------------------------------- */
@@ -336,7 +337,14 @@ static void click(HwRect r)
     host_pages_mouse(&g_pages, HW_MOUSE_UP, r.x + r.w / 2, r.y + r.h / 2, 0, 0);
 }
 static int is_open(void) { return host_pages_is_open(&g_pages, HOST_PAGE_EVENTS); }
-static void draw(void) { CHECK(host_pages_render(&g_pages, &g_surface) == 1); }
+static void draw(void)
+{
+    CHECK(host_pages_render(&g_pages, &g_surface) == 1);
+    /* The selected event is shown in full below the list. */
+    static const char *const texts[] = { "Mammals have", "WARNING: Pl", NULL };
+    la_data = texts;
+    layout_check(&g_pages, "event log");
+}
 
 static void open_page(int w, int h)
 {

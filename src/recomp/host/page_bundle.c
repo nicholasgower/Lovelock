@@ -236,7 +236,7 @@ typedef struct Layout {
     HwRect panel, title, list, text, hint;
     HwRect button[BUNDLE_AREAS];
     HwFont font;
-    int gap;
+    int gap, compact;
 } Layout;
 
 static void layout(HwView v, Layout *lo)
@@ -246,6 +246,7 @@ static void layout(HwView v, Layout *lo)
     memset(lo, 0, sizeof *lo);
     lo->font = compact ? HW_FONT_8 : HW_FONT_14;
     lo->gap = compact ? 1 : 2;
+    lo->compact = compact;
     int line = (int)lo->font, bar = line + (compact ? 4 : 6);
     int w = v.w - 2 * margin, h = v.h - 2 * margin;
     if (w > 640) w = 640;
@@ -272,7 +273,7 @@ static void layout(HwView v, Layout *lo)
         }
         rows = row + 1;
     }
-    int text_h = 3 * (line + lo->gap);
+    int text_h = (compact ? 5 : 3) * (line + lo->gap);
     int by = hint.y - 4 - rows * (bar + 3), top = title.y + line + 4;
     HwRect text = { in.x, by - 3 - text_h, in.w, text_h };
     HwRect list = { in.x, top, in.w, text.y - 4 - top };
@@ -418,7 +419,8 @@ static void draw_row(HwCtx *c, const Layout *lo, int row, HwRect r)
     HwColor side = sel ? text : off ? HW_COL_TEXT_DISABLED :
                    g.importing && g.state[row] == SAVE_BUNDLE_TAKEN ? HW_COL_TEXT_WARN :
                    HW_COL_TEXT_MUTED;
-    hw_list_draw_row(c, r, sel ? HW_SELECTED : 0);
+    hw_list_draw_row(c, r, !sel ? 0 : HW_SELECTED |
+                           (g.area == BUNDLE_LIST ? 0 : HW_INACTIVE));
     hw_text(c, r.x + 2, y, lo->font, off ? "[ ]" : "[x]", 3, hw_color(c, text));
     int x = 4;
     if (it->kind == SAVE_BUNDLE_BACKUP)
@@ -449,6 +451,8 @@ static void page_render(void *user, HwCtx *c)
     }
     hw_clip_pop(c);
     hw_list_draw_scrollbar(c, &g.list);
+    if (!count() && g.area == BUNDLE_LIST)
+        hw_focus_ring(c, lo.list, hw_color(c, HW_COL_SELECTION_BORDER));
     hw_clip_push(c, lo.text);
     hw_text_box(c, lo.text, lo.font, g.message[0] ? g.message : about(), lo.gap,
                 hw_color(c, !g.message[0] ? HW_COL_TEXT : g.is_error ? HW_COL_TEXT_ERROR
@@ -459,6 +463,8 @@ static void page_render(void *user, HwCtx *c)
                   (g.area == i ? HW_FOCUSED : 0) | (g.hover == i ? HW_HOVERED : 0) |
                   (enabled(i) ? 0 : HW_DISABLED));
     hw_text(c, lo.hint.x, lo.hint.y, lo.font,
+            lo.compact ?
+            host_text("bundle.hint.short", "Enter: mark   Tab: next   Esc: back") :
             host_text("bundle.hint", "Enter: mark or choose   Tab: next   Esc: back"),
             lo.hint.w / HW_FONT_W, hw_color(c, HW_COL_TEXT_MUTED));
 }

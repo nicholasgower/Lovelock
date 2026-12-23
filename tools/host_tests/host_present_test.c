@@ -1,6 +1,7 @@
 /*
  * host_present_test.c - placement, mouse mapping and filters (issues #42, #46).
  *
+ * host-test-sources: src/recomp/host/host_palette.c
  * host-test-sources: src/recomp/host/host_present.c src/recomp/host/host_settings.c
  *
  * "host_present_test.exe --bench" prints filter timings instead.

@@ -58,7 +58,7 @@ typedef struct Layout {
 static void layout(HwView v, HwList *list, Layout *lo)
 {
     int compact = v.w < 380 || v.h < 240;
-    int margin = compact ? 4 : 10, row_h = compact ? 11 : 20;
+    int margin = compact ? 4 : 10, row_h = compact ? 10 : 20;
     lo->font = compact ? HW_FONT_8 : HW_FONT_14;
     lo->line = compact ? 9 : 16;
     int w = v.w - 2 * margin, max_h = v.h - 2 * margin;
@@ -225,9 +225,8 @@ static void page_render(void *user, HwCtx *c)
     if (lo.note.h) {
         hw_clip_push(c, lo.note);
         hw_text_box(c, lo.note, lo.font,
-                    host_text("assist.note", "Assists are for this planet only.  They end "
-                              "when you start or load a planet or close Lovelock, and "
-                              "are never saved."),
+                    host_text("assist.note", "Only for this planet, and never saved.  They "
+                              "end when you start or load a planet or close Lovelock."),
                     gap, hw_color(c, HW_COL_TEXT_MUTED));
         hw_clip_pop(c);
     }

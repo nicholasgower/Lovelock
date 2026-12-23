@@ -181,7 +181,7 @@ static void layout(HwView v, Layout *lo)
     lo->hint = hint;
 
     int by = hint.y - 4 - bar;
-    int spare = in.w, n = EVENTS_AREAS - EVENTS_DISMISS;
+    int spare = in.w + 4, n = EVENTS_AREAS - EVENTS_DISMISS;
     for (int i = EVENTS_DISMISS; i < EVENTS_AREAS; i++)
         spare -= hw_text_cols(button_name(i)) * HW_FONT_W + 4;
     int extra = spare / n;              /* room around each label */
@@ -366,7 +366,8 @@ static void draw_row(HwCtx *c, const Layout *lo, const Row *row, HwRect r)
         return;
     }
     int sel = row->serial == g.selected;
-    hw_list_draw_row(c, r, sel ? HW_SELECTED : 0);
+    hw_list_draw_row(c, r, !sel ? 0 :
+                     HW_SELECTED | (g.area == EVENTS_LIST ? 0 : HW_INACTIVE));
     date_text(e->notice.when, text, sizeof text);
     text[strcspn(text, " ")] = '\0';    /* the unit is below the list */
     int w = 17;                         /* "10,004,750,007.4" */
@@ -397,10 +398,13 @@ static void page_render(void *user, HwCtx *c)
             lo.title.w / HW_FONT_W, hw_color(c, HW_COL_TITLE));
     hw_tabs_draw(c, lo.tabs, names, FILTERS, g.filter, g.hover_filter, 0);
 
-    hw_frame(c, lo.detail, hw_color(c, g.area == EVENTS_DETAIL ?
-                                    HW_COL_SELECTION_BORDER : HW_COL_PANEL_BORDER));
+    if (g.area == EVENTS_DETAIL)
+        hw_focus_ring(c, lo.detail, hw_color(c, HW_COL_SELECTION_BORDER));
+    else
+        hw_frame(c, lo.detail, hw_color(c, HW_COL_PANEL_BORDER));
     const EventLogEntry *e = event_log_find(g.selected);
     if (!g.row_n) {
+        if (g.area == EVENTS_LIST) hw_focus_ring(c, lo.list, 0);
         hw_text_box(c, hw_rect_inset(lo.list, 4, 4), lo.font, empty_text(), lo.gap,
                     hw_color(c, HW_COL_TEXT_MUTED));
     } else {
@@ -430,6 +434,8 @@ static void page_render(void *user, HwCtx *c)
                   (off ? HW_DISABLED : 0));
     }
     hw_text(c, lo.hint.x, lo.hint.y, lo.font,
+            c->view.w < 380 ?
+            host_text("events.hint.short", "Left/Right filter  Del dismiss  Tab") :
             host_text("events.hint", "Left/Right filter  Del dismiss  Tab next  Esc"),
             lo.hint.w / HW_FONT_W, hw_color(c, HW_COL_TEXT_MUTED));
 }
