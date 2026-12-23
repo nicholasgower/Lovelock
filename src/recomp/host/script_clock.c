@@ -27,6 +27,17 @@ static int parse_name(ScriptHold *h)
             h->kind = names[i].kind;
             return 0;
         }
+    if ((h->name[0] == 'x' || h->name[0] == 'y') &&
+        (h->name[1] == '<' || h->name[1] == '>') && h->name[2] == '=') {
+        char *end;
+        unsigned long n = strtoul(h->name + 3, &end, 10);
+        if (end == h->name + 3 || *end || n > 4095) return -1;
+        h->kind = SCRIPT_HOLD_POINTER;
+        h->axis = h->name[0];
+        h->way = h->name[1];
+        h->arg = (int)n;
+        return 0;
+    }
     if (!strcmp(h->name, "intro")) {
         h->kind = SCRIPT_HOLD_WINDOW;
         h->arg = WINDOW_INTRO;
@@ -127,6 +138,10 @@ static int is_true(ScriptClock *c, const ScriptHold *h, const ScriptView *v)
     case SCRIPT_HOLD_MENU_OPEN:   return v->menu_open;
     case SCRIPT_HOLD_MENU_CLOSED: return !v->menu_open;
     case SCRIPT_HOLD_SAMPLED:     return v->sampled;
+    case SCRIPT_HOLD_POINTER: {
+        int at = h->axis == 'x' ? v->pointer_x : v->pointer_y;
+        return h->way == '<' ? at <= h->arg : at >= h->arg;
+    }
     }
     return 0;
 }

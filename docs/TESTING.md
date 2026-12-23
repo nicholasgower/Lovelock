@@ -247,6 +247,7 @@ one extra comparison.  A bad entry stops the start with exit code 2.
 | `intro` | same as `window:11`: The Dawn of Gaia, also used by some event notices |
 | `menu-open`, `menu-closed` | a menu is open, or none is |
 | `sampled` | the open dashboard or map viewer page has data |
+| `x>=N`, `x<=N`, `y>=N`, `y<=N` | the game's own pointer is there, for steering it with the arrow keys |
 
 Conditions only read memory, and only when the game asks for keyboard input, so
 the window in question is completely drawn.  With `SIMEARTH_TRACE=1` the log also

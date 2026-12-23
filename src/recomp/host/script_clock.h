@@ -18,7 +18,7 @@
 
 #include "guest_state.h"
 
-#define SCRIPT_HOLD_MAX       32
+#define SCRIPT_HOLD_MAX       96
 #define SCRIPT_HOLD_LIMIT_MS  40000ul  /* event notices block for up to 30 s */
 #define SCRIPT_CLOCK_STEP_MS  20ul
 
@@ -28,13 +28,15 @@ typedef enum ScriptHoldKind {
     SCRIPT_HOLD_WINDOW,         /* window:N in front; intro is window:11 */
     SCRIPT_HOLD_MENU_OPEN,      /* a menu is open */
     SCRIPT_HOLD_MENU_CLOSED,    /* no menu is open */
-    SCRIPT_HOLD_SAMPLED         /* the open dashboard or map viewer has a sample */
+    SCRIPT_HOLD_SAMPLED,        /* the open dashboard or map viewer has a sample */
+    SCRIPT_HOLD_POINTER         /* x>=N, x<=N, y>=N, y<=N: the game's pointer */
 } ScriptHoldKind;
 
 typedef struct ScriptHold {
     unsigned long ms;
     ScriptHoldKind kind;
-    int arg;                    /* window number */
+    int arg;                    /* window number, or N */
+    char axis, way;             /* pointer: 'x' or 'y', '<' or '>' */
     char name[24];              /* as written in the script */
 } ScriptHold;
 
@@ -55,6 +57,7 @@ typedef struct ScriptView {
     GuestState state;
     int front_window;           /* -1 = none */
     int menu_open;
+    int pointer_x, pointer_y;
     int sampled;
     int stepping;               /* inside a simulation step */
 } ScriptView;
@@ -75,7 +78,8 @@ int script_clock_expired(const ScriptClock *c, unsigned long now);
 const ScriptHold *script_clock_test(ScriptClock *c, const ScriptView *v,
                                     unsigned long now, unsigned long *held);
 
-/* Read everything except sampled and stepping, which are 0, from guest RAM. */
+/* Read everything except sampled, stepping and the pointer, which are 0, from guest
+ * RAM. */
 void script_view_read(ScriptView *v, const uint8_t *mem, size_t mem_size);
 
 #endif
