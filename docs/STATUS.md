@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 124 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 50 | `tools/playtest.py` |
+| Playtest scenarios | 51 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -188,6 +188,11 @@ link here from other documents.
   their dates, by planet.  Covered by `tools/host_tests/events_test.c`,
   `tools/runtime_selftest.c` and the `event_log` playtest.  Not yet looked at on a
   real desktop.
+- **Saved planets (`docs/SAVE_MANAGER.md`, #34):** F9 > Saved planets lists saves, quick
+  saves and backups with map previews, and loads, copies, renames or removes them.
+  Covered by two C tests and the `save_manager` playtest.  Import and export are open
+  (#39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
+  have not been tried.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by

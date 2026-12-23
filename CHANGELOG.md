@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Saved planets (`docs/SAVE_MANAGER.md`, #34):** the F9 menu has a page that lists
+  your planets, quick saves and backups with a small map, name, type and date.  Load,
+  copy, rename or remove them there.  Removed files go to the trash if your system has
+  one, and Lovelock always asks first.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.
