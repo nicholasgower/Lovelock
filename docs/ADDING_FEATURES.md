@@ -186,9 +186,8 @@ The mouse wheel shows the full path:
 Ignore input while the F9 overlay is open.  For a keyboard shortcut use
 [4.9](#49-host-shortcut) instead.  Implement both the Win32 and SDL2 backends.
 
-Window focus arrives through `ui_focus_changed()` in `src/main.c`.  One focus loss
-can be reported twice, so ignore repeats.  Minimizing and restoring arrive
-through `ui_set_minimized()`.  Headless tests send all four with
+`g_window` in `src/main.c` holds whether the host window is focused and minimized.
+React to a change in `ui_window_changed()`, which drops repeated reports.  Headless tests send all four with
 `SIMEARTH_UI_SCRIPT` (`window:blur`, `focus`, `minimize`, `restore`).
 
 To silence the game for a new reason, add an `AUDIO_MUTE_*` source to

@@ -2376,7 +2376,9 @@ static void ui_soft_snapshot(const char *name)
 }
 #endif
 
-static int g_window_minimized;      /* as last reported by the backend */
+/* The host window, as last reported by the backend.  Only ui_window_changed()
+ * writes it. */
+static struct { int focused, minimized; } g_window = { 1, 0 };
 static int g_mute_minimized;        /* setting mute_minimized */
 
 /* Call when a source other than the user may have changed. */
@@ -2392,30 +2394,47 @@ static void ui_mute_sources_changed(unsigned before)
                   (now & AUDIO_MUTE_MINIMIZED) != 0);
 }
 
-/* Backends report the state after every window event that could change it, so a
- * missed or repeated event does no harm. */
-static void ui_set_minimized(int minimized)
+/* The window or the setting changed. */
+static void ui_mute_minimized_update(void)
 {
     unsigned before = audio_mute_sources();
-    g_window_minimized = minimized;
     audio_set_mute_source(AUDIO_MUTE_MINIMIZED,
-                          g_window_minimized && g_mute_minimized);
+                          g_window.minimized && g_mute_minimized);
     ui_mute_sources_changed(before);
 }
 
-/* Host window focus transition: always release held input on loss (default
- * behavior); additionally notify opt-in enhancements (e.g. mute-focus). */
+/* The one place that reacts to a new window state.  Backends may repeat a state;
+ * everything below the first check runs once per real change. */
+static void ui_window_changed(int focused, int minimized)
+{
+    int focus = focused != g_window.focused;
+    if (!focus && minimized == g_window.minimized) return;
+    g_window.focused = focused;
+    g_window.minimized = minimized;
+    ui_mute_minimized_update();
+    if (focus && g_cpu) {
+        unsigned before = audio_mute_sources();
+        enhancements_dispatch_focus(g_cpu, focused);    /* mute-focus */
+        ui_mute_sources_changed(before);
+    }
+}
+
+static void ui_set_minimized(int minimized)
+{
+    ui_window_changed(g_window.focused, minimized);
+}
+
+/* Held input is released on every loss, repeated or not: a key that slipped in
+ * between must not stick. */
 static void ui_focus_changed(int focused)
 {
-    unsigned mute_before = audio_mute_sources();
     if (!focused) {
         ui_release_all_input();
         host_actions_release_all();
         HostPages *pages = host_ui_pages(&g_host_ui);
         if (pages) host_pages_invalidate(pages);    /* a capture has ended */
     }
-    if (g_cpu) enhancements_dispatch_focus(g_cpu, focused);
-    ui_mute_sources_changed(mute_before);
+    ui_window_changed(focused, g_window.minimized);
 }
 
 static uint16_t parse_key_token(const char *s, const char **endp)
@@ -3570,7 +3589,7 @@ static void ui_script_window(enum UiWindowEvent event)
         SDL_WINDOWEVENT_MINIMIZED, SDL_WINDOWEVENT_RESTORED,
     };
     sdl_window_event(sdl[event], event == UI_WIN_MINIMIZE ||
-                     (event != UI_WIN_RESTORE && g_window_minimized));
+                     (event != UI_WIN_RESTORE && g_window.minimized));
 }
 
 void platform_ui_poll(CPU *cpu)
@@ -4878,7 +4897,7 @@ int host_apply_mute_minimized(const HostSettingValue *v, char *err, size_t errsz
     (void)err;
     (void)errsz;
     g_mute_minimized = v->i;
-    ui_set_minimized(g_window_minimized);
+    ui_mute_minimized_update();
     return 0;
 }
 
