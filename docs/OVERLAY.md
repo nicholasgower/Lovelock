@@ -369,9 +369,10 @@ The topics are the table in `src/recomp/host/reference_entries.c`; the page is
   `source`, and leave out what is not known.
 - Write `{action_id}` for a shortcut, never the key itself, so that a changed
   shortcut is shown correctly.
-- **A new host action needs a topic** with its id in `action`.  Lovelock prints
-  a `[HOST] reference:` line at startup if one is missing, and
-  `tools/host_ui_test.py` fails.
+- **A new host action needs a topic** with its id in `actions`; one topic can cover
+  several, separated by spaces.  `tools/host_ui_test.py --selftest-only` reads the
+  ids of all `HostActionDef` tables in `src/` and fails if one has no topic, also
+  in hosted CI.  Lovelock prints a `[HOST] reference:` line at startup as well.
 
 `tools/host_tests/page_reference_test.c` checks the table and the page.
 

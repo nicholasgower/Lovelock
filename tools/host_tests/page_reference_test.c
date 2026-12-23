@@ -23,6 +23,7 @@ static const HostActionDef g_defs[] = {
     { "overlay", "Settings", "F9", press, NULL, NULL },
     { "screenshot", "Screenshot", "F12", press, NULL, NULL },
     { "reference", "Reference", "Ctrl+F2", press, NULL, NULL },
+    { "screenshot_copy", "Copy", "F6", press, NULL, NULL },
 };
 enum { DEFS = sizeof g_defs / sizeof g_defs[0], SHOT = 1 };
 
@@ -96,12 +97,9 @@ static void test_content(void)
         /* Every placeholder names an action some topic describes. */
         for (const char *s = strchr(e->body, '{'); s; s = strchr(s + 1, '{')) {
             char id[40] = "";
-            int known = 0;
+            int known;
             sscanf(s, "{%39[a-z0-9_]}", id);
-            for (int k = 0; k < host_reference_count(); k++) {
-                const char *a = host_reference_entry(k)->action;
-                if (a && !strcmp(a, id)) known = 1;
-            }
+            known = host_reference_describes(id);
             CHECKF(known, "%s mentions unknown action '%s'", e->id, id);
         }
     }
@@ -110,6 +108,14 @@ static void test_content(void)
         CHECK(host_reference_category((HostReferenceCategory)c)[0]);
     }
     CHECK(host_reference_missing_action() == NULL);
+
+    /* host_ui_test.py passes the ids of all HostActionDef tables in src/. */
+    const char *ids = getenv("LOVELOCK_ACTION_IDS");
+    CHECKF(ids && *ids, "run this test with tools/host_ui_test.py");
+    char id[40];
+    for (int n = 0; ids && sscanf(ids, "%39s%n", id, &n) == 1; ids += n)
+        CHECKF(host_reference_describes(id),
+               "shortcut '%s' needs a topic in reference_entries.c", id);
     static const HostActionDef extra = { "extra", "Extra", "", press, NULL, NULL };
     CHECK(host_action_register(&extra, g_err, sizeof g_err) == DEFS);
     CHECK(host_reference_missing_action() &&
@@ -121,14 +127,14 @@ static void test_live_shortcuts(void)
     char body[HOST_REFERENCE_BODY_MAX];
     HostBinding b, none = { HOST_BIND_NONE, 0, 0 };
     int shot = host_reference_find("screenshot");
-    int copy = host_reference_find("screenshot_copy");
     setup(640, 350);
     CHECK(strstr(host_reference_body(shot, body, sizeof body), "F12"));
     CHECK(host_binding_parse("Ctrl+F7", &b) == 0);
     CHECK(host_action_assign(SHOT, 0, b, g_err, sizeof g_err) == 0);
     CHECK(strstr(host_reference_body(shot, body, sizeof body), "Ctrl+F7"));
     CHECK(!strstr(body, "F12"));
-    CHECK(strstr(host_reference_body(copy, body, sizeof body), "Ctrl+F7"));
+    /* A topic with several actions names each. */
+    CHECK(strstr(body, "Screenshot: Ctrl+F7\nCopy: F6\n\n"));
     type("ctrl+f7");
     CHECK(view().found > 0);
     CHECK(host_action_assign(SHOT, 0, none, g_err, sizeof g_err) == 0);

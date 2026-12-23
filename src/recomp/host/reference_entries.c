@@ -123,22 +123,14 @@ static const HostReferenceEntry g_entries[] = {
       "for its own windows.",
       "zoom window resize larger small display scale", NULL,
       "docs/QOL.md, Window scaling, virtual workspace and fullscreen" },
-    { "screenshot", HOST_REF_PICTURE_SOUND, "Taking a screenshot",
-      "Saves the game's picture in Lovelock's work folder.  Every screenshot "
-      "gets a new name with the date and time.  Lovelock's own pages are never "
-      "in the picture, and the shortcut does nothing while one is open.",
-      "picture image png bmp capture", "screenshot",
-      "docs/QOL.md, F12 host screenshot" },
-    { "screenshot_copy", HOST_REF_PICTURE_SOUND, "Copying a screenshot",
-      "Puts the last screenshot on the clipboard, ready to paste into another "
-      "program.  This works on Windows only.  Take a screenshot first "
-      "({screenshot}).",
-      "clipboard paste picture", "screenshot_copy",
-      "docs/QOL.md, F12 host screenshot" },
-    { "screenshot_reveal", HOST_REF_PICTURE_SOUND, "Finding screenshots",
-      "Opens the folder that holds the last screenshot.  Take a screenshot "
-      "first ({screenshot}).",
-      "folder open show picture explorer", "screenshot_reveal",
+    { "screenshot", HOST_REF_PICTURE_SOUND, "Screenshots",
+      "A screenshot saves the game's picture in Lovelock's work folder, with "
+      "the date and time as its name.  Lovelock's own pages are never in it, "
+      "and the shortcuts do nothing while one is open.\n\n"
+      "You can then copy the last screenshot, to paste it into another program "
+      "(on Windows only), or show it in its folder.",
+      "picture image png bmp capture clipboard paste folder find explorer",
+      "screenshot screenshot_copy screenshot_reveal",
       "docs/QOL.md, F12 host screenshot" },
     { "volume", HOST_REF_PICTURE_SOUND, "Volume and mute",
       "Volume and Mute in the settings ({overlay}) change everything you hear.  "
@@ -438,6 +430,17 @@ static void append(char *out, size_t outsz, size_t *n, const char *s, size_t len
     out[*n] = '\0';
 }
 
+/* The next id of a space-separated list; 0 at its end (or for NULL). */
+static int next_id(const char **list, char *id, size_t idsz)
+{
+    if (!*list) return 0;
+    *list += strspn(*list, " ");
+    size_t len = strcspn(*list, " ");
+    snprintf(id, idsz, "%.*s", (int)len, *list);
+    *list += len;
+    return len > 0;
+}
+
 static const char *shortcut_text(int action, char *buf, size_t bufsz)
 {
     if (host_action_binding(action, 0).kind == HOST_BIND_NONE &&
@@ -452,15 +455,21 @@ const char *host_reference_body(int index, char *out, size_t outsz)
     size_t n = 0;
     out[0] = '\0';
     if (index < 0 || index >= ENTRIES) return out;
-    int action = g_entries[index].action ?
-                 host_action_find(g_entries[index].action) : -1;
-    if (action >= 0) {
-        const char *label = host_text("reference.shortcut", "Shortcut: ");
+    const char *list = g_entries[index].actions;
+    int several = list && strchr(list, ' ');
+    char id[40];
+    int action;
+    while (next_id(&list, id, sizeof id)) {
+        if ((action = host_action_find(id)) < 0) continue;
+        const char *label = several ? host_action_label(action) :
+                            host_text("reference.shortcut", "Shortcut");
         const char *keys = shortcut_text(action, buf, sizeof buf);
         append(out, outsz, &n, label, strlen(label));
+        append(out, outsz, &n, ": ", 2);
         append(out, outsz, &n, keys, strlen(keys));
-        append(out, outsz, &n, "\n\n", 2);
+        append(out, outsz, &n, "\n", 1);
     }
+    if (n) append(out, outsz, &n, "\n", 1);
     const char *s = entry_text(index, "body", g_entries[index].body);
     while (*s) {
         size_t len = strcspn(s, "{");
@@ -468,7 +477,6 @@ const char *host_reference_body(int index, char *out, size_t outsz)
         s += len;
         if (!*s) break;
         const char *end = strchr(s, '}');
-        char id[40];
         if (!end || (size_t)(end - s) > sizeof id) {
             append(out, outsz, &n, s++, 1);
             continue;
@@ -529,14 +537,20 @@ int host_reference_search(const char *query, int *out, int cap)
     return n;
 }
 
+int host_reference_describes(const char *action)
+{
+    char id[40];
+    for (int i = 0; i < ENTRIES; i++)
+        for (const char *list = g_entries[i].actions;
+             next_id(&list, id, sizeof id); )
+            if (!strcmp(id, action)) return 1;
+    return 0;
+}
+
 const char *host_reference_missing_action(void)
 {
-    for (int a = 0; a < host_action_count(); a++) {
-        const char *id = host_action(a)->id;
-        int i = 0;
-        while (i < ENTRIES && (!g_entries[i].action ||
-                               strcmp(g_entries[i].action, id))) i++;
-        if (i == ENTRIES) return id;
-    }
+    for (int a = 0; a < host_action_count(); a++)
+        if (!host_reference_describes(host_action(a)->id))
+            return host_action(a)->id;
     return NULL;
 }

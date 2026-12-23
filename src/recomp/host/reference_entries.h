@@ -36,7 +36,9 @@ typedef struct HostReferenceEntry {
      * parentheses, because it reads "no shortcut" when unbound. */
     const char *body;
     const char *words;          /* extra search words, may be "" */
-    const char *action;         /* host action this describes, or NULL */
+    /* Host actions this describes, separated by spaces, or NULL.  Their
+     * shortcuts are shown above the text. */
+    const char *actions;
     const char *source;         /* evidence; not shown */
 } HostReferenceEntry;
 
@@ -57,6 +59,8 @@ const char *host_reference_body(int index, char *out, size_t outsz);
  * many indices were stored in out. */
 int host_reference_search(const char *query, int *out, int cap);
 
+/* Does a topic describe this host action? */
+int host_reference_describes(const char *action);
 /* The id of a registered host action no topic describes, or NULL. */
 const char *host_reference_missing_action(void);
 
