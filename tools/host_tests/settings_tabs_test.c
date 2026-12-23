@@ -114,25 +114,24 @@ static void test_keyboard(void)
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
 }
 
-/* The dashboard row opens that page above the settings; closing it returns. */
-static void test_dashboard_row(void)
+/* A page row opens its page above the settings; closing it returns. */
+static void test_page_row(int row, const char *id)
 {
-    static const HostPageDef page = { "dashboard", HOST_PAGE_MODAL,
-                                      NULL, NULL, NULL, NULL, NULL, NULL };
+    HostPageDef page = { id, HOST_PAGE_MODAL, NULL, NULL, NULL, NULL, NULL, NULL };
     HostUiRect r;
     HostPages *pages;
     open_ui("# x\n", 640, 350);
     pages = host_ui_pages(&g_ui);
     CHECK(host_pages_register(pages, &page, NULL) == 0);
-    CHECK(settings_goto(&g_ui, HOST_UI_ROW_DASHBOARD));
+    CHECK(settings_goto(&g_ui, row));
     key(HOST_UI_KEY_ENTER);
-    CHECK(host_pages_is_open(pages, "dashboard"));
+    CHECK(host_pages_is_open(pages, id));
     key(HOST_UI_KEY_ESCAPE);
-    CHECK(!host_pages_is_open(pages, "dashboard") && host_ui_is_open(&g_ui));
-    CHECK(g_ui.selected == HOST_UI_ROW_DASHBOARD);
-    CHECK(host_ui_row_rect(&g_ui, HOST_UI_ROW_DASHBOARD, &r));
+    CHECK(!host_pages_is_open(pages, id) && host_ui_is_open(&g_ui));
+    CHECK(g_ui.selected == row);
+    CHECK(host_ui_row_rect(&g_ui, row, &r));
     click(r);
-    CHECK(host_pages_is_open(pages, "dashboard"));
+    CHECK(host_pages_is_open(pages, id));
     CHECK(strcmp(get(), "# x\n") == 0);
 }
 
@@ -154,8 +153,7 @@ static void test_mouse(int w, int h)
             const HostSetting *s = host_setting(id);
             int here = (int)s->tab == tab && !(s->flags & HOST_SET_HIDDEN);
             /* The Audio tab scrolls in a small window. */
-            for (int k = 0; here && k < 9 && (!host_ui_row_rect(&g_ui, id, &r) ||
-                                              r.h < 9 * h / 200); k++)
+            for (int k = 0; here && k < 9 && !host_ui_row_rect(&g_ui, id, &r); k++)
                 host_ui_mouse_wheel(&g_ui, w / 2, h / 2, -1);
             CHECKF(host_ui_row_rect(&g_ui, id, &r) == here, "%s only on its tab",
                    s->key);
@@ -842,7 +840,8 @@ static void test_drawing(void)
 int main(void)
 {
     test_keyboard();
-    test_dashboard_row();
+    test_page_row(HOST_UI_ROW_DASHBOARD, "dashboard");
+    test_page_row(HOST_UI_ROW_MAPVIEW, "mapview");
     test_mouse(640, 350);
     test_mouse(320, 200);
     test_mouse(1920, 1080);

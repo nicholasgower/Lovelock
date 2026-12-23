@@ -53,10 +53,13 @@ void dispatch_far(CPU *cpu, unsigned seg, unsigned off);
 void recomp_dump_misses(const char *path);
 void recomp_debug_recent(const char *tag);
 const char *runtime_current_fn(void);
-/* Called on every main_loop pass, paused or not, while no simulation step is
- * running, so guest state is consistent.  NULL (the default) = off.  The
- * callback must only read the guest. */
-void runtime_set_main_loop_hook(void (*hook)(CPU *cpu));
+/* Add (on = 1) or remove a function called on every main_loop pass, paused or
+ * not, while no simulation step is running, so guest state is consistent.  It
+ * must only read the guest.  Adding one twice or removing an unknown one does
+ * nothing.  Returns -1 when all slots are taken, else 0. */
+#define RUNTIME_MAIN_LOOP_HOOKS 8
+typedef void (*RuntimeMainLoopHook)(CPU *cpu);
+int runtime_set_main_loop_hook(RuntimeMainLoopHook hook, int on);
 /* Called when the guest polls or reads the keyboard (INT 16h), outside IRQ
  * handlers.  NULL (the default) = off.  The callback must only read the guest. */
 void runtime_set_input_poll_hook(void (*hook)(CPU *cpu));

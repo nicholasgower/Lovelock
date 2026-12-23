@@ -3583,6 +3583,96 @@ def scenario_planet_dashboard(args, verbose):
     return c, run
 
 
+def scenario_map_viewer(args, verbose):
+    """The host map viewer follows a running planet and stays still while paused.
+    Two exported layers must then match the planet saved next, cell by cell."""
+    import map_inspector_test
+    import overlay_rows
+    from screenshot_test import read_png
+
+    def open_page(t):
+        # F9, then up from Close overlay to the Map viewer row.
+        return [f"{t + 20 * i}:key:{k}" for i, k in
+                enumerate(["F9", "END", *["UP"] * overlay_rows.ups_from_end("MAPVIEW"),
+                           "ENTER"])]
+
+    def press(t, *names):
+        return [f"{t + 20 * i}:key:{k}" for i, k in enumerate(names)]
+
+    # Enter closes an event notice; the window:1 hold checks that.
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (17200, KEY_ENTER),
+                        (24000, "1474"), (24400, "1265"),
+                        (24800, "1f73"), (25200, "1474")])
+    mouse = new_world_flow_mouse(pause_ms=17500)
+    mouse.extend(drag_events(21900, 10, 8, 50, 55))    # File -> Save Planet
+    mouse.extend(click_events(23400, *SAVE_DIALOG_NAME))
+    mouse.extend(click_events(26000, *SAVE_DIALOG_SAVE))
+    ui = [*open_page(13500), "14200:snap:live1", "16500:snap:live2",
+          *press(16700, "ESC", "ESC")]
+    # Paused: export the first layer, then Rainfall, six rows down.
+    ui += [*open_page(18800), *press(19500, "HOME"),
+           "19700:snap:paused1", "20300:snap:paused2",
+           *press(20400, "BACKTAB", "BACKTAB", "ENTER"),
+           *press(20800, "TAB", "TAB", *["DOWN"] * 6, "BACKTAB", "BACKTAB", "ENTER"),
+           *press(21500, "ESC", "ESC")]
+    run = run_scenario("map_viewer", keys, mouse_script(mouse), "", 28, args.exe,
+                       args.game_dir, extra={"SIMEARTH_UI_SCRIPT": ";".join(ui)},
+                       holds=[*BOOT_HOLDS, (5400, "window:30"), (6200, "window:6"),
+                              (7600, "window:12"), (10800, "intro"),
+                              (13400, "planet"), (14100, "sampled"),
+                              (16400, "planet"), (17450, "window:1"),
+                              (17750, "menu-open"), (18700, "paused"),
+                              (19400, "sampled"), (22150, "menu-open"),
+                              (23300, "window:24")])
+    c = Checker("map_viewer", verbose)
+    common_boot_checks(c, run)
+    shots = {}
+    for name in ("live1", "live2", "paused1", "paused2"):
+        p = run.run_dir / "work" / f"ui_{name}.ppm"
+        shots[name] = p.read_bytes() if p.is_file() else None
+    c.need(all(shots.values()), "missing map viewer snapshots")
+    c.need(shots["live1"] != shots["live2"], "map viewer did not follow the game")
+    c.need(shots["paused1"] == shots["paused2"], "map viewer changed while paused")
+    c.need("[UI] map view layer=Rainfall" in run.text, "Rainfall was not chosen")
+    files = re.findall(r"^\[UI\] map view export saved: (.*?)\r?$", run.text, re.M)
+    save = run.run_dir / "test.pla"
+    if not c.need(len(files) == 2 and save.is_file(),
+                  f"{len(files)} exports, saved: {save.is_file()}"):
+        return c, run
+    data = save.read_bytes()
+    cells = map_inspector_test.decode_save(data)
+
+    def terrain(r):
+        level = r[11] // 500                    # above or below the sea
+        if r[2] & 0x8000:
+            return "shelf" if level > -3 else "ocean" if level > -6 else "deep"
+        return min(max(level, 0) // 3, 4)
+
+    header = (ROOT / "src/recomp/host/page_mapview.h").read_text(encoding="utf-8")
+    size, left, top = (int(re.search(rf"define MAPVIEW_PNG_{n} (\d+)", header)[1])
+                       for n in ("CELL", "X", "Y"))
+    for layer, path, key in (("Terrain", files[0], terrain),
+                             ("Rainfall", files[1], lambda r: r[9] // 32)):
+        w, _, rgb = read_png(run.run_dir / path)
+        colors: dict = {}
+        for r in cells:
+            # Inside the cell, clear of grid lines and coasts.  Only letters are
+            # pure black or white.
+            for dy in range(3, size - 3):
+                at = ((top + r[1] * size + dy) * w + left + r[0] * size + 3) * 3
+                row = rgb[at:at + (size - 6) * 3]
+                colors.setdefault(key(r), set()).update(
+                    {row[i:i + 3] for i in range(0, len(row), 3)}
+                    - {b"\0\0\0", b"\xff\xff\xff"})
+        c.note(f"{layer}: {len(colors)} kinds of cell")
+        c.need(len(colors) >= 3, f"{layer}: only {len(colors)} kinds of cell")
+        c.need(all(len(v) <= 2 for v in colors.values()),
+               f"{layer}: some cells of a kind differ from the saved planet")
+        c.need(len(set().union(*colors.values())) == sum(map(len, colors.values())),
+               f"{layer}: two kinds of cell share a color")
+    return c, run
+
+
 def scenario_graph_views(args, verbose):
     """Open each of the Graphs-menu Biomes/Life-Forms/Technology ratio graph
     windows in fresh paused worlds and check each renders a distinct stable
@@ -5915,6 +6005,7 @@ SCENARIOS = {
     "window_views": scenario_window_views,
     "history_graph": scenario_history_graph,
     "planet_dashboard": scenario_planet_dashboard,
+    "map_viewer": scenario_map_viewer,
     "graph_views": scenario_graph_views,
     "options_toggles": scenario_options_toggles,
     "speed_dates": scenario_speed_dates,

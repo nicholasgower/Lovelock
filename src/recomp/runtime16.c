@@ -1070,8 +1070,27 @@ const char *runtime_current_fn(void) {
     if (d > RECOMP_FN_STACK_MAX) d = RECOMP_FN_STACK_MAX;
     return g_recomp_fn_stack[d - 1] ? g_recomp_fn_stack[d - 1] : "";
 }
-static void (*g_main_loop_hook)(CPU *cpu);
-void runtime_set_main_loop_hook(void (*hook)(CPU *cpu)) { g_main_loop_hook = hook; }
+static RuntimeMainLoopHook g_main_loop_hook[RUNTIME_MAIN_LOOP_HOOKS];
+static int g_main_loop_hooks;
+int runtime_set_main_loop_hook(RuntimeMainLoopHook hook, int on) {
+    int slot = -1;
+    for (int i = RUNTIME_MAIN_LOOP_HOOKS - 1; i >= 0; i--) {
+        if (g_main_loop_hook[i] == hook) {
+            if (!on) { g_main_loop_hook[i] = NULL; g_main_loop_hooks--; }
+            return 0;
+        }
+        if (!g_main_loop_hook[i]) slot = i;
+    }
+    if (!on) return 0;
+    if (slot < 0) return -1;
+    g_main_loop_hook[slot] = hook;
+    g_main_loop_hooks++;
+    return 0;
+}
+static void main_loop_hooks_run(CPU *cpu) {
+    for (int i = 0; i < RUNTIME_MAIN_LOOP_HOOKS; i++)
+        if (g_main_loop_hook[i]) g_main_loop_hook[i](cpu);
+}
 
 /* Every guest function that a hook below compares by name.  A function missing
  * here never reaches its hook; tools/check_hook_names.py enforces the list. */
@@ -1146,9 +1165,9 @@ static int recomp_enter_hooks(const char *fn)
     if (g_cpu) dialog_center_poll(g_cpu, fn);
     /* main_loop polls its step timer (fn_1AF13) between steps; the same function
      * called from inside a step has another return segment. */
-    if (g_main_loop_hook && g_cpu && !strcmp(fn, "fn_1AF13") &&
+    if (g_main_loop_hooks && g_cpu && !strcmp(fn, "fn_1AF13") &&
         mem_read16(g_cpu, g_cpu->ss, (uint16_t)(g_cpu->sp + 2)) == ULTRA_MAIN_LOOP_SEG)
-        g_main_loop_hook(g_cpu);
+        main_loop_hooks_run(g_cpu);
     if (g_cpu && stack_safe_fe6e_enter(g_cpu, fn)) return 1;
     if (g_cpu && window_drag_guest_enter(g_cpu, fn)) return 1;
     if (g_cpu && file_dialog_guest_enter(g_cpu, fn)) return 1;
