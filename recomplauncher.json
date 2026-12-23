@@ -88,7 +88,7 @@
       "defaults": { "save_backups": "true" }
     }
   ],
-  "saves": ["{data}/*.pla"],
+  "saves": ["{data}/*.pla", "{data}/work/quick/*.pla"],
   "folders": {
     "saves": [{ "path": "{data}" }],
     "logs": [{ "path": "{data}/logs" }],
