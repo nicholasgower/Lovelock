@@ -144,6 +144,7 @@ static void test_classification(void)
         { "event_toast", HOST_TAB_ENHANCEMENTS, 0 },
         { "checklist", HOST_TAB_ENHANCEMENTS, 0 },
         { "screen_cards", HOST_TAB_ENHANCEMENTS, 0 },
+        { "goals", HOST_TAB_ENHANCEMENTS, 0 },
         { "guide_seen", HOST_TAB_ENHANCEMENTS, 0 },
         { "screenshot_format", HOST_TAB_DISPLAY, 0 },
         { "game_dir", HOST_TAB_ADVANCED, 1 },

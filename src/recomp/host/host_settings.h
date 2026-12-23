@@ -55,6 +55,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_EVENT_TOAST,
     HOST_UI_SET_CHECKLIST,
     HOST_UI_SET_SCREEN_CARDS,
+    HOST_UI_SET_GOALS,
     HOST_UI_SET_GUIDE_SEEN,     /* hidden */
     HOST_UI_SET_SCREENSHOT_FORMAT,
     HOST_UI_SET_GAME_DIR,
@@ -199,6 +200,7 @@ struct HostSetting {
     X(host_apply_event_toast) \
     X(host_apply_checklist) \
     X(host_apply_screen_cards) \
+    X(host_apply_goals) \
     X(host_apply_guide_seen) \
     X(host_apply_window_state)
 #define HOST_SETTING_VALIDATE_LIST(X) \
