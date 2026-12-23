@@ -74,6 +74,9 @@ int host_pages_register(HostPages *p, const HostPageDef *def, void *user);
  * HOST_UI_EVENT_HANDLED.  Unknown ids return HOST_UI_EVENT_IGNORED. */
 int host_pages_open(HostPages *p, const char *id);
 int host_pages_close(HostPages *p, const char *id);
+/* Close every modal page, topmost first; HUD pages stay. */
+int host_pages_close_all(HostPages *p);
+int host_pages_has(const HostPages *p, const char *id);     /* registered */
 int host_pages_is_open(const HostPages *p, const char *id);
 int host_pages_modal_open(const HostPages *p);
 /* The open modal page that gets the input, i.e. no other modal covers it. */
@@ -87,6 +90,9 @@ void host_pages_set_scale(HostPages *p, int forced);        /* 0 = auto */
 void host_pages_set_theme(HostPages *p, const HwTheme *t);  /* NULL = default */
 
 /* Input.  Mouse positions are client px and become logical px for pages. */
+/* Esc closes the top page and F9 every page, unless the top page returns HANDLED
+ * for them, as an open question does.  A page that closes itself on F9 takes the
+ * others with it. */
 int host_pages_key(HostPages *p, HostUiKey key, unsigned mods); /* HOST_UI_MOD_* */
 int host_pages_char(HostPages *p, uint32_t cp);
 /* 0 for keys that activate or close something: a held key does that once. */

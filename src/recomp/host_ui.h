@@ -1,6 +1,5 @@
 /*
- * host_ui.h - host overlay root and the F9 settings page (issues #4, #40,
- * #41).
+ * host_ui.h - host overlay root and the settings page (issues #4, #40, #41).
  *
  * HostUi owns the page registry (host/host_pages.h) that every overlay shares,
  * plus the settings page itself.  There are no SDL/Win32 dependencies: main.c
@@ -9,7 +8,7 @@
  * exercised headlessly by tools/host_ui_test.py.
  *
  * With no overlay open nothing is drawn or logged.  F9, or a scripted test
- * event, opens the settings page.
+ * event, opens the menu (host/page_hub.h), or this page if there is no menu.
  */
 #ifndef SIMEARTH_HOST_UI_H
 #define SIMEARTH_HOST_UI_H
@@ -33,16 +32,14 @@ typedef HwRect HostUiRect;
  * settings and then these actions, except that the two tones are only on the
  * Audio tab, above the others.  The shortcuts row is there only when its page
  * is registered. */
-#define HOST_UI_ROW_MAPVIEW   HOST_UI_SET_COUNT
-#define HOST_UI_ROW_DASHBOARD (HOST_UI_SET_COUNT + 1)
-#define HOST_UI_ROW_RESET_TAB (HOST_UI_SET_COUNT + 2)
-#define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 3)
-#define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 4)
-#define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 5)
-#define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 6)
-#define HOST_UI_ROW_SHORTCUTS (HOST_UI_SET_COUNT + 7)   /* Input tab only */
-#define HOST_UI_ROW_SPEAKER_TONE (HOST_UI_SET_COUNT + 8)
-#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 9)
+#define HOST_UI_ROW_RESET_TAB HOST_UI_SET_COUNT
+#define HOST_UI_ROW_RESET_ALL (HOST_UI_SET_COUNT + 1)
+#define HOST_UI_ROW_RESTART   (HOST_UI_SET_COUNT + 2)
+#define HOST_UI_ROW_CLOSE     (HOST_UI_SET_COUNT + 3)
+#define HOST_UI_ROW_TEST_TONE (HOST_UI_SET_COUNT + 4)
+#define HOST_UI_ROW_SHORTCUTS (HOST_UI_SET_COUNT + 5)   /* Input tab only */
+#define HOST_UI_ROW_SPEAKER_TONE (HOST_UI_SET_COUNT + 6)
+#define HOST_UI_ROW_COUNT     (HOST_UI_SET_COUNT + 7)
 /* HostUi.selected while the tab strip has the keyboard. */
 #define HOST_UI_ROW_TABS      HOST_UI_ROW_COUNT
 
@@ -90,6 +87,7 @@ typedef struct HostUi {
     int selected;               /* row id, or HOST_UI_ROW_TABS */
     int confirm_row;            /* action row being confirmed */
     int confirm_choice;         /* HOST_UI_CONFIRM_CANCEL/ACCEPT */
+    int confirm_only;           /* host_ui_ask_restart(): no list behind it */
     int edit_setting;           /* setting being text-edited */
     char edit_buf[1024];
     size_t edit_len;            /* mirrors field.len */
@@ -120,6 +118,8 @@ int host_ui_safe_mode_done(const HostUi *ui);
 int host_ui_is_open(const HostUi *ui);
 int host_ui_restart_needed(const HostUi *ui);
 int host_ui_take_restart_request(HostUi *ui);
+/* Ask as Restart game does.  Cancel goes back to the page that was open. */
+int host_ui_ask_restart(HostUi *ui);
 int host_ui_setting_locked(const HostUi *ui, HostUiSettingId id);
 
 /* Canonical persisted text (what gets written to host prefs), display text

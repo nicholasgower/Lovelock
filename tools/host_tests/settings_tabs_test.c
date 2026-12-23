@@ -114,24 +114,58 @@ static void test_keyboard(void)
     CHECK(g_ui.tab == HOST_TAB_DISPLAY && g_ui.selected == HOST_UI_SET_SCALE);
 }
 
-/* A page row opens its page above the settings; closing it returns. */
-static void test_page_row(int row, const char *id)
+static int g_closed_page;
+static void page_closed(void *u) { (void)u; g_closed_page++; }
+
+/* With a menu page registered F9 opens that, and the settings lie above it. */
+static void test_menu(void)
 {
-    HostPageDef page = { id, HOST_PAGE_MODAL, NULL, NULL, NULL, NULL, NULL, NULL };
+    static const HostPageDef menu = { .id = "hub", .layer = HOST_PAGE_MODAL,
+                                      .close = page_closed };
     HostUiRect r;
-    HostPages *pages;
     open_ui("# x\n", 640, 350);
-    pages = host_ui_pages(&g_ui);
-    CHECK(host_pages_register(pages, &page, NULL) == 0);
-    CHECK(settings_goto(&g_ui, row));
-    key(HOST_UI_KEY_ENTER);
-    CHECK(host_pages_is_open(pages, id));
+    HostPages *pages = host_ui_pages(&g_ui);
+    CHECK(host_pages_register(pages, &menu, NULL) == 0);
+    key(HOST_UI_KEY_F9);
+    CHECK(!host_ui_is_open(&g_ui));
+    key(HOST_UI_KEY_F9);
+    CHECK(host_pages_is_top(pages, "hub"));
+
+    host_pages_open(pages, HOST_UI_PAGE_SETTINGS);
     key(HOST_UI_KEY_ESCAPE);
-    CHECK(!host_pages_is_open(pages, id) && host_ui_is_open(&g_ui));
-    CHECK(g_ui.selected == row);
-    CHECK(host_ui_row_rect(&g_ui, row, &r));
+    CHECK(host_pages_is_top(pages, "hub"));
+    host_pages_open(pages, HOST_UI_PAGE_SETTINGS);
+    g_closed_page = 0;
+    key(HOST_UI_KEY_F9);
+    CHECK(!host_ui_is_open(&g_ui) && g_closed_page == 1);
+    key(HOST_UI_KEY_F9);
+    host_pages_open(pages, HOST_UI_PAGE_SETTINGS);
+    settings_goto(&g_ui, HOST_UI_ROW_CLOSE);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(!host_ui_is_open(&g_ui));
+
+    /* The restart question by itself: Cancel, Esc and F9 lead back. */
+    static const HostUiKey no[] = { HOST_UI_KEY_ENTER, HOST_UI_KEY_ESCAPE,
+                                    HOST_UI_KEY_F9 };
+    key(HOST_UI_KEY_F9);
+    for (int i = 0; i < 3; i++) {
+        CHECK(host_ui_ask_restart(&g_ui) & HOST_UI_EVENT_OPENED);
+        CHECK(host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &r));
+        key(no[i]);
+        CHECK(host_pages_is_top(pages, "hub") && !host_ui_take_restart_request(&g_ui));
+    }
+    host_ui_ask_restart(&g_ui);
+    host_ui_confirm_button_rect(&g_ui, HOST_UI_CONFIRM_ACCEPT, &r);
     click(r);
-    CHECK(host_pages_is_open(pages, id));
+    CHECK(host_ui_take_restart_request(&g_ui));
+    /* The settings are whole again afterwards. */
+    key(HOST_UI_KEY_F9);
+    key(HOST_UI_KEY_F9);
+    host_pages_open(pages, HOST_UI_PAGE_SETTINGS);
+    settings_goto(&g_ui, HOST_UI_ROW_RESTART);
+    key(HOST_UI_KEY_ENTER);
+    key(HOST_UI_KEY_ESCAPE);
+    CHECK(host_pages_is_top(pages, HOST_UI_PAGE_SETTINGS));
     CHECK(strcmp(get(), "# x\n") == 0);
 }
 
@@ -885,8 +919,7 @@ static void test_drawing(void)
 int main(void)
 {
     test_keyboard();
-    test_page_row(HOST_UI_ROW_DASHBOARD, "dashboard");
-    test_page_row(HOST_UI_ROW_MAPVIEW, "mapview");
+    test_menu();
     test_mouse(640, 350);
     test_mouse(320, 200);
     test_mouse(1920, 1080);

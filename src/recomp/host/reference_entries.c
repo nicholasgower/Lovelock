@@ -17,17 +17,29 @@ static const HostReferenceEntry g_entries[] = {
       "Keys and clicks do not reach the game while the page is open, but its "
       "time keeps running.  To stop it, pause the game first ({pause}).",
       "help glossary search manual", "reference", "page_reference.c" },
+    { "menu", HOST_REF_LOVELOCK, "The Lovelock menu",
+      "This menu brings together what Lovelock adds and what you often need: "
+      "pause, save, load, settings, this reference, the map viewer, the "
+      "dashboard, restart and quit.  Saving and quitting use the game's own "
+      "commands.\n\n"
+      "Esc goes back one step, and the shortcut closes everything.  "
+      "Ctrl+Shift+F9 always works too, even if you change the shortcut.\n\n"
+      "Time keeps running while the menu is open.  To stop it, turn on Pause "
+      "while open in the settings ({settings}), on the Enhancements tab.  Closing "
+      "the menu then brings back the speed you had, and a planet you paused "
+      "yourself stays paused.",
+      "F9 hub overlay pause resume guide open", HOST_ACTION_OVERLAY,
+      "docs/OVERLAY.md, Menu; page_hub.c" },
     { "settings", HOST_REF_LOVELOCK, "Lovelock settings",
       "Lovelock has its own settings, apart from the game's Options menu.  They "
       "are sorted into tabs, and each one explains itself when you select it.\n\n"
       "Most changes work at once.  The others tell you that they need a "
       "restart.  Restarting loses unsaved progress, so save your planet first.\n\n"
-      "Ctrl+Shift+F9 opens the settings during the game even if you change "
-      "their shortcut.  While a Lovelock page is open, it closes that page.",
-      "options preferences F9 restart reset defaults", HOST_ACTION_OVERLAY,
+      "They are also in the Lovelock menu ({overlay}).",
+      "options preferences restart reset defaults", "settings",
       "docs/OVERLAY.md; docs/QOL.md, Host shortcuts" },
     { "shortcuts", HOST_REF_LOVELOCK, "Changing shortcuts",
-      "Open the settings ({overlay}), go to the Input tab and choose Keyboard "
+      "Open the settings ({settings}), go to the Input tab and choose Keyboard "
       "shortcuts.  Every Lovelock function can have two shortcuts.\n\n"
       "Lovelock warns you before it takes a key from the game.  You can keep "
       "several sets of shortcuts as profiles.  This reference always shows the "
@@ -41,19 +53,19 @@ static const HostReferenceEntry g_entries[] = {
       "DGROUP:1052, each key tried in a running game); docs/MENU_SPEED.md" },
     { "keymap", HOST_REF_LOVELOCK, "Remapping game keys",
       "A keymap file makes a key on your keyboard act as another key in the "
-      "game.  Choose the file in the settings ({overlay}), on the Input tab.  "
+      "game.  Choose the file in the settings ({settings}), on the Input tab.  "
       "Lovelock's own shortcuts are changed separately.",
       "keyboard layout input keys", NULL, "docs/QOL.md, Optional remap file" },
     { "enhancements", HOST_REF_LOVELOCK, "Enhancements",
       "Enhancements are optional extras.  They are all off until you name them "
-      "in the settings ({overlay}).  For example, mute-focus silences the game "
+      "in the settings ({settings}).  For example, mute-focus silences the game "
       "while you use another window.",
       "mods features extras mute-focus", NULL, "docs/ENHANCEMENTS.md" },
     { "mouse_wheel", HOST_REF_LOVELOCK, "Mouse wheel",
       "In the game, the wheel scrolls Help, the Tutorial and the game's own file "
       "lists.  Over the map in the Edit window, wheel up zooms in and wheel down "
       "zooms out.  It acts on the window under the pointer.\n\n"
-      "You can turn it off in the settings ({overlay}), on the Input tab.  It "
+      "You can turn it off in the settings ({settings}), on the Input tab.  It "
       "still scrolls Lovelock's own pages.",
       "scroll zoom mouse input edit", NULL, "docs/QOL.md, Mouse wheel" },
     { "safe_mode", HOST_REF_LOVELOCK, "If Lovelock won't start",
@@ -64,12 +76,12 @@ static const HostReferenceEntry g_entries[] = {
       "wrong, Lovelock shows an error page, where Choose game folder corrects "
       "it.  You can also correct the lines game_dir and exe in Lovelock's "
       "settings file, host.ini.\n\n"
-      "Press F9, choose Reset all settings and then Save reset.  After that, "
+      "Press Ctrl+F9, choose Reset all settings and then Save reset.  After that, "
       "Restart game starts Lovelock normally.  Nothing is reset unless you "
       "choose Save reset, and your planets are never touched.",
       "safe mode recovery repair broken crash reset problem folder", NULL,
       "docs/QOL.md, Safe mode and recovery (shortcuts have their defaults "
-      "there, so F9 is always right); docs/CRASH.md, Error page" },
+      "there, so Ctrl+F9 is always right); docs/CRASH.md, Error page" },
     { "error_page", HOST_REF_LOVELOCK, "Error pages",
       "When the game cannot start, or a save or another file fails, Lovelock "
       "shows what went wrong, which file or folder it concerns and what you can "
@@ -108,7 +120,9 @@ static const HostReferenceEntry g_entries[] = {
       "docs/QOL.md, Native file dialogs; docs/SAVE_FORMAT.md, Atomic host writes" },
     { "loading", HOST_REF_SAVES, "Loading a planet",
       "Choose Load Planet in the File menu and pick a .pla file.  The planet "
-      "continues from the moment it was saved.",
+      "continues from the moment it was saved.\n\n"
+      "Load planet in the Lovelock menu ({overlay}) does the same, but asks "
+      "first if you would lose unsaved progress.",
       "load open pla file continue resume", NULL,
       "docs/QOL.md, Native file dialogs; docs/PLAYTEST.md, load scenario" },
     { "backups", HOST_REF_SAVES, "Save backups",
@@ -116,7 +130,7 @@ static const HostReferenceEntry g_entries[] = {
       "the backups folder inside its work folder.  To go back, load the copy.  If "
       "no copy can be made, an error page tells you, and the game still saves "
       "your planet.\n\n"
-      "You can turn this off in the settings ({overlay}), on the Saves tab.",
+      "You can turn this off in the settings ({settings}), on the Saves tab.",
       "undo restore copy safety", NULL,
       "docs/QOL.md; host_settings.c, save_backups; host_error.c, backup" },
     { "snapshot", HOST_REF_SAVES, "Planet snapshots",
@@ -134,7 +148,7 @@ static const HostReferenceEntry g_entries[] = {
     /* ---- Display and sound ---------------------------------------------- */
     { "fullscreen", HOST_REF_PICTURE_SOUND, "Fullscreen",
       "The shortcut switches between a window and the full screen.  Fullscreen "
-      "is also in the settings ({overlay}), on the Display tab.\n\n"
+      "is also in the settings ({settings}), on the Display tab.\n\n"
       "If you quit in fullscreen, Lovelock starts that way next time.  See "
       "Remembered window.",
       "window screen monitor display", "fullscreen",
@@ -144,12 +158,12 @@ static const HostReferenceEntry g_entries[] = {
       "was, and whether it was maximized or fullscreen.  The next start opens it "
       "the same way.  If that monitor is gone, the window opens on another one.\n\n"
       "To always start with the Scale and Fullscreen settings instead, turn off "
-      "Remember window in the settings ({overlay}), on the Display tab.  "
+      "Remember window in the settings ({settings}), on the Display tab.  "
       "Resetting that tab forgets the saved place.",
       "position size monitor maximized fullscreen restore remember", NULL,
       "docs/QOL.md, Remembered window" },
     { "scale", HOST_REF_PICTURE_SOUND, "Window size",
-      "Scale in the settings ({overlay}) sets the size of the window, as a "
+      "Scale in the settings ({settings}) sets the size of the window, as a "
       "multiple of the game's picture.  Auto doubles it if that fits your "
       "screen.  Fit makes the window as large as whole multiples allow.\n\n"
       "You can also drag the edge of the window, and Lovelock remembers that "
@@ -159,7 +173,7 @@ static const HostReferenceEntry g_entries[] = {
       "zoom resize larger small display scale fit", NULL,
       "docs/QOL.md, Window scaling, virtual workspace and fullscreen" },
     { "picture", HOST_REF_PICTURE_SOUND, "Picture shape and filter",
-      "Three settings on the Display tab ({overlay}) change how the picture "
+      "Three settings on the Display tab ({settings}) change how the picture "
       "looks in the window or on the full screen.\n\n"
       "Filter: Nearest shows exact pixels.  Sharp evens out pixels at odd sizes. "
       " CRT looks like an old monitor and needs a picture at least twice the "
@@ -183,7 +197,7 @@ static const HostReferenceEntry g_entries[] = {
       "screenshot screenshot_copy screenshot_reveal",
       "docs/QOL.md, F12 host screenshot" },
     { "volume", HOST_REF_PICTURE_SOUND, "Volume and mute",
-      "Volume and Mute in the settings ({overlay}) change everything you hear.  "
+      "Volume and Mute in the settings ({settings}) change everything you hear.  "
       "To turn off only the music or only the sound effects, use the game's "
       "Options menu.",
       "sound audio music effects loud quiet silent", NULL,
@@ -191,7 +205,7 @@ static const HostReferenceEntry g_entries[] = {
     { "auto_mute", HOST_REF_PICTURE_SOUND, "Silence in the background",
       "Lovelock can go silent by itself while you do something else.  Both ways "
       "are off at first.\n\n"
-      "Mute minimized in the settings ({overlay}), on the Audio tab, silences "
+      "Mute minimized in the settings ({settings}), on the Audio tab, silences "
       "the game while its window is minimized.\n\n"
       "The enhancement mute-focus silences it whenever another window is active. "
       " Add it on the Enhancements tab; it needs a restart.\n\n"
@@ -200,7 +214,7 @@ static const HostReferenceEntry g_entries[] = {
       "mute minimize minimized unfocused focus background inactive quiet", NULL,
       "docs/AUDIO.md, Mute sources" },
     { "sound_levels", HOST_REF_PICTURE_SOUND, "Sound levels",
-      "The Audio tab of the settings ({overlay}) has a level for each kind of "
+      "The Audio tab of the settings ({settings}) has a level for each kind of "
       "sound hardware.  Balance turns the left or right side down, and Mono "
       "plays everything on both sides.  Limiter turns loud peaks down so that "
       "they do not distort.  In PC speaker mode, Speaker tone can "
@@ -209,7 +223,7 @@ static const HostReferenceEntry g_entries[] = {
       "docs/AUDIO.md, section 7; host_settings.c" },
     { "sound_device", HOST_REF_PICTURE_SOUND, "Sound hardware",
       "SimEarth was made for several kinds of sound hardware, and each sounds "
-      "different.  Sound in the settings ({overlay}) chooses which one Lovelock "
+      "different.  Sound in the settings ({settings}) chooses which one Lovelock "
       "imitates.  Auto uses AdLib if your game is set to the PC speaker.  A "
       "change needs a restart.",
       "audio adlib blaster speaker covox tandy music", NULL,
@@ -286,12 +300,12 @@ static const HostReferenceEntry g_entries[] = {
       "Map and Edit windows: the surface, its height, the weather, life and "
       "more.  Choose pointer for a small box beside the pointer, or pinned for "
       "a panel with every value and a color key.\n\n"
-      "It is off until you turn it on in the settings ({overlay}), on the "
+      "It is off until you turn it on in the settings ({settings}), on the "
       "Enhancements tab.",
       "cell tile info tooltip legend values", NULL, "docs/MAP_INSPECTOR.md" },
     { "map_viewer", HOST_REF_PLAYING, "Map viewer",
       "The map viewer shows one map layer at a time, as large as your window. "
-      " Open the settings ({overlay}) and choose Map viewer.\n\n"
+      " Open the Lovelock menu ({overlay}) and choose Map viewer.\n\n"
       "Pick a layer from the list.  The mouse wheel zooms, dragging moves the "
       "map, and pointing at a spot tells you what is there.  Fit shows the whole "
       "planet again, Grid adds numbered lines, and Export PNG saves the layer as "
@@ -323,8 +337,7 @@ static const HostReferenceEntry g_entries[] = {
       "You can show several together and read out older points.  Export CSV and "
       "Export PNG save them as a table or a picture in Lovelock's work "
       "folder.\n\n"
-      "Open the settings ({overlay}) and choose Planet dashboard, which is on "
-      "every tab.",
+      "Open the Lovelock menu ({overlay}) and choose Planet dashboard.",
       "chart graph statistics export csv png history", NULL,
       "docs/OVERLAY.md, Planet dashboard" },
     { "graphs", HOST_REF_PLAYING, "Graphs and report",

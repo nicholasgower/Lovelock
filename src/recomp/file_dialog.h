@@ -71,6 +71,11 @@ int file_dialog_enabled(void);
 FileDialogResult file_dialog_choose_folder(const char *title, const char *initial,
                                            void *owner, char *out, size_t outsz);
 
+/* Let the player choose a planet file to load, starting where they last loaded
+ * or saved one.  Otherwise the same.  UNAVAILABLE without a dialog if
+ * file_dialog_enabled() is 0. */
+FileDialogResult file_dialog_choose_planet(char *out, size_t outsz);
+
 /* Last host-side dialog error/refusal message (for diagnostics/tests). */
 const char *file_dialog_last_error(void);
 

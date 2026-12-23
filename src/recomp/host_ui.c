@@ -1,11 +1,10 @@
 /*
- * host_ui.c - overlay root, F9 settings page and headless test backend
+ * host_ui.c - overlay root, settings page and headless test backend
  * (issues #4, #40 and #41).  See host_ui.h and docs/OVERLAY.md.  The settings
  * themselves are rows in host/host_settings.c.
  */
 #include "host_ui.h"
-#include "host/page_dashboard.h"
-#include "host/page_mapview.h"
+#include "host/page_hub.h"
 #include "host/host_clipboard.h"
 #include "host/host_text.h"
 #include <stdio.h>
@@ -797,12 +796,8 @@ static int ui_cancel_confirm(HostUi *ui)
                   host_text("settings.status.reset_cancelled", "Reset cancelled"));
         ui_log(ui, "[UI] reset_cancelled");
     }
+    if (ui->confirm_only) host_pages_close(&ui->pages, HOST_UI_PAGE_SETTINGS);
     return HOST_UI_EVENT_HANDLED;
-}
-
-static int ui_close_overlay(HostUi *ui)
-{
-    return host_pages_close(&ui->pages, HOST_UI_PAGE_SETTINGS);
 }
 
 /* Why there is no sound although Mute is off, or 0. */
@@ -874,11 +869,7 @@ static int ui_activate_selected(HostUi *ui)
     if (ui->selected == HOST_UI_ROW_SHORTCUTS)
         return host_pages_open(&ui->pages, HOST_UI_PAGE_SHORTCUTS);
     if (ui->selected == HOST_UI_ROW_CLOSE)
-        return ui_close_overlay(ui);
-    if (ui->selected == HOST_UI_ROW_MAPVIEW)
-        return host_pages_open(&ui->pages, HOST_PAGE_MAPVIEW);
-    if (ui->selected == HOST_UI_ROW_DASHBOARD)
-        return host_pages_open(&ui->pages, HOST_PAGE_DASHBOARD);
+        return host_pages_close_all(&ui->pages);
     if (ui->selected < 0 || ui->selected >= HOST_UI_SET_COUNT)
         return HOST_UI_EVENT_HANDLED;
     HostUiSettingId id = (HostUiSettingId)ui->selected;
@@ -899,6 +890,7 @@ static void ui_page_open(void *user)
     ui->hover_tab = -1;
     ui->confirm_choice = HOST_UI_CONFIRM_CANCEL;
     ui->edit_setting = -1;
+    ui->confirm_only = 0;
     ui_log(ui, "[UI] open");
     ui_set_tab(ui, HOST_TAB_DISPLAY, 0);
 }
@@ -1153,7 +1145,7 @@ static int ui_list_key(HostUi *ui, HostUiKey key, HwView view)
     switch (key) {
         case HOST_UI_KEY_F9:
         case HOST_UI_KEY_ESCAPE:
-            return ui_close_overlay(ui);
+            return HOST_UI_EVENT_IGNORED;       /* the page stack closes */
         case HOST_UI_KEY_LEFT:
             return ui_adjust_selected(ui, -1);
         case HOST_UI_KEY_RIGHT:
@@ -1294,12 +1286,6 @@ static int ui_page_mouse(void *user, const HwMouse *m, HwView view)
 /* English texts of the action rows. */
 #define ACTION(row) [HOST_UI_ROW_##row - HOST_UI_SET_COUNT]
 static const struct { const char *key, *label, *note, *help; } g_actions[] = {
-    ACTION(MAPVIEW) = { "mapview", "Map viewer", "layers, zoom and export",
-      "Look at the planet's map layers in full window detail and save them as "
-      "PNG.  It only reads the game; edit in the game's own map." },
-    ACTION(DASHBOARD) = { "dashboard", "Planet dashboard", "charts and export",
-      "Chart the planet's recorded history and save it as CSV or PNG.  It only "
-      "reads the game." },
     ACTION(RESET_TAB) = { "reset_tab", "Reset this tab", "",
       "Go back to the defaults for this tab, saved or for this session only.  "
       "Settings fixed by the command line or environment stay as they are." },
@@ -1323,13 +1309,17 @@ static const struct { const char *key, *label, *note, *help; } g_actions[] = {
 };
 #undef ACTION
 
-/* "F9 / Esc", with the key that is in use now. */
+/* "F9 / Esc", with the key that is in use now; without Esc where that only goes
+ * back to the menu. */
 static const char *ui_close_keys(const HostUi *ui, const char *sep, char *buf,
                                  size_t bufsz)
 {
     char key[64] = "F9";
     if (ui->host.close_key) ui->host.close_key(ui->host.user, key, sizeof key);
-    snprintf(buf, bufsz, "%s%sEsc", key, *key ? sep : "");
+    if (*key && host_pages_is_open(&ui->pages, HOST_PAGE_HUB))
+        snprintf(buf, bufsz, "%s", key);
+    else
+        snprintf(buf, bufsz, "%s%sEsc", key, *key ? sep : "");
     return buf;
 }
 
@@ -1754,8 +1744,19 @@ int host_ui_key_event_mods(HostUi *ui, HostUiKey key, unsigned mods)
 {
     if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
     if (key == HOST_UI_KEY_F9 && !host_pages_modal_open(&ui->pages))
-        return host_pages_open(&ui->pages, HOST_UI_PAGE_SETTINGS);
+        return host_pages_open(&ui->pages, host_pages_has(&ui->pages, HOST_PAGE_HUB) ?
+                               HOST_PAGE_HUB : HOST_UI_PAGE_SETTINGS);
     return host_pages_key(&ui->pages, key, mods);
+}
+
+int host_ui_ask_restart(HostUi *ui)
+{
+    if (!ui || !ui->initialized) return HOST_UI_EVENT_IGNORED;
+    int r = host_pages_open(&ui->pages, HOST_UI_PAGE_SETTINGS);
+    if (!(r & HOST_UI_EVENT_OPENED)) return r;
+    ui_open_confirm(ui, HOST_UI_ROW_RESTART);
+    ui->confirm_only = 1;
+    return r;
 }
 
 int host_ui_char_event(HostUi *ui, uint32_t cp)

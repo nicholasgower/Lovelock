@@ -39,6 +39,8 @@
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/page_mapview.h"
+#include "recomp/host/page_hub.h"
+#include "recomp/host/save_service.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/game_files.h"
 #include "recomp/host/host_error.h"
@@ -146,7 +148,8 @@ static int g_host_fullscreen_start = 0;
 enum UiShotAction { UI_SHOT_NONE = 0, UI_SHOT_SAVE, UI_SHOT_COPY, UI_SHOT_REVEAL };
 static enum UiShotAction g_ui_screenshot_req = UI_SHOT_NONE;
 #define UI_ACTION_REFERENCE "reference"     /* as in g_ui_actions */
-static int g_ui_reference_req;          /* open the reference page */
+#define UI_ACTION_SETTINGS "settings"
+static const char *g_ui_page_req;       /* page a shortcut wants to open */
 static ScreenshotFormat g_host_screenshot_format = SCREENSHOT_PNG;
 
 enum HostSoundMode {
@@ -1531,6 +1534,14 @@ static int ui_overlay_update(int w, int h)
  * types is dropped as well. */
 static int g_ui_key_taken;
 
+static int ui_open_wanted_page(void)
+{
+    const char *page = g_ui_page_req;
+    g_ui_page_req = NULL;
+    if (page) host_pages_open(host_ui_pages(&g_host_ui), page);
+    return page != NULL;
+}
+
 /* Route a key press; both backends call this first.  key is its meaning to
  * overlay pages and b the physical key.  Returns 1 when the guest must not see
  * it: always while a modal page is open or a shortcut is being captured,
@@ -1553,13 +1564,24 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
         /* The overlay shortcut also closes, unless a page can use the key. */
         int i = host_actions_match(b);
         HostPages *pages = host_ui_pages(&g_host_ui);
+        /* The menu shows shortcuts, so they work there. */
+        if (i >= 0 && (key == HOST_UI_KEY_NONE || key == HOST_UI_KEY_F9) &&
+            i != host_action_find(HOST_ACTION_OVERLAY) &&
+            host_pages_is_top(pages, HOST_PAGE_HUB) && !host_binding_types(b) &&
+            host_hub_shows_action(host_action(i)->id)) {
+            host_actions_key(b, 1, repeat);
+            if (ui_open_wanted_page()) spent = b;
+            return 1;
+        }
         if (i >= 0 && i == host_action_find(UI_ACTION_REFERENCE) &&
             key == HOST_UI_KEY_NONE && !host_binding_types(b) &&
             host_pages_is_open(pages, HOST_PAGE_REFERENCE)) {
             if (!repeat) host_pages_close(pages, HOST_PAGE_REFERENCE);
             return 1;
         }
-        int toggle = i >= 0 && i == host_action_find(HOST_ACTION_OVERLAY) &&
+        int toggle = i >= 0 && (i == host_action_find(HOST_ACTION_OVERLAY) ||
+                                (i == host_action_find(UI_ACTION_SETTINGS) &&
+                                 host_pages_is_open(pages, HOST_UI_PAGE_SETTINGS))) &&
                      !host_binding_types(b) &&
                      (key == HOST_UI_KEY_NONE || key == HOST_UI_KEY_F9);
         if (toggle) key = HOST_UI_KEY_F9;
@@ -1571,9 +1593,7 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
         return 1;
     }
     if (host_actions_key(b, 1, repeat)) {
-        if (g_ui_reference_req)
-            host_pages_open(host_ui_pages(&g_host_ui), HOST_PAGE_REFERENCE);
-        g_ui_reference_req = 0;
+        ui_open_wanted_page();
         if (host_ui_is_open(&g_host_ui)) spent = b;
         return 1;
     }
@@ -1938,6 +1958,14 @@ static void ui_release_all_input(void)
 
 /* ---- host settings overlay callbacks / restart trigger ------------------ */
 
+static int g_pause_while_open;          /* setting pause_while_open */
+
+/* Only ever takes back its own pause, so the player's pause and speed stay. */
+static void ui_overlay_pause_update(int open)
+{
+    guest_speed_pause(GUEST_PAUSE_OVERLAY, open && g_pause_while_open);
+}
+
 static void ui_host_ui_opened(void *user)
 {
     (void)user;
@@ -1946,12 +1974,14 @@ static void ui_host_ui_opened(void *user)
     ui_release_all_input();
     ui_shortcut_state_reset();
     ui_cursor_overlay_mode(1);
+    ui_overlay_pause_update(1);
 }
 
 static void ui_host_ui_closed(void *user)
 {
     (void)user;
     ui_cursor_overlay_mode(0);
+    ui_overlay_pause_update(0);
 }
 
 static void ui_host_ui_log(void *user, const char *line)
@@ -2017,7 +2047,13 @@ static void ui_action_fullscreen(void *user)
 static void ui_action_reference(void *user)
 {
     (void)user;
-    g_ui_reference_req = 1;
+    g_ui_page_req = HOST_PAGE_REFERENCE;
+}
+
+static void ui_action_settings(void *user)
+{
+    (void)user;
+    g_ui_page_req = HOST_UI_PAGE_SETTINGS;
 }
 
 static enum UiShotAction g_ui_shot_actions[] = {
@@ -2070,8 +2106,10 @@ static void ui_action_quick_load(void *user)
 }
 
 static const HostActionDef g_ui_actions[] = {
-    { HOST_ACTION_OVERLAY, "Open or close settings", "F9",
+    { HOST_ACTION_OVERLAY, "Open or close the menu", "F9",
       ui_action_overlay, NULL, NULL, 1 },
+    { "settings", "Open or close settings", "Ctrl+F9",
+      ui_action_settings, NULL, NULL, 1 },
     { "fullscreen", "Toggle fullscreen", "F11, Alt+Enter",
       ui_action_fullscreen, NULL, NULL, 1 },
     { "screenshot", "Save a screenshot", "F12",
@@ -2141,6 +2179,8 @@ static void ui_speed_notice(const GuestSpeedNotice *n)
             break;
     }
     host_osd_show(s, ms, host_ms());
+    host_hub_notice(s, n->kind == GUEST_SPEED_NOTICE_BUSY ||
+                       n->kind == GUEST_SPEED_NOTICE_NO_PLANET);
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
 }
 
@@ -2158,7 +2198,56 @@ static void ui_speed_poll(CPU *cpu)
     if (!guest_speed_turbo_on()) host_osd_drop_lasting();
     if (guest_command_busy()) guest_command_expire(host_ms());
     save_ui_poll(host_ms());
+    host_hub_poll(host_ms());
     if (host_osd_text()[0]) host_osd_poll(host_ms());
+}
+
+/* ---- the F9 menu -------------------------------------------------------- */
+
+static void ui_hub_state(void *user, GuestState *out)
+{
+    guest_state_read(((CPU *)user)->mem, MEM_SIZE, out);
+}
+
+/* Without a file window of the system's, the game's own Load Planet does it.
+ * That one does not mention unsaved progress, so ask here. */
+static const char *ui_hub_load(void *user, CPU *cpu)
+{
+    static unsigned long warned_until;
+    char path[HOST_PATH_MAX];
+    (void)user;
+    switch (file_dialog_choose_planet(path, sizeof path)) {
+        case FILE_DIALOG_RESULT_CHOSEN:
+            save_ui_load(path, host_path_base(path));
+            return NULL;
+        case FILE_DIALOG_RESULT_CANCELLED:
+            return "";
+        default:
+            break;
+    }
+    if (file_dialog_last_error()[0])
+        fprintf(stderr, "[DIALOG] load: %s\n", file_dialog_last_error());
+    if (save_service_unsaved(cpu) && (long)(warned_until - host_ms()) <= 0) {
+        warned_until = host_ms() + 15000;
+        return host_text("hub.load_unsaved", "The planet has unsaved progress.  "
+                         "Choose Load again to load another one and lose it.");
+    }
+    warned_until = host_ms();
+    guest_command_submit(GUEST_CMD_LOAD_PLANET, GUEST_CMD_FIRST, 0);
+    return NULL;
+}
+
+static void ui_hub_restart(void *user)
+{
+    (void)user;
+    host_ui_ask_restart(&g_host_ui);
+}
+
+static void ui_hub_init(CPU *cpu)
+{
+    HostHubHost host = { cpu, ui_hub_state, ui_hub_load, ui_hub_restart,
+                         ui_host_ui_log };
+    host_hub_register(host_ui_pages(&g_host_ui), &host);
 }
 
 static uint32_t ui_key_char(uint16_t code);
@@ -2221,6 +2310,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
                 missing);
     host_osd_init(host_ui_pages(&g_host_ui));
     save_ui_init(host_ui_pages(&g_host_ui));
+    ui_hub_init(cpu);
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
@@ -5614,6 +5704,14 @@ int host_apply_mute_minimized(const HostSettingValue *v, char *err, size_t errsz
     return 0;
 }
 
+int host_apply_pause_while_open(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    g_pause_while_open = v->i;
+    ui_overlay_pause_update(host_ui_is_open(&g_host_ui));
+    return 0;
+}
+
 int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -6596,6 +6694,7 @@ int main(int argc, char **argv)
         return 1;
     }
     g_mute_minimized = val[HOST_UI_SET_MUTE_MINIMIZED].i;
+    g_pause_while_open = val[HOST_UI_SET_PAUSE_WHILE_OPEN].i;
     host_window_place_init();
     if (getenv("SIMEARTH_DISPLAY_FAULT"))       /* tests only */
         host_error_print_native(HOST_ERR_DISPLAY, g_error_prefs,
