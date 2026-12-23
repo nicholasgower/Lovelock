@@ -26,6 +26,7 @@ static struct {
     Mode mode;                  /* LISTEN and ASK_KEY come from host_capture() */
     int row, slot;              /* row 0 = profile, n + 1 = action n */
     int hover_button;
+    int focus;                  /* button with the keyboard, or -1 = the rest */
     int error;                  /* message is an error */
     int show_capture;           /* the last capture's message is current */
     char message[256];
@@ -52,6 +53,8 @@ static void show_result(int failed, const char *text)
 
 /* ---- layout (logical px) ------------------------------------------------ */
 
+static const char *button_label(int i);
+
 typedef struct Layout {
     HwRect panel, title, help, field, hint;
     HwRect button[BUTTONS];
@@ -64,12 +67,12 @@ static void layout(HwView v, HwList *list, Layout *lo)
     int compact = v.w < 380 || v.h < 240;
     int margin = compact ? 4 : 10, line = compact ? 9 : 16;
     int top = compact ? 18 : 24, button_h = compact ? 12 : 18;
-    int help_h = 4 * line + 6;
+    int help_h = (compact ? 5 : 4) * line + 6, hint_h = compact ? 2 * line : line;
     memset(lo, 0, sizeof *lo);
     lo->font = compact ? HW_FONT_8 : HW_FONT_14;
     int w = v.w - 2 * margin, max_h = v.h - 2 * margin;
     if (w > 620) w = 620;
-    int rest = top + 6 + help_h + 4 + button_h + 4 + line + 2;
+    int rest = top + 6 + help_h + 4 + button_h + 4 + hint_h + 2;
     int rows = host_action_count() + 1;
     int row_h = (max_h - rest) / rows;
     if (row_h > 18) row_h = 18;
@@ -83,20 +86,19 @@ static void layout(HwView v, HwList *list, Layout *lo)
     lo->panel = p;
     lo->title = in;
     HwRect rect = { in.x, p.y + top, in.w, rows_h };
-    hw_list_layout(list, rect, rows, row_h);
+    hw_list_layout_at(list, rect, rows, row_h, g.row);
     in.y = rect.y + rows_h + 6;
     in.h = help_h;
     lo->help = in;
     in.h = compact ? 14 : 20;
     lo->field = in;
     in.y = lo->help.y + help_h + 4;
-    int bw = (in.w - (BUTTONS - 1) * 6) / BUTTONS;
-    for (int i = 0; i < BUTTONS; i++) {
-        HwRect b = { in.x + i * (bw + 6), in.y, bw, button_h };
-        lo->button[i] = b;
-    }
+    in.h = button_h;
+    const char *labels[BUTTONS];
+    for (int i = 0; i < BUTTONS; i++) labels[i] = button_label(i);
+    hw_button_row(in, 6, labels, BUTTONS, lo->button);
     in.y += button_h + 4;
-    in.h = (int)lo->font;
+    in.h = hint_h - line + (int)lo->font;
     lo->hint = in;
 
     HwRect r = { 0, 0, in.w, 0 };
@@ -106,6 +108,7 @@ static void layout(HwView v, HwList *list, Layout *lo)
     if (lo->slot_cols > SLOT_COLS_MAX) lo->slot_cols = SLOT_COLS_MAX;
     lo->pad_cols = cols * 3 / 20;
     if (lo->pad_cols > PAD_COLS_MAX) lo->pad_cols = PAD_COLS_MAX;
+    if (lo->pad_cols < 6) lo->pad_cols = 6;     /* its title */
     lo->label_cols = cols - 2 * (lo->slot_cols + 1) - (lo->pad_cols + 1);
 }
 
@@ -279,6 +282,7 @@ static void do_ready(void)
 {
     if (host_pages_open(g.pages, HOST_PAGE_PROFILES) == HOST_UI_EVENT_IGNORED) return;
     g.mode = MODE_LIST;
+    g.focus = -1;
     show_result(0, "");
 }
 
@@ -292,6 +296,24 @@ static void do_cancel(void)
     show_result(0, "");
 }
 
+/* A button in MODE_LIST. */
+static int do_button(int i)
+{
+    if (i == 3) return host_pages_close(g.pages, HOST_PAGE_SHORTCUTS);
+    if (i == 0) do_primary();
+    else if (i == 1) do_clear();
+    else do_reset();
+    return HOST_UI_EVENT_HANDLED;
+}
+
+/* Tab in a question or while naming: the field, then the buttons shown. */
+static void step_answer(HostUiKey key)
+{
+    do {
+        if (!hw_focus_key(&g.focus, BUTTONS, key)) return;
+    } while (g.focus < 0 ? page_mode() != MODE_NAME : !button_label(g.focus));
+}
+
 /* ---- page callbacks ----------------------------------------------------- */
 
 static void page_open(void *user)
@@ -300,7 +322,7 @@ static void page_open(void *user)
     g.mode = MODE_LIST;
     g.row = host_action_count() ? 1 : 0;
     g.slot = 0;
-    g.hover_button = -1;
+    g.hover_button = g.focus = -1;
     g.list.scroll.offset = 0;
     g.list.scroll.dragging = 0;
 }
@@ -318,12 +340,17 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
     (void)user;
     if (page_mode() != MODE_LIST) {
         /* A running capture gets its keys from host_actions_key(), not here. */
-        if (key == HOST_UI_KEY_ESCAPE || key == HOST_UI_KEY_F9) {
+        if (key == HOST_UI_KEY_ESCAPE || key == HOST_UI_KEY_F9 ||
+            (key == HOST_UI_KEY_ENTER && g.focus == 3)) {
             do_cancel();
+            g.focus = -1;
+        } else if (key == HOST_UI_KEY_ENTER && page_mode() == MODE_NAME && g.focus == 1) {
+            do_ready();
         } else if (key == HOST_UI_KEY_ENTER) {
             do_accept();
-        } else if (page_mode() == MODE_NAME && key == HOST_UI_KEY_TAB) {
-            do_ready();
+            if (page_mode() == MODE_LIST) g.focus = -1;
+        } else if (key == HOST_UI_KEY_TAB || key == HOST_UI_KEY_BACKTAB) {
+            step_answer(key);
         } else if (page_mode() == MODE_NAME) {
             show_result(0, "");
             hw_field_key(&g.field, key, mods, host_clipboard());
@@ -332,7 +359,13 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
     }
     Layout lo;
     layout(view, &g.list, &lo);
+    if (hw_focus_key(&g.focus, BUTTONS, key)) {
+        while (g.focus >= 0 && !button_label(g.focus))
+            hw_focus_key(&g.focus, BUTTONS, key);
+        return HOST_UI_EVENT_HANDLED;
+    }
     if (hw_list_key(&g.list, &g.row, key)) {
+        g.focus = -1;
         show_result(0, "");
         return HOST_UI_EVENT_HANDLED;
     }
@@ -342,10 +375,8 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
             return HOST_UI_EVENT_IGNORED;       /* closes the page */
         case HOST_UI_KEY_LEFT:
         case HOST_UI_KEY_RIGHT:
-        case HOST_UI_KEY_TAB:
-        case HOST_UI_KEY_BACKTAB:
         {
-            int dir = key == HOST_UI_KEY_LEFT || key == HOST_UI_KEY_BACKTAB ? -1 : 1;
+            int dir = key == HOST_UI_KEY_LEFT ? -1 : 1;
             if (g.row) g.slot = (g.slot + dir + HOST_ACTION_SLOTS) % HOST_ACTION_SLOTS;
             else do_switch_profile(dir);
             break;
@@ -354,6 +385,11 @@ static int page_key(void *user, HostUiKey key, unsigned mods, HwView view)
             if (!g.row) break;          /* it would be typed into the name */
             /* fall through */
         case HOST_UI_KEY_ENTER:
+            if (g.focus >= 0) {
+                int r = do_button(g.focus);
+                g.focus = -1;
+                return r;
+            }
             do_primary();
             break;
         case HOST_UI_KEY_DELETE:
@@ -391,18 +427,13 @@ static int page_mouse(void *user, const HwMouse *m, HwView view)
             g.hover_button = i;
     if (press && g.hover_button >= 0) {
         int i = g.hover_button;
+        g.focus = -1;
         if (mode != MODE_LIST) {
             if (i == 0) do_accept();
             else if (i == 1) do_ready();
             else do_cancel();
-        } else if (i == 3) {
-            return host_pages_close(g.pages, HOST_PAGE_SHORTCUTS);
-        } else if (i == 0) {
-            do_primary();
-        } else if (i == 1) {
-            do_clear();
         } else {
-            do_reset();
+            return do_button(i);
         }
         return HOST_UI_EVENT_HANDLED;
     }
@@ -411,6 +442,7 @@ static int page_mouse(void *user, const HwMouse *m, HwView view)
     int row = hw_list_hit(&g.list, m->x, m->y);
     if (row < 0) return HOST_UI_EVENT_HANDLED;
     g.row = row;
+    g.focus = -1;
     show_result(0, "");
     for (int s = 0; s < (row ? HOST_ACTION_SLOTS : 1); s++) {
         HwRect r;
@@ -472,9 +504,9 @@ static HwColor build_help(char *out, size_t outsz)
     }
     if (!g.row) {
         snprintf(out, outsz, "%s", host_text("shortcuts.profile.help",
-                 "A profile is a named set of shortcuts.  A new one starts as a "
-                 "copy of this one, or ready-made for a keyboard, a mouse or "
-                 "one hand.  Ctrl+Shift+F9 always opens the Lovelock menu."));
+                 "A profile is a named set of shortcuts.  A new one is a "
+                 "copy of this one, or ready-made for one hand, a keyboard "
+                 "or a mouse.  Ctrl+Shift+F9 always opens the menu."));
         return HW_COL_TEXT;
     }
     int i = g.row - 1;
@@ -528,7 +560,7 @@ static void page_render(void *user, HwCtx *c)
         if (!hw_list_row(&g.list, row, &r)) continue;
         int sel = row == g.row;
         int y = r.y + (r.h - (int)font) / 2;
-        hw_list_draw_row(c, r, sel ? HW_SELECTED : 0);
+        hw_list_draw_row(c, r, sel ? HW_SELECTED | (g.focus < 0 ? 0 : HW_INACTIVE) : 0);
         hw_text(c, r.x + 4, y, font,
                 row ? host_action_label(row - 1) :
                       host_text("shortcuts.profile", "Profile"), lo.label_cols,
@@ -552,7 +584,8 @@ static void page_render(void *user, HwCtx *c)
                 }
                 if (sel && s == g.slot) {
                     hw_fill(c, box, hw_color(c, HW_COL_FIELD));
-                    hw_frame(c, box, hw_color(c, HW_COL_SELECTION_BORDER));
+                    if (g.focus < 0)
+                        hw_focus_ring(c, box, hw_color(c, HW_COL_SELECTION_BORDER));
                     if (mode == MODE_LISTEN) snprintf(text, sizeof text, "...");
                 }
             }
@@ -566,7 +599,7 @@ static void page_render(void *user, HwCtx *c)
     HwRect rule = { lo.help.x, lo.help.y - 3, lo.help.w, 1 };
     hw_fill(c, rule, hw_color(c, HW_COL_PANEL_BORDER));
     if (mode == MODE_NAME) {
-        hw_field_draw(c, lo.field, &g.field, HW_FOCUSED);
+        hw_field_draw(c, lo.field, &g.field, g.focus < 0 ? HW_FOCUSED : 0);
     } else {
         char help[512];
         HwColor col = build_help(help, sizeof help);
@@ -578,7 +611,8 @@ static void page_render(void *user, HwCtx *c)
     for (int i = 0; i < BUTTONS; i++)
         if (button_label(i))
             hw_button(c, lo.button[i], button_label(i),
-                      i == g.hover_button ? HW_HOVERED : 0);
+                      (i == g.hover_button ? HW_HOVERED : 0) |
+                      (i == g.focus ? HW_FOCUSED : 0));
 
     /* The last capture's outcome stays until the next action. */
     const HostCapture *cap = host_capture();
@@ -589,7 +623,7 @@ static void page_render(void *user, HwCtx *c)
         col = HW_COL_TEXT_WARN;
         if (!*hint) {
             hint = host_text("shortcuts.hint.name",
-                             "Name of the new profile  Enter create  Tab ready-made  Esc cancel");
+                             "Name of the new profile  Enter create  Tab buttons  Esc cancel");
             col = HW_COL_TEXT_MUTED;
         }
     } else if (mode == MODE_LISTEN) {
@@ -612,8 +646,7 @@ static void page_render(void *user, HwCtx *c)
                       "Left/Right switch  Enter new  Del delete  Esc back");
         col = HW_COL_TEXT_MUTED;
     }
-    hw_text(c, lo.hint.x, lo.hint.y, lo.font, hint, lo.hint.w / HW_FONT_W,
-            hw_color(c, col));
+    hw_text_lines(c, lo.hint, lo.font, hint, 1, hw_color(c, col));
 }
 
 static const HostPageDef g_page = {
@@ -625,7 +658,7 @@ int host_shortcuts_page_register(HostPages *pages, const char *notice)
 {
     memset(&g, 0, sizeof g);
     g.pages = pages;
-    g.hover_button = -1;
+    g.hover_button = g.focus = -1;
     show_result(1, notice ? notice : "");
     return host_pages_register(pages, &g_page, NULL);
 }

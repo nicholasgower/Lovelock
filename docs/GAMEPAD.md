@@ -68,7 +68,8 @@ gamepad can do all of it:
 | Gamepad on that page | Does |
 |---|---|
 | Up, down | Choose a function |
-| LB, RB | Choose one of its two keys or its button |
+| Left, right | Choose one of its two keys or its button |
+| LB, RB | Go to the buttons below the list and back |
 | A | Change it: press the new button.  The directional pad cancels |
 | X, Y | Clear it; reset the function |
 | A or B, when asked about a button in use | Move it here, or keep it |

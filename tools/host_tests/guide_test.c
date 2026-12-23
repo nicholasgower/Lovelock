@@ -11,6 +11,7 @@
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/guest_windows.h"
 #include "recomp/host/guide_cards.h"
 #include "recomp/host/guide_checklist.h"
@@ -318,6 +319,11 @@ static void test_panel(void)
 
     setup(640, 350);
     guide_checklist_show(1);
+    layout_check(&g_pages, "guide panel");
+    guide_seen_load("step.planet,step.speed,step.land,step.graph,step.save");
+    guide_panel_refresh();
+    layout_check(&g_pages, "guide panel, all done");
+    guide_seen_load("");
     guide_panel_set_covered(1);         /* the game shows a dialog */
     CHECK(!host_pages_visible(&g_pages) && guide_panel_wanted());
     CHECK(mouse(HW_MOUSE_DOWN, 500, 100) == HOST_UI_EVENT_IGNORED);
@@ -366,6 +372,11 @@ static void test_page(void)
     CHECK(!strcmp(guide_seen_text(), "other.thing") && g_wish == 1);
     int title = row_of("Goals: Random World");
     CHECK(guide_page_row_rect(title, &r) && click(r) && guide_page_selected() == again);
+    key(HOST_UI_KEY_HOME);
+    for (int k = 1; k < guide_page_rows(); k++) {
+        layout_check(&g_pages, guide_page_label(guide_page_selected()));
+        key(HOST_UI_KEY_DOWN);
+    }
     key(HOST_UI_KEY_ESCAPE);
     CHECK(!host_pages_is_open(&g_pages, HOST_PAGE_GUIDE));
 
@@ -422,6 +433,7 @@ static void test_cards(void)
         CHECKF(id && !strcmp(id, want[i].id), "window %d: %s", want[i].window,
                id ? id : "no card");
         CHECK(guide_cards_current() >= 0 && guide_seen_has(want[i].id));
+        layout_check(&g_pages, want[i].id);
         CHECK(!look(want[i].window) && guide_cards_current() >= 0);     /* stays */
         if (i & 1) {
             CHECK(guide_panel_button_rect(0, &b) && click(b));  /* Got it */
@@ -522,6 +534,7 @@ static void test_goals(void)
     guide_goals_show(1);
     CHECK(!goals(0, 0, 9, 9) && guide_panel_wanted());          /* no planet: what to do */
     CHECK(!guide_panel_button_rect(1, &b));                     /* and no hint yet */
+    layout_check(&g_pages, "goals, no planet");
     CHECK(!goals(1, 0, 0, 0) && !goals(1, 600, 0, 0));
     CHECK(guide_panel_button_rect(1, &b) && guide_panel_rect(&r) && click(b));
     CHECK(guide_panel_rect(&r2) && r2.h > r.h && guide_panel_whole());      /* the hint */
@@ -552,6 +565,7 @@ static void test_goals(void)
 
     /* The end: it stays until it is closed, also on a new planet. */
     CHECK(guide_panel_wanted() && !guide_panel_button_rect(1, &b));
+    layout_check(&g_pages, "goals, the end");
     CHECK(!goals(1, 0, 0, 0) && !strcmp(guide_seen_text(), ALL_GOALS));
     CHECK(guide_panel_button_rect(0, &b) && click(b));
     CHECK(g_goals_wish == 0 && !guide_goals_shown() && !guide_panel_wanted());
@@ -576,6 +590,7 @@ static void test_goals(void)
             CHECK(guide_panel_button_rect(1, &b) && click(b));
             CHECKF(guide_panel_whole() && guide_panel_rect(&r) && drawn_outside(r) == 0,
                    "goal %d at %dx%d", i, size[k][0], size[k][1]);
+            if (k == 1) layout_check(&g_pages, "goals, hint");
         }
     }
 }

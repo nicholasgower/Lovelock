@@ -15,17 +15,19 @@ const char *host_osd_text(void) { return g_brief[0] ? g_brief : g_lasting; }
  * either side from top to bottom. */
 static void osd_render(void *user, HwCtx *c)
 {
-    enum { MARGIN = 8, PAD = 8, TOP = 22, H = 22 };
+    enum { MARGIN = 8, PAD = 8, TOP = 22, H = 22, LINES = 4 };
     int max = (c->view.w - 2 * (MARGIN + PAD)) / HW_FONT_W;
     int cols = hw_text_cols(host_osd_text());
     (void)user;
     if (cols > max) cols = max;
     if (cols <= 0) return;
-    int w = cols * HW_FONT_W + 2 * PAD;
-    HwRect r = { (c->view.w - w) / 2, TOP, w, H };
+    int lines = hw_text_wrap_count(host_osd_text(), cols);
+    if (lines > LINES) lines = LINES;
+    int w = cols * HW_FONT_W + 2 * PAD, text_h = lines * HW_FONT_14;
+    HwRect r = { (c->view.w - w) / 2, TOP, w, text_h + H - HW_FONT_14 };
+    HwRect in = { r.x + PAD, r.y + (H - HW_FONT_14) / 2, cols * HW_FONT_W, text_h };
     hw_panel(c, r);
-    hw_text(c, r.x + PAD, r.y + (H - 14) / 2, HW_FONT_14, host_osd_text(), cols,
-            hw_color(c, HW_COL_TEXT));
+    hw_text_lines(c, in, HW_FONT_14, host_osd_text(), 0, hw_color(c, HW_COL_TEXT));
 }
 
 static const HostPageDef g_page = {

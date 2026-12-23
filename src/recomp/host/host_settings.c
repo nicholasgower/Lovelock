@@ -76,6 +76,14 @@ static const HostChoice g_screenshot_choices[] = {
     { "png", NULL }, { "bmp", NULL }, { NULL, NULL }
 };
 
+/* In HostLook order (host_theme.h). */
+static const HostChoice g_contrast_choices[] = {
+    { "auto", NULL }, { "normal", NULL }, { "high", NULL }, { NULL, NULL }
+};
+static const HostChoice g_text_size_choices[] = {
+    { "auto", NULL }, { "normal", NULL }, { "large", NULL }, { NULL, NULL }
+};
+
 /* In MapInspectorMode order. */
 static const HostChoice g_pointer_size_choices[] = {
     { "normal", NULL }, { "large", NULL }, { "huge", NULL }, { NULL, NULL }
@@ -204,8 +212,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     [HOST_UI_SET_PALETTE] = {
         .key = "palette", .label = "Colours",
         .help = DISPLAY_HELP(
-                "Sets for colour blindness, or with more contrast.  Boxes: the "
-                "game's colours above, the set's below."),
+                "Sets for colour blindness or more contrast in the game; for "
+                "menus, see Menu contrast.  Boxes: old colours above, new below."),
         .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_ENUM,
         .def = "original", .choices = g_palette_choices,
         .env = "SIMEARTH_PALETTE",
@@ -964,6 +972,43 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# screenshot_format = png # png | bmp (F12 files under work/)\n"
         "\n",
         .apply = host_apply_screenshot_format,
+    },
+    [HOST_UI_SET_UI_CONTRAST] = {
+        .key = "ui_contrast", .label = "Menu contrast",
+        .help = "For Lovelock's menus; for the game, see Colours.  High is black and "
+                "white with yellow marks.  Auto follows a Windows contrast theme.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "auto", .choices = g_contrast_choices,
+        .env = "SIMEARTH_UI_CONTRAST",
+        .cli_value = "--ui-contrast", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --ui-contrast auto|normal|high\n"
+        "                          colors of Lovelock's own menus (default auto:\n"
+        "                          high under a Windows contrast theme; env\n"
+        "                          SIMEARTH_UI_CONTRAST)\n",
+        .prefs_line =
+        "# ui_contrast = auto     # auto | normal | high (Lovelock's own menus)\n",
+        .apply = host_apply_ui_contrast,
+    },
+    [HOST_UI_SET_UI_TEXT_SIZE] = {
+        .key = "ui_text_size", .label = "Menu text size",
+        .help = "Text of Lovelock's own menus.  Large is as big as the window "
+                "allows.  Auto follows a Windows text size of 150% or more.",
+        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+        .def = "auto", .choices = g_text_size_choices,
+        .env = "SIMEARTH_UI_TEXT_SIZE",
+        .cli_value = "--ui-text-size", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --ui-text-size auto|normal|large\n"
+        "                          text of Lovelock's own menus (default auto:\n"
+        "                          large if Windows shows text at 150% or more;\n"
+        "                          env SIMEARTH_UI_TEXT_SIZE)\n",
+        .prefs_line =
+        "# ui_text_size = auto    # auto | normal | large (Lovelock's own menus)\n"
+        "\n",
+        .apply = host_apply_ui_text_size,
     },
     [HOST_UI_SET_GAME_DIR] = {
         .key = "game_dir", .label = "Game dir",

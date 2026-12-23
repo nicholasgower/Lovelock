@@ -37,6 +37,7 @@
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
+#include "recomp/host/host_theme.h"
 #include "recomp/host/autosave.h"
 #include "recomp/host/save_service.h"
 #include "recomp/host/save_txn.h"
@@ -3715,6 +3716,25 @@ static void ui_mute_minimized_update(void)
     ui_mute_sources_changed(before);
 }
 
+/* The look of Lovelock's own pages; "auto" follows the system. */
+static HostLook g_ui_contrast, g_ui_text_size;
+
+static void ui_theme_update(void)
+{
+    static const HwTheme *shown;
+    const HwTheme *t = host_theme_for(g_ui_contrast, g_ui_text_size, host_theme_system());
+    HostPages *pages = host_ui_pages(&g_host_ui);
+    if (!pages || pages->theme == t) return;
+    host_pages_set_theme(pages, t);
+    if (shown || t != hw_theme_default()) {
+        char line[64];
+        snprintf(line, sizeof line, "[UI] look high_contrast=%d large_text=%d",
+                 t->strong_focus, t->large_text);
+        ui_host_ui_log(NULL, line);
+    }
+    shown = t;
+}
+
 static int g_pause_unfocused, g_pause_minimized;    /* settings of the same names */
 
 /* The window or a setting changed.  Like the overlay's, each pause is taken back
@@ -3733,6 +3753,7 @@ static void ui_window_changed(int focused, int minimized)
     if (!focus && minimized == g_window.minimized) return;
     g_window.focused = focused;
     g_window.minimized = minimized;
+    if (focus && focused) ui_theme_update();    /* back from the system's settings */
     ui_window_pause_update();
     ui_mute_minimized_update();
     if (focus && g_cpu) {
@@ -7757,6 +7778,24 @@ int host_apply_screenshot_format(const HostSettingValue *v, char *err,
     return 0;
 }
 
+int host_apply_ui_contrast(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_ui_contrast = (HostLook)v->i;
+    ui_theme_update();
+    return 0;
+}
+
+int host_apply_ui_text_size(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_ui_text_size = (HostLook)v->i;
+    ui_theme_update();
+    return 0;
+}
+
 int host_apply_mouse_wheel(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err;
@@ -8449,6 +8488,16 @@ static void preboot_work_dir(void)
         ensure_work_dir();
 }
 
+/* A page before the game starts.  A setting that could not be read is "auto". */
+static void preboot_pages_init(HostPages *pages)
+{
+    const HostSettingValue *v = g_host_settings.value;
+    host_pages_init(pages, NULL);
+    host_pages_set_theme(pages, host_theme_for((HostLook)v[HOST_UI_SET_UI_CONTRAST].i,
+                                               (HostLook)v[HOST_UI_SET_UI_TEXT_SIZE].i,
+                                               host_theme_system()));
+}
+
 /* Show the recorded errors in a window of their own and wait.  Returns 1 if the
  * player saw them, 0 if this run cannot show anything. */
 static int error_page_run(void)
@@ -8460,7 +8509,7 @@ static int error_page_run(void)
     int shown = 0;
     if (!host_error_count() || !preboot_available()) return 0;
     preboot_work_dir();
-    host_pages_init(&pages, NULL);
+    preboot_pages_init(&pages);
     unsigned actions = error_page_actions(&note);
     if (page_error_init(&page, &host, &pages) == 0 &&
         page_error_open(&page, actions, note) == 0)
@@ -8890,7 +8939,7 @@ static int setup_run(const char *exe, const char *data_dir, const char *only_for
         host_error_to_utf8(data_dir, data, sizeof data);
     }
     host_error_to_utf8(g_error_prefs, prefs, sizeof prefs);
-    host_pages_init(&pages, NULL);
+    preboot_pages_init(&pages);
     if (page_setup_init(&page, &host, &pages, prefs, data_dir ? data : NULL,
                         data_dir ? SETUP_T("data_fixed", "Set by --data-dir or the "
                                            "environment.") : NULL) != 0)
@@ -9692,6 +9741,9 @@ int main(int argc, char **argv)
         hui.meters = ui_host_ui_meters;
         hui.mute_sources = ui_host_ui_mute_sources;
         host_ui_init(&g_host_ui, &hui);
+        g_ui_contrast = (HostLook)val[HOST_UI_SET_UI_CONTRAST].i;
+        g_ui_text_size = (HostLook)val[HOST_UI_SET_UI_TEXT_SIZE].i;
+        ui_theme_update();
         /* Safe mode neither reads nor writes the shortcuts file. */
         ui_actions_init(&cpu, hs->safe_mode ? "" : prefs_path);
         ui_assist_init(val);

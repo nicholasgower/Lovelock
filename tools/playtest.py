@@ -8128,7 +8128,8 @@ def run_profile(args, verbose, name, row, steps, may_use):
             *(("press", k) for k in overlay_rows.menu_keys("settings")),
             ("press", "TAB"), ("press", "TAB"), ("press", "END"),
             *[("press", "UP")] * overlay_rows.ups_from_end("SHORTCUTS"),
-            ("press", "ENTER"), ("press", "UP"), ("press", "ENTER"), ("press", "TAB"),
+            ("press", "ENTER"), ("press", "UP"), ("press", "ENTER"),
+            ("press", "TAB"), ("press", "TAB"), ("press", "ENTER"),
             *[("press", "DOWN")] * row, ("snap", "profile"), ("press", "ENTER"),
             ("press", "F9")]
     script, holds, end = profile_script(pick)

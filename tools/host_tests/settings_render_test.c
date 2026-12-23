@@ -9,6 +9,8 @@
  * host-test-sources: src/recomp/host/host_settings.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
+#include "recomp/host/host_palette.h"
 #include "recomp/host_ui.h"
 #include "settings_stubs.h"
 
@@ -72,6 +74,7 @@ static void test_closed_and_open(int i)
         CHECK(g_ui.mode == modes[m]);
         memcpy(f, game, n);
         CHECK(host_ui_render_rgb(&g_ui, f, w, h) == 1);
+        if (!i) layout_check(&g_ui.pages, "settings");
         CHECK(memcmp(f, game, n) != 0);
         /* Every client pixel is at least dimmed, corners included. */
         long bright = 0;
@@ -116,6 +119,12 @@ static void test_hits(int i)
             continue;
         /* Keyboard navigation brings any row into view. */
         CHECK(settings_goto(&g_ui, row));
+        if (!i) layout_check(&g_ui.pages, "settings row");
+        /* Its color boxes stay clear of every name. */
+        for (int k = 0; !i && row == HOST_UI_SET_PALETTE && k < HOST_PALETTE_COUNT; k++) {
+            layout_check(&g_ui.pages, "color set");
+            host_ui_key_event(&g_ui, HOST_UI_KEY_RIGHT);
+        }
         int seen = host_ui_row_rect(&g_ui, row, &r);
         CHECKF(seen && inside(r, i), "%dx%d row %d visible", g_size[i].w,
                g_size[i].h, row);
@@ -143,6 +152,7 @@ static void test_hits(int i)
     /* The reset dialog has three buttons that fit side by side. */
     CHECK(settings_goto(&g_ui, HOST_UI_ROW_RESET_ALL));
     host_ui_key_event(&g_ui, HOST_UI_KEY_ENTER);
+    if (!i) layout_check(&g_ui.pages, "reset question");
     HostUiRect prev = { 0, 0, 0, 0 };
     for (int k = 0; k < 3; k++) {
         CHECK(host_ui_confirm_button_rect(&g_ui, k, &r));
@@ -266,6 +276,9 @@ static void test_capture(void)
 
 int main(void)
 {
+    /* The help below the list says the same. */
+    static const char *const notes[] = { "discard uns", "(current f", NULL };
+    la_data = notes;
     for (int i = 0; i < SIZES; i++) {
         test_closed_and_open(i);
         test_hits(i);

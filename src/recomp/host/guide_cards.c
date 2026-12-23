@@ -146,7 +146,7 @@ static void page_row(void *user, int i, GuideRow *out)
     } else if (i == ROW_SHOW) {
         out->label = g.shown ?
             host_text("cards.page.hide", "Stop explaining new windows") :
-            host_text("cards.page.show", "Explain each window the first time");
+            host_text("cards.page.show", "Explain windows the first time");
         out->help = host_text("cards.page.show.help",
             "A small card says what a game window is for when you first open it.  "
             "It never stops the game.");

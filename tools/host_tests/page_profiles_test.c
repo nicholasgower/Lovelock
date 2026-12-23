@@ -11,6 +11,7 @@
  * host-test-sources: src/recomp/host/host_palette.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/page_profiles.h"
 #include "recomp/host/page_shortcuts.h"
 #include "settings_stubs.h"
@@ -153,7 +154,17 @@ static void test_page(void)
     host_pages_open(host_ui_pages(&g_ui), HOST_PAGE_SHORTCUTS);
     key(HOST_UI_KEY_UP);
     key(HOST_UI_KEY_ENTER);
-    key(HOST_UI_KEY_TAB);
+    /* The list may shorten these; the shortcuts page has them in full below it. */
+    static const char *const listed[] = { "Open or", "Toggle f", "Save a s", "Pause or",
+                                          "Alt+Ent", "Ctrl+Shift+B", NULL };
+    la_data = listed;
+    layout_check(host_ui_pages(&g_ui), "name of a new profile");
+    key(HOST_UI_KEY_TAB);           /* Create */
+    key(HOST_UI_KEY_TAB);           /* Ready-made */
+    layout_check(host_ui_pages(&g_ui), "name, on Ready-made");
+    la_data = NULL;
+    CHECK(!is_open(HOST_PAGE_PROFILES));
+    key(HOST_UI_KEY_ENTER);
     CHECK(is_open(HOST_PAGE_PROFILES));
     CHECK(strstr(profiles_page_detail(), "It changes no settings") != NULL);
     key(HOST_UI_KEY_ESCAPE);
@@ -190,6 +201,7 @@ static void test_page(void)
           on(HOST_UI_SET_DRAG_LOCK) == 500);
     host_ui_step_setting(&g_ui, HOST_UI_SET_DRAG_LOCK, 3);
     click_button(PROFILES_USE);
+    layout_check(host_ui_pages(&g_ui), "profiles, already there");
     CHECK(strstr(profiles_page_message(), "already had") && host_profile_active() == 1 &&
           host_profile_count() == 2 && on(HOST_UI_SET_DRAG_LOCK) == 800);
 
@@ -201,6 +213,7 @@ static void test_page(void)
            profiles_page_detail());
     key(HOST_UI_KEY_ENTER);
     CHECK(!on(HOST_UI_SET_STICKY_MODIFIERS) && host_profile_active() == 2);
+    layout_check(host_ui_pages(&g_ui), "profiles, fixed setting");
     CHECKF(strstr(profiles_page_message(), "fixed by CLI"), "%s", profiles_page_message());
 
     /* No room: nothing changes at all. */
@@ -213,9 +226,24 @@ static void test_page(void)
     host_pages_open(host_ui_pages(&g_ui), HOST_PAGE_PROFILES);
     pick(3);
     key(HOST_UI_KEY_ENTER);
+    layout_check(host_ui_pages(&g_ui), "profiles, no room");
     CHECK(strstr(profiles_page_message(), "at most") && !on(HOST_UI_SET_DRAG_LOCK));
     click_button(PROFILES_CLOSE);
     CHECK(!is_open(HOST_PAGE_PROFILES));
+}
+
+/* Every profile, with the focus on each part of the page. */
+static void test_looks(void)
+{
+    setup();
+    host_pages_open(host_ui_pages(&g_ui), HOST_PAGE_PROFILES);
+    for (int row = 0; row < ready_profile_count(); row++) {
+        pick(row);
+        for (int k = 0; k < PROFILES_AREAS; k++) {
+            layout_check(host_ui_pages(&g_ui), ready_profile(row)->name);
+            key(HOST_UI_KEY_TAB);
+        }
+    }
 }
 
 static void test_sizes(void)
@@ -256,6 +284,7 @@ int main(void)
 {
     test_profiles();
     test_page();
+    test_looks();
     test_sizes();
     remove(PREFS);
     remove(SHORTCUTS);

@@ -6,6 +6,7 @@
  * host-test-sources: src/recomp/host/host_widgets.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/host_osd.h"
 
 static HostPages g_p;
@@ -42,6 +43,10 @@ int main(void)
         host_osd_show("Speed: Fast", 1000, 0xFFFFFF00ul);
         CHECKF(drawn(&middle) > 100 && middle, "%dx%d", size[i][0], size[i][1]);
     }
+
+    host_osd_show("Could not save the screenshot: there is no space left on the "
+                  "disk.  Free some and try again.", 1000, 0);
+    layout_check(&g_p, "long message");
 
     /* Never takes input or counts as an open page that pauses the game. */
     CHECK(!host_pages_modal_open(&g_p));

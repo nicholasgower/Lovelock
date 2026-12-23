@@ -9,6 +9,7 @@
  * host-test-sources: src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/assist.h"
 #include "recomp/host/guest_assist.h"
 #include "recomp/host/host_osd.h"
@@ -108,6 +109,10 @@ static void test_mouse_and_draw(void)
         HwRect r;
         setup(w, h);
         CHECK(host_pages_render(&g_pages, &s) == 1);
+        for (int k = 0; !i && k < ASSIST_COUNT + 2; k++) {
+            layout_check(&g_pages, "assists");
+            key(HOST_UI_KEY_DOWN);
+        }
         for (int row = 0; row < ASSIST_COUNT + 2; row++) {
             for (int k = 0; k < 8 && !assist_page_row(row, &r); k++)
                 host_pages_mouse(&g_pages, HW_MOUSE_WHEEL, w / 2, h / 2, 0, -1);

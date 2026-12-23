@@ -178,6 +178,12 @@ overlay use (default) nothing is drawn or logged.
                         SIMEARTH_GOALS; see docs/GUIDE.md)
 --screenshot-format png|bmp
                         F12 file format (default png; see "F12 host screenshot")
+--ui-contrast auto|normal|high
+                        colors of Lovelock's own menus (default auto; env
+                        SIMEARTH_UI_CONTRAST; see docs/OVERLAY.md)
+--ui-text-size auto|normal|large
+                        text of Lovelock's own menus (default auto; env
+                        SIMEARTH_UI_TEXT_SIZE)
 --prefs FILE            host prefs file (overrides SIMEARTH_PREFS)
 --data-dir DIR          folder for everything Lovelock writes (overrides
                         RECOMPLAUNCHER_DATA, LOVELOCK_DATA and prefs save_dir)
@@ -218,7 +224,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_EVENT_LOG`,
    `SIMEARTH_EVENT_TOAST`, `SIMEARTH_CHECKLIST`, `SIMEARTH_OPEN_FILES`,
    `SIMEARTH_RECENT_FILES`, `SIMEARTH_START_WITH`, `SIMEARTH_SCREEN_CARDS`,
-   `SIMEARTH_GOALS`)
+   `SIMEARTH_GOALS`, `SIMEARTH_UI_CONTRAST`,
+   `SIMEARTH_UI_TEXT_SIZE`)
 3. host prefs file
 4. built-in default
 
@@ -308,6 +315,8 @@ checklist = off        # list of first things to try (docs/GUIDE.md)
 screen_cards = off     # explain each game window once (docs/GUIDE.md)
 goals = off            # goals for a Random World (docs/GUIDE.md)
 screenshot_format = png # png | bmp (F12 files)
+ui_contrast = auto     # auto | normal | high (docs/OVERLAY.md, "Accessibility")
+ui_text_size = auto    # auto | normal | large
 game_dir = C:\path\to\SimEarth   # used only when --game-dir/SIMEARTH_DIR absent
 exe = C:\path\to\SIMEARTH.EXE    # fallback when --exe absent (restart required)
 save_dir = C:\path\to\saves       # folder for planets only; may be synced
@@ -631,8 +640,8 @@ The mouse works too: click a shortcut to change it, or use the buttons.
   checks the key the game would receive.
 - **Not allowed:** Esc, Alt+Tab, Alt+F4, the left and right mouse button, and modifier or lock keys on their own.
 - **Profiles** are named sets of shortcuts, eight at most.  Select the Profile row,
-  then Left/Right switches, Enter makes a copy under a new name or (Tab)
-  a [ready-made one](ACCESSIBILITY.md#ready-made-profiles) for one hand, only a keyboard
+  then Left/Right switches, Enter makes a copy under a new name or, with
+  the **Ready-made** button, a [ready-made one](ACCESSIBILITY.md#ready-made-profiles) for one hand, only a keyboard
   or only a mouse, Delete deletes and
   Backspace resets all shortcuts in it.
 - **Extra modifiers.**  F9, F11, F12 and Enter also work with more modifiers held

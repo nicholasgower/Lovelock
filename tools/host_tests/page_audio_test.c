@@ -10,6 +10,7 @@
  * host-test-sources: src/recomp/host/page_audio.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host/page_audio.h"
 #include "recomp/audio_output.h"
 #include "settings_stubs.h"
@@ -68,6 +69,7 @@ static void draw(int w, int h)
     static uint8_t rgb[1280 * 700 * 3];
     memset(rgb, 0, sizeof rgb);
     CHECK(host_ui_render_rgb(&g_ui, rgb, w, h) == 1);
+    layout_check(&g_ui.pages, "output device");
 }
 
 static void open_page(const char *text, HostUiSource source, int w, int h)

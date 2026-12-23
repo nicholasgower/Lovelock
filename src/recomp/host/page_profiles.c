@@ -179,16 +179,18 @@ static void layout(HwView v, Layout *lo)
         lo->button[i] = b;
         x += b.w + 6;
     }
-    int mh = 2 * (line + lo->gap), dy = l.y + l.h + 4;
+    /* The message has as many lines as it needs, and none without a message. */
+    int lines = g.message[0] ? hw_text_wrap_count(g.message, in.w / HW_FONT_W) : 0;
+    int mh = lines * (line + lo->gap), dy = l.y + l.h + 4;
     HwRect m = { in.x, by - 4 - mh, in.w, mh };
-    HwRect d = { in.x, dy, in.w, m.y - 4 - dy };
+    HwRect d = { in.x, dy, in.w, m.y - (mh ? 4 : 0) - dy };
     HwRect body = { d.x + 5, d.y + 4, d.w - 10 - HW_SCROLLBAR_W, d.h - 8 };
     HwRect track = { d.x + d.w - HW_SCROLLBAR_W - 1, body.y, HW_SCROLLBAR_W, body.h };
     lo->message = m;
     lo->detail = d;
     lo->body = body;
     lo->track = track;
-    hw_list_layout(&g.list, l, READY, row);
+    hw_list_layout_at(&g.list, l, READY, row, g.row);
     hw_scroll_set(&g.scroll, hw_text_wrap_count(g.detail, body.w / HW_FONT_W) *
                              (line + lo->gap), body.h);
 }
@@ -321,14 +323,16 @@ static void page_render(void *user, HwCtx *c)
         HwRect r;
         if (!hw_list_row(&g.list, i, &r)) continue;
         hw_list_draw_row(c, r, (i == g.row ? HW_SELECTED : 0) |
+                               (g.area == PROFILES_LIST ? 0 : HW_INACTIVE) |
                                (i == g.hover ? HW_HOVERED : 0));
         hw_text(c, r.x + 4, r.y + (r.h - (int)lo.font) / 2, lo.font, g_ready[i].name,
                 (r.w - 8) / HW_FONT_W,
                 hw_color(c, i == g.row ? HW_COL_TEXT_SELECTED : HW_COL_TEXT));
     }
     hw_clip_pop(c);
-    hw_frame(c, lo.detail, hw_color(c, g.area == PROFILES_DETAIL ? HW_COL_SELECTION_BORDER
-                                                                 : HW_COL_PANEL_BORDER));
+    hw_frame(c, lo.detail, hw_color(c, HW_COL_PANEL_BORDER));
+    if (g.area == PROFILES_DETAIL)
+        hw_focus_ring(c, lo.detail, hw_color(c, HW_COL_SELECTION_BORDER));
     HwRect text = lo.body;
     text.y -= g.scroll.offset;
     text.h = g.scroll.content;

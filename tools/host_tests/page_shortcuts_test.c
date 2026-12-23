@@ -13,6 +13,7 @@
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
+#include "layout_audit.h"
 #include "recomp/host_ui.h"
 #include "settings_stubs.h"
 #include "recomp/host/host_actions.h"
@@ -277,6 +278,10 @@ static void test_render(void)
             if (step == 6) ui_key(HOST_UI_KEY_ESCAPE), ui_key(HOST_UI_KEY_BACKSPACE);
             memset(now, 0x55, bytes);
             CHECK(host_ui_render_rgb(&g_ui, now, w, h));
+            /* The text below the list has the whole name. */
+            static const char *const names[] = { "Save a s", "Toggle f", "Open or", NULL };
+            la_data = names;
+            if (!i) layout_check(g_pages, "shortcuts");
             CHECKF(memcmp(now, was, bytes) != 0, "%dx%d: step %d looks the same",
                    w, h, step);
             memcpy(was, now, bytes);

@@ -4,6 +4,12 @@
 
 ### Added
 
+- **High contrast and large text for Lovelock's menus (`docs/OVERLAY.md`, #59):**
+  **Menu contrast** and **Menu text size** on the Display tab change every page
+  Lovelock draws, including the error page and first-run setup.  Both follow Windows
+  unless you choose: a contrast theme, or a text size of 150% or more.  Tab now
+  reaches the buttons of the sound device, shortcut and reference pages, and text
+  that was cut off in small windows now fits.  The game itself looks the same.
 - **Gamepad support (`docs/GAMEPAD.md`, #48):** connect a gamepad and play, next to
   the mouse and keyboard.  The left stick or directional pad moves the pointer, A
   clicks, B cancels, the right stick scrolls the map, and Start opens the Lovelock

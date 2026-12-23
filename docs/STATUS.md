@@ -155,7 +155,7 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  69,169 game-free C checks + 70 headless boot cases (113 on SDL2) for the tabbed Ctrl+F9 settings
+  2,673,546 game-free C checks + 70 headless boot cases (113 on SDL2) for the tabbed Ctrl+F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 589 recorded option cases.
 - **Pointer options (`docs/QOL.md`, #50):** speed, acceleration, ring and size work on
@@ -166,6 +166,10 @@ link here from other documents.
   the guide pages, restart and quit; time can stop while it is open.  Covered by
   `tools/host_tests/page_hub_test.c`, two boot cases and the `lovelock_menu` playtest.
   Not yet tried in a real window.
+- **Accessible menus (`docs/OVERLAY.md`, #59):** a high contrast look and large text
+  for every page Lovelock draws, by setting or from Windows.  Every page's test
+  checks its layout, contrast and focus in each look.  Not yet looked at on a real
+  desktop, and screen readers cannot read the pages.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
   come back on the next start.  Covered by 970 C checks and, on SDL's dummy
   driver, 20 boot cases; not yet tried in a real window or on two monitors.

@@ -250,7 +250,8 @@ static void draw_row(HwCtx *c, const Layout *lo, int i, HwRect r)
                                          ? info->date : recents_state_text(info->state);
     int sel = i == g.row, y = r.y + (r.h - (int)lo->font) / 2;
     int cols = (r.w - 8) / HW_FONT_W, k = hw_text_cols(right);
-    hw_list_draw_row(c, r, (sel ? HW_SELECTED : 0) | (i == g.hover ? HW_HOVERED : 0));
+    hw_list_draw_row(c, r, (!sel ? 0 : HW_SELECTED |
+                               (g.area == RECENTS_LIST ? 0 : HW_INACTIVE)) | (i == g.hover ? HW_HOVERED : 0));
     if (k > cols * 2 / 3) k = cols * 2 / 3;
     hw_text(c, r.x + 4, y, lo->font, host_path_base(recents_path(i)), cols - k - 1,
             hw_color(c, sel ? HW_COL_TEXT_SELECTED : HW_COL_TEXT));
@@ -289,12 +290,15 @@ static void page_render(void *user, HwCtx *c)
     hw_panel(c, lo.panel);
     hw_text(c, lo.title.x, lo.title.y, lo.font, host_text("recents.title", "Recent planets"),
             lo.title.w / HW_FONT_W, hw_color(c, HW_COL_TITLE));
-    if (!recents_count())
+    if (!recents_count()) {
         hw_text_box(c, hw_rect_inset(lo.list, 4, 4), lo.font, recents_enabled() ?
                     host_text("recents.none", "Planets that you save or load appear here.") :
                     host_text("recents.off", "This list is turned off in the settings, on "
                                              "the Saves tab."),
                     lo.gap, hw_color(c, HW_COL_TEXT_MUTED));
+        if (g.area == RECENTS_LIST)
+            hw_focus_ring(c, lo.list, hw_color(c, HW_COL_SELECTION_BORDER));
+    }
     hw_clip_push(c, lo.list);
     for (int i = 0; i < recents_count(); i++) {
         HwRect r;

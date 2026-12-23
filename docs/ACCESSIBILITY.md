@@ -58,7 +58,7 @@ first and need none of the options.
 ## Ready-made profiles
 
 Settings (Ctrl+F9) -> Input -> Keyboard shortcuts, the Profile row -> New profile ->
-**Ready-made** (Tab on the keyboard).  The page shows the shortcuts of a profile and the
+**Ready-made** (press Tab twice, then Enter).  The page shows the shortcuts of a profile and the
 settings it changes before you choose **Use this profile**.
 
 | Profile | Shortcuts | Settings it turns on |
