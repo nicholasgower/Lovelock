@@ -38,6 +38,9 @@
 #include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
+#include "recomp/host/guest_windows.h"
+#include "recomp/host/guide_checklist.h"
+#include "recomp/host/guide_seen.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_dpi.h"
@@ -2232,6 +2235,75 @@ static void ui_speed_notice(const GuestSpeedNotice *n)
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
 }
 
+/* ---- guide (docs/GUIDE.md) ------------------------------------------------
+ * Only reads the game, between simulation steps, and only while it is on. */
+#define UI_GUIDE_MS 100ul
+
+static void ui_guide_main_loop(CPU *cpu)
+{
+    static unsigned long next_ms;
+    unsigned long now = host_ms();
+    if ((long)(now - next_ms) < 0) return;
+    next_ms = now + UI_GUIDE_MS;
+    GuideSample s;
+    guide_sample_read(cpu->mem, MEM_SIZE, &s);
+    s.user_pause = guest_speed_pause_held(GUEST_PAUSE_USER);
+    s.saves = save_service_player_saves();
+    unsigned did = guide_checklist_watch(&s);
+    for (int i = 0; i < GUIDE_STEPS && trace_enabled(); i++)
+        if (did >> i & 1)
+            trace_log("[HOST] guide done %s\n", guide_checklist_id((GuideStep)i));
+}
+
+static void ui_checklist_set(int on)
+{
+    guide_checklist_show(on);
+    runtime_set_main_loop_hook(ui_guide_main_loop, on);
+}
+
+/* The player's choice, from the panel or the Guide page.  A value fixed for this
+ * run cannot be saved, but it must not keep the panel on the picture. */
+static void ui_checklist_wish(int on)
+{
+    if (g_host_ui.s[HOST_UI_SET_CHECKLIST].i != on)
+        host_ui_step_setting(&g_host_ui, HOST_UI_SET_CHECKLIST, 1);
+    host_ui_clear_message(&g_host_ui);
+    if (guide_checklist_shown() != on) ui_checklist_set(on);
+}
+
+/* Every UI poll. */
+static void ui_guide_poll(CPU *cpu)
+{
+    static unsigned long next_ms;
+    if (guide_seen_take_change()) {
+        char text[GUIDE_SEEN_TEXT];     /* saving loads it again */
+        snprintf(text, sizeof text, "%s", guide_seen_text());
+        host_ui_set_text(&g_host_ui, HOST_UI_SET_GUIDE_SEEN, text);
+        host_ui_clear_message(&g_host_ui);
+    }
+    if (!guide_panel_wanted() || !cpu) return;
+    unsigned long now = host_ms();
+    if ((long)(now - next_ms) < 0) return;
+    next_ms = now + UI_GUIDE_MS / 2;
+    guide_panel_set_covered(guest_windows_dialog(cpu->mem, MEM_SIZE));
+    static HwRect logged;
+    HwRect r = { 0, 0, 0, 0 };
+    guide_panel_rect(&r);
+    if (trace_enabled() && memcmp(&r, &logged, sizeof r)) {
+        logged = r;
+        trace_log("[HOST] guide panel %d,%d %dx%d\n", r.x, r.y, r.w, r.h);
+    }
+}
+
+static void ui_guide_init(const char *seen, int checklist)
+{
+    guide_seen_load(seen);
+    if (guide_panel_init(host_ui_pages(&g_host_ui)) != 0 ||
+        guide_page_init(host_ui_pages(&g_host_ui)) != 0 ||
+        guide_checklist_init(ui_checklist_wish) != 0) return;
+    if (checklist) ui_checklist_set(1);
+}
+
 /* Runs on every UI poll; does nothing until a shortcut was used. */
 static void ui_speed_poll(CPU *cpu)
 {
@@ -2249,6 +2321,7 @@ static void ui_speed_poll(CPU *cpu)
     if (guest_command_busy()) guest_command_expire(host_ms());
     save_ui_poll(host_ms());
     host_hub_poll(host_ms());
+    ui_guide_poll(cpu);
     if (host_osd_text()[0]) host_osd_poll(host_ms());
 }
 
@@ -6248,6 +6321,21 @@ int host_apply_event_toast(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_checklist(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    ui_checklist_set(v->i);
+    return 0;
+}
+
+int host_apply_guide_seen(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    guide_seen_load(v->text);
+    guide_panel_refresh();
+    return 0;
+}
+
 #define HOST_APPLY_MIXER(name, call) \
     int host_apply_##name(const HostSettingValue *v, char *err, size_t errsz) \
     { \
@@ -7902,6 +7990,7 @@ int main(int argc, char **argv)
         ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
         event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
+        ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);
