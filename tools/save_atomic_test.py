@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -268,7 +269,7 @@ def run_game_cases(args) -> int:
     for job, (fails, _) in zip(jobs, results):
         report(job[0], fails)
 
-    # Next start in the same folder: the marked temp goes, the save stays.
+    # A start two days later: the marked temp goes, the save stays.
     killed_dir = results[-1][1]["run_dir"]
     kept = {p.name: p.read_bytes() for p in killed_dir.iterdir() if p.is_file()
             and p.suffix in (".pla", ".lvtmp")}
@@ -276,6 +277,8 @@ def run_game_cases(args) -> int:
     def restore(run_dir: Path):
         for name, data in kept.items():
             (run_dir / name).write_bytes(data)
+            two_days_ago = time.time() - 2 * 86400  # younger ones are kept
+            os.utime(run_dir / name, (two_days_ago, two_days_ago))
 
     r = flows.run_case("restart_cleans_temp", game, work, exe, "", ["0:600:340:0"],
                        4, restore, None, args.verbose)

@@ -15,6 +15,7 @@
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef _WIN32
 #include <windows.h>
 #include <io.h>
@@ -256,6 +257,10 @@ SaveTxnResult save_txn_end(SaveTxn *t)
 
 /* ---- stale temp cleanup ------------------------------------------------- */
 
+/* The process id only says something about this computer.  In a shared or synced
+ * folder the file can be another one's save in progress, so wait a day too. */
+#define STALE_SECONDS (24 * 60 * 60)
+
 int save_txn_is_temp_name(const char *name)
 {
     return save_temp_name_pid(name) != 0;
@@ -279,8 +284,11 @@ static int sweep_one(void *user, const char *name)
     }
     char path[HOST_PATH_MAX];
     int n = snprintf(path, sizeof path, "%s/%s", s->dir, name);
-    if (n < 0 || (size_t)n >= sizeof path ||
-        host_path_kind(path) != HOST_PATH_FILE || !host_remove(path)) return 0;
+    HostStat st;
+    if (n < 0 || (size_t)n >= sizeof path || !host_stat(path, &st) ||
+        st.kind != HOST_PATH_FILE ||
+        (int64_t)time(NULL) - st.mtime <= STALE_SECONDS ||
+        !host_remove(path)) return 0;
     fprintf(stderr, "[SAVE] removed unfinished save '%s'\n", path);
     s->removed++;
     return 0;

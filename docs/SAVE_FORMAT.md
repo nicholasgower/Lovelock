@@ -147,9 +147,10 @@ hides two guest behaviors that would otherwise lose data:
   ignores that one delete, because the name now refers to the previous save.
 
 **Killed or crashed mid-write.**  The destination is untouched and the `.lvtmp`
-file stays.  The next start removes leftovers in the data folder, and the next
-save removes leftovers in its destination folder.  Files whose process is still
-running are kept.  The guest file list never shows them.
+file stays.  A start removes leftovers in the data folder, and a save removes
+leftovers in its destination folder, once they are over a day old.  Until then
+they could be another computer's save in a shared folder, whose process cannot be
+checked.  Files whose process is still running here are kept.  The guest file list never shows them.
 
 **Limits.**
 
@@ -178,7 +179,7 @@ may be 4,095 bytes long; a longer one is refused, never cut.
 
 **Backups** (`src/recomp/host/save_backup.c`) are written the same way: a
 temporary name, a flush, then a rename that never replaces a file.  A crash can
-leave a `.lvtmp` file, which the next backup removes, but not a short `.pla`.
+leave a `.lvtmp` file, which a backup made a day later removes, but not a short `.pla`.
 `save_backup_make()` also reports the full path a backup came from.  Nothing
 stores that yet; the backup's name alone does not tell.
 

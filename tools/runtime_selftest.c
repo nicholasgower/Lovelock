@@ -47,6 +47,14 @@
 #include "recomp/keymap.h"
 #include "recomp/bios_font.h"
 #include "recomp_symbols.h"
+#include <time.h>
+#ifdef _WIN32
+#include <sys/utime.h>
+#define utimbuf _utimbuf
+#define utime _utime
+#else
+#include <utime.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1509,6 +1517,14 @@ static FileDialogResult fixed_path_provider(void *user,
     return FILE_DIALOG_RESULT_CHOSEN;
 }
 
+/* Set a file's time to two days ago. */
+static void make_old(const char *path)
+{
+    struct utimbuf t;
+    t.actime = t.modtime = time(NULL) - 2 * 24 * 60 * 60;
+    CHECK(utime(path, &t) == 0);
+}
+
 static void test_atomic_saves(void)
 {
     const char *dos = "C:\\ATOM.PLA", *disk = "ATOM.PLA";
@@ -1720,6 +1736,12 @@ static void test_atomic_saves(void)
         CHECK(host_write_file(own, "x", 1) && host_write_file(live, "x", 1));
         CHECK(host_write_file("C.pla.2147480000-1.lvtmp", "x", 1));
         CHECK(host_write_file("notes.lvtmp", "x", 1));
+        /* Recent ones may be another computer's; old ones go. */
+        CHECK(save_txn_sweep_stale(".") == 0);
+        make_old(own);
+        make_old(live);
+        make_old("C.pla.2147480000-1.lvtmp");
+        make_old("notes.lvtmp");
         CHECK(save_txn_sweep_stale(".") == 2);
         CHECK(!host_file_exists(own) && host_file_exists(live) &&
               !host_file_exists("C.pla.2147480000-1.lvtmp") &&
