@@ -355,7 +355,7 @@ void window_place_set_dpi(int dpi) { g_dpi = host_dpi_clean(dpi); }
 void window_place_force_dpi(int dpi) { g_forced_dpi = dpi ? host_dpi_clean(dpi) : 0; }
 void window_place_set_scale(int scale) { g_scale = scale == 1 ? 1 : 2; }
 
-int window_place_monitor(void *window, WindowMonitor *m, WindowMonitor *sizing)
+int window_place_monitor(void *window, WindowMonitor *m)
 {
     WindowMonitor monitors[PLACE_MAX_MONITORS];
     WindowRestoreInput in;
@@ -365,21 +365,18 @@ int window_place_monitor(void *window, WindowMonitor *m, WindowMonitor *sizing)
     *m = monitors[i];
     if (window && !window_monitor(window, m)) return 0;
     if (g_forced_dpi) m->dpi = g_forced_dpi;
-    *sizing = *m;
-    for (i = 0; i < in.monitor_count; i++)
-        if (monitors[i].primary && monitors[i].dpi == m->dpi) *sizing = monitors[i];
 #ifdef _WIN32
     /* SDL's idea of the primary work area can differ, as with the dummy driver. */
-    if (sizing->primary && !g_sim_n) {
+    if (m->primary && !g_sim_n) {
         POINT at = { 0, 0 };
         MONITORINFO mi;
         memset(&mi, 0, sizeof mi);
         mi.cbSize = sizeof mi;
         if (GetMonitorInfoA(MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY), &mi)) {
-            sizing->work.x = mi.rcWork.left;
-            sizing->work.y = mi.rcWork.top;
-            sizing->work.w = mi.rcWork.right - mi.rcWork.left;
-            sizing->work.h = mi.rcWork.bottom - mi.rcWork.top;
+            m->work.x = mi.rcWork.left;
+            m->work.y = mi.rcWork.top;
+            m->work.w = mi.rcWork.right - mi.rcWork.left;
+            m->work.h = mi.rcWork.bottom - mi.rcWork.top;
         }
     }
 #endif
@@ -388,10 +385,10 @@ int window_place_monitor(void *window, WindowMonitor *m, WindowMonitor *sizing)
 
 int window_place_find_dpi(void *window, int px_w)
 {
-    WindowMonitor m, sizing;
+    WindowMonitor m;
     if (g_forced_dpi) return g_forced_dpi;
     if (window) return host_dpi_of(width_of(window), px_w, window_dpi(window));
-    if (!window_place_monitor(NULL, &m, &sizing)) return g_dpi;
+    if (!window_place_monitor(NULL, &m)) return g_dpi;
     return host_dpi_of(0, px_w, m.dpi);
 }
 

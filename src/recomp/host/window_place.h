@@ -43,10 +43,8 @@ void window_place_force_dpi(int dpi);
  * the first one primary.  A window is on the one that has its center.  With a
  * negative dpi the scaling is only known once the window is open, as on macOS. */
 void window_place_simulate(const char *monitors);
-/* The monitor of the window, or the one it will open on.  Where all monitors
- * have one scaling, *sizing is the primary one, as in versions that did not know
- * about scaling; else it is the same as *m.  Returns 0 if unknown. */
-int window_place_monitor(void *window, WindowMonitor *m, WindowMonitor *sizing);
+/* The monitor of the window, or the one it will open on.  Returns 0 if unknown. */
+int window_place_monitor(void *window, WindowMonitor *m);
 /* 1 for a window with scale setting 1, else 2. */
 void window_place_set_scale(int scale);
 /* The last normal size and the scaling it is for. */

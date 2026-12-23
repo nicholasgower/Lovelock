@@ -1200,7 +1200,7 @@ class BootSuite:
                    "SIMEARTH_UI_MONITORS": monitors}
             r = self.run("monitor_" + name, ["--game-dir", str(self.game)] + args,
                          prefs_body=body, env_extra=env, ui_script=script, seconds=4)
-            got = re.findall(r"\[HOST\] ((?:dpi=\d+|moved to|placed at)[^\r\n]*)", r["text"])
+            got = re.findall(r"\[HOST\] ((?:dpi=\d+|moved to|placed at|window restore)[^\r\n]*)", r["text"])
             fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
             if len(got) != len(want) or not all(map(str.startswith, got, want)):
                 fails.append(f"changes {got}, expected {want}")
@@ -1210,6 +1210,13 @@ class BootSuite:
         # 150%, and the window opens inside the monitor.
         case("first_fits", "0,0,1920,1200,144", [], "",
              ["dpi=144", "placed at 0,"])
+
+        # Both at 100%: the automatic size is for the monitor the window is on,
+        # here a small second one, not for the primary one.
+        case("small_second", "0,0,1920,1080,96;1920,0,1200,700,96", [], "",
+             ["window restore at=2000,100 size=640x350"],
+             "window_state = at=2000,100 size=800x500 max=0 full=0 "
+             "screen=1920,0,1200,700 mode=640x350 set=2,square/0 dpi=96 name=SIM2\n")
 
         # Dropped with its center just left of the edge, where the grown window
         # would have its center on the right again; then back.

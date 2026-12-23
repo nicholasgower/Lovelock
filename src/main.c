@@ -1299,8 +1299,8 @@ static WinRect g_ui_area;
 
 static void ui_area_update(void *window)
 {
-    WindowMonitor m, sizing;
-    if (window_place_monitor(window, &m, &sizing)) g_ui_area = sizing.work;
+    WindowMonitor m;
+    if (window_place_monitor(window, &m)) g_ui_area = m.work;
 }
 
 /* In desktop units; w = 0 if unknown. */
@@ -1489,10 +1489,10 @@ static void ui_adopt_dpi(void *window, int dpi, int *cw, int *ch)
  * rectangle.  Returns 1 if *x, *y changed.  At 100% it stays where it always was. */
 static int ui_first_place(void *window, int top, int w, int h, int *x, int *y)
 {
-    WindowMonitor at, sizing;
+    WindowMonitor at;
     int ox = *x, oy = *y;
     if (window_place_dpi() <= HOST_DPI_100 ||
-        !window_place_monitor(window, &at, &sizing)) return 0;
+        !window_place_monitor(window, &at)) return 0;
     host_dpi_recenter(x, y, w, h, w, h, at.work.x, at.work.y + top, at.work.w,
                       at.work.h - top);
     if (*x == ox && *y == oy) return 0;
@@ -3446,8 +3446,8 @@ static void sdl_check_dpi(void)
     if (!g_sdl_fullscreen && !(flags & SDL_WINDOW_MAXIMIZED)) {
         /* Which monitor it is on must be known before it grows: that can move its
          * center to the one it came from. */
-        WindowMonitor at, sizing;
-        int x, y, known = window_place_monitor(g_sdl_win, &at, &sizing);
+        WindowMonitor at;
+        int x, y, known = window_place_monitor(g_sdl_win, &at);
         SDL_GetWindowPosition(g_sdl_win, &x, &y);
         SDL_SetWindowSize(g_sdl_win, cw, ch);
         if (known && !window_place_points()) {
@@ -3628,10 +3628,10 @@ void platform_ui_init(void)
     }
 #ifdef _WIN32
     if (!plan->placed) {
-        WindowMonitor at, sizing;
+        WindowMonitor at;
         SDL_GetWindowPosition(g_sdl_win, &wx, &wy);
         SDL_GetWindowSize(g_sdl_win, &cw, &ch);
-        if (window_place_monitor(g_sdl_win, &at, &sizing) &&
+        if (window_place_monitor(g_sdl_win, &at) &&
             ui_first_place(g_sdl_win, at.title_h, cw, ch, &wx, &wy))
             SDL_SetWindowPosition(g_sdl_win, wx, wy);
     }
@@ -4415,10 +4415,10 @@ static int win32_frame_dpi(void)
 static int win32_next_size(int dpi, SIZE *size)
 {
     int cw, ch;
-    WindowMonitor at, sizing;
+    WindowMonitor at;
     if (!g_ui_active || g_win_fullscreen || IsZoomed(g_ui_hwnd) ||
-        !window_place_monitor(g_ui_hwnd, &at, &sizing)) return 0;
-    WindowSizing now = ui_sizing(), next = ui_sizing_at(dpi, sizing.work);
+        !window_place_monitor(g_ui_hwnd, &at)) return 0;
+    WindowSizing now = ui_sizing(), next = ui_sizing_at(dpi, at.work);
     ui_rescaled(&now, &next, &cw, &ch);
     RECT r = { 0, 0, cw, ch };
     win_dpi_adjust(&r, (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE),
@@ -4439,8 +4439,8 @@ static void win32_dpi_changed(int dpi, const RECT *s)
     busy = 1;
     ui_adopt_dpi(g_ui_hwnd, window_place_find_dpi(g_ui_hwnd, 0), &cw, &ch);
     if (g_win_fullscreen) {     /* cover the monitor it is on now */
-        WindowMonitor at, sizing;
-        if (window_place_monitor(g_ui_hwnd, &at, &sizing))
+        WindowMonitor at;
+        if (window_place_monitor(g_ui_hwnd, &at))
             SetWindowPos(g_ui_hwnd, NULL, at.bounds.x, at.bounds.y, at.bounds.w,
                          at.bounds.h, SWP_NOZORDER | SWP_NOACTIVATE);
     } else if (!IsIconic(g_ui_hwnd)) {
