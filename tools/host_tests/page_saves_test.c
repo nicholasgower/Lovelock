@@ -514,7 +514,7 @@ static void old_backup(const char *group, int seq, int days, const char *origin)
 {
     char path[200];
     snprintf(path, sizeof path, "tidied/%s_20260102-030405-006-%03d.pla", group, seq);
-    CHECK(sf_write(path, PLA_FILE_SIZE, (int64_t)time(NULL) - days * DAY));
+    CHECK(sf_write(path, PLA_FILE_SIZE, (long)time(NULL) - days * DAY));
     CHECK(save_index_add(path, origin, SAVE_BACKUP_SAVED));
 }
 
@@ -652,7 +652,7 @@ static void test_clean_up(void)
     for (int i = 1; i <= 8; i++) {
         char path[100];
         snprintf(path, sizeof path, "work/autosaves/Mars_20260102-030405-006-%03d.pla", i);
-        CHECK(sf_write(path, PLA_FILE_SIZE, (int64_t)time(NULL) - i * DAY));
+        CHECK(sf_write(path, PLA_FILE_SIZE, (long)time(NULL) - i * DAY));
         CHECK(save_index_add(path, "", SAVE_BACKUP_UNKNOWN));
     }
     limits(20, 25, 1);
