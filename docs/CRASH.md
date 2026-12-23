@@ -98,8 +98,8 @@ wherever it was before.
   folder is back, for example after connecting its drive.  A missing save folder is
   never made again, because planets could then go to the wrong drive unnoticed.
 - **Reset display** removes `scale`, `fullscreen`, `display_filter`,
-  `display_aspect`, `display_scaling` and the saved window place from the prefs
-  file and starts again (`g_display_reset` in `main.c`).  It is not offered if one
+  `display_aspect`, `display_scaling`, the `crt_*` settings, `brightness`, `gamma`
+  and the saved window place from the prefs file and starts again (`g_display_reset` in `main.c`).  It is not offered if one
   of them comes from the command line or environment, or in safe mode.
 - While playing, the page opens over the game, and the game's own message box
   stays below it.  The same failure of a save or backup folder is

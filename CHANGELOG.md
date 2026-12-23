@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- **Picture controls (`docs/QOL.md`, #46):** the settings have a new Picture tab.
+  Tune the CRT filter's scanlines, colour mask and softness, bend the screen, darken
+  its edges, and change brightness and gamma with any filter.  Changes show at once,
+  and the defaults look the same as before.
+
 ## 0.7.0 — 2026-12-22
 
 F9 now opens a Lovelock menu, and Lovelock asks before you lose unsaved progress.
