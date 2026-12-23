@@ -110,6 +110,10 @@ static const HostChoice g_autosave_years_choices[] = {
 #define AUTOSAVE_HELP(text) text
 #endif
 
+/* Backups kept of each planet file if the player sets nothing; "0" keeps all.  Texts
+ * that name it too: reference_entries.c "backups", docs/AUTOSAVE.md, docs/OVERLAY.md. */
+#define BACKUP_KEEP_DEFAULT "100"
+
 static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     [HOST_UI_SET_SCALE] = {
         .key = "scale", .label = "Scale",
@@ -497,14 +501,14 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .help = "How many backups to keep of each planet file.  Older ones are "
                 "removed after a new backup.  0 keeps all.",
         .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
-        .def = "100", .min = 0, .max = 1000, .step = 10,
+        .def = BACKUP_KEEP_DEFAULT, .min = 0, .max = 1000, .step = 10,
         .env = "SIMEARTH_BACKUP_KEEP",
         .cli_value = "--backup-keep", .cli_needs = "a value",
         .section = HOST_HELP_AUDIO_SAVE,
         .usage =
         "  --backup-keep 0..1000   backups kept of each planet file; 0 = all\n"
-        "                          (default 100; env SIMEARTH_BACKUP_KEEP)\n",
-        .prefs_line = "# backup_keep = 100      # 0..1000 of each planet file, 0 = all\n",
+        "                          (default " BACKUP_KEEP_DEFAULT "; env SIMEARTH_BACKUP_KEEP)\n",
+        .prefs_line = "# backup_keep = " BACKUP_KEEP_DEFAULT "      # 0..1000 of each planet file, 0 = all\n",
         .apply = host_apply_backup_keep,
     },
     [HOST_UI_SET_BACKUP_DAYS] = {
