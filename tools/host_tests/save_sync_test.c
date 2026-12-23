@@ -50,6 +50,8 @@ static void test_names(void)
         { "earth (Anna's conflicted copy 2024-03-01).pla", "earth.pla", SAVE_COPY_CONFLICT },
         { "earth (ANNA-PC's conflicted copy 2024-03-01 (1)).pla", "earth.pla", SAVE_COPY_CONFLICT },
         { "Mars (old) (Bob's conflicted copy 2023-12-31).pla", "Mars (old).pla", SAVE_COPY_CONFLICT },
+        { "earth (Anna (work)'s conflicted copy 2024-03-01).pla", "earth.pla", SAVE_COPY_CONFLICT },
+        { "earth (conflicted copy 2024-03-01) (old).pla", NULL, SAVE_COPY_NONE },
         { "terre (Copie en conflit de Zo\xC3\xA9 2024-03-01).pla", "terre.pla", SAVE_COPY_CONFLICT },
         { "erde (In Konflikt stehende Kopie von Uwe 2024-03-01).pla", "erde.pla", SAVE_COPY_CONFLICT },
         /* Nextcloud and ownCloud */
@@ -122,14 +124,18 @@ static void test_folder(void)
     CHECK(save_copy_notice("cloud/earth (conflicted copy 2024-03-01 093612).pla",
                            g_text, sizeof g_text) && strstr(g_text, "'earth.pla'"));
     put("cloud/earth-DESKTOP-1A2B3C4.pla", "theirs");
-    CHECK(save_copy_notice("cloud/earth.pla", g_text, sizeof g_text) &&
-          strstr(g_text, "1 more"));
+    /* What is certain comes first. */
+    CHECK(save_copy_notice("cloud/earth.pla", g_text, sizeof g_text) ==
+          SAVE_COPY_CONFLICT && !strstr(g_text, "DESKTOP"));
 
     /* A name that a player may have chosen is one only beside its original. */
     put("cloud/venus-DESKTOP-1A2B3C4.pla", "a planet");
     CHECK(!save_copy_notice("cloud/venus-DESKTOP-1A2B3C4.pla", g_text, sizeof g_text));
     put("cloud/venus.pla", "a planet");
-    CHECK(save_copy_notice("cloud/venus-DESKTOP-1A2B3C4.pla", g_text, sizeof g_text));
+    CHECK(save_copy_notice("cloud/venus-DESKTOP-1A2B3C4.pla", g_text, sizeof g_text) ==
+          SAVE_COPY_POSSIBLE && strstr(g_text, "may be"));
+    CHECK(save_copy_notice("cloud/venus.pla", g_text, sizeof g_text) ==
+          SAVE_COPY_POSSIBLE);
     CHECK(!save_copy_notice("nowhere/earth.pla", g_text, sizeof g_text));
 
     CHECK(host_list_dir("cloud", counted, &n) && n == 6);     /* only looked */

@@ -2520,9 +2520,12 @@ static void report_snapshot_failure(const char *name)
 static void report_sync_copies(const char *path)
 {
     char text[2300];
-    if (save_copy_notice(path, text, sizeof text)) {
+    SaveCopyKind kind = save_copy_notice(path, text, sizeof text);
+    if (kind) {
         fprintf(stderr, "[SAVE] %s\n", text);
-        host_error_report(HOST_ERR_SYNC_COPY, path, "%s", text);
+        host_error_report(kind == SAVE_COPY_CONFLICT ? HOST_ERR_SYNC_COPY
+                                                     : HOST_ERR_SYNC_MAYBE,
+                          path, "%s", text);
     }
 }
 

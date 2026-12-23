@@ -23,9 +23,10 @@ typedef enum {
 SaveCopyKind save_copy_name(const char *name, char *original, size_t n);
 
 /* Is the save at PATH a conflict copy, or are there copies of it beside it?
- * Returns 1 with a sentence for the player, else 0.  Reads names only, so that
- * an online-only file is not downloaded. */
-int save_copy_notice(const char *path, char *out, size_t n);
+ * Fills out with a sentence for the player unless it returns SAVE_COPY_NONE.  Never
+ * advise deleting anything after SAVE_COPY_POSSIBLE.  Reads names only, so that an
+ * online-only file is not downloaded. */
+SaveCopyKind save_copy_notice(const char *path, char *out, size_t n);
 
 /* Why PATH could not be written or read, for the end of a sentence.  err is the
  * errno of the failure, or 0. */

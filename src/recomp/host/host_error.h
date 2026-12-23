@@ -43,6 +43,7 @@ typedef enum HostErrorCode {
     HOST_ERR_DIALOG,
     HOST_ERR_BACKUP,            /* the save itself worked */
     HOST_ERR_SYNC_COPY,         /* not a failure: two versions of one planet */
+    HOST_ERR_SYNC_MAYBE,        /* the same, but only the name suggests it */
     HOST_ERR_COUNT
 } HostErrorCode;
 

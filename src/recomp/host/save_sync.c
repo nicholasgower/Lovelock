@@ -49,14 +49,19 @@ static size_t bracketed(const char *stem, size_t len)
 {
     static const char *const words[] = { "conflict", "conflit", "konflikt" };
     if (len < 4 || stem[len - 1] != ')') return 0;
-    size_t keep = 0;            /* the last bracket that fits */
-    for (const char *open = strstr(stem, " ("); open; open = strstr(open + 1, " ("))
-        for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
-            const char *p = find(open, words[i]);
-            for (; p && *p; p++)
-                if (shape(p, "9999-99-99")) keep = (size_t)(open - stem);
-        }
-    return keep;
+    /* The bracket that ends the name; the computer's name can contain others. */
+    size_t at = len;
+    for (int depth = 0; at > 0; at--) {
+        if (stem[at - 1] == ')') depth++;
+        else if (stem[at - 1] == '(' && --depth == 0) break;
+    }
+    if (at < 3 || stem[at - 2] != ' ') return 0;
+    for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
+        const char *p = find(stem + at, words[i]);
+        for (; p && *p; p++)
+            if (shape(p, "9999-99-99")) return at - 2;
+    }
+    return 0;
 }
 
 /* Syncthing:       "name.sync-conflict-20240301-093612-ABCDEFG.pla"
@@ -145,49 +150,58 @@ SaveCopyKind save_copy_name(const char *name, char *original, size_t n)
 
 typedef struct Search {
     const char *base;           /* looking for copies of this */
-    char first[1024];           /* in alphabetical order, so that it is stable */
-    int count;
+    struct {
+        char first[1024];       /* in alphabetical order, so that it is stable */
+        int count;
+    } found[SAVE_COPY_POSSIBLE + 1];
 } Search;
 
 static int search_one(void *user, const char *name)
 {
     Search *s = (Search *)user;
     char original[1024];
-    if (!save_copy_name(name, original, sizeof original) ||
-        !same(original, s->base, sizeof original)) return 0;
-    if (!s->count++ || strcmp(name, s->first) < 0)
-        snprintf(s->first, sizeof s->first, "%s", name);
+    SaveCopyKind kind = save_copy_name(name, original, sizeof original);
+    if (!kind || !same(original, s->base, sizeof original)) return 0;
+    if (!s->found[kind].count++ || strcmp(name, s->found[kind].first) < 0)
+        snprintf(s->found[kind].first, sizeof s->found[kind].first, "%s", name);
     return 0;
 }
 
-int save_copy_notice(const char *path, char *out, size_t n)
+SaveCopyKind save_copy_notice(const char *path, char *out, size_t n)
 {
     char dir[HOST_PATH_MAX], original[1024], beside[HOST_PATH_MAX];
     const char *base = host_path_base(path);
-    if (!host_path_dir(path, dir, sizeof dir)) return 0;
+    if (!host_path_dir(path, dir, sizeof dir)) return SAVE_COPY_NONE;
 
     SaveCopyKind kind = save_copy_name(base, original, sizeof original);
     int len = snprintf(beside, sizeof beside, "%s/%s", dir, original);
     int there = kind && len > 0 && (size_t)len < sizeof beside &&
                 host_path_kind(beside) == HOST_PATH_FILE;
     if (kind == SAVE_COPY_CONFLICT || there) {
-        snprintf(out, n, there
+        snprintf(out, n, kind == SAVE_COPY_POSSIBLE
+            ? host_text("sync.may_be_copy", "'%s' may be a second version of '%s', "
+                        "made by a sync program.")
+            : there
             ? host_text("sync.is_copy", "'%s' looks like a second version of '%s', "
                         "made by a sync program.")
             : host_text("sync.is_copy_alone", "'%s' looks like a second version of "
                         "'%s', made by a sync program.  The other one is not here."),
             base, original);
-        return 1;
+        return kind;
     }
 
-    Search s = { base, "", 0 };
+    static Search s;
+    memset(&s, 0, sizeof s);
+    s.base = base;
     (void)host_list_dir(dir, search_one, &s);
-    if (!s.count) return 0;
-    snprintf(out, n, s.count == 1
+    kind = s.found[SAVE_COPY_CONFLICT].count ? SAVE_COPY_CONFLICT : SAVE_COPY_POSSIBLE;
+    int count = s.found[kind].count;
+    if (!count) return SAVE_COPY_NONE;
+    snprintf(out, n, count == 1
         ? host_text("sync.has_copy", "Beside '%s' there is '%s'.")
         : host_text("sync.has_copies", "Beside '%s' there are '%s' and %d more."),
-        base, s.first, s.count - 1);
-    return 1;
+        base, s.found[kind].first, count - 1);
+    return kind;
 }
 
 /* ---- why not ------------------------------------------------------------ */

@@ -147,6 +147,14 @@ static const struct {
         "itself.  Load each one to see which you want to keep.  Then delete or "
         "rename the other in your file manager.",
         COPY | FOLDER },
+    [HOST_ERR_SYNC_MAYBE] = { "sync-maybe",
+        "error.sync_maybe", "There may be two versions of this planet",
+        "error.sync_maybe_fix",
+        "Some sync programs add a computer's name to the second version of a file.  "
+        "It can also be a planet of its own, and Lovelock leaves both files alone.  "
+        "Load each one to see what it is.  To tell them apart, rename one in your "
+        "file manager.",
+        COPY | FOLDER },
 };
 
 static int valid(HostErrorCode code)
@@ -331,7 +339,8 @@ void host_error_mark_shown(void)
 {
     for (int i = 0; i < g_n; i++)
         if ((g_err[i].code == HOST_ERR_SAVE || g_err[i].code == HOST_ERR_BACKUP ||
-             g_err[i].code == HOST_ERR_SYNC_COPY) &&
+             g_err[i].code == HOST_ERR_SYNC_COPY ||
+             g_err[i].code == HOST_ERR_SYNC_MAYBE) &&
             !was_shown(&g_err[i])) {
             g_shown[g_shown_next] = g_err[i];
             g_shown_next = (g_shown_next + 1) % SHOWN_MAX;
