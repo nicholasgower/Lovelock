@@ -124,6 +124,9 @@ overlay use (default) nothing is drawn or logged.
 --map-inspector off|pointer|pinned
                         show the map cell under the pointer (default off;
                         see docs/MAP_INSPECTOR.md)
+--map-undo / --no-map-undo
+                        undo and redo land edits, experimental (default off;
+                        env SIMEARTH_MAP_UNDO; see docs/MAP_UNDO.md)
 --pause-while-open / --no-pause-while-open
                         stop the planet's time while a Lovelock page is open
                         (default off; env SIMEARTH_PAUSE_WHILE_OPEN; see
@@ -184,6 +187,7 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_AUDIO_LATENCY`,
    `SIMEARTH_PAUSE_WHILE_OPEN`, `SIMEARTH_PAUSE_UNFOCUSED`,
    `SIMEARTH_PAUSE_MINIMIZED`,
+   `SIMEARTH_MAP_UNDO`,
    `SIMEARTH_EVENT_LOG`,
    `SIMEARTH_EVENT_TOAST`, `SIMEARTH_CHECKLIST`, `SIMEARTH_OPEN_FILES`,
    `SIMEARTH_RECENT_FILES`, `SIMEARTH_START_WITH`, `SIMEARTH_SCREEN_CARDS`)
@@ -267,6 +271,7 @@ map_inspector = pointer # off | pointer | pinned (docs/MAP_INSPECTOR.md)
 pause_while_open = off # stop time while a Lovelock page is open
 pause_unfocused = off  # stop time while another window is active
 pause_minimized = off  # stop time while the window is minimized
+map_undo = off         # undo land edits, experimental (docs/MAP_UNDO.md)
 event_log = on         # list the game's notices (docs/EVENT_LOG.md)
 event_toast = off      # show new events for a moment
 checklist = off        # list of first things to try (docs/GUIDE.md)
@@ -533,6 +538,7 @@ id=...` for translated printable keys.
 | Turbo while held | F10 |
 | Quick-save to slot 1, 2, 3 | Ctrl+1, Ctrl+2, Ctrl+3 |
 | Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
+| Undo, redo a land edit ([off by default](MAP_UNDO.md)) | Ctrl+Backspace, Ctrl+Shift+Backspace |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to

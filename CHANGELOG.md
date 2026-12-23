@@ -50,6 +50,11 @@
   what is in the file before it copies anything, and never replaces a planet unless you
   choose that; the old one is backed up first.  Damaged or unsafe files are refused.  Also
   on the command line with `--export-saves` and `--import-saves`.
+- **Undo for land edits, experimental (`docs/MAP_UNDO.md`, #56):** turn it on in F9 >
+  Settings > Enhancements.  Ctrl+Backspace then undoes painting, raising and lowering
+  land in the Edit window, and Ctrl+Shift+Backspace redoes it.  Pause first: land
+  that the planet has changed since is left alone.  Placing, moving and events
+  cannot be undone.  Off by default.
 
 ### Changed
 

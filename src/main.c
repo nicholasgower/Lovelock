@@ -40,6 +40,7 @@
 #include "recomp/host/save_ui.h"
 #include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
+#include "recomp/host/map_undo.h"
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/guest_windows.h"
 #include "recomp/host/guide_cards.h"
@@ -2183,6 +2184,9 @@ static void ui_action_quick_load(void *user)
     save_ui_quick_load(*(const int *)user);
 }
 
+static void ui_action_undo(void *user) { (void)user; map_undo_request(0); }
+static void ui_action_redo(void *user) { (void)user; map_undo_request(1); }
+
 static const HostActionDef g_ui_actions[] = {
     { HOST_ACTION_OVERLAY, "Open or close the menu", "F9",
       ui_action_overlay, NULL, NULL, 1 },
@@ -2217,6 +2221,10 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_quick_load, NULL, (void *)&g_ui_slot[1], 0 },
     { "quick_load_3", "Quick-load slot 3", "Ctrl+Shift+3",
       ui_action_quick_load, NULL, (void *)&g_ui_slot[2], 0 },
+    { "undo", "Undo a land edit", "Ctrl+Backspace",
+      ui_action_undo, NULL, NULL, 0 },
+    { "redo", "Redo a land edit", "Ctrl+Shift+Backspace",
+      ui_action_redo, NULL, NULL, 0 },
 };
 
 /* Tell the player what a speed shortcut did. */
@@ -2404,6 +2412,16 @@ static int ui_reveal(const char *path, char *err, size_t errsz)
     return p.reveal(p.user, path, err, errsz);
 }
 
+#define UI_UNDO_MS 3000ul
+
+static void ui_undo_poll(void)
+{
+    const char *s = map_undo_take_notice();
+    if (!s) return;
+    host_osd_show(s, UI_UNDO_MS, host_ms());
+    if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);
+}
+
 /* Runs on every UI poll; does nothing until a shortcut was used. */
 static void ui_speed_poll(CPU *cpu)
 {
@@ -2420,6 +2438,7 @@ static void ui_speed_poll(CPU *cpu)
     if (!guest_speed_turbo_on()) host_osd_drop_lasting();
     if (guest_command_busy()) guest_command_expire(host_ms());
     ui_open_poll();
+    ui_undo_poll();
     save_ui_poll(host_ms());
     autosave_poll(cpu, host_ms());
     host_hub_poll(host_ms());
@@ -6888,6 +6907,13 @@ int host_apply_recent_files(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_map_undo(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    map_undo_enable(v->i);
+    return 0;
+}
+
 int host_apply_event_log(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
@@ -8857,6 +8883,7 @@ int main(int argc, char **argv)
                                val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_PREFS ?
                                "" : game_dir);
         event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
+        map_undo_enable(val[HOST_UI_SET_MAP_UNDO].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
         ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i,
                       val[HOST_UI_SET_SCREEN_CARDS].i);

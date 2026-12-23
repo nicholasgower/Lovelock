@@ -7026,6 +7026,189 @@ def scenario_climate_layers(args, verbose):
     return merged, results[0][1]
 
 
+ALTITUDE_TOOL = (52, 54)      # each click changes between raise and lower
+
+
+def changed_chunks(a: bytes, b: bytes) -> list[int]:
+    """Save chunks that differ between two .pla files."""
+    import save_format
+    return [i for i, c in enumerate(save_format._layout(save_format.CHUNKS))
+            if a[c["file_offset"]:c["file_offset"] + c["size"]] !=
+            b[c["file_offset"]:c["file_offset"] + c["size"]]]
+
+
+def scenario_map_undo(args, verbose):
+    """Undo and redo of land edits (docs/MAP_UNDO.md), in parallel runs.  Paused:
+    undoing every stroke gives back the exact save and picture, redoing gives the
+    edited ones.  On Earth Modern the same script with the option off gives the
+    same planet.  Running: only cells that nothing changed since are restored.
+    Placing something and loading a planet end the history."""
+    c = Checker("map_undo", verbose)
+    UNDO, REDO = "press:Ctrl+Backspace", "press:Ctrl+Shift+Backspace"
+
+    def stroke(t, x0, y0, x1, y1):
+        return [f"{t}:{x0}:{y0}:0", f"{t + 150}:{x0}:{y0}:1",
+                f"{t + 450}:{(x0 + x1) // 2}:{(y0 + y1) // 2}:1",
+                f"{t + 700}:{x1}:{y1}:1", f"{t + 900}:{x1}:{y1}:0",
+                f"{t + 1050}:600:340:0"]
+
+    def paint(t, x0, y0, x1, y1):       # forest; ends at t + 2250
+        return [*slow_click_events(t, *TERRAIN_TOOL_ICON), f"{t + 400}:600:340:0",
+                *slow_click_events(t + 700, 70, 175), f"{t + 1100}:600:340:0",
+                *stroke(t + 1200, x0, y0, x1, y1)]
+
+    def edits():
+        """Raise, lower and paint; the last ends at 21600."""
+        return [*slow_click_events(15600, *ALTITUDE_TOOL),
+                *stroke(16200, 150, 100, 200, 120),
+                *slow_click_events(17500, *ALTITUDE_TOOL),
+                *stroke(18000, 260, 180, 300, 200),
+                *paint(19300, 110, 90, 330, 96)]
+
+    def random_world(pause=True):
+        return [*new_world_flow_mouse(pause_ms=12300 if pause else None),
+                *slow_click_events(14000, *EDIT_SOURCE_BUTTON), "14500:600:340:0"]
+
+    def earth():
+        return ["0:600:340:0", *drag_events(3200, 10, 8, *FILE_NEW_PLANET),
+                *click_events(5000, *DLG_CONTINUE), *click_events(6100, 373, 158),
+                *slow_drag_events(10200, *SPEED_TITLE, *SPEED_ITEMS["pause"]),
+                *slow_click_events(14000, *EDIT_SOURCE_BUTTON), "14500:600:340:0"]
+
+    earth_holds = [*BOOT_HOLDS, (4900, "window:30"), (6000, "window:6"),
+                   (8100, "window:26"), (10100, "planet"), (11200, "paused")]
+    saves = [(15000, "press:Ctrl+1"), (22000, "press:Ctrl+2"),
+             (26500, "press:Ctrl+3")]
+    snaps = [(15400, "before"), (21900, "edited"), (26300, "last")]
+    undo4 = [(t, UNDO) for t in (23000, 23400, 23800, 24200)]
+    enter = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
+    # The same with another layer shown in the Edit window.
+    layers = {"heat": [(37, 208)], "rainfall": [(37, 220)],
+              "earth_biomes_life": [(37, 157), (37, 181)]}
+
+    def with_layers(name, buttons):
+        clicks = [e for i, at in enumerate(buttons)
+                  for e in slow_click_events(14600 + 350 * i, *at)]
+        on_earth = name.startswith("earth")
+        return ((earth() if on_earth else random_world()) + clicks +
+                ["15350:600:340:0"] + edits(),
+                [(15500, "press:Ctrl+1"), *saves[1:], *undo4], 28, 1,
+                [*enter, (8200, KEY_ENTER)] if on_earth else enter,
+                earth_holds if on_earth else NEW_WORLD_HOLDS)
+
+    # name: mouse, shortcuts, seconds, option, keys, holds
+    runs = {
+        **{name: with_layers(name, at) for name, at in layers.items()},
+        "undo": (random_world() + edits(), saves + undo4, 28, 1, enter,
+                 NEW_WORLD_HOLDS),
+        # Slot 1 now holds the edited planet.
+        "redo": (random_world() + edits(),
+                 [(22000, "press:Ctrl+1"), *[(t, UNDO) for t in (22600, 22900, 23200)],
+                  (23600, "press:Ctrl+2"),
+                  *[(t, REDO) for t in (24200, 24600, 25000, 25400)],
+                  (26500, "press:Ctrl+3")], 28, 1, enter, NEW_WORLD_HOLDS),
+        "earth_on": (earth() + edits(), saves + undo4, 28, 1,
+                     [*enter, (8200, KEY_ENTER)], earth_holds),
+        "earth_off": (earth() + edits(), saves + undo4, 28, 0,
+                      [*enter, (8200, KEY_ENTER)], earth_holds),
+        # The planet runs on for a while before the undo.
+        "running": (random_world(pause=False) + edits(),
+                    [(23000, UNDO), (23600, UNDO), (24200, UNDO)],
+                    27, 1, [*enter, *((t, KEY_ENTER) for t in      # story boxes
+                                      (22200, 22600, 23300, 23900))],
+                    NEW_WORLD_HOLDS),
+        # A paint stroke, then a hurricane; a paint stroke, then a load.
+        "cleared": (random_world() + paint(15600, 110, 90, 330, 96) +
+                    [*slow_click_events(18600, *TOOL_DISASTER_ICON),
+                     "19000:600:340:0", *slow_click_events(19400, 70, 78),
+                     "19800:600:340:0", *slow_click_events(20200, 200, 150),
+                     "20700:600:340:0"] + paint(23000, 110, 120, 330, 126),
+                    [(15000, "press:Ctrl+1"), (22000, UNDO), (25600, "press:Ctrl+2"),
+                     (26400, "press:Ctrl+Shift+1"), (27600, UNDO)],
+                    30, 1, enter, NEW_WORLD_HOLDS),
+    }
+
+    def go(item):
+        name, (mouse, ui, seconds, on, keys, holds) = item
+        return name, run_scenario(
+            f"map_undo_{name}", keys_script(keys), mouse_script(mouse),
+            snaps_script(snaps), seconds, args.exe, args.game_dir,
+            extra={"SIMEARTH_UI_SCRIPT": snaps_script(sorted(ui)),
+                   "SIMEARTH_MAP_UNDO": str(on)}, holds=holds)
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(3, args.jobs)) as pool:
+        done = dict(pool.map(go, runs.items()))
+    told = {}
+    for name, run in done.items():
+        common_boot_checks(c, run)
+        told[name] = [t for t in osd_texts(run) if not t.startswith(("Saved", "Loaded"))]
+        c.note(f"{name}: {told[name]}")
+
+    def slots(name):
+        s = [quick_slot(done[name], i) for i in (1, 2, 3)]
+        c.need(all(len(x) == 40987 for x in s), f"{name}: a quick-save is missing")
+        return s
+
+    undone = ["Undone: Paint land", "Undone: Lower land", "Undone: Raise land"]
+    # Cells, random numbers, coast flag and energy; nothing else.
+    allowed = {1, 2, 11, 19, 95}
+    for name in ("undo", "earth_on", *layers):
+        base, edited, last = slots(name)
+        parts = set(changed_chunks(base, edited))
+        c.note(f"{name}: the strokes changed save chunks {sorted(parts)}")
+        c.need({1, 11, 95} <= parts <= allowed, f"{name}: strokes changed {parts}")
+        c.need(last == base, f"{name}: undo left chunks {changed_chunks(base, last)}")
+        c.need(told[name] == [*undone, "Nothing to undo"], f"{name}: {told[name]}")
+        before, after, end = (done[name].snap(n) for n in ("before", "edited", "last"))
+        if c.need(before and after and end, f"{name}: missing pictures"):
+            # Not the selected tool, nor the "Game Paused" text that any edit ends.
+            box = (85, 58, 640, 350)
+            c.need(diff_pixels(before, after, box) > 300, f"{name}: no edit to see")
+            c.need(diff_pixels(before, end, box) == 0,
+                   f"{name}: {diff_pixels(before, end, box)} px differ after undo")
+            c.need(read_omega_energy(end) == read_omega_energy(before),
+                   f"{name}: energy readout {read_omega_energy(end)}")
+
+    seen = [done[n].snap("before") for n in ("undo", "earth_on", *layers)]
+    if c.need(all(seen), "layers: missing pictures"):
+        for i, a in enumerate(seen):
+            for other in seen[i + 1:]:
+                c.need(diff_pixels(a, other, (85, 58, 640, 350)) > 300,
+                       "layers: two layers look the same")
+
+    edited, base, last = slots("redo")
+    c.need(base != edited and last == edited,
+           f"redo: chunks {changed_chunks(edited, last)} differ")
+    c.need(told["redo"] == [*undone, *(t.replace("Undone", "Redone")
+                                       for t in reversed(undone)), "Nothing to redo"],
+           f"redo: {told['redo']}")
+    after, end = done["redo"].snap("edited"), done["redo"].snap("last")
+    c.need(after and end and diff_pixels(after, end, (0, 20, 640, 350)) == 0,
+           "redo: the picture differs from the one after the edits")
+
+    on, off = slots("earth_on"), slots("earth_off")
+    c.need(on[:2] == off[:2], "the option changed what the strokes did: chunks "
+           f"{changed_chunks(on[1], off[1])}")
+    c.need(off[2] == off[1], "undo changed the planet while off")
+    c.need(set(told["earth_off"]) == {"Undo is off (settings, Enhancements)"},
+           f"off: {told['earth_off']}")
+    c.need(not re.search(r"\[HOST\] map (edit|undo|redo)", done["earth_off"].text),
+           "the option left traces while off")
+
+    cells = re.findall(r"\[HOST\] map undo cells=(\d+) of (\d+)", done["running"].text)
+    c.note(f"running: restored {cells}")
+    c.need(len(cells) == 3, f"running: {len(cells)} undos")
+    for (n, of), text in zip(cells, told["running"]):
+        want = "Undone:" if n == of else "Cannot undo:" if n == "0" else "Partly undone:"
+        c.need(text.startswith(want), f"running: {n} of {of} cells, but {text!r}")
+    c.need(any(n != of for n, of in cells), "running: the planet changed no cell")
+
+    c.need(told["cleared"] == ["Cannot undo placing, moving or events",
+                               "Nothing to undo: this is another planet"],
+           f"cleared: {told['cleared']}")
+    return c, done["undo"]
+
+
 def scenario_map_inspector(args, verbose):
     """Point the map-cell inspector at the running game (issue #53): Map window
     at two places, two layers and the Edit view, then save the planet and compare
@@ -7562,6 +7745,7 @@ SCENARIOS = {
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,
+    "map_undo": scenario_map_undo,
     "air_sample": scenario_air_sample,
     "write_error_paths": scenario_write_error_paths,
     "long_simulation": scenario_long_simulation,

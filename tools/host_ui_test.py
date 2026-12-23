@@ -880,16 +880,16 @@ class BootSuite:
 
         r2, fails = run("rebind_held", [
             *open_page, *to_fullscreen, "press:ENTER",
-            "down:CTRL", *hold("BACKSPACE"), "up:CTRL",
+            "down:ALT", *hold("BACKSPACE"), "up:ALT",
             *["press:UP"] * len(to_fullscreen), "press:ENTER", *hold("F8"),
             "press:ENTER", *hold("F8"),
-            "press:CTRL+BACKSPACE", *hold("F8")], ["+1D", "-1D", "+1D", "-1D"])
+            "press:ALT+BACKSPACE", *hold("F8")], ["+1D", "-1D"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
         if ids != ["settings", "fullscreen", "overlay"]:
             fails.append(f"host actions {ids}")
         saved2 = r2["dir"] / "prefs.shortcuts.ini"
         text = saved2.read_text(encoding="ascii") if saved2.is_file() else ""
-        if ("fullscreen = Ctrl+Backspace, Alt+Enter\n" not in text or
+        if ("fullscreen = Alt+Backspace, Alt+Enter\n" not in text or
                 "overlay = F8\n" not in text):
             fails.append(f"saved {text!r}")
         if re.findall(r"\[UI\] (\w*(?:open|close))\b", r2["text"]) != \
