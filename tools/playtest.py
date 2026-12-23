@@ -4607,6 +4607,9 @@ def scenario_first_planet(args, verbose):
         c.need(shot(run, tag) != shot(off, tag), f"no panel at {tag}")
     for tag in ("menu", "closed"):
         c.need(shot(run, tag) == shot(off, tag), f"panel still shown at {tag}")
+    return c, run
+
+
 def scenario_save_bundle(args, verbose):
     """A planet the game wrote goes into a bundle through the F9 page, comes out of it
     in an empty folder with the same bytes, and the game loads it."""
