@@ -43,7 +43,7 @@ static struct {
     int unasked;
     char osd[256];
     char focus[HOST_SPEECH_MAX];            /* "" = nothing waiting */
-    char message[MESSAGES][256];
+    char message[MESSAGES][800];            /* a guide card fits */
     int messages;
 } g;
 
@@ -80,11 +80,14 @@ static void clean(const char *s, char *out, size_t cap)
     else if (!strcmp(s, "\xE2\x88\x9A")) s = host_text("speech.done", "done");
     else if (!strcmp(s, ">")) return;
     else if (starts(s, "( ) ")) s += 4;
-    else if (starts(s, "(*) ")) {
-        join(out, cap, "", host_text("speech.chosen", "chosen"));
-        join(out, cap, "", ", ");
+    else if (starts(s, "(*)") || starts(s, "[x]") || starts(s, "[ ]")) {
+        join(out, cap, "", *s == '(' ? host_text("speech.chosen", "chosen") :
+                           s[1] == 'x' ? host_text("speech.marked", "marked") :
+                                         host_text("speech.unmarked", "not marked"));
+        s += 3;
+        while (*s == ' ') s++;
+        if (*s) join(out, cap, "", ", ");
         n = strlen(out);
-        s += 4;
     }
     size_t len = strlen(s);
     if (len > 4 && starts(s, "< ") && !strcmp(s + len - 2, " >")) {

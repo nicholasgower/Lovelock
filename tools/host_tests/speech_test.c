@@ -147,6 +147,11 @@ static void test_page(void)
     pg.off = 1;
     pg.row = 2;
     SAID(press(), "!unavailable, Key, none|");
+    pg.value[2] = "[ ]";
+    SAID(press(), "!not marked|");
+    pg.value[2] = "[x] Both";
+    SAID(press(), "!marked, Both|");
+    pg.value[2] = "-";
     pg.off = 0;
     pg.row = 0;
     press();
