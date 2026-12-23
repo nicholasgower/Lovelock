@@ -49,11 +49,11 @@ Autosaves are not available on the Wii U, where a file cannot be replaced safely
 ## Cleaning up
 
 Before a save replaces a planet file, Lovelock copies the old one to `work/backups`
-(or `SIMEARTH_BACKUP_DIR`).  Old copies are removed by these rules:
+(or `SIMEARTH_BACKUP_DIR`).  All backups are kept unless you set a limit:
 
 | Setting | Command line | Environment | Prefs | Default |
 |---|---|---|---|---|
-| keep | `--backup-keep 0..1000` | `SIMEARTH_BACKUP_KEEP` | `backup_keep` | 100 backups of each planet file; 0 = all |
+| keep | `--backup-keep 0..1000` | `SIMEARTH_BACKUP_KEEP` | `backup_keep` | 0 = all; else so many backups of each planet file |
 | keep all for days | `--backup-days 0..365` | `SIMEARTH_BACKUP_DAYS` | `backup_days` | 7; younger backups always stay |
 | Limit on copies (MB) | `--backup-max-mb 0..10000` | `SIMEARTH_BACKUP_MAX_MB` | `backup_max_mb` | 0 = no limit; for backups and autosaves together |
 
@@ -62,8 +62,7 @@ changing a setting, give **Remove old backups and autosaves** a key on the Short
 page; it has none by default.  A message says how many files went and how much space
 that freed.
 
-A copy is about 40 KB, so the default keeps at most about 4 MB for each planet file,
-plus what the last week added.
+A copy is about 40 KB, so 100 of them need about 4 MB.
 
 Never removed, even if the space limit is then exceeded:
 

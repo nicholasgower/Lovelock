@@ -5693,8 +5693,8 @@ def scenario_autosaves(args, verbose):
 
 
 def scenario_backup_retention(args, verbose):
-    """Old backups go after a new one, only those that Lovelock made, and with the
-    default settings none of a day's."""
+    """Old backups go after a new one if there is a limit, and only those that Lovelock
+    made.  With the default settings none goes, however old."""
     c = Checker("backup_retention", verbose)
     ui = [(t, "press:Ctrl+1") for t in range(14000, 19000, 900)]
 
@@ -5704,7 +5704,7 @@ def scenario_backup_retention(args, verbose):
         (d / "slot_1.pla").write_bytes(b"y")
 
     for name, extra, want in (
-            ("backup_retention_default", {}, 5),
+            ("backup_retention_default", {"SIMEARTH_BACKUP_DAYS": "0"}, 5),
             ("backup_retention", {"SIMEARTH_BACKUP_KEEP": "2",
                                   "SIMEARTH_BACKUP_DAYS": "0"}, 2)):
         run = quick_run(name, 30, ui, args, extra=extra, prepare=own)

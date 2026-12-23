@@ -293,11 +293,10 @@ static const HostReferenceEntry g_entries[] = {
       "To go back, open Saved planets in the Lovelock menu ({overlay}), go to "
       "Backups and choose Restore.  You can put the backup back in its old place or "
       "make a new file of it.  A file that it replaces is backed up first.\n\n"
-      "The newest 100 copies of each planet file are kept, and all from the last "
-      "7 days.  Older ones are removed, but never the newest copy that can be "
-      "loaded, and never your own saves.\n\n"
-      "You can change these limits or turn copies off in the settings "
-      "({settings}), on the Saves tab.  To clean up at once, give Remove old "
+      "All copies are kept, unless you set a limit in the settings ({settings}), "
+      "on the Saves tab.  Then older ones are removed, but never the newest copy "
+      "that can be loaded, and never your own saves.\n\n"
+      "You can also turn copies off there.  To clean up at once, give Remove old "
       "backups and autosaves a key on the Shortcuts page.",
       "undo restore copy safety clean up remove space disk", "clean_saves",
       "docs/AUTOSAVE.md; host_settings.c, save_backups; host_error.c, backup" },

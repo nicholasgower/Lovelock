@@ -112,7 +112,7 @@ static const HostChoice g_autosave_years_choices[] = {
 
 /* Backups kept of each planet file if the player sets nothing; "0" keeps all.  Texts
  * that name it too: reference_entries.c "backups", docs/AUTOSAVE.md, docs/OVERLAY.md. */
-#define BACKUP_KEEP_DEFAULT "100"
+#define BACKUP_KEEP_DEFAULT "0"
 
 static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     [HOST_UI_SET_SCALE] = {
