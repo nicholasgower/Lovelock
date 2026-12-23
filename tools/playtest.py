@@ -4013,13 +4013,19 @@ def scenario_speed_hotkeys(args, verbose):
     # the Save and Load dialogs are open.
     key_events = [(1200, KEY_ENTER), (2400, KEY_ENTER)]
     key_events += [(t, KEY_ENTER) for t in range(18050, 32000, 600)
-                   if not 28400 < t < 29600]     # the Speed menu is open
+                   if not 28400 < t < 30800]     # the Speed menu is open
+    slow_picks = (28500, 29300, 30100)
+    key_events += [(t + 80, KEY_ENTER) for t in slow_picks]
+    key_events.sort()                          # events are sent in list order
     key_events += [(37600, "1474"), (38000, "1265"), (38400, "1f73"),
                    (38800, "1474")]
     mouse = new_world_flow_mouse(pause_ms=None)
-    # Speed -> Slow while turbo is held.
-    mouse.extend(slow_drag_events(28500, *SPEED_TITLE, *SPEED_ITEMS["slow"]))
-    mouse.append("29500:600:340:0")
+    # Speed -> Slow while turbo is held.  An event notice takes the click if it is
+    # open, and turbo brings one about every half second, so Enter closes it first
+    # and the pick is repeated.  Picking Slow again changes nothing.
+    for t in slow_picks:
+        mouse.extend(slow_drag_events(t, *SPEED_TITLE, *SPEED_ITEMS["slow"]))
+        mouse.append(f"{t + 720}:600:340:0")
     mouse.extend(drag_events(34800, 10, 8, 50, 55))     # File -> Save Planet
     mouse.extend(click_events(37000, *SAVE_DIALOG_NAME))
     mouse.extend(click_events(39700, *SAVE_DIALOG_SAVE))
@@ -4037,7 +4043,7 @@ def scenario_speed_hotkeys(args, verbose):
         (23200, "press:PAUSE"),
         (24200, "down:F10"), (25700, "up:F10"),           # back to Pause
         (26700, "press:PAUSE"),
-        (27700, "down:F10"), (30200, "up:F10"),           # the menu chose Slow
+        (27700, "down:F10"), (30900, "up:F10"),           # the menu chose Slow
         (31200, "press:PAUSE"), (32400, "press:CTRL+F7"),
         (35900, "press:PAUSE"),                            # Save dialog is open
         (50000, "press:PAUSE"),
