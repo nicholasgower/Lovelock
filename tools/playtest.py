@@ -4449,16 +4449,74 @@ def scenario_lovelock_menu(args, verbose):
     return c, run
 
 
+def saves_page(t, *extra):
+    """UI script: F9 > Saved planets at t, then keys or script commands."""
+    import overlay_rows
+    keys = [*overlay_rows.menu_keys("saves"), *extra]
+    return [(t + 50 * i, k if ":" in k else f"key:{k}") for i, k in enumerate(keys)]
+
+
+def scenario_backup_restore(args, verbose):
+    """F9 > Saved planets > Backups: put a backup that the game's save made back in
+    its place and load it, then load it as a new file.  Custom backup folder."""
+    c = Checker("backup_restore", verbose)
+    env = {"SIMEARTH_BACKUP_DIR": "my backups"}
+
+    # 1. The first quick save becomes a backup; restore it over the second one.
+    ui = [
+        (13000, "press:Ctrl+1"), (15000, "press:Ctrl+1"), (16000, "press:PAUSE"),
+        *saves_page(17000, "LEFT", "snap:backups", *["TAB"] * 6, "ENTER", "snap:restore",
+                    "LEFT", "LEFT", "ENTER"),
+        (19500, "snap:ask"), (19600, "key:TAB"), (19700, "key:ENTER"),
+        *saves_page(21500, "LEFT", "snap:after"), (22500, "key:F9"),
+    ]
+    run = quick_run("backup_restore", 24, ui, args, extra=env)
+    common_boot_checks(c, run)
+    did = re.findall(r"\[UI\] saves_(\w+) '([^'\n]*)'", run.text)
+    c.need([d[0] for d in did] == ["restored", "load"] and
+           all(p.replace("\\", "/").endswith("/work/quick/slot_1.pla") for _, p in did),
+           f"actions {did}")
+    loads = [r for op, r in service_results(run) if op == "load"]
+    c.need(loads == [4, 0], f"load results {loads}")        # 4: unsaved progress
+    folder = run.run_dir / "my backups"
+    rows = [x.split("\t") for x in
+            (folder / "backups.txt").read_text(encoding="utf-8").splitlines()] \
+        if (folder / "backups.txt").is_file() else []
+    c.need([r[2] for r in rows] == ["save", "restore"], f"index {rows}")
+    c.need(sorted(r[0] for r in rows) == sorted(p.name for p in folder.glob("*.pla")),
+           "the index does not match the backups")
+    if len(rows) != 2:
+        return c, run
+    first, second = ((folder / r[0]).read_bytes() for r in rows)
+    c.need(first != second, "both backups are the same planet")
+    c.need(quick_slot(run, 1) == first, "the slot is not what the backup holds")
+    c.need(not (run.run_dir / "work" / "backups").exists(), "used the default folder")
+
+    # 2. From the title screen: a backup without an index line, as a new file, beside
+    # a damaged one that is not offered.
+    def seed(d):
+        (d / "my backups").mkdir()
+        (d / "my backups" / "earth_20260102-030405-006-001.pla").write_bytes(first)
+        (d / "my backups" / "earth_20270102-030405-006-001.pla").write_bytes(first[:9000])
+    ui = saves_page(3000, "LEFT", *["TAB"] * 6, "ENTER", "snap:damaged", "DOWN",
+                    *["TAB"] * 6, "ENTER", "snap:new", "ENTER")
+    run2 = quick_run("backup_restore_new", 9, ui, args, extra=env, prepare=seed,
+                     planet=False)
+    common_boot_checks(c, run2)
+    c.need(re.findall(r"\[UI\] saves_(\w+) '([^'\n]*)'", run2.text) ==
+           [("restored", "earth.pla"), ("load", "earth.pla")], "new file: wrong actions")
+    c.need(service_results(run2) == [("load", 0)], f"loads {service_results(run2)}")
+    new = run2.run_dir / "earth.pla"
+    c.need(new.is_file() and new.read_bytes() == first, "earth.pla is not the backup")
+    return c, run
+
+
 def scenario_save_manager(args, verbose):
     """F9 > Saved planets: files the game wrote itself are listed with what is in
     them, copied, renamed, deleted and loaded through the game's own reader, with
     the question about unsaved progress.  A damaged file cannot be loaded."""
-    import overlay_rows
     c = Checker("save_manager", verbose)
-
-    def page(t, *extra):
-        keys = [*overlay_rows.menu_keys("saves"), *extra]
-        return [(t + 50 * i, k if ":" in k else f"key:{k}") for i, k in enumerate(keys)]
+    page = saves_page
 
     # 1. Two quick saves, so that the first one becomes a backup.  Copy the slot to
     # the planets, rename the copy, load the backup, then delete the copy.
@@ -6943,6 +7001,7 @@ SCENARIOS = {
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
     "save_manager": scenario_save_manager,
+    "backup_restore": scenario_backup_restore,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "tool_palettes": scenario_tool_palettes,

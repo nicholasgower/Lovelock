@@ -26,6 +26,7 @@
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/pla_file.h"
+#include "recomp/host/save_backup.h"
 #include "recomp/host/save_paths.h"
 #include "recomp/host/save_service.h"
 #include "recomp/host/save_ui.h"
@@ -299,7 +300,7 @@ static int count_backup(void *user, const char *name)
     char path[300];
     snprintf(path, sizeof path, "work/backups/%s", name);
     if (user) remove(path);
-    g_backups++;
+    if (strcmp(name, SAVE_BACKUP_INDEX)) g_backups++;
     return 0;
 }
 

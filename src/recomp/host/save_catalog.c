@@ -21,12 +21,14 @@ static struct {
     SaveEntry **old;                    /* the list before, during a scan */
     int old_n;
     const char *current;                /* during a scan */
+    SaveBackupIndex *backups;           /* while a backup folder is listed */
 } g;
 
 static void free_entry(SaveEntry *e)
 {
     if (!e) return;
     free(e->path);
+    free(e->origin);
     free(e->map);
     free(e);
 }
@@ -52,6 +54,21 @@ static SaveEntry *take_old(SaveKind kind, const char *path, const HostStat *st)
         return e;
     }
     return NULL;
+}
+
+static void backup_facts(SaveEntry *e)
+{
+    char stem[128];
+    const char *name = host_path_base(e->path);
+    const SaveBackupInfo *b = save_backup_index_find(g.backups, name);
+    if (!b) {
+        (void)save_backup_parse_name(name, stem, sizeof stem, &e->when);
+        return;
+    }
+    e->when = b->time_utc;
+    e->why = b->why;
+    e->origin = (char *)malloc(strlen(b->origin) + 1);
+    if (e->origin) strcpy(e->origin, b->origin);
 }
 
 void save_catalog_add(SaveKind kind, const char *path)
@@ -83,7 +100,8 @@ void save_catalog_add(SaveKind kind, const char *path)
         e->id = g.last_id;
         e->kind = kind;
         e->size = st.size;
-        e->mtime = st.mtime;
+        e->mtime = e->when = st.mtime;
+        if (kind == SAVE_KIND_BACKUP) backup_facts(e);
         e->online_only = st.online_only;
         e->read = st.online_only;
     }
@@ -128,7 +146,10 @@ static int list_builtin(SaveKind kind)
     };
     char dir[HOST_PATH_MAX], other[HOST_PATH_MAX];
     if (!save_dir_path(dirs[kind], dir, sizeof dir)) return -1;
+    if (kind == SAVE_KIND_BACKUP) g.backups = save_backup_index_read(dir);
     int rc = save_catalog_add_folder(kind, dir);
+    save_backup_index_free(g.backups);
+    g.backups = NULL;
     /* Players may keep planets elsewhere, such as in a synced folder. */
     if (kind == SAVE_KIND_PLANET && g.current && *g.current &&
         host_path_dir(g.current, other, sizeof other) && !same_folder(dir, other))
@@ -243,11 +264,26 @@ const char *save_entry_problem(const SaveEntry *e)
     return e && e->read ? pla_load_error_text(e->errors) : "";
 }
 
+/* Is this file in the folder of the quick slots? */
+static int in_quick_folder(const char *path)
+{
+    char dir[HOST_PATH_MAX], quick[HOST_PATH_MAX], full[HOST_PATH_MAX];
+    return host_path_dir(path, dir, sizeof dir) &&
+           save_dir_path(SAVE_DIR_QUICK, quick, sizeof quick) &&
+           host_path_abs(quick, full, sizeof full) && !strcmp(dir, full);
+}
+
 void save_entry_label(const SaveEntry *e, char *out, size_t n)
 {
-    const char *base = host_path_base(e->path);
+    const char *base = host_path_base(e->origin ? e->origin : e->path);
+    char stem[128];
+    int64_t when;
     int slot, end = 0;
-    if (e->kind == SAVE_KIND_QUICK && sscanf(base, "slot_%d.pla%n", &slot, &end) == 1 &&
+    int quick = e->origin ? in_quick_folder(e->origin) : e->kind == SAVE_KIND_QUICK;
+    if (e->kind == SAVE_KIND_BACKUP && !e->origin &&
+        save_backup_parse_name(base, stem, sizeof stem, &when))
+        snprintf(out, n, "%s.pla", stem);
+    else if (quick && sscanf(base, "slot_%d.pla%n", &slot, &end) == 1 &&
         end && !base[end])
         snprintf(out, n, host_text("save.slot", "Slot %d"), slot);
     else

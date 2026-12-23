@@ -89,7 +89,7 @@ static int same_file(const char *path, const void *data, size_t n)
     return got == n && memcmp(buf, data, n) == 0;
 }
 
-/* What a folder holds. */
+/* What a folder holds, without the list of backups. */
 typedef struct Listing {
     int count, temps;
     char last[600];
@@ -98,6 +98,7 @@ typedef struct Listing {
 static int on_name(void *user, const char *name)
 {
     Listing *l = (Listing *)user;
+    if (!strcmp(name, SAVE_BACKUP_INDEX)) return 0;
     l->count++;
     l->temps += save_txn_is_temp_name(name);
     snprintf(l->last, sizeof l->last, "%s", name);
@@ -409,7 +410,7 @@ static void test_game_folder_gone(void)
         CHECKF(save_backup_make("safe/w.pla", "gone", &rec, g_err, sizeof g_err),
                "%.200s", g_err);
         CHECK(same_file(rec.path, "world", 5) && host_remove(rec.path));
-        CHECK(rmdir("safe/kept") == 0);
+        CHECK(host_remove("safe/kept/" SAVE_BACKUP_INDEX) && rmdir("safe/kept") == 0);
         SaveTxn *t = save_txn_begin("safe/w.pla", "gone", 1, NULL);
         CHECK(t != NULL);
         if (t) save_txn_end(t);

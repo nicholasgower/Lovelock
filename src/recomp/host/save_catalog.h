@@ -19,6 +19,7 @@
 #define LOVELOCK_SAVE_CATALOG_H
 
 #include "pla_file.h"
+#include "save_backup.h"
 
 #include <stddef.h>
 #include <stdint.h>
@@ -44,6 +45,10 @@ typedef struct SaveEntry {
     char    *path;
     uint64_t size;
     int64_t  mtime;             /* seconds since 1970 */
+    int64_t  when;              /* mtime, or when a backup was made */
+    char    *origin;            /* backups: full path of the copied file, or NULL
+                                 * if that was not written down */
+    SaveBackupWhy why;          /* backups */
     int      online_only;       /* not read, because that would download it */
     int      read;              /* the fields below are known */
     unsigned errors;            /* pla_load_check(); 0 = the game can load it */
@@ -89,7 +94,8 @@ int save_catalog_full(void);
 int save_entry_loadable(const SaveEntry *e);
 /* Why not, for the player; "" if it can or if that is not known yet. */
 const char *save_entry_problem(const SaveEntry *e);
-/* What the player calls it: "Slot 1", or the file name. */
+/* What the player calls it: "Slot 1", or the file name.  For a backup, that of the
+ * file it is a copy of. */
 void save_entry_label(const SaveEntry *e, char *out, size_t n);
 /* The date in the game, as its title bar shows it.  "" if not readable. */
 void save_entry_clock(const SaveEntry *e, char *out, size_t n);
