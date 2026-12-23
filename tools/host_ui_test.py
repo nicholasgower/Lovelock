@@ -48,6 +48,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
+import overlay_rows  # noqa: E402
 import symbol_metadata  # noqa: E402
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
@@ -73,7 +74,7 @@ def test_sources(test: Path) -> list[Path]:
     names = names.replace("*/", " ").split()
     if not names:
         raise SystemExit(f"{test.name}: missing 'host-test-sources:' comment")
-    paths = [ROOT / n for n in names]
+    paths = [ROOT / n for n in names if n != "none"]
     for p in paths:
         if not p.is_file():
             raise SystemExit(f"{test.name}: no such source {p}")
@@ -109,6 +110,8 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
         for inc in includes:
             cmd += ["-I", str(inc)]
         cmd += src + ["-o", str(exe), "-lm"]
+        if os.name == "nt":
+            cmd.append("-lgdi32")
         if where_dir and where_dir not in env.get("PATH", "").split(os.pathsep):
             env["PATH"] = where_dir + os.pathsep + env.get("PATH", "")
         shown = " ".join(cmd)
@@ -117,7 +120,7 @@ def compile_test(test: Path, compiler: str, verbose: bool) -> Path | None:
             raise SystemExit("MSVC vcvars64.bat not found (set VCVARS)")
         shown = ("cl /nologo /std:c11 /O2 /W3 /WX /D_CRT_SECURE_NO_WARNINGS "
                  + " ".join(f'/I "{inc}"' for inc in includes) + " "
-                 + " ".join(f'"{s}"' for s in src) + f' /Fe:"{exe}"')
+                 + " ".join(f'"{s}"' for s in src) + f' /Fe:"{exe}" gdi32.lib')
         bat = build_dir / "build.bat"
         bat.write_text(
             "@echo off\r\n"
@@ -741,9 +744,9 @@ class BootSuite:
             fails.append("wrote a shortcuts file without a change")
         self.check("default_host_shortcuts", fails)
 
-        # The row is just above the five actions that end every tab.
         open_page = ["press:F9", "press:TAB", "press:TAB", "press:END",
-                     *["press:UP"] * 5, "press:ENTER"]
+                     *["press:UP"] * overlay_rows.ups_from_end("SHORTCUTS"),
+                     "press:ENTER"]
 
         # Change two shortcuts on the Input tab and cancel a third, then use
         # them.  F11 and F9 are free now; Ctrl+Shift+F9 still opens settings.
@@ -882,30 +885,30 @@ class BootSuite:
                 fails.append(f"{r['text'].count(needle)}x {needle!r}, expected {want}")
         self.check("held_keys_activate_once", fails)
 
-    @staticmethod
-    def audio_row_h(view_h: int) -> int:
-        """The rows share what the title, tabs, description and footer leave,
-        but get at least 10 px; then the list scrolls."""
-        return max(10, min(18, (view_h - 20 - 144) // AUDIO_ROWS))
-
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
         with a snapshot of each state.  Positions are client px."""
         cx = view_w // 2 * scale
         top = 10            # the panel fills the height, less its margins
-        row_h = self.audio_row_h(view_h)
+        # The rows share what the title, tabs, description and footer leave, but
+        # get at least 10 px; then the list scrolls.
+        rows, rows_h = overlay_rows.audio_rows(), view_h - 20 - 144
+        row_h = max(10, min(18, rows_h // rows))
         tab_x = ((view_w - 560) // 2 + 8 + 74 + 28) * scale     # Audio
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
         mute = (row0 + 1 * row_h + row_h // 2) * scale
-        restart = (row0 + (AUDIO_ROWS - 2) * row_h + row_h // 2) * scale
+        # After End, which scrolls to the bottom.
+        scrolled = max(0, rows * row_h - rows_h)
+        restart = (row0 - scrolled + row_h // 2 +
+                   (rows - 1 - overlay_rows.ups_from_end("RESTART")) * row_h) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
         return (f"600:snap:before;900:key:F9;950:mouse:{tab_x}:{tab_y}:0:1;"
                 f"970:mouse:{tab_x}:{tab_y}:0:0;1000:move:{cx}:{mute};"
                 f"1100:mouse:{cx}:{mute}:0:1;1150:mouse:{cx}:{mute}:0:0;"
-                f"1250:snap:list;1500:mouse:{cx}:{restart}:0:1;"
+                f"1250:snap:list;1400:key:END;1500:mouse:{cx}:{restart}:0:1;"
                 f"1550:mouse:{cx}:{restart}:0:0;1650:snap:confirm;"
                 f"1900:mouse:{cancel_x}:{cancel_y}:0:1;"
                 f"1950:mouse:{cancel_x}:{cancel_y}:0:0;"
@@ -1277,11 +1280,6 @@ class BootSuite:
              [place + "0", "[HOST] fullscreen=1", place + "1"], 2,
              saved.replace("full=0", "full=1").replace("square/0", "square/1"),
              toggle)
-
-
-# Rows of the Audio tab: its settings, two tones and the five common actions.
-AUDIO_ROWS = 7 + (ROOT / "src/recomp/host/host_settings.c").read_text(
-    encoding="utf-8").count(".tab = HOST_TAB_AUDIO,")
 
 
 def main() -> int:

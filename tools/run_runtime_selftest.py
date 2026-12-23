@@ -102,6 +102,8 @@ def compile_gcc(gcc: str, gcc_dir: str | None, exe: Path,
         str(ROOT / "src" / "recomp" / "host" / "guest_state.c"),
         str(ROOT / "src" / "recomp" / "host" / "pla_file.c"),
         str(ROOT / "src" / "recomp" / "host" / "save_txn.c"),
+        str(ROOT / "src" / "recomp" / "host" / "host_error.c"),
+        str(ROOT / "src" / "recomp" / "host" / "host_text.c"),
         str(ROOT / "src" / "recomp" / "host" / "guest_wheel.c"),
         str(gen_dir / symbol_metadata.SOURCE_NAME),
         "-o", str(exe),
@@ -139,6 +141,8 @@ def compile_msvc(vcvars: str, exe: Path, build_dir: Path,
         f'"{src / "recomp" / "host" / "guest_state.c"}" '
         f'"{src / "recomp" / "host" / "pla_file.c"}" '
         f'"{src / "recomp" / "host" / "save_txn.c"}" '
+        f'"{src / "recomp" / "host" / "host_error.c"}" '
+        f'"{src / "recomp" / "host" / "host_text.c"}" '
         f'"{src / "recomp" / "host" / "guest_wheel.c"}" '
         f'"{gen_dir / symbol_metadata.SOURCE_NAME}" '
         f'/Fe:"{exe}" /link comdlg32.lib'

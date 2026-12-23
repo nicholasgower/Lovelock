@@ -41,6 +41,7 @@
 #endif
 
 #include "builder.h"
+#include "../recomp/host/game_files.h"
 
 #ifndef LOVELOCK_VERSION
 #define LOVELOCK_VERSION "0.6.1"
@@ -481,15 +482,11 @@ static int find_game_file_ci(const char *dir, const char *wanted,
 }
 
 static const char *const k_required[] = {
-    "SIMEARTH.EXE", "GR.OVL", "GLOBE.OVL", "MAP.OVL", "SIM.OVL",
-    "SHARED.DAT", "SHARED.NDX", "HCEGAIA.DAT", "HCEGAIA.NDX",
-    "SIMEARTH.CFG"
+    LOVELOCK_GAME_FILES
 };
 
 const char *const builder_required_files[BUILDER_REQUIRED_COUNT] = {
-    "SIMEARTH.EXE", "GR.OVL", "GLOBE.OVL", "MAP.OVL", "SIM.OVL",
-    "SHARED.DAT", "SHARED.NDX", "HCEGAIA.DAT", "HCEGAIA.NDX",
-    "SIMEARTH.CFG"
+    LOVELOCK_GAME_FILES
 };
 
 int builder_validate_game(const char *dir, unsigned *present_mask,

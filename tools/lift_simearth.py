@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Lift the DOS release of SimEarth (SIMEARTH.EXE + *.OVL) to C with pcrecomp.
 
 Run from anywhere with the Python that has capstone (py -3.14):
@@ -1133,7 +1133,7 @@ def main():
 
     # Dispatch table + overlay lookup tables.
     with open(out_dir / "recomp_dispatch.c", "w", encoding="utf-8") as f:
-        f.write('#include "recomp_all.h"\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n')
+        f.write('#include "recomp_all.h"\n#include "../log_line.h"\n#include <stdio.h>\n#include <stdlib.h>\n#include <string.h>\n\n')
         f.write("typedef void (*recomp_fn)(CPU *);\n")
         f.write("typedef struct { unsigned addr; recomp_fn fn; } DispEntry;\n")
         res_list = sorted(resident.items())
@@ -1201,25 +1201,25 @@ int recomp_dispatch(CPU *cpu, unsigned seg, unsigned off) {
     if (off == 0xFFFF) return 0;
     if (runtime_dispatch_builtin(cpu, seg, off)) return 1;
     if (g_disp_trace && seg == 0xFFFF) { static int _c; if (_c++ < 3) recomp_debug_recent("disp FFFF"); }
-    if (g_disp_depth > 400) { if (g_disp_trace) fprintf(stderr, "[disp] depth cap\\n"); return 0; }
+    if (g_disp_depth > 400) { if (g_disp_trace) log_printf("[disp] depth cap\\n"); return 0; }
     int oidx = recomp_overlay_active(addr);
     if (oidx >= 0) {
         recomp_fn fn = overlay_lookup(oidx, addr);
         if (fn) {
-            if (g_disp_trace) fprintf(stderr, "[disp] ovl%d %05X -> %s\\n", oidx, addr, "(overlay)");
+            if (g_disp_trace) log_printf("[disp] ovl%d %05X -> %s\\n", oidx, addr, "(overlay)");
             g_disp_depth++; fn(cpu); g_disp_depth--; return 1;
         }
         note_miss(oidx, addr);
-        if (g_disp_trace) { if (g_nmiss < 60) recomp_debug_recent("ovl miss"); fprintf(stderr, "[disp] ovl%d MISS %04X:%04X lin=%05X\\n", oidx, seg, off, addr); }
+        if (g_disp_trace) { if (g_nmiss < 60) recomp_debug_recent("ovl miss"); log_printf("[disp] ovl%d MISS %04X:%04X lin=%05X\\n", oidx, seg, off, addr); }
         return 0;
     }
     for (int i = 0; i < N_DISP; i++)
         if (g_disp[i].addr == addr) {
-            if (g_disp_trace) fprintf(stderr, "[disp] %04X:%04X -> %s\\n", seg, off, "(resident)");
+            if (g_disp_trace) log_printf("[disp] %04X:%04X -> %s\\n", seg, off, "(resident)");
             g_disp_depth++; g_disp[i].fn(cpu); g_disp_depth--; return 1;
         }
     note_miss(-1, addr);
-    if (g_disp_trace) { if (g_nmiss < 60) recomp_debug_recent("miss"); fprintf(stderr, "[disp] MISS %04X:%04X lin=%05X\\n", seg, off, addr); }
+    if (g_disp_trace) { if (g_nmiss < 60) recomp_debug_recent("miss"); log_printf("[disp] MISS %04X:%04X lin=%05X\\n", seg, off, addr); }
     return 0;
 }
 void dispatch_near(CPU *cpu, unsigned seg, unsigned off) {

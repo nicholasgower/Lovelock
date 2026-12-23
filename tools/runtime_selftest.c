@@ -4387,6 +4387,52 @@ static void test_tail_trampoline(void)
     CHECK(g_cpu.tail_fn == NULL && g_cpu.tail_dispatch == 0);
 }
 
+static int g_loop_calls[RUNTIME_MAIN_LOOP_HOOKS + 1];
+#define LOOP_HOOK(n) static void loop_hook_##n(CPU *cpu) { (void)cpu; g_loop_calls[n]++; }
+LOOP_HOOK(0) LOOP_HOOK(1) LOOP_HOOK(2) LOOP_HOOK(3) LOOP_HOOK(4)
+LOOP_HOOK(5) LOOP_HOOK(6) LOOP_HOOK(7) LOOP_HOOK(8)
+
+/* Enter the step timer as main_loop does, or as code inside a step does. */
+static void enter_step_timer(int from_main_loop)
+{
+    mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2),
+                from_main_loop ? 0x0D85 : 0x1000);
+    recomp_enter("fn_1AF13");
+}
+
+/* Several views can watch the guest between steps, each on its own. */
+static void test_main_loop_hooks(void)
+{
+    static const RuntimeMainLoopHook hook[] = {
+        loop_hook_0, loop_hook_1, loop_hook_2, loop_hook_3, loop_hook_4,
+        loop_hook_5, loop_hook_6, loop_hook_7, loop_hook_8 };
+    const int n = RUNTIME_MAIN_LOOP_HOOKS;
+    CHECK((int)(sizeof hook / sizeof hook[0]) == n + 1);
+    uint16_t saved = mem_read16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2));
+    memset(g_loop_calls, 0, sizeof g_loop_calls);
+    CHECK(runtime_set_main_loop_hook(hook[0], 0) == 0);     /* not there: fine */
+    enter_step_timer(1);
+    CHECK(g_loop_calls[0] == 0);
+    CHECK(runtime_set_main_loop_hook(hook[0], 1) == 0);
+    CHECK(runtime_set_main_loop_hook(hook[0], 1) == 0);     /* still only once */
+    CHECK(runtime_set_main_loop_hook(hook[1], 1) == 0);
+    enter_step_timer(1);
+    enter_step_timer(0);
+    CHECK(g_loop_calls[0] == 1 && g_loop_calls[1] == 1);
+    CHECK(runtime_set_main_loop_hook(hook[0], 0) == 0);     /* the other stays */
+    enter_step_timer(1);
+    CHECK(g_loop_calls[0] == 1 && g_loop_calls[1] == 2);
+    for (int i = 0; i < n; i++) CHECK(runtime_set_main_loop_hook(hook[i], 1) == 0);
+    CHECK(runtime_set_main_loop_hook(hook[n], 1) == -1);
+    CHECK(runtime_set_main_loop_hook(hook[1], 1) == 0);     /* full, but known */
+    enter_step_timer(1);
+    CHECK(g_loop_calls[n - 1] == 1 && g_loop_calls[n] == 0 && g_loop_calls[1] == 3);
+    for (int i = 0; i <= n; i++) CHECK(runtime_set_main_loop_hook(hook[i], 0) == 0);
+    enter_step_timer(1);
+    CHECK(g_loop_calls[n - 1] == 1 && g_loop_calls[1] == 3);
+    mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), saved);
+}
+
 int main(void)
 {
     const char *mz_path = "selftest.rom";
@@ -4431,6 +4477,7 @@ int main(void)
     test_memory_hook_bounds();
     test_smc_exec8();
     test_tail_trampoline();
+    test_main_loop_hooks();
 
     {
         const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");

@@ -933,6 +933,11 @@ These require a real desktop and are not run by agent tests:
    `zenity` and `kdialog` from `PATH` should log the unavailable fallback and
    show the original in-game DOS picker; verify Cancel, overwrite, missing
    file and Save backups as above.
+## Error page
+
+Startup, save, backup and file window errors show a page with the path, a remedy
+and buttons such as Choose game folder; see [CRASH.md](CRASH.md#error-page-issue-27).
+
 ## Crash reporting and error window
 
 Host faults and fatal guest outcomes are hosted inside a dedicated crash
@@ -990,7 +995,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 41,270 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 41,300 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
 51 boot cases (75 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot

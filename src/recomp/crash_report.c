@@ -1860,6 +1860,7 @@ void crash_report_classify_guest_exit(int exit_code, char *kind,
                                       size_t kind_cap, char *summary,
                                       size_t summary_cap)
 {
+    crash_report_sync_console();    /* the last lines name the error */
     size_t len = ring_snapshot(g_console_snapshot,
                                sizeof g_console_snapshot, NULL, NULL);
     const char *k = "guest-exit";
@@ -1887,6 +1888,14 @@ void crash_report_classify_guest_exit(int exit_code, char *kind,
     }
     if (kind && kind_cap) snprintf(kind, kind_cap, "%s", k);
     if (summary && summary_cap) snprintf(summary, summary_cap, "%s", sum);
+}
+
+int crash_report_console_contains(const char *text)
+{
+    crash_report_sync_console();
+    size_t len = ring_snapshot(g_console_snapshot, sizeof g_console_snapshot,
+                               NULL, NULL);
+    return buffer_contains(g_console_snapshot, len, text);
 }
 
 const char *crash_report_last_report_path(void) { return CRASH_REPORT_FILE; }

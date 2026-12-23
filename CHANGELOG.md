@@ -9,6 +9,12 @@
   A short message shows the result.  All four can be changed on the Keyboard
   shortcuts page, which now also warns about the game's menu keys, such as F2 to
   F8.  Nothing changes unless you use them.
+- **Error page (`docs/CRASH.md`, #27):** when the game cannot start, or a save,
+  backup, snapshot or file window fails, Lovelock now says what failed, names the
+  file or folder and tells you what to do.  Buttons copy the details, open the
+  folder, choose the game folder, start in safe mode or reset the display
+  settings, depending on the problem.  Console messages and exit codes are
+  unchanged, and runs without a window show nothing.
 - **Remembered window (`docs/QOL.md`, #43):** Lovelock reopens its window on the
   same monitor, at the same place and size, and maximized or fullscreen if it was.
   If that monitor is gone, the window opens where you can see all of it.
@@ -36,6 +42,11 @@
   population and biomass.  Read any sample with the pointer or arrow keys, and
   export the chart as CSV or PNG to `work/`.  It only reads the game.  Exports
   and F12 screenshots are now refused inside the original game folder.
+- **Map viewer (`docs/MAP_VIEWER.md`, #54):** F9 has a new Map viewer row that
+  shows the planet's map layers in full window detail.  Zoom with the wheel, drag
+  to move, point at a cell to read it, and export a layer with its legend as PNG
+  to `work/`.  Zoomed in or exported, classes also have patterns and letters or arrows.
+  It only reads the game; edit in the game's own map.
 - **Map inspector (`docs/MAP_INSPECTOR.md`, #53):** see what is in the map cell
   under the pointer in the Map and Edit windows.  `pointer` shows the
   coordinates and main values beside the pointer; `pinned` shows every known
@@ -134,6 +145,10 @@
 - **Speed keys 0 to 3:** the game's own keys select Pause, Slow, Moderate and Fast
   again.  Since the Ultra Fast row was added they picked the wrong speed; in 0.6,
   0 gave Moderate and 3 gave Uncapped.
+- **Crash report names the error (`docs/CRASH.md`):** a stack overflow in the game was
+  sometimes reported only as "exit code 255".
+- **Slow trace logs:** with `SIMEARTH_TRACE=1`, SDL2 builds on Windows start much
+  faster, because each log line is written in one go.
 - **AppImage on systems without glibc:** on Alpine or NixOS the AppImage now says
   what is missing instead of only "not found".
 

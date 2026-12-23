@@ -5,6 +5,7 @@
 #endif
 #endif
 #include "save_txn.h"
+#include "host_error.h"
 
 #if SAVE_TXN_SUPPORTED
 
@@ -160,6 +161,7 @@ static void txn_fail(SaveTxn *t, const char *why)
 {
     fprintf(stderr, "[SAVE] failed '%s': %s; previous file unchanged\n",
             t->dest, why);
+    host_error_report(HOST_ERR_SAVE, t->dest, "Cannot save '%s': %s", t->dest, why);
     t->failed = 1;
     drop_temp(t);
 }
@@ -269,6 +271,7 @@ static void txn_publish(SaveTxn *t)
     }
     t->temp[0] = 0;
     t->published = 1;
+    host_error_resolved(HOST_ERR_SAVE, t->dest);
     fprintf(stderr, "[SAVE] published '%s' (%u bytes)\n", t->dest, PLA_FILE_SIZE);
 }
 
