@@ -633,7 +633,7 @@ Unused space is black.  How it works, what it costs and a visual checklist are i
 ### Tuning the picture
 
 The Picture tab has seven more settings.  They change the picture at once, and the
-game is not dimmed behind that tab, so you can see what you do.  **Reset tab** puts
+game is not dimmed behind that tab, so you can see what you do.  **Reset this tab** puts
 them back, and so does **Reset display** on the error page.
 
 | Setting | Values (default) | Effect |
