@@ -17,7 +17,11 @@ enum { CANCEL = 0, LOAD, BUTTONS };
 
 static struct {
     HostPages *pages;
-    int want_save, want_load;   /* slot, from a shortcut */
+    SaveOp want_op;             /* from a shortcut; 0 = nothing */
+    int want_slot;
+    char note[96];              /* a request that was dropped */
+    int note_wanted, note_again;
+    unsigned long note_until;
     SaveTicket ticket;
     SaveOp op;
     int asking;                 /* the question is open */
@@ -158,6 +162,9 @@ static void copy_text(char *out, size_t n, const char *s)
 
 static void show(const char *text, unsigned long ms, unsigned long now)
 {
+    /* Do not lose a note that was hardly on screen. */
+    if (text != g.note && g.note[0] && (long)(g.note_until - now) > 0)
+        g.note_again = 1;
     host_osd_show(text, ms, now);
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", text);
 }
@@ -219,9 +226,28 @@ static int set_target(const char *path, const char *label)
     return 1;
 }
 
+/* Another request is unfinished: drop this one, and say so. */
+static void drop(SaveOp op, const char *label)
+{
+    char name[40];
+    copy_text(name, sizeof name, label ? label : "");
+    snprintf(g.note, sizeof g.note, op == SAVE_OP_SAVE ?
+             host_text("save.busy_save", "%s: not saved, Lovelock is busy") :
+             host_text("save.busy_load", "%s: not loaded, Lovelock is busy"), name);
+    g.note_wanted = 1;
+}
+
+static void slot_label(int slot, char *out, size_t n)
+{
+    snprintf(out, n, host_text("save.slot", "Slot %d"), slot);
+}
+
 int save_ui_load(const char *path, const char *label)
 {
-    return !unfinished() && set_target(path, label) && submit(SAVE_OP_LOAD, 0);
+    if (!unfinished() && set_target(path, label) && submit(SAVE_OP_LOAD, 0))
+        return 1;
+    drop(SAVE_OP_LOAD, label);
+    return 0;
 }
 
 int save_ui_init(HostPages *pages)
@@ -232,16 +258,32 @@ int save_ui_init(HostPages *pages)
     return 0;
 }
 
-void save_ui_quick_save(int slot) { g.want_save = slot; }
-void save_ui_quick_load(int slot) { g.want_load = slot; }
+static void want(SaveOp op, int slot)
+{
+    char label[64];
+    if (slot < 1 || slot > SAVE_UI_SLOTS) return;
+    if (!g.want_op) {
+        g.want_op = op;
+        g.want_slot = slot;
+        return;
+    }
+    slot_label(slot, label, sizeof label);
+    drop(op, label);
+}
+
+void save_ui_quick_save(int slot) { want(SAVE_OP_SAVE, slot); }
+void save_ui_quick_load(int slot) { want(SAVE_OP_LOAD, slot); }
 
 static void quick(SaveOp op, int slot, unsigned long now)
 {
     char dir[HOST_PATH_MAX - 16], path[HOST_PATH_MAX], label[64], err[600];
-    if (slot < 1 || slot > SAVE_UI_SLOTS || unfinished()) return;
+    slot_label(slot, label, sizeof label);
+    if (unfinished()) {
+        drop(op, label);
+        return;
+    }
     if (!save_dir_path(SAVE_DIR_QUICK, dir, sizeof dir)) return;
     snprintf(path, sizeof path, "%s/slot_%d.pla", dir, slot);
-    snprintf(label, sizeof label, host_text("save.slot", "Slot %d"), slot);
     set_target(path, label);
     if (op == SAVE_OP_SAVE &&
         !save_dir_prepare(dir, sim_runtime_game_dir(), err, sizeof err)) {
@@ -253,22 +295,27 @@ static void quick(SaveOp op, int slot, unsigned long now)
         report(&o, now);
         return;
     }
-    (void)submit(op, 0);
+    if (!submit(op, 0)) drop(op, label);
 }
 
 void save_ui_poll(unsigned long now)
 {
     SaveOutcome o;
-    int save = g.want_save, load = g.want_load;
-    g.want_save = g.want_load = 0;
-    if (save) quick(SAVE_OP_SAVE, save, now);
-    else if (load) quick(SAVE_OP_LOAD, load, now);
+    SaveOp op = g.want_op;
+    g.want_op = (SaveOp)0;
+    if (op) quick(op, g.want_slot, now);
+    if (g.note_wanted || (g.note_again && !host_osd_text()[0])) {
+        g.note_until = g.note_wanted ? now + HOST_OSD_BRIEF_MS : now;
+        g.note_wanted = g.note_again = 0;
+        show(g.note, HOST_OSD_BRIEF_MS, now);
+    }
 
     if (g.asking && !host_pages_is_open(g.pages, SAVE_UI_PAGE)) {
         g.asking = 0;
         if (trace_enabled())
             trace_log("[HOST] load question: %s\n", g.accepted ? "load" : "cancel");
-        if (g.accepted) (void)submit(SAVE_OP_LOAD, SAVE_DISCARD_UNSAVED);
+        if (g.accepted && !submit(SAVE_OP_LOAD, SAVE_DISCARD_UNSAVED))
+            drop(SAVE_OP_LOAD, g.label);
     }
     if (!g.ticket) return;
     SaveState s = save_service_poll(g.ticket, &o);

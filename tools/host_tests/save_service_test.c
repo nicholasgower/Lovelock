@@ -183,6 +183,7 @@ static void pass(void)
 {
     g_now += 100;
     guest_command_expire(g_now);
+    host_osd_poll(g_now);
     save_ui_poll(g_now);
     if (guest.busy) return;
     enter(0x0D85, "fn_04CA4", 0, NULL);
@@ -564,7 +565,25 @@ static void test_ui(void)
     hw_surface_free(&s);
     host_pages_key(&g_pages, HOST_UI_KEY_ESCAPE, 0);
     passes();
+    /* A dropped request says so, now and again after the other one's result. */
+    save_ui_quick_save(2);
+    save_ui_quick_save(1);
+    pass();
+    CHECK(!strcmp(osd(), "Slot 1: not saved, Lovelock is busy"));
+    pass();
+    CHECK(!strncmp(osd(), "Saved: Slot 2", 13));
+    for (int i = 0; i < 17; i++) pass();
+    CHECK(!strcmp(osd(), "Slot 1: not saved, Lovelock is busy"));
+    for (int i = 0; i < 17; i++) pass();
+    CHECK(!osd()[0] && file_size("work/quick/slot_1.pla") < 0);
+
     guest.busy = 1;
+    save_ui_quick_load(2);
+    pass();
+    save_ui_quick_load(3);
+    pass();
+    CHECK(!strcmp(osd(), "Slot 3: not loaded, Lovelock is busy"));
+    for (int i = 0; i < 20; i++) pass();
     save_ui_quick_save(1);
     for (int i = 0; i < 20; i++) pass();
     CHECK(file_size("work/quick/slot_1.pla") < 0);

@@ -24,8 +24,8 @@ extern "C" {
 int save_ui_init(HostPages *pages);
 
 /* Load path.  label (UTF-8, copied) is what the player calls it, such as "Slot
- * 1" or a file name.  Returns 0 and does nothing while another save, load or
- * question is unfinished. */
+ * 1" or a file name.  Returns 0, and tells the player, while another save, load
+ * or question is unfinished. */
 int save_ui_load(const char *path, const char *label);
 
 /* Quick slots 1..SAVE_UI_SLOTS.  For shortcut handlers: they only note what is
