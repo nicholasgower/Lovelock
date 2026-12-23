@@ -12,7 +12,8 @@ static const HostReferenceEntry g_entries[] = {
     { "reference", HOST_REF_LOVELOCK, "Using this reference",
       "Type to search.  Up and Down choose a topic, and Enter moves to its text "
       "so you can scroll it.  The mouse and its wheel work too.\n\n"
-      "Esc goes back one step.  The shortcut closes the page from anywhere.  "
+      "Esc goes back one step.  The shortcut closes the page, unless you changed "
+      "it to a key that types.\n\n"
       "Keys and clicks do not reach the game while the page is open, but its "
       "time keeps running.  To stop it, choose Pause in the Speed menu first.",
       "help glossary search manual", "reference", "page_reference.c" },
@@ -21,8 +22,8 @@ static const HostReferenceEntry g_entries[] = {
       "are sorted into tabs, and each one explains itself when you select it.\n\n"
       "Most changes work at once.  The others tell you that they need a "
       "restart.  Restarting loses unsaved progress, so save your planet first.\n\n"
-      "Ctrl+Shift+F9 always opens the settings, even if you change their "
-      "shortcut.",
+      "Ctrl+Shift+F9 opens the settings during the game even if you change "
+      "their shortcut.  While a Lovelock page is open, it closes that page.",
       "options preferences F9 restart reset defaults", HOST_ACTION_OVERLAY,
       "docs/OVERLAY.md; docs/QOL.md, Host shortcuts" },
     { "shortcuts", HOST_REF_LOVELOCK, "Changing shortcuts",
