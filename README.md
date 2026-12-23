@@ -287,6 +287,9 @@ Headless clean exits write `work/exit.bmp`.
   and X are the mouse buttons, B cancels, the right stick scrolls the map and Start
   opens the Lovelock menu.  Layout and settings are in
   [docs/GAMEPAD.md](docs/GAMEPAD.md).
+- **Easier keys and clicks (off by default):** Shift, Ctrl and Alt that stay down for
+  the next key, mouse buttons you do not have to hold, more time for double-clicks,
+  and key repeat.  See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md).
 - **Host-only shortcuts (never sent to the guest):** **Alt+Enter** or **F11**
   toggles borderless/desktop fullscreen; **F12** saves the
   guest frame to a new `work/screenshot_<date>_<time>.png`, **Ctrl+F12** copies
@@ -342,6 +345,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_TICK_BUDGET` | optional `recomp_tick` loop back-edge poll budget override (default 8192; test knob) |
 | `SIMEARTH_KEY_SCRIPT` | absolute-time keys `ms:key;...` (hex AX word) |
 | `SIMEARTH_GAMEPAD` | `0` ignores connected gamepads (default `1`; also `SIMEARTH_GAMEPAD_SPEED`, `SIMEARTH_GAMEPAD_DEADZONE`; [docs/GAMEPAD.md](docs/GAMEPAD.md)) |
+| `SIMEARTH_STICKY_MODIFIERS` | `1` keeps Shift, Ctrl and Alt down for the next key (default `0`; also `SIMEARTH_TOGGLE_RIGHT_CLICK`, `SIMEARTH_DRAG_LOCK`, `SIMEARTH_DOUBLE_CLICK`, `SIMEARTH_KEY_REPEAT`, `SIMEARTH_KEY_REPEAT_DELAY`; [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md)) |
 | `SIMEARTH_MOUSE_SCRIPT` | timed host mouse events `ms:x:y:buttons;...` (buttons bit0 left, bit1 right) |
 | `SIMEARTH_SNAP_SCRIPT` | named snapshots `ms:name;...` -> `work/snap_<name>.bmp` |
 | `SIMEARTH_SNAP_MS` | periodic BMP snapshot interval in ms (`work/snap_NNN.bmp`) |

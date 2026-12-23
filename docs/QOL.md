@@ -121,6 +121,22 @@ overlay use (default) nothing is drawn or logged.
 --gamepad-speed 25..300 pointer speed in percent (env SIMEARTH_GAMEPAD_SPEED)
 --gamepad-deadzone 0..60
                         stick deadzone in percent (env SIMEARTH_GAMEPAD_DEADZONE)
+--sticky-modifiers / --no-sticky-modifiers
+                        Shift, Ctrl and Alt stay down for the next key (default off;
+                        env SIMEARTH_STICKY_MODIFIERS; this and the next five: see
+                        docs/ACCESSIBILITY.md)
+--toggle-right-click / --no-toggle-right-click
+                        a right click holds the button until the next click
+                        (default off; env SIMEARTH_TOGGLE_RIGHT_CLICK)
+--drag-lock 0..3000     ms after which the left button stays down (default 0 = off;
+                        env SIMEARTH_DRAG_LOCK)
+--double-click 0..3000  ms for a double-click (default 0 = the game's own limit;
+                        env SIMEARTH_DOUBLE_CLICK)
+--key-repeat 0..30      repeats per second of a held key in the game's text fields
+                        (default 0 = off; env SIMEARTH_KEY_REPEAT)
+--key-repeat-delay 100..3000
+                        ms before a held key repeats (default 500; env
+                        SIMEARTH_KEY_REPEAT_DELAY)
 --keymap FILE           host real-key remap file (overrides SIMEARTH_KEYMAP
                         and prefs keymap; see "Keyboard layout and remapping")
 --enhance LIST          opt-in enhancements (see docs/ENHANCEMENTS.md):
@@ -294,6 +310,12 @@ pointer_size = normal  # normal | large | huge
 gamepad = on           # use connected gamepads (docs/GAMEPAD.md)
 gamepad_speed = 100    # 25..300 percent, pointer speed
 gamepad_deadzone = 20  # 0..60 percent of a stick's travel
+sticky_modifiers = off # Shift, Ctrl, Alt stay down for the next key
+toggle_right_click = off # right button stays down until the next click
+drag_lock = 0          # ms; left button stays down once held this long
+double_click = 0       # ms for a double-click; 0 = the game's own limit
+key_repeat = 0         # 0..30 per second in the game's text fields
+key_repeat_delay = 500 # 100..3000 ms before a held key repeats
 keymap = C:\path\to\keys.map     # optional host key remap file
 ```
 
@@ -549,6 +571,7 @@ id=...` for translated printable keys.
 | Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
 | Undo, redo a land edit ([off by default](MAP_UNDO.md)) | Ctrl+Backspace, Ctrl+Shift+Backspace |
 | Left and right mouse button, Cancel, Edit and Map window | on a [gamepad](GAMEPAD.md) only |
+| [Hold or let go of the left or right button](ACCESSIBILITY.md#mouse-buttons) | none |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to

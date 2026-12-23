@@ -12,6 +12,11 @@
   pointer speed, stick deadzone and a switch are on the Input tab of the settings.
   This needs an SDL2 build, such as the Linux release; the Windows release does not
   have it yet.
+- **Easier keys and clicks (`docs/ACCESSIBILITY.md`, #63):** new options on the Input
+  tab help if you cannot hold keys or buttons, or press them quickly.  Shift, Ctrl and
+  Alt can stay down for the next key, a mouse button can stay down until you click
+  again, you can have more time for a double-click, and a held key can repeat in the
+  game's text fields.  All of them are off by default.
 - **Pause when you look away (`docs/QOL.md`, #29):** turn on **Pause unfocused** or
   **Pause minimized** on the Enhancements tab to stop time while another window is
   active or while the game is minimized.  Coming back brings back the speed you had,

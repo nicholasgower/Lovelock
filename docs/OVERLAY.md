@@ -257,6 +257,15 @@ value came from:
 | Input | `pointer_acceleration` | `--pointer-acceleration` / `--no-pointer-acceleration` | CLI > env `SIMEARTH_POINTER_ACCELERATION` > prefs > default (`off`) | **Hot-swappable** | As above. |
 | Input | `pointer_halo` | `--pointer-halo` / `--no-pointer-halo` | CLI > env `SIMEARTH_POINTER_HALO` > prefs > default (`off`) | **Hot-swappable** | Drawn from the next frame after the overlay closes. |
 | Input | `pointer_size` | `--pointer-size normal\|large\|huge` | CLI > env `SIMEARTH_POINTER_SIZE` > prefs > default (`normal`) | **Hot-swappable** | As above. |
+| Input | `gamepad` | `--gamepad` / `--no-gamepad` | CLI > env `SIMEARTH_GAMEPAD` > prefs > default (`on`) | **Hot-swappable** | Opens or closes the gamepads ([GAMEPAD.md](GAMEPAD.md)). |
+| Input | `gamepad_speed` | `--gamepad-speed N` | CLI > env `SIMEARTH_GAMEPAD_SPEED` > prefs > default (`100`) | **Hot-swappable** | 25 to 300 percent. |
+| Input | `gamepad_deadzone` | `--gamepad-deadzone N` | CLI > env `SIMEARTH_GAMEPAD_DEADZONE` > prefs > default (`20`) | **Hot-swappable** | 0 to 60 percent. |
+| Input | `sticky_modifiers` | `--sticky-modifiers` / `--no-sticky-modifiers` | CLI > env `SIMEARTH_STICKY_MODIFIERS` > prefs > default (`off`) | **Hot-swappable** | Shift, Ctrl and Alt stay down for the next key ([ACCESSIBILITY.md](ACCESSIBILITY.md)).  Off releases them. |
+| Input | `toggle_right_click` | `--toggle-right-click` / `--no-toggle-right-click` | CLI > env `SIMEARTH_TOGGLE_RIGHT_CLICK` > prefs > default (`off`) | **Hot-swappable** | A change releases a held button. |
+| Input | `drag_lock` | `--drag-lock N` | CLI > env `SIMEARTH_DRAG_LOCK` > prefs > default (`0`) | **Hot-swappable** | 0 to 3000 ms.  A change releases a held button. |
+| Input | `double_click` | `--double-click N` | CLI > env `SIMEARTH_DOUBLE_CLICK` > prefs > default (`0`) | **Hot-swappable** | 0 to 3000 ms. |
+| Input | `key_repeat` | `--key-repeat N` | CLI > env `SIMEARTH_KEY_REPEAT` > prefs > default (`0`) | **Hot-swappable** | 0 to 30 per second. |
+| Input | `key_repeat_delay` | `--key-repeat-delay N` | CLI > env `SIMEARTH_KEY_REPEAT_DELAY` > prefs > default (`500`) | **Hot-swappable** | 100 to 3000 ms. |
 | Input | `keymap` | `--keymap FILE` | CLI > env `SIMEARTH_KEYMAP` > prefs > default (none) | **Restart required** | The remap file is validated and loaded into the host keymap at boot; validation parses the candidate with `keymap_load_file` before persisting. Clearing the text edit writes/removes the prefs key (`game_dir`/`exe`/`keymap` empty input = clear the prefs override back to default/auto/none; logging `[UI] cleared ...`). |
 
 Excluded intentionally:
@@ -616,6 +625,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `wheel:x:y:n` | n notches, positive = up |
 | `click:x:y` | a left click through `ui_wndproc` or the SDL mouse handler; it reaches the game when no page is open |
 | `motion:dx:dy` | move a simulated system pointer by that much and send the event to the backend; it starts at the center.  Only without a window |
+| `button:x:y:1:1` | one press (last number 1) or release (0) of the left (0) or right (1) button, the same way as `click`; button -1 only moves the pointer |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
 | `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
 | `pad:connect` / `pad:down:A` / `pad:axis:LX:32767` ... | a gamepad; see [GAMEPAD.md](GAMEPAD.md#tests) |
