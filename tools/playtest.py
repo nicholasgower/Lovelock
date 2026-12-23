@@ -3587,17 +3587,20 @@ def scenario_map_viewer(args, verbose):
     """The host map viewer follows a running planet and stays still while paused.
     Two exported layers must then match the planet saved next, cell by cell."""
     import map_inspector_test
+    import overlay_rows
     from screenshot_test import read_png
 
     def open_page(t):
         # F9, then up from Close overlay to the Map viewer row.
         return [f"{t + 20 * i}:key:{k}" for i, k in
-                enumerate(["F9", "END"] + ["UP"] * 5 + ["ENTER"])]
+                enumerate(["F9", "END", *["UP"] * overlay_rows.ups_from_end("MAPVIEW"),
+                           "ENTER"])]
 
     def press(t, *names):
         return [f"{t + 20 * i}:key:{k}" for i, k in enumerate(names)]
 
-    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER),
+    # Enter closes an event notice; the window:1 hold checks that.
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (17200, KEY_ENTER),
                         (24000, "1474"), (24400, "1265"),
                         (24800, "1f73"), (25200, "1474")])
     mouse = new_world_flow_mouse(pause_ms=17500)
@@ -3613,7 +3616,14 @@ def scenario_map_viewer(args, verbose):
            *press(20800, "TAB", "TAB", *["DOWN"] * 6, "BACKTAB", "BACKTAB", "ENTER"),
            *press(21500, "ESC", "ESC")]
     run = run_scenario("map_viewer", keys, mouse_script(mouse), "", 28, args.exe,
-                       args.game_dir, extra={"SIMEARTH_UI_SCRIPT": ";".join(ui)})
+                       args.game_dir, extra={"SIMEARTH_UI_SCRIPT": ";".join(ui)},
+                       holds=[*BOOT_HOLDS, (5400, "window:30"), (6200, "window:6"),
+                              (7600, "window:12"), (10800, "intro"),
+                              (13400, "planet"), (14100, "sampled"),
+                              (16400, "planet"), (17450, "window:1"),
+                              (17750, "menu-open"), (18700, "paused"),
+                              (19400, "sampled"), (22150, "menu-open"),
+                              (23300, "window:24")])
     c = Checker("map_viewer", verbose)
     common_boot_checks(c, run)
     shots = {}

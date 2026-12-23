@@ -2418,7 +2418,7 @@ static void script_hold_poll(CPU *cpu)
     ScriptView v;
     unsigned long held;
     script_view_read(&v, cpu->mem, MEM_SIZE);
-    v.sampled = g_dashboard.sampled;
+    v.sampled = g_dashboard.sampled || g_mapview.sampled;
     /* sim_step on the call stack: this poll is in the middle of a step. */
     for (int i = 0; v.state.paused && i < g_recomp_fn_depth && i < RECOMP_FN_STACK_MAX; i++)
         if (g_recomp_fn_stack[i] && !strcmp(g_recomp_fn_stack[i], "fn_0D93F"))

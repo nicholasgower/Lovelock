@@ -165,7 +165,7 @@ one extra comparison.  A bad entry stops the start with exit code 2.
 | `window:N` | guest window N is in front ([GUEST_UI.md](GUEST_UI.md#window-ids)): 7 title page, 26 Help and scenario intros, 1 Map, 30 copy-protection question, 6 New Planet, 12 planet name and time scale, 23 / 24 Load / Save |
 | `intro` | same as `window:11`: The Dawn of Gaia, also used by some event notices |
 | `menu-open`, `menu-closed` | a menu is open, or none is |
-| `sampled` | the open dashboard page has data |
+| `sampled` | the open dashboard or map viewer page has data |
 
 Conditions only read memory, and only when the game asks for keyboard input, so
 the window in question is completely drawn.  With `SIMEARTH_TRACE=1` the log also
