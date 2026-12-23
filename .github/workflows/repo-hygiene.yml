@@ -132,6 +132,9 @@ jobs:
       - name: Symbol metadata drift selftest
         run: python tools/check_symbols.py --selftest
 
+      - name: Host hook registration check
+        run: python tools/check_hook_names.py
+
       - name: Docs drift check
         run: |
           python tools/check_docs.py --selftest

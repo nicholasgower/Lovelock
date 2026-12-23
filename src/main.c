@@ -76,6 +76,7 @@
 
 void platform_sleep_ms(unsigned ms)
 {
+    if (runtime_vclock_active()) { runtime_vclock_sleep(ms); return; }
 #ifdef _WIN32
     Sleep((DWORD)ms);
 #elif defined(__WIIU__)
@@ -1201,6 +1202,19 @@ static int ui_display_refresh_hz(void)
         g_ui_refresh_checked_us = now;
     }
     return g_ui_refresh_hz;
+}
+
+/* Asking the OS for window events costs about as much as thousands of guest
+ * instructions, and the guest polls far more often than a person can act. */
+#define UI_PUMP_INTERVAL_US 250ULL
+
+static int ui_pump_due(void)
+{
+    static unsigned long long last;
+    unsigned long long now = host_us();
+    if (last && now - last < UI_PUMP_INTERVAL_US) return 0;
+    last = now;
+    return 1;
 }
 
 /* Non-zero when the next display refresh interval has elapsed.  The deadline
@@ -2493,6 +2507,10 @@ static void script_hold_poll(CPU *cpu)
 
 static int host_ui_script_poll(void)
 {
+    if (runtime_vclock_active()) {
+        tick_pump_once();       /* no tick thread: its timing would vary */
+        if (runtime_vclock_expired()) return 1;
+    }
     if (g_script.count) script_clock_poll();
     ui_script_parse();
     if (g_ui_script_i >= g_ui_script_n) return 0;
@@ -3808,6 +3826,7 @@ void platform_ui_poll(CPU *cpu)
         ui_title_poll_headless(cpu);
         return;
     }
+    if (!ui_pump_due()) return;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
@@ -4796,6 +4815,7 @@ void platform_ui_poll(CPU *cpu)
         ui_title_poll_headless(cpu);
         return;
     }
+    if (!ui_pump_due()) return;
     MSG msg;
     while (PeekMessageA(&msg, NULL, 0, 0, PM_REMOVE)) {
         TranslateMessage(&msg);
@@ -5771,6 +5791,7 @@ int main(int argc, char **argv)
     const char *sm = getenv("SIMEARTH_SNAP_MS");
     if (sm) g_snap_ms = atoi(sm);
     parse_virtual_script();
+    runtime_vclock_init();
 
     /* Crash reporting: bounded console tee + host fault guard + metadata.
      * Installed before guest image/resource validation so fatal validation
@@ -5880,15 +5901,19 @@ int main(int argc, char **argv)
     timeBeginPeriod(1);
 #endif
 #ifdef _WIN32
-    CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
-    CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
+    if (!runtime_vclock_active())
+        CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);
+    if (!runtime_vclock_active())
+        CreateThread(NULL, 0, watchdog_thread, NULL, 0, NULL);
 #elif defined(__WIIU__)
     /* No pthreads on Wii U: tick_pump_once() and wiiu_watchdog_poll() run
      * cooperatively from platform_ui_poll() on the main thread. */
 #else
     pthread_t th_tick, th_watch;
-    pthread_create(&th_tick, NULL, tick_thread, NULL);
-    pthread_create(&th_watch, NULL, watchdog_thread, NULL);
+    if (!runtime_vclock_active())
+        pthread_create(&th_tick, NULL, tick_thread, NULL);
+    if (!runtime_vclock_active())
+        pthread_create(&th_watch, NULL, watchdog_thread, NULL);
 #endif
     g_wall_start = host_ms();
     enhancements_checkpoint(&cpu, "boot");
