@@ -626,6 +626,23 @@ class Suite:
                 fails.append(f"{name}: missing {line!r}")
         self.check("mixer_precedence", fails)
 
+        # Speaker tone: the same way to audio_init().
+        prefs = "speaker_tone = softened\nspeaker_cutoff = 1000\n"
+        env_tone = {"SIMEARTH_SPEAKER_TONE": "LOW-PASS",
+                    "SIMEARTH_SPEAKER_CUTOFF": "3000"}
+        cli = ["--speaker-tone", "authentic", "--speaker-cutoff=4000"]
+        fails = []
+        for name, args, body, extra, want in (
+                ("default", [], None, None, "authentic cutoff=2000"),
+                ("prefs", [], prefs, None, "softened cutoff=1000"),
+                ("env", [], prefs, env_tone, "low-pass cutoff=3000"),
+                ("cli", cli, prefs, env_tone, "authentic cutoff=4000")):
+            r = self.boot("tone_" + name, gargs + args, prefs_body=body,
+                          env_extra=extra)
+            if f"[AUDIO] speaker tone={want}" not in r["text"]:
+                fails.append(f"{name}: missing {want!r}")
+        self.check("speaker_tone_precedence", fails)
+
         # screenshot_format: CLI > SIMEARTH_SCREENSHOT_FORMAT > prefs > png.
         var = "SIMEARTH_SCREENSHOT_FORMAT"
         fails = []

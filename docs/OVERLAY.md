@@ -54,7 +54,9 @@ translation.  Where this page says F9, it means the key you assigned.
 - **Audio tab:** bars show live levels: left and right output on Volume (red
   after clipping), each synth on its own row, and how far the limiter is turning
   the sound down.  **Play test tone** plays one second of 440 Hz each time you
-  choose it, or says why nothing would be heard.  It never plays when `SIMEARTH_UI_SCRIPT` is set.
+  choose it, or says why nothing would be heard.  **Play speaker tone** does the same
+  with a square wave that has the speaker tone and level applied.  Neither plays when
+  `SIMEARTH_UI_SCRIPT` is set.
 - **Keyboard (text edit):** printable ASCII is inserted at the caret; arrows,
   Home/End, Backspace and Delete edit; Enter validates/saves; Esc/F9 cancels
   the edit (keeps the previous value).  Selection and clipboard keys are in
@@ -65,8 +67,8 @@ translation.  Where this page says F9, it means the key you assigned.
 - A held key repeats for moving and changing values, but Enter, Space, Esc and
   the settings key act once per press.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
-  list when the window is too small to show every row; at 640x350 and above all
-  rows fit.  At 320x200 a tab with more than 7 rows scrolls (today
+  list when the window is too small to show every row; at 640x350 every tab
+  except Audio fits.  At 320x200 a tab with more than 7 rows scrolls (today
   Display, Audio, Input and Advanced).
 - **Mouse (list):** left-click a row to select it; clicking the left third of
   an editable numeric/enum/bool row decreases/toggles, the middle activates/
@@ -163,6 +165,8 @@ value came from:
 | Audio | `balance` | `--balance -100..100` | CLI > env `SIMEARTH_BALANCE` > prefs > default (`0`) | **Hot-swappable** | `audio_set_balance()`; step ±10. |
 | Audio | `mono` | `--mono` / `--no-mono` | CLI > env `SIMEARTH_MONO` > prefs > default (`off`) | **Hot-swappable** | `audio_set_mono()`. |
 | Audio | `limiter` | `--limiter` / `--no-limiter` | CLI > env `SIMEARTH_LIMITER` > prefs > default (`off`) | **Hot-swappable** | `audio_set_limiter()`. |
+| Audio | `speaker_tone` | `--speaker-tone authentic\|softened\|low-pass` | CLI > env `SIMEARTH_SPEAKER_TONE` > prefs > default (`authentic`) | **Hot-swappable** | `audio_set_speaker_tone()` fades to it over 10 ms; heard in PC speaker mode only ([AUDIO.md](AUDIO.md#8-pc-speaker-tone)). |
+| Audio | `speaker_cutoff` | `--speaker-cutoff 500..8000` | CLI > env `SIMEARTH_SPEAKER_CUTOFF` > prefs > default (`2000`) | **Hot-swappable** | `audio_set_speaker_cutoff()`, in Hz, for `low-pass`; step ±500. |
 | Advanced | `substitute_resources` | `--substitute-resources` / `--no-substitute-resources` | CLI > env `SIMEARTH_SUBSTITUTE_RESOURCES` > prefs > default (`off`) | **Restart required** | Alternate-mode fallback resources are validated/prepared in a private temp dir during initial resource/mode loading; a restart gives a clean fallback state (also ensures `SIMEARTH_SUBSTITUTE_RESOURCES` is exported before boot). |
 | Enhancements | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
 | Enhancements | `map_inspector` | `--map-inspector off\|pointer\|pinned` | CLI > env `SIMEARTH_MAP_INSPECTOR` > prefs > default (`off`) | **Hot-swappable** | Opens or closes the inspector's HUD page ([MAP_INSPECTOR.md](MAP_INSPECTOR.md)). |
@@ -501,14 +505,14 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_ui_test.c` | 353 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 2108 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1186 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_ui_test.c` | 359 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 2366 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 1269 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 122 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 4069 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 4359 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1462 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/host_actions_test.c` | 668 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
