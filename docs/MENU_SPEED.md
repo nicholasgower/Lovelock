@@ -284,11 +284,12 @@ alternate stacks at `B272`/`95B2`/`92B2` are excluded).
 
 ## Verification and pitfalls
 
-- `tools/playtest.py` `speed_dates` selects Ultra Fast (row y=42) and
-  asserts its 1.3 s title-clock OCR delta is about twice Fast's delta
-  (tolerance 1.7x-2.4x; observed 105-120M vs 60M years).  Enter keys during
-  the Ultra window dismiss random event-notice modals that would otherwise
-  freeze the clock measurement.
+- `test_speed_menu` in `tools/runtime_selftest.c` checks the pacing with a fake
+  timer: 3 ticks per step for Fast, 1 and 2 in turn for Ultra Fast.
+- `tools/playtest.py` `speed_dates` selects each speed and asserts that the title
+  shows it and the clock advances.  It does not compare rates, because a busy host
+  stretches wall-clock windows.  Enter keys during the Ultra window dismiss event
+  notices that would otherwise freeze the clock.
 - `tools/playtest.py` `menu_titles` holds the Speed menu open and asserts the
   rendered top-to-bottom option order is Uncapped, Ultra Fast, Fast,
   Moderate, Slow, Pause by matching the six row glyph bitmaps (excluding
