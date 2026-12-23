@@ -111,15 +111,24 @@ static int copy_stream(FILE *in, FILE *out)
     return !ferror(in) && fseek(out, 0, SEEK_SET) == 0;
 }
 
-SaveTxn *save_txn_begin(const char *dest, int create, SaveTxnBackupFn backup)
+SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
+                        SaveTxnBackupFn backup)
 {
+    char why[200];
+    if (!save_path_check(dest, game_dir, why, sizeof why)) {
+        fprintf(stderr, "[SAVE] refused '%s': %s\n", dest, why);
+        errno = EPERM;
+        return NULL;
+    }
     HostPathKind kind = host_path_kind(dest);
-    if (kind != HOST_PATH_FILE && !(kind == HOST_PATH_ABSENT && create)) return NULL;
+    if (kind == HOST_PATH_DIR || kind == HOST_PATH_OTHER ||
+        (kind == HOST_PATH_ABSENT && !create)) return NULL;
 
     /* Probe the real file so a read-only save still fails the DOS open or
      * create, which is what brings up the guest's own error modal. */
     FILE *old = NULL;
-    if (kind == HOST_PATH_FILE && !(old = host_fopen(dest, "r+b"))) return NULL;
+    if (kind != HOST_PATH_ABSENT && !(old = host_fopen(dest, "r+b")) &&
+        !(kind == HOST_PATH_ERROR && errno == ENOENT && create)) return NULL;
 
     SaveTxn *t = (SaveTxn *)calloc(1, sizeof *t);
     if (!t) { if (old) fclose(old); return NULL; }
@@ -196,7 +205,12 @@ static void txn_publish(SaveTxn *t)
     unsigned errors = pla_file_check(t->temp, NULL) & ~(unsigned)PLA_ERR_NAME;
     if (errors) { txn_fail(t, pla_error_text(errors)); return; }
 
-    if (t->backup && host_path_kind(t->dest) == HOST_PATH_FILE) t->backup(t->dest);
+    /* If in doubt, try: a file that is there must not go without a backup. */
+    if (t->backup && host_path_kind(t->dest) != HOST_PATH_ABSENT &&
+        !t->backup(t->dest)) {
+        txn_fail(t, "the backup before it failed");
+        return;
+    }
     if (!replace_file(t->temp, t->dest)) {
         txn_fail(t, "cannot replace the destination");
         return;
@@ -303,8 +317,9 @@ int save_txn_sweep_stale(const char *dir)
 
 #else /* !SAVE_TXN_SUPPORTED */
 
-SaveTxn *save_txn_begin(const char *dest, int create, SaveTxnBackupFn backup)
-{ (void)dest; (void)create; (void)backup; return NULL; }
+SaveTxn *save_txn_begin(const char *dest, const char *game_dir, int create,
+                        SaveTxnBackupFn backup)
+{ (void)dest; (void)game_dir; (void)create; (void)backup; return NULL; }
 FILE *save_txn_file(SaveTxn *t) { (void)t; return NULL; }
 long save_txn_write(SaveTxn *t, const void *data, size_t n)
 { (void)t; (void)data; (void)n; return 0; }
