@@ -770,7 +770,7 @@ class BootSuite:
                         *["pad:press:Up"] * overlay_rows.ups_from_end("SHORTCUTS"),
                         "pad:press:A",
                         *["pad:press:Down"] * overlay_rows.shortcut_downs("fullscreen"),
-                        "pad:press:LB", "snap:page", "pad:press:A", "pad:press:Y",
+                        "pad:press:Left", "snap:page", "pad:press:A", "pad:press:Y",
                         "pad:press:A", "pad:press:B", "pad:press:B", "pad:press:B",
                         "pad:press:Y"],
              ["overlay", "menu_open", "open", "close", "menu_close", "fullscreen"],
