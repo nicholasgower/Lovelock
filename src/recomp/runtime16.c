@@ -3135,7 +3135,8 @@ static void dos_int21_impl(CPU *cpu)
             trace_recent("terminate");
             fprintf(stderr, "[DOS] terminate (%02X) code=%d\n", ah, cpu->al);
 #ifdef RECOMP_TRACE
-            recomp_trace_dump("dos terminate");
+            /* 4096 names: only useful after an error or in a trace. */
+            if (cpu->al || trace_enabled()) recomp_trace_dump("dos terminate");
 #endif
             cpu->halted = 1;
             sim_terminate(cpu->al);

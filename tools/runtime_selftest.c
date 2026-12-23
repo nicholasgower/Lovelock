@@ -4433,6 +4433,43 @@ static void test_main_loop_hooks(void)
     mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), saved);
 }
 
+/* INT 21h/4Ch with this exit code: did it print the lifted call trace? */
+static int exit_prints_trace(uint8_t code)
+{
+    static char text[65536];
+    size_t n = 0;
+    fflush(stderr);
+#ifdef _WIN32
+    int old = _dup(_fileno(stderr));
+#else
+    int old = dup(fileno(stderr));
+#endif
+    if (old < 0 || !freopen("exit_trace.txt", "wb", stderr)) return -1;
+    g_cpu.ax = (uint16_t)(0x4C00 | code);
+    call_int(0x21);
+    g_cpu.halted = 0;
+    fflush(stderr);
+#ifdef _WIN32
+    _dup2(old, _fileno(stderr));
+    _close(old);
+#else
+    dup2(old, fileno(stderr));
+    close(old);
+#endif
+    if (!host_read_file("exit_trace.txt", (uint8_t *)text, sizeof text - 1, &n))
+        return -1;
+    text[n] = '\0';
+    CHECK(strstr(text, "[DOS] terminate (4C) code=") != NULL);
+    return strstr(text, "[trace] dos terminate: last ") != NULL;
+}
+
+/* A normal quit stays short; after an error the trace is there. */
+static void test_exit_trace(void)
+{
+    CHECK(exit_prints_trace(0) == 0);
+    CHECK(exit_prints_trace(5) == 1);
+}
+
 int main(void)
 {
     const char *mz_path = "selftest.rom";
@@ -4478,6 +4515,7 @@ int main(void)
     test_smc_exec8();
     test_tail_trampoline();
     test_main_loop_hooks();
+    test_exit_trace();
 
     {
         const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");
