@@ -805,6 +805,56 @@ static void test_gamepad(void)
     CHECK(bound(m, "F6, Pad:Start") && bound(SHOT, "F12, Pad:Y"));
 }
 
+/* The middle and side buttons are shortcuts like keys; left and right never are. */
+static void test_mouse_buttons(void)
+{
+    HostBinding b, middle = host_bind_mouse(HOST_MOUSE_MIDDLE);
+    char buf[48];
+    CHECK(host_binding_parse("mouse: middle", &b) == 0 && host_binding_equal(b, middle));
+    CHECK(!strcmp(host_binding_text(middle, buf, sizeof buf), "Mouse:Middle"));
+    CHECK(!strcmp(host_binding_label(host_bind_mouse(HOST_MOUSE_FORWARD), buf, sizeof buf),
+                  "Mouse:Forward"));
+    static const char *const bad[] = { "Mouse:Left", "Mouse:Right", "Mouse:", "Mouse:none",
+                                       "Ctrl+Mouse:Middle" };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
+        CHECKF(host_binding_parse(bad[i], &b) == -1, "'%s' was accepted", bad[i]);
+    for (int i = -1; i < 7; i++)
+        CHECK((host_bind_mouse(i).kind == HOST_BIND_MOUSE) == (i >= 2 && i <= 4));
+
+    write_file("version = 1\n[default]\noverlay = F9, Mouse:Middle\n"
+               "turbo = Mouse:Left, Mouse:Back\nscreenshot = Mouse:Right\n");
+    setup();
+    host_actions_key(middle, 1, 0);         /* nothing has it without the file */
+    CHECK(!g_log[0]);
+    CHECK(host_profiles_load(FILE_NAME, g_err, sizeof g_err) == 0);
+    CHECK(bound(OVERLAY, "F9, Mouse:Middle") && bound(TURBO, "Mouse:Back") &&
+          bound(SHOT, "F12"));
+
+    /* One press, one release, also when the focus goes in between. */
+    b = host_bind_mouse(HOST_MOUSE_BACK);
+    g_log[0] = '\0';
+    CHECK(host_actions_key(b, 1, 0) == 1 && host_actions_key(b, 0, 0) == 1);
+    CHECK(host_actions_key(b, 1, 0) == 1);
+    host_actions_release_all();
+    CHECK(host_actions_key(b, 0, 0) == 0 && !strcmp(g_log, "+turbo -turbo +turbo -turbo "));
+
+    /* Assigning: a key slot takes it, a gamepad slot does not. */
+    CHECK(host_capture_start(SHOT, HOST_ACTION_PAD_SLOT) == 0);
+    host_actions_key(middle, 1, 0);
+    CHECK(host_capture()->state == HOST_CAPTURE_LISTEN && host_capture()->error);
+    host_capture_cancel();
+    CHECK(host_capture_start(SHOT, 1) == 0);
+    host_actions_key(host_bind_mouse(HOST_MOUSE_FORWARD), 1, 0);
+    CHECK(bound(SHOT, "F12, Mouse:Forward"));
+    CHECK(host_capture_start(SHOT, 1) == 0);
+    host_actions_key(middle, 1, 0);         /* taken: ask, and the mouse cannot answer */
+    host_actions_key(middle, 1, 0);
+    CHECK(host_capture()->state == HOST_CAPTURE_ASK);
+    host_capture_accept();
+    CHECK(bound(SHOT, "F12, Mouse:Middle") && bound(OVERLAY, "F9"));
+    CHECK(file_has(FILE_NAME, "screenshot = F12, Mouse:Middle"));
+}
+
 int main(void)
 {
     test_text();
@@ -817,5 +867,6 @@ int main(void)
     test_capture();
     test_file();
     test_gamepad();
+    test_mouse_buttons();
     return ht_finish("host_actions_test");
 }

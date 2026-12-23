@@ -1636,6 +1636,8 @@ static int ui_open_wanted_page(void)
  * overlay pages and b the physical key.  Returns 1 when the guest must not see
  * it: always while a modal page is open or a shortcut is being captured,
  * otherwise only if a host shortcut or a HUD page took it. */
+static int ui_host_key_up(HostBinding b);
+
 static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
 {
     static HostBinding spent;   /* taken by a capture, or opened a page */
@@ -1691,6 +1693,18 @@ static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
     if (key == HOST_UI_KEY_F9) return 0;    /* unassigned: an ordinary key */
     return !repeat && host_ui_key_event_mods(&g_host_ui, key, b.mods) !=
                       HOST_UI_EVENT_IGNORED;
+}
+
+/* A middle or side button: only shortcuts use them.  Returns 1 if one did. */
+static int ui_host_mouse_button(int button, int down)
+{
+    HostBinding b = host_bind_mouse(button);
+    int taken = g_ui_key_taken;         /* that is about the keyboard */
+    int used;
+    if (down) used = ui_host_key_down(HOST_UI_KEY_NONE, b, 0);
+    else used = ui_host_key_up(b);
+    g_ui_key_taken = taken;
+    return used;
 }
 
 /* Route a key release; same contract. */
@@ -5416,6 +5430,10 @@ static void sdl_mouse_button(const SDL_MouseButtonEvent *ev)
     int b = ev->button == SDL_BUTTON_LEFT ? 0 :
             ev->button == SDL_BUTTON_RIGHT ? 1 : -1;
     int down = ev->state == SDL_PRESSED;
+    int extra = ev->button == SDL_BUTTON_MIDDLE ? HOST_MOUSE_MIDDLE :
+                ev->button == SDL_BUTTON_X1 ? HOST_MOUSE_BACK :
+                ev->button == SDL_BUTTON_X2 ? HOST_MOUSE_FORWARD : 0;
+    if (extra) (void)ui_host_mouse_button(extra, down);
     if (b >= 0 && !sdl_overlay_mouse(down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
                                      x, y, b, 0))
         sdl_update_mouse(x, y, b, down);
@@ -5430,7 +5448,10 @@ static void ui_script_native_button(int x, int y, int button, int down)
         return;
     }
     memset(&ev, 0, sizeof ev);
-    ev.button = button ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+    static const Uint8 name[] = { SDL_BUTTON_LEFT, SDL_BUTTON_RIGHT, SDL_BUTTON_MIDDLE,
+                                  SDL_BUTTON_X1, SDL_BUTTON_X2 };
+    if (button > 4) return;
+    ev.button = name[button];
     ev.x = x;
     ev.y = y;
     ev.state = down ? SDL_PRESSED : SDL_RELEASED;
@@ -6217,6 +6238,8 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             case WM_CHAR: case WM_DEADCHAR: case WM_SYSCHAR:
             case WM_MOUSEMOVE: case WM_LBUTTONDOWN: case WM_LBUTTONUP:
             case WM_RBUTTONDOWN: case WM_RBUTTONUP:
+            case WM_MBUTTONDOWN: case WM_MBUTTONUP:
+            case WM_XBUTTONDOWN: case WM_XBUTTONUP:
                 return 0;
             default:
                 break;
@@ -6385,6 +6408,16 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             else ui_update_mouse(hwnd, lp, 1, 0);
             return 0;
         }
+        case WM_MBUTTONDOWN:
+        case WM_MBUTTONUP:
+        case WM_XBUTTONDOWN:
+        case WM_XBUTTONUP: {
+            int down = msg == WM_MBUTTONDOWN || msg == WM_XBUTTONDOWN;
+            int b = msg == WM_MBUTTONDOWN || msg == WM_MBUTTONUP ? HOST_MOUSE_MIDDLE :
+                    HIWORD(wp) == XBUTTON1 ? HOST_MOUSE_BACK : HOST_MOUSE_FORWARD;
+            if (ui_host_mouse_button(b, down)) return 0;
+            return DefWindowProcA(hwnd, msg, wp, lp);
+        }
         case WM_CAPTURECHANGED:         /* the button-up may go elsewhere */
             if ((HWND)lp != hwnd)
                 host_pages_release_buttons(host_ui_pages(&g_host_ui));
@@ -6501,6 +6534,12 @@ static void ui_script_native_motion(int x, int y)
 static void ui_script_native_button(int x, int y, int button, int down)
 {
     if (button < 0) ui_wndproc(g_ui_hwnd, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
+    else if (button == HOST_MOUSE_MIDDLE)
+        ui_wndproc(g_ui_hwnd, down ? WM_MBUTTONDOWN : WM_MBUTTONUP, 0, MAKELPARAM(x, y));
+    else if (button > HOST_MOUSE_MIDDLE)
+        ui_wndproc(g_ui_hwnd, down ? WM_XBUTTONDOWN : WM_XBUTTONUP,
+                   MAKEWPARAM(0, button == HOST_MOUSE_BACK ? XBUTTON1 : XBUTTON2),
+                   MAKELPARAM(x, y));
     else if (button) ui_wndproc(g_ui_hwnd, down ? WM_RBUTTONDOWN : WM_RBUTTONUP,
                            down ? MK_RBUTTON : 0, MAKELPARAM(x, y));
     else ui_wndproc(g_ui_hwnd, down ? WM_LBUTTONDOWN : WM_LBUTTONUP,
