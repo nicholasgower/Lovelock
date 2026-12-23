@@ -133,6 +133,8 @@ static void ui_set_tab(HostUi *ui, int tab, int focus_strip)
 {
     int rows[HOST_UI_ROW_COUNT];
     ui->tab = tab;
+    /* That tab changes how the game looks. */
+    ui->pages.undimmed = tab == HOST_TAB_PICTURE;
     ui_tab_rows(ui, tab, rows);
     ui->selected = focus_strip ? HOST_UI_ROW_TABS : rows[0];
     ui->hover_row = -1;
@@ -1019,6 +1021,7 @@ static void ui_page_open(void *user)
 static void ui_page_close(void *user)
 {
     HostUi *ui = (HostUi *)user;
+    ui->pages.undimmed = 0;
     ui->mode = HOST_UI_MODE_LIST;
     ui->edit_setting = -1;
     ui->edit_buf[0] = '\0';

@@ -32,6 +32,7 @@ typedef struct FileDialogRequest {
     const char *default_path;   /* suggested full path or filename (may be NULL) */
     const char *filter_label;
     const char *filter_pattern;
+    const char *ext;            /* added to a new name without one; NULL = ".pla" */
     const char *initial_dir;    /* optional starting directory (may be NULL) */
 } FileDialogRequest;
 
@@ -79,6 +80,10 @@ FileDialogResult file_dialog_choose_folder(const char *title, const char *initia
  * or saved one.  Otherwise the same.  UNAVAILABLE without a dialog if
  * file_dialog_enabled() is 0. */
 FileDialogResult file_dialog_choose_planet(char *out, size_t outsz);
+
+/* Let the player choose a bundle of planets (save_bundle.h) to open or, if suggest is
+ * a file name, to write.  Returns like file_dialog_choose_planet(). */
+FileDialogResult file_dialog_choose_bundle(const char *suggest, char *out, size_t outsz);
 
 /* Last host-side dialog error/refusal message (for diagnostics/tests). */
 const char *file_dialog_last_error(void);

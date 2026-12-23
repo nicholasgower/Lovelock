@@ -1,0 +1,11 @@
+# Topics for the Reference (Ctrl+F2).  {pause} becomes the player's own shortcut.
+[evening]
+title = A quiet evening
+words = crt relax sample
+text = This topic comes from the sample pack "evening".  It shows what a pack can do.
+text =
+text = Start a planet and let it run.  When something catches your eye, stop time
+text = ({pause}), look around, and let it run again.
+text =
+text = Save now and then ({quick_save_1}).  If things go wrong, go back to that moment
+text = ({quick_load_1}).

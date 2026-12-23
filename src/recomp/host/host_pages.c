@@ -304,7 +304,7 @@ int host_pages_render(HostPages *p, HwSurface *s)
             HwCtx ctx;
             hw_ctx_init(&ctx, s, p->theme, host_pages_view(p));
             ctx.audit = p->audit;
-            if (page == top) hw_dim(&ctx);
+            if (page == top && !p->undimmed) hw_dim(&ctx);
             if (d->render) d->render(p->page[page].user, &ctx);
         }
     }

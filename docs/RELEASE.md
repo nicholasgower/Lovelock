@@ -147,9 +147,9 @@ checkout and user-supplied game directory:
    `run_runtime_selftest.py` (game-free DOS/BIOS/mouse/video/timer/keymap/
    SMC/tail/enhancement checks), `enhancements_test.py` (18 cases),
    `host_options_test.py` (67 headless CLI/prefs/env/keymap cases),
-   `settings_golden_test.py` (467 cases), `safe_mode_test.py` (27 cases),
-   `host_ui_test.py` (67,196 game-free C overlay checks + 65 headless
-   overlay/restart boot cases, 108 on SDL2; see `docs/OVERLAY.md`),
+   `settings_golden_test.py` (529 cases), `safe_mode_test.py` (27 cases),
+   `host_ui_test.py` (69,169 game-free C overlay checks + 70 headless
+   overlay/restart boot cases, 113 on SDL2; see `docs/OVERLAY.md`),
    `audio_test.py` (19 live cases + 91 offline synthesis/scheduler checks),
    `mode_test.py`, `error_config_test.py` (74 cases),
    `save_backup_test.py` (7 cases), `save_atomic_test.py` (8 + 9 cases),
@@ -356,10 +356,15 @@ opens these libraries when it starts:
 
 | Library | Needed for |
 |---|---|
-| `libX11.so.6`, `libXext.so.6` | A window.  On Wayland this goes through XWayland. |
+| `libX11.so.6`, `libXext.so.6` | A window on X11, or on Wayland through XWayland.  SDL2 tries this first. |
 | `libXcursor`, `libXi`, `libXfixes`, `libXrandr`, `libXss` | Optional extras |
+| `libwayland-client` (1.18 or newer), `libwayland-egl`, `libwayland-cursor`, `libxkbcommon`, `libEGL`, `libGLESv2` | A native Wayland window: without XWayland, or with `SDL_VIDEODRIVER=wayland` |
+| `libdecor-0` and one of its plugins | The title bar of a native window on desktops that leave it to the program, such as GNOME |
 | `libpulse.so.0` | Sound with PulseAudio or PipeWire |
 | `libasound.so.2` | Sound with ALSA, if there is no PulseAudio |
+
+SDL2 can draw in a Wayland window only through OpenGL ES.  On X11 the programs keep
+drawing without the graphics driver (`src/recomp/platform/sdl_video_start.h`).
 
 Do not go back to `x86_64-linux-musl`.  A static musl program cannot open
 libraries at run time, so v0.6.0 and earlier packages had neither a window nor
@@ -367,8 +372,11 @@ sound.  Distributions without glibc (Alpine) and without the usual loader path
 (NixOS) cannot run the package; its bundled Python never ran there either.
 
 `scripts/build_sdl_linux.py` builds the SDL2 bundle in
-`work/release_tools/sdl-linux` from the pinned SDL2 source and pinned Debian 10
-header packages, on Windows or Linux.  It needs CMake and Ninja.
+`work/release_tools/sdl-linux` from the pinned SDL2 source and pinned Debian
+header packages, on Windows or Linux.  It also builds `wayland-scanner`, which turns
+SDL's protocol files into C.  Keep the Wayland headers at 1.18: code made with 1.20 or
+later does not load on older systems.  The licences of the protocols and headers are
+collected in `licenses/Wayland-LICENSES.txt` of the package.  It needs CMake and Ninja.
 `package_builder.py` runs it when the bundle is missing or was built from other
 inputs.  It stops if SDL2 is configured without one of the libraries above, or
 with the `offscreen` driver, which makes a program without a display run on unseen.
@@ -383,6 +391,10 @@ sound servers:
 python3 tools/linux_package_test.py --stage <unpacked tarball>
 python3 tools/linux_package_test.py --appimage <file.AppImage>
 ```
+
+`--wayland` also opens both programs natively in Weston.  For input, scaling and
+monitors in a native window there is `tools/linux_wayland_test.py`, which needs the
+game ([TESTING.md](TESTING.md#native-wayland-without-a-desktop)).
 
 Verification for the bootstrap is `tools/builder_test.py --stage
 <staged release> --game-dir <SimEarth dir>`; it creates an all-lowercase dump,
@@ -444,7 +456,7 @@ documented in [BUILDER.md](BUILDER.md).
       (`save_format.py --selftest`, crash triage/debug run/inspect miss
       selftests, `test_lift_tables.py`, 233 video selftest
       checks, the runtime selftest, 18 `enhancements_test.py` cases,
-      67 headless `host_options_test.py` cases, 9 `screenshot_test.py` cases, 67,196+65 `host_ui_test.py`
+      67 headless `host_options_test.py` cases, 9 `screenshot_test.py` cases, 69,169+70 `host_ui_test.py`
        overlay/restart checks, 12 crash-report cases, 14 file-dialog cases,
       19 live/91 offline
       `audio_test.py` cases, `mode_test.py`, 74 `error_config_test.py` cases,

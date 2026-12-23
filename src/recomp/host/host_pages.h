@@ -55,6 +55,7 @@ typedef struct HostPages {
     int stack[HOST_PAGES_MAX];  /* open pages, bottom to top (both layers) */
     int stack_n;
     const HwTheme *theme;
+    int undimmed;               /* set by the page on top to show the game as it is */
     int client_w, client_h;
     int forced_scale;           /* 0 = automatic */
     int hud_grab[2];            /* page index + 1 owning a held button */

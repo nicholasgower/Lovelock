@@ -211,7 +211,7 @@ Bits 5 to 7 of the primary grid word (chunk 1) hold the biome, 0 to 7.
 | Run once per step, after it finished | `omega_readout_refresh`; `map_events_update` has not run yet |
 | Read consistent planet averages | `planet_history_update` |
 | Change which biome a cell gets | `cell_biome_classify` |
-| React to or block a map event | `map_event_start` |
+| React to or block a map event | `map_event_start`; its callers are listed in [ASSISTS.md](ASSISTS.md#random-disasters) |
 | React to a timescale change | the `timescale_to_*` functions |
 
 Rules for all of them:

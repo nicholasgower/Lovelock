@@ -77,6 +77,7 @@ py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
+py -3.14 tools\save_bundle_test.py
 py -3.14 tools\save_atomic_test.py
 py -3.14 tools\file_dialog_test.py
 py -3.14 tools\first_run_test.py
@@ -206,13 +207,18 @@ add status history or counts here; put details in the topic doc.
 | Speed menu and pacing | `docs/MENU_SPEED.md` |
 | Input, interrupts, timers | `docs/IRQ.md` |
 | Opt-in features and hooks | `docs/ENHANCEMENTS.md` |
+| Assists (fewer disasters, free energy) | `docs/ASSISTS.md` |
 | CLI, prefs, window, file dialogs | `docs/QOL.md` |
+| Undo of land edits, the Edit tools | `docs/MAP_UNDO.md` |
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
+| Gamepads | `docs/GAMEPAD.md` |
+| Extension packs | `docs/EXTENSION_PACKS.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
 | Autosaves, listing autosaves and backups | `docs/AUTOSAVE.md` |
 | Saved planets page, listing and removing saves | `docs/SAVE_MANAGER.md` |
 | Opening planets from outside, recent planets | `docs/OPEN_FILES.md` |
+| Import and export of saves | `docs/SAVE_BUNDLES.md` |
 | CPU use, benchmarks, hot code | `docs/PERFORMANCE.md` |
 | Crashes, dispatch misses, stack problems | `docs/DEBUGGING.md`, `docs/CRASH.md` |
 | Lift driver, overlays, binary layout | `docs/LIFT.md`, `docs/ANATOMY.md` |

@@ -248,6 +248,34 @@ static void test_requests(void)
     open_request_enable(1);
 }
 
+/* start_with = last */
+static void test_resume(void)
+{
+    static const struct { const char *file, *why; } t[] = {
+        { "a.pla", NULL }, { "gone.pla", "File not found" }, { "bad.pla", "Damaged" } };
+    recents_init("");
+    CHECK(!open_request_resume() && !open_request_poll(1));     /* an empty list */
+    for (int i = 0; i < 3; i++) {
+        recents_note(t[i].file);
+        g_opened[0] = 0;
+        host_osd_hide();
+        CHECK(open_request_resume() == !t[i].why);
+        CHECK(open_request_poll(1) == !!t[i].why);
+        CHECKF(t[i].why ? !g_opened[0] && strstr(host_osd_text(), t[i].why) &&
+                          strstr(host_osd_text(), t[i].file)
+                        : !strcmp(g_opened, full(t[i].file)), "%s: %.150s", t[i].file,
+               host_osd_text());
+        CHECK(open_request_poll(1) == 0);
+    }
+    /* A reason that was not shown yet does not stick to the next file. */
+    CHECK(!open_request_resume());
+    ask("a.pla", OPEN_FROM_DROP, 0);
+    CHECK(!strcmp(g_opened, full("a.pla")));
+    recents_enable(0);
+    CHECK(!open_request_resume() && !open_request_poll(1));
+    recents_enable(1);
+}
+
 static void test_arguments(void)
 {
     static const struct {
@@ -674,6 +702,7 @@ int main(int argc, char **argv)
     CHECK(host_osd_init(&g_pages) == 0);
     test_recents();
     test_requests();
+    test_resume();
     test_arguments();
     test_handoff(argv[0]);
     test_registry();

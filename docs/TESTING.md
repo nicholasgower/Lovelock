@@ -19,8 +19,8 @@ an interactive path until a headless implementation exists.
 
 `tools/host_ui_test.py` (issue #4, see `docs/OVERLAY.md`) compiles/runs the
 game-free C selftests for `src/recomp/host_ui.c` and `src/recomp/host/` (every
-`tools/host_tests/*_test.c`, 67,196 checks in total, plus the reference page test,
-which grows with its topics) and 65 headless (108 on SDL2)
+`tools/host_tests/*_test.c`, 69,169 checks in total, plus the reference page test,
+which grows with its topics) and 70 headless (113 on SDL2)
 boot integration cases (scripted `SIMEARTH_UI_SCRIPT` events, prefs
 persistence, CLI locks, restart-required rows, confirmed self-relaunch with
 `--data-dir`, composed client-area snapshots) on both Windows builds; it is also wired into
@@ -63,6 +63,7 @@ py -3.14 tools\audio_mixer_test.py
 py -3.14 tools\mode_test.py
 py -3.14 tools\error_config_test.py
 py -3.14 tools\save_backup_test.py
+py -3.14 tools\save_bundle_test.py
 py -3.14 tools\save_atomic_test.py
 py -3.14 tools\file_dialog_test.py
 py -3.14 tools\arch_fixture_test.py
@@ -105,15 +106,17 @@ Latest results:
 | Atomic saves (`tools/save_atomic_test.py`) | 8 game-free C/Python validator parity cases (`--selftest-only`), then 9 lifted-writer cases: successful overwrite, short write, disk full, failed rename, new save on a full disk, host-dialog destination, kill mid-write, temp cleanup on the next start, and game dir unchanged |
 | Architecture fixture (`tools/arch_fixture_test.py`, issue #72) | 11 game-free digests of CPU helpers, video, PNG and audio match the recorded x64 values with GCC, MSVC and on ARM64 |
 | ARM64 emulation (`tools/arm64_emu_test.py`, issue #72) | Needs Zig and QEMU ([ARM64.md](ARM64.md)): smoke test and two playtests on ARM64 Linux, and two whole Mars games whose saves and final frames are byte-identical to x64 |
-| Linux package (`tools/linux_package_test.py`) | Linux only, game-free: the release tarball or AppImage opens a real X11 setup window, builds a stand-in game with its bundled tools, shows the right picture and plays a tone through PulseAudio; also ALSA, no display, no sound server, and the oldest glibc.  Runs in CI job `linux-package`, and on Ubuntu 18.04 there ([RELEASE.md](RELEASE.md#linux-programs-glibc-and-sdl2)) |
+| Linux package (`tools/linux_package_test.py`) | Linux only, game-free: the release tarball or AppImage opens a real X11 setup window, builds a stand-in game with its bundled tools, shows the right picture and plays a tone through PulseAudio; also native Wayland windows in Weston (`--wayland`), ALSA, no display, no sound server, and the oldest glibc.  Runs in CI job `linux-package`, and on Ubuntu 18.04 there ([RELEASE.md](RELEASE.md#linux-programs-glibc-and-sdl2)) |
 | macOS app (`tools/macos_app_test.py`, issue #71) | Mac only, game-free: bundle contents, icon, linked libraries, `--version`/`--help`, start without game files from a folder and from `/`, and 24 save/open panel checks.  `--stub --modal` runs in CI job `macos` ([MACOS.md](MACOS.md)) |
 | Host file dialog adapter (`tools/file_dialog_test.py`) | 14 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to a name no single code page holds, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal (directly and through a folder link), and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
 | Host options (`tools/host_options_test.py`) | 67/67 headless CLI/prefs/env/keymap/screenshot-format/mouse-wheel cases; before the PNG change, 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Map-cell inspector (`tools/map_inspector_test.py`, issue #53) | Game-free, gcc and MSVC: C checks for the grid decoder, pointer mapping, text, legends and page, then 8,192 cells compared with the `tools/save_format.py` layout; the live check is the `map_inspector` playtest |
 | Map viewer (`tools/host_tests/mapview_test.c`, issue #54) | Game-free, gcc and MSVC, run by `tools/host_ui_test.py`; the live check is the `map_viewer` playtest, which compares two exported layers with the saved planet ([MAP_VIEWER.md](MAP_VIEWER.md)) |
+| Undo of land edits (`tools/host_tests/map_undo_test.c`, issue #56) | Game-free, run by `tools/host_ui_test.py`; the live check is the `map_undo` playtest ([MAP_UNDO.md](MAP_UNDO.md)) |
 | Window title and icon (`tools/host_title_test.py`, issue #45) | Game-free C checks with gcc and MSVC: fake-memory snapshots, date rules per timescale, scenario/speed text, static fallback, CP437, truncation, change detection; icon files match their generator; `--exe` checks the icon resource without starting the program |
 | First-run setup (`tools/first_run_test.py`, issue #21) | 88/88 headless cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: a first start by folder window, typing and dropping, leaving on either page, wrong, incomplete and damaged folders, the save folder, copying old saves, starts in the game folder by every route, later starts without setup, and runs that must never see it; every copy of the game stays unchanged |
 | Error page (`tools/error_page_test.py`, issue #27) | 76/76 headless cases (MSYS2 gcc SDL2 build): sixteen startup errors, folders with letters outside the system code page, closing by key, mouse and window close, every button, save, snapshot, backup and file window errors while playing with the wording the player reads (disk full, no such folder, in the game folder directly or through a link, backup folder blocked or refused, name too long, file in use, second version from a sync program), loads that fail with the running planet kept (cut short, online only, unreadable, in use, folder gone), the game's own file list (a save that cannot be read is not replaced, a refused load keeps the file name, a file changed after the check, a same-named planet in the game folder), the Save folder setting (planets only, gone or replaced by a link to the game folder while playing, `--data-dir`, quick-saves brought along), unchanged exit codes, nothing shown without a script; game folder untouched |
+| Bundles of planets (`tools/save_bundle_test.py`, issue #39) | 4/4 cases, no game files needed: export and import on the command line, taken names, 25 hostile or damaged bundles that must leave no file behind, the game folder and wrong options |
 | Host settings baseline (`tools/settings_golden_test.py`, issue #41) | 467/467 cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: `--help`, generated prefs file, messages, exit codes and precedence of every option equal the recording made before the options moved into one table, extended for each option added since |
 | Safe mode (`tools/safe_mode_test.py`, issue #26) | 27/27 headless cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: eight kinds of broken prefs file and an unreadable one stop a normal start and not safe mode; prefs bytes kept until a reset is saved; Restart game before and after that; read-only file, failed write and no file at all; restart with spaces in every path; shortcuts file neither read nor written; game folder untouched |
 | Host UI overlay (`tools/host_ui_test.py`, issue #4) | `host_ui selftest: OK (396 checks)` (game-free inventory/classes, source locks, comment-preserving prefs writer, headless 640x350/320x200 rendering, hot/restart-required commits, text edit, mouse/keyboard/restart decision), `host_widgets: OK (811 checks)`, `dashboard: OK (1467 checks)`, `events_test: OK (2323 checks)`, `mapview: OK (5875 checks)`, `host_pages: OK (130 checks)`, `host_clipboard: OK (495 checks)`, `settings_render: OK (5514 checks)`, `host_settings: OK (3569 checks)`, `settings_tabs: OK (2043 checks)`, `win_args: OK (13 checks)`, `host_actions_test: OK (813 checks)`, `page_shortcuts_test: OK (272 checks)`, `host_present: OK (27543 checks)`, `window_state: OK (970 checks)`, `script_clock: OK (46 checks)` + 65 headless boot cases (108 on SDL2) on MSVC Win32 GDI and MSYS2 gcc SDL2 builds (help, unchanged default, new `substitute_resources`/`exe` prefs keys/errors, F9 open/close, hot persistence+live apply, mouse wheel switched off and on while Help is open, CLI lock, restart-required rows, text edit, reset all with a locked row, restart cancel, confirmed `--data-dir` self-relaunch with parent exit 0/child prefs/logs/work, composed client area at 1x-3x and fullscreen sizes, SDL dummy-driver window at 1x-3x); real-window checklist in `docs/OVERLAY.md` |
@@ -182,8 +185,29 @@ python3 tools/playtest.py --exe "$PWD/build/linux/Lovelock" --game-dir "$GAME" -
 
 `SIMEARTH_UI_DPI` and `SIMEARTH_UI_MONITORS` simulate scaling as on Windows, where
 window sizes are pixels.  SDL's dummy driver cannot draw more pixels than the window
-has units, so points (macOS, Wayland) are covered only by `host_dpi_test.c` and
-`window_size_test.c`.
+has units, so points (macOS, Wayland) are covered by `host_dpi_test.c`,
+`window_size_test.c` and the test below.
+
+### Native Wayland without a desktop
+
+`tools/linux_wayland_test.py` opens the real game in a native Wayland window.  Sway and
+Weston draw into a private Xvfb, and xdotool gives them a pointer and a keyboard, so the
+input takes the real way through the compositor.  Use the program that the Linux package
+built, because it has the SDL2 players get:
+
+```bash
+sudo apt install xvfb xdotool x11-utils x11-apps sway grim zenity weston libdecor-0-plugin-1-cairo
+python3 tools/linux_wayland_test.py --exe "$DATA/build/Lovelock" --game-dir "$GAME"
+```
+
+It checks picture and clicks at 100, 125, 150 and 200%, resizing, F11, two monitors with
+different scaling, focus, zenity's file window, closing, and libdecor's title bar.  In
+WSL, first run `sudo umount /tmp/.X11-unix`: WSLg's folder is read-only, and Xvfb needs
+to write there.
+
+It cannot show what depends on a real desktop: GNOME's and KDE's own rules for windows,
+a graphics driver, tearing and smoothness, touchpads, input methods, portals, icons, and
+dragging a window between monitors by hand.  `docs/QOL.md` has a list to try.
 
 ## Script holds
 

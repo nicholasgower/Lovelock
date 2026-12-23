@@ -101,8 +101,7 @@ static void test_pointer(void)
         for (int points = 0; points < 2; points++)
             for (int a = 0; a < N(aspect); a++)
                 for (int full = 0; full < 2; full++) {
-                    HostPresentConfig cfg = { HOST_FILTER_NEAREST, aspect[a],
-                                              HOST_FIT_AUTO };
+                    HostPresentConfig cfg = { .aspect = aspect[a] };
                     int px_w = full ? 3840 : 640 * host_dpi_scale(2, DPI[i]);
                     int px_h = full ? 2160 : host_present_display_height(&cfg, 640, 350,
                                                  350 * host_dpi_scale(2, DPI[i]));

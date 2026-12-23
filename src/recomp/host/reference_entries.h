@@ -23,6 +23,7 @@ typedef enum HostReferenceCategory {
     HOST_REF_PLAYING,
     HOST_REF_PLANET,
     HOST_REF_LIFE,
+    HOST_REF_PACKS,             /* topics of extension packs */
     HOST_REF_CATEGORIES
 } HostReferenceCategory;
 
@@ -42,12 +43,20 @@ typedef struct HostReferenceEntry {
     const char *source;         /* evidence; not shown */
 } HostReferenceEntry;
 
-#define HOST_REFERENCE_MAX 96           /* topics */
+#define HOST_REFERENCE_OWN_MAX 96       /* topics in the table */
+#define HOST_REFERENCE_EXTRA_MAX 320    /* topics added while running */
+#define HOST_REFERENCE_MAX (HOST_REFERENCE_OWN_MAX + HOST_REFERENCE_EXTRA_MAX)
 #define HOST_REFERENCE_BODY_MAX 1536    /* expanded body, bytes */
 
 int host_reference_count(void);
 const HostReferenceEntry *host_reference_entry(int index); /* NULL if out of range */
 int host_reference_find(const char *id);                   /* -1 if none */
+
+/* Topics from outside, listed after the table and replacing earlier ones.  Their
+ * text is shown as it is, without host_text().  list must stay valid until the next
+ * call.  The revision changes with every call: an index may then mean another topic. */
+void host_reference_set_extra(const HostReferenceEntry *list, int n);
+unsigned host_reference_revision(void);
 
 /* Text as shown to the player. */
 const char *host_reference_category(HostReferenceCategory c);

@@ -25,10 +25,13 @@ which tests to add.  The reference docs it links to hold the details.
 | Know when the game tells the player something | [EVENT_LOG.md](EVENT_LOG.md#for-other-features) | `ui_events_poll` in `src/main.c` |
 | Show help beside the running game, or remember what the player has seen | [GUIDE.md](GUIDE.md#for-other-features) | `src/recomp/host/guide_checklist.c` |
 | Load a planet file by path, or list recent planets | [OPEN_FILES.md](OPEN_FILES.md#the-list) | `open_request_submit`, `recents.h` |
+| Let players share something as a file | [EXTENSION_PACKS.md](EXTENSION_PACKS.md#adding-to-the-format) | `src/recomp/host/extension_packs.c` |
+| Know whether an assist is on | [ASSISTS.md](ASSISTS.md#for-other-features) | `assist_active()` |
 | Read or edit save files | [SAVE_FORMAT.md](SAVE_FORMAT.md) | `tools/save_format.py`, `src/recomp/host/pla_file.c` |
 | Write a save, a copy of one, or a file the player names | [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes) | `src/recomp/host/save_paths.h`, `save_txn.h`, `save_backup.h`, `host_path.h` |
 | List autosaves and backups | [AUTOSAVE.md](AUTOSAVE.md#listing-autosaves-and-backups) | `src/recomp/host/save_archive.h` |
 | List, copy, rename or remove save files | [SAVE_MANAGER.md](SAVE_MANAGER.md#code) | `src/recomp/host/save_catalog.h`, `save_files.h` |
+| Put saves into one file, or take them out | [SAVE_BUNDLES.md](SAVE_BUNDLES.md) | `src/recomp/host/save_bundle.h` |
 | Change simulation rules | [SIMULATION.md](SIMULATION.md) section 6, then [4.5](#45-overriding-a-guest-function) | Rainfall example in [SIMULATION.md](SIMULATION.md#example-scale-rainfall) |
 
 ## 2. Pick the layer

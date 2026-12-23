@@ -1,6 +1,7 @@
 /* page_hub.c - see page_hub.h. */
 #include "page_hub.h"
 
+#include "assist.h"
 #include "guest_command.h"
 #include "guest_speed.h"
 #include "host_actions.h"
@@ -47,11 +48,13 @@ static const HubEntry g_entries[] = {
       "Load, copy, rename or remove them.", NULL, HUB_PAGE, "saves", 0, 0 },
     { "recents", "Recent planets", "Load a planet that you saved or loaded before.",
       NULL, HUB_PAGE, "recents", 0, 0 },
+    { "bundle", "Import and export", "Put planets into one file for another computer or "
+      "to share them, or copy planets from such a file.", NULL, HUB_PAGE, "bundle", 0, 0 },
     { "settings", "Settings", "Picture, sound, keys, saves and extras.", "settings",
       HUB_PAGE, "settings", 0, 0 },
     { "reference", "Reference", "Look up how Lovelock and SimEarth work.",
       "reference", HUB_PAGE, "reference", 0, 0 },
-    { "guide", "Guide", "Help for a first planet: a checklist of things to try.",
+    { "guide", "Guide", "Things to try, goals for a planet, and what each window is for.",
       NULL, HUB_PAGE, "guide", 0, 0 },
     { "mapview", "Map viewer", "Look at the planet's map layers in full window detail "
       "and save them as PNG.", NULL, HUB_PAGE, "mapview", 0, 0 },
@@ -59,6 +62,11 @@ static const HubEntry g_entries[] = {
       "it as CSV or PNG.", NULL, HUB_PAGE, "dashboard", 0, 0 },
     { "events", "Event log", "Read what has happened on the planet, with dates.",
       NULL, HUB_PAGE, "events", 0, 0 },
+    { "packs", "Extension packs", "Topics, shortcuts and picture settings made by other "
+      "players.", NULL, HUB_PAGE, "packs", 0, 0 },
+    { "assist", "Assists", "Make this planet easier: fewer disasters, or energy that "
+      "comes back.  Off unless you turn them on here, and never saved.", NULL,
+      HUB_PAGE, "assist", 0, 1 },
     { "restart", "Restart game...", "Close the game and start it again.  Asks first "
       "if you would lose progress.", NULL, HUB_RESTART, 0, 0, 0 },
     { "quit", "Quit...", "Leave SimEarth.  Asks first if you would lose progress.",
@@ -111,6 +119,13 @@ static const char *entry_text(const HubEntry *e, int help)
     char key[48];
     if (e->kind == HUB_PAUSE && !help && guest_speed_pause_held(GUEST_PAUSE_USER))
         return host_text("hub.unpause", "Unpause the planet");
+    if (!help && !strcmp(e->id, "assist") && assist_active()) {
+        static char on[160];
+        char what[128];
+        snprintf(on, sizeof on, host_text("hub.assist.on", "Assists on: %s"),
+                 assist_summary(what, sizeof what));
+        return on;
+    }
     snprintf(key, sizeof key, "hub.%s%s", e->id, help ? ".help" : "");
     return host_text(key, help ? e->help : e->label);
 }

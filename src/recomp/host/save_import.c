@@ -18,8 +18,7 @@
 #include <utime.h>
 #endif
 
-/* The date tells saves apart, so a copy keeps it. */
-static void set_date(const char *path, int64_t when)
+void save_set_time(const char *path, int64_t when)
 {
 #ifdef _WIN32
     static wchar_t wide[HOST_PATH_MAX];
@@ -31,10 +30,24 @@ static void set_date(const char *path, int64_t when)
 #endif
 }
 
-/* Returns 1, or 0 with nothing left behind and errno EEXIST if the name is taken. */
-static int copy_save(const char *from, const char *to)
+int save_write_new(const char *path, const uint8_t *data, size_t size, int64_t when)
 {
     char temp[HOST_PATH_MAX];
+    FILE *f = save_temp_name(path, temp, sizeof temp) ? host_fopen_new(temp) : NULL;
+    if (!f) return 0;
+    int ok = fwrite(data, 1, size, f) == size && host_fsync(f);
+    if (fclose(f) != 0) ok = 0;
+    if (ok) save_set_time(temp, when);
+    ok = ok && host_rename_new(temp, path);
+    int e = errno;
+    if (!ok) (void)host_remove(temp);
+    errno = e;
+    return ok;
+}
+
+/* Returns like save_write_new(). */
+static int copy_save(const char *from, const char *to)
+{
     HostStat st;
     size_t size = 0;
     const char *fault = getenv("SIMEARTH_IMPORT_FAULT");    /* tests: this file */
@@ -42,16 +55,10 @@ static int copy_save(const char *from, const char *to)
     if (fault && strstr(from, fault)) return 0;
     uint8_t *data = pla_file_read(from, &size);
     /* It may have changed since it was checked. */
-    FILE *f = data && pla_validate(data, size) == 0 &&
-              save_temp_name(to, temp, sizeof temp) ? host_fopen_new(temp) : NULL;
-    int ok = f && fwrite(data, 1, size, f) == size && host_fsync(f);
-    if (f && fclose(f) != 0) ok = 0;
-    free(data);
-    if (!f) return 0;
-    if (ok && host_stat(from, &st)) set_date(temp, st.mtime);
-    ok = ok && host_rename_new(temp, to);
+    int ok = data && pla_validate(data, size) == 0 && host_stat(from, &st) &&
+             save_write_new(to, data, size, st.mtime);
     int e = errno;
-    if (!ok) (void)host_remove(temp);
+    free(data);
     errno = e;
     return ok;
 }

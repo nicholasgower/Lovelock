@@ -63,6 +63,9 @@ static const HostChoice g_latency_choices[] = {
     { "low", NULL }, { "normal", NULL }, { "high", NULL },
     { "very-high", NULL }, { NULL, NULL }
 };
+static const HostChoice g_start_choices[] = {   /* HOST_START_* */
+    { "title", NULL }, { "last", NULL }, { "recent", "recents list" }, { NULL, NULL }
+};
 static const HostChoice g_screenshot_choices[] = {
     { "png", NULL }, { "bmp", NULL }, { NULL, NULL }
 };
@@ -76,6 +79,9 @@ static const HostChoice g_text_size_choices[] = {
 };
 
 /* In MapInspectorMode order. */
+static const HostChoice g_pointer_size_choices[] = {
+    { "normal", NULL }, { "large", NULL }, { "huge", NULL }, { NULL, NULL }
+};
 static const HostChoice g_inspector_choices[] = {
     { "off", NULL }, { "pointer", NULL }, { "pinned", NULL }, { NULL, NULL }
 };
@@ -145,8 +151,8 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .key = "display_filter", .label = "Filter",
         .help = DISPLAY_HELP(
                 "Nearest shows exact pixels.  Sharp evens out odd window "
-                "sizes.  CRT adds scanlines and a colour mask."),
-        .tab = HOST_TAB_DISPLAY, .type = HOST_TYPE_ENUM,
+                "sizes.  CRT looks like an old monitor; tune it below."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_ENUM,
         .def = "nearest", .choices = g_display_filter_choices,
         .env = "SIMEARTH_DISPLAY_FILTER",
         .cli_value = "--display-filter", .cli_needs = "a value",
@@ -196,6 +202,125 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# display_scaling = auto # auto | integer | fit\n"
         "\n",
         .apply = host_apply_display_scaling,
+    },
+    [HOST_UI_SET_CRT_SCANLINES] = {
+        .key = "crt_scanlines", .label = "Scanlines",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: dark lines between the rows; 0 is off.  "
+                "Needs a picture at least twice the original size."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "40", .min = 0, .max = 100, .step = 5,
+        .env = "SIMEARTH_CRT_SCANLINES",
+        .cli_value = "--crt-scanlines", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-scanlines 0..100  dark lines of the crt filter (default 40;\n"
+        "                          0 = off; env SIMEARTH_CRT_SCANLINES)\n",
+        .prefs_line =
+        "# crt_scanlines = 40     # 0..100, crt filter only\n",
+        .apply = host_apply_crt_scanlines,
+    },
+    [HOST_UI_SET_CRT_MASK] = {
+        .key = "crt_mask", .label = "Colour mask",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: red, green and blue stripes; 0 is off.  "
+                "Needs a picture at least twice the original size."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "20", .min = 0, .max = 100, .step = 5,
+        .env = "SIMEARTH_CRT_MASK",
+        .cli_value = "--crt-mask", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-mask 0..100       colour stripes of the crt filter (default 20;\n"
+        "                          0 = off; env SIMEARTH_CRT_MASK)\n",
+        .prefs_line =
+        "# crt_mask = 20          # 0..100, crt filter only\n",
+        .apply = host_apply_crt_mask,
+    },
+    [HOST_UI_SET_CRT_SOFTNESS] = {
+        .key = "crt_softness", .label = "Softness",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: how much pixels blend into their neighbours.  0 "
+                "keeps hard edges."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "100", .min = 0, .max = 100, .step = 10,
+        .env = "SIMEARTH_CRT_SOFTNESS",
+        .cli_value = "--crt-softness", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-softness 0..100   blended pixels of the crt filter (default 100;\n"
+        "                          0 = hard edges; env SIMEARTH_CRT_SOFTNESS)\n",
+        .prefs_line =
+        "# crt_softness = 100     # 0..100, crt filter only\n",
+        .apply = host_apply_crt_softness,
+    },
+    [HOST_UI_SET_CRT_CURVATURE] = {
+        .key = "crt_curvature", .label = "Curvature",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: bend the picture like an old monitor.  The mouse "
+                "follows it.  0 is flat."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "0", .min = 0, .max = 100, .step = 10,
+        .env = "SIMEARTH_CRT_CURVATURE",
+        .cli_value = "--crt-curvature", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-curvature 0..100  bent screen of the crt filter (default 0 = flat;\n"
+        "                          env SIMEARTH_CRT_CURVATURE)\n",
+        .prefs_line =
+        "# crt_curvature = 0      # 0..100, crt filter only\n",
+        .apply = host_apply_crt_curvature,
+    },
+    [HOST_UI_SET_CRT_VIGNETTE] = {
+        .key = "crt_vignette", .label = "Dark edges",
+        .help = DISPLAY_HELP(
+                "For the CRT filter: darken the picture towards its edges.  0 is off."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "0", .min = 0, .max = 100, .step = 10,
+        .env = "SIMEARTH_CRT_VIGNETTE",
+        .cli_value = "--crt-vignette", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --crt-vignette 0..100   darker edges of the crt filter (default 0 = off;\n"
+        "                          env SIMEARTH_CRT_VIGNETTE)\n",
+        .prefs_line =
+        "# crt_vignette = 0       # 0..100, crt filter only\n",
+        .apply = host_apply_crt_vignette,
+    },
+    [HOST_UI_SET_BRIGHTNESS] = {
+        .key = "brightness", .label = "Brightness",
+        .help = DISPLAY_HELP(
+                "Percent above or below normal, with every filter.  Screenshots keep "
+                "the original colours."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "0", .min = -50, .max = 50, .step = 5,
+        .env = "SIMEARTH_BRIGHTNESS",
+        .cli_value = "--brightness", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --brightness -50..50    percent above or below normal (default 0;\n"
+        "                          env SIMEARTH_BRIGHTNESS)\n",
+        .prefs_line =
+        "# brightness = 0         # -50..50 percent, any filter\n",
+        .apply = host_apply_brightness,
+    },
+    [HOST_UI_SET_GAMMA] = {
+        .key = "gamma", .label = "Gamma",
+        .help = DISPLAY_HELP(
+                "Above 0 lightens dark colours, below 0 darkens them; black and white "
+                "stay.  Works with every filter."),
+        .tab = HOST_TAB_PICTURE, .type = HOST_TYPE_INT,
+        .def = "0", .min = -50, .max = 100, .step = 10,
+        .env = "SIMEARTH_GAMMA",
+        .cli_value = "--gamma", .cli_needs = "a value",
+        .section = HOST_HELP_WINDOW,
+        .usage =
+        "  --gamma -50..100        lighten (+) or darken (-) middle tones\n"
+        "                          (default 0; env SIMEARTH_GAMMA)\n",
+        .prefs_line =
+        "# gamma = 0              # -50..100, any filter\n"
+        "\n",
+        .apply = host_apply_gamma,
     },
     [HOST_UI_SET_VOLUME] = {
         .key = "volume", .label = "Volume",
@@ -427,6 +552,22 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "                          (default on; env SIMEARTH_RECENT_FILES)\n",
         .prefs_line = "# recent_files = on      # list planets saved or loaded last\n",
         .apply = host_apply_recent_files,
+    },
+    [HOST_UI_SET_START_WITH] = {
+        .key = "start_with", .label = "Start with",
+        .help = "Title starts as usual.  Last goes on with the planet you saved or "
+                "loaded last.  Recent shows your recent planets first.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_ENUM, .restart_required = 1,
+        .def = "title", .choices = g_start_choices,
+        .env = "SIMEARTH_START_WITH",
+        .cli_value = "--start-with", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --start-with title|last|recent\n"
+        "                          load the last planet, or show the recent ones,\n"
+        "                          once the title is closed (default title; env\n"
+        "                          SIMEARTH_START_WITH)\n",
+        .prefs_line = "# start_with = title     # title | last | recent planets\n",
     },
     [HOST_UI_SET_SOUND] = {
         .key = "sound", .key_alias = "sound_mode", .label = "Sound",
@@ -674,6 +815,23 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# pause_minimized = off  # stop time while the window is minimized\n",
         .apply = host_apply_pause_minimized,
     },
+    [HOST_UI_SET_MAP_UNDO] = {
+        .key = "map_undo", .label = "Undo (experimental)",
+        .help = "Ctrl+Backspace undoes painting, raising and lowering land in "
+                "Edit.  Add Shift to redo.  Not for placing, moving or events.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_MAP_UNDO",
+        .cli_on = "--map-undo", .cli_off = "--no-map-undo",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --map-undo / --no-map-undo\n"
+        "                          experimental: Ctrl+Backspace undoes a land\n"
+        "                          edit, with Shift it redoes it (default off;\n"
+        "                          env SIMEARTH_MAP_UNDO; docs/MAP_UNDO.md)\n",
+        .prefs_line =
+        "# map_undo = off         # undo land edits, experimental (docs/MAP_UNDO.md)\n",
+        .apply = host_apply_map_undo,
+    },
     [HOST_UI_SET_EVENT_LOG] = {
         .key = "event_log", .label = "Event log",
         .help = "Keep a list of what happens on the planet, with dates.  Read it "
@@ -723,6 +881,36 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# checklist = off        # list of first things to try (docs/GUIDE.md)\n",
         .apply = host_apply_checklist,
     },
+    [HOST_UI_SET_SCREEN_CARDS] = {
+        .key = "screen_cards", .label = "Explain new windows",
+        .help = "Show a card that says what a game window is for, the first "
+                "time you open it.  Also under Guide in the Lovelock menu.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_SCREEN_CARDS",
+        .cli_on = "--screen-cards", .cli_off = "--no-screen-cards",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --screen-cards / --no-screen-cards\n"
+        "                          explain each game window the first time (default\n"
+        "                          off; env SIMEARTH_SCREEN_CARDS)\n",
+        .prefs_line =
+        "# screen_cards = off     # explain each game window once (docs/GUIDE.md)\n",
+        .apply = host_apply_screen_cards,
+    },
+    [HOST_UI_SET_GOALS] = {
+        .key = "goals", .label = "Guided goals",
+        .help = "Follow three goals on a Random World in a small panel.  The "
+                "game does not change.  Also under Guide in the Lovelock menu.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_GOALS", .cli_on = "--goals", .cli_off = "--no-goals",
+        .section = HOST_HELP_ENHANCE,
+        .usage =
+        "  --goals / --no-goals    follow three goals on a Random World (default off;\n"
+        "                          env SIMEARTH_GOALS)\n",
+        .prefs_line =
+        "# goals = off            # goals for a Random World (docs/GUIDE.md)\n",
+        .apply = host_apply_goals,
+    },
     /* Written as the player gets on with the guide (guide_seen.h). */
     [HOST_UI_SET_GUIDE_SEEN] = {
         .key = "guide_seen", .label = "Guide progress",
@@ -731,6 +919,15 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .empty_text = "none", .flags = HOST_SET_HIDDEN,
         .section = HOST_HELP_ENHANCE, .usage = "", .prefs_line = "",
         .apply = host_apply_guide_seen,
+    },
+    /* Written by the Extension packs page (extension_packs.h). */
+    [HOST_UI_SET_EXTENSIONS] = {
+        .key = "extensions", .label = "Extension packs",
+        .help = "The extension packs that are turned on.",
+        .tab = HOST_TAB_ENHANCEMENTS, .type = HOST_TYPE_LIST, .def = "",
+        .empty_text = "none", .flags = HOST_SET_HIDDEN,
+        .section = HOST_HELP_ENHANCE, .usage = "", .prefs_line = "",
+        .apply = host_apply_extensions,
     },
     [HOST_UI_SET_SCREENSHOT_FORMAT] = {
         .key = "screenshot_format", .label = "Screenshots",
@@ -838,6 +1035,112 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map\n",
         .apply = host_apply_mouse_wheel,
     },
+    [HOST_UI_SET_POINTER_SPEED] = {
+        .key = "pointer_speed", .label = "Pointer speed",
+        .help = "How far the pointer moves in the game, in percent of your "
+                "system's speed.  100 leaves it alone.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "100", .min = 25, .max = 400, .step = 25,
+        .env = "SIMEARTH_POINTER_SPEED", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--pointer-speed", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --pointer-speed 25..400 pointer speed in the game, in percent (default\n"
+        "                          100; env SIMEARTH_POINTER_SPEED)\n",
+        .prefs_line =
+        "# pointer_speed = 100    # 25..400 percent of the system's speed\n",
+        .apply = host_apply_pointer_speed,
+    },
+    [HOST_UI_SET_POINTER_ACCELERATION] = {
+        .key = "pointer_acceleration", .label = "Pointer accel.",
+        .help = "Move the pointer up to twice as far when you move the mouse "
+                "fast.  Comes on top of your system's own setting.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_POINTER_ACCELERATION",
+        .cli_on = "--pointer-acceleration", .cli_off = "--no-pointer-acceleration",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --pointer-acceleration / --no-pointer-acceleration\n"
+        "                          faster movements go further (default off; env\n"
+        "                          SIMEARTH_POINTER_ACCELERATION)\n",
+        .prefs_line =
+        "# pointer_acceleration = off # faster movements go further\n",
+        .apply = host_apply_pointer_acceleration,
+    },
+    [HOST_UI_SET_POINTER_HALO] = {
+        .key = "pointer_halo", .label = "Pointer ring",
+        .help = "Draw a black and white ring around the game's pointer, so that "
+                "you can find it.  Not in screenshots.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_POINTER_HALO",
+        .cli_on = "--pointer-halo", .cli_off = "--no-pointer-halo",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --pointer-halo / --no-pointer-halo\n"
+        "                          ring around the game's pointer (default off;\n"
+        "                          env SIMEARTH_POINTER_HALO)\n",
+        .prefs_line =
+        "# pointer_halo = off     # ring around the game's pointer\n",
+        .apply = host_apply_pointer_halo,
+    },
+    [HOST_UI_SET_POINTER_SIZE] = {
+        .key = "pointer_size", .label = "Pointer size",
+        .help = "Show the game's pointer at two or three times its size.  Not in "
+                "screenshots.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_ENUM,
+        .def = "normal", .choices = g_pointer_size_choices,
+        .env = "SIMEARTH_POINTER_SIZE",
+        .cli_value = "--pointer-size", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --pointer-size normal|large|huge\n"
+        "                          size of the game's pointer (default normal; env\n"
+        "                          SIMEARTH_POINTER_SIZE)\n",
+        .prefs_line =
+        "# pointer_size = normal  # normal | large | huge\n",
+        .apply = host_apply_pointer_size,
+    },
+    [HOST_UI_SET_GAMEPAD] = {
+        .key = "gamepad", .label = "Gamepad",
+        .help = "Play with a connected gamepad.  The mouse and keyboard keep "
+                "working.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_GAMEPAD",
+        .cli_on = "--gamepad", .cli_off = "--no-gamepad",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --gamepad / --no-gamepad\n"
+        "                          use connected gamepads (default on; env\n"
+        "                          SIMEARTH_GAMEPAD; not in GDI builds)\n",
+        .prefs_line = "# gamepad = on           # use connected gamepads\n",
+        .apply = host_apply_gamepad,
+    },
+    [HOST_UI_SET_GAMEPAD_SPEED] = {
+        .key = "gamepad_speed", .label = "Gamepad speed",
+        .help = "How fast a gamepad moves the pointer, in percent.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "100", .min = 25, .max = 300, .step = 25,
+        .env = "SIMEARTH_GAMEPAD_SPEED", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--gamepad-speed", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --gamepad-speed 25..300 SIMEARTH_GAMEPAD_SPEED=<percent>\n",
+        .prefs_line = "# gamepad_speed = 100    # 25..300 percent, pointer speed\n",
+        .apply = host_apply_gamepad_speed,
+    },
+    [HOST_UI_SET_GAMEPAD_DEADZONE] = {
+        .key = "gamepad_deadzone", .label = "Stick deadzone",
+        .help = "How far a stick must move before it does anything, in percent.  "
+                "Raise it if the pointer drifts by itself.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "20", .min = 0, .max = 60, .step = 5,
+        .env = "SIMEARTH_GAMEPAD_DEADZONE", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--gamepad-deadzone", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --gamepad-deadzone 0..60\n"
+                 "                          SIMEARTH_GAMEPAD_DEADZONE=<percent>\n",
+        .prefs_line = "# gamepad_deadzone = 20  # 0..60 percent of a stick's travel\n",
+        .apply = host_apply_gamepad_deadzone,
+    },
     [HOST_UI_SET_KEYMAP] = {
         .key = "keymap", .label = "Keymap",
         .help = "File that maps keys on your keyboard to game keys.  Leave it "
@@ -882,6 +1185,7 @@ static const struct { const char *name, *label; } g_tabs[HOST_TAB_COUNT] = {
     [HOST_TAB_SAVES] = { "saves", "Saves" },
     [HOST_TAB_ENHANCEMENTS] = { "enhancements", "Enhancements" },
     [HOST_TAB_ADVANCED] = { "advanced", "Advanced" },
+    [HOST_TAB_PICTURE] = { "picture", "Picture" },
 };
 
 /* ---- --help and the generated prefs file --------------------------------- */
@@ -950,7 +1254,17 @@ void host_settings_print_help(FILE *out, const char *version)
         help_extra(out, sec, -1);
         fputs("\n", out);
     }
-    fputs("Other:\n"
+    fputs("Moving planets (docs/SAVE_BUNDLES.md; exits without starting the game):\n"
+          "  --export-saves FILE     put the planets of the save folder into FILE\n"
+          "    --planet NAME         only this planet file; can be repeated\n"
+          "    --with-backups        put the backups in as well\n"
+          "  --import-saves FILE     copy the planets in FILE to the save folder\n"
+          "    --if-exists MODE      if a name is taken: keep-both, skip or replace\n"
+          "                          (makes a backup).  Without it, nothing is\n"
+          "                          copied then, and the exit code is 3\n"
+          "    --dry-run             only list what would be copied\n"
+          "\n"
+          "Other:\n"
           "  --open FILE             load this .pla file; if Lovelock is already\n"
           "                          running, it does.  Just FILE works too\n"
           "  --safe-mode             start in a 1x window with default settings.\n"
