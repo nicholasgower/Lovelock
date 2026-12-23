@@ -21,7 +21,9 @@ static struct {
     int turbo;                  /* wanted */
     int turbo_seen;             /* a tick has taken it */
     /* Shortcuts not yet applied. */
-    int toggles, steps;
+    int pause;                  /* 0 none, 1 pause, -1 resume */
+    int stop_turbo;             /* the pause came after turbo */
+    int steps;
     unsigned long asked_ms;
     int announce;               /* tell the player once the game agrees */
     int told_busy;
@@ -80,20 +82,25 @@ int guest_speed_pause_held(GuestPauseOwner owner)
 
 static void ask(unsigned long now_ms)
 {
-    if (!g.toggles && !g.steps) g.asked_ms = now_ms;
+    if (!g.pause && !g.steps) g.asked_ms = now_ms;
 }
 
 void guest_speed_toggle_pause(unsigned long now_ms)
 {
     ask(now_ms);
-    g.toggles++;
+    /* Under turbo the game is running, so the key means "stop".  Decided here:
+     * later presses may turn turbo on or off before the game looks. */
+    int turbo = g.turbo && !g.stop_turbo;
+    int paused = g.pause ? g.pause > 0 : (g.owners & USER_BIT) != 0;
+    g.pause = turbo || !paused ? 1 : -1;
+    if (turbo) g.stop_turbo = 1;
 }
 
 void guest_speed_step(int dir, unsigned long now_ms)
 {
     ask(now_ms);
     g.steps += dir > 0 ? 1 : -1;
-    if (!g.steps && !g.toggles) g.announce = 1;     /* cancelled out */
+    if (!g.steps && !g.pause) g.announce = 1;     /* cancelled out */
 }
 
 int guest_speed_turbo_on(void) { return g.turbo; }
@@ -104,6 +111,7 @@ void guest_speed_turbo(int on, unsigned long now_ms)
         if (g.owners & ~USER_BIT) return;
         ask(now_ms);
         g.turbo = 1;
+        g.stop_turbo = 0;
         g.turbo_seen = g.told_busy = 0;
     } else if (g.turbo) {
         end_turbo();
@@ -133,10 +141,10 @@ void guest_speed_picked(uint16_t mode)
 
 static void apply_requests(void)
 {
-    for (; g.toggles > 0; g.toggles--) {
-        /* Under turbo the game is running, so the key means "stop". */
-        set_user_pause(g.turbo || !(g.owners & USER_BIT));
-        end_turbo();
+    if (g.pause) {
+        set_user_pause(g.pause > 0);
+        if (g.stop_turbo) end_turbo();
+        g.pause = g.stop_turbo = 0;
         g.announce = 1;
     }
     if (g.steps) {
@@ -217,17 +225,17 @@ void guest_speed_tick(int planet_loaded, uint16_t mode)
 
 void guest_speed_expire(int planet_loaded, unsigned long now_ms)
 {
-    int waiting = g.toggles || g.steps || (g.turbo && !g.turbo_seen);
+    int waiting = g.pause || g.steps || (g.turbo && !g.turbo_seen);
     if (!waiting) return;
     if (!planet_loaded) {
-        g.toggles = g.steps = 0;
+        g.pause = g.stop_turbo = g.steps = 0;
         end_turbo();
         notice(GUEST_SPEED_NOTICE_NO_PLANET);
     } else if (now_ms - g.asked_ms >= GUEST_SPEED_WAIT_MS) {
         /* Turbo stays wanted: it can start while the key is still down. */
-        if (g.toggles || g.steps || !g.told_busy)
+        if (g.pause || g.steps || !g.told_busy)
             notice(GUEST_SPEED_NOTICE_BUSY);
-        g.toggles = g.steps = 0;
+        g.pause = g.stop_turbo = g.steps = 0;
         g.told_busy = 1;
     }
 }
@@ -242,7 +250,7 @@ int guest_speed_take_notice(GuestSpeedNotice *out)
 
 int guest_speed_busy(void)
 {
-    return g.toggles || g.steps || (g.turbo && !g.turbo_seen) ||
+    return g.pause || g.steps || (g.turbo && !g.turbo_seen) ||
            g.notice.kind != GUEST_SPEED_NOTICE_NONE;
 }
 

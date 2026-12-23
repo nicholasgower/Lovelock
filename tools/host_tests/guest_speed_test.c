@@ -490,6 +490,42 @@ static void test_turbo(void)
         CHECK(game.mode == GUEST_SPEED_PAUSE);
     }
 
+    /* Several presses before the game looks count in the order they came.
+     * P pause, + and - turbo: the mode with the key as left, then released. */
+    static const struct { const char *keys; int from_pause; uint16_t now, end; }
+        order[] = {
+        { "P+", 0, GUEST_SPEED_UNCAPPED, GUEST_SPEED_PAUSE },
+        { "+P", 0, GUEST_SPEED_PAUSE, GUEST_SPEED_PAUSE },
+        { "P+", 1, GUEST_SPEED_UNCAPPED, GUEST_SPEED_SLOW },
+        { "+P", 1, GUEST_SPEED_PAUSE, GUEST_SPEED_PAUSE },
+        { "+P-", 1, GUEST_SPEED_PAUSE, GUEST_SPEED_PAUSE },
+        { "+P-+", 0, GUEST_SPEED_UNCAPPED, GUEST_SPEED_PAUSE },
+        { "+PP", 0, GUEST_SPEED_SLOW, GUEST_SPEED_SLOW },
+    };
+    for (size_t i = 0; i < sizeof order / sizeof order[0]; i++) {
+        setup(GUEST_SPEED_SLOW);
+        if (order[i].from_pause) { toggle(); loop(5); }
+        for (const char *k = order[i].keys; *k; k++) {
+            if (*k == 'P') toggle();
+            else turbo(*k == '+');
+        }
+        loop(5);
+        CHECKF(game.mode == order[i].now, "%s: %d", order[i].keys, game.mode);
+        turbo(0);
+        loop(5);
+        CHECKF(game.mode == order[i].end, "%s end: %d", order[i].keys, game.mode);
+    }
+
+    /* A pause that is given up on leaves turbo running. */
+    setup(GUEST_SPEED_SLOW);
+    turbo(1); loop(5); quiet();
+    game.dialog = 1;
+    toggle(); loop(200);
+    CHECK(noticed(GUEST_SPEED_NOTICE_BUSY, GUEST_SPEED_SLOW));
+    game.dialog = 0;
+    loop(5);
+    CHECK(game.mode == GUEST_SPEED_UNCAPPED && guest_speed_turbo_on());
+
     /* A step during turbo changes what it returns to. */
     setup(GUEST_SPEED_SLOW);
     turbo(1); loop(5);
