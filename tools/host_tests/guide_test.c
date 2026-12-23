@@ -4,12 +4,14 @@
  *
  * host-test-sources: src/recomp/host/guide_seen.c src/recomp/host/guide_panel.c
  * host-test-sources: src/recomp/host/guide_checklist.c src/recomp/host/page_guide.c
+ * host-test-sources: src/recomp/host/guide_cards.c
  * host-test-sources: src/recomp/host/guest_windows.c src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/host_pages.c src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
 #include "recomp/host/guest_windows.h"
+#include "recomp/host/guide_cards.h"
 #include "recomp/host/guide_checklist.h"
 #include "recomp/host/guide_seen.h"
 
@@ -115,6 +117,20 @@ static void wish(int on)
     guide_checklist_show(on);
 }
 
+static int g_cards_wish = -1, g_replayed;
+
+static void cards_wish(int on)
+{
+    g_cards_wish = on;
+    guide_cards_show(on);
+}
+
+static void replayed(void)
+{
+    g_replayed++;
+    host_pages_close_all(&g_pages);
+}
+
 static void setup(int w, int h)
 {
     guide_seen_load("");
@@ -122,6 +138,7 @@ static void setup(int w, int h)
     host_pages_set_client(&g_pages, w, h);
     CHECK(guide_panel_init(&g_pages) == 0 && guide_page_init(&g_pages) == 0);
     CHECK(guide_checklist_init(wish) == 0);
+    CHECK(guide_cards_init(cards_wish, replayed) == 0);
     guide_panel_set_covered(0);
     g_wish = -1;
 }
@@ -323,6 +340,8 @@ static void test_page(void)
     CHECK(guide_page_selected() == guide_page_rows() - 1);
     key(HOST_UI_KEY_HOME);
     CHECK(guide_page_selected() == 1);
+    int step = row_of("Start a planet");
+    while (guide_page_selected() != step) key(HOST_UI_KEY_DOWN);
     key(HOST_UI_KEY_ENTER);                     /* a step only explains itself */
     CHECK(g_wish == -1);
     int show = row_of("Show the checklist over the game");
@@ -336,7 +355,8 @@ static void test_page(void)
     int again = row_of("Start the checklist again");
     CHECK(guide_page_row_rect(again, &r) && click(r));
     CHECK(!strcmp(guide_seen_text(), "other.thing") && g_wish == 1);
-    CHECK(guide_page_row_rect(0, &r) && click(r) && guide_page_selected() == again);
+    int title = row_of("What the game's windows are for");
+    CHECK(guide_page_row_rect(title, &r) && click(r) && guide_page_selected() == again);
     key(HOST_UI_KEY_ESCAPE);
     CHECK(!host_pages_is_open(&g_pages, HOST_PAGE_GUIDE));
 
@@ -344,11 +364,115 @@ static void test_page(void)
     for (int i = 0; i < 3; i++) {
         setup(size[i][0], size[i][1]);
         host_pages_open(&g_pages, HOST_PAGE_GUIDE);
+        int titles = 0;
         for (int k = 1; k < guide_page_rows(); k++) {
-            CHECKF(guide_page_selected() == k && guide_page_row_rect(k, &r) &&
+            if (guide_page_selected() != k) {
+                titles++;
+                continue;
+            }
+            CHECKF(guide_page_row_rect(k, &r) &&
                    host_pages_render(&g_pages, &g_s),
                    "%dx%d row %d is not visible", size[i][0], size[i][1], k);
             key(HOST_UI_KEY_DOWN);
+        }
+        CHECK(titles == 1);
+    }
+}
+
+/* ---- the cards -------------------------------------------------------------------- */
+
+/* What the glue does: from guest memory to a card. */
+static const char *look(int front)
+{
+    stack(front, GUEST_WIN_MAP);
+    return guide_cards_watch(guest_windows_front(g_mem, MEM),
+                             guest_windows_dialog(g_mem, MEM));
+}
+
+static void test_cards(void)
+{
+    static const struct { int window; const char *id; } want[] = {
+        { GUEST_WIN_EDIT, "card.edit" }, { GUEST_WIN_MODELS, "card.models" },
+        { GUEST_WIN_AIR_SAMPLE, "card.graphs" },
+        { GUEST_WIN_TECHNOLOGY, "card.technology" },
+        { GUEST_WIN_HISTORY, "card.history" }, { GUEST_WIN_REPORT, "card.report" },
+        { GUEST_WIN_GLOBE, "card.globe" },
+    };
+    int n = (int)(sizeof want / sizeof want[0]);
+    HwRect r, b;
+    memset(g_mem, 0, MEM);
+    w16(SIMEARTH_SYM_UI_OPEN_MENU_INDEX_LINEAR, 0xFFFF);
+    setup(640, 350);
+    CHECK(guide_cards_count() == n);
+    CHECK(!look(GUEST_WIN_GLOBE) && !guide_seen_text()[0]);     /* off */
+    CHECK(!host_pages_visible(&g_pages));
+    guide_cards_show(1);
+    guide_checklist_show(1);
+    for (int i = 0; i < n; i++) {
+        const char *id = look(want[i].window);
+        CHECKF(id && !strcmp(id, want[i].id), "window %d: %s", want[i].window,
+               id ? id : "no card");
+        CHECK(guide_cards_current() >= 0 && guide_seen_has(want[i].id));
+        CHECK(!look(want[i].window) && guide_cards_current() >= 0);     /* stays */
+        if (i & 1) {
+            CHECK(guide_panel_button_rect(0, &b) && click(b));  /* Got it */
+            CHECK(g_wish == -1);                                /* not the checklist's */
+        } else {
+            CHECK(!look(-1));                                   /* window closed */
+        }
+        CHECK(guide_cards_current() < 0 && guide_panel_wanted());   /* the checklist again */
+        /* Once only, however often the window comes back. */
+        for (int k = 0; k < 3; k++) CHECK(!look(want[i].window) && !look(-1));
+        CHECK(guide_cards_current() < 0);
+    }
+    /* All graphs of one kind share a card. */
+    CHECK(!look(GUEST_WIN_BIOMES) && !look(GUEST_WIN_LIFE));
+    CHECK(!look(GUEST_WIN_MAP) && guide_cards_of_window(GUEST_WIN_MAP) < 0);
+
+    /* A menu or a dialog neither brings up a card nor ends one. */
+    guide_seen_load("");
+    w16(SIMEARTH_SYM_UI_OPEN_MENU_INDEX_LINEAR, 1);
+    CHECK(!look(GUEST_WIN_GLOBE) && !guide_seen_text()[0]);
+    w16(SIMEARTH_SYM_UI_OPEN_MENU_INDEX_LINEAR, 0xFFFF);
+    CHECK(look(GUEST_WIN_GLOBE) != NULL);
+    CHECK(!look(GUEST_WIN_QUESTION) && guide_cards_current() >= 0);
+    CHECK(!look(GUEST_WIN_GLOBE) && guide_cards_current() >= 0);
+
+    /* No more cards. */
+    CHECK(guide_panel_button_rect(1, &b) && click(b) && g_cards_wish == 0);
+    CHECK(guide_cards_current() < 0 && !look(GUEST_WIN_EDIT));
+    CHECK(!guide_seen_has("card.edit"));
+
+    /* Replay from the Guide page, also while cards are off and without a planet. */
+    guide_checklist_show(0);
+    host_pages_open(&g_pages, HOST_PAGE_GUIDE);
+    int globe = row_of("Globe");
+    while (guide_page_selected() != globe) key(HOST_UI_KEY_DOWN);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_replayed == 1 && !host_pages_modal_open(&g_pages));
+    CHECK(guide_cards_current() == guide_cards_of_window(GUEST_WIN_GLOBE));
+    CHECK(guide_panel_rect(&r) && !guide_panel_button_rect(1, &b));
+    CHECK(guide_panel_button_rect(0, &b) && click(b) && !host_pages_visible(&g_pages));
+    host_pages_open(&g_pages, HOST_PAGE_GUIDE);
+    int again = row_of("Explain every window again");
+    while (guide_page_selected() != again) key(HOST_UI_KEY_DOWN);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(g_cards_wish == 1 && !guide_seen_has("card.globe"));
+    host_pages_close_all(&g_pages);
+    CHECK(look(GUEST_WIN_GLOBE) != NULL);
+
+    /* Every card fits, whole, in the pictures of all display modes, in windows
+     * and full screens. */
+    static const int size[][2] = { { 320, 200 }, { 640, 350 }, { 640, 480 }, { 720, 348 },
+                                   { 1280, 700 }, { 1920, 1080 }, { 3840, 2160 } };
+    for (size_t k = 0; k < sizeof size / sizeof size[0]; k++) {
+        setup(size[k][0], size[k][1]);
+        guide_cards_show(1);
+        for (int i = 0; i < n; i++) {
+            CHECK(look(want[i].window) != NULL);
+            CHECK(guide_panel_rect(&r) && drawn_outside(r) == 0);
+            CHECKF(guide_panel_whole(), "%s is cut off at %dx%d", want[i].id,
+                   size[k][0], size[k][1]);
         }
     }
 }
@@ -362,6 +486,7 @@ int main(void)
     test_steps();
     test_panel();
     test_page();
+    test_cards();
     hw_surface_free(&g_s);
     free(g_mem);
     return ht_finish("guide_test");

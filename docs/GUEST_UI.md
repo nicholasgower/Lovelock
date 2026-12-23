@@ -231,6 +231,24 @@ copy-protection question, also used by `fn_0756B`, and its text entry loop
 answer.  Of the other windows without that flag, 31 runs in the main loop, 33 (the
 snapshot progress box) never polls for input, and no code that opens 22 was found.
 
+### The software pointer
+
+The game draws its pointer into its own frame.  DGROUP (`5169`) holds:
+
+| Offset | Size | Meaning |
+|---|---|---|
+| `CF62`, `CF64` | words | x and y of the top-left pixel, which is also the hot spot |
+| `8571` | signed byte | above 0 while shown; the game hides it for a moment whenever it draws |
+| `8FA0`, `8FA4` | far pointers | mask and image drawn last, chosen by `fn_17693` |
+| `8FAF` | word | nonzero when the object under the pointer draws its own |
+
+`fn_16BF7` sets the normal shape (`8F98`, `8F9C`); `fn_17693` replaces it inside some
+regions.  Mask and image both start with width and height as words.  The mask has one
+bit per pixel, 1 where the screen shows through.  In the 16-colour modes the image holds each
+row four times, plane 3 first.  Decoded this way, it matched the pixels drawn on the
+title, a new planet and its map.  The shapes of other modes have not been decoded.  `guest_cursor_read()` in
+`src/recomp/host/pointer_aid.c` reads all this without writing.
+
 ## 5. Events
 
 An event is 18 bytes.  The library keeps the current one at `4B2D:0C47`.

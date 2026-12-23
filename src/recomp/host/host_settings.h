@@ -28,6 +28,13 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_DISPLAY_FILTER,
     HOST_UI_SET_DISPLAY_ASPECT,
     HOST_UI_SET_DISPLAY_SCALING,
+    HOST_UI_SET_CRT_SCANLINES,
+    HOST_UI_SET_CRT_MASK,
+    HOST_UI_SET_CRT_SOFTNESS,
+    HOST_UI_SET_CRT_CURVATURE,
+    HOST_UI_SET_CRT_VIGNETTE,
+    HOST_UI_SET_BRIGHTNESS,
+    HOST_UI_SET_GAMMA,
     HOST_UI_SET_DEVICE_VOLUMES, /* hidden; before all that can reopen the sound
                                    device, so a reset does not use them again */
     HOST_UI_SET_VOLUME,
@@ -44,6 +51,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_SAVE_DIR,
     HOST_UI_SET_OPEN_FILES,
     HOST_UI_SET_RECENT_FILES,
+    HOST_UI_SET_START_WITH,     /* HOST_START_* */
     HOST_UI_SET_SOUND,
     HOST_UI_SET_GAIN_SPEAKER,
     HOST_UI_SET_GAIN_ADLIB,
@@ -60,19 +68,31 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_PAUSE_WHILE_OPEN,
     HOST_UI_SET_PAUSE_UNFOCUSED,
     HOST_UI_SET_PAUSE_MINIMIZED,
+    HOST_UI_SET_MAP_UNDO,
     HOST_UI_SET_EVENT_LOG,
     HOST_UI_SET_EVENT_TOAST,
     HOST_UI_SET_CHECKLIST,
+    HOST_UI_SET_SCREEN_CARDS,
     HOST_UI_SET_GUIDE_SEEN,     /* hidden */
     HOST_UI_SET_SCREENSHOT_FORMAT,
     HOST_UI_SET_GAME_DIR,
     HOST_UI_SET_EXE,
     HOST_UI_SET_MOUSE_WHEEL,
+    HOST_UI_SET_POINTER_SPEED,
+    HOST_UI_SET_POINTER_ACCELERATION,
+    HOST_UI_SET_POINTER_HALO,
+    HOST_UI_SET_POINTER_SIZE,
+    HOST_UI_SET_GAMEPAD,
+    HOST_UI_SET_GAMEPAD_SPEED,
+    HOST_UI_SET_GAMEPAD_DEADZONE,
     HOST_UI_SET_KEYMAP,
     HOST_UI_SET_WINDOW_STATE,   /* hidden; last, so a reset clears it after
                                    the settings that resize the window */
     HOST_UI_SET_COUNT
 } HostUiSettingId;
+
+/* Choices of start_with. */
+enum { HOST_START_TITLE = 0, HOST_START_LAST, HOST_START_RECENT };
 
 /* Where a value came from, lowest to highest precedence. */
 typedef enum HostUiSource {
@@ -89,6 +109,7 @@ typedef enum HostSettingTab {
     HOST_TAB_SAVES,
     HOST_TAB_ENHANCEMENTS,
     HOST_TAB_ADVANCED,
+    HOST_TAB_PICTURE,
     HOST_TAB_COUNT
 } HostSettingTab;
 
@@ -184,6 +205,13 @@ struct HostSetting {
     X(host_apply_display_filter) \
     X(host_apply_display_aspect) \
     X(host_apply_display_scaling) \
+    X(host_apply_crt_scanlines) \
+    X(host_apply_crt_mask) \
+    X(host_apply_crt_softness) \
+    X(host_apply_crt_curvature) \
+    X(host_apply_crt_vignette) \
+    X(host_apply_brightness) \
+    X(host_apply_gamma) \
     X(host_apply_volume) \
     X(host_apply_mute) \
     X(host_apply_mute_minimized) \
@@ -200,6 +228,13 @@ struct HostSetting {
     X(host_apply_speaker_cutoff) \
     X(host_apply_screenshot_format) \
     X(host_apply_mouse_wheel) \
+    X(host_apply_pointer_speed) \
+    X(host_apply_pointer_acceleration) \
+    X(host_apply_pointer_halo) \
+    X(host_apply_pointer_size) \
+    X(host_apply_gamepad) \
+    X(host_apply_gamepad_speed) \
+    X(host_apply_gamepad_deadzone) \
     X(host_apply_map_inspector) \
     X(host_apply_device_volumes) \
     X(host_apply_pause_while_open) \
@@ -207,9 +242,11 @@ struct HostSetting {
     X(host_apply_pause_minimized) \
     X(host_apply_open_files) \
     X(host_apply_recent_files) \
+    X(host_apply_map_undo) \
     X(host_apply_event_log) \
     X(host_apply_event_toast) \
     X(host_apply_checklist) \
+    X(host_apply_screen_cards) \
     X(host_apply_guide_seen) \
     X(host_apply_autosave) \
     X(host_apply_autosave_minutes) \

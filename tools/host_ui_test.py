@@ -312,6 +312,12 @@ class BootSuite:
         if ui_script is not None:
             extra["SIMEARTH_UI_SCRIPT"] = ui_script
         env = self.env(extra, seconds=seconds)
+        # Never open a real window: only an SDL build on the dummy driver may run
+        # without SIMEARTH_HEADLESS.
+        if not env.get("SIMEARTH_HEADLESS") and (
+                env.get("SDL_VIDEODRIVER") != "dummy" or
+                b"SDL_VIDEODRIVER" not in self.exe.read_bytes()):
+            raise SystemExit(f"{name}: this would open a window")
         if timeout is None:
             timeout = seconds + 14
         try:
@@ -467,7 +473,7 @@ class BootSuite:
         # 6. Restart-required rows persist but do not apply live.
         body = "# c\nsound = auto\n"
         script = ("300:press:CTRL+F9;340:key:TAB;" + overlay_rows.downs("sound", 380) +
-                  "540:key:RIGHT;560:key:BACKTAB;590:key:BACKTAB;"
+                  "540:key:RIGHT;560:key:BACKTAB;580:key:BACKTAB;600:key:BACKTAB;"
                   "620:key:ENTER;680:key:ESC")
         r = self.run("restart_required", g, prefs_body=body, ui_script=script)
         text = r["text"]
@@ -654,6 +660,104 @@ class BootSuite:
         if r["prefs"].read_text(encoding="ascii") != "# c\nmouse_wheel = true\n":
             fails.append("prefs: " + repr(r["prefs"].read_text(encoding="ascii")))
         self.check("mouse_wheel_live", fails)
+
+    def run_gamepad_cases(self) -> None:
+        """A scripted gamepad, and in an SDL2 build also one that SDL makes up,
+        so that its events take the way of a real one."""
+        ways = [("", {})]
+        if b"SDL2" in self.exe.read_bytes():
+            ways.append(("_sdl", {"SIMEARTH_HEADLESS": None,
+                                  "SDL_VIDEODRIVER": "dummy",
+                                  "SDL_AUDIODRIVER": "dummy"}))
+        g = ["--game-dir", str(self.game)]
+        line = re.compile(
+            r"\[HOST\] mouse button (\d) (down|up) at |"
+            r"\[HOST\] (?:action id=(\w+)|focus-lost (release) mouse)|\[UI\] (menu_open|menu_close|open|close)\b|"
+            r"\[IRQ09\] (make|break) scan=([0-9A-F]{2})")
+
+        def events(text: str) -> list[str]:
+            out = []
+            for m in line.finditer(text):
+                if m[1]:
+                    out.append(f"{m[2]}{m[1]}")
+                elif m[6]:
+                    out.append(("+" if m[6] == "make" else "-") +
+                               f"{int(m[7], 16) & 0x7F:02X}")
+                else:
+                    out.append(m[3] or m[4] or m[5])
+            return out
+
+        def case(name: str, steps: list[str], want: list[str], args=(),
+                 body: str = "# c\n", shortcuts: str | None = None) -> None:
+            for way, env in ways:
+                script = ";".join(f"{900 + 80 * i}:{e}" for i, e in enumerate(steps))
+                r = self.run("gamepad_" + name + way, [*g, *args], prefs_body=body,
+                             env_extra={"SIMEARTH_SOUND": "none",
+                                        "SIMEARTH_SCRIPT_HOLDS": "850:window:7", **env},
+                             seconds=6, ui_script=script)
+                fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+                got = events(r["text"])
+                if got != want:
+                    fails.append(f"events {got}, expected {want}")
+                if way:
+                    n = r["text"].count("gamepad connected")
+                    on = "--no-gamepad" not in args
+                    if n != (steps.count("pad:connect") if on else 0):
+                        fails.append(f"SDL connected {n} gamepads")
+                saved = r["dir"] / "prefs.shortcuts.ini"
+                text = saved.read_text(encoding="ascii") if saved.is_file() else ""
+                if shortcuts is not None and not text.endswith(shortcuts):
+                    fails.append(f"shortcuts file {text!r}")
+                self.check("gamepad_" + name + way, fails)
+
+        a = ["click", "down0", "up0"]
+        case("buttons", ["pad:down:A", "pad:up:A", "pad:connect", "pad:down:A",
+                         "pad:up:A", "pad:down:X", "pad:up:X", "pad:down:B",
+                         "pad:up:B", "pad:axis:RX:32767", "pad:axis:RX:0"],
+             [*a, "right_click", "down1", "up1", "cancel", "+01", "-01", "+1D", "+4D",
+              "-4D", "-1D"])
+        # Unplugged while held, and plugged in again.
+        case("unplugged", ["pad:connect", "pad:down:A", "pad:down:B",
+                           "pad:axis:RY:-32767", "pad:disconnect", "window:focus",
+                           "pad:connect", "pad:down:A", "pad:up:A"],
+             ["click", "down0", "cancel", "+01", "+1D", "+48", "up0", "-01", "-48",
+              "-1D", *a])
+        # The focus goes while held: up at once, and nothing until pressed anew.
+        case("focus", ["pad:connect", "pad:down:A", "pad:axis:RY:32767",
+                       "window:blur", "window:focus", "pad:up:A",
+                       "pad:axis:RY:0", "pad:down:A", "pad:up:A"],
+             ["click", "down0", "+1D", "+50", "up0", "-50", "-1D", *a])
+        # Start opens the menu with A still down; A then chooses there and is not
+        # a click, B goes back, and Start closes everything.
+        menu = overlay_rows.menu_keys("settings")[1:-1]
+        case("menu", ["pad:connect", "pad:down:A", "pad:press:Start", "pad:up:A",
+                      *(f"pad:{d}:Down" for _ in menu for d in ("down", "up")),
+                      "pad:down:A", "pad:up:A", "pad:down:B", "pad:up:B",
+                      "pad:down:A", "pad:up:A", "pad:down:Start", "pad:up:Start",
+                      "pad:down:A", "pad:up:A"],
+             ["click", "down0", "overlay", "release", "menu_open", "open", "close",
+              "open", "close", "menu_close", *a])
+        # A mouse click and a key while the gamepad holds the button: the game
+        # sees one press, which ends when both have let go.
+        case("with_mouse", ["pad:connect", "pad:down:A", "click:100:100",
+                            "press:RIGHT", "pad:up:A", "click:100:100"],
+             ["click", "down0", "+4D", "-4D", "up0", "down0", "up0"])
+        # Give Edit window's button to Toggle fullscreen on the shortcuts page,
+        # with the gamepad (End has no button).  A run without a window logs the action
+        # and does nothing else.
+        case("rebind", ["pad:connect", "pad:press:Start",
+                        *["pad:press:Down"] * len(menu), "pad:press:A",
+                        "pad:press:RB", "pad:press:RB", "key:END",
+                        *["pad:press:Up"] * overlay_rows.ups_from_end("SHORTCUTS"),
+                        "pad:press:A",
+                        *["pad:press:Down"] * overlay_rows.shortcut_downs("fullscreen"),
+                        "pad:press:LB", "snap:page", "pad:press:A", "pad:press:Y",
+                        "pad:press:A", "pad:press:B", "pad:press:B", "pad:press:B",
+                        "pad:press:Y"],
+             ["overlay", "menu_open", "open", "close", "menu_close", "fullscreen"],
+             shortcuts="[default]\nedit_window = none, Pad:none\n"
+                       "fullscreen = F11, Alt+Enter, Pad:Y\n")
+        case("off", ["pad:connect", "pad:down:A", "pad:up:A"], [], ["--no-gamepad"])
 
     def run_shortcut_cases(self) -> None:
         """Key presses through ui_wndproc / the SDL event loop.  Any script
@@ -880,16 +984,16 @@ class BootSuite:
 
         r2, fails = run("rebind_held", [
             *open_page, *to_fullscreen, "press:ENTER",
-            "down:CTRL", *hold("BACKSPACE"), "up:CTRL",
+            "down:ALT", *hold("BACKSPACE"), "up:ALT",
             *["press:UP"] * len(to_fullscreen), "press:ENTER", *hold("F8"),
             "press:ENTER", *hold("F8"),
-            "press:CTRL+BACKSPACE", *hold("F8")], ["+1D", "-1D", "+1D", "-1D"])
+            "press:ALT+BACKSPACE", *hold("F8")], ["+1D", "-1D"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
         if ids != ["settings", "fullscreen", "overlay"]:
             fails.append(f"host actions {ids}")
         saved2 = r2["dir"] / "prefs.shortcuts.ini"
         text = saved2.read_text(encoding="ascii") if saved2.is_file() else ""
-        if ("fullscreen = Ctrl+Backspace, Alt+Enter\n" not in text or
+        if ("fullscreen = Alt+Backspace, Alt+Enter\n" not in text or
                 "overlay = F8\n" not in text):
             fails.append(f"saved {text!r}")
         if re.findall(r"\[UI\] (\w*(?:open|close))\b", r2["text"]) != \
@@ -1204,7 +1308,8 @@ class BootSuite:
     def display_case(self, name: str, opts: dict[str, str], size: tuple[int, int],
                      rect: tuple[int, int, int, int], *, env: dict,
                      args: list[str] | None = None, extra: str = "",
-                     body: str = "", needles: tuple[str, ...] = ()) -> tuple:
+                     body: str = "", needles: tuple[str, ...] = (),
+                     curve: int = 0) -> tuple:
         """Boot with display settings, snapshot the client area and click guest
         pixels through the backend's own mouse handler.  rect is where the
         640x350 game frame must be; everything else must be black."""
@@ -1213,6 +1318,15 @@ class BootSuite:
         points = [(3, 340), (636, 340), (636, 200), (3, 200), (320, 170)]
         at = [(x0 + int((gx + .5) * rw / 640), y0 + int((gy + .5) * rh / 350))
               for gx, gy in points]
+        if curve:       # where a curved screen shows them (docs/VIDEO.md)
+            for i, (gx, gy) in enumerate(points):
+                fu, fv = (gx + .5) / 320 - 1, (gy + .5) / 175 - 1
+                u, v = fu, fv
+                for _ in range(20):
+                    u = fu / (1 + curve / 1000 * v * v)
+                    v = fv / (1 + curve / 1000 * u * u)
+                at[i] = (x0 + int((u + 1) * rw / 2), y0 + int((v + 1) * rh / 2))
+            args = [*(args or []), f"--crt-curvature={curve}"]
         script = "500:snap:first;" + extra + "".join(
             f"{1500 + 40 * i}:click:{x}:{y};" for i, (x, y) in enumerate(at))
         # The border counts as the nearest edge pixel.
@@ -1288,17 +1402,34 @@ class BootSuite:
             ("crt_window", {"filter": "crt"}, "1280x700", (0, 0, 1280, 700), "scan"),
             ("crt_full", {"filter": "crt", "aspect": "4:3"}, "2560x1440:full",
              (320, 0, 1920, 1440), "scan"),
+            ("crt_curved", {"filter": "crt", "aspect": "4:3"}, "2560x1440:full",
+             (320, 0, 1920, 1440), "curved"),
+            ("crt_all_off", {"filter": "crt"}, "1280x700", (0, 0, 1280, 700), "exact"),
+            ("gamma", {}, "1280x700", (0, 0, 1280, 700), "gamma"),
         ]
+        off = [f"--crt-{k}=0" for k in ("scanlines", "mask", "softness")]
+        extra = {"crt_all_off": off, "gamma": ["--gamma=50"]}
         for name, opts, spec, rect, look in cases:
             w, h = (int(v) for v in spec.split(":")[0].split("x"))
             img, fails = self.display_case(name, opts, (w, h), rect,
-                                           env=headless(spec))
+                                           env=headless(spec), args=extra.get(name),
+                                           curve=100 if look == "curved" else 0)
             if img:
                 n = len(colors(img[2]))
                 if look == "exact":
                     fails += pure_guest(img, 2, rect)
                 elif look == "flat" and n > 17:
                     fails.append(f"nearest made {n} colors")
+                elif look == "gamma":
+                    # The same few colors, but light grey (170) is lighter now.
+                    levels = {v for c in colors(img[2]) for v in c}
+                    if n > 17 or 170 in levels or 195 not in levels:
+                        fails.append(f"{n} colors, levels {sorted(levels)}")
+                elif look == "curved":
+                    corners = [(x, y) for x in (rect[0], rect[0] + rect[2] - 1)
+                               for y in (0, h - 1)]
+                    if any(any(pixel(img, x, y)) for x, y in corners):
+                        fails.append("the corners are not black")
                 elif look == "blend" and n <= 17:
                     fails.append("no blended pixels")
                 elif look == "scan":
@@ -1325,27 +1456,22 @@ class BootSuite:
             (0, 0, 640, 480), env=env, args=["--scale", "1"],
             needles=("virtual UI 640x350 physical=1 client=640x480",))
         self.check("display_sdl_open", fails)
-        # Rows of the Display tab, in the order of the setting ids.
-        host = ROOT / "src" / "recomp" / "host"
-        ids = re.findall(r"^    (HOST_UI_SET_\w+)", (host / "host_settings.h")
-                         .read_text("utf-8"), re.M)
-        tabs = dict(re.findall(r"^    \[(HOST_UI_SET_\w+)\] = \{.*?\.tab = (\w+)",
-                               (host / "host_settings.c").read_text("utf-8"), re.S | re.M))
-        rows = [i for i in ids if tabs.get(i) == "HOST_TAB_DISPLAY"]
-        first = rows.index("HOST_UI_SET_DISPLAY_FILTER")
-        second = rows.index("HOST_UI_SET_DISPLAY_ASPECT")
-        keys = (["DOWN"] * first + ["RIGHT"] +     # Right = next value
-                (["DOWN"] if second > first else ["UP"]) * abs(second - first) +
-                ["RIGHT", "F9"])
+        # Right = next value; Shift+Tab goes from Display, the first tab, to
+        # Picture, the last.
+        down = overlay_rows.downs
+        keys = (["DOWN"] * down("display_aspect", 0).count("DOWN") + ["RIGHT", "BACKTAB"] +
+                ["DOWN"] * down("display_filter", 0).count("DOWN") + ["RIGHT"] +
+                ["DOWN"] * down("gamma", 0).count("DOWN") + ["RIGHT", "F9"])
         img, fails = self.display_case(
             "sdl_live", {}, (1280, 960), (0, 0, 1280, 960), env=env,
             args=["--scale", "2"], body="# mine\n",
             extra="670:press:CTRL+F9;" + "".join(f"{700 + 30 * i}:key:{k};" for i, k in enumerate(keys)),
             needles=("client=1280x700", "client=1280x960",
                      "[UI] set display_filter=sharp source=prefs mode=live",
-                     "[UI] set display_aspect=4:3 source=prefs mode=live"))
+                     "[UI] set display_aspect=4:3 source=prefs mode=live",
+                     "[UI] set gamma=10 source=prefs mode=live"))
         saved = (self.work / "display_sdl_live" / "prefs.ini").read_text("ascii")
-        if saved != "# mine\ndisplay_filter = sharp\ndisplay_aspect = 4:3\n":
+        if saved != "# mine\ndisplay_aspect = 4:3\ndisplay_filter = sharp\ngamma = 10\n":
             fails.append(f"prefs are {saved!r}")
         if img and len(colors(img[2])) <= 17:
             fails.append("sharp filter was not applied live")
@@ -1363,6 +1489,79 @@ class BootSuite:
         self.check("display_sdl_mode", [] if want in r["text"] else
                    [f"missing {want!r}; have " + ", ".join(sorted(set(
                        re.findall(r"virtual UI .*", r["text"]))))])
+
+    def run_pointer_cases(self) -> None:
+        """Pointer speed, ring and size (issue #50), with a simulated system
+        pointer that the backend's own motion handler reads and sets."""
+        g = ["--game-dir", str(self.game)]
+        client = {"SIMEARTH_UI_CLIENT": "1280x700"}
+
+        def run(name: str, args: list[str], events: list[str], body: str = "# c\n"):
+            script = ";".join(f"{1500 + 60 * i}:{e}" for i, e in enumerate(events))
+            r = self.run(name, g + args, prefs_body=body, seconds=5,
+                         env_extra=client, ui_script=script)
+            moves = [tuple(map(int, m)) for m in re.findall(
+                r"\[HOST\] pointer (-?\d+),(-?\d+) -> (-?\d+),(-?\d+)", r["text"])]
+            return r, moves, [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+
+        # Fractions add up; without the focus or behind a page nothing is scaled.
+        _, moves, fails = run("pointer_speed", ["--pointer-speed", "50"], [
+            "motion:-101:0", "motion:-1:0", "motion:-10:40", "window:blur",
+            "motion:20:0", "window:focus", "motion:20:0", "motion:20:0",
+            "press:CTRL+F9", "motion:30:0", "key:F9", "motion:0:9", "motion:0:10"])
+        want = [(640, 350, 640, 350), (539, 350, 590, 350), (589, 350, 589, 350),
+                (579, 390, 584, 370), (624, 370, 624, 370), (644, 370, 634, 370),
+                (664, 379, 664, 379), (664, 389, 664, 384)]
+        if moves != want:
+            fails.append(f"moves {moves}, expected {want}")
+        self.check("pointer_speed", fails)
+
+        # The aids are drawn at the game's pointer, and only for the player.
+        events = ["motion:41:30", "motion:0:0", "motion:0:0", "motion:0:0",
+                  "snap:shot", "shot:save"]
+        img, shots = {}, {}
+        for name, args in (("off", []), ("ring", ["--pointer-halo"]),
+                           ("huge", ["--pointer-size", "huge"])):
+            r, moves, fails = run("pointer_" + name, args, events)
+            if moves:
+                fails.append("the default speed touched the system pointer")
+            png = list((r["dir"] / "work").glob("screenshot_*.png"))
+            try:
+                img[name] = read_ppm(r["dir"] / "work" / "ui_shot.ppm")
+                shots[name] = png[0].read_bytes()
+            except (OSError, ValueError, IndexError) as exc:
+                fails.append(f"no picture: {exc}")
+            if name != "off" and name in shots and "off" in shots:
+                if shots[name] != shots["off"]:
+                    fails.append("the screenshot differs")
+                a, b, w = img["off"][2], img[name][2], img["off"][0]
+                diff = [i // 3 for i in range(0, len(a), 3) if a[i:i + 3] != b[i:i + 3]]
+                box = (min(i % w for i in diff), diff[0] // w,
+                       max(i % w for i in diff), diff[-1] // w) if diff else None
+                # The game's pointer: client px / 2, and its 4 px margin.
+                x, y = 681 // 2 * 2, 380 // 2 * 2
+                near = box and (abs((box[0] + box[2]) / 2 - x) <= 8 and
+                                abs((box[1] + box[3]) / 2 - y) <= 8 and
+                                50 <= box[2] - box[0] <= 64
+                                if name == "ring" else
+                                abs(box[0] - x) <= 8 and abs(box[1] - y) <= 8 and
+                                60 <= box[2] - box[0] <= 96)
+                if not near:
+                    fails.append(f"drawn at {box}, pointer at {x},{y}")
+            self.check("pointer_" + name, fails)
+
+        # Switched on in the settings: works at once and is saved.
+        r, _, fails = run("pointer_live", [], [
+            "motion:41:30", "snap:before", "press:CTRL+F9", "key:TAB", "key:TAB",
+            *["key:DOWN"] * overlay_rows.downs("pointer_halo", 0).count(";"), "key:ENTER", "key:ESC",
+            "motion:0:0", "snap:after"])
+        pics = [r["dir"] / "work" / f"ui_{n}.ppm" for n in ("before", "after")]
+        if not all(p.is_file() for p in pics) or \
+                pics[0].read_bytes() == pics[1].read_bytes():
+            fails.append("no ring after switching it on")
+        if r["prefs"].read_text(encoding="ascii") != "# c\npointer_halo = true\n":
+            fails.append("prefs: " + repr(r["prefs"].read_text(encoding="ascii")))
+        self.check("pointer_live", fails)
 
     def run_client_cases(self) -> None:
         """The backend compositor at several client areas."""
@@ -1683,9 +1882,11 @@ def main() -> int:
     suite.run_help()
     suite.run_boot_cases()
     suite.run_shortcut_cases()
+    suite.run_gamepad_cases()
     suite.run_mute_cases()
     suite.run_output_cases()
     suite.run_client_cases()
+    suite.run_pointer_cases()
     suite.run_window_cases()
     suite.run_display_cases()
     suite.run_dpi_cases()

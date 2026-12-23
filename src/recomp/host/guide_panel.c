@@ -186,7 +186,7 @@ int guide_panel_add(const GuideSource *source)
 void guide_panel_refresh(void)
 {
     g.showing = -1;
-    for (int i = 0; i < g.sources && g.showing < 0; i++) {
+    for (int i = g.sources - 1; i >= 0 && g.showing < 0; i--) {
         memset(&g.content, 0, sizeof g.content);
         if (g.source[i].content(g.source[i].user, &g.content)) g.showing = i;
     }
@@ -216,6 +216,21 @@ int guide_panel_rect(HwRect *out)
     if (!g.pages || !host_pages_is_open(g.pages, GUIDE_PANEL_PAGE)) return 0;
     layout(host_pages_view(g.pages), &lo);
     return to_client(lo.panel, out);
+}
+
+int guide_panel_whole(void)
+{
+    Layout lo;
+    HwRect r;
+    if (!guide_panel_rect(&r)) return 0;
+    layout(host_pages_view(g.pages), &lo);
+    int need = g.content.body ?
+        hw_text_wrap_count(g.content.body, lo.body.w / HW_FONT_W) * ROW_H : 0;
+    int right = 0;
+    for (int i = 0; i < GUIDE_PANEL_BUTTONS; i++)
+        if (lo.button[i].w) right = lo.button[i].x + lo.button[i].w;
+    return lo.lines == g.content.lines && lo.body.h >= need &&
+           right <= lo.button[MOVE].x;
 }
 
 int guide_panel_button_rect(int i, HwRect *out)

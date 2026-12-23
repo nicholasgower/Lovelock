@@ -47,11 +47,13 @@ static const HubEntry g_entries[] = {
       "Load, copy, rename or remove them.", NULL, HUB_PAGE, "saves", 0, 0 },
     { "recents", "Recent planets", "Load a planet that you saved or loaded before.",
       NULL, HUB_PAGE, "recents", 0, 0 },
+    { "bundle", "Import and export", "Put planets into one file for another computer or "
+      "to share them, or copy planets from such a file.", NULL, HUB_PAGE, "bundle", 0, 0 },
     { "settings", "Settings", "Picture, sound, keys, saves and extras.", "settings",
       HUB_PAGE, "settings", 0, 0 },
     { "reference", "Reference", "Look up how Lovelock and SimEarth work.",
       "reference", HUB_PAGE, "reference", 0, 0 },
-    { "guide", "Guide", "Help for a first planet: a checklist of things to try.",
+    { "guide", "Guide", "Help for a first planet: things to try, and what each window is for.",
       NULL, HUB_PAGE, "guide", 0, 0 },
     { "mapview", "Map viewer", "Look at the planet's map layers in full window detail "
       "and save them as PNG.", NULL, HUB_PAGE, "mapview", 0, 0 },
