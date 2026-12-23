@@ -52,7 +52,7 @@ Ticks are kept in the hidden prefs key `guide_seen`, a list of ids such as
 
 | To | Use |
 |---|---|
-| Show something in the panel | `guide_panel_add()` in `src/recomp/host/guide_panel.h`; the first source with something to show gets it |
+| Show something in the panel | `guide_panel_add()` in `src/recomp/host/guide_panel.h`; the last one added that has something to show gets it |
 | Add a section to the Guide page | `guide_page_add()` in `page_guide.h` |
 | Remember that something was done or read | `guide_seen_set()` in `guide_seen.h`; ids are permanent |
 | Know which game windows are open | `guest_windows.h` |
