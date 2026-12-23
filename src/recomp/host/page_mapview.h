@@ -63,6 +63,7 @@ typedef struct MapView {
     HostPages *pages;
     uint8_t *mem;               /* copy of guest memory, only while open */
     int sampled;
+    int waiting;                /* no step boundary for a while */
     int loaded;                 /* grid holds a planet */
     GuestState state;
     MapClassGrid grid;
@@ -95,6 +96,10 @@ int mapview_init(MapView *m, const MapViewHost *host, HostPages *pages);
  * another one.  Call only between simulation steps, with the page open.
  * Returns 1 and asks for a redraw if a copy was taken. */
 int mapview_sample(MapView *m, const uint8_t *mem, size_t mem_size);
+
+/* Say on the page that the game cannot be read now, so the map is not current.
+ * The next sample or on = 0 ends it. */
+void mapview_set_waiting(MapView *m, int on);
 
 /* The whole planet with its legend as a top-down RGB24 image.  malloc()ed, or
  * NULL without a planet.  The map starts at MAPVIEW_PNG_X, MAPVIEW_PNG_Y. */

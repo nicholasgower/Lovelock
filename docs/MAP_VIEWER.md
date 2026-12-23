@@ -76,7 +76,7 @@ A simulation step changes the grids in several parts.  The viewer therefore
 copies guest memory from `runtime_set_main_loop_hook()`, which runs between
 steps, at most 10 times a second and only if something changed.  The map, the
 readout and the export all use that one copy.  If a game message is open there
-is no such moment, and the page says it is waiting.
+is no such moment, and after a second the page says it is waiting.
 
 The hook accepts several users; the planet dashboard is another one.
 

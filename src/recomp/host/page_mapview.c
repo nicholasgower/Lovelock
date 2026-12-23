@@ -645,7 +645,9 @@ static void page_render(void *user, HwCtx *c)
                   (m->area == i ? HW_FOCUSED : 0) |
                   (m->hover_button == i ? HW_HOVERED : 0) | (off ? HW_DISABLED : 0));
     }
-    const char *line = !lo.roomy
+    const char *line = m->waiting && m->sampled
+        ? host_text("mapview.stale", "Waiting for the game; the map is not current.")
+        : !lo.roomy
         ? host_text("mapview.hint_small", "Tab next  +/- zoom  Esc close")
         : m->area == MAPVIEW_MAP
         ? host_text("mapview.hint_map",
@@ -657,7 +659,7 @@ static void page_render(void *user, HwCtx *c)
         line = m->grid.cls[row[m->hover_legend].cls].text;
     hw_text(c, lo.status.x, lo.status.y, lo.font, m->status[0] ? m->status : line,
             lo.status.w / HW_FONT_W,
-            hw_color(c, !m->status[0] ? HW_COL_TEXT_MUTED :
+            hw_color(c, !m->status[0] ? m->waiting ? HW_COL_TEXT_WARN : HW_COL_TEXT_MUTED :
                      m->status_is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK));
 }
 
@@ -870,7 +872,7 @@ static int activate(MapView *m, HwView v)
 static void page_open(void *user)
 {
     MapView *m = (MapView *)user;
-    m->sampled = m->loaded = 0;         /* never show an earlier copy */
+    m->sampled = m->loaded = m->waiting = 0;    /* never show an earlier copy */
     memset(&m->state, 0, sizeof m->state);
     memset(&m->grid, 0, sizeof m->grid);
     m->grid_seq++;
@@ -1067,6 +1069,14 @@ int mapview_sample(MapView *m, const uint8_t *mem, size_t mem_size)
     rebuild(m);
     host_pages_invalidate(m->pages);
     return 1;
+}
+
+void mapview_set_waiting(MapView *m, int on)
+{
+    if (!m->mem || m->waiting == on) return;
+    m->waiting = on;
+    if (on) m->status[0] = '\0';         /* an older message would hide it */
+    host_pages_invalidate(m->pages);
 }
 
 int mapview_button_rect(HwView v, int area, HwRect *out)

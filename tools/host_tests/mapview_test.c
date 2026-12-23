@@ -371,6 +371,22 @@ static void test_page(int w, int h)
     w16(SYM(SCENARIO_TIME_AGE), 50);
     mapview_sample(&g_m, g_mem, MEM);
 
+    /* A game message: the page says so until the next step boundary. */
+    mapview_set_waiting(&g_m, 1);
+    host_pages_render(&g_pages, &s);
+    HwRect bar;
+    mapview_button_rect(v, MAPVIEW_FIT, &bar);
+    int warn[2] = { 0, 0 };
+    for (int on = 1; on >= 0; on--) {
+        mapview_set_waiting(&g_m, on);
+        mouse(HW_MOUSE_MOVE, 0, 0, 0);
+        host_pages_render(&g_pages, &s);
+        for (int i = (bar.y - 18) * v.scale * s.w; i < bar.y * v.scale * s.w; i++)
+            warn[on] += s.px[i] == hw_theme_default()->color[HW_COL_TEXT_WARN];
+    }
+    CHECKF(warn[1] > 100 && !warn[0], "waiting: %d px, not waiting: %d px", warn[1],
+           warn[0]);
+
     /* The wheel zooms where the pointer is; dragging moves the map along. */
     CHECK(mapview_cell_pos(&g_m, v, 40, 20, &x, &y));
     for (int i = 1; i <= MAPVIEW_ZOOM_MAX; i++) {

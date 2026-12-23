@@ -2108,9 +2108,25 @@ static void ui_dashboard_main_loop(CPU *cpu)
         dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
 }
 
+static unsigned long g_mapview_quiet_ms;    /* since the last step boundary */
+
+/* Every UI poll.  A game message runs its own loop, so no boundary comes.  A
+ * long gap between two polls is the computer's, not the game's. */
+static void ui_mapview_watch(void)
+{
+    static unsigned long last_ms;
+    unsigned long now = host_ms(), gap = now - last_ms;
+    last_ms = now;
+    if (!g_mapview.mem) return;
+    g_mapview_quiet_ms += gap < 100 ? gap : 100;
+    if (g_mapview_quiet_ms >= 1000) mapview_set_waiting(&g_mapview, 1);
+}
+
 static void ui_mapview_main_loop(CPU *cpu)
 {
     static unsigned long next_ms;
+    g_mapview_quiet_ms = 0;
+    mapview_set_waiting(&g_mapview, 0);
     if (ui_sample_due(g_mapview.sampled, &next_ms))
         mapview_sample(&g_mapview, cpu->mem, MEM_SIZE);
 }
@@ -2124,6 +2140,7 @@ static void ui_dashboard_active(void *user, int on)
 static void ui_mapview_active(void *user, int on)
 {
     (void)user;
+    g_mapview_quiet_ms = 0;
     runtime_set_main_loop_hook(ui_mapview_main_loop, on);
 }
 
@@ -3383,6 +3400,7 @@ void platform_ui_poll(CPU *cpu)
 #endif
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -4386,6 +4404,7 @@ void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -4435,6 +4454,7 @@ void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
     if (g_virtual_ev_n > 0) ui_virtual_script_poll(cpu);
+    ui_mapview_watch();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
