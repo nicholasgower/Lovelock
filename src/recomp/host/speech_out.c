@@ -14,8 +14,8 @@
 
 static struct {
     int on, told;
-    SpeechWorker *worker;
-    const char *name;           /* of its engine */       /* kept while speech is off: silent, but ready */
+    SpeechWorker *worker;       /* kept while speech is off: silent, but ready */
+    const char *name;           /* of its engine */
 } g;
 
 int speech_out_allowed(void)

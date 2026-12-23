@@ -144,12 +144,14 @@ def taken(c: Case) -> None:
         c.run(place, "--import-saves", "../b.zip", *(["--if-exists", mode] if mode else []),
               rc=rc)
         got = c.files(place)
+        index = got.pop("work/backups/saves.index", b"")    # which files Lovelock made
         backups = [d for n, d in got.items() if n.startswith("work/backups/")]
         c.expect(("New.pla" in got) == (rc == 0), f"{place}: New.pla")
         c.expect(got["Earth.pla"] == (theirs if mode == "replace" else mine), f"{place}: Earth")
         c.expect(got.get("Earth (2).pla") == (theirs if mode == "keep-both" else None),
                  f"{place}: second file")
         c.expect(backups == ([mine] if mode == "replace" else []), f"{place}: backups")
+        c.expect((b"Earth" in index) == (mode == "replace"), f"{place}: index of backups")
 
 
 def hostile(c: Case) -> None:
