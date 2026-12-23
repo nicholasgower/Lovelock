@@ -1,6 +1,6 @@
 # Opening planets from outside the game
 
-Issue #37.  A `.pla` file can be loaded without the File menu: drop it on the window,
+Issues #37 and #32.  A `.pla` file can be loaded without the File menu: drop it on the window,
 start Lovelock with it, double-click it on the desktop, or pick it from Recent planets
 in the F9 menu.  All of these end in the same guarded load.
 
@@ -24,10 +24,23 @@ in the F9 menu.  All of these end in the same guarded load.
 |---|---|---|---|---|
 | Open planet files | `--open-files` / `--no-open-files` | `SIMEARTH_OPEN_FILES` | `open_files` | on |
 | Recent planets | `--recent-files` / `--no-recent-files` | `SIMEARTH_RECENT_FILES` | `recent_files` | on |
+| Start with | `--start-with title\|last\|recent` | `SIMEARTH_START_WITH` | `start_with` | title |
 
 Open planet files off refuses drops, `--open` and files from another start.  Recent
 planets off adds nothing and shows an empty list; the saved list stays until you clear
-it.  Both work at once.
+it.  Both work at once.  Start with counts from the next start.
+
+### Starting with a planet
+
+- **title** starts as usual.
+- **last** loads the planet you saved or loaded last.  If it is missing or damaged, a
+  message says so, names Recent planets as the place to remove it, and the game starts
+  as usual.  It does not go on to the next planet in the list.
+- **recent** opens Recent planets over the title.  Enter loads one, Delete removes one,
+  Esc leads to the title.  With an empty list the title comes at once.
+
+The splash, Help and the copy-protection question come first in every case.  A file
+given with `--open` wins.  Safe mode always starts with the title.
 
 **Packaged releases:** `Lovelock.exe` in the download is the setup program.  It passes
 `--open FILE` on when started with `--play`.  Open from desktop registers the built game
@@ -67,6 +80,9 @@ Load with `open_request_submit(path, OPEN_FROM_LIST)`.
 
 `--open` is taken out of `argv` first in `main()`, which is why Restart game and the
 settings parser never see it.  On Windows the name comes from the wide command line.
+
+`start_with` uses the same steps.  `open_request_resume()` asks for the first entry of
+the list after `recents_check()`, and gives the reason instead if that fails.
 
 ## Another running Lovelock
 
@@ -109,7 +125,8 @@ registry and a folder of their own.
 - `tools/host_tests/open_files_test.c`: list, requests, arguments, handing over between
   two processes, association, page.
 - `tools/host_tests/save_service_test.c`, `test_open`: question, waiting, replacement.
-- `tools/playtest.py --only open_files`: seven headless runs of the real game.
+- `tools/playtest.py --only open_files,start_with`: headless runs of the real game.
+  `start_with` compares type and date with the layout in `tools/save_format.py`.
 
 ## Manual checklist
 

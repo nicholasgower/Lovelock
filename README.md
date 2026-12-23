@@ -350,6 +350,7 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_SAVE_BACKUPS` | host backups of existing cwd `.pla` saves before guest overwrite (default enabled; set to `0` to disable) |
 | `SIMEARTH_OPEN_FILES` | `0` refuses planets that are dropped on the window, opened from the desktop or named with `--open` (default `1`; [docs/OPEN_FILES.md](docs/OPEN_FILES.md)); CLI `--no-open-files` |
 | `SIMEARTH_RECENT_FILES` | `0` stops the list of recent planets (default `1`); CLI `--no-recent-files` |
+| `SIMEARTH_START_WITH` | `last` loads the planet saved or loaded last, `recent` shows the recent planets first (default `title`); CLI `--start-with` |
 | `SIMEARTH_INSTANCE` | tests: name under which a running game takes files from another start; empty = none |
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand; not inside the game folder) |
 
