@@ -71,8 +71,7 @@ each session with the same random state; the runs below changed it to get other 
 | Evolution | 9 | 3,322 to 4,582 |
 | Civilization | 6 | 4,452 to 5,975 |
 
-The other three were still in the Evolution or Civilized time scale when their run
-ended.  "LIFE HAS FORMED" comes much earlier than the first goal: BioMass stays 0 for
+The other three had not reached it when their run, of a fixed length, ended.  "LIFE HAS FORMED" comes much earlier than the first goal: BioMass stays 0 for
 hundreds of millions of years after it.  First cities often die out with a Population
 of 1 or 2, so the last goal asks for 10.
 
