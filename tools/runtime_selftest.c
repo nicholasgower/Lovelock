@@ -47,6 +47,7 @@
 #include "recomp/host/guest_state.h"
 #include "recomp/host/guest_wheel.h"
 #include "recomp/host/pla_file.h"
+#include "recomp/host/save_paths.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
@@ -1530,6 +1531,75 @@ static FileDialogResult fixed_path_provider(void *user,
     (void)req;
     snprintf(out, outsz, "%s", (const char *)user);
     return FILE_DIALOG_RESULT_CHOSEN;
+}
+
+/* Notes what the window would start with, and cancels it. */
+static FileDialogResult noting_provider(void *user, const FileDialogRequest *req,
+                                        char *out, size_t outsz)
+{
+    (void)out; (void)outsz;
+    snprintf((char *)user, HOST_PATH_MAX, "%s", req->default_path ? req->default_path :
+             req->initial_dir ? req->initial_dir : "");
+    return FILE_DIALOG_RESULT_CANCELLED;
+}
+
+/* The game's file window; saving: 1 or 0. */
+static void ask_file(unsigned saving)
+{
+    uint16_t sp = g_cpu.sp;
+    push16(&g_cpu, (uint16_t)saving);
+    push16(&g_cpu, 0x2000);
+    push16(&g_cpu, 0x0600);
+    push16(&g_cpu, 0x2E55);
+    push16(&g_cpu, 0xFFFF);
+    CHECK(file_dialog_guest_enter(&g_cpu, "ovl24_2E937") == 1 && g_cpu.ax == 0);
+    g_cpu.sp = sp;
+}
+
+/* The Save folder setting (issue #74): planets only, and nowhere else. */
+static void test_save_folder(void)
+{
+    static char started[HOST_PATH_MAX], other[HOST_PATH_MAX];
+    const size_t size = PLA_FILE_SIZE;
+    uint16_t h = 0;
+    make_pla(g_pla_new, "New World", 0x22);
+    CHECK(host_mkdir("planets") && save_dir_set_player("planets"));
+    file_dialog_reset_for_tests();
+    file_dialog_set_provider(noting_provider, started);
+    ask_file(0);
+    CHECK(strcmp(started, "planets") == 0);
+    ask_file(1);
+    CHECK(strncmp(started, "planets", 7) == 0 && strlen(started) > 12);
+
+    /* DOS names of planets, with or without a path; other files stay. */
+    CHECK(dos_create_file("C:\\MINE.PLA", &h) == 0);
+    CHECK(save_bytes(h, g_pla_new, size) == size && dos_close_file(h) == 0);
+    CHECK(file_equals("planets/MINE.PLA", g_pla_new, size));
+    CHECK(!host_file_exists("MINE.PLA"));
+    CHECK(dos_open_file("MINE.PLA", 0, &h) == 0 && dos_close_file(h) == 0);
+    CHECK(dos_find_first("*.PLA") == 0 && dos_find_first("*.*") == 0 &&
+          dos_find_next() != 0);
+    CHECK(dos_create_file("SNAP.PCX", &h) == 0 && dos_close_file(h) == 0);
+    CHECK(host_file_exists("SNAP.PCX") && dos_delete_file("SNAP.PCX") == 0);
+    /* The folder has become a way into the game folder: nothing there is deleted. */
+    snprintf(other, sizeof other, "%s", sim_runtime_game_dir());
+    sim_runtime_set_game_dir("planets");
+    CHECK(dos_delete_file("MINE.PLA") != 0 && host_file_exists("planets/MINE.PLA"));
+    sim_runtime_set_game_dir(other);
+    CHECK(dos_delete_file("MINE.PLA") == 0 && !host_file_exists("planets/MINE.PLA"));
+
+    /* Gone: the save fails, nothing is made, and the window starts without it. */
+    CHECK(rmdir("planets") == 0);
+    CHECK(dos_create_file("MINE.PLA", &h) != 0);
+    CHECK(!host_file_exists("MINE.PLA") && host_path_kind("planets") == HOST_PATH_ABSENT);
+    ask_file(0);
+    CHECK(started[0] == 0);
+    ask_file(1);
+    snprintf(other, sizeof other, "%s", host_path_base(started));
+    CHECK(started[0] && strcmp(other, started) == 0);
+    file_dialog_set_provider(NULL, NULL);
+    file_dialog_reset_for_tests();
+    CHECK(save_dir_set_player(""));
 }
 
 /* Set a file's time to two days ago. */
@@ -4699,6 +4769,7 @@ int main(void)
     test_keyboard_irq_and_int16();
     test_dos_files();
     test_atomic_saves();
+    test_save_folder();
     test_mouse_int33();
     test_help_mousewheel();
     test_host_commands();

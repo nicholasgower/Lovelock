@@ -80,6 +80,11 @@ HostPathKind host_path_kind(const char *path);
 /* Follow every link in the path of an existing file. */
 int host_path_resolve(const char *path, char *out, size_t n);
 
+/* DOS names ignore case.  If there is no file PATH, but its folder has one whose
+ * name differs only in the case of A-Z, change PATH to that name.  Does nothing on
+ * Windows, which ignores case itself. */
+void host_path_match_case(char *path);
+
 int host_remove(const char *path);
 int host_mkdir(const char *path);
 

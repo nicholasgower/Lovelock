@@ -1476,15 +1476,20 @@ class BootSuite:
                 fails.append(f"changes {got}, expected {want}")
             self.check("monitor_sdl_" + name, fails)
 
+        # Only Windows places a first window itself and makes an automatic size
+        # smaller (docs/QOL.md, "Monitor scaling"); elsewhere the system does.
+        windows = os.name == "nt"
+        placed = ["placed at 0,"] if windows else []
+
         # First window: 3x with title bar and borders does not fit 1920x1200 at
         # 150%, and the window opens inside the monitor.
-        case("first_fits", "0,0,1920,1200,144", [], "",
-             ["dpi=144", "placed at 0,"])
+        case("first_fits", "0,0,1920,1200,144", [], "", ["dpi=144"] + placed)
 
         # Both at 100%: the automatic size is for the monitor the window is on,
         # here a small second one, not for the primary one.
         case("small_second", "0,0,1920,1080,96;1920,0,1200,700,96", [], "",
-             ["window restore at=2000,100 size=640x350"],
+             ["window restore at=2000,100 size=640x350" if windows else
+              "window restore at=1920,40 size=1280x700"],
              "window_state = at=2000,100 size=800x500 max=0 full=0 "
              "screen=1920,0,1200,700 mode=640x350 set=2,square/0 dpi=96 name=SIM2\n")
 
@@ -1499,7 +1504,7 @@ class BootSuite:
         # would have its center on the right again; then back.
         case("drop_near_edge", "2880,0,1920,1080,96;0,0,2880,1800,144",
              ["--scale", "2"], "900:winpos:3000:200;1500:winpos:2112:300;2100:winpos:2600:200",
-             ["dpi=144 client=1920x1050", "placed at 0,",   # opened on the left
+             ["dpi=144 client=1920x1050", *placed,          # opened on the left
               "dpi=96 client=1280x700", "moved to 3320,375",
               "dpi=144 client=1920x1050", "moved to 960,125",
               "dpi=96 client=1280x700", "moved to 2920,375"])

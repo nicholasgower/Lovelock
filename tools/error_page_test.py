@@ -342,7 +342,8 @@ class Suite:
         code, cause, fault = {
             "save_online": ("save", "is stored online only", "read-online"),
             "save_released": ("save", "another program, such as a sync program", ""),
-            "save_unread": ("save", "Cannot write 'a.pla': ", "read"),
+            "save_unread": ("save", "Cannot write '%s': " %
+                            ("a.pla" if os.name == "nt" else "A.PLA"), "read"),
             "load_refused": ("load", "is stored online only", "read-online"),
             "load_held": ("load", "another program, such as a sync program", ""),
             "load_changed": ("", "", "load-pause"),
@@ -412,6 +413,118 @@ class Suite:
             c.expect(now == [""], f"Save Planet would write to {now}")
         else:
             c.expect(name == b"MINE", f"planet {name} is running")
+
+    # -- the Save folder setting -----------------------------------------------
+
+    def save_dir(self, c: Case, what: str) -> None:
+        """Planets go to the Save folder and everything else stays (issue #74)."""
+        mine, away, own, game = c.dir / "mine", c.dir / "away", c.dir / "data", c.game()
+        mine.mkdir()
+        keys = [(1200, saves.KEY_ENTER), (2400, saves.KEY_ENTER)]
+        mouse = saves.new_planet_mouse()
+        lost = what in ("offline", "linked", "load_offline")
+        loads = what in ("load", "load_offline")
+        if loads:
+            (mine / "A.PLA").write_bytes(blank_planet(b"MINE"))
+            (c.dir / "A.PLA").write_bytes(blank_planet(b"CURRENT"))
+            mouse += saves.drag_events(12800, 10, 8, *FILE_LOAD)
+            mouse += saves.click_events(15000, *saves.LOAD_DIALOG_ROW)
+            mouse += saves.click_events(16000, *saves.LOAD_DIALOG_LOAD)
+        else:
+            keys += [(16000, "1e61")]       # a
+            mouse += saves.drag_events(12800, 10, 8, *saves.FILE_SAVE)
+            mouse += saves.click_events(15000, *saves.SAVE_DIALOG_NAME)
+            mouse += saves.click_events(17000, *saves.SAVE_DIALOG_SAVE)
+        env = {"SIMEARTH_WATCHDOG": "22", "SIMEARTH_FILE_DIALOG_SCRIPT": "guest",
+               "SIMEARTH_KEY_SCRIPT": saves.keys_script(keys),
+               "SIMEARTH_MOUSE_SCRIPT": saves.mouse_script(mouse)}
+        if lost:
+            env["SIMEARTH_UI_SCRIPT"] = "19000:snap:page;19500:key:ESCAPE"
+        elif not loads:
+            env["SIMEARTH_UI_SCRIPT"] = "12300:press:CTRL+1;12500:shot:save"
+        args, prefs = ["--game-dir", str(game)], f"save_dir = {mine}\n"
+        if what == "start_linked":
+            mine.rmdir()
+            (game / "saves").mkdir()
+            link_folder(mine, game / "saves")
+        elif what == "chosen":          # over an old save, in the system's window
+            (mine / "old.pla").write_bytes(b"old")
+            env["SIMEARTH_FILE_DIALOG_SCRIPT"] = f"save:{mine / 'old.pla'}"
+        elif what == "data_dir":
+            args += ["--data-dir", str(c.dir / "all")]
+            own = c.dir / "all"
+        elif what == "upgrade":         # 0.7.0 had the quick-saves in there
+            (mine / "work" / "quick").mkdir(parents=True)
+            (mine / "work" / "quick" / "slot_2.pla").write_bytes(blank_planet(b"TWO"))
+        elif what == "first_use":       # so far they were in the start folder
+            (c.dir / "work" / "quick").mkdir(parents=True)
+            (c.dir / "work" / "quick" / "slot_2.pla").write_bytes(blank_planet(b"TWO"))
+        moved = False
+
+        def pull(line: bytes) -> None:
+            """Take the folder away when the game opens its file window."""
+            nonlocal moved
+            wanted = b"[DOS] find first" if loads else b"[DIALOG] save writer entry"
+            if lost and not moved and wanted in line and (not loads or b"-> 1" in line):
+                moved = True
+                mine.rename(away)
+                if what == "linked":
+                    link_folder(mine, game)
+
+        before = saves.dir_snapshot(game)
+        c.run(args, ESC if what == "start_linked" else None, prefs, on_line=pull, **env)
+        c.expect(saves.dir_snapshot(game) == before, "the game folder changed")
+        c.expect(c.prefs() == prefs, "prefs changed")
+        if what == "start_linked":
+            c.page("save-folder", 2)
+            c.expect("it is in the game folder" in c.text, "wrong reason")
+            return
+        c.expect(c.rc == WATCHDOG, f"exit {c.rc}")
+        c.expect((own / "logs" / "lovelock.log").is_file(), "no log")
+        data = (own / "work" / "dgroup.bin").read_bytes()
+        c.expect(data[0xABE] != 0, "no planet is running")
+        name = data[0x6B5E:0x6B5E + 22].split(b"\0")[0]
+        beside = {p.name for p in c.dir.iterdir()} - {
+            "mine", "away", "data", "all", "game", "host.ini", "run.log", "work"}
+        c.expect(beside == ({"A.PLA"} if loads else set()), f"files beside: {beside}")
+        c.expect(what == "first_use" or not (c.dir / "work").exists(), "a work folder in the start folder")
+        if lost:
+            c.expect(moved, "the folder was not taken away")
+            c.expect(what == "linked" or not mine.exists(), "the folder was made again")
+            c.expect({p.name for p in away.iterdir()} == ({"A.PLA"} if loads else set()),
+                     "files in the lost folder")
+        if what == "load_offline":      # the game says that the file is not there
+            c.expect(name != b"MINE" and name != b"CURRENT", f"planet {name} was loaded")
+        elif lost:
+            c.page("save", WATCHDOG, boots=1)
+            said = " ".join(re.findall(r"\[ERROR\] cause (.*)", c.text))
+            c.expect(("is not available" if what == "offline" else
+                      "in your original game folder") in said, f"said {said}")
+        elif what == "load":
+            c.expect(name == b"MINE", f"planet {name} was loaded")
+            c.expect([p.name for p in mine.iterdir()] == ["A.PLA"], "files were added")
+        else:
+            where = own if what == "data_dir" else mine
+            got = {p.name.lower(): p.stat().st_size for p in where.iterdir() if p.is_file()
+                   and p.name != "host.ini"}
+            want = "old.pla" if what == "chosen" else "a.pla"
+            c.expect(got == {want: saves.SAVE_SIZE}, f"in the save folder: {got}")
+            c.expect(what == "data_dir" or not (mine / "logs").exists(), "logs moved")
+            c.expect(what == "upgrade" or not (mine / "work").exists(), "work moved")
+            work = own / "work"
+            c.expect((work / "quick" / "slot_1.pla").is_file(), "no quick-save")
+            c.expect(len(list(work.glob("screenshot_*"))) == 1, "no screenshot")
+            c.expect(len(list(work.glob("backups/*.pla"))) == (what == "chosen"),
+                     "wrong number of backups")
+            if what == "data_dir":
+                c.expect(not list(mine.iterdir()), "the setting won over --data-dir")
+            if what in ("upgrade", "first_use"):
+                two = work / "quick" / "slot_2.pla"
+                c.expect(two.is_file() and two.read_bytes() == blank_planet(b"TWO"),
+                         "the old quick-save did not come along")
+                two.unlink()
+                c.run(args, None, prefs)
+                c.expect(not two.exists(), "copied again")
 
     def playing(self, c: Case, what: str) -> None:
         out = c.dir / "out"
@@ -587,6 +700,14 @@ def hold_open(path: Path, read: bool):
     return h
 
 
+def link_folder(link: Path, target: Path) -> None:
+    if os.name == "nt":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
 def release(handle) -> None:
     import ctypes
     from ctypes import wintypes
@@ -631,6 +752,8 @@ CASES = {
     "listed": ["save_online", "save_released",
                "save_unread", "load_refused", "load_held", "load_changed",
                "load_own"],
+    "save_dir": ["save", "chosen", "load", "offline", "load_offline", "linked",
+                 "start_linked", "data_dir", "upgrade", "first_use"],
     "playing": ["replace_online", "backup_unread", "save", "headless", "game_dir", "backup", "no_folder", "linked",
                 "backup_refused", "backup_disk_full", "dialog_failed", "dialog_name", "held", "copy",
                 "load_copy", "load_cut", "load_online", "load_unread", "load_no_folder",
