@@ -37,6 +37,8 @@ void window_place_set_dpi(int dpi);
 /* The scaling of the window now.  px_w is the width of its client area in px, or
  * 0 if unknown.  With window = NULL: of the monitor it will open on. */
 int window_place_find_dpi(void *window, int px_w);
+/* The scaling to use when a window message says dpi: the test value wins. */
+int window_place_message_dpi(int dpi);
 /* Tests: act as if every monitor had this scaling (0 = stop). */
 void window_place_force_dpi(int dpi);
 /* Tests: act as if these were the monitors, as "x,y,w,h,dpi" separated by ";",

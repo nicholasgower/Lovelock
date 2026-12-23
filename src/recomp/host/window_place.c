@@ -352,6 +352,7 @@ int window_place_points(void)
 
 int window_place_dpi(void) { return g_dpi; }
 void window_place_set_dpi(int dpi) { g_dpi = host_dpi_clean(dpi); }
+int window_place_message_dpi(int dpi) { return g_forced_dpi ? g_forced_dpi : host_dpi_clean(dpi); }
 void window_place_force_dpi(int dpi) { g_forced_dpi = dpi ? host_dpi_clean(dpi) : 0; }
 void window_place_set_scale(int scale) { g_scale = scale == 1 ? 1 : 2; }
 

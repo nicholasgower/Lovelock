@@ -4418,7 +4418,7 @@ static int win32_next_size(int dpi, SIZE *size)
     WindowMonitor at;
     if (!g_ui_active || g_win_fullscreen || IsZoomed(g_ui_hwnd) ||
         !window_place_monitor(g_ui_hwnd, &at)) return 0;
-    WindowSizing now = ui_sizing(), next = ui_sizing_at(dpi, at.work);
+    WindowSizing now = ui_sizing(), next = ui_sizing_at(window_place_message_dpi(dpi), at.work);
     ui_rescaled(&now, &next, &cw, &ch);
     RECT r = { 0, 0, cw, ch };
     win_dpi_adjust(&r, (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE),
@@ -4431,13 +4431,11 @@ static int win32_next_size(int dpi, SIZE *size)
 /* WM_DPICHANGED: another monitor, or a new scaling in the system settings.  s has
  * the size from win32_next_size(), at the place where the mouse holds it: any
  * other rectangle could put the window back on the monitor it came from. */
-static void win32_dpi_changed(int dpi, const RECT *s)
+static void win32_apply_dpi(int dpi, const RECT *s)
 {
-    static int busy;            /* resizing can send the message again */
     int cw, ch;
-    if (busy || !g_ui_active || dpi == window_place_dpi()) return;
-    busy = 1;
-    ui_adopt_dpi(g_ui_hwnd, window_place_find_dpi(g_ui_hwnd, 0), &cw, &ch);
+    dpi = window_place_message_dpi(dpi);
+    if (dpi != window_place_dpi()) ui_adopt_dpi(g_ui_hwnd, dpi, &cw, &ch);
     if (g_win_fullscreen) {     /* cover the monitor it is on now */
         WindowMonitor at;
         if (window_place_monitor(g_ui_hwnd, &at))
@@ -4451,6 +4449,27 @@ static void win32_dpi_changed(int dpi, const RECT *s)
             window_place_dpi_resized(r.right, r.bottom);
     }
     if (ui_current_client_size(&cw, &ch)) ui_apply_virtual_for_client(cw, ch, 1);
+}
+
+static void win32_dpi_changed(int dpi, const RECT *s)
+{
+    static int busy, later;     /* resizing can send the message again */
+    static RECT later_rect;
+    RECT r = *s;
+    if (!g_ui_active) return;
+    if (busy) {
+        later = dpi;
+        later_rect = r;
+        return;
+    }
+    busy = 1;
+    for (int i = 0; i < 3; i++) {       /* never back and forth without end */
+        later = 0;
+        win32_apply_dpi(dpi, &r);
+        if (!later || window_place_message_dpi(later) == window_place_dpi()) break;
+        dpi = later;
+        r = later_rect;
+    }
     busy = 0;
 }
 
