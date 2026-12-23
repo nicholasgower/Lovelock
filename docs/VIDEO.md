@@ -567,7 +567,7 @@ Not run by agents.  On a desktop, with the Win32 and SDL2 builds:
 6. Move the mouse quickly with CRT at the largest window: the game does not slow
    down noticeably.
 7. On the Picture tab the game is not dimmed.  Move each control through its range:
-   the picture follows at once, and **Reset tab** brings the first look back.
+   the picture follows at once, and **Reset this tab** brings the first look back.
 8. CRT with curvature 50 and 100: straight lines bend smoothly without jagged steps,
    the corners are black, and scanlines show no bands.  Repeat step 5.
 9. Gamma and brightness at both ends: menus, grey text and maps stay readable.
