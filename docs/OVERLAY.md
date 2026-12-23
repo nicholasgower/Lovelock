@@ -760,7 +760,7 @@ every C test it finds:
 | `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |
 | `tools/host_tests/host_motion_test.c` | 22 | reduced motion: the three values, GTK and KDE settings files |
 | `tools/host_tests/host_palette_test.c` | 1,459 | color sets: distances with simulated color blindness, contrast, hues, exact original when off, patterns of the map viewer ([VIDEO.md](VIDEO.md#color-sets)) |
-| `tools/host_tests/host_present_test.c` | 30,698 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
+| `tools/host_tests/host_present_test.c` | 31,001 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |
 | `tools/host_tests/pointer_motion_test.c` | 421 | pointer speed and acceleration: exact distances, fractions, edges, leaving the window, a system that refuses |
 | `tools/host_tests/pointer_aid_test.c` | 520 | reading the game's pointer without writing, ring and larger pointer at 8 client sizes, when they are redrawn |
 | `tools/host_tests/log_line_test.c` | 30 | trace lines reach stderr in one write, at once and complete, also when long or from two threads |
