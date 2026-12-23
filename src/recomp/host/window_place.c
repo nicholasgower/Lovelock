@@ -395,14 +395,12 @@ int window_place_find_dpi(void *window, int px_w)
     return host_dpi_of(0, px_w, m.dpi);
 }
 
-int window_place_last_size(int *w, int *h, int converted)
+int window_place_last_size(int *w, int *h, int *dpi)
 {
     if (!g_track.have_client || g_track.state.client.w <= 0) return 0;
     *w = g_track.state.client.w;
     *h = g_track.state.client.h;
-    if (converted)
-        host_dpi_resize(w, h, g_scale, g_track.state.dpi, g_dpi,
-                        window_place_points());
+    *dpi = g_track.state.dpi;
     return 1;
 }
 
@@ -462,7 +460,9 @@ void window_place_set_size(int w, int h, int by_player)
 
 void window_place_normal_size(int *w, int *h)
 {
-    if (enabled()) (void)window_place_last_size(w, h, 1);
+    int dpi;
+    if (enabled() && window_place_last_size(w, h, &dpi))
+        host_dpi_resize(w, h, g_scale, dpi, g_dpi, window_place_points());
 }
 
 void window_place_mode_size(int native_w, int native_h, int *w, int *h)

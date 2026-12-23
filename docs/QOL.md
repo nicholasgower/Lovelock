@@ -581,7 +581,8 @@ settings each game pixel gets more screen pixels, always a whole number:
 - **Wayland:** the packaged Linux programs use X11 through XWayland.  A build with
   your system's SDL2 and `SDL_VIDEODRIVER=wayland` draws in real pixels, but nobody
   has tried that on a real desktop.
-- Code: every conversion is in `src/recomp/host/host_dpi.c`.  `SIMEARTH_UI_DPI=144`
+- Code: every conversion is in `src/recomp/host/host_dpi.c`, every
+  window size in `window_size.c` next to it.  `SIMEARTH_UI_DPI=144`
   acts as if every monitor were at 150%, and
   `SIMEARTH_UI_MONITORS="0,0,2880,1800,144;2880,0,1920,1080,96"` simulates monitors
   (x, y, width, height, dpi), for tests.

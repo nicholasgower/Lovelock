@@ -33,6 +33,7 @@
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_dpi.h"
+#include "recomp/host/window_size.h"
 #include "recomp/platform/win_dpi.h"
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
@@ -128,16 +129,6 @@ static void ensure_work_dir(void)
 #ifndef SIMEARTH_VERSION
 #define SIMEARTH_VERSION "0.6.1"
 #endif
-
-/* Same order as the choices of the scale setting (host_settings.c). */
-enum HostScaleMode {
-    HOST_SCALE_AUTO = 0,   /* default: 2x if it fits the work area, else 1x;
-                              more on a monitor above 100% (host_dpi.h) */
-    HOST_SCALE_1,
-    HOST_SCALE_2,
-    HOST_SCALE_3,
-    HOST_SCALE_FIT         /* largest integer scale that fits the work area */
-};
 
 static enum HostScaleMode g_host_scale_mode = HOST_SCALE_AUTO;
 static int g_host_fullscreen_start = 0;
@@ -1311,11 +1302,9 @@ static void ui_area_update(void *window)
     if (window_place_monitor(window, &m, &sizing)) g_ui_area = sizing.work;
 }
 
-/* In px. */
-static int ui_get_work_area(int *aw, int *ah)
+/* In desktop units; w = 0 if unknown. */
+static WinRect ui_area(void)
 {
-    if (aw) *aw = 0;
-    if (ah) *ah = 0;
 #ifdef _WIN32
     if (g_ui_area.w <= 0) {     /* no window yet, or none at all */
         RECT wa;
@@ -1324,113 +1313,68 @@ static int ui_get_work_area(int *aw, int *ah)
             g_ui_area.h = wa.bottom - wa.top;
         }
     }
-    if (g_ui_area.w > 0 && g_ui_area.h > 0) {
-        if (aw) *aw = g_ui_area.w;
-        if (ah) *ah = g_ui_area.h;
-        return 1;
-    }
-#elif defined(SIMEARTH_USE_SDL2)
+    return g_ui_area;
+#else
+    WinRect r = { 0, 0, 0, 0 };
+#ifdef SIMEARTH_USE_SDL2
     if (g_sdl_win) {
         int disp = SDL_GetWindowDisplayIndex(g_sdl_win);
-        if (disp < 0) disp = 0;
         SDL_Rect b;
-        if (SDL_GetDisplayUsableBounds(disp, &b) == 0 &&
-            b.w > 0 && b.h > 0) {
-            if (aw) *aw = ui_px(b.w);
-            if (ah) *ah = ui_px(b.h);
-            return 1;
+        if (SDL_GetDisplayUsableBounds(disp < 0 ? 0 : disp, &b) == 0) {
+            r.w = b.w;
+            r.h = b.h;
         }
     }
 #endif
-    return 0;
-}
-
-static int ui_auto_scale(int vw, int vh)
-{
-    int aw = 0, ah = 0;
-#ifdef _WIN32
-    (void)ui_get_work_area(&aw, &ah);
+    return r;
 #endif
-    return host_dpi_auto_scale(vw, vh, aw, ah, window_place_dpi());
 }
 
-static int ui_fit_scale(int vw, int vh)
+/* The settings on a monitor with this scaling and work area. */
+static WindowSizing ui_sizing_at(int dpi, WinRect area)
 {
-    int aw = 0, ah = 0;
-    if (vw <= 0) vw = 640;
-    if (vh <= 0) vh = 350;
-    if (ui_get_work_area(&aw, &ah) && aw > 0 && ah > 0) {
-        int s = aw / vw;
-        int sy = ah / vh;
-        if (sy < s) s = sy;
-        if (s < 1) s = 1;
-        if (s > 16) s = 16;
-        return s;
+    WindowSizing s;
+    memset(&s, 0, sizeof s);
+    s.mode = g_host_scale_mode;
+    s.present = g_present_cfg;
+    s.native_w = g_ui_native_w;
+    s.native_h = g_ui_native_h;
+    s.dpi = dpi;
+    s.points = window_place_points();
+    if (area.w > 0 && area.h > 0) {
+        s.work_w = s.room_w = host_dpi_to_px(area.w, dpi, s.points);
+        s.work_h = s.room_h = host_dpi_to_px(area.h, dpi, s.points);
     }
-    return 2;
-}
-
-/* px per game pixel. */
-static int ui_scale_for_mode(int vw, int vh)
-{
-    int dpi = window_place_dpi();
-    switch (g_host_scale_mode) {
-        case HOST_SCALE_1: return host_dpi_scale(1, dpi);
-        case HOST_SCALE_2: return host_dpi_scale(2, dpi);
-        case HOST_SCALE_3: return host_dpi_scale(3, dpi);
-        case HOST_SCALE_FIT: return ui_fit_scale(vw, vh);
-        case HOST_SCALE_AUTO:
-        default: return ui_auto_scale(vw, vh);
-    }
-}
-
-/* 4:3 with automatic scale may use sizes between 1x and 2x. */
-static int ui_auto_4_3(void)
-{
-    return g_present_cfg.aspect == HOST_ASPECT_4_3 &&
-           g_host_scale_mode == HOST_SCALE_AUTO;
-}
-
-/* The largest client area of a normal window in px, or 0x0 if unknown. */
-static void ui_client_work_area(int *aw, int *ah)
-{
-    if (!ui_get_work_area(aw, ah)) {
 #ifdef SIMEARTH_USE_SDL2
-        SDL_Rect b;                 /* the window does not exist yet */
-        if (SDL_GetDisplayUsableBounds(0, &b) == 0) {
-            *aw = ui_px(b.w);
-            *ah = ui_px(b.h);
-        }
-#endif
+    SDL_Rect b;                     /* the window does not exist yet */
+    if (s.room_w <= 0 && SDL_GetDisplayUsableBounds(0, &b) == 0) {
+        s.room_w = host_dpi_to_px(b.w, dpi, s.points);
+        s.room_h = host_dpi_to_px(b.h, dpi, s.points);
     }
+#endif
 #ifdef _WIN32
     RECT frame = { 0, 0, 0, 0 };
-    if (*aw > 0 && win_dpi_adjust(&frame, WS_OVERLAPPEDWINDOW, 0,
-                                  window_place_dpi())) {
-        *aw -= frame.right - frame.left;
-        *ah -= frame.bottom - frame.top;
+    s.limit = 1;
+    if (s.room_w > 0 && win_dpi_adjust(&frame, WS_OVERLAPPEDWINDOW, 0, dpi)) {
+        s.room_w -= frame.right - frame.left;
+        s.room_h -= frame.bottom - frame.top;
     }
 #endif
+    return s;
+}
+
+static WindowSizing ui_sizing(void)
+{
+    return ui_sizing_at(window_place_dpi(), ui_area());
 }
 
 /* Client size (desktop units) that the settings ask for. */
 static void ui_target_client_size(int vw, int vh, int *cw, int *ch)
 {
-    int dpi = window_place_dpi(), points = window_place_points();
-    if (vw <= 0) vw = 640;
-    if (vh <= 0) vh = 350;
-    if (ui_auto_4_3()) {
-        int aw = 0, ah = 0;
-        ui_client_work_area(&aw, &ah);
-        host_present_auto_4_3(vw, vh, aw, ah, host_dpi_scale(2, dpi), cw, ch);
-    } else {
-        vh = host_present_display_height(&g_present_cfg, vw, vh, vh);
-        int scale = ui_scale_for_mode(vw, vh);
-        *cw = vw * scale;
-        *ch = vh * scale;
-    }
-    *cw = host_dpi_from_px(*cw, dpi, points);
-    *ch = host_dpi_from_px(*ch, dpi, points);
+    WindowSizing s = ui_sizing();
+    s.native_w = vw;
+    s.native_h = vh;
+    window_size_default(&s, cw, ch);
 }
 
 /* Recompute the guest's virtual UI canvas from a host client size in px.  The
@@ -1443,9 +1387,10 @@ static void ui_apply_virtual_for_client(int cw, int ch, int apply_running)
     video_get_native_size(&nw, &nh);
     g_ui_native_w = nw;
     g_ui_native_h = nh;
-    int most = host_dpi_scale(2, window_place_dpi());
-    int base = ui_auto_4_3() ? most : ui_scale_for_mode(
-        nw, host_present_display_height(&g_present_cfg, nw, nh, nh));
+    WindowSizing s = ui_sizing();
+    int most = host_dpi_scale(2, s.dpi);
+    int base = window_size_auto_4_3(&s) ? most : window_size_scale(
+        &s, nw, host_present_display_height(&g_present_cfg, nw, nh, nh));
     int vw = nw, vh = nh, phys = base > most ? most : base;
     if (base < 1) base = 1;
     if (phys < 1) phys = 1;
@@ -1515,30 +1460,24 @@ static void ui_fullscreen_mode_changed(void)
 }
 
 #if defined(SIMEARTH_HAS_REAL_INPUT) && !defined(__WIIU__)
+/* The normal window's client size after a change of scaling from now to next. */
+static void ui_rescaled(const WindowSizing *now, const WindowSizing *next,
+                        int *cw, int *ch)
+{
+    int w = 0, h = 0, dpi = 0;
+    (void)window_place_last_size(&w, &h, &dpi);
+    window_size_rescaled(now, next, w, h, dpi, cw, ch);
+}
+
 /* The window's scaling became dpi: use it from now on, and give the size for a
- * normal window (desktop units).  A window as large as the settings ask for stays
- * that way; any other keeps showing the same part of the game. */
+ * normal window (desktop units). */
 static void ui_adopt_dpi(void *window, int dpi, int *cw, int *ch)
 {
-    int ow, oh, tw, th, aw = 0, ah = 0;
-    ui_target_client_size(g_ui_native_w, g_ui_native_h, &ow, &oh);
-    if (!window_place_last_size(cw, ch, 0)) { *cw = ow; *ch = oh; }
-    int usual = *cw == ow && *ch == oh;
+    WindowSizing now = ui_sizing(), next;
     window_place_set_dpi(dpi);
     ui_area_update(window);
-    ui_target_client_size(g_ui_native_w, g_ui_native_h, &tw, &th);
-    if (usual || !window_place_last_size(cw, ch, 1)) {
-        *cw = tw;
-        *ch = th;
-#ifdef _WIN32
-    } else {
-        ui_client_work_area(&aw, &ah);
-        if (aw > 0 && *cw > aw) *cw = aw;
-        if (ah > 0 && *ch > ah) *ch = ah;
-#endif
-    }
-    (void)aw;
-    (void)ah;
+    next = ui_sizing();
+    ui_rescaled(&now, &next, cw, ch);
     if (trace_enabled())
         trace_log("[HOST] dpi=%d client=%dx%d\n", dpi, *cw, *ch);
 }
@@ -4447,10 +4386,11 @@ static int win32_frame_dpi(void)
 static int win32_next_size(int dpi, SIZE *size)
 {
     int cw, ch;
+    WindowMonitor at, sizing;
     if (!g_ui_active || g_win_fullscreen || IsZoomed(g_ui_hwnd) ||
-        !window_place_last_size(&cw, &ch, 0)) return 0;
-    host_dpi_resize(&cw, &ch, g_host_scale_mode == HOST_SCALE_1 ? 1 : 2,
-                    window_place_dpi(), dpi, 0);
+        !window_place_monitor(g_ui_hwnd, &at, &sizing)) return 0;
+    WindowSizing now = ui_sizing(), next = ui_sizing_at(dpi, sizing.work);
+    ui_rescaled(&now, &next, &cw, &ch);
     RECT r = { 0, 0, cw, ch };
     win_dpi_adjust(&r, (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE),
                    (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE), dpi);
@@ -4459,7 +4399,9 @@ static int win32_next_size(int dpi, SIZE *size)
     return 1;
 }
 
-/* WM_DPICHANGED: another monitor, or a new scaling in the system settings. */
+/* WM_DPICHANGED: another monitor, or a new scaling in the system settings.  s has
+ * the size from win32_next_size(), at the place where the mouse holds it: any
+ * other rectangle could put the window back on the monitor it came from. */
 static void win32_dpi_changed(int dpi, const RECT *s)
 {
     static int busy;            /* resizing can send the message again */
@@ -4472,22 +4414,12 @@ static void win32_dpi_changed(int dpi, const RECT *s)
         if (window_place_monitor(g_ui_hwnd, &at, &sizing))
             SetWindowPos(g_ui_hwnd, NULL, at.bounds.x, at.bounds.y, at.bounds.w,
                          at.bounds.h, SWP_NOZORDER | SWP_NOACTIVATE);
-    } else if (IsZoomed(g_ui_hwnd)) {
+    } else if (!IsIconic(g_ui_hwnd)) {
+        RECT r;
         SetWindowPos(g_ui_hwnd, NULL, s->left, s->top, s->right - s->left,
                      s->bottom - s->top, SWP_NOZORDER | SWP_NOACTIVATE);
-    } else if (!IsIconic(g_ui_hwnd)) {
-        WindowMonitor at, sizing;
-        RECT r = { 0, 0, cw, ch };
-        int x = s->left, y = s->top, w = s->right - s->left, h = s->bottom - s->top;
-        win_dpi_adjust(&r, (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_STYLE),
-                       (DWORD)GetWindowLongPtrA(g_ui_hwnd, GWL_EXSTYLE), dpi);
-        int nw = r.right - r.left, nh = r.bottom - r.top;
-        if ((nw != w || nh != h) &&
-            window_place_monitor(g_ui_hwnd, &at, &sizing))
-            host_dpi_recenter(&x, &y, w, h, nw, nh, at.work.x, at.work.y,
-                              at.work.w, at.work.h);
-        SetWindowPos(g_ui_hwnd, NULL, x, y, nw, nh, SWP_NOZORDER | SWP_NOACTIVATE);
-        window_place_dpi_resized(cw, ch);
+        if (!IsZoomed(g_ui_hwnd) && GetClientRect(g_ui_hwnd, &r))
+            window_place_dpi_resized(r.right, r.bottom);
     }
     if (ui_current_client_size(&cw, &ch)) ui_apply_virtual_for_client(cw, ch, 1);
     busy = 0;

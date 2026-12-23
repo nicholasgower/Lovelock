@@ -49,8 +49,8 @@ void window_place_simulate(const char *monitors);
 int window_place_monitor(void *window, WindowMonitor *m, WindowMonitor *sizing);
 /* 1 for a window with scale setting 1, else 2. */
 void window_place_set_scale(int scale);
-/* The last normal size, converted to the scaling in use if converted is set. */
-int window_place_last_size(int *w, int *h, int converted);
+/* The last normal size and the scaling it is for. */
+int window_place_last_size(int *w, int *h, int *dpi);
 /* The host gave the window this size for the scaling in use. */
 void window_place_dpi_resized(int w, int h);
 
