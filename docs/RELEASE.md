@@ -283,7 +283,9 @@ SHA-256-verified downloads:
 
 The lifter comes from pcrecomp commit `f7aa4db` plus
 `scripts/pcrecomp-computed-ret.patch`; the script stops if the files differ
-(`PCRECOMP_FILES`).  CI tests replace the lifter, so they would not notice.
+(`PCRECOMP_FILES`).  `tools/linux_package_test.py` replaces the lifter with a
+stand-in, but first has the packaged one translate a few synthetic bytes that need
+the patch.
 
 The script stages a trimmed `payload/{python,zig,app,licenses,BUILD_ID}` (plus
 `payload/sdl` on Linux), builds the stripped bootstrap with Zig for each target

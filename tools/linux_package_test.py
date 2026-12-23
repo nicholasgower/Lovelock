@@ -76,6 +76,23 @@ print("stand-in lifter: no game code")
 '''
 
 
+# Tests the real lift driver and pcrecomp before the stand-in replaces them:
+# `push ax; ret` must continue at the pushed address.  Plain pcrecomp has no
+# computed_ret, and then every player's build would fail.
+LIFTER_CHECK = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+import lift_simearth as d
+code = bytes((0x50, 0xC3))
+lifter = d.SmcLifter(hdr_size=0, known_funcs={}, computed_ret=True, smc_sites={})
+lifter.dispatch = True
+d.lift16._CODE_SEG = "0040"
+body = lifter.lift_function("probe", d.Decoder(code, base_offset=0).decode_all(), 0, is_far=True)
+print(body)
+sys.exit("recomp_dispatch(cpu, SEG_0040, _rt)" not in body)
+'''
+
+
 def fake_game(folder):
     """Files that pass the setup checks.  They contain nothing but zeros."""
     folder.mkdir(parents=True)
@@ -295,6 +312,17 @@ def check_upgrade(t, exe, data, built):
     t.stop(p)
 
 
+def check_lifter(t, stage, python=None):
+    payload = stage / "payload"
+    env = dict(t.env, PYTHONDONTWRITEBYTECODE="1", PYTHONHOME=str(payload / "python"),
+               PCRECOMP_HOME=str(payload / "app" / "vendor" / "pcrecomp"))
+    p = subprocess.run([str(python or payload / "python" / "bin" / "python3"), "-B", "-c",
+                        LIFTER_CHECK, str(payload / "app" / "tools")], env=env,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    t.check("packaged lifter handles computed returns", p.returncode == 0,
+            "" if p.returncode == 0 else p.stdout.decode("utf-8", "replace")[-800:])
+
+
 def run(t, stage):
     exe, data = stage / "Lovelock", t.work / "data folder"
     built = data / "build" / "Lovelock"
@@ -313,6 +341,7 @@ def run(t, stage):
     t.stop(p)
     check_no_display(t, "setup program", [exe, "--gui"])
 
+    check_lifter(t, stage)
     (stage / "payload/app/tools/lift_simearth.py").write_text(STUB_LIFTER)
     fake_game(t.work / "game")
     began = time.time()
