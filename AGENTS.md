@@ -210,6 +210,9 @@ add status history or counts here; put details in the topic doc.
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
+| Autosaves, listing autosaves and backups | `docs/AUTOSAVE.md` |
+| Saved planets page, listing and removing saves | `docs/SAVE_MANAGER.md` |
+| Opening planets from outside, recent planets | `docs/OPEN_FILES.md` |
 | CPU use, benchmarks, hot code | `docs/PERFORMANCE.md` |
 | Crashes, dispatch misses, stack problems | `docs/DEBUGGING.md`, `docs/CRASH.md` |
 | Lift driver, overlays, binary layout | `docs/LIFT.md`, `docs/ANATOMY.md` |

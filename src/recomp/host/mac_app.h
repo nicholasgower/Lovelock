@@ -8,6 +8,7 @@
 #define LOVELOCK_MAC_APP_H
 
 #include "../file_dialog.h"
+#include "save_files.h"
 
 /* Finder starts applications in "/", where saves and logs cannot be written.
  * In that case only, move to ~/Library/Application Support/Lovelock (created
@@ -19,5 +20,8 @@ int mac_app_enter_data_dir(void);
 FileDialogResult mac_file_dialog_provider(void *user,
                                           const FileDialogRequest *req,
                                           char *out, size_t outsz);
+
+/* Move a file to the Trash (SaveTrashFn without user). */
+SaveTrashResult mac_move_to_trash(const char *path, char *err, size_t err_n);
 
 #endif
