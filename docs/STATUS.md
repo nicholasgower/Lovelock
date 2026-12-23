@@ -21,6 +21,7 @@ link here from other documents.
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
 | Playtest scenarios | 52 | `tools/playtest.py` |
+| Playtest scenarios | 51 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
