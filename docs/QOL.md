@@ -68,6 +68,20 @@ overlay use (default) nothing is drawn or logged.
                         SIMEARTH_SPEAKER_CUTOFF (both: docs/AUDIO.md section 8)
 --save-backups / --no-save-backups
                         export SIMEARTH_SAVE_BACKUPS=1 / 0
+--autosave / --no-autosave
+                        save the planet by itself to work/autosaves (default
+                        off).  With --autosave-minutes, --autosave-years,
+                        --autosave-quit and --autosave-slots: docs/AUTOSAVE.md
+--open FILE             load this .pla file, in a Lovelock that is already
+                        running if there is one; just FILE.pla works too
+                        (docs/OPEN_FILES.md)
+--open-files / --no-open-files
+                        load planets dropped on the window, opened from the
+                        desktop or named with --open (default on; env
+                        SIMEARTH_OPEN_FILES)
+--recent-files / --no-recent-files
+                        list the planets saved or loaded last (default on;
+                        env SIMEARTH_RECENT_FILES)
 --sound MODE            guest sound system: auto (default: upgrade an
                         original Sound Mode I to AdLib/OPL2 A), config
                         (honor SIMEARTH.CFG verbatim), adlib, sb, pc,
@@ -149,8 +163,8 @@ error and exit code 2 **before** booting or touching the guest.  Existing
    `SIMEARTH_PAUSE_WHILE_OPEN`, `SIMEARTH_PAUSE_UNFOCUSED`,
    `SIMEARTH_PAUSE_MINIMIZED`,
    `SIMEARTH_EVENT_LOG`,
-   `SIMEARTH_EVENT_TOAST`,
-   `SIMEARTH_CHECKLIST`)
+   `SIMEARTH_EVENT_TOAST`, `SIMEARTH_CHECKLIST`,
+   `SIMEARTH_OPEN_FILES`, `SIMEARTH_RECENT_FILES`)
 3. host prefs file
 4. built-in default
 
@@ -213,6 +227,9 @@ limiter = off          # keep loud peaks from clipping
 speaker_tone = authentic # authentic | softened | low-pass (PC speaker mode only)
 speaker_cutoff = 2000  # 500..8000 Hz, for low-pass
 save_backups = on      # -> SIMEARTH_SAVE_BACKUPS (save_backups/save-backups)
+autosave = off         # also autosave_minutes, _years, _quit, _slots (docs/AUTOSAVE.md)
+open_files = on        # load dropped files and --open FILE (docs/OPEN_FILES.md)
+recent_files = on      # list planets saved or loaded last
 sound = auto           # auto | config | adlib | sb | pc | covox | tandy | none
 substitute_resources = off # -> SIMEARTH_SUBSTITUTE_RESOURCES (restart required)
 enhance = guest-trace  # opt-in enhancement list (default off; docs/ENHANCEMENTS.md)

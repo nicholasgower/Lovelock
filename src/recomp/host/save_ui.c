@@ -41,10 +41,12 @@ static struct {
     unsigned long note_until;
     SaveTicket ticket;
     SaveOp op;
+    int opening;                /* the target came through save_ui_open() */
     Question asking;            /* the question that is open */
     int focus, hover, choice;
     Leaving leaving;
     SaveUiLeave leave_how;
+    int leave_saved;
     const CPU *cpu;             /* while leaving */
     int save_first;             /* want_op came before the window was closed */
     SaveUiAskName ask_name;
@@ -309,7 +311,7 @@ static int submit(SaveOp op, unsigned flags, unsigned long max_wait_ms)
     SaveRequest r;
     memset(&r, 0, sizeof r);
     r.op = op;
-    r.flags = flags;
+    r.flags = flags | (g.opening ? SAVE_ASK_PROTECTION : 0);
     r.path = g.path;
     r.max_wait_ms = max_wait_ms;
     g.op = op;
@@ -323,6 +325,7 @@ static int set_target(const char *path, const char *label)
     snprintf(g.path, sizeof g.path, "%s", path);
     copy_text(g.label, sizeof g.label, label ? label : "");
     g.planet[0] = 0;
+    g.opening = 0;
     return 1;
 }
 
@@ -346,6 +349,27 @@ int save_ui_load(const char *path, const char *label)
 {
     if (!unfinished() && set_target(path, label) && submit(SAVE_OP_LOAD, 0, SAVE_UI_WAIT_MS))
         return 1;
+    drop(SAVE_OP_LOAD, label);
+    return 0;
+}
+
+int save_ui_open(const char *path, const char *label)
+{
+    if (!g.leaving && g.opening && g.asking == ASK_LOAD) {
+        host_pages_close(g.pages, SAVE_UI_PAGE);
+        g.asking = ASK_NOTHING;
+    }
+    if (!g.leaving && g.opening && g.ticket && save_service_cancel(g.ticket) == 0)
+        g.ticket = 0;
+    if (!unfinished() && set_target(path, label)) {
+        if (g.pages) host_pages_close_all(g.pages);     /* they hold the game */
+        g.opening = 1;
+        if (submit(SAVE_OP_LOAD, 0, 0)) {
+            g.hint = 1;
+            g.hint_at = 0;                  /* save_ui_poll() knows the time */
+            return 1;
+        }
+    }
     drop(SAVE_OP_LOAD, label);
     return 0;
 }
@@ -430,6 +454,7 @@ int save_ui_may_leave(const CPU *cpu, SaveUiLeave how)
         drop(SAVE_OP_LOAD, g.label);
     g.cpu = cpu;
     g.leave_how = how;
+    g.leave_saved = 0;
     g.leaving = LEAVE_ASK;
     return 0;
 }
@@ -449,6 +474,8 @@ SaveUiLeave save_ui_leave_ready(void)
     g.leaving = STAY;
     return g.leave_how;
 }
+
+int save_ui_leave_saved(void) { return g.leave_saved; }
 
 /* Save to the planet's own file, or ask for one.  A file that somebody else has
  * changed may be a newer planet from another computer, so ask then too. */
@@ -537,6 +564,7 @@ void save_ui_poll(unsigned long now)
     }
     if (!g.ticket) return;
     SaveState s = save_service_poll(g.ticket, &o);
+    if (g.hint && !g.hint_at) g.hint_at = now + SAVE_UI_WAIT_MS;
     if (s == SAVE_STATE_PENDING && g.hint && (long)(now - g.hint_at) >= 0) {
         g.hint = 0;
         show(host_text("save.load_waiting", "Close the game's message to go on "
@@ -555,6 +583,7 @@ void save_ui_poll(unsigned long now)
         return;
     }
     report(&o, now);
+    if (g.leaving && g.op == SAVE_OP_SAVE && o.result == SAVE_OK) g.leave_saved = 1;
     if (g.leaving == LEAVE_SAVING)
         g.leaving = o.result == SAVE_OK ? LEAVE_READY : STAY;
     else if (g.op == SAVE_OP_SAVE && o.result != SAVE_OK)

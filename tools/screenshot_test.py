@@ -35,6 +35,7 @@ TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
 import test_clock  # noqa: E402
+import test_settings  # noqa: F401  (keeps the player's settings out)
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
 WORK = ROOT / "work" / "screenshot_test"

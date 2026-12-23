@@ -32,6 +32,7 @@
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
+#include "recomp/host/autosave.h"
 #include "recomp/host/save_service.h"
 #include "recomp/host/save_txn.h"
 #include "recomp/host/save_ui.h"
@@ -51,8 +52,15 @@
 #include "recomp/host/host_present.h"
 #include "recomp/host/page_dashboard.h"
 #include "recomp/host/page_events.h"
+#include "recomp/host/page_saves.h"
 #include "recomp/host/page_mapview.h"
 #include "recomp/host/page_hub.h"
+#include "recomp/host/page_recents.h"
+#include "recomp/host/recents.h"
+#include "recomp/host/open_request.h"
+#include "recomp/host/open_handoff.h"
+#include "recomp/host/file_assoc.h"
+#include "recomp/host/win_drop.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/game_files.h"
 #include "recomp/host/host_dirs.h"
@@ -75,6 +83,7 @@
 #include <stdint.h>
 #ifdef _WIN32
 #include <windows.h>
+#include <shlobj.h>
 #include <direct.h>
 #include <process.h>
 #else
@@ -2026,19 +2035,26 @@ static void ui_host_ui_meters(void *user, AudioMeters *out)
 static CPU *g_ui_cpu;
 static SaveUiLeave g_leave_request;
 
-/* Only a person can answer a question.  SIMEARTH_ASK_BEFORE_CLOSE=1 or 0
- * decides it for tests. */
-static int ui_asks_before_leaving(void)
+/* A test, not a person. */
+static int ui_scripted(void)
 {
     static const char *const scripted[] = {
         "SIMEARTH_HEADLESS", "SIMEARTH_UI_SCRIPT", "SIMEARTH_KEYS",
         "SIMEARTH_KEY_SCRIPT", "SIMEARTH_MOUSE_SCRIPT" };
+    const char *v;
+    for (size_t i = 0; i < sizeof scripted / sizeof scripted[0]; i++)
+        if ((v = getenv(scripted[i])) != NULL && *v) return 1;
+    return 0;
+}
+
+/* Only a person can answer a question.  SIMEARTH_ASK_BEFORE_CLOSE=1 or 0
+ * decides it for tests. */
+static int ui_asks_before_leaving(void)
+{
     const char *v = getenv("SIMEARTH_ASK_BEFORE_CLOSE");
     if (!SAVE_TXN_SUPPORTED || !g_ui_cpu) return 0;
     if (v && *v) return *v != '0';
-    for (size_t i = 0; i < sizeof scripted / sizeof scripted[0]; i++)
-        if ((v = getenv(scripted[i])) != NULL && *v) return 0;
-    return g_ui_active;
+    return !ui_scripted() && g_ui_active;
 }
 
 static int ui_asks_restart(void *user)
@@ -2057,15 +2073,23 @@ static void ui_show_window(void);
 /* Returns 1 when it is time to end the game. */
 static int ui_leave_poll(void)
 {
+    static SaveUiLeave leaving;     /* decided; the last autosave may still run */
+    static int saved;
     SaveUiLeave how = g_leave_request;
     g_leave_request = (SaveUiLeave)0;
-    if (!how) {
+    if (how && !leaving) autosave_withdraw(host_ms());
+    if (leaving) {
+        how = leaving;
+    } else if (!how) {
         how = save_ui_leave_ready();
+        saved = how && save_ui_leave_saved();
     } else if (ui_asks_before_leaving() && !save_ui_may_leave(g_ui_cpu, how)) {
         ui_show_window();       /* a minimized window can be closed too */
         how = (SaveUiLeave)0;
     }
     if (!how) return 0;
+    leaving = how;
+    if (!autosave_leave(g_ui_cpu, saved, host_ms())) return 0;
     if (how == SAVE_UI_RESTART) g_restart_pending = 1;
     if (trace_enabled())
         trace_log("[HOST] leaving: %s\n", how == SAVE_UI_RESTART ? "restart" : "close");
@@ -2347,6 +2371,45 @@ static void ui_guide_init(const char *seen, int checklist)
     if (checklist) ui_checklist_set(1);
 }
 
+/* ---- opening planets from outside (host/open_request.h) ------------------ */
+
+/* The name for handing files to a running Lovelock; "" = do not.  Scripted runs must
+ * never reach the player's own game, so they need SIMEARTH_INSTANCE. */
+static void ui_instance_name(char *out, size_t n)
+{
+    const char *given = getenv("SIMEARTH_INSTANCE");
+    out[0] = '\0';
+    if (given) snprintf(out, n, "%s", given);
+    else if (!ui_scripted() && !preboot_scripted()) open_handoff_default_name(out, n);
+}
+
+static void ui_dropped(const char *path)
+{
+    (void)open_request_submit(path, OPEN_FROM_DROP);
+}
+
+static void ui_open_poll(void)
+{
+    static char path[HOST_PATH_MAX];
+    HostPages *pages = host_ui_pages(&g_host_ui);
+    if (open_handoff_poll(open_request_enabled(), path, sizeof path)) {
+        (void)open_request_submit(path, OPEN_FROM_OTHER_START);
+        ui_show_window();
+    }
+    /* Pages would hide the reason. */
+    if (open_request_poll(host_ms()) && pages && !host_pages_is_open(pages, SAVE_UI_PAGE))
+        host_pages_close_all(pages);
+    recents_page_poll();
+}
+
+static int ui_reveal(const char *path, char *err, size_t errsz)
+{
+    ScreenshotProvider p = g_ui_active && !ui_scripted()
+        ? screenshot_desktop_provider(platform_main_window_handle())
+        : screenshot_null_provider("not available in headless mode");
+    return p.reveal(p.user, path, err, errsz);
+}
+
 /* Runs on every UI poll; does nothing until a shortcut was used. */
 static void ui_speed_poll(CPU *cpu)
 {
@@ -2362,9 +2425,12 @@ static void ui_speed_poll(CPU *cpu)
     /* The speed that follows may take a while to apply, or need a planet. */
     if (!guest_speed_turbo_on()) host_osd_drop_lasting();
     if (guest_command_busy()) guest_command_expire(host_ms());
+    ui_open_poll();
     save_ui_poll(host_ms());
+    autosave_poll(cpu, host_ms());
     host_hub_poll(host_ms());
     ui_guide_poll(cpu);
+    host_saves_poll();
     if (host_osd_text()[0]) host_osd_poll(host_ms());
 }
 
@@ -2437,11 +2503,27 @@ static const char *ui_close_key(void *user, char *buf, size_t bufsz)
 }
 
 /* host.ini keeps its shortcuts in host.shortcuts.ini. */
-static void ui_shortcuts_path(const char *prefs, char *out, size_t outsz)
+static void ui_beside_prefs(const char *prefs, const char *name, char *out, size_t outsz)
 {
     size_t n = strlen(prefs);
     if (n > 4 && !strcmp(prefs + n - 4, ".ini")) n -= 4;
-    snprintf(out, outsz, "%.*s.shortcuts.ini", (int)n, prefs);
+    snprintf(out, outsz, "%.*s.%s", (int)n, prefs, name);
+}
+
+static int g_prefs_default;     /* prefs_path is the player's own, not a given one */
+
+/* Safe mode has no prefs_path, so its list starts empty and is not saved.  Nor may a
+ * test put its planets on the player's list. */
+static void ui_recents_init(const char *prefs_path)
+{
+    char native[1100] = "", file[HOST_PATH_MAX];
+    if (prefs_path[0] && !(g_prefs_default && ui_scripted()))
+        ui_beside_prefs(prefs_path, "recents.txt", native, sizeof native);
+    if (!host_path_from_native(native, file, sizeof file)) file[0] = '\0';
+    recents_init(file);
+    save_service_on_file(recents_note);
+    if (recents_page_init(host_ui_pages(&g_host_ui), ui_reveal) != 0)
+        fprintf(stderr, "[HOST] cannot add the recent planets page\n");
 }
 
 /* Needs host_ui_init() first. */
@@ -2463,7 +2545,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
             fprintf(stderr, "[HOST] shortcut: %s\n", err);
     err[0] = '\0';
     if (prefs_path[0]) {
-        ui_shortcuts_path(prefs_path, path, sizeof path);
+        ui_beside_prefs(prefs_path, "shortcuts.ini", path, sizeof path);
         if (host_profiles_load(path, err, sizeof err) != 0)
             fprintf(stderr, "[HOST] shortcuts: %s\n", err);
     }
@@ -2477,6 +2559,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
     save_ui_init(host_ui_pages(&g_host_ui));
     save_ui_set_ask_name(ui_ask_save_name);
     g_ui_cpu = cpu;
+    ui_recents_init(prefs_path);
     ui_hub_init(cpu);
 }
 
@@ -2507,6 +2590,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  * a gamepad.  In an SDL2 build with a window (SDL_VIDEODRIVER=dummy) they come
  * from a gamepad that SDL makes up.
  *
+ * ms:drop:PATH drops a file on the window; paths over 63 characters are cut.
  * ms:close acts like the window's close button and ms:quit like the system
  * ending the program. */
 #define UI_SCRIPT_MAX_EV 256
@@ -2515,7 +2599,7 @@ enum UiScriptKind {
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
     UI_SCRIPT_CLICK,
     UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINPOS,
-    UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT, UI_SCRIPT_PAD
+    UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT, UI_SCRIPT_DROP, UI_SCRIPT_PAD
 };
 enum UiWindowEvent { UI_WIN_FOCUS, UI_WIN_BLUR, UI_WIN_MINIMIZE, UI_WIN_RESTORE };
 struct UiScriptEv {
@@ -2534,6 +2618,7 @@ static int g_ui_script_unfocused;   /* window:start-unfocused */
 static void ui_client_snapshot(const char *name);
 static void ui_script_native_key(const char *name, int down);
 static void ui_script_close(int by_system);
+static void ui_script_drop(const char *path);
 static void ui_script_window(enum UiWindowEvent event);
 static void ui_script_native_click(int x, int y);
 static void ui_pad_script(const char *what);
@@ -2673,10 +2758,11 @@ static void ui_script_parse(void)
             ui_script_add_chord(ms, seg + 5, segn - 5, 1, 0);
         } else if (segn > 3 && strncmp(seg, "up:", 3) == 0) {
             ui_script_add_chord(ms, seg + 3, segn - 3, 0, 1);
-        } else if (segn >= 5 && strncmp(seg, "clip:", 5) == 0) {
+        } else if (segn >= 5 && (strncmp(seg, "clip:", 5) == 0 ||
+                                 strncmp(seg, "drop:", 5) == 0)) {
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
-            e->ms = ms; e->kind = UI_SCRIPT_CLIP;
+            e->ms = ms; e->kind = seg[0] == 'c' ? UI_SCRIPT_CLIP : UI_SCRIPT_DROP;
             size_t n = segn - 5;
             if (n >= sizeof e->name) n = sizeof e->name - 1;
             memcpy(e->name, seg + 5, n);
@@ -2939,6 +3025,50 @@ static void ui_audio_poll(void)
     host_audio_page_refresh();
 }
 
+/* ---- saved planets (docs/SAVE_MANAGER.md) --------------------------------- */
+
+static const char *ui_saves_current(void *user)
+{
+    (void)user;
+    return save_service_current_file();
+}
+
+static void ui_saves_load(void *user, const char *path, const char *label)
+{
+    (void)user;
+    save_ui_load(path, label);
+}
+
+static int ui_saves_reveal(void *user, const char *path, char *err, size_t err_n)
+{
+    (void)user;
+    ScreenshotProvider p = getenv("SIMEARTH_HEADLESS")
+        ? screenshot_null_provider("not available in headless mode")
+        : screenshot_desktop_provider(platform_main_window_handle());
+    return p.reveal(p.user, path, err, err_n);
+}
+
+static SaveTrashResult ui_saves_trash(void *user, const char *path, char *err,
+                                      size_t err_n)
+{
+    (void)user;
+    /* Test runs must not fill the trash of the person at this computer. */
+    if (getenv("SIMEARTH_HEADLESS")) return SAVE_TRASH_NONE;
+#ifdef LOVELOCK_MAC_APP
+    return mac_move_to_trash(path, err, err_n);
+#else
+    return save_trash_desktop(platform_main_window_handle(), path, err, err_n);
+#endif
+}
+
+static void ui_saves_init(void)
+{
+    HostSavesHost host = { NULL, sim_runtime_game_dir(), ui_saves_current,
+                           ui_saves_load, ui_saves_reveal, ui_saves_trash, NULL,
+                           ui_host_ui_log };
+    host_saves_register(host_ui_pages(&g_host_ui), &host);
+}
+
 static void ui_views_init(void)
 {
     DashboardHost dash = { NULL, "work", sim_runtime_game_dir(),
@@ -2948,6 +3078,7 @@ static void ui_views_init(void)
     dashboard_init(&g_dashboard, &dash, host_ui_pages(&g_host_ui));
     mapview_init(&g_mapview, &map, host_ui_pages(&g_host_ui));
     events_page_init(host_ui_pages(&g_host_ui));
+    ui_saves_init();
 }
 
 /* ---- event log (docs/EVENT_LOG.md) --------------------------------------- */
@@ -3097,6 +3228,8 @@ static int host_ui_script_poll(void)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
         else if (e->kind == UI_SCRIPT_PAD)
             ui_pad_script(e->name);
+        else if (e->kind == UI_SCRIPT_DROP)
+            ui_script_drop(e->name);
         else if (e->kind == UI_SCRIPT_CLOSE)
             ui_script_close(0);
         else if (e->kind == UI_SCRIPT_QUIT)
@@ -4779,6 +4912,26 @@ static void ui_end_window(void)
     g_ui_active = 0;
 }
 
+/* Later files of the same drop are ignored. */
+static void sdl_drop_event(const SDL_DropEvent *ev)
+{
+    static int seen;
+    if (ev->type == SDL_DROPBEGIN) seen = 0;
+    if (ev->type == SDL_DROPFILE && ev->file && !seen++) ui_dropped(ev->file);
+    SDL_free(ev->file);
+}
+
+static void ui_script_drop(const char *path)
+{
+    SDL_DropEvent ev;
+    memset(&ev, 0, sizeof ev);
+    ev.type = SDL_DROPBEGIN;
+    sdl_drop_event(&ev);
+    ev.type = SDL_DROPFILE;
+    ev.file = SDL_strdup(path);
+    sdl_drop_event(&ev);
+}
+
 /* SIMEARTH_UI_SCRIPT close/quit: the events SDL would send. */
 static void ui_script_close(int by_system)
 {
@@ -4911,6 +5064,11 @@ void platform_ui_poll(CPU *cpu)
                 break;
             case SDL_TEXTINPUT:
                 sdl_text_input(ev.text.text);
+                break;
+            case SDL_DROPBEGIN:
+            case SDL_DROPFILE:
+            case SDL_DROPTEXT:
+                sdl_drop_event(&ev.drop);
                 break;
             case SDL_RENDER_TARGETS_RESET:
             case SDL_RENDER_DEVICE_RESET:
@@ -5629,6 +5787,11 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_CLOSE:
             g_leave_request = SAVE_UI_CLOSE;        /* at the next poll */
             return 0;
+        case WM_DROPFILES: {
+            static char dropped[HOST_PATH_MAX];
+            if (win_drop_take((HDROP)wp, dropped, sizeof dropped)) ui_dropped(dropped);
+            return 0;
+        }
         case WM_DESTROY:
             win32_free_overlay();
             win32_free_backbuffer();
@@ -5653,6 +5816,22 @@ static void ui_script_window(enum UiWindowEvent event)
         ui_wndproc(g_ui_hwnd, WM_SIZE,
                    event == UI_WIN_MINIMIZE ? SIZE_MINIMIZED : SIZE_RESTORED, 0);
     }
+}
+
+/* SIMEARTH_UI_SCRIPT drop: the message Explorer would send. */
+static void ui_script_drop(const char *path)
+{
+    WCHAR wide[HOST_PATH_MAX];
+    DROPFILES *d;
+    if (!host_text_wide(path, wide, HOST_PATH_MAX)) return;
+    size_t n = (wcslen(wide) + 1) * sizeof *wide;
+    HGLOBAL mem = GlobalAlloc(GHND, sizeof *d + n + sizeof *wide);
+    if (!mem || (d = (DROPFILES *)GlobalLock(mem)) == NULL) return;
+    d->pFiles = sizeof *d;
+    d->fWide = TRUE;
+    memcpy(d + 1, wide, n);
+    GlobalUnlock(mem);
+    ui_wndproc(g_ui_hwnd, WM_DROPFILES, (WPARAM)mem, 0);
 }
 
 /* SIMEARTH_UI_SCRIPT click: a left click as ui_wndproc sees it. */
@@ -6002,6 +6181,7 @@ void platform_ui_init(void)
         }
         g_ui_active = 1;
         ui_win32_set_icon(wc.hInstance);
+        DragAcceptFiles(g_ui_hwnd, TRUE);
         ShowWindow(g_ui_hwnd, SW_SHOW);
         UpdateWindow(g_ui_hwnd);
         window_place_sample(g_ui_hwnd, 0, g_ui_native_w, g_ui_native_h);
@@ -6102,6 +6282,7 @@ static void ui_script_close(int by_system)
     if (by_system) sim_terminate(0);
     g_leave_request = SAVE_UI_CLOSE;
 }
+static void ui_script_drop(const char *path) { ui_dropped(path); }
 static void ui_set_window_title(const char *utf8) { (void)utf8; }
 static void ui_cursor_overlay_mode(int overlay_open) { (void)overlay_open; }
 static void ui_toggle_fullscreen(void) {}
@@ -6653,6 +6834,20 @@ int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
 {
     (void)err; (void)errsz;
     map_inspector_set_mode(&g_inspector, (MapInspectorMode)v->i);
+    return 0;
+}
+
+int host_apply_open_files(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    open_request_enable(v->i);
+    return 0;
+}
+
+int host_apply_recent_files(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    recents_enable(v->i);
     return 0;
 }
 
@@ -7829,6 +8024,19 @@ static int data_dir_prepare(char data_dir[1024])
     return 0;
 }
 
+/* A desktop starts programs in any folder, so everything that prefs_path does not
+ * say itself is named.  Paths are in the system code page; "" leaves one out. */
+static void ui_file_assoc_init(const char *prefs, const char *data_dir,
+                               const char *game_dir)
+{
+    static char path[3][HOST_PATH_MAX];
+    const char *from[3] = { prefs, data_dir, game_dir };
+    for (int i = 0; i < 3; i++)
+        if (!host_path_from_native(from[i], path[i], sizeof path[i])) return;
+    FileAssocCommand c = { NULL, path[0], path[1], path[2] };
+    file_assoc_use_desktop(&c);
+}
+
 int main(int argc, char **argv)
 {
 #ifdef __WIIU__
@@ -7839,6 +8047,12 @@ int main(int argc, char **argv)
 #ifdef LOVELOCK_MAC_APP
     (void)mac_app_enter_data_dir();
 #endif
+    /* First, so that Restart game does not open the file again. */
+    static char open_path[HOST_PATH_MAX];
+    if (open_request_take_args(&argc, argv, open_path, sizeof open_path) != 0) {
+        fprintf(stderr, "--open requires a file argument\n");
+        return 2;
+    }
     g_restart_argc = argc;
     g_restart_argv = argv;
     parse_wheel_script();
@@ -7962,7 +8176,10 @@ int main(int argc, char **argv)
         const char *env_prefs = getenv("SIMEARTH_PREFS");
         if (env_prefs) snprintf(prefs_path, sizeof prefs_path, "%s", env_prefs);
         else if (data_dir_set) snprintf(prefs_path, sizeof prefs_path, "%s/host.ini", data_dir);
-        else host_default_prefs_path(prefs_path, sizeof prefs_path);
+        else {
+            host_default_prefs_path(prefs_path, sizeof prefs_path);
+            g_prefs_default = 1;
+        }
     }
     if (prefs_path[0]) {
         char prefs_abs[1024];
@@ -8032,6 +8249,18 @@ int main(int argc, char **argv)
     }
     if (host_settings_export_env(hs) != 0) return 2;
     const HostSettingValue *val = hs->value;
+
+    char instance[64];
+    ui_instance_name(instance, sizeof instance);
+    open_request_enable(val[HOST_UI_SET_OPEN_FILES].i);
+    if (open_path[0]) {
+        if (open_request_enabled() && !hs->safe_mode &&
+            open_handoff_send(instance, open_path)) {
+            printf("The Lovelock that is already running opens '%s'.\n", open_path);
+            return 0;
+        }
+        (void)open_request_submit(open_path, OPEN_FROM_COMMAND_LINE);
+    }
 
     const char *game_dir = val[HOST_UI_SET_GAME_DIR].text;
     if (val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_DEFAULT) {
@@ -8449,6 +8678,14 @@ int main(int argc, char **argv)
         ui_headless_client_init();
         ui_clipboard_init();
         ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
+        autosave_start(val);
+        recents_enable(val[HOST_UI_SET_RECENT_FILES].i);
+        if (g_ui_active || getenv("SIMEARTH_INSTANCE")) open_handoff_listen(instance);
+        if (g_ui_active && !ui_scripted() && !hs->safe_mode)
+            ui_file_assoc_init(prefs_path, data_source == HOST_UI_SRC_PREFS ? "" :
+                               data_dir_set ? data_dir : ".",
+                               val[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_PREFS ?
+                               "" : game_dir);
         event_log_enable(val[HOST_UI_SET_EVENT_LOG].i);
         g_event_toast = val[HOST_UI_SET_EVENT_TOAST].i;
         ui_guide_init(val[HOST_UI_SET_GUIDE_SEEN].text, val[HOST_UI_SET_CHECKLIST].i);
@@ -8487,6 +8724,7 @@ int main(int argc, char **argv)
         g_sim_exit_code = crash_report_fault_exit_code();
     enhancements_checkpoint(&cpu, "exit");
     g_done = 1;
+    open_handoff_close();       /* the restarted game wants the name */
     audio_shutdown();
 
     if (host_fault) {
