@@ -45,6 +45,11 @@
   settings has a pointer speed, an optional acceleration, a ring around the game's
   pointer and a pointer two or three times as large.  The ring and the larger
   pointer are not in screenshots.  All are off by default.
+- **Import and export (`docs/SAVE_BUNDLES.md`, #39):** F9 > Import and export puts planets,
+  and backups if you like, into one file for another computer or to share.  An import shows
+  what is in the file before it copies anything, and never replaces a planet unless you
+  choose that; the old one is backed up first.  Damaged or unsafe files are refused.  Also
+  on the command line with `--export-saves` and `--import-saves`.
 
 ### Changed
 

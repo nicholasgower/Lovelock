@@ -1128,7 +1128,17 @@ void host_settings_print_help(FILE *out, const char *version)
         help_extra(out, sec, -1);
         fputs("\n", out);
     }
-    fputs("Other:\n"
+    fputs("Moving planets (docs/SAVE_BUNDLES.md; exits without starting the game):\n"
+          "  --export-saves FILE     put the planets of the save folder into FILE\n"
+          "    --planet NAME         only this planet file; can be repeated\n"
+          "    --with-backups        put the backups in as well\n"
+          "  --import-saves FILE     copy the planets in FILE to the save folder\n"
+          "    --if-exists MODE      if a name is taken: keep-both, skip or replace\n"
+          "                          (makes a backup).  Without it, nothing is\n"
+          "                          copied then, and the exit code is 3\n"
+          "    --dry-run             only list what would be copied\n"
+          "\n"
+          "Other:\n"
           "  --open FILE             load this .pla file; if Lovelock is already\n"
           "                          running, it does.  Just FILE works too\n"
           "  --safe-mode             start in a 1x window with default settings.\n"

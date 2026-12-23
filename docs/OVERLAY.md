@@ -37,6 +37,8 @@ its own layout and some have tabs of their own.
 | Load planet... | asks for a file, then loads it like a [quick-load](SAVE_SERVICE.md), with a question if progress is unsaved.  If the system has no file window, the game's own Load Planet opens after the same question.  After map edits only the game asks |
 | Recent planets | opens a list of the planets saved or loaded last ([OPEN_FILES.md](OPEN_FILES.md)) |
 | [Saved planets](SAVE_MANAGER.md), Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md) | open that page above the menu |
+| [Import and export](SAVE_BUNDLES.md) | open that page above the menu |
+| Settings, Reference, Map viewer, Planet dashboard, [Event log](EVENT_LOG.md), [Guide](GUIDE.md) | open that page above the menu |
 | Restart game... | asks, then restarts Lovelock |
 | Quit... | leaves; asks first if there is unsaved progress ([SAVE_SERVICE.md](SAVE_SERVICE.md#leaving)) |
 
@@ -675,6 +677,7 @@ every C test it finds:
 | `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
 | `tools/host_tests/save_sync_test.c` | 143 | names of conflict copies and names that are not, unfinished saves, files held open (Windows), reasons for the player |
+| `tools/host_tests/save_bundle_test.c` | 851 | bundles of planets: round trip, every changed byte and cut, hostile names, taken names, the game folder, the page at 3 sizes |
 | `tools/host_tests/window_size_test.c` | 4,756 | window size for each `scale`, aspect and monitor scaling, and moves between them |
 | `tools/host_tests/window_state_test.c` | 970 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_dpi_test.c` | 590 | monitor scaling at 100 to 300% ([QOL.md](QOL.md#monitor-scaling)): sizes, moving there and back, units, pointer, placement |

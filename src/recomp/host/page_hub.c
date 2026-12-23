@@ -47,6 +47,8 @@ static const HubEntry g_entries[] = {
       "Load, copy, rename or remove them.", NULL, HUB_PAGE, "saves", 0, 0 },
     { "recents", "Recent planets", "Load a planet that you saved or loaded before.",
       NULL, HUB_PAGE, "recents", 0, 0 },
+    { "bundle", "Import and export", "Put planets into one file for another computer or "
+      "to share them, or copy planets from such a file.", NULL, HUB_PAGE, "bundle", 0, 0 },
     { "settings", "Settings", "Picture, sound, keys, saves and extras.", "settings",
       HUB_PAGE, "settings", 0, 0 },
     { "reference", "Reference", "Look up how Lovelock and SimEarth work.",
