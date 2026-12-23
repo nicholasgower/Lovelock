@@ -32,7 +32,7 @@ playtest, a second or two of Geologic time at full speed left 1 of 3 painted and
 - **Energy.**  Undo returns what the stroke cost if every cell went back, and nothing
   if only some did.  Energy that has come back by itself is not returned twice: the
   amount used never goes below 0.  Redo takes the returned energy again, and is
-  refused if there is not enough.
+  refused if there is not enough.  With the Free energy assist it costs nothing.
 - **Effects elsewhere.**  Undo does not reverse what the simulation did because of the
   edit, such as weather or life on other cells.
 - The planet counts as changed afterwards, so the game asks before it is lost.
