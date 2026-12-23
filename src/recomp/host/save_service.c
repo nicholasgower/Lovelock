@@ -18,6 +18,7 @@
 #include "pla_file.h"
 #include "save_backup.h"
 #include "save_txn.h"
+#include "../file_dialog.h"
 #include "../runtime16.h"
 
 #include <errno.h>
@@ -90,6 +91,7 @@ static struct {
     uint32_t planet_no;         /* changes with every new or loaded planet */
     uint32_t asked_no;          /* the one the request was made for */
     int new_planet;             /* started; take both once it is set up */
+    char file[HOST_PATH_MAX];   /* save_service_current_file() */
     const char *seen[2][16];    /* hooks that have fired, for the trace */
 } g;
 
@@ -379,6 +381,7 @@ static void do_load(CPU *cpu)
     /* No current file: Save Planet asks for a name, so it cannot overwrite the
      * loaded file or the previous planet's by accident. */
     name[0] = 0;
+    g.file[0] = 0;
     *flag = 0;
     g.planet_no++;
     if (ok) g.player = g.any = progress_now(cpu);
@@ -513,6 +516,18 @@ static int is_saved_message(CPU *cpu)
     return n && len >= n && !strcmp(text + len - n, want);
 }
 
+/* The game remembers the name the file dialog gave it, which stands for a host
+ * path.  Names typed in the game's own picker are not resolved. */
+static void remember_file(CPU *cpu)
+{
+    const char *name = (const char *)cpu->mem + at(NAME_SEG, NAME_OFF);
+    if (!file_dialog_lookup_mapping(name, NULL, g.file, sizeof g.file))
+        g.file[0] = 0;
+    if (trace_enabled()) trace_log("[SERVICE] file '%s'\n", g.file);
+}
+
+const char *save_service_current_file(void) { return g.file; }
+
 /* Follow the player's own saves, loads and new planets. */
 static void watch(CPU *cpu, const char *fn)
 {
@@ -520,15 +535,19 @@ static void watch(CPU *cpu, const char *fn)
         if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu)) {
             g.player = g.any = progress_now(cpu);
             fired(1, fn);
+            remember_file(cpu);
         }
     } else if (!strcmp(fn, "fn_094B3")) {
         /* The reader clears the old planet, and after a good load the event
          * loop refreshes again. */
-        if (stack_word(cpu, 1) == CS_SAVE_LOAD || stack_word(cpu, 1) == CS_EVENT_LOOP)
+        if (stack_word(cpu, 1) == CS_SAVE_LOAD || stack_word(cpu, 1) == CS_EVENT_LOOP) {
             g.planet_no++;
+            g.file[0] = 0;                      /* the old planet's */
+        }
         if (stack_word(cpu, 1) == CS_EVENT_LOOP) {
             g.player = g.any = progress_now(cpu);
             fired(1, fn);
+            remember_file(cpu);
         }
     } else if (!strcmp(fn, "fn_03D4C")) {
         /* Every other caller is a planet entering a new age. */
@@ -536,6 +555,7 @@ static void watch(CPU *cpu, const char *fn)
         if (cs != CS_FILE_MENU && cs != CS_NEW_PLANET) return;
         g.new_planet = 1;
         g.planet_no++;
+        g.file[0] = 0;              /* now, or closing could overwrite it */
         if (trace_enabled()) trace_log("[SERVICE] new planet\n");
         fired(1, fn);
     } else if (g.new_planet && !strcmp(fn, "fn_04CA4")) {

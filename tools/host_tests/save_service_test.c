@@ -19,6 +19,7 @@
 #define _XOPEN_SOURCE 700       /* putenv */
 #endif
 #include "host_test.h"
+#include "recomp/file_dialog.h"
 #include "recomp/runtime16.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/host_error.h"
@@ -65,6 +66,14 @@ static struct {
 static const char *g_game_dir = "";
 
 const char *sim_runtime_game_dir(void) { return g_game_dir; }
+/* The names that the host's file dialog hands to the game. */
+int file_dialog_lookup_mapping(const char *dos, int *kind, char *out, size_t n)
+{
+    (void)kind;
+    if (strcmp(dos, "LVLKS001.PLA")) return 0;
+    snprintf(out, n, "%s", "own.pla");
+    return 1;
+}
 int trace_enabled(void) { return 0; }
 void trace_log(const char *fmt, ...) { (void)fmt; }
 void recomp_run_tail(CPU *cpu) { (void)cpu; }
@@ -656,10 +665,203 @@ static void test_ui(void)
     CHECK(file_size("work/quick/slot_1.pla") < 0);
 }
 
+static struct { int calls, result; const char *path; } g_dialog;
+
+static int ask_name(char *out, size_t n)
+{
+    g_dialog.calls++;
+    snprintf(out, n, "%s", g_dialog.path);
+    return g_dialog.result;
+}
+
+/* Ask to leave and press keys: T = Tab, E = Enter, X = Esc.  Cancel has the
+ * focus, so T is Save and TT is Don't save. */
+static SaveUiLeave leave(SaveUiLeave how, const char *keys)
+{
+    CHECK(save_ui_may_leave(&g_cpu, how) == 0);
+    CHECK(!host_pages_modal_open(&g_pages) && !save_ui_leave_ready());
+    pass();
+    CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE));
+    CHECK(save_ui_may_leave(&g_cpu, how) == 0);     /* closed again: same one */
+    for (; *keys; keys++)
+        host_pages_key(&g_pages, *keys == 'T' ? HOST_UI_KEY_TAB :
+                       *keys == 'E' ? HOST_UI_KEY_ENTER : HOST_UI_KEY_ESCAPE, 0);
+    for (int i = 0; i < 20; i++) {
+        pass();
+        SaveUiLeave ready = save_ui_leave_ready();
+        if (ready) return ready;
+    }
+    CHECK(!host_pages_modal_open(&g_pages));
+    return (SaveUiLeave)0;
+}
+
+static void test_leave(void)
+{
+    HwRect r;
+    setup();
+    host_pages_init(&g_pages, NULL);
+    host_pages_set_client(&g_pages, 1280, 700);
+    CHECK(host_osd_init(&g_pages) == 0 && save_ui_init(&g_pages) == 0);
+    save_ui_set_ask_name(ask_name);
+    memset(&g_dialog, 0, sizeof g_dialog);
+    g_dialog.path = "asked.pla";
+
+    put16(DG(0x0ABE), 0);
+    CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 1);   /* no planet */
+    put16(DG(0x0ABE), 1);
+
+    CHECK(!leave(SAVE_UI_CLOSE, "E") && !leave(SAVE_UI_CLOSE, "X"));
+    CHECK(!leave(SAVE_UI_RESTART, "TTTE"));
+    CHECK(leave(SAVE_UI_RESTART, "TTE") == SAVE_UI_RESTART);
+    CHECK(leave(SAVE_UI_CLOSE, "TTE") == SAVE_UI_CLOSE);
+    CHECK(g_dialog.calls == 0 && file_size("asked.pla") < 0);
+
+    /* Save, without a file: cancelled, no dialog, refused, failed, saved. */
+    CHECK(!strcmp(save_service_current_file(), ""));
+    g_dialog.result = FILE_DIALOG_RESULT_CANCELLED;
+    CHECK(!leave(SAVE_UI_CLOSE, "TE") && g_dialog.calls == 1);
+    CHECK(!strcmp(osd(), "Not saved, so the game stays open."));
+    g_dialog.result = FILE_DIALOG_RESULT_UNAVAILABLE;
+    CHECK(!leave(SAVE_UI_CLOSE, "TE") && strstr(osd(), "Save dialog did not work"));
+    g_dialog.result = FILE_DIALOG_RESULT_CHOSEN;
+    CHECK(mkdir_p("game"));
+    g_game_dir = "game";
+    g_dialog.path = "game/asked.pla";
+    CHECK(!leave(SAVE_UI_CLOSE, "TE") && strstr(osd(), "original game folder"));
+    g_game_dir = "";
+    rmdir("game");
+    g_dialog.path = "asked.pla";
+    static char on[] = "SIMEARTH_SAVE_FAULT=short:20000",
+                off[] = "SIMEARTH_SAVE_FAULT=";
+    putenv(on);
+    CHECK(!leave(SAVE_UI_CLOSE, "TE") && strstr(osd(), "disk may be full"));
+    putenv(off);
+    guest.busy = 1;
+    CHECK(!leave(SAVE_UI_CLOSE, "TE") && strstr(osd(), "menu or dialog"));
+    guest.busy = 0;
+    CHECK(save_service_unsaved(&g_cpu) && file_size("asked.pla") < 0);
+    CHECK(leave(SAVE_UI_CLOSE, "TE") == SAVE_UI_CLOSE);
+    CHECK(file_size("asked.pla") == PLA_FILE_SIZE);
+    CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 1);   /* nothing to lose */
+
+    /* The planet's own file is used without asking, and backed up. */
+    strcpy((char *)g_cpu.mem + 0x69000, "LVLKS001.PLA");
+    CHECK(native_save() == 1 && !strcmp(save_service_current_file(), "own.pla"));
+    remove("own.pla");
+    damage("asked.pla", "own.pla", 5000, -1, 0);
+    step();
+    int calls = g_dialog.calls, had = backups();
+    static char no_copy[] = "SIMEARTH_SAVE_FAULT=backup";
+    putenv(no_copy);
+    CHECK(!leave(SAVE_UI_CLOSE, "TE") && strstr(osd(), "could not be backed up"));
+    putenv(off);
+    CHECK(file_size("own.pla") == 5000 && backups() == had);
+    CHECK(leave(SAVE_UI_CLOSE, "TE") == SAVE_UI_CLOSE);
+    CHECK(g_dialog.calls == calls && backups() == had + 1);
+    CHECK(file_size("own.pla") == PLA_FILE_SIZE);
+    /* A quick-load or a new planet has no file. */
+    CHECK(save_ui_load("asked.pla", "x"));
+    passes();
+    CHECK(!strcmp(save_service_current_file(), ""));
+    strcpy((char *)g_cpu.mem + 0x69000, "LVLKS001.PLA");
+    CHECK(native_save() == 1 && save_service_current_file()[0]);
+    uint16_t v[4] = { 0, 0, 0, 0 };
+    enter(0x0BA9, "fn_03D4C", 4, v);
+    pass();
+    CHECK(!strcmp(save_service_current_file(), ""));
+
+    /* Nor while the new planet is being set up, or after a load that failed. */
+    static const struct { uint16_t cs; const char *fn; } gone[] = {
+        { 0x0BA9, "fn_03D4C" }, { 0x2E55, "fn_094B3" } };
+    for (int i = 0; i < 2; i++) {
+        strcpy((char *)g_cpu.mem + 0x69000, "LVLKS001.PLA");
+        CHECK(native_save() == 1 && save_service_current_file()[0]);
+        remove("own.pla");
+        damage("asked.pla", "own.pla", 5000, -1, 0);
+        step();
+        enter(gone[i].cs, gone[i].fn, 4, v);
+        guest.busy = 1;                     /* fn_04CA4 has not run yet */
+        calls = g_dialog.calls;
+        g_dialog.result = FILE_DIALOG_RESULT_CANCELLED;
+        CHECK(!leave(SAVE_UI_CLOSE, "TE") && g_dialog.calls == calls + 1);
+        CHECK(file_size("own.pla") == 5000);
+        guest.busy = 0;
+        pass();
+    }
+
+    /* It replaces an open load question. */
+    step();
+    CHECK(save_ui_load("asked.pla", "x"));
+    passes();
+    CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE));
+    CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 0);
+    passes();
+    for (int i = 0; i < 3; i++) {
+        static const int size[][2] = { { 320, 200 }, { 640, 350 }, { 2560, 1440 } };
+        host_pages_set_client(&g_pages, size[i][0], size[i][1]);
+        for (int b = 0; b < 3; b++)
+            CHECK(save_ui_button(b, &r) && r.x >= 0 && r.x + r.w <= size[i][0]);
+    }
+    CHECK(save_ui_button(1, &r));
+    host_pages_mouse(&g_pages, HW_MOUSE_DOWN, r.x + 4, r.y + 4, 0, 0);
+    pass();
+    CHECK(save_ui_leave_ready() == SAVE_UI_CLOSE && !save_ui_leave_ready());
+
+    /* And a confirmed load that still waits for the game. */
+    for (int i = 0; i < 2; i++) {
+        uint16_t was = get16(DG(0x0AC0));
+        CHECK(save_ui_load("asked.pla", "x"));
+        passes();
+        guest.busy = 1;
+        host_pages_key(&g_pages, HOST_UI_KEY_TAB, 0);
+        host_pages_key(&g_pages, HOST_UI_KEY_ENTER, 0);
+        for (int k = 0; k < 20; k++) pass();
+        CHECK(save_service_busy());
+        CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_RESTART) == 0);
+        passes();
+        CHECK(host_pages_is_open(&g_pages, SAVE_UI_PAGE) && save_ui_button(2, &r));
+        host_pages_key(&g_pages, HOST_UI_KEY_ESCAPE, 0);
+        guest.busy = 0;
+        passes();
+        CHECK(!save_service_busy() && get16(DG(0x0AC0)) == was);
+    }
+
+    /* Nobody is asked once a quick-save has saved everything. */
+    step();
+    save_ui_quick_save(3);
+    save_ui_poll(g_now);
+    CHECK(save_service_busy() && save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 0);
+    passes();
+    CHECK(!host_pages_modal_open(&g_pages) && save_ui_leave_ready() == SAVE_UI_CLOSE);
+
+    /* With nothing unsaved, a quick-save still finishes before the game ends,
+     * whether it has been handed over yet or not.  If it fails, the game stays. */
+    for (int i = 0; i < 4; i++) {
+        CHECK(!save_service_unsaved(&g_cpu));
+        remove("work/quick/slot_3.pla");
+        guest.busy = i >= 2;
+        save_ui_quick_save(3);
+        if (i & 1) save_ui_poll(g_now);
+        CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 0);
+        SaveUiLeave ready = (SaveUiLeave)0;
+        for (int k = 0; k < 20 && !ready; k++) {
+            pass();
+            ready = save_ui_leave_ready();
+        }
+        CHECK(!host_pages_modal_open(&g_pages) && !save_service_busy());
+        CHECKF(ready == (i < 2 ? SAVE_UI_CLOSE : 0) &&
+               (file_size("work/quick/slot_3.pla") == PLA_FILE_SIZE) == (i < 2),
+               "case %d: %d, %s", i, (int)ready, osd());
+        CHECK(i < 2 || strstr(osd(), "menu or dialog"));
+    }
+    guest.busy = 0;
+    CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 1);
+}
+
 int main(void)
 {
     static const char *const files[] = {
-        "a.pla", "auto.pla", "bad.pla", "work/quick/slot_1.pla",
+        "a.pla", "auto.pla", "bad.pla", "asked.pla", "own.pla", "work/quick/slot_1.pla",
         "work/quick/slot_2.pla", "work/quick/slot_3.pla" };
     for (int i = 0; i < 2; i++) {
         (void)host_list_dir("work/backups", count_backup, &g_cpu);
@@ -671,6 +873,7 @@ int main(void)
         test_other_planet();
         test_player();
         test_ui();
+        test_leave();
     }
     rmdir("work/backups");
     rmdir("work/quick");

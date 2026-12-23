@@ -21,7 +21,7 @@ static const HostReferenceEntry g_entries[] = {
       "Lovelock has its own settings, apart from the game's Options menu.  They "
       "are sorted into tabs, and each one explains itself when you select it.\n\n"
       "Most changes work at once.  The others tell you that they need a "
-      "restart.  Restarting loses unsaved progress, so save your planet first.\n\n"
+      "restart.  If the planet has unsaved progress, Lovelock asks first.\n\n"
       "Ctrl+Shift+F9 opens the settings during the game even if you change "
       "their shortcut.  While a Lovelock page is open, it closes that page.",
       "options preferences F9 restart reset defaults", HOST_ACTION_OVERLAY,
@@ -142,9 +142,13 @@ static const HostReferenceEntry g_entries[] = {
       "docs/PLAYTEST.md, snapshot; docs/SAVE_FORMAT.md, PCX" },
     { "quitting", HOST_REF_SAVES, "Quitting",
       "Choose Quit in the File menu.  If a planet is running, the game asks "
-      "whether to save it, throw the changes away or keep playing.",
-      "exit close leave discard", NULL,
-      "docs/PLAYTEST.md, clean quit; window 25 in docs/GUEST_UI.md" },
+      "whether to save it, throw the changes away or keep playing.\n\n"
+      "If you close the window instead, for example with Alt+F4, or restart from "
+      "the settings ({overlay}), Lovelock asks the same when there is "
+      "unsaved progress.",
+      "exit close leave discard alt+f4 restart", NULL,
+      "docs/PLAYTEST.md, clean quit; window 25 in docs/GUEST_UI.md; "
+      "docs/SAVE_SERVICE.md, Leaving" },
 
     /* ---- Display and sound ---------------------------------------------- */
     { "fullscreen", HOST_REF_PICTURE_SOUND, "Fullscreen",

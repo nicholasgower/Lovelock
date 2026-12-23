@@ -126,6 +126,27 @@ Known limits:
   as lost: `0ABE` is set to 0 even if it looks valid, and the outcome says so.
   The checks make this unlikely; it was only seen in unit tests.
 
+### Leaving
+
+`save_ui_may_leave()` uses the same check when the window is closed or the game is
+restarted, and asks Save, Don't save or Cancel.  `main.c` ends the game when
+`save_ui_leave_ready()` says so, after the save is on disk.
+
+- `save_service_current_file()` is the file from the player's last save or load
+  through the host's file dialog.  A new planet and any load clear it at
+  once, before the new planet is ready.  Names typed
+  in the game's own picker are not known, so the Save dialog opens for those.
+- SDL sends a window event before `SDL_QUIT` when the window is closed.  `SDL_QUIT`
+  alone is a signal or the system and ends the game at once.  Cmd+Q on macOS also
+  looks like that, so it does not ask.
+- Windows sends no `WM_CLOSE` when it shuts down.
+- Leaving cancels a load that still waits for the game.  A quick-save requested just
+  before finishes first; if it fails and nothing else is unsaved, the game stays open
+  to show why.  Unsaved progress is checked again before the question.
+- Alt+F4 is kept from the game.  Its key table has F4 (`DGROUP:1052`, `083E`) but not
+  the BIOS code for Alt+F4 (`6B00`), while the host would send it as F4.
+- Restart skips the settings page's own confirmation when this question follows.
+
 ## 5. What a load changes
 
 | State | After a load |

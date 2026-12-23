@@ -540,6 +540,7 @@ static int ui_reset_tab(const HostUi *ui)       /* -1 = all */
     return ui->confirm_row == HOST_UI_ROW_RESET_TAB ? ui->tab : -1;
 }
 
+static int ui_confirm_restart(HostUi *ui);
 /* A hidden row also stands for something this session would save when it ends,
  * so a reset has to reach it even if nothing is saved yet. */
 static void ui_reset_unsaved(HostUi *ui, int tab)
@@ -556,6 +557,11 @@ static void ui_reset_unsaved(HostUi *ui, int tab)
 static void ui_open_confirm(HostUi *ui, int row)
 {
     ui->confirm_row = row;
+    if (row == HOST_UI_ROW_RESTART && ui->host.asks_restart &&
+        ui->host.asks_restart(ui->host.user)) {
+        ui_confirm_restart(ui);
+        return;
+    }
     if (row != HOST_UI_ROW_RESTART) {
         int n, locked, hidden, tab = ui_reset_tab(ui);
         ui_reset_count(ui, tab, &n, &locked, &hidden);

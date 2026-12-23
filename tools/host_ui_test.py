@@ -689,6 +689,19 @@ class BootSuite:
                 fails.append(f"guest keys {got}, expected {want}")
             return r, fails
 
+        # Alt+F4 is not for the game.  Windows leaves closing to the program; SDL
+        # does it before it reports the key.
+        r = self.run("alt_f4", g, prefs_body="# c\n", env_extra=env, seconds=4,
+                     ui_script="2500:press:Alt+F4")
+        closes = b"SDL2" not in self.exe.read_bytes()
+        fails = []
+        if ("[HOST] leaving: close" in r["text"], r["rc"]) != (
+                (True, 0) if closes else (False, 3)):
+            fails.append(f"exit {r['rc']}, closes: {closes}")
+        if "+3E" in guest_keys(r["text"]):
+            fails.append("the game saw F4")
+        self.check("alt_f4", fails)
+
         # Scan codes: 1D Ctrl, 1E A, 2D X, 2E C, 2F V, 38 Alt, 14 T, 2A Shift.
         r, fails = run("clipboard_edit", [
             "press:F9", *["press:TAB"] * 4, "press:ENTER",
@@ -1300,6 +1313,16 @@ class BootSuite:
             lines = re.findall(r"\[ENH\] mute-focus ([^\r\n]*)", r["text"])
             self.check(name, [] if lines[-len(want):] == want and r["rc"] == 3
                        else [f"exit {r['rc']}, {lines}"])
+        # Closing the window goes through the check for unsaved progress; the
+        # system ending the program does not.
+        for name, event, want in (("sdl_close_asks", "close", 1),
+                                  ("sdl_quit_ends", "quit", 0)):
+            r = self.run(name, g, prefs_body=body, seconds=6,
+                         env_extra={**env, "SIMEARTH_ASK_BEFORE_CLOSE": "1"},
+                         ui_script=f"2500:{event}")
+            got = r["text"].count("[HOST] leaving: close")
+            self.check(name, [] if got == want and r["rc"] == 0
+                       else [f"exit {r['rc']}, {got} checks, expected {want}"])
         # The start check must agree with SDL when the window does have focus.
         r = self.run("sdl_starts_focused", g + ["--enhance", "mute-focus"],
                      prefs_body=body, env_extra=env, seconds=2)

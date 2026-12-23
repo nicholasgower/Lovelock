@@ -16,6 +16,10 @@
   another.  Slots are ordinary `.pla` files in `work/quick/`.  A damaged slot or
   a full disk gives a message and leaves the planet running.  All six shortcuts
   can be changed on the Keyboard shortcuts page.
+- **Asks before closing (`docs/QOL.md`, #31):** closing the window or restarting
+  with unsaved progress now asks: Save, Don't save or Cancel.  Save uses the
+  planet's own file, or opens the Save dialog if it has none.  If saving fails or
+  you cancel it, the game stays open.
 - **In-game reference (`docs/OVERLAY.md`, #23):** Ctrl+F2 opens a searchable page
   about Lovelock's shortcuts and settings, saving, display, sound and the main
   ideas of SimEarth.  It shows the shortcuts you have set, and Ctrl+F2 or Esc
@@ -173,6 +177,11 @@
 
 ### Fixed
 
+- **Alt+F4:** it now closes the window in Windows builds without SDL2.  In all builds
+  it no longer opens the game's Models menu.
+- **Saving under a name without `.pla`:** if you type `mars` and `mars.pla` exists,
+  the Save dialog now opens again so that you can confirm or choose another name.
+  Before, the Linux dialog could replace that file without asking.
 - **Mute changed while another window is active (#69):** with `mute-focus` on, a
   mute change made while the window was not active was lost when you came back, and
   unmuting then made sound at once.  Your choice is now kept, and the game stays

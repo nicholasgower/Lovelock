@@ -30,6 +30,8 @@
 #include "recomp/host/guest_state.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_text.h"
+#include "recomp/host/save_service.h"
+#include "recomp/host/save_txn.h"
 #include "recomp/host/save_ui.h"
 #include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
@@ -1153,7 +1155,6 @@ static void wiiu_pointer_stick_axis(int axis, Sint16 value)
 #endif /* __WIIU__ */
 #elif defined(_WIN32)
 static HWND g_ui_hwnd;
-static int g_ui_closed;
 static int g_ui_file_dialog_modal;
 static uint8_t g_ui_bgr[UI_FB_MAX_PIXELS * 3];
 static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp);
@@ -2004,6 +2005,57 @@ static void ui_host_ui_meters(void *user, AudioMeters *out)
     audio_get_meters(out);
 }
 
+/* ---- leaving ------------------------------------------------------------- */
+
+static CPU *g_ui_cpu;
+static SaveUiLeave g_leave_request;
+
+/* Only a person can answer a question.  SIMEARTH_ASK_BEFORE_CLOSE=1 or 0
+ * decides it for tests. */
+static int ui_asks_before_leaving(void)
+{
+    static const char *const scripted[] = {
+        "SIMEARTH_HEADLESS", "SIMEARTH_UI_SCRIPT", "SIMEARTH_KEYS",
+        "SIMEARTH_KEY_SCRIPT", "SIMEARTH_MOUSE_SCRIPT" };
+    const char *v = getenv("SIMEARTH_ASK_BEFORE_CLOSE");
+    if (!SAVE_TXN_SUPPORTED || !g_ui_cpu) return 0;
+    if (v && *v) return *v != '0';
+    for (size_t i = 0; i < sizeof scripted / sizeof scripted[0]; i++)
+        if ((v = getenv(scripted[i])) != NULL && *v) return 0;
+    return g_ui_active;
+}
+
+static int ui_asks_restart(void *user)
+{
+    (void)user;
+    return ui_asks_before_leaving() && save_service_unsaved(g_ui_cpu);
+}
+
+static int ui_ask_save_name(char *out, size_t n)
+{
+    return (int)file_dialog_ask_save(g_ui_cpu, out, n);
+}
+
+static void ui_show_window(void);
+
+/* Returns 1 when it is time to end the game. */
+static int ui_leave_poll(void)
+{
+    SaveUiLeave how = g_leave_request;
+    g_leave_request = (SaveUiLeave)0;
+    if (!how) {
+        how = save_ui_leave_ready();
+    } else if (ui_asks_before_leaving() && !save_ui_may_leave(g_ui_cpu, how)) {
+        ui_show_window();       /* a minimized window can be closed too */
+        how = (SaveUiLeave)0;
+    }
+    if (!how) return 0;
+    if (how == SAVE_UI_RESTART) g_restart_pending = 1;
+    if (trace_enabled())
+        trace_log("[HOST] leaving: %s\n", how == SAVE_UI_RESTART ? "restart" : "close");
+    return 1;
+}
+
 static unsigned ui_host_ui_mute_sources(void *user)
 {
     (void)user;
@@ -2013,12 +2065,12 @@ static unsigned ui_host_ui_mute_sources(void *user)
 static int ui_check_host_restart(void)
 {
     if (!host_ui_take_restart_request(&g_host_ui)) return g_restart_pending ? 1 : 0;
-    g_restart_pending = 1;
+    g_leave_request = SAVE_UI_RESTART;
     host_log_line("Lovelock %s restart requested from settings overlay\n",
                   SIMEARTH_VERSION);
     if (trace_enabled())
         trace_log("[UI] host_restart_requested\n");
-    return 1;
+    return 0;                   /* ui_leave_poll() decides */
 }
 
 /* ---- host shortcuts ------------------------------------------------------
@@ -2247,6 +2299,8 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
                 missing);
     host_osd_init(host_ui_pages(&g_host_ui));
     save_ui_init(host_ui_pages(&g_host_ui));
+    save_ui_set_ask_name(ui_ask_save_name);
+    g_ui_cpu = cpu;
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
@@ -2270,13 +2324,17 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  * fills the in-memory clipboard that replaces the real one in these runs.
  * window goes through the backend's window event handler; no window changes.
  * start-unfocused makes the SDL2 start check find no focus, because SDL's dummy
- * driver always gives it. */
+ * driver always gives it.
+ *
+ * ms:close acts like the window's close button and ms:quit like the system
+ * ending the program. */
 #define UI_SCRIPT_MAX_EV 256
 enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
     UI_SCRIPT_CLICK,
-    UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINPOS
+    UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINPOS,
+    UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT
 };
 enum UiWindowEvent { UI_WIN_FOCUS, UI_WIN_BLUR, UI_WIN_MINIMIZE, UI_WIN_RESTORE };
 struct UiScriptEv {
@@ -2294,6 +2352,7 @@ static int g_ui_script_parsed;
 static int g_ui_script_unfocused;   /* window:start-unfocused */
 static void ui_client_snapshot(const char *name);
 static void ui_script_native_key(const char *name, int down);
+static void ui_script_close(int by_system);
 static void ui_script_window(enum UiWindowEvent event);
 static void ui_script_native_click(int x, int y);
 
@@ -2439,6 +2498,12 @@ static void ui_script_parse(void)
             size_t n = segn - 5;
             if (n >= sizeof e->name) n = sizeof e->name - 1;
             memcpy(e->name, seg + 5, n);
+        } else if ((segn == 5 && strncmp(seg, "close", 5) == 0) ||
+                   (segn == 4 && strncmp(seg, "quit", 4) == 0)) {
+            struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+            memset(e, 0, sizeof *e);
+            e->ms = ms;
+            e->kind = seg[0] == 'c' ? UI_SCRIPT_CLOSE : UI_SCRIPT_QUIT;
         } else if (segn > 6 && strncmp(seg, "stall:", 6) == 0) {
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
@@ -2800,6 +2865,10 @@ static int host_ui_script_poll(void)
 #endif
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
+        else if (e->kind == UI_SCRIPT_CLOSE)
+            ui_script_close(0);
+        else if (e->kind == UI_SCRIPT_QUIT)
+            ui_script_close(1);
         if (ui_check_host_restart()) return 1;
     }
     return 0;
@@ -4050,6 +4119,10 @@ static void sdl_key_down(const SDL_KeyboardEvent *ev)
     SDL_Keycode sym = ev->keysym.sym;
     Uint8 mod = ev->keysym.mod;
     unsigned hmods = sdl_host_ui_mods(ev->keysym.mod);
+    /* SDL or the window manager closes the window.  The game would take it for
+     * F4 and open a menu. */
+    if (sym == SDLK_F4 && (ev->keysym.mod & KMOD_ALT) &&
+        !(ev->keysym.mod & KMOD_CTRL)) return;
     if (ui_host_key_down(sdl_host_ui_key(sym, sc, hmods),
                          sdl_binding(&ev->keysym), ev->repeat))
         return;
@@ -4189,6 +4262,42 @@ static void ui_script_native_key(const char *name, int down)
     ui_pending_resolve();
 }
 
+static void ui_show_window(void)
+{
+    if (!g_sdl_win) return;
+    if (SDL_GetWindowFlags(g_sdl_win) & SDL_WINDOW_MINIMIZED)
+        SDL_RestoreWindow(g_sdl_win);
+    SDL_RaiseWindow(g_sdl_win);
+}
+
+static void ui_end_window(void)
+{
+    if (g_ui_active)
+        window_place_sample(g_sdl_win, g_sdl_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
+    g_ui_active = 0;
+}
+
+/* SIMEARTH_UI_SCRIPT close/quit: the events SDL would send. */
+static void ui_script_close(int by_system)
+{
+    SDL_Event ev;
+    if (!g_ui_active) {
+        if (by_system) sim_terminate(0);
+        g_leave_request = SAVE_UI_CLOSE;
+        return;
+    }
+    memset(&ev, 0, sizeof ev);
+    if (!by_system) {
+        ev.type = SDL_WINDOWEVENT;
+        ev.window.event = SDL_WINDOWEVENT_CLOSE;
+        SDL_PushEvent(&ev);
+        memset(&ev, 0, sizeof ev);
+    }
+    ev.type = SDL_QUIT;
+    SDL_PushEvent(&ev);
+}
+
 static void sdl_window_event(Uint8 event, int minimized)
 {
     ui_set_minimized(minimized);
@@ -4260,15 +4369,28 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     ui_speed_poll(cpu);
+    if (ui_leave_poll()) {
+        ui_end_window();
+        sim_terminate(0);
+        return;
+    }
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
     }
     if (!ui_pump_due()) return;
+    static int close_event;
     SDL_Event ev;
     while (SDL_PollEvent(&ev)) {
         switch (ev.type) {
             case SDL_QUIT:
+                /* Closing the window sends a window event first.  Without it,
+                 * a signal or the system wants the program to end now. */
+                if (close_event) {
+                    close_event = 0;
+                    g_leave_request = SAVE_UI_CLOSE;
+                    break;
+                }
                 window_place_sample(g_sdl_win, g_sdl_fullscreen, g_ui_native_w,
                                     g_ui_native_h);
                 g_ui_active = 0;
@@ -4280,6 +4402,7 @@ void platform_ui_poll(CPU *cpu)
                 break;
 #endif
             case SDL_WINDOWEVENT:
+                if (ev.window.event == SDL_WINDOWEVENT_CLOSE) close_event = 1;
                 sdl_window_event(ev.window.event, sdl_minimized());
                 break;
             case SDL_TEXTINPUT:
@@ -4808,6 +4931,12 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             int repeat = (lp & (1 << 30)) != 0;
             int is_alt = wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU;
             unsigned hmods = win32_host_ui_mods();
+            /* Alt+F4, as DefWindowProc does it.  The game has no use for it,
+             * but would take it for F4 and open a menu. */
+            if (msg == WM_SYSKEYDOWN && wp == VK_F4 && (lp & (1L << 29))) {
+                if (!repeat) ui_wndproc(hwnd, WM_CLOSE, 0, 0);
+                return 0;
+            }
             if (ui_host_key_down(win32_host_ui_key(wp, hmods),
                                  win32_binding(wp, lp), repeat))
                 return 0;
@@ -4990,7 +5119,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             }
             return 0;
         case WM_CLOSE:
-            g_ui_closed = 1;
+            g_leave_request = SAVE_UI_CLOSE;        /* at the next poll */
             return 0;
         case WM_DESTROY:
             win32_free_overlay();
@@ -5382,6 +5511,31 @@ void platform_ui_init(void)
     }
 }
 
+static void ui_show_window(void)
+{
+    if (!g_ui_hwnd) return;
+    if (IsIconic(g_ui_hwnd)) ShowWindow(g_ui_hwnd, SW_RESTORE);
+    SetForegroundWindow(g_ui_hwnd);
+}
+
+static void ui_end_window(void)
+{
+    if (g_ui_hwnd)
+        window_place_sample(g_ui_hwnd, g_win_fullscreen, g_ui_native_w,
+                            g_ui_native_h);
+    g_ui_active = 0;
+    if (g_ui_hwnd) { DestroyWindow(g_ui_hwnd); g_ui_hwnd = NULL; }
+}
+
+/* SIMEARTH_UI_SCRIPT close/quit.  Windows ends a program without asking it, so
+ * only close has a message. */
+static void ui_script_close(int by_system)
+{
+    if (by_system) sim_terminate(0);
+    if (g_ui_hwnd) PostMessageA(g_ui_hwnd, WM_CLOSE, 0, 0);
+    else g_leave_request = SAVE_UI_CLOSE;
+}
+
 void platform_ui_poll(CPU *cpu)
 {
     if (g_wheel_script_i < g_wheel_script_n) wheel_script_poll();
@@ -5393,6 +5547,11 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     ui_speed_poll(cpu);
+    if (ui_leave_poll()) {
+        ui_end_window();
+        sim_terminate(0);
+        return;
+    }
     if (!g_ui_active) {
         ui_title_poll_headless(cpu);
         return;
@@ -5405,15 +5564,6 @@ void platform_ui_poll(CPU *cpu)
     }
     ui_pending_resolve();
     if (ui_check_host_restart() || g_restart_pending) {
-        sim_terminate(0);
-        return;
-    }
-    if (g_ui_closed) {
-        window_place_sample(g_ui_hwnd, g_win_fullscreen, g_ui_native_w,
-                            g_ui_native_h);
-        g_ui_active = 0;
-        g_ui_closed = 0;
-        if (g_ui_hwnd) { DestroyWindow(g_ui_hwnd); g_ui_hwnd = NULL; }
         sim_terminate(0);
         return;
     }
@@ -5435,6 +5585,12 @@ void platform_ui_poll(CPU *cpu)
 }
 #else
 void platform_ui_init(void) {}
+static void ui_show_window(void) {}
+static void ui_script_close(int by_system)
+{
+    if (by_system) sim_terminate(0);
+    g_leave_request = SAVE_UI_CLOSE;
+}
 static void ui_set_window_title(const char *utf8) { (void)utf8; }
 static void ui_cursor_overlay_mode(int overlay_open) { (void)overlay_open; }
 static void ui_toggle_fullscreen(void) {}
@@ -5461,6 +5617,10 @@ void platform_ui_poll(CPU *cpu)
         return;
     }
     ui_speed_poll(cpu);
+    if (ui_leave_poll()) {
+        sim_terminate(0);
+        return;
+    }
     ui_title_poll_headless(cpu);
 }
 #endif
@@ -6869,6 +7029,7 @@ int main(int argc, char **argv)
         hui.opened = ui_host_ui_opened;
         hui.closed = ui_host_ui_closed;
         hui.log = ui_host_ui_log;
+    hui.asks_restart = ui_asks_restart;
         hui.close_key = ui_close_key;
         hui.test_tone = ui_host_ui_test_tone;
         hui.meters = ui_host_ui_meters;
