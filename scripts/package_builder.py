@@ -2,7 +2,7 @@
 """Build the Lovelock RecompLauncher-oriented portable release archives.
 
 The shipped programs are setup/play bootstraps; they contain no lifted game
-code.  Each archive carries pinned build tools (Python, Zig, Linux SDL2) and
+code.  Each archive carries pinned build tools (Python, Zig, SDL2) and
 the project's MIT-licensed runtime/lift sources.  --prepare on the player's PC
 lifts and compiles their own SimEarth copy under {data}.
 
@@ -11,8 +11,8 @@ Usage:
   py -3.14 scripts/package_builder.py --prepare-tools-only
   py -3.14 scripts/package_builder.py --version 0.7.0 --out out/release --force
 
-Linux archives also need CMake and Ninja: scripts/build_sdl_linux.py builds the
-static SDL2 they link (docs/RELEASE.md).
+This needs CMake and Ninja: scripts/build_sdl_windows.py and build_sdl_linux.py
+build the static SDL2 that the programs link (docs/RELEASE.md).
 """
 from __future__ import annotations
 
@@ -44,6 +44,7 @@ STAGE = WORK / "release_builder"
 # glibc they start on; the bundled Python needs 2.17 as well.  Must match the
 # target in src/setup/lovelock_setup.c.
 LINUX_TARGET = "x86_64-linux-gnu.2.17"
+WINDOWS_TARGET = "x86_64-windows-gnu"
 SDL_MARKER = "BUNDLE_ID"
 
 PINNED = {
@@ -66,6 +67,11 @@ PINNED = {
     "SDL2-2.32.10.tar.gz": {
         "url": "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz",
         "sha256": "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165",
+    },
+    # Only for MSVC development builds: scripts/get_sdl_windows.py.
+    "SDL2-devel-2.32.10-VC.zip": {
+        "url": "https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-VC.zip",
+        "sha256": "af347939395a58b365846aaea27391e69f9ec9d4dd650d6ac40802159b418a6e",
     },
     "appimagetool-1.9.1-x86_64.AppImage": {
         "url": "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage",
@@ -265,8 +271,11 @@ def host_zig(tools: dict[str, Path]) -> Path:
     return tools[HOST_ZIG]
 
 
-def sdl_bundle() -> Path:
-    """The Linux SDL2, built if it is missing or from other inputs."""
+def sdl_bundle(platform: str) -> Path:
+    """The static SDL2, built if it is missing or from other inputs."""
+    if platform == "windows":
+        import build_sdl_windows
+        return build_sdl_windows.build()
     import build_sdl_linux
     return build_sdl_linux.build()
 
@@ -471,8 +480,7 @@ def payload_build_id(version: str, platform: str) -> str:
         h.update(rel.as_posix().encode())
         h.update(p.read_bytes())
     h.update(b"zig=0.15.1;python=3.12.16;SDL2=2.32.10;pcrecomp")
-    if platform == "linux":
-        h.update((sdl_bundle() / SDL_MARKER).read_bytes())
+    h.update((sdl_bundle(platform) / SDL_MARKER).read_bytes())
     return h.hexdigest()[:24]
 
 
@@ -506,8 +514,7 @@ def stage_common(stage: Path, version: str, platform: str, tools: dict[str, Path
     if platform == "windows":
         build_icon_object(tools, payload / ICON_OBJECT)
     copy_pruned_python(tools, platform, payload / "python")
-    if platform == "linux":
-        shutil.copytree(sdl_bundle(), payload / "sdl", dirs_exist_ok=True)
+    shutil.copytree(sdl_bundle(platform), payload / "sdl", dirs_exist_ok=True)
     copy_pruned_zig(tools, platform, payload / "zig")
     write_licenses(payload, tools)
     (payload / "BUILD_ID").write_text(payload_build_id(version, platform) + "\n", encoding="utf-8")
@@ -525,7 +532,7 @@ SHARED_SETUP_SOURCES = (
 def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, Path]) -> None:
     if platform == "windows":
         platform_source = "src/setup/builder_gui_win32.c"
-        cmd = [host_zig(tools), "cc", "-target", "x86_64-windows-gnu", "-O2", "-s", "-std=c11",
+        cmd = [host_zig(tools), "cc", "-target", WINDOWS_TARGET, "-O2", "-s", "-std=c11",
                "-Wl,--subsystem,windows",
                f'-DLOVELOCK_VERSION="{version}"',
                *[ROOT / name for name in SHARED_SETUP_SOURCES],
@@ -534,7 +541,7 @@ def build_bootstrap(version: str, platform: str, output: Path, tools: dict[str, 
                "-luser32", "-lgdi32", "-lshell32", "-lole32",
                "-o", output]
     else:
-        sdl = sdl_bundle()
+        sdl = sdl_bundle("linux")
         platform_source = "src/setup/builder_gui_sdl.c"
         cmd = [host_zig(tools), "cc", "-target", LINUX_TARGET, "-O2", "-s", "-std=c11",
                f'-DLOVELOCK_VERSION="{version}"', "-DLOVELOCK_GUI_SDL",
@@ -701,6 +708,9 @@ def verify_stage(stage: Path, platform: str) -> None:
                     "payload/zig/lib/libtsan/", "payload/zig/lib/libunwind/",
                     "payload/zig/lib/docs/")):
             raise SystemExit(f"refusing unpruned Zig toolchain directory in stage: {rel}")
+    for rel in ("payload/sdl/lib/libSDL2.a", "payload/licenses/SDL2-LICENSE.txt"):
+        if rel not in entries:
+            raise SystemExit(f"{rel} missing from {stage}")
     if "recomplauncher.json" not in entries:
         raise SystemExit("recomplauncher.json missing from stage root")
     print(f"verified {platform} stage: {len(entries)} files")
