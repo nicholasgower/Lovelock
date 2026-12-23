@@ -333,6 +333,7 @@ host_action_register(&g_pause, err, sizeof err);
    every press, also when the window loses focus or the overlay opens.  If the
    player holds both shortcuts of the action, `press` runs for the first key down and
    `release` for the last key up.
+6. Describe it in the reference ([OVERLAY.md](OVERLAY.md#reference-page)).
 
 Both backends, the Keyboard shortcuts page, conflict checks, profiles and the file
 then work without further changes.  Actions do not run while the overlay is open,

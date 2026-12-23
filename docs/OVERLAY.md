@@ -344,6 +344,48 @@ and never less than 1: 1x at 640x350, 2x at 1280x700, 3x at 1920x1050 and
 The Wii U path shares the SDL2 presentation code but has not been built or run
 for this change.
 
+## Reference page
+
+Ctrl+F2 opens a searchable reference to Lovelock and SimEarth, and closes it
+again.  Keys and clicks do not reach the game meanwhile, but its time keeps
+running: pause it first if it should wait.  The shortcut can be changed like every
+[host shortcut](QOL.md#host-shortcuts).
+
+The game has no use for Ctrl+F2.  Its keyboard interrupt handles F1 (table
+`DS:9643`): alone it toggles a state byte at `1692:0137`, and with Ctrl, Alt or
+Shift it clears it (`fn_1712E`), so Ctrl+F1 is taken.  Its main loop handles plain
+F2 to F8 (table `DGROUP:1052`, `fn_0526F`): they open File, Windows, Models,
+Graphs, Options, Speed and DataSound.
+
+| Input | Does |
+|---|---|
+| Typing | search titles, texts and extra words; every word must match |
+| Up/Down, PageUp/PageDown | choose a topic, or scroll the text while reading |
+| Enter, Tab | switch between the topics and the text |
+| Space | next page while reading |
+| Esc | from the text back to the topics, then close |
+| Mouse | click a topic, wheel or scroll bar over either part, Close/Back button |
+
+From 560 x 240 logical pixels the topics and the text are side by side; a smaller
+view shows one at a time.
+
+The topics are the table in `src/recomp/host/reference_entries.c`; the page is
+`page_reference.c`.  To add one:
+
+- Give it a permanent `id`.  Its text keys are `reference.<id>.title` and
+  `reference.<id>.body`.
+- Write the text yourself.  Do not copy or closely rewrite the manual, the game's
+  Help or a website.  Name the evidence for statements about the game in
+  `source`, and leave out what is not known.
+- Write `{action_id}` for a shortcut, never the key itself, so that a changed
+  shortcut is shown correctly.
+- **A new host action needs a topic** with its id in `actions`; one topic can cover
+  several, separated by spaces.  `tools/host_ui_test.py --selftest-only` reads the
+  ids of all `HostActionDef` tables in `src/` and fails if one has no topic, also
+  in hosted CI.  Lovelock prints a `[HOST] reference:` line at startup as well.
+
+`tools/host_tests/page_reference_test.c` checks the table and the page.
+
 ## Building an overlay page
 
 Add one file per page under `src/recomp/host/`.  Describe the page with a
@@ -528,8 +570,9 @@ every C test it finds:
 | `tools/host_tests/settings_render_test.c` | 4764 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
-| `tools/host_tests/host_actions_test.c` | 805 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/host_actions_test.c` | 806 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
+| `tools/host_tests/page_reference_test.c` | grows with the topics | the reference: every topic's id, source, length and characters, live shortcut names, search, scrolling, levels of Esc, mouse, 8 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
 | `tools/host_tests/window_state_test.c` | 873 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
 | `tools/host_tests/host_present_test.c` | 27543 | where the game frame goes, mouse mapping and filters ([VIDEO.md](VIDEO.md) section 6) |

@@ -473,11 +473,12 @@ computes:
 
 **History sample buffer (chunks 98/99 and `DGROUP:1D34`).**
 
-- **Chunk 98 (`4B2D:1F2B`, word)** is the history sample count/window:
+- **Chunk 98 (`4B2D:1F2B`, signed word)** is the history sample count/window:
   `fn_0D9A2` writes `31` when reset (`arg=0xFFFF`), decrements it whenever
   history row `0x0A` is sampled, and graph renderers
-  (`fn_0DC13`/`fn_0DC66`/`fn_0DD86`) use it to bound plotted samples (observed
-  values 7..31; valid range 0..31).
+  (`fn_0DC13`/`fn_0DC66`/`fn_0DD86`) use it to bound plotted samples.  It is at
+  most 31 and has no lower limit: after 31 samples it keeps falling below 0, and
+  the renderers compare it as signed (saves have values such as -9, -37 and -412).
 - **Chunk 99 (`3B2D:E731..EBB0`, 576 words = 1,152 bytes)** is an **18-row x
   32-word** history buffer with 64-byte row stride.  `fn_0D9A2`/`fn_0D850`
   shift row `di` left by one word (dropping the oldest sample), scale the new
@@ -510,9 +511,13 @@ computes:
   paths.  Observed mapping: Random World/long-run = `4`, Aquarium = `5`, Stag
   Nation = `6`, Earth Cambrian = `7`, Earth Modern = `8`, Mars = `9`, Venus =
   `10`, DaisyWorld = `11`.
-- **Chunk 91 (`5169:0CF6`, word)** is the random-world selection flag copied
-  from the New Planet UI choice in `fn_0BEF5`; observed `1` for Random World
-  and the long run, `0` for built-in scenarios.  `fn_05603` tests it.
+- **Chunk 91 (`5169:0CF6`, word)** is the mode chosen in the New
+  Planet window, copied by `fn_0BEF5`: `0` Experimental (the default there), `1`
+  Easy, `2` Average, `3` Hard.  It sets the energy budget (chunk 96) to
+  unlimited, 5000, 2000 and 2000, for every planet.  Earth Modern gave 0, 1 and 2
+  with those budgets in live runs; 3 is from the code and the window's own text.
+  `fn_05603` tests for 0.  It was called a random-world flag before, because the
+  first saves of random worlds were all made in Easy.
 - **Chunk 94 (`5169:0CFC`, dword)** is the scenario clock whole-age/time
   counter initialized from scenario arg1 by `fn_03D4C` (e.g. Aquarium 3000,
   Earth Cambrian 4200, Earth Modern 4500), incremented when chunk93 rolls over.

@@ -2251,6 +2251,8 @@ def scenario_dos_exit_attempt(args, verbose):
     c.need(run.rc == 0, f"File -> Quit did not exit cleanly (rc {run.rc})")
     c.need("terminated via DOS exit code 0" in run.text,
            "missing clean DOS exit message after File -> Quit")
+    c.need("[trace] dos terminate: last " in run.text,
+           "a traced run did not print the lifted call trace")
     c.need(run.has_input("mouse 50,122 buttons=1"),
            "File -> Quit drag was not delivered")
     if run.rc == 0 and "terminated via DOS exit code 0" in run.text:
