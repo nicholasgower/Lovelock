@@ -1,9 +1,9 @@
 /*
  * builder_gui_sdl.c - SDL2 backend for the graphical Lovelock builder.
  *
- * Uses the Linux SDL2 static bundle already shipped with the release payload
- * (X11/PulseAudio loaded dynamically by SDL at runtime; SDL_VIDEODRIVER=dummy
- * works for headless scripted tests).  Presents the 640x400 framebuffer via a
+ * Links the static SDL2 of the release payload, which opens the X11 libraries at
+ * run time (scripts/build_sdl_linux.py).  SDL_VIDEODRIVER=dummy works for
+ * headless scripted tests.  Presents the 640x400 framebuffer via a
  * streaming ARGB8888 texture with nearest-neighbour integer scaling and
  * provides POSIX folder pickers (zenity/kdialog), pthreads and a mutex.
  */
@@ -26,6 +26,7 @@
 
 #include "builder.h"
 #include "builder_gui.h"
+#include "../recomp/platform/sdl_video_start.h"
 
 static SDL_Window *g_win;
 static SDL_Renderer *g_ren;
@@ -82,6 +83,29 @@ static int sdl_key_code(SDL_Keycode sym)
     }
 }
 
+static int find_path_tool(const char *name, char *out, size_t outsz);
+static int run_pick_tool(char *const argv[], char *out, size_t outsz, int *code);
+
+/* Started from a desktop icon, stderr goes nowhere, so also try the dialog
+ * tools: they can work where SDL cannot, for example on Wayland without X11. */
+static void report_no_window(void)
+{
+    char msg[600], tool[1024], out[64];
+    int code;
+    snprintf(msg, sizeof msg, "Cannot open the Lovelock builder window: %s\n%s",
+             SDL_GetError(), SDL_VIDEO_HELP);
+    fprintf(stderr, "error: %s\n", msg);
+    if (g_hidden_mode || isatty(STDERR_FILENO)) return;
+    if (find_path_tool("zenity", tool, sizeof tool)) {
+        char *argv[] = {tool, "--error", "--no-markup", "--text", msg, NULL};
+        if (run_pick_tool(argv, out, sizeof out, &code) && code == 0) return;
+    }
+    if (find_path_tool("kdialog", tool, sizeof tool)) {
+        char *argv[] = {tool, "--error", msg, NULL};
+        run_pick_tool(argv, out, sizeof out, &code);
+    }
+}
+
 int plat_init(const char *title, int hidden)
 {
     g_hidden_mode = hidden ? 1 : 0;
@@ -89,9 +113,8 @@ int plat_init(const char *title, int hidden)
     g_visible = !g_hidden_mode;
     g_event_head = g_event_tail = 0;
     SDL_SetMainReady();
-    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS) != 0) {
-        fprintf(stderr, "error: cannot initialize graphical builder: %s\n",
-                SDL_GetError());
+    if (sdl_video_start() != 0) {
+        report_no_window();
         return -1;
     }
     int scale = 2;
@@ -111,8 +134,7 @@ int plat_init(const char *title, int hidden)
                              SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
                              GUI_W * scale, GUI_H * scale, flags);
     if (!g_win) {
-        fprintf(stderr, "error: cannot open graphical builder window: %s\n",
-                SDL_GetError());
+        report_no_window();
         SDL_Quit();
         return -1;
     }
