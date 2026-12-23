@@ -1,4 +1,7 @@
 /* host_error.c - see host_error.h. */
+#if !defined(_WIN32) && !defined(_XOPEN_SOURCE)
+#define _XOPEN_SOURCE 700       /* getcwd, stat */
+#endif
 #include "host_error.h"
 #include "host_text.h"
 
@@ -10,6 +13,9 @@
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <windows.h>
+#ifndef S_ISDIR
+#define S_ISDIR(mode) (((mode) & _S_IFMT) == _S_IFDIR)     /* MSVC */
+#endif
 #else
 #include <unistd.h>
 #endif
@@ -387,7 +393,7 @@ void host_error_format_details(char *out, size_t outsz, const char *version,
 static int is_folder(const char *path)
 {
     struct stat st;
-    return stat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFDIR;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
 int host_error_folder(const char *path, char *out, size_t outsz)
