@@ -8,6 +8,7 @@
  * host-test-sources: src/recomp/host_ui.c src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c src/recomp/host/host_text.c
  * host-test-sources: src/recomp/host/host_settings.c src/recomp/host/host_clipboard.c
+ * host-test-sources: src/recomp/host/host_palette.c
  */
 #include "host_test.h"
 #include "recomp/host/page_profiles.h"
