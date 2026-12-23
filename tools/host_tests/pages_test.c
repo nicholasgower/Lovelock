@@ -209,6 +209,12 @@ static void test_modifiers(void)
     CHECK(g_mods == (ctrl | HOST_UI_MOD_SHIFT));
     host_pages_close(&g_p, "a");
     CHECK(host_pages_key(&g_p, HOST_UI_KEY_C, ctrl) == HOST_UI_EVENT_IGNORED);
+    CHECK(host_pages_key_repeats(HOST_UI_KEY_DOWN) &&
+          host_pages_key_repeats(HOST_UI_KEY_BACKSPACE));
+    CHECK(!host_pages_key_repeats(HOST_UI_KEY_ENTER) &&
+          !host_pages_key_repeats(HOST_UI_KEY_SPACE));
+    CHECK(!host_pages_key_repeats(HOST_UI_KEY_ESCAPE) &&
+          !host_pages_key_repeats(HOST_UI_KEY_F9));
     CHECK(hw_mods_ctrl(ctrl) && hw_mods_ctrl(ctrl | HOST_UI_MOD_SHIFT));
     CHECK(!hw_mods_ctrl(ctrl | HOST_UI_MOD_ALT) && !hw_mods_ctrl(0));
 }

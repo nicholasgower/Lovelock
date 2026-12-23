@@ -15,11 +15,19 @@
 #include "recomp/ui_geometry.h"
 #include "recomp/keymap.h"
 #include "recomp/host_ui.h"
+#include "recomp/host/host_actions.h"
 #include "recomp/audio_mixer.h"
 #include "recomp/host/host_clipboard.h"
+#include "recomp/host/page_shortcuts.h"
 #include "recomp/host/screenshot.h"
+#include "recomp/host/save_txn.h"
 #include "recomp/host/guest_state.h"
+#include "recomp/host/map_inspector.h"
+#include "recomp/host/guest_wheel.h"
 #include "recomp/host/window_title.h"
+#include "recomp/host/page_dashboard.h"
+#include "recomp/host/export_file.h"
+#include "recomp/host/win_args.h"
 #include "recomp/host/resource.h"
 #include "recomp/gen/recomp_all.h"
 #include <stdio.h>
@@ -180,6 +188,20 @@ static int g_restart_pending;
 static int g_restart_argc;
 static char **g_restart_argv;
 static char g_restart_cwd[1024];
+/* argv entries that are the --safe-mode option point here, so a restart can
+ * leave them out and keep an option value spelled the same. */
+static char g_safe_mode_arg[] = "--safe-mode";
+
+/* Restart game after a saved reset: the original argv without --safe-mode. */
+static void host_restart_leave_safe_mode(void)
+{
+    int n = 0;
+    for (int i = 0; i < g_restart_argc; i++)
+        if (g_restart_argv[i] != g_safe_mode_arg)
+            g_restart_argv[n++] = g_restart_argv[i];
+    g_restart_argv[n] = NULL;
+    g_restart_argc = n;
+}
 
 static int host_self_exe_path(char *out, size_t outsz)
 {
@@ -239,8 +261,16 @@ static int host_restart_spawn(char *err, size_t errsz)
     }
     fflush(NULL);
 #ifdef _WIN32
-    intptr_t rc = _spawnv(_P_NOWAIT, exe,
-                          (const char *const *)g_restart_argv);
+    char **quoted = (char **)calloc((size_t)g_restart_argc + 1, sizeof *quoted);
+    int ready = quoted != NULL;
+    for (int i = 0; ready && i < g_restart_argc; i++)
+        ready = (quoted[i] = host_quote_win_arg(g_restart_argv[i])) != NULL;
+    errno = ENOMEM;
+    intptr_t rc = ready ? _spawnv(_P_NOWAIT, exe, (const char *const *)quoted) : -1;
+    int spawn_errno = errno;
+    for (int i = 0; quoted && i < g_restart_argc; i++) free(quoted[i]);
+    free(quoted);
+    errno = spawn_errno;
     if (rc == -1) {
         if (err && errsz)
             snprintf(err, errsz, "cannot launch '%s': %s", exe, strerror(errno));
@@ -466,10 +496,8 @@ static void host_write_default_prefs(const char *path)
         *sep = '\0';
         (void)host_mkdir_p(parent);
     }
-    f = fopen(path, "wb");
-    if (!f) return;
-    host_settings_write_default_prefs(f);
-    fclose(f);
+    char err[1200];
+    (void)host_prefs_create_default(path, err, sizeof err);
 }
 
 extern void runtime_report(CPU *cpu);
@@ -623,7 +651,6 @@ static SDL_Cursor *g_sdl_arrow_cursor;
 static int g_sdl_tex_w, g_sdl_tex_h;
 static uint32_t g_sdl_argb[UI_FB_MAX_PIXELS];
 static int g_sdl_fullscreen;
-static int g_sdl_shortcut_enter;
 static int g_sdl_alt_down;
 static int g_sdl_alt_pending, g_sdl_alt_forwarded;
 static uint32_t g_sdl_alt_id;
@@ -742,6 +769,10 @@ static void wiiu_pointer_sync(void)
         if (want_right != g_wiiu_prev_right)
             host_ui_mouse_button(&g_host_ui, ox, oy, 1, want_right);
     } else if (g_wiiu_pointer_seen) {
+        /* Pages over the game follow the stick too, as with SDL mouse events. */
+        int ox, oy;
+        wiiu_overlay_point(&ox, &oy);
+        host_ui_mouse_move(&g_host_ui, ox, oy);
         ui_mouse_raw(gx, gy, -1, 0);
         if (want_left != g_wiiu_prev_left)
             ui_mouse_raw(gx, gy, 0, want_left);
@@ -1060,7 +1091,6 @@ static RECT g_win_prev_rect;
 static WINDOWPLACEMENT g_win_prev_placement;
 static int g_win_prev_placement_valid;
 static int g_win_prev_maximized;
-static int g_win_shortcut_enter;
 /* Defer the Alt make until a non-host-shortcut key uses the chord, so
  * Alt+Enter never leaks even the Alt modifier to the guest while guest
  * Alt+<key> shortcuts still see the modifier before their key. */
@@ -1355,21 +1385,57 @@ static int ui_overlay_update(int w, int h)
     return host_pages_update(pages, &g_ovl_surface);
 }
 
-/* Route a key press.  Returns 1 when the guest must not see it: always while
- * a modal page is open and for F9, otherwise only if a HUD page took it. */
-static int ui_overlay_key(HostUiKey key, unsigned mods, int repeat)
+#ifdef SIMEARTH_HAS_REAL_INPUT
+/* Set while the key pressed last belongs to the host, so that the character it
+ * types is dropped as well. */
+static int g_ui_key_taken;
+
+/* Route a key press; both backends call this first.  key is its meaning to
+ * overlay pages and b the physical key.  Returns 1 when the guest must not see
+ * it: always while a modal page is open or a shortcut is being captured,
+ * otherwise only if a host shortcut or a HUD page took it. */
+static int ui_host_key_down(HostUiKey key, HostBinding b, int repeat)
 {
-    int was_open = host_ui_is_open(&g_host_ui);
-    if (was_open || key == HOST_UI_KEY_F9) {
-        if (key != HOST_UI_KEY_NONE && (!repeat || was_open))
-            host_ui_key_event_mods(&g_host_ui, key, mods);
+    static HostBinding spent;   /* last key a capture took */
+    g_ui_key_taken = 1;
+    if (!repeat) spent.kind = HOST_BIND_NONE;
+    if (host_capture()->state != HOST_CAPTURE_OFF) {
+        spent = b;
+        host_actions_key(b, 1, repeat);
+        host_pages_invalidate(host_ui_pages(&g_host_ui));
         return 1;
     }
-    return !repeat &&
-           host_ui_key_event_mods(&g_host_ui, key, mods) != HOST_UI_EVENT_IGNORED;
+    /* Still held after the capture ended: the page must not see it. */
+    if (repeat && spent.kind == b.kind && spent.code == b.code &&
+        b.kind != HOST_BIND_NONE) return 1;
+    if (host_ui_is_open(&g_host_ui)) {
+        /* The overlay shortcut also closes, unless a page can use the key. */
+        int i = host_actions_match(b);
+        int toggle = i >= 0 && i == host_action_find(HOST_ACTION_OVERLAY) &&
+                     !host_binding_types(b) &&
+                     (key == HOST_UI_KEY_NONE || key == HOST_UI_KEY_F9);
+        if (toggle) key = HOST_UI_KEY_F9;
+        else if (key == HOST_UI_KEY_F9) key = HOST_UI_KEY_NONE;
+        g_ui_key_taken = 0;
+        /* A held key moves and edits, but opens, confirms and closes once. */
+        if (key != HOST_UI_KEY_NONE && (!repeat || host_pages_key_repeats(key)))
+            host_ui_key_event_mods(&g_host_ui, key, b.mods);
+        return 1;
+    }
+    if (host_actions_key(b, 1, repeat)) return 1;
+    g_ui_key_taken = 0;
+    if (key == HOST_UI_KEY_F9) return 0;    /* unassigned: an ordinary key */
+    return !repeat && host_ui_key_event_mods(&g_host_ui, key, b.mods) !=
+                      HOST_UI_EVENT_IGNORED;
 }
 
-#ifdef SIMEARTH_HAS_REAL_INPUT
+/* Route a key release; same contract. */
+static int ui_host_key_up(HostBinding b)
+{
+    g_ui_key_taken = 0;
+    return host_actions_key(b, 0, 0) || host_ui_is_open(&g_host_ui);
+}
+
 /* Letters of Ctrl shortcuts.  Without Ctrl they reach the overlay as text. */
 static HostUiKey ui_shortcut_letter(int upper, unsigned mods)
 {
@@ -1408,6 +1474,7 @@ static uint16_t g_key_break_ax;
 static uint16_t g_raw_ev[MAX_RAW_EV];
 static int g_raw_head, g_raw_tail;
 static int g_mouse_x = 320, g_mouse_y = 175, g_mouse_b = 0;
+static int g_pointer_x = 320, g_pointer_y = 175;    /* last given to the guest */
 /* Scripted mouse timeline: SIMEARTH_MOUSE_SCRIPT="ms:x:y:buttons;..." */
 struct MouseEv { unsigned long ms; int x, y, buttons; };
 static struct MouseEv g_mouse_ev[MAX_MOUSE_EV];
@@ -1435,7 +1502,7 @@ static struct SnapEv g_snap_ev[64];
 static int g_snap_ev_n;
 static int g_snap_ev_parsed;
 
-/* Host mouse-wheel events delivered to the guest UI (Help window scrolling).
+/* Host mouse-wheel events delivered to the guest UI (host/guest_wheel.c).
  * Real SDL2/Win32 wheel events and the headless SIMEARTH_WHEEL_SCRIPT test
  * timeline share this FIFO.  delta is in wheel notches (positive = wheel up,
  * i.e. scroll toward the start of the text). */
@@ -1447,10 +1514,12 @@ static int g_wheel_head, g_wheel_tail;
 static void ui_queue_wheel(int x, int y, int delta)
 {
     if (!delta) return;
+    int gw = 640, gh = 350;
+    video_get_size(&gw, &gh); /* larger than 640x350 on an expanded canvas */
+    if (x > gw - 1) x = gw - 1;
     if (x < 0) x = 0;
-    if (x > 639) x = 639;
+    if (y > gh - 1) y = gh - 1;
     if (y < 0) y = 0;
-    if (y > 349) y = 349;
     if (trace_enabled())
         trace_log("[INPUT] wheel %d,%d delta=%d\n", x, y, delta);
     int next = (g_wheel_tail + 1) % MAX_WHEEL_EV;
@@ -1534,7 +1603,7 @@ static int pop_raw_event(uint16_t *ax)
  * key is tracked by its host-key identity and its mapped guest AX word, so
  * remapped keys and two physical keys mapping to one guest scan still get
  * matched make/break edges and focus loss releases every make exactly once.
- * Host-only shortcuts (Alt+Enter, F11, F12) are swallowed before this layer. */
+ * Host shortcuts (host_actions.h) are swallowed before this layer. */
 #define MAX_HELD_GUEST_KEYS 32
 struct HeldGuestKey { uint32_t id; uint16_t ax; };
 static struct HeldGuestKey g_held_guest_keys[MAX_HELD_GUEST_KEYS];
@@ -1669,9 +1738,10 @@ static int ui_pending_keyup(uint32_t id)
 }
 
 #ifdef SIMEARTH_HAS_REAL_INPUT
-/* Route typed text; same contract as ui_overlay_key(). */
+/* Route typed text; same contract as ui_host_key_down(). */
 static int ui_overlay_char(uint32_t cp)
 {
+    if (g_ui_key_taken) return 1;
     int modal = host_ui_is_open(&g_host_ui);
     int taken = host_ui_char_event(&g_host_ui, cp) != HOST_UI_EVENT_IGNORED;
     if (taken && !modal) ui_pending_cancel();   /* its key press was held back */
@@ -1688,12 +1758,11 @@ static void ui_shortcut_state_reset(void)
     g_sdl_alt_down = 0;
     g_sdl_alt_pending = 0;
     g_sdl_alt_forwarded = 0;
-    g_sdl_shortcut_enter = 0;
 #elif defined(_WIN32)
     g_win_alt_pending = 0;
     g_win_alt_forwarded = 0;
-    g_win_shortcut_enter = 0;
 #endif
+    host_actions_release_all();
 }
 
 static void ui_release_all_input(void)
@@ -1756,6 +1825,99 @@ static int ui_check_host_restart(void)
     if (trace_enabled())
         trace_log("[UI] host_restart_requested\n");
     return 1;
+}
+
+/* ---- host shortcuts ------------------------------------------------------
+ * Actions main.c owns.  Other features register their own the same way. */
+
+static void ui_toggle_fullscreen(void);
+
+static void ui_action_overlay(void *user)
+{
+    (void)user;
+    host_ui_key_event(&g_host_ui, HOST_UI_KEY_F9);
+}
+
+static void ui_action_fullscreen(void *user)
+{
+    (void)user;
+    ui_toggle_fullscreen();
+}
+
+static enum UiShotAction g_ui_shot_actions[] = {
+    UI_SHOT_SAVE, UI_SHOT_COPY, UI_SHOT_REVEAL
+};
+
+/* Taken later from the poll loop, outside the key handler. */
+static void ui_action_screenshot(void *user)
+{
+    g_ui_screenshot_req = *(const enum UiShotAction *)user;
+}
+
+static const HostActionDef g_ui_actions[] = {
+    { HOST_ACTION_OVERLAY, "Open or close settings", "F9",
+      ui_action_overlay, NULL, NULL },
+    { "fullscreen", "Toggle fullscreen", "F11, Alt+Enter",
+      ui_action_fullscreen, NULL, NULL },
+    { "screenshot", "Save a screenshot", "F12",
+      ui_action_screenshot, NULL, &g_ui_shot_actions[0] },
+    { "screenshot_copy", "Copy the last screenshot", "Ctrl+F12",
+      ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
+    { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
+      ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
+};
+
+static uint32_t ui_key_char(uint16_t code);
+
+static void ui_actions_log(const char *line)
+{
+    if (trace_enabled()) trace_log("%s\n", line);
+}
+
+/* The overlay's shortcut as its close hint shows it. */
+static const char *ui_close_key(void *user, char *buf, size_t bufsz)
+{
+    int i = host_action_find(HOST_ACTION_OVERLAY);
+    (void)user;
+    buf[0] = '\0';
+    for (int s = 0; s < HOST_ACTION_SLOTS && !buf[0]; s++) {
+        HostBinding b = host_action_binding(i, s);
+        if (b.kind == HOST_BIND_KEY && !host_binding_types(b))
+            host_binding_label(b, buf, bufsz);
+    }
+    return buf;
+}
+
+/* host.ini keeps its shortcuts in host.shortcuts.ini. */
+static void ui_shortcuts_path(const char *prefs, char *out, size_t outsz)
+{
+    size_t n = strlen(prefs);
+    if (n > 4 && !strcmp(prefs + n - 4, ".ini")) n -= 4;
+    snprintf(out, outsz, "%.*s.shortcuts.ini", (int)n, prefs);
+}
+
+/* Needs host_ui_init() first. */
+static void ui_actions_init(CPU *cpu, const char *prefs_path)
+{
+    HostActionsEnv env;
+    char err[1200], path[1100];
+    memset(&env, 0, sizeof env);
+    env.guest_hotkeys = cpu->mem + SIMEARTH_SYM_HOTKEY_LOOKUP_TABLE_LINEAR;
+    env.guest_hotkey_n = HOST_GUEST_HOTKEYS;
+    env.keymap = &g_host_keymap;
+    env.key_char = ui_key_char;
+    env.log = ui_actions_log;
+    host_actions_init(&env);
+    for (size_t i = 0; i < sizeof g_ui_actions / sizeof g_ui_actions[0]; i++)
+        if (host_action_register(&g_ui_actions[i], err, sizeof err) < 0)
+            fprintf(stderr, "[HOST] shortcut: %s\n", err);
+    err[0] = '\0';
+    if (prefs_path[0]) {
+        ui_shortcuts_path(prefs_path, path, sizeof path);
+        if (host_profiles_load(path, err, sizeof err) != 0)
+            fprintf(stderr, "[HOST] shortcuts: %s\n", err);
+    }
+    host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------
@@ -1988,6 +2150,44 @@ static WindowTitle g_window_title;
 
 static void ui_set_window_title(const char *utf8);
 
+/* ---- map-cell inspector (docs/MAP_INSPECTOR.md) --------------------------
+ * Costs one comparison per poll while off.  While on it reads guest RAM at most
+ * 30 times a second and redraws only when the text or the pointer changed. */
+#define UI_INSPECTOR_POLL_MS 33ul
+
+static MapInspector g_inspector;
+
+static void ui_inspector_init(int mode)
+{
+    map_inspector_init(&g_inspector, host_ui_pages(&g_host_ui));
+    map_inspector_set_mode(&g_inspector, (MapInspectorMode)mode);
+}
+
+static void ui_inspector_poll(CPU *cpu)
+{
+    static unsigned long next_ms;
+    if (g_inspector.mode == MAP_INSPECTOR_OFF || !cpu) return;
+    unsigned long now = host_ms();
+    if (next_ms && (long)(now - next_ms) < 0) return;
+    next_ms = (now + UI_INSPECTOR_POLL_MS) | 1ul;
+    uint8_t palette[48];
+    int w, h;
+    video_get_palette16(palette);
+    video_get_size(&w, &h);
+    if (map_inspector_update(&g_inspector, cpu->mem, MEM_SIZE, g_pointer_x,
+                             g_pointer_y, w, h, palette) && trace_enabled()) {
+        char line[512];
+        map_inspector_describe(&g_inspector, line, sizeof line);
+        trace_log("[HOST] inspector %s\n", line);
+    }
+    static HwRect logged;
+    if (trace_enabled() && memcmp(&logged, &g_inspector.box, sizeof logged)) {
+        logged = g_inspector.box;
+        trace_log("[HOST] inspector box %d,%d %dx%d\n", logged.x, logged.y,
+                  logged.w, logged.h);
+    }
+}
+
 static void ui_title_poll(CPU *cpu)
 {
     static unsigned long next_ms;
@@ -2008,8 +2208,37 @@ static void ui_title_poll(CPU *cpu)
 static void ui_title_poll_headless(CPU *cpu)
 {
     static unsigned skip;
+    ui_inspector_poll(cpu);
     if (!trace_enabled() || (skip++ & 15u)) return;
     ui_title_poll(cpu);
+}
+
+/* ---- planet dashboard ---------------------------------------------------- */
+#define UI_DASHBOARD_POLL_MS 100ul
+
+static Dashboard g_dashboard;
+static unsigned long g_dashboard_next_ms;
+
+static void ui_dashboard_main_loop(CPU *cpu)
+{
+    unsigned long now = host_ms();
+    if (g_dashboard.sampled && (long)(now - g_dashboard_next_ms) < 0) return;
+    g_dashboard_next_ms = now + UI_DASHBOARD_POLL_MS;
+    dashboard_sample(&g_dashboard, cpu->mem, MEM_SIZE);
+}
+
+/* The hook exists only while the page is open. */
+static void ui_dashboard_active(void *user, int on)
+{
+    (void)user;
+    runtime_set_main_loop_hook(on ? ui_dashboard_main_loop : NULL);
+}
+
+static void ui_dashboard_init(void)
+{
+    DashboardHost host = { NULL, "work", sim_runtime_game_dir(),
+                           ui_dashboard_active, ui_host_ui_log };
+    dashboard_init(&g_dashboard, &host, host_ui_pages(&g_host_ui));
 }
 
 static int host_ui_script_poll(void)
@@ -2130,7 +2359,12 @@ static void ui_soft_snapshot(const char *name)
  * behavior); additionally notify opt-in enhancements (e.g. mute-focus). */
 static void ui_focus_changed(int focused)
 {
-    if (!focused) ui_release_all_input();
+    if (!focused) {
+        ui_release_all_input();
+        host_actions_release_all();
+        HostPages *pages = host_ui_pages(&g_host_ui);
+        if (pages) host_pages_invalidate(pages);    /* a capture has ended */
+    }
     if (g_cpu) enhancements_dispatch_focus(g_cpu, focused);
 }
 
@@ -2430,6 +2664,8 @@ void platform_mouse(int *x, int *y, int *buttons)
             }
         }
     }
+    g_pointer_x = mx;
+    g_pointer_y = my;
     if (x) *x = mx;
     if (y) *y = my;
     if (buttons) *buttons = mb;
@@ -2468,9 +2704,10 @@ static void ui_screenshot_action(enum UiShotAction action)
         uint8_t *rgb = (uint8_t *)malloc((size_t)w * (size_t)h * 3);
         if (!rgb) return;
         video_render_rgb(g_cpu, rgb);
-        ensure_work_dir();
-        rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
-                             rgb, w, h, path, sizeof path, err, sizeof err);
+        rc = export_dir_prepare("work", sim_runtime_game_dir(), err, sizeof err);
+        if (rc == 0)
+            rc = screenshot_save("work", g_host_screenshot_format, time(NULL),
+                                 rgb, w, h, path, sizeof path, err, sizeof err);
         free(rgb);
         if (rc == 0)
             printf("[HOST] screenshot saved %s (%dx%d)\n", path, w, h);
@@ -2791,7 +3028,7 @@ static void sdl_set_fullscreen(int on)
     if (trace_enabled()) trace_log("[HOST] fullscreen=%d\n", g_sdl_fullscreen);
 }
 
-static void sdl_toggle_fullscreen(void)
+static void ui_toggle_fullscreen(void)
 {
     sdl_set_fullscreen(!g_sdl_fullscreen);
 }
@@ -3075,6 +3312,39 @@ static void sdl_present(CPU *cpu)
     enhancements_dispatch_video_present(cpu, g_ui_w, g_ui_h);
 }
 
+/* The physical key of an event, with the modifiers held. */
+static HostBinding sdl_binding(const SDL_Keysym *k)
+{
+    unsigned code = host_key_from_hid((unsigned)k->scancode);
+    if (k->sym == SDLK_RETURN || k->sym == SDLK_KP_ENTER)
+        code = HOST_KEY_ENTER;
+    else if (k->sym >= SDLK_F1 && k->sym <= SDLK_F12)
+        code = host_key_f((int)(k->sym - SDLK_F1) + 1);
+    else if (k->sym >= SDLK_F13 && k->sym <= SDLK_F24)
+        code = host_key_f((int)(k->sym - SDLK_F13) + 13);
+    else if (k->sym == SDLK_ESCAPE)     /* Esc and Caps Lock may be swapped */
+        code = HOST_KEY_ESC;
+    else if (k->sym == SDLK_CAPSLOCK)
+        code = HOST_KEY_CAPS;
+    unsigned mods = sdl_host_ui_mods(k->mod & ~KMOD_MODE);
+    if ((SDL_GetModState() & KMOD_ALT) || g_sdl_alt_down)
+        mods |= HOST_UI_MOD_ALT;
+    /* AltGr types characters, but AltGr+Enter is still Enter. */
+    if ((k->mod & KMOD_MODE) && code != HOST_KEY_ENTER)
+        mods |= HOST_UI_MOD_ALT;
+    return host_bind_key((uint16_t)code, mods);
+}
+
+static uint32_t ui_key_char(uint16_t code)
+{
+    for (int sc = SDL_SCANCODE_A; sc <= SDL_SCANCODE_NONUSBACKSLASH; sc++) {
+        if (host_key_from_hid((unsigned)sc) != code) continue;
+        SDL_Keycode sym = SDL_GetKeyFromScancode((SDL_Scancode)sc);
+        return sym & SDLK_SCANCODE_MASK ? 0 : (uint32_t)sym;
+    }
+    return 0;
+}
+
 /* Keyboard events, shared by the event loop and SIMEARTH_UI_SCRIPT. */
 static void sdl_text_input(const char *text)
 {
@@ -3106,8 +3376,8 @@ static void sdl_key_down(const SDL_KeyboardEvent *ev)
     SDL_Keycode sym = ev->keysym.sym;
     Uint8 mod = ev->keysym.mod;
     unsigned hmods = sdl_host_ui_mods(ev->keysym.mod);
-    if (ui_overlay_key(sdl_host_ui_key(sym, sc, hmods), hmods,
-                       ev->repeat))
+    if (ui_host_key_down(sdl_host_ui_key(sym, sc, hmods),
+                         sdl_binding(&ev->keysym), ev->repeat))
         return;
     if (sym == SDLK_LALT || sym == SDLK_RALT) {
         if (!ev->repeat) {
@@ -3123,24 +3393,6 @@ static void sdl_key_down(const SDL_KeyboardEvent *ev)
                 g_sdl_alt_forwarded = 0;
             }
         }
-        return;
-    }
-    if (sym == SDLK_RETURN || sym == SDLK_KP_ENTER) {
-        if ((mod & KMOD_ALT) ||
-            (SDL_GetModState() & KMOD_ALT) || g_sdl_alt_down) {
-            if (!ev->repeat) {
-                g_sdl_shortcut_enter = 1;
-                sdl_toggle_fullscreen();
-            }
-            return;
-        }
-    } else if (sym == SDLK_F11) {
-        if (!ev->repeat) sdl_toggle_fullscreen();
-        return;
-    } else if (sym == SDLK_F12) {
-        if (!ev->repeat)
-            g_ui_screenshot_req = (mod & KMOD_CTRL) ? UI_SHOT_COPY :
-                (mod & KMOD_SHIFT) ? UI_SHOT_REVEAL : UI_SHOT_SAVE;
         return;
     }
     if (ev->repeat) return;
@@ -3177,7 +3429,7 @@ static void sdl_key_up(const SDL_KeyboardEvent *ev)
 {
     SDL_Scancode sc = ev->keysym.scancode;
     SDL_Keycode sym = ev->keysym.sym;
-    if (host_ui_is_open(&g_host_ui) || sym == SDLK_F9) return;
+    if (ui_host_key_up(sdl_binding(&ev->keysym))) return;
     if (sym == SDLK_LALT || sym == SDLK_RALT) {
         if (g_sdl_alt_forwarded)
             ui_guest_key_break_id(g_sdl_alt_id);
@@ -3186,12 +3438,6 @@ static void sdl_key_up(const SDL_KeyboardEvent *ev)
         g_sdl_alt_forwarded = 0;
         return;
     }
-    if ((sym == SDLK_RETURN || sym == SDLK_KP_ENTER) &&
-        g_sdl_shortcut_enter) {
-        g_sdl_shortcut_enter = 0;
-        return;
-    }
-    if (sym == SDLK_F11 || sym == SDLK_F12) return;
     uint8_t scan = sdl_key_scan(sc, sym);
     if (!scan) return;
     uint32_t id = sc ? ((uint32_t)sc | 0x10000u)
@@ -3208,7 +3454,7 @@ static void ui_script_native_key(const char *name, int down)
         { "CTRL", SDLK_LCTRL, KMOD_LCTRL }, { "SHIFT", SDLK_LSHIFT, KMOD_LSHIFT },
         { "ALT", SDLK_LALT, KMOD_LALT }, { "ENTER", SDLK_RETURN, 0 },
         { "ESC", SDLK_ESCAPE, 0 }, { "BACKSPACE", SDLK_BACKSPACE, 0 },
-        { "TAB", SDLK_TAB, 0 }, { "SPACE", SDLK_SPACE, 0 }, { "F9", SDLK_F9, 0 },
+        { "TAB", SDLK_TAB, 0 }, { "SPACE", SDLK_SPACE, 0 },
         { "LEFT", SDLK_LEFT, 0 }, { "RIGHT", SDLK_RIGHT, 0 },
         { "UP", SDLK_UP, 0 }, { "DOWN", SDLK_DOWN, 0 },
         { "HOME", SDLK_HOME, 0 }, { "END", SDLK_END, 0 },
@@ -3220,6 +3466,8 @@ static void ui_script_native_key(const char *name, int down)
     Uint16 mod = 0;
     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
         if (!strcmp(name, keys[i].name)) { sym = keys[i].sym; mod = keys[i].mod; }
+    int fn = name[0] == 'F' ? atoi(name + 1) : 0;
+    if (fn >= 1 && fn <= 12) sym = SDLK_F1 + (fn - 1);
     if (!sym) return;
     mods = (Uint16)(down ? mods | mod : mods & ~mod);
     if (trace_enabled())
@@ -3273,7 +3521,6 @@ void platform_ui_poll(CPU *cpu)
                     g_sdl_alt_down = 0;
                     g_sdl_alt_pending = 0;
                     g_sdl_alt_forwarded = 0;
-                    g_sdl_shortcut_enter = 0;
                 } else if (ev.window.event == SDL_WINDOWEVENT_FOCUS_GAINED) {
                     ui_focus_changed(1);
                 } else if (ev.window.event == SDL_WINDOWEVENT_SIZE_CHANGED ||
@@ -3395,6 +3642,7 @@ void platform_ui_poll(CPU *cpu)
     }
     if (ui_present_due()) {
         sdl_present(cpu);
+        ui_inspector_poll(cpu);
         ui_title_poll(cpu);
     }
 }
@@ -3691,9 +3939,29 @@ static void ui_win32_set_fullscreen(int on)
     if (trace_enabled()) trace_log("[HOST] fullscreen=%d\n", g_win_fullscreen);
 }
 
-static void ui_win32_toggle_fullscreen(void)
+static void ui_toggle_fullscreen(void)
 {
     ui_win32_set_fullscreen(!g_win_fullscreen);
+}
+
+/* The physical key of a message, with the modifiers held. */
+static HostBinding win32_binding(WPARAM wp, LPARAM lp)
+{
+    unsigned code = win32_event_scan(wp, lp) & 0x7Fu;
+    if (code && (lp & (1L << 24))) code |= HOST_KEY_EXT;
+    if (wp == VK_RETURN) code = HOST_KEY_ENTER;
+    else if (wp == VK_PAUSE) code = HOST_KEY_PAUSE;
+    else if (wp >= VK_F1 && wp <= VK_F24) code = host_key_f((int)(wp - VK_F1) + 1);
+    unsigned mods = win32_host_ui_mods();
+    if (g_win_alt_pending || (lp & (1L << 29))) mods |= HOST_UI_MOD_ALT;
+    return host_bind_key((uint16_t)code, mods);
+}
+
+static uint32_t ui_key_char(uint16_t code)
+{
+    UINT vk = MapVirtualKeyA(code, MAPVK_VSC_TO_VK);
+    UINT ch = vk ? MapVirtualKeyW(vk, MAPVK_VK_TO_CHAR) : 0;
+    return ch & 0xFFFF;     /* the top bit marks a dead key */
 }
 
 static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
@@ -3716,7 +3984,8 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             int repeat = (lp & (1 << 30)) != 0;
             int is_alt = wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU;
             unsigned hmods = win32_host_ui_mods();
-            if (ui_overlay_key(win32_host_ui_key(wp, hmods), hmods, repeat))
+            if (ui_host_key_down(win32_host_ui_key(wp, hmods),
+                                 win32_binding(wp, lp), repeat))
                 return 0;
             if (is_alt) {
                 if (!repeat) {
@@ -3728,30 +3997,6 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                     g_win_alt_pending = ax ? 1 : 0;
                     g_win_alt_forwarded = 0;
                 }
-                return 0;
-            }
-            if (wp == VK_RETURN &&
-                (g_win_alt_pending ||
-                 (GetKeyState(VK_MENU) & 0x8000) ||
-                 (GetKeyState(VK_LMENU) & 0x8000) ||
-                 (GetKeyState(VK_RMENU) & 0x8000) ||
-                 (lp & (1L << 29)))) {
-                if (!repeat) {
-                    g_win_shortcut_enter = 1;
-                    ui_win32_toggle_fullscreen();
-                }
-                return 0;
-            }
-            if (wp == VK_F11) {
-                if (!repeat) ui_win32_toggle_fullscreen();
-                return 0;
-            }
-            if (wp == VK_F12) {
-                if (!repeat)
-                    g_ui_screenshot_req =
-                        (GetKeyState(VK_CONTROL) & 0x8000) ? UI_SHOT_COPY :
-                        (GetKeyState(VK_SHIFT) & 0x8000) ? UI_SHOT_REVEAL :
-                        UI_SHOT_SAVE;
                 return 0;
             }
             if (repeat) return 0;
@@ -3783,7 +4028,7 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         }
         case WM_KEYUP:
         case WM_SYSKEYUP: {
-            if (host_ui_is_open(&g_host_ui) || wp == VK_F9) return 0;
+            if (ui_host_key_up(win32_binding(wp, lp))) return 0;
             int is_alt = wp == VK_MENU || wp == VK_LMENU || wp == VK_RMENU;
             if (is_alt) {
                 if (g_win_alt_forwarded)
@@ -3792,11 +4037,6 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 g_win_alt_forwarded = 0;
                 return 0;
             }
-            if (wp == VK_RETURN && g_win_shortcut_enter) {
-                g_win_shortcut_enter = 0;
-                return 0;
-            }
-            if (wp == VK_F11 || wp == VK_F12) return 0;
             uint8_t scan = win32_event_scan(wp, lp);
             if (!scan) return 0;
             uint32_t id = win32_event_id(wp, lp);
@@ -3821,12 +4061,11 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
             return 0;
         }
         case WM_DEADCHAR:
-            if (host_ui_is_open(&g_host_ui)) return 0;
+            if (g_ui_key_taken || host_ui_is_open(&g_host_ui)) return 0;
             ui_pending_dead();
             return 0;
         case WM_SYSCHAR:
-            if (host_ui_is_open(&g_host_ui)) return 0;
-            if (wp == VK_RETURN || wp == VK_F11 || wp == VK_F12) return 0;
+            if (g_ui_key_taken || host_ui_is_open(&g_host_ui)) return 0;
             if (g_pending_key.active && !g_pending_key.made)
                 ui_pending_text((uint32_t)(wp & 0xFFFF));
             return 0;
@@ -3843,7 +4082,6 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 ui_focus_changed(0);
                 g_win_alt_pending = 0;
                 g_win_alt_forwarded = 0;
-                g_win_shortcut_enter = 0;
             } else {
                 ui_focus_changed(1);
             }
@@ -3933,7 +4171,7 @@ static void ui_script_native_key(const char *name, int down)
         { "CTRL", VK_CONTROL, 0 }, { "SHIFT", VK_SHIFT, 0 },
         { "ALT", VK_MENU, 0 }, { "ENTER", VK_RETURN, 0 },
         { "ESC", VK_ESCAPE, 0 }, { "BACKSPACE", VK_BACK, 0 },
-        { "TAB", VK_TAB, 0 }, { "SPACE", VK_SPACE, 0 }, { "F9", VK_F9, 0 },
+        { "TAB", VK_TAB, 0 }, { "SPACE", VK_SPACE, 0 },
         { "LEFT", VK_LEFT, 1 }, { "RIGHT", VK_RIGHT, 1 }, { "UP", VK_UP, 1 },
         { "DOWN", VK_DOWN, 1 }, { "HOME", VK_HOME, 1 }, { "END", VK_END, 1 },
         { "INSERT", VK_INSERT, 1 }, { "DELETE", VK_DELETE, 1 },
@@ -3943,6 +4181,8 @@ static void ui_script_native_key(const char *name, int down)
     int ext = 0;
     for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++)
         if (!strcmp(name, keys[i].name)) { vk = keys[i].vk; ext = keys[i].ext; }
+    int fn = name[0] == 'F' ? atoi(name + 1) : 0;
+    if (fn >= 1 && fn <= 24) vk = VK_F1 + (UINT)(fn - 1);
     if (!vk) return;
     int was = (state[vk] & 0x80) != 0;
     state[vk] = down ? 0x80 : 0;
@@ -4280,6 +4520,7 @@ void platform_ui_poll(CPU *cpu)
     }
     if (ui_present_due()) {
         ui_present(cpu);
+        ui_inspector_poll(cpu);
         ui_title_poll(cpu);
     }
 }
@@ -4287,6 +4528,8 @@ void platform_ui_poll(CPU *cpu)
 void platform_ui_init(void) {}
 static void ui_set_window_title(const char *utf8) { (void)utf8; }
 static void ui_cursor_overlay_mode(int overlay_open) { (void)overlay_open; }
+static void ui_toggle_fullscreen(void) {}
+static uint32_t ui_key_char(uint16_t code) { (void)code; return 0; }
 static void ui_client_snapshot(const char *name) { ui_soft_snapshot(name); }
 static void ui_script_native_key(const char *name, int down)
 {
@@ -4538,6 +4781,13 @@ int host_apply_mute(const HostSettingValue *v, char *err, size_t errsz)
     return 0;
 }
 
+int host_apply_map_inspector(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err; (void)errsz;
+    map_inspector_set_mode(&g_inspector, (MapInspectorMode)v->i);
+    return 0;
+}
+
 #define HOST_APPLY_MIXER(name, call) \
     int host_apply_##name(const HostSettingValue *v, char *err, size_t errsz) \
     { \
@@ -4562,6 +4812,14 @@ int host_apply_screenshot_format(const HostSettingValue *v, char *err,
     (void)err;
     (void)errsz;
     g_host_screenshot_format = (ScreenshotFormat)v->i;
+    return 0;
+}
+
+int host_apply_mouse_wheel(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    guest_wheel_set_enabled(v->i);
     return 0;
 }
 
@@ -4697,7 +4955,8 @@ int main(int argc, char **argv)
     memset(&cli, 0, sizeof cli);
 
     /* Early pass: help/version must exit 0 without needing game files, and
-     * --prefs must be known before loading the host prefs file.  Skip option
+     * --prefs and --safe-mode must be known before loading the host prefs file,
+     * which safe mode survives even if it is broken.  Skip option
      * values so e.g. "--game-dir --help" is not mistaken for --help. */
     int show_help = 0, show_version = 0;
     for (int i = 1; i < argc; i++) {
@@ -4705,6 +4964,11 @@ int main(int argc, char **argv)
         const char *iv = NULL;
         if (!strcmp(arg, "--help") || !strcmp(arg, "-h")) { show_help = 1; continue; }
         if (!strcmp(arg, "--version") || !strcmp(arg, "-V")) { show_version = 1; continue; }
+        if (!strcmp(arg, g_safe_mode_arg)) {
+            hs->safe_mode = 1;
+            argv[i] = g_safe_mode_arg;
+            continue;
+        }
         if (host_opt_match(arg, "--prefs", &iv)) {
             if (iv) {
                 snprintf(cli.prefs_path, sizeof cli.prefs_path, "%s", iv);
@@ -4815,8 +5079,19 @@ int main(int argc, char **argv)
         char prefs_abs[1024];
         if (host_make_abs(prefs_path, prefs_abs, sizeof prefs_abs) == 0)
             snprintf(prefs_path, sizeof prefs_path, "%s", prefs_abs);
+        /* Remove temporary files of a crash while saving the settings. */
+        char dir[1024];
+        snprintf(dir, sizeof dir, "%s", prefs_path);
+        size_t n = strlen(dir);
+        while (n > 0 && dir[n - 1] != '/' && dir[n - 1] != '\\') n--;
+        dir[n] = '\0';
+        (void)save_txn_sweep_stale(n ? dir : ".");
     }
-    host_write_default_prefs(prefs_path);
+    if (hs->safe_mode)
+        fprintf(stderr, "safe mode: using neutral settings; press F9 in the game "
+                "to reset the saved ones\n");
+    else
+        host_write_default_prefs(prefs_path);
     if (host_settings_load_prefs(hs, prefs_path) != 0) return 2;
 
     /* Strict CLI pass: invalid options/values fail clearly before boot. */
@@ -4824,7 +5099,8 @@ int main(int argc, char **argv)
         const char *arg = argv[i];
         const char *iv = NULL;
         if (!strcmp(arg, "--help") || !strcmp(arg, "-h") ||
-            !strcmp(arg, "--version") || !strcmp(arg, "-V"))
+            !strcmp(arg, "--version") || !strcmp(arg, "-V") ||
+            arg == g_safe_mode_arg)
             continue;
         int parsed = host_settings_parse_arg(hs, argc, argv, &i);
         if (parsed < 0) return 2;
@@ -4883,6 +5159,7 @@ int main(int argc, char **argv)
     g_host_screenshot_format = (ScreenshotFormat)val[HOST_UI_SET_SCREENSHOT_FORMAT].i;
     g_host_scale_mode = (enum HostScaleMode)val[HOST_UI_SET_SCALE].i;
     g_host_fullscreen_start = val[HOST_UI_SET_FULLSCREEN].i;
+    guest_wheel_set_enabled(val[HOST_UI_SET_MOUSE_WHEEL].i);
     /* Real host keyboard remap: CLI > existing SIMEARTH_KEYMAP > prefs.
      * Scripted SIMEARTH_KEYS/SIMEARTH_KEY_SCRIPT AX words bypass this map. */
     keymap_init(&g_host_keymap);
@@ -4925,16 +5202,26 @@ int main(int argc, char **argv)
                   scale_name, g_host_fullscreen_start,
                   ev ? ev : "unset", em ? em : "unset",
                   eb ? eb : "unset");
+        if (hs->safe_mode)
+            trace_log("[HOST] safe_mode=1 prefs_problems=%d\n",
+                      hs->prefs_problems);
         trace_log("[HOST] sound=%s\n", sound_name);
         trace_log("[HOST] screenshot_format=%s source=%s\n",
                   screenshot_format_name(g_host_screenshot_format),
                   host_ui_source_name(val[HOST_UI_SET_SCREENSHOT_FORMAT].source));
+        if (!guest_wheel_enabled())
+            trace_log("[HOST] mouse_wheel=off source=%s\n",
+                      host_ui_source_name(val[HOST_UI_SET_MOUSE_WHEEL].source));
         trace_log("[HOST] keymap=%s entries=%d\n",
                   keymap_path ? keymap_path : "-", g_host_keymap.count);
     }
     host_log_line("Lovelock %s starting: game_dir=%s data_dir=%s\n",
                   SIMEARTH_VERSION, game_dir,
                   data_dir_set ? data_dir : "-");
+    if (hs->safe_mode)
+        host_log_line("Lovelock %s safe mode: %d problems in prefs=%s\n",
+                      SIMEARTH_VERSION, hs->prefs_problems,
+                      prefs_path[0] ? prefs_path : "-");
 
     char game_dir_abs[1024];
     if (host_make_abs(game_dir, game_dir_abs, sizeof game_dir_abs) != 0) {
@@ -5004,14 +5291,15 @@ int main(int argc, char **argv)
                  "volume=%s mute=%s save_backups=%s\n"
                  "game_dir=%s\n"
                  "prefs=%s data_dir=%s\n"
-                 "keymap=%s",
+                 "keymap=%s%s",
                  scale_name, g_host_fullscreen_start, sound_name,
                  enhance[0] ? enhance : "(none)",
                  cv ? cv : "unset", cm ? cm : "unset", cb ? cb : "unset",
                  game_dir,
                  prefs_path[0] ? prefs_path : "(none)",
                  data_dir_set ? data_dir : "(cwd)",
-                 keymap_path ? keymap_path : "(none)");
+                 keymap_path ? keymap_path : "(none)",
+                 hs->safe_mode ? "\nsafe_mode=1" : "");
     }
     crash_report_configure(SIMEARTH_VERSION, crash_settings);
     crash_report_install();
@@ -5059,9 +5347,12 @@ int main(int argc, char **argv)
         hui.opened = ui_host_ui_opened;
         hui.closed = ui_host_ui_closed;
         hui.log = ui_host_ui_log;
+        hui.close_key = ui_close_key;
         hui.test_tone = ui_host_ui_test_tone;
         hui.meters = ui_host_ui_meters;
         host_ui_init(&g_host_ui, &hui);
+        /* Safe mode neither reads nor writes the shortcuts file. */
+        ui_actions_init(&cpu, hs->safe_mode ? "" : prefs_path);
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const char *text = val[id].text;
             char buf[1024];
@@ -5073,8 +5364,11 @@ int main(int argc, char **argv)
                                                     text, buf, sizeof buf),
                                 val[id].source);
         }
+        ui_dashboard_init();
+        host_ui_set_safe_mode(&g_host_ui, hs);
         ui_headless_client_init();
         ui_clipboard_init();
+        ui_inspector_init(val[HOST_UI_SET_MAP_INSPECTOR].i);
     }
 
     printf("booting recompiled SimEarth from entry %04X:%04X...\n", cpu.cs, cpu.ip);
@@ -5144,6 +5438,7 @@ int main(int argc, char **argv)
                       SIMEARTH_VERSION);
         if (trace_enabled())
             trace_log("[UI] host_restart_spawn\n");
+        if (host_ui_safe_mode_done(&g_host_ui)) host_restart_leave_safe_mode();
         if (host_restart_spawn(restart_err, sizeof restart_err) == 0) {
             host_log_line("Lovelock %s restart spawned child process\n",
                           SIMEARTH_VERSION);

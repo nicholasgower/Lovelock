@@ -16,8 +16,9 @@ Text uses the public IBM VGA 8x8, 8x14 and 8x16 fonts already embedded in
 
 With no overlay interaction (the default), the overlay is closed, draws
 nothing, logs nothing, and leaves all input, guest execution, snapshots and
-saves unchanged.  `F9` is the host-only open/close hotkey; it is swallowed
-before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
+saves unchanged.  `F9` is the default open/close key; like every
+[host shortcut](QOL.md#host-shortcuts) it is swallowed before guest keyboard
+translation.  Where this page says F9, it means the key you assigned.
 
 ## Hotkey and controls
 
@@ -29,8 +30,12 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
 - F9 was verified against the guest hotkey lookup table (`DS:9643` / linear
   `0x5ACD3` in the MZ image): it contains arrows/Home/End/PgUp/PgDn/Insert/
   Delete/Space/F1 (`0x3B`) and letter keys but **no F9 (`0x43`)** (and no F11/
-  F12); the per-scancode table `DS:95C3` is reset to unbound `0x80`.  F9 is
-  therefore a non-conflicting host shortcut.
+  F12).  F9 is therefore a non-conflicting host shortcut.
+- **Ctrl+Shift+F9** always opens the overlay, whatever is assigned.
+- **Keyboard shortcuts...** on the Input tab opens a page of its own
+  (`src/recomp/host/page_shortcuts.c`), described in
+  [QOL.md](QOL.md#host-shortcuts).  Esc returns to the settings.  The reset actions
+  here do not touch shortcuts.
 - **Tabs:** Display, Audio, Input, Saves, Enhancements and Advanced.  Tab and
   Shift+Tab switch between them from any row.  With arrow keys only, press Up
   from the first row to reach the tab strip, use Left/Right there, and press Down
@@ -44,7 +49,7 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   selected one.  It says what the setting does, where its value comes from, its
   default, and whether a change applies at once or needs Restart game.  It is
   left out when the window is too small for it, such as 200x110.
-- **Actions on every tab:** Reset this tab, Reset all settings, Restart game…
+- **Actions on every tab:** Planet dashboard ([below](#planet-dashboard)), Reset this tab, Reset all settings, Restart game…
   and Close overlay.
 - **Audio tab:** bars show live levels: left and right output on Volume (red
   after clipping), each synth on its own row, and how far the limiter is turning
@@ -57,11 +62,14 @@ before guest keyboard translation like F11 (fullscreen) and F12 (screenshot).
   the edit (keeps the previous value).  Selection and clipboard keys are in
   [Text fields and the clipboard](#text-fields-and-the-clipboard).  Mouse
   **OK**/**Cancel** buttons also work.
-- **Keyboard (restart and reset confirm):** default focus is **Cancel**; Left/Right/Tab
+- **Keyboard (restart and reset confirm):** default focus is **Cancel**; Left/Right/Tab/Shift+Tab
   switch buttons; Enter/Space confirms the focused button; Esc/F9 cancels.
+- A held key repeats for moving and changing values, but Enter, Space, Esc and
+  the settings key act once per press.
 - PageUp/PageDown move by a page.  The mouse wheel and scrollbar scroll the
-  list when the window is too small to show every row; at 640x350 and above all
-  rows fit.  At 320x200 a tab with more than 7 rows scrolls (today only Audio).
+  list when the window is too small to show every row; at 640x350 every tab
+  except Audio fits.  At 320x200 a tab with more than 7 rows scrolls (today
+  Display, Audio, Input and Advanced).
 - **Mouse (list):** left-click a row to select it; clicking the left third of
   an editable numeric/enum/bool row decreases/toggles, the middle activates/
   toggles/cycles, the right third increases/toggles; clicking a text row opens
@@ -136,6 +144,7 @@ value came from:
 | `[CLI]` / `[ENV]` | Given on the command line or in the environment.  Locked for this session; changes are refused so precedence is preserved. |
 | `[saved]` | From the prefs file. |
 | `[restart]` | Saved, but waiting for Restart game. |
+| `[session]` | In use until the game closes, but not what a normal start would use. |
 | none | The default. |
 
 | Tab | Prefs key | CLI option(s) | Precedence (source) | Classification | Justification / live path |
@@ -157,9 +166,11 @@ value came from:
 | Audio | `speaker_cutoff` | `--speaker-cutoff 500..8000` | CLI > env `SIMEARTH_SPEAKER_CUTOFF` > prefs > default (`2000`) | **Hot-swappable** | `audio_set_speaker_cutoff()`, in Hz, for `low-pass`; step ±500. |
 | Advanced | `substitute_resources` | `--substitute-resources` / `--no-substitute-resources` | CLI > env `SIMEARTH_SUBSTITUTE_RESOURCES` > prefs > default (`off`) | **Restart required** | Alternate-mode fallback resources are validated/prepared in a private temp dir during initial resource/mode loading; a restart gives a clean fallback state (also ensures `SIMEARTH_SUBSTITUTE_RESOURCES` is exported before boot). |
 | Enhancements | `enhance` | `--enhance LIST` / `--no-enhance` | CLI > env `SIMEARTH_ENHANCE` > prefs > default (off/`none`) | **Restart required** | Enhancement hooks/features (`guest-trace`, `mute-focus`, `menu-es`, `reference-audio`) are registered/configured at boot; restart re-runs `enhancements_configure` with the saved prefs value. Text edit validates via `enhancements_check_spec`; empty input saves `none`. |
+| Enhancements | `map_inspector` | `--map-inspector off\|pointer\|pinned` | CLI > env `SIMEARTH_MAP_INSPECTOR` > prefs > default (`off`) | **Hot-swappable** | Opens or closes the inspector's HUD page ([MAP_INSPECTOR.md](MAP_INSPECTOR.md)). |
 | Display | `screenshot_format` | `--screenshot-format png\|bmp` | CLI > env `SIMEARTH_SCREENSHOT_FORMAT` > prefs > default (`png`) | **Hot-swappable** | The next F12 uses the new file type. |
 | Advanced | `game_dir` | `--game-dir DIR` | CLI > env `SIMEARTH_DIR` > prefs > default built-in path | **Restart required** | The MZ image, overlays, config/resources and game-dir cwd fallback are loaded/validated at boot from the resolved directory; validation requires `SIMEARTH.EXE` in the chosen directory (relative paths resolve from the original startup cwd). |
 | Advanced | `exe` | `--exe FILE` | CLI > prefs > default (auto `SIMEARTH.EXE` in game dir) | **Restart required** | The guest image is loaded once at boot (`sim_load_image`); validation requires a readable file. `exe` is a new host prefs key (CLI `--exe` still wins). |
+| Input | `mouse_wheel` | `--mouse-wheel` / `--no-mouse-wheel` | CLI > env `SIMEARTH_MOUSE_WHEEL` > prefs > default (`on`) | **Hot-swappable** | `guest_wheel_set_enabled()`; the next wheel notch follows it.  Does not affect scrolling in the overlay. |
 | Input | `keymap` | `--keymap FILE` | CLI > env `SIMEARTH_KEYMAP` > prefs > default (none) | **Restart required** | The remap file is validated and loaded into the host keymap at boot; validation parses the candidate with `keymap_load_file` before persisting. Clearing the text edit writes/removes the prefs key (`game_dir`/`exe`/`keymap` empty input = clear the prefs override back to default/auto/none; logging `[UI] cleared ...`). |
 
 Excluded intentionally:
@@ -178,9 +189,14 @@ Excluded intentionally:
 ### Reset to defaults
 
 **Reset this tab** and **Reset all settings** ask first, with **Cancel** as the
-default button.  They remove the saved keys from the prefs file, including
-duplicates and alternative spellings, and keep every other line.  Live settings
-change at once; the others wait for Restart game.
+default button:
+
+- **Save reset** removes the saved keys from the prefs file, including duplicates
+  and alternative spellings, and keeps every other line.  Live settings change at
+  once; the others wait for Restart game.
+- **Don't save** changes the live settings until the game closes and leaves the
+  file alone.  Settings that need a restart keep their value, and the status line
+  says how many.
 
 - Rows fixed by the command line or environment are skipped, their saved values
   stay, and the status line says how many.
@@ -188,6 +204,21 @@ change at once; the others wait for Restart game.
   matters for `game_dir`: without it Lovelock looks in a built-in folder, and if
   that has no `SIMEARTH.EXE` the next start would fail.
 - When there is nothing to reset, no dialog opens.
+
+### Safe mode
+
+With `--safe-mode` ([QOL.md](QOL.md#safe-mode-and-recovery)) the title says so and
+the page shows the neutral values in use:
+
+- Changing a live setting affects this session only and writes nothing.
+- Settings that need a restart are locked.
+- The reset dialogs always open, even with nothing to reset, because **Save
+  reset** is the way out.  It then calls `host_prefs_repair()`, which comments out
+  any line a normal start would reject.
+- Once that has worked, Restart game leaves `--safe-mode` out of the new process.
+  The other arguments stay, including a value that happens to be spelled
+  `--safe-mode`.  If the file could not be repaired, the restart stays in safe
+  mode.
 
 ## Persistence and precedence
 
@@ -202,6 +233,14 @@ change at once; the others wait for Restart game.
   rejected.  The prefs path is the resolved host prefs path (never in the game
   directory, never `SIMEARTH.CFG`); a write failure keeps the old value/status
   error in the edit dialog.
+- Every write of the file, including the first default one, goes to
+  `<prefs>.<pid>-<n>.lvtmp` in the same folder and then replaces the original, so
+  a full disk or a crash cannot lose it.  The temporary file is removed on
+  failure, or at the next start after a crash.  The file is written in place, without
+  that protection, if it has hard links or is a link to a missing file, if the
+  folder takes no new files, and on Wii U.  Symbolic links are followed and stay
+  links.  A read-only file is never replaced.  `SIMEARTH_PREFS_FAULT=temp|write|publish`
+  makes a step fail in tests.
 - Values are written using the same syntax the prefs parser accepts
   (`true`/`false`, enum names, decimal volume, path/list text).  Empty text
   input on the optional path rows (`game_dir`, `exe`, `keymap`) removes that
@@ -252,8 +291,8 @@ and real input alike) consumes it through `ui_check_host_restart()`, sets
    resolution identical.
 3. The native executable path is resolved (`GetModuleFileNameA` on Windows,
    `/proc/self/exe` or `argv[0]` on POSIX) and started with the **original
-   `argv[0..argc-1]`** and inherited standard handles (`_spawnv(_P_NOWAIT, …)`
-   on Windows, `fork`+`execv` on POSIX).  The child therefore keeps
+   `argv[0..argc-1]`** (minus `--safe-mode` after a [saved reset](#safe-mode)) and inherited standard handles (`_spawnv(_P_NOWAIT, …)`
+   on Windows, with each argument quoted by `host/win_args.c`; `fork`+`execv` on POSIX).  The child therefore keeps
    RecompLauncher's forwarded arguments, `--data-dir`, `--prefs`, game dir and
    logging setup; it appends to the same `{data}/logs/lovelock.log`, writes
    `{data}/work/`, and uses `{data}/host.ini`.
@@ -343,7 +382,7 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
   interactive widgets to an `HwItems` list in tab order;
   `hw_items_focus_step()` and `hw_items_hit()` skip disabled ones.
 - **Widgets.**  `hw_panel`, `hw_button`, `hw_tooltip`, `HwScroll`, `HwList`,
-  `hw_tabs_*` and `HwTextField`.  Bound any region with `hw_clip_push/pop`.
+  `hw_tabs_*`, `HwTextField` and the line chart in `host_chart.h`.  Bound any region with `hw_clip_push/pop`.
 - **Redraws.**  Pages redraw after input, open/close and size changes only.
   Call `host_pages_invalidate()` when something else changes, such as live data.
 - **Colors** come from the `HwTheme` table by role (`hw_color(c, HW_COL_...)`),
@@ -357,6 +396,59 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
 
 Every build picks up `src/recomp/host/*.c` automatically; see
 [ADDING_FEATURES.md](ADDING_FEATURES.md#5-new-source-files).
+
+## Planet dashboard
+
+`src/recomp/host/page_dashboard.c` (#52) charts the game's own graph history
+and exports it.  It only reads the game: it adds no samples, changes no state
+and never appears in saves.  While the page is closed it does no work.  Open it
+with F9, **Planet dashboard**; closing it returns to the settings.
+
+| Input | Action |
+|-------|--------|
+| Up/Down, Home/End, or a click on a row | choose a series |
+| Space/Enter, or the click | show or hide it |
+| Left/Right, or the pointer over the chart | read out an older sample |
+| Tab / Shift+Tab | move to Export CSV, Export PNG, Close |
+| Esc / F9 | close |
+
+**What is plotted.** The 15 categories of the game's History window, up to 31
+samples each, exactly as stored (0 to 239).  Stored samples are scaled and
+clamped by the game, so they are graph heights, not game values.  Where the
+source counter is known, the page and the CSV also give the range of counter
+values that produces the stored sample; at 239 only a lower bound is known.
+The game stores no date with a sample, so the x axis counts samples.
+
+| Series | Stored sample | Game value |
+|--------|---------------|------------|
+| Sea Temperature, Air Temperature, Rainfall | verified | exact map mean, 0..255 game scale |
+| Population | verified | range of 10, in millions |
+| BioMass | verified | range of 120, unit unknown |
+| Diversity | verified | range of 12, unit unknown |
+| Fossils, Atomic fuel | verified | range of 500, unit unknown |
+| Food | verified | range of 100, unit unknown |
+| CO2, O2, CH4 | verified | unknown: passes through an undecoded curve first |
+| War, Plague, Pollution | verified | unknown: a running average of undecoded inputs |
+| Rows 0, 5 and 8 | not shown | no category uses them |
+
+DaisyWorld records only Air Temperature, BioMass and Diversity
+(`daisyworld_temperature_update`).  The other series are greyed out there, marked
+"not recorded on this planet", left out of the chart and left empty in the CSV.
+Every other planet records all 15.
+
+OMEGA energy has no history row, so only its current value is shown.  "Now"
+lines use the live counters, and exist only for counters stored in a save.
+
+**When it reads.** A step updates the rows one at a time and can run the UI in
+the middle.  The page therefore copies the history from
+`runtime_set_main_loop_hook()`, which runs between steps, at most 10 times a
+second.  If a game message is open it says it is waiting.  The chart, CSV and
+PNG all use the same copy.
+
+**Exports** go to `work/dashboard_<date>_<time>.csv` or `.png`, next to the
+screenshots.  An existing file is never replaced.  If `work/` is inside the
+original game folder, also through a link or another letter case, the page
+refuses and writes nothing (`export_dir_check()`); use `--data-dir`.
 
 ## Headless backend and tests
 
@@ -376,7 +468,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `mouse:x:y:btn:down` | button 0 (left) or 1 (right), pressed (1) or released (0) |
 | `move:x:y` | pointer movement |
 | `wheel:x:y:n` | n notches, positive = up |
-| `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F9` `INSERT` `DELETE` `HOME` `END` and arrows |
+| `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` and arrows |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
 | `shot:save` / `shot:copy` / `shot:reveal` | the F12, Ctrl+F12 and Shift+F12 screenshot actions (guest frame only, never the overlay) |
@@ -409,26 +501,30 @@ every C test it finds:
 
 | Test | Checks | Covers |
 |------|--------|--------|
-| `tools/host_ui_test.c` | 338 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 1428 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template |
-| `tools/host_tests/settings_tabs_test.c` | 821 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, locked rows and refused defaults |
-| `tools/host_tests/widgets_test.c` | 803 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
-| `tools/host_tests/pages_test.c` | 119 | page stacking, input routing, modifiers, redraw caching |
+| `tools/host_ui_test.c` | 344 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 1667 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 1015 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
+| `tools/host_tests/pages_test.c` | 122 | page stacking, input routing, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
-| `tools/host_tests/settings_render_test.c` | 3264 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
+| `tools/host_tests/settings_render_test.c` | 3719 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/dashboard_test.c` | 1462 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
+| `tools/host_tests/host_actions_test.c` | 668 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 
 To add one, create `tools/host_tests/<name>_test.c`, include `host_test.h`, and
 list the sources it links in a `host-test-sources:` comment.  Nothing else needs
 registering.  A test that links `host_settings.c` includes `settings_stubs.h` for
 the callbacks named in the table.
 
-`tools/settings_golden_test.py` runs the finished program in 412 ways and
+`tools/settings_golden_test.py` runs the finished program in 420 ways and
 compares `--help`, the generated prefs file, messages, exit codes and merged
 values with `tools/golden/host_settings.json`, recorded before the settings moved
 into the table.
 
-With `--exe` the runner also boots the game headlessly: 13 settings, prefs,
-reset and restart cases, 7 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
+With `--exe` the runner also boots the game headlessly: 14 settings, prefs,
+reset and restart cases, 16 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
 SDL's invisible `dummy` video driver at scales 1x to 3x.  Each client case
 checks that frames before opening and after closing hold only exact scaled game
@@ -438,7 +534,8 @@ scripted clicks hit the widgets drawn there.
 The shortcut cases send `press:`/`down:`/`up:` events and compare the exact
 `[IRQ09]` make/break list the game received: none while a page is open, the
 usual ones when it is closed, and matched pairs when Ctrl or Alt is held across
-opening or closing.
+opening or closing.  They also check each default host shortcut, changing and
+reloading them, keys that stay held, a file from a newer version, and that `SIMEARTH_KEYS` skips them.
 
 ## Real-window manual verification checklist
 
@@ -496,6 +593,15 @@ WSLg) for both Win32 GDI (`scripts\build.ps1 -Release`) and SDL2
     image, several lines and accented text, and read the message each time.
     Hold Ctrl while pressing F9 and while closing; the game must not act as if
     Ctrl were stuck.  With the overlay closed, Ctrl shortcuts act as before.
+
+12. Host shortcuts, on Win32 GDI and SDL2: change fullscreen to another key, use
+    it, restart and use it again.  Try a key the game uses and one another function
+    has.  Switch windows while a new shortcut is awaited; the old one must stay.
+    On a non-US layout, check that the page shows the characters on your keys.
+    On Linux, type AltGr characters in the game with an Alt+letter shortcut assigned:
+    AltGr may arrive as plain Alt and trigger it.  With Esc and Caps Lock swapped,
+    the key that acts as Esc must cancel a capture.
+    Clear every settings key, then open the settings with Ctrl+Shift+F9.
 
 Not implemented / limitations: pasting into the game's own text fields,
 Ctrl+arrow word movement, undo, macOS Command-key shortcuts, non-ASCII text
