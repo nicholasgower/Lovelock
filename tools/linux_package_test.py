@@ -153,7 +153,9 @@ class Test:
 
     def servers(self):
         rfd, wfd = os.pipe()
-        self.start(["Xvfb", "-displayfd", wfd, "-screen", "0", "1600x1000x24",
+        # Without -noreset the server restarts whenever its last client leaves, and
+        # refuses a program that connects just then (xwininfo runs while one starts).
+        self.start(["Xvfb", "-noreset", "-displayfd", wfd, "-screen", "0", "1600x1000x24",
                     "-nolisten", "tcp"], "xvfb.log", pass_fds=(wfd,))
         os.close(wfd)
         number = os.read(rfd, 16).decode().strip()

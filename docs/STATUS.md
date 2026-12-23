@@ -155,7 +155,7 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  51,807 game-free C checks + 51 headless boot cases (75 on SDL2) for the tabbed F9 settings
+  52,063 game-free C checks + 56 headless boot cases (84 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 462 recorded option cases.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
@@ -190,7 +190,7 @@ link here from other documents.
   Sound modes `I/N/A/B/C/T` are accepted with deterministic AdLib/SB OPL2
   (A/B), Covox Sound Master AY8930 (C) and Tandy SN76489 (T) synthesis
   alongside Mode I; timer ISRs, probe/register ports and ordered synth event
-  queue run cleanly (`tools/audio_test.py`: 19 live cases + 88 offline
+  queue run cleanly (`tools/audio_test.py`: 19 live cases + 91 offline
   synthesis/scheduler checks, 0 failures) and host
   `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` master volume/mute applies to every
   backend/mode.  Fidelity improvements cover OPL2 log-domain envelopes/KSR/
@@ -213,7 +213,7 @@ link here from other documents.
   pilots: `guest-trace` (named curated guest entries; optional
   `SIMEARTH_ENHANCE_GUEST` id/lifted-name selection) and `mute-focus` (host
   audio mute on window focus loss, preserves prior user mute on gain).
-  `runtime_selftest` includes the layer checks (1,615 game-free checks
+  `runtime_selftest` includes the layer checks (1,622 game-free checks
   with keymap/SMC/tail, dynamic stack-thunk and `audio.pcm` bridge additions);
   new
   `tools/enhancements_test.py` passes 18 CLI/prefs/env + scripted off/on boot
@@ -248,13 +248,13 @@ link here from other documents.
   `linux_window_smoke.py` (8 WSLg X11 scenarios),
   `error_config_test.py` (74 cases), `save_backup_test.py` (7 cases),
   `save_atomic_test.py` (8 validator + 9 fault cases),
-  `audio_test.py` (19 live + 88 offline), `mode_test.py`,
+  `audio_test.py` (19 live + 91 offline), `mode_test.py`,
   `run_video_selftest.py` (233 checks), `test_lift_tables.py`,
   `enhancements_test.py` (18 cases), `screenshot_test.py` (8 cases), `check_symbols.py` (after lift;
   `--selftest` for game-free drift cases), `check_docs.py` (numbers, version,
   link and uncatalogued-hook checks + `--selftest`), `save_format.py`; it also checks chunk 63..83 mirror
   transforms, sea-level formula/displayed copy and range contracts,
-  `run_runtime_selftest.py` (1,615 game-free
+  `run_runtime_selftest.py` (1,622 game-free
   DOS/BIOS/mouse/video/timer/SMC/symbol-metadata/keymap/enhancement-hook/
   tail-trampoline runtime checks, MSVC + MSYS2 gcc), `host_options_test.py`
   (67 headless + 58 with `--window` on both builds, including real-window
@@ -277,7 +277,7 @@ link here from other documents.
 - Audio fidelity/verification for AdLib/Sound Blaster OPL2, Covox AY8930 and
   Tandy SN76489: deterministic synthesis with envelope/KSR/KSL/EG-type,
   banked AY8930/duty/envelopes/LFSR noise and SN76489 LFSR/volume/rates and
-  19 live + 88 offline checks pass, but rhythm mode, AY noise masks/IO, exact
+  19 live + 91 offline checks pass, but rhythm mode, AY noise masks/IO, exact
   DAC/analog timing, real-hardware comparison and interactive listening remain
   unverified (the DOSBox comparison is in `docs/AUDIO.md` section 6); host volume/mute is env/API-only (no in-game
   mixer UI).
