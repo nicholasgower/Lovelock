@@ -2037,7 +2037,7 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
     }
     host_shortcuts_page_register(host_ui_pages(&g_host_ui), err);
     host_osd_init(host_ui_pages(&g_host_ui));
-    save_ui_init(host_ui_pages(&g_host_ui), sim_runtime_game_dir());
+    save_ui_init(host_ui_pages(&g_host_ui));
 }
 
 /* ---- scripted headless overlay input (tests) ----------------------------

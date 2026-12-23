@@ -324,6 +324,8 @@ id=...` for translated printable keys.
 | Pause or resume | F5, Pause |
 | Slower, faster | F6, F7 |
 | Turbo while held | F8 |
+| Quick-save to slot 1, 2, 3 | Ctrl+1, Ctrl+2, Ctrl+3 |
+| Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
@@ -331,6 +333,15 @@ resume at.  Turbo runs Uncapped until you let go, then returns to the speed or p
 from before.  A speed picked in the menu, or the pause key, ends turbo.  A short
 message in the corner shows the result; it is never in screenshots or saves.  The
 shortcuts need a planet, and do nothing while a game dialog is open.
+
+**Quick slots** save and load without the game's dialogs.  If you edited the planet
+or time has passed since you last saved or loaded, Lovelock asks before it loads
+another; Enter and Esc both keep the current planet.  Slots are ordinary planet
+files, `work/quick/slot_1.pla` to `slot_3.pla` in the data folder, so Load Planet
+can open them too.  Saving to a slot replaces it, and the old one is backed up like
+any other save.  After a quick-load, Save Planet asks for a name.  While a menu or
+dialog of the game is open, a request waits 1.5 seconds and then gives up with "Not
+available right now".
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
 shortcuts...**.  Each function can have two shortcuts.
@@ -728,8 +739,9 @@ handles dirty-planet prompts.
   [SAVE_FORMAT.md](SAVE_FORMAT.md#atomic-host-writes).  Load
   aliases map `INT 21h 3Dh` read opens to the chosen file.  All unrelated
   guest paths keep the existing cwd-only write/delete policy and game-dir
-  protection; a host-chosen path inside the original game directory is
-  refused (`[DIALOG] refusing to use original game directory`) and falls back
+  protection; a host-chosen path inside the original game directory, also
+  through a link, is refused
+  (`[DIALOG] refusing to use original game directory`) and falls back
   to the guest picker.
 - **Cancel/errors:** Cancel returns cleanly with no file touched; a chosen
   missing load file or unwritable save destination follows the guest error
@@ -815,12 +827,13 @@ is covered by the manual checklist in [CRASH.md](CRASH.md).
 
 ## Tests and limitations
 
-`tools/file_dialog_test.py` covers 13 headless cases using the fake provider:
+`tools/file_dialog_test.py` covers 14 headless cases using the fake provider:
 Save Planet to a chosen path outside cwd, Save As to a chosen path, Load
 Planet from a chosen path, Save/Load Cancel, overwrite with backup,
 `SIMEARTH_SAVE_BACKUPS=0`, `SIMEARTH_BACKUP_DIR` override, invalid save
 destination, missing load file, guest-picker fallback (`guest` token),
-game-directory refusal and game-directory isolation.  Native dialog
+game-directory refusal, also through a link, and game-directory isolation.
+Native dialog
 appearance/behavior on real desktops remains manual-only (checklist above);
 the headless test does not open any visible dialog.
 

@@ -1,21 +1,19 @@
 # Saving and loading without dialogs
 
-Design for `src/recomp/host/save_service.h` (issue #31): quick slots, and later
-autosaves (#30), resume (#32), the save manager (#34) and opening files (#37).
+How `src/recomp/host/save_service.c` and `save_ui.c` work (issue #31).  They
+carry the quick slots, and are meant for autosaves (#30), resume (#32), the save
+manager (#34) and opening files (#37).  The interfaces are described in the two
+headers.
 
-**Status: design only.** The interface is proposed and nothing implements it yet.
-A throwaway prototype proved the approach on a Windows SDL2 build, headless, in
-Display Mode E.  "Seen" below means observed in those runs; everything else was
-read from the lifted code.
-
-DGROUP is segment `0x5169`.  File layout is in [SAVE_FORMAT.md](SAVE_FORMAT.md);
-menus and events are in [GUEST_UI.md](GUEST_UI.md).
+Unless it says otherwise, "seen" means observed in headless runs in Display Mode
+E on Windows.  The rest was read from the lifted code.  DGROUP is segment
+`0x5169`.  File layout is in [SAVE_FORMAT.md](SAVE_FORMAT.md); menus and events
+are in [GUEST_UI.md](GUEST_UI.md).
 
 ## 1. Approach
 
-When the main loop is idle, the host calls the game's own Save or Load routine
-directly and waits for it to return.  During that call only, it supplies the
-filename and answers the prompts.
+When the main loop is idle, the service calls the game's own Save or Load
+routine through `guest_command_submit_call()` and waits for it to return.
 
 | | Call | Arguments | Result |
 |---|---|---|---|
@@ -23,9 +21,21 @@ filename and answers the prompts.
 | Load | `fn_2ABCC` (`29D9:0E3C`), thunk to `ovl24_2E550` | 0, 0 | AX=1 loaded, 0 not |
 | After a load | `fn_094B3` (`0862:0E93`) | none | redraws, as the menu does |
 
-The alternative was to post menu commands through `guest_command.h`.  A direct
-call is better here: the result comes back in AX, and the host knows exactly
-which prompts belong to it.  A posted command reports only that it ran.
+During that call only, the service answers the prompts and the C library's file
+functions when segment `2E55` calls them:
+
+| Function | Save | Load |
+|---|---|---|
+| `fn_254DA` open | -1 without the create flag, so the game never asks about overwriting | a fixed handle |
+| `fn_2578A` write | collected in memory | |
+| `fn_2568C` read | | served from memory |
+| `fn_25426` close, `fn_26666` delete | nothing | nothing |
+
+So the game never touches the disk.  A save is written in one step through
+`save_txn` when its last byte arrives, before the game clears its unsaved flag.
+A load comes from a copy that was read and checked first, so a disk error or a
+file that changes meanwhile cannot leave half a planet.  The writer treats only
+-1 as a failure.
 
 ## 2. The game's own path
 
@@ -48,74 +58,65 @@ arguments, and a host request being active.
 
 | Prompt | Function and arguments | Raised by | Host answer |
 |---|---|---|---|
-| File picker | `ovl24_2E937(buffer, mode)`; mode 1 save, 0 load | both | write the alias, AX=1 |
-| Overwrite? | `fn_1AB70(SS:text, 0)`, text from `DS:6F16` | save, if the file opens | 0 = yes; not reached with an alias |
+| File picker | `ovl24_2E937(buffer, mode)`; mode 1 save, 0 load | both | a fixed name, AX=1 |
+| Overwrite? | `fn_1AB70(SS:text, 0)`, text from `DS:6F16` | save, if the file opens | not reached: the first open fails |
 | Saved correctly | `fn_1A821(SS:text)`, text from `DS:6F54` | save | skip |
-| Open, create or write error | `fn_1A80D(DS:text)`, C library message | both | skip, record |
-| Unsaved changes | `fn_1AB70(DS:6B10, 1)`: 0 save, 1 discard, 2 cancel | load, if `138E` is set | 1, or let it show |
-| Read error, game not loaded | `fn_1A80D(DS:6B3C)` | load | skip, record |
-| Copy protection | `fn_1676C`, only while `DS:7C0C` is 0 | load, New Planet | see section 6 |
+| Open, create or write error | `fn_1A80D(DS:text)`, C library message | both | skip |
+| Unsaved changes | `fn_1AB70(DS:6B10, 1)`: 0 save, 1 discard, 2 cancel | load, if `138E` is set | 1; Lovelock has already asked |
+| Read error, game not loaded | `fn_1A80D(DS:6B3C)` | load | skip |
+| Copy protection | `fn_1676C`, only while `DS:7C0C` is 0 | load, New Planet | AX=1, see section 6 |
 
 If the unsaved-changes question is shown and the player picks Yes, `ovl24_2E550`
 calls `ovl24_2E747(0)`.  That is the player's save: all its prompts must appear.
 Seen: cancelling that save brings the question back.
 
-## 3. When it is safe
+## 3. When it runs
 
-Start only at the entry of `fn_04CA4` when all of these hold:
+The safe point is `host_command_point` in `runtime16.c`: the entry of `fn_04CA4`
+from the main loop (`0D85`), with no event, menu or dialog in progress.  Seen: a
+request made during an open menu, the Save dialog, a notice or a window drag
+waits until that ends.  Quick slots give up after 1.5 seconds with "Not
+available right now".
 
-- the return segment is `0D85`, the main loop `fn_0D850`.  `fn_04C51` (return
-  segment `048D`) also calls it, in the middle of a simulation step;
-- `DGROUP:10D4` and `DGROUP:1396` are 0, no event is queued, no menu is open;
-- DS is DGROUP, and no interrupt handler or host poll is running;
-- to save, a planet is running (`DGROUP:0ABE` is 1 to 6).
+During the call `10D4` is 1 and `1396` holds the command number, as the game has
+them.  Both are put back afterwards, so it does not matter if the queue sets
+`10D4` as well.  A request made from inside the call is refused.
 
-This is the condition `host_command_point` uses in #28, plus the DS check.
+## 4. Unsaved progress
 
-Menus, dialogs, notices and window drags run nested with `10D4` set, so they
-hold a request back.  Seen: a request made during an open File menu, the Save
-dialog, and a window drag each waited and ran once that ended.  A mouse button
-held over the map does not hold it back, and nothing went wrong.  At Uncapped
-speed, waits for a step to finish were under 70 ms.
+`save_service_unsaved()` is true when the game's flag `138E` is set, or when the
+planet's age, its step counter `0AC0` or a hash of save chunks 1 to 10 (the maps
+and the model parameters) differs from the last baseline.  The date's fraction
+and tenths are left out because redrawing advances them.
 
-During the call, set `10D4` to 1 and `1396` to the command number, as the game
-has them.  Afterwards restore the CPU registers and clear both.  Seen: SP, BP,
-SI, DI and DS came back unchanged every time.
+| Event | Recognised by | Baseline |
+|---|---|---|
+| Player saves | `fn_1A821` from `2E55` with the "Saved correctly" text | player and any |
+| Player loads | `fn_094B3` from `048D` | player and any |
+| New Planet | `fn_03D4C` from `0BA9`, taken at the next main-loop `fn_04CA4` | player; nothing is on disk yet |
+| Host save or load | the call returned AX=1 | player and any |
+| Host save with `SAVE_KEEP_UNSAVED` | the call returned AX=1 | any only |
 
-## 4. Filename, success and failure
+`fn_03D4C` also runs when a planet enters a new age, from other segments; that is
+not a new planet.  "Any" answers `save_service_autosave_due()`.
 
-The picker is given a reserved alias that the DOS layer maps to the host path.
+`save_ui_load()` is the one way to load a file for the player.  It checks the
+file, asks if there is unsaved progress (Cancel is the default), and then loads.
+A damaged file is reported without asking.
 
-- An alias mapped for saving cannot be opened, only created.  The game therefore
-  goes straight to create, and never asks about overwriting.  Seen with new and
-  existing files; the existing one was backed up first.
-- Use two fixed aliases, not the `LVLKSnnn` names the dialogs rotate through 64
-  entries: frequent autosaves would push out names the game still remembers.
-- The aliases must work when `file_dialog_enabled()` is 0, and the service must
-  see `fn` entries before `file_dialog_guest_enter`.
-- The picker result also lands in the remembered path, `4B2D:5D84`.  Save and
-  restore it, or replace it as `SAVE_ADOPT_PATH` describes.
+After a host load, `138E` is cleared and the remembered file name `4B2D:5D84` is
+emptied, so Save Planet asks for a name.  A save restores the name, and with
+`SAVE_KEEP_UNSAVED`, or after a failure, also the flag.
 
-Success is AX=1.  AX=0 is failure, or a cancel by the player if the
-unsaved-changes question was shown and returned 2.  The game's error text is not
-good enough for players: a read-only file reports "No such file or directory".
-The host should name the cause itself, from its own checks and `save_txn`.
+Known limits:
 
-Seen:
-
-| Case | Result |
-|---|---|
-| Read-only file, missing folder | AX=0 in under 1 ms, unsaved flag kept, game continues |
-| Disk full part-way (`SIMEARTH_SAVE_FAULT=short:20000`) | AX=0, old file intact, unsaved flag kept |
-| Load a missing file | AX=0, planet untouched |
-| Load a truncated file | AX=0, **the current planet is gone**: "No Game in Progress" |
-| Load a full-size file with scene selector 99 | AX=1, then **the game exits**: "Bad timescale in DoGAIASim" |
-
-The last two are why the host must check a file before the game sees it:
-`pla_file_check()`, plus chunk 23 in 1 to 6.  `pla_file_check()` alone accepts
-the selector-99 file.  To close the gap between check and use, open the file
-once with writing denied and give that handle to the DOS layer.  A disk error
-part-way through can still lose the planet; `planet_lost` reports it.
+- The game's own Load leaves `138E` set after "discard changes".  The next
+  quick-load then asks once more than needed.
+- After a quick-load, the native Save dialog can still suggest the previous
+  planet's name.  It asks before overwriting.
+- If the game's reader fails after it has opened the file, the planet is treated
+  as lost: `0ABE` is set to 0 even if it looks valid, and the outcome says so.
+  The checks make this unlikely; it was only seen in unit tests.
 
 ## 5. What a load changes
 
@@ -125,7 +126,7 @@ part-way through can still lose the planet; `planet_lost` reports it.
 | Planet | every saved chunk restored exactly, except chunk 92 |
 | Chunk 92, last digit of the date | can change, so the title reads ".3 Years"; the game's own Load does the same |
 | Simulation random state `0AB4` | restored exactly |
-| Unsaved flag `138E` | **not cleared**; the service should clear it |
+| Unsaved flag `138E` | **not cleared** by the game; the service clears it |
 | View | Edit and Map reopen if closed, Help closes, others refresh |
 
 **Two loads of one file do not replay the same way.**  Straight after loading,
@@ -145,9 +146,10 @@ Seen: returning AX=1 from `fn_1676C` for a host load works.  The title screen
 closed and the planet ran.  `7C0C` stayed 0, so the player's first own New Planet
 or Load still asks.
 
-## 7. Timing and autosave
+## 7. Timing
 
-Measured inside the call, on one Windows machine with an SSD.
+Measured with the prototype, which let the game write the file itself, on one
+Windows machine with an SSD.
 
 | | Typical | Slowest seen |
 |---|---|---|
@@ -155,50 +157,16 @@ Measured inside the call, on one Windows machine with an SSD.
 | Load, before the redraw | 170 ms | 233 ms |
 | Load, including the redraw | about 400 ms | about 440 ms |
 
-Most saves fit in one 60 Hz frame; the slowest took about four.  Screenshots
-before and after a save were identical, so autosave can work this way.  The cost
-is in the file, not the game: flush, check, backup and rename.  A slow or network
-disk will be worse, and `save_txn` can retry a blocked rename for about half a
-second.  If that matters, let the game write to memory and publish on a thread;
-the interface would not change.
+Most of a save is flushing, checking, backing up and renaming the file.  A slow
+or network disk will be worse, and `save_txn` can retry a blocked rename for
+about half a second.  Because the game now writes to memory, publishing could
+move to a thread without changing the interface.
 
-An autosave should pass `SAVE_KEEP_DIRTY | SAVE_NO_BACKUP`.
+## 8. Not covered
 
-## 8. What this needs from `guest_command.h`
-
-Read at commit `8820bfe` of #28.  Posting menu commands is not needed, but the
-service must share its safe point and its order:
-
-1. **Run a host function at the safe point**, queued with the menu commands:
-   `guest_command_submit_call(fn, user, flags, max_wait_ms)`.  Without it there
-   are two queues, and "pause, then save" can run in the wrong order.
-2. **The idle test as a function.**  It is written inline in the static
-   `host_command_point` and runs only while a command is queued.
-3. **A result.**  `FINISHED` does not say whether a call worked.  The service can
-   keep its own result, so this is optional.
-
-## 9. Risks and open questions
-
-Risks:
-
-- **Autosave on quit (#30).**  Quit is itself a File command, so `1396` is 7 and
-  the safe test fails.  It needs its own hook before `fn_0C629`.
-- **File names.**  Windows paths go through the ANSI code page.  Names outside
-  it cannot be opened; this matters most for #37.
-- **Skipping the backup** needs a change where `runtime16.c` starts a save: the
-  backup callback is always passed today.
-- **Not tried:** other display modes, Win32 GDI, Linux, macOS, Wii U, a real
-  audio device, the host's native file dialogs, and saves while a tutorial or
-  Help window is open.
-
-To decide:
-
-1. Copy protection on a load from the title screen: skip it for host loads
-   (recommended; the host already answers the question) or show it?
-2. Quick-load with unsaved changes: show the game's question (recommended) or
-   refuse with a message?  Since `138E` ignores plain running time, should
-   quick-load also warn when only time has passed?
-3. The plan lists the unsaved flag as read-only.  Autosave has to put it back
-   after a save, and a load should clear it.  Is that acceptable?
-4. After a quick-load, should File > Save Planet ask for a name (recommended),
-   or save to the slot?
+- **Autosave (#30)** should pass `SAVE_KEEP_UNSAVED | SAVE_NO_BACKUP`.  Saving on
+  quit needs its own hook before `fn_0C629`: Quit is itself a File command, so
+  the safe point is never reached.
+- **Wii U** has no `save_txn`, so save requests return 0.
+- **Not tried:** other display modes, Linux, macOS, a real audio device, and
+  saves while a Tutorial or Help window is open.

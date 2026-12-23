@@ -47,6 +47,7 @@ def build_checker(out_dir: Path) -> Path:
     exe = out_dir / ("pla_file_check.exe" if os.name == "nt" else "pla_file_check")
     srcs = [ROOT / "tools" / "pla_file_check.c",
             ROOT / "src" / "recomp" / "host" / "pla_file.c",
+            ROOT / "src" / "recomp" / "host" / "host_path.c",
             ROOT / "src" / "recomp" / "host" / "host_text.c"]
     gcc = toolchain.find_gcc()
     if gcc:

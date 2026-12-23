@@ -1,0 +1,64 @@
+/*
+ * save_paths.h - where planet saves may go, and what their files are called.
+ *
+ * Every feature that writes a save, or a copy of one, asks here first.  Paths
+ * are UTF-8 (host_path.h).
+ */
+#ifndef LOVELOCK_SAVE_PATHS_H
+#define LOVELOCK_SAVE_PATHS_H
+
+#include <stddef.h>
+
+/* ---- may I write here? -------------------------------------------------- */
+
+/* Refuse the original game folder.  Returns 1 if the file PATH may be written,
+ * or 0 with a message.  Links in the path, and PATH itself if it is one, are
+ * followed.  The folder need not exist yet: its nearest existing parent decides.
+ * When that cannot be determined the answer is no.  An empty GAME_DIR allows
+ * all.
+ *
+ * One exception: when the current folder is itself in the game folder, relative
+ * paths are allowed.  The player started Lovelock there, and its plain names
+ * have no other place to go. */
+int save_path_check(const char *path, const char *game_dir,
+                    char *err, size_t err_n);
+
+/* The same for a folder, creating it and its parents if they are missing.
+ * Nothing is created inside the game folder. */
+int save_dir_prepare(const char *dir, const char *game_dir,
+                     char *err, size_t err_n);
+
+/* ---- locations ---------------------------------------------------------- */
+
+typedef enum {
+    SAVE_DIR_PLAYER,        /* the player's own saves: the current folder */
+    SAVE_DIR_QUICK,         /* work/quick */
+    SAVE_DIR_AUTOSAVES,     /* work/autosaves */
+    SAVE_DIR_BACKUPS        /* SIMEARTH_BACKUP_DIR, or work/backups */
+} SaveDirKind;
+
+/* Relative to the data folder unless the player gave a full path. */
+int save_dir_path(SaveDirKind kind, char *out, size_t n);
+
+/* ---- names -------------------------------------------------------------- */
+
+/* Turn free text into a file name that works on every system: no separators,
+ * reserved or control characters, no trailing dot or space, no DOS device name,
+ * at most 100 bytes.  The result can be empty. */
+void save_name_clean(const char *text, char *out, size_t n);
+
+/* First part of a backup's name: at most 64 of A-Z a-z 0-9 - _ . with every
+ * other character as "_". */
+void save_backup_stem(const char *path, char *out, size_t n);
+
+/* A new name beside DEST for writing it safely: "<dest>.<pid>-<n>.lvtmp".  A
+ * long file name is shortened to make room. */
+int save_temp_name(const char *dest, char *out, size_t n);
+
+/* The process that made a temporary name, or 0 if it is not one. */
+long save_temp_name_pid(const char *name);
+
+/* This process, as save_temp_name() writes it. */
+long save_current_pid(void);
+
+#endif /* LOVELOCK_SAVE_PATHS_H */

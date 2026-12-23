@@ -11,7 +11,10 @@
 #include "save_service.h"
 
 #include "guest_command.h"
+#include "host_path.h"
+#include "host_text.h"
 #include "pla_file.h"
+#include "save_paths.h"
 #include "save_txn.h"
 #include "../runtime16.h"
 
@@ -51,7 +54,6 @@
 
 #define FAKE_NAME           "LOVELOCK.PLA"  /* seen by the guest only */
 #define FAKE_FD             0x7F
-#define PATH_MAX_LEN        2048
 #define CHUNK_WORLD_FIRST   1           /* map and other grids ... */
 #define CHUNK_WORLD_LAST    10          /* ... and the planet's parameters */
 
@@ -70,7 +72,7 @@ static struct {
     SaveTicket last_id;
     SaveOp op;
     unsigned flags;
-    char path[PATH_MAX_LEN];
+    char path[HOST_PATH_MAX];
     GuestCmdTicket cmd;
     int running;                /* inside the guest call */
     int opened, published;
@@ -220,6 +222,39 @@ int save_service_busy(void)
     return g.id != 0;
 }
 
+const char *save_outcome_text(const SaveOutcome *o)
+{
+    switch (o->result) {
+        case SAVE_OK: return "";
+        case SAVE_FAIL_CANCELLED:
+            return host_text("save.cancelled", "Cancelled.");
+        case SAVE_FAIL_TIMED_OUT:
+            return host_text("osd.busy", "Not available right now");
+        case SAVE_FAIL_NO_PLANET:
+            return host_text("osd.no_planet", "No planet is loaded");
+        case SAVE_FAIL_UNSAVED:
+            return host_text("save.unsaved",
+                             "The current planet has unsaved progress.");
+        case SAVE_FAIL_NOT_FOUND:
+            return host_text("save.not_found", "There is no save here.");
+        case SAVE_FAIL_BAD_FILE:
+            return pla_load_error_text(o->file_errors);
+        case SAVE_FAIL_REFUSED:
+            return host_text("save.refused", "Not saved: Lovelock does not "
+                             "write to the original game folder.");
+        case SAVE_FAIL_NOT_WRITABLE:
+            return host_text("save.not_writable",
+                             "Not saved: the file or folder is read-only.");
+        case SAVE_FAIL_WRITE:
+            return host_text("save.write_failed", "Not saved: the disk may be "
+                             "full. The old save is unchanged.");
+        case SAVE_FAIL_READ: break;
+    }
+    return o->planet_lost ? host_text("save.planet_lost", "Loading failed and "
+                                      "the planet was lost.")
+                          : pla_load_error_text(PLA_ERR_IO);
+}
+
 /* ---- the guest call ----------------------------------------------------- */
 
 static void far_call(CPU *cpu, uint16_t seg, uint16_t off)
@@ -259,6 +294,12 @@ static void do_save(CPU *cpu)
 {
     uint8_t *name = cpu->mem + at(NAME_SEG, NAME_OFF), old_name[NAME_SIZE];
     uint8_t *flag = cpu->mem + at(DGROUP, D_UNSAVED), old_flag = *flag;
+    char err[300];
+    if (!save_path_check(g.path, sim_runtime_game_dir(), err, sizeof err)) {
+        fprintf(stderr, "[SAVE] refused '%s': %s\n", g.path, err);
+        finish(SAVE_FAIL_REFUSED, 0, 0);
+        return;
+    }
     g.data = (uint8_t *)malloc(PLA_FILE_SIZE);
     if (!g.data) {
         finish(SAVE_FAIL_WRITE, 0, 0);

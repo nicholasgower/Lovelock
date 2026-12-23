@@ -6,7 +6,9 @@
  * host-test-sources: src/recomp/host/save_service.c src/recomp/host/save_ui.c
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/guest_command.c
- * host-test-sources: src/recomp/host/export_file.c src/recomp/host/host_osd.c
+ * host-test-sources: src/recomp/host/save_paths.c src/recomp/host/host_path.c
+ * host-test-sources: src/recomp/host/export_file.c
+ * host-test-sources: src/recomp/host/host_osd.c
  * host-test-sources: src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c
  * host-test-sources: src/recomp/host/host_text.c
@@ -16,6 +18,7 @@
 #include "recomp/host/guest_command.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/pla_file.h"
+#include "recomp/host/save_paths.h"
 #include "recomp/host/save_service.h"
 #include "recomp/host/save_ui.h"
 #ifdef _WIN32
@@ -52,6 +55,9 @@ static struct {
     int nested_request;         /* what a request inside the call returned */
 } guest;
 
+static const char *g_game_dir = "";
+
+const char *sim_runtime_game_dir(void) { return g_game_dir; }
 int trace_enabled(void) { return 0; }
 void trace_log(const char *fmt, ...) { (void)fmt; }
 void recomp_run_tail(CPU *cpu) { (void)cpu; }
@@ -259,6 +265,12 @@ static void damage(const char *from, const char *to, size_t size, long at, int v
     if (f) { fwrite(b, 1, size, f); fclose(f); }
 }
 
+static int mkdir_p(const char *dir)
+{
+    char err[300];
+    return save_dir_prepare(dir, "", err, sizeof err);
+}
+
 static void test_save(void)
 {
     setup();
@@ -294,6 +306,11 @@ static void test_save(void)
     putenv(off);
     CHECK(pla_file_check("a.pla", NULL) == 0);
     CHECK(go(SAVE_OP_SAVE, "nowhere/a.pla", 0).result == SAVE_FAIL_NOT_WRITABLE);
+    CHECK(mkdir_p("game") && (g_game_dir = "game") != NULL);
+    CHECK(go(SAVE_OP_SAVE, "game/a.pla", 0).result == SAVE_FAIL_REFUSED);
+    CHECK(guest.calls == 0 && file_size("game/a.pla") < 0);
+    g_game_dir = "";
+    rmdir("game");
     chmod("a.pla", 0400);
     CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_FAIL_NOT_WRITABLE);
     chmod("a.pla", 0600);
@@ -435,7 +452,7 @@ static void test_ui(void)
     setup();
     host_pages_init(&g_pages, NULL);
     host_pages_set_client(&g_pages, 1280, 700);
-    CHECK(host_osd_init(&g_pages) == 0 && save_ui_init(&g_pages, "") == 0);
+    CHECK(host_osd_init(&g_pages) == 0 && save_ui_init(&g_pages) == 0);
     save_ui_quick_load(2);
     passes();
     CHECKF(!strcmp(osd(), "Slot 2: There is no save here."), "%s", osd());
@@ -446,6 +463,16 @@ static void test_ui(void)
     save_ui_quick_load(2);                  /* nothing to lose: no question */
     passes();
     CHECK(!strcmp(osd(), "Loaded: Slot 2") && !host_pages_modal_open(&g_pages));
+
+    /* Not into the original game folder, even if the slots lead there. */
+    uint16_t calls = (uint16_t)guest.calls;
+    g_game_dir = "work";
+    save_ui_quick_save(1);
+    passes();
+    g_game_dir = "";
+    CHECKF(!strcmp(osd(), "Slot 1: Not saved: Lovelock does not write to the "
+                          "original game folder."), "%s", osd());
+    CHECK(guest.calls == calls && file_size("work/quick/slot_1.pla") < 0);
 
     static const HostUiKey no[] = { HOST_UI_KEY_ENTER, HOST_UI_KEY_ESCAPE,
                                     HOST_UI_KEY_F9 };

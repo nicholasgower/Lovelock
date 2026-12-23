@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Quick-save and quick-load (`docs/QOL.md`, #31):** Ctrl+1, 2 and 3 save the
+  planet to one of three slots, and Ctrl+Shift+1, 2 and 3 load it again.  If the
+  planet has changed since your last save or load, Lovelock asks before it loads
+  another.  Slots are ordinary `.pla` files in `work/quick/`.  A damaged slot or
+  a full disk gives a message and leaves the planet running.  All six shortcuts
+  can be changed on the Keyboard shortcuts page.
 - **Speed shortcuts (`docs/QOL.md`, #28):** F5 or Pause pauses and resumes, F6 and
   F7 go slower and faster, and holding F8 runs at Uncapped until you let go.  A
   short message shows the result.  All four can be changed on the Keyboard
@@ -102,6 +108,11 @@
   error message, and leftover temporary files are removed later.  Backups are
   now made when a save is replaced, so answering No to `OVERWRITE` no longer
   creates one.
+- **Saves with any file name (`docs/SAVE_FORMAT.md`):** saves, loads and backups
+  now work in folders and under names with letters from any language, and with
+  very long paths.  A backup cut off by a crash or a full disk no longer leaves
+  a damaged `.pla` file.  Links that lead into the original game folder are now
+  refused as well, and so is a `SIMEARTH_BACKUP_DIR` inside it.
 - **Sharper, scalable settings overlay (#40, `docs/OVERLAY.md`):** the F9
   overlay is now drawn at window resolution over the scaled game, with larger
   text, so it stays readable at every window size, in fullscreen and in

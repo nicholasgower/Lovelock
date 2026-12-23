@@ -3951,7 +3951,8 @@ def scenario_quick_slots(args, verbose):
     # slot's contents by letting time pass, and answer the question.
     ui = [
         (13800, "press:Ctrl+1"), (14300, "press:Ctrl+Shift+1"),
-        (15300, "press:Ctrl+2"), (17500, "press:Ctrl+Shift+1"), # time passed
+        (15100, "press:Ctrl+Shift+1"),
+        (15800, "press:Ctrl+2"), (17500, "press:Ctrl+Shift+1"), # time passed
         (18000, "snap:ask"), (18100, "key:ENTER"),              # = Cancel
         (18600, "press:Ctrl+Shift+1"), (19000, "press:Ctrl+3"), # ignored: open
         (19200, "key:ESC"),
@@ -3959,13 +3960,14 @@ def scenario_quick_slots(args, verbose):
     ]
     run = quick_run("quick_slots", 22, ui, args,
                     slow_drag_events(12500, *SPEED_TITLE, *SPEED_ITEMS["pause"]) +
-                    slow_drag_events(16000, *SPEED_TITLE, *SPEED_ITEMS["fast"]),
-                    snaps=[(13700, "before"), (15200, "after")])
+                    slow_drag_events(16300, *SPEED_TITLE, *SPEED_ITEMS["fast"]),
+                    snaps=[(13700, "ready"), (15000, "before"), (15700, "after")])
     common_boot_checks(c, run)
-    want = ["Saved: Slot 1", "Loaded: Slot 1", "Saved: Slot 2", "Loaded: Slot 1"]
+    want = ["Saved: Slot 1", "Loaded: Slot 1", "Loaded: Slot 1", "Saved: Slot 2",
+            "Loaded: Slot 1"]
     c.need(osd_texts(run) == want, f"status texts {osd_texts(run)}, want {want}")
-    want = [("save", 0), ("load", 0), ("save", 0), ("load", 4), ("load", 4),
-            ("load", 4), ("load", 0)]
+    want = [("save", 0), ("load", 0), ("load", 0), ("save", 0),
+            ("load", 4), ("load", 4), ("load", 4), ("load", 0)]
     c.need(service_results(run) == want, f"results {service_results(run)}")
     answers = re.findall(r"\[HOST\] load question: (\w+)", run.text)
     c.need(answers == ["open", "cancel", "open", "cancel", "open", "load"],
@@ -3975,9 +3977,10 @@ def scenario_quick_slots(args, verbose):
     c.need(not quick_slot(run, 3), "saved while the question was open")
     a, b = run.snap("before"), run.snap("after")
     if c.need(bool(a and b), "missing snapshot"):
-        # Only the redrawn date and "Game Paused" labels may differ.
+        # Compare two loads: before the first one, the paused game may not have
+        # finished redrawing its maps.
         d = diff_pixels(a, b, (0, 110, 640, 350))
-        c.need(d == 0, f"loading a saved paused planet changed the map ({d})")
+        c.need(d == 0, f"two loads of a paused planet look different ({d})")
     if len(one) != 40987:
         return c, run
 

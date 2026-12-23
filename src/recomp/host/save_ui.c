@@ -1,10 +1,10 @@
 /* save_ui.c - see save_ui.h. */
 #include "save_ui.h"
 
-#include "export_file.h"
 #include "host_osd.h"
+#include "host_path.h"
 #include "host_text.h"
-#include "pla_file.h"
+#include "save_paths.h"
 #include "save_service.h"
 #include "../runtime16.h"
 
@@ -17,13 +17,12 @@ enum { CANCEL = 0, LOAD, BUTTONS };
 
 static struct {
     HostPages *pages;
-    char game_dir[1024];
     int want_save, want_load;   /* slot, from a shortcut */
     SaveTicket ticket;
     SaveOp op;
     int asking;                 /* the question is open */
     int focus, hover, accepted;
-    char path[2048];
+    char path[HOST_PATH_MAX];
     char label[96];
 } g;
 
@@ -147,6 +146,16 @@ int save_ui_button(int button, HwRect *out)
 
 /* ---- status text -------------------------------------------------------- */
 
+/* Copy UTF-8 text, cutting only between characters. */
+static void copy_text(char *out, size_t n, const char *s)
+{
+    size_t len = strlen(s);
+    if (len >= n)
+        for (len = n - 1; len && ((unsigned char)s[len] & 0xC0) == 0x80; ) len--;
+    memcpy(out, s, len);
+    out[len] = 0;
+}
+
 static void show(const char *text, unsigned long ms, unsigned long now)
 {
     host_osd_show(text, ms, now);
@@ -155,9 +164,8 @@ static void show(const char *text, unsigned long ms, unsigned long now)
 
 static void report(const SaveOutcome *o, unsigned long now)
 {
-    char s[400];
-    int n;
-    const char *why;
+    char s[400], name[48];
+    const char *why = save_outcome_text(o);
     switch (o->result) {
         case SAVE_OK:
             snprintf(s, sizeof s, g.op == SAVE_OP_SAVE ?
@@ -169,38 +177,15 @@ static void report(const SaveOutcome *o, unsigned long now)
         case SAVE_FAIL_UNSAVED:
             return;
         case SAVE_FAIL_TIMED_OUT:
-            show(host_text("osd.busy", "Not available right now"),
-                 HOST_OSD_BRIEF_MS, now);
-            return;
         case SAVE_FAIL_NO_PLANET:
-            show(host_text("osd.no_planet", "No planet is loaded"),
-                 HOST_OSD_BRIEF_MS, now);
+            show(why, HOST_OSD_BRIEF_MS, now);
             return;
-        case SAVE_FAIL_NOT_FOUND:
-            why = host_text("save.not_found", "There is no save here.");
-            break;
-        case SAVE_FAIL_BAD_FILE:
-            why = pla_load_error_text(o->file_errors);
-            break;
-        case SAVE_FAIL_NOT_WRITABLE:
-            why = host_text("save.not_writable",
-                            "Not saved: the file or folder is read-only.");
-            break;
-        case SAVE_FAIL_WRITE:
-            why = host_text("save.write_failed",
-                            "Not saved: the disk may be full. "
-                            "The old save is unchanged.");
-            break;
         default:
-            why = o->planet_lost
-                ? host_text("save.planet_lost",
-                            "Loading failed and the planet was lost.")
-                : pla_load_error_text(PLA_ERR_IO);
             break;
     }
     /* Keep the reason whole; the label is what gets cut. */
-    n = snprintf(s, sizeof s, "%.40s: %s", g.label, why);
-    (void)n;
+    copy_text(name, sizeof name, g.label);
+    snprintf(s, sizeof s, "%s: %s", name, why);
     fprintf(stderr, "[SAVE] %s '%s': %s\n",
             g.op == SAVE_OP_SAVE ? "save to" : "load of", g.path, why);
     show(s, ERROR_MS, now);
@@ -230,7 +215,7 @@ static int set_target(const char *path, const char *label)
 {
     if (!path || !*path || strlen(path) >= sizeof g.path) return 0;
     snprintf(g.path, sizeof g.path, "%s", path);
-    snprintf(g.label, sizeof g.label, "%s", label ? label : "");
+    copy_text(g.label, sizeof g.label, label ? label : "");
     return 1;
 }
 
@@ -239,10 +224,9 @@ int save_ui_load(const char *path, const char *label)
     return !unfinished() && set_target(path, label) && submit(SAVE_OP_LOAD, 0);
 }
 
-int save_ui_init(HostPages *pages, const char *game_dir)
+int save_ui_init(HostPages *pages)
 {
     memset(&g, 0, sizeof g);
-    snprintf(g.game_dir, sizeof g.game_dir, "%s", game_dir ? game_dir : "");
     if (!pages || host_pages_register(pages, &g_page, NULL) != 0) return -1;
     g.pages = pages;
     return 0;
@@ -253,16 +237,18 @@ void save_ui_quick_load(int slot) { g.want_load = slot; }
 
 static void quick(SaveOp op, int slot, unsigned long now)
 {
-    char path[64], label[64], err[600];
+    char dir[HOST_PATH_MAX - 16], path[HOST_PATH_MAX], label[64], err[600];
     if (slot < 1 || slot > SAVE_UI_SLOTS || unfinished()) return;
-    snprintf(path, sizeof path, SAVE_UI_SLOT_DIR "/slot_%d.pla", slot);
+    if (!save_dir_path(SAVE_DIR_QUICK, dir, sizeof dir)) return;
+    snprintf(path, sizeof path, "%s/slot_%d.pla", dir, slot);
     snprintf(label, sizeof label, host_text("save.slot", "Slot %d"), slot);
     set_target(path, label);
     if (op == SAVE_OP_SAVE &&
-        (export_dir_prepare("work", g.game_dir, err, sizeof err) != 0 ||
-         export_dir_prepare(SAVE_UI_SLOT_DIR, g.game_dir, err, sizeof err) != 0)) {
+        !save_dir_prepare(dir, sim_runtime_game_dir(), err, sizeof err)) {
         SaveOutcome o = { SAVE_FAIL_NOT_WRITABLE, 0, 0 };
         fprintf(stderr, "[SAVE] quick slots: %s\n", err);
+        if (!save_path_check(path, sim_runtime_game_dir(), err, sizeof err))
+            o.result = SAVE_FAIL_REFUSED;
         g.op = op;
         report(&o, now);
         return;

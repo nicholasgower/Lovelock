@@ -103,7 +103,7 @@ Latest results:
 | Architecture fixture (`tools/arch_fixture_test.py`, issue #72) | 11 game-free digests of CPU helpers, video, PNG and audio match the recorded x64 values with GCC, MSVC and on ARM64 |
 | ARM64 emulation (`tools/arm64_emu_test.py`, issue #72) | Needs Zig and QEMU ([ARM64.md](ARM64.md)): smoke test and two playtests on ARM64 Linux, and two whole Mars games whose saves and final frames are byte-identical to x64 |
 | macOS app (`tools/macos_app_test.py`, issue #71) | Mac only, game-free: bundle contents, icon, linked libraries, `--version`/`--help`, start without game files from a folder and from `/`, and 24 save/open panel checks.  `--stub --modal` runs in CI job `macos` ([MACOS.md](MACOS.md)) |
-| Host file dialog adapter (`tools/file_dialog_test.py`) | 13 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to chosen path, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal, and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
+| Host file dialog adapter (`tools/file_dialog_test.py`) | 14 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to a name no single code page holds, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal (directly and through a folder link), and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
 | Host options (`tools/host_options_test.py`) | 61/61 headless CLI/prefs/env/keymap/screenshot-format/mouse-wheel cases; before the PNG change, 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Map-cell inspector (`tools/map_inspector_test.py`, issue #53) | Game-free, gcc and MSVC: C checks for the grid decoder, pointer mapping, text, legends and page, then 8,192 cells compared with the `tools/save_format.py` layout; the live check is the `map_inspector` playtest |
 | Window title and icon (`tools/host_title_test.py`, issue #45) | Game-free C checks with gcc and MSVC: fake-memory snapshots, date rules per timescale, scenario/speed text, static fallback, CP437, truncation, change detection; icon files match their generator; `--exe` checks the icon resource without starting the program |
@@ -586,7 +586,10 @@ are not backed up.  The guest-visible cwd file/DOS return values and the
 original game dir are untouched; backup read/write failure logs a
 `[DOS] backup warning: ...; guest save continues` and never blocks the save.
 `SIMEARTH_SAVE_BACKUPS=0` (also `false`/`no`/`off`) disables backups;
-`SIMEARTH_BACKUP_DIR=<path>` overrides the destination.  Backups live only
+`SIMEARTH_BACKUP_DIR=<path>` overrides the destination; a folder inside the
+original game folder is refused.  A backup is written under a temporary name and
+renamed when complete.  `tools/host_tests/save_paths_test.c` covers failed and
+interrupted backups, links, long and non-ASCII names.  Backups live only
 under `work/` by default and are gitignored.
 
 Test command: `py -3.14 tools\save_backup_test.py` (self-contained,

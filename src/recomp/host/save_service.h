@@ -51,7 +51,7 @@ enum {
 typedef struct SaveRequest {
     SaveOp op;
     unsigned flags;
-    const char *path;           /* host path, copied; the folder must exist */
+    const char *path;           /* UTF-8, copied; the folder must exist */
     unsigned long max_wait_ms;  /* limit on time spent PENDING; 0 = no limit */
 } SaveRequest;
 
@@ -71,6 +71,7 @@ typedef enum SaveResult {
     SAVE_FAIL_NOT_FOUND,        /* load: no such file */
     SAVE_FAIL_BAD_FILE,         /* load: see SaveOutcome.file_errors */
     SAVE_FAIL_READ,             /* load: the file or the game's loader failed */
+    SAVE_FAIL_REFUSED,          /* save: the path is in the game folder */
     SAVE_FAIL_NOT_WRITABLE,     /* save: read-only, or no such folder */
     SAVE_FAIL_WRITE             /* save: disk full or similar; old file kept */
 } SaveResult;
@@ -80,6 +81,10 @@ typedef struct SaveOutcome {
     unsigned file_errors;       /* PLA_ERR_* (pla_file.h) */
     int planet_lost;            /* a failed load left no planet running */
 } SaveOutcome;
+
+/* What went wrong, in one or two sentences for the player.  Never NULL; "" for
+ * SAVE_OK. */
+const char *save_outcome_text(const SaveOutcome *o);
 
 /* 0 is never a valid ticket. */
 typedef uint32_t SaveTicket;

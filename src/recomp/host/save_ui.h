@@ -1,7 +1,7 @@
 /*
  * save_ui.h - saves and loads that the player starts from Lovelock instead of
  * the game's File menu: the unsaved-progress question, status text and the
- * quick slots (issue #31).
+ * quick slots in SAVE_DIR_QUICK (issue #31).
  *
  * Every host feature that loads a file for the player calls save_ui_load().
  * It checks the file, asks if there is unsaved progress, and loads.
@@ -17,13 +17,11 @@ extern "C" {
 
 #define SAVE_UI_PAGE "confirm_load"
 #define SAVE_UI_SLOTS 3
-#define SAVE_UI_SLOT_DIR "work/quick"   /* in the data folder */
 /* How long a request waits for the game to be ready. */
 #define SAVE_UI_WAIT_MS 1500ul
 
-/* game_dir (copied) is never written to; NULL or "" if unknown.  Returns 0, or
- * -1 if the page cannot be registered. */
-int save_ui_init(HostPages *pages, const char *game_dir);
+/* Returns 0, or -1 if the page cannot be registered. */
+int save_ui_init(HostPages *pages);
 
 /* Load path.  label (UTF-8, copied) is what the player calls it, such as "Slot
  * 1" or a file name.  Returns 0 and does nothing while another save, load or
