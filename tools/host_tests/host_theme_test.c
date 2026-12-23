@@ -3,6 +3,9 @@
  *
  * host-test-sources: src/recomp/host/host_theme.c src/recomp/host/host_widgets.c
  */
+#if !defined(_WIN32) && !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L         /* setenv */
+#endif
 #include "host_test.h"
 #include "recomp/host/host_theme.h"
 
