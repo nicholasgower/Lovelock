@@ -52,8 +52,8 @@ py -3.14 tools\playtest.py
 py -3.14 tools\run_video_selftest.py
 py -3.14 tools\run_runtime_selftest.py
 py -3.14 tools\save_format.py --selftest
-py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 --game-dir "<SimEarth dir>"
-py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_test.py --stage work\release_builder\Lovelock-v0.6.1-Windows-x64 --game-dir "<SimEarth dir>"
+py -3.14 tools\builder_gui_test.py --exe work\release_builder\Lovelock-v0.6.1-Windows-x64\Lovelock.exe --game-dir "<SimEarth dir>"
 py -3.14 tools\audio_test.py
 py -3.14 tools\audio_fidelity.py --check
 py -3.14 tools\audio_mixer_test.py
@@ -76,7 +76,7 @@ Latest results:
 
 | Check | Result |
 |---|---|
-| Builder GUI (`tools/builder_gui_test.py`, headless) | 35 game-free checks on Windows GUI-subsystem bootstrap / 37 on Linux SDL2 build (plus hosted CI compile + game-free run); full staged flow passes 57 checks on Windows and 59 on Linux (WSL2 Ubuntu 24.04, SDL dummy): picker queue/cancel, live 10-file checklist, text edit/Tab focus/config persistence, BMP 640x400 snapshots, worker build (`Built Lovelock` log, 100% progress, `ready.json`, uppercase game copy), Play hides menu (`window_visible=0`, buttons disabled), headless game watchdog exit 3, menu restored + `Lovelock exited (status 3).` log, already-built Play state; Linux no-args/no-TTY launch opens hidden GUI |
+| Builder GUI (`tools/builder_gui_test.py`, headless) | 47 game-free checks on Windows GUI-subsystem bootstrap / 49 on Linux SDL2 build (plus hosted CI compile + game-free run); full staged flow passes 69 checks on Windows and 71 on Linux (WSL2 Ubuntu 24.04, SDL dummy): picker queue/cancel, live 10-file checklist, text edit/Tab focus/config persistence, BMP 640x400 snapshots, worker build (`Built Lovelock` log, 100% progress, `ready.json`, uppercase game copy), Play hides menu (`window_visible=0`, buttons disabled), headless game watchdog exit 3, menu restored + `Lovelock exited (status 3).` log, already-built Play state; Linux no-args/no-TTY launch opens hidden GUI |
 | Lift (`tools/lift_simearth.py`) | 0 lift errors ([current numbers](STATUS.md#current-numbers)); includes Sound Mode C/T ISRs, Snapshot seeds, `26212` (Save As OVERWRITE No), Globe callback/table seeds (`2812B`, `27DA7`, `0E086`), `2C8A0` (Globe scroll fallthrough), `03F10` (longer simulation ticks) and `238F4` (disaster palette/Plague), plus self-modifying 8-bit blitter instruction sites; SMC emitted via `recomp_smc_exec8` |
 | Driver jump-table/SMC/tail test | `tools/test_lift_tables.py`: `ok: 3 overlay switch arms discovered with data_base`; `ok: 2 SMC sites discovered/emitted (unsupported ignored)`; `ok: tail jumps use trampoline and direct calls drain it` |
 | Symbol metadata (`tools/check_symbols.py`) | `OK`: every catalog function, thunk, host symbol, emitted symbol and required runtime reference resolves; save-contract and `docs/MODULES.md` cross-checks pass; `--selftest` 24 positive/negative drift cases pass |
@@ -102,6 +102,7 @@ Latest results:
 | Atomic saves (`tools/save_atomic_test.py`) | 8 game-free C/Python validator parity cases (`--selftest-only`), then 9 lifted-writer cases: successful overwrite, short write, disk full, failed rename, new save on a full disk, host-dialog destination, kill mid-write, temp cleanup on the next start, and game dir unchanged |
 | Architecture fixture (`tools/arch_fixture_test.py`, issue #72) | 11 game-free digests of CPU helpers, video, PNG and audio match the recorded x64 values with GCC, MSVC and on ARM64 |
 | ARM64 emulation (`tools/arm64_emu_test.py`, issue #72) | Needs Zig and QEMU ([ARM64.md](ARM64.md)): smoke test and two playtests on ARM64 Linux, and two whole Mars games whose saves and final frames are byte-identical to x64 |
+| Linux package (`tools/linux_package_test.py`) | Linux only, game-free: the release tarball or AppImage opens a real X11 setup window, builds a stand-in game with its bundled tools, shows the right picture and plays a tone through PulseAudio; also ALSA, no display, no sound server, and the oldest glibc.  Runs in CI job `linux-package`, and on Ubuntu 18.04 there ([RELEASE.md](RELEASE.md#linux-programs-glibc-and-sdl2)) |
 | macOS app (`tools/macos_app_test.py`, issue #71) | Mac only, game-free: bundle contents, icon, linked libraries, `--version`/`--help`, start without game files from a folder and from `/`, and 24 save/open panel checks.  `--stub --modal` runs in CI job `macos` ([MACOS.md](MACOS.md)) |
 | Host file dialog adapter (`tools/file_dialog_test.py`) | 13 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to chosen path, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal, and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
 | Host options (`tools/host_options_test.py`) | 67/67 headless CLI/prefs/env/keymap/screenshot-format/mouse-wheel cases; before the PNG change, 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
