@@ -11,7 +11,7 @@ bars and plays a 440 Hz tone.  Private Xvfb and PulseAudio servers are started,
 so nothing appears or sounds on this machine.  SDL's dummy drivers are never used:
 they hid that v0.6.0 could open neither a window nor a sound device.
 
-Needs Xvfb, xwininfo, xwd, pulseaudio, pactl, parec and readelf.  Works with
+Needs Xvfb, xwininfo, xwd, xdotool, pulseaudio, pactl, parec and readelf.  Works with
 Python 3.6 so that it also runs inside old distributions.
 """
 import argparse
@@ -169,6 +169,14 @@ class Test:
             time.sleep(0.25)
         return None
 
+    def click(self, wid, x, y):
+        """Click a point of the 640x400 setup window with the real mouse pointer."""
+        info = output(["xwininfo", "-id", wid], self.env)
+        left, top, width = (int(re.search(k + r":\s+(-?\d+)", info).group(1)) for k in
+                            ("Absolute upper-left X", "Absolute upper-left Y", "Width"))
+        output(["xdotool", "mousemove", left + x * width // 640, top + y * width // 640,
+                "sleep", "0.3", "click", "1"], self.env)
+
     def colors(self, wid):
         """Colors that cover at least 1% of the window, from its real pixels."""
         raw = subprocess.run(["xwd", "-silent", "-id", wid], env=self.env,
@@ -234,6 +242,59 @@ def check_no_display(t, name, cmd):
         print(text[-1500:])
 
 
+def check_game(t, name, p, log):
+    wid = t.window("^Lovelock$", p)
+    if not t.check(name + ": the game window opens", wid is not None, t.log(log)[-1500:]):
+        return
+    time.sleep(1)
+    n = len(t.colors(wid))
+    t.check(name + ": it shows the 16 color bars", n == 16, "%d colors" % n)
+    streams = output(["pactl", "list", "short", "sink-inputs"], t.env).strip()
+    t.check(name + ": PulseAudio has a stream from the game", bool(streams), streams)
+    peak, hz = t.recorded(3)
+    t.check(name + ": the 440 Hz tone reaches the sound server",
+            peak > 500 and 420 < hz < 460, "peak %d, %d Hz" % (peak, hz))
+
+
+def check_upgrade(t, exe, data, built):
+    """Lovelock was updated and the player's original game folder is gone."""
+    marker, ran = data / "build" / "ready.json", t.work / "old program ran"
+    current = marker.read_text()
+    marker.write_text(current.replace("build_id=", "build_id=old"))
+    built.write_text('#!/bin/sh\ntouch "%s"\n' % ran)
+    built.chmod(0o755)
+    shutil.rmtree(str(t.work / "game"))
+    code = t.start([exe, "--play", data / "build", "--data=%s" % data], "old.log").wait()
+    t.check("--play refuses a build of an older version",
+            code == 1 and "Run setup again" in t.log("old.log"), "exit %d" % code)
+    state = t.work / "state.txt"
+    t.start([exe, "--gui", "--data=%s" % data], "state.log", dict(
+        t.env, LOVELOCK_BUILDER_UI_SCRIPT="dump-state:%s;quit" % state)).wait()
+    text = state.read_text(errors="replace")
+    t.check("setup window asks to build again and turns Play off",
+            "status=Lovelock was updated. Press Build." in text
+            and "play_enabled=0" in text and "build_enabled=1" in text)
+
+    p = t.start([exe, "--gui", "--data=%s" % data], "upgrade.log")
+    wid = t.window("Lovelock Builder", p)
+    if not t.check("setup window opens after an update", wid is not None):
+        return
+    time.sleep(1)
+    t.click(wid, 268, 370)              # Play, which must do nothing
+    time.sleep(1)
+    t.click(wid, 96, 370)               # Build
+    end = time.time() + 240
+    while time.time() < end and not (marker.is_file() and marker.read_text() == current):
+        time.sleep(0.5)
+    t.check("Build button builds from the kept game copy",
+            marker.is_file() and marker.read_text() == current, t.log("upgrade.log")[-1500:])
+    t.check("the old program was never started", not ran.exists())
+    time.sleep(1)
+    t.click(wid, 268, 370)
+    check_game(t, "Play button", p, "upgrade.log")
+    t.stop(p)
+
+
 def run(t, stage):
     exe, data = stage / "Lovelock", t.work / "data folder"
     built = data / "build" / "Lovelock"
@@ -245,6 +306,10 @@ def run(t, stage):
         time.sleep(1)
         n = len(t.colors(wid))
         t.check("setup window is drawn", n >= 3, "%d colors" % n)
+    t.stop(p)
+    p = t.start([exe, "--gui"], "gui.log", dict(t.env, SDL_VIDEODRIVER="wayland"))
+    t.check("setup window opens with SDL_VIDEODRIVER=wayland",
+            t.window("Lovelock Builder", p) is not None and "note: SDL_VIDEODRIVER" in t.log("gui.log"))
     t.stop(p)
     check_no_display(t, "setup program", [exe, "--gui"])
 
@@ -260,18 +325,13 @@ def run(t, stage):
     check_binary(t, "built program", built)
 
     play = [exe, "--play", data / "build", "--data=%s" % data, "--scale=1"]
-    p = t.start(play, "play.log")
-    wid = t.window("Lovelock", p)
-    if t.check("game window opens", wid is not None, t.log("play.log")[-1500:]):
-        time.sleep(1)
-        n = len(t.colors(wid))
-        t.check("game window shows the 16 color bars", n == 16, "%d colors" % n)
-        streams = output(["pactl", "list", "short", "sink-inputs"], t.env).strip()
-        t.check("PulseAudio has a stream from the game", bool(streams), streams)
-        peak, hz = t.recorded(3)
-        t.check("the 440 Hz tone reaches the sound server", peak > 500 and 420 < hz < 460,
-                "peak %d, %d Hz" % (peak, hz))
+    check_upgrade(t, exe, data, built)
+
+    # Drivers this SDL2 does not have, which players may have set for other games.
+    p = t.start(play, "play.log", dict(t.env, SDL_VIDEODRIVER="wayland", SDL_AUDIODRIVER="pipewire"))
+    check_game(t, "--play with other SDL drivers set", p, "play.log")
     t.stop(p)
+    t.check("the game says that it chose other drivers", t.log("play.log").count("note: SDL_") == 2)
     check_no_display(t, "game", play)
 
     # ALSA alone, for systems without PulseAudio or PipeWire.
@@ -281,8 +341,8 @@ def run(t, stage):
     text = t.log("alsa.log")
     t.check("sound also opens through ALSA", "SDL audio opened driver=alsa" in text,
             "" if "driver=alsa" in text else text[-800:])
-    env = dict(t.env, PULSE_SERVER="unix:/nonexistent", SDL_AUDIODRIVER="pulseaudio",
-               SIMEARTH_WATCHDOG="2")
+    (t.work / "home" / ".asoundrc").write_text("pcm.!default { type hw card 31 }\n")
+    env = dict(t.env, PULSE_SERVER="unix:/nonexistent", SIMEARTH_WATCHDOG="2")
     t.start(play, "nosound.log", env).wait()
     t.check("without a sound server the game runs and says so",
             "warning: playing without sound" in t.log("nosound.log")
@@ -300,7 +360,7 @@ def main():
     if not sys.platform.startswith("linux"):
         print("linux_package_test: Linux only", file=sys.stderr)
         return 2
-    missing = [c for c in ("Xvfb", "xwininfo", "xwd", "pulseaudio", "pactl", "parec", "readelf")
+    missing = [c for c in ("Xvfb", "xwininfo", "xwd", "xdotool", "pulseaudio", "pactl", "parec", "readelf")
                if not shutil.which(c)]
     if missing:
         print("linux_package_test: missing " + ", ".join(missing), file=sys.stderr)
@@ -321,7 +381,7 @@ def main():
                            stdout=subprocess.DEVNULL)
             stage = work / "squashfs-root" / "usr" / "bin"
         else:
-            stage = work / "stage"
+            stage = work / "install folder"
             shutil.copytree(str(args.stage), str(stage))
         run(t, stage)
     finally:

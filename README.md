@@ -20,6 +20,11 @@ setup step copies them into a canonical uppercase layout under `{data}`).
   Lovelock locally on first run and after each update; later starts print
   `progress 1 Already built` and launch immediately.  No network access or
   system compiler is needed.
+- **Linux needs** an x64 system with glibc 2.17 or newer (not Alpine), and X11 or
+  Wayland with XWayland.  If the AppImage does not start because FUSE is missing,
+  run it with `--appimage-extract-and-run`, or use the tarball.
+- **After an update**, open Lovelock and press Build again.  Your saves and
+  settings stay.
 - **Manual release use:** extract a build archive and run
   `Lovelock.exe --prepare --game="C:\path\to\SimEarth" --data="C:\path\to\LovelockData"`
   (or `./Lovelock --prepare --game=... --data=...` on Linux), then
@@ -416,7 +421,7 @@ checks remain follow-up work.
 
 ### Release verification and packaging
 
-Version `0.6.0` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
+Version `0.6.1` (matching `CMakeLists.txt` and `CHANGELOG.md`) has a one-shot
 verification script for local checkouts with user-supplied game files:
 
 ```powershell
@@ -434,10 +439,10 @@ powershell -ExecutionPolicy Bypass -File scripts\package_release.ps1
 # build portable setup/play archives for RecompLauncher (no lifted code)
 py -3.14 scripts\package_builder.py --platform all
 py -3.14 tools\builder_test.py `
-  --stage work\release_builder\Lovelock-v0.6.0-Windows-x64 `
+  --stage work\release_builder\Lovelock-v0.6.1-Windows-x64 `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 py -3.14 tools\builder_gui_test.py `
-  --exe work\release_builder\Lovelock-v0.6.0-Windows-x64\Lovelock.exe `
+  --exe work\release_builder\Lovelock-v0.6.1-Windows-x64\Lovelock.exe `
   --game-dir "C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"
 py -3.14 tools\check_recomplauncher.py --schema work\recomplauncher.schema.json
 ```
@@ -455,8 +460,8 @@ lowercase SimEarth dump, local setup, already-built reruns, kept-copy rebuilds,
 post-build cleanup and headless play on the staged release.  The graphical
 builder menu (double-click/no-terminal launch, live checklist, progress/log,
 Play button hiding/restoring the menu, `--gui`) is covered headlessly by
-`tools/builder_gui_test.py` (35 game-free checks on Windows / 37 on Linux,
-57 Windows / 59 Linux checks with a real game copy on a staged release); see
+`tools/builder_gui_test.py` (47 game-free checks on Windows / 49 on Linux,
+69 Windows / 71 Linux checks with a real game copy on a staged release); see
 [docs/BUILDER.md](docs/BUILDER.md).
 Sizes, payload component audit and the Rust/Zig/compiler-requirement decision
 are in [docs/SIZE.md](docs/SIZE.md).  GitHub
@@ -567,6 +572,7 @@ Lovelock/
     real_mouse_smoke.py    interactive-window real-mouse regression test
     real_window_smoke.py   real OS window input/save/load/resize/close QA suite
     mode_window_smoke.py   interactive display-mode window size/resize/input test
+    check_packages.py      no game files or lifted code in finished packages
     linux_package_test.py  Linux release: real X11 window and PulseAudio sound, game-free
     linux_window_smoke.py  WSLg X11 XSendEvent+XTEST interactive flow/close +
                            host CLI/prefs/keymap/enhancement, Save/Load/resize,

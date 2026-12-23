@@ -9,7 +9,7 @@ lifts and compiles their own SimEarth copy under {data}.
 Usage:
   py -3.14 scripts/package_builder.py [--platform windows|linux|all]
   py -3.14 scripts/package_builder.py --prepare-tools-only
-  py -3.14 scripts/package_builder.py --version 0.6.0 --out out/release --force
+  py -3.14 scripts/package_builder.py --version 0.6.1 --out out/release --force
 
 Linux archives also need CMake and Ninja: scripts/build_sdl_linux.py builds the
 static SDL2 they link (docs/RELEASE.md).
@@ -71,6 +71,28 @@ PINNED = {
         "url": "https://github.com/AppImage/appimagetool/releases/download/1.9.1/appimagetool-x86_64.AppImage",
         "sha256": "ed4ce84f0d9caff66f50bcca6ff6f35aae54ce8135408b3fa33abfc3cb384eb0",
     },
+    # The program at the start of the AppImage.  Without --runtime-file,
+    # appimagetool downloads whatever is newest and does not check it.  When this
+    # changes, update scripts/appimage-runtime-licenses.txt.
+    "appimage-runtime-20251108-x86_64": {
+        "url": "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64",
+        "sha256": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+    },
+}
+APPIMAGE_RUNTIME = "appimage-runtime-20251108-x86_64"
+
+# The parts of pcrecomp that lift the game on the player's PC, with LF line ends:
+# upstream f7aa4db plus scripts/pcrecomp-computed-ret.patch.  Another version may
+# not work with tools/lift_simearth.py, and tests without the game cannot tell.
+PCRECOMP_FILES = {
+    "tools/disasm/analyze.py":
+        "b44e56f15971e0a8a452b43686aff0910548563e5978ff67bd0479b27dea8f5e",
+    "tools/disasm/decode16.py":
+        "32e768f0c2d4ee691260670569b3108ac03c21cb1d319bdd6c0e9a50a25b3cac",
+    "tools/lift/lift16.py":
+        "75dee337e361013cecd6a4fdfb866937d882514a69ac81e4c7f39f7e5dacc267",
+    "tools/lift/__init__.py":
+        "9c6ec1a46b475b2b3540a61486f978b52f37847dac89d437daa0bf1c0e811f7b",
 }
 
 # The setup bootstrap only needs the Python standard library modules below
@@ -227,6 +249,7 @@ def ensure_tools(only: tuple[str, ...] = ()) -> dict[str, Path]:
     if not only:
         tools["sdl2_src"] = fetch("SDL2-2.32.10.tar.gz")
         fetch("appimagetool-1.9.1-x86_64.AppImage")
+        fetch(APPIMAGE_RUNTIME)
     return tools
 
 
@@ -381,14 +404,12 @@ def copy_app_payload(app: Path) -> Path:
             continue
         cp(f"src/recomp/{rel.as_posix()}", f"src/recomp/{rel.as_posix()}")
     pc = pcrecomp_dir()
-    for name in ("analyze.py", "decode16.py"):
-        dst = app / "vendor/pcrecomp/tools/disasm" / name
+    for name, sha in PCRECOMP_FILES.items():
+        if hashlib.sha256((pc / name).read_bytes().replace(b"\r\n", b"\n")).hexdigest() != sha:
+            raise SystemExit(f"{pc / name} is not the pinned version; see PCRECOMP_FILES")
+        dst = app / "vendor/pcrecomp" / name
         dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(pc / "tools/disasm" / name, dst)
-    for name in ("lift16.py", "__init__.py"):
-        dst = app / "vendor/pcrecomp/tools/lift" / name
-        dst.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(pc / "tools/lift" / name, dst)
+        shutil.copy2(pc / name, dst)
     if (pc / "LICENSE").is_file():
         shutil.copy2(pc / "LICENSE", app / "vendor/pcrecomp/LICENSE")
     return app
@@ -582,6 +603,8 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
     # Stage files under usr/bin (Lovelock finds payload next to itself).
     shutil.copy2(stage / "Lovelock", appdir / "usr" / "bin" / "Lovelock")
     shutil.copytree(stage / "payload", appdir / "usr" / "bin" / "payload")
+    shutil.copy2(ROOT / "scripts" / "appimage-runtime-licenses.txt",
+                 appdir / "usr" / "bin" / "payload" / "licenses" / "AppImage-runtime-LICENSES.txt")
     shutil.copy2(ROOT / "recomplauncher.json", appdir / "recomplauncher.json")
     apprun = appdir / "AppRun"
     apprun.write_text('#!/bin/sh\nHERE=$(dirname "$(readlink -f "$0")")\nexec "$HERE/usr/bin/Lovelock" "$@"\n',
@@ -611,7 +634,9 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
             "cp \"$TOOL_WIN\" /tmp/appimagetool-lovelock.AppImage\n"
             "chmod +x /tmp/appimagetool-lovelock.AppImage\n"
             "rm -f \"$OUT\"\n"
-            "ARCH=x86_64 /tmp/appimagetool-lovelock.AppImage --appimage-extract-and-run \"$APPDIR\" \"$OUT\"\n",
+            "ARCH=x86_64 /tmp/appimagetool-lovelock.AppImage --appimage-extract-and-run "
+            f"--runtime-file '{wsl_root}/work/release_tools/downloads/{APPIMAGE_RUNTIME}' "
+            "\"$APPDIR\" \"$OUT\"\n",
             encoding="utf-8", newline="\n")
         # Re-write with LF only (Windows text mode can introduce CRLF if edited).
         script.write_bytes(script.read_text(encoding="utf-8").replace("\r\n", "\n").encode("utf-8"))
@@ -625,7 +650,8 @@ def make_appimage(stage: Path, version: str, out: Path, tools: dict[str, Path]) 
         env = dict(os.environ, ARCH="x86_64")
         if out.exists():
             out.unlink()
-        subprocess.run([str(tool), "--appimage-extract-and-run", str(appdir), str(out)], check=True, env=env)
+        subprocess.run([str(tool), "--appimage-extract-and-run", "--runtime-file",
+                        str(DOWNLOADS / APPIMAGE_RUNTIME), str(appdir), str(out)], check=True, env=env)
 
 
 def verify_stage(stage: Path, platform: str) -> None:
