@@ -1,6 +1,7 @@
 /* page_hub.c - see page_hub.h. */
 #include "page_hub.h"
 
+#include "assist.h"
 #include "guest_command.h"
 #include "guest_speed.h"
 #include "host_actions.h"
@@ -55,6 +56,9 @@ static const HubEntry g_entries[] = {
       "it as CSV or PNG.", NULL, HUB_PAGE, "dashboard", 0, 0 },
     { "events", "Event log", "Read what has happened on the planet, with dates.",
       NULL, HUB_PAGE, "events", 0, 0 },
+    { "assist", "Assists", "Make this planet easier: fewer disasters, or energy that "
+      "comes back.  Off unless you turn them on here, and never saved.", NULL,
+      HUB_PAGE, "assist", 0, 1 },
     { "restart", "Restart game...", "Close the game and start it again.  Asks first "
       "if you would lose progress.", NULL, HUB_RESTART, 0, 0, 0 },
     { "quit", "Quit...", "Leave SimEarth.  Asks first if you would lose progress.",
@@ -107,6 +111,13 @@ static const char *entry_text(const HubEntry *e, int help)
     char key[48];
     if (e->kind == HUB_PAUSE && !help && guest_speed_pause_held(GUEST_PAUSE_USER))
         return host_text("hub.unpause", "Unpause the planet");
+    if (!help && !strcmp(e->id, "assist") && assist_active()) {
+        static char on[160];
+        char what[128];
+        snprintf(on, sizeof on, host_text("hub.assist.on", "Assists on: %s"),
+                 assist_summary(what, sizeof what));
+        return on;
+    }
     snprintf(key, sizeof key, "hub.%s%s", e->id, help ? ".help" : "");
     return host_text(key, help ? e->help : e->label);
 }

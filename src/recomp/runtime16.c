@@ -15,8 +15,10 @@
 #include "recomp_symbols.h"
 #include "enhancements.h"
 #include "file_dialog.h"
+#include "host/assist.h"
 #include "host/export_file.h"
 #include "host/event_log.h"
+#include "host/guest_assist.h"
 #include "host/guest_command.h"
 #include "host/guest_speed.h"
 #include "host/guest_state.h"
@@ -1167,11 +1169,12 @@ static const char *const g_hooked_fns[] = {
     SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME,
 };
 
-/* Functions that are only looked at, by notice_enter().  Unlike those above they
- * do not poll on entry, so the game runs exactly as without the hook. */
+/* Functions that are only looked at, by notice_enter() and, while an assist is on,
+ * guest_assist_enter().  Unlike those above they do not poll on entry, so the game
+ * runs exactly as without the hook. */
 static const char *const g_observed_fns[] = {
-    "fn_00F08", "fn_022D1", "fn_0D93F", "fn_11992", "fn_11A4F", "fn_11C88",
-    "fn_11FA4",
+    "fn_00F08", "fn_022D1", "fn_055DD", "fn_0D93F", "fn_11992", "fn_11A4F",
+    "fn_11C88", "fn_11FA4",
 };
 
 enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED, SITE_OBSERVED };
@@ -1248,7 +1251,10 @@ int recomp_enter_site(const char *fn, unsigned char *site)
         /* Hooked functions include the ones wait loops spin on. */
         if (--g_enter_budget <= 0 || *site == SITE_HOOKED) enter_poll();
     }
-    if (*site == SITE_OBSERVED && g_cpu) notice_enter(g_cpu, fn);
+    if (*site == SITE_OBSERVED && g_cpu) {
+        if (guest_assist_enter(g_cpu, fn)) return 1;
+        notice_enter(g_cpu, fn);
+    }
     if (*site == SITE_HOOKED || g_fn_pos < 140) return recomp_enter_hooks(fn);
     g_fn_ring[g_fn_pos++ % TRACE_RING] = fn;
     return g_cpu ? enhancements_guest_enter(g_cpu, fn) : 0;
@@ -4474,6 +4480,7 @@ static void host_command_planet(CPU *cpu, const char *fn)
              : from != SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT) return;
     guest_command_planet_changed();
     event_log_new_planet();
+    assist_new_planet();
     g_notice_wars = -1;
     if (trace_enabled()) trace_log("[HOST] planet %s\n", load ? "load" : "start");
 }

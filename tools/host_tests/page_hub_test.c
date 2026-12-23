@@ -3,7 +3,7 @@
  * sends to the game, and drawing at several window sizes.
  *
  * host-test-sources: src/recomp/host/page_hub.c src/recomp/host/host_pages.c
- * host-test-sources: src/recomp/host/guest_command.c
+ * host-test-sources: src/recomp/host/guest_command.c src/recomp/host/assist.c
  * host-test-sources: src/recomp/host/guest_speed.c
  * host-test-sources: src/recomp/host/guest_state.c
  * host-test-sources: src/recomp/host/host_actions.c
@@ -11,6 +11,7 @@
  * host-test-sources: src/recomp/host/host_clipboard.c
  */
 #include "host_test.h"
+#include "recomp/host/assist.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
 #include "recomp/host/host_actions.h"
@@ -40,6 +41,7 @@ static int quit(void *u) { (void)u; g_quits += g_can_ask; return g_can_ask; }
 static HostPageDef g_other[] = {
     { .id = "settings", .layer = HOST_PAGE_MODAL },
     { .id = "reference", .layer = HOST_PAGE_MODAL },
+    { .id = "assist", .layer = HOST_PAGE_MODAL },
 };
 
 static uint8_t post(struct CPU *cpu, unsigned command)
@@ -81,7 +83,7 @@ static void setup(int planet, int w, int h)
     g_loads = g_restarts = g_quits = g_can_ask = 0;
     g_load_says = NULL;
     CHECK(host_hub_register(&g_pages, &host) == 0);
-    for (int i = 0; i < 2; i++) host_pages_register(&g_pages, &g_other[i], NULL);
+    for (int i = 0; i < 3; i++) host_pages_register(&g_pages, &g_other[i], NULL);
     host_pages_set_client(&g_pages, w, h);
     g_now += 1000;
     host_hub_poll(g_now);
@@ -130,6 +132,24 @@ static void test_entries(void)
     host_pages_open(&g_pages, HOST_PAGE_HUB);
     key(HOST_UI_KEY_ESCAPE);
     CHECK(!is_open("hub"));
+
+    /* Assists: need a planet, and the menu looks different while one is on. */
+    setup(0, 640, 350);
+    choose("assist");
+    CHECK(!is_open("assist") && strstr(host_hub_message(), "No planet"));
+    setup(1, 640, 350);
+    HwSurface off = { NULL, 0, 0, 0 }, on = { NULL, 0, 0, 0 };
+    CHECK(host_pages_render(&g_pages, &off) == 1);
+    assist_set(ASSIST_ENERGY, 1);
+    CHECK(host_pages_render(&g_pages, &on) == 1);
+    CHECK(memcmp(off.px, on.px, (size_t)on.w * on.h * sizeof *on.px) != 0);
+    assist_all_off();
+    CHECK(host_pages_render(&g_pages, &on) == 1);
+    CHECK(memcmp(off.px, on.px, (size_t)on.w * on.h * sizeof *on.px) == 0);
+    hw_surface_free(&off);
+    hw_surface_free(&on);
+    choose("assist");
+    CHECK(is_open("assist"));
 
     setup(1, 640, 350);
     choose("restart");

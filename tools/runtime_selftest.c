@@ -41,6 +41,7 @@
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
 #include "recomp/file_dialog.h"
+#include "recomp/host/assist.h"
 #include "recomp/host/event_log.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/guest_speed.h"
@@ -2458,6 +2459,98 @@ static void test_event_hooks(void)
     event_log_reset();
 }
 
+/* ---- assists (docs/ASSISTS.md) ------------------------------------------- */
+
+/* map_event_start(4, 6, type) called from segment from.  Returns 1 if the body is
+ * skipped, which must pop the return address and touch nothing else. */
+static int as_event(uint16_t from, uint16_t type)
+{
+    static uint8_t mem[MEM_SIZE];
+    unsigned char site = 0;
+    mem_write16(&g_cpu, 0x8000, 0x1000, 0xFFFF);
+    mem_write16(&g_cpu, 0x8000, 0x1002, from);
+    mem_write16(&g_cpu, 0x8000, 0x1004, 4);
+    mem_write16(&g_cpu, 0x8000, 0x1006, 6);
+    mem_write16(&g_cpu, 0x8000, 0x1008, type);
+    hc_enter_site("fn_00000");
+    CPU cpu = g_cpu;
+    memcpy(mem, g_cpu.mem, MEM_SIZE);
+    int skipped = recomp_enter_site("fn_00F08", &site);
+    CHECK(memcmp(mem, g_cpu.mem, MEM_SIZE) == 0);
+    CHECK(g_cpu.sp == (skipped ? 0x1004 : 0x1000));
+    g_cpu.sp = cpu.sp;
+    CHECK(memcmp(&cpu, &g_cpu, sizeof cpu) == 0);
+    return skipped;
+}
+
+/* Energy used after omega_readout_refresh is entered with used spent. */
+static uint32_t as_energy(uint32_t used)
+{
+    unsigned char site = 0;
+    uint16_t off = SIMEARTH_SYM_OMEGA_ENERGY_USED_OFFSET;
+    mem_write16(&g_cpu, HC_DGROUP, off, (uint16_t)used);
+    mem_write16(&g_cpu, HC_DGROUP, (uint16_t)(off + 2), (uint16_t)(used >> 16));
+    mem_write16(&g_cpu, HC_DGROUP, (uint16_t)(off + 4), 5000);
+    CHECK(recomp_enter_site("fn_055DD", &site) == 0);
+    CHECK(mem_read16(&g_cpu, HC_DGROUP, (uint16_t)(off + 4)) == 5000);
+    return mem_read16(&g_cpu, HC_DGROUP, off) |
+           (uint32_t)mem_read16(&g_cpu, HC_DGROUP, (uint16_t)(off + 2)) << 16;
+}
+
+static void test_assists(void)
+{
+    /* Segments of callers: random rolls, then MAP.OVL's tools and running events. */
+    static const uint16_t rolls[] = { 0x0000, 0x2D9C, 0x2F5D };
+    static const uint16_t others[] = { 0x2E55, 0x00F0 };
+    CHECK(init_image("selftest.rom") == 0);
+    runtime_test_reset_timing();
+    runtime_test_set_ms(1000000UL);             /* a timer tick would write the stack */
+    clear_keys();
+    reset_dispatch();
+    g_cpu.ds = HC_DGROUP; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000;
+    assist_all_off();
+
+    for (int mode = ASSIST_DISASTERS_NORMAL; mode <= ASSIST_DISASTERS_OFF; mode++) {
+        assist_set(ASSIST_DISASTERS, mode);
+        for (uint16_t type = 0; type < 16; type++) {
+            /* War and exodus are not disasters; 13 to 15 never start this way. */
+            int disaster = type < 13 && type != 4 && type != 7 && type != 10 && type != 8;
+            for (int i = 0; i < 3; i++) {
+                int n = 0;
+                for (int k = 0; k < 8; k++) n += as_event(rolls[i], type);
+                CHECK(n == (!disaster || !mode ? 0 :
+                            mode == ASSIST_DISASTERS_FEWER ? 6 : 8));
+            }
+            for (int i = 0; i < 2; i++) CHECK(!as_event(others[i], type));
+        }
+    }
+    CHECK(as_energy(1234) == 1234);             /* each assist is on its own */
+    assist_all_off();
+    CHECK(as_energy(0x12345) == 0x12345);
+    assist_set(ASSIST_ENERGY, 1);
+    CHECK(as_energy(0x12345) == 0 && as_energy(0) == 0);
+    CHECK(!as_event(0x2D9C, 0));
+
+    /* A new or loaded planet ends them; a call that is neither does not. */
+    static const struct { const char *fn; uint16_t from; int ends; } entry[] = {
+        { "fn_037C3", 0x1234, 0 },
+        { "fn_037C3", SIMEARTH_SYM_LOAD_PLANET_READER_SEGMENT, 1 },
+        { "fn_1C0D3", SIMEARTH_SYM_NEW_PLANET_START_FLOW_SEGMENT, 1 },
+    };
+    for (int i = 0; i < 3; i++) {
+        assist_set(ASSIST_ENERGY, 1);
+        assist_set(ASSIST_DISASTERS, ASSIST_DISASTERS_OFF);
+        mem_write16(&g_cpu, HC_DGROUP, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_OFFSET, 0);
+        mem_write16(&g_cpu, 0x8000, 0x1002, entry[i].from);
+        hc_enter_site(entry[i].fn);
+        CHECK(assist_active() == !entry[i].ends);
+    }
+    CHECK(as_energy(77) == 77);
+    assist_all_off();
+    assist_take_ended();
+    guest_command_reset();
+}
+
 /* ---- added Speed menu rows and step pacing (docs/MENU_SPEED.md) --------- */
 #define SP_ROOT_SEG 0x3100u
 #define SP_ITEMS_SEG 0x3110u
@@ -4774,6 +4867,7 @@ int main(void)
     test_help_mousewheel();
     test_host_commands();
     test_event_hooks();
+    test_assists();
     test_speed_menu();
     test_guest_wheel_lists();
     test_guest_wheel_edit_zoom();
