@@ -1482,6 +1482,24 @@ static void ui_adopt_dpi(void *window, int dpi, int *cw, int *ch)
         trace_log("[HOST] dpi=%d client=%dx%d\n", dpi, *cw, *ch);
 }
 
+#ifdef _WIN32
+/* A new window without a remembered place: Windows and SDL do not keep a large one
+ * inside the work area.  top is the height of a title bar that is not part of the
+ * rectangle.  Returns 1 if *x, *y changed.  At 100% it stays where it always was. */
+static int ui_first_place(void *window, int top, int w, int h, int *x, int *y)
+{
+    WindowMonitor at, sizing;
+    int ox = *x, oy = *y;
+    if (window_place_dpi() <= HOST_DPI_100 ||
+        !window_place_monitor(window, &at, &sizing)) return 0;
+    host_dpi_recenter(x, y, w, h, w, h, at.work.x, at.work.y + top, at.work.w,
+                      at.work.h - top);
+    if (*x == ox && *y == oy) return 0;
+    if (trace_enabled()) trace_log("[HOST] placed at %d,%d\n", *x, *y);
+    return 1;
+}
+#endif
+
 /* Before the window is opened: the scaling of the monitor it will be on. */
 static void ui_opening_dpi(void)
 {
@@ -3607,6 +3625,16 @@ void platform_ui_init(void)
         if (nw != cw || nh != ch) SDL_SetWindowSize(g_sdl_win, nw, nh);
         if (trace_enabled()) trace_log("[HOST] dpi=%d client=%dx%d\n", dpi, nw, nh);
     }
+#ifdef _WIN32
+    if (!plan->placed) {
+        WindowMonitor at, sizing;
+        SDL_GetWindowPosition(g_sdl_win, &wx, &wy);
+        SDL_GetWindowSize(g_sdl_win, &cw, &ch);
+        if (window_place_monitor(g_sdl_win, &at, &sizing) &&
+            ui_first_place(g_sdl_win, at.title_h, cw, ch, &wx, &wy))
+            SDL_SetWindowPosition(g_sdl_win, wx, wy);
+    }
+#endif
     window_place_sample(g_sdl_win, 0, g_ui_native_w, g_ui_native_h);
     if (plan->maximized) SDL_MaximizeWindow(g_sdl_win);
     if (plan->fullscreen) sdl_set_fullscreen(1);
@@ -5078,6 +5106,12 @@ void platform_ui_init(void)
         }
         if (dpi != HOST_DPI_100 || win32_frame_dpi() != dpi)
             win32_apply_client_size(cw, ch);
+        if (!plan->placed && GetWindowRect(g_ui_hwnd, &r)) {
+            int x = r.left, y = r.top;
+            if (ui_first_place(g_ui_hwnd, 0, r.right - r.left, r.bottom - r.top, &x, &y))
+                SetWindowPos(g_ui_hwnd, NULL, x, y, 0, 0,
+                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
         g_ui_active = 1;
         ui_win32_set_icon(wc.hInstance);
         ShowWindow(g_ui_hwnd, SW_SHOW);

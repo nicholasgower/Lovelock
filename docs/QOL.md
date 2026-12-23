@@ -566,8 +566,9 @@ settings each game pixel gets more screen pixels, always a whole number:
 | 200% | 2 | 4 (2560x1400) | 6 |
 | 300% | 3 | 6 (3840x2100) | 9 |
 
-- `auto` takes a smaller number if the window would not fit; `fit` depends only on
-  the free space.
+- `auto` takes a smaller number if the window would not fit, such as 2 on 1920x1200
+  at 150%; `fit` depends only on the free space.  Above 100% title bar and borders
+  count too, and on Windows a first window opens completely inside the work area.
 - **Moving to a monitor with another scaling**, or changing the scaling while
   playing, resizes the window by the same steps.  The game's workspace stays the
   same, and moving back gives the old size.  On Windows, a window you resized

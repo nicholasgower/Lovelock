@@ -35,6 +35,20 @@ static void test_default(void)
             CHECKF(w == 640 * want[m][d] && h == 350 * want[m][d],
                    "mode %d at %d dpi: %dx%d", m, DPI[d], w, h);
         }
+    /* 1920x1200 with a taskbar at 150%: 3x would leave no room for the borders.  At
+     * 100% they still do not count. */
+    static const struct { enum HostScaleMode mode; int dpi, w, h, k; } t[] = {
+        { HOST_SCALE_AUTO, 144, 1920, 1128, 2 }, { HOST_SCALE_AUTO, 144, 1944, 1128, 3 },
+        { HOST_SCALE_AUTO, 144, 1944, 1100, 2 }, { HOST_SCALE_AUTO, 96, 1280, 700, 2 },
+        { HOST_SCALE_AUTO, 96, 1279, 700, 1 },   { HOST_SCALE_FIT, 144, 1920, 1128, 2 },
+        { HOST_SCALE_FIT, 96, 1920, 1050, 3 },
+    };
+    for (int i = 0; i < N(t); i++) {
+        WindowSizing s = on(t[i].mode, HOST_ASPECT_SQUARE, t[i].dpi, t[i].w, t[i].h);
+        window_size_default(&s, &w, &h);
+        CHECKF(w == 640 * t[i].k && h == 350 * t[i].k, "%dx%d at %d dpi: %dx%d",
+               t[i].w, t[i].h, t[i].dpi, w, h);
+    }
     /* Unknown work area, and systems that do not limit. */
     WindowSizing s = on(HOST_SCALE_AUTO, HOST_ASPECT_SQUARE, 96, 0, 0);
     window_size_default(&s, &w, &h);

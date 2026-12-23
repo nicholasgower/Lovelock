@@ -19,15 +19,19 @@ int window_size_scale(const WindowSizing *s, int w, int h)
 {
     if (w <= 0) w = 640;
     if (h <= 0) h = 350;
+    /* At 100% title bar and borders do not count, as before Lovelock knew about
+     * scaling.  Above, they are larger and the picture often fills the monitor. */
+    int aw = s->dpi > HOST_DPI_100 ? s->room_w : s->work_w;
+    int ah = s->dpi > HOST_DPI_100 ? s->room_h : s->work_h;
     switch (s->mode) {
         case HOST_SCALE_1: return host_dpi_scale(1, s->dpi);
         case HOST_SCALE_2: return host_dpi_scale(2, s->dpi);
         case HOST_SCALE_3: return host_dpi_scale(3, s->dpi);
-        case HOST_SCALE_FIT: return fit_scale(w, h, s->work_w, s->work_h);
+        case HOST_SCALE_FIT: return fit_scale(w, h, aw, ah);
         case HOST_SCALE_AUTO:
         default:
-            return host_dpi_auto_scale(w, h, s->limit ? s->work_w : 0,
-                                       s->limit ? s->work_h : 0, s->dpi);
+            return host_dpi_auto_scale(w, h, s->limit ? aw : 0, s->limit ? ah : 0,
+                                       s->dpi);
     }
 }
 

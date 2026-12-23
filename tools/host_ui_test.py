@@ -1202,15 +1202,20 @@ class BootSuite:
                          prefs_body=body, env_extra=env, ui_script=script, seconds=4)
             got = re.findall(r"\[HOST\] ((?:dpi=\d+|moved to|placed at)[^\r\n]*)", r["text"])
             fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
-            if got != want:
+            if len(got) != len(want) or not all(map(str.startswith, got, want)):
                 fails.append(f"changes {got}, expected {want}")
             self.check("monitor_sdl_" + name, fails)
+
+        # First window: 3x with title bar and borders does not fit 1920x1200 at
+        # 150%, and the window opens inside the monitor.
+        case("first_fits", "0,0,1920,1200,144", [], "",
+             ["dpi=144", "placed at 0,"])
 
         # Dropped with its center just left of the edge, where the grown window
         # would have its center on the right again; then back.
         case("drop_near_edge", "2880,0,1920,1080,96;0,0,2880,1800,144",
              ["--scale", "2"], "900:window:3000:200;1500:window:2112:300;2100:window:2600:200",
-             ["dpi=144 client=1920x1050",               # opened on the left one
+             ["dpi=144 client=1920x1050", "placed at 0,",   # opened on the left
               "dpi=96 client=1280x700", "moved to 3320,375",
               "dpi=144 client=1920x1050", "moved to 960,125",
               "dpi=96 client=1280x700", "moved to 2920,375"])
