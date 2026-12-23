@@ -205,7 +205,8 @@ static SaveOutcome go(SaveOp op, const char *path, unsigned flags)
     return o;
 }
 
-static void backup(const char *path) { (void)path; guest.backups++; }
+static int g_backup_ok = 1;
+static int backup(const char *path) { (void)path; guest.backups++; return g_backup_ok; }
 
 static void set_name(const char *s) { strcpy((char *)g_cpu.mem + NAME, s); }
 static int name_is(const char *s) { return !strcmp((char *)g_cpu.mem + NAME, s); }
@@ -306,9 +307,12 @@ static void test_save(void)
     putenv(off);
     CHECK(pla_file_check("a.pla", NULL) == 0);
     CHECK(go(SAVE_OP_SAVE, "nowhere/a.pla", 0).result == SAVE_FAIL_NOT_WRITABLE);
+    g_backup_ok = 0;
+    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_FAIL_BACKUP);
+    g_backup_ok = 1;
     CHECK(mkdir_p("game") && (g_game_dir = "game") != NULL);
     CHECK(go(SAVE_OP_SAVE, "game/a.pla", 0).result == SAVE_FAIL_REFUSED);
-    CHECK(guest.calls == 0 && file_size("game/a.pla") < 0);
+    CHECK(file_size("game/a.pla") < 0);
     g_game_dir = "";
     rmdir("game");
     chmod("a.pla", 0400);

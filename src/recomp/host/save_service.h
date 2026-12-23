@@ -73,6 +73,7 @@ typedef enum SaveResult {
     SAVE_FAIL_READ,             /* load: the file or the game's loader failed */
     SAVE_FAIL_REFUSED,          /* save: the path is in the game folder */
     SAVE_FAIL_NOT_WRITABLE,     /* save: read-only, or no such folder */
+    SAVE_FAIL_BACKUP,           /* save: the old file could not be backed up */
     SAVE_FAIL_WRITE             /* save: disk full or similar; old file kept */
 } SaveResult;
 
@@ -117,8 +118,9 @@ int save_service_autosave_due(const struct CPU *cpu);
 
 /* ---- driven by the runtime ---------------------------------------------- */
 
-/* backup is called with a file about to be replaced (save_txn.h). */
-void save_service_init(void (*backup)(const char *path));
+/* backup is called with a file about to be replaced; 0 stops the save
+ * (save_txn.h). */
+void save_service_init(int (*backup)(const char *path));
 /* At every lifted function entry, before other hooks.  Returns nonzero when
  * the guest function must be skipped; AX and SP are then already set. */
 int save_service_guest_enter(struct CPU *cpu, const char *fn);

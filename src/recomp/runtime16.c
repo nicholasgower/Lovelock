@@ -60,7 +60,7 @@
 static CPU *g_cpu;
 static int g_virtual_w, g_virtual_h;
 static void fh_close_all(void);
-static void backup_if_enabled(const char *dest);
+static int backup_if_enabled(const char *dest);
 int g_sim_exit_active;
 int g_sim_exit_code;
 static jmp_buf *g_exit_jmp;

@@ -14,7 +14,6 @@
 #include "host_path.h"
 #include "host_text.h"
 #include "pla_file.h"
-#include "save_paths.h"
 #include "save_txn.h"
 #include "../runtime16.h"
 
@@ -66,7 +65,7 @@ typedef struct Progress {
 } Progress;
 
 static struct {
-    void (*backup)(const char *path);
+    int (*backup)(const char *path);
 
     SaveTicket id;              /* unfinished request, or 0 */
     SaveTicket last_id;
@@ -245,6 +244,9 @@ const char *save_outcome_text(const SaveOutcome *o)
         case SAVE_FAIL_NOT_WRITABLE:
             return host_text("save.not_writable",
                              "Not saved: the file or folder is read-only.");
+        case SAVE_FAIL_BACKUP:
+            return host_text("save.backup_failed", "Not saved: the old save "
+                             "could not be backed up, so it was kept.");
         case SAVE_FAIL_WRITE:
             return host_text("save.write_failed", "Not saved: the disk may be "
                              "full. The old save is unchanged.");
@@ -294,12 +296,6 @@ static void do_save(CPU *cpu)
 {
     uint8_t *name = cpu->mem + at(NAME_SEG, NAME_OFF), old_name[NAME_SIZE];
     uint8_t *flag = cpu->mem + at(DGROUP, D_UNSAVED), old_flag = *flag;
-    char err[300];
-    if (!save_path_check(g.path, sim_runtime_game_dir(), err, sizeof err)) {
-        fprintf(stderr, "[SAVE] refused '%s': %s\n", g.path, err);
-        finish(SAVE_FAIL_REFUSED, 0, 0);
-        return;
-    }
     g.data = (uint8_t *)malloc(PLA_FILE_SIZE);
     if (!g.data) {
         finish(SAVE_FAIL_WRITE, 0, 0);
@@ -377,13 +373,21 @@ static int skip(CPU *cpu, uint16_t ax)
     return 1;
 }
 
+static int backup_old(const char *path)
+{
+    if (!g.backup || g.backup(path)) return 1;
+    g.result = SAVE_FAIL_BACKUP;
+    return 0;
+}
+
 /* Everything the game wanted to write is here: put it on disk. */
 static int publish(void)
 {
-    SaveTxn *t = save_txn_begin(g.path, 1,
-                                g.flags & SAVE_NO_BACKUP ? NULL : g.backup);
+    errno = 0;
+    SaveTxn *t = save_txn_begin(g.path, sim_runtime_game_dir(), 1,
+                                g.flags & SAVE_NO_BACKUP ? NULL : backup_old);
     if (!t) {
-        g.result = SAVE_FAIL_NOT_WRITABLE;
+        g.result = errno == EPERM ? SAVE_FAIL_REFUSED : SAVE_FAIL_NOT_WRITABLE;
         return 0;
     }
     (void)save_txn_write(t, g.data, PLA_FILE_SIZE);
@@ -472,7 +476,7 @@ int save_service_guest_enter(CPU *cpu, const char *fn)
     return stack_word(cpu, 1) == CS_SAVE_LOAD ? answer(cpu, fn) : 0;
 }
 
-void save_service_init(void (*backup)(const char *path)) { g.backup = backup; }
+void save_service_init(int (*backup)(const char *path)) { g.backup = backup; }
 
 void save_service_reset(void)
 {
