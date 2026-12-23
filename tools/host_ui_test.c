@@ -146,6 +146,9 @@ static void test_classification(void)
         { "game_dir", HOST_TAB_ADVANCED, 1 },
         { "exe", HOST_TAB_ADVANCED, 1 },
         { "mouse_wheel", HOST_TAB_INPUT, 0 },
+        { "gamepad", HOST_TAB_INPUT, 0 },
+        { "gamepad_speed", HOST_TAB_INPUT, 0 },
+        { "gamepad_deadzone", HOST_TAB_INPUT, 0 },
         { "keymap", HOST_TAB_INPUT, 1 },
         { "window_state", HOST_TAB_DISPLAY, 0 },    /* hidden */
     };

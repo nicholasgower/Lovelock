@@ -38,6 +38,8 @@
 #include "recomp/host/script_clock.h"
 #include "recomp/host/map_inspector.h"
 #include "recomp/host/guest_wheel.h"
+#include "recomp/host/host_gamepad.h"
+#include "recomp/host/host_pointer.h"
 #include "recomp/host/window_title.h"
 #include "recomp/host/window_place.h"
 #include "recomp/host/host_dpi.h"
@@ -90,6 +92,7 @@
 #include <SDL.h>
 #include <SDL_syswm.h>
 #include "recomp/host/app_icon.h"
+#include "recomp/host/sdl_gamepad.h"
 #include "recomp/platform/sdl_video_start.h"
 #endif
 #ifdef __WIIU__
@@ -582,12 +585,15 @@ static void watchdog_poll(void);
 struct UiMouseState { int x, y, buttons; };
 static int g_real_mouse_x = 320, g_real_mouse_y = 175;
 static int g_real_mouse_px = 320, g_real_mouse_py = 175, g_real_mouse_b;
-static int g_real_mouse_hw_b;
+static int g_real_mouse_hw_b;       /* held by any of these: */
+enum { UI_MOUSE_REAL, UI_MOUSE_PAD, UI_MOUSE_SOURCES };
+static int g_mouse_held[UI_MOUSE_SOURCES];
 static int g_real_mouse_seen;
 static struct UiMouseState g_ui_mouse_ev[MAX_UI_MOUSE_EV];
 static int g_ui_mouse_head, g_ui_mouse_tail;
 
-static void ui_mouse_raw(int mx, int my, int button, int down)
+/* A button is up once no source holds it. */
+static void ui_mouse_from(int source, int mx, int my, int button, int down)
 {
     int maxx = g_ui_w > 0 ? g_ui_w - 1 : 639;
     int maxy = g_ui_h > 0 ? g_ui_h - 1 : 349;
@@ -601,12 +607,16 @@ static void ui_mouse_raw(int mx, int my, int button, int down)
     if (button >= 0) {
         int mask = 1 << button;
         int was = (g_real_mouse_hw_b & mask) != 0;
-        if (down) g_real_mouse_hw_b |= mask;
-        else g_real_mouse_hw_b &= ~mask;
-        if (was != (down != 0)) {
+        if (down) g_mouse_held[source] |= mask;
+        else g_mouse_held[source] &= ~mask;
+        g_real_mouse_hw_b = 0;
+        for (int i = 0; i < UI_MOUSE_SOURCES; i++)
+            g_real_mouse_hw_b |= g_mouse_held[i];
+        int is = (g_real_mouse_hw_b & mask) != 0;
+        if (was != is) {
             if (trace_enabled())
                 trace_log("[HOST] mouse button %d %s at %d,%d buttons=0x%X\n",
-                          button, down ? "down" : "up", mx, my,
+                          button, is ? "down" : "up", mx, my,
                           g_real_mouse_hw_b);
             int next = (g_ui_mouse_tail + 1) % MAX_UI_MOUSE_EV;
             if (next != g_ui_mouse_head) {
@@ -617,6 +627,11 @@ static void ui_mouse_raw(int mx, int my, int button, int down)
             }
         }
     }
+}
+
+static void ui_mouse_raw(int mx, int my, int button, int down)
+{
+    ui_mouse_from(UI_MOUSE_REAL, mx, my, button, down);
 }
 
 /* Return the next real-input mouse state for the guest: queued button edges
@@ -644,6 +659,7 @@ static void ui_mouse_next_state(int *x, int *y, int *buttons)
  * the button-up after focus loss. */
 static void ui_mouse_release_all(void)
 {
+    memset(g_mouse_held, 0, sizeof g_mouse_held);
     if (!g_real_mouse_hw_b) return;
     int next = (g_ui_mouse_tail + 1) % MAX_UI_MOUSE_EV;
     if (next != g_ui_mouse_head) {
@@ -2137,6 +2153,19 @@ static void ui_action_turbo_end(void *user)
     guest_speed_turbo(0, host_ms());
 }
 
+/* Input for the game, defined with the other gamepad code below. */
+static void ui_action_click(void *user);
+static void ui_action_click_end(void *user);
+static void ui_action_game_key(void *user);
+static void ui_action_game_key_end(void *user);
+static void ui_action_switch_view(void *user);
+static void ui_action_switch_view_end(void *user);
+
+static const int g_ui_button[] = { 0, 1 };
+/* What the keyboard sends the game: scan code and character. */
+enum { UI_KEY_ESC = 0x011B, UI_KEY_CTRL_E = 0x1205, UI_KEY_CTRL_M = 0x320D };
+static const uint16_t g_ui_game_key[] = { UI_KEY_ESC, UI_KEY_CTRL_E, UI_KEY_CTRL_M };
+
 static const int g_ui_slot[SAVE_UI_SLOTS] = { 1, 2, 3 };
 
 static void ui_action_quick_save(void *user)
@@ -2150,7 +2179,7 @@ static void ui_action_quick_load(void *user)
 }
 
 static const HostActionDef g_ui_actions[] = {
-    { HOST_ACTION_OVERLAY, "Open or close the menu", "F9",
+    { HOST_ACTION_OVERLAY, "Open or close the menu", "F9, Pad:Start",
       ui_action_overlay, NULL, NULL, 1 },
     { "settings", "Open or close settings", "Ctrl+F9",
       ui_action_settings, NULL, NULL, 1 },
@@ -2164,10 +2193,10 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[2], 1 },
     { "reference", "Open or close the reference", "Ctrl+F2",
       ui_action_reference, NULL, NULL, 0 },
-    { "pause", "Pause or resume", "Pause", ui_action_pause, NULL, NULL, 0 },
-    { "speed_down", "Slower", "Ctrl+F6",
+    { "pause", "Pause or resume", "Pause, Pad:RB", ui_action_pause, NULL, NULL, 0 },
+    { "speed_down", "Slower", "Ctrl+F6, Pad:LT",
       ui_action_speed, NULL, (void *)&g_ui_speed_dir[1], 0 },
-    { "speed_up", "Faster", "Ctrl+F7",
+    { "speed_up", "Faster", "Ctrl+F7, Pad:RT",
       ui_action_speed, NULL, (void *)&g_ui_speed_dir[0], 0 },
     { "turbo", "Turbo while held", "F10",
       ui_action_turbo, ui_action_turbo_end, NULL, 0 },
@@ -2183,6 +2212,19 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_quick_load, NULL, (void *)&g_ui_slot[1], 0 },
     { "quick_load_3", "Quick-load slot 3", "Ctrl+Shift+3",
       ui_action_quick_load, NULL, (void *)&g_ui_slot[2], 0 },
+    /* The gamepad's layout follows the SNES game (docs/GAMEPAD.md). */
+    { "click", "Left mouse button", "Pad:A",
+      ui_action_click, ui_action_click_end, (void *)&g_ui_button[0], 0 },
+    { "right_click", "Right mouse button", "Pad:X",
+      ui_action_click, ui_action_click_end, (void *)&g_ui_button[1], 0 },
+    { "cancel", "Cancel in the game", "Pad:B",
+      ui_action_game_key, ui_action_game_key_end, (void *)&g_ui_game_key[0], 0 },
+    { "edit_window", "Edit window", "Pad:Y",
+      ui_action_game_key, ui_action_game_key_end, (void *)&g_ui_game_key[1], 0 },
+    { "map_window", "Map window", "Pad:LB",
+      ui_action_game_key, ui_action_game_key_end, (void *)&g_ui_game_key[2], 0 },
+    { "switch_view", "Switch between Edit and Map", "Pad:Back",
+      ui_action_switch_view, ui_action_switch_view_end, NULL, 0 },
 };
 
 /* Tell the player what a speed shortcut did. */
@@ -2387,6 +2429,10 @@ static void ui_actions_init(CPU *cpu, const char *prefs_path)
  * start-unfocused makes the SDL2 start check find no focus, because SDL's dummy
  * driver always gives it.
  *
+ * ms:pad:connect, pad:disconnect, pad:down|up|press:A and pad:axis:LX:32767 are
+ * a gamepad.  In an SDL2 build with a window (SDL_VIDEODRIVER=dummy) they come
+ * from a gamepad that SDL makes up.
+ *
  * ms:close acts like the window's close button and ms:quit like the system
  * ending the program. */
 #define UI_SCRIPT_MAX_EV 256
@@ -2395,7 +2441,7 @@ enum UiScriptKind {
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
     UI_SCRIPT_CLICK,
     UI_SCRIPT_CLIP, UI_SCRIPT_WINDOW, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINPOS,
-    UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT
+    UI_SCRIPT_CLOSE, UI_SCRIPT_QUIT, UI_SCRIPT_PAD
 };
 enum UiWindowEvent { UI_WIN_FOCUS, UI_WIN_BLUR, UI_WIN_MINIMIZE, UI_WIN_RESTORE };
 struct UiScriptEv {
@@ -2416,6 +2462,7 @@ static void ui_script_native_key(const char *name, int down);
 static void ui_script_close(int by_system);
 static void ui_script_window(enum UiWindowEvent event);
 static void ui_script_native_click(int x, int y);
+static void ui_pad_script(const char *what);
 
 static HostClipboardMemory g_script_clip;
 
@@ -2590,6 +2637,11 @@ static void ui_script_parse(void)
                 e->ms = ms; e->kind = UI_SCRIPT_SHOT;
                 e->key = UI_SHOT_SAVE + a;
             }
+        } else if (segn > 4 && segn < 60 && strncmp(seg, "pad:", 4) == 0) {
+            struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+            memset(e, 0, sizeof *e);
+            e->ms = ms; e->kind = UI_SCRIPT_PAD;
+            memcpy(e->name, seg + 4, segn - 4);
         } else if (segn > 7 && strncmp(seg, "window:", 7) == 0) {
             static const char *const evs[] = { "focus", "blur", "minimize", "restore" };
             if (segn == 22 && strncmp(seg + 7, "start-unfocused", 15) == 0)
@@ -2969,6 +3021,8 @@ static int host_ui_script_poll(void)
 #endif
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
+        else if (e->kind == UI_SCRIPT_PAD)
+            ui_pad_script(e->name);
         else if (e->kind == UI_SCRIPT_CLOSE)
             ui_script_close(0);
         else if (e->kind == UI_SCRIPT_QUIT)
@@ -3099,6 +3153,7 @@ static void ui_set_minimized(int minimized)
 static void ui_focus_changed(int focused)
 {
     if (!focused) {
+        host_pads_release_all();
         ui_release_all_input();
         host_actions_release_all();
         HostPages *pages = host_ui_pages(&g_host_ui);
@@ -3108,6 +3163,260 @@ static void ui_focus_changed(int focused)
         }
     }
     ui_window_changed(focused, g_window.minimized);
+}
+
+/* ---- gamepads (docs/GAMEPAD.md) ------------------------------------------
+ * host_gamepad.c decides what a gamepad does; this carries it out through the
+ * same functions as the mouse and the keyboard. */
+
+/* The settings. */
+static int g_pad_on = 1, g_pad_speed = 100, g_pad_deadzone = 20;
+
+/* Where the game has the pointer, or will have it. */
+static void ui_pointer_at(int *x, int *y)
+{
+    *x = g_pointer_x;
+    *y = g_pointer_y;
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    if (g_real_mouse_seen) {
+        *x = g_real_mouse_x;
+        *y = g_real_mouse_y;
+    }
+#endif
+}
+
+/* Give a pointer event at game pixel x, y to the pages drawn over the game.
+ * Returns 1 when the game must not see it. */
+static int ui_pointer_on_page(HwMouseType type, int x, int y, int button)
+{
+#ifndef __WIIU__
+    HostPages *pages = host_ui_pages(&g_host_ui);
+    HostPresentRect at = { x, y, 1, 1 }, px;
+    if (!pages || !host_pages_visible(pages)) return 0;
+    HostPresentView view = ui_client_view();
+    if (!host_present_unmap(&g_present_cfg, &view, &at, &px)) return 0;
+    host_pages_set_client(pages, view.client_w, view.client_h);
+    return host_pages_mouse(pages, type, px.x + px.w / 2, px.y + px.h / 2,
+                            button, 0) != HOST_UI_EVENT_IGNORED;
+#else
+    (void)type; (void)x; (void)y; (void)button;
+    return 0;
+#endif
+}
+
+/* Press or release a mouse button without a mouse.  source: UI_MOUSE_*. */
+static void ui_pointer_button(int source, int button, int down)
+{
+    int x, y;
+    ui_pointer_at(&x, &y);
+    if (ui_pointer_on_page(down ? HW_MOUSE_DOWN : HW_MOUSE_UP, x, y, button) && down)
+        return;
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    ui_mouse_from(source, x, y, button, down);
+#else
+    (void)source;
+#endif
+}
+
+/* Move the pointer by game pixels without a mouse. */
+static void ui_pointer_move(HostPointer *p, double dx, double dy)
+{
+    int x, y, w = 0, h = 0;
+    ui_pointer_at(&x, &y);
+    video_get_size(&w, &h);
+    if (!host_pointer_move(p, &x, &y, dx, dy, w, h)) return;
+    ui_pointer_on_page(HW_MOUSE_MOVE, x, y, 0);
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    ui_mouse_from(UI_MOUSE_PAD, x, y, -1, 0);
+#endif
+}
+
+static void ui_action_click(void *user)
+{
+    ui_pointer_button(UI_MOUSE_PAD, *(const int *)user, 1);
+}
+
+static void ui_action_click_end(void *user)
+{
+    ui_pointer_button(UI_MOUSE_PAD, *(const int *)user, 0);
+}
+
+/* No real key has these ids, so both can be down. */
+#define UI_GAME_KEY_ID 0x50000u
+
+static void ui_action_game_key(void *user)
+{
+    uint16_t ax = *(const uint16_t *)user;
+    ui_guest_key_make_id(UI_GAME_KEY_ID | ax, ax);
+}
+
+static void ui_action_game_key_end(void *user)
+{
+    ui_guest_key_break_id(UI_GAME_KEY_ID | *(const uint16_t *)user);
+}
+
+static uint16_t g_ui_view_key;
+
+static void ui_action_switch_view(void *user)
+{
+    ScriptView v;
+    (void)user;
+    if (!g_ui_cpu) return;
+    script_view_read(&v, g_ui_cpu->mem, MEM_SIZE);
+    g_ui_view_key = v.front_window == 0 ? UI_KEY_CTRL_M : UI_KEY_CTRL_E;
+    ui_action_game_key(&g_ui_view_key);
+}
+
+static void ui_action_switch_view_end(void *user)
+{
+    (void)user;
+    ui_action_game_key_end(&g_ui_view_key);
+}
+
+#ifdef SIMEARTH_HAS_REAL_INPUT
+static HostUiKey ui_pad_menu_key(HostPadButton b)
+{
+    switch (b) {
+        case HOST_PAD_UP: return HOST_UI_KEY_UP;
+        case HOST_PAD_DOWN: return HOST_UI_KEY_DOWN;
+        case HOST_PAD_LEFT: return HOST_UI_KEY_LEFT;
+        case HOST_PAD_RIGHT: return HOST_UI_KEY_RIGHT;
+        case HOST_PAD_A: return HOST_UI_KEY_ENTER;
+        case HOST_PAD_B: return HOST_UI_KEY_ESCAPE;
+        case HOST_PAD_X: return HOST_UI_KEY_DELETE;
+        case HOST_PAD_Y: return HOST_UI_KEY_BACKSPACE;
+        case HOST_PAD_LB: return HOST_UI_KEY_BACKTAB;
+        case HOST_PAD_RB: return HOST_UI_KEY_TAB;
+        case HOST_PAD_LT: return HOST_UI_KEY_PAGE_UP;
+        case HOST_PAD_RT: return HOST_UI_KEY_PAGE_DOWN;
+        default: return HOST_UI_KEY_NONE;
+    }
+}
+#endif
+
+static void ui_pad_button(void *user, HostPadButton b, int down, int repeat)
+{
+    (void)user;
+#ifdef SIMEARTH_HAS_REAL_INPUT
+    int taken = g_ui_key_taken;         /* that is about the keyboard */
+    if (down)
+        ui_host_key_down(host_ui_is_open(&g_host_ui) ? ui_pad_menu_key(b)
+                                                     : HOST_UI_KEY_NONE,
+                         host_bind_pad(b), repeat);
+    else
+        ui_host_key_up(host_bind_pad(b));
+    g_ui_key_taken = taken;
+#else
+    host_actions_key(host_bind_pad(b), down, repeat);
+#endif
+}
+
+static void ui_pad_pointer(void *user, double dx, double dy)
+{
+    static HostPointer pointer;
+    int w = 0, h = 0;
+    (void)user;
+    video_get_size(&w, &h);
+    /* A larger game picture takes as long to cross. */
+    double k = h > 350 ? h / 350.0 : 1;
+    ui_pointer_move(&pointer, dx * k, dy * k);
+}
+
+/* Ctrl and the arrow keys scroll the Edit map (without Ctrl they move the game's
+ * pointer), and a page scrolls like with the wheel. */
+static void ui_pad_scroll(void *user, int dx, int dy, int menu)
+{
+    static const uint16_t key[4] = { 0x4B00, 0x4D00, 0x4800, 0x5000 };
+    const uint16_t ctrl = 0x1D00;
+    const int want[4] = { dx < 0, dx > 0, dy < 0, dy > 0 };
+    HostPages *pages = host_ui_pages(&g_host_ui);
+    (void)user;
+    if (menu) {
+        if (pages && dy)
+            host_pages_mouse(pages, HW_MOUSE_WHEEL, pages->client_w / 2,
+                             pages->client_h / 2, 0, -dy);
+        return;
+    }
+    if (dx || dy) ui_guest_key_make_id(UI_GAME_KEY_ID | ctrl, ctrl);
+    for (int i = 0; i < 4; i++) {
+        if (want[i]) ui_guest_key_make_id(UI_GAME_KEY_ID | key[i], key[i]);
+        else ui_guest_key_break_id(UI_GAME_KEY_ID | key[i]);
+    }
+    if (!dx && !dy) ui_guest_key_break_id(UI_GAME_KEY_ID | ctrl);
+}
+
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+static void ui_pad_log(const char *line)
+{
+    ui_host_ui_log(NULL, line);
+}
+#endif
+
+/* Gamepads on or off, at the start and when the setting changes. */
+static void ui_pads_switch(int on)
+{
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+    if (g_ui_active) {
+        const char *script = getenv("SIMEARTH_UI_SCRIPT");
+        if (on) sdl_gamepad_start(script && *script, ui_pad_log);
+        else sdl_gamepad_stop();
+    }
+#endif
+    if (!on) host_pads_release_all();
+}
+
+/* Every UI poll. */
+static void ui_pads_poll(void)
+{
+    if (host_pad_count())
+        host_pads_tick(host_ms(), host_ui_is_open(&g_host_ui));
+}
+
+/* SIMEARTH_UI_SCRIPT pad:... */
+static void ui_pad_script(const char *what)
+{
+    static const char *const axes[] = { "LX", "LY", "RX", "RY", "LT", "RT" };
+    const int id = 1;
+    int sdl = 0;
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+    sdl = g_ui_active;
+#endif
+    if (trace_enabled()) trace_log("[UI] pad %s\n", what);
+    if (!strcmp(what, "connect") || !strcmp(what, "disconnect")) {
+        int on = what[0] == 'c';
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+        if (sdl) sdl_gamepad_test_connect(on);
+#endif
+        if (sdl) return;
+        if (!on) host_pad_remove(id);
+        else if (g_pad_on) host_pad_add(id);
+        return;
+    }
+    if (!strncmp(what, "axis:", 5)) {
+        for (int a = 0; a < HOST_PAD_AXES; a++) {
+            if (strncmp(what + 5, axes[a], 2) || what[7] != ':') continue;
+            int v = atoi(what + 8);
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+            if (sdl) sdl_gamepad_test_axis(a, v);
+#endif
+            if (!sdl) host_pad_axis(id, (HostPadAxis)a, v);
+        }
+        return;
+    }
+    const char *name = strchr(what, ':');
+    HostPadButton b = name ? host_pad_button_find(name + 1) : HOST_PAD_NONE;
+    if (!b) return;
+    for (int down = 1; down >= 0; down--) {
+        if (!strncmp(what, down ? "up:" : "down:", down ? 3 : 5)) continue;
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+        if (sdl) {
+            sdl_gamepad_test_button(b, down);
+            SDL_JoystickUpdate();       /* or a press would be lost */
+            continue;
+        }
+#endif
+        host_pad_button(id, b, down);
+    }
 }
 
 static uint16_t parse_key_token(const char *s, const char **endp)
@@ -4469,6 +4778,7 @@ void platform_ui_poll(CPU *cpu)
     error_page_poll();
     ui_mapview_watch();
     ui_events_poll();
+    ui_pads_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -4599,7 +4909,11 @@ void platform_ui_poll(CPU *cpu)
                     ui_queue_wheel(gx, gy, dy);
                 break;
             }
-            default: break;
+            default:
+#ifndef __WIIU__
+                sdl_gamepad_event(&ev);
+#endif
+                break;
         }
     }
     sdl_check_start_focus();
@@ -5649,6 +5963,7 @@ void platform_ui_poll(CPU *cpu)
     error_page_poll();
     ui_mapview_watch();
     ui_events_poll();
+    ui_pads_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -5721,6 +6036,7 @@ void platform_ui_poll(CPU *cpu)
     error_page_poll();
     ui_mapview_watch();
     ui_events_poll();
+    ui_pads_poll();
     if (host_ui_script_poll() || g_restart_pending) {
         sim_terminate(0);
         return;
@@ -5751,6 +6067,7 @@ void platform_file_dialog_begin(void)
 
 void platform_file_dialog_leave(void)
 {
+    host_pads_release_all();
 #ifdef SIMEARTH_HAS_REAL_INPUT
     ui_release_all_input();
     ui_pending_cancel();
@@ -5759,6 +6076,7 @@ void platform_file_dialog_leave(void)
     /* Drop key/text/mouse events produced while the external dialog had
      * focus; window/quit events remain queued for normal handling. */
     SDL_FlushEvents(SDL_KEYDOWN, SDL_MOUSEWHEEL);
+    SDL_FlushEvent(SDL_CONTROLLERBUTTONDOWN);
 #elif defined(_WIN32)
     g_ui_file_dialog_modal = 0;
     if (g_ui_hwnd && g_ui_active) {
@@ -6281,6 +6599,48 @@ int host_apply_mouse_wheel(const HostSettingValue *v, char *err, size_t errsz)
     (void)errsz;
     guest_wheel_set_enabled(v->i);
     return 0;
+}
+
+int host_apply_gamepad(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_pad_on = v->i;
+    ui_pads_switch(g_pad_on);
+    return 0;
+}
+
+int host_apply_gamepad_speed(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_pad_speed = v->i;
+    host_pads_config(g_pad_deadzone, g_pad_speed);
+    return 0;
+}
+
+int host_apply_gamepad_deadzone(const HostSettingValue *v, char *err, size_t errsz)
+{
+    (void)err;
+    (void)errsz;
+    g_pad_deadzone = v->i;
+    host_pads_config(g_pad_deadzone, g_pad_speed);
+    return 0;
+}
+
+static void ui_pads_init(const HostSettingValue *val)
+{
+    static const HostPadOut out = { NULL, ui_pad_button, ui_pad_pointer,
+                                    ui_pad_scroll };
+    host_pads_init(&out);
+    g_pad_on = val[HOST_UI_SET_GAMEPAD].i;
+    g_pad_speed = val[HOST_UI_SET_GAMEPAD_SPEED].i;
+    g_pad_deadzone = val[HOST_UI_SET_GAMEPAD_DEADZONE].i;
+    host_pads_config(g_pad_deadzone, g_pad_speed);
+    if (trace_enabled() && (!g_pad_on || g_pad_speed != 100 || g_pad_deadzone != 20))
+        trace_log("[HOST] gamepad=%s speed=%d deadzone=%d\n",
+                  g_pad_on ? "on" : "off", g_pad_speed, g_pad_deadzone);
+    ui_pads_switch(g_pad_on);
 }
 
 /* ---- watchdog / tick thread -------------------------------------------- */
@@ -7873,6 +8233,7 @@ int main(int argc, char **argv)
         host_ui_init(&g_host_ui, &hui);
         /* Safe mode neither reads nor writes the shortcuts file. */
         ui_actions_init(&cpu, hs->safe_mode ? "" : prefs_path);
+        ui_pads_init(val);
         for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
             const char *text = val[id].text;
             char buf[1024];

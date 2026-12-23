@@ -604,6 +604,47 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "# mouse_wheel = on       # wheel scrolls game windows and zooms the Edit map\n",
         .apply = host_apply_mouse_wheel,
     },
+    [HOST_UI_SET_GAMEPAD] = {
+        .key = "gamepad", .label = "Gamepad",
+        .help = "Play with a connected gamepad.  The mouse and keyboard keep "
+                "working.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_GAMEPAD",
+        .cli_on = "--gamepad", .cli_off = "--no-gamepad",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --gamepad / --no-gamepad\n"
+        "                          use connected gamepads (default on; env\n"
+        "                          SIMEARTH_GAMEPAD; not in GDI builds)\n",
+        .prefs_line = "# gamepad = on           # use connected gamepads\n",
+        .apply = host_apply_gamepad,
+    },
+    [HOST_UI_SET_GAMEPAD_SPEED] = {
+        .key = "gamepad_speed", .label = "Pointer speed",
+        .help = "How fast a gamepad moves the pointer, in percent.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "100", .min = 25, .max = 300, .step = 25,
+        .env = "SIMEARTH_GAMEPAD_SPEED", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--gamepad-speed", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --gamepad-speed 25..300 SIMEARTH_GAMEPAD_SPEED=<percent>\n",
+        .prefs_line = "# gamepad_speed = 100    # 25..300 percent, pointer speed\n",
+        .apply = host_apply_gamepad_speed,
+    },
+    [HOST_UI_SET_GAMEPAD_DEADZONE] = {
+        .key = "gamepad_deadzone", .label = "Stick deadzone",
+        .help = "How far a stick must move before it does anything, in percent.  "
+                "Raise it if the pointer drifts by itself.",
+        .tab = HOST_TAB_INPUT, .type = HOST_TYPE_INT,
+        .def = "20", .min = 0, .max = 60, .step = 5,
+        .env = "SIMEARTH_GAMEPAD_DEADZONE", .env_rule = HOST_ENV_NUMBER,
+        .cli_value = "--gamepad-deadzone", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage = "  --gamepad-deadzone 0..60\n"
+                 "                          SIMEARTH_GAMEPAD_DEADZONE=<percent>\n",
+        .prefs_line = "# gamepad_deadzone = 20  # 0..60 percent of a stick's travel\n",
+        .apply = host_apply_gamepad_deadzone,
+    },
     [HOST_UI_SET_KEYMAP] = {
         .key = "keymap", .label = "Keymap",
         .help = "File that maps keys on your keyboard to game keys.  Leave it "

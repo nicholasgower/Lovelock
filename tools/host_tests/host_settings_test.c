@@ -60,6 +60,10 @@ static void test_table(void)
         CHECKF(s->key && s->label && s->help && s->usage && s->prefs_line,
                "setting %d has all its texts", id);
         if (!s->key || !s->help || !s->usage || !s->prefs_line) continue;
+        /* Tests look for this in the program to tell the builds apart.  A Win32
+         * build that has it would open real windows in them. */
+        CHECKF(!strstr(s->usage, "SDL2") && !strstr(s->help, "SDL2") &&
+               !strstr(s->prefs_line, "SDL2"), "%s: names SDL2", s->key);
         CHECKF(host_setting_find(s->key) == id, "%s: key is unique", s->key);
         CHECKF(s->def && host_setting_parse(s, s->def, &i) == 0 &&
                (text || i != -99), "%s: default parses", s->key);
