@@ -10,7 +10,7 @@
  *         ... list.items[i].fate says what would happen to each file ...
  *         save_archive_free(&list);
  *     }
- *     save_retention_clean(&r);
+ *     save_retention_clean(&r);        or save_retention_clean_shown(&list, &r)
  *     save_retention_text(&r, text, sizeof text);
  *
  * Main thread only.
@@ -28,6 +28,8 @@ typedef struct SaveRetentionReport {
     int files;              /* removed, or in a preview: would be */
     uint64_t bytes;         /* freed by that */
     int failed;             /* could not be removed */
+    int spared;             /* save_retention_clean_shown(): were to go, but
+                             * something changed */
     int left;               /* files that stay */
     uint64_t left_bytes;
     int over;               /* they still need more than the limit, because the
@@ -47,6 +49,15 @@ int save_retention_preview(SaveArchiveList *list, SaveRetentionReport *r);
 
 /* Remove what the settings say.  Returns 0 if memory runs out. */
 int save_retention_clean(SaveRetentionReport *r);
+
+/* The same after the player agreed to a preview: removes only files that it marked,
+ * that are unchanged since, and that may still go.  Writes a line to the log. */
+int save_retention_clean_shown(const SaveArchiveList *shown, SaveRetentionReport *r);
+
+/* Whether a setting limits the backups. */
+int save_retention_backups_limited(void);
+/* The limit for the space of backups and autosaves together, 0 = none. */
+int save_retention_max_mb(void);
 
 /* The same after PATH was written, which stays whatever its date is.  Writes a
  * line to the log if something was removed. */

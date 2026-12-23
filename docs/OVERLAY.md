@@ -755,7 +755,7 @@ every C test it finds:
 | `tools/host_tests/extension_packs_test.c` | 14,941 | the sample pack; damaged, hostile and incompatible packs; links and limits; turning on and off; the page |
 | `tools/host_tests/guide_test.c` | 31,858 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
 | `tools/host_tests/save_catalog_test.c` | 92 | saved planets: listing, damaged files, previews equal to the map viewer; copy, rename, remove, trash; the game folder stays unchanged ([SAVE_MANAGER.md](SAVE_MANAGER.md)) |
-| `tools/host_tests/page_saves_test.c` | 66,843 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |
+| `tools/host_tests/page_saves_test.c` | 130,477 | the Saved planets page by keyboard and mouse at 6 client sizes, list and grid |
 | `tools/host_tests/open_files_test.c` | 11,949 | recent planets and their page, open requests, `--open`, handing a file to another process, the desktop association against made-up targets |
 | `tools/host_tests/assist_test.c` | 3,256 | the [assists](ASSISTS.md) and their page by keyboard and mouse at 5 client sizes |
 | `tools/host_tests/mapview_test.c` | 1,561,838 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |

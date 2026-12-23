@@ -58,9 +58,10 @@ Before a save replaces a planet file, Lovelock copies the old one to `work/backu
 | Limit on copies (MB) | `--backup-max-mb 0..10000` | `SIMEARTH_BACKUP_MAX_MB` | `backup_max_mb` | 0 = no limit; for backups and autosaves together |
 
 This happens after every new backup or autosave.  To do it at once, for example after
-changing a setting, give **Remove old backups and autosaves** a key on the Shortcuts
-page; it has none by default.  A message says how many files went and how much space
-that freed.
+changing a setting, choose [**Clean up**](SAVE_MANAGER.md#clean-up) on the Backups or
+Autosaves tab of Saved planets.  It shows first what would go.  The shortcut **Remove old
+backups and autosaves** does it without asking; it has no key by default.  A message says
+how many files went and how much space that freed.
 
 A copy is about 40 KB, so 100 of them need about 4 MB.
 
@@ -116,19 +117,24 @@ if (save_archive_list(SAVE_ARCHIVE_AUTOSAVE | SAVE_ARCHIVE_BACKUP, 1, &list)) {
 
 ### Cleaning up on demand
 
-`save_retention.h`, for a preview and a "clean now" button:
+`save_retention.h`, as the **Clean up** button of `page_saves.c` uses it:
 
 ```c
 SaveArchiveList list;
 SaveRetentionReport r;
 if (save_retention_preview(&list, &r)) {    /* changes nothing */
     /* r.files, r.bytes; list.items[i].fate: why each file stays or goes */
+    /* ... after the player agreed: */
+    char text[160];
+    save_retention_clean_shown(&list, &r);
+    save_retention_text(&r, text, sizeof text);
     save_archive_free(&list);
 }
-char text[160];
-save_retention_clean(&r);                   /* works out the plan again */
-save_retention_text(&r, text, sizeof text);
 ```
+
+`save_retention_clean_shown()` works out the plan again and removes only what is in both.
+`r.spared` counts files that were shown but stay.  `save_retention_clean()` cleans without
+a preview.
 
 `fate` is only set by the preview.  Backups are grouped by `origin`, the full path of
 the save they were copied from, and autosaves by `group`.
@@ -152,6 +158,7 @@ lovelock-saves 1
 - If two copies of Lovelock write it at the same moment, an entry can get lost.  That
   file then stays.
 
-Tests: `save_retention_test.c` and the `backup_retention` playtest for cleaning up;
+Tests: `save_retention_test.c` and the `backup_retention` playtest for cleaning up,
+`page_saves_test.c` and the `backup_cleanup` playtest for the button;
 `test_autosave` in `tools/host_tests/save_service_test.c` and the `autosaves`
 playtest.

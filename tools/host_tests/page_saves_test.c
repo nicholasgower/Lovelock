@@ -3,7 +3,8 @@
  *
  * host-test-sources: src/recomp/host/page_saves.c src/recomp/host/save_catalog.c
  * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_restore.c
- * host-test-sources: src/recomp/host/save_index.c
+ * host-test-sources: src/recomp/host/save_index.c src/recomp/host/save_archive.c
+ * host-test-sources: src/recomp/host/save_retention.c
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/host_error.c
  * host-test-sources: src/recomp/host/save_files.c src/recomp/host/save_paths.c
  * host-test-sources: src/recomp/host/save_sync.c src/recomp/host/export_file.c
@@ -22,6 +23,13 @@
 #include "recomp/host/save_paths.h"
 #include "recomp/host/page_saves.h"
 #include "recomp/host/save_backup.h"
+#include "recomp/host/save_retention.h"
+#include <time.h>
+
+/* What the rest of Lovelock provides. */
+const char *save_service_current_file(void) { return ""; }
+int trace_enabled(void) { return 0; }
+void trace_log(const char *fmt, ...) { (void)fmt; }
 
 static HostPages g_pages;
 static HwSurface g_surface;
@@ -499,6 +507,188 @@ static void test_restore(void)
     set_env("SIMEARTH_BACKUP_DIR", "");
 }
 
+#define DAY 86400
+
+/* A backup that Lovelock recorded, so many days old. */
+static void old_backup(const char *group, int seq, int days, const char *origin)
+{
+    char path[200];
+    snprintf(path, sizeof path, "tidied/%s_20260102-030405-006-%03d.pla", group, seq);
+    CHECK(sf_write(path, PLA_FILE_SIZE, (long)time(NULL) - days * DAY));
+    CHECK(save_index_add(path, origin, SAVE_BACKUP_SAVED));
+}
+
+static void limits(int backups, int days, int mb)
+{
+    static HostSettingValue v[HOST_UI_SET_COUNT];
+    v[HOST_UI_SET_BACKUP_KEEP].i = backups;
+    v[HOST_UI_SET_BACKUP_DAYS].i = days;
+    v[HOST_UI_SET_BACKUP_MAX_MB].i = mb;
+    save_retention_start(v);
+}
+
+static void backups_tab(int w, int h)
+{
+    start(w, h);
+    key(HOST_UI_KEY_LEFT);
+    CHECK(host_saves_tab() == SAVE_KIND_BACKUP);
+}
+
+static void test_clean_up(void)
+{
+    HwRect r;
+    SaveArchiveList l;
+    SaveRetentionReport p;
+    char gone[2][HOST_PATH_MAX];
+    set_env("SIMEARTH_BACKUP_DIR", "tidied");
+    host_mkdir("tidied");
+    sf_planet("Old", 100);
+    for (int i = 1; i <= 6; i++) old_backup("w", i, i, "/gone/w.pla");
+    CHECK(sf_write("tidied/x_20200102-030405-006-001.pla", PLA_FILE_SIZE, 0));
+
+    /* No limit: says so, with one button, and removes nothing. */
+    limits(0, 0, 0);
+    backups_tab(640, 350);
+    CHECK(host_saves_count() == 7);
+    draw();
+    keys(HOST_UI_KEY_TAB, SAVES_RENAME);
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Saved planets|Backups, tab|Clean");
+    key(HOST_UI_KEY_ENTER);
+    CHECK(host_saves_asking() == SAVES_ASK_CLEAN_NONE);
+    CHECK(host_saves_answer_rect(0, &r) && !host_saves_answer_rect(1, &r) &&
+          !host_saves_answer_rect(2, &r));
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Clean up|Close, button|There is no limit for backups|"
+           "Saves tab|Limit on copies");
+    keys(HOST_UI_KEY_RIGHT, 1);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(!host_saves_asking() && is_open() && host_saves_count() == 7);
+
+    /* A limit that keeps everything. */
+    limits(50, 0, 0);
+    space();
+    CHECK(host_saves_asking() == SAVES_ASK_CLEAN_NONE);
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Clean up|Close, button|There is nothing to remove|"
+           "These stay: 7");
+    key(HOST_UI_KEY_ESCAPE);
+    CHECK(!host_saves_asking() && is_open());
+
+    /* Cancel is first, and leaving in any way removes nothing. */
+    limits(2, 0, 0);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(host_saves_asking() == SAVES_ASK_CLEAN);
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Clean up?|Cancel, button|To delete for good: 4 (0.2 MB)|"
+           "backups: 4|These stay: 3|within the limits: 1|newest good ones: 1|"
+           "not recorded, or changed: 1");
+    key(HOST_UI_KEY_ENTER);
+    CHECK(!host_saves_asking() && host_saves_count() == 7);
+    key(HOST_UI_KEY_ENTER);
+    key(HOST_UI_KEY_LEFT);
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Clean up?|Delete, button");
+    key(HOST_UI_KEY_ESCAPE);
+    host_pages_tick(&g_pages, 30000);
+    click_area(SAVES_RENAME);
+    host_pages_tick(&g_pages, 31000);
+    CHECK(host_saves_answer_rect(0, &r));
+    click(r);
+    CHECK(!host_saves_asking() && host_saves_count() == 7);
+
+    /* Between the question and the answer one file changes, and another one comes
+     * that would have to go too: both stay. */
+    CHECK(save_retention_preview(&l, &p) && p.files == 4);
+    save_archive_free(&l);
+    click_area(SAVES_RENAME);
+    CHECK(sf_write("tidied/w_20260102-030405-006-005.pla", PLA_FILE_SIZE, 0));
+    old_backup("w", 9, 9, "/gone/w.pla");
+    host_pages_tick(&g_pages, 32000);
+    CHECK(host_saves_answer_rect(1, &r));
+    click(r);
+    CHECKF(!host_saves_asking() && strstr(host_saves_message(), "removed: 3.  1 stayed"),
+           "'%s'", host_saves_message());
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Saved planets|Backups, tab|Clean|Old saves removed: 3|"
+           "1 stayed: something changed");
+    CHECK(host_saves_count() == 5 && sf_there("tidied/w_20260102-030405-006-005.pla") &&
+          sf_there("tidied/w_20260102-030405-006-009.pla"));
+    for (int i = 1; i <= 6; i++) {
+        char path[100];
+        snprintf(path, sizeof path, "tidied/w_20260102-030405-006-%03d.pla", i);
+        CHECKF(sf_there(path) == (i <= 2 || i == 5), "%s", path);
+    }
+
+    /* Unchanged, the result is what was shown.  It works without a selected file. */
+    old_backup("w", 10, 10, "/gone/w.pla");
+    CHECK(save_retention_preview(&l, &p) && p.files == 2);
+    for (int i = 0, n = 0; i < l.n; i++)
+        if (l.items[i].fate == SAVE_FATE_REMOVE && n < 2)
+            snprintf(gone[n++], sizeof gone[0], "%s", l.items[i].path);
+    backups_tab(640, 350);
+    type("no such file");
+    CHECK(!host_saves_selected());
+    click_area(SAVES_RENAME);
+    host_pages_tick(&g_pages, 33000);
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Clean up?|Cancel, button|To delete for good: 2");
+    key(HOST_UI_KEY_LEFT);
+    key(HOST_UI_KEY_ENTER);
+    CHECKF(!strcmp(host_saves_message(), "Old saves removed: 2 (0.1 MB)"), "'%s'",
+           host_saves_message());
+    CHECK(!sf_there(gone[0]) && !sf_there(gone[1]));
+    for (int i = 0; i < l.n; i++)
+        CHECK(sf_there(l.items[i].path) == (l.items[i].fate != SAVE_FATE_REMOVE));
+    save_archive_free(&l);
+
+    /* Every reason at once, autosaves too, and over the limit, in every look. */
+    CHECK(sf_write("hurt.pla", 900, 0));
+    char hurt[HOST_PATH_MAX];
+    CHECK(host_path_abs("hurt.pla", hurt, sizeof hurt));
+    old_backup("hurt", 1, 20, hurt);
+    old_backup("hurt", 2, 21, hurt);
+    for (int i = 1; i <= 30; i++) old_backup("n", i, i, "/gone/n.pla");
+    for (int i = 1; i <= 8; i++) {
+        char path[100];
+        snprintf(path, sizeof path, "work/autosaves/Mars_20260102-030405-006-%03d.pla", i);
+        CHECK(sf_write(path, PLA_FILE_SIZE, (long)time(NULL) - i * DAY));
+        CHECK(save_index_add(path, "", SAVE_BACKUP_UNKNOWN));
+    }
+    limits(20, 25, 1);
+    static const int size[][2] = {
+        { 320, 200 }, { 640, 350 }, { 640, 480 }, { 800, 600 }, { 200, 110 } };
+    for (int s = 0; s < 5; s++) {
+        backups_tab(size[s][0], size[s][1]);
+        for (int tab = 0; tab < 2; tab++) {
+            draw();                             /* the row of buttons */
+            click_area(SAVES_RENAME);
+            CHECK(host_saves_asking() == SAVES_ASK_CLEAN);
+            draw();
+            if (s < 4)
+                SPEAKS(&g_pages, HOST_PAGE_SAVES, "Clean up?|Cancel, button|"
+                       "To delete for good: |backups: |autosaves: 7|Still over your limit of 1 MB|"
+                       "These stay: |newest good ones: |too new to remove: |"
+                       "their planet is damaged: 1||not recorded, or changed");
+            for (int i = 0; i < 2; i++)
+                CHECK(host_saves_answer_rect(i, &r) && r.x >= 0 && r.y >= 0 &&
+                      r.x + r.w <= size[s][0] && r.y + r.h <= size[s][1]);
+            key(HOST_UI_KEY_ESCAPE);
+            key(HOST_UI_KEY_HOME);
+            key(HOST_UI_KEY_LEFT);
+            CHECK(host_saves_tab() == (tab ? SAVE_KIND_QUICK : SAVE_KIND_AUTOSAVE));
+        }
+        limits(0, 0, 0);
+        backups_tab(size[s][0], size[s][1]);
+        click_area(SAVES_RENAME);
+        CHECK(host_saves_asking() == SAVES_ASK_CLEAN_NONE);
+        if (s < 4) draw();
+        limits(20, 25, 1);
+    }
+    limits(0, 0, 0);
+    set_env("SIMEARTH_BACKUP_DIR", "");
+}
+
 /* Every size: draws, keeps its parts apart and answers the mouse. */
 static void test_sizes(void)
 {
@@ -563,6 +753,7 @@ int main(void)
     test_copy_and_rename();
     test_remove();
     test_restore();
+    test_clean_up();
     test_sizes();
     hw_surface_free(&g_surface);
     save_catalog_reset();

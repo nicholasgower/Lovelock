@@ -384,6 +384,8 @@ T("clean.done", "Alte Kopien entfernt: %d (%llu,%llu MB)")
 T("clean.failed", "Alte Kopien entfernt: %d.  Nicht entfernbar: %d")
 // English: "No old saves to remove"
 T("clean.nothing", "Keine alten Kopien zu entfernen")
+// English: "Old saves removed: %d.  %d stayed: something changed"
+T("clean.spared", "Alte Kopien entfernt: %d.  %d blieben: etwas hat sich geändert")
 // English: "Close"
 T("dashboard.close", "Schließen")
 // English: "Export CSV"
@@ -1368,8 +1370,8 @@ T("reference.auto_mute.title", "Stille im Hintergrund")
 T("reference.autosaves.body", "Lovelock kann den Planeten von selbst speichern: alle paar Minuten, nach einer Anzahl von Jahren auf dem Planeten und beim Beenden.  Schalten Sie Autom. Speichern in den Einstellungen ({settings}), Seite Sichern, ein.\n\nDiese Spielstände kommen in den Ordner work/autosaves.  Die neuesten für jeden Planetennamen bleiben.  Um zurückzugehen, laden Sie einen von der Seite Automatisch unter Gespeicherte Planeten im Lovelock-Menü ({overlay}) und geben Sie dem Planeten dann mit Save As eine eigene Datei.\n\nAutomatisches Speichern zählt nicht als Speichern: Ihre eigene Datei bleibt, wie sie ist, und Lovelock fragt weiter nach ungespeichertem Fortschritt.  Solange ein Menü oder eine Meldung des Spiels offen ist, wartet es.")
 // English: "Autosaves"
 T("reference.autosaves.title", "Automatisch speichern")
-// English: "When a save replaces a planet file, Lovelock first copies the old one to the backups folder inside its work folder.  If no copy can be made, an error page tells you, and the game still saves your planet.\n\nTo go back, open Saved planets in the Lovelock menu ({overlay}), go to Backups and choose Restore.  You can put the backup back in its old place or make a new file of it.  A file that it replaces is backed up first.\n\nAll copies are kept, unless you set a limit in the settings ({settings}), on the Saves tab.  Then older ones are removed, but never the newest copy that can be loaded, and never your own saves.\n\nYou can also turn copies off there.  To clean up at once, give Remove old backups and autosaves a key on the Shortcuts page."
-T("reference.backups.body", "Wenn ein Spielstand eine Planetendatei ersetzt, kopiert Lovelock die alte zuerst in den Ordner backups in seinem Ordner work.  Lässt sich keine Kopie anlegen, sagt es eine Fehlerseite, und das Spiel speichert Ihren Planeten trotzdem.\n\nUm zurückzugehen, öffnen Sie Gespeicherte Planeten im Lovelock-Menü ({overlay}), gehen Sie zu Sicherungen und wählen Sie Zurückholen.  Die Sicherung kommt an ihren alten Platz oder in eine neue Datei.  Eine Datei, die sie ersetzt, wird erst gesichert.\n\nAlle Kopien bleiben, wenn Sie in den Einstellungen ({settings}), Seite Sichern, keine Grenze setzen.  Mit Grenze werden ältere entfernt, aber nie die neueste ladbare Kopie und nie Ihre eigenen Spielstände.\n\nDort können Sie Kopien auch ausschalten.  Um sofort aufzuräumen, geben Sie Alte Kopien entfernen auf der Seite Tastenkürzel eine Taste.")
+// English: "When a save replaces a planet file, Lovelock first copies the old one to the backups folder inside its work folder.  If no copy can be made, an error page tells you, and the game still saves your planet.\n\nTo go back, open Saved planets in the Lovelock menu ({overlay}), go to Backups and choose Restore.  You can put the backup back in its old place or make a new file of it.  A file that it replaces is backed up first.\n\nAll copies are kept, unless you set a limit in the settings ({settings}), on the Saves tab.  Then older ones are removed, but never the newest copy that can be loaded, and never your own saves.\n\nYou can also turn copies off there.  To clean up at once, choose Clean up on the Backups or Autosaves tab of Saved planets.  It shows first what would be removed and why the rest stays."
+T("reference.backups.body", "Wenn ein Spielstand eine Planetendatei ersetzt, kopiert Lovelock die alte zuerst in den Ordner backups in seinem Ordner work.  Lässt sich keine Kopie anlegen, sagt es eine Fehlerseite, und das Spiel speichert Ihren Planeten trotzdem.\n\nUm zurückzugehen, öffnen Sie Gespeicherte Planeten im Lovelock-Menü ({overlay}), gehen Sie zu Sicherungen und wählen Sie Zurückholen.  Die Sicherung kommt an ihren alten Platz oder in eine neue Datei.  Eine Datei, die sie ersetzt, wird erst gesichert.\n\nAlle Kopien bleiben, wenn Sie in den Einstellungen ({settings}), Seite Sichern, keine Grenze setzen.  Mit Grenze werden ältere entfernt, aber nie die neueste ladbare Kopie und nie Ihre eigenen Spielstände.\n\nDort können Sie Kopien auch ausschalten.  Um sofort aufzuräumen, wählen Sie Aufräumen auf der Seite Sicherungen oder Automatisch unter Gespeicherte Planeten.  Es zeigt erst, was entfernt würde und warum der Rest bleibt.")
 // English: "Save backups"
 T("reference.backups.title", "Sicherungen")
 // English: "Biomass is the amount of life on the planet.  Diversity describes its variety.  Both are in the History graph.  In the Evolution time scale, a planet with too little biomass can fall back to the Geologic one."
@@ -1796,6 +1798,8 @@ T("saves.age_now", "gerade eben")
 T("saves.as_grid", "Bild")
 // English: "List"
 T("saves.as_list", "Text")
+// English: "Clean up?"
+T("saves.ask_clean", "Aufräumen?")
 // English: "Delete for good?"
 T("saves.ask_delete", "Endgültig löschen?")
 // English: "New name"
@@ -1818,6 +1822,26 @@ T("saves.by_file", "Dateiname")
 T("saves.by_planet", "Planet")
 // English: "Cancel"
 T("saves.cancel", "Abbrechen")
+// English: "Clean up"
+T("saves.clean", "Aufräumen")
+// English: "- autosaves: %d"
+T("saves.clean_autosaves", "- automatische: %d")
+// English: "- backups: %d"
+T("saves.clean_backups", "- Sicherungen: %d")
+// English: "To delete for good: %d (%llu.%llu MB)"
+T("saves.clean_files", "Endgültig zu löschen: %d (%llu,%llu MB)")
+// English: "These stay: %d"
+T("saves.clean_left", "Es bleiben: %d")
+// English: "There is not enough memory to clean up."
+T("saves.clean_memory", "Zum Aufräumen fehlt Speicher.")
+// English: "There is no limit for backups, so all of them stay.\nTo set one, open the settings, Saves tab: \"keep\" below Save backups, or \"Limit on copies\"."
+T("saves.clean_no_limit", "Für Sicherungen gibt es keine Grenze, also bleiben alle.\nSo setzen Sie eine: Einstellungen, Seite Sichern, \"behalten\" unter Sicherungen oder \"Kopien max.\".")
+// English: "There is nothing to remove."
+T("saves.clean_nothing", "Es gibt nichts zu entfernen.")
+// English: "Still over your limit of %d MB."
+T("saves.clean_over", "Noch über Ihrer Grenze von %d MB.")
+// English: "Clean"
+T("saves.clean_short", "Säubern")
 // English: "Close"
 T("saves.close", "Fertig")
 // English: "Copied to %s"
@@ -1930,6 +1954,18 @@ T("saves.reveal_short", "Ordner")
 T("saves.save_folder", "Speicherordner")
 // English: "Type to search"
 T("saves.search", "Tippen zum Suchen")
+// English: "- not recorded, or changed: %d"
+T("saves.stay_foreign", "- nicht verzeichnet oder verändert: %d")
+// English: "- newest good ones: %d"
+T("saves.stay_latest", "- neueste gute: %d")
+// English: "- within the limits: %d"
+T("saves.stay_limit", "- innerhalb der Grenzen: %d")
+// English: "- their planet is damaged: %d"
+T("saves.stay_needed", "- ihr Planet ist beschädigt: %d")
+// English: "- being played: %d"
+T("saves.stay_playing", "- gerade im Spiel: %d")
+// English: "- too new to remove: %d"
+T("saves.stay_recent", "- zu neu zum Entfernen: %d")
 // English: "Autosaves"
 T("saves.tab_auto", "Automatisch")
 // English: "Auto"

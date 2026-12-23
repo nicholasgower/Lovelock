@@ -296,8 +296,9 @@ static const HostReferenceEntry g_entries[] = {
       "All copies are kept, unless you set a limit in the settings ({settings}), "
       "on the Saves tab.  Then older ones are removed, but never the newest copy "
       "that can be loaded, and never your own saves.\n\n"
-      "You can also turn copies off there.  To clean up at once, give Remove old "
-      "backups and autosaves a key on the Shortcuts page.",
+      "You can also turn copies off there.  To clean up at once, choose Clean up on "
+      "the Backups or Autosaves tab of Saved planets.  It shows first what would be "
+      "removed and why the rest stays.",
       "undo restore copy safety clean up remove space disk", "clean_saves",
       "docs/AUTOSAVE.md; host_settings.c, save_backups; host_error.c, backup" },
     { "autosaves", HOST_REF_SAVES, "Autosaves",

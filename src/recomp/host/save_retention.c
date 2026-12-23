@@ -128,7 +128,19 @@ static void plan(SaveArchiveList *l, const char *fresh, SaveRetentionReport *r)
 
 /* ---- carrying it out ---------------------------------------------------- */
 
-static int clean(const char *fresh, SaveRetentionReport *r)
+/* The item that a preview marked, if this is still the same file. */
+static int was_shown(const SaveArchiveList *shown, const SaveArchiveItem *it)
+{
+    for (int i = 0; i < shown->n; i++) {
+        const SaveArchiveItem *s = &shown->items[i];
+        if (s->fate == SAVE_FATE_REMOVE && !strcmp(s->path, it->path))
+            return s->size == it->size && s->time_utc == it->time_utc;
+    }
+    return 0;
+}
+
+/* With shown, only what is marked there. */
+static int clean(const char *fresh, const SaveArchiveList *shown, SaveRetentionReport *r)
 {
     SaveArchiveList l;
     char dir[HOST_PATH_MAX];
@@ -140,6 +152,13 @@ static int clean(const char *fresh, SaveRetentionReport *r)
         const SaveArchiveItem *it = &l.items[i];
         HostStat st;
         if (it->fate != SAVE_FATE_REMOVE) continue;
+        if (shown && !was_shown(shown, it)) {
+            r->files--;
+            r->bytes -= it->size;
+            r->left++;
+            r->left_bytes += it->size;
+            continue;
+        }
         /* Look again: only the file that was planned. */
         if (host_stat(it->path, &st) && st.kind == HOST_PATH_FILE && !st.is_link &&
             st.size == it->size && st.mtime == it->time_utc && host_remove(it->path)) {
@@ -154,6 +173,10 @@ static int clean(const char *fresh, SaveRetentionReport *r)
         r->left_bytes += it->size;
     }
     save_archive_free(&l);
+    for (int i = 0; shown && i < shown->n; i++)
+        r->spared += shown->items[i].fate == SAVE_FATE_REMOVE &&
+                     host_path_kind(shown->items[i].path) != HOST_PATH_ABSENT;
+    r->spared -= r->spared < r->failed ? r->spared : r->failed;
     if (g.max_mb) r->over = r->left_bytes > (uint64_t)g.max_mb << 20;
     if ((touched & SAVE_ARCHIVE_AUTOSAVE) &&
         save_dir_path(SAVE_DIR_AUTOSAVES, dir, sizeof dir)) (void)save_index_tidy(dir);
@@ -176,7 +199,7 @@ int save_retention_preview(SaveArchiveList *list, SaveRetentionReport *r)
     return 1;
 }
 
-int save_retention_clean(SaveRetentionReport *r) { return clean("", r); }
+int save_retention_clean(SaveRetentionReport *r) { return clean("", NULL, r); }
 
 static void log_report(const SaveRetentionReport *r)
 {
@@ -185,10 +208,20 @@ static void log_report(const SaveRetentionReport *r)
             (unsigned long long)r->left_bytes, r->over ? ", over the limit" : "");
 }
 
+int save_retention_clean_shown(const SaveArchiveList *shown, SaveRetentionReport *r)
+{
+    if (!clean("", shown, r)) return 0;
+    log_report(r);
+    return 1;
+}
+
+int save_retention_backups_limited(void) { return g.backups || g.max_mb; }
+int save_retention_max_mb(void) { return g.max_mb; }
+
 void save_retention_after(const char *path)
 {
     SaveRetentionReport r;
-    if (clean(path, &r) && (r.files || r.failed)) log_report(&r);
+    if (clean(path, NULL, &r) && (r.files || r.failed)) log_report(&r);
 }
 
 void save_retention_text(const SaveRetentionReport *r, char *out, size_t n)
@@ -198,6 +231,9 @@ void save_retention_text(const SaveRetentionReport *r, char *out, size_t n)
     if (r->failed)
         snprintf(out, n, host_text("clean.failed",
                  "Old saves removed: %d.  %d could not be removed"), r->files, r->failed);
+    else if (r->spared)
+        snprintf(out, n, host_text("clean.spared",
+                 "Old saves removed: %d.  %d stayed: something changed"), r->files, r->spared);
     else if (r->files)
         snprintf(out, n, host_text("clean.done",
                  "Old saves removed: %d (%llu.%llu MB)"), r->files, t / 10, t % 10);
