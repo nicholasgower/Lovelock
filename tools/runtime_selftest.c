@@ -2500,7 +2500,7 @@ static uint32_t as_energy(uint32_t used)
 static void test_assists(void)
 {
     /* Segments of callers: random rolls, then MAP.OVL's tools and running events. */
-    static const uint16_t rolls[] = { 0x0000, 0x2D9C, 0x2F5D };
+    static const uint16_t rolls[] = { 0x0000, 0x2D9C, 0x2F5D, 0x3015 };
     static const uint16_t others[] = { 0x2E55, 0x00F0 };
     CHECK(init_image("selftest.rom") == 0);
     runtime_test_reset_timing();
@@ -2515,7 +2515,7 @@ static void test_assists(void)
         for (uint16_t type = 0; type < 16; type++) {
             /* War and exodus are not disasters; 13 to 15 never start this way. */
             int disaster = type < 13 && type != 4 && type != 7 && type != 10 && type != 8;
-            for (int i = 0; i < 3; i++) {
+            for (int i = 0; i < 4; i++) {
                 int n = 0;
                 for (int k = 0; k < 8; k++) n += as_event(rolls[i], type);
                 CHECK(n == (!disaster || !mode ? 0 :
