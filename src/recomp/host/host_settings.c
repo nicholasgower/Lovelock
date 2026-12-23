@@ -260,7 +260,7 @@ g_help_extra[] = {
       "                          (Windows; other platforms print a message)\n"
       "  Shift+F12               show the last screenshot in its folder\n" },
     { HOST_HELP_WINDOW, -1,
-      "  F2                      open/close the reference: help and glossary\n"
+      "  F10                     open/close the reference: help and glossary\n"
       "                          (host only)\n"
       "  F9                      open/close the Lovelock settings overlay (host\n"
       "                          only; changes every host option below, saves\n"

@@ -30,9 +30,13 @@ static const HostReferenceEntry g_entries[] = {
       "shortcuts.  Every Lovelock function can have two shortcuts.\n\n"
       "Lovelock warns you before it takes a key from the game.  You can keep "
       "several sets of shortcuts as profiles.  This reference always shows the "
-      "keys that work now.",
-      "keys keyboard rebind hotkey profile input", NULL,
-      "docs/QOL.md, Host shortcuts" },
+      "keys that work now.\n\n"
+      "The game has keys of its own, which open its menus:\n"
+      "F2 File\nF3 Windows\nF4 Models\nF5 Graphs\nF6 Options\nF7 Speed\n"
+      "F8 DataSound",
+      "keys keyboard rebind hotkey profile input menu", NULL,
+      "docs/QOL.md, Host shortcuts; docs/OVERLAY.md, Reference page (table at "
+      "DGROUP:1052, each key tried in a running game)" },
     { "keymap", HOST_REF_LOVELOCK, "Remapping game keys",
       "A keymap file makes a key on your keyboard act as another key in the "
       "game.  Choose the file in the settings ({overlay}), on the Input tab.  "

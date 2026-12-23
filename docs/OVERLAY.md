@@ -287,9 +287,14 @@ for this change.
 
 ## Reference page
 
-F2 opens a searchable reference to Lovelock and SimEarth, and closes it again.
-The game waits meanwhile and receives none of the keys.  F2 is not in the game's
-hotkey table; it can be changed like every [host shortcut](QOL.md#host-shortcuts).
+F10 opens a searchable reference to Lovelock and SimEarth, and closes it again.
+The game waits meanwhile and receives none of the keys.  F10 can be changed like
+every [host shortcut](QOL.md#host-shortcuts).
+
+The game does not use F10: it is in neither of its key tables, and no dialog tests
+for it.  F1 is in the table read by its keyboard interrupt (`DS:9643`), and F2 to
+F8 are in the one read by its main loop (`DGROUP:1052`, `fn_0526F`): they open
+File, Windows, Models, Graphs, Options, Speed and DataSound.
 
 | Input | Does |
 |---|---|

@@ -736,16 +736,16 @@ class BootSuite:
         r2, fails = run("rebind_held", [
             *open_page, "press:DOWN", "press:ENTER",
             "down:CTRL", *hold("BACKSPACE"), "up:CTRL",
-            "press:UP", "press:ENTER", *hold("F10"),
-            *hold("F10"), *hold("F10"),
-            "press:CTRL+BACKSPACE", *hold("F10")], ["+1D", "-1D"])
+            "press:UP", "press:ENTER", *hold("F7"),
+            *hold("F7"), *hold("F7"),
+            "press:CTRL+BACKSPACE", *hold("F7")], ["+1D", "-1D"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
         if ids != ["overlay", "fullscreen", "overlay"]:
             fails.append(f"host actions {ids}")
         saved2 = r2["dir"] / "prefs.shortcuts.ini"
         text = saved2.read_text(encoding="ascii") if saved2.is_file() else ""
         if ("fullscreen = Ctrl+Backspace, Alt+Enter\n" not in text or
-                "overlay = F10\n" not in text):
+                "overlay = F7\n" not in text):
             fails.append(f"saved {text!r}")
         if (r2["text"].count("[UI] open"), r2["text"].count("[UI] close")) != (2, 1):
             fails.append("a held key toggled the overlay more than once")
@@ -755,10 +755,10 @@ class BootSuite:
         # shortcut closes it too, held keys act once, and it stays shut while
         # the settings are open.
         r2, fails = run("reference", [
-            "press:F2", "press:T", "press:SPACE", "press:ENTER", "press:ESC",
-            "press:F2", "press:T", *hold("F2"), "press:A", "press:ESC",
-            "press:F9", "press:F2", "press:ESC", "press:T"],
-            ["+14", "-14", "+14", "-14"])
+            "press:F10", "press:T", "press:SPACE", "press:ENTER", "press:ESC",
+            "press:F10", *hold("F10"), "press:A", "press:ESC", "press:T",
+            "press:F9", "press:F10", "press:ESC", "press:F2"],
+            ["+14", "-14", "+3C", "-3C"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
         if ids != ["reference", "reference", "overlay"]:
             fails.append(f"host actions {ids}")

@@ -1835,7 +1835,7 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
-    { UI_ACTION_REFERENCE, "Open or close the reference", "F2",
+    { UI_ACTION_REFERENCE, "Open or close the reference", "F10",
       ui_action_reference, NULL, NULL },
 };
 
