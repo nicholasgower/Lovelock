@@ -109,3 +109,20 @@ FileDialogResult mac_file_dialog_provider(void *user,
         return FILE_DIALOG_RESULT_CHOSEN;
     }
 }
+
+SaveTrashResult mac_move_to_trash(const char *path, char *err, size_t err_n)
+{
+    @autoreleasepool {
+        NSFileManager *files = NSFileManager.defaultManager;
+        NSString *name = [files stringWithFileSystemRepresentation:path
+                                                            length:strlen(path)];
+        NSError *why = nil;
+        if ([files trashItemAtURL:[NSURL fileURLWithPath:name]
+                 resultingItemURL:nil
+                            error:&why]) return SAVE_TRASH_DONE;
+        /* Some volumes have no Trash. */
+        if (why.code == NSFeatureUnsupportedError) return SAVE_TRASH_NONE;
+        snprintf(err, err_n, "%s", why.localizedDescription.UTF8String);
+        return SAVE_TRASH_FAILED;
+    }
+}

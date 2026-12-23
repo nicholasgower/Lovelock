@@ -504,7 +504,8 @@ class Suite:
         c.expect(data[0xABE] != 0, "no planet is running")
         name = data[0x6B5E:0x6B5E + 22].split(b"\0")[0]
         beside = {p.name for p in c.dir.iterdir()} - {
-            "mine", "away", "data", "all", "game", "host.ini", "run.log", "work"}
+            "mine", "away", "data", "all", "game", "host.ini", "host.recents.txt",
+            "run.log", "work"}
         c.expect(beside == ({"A.PLA"} if loads else set()), f"files beside: {beside}")
         c.expect(what == "first_use" or not (c.dir / "work").exists(), "a work folder in the start folder")
         if lost:

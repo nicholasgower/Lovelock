@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 233 (164 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog functions | 234 (165 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
 | Catalog data entries | 124 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 52 | `tools/playtest.py` |
+| Playtest scenarios | 55 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -195,6 +195,11 @@ link here from other documents.
 - **Guide (`docs/GUIDE.md`):** F9 > Guide and an optional panel with a checklist for a
   first planet.  Covered by `tools/host_tests/guide_test.c` and the `first_planet`
   playtest.  Not yet looked at on a real desktop.
+- **Saved planets (`docs/SAVE_MANAGER.md`, #34):** F9 > Saved planets lists saves, quick
+  saves and backups with map previews, and loads, copies, renames or removes them.
+  Covered by two C tests and the `save_manager` playtest.  Import and export are open
+  (#39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
+  have not been tried.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by

@@ -353,6 +353,9 @@ Headless clean exits write `work/exit.bmp`.
 | `SIMEARTH_MEMDUMP` | set to 1 to dump `work/mem.bin` on exit |
 | `SIMEARTH_SUBSTITUTE_RESOURCES` | `1`/`0` (default 0; CLI `--substitute-resources`/`--no-substitute-resources` overrides): serve fallback lcegaIA/monoIA/tdygaIA from a private temp dir when the original file is missing/empty (explicit non-authentic fallback; see `docs/VIDEO.md`) |
 | `SIMEARTH_SAVE_BACKUPS` | host backups of existing cwd `.pla` saves before guest overwrite (default enabled; set to `0` to disable) |
+| `SIMEARTH_OPEN_FILES` | `0` refuses planets that are dropped on the window, opened from the desktop or named with `--open` (default `1`; [docs/OPEN_FILES.md](docs/OPEN_FILES.md)); CLI `--no-open-files` |
+| `SIMEARTH_RECENT_FILES` | `0` stops the list of recent planets (default `1`); CLI `--no-recent-files` |
+| `SIMEARTH_INSTANCE` | tests: name under which a running game takes files from another start; empty = none |
 | `SIMEARTH_BACKUP_DIR` | override backup directory (default `work/backups/`; created on demand; not inside the game folder) |
 
 Host prefs format, precedence, window scaling/fullscreen and focus-loss details
@@ -540,6 +543,7 @@ Lovelock/
     GUEST_ABI.md           lifted CPU/memory/calling conventions, runtime hooks
     SAVE_FORMAT.md         .pla header/chunks and .pcx snapshot format rules
     SAVE_SERVICE.md        saving and loading without dialogs, and the quick slots
+    OPEN_FILES.md          planets opened from outside the game, recent planets
     TESTING.md             verification results and limits
     PLAYTEST.md            scripted playtest suite
     CONFORMANCE.md         headless dosbox-automation reference comparisons
