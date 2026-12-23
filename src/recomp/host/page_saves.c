@@ -270,10 +270,22 @@ static void age_text(int64_t when, char *out, size_t n)
         snprintf(out, n, host_text("saves.age_days", "%lld days ago"), min / (24 * 60));
 }
 
-/* Where a backup came from, when and why. */
-static void backup_text(const SaveEntry *e, int brief, char *out, size_t n)
+/* The end of a path, which tells more than its start, in at most cols columns. */
+static void path_tail(const char *path, int cols, char *out, size_t n)
 {
-    char label[300], date[32], age[40], dir[HOST_PATH_MAX];
+    int skip = hw_text_cols(path) - cols;
+    if (skip <= 0) {
+        snprintf(out, n, "%s", path);
+        return;
+    }
+    for (skip += 3; skip > 0 && *path; skip--) (void)hw_utf8_next(&path);
+    snprintf(out, n, "...%s", path);
+}
+
+/* Where a backup came from, when and why.  The list has the date. */
+static void backup_text(const SaveEntry *e, int brief, int path_cols, char *out, size_t n)
+{
+    char label[300], date[32], age[40], full[HOST_PATH_MAX], dir[HOST_PATH_MAX];
     save_entry_label(e, label, sizeof label);
     file_date(e->when, date, sizeof date);
     age_text(e->when, age, sizeof age);
@@ -281,10 +293,12 @@ static void backup_text(const SaveEntry *e, int brief, char *out, size_t n)
         snprintf(out, n, "%s (%s)", date, age);
         return;
     }
-    if (!e->origin || !host_path_dir(e->origin, dir, sizeof dir))
+    if (e->origin && host_path_dir(e->origin, full, sizeof full))
+        path_tail(full, path_cols, dir, sizeof dir);
+    else
         snprintf(dir, sizeof dir, "%s", host_text("saves.not_known", "not known"));
     snprintf(out, n, host_text("saves.backup_facts",
-             "Backup of %s\nMade %s\n%s, %lu KB\n%s\nFrom: %s"), label, date, age,
+             "Backup of %s\nMade %s, %lu KB\n%s\nFrom: %s"), label, age,
              (unsigned long)((e->size + 1023) / 1024),
              e->why == SAVE_BACKUP_SAVED ? host_text("saves.why_saved", "A save replaced it.") :
              e->why == SAVE_BACKUP_RESTORED ? host_text("saves.why_restored",
@@ -306,13 +320,16 @@ static int backups_of(const SaveEntry *e)
     return n;
 }
 
-/* What is known about a file.  Short texts keep to two lines. */
-static HwColor describe(const SaveEntry *e, int brief, char *out, size_t n)
+/* What is known about a file, in lines of cols columns.  Short texts keep to two of
+ * them.  A folder is cut to path_cols. */
+static HwColor describe(const SaveEntry *e, int brief, int cols, int path_cols, char *out,
+                        size_t n)
 {
-    char clock[64], date[32], dir[HOST_PATH_MAX], more[HOST_PATH_MAX + 500];
+    char clock[64], date[32], full[HOST_PATH_MAX], dir[HOST_PATH_MAX];
+    char more[HOST_PATH_MAX + 500];
     int backup = e->kind == SAVE_KIND_BACKUP;
     file_date(e->mtime, date, sizeof date);
-    if (backup) backup_text(e, brief, more, sizeof more);
+    if (backup) backup_text(e, brief, path_cols, more, sizeof more);
     save_entry_clock(e, clock, sizeof clock);
     if (!e->read) {
         snprintf(out, n, "%s", host_text("saves.reading", "Reading..."));
@@ -324,8 +341,10 @@ static HwColor describe(const SaveEntry *e, int brief, char *out, size_t n)
         return HW_COL_TEXT_MUTED;
     }
     if (e->errors) {
-        snprintf(out, n, "%s%s%s", save_entry_problem(e), backup ? "\n" : "",
-                 backup ? more : "");
+        const char *why = save_entry_problem(e);
+        int room = !brief || hw_text_wrap_count(why, cols) < 2;
+        snprintf(out, n, "%s%s%s", why, backup && room ? "\n" : "",
+                 backup && room ? more : "");
         return HW_COL_TEXT_ERROR;
     }
     /* A planet can be named after its type. */
@@ -336,8 +355,9 @@ static HwColor describe(const SaveEntry *e, int brief, char *out, size_t n)
                  backup ? more : clock);
         return HW_COL_TEXT;
     }
-    if (!host_path_dir(e->path, dir, sizeof dir) || !strcmp(dir, "."))
-        snprintf(dir, sizeof dir, "%s", host_text("saves.save_folder", "Save folder"));
+    if (!host_path_dir(e->path, full, sizeof full) || !strcmp(full, "."))
+        snprintf(full, sizeof full, "%s", host_text("saves.save_folder", "Save folder"));
+    path_tail(full, path_cols, dir, sizeof dir);
     int k = snprintf(out, n, "%s\n%s%s%s\n%s", name, same ? "" : type, same ? "" : "\n",
                      clock, backup ? "" : "\n");
     if (k < 0 || (size_t)k >= n) return HW_COL_TEXT;
@@ -356,6 +376,20 @@ static HwColor describe(const SaveEntry *e, int brief, char *out, size_t n)
              is_current(e) ? host_text("saves.playing", "\nYou are playing this file.")
                            : "");
     return HW_COL_TEXT;
+}
+
+/* describe() for a box of cols x lines: a long folder loses its start. */
+static HwColor describe_in(const SaveEntry *e, int brief, int cols, int lines, char *out,
+                           size_t n)
+{
+    int room = HOST_PATH_MAX;
+    HwColor col = describe(e, brief, cols, room, out, n);
+    while (!brief && hw_text_wrap_count(out, cols) > lines && room > cols) {
+        room = room > 5 * cols ? 5 * cols : room - cols;
+        if (room <= cols) room = cols - 7;      /* after "From: " */
+        col = describe(e, brief, cols, room, out, n);
+    }
+    return col;
 }
 
 /* ---- layout (logical px) ------------------------------------------------- */
@@ -419,7 +453,11 @@ static void layout(HwView v, Layout *lo)
     lo->brief = compact || g.grid;
     HwRect list = { in.x, top, in.w, room }, side = list;
     if (lo->brief) {
-        side.h = 2 * lo->line;
+        int lines = 2, most = (room - gap) / lo->line - 1;
+        if (g.message[0] && !g.ask) lines = hw_text_wrap_count(g.message, in.w / HW_FONT_W);
+        if (lines > most) lines = most;         /* one row of the list stays */
+        if (lines < 2) lines = 2;
+        side.h = lines * lo->line;
         list.h -= side.h + gap;
         side.y = list.y + list.h + gap;
         if (g.grid && list.h < TILE_LOW_H && !g.message[0]) {
@@ -470,6 +508,7 @@ static int entry_hit(int x, int y)
 typedef struct AskLayout {
     HwRect panel, title, body, field, button[3];    /* see g.ask_focus */
     HwFont font;
+    char text[HOST_PATH_MAX + 700];
 } AskLayout;
 
 static const char *ask_title(void)
@@ -515,7 +554,8 @@ static const char *ask_button(int which)
                                       host_text("saves.delete", "Delete");
 }
 
-static void ask_body(char *out, size_t n)
+/* The path is cut to path_cols. */
+static void ask_body(int path_cols, char *out, size_t n)
 {
     const SaveEntry *e = selected();
     char label[300] = "";
@@ -533,12 +573,14 @@ static void ask_body(char *out, size_t n)
                  "The file stays in its folder and keeps its contents."));
     } else if (g.ask == SAVES_ASK_RESTORE) {
         const char *place = restore_place(e);
+        char shown[HOST_PATH_MAX];
+        if (place) path_tail(place, path_cols, shown, sizeof shown);
         if (!place)
             snprintf(out, n, "%s", host_text("saves.restore_new", "New file: a copy in "
                      "your save folder.  Nothing is replaced."));
         else
             snprintf(out, n, host_text("saves.restore_body", "Put it back: %s\n%s\n"
-                     "New file: a copy in your save folder.  Nothing is replaced."), place,
+                     "New file: a copy in your save folder.  Nothing is replaced."), shown,
                      host_path_kind(place) == HOST_PATH_ABSENT ?
                      host_text("saves.restore_gone", "There is no such file now.") :
                      host_text("saves.restore_kept", "The file there now becomes a backup "
@@ -553,16 +595,19 @@ static void ask_body(char *out, size_t n)
 
 static void ask_layout(HwView v, AskLayout *lo)
 {
-    char body[900];
     int small = v.w < 380 || v.h < 240;
     int pad = small ? 6 : 14, bh = small ? 14 : 20, w = v.w - 16;
     memset(lo, 0, sizeof *lo);
     lo->font = small ? HW_FONT_8 : HW_FONT_14;
     if (w > 440) w = 440;
-    int line = (int)lo->font + 2, inner = w - 2 * pad;
-    ask_body(body, sizeof body);
-    int lines = hw_text_wrap_count(body, inner / HW_FONT_W);
-    int max = (v.h - 2 * pad - 2 * bh - 2 * line - 20) / line;
+    int line = (int)lo->font + 2, inner = w - 2 * pad, cols = inner / HW_FONT_W;
+    int max = (v.h - 2 * pad - 2 * bh - 2 * line - 20) / line, room = HOST_PATH_MAX, lines;
+    for (;;) {
+        ask_body(room, lo->text, sizeof lo->text);
+        lines = hw_text_wrap_count(lo->text, cols);
+        if (lines <= max || room <= cols) break;
+        room = room > 12 * cols ? 12 * cols : room - cols;
+    }
     if (lines > max) lines = max;
     if (lines < 1) lines = 1;
     int field = g.ask == SAVES_ASK_NAME ? bh + 6 : 0;
@@ -1080,16 +1125,14 @@ static void draw_tile(HwCtx *c, const SaveEntry *e, HwRect r)
 static void draw_ask(HwCtx *c)
 {
     AskLayout lo;
-    char body[900];
     ask_layout(c->view, &lo);
-    ask_body(body, sizeof body);
     hw_dim(c);
     hw_panel(c, lo.panel);
     hw_text(c, lo.title.x, lo.title.y, lo.font, ask_title(), lo.title.w / HW_FONT_W,
             hw_color(c, HW_COL_TITLE));
     if (g.ask == SAVES_ASK_NAME) hw_field_draw(c, lo.field, &g.rename, HW_FOCUSED);
     hw_clip_push(c, lo.body);
-    hw_text_box(c, lo.body, lo.font, body, 2,
+    hw_text_box(c, lo.body, lo.font, lo.text, 2,
                 hw_color(c, g.is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT));
     hw_clip_pop(c);
     for (int i = 0; i < 3; i++)
@@ -1150,14 +1193,22 @@ static void page_render(void *user, HwCtx *c)
     int hint_cols = lo.hint.w / HW_FONT_W;
     int message = g.message[0] && !g.ask;
     HwColor said = g.is_error ? HW_COL_TEXT_ERROR : HW_COL_TEXT_OK;
-    if (message && lo.brief && hw_text_cols(g.message) > hint_cols) {
-        hw_clip_push(c, lo.side);           /* needs both of its lines */
-        hw_text_box(c, lo.side, lo.font, g.message, 2, hw_color(c, said));
+    if (message && hw_text_cols(g.message) > hint_cols) {
+        HwRect r = lo.side;                 /* needs more than that line */
+        if (!lo.brief) {
+            hw_frame(c, r, hw_color(c, HW_COL_PANEL_BORDER));
+            r = hw_rect_inset(r, 6, 6);
+        }
+        hw_clip_push(c, r);
+        hw_text_box(c, r, lo.font, g.message, 2, hw_color(c, said));
         hw_clip_pop(c);
         message = 0;
     } else if (e) {
         HwRect r = lo.side;
-        HwColor col = describe(e, lo.brief, text, sizeof text);
+        int inset = lo.brief ? 0 : 6;
+        HwColor col = describe_in(e, lo.brief, (r.w - 2 * inset) / HW_FONT_W,
+                                  (r.h - 2 * inset - SAVE_MAP_H - 6) / lo.line, text,
+                                  sizeof text);
         hw_clip_push(c, r);
         if (!lo.brief) {
             hw_frame(c, r, hw_color(c, HW_COL_PANEL_BORDER));

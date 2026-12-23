@@ -235,6 +235,7 @@ static void test_copy_and_rename(void)
     key(HOST_UI_KEY_RIGHT);
     click_area(SAVES_RENAME);
     CHECK(!host_saves_asking() && host_saves_message()[0]);
+    draw();
     click_area(SAVES_COPY);
     CHECK(host_saves_tab() == SAVE_KIND_PLANET && !strcmp(chosen(), "Ares.pla"));
     CHECK(sf_there("work/quick/slot_1.pla"));
@@ -266,6 +267,7 @@ static void test_remove(void)
     click(r);
     CHECK(!host_saves_asking() && g_trashes == 1 && sf_there("Ares.pla"));
     CHECK(strstr(host_saves_message(), "full"));
+    draw();
 
     /* Without a trash it asks again before anything is lost. */
     g_trash_says = SAVE_TRASH_NONE;
@@ -300,6 +302,7 @@ static void test_remove(void)
     key(HOST_UI_KEY_TAB);
     key(HOST_UI_KEY_ENTER);
     CHECK(strstr(host_saves_message(), "no longer") && host_saves_count() == n - 2);
+    draw();
 
     click_area(SAVES_REVEAL);
     CHECK(host_path_is_rooted(g_revealed) && !strcmp(host_path_base(g_revealed), chosen()));
@@ -342,12 +345,16 @@ static void test_restore(void)
     CHECK(host_saves_tab() == SAVE_KIND_BACKUP && host_saves_count() == 3);
     CHECK(strstr(name(0), "rest_") && strstr(name(1), "older_") && strstr(name(2), "cut_"));
     draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Saved planets|Backups, tab|rest.pla|Before||"
+           "Backup of rest.pla|Made |A save replaced it|From: ");
 
     /* Damaged: says why instead of offering it. */
     key(HOST_UI_KEY_END);
     draw();
     click_area(SAVES_COPY);
     CHECK(!host_saves_asking() && strstr(host_saves_message(), "incomplete"));
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Saved planets|Restore, button|incomplete");
     click_area(SAVES_LOAD);
     CHECK(is_open() && !g_loaded[0]);
 
@@ -358,6 +365,15 @@ static void test_restore(void)
     CHECK(host_saves_asking() == SAVES_ASK_RESTORE);
     for (int i = 0; i < 3; i++) CHECK(host_saves_answer_rect(i, &r));
     draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Restore and load?|Cancel, button|Put it back: |rest.pla|"
+           "becomes a backup first|New file: a copy");
+    key(HOST_UI_KEY_LEFT);
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Restore and load?|New file, button");
+    key(HOST_UI_KEY_LEFT);
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Restore and load?|Put it back, button");
+    keys(HOST_UI_KEY_RIGHT, 2);
     key(HOST_UI_KEY_ENTER);
     CHECK(!host_saves_asking() && is_open() && sf_same("rest.pla", PLA_FILE_SIZE));
 
@@ -389,6 +405,7 @@ static void test_restore(void)
     click_area(SAVES_COPY);
     CHECK(host_saves_asking() && !host_saves_answer_rect(1, &r));
     draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Restore and load?|New file, button|Nothing is replaced");
     key(HOST_UI_KEY_ENTER);
     CHECK(!strcmp(g_loaded, "older.pla") && sf_there("older.pla"));
 
@@ -417,7 +434,33 @@ static void test_restore(void)
     click(r);
     set_env("SIMEARTH_SAVE_FAULT", "");
     CHECK(is_open() && !g_loaded[0] && strstr(host_saves_message(), "Not restored"));
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Saved planets|Backups, tab|Restore, button|"
+           "Not restored|No space left on device");
     CHECK(sf_same("rest.pla", PLA_FILE_SIZE));
+
+    /* From a folder with a long path: its end is shown, and what the buttons do. */
+    char deep[HOST_PATH_MAX] = "deep";
+    for (int i = 0; i < 4; i++) {
+        host_mkdir(deep);
+        snprintf(deep + strlen(deep), sizeof deep - strlen(deep), "/a folder number %d", i);
+    }
+    host_mkdir(deep);
+    snprintf(deep + strlen(deep), sizeof deep - strlen(deep), "/far.pla");
+    sf_planet("Far", 100);
+    CHECK(sf_write(deep, PLA_FILE_SIZE, 0));
+    CHECK(save_backup_make(deep, "game", NULL, err, sizeof err));
+    start(640, 350);
+    key(HOST_UI_KEY_LEFT);
+    type("far.pla");
+    CHECK(host_saves_count() == 1);
+    draw();
+    click_area(SAVES_COPY);
+    CHECK(host_saves_asking() == SAVES_ASK_RESTORE);
+    draw();
+    SPEAKS(&g_pages, HOST_PAGE_SAVES, "Restore and load?|far.pla|New file: a copy");
+    key(HOST_UI_KEY_ESCAPE);
+    CHECK(host_remove(host_saves_selected()->path));
 
     /* The question fits in small windows. */
     static const int size[][2] = { { 320, 200 }, { 800, 600 } };
@@ -440,6 +483,9 @@ static void test_restore(void)
         start(640, 350);
         key(HOST_UI_KEY_LEFT);
         CHECK(host_saves_count() == 0);
+        draw();
+        SPEAKS(&g_pages, HOST_PAGE_SAVES, i ? "Saved planets|Backups, tab|Save backups is off" :
+               "Saved planets|Backups, tab|There are no backups yet");
         CHECK(host_pages_render(&g_pages, i ? &off : &on) == 1);
     }
     CHECK(on.w == off.w && memcmp(on.px, off.px, (size_t)on.w * on.h * sizeof on.px[0]));
