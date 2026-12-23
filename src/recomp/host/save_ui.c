@@ -215,7 +215,7 @@ static void report(const SaveOutcome *o, unsigned long now)
 
 static int unfinished(void)
 {
-    return g.ticket || g.asking || save_service_busy();
+    return g.ticket || g.asking;     /* the service may have an autosave waiting */
 }
 
 static int submit(SaveOp op, unsigned flags, unsigned long max_wait_ms)

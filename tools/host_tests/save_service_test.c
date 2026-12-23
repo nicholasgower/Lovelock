@@ -301,7 +301,11 @@ static void test_save(void)
     CHECK(pla_file_check("a.pla", NULL) == 0);
     CHECK(name_is("C:\\MINE.PLA") && !g_cpu.mem[DG(0x138E)]);
     CHECK(!save_service_unsaved(&g_cpu) && !save_service_autosave_due(&g_cpu));
-    CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK && backups() == 1);
+    SaveOutcome out = go(SAVE_OP_SAVE, "a.pla", 0);
+    CHECK(out.result == SAVE_OK && backups() == 1 && out.time_utc > 1600000000);
+    CHECK(file_size(out.backup.path) == PLA_FILE_SIZE &&
+          out.backup.size == PLA_FILE_SIZE && strstr(out.backup.origin, "a.pla"));
+    CHECK(!strcmp(out.planet, "Testworld"));
     CHECK(go(SAVE_OP_SAVE, "a.pla", SAVE_NO_BACKUP).result == SAVE_OK &&
           backups() == 1);
 
@@ -430,6 +434,14 @@ static void test_queue(void)
     CHECK(t && save_service_cancel(t) == 0 && save_service_cancel(t) == -1);
     CHECK(save_service_poll(t, &o) == SAVE_STATE_DONE &&
           o.result == SAVE_FAIL_CANCELLED);
+    /* The player's request replaces a waiting autosave, not the reverse. */
+    SaveRequest autosave = { SAVE_OP_SAVE, SAVE_KEEP_UNSAVED, "auto.pla", 0 };
+    SaveTicket a = save_service_request(&autosave);
+    CHECK(a && !save_service_request(&autosave));
+    t = save_service_request(&r);
+    CHECK(t && save_service_poll(a, &o) == SAVE_STATE_DONE &&
+          o.result == SAVE_FAIL_CANCELLED);
+    CHECK(!save_service_request(&autosave) && save_service_cancel(t) == 0);
     guest.busy = 0;
     pass();
     CHECK(file_size("q.pla") < 0 && guest.calls == 0);

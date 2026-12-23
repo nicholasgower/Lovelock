@@ -23,6 +23,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* Guest addresses (analysis/semantic_symbols.toml, docs/SAVE_SERVICE.md). */
 #define DGROUP              0x5169u
@@ -80,6 +81,8 @@ static struct {
     size_t pos;
     SaveResult result;          /* set by the file functions */
     char planet[SAVE_PLANET_MAX];
+    int64_t time_utc;
+    SaveBackupRecord backup;
     struct { SaveTicket id; SaveOutcome out; } done[SAVE_HISTORY];
 
     Progress player, any;       /* since the player's save; since any save */
@@ -163,7 +166,11 @@ static void finish(SaveResult result, unsigned file_errors, int planet_lost)
     g.done[i].out.file_errors = file_errors;
     g.done[i].out.planet_lost = planet_lost;
     memcpy(g.done[i].out.planet, g.planet, sizeof g.planet);
+    g.done[i].out.time_utc = g.time_utc;
+    g.done[i].out.backup = g.backup;
     g.planet[0] = 0;
+    g.time_utc = 0;
+    memset(&g.backup, 0, sizeof g.backup);
     g.id = 0;
     if (trace_enabled())
         trace_log("[SERVICE] %s '%s' result=%d errors=%u lost=%d\n",
@@ -186,6 +193,9 @@ static void settle(void)
 SaveTicket save_service_request(const SaveRequest *req)
 {
     settle();
+    if (g.id && req && (g.flags & SAVE_KEEP_UNSAVED) &&
+        !(req->flags & SAVE_KEEP_UNSAVED))
+        (void)save_service_cancel(g.id);        /* the player goes first */
     if (g.id || !req || !req->path || !req->path[0] ||
         strlen(req->path) >= sizeof g.path ||
         (req->op != SAVE_OP_SAVE && req->op != SAVE_OP_LOAD)) return 0;
@@ -326,6 +336,7 @@ static void do_save(CPU *cpu)
         PlaMeta meta;
         if (pla_read_meta(g.data, PLA_FILE_SIZE, &meta))
             guest_cp437_to_utf8(meta.name, g.planet, sizeof g.planet);
+        g.time_utc = (int64_t)time(NULL);
         g.any = progress_now(cpu);
         if (!(g.flags & SAVE_KEEP_UNSAVED)) g.player = g.any;
     }
@@ -397,11 +408,10 @@ static int skip(CPU *cpu, uint16_t ax)
  * replace a file that could not be backed up. */
 static int backup_old(const char *path)
 {
-    static SaveBackupRecord rec;
     char err[HOST_PATH_MAX + 300];
     if (!save_backup_enabled()) return 1;
-    if (save_backup_make(path, sim_runtime_game_dir(), &rec, err, sizeof err)) {
-        fprintf(stderr, "[SAVE] backup '%s' -> '%s'\n", path, rec.path);
+    if (save_backup_make(path, sim_runtime_game_dir(), &g.backup, err, sizeof err)) {
+        fprintf(stderr, "[SAVE] backup '%s' -> '%s'\n", path, g.backup.path);
         return 1;
     }
     fprintf(stderr, "[SAVE] no backup of '%s': %s\n", path, err);
