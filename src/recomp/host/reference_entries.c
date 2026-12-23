@@ -20,15 +20,17 @@ static const HostReferenceEntry g_entries[] = {
     { "menu", HOST_REF_LOVELOCK, "The Lovelock menu",
       "This menu brings together what Lovelock adds and what you often need: "
       "pause, save, load, your saved planets, settings, this reference, the map "
-      "viewer, the dashboard, the event log, restart and quit.  Saving uses the game's own commands.  "
+      "viewer, the dashboard, the event log, the guide for a first planet, restart "
+      "and quit.  Saving uses the game's own commands.  "
       "Restart and Quit ask first if you would lose unsaved progress.\n\n"
       "Esc goes back one step, and the shortcut closes everything.  "
       "Ctrl+Shift+F9 always works too, even if you change the shortcut.\n\n"
       "Time keeps running while the menu is open.  To stop it, turn on Pause "
       "while open in the settings ({settings}), on the Enhancements tab.  Closing "
       "the menu then brings back the speed you had, and a planet you paused "
-      "yourself stays paused.",
-      "F9 hub overlay pause resume guide open", HOST_ACTION_OVERLAY,
+      "yourself stays paused.  Pause unfocused and Pause minimized do the same "
+      "while you use another window or minimize this one.",
+      "F9 hub overlay pause resume guide open focus minimize", HOST_ACTION_OVERLAY,
       "docs/OVERLAY.md, Menu; page_hub.c" },
     { "settings", HOST_REF_LOVELOCK, "Lovelock settings",
       "Lovelock has its own settings, apart from the game's Options menu.  They "
@@ -157,22 +159,24 @@ static const HostReferenceEntry g_entries[] = {
       "docs/SAVE_MANAGER.md; page_saves.c" },
     { "save_folder", HOST_REF_SAVES, "Save folder",
       "Save folder in the settings ({settings}), on the Saves tab, is where "
-      "Lovelock keeps new planets, backups, quick saves, screenshots and logs.  "
-      "If a sync program watches that folder, it copies all of them.  A change "
-      "works after a restart.  Files you already have are not moved, so copy them yourself "
-      "if you want them there.\n\n"
+      "Lovelock keeps your planets.  It can be a folder that a sync program "
+      "watches.  A change works after a restart.  Planets you already have are "
+      "not moved, so copy them yourself if you want them there.\n\n"
+      "Backups, quick saves, screenshots and logs stay on this computer, in the "
+      "folder data beside Lovelock's settings file.\n\n"
       "The folder must exist, and it cannot be inside your SimEarth folder.  "
-      "If it is missing at the next start, Lovelock says so instead of saving "
-      "somewhere else.\n\n"
+      "If it is missing at the next start or when you save, Lovelock says so "
+      "instead of saving somewhere else, and your planet keeps running.\n\n"
       "Without a save folder, Lovelock uses the folder it was started in.  If "
       "that is your SimEarth folder, it asks for another one first.\n\n"
       "Reset all settings keeps this folder.",
       "directory location where planets data drive network save_dir", NULL,
-      "docs/QOL.md, First-run setup; host_settings.c, save_dir" },
+      "docs/CLOUD_SAVES.md; docs/QOL.md, First-run setup; host_settings.c, save_dir" },
     { "synced_folders", HOST_REF_SAVES, "Playing on two computers",
       "You can save planets in a folder that a program such as OneDrive, "
       "Dropbox, Nextcloud or Syncthing keeps the same on several computers.  "
-      "Choose it in the Save As window.  Before you change computers, save, quit "
+      "Choose it as Save folder in the settings ({settings}), or in the Save As "
+      "window.  Before you change computers, save, quit "
       "and wait until that program has finished.\n\n"
       "If a planet changed on both computers, the sync program keeps two files, "
       "one with a longer name.  Lovelock tells you when it notices this and never "

@@ -16,6 +16,7 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include "save_fixture.h"
+#include "recomp/host/save_paths.h"
 #include "recomp/host/page_saves.h"
 #include "recomp/host/save_backup.h"
 
@@ -379,6 +380,21 @@ static void test_restore(void)
     draw();
     key(HOST_UI_KEY_ENTER);
     CHECK(!strcmp(g_loaded, "older.pla") && sf_there("older.pla"));
+
+    /* With a Save folder, new files go there. */
+    host_mkdir("cloud");
+    CHECK(save_dir_set_player("cloud"));
+    start(640, 350);
+    key(HOST_UI_KEY_LEFT);
+    type("older");
+    click_area(SAVES_COPY);
+    key(HOST_UI_KEY_ENTER);
+    CHECK(!strcmp(g_loaded, "cloud/older.pla") && sf_there("cloud/older.pla"));
+    start(640, 350);
+    key(HOST_UI_KEY_RIGHT);
+    click_area(SAVES_COPY);
+    CHECK(!strcmp(chosen(), "Ares.pla") && sf_there("cloud/Ares.pla"));
+    CHECK(save_dir_set_player(""));
 
     /* It cannot be backed up, so it is not replaced and nothing is loaded. */
     start(640, 350);

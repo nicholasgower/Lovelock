@@ -8,12 +8,15 @@ these services and needs no account.  It only writes files so that they sync wel
 
 1. Install your sync program on each computer and let it finish its first sync.
 2. In the synced folder, make a folder for planets, for example `SimEarth`.
-3. In the game, choose **File > Save As** and pick that folder.  Load from it with
-   **File > Load** on the other computer.
+3. In the settings (Ctrl+F9), on the **Saves** tab, enter it as **Save folder** and
+   restart the game.  Do the same on the other computer.  Save and Load now start in
+   that folder.  To put only some planets there, leave the setting alone and pick the
+   folder in **File > Save As** instead.
 4. If the sync program can keep files "online only" or "on demand", mark the folder
    as always available on this device.  Lovelock can then load without a connection.
 
-Any folder works except your original game folder, which Lovelock never changes.
+Any folder works except your original game folder, which Lovelock never changes, also
+not through a link to it.  Planets you already have are not moved; copy them yourself.
 
 Before you change computers, save, close the game and wait until the sync program
 says it is up to date.  Do the same before you start playing on the other one.
@@ -21,17 +24,31 @@ That avoids almost every conflict.
 
 ## What stays on this computer
 
-Backups of replaced saves go to `work/backups` in Lovelock's data folder, not
-beside your planets, so they are not uploaded.  `SIMEARTH_BACKUP_DIR` moves them.
-Quick saves, autosaves, settings, logs and screenshots also stay in the data folder.  If you put
-the whole data folder into a synced folder, all of these are synced too.
+The Save folder holds only your planets.  Backups of replaced saves (`work/backups`),
+autosaves, quick saves, screenshots, snapshots and logs go to Lovelock's data folder,
+so they are not uploaded:
 
-**The Save folder setting still moves more than planets.**  For now, choosing a Save
-folder in the settings (Ctrl+F9) or during setup also moves backups, quick saves,
-screenshots and logs there.  If that folder is synced, they are synced too.  To sync
-planets only, leave the setting alone and pick the synced folder in **File > Save As**.
-A later version will move only planets.  Files that are already in the Save folder
-will stay where they are, so look for older backups in its `work/backups`.
+| Start | Data folder |
+|---|---|
+| With a Save folder | `data` beside the settings file, on Windows `%APPDATA%\Lovelock\data`, on Linux `~/.config/lovelock/data` |
+| Without one | the folder Lovelock is started in |
+| With `--data-dir` or a launcher | that folder, for planets too; the Save folder setting is not used |
+
+`SIMEARTH_BACKUP_DIR` moves the backups.  If the first folder cannot be used, Lovelock
+takes the folder it is started in.
+
+**Coming from 0.7.0:** there, the Save folder also got everything else.  At the next
+start, your quick saves are copied to the data folder.  Older backups, screenshots and
+logs stay in the `work` and `logs` folders of the Save folder.  Move or delete them if
+you do not want them synced.
+
+## When the Save folder is missing
+
+- **At the start,** an error page says so.  Connect the drive and choose **Try again**,
+  or choose another folder.  Lovelock does not make the folder again or save somewhere
+  else, because you would not notice.
+- **While you play,** a save fails with a message, and your planet goes on.  Save
+  again once the folder is back, or pick another folder in **File > Save As**.
 
 ## Two versions of one planet
 
@@ -99,6 +116,9 @@ next saves to that folder.
 
 ## For developers
 
+- `save_dir_set_player()` sets the Save folder.  `save_dir_path(SAVE_DIR_PLAYER)` and
+  `save_player_path()` give it to everything that lists or writes planets, including
+  the DOS calls of the game's own file window.  Neither makes it.
 - `src/recomp/host/save_sync.c` recognizes the names above and words the problems.
   It reads names only, so listing a folder downloads nothing.
 - `check_planet_load()` in `runtime16.c` reads all of a file before the game sees

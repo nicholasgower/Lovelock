@@ -38,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -4567,6 +4568,163 @@ def scenario_save_manager(args, verbose):
     return c, run
 
 
+def scenario_auto_pause(args, verbose):
+    """pause_unfocused and pause_minimized (issue #29): time stops while the window is
+    away and goes on afterwards, but not if the player paused it; also when both
+    reasons overlap and when a planet is loaded meanwhile."""
+    import overlay_rows
+    name = "auto_pause"
+    away = [
+        (14000, "window:blur"), (15900, "window:focus"),
+        # Both reasons: time goes on only after the last one has ended.
+        (17200, "window:blur"), (17300, "window:minimize"), (18000, "window:focus"),
+        (19200, "window:restore"),
+        # The player had paused before.
+        (20500, "press:PAUSE"), (21200, "window:blur"), (21300, "window:minimize"),
+        (21700, "window:restore"), (21800, "window:focus"), (23000, "press:PAUSE"),
+        # The player pauses while the window is minimized.
+        (24000, "window:minimize"), (24700, "press:PAUSE"), (25200, "window:restore"),
+        (26700, "press:PAUSE"),
+        # A planet is loaded while the window is in the background.
+        (28000, "window:blur"), (28700, "press:Ctrl+1"), (29400, "press:Ctrl+Shift+1"),
+        (31600, "window:focus"),
+    ]
+    snaps = [(14700, "blur1"), (15700, "blur2"), (17100, "back"),
+             (17900, "both1"), (19100, "both2"), (20400, "both_back"),
+             (21100, "user1"), (22800, "user2"), (23900, "user_back"),
+             (25100, "hand1"), (26500, "hand2"), (27800, "hand_back"),
+             (30600, "load1"), (31500, "load2"), (33500, "load_back")]
+    # Enter closes an event notice, which would stop time by itself.
+    keys = [(t, KEY_ENTER) for t in (1200, 2400, 16500, 19800, 23500, 27300, 32500, 33000)]
+    mouse = mouse_script(new_world_flow_mouse(pause_ms=None))
+
+    def play(run_name, ui, extra, holds=()):
+        # Its own settings file: one run changes a setting, which is saved.
+        extra = {"SIMEARTH_PREFS": str(ROOT / "work" / "playtest" / run_name / "host.ini"),
+                 "SIMEARTH_UI_SCRIPT": snaps_script([(13000, "press:CTRL+F6"), *ui]),
+                 **extra}
+        return run_scenario(run_name, keys_script(keys), mouse, snaps_script(snaps), 35,
+                            args.exe, args.game_dir, extra=extra,
+                            holds=[*NEW_WORLD_HOLDS, (13900, "planet"), *holds])
+
+    run = play(name, away, {"SIMEARTH_PAUSE_UNFOCUSED": "1", "SIMEARTH_PAUSE_MINIMIZED": "1"},
+               [(t, "paused") for t in (14600, 17850, 21050, 24600, 28600)])
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    titles = check_window_titles(c, run)[1:]
+    modes = [t.rsplit(" - ", 1)[-1] for t in titles]
+    modes = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+    steps = snap_steps(run)
+    c.note(f"steps {steps}, speeds {modes}, last title {titles[-1]!r}")
+    c.need(modes == ["Fast"] + ["Moderate", "Paused"] * 5 + ["Moderate"],
+           f"speeds {modes}")
+    if not c.need(len(steps) == len(snaps), "missing snapshots: the game never paused"):
+        return c, run
+    for a, b in (("blur1", "blur2"), ("both1", "both2"), ("user1", "user2"),
+                 ("hand1", "hand2"), ("load1", "load2")):
+        c.need(steps[a] == steps[b], f"time passed between {a} and {b}")
+    for a, b in (("blur2", "back"), ("both2", "both_back"), ("user2", "user_back"),
+                 ("hand2", "hand_back"), ("load2", "load_back")):
+        c.need(steps[b] > steps[a], f"time stood still between {a} and {b}")
+    c.need(service_results(run) == [("save", 0), ("load", 0)],
+           f"save and load {service_results(run)}")
+    # The game's own clock in its title bar, which stands still with the steps.
+    frames = {n: run.snap(n) for n in ("blur1", "blur2", "back")}
+    if c.need(all(frames.values()), "missing snapshot"):
+        bar = (0, 0, 640, 14)
+        c.need(diff_pixels(frames["blur1"], frames["blur2"], bar) == 0,
+               "the clock in the game moved")
+
+    # Turned on and off in the settings, from the keyboard, while minimized.
+    live = [(14000, "window:minimize"), (14200, "press:CTRL+F9"),
+            *[(14300 + 5 * i, "key:TAB") for i in range(4)],
+            *[(int(t), e) for t, e in (s.split(":", 1) for s in overlay_rows.downs(
+                "pause_minimized", 14350).rstrip(";").split(";"))],
+            (14500, "key:ENTER"), (16200, "key:ENTER"), (18000, "key:F9")]
+    run3 = play(name + "_live", live, {})
+    applied = re.findall(r"\[UI\] apply id=pause_minimized value=(\w+)", run3.text)
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run3.text)
+    c.need(applied == ["true", "false"] and posted == ["51", "53", "51"],
+           f"changed while minimized: applied {applied}, commands {posted}")
+
+    # Both settings off: the same window events change nothing.
+    ui = [e for e in away if e[1].startswith("window:")]
+    run2 = play(name + "_off", ui, {})
+    posted = re.findall(r"\[HOST\] command (\w+) posted", run2.text)
+    c.need(posted == ["51"], f"commands with the settings off: {posted}")
+    steps = [n for _, n in sorted(snap_steps(run2).items(),
+                                  key=lambda kv: [s for _, s in snaps].index(kv[0]))]
+    c.need(all(a < b for a, b in zip(steps, steps[1:])),
+           f"time stopped with the settings off: {steps}")
+    return c, run
+
+
+def scenario_first_planet(args, verbose):
+    """The first-planet checklist: each step is ticked off by really doing it, the
+    panel steps aside for menus and dialogs, its Close button turns the setting
+    off, and the game runs exactly as without it."""
+    import overlay_rows
+    name = "first_planet"
+    mouse = new_world_flow_mouse(pause_ms=13200)
+    mouse.extend(slow_click_events(15000, *EDIT_SOURCE_BUTTON))
+    mouse.extend(slow_click_events(16000, *TERRAIN_TOOL_ICON))
+    mouse.extend(slow_click_events(17000, *TERRAIN_ROCK_ROW))
+    mouse += ["18000:300:80:0", "18150:300:80:1", "18450:420:86:1", "18750:600:340:1",
+              "18950:600:340:0"]
+    mouse.extend(slow_drag_events(20000, *GRAPHS_TITLE, *GRAPH_AIR_SAMPLE))
+    mouse.append("20900:600:340:0")
+    mouse.extend(slow_drag_events(22000, 10, 8, *FILE_SAVE))
+    keys = keys_script([(1200, KEY_ENTER), (2400, KEY_ENTER), (24000, KEY_ENTER)])
+    snaps = snaps_script([(12900, "start"), (19500, "painted"), (21500, "graph"),
+                          (25500, "end")])
+    ui = snaps_script([(4500, "snap:none"), (12900, "snap:planet"), (13450, "snap:menu"),
+                       (21500, "snap:graph"), (25500, "snap:done"),
+                       (25800, "mouse:390:123:0:1"), (25850, "mouse:390:123:0:0"),
+                       (26300, "snap:closed"),
+                       *((26400 + 20 * i, f"key:{k}") for i, k in
+                         enumerate(overlay_rows.menu_keys("guide"))),
+                       (26900, "snap:page")])
+
+    def go(tag, body):
+        return run_scenario(
+            f"{name}_{tag}", keys, mouse_script(mouse), snaps, 28, args.exe,
+            args.game_dir,
+            extra={"SIMEARTH_UI_SCRIPT": ui, "SIMEARTH_PREFS": "host.ini",
+                   "SIMEARTH_FILE_DIALOG_SCRIPT": "save:first.pla"},
+            prepare=lambda d: (d / "host.ini").write_text(body, encoding="utf-8"),
+            holds=[*NEW_WORLD_HOLDS, (13400, "menu-open"), (14500, "paused")])
+
+    run = go("on", "checklist = on\n")
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    done = re.findall(r"^\[HOST\] guide done (\S+)\r?$", run.text, re.M)
+    c.note(f"steps in order: {done}")
+    c.need(done == ["step.planet", "step.speed", "step.land", "step.graph", "step.save"],
+           f"steps {done}")
+    prefs = (run.run_dir / "host.ini").read_text(encoding="utf-8")
+    c.need(re.search(r"^checklist = (false|off)\r?$", prefs, re.M),
+           f"Close was not saved: {prefs!r}")
+    c.need("guide_seen = step.planet,step.speed,step.land,step.graph,step.save" in prefs,
+           f"progress was not saved: {prefs!r}")
+
+    off = go("off", "# nothing\n")
+    common_boot_checks(c, off)
+    c.need("guide" not in off.text, "the guide left output while off")
+    c.need((off.run_dir / "host.ini").read_text(encoding="utf-8") == "# nothing\n",
+           "the guide wrote settings while off")
+    for snap in ("start", "painted", "graph", "end"):
+        a, b = run.snap(snap), off.snap(snap)
+        c.need(a and b and a.rows == b.rows, f"game picture {snap} differs with the guide")
+
+    def shot(r, tag):
+        return (r.run_dir / "work" / f"ui_{tag}.ppm").read_bytes()
+    for tag in ("planet", "graph", "done"):
+        c.need(shot(run, tag) != shot(off, tag), f"no panel at {tag}")
+    for tag in ("menu", "closed"):
+        c.need(shot(run, tag) == shot(off, tag), f"panel still shown at {tag}")
+    return c, run
+
+
 def scenario_quick_slots(args, verbose):
     """Quick-save and quick-load: the state right after a load at each speed and
     paused, the unsaved-progress question, busy moments, the player's own save,
@@ -7170,6 +7328,8 @@ SCENARIOS = {
     "backup_retention": scenario_backup_retention,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
+    "auto_pause": scenario_auto_pause,
+    "first_planet": scenario_first_planet,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
     "map_inspector": scenario_map_inspector,
@@ -7196,7 +7356,12 @@ def default_jobs(real_time: bool) -> int:
 
 
 def run_one_scenario(name, args):
-    res = SCENARIOS[name](args, args.verbose)
+    try:
+        res = SCENARIOS[name](args, args.verbose)
+    except Exception:   # one broken scenario must not hide the results of the others
+        c = Checker(name, args.verbose)
+        c.failures.append("stopped by an exception\n" + traceback.format_exc())
+        res = c, Run(name, -1, "", ROOT / "work" / "playtest" / name, 0.0)
     if len(res) == 3:
         c, run, blocked = res
     else:

@@ -175,6 +175,32 @@ static void test_names(void)
     CHECK(!host_path_abs("", abs, sizeof abs) && !host_path_is_rooted("a/b"));
 }
 
+static void test_match_case(void)
+{
+    char p[64] = "Mixed/TEST.PLA";
+    CHECK(host_mkdir("Mixed") && write_file("Mixed/test.pla", "x", 1));
+    host_path_match_case(p);
+    if (host_path_kind("mixed") == HOST_PATH_DIR) {     /* Windows, macOS */
+        CHECK(strcmp(p, "Mixed/TEST.PLA") == 0);
+    } else {
+        CHECK(strcmp(p, "Mixed/test.pla") == 0);
+        CHECK(write_file("Mixed/Test.pla", "y", 1));
+        strcpy(p, "Mixed/TEST.PLA");            /* two: the first by name */
+        host_path_match_case(p);
+        CHECK(strcmp(p, "Mixed/Test.pla") == 0);
+        strcpy(p, "Mixed/test.pla");            /* an exact name wins */
+        host_path_match_case(p);
+        CHECK(strcmp(p, "Mixed/test.pla") == 0);
+    }
+    strcpy(p, "Mixed/other.pla");
+    host_path_match_case(p);
+    CHECK(strcmp(p, "Mixed/other.pla") == 0);
+    p[0] = 0;
+    host_path_match_case(p);
+    CHECK(!p[0]);
+    empty_dir("Mixed");
+}
+
 static void test_unicode_and_long(void)
 {
     char abs[HOST_PATH_MAX], real[HOST_PATH_MAX];
@@ -334,6 +360,27 @@ static void test_where(void)
     CHECK(save_dir_path(SAVE_DIR_AUTOSAVES, out, sizeof out) &&
           strcmp(out, "work/autosaves") == 0);
     set_env("SIMEARTH_BACKUP_DIR", NULL);
+
+    /* A Save folder moves the player's own saves and nothing else. */
+    static char big[HOST_PATH_MAX + 1];
+    memset(big, 'x', sizeof big - 1);
+    CHECK(save_player_path("a.pla", out, sizeof out) && strcmp(out, "a.pla") == 0);
+    CHECK(save_dir_set_player("sync/planets") && !save_dir_set_player(big));
+    CHECK(save_dir_path(SAVE_DIR_PLAYER, out, sizeof out) &&
+          strcmp(out, "sync/planets") == 0);
+    CHECK(save_player_path("a.pla", out, sizeof out) &&
+          strncmp(out, "sync/planets", 12) == 0 && strcmp(host_path_base(out), "a.pla") == 0);
+    CHECK(host_path_kind("sync") == HOST_PATH_ABSENT);  /* asking makes nothing */
+    CHECK(!save_player_path("a.pla", out, 12));
+    CHECK(save_dir_set_player("sync/") && save_player_path("a.pla", out, sizeof out) &&
+          strcmp(out, "sync/a.pla") == 0);
+    CHECK(save_dir_path(SAVE_DIR_QUICK, out, sizeof out) && strcmp(out, "work/quick") == 0);
+    CHECK(save_dir_path(SAVE_DIR_AUTOSAVES, out, sizeof out) &&
+          strcmp(out, "work/autosaves") == 0);
+    CHECK(save_dir_path(SAVE_DIR_BACKUPS, out, sizeof out) &&
+          strcmp(out, "work/backups") == 0);
+    CHECK(save_dir_set_player("") && save_dir_path(SAVE_DIR_PLAYER, out, sizeof out) &&
+          strcmp(out, ".") == 0);
 }
 
 static void test_name_rules(void)
@@ -582,6 +629,7 @@ int main(int argc, char **argv)
         return save_backup_make("saves/w.pla", "game", NULL, g_err, sizeof g_err);
     CHECK(host_path_abs(argv[0], self, sizeof self));
     test_names();
+    test_match_case();
     test_unicode_and_long();
     test_where();
     test_name_rules();

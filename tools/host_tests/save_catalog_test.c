@@ -17,6 +17,7 @@
 #define _XOPEN_SOURCE 700
 #endif
 #include "save_fixture.h"
+#include "recomp/host/save_paths.h"
 #include "recomp/host/export_file.h"
 #include "recomp/host/map_classes.h"
 #include "recomp/host/save_catalog.h"
@@ -143,6 +144,18 @@ static void test_list(void)
     save_catalog_scan("");
     CHECK(count(SAVE_KIND_BACKUP) == 0 && save_catalog_failed(SAVE_KIND_BACKUP));
     set_env("SIMEARTH_BACKUP_DIR", "");
+
+    /* A Save folder holds the planets only; without its drive, the page says so. */
+    host_mkdir("cloud");
+    CHECK(sf_write("cloud/far.pla", PLA_FILE_SIZE, 0));
+    CHECK(save_dir_set_player("cloud"));
+    save_catalog_scan("");
+    CHECK(count(SAVE_KIND_PLANET) == 1 && find(SAVE_KIND_PLANET, "far.pla") &&
+          count(SAVE_KIND_QUICK) > 0);
+    CHECK(save_dir_set_player("no_drive"));
+    save_catalog_scan("");
+    CHECK(save_catalog_failed(SAVE_KIND_PLANET) && !save_catalog_failed(SAVE_KIND_QUICK));
+    CHECK(save_dir_set_player(""));
 }
 
 static int g_lists;

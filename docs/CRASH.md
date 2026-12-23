@@ -28,8 +28,9 @@ message, and in windowed builds a self-contained error window is shown.
 
 ## Report contents
 
-Reports are written to `work/crash_report.txt` (under the data directory when
-`--data-dir`/`RECOMPLAUNCHER_DATA` is used). They include:
+Reports are written to `work/crash_report.txt` (under the
+[data folder](CLOUD_SAVES.md#what-stays-on-this-computer) when `--data-dir`,
+`RECOMPLAUNCHER_DATA` or a Save folder is used). They include:
 
 - Lovelock version, platform/compiler, UTC time,
 - kind/summary/exit code and signal/exception detail,

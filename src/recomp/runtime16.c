@@ -1657,6 +1657,14 @@ static FILE *fopen_unbuffered(const char *path, const char *mode)
     return f;
 }
 
+/* Read-only game files are usually uppercase on disk, while the DOS game
+ * opens some of them through a lowercase path (e.g. simearth.cfg).  Path of the
+ * game folder's file with that name, whatever its case is there. */
+static void game_file_path(const char *name, char *out, size_t outsz)
+{
+    snprintf(out, outsz, "%s%s%s", g_game_dir, g_game_dir[0] ? "/" : "", name);
+    host_path_match_case(out);
+}
 static int ascii_ieq(const char *a, const char *b)
 {
     while (*a && *b) {
@@ -1803,7 +1811,7 @@ static int subst_real_resource_exists(const char *norm, int has_drive,
     if (!has_drive && norm[0] && subst_file_nonempty(norm)) return 1;
     if (g_game_dir[0]) {
         char path[HOST_PATH_MAX + 64];
-        snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
+        game_file_path(base, path, sizeof path);
         if (subst_file_nonempty(path)) return 1;
     }
     if (subst_file_nonempty(base)) return 1;
@@ -2138,7 +2146,9 @@ static FILE *subst_open_resource(const char *norm, int has_drive,
 /* Resolve the cwd-relative target that open_game_file's writable path would
  * use for `name`, matching its safe-relative-or-basename policy.  Returns
  * the primary candidate in `primary` (empty when the name is not safe
- * relative) and the basename fallback in `fallback`. */
+ * relative) and the basename fallback in `fallback`.  With a Save folder, a
+ * planet has one place only, a full path in `fallback`: if that folder is gone,
+ * the save has to fail instead of going somewhere else. */
 static void cwd_write_candidates(const char *name, char *primary,
                                  size_t primary_n, char *fallback,
                                  size_t fallback_n)
@@ -2147,10 +2157,16 @@ static void cwd_write_candidates(const char *name, char *primary,
     guest_path_utf8(name, norm, sizeof norm);
     for (char *q = norm; *q; q++) if (*q == '\\') *q = '/';
     const char *base = strip_dos_path(norm);
-    snprintf(fallback, fallback_n, "%s", base);
+    char planet[HOST_PATH_MAX];
+    int moved = 0;
     primary[0] = 0;
+    if (has_pla_extension(base)) {
+        if (!save_player_path(base, planet, sizeof planet)) planet[0] = 0;
+        moved = strcmp(planet, base) != 0;
+    }
+    snprintf(fallback, fallback_n, "%s", moved ? planet : base);
     int has_drive = norm[0] && norm[1] == ':';
-    int safe_rel = norm[0] != 0 && norm[0] != '/' && !has_drive;
+    int safe_rel = !moved && norm[0] != 0 && norm[0] != '/' && !has_drive;
     for (const char *q = norm; safe_rel && *q; ) {
         const char *seg = q;
         while (*q && *q != '/') q++;
@@ -2159,6 +2175,9 @@ static void cwd_write_candidates(const char *name, char *primary,
         if (*q == '/') q++;
     }
     if (safe_rel) snprintf(primary, primary_n, "%s", norm);
+    /* The game shows and writes names in capitals, as DOS did. */
+    host_path_match_case(primary);
+    host_path_match_case(fallback);
 }
 
 /* Host QOL feature: keep the bytes of a .pla save that is about to be replaced
@@ -2207,7 +2226,7 @@ static void maybe_backup_pla_before_open(const char *name, int is_create)
             return;
         }
     }
-    char primary[GUEST_PATH_UTF8], fallback[GUEST_PATH_UTF8];
+    char primary[HOST_PATH_MAX], fallback[HOST_PATH_MAX];
     cwd_write_candidates(name, primary, sizeof primary,
                          fallback, sizeof fallback);
     const char *target = NULL;
@@ -2227,30 +2246,13 @@ static void maybe_backup_pla_before_open(const char *name, int is_create)
     (void)backup_pla_file(target, &rec);
 }
 
-/* Read-only game files are usually uppercase on disk, while the DOS game
- * opens some of them through a lowercase path (e.g. simearth.cfg).  On
- * case-sensitive filesystems resolve such names against the game directory
- * with a case-insensitive filename match. */
+
 static FILE *open_game_dir_file_ci(const char *base, const char *mode)
 {
     if (!g_game_dir[0] || !base || !*base) return NULL;
     char path[HOST_PATH_MAX + 64];
-    snprintf(path, sizeof path, "%s/%s", g_game_dir, base);
-    FILE *f = fopen_unbuffered(path, mode);
-    if (f) return f;
-#ifndef _WIN32
-    DIR *dir = opendir(g_game_dir);
-    if (!dir) return NULL;
-    struct dirent *de;
-    while ((de = readdir(dir)) != NULL) {
-        if (!ascii_ieq(de->d_name, base)) continue;
-        snprintf(path, sizeof path, "%s/%s", g_game_dir, de->d_name);
-        f = fopen_unbuffered(path, mode);
-        if (f) break;
-    }
-    closedir(dir);
-#endif
-    return f;
+    game_file_path(base, path, sizeof path);
+    return fopen_unbuffered(path, mode);
 }
 
 /* Host-selected sound-mode policy for the guest SIMEARTH.CFG reader.
@@ -2355,6 +2357,15 @@ static FILE *open_config_with_sound_override(const char *name, const char *base,
     return tf;
 }
 
+/* The file of that name in the current folder, whatever its case is there. */
+static FILE *fopen_cwd(const char *path, const char *mode)
+{
+    char base[GUEST_PATH_UTF8];
+    snprintf(base, sizeof base, "%s", strip_dos_path(path));
+    host_path_match_case(base);
+    return fopen_unbuffered(base, mode);
+}
+
 static FILE *open_game_file(const char *name, const char *mode)
 {
     char norm[GUEST_PATH_UTF8];
@@ -2402,7 +2413,7 @@ static FILE *open_game_file(const char *name, const char *mode)
             FILE *f = open_game_dir_file_ci(base, mode);
             if (f) return f;
         }
-        return fopen_unbuffered(base, mode);
+        return fopen_cwd(norm, mode);
     }
     /* Writes and deletes are strictly cwd-relative: accept a plain relative
        path only when it cannot escape the process cwd; otherwise reduce any
@@ -2419,7 +2430,7 @@ static FILE *open_game_file(const char *name, const char *mode)
         FILE *f = fopen_unbuffered(norm, mode);
         if (f) return f;
     }
-    return fopen_unbuffered(base, mode);
+    return fopen_cwd(norm, mode);
 }
 
 /* ---- DOS file handles -------------------------------------------------- */
@@ -2503,7 +2514,7 @@ static int save_target_begin(const char *name, int is_create, SaveTxn **out)
     int kind = 0;
     char mapped[HOST_PATH_MAX];
     const char *tried = mapped;
-    char where[2][GUEST_PATH_UTF8];
+    char where[2][HOST_PATH_MAX];
     int unopened = ascii_ieq(name, g_unopened_name);
     g_failed_save_name[0] = 0;
     if (is_create) g_unopened_name[0] = 0;
@@ -2633,7 +2644,7 @@ static void planet_name_settle(CPU *cpu, int loaded)
  * found or, after a failure, the one to blame. */
 static FILE *open_listed_planet(const char *name, char *path, size_t n)
 {
-    char where[2][GUEST_PATH_UTF8];
+    char where[2][HOST_PATH_MAX];
     cwd_write_candidates(name, where[0], sizeof where[0], where[1], sizeof where[1]);
     for (int i = 0; i < 2; i++) {
         if (!where[i][0] || (i && !strcmp(where[0], where[1]))) continue;
@@ -2645,8 +2656,9 @@ static FILE *open_listed_planet(const char *name, char *path, size_t n)
             return f;
         }
     }
-    FILE *f = open_game_dir_file_ci(where[1], "rb");
-    if (f) snprintf(path, n, "%s/%s", g_game_dir, where[1]);
+    const char *base = host_path_base(where[1]);
+    FILE *f = open_game_dir_file_ci(base, "rb");
+    if (f) game_file_path(base, path, n);
     else errno = ENOENT;
     return f;
 }
@@ -2902,10 +2914,6 @@ static int same_ovl_name(int a, int b)
 }
 
 /* Where a file of the original game belongs, for error messages. */
-static void game_file_path(const char *name, char *out, size_t outsz)
-{
-    snprintf(out, outsz, "%s%s%s", g_game_dir, g_game_dir[0] ? "/" : "", name);
-}
 
 static void overlays_parse(void)
 {
@@ -3171,7 +3179,12 @@ static void dos_find_begin(const char *pattern)
     if (!*base) base = "*.*";
     g_find_count = 0;
     g_find_idx = 0;
+    /* Only the game's own file window asks, with "*.*", and for planets. */
+    char where[HOST_PATH_MAX];
 #ifdef _WIN32
+    char utf8[HOST_PATH_MAX];
+    if (save_player_path(base, utf8, sizeof utf8) && strcmp(utf8, base) &&
+        host_path_to_native(utf8, where, sizeof where)) base = where;
     WIN32_FIND_DATAA fd;
     HANDLE h = FindFirstFileA(base, &fd);
     if (h != INVALID_HANDLE_VALUE) {
@@ -3182,14 +3195,18 @@ static void dos_find_begin(const char *pattern)
         FindClose(h);
     }
 #else
-    DIR *d = opendir(".");
+    if (!save_dir_path(SAVE_DIR_PLAYER, where, sizeof where))
+        strcpy(where, ".");
+    DIR *d = opendir(where);
     if (d) {
         struct dirent *de;
         while ((de = readdir(d)) != NULL) {
             if (de->d_name[0] == '.') continue;
             if (!dos_wild_match(base, de->d_name)) continue;
             struct stat st;
-            if (stat(de->d_name, &st) != 0 || S_ISDIR(st.st_mode)) continue;
+            char path[HOST_PATH_MAX + 260];
+            snprintf(path, sizeof path, "%s/%s", where, de->d_name);
+            if (stat(path, &st) != 0 || S_ISDIR(st.st_mode)) continue;
             dos_find_add_name(de->d_name, (unsigned long)st.st_size);
         }
         closedir(d);
@@ -3554,11 +3571,17 @@ static void dos_int21_impl(CPU *cpu)
             }
             char utf8[GUEST_PATH_UTF8];
             guest_path_utf8(name, utf8, sizeof utf8);
-            const char *base = strip_dos_path(utf8);
+            char *base = utf8 + (strip_dos_path(utf8) - utf8);
+            char planet[HOST_PATH_MAX], why[300];
+            if (has_pla_extension(base))
+                base = save_player_path(base, planet, sizeof planet) ? planet : NULL;
+            if (base) host_path_match_case(base);
+            if (base == planet && !save_path_check(planet, g_game_dir, why, sizeof why))
+                base = NULL;
             /* only touch the cwd copy; never delete from the game dir */
-            int removed = *base != 0 && host_remove(base);
+            int removed = base && *base && host_remove(base);
             trace_recent("delete");
-            trace_log("[DOS] delete '%s' (cwd '%s') -> %s\n", name, base,
+            trace_log("[DOS] delete '%s' (cwd '%s') -> %s\n", name, base ? base : "",
                       removed ? "ok" : "fail");
             if (!removed) dos_fail(cpu, 2);
             else dos_ok(cpu);
@@ -5002,7 +5025,10 @@ void port_out16(CPU *cpu, uint16_t port, uint16_t val)
 
 int sim_load_image(CPU *cpu, const char *path)
 {
+    char saves[HOST_PATH_MAX];
     (void)save_txn_sweep_stale(".");
+    if (save_dir_path(SAVE_DIR_PLAYER, saves, sizeof saves) && strcmp(saves, "."))
+        (void)save_txn_sweep_stale(saves);
     g_cpu = cpu;
     FILE *f = host_fopen(path, "rb");
     if (!f) {
@@ -5116,7 +5142,7 @@ static int find_game_data_file(const char *name, char *path, size_t pathsz,
         snprintf(path, pathsz, "%s", name);
     } else {
         f = open_game_dir_file_ci(name, "rb");
-        if (f) snprintf(path, pathsz, "%s/%s", g_game_dir, name);
+        if (f) game_file_path(name, path, pathsz);
     }
     if (!f) return 0;
     long len = -1;
@@ -5149,7 +5175,7 @@ static int config_uses_hcega(void)
     FILE *f = host_fopen("SIMEARTH.CFG", "rb");
     if (f) snprintf(cfg_path, sizeof cfg_path, "%s", "SIMEARTH.CFG");
     else {
-        snprintf(cfg_path, sizeof cfg_path, "%s/%s", g_game_dir, "SIMEARTH.CFG");
+        game_file_path("SIMEARTH.CFG", cfg_path, sizeof cfg_path);
         f = host_fopen(cfg_path, "rb");
     }
     if (!f) return 0;

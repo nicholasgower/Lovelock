@@ -604,7 +604,8 @@ static int do_load(const char *from, const char *label)
 
 static void do_copy(const SaveEntry *e)
 {
-    char name[300], dir[HOST_PATH_MAX] = ".", path[HOST_PATH_MAX], err[400], text[400];
+    char name[300], dir[HOST_PATH_MAX], path[HOST_PATH_MAX], err[400], text[400];
+    if (!save_dir_path(SAVE_DIR_PLAYER, dir, sizeof dir)) return;
     if (e->kind == SAVE_KIND_PLANET) {
         snprintf(name, sizeof name, "%s", host_path_base(e->path));
         name[strlen(name) - 4] = '\0';                  /* always .pla */
@@ -633,14 +634,15 @@ static void do_copy(const SaveEntry *e)
 
 static int do_restore(const SaveEntry *e, int as_new)
 {
-    char label[300], path[HOST_PATH_MAX], err[HOST_PATH_MAX + 400];
+    char label[300], dir[HOST_PATH_MAX], path[HOST_PATH_MAX], err[HOST_PATH_MAX + 400];
     const char *place = restore_place(e);
     int ok;
     save_entry_label(e, label, sizeof label);
     if (as_new || !place) {
         size_t n = strlen(label);
         if (n > 4 && !compare_text(label + n - 4, ".pla")) label[n - 4] = '\0';
-        ok = save_file_copy(e->path, ".", label, g.host.game_dir, path, sizeof path, err,
+        if (!save_dir_path(SAVE_DIR_PLAYER, dir, sizeof dir)) return HOST_UI_EVENT_HANDLED;
+        ok = save_file_copy(e->path, dir, label, g.host.game_dir, path, sizeof path, err,
                             sizeof err);
         snprintf(label, sizeof label, "%.299s", ok ? host_path_base(path) : "");
     } else {

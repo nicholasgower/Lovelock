@@ -152,6 +152,8 @@ static int list_builtin(SaveKind kind)
         (void)save_index_read(dir, &g.index);
     int rc = save_catalog_add_folder(kind, dir);
     save_index_free(&g.index);
+    /* The Save folder is on a drive that is gone; Lovelock never makes it again. */
+    if (kind == SAVE_KIND_PLANET && host_path_kind(dir) == HOST_PATH_ABSENT) rc = -1;
     /* Players may keep planets elsewhere, such as in a synced folder. */
     if (kind == SAVE_KIND_PLANET && g.current && *g.current &&
         host_path_dir(g.current, other, sizeof other) && !same_folder(dir, other))

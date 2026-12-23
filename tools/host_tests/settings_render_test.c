@@ -111,8 +111,8 @@ static void test_hits(int i)
     start(i, "hits.ini");
     host_ui_key_event(&g_ui, HOST_UI_KEY_F9);
     for (int row = 0; row <= HOST_UI_ROW_CLOSE; row++) {
-        if (row == HOST_UI_SET_WINDOW_STATE || row == HOST_UI_SET_DEVICE_VOLUMES)
-            continue;      /* hidden */
+        if (row < HOST_UI_SET_COUNT && (host_setting(row)->flags & HOST_SET_HIDDEN))
+            continue;
         /* Keyboard navigation brings any row into view. */
         CHECK(settings_goto(&g_ui, row));
         int seen = host_ui_row_rect(&g_ui, row, &r);

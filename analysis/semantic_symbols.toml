@@ -4681,7 +4681,7 @@ offset = 0x138E
 size = 1
 purpose = "Unsaved-planet / dirty-state flag at DGROUP:138E: tested by new_planet_start_flow fn_0BEF5 before prompting to save/discard, set to 0 before starting a scenario and cleared by save_planet_writer on successful save."
 confidence = "medium"
-evidence = ["src/recomp/gen/recomp_019.c ovl24_2E747 clears es:[0x138E] (ES=DS:C792=5169) after successful write", "src/recomp/gen/recomp_003.c fn_0BEF5 tests byte ds:[C56E]->es:[0x138E] and clears it before scenario setup", "src/recomp/gen/recomp_019.c ovl24_2E550 checks byte es:[0x138E] in copy-protection/unsaved prompt path"]
+evidence = ["src/recomp/gen/recomp_019.c ovl24_2E747 clears es:[0x138E] (ES=DS:C792=5169) after successful write", "src/recomp/gen/recomp_003.c fn_0BEF5 tests byte ds:[C56E]->es:[0x138E] and clears it before scenario setup", "src/recomp/gen/recomp_019.c ovl24_2E550 checks byte es:[0x138E] in copy-protection/unsaved prompt path", "every write of 1 is in overlay 26 (map tools): recomp_019.c and recomp_020.c", "playtest first_planet: goes from 0 to 1 when land is painted"]
 notes = "Not part of the .pla chunk table; runtime-only dirty state cleared on save/new-planet."
 
 [[functions]]
