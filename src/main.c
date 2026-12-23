@@ -2255,7 +2255,10 @@ static void ui_soft_snapshot(const char *name)
  * behavior); additionally notify opt-in enhancements (e.g. mute-focus). */
 static void ui_focus_changed(int focused)
 {
-    if (!focused) ui_release_all_input();
+    if (!focused) {
+        ui_release_all_input();
+        host_pages_release_buttons(host_ui_pages(&g_host_ui));
+    }
     if (g_cpu) enhancements_dispatch_focus(g_cpu, focused);
 }
 
@@ -3989,16 +3992,22 @@ static LRESULT CALLBACK ui_wndproc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
         case WM_RBUTTONUP: {
             int b = (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) ? 0 : 1;
             int down = msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN;
-            if (!down && GetCapture() == hwnd) ReleaseCapture();
-            if (win32_overlay_mouse(hwnd, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
-                                    (short)LOWORD(lp), (short)HIWORD(lp), b, 0))
-                return 0;
+            int own = win32_overlay_mouse(hwnd, down ? HW_MOUSE_DOWN : HW_MOUSE_UP,
+                                          (short)LOWORD(lp), (short)HIWORD(lp), b, 0);
+            /* Not while the other button still drags something. */
+            if (!down && !(wp & (MK_LBUTTON | MK_RBUTTON)) && GetCapture() == hwnd)
+                ReleaseCapture();
+            if (own) return 0;
             if (msg == WM_LBUTTONDOWN) ui_update_mouse(hwnd, lp, 0, 1);
             else if (msg == WM_LBUTTONUP) ui_update_mouse(hwnd, lp, 0, 0);
             else if (msg == WM_RBUTTONDOWN) ui_update_mouse(hwnd, lp, 1, 1);
             else ui_update_mouse(hwnd, lp, 1, 0);
             return 0;
         }
+        case WM_CAPTURECHANGED:         /* the button-up may go elsewhere */
+            if ((HWND)lp != hwnd)
+                host_pages_release_buttons(host_ui_pages(&g_host_ui));
+            return 0;
         case WM_MOUSEWHEEL: {
             int gx = 0, gy = 0;
             POINT pt;

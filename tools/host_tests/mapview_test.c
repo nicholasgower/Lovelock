@@ -394,6 +394,14 @@ static void test_page(int w, int h)
     mouse(HW_MOUSE_DOWN, x, y, 0);
     mouse(HW_MOUSE_UP, x, y, 0);
     CHECK(g_m.sel_x == 41 && g_m.sel_y == 21);
+    /* A drag whose button-up got lost ends with the focus. */
+    mouse(HW_MOUSE_DOWN, tx, ty, 0);
+    mouse(HW_MOUSE_MOVE, tx + 9, ty, 0);
+    host_pages_release_buttons(&g_pages);
+    int64_t left = g_m.left;
+    CHECK(!g_m.dragging);
+    mouse(HW_MOUSE_MOVE, tx - 30, ty, 0);
+    CHECK(g_m.left == left);
     /* Dragged far past the edge it stops there. */
     mouse(HW_MOUSE_DOWN, tx, ty, 0);
     for (int i = 0; i < 2; i++) mouse(HW_MOUSE_MOVE, tx + 5000 * (i + 1), ty, 0);

@@ -376,6 +376,8 @@ host_pages_open(host_ui_pages(&g_host_ui), "hello");
   `hw_tabs_*`, `HwTextField` and the line chart in `host_chart.h`.  Bound any region with `hw_clip_push/pop`.
 - **Redraws.**  Pages redraw after input, open/close and size changes only.
   Call `host_pages_invalidate()` when something else changes, such as live data.
+- A drag always ends with a button-up.  If the window loses the focus or the mouse
+  capture first, the backend sends one with `host_pages_release_buttons()`.
 - **Colors** come from the `HwTheme` table by role (`hw_color(c, HW_COL_...)`),
   never as literals.  A test holds the default theme's text to a 4.5:1 contrast
   ratio.
