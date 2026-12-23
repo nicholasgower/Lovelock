@@ -24,6 +24,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import test_clock
@@ -42,6 +43,59 @@ CASES = [
 ]
 LOWER = {"i": "I", "n": "N", "a": "A", "b": "B", "c": "C", "t": "T"}
 INVALID = ["D", "x"]
+# The game exits by itself after its 15 s boot limit or the measured time; one
+# that has not by then is stuck beyond the reach of its own watchdog.
+HANG_SECONDS = 15 + 15
+
+
+def log_path(tag: str) -> Path:
+    return ROOT / "work" / "audio_tests" / f"log_{tag}.txt"
+
+
+def launch(exe: Path, game: Path, log: Path, env_extra: dict[str, str],
+           seconds: int, ready: str, args: tuple[str, ...] = ()):
+    """Run the game for `seconds`; on the wall clock they start when `ready`
+    ("sound" or "video") is, because a busy PC boots slowly.
+
+    Returns (exit code or None if it hung, log text)."""
+    env = {k: v for k, v in os.environ.items() if k != "SIMEARTH_SOUND"}
+    env.update({"SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
+                "SIMEARTH_WATCHDOG": str(seconds), **test_clock.env()})
+    env.update(env_extra)
+    if test_clock.REAL_TIME.items() <= env.items():
+        env["SIMEARTH_WATCHDOG_FROM"] = ready
+    with open(log, "wb") as lf:
+        try:
+            rc = subprocess.run([str(exe), "--game-dir", str(game), *args],
+                                cwd=str(ROOT), stdout=lf,
+                                stderr=subprocess.STDOUT, env=env,
+                                timeout=seconds + HANG_SECONDS).returncode
+        except subprocess.TimeoutExpired:
+            rc = None
+    return rc, read_log(log)
+
+
+def boot_failure(rc: int | None, text: str) -> str | None:
+    """Why the game never got to the part under test, or None."""
+    stalled = re.search(r"\[watchdog\] boot stalled: ([^\r\n]*)", text)
+    if rc is not None and not stalled:
+        return None
+    before = text.split("[watchdog]")[0].rstrip().splitlines()
+    why = f"boot stalled: {stalled.group(1)}" if stalled else "hung"
+    return f"{why}; {len(text)} bytes of log, last line: {before[-1] if before else '(empty)'}"
+
+
+def report(log: Path, label: str, fails: list[str]) -> int:
+    """Print the result.  The log of a failure is kept: reruns use new names."""
+    print(f"{'PASS' if not fails else 'FAIL'} Sound Mode {label}")
+    for f in fails:
+        print("    FAIL:", f)
+    if fails:
+        kept = log.parent / "failed" / f"{time.strftime('%Y%m%d-%H%M%S')}_{log.name}"
+        kept.parent.mkdir(exist_ok=True)
+        shutil.copyfile(log, kept)
+        print("    log:", kept.relative_to(ROOT))
+    return len(fails)
 
 
 def make_game_dir(base: Path, src: Path, sound: str) -> None:
@@ -85,13 +139,19 @@ def parse_ports(text: str):
 
 
 def parse_timer_dispatches(text: str):
-    m = re.search(r"\[IRQ\] timer_dispatches=(\d+)", text)
-    return int(m.group(1)) if m else None
+    """INT 08h calls, on the wall clock only those after the driver (or video
+    mode) was ready."""
+    end = re.search(r"\[IRQ\] timer_dispatches=(\d+)", text)
+    start = re.search(r"\[watchdog\] \w+ ready at \d+ ms timer_dispatches=(\d+)", text)
+    return int(end.group(1)) - (int(start.group(1)) if start else 0) if end else None
 
 
 def check_run(sound: str, kind: str, isr: str | None,
-              covox_base: str | None, text: str, rc: int,
+              covox_base: str | None, text: str, rc: int | None,
               seconds: int = 2, time_scale: int = 1):
+    stalled = boot_failure(rc, text)
+    if stalled:
+        return [stalled]        # everything else would only repeat it
     fails = []
     if rc != 3:
         fails.append(f"exit code {rc}, expected watchdog 3")
@@ -183,23 +243,15 @@ def run_case(exe: Path, game: Path, sound: str, kind: str, isr: str | None,
              covox_base: str | None, seconds: int, verbose: bool):
     tag = f"{ord(sound):02X}"
     d = ROOT / "work" / "audio_tests" / f"case_{tag}"
-    log = ROOT / "work" / "audio_tests" / f"log_{tag}.txt"
+    log = log_path(tag)
     make_game_dir(d, game, sound)
-    env = os.environ.copy()
-    env.update({
-        "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
-        "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
-        **test_clock.env(),
-        "SIMEARTH_VOLUME": "100", "SIMEARTH_MUTE": "0",
-    })
-    if sound in "IN":       # both timer rates against the wall clock
-        env.update(test_clock.REAL_TIME)
-    with open(log, "wb") as lf:
-        extra = ["--sound", "pc"] if sound.upper() == "I" else []
-        rc = subprocess.call([str(exe), "--game-dir", str(d)] + extra,
-                             cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
-                             env=env)
-    text = read_log(log)
+    # Both timer rates are also checked against the wall clock.
+    clock = test_clock.REAL_TIME if sound in "IN" else {}
+    rc, text = launch(
+        exe, d, log, {"SIMEARTH_SNAP_MS": "800", "SIMEARTH_VOLUME": "100",
+                      "SIMEARTH_MUTE": "0", **clock},
+        seconds, "video" if kind == "none" else "sound",
+        ("--sound", "pc") if sound.upper() == "I" else ())
     fails = check_run(sound, kind, isr, covox_base, text, rc, seconds)
     if verbose or fails:
         for line in text.splitlines():
@@ -216,22 +268,13 @@ def run_scale_case(exe: Path, game: Path, sound: str, kind: str,
     that the PIT0/INT08 rate scales consistently with the guest clock."""
     tag = f"scale{time_scale}_{ord(sound):02X}"
     d = ROOT / "work" / "audio_tests" / f"case_{tag}"
-    log = ROOT / "work" / "audio_tests" / f"log_{tag}.txt"
+    log = log_path(tag)
     make_game_dir(d, game, sound)
-    env = os.environ.copy()
-    env.update({
-        "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
-        "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
-        **test_clock.env(),
-        "SIMEARTH_TIME_SCALE": str(time_scale),
-        "SIMEARTH_VOLUME": "100", "SIMEARTH_MUTE": "0",
-    })
-    with open(log, "wb") as lf:
-        extra = ["--sound", "pc"] if sound.upper() == "I" else []
-        rc = subprocess.call([str(exe), "--game-dir", str(d)] + extra,
-                             cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
-                             env=env)
-    text = read_log(log)
+    rc, text = launch(
+        exe, d, log, {"SIMEARTH_SNAP_MS": "800", "SIMEARTH_VOLUME": "100",
+                      "SIMEARTH_MUTE": "0", "SIMEARTH_TIME_SCALE": str(time_scale)},
+        seconds, "video" if kind == "none" else "sound",
+        ("--sound", "pc") if sound.upper() == "I" else ())
     fails = check_run(sound, kind, isr, covox_base, text, rc,
                       seconds, time_scale)
     if verbose or fails:
@@ -247,23 +290,15 @@ def run_volume_case(exe: Path, game: Path, tag: str, volume: str, mute: str,
                     seconds: int, verbose: bool):
     """Live standalone SIMEARTH_VOLUME/SIMEARTH_MUTE env path with clamp."""
     d = ROOT / "work" / "audio_tests" / f"case_{tag}"
-    log = ROOT / "work" / "audio_tests" / f"log_{tag}.txt"
+    log = log_path(tag)
     make_game_dir(d, game, "I")
-    env = os.environ.copy()
-    env.update({
-        "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
-        "SIMEARTH_WATCHDOG": str(seconds), "SIMEARTH_SNAP_MS": "800",
-        **test_clock.env(),
+    rc, text = launch(exe, d, log, {
+        "SIMEARTH_SNAP_MS": "800",
         "SIMEARTH_VOLUME": volume, "SIMEARTH_MUTE": mute,
         "SIMEARTH_GAIN_SPEAKER": "150", "SIMEARTH_GAIN_ADLIB": "999",
         "SIMEARTH_BALANCE": "-40", "SIMEARTH_MONO": "1",
         "SIMEARTH_LIMITER": "1",
-    })
-    with open(log, "wb") as lf:
-        rc = subprocess.call([str(exe), "--game-dir", str(d), "--sound", "pc"],
-                             cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
-                             env=env)
-    text = read_log(log)
+    }, seconds, "sound", ("--sound", "pc"))
     expected = f"[AUDIO] master volume={expect_vol}% mute={expect_mute}"
     fails = check_run("I", "pit", "22C9:0473", None, text, rc, seconds)
     fails = [f for f in fails if f != "missing/default master volume log line"]
@@ -282,18 +317,9 @@ def run_volume_case(exe: Path, game: Path, tag: str, volume: str, mute: str,
 def run_invalid(exe: Path, game: Path, sound: str, seconds: int, verbose: bool):
     tag = f"inv_{ord(sound):02X}"
     d = ROOT / "work" / "audio_tests" / f"case_{tag}"
-    log = ROOT / "work" / "audio_tests" / f"log_{tag}.txt"
+    log = log_path(tag)
     make_game_dir(d, game, sound)
-    env = os.environ.copy()
-    env.update({
-        "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
-        "SIMEARTH_WATCHDOG": str(seconds), **test_clock.env(),
-    })
-    with open(log, "wb") as lf:
-        rc = subprocess.call([str(exe), "--game-dir", str(d)],
-                             cwd=str(ROOT), stdout=lf, stderr=subprocess.STDOUT,
-                             env=env)
-    text = read_log(log)
+    rc, text = launch(exe, d, log, {}, seconds, "video")
     fails = []
     if rc != 1:
         fails.append(f"exit code {rc}, expected 1")
@@ -422,51 +448,31 @@ def main() -> int:
             fails = run_case(exe, game, sound, kind, isr, covox_base,
                              args.seconds, args.verbose)
             ran += 1
-            print(f"{'PASS' if not fails else 'FAIL'} Sound Mode {sound} "
-                  f"({desc})")
-            for f in fails:
-                print("    FAIL:", f)
-            failures += len(fails)
+            failures += report(log_path(f"{ord(sound):02X}"), f"{sound} ({desc})",
+                               fails)
     for sound in INVALID:
         if only is not None and sound not in only:
             continue
         fails = run_invalid(exe, game, sound, args.seconds, args.verbose)
         ran += 1
-        print(f"{'PASS' if not fails else 'FAIL'} Sound Mode {sound} (invalid, rejected)")
-        for f in fails:
-            print("    FAIL:", f)
-        failures += len(fails)
+        failures += report(log_path(f"inv_{ord(sound):02X}"),
+                           f"{sound} (invalid, rejected)", fails)
 
     auto_ok = True
     if only is None or "I" in only:
         # Default sound system: original Sound Mode I is upgraded to AdLib/OPL2
         # (highest-fidelity original option) unless --sound config/pc is given.
         d = ROOT / "work" / "audio_tests" / "case_auto"
-        log = ROOT / "work" / "audio_tests" / "log_auto.txt"
+        log = log_path("auto")
         make_game_dir(d, game, "I")
-        env = os.environ.copy()
-        env.update({
-            "SIMEARTH_TRACE": "1", "SIMEARTH_HEADLESS": "1",
-            "SIMEARTH_WATCHDOG": "2", "SIMEARTH_SNAP_MS": "800",
-            **test_clock.env(),
-        })
-        env.pop("SIMEARTH_SOUND", None)
-        with open(log, "wb") as lf:
-            rc = subprocess.call([str(exe), "--game-dir", str(d)],
-                                 cwd=str(ROOT), stdout=lf,
-                                 stderr=subprocess.STDOUT, env=env)
-        text = read_log(log)
+        rc, text = launch(exe, d, log, {"SIMEARTH_SNAP_MS": "800"}, 2, "sound")
         fails = check_run("A", "adlib", "22C9:0596", None, text, rc, 2)
         if "[CFG] sound mode I -> A" not in text:
             fails.append("missing default sound mode I -> A upgrade log")
         if "[PIT] ch2 divisor=4096" in text:
             fails.append("default sound path stayed on PC speaker")
         ran += 1
-        print(f"{'PASS' if not fails else 'FAIL'} Sound Mode I "
-              f"(default auto -> AdLib/OPL2)")
-        for f in fails:
-            print("    FAIL:", f)
-        failures += len(fails)
+        failures += report(log, "I (default auto -> AdLib/OPL2)", fails)
         auto_ok = not fails
 
     if only is None or "I" in only:
@@ -475,11 +481,8 @@ def main() -> int:
         fails = run_scale_case(exe, game, "I", "pit", "22C9:0473", None,
                                1, 4, args.verbose)
         ran += 1
-        print(f"{'PASS' if not fails else 'FAIL'} Sound Mode I "
-              f"(TIME_SCALE=4 fast-forward PIT0/INT08 rate)")
-        for f in fails:
-            print("    FAIL:", f)
-        failures += len(fails)
+        failures += report(log_path(f"scale4_{ord('I'):02X}"),
+                           "I (TIME_SCALE=4 fast-forward PIT0/INT08 rate)", fails)
 
     if only is None or "I" in only:
         for tag, vol, mute, ev, em in [
@@ -490,12 +493,9 @@ def main() -> int:
             fails = run_volume_case(exe, game, tag, vol, mute, ev, em, 1,
                                     args.verbose)
             ran += 1
-            print(f"{'PASS' if not fails else 'FAIL'} Sound Mode I "
-                  f"(env SIMEARTH_VOLUME={vol} SIMEARTH_MUTE={mute} "
-                  f"-> {ev}% mute={em})")
-            for f in fails:
-                print("    FAIL:", f)
-            failures += len(fails)
+            failures += report(log_path(tag),
+                               f"I (env SIMEARTH_VOLUME={vol} SIMEARTH_MUTE={mute} "
+                               f"-> {ev}% mute={em})", fails)
 
     unit_checks = unit_fails = 0
     if not args.no_unit:

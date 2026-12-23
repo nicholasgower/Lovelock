@@ -36,6 +36,7 @@
 #endif
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
+#include "recomp/audio_mixer.h"
 #include "recomp/enhancements.h"
 #include "recomp/crash_report.h"
 #include "recomp/file_dialog.h"
@@ -286,7 +287,7 @@ int recomp_dispatch(CPU *cpu, unsigned seg, unsigned off)
 static int g_spk_calls;
 static int g_spk_on;
 static unsigned g_spk_freq;
-static int g_master_mute_state;
+static unsigned g_mute_source_state;
 static int g_master_mute_calls;
 static float g_master_gain_state = 1.0f;
 void audio_set_speaker(int on, unsigned freq)
@@ -296,12 +297,18 @@ void audio_set_speaker(int on, unsigned freq)
     g_spk_freq = freq;
 }
 void audio_set_master_volume(float gain) { g_master_gain_state = gain; }
-void audio_set_master_mute(int mute)
+void audio_set_mute_source(unsigned source, int on)
 {
     g_master_mute_calls++;
-    g_master_mute_state = mute ? 1 : 0;
+    g_mute_source_state = on ? g_mute_source_state | source
+                             : g_mute_source_state & ~source;
 }
-int audio_get_master_mute(void) { return g_master_mute_state; }
+unsigned audio_mute_sources(void) { return g_mute_source_state; }
+void audio_set_master_mute(int mute)
+{
+    audio_set_mute_source(AUDIO_MUTE_USER, mute);
+}
+int audio_get_master_mute(void) { return (g_mute_source_state & AUDIO_MUTE_USER) != 0; }
 static int g_reference_synth;
 void audio_set_reference_synth(int on) { g_reference_synth = on; }
 int audio_get_reference_synth(void) { return g_reference_synth; }
@@ -3540,7 +3547,7 @@ static void test_enhancements_hook_layer(void)
     memset(g_enh_last, 0, sizeof g_enh_last);
     memset(g_enh_file_ops, 0, sizeof g_enh_file_ops);
     g_enh_last_path[0] = '\0';
-    g_master_mute_state = 0;
+    g_mute_source_state = 0;
     g_master_mute_calls = 0;
     CHECK(!enhancements_enabled());
     CHECK(enhancements_hook_count() == 0);
@@ -3566,7 +3573,7 @@ static void test_enhancements_hook_layer(void)
                                    SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME) == 0);
     CHECK(enhancements_total_dispatches() == 0);
     CHECK(enhancements_total_hook_fires() == 0);
-    CHECK(g_master_mute_calls == 0 && g_master_mute_state == 0);
+    CHECK(g_master_mute_calls == 0 && audio_mute_sources() == 0);
 
     /* Spec validation and feature-name normalization. */
     CHECK(enhancements_check_spec("") == 0);
@@ -3802,23 +3809,46 @@ static void test_enhancements_hook_layer(void)
     CHECK(enhancements_feature_enabled("mute_focus"));
     CHECK(!enhancements_feature_enabled("guest-trace"));
     enhancements_dispatch_focus(&g_cpu, 0);
-    CHECK(g_master_mute_state == 1);
+    CHECK(audio_mute_sources() != 0);
     {
         int calls = g_master_mute_calls;
         enhancements_dispatch_focus(&g_cpu, 0);
         CHECK(g_master_mute_calls == calls); /* duplicate loss is inert */
     }
     enhancements_dispatch_focus(&g_cpu, 1);
-    CHECK(g_master_mute_state == 0);
+    CHECK(audio_mute_sources() == 0);
     CHECK(enhancements_hook_fires("mute-focus") == 3);
     audio_set_master_mute(1); /* user-muted baseline stays muted on refocus */
     enhancements_dispatch_focus(&g_cpu, 0);
-    CHECK(g_master_mute_state == 1);
+    CHECK(audio_mute_sources() != 0);
     enhancements_dispatch_focus(&g_cpu, 1);
-    CHECK(g_master_mute_state == 1);
+    CHECK(audio_mute_sources() != 0);
     audio_set_master_mute(0);
     CHECK(enhancements_event_fires(ENH_EVENT_INPUT_FOCUS) == 5);
+    /* A mute changed while unfocused is kept, and unmuting stays silent (#69). */
+    enhancements_dispatch_focus(&g_cpu, 0);
+    audio_set_master_mute(1);
+    enhancements_dispatch_focus(&g_cpu, 1);
+    CHECK(audio_get_master_mute() == 1);
+    enhancements_dispatch_focus(&g_cpu, 0);
+    audio_set_master_mute(0);
+    CHECK(audio_mute_sources() != 0);
+    enhancements_dispatch_focus(&g_cpu, 1);
+    CHECK(audio_get_master_mute() == 0);
+    CHECK(audio_mute_sources() == 0);
+    /* A minimized window stays silent through every focus change. */
+    enhancements_dispatch_focus(&g_cpu, 0);
+    audio_set_mute_source(AUDIO_MUTE_MINIMIZED, 1);
+    enhancements_dispatch_focus(&g_cpu, 1);
+    CHECK(audio_mute_sources() == AUDIO_MUTE_MINIMIZED);
+    enhancements_dispatch_focus(&g_cpu, 0);
+    audio_set_mute_source(AUDIO_MUTE_MINIMIZED, 0);
+    CHECK(audio_mute_sources() == AUDIO_MUTE_FOCUS);
+    /* Turning the feature off while unfocused clears only its own source. */
+    audio_set_master_mute(1);
     enhancements_reset();
+    CHECK(audio_mute_sources() == AUDIO_MUTE_USER);
+    audio_set_master_mute(0);
 
     /* reference-audio selects the synth variant and clears it on reset. */
     CHECK(g_reference_synth == 0);
@@ -3896,7 +3926,7 @@ static void test_enhancements_hook_layer(void)
     g_master_mute_calls = 0;
     enhancements_dispatch_focus(&g_cpu, 0);
     CHECK(!enhancements_enabled());
-    CHECK(g_master_mute_calls == 0 && g_master_mute_state == 0);
+    CHECK(g_master_mute_calls == 0 && audio_mute_sources() == 0);
     CHECK(enhancements_hook_count() == 0);
     CHECK(enhancements_guest_enter(&g_cpu,
                                    SIMEARTH_SYM_MZ_ENTRY_LIFTED_NAME) == 0);

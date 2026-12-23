@@ -157,6 +157,7 @@ value came from:
 | Display | `display_scaling` | `--display-scaling auto\|integer\|fit` | CLI > env `SIMEARTH_DISPLAY_SCALING` > prefs > default (`auto`) | **Hot-swappable** | The next frame is placed with the new rule. |
 | Audio | `volume` | `--volume 0..100` | CLI > env `SIMEARTH_VOLUME` > prefs > default (`100`) | **Hot-swappable** | `audio_set_master_volume(v/100)` at the final mixed-PCM boundary (no guest/PIT change) and updates `SIMEARTH_VOLUME`; step ±5. |
 | Audio | `mute` | `--mute` / `--no-mute` | CLI > env `SIMEARTH_MUTE` > prefs > default (`off`) | **Hot-swappable** | `audio_set_master_mute()` and updates `SIMEARTH_MUTE`. |
+| Audio | `mute_minimized` | `--mute-minimized` / `--no-mute-minimized` | CLI > env `SIMEARTH_MUTE_MINIMIZED` > prefs > default (`off`) | **Hot-swappable** | Sets or clears its own [mute source](AUDIO.md#mute-sources) at once, also when the window is already minimized. |
 | Saves | `save_backups` | `--save-backups` / `--no-save-backups` | CLI > env `SIMEARTH_SAVE_BACKUPS` > prefs > default (`on`) | **Hot-swappable** | Runtime backup check reads `SIMEARTH_SAVE_BACKUPS` before each write-intent save open; the overlay updates the env var and prefs. |
 | Audio | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
 | Audio | `gain_speaker` | `--gain-speaker 0..200` | CLI > env `SIMEARTH_GAIN_SPEAKER` > prefs > default (`100`) | **Hot-swappable** | Level of one synth in percent; step ±10.  `audio_set_source_gain()` fades to it over 10 ms ([AUDIO.md](AUDIO.md#7-mixer)). |
@@ -481,6 +482,8 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `wheel:x:y:n` | n notches, positive = up |
 | `click:x:y` | a left click through `ui_wndproc` or the SDL mouse handler; it reaches the game when no page is open |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
+| `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
+| `window:start-unfocused` | SDL2 windows, including SDL's `dummy` driver: act as if the window opened without focus.  The time is ignored |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `stall:ms` | sleep on the main thread, like a busy PC; see [TESTING.md](TESTING.md#script-holds) |
 | `snap:name` | write the composed client area to `work/ui_<name>.ppm` |
@@ -515,17 +518,17 @@ every C test it finds:
 | Test | Checks | Covers |
 |------|--------|--------|
 | `tools/host_tests/error_page_test.c` | 3282 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
-| `tools/host_ui_test.c` | 365 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
-| `tools/host_tests/host_settings_test.c` | 2649 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1426 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_ui_test.c` | 369 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
+| `tools/host_tests/host_settings_test.c` | 2732 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
+| `tools/host_tests/settings_tabs_test.c` | 1480 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
 | `tools/host_tests/win_args_test.c` | 13 | quoting of restart arguments on Windows, checked with a real child process |
-| `tools/host_tests/settings_render_test.c` | 4649 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
+| `tools/host_tests/settings_render_test.c` | 4764 | the settings page at 11 client sizes from 200x110 to 3840x2160: closed-frame identity, visible rows, hit tests |
 | `tools/host_tests/dashboard_test.c` | 1462 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |
-| `tools/host_tests/host_actions_test.c` | 668 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
+| `tools/host_tests/host_actions_test.c` | 805 | host shortcuts: key names, dispatch, release after focus loss, conflicts, capture, profiles, damaged and newer files |
 | `tools/host_tests/page_shortcuts_test.c` | 272 | the Keyboard shortcuts page by keyboard and mouse at 4 client sizes |
 | `tools/host_tests/script_clock_test.c` | 46 | the script clock and its holds ([TESTING.md](TESTING.md#script-holds)) |
 | `tools/host_tests/window_state_test.c` | 873 | the remembered window ([QOL.md](QOL.md#remembered-window)): text format and damage, monitor changes, clamping, overrides, tracking, one-off options, reset |
@@ -543,9 +546,11 @@ values with `tools/golden/host_settings.json`, recorded before the settings move
 into the table and extended for each option added since.
 
 With `--exe` the runner also boots the game headlessly: 14 settings, prefs,
-reset and restart cases, 16 shortcut cases (below), then 5 client areas (640x350, 1280x700, 1920x1050 and two
+reset and restart cases, 16 shortcut cases (below), 5 mute cases that send
+focus and minimize events in every order, then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
-SDL's invisible `dummy` video driver at scales 1x to 3x, and 13 that save and
+SDL's invisible `dummy` video driver at scales 1x to 3x, 4 that check
+the focus at the start, and others that save and
 restore the window there.  Two more cases check that a headless run ignores the
 remembered window.  Each client case
 checks that frames before opening and after closing hold only exact scaled game

@@ -78,18 +78,19 @@ uncurated `fn_XXXXX` bodies are intentionally not in the metadata table.
 
 ### `mute-focus`
 
-Mutes the host audio output while the interactive window is unfocused and
-restores the prior host mute state on focus gain:
+Mutes the host audio output while the interactive window is unfocused.  It has its
+own mute source ([AUDIO.md](AUDIO.md#mute-sources)), so it never changes the user's
+mute:
 
 - On **focus lost** (Win32 `WM_KILLFOCUS`/`WM_ACTIVATE(WA_INACTIVE)`, SDL2
-  `SDL_WINDOWEVENT_FOCUS_LOST`), saves the current master mute state and calls
-  `audio_set_master_mute(1)`.
+  `SDL_WINDOWEVENT_FOCUS_LOST`), sets `AUDIO_MUTE_FOCUS`.
 - On **focus gained** (`WM_SETFOCUS`/`WM_ACTIVATE` active, SDL2
-  `SDL_WINDOWEVENT_FOCUS_GAINED`), restores the saved value.  A user who
-  started muted (`--mute`/`SIMEARTH_MUTE=1`) therefore stays muted.
+  `SDL_WINDOWEVENT_FOCUS_GAINED`), clears it.  A user who is muted stays muted,
+  also when they changed Mute while the window was unfocused.
 - Duplicate focus-lost events are inert; transitions log
   `[ENH] mute-focus focus=lost muted=1 saved=<0|1>` and
-  `[ENH] mute-focus focus=gained muted=<0|1>`.
+  `[ENH] mute-focus focus=gained muted=<0|1>`.  `saved` is the user's mute;
+  `muted` is whether the output is still silent, for any reason.
 - Only the host master gain boundary in `audio.c` is touched: guest PIT/PIT
   ISRs, synth state and PCM samples are unchanged apart from the intended mute.
   Headless behavior is verified deterministically in
