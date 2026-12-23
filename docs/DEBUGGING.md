@@ -298,7 +298,9 @@ Useful extra trace tools:
 
 - `SIMEARTH_TRACE=1`: `[sp]` prints only the first 140 lifted entries; the
   recent ring is `TRACE_RING = 4096` and `recomp_trace_dump` prints the last
-  4096 calls at terminate/exit, while `trace_recent` prints the last 24.
+  4096 calls when the game exits, while `trace_recent` prints the last 24.
+  Without `SIMEARTH_TRACE`, the 4096 calls are printed only for a nonzero
+  exit code.
 - Overrides that return early from `recomp_enter()` skip the normal body and
   do not contribute recursive entries to the trace ring, so a fixed trace
   looks much shorter than the pre-fix recursion flood.
