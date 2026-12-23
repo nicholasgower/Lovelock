@@ -305,7 +305,7 @@ class Suite:
         """The shortcuts file is not read, and a change is not written to it."""
         keys = ["press:F5", "press:F11", "press:F9", "press:TAB", "press:TAB",
                 "press:END", *["press:UP"] * overlay_rows.ups_from_end("SHORTCUTS"),
-                "press:ENTER", "press:DOWN", "press:ENTER", "press:F6", "press:ESC", "press:ESC", "press:F6"]
+                "press:ENTER", "press:DOWN", "press:ENTER", "press:CTRL+F5", "press:ESC", "press:ESC", "press:CTRL+F5"]
         script = ";".join(f"{300 + 60 * i}:{k}" for i, k in enumerate(keys))
         body = b"version = 1\nprofile = default\n\n[default]\nfullscreen = F5\n"
         for name, old in (("custom", body), ("broken", b"nonsense\n"), ("none", None)):
