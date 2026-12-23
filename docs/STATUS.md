@@ -154,9 +154,9 @@ link here from other documents.
   EGA limits.  Headless default remains 640x350; covered by the `virtual_*`
   playtests and both C selftests.  Real interactive resize/fullscreen has not
   been tested (`docs/QOL.md`).
-- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 61/61
+- **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 62/62
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  10,731 game-free C checks + 35 headless boot cases (38 on SDL2) for the tabbed F9 settings
+  11,356 game-free C checks + 35 headless boot cases (38 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 420 recorded option cases.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings

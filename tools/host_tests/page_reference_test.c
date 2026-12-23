@@ -22,7 +22,7 @@ static void press(void *u) { (void)u; }
 static const HostActionDef g_defs[] = {
     { "overlay", "Settings", "F9", press, NULL, NULL },
     { "screenshot", "Screenshot", "F12", press, NULL, NULL },
-    { "reference", "Reference", "F10", press, NULL, NULL },
+    { "reference", "Reference", "Ctrl+F2", press, NULL, NULL },
 };
 enum { DEFS = sizeof g_defs / sizeof g_defs[0], SHOT = 1 };
 

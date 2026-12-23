@@ -766,16 +766,16 @@ class BootSuite:
         r2, fails = run("rebind_held", [
             *open_page, "press:DOWN", "press:ENTER",
             "down:CTRL", *hold("BACKSPACE"), "up:CTRL",
-            "press:UP", "press:ENTER", *hold("F7"),
-            *hold("F7"), *hold("F7"),
-            "press:CTRL+BACKSPACE", *hold("F7")], ["+1D", "-1D"])
+            "press:UP", "press:ENTER", *hold("F10"),
+            *hold("F10"), *hold("F10"),
+            "press:CTRL+BACKSPACE", *hold("F10")], ["+1D", "-1D"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
         if ids != ["overlay", "fullscreen", "overlay"]:
             fails.append(f"host actions {ids}")
         saved2 = r2["dir"] / "prefs.shortcuts.ini"
         text = saved2.read_text(encoding="ascii") if saved2.is_file() else ""
         if ("fullscreen = Ctrl+Backspace, Alt+Enter\n" not in text or
-                "overlay = F7\n" not in text):
+                "overlay = F10\n" not in text):
             fails.append(f"saved {text!r}")
         if (r2["text"].count("[UI] open"), r2["text"].count("[UI] close")) != (2, 1):
             fails.append("a held key toggled the overlay more than once")
@@ -783,12 +783,16 @@ class BootSuite:
 
         # The reference takes its shortcut and everything typed in it.  Its
         # shortcut closes it too, held keys act once, and it stays shut while
-        # the settings are open.
+        # the settings are open.  Ctrl is released once, on opening.  Plain F1
+        # and F2 still go to the game.
         r2, fails = run("reference", [
-            "press:F10", "press:T", "press:SPACE", "press:ENTER", "press:ESC",
-            "press:F10", *hold("F10"), "press:A", "press:ESC", "press:T",
-            "press:F9", "press:F10", "press:ESC", "press:F2"],
-            ["+14", "-14", "+3C", "-3C"])
+            "press:CTRL+F2", "press:T", "press:SPACE", "press:ENTER",
+            "press:ESC", "press:CTRL+F2",
+            "down:CTRL", *hold("F2"), "up:CTRL", "press:A", "press:ESC",
+            "press:T", "press:F9", "press:CTRL+F2", "press:ESC",
+            "press:F1", "press:F2"],
+            ["+1D", "-1D", "+1D", "-1D", "+14", "-14", "+3B", "-3B",
+             "+3C", "-3C"])
         ids = re.findall(r"\[HOST\] action id=(\w+)", r2["text"])
         if ids != ["reference", "reference", "overlay"]:
             fails.append(f"host actions {ids}")
@@ -879,8 +883,9 @@ class BootSuite:
 
     @staticmethod
     def audio_row_h(view_h: int) -> int:
-        """16 rows share what the title, tabs, description and footer leave."""
-        return min(18, (view_h - 20 - 144) // 16)
+        """The rows share what the title, tabs, description and footer leave,
+        but get at least 10 px; then the list scrolls."""
+        return max(10, min(18, (view_h - 20 - 144) // AUDIO_ROWS))
 
     def client_script(self, scale: int, view_w: int, view_h: int) -> str:
         """Open F9, click the Audio tab and Mute, open and cancel the restart dialog and close,
@@ -892,7 +897,7 @@ class BootSuite:
         tab_y = (top + 22 + 9) * scale
         row0 = top + 44
         mute = (row0 + 1 * row_h + row_h // 2) * scale
-        restart = (row0 + 14 * row_h + row_h // 2) * scale
+        restart = (row0 + (AUDIO_ROWS - 2) * row_h + row_h // 2) * scale
         # Confirm dialog: 420x146 centered, buttons 120x18 inset 12,10.
         cancel_x = ((view_w - 420) // 2 + 12 + 60) * scale
         cancel_y = ((view_h - 146) // 2 + 146 - 28 + 9) * scale
@@ -989,6 +994,11 @@ class BootSuite:
                          prefs_body=body, env_extra=env, seconds=8,
                          ui_script=self.client_script(k, 640, 350))
             self.check_client(f"sdl_dummy_{k}x", r, size, k, (min(k, 2), 0, 0))
+
+
+# Rows of the Audio tab: its settings, two tones and the five common actions.
+AUDIO_ROWS = 7 + (ROOT / "src/recomp/host/host_settings.c").read_text(
+    encoding="utf-8").count(".tab = HOST_TAB_AUDIO,")
 
 
 def main() -> int:

@@ -1819,11 +1819,12 @@ static void ui_host_ui_log(void *user, const char *line)
 
 /* Only a person pressing the button may make a sound: scripted runs may have
  * a real sound device open. */
-static int ui_host_ui_test_tone(void *user)
+static int ui_host_ui_test_tone(void *user, int speaker)
 {
     const char *script = getenv("SIMEARTH_UI_SCRIPT");
     (void)user;
-    return script && *script ? 0 : audio_play_test_tone();
+    if (script && *script) return 0;
+    return speaker ? audio_play_speaker_tone() : audio_play_test_tone();
 }
 
 static void ui_host_ui_meters(void *user, AudioMeters *out)
@@ -1889,7 +1890,7 @@ static const HostActionDef g_ui_actions[] = {
       ui_action_screenshot, NULL, &g_ui_shot_actions[1] },
     { "screenshot_reveal", "Show the last screenshot", "Shift+F12",
       ui_action_screenshot, NULL, &g_ui_shot_actions[2] },
-    { UI_ACTION_REFERENCE, "Open or close the reference", "F10",
+    { UI_ACTION_REFERENCE, "Open or close the reference", "Ctrl+F2",
       ui_action_reference, NULL, NULL },
 };
 
@@ -4834,6 +4835,8 @@ HOST_APPLY_MIXER(gain_tandy, audio_set_source_gain(AUDIO_SRC_TANDY, v->i))
 HOST_APPLY_MIXER(balance, audio_set_balance(v->i))
 HOST_APPLY_MIXER(mono, audio_set_mono(v->i))
 HOST_APPLY_MIXER(limiter, audio_set_limiter(v->i))
+HOST_APPLY_MIXER(speaker_tone, audio_set_speaker_tone(v->i))
+HOST_APPLY_MIXER(speaker_cutoff, audio_set_speaker_cutoff(v->i))
 
 int host_apply_screenshot_format(const HostSettingValue *v, char *err,
                                  size_t errsz)

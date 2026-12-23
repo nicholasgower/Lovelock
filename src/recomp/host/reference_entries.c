@@ -145,8 +145,9 @@ static const HostReferenceEntry g_entries[] = {
       "The Audio tab of the settings ({overlay}) has a level for each kind of "
       "sound hardware.  Balance turns the left or right side down, and Mono "
       "plays everything on both sides.  Limiter turns loud peaks down so that "
-      "they do not distort.",
-      "audio mixer gain balance mono limiter stereo", NULL,
+      "they do not distort.  In PC speaker mode, Speaker tone can "
+      "make the buzz softer.",
+      "audio mixer gain balance mono limiter stereo tone buzz", NULL,
       "docs/AUDIO.md, section 7; host_settings.c" },
     { "sound_device", HOST_REF_PICTURE_SOUND, "Sound hardware",
       "SimEarth was made for several kinds of sound hardware, and each sounds "
