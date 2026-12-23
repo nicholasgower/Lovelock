@@ -100,8 +100,10 @@ INT 16h.  This is exactly the PC behavior: hotkeys are consumed by the game
 hook, normal characters/Enter pass through to INT 16h.
 
 The runtime delivers keyboard events as hardware INT 09h IRQs through the
-shared `runtime_service_polls()` path.  It is called from `recomp_enter` at
-lifted-function entry, from `recomp_tick()` on lifted loop back-edges
+shared `runtime_service_polls()` path.  It is called at
+lifted-function entry (`recomp_enter_site`: every 16 calls, and always for
+functions with a host hook, which include the ones wait loops spin on;
+`SIMEARTH_ENTER_POLL=<n>` is a test override), from `recomp_tick()` on lifted loop back-edges
 (`RECOMP_TICK(cpu)` emitted by lift16; enabled by defining `RECOMP_IRQ` in both
 Win32 and CMake builds, budget 8192 iterations, re-armed in `recomp_tick`;
 `SIMEARTH_TICK_BUDGET=<n>` is a test override), and directly when a blocking
@@ -238,7 +240,7 @@ runs `platform_ui_poll()` from there.  Current results (Windows MSVC Release):
 ## 6. Remaining limits / intentional differences
 
 - Hardware interrupts are dispatched cooperatively on the main thread at
-  lifted-function boundaries (`recomp_enter`), every 8192 loop back-edges
+  lifted-function boundaries (`recomp_enter_site`, every 16 calls), every 8192 loop back-edges
   (`recomp_tick`, overridable with `SIMEARTH_TICK_BUDGET` for tests), and
   blocking input waits; this is not a separate preemptive CPU thread, so
   instruction-level latency still differs from DOSBox.  Nested IRQ polling is

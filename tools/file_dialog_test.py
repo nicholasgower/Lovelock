@@ -31,6 +31,8 @@ import sys
 import time
 from pathlib import Path
 
+import test_clock
+
 ROOT = Path(__file__).resolve().parent.parent
 
 KEY_ENTER = "1c0d"
@@ -147,6 +149,7 @@ def run_case(name: str, game: Path, work: Path, exe: Path, keys: str,
         "SIMEARTH_HEADLESS": "1",
         "SIMEARTH_TRACE": "1",
         "SIMEARTH_WATCHDOG": str(seconds),
+        **test_clock.env(),
         "SIMEARTH_KEY_SCRIPT": keys,
         "SIMEARTH_MOUSE_SCRIPT": mouse_script(mouse),
     })
@@ -378,7 +381,9 @@ def main() -> int:
         "SIMEARTH_DIR",
         r"C:\Users\steph\Documents\emulators\emulators\DOS\roms\SimEarth"))
     ap.add_argument("--verbose", action="store_true")
+    test_clock.add_argument(ap)
     args = ap.parse_args()
+    test_clock.configure(args)
 
     exe = Path(args.exe).resolve()
     src_game = Path(args.game_dir).resolve()

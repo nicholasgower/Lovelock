@@ -626,7 +626,7 @@ if ($opt.FullTests) {
         @{ Name = 'save_backup_test';     ArgList = @('tools/save_backup_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'save_atomic_test';     ArgList = @('tools/save_atomic_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'file_dialog_test';     ArgList = @('tools/file_dialog_test.py', '--exe', $ExePath, '--game-dir', $GameDir) },
-        @{ Name = 'playtest';             ArgList = @('tools/playtest.py', '--exe', $ExePath, '--game-dir', $GameDir) },
+        @{ Name = 'playtest';             ArgList = @('tools/playtest.py', '--all', '--exe', $ExePath, '--game-dir', $GameDir) },
         @{ Name = 'conformance';          ArgList = @('tools/conformance.py', 'run', '--scenario', 'all', '--check', '--recomp-exe', $ExePath, '--game-dir', $GameDir) }
     )
     foreach ($step in $fullSteps) {

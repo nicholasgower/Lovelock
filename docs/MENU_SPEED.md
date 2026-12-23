@@ -107,6 +107,11 @@ calls by the far return `CS` placed on the guest stack (`SEG_0D85`).
   Pausing makes no sound, however often it is repeated.
 - Relative/Absolute handlers set `DGROUP:1B54` to `1` (relative) or `0`
   (absolute), then refresh marks via `fn_0BA90`.
+- The keys `0` to `3` post raw commands `0x53` to `0x50` from `menu_key_table`
+  (`DGROUP:1052`, [GUEST_UI.md](GUEST_UI.md#5-events)), bypassing the menu.
+  `ultra_patch_menu` adds 2 to those four targets, so they stay Pause, Slow,
+  Moderate and Fast.  Nothing else in the table is a Speed command, and the table is
+  not saved.
 - `fn_0BA90` (`0BA9:0000`, linear `0xBA90`) refreshes menu check marks.  For
   Speed it loops `SI=0x50..0x53`, compares `DGROUP:0D32` to `SI-0x50`, and
   calls `fn_0CDC8(command, 0x10 or 0x20)`.  `fn_0CDC8` (linear `0xCDC8`)
@@ -218,7 +223,8 @@ so check marks, title and messages stay right.
   an open overlay, lost focus or a minimized window.  The game resumes, at its
   former speed, when nobody holds one.
 - **Priority:** a pause by any owner but the player, then turbo, then the player's
-  pause, then the running speed.  So turbo works from Pause and returns to it.
+  pause, then the running speed.  So turbo works from Pause and returns to it.  A
+  pause by any other owner ends turbo.
 - **The Speed menu wins.**  What the player picks there replaces the wanted speed and
   ends turbo; releasing the turbo key later changes nothing.
 - **Order:** pausing goes ahead of queued commands and calls, resuming behind.
@@ -278,11 +284,12 @@ alternate stacks at `B272`/`95B2`/`92B2` are excluded).
 
 ## Verification and pitfalls
 
-- `tools/playtest.py` `speed_dates` selects Ultra Fast (row y=42) and
-  asserts its 1.3 s title-clock OCR delta is about twice Fast's delta
-  (tolerance 1.7x-2.4x; observed 105-120M vs 60M years).  Enter keys during
-  the Ultra window dismiss random event-notice modals that would otherwise
-  freeze the clock measurement.
+- `test_speed_menu` in `tools/runtime_selftest.c` checks the pacing with a fake
+  timer: 3 ticks per step for Fast, 1 and 2 in turn for Ultra Fast.
+- `tools/playtest.py` `speed_dates` selects each speed and asserts that the title
+  shows it and the clock advances.  It does not compare rates, because a busy host
+  stretches wall-clock windows.  Enter keys during the Ultra window dismiss event
+  notices that would otherwise freeze the clock.
 - `tools/playtest.py` `menu_titles` holds the Speed menu open and asserts the
   rendered top-to-bottom option order is Uncapped, Ultra Fast, Fast,
   Moderate, Slow, Pause by matching the six row glyph bitmaps (excluding

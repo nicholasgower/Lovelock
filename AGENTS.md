@@ -61,6 +61,7 @@ py -3.14 tools/lift_simearth.py
 py -3.14 tools\check_symbols.py
 py -3.14 tools\check_symbols.py --selftest
 py -3.14 tools\check_docs.py
+py -3.14 tools\check_hook_names.py
 py -3.14 tools\crash_triage.py --selftest
 py -3.14 tools\debug_run.py --selftest
 py -3.14 tools\inspect_miss.py --selftest
@@ -108,9 +109,12 @@ keyboard/mouse input on both Win32 GDI and SDL2 builds through New Planet,
 Save/Load/Quit, resizing and window close, ~23 s per build with default
 `--time-scale 4` (guest timer 4x, settle sleeps 2x shorter; ~42 s at
 `--time-scale 1`).  `playtest.py` is
-headless and runs scenarios in parallel by default (`--jobs`, default
-`min(8, cpu_count//2)` = 8 here; `--jobs 1` is sequential).  The full suite takes ~100 s with 8 workers on this
-16-core/24-thread host; `--only name1,name2 --verbose` runs a subset.
+headless and runs scenarios in parallel (`--jobs`, default 4).  It and the other
+suites that boot the game use a virtual clock, so waits cost no time;
+`--real-time` turns that off (`docs/TESTING.md`, "Virtual clock").
+`--only name1,name2 --verbose` runs a subset.  `uncapped_long_run` runs only with
+`--all` (release checks) or by name: run it after changing guest stack handling,
+simulation overrides, pacing or the lifter.
 
 CMake also works: `cmake -S . -B build/cmake` then
 `cmake --build build/cmake --config Release -- /m` (MSVC VS18 generator,
@@ -205,6 +209,7 @@ add status history or counts here; put details in the topic doc.
 | Host settings table, F9 overlay and restart | `docs/OVERLAY.md` |
 | Audio / video | `docs/AUDIO.md` / `docs/VIDEO.md` |
 | Saves and snapshots | `docs/SAVE_FORMAT.md` |
+| CPU use, benchmarks, hot code | `docs/PERFORMANCE.md` |
 | Crashes, dispatch misses, stack problems | `docs/DEBUGGING.md`, `docs/CRASH.md` |
 | Lift driver, overlays, binary layout | `docs/LIFT.md`, `docs/ANATOMY.md` |
 | Tests, playtests, DOSBox comparison | `docs/TESTING.md`, `docs/PLAYTEST.md`, `docs/CONFORMANCE.md` |

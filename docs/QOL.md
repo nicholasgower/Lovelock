@@ -346,9 +346,9 @@ id=...` for translated printable keys.
 | Save a screenshot | F12 |
 | Copy the last screenshot | Ctrl+F12 |
 | Show the last screenshot | Shift+F12 |
-| Pause or resume | F5, Pause |
-| Slower, faster | F6, F7 |
-| Turbo while held | F8 |
+| Pause or resume | Pause |
+| Slower, faster | Ctrl+F6, Ctrl+F7 |
+| Turbo while held | F10 |
 | Quick-save to slot 1, 2, 3 | Ctrl+1, Ctrl+2, Ctrl+3 |
 | Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
 
@@ -356,7 +356,7 @@ id=...` for translated printable keys.
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
 resume at.  Turbo runs Uncapped until you let go, then returns to the speed or pause
 from before.  A speed picked in the menu, or the pause key, ends turbo.  A short
-message in the corner shows the result; it is never in screenshots or saves.  The
+message at the top shows the result; it is never in screenshots or saves.  The
 shortcuts need a planet, and do nothing while a game dialog is open.
 
 **Quick slots** save and load without the game's dialogs.  If you edited the planet
@@ -382,18 +382,19 @@ shortcuts...**.  Each function can have two shortcuts.
 The mouse works too: click a shortcut to change it, or use the buttons.
 
 - **Conflicts.**  Lovelock asks before it takes a key from another function or from
-  the game.  It knows the game's own hotkeys (arrows, Home, End, PageUp, PageDown,
-  keypad 5, Insert, Delete, Space, F1, Ctrl+P, Ctrl+A, Ctrl+Z, keypad + and -) by
-  reading its hotkey table, and treats every key that types a character, plus
+  the game.  It reads the game's two key tables: one for the pointer and view
+  (arrows, Home, End, PageUp, PageDown, keypad 5, Insert, Delete, Space, F1, Ctrl+P,
+  Ctrl+A, Ctrl+Z, keypad + and -) and one for menus (F2 to F8 and Alt with F, W, M, G,
+  O, S or D open a menu; 0 to 3 set the speed; Ctrl with N, S, L, E, M, O, G, H, R, T,
+  U, D or X runs a command).  It also treats every key that types a character, plus
   Enter, Tab, Backspace and the like, as used by the game.  With a `--keymap`, it
-  checks the key the game would receive.  Ctrl or Alt with a letter that is not on
-  this list gives no warning, although a game menu might use it.
+  checks the key the game would receive.
 - **Not allowed:** Esc, Alt+Tab, Alt+F4, and modifier or lock keys on their own.
 - **Profiles** are named sets of shortcuts, eight at most.  Select the Profile row,
   then Left/Right switches, Enter makes a copy under a new name, Delete deletes and
   Backspace resets all shortcuts in it.
-- **Extra modifiers.**  F-keys and Enter also work with more modifiers held than
-  the shortcut has, so Shift+F11 is F11.  Other keys need an exact match.
+- **Extra modifiers.**  F9, F11, F12 and Enter also work with more modifiers held
+  than the shortcut has, so Shift+F11 is F11.  Other keys need an exact match.
 - **Keyboard layouts.**  A shortcut belongs to the physical key.  The page shows the
   character your layout prints on it; the file uses the US name.
 
@@ -422,7 +423,9 @@ damaged or from a newer version, the defaults apply and the file is left alone;
 the next change you make moves it to `host.shortcuts.ini.bad`.
 
 Shortcuts and `--keymap` are separate: a shortcut is taken first, and the keymap
-only changes keys on their way to the game.  Scripted game input (`SIMEARTH_KEYS`,
+only changes keys on their way to the game.  Only the
+settings, fullscreen and screenshot defaults work that way.  For any other shortcut,
+a default key that your keymap changes stays with the keymap until you assign it.  Scripted game input (`SIMEARTH_KEYS`,
 `SIMEARTH_KEY_SCRIPT`) skips both.  With `SIMEARTH_TRACE=1` each use is logged as
 `[HOST] action id=<id>`.
 
@@ -1005,7 +1008,7 @@ real-window checks for `mute-focus` and `guest-trace` (see
 codes and precedence with a recorded baseline (462 cases).
 
 The F9 settings overlay and Restart game are covered headlessly by
-`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 41,270 game-free C checks
+`tools/host_ui_test.py` (see [OVERLAY.md](OVERLAY.md)): 41,300 game-free C checks
 (settings table and page, widgets, page registry and rendering at 11 client sizes) plus
 51 boot cases (75 on SDL2) on both MSVC Win32 GDI and MSYS2 gcc SDL2
 builds (help, unchanged default, new prefs keys/errors, F9 open/close, hot

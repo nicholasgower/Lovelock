@@ -12,6 +12,7 @@
 
 #include "guest_command.h"
 #include "guest_state.h"
+#include "host_error.h"
 #include "host_path.h"
 #include "host_text.h"
 #include "pla_file.h"
@@ -89,6 +90,7 @@ static struct {
     uint32_t planet_no;         /* changes with every new or loaded planet */
     uint32_t asked_no;          /* the one the request was made for */
     int new_planet;             /* started; take both once it is set up */
+    const char *seen[2][16];    /* hooks that have fired, for the trace */
 } g;
 
 /* ---- guest memory ------------------------------------------------------- */
@@ -187,6 +189,7 @@ static void settle(void)
     if (s == GUEST_CMD_PENDING) return;
     finish(why == GUEST_CMD_NO_PLANET ? SAVE_FAIL_NO_PLANET :
            why == GUEST_CMD_TIMED_OUT ? SAVE_FAIL_TIMED_OUT :
+           why == GUEST_CMD_OTHER_PLANET ? SAVE_FAIL_OTHER_PLANET :
                                         SAVE_FAIL_CANCELLED, 0, 0);
 }
 
@@ -396,6 +399,20 @@ static int run(void *user, CPU *cpu)
 
 /* ---- what the game sees during the call --------------------------------- */
 
+/* Log the first time each hook does something.  The quick_slots playtest fails
+ * when one never does, because a function missing from g_hooked_fns is silent. */
+static void fired(int watching, const char *fn)
+{
+    if (!trace_enabled()) return;
+    for (int i = 0; i < 16; i++) {
+        const char **s = &g.seen[watching][i];
+        if (*s && strcmp(*s, fn)) continue;
+        if (!*s) trace_log("[SERVICE] hook %s %s\n", watching ? "watch" : "answer", fn);
+        *s = fn;
+        return;
+    }
+}
+
 /* Return from a far function without running it. */
 static int skip(CPU *cpu, uint16_t ax)
 {
@@ -419,8 +436,7 @@ static int backup_old(const char *path)
     return 0;
 }
 
-/* Everything the game wanted to write is here: put it on disk. */
-static int publish(void)
+static int publish_file(void)
 {
     errno = 0;
     SaveTxn *t = save_txn_begin(g.path, sim_runtime_game_dir(), 1,
@@ -432,6 +448,16 @@ static int publish(void)
     (void)save_txn_write(t, g.data, PLA_FILE_SIZE);
     g.published = save_txn_end(t) == SAVE_TXN_PUBLISHED;
     return g.published;
+}
+
+/* Everything the game wanted to write is here: put it on disk.  Whoever asked
+ * for the save reports a failure, so the error page stays closed. */
+static int publish(void)
+{
+    host_error_mute(1);
+    int ok = publish_file();
+    host_error_mute(0);
+    return ok;
 }
 
 /* read or write(fd, far pointer, count).  The writer checks only for -1. */
@@ -491,15 +517,19 @@ static int is_saved_message(CPU *cpu)
 static void watch(CPU *cpu, const char *fn)
 {
     if (!strcmp(fn, "fn_1A821")) {
-        if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu))
+        if (stack_word(cpu, 1) == CS_SAVE_LOAD && is_saved_message(cpu)) {
             g.player = g.any = progress_now(cpu);
+            fired(1, fn);
+        }
     } else if (!strcmp(fn, "fn_094B3")) {
         /* The reader clears the old planet, and after a good load the event
          * loop refreshes again. */
         if (stack_word(cpu, 1) == CS_SAVE_LOAD || stack_word(cpu, 1) == CS_EVENT_LOOP)
             g.planet_no++;
-        if (stack_word(cpu, 1) == CS_EVENT_LOOP)
+        if (stack_word(cpu, 1) == CS_EVENT_LOOP) {
             g.player = g.any = progress_now(cpu);
+            fired(1, fn);
+        }
     } else if (!strcmp(fn, "fn_03D4C")) {
         /* Every other caller is a planet entering a new age. */
         uint16_t cs = stack_word(cpu, 1);
@@ -507,11 +537,13 @@ static void watch(CPU *cpu, const char *fn)
         g.new_planet = 1;
         g.planet_no++;
         if (trace_enabled()) trace_log("[SERVICE] new planet\n");
+        fired(1, fn);
     } else if (g.new_planet && !strcmp(fn, "fn_04CA4")) {
         if (stack_word(cpu, 1) != CS_MAIN_LOOP || !planet_running(cpu)) return;
         g.new_planet = 0;
         g.player = progress_now(cpu);
         g.any.known = 0;                        /* nothing on disk yet */
+        fired(1, fn);
     }
 }
 
@@ -521,7 +553,9 @@ int save_service_guest_enter(CPU *cpu, const char *fn)
         if (fn[0] == 'f' && fn[3] <= '1') watch(cpu, fn);
         return 0;
     }
-    return stack_word(cpu, 1) == CS_SAVE_LOAD ? answer(cpu, fn) : 0;
+    if (stack_word(cpu, 1) != CS_SAVE_LOAD || !answer(cpu, fn)) return 0;
+    fired(0, fn);
+    return 1;
 }
 
 void save_service_reset(void)

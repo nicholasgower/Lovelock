@@ -287,7 +287,12 @@ does, and translates Speed commands to the host's shifted numbering
 pending, delivered, finished or rejected, and why.
 
 `guest_command_submit_call()` queues a host function in the same line, for calling
-guest routines directly.  The header lists what such a function may rely on.
+guest routines directly.  `10D4` is 1 while it runs.  The header lists what such a
+function may rely on.
+
+With `GUEST_CMD_NEEDS_PLANET`, an item is dropped with `GUEST_CMD_OTHER_PLANET` when a
+planet is loaded or started after it was submitted.  `host_command_planet()` in
+`runtime16.c` detects both.
 
 One item starts per pass of the main loop, at the entry of `fn_04CA4`, when:
 
@@ -303,6 +308,21 @@ One item starts per pass of the main loop, at the entry of `fn_04CA4`, when:
 A posted event is therefore first in the queue, and no dialog can take it.  File
 commands `01`, `02`, `03` and `07` only set `1396`; their dialog runs on the next
 pass, and the ticket is FINISHED after it has closed.
+
+**Keys.**  `fn_0526F` takes a key through `fn_1A304`, which returns the character, or
+`0x0800 | scan code` for a key without one.  It looks that up in the pairs of words at
+`DGROUP:1052` (`menu_key_table`) and posts the target beside it:
+
+| Keys | Target |
+|---|---|
+| Alt+F, W, M, G, O, S, D; F2 to F8 | `FE00`..`FE06`, the menu titles |
+| `0` `1` `2` `3` | `FD53`..`FD50`: Pause, Slow, Moderate, Fast |
+| Ctrl+N, S, L, X | `FD00` New, `FD02` Save, `FD01` Load, `FD07` Quit |
+| Ctrl+E, M, O, G, H, R, T | `FD10`..`FD16`, the Windows menu |
+| Ctrl+U, Ctrl+D | `FD41` Update Background, `FD61` play DataSound |
+
+The interrupt handler has its own table, `hotkey_lookup_table`
+([IRQ.md](IRQ.md)).  A host shortcut must avoid both.
 
 ## 6. Menus
 

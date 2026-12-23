@@ -123,5 +123,5 @@ and the Finder start folder.  The panels plug into the same provider as the
 Windows and Linux dialogs ([QOL.md](QOL.md)), so the game code is the same on
 every system.
 
-The CI job `macos` (pull requests, `main` and manual runs) runs `tools/macos_app_test.py --stub --modal` and the
+The CI job `macos` (`main` and manual runs, not pull requests) runs `tools/macos_app_test.py --stub --modal` and the
 game-free selftests.  GitHub's runners never receive game files or lifted code.

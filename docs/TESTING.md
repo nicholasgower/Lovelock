@@ -19,7 +19,7 @@ an interactive path until a headless implementation exists.
 
 `tools/host_ui_test.py` (issue #4, see `docs/OVERLAY.md`) compiles/runs the
 game-free C selftests for `src/recomp/host_ui.c` and `src/recomp/host/` (every
-`tools/host_tests/*_test.c`, 41,270 checks in total) and 51 headless (75 on SDL2)
+`tools/host_tests/*_test.c`, 41,300 checks in total) and 51 headless (75 on SDL2)
 boot integration cases (scripted `SIMEARTH_UI_SCRIPT` events, prefs
 persistence, CLI locks, restart-required rows, confirmed self-relaunch with
 `--data-dir`, composed client-area snapshots) on both Windows builds; it is also wired into
@@ -88,7 +88,7 @@ Latest results:
 | Real-mouse smoke (`tools/real_mouse_smoke.py`) | passes on Win32 GDI and MSYS2 SDL2 builds: real OS File-header drag + Continue click, window stays responsive, `[COPYPROT]` reached |
 | Real-window smoke (`tools/real_window_smoke.py`) | 5/5 scenarios (save, load, resize, modal_close, globe) pass on both Win32 GDI (MSVC Release) and MSYS2 gcc/Ninja SDL2 builds at default `--time-scale 4` (25.9 s GDI / 26.3 s SDL2) with 0 failures/misses; real keyboard, full New Planet/Save/Load/Quit flow, resizing coordinate mapping, WM_CLOSE + close button clean exit 0, and real Windows -> Globe open/animate/close |
 | Mode-window smoke (`tools/mode_window_smoke.py`) | 6/6 default interactive modes pass on both Win32 GDI and MSYS2 SDL2 (~52-53 s each with full real-time drag cadence); current Win32 GDI re-run passes all 6 in 51.5 s with runtime `--substitute-resources`, and opt-in `--only T,2` passes both new modes in 19.6 s on Win32 GDI (SDL2 T/2 not re-run): native 2x client sizes, real splash/Help/main + resized File->New Planet + Continue clicks, 2-colour mono/Hercules, 0 misses, clean WM_CLOSE exit 0; details in `docs/VIDEO.md` |
-| Playtest (`tools/playtest.py`) | full suite, 0 failures in ~100 s with `--jobs 8` (see `docs/PLAYTEST.md`) |
+| Playtest (`tools/playtest.py`) | full suite with `--all`, 0 failures (see `docs/PLAYTEST.md`) |
 | Audio tests (`tools/audio_test.py`) | 19 live cases pass: Sound Mode I/i/N/A/a/B/b/C/c/T/t boot cleanly (I cases via explicit `--sound pc`); default-auto `Sound Mode: I` upgrades to AdLib/OPL2 A and dispatches `22C9:0596`; invalid D/x rejected with message and exit 1; sound modes program PIT0 divisor 18432 (~64.73 Hz) with expected timer dispatch rate, mode N stays BIOS 18.2 Hz, scale-4 confirms 4x fast-forward, and `SIMEARTH_VOLUME`/`SIMEARTH_MUTE` clamp/mute cases pass; plus 88 offline synthesis/scheduler checks (original 44 + 44 fidelity/PCM-hook checks: OPL2 envelope/waveform/TL/KSL/timer properties, AY8930 banking/duty/volume/envelope/noise, Tandy volume/noise/LFSR/period, speaker shape/frequency/ultrasonic-silence, and `audio.pcm` hook hash invariance/mutation/reentrancy; PIT0 scheduler math; WAVs in `work/audio_tests/synth_*.wav`) |
 | Audio fidelity (`tools/audio_fidelity.py`) | game-free, in hosted CI: `--selftest` 37 metric checks; `--check` 92 checks on 25 synthetic register traces against stored DOSBox measurements (OPL2, SN76489) and documented equations (AY8930). `--baseline REF` shows both synths are byte-identical to `REF`, in mono and on both stereo channels; `--capture` re-records in headless dosbox-automation. See `docs/AUDIO.md` section 6 |
 | Audio mixer (`tools/audio_mixer_test.py`) | game-free and silent, in hosted CI: unity identity, source gains, balance, mono, limiter ceiling, click-free fades, hook contract, test tone and meters offline, and the PC speaker tone filter (authentic identity, response, spectrum, note timing, click-free changes, NaN and silence) (MSVC and gcc); then the winmm backend on a fake device and the SDL2 backend on the `dummy` driver, with live control changes, no clicks from the mixer controls and no underruns.  There the speaker tone is only checked to take effect and stay in range; that its live changes are click-free is shown by the offline test. See `docs/AUDIO.md` sections 7 and 8 |
@@ -108,11 +108,12 @@ Latest results:
 | Host file dialog adapter (`tools/file_dialog_test.py`) | 14 cases pass headlessly with `SIMEARTH_FILE_DIALOG_SCRIPT` fake provider (no visible dialogs): Save Planet to chosen path outside cwd, Save As to a name no single code page holds, Load from chosen path (copy protection + resume), Save/Load Cancel, overwrite with mapped backup, backups disabled, `SIMEARTH_BACKUP_DIR` override, invalid save destination, missing load file, `guest` fallback picker, game-dir refusal (directly and through a folder link), and isolated/original game dirs unchanged. Native dialog appearance is manual-only (see `docs/QOL.md` checklist) |
 | Host options (`tools/host_options_test.py`) | 67/67 headless CLI/prefs/env/keymap/screenshot-format/mouse-wheel cases; before the PNG change, 58/58 `--window` real Win32 GDI/SDL2 cases on both builds (scaling/fullscreen/F12/focus/keymap/mute-focus/guest-trace; details below) |
 | Map-cell inspector (`tools/map_inspector_test.py`, issue #53) | Game-free, gcc and MSVC: C checks for the grid decoder, pointer mapping, text, legends and page, then 8,192 cells compared with the `tools/save_format.py` layout; the live check is the `map_inspector` playtest |
+| Map viewer (`tools/host_tests/mapview_test.c`, issue #54) | Game-free, gcc and MSVC, run by `tools/host_ui_test.py`; the live check is the `map_viewer` playtest, which compares two exported layers with the saved planet ([MAP_VIEWER.md](MAP_VIEWER.md)) |
 | Window title and icon (`tools/host_title_test.py`, issue #45) | Game-free C checks with gcc and MSVC: fake-memory snapshots, date rules per timescale, scenario/speed text, static fallback, CP437, truncation, change detection; icon files match their generator; `--exe` checks the icon resource without starting the program |
 | Error page (`tools/error_page_test.py`, issue #27) | 49/49 headless cases (MSYS2 gcc SDL2 build): sixteen startup errors, folders with letters outside the system code page, closing by key, mouse and window close, every button, save, snapshot, backup and file window errors while playing with the wording the player reads (disk full, no such folder, in the game folder directly or through a link, backup folder blocked or refused, name too long), unchanged exit codes, nothing shown without a script; game folder untouched |
 | Host settings baseline (`tools/settings_golden_test.py`, issue #41) | 462/462 cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: `--help`, generated prefs file, messages, exit codes and precedence of every option equal the recording made before the options moved into one table, extended for each option added since |
 | Safe mode (`tools/safe_mode_test.py`, issue #26) | 27/27 headless cases on MSVC Win32 GDI and MSYS2 gcc SDL2 builds: eight kinds of broken prefs file and an unreadable one stop a normal start and not safe mode; prefs bytes kept until a reset is saved; Restart game before and after that; read-only file, failed write and no file at all; restart with spaces in every path; shortcuts file neither read nor written; game folder untouched |
-| Host UI overlay (`tools/host_ui_test.py`, issue #4) | `host_ui selftest: OK (365 checks)` (game-free inventory/classes, source locks, comment-preserving prefs writer, headless 640x350/320x200 rendering, hot/restart-required commits, text edit, mouse/keyboard/restart decision), `host_widgets: OK (811 checks)`, `dashboard: OK (1462 checks)`, `host_pages: OK (122 checks)`, `host_clipboard: OK (495 checks)`, `settings_render: OK (4534 checks)`, `host_settings: OK (2649 checks)`, `settings_tabs: OK (1417 checks)`, `win_args: OK (13 checks)`, `host_actions_test: OK (668 checks)`, `page_shortcuts_test: OK (272 checks)`, `host_present: OK (27543 checks)`, `window_state: OK (873 checks)`, `script_clock: OK (46 checks)` + 51 headless boot cases (75 on SDL2) on MSVC Win32 GDI and MSYS2 gcc SDL2 builds (help, unchanged default, new `substitute_resources`/`exe` prefs keys/errors, F9 open/close, hot persistence+live apply, mouse wheel switched off and on while Help is open, CLI lock, restart-required rows, text edit, reset all with a locked row, restart cancel, confirmed `--data-dir` self-relaunch with parent exit 0/child prefs/logs/work, composed client area at 1x-3x and fullscreen sizes, SDL dummy-driver window at 1x-3x); real-window checklist in `docs/OVERLAY.md` |
+| Host UI overlay (`tools/host_ui_test.py`, issue #4) | `host_ui selftest: OK (365 checks)` (game-free inventory/classes, source locks, comment-preserving prefs writer, headless 640x350/320x200 rendering, hot/restart-required commits, text edit, mouse/keyboard/restart decision), `host_widgets: OK (811 checks)`, `dashboard: OK (1462 checks)`, `mapview: OK (5875 checks)`, `host_pages: OK (130 checks)`, `host_clipboard: OK (495 checks)`, `settings_render: OK (4649 checks)`, `host_settings: OK (2649 checks)`, `settings_tabs: OK (1426 checks)`, `win_args: OK (13 checks)`, `host_actions_test: OK (668 checks)`, `page_shortcuts_test: OK (272 checks)`, `host_present: OK (27543 checks)`, `window_state: OK (873 checks)`, `script_clock: OK (46 checks)` + 51 headless boot cases (75 on SDL2) on MSVC Win32 GDI and MSYS2 gcc SDL2 builds (help, unchanged default, new `substitute_resources`/`exe` prefs keys/errors, F9 open/close, hot persistence+live apply, mouse wheel switched off and on while Help is open, CLI lock, restart-required rows, text edit, reset all with a locked row, restart cancel, confirmed `--data-dir` self-relaunch with parent exit 0/child prefs/logs/work, composed client area at 1x-3x and fullscreen sizes, SDL dummy-driver window at 1x-3x); real-window checklist in `docs/OVERLAY.md` |
 | Screenshots (`tools/screenshot_test.py`) | 9/9 cases on MSVC Win32 GDI and MSYS2 SDL2 builds: 127 C checks; every PNG decoded with the Python stdlib (CRC, Adler-32, size) and equal to the `video_snapshot()` BMP in 10 display modes; names, same-second collisions, read-only directory, provider stub, real `CF_DIB` on a private window station; headless boots at 640x350 and 960x540, with the F9 overlay open, in BMP format with the fallback messages, and refused inside the game folder.  `--selftest-only` is game-free and runs in hosted CI |
 | Docs drift (`tools/check_docs.py`) | game-free: `docs/STATUS.md` numbers and documented versions match their sources, Markdown links resolve, guest functions named in host code are catalogued; `--selftest` negative cases pass |
 | Conformance (`tools/conformance.py`, headless dosbox-automation 0.85.1) | all 5 scenarios captured via SDL-dummy REST API, recomp logs `issues=none`; scanline-aligned static chrome 99.85-99.95% (raw exact 97.59-98.33%; the aligned gate tolerates a +/-1-row Staging font/text baseline), gated at `--min-chrome` 98%; whole-frame exact ~71.4-97.9% (randomized map excluded) |
@@ -129,6 +130,31 @@ no dispatch miss / unhandled INT / port I/O / `[chkstk] FAIL` / guest
 `run-time error` or `stack overflow`, and a 640x350 BMP with >= 8 colours and
 nonblack pixels.  Exit code 3 is the watchdog's intentional exit; clean guest
 DOS exit is code 0 (exercised by the `dos_exit_attempt` playtest scenario).
+
+## Virtual clock
+
+The suites that boot the game count time by guest work instead of the wall
+clock (`tools/test_clock.py`, `SIMEARTH_VCLOCK_NS` in
+[PERFORMANCE.md](PERFORMANCE.md#measuring)).  Every wait is skipped, so a 20 s
+script takes well under a second.  Scripted events also land at the same point of
+the game in every run: three full playtest runs gave 572 identical snapshots.  A
+busy PC only makes a run slower.
+
+- `SIMEARTH_WATCHDOG` follows the same clock.  Exit code 3, the message and the
+  files in `work/` are unchanged.
+- Guest code that stops polling stops virtual time.  A backstop ends such a run
+  after 5 s of real time with `[watchdog] stuck: no poll for 5000 ms`.
+- The date is fixed, so "random" planets are the same in every run.
+- Pass `--real-time` to any of these suites to use the wall clock again.
+
+Do that when changing the timer and watchdog threads, idle sleeps or host pacing:
+the virtual clock skips them.  These always use the wall clock: `smoke_test.py`,
+`crash_report_test.py`, `conformance.py`, Sound Modes `I` and `N` in
+`audio_test.py`, and all window tests.
+
+For a new test that boots the game, add `**test_clock.env()` to its environment
+before the settings of the single run.  `test_clock.REAL_TIME` puts one run back
+on the wall clock.
 
 ## Script holds
 
@@ -167,7 +193,7 @@ one extra comparison.  A bad entry stops the start with exit code 2.
 | `window:N` | guest window N is in front ([GUEST_UI.md](GUEST_UI.md#window-ids)): 7 title page, 26 Help and scenario intros, 1 Map, 30 copy-protection question, 6 New Planet, 12 planet name and time scale, 23 / 24 Load / Save |
 | `intro` | same as `window:11`: The Dawn of Gaia, also used by some event notices |
 | `menu-open`, `menu-closed` | a menu is open, or none is |
-| `sampled` | the open dashboard page has data |
+| `sampled` | the open dashboard or map viewer page has data |
 
 Conditions only read memory, and only when the game asks for keyboard input, so
 the window in question is completely drawn.  With `SIMEARTH_TRACE=1` the log also
@@ -227,8 +253,7 @@ main thread sleeps for 3 s.
   categories, Graphs Biomes/Life-Forms/Technology, Options toggle arrows (29
   dark-blue arrow pixels -> 0 after the static-chrome fill fix) + Compress
   Edit Screen + cwd `simearth.win` save, Speed Relative/Absolute Date and
-  Slow/Moderate/Fast/Ultra-Fast/Pause progression (with OCR'd title-clock year
-  rate checks including Ultra Fast ~2x Fast), and rendered Speed menu row
+  Slow/Moderate/Fast/Ultra-Fast/Pause progression (with OCR'd title-clock years), and rendered Speed menu row
   order assertion (Ultra Fast, Fast, Moderate, Slow, Pause fastest-first),
   all terrain and direct disaster palette entries plus Earthquake direction
   submenu, Save As directory-collision and read-only target error modals,

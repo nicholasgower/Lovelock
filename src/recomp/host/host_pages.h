@@ -59,6 +59,8 @@ typedef struct HostPages {
     int forced_scale;           /* 0 = automatic */
     int hud_grab[2];            /* page index + 1 owning a held button */
     int last_x, last_y;         /* last modal pointer position, client px */
+    unsigned held;              /* bit n: button n went down on a page */
+    int held_x, held_y;         /* last pointer position, client px */
     int dirty;
     unsigned long frame;        /* bumps on every redraw */
 } HostPages;
@@ -91,6 +93,10 @@ int host_pages_char(HostPages *p, uint32_t cp);
 int host_pages_key_repeats(HostUiKey key);
 int host_pages_mouse(HostPages *p, HwMouseType type, int client_x,
                      int client_y, int button, int wheel);
+
+/* Let go of buttons held on a page, where the pointer was last.  For backends
+ * that lose the release: focus or mouse capture went elsewhere. */
+void host_pages_release_buttons(HostPages *p);
 
 /* Pages redraw after input, open/close and size changes.  A page that changes
  * on its own (animation, live data) must call this. */

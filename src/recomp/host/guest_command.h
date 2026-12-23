@@ -70,6 +70,8 @@ typedef enum GuestCmdReason {
     GUEST_CMD_CANCELLED,
     GUEST_CMD_LOST,         /* the game dropped the event */
     GUEST_CMD_CLOSED,       /* the game is exiting or restarting */
+    GUEST_CMD_OTHER_PLANET, /* GUEST_CMD_NEEDS_PLANET, and one was loaded or
+                             * started after submitting */
     GUEST_CMD_FAILED        /* FINISHED, but the call returned nonzero */
 } GuestCmdReason;
 
@@ -77,10 +79,15 @@ typedef enum GuestCmdReason {
  * player may have cancelled a save dialog, and the game does not tell.  A call
  * reports its own success: FINISHED with GUEST_CMD_OK or GUEST_CMD_FAILED. */
 
+/* For the planet there is now: rejected when there is none, or when another one is
+ * loaded or started first, even from the same file.  To act on a planet that a
+ * queued item loads, submit from inside that call or after it is FINISHED. */
 #define GUEST_CMD_NEEDS_PLANET 0x01u
 /* Ahead of everything queued without this flag. */
 #define GUEST_CMD_FIRST 0x02u
 
+/* The last place is only for GUEST_CMD_FIRST, so a full queue cannot keep a pause
+ * from going ahead of it. */
 #define GUEST_CMD_QUEUE_MAX 16
 
 /* Queue a command.  max_wait_ms limits the time spent PENDING; 0 waits
@@ -95,9 +102,13 @@ GuestCmdTicket guest_command_submit(unsigned command, unsigned flags,
  *  - the main loop being between simulation steps, about to read events: no
  *    menu, dialog, notice, drag, waiting event or due File command;
  *  - DS = DGROUP, DF clear, and SS:SP a guest stack it can push arguments on;
- *  - a planet being loaded, if GUEST_CMD_NEEDS_PLANET was given;
+ *  - the planet from the time of submitting, if GUEST_CMD_NEEDS_PLANET was given;
  *  - every earlier item being FINISHED or REJECTED, its effects included;
- *  - no interrupt handler, input poll or other queued call being active.
+ *  - no interrupt handler, input poll or other queued call being active;
+ *  - DGROUP:10D4 being 1, as while the game runs a File command itself, so a
+ *    dialog cannot re-enter the event loop and guest_ui_idle() is 0.  It is
+ *    cleared afterwards.  DGROUP:1396 stays 0; a call that stands in for a File
+ *    command and needs its number there sets and clears it.
  *
  * It may call guest routines, dialogs included, and take as long as they do;
  * input, timer and window keep running through the usual polls.  Guest registers
@@ -136,6 +147,8 @@ void guest_command_pump(const GuestCmdPort *port, unsigned long now_ms);
 /* The menu handler was entered.  Returns the ticket if the command is ours, 0
  * if the player chose it. */
 GuestCmdTicket guest_command_entered(uint8_t raw);
+/* The game began to load or start a planet. */
+void guest_command_planet_changed(void);
 /* Reject what has waited too long; the main loop may not be running. */
 void guest_command_expire(unsigned long now_ms);
 /* Nonzero while anything still has to be posted, delivered or settled. */

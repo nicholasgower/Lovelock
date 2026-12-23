@@ -178,8 +178,8 @@ int host_pages_char(HostPages *p, uint32_t cp)
            HOST_UI_EVENT_HANDLED;
 }
 
-int host_pages_mouse(HostPages *p, HwMouseType type, int client_x,
-                     int client_y, int button, int wheel)
+static int pages_mouse(HostPages *p, HwMouseType type, int client_x,
+                       int client_y, int button, int wheel)
 {
     if (!p->stack_n) return HOST_UI_EVENT_IGNORED;
     HwView v = host_pages_view(p);
@@ -228,6 +228,25 @@ int host_pages_mouse(HostPages *p, HwMouseType type, int client_x,
         if (i > p->stack_n) i = p->stack_n;
     }
     return HOST_UI_EVENT_IGNORED;
+}
+
+int host_pages_mouse(HostPages *p, HwMouseType type, int client_x,
+                     int client_y, int button, int wheel)
+{
+    unsigned bit = button == 1 ? 2u : 1u;
+    p->held_x = client_x;
+    p->held_y = client_y;
+    if (type == HW_MOUSE_UP) p->held &= ~bit;
+    int r = pages_mouse(p, type, client_x, client_y, button, wheel);
+    if (type == HW_MOUSE_DOWN && r != HOST_UI_EVENT_IGNORED) p->held |= bit;
+    return r;
+}
+
+void host_pages_release_buttons(HostPages *p)
+{
+    for (int b = 0; b < 2; b++)
+        if (p->held >> b & 1)
+            host_pages_mouse(p, HW_MOUSE_UP, p->held_x, p->held_y, b, 0);
 }
 
 /* ---- drawing ------------------------------------------------------------ */

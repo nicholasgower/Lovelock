@@ -16,11 +16,11 @@ link here from other documents.
 | Generated chunks | 21 | `analysis/lift_report.txt` |
 | Overlay thunks | 78 | `analysis/lift_report.txt` |
 | Unresolved dynamic stubs | 3 | `analysis/lift_report.txt` |
-| Catalog functions | 226 (157 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
-| Catalog data entries | 122 | `analysis/semantic_symbols.toml` |
+| Catalog functions | 228 (159 resident + 69 overlay) | `analysis/semantic_symbols.toml` |
+| Catalog data entries | 123 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 45 | `tools/playtest.py` |
+| Playtest scenarios | 47 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -55,8 +55,7 @@ link here from other documents.
 - **Rendering/text:** BIOS `INT 10h AH=11h AL=30h` font info with embedded IBM
   VGA 8x8/8x14/8x16 ROM glyphs (`src/recomp/bios_font.h`); menu/title/status/
   help/dialog/diagram text renders correctly and matches DOSBox layout.
-- **UI / gameplay flows (parallel playtest suite, all passing in ~100 s with
-  8 workers):**
+- **UI / gameplay flows (parallel playtest suite, all passing):**
   New Planet setup + copy-protection auto-answer, all 8 built-in scenario
   planets, Experimental/Average/Hard/Easy toggles, Simulation start, Save
   Planet, Save As (`alt.pla`), Save As Cancel/OVERWRITE No/Yes (`save_as_edges`),
@@ -156,7 +155,7 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  41,270 game-free C checks + 51 headless boot cases (75 on SDL2) for the tabbed F9 settings
+  41,300 game-free C checks + 51 headless boot cases (75 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 462 recorded option cases.
 - **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
@@ -173,6 +172,10 @@ link here from other documents.
   Ctrl+F12 copies the last one on Windows and Shift+F12 shows it in its folder.
   `tools/screenshot_test.py` passes 127 game-free C checks and 9 cases on both
   builds.  The hotkeys have not been tried in a real window yet.
+- **Map viewer (`docs/MAP_VIEWER.md`):** F9 > Map viewer shows the map layers at
+  window resolution with zoom, legend and PNG export.  Covered by
+  `tools/host_tests/mapview_test.c` and the `map_viewer` playtest.  Not yet
+  looked at on a real desktop.
 - **Window title and icon (`docs/QOL.md`):** the title follows the planet,
   scenario, clock, speed and pause state read by `src/recomp/host/guest_state.c`;
   Windows and SDL2 builds carry an application icon.  Covered by

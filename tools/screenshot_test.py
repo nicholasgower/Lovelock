@@ -34,6 +34,7 @@ ROOT = Path(__file__).resolve().parent.parent
 TOOLS = ROOT / "tools"
 if str(TOOLS) not in sys.path:
     sys.path.insert(0, str(TOOLS))
+import test_clock  # noqa: E402
 from run_runtime_selftest import decode, find_gcc, find_vcvars  # noqa: E402
 
 WORK = ROOT / "work" / "screenshot_test"
@@ -233,7 +234,7 @@ class Suite:
             env["PATH"] = str(ucrt) + os.pathsep + env.get("PATH", "")
         env.update({"SIMEARTH_HEADLESS": "1", "SIMEARTH_TRACE": "1",
                     "SIMEARTH_WATCHDOG": "5", "SIMEARTH_UI_SCRIPT": script,
-                    "SIMEARTH_PREFS": str(d / "host.ini")})
+                    "SIMEARTH_PREFS": str(d / "host.ini"), **test_clock.env()})
         env.update(extra or {})
         p = subprocess.run([str(exe), "--game-dir", str(game), *args], cwd=d,
                            env=env, stdout=subprocess.PIPE,
@@ -324,7 +325,9 @@ def main() -> int:
     ap.add_argument("--game-dir", type=Path, default=Path(DEFAULT_GAME))
     ap.add_argument("--compiler", choices=("auto", "gcc", "msvc"), default="auto")
     ap.add_argument("--selftest-only", action="store_true")
+    test_clock.add_argument(ap)
     a = ap.parse_args()
+    test_clock.configure(a)
     suite = Suite()
     suite.selftest(build(a.compiler))
     if not a.selftest_only:

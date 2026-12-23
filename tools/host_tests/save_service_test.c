@@ -13,11 +13,12 @@
  * host-test-sources: src/recomp/host/host_osd.c
  * host-test-sources: src/recomp/host/host_pages.c
  * host-test-sources: src/recomp/host/host_widgets.c
- * host-test-sources: src/recomp/host/host_text.c
+ * host-test-sources: src/recomp/host/host_text.c src/recomp/host/host_error.c
  */
 #include "host_test.h"
 #include "recomp/runtime16.h"
 #include "recomp/host/guest_command.h"
+#include "recomp/host/host_error.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/pla_file.h"
@@ -332,6 +333,7 @@ static void test_save(void)
     putenv(off);
     CHECK(pla_file_check("a.pla", NULL) == 0);
     CHECK(go(SAVE_OP_SAVE, "nowhere/a.pla", 0).result == SAVE_FAIL_NOT_WRITABLE);
+    CHECK(host_error_total() == 0);         /* the caller tells the player */
     static char no_copy[] = "SIMEARTH_SAVE_FAULT=backup",
                 no_backups[] = "SIMEARTH_SAVE_BACKUPS=0",
                 with_backups[] = "SIMEARTH_SAVE_BACKUPS=";
@@ -466,6 +468,7 @@ static void test_other_planet(void)
         { 0x2E55, "fn_03D4C", SAVE_FAIL_OTHER_PLANET },     /* Random World */
         { 0x048D, "fn_094B3", SAVE_FAIL_OTHER_PLANET },     /* loaded */
         { 0x2E55, "fn_094B3", SAVE_FAIL_OTHER_PLANET },     /* load failed */
+        { 0, NULL, SAVE_FAIL_OTHER_PLANET },                /* the queue saw it */
         { 0x048D, "fn_03D4C", SAVE_OK },                    /* only a new age */
     };
     uint16_t v[4] = { 0, 0, 0, 0 };
@@ -474,12 +477,13 @@ static void test_other_planet(void)
     memset(&o, 0, sizeof o);
     setup();
     CHECK(go(SAVE_OP_SAVE, "a.pla", 0).result == SAVE_OK);
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 6; i++) {
         PlaMeta m;
         SaveTicket t = save_service_request(&r);
         CHECK(t != 0);
         memcpy(g_cpu.mem + DG(0x6B5C) + 2, "Otherworld", 11);
-        enter(ev[i].cs, ev[i].fn, 4, v);
+        if (ev[i].fn) enter(ev[i].cs, ev[i].fn, 4, v);
+        else guest_command_planet_changed();
         pass();
         CHECKF(save_service_poll(t, &o) == SAVE_STATE_DONE && o.result == ev[i].want,
                "event %d: result %d", i, o.result);
