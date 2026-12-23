@@ -45,9 +45,9 @@ link here from other documents.
   Builds/play use worker threads over the existing `prepare()`/`play` paths
   with `logs/setup.log` still written and prepare env vars restored.
   Test-only `LOVELOCK_BUILDER_UI_SCRIPT` + `tools/builder_gui_test.py` cover
-  35 game-free headless checks on Windows / 37 on Linux (hosted CI compiles
-  the Linux bootstrap with `libsdl2-dev`) and full staged build/Play flows (57
-  Windows / 59 Linux WSL2 checks).  Linux payload staging now also copies nested
+  47 game-free headless checks on Windows / 49 on Linux (hosted CI compiles
+  the Linux bootstrap with `libsdl2-dev`) and full staged build/Play flows (69
+  Windows / 71 Linux WSL2 checks).  Linux payload staging now also copies nested
   `src/recomp/platform/font8x8.h` for the SDL2 crash window.
 - **Runtime / boot:** lifted MSC CRT startup, overlay manager, config/resource
   validation/loading, EGA mode 10h planar video, keyboard/mouse callbacks,
@@ -156,9 +156,12 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  39,769 game-free C checks + 47 headless boot cases (53 on SDL2) for the tabbed F9 settings
+  41,300 game-free C checks + 51 headless boot cases (75 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 462 recorded option cases.
+- **Remembered window (`docs/QOL.md`):** monitor, position, size and fullscreen
+  come back on the next start.  Covered by 873 C checks and, on SDL's dummy
+  driver, 18 boot cases; not yet tried in a real window or on two monitors.
 - **Safe mode (`docs/QOL.md`):** `--safe-mode` starts with neutral settings
   whatever the prefs file holds, and F9 can reset it.  `tools/safe_mode_test.py`
   passes 27 headless cases on both builds.
@@ -349,7 +352,7 @@ link here from other documents.
   `scripts/verify_release.ps1`,
   `scripts/package_release.ps1`, `docs/RELEASE.md` and the manual self-hosted
   `release-verify-selfhosted.yml` document/implement local or self-hosted full
-  verification with user-supplied game files (version 0.6.0; official
-  Lovelock releases v0.4.0 through v0.6.0 on `nicholasgower/Lovelock` with
+  verification with user-supplied game files (version 0.6.1; official
+  Lovelock releases v0.4.0 through v0.6.1 on `nicholasgower/Lovelock` with
   portable setup/play archives and source archive; historical local tags
   `v0.3.0` and `v0.4.0` remain on their original commits).

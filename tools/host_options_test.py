@@ -153,8 +153,8 @@ class Suite:
               "--display-scaling auto|integer|fit",
               "--screenshot-format png|bmp", "--no-mouse-wheel"], False),
             ("help_short", ["-h"], ["Usage: Lovelock"], False),
-            ("version", ["--version"], ["Lovelock 0.6.0"], False),
-            ("version_short", ["-V"], ["Lovelock 0.6.0"], False),
+            ("version", ["--version"], ["Lovelock 0.6.1"], False),
+            ("version_short", ["-V"], ["Lovelock 0.6.1"], False),
         ]:
             r = run_cli(self.exe, args, d, env)
             fails = []
