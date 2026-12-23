@@ -58,6 +58,9 @@ int save_ui_may_leave(const struct CPU *cpu, SaveUiLeave how);
  * is safely on disk.  0 = stay. */
 SaveUiLeave save_ui_leave_ready(void);
 
+/* Whether leaving began with a save, so that the planet is on disk. */
+int save_ui_leave_saved(void);
+
 /* Carry out requests and show results.  Call from the UI poll. */
 void save_ui_poll(unsigned long now_ms);
 

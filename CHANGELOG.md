@@ -14,6 +14,11 @@
 - **First planet checklist (`docs/GUIDE.md`, #22):** a small panel with five things to
   try on your first planet, ticked off as you do them.  It never stops the game or
   takes its keys.  Off by default; turn it on under **Guide** in the F9 menu.
+- **Autosaves (`docs/AUTOSAVE.md`, #30):** Lovelock can save your planet by itself:
+  every few minutes, after a number of years on the planet, and when you quit.  Turn
+  on **Autosave** on the Saves tab of the settings; it is off by default.  The newest
+  five for each planet name are kept in `work/autosaves`, apart from your own saves.
+  An autosave never interrupts you and waits while a menu or dialog is open.
 
 ### Changed
 

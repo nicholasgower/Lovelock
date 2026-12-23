@@ -72,6 +72,20 @@ static const HostChoice g_inspector_choices[] = {
     { "off", NULL }, { "pointer", NULL }, { "pinned", NULL }, { NULL, NULL }
 };
 
+/* In the order of g_years in autosave.c. */
+static const HostChoice g_autosave_years_choices[] = {
+    { "off", "0 none" }, { "10", NULL }, { "100", NULL }, { "1000", "1k" },
+    { "10k", "10000" }, { "100k", "100000" }, { "1m", "1000000" },
+    { "10m", "10000000" }, { "100m", "100000000" }, { "1b", "1000000000" },
+    { NULL, NULL }
+};
+/* Saves are not written atomically there (save_txn.h). */
+#ifdef __WIIU__
+#define AUTOSAVE_HELP(text) "Has no effect on Wii U."
+#else
+#define AUTOSAVE_HELP(text) text
+#endif
+
 static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
     [HOST_UI_SET_SCALE] = {
         .key = "scale", .label = "Scale",
@@ -267,6 +281,91 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         "  --save-backups / --no-save-backups\n"
         "                          SIMEARTH_SAVE_BACKUPS=1 / 0\n",
         .prefs_line = "# save_backups = on      # -> SIMEARTH_SAVE_BACKUPS\n",
+    },
+    [HOST_UI_SET_AUTOSAVE] = {
+        .key = "autosave", .label = "Autosave",
+        .help = AUTOSAVE_HELP(
+                "Save the planet by itself to work/autosaves.  Your own saves "
+                "are never touched.  The rows below say when."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "false",
+        .env = "SIMEARTH_AUTOSAVE",
+        .cli_on = "--autosave", .cli_off = "--no-autosave",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave / --no-autosave\n"
+        "                          save the planet by itself to work/autosaves\n"
+        "                          (default off; env SIMEARTH_AUTOSAVE)\n",
+        .prefs_line =
+        "# autosave = off         # save by itself to work/autosaves (docs/AUTOSAVE.md)\n",
+        .apply = host_apply_autosave,
+    },
+    [HOST_UI_SET_AUTOSAVE_MINUTES] = {
+        .key = "autosave_minutes", .label = "  every minutes",
+        .help = AUTOSAVE_HELP(
+                "Autosave after this many minutes of play, if the planet has "
+                "changed.  0 turns this off.  Needs Autosave."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
+        .def = "10", .min = 0, .max = 120, .step = 5,
+        .env = "SIMEARTH_AUTOSAVE_MINUTES",
+        .cli_value = "--autosave-minutes", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave-minutes 0..120\n"
+        "                          minutes between autosaves; 0 = not by time\n"
+        "                          (default 10; env SIMEARTH_AUTOSAVE_MINUTES)\n",
+        .prefs_line = "# autosave_minutes = 10  # 0..120, 0 = not by time\n",
+        .apply = host_apply_autosave_minutes,
+    },
+    [HOST_UI_SET_AUTOSAVE_YEARS] = {
+        .key = "autosave_years", .label = "  every years",
+        .help = AUTOSAVE_HELP(
+                "Autosave after this many years on the planet, but at most once "
+                "a minute.  k, m and b are thousand, million and billion."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_ENUM,
+        .def = "off", .choices = g_autosave_years_choices,
+        .env = "SIMEARTH_AUTOSAVE_YEARS",
+        .cli_value = "--autosave-years", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave-years off|10|100|1000|10k|100k|1m|10m|100m|1b\n"
+        "                          years on the planet between autosaves, at most\n"
+        "                          one a minute (default off; env\n"
+        "                          SIMEARTH_AUTOSAVE_YEARS)\n",
+        .prefs_line =
+        "# autosave_years = off   # off | 10 | 100 | 1000 | 10k | 100k | 1m | 10m | 100m | 1b\n",
+        .apply = host_apply_autosave_years,
+    },
+    [HOST_UI_SET_AUTOSAVE_QUIT] = {
+        .key = "autosave_quit", .label = "  when quitting",
+        .help = AUTOSAVE_HELP(
+                "Autosave when you quit, close or restart, also if you choose "
+                "not to save.  Needs Autosave."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_AUTOSAVE_QUIT",
+        .cli_on = "--autosave-quit", .cli_off = "--no-autosave-quit",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave-quit / --no-autosave-quit\n"
+        "                          autosave when the game ends (default on, but\n"
+        "                          needs --autosave; env SIMEARTH_AUTOSAVE_QUIT)\n",
+        .prefs_line = "# autosave_quit = on     # also when the game ends\n",
+        .apply = host_apply_autosave_quit,
+    },
+    [HOST_UI_SET_AUTOSAVE_SLOTS] = {
+        .key = "autosave_slots", .label = "  keep",
+        .help = AUTOSAVE_HELP(
+                "How many autosaves to keep for each planet name.  A new one "
+                "removes the oldest."),
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_INT,
+        .def = "5", .min = 1, .max = 50, .step = 1,
+        .env = "SIMEARTH_AUTOSAVE_SLOTS",
+        .cli_value = "--autosave-slots", .cli_needs = "a value",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --autosave-slots 1..50  autosaves kept for each planet name (default 5;\n"
+        "                          env SIMEARTH_AUTOSAVE_SLOTS)\n",
+        .prefs_line = "# autosave_slots = 5     # 1..50 kept for each planet name\n",
+        .apply = host_apply_autosave_slots,
     },
     /* main() reads this one early, because --data-dir and the variable also
      * decide where host.ini is; a folder named in that file cannot. */

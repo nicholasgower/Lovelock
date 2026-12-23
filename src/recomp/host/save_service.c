@@ -101,6 +101,8 @@ static struct {
     unsigned saves;             /* save_service_player_saves() */
 } g;
 
+static void (*g_on_quit)(CPU *cpu);
+
 /* ---- guest memory ------------------------------------------------------- */
 
 static uint32_t at(uint32_t seg, uint32_t off) { return seg * 16u + off; }
@@ -257,6 +259,8 @@ int save_service_busy(void)
     settle();
     return g.id != 0;
 }
+
+uint32_t save_service_planet(void) { return g.planet_no; }
 
 const char *save_outcome_text(const SaveOutcome *o)
 {
@@ -428,6 +432,31 @@ static int run(void *user, CPU *cpu)
     free(g.data);
     g.data = NULL;
     return g.done[id % SAVE_HISTORY].out.result != SAVE_OK;
+}
+
+int save_service_save_now(CPU *cpu, const SaveRequest *req, SaveOutcome *out)
+{
+    settle();
+    if (!SAVE_TXN_SUPPORTED || !req || req->op != SAVE_OP_SAVE || !req->path ||
+        !req->path[0] || strlen(req->path) >= sizeof g.path) return 0;
+    if (g.id && (!(g.flags & SAVE_KEEP_UNSAVED) || save_service_cancel(g.id) != 0))
+        return 0;
+    if (!++g.last_id) g.last_id = 1;
+    SaveTicket id = g.id = g.last_id;
+    g.op = SAVE_OP_SAVE;
+    g.flags = req->flags;
+    g.asked_no = g.planet_no;
+    strcpy(g.path, req->path);
+    CPU saved = *cpu;
+    cpu->ds = DGROUP;
+    cpu->flags &= ~FLAG_DF;
+    if (planet_running(cpu)) (void)run(NULL, cpu);
+    else finish(SAVE_FAIL_NO_PLANET, 0, 0);
+    int halted = cpu->halted;
+    *cpu = saved;
+    cpu->halted = halted;
+    if (out) *out = g.done[id % SAVE_HISTORY].out;
+    return 1;
 }
 
 /* ---- what the game sees during the call --------------------------------- */
@@ -635,9 +664,13 @@ static void watch(CPU *cpu, const char *fn)
     }
 }
 
+void save_service_on_quit(void (*fn)(CPU *cpu)) { g_on_quit = fn; }
+
 int save_service_guest_enter(CPU *cpu, const char *fn)
 {
     if (!g.running) {
+        if (g_on_quit && !strcmp(fn, "fn_0C629") &&
+            stack_word(cpu, 1) == CS_EVENT_LOOP) g_on_quit(cpu);
         if (fn[0] == 'f' && fn[3] <= '1') watch(cpu, fn);
         return 0;
     }

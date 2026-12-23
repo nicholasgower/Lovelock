@@ -198,6 +198,18 @@ static const HostReferenceEntry g_entries[] = {
       "You can turn this off in the settings ({settings}), on the Saves tab.",
       "undo restore copy safety", NULL,
       "docs/QOL.md; host_settings.c, save_backups; host_error.c, backup" },
+    { "autosaves", HOST_REF_SAVES, "Autosaves",
+      "Lovelock can save the planet by itself every few minutes, after a number "
+      "of years on the planet, and when you quit.  Turn on Autosave in the "
+      "settings ({settings}), on the Saves tab.\n\n"
+      "Autosaves go to the folder work/autosaves.  The newest few for each planet "
+      "name are kept.  To go back, open one with Load Planet, then use Save As to "
+      "give the planet a file of its own.\n\n"
+      "An autosave does not count as saving: your own file stays as it is, and "
+      "Lovelock still asks about unsaved progress.  While a menu or a message of "
+      "the game is open, the autosave waits.",
+      "automatic save autosave rolling interval recover crash", NULL,
+      "docs/AUTOSAVE.md; autosave.c" },
     { "snapshot", HOST_REF_SAVES, "Planet snapshots",
       "Snapshot in the File menu writes a picture of the whole planet map as "
       "one or four PCX files.  It is not a saved game, so you cannot load it "

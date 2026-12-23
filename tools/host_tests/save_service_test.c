@@ -1,8 +1,9 @@
 /*
  * save_service_test.c - host-started saves and loads, the unsaved-progress
  * check, the question and the quick slots, against a stand-in for the game's
- * save writer, load reader and main loop.
+ * save writer, load reader and main loop.  Autosaves too.
  *
+ * host-test-sources: src/recomp/host/autosave.c src/recomp/host/save_archive.c
  * host-test-sources: src/recomp/host/save_service.c src/recomp/host/save_ui.c
  * host-test-sources: src/recomp/host/save_txn.c src/recomp/host/pla_file.c
  * host-test-sources: src/recomp/host/save_backup.c src/recomp/host/save_sync.c
@@ -21,11 +22,13 @@
 #include "host_test.h"
 #include "recomp/file_dialog.h"
 #include "recomp/runtime16.h"
+#include "recomp/host/autosave.h"
 #include "recomp/host/guest_command.h"
 #include "recomp/host/host_error.h"
 #include "recomp/host/host_osd.h"
 #include "recomp/host/host_path.h"
 #include "recomp/host/pla_file.h"
+#include "recomp/host/save_archive.h"
 #include "recomp/host/save_paths.h"
 #include "recomp/host/save_service.h"
 #include "recomp/host/save_ui.h"
@@ -78,6 +81,7 @@ int file_dialog_lookup_mapping(const char *dos, int *kind, char *out, size_t n)
 int trace_enabled(void) { return 0; }
 void trace_log(const char *fmt, ...) { (void)fmt; }
 void recomp_run_tail(CPU *cpu) { (void)cpu; }
+unsigned long host_ms(void) { return g_now; }
 
 static uint16_t get16(uint32_t a)
 {
@@ -209,6 +213,7 @@ static void pass(void)
     guest_command_expire(g_now);
     host_osd_poll(g_now);
     save_ui_poll(g_now);
+    autosave_poll(&g_cpu, g_now);
     if (guest.busy) return;
     enter(0x0D85, "fn_04CA4", 0, NULL);
     GuestCmdPort port = { &g_cpu, get16(DG(0x0ABE)) != 0, 1, port_post, port_call };
@@ -978,6 +983,226 @@ static void test_leave(void)
     CHECK(save_ui_may_leave(&g_cpu, SAVE_UI_CLOSE) == 1);
 }
 
+/* ---- autosaves ---------------------------------------------------------- */
+
+static void autosave_settings(int on, int minutes, int years, int quit, int slots)
+{
+    static HostSettingValue v[HOST_UI_SET_COUNT];
+    v[HOST_UI_SET_AUTOSAVE].i = on;
+    v[HOST_UI_SET_AUTOSAVE_MINUTES].i = minutes;
+    v[HOST_UI_SET_AUTOSAVE_YEARS].i = years;
+    v[HOST_UI_SET_AUTOSAVE_QUIT].i = quit;
+    v[HOST_UI_SET_AUTOSAVE_SLOTS].i = slots;
+    autosave_start(v);
+}
+
+static SaveArchiveList g_list;
+
+static int autosaves(void)
+{
+    save_archive_free(&g_list);
+    CHECK(save_archive_list(SAVE_ARCHIVE_AUTOSAVE, 1, &g_list));
+    return g_list.n;
+}
+
+static void clear_autosaves(void)
+{
+    for (int i = autosaves(); i-- > 0; ) remove(g_list.items[i].path);
+    CHECK(autosaves() == 0);
+}
+
+/* The next n main loop passes come after this much time. */
+static void wait_ms(unsigned long ms, int n)
+{
+    g_now += ms;
+    for (int i = 0; i < n; i++) pass();
+}
+
+static void put_file(const char *path, const char *text)
+{
+    FILE *f = fopen(path, "wb");
+    CHECK(f != NULL);
+    if (f) { fputs(text, f); fclose(f); }
+}
+
+static void test_autosave(void)
+{
+    static char full[] = "SIMEARTH_SAVE_FAULT=full:20000",
+                publish[] = "SIMEARTH_SAVE_FAULT=publish",
+                off[] = "SIMEARTH_SAVE_FAULT=";
+    const unsigned long MIN = 60000;
+    setup();
+    host_pages_init(&g_pages, NULL);
+    CHECK(host_osd_init(&g_pages) == 0 && save_ui_init(&g_pages) == 0);
+    strcpy((char *)g_cpu.mem + 0x3B2D0 + 0xFF3D, "St. Test/1");
+    clear_autosaves();
+    int copies = backups();
+
+    /* Off: nothing at all, however long. */
+    autosave_settings(0, 10, 0, 1, 3);
+    for (int i = 0; i < 5; i++) { step(); wait_ms(20 * MIN, 3); }
+    CHECK(autosaves() == 0 && guest.calls == 0);
+    CHECK(autosave_leave(&g_cpu, 0, g_now) == 1);
+
+    /* Every 10 minutes, and only the planet's own state changes nothing. */
+    autosave_settings(1, 10, 0, 0, 3);
+    set_name("C:\\MINE.PLA");
+    g_cpu.mem[DG(0x138E)] = 1;
+    pass();
+    pass();
+    wait_ms(9 * MIN, 3);
+    CHECK(autosaves() == 0);
+    guest.prompts = guest.natives = 0;
+    wait_ms(MIN, 4);
+    CHECK(autosaves() == 1 && guest.prompts == 0 && guest.natives == 0);
+    CHECK(name_is("C:\\MINE.PLA") && g_cpu.mem[DG(0x138E)] == 1);
+    CHECK(save_service_unsaved(&g_cpu) && !strcmp(osd(), "Autosaved"));
+    CHECK(g_list.items[0].checked && !g_list.items[0].errors &&
+          !strcmp(g_list.items[0].planet, "Testworld") &&
+          g_list.items[0].meta.clock_age == 97);
+    CHECKF(!strncmp(g_list.items[0].path, "work/autosaves/St._Test_1_20", 28), "%s",
+           g_list.items[0].path);
+    CHECK(backups() == copies);
+
+    /* Paused and unchanged: no more of them.  Paused and edited: one. */
+    wait_ms(60 * MIN, 4);
+    CHECK(autosaves() == 1);
+    g_cpu.mem[0x20123] ^= 1;
+    wait_ms(11 * MIN, 4);
+    CHECK(autosaves() == 2);
+
+    /* A dialog, such as the game's own Save, is never disturbed. */
+    int calls = guest.calls;
+    step();
+    guest.busy = 1;
+    wait_ms(11 * MIN, 50);
+    CHECK(autosaves() == 2 && guest.calls == calls && save_service_busy());
+    /* The player's own request goes first, and the autosave comes later. */
+    save_ui_quick_save(1);
+    pass();
+    guest.busy = 0;
+    passes();
+    CHECK(file_size("work/quick/slot_1.pla") == PLA_FILE_SIZE && autosaves() == 2);
+    step();
+    wait_ms(5000, 4);
+    CHECK(autosaves() == 3);
+
+    /* A failure keeps what is there and is told once. */
+    char kept[HOST_PATH_MAX];
+    snprintf(kept, sizeof kept, "%s", g_list.items[0].path);
+    host_osd_hide();
+    for (int i = 0; i < 2; i++) {
+        putenv(i ? publish : full);
+        step();
+        wait_ms(11 * MIN, 4);
+        CHECK(autosaves() == 3 && pla_file_check(kept, NULL) == 0);
+        CHECKF(!strncmp(osd(), i ? "" : "Autosave: Not saved: the disk", i ? 1 : 29),
+               "%s", osd());
+        host_osd_hide();
+    }
+    putenv(off);
+    CHECK(host_error_total() == 0);
+
+    /* Rotation: the oldest of this name goes, everything else stays. */
+    put_file("work/autosaves/Other_20200101-000000-000-001.pla", "x");
+    put_file("work/autosaves/St._Test_1.pla", "the player's");
+    put_file("work/autosaves/St._Test_1_20200101-000000-000-001.txt", "x");
+    step();
+    wait_ms(11 * MIN, 4);
+    CHECK(autosaves() == 4);        /* three and Other */
+    /* An old one with a new date: the player saved over it. */
+    const char *own = "work/autosaves/St._Test_1_20200101-000000-000-002.pla";
+    put_file(own, "x");
+    step();
+    wait_ms(11 * MIN, 4);
+    CHECK(autosaves() == 5 && file_size("work/autosaves/St._Test_1.pla") == 12);
+    CHECK(file_size(own) == 1);
+    int other = 0;
+    for (int i = 0; i < g_list.n; i++)
+        if (!strcmp(g_list.items[i].group, "Other"))
+            other = g_list.items[i].errors == PLA_ERR_SIZE;
+    CHECK(other);
+    remove("work/autosaves/St._Test_1.pla");
+    remove("work/autosaves/St._Test_1_20200101-000000-000-001.txt");
+    clear_autosaves();
+
+    /* By the planet's years, but at most once a minute. */
+    autosave_settings(1, 0, 7, 0, 3);       /* 10 million */
+    pass();
+    pass();
+    step();
+    put16(DG(0x0CFC), 106);
+    wait_ms(2 * MIN, 4);
+    CHECK(autosaves() == 0);
+    put16(DG(0x0CFC), 107);
+    wait_ms(300, 4);
+    CHECK(autosaves() == 1);
+    put16(DG(0x0CFC), 207);
+    wait_ms(MIN / 2, 4);
+    CHECK(autosaves() == 1);
+    wait_ms(MIN / 2, 4);
+    CHECK(autosaves() == 2);
+
+    /* Another planet starts its own interval. */
+    uint16_t v[4] = { 0, 0, 0, 0 };
+    autosave_settings(1, 10, 0, 0, 3);
+    pass();
+    pass();
+    wait_ms(9 * MIN, 2);
+    enter(0x0BA9, "fn_03D4C", 4, v);
+    wait_ms(300, 1);
+    wait_ms(2 * MIN, 4);
+    CHECK(autosaves() == 2);
+    wait_ms(8 * MIN, 4);
+    CHECK(autosaves() == 3);
+    clear_autosaves();
+
+    /* Closing: once, not after a save, and never stuck behind a dialog. */
+    for (int i = 0; i < 4; i++) {
+        autosave_settings(1, 0, 0, i != 3, 3);
+        guest.busy = i == 1;
+        step();
+        int n = 0;
+        while (!autosave_leave(&g_cpu, i == 2, g_now) && ++n < 40) pass();
+        CHECKF(autosaves() == (i == 0) && (i > 1) == (n == 0) && n < 20,
+               "case %d: %d after %d", i, g_list.n, n);
+        guest.busy = 0;
+        clear_autosaves();
+    }
+
+    /* The game's own Quit, but not the same function from elsewhere. */
+    autosave_settings(1, 0, 0, 1, 3);
+    step();
+    CHECK(!enter(0x0BA9, "fn_0C629", 0, NULL) && autosaves() == 0);
+    CHECK(!enter(0x048D, "fn_0C629", 0, NULL) && autosaves() == 1);
+    CHECK(!enter(0x048D, "fn_0C629", 0, NULL) && autosaves() == 1);
+    step();
+    SaveRequest r = { SAVE_OP_SAVE, 0, "q.pla", 0 };
+    SaveTicket t = save_service_request(&r);
+    CHECK(!enter(0x048D, "fn_0C629", 0, NULL) && autosaves() == 1);
+    CHECK(save_service_cancel(t) == 0);
+    save_service_on_quit(NULL);
+    autosave_settings(0, 0, 0, 0, 1);
+    clear_autosaves();
+    save_archive_free(&g_list);
+    rmdir("work/autosaves");
+}
+
+static void test_names(void)
+{
+    static const struct { const char *name; size_t n; } c[] = {
+        { "Mars_20260102-030405-006-001.pla", 4 },
+        { "a_b_20260102-030405-006-1000.pla", 3 },
+        { "_20260102-030405-006-001.pla", 0 },
+        { "Mars.pla", 0 }, { "", 0 }, { ".pla", 0 },
+        { "Mars_20260102-030405-006-001.pla.bak", 0 },
+        { "Mars_2026010x-030405-006-001.pla", 0 },
+        { "Mars_20260102-030405-006-01.pla", 0 },
+    };
+    for (size_t i = 0; i < sizeof c / sizeof c[0]; i++)
+        CHECKF(save_archive_group_len(c[i].name) == c[i].n, "%s", c[i].name);
+}
+
 int main(void)
 {
     static const char *const files[] = {
@@ -994,6 +1219,8 @@ int main(void)
         test_player();
         test_ui();
         test_leave();
+        test_names();
+        test_autosave();
     }
     rmdir("work/backups");
     rmdir("work/quick");
