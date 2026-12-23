@@ -298,6 +298,21 @@ static void test_large(void)
     CHECK(!is_open());
 }
 
+static void test_resize(void)
+{
+    static const int sizes[][2] = { { 320, 200 }, { 1920, 1080 }, { 640, 350 } };
+    HwRect r;
+    setup(1280, 1000);
+    for (int i = 0; i < host_reference_count() / 2; i++) key(HOST_UI_KEY_DOWN);
+    int t = view().topic;
+    for (int i = 0; i < 3; i++) {
+        host_pages_set_client(g_pages, sizes[i][0], sizes[i][1]);
+        CHECK(view().topic == t && host_reference_page_row(t, &r));
+        CHECK(r.y >= view().list.y &&
+              r.y + r.h <= view().list.y + view().list.h);
+    }
+}
+
 /* Every topic fits its box at every size: the title is whole and scrolling to
  * the end reaches the last line. */
 static void test_render(void)
@@ -338,6 +353,7 @@ int main(void)
     test_list_keys();
     test_small();
     test_large();
+    test_resize();
     test_render();
     return ht_finish("page_reference_test");
 }

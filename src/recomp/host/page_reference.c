@@ -20,6 +20,7 @@ static struct {
     int hover_button;
     HwList list;
     HwScroll text;
+    HwView view;                /* last laid out */
     char query[48];
     HwTextField field;
 } g;
@@ -110,6 +111,8 @@ static void layout(HwView v, Layout *lo)
     if (both || !g.reading) lo->list = left;
     if (both || g.reading) lo->text = right;
     hw_list_layout(&g.list, left, g.row_n, line + (compact ? 3 : 4));
+    if (v.w != g.view.w || v.h != g.view.h) show_row();     /* resized */
+    g.view = v;
 
     /* The title and category stay above the scrolling text. */
     int head = 2 * line + 3 * lo->gap + 4;
