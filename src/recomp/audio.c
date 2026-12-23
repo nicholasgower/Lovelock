@@ -1263,6 +1263,7 @@ void audio_shutdown(void)
 #define SDL_MAIN_HANDLED
 #endif
 #include <SDL.h>
+#include "platform/sdl_video_start.h"
 
 static SDL_AudioDeviceID g_dev;
 static char g_sdl_audio_driver[32];
@@ -1281,10 +1282,6 @@ void audio_init(void)
     audio_offline_reset();
     audio_load_master_env();
     if (getenv("SIMEARTH_HEADLESS") && !getenv("SIMEARTH_AUDIO")) return;
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) {
-        fprintf(stderr, "warning: playing without sound: %s\n", SDL_GetError());
-        return;
-    }
     SDL_AudioSpec want, have;
     SDL_zero(want);
     SDL_zero(have);
@@ -1293,11 +1290,16 @@ void audio_init(void)
     want.channels = 1;
     want.samples = AUDIO_NSAMP;
     want.callback = audio_sdl_callback;
-    g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
-    if (g_dev == 0) {
-        fprintf(stderr, "warning: playing without sound: %s\n", SDL_GetError());
-        SDL_QuitSubSystem(SDL_INIT_AUDIO);
-        return;
+    for (;;) {
+        if (SDL_InitSubSystem(SDL_INIT_AUDIO) == 0) {
+            g_dev = SDL_OpenAudioDevice(NULL, 0, &want, &have, 0);
+            if (g_dev != 0) break;
+            SDL_QuitSubSystem(SDL_INIT_AUDIO);
+        }
+        if (!sdl_drop_driver("SDL_AUDIODRIVER")) {
+            fprintf(stderr, "warning: playing without sound: %s\n", SDL_GetError());
+            return;
+        }
     }
     const char *drv = SDL_GetCurrentAudioDriver();
     snprintf(g_sdl_audio_driver, sizeof g_sdl_audio_driver, "%s",
