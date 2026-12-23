@@ -81,8 +81,9 @@ static const HostReferenceEntry g_entries[] = {
       "Start in safe mode starts again with default settings.\n"
       "Reset display puts the display settings back to their defaults and "
       "starts again.\n\n"
-      "If a save fails while you play, your planet keeps running.  Close the "
-      "page and save it again, in another folder if needed.",
+      "If a save fails while you play, your planet keeps running and an "
+      "earlier save with that name is unchanged.  Close the page and save again, "
+      "in another folder if needed.",
       "problem failed message missing damaged fix button copy details reset", NULL,
       "docs/CRASH.md, Error page; host_error.c" },
     { "game_files", HOST_REF_LOVELOCK, "Your SimEarth files",
@@ -98,8 +99,11 @@ static const HostReferenceEntry g_entries[] = {
       "name in the window that opens; if your system has no such window, the "
       "game's own one appears.\n\n"
       "Planet files end in .pla.  The old file is replaced only once the new "
-      "one is complete, so a failed save does not damage it.  Lovelock does not "
-      "save into the folder with your original game files.",
+      "one is complete, so a failed save does not damage it.  If a save fails, an "
+      "error page says why.\n\n"
+      "Folder and file names can use letters from any language.  Lovelock does "
+      "not save into the folder with your original game files, not even through "
+      "a link to it.",
       "save pla file store folder", NULL,
       "docs/QOL.md, Native file dialogs; docs/SAVE_FORMAT.md, Atomic host writes" },
     { "loading", HOST_REF_SAVES, "Loading a planet",
@@ -109,10 +113,12 @@ static const HostReferenceEntry g_entries[] = {
       "docs/QOL.md, Native file dialogs; docs/PLAYTEST.md, load scenario" },
     { "backups", HOST_REF_SAVES, "Save backups",
       "When a save replaces a planet file, Lovelock first copies the old one to "
-      "the backups folder inside its work folder.  To go back, load the copy.\n\n"
+      "the backups folder inside its work folder.  To go back, load the copy.  If "
+      "no copy can be made, an error page tells you, and the game still saves "
+      "your planet.\n\n"
       "You can turn this off in the settings ({overlay}), on the Saves tab.",
       "undo restore copy safety", NULL,
-      "docs/QOL.md; host_settings.c, save_backups" },
+      "docs/QOL.md; host_settings.c, save_backups; host_error.c, backup" },
     { "snapshot", HOST_REF_SAVES, "Planet snapshots",
       "Snapshot in the File menu writes a picture of the whole planet map as "
       "one or four PCX files.  It is not a saved game, so you cannot load it "
