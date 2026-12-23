@@ -32,6 +32,7 @@ static SDL_AudioDeviceID test_sdl_open(const char *dev, int cap,
 #endif
 #include "recomp/audio.c"
 #include "host_test.h"
+#include <math.h>
 
 int trace_enabled(void) { return 0; }
 void trace_log(const char *fmt, ...) { (void)fmt; }
@@ -433,6 +434,345 @@ static void test_volume_env(void)
     CHECK(mt.source[0] == 0 && mt.left == 0 && mt.right == 0);
 }
 
+/* ---- PC speaker filter (docs/AUDIO.md section 8) ---- */
+
+/* Authentic, Softened, then low-pass at the ends and middle of its range. */
+static const struct { const char *name; int tone, hz; } g_tone[] = {
+    { "authentic", AUDIO_SPEAKER_AUTHENTIC, 2000 },
+    { "softened", AUDIO_SPEAKER_SOFTENED, 2000 },
+    { "low-pass-500", AUDIO_SPEAKER_LOWPASS, 500 },
+    { "low-pass-2000", AUDIO_SPEAKER_LOWPASS, 2000 },
+    { "low-pass-8000", AUDIO_SPEAKER_LOWPASS, 8000 },
+};
+#define TONES 5
+
+static void set_tone(int k)
+{
+    audio_set_speaker_tone(g_tone[k].tone);
+    audio_set_speaker_cutoff(g_tone[k].hz);
+}
+
+/* Share of the power of p[0..4095] in dB that lies above split Hz (Hann
+ * window), relative to the power of a full-amplitude square. */
+static double high_db(const int16_t *p, double split)
+{
+    enum { L = 4096 };
+    double sum = 0.0, norm = 0.0;
+    static double x[L];
+    for (int i = 0; i < L; i++) {
+        double w = 0.5 - 0.5 * cos(2.0 * AUDIO_PI * i / L);
+        x[i] = p[i] * w;
+        norm += w * w * 4500.0 * 4500.0;
+    }
+    for (int k = (int)(split * L / AUDIO_SR) + 1; k < L / 2; k++) {
+        double c = 2.0 * cos(2.0 * AUDIO_PI * k / L), s1 = 0.0, s2 = 0.0;
+        for (int i = 0; i < L; i++) {
+            double s0 = x[i] + c * s1 - s2;
+            s2 = s1;
+            s1 = s0;
+        }
+        sum += 2.0 * (s1 * s1 + s2 * s2 - c * s1 * s2) / L;
+    }
+    return 10.0 * log10(sum / norm + 1e-12);
+}
+
+static void write_wav(const char *path, const int16_t *p, unsigned n)
+{
+    uint32_t rate = AUDIO_SR, bytes = n * 2;
+    uint8_t h[44] = "RIFF....WAVEfmt ";
+    uint32_t v[7] = { 36 + bytes, 16, 1 | 1 << 16, rate, rate * 2, 2 | 16 << 16, bytes };
+    static const int at[7] = { 4, 16, 20, 24, 28, 32, 40 };
+    for (int i = 0; i < 7; i++)
+        for (int b = 0; b < 4; b++) h[at[i] + b] = (uint8_t)(v[i] >> (8 * b));
+    memcpy(h + 36, "data", 4);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(h, 1, 44, f);
+    fwrite(p, 2, n, f);     /* little-endian hosts only, like the players */
+    fclose(f);
+}
+
+static void test_speaker_authentic(void)
+{
+    static const unsigned freq[] = { 20, 440, 1234, 19999, 298295 };
+    for (int ref = 0; ref < 2; ref++) {
+        audio_set_reference_synth(ref);
+        for (int f = 0; f < 5; f++) {
+            /* Every sample is the bare square wave. */
+            audio_offline_reset();
+            CHECK(audio_get_speaker_tone() == AUDIO_SPEAKER_AUTHENTIC);
+            audio_set_speaker(1, freq[f]);
+            audio_offline_render(m, N);
+            double ph = 0.0;
+            int bad = 0;
+            for (int i = 0; i < N; i++) {
+                bad += m[i] != (freq[f] > 20000 ? 0 : ph < 0.5 ? 4500 : -4500);
+                ph += (double)freq[f] / AUDIO_SR;
+                if (ph >= 1.0) ph -= 1.0;
+            }
+            CHECKF(bad == 0, "ref=%d %u Hz: %d samples changed", ref, freq[f], bad);
+        }
+        /* A cutoff alone, or leaving a filter, changes nothing either. */
+        play_all();
+        audio_offline_render(a, SETTLE);
+        audio_offline_render(a, N);
+        play_all();
+        set_tone(3);
+        audio_offline_render(b, 300);
+        audio_set_speaker_tone(AUDIO_SPEAKER_AUTHENTIC);
+        audio_set_speaker_cutoff(500);
+        audio_offline_render(b, SETTLE - 300);
+        audio_offline_render(b, N);
+        CHECKF(memcmp(a, b, N * 2) == 0, "ref=%d authentic again is exact", ref);
+        /* The other engines never pass through the filter. */
+        for (int k = 1; k < TONES; k++) {
+            for (int on = 0; on < 2; on++) {
+                audio_offline_reset();
+                for (int s = 1; s < AUDIO_SRC_COUNT; s++) play(s);
+                if (on) set_tone(k);
+                audio_offline_render(on ? b : a, N);
+            }
+            CHECKF(peak(a, N, 1) > 4500 && memcmp(a, b, N * 2) == 0,
+                   "ref=%d %s leaves the other engines alone", ref, g_tone[k].name);
+        }
+    }
+    audio_set_reference_synth(0);
+}
+
+/* The filter itself: response to one impulse. */
+static void test_speaker_response(void)
+{
+    enum { L = 4096 };
+    static double h[L];
+    for (int k = 1; k < TONES; k++) {
+        audio_offline_reset();
+        set_tone(k);
+        speaker_filter_update(1);
+        double sum = 0.0, low = 0.0, re = 0.0, im = 0.0;
+        for (int i = 0; i < L; i++) {
+            h[i] = speaker_filter_next(i ? 0.0 : 1.0);
+            double w = 2.0 * AUDIO_PI * g_tone[k].hz * i / AUDIO_SR;
+            sum += h[i];
+            if (h[i] < low) low = h[i];
+            re += h[i] * cos(w);
+            im += h[i] * sin(w);
+        }
+        double db3 = 10.0 * log10(re * re + im * im);
+        CHECKF(fabs(sum - 1.0) < 1e-4, "%s: DC gain %.6f", g_tone[k].name, sum);
+        CHECKF(low == 0.0, "%s: does not ring (%.6f)", g_tone[k].name, low);
+        CHECKF(fabs(db3 + 3.0103) < 0.01, "%s: %.3f dB at the cutoff",
+               g_tone[k].name, db3);
+        CHECKF(h[L - 1] == 0.0 && g_mix.pole[0] == 0.0 && g_mix.pole[1] == 0.0,
+               "%s: decays to exactly zero", g_tone[k].name);
+        /* A damaged state repairs itself on the next sample. */
+        g_mix.pole[0] = g_mix.pole[1] = NAN;
+        double v = speaker_filter_next(100.0);
+        CHECKF(v >= 0.0 && v <= 100.0, "%s: NaN gives %f", g_tone[k].name, v);
+    }
+}
+
+static void test_speaker_spectrum(void)
+{
+    static const unsigned note[] = { 220, 440, 1000, 2000 };
+    /* Required cut of the power above 4 kHz, dB. */
+    static const double need[TONES] = { 0.0, 9.0, 30.0, 12.0, 1.0 };
+    static int16_t song[4 * N];
+    for (int k = 0; k < TONES; k++) {
+        double cut_min = 99.0, cut_max = 0.0;
+        for (int f = 0; f < 4; f++) {
+            audio_offline_reset();
+            audio_set_speaker(1, note[f]);
+            audio_offline_render(m, SETTLE);
+            audio_offline_render(m, N);
+            double before = high_db(m, 4000.0);
+            audio_offline_reset();
+            set_tone(k);
+            audio_set_speaker(1, note[f]);
+            audio_offline_render(song + f * N, N);
+            CHECKF(peak(song + f * N, N, 1) <= 4500, "%s %u Hz: peak %d",
+                   g_tone[k].name, note[f], peak(song + f * N, N, 1));
+            double cut = before - high_db(song + f * N + SETTLE, 4000.0);
+            if (cut < cut_min) cut_min = cut;
+            if (cut > cut_max) cut_max = cut;
+        }
+        printf("speaker %-14s power above 4 kHz: %.1f to %.1f dB lower\n",
+               g_tone[k].name, cut_min, cut_max);
+        CHECKF(cut_min >= need[k] && (k || cut_max < 0.01), "%s: cut %.1f..%.1f",
+               g_tone[k].name, cut_min, cut_max);
+        char path[64];
+        snprintf(path, sizeof path, "speaker_%s.wav", g_tone[k].name);
+        write_wav(path, song, 4 * N);       /* for listening */
+    }
+}
+
+/* The filter runs after the square wave, so notes, rests and the other
+ * engines' register writes happen on the same samples as before. */
+static void test_speaker_timing(void)
+{
+    static const unsigned seq[] = { 440, 0, 880, 298295, 660, 1234, 0, 300 };
+    static double phase[64], env[64];
+    static unsigned tail[64];
+    for (int k = 0; k < TONES; k++) {
+        int16_t *out = k ? b : a;
+        play_all();
+        for (int s = 1; s < AUDIO_SRC_COUNT; s++) audio_set_source_gain(s, 0);
+        set_tone(k);
+        int same = 1;
+        for (int i = 0; i < 64; i++) {
+            if (i % 8 == 0) audio_set_speaker(seq[i / 8] != 0, seq[i / 8]);
+            if (i % 5 == 0) opl(0xA0, 0x40 + i);
+            audio_offline_render(out + i * 256, 256);
+            if (!k) {
+                phase[i] = g_phase;
+                env[i] = g_opl_ch[0].op[1].phase;
+                tail[i] = g_ev_tail;
+            }
+            same &= phase[i] == g_phase && env[i] == g_opl_ch[0].op[1].phase &&
+                    tail[i] == g_ev_tail;
+        }
+        CHECKF(same, "%s: waveform position and events unchanged", g_tone[k].name);
+        if (!k) continue;
+        /* After each edge of the square the filtered wave turns the same way
+         * within a few samples: at once with one stage, up to 0.2 ms later
+         * with two at the lowest cutoff. */
+        int lag = 0, edges = 0;
+        for (int i = 1; i < 64 * 256 - 32; i++) {
+            int d = a[i] - a[i - 1], n = 0;
+            if (iabs(d) < 4500) continue;
+            edges++;
+            while (n < 32 && (b[i + n] - b[i + n - 1] > 0) != (d > 0)) n++;
+            if (n > lag) lag = n;
+        }
+        CHECKF(edges > 200 && lag <= (g_tone[k].tone == AUDIO_SPEAKER_SOFTENED ? 0 : 8),
+               "%s: an edge turns the wave %d samples late", g_tone[k].name, lag);
+        /* Rests stay silent once the last edge has faded. */
+        CHECKF(peak(b + 3 * 2048 + 1024, 1024, 1) == 0 &&
+               peak(b + 6 * 2048 + 1024, 1024, 1) == 0, "%s: rests are silent",
+               g_tone[k].name);
+    }
+}
+
+/* Switch between all presets at many points of a note.  The difference from
+ * not switching must start at almost nothing and grow with the fade. */
+static void test_speaker_changes(void)
+{
+    double worst = 0.0;
+    int top = 0;
+    for (int from = 0; from < TONES; from++)
+        for (int to = 0; to < TONES; to++)
+            for (int at = 0; at < 40; at++) {
+                for (int sw = 0; sw < 2; sw++) {
+                    audio_offline_reset();
+                    set_tone(from);
+                    audio_set_speaker(1, 440);
+                    audio_offline_render(sw ? b : a, 700 + at * 7);
+                    if (sw) set_tone(to);
+                    audio_offline_render(sw ? b : a, 900);
+                }
+                if (peak(b, 900, 1) > top) top = peak(b, 900, 1);
+                for (int i = 0; i < 441; i++) {
+                    double d = iabs(b[i] - a[i]) / (9000.0 * (i + 1) / 441.0 + 1.0);
+                    if (d > worst) worst = d;
+                }
+            }
+    CHECKF(worst <= 4.0, "live changes grow %.2f times as fast as a plain fade", worst);
+    CHECKF(top <= 4500, "live changes peak at %d", top);
+
+    /* A dragged cutoff and quick preset changes stay in range too. */
+    audio_offline_reset();
+    audio_set_speaker(1, 440);
+    for (int i = 0; i < 400; i++) {
+        audio_set_speaker_tone(i / 3 % 3);
+        audio_set_speaker_cutoff(500 + i * 1700 % 7500);
+        audio_offline_render(m, 64);
+        CHECK(peak(m, 64, 1) <= 4500);
+    }
+
+    /* Loudest case: 200% stays unclipped, as without the filter. */
+    AudioMeters mt;
+    for (int k = 0; k < TONES; k++) {
+        audio_offline_reset();
+        set_tone(k);
+        audio_set_source_gain(AUDIO_SRC_SPEAKER, 200);
+        audio_set_speaker(1, 100);
+        audio_offline_render(m, N);
+        audio_get_meters(&mt);
+        CHECKF(peak(m, N, 1) >= 8990 && peak(m, N, 1) <= 9000 && !mt.clipped,
+               "%s at 200%%: %d", g_tone[k].name, peak(m, N, 1));
+    }
+
+    /* A new start does not inherit filter state or settings. */
+    audio_offline_reset();
+    CHECK(audio_get_speaker_tone() == AUDIO_SPEAKER_AUTHENTIC &&
+          audio_get_speaker_cutoff() == AUDIO_CUTOFF_DEFAULT);
+    set_tone(2);
+    audio_offline_render(m, N);
+    CHECK(peak(m, N, 1) == 0);
+    audio_set_speaker_tone(99);
+    CHECK(audio_get_speaker_tone() == AUDIO_SPEAKER_LOWPASS);
+    audio_set_speaker_cutoff(1);
+    CHECK(audio_get_speaker_cutoff() == AUDIO_CUTOFF_MIN);
+    audio_set_speaker_cutoff(99999);
+    CHECK(audio_get_speaker_cutoff() == AUDIO_CUTOFF_MAX);
+}
+
+static void test_speaker_preview(void)
+{
+    audio_offline_reset();
+    CHECK(audio_play_speaker_tone() == 0);  /* no device */
+    audio_offline_render(m, N);
+    CHECK(peak(m, N, 1) == 0);
+    g_audio_ready = 1;
+    double high[2];
+    for (int k = 0; k < 2; k++) {
+        audio_offline_reset();
+        if (k) set_tone(3);
+        audio_set_source_gain(AUDIO_SRC_SPEAKER, 50);
+        CHECK(audio_play_speaker_tone() == 1);
+        audio_offline_render(m, 64);
+        CHECKF(iabs(m[0]) <= 12, "preview %d fades in: %d", k, m[0]);
+        audio_offline_render(m, SETTLE);
+        audio_offline_render(m, N);
+        CHECKF(peak(m, N, 1) > 2000 && peak(m, N, 1) <= 2250,
+               "preview %d follows the speaker level: %d", k, peak(m, N, 1));
+        high[k] = high_db(m, 4000.0);
+        for (int i = 0; i < 6; i++) audio_offline_render(m, N);
+        CHECK(peak(m, N, 1) == 0);          /* about a second, then silence */
+    }
+    CHECKF(high[0] - high[1] > 12.0, "preview is filtered: %.1f dB", high[0] - high[1]);
+    /* It does not move the game's own note. */
+    audio_offline_reset();
+    audio_set_speaker(1, 330);
+    audio_offline_render(a, N);
+    double ph = g_phase;
+    audio_offline_reset();
+    audio_set_speaker(1, 330);
+    audio_play_speaker_tone();
+    audio_offline_render(b, N);
+    CHECK(g_phase == ph && memcmp(a, b, N * 2) != 0);
+    audio_offline_reset();
+    g_audio_ready = 0;
+}
+
+static void test_speaker_env(void)
+{
+    static const struct { const char *tone, *hz; int want, want_hz; } t[] = {
+        { NULL, NULL, 0, 2000 }, { "authentic", "3000", 0, 3000 },
+        { "Softened", "10", 1, 500 }, { "LOW-PASS", "99999", 2, 8000 },
+        { "low-pass-", "junk", 0, 2000 }, { "", "", 0, 2000 },
+    };
+    for (int i = 0; i < 6; i++) {
+        set_env("SIMEARTH_SPEAKER_TONE", t[i].tone);
+        set_env("SIMEARTH_SPEAKER_CUTOFF", t[i].hz);
+        audio_init();
+        CHECKF(audio_get_speaker_tone() == t[i].want &&
+               audio_get_speaker_cutoff() == t[i].want_hz, "env %d: %d %d", i,
+               audio_get_speaker_tone(), audio_get_speaker_cutoff());
+    }
+    set_env("SIMEARTH_SPEAKER_TONE", NULL);
+    set_env("SIMEARTH_SPEAKER_CUTOFF", NULL);
+}
+
 int main(void)
 {
     test_unity();
@@ -444,6 +784,13 @@ int main(void)
     test_hook();
     test_tone();
     test_volume_env();
+    test_speaker_authentic();
+    test_speaker_response();
+    test_speaker_spectrum();
+    test_speaker_timing();
+    test_speaker_changes();
+    test_speaker_preview();
+    test_speaker_env();
     return ht_finish("mixer_offline");
 }
 
@@ -615,6 +962,43 @@ int main(void)
         if ((now ^ was) >= 0 && iabs(now - was) > 62) clicks++;
     }
     CHECKF(clicks == 0, "live changes: %d clicks in %u frames", clicks, end - f);
+
+    /* Speaker filter settings, live: always within the square's own range. */
+    audio_set_source_gain(AUDIO_SRC_SPEAKER, 100);
+    audio_set_master_volume(1.0f);
+    audio_set_speaker(1, 440);
+    advance(4096);
+    f = g_cap_frames;
+    for (int k = 0; k < 12; k++) {
+        audio_set_speaker_tone(k % 3);
+        audio_set_speaker_cutoff(500 + k * 1700 % 7500);
+        advance(700);
+    }
+    CHECKF(peak(g_cap + 2 * f, (int)(g_cap_frames - f), 2) <= 4500,
+           "live speaker tone: peak %d", peak(g_cap + 2 * f, (int)(g_cap_frames - f), 2));
+
+    /* Each setting really reaches the running backend: only the raw square sits
+     * at +-4500 all the time, and the lowest cutoff never gets there. */
+    static const struct { int tone, hz; } live[4] = {
+        { AUDIO_SPEAKER_AUTHENTIC, 500 }, { AUDIO_SPEAKER_SOFTENED, 500 },
+        { AUDIO_SPEAKER_LOWPASS, 8000 }, { AUDIO_SPEAKER_LOWPASS, 500 },
+    };
+    int top[4], flat[4];
+    for (int k = 0; k < 4; k++) {
+        audio_set_speaker_tone(live[k].tone);
+        audio_set_speaker_cutoff(live[k].hz);
+        advance(2048);          /* the change and its fade */
+        f = advance(2048);
+        top[k] = peak(g_cap + 2 * f, 2048, 2);
+        flat[k] = 0;
+        for (unsigned i = f; i < f + 2048; i++) flat[k] += iabs(g_cap[2 * i]) == 4500;
+        CHECKF(top[k] > 2000 && top[k] <= 4500, "live tone %d: peak %d", k, top[k]);
+        CHECKF(k ? flat[k] < 1800 : flat[k] == 2048,
+               "live tone %d: %d of 2048 samples at full level", k, flat[k]);
+    }
+    CHECKF(flat[3] == 0 && flat[2] > 500,
+           "live cutoff: %d samples at full level at 500 Hz, %d at 8000 Hz",
+           flat[3], flat[2]);
 
     audio_set_mono(0); audio_set_balance(100); audio_set_master_mute(0);
     audio_set_speaker(0, 20);

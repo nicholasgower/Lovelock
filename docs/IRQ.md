@@ -84,15 +84,17 @@ so the chain has no dispatch misses.
 
 Installed at startup via INT 21h/AH=25h, saving the old vector in
 `CS:0119/011B`.  The handler is enabled/disabled by the game's input screens
-(`CS:0123`; `fn_17399` clears the per-scancode table at `DS:95C3..` to 0x80,
-and `fn_1736D` disables it), with a reentrancy flag at `CS:012B`.
+(`CS:0123`; `fn_17399` sets the per-scancode table at `DS:95C3..` to 0x80, and
+`fn_1736D` disables it), with a reentrancy flag at `CS:012B`.  That table holds the
+up (0x80) or down (0) state of each key and is used to ignore repeats; it does not
+say which keys are hotkeys.
 
 When enabled it reads the raw scancode from port `0x60` (`in al,0x60`, now fed
 from the injected event), calls `fn_17089` to handle the scancode, then does
 `pushf; lcall cs:[0x119]` to chain to the old BIOS vector.  If `fn_17089`
 returns CF=0 (hotkey recognized: arrows, Home/End/PgUp/PgDn, Insert/Delete,
-space, F1, letters etc. via the table at `DS:9643` and jump table at
-`DS:9654`), the handler flushes the BDA ring (`0040:001C = 0040:001A`); if CF=1
+keypad 5, Space, F1, Ctrl+P, Ctrl+A, Ctrl+Z, keypad + and - via the 18 scancodes
+at `DS:9643` and the jump table at `DS:9654`), the handler flushes the BDA ring (`0040:001C = 0040:001A`); if CF=1
 (unhandled key) the BDA key pushed by the built-in old vector remains for
 INT 16h.  This is exactly the PC behavior: hotkeys are consumed by the game
 hook, normal characters/Enter pass through to INT 16h.

@@ -2,8 +2,8 @@
  * audio_render.c - render a synthetic register trace through src/recomp/audio.c.
  *
  * Usage: audio_render <trace.txt> <out.raw> <default|reference> [stereo]
- * Trace lines: "P <port hex> <value hex>" (sound-card port write) or
- * "W <ms>" (render that much audio).  Output is 44.1 kHz mono int16 host-endian
+ * Trace lines: "P <port hex> <value hex>" (sound-card port write),
+ * "S <Hz>" (PC speaker on, 0 = off) or "W <ms>" (render that much audio).  Output is 44.1 kHz mono int16 host-endian
  * PCM.  "stereo" renders through the output stage, fails unless both channels
  * are equal, and writes one of them.  Built by tools/audio_fidelity.py with AUDIO_OFFLINE_TEST; no audio
  * device is opened and no game data is used.
@@ -34,6 +34,8 @@ int main(int argc, char **argv)
         unsigned a, b;
         if (sscanf(line, "P %x %x", &a, &b) == 2) {
             if (!audio_sound_port_out8((uint16_t)a, (uint8_t)b)) return 3;
+        } else if (sscanf(line, "S %u", &a) == 1) {
+            audio_set_speaker(a != 0, a);
         } else if (sscanf(line, "W %u", &a) == 1) {
             for (unsigned n = a * 441u / 10u; n; ) {
                 unsigned k = n < 441u ? n : 441u;

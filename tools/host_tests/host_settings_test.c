@@ -8,10 +8,19 @@
  * host-test-sources: src/recomp/host/host_settings.c
  * host-test-sources: src/recomp/host/host_widgets.c
  */
+#ifndef _WIN32
+#define _XOPEN_SOURCE 700       /* symlink, lstat */
+#endif
 #include "host_test.h"
 #include "recomp/host/host_settings.h"
 #include "recomp/host/host_widgets.h"
 #include "settings_stubs.h"
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
+#else
+#include <windows.h>
+#endif
 
 static int same(const char *a, const char *b)
 {
@@ -54,6 +63,8 @@ static void test_table(void)
         CHECKF(host_setting_find(s->key) == id, "%s: key is unique", s->key);
         CHECKF(s->def && host_setting_parse(s, s->def, &i) == 0 &&
                (text || i != -99), "%s: default parses", s->key);
+        CHECKF(!s->safe || host_setting_parse(s, s->safe, &i) == 0,
+               "%s: safe value parses", s->key);
         CHECKF(s->cli_value || (s->cli_on && s->cli_off), "%s: has options", s->key);
         CHECKF(!s->cli_value || s->cli_needs, "%s: names its argument", s->key);
         CHECKF(!s->cli_value || strstr(s->usage, s->cli_value), "%s in --help",
@@ -116,6 +127,14 @@ static void test_values(void)
                                    sizeof buf), ""));
 }
 
+/* What the runtime should find in the environment for value i. */
+static const char *exported(const HostSetting *s, int i, char *buf, size_t n)
+{
+    if (s->type != HOST_TYPE_BOOL) return host_setting_format(s, i, NULL, buf, n);
+    snprintf(buf, n, "%d", i);
+    return buf;
+}
+
 /* Every combination of sources for one numeric setting of each kind. */
 static void test_precedence(void)
 {
@@ -129,6 +148,10 @@ static void test_precedence(void)
           -40, -100, 70, 0 },
         { HOST_UI_SET_MONO, "--no-mono", "1", "mono = on", 0, 1, 1, 0 },
         { HOST_UI_SET_LIMITER, "--limiter", "0", "limiter = on", 1, 0, 1, 0 },
+        { HOST_UI_SET_SPEAKER_TONE, "--speaker-tone=low-pass", "Softened",
+          "speaker-tone = low-pass", 2, 1, 2, 0 },
+        { HOST_UI_SET_SPEAKER_CUTOFF, "--speaker-cutoff=3000", "99999",
+          "speaker_cutoff = 500", 3000, 8000, 500, 2000 },
         { HOST_UI_SET_SAVE_BACKUPS, "--no-save-backups", "yes", "save-backups = 0",
           0, 1, 0, 1 },
         { HOST_UI_SET_SUBSTITUTE_RESOURCES, "--substitute-resources", "off",
@@ -136,6 +159,8 @@ static void test_precedence(void)
         { HOST_UI_SET_SOUND, "--sound=n", "tandy", "sound = pc", 7, 6, 4, 0 },
         { HOST_UI_SET_SCREENSHOT_FORMAT, "--screenshot-format=bmp", "PNG",
           "screenshot_format = bmp", 1, 0, 1, 0 },
+        { HOST_UI_SET_MOUSE_WHEEL, "--no-mouse-wheel", "yes", "mouse-wheel = off",
+          0, 1, 0, 1 },
         { HOST_UI_SET_SCALE, "--scale=3", NULL, "scale = 1", 3, 0, 1, 0 },
         { HOST_UI_SET_FULLSCREEN, "--windowed", NULL, "fullscreen = on", 0, 0, 1, 0 },
     };
@@ -175,9 +200,9 @@ static void test_precedence(void)
                 CHECKF(same(now, has_env ? t[k].env : NULL), "%s mask %d env kept",
                        s->key, mask);
             } else {
-                char num[16];
-                snprintf(num, sizeof num, "%d", want);
-                CHECKF(same(now, num), "%s mask %d exported", s->key, mask);
+                char text[16];
+                CHECKF(same(now, exported(s, want, text, sizeof text)),
+                       "%s mask %d exported", s->key, mask);
             }
         }
     }
@@ -220,7 +245,7 @@ static void test_text_sources(void)
 static void test_restore_env(void)
 {
     static HostSettings hs;
-    char err[64], longest[3000];
+    char err[64], text[16], longest[3000];
     memset(longest, '7', sizeof longest - 1);
     longest[sizeof longest - 1] = '\0';
     clear_env();
@@ -234,7 +259,8 @@ static void test_restore_env(void)
         HostSettingValue v = { 1, "x", HOST_UI_SRC_PREFS };
         CHECK(host_setting_apply(s, &v, err, sizeof err) == 0);
         if (s->flags & HOST_SET_EXPORT)
-            CHECKF(same(getenv(s->env), "1"), "%s: apply exports", s->key);
+            CHECKF(same(getenv(s->env), exported(s, 1, text, sizeof text)),
+                   "%s: apply exports", s->key);
     }
     CHECK(host_apply_volume_call.count == 1 && host_apply_volume_call.i == 1);
     host_settings_restore_env();
@@ -317,6 +343,186 @@ static void test_default_prefs(void)
                host_setting(id)->key);
 }
 
+/* --safe-mode: only the game files count, and nothing in the file is fatal. */
+static void test_safe_mode(void)
+{
+    static HostSettings hs;
+    static char longest[3000];
+    char body[4096], err[256];
+    char *argv[2] = { (char *)"x", (char *)"--volume=30" };
+    int at = 1;
+    memset(longest, 'x', sizeof longest - 1);
+    snprintf(body, sizeof body, "\xEF\xBB\xBF" "scale = 9\r\nvolume = 5\ncolour = red\n"
+             "%s\nmute = on\nno equals\ngame_dir = games\nexe =\nkeymap = k.map",
+             longest);
+    put("s.ini", body);
+    clear_env();
+    settings_stubs_reset();
+    memset(&hs, 0, sizeof hs);
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == -1);        /* normal start */
+    CHECK(hs.prefs_problems == 1);
+    memset(&hs, 0, sizeof hs);
+    hs.safe_mode = 1;
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == 0);
+    CHECK(hs.prefs_problems == 5);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        CHECKF(hs.saved[id] == (id == HOST_UI_SET_SCALE || id == HOST_UI_SET_VOLUME ||
+                                id == HOST_UI_SET_MUTE || id == HOST_UI_SET_GAME_DIR ||
+                                id == HOST_UI_SET_EXE || id == HOST_UI_SET_KEYMAP),
+               "%s saved", host_setting(id)->key);
+
+    /* Bad variables are ignored, and hidden from the runtime. */
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++)
+        if (host_setting(id)->env && id != HOST_UI_SET_GAME_DIR)
+            host_env_set(host_setting(id)->env, "7");
+    CHECK(host_settings_parse_arg(&hs, 2, argv, &at) == 1);
+    CHECK(host_settings_resolve(&hs) == 0 && host_settings_export_env(&hs) == 0);
+    for (int id = 0; id < HOST_UI_SET_COUNT; id++) {
+        const HostSetting *s = host_setting(id);
+        const HostSettingValue *v = &hs.value[id];
+        const char *want = s->safe ? s->safe : s->def;
+        char got[64], text[64];
+        if (id == HOST_UI_SET_VOLUME || (s->flags & HOST_SET_SAFE_KEEP)) continue;
+        if (s->type == HOST_TYPE_LIST || s->type == HOST_TYPE_PATH)
+            CHECKF(same(v->text, want), "%s is neutral", s->key);
+        else
+            CHECKF(same(host_setting_format(s, v->i, NULL, got, sizeof got), want),
+                   "%s is neutral", s->key);
+        CHECKF(v->source == HOST_UI_SRC_DEFAULT, "%s is not locked", s->key);
+        CHECKF(!(s->flags & HOST_SET_EXPORT) ||
+               same(getenv(s->env), exported(s, v->i, text, sizeof text)),
+               "%s: runtime sees the neutral value", s->key);
+    }
+    CHECK(hs.value[HOST_UI_SET_SCALE].i == 1);
+    CHECK(hs.value[HOST_UI_SET_VOLUME].i == 30 && same(getenv("SIMEARTH_VOLUME"), "30"));
+    CHECK(same(hs.value[HOST_UI_SET_GAME_DIR].text, "games") &&
+          hs.value[HOST_UI_SET_GAME_DIR].source == HOST_UI_SRC_PREFS);
+    CHECK(hs.value[HOST_UI_SET_EXE].source == HOST_UI_SRC_DEFAULT);
+    host_env_set("SIMEARTH_DIR", "env games");
+    CHECK(host_settings_resolve(&hs) == 0);
+    CHECK(same(hs.value[HOST_UI_SET_GAME_DIR].text, "env games"));
+    clear_env();
+
+    /* Repair: comment out what a normal start rejects and keep the rest. */
+    host_validate_keymap_call.fail = 1;
+    host_validate_game_dir_call.fail = 1;       /* not ours to judge */
+    CHECK(host_prefs_repair("s.ini", err, sizeof err) == 6);
+    memset(&hs, 0, sizeof hs);
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == 0);
+    CHECK(hs.prefs[HOST_UI_SET_VOLUME].i == 5 && hs.prefs[HOST_UI_SET_MUTE].i == 1);
+    CHECK(same(hs.prefs[HOST_UI_SET_GAME_DIR].text, "games"));
+    CHECK(!hs.saved[HOST_UI_SET_SCALE] && !hs.saved[HOST_UI_SET_KEYMAP]);
+    CHECK(!strncmp(get("s.ini"), "\xEF\xBB\xBF# disabled by safe mode: scale = 9\n"
+                                 "volume = 5\n# disabled by safe mode: colour = red\n", 80));
+    CHECK(host_prefs_repair("s.ini", err, sizeof err) == 0);
+    settings_stubs_reset();
+
+    /* Nothing to do: a good file keeps its bytes and a missing one stays away. */
+    put("s.ini", "volume = 5\r\nmute = on");
+    CHECK(host_prefs_repair("s.ini", err, sizeof err) == 0);
+    CHECK(same(get("s.ini"), "volume = 5\r\nmute = on"));
+    remove("s.ini");
+    CHECK(host_prefs_repair("s.ini", err, sizeof err) == 0);
+    CHECK(host_prefs_remove_key("s.ini", "volume", err, sizeof err) == 0);
+    FILE *f = fopen("s.ini", "rb");
+    CHECK(f == NULL);
+    if (f) fclose(f);
+    CHECK(host_prefs_repair("", err, sizeof err) == 0);
+
+    /* NUL bytes, as in a UTF-16 file. */
+    f = fopen("s.ini", "wb");
+    if (!f) exit(2);
+    fwrite("\xFF\xFEs\0c\0\n\0v\0\n\0", 1, 12, f);
+    fclose(f);
+    CHECK(host_prefs_repair("s.ini", err, sizeof err) == 1);
+    memset(&hs, 0, sizeof hs);
+    CHECK(host_settings_load_prefs(&hs, "s.ini") == 0);
+    remove("s.ini");
+}
+
+/* Is there a file ending in .lvtmp in the current folder? */
+static int stray_temp(void)
+{
+#ifdef _WIN32
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA("*.lvtmp", &fd);
+    if (h == INVALID_HANDLE_VALUE) return 0;
+    FindClose(h);
+    return 1;
+#else
+    return system("ls *.lvtmp >/dev/null 2>&1") == 0;
+#endif
+}
+
+static int hard_link(const char *from, const char *to)
+{
+#ifdef _WIN32
+    return CreateHardLinkA(to, from, NULL) ? 0 : -1;
+#else
+    return link(from, to);
+#endif
+}
+
+/* A failed write keeps the old file, and nothing else stays behind. */
+static void test_prefs_replace(void)
+{
+    static const char OLD[] = "# mine\nvolume = 5\nbroken\n";
+    static const char *const fault[] = { "write", "publish" };
+    char err[256];
+    for (int k = 0; k < 2; k++) {
+        put("r.ini", OLD);
+        host_env_set("SIMEARTH_PREFS_FAULT", fault[k]);
+        err[0] = '\0';
+        CHECKF(host_prefs_update_file("r.ini", "volume", "7", err, sizeof err) == -1 &&
+               strstr(err, "cannot write prefs file 'r.ini'"), "%s: update", fault[k]);
+        CHECKF(host_prefs_remove_key("r.ini", "volume", err, sizeof err) == -1,
+               "%s: remove", fault[k]);
+        CHECKF(host_prefs_repair("r.ini", err, sizeof err) == -1, "%s: repair",
+               fault[k]);
+        CHECKF(same(get("r.ini"), OLD) && !stray_temp(), "%s: file kept", fault[k]);
+        remove("r.ini");
+        CHECKF(host_prefs_create_default("r.ini", err, sizeof err) == -1 &&
+               same(get("r.ini"), "") && !stray_temp(), "%s: default", fault[k]);
+        FILE *f = fopen("r.ini", "rb");
+        CHECKF(f == NULL, "%s: no partial file", fault[k]);
+        if (f) fclose(f);
+    }
+
+    /* No temporary file possible: write in place. */
+    put("r.ini", OLD);
+    host_env_set("SIMEARTH_PREFS_FAULT", "temp");
+    CHECK(host_prefs_update_file("r.ini", "volume", "7", err, sizeof err) == 0);
+    CHECK(same(get("r.ini"), "# mine\nvolume = 7\nbroken\n"));
+    host_env_set("SIMEARTH_PREFS_FAULT", NULL);
+
+    /* Links stay links. */
+    remove("hard.ini");
+    if (hard_link("r.ini", "hard.ini") == 0) {
+        CHECK(host_prefs_update_file("hard.ini", "volume", "8", err, sizeof err) == 0);
+        CHECK(same(get("r.ini"), "# mine\nvolume = 8\nbroken\n"));
+        remove("hard.ini");
+    }
+#ifndef _WIN32
+    struct stat st;
+    remove("soft.ini");
+    CHECK(symlink("r.ini", "soft.ini") == 0 && chmod("r.ini", 0640) == 0);
+    CHECK(host_prefs_update_file("soft.ini", "volume", "9", err, sizeof err) == 0);
+    CHECK(lstat("soft.ini", &st) == 0 && S_ISLNK(st.st_mode));
+    CHECK(same(get("r.ini"), "# mine\nvolume = 9\nbroken\n"));
+    CHECK(stat("r.ini", &st) == 0 && (st.st_mode & 0777) == 0640);
+    remove("r.ini");
+    CHECK(host_prefs_update_file("soft.ini", "volume", "3", err, sizeof err) == 0);
+    CHECK(lstat("soft.ini", &st) == 0 && S_ISLNK(st.st_mode));
+    CHECK(same(get("r.ini"), "volume = 3\n"));
+    remove("soft.ini");
+#endif
+    CHECK(!stray_temp());
+    remove("r.ini");
+    CHECK(host_prefs_create_default("r.ini", err, sizeof err) == 0 &&
+          strstr(get("r.ini"), "volume"));
+    remove("r.ini");
+}
+
 static void test_help(void)
 {
     FILE *f = fopen("help.txt", "wb");
@@ -328,6 +534,7 @@ static void test_help(void)
     for (int id = 0; id < HOST_UI_SET_COUNT; id++)
         CHECKF(strstr(help, host_setting(id)->usage) != NULL, "%s in --help",
                host_setting(id)->key);
+    CHECK(strstr(help, "  --safe-mode ") != NULL);
     CHECK(strstr(help, "  --prefs FILE") && strstr(help, "  F9  ") &&
           strstr(help, "Precedence: "));
     remove("help.txt");
@@ -342,6 +549,8 @@ int main(void)
     test_restore_env();
     test_prefs_writer();
     test_default_prefs();
+    test_safe_mode();
+    test_prefs_replace();
     test_help();
     remove("p.ini");
     remove("d.ini");
