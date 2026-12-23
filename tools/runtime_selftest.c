@@ -2093,12 +2093,24 @@ static int hc_call(void *user, CPU *cpu)
     return *(int *)user;
 }
 
+/* Enter a guest function as generated code does, which reaches a hook only if the
+ * function is in g_hooked_fns.  The first calls after a start all do. */
+static void hc_enter_site(const char *fn)
+{
+    unsigned char site = 0;
+    for (int i = 0; i < 140; i++) {
+        unsigned char plain = 0;
+        recomp_enter_site("fn_00000", &plain);
+    }
+    recomp_enter_site(fn, &site);
+}
+
 /* Enter fn_04CA4 the way segment seg calls it. */
 static void hc_enter(uint16_t seg)
 {
     mem_write16(&g_cpu, g_cpu.ss, g_cpu.sp, 0xFFFF);
     mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), seg);
-    recomp_enter("fn_04CA4");
+    hc_enter_site("fn_04CA4");
 }
 
 static void test_host_commands(void)
@@ -2166,7 +2178,7 @@ static void test_host_commands(void)
                                                      GUEST_CMD_NEEDS_PLANET, 0);
         mem_write16(&g_cpu, seg, off, entry[i].planet);
         mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), entry[i].from);
-        recomp_enter(entry[i].fn);
+        hc_enter_site(entry[i].fn);
         mem_write16(&g_cpu, seg, off, 1);
         hc_enter(0x0D85);
         CHECK(guest_command_state(t, &why) ==
@@ -2179,12 +2191,19 @@ static void test_host_commands(void)
 
     /* A menu command goes through ui_event_post(0xFD00 | n, 0, 0, 0, 0). */
     reset_dispatch();
-    guest_command_submit(0x10, 0, 0);
+    GuestCmdTicket menu = guest_command_submit(0x10, 0, 0);
     hc_enter(0x0D85);
     CHECK(g_disp_count == 1 && g_disp_seg == SIMEARTH_SYM_UI_EVENT_POST_SEGMENT &&
           g_disp_off == SIMEARTH_SYM_UI_EVENT_POST_OFFSET);
     CHECK(mem_read16(&g_cpu, 0x8000, (uint16_t)(g_disp_sp + 4)) == 0xFD10u);
     CHECK(!(g_disp_flags & FLAG_DF) && g_cpu.sp == 0x1000 && g_cpu.flags == 0x0602);
+    /* Its handler takes a far pointer to the event, with the number at +0Ch. */
+    CHECK(guest_command_state(menu, NULL) == GUEST_CMD_POSTED);
+    mem_write16(&g_cpu, 0x8000, 0x1004, 0x3000);
+    mem_write16(&g_cpu, 0x8000, 0x1006, HC_DGROUP);
+    mem_write8(&g_cpu, HC_DGROUP, 0x300C, 0x10);
+    hc_enter_site("fn_0BBB5");
+    CHECK(guest_command_state(menu, NULL) == GUEST_CMD_DELIVERED);
     guest_command_reset();
 }
 

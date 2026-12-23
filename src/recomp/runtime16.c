@@ -1,4 +1,4 @@
-﻿/*
+/*
  * runtime16.c - DOS/BIOS/mouse/timer/overlay runtime for SimEarth recomp.
  *
  * First-boot implementation modelled on pcrecomp's recomp16/DinoPark hosts:
@@ -1128,6 +1128,8 @@ static const char *const g_hooked_fns[] = {
     "fn_1AF13", "fn_1B82E", "fn_1B9B4", "fn_1C09B", "fn_1C858", "fn_1D564",
     "fn_1D950", "fn_25F0A", "ovl24_2E747", "ovl24_2E937", "ovl27_2FE6E",
     EVENT_LOOP_FN, SIMEARTH_SYM_COPYPROTECT_ANSWER_COMPARE_LIFTED_NAME,
+    "fn_037C3", "fn_1C0D3", SIMEARTH_SYM_UI_EVENT_LOOP_LIFTED_NAME,
+    SIMEARTH_SYM_UI_MENU_COMMAND_LIFTED_NAME,
 };
 
 enum { SITE_NEW = 0, SITE_PLAIN, SITE_HOOKED };
