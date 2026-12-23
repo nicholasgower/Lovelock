@@ -40,6 +40,7 @@
 #include "recomp/crash_report.h"
 #include "recomp/file_dialog.h"
 #include "recomp/host/guest_command.h"
+#include "recomp/host/guest_speed.h"
 #include "recomp/host/guest_state.h"
 #include "recomp/host/pla_file.h"
 #include "recomp/host/save_txn.h"
@@ -2143,6 +2144,117 @@ static void test_host_commands(void)
     guest_command_reset();
 }
 
+/* ---- added Speed menu rows and step pacing (docs/MENU_SPEED.md) --------- */
+#define SP_ROOT_SEG 0x3100u
+#define SP_ITEMS_SEG 0x3110u
+
+/* A Speed menu of seven items, and menu_key_table entries around the digits. */
+static void speed_menu_setup(void)
+{
+    static const uint16_t keys[][2] = {
+        { 0x0842, 0xFE06 }, { '0', 0xFD53 }, { '1', 0xFD52 }, { '2', 0xFD51 },
+        { '3', 0xFD50 }, { 0x000E, 0xFD00 }, { 0x0015, 0xFD41 }, { 0, 0 }
+    };
+    CHECK(init_image("selftest.rom") == 0);
+    reset_dispatch();
+    g_cpu.ds = HC_DGROUP; g_cpu.ss = 0x8000; g_cpu.sp = 0x1000;
+    mem_write16(&g_cpu, HC_DGROUP, 0xA394, 0);
+    mem_write16(&g_cpu, HC_DGROUP, 0xA396, SP_ROOT_SEG);
+    mem_write16(&g_cpu, SP_ROOT_SEG, 0x18, 0);
+    mem_write16(&g_cpu, SP_ROOT_SEG, 0x1A, SP_ITEMS_SEG);
+    for (uint16_t i = 0; i < 7; i++) {
+        mem_write16(&g_cpu, SP_ITEMS_SEG, (uint16_t)(i * 4), (uint16_t)(0x40 + i * 4));
+        mem_write16(&g_cpu, SP_ITEMS_SEG, (uint16_t)(i * 4 + 2), SP_ITEMS_SEG);
+    }
+    for (uint16_t i = 0; i < 8; i++)
+        for (uint16_t w = 0; w < 2; w++)
+            mem_write16(&g_cpu, HC_DGROUP, (uint16_t)(
+                SIMEARTH_SYM_MENU_KEY_TABLE_OFFSET + i * 4 + w * 2), keys[i][w]);
+}
+
+static uint16_t speed_key_target(int i)
+{
+    return mem_read16(&g_cpu, HC_DGROUP, (uint16_t)(
+        SIMEARTH_SYM_MENU_KEY_TABLE_OFFSET + i * 4 + 2));
+}
+
+/* Steps the main loop takes in ticks timer ticks.  delay is what the guest
+ * passes for the speed; gaps gets the ticks between steps, first ones first. */
+static int speed_steps(uint16_t mode, uint32_t delay, int ticks, int gaps[64])
+{
+    const uint16_t saved = 0x2000;
+    int steps = 0, last = 0;
+    uint32_t start = 0xFFF0;                    /* crosses a word boundary */
+    mem_write16(&g_cpu, HC_DGROUP, 0x0D32, mode);
+    mem_write16(&g_cpu, HC_DGROUP, saved, (uint16_t)start);
+    mem_write16(&g_cpu, HC_DGROUP, saved + 2, (uint16_t)(start >> 16));
+    for (int t = 1; t <= ticks; t++) {
+        uint32_t now = start + (uint32_t)t;
+        mem_write16(&g_cpu, 0x1692, 0x0127, (uint16_t)now);
+        mem_write16(&g_cpu, 0x1692, 0x0129, (uint16_t)(now >> 16));
+        for (int pass = 0; pass < 3; pass++) {  /* the loop spins in a tick */
+            g_cpu.sp = 0x1000;
+            mem_write16(&g_cpu, 0x8000, 0x1000, 0xFFFF);
+            mem_write16(&g_cpu, 0x8000, 0x1002, 0x0D85);
+            mem_write16(&g_cpu, 0x8000, 0x1004, saved);
+            mem_write16(&g_cpu, 0x8000, 0x1006, HC_DGROUP);
+            mem_write16(&g_cpu, 0x8000, 0x1008, (uint16_t)delay);
+            int due;
+            if (recomp_enter("fn_1AF13")) {
+                CHECK(g_cpu.sp == 0x1004);
+                due = g_cpu.ax;
+            } else {                            /* the game's own body */
+                uint32_t was = mem_read16(&g_cpu, HC_DGROUP, saved) |
+                    (uint32_t)mem_read16(&g_cpu, HC_DGROUP, saved + 2) << 16;
+                due = now >= was + delay;
+                if (due) {
+                    mem_write16(&g_cpu, HC_DGROUP, saved, (uint16_t)now);
+                    mem_write16(&g_cpu, HC_DGROUP, saved + 2, (uint16_t)(now >> 16));
+                }
+            }
+            if (!due) continue;
+            if (steps < 64) gaps[steps] = t - last;
+            last = t;
+            steps++;
+        }
+    }
+    return steps;
+}
+
+static void test_speed_menu(void)
+{
+    static const uint16_t want[] = { 0xFE06, 0xFD55, 0xFD54, 0xFD53, 0xFD52,
+                                     0xFD00, 0xFD41 };
+    int gaps[64];
+    speed_menu_setup();
+    recomp_enter("fn_0BA90");
+    CHECK(mem_read16(&g_cpu, SP_ROOT_SEG, 0x1A) == 0xE000);
+    for (int i = 0; i < 7; i++) CHECK(speed_key_target(i) == want[i]);
+    /* The game may load the menu again. */
+    mem_write16(&g_cpu, SP_ROOT_SEG, 0x18, 0);
+    mem_write16(&g_cpu, SP_ROOT_SEG, 0x1A, SP_ITEMS_SEG);
+    recomp_enter("fn_0BA90");
+    CHECK(mem_read16(&g_cpu, SP_ROOT_SEG, 0x1A) == 0xE000);
+    for (int i = 0; i < 7; i++) CHECK(speed_key_target(i) == want[i]);
+
+    /* Fast is left to the game, which passes 3.  Ultra Fast alternates between
+     * 1 and 2 ticks, so it takes twice as many steps. */
+    CHECK(speed_steps(GUEST_SPEED_FAST, 3, 60, gaps) == 20);
+    for (int i = 0; i < 20; i++) CHECK(gaps[i] == 3);
+    /* Selecting it restarts the pattern. */
+    mem_write16(&g_cpu, 0x8000, 0x1004, 0x3000);
+    mem_write16(&g_cpu, 0x8000, 0x1006, HC_DGROUP);
+    mem_write8(&g_cpu, HC_DGROUP, 0x300C, 0x51);
+    g_cpu.sp = 0x1000;
+    recomp_enter("fn_0BBB5");
+    CHECK(mem_read16(&g_cpu, HC_DGROUP, 0x0D32) == GUEST_SPEED_ULTRA_FAST);
+    CHECK(speed_steps(GUEST_SPEED_ULTRA_FAST, 3, 60, gaps) == 40);
+    for (int i = 0; i < 40; i++) CHECK(gaps[i] == 1 + i % 2);
+    CHECK(speed_steps(GUEST_SPEED_UNCAPPED, 3, 10, gaps) == 30);
+    guest_command_reset();
+    guest_speed_reset();
+}
+
 static void test_help_mousewheel(void)
 {
     CHECK(init_image("selftest.rom") == 0);
@@ -3918,6 +4030,7 @@ int main(void)
     test_mouse_int33();
     test_help_mousewheel();
     test_host_commands();
+    test_speed_menu();
     test_window_drag();
     test_timer_ticks_and_int1a();
     test_timer_irq_catchup();

@@ -107,6 +107,11 @@ calls by the far return `CS` placed on the guest stack (`SEG_0D85`).
   Pausing makes no sound, however often it is repeated.
 - Relative/Absolute handlers set `DGROUP:1B54` to `1` (relative) or `0`
   (absolute), then refresh marks via `fn_0BA90`.
+- The keys `0` to `3` post raw commands `0x53` to `0x50` from `menu_key_table`
+  (`DGROUP:1052`, [GUEST_UI.md](GUEST_UI.md#5-events)), bypassing the menu.
+  `ultra_patch_menu` adds 2 to those four targets, so they stay Pause, Slow,
+  Moderate and Fast.  Nothing else in the table is a Speed command, and the table is
+  not saved.
 - `fn_0BA90` (`0BA9:0000`, linear `0xBA90`) refreshes menu check marks.  For
   Speed it loops `SI=0x50..0x53`, compares `DGROUP:0D32` to `SI-0x50`, and
   calls `fn_0CDC8(command, 0x10 or 0x20)`.  `fn_0CDC8` (linear `0xCDC8`)

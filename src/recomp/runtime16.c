@@ -346,6 +346,22 @@ static void ultra_menu_refresh_checkmarks(CPU *cpu)
     }
 }
 
+/* menu_key_table holds raw Speed commands for the digits: 0 Pause, 1 Slow,
+ * 2 Moderate, 3 Fast.  They move down two rows with the menu.  Entries are
+ * recognized by key and original target, so doing this again is harmless. */
+static void ultra_patch_digit_keys(CPU *cpu)
+{
+    uint16_t at = SIMEARTH_SYM_MENU_KEY_TABLE_OFFSET;
+    for (unsigned i = 0; i < SIMEARTH_SYM_MENU_KEY_TABLE_SIZE / 4u; i++, at += 4) {
+        uint16_t key = mem_read16(cpu, ULTRA_DGROUP_SEG, at);
+        uint16_t target = mem_read16(cpu, ULTRA_DGROUP_SEG, (uint16_t)(at + 2u));
+        if (!key) break;
+        if (key >= '0' && key <= '3' && target == 0xFD53u - (key - '0'))
+            mem_write16(cpu, ULTRA_DGROUP_SEG, (uint16_t)(at + 2u),
+                        (uint16_t)(target + 2u));
+    }
+}
+
 static void ultra_patch_menu(CPU *cpu)
 {
     if (!cpu || !cpu->mem) return;
@@ -410,6 +426,7 @@ static void ultra_patch_menu(CPU *cpu)
     cpu->mem[root + 0x1Au] = (uint8_t)(ULTRA_SCRATCH_SEG & 0xFFu);
     cpu->mem[root + 0x1Bu] = (uint8_t)(ULTRA_SCRATCH_SEG >> 8);
     g_ultra_menu_patched = 1;
+    ultra_patch_digit_keys(cpu);
     ultra_menu_refresh_checkmarks(cpu);
     if (trace_enabled()) trace_log("[HOST] speed menu: Uncapped+Ultra Fast added\n");
 }

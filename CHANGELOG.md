@@ -77,6 +77,12 @@
   scrollbar when the window is too small for the whole list.  Underneath is a
   new widget and page layer (`src/recomp/host/`) for future overlays.
 
+### Fixed
+
+- **Speed keys 0 to 3:** the game's own keys select Pause, Slow, Moderate and Fast
+  again.  Since the Ultra Fast row was added they picked the wrong speed; in 0.6.0,
+  0 gave Moderate and 3 gave Uncapped.
+
 ## 0.6.0 — 2026-12-22
 
 Minor release after 0.5.0: a graphical builder menu, a resizable game

@@ -3452,6 +3452,24 @@ def scenario_speed_dates(args, verbose):
     return c, run
 
 
+def scenario_speed_digits(args, verbose):
+    """The game's own speed keys: 0 Pause, 1 Slow, 2 Moderate, 3 Fast."""
+    name = "speed_digits"
+    keys = [(1200, KEY_ENTER), (2400, KEY_ENTER), (15000, "0b30"),
+            (16500, "0231"), (18000, "0332"), (19500, "0433"), (21000, "0b30")]
+    run = run_scenario(name, keys_script(keys),
+                       mouse_script(new_world_flow_mouse(pause_ms=None)),
+                       snaps_script([(14500, "base")]), 23, args.exe,
+                       args.game_dir)
+    c = Checker(name, verbose)
+    common_boot_checks(c, run)
+    modes = [t.rsplit(" - ", 1)[-1] for t in check_window_titles(c, run)[1:]]
+    modes = [m for i, m in enumerate(modes) if i == 0 or m != modes[i - 1]]
+    want = ["Fast", "Paused", "Slow", "Moderate", "Fast", "Paused"]
+    c.need(modes == want, f"speeds {modes}, expected {want}")
+    return c, run
+
+
 def scenario_speed_hotkeys(args, verbose):
     """Pause, faster, slower and hold-turbo shortcuts, sent as native keys.
     Checks what turbo returns to, a menu choice made while it is held, a key
@@ -5451,6 +5469,7 @@ SCENARIOS = {
     "graph_views": scenario_graph_views,
     "options_toggles": scenario_options_toggles,
     "speed_dates": scenario_speed_dates,
+    "speed_digits": scenario_speed_digits,
     "speed_hotkeys": scenario_speed_hotkeys,
     "tool_palettes": scenario_tool_palettes,
     "map_paint": scenario_map_paint,
