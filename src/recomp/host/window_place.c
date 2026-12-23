@@ -235,6 +235,79 @@ static int look(void *window, WindowObservation *o)
 static unsigned now_ms(void) { return 0; }
 #endif
 
+/* ---- simulated monitors (tests) ------------------------------------------ */
+
+static WindowMonitor g_sim[4];
+static int g_sim_n;
+
+void window_place_simulate(const char *s)
+{
+    WinRect r;
+    int dpi, used;
+    g_sim_n = 0;
+    while (g_sim_n < 4 && sscanf(s, "%d,%d,%d,%d,%d%n", &r.x, &r.y, &r.w, &r.h,
+                                 &dpi, &used) == 5) {
+        WindowMonitor *m = &g_sim[g_sim_n];
+        memset(m, 0, sizeof *m);
+        m->bounds = m->work = r;
+        m->dpi = dpi;
+        m->title_h = title_height(dpi < 0 ? -dpi : dpi);
+        m->primary = g_sim_n == 0;
+        snprintf(m->name, sizeof m->name, "SIM%d", ++g_sim_n);
+        s += used;
+        if (*s == ';') s++;
+    }
+}
+
+static const WindowMonitor *sim_at(WinRect c)
+{
+    int x = c.x + c.w / 2, y = c.y + c.h / 2;
+    for (int i = 0; i < g_sim_n; i++) {
+        const WinRect *b = &g_sim[i].bounds;
+        if (x >= b->x && x < b->x + b->w && y >= b->y && y < b->y + b->h)
+            return &g_sim[i];
+    }
+    return &g_sim[0];
+}
+
+static int all_monitors(WindowMonitor *m, int max)
+{
+    if (!g_sim_n) return list_monitors(m, max);
+    for (int i = 0; i < g_sim_n; i++) {
+        m[i] = g_sim[i];
+        if (m[i].dpi < 0) m[i].dpi = 0;
+    }
+    return g_sim_n;
+}
+
+static int observe(void *window, WindowObservation *o)
+{
+    if (!look(window, o)) return 0;
+    if (g_sim_n) {
+        const WindowMonitor *m = sim_at(o->client);
+        o->monitor = m->bounds;
+        o->monitor_name = m->name;
+    }
+    return 1;
+}
+
+static int window_monitor(void *window, WindowMonitor *m)
+{
+    WindowObservation o;
+    if (!g_sim_n) return monitor_of(window, m);
+    if (!look(window, &o)) return 0;
+    *m = *sim_at(o.client);
+    if (m->dpi < 0) m->dpi = -m->dpi;
+    return 1;
+}
+
+static int window_dpi(void *window)
+{
+    WindowMonitor m;
+    if (!g_sim_n) return dpi_of(window);
+    return window_monitor(window, &m) ? m.dpi : g_dpi;
+}
+
 /* ---- shared -------------------------------------------------------------- */
 
 void window_place_init(const WindowPlaceConfig *cfg)
@@ -253,7 +326,7 @@ static void restore_input(WindowRestoreInput *in,
     memset(in, 0, sizeof *in);
     in->saved = g_have_saved ? &g_saved : NULL;
     in->monitors = monitors;
-    in->monitor_count = list_monitors(monitors, PLACE_MAX_MONITORS);
+    in->monitor_count = all_monitors(monitors, PLACE_MAX_MONITORS);
     for (int i = 0; g_forced_dpi && i < in->monitor_count; i++)
         monitors[i].dpi = g_forced_dpi;
     in->title_h = title_height(HOST_DPI_100);
@@ -290,14 +363,14 @@ int window_place_monitor(void *window, WindowMonitor *m, WindowMonitor *sizing)
     int i = window_restore_monitor(&in);
     if (i < 0) return 0;
     *m = monitors[i];
-    if (window && !monitor_of(window, m)) return 0;
+    if (window && !window_monitor(window, m)) return 0;
     if (g_forced_dpi) m->dpi = g_forced_dpi;
     *sizing = *m;
     for (i = 0; i < in.monitor_count; i++)
         if (monitors[i].primary && monitors[i].dpi == m->dpi) *sizing = monitors[i];
 #ifdef _WIN32
     /* SDL's idea of the primary work area can differ, as with the dummy driver. */
-    if (sizing->primary) {
+    if (sizing->primary && !g_sim_n) {
         POINT at = { 0, 0 };
         MONITORINFO mi;
         memset(&mi, 0, sizeof mi);
@@ -317,7 +390,7 @@ int window_place_find_dpi(void *window, int px_w)
 {
     WindowMonitor m, sizing;
     if (g_forced_dpi) return g_forced_dpi;
-    if (window) return host_dpi_of(width_of(window), px_w, dpi_of(window));
+    if (window) return host_dpi_of(width_of(window), px_w, window_dpi(window));
     if (!window_place_monitor(NULL, &m, &sizing)) return g_dpi;
     return host_dpi_of(0, px_w, m.dpi);
 }
@@ -365,7 +438,7 @@ void window_place_sample(void *window, int fullscreen, int native_w, int native_
     WindowObservation o;
     if (!window) return;
     memset(&o, 0, sizeof o);
-    if (!look(window, &o)) return;
+    if (!observe(window, &o)) return;
     o.fullscreen = fullscreen;
     o.native_w = native_w;
     o.native_h = native_h;

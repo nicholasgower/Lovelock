@@ -1186,6 +1186,35 @@ class BootSuite:
                 fails += pure_guest(img, px, (0, 0, w, h))
             self.check("dpi_sdl_" + name, fails)
 
+    def run_monitor_cases(self) -> None:
+        """Two simulated monitors with different scaling: each change happens
+        once, and the window stays on the monitor it was moved to."""
+        if b"SDL2" not in self.exe.read_bytes():
+            print("SKIP monitor_sdl_*: not an SDL2 build")
+            return
+
+        def case(name: str, monitors: str, args: list[str], script: str,
+                 want: list[str], body: str = "# x\n") -> None:
+            env = {"SIMEARTH_HEADLESS": None, "SDL_VIDEODRIVER": "dummy",
+                   "SDL_AUDIODRIVER": "dummy", "SIMEARTH_SOUND": "none",
+                   "SIMEARTH_UI_MONITORS": monitors}
+            r = self.run("monitor_" + name, ["--game-dir", str(self.game)] + args,
+                         prefs_body=body, env_extra=env, ui_script=script, seconds=4)
+            got = re.findall(r"\[HOST\] ((?:dpi=\d+|moved to|placed at)[^\r\n]*)", r["text"])
+            fails = [] if r["rc"] == 3 else [f"exit {r['rc']} != 3"]
+            if got != want:
+                fails.append(f"changes {got}, expected {want}")
+            self.check("monitor_sdl_" + name, fails)
+
+        # Dropped with its center just left of the edge, where the grown window
+        # would have its center on the right again; then back.
+        case("drop_near_edge", "2880,0,1920,1080,96;0,0,2880,1800,144",
+             ["--scale", "2"], "900:window:3000:200;1500:window:2112:300;2100:window:2600:200",
+             ["dpi=144 client=1920x1050",               # opened on the left one
+              "dpi=96 client=1280x700", "moved to 3320,375",
+              "dpi=144 client=1920x1050", "moved to 960,125",
+              "dpi=96 client=1280x700", "moved to 2920,375"])
+
     def run_window_cases(self) -> None:
         """Remembering the window (#43): saved on a clean close, restored by
         the next start, which here is the child of Restart game."""
@@ -1358,6 +1387,7 @@ def main() -> int:
     suite.run_window_cases()
     suite.run_display_cases()
     suite.run_dpi_cases()
+    suite.run_monitor_cases()
     if suite.failures:
         print(f"host_ui_test: FAILED ({suite.failures} failures across "
               f"{suite.cases} boot cases)", file=sys.stderr)

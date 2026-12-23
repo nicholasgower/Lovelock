@@ -39,6 +39,10 @@ void window_place_set_dpi(int dpi);
 int window_place_find_dpi(void *window, int px_w);
 /* Tests: act as if every monitor had this scaling (0 = stop). */
 void window_place_force_dpi(int dpi);
+/* Tests: act as if these were the monitors, as "x,y,w,h,dpi" separated by ";",
+ * the first one primary.  A window is on the one that has its center.  With a
+ * negative dpi the scaling is only known once the window is open, as on macOS. */
+void window_place_simulate(const char *monitors);
 /* The monitor of the window, or the one it will open on.  Where all monitors
  * have one scaling, *sizing is the primary one, as in versions that did not know
  * about scaling; else it is the same as *m.  Returns 0 if unknown. */

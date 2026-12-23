@@ -1548,6 +1548,8 @@ static void ui_opening_dpi(void)
 {
     const char *test = getenv("SIMEARTH_UI_DPI");
     if (test) window_place_force_dpi(atoi(test));
+    test = getenv("SIMEARTH_UI_MONITORS");
+    if (test) window_place_simulate(test);
     window_place_set_dpi(window_place_find_dpi(NULL, 0));
     ui_area_update(NULL);
     if (window_place_dpi() != HOST_DPI_100 && trace_enabled())
@@ -2245,7 +2247,7 @@ enum UiScriptKind {
     UI_SCRIPT_KEY = 1, UI_SCRIPT_CHAR, UI_SCRIPT_MOUSE, UI_SCRIPT_MOVE,
     UI_SCRIPT_WHEEL, UI_SCRIPT_SNAP, UI_SCRIPT_SHOT, UI_SCRIPT_NATIVE,
     UI_SCRIPT_CLICK,
-    UI_SCRIPT_CLIP, UI_SCRIPT_STALL, UI_SCRIPT_DPI
+    UI_SCRIPT_CLIP, UI_SCRIPT_STALL, UI_SCRIPT_DPI, UI_SCRIPT_WINDOW
 };
 struct UiScriptEv {
     unsigned long ms;
@@ -2413,6 +2415,13 @@ static void ui_script_parse(void)
             struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
             memset(e, 0, sizeof *e);
             e->ms = ms; e->kind = UI_SCRIPT_DPI; e->key = atoi(seg + 4);
+        } else if (segn > 7 && strncmp(seg, "window:", 7) == 0) {
+            int x, y;
+            if (sscanf(seg + 7, "%d:%d", &x, &y) == 2) {
+                struct UiScriptEv *e = &g_ui_script[g_ui_script_n++];
+                memset(e, 0, sizeof *e);
+                e->ms = ms; e->kind = UI_SCRIPT_WINDOW; e->x = x; e->y = y;
+            }
         } else if (segn > 5 && strncmp(seg, "shot:", 5) == 0) {
             static const char *const acts[] = { "save", "copy", "reveal" };
             for (int a = 0; a < 3; a++) {
@@ -2740,6 +2749,10 @@ static int host_ui_script_poll(void)
             ui_script_native_click(e->x, e->y);
         else if (e->kind == UI_SCRIPT_DPI)
             window_place_force_dpi(e->key);
+#if defined(SIMEARTH_USE_SDL2) && !defined(__WIIU__)
+        else if (e->kind == UI_SCRIPT_WINDOW)
+            SDL_SetWindowPosition(g_sdl_win, e->x, e->y);
+#endif
         else if (e->kind == UI_SCRIPT_CLIP)
             host_clipboard_memory_set(&g_script_clip, e->name, strlen(e->name));
         if (ui_check_host_restart()) return 1;
@@ -3473,15 +3486,18 @@ static void sdl_check_dpi(void)
     if (dpi == window_place_dpi() || (flags & SDL_WINDOW_MINIMIZED)) return;
     ui_adopt_dpi(g_sdl_win, dpi, &cw, &ch);
     if (!g_sdl_fullscreen && !(flags & SDL_WINDOW_MAXIMIZED)) {
+        /* Which monitor it is on must be known before it grows: that can move its
+         * center to the one it came from. */
         WindowMonitor at, sizing;
-        int x, y;
+        int x, y, known = window_place_monitor(g_sdl_win, &at, &sizing);
         SDL_GetWindowPosition(g_sdl_win, &x, &y);
         SDL_SetWindowSize(g_sdl_win, cw, ch);
-        if (!window_place_points() && window_place_monitor(g_sdl_win, &at, &sizing)) {
+        if (known && !window_place_points()) {
             host_dpi_recenter(&x, &y, m.win_w, m.win_h, cw, ch, at.work.x,
                               at.work.y + at.title_h, at.work.w,
                               at.work.h - at.title_h);
             SDL_SetWindowPosition(g_sdl_win, x, y);
+            if (trace_enabled()) trace_log("[HOST] moved to %d,%d\n", x, y);
         }
         window_place_dpi_resized(cw, ch);
     }
