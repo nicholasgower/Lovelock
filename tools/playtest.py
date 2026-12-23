@@ -4819,6 +4819,95 @@ def scenario_open_files(args, verbose):
     return c, run
 
 
+def scenario_start_with(args, verbose):
+    """Starting with the last planet or the list of recent ones; bad entries and the
+    default reach the title as usual."""
+    import overlay_rows
+    import save_format
+    c = Checker("start_with", verbose)
+    base = ROOT / "work" / "playtest"
+
+    def go(name, seconds, mode=None, prepare=None, ui=(), **more):
+        name = f"start_with_{name}"
+        env = {"SIMEARTH_PREFS": str(base / name / "host.ini"),
+               **({"SIMEARTH_START_WITH": mode} if mode else {}), **more.pop("env", {})}
+        run = quick_run(name, seconds, list(ui), args, prepare=prepare, extra=env, **more)
+        common_boot_checks(c, run)
+        return run
+
+    # A planet file, saved with the game's own Save Planet.  The next start with the
+    # same settings file would find it, so the list is copied along below.
+    run = go("save", 17, ui=[(13500 + 40 * i, f"key:{k}") for i, k in
+                             enumerate(overlay_rows.menu_keys("save"))],
+             keys=[(15300, KEY_ENTER)], env={"SIMEARTH_FILE_DIALOG_SCRIPT": "save:own.pla"})
+    own = run.run_dir / "own.pla"
+    if not c.need(own.is_file() and (run.run_dir / "host.recents.txt").is_file(),
+                  "no planet file to go on with"):
+        return c, run
+    planet = own.read_bytes()
+
+    def listed(*names, content=planet):
+        def prepare(d):
+            (d / "own.pla").write_bytes(content)
+            (d / "host.recents.txt").write_text(
+                "".join(f"{d / n}\n" for n in names), encoding="utf-8")
+        return prepare
+
+    title = dict(planet=False, mouse=click_events(5500, *DLG_CONTINUE))
+    loaded = "Loaded: own.pla (Random World)"
+
+    # 1. Last: through the title, Help and the copy-protection question.
+    run = go("last", 12, "last", listed("own.pla", "gone.pla"), **title)
+    c.need(osd_texts(run)[-1:] == [loaded], f"last: texts {osd_texts(run)}")
+    c.need(run.text.count("[COPYPROT]") == 1, "last: the question was skipped")
+    # What it says about the file is what tools/save_format.py reads.
+    at = {e["id"]: e for e in save_format._layout(save_format.CHUNKS)}
+
+    def number(where):
+        e = at[where["chunk"]]
+        return int.from_bytes(planet[e["file_offset"]:e["file_offset"] + e["size"]], "little")
+    info = {"id": number(save_format.SCENARIO_ID_WORD),
+            "age": number(save_format.SCENARIO_TIME_AGE),
+            "fraction": number(save_format.SCENARIO_TIME_FRACTION),
+            "digit": number(save_format.SCENARIO_TIME_DIGIT)}
+    want = f'{info["age"] * 1000000 + info["fraction"]:,}.{info["digit"]} Years'
+    shown = re.findall(r"\[START\] last .* state=0 .* type=\"(.*?)\" date=\"(.*?)\"", run.text)
+    c.need(shown == [("Random World", want)] and info["id"] == 4,
+           f"last: shown {shown}, in the file {info}")
+
+    # 2. The default, an empty list, a missing and a damaged planet: a normal start.
+    for name, mode, prepare, want in (
+            ("default", None, listed("own.pla"), None),
+            ("empty", "last", None, None),
+            ("empty_list", "recent", None, None),
+            ("missing", "last", listed("gone.pla", "own.pla"), "gone.pla: File not found."),
+            ("cut", "last", listed("own.pla", content=planet[:30000]),
+             "own.pla: Damaged or not a planet.")):
+        run = go(name, 14, mode, prepare)
+        texts = osd_texts(run)
+        c.need([want] == [t[:len(want)] for t in texts] if want else not texts,
+               f"{name}: texts {texts}")
+        c.need("[SERVICE] new planet" in run.text and not service_results(run),
+               f"{name}: the usual start did not work")
+
+    # 3. The list: remove a missing planet, then load the one below.
+    run = go("recent", 14, "recent", listed("gone.pla", "own.pla"),
+             ui=[(600, "snap:list"), (700, "key:DELETE"), (900, "key:ENTER")], **title)
+    c.need(osd_texts(run)[-1:] == [loaded], f"recent: texts {osd_texts(run)}")
+    left = (run.run_dir / "host.recents.txt").read_text(encoding="utf-8")
+    c.need("gone.pla" not in left and "own.pla" in left, f"recent: list {left!r}")
+    # Closed without a choice: the title.
+    run = go("recent_closed", 14, "recent", listed("own.pla"), ui=[(700, "key:ESC")])
+    c.need("[SERVICE] new planet" in run.text and not service_results(run),
+           "recent: closing the list did not lead to the title")
+
+    # 4. A file on the command line wins.
+    run = go("open", 12, "last", listed("gone.pla"), options=("--open", "own.pla"), **title)
+    c.need(osd_texts(run)[-1:] == [loaded] and "gone.pla:" not in run.text,
+           f"open: texts {osd_texts(run)}")
+    return c, run
+
+
 def scenario_ask_before_close(args, verbose):
     """Closing or restarting with unsaved progress: Save, Don't save, Cancel."""
     c = Checker("ask_before_close", verbose)
@@ -7016,6 +7105,7 @@ SCENARIOS = {
     "speed_hotkeys": scenario_speed_hotkeys,
     "quick_slots": scenario_quick_slots,
     "open_files": scenario_open_files,
+    "start_with": scenario_start_with,
     "ask_before_close": scenario_ask_before_close,
     "lovelock_menu": scenario_lovelock_menu,
     "tool_palettes": scenario_tool_palettes,
