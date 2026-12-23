@@ -355,6 +355,8 @@ id=...` for translated printable keys.
 | Pause or resume | Pause |
 | Slower, faster | Ctrl+F6, Ctrl+F7 |
 | Turbo while held | F10 |
+| Quick-save to slot 1, 2, 3 | Ctrl+1, Ctrl+2, Ctrl+3 |
+| Quick-load slot 1, 2, 3 | Ctrl+Shift+1, Ctrl+Shift+2, Ctrl+Shift+3 |
 
 **Speed shortcuts** use the game's own Speed menu.  Slower and faster step through
 Slow, Moderate, Fast, Ultra Fast and Uncapped; while paused they choose the speed to
@@ -362,6 +364,15 @@ resume at.  Turbo runs Uncapped until you let go, then returns to the speed or p
 from before.  A speed picked in the menu, or the pause key, ends turbo.  A short
 message at the top shows the result; it is never in screenshots or saves.  The
 shortcuts need a planet, and do nothing while a game dialog is open.
+
+**Quick slots** save and load without the game's dialogs.  If you edited the planet
+or time has passed since you last saved or loaded, Lovelock asks before it loads
+another; Enter and Esc both keep the current planet.  Slots are ordinary planet
+files, `work/quick/slot_1.pla` to `slot_3.pla` in the data folder, so Load Planet
+can open them too.  Saving to a slot replaces it, and the old one is backed up like
+any other save.  After a quick-load, Save Planet asks for a name.  While a menu or
+dialog of the game is open, a request waits 1.5 seconds and then gives up with "Not
+available right now".
 
 To change them, open the settings, go to the **Input** tab and choose **Keyboard
 shortcuts...**.  Each function can have two shortcuts.
