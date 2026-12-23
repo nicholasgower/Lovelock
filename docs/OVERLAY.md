@@ -613,7 +613,7 @@ every C test it finds:
 | `tools/host_tests/error_page_test.c` | 3290 | recorded errors, copied details, the error page at several sizes, its buttons and every way to close it; the pre-boot page host without a window |
 | `tools/host_ui_test.c` | 372 | the settings page: inventory, source locks, prefs writer, editing, clipboard, mouse and keyboard, restart decision |
 | `tools/host_tests/host_settings_test.c` | 2817 | the settings table: complete rows, parsing, precedence, export and restore, prefs file and template, safe mode and repair |
-| `tools/host_tests/settings_tabs_test.c` | 1517 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
+| `tools/host_tests/settings_tabs_test.c` | 1520 | every tab, setting and action by keyboard alone and by mouse alone; the mixer rows, meters and test tone; caret and clipboard keys in every text row; both resets, saved or not, locked rows and refused defaults; safe mode |
 | `tools/host_tests/widgets_test.c` | 811 | blending, scaling, clipping, UTF-8/CP437, wrapping, focus, scroll, list, tabs, field, tooltip, contrast |
 | `tools/host_tests/pages_test.c` | 130 | page stacking, input routing, lost button releases, modifiers, redraw caching |
 | `tools/host_tests/clipboard_test.c` | 495 | selection, shortcuts, paste against typing (NUL, newline, overlong, invalid UTF-8), empty and failing clipboards |
@@ -641,7 +641,7 @@ values with `tools/golden/host_settings.json`, recorded before the settings move
 into the table and extended for each option added since.
 
 With `--exe` the runner also boots the game headlessly: 14 settings, prefs,
-reset and restart cases, 18 shortcut and menu cases (below), 5 mute cases that send
+reset and restart cases, 20 shortcut and menu cases (below), 5 mute cases that send
 focus and minimize events in every order, then 5 client areas (640x350, 1280x700, 1920x1050 and two
 fullscreen sizes).  An SDL2 build adds 3 cases that run its real window code on
 SDL's invisible `dummy` video driver at scales 1x to 3x, 4 that check
@@ -668,7 +668,8 @@ reloading them, keys that stay held, a file from a newer version, and that `SIME
 
 In the menu cases, a run opens each kind of entry and checks which page is on top and
 which keys the game gets; another picks Save without a planet, Quit while Help is in
-the way, and Quit again, which must exit with code 0.  The `lovelock_menu` playtest
+the way, and Quit again, which must exit with code 0.  Two more click where Restart
+will be, too soon after its question opens and later.  The `lovelock_menu` playtest
 covers a running planet: time stops and goes on, the player's pause stays, and Save,
 Load with its question and Quit go through.
 

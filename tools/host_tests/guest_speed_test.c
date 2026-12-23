@@ -453,6 +453,22 @@ static void test_pause_and_steps(void)
     CHECK(game.mode == GUEST_SPEED_MODERATE);
     CHECK(noticed(GUEST_SPEED_NOTICE_SPEED, GUEST_SPEED_MODERATE));
 
+    /* While the host pauses too, "unpause" must not be answered "paused". */
+    guest_speed_pause(GUEST_PAUSE_OVERLAY, 1);
+    loop(3);
+    CHECK(game.mode == GUEST_SPEED_PAUSE && quiet());
+    toggle();
+    loop(3);
+    CHECK(noticed(GUEST_SPEED_NOTICE_PAUSED, GUEST_SPEED_MODERATE));
+    toggle();
+    loop(3);
+    CHECK(game.mode == GUEST_SPEED_PAUSE);
+    CHECK(noticed(GUEST_SPEED_NOTICE_HELD, GUEST_SPEED_MODERATE));
+    guest_speed_pause(GUEST_PAUSE_OVERLAY, 0);
+    loop(3);
+    CHECK(game.mode == GUEST_SPEED_MODERATE && quiet());
+    game.posts = 2;
+
     /* Two presses before the game looks: nothing to do, but answered. */
     toggle(); toggle();
     loop(3);

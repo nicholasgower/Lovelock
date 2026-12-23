@@ -2178,7 +2178,11 @@ static void ui_speed_notice(const GuestSpeedNotice *n)
             s = host_text(text[n->speed].run, text[n->speed].run_en);
             break;
     }
+    /* The game picture shows its text only once the pages are closed, and then the
+     * planet runs again. */
     host_osd_show(s, ms, host_ms());
+    if (n->kind == GUEST_SPEED_NOTICE_HELD)
+        s = host_text("hub.time.held", "Time runs again when this menu closes.");
     host_hub_notice(s, n->kind == GUEST_SPEED_NOTICE_BUSY ||
                        n->kind == GUEST_SPEED_NOTICE_NO_PLANET);
     if (trace_enabled()) trace_log("[HOST] osd \"%s\"\n", s);

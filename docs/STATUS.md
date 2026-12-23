@@ -155,7 +155,7 @@ link here from other documents.
   been tested (`docs/QOL.md`).
 - **Host options (`docs/QOL.md`):** `tools/host_options_test.py` 67/67
   headless on both builds (`--window` last passed 58/58 before the PNG change); `tools/host_ui_test.py`
-  53,199 game-free C checks + 60 headless boot cases (88 on SDL2) for the tabbed F9 settings
+  53,292 game-free C checks + 62 headless boot cases (90 on SDL2) for the tabbed F9 settings
   overlay, the settings table (`src/recomp/host/host_settings.c`), its widget/page layer (`src/recomp/host/`) and confirmed self-relaunch Restart game (`docs/OVERLAY.md`);
   `tools/settings_golden_test.py` matches 462 recorded option cases.
 - **Lovelock menu (`docs/OVERLAY.md`, #25):** F9 opens pause, save, load, settings,
