@@ -244,8 +244,8 @@ land cells into chunk55 (`3B2D:05A2`, 0..8192), and sets dirty flag chunk19
 **Verified history buffer:** chunk99 (`3B2D:E731..EBB0`, 576 words) is 18 rows
 x 32 words (64-byte row stride) of scaled history samples clamped `0..0xEF`;
 `fn_0D9A2`/`fn_0D850` shift a row left and append the new sample, and chunk98
-(`4B2D:1F2B`) is the sample count/window (reset 31, decremented on row `0xA`,
-0..31, observed 7..31).  `DGROUP:1D34` (`history_category_rows`, 15 words =
+(`4B2D:1F2B`) is the signed sample count/window (reset 31, decremented on row
+`0xA`, also below 0 after 31 samples).  `DGROUP:1D34` (`history_category_rows`, 15 words =
 `[15,16,17,4,6,7,9,10,11,12,13,14,1,2,3]`) maps graph categories
 `CO2, O2, CH4, Sea Temperature, Air Temperature, Rainfall, Population,
 BioMass, Diversity, Fossils, Atomic fuel, Food, War, Plague, Pollution`
@@ -262,7 +262,7 @@ counter (initialized from arg2, rollover `1,000,000` carries into chunk94), and
 chunk92 (`3B2D:FF26`) is the 0..9 sub-digit wrapping with carry into chunk93
 (`fn_03D96` advances/formats them).  Chunk90 (`5169:0CF4`) is the scenario ID
 word observed 4..11 for Random/Aquarium/Stag/Earth Cambrian/Earth Modern/Mars/
-Venus/Daisy, and chunk91 (`5169:0CF6`) is the Random-World selection flag 1/0.
+Venus/Daisy, and chunk91 (`5169:0CF6`) is the New Planet mode 0..3.
 Chunk95 (`5169:0D00`) is OMEGA energy spent/accumulated and chunk96
 (`5169:0D04`) is the budget cap (`0xFFFFFFFF`/5000/2000); `ovl26_2E626` adds cost
 and refuses above chunk96 with the energy-budget message, while `fn_0D850`
@@ -292,14 +292,14 @@ coarse layers 3..9 and the remaining scalar/flag chunks are explicitly
 | `3B2D:FF26` word | `scenario_time_digit` | Chunk 92: 0..9 clock sub-digit reset 0 by `fn_03D4C`, incremented/wrapped by `fn_03D96` with carry into chunk93. |
 | `3B2D:FF3B` word | (documented only) | Reset to `0xFFFF` by `fn_03D4C`; not in the save chunk table. |
 | `5169:0CF4` word | `scenario_id_word` | Chunk 90: scenario ID observed 4..11 (Random/Aquarium/Stag/Earth Cambrian/Earth Modern/Mars/Venus/Daisy); set from menu result in `fn_0BEF5`. |
-| `5169:0CF6` word | `random_world_flag` | Chunk 91: 1 for Random World/long run, 0 built-in scenarios; copied from New Planet UI choice in `fn_0BEF5`, tested by `fn_05603`. |
+| `5169:0CF6` word | `new_planet_mode` | Chunk 91: 0 Experimental, 1 Easy, 2 Average, 3 Hard; copied from the New Planet window in `fn_0BEF5`, tested by `fn_05603`. |
 | `5169:0ACC`/`0AD0` words | `sea_level_base_word`, `displayed_sea_level_word` | Chunks 38/40: signed sea-level base seed and active/displayed threshold (copied from chunk39 or 0xFFFF sentinel). |
 | `3B2D:46BE`/`B6E4` words | `sea_level_offset_word`, `sea_mean_elevation_word` | Chunks 31/27: signed sea-level offset and cached mean chunk1 elevation /8192. |
 | `3B2D:B6E3` byte | `terrain_layer_dirty_flag` | Chunk 19: coarse-layer dirty flag set by `ovl27_2FF85`/`ovl26_*` and cleared by `ovl27_31C18` refreshing chunk4. |
 | `3B2D:05A2` dword | `land_cell_count` | Chunk 55: 0..8192 land-cell count above active sea level. |
 | `3B2D:05EC`/`05E8`/`05E0` dwords | `fossils_counter`, `atomic_fuel_counter`, `food_counter` | Chunks 51/52/53: history-series counters sampled to rows 12/13/14; exact units open. |
 | `5169:0D00`/`0D04` dwords | `omega_energy_used`, `omega_energy_budget` | Chunks 95/96: OMEGA energy spent/accumulated and budget cap (`0xFFFFFFFF`/5000/2000); `ovl26_2E626` enforces spend, `fn_0D850` regenerates. |
-| `4B2D:1F2B` word | `history_sample_count` | Chunk 98: sample count/window reset 31, decremented on row `0xA`, bounded graph plotting. |
+| `4B2D:1F2B` word | `history_sample_count` | Chunk 98: signed sample count/window reset 31, decremented on row `0xA` (also below 0), bounds graph plotting. |
 | `3B2D:E731` 576 words | `history_sample_buffer` | Chunk 99: 18x32 history sample buffer with row shift/scale; rows mapped via `DGROUP:1D34`. Host reader: `host/guest_history.h`. |
 | `5169:1D34` 15 words | `history_category_rows` | Category->row table `[15,16,17,4,6,7,9,10,11,12,13,14,1,2,3]` for CO2..Pollution labels. |
 | `5169:0D16` word | `map_layer_selector_word` | Runtime MAP.OVL coarse-layer mode 1..6 (see grid section); not saved. |
@@ -394,7 +394,8 @@ are scenario/runtime-sensitive rather than fixed template data:
   template; chunk table order/size fixed; chunks 63..83 are derived mirrors of
   chunk10 and satisfy the verified transforms on every save; sea-level
   relation chunk39=clamp(chunk38+31+27,0,31) and `chunk40 == chunk39` hold on
-  every save; chunk55 land count is in 0..8192 and chunk98 in 0..31.
+  every save; chunk55 land count is in 0..8192 and chunk98,
+  a signed word, is at most 31.
 - Scenario-driven values include: chunk 12 (Earth Cambrian `5EC6=1` only),
   chunk 14 (`FD03`), chunk 15 (`0684`, 16 first-seen bytes), chunk 18 (`46BD`:
   1 in most scenarios/Random, 0 in Mars/Venus), chunk 23 (`0ABE`: duplicate

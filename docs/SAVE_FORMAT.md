@@ -147,9 +147,10 @@ hides two guest behaviors that would otherwise lose data:
   ignores that one delete, because the name now refers to the previous save.
 
 **Killed or crashed mid-write.**  The destination is untouched and the `.lvtmp`
-file stays.  The next start removes leftovers in the data folder, and the next
-save removes leftovers in its destination folder.  Files whose process is still
-running are kept.  The guest file list never shows them.
+file stays.  A start removes leftovers in the data folder, and a save removes
+leftovers in its destination folder, once they are over a day old.  Until then
+they could be another computer's save in a shared folder, whose process cannot be
+checked.  Files whose process is still running here are kept.  The guest file list never shows them.
 
 **Limits.**
 
@@ -160,18 +161,66 @@ running are kept.  The guest file list never shows them.
 - The folder entry is synced on POSIX; Windows uses `MOVEFILE_WRITE_THROUGH`.
   Network and sync folders may not honor either.
 - The Wii U port still writes saves in place (`SAVE_TXN_SUPPORTED`), because
-  replacing by rename is untested there.
+  replacing by rename is untested there.  An interrupted save can lose the old
+  one, and the game folder check below covers only its backups.  Those are
+  written under a temporary name, but without a guaranteed flush, and leftover
+  temporary files stay.
+
+**Where a save may go.**  Except on the Wii U, every save, backup and dialog
+choice passes
+`save_path_check()` or `save_dir_prepare()` in `src/recomp/host/save_paths.c`.
+They refuse the original game folder, also through a link, a junction, a short
+name or another letter case.  `save_txn_begin()` makes the check itself, so no save
+can skip it.  A refused plain name fails the DOS call and logs
+`[SAVE] refused '<path>': <reason>`.  The game folder can disappear while playing,
+as on a pulled USB stick.  Then its path and, on Windows, its file ID from the
+start decide.  If they do not match either, the save goes on and the log says
+`[SAVE] cannot check ...; saving anyway`.  Exports and screenshots are refused
+instead.  If
+Lovelock was started inside the game folder, its plain names and the default
+backup folder are still allowed, because they have no other place to go.
+
+**Path text.**  Host paths are UTF-8 and go through `src/recomp/host/host_path.c`,
+which calls the wide Windows API.  Names outside the system code page and full
+paths over 260 characters work for saves, loads chosen in the host dialog, and
+backups.  Text that is not valid UTF-8 is read in the system code page.  One path
+may be 4,095 bytes long; a longer one is refused, never cut.
+
+**Backups** (`src/recomp/host/save_backup.c`) are written the same way: a
+temporary name, a flush, then a rename that never replaces a file.  A crash can
+leave a `.lvtmp` file, which a backup made a day later removes, but not a short `.pla`.
+`save_backup_make()` also reports the full path a backup came from.  Nothing
+stores that yet; the backup's name alone does not tell.
 
 **Test hook.**  `SIMEARTH_SAVE_FAULT` injects one failure into every save:
 `temp` (temp file cannot be created), `short:N` (partial write at byte N),
 `full:N` (nothing written past byte N), `flush`, `publish` (rename fails) or
-`kill:N` (exit with code 9 at byte N).  It is for tests only.
+`kill:N` (exit with code 9 at byte N).  `backup` makes the backup's copy fail half
+way and `backup-kill` exits there.  It is for tests only.
 
 **Validator.**  `src/recomp/host/pla_file.c` applies the same errors as
 `tools/save_format.py` and reads the name, clock and scenario fields.
 `tools/save_atomic_test.py --selftest-only` compares the two.  Publishing does
 not reject an unterminated name, because the guest keeps its own terminator
 after the 22 saved bytes (`3B2D:FF53`).
+
+**Load check.**  `pla_load_check()` in the same file decides whether a save may be
+loaded.  It is separate, so the writer's own check does not become stricter.
+Callers read the file with `pla_file_read()`, check that buffer and load from it,
+so the file cannot change in between.  It refuses:
+
+| Problem | Why |
+|---|---|
+| Not exactly 40,987 bytes | The loader clears the running planet before it notices |
+| No `CITYMCRP` | Not a planet |
+| Selector (chunk 23) not 1..6 | The next step exits with "Bad timescale in DoGAIASim" |
+| Fraction (chunk 93) 1,000,000 or more, digit (chunk 92) above 9 | `fn_03D96` always leaves both below that |
+| Age (chunk 94) above 10,000 | The loader calls `fn_03D96`, which ends such a planet at once |
+
+It accepts a name that fills all 22 bytes.  The setup dialog (`fn_11D4E`) copies
+its text without a length check, and the loader clears `3B2D:FF53`, so the game
+can write such a save and load it again.  It also accepts unknown scenario ids,
+because their effect is not established.
 
 ## 2. 128-byte save header (chunk 0)
 
@@ -424,11 +473,12 @@ computes:
 
 **History sample buffer (chunks 98/99 and `DGROUP:1D34`).**
 
-- **Chunk 98 (`4B2D:1F2B`, word)** is the history sample count/window:
+- **Chunk 98 (`4B2D:1F2B`, signed word)** is the history sample count/window:
   `fn_0D9A2` writes `31` when reset (`arg=0xFFFF`), decrements it whenever
   history row `0x0A` is sampled, and graph renderers
-  (`fn_0DC13`/`fn_0DC66`/`fn_0DD86`) use it to bound plotted samples (observed
-  values 7..31; valid range 0..31).
+  (`fn_0DC13`/`fn_0DC66`/`fn_0DD86`) use it to bound plotted samples.  It is at
+  most 31 and has no lower limit: after 31 samples it keeps falling below 0, and
+  the renderers compare it as signed (saves have values such as -9, -37 and -412).
 - **Chunk 99 (`3B2D:E731..EBB0`, 576 words = 1,152 bytes)** is an **18-row x
   32-word** history buffer with 64-byte row stride.  `fn_0D9A2`/`fn_0D850`
   shift row `di` left by one word (dropping the oldest sample), scale the new
@@ -461,9 +511,13 @@ computes:
   paths.  Observed mapping: Random World/long-run = `4`, Aquarium = `5`, Stag
   Nation = `6`, Earth Cambrian = `7`, Earth Modern = `8`, Mars = `9`, Venus =
   `10`, DaisyWorld = `11`.
-- **Chunk 91 (`5169:0CF6`, word)** is the random-world selection flag copied
-  from the New Planet UI choice in `fn_0BEF5`; observed `1` for Random World
-  and the long run, `0` for built-in scenarios.  `fn_05603` tests it.
+- **Chunk 91 (`5169:0CF6`, word)** is the mode chosen in the New
+  Planet window, copied by `fn_0BEF5`: `0` Experimental (the default there), `1`
+  Easy, `2` Average, `3` Hard.  It sets the energy budget (chunk 96) to
+  unlimited, 5000, 2000 and 2000, for every planet.  Earth Modern gave 0, 1 and 2
+  with those budgets in live runs; 3 is from the code and the window's own text.
+  `fn_05603` tests for 0.  It was called a random-world flag before, because the
+  first saves of random worlds were all made in Easy.
 - **Chunk 94 (`5169:0CFC`, dword)** is the scenario clock whole-age/time
   counter initialized from scenario arg1 by `fn_03D4C` (e.g. Aquarium 3000,
   Earth Cambrian 4200, Earth Modern 4500), incremented when chunk93 rolls over.

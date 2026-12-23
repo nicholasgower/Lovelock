@@ -34,6 +34,7 @@
 #define _POSIX_C_SOURCE 200809L
 #endif
 #endif
+#include "recomp/host/host_path.h"
 #include "recomp/cpu.h"
 #include "recomp/runtime16.h"
 #include "recomp/audio_mixer.h"
@@ -50,6 +51,14 @@
 #include "recomp/keymap.h"
 #include "recomp/bios_font.h"
 #include "recomp_symbols.h"
+#include <time.h>
+#ifdef _WIN32
+#include <sys/utime.h>
+#define utimbuf _utimbuf
+#define utime _utime
+#else
+#include <utime.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1518,6 +1527,14 @@ static FileDialogResult fixed_path_provider(void *user,
     return FILE_DIALOG_RESULT_CHOSEN;
 }
 
+/* Set a file's time to two days ago. */
+static void make_old(const char *path)
+{
+    struct utimbuf t;
+    t.actime = t.modtime = time(NULL) - 2 * 24 * 60 * 60;
+    CHECK(utime(path, &t) == 0);
+}
+
 static void test_atomic_saves(void)
 {
     const char *dos = "C:\\ATOM.PLA", *disk = "ATOM.PLA";
@@ -1729,6 +1746,12 @@ static void test_atomic_saves(void)
         CHECK(host_write_file(own, "x", 1) && host_write_file(live, "x", 1));
         CHECK(host_write_file("C.pla.2147480000-1.lvtmp", "x", 1));
         CHECK(host_write_file("notes.lvtmp", "x", 1));
+        /* Recent ones may be another computer's; old ones go. */
+        CHECK(save_txn_sweep_stale(".") == 0);
+        make_old(own);
+        make_old(live);
+        make_old("C.pla.2147480000-1.lvtmp");
+        make_old("notes.lvtmp");
         CHECK(save_txn_sweep_stale(".") == 2);
         CHECK(!host_file_exists(own) && host_file_exists(live) &&
               !host_file_exists("C.pla.2147480000-1.lvtmp") &&
@@ -1736,6 +1759,44 @@ static void test_atomic_saves(void)
         remove(live);
         remove("notes.lvtmp");
     }
+
+    /* A plain name that a folder link takes into the game folder. */
+    {
+        const char *game = sim_runtime_game_dir();
+        char leaked[600];
+        snprintf(leaked, sizeof leaked, "%s/LEAK.PLA", game);
+#ifdef _WIN32
+        char cmd[700];
+        snprintf(cmd, sizeof cmd, "cmd /c mklink /J glink \"%s\" >nul", game);
+        CHECK(system(cmd) == 0);
+#else
+        CHECK(symlink(game, "glink") == 0);
+#endif
+        CHECK(dos_create_file("glink\\LEAK.PLA", &h) != 0);
+        CHECK(!host_file_exists(leaked) && !host_file_exists("LEAK.PLA"));
+#ifdef _WIN32
+        CHECK(RemoveDirectoryA("glink"));
+#else
+        CHECK(unlink("glink") == 0);
+#endif
+    }
+
+#ifdef _WIN32
+    /* Two bytes that are both text in the system code page and valid UTF-8, such
+     * as one Chinese character, are the former when the guest supplies them. */
+    if (GetACP() == 1252 || GetACP() == 936) {
+        const char *odd = "\xCD\xA8.PLA";
+        CHECK(dos_create_file(odd, &h) == 0);
+        CHECK(save_bytes(h, g_pla_old, size) == size && dos_close_file(h) == 0);
+        CHECK(GetFileAttributesA(odd) != INVALID_FILE_ATTRIBUTES);
+        CHECK(dos_open_file(odd, 0, &h) == 0 && dos_close_file(h) == 0);
+        CHECK(dos_delete_file(odd) == 0);
+        CHECK(GetFileAttributesA(odd) == INVALID_FILE_ATTRIBUTES);
+        char dir[HOST_PATH_MAX];
+        CHECK(host_path_from_native("\xCD\xA8", dir, sizeof dir) &&
+              strlen(dir) == (GetACP() == 936 ? 3u : 4u));
+    }
+#endif
 
     /* Other files are still written in place, even with a fault set. */
     set_env("SIMEARTH_SAVE_FAULT", "full:0");
@@ -4463,6 +4524,43 @@ static void test_main_loop_hooks(void)
     mem_write16(&g_cpu, g_cpu.ss, (uint16_t)(g_cpu.sp + 2), saved);
 }
 
+/* INT 21h/4Ch with this exit code: did it print the lifted call trace? */
+static int exit_prints_trace(uint8_t code)
+{
+    static char text[65536];
+    size_t n = 0;
+    fflush(stderr);
+#ifdef _WIN32
+    int old = _dup(_fileno(stderr));
+#else
+    int old = dup(fileno(stderr));
+#endif
+    if (old < 0 || !freopen("exit_trace.txt", "wb", stderr)) return -1;
+    g_cpu.ax = (uint16_t)(0x4C00 | code);
+    call_int(0x21);
+    g_cpu.halted = 0;
+    fflush(stderr);
+#ifdef _WIN32
+    _dup2(old, _fileno(stderr));
+    _close(old);
+#else
+    dup2(old, fileno(stderr));
+    close(old);
+#endif
+    if (!host_read_file("exit_trace.txt", (uint8_t *)text, sizeof text - 1, &n))
+        return -1;
+    text[n] = '\0';
+    CHECK(strstr(text, "[DOS] terminate (4C) code=") != NULL);
+    return strstr(text, "[trace] dos terminate: last ") != NULL;
+}
+
+/* A normal quit stays short; after an error the trace is there. */
+static void test_exit_trace(void)
+{
+    CHECK(exit_prints_trace(0) == 0);
+    CHECK(exit_prints_trace(5) == 1);
+}
+
 int main(void)
 {
     const char *mz_path = "selftest.rom";
@@ -4508,6 +4606,7 @@ int main(void)
     test_smc_exec8();
     test_tail_trampoline();
     test_main_loop_hooks();
+    test_exit_trace();
 
     {
         const char *game_dir = getenv("RUNTIME_SELFTEST_GAME_DIR");

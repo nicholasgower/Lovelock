@@ -665,13 +665,13 @@ document the call tree and state globals in `docs/GUEST_ABI.md`.
 | `atomic_fuel_counter` | data | `3B2D:05E8` (`0x3B8B8`) dword | Atomic fuel series counter sampled to history row 13 (chunk 52) | data |
 | `food_counter` | data | `3B2D:05E0` (`0x3B8B0`) dword | Food series counter computed in ovl27_3029D and sampled to row 14 (chunk 53) | data |
 | `scenario_id_word` | data | `5169:0CF4` (`0x52384`) word | Scenario ID word 4..11 observed for Random/Aquarium/Stag/Earth/Daisy/Mars/Venus (chunk 90) | data |
-| `random_world_flag` | data | `5169:0CF6` (`0x52386`) word | Random-world selection flag 1/0 (chunk 91) | data |
+| `new_planet_mode` | data | `5169:0CF6` (`0x52386`) word | Mode chosen in New Planet, 0..3 (chunk 91) | data |
 | `scenario_time_digit` | data | `3B2D:FF26` (`0x4B1F6`) word | Clock sub-digit 0..9 with carry into chunk93 (chunk 92) | data |
 | `scenario_time_fraction` | data | `5169:0CF8` (`0x52388`) dword | Clock fractional accumulator with 1,000,000 rollover into chunk94 (chunk 93) | data |
 | `scenario_time_age` | data | `5169:0CFC` (`0x5238C`) dword | Clock whole-age/time counter; >10000 triggers planet-dead-of-old-age (chunk 94) | data |
 | `omega_energy_used` | data | `5169:0D00` (`0x52390`) dword | OMEGA energy spent/accumulated counter (chunk 95) | data |
 | `omega_energy_budget` | data | `5169:0D04` (`0x52394`) dword | OMEGA energy budget/cap 0xFFFF/5000/2000 (chunk 96) | data |
-| `history_sample_count` | data | `4B2D:1F2B` (`0x4D1FB`) word | History sample count/window 0..31 (chunk 98) | data |
+| `history_sample_count` | data | `4B2D:1F2B` (`0x4D1FB`) word | Signed history sample count/window, at most 31 (chunk 98) | data |
 | `history_sample_buffer` | data | `3B2D:E731` (`0x49A01`) 576 words | 18x32 history sample buffer with row shift/scale (chunk 99) | data |
 | `history_category_rows` | data | `5169:1D34` (`0x533C4`) 15 words | Category->history row mapping table for graph labels | data |
 
@@ -760,7 +760,7 @@ Catalog `[[open_questions]]` entries mirror these:
    main save/load/snapshot functions, header/table layout, planet parameter
    block and chunks 63..83 mirrors, primary/byte/coarse grid geometry + D16
    layer mapping, sea-level derivation (chunks 38/31/27/39/40), PRNG state,
-   scenario clock/ID/random flag (chunks 90..94), OMEGA energy (95/96), history
+   scenario clock/ID/mode (chunks 90..94), OMEGA energy (95/96), history
    buffer/count and category mapping (98/99 + DGROUP:1D34), history-series
    counters (51..57), event flags/counters/tables (20..22, 36/37, 49/50,
    58..62, 84..89), last-edit coordinates (41..46) and Population/BioMass/land
@@ -802,7 +802,7 @@ all four audio timer ISRs plus init/probe helpers and sound globals, copy
 protection/New Planet/UI helpers, save/load/snapshot writers/readers/helpers,
 planet parameter block and load-time mirror globals (chunks 63..83), grid/layer
 geometry, map-layer selector, sea-level derivation and land count, PRNG state,
-scenario clock/ID/random flag/OMEGA energy, history buffer/category mapping and
+scenario clock/ID/mode/OMEGA energy, history buffer/category mapping and
 series counters, status counters and simulation timer/scenario/event update
 arms.  It deliberately leaves speculative blanket naming of the remaining
 lifted functions (especially GLOBE.OVL and most SIM.OVL/MAP.OVL

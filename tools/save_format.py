@@ -131,7 +131,7 @@ FOSSILS_COUNTER = {"segment": 0x3B2D, "offset": 0x05EC, "size": 4, "chunk": 51}
 ATOMIC_FUEL_COUNTER = {"segment": 0x3B2D, "offset": 0x05E8, "size": 4, "chunk": 52}
 FOOD_COUNTER = {"segment": 0x3B2D, "offset": 0x05E0, "size": 4, "chunk": 53}
 SCENARIO_ID_WORD = {"segment": 0x5169, "offset": 0x0CF4, "chunk": 90}
-RANDOM_WORLD_FLAG = {"segment": 0x5169, "offset": 0x0CF6, "chunk": 91}
+NEW_PLANET_MODE = {"segment": 0x5169, "offset": 0x0CF6, "chunk": 91}
 SCENARIO_TIME_DIGIT = {"segment": 0x3B2D, "offset": 0xFF26, "chunk": 92}
 SCENARIO_TIME_FRACTION = {"segment": 0x5169, "offset": 0x0CF8, "chunk": 93}
 SCENARIO_TIME_AGE = {"segment": 0x5169, "offset": 0x0CFC, "chunk": 94}
@@ -259,14 +259,14 @@ CHUNK_ROLES: dict[int, str] = {
     88: "word (3B2D:E716) scenario/civilization scalar initialized/computed as min(8, formula) in ovl27_3029D; compared in status panels/fn_02052",
     89: "word (3B2D:EC49) map color/tile base index initialized by ovl27_3015C as arg*16+0x16F; read by MAP.OVL fn_05CA7/fn_06022",
     90: "scenario ID word (5169:0CF4): observed Random/long=4, Aquarium=5, Stag=6, Earth Cambrian=7, Earth Modern=8, Mars=9, Venus=10, Daisy=11",
-    91: "random-world selection flag (5169:0CF6): copied from new-planet UI choice in fn_0BEF5; observed 1 Random/long, 0 built-in scenarios; checked fn_05603",
+    91: "New Planet mode (5169:0CF6): 0 Experimental, 1 Easy, 2 Average, 3 Hard; copied from the UI choice in fn_0BEF5, sets chunk 96; checked fn_05603",
     92: "word (3B2D:FF26) scenario clock sub-digit 0..9 incremented by fn_03D96; wrap 9->0 carries +1 into chunk93; reset 0 by fn_03D4C",
     93: "dword (5169:0CF8) scenario clock fractional accumulator: reset from scenario arg2 by fn_03D4C; delta added and rollover 1,000,000 carries into chunk94",
     94: "dword (5169:0CFC) scenario clock whole-age/time counter: reset from scenario arg1 by fn_03D4C; >10000 triggers 'Planet dead of old age'; incremented on chunk93 rollover",
     95: "dword (5169:0D00) OMEGA energy spent/accumulated counter reset 0 on scenario start; ovl26_2E626 adds cost and rejects when exceeding chunk96",
     96: "dword (5169:0D04) OMEGA energy budget/cap: initialized 0xFFFF/0x1388(5000)/0x7D0(2000) by fn_0BEF5 branch; checked by energy spend/regenerate code",
     97: "byte (5169:0D08) special-planet/event flag cleared by setup/load/fn_02311; observed 1 only Mars/Venus; read in fn_1563D branch; exact meaning open",
-    98: "word (4B2D:1F2B) history sample count/window: reset 31 by fn_0D9A2, decremented when history row 10 is sampled, bounds graph plotting (observed 7..31)",
+    98: "word (4B2D:1F2B) history sample count/window: reset 31 by fn_0D9A2, decremented when history row 10 is sampled, also below 0; signed, at most 31, bounds graph plotting",
     99: "18x32 word history sample buffer (3B2D:E731, 64-byte row stride): fn_0D9A2 shifts row left and appends scaled sample clamped 0..0xEF; 1D34 maps 15 categories to rows",
 }
 
@@ -342,7 +342,7 @@ def check_layout_contract() -> list[str]:
         ("ATOMIC_FUEL_COUNTER", ATOMIC_FUEL_COUNTER),
         ("FOOD_COUNTER", FOOD_COUNTER),
         ("SCENARIO_ID_WORD", SCENARIO_ID_WORD),
-        ("RANDOM_WORLD_FLAG", RANDOM_WORLD_FLAG),
+        ("NEW_PLANET_MODE", NEW_PLANET_MODE),
         ("SCENARIO_TIME_DIGIT", SCENARIO_TIME_DIGIT),
         ("SCENARIO_TIME_FRACTION", SCENARIO_TIME_FRACTION),
         ("SCENARIO_TIME_AGE", SCENARIO_TIME_AGE),
@@ -476,12 +476,13 @@ def check_derived_relations(data: bytes, layout: list[dict]) -> list[dict]:
         "expected": [0, 8192],
         "actual": [land],
     })
-    hist_count = words(98)[0] if 98 in by_id else None
+    # Starts at 31 and keeps falling after 31 samples, so it can be negative.
+    hist_count = _s16(words(98)[0]) if 98 in by_id else None
     if hist_count is not None:
         out.append({
-            "name": "chunk98 (history sample count) in 0..31",
-            "ok": 0 <= hist_count <= 31,
-            "expected": [0, 31],
+            "name": "chunk98 (signed history sample count) at most 31",
+            "ok": hist_count <= 31,
+            "expected": [-0x8000, 31],
             "actual": [hist_count],
         })
     return out
@@ -792,7 +793,7 @@ def _print_fields() -> None:
     print("  chunks 63..81 == fn_159B9 transforms of chunk10 words: "
           + ", ".join(f"{cid}<-w{src}:{tr}" for cid, (src, tr) in sorted(PARAM_MIRROR_SPECS.items())))
     print(f"  chunk39 == {SEA_LEVEL_FORMULA}; chunk40 copy of chunk39 or 0xFFFF")
-    print("  chunk55 land-cell count in 0..8192; chunk98 history count in 0..31")
+    print("  chunk55 land-cell count in 0..8192; chunk98 signed history count at most 31")
     print("Verified grid/layout contracts:")
     print(f"  primary grid: chunk 1 3B2D:06BD {PRIMARY_GRID['width']}x{PRIMARY_GRID['height']}"
           f" words, {PRIMARY_GRID['index']}")
@@ -809,7 +810,7 @@ def _print_fields() -> None:
           "Population 3B2D:05E4 dword (chunk 54); BioMass 3B2D:05FC dword (chunk 56)")
     print("  land count 3B2D:05A2 dword (chunk 55); "
           "Fossils 05EC / Atomic fuel 05E8 / Food 05E0 dwords (chunks 51/52/53)")
-    print("  scenario id DGROUP:0CF4 (chunk90), random-world flag DGROUP:0CF6 (chunk91); "
+    print("  scenario id DGROUP:0CF4 (chunk90), New Planet mode DGROUP:0CF6 (chunk91); "
           "clock digit 3B2D:FF26 (chunk92), fraction DGROUP:0CF8 (chunk93), age DGROUP:0CFC (chunk94)")
     print("  OMEGA energy DGROUP:0D00 used (chunk95), DGROUP:0D04 budget (chunk96)")
     print(f"  history buffer chunk99 3B2D:E731 {HISTORY_SAMPLE_ROWS}x{HISTORY_SAMPLE_WORDS} words; "
@@ -890,6 +891,14 @@ def _selftest() -> int:
     assert history_samples(hist)["Population"] == list(range(101, 132))
     hist[c98:c98 + 2] = (31).to_bytes(2, "little")
     assert history_samples(hist)["Population"] == []
+    # The count is signed: real saves have values such as -9 and -412.
+    for count, good in ((31, True), (0, True), (-9, True), (-412, True),
+                        (32, False), (239, False)):
+        hist[c98:c98 + 2] = (count & 0xFFFF).to_bytes(2, "little")
+        rel = [r for r in validate_save(bytes(hist))["derived_relations"]
+               if r["name"].startswith("chunk98")]
+        assert len(rel) == 1 and rel[0]["ok"] == good, (count, rel)
+        assert rel[0]["actual"] == [count], rel
     c10 = by_id[10]["file_offset"]
     c82 = by_id[82]["file_offset"]
     c83 = by_id[83]["file_offset"]
