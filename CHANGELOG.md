@@ -10,6 +10,10 @@
   another.  Slots are ordinary `.pla` files in `work/quick/`.  A damaged slot or
   a full disk gives a message and leaves the planet running.  All six shortcuts
   can be changed on the Keyboard shortcuts page.
+- **In-game reference (`docs/OVERLAY.md`, #23):** Ctrl+F2 opens a searchable page
+  about Lovelock's shortcuts and settings, saving, display, sound and the main
+  ideas of SimEarth.  It shows the shortcuts you have set, and Ctrl+F2 or Esc
+  returns to the game.
 - **Mute when minimized (`docs/AUDIO.md`, #69):** turn on **Mute minimized** on the
   Audio tab of the F9 settings, or use `--mute-minimized`,
   `SIMEARTH_MUTE_MINIMIZED` or prefs `mute_minimized`, to silence the game while its
@@ -174,6 +178,8 @@
   0 gave Moderate and 3 gave Uncapped.
 - **Crash report names the error (`docs/CRASH.md`):** a stack overflow in the game was
   sometimes reported only as "exit code 255".
+- **Shorter output on quit:** quitting the game normally no longer prints a list of
+  the last 4096 internal calls to the console.
 - **Slow trace logs:** with `SIMEARTH_TRACE=1`, SDL2 builds on Windows start much
   faster, because each log line is written in one go.
 - **AppImage on systems without glibc:** on Alpine or NixOS the AppImage now says
