@@ -223,6 +223,10 @@ static void test_classes(void)
         { GUEST_LAYER_TERRAIN, 0x8000 | 10, 0, "Shelf" },
         { GUEST_LAYER_TERRAIN, 0x8000 | 7, 0, "Ocean" },
         { GUEST_LAYER_TERRAIN, 0x8000 | 4, 0, "Deep Sea" },
+        { GUEST_LAYER_TERRAIN, 0x8000 | 1 << 5 | 10, 0, "Shelf" },      /* frozen */
+        { GUEST_LAYER_TERRAIN, 0x8000 | 1 << 5 | 7, 0, "Ocean" },
+        { GUEST_LAYER_TERRAIN, 0x8000 | 1 << 5 | 4, 0, "Deep Sea" },
+        { GUEST_LAYER_BIOMES, 0x8000 | 1 << 5 | 4, 0, "Biome1" },
         { GUEST_LAYER_TERRAIN, 12, 0, "Land to 1000 m" },
         { GUEST_LAYER_TERRAIN, 13, 0, "Land 1500-2500 m" },
         { GUEST_LAYER_TERRAIN, 31, 0, "Land from 6000 m" },

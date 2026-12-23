@@ -92,11 +92,12 @@ int guest_grid_cell(const uint8_t *mem, size_t size, int x, int y,
 
     int sea = (int16_t)rd16(mem, SIMEARTH_SYM_SEA_LEVEL_WORD_LINEAR);
     int depth = sea - out->elevation;
-    if (out->biome)      out->surface = GUEST_SURFACE_BIOME;
-    else if (!out->water) out->surface = GUEST_SURFACE_BARE;
-    else if (depth < 3)  out->surface = GUEST_SURFACE_SHELF;
-    else if (depth < 6)  out->surface = GUEST_SURFACE_OCEAN;
-    else                 out->surface = GUEST_SURFACE_DEEP_SEA;
+    if (out->water)
+        out->sea = depth < 3 ? GUEST_SURFACE_SHELF :
+                   depth < 6 ? GUEST_SURFACE_OCEAN : GUEST_SURFACE_DEEP_SEA;
+    /* Biome first, like the game's readout: frozen sea has the Arctic biome. */
+    out->surface = out->biome ? GUEST_SURFACE_BIOME :
+                   out->water ? out->sea : GUEST_SURFACE_BARE;
     out->meters = -depth * guest_grid_level_meters(
                       rd16(mem, SIMEARTH_SYM_SCENARIO_ID_WORD_LINEAR));
     out->daisies = rd16(mem, SIMEARTH_SYM_SCENARIO_SELECTOR_WORD_LINEAR) ==

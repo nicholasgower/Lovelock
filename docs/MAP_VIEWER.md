@@ -32,7 +32,7 @@ from the same code, so both always agree.
 | Layer | Classes | Cells per value |
 |---|---|---|
 | Terrain Map | Deep Sea, Ocean, Shelf, and five land bands of three height levels | 1 |
-| Biomes | the game's biome names; sea by depth | 1 |
+| Biomes | the game's biome names; sea by depth, or Arctic when frozen | 1 |
 | Civilization | Lightly Inhabited, technology level, Terraformer | 1 |
 | Life | class of life | 1 |
 | Global Events | event name | 2x2 |

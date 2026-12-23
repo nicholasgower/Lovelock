@@ -61,6 +61,7 @@ typedef struct GuestCell {
     /* Decoded with the planet's own settings. */
     GuestSurface surface;
     int meters;                 /* above sea level, negative = depth */
+    GuestSurface sea;           /* water by depth, also below ice (biome 1) */
     int daisies;                /* biomes are daisies in this scenario */
 } GuestCell;
 

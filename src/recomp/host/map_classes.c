@@ -37,9 +37,9 @@ static int class_of(const GuestCell *c, int layer, int level_meters)
     int v, none = c->water ? NONE_SEA : NONE_LAND;
     switch (layer) {
     case GUEST_LAYER_TERRAIN:
-        if (c->surface == GUEST_SURFACE_SHELF) return TERRAIN_SHELF;
-        if (c->surface == GUEST_SURFACE_OCEAN) return TERRAIN_OCEAN;
-        if (c->surface == GUEST_SURFACE_DEEP_SEA) return TERRAIN_DEEP;
+        if (c->water)
+            return c->sea == GUEST_SURFACE_SHELF ? TERRAIN_SHELF :
+                   c->sea == GUEST_SURFACE_OCEAN ? TERRAIN_OCEAN : TERRAIN_DEEP;
         v = c->meters > 0 ? c->meters / level_meters / LAND_BAND_LEVELS : 0;
         return TERRAIN_LAND + (v < LAND_BANDS ? v : LAND_BANDS - 1);
     case GUEST_LAYER_EVENTS:
