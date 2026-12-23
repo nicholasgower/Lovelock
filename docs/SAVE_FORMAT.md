@@ -214,8 +214,8 @@ stores that yet; the backup's name alone does not tell.
 
 **Test hook.**  `SIMEARTH_SAVE_FAULT` injects one failure into every save:
 `temp` (temp file cannot be created), `short:N` (partial write at byte N),
-`full:N` (nothing written past byte N), `flush`, `publish` (rename fails) or
-`kill:N` (exit with code 9 at byte N).  `backup` makes the backup's copy fail half
+`full:N` (nothing written past byte N), `flush`, `publish` (rename fails),
+`publish-kill` (exit with code 9 just before it) or `kill:N` (exit at byte N).  `backup` makes the backup's copy fail half
 way and `backup-kill` exits there.  `read` and `read-online` make
 reading a planet fail, the second as for an online-only file.  `load-pause` waits
 1.5 s after a load was checked.  It is for tests only.

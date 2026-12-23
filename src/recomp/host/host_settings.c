@@ -413,6 +413,22 @@ static const HostSetting g_settings[HOST_UI_SET_COUNT] = {
         .prefs_line = "# autosave_slots = 5     # 1..50 kept for each planet name\n",
         .apply = host_apply_autosave_slots,
     },
+    [HOST_UI_SET_SAVE_RECOVERY] = {
+        .key = "save_recovery", .label = "Offer recovery",
+        .help = "After a crash, ask whether to load an autosave or backup newer "
+                "than your last save.  No file is changed.",
+        .tab = HOST_TAB_SAVES, .type = HOST_TYPE_BOOL, .def = "true",
+        .env = "SIMEARTH_SAVE_RECOVERY",
+        .cli_on = "--save-recovery", .cli_off = "--no-save-recovery",
+        .section = HOST_HELP_AUDIO_SAVE,
+        .usage =
+        "  --save-recovery / --no-save-recovery\n"
+        "                          after a crash, offer autosaves and backups newer\n"
+        "                          than the last save (default on; env\n"
+        "                          SIMEARTH_SAVE_RECOVERY)\n",
+        .prefs_line = "# save_recovery = on     # after a crash, offer newer copies\n",
+        .apply = host_apply_save_recovery,
+    },
     /* main() reads this one early, because --data-dir and the variable also
      * decide where host.ini is; a folder named in that file cannot. */
     [HOST_UI_SET_SAVE_DIR] = {

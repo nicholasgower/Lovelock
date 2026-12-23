@@ -271,41 +271,50 @@ const char *save_entry_problem(const SaveEntry *e)
 /* Is this file in the folder of the quick slots? */
 static int in_quick_folder(const char *path)
 {
-    char dir[HOST_PATH_MAX], quick[HOST_PATH_MAX], full[HOST_PATH_MAX];
-    return host_path_dir(path, dir, sizeof dir) &&
+    char abs[HOST_PATH_MAX], dir[HOST_PATH_MAX], quick[HOST_PATH_MAX], full[HOST_PATH_MAX];
+    return host_path_abs(path, abs, sizeof abs) && host_path_dir(abs, dir, sizeof dir) &&
            save_dir_path(SAVE_DIR_QUICK, quick, sizeof quick) &&
            host_path_abs(quick, full, sizeof full) && !strcmp(dir, full);
 }
 
-void save_entry_label(const SaveEntry *e, char *out, size_t n)
+void save_file_label(const char *path, char *out, size_t n)
 {
-    const char *base = host_path_base(e->origin ? e->origin : e->path);
-    char stem[128];
-    int64_t when;
+    const char *base = host_path_base(path);
     int slot, end = 0;
-    int quick = e->origin ? in_quick_folder(e->origin) : e->kind == SAVE_KIND_QUICK;
-    if ((e->kind == SAVE_KIND_BACKUP || e->kind == SAVE_KIND_AUTOSAVE) && !e->origin &&
-        save_backup_parse_name(base, stem, sizeof stem, &when))
-        snprintf(out, n, "%s%s", stem, e->kind == SAVE_KIND_BACKUP ? ".pla" : "");
-    else if (quick && sscanf(base, "slot_%d.pla%n", &slot, &end) == 1 &&
-        end && !base[end])
+    if (sscanf(base, "slot_%d.pla%n", &slot, &end) == 1 && end && !base[end] &&
+        in_quick_folder(path))
         snprintf(out, n, host_text("save.slot", "Slot %d"), slot);
     else
         snprintf(out, n, "%s", base);
 }
 
-void save_entry_clock(const SaveEntry *e, char *out, size_t n)
+void save_entry_label(const SaveEntry *e, char *out, size_t n)
+{
+    char stem[128];
+    int64_t when;
+    if ((e->kind == SAVE_KIND_BACKUP || e->kind == SAVE_KIND_AUTOSAVE) && !e->origin &&
+        save_backup_parse_name(host_path_base(e->path), stem, sizeof stem, &when))
+        snprintf(out, n, "%s%s", stem, e->kind == SAVE_KIND_BACKUP ? ".pla" : "");
+    else
+        save_file_label(e->origin ? e->origin : e->path, out, n);
+}
+
+void save_meta_clock(const PlaMeta *m, char *out, size_t n)
 {
     GuestState s;
-    if (n) out[0] = '\0';
-    if (!save_entry_loadable(e) || e->online_only) return;
     memset(&s, 0, sizeof s);
     s.planet_loaded = 1;
-    s.timescale = e->meta.scene_selector;
-    s.time_age = e->meta.clock_age;
-    s.time_fraction = e->meta.clock_fraction;
-    s.time_digit = e->meta.clock_digit;
+    s.timescale = m->scene_selector;
+    s.time_age = m->clock_age;
+    s.time_fraction = m->clock_fraction;
+    s.time_digit = m->clock_digit;
     guest_state_format_clock(&s, out, n);
+}
+
+void save_entry_clock(const SaveEntry *e, char *out, size_t n)
+{
+    if (n) out[0] = '\0';
+    if (save_entry_loadable(e) && !e->online_only) save_meta_clock(&e->meta, out, n);
 }
 
 const char *save_entry_scenario(const SaveEntry *e)

@@ -20,6 +20,11 @@
   100 backups of each planet file and everything from the last 7 days.  You can change
   both on the Saves tab and set a limit for the space.  Your own saves, the newest good
   backup and all backups from earlier versions are never removed.
+- **Recovery after a crash (`docs/RECOVERY.md`, #33):** if Lovelock crashed or was
+  killed, it offers the autosaves and backups that are newer than your last save, with
+  the date on the planet.  Nothing is loaded unless you agree, and no file is changed.
+  Turn it off with **Offer recovery** on the Saves tab, `--no-save-recovery`,
+  `SIMEARTH_SAVE_RECOVERY=0` or `save_recovery = off`.
 - **Pause when you look away (`docs/QOL.md`, #29):** turn on **Pause unfocused** or
   **Pause minimized** on the Enhancements tab to stop time while another window is
   active or while the game is minimized.  Coming back brings back the speed you had,

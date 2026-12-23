@@ -51,6 +51,10 @@ int save_index_same(const SaveIndexEntry *e, const HostStat *st);
  * after a line in the log if that fails; the file itself is not touched. */
 int save_index_add(const char *path, const char *origin, SaveBackupWhy why);
 
+/* fn is called by save_index_add() for every copy, recorded or not.  NULL
+ * removes it. */
+void save_index_on_add(void (*fn)(const char *path, SaveBackupWhy why));
+
 /* Drop the entries of files that are gone. */
 int save_index_tidy(const char *dir);
 

@@ -228,8 +228,13 @@ static int write_index(const char *dir, const SaveIndex *x)
 
 /* ---- changes ------------------------------------------------------------ */
 
+static void (*g_on_add)(const char *path, SaveBackupWhy why);
+
+void save_index_on_add(void (*fn)(const char *path, SaveBackupWhy why)) { g_on_add = fn; }
+
 int save_index_add(const char *path, const char *origin, SaveBackupWhy why)
 {
+    if (g_on_add) g_on_add(path, why);
     char dir[HOST_PATH_MAX];
     SaveIndex x;
     HostStat st;

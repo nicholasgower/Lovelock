@@ -133,6 +133,7 @@ static void test_classification(void)
         { "autosave_years", HOST_TAB_SAVES, 0 },
         { "autosave_quit", HOST_TAB_SAVES, 0 },
         { "autosave_slots", HOST_TAB_SAVES, 0 },
+        { "save_recovery", HOST_TAB_SAVES, 0 },
         { "save_dir", HOST_TAB_SAVES, 1 },
         { "sound", HOST_TAB_AUDIO, 1 },
         { "gain_speaker", HOST_TAB_AUDIO, 0 },

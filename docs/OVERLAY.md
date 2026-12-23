@@ -217,6 +217,7 @@ value came from:
 | Saves | `autosave_years` | `--autosave-years off\|10\|...\|1b` | CLI > env `SIMEARTH_AUTOSAVE_YEARS` > prefs > default (`off`) | **Hot-swappable** | As above, in years on the planet. |
 | Saves | `autosave_quit` | `--autosave-quit` / `--no-autosave-quit` | CLI > env `SIMEARTH_AUTOSAVE_QUIT` > prefs > default (`on`) | **Hot-swappable** | Read when the game ends. |
 | Saves | `autosave_slots` | `--autosave-slots 1..50` | CLI > env `SIMEARTH_AUTOSAVE_SLOTS` > prefs > default (`5`) | **Hot-swappable** | The next autosave removes what is too many. |
+| Saves | `save_recovery` | `--save-recovery` / `--no-save-recovery` | CLI > env `SIMEARTH_SAVE_RECOVERY` > prefs > default (`on`) | **Hot-swappable** | Starts or removes the session log ([RECOVERY.md](RECOVERY.md)); the question itself comes at the next start. |
 | Saves | `save_dir` | `--data-dir DIR` | CLI > env `RECOMPLAUNCHER_DATA`, `LOVELOCK_DATA` > prefs > default (current folder) | **Restart required** | For planets only (`save_dir_set_player()`); `--data-dir` and the variables move everything instead.  It must be writable and outside the game folder; existing files are not moved ([CLOUD_SAVES.md](CLOUD_SAVES.md)). |
 | Audio | `sound` | `--sound auto\|config\|adlib\|sb\|pc\|covox\|tandy\|none` | CLI > env `SIMEARTH_SOUND` > prefs > default (`auto`) | **Restart required** | The guest config sound policy and sound hardware/driver/timer ISR setup are chosen at boot (`sim_set_config_sound_policy`, audio init); changing live would leave partially initialized guest driver state. |
 | Audio | `gain_speaker` | `--gain-speaker 0..200` | CLI > env `SIMEARTH_GAIN_SPEAKER` > prefs > default (`100`) | **Hot-swappable** | Level of one synth in percent; step ±10.  `audio_set_source_gain()` fades to it over 10 ms ([AUDIO.md](AUDIO.md#7-mixer)). |
@@ -601,6 +602,7 @@ Test-only scripted input, a `;`-separated list of `ms:event`:
 | `click:x:y` | a left click through `ui_wndproc` or the SDL mouse handler; it reaches the game when no page is open |
 | `press:CTRL+V` / `down:CTRL` / `up:CTRL` | native key events through `ui_wndproc` or the SDL key handlers; they reach the game when no page is open.  Letters, digits, `CTRL` `SHIFT` `ALT` `ENTER` `ESC` `BACKSPACE` `TAB` `SPACE` `F1`..`F12` `INSERT` `DELETE` `HOME` `END` `PAUSE` and arrows |
 | `window:focus` / `blur` / `minimize` / `restore` | that event through `ui_wndproc` or the SDL window handler; no window changes |
+| `crash:HOW` | crash now: `kill` ends the process, other words as in `SIMEARTH_CRASH_TEST` ([CRASH.md](CRASH.md)) |
 | `window:start-unfocused` | SDL2 windows, including SDL's `dummy` driver: act as if the window opened without focus.  The time is ignored |
 | `clip:text` | fill the in-memory clipboard (63 bytes at most; `clip:` empties it) |
 | `dpi:n` | from now on every monitor has this scaling, 96 = 100% (needs a window, such as SDL's dummy driver) |
@@ -649,6 +651,7 @@ every C test it finds:
 | `tools/host_tests/dashboard_test.c` | 1467 | history reader bounds, chart, dashboard page, CSV and PNG exports, guest memory unchanged |
 | `tools/host_tests/events_test.c` | 2323 | the event log: decoding notices, repeats, planets, a full list, the page by keyboard and mouse at 4 sizes |
 | `tools/host_tests/save_catalog_test.c` | 138 | saved planets: listing, damaged files, previews equal to the map viewer; copy, rename, remove, trash; where backups came from; restore; the game folder stays unchanged ([SAVE_MANAGER.md](SAVE_MANAGER.md)) |
+| `tools/host_tests/save_recover_test.c` | 194 | recovery after a crash: the session log and its lock, which copies count, damaged and missing ones, the page at 5 client sizes ([RECOVERY.md](RECOVERY.md)) |
 | `tools/host_tests/page_saves_test.c` | 1509 | the Saved planets page, with Restore, by keyboard and mouse at 6 client sizes, list and grid |
 | `tools/host_tests/guide_test.c` | 470 | the guide: saved progress, the game's windows, what ticks off each step, the panel at 6 sizes, the page by keyboard and mouse |
 | `tools/host_tests/mapview_test.c` | 5875 | map viewer: classes, palette, every pixel, picking at every zoom, sizes, DaisyWorld, no planet, PNG export, guest memory unchanged |

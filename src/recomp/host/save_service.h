@@ -145,6 +145,8 @@ uint32_t save_service_planet(void);
 /* How many times the player has saved, from the game's menus or through a
  * request without SAVE_KEEP_UNSAVED.  Only good for noticing a change. */
 unsigned save_service_player_saves(void);
+/* The file of the newest of these, or "" if it is not known. */
+const char *save_service_player_saved(void);
 
 /* The file the player last saved this planet to or loaded it from with the
  * game's menus, or "" if there is none or it is not known.  Quick slots and

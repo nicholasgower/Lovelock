@@ -232,6 +232,18 @@ static const HostReferenceEntry g_entries[] = {
       "the game is open, the autosave waits.",
       "automatic save autosave rolling interval recover crash", NULL,
       "docs/AUTOSAVE.md; autosave.c" },
+    { "recovery", HOST_REF_SAVES, "Recovery after a crash",
+      "If Lovelock crashed or was ended from outside, it lists the autosaves and "
+      "backups that are newer than your last save, right away or at the next start.  "
+      "Choose Recover to load one, or Not now to go on without it.\n\n"
+      "Recovering changes no file.  Use Save As to give the planet a file of its "
+      "own.  The copies also stay in Saved planets in the Lovelock menu "
+      "({overlay}).\n\n"
+      "There is usually something to recover only if Autosave is on.  To turn the "
+      "question off, use Offer recovery in the settings ({settings}), on the Saves "
+      "tab.",
+      "crash recover lost progress power failure killed", NULL,
+      "docs/RECOVERY.md; page_recover.c" },
     { "snapshot", HOST_REF_SAVES, "Planet snapshots",
       "Snapshot in the File menu writes a picture of the whole planet map as "
       "one or four PCX files.  It is not a saved game, so you cannot load it "

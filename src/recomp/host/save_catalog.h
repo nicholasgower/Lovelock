@@ -94,11 +94,15 @@ int save_catalog_full(void);
 int save_entry_loadable(const SaveEntry *e);
 /* Why not, for the player; "" if it can or if that is not known yet. */
 const char *save_entry_problem(const SaveEntry *e);
+/* A quick save as "Slot 1", else the file name. */
+void save_file_label(const char *path, char *out, size_t n);
 /* What the player calls it: "Slot 1", or the file name.  For a backup, that of the
  * file it is a copy of; for an autosave, the name without its date. */
 void save_entry_label(const SaveEntry *e, char *out, size_t n);
 /* The date in the game, as its title bar shows it.  "" if not readable. */
 void save_entry_clock(const SaveEntry *e, char *out, size_t n);
+/* The same for any planet that can be read. */
+void save_meta_clock(const PlaMeta *m, char *out, size_t n);
 /* The planet chosen in the New Planet window. */
 const char *save_entry_scenario(const SaveEntry *e);
 

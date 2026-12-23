@@ -44,6 +44,7 @@ typedef enum HostUiSettingId {
     HOST_UI_SET_AUTOSAVE_YEARS,
     HOST_UI_SET_AUTOSAVE_QUIT,
     HOST_UI_SET_AUTOSAVE_SLOTS,
+    HOST_UI_SET_SAVE_RECOVERY,
     HOST_UI_SET_SAVE_DIR,
     HOST_UI_SET_SOUND,
     HOST_UI_SET_GAIN_SPEAKER,
@@ -216,6 +217,7 @@ struct HostSetting {
     X(host_apply_autosave_years) \
     X(host_apply_autosave_quit) \
     X(host_apply_autosave_slots) \
+    X(host_apply_save_recovery) \
     X(host_apply_checklist) \
     X(host_apply_guide_seen) \
     X(host_apply_window_state)

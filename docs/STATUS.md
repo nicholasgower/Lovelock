@@ -20,7 +20,7 @@ link here from other documents.
 | Catalog data entries | 124 | `analysis/semantic_symbols.toml` |
 | Host hook points | 22 | `analysis/semantic_symbols.toml` |
 | Catalog modules | 11 | `analysis/semantic_symbols.toml` |
-| Playtest scenarios | 56 | `tools/playtest.py` |
+| Playtest scenarios | 57 | `tools/playtest.py` |
 | Save file | 100 table records, 40,987 bytes | `tools/save_format.py` |
 
 ## Delivered and verified
@@ -194,6 +194,10 @@ link here from other documents.
   and the `save_manager` and `backup_restore` playtests.  Import and export are open
   (#39).  Not yet looked at on a real desktop, and the Recycle Bin and macOS Trash calls
   have not been tried.
+- **Recovery after a crash (`docs/RECOVERY.md`, #33):** offers autosaves and backups newer
+  than the last save, after the crash window or at the next start.  Covered by
+  `tools/host_tests/save_recover_test.c` and the `crash_recovery` playtest.  Not yet
+  looked at on a real desktop, where the page follows the crash window.
 - **Guide (`docs/GUIDE.md`):** F9 > Guide and an optional panel with a checklist for a
   first planet.  Covered by `tools/host_tests/guide_test.c` and the `first_planet`
   playtest.  Not yet looked at on a real desktop.
